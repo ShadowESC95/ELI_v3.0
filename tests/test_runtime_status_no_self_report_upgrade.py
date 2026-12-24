@@ -40,7 +40,6 @@ def test_quick_returns_the_live_evidence(answers):
     assert out.get("action") == "RUNTIME_STATUS"
     assert out.get("evidence_source") == "runtime_status_quick_canonical_contract"
     assert _names_the_runtime(_visible(out))
-    # nothing was synthesised for Quick
     assert out.get("synthesis_validated") in (None, False)
     assert (out.get("report") or {}).get("synthesis_validated") in (None, False)
 
@@ -54,5 +53,5 @@ def test_every_other_mode_stays_runtime_status_through_the_full_pipeline(answers
     assert str(out.get("source") or "").startswith("runtime_status_nonquick_full_pipeline")
     text = _visible(out)
     assert text.strip()
-    if (out.get("report") or {}).get("synthesis_validated") is True:      # a model answered
+    if (out.get("report") or {}).get("synthesis_validated") is True:
         assert _names_the_runtime(text)

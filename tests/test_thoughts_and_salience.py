@@ -104,7 +104,7 @@ def test_one_users_thoughts_are_never_shown_to_another(store, monkeypatch):
     monkeypatch.setattr(policy, "rbac_members", lambda: frozenset({"member-b"}))
     monkeypatch.setattr(policy, "_active_user_id", lambda: "")
     token = rc.user_id_var.set("member-b")
-    try:   # a member's turn: what came to mind is theirs, written without naming them
+    try:
         th.record("claim", "works at: the harbour office", decision="shown", ref="claim:1:r-b")
         th.record("proposal", "a fix for the router", decision="proposed", ref="proposal:1")
     finally:
@@ -177,21 +177,16 @@ def test_a_surprise_is_kept_under_the_turn_it_was_had_in_and_settled_by_the_next
     def of(ref):
         return [(t["status"], t["outcome"]) for t in th.recent(20) if t["ref"] == ref]
 
-    # turn r-1: an action did what its chance said it would not
     turn("r-1", lambda: salience.note_surprise("action", 0.8, subjects=["the lamp"], why="the lamp was expected to fail"))
     assert of("surprise:r-1:action") == [("open", None)]
-    # turn r-2: the user corrects the reply of r-1; that turn's surprises go with it, and the
-    # correction is a surprise of r-2's own, open until the next message
     turn("r-2", lambda: engine._settle_pending(None, "", {"request_id": "r-1", "route": ("r-1", "CHAT"),
                                                           "asked": "where is the meeting", "asked_p": 0.8},
                                                "no, that's wrong", disputes))
     assert of("surprise:r-1:action") == [("settled", "wrong")]
     assert of("surprise:r-2:answer") == [("open", None)]
-    # turn r-3: the reply given after the surprise is accepted
     turn("r-3", lambda: engine._settle_pending(None, "", {"request_id": "r-2", "route": ("r-2", "CHAT")},
                                                "thanks, that's it", accepts))
     assert of("surprise:r-2:answer") == [("settled", "right")]
-    # turn r-4: the word cues read a correction that ELI's model, reading the message again, does not
     pending = {"request_id": "r-3", "route": ("r-3", "CHAT"), "asked": "what time is it there", "asked_p": 0.6}
     turn("r-4", lambda: engine._settle_pending(None, "", pending, "no wait, also tell me the weather", disputes))
     assert of("surprise:r-4:answer") == [("open", None)]

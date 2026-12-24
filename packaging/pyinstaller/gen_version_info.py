@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 try:
-    import tomllib  # py311+
+    import tomllib
 except ModuleNotFoundError:  # pragma: no cover
     import tomli as tomllib  # type: ignore
 
@@ -44,7 +44,6 @@ def generate(out: Path | None = None) -> Path:
         .replace("@PATCH@", str(patch))
         .replace("@VERSION@", version)
     )
-    # Drop the leading '#' comment lines — PyInstaller eval()s this file.
     body = "\n".join(l for l in text.splitlines() if not l.startswith("#")) + "\n"
     out = out or (ROOT / "build" / "version.rc")
     out.parent.mkdir(parents=True, exist_ok=True)

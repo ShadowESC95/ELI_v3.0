@@ -20,7 +20,6 @@ _VAGUE_DYNAMIC_STATUS_RE = re.compile(
     r")\b"
 )
 
-# A message challenging ELI: one reader, eli/cognition/correction_patterns.
 from eli.cognition.correction_patterns import is_user_challenge  # noqa: E402,F401
 
 _POISONED_ASSISTANT_TURN_RE = re.compile(
@@ -34,7 +33,6 @@ _POISONED_ASSISTANT_TURN_RE = re.compile(
     r"|i\s+don'?t\s+have\s+information\s+about\s+a\s+person\s+named\s+eli"
     r"|you\s+may\s+need\s+to\s+ask\s+eli\s+directly"
     r")\b"
-    # Fragment-guard NOOP JSON — internal routing event, must never reach LLM
     r"|\"event\"\s*:\s*\"input_fragment_guard\""
     r"|\"reason\"\s*:\s*\"fragmentary_input\""
 )

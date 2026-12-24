@@ -35,7 +35,6 @@ from eli.core.paths import get_paths
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-# Keys in settings.json that store filesystem paths to model files/dirs.
 _MODEL_PATH_KEYS = {
     "model_path", "bundled_model_path", "custom_model_path",
     "gguf_model_path", "image_model_path",
@@ -43,31 +42,24 @@ _MODEL_PATH_KEYS = {
 
 
 def _settings_file() -> Path:
-    # 1. Explicit file overrides; ELI_SETTINGS_FILE is canonical, ELI_SETTINGS_PATH an alias.
     env = os.environ.get("ELI_SETTINGS_FILE") or os.environ.get("ELI_SETTINGS_PATH")
     if env:
         return Path(env).expanduser().resolve()
 
-    # 2. Explicit config-directory override.
     config_dir = os.environ.get("ELI_CONFIG_DIR")
     if config_dir:
         return (Path(config_dir).expanduser().resolve() / "settings.json").resolve()
 
-    # 3. Canonical: resolved once by core.paths.
     try:
         return (get_paths().config_dir / "settings.json").resolve()
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    # 4. Final fallback.
     return (PROJECT_ROOT / "config" / "settings.json").resolve()
 
 
-# n_ctx 0 is "auto": sized for the model in use when it is read (config.get_gguf_n_ctx).
 AUTO_N_CTX: int = 0
 
-# Canonical keys. Legacy duplicates (`gpu_layers`, `cpu_threads`) are migrated
-# into these on first load and then removed from the file.
 DEFAULTS: Dict[str, Any] = {
     "provider": "custom_gguf",
     "model_path": "",
@@ -103,68 +95,43 @@ DEFAULTS: Dict[str, Any] = {
     "top_k": 40,
     "repeat_penalty": 1.1,
     "n_gpu_layers": 0,
-    # auto | gpu | cpu — operator choice from the startup dialog. CPU forces
-    # zero GPU layers; GPU tries offload when a backend is present.
     "compute_mode": "auto",
     "moe_expert_offload": "auto",
-    # Which model the pinned n_gpu_layers was chosen for (a layer count is absolute); empty is treated as not pinned.
     "n_gpu_layers_model": "",
     "n_gpu_layers_source": "",
-    # 0 = auto (recommend_cpu_threads)
     "n_threads": 0,
     "batch_size": 512,
-    # Fraction of available RAM for model weights + KV (startup dialog, 10–75%).
     "ram_budget_percent": 60,
-    # Hardware fit priority: balanced | max_gpu | max_ctx (startup dialog).
     "fit_priority": "balanced",
     "use_mmap": True,
     "use_mlock": False,
-    # Multi-GPU split (optional; empty = single GPU). tensor_split is a comma list of per-GPU
-    # weights ("0.5,0.5"), split_mode is none|layer|row, main_gpu is the primary device index. From
-    # here or config/gpu_profiles.json; used only when set and more than one GPU is present.
     "tensor_split": "",
     "main_gpu": 0,
     "split_mode": "",
-    # GPUs the model may use, by llama.cpp device index ("0,1"); "" = every GPU (start-up window).
     "gpu_devices": "",
     "gpu_profiles_file": "",
-    # Deep thinking on the answer call for models whose chat template has a reasoning channel
-    # (detected from metadata, not names): only when the user turns it on (the Think button), in every
-    # mode; on is higher quality and slower. Utility calls (routing, JSON, summary) never think. No
-    # effect on non-reasoning models.
     "model_thinking": False,
     "cache_type_k": "",
     "cache_type_v": "",
     "auto_speak": False,
-    "tts_voice": "",        # none chosen: the engine's own default (tts_router.get_active_voice)
-    "tts_engine": "auto",   # Qwen3-TTS where the GPU has room for it, Kokoro elsewhere (tts_router)
-    # Smart-home hub identity on Bluetooth pairing screens (TVs, speakers). Empty
-    # bluetooth_display_name → "Eli · {hub_zone}". Override for a fixed label.
+    "tts_voice": "",
+    "tts_engine": "auto",
     "hub_zone": "Home",
     "bluetooth_display_name": "",
-    # User labels for speakers/outputs — voice: "play to kitchen speaker", "device 1".
     "audio_output_aliases": {},
-    # Stable custom names for voice control — keys: dev:{id}, sink:{MAC}, bt:{MAC}.
     "device_custom_names": {},
     "mic_enabled": False,
     "auto_save": True,
-    # The session log ELI can read back: in ELI's own data folder, rotating, local only.
     "log_to_file": True,
     "auto_load": True,
     "first_run_complete": False,
     "theme": "dark",
     "searxng_url": "",
-    # Gaze dwell-click (accessibility): off by default; needs gaze calibrated and running.
     "gaze_dwell_click": False,
-    "gaze_dwell_seconds": 1.0,      # hold your gaze this long before it clicks
-    "gaze_dwell_radius": 60,        # px the gaze may wander and still count as "held"
+    "gaze_dwell_seconds": 1.0,
+    "gaze_dwell_radius": 60,
     "gaze_dwell_min_confidence": 0.35,
-    # Local vision (model-agnostic, llama-cpp, hot-swaps with the text model). Empty paths
-    # auto-discover any projector-paired VL GGUF in the models dir. Override with these keys or
-    # ELI_VISION_MODEL / ELI_VISION_MMPROJ. The chat handler comes from the filename or
-    # vision_chat_handler.
     "vision_enabled": True,
-    # The embedder ELI's memory uses, as chosen at setup (core/model_download records it); empty = the default.
     "embedder_model_path": "",
     "vision_model_path": "",
     "vision_mmproj_path": "",
@@ -172,52 +139,37 @@ DEFAULTS: Dict[str, Any] = {
     "vision_n_ctx": 4096,
     "vision_n_gpu_layers": -1,
     "vision_n_batch": 256,
-    # GPU clip segfaults on some CUDA cards (e.g. compute capability 7.5); keep the
-    # vision encoder on CPU. The language decoder still uses the GPU.
     "vision_clip_on_gpu": False,
     "vision_max_image_px": 1280,
     "vision_max_tokens": 512,
     "vision_temperature": 0.2,
     "vision_repeat_penalty": 1.3,
-    # Fast glance model — local GGUF, no API. Used for ambient glances + quick
-    # "what's on my screen"; falls back to the primary model. Empty = auto-discover
-    # the smallest projector-paired VL GGUF. Model-agnostic (no name hardcoded).
     "vision_fast_enabled": True,
     "vision_fast_model_path": "",
     "vision_fast_mmproj_path": "",
     "vision_fast_chat_handler": "",
     "vision_fast_n_ctx": 2048,
     "vision_fast_n_gpu_layers": -1,
-    # Co-resident (no model swap) — big latency win; enable once 8GB VRAM fit
-    # is confirmed with both models loaded.
     "vision_fast_no_swap": False,
-    # Co-resident vision: load the fast model first and keep it resident; the text model is sized to the VRAM left.
     "vision_coresident": False,
-    # Fuse OCR (exact text) and the fast model's visual gist with the text model into a grounded screen description.
     "vision_fuse_with_text_model": True,
     "vision_default_prompt": "",
-    # Ambient vision: periodic screen glances; off by default, as each glance briefly unloads the text model with hot-swap.
     "ambient_vision_enabled": False,
     "ambient_vision_interval": 300,
 
-    # Optional UI grounding — 100% local GGUF (Phi-Ground/OS-Atlas/UGround/UI-TARS).
     "ui_ground_backend": "none",
     "ui_ground_model_path": "",
     "computer_use_backend": "none",
     "computer_use_model_path": "",
     "allow_remote_grounding": False,
     "screen_locate_backends": ["atspi", "vl_ground", "ocr"],
-    # Screen analysis depth + context fusion (all local).
     "screen_analysis_depth": "standard",
     "screen_analysis_use_memory": True,
     "screen_analysis_use_research": True,
     "screen_analysis_always_memory": False,
-    # Allow proactive habit rules to run shell commands. On by default (your own
-    # habits); set false to block shell execution from an untrusted/imported habit DB.
     "habit_shell_enabled": True,
 }
 
-# every layer, as llama.cpp counts it; older settings files wrote 99
 ALL_GPU_LAYERS = -1
 _LEGACY_ALL_GPU_LAYERS = 99
 
@@ -236,7 +188,6 @@ def pinned_gpu_layers_for_model(model_path, settings=None, current_ctx=None):
         return None
     if pin < 0:
         return ALL_GPU_LAYERS
-    # A count the tuner wrote is a measurement, not a pin; a pin identical to the tuner's mirror is taken as the tuner's.
     source = str(s.get("n_gpu_layers_source") or "").strip().lower()
     if source == "tuner":
         return None
@@ -285,9 +236,9 @@ ENV_TO_KEY = {
     "ELI_TOP_K": "top_k",
     "ELI_REPEAT_PENALTY": "repeat_penalty",
     "ELI_N_GPU_LAYERS": "n_gpu_layers",
-    "ELI_GPU_LAYERS": "n_gpu_layers",         # legacy env name; same canonical key
+    "ELI_GPU_LAYERS": "n_gpu_layers",
     "ELI_N_THREADS": "n_threads",
-    "ELI_CPU_THREADS": "n_threads",           # legacy env name
+    "ELI_CPU_THREADS": "n_threads",
     "ELI_BATCH_SIZE": "batch_size",
     "ELI_USE_MMAP": "use_mmap",
     "ELI_USE_MLOCK": "use_mlock",
@@ -309,7 +260,6 @@ ENV_TO_KEY = {
     "ELI_THEME": "theme",
 }
 
-# Legacy keys to migrate and then remove from the file.
 LEGACY_KEY_MIGRATIONS = {
     "gpu_layers": "n_gpu_layers",
     "cpu_threads": "n_threads",
@@ -329,7 +279,6 @@ BOOL_KEYS = {"use_mmap", "use_mlock", "auto_speak", "mic_enabled",
 
 _MIGRATION_LOGGED = False
 _HEAL_LOGGED = False
-# True when the last load found the settings file unparseable and used defaults (settings_file_was_corrupt_on_last_load()).
 _LAST_LOAD_SETTINGS_FILE_CORRUPT = False
 
 
@@ -390,8 +339,6 @@ def _tuned_layer_pins_not_typed(out: Dict[str, Any]) -> None:
         out["n_gpu_layers_source"] = "tuner"
 
 
-# One-time changes to a saved file, in order; the file records how many it has had, so a value the
-# user sets afterwards is left alone.
 _REVISIONS = (_tuner_threads_to_auto, _session_log_on, _moe_on_to_auto, _tuned_layer_pins_not_typed)
 
 
@@ -401,8 +348,6 @@ def _migrate_legacy_keys(data: Dict[str, Any]) -> tuple[Dict[str, Any], list[str
     out = dict(data)
     for old_key, new_key in LEGACY_KEY_MIGRATIONS.items():
         if old_key in out:
-            # Only copy the legacy value if the canonical key is absent OR matches default.
-            # Prefer the canonical value if both exist (user edited GUI -> n_gpu_layers).
             if new_key not in out:
                 out[new_key] = out[old_key]
             del out[old_key]
@@ -451,12 +396,11 @@ def _model_folders_for(settings: Dict[str, Any]) -> list:
     try:
         from eli.core.model_folders import model_folders
         return list(model_folders(settings, include_loaded=False))
-    except (ImportError, OSError, RuntimeError, ValueError) as failure:   # ELI's own folders are still searched
+    except (ImportError, OSError, RuntimeError, ValueError) as failure:
         log.debug("[SETTINGS] model folders unavailable to the path healer: %s", failure)
         return []
 
 
-# Stale values already searched for, with the folders searched: not searched again until a folder is added.
 _HEAL_MISSES: set = set()
 
 
@@ -488,7 +432,7 @@ def _heal_model_paths(settings: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
             continue
         p = Path(val)
         if not p.is_absolute() or p.exists():
-            continue  # relative (already resolved) or already valid
+            continue
 
         filename = p.name
         if not filename:
@@ -503,12 +447,10 @@ def _heal_model_paths(settings: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
         found: str | None = None
 
         for d in dirs:
-            # exact filename match (file or directory for image models)
             candidate = d / filename
             if candidate.exists():
                 found = str(candidate)
                 break
-            # for image models, also search subdirs by name
             if key == "image_model_path" and d.exists():
                 for item in d.iterdir():
                     if item.name == filename and item.is_dir():
@@ -525,7 +467,6 @@ def _heal_model_paths(settings: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
         else:
             _HEAL_MISSES.add(miss)
 
-    # Re-sync model_path if it's now stale but a sibling key was healed
     mp = out.get("model_path", "")
     if not mp or (mp and not Path(mp).exists()):
         for fallback in ("custom_model_path", "bundled_model_path", "gguf_model_path"):
@@ -565,14 +506,12 @@ def _load_settings_unsanitized(*, apply_env_overlay: bool = True) -> Dict[str, A
                 settings_file, exc,
             )
 
-    # Migrate legacy keys in memory; the cleaned file is persisted only over a saved, readable one.
     migrated_data, migrated_keys = _bring_up_to_date(raw)
     if migrated_keys and raw:
         try:
             settings_file.parent.mkdir(parents=True, exist_ok=True)
             from eli.core.secure_io import secure_write_text as _secure_write
             with _FILE_LOCK:
-                # Only over the file it read: one written since is newer, and the next read brings it up to date.
                 if settings_file.read_text(encoding="utf-8") == read_text:
                     _secure_write(settings_file, json.dumps(migrated_data, indent=2, ensure_ascii=False), mode=0o600)
             if not _MIGRATION_LOGGED:
@@ -583,14 +522,11 @@ def _load_settings_unsanitized(*, apply_env_overlay: bool = True) -> Dict[str, A
 
     settings.update(migrated_data)
 
-    # Resolve relative model paths → absolute (supports portable/redistributable installs)
     settings = _resolve_relative_model_paths(settings)
 
-    # Heal stale absolute paths (e.g. from a different machine or user home dir)
     settings, healed = _heal_model_paths(settings)
     if healed:
         try:
-            # Persist healed paths back so next launch is instant
             _persist_healed_paths(settings, settings_file)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
@@ -641,13 +577,10 @@ def _persist_healed_paths_locked(settings: Dict[str, Any], settings_file: Path) 
             existing[key] = settings[key]
     existing = _portable_settings_for_storage(existing)
     settings_file.parent.mkdir(parents=True, exist_ok=True)
-    # settings may hold secrets (broker passwords, tokens) — born-0600 atomic
-    # write, never world-readable for any instant. See eli.core.secure_io.
     from eli.core.secure_io import secure_write_text as _secure_write
     _secure_write(settings_file, json.dumps(existing, indent=2, ensure_ascii=False), mode=0o600)
 
 
-# One read-merge-write of the settings file at a time: concurrent saves of different keys dropped each other's.
 _FILE_LOCK = threading.RLock()
 
 
@@ -664,7 +597,6 @@ def save_settings(settings: Dict[str, Any]) -> None:
 def _save_settings_locked(settings: Dict[str, Any]) -> None:
     settings_file = _settings_file()
 
-    # Start from what is on disk, not defaults, so defaults are not written into the file.
     existing: Dict[str, Any] = {}
     if settings_file.exists():
         try:
@@ -697,7 +629,6 @@ def _save_settings_locked(settings: Dict[str, Any]) -> None:
     from eli.core.secure_io import secure_write_text as _secure_write
     _secure_write(settings_file, json.dumps(existing, indent=2, ensure_ascii=False), mode=0o600)
 
-    # Keep the process env in sync with the saved model path, or get_model_path() keeps the GGUF pinned at first load.
     try:
         apply_env(dict(existing))
     except Exception:
@@ -715,14 +646,11 @@ def update_settings(**kwargs: Any) -> Dict[str, Any]:
     return load_settings()
 
 
-# Keys that take effect per-inference call (no Llama rebuild required).
-# These pass through to the generation call directly.
 LIVE_KEYS: set = {
     "max_tokens", "temperature", "top_p", "top_k", "repeat_penalty",
     "stop_sequences",
 }
 
-# Keys that require a Llama rebuild to take effect.
 RELOAD_KEYS: set = {
     "provider", "model_path", "custom_model_path", "bundled_model_path",
     "gguf_model_path", "ollama_host", "ollama_model",
@@ -823,18 +751,16 @@ def apply_env(settings=None):
 
     if n_ctx > 0:
         os.environ["ELI_GGUF_N_CTX"] = str(n_ctx)
-    else:                                    # auto: nothing pinned
+    else:
         os.environ.pop("ELI_GGUF_N_CTX", None)
     os.environ["ELI_GGUF_N_BATCH"] = str(n_batch)
     for _env in ("ELI_GGUF_THREADS", "ELI_N_THREADS"):
         if n_threads > 0:
             os.environ[_env] = str(n_threads)
-        else:                                # auto: nothing pinned
+        else:
             os.environ.pop(_env, None)
-    # n_gpu_layers is not exported: the loader reads it per model (pinned_gpu_layers_for_model)
     os.environ["ELI_MAX_TOKENS"] = str(max_tokens)
 
-    # legacy mirrors for older callers still reading the non-GGUF names
     if n_ctx > 0:
         os.environ["ELI_N_CTX"] = str(n_ctx)
     else:
@@ -844,8 +770,6 @@ def apply_env(settings=None):
     os.environ["ELI_GGUF_USE_MMAP"] = "1" if bool(s.get("use_mmap", True)) else "0"
     os.environ["ELI_GGUF_USE_MLOCK"] = "1" if bool(s.get("use_mlock", False)) else "0"
 
-    # Multi-GPU split (single-GPU users: all empty → no-op). Resolved from settings/env or
-    # config/gpu_profiles.json; published for the loader to apply via tensor_split.
     _gpu_ts, _gpu_main, _gpu_sm = _resolve_gpu_split(s)
     if _gpu_ts:
         os.environ["ELI_GGUF_TENSOR_SPLIT"] = str(_gpu_ts)
@@ -857,8 +781,6 @@ def apply_env(settings=None):
         for _k in ("ELI_GGUF_TENSOR_SPLIT", "ELI_GGUF_MAIN_GPU", "ELI_GGUF_SPLIT_MODE"):
             os.environ.pop(_k, None)
 
-    # Deep-thinking toggle for reasoning models → ELI_MODEL_THINK (read by
-    # gguf_inference._no_think_prefill). Don't clobber an explicit shell override.
     if "ELI_MODEL_THINK" not in os.environ:
         os.environ["ELI_MODEL_THINK"] = "1" if bool(s.get("model_thinking", False)) else "0"
 
@@ -872,8 +794,6 @@ def apply_env(settings=None):
 
     return s
 
-# --- ELI portability runtime path guard: BEGIN ---
-# A copied install's absolute values for these keys are moved onto this install; other paths are the user's own choice.
 _ROOT_KEYS = ("project_root", "root", "base_dir", "base_path")
 _INSTALL_PATH_KEYS = (
     "artifacts_dir", "config_dir", "runtime_snapshot", "state", "user_profile", "world_model",
@@ -937,7 +857,6 @@ def _eli_runtime_external_path_to_current_install(candidate, root):
         "models", "blueprints", "reports", "test_reports",
     }
 
-    # The last of the install's own top folders on the way to the file (the first could be a same-named folder above the old install).
     for i in range(len(parts) - 2, -1, -1):
         if parts[i] in project_tops:
             try:
@@ -961,7 +880,6 @@ def _eli_runtime_sanitize_path_string(key: str, value: str):
         return value
 
     if not _eli_runtime_key_is_pathlike(key_s):
-        # Runtime settings should not contain prose, but avoid rewriting ordinary strings.
         return value
 
     try:
@@ -984,7 +902,6 @@ def _eli_runtime_sanitize_path_string(key: str, value: str):
     model_key = "model" in key_l
 
     if model_key:
-        # A model the user chose outside ELI's folder is theirs to keep: only a path that no longer exists here is stale.
         if allow_external_models or resolved.is_file() or resolved.is_dir():
             return str(resolved)
 
@@ -992,10 +909,8 @@ def _eli_runtime_sanitize_path_string(key: str, value: str):
         if mapped is not None and mapped.exists():
             return str(mapped.resolve(strict=False))
 
-        # Clean install with no local model selected yet.
         return ""
 
-    # Explicit project-root style keys must point to this install.
     if key_l in _ROOT_KEYS:
         return str(root)
 
@@ -1003,7 +918,6 @@ def _eli_runtime_sanitize_path_string(key: str, value: str):
     if mapped is not None:
         return str(mapped.resolve(strict=False))
 
-    # External non-model path with no safe mapping. Clear it.
     return ""
 
 
@@ -1091,7 +1005,6 @@ _STALE_ENV_CHECKED = False
 def _eli_portability_load_settings(*args, **kwargs):
     global _STALE_ENV_CHECKED
     if not _STALE_ENV_CHECKED:
-        # Only what a copied install inherits at process start: a path set since, by ELI or a test, was set on purpose.
         _STALE_ENV_CHECKED = True
         _eli_runtime_clear_stale_env_paths()
     settings = _load_settings_unsanitized(*args, **kwargs)
@@ -1099,13 +1012,11 @@ def _eli_portability_load_settings(*args, **kwargs):
         str(os.environ.get("ELI_SETTINGS_FILE") or os.environ.get("ELI_SETTINGS_PATH") or "").strip()
     )
     if not explicit_settings_file and isinstance(settings, dict):
-        # Only the settings that name a part of this install are moved onto it; the user's own folders and files are kept.
         for key in _INSTALL_PATH_KEYS:
             val = settings.get(key)
             if isinstance(val, str) and val.strip():
                 settings[key] = _eli_runtime_sanitize_path_string(key, val)
 
-    # Final authoritative install-local path correction for common root keys.
     try:
         root = _eli_runtime_physical_project_root()
         if isinstance(settings, dict):
@@ -1116,9 +1027,7 @@ def _eli_portability_load_settings(*args, **kwargs):
         log.debug("suppressed exception", exc_info=True)
 
     return settings
-# --- ELI portability runtime path guard: END ---
 
-# Final portability wrapper, at EOF so no earlier load_settings() or env overlay can bypass it.
 try:
     _eli_load_settings_before_final_portability_wrapper = _eli_portability_load_settings
 except NameError:
@@ -1164,7 +1073,6 @@ def _eli_final_sanitize_loaded_settings(settings):
             if key in settings:
                 settings[key] = _eli_final_clean_path_value(settings.get(key))
 
-    # Remove stale project-local path authority keys if they point outside this install.
     root = _eli_final_project_root().resolve()
     for key in ("project_root",) + _INSTALL_PATH_KEYS:
         if key not in settings:

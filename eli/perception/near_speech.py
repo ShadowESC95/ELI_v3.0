@@ -28,21 +28,19 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 SR = 16000
-HOP_S = 0.016                 # one analysis frame per 16 ms, 32 ms windows half overlapping
+HOP_S = 0.016
 HOP = int(SR * HOP_S)
 WIN = 2 * HOP
-# 24 bands over the speech range, log-spaced as hearing is
 EDGES_HZ = np.geomspace(150.0, 7000.0, 25)
-TAPS = 24                     # the room's tail per band: 24 frames, 384 ms
-LEARN_S = 12.0                # music heard before anything is judged
-MAX_LAG_S = 1.0               # output-to-mic delays searched: both streams' buffers and the room
-MIN_ECHO_CORR = 0.3           # below this the mic does not hear the output (headphones): nothing to do
-Z = 5.0                       # a frame is near speech past the median score + 5 robust deviations
-NEED_FRAMES = 6               # for 6 frames running (96 ms)
-SETTLE_S = 2.0                # after the output's level changes, its old level's tail dies away first
-RELAG_EVERY_S = 5.0           # the delay is measured again this often while nobody speaks
+TAPS = 24
+LEARN_S = 12.0
+MAX_LAG_S = 1.0
+MIN_ECHO_CORR = 0.3
+Z = 5.0
+NEED_FRAMES = 6
+SETTLE_S = 2.0
+RELAG_EVERY_S = 5.0
 MU_LEARN, MU_TRACK = 0.5, 0.05
-# The output is playing while its last sound is younger than ECHO_SPAN_S (the delays searched plus the room's tail); sound is anything above one 16-bit step.
 ECHO_SPAN_S = MAX_LAG_S + TAPS * HOP_S
 SILENT_RMS = 1.0 / 32768.0
 
@@ -59,7 +57,7 @@ class _Frames:
 
     def __init__(self):
         self._buf = np.zeros(0, dtype=np.float32)
-        self._n = 0                      # samples received
+        self._n = 0
         self._anchor: Optional[float] = None
 
     def push(self, x: np.ndarray, t_end: float) -> List[tuple]:
@@ -68,7 +66,7 @@ class _Frames:
         clock = None if self._anchor is None else self._anchor + self._n / SR
         if clock is None or abs(clock - t_end) > HOP_S * 4:
             self._anchor = t_end - self._n / SR
-        start_n = self._n - len(self._buf) - len(x)     # sample number of self._buf[0]
+        start_n = self._n - len(self._buf) - len(x)
         buf = np.concatenate([self._buf, x])
         out = []
         pos = 0
@@ -93,9 +91,9 @@ class NearSpeech:
         n = int(_RING_S / HOP_S)
         self._ref_slots: dict = {}
         self._ref_order: deque = deque(maxlen=n)
-        self._hist: deque = deque(maxlen=int((LEARN_S + MAX_LAG_S) / HOP_S))   # (slot, mic energy sum)
-        self._lag: Optional[int] = None        # frames
-        self._heard = False                    # the output is heard at the mic
+        self._hist: deque = deque(maxlen=int((LEARN_S + MAX_LAG_S) / HOP_S))
+        self._lag: Optional[int] = None
+        self._heard = False
         self._w = np.zeros((len(_BAND_MASKS), TAPS))
         self._w[:, 0] = 1e-3
         self._floor = np.full(len(_BAND_MASKS), 1e-9)
@@ -104,16 +102,15 @@ class NearSpeech:
         self._stats: Optional[tuple] = None
         self._run = 0
         self._in_speech = False
-        self._frames = 0                       # mic frames seen: the detector's own clock
-        self.last_frames: List[tuple] = []     # the mic's band-energy frames from the last chunk
+        self._frames = 0
+        self.last_frames: List[tuple] = []
         self._hold_until = 0
         self._frozen = False
         self._next_relag = 0
-        self._sounded_at: Optional[float] = None   # when the output last held sound
-        self._clock = 0.0                          # the latest stamp of either stream: the streams' own now
-        self._measured = False                     # whether the mic was checked for the output yet
+        self._sounded_at: Optional[float] = None
+        self._clock = 0.0
+        self._measured = False
 
-    # ── the output ───────────────────────────────────────────────────────────
     def reference(self, x, t_end: float) -> None:
         x = np.asarray(x, dtype=np.float32).ravel()
         self._clock = max(self._clock, float(t_end))
@@ -136,7 +133,7 @@ class NearSpeech:
             self._frozen = bool(lowered)
             self._hold_until = self._frames + int(SETTLE_S / HOP_S)
             self._run, self._in_speech = 0, False
-            self._hist.clear()           # the step in level is not the room's delay: measured on what follows
+            self._hist.clear()
 
     @property
     def active(self) -> bool:
@@ -154,12 +151,11 @@ class NearSpeech:
         delay has been measured, it is taken to be heard, as speakers would be)."""
         return self.playing(now) and (self._heard or not self._measured)
 
-    # ── the microphone ───────────────────────────────────────────────────────
     def mic(self, x, t_end: float) -> List[float]:
         onsets = []
         self._clock = max(self._clock, float(t_end))
         with self._lock:
-            self.last_frames = self._mic.push(x, t_end)        # BargeIn reads the same frames
+            self.last_frames = self._mic.push(x, t_end)
             for t, e in self.last_frames:
                 hit = self._frame(int(round(t / HOP_S)), e)
                 if hit:
@@ -170,7 +166,7 @@ class NearSpeech:
         rows = [self._ref_slots.get(slot - self._lag - k) for k in range(TAPS)]
         if any(r is None for r in rows):
             return None
-        return np.stack(rows, axis=1)                    # (bands, taps), newest first
+        return np.stack(rows, axis=1)
 
     def _measure_lag(self) -> None:
         pairs = list(self._hist)
@@ -195,8 +191,6 @@ class NearSpeech:
         self._heard = heard
         if heard:
             if self._lag is not None and best_lag != self._lag:
-                # the same room, paired a frame or two differently: each band's filter moves with it
-                # (tap k now holds the reference frame tap k + shift held), so nothing is learnt again
                 shift = best_lag - self._lag
                 moved = np.zeros_like(self._w)
                 for k in range(TAPS):
@@ -226,11 +220,9 @@ class NearSpeech:
         est = np.sum(self._w * r, axis=1)
         score = float(np.mean(np.maximum(np.log((x + 1e-12) / (est + self._floor + 1e-12)), 0.0)))
         if self._frozen or now < self._hold_until:
-            # ELI holds the output lowered, or just changed its level: nothing is judged and nothing learnt (the share learnt before holds when the level is back)
             return False
-        first = self._learnt < int(LEARN_S / HOP_S)     # the music's share not known yet
+        first = self._learnt < int(LEARN_S / HOP_S)
         quiet = self._stats is None or score < self._stats[0] + Z * self._stats[1]
-        # learnt from music alone: at first, then while nobody speaks
         if first or quiet:
             err = x - est
             mu = MU_LEARN if first else MU_TRACK
@@ -241,14 +233,14 @@ class NearSpeech:
             self._learnt += 1
             self._scores.append(score)
             if self._learnt >= int(LEARN_S / HOP_S) and len(self._scores) > 10:
-                h = np.array(self._scores)[len(self._scores) // 2:]     # once the filter has settled
+                h = np.array(self._scores)[len(self._scores) // 2:]
                 med = float(np.median(h))
                 self._stats = (med, float(1.4826 * np.median(np.abs(h - med)) + 1e-6))
             return False
         if self._stats is None:
             return False
         if not self._in_speech:
-            self._scores.append(score)             # the music's own spread, speech kept out of it
+            self._scores.append(score)
         if score > self._stats[0] + Z * self._stats[1]:
             self._run += 1
             if self._run == NEED_FRAMES and not self._in_speech:
@@ -328,7 +320,7 @@ class OutputTap:
         return False
 
     def _read(self) -> None:
-        chunk = HOP * 4 * 2                       # 64 ms of 16-bit samples per read
+        chunk = HOP * 4 * 2
         pipe = self._proc.stdout
         while not self._stop.is_set():
             data = pipe.read(chunk)

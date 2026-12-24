@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Dict, List
 
-_ELI_ROOT = Path(__file__).resolve().parents[1]            # eli/
+_ELI_ROOT = Path(__file__).resolve().parents[1]
 _PROJECT_ROOT = _ELI_ROOT.parent
 
 _DEF_TMPL = r"^\s*(?:async\s+)?def\s+{name}\b|^\s*class\s+{name}\b"

@@ -23,7 +23,6 @@ def _h_calculate(a, args):
     from eli.cognition.output_governor import plain_number, worked_out
     asked = " ".join(str(args.get("sum") or "").replace("×", "*").replace("÷", "/").replace("−", "-").split())
     if not asked:
-        # given none (the model chose it and left the sum out): asked for, and run again with the answer
         msg = "Which sum? Give it to me in figures."
         return {"ok": False, "action": a, "error": "no sum given", "content": msg, "response": msg,
                 "awaiting": {"command": "work out {answer}", "action": a, "needs": "sum", "arg": "sum"}}
@@ -49,17 +48,14 @@ def _h_check_chronal_alignment(a, args):
 
 def _h_data_fabricator(a, args):
     try:
-        # If a topic/prompt is provided, generate a document first then open it.
         topic = str((args or {}).get("topic") or (args or {}).get("query") or (args or {}).get("text") or (args or {}).get("message") or "").strip()
         if topic:
             r = _execute_impl(action="GENERATE_DOCUMENT", args={"topic": topic, "format": (args or {}).get("format") or "md"})
-            # If generation succeeded, also open it in this OS's editor
             if r.get("ok") and r.get("path"):
                 from eli.utils.platform_compat import open_role
                 open_role("editor", str(r.get("path"))) or open_file(str(r.get("path")))
             return r
 
-        # Otherwise a new blank file in ELI's own documents folder, opened in this OS's editor.
         from eli.core.paths import documents_dir
         from eli.utils.platform_compat import open_role
         out_dir = Path(documents_dir())
@@ -72,7 +68,6 @@ def _h_data_fabricator(a, args):
             msg = f"Opened editor: {editor}"
             return {"ok": True, "action": a, "path": str(out_path), "content": msg, "response": msg}
 
-        # Fallback: open with default system handler
         open_file(str(out_path))
         msg = f"Opened file: {out_path}"
         return {"ok": True, "action": a, "path": str(out_path), "content": msg, "response": msg}
@@ -80,7 +75,6 @@ def _h_data_fabricator(a, args):
         return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
 
-# How long one read-only git command may take (code_monitor gives its git diff the same).
 GIT_TIMEOUT_S = 30.0
 
 

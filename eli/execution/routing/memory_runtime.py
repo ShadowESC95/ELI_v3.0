@@ -4,7 +4,6 @@ from __future__ import annotations
 import re
 
 
-# "What have you been doing?" after a question about code updates is the maintenance question; mid-chat it is small talk.
 _BARE_ACTIVITY_PHRASES = (
     "what have you been doing",
     "what have you been processing",
@@ -17,7 +16,6 @@ _BARE_ACTIVITY_PHRASES = (
 _DEV_UPDATE_SUBJECT_RE = re.compile(
     r"\b(code|codebase|repo|repositor\w*|git|commit\w*|version|build|patch\w*|"
     r"capabilit\w*|module|tests?\b|upgrade\w*|"
-    # "checks"/"updates" as maintenance nouns, not "checking in/up".
     r"checks?\b|checked\b|updates?\b|updated\b|"
     r"maintenance|deploy\w*|repair\w*|refactor\w*|"
     r"fix(?:es|ed|ing)?|"
@@ -34,8 +32,7 @@ def _eli_activity_question_is_about_dev_work(low: str) -> bool:
     """
     text = str(low or "")
     if not any(p in text for p in _BARE_ACTIVITY_PHRASES):
-        return True          # not a bare activity question; caller's own match governs
-    # Rapport "checking in/up on you" must not count as a maintenance "check".
+        return True
     scrubbed = re.sub(
         r"\bcheck(?:ing|ed)?\s+(?:in|up)\b(?:\s+on\b)?(?:\s+you\b)?",
         " ",
@@ -69,22 +66,18 @@ def _eli_memory_runtime_route_lock_should_trigger(text):
 
     if _not_asking_about_the_memory_machinery(str(text or "").strip()):
         return False
-    # what the message asks: a sentence that only says something of ELI's memory asks for no report on it
     raw = without_statements(str(text or "").strip())
     low = raw.lower()
 
     if not low:
         return False
-    # "GPU memory", "VRAM temperature": hardware, not the memory subsystem, unless it also names the machinery.
     if _re.search(r"\b(?:gpu|vram|cuda|nvidia|graphics|thermal|temperature|temp)\b", low) and not _re.search(
             r"\b(?:sqlite|databases?|db|tables?|faiss|fts5?|schema|explain_memory_runtime|memory (?:system|internals|architecture))\b", low):
         return False
 
-    # Literal control/action invocation.
     if _re.search(r"\b(?:run|execute|call|invoke)?\s*`?explain_memory_runtime`?\b", low):
         return True
 
-    # Direct architecture/internal-memory requests.
     if _re.search(
         r"\b("
         r"explain exactly how your memory system works internally|"
@@ -100,7 +93,6 @@ def _eli_memory_runtime_route_lock_should_trigger(text):
     ):
         return True
 
-    # Broader DB/schema/function phrasing.
     if _re.search(r"\bmemor(?:y|ies)\b", low) and _re.search(
         r"\b("
         r"database files?|db files?|databases?|sqlite|tables?|schema|"
@@ -110,7 +102,6 @@ def _eli_memory_runtime_route_lock_should_trigger(text):
         r")\b",
         low,
     ):
-        # Personal profile questions stay personal-memory unless architecture/schema/files/functions are asked.
         asks_profile = _re.search(
             r"\b(what do you know about me|what do you remember about me|"
             r"my preferences|my profile|who am i|what is my name)\b",

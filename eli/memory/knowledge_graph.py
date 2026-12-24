@@ -27,7 +27,6 @@ import threading
 import time
 import re
 
-# Common English words that should never become KG entities
 _STOPWORDS = frozenset({
     "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
     "have", "has", "had", "do", "does", "did", "will", "would", "could",
@@ -39,13 +38,11 @@ _STOPWORDS = frozenset({
     "what", "which", "who", "whom", "when", "where", "why", "how", "all",
     "just", "so", "then", "than", "also", "very", "too", "some", "any",
     "also", "yes", "yeah", "ok", "okay", "hey", "hi", "hello", "well",
-    # quantifiers and frequency words ("Nobody uses cash anymore" is no entity)
     "nobody", "everybody", "everyone", "someone", "somebody", "anyone", "anybody", "noone",
     "nothing", "everything", "something", "anything", "people", "none", "each", "every",
     "many", "most", "never", "always", "often", "sometimes", "usually", "still",
 })
 
-# Family/pet nouns for possessive facts ("my dog Biscuit"): surface word -> normalised relation.
 _REL_NORMALISE = {
     "puppy": "dog", "pup": "dog", "kitten": "cat", "kitty": "cat",
     "mum": "mother", "mom": "mother", "mummy": "mother", "mommy": "mother",
@@ -70,8 +67,6 @@ log = get_logger(__name__)
 _INSTANCE: Optional["KnowledgeGraph"] = None
 _LOCK = threading.Lock()
 
-
-# Schema
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS kg_entities (
@@ -126,30 +121,23 @@ def _db_path() -> Path:
         return Path(os.environ.get("ELI_MEMORY_DB", os.environ.get("ELI_MEMORY_DB_PATH", str(get_paths().user_db))))
 
 
-# Connection helper
-
 def _connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    # WAL where the filesystem allows it, DELETE where it does not (NTFS/exFAT/network mounts).
     from eli.core.sqlite_util import apply_pragmas
     apply_pragmas(conn, db_path=str(path), synchronous="NORMAL")
     return conn
 
 
-# KnowledgeGraph
-
 _NOT_A_KIND = frozenset("""not just still only well actually your the in all good happy high awake
 pretty certain it doing saying so too very really
-bit little tad touch wee lot smidge fair""".split())   # "I'm a bit tired" is a state, not a kind
+bit little tad touch wee lot smidge fair""".split())
 
-# A retired relation's weight is RETIRED_WEIGHT; anything at or under LIVE_WEIGHT is never shown.
 RETIRED_WEIGHT = 0.05
 LIVE_WEIGHT = 0.1
 
 
-# Point-in-time activities change constantly: the claims store (CHANGES_OFTEN) speaks for them, so they are hidden here.
 _VOLATILE_ACTIVITY_VERBS = ("watching", "watched", "playing", "played", "reading", "read",
                             "listening", "listening_to", "listened")
 
@@ -162,7 +150,6 @@ def _junk_name_relation(rel: Dict[str, Any]) -> bool:
     predicate = str(rel.get("predicate") or "").lower()
     obj = str(rel.get("object") or "").strip()
     if predicate == "is_a":
-        # A kind is a noun phrase; a state opens with a degree word, and a stored activity carries function words.
         words = [w.lower() for w in obj.split()]
         return (not words or words[0] in _NOT_A_KIND or len(words) > 4
                 or any(w in _STOPWORDS for w in words[1:]))
@@ -208,12 +195,10 @@ def relation_line(subject: str, predicate: str, obj: str, ts: Any = None) -> str
     return f"{subject} —[{predicate}]→ {as_of(obj, ts)}{_as_of_day({'ts': ts})}"
 
 
-# Statements: a taste is the user's only when a first-person holder stands right before the verb; a negation between flips it.
 _OBJ = r"(?P<obj>[A-Za-z0-9][A-Za-z0-9 _\-\.'’]{1,39}?)"
 _OBJ_END = (r"(?=\s+(?:but|because|though|although|whereas|unless|except|when|if|while)\b"
             r"|\s+(?:and|or)\s+(?:i|i'm|i'd|i've|my|he|she|they|we|you)\b"
             r"|\s+(?:a\s+lot|a\s+bit|so\s+much|very\s+much|too\s+much|as\s+well|too)(?=[\s.,;:!?]|$)"
-            # when it holds is not part of what is liked: "olives any more", "olives again"
             r"|\s+(?:any\s*more|again|now|these\s+days|nowadays|lately|recently)(?=[\s.,;:!?]|$)"
             r"|[,;:!?\n]|\.(?:\s|$)|$)")
 _ADV = (r"(?:\s+(?:really|actually|still|also|just|truly|honestly|generally|usually|always|definitely|"
@@ -227,7 +212,6 @@ _STATEMENT_PATTERNS: List[Tuple[str, "re.Pattern"]] = [
         rf"\b(?P<holder>i|user)(?P<aux>['’]d|\s+would|\s+do|\s+does|\s+did)?{_ADV}"
         rf"(?:\s+(?:not|never|no\s+longer)|n['’]t)?{_ADV}\s+(?P<verb>{'|'.join(_DISLIKING + _LIKING)})s?"
         rf"(?P<not_to>\s+not\s+to)?\s+{_OBJ}{_OBJ_END}", re.I)),
-    # "I am a X" / "I'm an X": the article is required, or every "I'm going to bed now" became a fact.
     ("is_a", re.compile(rf"\b(?P<holder>i)(?:\s+am|['’]m)\s+(?P<verb>an?)\s+(?P<obj>[A-Za-z][a-zA-Z ]{{2,30}}?){_OBJ_END}",
                         re.I)),
     ("works_on", re.compile(rf"\b(?P<subj>[A-Za-z][a-zA-Z0-9]{{1,20}})\s+(?P<verb>works\s+on)\s+{_OBJ}{_OBJ_END}", re.I)),
@@ -251,7 +235,6 @@ def statements(text: str) -> List[Tuple[str, str, str]]:
             for m in pattern.finditer(sentence):
                 obj = m.group("obj").strip(" .,;:!?-_'\"’")
                 first = (obj.split() or [""])[0].lower()
-                # "I love my dog", "I like it when...": a pronoun or a possessive names no thing
                 if len(obj) < 2 or obj.lower() in _STOPWORDS or (first in _STOPWORDS and first not in ("the", "a", "an")):
                     continue
                 if "holder" in pattern.groupindex:
@@ -265,7 +248,6 @@ def statements(text: str) -> List[Tuple[str, str, str]]:
                     said = sentence[(starts[-1] if starts else 0):m.start("verb")]
                 negated = bool(_NEGATION.search(said)) or bool(m.groupdict().get("not_to"))
                 if kind == "taste":
-                    # "I'd like to book a table": a wish for now, not a taste
                     if (m.group("aux") or "").strip().lower() in ("'d", "’d", "would") and (
                             m.group("not_to") or obj.lower().startswith("to ")):
                         continue
@@ -283,15 +265,11 @@ def statements(text: str) -> List[Tuple[str, str, str]]:
     return out
 
 
-# Identity predicates and possessions come only from the user's own words, never from assistant turns.
 _TRUSTED_SOURCES = frozenset({"user", "user_explicit", "identity_extract"})
 _IDENTITY_PREDICATES = frozenset({"has_name", "nickname"})
-# A liking and a dislike of one object cannot both stand: the newer retires the older.
 _CONTRARY = {"prefers": "dislikes", "dislikes": "prefers"}
 _IDENTITY_PATTERNS = (
-    # "User's name is X" / "my name is X"
     (r"(?:user(?:'s)?\s+name\s+is|my\s+name\s+is)\s+([A-Za-z][a-zA-Z ]{1,24})", "has_name"),
-    # "nickname: X" / "also known as X" / "call me X"
     (r"(?:nickname[:\s]+|also\s+known\s+as\s+|call\s+me\s+)([A-Za-z][a-zA-Z ]{1,20})", "nickname"),
 )
 _POSSESSIVE = frozenset(f"has_{_REL_NORMALISE.get(w, w)}" for w in _REL_WORDS)
@@ -306,11 +284,9 @@ def possessions(text: str) -> List[Tuple[str, str]]:
     rel_alt = "|".join(sorted(set(_REL_WORDS), key=len, reverse=True))
     name_grp = r"[A-Z][A-Za-z'’\-]{1,20}"
     patterns = [
-        # name AFTER: my <rel> [is/named/called/'s name is] <Name> ("My" opening a sentence too)
         rf"\b[Mm]y\s+(?P<rel>{rel_alt})"
         rf"(?:’s\s+name\s+is|'s\s+name\s+is|\s+(?:is\s+)?(?:called\s+|named\s+)?)"
         rf"\s*(?P<name>{name_grp})",
-        # name BEFORE: <Name> (my <rel>) | <Name>, my <rel> | <Name> is my <rel>
         rf"(?P<name>{name_grp})\s*(?:\(\s*|,\s*|\s+is\s+)my\s+(?P<rel>{rel_alt})\b",
     ]
     for pat in patterns:
@@ -332,7 +308,6 @@ def read_triples(text: str, source: str = "memory") -> List[Tuple[str, str, str]
         return []
     out: List[Tuple[str, str, str]] = []
     if source in _TRUSTED_SOURCES:
-        # Names come from the shared extractor, which refuses non-names ("my name is listed as unknown").
         declared: Dict[str, str] = {}
         try:
             from eli.runtime.identity_validation import extract_explicit_identity_facts
@@ -357,7 +332,7 @@ def read_triples(text: str, source: str = "memory") -> List[Tuple[str, str, str]
 class KnowledgeGraph:
     """SQLite-backed entity-relation knowledge graph."""
 
-    relation_line = staticmethod(relation_line)     # for callers holding the graph (agent_bus)
+    relation_line = staticmethod(relation_line)
 
     def __init__(self, db_path: Optional[Path] = None):
         self._path = Path(db_path) if db_path else _db_path()
@@ -375,11 +350,9 @@ class KnowledgeGraph:
         return self._path
 
     def _init_schema(self) -> None:
-        # executescript() handles multi-statement DDL whose triggers contain semicolons.
         conn = _connect(self._path)
         try:
             conn.executescript(_DDL)
-            # Relations are per user (policy.owner_key: '' is the owner), so uniqueness carries the user; older rows are the owner's.
             if "user_id" not in {r[1] for r in conn.execute("PRAGMA table_info(kg_relations)")}:
                 conn.execute("ALTER TABLE kg_relations ADD COLUMN user_id TEXT DEFAULT ''")
             conn.execute("DROP INDEX IF EXISTS kg_rel_unique")
@@ -391,8 +364,6 @@ class KnowledgeGraph:
 
     def _conn(self) -> sqlite3.Connection:
         return _connect(self._path)
-
-    # Entity CRUD
 
     def upsert_entity(
         self,
@@ -417,7 +388,6 @@ class KnowledgeGraph:
                 ).fetchone()
                 if row:
                     eid = row["id"]
-                    # Merge aliases
                     existing_aliases = set(a.strip() for a in (row["aliases"] or "").split(",") if a.strip())
                     new_aliases = set(a.strip() for a in aliases_str.split(",") if a.strip())
                     merged = ", ".join(sorted(existing_aliases | new_aliases))
@@ -451,7 +421,6 @@ class KnowledgeGraph:
             ).fetchone()
             if row:
                 return row["id"]
-            # an alias, as one whole entry of the comma-separated list
             row = conn.execute(
                 "SELECT id FROM kg_entities WHERE ',' || REPLACE(LOWER(COALESCE(aliases, '')), ', ', ',') || ',' "
                 "LIKE '%,' || ? || ',%'", (name.lower(),)
@@ -459,8 +428,6 @@ class KnowledgeGraph:
             return row["id"] if row else None
         finally:
             conn.close()
-
-    # Relation CRUD
 
     def add_relation(
         self,
@@ -486,7 +453,7 @@ class KnowledgeGraph:
         if sid is None or oid is None:
             return False
         if sid == oid:
-            return False  # skip self-loops (e.g. alias resolving to same entity)
+            return False
         with self._lock:
             conn = self._conn()
             try:
@@ -496,7 +463,6 @@ class KnowledgeGraph:
                     (sid, predicate, oid, who)
                 ).fetchone()
                 if existing:
-                    # ts stays when it was first learned: the profile sync re-adds every relation.
                     conn.execute(
                         "UPDATE kg_relations SET weight=MAX(weight,?) WHERE id=?",
                         (weight, existing["id"])
@@ -512,8 +478,6 @@ class KnowledgeGraph:
                 return True
             finally:
                 conn.close()
-
-    # Query
 
     def query_entity(self, name: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """Return entity dict with its outbound and inbound relations: the user's own (user_id None:
@@ -581,7 +545,6 @@ class KnowledgeGraph:
                 ).fetchall()
                 new_frontier = []
                 for row in rows:
-                    # A retired name or a mood stored as a kind is neither shown nor walked through.
                     if not live_relation(dict(row)):
                         continue
                     results.append(dict(row))
@@ -601,13 +564,11 @@ class KnowledgeGraph:
             return []
         conn = self._conn()
         try:
-            # FTS5 attempt
             try:
                 fts_q = " OR ".join(
                     f'"{t}"' for t in re.split(r"[^a-zA-Z0-9_]+", q) if len(t) > 1
                 )
                 if fts_q:
-                    # by BM25 match, then the newest (confidence is 1.0 for every entity)
                     rows = conn.execute(
                         """SELECT e.* FROM kg_entities e
                            JOIN kg_entities_fts f ON e.id=f.rowid
@@ -618,7 +579,6 @@ class KnowledgeGraph:
                     return [dict(r) for r in rows]
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-            # LIKE fallback
             like = f"%{q.lower()}%"
             rows = conn.execute(
                 """SELECT * FROM kg_entities
@@ -630,7 +590,6 @@ class KnowledgeGraph:
         finally:
             conn.close()
 
-    # Patterns that imply the user is asking about their own identity
     _IDENTITY_RE = re.compile(
         r"\b(who am i|my name|know me|who i am|do you know|what('?s| is) my|"
         r"remember me|you know me|call me|am i|i am)\b",
@@ -661,7 +620,6 @@ class KnowledgeGraph:
         max_relations = max(1, int(max_relations))
         hits = self.search_entities(query, limit=max_entities)
         if not hits:
-            # Seed with identity entities for first-person queries
             if self._IDENTITY_RE.search(query):
                 for seed in ("User",):
                     for h in self.search_entities(seed, limit=2):
@@ -669,7 +627,6 @@ class KnowledgeGraph:
                             hits.append(h)
 
         if not hits:
-            # Try individual tokens (proper nouns / meaningful words only)
             tokens = [
                 t for t in re.split(r"[^a-zA-Z0-9_]+", query)
                 if len(t) > 1 and t.lower() not in _STOPWORDS
@@ -685,7 +642,6 @@ class KnowledgeGraph:
         if not hits:
             return ""
 
-        # Each relation says when the graph learned it, so an old fact does not read as current.
         from eli.cognition.evidence_format import as_of
         lines: List[str] = []
         seen_triples: set = set()
@@ -704,7 +660,6 @@ class KnowledgeGraph:
                 header += f": {desc}"
             if aliases:
                 header += f" — also known as: {aliases}"
-            # Relations matching a query token go first, so "what is my dog's name" is not crowded out by the cap.
             _q_toks = {
                 t.lower() for t in re.split(r"[^a-zA-Z0-9]+", query)
                 if len(t) > 2 and t.lower() not in _STOPWORDS
@@ -715,16 +670,14 @@ class KnowledgeGraph:
                 _blob = f"{_rel.get('predicate','')} {_rel.get('object','')}".lower()
                 return sum(1 for _t in _q_toks if _t in _blob)
 
-            # Skip retired relations (weight demoted by the conflict handler) so a corrected name never leaks back.
             _outbound = sorted(
                 (r for r in (ent_detail.get("outbound") or []) if live_relation(r)),
                 key=_rel_relevance, reverse=True,
             )
-            # Inbound too: a retired value otherwise reached recall from the value's side.
             _inbound = [r for r in (ent_detail.get("inbound") or [])
                         if live_relation({**r, "object": name})]
             if not (desc or aliases or _outbound or _inbound):
-                continue                     # nothing of this user's to show: junk, or another user's
+                continue
             lines.append(header)
             for rel in _outbound[:max_relations]:
                 triple = (name, rel["predicate"], rel["object"])
@@ -750,8 +703,6 @@ class KnowledgeGraph:
             return {"entities": e, "relations": r}
         finally:
             conn.close()
-
-    # Automatic extraction from memory text
 
     def extract_from_memory(self, text: str, source: str = "memory", user_id: Optional[str] = None) -> int:
         """Write the triples read_triples() finds in a memory string. A new name or nickname for the
@@ -823,8 +774,6 @@ class KnowledgeGraph:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-
-# Singleton
 
 def get_knowledge_graph() -> KnowledgeGraph:
     global _INSTANCE

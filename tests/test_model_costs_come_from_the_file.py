@@ -64,16 +64,12 @@ def _dense(tmp_path, name="dense.gguf", *, blocks=28, block_mib=30, embd_mib=297
     return _gguf(tmp_path / name, "qwen3", base, tensors)
 
 
-# ── KV per token from the header, checked against llama.cpp's own numbers ────
-
 def test_grouped_query_attention_matches_llama_cpp(tmp_path):
-    # Qwen3-0.6B: llama.cpp reported 448 MiB for 4096 cells at f16, 112 KiB a token
     path = _dense(tmp_path)
     assert gguf_sizes.kv_bytes_per_token(path, "f16") == 112 * 1024
 
 
 def test_head_size_defaults_to_width_over_heads(tmp_path):
-    # SmolLM3 carries no key_length: 2048 wide, 16 heads, 4 KV heads, 36 layers -> 72 KiB measured
     path = _gguf(tmp_path / "s.gguf", "smollm3",
                  {"block_count": 36, "embedding_length": 2048, "attention.head_count": 16,
                   "attention.head_count_kv": 4}, {"blk.0.attn_q.weight": MIB})
@@ -81,7 +77,6 @@ def test_head_size_defaults_to_width_over_heads(tmp_path):
 
 
 def test_a_hybrid_model_caches_kv_on_its_attention_layers_only(tmp_path):
-    # Qwen3.6-35B-A3B: full attention every 4th of 40 layers, 2 KV heads of 256+256
     path = _gguf(tmp_path / "h.gguf", "qwen35moe",
                  {"block_count": 40, "embedding_length": 2048, "attention.head_count": 16,
                   "attention.head_count_kv": 2, "attention.key_length": 256,
@@ -89,11 +84,10 @@ def test_a_hybrid_model_caches_kv_on_its_attention_layers_only(tmp_path):
                  {"blk.0.attn_q.weight": MIB})
     per_token = gguf_sizes.kv_bytes_per_token(path, "f16")
     assert per_token == 10 * 2 * 512 * 2
-    assert per_token * 11 < 6000 * 40          # the constant was nearly twelve times this
+    assert per_token * 11 < 6000 * 40
 
 
 def test_sliding_window_and_shared_layers_err_large_never_small(tmp_path):
-    # gemma-4-E4B: llama.cpp measured 76 KiB a token; the header rules must not undercount
     path = _gguf(tmp_path / "g.gguf", "gemma4",
                  {"block_count": 42, "embedding_length": 2560, "attention.head_count": 8,
                   "attention.head_count_kv": 2, "attention.key_length": 512,
@@ -108,21 +102,16 @@ def test_cache_types_scale_by_their_block_layout(tmp_path):
     path = _dense(tmp_path)
     f16 = gguf_sizes.kv_bytes_per_token(path, "f16")
     assert gguf_sizes.kv_bytes_per_token(path, "q8_0") == pytest.approx(f16 * 34 / 64)
-    # ggml's layout of a q4_0 block, used to read a load report whatever made the cache
     assert gguf_sizes.bytes_per_element("q4_0") == 18 / 32
 
 
 def test_a_quantized_cache_is_the_one_measured_to_answer_the_same(tmp_path):
-    # llama.cpp 0.3.35, a 0.6B and a 7B model, processor / card / split: q8_0 answered word for
-    # word as fp16; q4_0 answered "Unity." for the capital of France. So q4_0 is never loaded,
-    # and a fit never counts on its size.
     assert gguf_sizes.QUANTIZED_CACHE == "q8_0"
     for asked in ("q4_0", "q4_1", "q5_0", "q5_1", "iq4_nl", "Q8_0"):
         assert gguf_sizes.effective_cache_type(asked) == "q8_0", asked
     for asked in ("", None, "f16", "no-such-type"):
         assert gguf_sizes.effective_cache_type(asked) == "f16", asked
     assert gguf_sizes.effective_cache_type("bf16") == "bf16"
-    # a stored setting as every loader and the settings page read it
     assert [gguf_sizes.cache_setting(s) for s in ("", None, "q4_0", "q8_0", "f16")] == ["", "", "q8_0", "q8_0", "f16"]
     path = _dense(tmp_path)
     assert gguf_sizes.kv_bytes_per_token(path, "q4_0") == gguf_sizes.kv_bytes_per_token(path, "q8_0")
@@ -131,15 +120,12 @@ def test_a_quantized_cache_is_the_one_measured_to_answer_the_same(tmp_path):
 
 
 def test_the_cache_type_is_given_to_llama_cpp_under_the_names_it_takes():
-    # It was passed as cache_type_k, which llama-cpp-python swallows in **kwargs: every load was
-    # fp16 (448 MiB for the model above at 4096) while every fit assumed q4_0 (126 MiB).
     assert gguf_sizes.llama_cache_args("q8_0") == {"type_k": 8, "type_v": 8, "flash_attn": True}
-    assert gguf_sizes.llama_cache_args("q4_0") == gguf_sizes.llama_cache_args("q8_0")   # never q4_0
+    assert gguf_sizes.llama_cache_args("q4_0") == gguf_sizes.llama_cache_args("q8_0")
     assert gguf_sizes.llama_cache_args("q8_0", "f16") == {"type_k": 8, "flash_attn": True}
-    assert gguf_sizes.llama_cache_args("bf16") == {"type_k": 30, "type_v": 30}   # not quantized
+    assert gguf_sizes.llama_cache_args("bf16") == {"type_k": 30, "type_v": 30}
     for default in ("", None, "f16", "F16 ", "no-such-type"):
         assert gguf_sizes.llama_cache_args(default) == {}
-    # every type the sizes are known for can be asked for, and none other
     assert set(gguf_sizes._GGML_TYPE_ID) == set(gguf_sizes._BYTES_PER_ELEMENT)
 
 
@@ -163,7 +149,6 @@ def test_the_cache_llama_cpp_made_is_read_from_its_report():
     assert gguf_sizes.loaded_cache_types(["llama_model_load: nothing about a cache\n"]) is None
 
 
-# llama.cpp 0.3.35, gemma-4-E4B at n_ctx 4096: two caches, the second with V wider than K
 _GEMMA_LOAD = [
     "llama_kv_cache:        CPU KV buffer size =    64.00 MiB\n",
     "llama_kv_cache: size =   64.00 MiB (  4096 cells,   4 layers,  1/1 seqs), K (f16):   32.00 MiB, V (f16):   32.00 MiB\n",
@@ -180,11 +165,10 @@ def test_a_load_report_replaces_the_estimate_with_the_measured_size(tmp_path, mo
     k, v, source = gguf_sizes.kv_elements_per_token(path)
     assert source == "measured"
     assert gguf_sizes.kv_bytes_per_token(path, "f16") == 76 * 1024
-    # a report from a q4_0 load still yields elements, so f16 sizing stays exact
     gguf_sizes.record_load_report(path, [
         "llama_kv_cache: size =  31.50 MiB (  4096 cells,  28 layers,  1/1 seqs), "
         "K (q4_0):   15.75 MiB, V (q4_0):   15.75 MiB\n"])
-    assert gguf_sizes.kv_bytes_per_token(path, "f16") == 28 * 1024     # 7168 K + 7168 V elements
+    assert gguf_sizes.kv_bytes_per_token(path, "f16") == 28 * 1024
 
 
 def test_a_log_without_a_kv_report_records_nothing(tmp_path, monkeypatch):
@@ -194,13 +178,10 @@ def test_a_log_without_a_kv_report_records_nothing(tmp_path, monkeypatch):
     assert gguf_sizes.kv_elements_per_token(path)[2] == "estimated"
 
 
-# ── weights per layer from the tensor table ──────────────────────────────────
-
 def test_embeddings_never_count_as_gpu_layers(tmp_path):
     path = _dense(tmp_path, blocks=10, block_mib=100, embd_mib=1000)
     w = gguf_sizes.weights(path)
-    assert w.gpu_bytes(5, experts_in_ram=False) == 5 * 100 * MIB          # the last five blocks
-    # every block plus the output layer, which with tied embeddings is a copy of token_embd
+    assert w.gpu_bytes(5, experts_in_ram=False) == 5 * 100 * MIB
     assert w.gpu_bytes(11, experts_in_ram=False) == (10 * 100 + 1000) * MIB
 
 
@@ -216,7 +197,6 @@ def test_expert_offload_keeps_experts_out_of_the_gpu_figure(tmp_path):
     assert w.experts_total == 4 * 200 * MIB
     assert w.gpu_bytes(5, experts_in_ram=True) == (4 * 8 + 64) * MIB
     assert w.gpu_bytes(5, experts_in_ram=False) == (4 * 208 + 64) * MIB
-    # the plan keeps the experts of as few leading layers in RAM as it needs: those of blocks 0 and 1 here
     assert w.gpu_bytes(5, experts_in_ram=2) == (4 * 8 + 2 * 200 + 64) * MIB
 
 
@@ -241,19 +221,15 @@ def test_a_model_that_runs_blocks_again_is_placed_by_llama_cpps_layer_slots(tmp_
     for a 26 GB file, and no placement fit."""
     path = _looped(tmp_path)
     head = gguf_sizes._header(path)
-    # llama.cpp's own mapping (layer_phys, src/models/inkling2-loop.cpp): the blocks, then the passes
     assert gguf_sizes.layer_slots(head.meta) == [0, 1, 2, 3, 4, 5, 2, 3, 2, 3]
     w = gguf_sizes.weights(path)
     assert w.blocks == 10
     assert w.block_bytes == (10 * MIB,) * 6 + (0,) * 4 and w.expert_bytes == (100 * MIB,) * 6 + (0,) * 4
     assert w.experts_total == 6 * 100 * MIB, "a pass shares its block's weights"
-    # the last 4 layers llama.cpp puts on a card are the passes: no weights go with them
     assert w.gpu_bytes(4, experts_in_ram=False) == 0
     assert w.gpu_bytes(11, experts_in_ram=False) == (6 * 110 + 64) * MIB
-    # each pass keeps a cache of its own, the size of its block's
     per_block = [(h * 64, h * 64) for h in (2, 2, 2, 2, 1, 1)]
     assert gguf_sizes._estimated_kv_elements_per_layer(head.meta) == per_block + [per_block[b] for b in (2, 3, 2, 3)]
-    # a model without the keys keeps one layer per block
     assert gguf_sizes.layer_slots(gguf_sizes._header(_dense(tmp_path, blocks=5)).meta) == [0, 1, 2, 3, 4]
 
 
@@ -273,8 +249,6 @@ def test_a_prediction_block_llama_cpp_skips_holds_no_weights(tmp_path):
     assert w.gpu_bytes(6, experts_in_ram=False) == 4 * 10 * MIB + 64 * MIB, "every layer and the output head"
     assert gguf_sizes.weights(_dense(tmp_path, blocks=5)).block_bytes == (30 * MIB,) * 5, "no MTP block, none left out"
 
-
-# ── what the model is, from its tensor table ─────────────────────────────────
 
 def _moe(tmp_path, **meta):
     """A small mixture of experts shaped like the A3B families: 8 experts a layer, 2 of them per token,
@@ -320,7 +294,7 @@ def test_the_fit_uses_the_files_sizes(tmp_path):
     from_file = hp.unified_fit_config(size_gb, 6000, 32.0, model_path=path, **kw)
     by_size = hp.unified_fit_config(size_gb, 6000, 32.0, model_path=str(tmp_path / "missing.gguf"),
                                     total_layers=32, **kw)
-    assert from_file[1] == -1 and 0 < by_size[1] < 32      # -1: every layer
+    assert from_file[1] == -1 and 0 < by_size[1] < 32
 
 
 def test_an_unreadable_file_falls_back_to_the_estimate(tmp_path):
@@ -329,8 +303,6 @@ def test_an_unreadable_file_falls_back_to_the_estimate(tmp_path):
     assert gguf_sizes.weights(bad) is None
     assert hp.model_cost(str(bad)) is None
 
-
-# ── decisions measured from the model and the machine ────────────────────────
 
 def test_kv_is_quantized_only_when_memory_limits_the_context(tmp_path, monkeypatch):
     import eli.core.startup_hardware_optimizer as sho

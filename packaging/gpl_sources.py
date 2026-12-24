@@ -98,9 +98,6 @@ ROOT = Path(__file__).resolve().parent.parent
 PYPI_JSON = "https://pypi.org/pypi/{name}/{version}/json"
 LGPL_LISTING = "LGPL_SOURCES.md"
 
-# Projects that put no sdist on PyPI, by the repository their metadata names, with the archive of each
-# version's source the project publishes, tried in order (the first that answers is listed). Qt for
-# Python's wheels (PySide6, PySide6_Essentials, PySide6_Addons, shiboken6) come from one tree.
 SOURCE_ARCHIVES: Dict[str, Tuple[str, ...]] = {
     "code.qt.io/cgit/pyside/pyside-setup.git": (
         "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-{version}-src/"
@@ -108,14 +105,10 @@ SOURCE_ARCHIVES: Dict[str, Tuple[str, ...]] = {
         "https://code.qt.io/cgit/pyside/pyside-setup.git/snapshot/pyside-setup-v{version}.tar.gz",
     ),
 }
-# Qt itself, the C++ libraries inside those wheels, at the version they carry: the archive a release
-# stays in first, then where a current release is published before it moves there.
 QT_SOURCE: Tuple[str, ...] = (
     "https://download.qt.io/archive/qt/{minor}/{version}/single/qt-everywhere-src-{version}.tar.xz",
     "https://download.qt.io/official_releases/qt/{minor}/{version}/single/qt-everywhere-src-{version}.tar.xz",
 )
-# A distribution file that is a Qt library (libQt6Core.so.6, Qt6Core.dll, QtCore.framework/...), and
-# the one that is Qt's core, whose package is asked which Qt it is.
 _QT_LIBRARY = re.compile(r"(?:^|/)(?:lib)?Qt\d+\w*\.(?:so[.\d]*|dll|dylib)$|(?:^|/)Qt\w*\.framework/")
 _QT_CORE = re.compile(r"(?:^|/)(?:lib)?Qt\d*Core(?:\.so[.\d]*|\.dll|\.dylib)?$|(?:^|/)QtCore\.framework/")
 
@@ -126,22 +119,13 @@ _LGPL = re.compile(r"(?<![A-Za-z])LGPL|GNU (?:LESSER|LIBRARY) (?:GENERAL )?PUBLI
 class LeftOut(NamedTuple):
     """A distribution under the GPL, or carrying a library that is, that a package ELI uses declares and
     no release carries."""
-    of: str                       # the package that declares it
-    modules: Tuple[str, ...]      # its import packages, which ELI.spec leaves out of the frozen apps
-    needs: Tuple[str, ...]        # what of that package needs it; ELI calls none of these
-    stand_in: str                 # what provides the same import package instead, or ""
-    held_by: str = ""             # where the package imports it unguarded: ELI's function that imports
-                                  # the package with a placeholder for it ("module:function")
+    of: str
+    modules: Tuple[str, ...]
+    needs: Tuple[str, ...]
+    stand_in: str
+    held_by: str = ""
 
 
-# PyAutoGUI 0.9.54 imports mouseinfo and pymsgbox inside try/except ImportError and in their place puts
-# a function that raises only when it is called: pyautogui.mouseInfo() and its alert, confirm, prompt
-# and password boxes are all that need them, and ELI calls none of those. Its X11 backend drives the
-# Xlib package, which python-xlib (LGPL, in pyproject.toml's dependencies on Linux) provides;
-# python3-xlib is an old copy of the same package under the GPL. PyAV (BSD-3-Clause) carries an FFmpeg
-# with x264 and x265 (GPL-2.0) linked in, on every platform: faster-whisper imports it unguarded at the
-# top of its audio module, only for decode_audio(), which opens a file; ELI hands faster-whisper samples
-# it decoded itself and imports it through local_whisper_stt.faster_whisper(), which puts a placeholder
 # where PyAV is missing. tests/claims/test_license_reachable.py holds each of these to the code.
 LEFT_OUT: Dict[str, LeftOut] = {
     "mouseinfo": LeftOut("pyautogui", ("mouseinfo",), ("mouseInfo",), ""),
@@ -154,10 +138,10 @@ LEFT_OUT: Dict[str, LeftOut] = {
 
 class LeftOutFiles(NamedTuple):
     """Files inside a distribution ELI keeps that no release carries and no install keeps."""
-    pattern: str                  # what is left out: a regular expression over its RECORD paths
-    keep: Tuple[str, ...]         # the file stems matching it that stay (what ELI loads)
-    licence: str                  # what they are under
-    why: str                      # why ELI runs the same without them
+    pattern: str
+    keep: Tuple[str, ...]
+    licence: str
+    why: str
 
     def matches(self, rel: str) -> bool:
         rel = str(rel).replace("\\", "/")
@@ -165,10 +149,6 @@ class LeftOutFiles(NamedTuple):
 
 
 # openWakeWord's wheel carries its pre-trained models, which its licence note puts under CC BY-NC-SA 4.0
-# (non-commercial), its two feature models among them, and a copy of Silero's VAD; ELI runs its own two
-# feature models (eli/perception/wake_features/, built by packaging/wake_features.py) and trains its own
-# head, so none of the package's model files is kept. SpeechRecognition's carries FLAC encoder programs
-# (GPL-2.0), which only AudioData.get_flac_data() runs, for the online recognisers ELI never calls.
 # tests/claims/test_license_reachable.py holds both to the code.
 LEFT_OUT_FILES: Dict[str, LeftOutFiles] = {
     "openwakeword": LeftOutFiles(r"^openwakeword/resources/models/[^/]+$", (),
@@ -186,7 +166,7 @@ def _key(name: str) -> str:
 def _requirement(text: str):
     try:
         from packaging.requirements import Requirement
-    except ImportError:   # pip carries its own copy wherever it runs
+    except ImportError:
         from pip._vendor.packaging.requirements import Requirement
     return Requirement(text)
 
@@ -215,7 +195,7 @@ def requirement_lines(path: Path) -> List[str]:
 def _project(root: Path) -> dict:
     try:
         import tomllib
-    except ImportError:   # Python 3.10
+    except ImportError:
         import tomli as tomllib
     return tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
 
@@ -257,7 +237,7 @@ def brought_by(requirements: Iterable[str], installed: Dict[str, metadata.Distri
             req = _requirement(text)
             if req.marker is not None and not req.marker.evaluate({"extra": extra}):
                 continue
-        except Exception as exc:   # a malformed line in some package's metadata: named, not followed
+        except Exception as exc:
             print(f"[gpl] requirement not read: {text!r}: {exc}", file=sys.stderr)
             continue
         key = _key(req.name)
@@ -465,11 +445,6 @@ def archive_left_out(path: Path, meta=None) -> List[str]:
     return [n for n in _archive_names(path) if entry.matches(n)] if entry else []
 
 
-# A placeholder stands in a wheelhouse for what LEFT_OUT names, so that pip, installing offline from it,
-# can meet the declaration of the package that asks for it (faster-whisper's `av>=11`, PyAutoGUI's
-# `pymsgbox`) without the package itself: a wheel with no files but its metadata, at a version above any
-# the project publishes (pip, online too, takes it over PyPI's). Every install's --leave-out uninstalls it
-# again by its name, as it would the real package.
 PLACEHOLDER_VERSION = "9999+eli.left.out"
 PLACEHOLDER_KEYWORD = "eli-left-out-placeholder"
 
@@ -564,7 +539,6 @@ def gpl_archives(directory: Path) -> List[str]:
     return found
 
 
-# The environment markers of a pip platform tag, by its start.
 _PLATFORMS = (("win", "win32", "Windows", "nt"), ("macosx", "darwin", "Darwin", "posix"),
               ("manylinux", "linux", "Linux", "posix"), ("musllinux", "linux", "Linux", "posix"),
               ("linux", "linux", "Linux", "posix"))
@@ -580,7 +554,7 @@ def kept_dependencies(wheel: Path, platform: str, pythons: Iterable[str]) -> Lis
     if system is None:
         raise ValueError(f"unknown platform tag {platform}")
     machine = platform.rsplit("_", 1)[-1]
-    machine = machine.upper() if system[2] == "Windows" else machine     # what Python reports there
+    machine = machine.upper() if system[2] == "Windows" else machine
     out: List[str] = []
     for line in meta.get_all("Requires-Dist") or []:
         req = _requirement(line)
@@ -643,17 +617,13 @@ def is_lgpl(facts: List[str]) -> bool:
     return bool(_LGPL.search("\n".join(facts)))
 
 
-# ── what a closed, paid product may pass on ─────────────────────────────────────────────────────────
-# Every package a release carries, and every library or model file inside one, falls in one of these
 # classes, freest first. ELI v3 is sold under its own licence: what is in BREACH is not shipped, not
-# installed by ELI's installers and not loaded into ELI's process, and what is UNKNOWN is found by hand
 # (KNOWN_LICENCES) before a release carries it.
-PERMISSIVE = "permissive"          # MIT, BSD, Apache, ISC, PSF, zlib, CC0, CC-BY...: keep the notice
+PERMISSIVE = "permissive"
 VENDOR = "vendor terms"            # a vendor's runtime whose licence lets an application carry it (CUDA)
-WEAK = "weak copyleft"             # LGPL, MPL, EPL, a GPL with a linking exception: fine as whole files,
-                                   # linked dynamically and replaceable, with directions to the source
+WEAK = "weak copyleft"
 UNKNOWN = "unknown"
-STRONG = "strong copyleft"         # GPL, AGPL, Sleepycat, SSPL, EUPL, OSL
+STRONG = "strong copyleft"
 NONCOMMERCIAL = "non-commercial"   # CC BY-NC, research-only and other non-commercial licences
 CLASSES = (PERMISSIVE, VENDOR, WEAK, UNKNOWN, STRONG, NONCOMMERCIAL)
 BREACH = (STRONG, NONCOMMERCIAL)
@@ -689,26 +659,16 @@ KNOWN_LICENCES: Dict[str, Tuple[str, str]] = {
                                                     "take the CPU torch and carry none (release.yml)"),
 }
 
-# Native libraries and programs that wheels and build machines bring in, by file name, whatever the
-# package's own metadata says, with their class: PyAV's wheels (BSD-3-Clause) link x264 and x265 (GPL-2.0)
-# into their FFmpeg on every platform, Python's readline module links GNU Readline (GPL-3.0) and PortAudio
-# built with JACK links Berkeley DB (Sleepycat) on a Linux build machine: strong copyleft, a breach. The
-# LGPL ones (FFmpeg built without its GPL parts, Qt, libsndfile) may go with a release when their source is
-# offered: LGPL_SOURCES.md says where, at the version read from the library itself (`probe`, a C function
-# returning its version string; else the version in its file name), from `sources`. The libraries a Linux
-# build takes from its build machine are found by the system's package manager instead (host_libraries).
 class NativeFamily(NamedTuple):
-    pattern: str                      # the file name
+    pattern: str
     licence: str
-    klass: str                        # STRONG (no release carries it), WEAK (its source is listed), PERMISSIVE
-                                      # or VENDOR (its notice is carried)
+    klass: str
     project: str = ""
-    probe: str = ""                   # e.g. av_version_info
-    sources: Tuple[str, ...] = ()     # templates: {version}, {minor}
+    probe: str = ""
+    sources: Tuple[str, ...] = ()
     note: str = ""
     words: Tuple[str, ...] = ()       # how a package's licence text names it, besides its project
-    notice: Tuple[str, ...] = ()      # files in packaging/notices/ a build carries for it when the package that
-                                      # brings it names it in none of its own (see carried_components)
+    notice: Tuple[str, ...] = ()
 
 
 NATIVE_LIBRARIES: Tuple[NativeFamily, ...] = (
@@ -735,14 +695,12 @@ NATIVE_LIBRARIES: Tuple[NativeFamily, ...] = (
     NativeFamily(r"^(?:lib)?Qt[56](?!Core)\w*(?:[-.]|$)", "LGPL-3.0-only", PERMISSIVE, "Qt", words=("qt",),
                  notice=("LGPL-3.0-only.txt", "GPL-3.0-only.txt"),
                  note="the rest of Qt's libraries beside its core, whose line in LGPL_SOURCES.md covers them"),
-    # GCC's own mirror on GitHub beside gcc.gnu.org, which answered the release's runners "429 Too Many Requests"
     NativeFamily(r"^(?:lib)?quadmath[-.]", "LGPL-2.1-or-later", WEAK, "libquadmath (GCC)", "",
                  ("https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libquadmath",
                   "https://github.com/gcc-mirror/gcc/tree/master/libquadmath"), words=("quadmath",),
                  notice=("LGPL-2.1-only.txt",),
                  note="the version is the library's own number, not GCC's: the copies wheels carry are stripped of "
                       "the GCC release that built them, so the source given is libquadmath's in GCC's repository"),
-    # What wheel tools copy in from other projects (auditwheel, delocate, delvewheel) and the build machines bring.
     NativeFamily(r"^(?:lib)?(?:gcc_s|gomp|gfortran|stdc\+\+|atomic)[-.]", "GPL-3.0-or-later WITH GCC-exception-3.1",
                  PERMISSIVE, "GCC runtime", words=("gfortran", "libgomp", "gcc runtime library exception"),
                  notice=("GPL-3.0-only.txt", "gcc-runtime/COPYING.RUNTIME")),
@@ -772,7 +730,6 @@ NATIVE_LIBRARIES: Tuple[NativeFamily, ...] = (
                  notice=("LGPL-2.1-only.txt", "xiph/libogg-COPYING", "xiph/libvorbis-COPYING", "xiph/flac-COPYING.Xiph",
                          "xiph/opus-COPYING")),
 )
-# Source, stubs and text that name such a library are not the library (pyttsx3's espeak.py driver).
 _NOT_NATIVE = (".py", ".pyc", ".pyi", ".pyx", ".pxd", ".h", ".txt", ".md", ".rst", ".json", ".html")
 
 
@@ -938,7 +895,6 @@ def bundle_breaches(directory: Path) -> List[str]:
     library or program under a strong copyleft (NATIVE_LIBRARIES) and each file LEFT_OUT_FILES names."""
     root = Path(directory)
     # The licence texts written into THIRD_PARTY_LICENSES/ are texts, not the programs some are named after
-    # (soundfile's xiph/flac-COPYING.Xiph read as the FLAC programs).
     files = [rel for rel in (p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() or p.is_symlink())
              if NOTICES_DIR not in rel.split("/")[:-1]]
     native = native_breaches(files)
@@ -1008,7 +964,7 @@ def _answers(url: str) -> bool:
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
             return bool(response.read(1))
-    except Exception as exc:  # an address that does not answer is reported by the caller, with the others tried
+    except Exception as exc:
         print(f"[lgpl-sources] {url}: {exc}", file=sys.stderr)
         return False
 
@@ -1034,7 +990,7 @@ def lgpl_source(pkg: Dict[str, object]) -> str:
     name, version = str(pkg["name"]), str(pkg["version"])
     try:
         sdist, pypi = pypi_sdist(name, version), "no sdist on PyPI"
-    except Exception as exc:  # not on PyPI at all, or PyPI did not answer: the other addresses decide
+    except Exception as exc:
         sdist, pypi = None, f"PyPI: {exc}"
     if sdist:
         return f"{sdist['url']} (sha256 {sdist['sha256']})"
@@ -1085,8 +1041,6 @@ def native_lgpl(files: Iterable[Path], root: Path, skip: Iterable[str] = ()) -> 
         group = groups.setdefault((family.project, where), {"family": family, "where": where, "files": [], "version": ""})
         group["files"].append(path.name)
         if not group["version"]:
-            # the library's own answer (FFmpeg's sonames number its libraries, not its release), else the
-            # version in its file name (Qt's libQt5Core.so.5.15.18)
             if family.probe:
                 group["version"] = _probe_version(path, family.probe)
             else:
@@ -1119,11 +1073,6 @@ def _copyright_text(package: str) -> str:
         return ""
 
 
-# The distribution's own archive, by its pool layout (pool/<component>/<prefix>/<source>/), is asked first:
-# Launchpad's and snapshot.debian.org's pages last, but on a slow day of theirs every page answered 502,
-# 503 or timed out after minutes, and the Linux release stopped twice. The pool holds only the versions
-# the archive still publishes, so a build machine's package from before a newer update (krb5
-# 1.20.1-6ubuntu2.10 when the pool had moved on to .12) is found on those pages instead.
 DISTRO_POOLS = {"ubuntu": ("https://archive.ubuntu.com/ubuntu", ("main", "universe")),
                 "debian": ("https://deb.debian.org/debian", ("main",))}
 
@@ -1135,7 +1084,7 @@ def distro_pool_sources(distro: str, source: str, version: str) -> List[str]:
         return []
     base, components = DISTRO_POOLS[distro]
     prefix = source[:4] if source.startswith("lib") and len(source) > 3 else source[:1]
-    filename = f"{source}_{version.split(':', 1)[-1]}.dsc"      # the epoch is not in the file name
+    filename = f"{source}_{version.split(':', 1)[-1]}.dsc"
     return [f"{base}/pool/{component}/{prefix}/{source}/{filename}" for component in components]
 
 
@@ -1322,11 +1271,9 @@ def _tagged_archive(home: str, version: str) -> Tuple[bytes, str]:
 # ── Notices: each component a build carries, with its own licence text ──────────────────────────────────────
 # MIT, BSD and the like ask for their copyright and permission notice to go with every copy, Apache-2.0 for its
 # licence and the work's NOTICE file, the LGPL for its text and the GPL's. A frozen build carries some two hundred
-# packages, the Python runtime, libraries from the build machine and libraries wheels bring from other projects,
 # and PyInstaller keeps the licence files of only the packages whose metadata it copies (25 in 3.0.195's Windows
 # build). carried_components() finds what each file the build collected belongs to and that thing's own licence
 # and notice files; write_notices() puts them in THIRD_PARTY_LICENSES/ with INDEX.md. ELI.spec stops a build
-# where one is missing, and --notices DIR does the same for a folder of wheels.
 
 NOTICES_DIR = "THIRD_PARTY_LICENSES"
 NOTICE_TEXTS = ROOT / "packaging" / "notices"
@@ -1336,10 +1283,8 @@ _NOTICE_FOLDER = re.compile(r"(?i)(?:^|/)(?:licen[cs]es|build_licenses|third[_-]
 _NOT_A_NOTICE = (".py", ".pyc", ".pyi", ".pyd", ".exe", ".js", ".json", ".html", ".css", ".png", ".svg", ".h",
                  ".c", ".cc", ".cpp", ".xml", ".qml")
 _NATIVE_FILE = re.compile(r"(?i)\.(?:so(?:\.[\w]+)*|dylib|dll|pyd)$")
-_GRAFTED = re.compile(r"(?:^|[\\/])[^\\/]*\.(?:libs|dylibs)[\\/][^\\/]+$")     # what auditwheel, delocate, delvewheel copy in
+_GRAFTED = re.compile(r"(?:^|[\\/])[^\\/]*\.(?:libs|dylibs)[\\/][^\\/]+$")
 # Licences whose text names no copyright holder, carried as published when a package brings no text of its own and
-# its source has none (Qt for Python's wheels carry none, and it has no sdist). An MIT or BSD text names its
-# holders, so that one has to come from the package or its source.
 _STANDARD_TEXTS = {"LGPL-3.0": ("LGPL-3.0-only.txt", "GPL-3.0-only.txt"), "GPL-3.0": ("GPL-3.0-only.txt",),
                    "LGPL-2.1": ("LGPL-2.1-only.txt",), "Apache-2.0": ("Apache-2.0.txt",), "MPL-2.0": ("MPL-2.0.txt",)}
 
@@ -1348,10 +1293,10 @@ class Component(NamedTuple):
     name: str
     version: str
     licence: str
-    kind: str                                  # package, runtime, system, wheel, or "inside <component>"
-    files: Tuple[str, ...]                     # what of the build it is
-    notices: Tuple[Tuple[str, bytes], ...]     # (file name, content)
-    origin: str                                # where its notices were read
+    kind: str
+    files: Tuple[str, ...]
+    notices: Tuple[Tuple[str, bytes], ...]
+    origin: str
 
 
 def is_notice_file(path: str) -> bool:
@@ -1422,7 +1367,6 @@ def fetched_notices(name: str, version: str, home: str = "") -> Tuple[List[Tuple
     try:
         body, url = _tagged_archive(home, version)
     except ValueError as exc:
-        # no tag names this version (pure-python-adb, PyGetWindow): the repository as it is now, said so
         url = github_archive(home, "HEAD")
         if not url:
             raise ValueError(f"no licence file in {', '.join(tried) or 'no sdist on PyPI'}, and {exc}") from None
@@ -1507,7 +1451,7 @@ def _named_in(text: str, base: str, family: Optional[NativeFamily]) -> bool:
     words = [re.escape(w.lower()) for w in ((family.project,) + family.words if family else ()) if w]
     core = _library_core(base)
     if len(core) >= 3:
-        words.append("(?:lib)?" + re.escape(core))         # "LIBTIFF" names libtiff-0a1b2c3d.so.6
+        words.append("(?:lib)?" + re.escape(core))
     low = text.lower()
     return any(re.search(r"(?<![a-z0-9])" + w, low) for w in words)
 
@@ -1565,10 +1509,10 @@ def _libraries_inside(owner: Component, files: Iterable[Tuple[str, str]], run: O
             continue
         family = native_family(base)
         if family is None and not (_GRAFTED.search(dest) or _GRAFTED.search(path)):
-            continue                                             # the component's own code
+            continue
         core = _library_core(base)
         if family is None and len(core) >= 3 and core in _key(owner.name).replace("-", "_"):
-            continue                                             # its own library, copied in beside it (ctranslate2)
+            continue
         texts = _family_texts(family)
         if family is not None and family.klass == VENDOR:
             texts = []
@@ -1620,9 +1564,7 @@ def carried_components(collected: Iterable[Tuple[str, str]], installed: Optional
     project = _key(_project(root)["name"])
     norm = lambda p: os.path.normcase(os.path.abspath(str(p)))  # noqa: E731
     owner_of: Dict[str, str] = {}
-    folder_of: Dict[str, Optional[str]] = {}   # a folder one distribution's files are in (None: more than one's)
-    # site-packages, dist-packages...: not ELI's own folder, which building ELI's wheel there (pip install .) leaves
-    # eli_v3.egg-info in, so that the checkout itself reads as where an installed ELI is
+    folder_of: Dict[str, Optional[str]] = {}
     sites = {norm(dist.locate_file("")) for key, dist in installed.items() if key != project}
     own = {norm(_path_of(installed[project], rel)) for rel, _ in _record(installed[project])} if project in installed else set()
     in_site = lambda path: any(path.startswith(site + os.sep) for site in sites)  # noqa: E731
@@ -1652,14 +1594,14 @@ def carried_components(collected: Iterable[Tuple[str, str]], installed: Optional
     problems: List[str] = []
     for dest, src in collected:
         if not src or src == "-":
-            continue                       # no file: a namespace package (google, mpl_toolkits), a frozen-in module
+            continue
         path = norm(src)
         recorded = owner_of.get(path) or owner_of.get(norm(os.path.realpath(path)))
         outside_sites = not in_site(path)
         if not recorded and (path in own or any(path.startswith(r + os.sep) for r in skip_roots) and outside_sites):
             continue                       # ELI's own files and what the build wrote itself (the models' licences)
         if not recorded and any(path.startswith(r + os.sep) for r in runtime_roots) and outside_sites:
-            runtime.append((str(dest), path))   # before the walk up its folders, which can reach another's files
+            runtime.append((str(dest), path))
             continue
         key = recorded or owner(path)
         if key:

@@ -287,7 +287,7 @@ class EliWorldScene(QGraphicsScene):
                 continue
             room = str(obj.get("room") or "core_room")
             if room not in ROOM_COORDS:
-                continue  # a thing in ELI's own room: this view is the house
+                continue
             idx = room_counts.get(room, 0)
             room_counts[room] = idx + 1
             rx, ry = ROOM_COORDS.get(room, (0.0, 0.0))
@@ -316,7 +316,6 @@ class EliWorldScene(QGraphicsScene):
                 self.avatar_item.set_expression(expr)
         except Exception:
             log.debug("world_scene avatar expression skipped", exc_info=True)
-        # Live tone wins when non-neutral — same source as TTS + prompt.
         try:
             from eli.cognition import tone_adaptor as _ta
             if _ta.enabled():

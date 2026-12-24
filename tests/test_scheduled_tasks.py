@@ -2,9 +2,6 @@
 from __future__ import annotations
 import time
 from eli.runtime.background_tasks import BackgroundTasks
-# The schedule store lives under the in-project test artifacts dir (conftest sets
-# ELI_ARTIFACTS_DIR); _store_path() honours it, so these tests never touch the real
-# artifacts/runtime/scheduled_tasks.json that holds the user's standing jobs.
 
 
 def test_immediate_submit_still_works():
@@ -31,7 +28,7 @@ def test_cancel_scheduled_before_fire():
     assert bt.cancel(jid) is True
     assert bt.get(jid)["status"] == "cancelled"
     time.sleep(0.1)
-    assert bt.get(jid)["result"] is None  # never ran
+    assert bt.get(jid)["result"] is None
 
 
 def test_schedule_when_absolute_time():
@@ -49,7 +46,6 @@ def test_list_includes_scheduled():
     assert "scheduled" in statuses
 
 
-# ── Increment 2: SCHEDULE_TASK capability (router + parse + kind + handler) ───
 def test_schedule_router_prepass_routes_and_skips():
     from eli.execution.router_enhanced import _eli_schedule_prepass
     for q in ["research the Riemann hypothesis overnight", "build a todo app at 2am",
@@ -73,14 +69,11 @@ def test_parse_when_future():
     from eli.runtime.scheduled_tasks import parse_when
     now = time.time()
     assert parse_when("do X in 3 hours") - now > 2.5 * 3600
-    assert parse_when("do X overnight") - now > 0      # next 2am, always future
-    # "tomorrow" → a near-future day. NOT >12h (tomorrow-morning is <12h away when
-    # it's already late evening — that assertion was wall-clock-flaky).
+    assert parse_when("do X overnight") - now > 0
     assert 0 < parse_when("do X tomorrow") - now < 48 * 3600
 
 
 def test_schedule_task_action_schedules(monkeypatch):
-    # far-future so the worker never fires during the test
     from eli.execution.executor_enhanced import execute
     r = execute("SCHEDULE_TASK", {"request": "research dark matter in 999 minutes",
                                    "when": "research dark matter in 999 minutes"})
@@ -88,7 +81,7 @@ def test_schedule_task_action_schedules(monkeypatch):
     from eli.runtime.background_tasks import get_background_tasks
     job = get_background_tasks().get(r["job_id"])
     assert job["status"] == "scheduled"
-    get_background_tasks().cancel(r["job_id"])  # cleanup
+    get_background_tasks().cancel(r["job_id"])
 
 
 def test_schedule_request_stores_meta_for_edit():
@@ -102,7 +95,6 @@ def test_schedule_request_stores_meta_for_edit():
     get_background_tasks().cancel(r["job_id"])
 
 
-# ── Increment 5: durability across restarts ──────────────────────────────────
 def _clear_store():
     import eli.runtime.scheduled_tasks as ST
     for e in ST._load_store():
@@ -140,12 +132,11 @@ def test_restore_catches_up_missed_task():
     ST._RESTORED = False
     ST.restore_scheduled_tasks()
     jobs = [t for t in get_background_tasks().list(limit=50) if (t.get("meta") or {}).get("pid") == pid]
-    assert jobs and float(jobs[0]["scheduled_for"]) > time.time()  # rescheduled to the future, not the past
-    get_background_tasks().cancel(jobs[0]["id"])                   # it would run for real while other tests do
+    assert jobs and float(jobs[0]["scheduled_for"]) > time.time()
+    get_background_tasks().cancel(jobs[0]["id"])
     ST.forget(pid); _clear_store()
 
 
-# ── Phase 2/3: active project (memory namespacing + task ownership) ───────────
 def test_active_project_set_get_clear(tmp_path, monkeypatch):
     import eli.runtime.active_project as AP
     AP.clear_active()
@@ -182,11 +173,10 @@ def test_memory_tagging_only_facts_when_active(monkeypatch, tmp_path):
     m.store_memory("a reflection note", kind="reflection")
     hits = m.get_memories_by_tag("project.pt_unique_tag", limit=20)
     assert any("concrete project fact" in h["text"] for h in hits)
-    assert not any("reflection note" in h["text"] for h in hits)  # reflections stay global
+    assert not any("reflection note" in h["text"] for h in hits)
     AP.clear_active()
 
 
-# ── Finish-up: state providers (Phase 4 sim/component resume hook) ────────────
 def test_state_providers_capture_restore():
     import eli.runtime.state_providers as SP
     box = {"v": "original"}
@@ -207,8 +197,8 @@ def test_state_providers_isolate_failures():
         raise RuntimeError("nope")
     SP.register("bad", _boom, lambda x: None)
     try:
-        snap = SP.capture_all()          # must not raise
-        assert "bad" not in snap          # failed capture is skipped
+        snap = SP.capture_all()
+        assert "bad" not in snap
     finally:
         SP.unregister("bad")
 
@@ -266,7 +256,7 @@ def test_a_task_skipped_because_the_model_was_not_up_is_kept_said_and_run_once_i
         assert bt.get(first)["status"] == "skipped"
         assert said and said[0][0] == "skipped" and "model was not loaded" in said[0][1]
         assert any(e["pid"] == pid for e in ST._load_store()), "still to do: kept"
-        time.sleep(0.3)                                  # tried again, still no model: not said again
+        time.sleep(0.3)
         up["model"] = True
         while not ran and time.time() < deadline:
             time.sleep(0.02)
@@ -276,7 +266,7 @@ def test_a_task_skipped_because_the_model_was_not_up_is_kept_said_and_run_once_i
         assert not any(e["pid"] == pid for e in ST._load_store()), "done: forgotten"
         assert sum(1 for status, _ in said if status == "skipped") == 1, "the skip is said once"
     finally:
-        up["model"] = True                               # nothing of this test is left waiting
+        up["model"] = True
         while any(e["pid"] == pid for e in ST._load_store()) and time.time() < deadline:
             time.sleep(0.02)
         _clear_store()

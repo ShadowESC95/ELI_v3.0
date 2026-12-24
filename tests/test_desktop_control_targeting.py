@@ -33,7 +33,6 @@ def _route(text: str) -> dict:
     return out
 
 
-# ── a browser request is a browser request ─────────────────────────────────
 @pytest.mark.parametrize("phrase,query", [
     ("open a browser on KITE", "kite"),
     ("open browser KITE", "kite"),
@@ -65,7 +64,6 @@ def test_browser_requests_never_become_app_installs(phrase):
     assert out["action"] != "OPEN_APP", f"{phrase!r} still routes to OPEN_APP"
 
 
-# ── things that must keep working ──────────────────────────────────────────
 @pytest.mark.parametrize("phrase,action", [
     ("open firefox", "OPEN_APP"),
     ("open spotify", "OPEN_APP"),
@@ -88,7 +86,6 @@ def test_named_browsers_still_launch_as_apps():
     assert "firefox" in str(out.get("args"))
 
 
-# ── window control, on a real window manager ───────────────────────────────
 _MAXIMISED = {"_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ"}
 
 
@@ -185,7 +182,6 @@ def test_tiling_puts_each_window_in_its_own_place_on_the_screen(x_desktop):
     assert x_desktop.until(placed)
 
 
-# ── the mouse must not report work it did not do ───────────────────────────
 @pytest.mark.parametrize("args", [
     {"action": "click", "button": "purple"},
     {"action": "levitate"},
@@ -247,13 +243,11 @@ def test_every_pointer_command_is_one_the_installed_tool_takes(request):
     checked = 0
     from eli.utils.platform_compat import old_ydotool
     for tool in ("xdotool", "ydotool"):
-        if not shutil.which(tool) or (tool == "ydotool" and old_ydotool()):     # 0.1.x is never sent these
+        if not shutil.which(tool) or (tool == "ydotool" and old_ydotool()):
             continue
         if tool == "xdotool":
-            request.getfixturevalue("x_display")       # xdotool opens a display before it prints its usage
+            request.getfixturevalue("x_display")
         else:
-            # ydotool lists its commands without a daemon, but shows a command's usage only once connected
-            # to one, and none is in reach here: its usage texts are read from the program itself
             said = subprocess.run([tool], capture_output=True, text=True)
             listed = said.stdout + said.stderr
             built_in = Path(shutil.which(tool)).read_bytes().decode("latin-1")
@@ -332,7 +326,7 @@ def test_a_players_button_said_with_the_player_is_the_players_own_control():
 
 
 @pytest.mark.parametrize("phrase,query", [
-    ("can you click the sign in button", "sign in"),    # "in button" is not where the sign is
+    ("can you click the sign in button", "sign in"),
     ("click on the Downloads link", "Downloads"),
     ("press continue", "continue"),
     ("click the X", "X"),
@@ -344,7 +338,7 @@ def test_what_a_click_names_is_looked_for_by_its_words(phrase, query):
 
 @pytest.mark.parametrize("phrase,args", [
     ("click at 200 300", {"x": 200, "y": 300, "button": "left"}),
-    ("click 300,400", {"x": 300, "y": 400, "button": "left"}),       # it looked for the text "300,400"
+    ("click 300,400", {"x": 300, "y": 400, "button": "left"}),
     ("left click at 10, 10", {"x": 10, "y": 10, "button": "left"}),
     ("click right", {"button": "right"}),
     ("right click here", {"button": "right"}),
@@ -356,7 +350,7 @@ def test_the_pointers_own_words_click_where_it_is_or_goes(phrase, args):
 
 
 @pytest.mark.parametrize("phrase,key", [
-    ("press alt f4", "alt+f4"), ("press ctrl c", "ctrl+c"), ("press control+shift+t", "ctrl+shift+t"),  # one key was pressed
+    ("press alt f4", "alt+f4"), ("press ctrl c", "ctrl+c"), ("press control+shift+t", "ctrl+shift+t"),
     ("hit the enter key", "enter"), ("press the up arrow", "up"), ("press page down", "pagedown"), ("press the space bar", "space"),
 ])
 def test_keys_are_pressed_by_their_names_and_held_together(phrase, key):
@@ -375,7 +369,6 @@ def test_click_at_cursor_routes_mouse_control():
     assert (out.get("args") or {}).get("action") == "click"
 
 
-# ── Linux is two platforms: X11 and Wayland ────────────────────────────────
 def test_display_server_is_detected():
     ds = pac.display_server()
     assert ds in {"wayland", "x11", ""}, ds
@@ -397,11 +390,6 @@ def test_wayland_capable_tools_are_attempted():
     assert "_wayland_window_tools()" in block, "Wayland tools are never tried"
 
 
-# "Opened app: X" only when X is running afterwards.
-#
-# Spotify started from the AppImage died on the bundle's libraries a moment after the launch,
-# and ELI had already said "Opened app: Spotify": the launch call returning was taken as the app
-# being open.
 @pytest.fixture
 def linux_spotify(monkeypatch, tmp_path):
     monkeypatch.setattr(pac, "_timings_file", lambda: tmp_path / "app_timings.json")
@@ -410,7 +398,7 @@ def linux_spotify(monkeypatch, tmp_path):
         name="Spotify", command=["spotify"], desktop_id="spotify.desktop", source="desktop"))
     monkeypatch.setattr(pac.shutil, "which", lambda c, *a, **k: f"/usr/bin/{c}")
     monkeypatch.setattr(pac, "_popen", lambda args: True)
-    monkeypatch.setattr(pac, "_ready_signal", lambda target, needles: "")   # no window or player yet
+    monkeypatch.setattr(pac, "_ready_signal", lambda target, needles: "")
     import time
     monkeypatch.setattr(time, "sleep", lambda *_: None)
     return monkeypatch
@@ -425,7 +413,6 @@ def test_an_app_that_dies_at_once_is_not_reported_open(linux_spotify):
 
 
 def test_an_app_that_stays_up_is_open(linux_spotify):
-    # not up before the launch, up after it, and its window shows
     linux_spotify.setattr(pac, "_app_running", lambda needles, loose=True: loose and "spotify" in needles)
     linux_spotify.setattr(pac, "_ready_signal", lambda target, needles: "window")
     r = pac.open_app("spotify")
@@ -449,8 +436,7 @@ def test_the_wait_is_measured_from_the_apps_past_launches(linux_spotify):
     pac._record_timing("ready", "spotify", 4.0)
     pac._record_timing("ready", "spotify", 6.0)
     assert pac.wait_bound("ready", "spotify") == pac._WAIT_FACTOR * 6.0
-    assert pac.wait_bound("ready", "an-app-never-timed") == pac._WAIT_FACTOR * 6.0   # this machine's slowest
-    # running but never shown within that: said so, not "Opened"
+    assert pac.wait_bound("ready", "an-app-never-timed") == pac._WAIT_FACTOR * 6.0
     clock = iter(range(1000))
     linux_spotify.setattr("time.monotonic", lambda: next(clock))
     linux_spotify.setattr(pac, "_app_running", lambda needles, loose=True: loose)
@@ -492,7 +478,7 @@ def test_before_a_launch_only_the_program_itself_counts(monkeypatch):
              P(11, "java", ["/usr/bin/java", "-jar", "/opt/jdownloader/JDownloader.jar"])]
     monkeypatch.setattr(psutil, "process_iter", lambda attrs=None: iter(procs))
     assert not pac._app_running(["settings"], loose=False)
-    assert pac._app_running(["jdownloader"])                 # stayed up, run by java
+    assert pac._app_running(["jdownloader"])
     procs.append(P(12, "soffice.bin", ["/usr/lib/libreoffice/program/soffice.bin", "--writer"]))
     assert pac._app_running(["libreoffice"], loose=False)
 
@@ -503,10 +489,6 @@ def test_a_vendor_name_is_not_the_app():
     assert "gnome" not in pac._process_needles(target)
 
 
-# "click compose" finds Compose on the screen and clicks it; "find the word compose" finds it.
-#
-# Live: "click compose" went to the model's guess, which picked dictation and replied
-# "<click> compose </click>"; "find the word compose" searched the web for "word compose".
 @pytest.mark.parametrize("said,query", [
     ("click compose", "compose"), ("click on compose", "compose"), ("tap send", "send"),
     ("click the inbox", "inbox"), ("click the submit button", "submit"),
@@ -530,7 +512,6 @@ def test_mouse_media_keys_and_web_are_unchanged(said, action):
     assert route(said)["action"] == action
 
 
-# ── closing: the app is asked, and "Closed" is said once it is gone ──────────────
 @pytest.fixture
 def gnome_text_editor(monkeypatch, tmp_path):
     """A native Wayland window, which wmctrl cannot see, of an app with its own quit action."""
@@ -547,7 +528,7 @@ def gnome_text_editor(monkeypatch, tmp_path):
 
     def run(args, timeout=8.0):
         asked.append(args)
-        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")   # wmctrl lists no window
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
 
     monkeypatch.setattr(pac, "_run", run)
     monkeypatch.setattr(process_guard, "safe_pkill", lambda *a, **k: signalled.append(a) or {"ok": True, "killed": 1})
@@ -559,7 +540,7 @@ def gnome_text_editor(monkeypatch, tmp_path):
 def test_a_plain_close_asks_the_app_and_never_signals_it(gnome_text_editor):
     """'close text editor' on GNOME Wayland ended the editor by SIGTERM, without its save prompt."""
     mp, asked, signalled = gnome_text_editor
-    running = iter([True, True, False])          # running when asked, gone a moment later
+    running = iter([True, True, False])
     mp.setattr(pac, "_app_running", lambda needles, loose=True: next(running))
     r = pac.close_app("text editor")
     assert r["ok"] is True and r["content"] == "Closed Text Editor."
@@ -571,7 +552,7 @@ def test_an_app_still_open_after_being_asked_is_said_so_and_left_alone(gnome_tex
     mp, asked, signalled = gnome_text_editor
     clock = iter(range(1000))
     mp.setattr("time.monotonic", lambda: next(clock))
-    mp.setattr(pac, "_app_running", lambda needles, loose=True: True)   # a save prompt is up
+    mp.setattr(pac, "_app_running", lambda needles, loose=True: True)
     r = pac.close_app("text editor")
     assert r["ok"] is False and r["asked_to_close"] and r["handled"] and "still open" in r["content"]
     assert signalled == []

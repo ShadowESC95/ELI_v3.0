@@ -15,16 +15,13 @@ def test_add_habit_rule_rejects_none_time(tmp_path):
         m.add_habit_rule("x", "open x", None, 5)
     with pytest.raises(ValueError):
         m.add_habit_rule("x", "open x", 9, None)
-    # a properly-timed rule still works
     rid = m.add_habit_rule("Open firefox at 09:30", "firefox", 9, 30, enabled=True)
     assert rid and rid > 0
 
 
 def test_disable_invalid_habit_rules(tmp_path):
     m = _mem(tmp_path)
-    # valid scheduled rule (name != command) — must be KEPT
     m.add_habit_rule("Open firefox at 09:30", "firefox", 9, 30, enabled=True)
-    # inject legacy corruption directly (bypassing the guard)
     conn = m._get_connection()
     conn.execute("INSERT INTO habit_rules(name,command,hour,minute,days,enabled,timestamp,ts)"
                  " VALUES('firefox','firefox',NULL,NULL,NULL,1,0,0)")
@@ -36,7 +33,6 @@ def test_disable_invalid_habit_rules(tmp_path):
     n = m.disable_invalid_habit_rules()
     assert n == 2, f"expected 2 disabled, got {n}"
     names = [r.get("name") for r in m.get_habit_rules(enabled_only=True)]
-    assert "Open firefox at 09:30" in names      # valid rule kept active
-    assert "firefox" not in names and "spotify" not in names  # corruption disabled
-    # idempotent — second run disables nothing new
+    assert "Open firefox at 09:30" in names
+    assert "firefox" not in names and "spotify" not in names
     assert m.disable_invalid_habit_rules() == 0

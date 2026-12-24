@@ -28,7 +28,7 @@ def _iso_dates(s: str):
         try:
             dates.append(date.fromisoformat(found).isoformat())
         except ValueError:
-            continue    # four digits, two and two that are not a date
+            continue
     return dates
 
 
@@ -47,7 +47,6 @@ def enforce_explicit_output_contract(prompt: str, response: str) -> Tuple[str, O
     if _STRICT_UNKNOWN.search(user):
         lines = [line.strip() for line in stripped.splitlines() if line.strip()]
         if lines and lines[0].strip("`\"' ") == "UNKNOWN":
-            # Abstention must be the model's own first-line conclusion.
             return "UNKNOWN", "unknown_only"
         return raw, None
 
@@ -55,14 +54,12 @@ def enforce_explicit_output_contract(prompt: str, response: str) -> Tuple[str, O
         lines = [line.strip() for line in stripped.splitlines() if line.strip()]
         if lines and lines[0].strip("`\"' .!").upper() in {"YES", "NO"}:
             choice = lines[0].strip("`\"' .!").upper()
-            # Do not flatten a response that explicitly contradicts its first line.
             if re.search(rf"\b{'NO' if choice == 'YES' else 'YES'}\b", "\n".join(lines[1:]), re.I):
                 return raw, None
             return choice, "yes_no_only"
         return raw, None
 
 
-    # Repeat an identifier verbatim only when the same unique identifier is in both the request and the response (output shaping only).
     if re.search(r"\b(?:repeat|reply|respond|output|print|return)\s+(?:exactly\s+)?(?:the\s+)?identifier\b", user, re.I):
         token_pattern = re.compile(r"(?<![A-Za-z0-9_-])([A-Za-z][A-Za-z0-9]*-[A-Za-z0-9][A-Za-z0-9_-]*)(?![A-Za-z0-9_-])")
         requested = set(token_pattern.findall(user))
@@ -76,7 +73,6 @@ def enforce_explicit_output_contract(prompt: str, response: str) -> Tuple[str, O
         candidates = _iso_dates(stripped)
         if derived and derived in candidates:
             return derived, "date_only_verified"
-        # A standalone date answer is already compliant; do not mine or guess among conflicting dates.
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", stripped) and candidates:
             return stripped, None
     return raw, None

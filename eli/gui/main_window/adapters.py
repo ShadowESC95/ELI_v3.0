@@ -79,7 +79,6 @@ class CentralMemoryAdapter:
         except Exception as e:
             print(f"Event log error: {e}")
 
-    # --- Habit methods (direct pass-through) ---
     def get_habit_rules(self, enabled_only: bool = True) -> List[Dict[str, Any]]:
         return self._mem.get_habit_rules(enabled_only)
 
@@ -109,7 +108,6 @@ class CentralMemoryAdapter:
 
 class ExecutorBridge:
     def __init__(self, memory=None):
-        # The window's memory system, passed in.
         self.memory = memory
         self.executor_module = None
         self.router_module = None
@@ -137,7 +135,6 @@ class ExecutorBridge:
             if key not in seen:
                 seen.add(key)
                 out.append(r)
-        # Only a folder that holds this eli package (any other would make its subfolders top-level packages).
         own = here.parents[2]
         return [r for r in out if (r / "eli").resolve() == own]
     def _prepare_sys_path(self) -> None:

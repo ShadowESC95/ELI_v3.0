@@ -18,7 +18,6 @@ def test_frozen_data_and_config_dirs_use_eli_v3(tmp_path, monkeypatch):
     monkeypatch.delenv("ELI_DATA_DIR", raising=False)
     monkeypatch.delenv("ELI_CONFIG_DIR", raising=False)
     monkeypatch.delenv("ELI_PROJECT_ROOT", raising=False)
-    # the per-path overrides the test run sets would hide the frozen layout
     monkeypatch.delenv("ELI_PERSONA_AUTO_PATH", raising=False)
     monkeypatch.delenv("ELI_NOTEBOOK_DIR", raising=False)
 
@@ -41,7 +40,7 @@ def test_frozen_project_root_rejects_read_only_explicit_env(tmp_path, monkeypatc
     read_only.mkdir()
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setenv("ELI_PROJECT_ROOT", str(read_only))
-    monkeypatch.delenv("ELI_DATA_DIR", raising=False)   # ensure_install_env() pins it at import
+    monkeypatch.delenv("ELI_DATA_DIR", raising=False)
     os.chmod(read_only, 0o555)
 
     from eli.core import paths
@@ -102,9 +101,6 @@ def test_memory_schema_adds_value_column_on_legacy_db(tmp_path):
     conn.close()
 
 
-# A frozen build copies its eli/ source into the user's data folder and runs it from there. The copy
-# was keyed on the version alone, so a second build under the same number (a dry run, a release
-# rebuilt under its tag) found the first one's copy and ran the old code.
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -112,8 +108,6 @@ def test_the_build_records_its_source():
     spec = (ROOT / "ELI.spec").read_text(encoding="utf-8")
     assert "build_stamp.txt" in spec and '"rev-parse", "HEAD"' in spec
 
-
-# ---- v3's folders are v3's alone ----------------------------------------------------------------
 
 def test_installed_v3_uses_its_own_folders_not_generic_eli(tmp_path, monkeypatch):
     """An installed (not packaged, not a git checkout) v3 keeps everything under the same ELI_v3 root
@@ -147,7 +141,7 @@ def test_adopt_legacy_file_copies_once_and_leaves_the_old_one(tmp_path, monkeypa
     assert adopt_legacy_file(own, "~/.eli/labs_notebook.json") == own
     assert own.read_text(encoding="utf-8") == '{"a": 1}' and old.exists()
     own.write_text('{"a": 2}', encoding="utf-8")
-    adopt_legacy_file(own, "~/.eli/labs_notebook.json")  # never copied over again
+    adopt_legacy_file(own, "~/.eli/labs_notebook.json")
     assert own.read_text(encoding="utf-8") == '{"a": 2}'
 
 
@@ -164,7 +158,7 @@ def test_no_code_writes_to_generic_or_relative_eli_paths():
         r"[\"']\.(?:config|cache)/eli\b|share/eli[\"'/]|share[\"']\s*/\s*[\"']eli[\"']|"
         r"user_(?:data|config|cache)_dir\(\s*[\"']eli[\"']|"
         r"Path\(\s*[\"']artifacts(?:[\"'/])|"
-        r"gettempdir\(\).*[\"']eli[_-]")  # a temp file is named with eli.core.paths.temp_path
+        r"gettempdir\(\).*[\"']eli[_-]")
     import ast
     found = []
     for base in ("eli", "api"):
@@ -172,7 +166,7 @@ def test_no_code_writes_to_generic_or_relative_eli_paths():
             if "tests" in f.parts:
                 continue
             text = f.read_text(encoding="utf-8", errors="ignore")
-            doc_lines = set()  # docstrings may describe an old path; only code counts
+            doc_lines = set()
             try:
                 for node in ast.walk(ast.parse(text)):
                     body = getattr(node, "body", None)
@@ -222,8 +216,6 @@ def test_the_mac_app_leaves_out_yaras_own_openssl():
     assert spec.index('excludes.append("yara")') < spec.index("a = Analysis("), "added after the list is used"
 
 
-# ---- the macOS app's Info.plist ------------------------------------------------------------------
-
 def _mac_plist():
     import importlib.util
     spec = importlib.util.spec_from_file_location(
@@ -250,7 +242,6 @@ def test_the_mac_app_gives_a_reason_for_every_protected_resource_its_code_reache
     assert "info_plist=macos_info_plist.info_plist(APP_NAME, APP_VERSION)" in spec
     assert "macos_info_plist.missing_usage_keys(ROOT)" in spec
 
-    # a new use without its reason is found, with where it is
     shipped = tmp_path / "eli"
     shipped.mkdir()
     (shipped / "places.py").write_text("def where():\n    import CoreLocation\n", encoding="utf-8")
@@ -289,8 +280,6 @@ def test_v3_never_calls_itself_eli_v2_in_what_it_shows_or_tells_its_model():
     assert named == {"eli/runtime/desktop_launchers.py"}, named
 
 
-# ── the built app used as a session uses it, before a release ────────────────
-
 USE_CHECK = Path(__file__).resolve().parents[1] / "packaging" / "pyinstaller" / "use_check.py"
 _BUILT_APPS = {"build-windows": "./dist/ELI/ELI.exe", "build-macos": "./dist/ELI.app/Contents/MacOS/ELI",
                "build-linux": "./dist/ELI/ELI"}
@@ -313,7 +302,6 @@ def test_every_release_build_runs_the_built_app_through_a_session_of_use():
         assert fetch and check and selftest < fetch[0] < check[0], job
         step = steps[check[0]]
         assert int(step["timeout-minutes"]) > 0, job
-        # its data folder is a temporary one: nothing it writes goes into the app that is packed after it
         assert step["env"]["ELI_PROJECT_ROOT"].startswith("${{ runner.temp }}"), job
 
 

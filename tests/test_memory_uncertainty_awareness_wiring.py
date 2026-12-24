@@ -27,7 +27,6 @@ def mem(tmp_path):
     return m
 
 
-# ── world_event_bus.fire_memory_uncertainty_event ───────────────────────────
 def test_fire_memory_uncertainty_event_uses_the_right_event_type(monkeypatch):
     calls = []
     monkeypatch.setattr(
@@ -45,7 +44,6 @@ def test_fire_memory_uncertainty_event_uses_the_right_event_type(monkeypatch):
     assert payload["memory_id"] == 42
 
 
-# ── store_memory() wiring ───────────────────────────────────────────────────
 def test_vector_store_exception_fires_memory_uncertainty(mem, monkeypatch):
     fired = []
     monkeypatch.setattr(
@@ -75,7 +73,7 @@ def test_embedder_declining_to_index_fires_memory_uncertainty(mem, monkeypatch):
     )
 
     declining_vs = MagicMock()
-    declining_vs.add.return_value = False  # ran cleanly, declined the write
+    declining_vs.add.return_value = False
     monkeypatch.setattr(
         "eli.memory.vector_store.get_vector_store", lambda: declining_vs,
     )

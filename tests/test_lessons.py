@@ -43,7 +43,6 @@ def test_a_lesson_is_kept_whole_and_one_kept_cut_short_before_is_made_whole_not_
     assert len(rows) == 1 and rows[0][0] == lid
     assert rows[0][1] == whole and rows[0][2].endswith(long.strip()) and len(json.loads(rows[0][3])) == 2
     assert lessons.propose("SCREENSHOT", whole, ["and again"], "x", now=1002.0, conn=conn) == lid
-    # a trigger that goes on from another's last word is a lesson of its own
     assert lessons.propose("SCREENSHOT", whole + " again", ["once"], "y", now=1003.0, conn=conn) != lid
 
 
@@ -74,7 +73,7 @@ def test_a_lesson_that_helps_survives_and_is_renewed(conn):
     lid = _make(conn, now=0.0, ttl_days=1, baseline=(0.3, 10))
     for i in range(6):
         lessons.record_outcome(lid, True, now=10.0 + i, conn=conn)
-    out = lessons.review(now=2 * DAY, conn=conn)       # (review also judges and opens lever lessons)
+    out = lessons.review(now=2 * DAY, conn=conn)
     assert (out["retired"], out["renewed"]) == (0, 1)
     assert lessons.applicable("SCREENSHOT", now=2 * DAY + 1, conn=conn)
 
@@ -101,11 +100,11 @@ def test_failure_clusters_become_lessons(tmp_path, monkeypatch):
     from eli.memory import Memory
     db = tmp_path / "agent.sqlite3"
     mem = Memory(db_path=str(db), db_type="agent")
-    for n in range(3):    # the executor's shape: one row per argument set, the action in the context
+    for n in range(3):
         mem.log_failure(f'SCREENSHOT {{"n": {n}}}', error="no display", context={"action": "SCREENSHOT", "args": {"n": n}},
                         source="executor_post_dispatch")
     mem.log_failure("OPEN_APP {}", error="rare", context={"action": "OPEN_APP"}, source="executor_post_dispatch")
-    for _ in range(3):    # a complaint is not a failure of the action its turn routed to
+    for _ in range(3):
         mem.log_failure("a complaint, in the person's words", error="anomaly (rejected): the reply was rejected",
                         context={"action": "CHAT", "outcome": "ok"}, source="anomaly")
     monkeypatch.setattr("eli.core.paths.agent_db_path", lambda: db)
@@ -118,7 +117,7 @@ def test_failure_clusters_become_lessons(tmp_path, monkeypatch):
 
 def test_a_lesson_worse_than_the_baseline_is_retired_and_one_not_shown_worse_is_not(conn):
     lid = lessons.propose("SCREENSHOT", "t2", ["e"], "check", now=1000.0, conn=conn, baseline=(0.9, 20))
-    for i, ok in enumerate([True, True, False, True]):        # 3 of 4 against 18 of 20: nothing shown
+    for i, ok in enumerate([True, True, False, True]):
         status = lessons.record_outcome(lid, ok, now=2000.0 + i, conn=conn)
     assert status == "active"
     for i, ok in enumerate([False, False, False, True, False]):
@@ -161,8 +160,6 @@ def test_a_lesson_is_checked_on_sibling_actions_too(conn):
         lessons._record_transfer([lid], ok, conn=conn)
     assert lessons.transfers(lid, conn=conn) is True
 
-
-# ── lever lessons: a part of ELI flagged by its outcomes is changed, and the change judged ────────
 
 @pytest.fixture()
 def stores(tmp_path, monkeypatch):
@@ -229,7 +226,6 @@ def test_a_lever_is_kept_once_its_part_does_as_well_as_its_peers_and_reverted_on
     assert lessons.review().get(lessons.KEPT) == 1
     assert lessons.lever("route", "media.play_guess") == lessons.PARSER_FIRST, "a kept lever stays in force"
     assert ep.outcomes(ep.LESSON) and ep.outcomes(ep.LESSON)[0][1] == 1.0, "the lesson's figure settled kept"
-    # a second part, whose lever makes things worse, is reverted
     lid = lessons.open_lever("route", "news.guess", lessons.PARSER_FIRST,
                              evidence={"right": 30, "n": 40, "peer_right": 70, "peer_n": 80, "z": 2.0})
     _routes("worse", 20, 2, via="parser.lever", lever_of="news.guess")
@@ -309,8 +305,6 @@ def test_the_next_test_starts_with_no_daemon_thread_working():
     assert pd._daemon_thread.is_alive()
 
 
-
-# ── what a turn that went wrong leaves on the record: the kind of mistake, not the turn's own words ──
 
 @pytest.fixture()
 def records(tmp_path, monkeypatch):
@@ -397,8 +391,6 @@ def test_a_rejection_names_the_turn_it_rejects_and_a_broken_promise_what_it_need
     _, context, _ = _failure("anomaly (promise): the reply promised OPEN_CALENDAR and nothing ran")
     assert context["said"] == "I'll open your calendar now" and context["turn"] == facts["request_id"]
 
-
-# ── reply lessons: a mistake the reply checks keep catching is put before the model and checked ──
 
 def test_a_reply_mistake_made_again_and_again_is_learned_shown_before_the_reply_and_checked_by_it(records):
     """Lessons were only ever made from failed actions, and the mistakes ELI's replies made were left out
@@ -527,8 +519,6 @@ def test_a_reply_lesson_the_replies_keep_breaking_is_retired():
     assert status == "retired"
 
 
-# ── action lessons: shown where a step of ELI's own work is chosen, checked by that step ──
-
 def test_lessons_are_shown_where_a_step_is_chosen_and_checked_only_by_that_step(records, tmp_path, monkeypatch):
     """Lessons were shown to a run after its action and arguments were already chosen, and nothing read them,
     while that run counted as their check: a lesson was kept or retired on runs it could not have changed. They
@@ -564,8 +554,6 @@ def test_a_step_that_did_not_run_checks_nothing_and_one_that_failed_counts_again
     assert sqlite3.connect(records).execute("select checks, helped from lessons").fetchone() == (1, 0)
 
 
-# ── task lessons: how a finished task went is put before the planner of the next task like it ──
-
 def test_a_finished_task_is_learned_shown_to_the_planner_of_a_task_like_it_and_checked_by_how_that_ends(records, tmp_path,
                                                                                                          monkeypatch):
     """Every task ELI worked through by itself started from nothing: how an earlier one like it was done, or why
@@ -574,7 +562,7 @@ def test_a_finished_task_is_learned_shown_to_the_planner_of_a_task_like_it_and_c
     from eli.planning import work_loop as wl
     from eli.planning.goal_models import GoalSpec
     monkeypatch.setenv("ELI_GOAL_STORE", str(tmp_path / "goals.json"))
-    token = rc.turn_facts_var.set({"request_id": "req-owner"})      # the owner's own turn: its reply tells them
+    token = rc.turn_facts_var.set({"request_id": "req-owner"})
     try:
         failed = {"action": "OPEN_APP", "args": {"name": "quillpad"}, "outcome": "failed", "detail": "quillpad is not installed"}
         stuck = GoalSpec(goal_id="g-stuck", title="drafts", objective="open quillpad and count my drafts",
@@ -614,7 +602,7 @@ def test_each_lesson_is_one_line_saying_what_it_is_about_what_it_says_and_how_it
     action = lessons.propose("OPEN_APP", "a", ["e"], "Check the app is installed", baseline=(0.5, 12), conn=conn)
     lessons.propose(lessons.REPLY, "c", ["e"], "Say a file is there only when it is", kind=lessons.REPLY, conn=conn)
     lessons.propose(lessons.TASK, "d", ["e"], "A task like this was done: list notes.", kind=lessons.TASK, conn=conn)
-    for _ in range(14):                     # retired once shown worse; checks after that are not counted
+    for _ in range(14):
         lessons.record_outcome(action, False, conn=conn)
     assert lessons.lines(conn=conn) == [
         "tasks: A task like this was done: list notes. (not shown yet; in force)",

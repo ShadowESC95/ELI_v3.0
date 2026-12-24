@@ -8,14 +8,13 @@ import wave
 import pytest
 
 
-# ── expression_state ──────────────────────────────────────────────────────────
 def test_speaking_flag_and_ttl(monkeypatch):
     from eli.cognition import expression_state as es
     es.set_speaking(False)
     assert not es.is_speaking()
     es.set_speaking(True)
     assert es.is_speaking()
-    es.set_speaking(True, ttl=-1)   # already expired
+    es.set_speaking(True, ttl=-1)
     assert not es.is_speaking()
     es.set_speaking(False)
 
@@ -34,7 +33,6 @@ def test_amplitude_clamped():
     es.set_amplitude("bad"); assert es.amplitude() == 0.0
 
 
-# ── pitch in audio ────────────────────────────────────────────────────────────
 def _dur(w):
     with wave.open(io.BytesIO(w)) as x:
         return x.getnframes() / x.getframerate()
@@ -52,19 +50,18 @@ def test_pitch_changes_audio_per_emotion(monkeypatch):
     ta.set_tone("sad"); sad = tr.synthesize_wav(text, "af_heart")
     ta.clear_tone()
     assert neutral and sad
-    assert neutral != sad   # pitch (and pace) shift → distinct audio
+    assert neutral != sad
 
 
 def test_apply_tone_pitch_is_noop_at_neutral():
     from eli.cognition import tone_adaptor as ta
     from eli.perception import tts_router as tr
-    ta.clear_tone()  # neutral → pitch 0 → bytes unchanged
-    fake = b"RIFFxxxxWAVEfmt "  # not real audio; neutral must return it as-is
+    ta.clear_tone()
+    fake = b"RIFFxxxxWAVEfmt "
     assert tr._apply_tone_pitch(fake) is fake
     assert tr._apply_tone_pitch(None) is None
 
 
-# ── face reacts to state (skipped under the harness Qt mock) ──────────────────
 def _qt_mocked():
     from eli.gui.qt_compat import QWidget
     return "mock" in type(QWidget).__name__.lower() or type(QWidget).__module__.startswith("unittest")
@@ -80,11 +77,9 @@ def test_face_shows_thinking_and_lipsync():
     from eli.gui.widgets.eli_face import EliFaceWidget
     from eli.cognition import expression_state as es
     f = EliFaceWidget(poll_tone=False, size=120)
-    # thinking → reflective face after a poll
     es.set_thinking(True); f._poll_tone()
     assert f.current_expression() == "reflective"
     es.set_thinking(False)
-    # speaking → mouth opens over a few ticks
     es.set_speaking(True)
     for _ in range(10):
         f._tick()
@@ -137,6 +132,6 @@ def test_a_device_that_refuses_the_voices_rate_gets_it_resampled(tmp_path, monke
         raise AssertionError("fell back to the system player")
     monkeypatch.setattr(tts_router, "_platform_play_wav", _no_fallback)
     from eli.utils import platform_compat
-    monkeypatch.setattr(platform_compat, "sound_server", lambda: "")   # nothing holds the cards
+    monkeypatch.setattr(platform_compat, "sound_server", lambda: "")
     assert tts_router._play_wav_blocking(str(path), post_play_tail=0)
     assert opened == [48000]

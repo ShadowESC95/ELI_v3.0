@@ -22,17 +22,14 @@ from eli.execution.routing.intents.world_games import route_world_games
 from eli.execution.routing.intents.world_held import route_world_held
 from eli.execution.routing.command_parser import route_command_tail
 
-# Run before the inline code-generation block.
 INTENT_STAGES_EARLY = (
-    # (the command language reads every message before all of these: router_enhanced's parser stage)
-    ("world_held", route_world_held),       # a question about the sheet in the user's hand: conversation, from its record
+    ("world_held", route_world_held),
     ("self_report", route_self_report),
     ("runtime_voice", route_runtime_voice),
     ("input_agents", route_input_agents),
-    ("world_games", route_world_games),     # a game on, or asked for: before the chat guards take "I give up"
+    ("world_games", route_world_games),
 )
 
-# Run after it, immediately before route()'s CHAT fallback.
 INTENT_STAGES_TAIL = (
     ("documents", route_documents),
     ("system_settings", route_system_settings),
@@ -41,8 +38,6 @@ INTENT_STAGES_TAIL = (
     ("world_models", route_world_models),
     ("capture_input", route_capture_input),
     ("session_ops", route_session_ops),
-    # The command language's verb frames, for what no rule took (its sure pass runs before every rule; a
-    # question that asks for one of ELI's reports by the thing it names is read before them too).
     ("command_parser_tail", route_command_tail),
 )
 

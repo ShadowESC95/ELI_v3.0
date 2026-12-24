@@ -73,7 +73,6 @@ def test_progress_persists_on_the_goal_so_it_survives_a_restart(monkeypatch):
     _step(monkeypatch, "failed", detail="the folder is missing")
     wl.advance_goal(g)
     assert g.metadata["work"]["attempts"] == 1
-    # a fresh object carrying the same metadata resumes where it left off
     g2 = _Goal(metadata=dict(g.metadata))
     _step(monkeypatch, "failed", detail="the disk is full")
     wl.advance_goal(g2)
@@ -287,7 +286,6 @@ def test_work_tick_takes_every_goal_the_most_important_first(monkeypatch):
     goals = [_Goal(goal_id=f"g{i}", priority=i / 10.0) for i in range(6)]
     monkeypatch.setattr("eli.planning.goal_store.list_active_goals", lambda: goals)
     assert [i["goal_id"] for i in wl.work_tick()["items"]] == ["g5", "g4", "g3", "g2", "g1", "g0"]
-    # the model is needed elsewhere: the rest are taken up later, not planned one after another for nothing
     monkeypatch.setattr("eli.planning.goal_execution.plan_goal", lambda g, **k: {"ok": False, "deferred": True})
     for g in goals:
         g.metadata = {}
@@ -428,7 +426,7 @@ def test_what_one_sentence_asks_for_is_done_in_its_order(tmp_path, monkeypatch):
     work = {"steps": steps, "met": {}, "things": found}
     assert wl._judge(_Goal(objective=" and ".join(found), metadata={"work": work}), work) and work["met"] == {found[0]: 2, found[1]: 3}, \
         "the write read back what was found: it did not find it, and the write is still the step after the finding"
-    out = str(tmp_path / "cost.txt")         # the program writes a file: the run after the repair changed it, and showed it
+    out = str(tmp_path / "cost.txt")
     writes = {**run, "changed": [out]}
     for proof, gave in (("cost.txt: cost: 15", "ran"), ("cost: 15", "ran and wrote cost: 15")):
         steps = [dict(writes), {"action": "FIX_FILE", "args": {"path": str(prog)}, "outcome": "done", "detail": "fixed",
@@ -600,7 +598,7 @@ def test_a_file_the_system_will_not_start_is_told_what_runs_it(monkeypatch, tmp_
     assert _not_started(str(cost), "/") == f"{_NO_PROGRAM} For {cost} that is: python3 {cost}"
     assert _not_started(["./tool.txt"], str(tmp_path)) == f"{_NO_PROGRAM} For ./tool.txt that is: ruby ./tool.txt"
     assert _read_as_shell(str(cost), "/") == f"{_READ_AS_SHELL} For {cost} that is: python3 {cost}"
-    for read_right in (f"python3 {cost}", str(tool), str(plan)):          # handed to python, named by #!, a shell's own
+    for read_right in (f"python3 {cost}", str(tool), str(plan)):
         assert _read_as_shell(read_right, "/") == "", read_right
 
 

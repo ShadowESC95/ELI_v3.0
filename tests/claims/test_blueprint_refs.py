@@ -36,7 +36,6 @@ def _resolves(dotted: str) -> bool:
 
 @pytest.mark.parametrize("ref", _MOD_REFS, ids=list(_MOD_REFS))
 def test_blueprint_module_reference_importable(ref):
-    # Either the ref is a module, or it's `module.symbol` whose module resolves.
     ok = _resolves(ref) or ("." in ref and _resolves(ref.rsplit(".", 1)[0]))
     assert ok, f"blueprints reference an unresolvable module/symbol: {ref}"
 

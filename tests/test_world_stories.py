@@ -16,7 +16,7 @@ STORY = "TITLE: The Blue Kettle\nTOLD: fiction\nThe kettle waited on the sill. I
 def _talk(records):
     records.turn("s1", "user", "Where did I leave the blue kettle?", T0)
     records.turn("s1", "assistant", "On the windowsill, you said.", T0 + 60)
-    records.turn("s0", "user", "My cousin Ada moved to Lowmarsh.", T0 - DAY)       # an older conversation
+    records.turn("s0", "user", "My cousin Ada moved to Lowmarsh.", T0 - DAY)
 
 
 def test_a_story_is_written_once_from_the_newest_untold_conversation_and_kept_on_disk(records, monkeypatch):
@@ -38,7 +38,6 @@ def test_a_story_is_written_once_from_the_newest_untold_conversation_and_kept_on
     assert on_disk == story and str(stories.folder()).startswith(str(records.root / "world")), "ELI v3's own world folder"
     [book] = [b for b in books.listed() if b["of"] == "story"]
     assert book["by"] == "ELI, with small-model" and book["fiction"] is True and book["title"] == "The Blue Kettle"
-    # the next one is of the older conversation, and with none left untold nothing is written
     second = stories.write_story(lambda prompt: asked.append(prompt) or STORY.replace("fiction", "as it happened"))
     assert second["fiction"] is False and "Lowmarsh" in asked[-1]
     assert stories.write_story(lambda prompt: asked.append(prompt) or STORY) is None and len(asked) == 2
@@ -98,7 +97,6 @@ def test_elis_writing_waits_until_it_is_free(records, monkeypatch):
     monkeypatch.setattr(urges, "free", lambda: True)
     stories.write_when_free()
     assert ran == ["story", "stance", "shelves"]
-    # ELI's own background loop writes after it acts
     ran.clear()
     monkeypatch.setattr(urges, "act", lambda scene=None: {"results": []})
     monkeypatch.setattr(urges, "_day_turned", lambda now=None: None)

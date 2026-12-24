@@ -108,7 +108,7 @@ def _store_on_disk(tmp_path, saved_texts):
         def embed(self, text):
             Embedder.calls += 1
             if Embedder.stop_after and Embedder.calls >= Embedder.stop_after:
-                vs._closed, vs._embedder = True, None      # what close() at shutdown does
+                vs._closed, vs._embedder = True, None
             return [0.5] * EMBED_DIM
     return vs, Embedder, faiss
 

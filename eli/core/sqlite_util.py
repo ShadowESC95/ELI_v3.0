@@ -12,18 +12,15 @@ import sqlite3
 
 log = logging.getLogger(__name__)
 
-# Filesystems already downgraded, so the warning fires once, not on every connection.
 _wal_unsupported: set[str] = set()
-# Databases already proven writable in WAL. The proof takes the write lock: once per
-# database, not per connection.
 _wal_proven: set[str] = set()
 
 
 def _is_busy(exc: BaseException) -> bool:
     """Another connection holds the lock. That says nothing about the filesystem."""
-    code = getattr(exc, "sqlite_errorcode", None)          # Python 3.11+
+    code = getattr(exc, "sqlite_errorcode", None)
     if code is not None:
-        return (code & 0xFF) in (5, 6)                     # SQLITE_BUSY, SQLITE_LOCKED
+        return (code & 0xFF) in (5, 6)
     text = str(exc).lower()
     return "locked" in text or "busy" in text
 
@@ -35,7 +32,6 @@ def apply_pragmas(conn: sqlite3.Connection, *, db_path: str | None = None,
     Returns the journal mode actually in effect ("wal" or "delete"). Never raises
     on a filesystem that rejects WAL — that is the whole point.
     """
-    # synchronous first: it applies in any journal mode, and NORMAL keeps the WAL write-probe's COMMIT fsync-free.
     if synchronous:
         try:
             conn.execute(f"PRAGMA synchronous={synchronous};")
@@ -46,13 +42,11 @@ def apply_pragmas(conn: sqlite3.Connection, *, db_path: str | None = None,
     try:
         conn.execute("PRAGMA journal_mode=WAL;")
         # PRAGMA journal_mode reports the mode now in effect; a WAL-hostile
-        # filesystem may leave it unchanged ('delete') rather than raise.
         row = conn.execute("PRAGMA journal_mode;").fetchone()
         got = (row[0] if row else "").lower()
         if got != "wal":
             raise sqlite3.OperationalError(f"journal_mode stayed '{got or 'unknown'}', not wal")
         mode = "wal"
-        # Prove a write actually works in WAL on this fs: on NTFS/exFAT/network
         # mounts the failure surfaces on the FIRST write, not on the pragma.
         if db_path is None or db_path not in _wal_proven:
             conn.execute("BEGIN IMMEDIATE;")
@@ -66,7 +60,6 @@ def apply_pragmas(conn: sqlite3.Connection, *, db_path: str | None = None,
             except sqlite3.OperationalError:
                 log.debug("rollback after failed WAL probe did nothing", exc_info=True)
         if _is_busy(exc):
-            # Another connection is writing. Not a filesystem problem: leave the journal mode.
             mode = _current_mode(conn) or mode
             log.debug("[SQLITE] %s is busy; journal mode left as it is (%s)", db_path or "<unknown>", mode)
         else:
@@ -104,7 +97,6 @@ def _fallback_to_delete(conn: sqlite3.Connection, db_path: str | None,
     try:
         conn.execute("PRAGMA journal_mode=DELETE;")
     except sqlite3.OperationalError:
-        # Even DELETE refused: a read-only medium, left for the caller (init_data.store_blocker()) to report.
         log.debug("could not set journal_mode=DELETE either for %s", key, exc_info=True)
 
 

@@ -79,7 +79,6 @@ def _h_focus_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     out = focus_app(name)
     out.setdefault("action", a)
     if args.get("tab") and not out.get("ok"):
-        # A window is found by its title, which is the tab in front. The others are the browser's own.
         _why = (f"No window is showing a tab called {name}. A tab that is not in front in its window "
                 "cannot be reached from outside the browser; “next tab” and “previous tab” step through them.")
         out["content"] = out["response"] = out["error"] = _why
@@ -87,25 +86,21 @@ def _h_focus_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _h_close_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
-    # Fallback after close_app found no window; every kill goes through process_guard, never a bare pkill.
     from eli.system.process_guard import safe_pkill
 
     name = str(args.get("name") or args.get("app") or args.get("target") or "").strip()
     if args.get("tab") and (args.get("site") or name):
-        # a site is a browser tab: never the browser's window or a signal to the browser
         from eli.system.portable_app_control import close_tab
         return {**close_tab(str(args.get("site") or name)), "action": a}
     if not name:
         return {"ok": False, "action": a, "error": "missing app name", "content": "Specify app to close.", "response": "Specify app to close."}
 
-    # Linux: close the window first, reported closed once the app's processes are gone.
     from eli.utils import platform_compat as _pc_close
     if _pc_close.LINUX and shutil.which("wmctrl") and _run_ok(["wmctrl", "-c", name]):
         from eli.system.portable_app_control import _closed_once_gone, _process_needles, resolve_app
         target = resolve_app(name)
         return {**_closed_once_gone(target, _process_needles(target), "its window"), "action": a}
 
-    # Processes are killed only when the user said to force it; otherwise the reply says it needs that.
     from eli.system.process_guard import check_kill_pattern
     force = bool(args.get("force"))
     refusals = []
@@ -129,7 +124,6 @@ def _h_close_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         if reason and reason not in refusals:
             refusals.append(reason)
 
-    # Nothing was closed. Say why, rather than reporting a phantom success.
     detail = f" ({refusals[0]})" if refusals else ""
     msg = f"Could not close {name}{detail}."
     return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg,

@@ -21,8 +21,6 @@ from collections import defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-# Honour ELI_ARTIFACTS_DIR so tests/users can redirect (consistent with the rest of
-# the runtime); defaults to artifacts/ under the project root.
 _ENV_ART = os.environ.get("ELI_ARTIFACTS_DIR")
 _ART = (Path(_ENV_ART).expanduser() if _ENV_ART else (REPO / "artifacts"))
 OUT = _ART / "test_report.md"

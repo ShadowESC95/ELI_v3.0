@@ -86,7 +86,6 @@ def test_travel_stale_faster_than_general_project(tmp_path, monkeypatch):
     con = sqlite3.connect(str(db))
     cur = con.cursor()
     now = time.time()
-    # 5 days old travel should drop (3d travel TTL); 5-day coding project stays (7d).
     PE._insert_user_pattern(
         cur,
         "project.trip",

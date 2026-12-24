@@ -106,16 +106,6 @@ def test_a_different_model_is_still_rejected_after_normalisation():
         {"n_gpu_layers": 7, "n_gpu_layers_model": "qwen-27b.gguf"}) is None
 
 
-# ── ctx-awareness (port of v2.4.56) ─────────────────────────────────────────
-# A pinned layer count is only as valid as the ctx it was measured at: KV
-# cache for every layer lives on GPU regardless of offload, so it scales with
-# ctx directly. Live report (v2): gpu_layers=7 was measured (and correctly
-# pinned) for THIS model at ctx=2048; the operator then typed ctx=12200 and
-# loaded -- the model-identity check alone still said the pin applied (same
-# model!), so 7 was enforced as a hard ceiling at a ctx it was never
-# validated for, and the loader crushed batch and ctx far harder than
-# necessary trying to squeeze under it. Same failure shape as the cross-model
-# case above, one dimension over.
 def test_a_pin_from_a_much_smaller_ctx_is_dropped():
     got = rs.pinned_gpu_layers_for_model(
         "/models/phi3.gguf",
@@ -160,11 +150,6 @@ def test_all_layers_pin_survives_a_ctx_change_too():
     assert got == -1
 
 
-# ── the Settings box: only a typed count is the user's ──────────────────────
-# The box shows the saved count and the tuner's last figure too. Read as the user's, the tuner's
-# figure (planned while the previous model still held the cards) capped every later load: 21 of
-# 42 layers with 14 GB free, at every launch.
-
 def _settings_window(model):
     import pytest
     pytest.importorskip("PySide6", reason="the window's toolkit is not installed here (CI's no-GUI step)")
@@ -191,7 +176,7 @@ def test_a_count_the_window_put_in_the_box_is_no_ceiling(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "settings.json"))
     rs.save_settings({"n_gpu_layers": 21, "n_gpu_layers_model": "a.gguf", "n_gpu_layers_source": "tuner"})
     w = _settings_window(["/m/a.gguf"])
-    w._set_gpu_layers_box(21)                     # the saved figure, the tuner's
+    w._set_gpu_layers_box(21)
     assert w._typed_gpu_layers("/m/a.gguf") is None and w._users_gpu_layers("/m/a.gguf") is None
 
 
@@ -200,15 +185,10 @@ def test_a_count_the_user_typed_is_theirs_for_that_model(tmp_path, monkeypatch):
     model = ["/m/a.gguf"]
     w = _settings_window(model)
     w._set_gpu_layers_box(31)
-    w.n_gpu_layers_input.setValue(12)             # the user
+    w.n_gpu_layers_input.setValue(12)
     assert w._typed_gpu_layers("/m/a.gguf") == 12 == w._users_gpu_layers("/m/a.gguf")
     assert w._typed_gpu_layers("/m/b.gguf") is None, "typed for another model"
 
-
-# ── the batch: likewise only a typed one is the user's ──────────────────────
-# The tuner kept whatever batch the box held as "the user's choice", and nothing told a typed batch
-# from the window's: the planner could not choose a larger one for a model whose experts stay in RAM,
-# which llama.cpp copies to the cards once per batch of a prompt.
 
 def test_a_batch_is_the_users_only_when_typed():
     pytest.importorskip("PySide6", reason="the window's toolkit is not installed here (CI's no-GUI step)")
@@ -223,9 +203,9 @@ def test_a_batch_is_the_users_only_when_typed():
     w.batch_size_input = QSpinBox()
     w.batch_size_input.setRange(1, 1 << 20)
     w.batch_size_input.valueChanged.connect(w._note_batch_typed)
-    w._set_batch_box(256)                          # the saved batch, or the tuner's
+    w._set_batch_box(256)
     assert not getattr(w, "_batch_typed", False)
-    w.batch_size_input.setValue(1024)              # the user
+    w.batch_size_input.setValue(1024)
     assert w._batch_typed
 
 

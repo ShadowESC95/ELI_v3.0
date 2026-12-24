@@ -32,7 +32,7 @@ def audit_db(tmp_path, monkeypatch):
     db = tmp_path / "orch.sqlite3"
     monkeypatch.setenv("ELI_ORCHESTRATOR_AUDIT_DB", str(db))
     yield db
-    L.flush(timeout=10.0)  # nothing still queued when the env var goes back
+    L.flush(timeout=10.0)
 
 
 def _rows(db):
@@ -53,8 +53,6 @@ def _run(eng, impl, *args, **kwargs):
     with patch.object(CognitiveEngine, "_process_impl", impl):
         return eng.process(*args, **kwargs)
 
-
-# ── one row per call, every exit shape ───────────────────────────────────────
 
 def test_a_command_turn_writes_one_row_with_its_own_identity(audit_db):
     eng = _bare()
@@ -123,7 +121,7 @@ def test_a_streamed_reply_is_recorded_once_when_it_ends(audit_db):
                       _streaming("Hel", "lo", MAIN_REPLY_DONE_SENTINEL)):
         gen = eng.process("hi", stream=True)
         assert next(gen) == "Hel"
-        assert _rows(audit_db) == []  # still running: no row yet
+        assert _rows(audit_db) == []
         assert list(gen) == ["lo", MAIN_REPLY_DONE_SENTINEL]
 
     rows = _rows(audit_db)
@@ -172,8 +170,6 @@ def test_a_stream_that_fails_midway_records_the_error(audit_db):
     assert rows[0]["outcome"].startswith("error: RuntimeError")
 
 
-# ── facts come from this turn, never a previous one ──────────────────────────
-
 def test_action_confidence_and_agents_come_from_the_turns_own_meta(audit_db):
     eng = _bare()
 
@@ -183,13 +179,12 @@ def test_action_confidence_and_agents_come_from_the_turns_own_meta(audit_db):
         return {"ok": True, "content": "Here's the news."}
 
     _run(eng, first, "news")
-    # The session store still holds turn 1's meta; turn 2 set none of its own.
     _run(eng, lambda self, *a, **k: "ok then", "thanks")
 
     r1, r2 = _rows(audit_db)
     assert (r1["action"], r1["confidence"], r1["agents_used"]) == ("NEWS_FETCH", 0.81, "web,critic")
     assert r2["action"] == "UNKNOWN"
-    assert r2["confidence"] is None  # unmeasured, not a 0.0 that reads as "measured, worthless"
+    assert r2["confidence"] is None
     assert r2["agents_used"] == ""
 
 
@@ -214,14 +209,12 @@ def test_next_trace_outside_a_turn_leaves_no_id_behind():
 
 def test_the_recorded_mode_is_the_one_the_turn_actually_used(audit_db):
     def impl(self, *a, **k):
-        self._reasoning_mode = "quick"  # e.g. the phatic fast path dropping research
+        self._reasoning_mode = "quick"
         return "hi"
 
     _run(_bare(), impl, "hey", reasoning_mode="research")
     assert _rows(audit_db)[0]["reasoning_mode"] == "quick"
 
-
-# ── nested turns ─────────────────────────────────────────────────────────────
 
 def test_a_nested_turn_gets_its_own_row_linked_to_its_parent(audit_db):
     eng = _bare()
@@ -258,14 +251,12 @@ def test_a_followthrough_run_is_labelled_as_one(audit_db):
     assert outer["source"] == "user"
 
 
-# ── identity under the real callers' threading ───────────────────────────────
-
 def test_concurrent_turns_each_record_their_own_identity(audit_db):
     eng = _bare(session="engine-default", user="engine-default-user")
     barrier = threading.Barrier(2)
 
     def impl(self, *a, **k):
-        barrier.wait(timeout=5)  # both turns in flight at once
+        barrier.wait(timeout=5)
         return {"ok": True, "action": f"A_{self.user_id}"}
 
     with patch.object(CognitiveEngine, "_process_impl", impl):
@@ -304,8 +295,6 @@ def test_starlette_stream_row_is_the_requesting_user(audit_db):
     r = _rows(audit_db)[0]
     assert (r["user_id"], r["session_id"], r["ok"]) == ("alice", "s-alice", True)
 
-
-# ── one commit point ─────────────────────────────────────────────────────────
 
 def test_the_pipeline_body_never_writes_the_chain_itself():
     """A second writer inside _process_impl would double-record some turns."""

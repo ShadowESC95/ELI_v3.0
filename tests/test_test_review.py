@@ -45,9 +45,6 @@ def test_build_options_clean_run_offers_growth():
 
 
 def test_propose_fixes_orchestrates_examiner_over_modules():
-    # delegates to the existing code examiner via the DAG orchestrator (parallel),
-    # returning per-module findings + the orchestration report. A clean module → 0
-    # findings (correct), but the structure + orchestration must be present.
     res = TR.propose_fixes(
         [{"node": "tests.t::x", "module": "eli.core.model_tier", "message": "boom"}],
         run_tier3=False)
@@ -62,8 +59,6 @@ def test_propose_fixes_no_resolvable_modules():
 
 
 def test_run_and_review_integration():
-    # light: run a small real target; the subprocess + parent both resolve the same
-    # ELI_ARTIFACTS_DIR (the in-project test dir from conftest), so totals are parsed.
     res = TR.run_and_review("tests/test_lora_pipeline.py", timeout=300)
     assert "totals" in res and res["totals"]["total"] >= 1
     assert isinstance(res["options"], list) and res["options"]
@@ -91,7 +86,7 @@ _PASSING = """<?xml version="1.0"?><testsuites><testsuite>
 
 def test_a_run_that_wrote_no_results_is_not_read_as_the_last_runs_pass(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path))
-    (tmp_path / "test_report.junit.xml").write_text(_PASSING)      # the last run's
+    (tmp_path / "test_report.junit.xml").write_text(_PASSING)
     _fake_run(monkeypatch, returncode=4)
     res = TR.run_and_review("tests/test_nothing_here.py")
     assert res["ok"] is False and res["ran"] == 0 and res["returncode"] == 4

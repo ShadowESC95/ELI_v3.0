@@ -61,7 +61,7 @@ def test_two_concurrent_requests_never_see_each_others_identity():
         with ThreadPoolExecutor(max_workers=2) as pool:
             fut_a = pool.submit(
                 engine.process, "hello", user_id="user-A", session_id="sess-A")
-            time.sleep(0.05)  # let A start sleeping before B begins
+            time.sleep(0.05)
             fut_b = pool.submit(
                 engine.process, "hello", user_id="user-B", session_id="sess-B")
             result_a = fut_a.result(timeout=5)
@@ -77,8 +77,6 @@ def test_two_concurrent_requests_never_see_each_others_identity():
     assert result_b["session_id"] == "sess-B"
     assert result_a["thread"] != result_b["thread"]
 
-    # After both requests finish, the fallback the GUI/background daemons see
-    # with no override must be untouched by either request's identity.
     assert engine.user_id == "desktop-default"
     assert engine.session_id == "desktop-session"
 
@@ -104,8 +102,6 @@ def test_streaming_reply_keeps_its_identity_until_the_generator_is_drained():
         seen = list(result)
 
     assert seen == ["user-stream", "user-stream", "user-stream"]
-    # Drained — the override must be gone, not leaked into the next call on
-    # this (or a reused threadpool) thread.
     assert engine.user_id == "desktop-default"
 
 
@@ -148,8 +144,6 @@ def test_orchestrator_recursion_guard_does_not_false_trip_across_threads():
             assert fut_a.result(timeout=5) is True
             assert fut_b.result(timeout=5) is True
 
-    # Neither thread's True leaked into the other's read, and nothing leaked
-    # past both calls finishing.
     assert engine._in_orchestrator is False
 
 

@@ -34,10 +34,6 @@ def _answer(text: str) -> tuple[str, str]:
     return action, str(result.get("response") or "")
 
 
-# --------------------------------------------------------------------------
-# The clock is always readable, at any question length
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize("text", [
     "what is the time",
     "what time is it?",
@@ -45,7 +41,6 @@ def _answer(text: str) -> tuple[str, str]:
     "and what is the day?",
     "day and time?",
     "i said the day AND time",
-    # 12+ words: these are the ones that used to be refused outright.
     "Eli, what is the date, the day, and what is the time?",
     "i need to know what the bloody time is, and which day it is?!",
     "what do you mean 00:00 ? do you know what time it is?",
@@ -67,10 +62,6 @@ def test_long_clock_question_is_not_diverted_to_chat():
     assert now.strftime("%A") in reply and now.strftime("%H:%M") in reply
 
 
-# --------------------------------------------------------------------------
-# The answer matches what was actually asked
-# --------------------------------------------------------------------------
-
 def test_time_only_question_gets_time_only():
     _, reply = _answer("what is the time")
     assert datetime.now().astimezone().strftime("%H:%M") in reply
@@ -90,10 +81,6 @@ def test_compound_question_gets_both_day_and_time():
     now = datetime.now().astimezone()
     assert now.strftime("%A") in reply and now.strftime("%H:%M") in reply
 
-
-# --------------------------------------------------------------------------
-# A named place is honoured, or declined — never silently ignored
-# --------------------------------------------------------------------------
 
 def test_named_place_is_answered_in_that_places_timezone():
     _, reply = _answer("what time is it now in Delhi?")
@@ -141,10 +128,6 @@ def test_non_places_are_not_treated_as_places():
     assert resolve_zone("the morning") is None
 
 
-# --------------------------------------------------------------------------
-# Guards that must survive the above
-# --------------------------------------------------------------------------
-
 def test_remark_about_having_asked_is_not_a_clock_request():
     action, _ = _answer(
         "yeah that's fair enough i have asked you what the date and time is quite a bit lately"
@@ -161,10 +144,6 @@ def test_file_command_containing_todays_date_is_not_a_clock_request():
     action, _ = _answer("create a file called ~/notes.txt containing today's date")
     assert action not in {"TIME", "DATE"}
 
-
-# --------------------------------------------------------------------------
-# Wellbeing / behaviour questions are conversation, not a database dump
-# --------------------------------------------------------------------------
 
 @pytest.mark.parametrize("text", [
     "but you do not seem to follow the questions properly without help, "

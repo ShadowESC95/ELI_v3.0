@@ -150,9 +150,6 @@ def test_implied_song_by_artist_defaults_to_spotify():
     _assert_arg("all eyez on me by tupac", "query", "all eyez on me by tupac")
 
 
-# Punctuation between words is not part of the song.
-#
-# Live: "play evil; by orlo on spotify" searched "evil; orlo".
 @pytest.mark.parametrize("said,query", [
     ("evil; by orlo", "evil by orlo"),
     ('"lose yourself" by orlo', "lose yourself by orlo"),
@@ -185,7 +182,7 @@ def test_a_play_that_names_something_on_an_app_plays_it(said, query, target):
 def test_a_bare_transport_word_to_an_app_is_still_transport():
     assert _route("mute vlc")["action"] == "MEDIA_CONTROL"
     assert _route("skip this song on spotify")["action"] == "MEDIA_CONTROL"
-    assert _route("play songs from the eighties")["args"].get("target") is None   # "from" names no service here
+    assert _route("play songs from the eighties")["args"].get("target") is None
 
 
 @pytest.mark.parametrize("said,state,player_word", [("shuffle on", "on", "On"), ("shuffle off", "off", "Off"),

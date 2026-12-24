@@ -33,7 +33,6 @@ def test_the_escape_really_does_defeat_the_old_match():
     """Proves the mechanism, so this file cannot pass for the wrong reason."""
     assert not re.search(r"\b\d+\s+failed\b", COLOURED_SUMMARY)
     assert not re.search(r"^(?:FAILED|ERROR)\s", COLOURED_SUMMARY, re.M)
-    # …and that stripping is what restores it.
     plain = dbg._strip_ansi(COLOURED_SUMMARY)
     assert re.search(r"\b\d+\s+failed\b", plain)
     assert re.search(r"^(?:FAILED|ERROR)\s", plain, re.M)

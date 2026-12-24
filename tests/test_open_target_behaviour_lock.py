@@ -30,7 +30,6 @@ def _matched_by(out: dict) -> str:
     return str((out.get("meta") or {}).get("matched_by") or "")
 
 
-# ── well-known folders are locations, never app launches ────────────────────
 @pytest.mark.parametrize("phrase", [
     "open downloads",
     "open the downloads folder",
@@ -56,7 +55,6 @@ def test_folder_name_resolves_to_a_real_path_not_the_bare_word():
     assert path.lower().endswith("downloads")
 
 
-# ── app launches must still reach the app launcher ──────────────────────────
 @pytest.mark.parametrize("phrase", ["open spotify", "open steam", "launch firefox"])
 def test_apps_still_route_to_open_app(phrase):
     assert _route(phrase)["action"] == "OPEN_APP", phrase
@@ -75,16 +73,10 @@ def test_bare_domain_still_opens_a_url():
     assert out["action"] == "OPEN_URL"
 
 
-# ── a site known by its name, or pointed at ─────────────────────────────────
-#
-# Live: "open nasa website" answered "nasa website is not installed on this machine ... Would
-# you like me to download/install it?", and "could you open that website in the browser please",
-# said after a reply that listed https://www.nasa.gov/, opened a search for "that website".
-
 @pytest.mark.parametrize("phrase,name", [
     ("open nasa website", "nasa"),
     ("open the nasa website instead", "nasa"),
-    ("open nasa site", "nasa"),                 # was https://nasa.site
+    ("open nasa site", "nasa"),
     ("open bbc's home page", "bbc"),
     ("open the new york times website please", "new york times"),
 ])
@@ -121,12 +113,6 @@ def test_an_ordinary_word_after_a_name_is_not_a_web_ending(phrase):
 def test_an_address_said_aloud_is_still_an_address(phrase, url):
     assert _route(phrase)["args"] == {"url": url}
 
-
-# ── the window a command names ──────────────────────────────────────────────
-#
-# Live: "maximise browser" had no rule, the model resolved it to MAXIMISE_WINDOW with no name and
-# ELI maximised its own window; "switch to weather tab in browser" was resolved to OPEN_URL
-# 'weather'. "go to the youtube tab" opened https://the youtube tab.
 
 @pytest.mark.parametrize("phrase,action,name", [
     ("maximise browser", "MAXIMISE_WINDOW", "browser"),
@@ -197,7 +183,6 @@ def test_one_table_of_site_names():
     assert router.WEBSITE_ALIASES is app_aliases.WEBSITE_ALIASES is portable_intent_contract.WEBSITE_ALIASES
 
 
-# ── compound targets: both, or it is a silent data loss bug ─────────────────
 def test_two_folders_open_both():
     out = _route("open home directory and the downloads directory")
     assert out["action"] == "SEQUENCE", out
@@ -209,7 +194,6 @@ def test_two_folders_open_both():
     assert any(p.endswith("downloads") for p in paths), paths
 
 
-# ── the audio matcher must not eat prose ────────────────────────────────────
 @pytest.mark.parametrize("phrase", [
     "switch audio to the kitchen speaker",
     "change sound to my headphones",
@@ -238,7 +222,6 @@ def test_device_name_is_never_a_whole_sentence():
     assert len(device.split()) <= 5, device
 
 
-# ── the model may name args whatever it likes ───────────────────────────────
 def test_llm_arg_aliases_are_normalised_additively():
     from eli.cognition.llm_intent import normalize_args
     out = normalize_args({"app_name": "cyberpunk 2077"})
@@ -272,7 +255,6 @@ def test_open_app_accepts_app_name_from_the_resolver():
     assert "missing app name" not in str(res.get("error", "")).lower(), res
 
 
-# ── self-explanation must be readable, not a struct dump ────────────────────
 def test_plan_is_summarised_not_dumped():
     from eli.runtime.control_contracts import _trace_text
     plan = {
@@ -305,7 +287,6 @@ def test_routing_fault_explanation_is_derived_not_canned():
     assert "OPEN_FILE_SYSTEM" in text, text
 
 
-# ── world state is read concurrently by three subsystems ────────────────────
 def test_concurrent_world_state_reads_do_not_race():
     from eli.world.local_world_bridge import get_world_state
     errors = []

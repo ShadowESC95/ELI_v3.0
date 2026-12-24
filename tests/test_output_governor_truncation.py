@@ -10,7 +10,6 @@ from eli.cognition.output_governor import _looks_truncated, trim_dangling_fragme
 from eli.runtime.control_contracts import output_violates_evidence
 
 
-# ── Dangling-fragment detection ───────────────────────────────────────────────
 @pytest.mark.parametrize("tail", ["-", "*", "+", "•", "1.", "2)", "#", "###"])
 def test_orphan_list_marker_is_truncation(tail):
     """The observed failure: token cap hit just as the next bullet opened."""
@@ -31,7 +30,6 @@ def test_empty_is_not_truncation():
     assert not _looks_truncated("   ")
 
 
-# ── Trimming ──────────────────────────────────────────────────────────────────
 def test_trim_removes_orphan_marker():
     out = trim_dangling_fragment("- Humor: accepted\n- Errors: direct\n-")
     assert out == "- Humor: accepted\n- Errors: direct"
@@ -58,7 +56,6 @@ def test_govern_output_trims_in_every_mode():
     assert not _looks_truncated(got)
 
 
-# ── False self-denial ─────────────────────────────────────────────────────────
 @pytest.mark.parametrize("denial", [
     "I don't have access to your personal files.",
     "It was likely a hallucination.",
@@ -81,7 +78,6 @@ def test_correcting_one_field_is_allowed():
         "name=alex")
 
 
-# ── A reply that stops where it says its answer starts ─────────────────────────
 @pytest.mark.parametrize("reply", [
     "Yes. Here's why.",
     "Fair question. It comes down to three things:",

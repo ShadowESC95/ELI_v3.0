@@ -11,7 +11,7 @@ from eli.memory.memory import Memory
 @pytest.fixture()
 def mem(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_TEST_MODE", "1")
-    monkeypatch.setenv("ELI_AGENT_DB", str(tmp_path / "agent.sqlite3"))     # this test's own failure record
+    monkeypatch.setenv("ELI_AGENT_DB", str(tmp_path / "agent.sqlite3"))
     monkeypatch.setattr("eli.memory.vector_store.get_vector_store", lambda: None)
     return Memory(db_path=tmp_path / "user.sqlite3")
 
@@ -170,7 +170,6 @@ def test_forget_takes_the_words_out_of_every_store_that_copied_them(mem, monkeyp
                     holding.append(f"{table}.{col}")
     finally:
         c.close()
-    # the audit rows that quoted it have their words taken out, and the chain records that and holds
     assert holding == [] and report["audit_log"] >= 1 and report["audit_log_kept"] == 0, holding
     from eli.runtime import evidence_ledger
     check = evidence_ledger.verify_chain(db_path=mem.db_path)

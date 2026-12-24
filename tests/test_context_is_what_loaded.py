@@ -29,9 +29,9 @@ class _Loaded:
 
 
 def test_the_loaded_window_is_read_even_when_the_method_was_overwritten(monkeypatch):
-    monkeypatch.setenv("ELI_GGUF_N_CTX", "12000")              # what was asked for
+    monkeypatch.setenv("ELI_GGUF_N_CTX", "12000")
     llm = _Loaded(2048)
-    llm.n_ctx = 2048                                           # what the GUI used to do
+    llm.n_ctx = 2048
     monkeypatch.setattr(G, "_model_train_ctx", lambda *a: 262144)
     monkeypatch.setattr(G, "_ELI_EFFECTIVE_RUNTIME_REPORT", {}, raising=False)
     assert G._effective_ctx_limit(llm) == 2048
@@ -41,12 +41,9 @@ def test_a_request_never_stands_in_for_the_loaded_window(monkeypatch):
     monkeypatch.setenv("ELI_GGUF_N_CTX", "12000")
     monkeypatch.setattr(G, "_model_train_ctx", lambda *a: 0)
     monkeypatch.setattr(G, "_ELI_EFFECTIVE_RUNTIME_REPORT", {}, raising=False)
-    assert G._effective_ctx_limit(object()) == 0               # unknown, not 12000 and not 4096
+    assert G._effective_ctx_limit(object()) == 0
 
 
-# A live session's streaming preflight sized a prompt against the 12200 that was asked for while the
-# model had loaded at 6144: llm.n_ctx() is cross-checked against what load_model() recorded, and a
-# larger live read never overrides the smaller recorded figure.
 def test_stale_larger_live_read_is_capped_by_the_recorded_effective_ctx(monkeypatch):
     """The exact field case: llm.n_ctx() says 12200, load_model()'s own
     record says the true effective ctx was 6144 -- 6144 must win."""
@@ -100,7 +97,7 @@ def test_context_window_falls_back_to_the_setting_not_a_constant(monkeypatch, tm
     monkeypatch.setattr(config, "get_gguf_n_ctx", lambda: 24576)
     assert G.context_window() == 24576
     monkeypatch.setattr(config, "get_gguf_n_ctx", lambda: 0)
-    assert G.context_window() == 0                             # no model to size for
+    assert G.context_window() == 0
 
 
 def test_a_snapshot_for_another_model_is_not_this_models_window(monkeypatch, tmp_path):
@@ -117,9 +114,6 @@ def test_a_snapshot_for_another_model_is_not_this_models_window(monkeypatch, tmp
     assert G.context_window() == 32768
 
 
-# ── the setting: auto unless the operator chose a number ─────────────────────
-
-
 def test_auto_is_sized_for_the_configured_model(monkeypatch):
     from eli.core import config
     import eli.core.hardware_profile as hp
@@ -131,7 +125,7 @@ def test_auto_is_sized_for_the_configured_model(monkeypatch):
     monkeypatch.setattr(hp, "auto_ctx_for", lambda p: seen.append(p) or 40960)
     assert config.get_gguf_n_ctx() == 40960 and seen == ["/m/model.gguf"]
     monkeypatch.setenv("ELI_GGUF_N_CTX", "6000")
-    assert config.get_gguf_n_ctx() == 6000                     # the operator's number wins
+    assert config.get_gguf_n_ctx() == 6000
 
 
 def test_auto_does_not_leave_a_stale_number_in_the_environment(monkeypatch):
@@ -143,8 +137,6 @@ def test_auto_does_not_leave_a_stale_number_in_the_environment(monkeypatch):
     runtime_settings.apply_env({"n_ctx": 10000})
     assert os.environ["ELI_GGUF_N_CTX"] == "10000"
 
-
-# ── the KV cache type that was asked for is the one that loads ───────────────
 
 class _Llama:
     """llama-cpp-python's Llama as far as loading goes: it names its parameters, takes anything
@@ -182,8 +174,6 @@ def _headless(monkeypatch, tmp_path, settings, log_lines=()):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(G, "get_model_path", lambda: model)
     monkeypatch.setattr(G, "_load_runtime_settings", lambda: dict(settings))
-    # a load leaves its facts in the module and in the runtime snapshot: every one is put back,
-    # and the snapshot goes to this test's folder, so the next test finds nothing of this one
     for name in ("_llm", "_kv_cache_refused", "_live_runtime_params", "_last_params",
                  "_vram_at_load", "_last_load_error"):
         monkeypatch.setattr(G, name, {"_llm": None, "_kv_cache_refused": False}.get(name, getattr(G, name, None)),
@@ -213,7 +203,6 @@ def _headless(monkeypatch, tmp_path, settings, log_lines=()):
 
 
 def test_the_headless_loader_gives_llama_cpp_the_cache_type_under_names_it_takes(monkeypatch, tmp_path):
-    # q4_0 is what an earlier tuner wrote into settings; it loads as q8_0 (the measured-safe one)
     g = _headless(monkeypatch, tmp_path, {"n_ctx": 4096, "cache_type_k": "q4_0", "cache_type_v": "q4_0"},
                   ["llama_kv_cache: size = 238.00 MiB ( 4096 cells, 28 layers, 1/1 seqs), "
                    "K (q8_0): 119.00 MiB, V (q8_0): 119.00 MiB\n"])
@@ -237,7 +226,7 @@ def test_a_cache_llama_cpp_refuses_is_loaded_again_as_the_default_and_stays_that
                   ["llama_init_from_model: quantized V cache requires flash_attn to be enabled\n"])
     _Llama.refuse_quantized = True
     g.load_model(force_reload=True)
-    loads = [l["type_v"] for l in _Llama.loads if l["n_ctx"]]      # not the header-only read
+    loads = [l["type_v"] for l in _Llama.loads if l["n_ctx"]]
     assert loads == [8, None], "once refused, then the default"
     assert g._cache_types({"cache_type_k": "q4_0"}) == ("", ""), "every later fit is for the default too"
     assert g._live_runtime_params["cache_type_k"] == "f16"
@@ -261,8 +250,6 @@ def test_the_settings_page_offers_only_cache_types_that_load():
         assert '["", "q8_0", "f16"]' in line, line
 
 
-# ── CPU threads: auto unless the operator chose a number ─────────────────────
-
 def test_the_thread_box_keeps_auto_and_reaches_every_thread_this_machine_has(monkeypatch):
     """The box ran 1-64 and started at 8: the saved auto (0) came up as 1, the window's Load asked
     llama.cpp for one thread, and the next save wrote 1 over auto."""
@@ -276,12 +263,10 @@ def test_the_thread_box_keeps_auto_and_reaches_every_thread_this_machine_has(mon
     assert box.value() == 0 and box.text() == "auto"
     box.setValue(96)
     assert box.value() == 96 and box.maximum() == 128
-    box.setValue(0)                                  # what load_settings does with the saved auto
+    box.setValue(0)
     assert box.value() == 0
     assert "auto is" in box.toolTip()
 
-
-# ── the window's loader sizes the budgets for the window the model can use ─────
 
 def test_a_load_past_the_trained_length_sizes_budgets_for_the_trained_length(monkeypatch, tmp_path, caplog):
     """A model trained on 32768 loaded at 39168: generation sized every prompt at 32768, but the

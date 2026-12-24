@@ -38,5 +38,5 @@ def test_a_failed_block_is_rolled_back_and_closed(tmp_path):
             conn.execute("INSERT INTO t VALUES (1)")
             raise RuntimeError("stop")
     with memory.connect() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 0  # rolled back
-    (tmp_path / "image_memory.sqlite3").unlink()  # nothing holds it
+        assert conn.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 0
+    (tmp_path / "image_memory.sqlite3").unlink()

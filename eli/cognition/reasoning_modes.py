@@ -32,14 +32,12 @@ _MODE_ALIASES = {
     "constitutional ai": "constitutional_ai",
     "constitutional-ai": "constitutional_ai",
     "constitutional_ai": "constitutional_ai",
-    # Public mode names mapped onto the stable internal keys.
     "normal": "chain_of_thought",
     "advanced": "self_consistency",
     "research": "tree_of_thoughts",
     "expert": "constitutional_ai",
 }
 
-# Public display names: quick/normal/advanced/research/expert.
 _DISPLAY = {
     "quick": "Quick",
     "chain_of_thought": "Normal",
@@ -219,7 +217,6 @@ def _as_float(value: Any, default: float) -> float:
 def _runtime_int(runtime: Dict[str, Any], *keys: str, default: int) -> int:
     if not isinstance(runtime, dict):
         return int(default)
-    # Accept both direct and requested/effective runtime snapshot shapes.
     effective = runtime.get("effective") if isinstance(runtime.get("effective"), dict) else {}
     for key in keys:
         val = runtime.get(key)
@@ -341,7 +338,6 @@ def build_mode_execution_contract(
     temp_ceiling = float(_MODE_TEMPERATURE_CEIL.get(key, 0.7))
     temperature = min(base_temp, temp_ceiling)
 
-    # Under pressure, reduce GPU layers/batch first so the model has VRAM headroom for context.
     gpu_target = n_gpu_layers
     batch_target = n_batch
     if prompt_pressure >= 0.78:
@@ -414,7 +410,6 @@ def build_mode_execution_contract(
         "generation_overrides": generation_overrides,
     }
 
-# Headings that must never reach GUI/TTS/user-visible output.
 _LEAK_HEADING_RE = re.compile(
     r"(?im)^\s*(?:"
     r"\[?REASONING MODE\s*:[^\n\]]*\]?"
@@ -431,7 +426,6 @@ _LEAK_HEADING_RE = re.compile(
     r")\s*.*$"
 )
 
-# A section under one of ELI's own private-pass labels, to the final answer or the end.
 _LEAK_SECTION_RE = re.compile(
     r"(?is)(?:^|\n)\s*(?:"
     r"\[?REASONING MODE\s*:[^\n\]]*\]?\s*"
@@ -445,7 +439,6 @@ _LEAK_SECTION_RE = re.compile(
     r".*?"
     r"(?=(?:\n\s*(?:final answer|final|answer|result|therefore|so)\s*[:\-])|\Z)"
 )
-# A private pass's part labels ("Branches:", "Samples:"): only in a private pass's output, never in Quick.
 _PASS_PART_SECTION_RE = re.compile(
     r"(?is)(?:^|\n)\s*(?:"
     r"(?:branches?|candidate approaches?|branch scores?)\s*[:\-]\s*"
@@ -461,12 +454,10 @@ _SAMPLE_BLOCK_RE = re.compile(
     r"(?=(?:\n\s*(?:candidate|sample|branch|path)\s*\d+\s*[:\-])"
     r"|(?:\n\s*(?:final answer|final|answer|result|therefore|so)\s*[:\-])|\Z)"
 )
-# ELI's own sample label ("=== SAMPLE n ===", kernel/stages/reasoning_modes.py): a block under it is a private pass's.
 _OWN_SAMPLE_BLOCK_RE = re.compile(
     r"(?is)(?:^|\n)\s*===\s*sample\s+\d+\s*===.*?"
     r"(?=(?:\n\s*===\s*sample\s+\d+\s*===)|(?:\n\s*(?:final answer|final|answer|result)\s*[:\-])|\Z)"
 )
-# What shows a reply is a private pass's output: a pass name above, ELI's own sample label, or a "Final answer:" line.
 _PRIVATE_PASS_RE = re.compile(
     r"(?is)chain[- ]of[- ]thought|reasoning chain|scratchpad|tree[- ]of[- ]thoughts?|self[- ]consistency"
     r"|constitutional (?:ai\s+)?(?:critique|draft|revision)|active reasoning mode|reasoning mode self-awareness"
@@ -494,7 +485,6 @@ def strip_reasoning_leaks(text: object, mode: object = None) -> str:
     if not s.strip():
         return ""
     if mode is None:
-        # inside a turn, the turn's own mode (eli/kernel/request_context.py); None outside one
         try:
             from eli.kernel.request_context import reasoning_mode_var
             mode = reasoning_mode_var.get()
@@ -503,7 +493,6 @@ def strip_reasoning_leaks(text: object, mode: object = None) -> str:
     quick = mode is not None and canonical_mode(mode) == "quick"
     private_pass = not quick and bool(_PRIVATE_PASS_RE.search(s))
 
-    # A private reasoning section followed by a final marker: keep the final section first, before the broad strips.
     if re.search(r"(?is)chain[- ]of[- ]thought|reasoning chain|scratchpad|tree[- ]of[- ]thoughts?|self[- ]consistency|constitutional critique|active reasoning mode|reasoning mode self-awareness", s):
         matches = list(_FINAL_LABEL_RE.finditer(s))
         if matches:
@@ -517,23 +506,19 @@ def strip_reasoning_leaks(text: object, mode: object = None) -> str:
     s = _LEAK_HEADING_RE.sub("", s)
     s = _FINAL_LABEL_RE.sub("", s)
 
-    # Remove explicit disclosure phrases and mode-instruction echoes without deleting legitimate proof steps.
     phrases = [
         r"(?i)\bI(?:'ll| will)?\s+think\s+step[- ]by[- ]step\b[\s:;,.\-]*",
         r"(?i)\bHere(?:'s| is)\s+(?:my|the)\s+reasoning\s+chain\b[\s:;,.\-]*",
         r"(?i)\bI(?:'ll| will)?\s+show\s+(?:my|the)\s+chain[- ]of[- ]thought\b[\s:;,.\-]*",
         r"(?i)\bBelow\s+are\s+(?:my\s+)?(?:branches|samples|candidate paths)\b[\s:;,.\-]*",
-        # Mode-instruction echoes: model outputs its own directive instead of an answer
         r"(?i)^(?:I(?:'ll| will)?\s+)?privately\s+consider\s+(?:multiple\s+ways|several\s+angles)\b[^.]*\.\s*",
         r"(?i)^I\s+will\s+(?:privately|silently)\s+(?:consider|reason|think)\b[^.]*\.\s*",
         r"(?i)^(?:I(?:'ll| will)?\s+)?write\s+ONLY\s+the\s+(?:clearest|final|best)\s+(?:one\s+)?as\s+(?:the\s+)?(?:final\s+)?answer\b[^.]*\.\s*",
-        # ToT branch-selection decisions leaking into output ("I'll go with ...", "Going with approach 1...").
         r"(?i)^I(?:'ll| will)\s+go\s+with\s+(?:a\s+|the\s+|this\s+)?[^.!?\n]{0,120}[.!?]\s*",
         r"(?i)^(?:Let(?:'s| me)\s+go\s+with|Going\s+with)\s+[^.!?\n]{0,100}[.!?]\s*",
         r"(?i)^I(?:'ll| will)\s+(?:use|choose|select|apply|take)\s+(?:approach|candidate|option|path|branch)\s*(?:number\s+)?\d+\b[^.!?]*[.!?]\s*",
         r"(?i)^I(?:'ll| will)\s+(?:use|choose|select|apply|try)\s+(?:the\s+)?(?:first|second|third|best|top)\s+(?:approach|candidate|option|path|branch)\b[^.!?]*[.!?]\s*",
     ]
-    # The last four are a branch being chosen: in Quick mode "I'll go with the blue one." is the answer.
     for pat in (phrases[:-4] if quick else phrases):
         s = re.sub(pat, "", s)
 
@@ -547,7 +532,6 @@ def apply_final_reasoning_contract(text: object, mode: object = None) -> str:
     return cleaned.strip()
 
 
-# Per-mode descriptions grounded in kernel/engine.py's dispatch (conceptual, no line numbers).
 _MODE_DESCRIPTIONS = {
     "quick": (
         "Public, fast path. Deterministic responders answer directly with no GGUF "
@@ -613,7 +597,6 @@ __all__ = [
 ]
 
 
-# Per-mode agent time-budget multiplier: Quick/Normal 1.0, deeper modes more (cognition_tunables, percent).
 _MODE_BUDGET_KEY = {
     "quick": "cog.mode_budget_quick",
     "chain_of_thought": "cog.mode_budget_normal",
@@ -679,7 +662,6 @@ def mode_chat_agent_profile(mode: object, *, code_query: bool = False) -> Option
         names = {"memory", "system", "orchestrator", "file_code", "capability", "knowledge_graph"}
         return names
     if key == "self_consistency":
-        return None  # broad fan-out
-    # research / expert — broad + ensure critic runs via DAG
+        return None
     return None
 

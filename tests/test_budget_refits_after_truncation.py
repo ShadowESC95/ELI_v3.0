@@ -33,7 +33,6 @@ REPO = Path(__file__).resolve().parents[1]
 ENGINE = REPO / "eli" / "kernel" / "stages" / "generation.py"
 
 
-# ── the source must recompute after truncating ─────────────────────────────
 def _engine_code():
     src = ENGINE.read_text(encoding="utf-8")
     return "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
@@ -93,7 +92,6 @@ def test_an_explicit_request_is_still_respected():
     assert "_req_pf1" in block, "the re-fit ignores what the caller requested"
 
 
-# ── the traceback that printed on every examine ────────────────────────────
 def test_clearing_an_absent_pending_fix_is_not_an_error():
     """"Clear" on a file that is already gone is the success case. It logged a
     full FileNotFoundError stack to the console on every normal EXAMINE_CODE."""
@@ -106,8 +104,8 @@ def test_clearing_an_absent_pending_fix_is_not_an_error():
 def test_clear_pending_fix_is_silent_when_nothing_is_pending(tmp_path, monkeypatch):
     from eli.runtime import code_examiner as CE
     monkeypatch.setattr(CE, "_pending_file", lambda: tmp_path / "absent.json")
-    CE.clear_pending_fix()          # must not raise
-    CE.clear_pending_fix()          # and must stay idempotent
+    CE.clear_pending_fix()
+    CE.clear_pending_fix()
 
 
 def test_clear_pending_fix_removes_a_real_one(tmp_path, monkeypatch):
@@ -126,7 +124,6 @@ def test_a_prompt_that_fits_the_window_is_never_cut_on_the_stream_path():
     n_ctx, floor, cpt = 159744, 159744 // 8, 3.5
     for prompt_chars in (42950, 42951, 42952, 50502):
         assert prompt_chars <= _stream_char_budget(n_ctx, floor, cpt)
-    # a prompt that does not leave the reply floor is over the line
     assert (n_ctx - floor) * cpt + 1 > _stream_char_budget(n_ctx, floor, cpt)
     code = _engine_code()
     assert "_max_stream_chars = _stream_char_budget(_n_ctx, _answer_floor)" in code

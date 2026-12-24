@@ -12,8 +12,6 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-# The Labs tabs take their names from here with `import *`, so an import that looks unused in
-# this file is used by them (tests/test_gui_names_resolve.py checks).
 import json
 import re
 import shlex
@@ -27,7 +25,6 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _LABS_PLOT_DIR = Path(os.environ.get("ELI_LABS_PLOT_DIR") or tempfile.gettempdir())
-# this version's own file names (ELI_v3-labs_plot.png), see eli.core.paths.temp_path
 from eli.core.paths import temp_path as _temp_path  # noqa: E402
 _LABS_PLOT_FILES = {
     "plot": _LABS_PLOT_DIR / _temp_path("labs_plot.png").name,
@@ -38,8 +35,6 @@ _LABS_PLOT_FILES = {
 
 def _labs_plot_literal(name: str) -> str:
     return repr(str(_LABS_PLOT_FILES[name]))
-
-# Labs uses the Qt binding the main GUI already imported (two bindings' widgets cannot mix), else ELI_QT_API, else PySide6 → PyQt6 → PyQt5.
 
 _QT = None
 _QT_ERRORS = []
@@ -87,7 +82,6 @@ for _eli_qt_candidate in _QT_IMPORT_ORDER:
                 QApplication, QProgressBar, QSpinBox, QDoubleSpinBox,
                 QAbstractItemView, QStackedWidget,
             )
-            # PyQt6 may expose QFileSystemModel through QtGui rather than QtWidgets: a miss must not force PyQt5.
             try:
                 from PyQt6.QtWidgets import QFileSystemModel
             except ImportError:
@@ -122,7 +116,6 @@ if _QT is None:
         + " | ".join(_QT_ERRORS)
     )
 
-# ── Optional: QsciScintilla (PyQt only; on PySide6 the editor is eli.gui.code_editor.PyCodeEditor) ──
 try:
     if _QT == "PyQt6":
         from PyQt6.Qsci import QsciScintilla, QsciLexerPython
@@ -134,7 +127,6 @@ try:
 except ImportError:
     _QSCI = False
 
-# ── Optional: matplotlib ──
 try:
     import matplotlib
     matplotlib.use("QtAgg")
@@ -145,7 +137,6 @@ try:
 except Exception:
     _MPL = False
 
-# ── Optional: numpy ──
 try:
     import numpy as np
     _NP = True
@@ -153,10 +144,7 @@ except ImportError:
     _NP = False
 
 
-# ── Physics constants table ──
-
 PHYSICS_CONSTANTS = [
-    # (Symbol, Name, Value, Unit, Category)
     ("c",    "Speed of light",              "2.997 924 58 × 10⁸",   "m/s",          "Universal"),
     ("h",    "Planck constant",             "6.626 070 15 × 10⁻³⁴", "J·s",          "Universal"),
     ("ħ",    "Reduced Planck (ℏ)",          "1.054 571 817 × 10⁻³⁴","J·s",          "Universal"),
@@ -191,7 +179,6 @@ PHYSICS_CONSTANTS = [
     ("u",    "Atomic mass unit",          "1.660 539 066 × 10⁻²⁷", "kg",           "Units"),
 ]
 
-# Numeric values for calculator lookups
 PHYSICS_VALUES: Dict[str, float] = {
     "c":    2.99792458e8,
     "h":    6.62607015e-34,
@@ -218,5 +205,4 @@ PHYSICS_VALUES: Dict[str, float] = {
 }
 
 
-# Re-export every name defined above (optional ones only when their import succeeded) for `from eli.gui.labs._common import *`.
 __all__ = [_n for _n in dir() if not _n.startswith('__')]

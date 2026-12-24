@@ -79,13 +79,11 @@ class EngagementTracker:
         narrative = self._engagement.session_narrative()
     """
 
-    WINDOW = 12    # rolling window of recent turns
+    WINDOW = 12
 
     def __init__(self):
         self._turns: Deque[_TurnRecord] = deque(maxlen=self.WINDOW)
         self._topic_freq: Dict[str, int] = {}
-
-    # Public API
 
     def record_turn(self, user_input: str, response_confidence: float = 0.6) -> float:
         """
@@ -113,7 +111,6 @@ class EngagementTracker:
         if n == 1:
             return turns[0].depth
 
-        # Linearly increasing weights with the last doubled, so the current turn gets at least 40 %.
         weights = list(range(1, n + 1))
         weights[-1] = weights[-1] * 2
         total = sum(weights)
@@ -142,7 +139,6 @@ class EngagementTracker:
 
         if self._turns:
             current_depth = self._turns[-1].depth
-            # the current turn's depth counts at least half
             d = max(d, current_depth * 0.5)
 
         if d >= 0.80:
@@ -185,8 +181,6 @@ class EngagementTracker:
             )
         return f"Session context: {n_turns} exchanges, {depth_label} engagement."
 
-    # Internal
-
     def _score_depth(self, text: str) -> Tuple[float, List[str]]:
         """Score query depth and extract topic keywords."""
         low = (text or "").lower().strip()
@@ -199,7 +193,6 @@ class EngagementTracker:
 
         score = 0.0
 
-        # Length signal
         if n >= 30:
             score += 0.30
         elif n >= 15:
@@ -207,31 +200,25 @@ class EngagementTracker:
         elif n >= 6:
             score += 0.10
 
-        # Ack / short phrase → reduce depth
         if n <= 3 and low in _ACK_PHRASES:
             return 0.05, []
 
-        # Deep keyword hit
         deep_hits = sum(1 for kw in _DEEP_KEYWORDS if kw in low)
         score += min(0.35, deep_hits * 0.12)
 
-        # Technical vocabulary
         tech_hits = len(_TECH_PATTERN.findall(low))
         score += min(0.20, tech_hits * 0.08)
         if tech_hits:
             topics += [m for m in _TECH_PATTERN.findall(low)][:4]
 
-        # Question complexity
         if "?" in text:
             score += 0.05
         if text.count("?") >= 2:
             score += 0.05
 
-        # Follow-up signal ("also", "and", "but", "what about", "how about")
         if any(p in low for p in ("what about", "how about", "also,", " but ", " and ")):
             score += 0.08
 
-        # Topic extraction (nouns/concepts from long words)
         for w in words:
             if (len(w) >= 6 and w.isalpha()
                     and w not in {"please", "should", "would", "could", "really",

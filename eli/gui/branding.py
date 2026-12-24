@@ -6,8 +6,8 @@ import os
 from pathlib import Path
 from typing import Optional
 
-APP_NAME = "ELI v3.0"  # the product name everywhere it is shown
-ICON_NAME = "eli-v3"  # named for v3: other ELI versions install their own icons
+APP_NAME = "ELI v3.0"
+ICON_NAME = "eli-v3"
 _ICON_REL_CANDIDATES = (
     "packaging/desktop/Eli_Icon.png",
     "blueprints/Eli_Icon.png",
@@ -66,7 +66,6 @@ def write_packaged_icons(root: Optional[Path] = None) -> Path:
     ico_path = out_dir / "Eli_Icon.ico"
     from PIL import Image
 
-    # Save from the LARGEST frame and let Pillow derive the rest via `sizes` (its ICO writer clamps every size to the base image).
     _ICO_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
     master = Image.open(io.BytesIO(_square_png_bytes(src, 256))).convert("RGBA")
     master.save(ico_path, format="ICO", sizes=_ICO_SIZES)
@@ -84,7 +83,6 @@ def install_linux_theme_icon(root: Optional[Path] = None) -> str:
         dest_dir = theme_base / f"{size}x{size}" / "apps"
         dest_dir.mkdir(parents=True, exist_ok=True)
         (dest_dir / f"{ICON_NAME}.png").write_bytes(_square_png_bytes(src, size))
-    # Scalable alias for DEs that prefer it: rendered like every other size (square, padded), not the non-square source art.
     scalable = theme_base / "scalable" / "apps"
     scalable.mkdir(parents=True, exist_ok=True)
     (scalable / f"{ICON_NAME}.png").write_bytes(_square_png_bytes(src, 512))

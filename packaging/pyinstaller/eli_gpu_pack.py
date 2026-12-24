@@ -32,17 +32,11 @@ import zipfile
 from pathlib import Path
 
 WHEEL_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/{cuda}/llama-cpp-python/"
-# Newest first — pick the newest index the driver supports.
 CUDA_INDEXES = ("cu124", "cu123", "cu122", "cu121")
-# CI-built CUDA and Vulkan wheels, built by .github/workflows/gpu-packs.yml in this repository at
-# the version packaging/llama_cpp_constraints.txt holds, and published to its own `gpu-packs`
-# release. v3 used to take ELI v2's packs; v2 keeps a llama.cpp of its own, so they are not v3's.
 PACK_REPOSITORY = "ShadowESC95/ELI_v3.0"
 VULKAN_RELEASE_API = f"https://api.github.com/repos/{PACK_REPOSITORY}/releases/tags/gpu-packs"
-# Direct asset URLs, for when the GitHub Releases API is rate-limited or unreachable: the names the
-# workflow gives the packs of this build's runtime version (_fallback_assets).
 GPU_PACKS_DOWNLOAD = f"https://github.com/{PACK_REPOSITORY}/releases/download/gpu-packs"
-_PACK_PLATFORMS = ("linux_x86_64", "win_amd64")   # the runners gpu-packs.yml builds on
+_PACK_PLATFORMS = ("linux_x86_64", "win_amd64")
 
 
 def _log_path() -> "Path | None":
@@ -142,16 +136,13 @@ def _nvidia_driver_version() -> tuple[int, int] | None:
                 return int(m.group(1)), int(m.group(2))
         except Exception:
             pass
-    try:  # e.g. "NVRM version: NVIDIA UNIX x86_64 Kernel Module  610.43.03  ..."
+    try:
         txt = Path("/proc/driver/nvidia/version").read_text()
         m = re.search(r"Kernel Module\s+(\d+)\.(\d+)", txt)
         if m:
             return int(m.group(1)), int(m.group(2))
     except Exception:
         pass
-    # Windows has no /proc; the driver records its version in the display-class
-    # registry key. Without this the driver version was unknowable off Linux
-    # whenever nvidia-smi was unavailable, and no CUDA build could be chosen.
     if sys.platform == "win32":
         ps = shutil.which("powershell") or shutil.which("pwsh")
         if ps:
@@ -165,7 +156,6 @@ def _nvidia_driver_version() -> tuple[int, int] | None:
                 )
                 out = subprocess.run([ps, "-NoProfile", "-Command", q],
                                      capture_output=True, text=True, timeout=25)
-                # Windows reports e.g. 32.0.15.6094 -> NVIDIA driver 560.94
                 m = re.search(r"(\d+)\.(\d+)\.(\d+)\.(\d+)", out.stdout or "")
                 if m:
                     digits = (m.group(3) + m.group(4))[-5:]
@@ -183,7 +173,7 @@ def _cuda_from_driver(drv: tuple[int, int]) -> tuple[int, int] | None:
     for min_drv, cuda in ((550, (12, 4)), (545, (12, 3)), (535, (12, 2)), (525, (12, 1))):
         if major >= min_drv:
             return cuda
-    return None  # older than the oldest wheel index
+    return None
 
 
 def _driver_cuda_version() -> tuple[int, int] | None:
@@ -208,12 +198,7 @@ def _driver_cuda_version() -> tuple[int, int] | None:
     return None
 
 
-# PCI vendor ids (sysfs `/sys/.../vendor`, lowercased). One source of truth so
-# every vendor is detected the SAME robust way, on every OS.
 _PCI_VENDOR = {"nvidia": "0x10de", "amd": "0x1002", "intel": "0x8086"}
-# Known DISCRETE Intel Arc PCI device-id ranges (Alchemist / Arc Pro / Battlemage).
-# Used so an Intel iGPU (same 0x8086 vendor, but Vulkan offload rarely beats CPU)
-# is NOT auto-routed to a GPU pack, while a real discrete Arc is.
 _INTEL_ARC_DEVICE_RANGES = ((0x4F80, 0x4F8F), (0x5690, 0x56BF), (0xE200, 0xE21F))
 
 
@@ -281,7 +266,6 @@ def _nvidia_smi_stdout_usable(text: str) -> bool:
         s = line.strip()
         if not s or _NVIDIA_SMI_ERROR_RE.search(s):
             continue
-        # nvidia-smi -L: "GPU 0: GeForce ..." / --query-gpu: bare name
         if s.upper().startswith("GPU ") or len(s) >= 3:
             return True
     return False
@@ -312,10 +296,7 @@ def _has_nvidia_gpu() -> bool:
                     return True
             except Exception:
                 continue
-        # Tool present but unusable — refuse PCI/stub fallback.
         return False
-    # Kernel-provided signals — present on EVERY distro when the driver is loaded,
-    # independent of nvidia-smi/userspace tools being installed or well-behaved.
     if Path("/proc/driver/nvidia/version").is_file() or Path("/sys/module/nvidia").is_dir():
         return True
     if _sysfs_pci_vendor_present(_PCI_VENDOR["nvidia"]):
@@ -407,13 +388,13 @@ def _vulkan_loader_present() -> bool:
         import ctypes.util
         return bool(ctypes.util.find_library("vulkan"))
     except Exception:
-        return True  # inconclusive — let the install-time verifier decide
+        return True
 
 
 def _platform_tag() -> str:
     if sys.platform == "win32":
         return "win_amd64"
-    return "linux_x86_64"  # abetlen linux wheels use the plain linux tag
+    return "linux_x86_64"
 
 
 def _pick_wheel(cuda_idx: str) -> tuple[str, str] | None:
@@ -427,9 +408,6 @@ def _pick_wheel(cuda_idx: str) -> tuple[str, str] | None:
         return None
     py = f"cp{sys.version_info.major}{sys.version_info.minor}"
     plat = _platform_tag()
-    # Two ABI shapes: the old cpXY-cpXY tag, and the py3-none tag that
-    # scikit-build-core produces for current releases. Matching only the first
-    # made every 0.3.3x pack invisible to the installer.
     pat = re.compile(
         r'href="([^"]*llama_cpp_python-(\d+(?:\.\d+)+)[^"]*-(?:%s-%s|py3-none)-[^"]*%s\.whl[^"]*)"'
         % (py, py, plat)
@@ -450,13 +428,6 @@ def _pick_wheel(cuda_idx: str) -> tuple[str, str] | None:
     return version, urllib.request.urljoin(url, href)
 
 
-# Below this, llama.cpp cannot read hybrid attention+SSM GGUFs (qwen35,
-# nemotron-h): they fail with a missing ssm_conv1d tensor. The abetlen CUDA
-# index stops at 0.3.19 for several interpreters, so an NVIDIA machine could
-# end up with a GPU-accelerated runtime that cannot open current models --
-# while the AppImage it came from bundles a newer one that can. Measured on a
-# live 2.3.17 install: pack 0.3.19 failed, the bundled 0.3.35 loaded the same
-# file fine.
 MIN_MODERN_ARCH_VERSION = (0, 3, 30)
 
 
@@ -513,15 +484,12 @@ def _normalize_cuda_idx(cuda_idx: str) -> str:
     s = (cuda_idx or "").strip().lower()
     if re.fullmatch(r"cu\d{2,3}", s):
         return s
-    # CI-built cuda-* packs (.github/workflows/gpu-packs.yml) use toolkit 12.6.
     if s in ("cuda", "ci", "gpu-packs", ""):
         return "cu126"
     return "cu126"
 
 
-# A library under its SONAME (libggml.so.1): the name every NEEDED entry asks for.
 _SONAME_FORM = re.compile(r"lib[\w+-]+\.so\.\d+")
-# Every name of one library: libggml-cuda.so, libggml-cuda.so.1, libggml-cuda.so.1.1.1.
 _LIBRARY_NAMES = re.compile(r"(lib[\w+-]+\.so)(?:\.\d+)*")
 
 
@@ -732,8 +700,6 @@ def _activate_staged_gpu_pack(
     libdir = staging / "llama_cpp" / "lib"
     for d in (libdir, staging / "lib"):
         _link_library_copies(d)
-    # Content-based: never skip cudart/cublas when libggml-cuda is in the wheel,
-    # even if the caller mislabelled the pack as "vulkan".
     has_cuda = _libdir_has_cuda_natives(libdir)
     has_vk = _libdir_has_vulkan_natives(libdir)
     if has_cuda and not has_vk and backend == "vulkan":
@@ -770,8 +736,6 @@ def _activate_staged_gpu_pack(
         shutil.move(str(item), str(dest / item.name))
 
     _say("verifying the GPU pack loads on this machine…")
-    # Relax offload only for true Vulkan packs on shared-memory iGPU — never for
-    # a CUDA pack that happened to be requested via --vulkan.
     relax_offload = (
         backend == "vulkan"
         and _libdir_has_vulkan_natives(dest / "llama_cpp" / "lib")
@@ -787,7 +751,6 @@ def _activate_staged_gpu_pack(
              "removed it rather than letting it shadow the bundled CPU runtime. "
              "ELI stays on CPU (fully functional)."
              if _no_offload else
-             # on the first line, which is what the window shows (last_failure)
              f"Windows refused to load the GPU build ({refused}) — removed it."
              if refused else
              "the GPU build failed to load on this machine — removed it; "
@@ -825,22 +788,11 @@ def _relax_offload_verify(dest: Path | None = None) -> bool:
     root = Path(dest)
     if _pack_backend(root) != "vulkan":
         return False
-    # Mislabelled / incomplete CUDA packs must never get the Vulkan iGPU waiver.
     lib = root / "llama_cpp" / "lib"
     if _libdir_has_cuda_natives(lib) and not _libdir_has_vulkan_natives(lib):
         return False
     return _shared_memory_gpu()
 
-
-# ── One llama.cpp build per process ──────────────────────────────────────────
-# A GPU pack replaces the bundled llama_cpp, and the two cannot share a process:
-# their native libraries share sonames, so whichever libggml loads first serves
-# both. While both were 0.3.35 that was harmless. Upstream published 0.3.36 on
-# 2026-10-01, the next release bundled it (pip resolved ">=0.2" to the newest)
-# against the 0.3.35 packs, and on launch the bundled libllama.so died with
-# "undefined symbol: ggml_rope_set_offset" (live, every OS with a pack).
-# Releases now pin the bundled version (packaging/llama_cpp_constraints.txt), and
-# at runtime a pack is only used, installed or picked when it is that version.
 
 def _version_from_init(init_py: Path) -> str | None:
     try:
@@ -926,9 +878,6 @@ def gpu_pack_operational(dest: Path | None = None) -> bool:
     if not (dest / "llama_cpp").is_dir() or not pack_matches_runtime(dest):
         return False
     had_marker = (dest / ".gpu_pack_ok").is_file()
-    # A pack that was verified once (it has its .gpu_pack.json) but lost its marker
-    # is re-verified here rather than downloaded again: an unpinned release deleted the marker of
-    # working packs (see activate_gpu_pack_runtime).
     if not had_marker and not (dest / ".gpu_pack.json").is_file():
         return False
     ok, _detail = _verify(dest, require_offload=not _relax_offload_verify(dest))
@@ -1055,8 +1004,6 @@ def _install_from_local_wheel(
         )
 
 
-# runtime/<this>: a bundled pack that could not be installed at start-up, and which bundle it was.
-# Without it every start unpacked the whole wheel again and failed the same way.
 _BUNDLE_FAILED = ".gpu_bundle_failed"
 
 
@@ -1085,10 +1032,6 @@ def ensure_gpu_pack_for_hardware(*, bundle_only: bool = False) -> int:
         return 0
 
     dest = root / "runtime" / "gpu"
-    # Cheap path first (see gpu_pack_looks_installed) — stops the
-    # redownload-every-launch loop. Only fall through to the live subprocess
-    # probe, which CAN delete a pack and trigger reinstall, when this can't
-    # confirm the pack.
     if gpu_pack_looks_installed(dest):
         return 0
     if gpu_pack_operational(dest):
@@ -1112,7 +1055,6 @@ def ensure_gpu_pack_for_hardware(*, bundle_only: bool = False) -> int:
         marker.write_text("cpu-no-gpu-hardware", encoding="utf-8")
         return 0
 
-    # A stale cpu-user-choice marker must not block reinstall when the pack is gone.
     if marker.is_file():
         choice = marker.read_text(encoding="utf-8", errors="replace").strip()
         if choice == "cpu-no-gpu-hardware":
@@ -1124,7 +1066,7 @@ def ensure_gpu_pack_for_hardware(*, bundle_only: bool = False) -> int:
     if bundled:
         bk, ver, path = bundled
         if bundle_only and _bundle_already_failed(runtime, path):
-            return 1   # this bundle failed here before; an install the person asks for tries again
+            return 1
         _say(f"hardware={hp.gpu_name!r} — installing bundled {bk} pack ({path.name})")
         rc = _install_from_local_wheel(path, bk, ver, allow_download=not bundle_only)
         if rc == 0:
@@ -1179,8 +1121,6 @@ def _pick_vulkan_wheel(*, prefer_cuda: bool = False) -> tuple[str, str] | None:
     want = _wanted_pack_version()
 
     def _best_from_names(entries: list[tuple[str, str]]) -> tuple[str, str] | None:
-        # entries: (filename, download_url). Newest, unless this build knows its
-        # runtime version: then only that one (a newer pack would mix builds).
         best = None
         for name, url in entries:
             m = pat.fullmatch(name)
@@ -1209,9 +1149,6 @@ def _pick_vulkan_wheel(*, prefer_cuda: bool = False) -> tuple[str, str] | None:
     if picked:
         return picked
 
-    # Rate-limit / offline API / empty asset list: fall back to the names the
-    # workflow publishes, so Iris/AMD machines are not told "no Vulkan wheel"
-    # when the pack is sitting on the same tag.
     fallback = [
         (name, f"{GPU_PACKS_DOWNLOAD}/{name}")
         for name in _fallback_assets()
@@ -1267,11 +1204,6 @@ def _install(argv: list[str] | None = None) -> int:
         _say("GPU pack present but cannot offload — reinstalling…")
         force = True
 
-    # Vendor presence — checked the SAME robust, presence-based way for every
-    # vendor on every OS. An NVIDIA GPU counts as present if we parsed its CUDA
-    # version OR simply see the card: the version parse is a refinement for picking
-    # the exact wheel, not the gate for "is this NVIDIA". Conflating the two forced
-    # a working 1660 Ti (whose bare nvidia-smi lacked a parseable CUDA line) onto CPU.
     drv = None if want_vulkan else _driver_cuda_version()
     nvidia_present = (not want_vulkan) and _nvidia_present(drv)
     amd_present = (not want_vulkan) and _has_amd_gpu()
@@ -1285,9 +1217,6 @@ def _install(argv: list[str] | None = None) -> int:
             if not candidates:
                 return _fail(f"driver CUDA {drv[0]}.{drv[1]} is older than the oldest wheel index ({CUDA_INDEXES[-1]}) — update the NVIDIA driver")
         else:
-            # NVIDIA GPU present but the driver's CUDA version was unreadable — try
-            # newest→oldest CUDA wheels. The install-time load verify rejects any
-            # build the driver can't actually run, so this is safe, not a gamble.
             _say("NVIDIA GPU detected but the driver's CUDA version was unreadable — "
                  "trying the newest CUDA wheels (each is load-verified before it activates)")
             candidates = list(CUDA_INDEXES)
@@ -1298,8 +1227,6 @@ def _install(argv: list[str] | None = None) -> int:
                 picked = (cuda_idx, *found)
                 break
         if not picked:
-            # abetlen index down / still blocked / no matching tag — CI cuda
-            # packs on the gpu-packs release are the supported NVIDIA fallback.
             _say("official CUDA wheel index had no usable wheel — "
                  "trying CI-built CUDA pack from the gpu-packs release")
             ci = _pick_vulkan_wheel(prefer_cuda=True)
@@ -1316,17 +1243,10 @@ def _install(argv: list[str] | None = None) -> int:
         else:
             backend, version, url = picked
 
-        # The CUDA index is frequently far behind. When the best CUDA wheel is
-        # too old to read current architectures, prefer the CI-built pack:
-        # it is built from CURRENT llama-cpp-python source by
-        # .github/workflows/gpu-packs.yml. Prefer CUDA on NVIDIA; Vulkan only
-        # when that is what the asset actually is.
         if _too_old_for_modern_archs(version):
             _say(f"newest CUDA wheel is {version}, which cannot read current model "
                  f"architectures (needs >= {'.'.join(map(str, MIN_MODERN_ARCH_VERSION))})")
             vk = _pick_vulkan_wheel(prefer_cuda=True)
-            # Prefer CUDA CI packs on NVIDIA; label by asset URL. Only demand the
-            # Vulkan loader when the pick really is a Vulkan build.
             _bk = pack_backend_from_url(vk[1]) if vk else "vulkan"
             if vk and not _too_old_for_modern_archs(vk[0]) and (
                     _bk == "cuda" or _vulkan_loader_present()):
@@ -1339,8 +1259,6 @@ def _install(argv: list[str] | None = None) -> int:
                      "Models with newer architectures will not load under it; run "
                      "with ELI_DISABLE_GPU_PACK=1 to use the bundled runtime instead.")
     elif want_vulkan or amd_present or intel_arc_present or intel_igpu_present or qualcomm_igpu_present:
-        # AMD / Intel (Arc or iGPU) / Qualcomm Adreno (or forced): CI-built Vulkan backend.
-        # The GPU driver already ships the Vulkan loader the wheel needs.
         if amd_present:
             _vendor = "AMD"
         elif intel_arc_present:
@@ -1353,10 +1271,6 @@ def _install(argv: list[str] | None = None) -> int:
             _vendor = "GPU"
         _say(f"using the Vulkan backend ({_vendor})" if not want_vulkan
              else "Vulkan backend forced (--vulkan)")
-        # Vulkan is llama.cpp's universal AMD/Intel path: works on every card
-        # with a standard graphics driver, no ROCm/oneAPI install needed (no
-        # official prebuilt ROCm wheels exist; a ROCm pack can be added to the
-        # gpu-packs workflow later if a card would benefit).
         if not _vulkan_loader_present():
             return _fail(
                 "the system Vulkan loader is missing. Install your GPU vendor's "
@@ -1487,7 +1401,6 @@ def _vendor_cuda_runtime(libdir: Path, tmp: Path, cuda_idx: str = "cu124") -> No
             if hit:
                 break
         if not hit:
-            # Last resort: newest published wheel for the package.
             ver = meta["info"]["version"]
             hit = _pick(meta["releases"].get(ver) or [])
         if not hit:
@@ -1526,17 +1439,6 @@ def _verify(dest: Path, *, require_offload: bool = True) -> tuple[bool, str]:
         _assert_cuda_runtime_complete(libdir)
     except RuntimeError as exc:
         return False, str(exc)
-    # Self-contained probe (no eli_gpu_pack import — must also work when the
-    # verifier runs outside the frozen bundle, e.g. in tests).
-    # The probe must do BOTH things the old one skipped:
-    #   * preload the VULKAN loader, not only the CUDA libs -- a vulkan pack
-    #     needs libvulkan.so.1, which the pack does not ship because it belongs
-    #     to the GPU driver;
-    #   * assert the pack can actually OFFLOAD, not merely that it imports.
-    # A pack that imports but reports llama_supports_gpu_offload() == False is
-    # worse than no pack: it shadows the bundled runtime with something slower
-    # AND older. That combination shipped, and reported
-    # "llama.cpp GPU offload support: False" on a machine with a working GPU.
     probe = (
         "import sys, os, re, ctypes, ctypes.util\n"
         "from pathlib import Path\n"
@@ -1591,9 +1493,6 @@ def _verify(dest: Path, *, require_offload: bool = True) -> tuple[bool, str]:
     )
     env = os.environ.copy()
     if sys.platform != "win32" and libdir.is_dir():
-        # AppImage / frozen runs pin LD_LIBRARY_PATH at the bundle; without the
-        # pack libdir first, the probe can bind the wrong cudart and die after
-        # ggml_cuda_init already printed the GPU list.
         prev = env.get("LD_LIBRARY_PATH", "")
         env["LD_LIBRARY_PATH"] = str(libdir) + (os.pathsep + prev if prev else "")
     try:
@@ -1609,25 +1508,7 @@ def _verify(dest: Path, *, require_offload: bool = True) -> tuple[bool, str]:
     detail = "\n".join(x for x in (stdout, stderr) if x) or "no output"
     if out.returncode == 0 and "gpu-pack-verify-ok" in stdout:
         return True, stdout
-    # ggml_cuda_init may land on stderr or stdout. Search the combined probe
-    # output — checking stderr alone missed working packs.
-    #
-    # Exit 2 + "gpu-pack-verify-no-offload" is the known AppImage false negative
-    # (2.4.26). Field machines (RTX 2060, 2.4.28) also crash/abort AFTER
-    # "found N CUDA devices" and BEFORE any verify marker — returncode is then
-    # neither 0 nor 2, so the old keep-pack gate deleted a working pack.
-    # If CUDA already enumerated a real device, keep the pack.
     cuda_found = bool(re.search(r"ggml_cuda_init:\s*found\s+[1-9]", detail, re.I))
-    # A subprocess killed by a fatal signal (SIGILL, SIGSEGV, SIGABRT, ...) shows
-    # up as a NEGATIVE returncode — that is never the AppImage false negative
-    # this leniency exists for (2.4.26, which exited normally with a bad code).
-    # It is a real crash, almost always libggml-cpu hitting an instruction this
-    # CPU does not have (AVX-VNNI-tuned prebuilt wheel on an older chip — the
-    # exact case install.sh's _cpu_trusts_prebuilt_llama_wheel() guards against
-    # for the plain CPU wheel, but this CI-built CUDA/Vulkan pack had no
-    # equivalent check). Keeping the pack here does not avoid the crash, it
-    # just moves the same SIGILL into the main GUI process the next time a
-    # model actually loads.
     crashed_by_signal = out.returncode is not None and out.returncode < 0
     if cuda_found and not crashed_by_signal:
         return True, "gpu-pack-verify-ok (cuda devices enumerated)\n" + detail[-700:]
@@ -1658,17 +1539,6 @@ def preload_native_libs(pack_dir: str | Path) -> None:
             except Exception:
                 pass
 
-    # A VULKAN pack needs the system Vulkan LOADER (libvulkan.so.1), which the
-    # pack does not ship -- it belongs to the GPU driver. Only the CUDA libs
-    # were preloaded here, so inside the frozen app, whose LD_LIBRARY_PATH
-    # points at its own bundled libraries, libggml-vulkan.so could not bind the
-    # loader; ggml then dropped the Vulkan backend and
-    # llama_supports_gpu_offload() returned False. Live symptom, on a machine
-    # whose GPU worked minutes earlier outside the bundle:
-    #     llama.cpp GPU offload support: False
-    #     GPU offload unavailable at runtime -> forcing CPU-safe tuning
-    # Loading the loader by absolute path, before llama_cpp is imported, is
-    # what makes the Vulkan backend resolvable from inside the bundle.
     if sys.platform != "win32" and any(lib.glob("libggml-vulkan.so*")):
         import ctypes.util
         import os
@@ -1684,8 +1554,6 @@ def preload_native_libs(pack_dir: str | Path) -> None:
             "/usr/lib/i386-linux-gnu/libvulkan.so.1",
             "libvulkan.so.1",
         ]
-        # Intel/AMD/Mesa ICD paths — without these, llama_supports_gpu_offload()
-        # can report False inside AppImage even when Vulkan works outside it.
         _icd_files: list[str] = []
         for _icd_dir in (
             Path("/usr/share/vulkan/icd.d"),
@@ -1705,29 +1573,6 @@ def preload_native_libs(pack_dir: str | Path) -> None:
             except Exception:
                 continue
 
-    # Then the pack's own libraries, in dependency order.
-    #
-    # These MUST all be preloaded, not just the backends. The frozen app keeps
-    # its own CPU-only libggml.so.0 / libggml-base.so.0 / libllama.so.0 at the
-    # top of _internal, which is on LD_LIBRARY_PATH. The pack's libllama.so
-    # records "NEEDED libggml.so.0", so if the pack's own libggml.so has not
-    # already been loaded under that SONAME, the dynamic linker satisfies it
-    # from the bundle instead -- the pack's Vulkan/CUDA backend never registers
-    # and llama_supports_gpu_offload() reports False on a working GPU. Loading
-    # each of the pack's libraries by absolute path with RTLD_GLOBAL registers
-    # it under its SONAME first, so every later NEEDED resolves inside the pack.
-    # Order matters: dependencies before dependents.
-    #
-    # libllama.so and libmtmd.so are deliberately NOT in this list. llama_cpp
-    # loads libllama itself by absolute path, so preloading it RTLD_GLOBAL as
-    # well produced "double free or corruption (!prev)" at interpreter exit --
-    # offload reported True and then the process died on the way out. Only the
-    # ggml libraries, which nothing else loads by absolute path, belong here.
-    #
-    # Never a CPU backend of one instruction set (libggml-cpu-haswell.so, ...: a build whose backends are
-    # libraries of their own, as the packaged apps' runtime is). Each exports the same names, and one
-    # loaded here would serve every other's calls: its instructions run on a processor that lacks them.
-    # "libggml-cpu.so*" names the one CPU backend a pack is linked with, and none of those.
     if sys.platform != "win32":
         for pat in ("libggml-base.so*", "libggml-cpu.so*",
                     "libggml-vulkan.so*", "libggml-cuda.so*",
@@ -1752,8 +1597,6 @@ def activate_gpu_pack_runtime(dest: str | Path, *, verify: bool = True) -> bool:
     pack = Path(dest)
     if not (pack / "llama_cpp").is_dir():
         return False
-    # Checked before any of the pack's libraries load: once they are in the
-    # process, falling back to the bundled runtime cannot be undone.
     if not pack_matches_runtime(pack):
         _say(f"GPU pack {pack_version(pack)} does not match this build's runtime "
              f"{bundled_runtime_version()} — staying on the bundled runtime until the "
@@ -1765,9 +1608,7 @@ def activate_gpu_pack_runtime(dest: str | Path, *, verify: bool = True) -> bool:
     pack_s = str(pack.resolve())
     _mod = sys.modules.get("llama_cpp")
     if _mod is not None and str(getattr(_mod, "__file__", "") or "").startswith(pack_s):
-        return True  # already active in this process; re-importing gains nothing
-    # The libraries of what is imported stay loaded, and the two share native library names. A newer
-    # libllama calling an older libggml ended in "double free or corruption" on the next close.
+        return True
     _running, _have = getattr(_mod, "__version__", None), pack_version(pack)
     if _running and _have and _running != _have:
         _say(f"llama_cpp {_running} is already running in this process: GPU pack {_have} takes effect on the "
@@ -1799,7 +1640,6 @@ def activate_gpu_pack_runtime(dest: str | Path, *, verify: bool = True) -> bool:
         _lc.llama_backend_init()
         if verify and not bool(llama_cpp.llama_supports_gpu_offload()):
             if _relax_offload_verify(pack):
-                # Pack imports; install already accepted this iGPU/Vulkan case.
                 return True
             return False
         return True

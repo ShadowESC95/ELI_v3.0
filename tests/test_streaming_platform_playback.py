@@ -10,7 +10,6 @@ from eli.execution.media_runtime import (
 )
 
 
-# Every alias users/STT might produce for each canonical platform.
 _STREAMING_CASES = [
     ("netflix", "netflix", "Stranger Things"),
     ("net flix", "netflix", "Stranger Things"),

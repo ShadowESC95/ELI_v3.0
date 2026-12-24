@@ -30,7 +30,6 @@ def route_session_ops(text: str, raw: str, low: str, text_l: str):
             },
         )
 
-    # Persona lock: STATUS first, since "persona lock status" contains "persona lock".
     if re.search(r"\bpersona\s+lock\s+status\b|\bcheck\s+persona\s+lock\b|\bis\s+persona\s+locked\b", low):
         return _mk("PERSONA_LOCK_STATUS", {}, 0.92, matched_by="persona.lock_status")
 
@@ -45,18 +44,15 @@ def route_session_ops(text: str, raw: str, low: str, text_l: str):
             _model_arg["model"] = _m_model.group(1)
         return _mk("PERSONA_LOCK_SET", _model_arg, 0.92, matched_by="persona.lock_set")
 
-    # Skip YouTube ad
     if re.search(r"\bskip\s+(?:the\s+)?(?:youtube\s+)?ad\b|\bskip\s+this\s+ad\b|"
                  r"\bbypass\s+(?:the\s+)?ad\b|\bskip\s+advertisement\b", low):
         return _mk("SKIP_YOUTUBE_AD", {}, 0.95, matched_by="media.skip_ad")
 
-    # Clear chat history
     if re.search(r"\bclear\s+(?:chat|conversation|history|our\s+conversation)\b|"
                  r"\breset\s+(?:chat|conversation|history)\b|\berase\s+(?:chat|history)\b|"
                  r"\bwipe\s+(?:chat|conversation|history)\b", low):
         return _mk("CLEAR_CHAT_HISTORY", {}, 0.93, matched_by="system.clear_chat")
 
-    # Listen for command
     if re.search(r"\b(listen\s+for\s+(?:a\s+)?command|start\s+listening|listen\s+for\s+speech|"
                  r"activate\s+(?:voice|speech)\s+input|begin\s+listening)\b", low):
         _timeout = 5.0
@@ -65,7 +61,6 @@ def route_session_ops(text: str, raw: str, low: str, text_l: str):
             _timeout = float(_m_to.group(1))
         return _mk("LISTEN_FOR_COMMAND", {"timeout": _timeout}, 0.90, matched_by="voice.listen_for_command")
 
-    # Help: "help" alone asks what ELI can do; "help me with my essay" asks for help with something.
     if re.search(r"^\s*(?:(?:(?:i\s+)?need\s+|some\s+)?help(?:\s+me)?(?:\s+(?:please|out|here))?\s*[?.!]*$|"
                  r"commands?\s*[?.!]*$|"
                  r"what\s+can\s+i\s+(?:say|ask|do)(?:\s+(?:you|here|with\s+(?:you|eli)|to\s+you))?\s*[?.!]*$|"

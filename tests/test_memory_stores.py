@@ -7,9 +7,6 @@ import pytest
 from eli.memory.memory import Memory
 
 
-# ── FTS5 Index ────────────────────────────────────────────────────────────
-
-
 def test_fts5_no_false_positives(tmp_db):
     conn = sqlite3.connect(str(tmp_db))
     conn.execute("INSERT INTO memories (text, kind, timestamp) VALUES (?, ?, ?)",
@@ -21,8 +18,6 @@ def test_fts5_no_false_positives(tmp_db):
     assert isinstance(result, list)
     assert len(result) == 0
 
-
-# ── Noise filtering ───────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("kind", [
     "assistant_insight", "episodic", "reflection"
@@ -53,8 +48,6 @@ def test_orchestrator_source_filtered(tmp_db):
     for r in result:
         assert r.get("source") != "orchestrator"
 
-
-# ── Large DB performance ──────────────────────────────────────────────────
 
 def test_large_db_recall_performance(tmp_db):
     """Recall should complete in reasonable time even with 500 entries."""

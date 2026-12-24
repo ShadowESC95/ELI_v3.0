@@ -13,7 +13,6 @@ CTX = (
 
 
 def test_the_logged_case_no_longer_hits_the_floor():
-    # 12,280-token window, 4,912 max_tokens, ~21k chars of fixed material: this was the 400-char case.
     old = max(400, int(12280 * 3.5 * 0.8) - 11000 - 13000 - 4912 * 4)
     new = memory_char_budget(12280, 24000, 4912)
     assert old == 400

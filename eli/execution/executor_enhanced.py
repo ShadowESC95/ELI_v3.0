@@ -18,7 +18,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# More detail when an optional dependency (TTS and the like) is missing.
 DEBUG = os.environ.get("ELI_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
 
 from eli.core.paths import path_get as _eli_path_get
@@ -42,11 +41,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from eli.core.paths import get_paths
 import threading
 
-# The security gate lives once, in effectors._base.
 from eli.execution.effectors._base import (  # noqa: E402,F401
     _full_control, _get_security_manager, _run, _run_ok, _shell_command_allowed_fallback,
 )
-# Memory goes through the Memory class, not memory_db (another schema).
 
 def _get_canonical_memory():
     """Imported late, to keep out of an import cycle."""
@@ -83,7 +80,6 @@ def search_memory(query="", k=5, **kwargs):
     except Exception as e:
         return {"ok": False, "error": str(e), "results": []}
 
-# The conversation log (only added to)
 def _repo_root():
     try:
         return get_paths().artifacts_dir
@@ -123,8 +119,6 @@ def _convlog_append(role: str, text: str, meta: dict | None = None) -> None:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     except Exception:
         return
-
-# Memory
 
 def _get_memory_path():
     from eli.core.paths import user_db_path
@@ -198,15 +192,12 @@ def _ollama_warm_load(model: str, ollama_host: str) -> bool:
         if not ok:
             return False
 
-        # Any response means Ollama found the model and loaded it to answer.
         if isinstance(data, dict):
             if "message" in data or "done" in data or "created_at" in data:
                 return True
         return True
     except Exception:
         return False
-
-# Result shape
 
 def _normalize_result(res: object) -> Dict[str, Any]:
     """Give the window and voice a result with res['ok'] (bool), res['content'] (str) and res['response'] (str)."""
@@ -248,13 +239,10 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-# The runtime audit
 def _canonical_runtime_file_map() -> Dict[str, Path]:
     root = get_paths().project_root.resolve()
-    # the files are under eli/
     _eli = root / 'eli'
     root = _eli if _eli.exists() else root
-    # The runtime files, in the eli/ layout.
     rels = {
         'cognitive_engine': ['kernel/engine.py'],
         'gguf_inference':   ['cognition/gguf_inference.py'],
@@ -271,7 +259,6 @@ def _canonical_runtime_file_map() -> Dict[str, Path]:
         'inference_broker': ['cognition/inference_broker.py'],
         'output_governor':  ['cognition/output_governor.py'],
         'vector_store':     ['memory/vector_store.py'],
-        # api/server.py is at the project root, one level above eli/.
         'web_server':       ['../api/server.py'],
         'device_server':    ['runtime/device_server.py'],
         'home_intel':       ['runtime/home_intel.py'],
@@ -344,7 +331,6 @@ def _scan_top_level_symbols(path: Path, text: str) -> List[Dict[str, Any]]:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             names = [node.name]
         elif isinstance(node, ast.Assign):
-            # `execute = _eli_install_recording(execute)` wraps the one definition, as a decorator would.
             reads = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
             for target in node.targets:
                 if isinstance(target, ast.Name) and not (target.id in reads and target.id in seen):
@@ -397,13 +383,11 @@ def _runtime_health_probes() -> List[Dict[str, Any]]:
         from eli.memory import get_memory
         return getattr(get_memory(), "db_path", None)
 
-    # The plugin manager, built and listed (faults an import misses).
     def _plugins():
         from eli.plugins.manager import get_manager
         return True, f"OK — {len(get_manager().list_installed())} plugin(s) installed"
     _probe("plugin_manager", _plugins)
 
-    # Memory: the instance is there and so is its database file.
     def _mem():
         from pathlib import Path as _P
         dbp = _db_path()
@@ -411,13 +395,11 @@ def _runtime_health_probes() -> List[Dict[str, Any]]:
                 f"db={_P(dbp).name}" if dbp else "no db path")
     _probe("memory", _mem)
 
-    # The agent bus: the registry imports and has agents.
     def _bus():
         from eli.cognition.agent_bus import _ALL_AGENTS
         return bool(_ALL_AGENTS), f"{len(_ALL_AGENTS)} agents registered"
     _probe("agent_bus", _bus)
 
-    # Habit rules that can never be scheduled.
     def _habits():
         import sqlite3 as _s
         dbp = _db_path()
@@ -436,7 +418,6 @@ def _runtime_health_probes() -> List[Dict[str, Any]]:
         return True, f"{tot} enabled habit rule(s), all schedulable"
     _probe("habit_integrity", _habits)
 
-    # Recent live failures, from the store the Self-Improve panel reads.
     def _failures():
         from eli.runtime.self_improvement import get_self_improvement
         from eli.runtime.failure_taxonomy import classify, is_actionable
@@ -512,7 +493,6 @@ def _content_from_line_spec(content: str) -> str:
 
 
 def _gpu_status_report() -> Dict[str, Any]:
-    # get_live_gpu_telemetry() is the one place that answers "what is my GPU doing now".
     runtime_snapshot: Dict[str, Any] = {}
     try:
         snap_path = get_paths().artifacts_dir / "runtime_snapshot.json"
@@ -522,7 +502,6 @@ def _gpu_status_report() -> Dict[str, Any]:
         runtime_snapshot = {}
 
     def _runtime_snapshot_lines() -> list:
-        # The loader's own record of what it loaded with: a failing live GPU query never suppresses it.
         if not runtime_snapshot:
             return []
         lines = ["", "ELI selected llama.cpp load parameters:"]
@@ -578,7 +557,6 @@ def _gpu_status_report() -> Dict[str, Any]:
         lines.append(f"- VRAM: ~{total} MiB total (best known figure, not necessarily a live reading)")
     else:
         lines.append("- VRAM: unavailable")
-    # Several cards: the one figure is the busiest (hottest) card's.
     cards = [d for d in (telem.get("devices") or []) if isinstance(d, dict)]
 
     def _each(key: str, unit: str) -> str:
@@ -603,7 +581,6 @@ def _gpu_status_report() -> Dict[str, Any]:
 
     lines.extend(_runtime_snapshot_lines())
 
-    # What this load means for speed.
     _reading = []
     try:
         from eli.cognition.context_synthesiser import runtime_load_gap as _gap_fn
@@ -618,10 +595,8 @@ def _gpu_status_report() -> Dict[str, Any]:
             _detail = "; ".join(
                 f"{k} {v['requested']} → {v['effective']}" for k, v in sorted(_reduced.items())
             )
-            # why is the load plan's to say (its notes): the memory free, a split set by hand, the trained context
             _reading.append(f"- Loaded BELOW request ({_detail}): the load plan's choice; its notes say why.")
         elif _raised and _gap.get("moe_expert_offload"):
-            # MoE raises n_gpu_layers above what was asked for: both numbers are given.
             _detail = "; ".join(
                 f"{k} {v['requested']} → {v['effective']}" for k, v in sorted(_raised.items())
             )
@@ -647,7 +622,6 @@ def _gpu_status_report() -> Dict[str, Any]:
                             "higher than GPU mode.")
 
     if free is not None and total:
-        # Free memory less what llama.cpp still takes as it works (load_plan.py headroom) becomes context.
         try:
             from eli.core.hardware_profile import model_cost, vram_reserve_mb
             _lazy = float(vram_reserve_mb())
@@ -657,8 +631,6 @@ def _gpu_status_report() -> Dict[str, Any]:
         _reading.append(f"- {free:.0f} MiB of {total:.0f} MiB VRAM free"
                         + (f", {_lazy:.0f} MiB of it what llama.cpp was measured to add as it works" if _lazy else "")
                         + ".")
-        # On several cards each holds its share of the layers, and more context needs room on each, so the card that runs
-        # out first is the limit.
         _split = [float(x or 0) for x in ((runtime_snapshot or {}).get("tensor_split") or [])]
         _shares = ([x / sum(_split) for x in _split] if len(_split) == len(cards) and len(cards) > 1 and sum(_split) > 0
                    else [1.0])
@@ -782,7 +754,6 @@ def _diagnose_executor_wrappers() -> Dict[str, Any]:
         "rebind_chain": [],
         "action_handlers": {},
     }
-    # 1. the middleware table, ((name, fn), ...)
     mw_table = g.get("_ELI_EXECUTOR_MIDDLEWARE_TABLE") or ()
     for entry in mw_table:
         try:
@@ -794,7 +765,6 @@ def _diagnose_executor_wrappers() -> Dict[str, Any]:
             })
         except Exception:
             continue
-    # 2. the chain, from the _ELI_*_ORIG_EXECUTE globals
     for key, val in sorted(g.items()):
         if not isinstance(key, str):
             continue
@@ -805,7 +775,6 @@ def _diagnose_executor_wrappers() -> Dict[str, Any]:
             "target_callable": getattr(val, "__name__", repr(val) if val is not None else "<unbound>"),
             "is_callable": bool(callable(val)),
         })
-    # 3. the wrapper on top
     top_execute = g.get("execute")
     report["active_top_execute"] = {
         "name": getattr(top_execute, "__name__", repr(top_execute)),
@@ -815,14 +784,12 @@ def _diagnose_executor_wrappers() -> Dict[str, Any]:
         "name": getattr(g.get("execute_action"), "__name__", repr(g.get("execute_action"))),
         "module": getattr(g.get("execute_action"), "__module__", "?"),
     }
-    # 4. what the middleware table wraps
     base = g.get("_ELI_EXECUTOR_CANONICAL_BASE")
     if base is not None:
         report["canonical_base"] = {
             "name": getattr(base, "__name__", repr(base)),
             "module": getattr(base, "__module__", "?"),
         }
-    # 5. which middleware answers which sample action
     probes = [
         "CHAT", "GENERATE_SCRIPT", "FIX_FILE", "SELF_REPORT", "RUNTIME_AUDIT",
         "MEMORY_RECALL", "MEMORY_STATUS", "PERSONAL_MEMORY_SUMMARY",
@@ -831,7 +798,6 @@ def _diagnose_executor_wrappers() -> Dict[str, Any]:
     ]
     handlers: Dict[str, str] = {}
     for action in probes:
-        # Not invoked: only recorded that the middleware might handle it.
         handlers[action] = "via canonical middleware table → rebind chain → _execute_impl"
     report["action_handlers"] = handlers
     return report
@@ -978,7 +944,6 @@ def _grounded_file_audit_report(path: Path) -> Dict[str, Any]:
             entry['evidence']['functions'] = funcs
             if decorators:
                 entry['evidence']['decorated_defs'] = decorators
-            # A capped sample of the structure, so the audit stays readable.
             for cat in ('classes', 'functions'):
                 snips = entry['snippets'].get(cat) or []
                 if len(snips) > 15:
@@ -1001,7 +966,6 @@ def _gui_source_files(gui_path: Path) -> List[Path]:
 def _gui_runtime_audit_report(question: Optional[str] = None) -> Dict[str, Any]:
     canon = _canonical_runtime_file_map()
     gui_path = canon['gui']
-    # A source file the user named is audited instead of the fixed GUI file.
     if question:
         try:
             from eli.runtime.code_examiner import _extract_named_paths as _enp
@@ -1011,7 +975,6 @@ def _gui_runtime_audit_report(question: Optional[str] = None) -> Dict[str, Any]:
         for cand in referenced:
             if cand.resolve() != gui_path.resolve():
                 return _grounded_file_audit_report(cand)
-    # No path in this turn: the file the conversation was about (for "prove you read it").
     try:
         from eli.runtime.code_examiner import get_last_file as _glf
         last = str(_glf() or "").strip()
@@ -1025,7 +988,6 @@ def _gui_runtime_audit_report(question: Optional[str] = None) -> Dict[str, Any]:
     if not gui_path.exists():
         entry['status'] = 'FAIL'; entry['issues'].append({'type': 'missing_file', 'line': 0, 'message': 'file not found'})
         return {'ok': True, 'entry': entry}
-    # The window is a package: every module of it, each line labelled with its file.
     lines, where = [], []
     for path in _gui_source_files(gui_path):
         for n, line in enumerate(path.read_text(encoding='utf-8', errors='replace').splitlines(), 1):
@@ -1041,7 +1003,6 @@ def _gui_runtime_audit_report(question: Optional[str] = None) -> Dict[str, Any]:
     for key, needle in patterns.items():
         hits = [i for i, line in enumerate(lines) if needle in line]
         entry['evidence'][key] = [where[i] for i in hits]
-        # The code at the first three matching lines, so the model says what is there.
         entry['snippets'][key] = [f"  {where[i]}: {lines[i].strip()}" for i in hits[:3]]
         if not hits:
             entry['status'] = 'FAIL'
@@ -1105,7 +1066,6 @@ def _summarize_long_text(content: str, instruction: str = "", *, _depth: int = 0
     from eli.cognition import gguf_inference as _gi
     if _gi.load_model() is None:
         return None
-    # The usable window in characters (about 3.5 a token), with room to spare.
     try:
         ctx_tokens = int(_gi.context_window() or 0)
     except Exception:
@@ -1121,7 +1081,6 @@ def _summarize_long_text(content: str, instruction: str = "", *, _depth: int = 0
         msg = f"{base_instruction}\n\nFile content:\n\n{content}"
         return _gi.chat_completion(msg, system=_SUMMARY_SYSTEM, max_tokens=900, temperature=0.3)
 
-    # Stop when a round cannot make the text shorter.
     if _depth >= 5:
         msg = (f"{base_instruction}\n\nFile content (final reduction pass):\n\n"
                f"{content[:chunk_chars]}")
@@ -1195,7 +1154,6 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
         recent = []
 
     def _table_counts(path: Any) -> Dict[str, int]:
-        # The one counter of a store's tables (memory_truth.inspect_sqlite); -1 for one it could not count.
         if path in (None, ""):
             return {}
         from eli.memory.memory_truth import inspect_sqlite
@@ -1224,7 +1182,6 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
                     text_col = next((c for c in wanted_cols if c in cols), None)
                     if not text_col:
                         continue
-                    # only what the user said counts as evidence about them, never ELI's tallies or news
                     _mine = " AND COALESCE(origin, 'user_said') = 'user_said'" if "origin" in cols else ""
                     query = (
                         f'SELECT "{text_col}" FROM "{table}" '
@@ -1255,7 +1212,7 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
             "meta_path": str(meta_path),
             "index_exists": Path(idx_path).exists(),
             "meta_exists": Path(meta_path).exists(),
-            "embedding_model": _vs.resolve_embedder_path(),   # the file the store loads, wherever it is
+            "embedding_model": _vs.resolve_embedder_path(),
         }
         if vector_status["faiss_available"] and vector_status["index_exists"]:
             import faiss
@@ -1271,7 +1228,6 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
     }
     identity_hits = _identity_hits_from_sqlite(_eli_path_get(paths, "memory_db"), paths.user_db)
 
-    # Every sqlite3 file actually in the db directory, counted from the filesystem (roles alias the same file).
     db_files: List[Dict[str, Any]] = []
     try:
         _db_dir = Path(paths.user_db).parent
@@ -1290,7 +1246,6 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    # Every claim about ELI's insides read again from the files and schema on each call.
     def _all_live_tables() -> set:
         names: set = set()
         for _f in db_files:
@@ -1302,7 +1257,6 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
         return names
 
     _live_tables = _all_live_tables()
-    # FTS5 mirrors are "<x>_fts"; sqlite's own shadow tables (_fts_config, _data, _docsize, _idx) are left out.
     fts_tables = sorted(
         t for t in _live_tables
         if t.endswith("_fts") and not re.search(r"_fts_(config|data|docsize|idx)$", t)
@@ -1394,7 +1348,6 @@ def _format_memory_runtime(report: Dict[str, Any]) -> str:
     lines.append(f"- user_db: {paths.get('user_db', 'unknown')}")
     lines.append(f"- agent_db: {paths.get('agent_db', 'unknown')}")
     lines.append(f"- memory_db: {paths.get('memory_db', 'unknown')}")
-    # The database files on disk, which is what "how many databases" counts.
     db_files = report.get("db_files") or []
     if db_files:
         lines.append(
@@ -1435,7 +1388,6 @@ def _format_memory_runtime(report: Dict[str, Any]) -> str:
         m = mechanisms.get(key) or {}
         return f"detected at {m.get('path')}" if m.get("present") else f"NOT FOUND ({m.get('path')})"
 
-    # Stores, derived live from the *.sqlite3 files on disk and their current tables.
     lines.append("")
     lines.append(f"Stores — {len(db_files)} physical SQLite file(s) on disk (live):")
     for _f in db_files:
@@ -1488,7 +1440,6 @@ def _format_memory_runtime(report: Dict[str, Any]) -> str:
 
     if identity_hits:
         lines.append("- identity_evidence:")
-        # Each identity line once (the daemon writes the same one every tick).
         _seen: set = set()
         _printed = 0
         for hit in identity_hits:
@@ -1553,7 +1504,6 @@ def _format_all_reasoning_modes(report: Dict[str, Any]) -> str:
     lines.append("")
     for key in report.get("modes", []):
         d = report["mode_data"][key]
-        # The public mode name, never the internal key.
         _public = str(d['display']).lower()
         lines.append(f"## {d['display']} (key={_public})")
         lines.append(f"  private: {d['private']}")
@@ -1616,7 +1566,6 @@ def _format_cognition_runtime(report: Dict[str, Any], args: Optional[Dict[str, A
                     question=str(_args.get("question") or ""),
                 )
             )
-            # asked how long it took ("why is the model so slow?"): the last turns' timing, from the record
             try:
                 from eli.cognition.self_claims import speed_record
                 parts.append(speed_record(str(_args.get("question") or "")))
@@ -1625,7 +1574,6 @@ def _format_cognition_runtime(report: Dict[str, Any], args: Optional[Dict[str, A
             return "\n\n".join(p for p in parts if p)
         except Exception:
             log.debug("[EXECUTOR] inference footprint report unavailable", exc_info=True)
-    # Live inference parameters go first (n_ctx and the like).
     try:
         from eli.runtime.deterministic_grounding_gate import _inference_runtime_lines
         lines.append(_inference_runtime_lines())
@@ -1653,7 +1601,6 @@ def _format_cognition_runtime(report: Dict[str, Any], args: Optional[Dict[str, A
 
     try:
         memory_text = _format_memory_runtime(_explain_memory_runtime_report())
-        # These prefixes are _format_memory_runtime's; they change together.
         keep_prefixes = (
             "Memory runtime:",
             "- active_db:",
@@ -1674,7 +1621,6 @@ def _format_cognition_runtime(report: Dict[str, Any], args: Optional[Dict[str, A
             "- Mechanism modules re-probed",
             "- Main functions/classes:",
         )
-        # The whole "Stores" block is kept, so the file count has its files beside it.
         memory_lines = []
         _in_stores = False
         for line in memory_text.splitlines():
@@ -1686,7 +1632,7 @@ def _format_cognition_runtime(report: Dict[str, Any], args: Optional[Dict[str, A
                 if line.startswith("- ") or line.strip().startswith("tables:"):
                     memory_lines.append(line)
                     continue
-                _in_stores = False  # a non-store line ends the block
+                _in_stores = False
             if any(line.startswith(prefix) for prefix in keep_prefixes):
                 memory_lines.append(line)
         if memory_lines:
@@ -1724,7 +1670,6 @@ def _runtime_status_report() -> Dict[str, Any]:
         report['settings_error'] = str(e)
     report['settings'] = settings
 
-    # The runtime in use: runtime_snapshot.json, else gguf_inference's attributes, else "unknown".
     runtime: Dict[str, Any] = {}
     try:
         snap_path = Path(report.get('paths', {}).get('artifacts_dir', 'artifacts')) / "runtime_snapshot.json"
@@ -1737,14 +1682,12 @@ def _runtime_status_report() -> Dict[str, Any]:
     except Exception as e:
         report['runtime_snapshot_error'] = str(e)
 
-    # The four load params come only from the disk snapshot, written after a successful load.
     try:
         from eli.cognition import gguf_inference as _gg
         if hasattr(_gg, 'get_runtime_snapshot'):
             live = dict(_gg.get_runtime_snapshot() or {})
             for k, v in live.items():
                 if k in ('n_ctx', 'n_gpu_layers', 'n_threads', 'n_batch'):
-                    # only where the snapshot did not have it
                     if runtime.get(k) in (None, '', 0) and v not in (None, '', 0):
                         runtime[k] = v
                     continue
@@ -1815,7 +1758,6 @@ def _format_runtime_status(report: Dict[str, Any]) -> str:
     except Exception:
         log.debug("system memory line unavailable", exc_info=True)
 
-    # Requested vs loaded, from the shared rule (truth_report.runtime_load_facts).
     try:
         from eli.runtime.truth_report import runtime_load_facts
         _facts = runtime_load_facts(runtime, settings)
@@ -1856,7 +1798,6 @@ def _get_db_schema_evidence() -> str:
     """The SQLite databases' real table names and row counts."""
     import sqlite3
     paths = get_paths()
-    # memory_db is consolidated into user.sqlite3, so it is not listed separately.
     db_files = {
         "user.sqlite3": Path(paths.user_db),
         "agent.sqlite3": Path(paths.agent_db),
@@ -1947,7 +1888,6 @@ def _runtime_boot_status() -> Dict[str, Any]:
             "project_root": Path(paths.project_root),
             "user_db": Path(paths.user_db),
             "agent_db": Path(paths.agent_db),
-            # where they really are: the settings file runtime_settings reads, the manifest this install reads
             "settings": __import__("eli.core.runtime_settings", fromlist=["_settings_file"])._settings_file(),
             "capability_manifest": __import__("eli.tools.registry.capability_updater",
                                               fromlist=["current_manifest_path"]).current_manifest_path(),
@@ -1986,10 +1926,7 @@ def _format_cognition_status(report: Dict[str, Any]) -> str:
             lines.append(f'- {key}: {state}')
     return '\n'.join(lines)
 
-# Settings and state
 
-
-# The chat model at runtime: ELI_CHAT_MODEL, OLLAMA_MODEL (legacy), settings["ollama_model"], else "".
 def _resolve_default_chat_model() -> str:
     envv = os.environ.get("ELI_CHAT_MODEL") or os.environ.get("OLLAMA_MODEL")
     if envv:
@@ -2072,7 +2009,6 @@ def _record_tool_execution(action: str, args: Any, result: Any) -> None:
         outcome=outcome,
         severity="warning" if outcome == "failed" else "info",
     )
-    # A prediction that missed by more than an even chance is a surprise (eli/memory/salience.py).
     if predicted is not None and outcome in ("ok", "failed") and abs(float(predicted) - (1.0 if outcome == "ok" else 0.0)) > 0.5:
         try:
             from eli.memory.salience import note_surprise
@@ -2120,7 +2056,6 @@ def _maybe_background_code_work(action, args):
                 return None
             bg, reason = True, "verified file repair pipeline"
         elif a == "SELF_IMPROVE":
-            # The coding agent holds the model lock for many calls: background unless asked for in the foreground.
             if explicit_foreground(str(args.get("_raw_user_text") or "")):
                 return None
             bg, reason = True, "coding-agent fix proposals for recent failures"
@@ -2132,7 +2067,6 @@ def _maybe_background_code_work(action, args):
             named = _ce._extract_named_paths(request)
             if explicit_foreground(request):
                 return None
-            # With no file named, what it would examine (code_examiner.resolve_targets).
             _sweep = not named
             if _sweep:
                 named = _ce.resolve_targets(request)
@@ -2167,7 +2101,7 @@ def _maybe_background_code_work(action, args):
         bt = get_background_tasks()
         _bg_args = dict(args)
         _bg_args["_no_background"] = True
-        _bg_args.setdefault("_asked_at", time.time())      # what it finds is as old as the asking
+        _bg_args.setdefault("_asked_at", time.time())
         _label = (
             str(_bg_args.get("path") or "")[:60]
             if a == "FIX_FILE"
@@ -2264,8 +2198,7 @@ def _maybe_background_file_analysis(action, args):
             return None
         exps = [os.path.expanduser(t) for t in targets]
         if len(exps) == 1 and not os.path.isdir(exps[0]):
-            return None  # single file is fast enough inline
-        # Counted as the analysis will read them (folder_analysis.files_to_read).
+            return None
         try:
             from eli.runtime.folder_analysis import files_to_read
             _found, _of_files = files_to_read(exps, recursive=True, ordered=False)
@@ -2274,7 +2207,6 @@ def _maybe_background_file_analysis(action, args):
             log.debug("[FILE_BG] folder count failed", exc_info=True)
             _n_files, _of_files = 0, False
         _kind = "files" if _of_files else "PDFs"
-        # A job when reading them would hold the turn up, or when the user asked.
         _asked = bool(args.get("_force_background"))
         if not _asked and len(exps) == 1 and not _analysis_holds_a_turn_up(_n_files):
             return None
@@ -2284,14 +2216,14 @@ def _maybe_background_file_analysis(action, args):
         _bg_args["_no_background"] = True
         _bg_args["folders"] = targets
         from eli.kernel import request_context as _rc_bg
-        _bg_args["_user_id"] = str(_rc_bg.user_id_var.get() or "")   # the job's thread has no request
+        _bg_args["_user_id"] = str(_rc_bg.user_id_var.get() or "")
         _label = (f"{len(targets)} folders" if len(targets) > 1
                   else os.path.basename(targets[0].rstrip("/")) or targets[0])
         _whole = _wants_analysis(args.get("instruction"))
         jid = bt.submit(f"Analyse {_n_files} {_kind}: {_label}",
                         lambda: execute("ANALYZE_PDF_FOLDER", _bg_args),
                         meta={"action": "ANALYZE_PDF_FOLDER", "targets": targets, "tell": True,
-                              "files": _n_files})   # what the job's time is measured per
+                              "files": _n_files})
         _there = f"Those {len(targets)} folders have" if len(targets) > 1 else "That folder has"
         _each = ("each one is read (a document goes into the document index)" if _of_files
                  else "each one goes into the document index")
@@ -2306,7 +2238,6 @@ def _maybe_background_file_analysis(action, args):
         return None
 
 
-# The actions the executor answers itself, then every action an effector registers, read live from the action registry.
 from eli.execution.effectors.registry import SupportedActions as _SupportedActions
 SUPPORTED_ACTIONS = _SupportedActions([
     'SET_COMMUNICATION_STYLE', 'SCHEDULE_TASK', 'CHAT', 'EXPLAIN_LAST_RESPONSE',
@@ -2322,7 +2253,6 @@ def _state_file() -> Path:
     """The executor's state file (the persona lock), in the data folder in force when it is read."""
     return Path(os.environ.get("ELI_STATE_FILE") or str(get_paths().artifacts_dir / "state.json")).expanduser().resolve()
 
-# When set, CHAT is refused if the check fails
 LOCK_ENFORCED = os.environ.get("ELI_LOCK_ENFORCED", "1").strip() not in ("0", "false", "False", "no", "NO")
 
 
@@ -2344,8 +2274,6 @@ def _save_state(st: Dict[str, Any]) -> None:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-
-# The persona lock and its checksums
 
 def _ollama_ps() -> Dict[str, Any]:
     try:
@@ -2373,11 +2301,9 @@ def _verify_persona_lock(st: Dict[str, Any]) -> Tuple[bool, str, Dict[str, Any]]
     details["current_model"] = current_model
     details["expected_model"] = expected_model
 
-    # 1) the model name
     if expected_model and current_model != expected_model:
         return (False, "model_name_mismatch", {**details, "msg": f"Expected {expected_model}, got {current_model}."})
 
-    # 2) the Modelfile checksum
     if expected_modelfile and expected_modelfile_sha:
         p = Path(os.path.expanduser(expected_modelfile))
         if not p.exists():
@@ -2387,7 +2313,6 @@ def _verify_persona_lock(st: Dict[str, Any]) -> Tuple[bool, str, Dict[str, Any]]
         if sha != expected_modelfile_sha:
             return (False, "modelfile_sha256_mismatch", {**details, "msg": "Modelfile checksum changed."})
 
-    # 3) the Ollama digest (from /api/ps)
     ollama_host = (
         os.environ.get('ELI_OLLAMA_HOST')
         or os.environ.get('OLLAMA_HOST')
@@ -2400,7 +2325,6 @@ def _verify_persona_lock(st: Dict[str, Any]) -> Tuple[bool, str, Dict[str, Any]]
     if expected_digest and dig and dig != expected_digest:
         return (False, "ollama_digest_mismatch", {**details, "msg": "Loaded model digest differs."})
     if expected_digest and dig is None:
-        # The model may not be loaded yet: load it and look at /api/ps again.
         warmed = False
         try:
             warmed = _ollama_warm_load(current_model, ollama_host)
@@ -2417,7 +2341,6 @@ def _verify_persona_lock(st: Dict[str, Any]) -> Tuple[bool, str, Dict[str, Any]]
                 return (True, "ok", details)
 
         return (True, "ok_unverified", {**details, "warn": "Model not yet loaded; digest cannot be verified until first use."})
-    # nothing failed, so the lock holds
     return (True, "ok", details)
 
 
@@ -2436,7 +2359,6 @@ def persona_lock_set(model: Optional[str] = None, modelfile_path: Optional[str] 
             return {"ok": False, "action": "PERSONA_LOCK_SET", "error": msg, "content": msg, "response": msg}
         lock["modelfile_path"] = str(p)
         lock["modelfile_sha256"] = _sha256_file(p)
-    # the digest now, when it can be read
     ps = _ollama_ps()
     dig = _ollama_model_digest_from_ps(ps, model)
     if dig:
@@ -2464,8 +2386,6 @@ def persona_lock_clear() -> Dict[str, Any]:
     msg = "Persona lock cleared."
     return {"ok": True, "action": "PERSONA_LOCK_CLEAR", "content": msg, "response": msg}
 
-
-# Self-checks and the health check
 
 def self_test() -> Dict[str, Any]:
     """
@@ -2515,7 +2435,6 @@ def self_test() -> Dict[str, Any]:
         if provider == "ollama":
             return "ollama", model_label or "ollama"
 
-        # With both backends there, the GGUF model when it is loaded.
         try:
             from eli.cognition.gguf_inference import is_loaded, get_model_path
             if is_loaded():
@@ -2599,7 +2518,6 @@ def self_test() -> Dict[str, Any]:
     except Exception:
         _use_ollama = False
     if not _use_ollama or not _ollama_reachable():
-        # Ollama is tested only when it is the backend the user chose, not whenever one is running
         gguf_run = _self_test_gguf(model_label)
         results["tests"] = gguf_run["tests"]
         results["active_backend"] = "gguf"
@@ -2608,7 +2526,6 @@ def self_test() -> Dict[str, Any]:
         return {"ok": overall_ok, "action": "SELF_TEST", "results": results,
                 "content": msg, "response": msg, "evidence_source": "self_test"}
 
-    # Ollama (chosen, or no GGUF model loaded)
     handshake_prompt = "Reply with exactly these 2 words: persona ok"
     h1 = _ollama_chat_raw(handshake_prompt, temperature=0.0, num_predict=16)
     results["tests"].append({"name": "handshake", **h1})
@@ -2647,9 +2564,6 @@ def _ollama_chat_raw(user_text: str, temperature: float = 0.7, num_predict: int 
         return {"ok": False, "model": model, "error": repr(e), "content": msg, "response": msg}
 
 
-# Who is asking
-
-
 def _state_user_name(st: Dict[str, Any] = None) -> str:
     """The name of whoever is asking, as their own profile keeps it (kernel/state.get_user_name, the
     one place a name is kept); "listed" and other rejected values read as unset."""
@@ -2661,7 +2575,6 @@ def _state_user_name(st: Dict[str, Any] = None) -> str:
         return ""
 
 
-# Media control: the media layer lives in effectors/media.py (one copy, one _MEDIA_STATE).
 from eli.execution.effectors.media import (  # noqa: F401
     _ensure_spotify_running,
     _BROWSER_PLAYERS,
@@ -2703,15 +2616,13 @@ def _volume_fallback(direction: str, delta: int = 10, level: int | None = None) 
     return volume_fallback(direction, delta=delta, level=level)
 
 
-# CHAT, with the conversation kept and the lock checked
-
 def _live_memory_audit() -> dict:
     """What local memory holds: the SQLite databases, the conversation JSONL, the proactive files and the latest
     context, summary and action files, as counts and health read from them."""
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc).isoformat()
 
-    root = Path(__file__).resolve().parents[2]  # the project root (artifacts/, src/)
+    root = Path(__file__).resolve().parents[2]
     candidates = {
         "root_artifacts_db": root / "artifacts" / "user.sqlite3",
         "src_artifacts_db": root / "src" / "eli" / "artifacts" / "user.sqlite3",
@@ -2730,7 +2641,6 @@ def _live_memory_audit() -> dict:
         "errors": [],
     }
 
-    # SQLite
     def scan_sqlite(db_path: Path):
         out = {"path": str(db_path), "exists": db_path.exists(), "size_bytes": 0, "tables": {}, "recent_rows": []}
         if not db_path.exists():
@@ -2751,7 +2661,6 @@ def _live_memory_audit() -> dict:
                 except Exception as e:
                     out["tables"][t] = f"count_error: {e}"
 
-            # the memory and event rows, where the tables have them
             for t in ("events", "memory", "memories", "conversation", "conversations"):
                 if t in tables:
                     try:
@@ -2768,7 +2677,6 @@ def _live_memory_audit() -> dict:
     for key in ("root_artifacts_db", "src_artifacts_db"):
         report["stores"][key] = scan_sqlite(candidates[key])
 
-    # the JSONL conversations
     conv_dir = candidates["conversations_dir"]
     conv_out = {"path": str(conv_dir), "exists": conv_dir.exists(), "files": 0, "lines_total": 0, "latest_file": None}
     try:
@@ -2790,7 +2698,6 @@ def _live_memory_audit() -> dict:
         conv_out["error"] = str(e)
     report["stores"]["conversations"] = conv_out
 
-    # the proactive files
     pro_dir = candidates["proactive_dir"]
     pro_out = {"path": str(pro_dir), "exists": pro_dir.exists(), "files": {}}
     for name in ("latest_context.txt", "latest_summary.txt", "latest_action.txt", "latest_decision.txt", "latest.txt"):
@@ -2805,7 +2712,6 @@ def _live_memory_audit() -> dict:
         pro_out["files"][name] = entry
     report["stores"]["proactive"] = pro_out
 
-    # the latest files at the top level
     for key in ("src_latest_context", "src_latest_summary", "src_latest_action"):
         fp = candidates[key]
         entry = {"path": str(fp), "exists": fp.exists(), "size_bytes": (fp.stat().st_size if fp.exists() else 0)}
@@ -2859,13 +2765,11 @@ def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False
     if not msg:
         return {"ok": False, "action": "CHAT", "error": "empty_message", "content": "", "response": ""}
 
-    # A question about what memory holds is answered from the databases and files
     if (
         "how your memory" in low_msg or "how does your memory" in low_msg or
         "persistent memory" in low_msg or "across sessions" in low_msg or
         "continuous memory" in low_msg or "memory audit" in low_msg
     ):
-        # the data as it is; the engine words the answer
         import json
         from eli.memory import get_memory, get_memory_status
         mem = get_memory()
@@ -2875,7 +2779,6 @@ def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False
         _convlog_append('assistant', "[memory data]", {'fn':'chat','path':'live_memory_audit'})
         return {"ok": True, "action": "CHAT", "content": content, "response": content, "memory_audit": rep}
 
-    # "yesterday", recalled from what was stored
     if ("what did we discuss yesterday" in low_msg or ("what did" in low_msg and "yesterday" in low_msg and "discuss" in low_msg)):
         try:
             rec = memory_recall("", limit=8)
@@ -2893,7 +2796,6 @@ def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False
             ans = "I can’t verify yesterday from persistent memory right now. I won’t guess."
         return {"ok": True, "action": "CHAT", "model": model or DEFAULT_CHAT_MODEL, "content": ans, "response": ans}
 
-    # Commands are routed unless skip_router
     if not skip_router:
         try:
             from eli.execution.router_enhanced import route
@@ -2905,7 +2807,6 @@ def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False
 
     st = _load_state()
 
-    # The lock is checked before chatting, so the persona cannot drift unseen
     ok_lock, reason, details = _verify_persona_lock(st)
     if LOCK_ENFORCED and not ok_lock and (st.get("persona_lock") is not None):
         content = (
@@ -2917,7 +2818,6 @@ def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False
 
     model = (model or DEFAULT_CHAT_MODEL).strip()
 
-    # the GGUF model first (it works offline)
     try:
         from eli.cognition.gguf_inference import load_model, chat_completion as gguf_chat
         if load_model() is not None:
@@ -2929,9 +2829,8 @@ def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False
                 _convlog_append('assistant', content, {'fn': 'chat', 'model': 'gguf'})
                 return {"ok": True, "action": "CHAT", "model": "gguf", "content": content, "response": content}
     except Exception:
-        log.debug("suppressed exception", exc_info=True)  # no GGUF model: Ollama
+        log.debug("suppressed exception", exc_info=True)
 
-    # Ollama: only when the user chose it as the backend, never as a fallback
     try:
         from eli.integrations.ollama.client import ollama_chosen
         if not ollama_chosen():
@@ -2972,7 +2871,6 @@ def chat_stream(message: str, *, model: Optional[str] = None):
     if not msg:
         return
 
-    # commands first
     try:
         from eli.execution.router_enhanced import route
         intent = route(msg)
@@ -2998,7 +2896,6 @@ def chat_stream(message: str, *, model: Optional[str] = None):
     try:
         from eli.integrations.ollama.client import ollama_chosen
         if not ollama_chosen():
-            # Ollama only when the user chose it as the backend: never a fallback for the GGUF model
             yield "The model is not loaded yet. ELI uses its GGUF model; load it in Settings > Model."
             return
     except Exception:
@@ -3085,7 +2982,6 @@ def set_user_name(name: str, declared_by: str = "") -> Dict[str, Any]:
         msg = "Empty name."
         return {"ok": False, "action": "SET_USER_NAME", "error": "empty_name", "content": msg, "response": msg}
 
-    # Whether this is a name is identity_validation.normalize_identity_candidate's to say.
     from eli.runtime.identity_validation import normalize_identity_candidate as _nic
     _is_phrase = not _nic(n)
     if _is_phrase:
@@ -3105,18 +3001,15 @@ def set_user_name(name: str, declared_by: str = "") -> Dict[str, Any]:
                 set_pending_proposal(f"my name is {n}", summary=f"call the user {n} instead of {stored}")
             except Exception:
                 log.debug("name confirmation not armed", exc_info=True)
-            # the facts; the reply asking is worded by the model (explain_in_words)
             msg = (f"Stored name: {stored}. Read from this message: {n} (one word after \"I'm\", not "
                    f"\"my name is\"). Not changed. A yes replaces {stored} with {n}.")
             return {"ok": True, "action": "SET_USER_NAME", "changed": False, "user_name": stored,
                     "asked_to_replace_with": n, "explain_in_words": True, "content": msg, "response": msg}
-    # Written to the caller's own user_profile.json, the one place a name is kept.
     try:
         from eli.kernel.state import set_user_name as _state_set_user_name
         _state_set_user_name(n)
     except Exception as _sue:
         log.debug(f"[EXECUTOR] set_user_name profile write failed: {_sue}")
-    # A new name removes the identity.name, preferred_name and nickname rows that no longer match.
     try:
         _purge_conflicting_identity_patterns(n)
     except Exception as _pe:
@@ -3148,7 +3041,6 @@ def _purge_conflicting_identity_patterns(new_name: str) -> int:
         try:
             rows = conn.execute(names + " AND COALESCE(user_id,'') = ?", (who,)).fetchall()
         except _sq.OperationalError:
-            # written before rows carried a user: every row is the owner's
             rows = [] if who else conn.execute(names).fetchall()
         stale = [rid for (rid, data) in rows if nm not in str(data).lower()]
         for rid in stale:
@@ -3186,7 +3078,6 @@ def clear_chat_history() -> Dict[str, Any]:
     return {"ok": True, "action": "CLEAR_CHAT_HISTORY", "content": msg, "response": msg}
 
 
-# Environment
 def _env_int(name: str, default: int) -> int:
     try:
         v = (os.environ.get(name) or "").strip()
@@ -3198,13 +3089,11 @@ def _env_int(name: str, default: int) -> int:
 import tempfile
 from eli.utils.platform_compat import notify, play_alarm_sound
 
-# the Ollama host
 OLLAMA_HOST = (os.environ.get("ELI_OLLAMA_HOST") or os.environ.get("OLLAMA_HOST") or "http://127.0.0.1:11434").rstrip("/")
-_OLLAMA_HOST = OLLAMA_HOST  # the older name
-CHAT_TIMEOUT_S = (10, 3600)  # the Ollama chat's connect and read timeout
+_OLLAMA_HOST = OLLAMA_HOST
+CHAT_TIMEOUT_S = (10, 3600)
 
 
-# App names: eli/execution/app_aliases.py.
 from eli.execution.app_aliases import APP_ALIASES as _APP_ALIASES
 
 
@@ -3213,7 +3102,6 @@ def _open_app_with_timeout(argv, timeout=30):
     return open_app_with_timeout(argv, timeout=timeout)
 
 
-# Notification
 def _notify(title: str, msg: str):
     try:
         if os.environ.get("ELI_NOTIFY", "1") == "1":
@@ -3225,7 +3113,6 @@ def _notify(title: str, msg: str):
             log.debug(f"[NOTIFY] {title}: {msg}")
 
 
-# Saving an artifact lives in effectors._base (one copy for the executor and every effector).
 from eli.execution.effectors._base import _save_artifact  # noqa: E402,F401
 
 
@@ -3250,18 +3137,12 @@ def _eli_self_description_block(limit: int = 2600) -> str:
     return ""
 
 
-# The actions that write something, and gather evidence first (the hook above _execute_impl).
 _GENERATIVE_EVIDENCE_ACTIONS = {
     "GENERATE_DOCUMENT", "CREATE_DOCUMENT",
     "GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT", "GENERATE_PROJECT",
 }
-# DATA_FABRICATOR is not here: it delegates to GENERATE_DOCUMENT, which gathers itself, as DOC_GENERATE's drafting does.
 
 
-# Dispatch
-
-
-# Action synonyms the model emits, normalised to the real action.
 _ACTION_ALIASES = {
     "NEWS_SEARCH": "NEWS_FETCH",
     "FETCH_NEWS": "NEWS_FETCH",
@@ -3271,16 +3152,13 @@ _ACTION_ALIASES = {
     "SEARCH_WEB": "WEB_SEARCH",
     "DAILY_REPORT": "MORNING_REPORT",
     "WEEKLY_REPORT": "MORNING_REPORT",
-    # The resolver often emits these for "list <dir>"; unaliased, the model would invent a listing.
     "LIST_FILE": "LIST_DIR",
     "LIST_FILES": "LIST_DIR",
     "LIST_DIRECTORY": "LIST_DIR",
     "LIST_CONTENTS": "LIST_DIR",
     "LS": "LIST_DIR",
-    # one drafting of a document; text given with any of them is saved as written (the schema guard below)
     "CREATE_DOC": "GENERATE_DOCUMENT",
     "WRITE_DOCUMENT": "GENERATE_DOCUMENT",
-    # Other names for a script: one generator writes them all (effectors/coding.py).
     "CREATE_SCRIPT": "GENERATE_SCRIPT",
     "WRITE_SCRIPT": "GENERATE_SCRIPT",
     "GENERATE_CODE": "GENERATE_SCRIPT",
@@ -3288,7 +3166,6 @@ _ACTION_ALIASES = {
 }
 
 
-# The action execute() already asked authority_gate about, so _execute_impl does not ask again for the same call.
 _PRE_AUTHORIZED: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("eli_pre_authorized", default=None)
 
 
@@ -3301,7 +3178,7 @@ def _canonical_action(action: Any) -> str:
 def _authority_refusal(a: str, args: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """None when `a` may run for whoever is asking (eli/runtime/authority_gate), else the refusal to return."""
     if _PRE_AUTHORIZED.get() == a:
-        _PRE_AUTHORIZED.set(None)              # once: a step this action runs is asked on its own
+        _PRE_AUTHORIZED.set(None)
         return None
     from eli.runtime.authority_gate import authorize, refusal
     decision = authorize(a, args)
@@ -3315,7 +3192,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
     if refused is not None:
         return refused
 
-    # Gather evidence before generating (eli/runtime/evidence_planner.py); skipped when _evidence is already there.
     if a in _GENERATIVE_EVIDENCE_ACTIONS and args.get("_evidence") is None:
         try:
             from eli.runtime.evidence_planner import plan_and_gather as _pag
@@ -3325,7 +3201,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             _ev_mode = "quick"
             try:
                 import eli.kernel.engine as _eng_mod
-                _eng = getattr(_eng_mod, "_engine", None)  # the existing instance; never a new one
+                _eng = getattr(_eng_mod, "_engine", None)
                 if _eng is not None:
                     _ev_mode = str(getattr(_eng, "_reasoning_mode", "quick") or "quick")
                 else:
@@ -3342,7 +3218,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             args.setdefault("_evidence", "")
             args.setdefault("_evidence_sources", [])
 
-    # Effector registry first (test_effector_dispatch_order.py); only the evidence pre-step runs before it.
     try:
         from eli.execution.effectors import load_all as _load_effectors
         from eli.execution.effectors.registry import get as _effector_get
@@ -3354,7 +3229,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
     if _effector is not None:
         try:
             _eff_out = _effector(a, args)
-            # Where the user asked to be shown what it made travels with the result, unless the effector said otherwise.
             if isinstance(_eff_out, dict):
                 for _shown in ("destination", "open_in_labs"):
                     if _shown in args and _shown not in _eff_out:
@@ -3368,8 +3242,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         msg = args.get("message") or args.get("prompt") or args.get("text") or ""
         model = args.get("model") or None
         return chat(str(msg), model=model)
-
-    # the core and proactive actions
 
     if a == "TIMESTAMP_DIAG":
         import datetime as _dt_diag
@@ -3403,9 +3275,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             lines.append(f"(conversation log unavailable: {_td_err})")
         msg = "\n".join(lines)
         return {"ok": True, "action": a, "content": msg, "response": msg}
-    # HELP / LIST_CAPABILITIES
     if a in ("HELP", "LIST_CAPABILITIES"):
-        # What the code has, and what this machine has shown of it.
         caps: Dict[str, Any] = {}
         try:
             from eli.runtime.capability_sync import CapabilitySync
@@ -3446,7 +3316,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         return {"ok": True, "action": a, "count": len(capabilities), "capabilities": capabilities,
                 "capability_report": public_actions, "content": msg, "response": msg}
 
-    # OPEN_IDE
     if a == "OPEN_IDE":
         target = str((args or {}).get("name") or (args or {}).get("app") or (args or {}).get("target") or "").strip().lower()
 
@@ -3473,10 +3342,8 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             mapped = alias_map.get(target, target)
             return _execute_impl("OPEN_APP", {"name": mapped})
 
-    # OPEN_APP
     if a == "OPEN_APP":
         try:
-            # Accept the synonyms other producers use for the app slot ("app_name").
             name = ""
             for _k in ("name", "app", "app_name", "application", "target", "program"):
                 _v = (args or {}).get(_k)
@@ -3561,7 +3428,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                         log.debug("suppressed exception", exc_info=True)
                 return False
 
-            # A web app opens in the browser; no package is installed
             _WEB_APPS = {
                 "gmail": "https://mail.google.com",
                 "google mail": "https://mail.google.com",
@@ -3581,7 +3447,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             }
             _web_url = _WEB_APPS.get(name.lower())
             if _web_url:
-                # the default browser, on any system
                 from eli.utils.platform_compat import open_url as _open_url
                 _open_url(_web_url)
                 msg = f"Opening {name} in browser."
@@ -3659,10 +3524,8 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             }
 
     if a == "GET_PROPOSALS":
-        # ELI's own agenda: proposal-only goals from real signals plus pending capability proposals.
         try:
             lines: list[str] = []
-            # Goals waiting for the user's yes come first, each once (eli/planning/goal_tick).
             waiting: list = []
             try:
                 from eli.planning.goal_tick import pending_goal_proposals
@@ -3683,7 +3546,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                     and str(getattr(g, "autonomy_mode", "")).lower() == "proposal_only"
                 ]
                 goals.sort(key=lambda g: float(getattr(g, "priority", 0.5) or 0.5), reverse=True)
-                for g in goals:          # every one
+                for g in goals:
                     _obj = str(getattr(g, "objective", "") or "").strip()
                     lines.append(f"• {getattr(g, 'title', '(goal)')}" + (f" — {_obj}" if _obj else ""))
             except Exception:
@@ -3706,7 +3569,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             else:
                 msg = ("No active proposals right now — I form them from your recurring "
                        "behaviour, recurring errors, and my own code health as signals build up.")
-            # Goals waiting for a yes stay open, so a yes confirms them (pending_proposal.goals_answered).
             if waiting:
                 try:
                     from eli.runtime.pending_proposal import offer_goal_proposals
@@ -3720,7 +3582,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
     if a == "SCHEDULE_TASK":
-        # A heavy or overnight task at the time said, with its result shown (runtime.scheduled_tasks).
         req = str((args or {}).get("request") or (args or {}).get("text")
                   or (args or {}).get("message") or "").strip()
         when = str((args or {}).get("when") or req)
@@ -3728,7 +3589,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         if not req:
             msg = "What should I work on, and when? (e.g. 'research X overnight')."
             return {"ok": False, "action": a, "content": msg, "response": msg}
-        # Repeated for every, each, daily or nightly; a bare 'tomorrow' is once.
         import re as _re_sched
         recurring = bool(_re_sched.search(r"\b(every|each|daily|nightly|recurring|each day)\b",
                                           f"{when} {req}", _re_sched.I))
@@ -3749,14 +3609,12 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                 "job_id": r["job_id"], "kind": r["kind"], "when_ts": r["when_ts"]}
 
 
-    # MULTI_COMMAND: each part routed and run in order, the results joined.
     if a == "MULTI_COMMAND":
         cmds = (args or {}).get("commands") or []
-        if isinstance(cmds, str):                # typed as one line
+        if isinstance(cmds, str):
             from eli.runtime.command_splitter import split_commands
             cmds = split_commands(cmds) or [cmds]
         if not cmds:
-            # Incomplete input, not a fault: ask (fault=False).
             msg = "I didn't catch any commands in that — what would you like me to run?"
             return {"ok": True, "action": a, "fault": False, "needs_input": True,
                     "content": msg, "response": msg}
@@ -3768,14 +3626,13 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         seq_id, done_ok = seq["sequence_id"], seq["done_ok"]
 
         n = len(cmds)
-        # Steps ELI listed and the user agreed to stand on their own; no model call to order them.
         deps = {} if (args or {}).get("results_only") else infer_dependencies(cmds)
         try:
             from eli.core.dag import build_dag
             g = build_dag({str(i): [str(d) for d in deps.get(i, [])] for i in range(n)})
             layers = [[int(nid) for nid in layer] for layer in g.topological_layers()]
         except Exception:
-            layers = [list(range(n))]   # nothing depends on anything, or the graph did not check out
+            layers = [list(range(n))]
 
         parts = [None] * n
         ok_flags = [i in done_ok for i in range(n)]
@@ -3797,18 +3654,16 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                     sub = _mc_route(c)
                     sa = (sub.get("action") or "CHAT")
                     sargs = dict(sub.get("args") or {})
-                    # Each step is noted on the turn, so ELI can later say why it ran.
                     from eli.kernel import request_context as _rc_step
                     _step_facts = _rc_step.turn_facts_var.get()
                     if _step_facts is not None:
                         _step_facts.setdefault("steps", []).append(
                             {"words": c, "action": sa, "via": str((sub.get("meta") or {}).get("matched_by") or "")})
                     sargs.setdefault("_raw_user_text", c)
-                    if sa == "MULTI_COMMAND":          # not entered twice
+                    if sa == "MULTI_COMMAND":
                         sa, sargs = "CHAT", {"message": c}
                     r = execute(sa, sargs)
                     txt = (r.get("response") or r.get("content") or "") if isinstance(r, dict) else str(r)
-                    # Done is what the step really did: an empty play or search is not there for a later step.
                     from eli.runtime.evidence_ledger import execution_outcome as _step_outcome
                     ok = not (isinstance(r, dict) and (r.get("ok") is False or _step_outcome(r) in ("failed", "no_effect")))
                     if not ok:
@@ -3816,7 +3671,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                 except Exception as e:
                     txt, ok, all_ok = f"failed: {e}", False, False
                 ok_flags[i] = ok
-                # Steps the user agreed to: the outcome matters, not ELI's own sentence read back.
                 parts[i] = ((txt or "Done.").strip() if (args or {}).get("results_only")
                             else f"• {c.strip()} →\n{(txt or '(done)').strip()}")
                 mark_step(seq_id, i, ok, parts[i])
@@ -3845,7 +3699,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             msg = f"Repair playbook unavailable: {e}"
             return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
 
-    # OPEN_IDE / OPEN_IN_IDE / SHOW_DIFF
     if a == "OPEN_IDE":
         target = str(
             (args or {}).get("name")
@@ -3935,7 +3788,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                 overall_ok = False
             results.append(r)
 
-        # what each step did, not only how many ran
         _step_msgs = []
         for r in results:
             _t = str(r.get("response") or r.get("content") or r.get("error") or "").strip()
@@ -3954,7 +3806,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         }
 
 
-    # LIST_VOICES: the voices installed and those to download.
     if a == "LIST_VOICES":
         try:
             from eli.perception.tts_router import list_voices, get_active_voice
@@ -3984,7 +3835,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         except Exception as e:
             return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
-    # DOWNLOAD_VOICE: the voice asked for, fetched (md5 checked, through netguard) and made the one in use.
     if a == "DOWNLOAD_VOICE":
         try:
             q = (args.get("query") or args.get("voice") or args.get("text")
@@ -3995,7 +3845,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             r = resolve_voice_query(q)
             vid = r.get("voice") or ""
             if vid.startswith("char:"):
-                # A character preset is a chain of effects: nothing to fetch, only switch.
                 set_active_voice(vid)
                 try:
                     from eli.perception import voice_fx
@@ -4032,7 +3881,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         except Exception as e:
             return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
-    # SET_VOICE: switch to an installed voice (persona tone is SET_COMMUNICATION_STYLE); offers a download when missing.
     if a == "SET_VOICE":
         try:
             q = (args.get("query") or args.get("voice") or args.get("text")
@@ -4042,7 +3890,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             installed = set(list_voices() or [])
             r = resolve_voice_query(q)
             vid = r.get("voice") or ""
-            # char: and natural: voices are always selectable.
             if vid and vid not in installed and not vid.startswith(("char:", "natural:")):
                 alt = next((m for m in r.get("matches", []) if m in installed), "")
                 if alt:
@@ -4062,7 +3909,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         except Exception as e:
             return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
-    # CREATE_VOICE clones from a recording (clone:<name>); DESIGN_VOICE builds one from a base (char:<name>).
     if a == "DESIGN_VOICE":
         try:
             from eli.perception import voice_fx, tts_router
@@ -4108,7 +3954,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             src = (args.get("file") or args.get("path") or args.get("audio")
                    or args.get("source") or "").strip()
             if not src:
-                # The UI path must match the real GUI (tests/test_create_voice_ui_path.py pins it).
                 msg = ("To make a voice, give me an audio file of it — a .wav, .mp3 or .mp4 "
                        "(a short, clean ~6–20s clip works best). You can also drop the clip "
                        "straight into the app: Settings ▸ Runtime ▸ \"VOICE / TTS\", where it "
@@ -4140,7 +3985,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         except Exception as e:
             return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
-    # SET_TONE: pin a named tone from the emotion palette ("be comedic", "talk street").
     if a == "SET_TONE":
         try:
             q = (args.get("tone") or args.get("style") or args.get("query")
@@ -4157,7 +4001,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         except Exception as e:
             return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
-    # CLEAR_TONE: back to emotion-adaptive expression.
     if a == "CLEAR_TONE":
         try:
             from eli.cognition import tone_adaptor
@@ -4167,7 +4010,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         except Exception as e:
             return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
-    # Last stop before "unsupported": an installed plugin's action, checked late so a plugin never shadows a built-in.
     try:
         from eli.plugins.manager import get_manager
         _plugin_result = get_manager().dispatch(a, args)
@@ -4179,9 +4021,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
     return {"ok": False, "action": a, "error": f"Unsupported executor action: {a}", "content": f"Unsupported executor action: {a}", "response": f"Unsupported executor action: {a}"}
 
 
-# Action dispatch hooks
-
-# Answered by the pre-dispatch below (grounded_remediation) and declared here (effectors/registry.py).
 from eli.execution.effectors.registry import declare as _declare_action
 _declare_action("CHECK_TARGET_STATUS", direct=True)
 _declare_action("PREPARE_REMEDIATION", direct=True, offered=False)
@@ -4198,7 +4037,6 @@ def _action_pre_dispatch(
     a = str(action or "").upper().strip()
     args = args or {}
 
-    # the control evidence
     if a in {"SELF_UPDATE", "EXPLAIN_LAST_RESPONSE"}:
         try:
             from eli.runtime.control_contracts import build_control_evidence
@@ -4208,7 +4046,6 @@ def _action_pre_dispatch(
             return {"ok": False, "action": a, "error": repr(_e),
                     "content": _msg, "response": _msg}
 
-    # OPEN_APP and OPEN_IDE, checked first through grounded_remediation
     if a in {"OPEN_APP", "OPEN_IDE"}:
         try:
             from eli.runtime import grounded_remediation as _gr
@@ -4222,7 +4059,6 @@ def _action_pre_dispatch(
             if not _diag.get("ok", False):
                 return _gr.as_executor_result(_gr.offer_for_result(_diag), ok=False)
             if a == "OPEN_IDE":
-                # Rewrite OPEN_IDE -> OPEN_APP and call _execute_impl directly, so pre-dispatch is not re-entered.
                 _open_args = dict(args)
                 _open_args["name"] = _app
                 _merged = dict(_open_args)
@@ -4234,7 +4070,6 @@ def _action_pre_dispatch(
                     return _gr.as_executor_result(_offer, ok=False)
                 return _result
 
-    # CHECK_TARGET_STATUS and the pending repair (EXPLAIN_LAST_FAILURE is effectors/introspection.py's)
     if a in {"CHECK_TARGET_STATUS",
              "PREPARE_REMEDIATION", "CONFIRM_PENDING_REMEDIATION",
              "CANCEL_PENDING_REMEDIATION"}:
@@ -4258,7 +4093,6 @@ _INDEXED_AFTER = frozenset((
 _DOCUMENT_PATH_KEYS = ("path", "file", "output", "output_path", "saved_to", "pdf_path")
 
 
-# Remediation's own confirm and cancel actions end as they should and are nothing to learn from.
 _REMEDIATION_ACTIONS = frozenset(("CONFIRM_PENDING_REMEDIATION", "CANCEL_PENDING_REMEDIATION"))
 
 
@@ -4329,7 +4163,6 @@ def _action_post_dispatch(
     """
     try:
         from eli.runtime.evidence_ledger import execution_outcome, record_event as _eli_record_event
-        # Whose turn ran it, so a period log on a shared install shows each user their own.
         try:
             from eli.kernel import request_context as _rc_who
             _who = str(_rc_who.user_id_var.get() or "")
@@ -4359,7 +4192,6 @@ def _action_post_dispatch(
         )
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    # A document ELI just read or wrote is kept whole in the document index.
     if str(action or "").upper() in _INDEXED_AFTER and bool((result or {}).get("ok", True)):
         try:
             from eli.kernel import request_context as _rc_doc
@@ -4370,7 +4202,6 @@ def _action_post_dispatch(
                 note_document(_doc, user_id=_uid, source=str(action).upper())
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-    # An action that asked something keeps the request open (`awaiting`, `choices`), so the reply completes it.
     if isinstance(result, dict) and (result.get("awaiting") or result.get("choices")):
         try:
             from eli.runtime.pending_proposal import set_pending_proposal
@@ -4379,19 +4210,16 @@ def _action_post_dispatch(
                                  question=_asked[0].strip() if _asked else "")
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-    # The turn's audit row names what really ran; a listing says so (`listed`, `follow_up`).
     try:
         from eli.kernel import request_context as _rc_exec
         _turn = _rc_exec.turn_facts_var.get()
         if _turn is not None:
             _turn.setdefault("executed_actions", []).append(str(action or "").upper())
-            # What each run said, so a claim about the state it left is held to the result's words.
             from eli.runtime.evidence_ledger import execution_outcome as _outcome_of
             _res = result if isinstance(result, dict) else {}
             _turn.setdefault("action_results", []).append({
                 "action": str(action or "").upper(), "ok": _outcome_of(result) == "ok" and bool(_res.get("ok")),
                 "said": str(_res.get("response") or _res.get("content") or _res.get("error") or "")})
-            # What the run resolved its target to, kept with the last command so "list it" means that place.
             if _outcome_of(result) == "ok":
                 from eli.execution.route_contracts import TARGET_ARGS as _TARGETS
                 _resolved = {k: _res[k] for k in _TARGETS if isinstance(_res.get(k), str) and _res[k].strip()}
@@ -4403,14 +4231,12 @@ def _action_post_dispatch(
                                    "follow_up": dict(result["follow_up"])}
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    # ELI's world feels its tools (world_event_bus, queued); talking is not a tool.
     if isinstance(result, dict) and result.get("ok") is True and str(action or "").upper() != "CHAT":
         from eli.world.shown import what_came_of
         from eli.world.world_event_bus import fire_tool_result_event
         fire_tool_result_event(str(action), True, said=what_came_of(str(action), dict(args or {}), result))
 
     _remediation_actions = _REMEDIATION_ACTIONS
-    # Answers that are expected, not bugs, kept out of the self-improvement failure groups.
     _SI_NOISE_ERRORS = frozenset((
         "empty_query",
         "empty",
@@ -4418,17 +4244,12 @@ def _action_post_dispatch(
         "unsupported",
         "unsupported_action",
         "no_query",
-        # the forms the executor's actions write (mixed case, with spaces)
         "no query",
         "no query provided",
-        # the security filter doing its job, not a bug
         "security_blocked",
     ))
     try:
-        # grounded_remediation's exit 20 is an ending, not a failure.
         if isinstance(result, dict) and not bool(result.get("ok", True)):
-            # Remediation actions are not logged as failures, nor a command that ended with a status of its own, nor one put
-            # to the owner first.
             if str(action or "").upper() in _remediation_actions or result.get("ran") or result.get("needs_input"):
                 return result
 
@@ -4441,15 +4262,12 @@ def _action_post_dispatch(
                 or "executor failure"
             ).strip()
 
-            # the answers that are known not to be bugs
             err_token = str(raw_error or "").strip().lower()
             if err_token in _SI_NOISE_ERRORS:
-                # Not logged as a failure; the result still goes to the caller.
                 return result
 
             from eli.world.world_event_bus import fire_tool_result_event
             fire_tool_result_event(str(action), False, detail=err_text)
-            # Failures live in one store (agent.sqlite3), keyed by the action and its argument names, never values.
             _record_key = (f"{str(action or '').upper()} ("
                            + ", ".join(sorted(str(k) for k in (args or {}) if not str(k).startswith("_"))) + ")")
             try:
@@ -4466,7 +4284,6 @@ def _action_post_dispatch(
     except Exception:
         log.debug("failure not recorded", exc_info=True)
 
-    # What ELI has learned of such failures (runtime/action_outcomes): a proven alternative, or what has worked.
     advice_words = ""
     if (isinstance(result, dict) and not bool(result.get("ok", True)) and str(action or "").upper() not in _remediation_actions
             and not result.get("of_steps")):
@@ -4494,7 +4311,6 @@ def _action_post_dispatch(
                          subject=str(_advice.get("subject") or ""), request_id=_rid,
                          ref=f"action:{_rid}:{str(action or '').upper()}", user_id=str(_rc_t.user_id_var.get() or ""))
                 if _attempt:
-                    # what was tried is settled by what came of it; advice given is settled by the next turn
                     from eli.cognition.thoughts import settle as _settle_thought
                     _settle_thought(f"action:{_rid}:{str(action or '').upper()}", "done" if _worked else "wrong",
                                     how=f"{_ao.plain(_attempt['action'])} {'worked' if _worked else 'failed too'}")
@@ -4514,7 +4330,6 @@ def _action_post_dispatch(
         except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
             log.debug("learned alternatives skipped", exc_info=True)
 
-    # A result that asks the user something is the whole reply.
     if isinstance(result, dict) and (result.get("asks_user") or result.get("needs_input") or result.get("awaiting")):
         advice_words = ""
 
@@ -4544,7 +4359,6 @@ def _action_post_dispatch(
 
 def execute(action: str, args: Optional[Dict[str, Any]] = None, **kwargs) -> Dict[str, Any]:
 
-    # the dict form, execute({"action": "X", "args": {...}})
     if isinstance(action, dict):
         args = action.get("args", args) or args
         action = action.get("action", "")
@@ -4556,11 +4370,9 @@ def execute(action: str, args: Optional[Dict[str, Any]] = None, **kwargs) -> Dic
 
     token = _PRE_AUTHORIZED.set(a)
     try:
-        # Pre-dispatch overrides; the outermost execute checks, records and post-dispatches every run once.
         _override = _action_pre_dispatch(action, args, **kwargs)
         if _override is not None:
             return _override
-        # An action is its effector's alone, reached through _execute_impl's registry lookup.
         merged: Dict[str, Any] = {}
         if isinstance(args, dict):
             merged.update(args)
@@ -4571,7 +4383,6 @@ def execute(action: str, args: Optional[Dict[str, Any]] = None, **kwargs) -> Dic
     finally:
         _PRE_AUTHORIZED.reset(token)
     __eli_ret = _normalize_result(res)
-    # LIST_CAPABILITIES' content and response hold the table, where the pipeline reads it
     try:
         if isinstance(__eli_ret, dict) and __eli_ret.get('action') == 'LIST_CAPABILITIES':
             caps = __eli_ret.get('capabilities')
@@ -4585,7 +4396,6 @@ def execute(action: str, args: Optional[Dict[str, Any]] = None, **kwargs) -> Dic
     return __eli_ret
 
 
-# the older name
 try:
     execute_action = execute
 except Exception:
@@ -4647,7 +4457,6 @@ class Executor:
         return execute(action, args or {})
 
 
-# What REFRESH_USER_INFO, PERSONA_REFRESH and USER_INFO_REPORT do; their effectors call these.
 def _eli_refresh_user_info(force=False, reason="manual"):
     from eli.cognition.user_info_builder import refresh_user_info
     out = refresh_user_info(force=bool(force), reason=str(reason or "manual"))
@@ -4708,11 +4517,10 @@ def _eli_user_info_report(force=False, reason="query"):
     }
 
 
-# Media: the router routes it, and eli.execution.media_runtime runs it.
 try:
     from eli.execution.media_runtime import install_media_executor as _install_media_executor
     execute_action = _install_media_executor(execute_action)
-    execute = execute_action  # late wrappers delegate to `execute`, not `execute_action`
+    execute = execute_action
 except Exception as _media_runtime_error:
     log.debug(f"[MEDIA_RUNTIME] failed to install media executor wrapper: {_media_runtime_error}")
 
@@ -4756,15 +4564,12 @@ except NameError:
         call_args = args if isinstance(args, dict) else {}
 
         if action_name in {"CREATE_DOCUMENT", "CREATE_DOC", "WRITE_DOCUMENT"}:
-            # with its text given, the document is saved as written (the one writer of documents); without, drafted
             from eli.execution.effectors.document_creation import save_written_document, written_text
             if written_text(call_args):
                 return save_written_document("DOC_GENERATE", call_args)
 
         result = _ELI_SCHEMA_CONTRACT_ORIGINAL_EXECUTE(action, args, *pargs, **kwargs)
         return _eli_schema_normalise_failure(action_name, result)
-
-# Direct voice rules, using commands found through PATH and platform APIs.
 
 try:
     _ELI_VOICE_CONTRACT_ORIG_EXECUTE
@@ -4851,7 +4656,6 @@ except NameError:
         }
 
     def _eli_voice_contract_set_volume(percent):
-        # The one volume path (system_helpers.volume_fallback): ends the listening hold, reads the level back.
         from eli.execution.effectors.system_helpers import volume_fallback
         return volume_fallback("set", level=max(0, min(100, int(percent))))
 
@@ -4931,13 +4735,11 @@ except NameError:
         if action_name in {"OPEN_APP", "LAUNCH_APP", "OPEN_APPLICATION"}:
             from eli.system.portable_app_control import open_app
             _r = open_app(data.get("name") or data.get("target") or data.get("app") or "")
-            # Only a success short-circuits; failures fall through so grounded_remediation can offer the install.
             if isinstance(_r, dict) and _r.get("ok"):
                 return _r
             return None
 
         if action_name in {"CLOSE_APP", "QUIT_APP", "EXIT_APP", "CLOSE_APPLICATION"}:
-            # A site is a browser tab: closed as a tab, never by closing the browser.
             if data.get("tab") and (data.get("site") or data.get("name")):
                 from eli.system.portable_app_control import close_tab
                 return close_tab(str(data.get("site") or data.get("name")))
@@ -4946,7 +4748,6 @@ except NameError:
                 data.get("name") or data.get("target") or data.get("app") or "",
                 force=bool(data.get("force", False)),
             )
-            # `handled`: close_app reached the app and has the answer.
             if isinstance(_r, dict) and (_r.get("ok") or _r.get("handled")):
                 return _r
             return None
@@ -5000,7 +4801,6 @@ except Exception:
     log.debug("suppressed exception", exc_info=True)
 
 
-# Chain to the prior wrapper after the TILE_WINDOWS override.
 _ELI_SECOND_ORIG_EXECUTE = globals().get("execute")
 _ELI_SECOND_ORIG_EXECUTE_ACTION = globals().get("execute_action")
 
@@ -5036,7 +4836,6 @@ except Exception:
     log.debug("suppressed exception", exc_info=True)
 
 
-# Late in the file, so this execute wrapper wins over the previous ones.
 _ELI_PM_ORIG_EXECUTE = globals().get("execute")
 _ELI_PM_ORIG_EXECUTE_ACTION = globals().get("execute_action")
 
@@ -5112,7 +4911,6 @@ except Exception:
     log.debug("suppressed exception", exc_info=True)
 
 
-# The safety check on generated scripts
 try:
     from eli.runtime.generated_script_guard import install as _eli_install_generated_script_guard
     _eli_install_generated_script_guard(globals())
@@ -5120,7 +4918,6 @@ try:
 except Exception as _eli_gen_guard_err:
     log.debug(f"[EXECUTOR] generated-script guard install failed: {_eli_gen_guard_err}")
 
-# A question about a name is answered with the name only, no preferences or projects.
 try:
     def _eli_identity_only_name():
         try:
@@ -5128,7 +4925,6 @@ try:
             name = str(get_user_name("") or "").strip()
             if name:
                 return name
-            # Only the active user's own confirmed name answers "who am I"; answering never stores one.
             return ""
         except Exception:
             return ""
@@ -5168,7 +4964,6 @@ try:
             lines.append("I am not dumping preferences here because this is an identity/presence question, not a profile-summary request.")
             return "\n".join(lines)
 
-        # identity_only
         if name:
             lines.append(f"Confirmed active-user identity: {name}")
         else:
@@ -5178,12 +4973,10 @@ try:
         lines.append("Profile preferences are intentionally excluded from this identity-only answer.")
         return "\n".join(lines)
 
-    # mw_identity_only in the middleware table calls _eli_identity_only_response().
     pass
 except Exception as _eli_identity_only_err:
     log.debug(f"[EXECUTOR] identity-only helpers failed: {_eli_identity_only_err}")
 
-# PERSONAL_MEMORY_SUMMARY by mode (inventory_only, preferences_detail, full_profile).
 try:
     def _eli_profile_scope_active_user_id():
         try:
@@ -5413,12 +5206,10 @@ try:
 
         return cleaned
 
-    # mw_profile_scope in the middleware table calls these.
     pass
 except Exception as _eli_profile_scope_exec_err:
     log.debug(f"[EXECUTOR] profile memory scope contract failed: {_eli_profile_scope_exec_err}")
 
-# EXPLAIN_MEMORY_RUNTIME is architecture/runtime evidence only, with no identity or profile facts.
 try:
     def _eli_memory_runtime_count_distinct_sessions(report):
         try:
@@ -5486,7 +5277,6 @@ try:
         if not isinstance(report, dict):
             return out
 
-        # No identity or profile guesses in the memory runtime's metadata.
         for key in (
             "name_guess",
             "identity_hits",
@@ -5514,7 +5304,6 @@ try:
                 out["content"] = text
                 out["response"] = text
 
-        # The text shown, cleaned.
         text = str(out.get("content") or out.get("response") or "")
         bad_fragments = (
             "strong enough name signal",
@@ -5544,13 +5333,11 @@ try:
         return out
 
 
-    # mw_memory_runtime_sanitizer in the middleware table calls _eli_sanitize_memory_runtime_output().
     pass
 
 except Exception as _eli_memory_runtime_sanitizer_err:
     log.debug(f"[EXECUTOR] memory-runtime report sanitizer failed: {_eli_memory_runtime_sanitizer_err}")
 
-# Memory counts, as evidence only; cognition words them.
 try:
     def _eli_memory_count_is_requested(args):
         import re
@@ -5689,12 +5476,10 @@ try:
             },
         }
 
-    # mw_memory_count in the middleware table calls _eli_memory_count_evidence().
     pass
 except Exception as _err:
     log.debug(f"[EXECUTOR] memory-count compact evidence provider failed: {_err}")
 
-# What memory processed lately (MEMORY_STATUS, memory_scope=recent_processing), short, from SQLite.
 try:
     import json as _eli_recent_mem_json
     import re as _eli_recent_mem_re
@@ -5764,7 +5549,6 @@ try:
         if not txt:
             return ""
 
-        # no raw JSON
         if txt.startswith("{") and txt.endswith("}"):
             try:
                 obj = _eli_recent_mem_json.loads(txt)
@@ -5993,13 +5777,11 @@ try:
         lines.append("Grounding rule: if a detail is not listed above, ELI must not claim it was recently processing it.")
         return "\n".join(lines).rstrip()
 
-    # mw_recent_memory_processing in the middleware table calls these.
     pass
 
 except Exception as _eli_recent_memory_exec_err:
     log.debug(f"[EXECUTOR] recent-memory-processing provider install failed: {_eli_recent_memory_exec_err}")
 
-# Second pass: out go runtime echoes, the current prompt, model-not-ready lines and old answers.
 try:
     def _eli_recent_mem_v2_bad_runtime_text(text: object, question: object = "") -> bool:
         low = str(text or "").strip().lower()
@@ -6008,7 +5790,6 @@ try:
         if not low:
             return True
 
-        # Current prompt echoes are not memory-processing evidence.
         if qlow and low == qlow:
             return True
         if qlow and qlow[:80] and qlow[:80] in low:
@@ -6054,7 +5835,6 @@ try:
                 good_rows.append(row)
             cleaned[key] = good_rows[:5]
 
-        # Runtime events are operational traces: kept in the report only if clean, never shown as memory.
         cleaned["runtime_events"] = cleaned.get("runtime_events", [])[:2]
         report["recent"] = cleaned
 
@@ -6087,11 +5867,10 @@ try:
         replay = list(recent.get("learning_replay") or [])
 
         def _fmt_ev_ts(v):
-            # The stored epoch as a readable local time.
             try:
                 import datetime as _dt
                 f = float(v)
-                if f > 1e11:   # stored in milliseconds by mistake
+                if f > 1e11:
                     f /= 1000.0
                 return _dt.datetime.fromtimestamp(f).strftime("%Y-%m-%d %H:%M")
             except Exception:
@@ -6130,13 +5909,11 @@ try:
         )
         return "\n".join(lines).rstrip()
 
-    # mw_recent_memory_processing in the middleware table calls these.
     pass
 
 except Exception as _eli_recent_mem_v2_exec_err:
     log.debug(f"[EXECUTOR] recent-memory-processing cleanup v2 install failed: {_eli_recent_mem_v2_exec_err}")
 
-# What was updated and checked lately ("what updates have you done lately?").
 try:
     import subprocess as _eli_self_subprocess
     from pathlib import Path as _eli_self_Path
@@ -6221,7 +5998,6 @@ try:
     def _eli_self_build_recent_updates_report(question=""):
         root = _eli_self_project_root()
 
-        # A packaged run's project_root may hold a stale .git: trusted only in a dev checkout of this version.
         _installed_ver = _eli_self_installed_version()
         _trust_git = True
         try:
@@ -6271,7 +6047,6 @@ try:
             branch = {"ok": False, "stdout": "", "stderr": "", "returncode": -1}
             tags = {"ok": False, "stdout": "", "stderr": "", "returncode": -1}
 
-        # The snapshot where the loader writes it (get_paths().artifacts_dir).
         runtime_snapshot = {}
         try:
             runtime_snapshot = _eli_self_read_json(
@@ -6281,7 +6056,6 @@ try:
         if not runtime_snapshot:
             runtime_snapshot = _eli_self_read_json(root / "artifacts" / "runtime_snapshot.json")
 
-        # The one this install regenerated, else the one the build shipped (capability_updater).
         try:
             from eli.tools.registry.capability_updater import current_manifest_path as _cur_manifest
             manifest = _eli_self_read_json(_cur_manifest())
@@ -6325,7 +6099,6 @@ try:
                 "tags": _eli_self_split_lines(tags.get("stdout"), 20),
                 "head_ok": bool(head.get("ok")),
                 "status_ok": bool(status.get("ok")),
-                # A shipped build has no repository: a failed `git status` is not "clean".
                 "available": bool(head.get("ok") or status.get("ok")),
             },
             "capabilities": {
@@ -6421,7 +6194,6 @@ try:
         else:
             content = audit_content
 
-        # The grounding rule is an instruction to the model: kept in the report's policy, never in content.
         report["policy"]["grounding_rule"] = (
             "If an update/check is not listed in this report, ELI must not claim it happened."
         )
@@ -6436,12 +6208,10 @@ try:
             "response": content,
         }
 
-    # mw_self_report_recent_updates in the middleware table calls the builder.
     pass
 except Exception as _eli_self_report_recent_exec_error:
     log.debug(f"[EXECUTOR][WARN] self-report recent-updates provider failed: {_eli_self_report_recent_exec_error}")
 
-# GUI_RUNTIME_AUDIT always has something to show.
 try:
     _ELI_GUI_RUNTIME_AUDIT_VISIBLE_PREV = _gui_runtime_audit_report
 
@@ -6503,7 +6273,6 @@ try:
         if not isinstance(result, dict):
             return result
 
-        # already right
         if str(result.get("content") or result.get("response") or "").strip():
             return result
 
@@ -6535,7 +6304,6 @@ try:
 except Exception as _eli_gui_audit_visible_contract_err:
     log.debug(f"[EXECUTOR] GUI_RUNTIME_AUDIT visible result contract failed: {_eli_gui_audit_visible_contract_err}")
 
-# execute_action is the final execute too.
 try:
     if callable(globals().get("execute")):
         execute_action = execute
@@ -6543,10 +6311,7 @@ try:
 except Exception as _eli_executor_final_alias_sync_err:
     log.debug(f"[EXECUTOR] final execute_action alias sync failed: {_eli_executor_final_alias_sync_err}")
 
-# RUNTIME_STATUS metadata is the mw_runtime_status_metadata middleware's (the table below).
 
-
-# Several PDFs at once (the mw_multipdf middleware)
 try:
     if not globals().get("_ELI_PHASE11_MULTIPDF_HELPERS_INSTALLED"):
         _ELI_PHASE11_MULTIPDF_HELPERS_INSTALLED = True
@@ -6617,12 +6382,10 @@ try:
 except Exception as _eli_phase11_multipdf_executor_err:
     log.debug(f"[EXECUTOR] Phase 11 multi-PDF helpers failed: {_eli_phase11_multipdf_executor_err}")
 
-# The middleware table: the execute wrappers as one chain, in order.
 try:
     if not globals().get("_ELI_EXECUTOR_CANONICAL_MIDDLEWARE_TABLE_V1"):
         _ELI_EXECUTOR_CANONICAL_MIDDLEWARE_TABLE_V1 = True
 
-        # The outermost execute so far is the base (the PM wrapper).
         _ELI_EXECUTOR_CANONICAL_BASE = globals().get("execute")
 
         def _eli_exec_ctx_from_call(action, args, pargs, kwargs):
@@ -6987,7 +6750,6 @@ try:
 except Exception:
     log.debug("[EXECUTOR] effector modules failed to load", exc_info=True)
 
-# The capabilities, registered on import
 try:
     from eli.tools.registry.capability_registry import register as _cap_register
     for _a in SUPPORTED_ACTIONS:
@@ -6996,7 +6758,6 @@ except Exception:
     log.debug("suppressed exception", exc_info=True)
 
 
-# The one place a run is finished (_finish_run): every layer below returns to the outermost execute.
 _ELI_RUNS_UNDER_WAY: "contextvars.ContextVar[frozenset]" = contextvars.ContextVar(
     "eli_executor_runs_under_way", default=frozenset())
 
@@ -7024,7 +6785,6 @@ def _eli_install_recording(inner):
         under_way = _ELI_RUNS_UNDER_WAY.get()
         if key in under_way:
             return inner(action, args, *pargs, **kwargs)
-        # lever proven_first (eli/runtime/lessons.py): an alternative proven for this thing runs first.
         try:
             from eli.runtime.action_outcomes import first_choice
             first = first_choice(name, merged)

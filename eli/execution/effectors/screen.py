@@ -36,7 +36,6 @@ def _capture_failure(result) -> tuple:
 def _h_ambient_vision(a, args):
     _av_enabled = args.get("enabled")
     if _av_enabled is None:
-        # Infer from the phrasing if not explicit.
         _av_txt = str(args.get("text") or args.get("message") or "").lower()
         _av_enabled = not any(w in _av_txt for w in
                               ("stop", "off", "disable", "don't", "dont", "quit", "cease"))
@@ -78,7 +77,6 @@ def _h_screen_read_analyze(a, args):
                 depth = str(load_settings().get("screen_analysis_depth", "standard") or "standard")
             except Exception:
                 depth = "standard"
-        # 1. Take screenshot
         from eli.perception.os_controller import take_screenshot
         ss_result = take_screenshot(region=str(args.get("area") or args.get("region") or "full"), keep=False)
         ss_path = ss_result.get("path") or ss_result.get("file") or ""
@@ -134,12 +132,10 @@ def _h_screen_locate(a, args):
             else:
                 msg = f"Found '{query}' at ({first.get('cx')}, {first.get('cy')})."
         else:
-            # the locator's own account says why: the screenshot failed, or the words are only in ELI's own chat
             msg = str(result.get("content") or "").strip() or f"Could not find '{query}' on the screen."
             ok = False
         payload = dict(result)
         if click and not matches and args.get("or_player"):
-            # "click play" with no player named and no play control on the screen: the player's own control
             from eli.execution.effectors.media import TRANSPORT
             if query.lower() in TRANSPORT:
                 told = _execute_impl("MEDIA_CONTROL", {"command": query.lower()})

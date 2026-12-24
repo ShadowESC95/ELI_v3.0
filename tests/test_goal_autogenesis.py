@@ -11,7 +11,6 @@ import pytest
 
 def _fresh(monkeypatch, tmp_path):
     monkeypatch.setenv("ELI_GOAL_STORE", str(tmp_path / "goals.json"))
-    # Reimport so the store path picks up the env each time.
     import eli.planning.goal_store as gs
     importlib.reload(gs)
     import eli.planning.goal_autogenesis as ga
@@ -28,13 +27,12 @@ def test_autogenesis_creates_governed_goals_from_signals(monkeypatch, tmp_path):
     patterns = [
         {"type": "recurring_error", "error": "LoRA build_job failed", "count": 30},
         {"type": "recurring_error", "error": "index rebuild timed out", "count": 6},
-        {"type": "time_habit", "error": "x"},                              # not error → filtered
-        {"type": "frequent_behavior", "behavior": "OPEN_NEWS", "count": 90},  # the habit offer's
+        {"type": "time_habit", "error": "x"},
+        {"type": "frequent_behavior", "behavior": "OPEN_NEWS", "count": 90},
     ]
     created = ga.propose_goals_from_signals(patterns)
     goals = gs.load_goals()
     assert len(created) == len(goals) == 1, "one suggestion of a kind at a time"
-    # All governed (proposal_only) — never silent execution.
     assert all(g.autonomy_mode == "proposal_only" for g in goals)
     assert all(ga.AUTO_TAG in g.tags for g in goals)
     assert "LoRA build_job failed" in goals[0].objective, "the strongest signal first"
@@ -60,7 +58,7 @@ def test_autogenesis_is_idempotent(monkeypatch, tmp_path):
     first = ga.propose_goals_from_signals(_errors("LoRA build_job failed"))
     second = ga.propose_goals_from_signals(_errors("LoRA build_job failed"))
     assert len(first) == 1
-    assert len(second) == 0          # same signal must not spawn a duplicate goal
+    assert len(second) == 0
     assert len(gs.load_goals()) == 1
 
 
@@ -70,7 +68,7 @@ def test_a_finding_about_its_own_code_is_a_goal_that_a_yes_carries_out(monkeypat
     (gid,) = ga.propose_goals_from_signals(improvements=[
         {"file": "r.py", "path": "/eli/r.py", "type": "long_function", "function": "tiny", "lines": 120, "suggestion": "split tiny"},
         {"file": "engine.py", "path": "/eli/kernel/engine.py", "type": "long_function", "function": "process", "lines": 450, "suggestion": "split process"},
-        {"file": "x.py", "path": "/eli/x.py", "type": "todos", "count": 900},                 # noise → out
+        {"file": "x.py", "path": "/eli/x.py", "type": "todos", "count": 900},
     ])
     (goal,) = gs.load_goals()
     assert "self_improve" in goal.tags and goal.autonomy_mode == "proposal_only"
@@ -107,7 +105,7 @@ def test_a_goal_whose_signal_has_gone_is_retired_and_frees_its_place(monkeypatch
     new = _errors("new failure", count=40)
     assert ga.propose_goals_from_signals(new) == [], "the old signal is still within its cadence"
     import time as _time
-    later = _time.time() + 7201                            # past the failure goals' own cadence
+    later = _time.time() + 7201
     monkeypatch.setattr(_time, "time", lambda: later)
     (created,) = ga.propose_goals_from_signals(new)
     by_id = {g.goal_id: g for g in gs.load_goals()}

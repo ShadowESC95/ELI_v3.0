@@ -24,7 +24,6 @@ def test_safe_class_allowed():
 
 
 def test_autonomy_cannot_run_shell():
-    # The guardrail: the autonomy controller may only observe / write memory.
     ok, reason = ae.can_emitter_propose("autonomy_controller", "shell-exec")
     assert ok is False and "may not" in reason
 
@@ -69,8 +68,6 @@ def test_an_unclassified_action_waits_for_the_user_even_under_full_control(monke
         assert yes.approval_state == "approved" and "unclassified" in yes.policy_reason
 
 
-# ── the authority gate: one decision for every caller, recorded ──
-
 def test_a_caller_eli_does_not_know_is_refused_and_a_failing_rule_refuses():
     from eli.runtime import authority_gate as gate
     with gate.acting_for("stranger"):
@@ -82,7 +79,7 @@ def test_goal_work_follows_the_class_policy_and_the_users_yes(monkeypatch):
     from eli.runtime import authority_gate as gate
     monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
     with gate.acting_for(gate.GOAL, "g1"):
-        assert gate.check("DATE")["allowed"] is True                      # it only reads
+        assert gate.check("DATE")["allowed"] is True
         waiting = gate.check("RUN_CMD")
     assert waiting["allowed"] is False and waiting["needs_confirmation"] is True
     with gate.acting_for(gate.GOAL, "g1", confirmed=True):

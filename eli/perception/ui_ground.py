@@ -24,7 +24,6 @@ log = get_logger(__name__)
 
 _PRECISION_BACKENDS = frozenset({"none", "local_gguf", "auto", "phi_ground", "os_atlas", "uground"})
 _AGENT_BACKENDS = frozenset({"none", "local_gguf", "auto", "ui_tars_2", "ui_tars"})
-# Legacy names map to local GGUF discovery.
 _ALIASES = {
     "phi_ground": "local_gguf",
     "os_atlas": "local_gguf",

@@ -27,8 +27,6 @@ _NAMES_OWN_WORK = re.compile(
     re.I)
 
 
-# ELI's own databases. Asked to pull its own records, it wrote a script that searched the home folder for "the four
-# stores by name" and read the blank templates kept beside them: where they are is one read of its paths.
 _ABOUT_OWN_STORES = re.compile(
     r"\b(?:databases?|dbs?|sqlite\w*|(?:user|agent|memory|data|your|my|own|the|these|those)\s+stores?)\b", re.I)
 
@@ -82,7 +80,6 @@ def live_facts(text: Any) -> str:
         except Exception as e:
             log.debug("media read skipped", exc_info=True)
             out.append(f"The media session on this machine could not be read just now ({e}).")
-    # Asked about its own speed, model, hardware or load: the loader's report and the model file's own facts.
     from eli.cognition.self_claims import asks_about_own_runtime
     if asks_about_own_runtime(said):
         try:

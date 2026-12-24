@@ -84,7 +84,6 @@ def as_of(text: Any, ts: Any, now: Optional[float] = None) -> str:
                           (r"recently", f"shortly before {on}")):
         text = re.sub(rf"\b{pattern}\b", said, text, flags=re.I)
 
-    # "two weeks ago" in a fact recorded on 16 Oct means around 02 Oct, not two weeks before it is read.
     def _ago(m):
         count = _COUNT_WORDS.get(m.group(1).lower()) or int(m.group(1))
         when = t - count * _UNIT_DAYS[m.group(2).lower()] * 86400
@@ -112,12 +111,8 @@ def row_time(row: Any) -> Optional[float]:
     return next((v for v in (_ts(row.get(k)) for k in ("event_ts", "ts", "timestamp")) if v), None)
 
 
-# The person's lines in every prompt are "User", ELI's are "ELI". The person's were "You" in the recent conversation,
-# and the system prompt calls the model "you" (You are ELI): a small model read "You: my name is ..." as said of
-# itself and took the person's name for its own. "User:" also stops a reply that writes on as the person
-# (model_output_tokens.LABEL_STOP_TOKENS); "You:" stopped none.
 PERSON = "User"
-ASKED = f"\n\n{PERSON}: "      # what comes before the message to answer, after the recent conversation
+ASKED = f"\n\n{PERSON}: "
 
 
 def latest_user_message(prompt: str) -> str:
@@ -215,7 +210,6 @@ def time_facts(text: str, now: Optional[float] = None) -> str:
             + f". It is now {n.strftime('%H:%M')}.")
 
 
-# A conversation ends when nothing is said for this long, or when its turns are this old.
 _CONVERSATION_GAP_S = 3 * 3600
 _CONVERSATION_MAX_AGE_S = 12 * 3600
 
@@ -236,7 +230,7 @@ def this_conversation(turns: Any, now: Optional[float] = None) -> list:
     for t in reversed(rows):
         ts = row_time(t)
         if not ts:
-            out.append(t)       # undated: nothing to judge it by
+            out.append(t)
             continue
         if n - ts > _CONVERSATION_MAX_AGE_S or newer - ts > _CONVERSATION_GAP_S:
             break

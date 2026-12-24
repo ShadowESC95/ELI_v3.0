@@ -26,7 +26,6 @@ from functools import lru_cache
 
 log = logging.getLogger(__name__)
 
-# v3's own folder name, packaged or installed; other ELI products keep their own folders.
 _APP_NAME = "ELI_v3"
 
 
@@ -40,8 +39,6 @@ def test_mode() -> bool:
     """Whether this process runs as a test: ELI_TEST_MODE, the one switch (the suite's conftest sets it)."""
     return bool(_env_truthy("ELI_TEST_MODE"))
 
-
-# ── Frozen app detection (PyInstaller / cx_Freeze) ──
 
 def is_frozen() -> bool:
     """True if running as a frozen (PyInstaller/cx_Freeze) bundle."""
@@ -88,8 +85,6 @@ def _frozen_base() -> Path:
     return Path(sys.executable).parent
 
 
-# ── Source tree detection ──
-
 def _find_project_root() -> Path | None:
     """Walk up from this file to find the project root (contains pyproject.toml)."""
     p = Path(__file__).resolve().parent
@@ -109,8 +104,6 @@ def _is_eli_root(path: Path) -> bool:
         return False
 
 
-# The folders a source tree keeps its state in, each with the variable that moves it: what of an ELI
-# install a path set for another one points into.
 INSTALL_STATE_FOLDERS = (
     ("ELI_DATA_DIR", "artifacts"),
     ("ELI_CONFIG_DIR", "config"),
@@ -189,8 +182,6 @@ def resolve_runtime_path(value: str | os.PathLike, *, base: Path | None = None) 
 
 
 
-# ── Dev-mode detection ──
-
 def _is_dev_mode() -> bool:
     """True if running from a source tree (not installed or frozen).
 
@@ -204,7 +195,6 @@ def _is_dev_mode() -> bool:
         forced = _env_truthy("ELI_FORCE_DEV_MODE")
     if forced is not None:
         return forced
-    # An explicit ELI_PROJECT_ROOT (set by bin/elix) is honoured first.
     explicit_root = os.environ.get("ELI_PROJECT_ROOT")
     if explicit_root:
         p = resolve_runtime_path(explicit_root, base=Path.cwd()) if not Path(explicit_root).expanduser().is_absolute() else Path(explicit_root).expanduser().resolve()
@@ -213,17 +203,13 @@ def _is_dev_mode() -> bool:
     root = _find_project_root()
     if root is None:
         return False
-    # Release installers also ship pyproject.toml: only a real checkout (.git) is dev mode.
     if not (root / ".git").exists():
-        # Portable redistributables have no .git but keep artifacts/models beside the tree.
         if (root / "install.sh").is_file() and (root / "RUN_ELI.sh").is_file():
             return True
         return False
-    # Modern source layout: project_root/eli/cognition and project_root/eli/gui
     eli_pkg = root / "eli"
     if eli_pkg.is_dir() and (eli_pkg / "cognition").is_dir() and (eli_pkg / "gui").is_dir():
         return True
-    # Legacy flat layout: project_root/brain and project_root/gui
     if (root / "brain").is_dir() and (root / "gui").is_dir():
         return True
     return False
@@ -274,8 +260,6 @@ def adopt_legacy_file(own: Path, legacy: str) -> Path:
     return own
 
 
-# ── Platform-aware directories ──
-
 def _user_dir(env: str, name: str) -> Path:
     """`env` when set, else <project_root>/<name> in dev mode, else <v3 root>/<name>."""
     override = os.environ.get(env)
@@ -318,8 +302,6 @@ def cache_dir() -> Path:
     """
     return _user_dir("ELI_CACHE_DIR", "cache")
 
-
-# ── Derived directories ──
 
 def db_dir() -> Path:
     """SQLite database directory: always data_dir() / 'db'."""
@@ -397,8 +379,6 @@ def license_dir() -> Path:
         return resolve_runtime_path(override)
     return config_dir() / "licensing"
 
-# ── Database paths ──
-
 def user_db_path() -> Path:
     """Primary user database (conversations, memories): ELI_USER_DB, else ELI_MEMORY_DB (the legacy
     launcher form), else the dev-mode / per-user root."""
@@ -469,8 +449,6 @@ def knowledge_graph_db_path() -> Path:
     return memory_db_path()
 
 
-# ── Persona paths ──
-
 def persona_path() -> Path:
     """Canonical base persona file."""
     return project_root() / "eli" / "cognition" / "persona.txt"
@@ -496,8 +474,6 @@ def notebook_dir() -> Path:
     return data_dir() / "notebook"
 
 
-# ── Ensure directories exist ──
-
 def ensure_dirs():
     """Create all required directories if they don't exist. Returns PATHS."""
     dirs = [
@@ -511,8 +487,6 @@ def ensure_dirs():
         d.mkdir(parents=True, exist_ok=True)
     return PATHS
 
-
-# ── Backward compatibility aliases ──
 
 def get_user_db_path() -> Path:
     """Backward compat alias."""
@@ -606,7 +580,6 @@ def _runtime_overlay_active(root: Path) -> bool:
             if str(entry).rstrip("/") == root_s.rstrip("/"):
                 return True
     # Patches write under source_root/eli/ even when eli was first imported from the
-    # bundle; post-apply reload picks up the user copy. Writable tree = overlay-capable.
     eli_pkg = resolved / "eli"
     return eli_pkg.is_dir() and os.access(eli_pkg, os.W_OK)
 
@@ -701,8 +674,6 @@ def get_gguf_model_path() -> str | None:
     return None
 
 
-# ── Startup info ──
-
 def path_info() -> dict:
     """Return a dict of all resolved paths for diagnostics."""
     return {
@@ -723,8 +694,6 @@ def path_info() -> dict:
 
 
 
-
-# Backward compatibility: these exports are used by many modules.
 
 class EliPaths:
     """Legacy path object — provides attribute access to all paths."""
@@ -785,14 +754,12 @@ class EliPaths:
 
 ensure_install_env()
 
-# Singleton instances used by 30+ modules
 PATHS = EliPaths()
 
 def get_paths() -> EliPaths:
     """Return the global PATHS singleton."""
     return PATHS
 
-# The code's own folder; where data is kept is asked of data_dir() / user_db_path() when used.
 PROJECT_ROOT = project_root()
 
 def resolve_db_paths():
@@ -833,7 +800,7 @@ def resolve_user_repo_path(raw_path: str | os.PathLike | None) -> Path:
     except ValueError:
         return expanded.resolve(strict=False)
     if legacy_root.is_dir() and legacy_root.resolve() != project_root:
-        return expanded.resolve(strict=False)          # the user's own ~/eli
+        return expanded.resolve(strict=False)
     in_project = (project_root / rel).resolve(strict=False)
     in_package = (project_root / "eli" / rel).resolve(strict=False)
     if rel.parts and not in_project.exists() and in_package.exists():

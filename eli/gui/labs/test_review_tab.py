@@ -13,11 +13,11 @@ class _TestReviewTab(QWidget):
 
     def __init__(self, eli_callback=None, chat_callback=None, parent=None):
         super().__init__(parent)
-        self._eli = eli_callback          # synchronous ask → returns text (in-panel)
-        self._chat = chat_callback        # submit to the MAIN chat panel (streams there)
-        self._workers = []        # keep QThread refs alive
+        self._eli = eli_callback
+        self._chat = chat_callback
+        self._workers = []
         self._last = None
-        self._fail_modules = []   # row index → {node, module, message, findings}
+        self._fail_modules = []
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel("Run the suite → pass/fail summary, a table of failing tests, and "
                              "click-to-fix. Prior report backed up + errors file written."))
@@ -29,7 +29,6 @@ class _TestReviewTab(QWidget):
         self._quick_btn.clicked.connect(lambda: self._start("tests/claims/test_structural_claims.py"))
         row.addWidget(self._quick_btn)
 
-        # The eval board (behaviour regressions), run in-process: the rubric is graded by ELI's own loaded model (a subprocess would load a second copy).
         self._eval_btn = QPushButton("🎯 Eval board")
         self._eval_btn.setToolTip("Router + executor behaviour cases. Instant, no model needed.")
         self._eval_btn.clicked.connect(lambda: self._start_eval("router"))
@@ -43,14 +42,12 @@ class _TestReviewTab(QWidget):
         row.addStretch(1)
         lay.addLayout(row)
 
-        # Coloured pass/fail summary bar.
         self._summary = QLabel("No run yet.")
         self._summary.setWordWrap(True)
         self._summary.setStyleSheet("padding:5px;font-weight:bold;border-radius:4px;"
                                     "background:#111b2b;color:#dbeafe;")
         lay.addWidget(self._summary)
 
-        # Split: failing-test table | detail + Fix button.
         split = QSplitter(Qt.Orientation.Horizontal if hasattr(Qt, "Orientation") else Qt.Horizontal)
         self._table = QTableWidget(0, 2)
         self._table.setHorizontalHeaderLabels(["Failing test", "Finding"])
@@ -73,7 +70,6 @@ class _TestReviewTab(QWidget):
         split.addWidget(right); split.setSizes([430, 450])
         lay.addWidget(split, 1)
 
-        # ELI natural-language summary + result-driven option buttons.
         self._eli_summary = QLabel(""); self._eli_summary.setWordWrap(True)
         self._eli_summary.setStyleSheet("padding:4px;color:#dbeafe;")
         lay.addWidget(self._eli_summary)
@@ -124,7 +120,6 @@ class _TestReviewTab(QWidget):
 
     @staticmethod
     def _module_of(node: str) -> str:
-        # tests/foo/test_bar.py::test_x  →  tests/foo/test_bar.py
         return str(node or "").split("::", 1)[0]
 
     def _on_run_done(self, res):
@@ -138,7 +133,6 @@ class _TestReviewTab(QWidget):
         self._last = res
         t = res.get("totals", {})
         if int(t.get("total", 0) or 0) <= 0:
-            # No test reported a result: the run itself did not happen, and that is a failed run.
             said = [ln for ln in str(res.get("stdout") or "").splitlines() if ln.strip()]
             self._summary.setStyleSheet("padding:5px;font-weight:bold;border-radius:4px;"
                                         "background:#ff5d73;color:#0a1019;")
@@ -157,7 +151,6 @@ class _TestReviewTab(QWidget):
             f"{t.get('errored',0)} errored · {t.get('xfailed',0)} known-gap of {t.get('total',0)}"
             + ("   ✅ all green" if failed == 0 else "   ❌ needs attention"))
 
-        # Map failing module → code-examiner findings.
         fa = res.get("fix_analysis") or {}
         find_by_mod = {p.get("module"): (p.get("findings") or []) for p in fa.get("proposals", [])}
 
@@ -176,7 +169,6 @@ class _TestReviewTab(QWidget):
         if not fails:
             self._detail.setPlainText("No failing tests. 🎉")
 
-        # Result-driven option buttons + backups note.
         self._clear_options()
         for opt in res.get("options", []):
             b = QPushButton(opt.get("label", opt.get("id", "option")))
@@ -211,7 +203,6 @@ class _TestReviewTab(QWidget):
         if idx is None or idx < 0 or idx >= len(self._fail_modules):
             return
         d = self._fail_modules[idx]
-        # Hand the failing module to ELI's coding agent (examine → propose → fix).
         self._send(f"examine {d['module']} for errors and fix the bug behind the failing "
                    f"test {d['node']}")
 
@@ -244,5 +235,3 @@ class _TestReviewTab(QWidget):
         if callable(self._eli):
             _start_bg(self._workers, lambda: (self._eli(cmd) or ""), self._on_summary)
 
-
-# ── Top-level Labs tab ──

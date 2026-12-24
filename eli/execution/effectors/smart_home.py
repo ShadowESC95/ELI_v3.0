@@ -14,7 +14,6 @@ def _h_smart_home(a, args):
         srv = get_server()
         device = (args.get("device") or args.get("name") or "").strip()
         raw = (args.get("command") or args.get("action") or args.get("state") or "").strip().lower()
-        # Bluetooth verbs, handled before the on/off mapping ("on" is inside "connect").
         _btc = raw.replace(" ", "_").replace("-", "_")
         if args.get("bt") or _btc in ("connect", "disconnect", "pair", "trust", "use_for_audio"):
             if _btc in ("use_for_audio", "audio", "route_audio") and device:
@@ -22,14 +21,12 @@ def _h_smart_home(a, args):
                 _ar = route_audio_by_name(device)
                 if _ar.get("ok"):
                     _label = _ar.get("display_name") or _ar.get("alias") or device
-                    # Say "now playing" only when a live stream actually moved.
                     if _ar.get("streams_moved"):
                         _say = f"Audio is now playing through {_label}."
                     else:
                         _say = f"{_label} is set as the output — audio will play through it."
                     return {"ok": True, "action": a, "content": _say, "response": _say}
                 if _ar.get("cannot_switch"):
-                    # the output is there and this OS lets no app make it the default: said, with where to
                     _e = str(_ar["error"])
                     return {"ok": False, "action": a, "error": _e, "content": _e, "response": _e}
             from eli.runtime.device_server import bluetooth_control_by_name
@@ -67,7 +64,6 @@ def _h_smart_home(a, args):
                 return {"ok": True, "action": a, "content": msg, "response": msg}
             err = res.get("error") or "control failed"
             return {"ok": False, "action": a, "error": err, "content": err, "response": err}
-        # Not a device — maybe a room name ("turn off the kitchen").
         room_names = {r["room"].lower(): r["room"] for r in srv.rooms()}
         if dl in room_names:
             res = srv.control_room(room_names[dl], cmd)
@@ -76,7 +72,6 @@ def _h_smart_home(a, args):
                 return {"ok": True, "action": a, "content": msg, "response": msg}
             err = res.get("error") or "no controllable devices"
             return {"ok": False, "action": a, "error": err, "content": err, "response": err}
-        # Not a device or room — maybe a scene ("activate movie mode" / "movie mode").
         scene_names = {s["name"].lower(): s["name"] for s in srv.list_scenes()}
         scene_key = next((k for k in scene_names if k in dl or dl in k), None)
         if scene_key:

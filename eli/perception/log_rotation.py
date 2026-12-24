@@ -23,8 +23,6 @@ from pathlib import Path
 from typing import Optional
 
 
-# ── Config ──
-
 def _max_bytes() -> int:
     mb = int(os.environ.get("ELI_CONVLOG_MAX_MB", "50"))
     return mb * 1024 * 1024
@@ -34,10 +32,7 @@ def _retain_days() -> int:
     return int(os.environ.get("ELI_CONVLOG_RETAIN_DAYS", "30"))
 
 
-# ── Path helpers ──
-
 def _conversations_dir() -> Optional[Path]:
-    # One source for the conversation-log folder, so writers and learning/dataset_builder agree: data_dir()/conversations.
     try:
         from eli.core.paths import conversations_dir
         d = conversations_dir()
@@ -70,8 +65,6 @@ def _today_path() -> Optional[Path]:
     return d / fn
 
 
-# ── Core write function ──
-
 def convlog_append(role: str, text: str, meta: Optional[dict] = None) -> None:
     """
     Append a conversation turn to today's JSONL log.
@@ -98,7 +91,7 @@ def convlog_append(role: str, text: str, meta: Optional[dict] = None) -> None:
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     except Exception:
-        pass  # Never crash ELI on logging failure
+        pass
 
 
 def _rotate_current(path: Path) -> None:
@@ -106,14 +99,12 @@ def _rotate_current(path: Path) -> None:
     try:
         now = datetime.now(tz=timezone.utc)
         suffix = now.strftime("%H%M%S")
-        stem = path.stem  # e.g. "20260311"
+        stem = path.stem
         rotated = path.parent / f"{stem}_{suffix}.jsonl"
         path.rename(rotated)
     except Exception:
         pass
 
-
-# ── Archival (call at startup) ──
 
 def convlog_rotate_old(dry_run: bool = False) -> dict:
     """
@@ -140,7 +131,6 @@ def convlog_rotate_old(dry_run: bool = False) -> dict:
         if f.name.startswith("archive"):
             continue
 
-        # Parse date from filename (YYYYMMDD or YYYYMMDD_HHMMSS)
         date_part = f.stem[:8]
         try:
             file_date = datetime.strptime(date_part, "%Y%m%d").replace(tzinfo=timezone.utc)
@@ -152,7 +142,6 @@ def convlog_rotate_old(dry_run: bool = False) -> dict:
         if age_days == 0:
             continue
 
-        # Compress if older than retain_days
         if age_days > retain:
             gz_path = archive / (f.name + ".gz")
             if not dry_run:
@@ -166,7 +155,6 @@ def convlog_rotate_old(dry_run: bool = False) -> dict:
             else:
                 deleted.append(str(f))
 
-        # Compress if within retain window but uncompressed
         elif age_days >= 1:
             gz_path = archive / (f.name + ".gz")
             if not gz_path.exists() and not dry_run:

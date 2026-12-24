@@ -21,7 +21,7 @@ class _Ctx:
         self.llm.memory = []
 
     def kv_cache_seq_rm(self, seq, p0, p1):
-        if self.llm.running_state:          # a hybrid model's state cannot be cut back
+        if self.llm.running_state:
             return False
         del self.llm.memory[p0:]
         return True
@@ -93,7 +93,7 @@ def test_the_second_pass_reads_only_its_own_message():
     how, full = _ready(llm, SYSTEM, "Think through the request step by step.")
     assert how == "saved"
     fixed_tokens = llm.n_tokens
-    llm.eval(llm.tokenize(full.encode())[fixed_tokens:])          # pass 1 goes on past the fixed part
+    llm.eval(llm.tokenize(full.encode())[fixed_tokens:])
     llm.read.clear()
     how, _ = _ready(llm, SYSTEM, "Using your reasoning, write the answer.")
     assert how == "restored" and llm.read == [], "nothing of the fixed part is read again"
@@ -121,7 +121,7 @@ def test_the_states_keep_within_their_share_of_free_memory(monkeypatch):
 
 def test_the_states_keep_within_two_contexts_worth_of_state():
     llm = _Llm()
-    llm.n_ctx = lambda: 200          # a context of 200 tokens: states up to 400 tokens' worth in all
+    llm.n_ctx = lambda: 200
     for word in ("ELA", "ELB", "ELC", "ELD"):
         _ready(llm, SYSTEM.replace("ELI", word), "a")
     assert sum(len(e["state"][0]) for e in gi._SAVED_STATES.values()) <= 400 and len(gi._SAVED_STATES) < 4
@@ -137,7 +137,7 @@ def test_background_work_uses_a_saved_state_but_never_adds_one():
 def test_an_attention_cache_holding_the_fixed_part_is_cut_back_not_read_again():
     llm = _Llm(running_state=False)
     _, full = _ready(llm, SYSTEM, "a", create=False)
-    llm.eval(llm.tokenize(full.encode()))           # the whole of a previous prompt is in the cache
+    llm.eval(llm.tokenize(full.encode()))
     llm.read.clear()
     assert _ready(llm, SYSTEM, "b")[0] == "saved" and llm.read == []
 
@@ -203,11 +203,6 @@ def test_a_stopped_call_does_not_read_the_fixed_part_at_all(monkeypatch):
         gi.clear_cancel_generation()
 
 
-# ── from one turn to the next ──────────────────────────────────────────────────────────────────────
-# The system prompt changes every turn (the rules chosen for the message, the evidence), so the state
-# at its end is never given back to the next turn. ELI's 12,000-token turns shared their first ~45%
-# (the persona and the standing rules) with the turn before, and a hybrid model reused 24 tokens.
-
 STABLE = "You are ELI. " + "A standing rule. " * 30
 
 
@@ -221,7 +216,7 @@ def _turn(llm, rules, said):
 def test_the_next_turn_reads_only_what_follows_the_part_every_turn_shares():
     llm = _Llm()
     _, first = _turn(llm, "OPINION MODE.", "what do you think of it?")
-    _, second = _turn(llm, "GROUNDING RULE.", "where is the file?")         # here the shared start is kept
+    _, second = _turn(llm, "GROUNDING RULE.", "where is the file?")
     shared = gi._common_start(llm.tokenize(first.encode()), llm.tokenize(second.encode()))
     assert shared > len(STABLE), "what every turn shares: the template's start, the persona, the standing rules"
     llm.read.clear()
@@ -243,7 +238,7 @@ def test_background_work_is_not_a_turn_to_part_from():
 def test_a_call_in_between_does_not_lose_the_turns_shared_start():
     llm = _Llm()
     _turn(llm, "OPINION MODE.", "what do you think of it?")
-    _ready(llm, "The intent resolver. " * 10, "sort my downloads")           # the resolver, between turns
+    _ready(llm, "The intent resolver. " * 10, "sort my downloads")
     _turn(llm, "GROUNDING RULE.", "where is the file?")
     llm.read.clear()
     _ready(llm, STABLE + "DEPTH RULE. Evidence for this turn.", "explain it fully")

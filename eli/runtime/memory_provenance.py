@@ -94,7 +94,6 @@ def verification_filter_sql(
         return "", ()
     col_set = {str(c).lower() for c in cols}
     if "verification_status" not in col_set:
-        # Pre-migration DB: fall back to tag-based exclusion for auto_extract.
         prefix = alias or ""
         return (
             f" AND LOWER(COALESCE({prefix}tags, '')) NOT LIKE '%auto_extracted%' ",
@@ -114,7 +113,6 @@ def hit_is_grounding_eligible(hit: Dict[str, Any]) -> bool:
         return False
     tags = _tag_set(hit.get("tags"))
     if "auto_extracted" in tags and status == VERIFIED:
-        # Legacy row before migration — treat as hypothesis.
         return False
     return True
 

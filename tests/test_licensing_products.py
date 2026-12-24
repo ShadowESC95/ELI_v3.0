@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from eli.licensing.activation import _OVERRIDES as _SWITCHES  # the licensing switches: only tests set them
+from eli.licensing.activation import _OVERRIDES as _SWITCHES
 
 from eli.bundles import Bundle, entitled
 from eli.licensing import products
@@ -60,7 +60,6 @@ def keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(data_dir))
     monkeypatch.setitem(_SWITCHES, "ELI_LICENSE_PUBLIC_KEY", str(pub))
     monkeypatch.setenv("ELI_LICENSE_SIGNING_KEY", str(priv))
-    # Retail behaviour: activation is required, as in a shipped build.
     monkeypatch.setenv("ELI_REQUIRE_LICENSE", "1")
     for name in ("ELI_RETAIL_BUILD", "ELI_LICENSE_KEY"):
         monkeypatch.delenv(name, raising=False)
@@ -105,8 +104,6 @@ def _body(key: str) -> dict:
     return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
 
 
-# ── key format ─────────────────────────────────────────────────────────────────
-
 def test_an_eli_v3_key_keeps_the_format_every_v3_build_reads(keys):
     key = _key(keys)
     assert _body(key)["version"] == LICENSE_VERSION
@@ -124,8 +121,6 @@ def test_a_key_issued_before_products_existed_is_an_eli_v3_key(keys):
 
 
 def test_a_bundle_key_uses_a_format_older_builds_refuse(keys):
-    # Builds from before products ignore the product field, so a bundle key in the
-    # old format would open ELI v3 for someone who bought only the bundle.
     assert _body(_key(keys, "legal"))["version"] == PRODUCT_LICENSE_VERSION
 
 
@@ -148,8 +143,6 @@ def test_a_key_for_an_unknown_product_is_neither_issued_nor_accepted(keys):
     with pytest.raises(ValueError, match="does not know"):
         parse_license_key(foreign)
 
-
-# ── one key per product ──────────────────────────────────────────────────────────
 
 def test_each_product_is_activated_apart(keys):
     activate_license_key(_key(keys, "eli"))
@@ -194,8 +187,6 @@ def test_another_publishers_bundle_needs_no_key_of_ours(keys):
     assert ok and "publisher" in why
 
 
-# ── major version lines ─────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("version,line", [
     ("0.6.1", 1), ("1.0.0", 1), ("v2.3", 2), ("10.1", 10), ("", None), ("dev", None),
 ])
@@ -214,11 +205,9 @@ def test_a_bundle_key_covers_its_major_line_only(keys):
 def test_eli_v3_refuses_a_key_for_an_earlier_major_version(keys):
     with pytest.raises(ValueError, match="ELI v2"):
         activate_license_key(_key(keys, "eli", major=2))
-    activate_license_key(_key(keys, "eli", major=4))  # a v4 buyer may run v3
+    activate_license_key(_key(keys, "eli", major=4))
     assert validate_activation().active
 
-
-# ── the signed key decides, not the file ──────────────────────────────────────────
 
 def _edit_state(which: str, /, **changes) -> None:
     path = activation_state_path(which)
@@ -281,8 +270,6 @@ def test_status_lists_the_bundles_this_machine_holds(keys):
     assert "vr" not in payload["products"]
 
 
-# ── bundled sales: an ELI v3 key that includes bundles ──────────────────────────
-
 LEGAL = Bundle(id="legal", title="ELI Legal", launch="a:b", version="0.6.1")
 VR = Bundle(id="vr", title="ELI VR", launch="a:b", version="0.9.2")
 
@@ -309,7 +296,7 @@ def test_a_bundles_own_key_and_an_inclusion_both_work(keys):
 
 def test_inclusions_are_read_from_the_signed_key_not_the_file(keys):
     activate_license_key(_key(keys, "eli"))
-    _edit_state("eli", includes={"legal": 1})          # not a field the key grants
+    _edit_state("eli", includes={"legal": 1})
     assert entitled(LEGAL)[0] is False
 
 
@@ -323,7 +310,6 @@ def test_only_a_v3_key_includes_and_only_official_bundles(keys):
         _key(keys, "legal", includes={"vr": 1})
     with pytest.raises(ValueError, match="is not a bundle"):
         _key(keys, "eli", includes={"Not a bundle!": 1})
-    # A bundle released after this build is allowed: the key still opens everything else.
     assert parse_license_key(_key(keys, "eli", includes={"nonesuch": 1})).includes == {"nonesuch": 1}
     forged = _hand_signed(keys, {
         "version": 2, "license_id": "x", "tier": "pro", "seats": 1, "product": "legal",

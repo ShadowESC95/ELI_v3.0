@@ -11,7 +11,6 @@ from typing import Any, Dict, List, Optional
 def jobs_dir() -> Path:
     """The queue's folder (its database and each job's output), where the data folder is when a job is
     submitted or run: a constant fixed it at import."""
-    # Canonical artifacts dir; the package-adjacent default is read-only in frozen builds.
     try:
         from eli.core.paths import data_dir
         return Path(data_dir()) / "jobs"

@@ -33,20 +33,17 @@ from eli.execution.router_enhanced import route
 
 
 @pytest.mark.parametrize("said", [
-    # turns shaped like the transcript's
     "okay i am done poking at your settings. how are you feeling?",
     "I am the one asking how you are feeling..",
     "nice to see your persona, and memory for my gardening notes, "
     "good to see! so you are feeling, fine?",
     "it is nice to see your persona, and memory for my gardening notes, "
     "good to see! so you are feeling, fine?",
-    # the phrasing family the guard was missing
     "how are you feeling",
     "are you feeling ok",
     "are you feeling alright?",
     "you doing alright?",
-    "how do you feel",          # this one always worked — it must keep working
-    # persona/identity mentioned, not asked about
+    "how do you feel",
     pytest.param("love your persona mate", marks=pytest.mark.xfail(
         strict=True, reason="router audio.mute reads 'mate' as a mute (found with the contract's removal)")),
     "your persona is class",

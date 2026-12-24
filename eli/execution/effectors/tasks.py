@@ -62,7 +62,6 @@ def _h_cancel_task(a, args):
     jid = _resolve_job_id(args)
 
     if jid is None:
-        # No id given — try to identify it by time or kind before giving up.
         text = _text_of(args)
         at = None
         try:
@@ -132,7 +131,6 @@ def _h_reschedule_task(a, args):
 
 
 def _h_resume_task(a, args):
-    # Real goal_store lookup, not a chat-routed guess — always states staleness.
     try:
         topic = str((args or {}).get("topic") or (args or {}).get("query") or "").strip()
         if not topic:

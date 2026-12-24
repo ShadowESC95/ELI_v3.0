@@ -27,7 +27,6 @@ def fetch(repo_id: str = "segmind/SSD-1B", target: str | Path | None = None) -> 
         from huggingface_hub import snapshot_download
     except Exception as exc:  # pragma: no cover - dependency guard
         raise RuntimeError("huggingface_hub is required to fetch models") from exc
-    # Skip the heavy fp32 duplicates; the backend loads fp16 safetensors.
     snapshot_download(
         repo_id=repo_id,
         local_dir=str(dest),

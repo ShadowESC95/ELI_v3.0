@@ -13,7 +13,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Problem class → recommended user phrase → internal action
 _REPAIR_ROUTES: Tuple[Tuple[str, str, str], ...] = (
     (
         "recurring_runtime_failure",

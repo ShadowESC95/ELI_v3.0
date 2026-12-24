@@ -38,7 +38,6 @@ def _clean_env(monkeypatch, gpu_offload_runtime):
         monkeypatch.delenv(var, raising=False)
 
 
-# ── the operator's batch is a target, not a ceiling ──────────────────────────
 def test_target_batch_is_honoured_when_the_heuristic_would_go_lower(monkeypatch):
     """Partial offload interpolates well below 512; an explicit target must win."""
     monkeypatch.setenv("ELI_TARGET_BATCH", "512")
@@ -69,7 +68,6 @@ def test_the_batch_overwrite_no_longer_discards_the_target():
     assert "if _env_target_batch > 0:" in code, "the target is not the first branch"
 
 
-# ── the installer runs off x86 ───────────────────────────────────────────────
 def _install_sh_flag_fn() -> str:
     """Executable lines of the flag helper — comments describe the old bug by name."""
     src = (REPO / "install.sh").read_text(encoding="utf-8")
@@ -84,13 +82,10 @@ def test_install_sh_does_not_hand_arm_an_x86_march():
     assert "aarch64|arm64)" in fn, "no 64-bit ARM branch"
     assert "armv8-a" in fn, "ARM gets no baseline ISA"
     assert "Darwin" in fn, "Apple clang rejects -march for arm64; no Darwin branch"
-    # Every -march= must sit inside a case branch that named its architecture:
-    # the x86 spelling must never be reachable as the catch-all again.
     x86_branch = fn.split("x86_64|amd64)", 1)[1].split(";;", 1)[0]
     assert x86_branch.count("-march=x86-64") == 6, "x86 baselines moved out of their branch"
     outside = fn.replace(x86_branch, "")
     assert "-march=x86-64" not in outside, "an x86 flag is reachable from a non-x86 branch"
-    # The wildcard branch must compile anywhere: no ISA flag at all.
     wildcard = fn.split("ppc64le|riscv64|s390x|*)", 1)[1].split(";;", 1)[0]
     assert "-march=" not in wildcard, "unknown architectures still get an ISA flag"
     assert "GGML_NATIVE=OFF" in wildcard
@@ -104,7 +99,6 @@ def test_arm_never_receives_an_x86_flag(monkeypatch, machine, expect_absent):
     assert expect_absent not in lcc.safe_source_cmake_flags()
 
 
-# ── Windows parity ───────────────────────────────────────────────────────────
 def test_windows_installer_measures_runtime_init():
     """install.sh proves llama_backend_init(); install.ps1 must too."""
     ps1 = (REPO / "install.ps1").read_text(encoding="utf-8")
@@ -117,7 +111,6 @@ def test_windows_installer_warns_on_low_ram():
     assert "ramGb" in ps1 and "-le 8" in ps1, "no low-RAM guidance on Windows"
 
 
-# ── frozen builds fail loudly, not silently ──────────────────────────────────
 def test_frozen_entry_proves_the_cpu_before_loading_the_gui():
     entry = (REPO / "packaging/pyinstaller/eli_entry.py").read_text(encoding="utf-8")
     body = entry.split("def _verify_cpu_runtime", 1)[1].split("\ndef ", 1)[0]

@@ -26,7 +26,7 @@ import sys
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
-try:  # logging is best-effort; never let it break resolution
+try:
     from eli.utils.log import get_logger  # type: ignore
 
     log = get_logger(__name__)
@@ -56,7 +56,6 @@ class CaptureChoice:
 
 
 _CACHED: Optional[CaptureChoice] = None
-# The mic choice the cached result was resolved for: the variables that pick a capture device.
 _CHOICE_VARS = ("ELI_MIC_DEVICE_INDEX", "ELI_MIC_PULSE_SOURCE", "ELI_MIC_AUTORESOLVE", "PULSE_SOURCE")
 _CACHED_FOR: Optional[Tuple[str, ...]] = None
 
@@ -132,7 +131,6 @@ def live_device_index(choice: "CaptureChoice") -> Optional[int]:
         with _quiet_alsa():
             p = pyaudio.PyAudio()
             count = p.get_device_count()
-            # Exact name match on an input-capable device wins.
             for i in range(count):
                 try:
                     info = p.get_device_info_by_index(i)
@@ -140,15 +138,13 @@ def live_device_index(choice: "CaptureChoice") -> Optional[int]:
                     continue
                 if info.get("maxInputChannels", 0) > 0 and str(info.get("name") or "") == name:
                     return i
-            # Name is gone (device unplugged / different audio stack): only trust the
-            # stored index if it is still in range AND still an input device.
             if idx is not None and 0 <= idx < count:
                 try:
                     if p.get_device_info_by_index(idx).get("maxInputChannels", 0) > 0:
                         return idx
                 except Exception:
                     log.debug("mic_resolver: device info read failed", exc_info=True)
-            return None  # let the caller use the OS default rather than a wrong device
+            return None
     except Exception:
         return idx
     finally:
@@ -177,7 +173,6 @@ def _max_candidates() -> int:
         return 16
 
 
-# ── PortAudio enumeration (in-process: enumeration is safe; opening is not) ──
 def _pulse_device_index(devices: Optional[List[Tuple[int, str]]] = None) -> Optional[int]:
     """Index of the PortAudio 'pulse' device (PipeWire/PulseAudio route)."""
     if devices is None:
@@ -224,7 +219,6 @@ def _enumerate_input_devices() -> Tuple[Optional[int], List[Tuple[int, str]]]:
     return default_idx, devices
 
 
-# ── PulseAudio/PipeWire source enumeration (subprocess, isolated) ──
 def _pactl(*args: str, timeout: float = 2.0) -> Optional[str]:
     try:
         r = subprocess.run(
@@ -275,7 +269,6 @@ def _pulse_sources() -> Tuple[List[str], Optional[str]]:
     return names, default
 
 
-# ── Probe a single candidate in an isolated subprocess ──
 def _probe(device_index: Optional[int], pulse_source: Optional[str], timeout: float) -> bool:
     """True if the candidate delivers audio frames within ``timeout`` seconds.
 
@@ -291,7 +284,7 @@ def _probe(device_index: Optional[int], pulse_source: Optional[str], timeout: fl
         pulse_source or "-",
     ]
     env = dict(os.environ)
-    env.pop("ELI_MIC_DEVICE_INDEX", None)  # don't recurse into override logic
+    env.pop("ELI_MIC_DEVICE_INDEX", None)
     try:
         r = subprocess.run(
             cmd,
@@ -307,7 +300,6 @@ def _probe(device_index: Optional[int], pulse_source: Optional[str], timeout: fl
         return False
 
 
-# What the speakers play, looped back as an input: never a microphone.
 _LOOPBACK = (".monitor", "monitor of", "stereo mix", "loopback", "what u hear", "wave out mix")
 
 
@@ -330,7 +322,6 @@ def _rank_capture_name(name: str) -> tuple:
         return (9, n)
     if any(v in low for v in ("webcam", "camera", "facetime hd camera", "c920", "c922")):
         return (8, n)
-    # Gaming headsets often expose a stereo "Game" endpoint with no mic.
     if "game" in low and "chat" not in low and "mic" not in low:
         return (7, n)
     if "usb" in low:
@@ -409,7 +400,6 @@ def resolve_capture(force: bool = False) -> CaptureChoice:
     explicit = os.environ.get("ELI_MIC_DEVICE_INDEX")
     cands = None
     if explicit is None and _autoresolve_enabled():
-        # The devices offered are part of the choice: a headset connected since is the system's input now.
         cands = _candidates()[:_max_candidates()]
         choice_now += tuple(c[2] for c in cands)
     if _CACHED is not None and not force and _CACHED_FOR == choice_now:
@@ -433,7 +423,6 @@ def resolve_capture(force: bool = False) -> CaptureChoice:
             explicit_pulse,
         )
 
-    # 1) Explicit PortAudio index — honoured verbatim, no probing.
     if explicit is not None:
         try:
             idx = int(explicit)
@@ -447,18 +436,15 @@ def resolve_capture(force: bool = False) -> CaptureChoice:
         except (TypeError, ValueError):
             log.debug("mic_resolver: invalid ELI_MIC_DEVICE_INDEX=%r, ignoring", explicit, exc_info=True)
 
-    # 2) Auto-resolve disabled — use OS default.
     if not _autoresolve_enabled():
         _CACHED = CaptureChoice(None, None, "autoresolve disabled (ELI_MIC_AUTORESOLVE=0)")
         return _CACHED
 
-    # 3) Probe candidates until one delivers audio.
     timeout = _probe_timeout()
-    if cands is None:   # the index given was no number
+    if cands is None:
         cands = _candidates()[:_max_candidates()]
     for device_index, pulse_source, label, device_name in cands:
         if _probe(device_index, pulse_source, timeout):
-            # The NAME came from the same enumeration as the index (_candidates): no re-lookup here.
             _CACHED = CaptureChoice(device_index, pulse_source, f"probed live: {label}",
                                     device_name=device_name)
             log.info(
@@ -470,7 +456,6 @@ def resolve_capture(force: bool = False) -> CaptureChoice:
             )
             return _CACHED
 
-    # 4) Nothing probed live: the OS default (the STT calibration watchdog prevents a hang; diagnostics flag the dead mic).
     _CACHED = CaptureChoice(None, None, "no live capture device found; using OS default")
     log.warning(
         "[MIC] No input device delivered audio during probing. Falling back to the OS "
@@ -492,7 +477,6 @@ def diagnostics() -> dict:
     }
 
 
-# ── Subprocess probe entrypoint ──
 def _run_probe(device_arg: str, source_arg: str) -> int:
     """Open the target, read ~1s of audio, print LIVE on success. Exit 0 = live."""
     if source_arg and source_arg != "-":
@@ -515,7 +499,6 @@ def _run_probe(device_arg: str, source_arg: str) -> int:
 
     min_rms = int(os.environ.get("ELI_MIC_PROBE_MIN_RMS", "50"))
 
-    # Under _quiet_alsa() like every other PyAudio construction (the verdict is on stdout); construction is inside the try, as it can raise.
     p = None
     try:
         with _quiet_alsa():
@@ -539,7 +522,7 @@ def _run_probe(device_arg: str, source_arg: str) -> int:
                 frames_per_buffer=1024,
             )
             frames = b""
-            for _ in range(16):  # ~1s
+            for _ in range(16):
                 frames += st.read(1024, exception_on_overflow=False)
             st.close()
         rms = audioop.rms(frames, 2) if frames else 0
@@ -562,5 +545,4 @@ def _run_probe(device_arg: str, source_arg: str) -> int:
 if __name__ == "__main__":
     if len(sys.argv) >= 4 and sys.argv[1] == "--probe":
         sys.exit(_run_probe(sys.argv[2], sys.argv[3]))
-    # Manual run: print the resolved choice.
     print(resolve_capture(force=True))

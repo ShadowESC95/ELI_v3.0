@@ -14,7 +14,6 @@ def test_registry_integrity():
         assert t.key.startswith("cog."), t.key
         assert t.minimum <= t.default <= t.maximum, t.key
         assert t.help and t.label and t.group
-    # groups() preserves all entries
     assert sum(len(v) for v in T.groups().values()) == len(T.TUNABLES)
 
 
@@ -26,9 +25,9 @@ def test_get_default_when_unset():
 def test_set_and_clamp_roundtrip():
     assert T.set_tunable("cog.rerank_top_k", 33)
     assert T.get_tunable("cog.rerank_top_k") == 33
-    T.set_tunable("cog.rerank_top_k", 99999)          # over max
+    T.set_tunable("cog.rerank_top_k", 99999)
     assert T.get_tunable("cog.rerank_top_k") == 160
-    T.set_tunable("cog.rerank_top_k", -5)             # under min
+    T.set_tunable("cog.rerank_top_k", -5)
     assert T.get_tunable("cog.rerank_top_k") == 1
     T.reset_defaults()
     assert T.get_tunable("cog.rerank_top_k") == 24
@@ -59,7 +58,7 @@ class _FM:
 def test_memory_agent_honours_live_tunable(val):
     from eli.cognition.agent_bus import BusMemoryAgent
     from eli.memory.retrieval import invalidate_turn_cache
-    invalidate_turn_cache()   # the per-turn cache would replay the previous parametrisation
+    invalidate_turn_cache()
     C.set("cog.mem_semantic_recall", val)
     C.set("cog.mem_semantic_shown", val)
     try:

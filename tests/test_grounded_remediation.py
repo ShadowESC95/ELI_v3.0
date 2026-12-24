@@ -21,9 +21,6 @@ def _clean_pending():
     gr.clear_pending()
 
 
-# --------------------------------------------------------------------------- #
-# is_affirmation / is_negation
-# --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("text", ["yes", "yeah", "yep", "sure", "ok go ahead", "yes please", "ok sure go ahead", "yep do it"])
 def test_affirmations(text):
     assert gr.is_affirmation(text) is True
@@ -51,9 +48,6 @@ def test_extract_app_name(text):
     assert isinstance(name, str) and name
 
 
-# --------------------------------------------------------------------------- #
-# _platform
-# --------------------------------------------------------------------------- #
 def test_platform_matches_host():
     p = gr._platform()
     assert p in {"linux", "macos", "windows", "other"}
@@ -61,13 +55,10 @@ def test_platform_matches_host():
         assert p == "linux"
 
 
-# --------------------------------------------------------------------------- #
-# pending / failure state
-# --------------------------------------------------------------------------- #
 def test_pending_set_get_clear():
     assert not gr.get_pending()
     gr.set_pending_for_test({"steps": ["install"]}, {"ok": False, "error": "not found"})
-    assert gr.get_pending()          # a pending offer now exists
+    assert gr.get_pending()
     gr.clear_pending()
     assert not gr.get_pending()
 
@@ -77,10 +68,6 @@ def test_remember_last_failure():
     last = gr.get_last_failure()
     assert isinstance(last, dict) and last.get("error") == "boom"
 
-
-# ---------------------------------------------------------------------------
-# a pending repair runs only on a message that agrees and says nothing else
-# ---------------------------------------------------------------------------
 
 def _pending_media_install(monkeypatch):
     ran = []
@@ -186,7 +173,6 @@ def test_what_is_plainly_about_an_application_is_still_answered_in_conversation(
     assert gr.try_handle_query("is an-editor installed?", chat=True)
     assert gr.try_handle_query("install a-made-up-tool", chat=True) is None, \
         "nothing here or in a package source has that name"
-    # Asked for as an application (the router chose the action), a name nothing has is said so.
     assert "No package source here has" in gr.try_handle_query("install a-made-up-tool")
 
 
@@ -204,10 +190,6 @@ def test_words_with_spaces_between_them_name_no_package(monkeypatch):
     monkeypatch.setattr(gr, "_run", lambda *a, **k: pytest.fail("no package source is asked about a sentence"))
     assert gr.build_install_candidates("me a sense of how tides work") == []
 
-
-# ---------------------------------------------------------------------------
-# a confirmed repair's commands are held to the one shell gate
-# ---------------------------------------------------------------------------
 
 def _confirmed_plan(monkeypatch, commands):
     ran = []
@@ -278,9 +260,6 @@ def test_an_offer_whose_yes_runs_it_shows_the_exact_commands_first(monkeypatch):
         gr.clear_pending()
 
 
-# --------------------------------------------------------------------------- #
-# what is offered for an application that is not installed
-# --------------------------------------------------------------------------- #
 def test_nothing_is_offered_for_install_when_no_package_source_has_it(monkeypatch):
     """Live: "open nasa" ended "Would you like me to download/install it?". No source had a
     package of that name, and a yes ran the same lookups again to find that out."""

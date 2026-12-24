@@ -43,7 +43,6 @@ CREATE TABLE IF NOT EXISTS news_reflections (
 """
 
 
-# Max age (days) of an interest-matched article; looser than same-day since niche feeds publish less often.
 _INTEREST_MAX_AGE_DAYS = 4
 
 
@@ -132,7 +131,6 @@ def _llm_summarise(articles: List[Dict[str, Any]], window_label: str) -> str:
         )
         return (text or "").strip()
     except Exception as ex:
-        # Fallback: deterministic compact list — no canned creative reply.
         return (
             f"[news synthesis offline: {ex}]\n"
             + "\n".join(bullets[:25])
@@ -154,7 +152,6 @@ def synthesise_window(force: bool = False) -> Dict[str, Any]:
     articles = _fetch_window_articles(start_ts, now)
 
     if not articles:
-        # Still record an empty reflection so the cadence advances.
         summary = "(no new articles in this window)"
         sources_json = "[]"
     else:
@@ -176,7 +173,6 @@ def synthesise_window(force: bool = False) -> Dict[str, Any]:
     conn.commit()
     conn.close()
 
-    # Mirror into user-memory so the agent bus can recall it later.
     try:
         from eli.memory import get_memory
         mem = get_memory()
@@ -283,7 +279,6 @@ def build_morning_digest(hours: int = 24) -> Dict[str, Any]:
     }
 
 
-# Noise about how the user works with ELI, not subjects they want news about.
 _INTEREST_NOISE = {
     "eli", "sqlite", "gguf", "runtime", "memory", "recall", "debugging", "debug",
     "tuning", "tune", "parameters", "parameter", "system", "systems", "code",
@@ -341,7 +336,6 @@ def _derive_interest_terms(user_id=None, limit: int = 8) -> list:
 
     conv_terms = _conversation_focus_terms(user_id, limit=limit)
 
-    # Profile terms rank first (stable research identity), then live conversation.
     seen: set = set()
     merged: list = []
     for w in profile_terms + conv_terms:
@@ -405,15 +399,13 @@ def interest_news_block(user_id=None, max_items: int = 4) -> str:
     except Exception:
         return ""
 
-    # The terms are the user's own words: matched against what came in, never sent out.
     try:
-        fetch_news()                        # populate store (gated; no-op offline)
+        fetch_news()
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     seen: set = set()
     articles: list = []
     for term in terms[:3]:
-        # get_recent (newest fetched first), not search_stored_news, whose FTS ranking returned week-old items.
         try:
             from eli.tools.news.news_fetcher import NewsFetcher
             hits = NewsFetcher().get_recent(limit=8, topic=term) or []
@@ -430,7 +422,7 @@ def interest_news_block(user_id=None, max_items: int = 4) -> str:
                 continue
             _age = _article_age_days(art)
             if _age is not None and _age > _INTEREST_MAX_AGE_DAYS:
-                continue  # stale niche match — never present it as current
+                continue
             seen.add(title.lower())
             articles.append(art)
             if len(articles) >= max_items:
@@ -454,8 +446,6 @@ def interest_news_block(user_id=None, max_items: int = 4) -> str:
         lines.append(line)
     return "\n".join(lines)
 
-
-# Ad-hoc news briefing: half top stories across domains, half matched to the user's interests.
 
 def _one_sentence_gist(summary: str, max_sentences: int = 1, cap: int = 240) -> str:
     """First sentence(s) of an article summary, whitespace-collapsed and capped."""
@@ -523,7 +513,6 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
 
     topic = str(topic or "").strip()
     fetcher = NewsFetcher()
-    # Whether the refresh brought anything live: offline, the synthesis says how old the cache is.
     try:
         from eli.core.config import network_allowed as _net_allowed
         _online = bool(_net_allowed())
@@ -547,7 +536,6 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
         s = str(s or "").strip()
         if not s:
             return None
-        # RFC-822 (RSS pubDate) starts with a 3-letter weekday and a comma: straight to that parser.
         if len(s) > 4 and s[3] == "," and s[:3].isalpha():
             try:
                 from email.utils import parsedate_to_datetime as _pdt
@@ -573,7 +561,6 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
             title = str(a.get("title") or "").strip()
             src = str(a.get("source") or "").strip()
             gist = _one_sentence_gist(a.get("summary"))
-            # The publication time; the fetch time only when the source gave none, labelled 'fetched'.
             ts = ""
             _pub = _parse_pub(a.get("published"))
             if _pub:
@@ -612,7 +599,6 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
         return out
 
     if topic:
-        # Topic-focused read: the topic's stories only, newest fetched first (get_recent), not by FTS rank.
         try:
             arts = fetcher.get_recent(limit=top_n + interest_n + 4, topic=topic) or []
         except Exception:
@@ -647,7 +633,6 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
         seen = {str(a.get("title") or "").strip().lower() for a in top}
         interest_terms = _derive_interest_terms(user_id)
         interest = []
-        # The interest half must be as fresh as the top half: drop any candidate older than the window.
         _now_dt = _dt.datetime.now()
 
         def _art_age_days(art):
@@ -661,7 +646,6 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
             return (_now_dt - d).days if d else None
 
         for term in interest_terms[:3]:
-            # The most recent matches in what the refresh fetched (not relevance-ranked); the terms are never sent out.
             try:
                 hits = fetcher.get_recent(limit=8, topic=term) or []
             except Exception:
@@ -677,7 +661,7 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
                     continue
                 _age = _art_age_days(art)
                 if _age is not None and _age > _INTEREST_MAX_AGE_DAYS:
-                    continue  # stale niche match — never surface it as "relevant now"
+                    continue
                 seen.add(t)
                 interest.append(art)
                 if len(interest) >= interest_n:
@@ -710,7 +694,6 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
             "ELI'S NEWS BRIEF:"
         )
 
-    # Freshness disclosure: offline or 2+ days stale, no story may be called today's.
     def _newest_dt(items):
         newest = None
         for a in items:
@@ -788,7 +771,6 @@ def synthesise_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
     try:
         from eli.cognition.inference_broker import get_broker
         broker = get_broker()
-        # Load the model first if needed: broker.infer raises before triggering a load.
         if not broker.gguf_ready:
             try:
                 from eli.cognition import gguf_inference as _gi

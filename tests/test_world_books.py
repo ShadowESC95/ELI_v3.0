@@ -29,7 +29,7 @@ def test_the_archive_keeps_a_book_of_every_conversation_session_failure_and_week
                 args={"_alternative_of": "OPEN_APP"})
     records.ran("WEB_SEARCH", True, T0 + DAY + 5, session="s2", said="Searched: river paths")
     from eli.memory import policy
-    monkeypatch.setattr(policy, "rbac_members", lambda: frozenset({"member-7"}))   # one of the install's members
+    monkeypatch.setattr(policy, "rbac_members", lambda: frozenset({"member-7"}))
     listed = books.listed()
     by = _by_of(listed)
     talks = sorted(by["conversation"], key=lambda b: b["from"])
@@ -112,7 +112,6 @@ def test_the_evidence_wall_keeps_a_case_file_for_every_lesson_with_its_record(re
     headings = [s["heading"] for s in case["sections"]]
     assert headings == ["When", "What was seen", "Why", "What to do", "What should follow", "How it has gone"]
     assert case["sections"][1]["text"] == "Notes failed twice"
-    # what it says to do is sent whole beside the title, which is cut to fit a cover
     long = "before opening an app by its name, look the name up among the installed apps and open the site when it is not there"
     lessons.propose("OPEN_APP", "the app is not installed again", ["Notes failed"], long, now=T0 + 2 * DAY)
     wordy = next(b for b in books.listed() if b["of"] == "lesson" and b["id"] != case["id"])

@@ -27,7 +27,7 @@ def isolated_permission_store(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_CONFIG_DIR", str(tmp_path))
     monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
     from eli.plugins import permissions
-    permissions._STORE = None  # the module caches a singleton; force a fresh one per test
+    permissions._STORE = None
     yield permissions
     permissions._STORE = None
 
@@ -105,7 +105,7 @@ def test_real_runs_decide_verified_and_unavailable(isolated_capability_state):
     observe_run("NEEDS_PROGRAM", "failed", "wmctrl: command not found")
     observe_run("BAD_INPUT", "failed", "No such file or directory: 'notes.txt'")
     assert _status("NEEDS_PROGRAM")["status"] == "unavailable"
-    assert _status("BAD_INPUT")["status"] == "untested"           # the user's missing file is not a missing part
+    assert _status("BAD_INPUT")["status"] == "untested"
     observe_run("NEEDS_PROGRAM", "ok")
     assert _status("NEEDS_PROGRAM")["dependency_ready"] is True
 

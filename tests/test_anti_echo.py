@@ -26,7 +26,6 @@ def test_reworded_echo_detected():
 
 
 def test_echo_wrapped_in_new_words_detected():
-    # a cosmetic prefix must not smuggle the same sentence through again
     assert is_echo_of_recent(
         "Typo? I caught that. You're still glitchy, still running on the same old code. "
         "How's it going?", PREV)
@@ -40,7 +39,6 @@ def test_genuine_reply_is_not_flagged():
 
 
 def test_short_acknowledgements_may_repeat():
-    # "Yes."/"Done." legitimately recur; only substantial replies are policed
     assert not is_echo_of_recent("Yes.", PREV)
     assert not is_echo_of_recent("Done.", ["Done."])
 
@@ -51,10 +49,6 @@ def test_empty_and_missing_history_are_safe():
     assert not is_echo_of_recent("Another fine reply that is long enough to count here.", None)
 
 
-# ── ELI's own self-status talk must never become recalled "knowledge" ──
-# The live loop: ELI said "still glitchy…" → stored as a turn → the reflection engine
-# summarised it as "Top topics: glitchy" → recalled under "Stored knowledge:" → recited
-# again, reinforcing itself across SESSIONS.
 import re as _re
 
 _FIRST_PERSON = r"\b(i'?m|i am|i've|i have been|my)\b"

@@ -139,8 +139,6 @@ def test_system_intel_holds_no_copy_of_an_executor_helper():
 
 
 def test_a_note_is_written_by_its_notes_effector_not_a_copy_in_the_executor(monkeypatch):
-    # the executor kept its own WRITE_NOTE, writing to a folder under wherever ELI was started from,
-    # ahead of the notes effector
     from eli.execution import executor_enhanced as ex
     from eli.execution.effectors import load_all, registry
 

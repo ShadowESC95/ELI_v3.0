@@ -25,7 +25,6 @@ _VERSION_RE = re.compile(r"^\d+\.\d+(\.\d+)?([-+][0-9A-Za-z.-]+)?$")
 
 REQUIRED_FIELDS = ("id", "name", "version", "description", "author", "license")
 
-# Package kinds and sale terms ELI understands; `marketplace` entitlements are reserved for a checkout not built yet.
 PACKAGE_KINDS = ("plugin", "mcp", "bundle", "integration")
 PURCHASE_MODELS = ("free", "perpetual", "subscription", "trial", "external")
 ENTITLEMENT_METHODS = ("none", "local_key", "publisher_api", "marketplace")
@@ -33,7 +32,6 @@ ENTITLEMENT_METHODS = ("none", "local_key", "publisher_api", "marketplace")
 _URL_FIELDS = ("source", "homepage", "publisher_url", "purchase_url", "support_url",
                "privacy_url", "terms_url", "license_url")
 
-# Module/attribute use → the capability it needs, matched on import names and attribute chains.
 _IMPORT_CAPABILITIES: Dict[str, str] = {
     "socket": "network", "http": "network", "urllib": "network",
     "requests": "network", "httpx": "network", "aiohttp": "network",
@@ -62,7 +60,6 @@ _ATTR_CAPABILITIES: Dict[str, str] = {
     "pathlib.Path.read_bytes": "filesystem_read",
 }
 
-# Method names that imply a capability whatever the receiver, e.g. `(Path.home() / ".ssh").read_text()`.
 _METHOD_CAPABILITIES: Dict[str, str] = {
     "read_text": "filesystem_read", "read_bytes": "filesystem_read",
     "write_text": "filesystem_write", "write_bytes": "filesystem_write",
@@ -74,7 +71,6 @@ _METHOD_CAPABILITIES: Dict[str, str] = {
     "screenshot": "screen_capture", "grab": "screen_capture",
 }
 
-# Calls that build code at runtime defeat every static check, so they are refused outright.
 _FORBIDDEN_CALLS = {
     "eval": "builds and runs code at runtime",
     "exec": "builds and runs code at runtime",
@@ -87,7 +83,7 @@ _FORBIDDEN_ATTRS = {
     "pickle.loads": "deserialises arbitrary objects, which can execute code",
     "ctypes.CDLL": "loads native libraries, bypassing every Python-level check",
     "ctypes.cdll": "loads native libraries, bypassing every Python-level check",
-    "os.environ": None,   # noted, not forbidden — resolved below
+    "os.environ": None,
 }
 
 
@@ -121,7 +117,6 @@ def scan_source(source: str, *, filename: str = "plugin.py") -> Dict[str, Any]:
         if item not in required[cap]:
             required[cap].append(item)
 
-    # Names bound by imports, so `from os import system` and `import os as o` resolve to `os.system`.
     aliases: Dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -179,18 +174,15 @@ def scan_source(source: str, *, filename: str = "plugin.py") -> Dict[str, Any]:
                 if cap:
                     need(cap, f"calls {chain}", node.lineno)
             if isinstance(fn, ast.Attribute) and not chain:
-                # Receiver is an expression, so only the method name is known.
                 cap = _METHOD_CAPABILITIES.get(fn.attr)
                 if cap:
                     need(cap, f"calls .{fn.attr}()", node.lineno)
-                # open(..., 'w') is the common write that is not an os.* call
         elif isinstance(node, ast.Attribute):
             chain = resolve(_attr_chain(node))
             cap = _ATTR_CAPABILITIES.get(chain)
             if cap:
                 need(cap, f"uses {chain}", node.lineno)
 
-    # `open()` needs read or write depending on its mode argument.
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "open":
             mode = "r"
@@ -239,7 +231,6 @@ def validate_manifest(data: Any) -> Dict[str, Any]:
     perms = [str(p) for p in perms]
     unknown = [p for p in perms if p not in ALL_CAPABILITIES]
     if unknown:
-        # Unknown permissions are not fatal but reported as critical: a build that does not know one cannot enforce it.
         warnings.append(f"Manifest requests permissions this build does not recognise: "
                         f"{', '.join(sorted(unknown))}")
     m["permissions"] = perms

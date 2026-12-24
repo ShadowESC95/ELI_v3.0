@@ -22,14 +22,13 @@ from pathlib import Path
 from typing import Optional
 
 _TIER_SCALE = {"small": 1.0, "medium": 1.5, "large": 2.5, "frontier": 4.0}
-_TIER_BY_GB = (  # (min_gb, tier) — first match from largest down
+_TIER_BY_GB = (
     (55.0, "frontier"),
     (20.0, "large"),
     (8.0, "medium"),
     (0.0, "small"),
 )
 
-# Cache: model path str -> tier (file size doesn't change at runtime)
 _CACHE: dict = {}
 
 
@@ -115,9 +114,8 @@ def tier_scale(tier: Optional[str] = None) -> float:
     return float(_TIER_SCALE.get(tier or detect_tier(), 1.0))
 
 
-# Speed-aware tier: live decode speed is recorded and speed_passes() caps the pass count when a big offloaded model is slow (never output length).
-_speed_ema = 0.0          # tokens/sec; 0.0 = not yet measured
-_SPEED_ALPHA = 0.4        # EMA weight on the newest measurement
+_speed_ema = 0.0
+_SPEED_ALPHA = 0.4
 
 
 def record_speed(tok_per_s: float) -> None:

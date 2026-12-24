@@ -9,8 +9,6 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
-# The release policy is required: without it every file under models/ was marked for upload, the
-# person's own recordings included.
 from asset_release_policy import (
     catalog_model_filenames,
     is_private_user_asset,

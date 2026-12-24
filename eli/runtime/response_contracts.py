@@ -53,10 +53,10 @@ def contract_for_action(action: str | None) -> ResponseContract:
 
     if a in {"CHAT", "MEMORY_RECALL", "COGNITION_STATUS", "MEMORY_STATUS"}:
         temp = 0.35
-        cap = -1  # unlimited
+        cap = -1
     else:
         temp = 0.30
-        cap = -1  # unlimited
+        cap = -1
 
     return ResponseContract(
         action=a,

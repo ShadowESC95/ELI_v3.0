@@ -18,7 +18,6 @@ def _root() -> Path:
 
 
 def _user_db() -> Path:
-    # Canonical user store: the same file every other subsystem uses (eli.core.paths).
     try:
         from eli.core.paths import user_db_path
         return Path(user_db_path())
@@ -67,7 +66,6 @@ def _ensure_user_column(cur: sqlite3.Cursor) -> None:
         log.debug("user_patterns has no user column", exc_info=True)
 
 
-# The semantic tier keeps the owner's rows under "default", as it always has.
 def _semantic_user(who: str) -> str:
     return who or "default"
 
@@ -90,14 +88,12 @@ def ensure_profile_tables(db_path: Path | None = None) -> None:
         )
         """
     )
-    # claim_id points this row at its entry in memory_claims (eli.memory.claims).
     try:
         cur.execute("ALTER TABLE user_patterns ADD COLUMN claim_id INTEGER")
     except sqlite3.OperationalError:
         pass
     _ensure_user_column(cur)
 
-    # The semantic tier: durable user facts, created here beside the patterns table it is filled from.
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS semantic (
@@ -153,7 +149,6 @@ def ensure_profile_tables(db_path: Path | None = None) -> None:
         """
     )
 
-    # Continuous User Model: one synthesised row per user_id; `brief` is a pre-rendered block for a fast per-turn read.
     cur.execute(
         """
         CREATE TABLE IF NOT EXISTS user_model (
@@ -174,11 +169,9 @@ def ensure_profile_tables(db_path: Path | None = None) -> None:
         )
         """
     )
-    # How far each source has been read by the pattern backfill, and which sessions the fact backfill has mined.
     cur.execute("CREATE TABLE IF NOT EXISTS pattern_backfill_log (source TEXT PRIMARY KEY, upto REAL)")
     cur.execute("CREATE TABLE IF NOT EXISTS fact_backfill_log (session_id TEXT PRIMARY KEY, ts REAL)")
 
-    # Belief storage and provenance columns, migrated before the backfill so it sees the new shape.
     try:
         from eli.cognition.stance_store import ensure_tables as _ensure_belief
         _ensure_belief(cur)
@@ -239,7 +232,6 @@ def retire_unfounded_readings(cur: sqlite3.Cursor, *, reweigh: bool = False) -> 
                     "WHERE COALESCE(p.provenance, '') = 'inferred' "
                     "AND (c.id IS NULL OR lower(c.relation) = lower(p.pattern_type))").fetchall():
                 if not _summary_section_meaningful(split_evidence(str(data or ""))[0]):
-                    # kept before an empty section was read as empty ("None specified"): no fact at all
                     _claims.retire(cur, str(ptype), subject=_claims.user_subject(who), value=str(data or ""), now=now)
                     _retire(row_id, ptype, str(data or ""), who, str(data or ""), "", "it says nothing about you")
                     continue
@@ -248,7 +240,6 @@ def retire_unfounded_readings(cur: sqlite3.Cursor, *, reweigh: bool = False) -> 
                     continue
                 read_as = _weigh_reading(cur, str(data or ""), who, float(ts or now))
                 if read_as is None or read_as:
-                    # its own claim is closed: the reading is now the claim it bears out, or no fact at all
                     _claims.retire(cur, str(ptype), subject=_claims.user_subject(who), value=str(data or ""), now=now)
                 if read_as is None:
                     rel = found[0]["relation"]
@@ -291,11 +282,9 @@ def _scrub_onboarding_snapshot(cur: sqlite3.Cursor, stale_values: list) -> None:
     """
     for value in stale_values:
         core = (value or "").strip().rstrip(".")
-        # Match on a distinctive middle chunk: the snapshot joins sentences.
         if len(core) < 12:
             continue
         try:
-            # Capture ids before deleting so the vector store can be tombstoned too.
             cur.execute(
                 """
                 SELECT id FROM memories
@@ -407,7 +396,6 @@ def backfill_semantic_from_patterns(cur: sqlite3.Cursor) -> int:
     return promoted
 
 
-# Profile keys that hold one value: a later answer is a correction, not another fact.
 _SINGLE_VALUED_PATTERNS = frozenset({
     "identity.name",
     "identity.preferred_name",
@@ -415,7 +403,6 @@ _SINGLE_VALUED_PATTERNS = frozenset({
     "identity.role",
     "preference.style",
     "goal.primary",
-    # One current focus: a correction replaces it.
     "project.current",
 })
 
@@ -457,7 +444,6 @@ def _supersede_single_valued(cur: sqlite3.Cursor, pattern_type: str,
         if row:
             standing_seen = float(row[3] or now)
             if said < standing_seen:
-                # An earlier statement cannot correct a later one (boot replays history).
                 log.debug("profile_extractor: keeping %s=%r, said after %r", pattern_type, row[0], pattern_data)
                 return ""
             standing = Belief(statement=row[0], corroboration=int(row[1] or 1),
@@ -465,7 +451,6 @@ def _supersede_single_valued(cur: sqlite3.Cursor, pattern_type: str,
             challenger = Belief(statement=pattern_data, corroboration=1,
                                 provenance=provenance, last_seen=said)
             verdict = assess_claim(standing, challenger, now)
-            # Refuse only on HOLD; a QUESTION on a single-valued key still stores the newer statement.
             if verdict.action in (HOLD, QUESTION):
                 voice(verdict.action, about=pattern_type, standing=row[0], challenger=pattern_data,
                       reasons=verdict.reasons, subject=user_subject(who), conn=cur)
@@ -479,7 +464,6 @@ def _supersede_single_valued(cur: sqlite3.Cursor, pattern_type: str,
                             standing_weight=verdict.standing_weight,
                             challenger_weight=verdict.challenger_weight, now=now)
     except Exception:
-        # Never block a write on the belief layer: supersede unweighed.
         log.debug("belief assessment unavailable; superseding unweighed",
                   exc_info=True)
 
@@ -496,7 +480,6 @@ def _supersede_single_valued(cur: sqlite3.Cursor, pattern_type: str,
     except Exception:
         log.debug("could not retire earlier %s rows", pattern_type, exc_info=True)
     try:
-        # _promote_to_semantic keeps the key in tags ("semantic,user_fact,<pattern_type>").
         cur.execute(
             "DELETE FROM semantic "
             " WHERE ',' || lower(COALESCE(tags,'')) || ',' LIKE ? "
@@ -663,7 +646,6 @@ def _insert_user_pattern(
         return False
 
     _ensure_user_column(cur)
-    # ELI's reading is weighed against the user's word: one that contradicts it is no fact; one that bears a claim out stands on it.
     read_as = _weigh_reading(cur, pattern_data, who, now) if provenance == "inferred" else []
     if read_as is None:
         return False
@@ -671,17 +653,15 @@ def _insert_user_pattern(
     said = _same_fact_row(cur, pattern_type, pattern_data, who)
     same = said[1] if said else None
     if said:
-        pattern_type = said[0]      # said again under another kind: it is that row's fact
+        pattern_type = said[0]
     verdict = ""
     if same is None and pattern_type.lower() in _SINGLE_VALUED_PATTERNS:
-        # A refusal means the standing value won.
         verdict = _supersede_single_valued(cur, pattern_type, pattern_data,
                                            provenance=provenance, said_at=now, who=who)
         if not verdict:
             return False
 
     if same is not None:
-        # Reaffirmation corroborates once per day of use; provenance only goes up and recency never goes back.
         _match = ("WHERE lower(COALESCE(pattern_type, '')) = lower(?) "
                   "AND lower(COALESCE(pattern_data, '')) = lower(?) AND COALESCE(user_id, '') = ?")
         _key = (pattern_type, same, who)
@@ -696,7 +676,6 @@ def _insert_user_pattern(
                 (now, now, now, *_key),
             )
         except Exception:
-            # Pre-migration database without the column — recency alone.
             try:
                 cur.execute(
                     "UPDATE user_patterns SET timestamp = MAX(COALESCE(timestamp, 0), ?), "
@@ -707,7 +686,6 @@ def _insert_user_pattern(
                 log.debug("could not refresh %s", pattern_type, exc_info=True)
         try:
             from eli.cognition.belief import PROVENANCE_WEIGHT
-            # PROVENANCE_WEIGHT is a Python dict, so the comparison is made here (as belief.corroborate does).
             existing_row = cur.execute("SELECT provenance FROM user_patterns " + _match + " LIMIT 1",
                                        _key).fetchone()
             existing_provenance = (existing_row or (None,))[0]
@@ -717,7 +695,7 @@ def _insert_user_pattern(
         except Exception:
             log.debug("could not upgrade provenance", exc_info=True)
         if same.lower() != pattern_data.lower():
-            _promote_to_semantic(cur, pattern_type, pattern_data, now, who=who)   # the new words are evidence
+            _promote_to_semantic(cur, pattern_type, pattern_data, now, who=who)
         _link_pattern_to_claim(cur, pattern_type, same, provenance, now, who=who, claim_id=rests_on)
         return False
 
@@ -729,7 +707,6 @@ def _insert_user_pattern(
             (pattern_type, pattern_data, now, now, provenance, who or None),
         )
     except Exception:
-        # Pre-migration database without the belief columns.
         log.debug("insert with provenance failed; using the legacy shape",
                   exc_info=True)
         cur.execute(
@@ -740,7 +717,6 @@ def _insert_user_pattern(
             (pattern_type, pattern_data, now, now),
         )
 
-    # Both insert paths promote.
     _promote_to_semantic(cur, pattern_type, pattern_data, now, who=who)
     _link_pattern_to_claim(cur, pattern_type, pattern_data, provenance, now, who=who, verdict=verdict,
                            claim_id=rests_on)
@@ -760,7 +736,6 @@ def _weigh_reading(cur: sqlite3.Cursor, pattern_data: str, who: str, when: float
         return []
 
 
-# Only durable kinds of fact are promoted: the semantic tier tops identity recall.
 _SEMANTIC_PATTERN_PREFIXES = ("identity.", "preference.", "project.", "research.", "interest.")
 _SEMANTIC_PATTERN_EXCLUDE = ("preference.session",)
 
@@ -803,7 +778,6 @@ def _promote_to_semantic(
     try:
         if not _table_exists(cur, "semantic"):
             return False
-        # One row per fact; each new utterance of it is evidence on that row, not a new fact.
         label, quote = split_evidence(fact)
         row = cur.execute(
             "SELECT id, evidence FROM semantic WHERE lower(COALESCE(fact,'')) = lower(?) "
@@ -834,7 +808,6 @@ def _evidence(raw: str, match: "re.Match[str] | None", width: int = 120) -> str:
     start = max(0, match.start() - width // 3)
     end = min(len(raw), match.end() + width)
     quote = raw[start:end].strip()
-    # Snap to word boundaries so the quote does not start or end mid-word.
     if start > 0 and " " in quote:
         quote = quote.split(" ", 1)[1]
     if end < len(raw) and " " in quote:
@@ -853,7 +826,6 @@ def _pref(out: list, raw: str, low: str, pattern: str, ptype: str, label: str) -
 
 
 def extract_patterns_from_text(text: Any) -> list[tuple[str, str]]:
-    # The user's own words only: what they paste is someone else's.
     from eli.cognition.correction_patterns import split_pasted
     raw = _clean(split_pasted(str(text or ""))[0], 1600)
     low = raw.lower()
@@ -862,7 +834,6 @@ def extract_patterns_from_text(text: Any) -> list[tuple[str, str]]:
     if not raw:
         return out
 
-    # Identity: explicit declarations only.
     identity_facts = extract_explicit_identity_facts(raw)
     if identity_facts.get("name"):
         out.append(("identity.name", f"User's name is {identity_facts['name']}."))
@@ -871,11 +842,9 @@ def extract_patterns_from_text(text: Any) -> list[tuple[str, str]]:
     if identity_facts.get("nickname"):
         out.append(("identity.nickname", f"User uses {identity_facts['nickname']} as a nickname."))
 
-    # Communication / collaboration preferences.
     _pref(out, raw, low, r"\bin depth\b|\bin-depth\b|\bdetailed\b|\bmeticulous\b|\bthorough\b", "preference.detail",
           "User prefers in-depth, meticulous, thorough responses.")
 
-    # Each is its own facet of how the user wants answers, not a value of preference.style.
     _pref(out, raw, low, r"\bno vague descriptions\b|\bno vague\b|\bnot vague\b", "preference.concreteness",
           "User dislikes vague descriptions and wants concrete detail.")
 
@@ -906,11 +875,9 @@ def extract_patterns_from_text(text: Any) -> list[tuple[str, str]]:
     _pref(out, raw, low, r"\bdrop[- ]?in python\b", "preference.commands",
           "User does not want vague drop-in Python snippets; prefers complete command workflows.")
 
-    # Research / technical-science interest (generic — no user-specific frameworks).
     if re.search(r"\bphysics\b|\bchemistry\b|\bbiology\b|\bengineering\b|\bsimulation\b|\bresearch\b|\bexperiment\b", raw, re.IGNORECASE):
         out.append(("research.science", "User works on technical/scientific research material."))
 
-    # Biographical facts from explicit first-person statements only.
     _m = re.search(
         r"\bi(?:'m| am)\s+(?:a|an)\s+("
         r"physicist|engineer|inventor|researcher|scientist|developer|programmer|"
@@ -943,7 +910,6 @@ def extract_patterns_from_text(text: Any) -> list[tuple[str, str]]:
         _v = _m.group(1).strip().rstrip(".,;")
         out.append(("user.explicit_note", f"User asked to remember: {_v}."))
 
-    # De-duplicate while preserving order.
     seen: set[tuple[str, str]] = set()
     deduped: list[tuple[str, str]] = []
     for item in out:
@@ -955,7 +921,6 @@ def extract_patterns_from_text(text: Any) -> list[tuple[str, str]]:
     return deduped
 
 
-# How each extract_patterns_from_text fact came to be known: stated outright, or a keyword seen in passing.
 _STATED_OUTRIGHT = frozenset({
     "identity.name", "identity.preferred_name", "identity.nickname", "identity.role",
     "interest.explicit", "research.field", "user.explicit_note",
@@ -1079,7 +1044,7 @@ def backfill_user_patterns(db_path: Path | None = None, limit: int = 2500) -> di
         for r in rows:
             scanned += 1
             said_at = float(r["at"] or 0.0) or time.time()
-            if not keep(r):          # read past, never as the user's words
+            if not keep(r):
                 upto = max(upto, float(r["at"] or 0.0))
                 continue
             for ptype, pdata in extract_patterns_from_text(text_of(r)):
@@ -1121,7 +1086,6 @@ def backfill_user_patterns(db_path: Path | None = None, limit: int = 2500) -> di
             """,
             (_upto("memories"), int(limit)),
         ).fetchall()
-        # Only the user's own words are facts about the user (the memory policy's classify_origin).
         from eli.memory.policy import ORIGIN_USER, classify_origin
 
         def _users_own(r) -> bool:
@@ -1145,10 +1109,8 @@ def backfill_user_patterns(db_path: Path | None = None, limit: int = 2500) -> di
 _SECTION_NAMES = r"SUMMARY|DECISIONS|OPEN\s+THREADS|USER\s+PREFERENCES|CURRENT\s+WORK|USER\s+FACTS"
 _SUMMARY_SECTION_RE = re.compile(
     rf"^\s*({_SECTION_NAMES})\s*:\s*([\s\S]*?)(?=^\s*(?:{_SECTION_NAMES})\s*:|\Z)", re.I | re.M)
-# A section's name as a model may set it out: a heading ("# SUMMARY"), bold ("**Summary:**"), or alone on its line.
 _SECTION_LABEL = re.compile(rf"^[ \t#*_>-]*({_SECTION_NAMES})[ \t*_]*(?::[ \t*_]*|$\n?)", re.I | re.M)
 
-# A durable fact line -> its pattern type, first match wins; the name and work routes need the user as subject.
 _USER_AS_SUBJECT = r"\b(?:the\s+)?user(?:'s|’s)?\s+"
 _FACT_ROUTES: tuple[tuple[str, str], ...] = (
     (_USER_AS_SUBJECT + r"(?:(?:full\s+|preferred\s+)?name\s+is|is\s+called|goes\s+by|prefers\s+to\s+be\s+called)\b",
@@ -1164,7 +1126,6 @@ _FACT_ROUTES: tuple[tuple[str, str], ...] = (
     (r"\b(?:is interested in|cares about|enjoys|is a fan of|follows)\b", "interest.explicit"),
 )
 
-# ELI talking about itself is not a fact about the user.
 _FACT_REJECT = re.compile(
     r"\b(?:eli|the assistant|the model|the system)\b\s+(?:is|was|has|had|will|can|"
     r"logged|recorded|stored|generated|failed|reported)\b|"
@@ -1174,7 +1135,6 @@ _FACT_REJECT = re.compile(
 )
 
 
-# About ELI itself or this conversation with it: not a fact about the user.
 _ABOUT_THIS_SOFTWARE = re.compile(
     r"\beli(?:'s|’s)?\b|\bthis (?:assistant|software|session|conversation)\b|\bthe assistant's\b", re.I)
 _QUOTED = re.compile(r"\"[^\"]{12,}\"|“[^”]{12,}”")
@@ -1201,7 +1161,6 @@ def _said_by_user(claim: str, user_text: str, *, statements: bool = False) -> bo
 
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-# A project stored from a session that was really about fixing the assistant.
 _TROUBLESHOOTING = re.compile(
     r"\b(?:resolv\w+ (?:a |the )?(?:conflict|issue|problem|bug)|debugg\w+|troubleshoot\w+|missing \w+ logs?|"
     r"persistent storage|correcting the|fix(?:ing)? (?:the|its|his|her|their) (?:memory|name|identity|logs?|dates?))\b", re.I)
@@ -1252,7 +1211,6 @@ def purge_software_talk(db_path: Path | None = None) -> int:
     finally:
         con.close()
     if changed:
-        # what is built from those rows is rebuilt now, not at the next lucky refresh
         try:
             from eli.runtime.user_model import refresh_user_model_brief
             refresh_user_model_brief(db_path=db_path)
@@ -1303,7 +1261,6 @@ def _route_facts_to_patterns(cur: "sqlite3.Cursor", facts_text: str, user_id: An
     for raw in (facts_text or "").splitlines():
         for part in _facts_of(str(raw or "").strip().lstrip("-•*0123456789. ")):
             line = _clean(part, 300).strip().lstrip("-•*0123456789. ").strip()
-            # Too short to be a fact, or no letters at all.
             if len(line) < 12 or not re.search(r"[A-Za-z]", line):
                 continue
             if _FACT_REJECT.search(line) or _ABOUT_THIS_SOFTWARE.search(line):
@@ -1320,7 +1277,6 @@ def _route_facts_to_patterns(cur: "sqlite3.Cursor", facts_text: str, user_id: An
             if ptype in _SINGLE_VALUED_PATTERNS:
                 ptype = "identity.fact"
             try:
-                # the model's reading of the conversation: weighed against what the user said
                 if _insert_user_pattern(cur, ptype, line, provenance="inferred", user_id=user_id):
                     written += 1
             except Exception:
@@ -1328,7 +1284,6 @@ def _route_facts_to_patterns(cur: "sqlite3.Cursor", facts_text: str, user_id: An
     return written
 
 
-# A sentence that points back to the one before says nothing on its own.
 _POINTS_BACK = re.compile(r"\b(?:them|it|its|there|these|those)\b", re.I)
 
 
@@ -1354,7 +1309,6 @@ def _states_a_claim(line: str) -> bool:
         return False
 
 
-# An empty section opens with a word of absence and carries no content ("None specified").
 _ABSENCE = frozenset({"none", "nothing", "nil", "no", "not", "n", "na"})
 _REPORTING = frozenset({
     "specified", "identified", "expressed", "made", "mentioned", "stated", "noted", "given", "provided",
@@ -1393,19 +1347,16 @@ def _route_summary_to_profile(cur: "sqlite3.Cursor", llm_summary: str, user_text
     what the user is ACTUALLY working on now (not a frozen 'developing ELI' literal)."""
     if not llm_summary:
         return
-    # the readings kept so far, weighed against what the user said before new ones join them
     retire_unfounded_readings(cur, reweigh=True)
     sections = {m.group(1).upper().replace(" ", "_"): m.group(2).strip()
                 for m in _SUMMARY_SECTION_RE.finditer(llm_summary)}
     work = _clean(sections.get("CURRENT_WORK", ""), 300)
     prefs = _clean(sections.get("USER_PREFERENCES", ""), 300)
-    # A session spent troubleshooting ELI is not the user's work.
     if _ABOUT_THIS_SOFTWARE.search(work) or (user_text and not _said_by_user(work, user_text)):
         log.debug("profile_extractor: current work is about ELI or not in the user's words, not stored: %s",
                   work[:80])
         work = ""
     if _summary_section_meaningful(work):
-        # Keep only the latest dynamic project signal.
         who = pattern_owner(user_id)
         try:
             cur.execute(
@@ -1427,7 +1378,6 @@ def _route_summary_to_profile(cur: "sqlite3.Cursor", llm_summary: str, user_text
         _close_claims(cur, "preference.session", who)
         _insert_user_pattern(cur, "preference.session", prefs, provenance="inferred", user_id=who)
 
-    # Durable facts accumulate; CURRENT_WORK and USER_PREFERENCES are single-slot.
     facts = sections.get("USER_FACTS", "")
     if facts:
         n = _route_facts_to_patterns(cur, facts, user_id=user_id, user_text=user_text)
@@ -1524,7 +1474,6 @@ def _usable_summary(out: str) -> str:
     words = re.sub(r"</?[A-Za-z_][\w-]*\s*/?>", " ", out)
     if len(out) < 20 or len(re.findall(r"[A-Za-z]", words)) < 20:
         return ""
-    # a section headed "# SUMMARY" was not one: the note was dropped as having none of its sections
     out = _SECTION_LABEL.sub(lambda m: re.sub(r"\s+", " ", m.group(1)).upper() + ": ", out)
     return out if _SUMMARY_SECTION_RE.search(out) else ""
 
@@ -1541,7 +1490,6 @@ def _llm_summarise_session(
     if not transcript.strip():
         return ""
     try:
-        # Only summarise with an already-resident model, never a cold load.
         if broker is None:
             try:
                 import eli.cognition.gguf_inference as _gi
@@ -1553,7 +1501,6 @@ def _llm_summarise_session(
             broker = get_inference_broker()
         if broker is None or not broker.gguf_ready:
             return ""
-        # Shutdown may already be signalled — this deliberate call is exempt.
         import eli.cognition.gguf_inference as _gi_allow
         with _gi_allow.allow_one_call_during_shutdown():
             out = (broker.infer(
@@ -1586,7 +1533,7 @@ def _summarise_at_close(transcript: str) -> tuple:
     if llm is None:
         return "", "no model was loaded", ""
     if ib._model_load_in_progress():
-        return "", "a model was being loaded", ""     # a load cannot be stopped: the close does not wait on it
+        return "", "a model was being loaded", ""
     too_small = _window_problem(transcript)
     if too_small:
         return "", too_small, ""
@@ -1779,19 +1726,16 @@ def write_llm_session_summary(
                 except ImportError:
                     log.debug("model runtime unavailable", exc_info=True)
         if catch_up and not llm_summary:
-            # the heuristic summary written at the close stands; the note still waits
             _set_pending(sid, {"session_id": sid, "user_id": uid if uid != "unknown" else "", "why": deferred,
                                "at": now, "model": no_note_from})
             return {"inserted": False, "session_id": sid, "llm": False, "deferred": deferred,
                     "reason": deferred, "turns_count": len(rows)}
         if llm_summary:
-            # The SUMMARY: line is the headline; the full sectioned text goes in `content`.
             _head = llm_summary.splitlines()[0]
             _head = re.sub(r"^\s*SUMMARY:\s*", "", _head, flags=re.I).strip()
             summary = _clean(_head or llm_summary, 600)
             content = llm_summary
             source = "session_checkpoint" if checkpoint else "session_end"
-            # Route CURRENT WORK / USER PREFERENCES into fresh user_patterns.
             try:
                 _route_summary_to_profile(
                     cur, llm_summary,
@@ -1817,7 +1761,6 @@ def write_llm_session_summary(
                 "session_checkpoint_heuristic" if checkpoint else "session_end_heuristic"
             )
 
-        # UPSERT — replace prior row for this session + source class.
         if checkpoint:
             cur.execute(
                 "DELETE FROM session_summaries WHERE session_id = ? "
@@ -1841,7 +1784,6 @@ def write_llm_session_summary(
             (sid, uid, summary, content, len(rows), started, ended, source, now, now),
         )
         con.commit()
-        # Consolidate into the continuous User Model; never blocks the summary write.
         try:
             from eli.runtime.user_model import synthesize_user_model
             synthesize_user_model(user_id=uid, session_summary=str(content or ""),
@@ -1937,7 +1879,6 @@ def backfill_facts_from_sessions(
         "patterns_after": 0, "reason": "",
     }
 
-    # Gate BEFORE touching anything: a cold load to mine history is never worth it.
     if broker is None:
         try:
             import eli.cognition.gguf_inference as _gi
@@ -1958,7 +1899,6 @@ def backfill_facts_from_sessions(
         out["patterns_before"] = cur.execute(
             "SELECT COUNT(*) FROM user_patterns").fetchone()[0]
 
-        # Oldest first, and only sessions with enough turns to carry a fact.
         rows = cur.execute(
             """
             SELECT session_id, COUNT(*) AS n, MIN(COALESCE(timestamp, ts, 0)) AS first_ts
@@ -1987,7 +1927,7 @@ def backfill_facts_from_sessions(
 
     for i, r in enumerate(todo, 1):
         sid = str(r["session_id"])
-        thin = int(r["n"] or 0) < 4        # too short to carry a durable fact
+        thin = int(r["n"] or 0) < 4
         if not thin:
             try:
                 write_llm_session_summary(db_path=db, session_id=sid, broker=broker,
@@ -1999,10 +1939,8 @@ def backfill_facts_from_sessions(
         else:
             out["skipped_thin"] += 1
 
-        # Mark it either way, so a thin session is not re-read on every run.
         _mark_backfilled(db, sid)
 
-        # Reported for every session, skips included, so progress reaches its total.
         if callable(progress):
             try:
                 progress(i, len(todo), sid)

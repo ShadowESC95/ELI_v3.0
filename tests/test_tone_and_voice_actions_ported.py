@@ -55,7 +55,6 @@ def test_set_tone_then_clear_round_trips():
 def test_unknown_tone_fails_helpfully_not_silently():
     r = execute("SET_TONE", {"tone": "definitely-not-a-tone"})
     assert r.get("ok") is False
-    # must name real alternatives rather than just refusing
     assert "comedic" in str(r.get("content", "")).lower()
 
 

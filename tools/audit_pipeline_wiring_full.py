@@ -129,7 +129,6 @@ def main() -> int:
     print(f"  engine calls self._dispatch_agent_bus: {dispatch_bus_calls}")
     print()
 
-    # Runtime wiring checks
     router_mod = importlib.import_module("eli.execution.router_enhanced")
     exec_mod = importlib.import_module("eli.execution.executor_enhanced")
     gate_mod = importlib.import_module("eli.runtime.deterministic_grounding_gate")
@@ -156,7 +155,6 @@ def main() -> int:
                 "_run_internal_orchestrator is not called from process(); orchestrator stages are currently not on the main chat path"
             )
 
-    # Route sanity spot checks
     samples = [
         ("what updates and checks have you performed as of late?", "SELF_REPORT"),
         ("how many memories do you have", "MEMORY_STATUS"),

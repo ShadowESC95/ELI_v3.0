@@ -50,7 +50,7 @@ class PermissionDialog(QDialog):
     def __init__(self, request: Dict[str, Any], parent=None):
         super().__init__(parent)
         self._request = request
-        self._answer = DENY_ONCE          # closing the window is a refusal, not a grant
+        self._answer = DENY_ONCE
         self.setWindowTitle("Plugin permission request")
         self.setMinimumWidth(460)
         self._build()
@@ -98,8 +98,6 @@ class PermissionDialog(QDialog):
 
         v.addSpacing(4)
 
-        # Order matters: the safe answer sits under the cursor's resting place, and
-        # the permanent grant is deliberately not the default button.
         row1 = QHBoxLayout()
         allow_once = QPushButton("Allow once")
         allow_once.setToolTip("Allow this now. You will be asked again next time.")
@@ -205,7 +203,7 @@ class ConsentBridge(QObject):
                 self._events.pop(token, None)
                 self._answers.pop(token, None)
             self._pending.pop(token, None)
-            return DENY_ONCE          # nobody answered — refuse, never assume yes
+            return DENY_ONCE
 
         with self._lock:
             answer = self._answers.pop(token, DENY_ONCE)

@@ -23,10 +23,10 @@ _EDITIONS_DIR = Path(__file__).resolve().parent
 class Edition:
     """A discovered edition pack (its manifest + on-disk location)."""
 
-    pkg: str                       # package dir name, e.g. "research"
-    name: str                      # manifest "edition", e.g. "research"
-    label: str                     # human label, e.g. "ELI Research"
-    status: str                    # "scaffold" | "beta" | "stable"
+    pkg: str
+    name: str
+    label: str
+    status: str
     summary: str
     default_persona: str
     capability_categories: tuple[str, ...]

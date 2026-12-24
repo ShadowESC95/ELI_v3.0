@@ -45,14 +45,11 @@ def test_default_source_is_user():
 def test_autonomous_source_still_writes_learning_event_and_evidence_ledger(eng):
     eng._learn_from_result(_intent(), {"ok": True}, source="habit")
     assert eng.memory.log_learning_event.called
-    # source is tagged honestly, not hidden
     _, kwargs = eng.memory.log_learning_event.call_args
     assert kwargs["metadata"]["source"] == "habit"
 
 
 def test_is_autonomous_source_matches_settle_recall_outcome_vocabulary():
-    # v3: shared across the engine.py / memory_commit.py mixin split, so this lives as a
-    # plain module function in _common.py rather than a CognitiveEngine staticmethod.
     from eli.kernel.stages._common import _is_autonomous_source
     for s in ("habit", "proactive", "scheduler", "system", "autonomy"):
         assert _is_autonomous_source(s) is True
@@ -61,11 +58,6 @@ def test_is_autonomous_source_matches_settle_recall_outcome_vocabulary():
 
 
 def test_finalize_turn_threads_source_through_to_learn_from_result(eng, monkeypatch):
-    # process()'s normal exit path calls learning_coordinator.finalize_turn(), not
-    # _learn_from_result() directly (that's only the except-fallback) — a real gap this
-    # session's own personal-adaptation fix missed: finalize_turn() didn't accept or forward
-    # `source`, so the primary path always learned as if it were a user turn. Found while
-    # updating this port's blueprints and confirmed identical in v2 (fixed there too).
     from eli.cognition.learning_coordinator import finalize_turn
 
     spy = MagicMock()

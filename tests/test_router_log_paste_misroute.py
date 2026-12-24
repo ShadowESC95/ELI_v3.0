@@ -6,8 +6,6 @@ import pytest
 
 from eli.execution.router_enhanced import route
 
-# The actual pasted GUI log from the bug report (trimmed to the load-ladder
-# lines that matter, including the "kg sync complete" line that caused it).
 PASTED_GUI_LOG = (
     "[GUI][LOAD] attempt 1/13: requested (ctx=12384 gpu_layers=10 batch=128)\n"
     "[GUI][LOAD] verifying your settings on this machine "
@@ -36,8 +34,6 @@ def test_pasted_gui_log_no_longer_hijacks_the_memory_route():
 
 
 def test_bare_kg_alone_does_not_match_memory_internals():
-    # Isolates the exact token that caused the false positive, independent of
-    # the rest of the pasted log.
     out = route("persona_updater: kg sync complete — 1 entities, 0 relations")
     assert out.get("meta", {}).get("matched_by") != "eli.final_memory_internals_route_contract"
 
@@ -47,8 +43,6 @@ def test_bare_rag_alone_does_not_match_memory_internals():
     assert out.get("meta", {}).get("matched_by") != "eli.final_memory_internals_route_contract"
 
 
-# The fix must not blunt genuine mechanism questions -- these still name the
-# retrieval/storage stack unambiguously and should still route as before.
 def test_knowledge_graph_full_phrase_still_matches():
     out = route("Explain how your knowledge graph works internally")
     assert out["action"] == "EXPLAIN_MEMORY_RUNTIME", out
@@ -63,8 +57,6 @@ def test_hyde_still_matches():
     out = route("Explain how HyDE works in your retrieval pipeline start to finish")
     assert out["action"] == "EXPLAIN_MEMORY_RUNTIME", out
 
-
-# ── a pasted message from someone else (a live log: another assistant's critique of ELI) ──
 
 CHATGPT_CRITIQUE = (
     "Alright, tell ELI the review panel has its notes. ELI has evidence about its own memory "
@@ -83,7 +75,6 @@ def test_the_users_own_words_are_split_from_what_they_pasted():
     own, pasted = split_pasted("here's what it said:\n" + CHATGPT_CRITIQUE)
     assert own == "here's what it said" and pasted.startswith("Alright")
     assert split_pasted("a -> b is an arrow in code") == ("a -> b is an arrow in code", "")
-    # a report answers a short request for it; a long message is the user talking
     assert shortcut_text(CHATGPT_CRITIQUE) == ""
     assert shortcut_text("what is your runtime status?") == "what is your runtime status?"
 

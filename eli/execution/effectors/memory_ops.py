@@ -10,7 +10,6 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# "the full logs", "the transcript", "the exact timestamps": the record itself is asked for.
 _ASKS_FOR_THE_RECORD = re.compile(r"\b(?:logs?|transcripts?|records?|time\s?stamps?)\b", re.I)
 
 
@@ -22,7 +21,7 @@ def _named_in_last_reply(mem: Any) -> List[str]:
     names = re.findall(r"\b(?:[A-Z][\w'’]+(?:\s+(?:of|the|and|&)\s+)?){2,}|\b[A-Z][\w'’]{3,}\b", last)
     try:
         from eli.kernel.state import get_user_name
-        own = (get_user_name() or "").strip().lower()      # the user's own name is never what "him" means
+        own = (get_user_name() or "").strip().lower()
     except Exception:  # noqa: BLE001 - no profile: nothing of the user's to leave out
         own = ""
     out: List[str] = []
@@ -53,7 +52,6 @@ def _when_said_answer(a: str, topic: str, turn_args: Optional[Dict[str, Any]] = 
             if asked != "":
                 recent.append({**turn, "content": asked} if asked else turn)
         candidates = [t for t in [last_subject(recent)] if t]
-        # what ELI itself last named: "you remember him?" after ELI said who was playing
         candidates += _named_in_last_reply(mem)
     hits: List[Tuple[float, Dict[str, Any]]] = []
     for candidate in candidates:
@@ -70,7 +68,6 @@ def _when_said_answer(a: str, topic: str, turn_args: Optional[Dict[str, Any]] = 
         msg = f"I can't find a message of yours that mentions “{topic}” in our conversation log."
         return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "conversation_turns"}
     if asked_for_record:
-        # the record itself: each message, with its time, in full
         shown = hits[-8:]
         lines = [f"- {_t.strftime('%a %d %b %Y at %H:%M', _t.localtime(when))} ({age_label(when)}): "
                  f"“{' '.join(str(h.get('content') or '').split())[:400]}”" for when, h in shown]
@@ -96,7 +93,6 @@ def _get_memory_path():
 
 
 def memory_store(*a, **k):
-    # One implementation of memory_store (the executor's).
     from eli.execution.executor_enhanced import memory_store as _f
     return _f(*a, **k)
 
@@ -124,19 +120,15 @@ def _eli_user_info_report(*a, **k):
     return _f(*a, **k)
 
 
-# What to keep that only points back, with where to keep it: "it", "that properly in the database".
 _POINTS_BACK = re.compile(r"^(?:it|that|this|them|those)(?:\s+(?:properly|permanently|please|now|again|for\s+good|"
                           r"in|into|to|the|your|my|long[- ]term|database|db|memory|memories))*\W*$", re.I)
 
 
 def _h_memory_store(a, args):
     txt = str(args.get("text") or args.get("content") or args.get("message") or "").strip()
-    # Remove common prefixes like "memory: " and quotes
     txt = re.sub(r'^memory:\s*', '', txt, flags=re.IGNORECASE)
     txt = re.sub(r'^"(.+)"$', r'\1', txt)
     if not txt or _POINTS_BACK.match(txt):
-        # "store it": what was said before, what it tells of ELI in ELI's name. "it" itself was kept, and a store the
-        # model read with nothing in it answered "empty_text"
         from eli.cognition.correction_patterns import split_pasted
         from eli.memory.salience import said_of_eli
         from eli.runtime.session_continuity import said_before
@@ -154,7 +146,6 @@ def _h_memory_store(a, args):
     elif not isinstance(tags, list):
         tags = []
 
-    # Local JSONL memory_store() first, then the other backends.
     try:
         result = memory_store(txt, tags=tags)
         if isinstance(result, dict):
@@ -174,12 +165,11 @@ def _h_memory_store(a, args):
             result["response"] = _msg
         return result
     except Exception as e:
-        # Last resort: canonical Memory class
         try:
             from eli.memory.memory import get_memory
             _mem = get_memory()
             stored = _mem.store_memory(txt, tags=",".join(tags) if isinstance(tags, list) else str(tags)) or {}
-            if not stored.get("ok"):        # a write the filter refused or that failed is not stored
+            if not stored.get("ok"):
                 why = stored.get("reason") or stored.get("error") or "the memory write failed"
                 msg = f"Not stored: {why}."
                 return {"ok": False, "action": a, "skipped": bool(stored.get("skipped")), "error": str(why),
@@ -287,7 +277,6 @@ def _h_user_identity_summary(a, args):
 
 
 def _h_message_time_query(a, args):
-    # "when did I write about X": every message of the user's that mentions it, by day
     if (args or {}).get("topic") is not None:
         try:
             return _when_said_answer(a, str((args or {}).get("topic") or "").strip(), args or {})
@@ -364,7 +353,7 @@ def _plain_hit(text: str) -> str:
         said = " ".join(m.group("said").split())
         if not re.search(r"\d{1,2}:\d{2}|\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b",
                          stamp):
-            return f"{stamp} {said}"            # a thing in brackets ("[Lisbon] (place)"), not a time
+            return f"{stamp} {said}"
         if ", " in stamp:
             day, ago = stamp.split(", ", 1)
             stamp = f"{day} ({ago})"
@@ -391,7 +380,6 @@ def _h_memory_recall(a, args):
         lim = 5
 
     if not q and str(args.get("referent") or "") == "last_reply":
-        # "you remember him?": the one ELI itself last named
         from eli.memory.memory import get_memory as _get_mem_named
         names = _named_in_last_reply(_get_mem_named())
         if not names:
@@ -402,13 +390,11 @@ def _h_memory_recall(a, args):
         return {"ok": False, "action": a, "error": "empty_query", "content": "empty_query", "response": "empty_query"}
 
     def _dated(h: Dict[str, Any], text: str) -> str:
-        # Each memory says when it is from.
         from eli.cognition.evidence_format import row_time, turn_stamp
         when = row_time(h)
         stamp = turn_stamp(when) if when else ""
         return f"[{stamp}] {text}" if stamp else text
 
-    # 1) Canonical Memory class (proven working)
     try:
         from eli.memory.memory import get_memory as _get_mem_recall
         _mem_r = _get_mem_recall()
@@ -417,7 +403,6 @@ def _h_memory_recall(a, args):
         _said = str((turn_facts_var.get() or {}).get("user_input") or "").strip()
         hits = [h for h in hits if str(h.get("text", "") or "").strip() != _said]
         if isinstance(hits, list):
-            # Truncate each hit and cap the total: large hits crash llama.cpp.
             _PER_HIT_CHARS = 300
             _MAX_TOTAL_CHARS = 3000
             lines, total = [], 0
@@ -439,7 +424,6 @@ def _h_memory_recall(a, args):
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    # 2) Fallback: canonical Memory class
     try:
         from eli.memory.memory import get_memory
         _mem = get_memory()
@@ -462,7 +446,6 @@ def _h_memory_forget(a, args):
             clear_pending_proposal()
         except Exception:
             log.debug("pending forget not cleared", exc_info=True)
-        # What could not be removed (Memory.forget's *_kept keys: the audit chain) is said apart.
         _parts = [f"{v} {k}" for k, v in _rep.items() if v and not k.endswith("_kept")]
         _kept = [f"{v} {k[:-len('_kept')].replace('_', ' ')}" for k, v in _rep.items() if v and k.endswith("_kept")]
         msg = ("Forgotten: " + ", ".join(_parts) + "."
@@ -470,7 +453,6 @@ def _h_memory_forget(a, args):
             if _rep.get("memories") else "Nothing matched those ids, so nothing was deleted."
         return {"ok": bool(_rep.get("memories")), "action": a, "report": _rep, "content": msg, "response": msg}
     query = str(args.get("query") or "").strip()
-    # A document ELI read is forgotten with its passages and vectors; the file on disk is left alone.
     _dindex, _duid, _docs = None, "", []
     try:
         from eli.kernel import request_context as _rc_forget

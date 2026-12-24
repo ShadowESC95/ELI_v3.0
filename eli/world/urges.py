@@ -33,10 +33,8 @@ log = logging.getLogger(__name__)
 
 KEPT = 12
 TEXT_MAX = 300
-# An act nobody has taken back after this long stood: the figure given for it is settled right.
 STOOD_SECONDS = 86400.0
 
-# Which events are moments of ELI's own, and what kind of moment each is.
 MOMENTS = {
     "reflection": "insight",
     "task_opened": "goal",
@@ -45,16 +43,14 @@ MOMENTS = {
     "upgrade_candidate": "ambition",
     "belief_changed": "belief",
     "error_detected": "trouble",
-    "game_played": "play",           # a game ELI made up, played together (eli/world/games.py)
+    "game_played": "play",
 }
-DONE_FOR_YOU = "done_for_you"        # a tool that worked, when what came of it was for the user
+DONE_FOR_YOU = "done_for_you"
 TIME_OF_DAY = "time_of_day"
-# Thoughts that are moments too, by kind; a memory let go or a wrong recall only once settled (thought_moments).
 THOUGHT_MOMENTS = {"surprise": "surprise", "conflict": "conflict", "proposal": "ambition", "diagnosis": "trouble",
                    "memory": "memory", "recall": "recall"}
-THOUGHT_DAYS = 1.0                   # a thought older than this is no longer a moment to act on
-ACTED_KEPT = 200                     # thought ids ELI has acted on, kept so none is acted on twice
-# the room itself talking, and the World panel's buttons for trying events out
+THOUGHT_DAYS = 1.0
+ACTED_KEPT = 200
 _NOT_HIS = ("spatial_client", "composer", "world_building", "eli_world_panel")
 
 
@@ -68,7 +64,7 @@ def consider(state: EliWorldState, event: WorldEvent) -> None:
     if kind is None or len(text) < 12 or event.source in _NOT_HIS:
         return
     if text.lower().startswith("proactive tick"):
-        return                      # the loop counting its own work is not a thought
+        return
     space = state.spaces.setdefault(OWN_ROOM, dict(OWN_ROOM_INFO))
     urges = [u for u in space.get("urges") or [] if isinstance(u, dict)]
     if any(u.get("text") == text for u in urges):
@@ -149,13 +145,12 @@ def act(scene: Optional[Dict[str, Any]] = None, *,
         return None
     settle_stood()
     urge = _first_by_interest(pending)
-    # Act only if acts of this kind stood as often as acts as a whole (eli/cognition/epistemics, kind act).
     stood = _stands(urge)
     if not stood["act"]:
         _settle(urge)
         _thought_of(urge, [], stood, decision="declined")
         return None
-    outcome = composer.compose(None, scene, about=urge, generate=generate)   # ComposeError leaves it waiting
+    outcome = composer.compose(None, scene, about=urge, generate=generate)
     _settle(urge)
     made = [r.get("name") for r in outcome.get("results") or [] if r.get("ok") and r.get("name")]
     if made:
@@ -182,7 +177,6 @@ def _quiet_minutes() -> float:
         since = float(seconds_since_foreground())
     except (ImportError, AttributeError, TypeError, ValueError):
         return 0.0
-    # no conversation yet this run gives a very large number: nothing to measure from
     return round(since / 60.0, 1) if 0.0 <= since < 7 * 86400.0 else 0.0
 
 

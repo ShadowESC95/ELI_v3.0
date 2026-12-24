@@ -286,8 +286,6 @@ def suggest_local_hosts() -> List[str]:
     return hosts
 
 
-# One-click setup: find a broker over mDNS (zeroconf) or the conventional local names.
-
 _MDNS_MQTT_SERVICES = ("_mqtt._tcp.local.", "_secure-mqtt._tcp.local.")
 
 
@@ -310,7 +308,6 @@ def discover_brokers_mdns(timeout: float = 2.5) -> List[Dict[str, Any]]:
     found = [{"host": h["host"], "port": int(h.get("port") or 1883), "name": str(h.get("name") or "").split(".")[0],
               "tls": "secure-mqtt" in str(h.get("service") or ""), "source": "mdns"}
              for h in hits if h.get("host")]
-    # De-duplicate on host:port, preserving discovery order.
     seen, unique = set(), []
     for b in found:
         key = (b["host"], b["port"])

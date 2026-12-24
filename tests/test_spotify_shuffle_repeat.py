@@ -1,5 +1,4 @@
 """Shuffle/repeat media control tests."""
-# The media layer lives in effectors/media.py (the executor re-exports it), so patch it there.
 from eli.execution.effectors import media as ex
 
 
@@ -14,7 +13,7 @@ def test_shuffle_media_uses_cross_platform(monkeypatch):
     out = ex.shuffle_media()
     assert out["action"] == "SHUFFLE_MEDIA"
     assert out["ok"] is True
-    assert calls == [("spotify", "Toggle")]      # no state asked for: toggled
+    assert calls == [("spotify", "Toggle")]
 
 
 def test_repeat_media_uses_cross_platform(monkeypatch):

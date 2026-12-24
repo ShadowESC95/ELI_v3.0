@@ -95,7 +95,6 @@ def test_the_tier_has_one_writer():
                                                 "store_reflective", "get_db_routing_info"))
 
 
-# ── backfill: an existing install must not start with an empty tier ─────────
 def _legacy_install(tmp_path, patterns):
     """A pre-2.1.87 profile: user_patterns populated, no semantic table at all."""
     import time as _t
@@ -169,7 +168,6 @@ def test_a_cleared_tier_is_not_silently_refilled(tmp_path):
     con.close()
 
     pe.ensure_profile_tables(path)
-    # Documented consequence: an empty tier IS re-seeded from history.
     assert _facts(path), "backfill runs whenever the tier is empty"
 
 

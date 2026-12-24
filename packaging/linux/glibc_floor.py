@@ -27,7 +27,6 @@ def parse(text: str) -> tuple[int, int]:
 def needed_by(path: str) -> tuple[int, int] | None:
     """Highest GLIBC version this file asks the host for, or None when it asks for none."""
     out = subprocess.run(["readelf", "-V", "--wide", path], capture_output=True, text=True).stdout
-    # needs only: a library that defines GLIBC_x.y is not asking for it
     start = out.find("Version needs section")
     if start < 0:
         return None

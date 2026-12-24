@@ -73,7 +73,6 @@ def _h_runtime_status(a, args):
     return {'ok': bool(rep.get('ok', True)), 'action': a, 'report': rep, 'content': txt, 'response': txt}
 
 
-# Words that ask for the reading itself; a message with other words asks something about it and is answered in words.
 _READING_WORDS = frozenset(("show", "check", "give", "tell", "me", "my", "your", "the", "and", "of", "on", "in",
                             "what", "what's", "whats", "is", "are", "current", "now", "please", "status", "stats",
                             "usage", "use", "gpus", "gpu's", "card", "cards", "temp", "how", "hot", "report",
@@ -102,7 +101,6 @@ def _h_gpu_status(a, args):
         text = (text + "\n\nGPU use:\n" + "\n".join(use["lines"])).strip()
     question = str((args or {}).get("question") or (args or {}).get("query") or "") if isinstance(args, dict) else ""
     explain = bool(question) and _asks_about_the_reading(question, rep.get('content') or '')
-    # "2 minutes for a response with 41 layers on gpu?": how long the last turns took and where, from the record
     from eli.cognition.self_claims import speed_record
     timed = speed_record(question) if question else ""
     if timed:
@@ -217,7 +215,6 @@ def _h_autopilot_debug(a, args):
         apply = bool(_a.get("apply") or _a.get("fix"))
         verify = bool(_a.get("verify") or _a.get("reproduce"))
         if apply or verify:
-            # Closed loop: reproduce, and with apply a validated, auto-reverting fix, re-verified; never commits.
             trace = _dbg.resolve(error_text=error_text, targets=list(targets), apply=apply)
             msg = _dbg.format_resolution(trace)
             return {"ok": True, "action": a, "content": msg, "response": msg,

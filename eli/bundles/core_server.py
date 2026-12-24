@@ -33,7 +33,6 @@ def _start(port: int) -> Any:
 
     from api.server import app
 
-    # Signal handlers are skipped off the main thread, so this is safe beside a window.
     server = uvicorn.Server(
         uvicorn.Config(
             app, host="127.0.0.1", port=port, log_level="warning", loop="asyncio"
@@ -55,7 +54,6 @@ def start() -> tuple[int | None, Any]:
     if running(port):
         return port, None
     if port_in_use(port):
-        # another program (ELI v2 among them) holds it: ELI serves on the next free port, and says so
         moved = free_port_after(port)
         log.warning("port %s is held by another program; ELI serves on %s", port, moved or "none")
         if not moved:

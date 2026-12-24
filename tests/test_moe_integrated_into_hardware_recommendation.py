@@ -73,6 +73,6 @@ def test_gpu_present_but_backend_inactive_does_not_crash_or_suggest_gpu_layers(m
         moe_offload, "plan",
         lambda *a, **k: plan_calls.append(k) or {"resident_gb": 2.0, "experts_gb": 17.7, "layers": 40},
     )
-    rec = recommend(_gpu_hw(), _moe_model())  # must not raise
+    rec = recommend(_gpu_hw(), _moe_model())
     assert rec.n_gpu_layers == 0
     assert not plan_calls, "moe_offload.plan() must not even be called when the backend is inactive"

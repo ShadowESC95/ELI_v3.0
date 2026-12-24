@@ -13,8 +13,6 @@ def isolated_log(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_COMMAND_SEQUENCE_LOG", str(tmp_path / "seq.json"))
 
 
-# ---- infer_dependencies unit tests (broker mocked/absent — no real model call) ----
-
 def test_single_command_never_calls_the_broker():
     with patch("eli.cognition.inference_broker.get_broker") as gb:
         gb.side_effect = AssertionError("should not be called for a single command")
@@ -67,8 +65,6 @@ def test_malformed_json_returns_independent():
         assert depgraph.infer_dependencies(["a", "b"]) == {}
 
 
-# ---- MULTI_COMMAND integration: a failed dependency blocks its dependent ----
-
 def test_a_failed_step_blocks_only_its_dependent():
     cmds = ["this will definitely fail", "depends on the first", "an independent third thing"]
     with patch("eli.execution.command_dependency_graph.infer_dependencies",
@@ -77,7 +73,6 @@ def test_a_failed_step_blocks_only_its_dependent():
 
     assert r["meta"]["dependencies"] == {1: [0]}
     assert "skipped — depends on step 0 which failed" in r["content"]
-    # step 2 (independent) still ran — not swallowed by step 0's failure
     assert r["content"].count("•") == 3
     assert r["ok"] is False
 
@@ -90,12 +85,10 @@ def test_skipped_step_is_marked_not_done_and_retried_on_resume():
 
     from eli.execution.command_sequence_log import start_or_resume
     resumed = start_or_resume("two chained commands", cmds)
-    # neither the failed step nor the step skipped because of it counts as done
     assert resumed["done_ok"] == {}
 
 
 def test_a_step_that_did_nothing_is_not_there_for_its_dependent(monkeypatch):
-    # a play that played nothing said ok; the step that needed it ran anyway
     from eli.execution import router_enhanced
     from eli.execution.effectors import load_all, registry
 

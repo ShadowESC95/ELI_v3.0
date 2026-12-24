@@ -19,25 +19,20 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Below this the detectors are guessing, and a guess should not change behaviour: the sureness a state needs to stand
-# clear of neutral (eli/cognition/affect_state: |z| at least Z_SIG, the chance 2Φ(Z_SIG) − 1).
 _MIN_CONFIDENCE = math.erf(Z_SIG / math.sqrt(2.0))
 
-# Frustration/anger: the user wants the thing to work, not a discussion about it.
 _FRUSTRATED = {"angry", "irritated", "frustrated", "annoyed"}
-# Low mood / fatigue: interrupting is a cost, so non-urgent initiative waits.
 _LOW = {"sad", "tired", "exhausted", "down", "low"}
-# Handled elsewhere, on purpose — see the module docstring.
 _CRISIS = {"despairing", "hopeless", "suicidal"}
 
 
 @dataclass(frozen=True)
 class AffectPolicy:
     """What ELI should *do* differently right now."""
-    prefer_brevity: bool = False       # cut hedging and preamble; answer, don't discuss
-    defer_proactive: bool = False      # hold non-urgent initiative until later
-    offer_to_take_over: bool = False   # after repeated failure, offer to do it directly
-    prefer_certainty: bool = False     # avoid speculative answers; verify or say nothing
+    prefer_brevity: bool = False
+    defer_proactive: bool = False
+    offer_to_take_over: bool = False
+    prefer_certainty: bool = False
     detected: str = "neutral"
     confidence: float = 0.0
     reason: str = ""
@@ -82,7 +77,7 @@ def _recent_failures(user_id: str = "") -> int:
             if valence_of(detected) == "negative":
                 n += 1
             else:
-                break  # only count an unbroken recent run
+                break
         except Exception:
             break
     return n
@@ -105,15 +100,12 @@ def current_policy(user_id: str = "") -> AffectPolicy:
     last read's own word for which feeling it is."""
     detected, confidence = _read()
     if detected in _CRISIS:
-        # Not ours: neutral, so a tone tweak never substitutes for the crisis path.
         return AffectPolicy(detected=detected, confidence=confidence,
                             reason="crisis handling owns this state")
     label, state_confidence = _state(user_id)
-    # A state stands when it is sure; an unsure neutral state leaves the read as the measure.
     if label == "neutral" and state_confidence < _MIN_CONFIDENCE:
         label = ""
     if label:
-        # a state stands: its own sureness is the measure, and a read of the other sign is a spike
         from eli.cognition.emotion_timeline import STATE_AS_EMOTION, valence_of
         if label != "neutral" and valence_of(detected) != label:
             detected = STATE_AS_EMOTION.get(label, detected)

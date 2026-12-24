@@ -82,9 +82,9 @@ def status() -> Dict[str, Any]:
     name = next((n for n, p in found.items() if current is not None and p == current), "")
     return {
         "type": "eli_mind",
-        "loaded": _loaded(),            # a model is in memory now
-        "model": name,                  # the one that is, or the one that would be used
-        "chosen": _chosen(),            # False: nobody chose it; it is only the one used last
+        "loaded": _loaded(),
+        "model": name,
+        "chosen": _chosen(),
         "models": [{"name": n, "size_gb": _size_gb(p)} for n, p in found.items()],
     }
 
@@ -96,7 +96,7 @@ def choose(name: str) -> Dict[str, Any]:
     if path is None:
         raise MindError("unknown_model", f"there is no model called {name!r} here")
     if _loaded() and _resolved() == path:
-        return status()                 # already ELI's mind: nothing to load
+        return status()
     try:
         from eli.core.runtime_settings import apply_runtime_settings
         result = apply_runtime_settings(

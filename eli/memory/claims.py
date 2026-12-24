@@ -45,7 +45,6 @@ CREATE INDEX IF NOT EXISTS idx_claims_rel ON memory_claims(subject, relation, st
 
 _KEY = re.compile(r"\s+")
 
-# Who a claim is about: SUBJECT_USER is this install's owner; ELI's own stances are SUBJECT_ELI, never among the user's facts.
 SUBJECT_USER = "user"
 SUBJECT_ELI = "eli"
 
@@ -56,18 +55,13 @@ def user_subject(owner_key: str = "") -> str:
     key = str(owner_key or "").strip()
     return f"{SUBJECT_USER}:{key}" if key else SUBJECT_USER
 
-# What the user is doing now changes often: a newer value replaces the old one whoever reported it.
 CHANGES_OFTEN = frozenset({"watching", "playing", "reading", "listening_to"})
 
-# Bumped when extraction changes, so the history is read again (Memory.backfill_claims).
 EXTRACT_VERSION = "2"
 
-# Origins as belief revision names provenance (belief.PROVENANCE_WEIGHT), so a source counts alike toward a claim and a belief.
 ORIGINS = {"user_said": "user_explicit", "user_explicit": "user_explicit", "user_passing": "user_passing",
            "document": "document", "observed": "observed", "eli_said": "inferred", "inferred": "inferred"}
-# The user's own word: a newer one replaces an older one, and other origins are disputed against it.
 USERS_WORD = frozenset({"user_said", "user_explicit", "user_passing"})
-# ELI's model's reading of the user: one more source when it agrees with their word, no claim against it, an inference elsewhere.
 READING = "inferred"
 
 
@@ -150,7 +144,6 @@ def ensure_schema(conn) -> None:
     committed before its claims were withdrawn), so it is never used inside a caller's transaction."""
     try:
         path = str((conn.execute("PRAGMA database_list").fetchone() or ("", "", ""))[2] or "")
-        # the file as it is now: a store wiped and made again is a new one
         where = f"{path}:{os.stat(path).st_ino}" if path else ""
     except Exception:  # noqa: BLE001 - a connection that cannot say its file is made sure of each time
         where = ""
@@ -183,13 +176,9 @@ def _same(a: str, b: str) -> bool:
     return False
 
 
-# What a word ends in when it is the same word in another form ("name", "named"; "work", "works").
 _ENDINGS = ("ing", "es", "ed", "en", "s", "d", "n", "e")
-# The short forms a word carries on its end ("you're", "user's"): no words of the fact's own.
 _CONTRACTED = re.compile(r"(?<=\w)['’](?:re|s|m|ve|ll|d)\b")
-# What turns a statement into its denial: two records that differ in it are never one fact.
 _DENIES = re.compile(r"\b(?:not|no|never|none|nor|without|cannot)\b|n['’]t\b", re.I)
-# Words every record about the user shares, which say nothing of the fact itself.
 _OF_THE_USER = frozenset({"user", "has", "have", "had", "he", "she", "him", "his", "her"})
 
 
@@ -201,7 +190,6 @@ def _stem(word: str) -> str:
             break
     if word.endswith("e") and len(word) > 2:
         return word[:-1]
-    # the y a word's other forms turn to i ("study", "studi-es"); a short word ending in i is its own ("ski")
     return word[:-1] + "y" if word.endswith("i") and len(word) > 3 else word
 
 
@@ -212,7 +200,6 @@ def says(text: Any) -> Tuple[frozenset, bool]:
     from eli.cognition.scoring import STOPWORDS
     from eli.runtime.profile_extractor import split_evidence
     label = split_evidence(str(text or ""))[0]
-    # a figure is a word of the fact however short ("season 2" is not "season 3"); a lone letter is not
     words = frozenset(t if t.isdigit() else _stem(t) for t in re.findall(r"[a-z0-9]+", _CONTRACTED.sub("", label).lower())
                       if t not in STOPWORDS and t not in _OF_THE_USER and (t.isdigit() or len(t) > 1))
     return words, bool(_DENIES.search(label))
@@ -238,7 +225,7 @@ def _confirm(conn, cid: int, roots_json: Any, c_origin: str, origin: str, root: 
     """One more statement of a standing claim's value: counted when it is another confirmation
     (_is_new), and the claim as sure as all its sources together (confirmed)."""
     confs = _confirmations(roots_json, c_origin)
-    if not confs:       # a claim from before its first statement was kept: that statement counts
+    if not confs:
         confs = [{"root": None, "origin": str(c_origin or ""), "day": ""}]
     day = _day(vfrom)
     if not _is_new(confs, root, origin, day):
@@ -325,7 +312,7 @@ def record(conn, relation: str, value: str, *, subject: str = "user", single_val
         side = next((r for r in conn.execute(
             "SELECT id, value, origin, source_roots FROM memory_claims WHERE subject = ? AND relation = ? "
             "AND status = 'disputed'", (subject, relation)).fetchall() if _same(r[1], value)), None)
-        if side is not None:       # one side of a dispute: borne out, nothing settled
+        if side is not None:
             _confirm(conn, side[0], side[3], side[2], origin, root, vfrom, now)
             return int(side[0])
         if _reading_contradicts(conn, subject, relation, value):
@@ -339,7 +326,6 @@ def record(conn, relation: str, value: str, *, subject: str = "user", single_val
         if weighed == "hold":
             return None
         verdict = weighed
-    # Said before what ELI already holds: it held until the newer value took over, and does not replace it.
     standing_from = max((float(r[4] or 0.0) for r in cur), default=0.0)
     if single_valued and cur and vfrom < standing_from:
         cursor = conn.execute(
@@ -353,7 +339,6 @@ def record(conn, relation: str, value: str, *, subject: str = "user", single_val
         verdict != "concede" and not is_users_word(origin)
         and any(is_users_word(o) for _c, _v, o, _r, _f in cur)))
     if single_valued and cur and relation not in CHANGES_OFTEN and disputes:
-        # the standing claim is now contradicted: its sureness carries that, as the newcomer's carries it
         for cid, _cval, c_origin, roots_json, _vf in cur:
             confs = _confirmations(roots_json, c_origin) or [{"origin": c_origin}]
             conn.execute("UPDATE memory_claims SET contested = 1, confidence = ? WHERE id = ?",
@@ -367,7 +352,7 @@ def record(conn, relation: str, value: str, *, subject: str = "user", single_val
              str(source_text or "")[:400], origin, sureness(origin, 1, contradicted_by=standing_origin), now,
              _first(origin, root, vfrom)))
         disputed_id = int(cursor.lastrowid)
-        if not verdict:      # ELI found this one itself: it says so (a verdict weighed or passed in is voiced already)
+        if not verdict:
             _raise_conflict(conn, subject, relation, [str(r[1]) for r in cur], value, origin, disputed_id)
         return disputed_id
     superseded = None
@@ -660,7 +645,6 @@ def resolve_conflict(conn, relation: str, value: str, subject: str = "user", now
             "SELECT id, value, status, source_roots, origin FROM memory_claims WHERE subject = ? AND relation = ? "
             "AND status IN ('current', 'disputed')", (subject, relation)).fetchall():
         if _norm(cval) == keep:
-            # the user settled it: one more statement of theirs, and nothing stands against it now
             confs = _confirmations(roots_json, c_origin) or [{"root": None, "origin": str(c_origin or ""), "day": ""}]
             confs.append({"root": None, "origin": "user_said", "day": _day(now)})
             conn.execute("UPDATE memory_claims SET status = 'current', contested = 0, confidence = ?, origin = 'user_said', "
@@ -747,7 +731,7 @@ def describe(claim: Dict[str, Any]) -> str:
     rel = str(claim["relation"]).replace("_", " ")
     if not claim.get("valid_to"):
         span = f"since {day(claim['valid_from'])}"
-    elif claim.get("valid_from") is None:          # held, from a time not said, until then
+    elif claim.get("valid_from") is None:
         span = f"until {day(claim['valid_to'])}"
     else:
         span = f"{day(claim['valid_from'])} to {day(claim['valid_to'])}"
@@ -781,12 +765,10 @@ def basis(claim: Dict[str, Any]) -> str:
         prob = chance(claim)
         if prob.n:
             checked = f"; chance {prob.p:.2f} after {prob.n} such claims were checked"
-    except (OSError, ValueError, ImportError) as failure:   # the ledger unreadable: the sureness stands
+    except (OSError, ValueError, ImportError) as failure:
         log.debug("claim chance unavailable: %s", failure)
     return f"sure {sure:.2f}: {how} {times}{against}{checked}"
 
-
-# Extraction: a small, exact set of first-person statements; the frame is case-blind, only a name or place value keeps its case.
 
 _SCHEDULE = r"(nights?|days?|evenings?|weekends?|mornings?|part[- ]time|full[- ]time|from home|remotely|shifts?)"
 _PLACE = r"((?-i:[A-Z][\w'’-]*(?:\s+[A-Z][\w'’-]*){0,3}))"
@@ -798,13 +780,10 @@ _PATTERNS: List[Tuple[str, str, bool, "re.Pattern"]] = [
     ("occupation", "single", True, re.compile(r"\bI\s+work\s+as\s+(?:an?\s+)?([a-z][a-z -]{2,40}?)(?=[.,;!?]|\s+(?:at|for|in|now|but|and)\b|$)", re.I)),
     ("lives_in", "single", True, re.compile(rf"\bI(?:'ve| have)?\s+(?:now\s+)?(?:live in|moved to|relocated to|am based in|'m based in)\s+{_PLACE}", re.I)),
 ]
-# "my <word> is called <Name>" / "I have a <word> named <Name>" names that thing; a bare "my <x> is <Word>" only an animal.
 _PET = re.compile(rf"\bmy\s+([a-z]+)(?:'s\s+name\s+is|\s+is\s+(?:called|named)|,?\s+(?:called|named))\s+{_NAME}\b"
                   rf"|\bmy\s+(dog|cat|rabbit|parrot|horse)\s+is\s+{_NAME}\b"
                   rf"|\bI\s+(?:have|own|keep)\s+(?:a|an|one)\s+([a-z]+),?\s+(?:called|named)\s+{_NAME}\b", re.I)
-# A schedule said in the singular ("the night shift") is the one said in the plural ("nights").
 _ONE_SHIFT = re.compile(r"^(night|day|evening|morning|weekend)$")
-# A change the statement says happened ("now", "we moved") replaces the user's old word; otherwise a contradiction is weighed.
 _CHANGED = re.compile(r"\b(?:now|nowadays|these days|any\s*more|no longer|moved|moving|changed|switched|started|"
                       r"new|since|recently|just|anymore)\b", re.I)
 _PAST = re.compile(r"\b(?:I\s+used\s+to|I\s+no\s+longer|I\s+don'?t\s+.{0,20}\s+any\s*more|I\s+stopped|I\s+quit)\b", re.I)
@@ -814,7 +793,6 @@ _NO_LONGER = re.compile(r"\bI\s+(?:no longer|don'?t\s+(?:work|live)\b.{0,30}\ban
 _HEDGED = re.compile(r"\b(?:maybe|might|perhaps|thinking of|considering|planning to|hoping to|hope to|would like to|if i|when i|imagine|suppose|what if)\b", re.I)
 
 
-# Present tense only: "going to play" or "was watching" is not what is happening now.
 _VERBS = (("watching", r"w[a-z]{0,2}tch(?:ing|in)"), ("playing", r"pla?y(?:ing|in)"),
           ("reading", r"read(?:ing|in)"), ("listening_to", r"listen(?:ing|in)\s+to"))
 _ADVERBS = r"(?:(?:still|currently|now|just|actually|also|literally|only|really)\s+)*"
@@ -836,10 +814,8 @@ _NOT_A_TITLE = {"it", "that", "this", "them", "something", "nothing", "stuff", "
                 "a film", "a movie", "a show", "films", "movies", "shows", "youtube", "videos", "music", "a game",
                 "games", "some tv", "a bit", "around", "with you", "you", "me", "along", "out", "the news",
                 "please", "pls", "plz", "mate", "bud", "now", "again"}
-# "check what series I am watching" asks; it does not tell.
 _ASKED = re.compile(r"\b(?:what|which|whatever|whichever)\b[^.!?]{0,80}$", re.I)
 _TAG_QUESTION = re.compile(r",\s*(?:and\s+)?(?:you|u|yourself|how about you|what about you|wbu|hbu)\s*\?+\s*$", re.I)
-# A season and episode: "season 3, episode 6", "S1 E10", "S02E05". Also read by grounding_escalation.
 EPISODE_MARKER = r"\b(?:season|s)\s*\d{1,2}\s*[,·x]?\s*(?:episode|ep|e)\.?\s*\d{1,3}\b"
 _EPISODE = re.compile(rf"^\s*(?P<show>[^—–|]+?)\s*(?:[—–:|-]+\s*)?{EPISODE_MARKER}", re.I)
 
@@ -894,7 +870,6 @@ def extract(text: str) -> List[Dict[str, Any]]:
         return now_doing
     stop = bool(_NO_LONGER.search(t))
     past = bool(_PAST.search(t)) and not stop
-    # Take the negating or past marker out so the same patterns read what the statement is about.
     body = re.sub(r"\b(?:used to|no longer|stopped|quit|don'?t)\b\s*", "", t, flags=re.I) if (stop or past) else t
     out: List[Dict[str, Any]] = []
     for relation, _kind, single, pat in _PATTERNS:
@@ -923,7 +898,6 @@ def record_from_text(conn, text: str, *, source_memory_id: Optional[int] = None,
     ids: List[int] = []
     for c in extract(text):
         if c["retire"]:
-            # only the value the user said ended ("I no longer work at Acme" leaves another employer)
             retire(conn, c["relation"], subject=subject, value=c["value"], at=when)
             continue
         cid = record(conn, c["relation"], c["value"], subject=subject, single_valued=c["single_valued"],
@@ -934,7 +908,6 @@ def record_from_text(conn, text: str, *, source_memory_id: Optional[int] = None,
     return ids
 
 
-# A line written about the user (third person or no subject) is read as first person by the same patterns; "he"/"she" are left alone.
 _ABOUT_SUBJECT = re.compile(r"^(?:the\s+user|user|they)\b(?!['’])\s*", re.I)
 _ABOUT_OWNER = re.compile(r"\b(?:the\s+)?user(?:'s|’s)|\btheir\b", re.I)
 _VERB_FIRST = re.compile(r"^((?:(?:now|currently|still|also|recently|usually|mostly|often|just)\s+)*)([a-z]+)\b", re.I)
@@ -966,11 +939,9 @@ def first_person(line: str) -> str:
     if not verb or verb.group(2).lower() in ("i", "my"):
         return s
     word = verb.group(2)
-    # With no subject, the line starts with a verb in the third person or the past ("Moved to Ashby Green").
     low = word.lower()
     if not subject and not (low in _BASE_FORM or (len(low) > 2 and low.endswith(("s", "ed")))):
         return s
-    # the adverbs before the verb ("currently works", "recently moved") say nothing the patterns read
     return f"I {_base_verb(word)}{rest[verb.end():]}"
 
 

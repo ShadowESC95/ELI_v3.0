@@ -32,7 +32,6 @@ def test_speech_fragments_are_still_asked_about():
     assert route("thanks")["action"] == "NOOP"
 
 
-# The real FastAPI stack in a process of its own, without the run's ELI_API_ settings.
 _API_DRIVER = textwrap.dedent("""
     import os
     os.environ.pop("ELI_API_TOKEN", None)

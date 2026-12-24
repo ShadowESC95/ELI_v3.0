@@ -25,7 +25,6 @@ log = get_logger(__name__)
 
 Box = Dict[str, Any]
 
-# Roles worth treating as "actionable" for a click; deliberately narrow (a label or a panel matched by name is the wrong target).
 ACTIONABLE_ROLES = {
     "push button", "button", "toggle button", "check box", "radio button",
     "menu item", "check menu item", "radio menu item", "menu", "list item",
@@ -33,7 +32,6 @@ ACTIONABLE_ROLES = {
     "slider", "tree item", "table cell", "icon",
 }
 
-# Hard cap on tree walking: a browser exposes every DOM node, and this runs on a user-facing "click X" path.
 _MAX_NODES = 4000
 _MAX_DEPTH = 24
 
@@ -44,7 +42,6 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "").strip().lower())
 
 
-# A bundled Python (the AppImage) cannot load the distro's PyGObject (`_gi` is built for the system interpreter): the system interpreter runs this file and returns JSON.
 _SYSTEM_PYTHON = "/usr/bin/python3"
 _INPROC_ENV = "ELI_UI_TREE_INPROC"
 _HELPER = r"""
@@ -79,7 +76,7 @@ def _no_accessibility_bus() -> str:
         return "no graphical session here (DISPLAY and WAYLAND_DISPLAY are unset)"
     address = os.environ.get("AT_SPI_BUS_ADDRESS") or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
     if not address and os.environ.get("XDG_RUNTIME_DIR"):
-        address = "unix:path=" + os.path.join(os.environ["XDG_RUNTIME_DIR"], "bus")   # where D-Bus looks itself
+        address = "unix:path=" + os.path.join(os.environ["XDG_RUNTIME_DIR"], "bus")
     if not address:
         return "no session bus in this session"
     paths = [kv[len("path="):] for kv in re.split(r"[;,:]", address) if kv.startswith("path=")]
@@ -123,7 +120,7 @@ def unavailable_reason() -> str:
     return _UNAVAILABLE_REASON
 
 
-_SYSTEM_GI_NOTE = ""      # why the system's PyGObject was not used, for unavailable_reason
+_SYSTEM_GI_NOTE = ""
 
 
 def _system_gi_bases() -> tuple:
@@ -183,7 +180,6 @@ def _atspi():
         return Atspi
     except Exception as exc:
         _UNAVAILABLE_REASON = f"{type(exc).__name__}: {exc}" + (f" ({_SYSTEM_GI_NOTE})" if _SYSTEM_GI_NOTE else "")
-        # a bundled Python cannot load the system's bindings; the system Python is used instead
         log.debug("ui_tree: AT-SPI bindings do not load in this Python (%s)", _UNAVAILABLE_REASON)
         return None
 
@@ -208,12 +204,12 @@ def _node_box(node, score: float, query: str) -> Optional[Box]:
         comp = node.get_component_iface()
         if comp is None:
             return None
-        ext = comp.get_extents(0)          # 0 = ATSPI_COORD_TYPE_SCREEN
+        ext = comp.get_extents(0)
         x, y, w, h = int(ext.x), int(ext.y), int(ext.width), int(ext.height)
     except Exception:
         return None
     if w <= 0 or h <= 0 or x < 0 or y < 0:
-        return None                        # offscreen / not rendered
+        return None
     try:
         role = node.get_role_name() or ""
         name = node.get_name() or ""
@@ -240,7 +236,7 @@ def _node_box(node, score: float, query: str) -> Optional[Box]:
         "states": states,
         "source": "atspi",
         "query": query,
-        "_node": node,                     # kept for invoke(); never serialised
+        "_node": node,
     }
 
 
@@ -306,8 +302,6 @@ def find(query: str, *, actionable_only: bool = True, max_matches: int = 8,
         return []
     if actionable_only:
         found = [b for b in found if str(b.get("role") or "").lower() in ACTIONABLE_ROLES]
-    # Prefer higher score, then enabled, then smaller area (a tighter target is the
-    # control itself rather than the panel containing it).
     found.sort(key=lambda b: (-float(b.get("score") or 0),
                               not bool(b.get("enabled")),
                               int(b.get("w") or 0) * int(b.get("h") or 0)))

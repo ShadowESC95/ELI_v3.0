@@ -253,8 +253,6 @@ def test_adding_a_plain_http_registry_warns(env):
     assert any("plain http" in w for w in res["warnings"])
 
 
-# ── the fetch path itself ──────────────────────────────────────────────────────
-
 def test_listing_url_cannot_reach_this_machine(env):
     """A listing is written by a stranger. urllib follows redirects silently and the
     socket guard always permits loopback, so without this ELI is a confused deputy:
@@ -291,8 +289,6 @@ def test_a_public_registry_is_not_marked_private(env):
     entry = [r for r in M.list_registries() if r["id"] == "pub"][0]
     assert entry["allow_private"] is False
 
-
-# ── the one-click path ─────────────────────────────────────────────────────────
 
 def _clean_listing(source: bytes):
     """https, checksummed, free, no permissions, no pip — the quick-path case."""

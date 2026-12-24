@@ -38,7 +38,7 @@ def _system() -> str:
     return "linux"
 
 
-_TOOL_WAIT_S = 8.0     # what a tool here is given before it is taken as failed
+_TOOL_WAIT_S = 8.0
 
 
 def _run(args: list[str], timeout: float = _TOOL_WAIT_S) -> subprocess.CompletedProcess:
@@ -55,14 +55,11 @@ def _run(args: list[str], timeout: float = _TOOL_WAIT_S) -> subprocess.Completed
         )
     except subprocess.TimeoutExpired:
         log.warning("%s did not finish within %g s and was ended", Path(str(args[0])).name, timeout)
-        # 1: the generic failure status, as bt_platform._sh gives for a tool that could not be run
         return subprocess.CompletedProcess(args, 1, stdout="", stderr=f"did not finish within {timeout:g} s")
 
 
-# Launched children we don't wait for, held until they exit so each is reaped.
 _LAUNCHED: list = []
 _LAUNCH_LOCK = threading.Lock()
-# Bounds only a pathological loop; reaping runs first.
 _MAX_TRACKED_LAUNCHES = 64
 
 
@@ -75,10 +72,9 @@ def _reap_launched() -> int:
                 if proc.poll() is None:
                     alive.append(proc)
             except Exception:
-                continue          # handle already invalid; drop it
+                continue
         _LAUNCHED[:] = alive
         if len(_LAUNCHED) > _MAX_TRACKED_LAUNCHES:
-            # Keep the newest; the oldest are reaped when they exit or when ELI does.
             del _LAUNCHED[:-_MAX_TRACKED_LAUNCHES]
         return len(_LAUNCHED)
 
@@ -181,7 +177,7 @@ def _iter_macos_apps() -> Iterable[AppCandidate]:
             yield AppCandidate(name=path.stem, command=["open", "-a", path.stem], source="macos-app")
 
 
-_START_MENU = "windows start menu"     # its listing's key in the measured times (wait_bound)
+_START_MENU = "windows start menu"
 
 
 def _iter_windows_apps() -> Iterable[AppCandidate]:
@@ -254,7 +250,6 @@ def resolve_app(query: str) -> AppCandidate:
         if app.name.lower() == q:
             return app
 
-    # from the start of a word in the name: "ping" is in "Snipping Tool"
     starts = re.compile(r"(?<!\w)" + re.escape(q))
     contains = [app for app in apps if starts.search(app.name.lower())]
     if contains:
@@ -271,7 +266,6 @@ def resolve_app(query: str) -> AppCandidate:
     return AppCandidate(name=raw)
 
 
-# Desktop-id parts that name a maker or packaging, not the app ("gnome" would find gnome-shell).
 _NOT_THE_APP = frozenset({"desktop", "client", "application", "flatpak", "snap", "gnome", "freedesktop",
                           "github", "mozilla", "google", "microsoft", "apple"})
 
@@ -299,7 +293,6 @@ def _process_needles(target: "AppCandidate") -> list[str]:
     return _id_words(target, name_words=True)
 
 
-# Launchers, and tools that name an app in their arguments without being it ("playerctl -p spotify").
 _NOT_AN_APP = frozenset({"gtk-launch", "xdg-open", "gio", "flatpak-spawn", "env", "sh", "bash", "playerctl",
                          "grep", "pgrep", "pkill", "dbus-send", "gdbus", "busctl", "xdotool", "wmctrl"})
 
@@ -327,7 +320,7 @@ def _app_running(needles: list[str], *, loose: bool = True) -> bool:
                 found = any(n in " ".join([name] + argv) for n in needles)
             else:
                 parts = set(re.split(r"[\\/]+", argv[0] if argv else name)) | {name}
-                parts |= {part[:-len(".exe")] for part in parts if part.endswith(".exe")}   # Windows programs
+                parts |= {part[:-len(".exe")] for part in parts if part.endswith(".exe")}
                 found = any(n in parts for n in needles)
             if found:
                 return True
@@ -336,11 +329,10 @@ def _app_running(needles: list[str], *, loose: bool = True) -> bool:
     return False
 
 
-# How long each app took here to come up and to close, so a wait is measured, not a hand-set sleep.
-_WAIT_FACTOR = 2.0       # a wait allows twice the slowest time measured: room for a cold start
-_FIRST_WAIT_S = 30.0     # the bound for the first launch or close ever timed here, until one is measured
-_KEEP_PER_APP = 20       # measurements kept per app and kind: enough to hold its slow ones, and bounded
-_POLL_S = 0.25           # how often a wait looks again
+_WAIT_FACTOR = 2.0
+_FIRST_WAIT_S = 30.0
+_KEEP_PER_APP = 20
+_POLL_S = 0.25
 
 
 def _timings_file() -> Path:
@@ -417,7 +409,7 @@ def _await_ready(target: "AppCandidate", needles: list[str], was_running: bool) 
         if _app_running(needles):
             seen = True
         elif seen and not was_running:
-            _time.sleep(1.0)        # a launcher handing over to the app is gone a moment, not for good
+            _time.sleep(1.0)
             if not _app_running(needles):
                 return {"ok": False, "ready": False, "died": True}
         if _time.monotonic() >= deadline:
@@ -434,7 +426,7 @@ def open_app(name: str) -> dict:
     if not target.name:
         return _result(False, "OPEN_APP", "No app name supplied.")
 
-    found = None                     # whether anything by that name is on this machine, where that can be told
+    found = None
     if sysname == "linux":
         needles = _process_needles(target)
         was_running = _app_running(needles, loose=False)
@@ -482,8 +474,6 @@ def open_app(name: str) -> dict:
                 return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
 
     if found is False:
-        # nothing called that is here: what was named is no app, not a failure of opening apps ("open app failed 9 of
-        # its 11 recent uses" counted "commands yourself" and "thank you")
         return _result(False, "OPEN_APP", f"No app called {name} is installed here.", resolved=target.__dict__, found=False)
     return _result(False, "OPEN_APP", f"Could not open app: {name}", resolved=target.__dict__)
 
@@ -494,7 +484,7 @@ def app_program(target: AppCandidate) -> str:
     SystemSettings-style package names for a Windows store app. "" when ELI does not know the app."""
     cmd = [str(c) for c in (target.command or []) if str(c).strip()]
     while cmd and (os.path.basename(cmd[0]) == "env" or "=" in cmd[0]):
-        cmd = cmd[1:]  # env VAR=x program ...
+        cmd = cmd[1:]
     if cmd:
         exe = os.path.basename(cmd[0])
         if exe == "flatpak":
@@ -509,7 +499,7 @@ def app_program(target: AppCandidate) -> str:
     app_id = str(target.app_id or "")
     if app_id.lower().endswith(".exe"):
         return re.split(r"[\\/]", app_id)[-1]
-    if "!" in app_id:  # a store app: Package.Name_publisher!App -> its install folder's name
+    if "!" in app_id:
         return app_id.split("!", 1)[0].split("_", 1)[0]
     return ""
 
@@ -534,7 +524,7 @@ def _close_by_program(target: AppCandidate) -> Optional[dict]:
     if sysname == "windows":
         if program.lower().endswith(".exe"):
             res = safe_pkill(program, full_cmdline=False)
-        else:  # a store app's package name is in its install path
+        else:
             res = safe_pkill(program, full_cmdline=True)
     elif sysname in ("linux", "darwin"):
         res = safe_pkill(_posix_program_pattern(program), full_cmdline=True)
@@ -563,7 +553,6 @@ def _ask_linux_app_to_close(target: AppCandidate, needles: list[str]) -> str:
         ids = _found_windows(target, target.name, tool) if tool == "kdotool" else []
         if ids and _run([tool, "windowclose", ids[0]]).returncode == 0:
             return "its window"
-    # Only an app that is running: asking a D-Bus-activatable app that is not would start it.
     if not _app_running(needles, loose=False):
         return ""
     app_id = Path(str(target.desktop_id or "")).name
@@ -612,7 +601,7 @@ def _closed_once_gone(target: AppCandidate, needles: list[str], how: str, *, pid
             try:
                 procs.append(psutil.Process(pid))
             except psutil.NoSuchProcess:
-                continue                    # gone already
+                continue
     open_now = ((lambda: _app_running(needles, loose=False)) if procs is None
                 else (lambda: bool(_still_running(procs))))
     key = _timing_key(target)
@@ -634,7 +623,6 @@ def _closed_once_gone(target: AppCandidate, needles: list[str], how: str, *, pid
                    **({"closed": len(pids)} if pids is not None else {}))
 
 
-# user32's window calls, for the Windows window scripts
 _WINDOWS_USER32 = (
     "Add-Type -Namespace EliWin -Name User32 -MemberDefinition '"
     "[DllImport(\"user32.dll\")] public static extern bool ShowWindowAsync(IntPtr h, int show); "
@@ -644,9 +632,6 @@ _WINDOWS_USER32 = (
     "[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); "
     "[DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);'; "
 )
-# The app's windows as _found_windows finds them on Linux: the processes whose name holds one of
-# $env:ELI_PS_CLASSES, else those whose title holds one of $env:ELI_PS_NAMES (one per line, lower case).
-# Exit 2 when there is none; $h is the first one's window.
 _WINDOWS_FOUND = (
     "$classes = @($env:ELI_PS_CLASSES -split \"`n\" | Where-Object { $_ }); "
     "$names = @($env:ELI_PS_NAMES -split \"`n\" | Where-Object { $_ }); "
@@ -656,10 +641,6 @@ _WINDOWS_FOUND = (
     "@($names | Where-Object { $t.Contains($_) }).Count }) }; "
     "if (-not $found) { exit 2 }; $h = $found[0].MainWindowHandle; "
 )
-# Each action on the window found, done only once Windows shows it done (ShowWindowAsync returns whether the
-# window was visible, and SetForegroundWindow is often refused); one never done runs out of its time.
-# close asks each window as its close button would (the app may ask "save your changes?") and writes the
-# process ids of those that took it.
 WINDOWS_WINDOW_ACTIONS = {
     "exists": "exit 0",
     "minimise": "[EliWin.User32]::ShowWindowAsync($h, 6) | Out-Null; "
@@ -713,7 +694,6 @@ def close_app(name: str, force: bool = False) -> dict:
         if by_program is not None:
             return by_program
         if force:
-            # pkill -f matches full command lines, so the guard dry-runs the pattern and signals verified apps only.
             from eli.system.process_guard import safe_pkill
 
             res = safe_pkill(target.name, full_cmdline=True)
@@ -728,7 +708,6 @@ def close_app(name: str, force: bool = False) -> dict:
     if sysname == "darwin":
         osascript = shutil.which("osascript")
         if osascript:
-            # "is running" first: telling an app that is not running anything starts it
             app = _osa_quote(target.name)
             cp = _run([osascript, "-e", f'if application "{app}" is running then tell application "{app}" to quit',
                        "-e", f'return application "{app}" is running'])
@@ -828,7 +807,6 @@ def minimize_app(name: str) -> dict:
         return _result(False, "MINIMIZE_APP", "No app name supplied.")
 
     if sysname == "linux":
-        # xdotool minimises: GNOME ignores wmctrl's hidden.
         for tool in [t for t in ("xdotool", *_wayland_window_tools()) if shutil.which(t)]:
             if tool == "wlrctl":
                 if _run([tool, "toplevel", "minimize", target.name]).returncode == 0:
@@ -886,7 +864,7 @@ def _found_windows(target: AppCandidate, name: str, tool: str = "wmctrl") -> lis
     classes = names | set(_id_words(target))
     wmctrl = shutil.which("wmctrl")
     listing = _run([wmctrl, "-lx"]) if wmctrl and tool in ("wmctrl", "xdotool") else None
-    if listing is not None and listing.returncode == 0:   # fails with no window manager running
+    if listing is not None and listing.returncode == 0:
         by_class, by_title = [], []
         for line in listing.stdout.splitlines():
             parts = line.split(None, 4)
@@ -933,7 +911,6 @@ def _wayland_window_advice(what: str) -> str:
     )
 
 
-# Phrases that mean "the window I am looking at"; shared by the executor and the dispatch middleware.
 BARE_WINDOW_TARGETS = frozenset({
     "", "it", "this", "that", "current", "active", "window", "screen",
     "current window", "this window", "that window", "active window",
@@ -953,12 +930,10 @@ def maximize_app(name: str) -> dict:
 
     if sysname == "linux":
         for wid in _found_windows(target, name)[:1]:
-            # Raise it before resizing, or a maximised window behind another looks unchanged.
             _run(["wmctrl", "-i", "-a", wid])
             if _run(["wmctrl", "-i", "-r", wid, "-b", "add,maximized_vert,maximized_horz"]).returncode == 0:
                 return _result(True, "MAXIMIZE_APP", f"Maximised app/window: {target.name}", resolved=target.__dict__)
 
-        # kdotool mirrors xdotool's CLI but reaches native Wayland windows on KDE.
         for tool in [t for t in ("xdotool", *_wayland_window_tools()) if shutil.which(t)]:
             if tool == "wlrctl":
                 if _run([tool, "toplevel", "maximize", target.name]).returncode == 0:
@@ -1026,13 +1001,12 @@ def _macos_keystroke(keys: str) -> bool:
     osascript = shutil.which("osascript")
     if not osascript:
         return False
-    # macOS's own keys: ⌘Tab switches apps, ⌃←/⌃→ switch Spaces; maximise and show-desktop go through _macos_script.
     mapping = {
         "%{TAB}": 'tell application "System Events" to keystroke tab using {command down}',
         "%+{TAB}": 'tell application "System Events" to keystroke tab using {command down, shift down}',
         "^{Left}": 'tell application "System Events" to key code 123 using {control down}',
         "^{Right}": 'tell application "System Events" to key code 124 using {control down}',
-        "^w": 'tell application "System Events" to keystroke "w" using {command down}',   # close the tab
+        "^w": 'tell application "System Events" to keystroke "w" using {command down}',
     }
     script = mapping.get(keys)
     if not script:
@@ -1040,9 +1014,7 @@ def _macos_keystroke(keys: str) -> bool:
     return _run([osascript, "-e", script]).returncode == 0
 
 
-# Window commands macOS has no key for, done through System Events (Accessibility permission)
 _MACOS_SCRIPTS = {
-    # show the desktop: hide every app
     "minimise_all": 'tell application "System Events" to set visible of (every process whose visible is true '
                     'and background only is false) to false',
     "restore": ('tell application "System Events"\n'
@@ -1129,7 +1101,6 @@ def active_window_matches(name: str) -> bool:
             return needle in active[0] or needle in active[1]
         xdotool = shutil.which("xdotool")
         if xdotool:
-            # WM_CLASS first; the title is a weaker fallback, as media players rewrite it to the track.
             cp = _run([xdotool, "getactivewindow", "getwindowclassname"])
             if cp.returncode == 0 and needle in cp.stdout.strip().lower():
                 return True
@@ -1198,12 +1169,10 @@ def tile_windows() -> dict:
         return _result(False, "TILE_WINDOWS", "wmctrl not installed; cannot tile windows.")
     try:
         listing = _run([wmctrl, "-l"])
-        # windows on every desktop (-1) are panels and docks, not ones to tile
         window_ids = [p[0] for p in (line.split() for line in (listing.stdout or "").splitlines()) if len(p) > 1 and p[1] != "-1"]
         count = len(window_ids)
         if count == 0:
             return _result(False, "TILE_WINDOWS", "No visible windows to tile.")
-        # the current desktop's work area: the screen less its panels
         area = re.search(r"^\S+\s+\*.*?WA:\s*(\d+),(\d+)\s+(\d+)x(\d+)", _run([wmctrl, "-d"]).stdout or "", re.M)
         if not area:
             return _result(False, "TILE_WINDOWS", "The window manager did not give the screen's size, so nothing was moved.")
@@ -1304,7 +1273,6 @@ def switch_workspace(direction: str = "right") -> dict:
             return _result(True, "SWITCH_WORKSPACE", f"Switched workspace {direction}.")
         return _result(False, "SWITCH_WORKSPACE", "xdotool required to switch workspaces.")
     if sysname == "windows":
-        # Ctrl+Win+→ / ←; SendKeys has no Windows key, and Ctrl+→ alone moved the text cursor a word
         from eli.utils.platform_compat import windows_press_keys
         if windows_press_keys(0x11, 0x5B, 0x27 if str(direction).lower() == "right" else 0x25):
             return _result(True, "SWITCH_WORKSPACE", f"Switched virtual desktop {direction}.")

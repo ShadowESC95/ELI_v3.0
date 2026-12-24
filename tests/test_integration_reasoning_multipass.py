@@ -16,10 +16,6 @@ import pytest
 from unittest.mock import MagicMock, patch, call
 
 
-# ---------------------------------------------------------------------------
-# Shared helpers
-# ---------------------------------------------------------------------------
-
 def _make_engine():
     """CognitiveEngine with GGUF disabled; ELI_TEST_MODE NOT set."""
     from eli.kernel.engine import CognitiveEngine
@@ -34,18 +30,14 @@ def _patch_get_chat(engine, responses):
     return mock
 
 
-# ---------------------------------------------------------------------------
-# Chain-of-thought: 2 GGUF calls (scratchpad + synthesis)
-# ---------------------------------------------------------------------------
-
 class TestChainOfThoughtMultipass:
 
     def test_cot_calls_get_chat_response_twice(self):
         """_run_chain_of_thought must call _get_chat_response exactly 2 times."""
         engine = _make_engine()
         mock = _patch_get_chat(engine, [
-            "Step 1: think...\nStep 2: reason...",   # private scratchpad
-            "Final clean answer.",                    # synthesis
+            "Step 1: think...\nStep 2: reason...",
+            "Final clean answer.",
         ])
         result = engine._run_chain_of_thought(
             user_input="Explain how memory works.",
@@ -91,10 +83,6 @@ class TestChainOfThoughtMultipass:
         )
 
 
-# ---------------------------------------------------------------------------
-# Tree-of-thoughts: 2 GGUF calls (propose branches + develop best)
-# ---------------------------------------------------------------------------
-
 class TestTreeOfThoughtsMultipass:
 
     def test_tot_calls_get_chat_response_twice(self):
@@ -120,10 +108,6 @@ class TestTreeOfThoughtsMultipass:
         result = engine._run_tree_of_thoughts("Question", "", {}, "")
         assert isinstance(result, str) and len(result.strip()) > 0
 
-
-# ---------------------------------------------------------------------------
-# Constitutional AI: 2-3 GGUF calls (draft + critique + optional revision)
-# ---------------------------------------------------------------------------
 
 class TestConstitutionalAIMultipass:
 
@@ -164,7 +148,6 @@ class TestConstitutionalAIMultipass:
         _patch_get_chat(engine, [
             initial_draft,
             "P1: FAIL — bad\nP2: PASS\nP3: PASS\nP4: PASS\nP5: PASS\nFix the claim.",
-            # Revision accidentally reproduces critique structure — must be rejected
             "P1: FAIL — still wrong\nP2: PASS\nP3: PASS\nP4: PASS\nP5: PASS",
         ])
         result = engine._run_constitutional_ai("Question?", "", {}, "")
@@ -180,17 +163,13 @@ class TestConstitutionalAIMultipass:
         _patch_get_chat(engine, [
             initial,
             "P1: FAIL — check identity\nP2: PASS\nP3: PASS\nP4: PASS\nP5: PASS",
-            user_input,  # revision output = question echoed back
+            user_input,
         ])
         result = engine._run_constitutional_ai(user_input, "", {}, "")
         assert result.strip() != user_input.strip(), (
             "CAI returned the question back as the response instead of the initial draft"
         )
 
-
-# ---------------------------------------------------------------------------
-# Self-consistency: N+1 GGUF calls (N samples + 1 consensus)
-# ---------------------------------------------------------------------------
 
 class TestSelfConsistencyMultipass:
 
@@ -224,7 +203,6 @@ class TestSelfConsistencyMultipass:
         _patch_get_chat(engine, [
             "Sample one text.",
             "Sample two text.",
-            # Selector leaks the bundle format back
             "=== SAMPLE 1 ===\nSample one text.\n=== SAMPLE 2 ===\nSample two text.",
         ])
         result = engine._run_self_consistency("Q?", "", {}, "", n=2)
@@ -232,10 +210,6 @@ class TestSelfConsistencyMultipass:
             "SC returned output containing raw sample markers from the selector pass"
         )
 
-
-# ---------------------------------------------------------------------------
-# Streaming path: private modes go through _run_mode_algorithm, not single-pass
-# ---------------------------------------------------------------------------
 
 class TestStreamingUsesAlgorithm:
     """Verify generate_stream_from_assembled_prompt routes private modes through
@@ -264,7 +238,6 @@ class TestStreamingUsesAlgorithm:
         engine = _make_engine()
         algo_mock = MagicMock(return_value=f"Algorithm output for {mode}.")
         engine._run_mode_algorithm = algo_mock
-        # Also mock _govern_visible_response to pass through
         engine._govern_visible_response = MagicMock(side_effect=lambda p, r, **kw: r)
         engine._build_persona_handoff_once = MagicMock(return_value="brief")
         engine._chat_generation_overrides = MagicMock(return_value={"max_tokens": 512})
@@ -294,7 +267,6 @@ class TestStreamingUsesAlgorithm:
         engine._run_mode_algorithm = algo_mock
         engine._build_persona_handoff_once = MagicMock(return_value="brief")
 
-        # For quick mode, the live streaming path runs — mock the GGUF layer
         with patch("eli.cognition.gguf_inference.chat_completion",
                    return_value={"content": "Quick streamed response"}), \
              patch("eli.cognition.gguf_inference.is_loaded", return_value=True):

@@ -23,7 +23,7 @@ def _no_rule_of_the_owners_is_left():
 @pytest.fixture
 def place(tmp_path, monkeypatch):
     monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)
-    monkeypatch.setattr("eli.execution.effectors.file_ops._full_control", lambda: True)     # the test's own folder
+    monkeypatch.setattr("eli.execution.effectors.file_ops._full_control", lambda: True)
     monkeypatch.setattr(undo, "_home", lambda: tmp_path / "kept")
     at = tmp_path / "kite"
     (at / "sub" / "empty").mkdir(parents=True)
@@ -57,7 +57,7 @@ def _there_and_back(at, do):
     "rm a.txt", "rm -rf sub", "rm *.txt", "mv a.txt c.txt", "mv a.txt b.txt", "mv a.txt b.txt sub", "mv sub other",
     "cp a.txt b.txt", "cp -r sub copy", "mkdir -p m/n", "touch t.txt", "ln -s a.txt l", "cat a.txt | tee b.txt",
     "cd sub && rm x.txt", "rm -r sub && mkdir sub",
-    "mv a.txt c.txt && cp b.txt c.txt", "mv a.txt c.txt && rm c.txt",     # the second writes into what the first moved
+    "mv a.txt c.txt && cp b.txt c.txt", "mv a.txt c.txt && rm c.txt",
 ])
 def test_what_a_shell_command_changed_goes_back(line, place):
     _there_and_back(place, lambda: _shell(line, place))
@@ -76,7 +76,7 @@ def test_any_code_that_runs_in_an_action_is_covered_without_knowing_of_it(place)
     def work():
         with undo.recording("SOME_PLUGIN_ACTION"):
             (place / "a.txt").rename(place / "moved.txt")
-            with (place / "moved.txt").open("a") as more:      # the same file as the one kept by a link
+            with (place / "moved.txt").open("a") as more:
                 more.write(" and more")
             (place / "b.txt.new").write_text("three")
             os.replace(place / "b.txt.new", place / "b.txt")

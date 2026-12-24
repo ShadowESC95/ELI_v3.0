@@ -22,6 +22,6 @@ def waiting_on(goal_store, action, args):
     goal_store.update_goal("g1", lambda g: (setattr(g, "autonomy_mode", "goal_driven"), g.metadata.update(work={"steps": [
         {"action": action, "args": args, "outcome": "needs_approval", "detail": "asked", "plan": plan}]})))
     goal_tick.governed_goal_tick(now=10_000.0)
-    goal = next(g for g in goal_store.load_goals() if g.goal_id == "g1")      # a store may hold others
+    goal = next(g for g in goal_store.load_goals() if g.goal_id == "g1")
     assert work_loop.step_waiting(goal) == plan
     return goal

@@ -16,7 +16,6 @@ import time
 import hashlib
 
 
-# Optional imports
 _PYPDF_OK = False
 try:
     from pypdf import PdfReader  # type: ignore
@@ -35,7 +34,6 @@ def _is_pdf(path: Path) -> bool:
     return path.suffix.lower() == ".pdf"
 
 def _safe_text(s: str) -> str:
-    # collapse insane whitespace, keep newlines
     s = s.replace("\x00", "")
     s = re.sub(r"[ \t]+", " ", s)
     s = re.sub(r"\n{3,}", "\n\n", s)

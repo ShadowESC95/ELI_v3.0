@@ -65,21 +65,14 @@ DEFAULT_TTL_DAYS = 30.0
 PARSER_FIRST, HOLD, PROVEN_FIRST, REPAIR = "parser_first", "hold", "proven_first", "repair"
 LEVERS = (PARSER_FIRST, HOLD, PROVEN_FIRST, REPAIR)
 OPEN, KEPT, REVERTED, LIFTED, RELEASED, CLOSED = "open", "kept", "reverted", "lifted", "released", "closed"
-# The kind of a lesson about an action (its unit is the action's name).
 ACTION = "action"
-# The kind and unit of a lesson about ELI's replies, and the mistakes one is learned from: those the
-# turn's own reply shows made or not, so the turn it is shown for checks it.
 REPLY = "REPLY"
 _REPLY_MISTAKES = ("claim", "promise", "rejected")
-# a reply the person rejected: there is no rule of a check to word its lesson by, and the turn after it is its check
 REJECTED = "rejected"
 REPLY_HEADING = "MISTAKES YOUR REPLIES KEEP MAKING (each is checked on the replies it is shown for):"
-# reply mistakes whose lesson is being written or tried now, so the next sweep does not queue them again
 _TRYING: set = set()
 _TRYING_LOCK = threading.Lock()
-# reply mistakes no lesson came of, by how many times they had been made then: tried again once made again
 _NOTHING_CAME: Dict[str, int] = {}
-# The kind and unit of a lesson from a finished task of ELI's own work.
 TASK = "TASK"
 
 _SCHEMA = """
@@ -125,11 +118,8 @@ _ADDED = (("category", "TEXT"), ("scope", "TEXT"), ("baseline_rate", "REAL"), ("
           ("transfer_helped", "INTEGER NOT NULL DEFAULT 0"), ("kind", "TEXT"), ("unit", "TEXT"), ("lever", "TEXT"),
           ("lever_args", "TEXT"), ("evidence_z", "REAL"), ("before_json", "TEXT"), ("after_json", "TEXT"),
           ("state", "TEXT"), ("goal_id", "TEXT"), ("judged_at", "REAL"))
-# One open lever lesson per part: a second change while the first is on trial could never be judged.
 _OPEN_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS idx_lessons_open ON lessons(kind, unit) WHERE state = 'open'"
 
-# Lessons shown for an action about to run, per thread; a lesson is checked only on a run it was shown for.
-# The levers in force, read on the turn path: (kind, unit) -> lever, refreshed after FIT_SECONDS or a change.
 _LEVERS: Dict[str, Any] = {"at": 0.0, "where": "", "map": {}}
 
 
@@ -167,8 +157,6 @@ def _verdict(after: Tuple[float, float], before: Tuple[float, float]) -> Optiona
     return compare(after, before)
 
 
-# Action lessons
-
 def propose(applies_to: str, trigger: str, evidence: List[str], proposed_change: str, *,
             hypothesis: str = "", predicted_outcome: str = "", ttl_days: float = DEFAULT_TTL_DAYS,
             now: Optional[float] = None, conn: Optional[sqlite3.Connection] = None, category: str = "",
@@ -190,7 +178,7 @@ def propose(applies_to: str, trigger: str, evidence: List[str], proposed_change:
                 "SELECT id, evidence, status, trigger_text FROM lessons WHERE applies_to = ? AND kind = ? "
                 "AND status = 'active'", (applies_to.upper(), kind)).fetchall()
                 if r[3] and len(r[3]) < len(said) and said.startswith(str(r[3]))
-                and str(r[3])[-1].isalnum() and said[len(r[3])].isalnum()), None)      # it stops inside a word
+                and str(r[3])[-1].isalnum() and said[len(r[3])].isalnum()), None)
             if row:
                 conn.execute("UPDATE lessons SET lesson_key = ?, trigger_text = ?, proposed_change = ? WHERE id = ?",
                              (key, said, proposed_change, row[0]))
@@ -250,7 +238,6 @@ def applicable(action: str, *, now: Optional[float] = None, limit: int = 3, args
             conn.close()
 
 
-# A lever lesson (kind/unit/lever/state) is listed with the action lessons: its record is its state.
 _LISTED = ("id", "applies_to", "trigger_text", "evidence", "hypothesis", "proposed_change", "predicted_outcome",
            "created_at", "expires_at", "status", "checks", "helped", "harmed", "renewals", "last_checked",
            "retired_reason", "category", "kind", "unit", "lever", "state", "judged_at", "baseline_rate", "baseline_n",
@@ -736,7 +723,7 @@ def try_reply_lesson(error: str, kind: str, rule: str, mistake: str, cases: List
         text, judged, without, with_it = rule_words, [], 0, 0
         from eli.cognition import gguf_inference as gi
         was_job = gi.is_job_inference()
-        gi.set_job_inference(True)      # a background call is cut short; a replayed reply is as long as a live one
+        gi.set_job_inference(True)
         try:
             for case in replayable:
                 made = _made_again(kind, rule, _replayed(case, ""), case)
@@ -745,7 +732,6 @@ def try_reply_lesson(error: str, kind: str, rule: str, mistake: str, cases: List
                     without += made
             if without:
                 for text in dict.fromkeys(filter(None, (_written_lesson(mistake, cases, kind), rule_words))):
-                    # a reply that could not be judged counts as made: a wording is kept only on what was seen
                     with_it = sum(_made_again(kind, rule, _replayed(c, text), c) is not False for c in judged)
                     if with_it < without:
                         break
@@ -759,7 +745,6 @@ def try_reply_lesson(error: str, kind: str, rule: str, mistake: str, cases: List
         if not text:
             _NOTHING_CAME[error] = int(count)
             return None
-        # a wording the replay did not test is not shown: the check's own wording of the rule goes to the live check
         if not replayable:
             replay = f"none of its {len(cases)} turns kept what its reply was asked with, so the live check decides"
         elif not judged:
@@ -844,7 +829,7 @@ def from_failure_clusters(*, days: float = 14.0, min_count: int = 3, now: Option
             grouped[(action, text)] = grouped.get((action, text), 0) + int(count or 1)
     rows = [(t, a, n, 0) for (a, t), n in sorted(grouped.items(), key=lambda kv: -kv[1])[:10] if n >= int(min_count)]
     for text, action, count, _unused in rows:
-        said = next((line.strip() for line in text.splitlines() if line.strip()), text)   # what failed, whole
+        said = next((line.strip() for line in text.splitlines() if line.strip()), text)
         try:
             from eli.runtime.failure_taxonomy import classify_category
             category = classify_category(text, action)
@@ -909,8 +894,6 @@ def scope_from_history(action: str, *, days: float = 14.0, min_runs: int = 4) ->
     every = set.intersection(*fail) if fail else set()
     return sorted(k for k in every if sum(k in r for r in ok) / len(ok) <= 0.2)
 
-
-# Lever lessons: a part of ELI changed, and the change judged
 
 def _lever_rows(conn: sqlite3.Connection, where: str, args: Tuple[Any, ...] = ()) -> List[Dict[str, Any]]:
     names = ("id", "kind", "unit", "lever", "lever_args", "evidence_z", "before_json", "after_json", "state",
@@ -1086,7 +1069,7 @@ def _part_counts(kind: str, unit: str, since: float = 0.0, *, under: str = "") -
     if kind == ACTION:
         from eli.runtime.action_outcomes import _asked
         runs = _asked(days=_days())
-        if under:   # the runs made in its place under the lever
+        if under:
             mine = [r for r in runs if (r.get("args") or {}).get("_proven_first") == unit and r["ts"] >= since]
         else:
             mine = [r for r in runs if r["action"] == unit and not (r.get("args") or {}).get("_proven_first")
@@ -1184,7 +1167,6 @@ def _review_levers(conn: sqlite3.Connection, now: float, out: Dict[str, int]) ->
             _close_repair_goal(str(lesson.get("goal_id") or ""))
         _settle_figure(int(lesson["id"]), state in (KEPT, RELEASED, CLOSED), state)
     for lesson in _lever_rows(conn, "state = ?", (KEPT,)):
-        # a kept lever stays while the part under it is no worse than its peers
         try:
             after, peers = _part_counts(str(lesson["kind"]), str(lesson["unit"]), float(lesson["judged_at"] or 0),
                                         under=str(lesson["unit"]))

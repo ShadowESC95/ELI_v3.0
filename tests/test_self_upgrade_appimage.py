@@ -53,8 +53,6 @@ def _stub_network(monkeypatch, *, sums=None, payload=PAYLOAD, latest=None):
     monkeypatch.setattr(su.SelfUpgrader, "_download_verified", fake_download)
 
 
-# ── install-kind detection ──────────────────────────────────────────────────
-
 def test_appimage_env_selects_the_appimage_path(monkeypatch):
     monkeypatch.setenv("APPIMAGE", "/tmp/ELI.AppImage")
     assert su._install_kind() == "appimage"
@@ -72,8 +70,6 @@ def test_frozen_without_appimage_is_not_treated_as_a_checkout(monkeypatch):
     assert su._install_kind() == "frozen"
 
 
-# ── the upgrade itself ──────────────────────────────────────────────────────
-
 def test_versioned_name_places_new_build_and_keeps_the_running_one(appimage, monkeypatch):
     _stub_network(monkeypatch)
     ok, detail = su.SelfUpgrader()._appimage_upgrade()
@@ -82,7 +78,6 @@ def test_versioned_name_places_new_build_and_keeps_the_running_one(appimage, mon
     new = appimage.with_name(ASSET)
     assert new.exists() and new.read_bytes() == PAYLOAD
     assert os.access(new, os.X_OK), "new AppImage must be executable"
-    # The build the user is currently running must survive an upgrade.
     assert appimage.exists() and appimage.read_bytes() == b"old-appimage-bytes"
     assert not appimage.with_name(ASSET + ".part").exists()
 
@@ -158,7 +153,7 @@ def test_version_ordering():
 
 
 def test_stable_filename_swaps_in_place_and_keeps_a_backup(tmp_path, monkeypatch):
-    running = tmp_path / ASSET          # name already matches the release asset
+    running = tmp_path / ASSET
     running.write_bytes(b"old-appimage-bytes")
     monkeypatch.setenv("APPIMAGE", str(running))
     monkeypatch.setattr(su.SelfUpgrader, "_local_version", lambda self: "2.1.46")
@@ -181,8 +176,6 @@ def test_frozen_build_without_appimage_var_says_so(monkeypatch):
     assert ok is False
     assert "APPIMAGE" in detail and "http" in detail, "must point the user somewhere real"
 
-
-# ── honest reporting ────────────────────────────────────────────────────────
 
 def test_appimage_run_skips_git_and_pip(appimage, monkeypatch):
     _stub_network(monkeypatch)

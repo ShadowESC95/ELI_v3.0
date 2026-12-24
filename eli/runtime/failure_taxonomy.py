@@ -13,21 +13,19 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Tuple
 
-# Categories
-RESOURCE = "resource"            # out of memory, VRAM, disk, file handles
-TIMEOUT = "timeout"              # exceeded a deadline
-NETWORK = "network"              # connection refused, DNS, offline by policy
-PERMISSION = "permission"        # denied by the OS or by ELI's own gating
-DEPENDENCY = "dependency"        # a module or binary is not installed
-MISSING = "missing_resource"     # a file, model or device that should exist
-DATA = "data"                    # malformed or unexpected input shape
-CORRECTNESS = "correctness"      # ran fine, produced the wrong answer
-INTERFACE = "interface"          # called with the wrong shape — a real code bug
-CONCURRENCY = "concurrency"      # deadlock, race, locked database
-STABILITY = "stability"          # genuinely unclassified
-USER_INPUT = "user_input"        # validation / missing args — not a code defect
+RESOURCE = "resource"
+TIMEOUT = "timeout"
+NETWORK = "network"
+PERMISSION = "permission"
+DEPENDENCY = "dependency"
+MISSING = "missing_resource"
+DATA = "data"
+CORRECTNESS = "correctness"
+INTERFACE = "interface"
+CONCURRENCY = "concurrency"
+STABILITY = "stability"
+USER_INPUT = "user_input"
 
-# Exception type -> category. The strongest signal available, so it wins.
 _BY_EXCEPTION: Dict[str, str] = {
     "MemoryError": RESOURCE,
     "OutOfMemoryError": RESOURCE,
@@ -64,7 +62,6 @@ _BY_EXCEPTION: Dict[str, str] = {
     "DeadlockError": CONCURRENCY,
 }
 
-# Distinctive message text, for failures that surface as a bare RuntimeError or OSError.
 _BY_MESSAGE: Tuple[Tuple[str, str], ...] = (
     (r"\bcuda\b.*\bout of memory\b|\bout of memory\b|\boom\b|\bvram\b|"
      r"\bcannot allocate\b|\bno space left\b|\bdisk full\b", RESOURCE),
@@ -75,7 +72,6 @@ _BY_MESSAGE: Tuple[Tuple[str, str], ...] = (
      r"\brefused: .*permission\b|\bread-only file system\b", PERMISSION),
     (r"\bno module named\b|\bnot installed\b|\bcommand not found\b|"
      r"\bno such binary\b|\bmissing dependency\b", DEPENDENCY),
-    # What should be there is not: a file, an app, a device, a player, a process to act on.
     (r"\bno such file\b|\bdoes not exist\b|\bnot found on disk\b|\bnot found\b|\bno such (?:app|window|device|folder|directory)\b|"
      r"\bmodel file missing\b|\bno player could handle\b|"
      r"\b(?:is not|isn't|is no longer)\s+(?:currently\s+)?running\b|\bnot currently running\b|"
@@ -92,7 +88,6 @@ _BY_MESSAGE: Tuple[Tuple[str, str], ...] = (
      r"\btell me where to move the pointer\b|\bcoordinates, or a direction\b", USER_INPUT),
 )
 
-# Subsystem -> area: the traceback's module path first, then the failing action name.
 _AREA_BY_MODULE: Tuple[Tuple[str, str], ...] = (
     (r"eli/perception|audio_stt|/tts|kokoro|qwen3|whisper", "audio"),
     (r"eli/vision|vision_|qwen.?vl|ocr|screenshot", "vision"),
@@ -125,7 +120,6 @@ _AREA_BY_ACTION: Tuple[Tuple[str, str], ...] = (
 _EXC_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception|Expired|Timeout))\b")
 _MODULE_RE = re.compile(r'File "([^"]+)"|(\beli[/\\][a-z_/\\]+\.py)')
 
-# A resource or network failure is usually the environment, not a defect in ELI: severity drives what happens next.
 _SEVERITY: Dict[str, str] = {
     INTERFACE: "bug",
     CORRECTNESS: "bug",
@@ -161,7 +155,6 @@ def classify_categories(error: str, command: str = "", top_n: int = 3) -> List[T
     scored: Dict[str, float] = {}
 
     if exc:
-        # Match the bare name too, so `json.JSONDecodeError` resolves.
         for key in (exc, exc.rsplit(".", 1)[-1]):
             if key in _BY_EXCEPTION:
                 cat = _BY_EXCEPTION[key]
@@ -170,7 +163,6 @@ def classify_categories(error: str, command: str = "", top_n: int = 3) -> List[T
     low = err.lower()
     for i, (pattern, cat) in enumerate(_BY_MESSAGE):
         if re.search(pattern, low):
-            # Earlier patterns are more distinctive; always below an exception-type match (1.0).
             w = 0.9 - i * 0.01
             scored[cat] = max(scored.get(cat, 0.0), w)
 

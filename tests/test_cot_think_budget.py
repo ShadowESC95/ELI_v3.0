@@ -19,7 +19,6 @@ def test_force_no_think_forces_closed_think_on_a_reasoning_model(monkeypatch):
     monkeypatch.setattr(ggi, "_is_thinking_model", lambda: True)
     with ggi.force_no_think():
         assert ggi._no_think_prefill(structured=False, max_tokens=4096) == "<think>\n\n</think>\n\n"
-    # Outside the scope, a large-budget chat call thinks (no prefill) with the Think button on.
     monkeypatch.setenv("ELI_MODEL_THINK", "1")
     monkeypatch.setenv("ELI_CURRENT_REASONING_MODE", "chain_of_thought")
     assert ggi._no_think_prefill(structured=False, max_tokens=4096) == ""
@@ -61,12 +60,6 @@ def test_cot_final_answer_is_not_empty_when_model_would_have_thought():
     out = _StubEngine._run_chain_of_thought(stub, "why is the sky blue", "", {}, "")
     assert out.strip(), "CoT produced an empty final answer"
 
-
-# ── every pass of a turn shares one system prompt ────────────────────────────
-#
-# Built per call, the second pass's system prompt came out different (the persona was cut to fit
-# that pass's longer message), so a 35B model read all 7k tokens again: 62 s per pass. Shared, the
-# model state at its end is kept (gguf_inference) and the second pass reads only its own message.
 
 import pytest
 from eli.kernel import request_context as rc
@@ -133,7 +126,6 @@ def test_a_mode_of_several_passes_leaves_room_for_the_longest_message_from_the_f
     me._get_chat_response("short first pass", evidence, reasoning_mode="chain_of_thought", situation_brief="b")
     me._get_chat_response("long second pass " + "reasoning. " * 600, evidence, reasoning_mode="chain_of_thought",
                           situation_brief="b")
-    # three quarters of the cap, give or take the trimming's own "[...trimmed...]" markers
     assert broker.systems[0] == broker.systems[1] and len(broker.systems[0]) <= 6000 + 100
     assert len(broker.systems[1]) + len(broker.prompts[1]) <= 8000
 

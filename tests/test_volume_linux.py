@@ -41,7 +41,6 @@ def test_linux_set_volume_falls_back_to_amixer(monkeypatch):
     assert calls[0][0] == "amixer"
 
 
-# ── Windows: the default output device through pycaw ────────────────────────
 class _Endpoint:
     """IAudioEndpointVolume as Windows answers it: a 0.0-1.0 level and a mute flag."""
 

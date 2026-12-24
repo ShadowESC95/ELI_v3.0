@@ -9,7 +9,7 @@ import pytest
 
 from . import _helpers as H
 
-from eli.tools.registry.capabilities_doc import _C as CURATED  # action -> (cat, desc, [phrases])
+from eli.tools.registry.capabilities_doc import _C as CURATED
 
 _ACTIONS = sorted(CURATED.keys())
 _CAP_BY_ACTION = {c["action"]: c for c in H.capabilities()}
@@ -27,7 +27,6 @@ def test_documented_action_is_reachable(action):
         f"{action} is documented but neither routable, supported, nor plugin-backed")
 
 
-# ── regenerating the table ──────────────────────────────────────────────────────
 def test_a_test_never_rewrites_the_checkouts_blueprint():
     """Every engine start regenerates the table; a test that built an engine rewrote
     blueprints/capabilities_and_actions.md in the checkout."""

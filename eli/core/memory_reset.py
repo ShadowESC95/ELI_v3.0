@@ -37,18 +37,16 @@ _IDENTITY_SETTINGS = {
     "device_custom_names": {},
     "audio_output_aliases": {},
 }
-# What a reset leaves under data_dir(): the installation and the machine, none of the user's words.
 KEEP_TOP = frozenset({
-    "models", "voices", "plugins", "bundles",          # installed models, voices, plugins, GPU packs
-    "plugins_state.json",                               # which installed plugins are switched on
+    "models", "voices", "plugins", "bundles",
+    "plugins_state.json",
     "llama_runtime_smoke.json", "runtime_hardware_profile.json", "runtime_dynamic_budget.json",
     ".eli_trial_state.json",                            # the licence trial
-    "devices",                                          # paired devices, their automations, the home mesh
-    "eli_ar_avatar",                                    # the gaze tracker's calibration state
-    "README.md",                                        # shipped with the data folder
-    "_pytest",                                          # a checkout's test sandbox, not ELI's state
+    "devices",
+    "eli_ar_avatar",
+    "README.md",
+    "_pytest",
 })
-# Under runtime/: what was measured on this machine.
 KEEP_RUNTIME = frozenset({
     "gpu_headroom.json", "gpu_xr.json", "whisper_gpu.json", "model_sizes.json", "load_probe.json",
     "capability_inventory.generated.json", "versions_seen.json",
@@ -120,7 +118,6 @@ def discover(base: Path, config: Path,
                 t["runtime_wipe"].append(p)
             else:
                 t["files"].append(p)
-    # the settings file in force (runtime_settings: ELI_SETTINGS_FILE first), not the config folder's by name
     from eli.core.runtime_settings import _settings_file
     settings = _settings_file()
     t["settings"] = [settings] if settings.exists() and not keep_profile else []
@@ -132,7 +129,6 @@ def counts(t: Dict[str, List[Path]]) -> Dict[str, int]:
     return {k: len(v) for k, v in t.items()}
 
 
-# ── operations ──────────────────────────────────────────────────────────────
 def clear_db(path: Path, keep_tables: "frozenset[str] | set[str] | None" = None) -> int:
     """Delete all rows (keep schema), reset FTS, best-effort VACUUM. Returns rows cleared."""
     keep = {str(t) for t in (keep_tables or ())}
@@ -162,7 +158,6 @@ def clear_db(path: Path, keep_tables: "frozenset[str] | set[str] | None" = None)
                     c.execute(f'DELETE FROM "{n}"')
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-        # AUTOINCREMENT counters restart where the store has sqlite_sequence (SQLite makes it only for such tables).
         if any(n == "sqlite_sequence" for n, _ in rows):
             if keep:
                 qs = ",".join("?" * len(keep))
@@ -290,7 +285,7 @@ def backup_db(src_path: Path, dest: Path) -> Dict[str, int]:
     src = sqlite3.connect(str(src_path), timeout=30.0)
     src.isolation_level = None
     try:
-        src.execute("BEGIN")                       # one snapshot for the counts and the copy
+        src.execute("BEGIN")
         try:
             want = _table_counts(src)
             dst = sqlite3.connect(str(dest))
@@ -364,7 +359,6 @@ def run_reset(keep_profile: bool = False, keep_conversations: bool = False,
 
     from eli.runtime.undo import forget_on_other_disks
     forget_on_other_disks()
-    # A running store would write its old index back over the wiped one.
     try:
         from eli.memory.vector_store import reset_vector_store
         reset_vector_store(discard=True)
@@ -420,7 +414,7 @@ def _drop_empty_dirs(base: Path) -> None:
         if rel[0] in KEEP_TOP or _skip(d) or rel[0] == "db":
             continue
         try:
-            if not any(d.iterdir()):               # not empty: something kept is in it
+            if not any(d.iterdir()):
                 d.rmdir()
         except OSError:
             log.debug("emptied folder %s left in place", d, exc_info=True)

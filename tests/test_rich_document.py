@@ -66,7 +66,6 @@ def test_docx_carries_formulas_as_pictures(tmp_path):
     doc = Document(str(path))
     assert len(doc.inline_shapes) == 2
     assert any(p.text == "Summary" for p in doc.paragraphs)
-    # Word stands a picture on the baseline: each is lowered by the depth it was drawn with below its own
     path = rd.write_docx("Mass $m_\\gamma$ and $x$.", tmp_path / "d.docx")
     shifts = [r._r.rPr.find(qn("w:position")) for r in Document(str(path)).paragraphs[0].runs if r._r.rPr is not None]
     drawn = [-round(rd._box(t, 11.0)[2] * 2) for t in (r"m_\gamma", "x")]
@@ -82,7 +81,7 @@ def test_a_pdf_is_written_where_qt_runs(tmp_path):
     before = app.palette()
     dark = QPalette(before)
     dark.setColor(QPalette.ColorRole.Text, QColor("#e0e0e0"))
-    app.setPalette(dark)            # ELI's window theme; drawn with it, the PDF's text came out near white
+    app.setPalette(dark)
     try:
         path = rd.write_document(f"## Methods\n\n$${ACTION}$$" + "\n\nline" * 400, tmp_path / "s.pdf", title="physics")
     finally:
@@ -96,9 +95,7 @@ def test_a_pdf_is_written_where_qt_runs(tmp_path):
     ink = [(x, c) for y in range(page.height()) for x in range(page.width())
            if (c := page.pixelColor(x, y)).alpha() > 128]
     assert ink and all(c.lightness() < 160 for _, c in ink)
-    # a tenth of the page width clear each side (QPdfWriter's own 10 pt margins had left 4 mm)
     assert min(x for x, _ in ink) >= page.width() / 10 - 1 and max(x for x, _ in ink) <= page.width() * 9 / 10 + 1
-    # the page number, at the text's size: its point size was applied at 1200 dpi and then zoomed (150 pt tall)
     rows = sorted({y for y in range(page.height()) for x in range(page.width() * 3 // 4, page.width())
                    if page.pixelColor(x, y).alpha() > 128 and y > page.height() * 3 // 4})
     assert rows and rows[-1] - rows[0] < page.height() / 40
@@ -118,7 +115,7 @@ def test_a_formula_is_as_large_as_the_text_and_stands_on_its_baseline():
     dpi = m.fontDpi() * 10
     ink = Image.open(io.BytesIO(rd.formula_png("x", size_pt=size, dpi=dpi, color="#000000"))).getchannel("A")
     top, bottom = ink.point(lambda a: 255 if a > 127 else 0).getbbox()[1::2]
-    assert abs((bottom - top) - m.xHeight() * 10) <= 10 * 0.5 + 2          # same x, to a layout pixel
+    assert abs((bottom - top) - m.xHeight() * 10) <= 10 * 0.5 + 2
 
     doc = QTextDocument()
     doc.setDefaultFont(font)

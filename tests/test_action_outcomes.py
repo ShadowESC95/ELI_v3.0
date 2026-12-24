@@ -37,8 +37,6 @@ def test_the_kind_of_target_a_run_was_about():
     assert ao.target_class("OPEN_FILE_SYSTEM", {"path": "/tmp/a"}) == "path:folder"
     assert ao.target_class("WEB_SEARCH", {"query": "tide times"}) == "query"
     assert ao.target_class("DATE", {}) == ""
-    # an item asked of a service is the item, judged with the service's other items: every song asked
-    # of Spotify is not "the same request" as every other
     assert ao.subject_of("PLAY_MEDIA", {"query": "jazz", "target": "spotify"}) == "jazz"
     assert ao.target_class("PLAY_MEDIA", {"query": "jazz", "target": "spotify"}) == "service:spotify"
     assert ao.subject_of("STOP_MEDIA", {"target": "spotify"}) == "spotify"
@@ -57,7 +55,6 @@ def test_a_written_file_is_checked_and_a_search_that_brought_nothing_had_no_effe
     assert ao.verify("WEB_SEARCH", {"query": "x"}, {"ok": True, "results": [{"title": "t"}]})[0] is True
     assert ao.verify("OPEN_URL", {"url": "https://a.b"}, {"ok": True}) == (None, ""), "what cannot be seen is not judged"
     assert ao.verify("CREATE_DOCUMENT", {"path": "/nowhere"}, {"ok": False}) == (None, ""), "a failure is not re-checked"
-    # a generated script names its place in script_path; its bare file name is not a place
     script = tmp_path / "plot.py"
     script.write_text("print(1)")
     assert ao.verify("GENERATE_SCRIPT", {}, {"ok": True, "filename": "plot.py", "script_path": str(script)},
@@ -74,16 +71,12 @@ def test_why_a_run_failed_by_the_one_taxonomy():
 
 
 def test_the_cause_is_read_from_what_the_run_says_before_its_text_and_is_never_invented():
-    # another song played: the result says so, whatever its words are
     played_other = {"ok": False, "played": False, "mismatch": True, "target": "spotify",
                     "response": "Spotify is playing a different track, not the one asked for."}
     assert ao.cause_of(played_other, "PLAY_MEDIA") == ao.MISMATCH
     assert ao.cause_words(ao.MISMATCH) == "what came up was not what was asked for"
-    # the cause an effector names is taken as it is
     assert ao.cause_of({"ok": False, "cause": "missing_resource", "response": "no player"}, "MEDIA_CONTROL") == "missing_resource"
-    # a program's action handed a site
     assert ao.cause_of({"ok": False, "response": "nothing matches"}, "CLOSE_APP", {"name": "example.org"}) == "not_a_program"
-    # nothing explains it: the cause is not known, not "an error inside ELI"
     unknown = ao.cause_of({"ok": False, "response": "the light stayed on"}, "SMART_HOME")
     assert unknown == ao.UNKNOWN_CAUSE and "error inside ELI" not in ao.cause_words(unknown)
     assert "error inside ELI" not in ao.cause_words("no such category")
@@ -105,8 +98,6 @@ def test_the_chance_rests_on_the_target_then_the_action_then_every_action(ledger
 
 
 def test_what_worked_instead_is_learned_from_the_same_request_tried_another_way(ledger):
-    # twice, opening spotify failed and opening its site worked within the same minutes
-    # another session's success a day apart is not the same request
     _ran("OPEN_APP", {"name": "spotify", "target": "spotify"}, False, NOW - 3 * 86400, session="s2", error="not found")
     _ran("OPEN_URL", {"url": "https://example.org"}, True, NOW - 3 * 86400 + 20, session="s2")
     for k in (1, 0):
@@ -129,11 +120,8 @@ def test_a_proven_safe_likelier_alternative_is_tried_and_the_rest_is_advised(led
     assert advice["attempt"] == {"action": "OPEN_URL", "args": {"url": "https://open.spotify.com", "_alternative_of": "OPEN_APP"}}
     told = ao.said(advice)
     assert "open app for spotify has failed every time (3)" in told and "open url worked instead before" in told
-    # the alternative itself is never retried as an alternative
     again = ao.advice("OPEN_URL", {"url": "https://open.spotify.com", "_alternative_of": "OPEN_APP"}, {"ok": False}, now=NOW)
     assert again["attempt"] is None
-    # an action that destroys, writes or undoes is not the same request tried another way: it is
-    # neither run unasked nor offered
     for k in (1, 0):
         t = NOW - 3600 * (k + 1)
         _ran("READ_FILE", {"path": "/tmp/x.txt"}, False, t, error="No such file", cause="missing_resource")
@@ -162,7 +150,6 @@ def test_every_deed_group_writes_sends_destroys_and_undoes_nothing():
 
 
 def test_a_pause_after_a_failed_play_is_never_what_worked_instead(ledger):
-    # the live pattern: a song asked of Spotify does not play, the music is paused, again and again
     for k in range(4):
         t = NOW - 3600 + 60 * k
         _ran("PLAY_MEDIA", {"target": "spotify", "query": f"song {k}"}, False, t,
@@ -173,11 +160,9 @@ def test_a_pause_after_a_failed_play_is_never_what_worked_instead(ledger):
     advice = ao.advice("PLAY_MEDIA", asked, {"ok": False, "played": False, "mismatch": True}, now=NOW)
     assert advice["attempt"] is None and advice["alternatives"] == []
     told = ao.said(advice)
-    # the rate is over every song asked of Spotify, and says so; it is not this request's record
     assert told.startswith("play media on spotify has failed every time (4) here lately")
     assert "a song never asked before" not in told and "stop media" not in told
     assert "what came up was not what was asked for" in told
-    # a play of an earlier item is no alternative for a later one either
     _ran("MEDIA_CONTROL", {"command": "play", "target": "youtube"}, False, NOW - 120, session="s3", error="not found")
     _ran("PLAY_MEDIA", {"target": "youtube", "query": "an earlier video"}, True, NOW - 100, session="s3")
     ao.forget()
@@ -187,10 +172,9 @@ def test_a_pause_after_a_failed_play_is_never_what_worked_instead(ledger):
 
 def test_elis_own_tries_are_not_evidence_and_each_later_run_counts_once(ledger):
     t = NOW - 3000
-    for k in range(3):     # three failures in a row, then one success that answered them all
+    for k in range(3):
         _ran("OPEN_APP", {"name": "spotify"}, False, t + 10 * k, error=f"not found ({k})")
     _ran("OPEN_URL", {"url": "https://open.spotify.com"}, True, t + 40)
-    # ELI's own try of the alternative, after a later failure, recorded as such
     _ran("OPEN_APP", {"name": "spotify"}, False, t + 100, error="not found")
     _ran("OPEN_URL", {"url": "https://open.spotify.com", "_alternative_of": "OPEN_APP"}, True, t + 101)
     (only,) = ao.alternatives("OPEN_APP", {"name": "spotify"}, now=NOW)

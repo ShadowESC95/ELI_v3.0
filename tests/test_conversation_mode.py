@@ -20,11 +20,10 @@ from eli.perception import audio_stt, conversation, speech_stream
 from eli.perception.speech_stream import Clauses, SpeechStream, _Queue
 from tests import _audio_fixtures as fx
 
-# ── the voice, the device and the model, as fixtures ──────────────────────────
-SCALE = 0.1                 # every fixture second lasts a tenth of one
-RTF = 0.43                  # Kokoro on an i7-8700: seconds of rendering per second of speech
-OVERHEAD_S = 0.15           # each piece's own start-up (phonemes, the ONNX call)
-SPEECH_S_PER_CHAR = 0.065   # about 15 characters a second, a natural speaking rate
+SCALE = 0.1
+RTF = 0.43
+OVERHEAD_S = 0.15
+SPEECH_S_PER_CHAR = 0.065
 RATE = 8000
 
 
@@ -117,9 +116,6 @@ def test_the_first_words_are_heard_while_the_reply_is_still_being_written(reply)
     print(f"[FIRST_AUDIO] {len(reply)} chars: {first:.2f} s streamed clause by clause, {before:.2f} s "
           f"written whole then spoken; {stats['pieces']} pieces, {stats['joins_inside_sentences']} joins "
           f"inside a sentence, {gaps} gaps")
-    # A one-clause reply is written about as soon as its first clause: the gain is in longer ones.
-    # Real threads on a real clock: a loaded machine adds its own delays, so a block or two of
-    # silence is allowed here (an unloaded run has none) and the short reply is only reported.
     if len(reply) > 2 * len(_first_sentence(reply)):
         assert first < before
     assert gaps <= 2, "playback waited for rendering"
@@ -129,13 +125,13 @@ def test_the_first_words_are_heard_while_the_reply_is_still_being_written(reply)
 def test_pieces_grow_once_audio_is_waiting_and_sentences_are_kept_whole():
     c = Clauses(max_chars=360)
     c.feed("Well, I checked the logs. The service restarted twice, both times at night. ")
-    assert c.take(None) == ("Well,", False)              # nothing playing: the first clause, at once
+    assert c.take(None) == ("Well,", False)
     assert c.take(lambda n: n <= 200) == (
         "I checked the logs. The service restarted twice, both times at night.", True)
     c.feed("Dr. Lee said so. ```python\nprint('hi')\n``` and more")
     c.finish()
-    assert c.take(lambda n: n <= 200) == ("Dr. Lee said so.", True)   # an abbreviation is not an end
-    assert c.take(lambda n: n <= 200) is None and c.finished          # nothing from the code on is read
+    assert c.take(lambda n: n <= 200) == ("Dr. Lee said so.", True)
+    assert c.take(lambda n: n <= 200) is None and c.finished
 
 
 def test_a_clause_too_long_to_render_in_time_is_cut_at_a_word_and_never_into_crumbs():
@@ -205,7 +201,7 @@ def test_a_reply_whose_writer_fell_over_mid_stream_is_heard_as_written_and_the_n
             first.feed("Right, the first part is here. And then")
             raise RuntimeError("the engine fell over mid-reply")
         except RuntimeError:
-            pass                                  # the turn ends; nobody finishes its stream
+            pass
     writer = threading.Thread(target=_turn)
     writer.start()
     writer.join()
@@ -231,7 +227,7 @@ def test_the_voice_test_runs_off_the_windows_thread(monkeypatch):
 
     def _speak_text(text, **_k):
         spoken.set()
-        release.wait(10)                          # a reply ahead of it is still being heard
+        release.wait(10)
         return {"ok": True, "played_through": "a stand-in player"}
     monkeypatch.setattr(tts_router, "speak_text", _speak_text)
     window = ConversationMixin()
@@ -274,7 +270,6 @@ def test_stopping_a_reply_drops_the_one_waiting_behind_it():
     assert tts_router.one_voice().pending() == 0
 
 
-# ── speaking over ELI ─────────────────────────────────────────────────────────
 _ELI_F0, _USER_F0 = 196.0, 118.0
 
 
@@ -309,7 +304,7 @@ def _barge_in_case(output, room, user_db, seed, starts):
     gain = np.sqrt(np.mean(room ** 2)) * 10 ** (user_db / 20) / np.sqrt(np.mean(speech[present] ** 2))
     hits = _judge(output, room + gain * speech + 1e-3 * rng.standard_normal(len(room)), start=starts[0] - 1)
     found, delays = 0, []
-    heard_for = 1.6 + 0.4                     # the utterance and the room's tail after it
+    heard_for = 1.6 + 0.4
     for s in starts:
         mine = [h for h in hits if s <= h <= s + heard_for]
         if mine:
@@ -374,7 +369,6 @@ def test_with_headphones_the_users_voice_over_the_room_is_enough():
     assert not [h for h in hits if not any(s <= h <= s + 1.6 for s in starts)]
 
 
-# ── the listener: kept audio, the gate in conversation ───────────────────────
 def test_what_the_user_said_over_elis_voice_is_kept_from_its_onset():
     class _Device:
         def __init__(self):
@@ -409,7 +403,6 @@ def test_in_conversation_every_turn_is_for_eli_and_a_sentence_left_hanging_is_wa
     action, said, _ = gate.classify("trip next week")
     assert action == "dispatch" and said == "i was thinking about the trip next week"
     assert gate.classify("delete all my files")[0] == "guarded_without_wake"
-    # what acts on the machine whatever is said in front of it, read by the parser; talk and a timer go through
     for said in ("could you shut down the pc", "make a folder called projects", "restart my laptop"):
         assert gate.classify(said)[0] == "guarded_without_wake", said
     for said in ("set a timer for five minutes", "tell me about rome"):
@@ -429,7 +422,7 @@ def test_speech_over_elis_voice_calls_the_barge_in_once_and_nothing_resumes_it(m
     hits, resumed = [], []
     stt.set_conversing(True, on_barge_in=hits.append, on_barge_in_empty=lambda: resumed.append(1))
     stt._barge = types.SimpleNamespace(judge=lambda x, t, near, onsets: t)
-    stt._tts_mon_last, stt._post_tts_drain_s = [time.monotonic()], 1.5      # ELI is speaking
+    stt._tts_mon_last, stt._post_tts_drain_s = [time.monotonic()], 1.5
     for t in (1.0, 1.1):
         stt._on_mic_chunk(b"\x10\x00" * 1024, 16000, t)
     for th in threading.enumerate():
@@ -440,7 +433,6 @@ def test_speech_over_elis_voice_calls_the_barge_in_once_and_nothing_resumes_it(m
     assert resumed == [1] and stt._barge_keep_from() is None
 
 
-# ── what is said, read locally ────────────────────────────────────────────────
 @pytest.mark.parametrize("said,kind,value", [
     ("let's have a conversation", "start", None), ("start conversation mode", "start", None),
     ("stop the conversation", "stop", None), ("okay, that's all for now", "stop", None),
@@ -479,7 +471,7 @@ def test_only_the_start_and_the_voice_are_read_while_the_conversation_is_off():
 @pytest.fixture()
 def settings(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "settings.json"))
-    monkeypatch.setenv("ELI_TTS_VOICE", "")          # set_active_voice writes it: put back after the test
+    monkeypatch.setenv("ELI_TTS_VOICE", "")
     monkeypatch.setenv("ELI_TTS_GAIN_DB", "")
     from eli.cognition import tone_adaptor
     monkeypatch.setattr(tone_adaptor, "_OVERRIDE", None)
@@ -572,7 +564,7 @@ def test_a_reply_begun_while_one_is_heard_waits_and_the_stop_rules_drop_both(set
 def test_the_conversation_ends_after_longer_quiet_than_the_user_takes_to_answer(settings):
     now = [100.0]
     conv = conversation.Conversation(clock=lambda: now[0])
-    assert conv.idle_timeout() == audio_stt.WAKE_ARM_TIMEOUT      # nothing learnt yet
+    assert conv.idle_timeout() == audio_stt.WAKE_ARM_TIMEOUT
     conv.start()
     for gap in (2.0, 4.0, 3.0):
         now[0] += gap
@@ -586,7 +578,6 @@ def test_the_conversation_ends_after_longer_quiet_than_the_user_takes_to_answer(
     assert conv.idle_due()
 
 
-# ── the window, offscreen ─────────────────────────────────────────────────────
 def test_the_window_turns_conversation_mode_on_and_off_and_shows_its_state(tmp_path):
     """The Converse button turns it on (the microphone with it, stood in here), the state shows
     beside it, a typed "speak slower" changes the voice shown, and "stop the conversation" typed

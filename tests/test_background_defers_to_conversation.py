@@ -86,7 +86,7 @@ def test_the_users_turn_waiting_to_embed_makes_a_background_generation_yield():
         with LLAMA_CPP_NATIVE_LOCK:
             holding.set()
             deadline = time.monotonic() + 20
-            while time.monotonic() < deadline:  # one token at a time, as llama.cpp's callbacks see it
+            while time.monotonic() < deadline:
                 if gi._should_abort_generation(gi.is_background_inference()):
                     yielded.set()
                     return
@@ -122,7 +122,7 @@ def test_the_model_lock_is_given_back_by_whoever_ends_the_call(caplog):
     taken.join()
     assert lock.acquire(timeout=0.05) is False, "held by the call, not by this thread"
     with caplog.at_level(logging.ERROR, logger="eli.runtime.native_locks"):
-        lock.release()                               # the call ends here, on another thread
+        lock.release()
     assert any("did not take it" in r.getMessage() for r in caplog.records), "said, not swallowed"
     assert lock.acquire(timeout=1) is True
     assert lock.acquire(blocking=False) is True and lock._is_owned(), "a call inside a call"
@@ -137,7 +137,7 @@ def test_the_model_lock_is_given_back_by_whoever_ends_the_call(caplog):
 def test_background_work_waiting_on_the_lock_never_preempts_another_background_job():
     from eli.kernel import request_context
     from eli.runtime.native_locks import FOREGROUND_WAITING, hold_llama_lock
-    assert not request_context.in_user_turn()  # a daemon thread has no user turn
+    assert not request_context.in_user_turn()
     with hold_llama_lock(foreground=request_context.in_user_turn()):
         assert not FOREGROUND_WAITING.is_set()
 
@@ -170,7 +170,6 @@ def test_a_job_someone_asked_for_waits_and_is_not_told_nothing(monkeypatch):
     finally:
         gi.set_job_inference(False)
         gi.set_background_inference(False)
-    # it waited twice, each time for what was left of the owner's pause, not a second at a time
     window = ib._effective_window(ib.background_defer_window())
     assert len(waits) == 2 and all(1.0 < w <= window for w in waits)
 
@@ -181,7 +180,7 @@ def test_work_waiting_for_the_owners_pause_runs_when_the_caller_says_the_owner_i
     on its own clock) gives it that pause: the work runs there and then, its background model call goes
     ahead, and it is not run a second time by the worker."""
     _Llm.calls = 0
-    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic())     # a turn has just ended
+    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic())
     monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
     ran = []
 
@@ -208,11 +207,11 @@ def test_closing_stops_the_model_first_and_drops_what_waits_for_the_owners_pause
     from eli.kernel.stages import lifecycle
     order = []
     monkeypatch.setattr(lifecycle, "_eli_test_mode", lambda: False)
-    monkeypatch.setattr(lifecycle, "_ELI_NATIVE_TEARDOWN_DONE", True)      # the shared teardown is not this test's
+    monkeypatch.setattr(lifecycle, "_ELI_NATIVE_TEARDOWN_DONE", True)
     monkeypatch.setattr("eli.runtime.profile_extractor.write_llm_session_summary",
                         lambda **k: order.append(("summary", k.get("at_close"))) or {})
     monkeypatch.setattr(gi, "signal_shutdown", lambda: order.append("stop"))
-    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic())     # a turn has just ended
+    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic())
     monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
     for _ in range(3):
         ib.when_idle(lambda: order.append("reading"))
@@ -243,17 +242,17 @@ def test_nothing_starts_until_the_owner_has_been_quiet_since_the_model_they_chos
     owner loads counts on the activity clock as a turn just ended: ELI's own work waits their usual
     pause after it, says why, and goes ahead once it is over."""
     _Llm.calls = 0
-    monkeypatch.setattr(ib, "_last_foreground_ts", 0.0)                       # no turn yet this run
+    monkeypatch.setattr(ib, "_last_foreground_ts", 0.0)
     monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
     monkeypatch.setattr(gi, "_llm", _Llm())
-    monkeypatch.setattr(gi, "_live_runtime_params", {"ts": ib._time.time()}, raising=False)  # it has just loaded
+    monkeypatch.setattr(gi, "_live_runtime_params", {"ts": ib._time.time()}, raising=False)
     assert ib.foreground_recently_active() and "finishing its load" in ib.background_turn()
     gi.set_background_inference(True)
     try:
         assert _invoke()["choices"][0]["text"] == "" and _Llm.calls == 0
         assert "finishing its load" in gi.last_call_held_back()
         monkeypatch.setattr(gi, "_live_runtime_params", {"ts": ib._time.time() - 2 * ib._effective_window(
-            ib.background_defer_window())}, raising=False)                     # the owner's pause is over
+            ib.background_defer_window())}, raising=False)
         assert ib.background_turn() == ""
         assert _invoke()["choices"][0]["text"] == "generated" and _Llm.calls == 1
         assert gi.last_call_held_back() == ""
@@ -294,12 +293,12 @@ def test_a_background_call_that_waited_behind_a_turn_gives_the_model_back(monkey
         finally:
             gi.set_background_inference(False)
 
-    gi._LLM_CALL_LOCK.acquire()                                               # the turn has the model
+    gi._LLM_CALL_LOCK.acquire()
     try:
         waiter = threading.Thread(target=background)
         waiter.start()
         time.sleep(0.2)
-        ib.stamp_foreground_activity()                                        # ... and ends now
+        ib.stamp_foreground_activity()
     finally:
         gi._LLM_CALL_LOCK.release()
     waiter.join(10)
@@ -327,7 +326,7 @@ def test_a_background_call_a_turn_stops_is_one_quiet_line_and_no_flag_is_left_be
     gi.set_background_inference(True)
     try:
         with caplog.at_level(logging.DEBUG, logger="eli.cognition.gguf_inference"):
-            gi._FG_PRIORITY.set()                                             # a person's turn waits
+            gi._FG_PRIORITY.set()
             try:
                 assert gi._safe_invoke_llm(_StoppedLlm(), "hello", temperature=0.1, max_tokens=16, top_p=0.9,
                                            top_k=40, repeat_penalty=1.0, stop=None, stream=False,

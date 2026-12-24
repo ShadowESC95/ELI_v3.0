@@ -16,7 +16,7 @@ class ProposalRecord:
     proposal_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     cwd: Optional[str] = None
 
-    action_class: str = ""             # none given: the approval engine treats it as unclassified
+    action_class: str = ""
     emitter: str = "unknown"
     requested_by: str = "system"
 

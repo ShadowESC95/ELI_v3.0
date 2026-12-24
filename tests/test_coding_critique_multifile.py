@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 
-# ── D — self-critique ───────────────────────────────────────────────────────
 def test_critique_returns_concrete_issues():
     from eli.coding.verification import critique_candidate
     issues = critique_candidate("sum a list", "def s(x): return x[0]",
@@ -18,7 +17,6 @@ def test_critique_empty_when_ok_or_no_model():
     assert critique_candidate("x", "code", generate=None) == ""
 
 
-# ── E — atomic multi-file patch set ─────────────────────────────────────────
 def _eng():
     from eli.runtime.self_improvement import get_self_improvement
     return get_self_improvement()
@@ -36,15 +34,14 @@ def test_patch_set_applies_atomically(workspace):
 
 
 def test_patch_set_all_or_nothing_on_bad_patch(workspace):
-    # One patch is bad (old not found) → the WHOLE set aborts, the valid sibling is untouched.
     f1 = workspace / "a.py"; f1.write_text("X = 1\n")
     f2 = workspace / "b.py"; f2.write_text("Y = 2\n")
     r = _eng().apply_patch_set([
-        {"file": str(f1), "old": "X = 1", "new": "X = 99"},   # valid
-        {"file": str(f2), "old": "NOPE", "new": "Z"},          # stale → reject set
+        {"file": str(f1), "old": "X = 1", "new": "X = 99"},
+        {"file": str(f2), "old": "NOPE", "new": "Z"},
     ], verify=False)
     assert not r["ok"]
-    assert f1.read_text().strip() == "X = 1"   # NOT written — atomic
+    assert f1.read_text().strip() == "X = 1"
     assert f2.read_text().strip() == "Y = 2"
 
 

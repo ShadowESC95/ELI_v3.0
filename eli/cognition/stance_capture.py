@@ -21,7 +21,6 @@ MIN_REPLY_CHARS = 80
 MIN_TOPIC_WORDS = 2
 MAX_POSITION_CHARS = 400
 
-# A committed first-person claim; hedges are excluded on purpose.
 _ASSERTION = re.compile(
     r"(?:^|(?<=[.!?]\s))\s*(?:no[.,]|yes[.,])?\s*"
     r"(?:i (?:am|'m) not\b|i (?:am|'m)\b|i do not\b|i don'?t\b|i cannot\b|i can'?t\b"
@@ -32,7 +31,6 @@ _ASSERTION = re.compile(
     re.I,
 )
 
-# Things that look assertive but are reports, not positions.
 _NOT_A_STANCE = re.compile(
     r"\bi have \d+\b|\bgrounded supporting counts\b|\blong-term memory rows\b"
     r"|\bjob #\d+\b|\bqueued for\b|\bfailed:\b|\berror:\b|\btraceback\b"
@@ -70,7 +68,6 @@ def topic_of(user_text: str) -> str:
                  if w not in STOPWORDS and len(w) > 3}
     if len(words) < MIN_TOPIC_WORDS:
         return ""
-    # The full content-word set, not a truncation: matching is by overlap at lookup (stance_store.get_stance).
     return " ".join(sorted(words)[:12])
 
 
@@ -79,7 +76,6 @@ def _position_sentence(reply: str) -> str:
     text = re.sub(r"\s+", " ", str(reply or "")).strip()
     for sentence in re.split(r"(?<=[.!?])\s+", text):
         s = sentence.strip()
-        # asking is not asserting, whichever sentence of the reply asks
         if len(s) < 12 or s.endswith("?") or _HEDGE.search(s) or _NOT_A_STANCE.search(s):
             continue
         if _ASSERTION.search(s):
@@ -91,15 +87,15 @@ def detect_stance(user_text: str, reply: str) -> Optional[Tuple[str, str]]:
     """(topic, position) when ELI has committed to something, else None."""
     body = str(reply or "").strip()
     if len(body) < MIN_REPLY_CHARS:
-        return None            # acknowledgements are not positions
+        return None
     if len(str(user_text or "").split()) > MAX_QUESTION_WORDS or _RUNTIME_TALK.search(str(user_text or "")):
-        return None            # a question about ELI's own runtime is not a subject ELI takes a side on
+        return None
     if _NO_EVIDENCE_REPLY.search(body[:220]):
-        return None            # "the evidence does not list it" reports a gap, not a belief
+        return None
     if _NOT_A_STANCE.search(body[:200]):
-        return None            # a report that happens to start with "I have"
+        return None
     if body.rstrip().endswith("?"):
-        return None            # asking is not asserting
+        return None
     position = _position_sentence(body)
     if not position:
         return None

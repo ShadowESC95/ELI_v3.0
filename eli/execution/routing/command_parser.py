@@ -51,7 +51,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# ── the number words of a duration ───────────────────────────────────────────────────────────────
 _UNITS = {w: i for i, w in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
     "sixteen seventeen eighteen nineteen".split())}
@@ -59,7 +58,6 @@ _TENS = {w: 10 * (i + 2) for i, w in enumerate("twenty thirty forty fifty sixty 
 _NUMBER_WORD = "|".join([*_UNITS, *_TENS, "hundred"])
 _SPELLED = re.compile(rf"\b((?:{_NUMBER_WORD})(?:[\s-]+(?:and[\s-]+)?(?:{_NUMBER_WORD}))*)\b", re.I)
 _TIME_UNIT = r"(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)"
-# "half an hour", "an hour and a half", "quarter of an hour", "an hour", "a minute": said without digits
 _FRACTIONS = (
     (re.compile(r"\b(?:an?\s+)?hour\s+and\s+a\s+half\b", re.I), "90 minutes"),
     (re.compile(r"\b(\d+)\s+and\s+a\s+half\s+hours?\b", re.I), lambda m: f"{int(m.group(1)) * 60 + 30} minutes"),
@@ -124,15 +122,14 @@ def clock_time(text: str) -> Optional[str]:
     return f"{hour:02d}:{minute:02d}"
 
 
-# ── the parts of a command ────────────────────────────────────────────────────────────────────────
 @dataclass
 class Command:
-    verb: str                                    # the frame's verb, as the catalogue says it
-    said: str                                    # the verb as said ("fire up")
-    object: str                                  # what the verb is about, as said, without its article
-    modifiers: Dict[str, str] = field(default_factory=dict)   # preposition -> phrase
-    text: str = ""                               # the instruction, with what stood in front of it removed
-    verbs: Tuple[str, ...] = ()                  # every frame verb the said form may be ("start": open, set)
+    verb: str
+    said: str
+    object: str
+    modifiers: Dict[str, str] = field(default_factory=dict)
+    text: str = ""
+    verbs: Tuple[str, ...] = ()
 
 
 _ARTICLE = re.compile(r"^(?:the|a|an|some|my|me|us)\s+", re.I)
@@ -149,7 +146,6 @@ _BY_PERCENT = re.compile(r"\bby\s+(\d{1,3})\s*%?$", re.I)
 _SEARCH_LEAD = re.compile(r"^(?:(?:through\s+|in\s+|on\s+|across\s+)?(?:the\s+)?(?:web|internet|net|online)\s+for\s+"
                           r"|for\s+|up\s+|me\s+|about\s+)", re.I)
 _SEARCH_TAIL = re.compile(r"\s+(?:online|on\s+the\s+(?:web|internet|net)|on\s+google)$", re.I)
-# A search of ELI's own memory, notes or the conversation is recall, not the web: the rules read it.
 _OWN_PAST = re.compile(r"\b(?:your|our|my)\s+(?:memory|memories|records|notes?|history|logs?|conversations?|chats?|"
                        r"messages?|files?|documents?|emails?)\b|\b(?:i|we)\s+(?:said|told|mentioned|asked|wrote|talked)\b"
                        r"|^(?:through|in|inside|within)\b", re.I)
@@ -203,8 +199,6 @@ def last_object() -> str:
     return ""
 
 
-# "that folder", "this file", "the directory", "what that folder contains": a place named by pointing
-# back at what the last command opened or listed.
 _POINTS_AT_A_PLACE = re.compile(
     r"^(?:(?:what|everything|all)\s+(?:is\s+)?(?:in\s+)?)?(?:the\s+contents?\s+of\s+)?"
     r"(?:it|that|this|there|(?:that|this|the|those|these)\s+(?:same\s+)?(?:folder|directory|dir|file|files|document|place))"
@@ -230,8 +224,6 @@ def place_referred_to(phrase: str) -> Optional[str]:
     return ""
 
 
-# ── the frames ───────────────────────────────────────────────────────────────────────────────────
-# What else is said for a catalogue verb. The first form of each frame's `verbs` is the catalogue's.
 SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "open": ("open", "launch", "start", "run", "fire up", "bring up", "pull up", "boot up", "start up", "open up",
              "go to", "browse"),
@@ -269,11 +261,6 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
              "diagram", "graph", "chart", "plot", "visualise", "visualize", "map out"),
 }
 
-# Verbs ELI reads but never carries out from a reading of form (the module docstring): a deletion, a copy, move or
-# rename, an install, a shell command, the machine's power. No frame realises them; the rules route the explicit
-# sayings ELI has for some of them (RUN_CMD, PLUGIN_INSTALL, MEMORY_FORGET). They are read so that what a sentence
-# asks is known: the voice gate keeps them behind the wake word (acts_on_the_machine), and "shut down firefox" is
-# told from "shut down the computer".
 EXPLICIT_ONLY: Dict[str, Tuple[str, ...]] = {
     "delete": ("delete", "remove", "erase", "wipe", "trash", "get rid of", "rm"),
     "copy": ("copy",),
@@ -284,22 +271,19 @@ EXPLICIT_ONLY: Dict[str, Tuple[str, ...]] = {
     "power": ("shut down", "shutdown", "power off", "power down", "reboot", "restart", "log out", "log off",
               "sign out", "turn off", "switch off"),
 }
-# The machine itself as the object: "shut down the computer", "restart my laptop".
 _THE_MACHINE = re.compile(r"^(?:computer|pc|laptop|machine|system|workstation)(?:\s+(?:now|please))*$", re.I)
-# The power words that say the machine's power alone ("shut down", "reboot"); the rest must name it ("restart" alone
-# is as often a song or a game, "turn off" the lights).
 _POWER_ALONE = frozenset(("shut down", "shutdown", "power off", "power down", "reboot", "log out", "log off",
                           "sign out"))
 
 
 @dataclass(frozen=True)
 class Frame:
-    name: str                       # names the route: matched_by "parser.<name>"
-    verb: str                       # key of SAID_FOR
+    name: str
+    verb: str
     action: str
-    kind: str                       # what the object is: url | place | app | text | words | media | duration | clock | screen | volume | image | files | reply | goal | person | control | key | drawing
-    modifiers: Tuple[str, ...] = () # prepositions read as modifiers
-    strict: bool = False            # a frame whose object is an atom: run before the rules
+    kind: str
+    modifiers: Tuple[str, ...] = ()
+    strict: bool = False
     confidence: float = 0.9
 
 
@@ -324,89 +308,56 @@ FRAMES: Tuple[Frame, ...] = (
     Frame("play", "play", "PLAY_MEDIA", "text", ("on",), confidence=0.88),
     Frame("search", "search", "WEB_SEARCH", "text", (), confidence=0.88),
     Frame("note", "note", "WRITE_NOTE", "text", (), confidence=0.9),
-    # a picture named by its file is an atom: describe it, or read the text in it
     Frame("describe_image", "describe", "ANALYZE_IMAGE", "image", (), strict=True, confidence=0.93),
     Frame("ocr_image", "ocr", "OCR_IMAGE", "image", (), strict=True, confidence=0.93),
-    # two files named to be compared: "compare a.csv and b.csv", "diff notes.txt with draft.txt" (it was talk)
     Frame("compare", "compare", "SHOW_DIFF", "files", (), strict=True, confidence=0.93),
-    # what ELI just wrote, saved as a document or in the notes: "save that as a document", "put your answer in a
-    # file", "save it as report.md", "save that to my notes"
     Frame("save_reply", "save", "DOC_GENERATE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
     Frame("save_reply_note", "save", "WRITE_NOTE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
-    # all that one of ELI's goals changed, put back ("undo everything you did for the goal ..."); "undo that" is a saying
     Frame("undo_goal", "undo", "UNDO", "goal", (), strict=True, confidence=0.95),
-    # words to say aloud: "say good morning", 'speak "dinner is ready"' (_words_to_say)
     Frame("speaker", "enroll", "SPEAKER_ENROLL", "person", (), strict=True, confidence=0.95),
     Frame("say", "say", "SPEAK", "words", (), strict=True, confidence=0.95),
-    # a key or keys held together, by their names: "press ctrl+c", "hit the enter key" (key_said); before the click,
-    # as "press" is said of both
     Frame("key", "key", "KEYBOARD", "key", (), strict=True, confidence=0.95),
-    # what is on the screen, by its words: "tap the play button on youtube", "tap compose"; or where the pointer is
-    # or goes: "click at 200 300", "right click here" (_control)
     Frame("click", "click", "SCREEN_LOCATE", "control", ("on", "in"), strict=True, confidence=0.94),
-    # the volume's own words are atoms: these run before the rules (see also volume_said)
     Frame("volume_up", "turn up", "VOLUME", "volume", (), strict=True, confidence=0.9),
     Frame("volume_down", "turn down", "VOLUME", "volume", (), strict=True, confidence=0.9),
-    # a diagram or a chart: "draw a diagram of how the bundles connect", "graph my sleep this week"
     Frame("draw", "draw", "DRAW_GRAPH", "drawing", (), strict=True, confidence=0.93),
 )
-# what names a drawing, and the verbs that ask for one whatever their object is
 _DRAWING = re.compile(r"\b(?:graphs?|diagrams?|charts?|flow\s*charts?|plots?|histograms?|mind\s*maps?|"
                       r"state\s+machines?|family\s+trees?|decision\s+trees?)\b", re.I)
 _DRAWS_ANYTHING = frozenset(("diagram", "graph", "chart", "plot", "visualise", "visualize", "map out"))
 _HEAD_ENDS = re.compile(r"\s+(?:of|for|about|showing|that|which|with|between|from|on|in|to)\b", re.I)
 
-# Verbs that may stand in front of a timer or an alarm ("start a timer", "give me a 10 minute timer").
 _TIMER_HEAD = re.compile(r"^(?:timer|countdown|count\s*down)\b", re.I)
 _ALARM_HEAD = re.compile(r"^(?:alarm|wake[- ]up\s+call)\b", re.I)
 _NOT_AN_APP = re.compile(r"^(?:window|this|everything|all|all\s+windows|workspace\b.*|desktop|tab|it|that)$", re.I)
-# An app is named by a short phrase. "pull up each of those 59 findings once more" names what ELI
-# listed, not an app: words that point at things, and a long phrase, are not a name.
 _POINTS_AT_THINGS = frozenset(("each", "every", "those", "these", "that", "this", "all", "them", "it", "again",
                                "more", "last", "previous", "earlier", "findings", "results", "one", "ones", "once"))
-# Nor is a phrase with the words of a sentence in it: conjunctions, question words, courtesy,
-# prepositions and search verbs ("open a browser on kite" is no app called "a browser on kite").
-# "of" is absent: plenty of apps are named "<x> of <y>".
 _NOT_IN_A_NAME = _POINTS_AT_THINGS | frozenset((
     "and", "or", "but", "so", "then", "tell", "show", "explain", "describe", "say", "report", "what", "why",
     "how", "when", "where", "who", "which", "please", "thanks", "thank", "to", "for", "about", "regarding", "if",
     "whether", "could", "would", "should", "can", "may", "might", "do", "does", "did", "is", "are", "was",
     "were", "the", "on", "in", "into", "onto", "with", "from", "via", "using", "search", "searching", "find",
     "google", "lookup", "command", "commands", "yourself", "both"))
-# A name never starts with a preposition, a particle or a pronoun: "start over", "open with a short
-# story", "launch into the history of...", "run me through it" open nothing.
 _NOT_A_NAME_FIRST = frozenset((
     "over", "again", "away", "now", "up", "down", "off", "out", "with", "by", "from", "on", "at", "in", "to",
     "through", "that", "this", "it", "them", "me", "us", "as", "for", "into", "around", "ahead", "fresh",
     "afresh", "here", "there"))
 _APP_NAME_WORDS = 4
-# What an object is when it is no name to open, play or search for; a frame that reads only its verb stands
-# aside for the rules on these: something on the screen, an unfinished phrase, a folder, a script.
 _ON_SCREEN = re.compile(r"\b(?:on|in)\s+(?:the\s+|this\s+|my\s+)?(?:screen|page|window)\b"
                         r"|^(?:the\s+)?(?:word|text|button|label|icon|field)\b", re.I)
 _UNFINISHED = re.compile(r"\b(?:by|on|at|to|from|with|for|in|of|and)$", re.I)
 _FOLDER = re.compile(r"\b(?:folder|directory|dir)$", re.I)
 _SCRIPT = re.compile(r"^(?:bash|sh|zsh|python3?|node|perl|ruby)\b|\.(?:sh|py|js|rb|pl|ps1|bat|exe)$", re.I)
 _ON_THE_WEB = re.compile(r"\b(?:online|on\s+(?:the\s+)?(?:web|internet)|on\s+google)\b", re.I)
-# What is clicked: its words, then the kind of control they are on ("the play button", "the Downloads link").
 _CONTROL = re.compile(r"^(?P<words>.+?)\s+(?:button|link|tab|icon|menu|item|option|check\s*box|box|toggle|switch|field|label)"
                       r"(?:\s+(?P<at>on|in|at)\s+(?P<where>.+))?$", re.I)
-# Where the pointer goes rather than what is there: the mouse's own words. "click at 200 300", "click 300,400";
-# "click right", "click here", "click at the cursor"; a pronoun or the screen itself names nothing to look for.
 _AT_POINT = re.compile(r"^(?:at\s+)?(?P<x>\d+)(?:\s*[,x]\s*|\s+)(?P<y>\d+)$", re.I)
 _BUTTON = re.compile(r"^(?:with\s+)?(?:the\s+)?(?P<button>left|right|middle)(?:\s+(?:button|mouse\s+button))?$", re.I)
 _AT_THE_POINTER = re.compile(r"^(?:here|there|at\s+(?:the\s+)?(?:cursor|pointer|mouse))$", re.I)
 _NAMES_NOTHING = re.compile(r"^(?:it|that|this|them|the\s+same|screen|the\s+screen|mouse|cursor|pointer|at|where)\b", re.I)
-# A label names a thing and says nothing of it: "tap water is fine" clicks nothing.
 _SAYS_WHAT_IS = frozenset(("is", "are", "was", "were", "am", "isn't", "aren't", "wasn't", "weren't"))
-# A player's own controls: "the play button on youtube" is the player's (the rules read "play on youtube"). With no
-# player named, "click play" is the control on the screen, and the player's own when the screen has none: it resumed
-# another tab while the page in front had its own play button.
 _TRANSPORT = frozenset(("play", "pause", "stop", "resume", "next", "previous", "skip", "mute", "unmute"))
 
-# ── keys ──
-# Every key ELI presses by its name (os_controller.press_key names them for this system); the names of more than
-# one word, and the other names said for one, are said for the one name here.
 KEYS = frozenset((
     "enter", "return", "space", "tab", "escape", "esc", "backspace", "delete", "del", "insert", "ins", "home", "end",
     "pageup", "pagedown", "capslock", "print", "up", "down", "left", "right", "menu",
@@ -444,10 +395,8 @@ def names_an_app(obj: str) -> bool:
             and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._\-+]{0,40}", words[0]) is not None
             and words[0].lower() not in _NOT_A_NAME_FIRST
             and not any(w.lower() in _NOT_IN_A_NAME for w in words))
-# "start with the outline", "run through it again": the verb opens nothing (app_launch has the same test)
 _NOT_AN_OBJECT = re.compile(r"^(?:with|by|from|on|at|in|to|through|over|again|now|off|out|as|for|into|away|around|"
                             r"ahead|here|there|up|down)\b", re.I)
-# "go to youtube.com" opens an address; "go to sleep" opens nothing; "go to settings" opens an app known by that name
 _ADDRESS_ONLY = frozenset(("go to",))
 
 
@@ -458,10 +407,7 @@ def _known_by_name(obj: str) -> bool:
     from eli.utils.platform_compat import APP_CANDIDATES_BY_PLATFORM
     name = re.sub(r"^(?:the|my)\s+", "", str(obj or "").strip().lower())
     return name in APP_ALIASES or any(name in roles for roles in APP_CANDIDATES_BY_PLATFORM.values())
-# "turn it down a bit", "turn the volume up": the verb's particle comes after its object
 _PHRASAL = re.compile(r"^turn\s+(.+?)\s+(up|down)(?:\s+(.*))?$", re.I)
-# A verb with this particle anywhere after it is another verb: "shut the fuck up eli" is "be quiet", not
-# close; "hold on", "hold up" are "wait"; "back the files up" is a backup; "end up" is how things turn out.
 _ANOTHER_VERB = {"shut": re.compile(r"\bup\b", re.I), "hold": re.compile(r"\b(?:on|up)\b", re.I),
                  "back": re.compile(r"\bup\b", re.I), "end": re.compile(r"\bup\b", re.I)}
 
@@ -522,13 +468,11 @@ def read(text: str) -> Optional[Command]:
             rest = said[len(form):].strip()
             if rest and _NOT_AN_OBJECT.match(rest) and set(verbs) & ({"open", "close", "focus", "play", "set"}
                                                                       | set(EXPLICIT_ONLY) - {"power"}):
-                continue       # "move on", "remove from that list": a particle, not what is acted on
+                continue
             if form in _ANOTHER_VERB and _ANOTHER_VERB[form].search(rest):
                 return None
             obj = _ARTICLE.sub("", rest) if rest else ""
             if "power" in verbs:
-                # the machine's power when the machine is said, or nothing after a word that says it alone;
-                # "shut down firefox" closes firefox
                 machine = bool(_THE_MACHINE.match(obj)) or (not obj and form in _POWER_ALONE)
                 verbs = ("power",) if machine else tuple(v for v in verbs if v != "power")
                 if not verbs:
@@ -537,18 +481,13 @@ def read(text: str) -> Optional[Command]:
     return None
 
 
-# ── a command for the shell ──
-# Programs a person asks to have run by name ("run git status", "execute df -h"). An English word that is also a
-# program ("file", "time", "test") is one only in a line written the shell's way (shell_gate.written_for_the_shell).
 _PROGRAMS = frozenset("""ls cd pwd cat head tail grep find wc date df du free top ps kill chmod chown cp mv rm mkdir rmdir
 touch echo which whoami uname uptime hostname ip ifconfig ping curl wget tar zip unzip apt pip pip3 npm git docker podman
 systemctl python python3 bash sh env export source less more htop nano vim vi ssh scp rsync nc netstat ss lsblk lsusb lspci
 dmesg journalctl lsof strace make cmake gcc g++ cargo go java node ruby pytest ruff mypy sudo""".split())
 _RUN_IT = re.compile(r"^(?:run|execute)\b\s*(.*)$", re.I | re.S)
 _ENDS_THE_SENTENCE = re.compile(r"(?<=[\w\"')])[.!,;?]+$")
-# "run the command: ls -la", "run the rm command on notes.txt": it is called a command, and the rest is its line.
 _CALLED_A_COMMAND = re.compile(r"^(?:(?:the|this|that)\s+)?(?:(?:shell|terminal)\s+)?(?:(?P<program>[\w.-]+)\s+)?(?:command|cmd)\b\s*:?\s*(?P<rest>.*)$", re.I | re.S)
-# "rm on it": what it is to be done to is not said
 _ON_WHAT = re.compile(r"^\S+(?:\s+(?:on|to|with|against|for|at|in|from|over))?\s+(?:it|this|that|them|these|those|here|there)$", re.I)
 
 
@@ -571,18 +510,17 @@ def shell_line(text: str, *, any_program: bool = False) -> str:
     if said.startswith("`"):
         return said.strip("`").strip()
     line = _ENDS_THE_SENTENCE.sub("", said)
-    first = up_to_the_next(line)                     # "run ~/kite/cost.py, repair it, and run it again"
-    line = first if read_line(first) else line       # inside quotes, what looked like an instruction is the line's own
+    first = up_to_the_next(line)
+    line = first if read_line(first) else line
     if not line or _ON_WHAT.match(line):
         return ""
     program = ((read_line(line) or ([], []))[0] or [line.split()])[0][0]
     if program.lower() in _PROGRAMS or (runnable(line) and (called or any_program or (
-            re.search(r"[^A-Za-z]", program) and terminal_program(program)))):     # "nvidia-smi", no word of English
+            re.search(r"[^A-Za-z]", program) and terminal_program(program)))):
         return line
     return line if (" " in line or os.path.isfile(os.path.expanduser(line))) and runnable(line) and written_for_the_shell(line) else ""
 
 
-# ── a search of the files in a folder ──
 _PLACE = r"(?P<place>\"[^\"]+\"|'[^']+'|(?:~|/|\.{1,2}/|[A-Za-z]:\\)\S*)"
 _IN_A_PLACE = r"(?:in|inside|within|through|across|under)"
 _FILE_SEARCHES = (
@@ -594,7 +532,6 @@ _FILE_SEARCHES = (
 _WORDS_LEAD = re.compile(
     r"^(?:(?:the\s+)?(?:words?|phrase|text|string|term|name)\s+|(?:any(?:thing)?|all|every|the)?\s*"
     r"(?:mentions?|references?|uses|occurrences|lines)\s+(?:of|to|with)\s+|anything\s+(?:about|on|with)\s+)", re.I)
-# "every python file": files of a kind, not words in them
 _KINDS_OF_FILE = re.compile(r"\b(?:files?|folders?|director(?:y|ies)|documents?|images?|pictures?)\b", re.I)
 
 
@@ -619,7 +556,6 @@ def searched_here(text: str) -> Optional[Dict[str, Any]]:
     return _mk("SHELL_EXEC", {"cmd": line}, 0.92, matched_by="parser.search_here", entities={"place": place, "query": words})
 
 
-# The commands ELI gave, as the owner points at them: "run the commands yourself", "run both", "run the git one".
 _COMMAND_NOUN = frozenset(("command", "commands", "cmd", "cmds"))
 _POINTS = frozenset(("it", "that", "this", "them", "these", "those", "both", "all", "everything", "the", "of", "one", "ones",
                      "first", "second", "third", "fourth", "fifth", "sixth", "last", "each", "every", "your", "1", "2", "3"))
@@ -627,7 +563,6 @@ _AFTER_THEM = frozenset(("you", "that", "which", "above", "from", "in", "yoursel
                          "then", "instead", "too", "and", "here", "eli", "myself", "just"))
 
 
-# "Confirmed, run the commands": the word that agrees, then the instruction.
 AGREED_FIRST = re.compile(r"^\W*(?:i\s+)?confirm(?:ed)?\b[\s,:;.!–—-]*", re.I)
 
 
@@ -650,7 +585,6 @@ def points_at_commands(text: str) -> Optional[Tuple[str, bool]]:
     if end == 0:
         return None
     if words[end:] and words[end] not in _AFTER_THEM:
-        # "the git one": words that describe, then "one"
         close = next((i for i, w in enumerate(words) if w in ("one", "ones")), None)
         return (" ".join(words[:close]), False) if words[0] == "the" and close is not None and close <= 3 else None
     return " ".join(words[:end]), False
@@ -670,11 +604,10 @@ def _classify_open(obj: str, article: str = "") -> Tuple[str, Any]:
         return "url", WEBSITE_ALIASES[low]
     if _is_likely_url(obj):
         return "url", _normalize_url(obj)
-    # a site said by name ("nasa website", "github dot com") or pointed at ("the second link")
     from eli.execution.portable_intent_contract import web_open_target
     web = web_open_target(obj)
     if web is None and article:
-        pointed = web_open_target(f"{article} {obj}")    # "the second link" points with the article read() took off
+        pointed = web_open_target(f"{article} {obj}")
         web = pointed if pointed is not None and "refers_to" in pointed[1] else None
     if web is not None:
         return "web", web
@@ -701,9 +634,6 @@ def app_to_open(text: str) -> Optional[str]:
     if cmd is None or "open" not in cmd.verbs or (cmd.said in _ADDRESS_ONLY and not _known_by_name(cmd.object)):
         return None
     obj = _split_modifiers(cmd.object, ("in",))[0]
-    # "open steam and chill": what follows is talk, not a second instruction (an instruction beside
-    # other words is one by its form, command_splitter.tells_by_form), so steam is what is opened.
-    # "open spotify and play some jazz" holds a second one: that is read as several, not here.
     joined = re.match(r"^(.+?)\s+(?:and\s+then|and|then)\s+(.+)$", obj, re.I)
     if joined:
         from eli.runtime.command_splitter import tells_by_form
@@ -717,8 +647,6 @@ def app_to_open(text: str) -> Optional[str]:
     return obj
 
 
-# Set while a frame puts its command to the rules: the router's parser stage stands aside then, so it is the rules
-# that answer (router_enhanced reads asking_the_rules()).
 _ASKING_THE_RULES: "ContextVar[bool]" = ContextVar("eli_parser_asking_the_rules", default=False)
 
 
@@ -743,12 +671,11 @@ def _by_the_rules(frame: Frame, cmd: Command, obj: str, entities: Dict[str, Any]
         _ASKING_THE_RULES.reset(token)
     if not isinstance(hit, dict) or not is_command(hit):
         return None
-    # what the rules kept of the words is the user's, not the canonical form they were asked in
     args = {k: (cmd.text if isinstance(v, str) and v.lower() == canonical.lower() else v)
             for k, v in (hit.get("args") or {}).items()}
     for key in ("name", "target"):
         if isinstance(args.get(key), str):
-            args[key] = re.sub(r"\s+app$", "", args[key], flags=re.I).strip() or args[key]   # "gimp app" is gimp
+            args[key] = re.sub(r"\s+app$", "", args[key], flags=re.I).strip() or args[key]
     hit = {**hit, "args": args}
     meta = dict(hit.get("meta") or {})
     meta["matched_by"] = f"parser.{frame.name}>{meta.get('matched_by') or 'rule'}"
@@ -756,14 +683,11 @@ def _by_the_rules(frame: Frame, cmd: Command, obj: str, entities: Dict[str, Any]
     return {**hit, "meta": meta}
 
 
-# ELI's own reply pointed at, and where it goes: a document, a file by its name, or the notes
 _POINTS_AT_A_REPLY = re.compile(r"^(?:that|this|it|that\s+one|(?:(?:your|last|latest)\s+)*(?:answer|reply|response|message)"
                                 r"|what\s+you\s+(?:just\s+)?(?:wrote|said|gave\s+me))$", re.I)
 _A_DOCUMENT = re.compile(r"^(?:(?:a|an|the|new)\s+)*(?:(?:text|word|markdown)\s+)?(?:document|doc|file)$", re.I)
 _A_FILE_NAME = re.compile(r"^(?P<stem>[\w-][\w.-]*)\.(?P<ext>[A-Za-z][A-Za-z0-9]{0,4})$")
 _THE_NOTES = re.compile(r"^(?:(?:a|the|my|your|new)\s+)*notes?$", re.I)
-# What "save" keeps as a memory is a statement: a clause ("save that my car is blue") or a value given for
-# something ("save my locker code as 4521", "save my sister's birthday is in May").
 _A_THAT_CLAUSE = re.compile(r"^that\s+(?!(?:as|to|into|in|on|onto|for)\b)\S", re.I)
 _GIVEN_A_VALUE = re.compile(r"^(?P<what>.+?)(?:\s*:\s*|\s+(?:as|is|are|was|were)\s+)(?P<value>\S.*)$", re.I)
 
@@ -793,20 +717,13 @@ def saves_a_thing(text: str) -> bool:
         return True
     pointed = _POINTS_AT_A_REPLY.match(given.group("what")) or _A_DOCUMENT.match(given.group("what"))
     return bool(pointed and _where_a_reply_goes(given.group("value")))
-# a picture by its file name ("cat.jpg", "~/Pictures/scan.png")
 _IMAGE_FILE = re.compile(r"\.(?:png|jpe?g|gif|bmp|webp|tiff?|heic)[\"'”]?$", re.I)
-# A file by its name or path, with its kind's ending: "a.csv", "~/notes/draft.txt".
 _A_PATH = re.compile(r"^(?:~|\.{1,2})?/?[\w./-]*[\w-]\.[A-Za-z][A-Za-z0-9]{0,7}$")
-# Two files to compare: "a.csv and b.csv", "a.csv with b.csv", "a.txt b.txt". What follows them is the next instruction
-# ("... and write what differs to diff.txt"), read by the message's own reading.
 _TWO_FILES = re.compile(r"^(?P<a>\S+)\s+(?:(?:and|&|with|to|against)\s+)?(?P<b>\S+)(?:\s+(?:and|then)\s+(?P<rest>\S.*))?$", re.I)
 _BARE_TRANSPORT = frozenset(("next", "skip", "previous", "pause", "stop"))
 
 
-# Words given as they are to be said: quoted.
 _GIVEN_WORDS = re.compile(r"^[\"“'‘](?P<quoted>.+)[\"”'’]$", re.S)
-# What follows "say" when it is not the words: what was said before ("say that again", "say it slower"), how or to
-# whom ("say in full", "say to him"), or a thing to talk about ("say something", "say what you mean").
 _NOT_THE_WORDS = re.compile(r"^(?:it|that|this|them|something|anything|nothing|more|what|why|how|who|whatever|"
                             r"in|to|with|like|about|up|out|for|at|on|from|into|back)\b", re.I)
 
@@ -841,13 +758,12 @@ def _control(frame: Frame, cmd: Command, obj: str, mods: Dict[str, str], entitie
                 **({"x": int(point.group("x")), "y": int(point.group("y"))} if point else {})}
         return _mk("MOUSE_CONTROL", args, frame.confidence, matched_by="parser.pointer", entities={**entities, **args})
     if button != "left" or double:
-        return None                      # "right click on the desktop": the pointer's rules (GAZE_CLICK)
+        return None
     kind = _CONTROL.match(_ARTICLE.sub("", cmd.object).strip(" \"'“”.!?"))
     if kind:
         words, mods = kind.group("words").strip(" \"'“”"), {kind.group("at").lower(): kind.group("where")} if kind.group("where") else {}
     else:
         words = obj.strip(" \"'“”.!?")
-    # where it is, when that is somewhere other than the screen: "click play on the page" played a search for "on the page"
     at, where = next(((k, v) for k, v in mods.items()
                       if not _SCREEN_OF.match(v) and not re.match(r"^(?:the\s+)?(?:screen|page)$", v, re.I)), ("", ""))
     if words.lower() in _TRANSPORT and where:
@@ -902,7 +818,7 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
                    entities=entities)
     if frame.kind in ("url", "place", "browser", "ide", "app"):
         if mods:
-            return None                      # "open github.com in firefox": the rules read the browser
+            return None
         if not obj:
             return None
         if pronoun:
@@ -927,14 +843,14 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
                 return None
             by_rule = _by_the_rules(frame, cmd, obj, entities)
             if by_rule is not None and by_rule.get("action") != frame.action:
-                return by_rule   # the rules know the object as something more specific ("file manager": the home folder)
+                return by_rule
             if not pronoun and (_UNFINISHED.search(obj) or _FOLDER.search(obj) or _SCRIPT.search(obj)
                                 or clock_time(obj) or duration_seconds(obj) or _only_elis_own_words(obj)):
-                return None      # unfinished, a time to do it at, a folder, a script or ELI's own function: the rules read it
+                return None
             if by_rule is not None:
                 return by_rule
             from eli.execution.app_aliases import APP_ALIASES
-            obj = re.sub(r"\s+app$", "", obj, flags=re.I).strip() or obj      # "the gimp app" is gimp
+            obj = re.sub(r"\s+app$", "", obj, flags=re.I).strip() or obj
             name = APP_ALIASES.get(obj.lower(), obj)
             args = {"name": name, "target": name} if frame.action in ("OPEN_APP", "MAXIMISE_WINDOW", "MINIMIZE_APP") \
                 else {"name": name}
@@ -974,8 +890,6 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         return _mk(frame.action, {"paths": names}, frame.confidence, matched_by=f"parser.{frame.name}",
                    entities={**entities, "paths": names})
     if frame.kind == "media":
-        # a transport verb said alone ("next.", "skip!", "pause") is the player's: the whole message is the
-        # command ("go back" alone is as often the conversation's)
         if not obj and cmd.said.lower() in _BARE_TRANSPORT and " ".join(cmd.text.lower().split()) == cmd.said.lower():
             return _mk(frame.action, {}, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
         bare = _bare(obj)
@@ -1020,7 +934,7 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
                 return None
             inner = read(obj)
             if inner is not None and frame.verb not in inner.verbs:
-                return None          # "play next song" is the next song: what it plays is another command
+                return None
             by_rule = _by_the_rules(frame, cmd, cmd.object, entities)
             if by_rule is not None:
                 return by_rule
@@ -1034,12 +948,8 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             query = _SEARCH_TAIL.sub("", _SEARCH_LEAD.sub("", cmd.object).strip()).strip(" ?.!")
             if not query or query.lower() in ("it", "that", "this") or _OWN_PAST.search(query):
                 return None
-            # "find" is said of the screen and of the browser too ("find the word compose", "find cheap flights"):
-            # a search only when it says the web
             if _ON_SCREEN.search(query) or (cmd.said in ("find", "find me", "look for") and not _ON_THE_WEB.search(cmd.object)):
                 return None
-            # ELI searches the web itself when the web is said ("search the web for", "web search", "online"); a
-            # plain search, google or look-up opens the browser on it
             on_the_web = "web" in cmd.said or "online" in cmd.said or bool(_ON_THE_WEB.search(cmd.object))
             action = "WEB_SEARCH" if on_the_web else "OPEN_BROWSER"
             return _mk(action, {"query": query}, frame.confidence, matched_by=f"parser.{frame.name}",
@@ -1047,7 +957,6 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         if frame.name == "note":
             body = cmd.object
             if cmd.said in ("write", "note", "take down"):
-                # "write a note saying X", "note that X"; "write X" alone is not a note
                 m = re.match(r"^(?:(?:a|the|down)\s+)*notes?(?:\s+down)?\s*[:\s]\s*(.+)$", body, re.I | re.S)
                 if not m and cmd.said != "note":
                     return None
@@ -1060,14 +969,9 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
     return None
 
 
-# ── what a command acts on, for the voice gate ───────────────────────────────────────────────────
-# The catalogue's category of the actions that act on the machine's apps and windows (the open and close frames').
 _APPS_AND_WINDOWS = "App & window control"
-# Frame kinds whose command is whole without an object: "pause", "take a screenshot", "turn it up".
 _WHOLE_ALONE = frozenset(("media", "screen", "volume"))
-# Frame kinds read from the words alone, without the rules: a duration, a time of day, the screen, a picture, the volume.
 _READ_ALONE = frozenset(("duration", "clock", "screen", "image", "volume"))
-# Something new made on the disk: "make a folder called projects", "create a new file".
 _NEW_ON_DISK = re.compile(r"^(?:new\s+)?(?:folder|directory|dir|file)s?\b", re.I)
 
 
@@ -1086,7 +990,6 @@ def acts_on_the_machine(text: str) -> bool:
     if any(v in EXPLICIT_ONLY for v in cmd.verbs):
         return True
     frames = _frames_of(cmd)
-    # "start a timer for 5 minutes", "take a screenshot": a frame that leaves the machine alone fits the words
     if any(f.kind in _READ_ALONE and _realise(f, cmd, strict=True) is not None for f in frames):
         return False
     if "set" in cmd.verbs and _NEW_ON_DISK.match(cmd.object):
@@ -1107,12 +1010,6 @@ def waits_for_an_object(text: str) -> bool:
     return bool(frames) and not any(f.kind in _WHOLE_ALONE or f.name == "play" for f in frames)
 
 
-# ── the volume, said by its noun ─────────────────────────────────────────────────────────────────
-# "volume 60%", "vol 60", "set the volume to 60", "vol down 10%", "volume up by 5", "sound off": the
-# noun first, then a direction or a level. The one reading of this; the portable contract, the voice
-# contract and the router's audio rules each held a copy, every absolute copy needed the full word
-# "volume", and the down rule dropped its number. A step that is not said is left to the effector
-# (no step of its own here).
 _VOLUME_NOUN = r"(?:vol(?:ume)?|sound|audio)"
 _VOLUME_SAID = re.compile(
     rf"^(?:(?:set|change|put|make|turn)\s+)?(?:the\s+|my\s+)?{_VOLUME_NOUN}"
@@ -1125,7 +1022,6 @@ _VOLUME_SAID = re.compile(
 _LOUDER = re.compile(r"^(?:(?:a\s+)?(?:bit|little|touch|tad)\s+)?(louder|quieter)(?:\s+(?:please|now|thanks))*\s*[.!]*$", re.I)
 
 
-# Asking what the volume is: "current volume?", "what's the vol at", "how loud is it", "volume level".
 _VOLUME_ASKED = re.compile(
     rf"^(?:(?:what(?:'s|\s+is)|whats|check|tell\s+me|show(?:\s+me)?)\s+)?(?:the\s+|my\s+)?(?:current\s+)?{_VOLUME_NOUN}"
     r"(?:\s+(?:level|status|now|set\s+to|at))*\s*[?.!]*$"
@@ -1141,7 +1037,6 @@ def volume_said(text: str) -> Optional[Dict[str, Any]]:
     ({"direction": "get"}: the effector reads the level back)."""
     said = _instruction(text) or str(text or "").strip()
     if _VOLUME_ASKED.match(said) and not re.search(r"\d", said):
-        # a reading, asked as a question by nature: the fit test for a change does not apply
         return _mk("VOLUME", {"direction": "get"}, 0.95, matched_by="parser.volume_get", entities={"said": said},
                    meta_extra={"spoken_as_remark": True})
     louder = _LOUDER.match(said)
@@ -1174,10 +1069,7 @@ def volume_said(text: str) -> Optional[Dict[str, Any]]:
                matched_by="parser.volume_absolute", entities={**entities, "level": level})
 
 
-# ── the literals of the language ─────────────────────────────────────────────────────────────────
 _VARIABLE = re.compile(r"\b[XY]\b|…|\.\.\.|\w+\.\w{2,4}\b|\d|“|”|\(|/", re.I)
-# Words that carry no meaning of their own in a literal: "show my habits" names HABIT_STATUS by
-# "show" and "habits" alone.
 _FUNCTION_WORDS = frozenset(("the", "a", "an", "my", "me", "your", "you", "this", "that", "it", "up", "of", "to",
                              "for", "in", "on", "at", "with", "and", "or", "all", "please", "now", "i", "how",
                              "what", "which", "some", "any", "do", "does", "are", "is", "be", "give", "get", "show",
@@ -1276,16 +1168,6 @@ def _literal(cmd_text: str) -> Optional[Dict[str, Any]]:
     return _mk(action, {}, 0.92, matched_by="parser.literal", entities={"said": cmd_text})
 
 
-# ── talk ─────────────────────────────────────────────────────────────────────────────────────────
-# A message that tells ELI to do nothing and asks it nothing is talk: a remark, a complaint about what
-# ELI did, a greeting, or a reaction to text the person supplied. It goes to chat before any rule reads
-# its words: a complaint that said "play" was played, and a remark about the GPU got the GPU report.
-# Each part is read by the reader that already says it: instructions and requests by
-# runtime/command_splitter, complaints and re-checks by cognition/correction_patterns, greetings by the
-# pipeline's own test (kernel/stages/_common), a time by the agenda's clock. A question is not talk
-# here: whether one asks for a report or for an answer is the question frames' to read.
-
-# A question by its form: a question word or an auxiliary leads it.
 _A_QUESTION = re.compile(r"^\W*(?:why|what|how|who|when|where|which|do|does|did|is|are|was|were|can|could|would|"
                          r"should|will|have|has|am)\b", re.I)
 
@@ -1322,9 +1204,6 @@ def _starts_a_command(sentence: str) -> bool:
     return bool(words) and words[0] in _command_heads()
 
 
-# What the person asks ELI to react to: text they pasted or point at ("what do you think of this reply
-# from …", "respond to the following", "i just sent you …"). Asking for a view and pointing at text are
-# read apart: "empty response from the model" points at nothing anyone supplied and asks for no view.
 _REACT_ASK = re.compile(
     r"\b(what(?:'s| is| do| are)?\s+(?:you|your)\s+(?:think|reckon|make|take|opinion|view|thoughts?)"
     r"|what do you (?:think|reckon|make) of"
@@ -1418,7 +1297,7 @@ def talk(text: str) -> str:
     own = split_pasted(said)[0]
     low = " ".join(own.lower().split())
     if not low or _LINK_RE.search(own):
-        return ""                       # a link is a page to read (the router's read_linked_page)
+        return ""
     if reacts_to_supplied(said):
         why = "a reaction to what was supplied"
     elif _is_brief_phatic_prompt(low):
@@ -1440,12 +1319,9 @@ def talk(text: str) -> str:
             why = "a complaint"
         else:
             return ""
-    # A greeting answers nothing ELI left open, and the readers of a reply have had it by now (read_as_talk):
-    # it stays talk, as it was before the router read greetings, rather than going to the resolver.
     return "" if why != "a greeting" and _something_open() else why
 
 
-# The chat fallback of route() and of its stages: the rules found nothing to carry out.
 _UNREAD = frozenset(("fallback.chat", "eli.priority_pipeline.fallback_chat"))
 
 
@@ -1465,7 +1341,6 @@ def read_as_talk(text: str, routed: Dict[str, Any]) -> Dict[str, Any]:
                meta_extra={"read_as": why})
 
 
-# ── the stage ────────────────────────────────────────────────────────────────────────────────────
 def echoes_elis_prompt(text: str) -> bool:
     """Whether a message says ELI's own prompt headings back (its speech heard by the microphone): data, not
     an instruction. The headings are the prompt's own (kernel/stages/generation)."""
@@ -1474,7 +1349,6 @@ def echoes_elis_prompt(text: str) -> bool:
     return sum(h.strip("- ").lower() in low for h in _EVIDENCE_BLOCK_STARTS) >= 2
 
 
-# "run", "start", "launch": open an app, or carry out a task of ELI's own ("run a health check")
 _TASK_FORMS = frozenset(("run", "start", "launch", "start up"))
 _TASK_TAIL = re.compile(r"[\s,.!?]*(?:now|please|for me|again|real quick|quickly)?[\s,.!?]*$", re.I)
 
@@ -1551,7 +1425,6 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     volume = volume_said(raw)
     if volume is not None:
         return volume
-    # the explicit shell form, a prefix and a colon ("execute: df -h"); the shell gate still decides what runs
     shell = _SHELL_PREFIX.match(str(raw or "").strip())
     if shell and shell.group(1).strip():
         return _mk("SHELL_EXEC", {"cmd": shell.group(1).strip()}, 0.95, matched_by="parser.shell_prefix",
@@ -1562,25 +1435,17 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     here = searched_here(raw)
     if here:
         return here
-    # a saying the catalogue declares for an action, said whole, is that action ("minimise everything")
     declared = _declared_sayings().get(" ".join(str(_instruction(raw) or raw).lower().split()).strip(" .!?"))
     if declared:
         return _mk(declared, {}, 0.92, matched_by="parser.saying", entities={"said": raw})
     cmd = read(raw)
     if cmd is None:
-        # a catalogue phrase said word for word names its action, a question too ("what is the latest
-        # image status"): only a control contract after routing reached that one
         return None if strict or not literals else _literal(_instruction(raw) or raw)
-    # a catalogue phrase said whole names a more specific action than a verb frame that reads only its verb:
-    # "open system settings" is OPEN_SYSTEM_SETTINGS and "start dictation" DICTATE, not an app of that name;
-    # where both name the same action the frame's reading keeps its arguments ("open the file manager": ~)
     phrase = None if strict else _literal(cmd.text)
     named = phrase if literals else None
-    # one of ELI's own tasks as the object of "run" or "start" is an atom: that task, not an app of its name
     task = task_named(cmd) or searched_in(cmd)
     if task is not None:
         return task
-    # a pronoun with a referent is an atom too: "close it" after "open firefox" is "close firefox"
     pronoun = bool(_PRONOUN.match(_AGAIN.sub("", cmd.object).strip()))
     for frame in FRAMES:
         if frame.verb not in cmd.verbs or (strict and not frame.strict and not pronoun):
@@ -1590,8 +1455,6 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
         hit = _realise(frame, cmd, strict=strict)
         if hit is not None:
             if phrase is not None and phrase["action"] != hit.get("action"):
-                # the sentence is another action's catalogue phrase ("open the file manager", "run a full system
-                # wiring matrix"): that action, or, read first, nothing, for the rules to read its arguments
                 return named
             return hit
     return named
@@ -1602,21 +1465,11 @@ def route_command_tail(text: str, raw: str, low: str, text_l: str) -> Optional[D
     return route_command(text, raw, low, text_l, literals=False)
 
 
-# ── questions that ask for a report ──────────────────────────────────────────────────────────────
-# A question that wants one of ELI's readings names the thing and whose it is: "what's my nickname", "what do
-# your memories contain". The report actions declare those things (the registry's `reports` facet, in the
-# catalogue). A question that asks what, which, where or how many of one, or tells ELI to show, list or tell
-# it, is that report with the arguments declared for it. A yes/no question about it ("do your memories ever
-# fade?") asks for a view and stays with chat.
 _ASKS_FOR_IT = re.compile(r"^\W*(?:what|which|where|who|how\s+(?:many|much)|show|list|print|tell\s+me|give\s+me|analy[sz]e)\b",
                           re.I)
-# ELI's own things are said "your memories", "the memories" or "in memory"; the user's "my name".
 _WHOSE = {"your": r"(?:your|the|in)", "my": r"my"}
 
 
-# "how many conversation turns are stored", "what is the total number of memories": the count of one of ELI's
-# things (the registry's `counts`), unless the sentence names someone else's ("how many memories can a human
-# brain hold").
 _HOW_MANY = r"(?:how\s+many|(?:the\s+)?(?:total\s+)?(?:number|count)\s+of)\s+(?:(?:your|the)\s+)?"
 _SOMEONE_ELSE = re.compile(r"\b(?:a|an|someone|somebody|people|person|persons|human|humans|brains?|he|she|they|"
                            r"his|her|their|its)\b", re.I)
@@ -1640,18 +1493,13 @@ def _reported_things() -> Tuple[Tuple["re.Pattern", str, Dict[str, Any]], ...]:
     return tuple((p, a, args) for _n, p, a, args in sorted(things, key=lambda t: -t[0]))
 
 
-# "tell me how your memory system works": how a thing works, not what it holds
 _HOW_IT_WORKS = re.compile(r"\bhow\s+(?!many\b|much\b)[^.?!]*?\b(?:works?|working|functions?|operates?|"
                            r"is\s+(?:built|made|structured|organi[sz]ed|laid\s+out))\b", re.I)
-# "what do you know about my habits": what ELI knows of the user, from its memory of them, not one report
 _WHAT_YOU_KNOW = re.compile(r"^\W*what\s+(?:do|did|else\s+do)\s+you\s+(?:know|remember|recall)\b", re.I)
-# "where is my name stored", "which file is my name in": where a thing is kept, not the thing
 _WHERE_KEPT = re.compile(r"^\W*where\b.*\b(?:stored|kept|saved|held|comes?\s+from|written)\b"
                          r"|^\W*(?:which|what)\s+(?:files?|folders?|db|databases?|tables?)\b", re.I)
 
 
-# A message that is a sum and what asks for it. "-" and "/" are a sum's only with room around them: "2026-10-12" is a
-# date, "24/7" a saying, and "1920x1080" a size.
 _A_SUM = re.compile(r"^(?:(?:and|so|ok|eli|please|what(?:'?s|\s+is)?|how\s+much\s+is|calculate|compute|solve|work\s+out|"
                     r"tell\s+me|the\s+sum(?:\s+of)?)\b[\s,:]*)*(?P<sum>[-(\d][\d\s.,+*×÷()x/−-]*?)\s*[=?.!]*$", re.I)
 
@@ -1676,7 +1524,6 @@ def route_report_question(text: str, raw: str, low: str, text_l: str) -> Optiona
         return _mk("CALCULATE", {"sum": asked}, 0.97, matched_by="parser.sum", entities={"said": whole})
     if not _ASKS_FOR_IT.match(whole):
         return None
-    # "what do you know about me, eli? my name, preferences, music": the question asks; what follows lists
     said = (sentences(whole) or [whole])[0]
     if _WHERE_KEPT.search(said) or _HOW_IT_WORKS.search(said) or _WHAT_YOU_KNOW.match(said):
         return None
@@ -1684,9 +1531,8 @@ def route_report_question(text: str, raw: str, low: str, text_l: str) -> Optiona
     found = [(m, action, {k: v for k, v in args.items() if k != "_counted"})
              for pattern, action, args in _reported_things()
              for m in [pattern.search(said)] if m and not (args.get("_counted") and someone_else)
-             and not re.match(r"\s+(?:of|for)\b", said[m.end():], re.I)]    # "the habits of owls" are the owls'
+             and not re.match(r"\s+(?:of|for)\b", said[m.end():], re.I)]
     if len({a for _, a, _ in found}) > 1:
-        # "the habits table in your memory DB": what follows "in" is where the thing asked is
         found = [f for f in found if not re.search(r"\b(?:in|from|inside)\s*$", said[:f[0].start()], re.I)
                  and not f[0].group(0).lower().startswith("in ")]
     hits = [(action, args) for _, action, args in found]
@@ -1696,37 +1542,25 @@ def route_report_question(text: str, raw: str, low: str, text_l: str) -> Optiona
     return _mk(action, {**args, "question": whole}, 0.9, matched_by="parser.report", entities={"said": said})
 
 
-# ── questions about this machine's runtime and ELI's speed ────────────────────────────────────────────────
-# "why are you on 0 gpu layers", "how come you're so slow", "where do you keep getting 1% from": asking why ELI is
-# as it is; "how many layers are you running on the gpu?", "is the gpu being used?": asking a state the runtime
-# reports. The words are the catalogue's (`state_of`, `explains`).
 _WHY = re.compile(r"\b(?:why|how\s+come|where\s+(?:do|did|does)\s+you\s+(?:keep\s+)?get\w*)\b", re.I)
 _REPORT_ASK = re.compile(r"^\W*(?:what|which|how\s+(?:many|much|fast|hot)|show|list|print|tell\s+me|give\s+me|provide|check|report)\b",
                          re.I)
 _ADDRESSES_ELI = re.compile(r"\b(?:you|your|you'?re|yourself|eli)\b", re.I)
-# "how can we decrease latency?", "how do i make you faster": how to change ELI's speed, from the runtime too
 _HOW_TO = re.compile(r"^\W*how\s+(?:can|could|do|would|should|might)\s+(?:we|i|you)\b", re.I)
-# "can you speak slower?" asks ELI to do something; it is not a question about how ELI is
 _A_REQUEST = re.compile(r"^\W*(?:(?:can|could|would|will)\s+you|please)\b(?!\s+(?:be|tell|explain|say))", re.I)
-# layers of a picture or a page are not the model's
 _OTHER_LAYERS = re.compile(r"\b(?:image|photo|photoshop|after\s?effects|composit\w*|design|canvas|css|z-index|onion\s?skin)\b",
                            re.I)
 _A_GPU_WORD = re.compile(r"\b(?:gpus?|vram|cuda|nvidia|graphics\s+cards?)\b", re.I)
 _BRUSHED_OFF = re.compile(r"\b(?:i\s+don'?t\s+care|don'?t\s+care\s+about|not\s+asking\s+about|forget\s+(?:that|it)|"
                           r"never\s?mind|i\s+know\s+that|not\s+what\s+i\s+(?:asked|meant|said))\b", re.I)
-# "what model are you running", "what is your model", "what are you running on": which model runs ("what model
-# of car" is not ELI's)
 _WHICH_MODEL = re.compile(r"\b(?:what|which)(?:'s|\s+is|\s+are)?\s+(?:(?:the|your|this|that|current|new)\s+)*models?\b"
                           r"(?!\s+(?:of|for|should|would|do\s+i))"
                           r"|\bwhat\s+(?:are\s+you|is\s+eli)\s+(?:actually\s+|really\s+)?running(?:\s+on)?\b", re.I)
-# a yes/no question asks a state the runtime reports when it asks whether a thing is used, loaded or free
 _A_STATE_ASKED = re.compile(r"\b(?:using|use|used|running|run|loaded|load|free|available|enabled|active|offload\w*|on)\b",
                             re.I)
 _YES_NO = re.compile(r"^\W*(?:is|are|am|was|were|do|does|did|have|has)\b", re.I)
-# "gpu status and temperature?", "nvidia-smi": a message that is only the things asked names a state of them
 _A_STATE_NOUN = re.compile(r"\b(?:status|stats|usage|temperature|temp|diagnostics?|info|details)\b", re.I)
 _JOINING = re.compile(r"\b(?:and|or|plus|the|my|your|its|this|of|current|now|please|is|are|s|a|an)\b|[^\w\s]+", re.I)
-# how something feels is talk ("how's the new model feeling?")
 _FEELING = re.compile(r"\b(?:feel|feels|feeling|feelings)\b", re.I)
 _CLAUSE = re.compile(r"\s*[,;:—–]\s*|\s+-\s+")
 _QUOTE_MARK = re.compile(r"[\"\u201c\u201d]")
@@ -1738,7 +1572,6 @@ def outside_quotes(text: str) -> str:
     Quoting ELI's own words back is a conversational move, not a request to run whatever those words
     mention. Anything left empty (the message was only a quote) falls back to the whole text, so a bare
     quote still routes."""
-    # double quotes only: an apostrophe is not a quote mark in English ("you're building ..." is not quoted)
     stripped = re.sub(r"[\"\u201c\u201d][^\"\u201c\u201d]{12,}?[\"\u201c\u201d]", " ", str(text or ""))
     return stripped if stripped.strip() else str(text or "")
 
@@ -1849,19 +1682,14 @@ def route_runtime_question(text: str, raw: str, low: str, text_l: str) -> Option
         if "GPU_STATUS" in named and _OTHER_LAYERS.search(q) and not _A_GPU_WORD.search(q):
             del named["GPU_STATUS"]
         speed = any(words.search(q) for words in explains.values())
-        # asked of ELI, of the one in front of us ("the model path"), or with nothing else named ("how many threads")
         about_eli = (bool(_ADDRESSES_ELI.search(q)) or this_one(every, q)
                      or _only_names(_REPORT_ASK.sub(" ", q, count=1), every_state))
         if not about_eli and (speed or set(named) - {"GPU_STATUS"} or _WHICH_MODEL.search(q)):
             from eli.execution.route_contracts import asks_about_eli
             about_eli = asks_about_eli(said)
-        # which model runs, asked of ELI or of what is loaded ("what model is loaded"); "which model has the
-        # biggest context window" is about models
         which_model = bool(_WHICH_MODEL.search(q)) and (about_eli or bool(_A_STATE_ASKED.search(q)))
         if which_model:
             named.setdefault("RUNTIME_STATUS", {})
-        # a why-question asks about what follows its why: "you are on 28 layers- why are you still lying?" asks
-        # about lying, not the layers said before it
         why = _WHY.search(q)
         asked_why = named_in(q[why.start():]) if why else {}
         if formed and ((why and asked_why and (about_eli or "GPU_STATUS" in asked_why))
@@ -1869,15 +1697,13 @@ def route_runtime_question(text: str, raw: str, low: str, text_l: str) -> Option
             return _mk(explaining, {"question": said, "diagnostic_focus": "inference_runtime"}, 0.9,
                        matched_by="parser.runtime_why", entities={"asked": q})
         if why and not asked_why and not speed:
-            continue                     # why it does something else ("why are you still lying?")
+            continue
         if not formed and not _only_names(q, every_state):
-            continue                     # a remark ending in "?" ("2 minutes for a response with 41 layers?")
+            continue
         if formed and _YES_NO.match(q) and not _A_STATE_ASKED.search(q):
-            continue                     # "is your model working now?" asks how ELI is, not a state reported
-        # this machine's GPU is asked of anyone; ELI's settings and the memory its inference takes are ELI's own
+            continue
         if not named or ("GPU_STATUS" not in named and not about_eli and not which_model):
             continue
-        # one report when one is named; the whole runtime's when several are
         if len(named) == 1:
             ((one, args),) = named.items()
             how = "parser.runtime_model" if which_model else "parser.runtime_state"

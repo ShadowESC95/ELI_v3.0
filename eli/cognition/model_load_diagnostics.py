@@ -27,11 +27,10 @@ log = get_logger(__name__)
 _HARDENED = False
 _hard_lock = threading.Lock()
 
-# ctypes callbacks must outlive C's use of them (llama.cpp keeps the raw pointer): both are module-level and permanent.
 _LOG_SINK_LOCK = threading.Lock()
-_LOG_CAPTURE_CB = None          # our capturing callback (installed while capturing)
-_LOG_NULL_CB = None             # the no-op we restore to (never garbage collected)
-_LOG_BUFFER: list = []          # capture target; swapped, never reallocated by C
+_LOG_CAPTURE_CB = None
+_LOG_NULL_CB = None
+_LOG_BUFFER: list = []
 
 
 class ModelLoadError(RuntimeError):
@@ -101,7 +100,6 @@ def capture_llama_log():
     with _LOG_SINK_LOCK:
         try:
             import llama_cpp
-            # A Mock is not the native library; calling Mock prototypes with real callbacks segfaults.
             proto = None if isinstance(llama_cpp, Mock) else getattr(
                 llama_cpp, "llama_log_callback", None)
             setter = None if isinstance(llama_cpp, Mock) else getattr(
@@ -109,7 +107,6 @@ def capture_llama_log():
             if proto is not None and setter is not None:
                 if _LOG_CAPTURE_CB is None:
                     def _cb(level, text, user_data):        # noqa: ARG001
-                        # Runs inside llama.cpp's C callback: logging here could re-enter it, so failures go into the buffer.
                         try:
                             s = (text.decode("utf-8", "replace")
                                  if isinstance(text, bytes) else str(text))
@@ -133,7 +130,6 @@ def capture_llama_log():
             with _LOG_SINK_LOCK:
                 try:
                     import llama_cpp
-                    # Restore the PERMANENT no-op, never a fresh temporary.
                     llama_cpp.llama_log_set(_LOG_NULL_CB, ctypes.c_void_p(0))
                 except Exception:
                     log.debug("could not restore llama log callback", exc_info=True)
@@ -173,10 +169,8 @@ def kv_cache_refused(log_lines) -> bool:
                                                         "not compatible", "disabled"))
 
 
-# A file describing the model in a way this build cannot read (a newer settings form, unknown keys): retrying cannot help.
 _NEWER_THAN_RUNTIME = ("error loading model hyperparameters", "error loading model vocabulary",
                        "has wrong type", "has wrong array type", "key not found in model", "exceeds max")
-# The file's tensors are not the set this build expects for the architecture (missing, or another shape).
 _TENSOR_SET_DIFFERS = ("missing tensor", "check_tensor_dims", "has wrong shape", "wrong number of tensors")
 
 
@@ -198,7 +192,6 @@ def is_retryable_load_failure(log_lines) -> bool:
     return True
 
 
-# A model too new for the runtime: in a frozen build the GPU pack shadows a newer bundled runtime, so the remedy is a switch.
 MIN_MODERN_ARCH_VERSION = (0, 3, 30)
 
 
@@ -207,7 +200,6 @@ def installed_llama_version() -> str:
         import importlib.metadata as _md
         return str(_md.version("llama-cpp-python"))
     except Exception:
-        # a packaged app carries no package metadata: the version is the module's own, read next
         log.debug("llama-cpp-python has no package metadata here; its module gives the version")
     try:
         import llama_cpp
@@ -271,16 +263,12 @@ def is_draft_only_gguf(model_path, arch: Optional[str] = None) -> bool:
     return any(m in name for m in name_markers)
 
 
-# What a file with no tokenizer makes, told by the words of its own metadata: its architecture, the names of
-# its keys and the model classes a configuration it carries names. Video first: a speech model's keys speak of
-# frames too, and an audio-video model is a video model.
 _KIND_BY_ITS_WORDS = (
     ("video", re.compile(r"video|3d|temporal", re.I)),
     ("speech", re.compile(r"audio|codec|speech|vocoder|sample_rate", re.I)),
     ("image", re.compile(r"image|unet|vae|diffusion", re.I)),
     ("vector", re.compile(r"contrastive|embedder", re.I)),
 )
-# What each kind of file is, as ELI says it.
 KINDS = {
     "chat": "a chat model",
     "draft": "a draft model for speculative decoding",
@@ -343,8 +331,6 @@ def not_a_chat_model_message(model_path, arch: Optional[str] = None) -> str:
     return f"{name} (architecture '{a}') is {what}.{tail}"
 
 
-# The first four bytes of llama.cpp's formats before GGUF (2023): ggml, ggmf, ggjt and the LoRA ggla, as their
-# little-endian magic numbers are written.
 _OLD_GGML_MAGIC = frozenset((b"lmgg", b"fmgg", b"tjgg", b"algg", b"ggml", b"ggmf", b"ggjt", b"ggla"))
 
 
@@ -383,7 +369,7 @@ def preflight_gguf_model(model_path) -> Optional[str]:
     if old:
         return old
     arch = gguf_architecture(p) or "unknown"
-    said = not_a_chat_model_message(p, arch)    # a video, speech or image model is never llama.cpp's to refuse
+    said = not_a_chat_model_message(p, arch)
     if said:
         return said
     if installed_llama_version_tuple() >= MIN_MODERN_ARCH_VERSION:
@@ -406,7 +392,6 @@ def _active_llama_is_gpu_pack() -> "tuple[bool, str]":
         import importlib.metadata as _md
         ver = _md.version("llama-cpp-python")
     except Exception:
-        # Not fatal: a GPU pack is a plain sys.path directory that may have no distribution metadata (hence the dist-info fallback).
         log.debug("llama-cpp-python version not readable from metadata", exc_info=True)
     if not ver:
         import re as _re
@@ -508,7 +493,7 @@ def explain_load_failure(exc: BaseException, log_lines, model_path,
     low = text.lower()
     name = Path(str(model_path)).name
     arch = gguf_architecture(model_path) or ""
-    if not arch:                         # the header unread: llama.cpp names it when it refuses it
+    if not arch:
         said = re.search(r"model architecture: '([^']+)'", text)
         arch = said.group(1) if said else "unknown"
     from eli.core.gguf_sizes import missing_parts, model_parts
@@ -516,7 +501,6 @@ def explain_load_failure(exc: BaseException, log_lines, model_path,
     if absent and len(model_parts(model_path)) > 1:
         return f"{name} is split into parts and these are missing beside it: {', '.join(absent)}. Download them to the same folder."
 
-    # The precise llama.cpp line, if it emitted one.
     detail = ""
     for line in text.splitlines():
         if "error loading model" in line.lower() or "error:" in line.lower():
@@ -525,7 +509,6 @@ def explain_load_failure(exc: BaseException, log_lines, model_path,
 
     def _msg(body: str) -> str:
         tail = f"\n  llama.cpp said: {detail}" if detail else ""
-        # an answer that names this ELI's llama.cpp itself does not name it twice
         note = "" if "llama-cpp-python" in body else _runtime_note()
         return f"{name} (architecture '{arch}'{note}) {body}{tail}"
 
@@ -558,7 +541,6 @@ def explain_load_failure(exc: BaseException, log_lines, model_path,
         if (gpu_layers or 0) > 0:
             return _msg("ran out of VRAM while loading. Lower the GPU layers or the context size in "
                         "Settings, close what else is using the VRAM, or use a smaller quantisation.")
-        # on the processor alone there are no GPU layers to lower
         return _msg("ran out of RAM while loading. Close what else is using the RAM, lower the context "
                     "size in Settings, or use a smaller quantisation.")
     if any(k in low for k in ("invalid magic", "not a valid gguf", "wrong magic",
@@ -575,7 +557,7 @@ def explain_load_failure(exc: BaseException, log_lines, model_path,
     return _msg(f"could not load. Underlying error: {type(exc).__name__}: {exc}")
 
 
-_CANNOT_RUN: dict = {}       # (path, size, change time) -> cannot_run()'s answer
+_CANNOT_RUN: dict = {}
 
 
 def cannot_run(model_path) -> str:
@@ -620,7 +602,6 @@ def cannot_run(model_path) -> str:
         log.debug("the model could not be checked before loading", exc_info=True)
         return ""
     text = "\n".join(str(ln) for ln in lines).lower()
-    # only what is this llama.cpp's own limit: a damaged or partial file is the load's to explain
     runtime_limit = any(k in text for k in ("unknown model architecture", "unsupported model architecture")
                         + _NEWER_THAN_RUNTIME + _TENSOR_SET_DIFFERS)
     said = "" if model or not runtime_limit else explain_load_failure(

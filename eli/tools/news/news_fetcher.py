@@ -18,18 +18,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
-# DB path
-
 def _get_db() -> Path:
     try:
-        # The one accessor news_synthesis reads its tables through, so both use the same file.
         from eli.core.paths import user_db_path
         return Path(user_db_path())
     except Exception:
         return Path(__file__).resolve().parents[3] / "artifacts" / "db" / "user.sqlite3"
 
-
-# Schema
 
 _CREATE_TABLE = """
 CREATE TABLE IF NOT EXISTS news_articles (
@@ -71,8 +66,6 @@ def _init_db(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-# HTTP helpers
-
 _HEADERS = {
     "User-Agent": "ELI-AI-Assistant/1.0 (local; educational)",
     "Accept": "application/json,text/html,*/*",
@@ -99,8 +92,6 @@ def _strip_html(text: str) -> str:
     text = re.sub(r"</?[A-Za-z!][^>]*>", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
-
-# Individual source fetchers
 
 def _fetch_hackernews(limit: int = 20) -> List[Dict]:
     """HackerNews top stories via Algolia API — no auth."""
@@ -167,7 +158,6 @@ def _fetch_arxiv(query: str = "artificial intelligence", limit: int = 10) -> Lis
     )
     text = _fetch_text(url)
     articles = []
-    # Parse Atom XML minimally (no external deps)
     entries = re.findall(r"<entry>(.*?)</entry>", text, re.DOTALL)
     for entry in entries:
         title = re.search(r"<title>(.*?)</title>", entry, re.DOTALL)
@@ -191,9 +181,7 @@ def _fetch_rss(feed_url: str, source_name: str, category: str = "news",
     """Generic RSS/Atom reader using only stdlib."""
     text = _fetch_text(feed_url)
     articles = []
-    # Items (RSS)
     items = re.findall(r"<item>(.*?)</item>", text, re.DOTALL)
-    # Entries (Atom)
     if not items:
         items = re.findall(r"<entry>(.*?)</entry>", text, re.DOTALL)
     for item in items[:limit]:
@@ -223,20 +211,14 @@ def _fetch_rss(feed_url: str, source_name: str, category: str = "news",
     return articles
 
 
-# Source registry
-
-# Free RSS feeds — no API key, no login
 _RSS_FEEDS = [
-    # General / world news, not region-specific; location queries are filtered against these by topic.
     ("https://feeds.bbci.co.uk/news/rss.xml",              "BBC News",       "world"),
     ("https://feeds.bbci.co.uk/news/world/rss.xml",        "BBC World",      "world"),
     ("https://www.theguardian.com/world/rss",              "The Guardian",   "world"),
     ("https://feeds.npr.org/1001/rss.xml",                 "NPR",            "world"),
     ("https://www.aljazeera.com/xml/rss/all.xml",          "Al Jazeera",     "world"),
-    # Tech
     ("https://feeds.arstechnica.com/arstechnica/index",    "Ars Technica",   "tech"),
     ("https://feeds.feedburner.com/TechCrunch",            "TechCrunch",     "tech"),
-    # Science / physics
     ("https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", "BBC Science", "science"),
     ("https://www.nasa.gov/rss/dyn/breaking_news.rss",     "NASA News",      "science"),
     ("https://phys.org/rss-feed/",                         "Phys.org",       "science"),
@@ -333,8 +315,6 @@ def _rss_feeds_for_topic(topic: str) -> List[tuple[str, str, str]]:
     return _RSS_FEEDS
 
 
-# Main public API
-
 class NewsFetcher:
     """Fetch current events from free sources and store in ELI's memory DB."""
 
@@ -399,7 +379,6 @@ class NewsFetcher:
             return {"skipped": "offline_mode", "fetched": 0, "stored_new": 0, "errors": []}
         sources = _topic_default_sources(topic, sources)
         if sources is None or "all" in sources:
-            # arXiv only for science topics; general and location news use news feeds.
             if _is_science_topic(topic):
                 sources = ["hn", "reddit", "arxiv", "rss"]
             else:
@@ -460,7 +439,6 @@ class NewsFetcher:
                     (query, limit),
                 ).fetchall()
             except Exception:
-                # FTS not available — fallback to LIKE
                 rows = conn.execute(
                     "SELECT source, title, url, summary, category, published "
                     "FROM news_articles "
@@ -541,8 +519,6 @@ class NewsFetcher:
             "last_fetched": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(latest)) if latest else "never",
         }
 
-
-# Module-level convenience functions
 
 _fetcher: Optional[NewsFetcher] = None
 

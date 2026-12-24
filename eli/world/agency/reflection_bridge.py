@@ -5,7 +5,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-PERSONA_PART_CHARS = 12000     # as much of the persona, and of its overlay, as the world reads
+PERSONA_PART_CHARS = 12000
 
 
 def load_persona_text() -> str:

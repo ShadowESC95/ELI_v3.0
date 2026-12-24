@@ -111,7 +111,3 @@ class _NotebookTab(QWidget):
         from eli.utils.jsonio import read_json_dict
         self._projects = read_json_dict(self._DATA_FILE)
 
-
-# ═══════════════════════════════════════════════════════════════════════════
-# Conversations sub-tab
-# ═══════════════════════════════════════════════════════════════════════════

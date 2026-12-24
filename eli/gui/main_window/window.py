@@ -12,7 +12,6 @@ if CENTRAL_IMPORTS_AVAILABLE and get_memory:
     _central_mem = get_memory()
     memory_system = CentralMemoryAdapter(_central_mem)
 else:
-    # Fallback local MemorySystem
     class MemorySystem:
         def __init__(self, db_path: Optional[Path] = None):
             self.db_path = db_path or gui_memory_db()
@@ -127,7 +126,6 @@ else:
                 conn.close()
             except Exception as e:
                 print(f"❌ Event log error: {e}")
-        # Minimal habit methods for fallback
         def get_habit_rules(self, enabled_only: bool = True) -> List[Dict[str, Any]]:
             return []
         def add_habit_rule(self, name: str, command: str, hour: int, minute: int,
@@ -162,14 +160,14 @@ from eli.gui.main_window._mixins.tabs import TabsMixin
 
 class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin, ImageMixin, QuickActionsMixin, ScreenCaptureMixin, SelfImproveMixin, SettingsModelMixin, TabsMixin):
     stt_transcript = pyqtSignal(str)
-    mic_unavailable_signal = pyqtSignal(str)   # the listener could open no microphone: why
+    mic_unavailable_signal = pyqtSignal(str)
 
     log_signal = pyqtSignal(str)
 
     status_signal = pyqtSignal(str)
 
-    chat_response_signal = pyqtSignal(str)   # a complete message for the transcript
-    chat_stream_signal = pyqtSignal(str)     # the reply being written: its markers and its tokens
+    chat_response_signal = pyqtSignal(str)
+    chat_stream_signal = pyqtSignal(str)
 
     self_improve_failures_signal = pyqtSignal(str)
 
@@ -190,7 +188,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
 
     _mem_refresh_sig = pyqtSignal()
 
-    _runtime_stats_sig = pyqtSignal(object)   # a reading of the machine, taken off this thread
+    _runtime_stats_sig = pyqtSignal(object)
 
     _sc_capture_sig  = pyqtSignal(str)
 
@@ -200,24 +198,19 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
 
     _conf_meta_update_sig = pyqtSignal()
 
-    # A command run at once while ELI answers or the model loads: its reply (worker → main thread)
-    _ran_now_sig = pyqtSignal(str, bool)   # the reply, and whether it answers something said aloud
+    _ran_now_sig = pyqtSignal(str, bool)
 
-    # Conversation mode's state (listening / thinking / speaking / paused / off), from any thread
     conversation_state_signal = pyqtSignal(str)
 
-    # Screen control: OCR / "ask ELI" results, worker → main thread through a signal (as _sc_capture_sig).
     _sc_ocr_done_sig = pyqtSignal(str)
     _sc_eli_done_sig = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()
-        # ELI's own listener is this window's (its Mic button): a server in this process, or one it starts, leaves it
         os.environ["ELI_WINDOW_LISTENS"] = "1"
         app = QApplication.instance()
         if app:
             _f = app.font()
-            # Auto-fit the base UI scale to the display (shorter screens get a smaller base size; Ctrl+scroll fine-tunes).
             try:
                 _sh = QApplication.primaryScreen().availableGeometry().height()
             except Exception:
@@ -235,14 +228,13 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.is_generating = False
         self._cancel_stream_requested = False
         self._model_loading = False
-        self._turn_running = False      # a turn's worker is running (until its 'Turn ended')
-        self._running_now = 0           # commands that need no model, running at once
-        self._waiting_messages = []     # messages waiting their turn
-        self._held_chat = []            # transcript lines held while a reply is being written
+        self._turn_running = False
+        self._running_now = 0
+        self._waiting_messages = []
+        self._held_chat = []
         self.conversation_history = []
         self.current_theme = "dark"
-        self._user_text_color = "#34f5c5"  # user message colour (changeable via picker)
-        # Agent wizard state
+        self._user_text_color = "#34f5c5"
         self._agent_wizard_state: Optional[dict] = None
         self.ollama_manager = OllamaModelManager()
         self.model_manager = model_manager
@@ -258,14 +250,12 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             "vram": deque(maxlen=60),
         }
         self._runtime_stats_timer = None
-        # Live-data sync timers: memory counts every 30 s, proactive daemon status every 5 s.
         self._memory_stats_timer = None
         self._proactive_status_timer = None
         self._central_memory = None
         if CENTRAL_IMPORTS_AVAILABLE and get_memory:
             self._central_memory = get_memory()
 
-        # The voice worker: speech that can be cut off from any thread
         try:
             from eli.perception.voice_worker_streaming import VoiceWorker as _StreamingVW
             self._voice_worker = _StreamingVW()
@@ -307,7 +297,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.load_settings()
         self.refresh_model_sources()
         self.apply_theme()
-        # A model the terminal launcher loaded (eli/gui/app.py) is taken on as it is: nothing is loaded twice.
         try:
             from eli.cognition import gguf_inference as _ggi_pre
             if getattr(_ggi_pre, "_llm", None) is not None:
@@ -319,7 +308,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
 
         QTimer.singleShot(600, self.maybe_run_first_time_setup)
 
-        # The proactive daemon
         self._proactive_daemon = None
         self._proactive_dock = None
         self._operator_console_dock = None
@@ -330,16 +318,14 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
                 self._proactive_daemon = _start_pd()
                 log.debug(f"[GUI] Proactive daemon started — USER DB: {self._proactive_daemon.user_mem.db_path}")
                 log.debug(f"[GUI] Proactive daemon started — AGENT DB: {self._proactive_daemon.agent_mem.db_path}")
-                # Attach ProactiveDock so proactive output has a dedicated panel
                 try:
                     from eli.gui.docks.proactive_dock import ProactiveDock
                     self._proactive_dock = ProactiveDock(self)
                     self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._proactive_dock)
-                    self._proactive_dock.hide()  # hidden until the user opens it
+                    self._proactive_dock.hide()
                     log.debug("[GUI] ProactiveDock attached (hidden until opened)")
                 except Exception as _dock_err:
                     log.debug(f"[GUI] ProactiveDock unavailable (non-fatal): {_dock_err}")
-                # The operator console dock, hidden until opened from the View menu
                 try:
                     from eli.gui.docks.operator_console_dock import OperatorConsoleDock
                     self._operator_console_dock = OperatorConsoleDock(self)
@@ -349,18 +335,15 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
                 except Exception as _ocd_err:
                     log.debug(f"[GUI] OperatorConsoleDock unavailable (non-fatal): {_ocd_err}")
                     self._operator_console_dock = None
-                # Consume daemon suggestion_queue → proactive tab (thread-safe)
                 threading.Thread(
                     target=self._daemon_queue_consumer, daemon=True,
                     name="eli-daemon-queue").start()
-                # Refresh status label now that daemon is set (init_ui ran before daemon started)
                 QTimer.singleShot(200, self._update_proactive_status_label)
             except Exception as e:
                 log.debug(f"[GUI] Failed to start proactive daemon: {e}")
         else:
             log.debug("[GUI] Proactive daemon not available (import failed)")
 
-        # Ambient vision daemon: self-gates on `ambient_vision_enabled` (off by default), so starting it is cheap.
         try:
             from eli.perception.ambient_vision import start_ambient_vision
             start_ambient_vision()
@@ -368,7 +351,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         except Exception as _av_err:
             log.debug(f"[GUI] Ambient vision daemon unavailable (non-fatal): {_av_err}")
 
-        # The one engine
         self._cognitive_engine = None
         try:
             from eli.kernel.engine import CognitiveEngine, set_engine
@@ -376,20 +358,17 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
                 auto_init_gguf=False,
                 enforce_hardware_authority=False,
             )
-            # Registered as the engine, so get_engine() never builds a second one with its own model and loops.
             set_engine(self._cognitive_engine)
             log.debug("[GUI] CognitiveEngine singleton ready (reflection/habit/awareness active)")
         except Exception as _ce_init_err:
             log.debug(f"[GUI] CognitiveEngine init skipped (non-fatal): {_ce_init_err}")
 
     _REASONING_MODE_LABELS = {
-        # Public names → stable internal keys.
         "⚡ Quick": "quick",
         "🧠 Normal": "chain_of_thought",
         "🔬 Advanced": "self_consistency",
         "📚 Research": "tree_of_thoughts",
         "🎓 Expert": "constitutional_ai",
-        # older labels still accepted, not shown in the list
         "🔗 Chain of Thought": "chain_of_thought",
         "🔄 Self-Consistency": "self_consistency",
         "🌳 Tree of Thoughts": "tree_of_thoughts",
@@ -491,7 +470,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
                     if not p.exists():
                         continue
                     if p.is_dir():
-                        # A folder cannot go in as content: its bare path does, so the router acts on the place.
                         tag = path
                     else:
                         suffix = p.suffix.lower()
@@ -514,7 +492,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.chat_display.setReadOnly(True)
         self.chat_display.setPlaceholderText("Conversation will appear here...")
         layout.addWidget(self.chat_display, stretch=7)
-        self.command_bar = CommandBar()                # commands of ELI's that wait for the owner's yes
+        self.command_bar = CommandBar()
         self.command_bar.run.connect(self._take_message)
         layout.addWidget(self.command_bar)
         input_group = QGroupBox("Your Message")
@@ -525,13 +503,11 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         )
         self.chat_input.setMaximumHeight(120)
         self.chat_input.installEventFilter(self)
-        self.chat_input.textChanged.connect(self._on_chat_typing)   # typing is the user being there
+        self.chat_input.textChanged.connect(self._on_chat_typing)
         input_layout.addWidget(self.chat_input)
-        # The row wraps onto a second line when the window is narrow, rather than cutting the buttons' words short.
         btn_row = QWidget()
         btn_layout = _FlowLayout(btn_row, 6, 6)
         btn_layout.setContentsMargins(0, 2, 0, 0)
-        # The chat row's controls in ELI's design (eli/gui/design.py).
 
         self.send_btn = QPushButton("Send")
         self._send_btn_style = design.button("send")
@@ -540,7 +516,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.send_btn.clicked.connect(self.send_message)
         btn_layout.addWidget(self.send_btn)
 
-        # Stop is its own button, shown while ELI answers (Send stays Send).
         self.stop_btn = QPushButton("Stop")
         self.stop_btn.setStyleSheet(self._stop_btn_style)
         self.stop_btn.setToolTip("Stop the reply ELI is writing (Esc also works). Typing never stops it.")
@@ -573,8 +548,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.auto_speak_btn.toggled.connect(self._on_auto_speak_toggled)
         btn_layout.addWidget(self.auto_speak_btn)
 
-        # Deep-thinking toggle (reasoning-capable chat templates): only ON lets the answer call think, off until the
-        # user turns it on; utility calls never do.
         try:
             from eli.core.runtime_settings import load_settings as _ls_think
             _think_on = bool(_ls_think().get("model_thinking", False))
@@ -618,7 +591,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.net_btn.toggled.connect(self._on_network_toggled)
         btn_layout.addWidget(self.net_btn)
 
-        # ELI Full Control: lifts every safety barrier
         _fc_on = False
         try:
             from eli.core.full_control import is_full_control as _ifc
@@ -640,7 +612,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.full_control_btn.toggled.connect(self._on_full_control_toggled)
         btn_layout.addWidget(self.full_control_btn)
 
-        # Ambient screen watch: a local look at the screen now and then
         _watch_on = False
         try:
             from eli.core import config as _cfg
@@ -661,7 +632,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.ambient_vision_btn.toggled.connect(self._on_ambient_vision_toggled)
         btn_layout.addWidget(self.ambient_vision_btn)
 
-        # Gaze-cursor toggle: the cursor follows your eyes so voice phrases ("left click", "open it", "hit enter") act there.
         _gaze_on = False
         try:
             from eli.perception.gaze_engine import is_gaze_running as _igr
@@ -682,7 +652,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.gaze_btn.toggled.connect(self._on_gaze_toggled)
         btn_layout.addWidget(self.gaze_btn)
 
-        # The voice picker, in the chat row so it is at hand
         self.voice_combo = QComboBox()
         self.voice_combo.setMinimumWidth(120)
         self.voice_combo.setMaximumWidth(150)
@@ -719,7 +688,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.mic_unavailable_signal.connect(self._mic_unavailable)
         btn_layout.addWidget(self.stt_btn)
 
-        # Conversation mode: talk with no wake word for each turn, speak over ELI, pause it
         self.converse_btn = QPushButton("💬 Converse")
         self.converse_btn.setCheckable(True)
         self.converse_btn.setToolTip(
@@ -753,7 +721,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         btn_layout.addWidget(self.reasoning_mode_combo)
         self.reasoning_mode_combo.currentTextChanged.connect(self.change_reasoning_mode)
 
-        # Auto reasoning-mode toggle: prompt keywords switch the mode before the message is dispatched.
         self.auto_mode_btn = QPushButton("🤖 Auto-Mode")
         self.auto_mode_btn.setCheckable(True)
         self.auto_mode_btn.setChecked(True)
@@ -894,8 +861,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 mods = event.modifiers()
                 if mods & Qt.KeyboardModifier.ShiftModifier:
-                    return False  # Shift+Enter: Qt puts in a new line
-                # While ELI answers it runs at once (needs no model) or waits its turn; it never stops the answer.
+                    return False
                 self.send_message()
                 return True
         return super().eventFilter(obj, event)
@@ -910,7 +876,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
 
         self._eli_shutdown_started = True
 
-        # Stop the in-process web server, if started from Settings, so the port is released on exit.
         try:
             _uv = getattr(self, "_srv_uv", None)
             if _uv is not None:
@@ -923,7 +888,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Abort in-flight generation before CognitiveEngine.shutdown(), or the session summary deadlocks on the broker lock.
         try:
             from eli.cognition import gguf_inference as _ggi_close
             _ggi_close.signal_shutdown()
@@ -936,7 +900,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Stop the live-data timers so they do not fire mid-shutdown on closed handles.
         for _attr in ("_memory_stats_timer", "_proactive_status_timer", "_other_surfaces_timer"):
             try:
                 _t = getattr(self, _attr, None)
@@ -951,7 +914,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         except Exception as _save_err:
             log.debug(f"[GUI] Conversation autosave failed during close: {_save_err}")
 
-        # The engine's shutdown runs once the event loop has ended (main() runs the exit handlers after app.exec()), not here on the window's thread.
         try:
             self.hide()
             event.accept()
@@ -963,7 +925,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
 def main():
     print(f"\n  {APP_NAME} {APP_VERSION}\n  ───────────────\n")
 
-    # Portable / source: refresh menu + Desktop icons via the stable eli-run pointer (no versioned Path= baked into .desktop files).
     try:
         from eli.runtime.desktop_launchers import ensure_desktop_launchers
         ensure_desktop_launchers()
@@ -981,8 +942,6 @@ def main():
         log.debug("suppressed exception", exc_info=True)
     app.setApplicationName(APP_NAME)
 
-    # First start: the wizard, when no chat model is installed (every build carries the memory embedder, which
-    # counted as a model, so the wizard and its model list never opened on a packaged install)
     def _chat_models():
         try:
             return [m for m in discover_gguf_models() if not m.get("not_chat") and not m.get("draft_only")]
@@ -992,7 +951,6 @@ def main():
     if not _existing_models:
         _wizard = FirstBootWizard()
         _accepted = _wizard.exec()
-        # Save the wizard's pick, so the model downloaded or chosen is the one set.
         try:
             from eli.core.runtime_settings import update_settings as _rs_update
             _wiz_provider = _wizard.selected_provider()
@@ -1014,7 +972,6 @@ def main():
                         "gguf_model_path": _wiz_path,
                     })
             if _accepted:
-                # Voice engine chosen in the wizard: persisted before model load, so a neural voice's VRAM is an up-front choice.
                 try:
                     _we = _wizard.selected_tts_engine()
                     update_kwargs["tts_engine"] = _we
@@ -1026,10 +983,8 @@ def main():
                 _rs_update(**update_kwargs)
         except Exception as _persist_err:
             log.debug(f"[ELI] First-boot selection persist failed: {_persist_err}")
-        # Look again after the wizard: the user may have added a model
         _existing_models = _chat_models()
         if not _existing_models:
-            # Wizard closed with no model: start anyway and say so
             log.debug("[ELI] No models installed. GUI will launch without a model loaded.")
 
     window = EliMainWindow()
@@ -1039,7 +994,6 @@ def main():
     window.status_label.setText('🔴 Model not loaded')
     window.model_info_label.setText('🔴 Model: Not loaded')
 
-    # The last session ended without closing (eli/utils/log.py keep_crash_record): said once, with what stopped it, in the console log too.
     try:
         from eli.utils.log import describe_session_end, previous_session_end
         _ended = describe_session_end(previous_session_end())
@@ -1056,10 +1010,9 @@ def main():
         log.debug("suppressed exception", exc_info=True)
 
     _rc = app.exec()
-    # The Qt event loop has ended: run the registered shutdown/atexit handlers, then HARD-exit (llama.cpp + FAISS segfault in CPython's destructor pass).
     try:
         import atexit as _atexit
-        _atexit._run_exitfuncs()   # flush memory + session summary + unload model first
+        _atexit._run_exitfuncs()
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     try:

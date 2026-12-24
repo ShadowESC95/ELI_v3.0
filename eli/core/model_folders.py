@@ -25,9 +25,8 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-SETTING = "model_dirs"               # os.pathsep-separated, as PATH is
+SETTING = "model_dirs"
 ENV = "ELI_MODEL_DIRS"
-# the settings whose values are models, whose folders are therefore model folders
 MODEL_SETTINGS = ("model_path", "custom_model_path", "gguf_model_path", "bundled_model_path",
                   "vision_model_path", "vision_mmproj_path", "vision_fast_model_path", "image_model_path")
 
@@ -36,7 +35,7 @@ def _settings() -> dict:
     try:
         from eli.core.runtime_settings import load_settings
         return load_settings() or {}
-    except (ImportError, OSError, ValueError, TypeError) as failure:   # no settings is an empty list, not a crash
+    except (ImportError, OSError, ValueError, TypeError) as failure:
         log.debug("settings unreadable for the model folders: %s", failure)
         return {}
 
@@ -46,7 +45,7 @@ def _anchored(path: Path) -> Path:
     directory ELI happened to be started from: a bare file name in a model setting made the home
     folder a model folder when the app was started from a terminal there."""
     if path.is_absolute():
-        return path                 # as given: a link to a model stays in the folder it was put in
+        return path
     try:
         from eli.core.paths import resolve_runtime_path
         return resolve_runtime_path(path)
@@ -79,7 +78,7 @@ def _held_folders() -> Dict[str, List[Path]]:
     held: Dict[str, List[Path]] = {"the home folder": [], "the temporary folder": []}
     try:
         held["the home folder"].append(Path.home())
-    except (RuntimeError, OSError) as failure:       # no home on this account: nothing to keep out
+    except (RuntimeError, OSError) as failure:
         log.debug("no home folder to keep out of the model folders: %s", failure)
     temps = [os.environ.get(name, "") for name in ("TMPDIR", "TEMP", "TMP")] + [tempfile.gettempdir()]
     held["the temporary folder"] += [Path(t) for t in temps if str(t or "").strip()]
@@ -129,7 +128,7 @@ def model_folders(settings: Optional[dict] = None, *, include_loaded: bool = Tru
     try:
         from eli.core.paths import data_dir, models_dir, project_root
         folders += [models_dir(), data_dir() / "models", project_root() / "models"]
-    except (ImportError, OSError, RuntimeError, ValueError) as failure:   # a path helper that cannot answer leaves its folder out
+    except (ImportError, OSError, RuntimeError, ValueError) as failure:
         log.debug("a model folder of ELI's own could not be named: %s", failure)
     saved = _settings() if settings is None else settings
     for key in MODEL_SETTINGS:
@@ -142,7 +141,7 @@ def model_folders(settings: Optional[dict] = None, *, include_loaded: bool = Tru
             loaded = get_model_path()
             if loaded:
                 folders.append(Path(loaded).expanduser().parent)
-        except (ImportError, OSError, RuntimeError, AttributeError, ValueError) as failure:   # nothing loaded, or no inference here
+        except (ImportError, OSError, RuntimeError, AttributeError, ValueError) as failure:
             log.debug("the loaded model's folder could not be read: %s", failure)
     folders += [_anchored(f) for f in named_model_folders(saved)]
     out: List[Path] = []
@@ -222,7 +221,7 @@ def chat_models(current: Optional[Path] = None) -> Dict[str, Path]:
                 path = Path(model["path"])
                 if path not in paths:
                     paths.append(path)
-        except (OSError, ValueError, KeyError, RuntimeError) as failure:   # one unreadable folder does not hide the others
+        except (OSError, ValueError, KeyError, RuntimeError) as failure:
             log.debug("model folder %s could not be scanned: %s", folder, failure)
     if current is not None and current not in paths:
         paths.append(current)

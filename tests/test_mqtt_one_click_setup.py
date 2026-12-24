@@ -20,9 +20,6 @@ from eli.runtime import mqtt_setup
 from eli.runtime import device_server
 
 
-# ── discovery ──────────────────────────────────────────────────────────────
-
-
 def test_mdns_discovery_never_raises_without_zeroconf(monkeypatch):
     """Discovery is best-effort: a missing or broken zeroconf must degrade to
     'found nothing', never take the setup flow down with it."""
@@ -78,9 +75,6 @@ def test_autodetect_reports_what_it_tried(monkeypatch):
     assert all("host" in t for t in res["tried"])
 
 
-# ── one-click ──────────────────────────────────────────────────────────────
-
-
 def test_one_click_without_a_broker_returns_the_install_step(monkeypatch):
     """When there is genuinely no broker, 'install one' IS the single next
     step, so the guide has to come back with the failure."""
@@ -99,9 +93,6 @@ def test_one_click_explains_mqtt_in_plain_language(monkeypatch):
                         lambda timeout=2.0: {"ok": False, "error": "none", "tried": []})
     text = str(mqtt_setup.one_click_setup(timeout=0.1).get("content", ""))
     assert "smart devices" in text.lower(), "no plain-language explanation"
-
-
-# ── connect() must configure itself ────────────────────────────────────────
 
 
 def test_connect_autodetect_can_be_turned_off():

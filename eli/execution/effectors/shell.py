@@ -11,7 +11,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Commands of cmd.exe itself, not programs: RUN_CMD runs them inside cmd on Windows
 _WINDOWS_CMD_BUILTINS = frozenset({
     "dir", "echo", "type", "copy", "move", "ren", "rename", "md", "mkdir", "rd", "rmdir", "del", "erase",
     "cls", "set", "ver", "vol", "date", "time", "path", "pushd", "popd", "start", "assoc", "ftype",
@@ -19,7 +18,6 @@ _WINDOWS_CMD_BUILTINS = frozenset({
 })
 
 
-# The shell's own commands, not programs on PATH
 _POSIX_BUILTINS = frozenset({
     "cd", "echo", "export", "source", ".", "alias", "unalias", "type", "set", "unset", "exit", "pwd", "read",
     "test", "[", "true", "false", "eval", "exec", "ulimit", "umask", "wait", "jobs", "fg", "bg", "history",
@@ -67,7 +65,6 @@ def _execute_impl(*a, **k):
     return _f(*a, **k)
 
 
-# What a terminal would colour or move the cursor with
 _TERMINAL_CODES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\\\))")
 
 
@@ -103,18 +100,13 @@ def _run_to_the_end(argv: List[str], cwd: Optional[str]) -> Dict[str, Any]:
                 return {"out": out or "", "status": proc.returncode, "stopped": "was stopped"}
 
 
-# What a shell ends with when it could not start the command: no program (126), none by that name (127; cmd.exe, 9009).
 _NOT_STARTED = (126, 127, 9009)
-# "Permission denied" for a program's text said nothing about what to do instead.
 _NO_PROGRAM = ("That file is not one the system starts by itself: the program that runs files of its kind has to stand in front "
                "of it, as an interpreter's name does before a script.")
-# A folder where the program goes was told the same, and bash was put in front of it.
 _A_FOLDER = ("That is a folder, and a folder is not run: the program that is to work on it has to stand in front of it, with the "
              "folder as what it is given.")
 
 
-# A program of a kind the shell does not read, with no first line saying what runs it: the shell read the Python as its own
-# commands, ended with status 2, and the model, told nothing of why, gave the task up.
 _READ_AS_SHELL = ("That file has no first line (#!) naming the program that runs it, so the shell read it as shell commands: "
                   "the program that runs files of its kind has to stand in front of it.")
 
@@ -178,16 +170,13 @@ def _h_run_cmd(a, args):
     try:
         cmd = args.get("cmd") or args.get("command") or ""
 
-        # A list cmd is joined for pattern matching, so ["bash", "-c", "..."] cannot slip past as a repr.
         if isinstance(cmd, (list, tuple)):
             _cmd_str = " ".join(str(x) for x in cmd)
         else:
             _cmd_str = str(cmd)
 
-        # Security gate: eli/execution/shell_gate.py (protected) checks every command in the line.
         from eli.execution.shell_gate import UNDOABLE, changes, check_command as _shell_gate_check, classify, consented
         from eli.runtime.shell_followup import ask_first, may_approve
-        # What the owner asks for and can have back runs at once; anything else that is no read waits for their yes.
         agreed = bool(_cmd_str) and (consented() == _cmd_str or (classify(_cmd_str)[0] == UNDOABLE and may_approve()))
         _gate = _shell_gate_check(cmd, approved=_cmd_str if agreed else None)
         if _gate is not None:
@@ -202,7 +191,6 @@ def _h_run_cmd(a, args):
         timeout = int(args.get("timeout", 30))
         shell = bool(args.get("shell", False))
 
-        # Accept both ["ls", "/path"] and "ls /path"
         if isinstance(cmd, (list, tuple)):
             cmd_list = [str(x) for x in cmd if str(x).strip() != ""]
             if not cmd_list:
@@ -215,11 +203,9 @@ def _h_run_cmd(a, args):
             import shlex
             from eli.utils import platform_compat as _pc_rc
             if shell:
-                # SHELL_EXEC: the OS's own shell, after the gate above has read the whole line
                 argv = (["cmd.exe", "/d", "/s", "/c", cmd_str] if _pc_rc.WINDOWS
                         else ["/bin/sh", "-c", cmd_str])
             else:
-                # Windows paths keep their backslashes, and cmd's built-ins run inside cmd.
                 argv = [t.strip('"') for t in shlex.split(cmd_str, posix=not _pc_rc.WINDOWS)]
                 if (_pc_rc.WINDOWS and argv and not shutil.which(argv[0])
                         and argv[0].lower() in _WINDOWS_CMD_BUILTINS):
@@ -238,7 +224,6 @@ def _h_run_cmd(a, args):
             except subprocess.TimeoutExpired as late:
                 so_far = [x.decode(errors="replace") if isinstance(x, bytes) else str(x or "") for x in (late.stdout, late.stderr)]
                 out, status, stopped = "".join(so_far), None, f"was stopped after {timeout} s, still running"
-        # `ran`: the command was carried out, and its exit status is its own answer (grep's 1 is "no match")
         if status == 126:
             out = f"{out.rstrip()}\n{_not_started(_cmd_str, cwd or os.getcwd())}"
         elif status not in (0, None) and (hint := _read_as_shell(_cmd_str, cwd or os.getcwd())):

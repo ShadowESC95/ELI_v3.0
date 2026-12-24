@@ -16,8 +16,6 @@ import pytest
 import eli.core.hardware_profile as hp
 
 
-# ── who holds the card ───────────────────────────────────────────────────────
-
 def _smi(monkeypatch, stdout):
     monkeypatch.setattr(hp, "nvidia_smi_path", lambda: "/usr/bin/nvidia-smi")
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=stdout))
@@ -29,10 +27,10 @@ def test_the_programs_holding_vram_are_named_largest_first(monkeypatch):
                       "777, /opt/google/chrome/chrome --type=gpu-process, 66\n"
                       f"{os.getpid()}, /usr/app/ELI, 900\n")
     holders = hp.vram_holders()
-    assert [h["pid"] for h in holders] == [4242, 777]             # ELI itself is not listed
+    assert [h["pid"] for h in holders] == [4242, 777]
     assert holders[0]["name"] == "llama-server" and holders[0]["service"] == "ollama.service"
     text = hp.describe_vram_holders(holders, total_mb=8192)
-    assert text == "llama-server (ollama.service, pid 4242) 5146 MB"   # 66 MB is under 1% of the card
+    assert text == "llama-server (ollama.service, pid 4242) 5146 MB"
 
 
 def test_a_driver_that_does_not_report_per_process_memory_still_names_the_process(monkeypatch):
@@ -41,8 +39,6 @@ def test_a_driver_that_does_not_report_per_process_memory_still_names_the_proces
     assert holders[0]["mb"] is None
     assert "pid 4242" in hp.describe_vram_holders(holders, total_mb=8192)
 
-
-# ── what ELI can say afterwards ──────────────────────────────────────────────
 
 def test_a_load_that_fell_to_the_cpu_is_reported_with_its_cause():
     from eli.runtime.truth_report import runtime_load_facts
@@ -59,7 +55,7 @@ def test_a_load_that_fell_to_the_cpu_is_reported_with_its_cause():
 def test_the_reinstall_question_says_the_pack_already_works(monkeypatch):
     try:
         from eli.gui.panels import startup
-    except Exception as exc:  # Qt bindings are stubbed in the headless test env
+    except Exception as exc:
         pytest.skip(f"GUI panels unavailable here: {exc}")
     monkeypatch.setattr(hp, "get_live_gpu_telemetry", lambda: {"free_mb": 1039, "total_mb": 8192})
     monkeypatch.setattr(hp, "vram_holders", lambda **k: [
@@ -81,8 +77,6 @@ def test_programs_drawing_on_a_card_are_listed_with_their_card(monkeypatch):
       <process_info><pid>4242</pid><type>C</type><process_name>/usr/local/lib/ollama/llama-server</process_name><used_memory>5146 MiB</used_memory></process_info>
     </processes></gpu></nvidia_smi_log>"""
     _smi(monkeypatch, report)
-    # ELI itself is left out by pid: on a Windows runner the test process was pid 5200 once, and the
-    # headset's entry vanished with it, so ELI's own pid is given as one the report does not hold
     holders = {h["pid"]: h for h in hp.vram_holders(exclude_pid=1)}
     assert holders[5200]["mb"] == 1500.0 and holders[5200]["gpus"] == {0: 1500.0} and holders[5200]["type"] == "G"
     assert holders[4242]["gpus"] == {1: 5146.0} and holders[4242]["service"] == "ollama.service"
@@ -90,11 +84,6 @@ def test_programs_drawing_on_a_card_are_listed_with_their_card(monkeypatch):
     from eli.core import load_plan
     assert [load_plan.is_xr_program(h["name"]) for h in (holders[5100], holders[5200], holders[4242])] == [True, True, False]
 
-
-# ── the free VRAM with ELI's own model unloaded ──────────────────────────────
-# enforce_hardware_authority recommends for the VRAM there would be with no model of ELI's loaded. It
-# took that as the card's total less a fixed 500 MB "for the display server", so whatever else held
-# the card (another model server, a browser, a headset) was counted as freed by unloading ELI's.
 
 def _card(free_mb, total_mb=8192):
     hw = hp.HardwareProfile()
@@ -128,7 +117,7 @@ def test_a_driver_that_does_not_say_falls_back_to_what_was_free_before_the_load(
     _loaded_at(monkeypatch, 3000)
     assert hp.process_vram_mb() is None
     assert hp.cold_free_vram_mb(_card(1100)) == 3000
-    monkeypatch.setattr(hp, "nvidia_smi_path", lambda: None)       # no NVIDIA tool at all
+    monkeypatch.setattr(hp, "nvidia_smi_path", lambda: None)
     assert hp.cold_free_vram_mb(_card(1100)) == 3000
     _loaded_at(monkeypatch, None)
     assert hp.cold_free_vram_mb(_card(1100)) is None, "nothing measured: no figure is made up"

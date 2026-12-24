@@ -9,7 +9,6 @@ import pytest
 
 from eli.kernel.engine import CognitiveEngine
 
-# action_outcomes.same_deed's groups, as a stub, so this file tests the engine's admission alone
 _SAME = ({"OPEN_APP", "OPEN_URL", "FOCUS_APP"}, {"WEB_SEARCH", "NEWS_FETCH"})
 
 

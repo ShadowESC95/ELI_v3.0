@@ -26,7 +26,6 @@ class LabsTab(QWidget):
         self._parent = parent_window
         self._build_ui()
 
-    # ── ELI callback: the main window's Labs generation, never a chat turn ──
     def _eli_ask(self, prompt: str) -> str:
         """What a Labs tool asks the model (eli/gui/main_window ChromeIoMixin._labs_generate). It
         took the window's chat entry first, which ran each internal prompt, file contents and
@@ -69,7 +68,6 @@ class LabsTab(QWidget):
         self._notebook_tab = _NotebookTab()
         self._inner_tabs.addTab(self._notebook_tab, "📓 Notebook")
 
-        # Unified Memory & Conversations panel
         self._mem_convs_tab = _MemoryAndConversationsTab(
             memory_adapter=mem,
             db_path=self._get_db_path(),
@@ -94,7 +92,6 @@ class LabsTab(QWidget):
         self._sim_ide_tab = _SimIDETab(eli_callback=self._eli_ask)
         self._inner_tabs.addTab(self._sim_ide_tab, "🔬 Sim / IDE")
 
-        # Orchestration + Test & Review are developer/diagnostic tools, under Labs.
         try:
             self._orchestration_tab = _OrchestrationTab()
             self._inner_tabs.addTab(self._orchestration_tab, "🧭 Orchestration")
@@ -107,7 +104,6 @@ class LabsTab(QWidget):
         except Exception as _tr_err:
             log.debug(f"[Labs] Test & Review sub-tab unavailable: {_tr_err}")
 
-        # LoRA training, under Labs beside the other advanced tools; it reports missing prerequisites rather than vanishing.
         try:
             from eli.gui.tabs.training_tab import TrainingTab
             self._training_tab = TrainingTab(parent_window=self._parent)

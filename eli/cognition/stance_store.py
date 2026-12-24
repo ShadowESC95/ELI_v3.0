@@ -64,15 +64,13 @@ def ensure_tables(cur: sqlite3.Cursor) -> None:
     for stmt in (
         "ALTER TABLE user_patterns ADD COLUMN corroboration INTEGER DEFAULT 1",
         "ALTER TABLE user_patterns ADD COLUMN provenance TEXT DEFAULT 'user_passing'",
-        # Links a stance to its memory_claims entry: one fact, one revision history, one provenance graph.
         "ALTER TABLE eli_stances ADD COLUMN claim_id INTEGER",
-        # A liking (1), a disliking (-1) or neither (0), as ELI's model judged it (world/stories.py); NULL until judged.
         "ALTER TABLE eli_stances ADD COLUMN valence INTEGER",
     ):
         try:
             cur.execute(stmt)
         except Exception:
-            pass  # already present on an existing install
+            pass
     _ensure_words(cur)
 
 
@@ -88,7 +86,6 @@ def _link_stance_to_claim(cur: sqlite3.Cursor, topic_n: str, position: str,
     """
     try:
         from eli.memory import claims as _claims
-        # ELI's own position: under its own subject, never among what is known about the user
         claim_id = _claims.record(
             cur, topic_n, position, subject=_claims.SUBJECT_ELI, single_valued=True, origin=provenance, now=now)
         if claim_id is not None:
@@ -101,16 +98,12 @@ def _link_stance_to_claim(cur: sqlite3.Cursor, topic_n: str, position: str,
         log.debug("could not link stance to a claim", exc_info=True)
 
 
-# ELI's own stances
-
 def _norm(topic: str) -> str:
     return re.sub(r"\s+", " ", str(topic or "").strip().lower())[:200]
 
 
-# How much of the smaller topic two turns must share to be the same subject (exact equality does not survive rewording).
 TOPIC_MATCH = 0.6
 
-# Positions are longer and more specific, so the bar is higher, but not equality: ELI restates a position in new words.
 POSITION_MATCH = 0.75
 
 
@@ -119,7 +112,6 @@ def _same_position(a: str, b: str) -> bool:
     na, nb = _norm(a), _norm(b)
     if na == nb:
         return True
-    # Negation is not a rewording: "I am conscious" and "I am not conscious" are opposites.
     neg = re.compile(r"\b(?:not|never|no|cannot|can't|don't|isn't|aren't)\b")
     if bool(neg.search(na)) != bool(neg.search(nb)):
         return False
@@ -207,7 +199,6 @@ def record_stance(cur: sqlite3.Cursor, topic: str, position: str,
     if not topic_n or not position:
         return False
     now = float(now or time.time())
-    # Reuse an earlier turn's key on this subject so a reworded follow-up reinforces the stance.
     topic_n = _find_topic(cur, topic_n) or topic_n
     existing = cur.execute(
         "SELECT id, position, corroboration FROM eli_stances "
@@ -224,7 +215,6 @@ def record_stance(cur: sqlite3.Cursor, topic: str, position: str,
         _link_stance_to_claim(cur, topic_n, position, provenance, now)
         return True
     if existing:
-        # A different position on a held topic is a revision: callers go through revise_stance so it is weighed.
         return False
     cur.execute(
         "INSERT INTO eli_stances (topic, position, provenance, corroboration, "
@@ -282,7 +272,7 @@ def stance_history(cur: sqlite3.Cursor, topic: str, limit: int = 10) -> List[Dic
     } for r in rows]
 
 
-VALENCES = (-1, 0, 1)        # a disliking, neither, a liking
+VALENCES = (-1, 0, 1)
 
 
 def listed(cur: sqlite3.Cursor) -> List[Dict[str, Any]]:
@@ -316,8 +306,6 @@ def compact_revisions(cur: sqlite3.Cursor) -> int:
                 "(SELECT MIN(id) FROM belief_revisions GROUP BY kind, topic, old_value, new_value)")
     return cur.rowcount
 
-
-# The revision record
 
 def record_revision(cur: sqlite3.Cursor, kind: str, topic: str, old_value: str,
                     new_value: str, reason: str = "",

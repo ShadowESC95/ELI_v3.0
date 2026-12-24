@@ -1,5 +1,3 @@
-# AgentOrchestrator depends on CognitiveEngine's public contract (parse_intent, assemble_precise_context, ...).
-
 from __future__ import annotations
 
 import re
@@ -10,7 +8,6 @@ from typing import Any, Dict, List, Optional
 from eli.execution.executor_enhanced import execute as execute_action
 from eli.execution.executor_enhanced import SUPPORTED_ACTIONS as _SUPPORTED_ACTIONS
 
-# Normalized set for O(1) validation of ReAct-proposed tool actions.
 _VALID_ACTIONS = {str(a).strip().upper() for a in (_SUPPORTED_ACTIONS or [])}
 
 
@@ -61,14 +58,12 @@ def _recent_turns_limit(reasoning_mode: object = None) -> int:
         return 8
 
 
-# Only phrases that point back at the answer just given ("again" or "those" alone would not).
 _FOLLOWUP_RE = re.compile(
     r"\b(?:(?:check|look|search|try|go through (?:it|them)) again|check properly|in full|full list|"
     r"all of them|every (?:one|song|track) (?:of them|played)?|the rest|what else|anything else|"
     r"any (?:more|others)|what about the (?:rest|others)|you missed|is that all|that'?s not all|"
     r"should have (?:logs|a record|records))\b", re.I)
 _FOLLOWUP_WINDOW_S = 900.0
-# About the user's or ELI's own doings, not a polite "can you tell me" around an outside question.
 _PERSONAL_RE = re.compile(
     r"\b(?:i|i'm|i've|i'd|my|mine|we|us|our)\b"
     r"|\b(?:did|have|had|were)\s+you\b|\byou\s+(?:did|ran|played|opened|said|do|done|logged)\b"
@@ -175,14 +170,12 @@ class PlannerAgent:
             else:
                 mode = "balanced"
 
-        # Scale retrieval limits by mode budget (same knob as agent timeouts).
         try:
             from eli.cognition.reasoning_modes import mode_budget_multiplier as _mbm
             _budget = float(_mbm(reasoning_mode or "balanced"))
         except Exception:
             _budget = 1.0
 
-        # A question that names a document or a kind of one, or one of the indexed titles.
         doc_query = False
         docs_indexed = False
         try:
@@ -199,7 +192,6 @@ class PlannerAgent:
         identity  = any(k in low for k in ("who am i", "my name", "remember me"))
         runtime   = any(k in low for k in ("memory function", "memory work", "cognition", "how do you work"))
 
-        # One tier-scaled read of the tunables (get_tunable() does not apply the model-tier scaling).
         try:
             from eli.core.cognition_tunables import snapshot as _cog_snapshot
             _tn = _cog_snapshot()
@@ -211,10 +203,8 @@ class PlannerAgent:
             mult = _budget if by_mode else 1.0
             return max(floor, int(round(float(_tn.get(key, fallback)) * mult * scale)))
 
-        # Every limit sequential_retrieve and unified_retrieval read, so none falls back to a hardcoded number.
         common = {
             "kg_limit":      _lim("cog.kg_entities", 8, 2),
-            # History depth follows the model tier, not the mode, to keep the prefill bounded.
             "recent_limit":  _lim("cog.mem_recent_turns", 30, 4, by_mode=False),
             "summary_limit": _lim("cog.mem_summaries_recall", 40, 2, by_mode=False),
             "hop2_limit":    _lim("cog.mem_hop2_recall", 20, 2),
@@ -225,8 +215,8 @@ class PlannerAgent:
             return {
                 **common,
                 "need_keyword":   True,
-                "need_semantic":  False,      # not kept unless evidence is thin (see sequential_retrieve)
-                "need_rag":       doc_query,  # quick mode reads documents only when asked about one
+                "need_semantic":  False,
+                "need_rag":       doc_query,
                 "rag_strict":     False,
                 "need_kg":        identity,
                 "keyword_limit":  _lim("cog.orch_keyword_limit", 32, 4, scale=0.25),
@@ -234,16 +224,14 @@ class PlannerAgent:
                 "rag_limit":      _lim("cog.orch_rag_limit", 24, 2, scale=0.25) if doc_query else 0,
                 "prefer_identity": identity,
                 "prefer_runtime":  runtime,
-                "skip_hyde":       True,      # signals MemoryAgent to never run HyDE
+                "skip_hyde":       True,
                 "max_react_iter":  1,
             }
         elif mode == "deep":
-            # The mode budget already widens these; deep never gathers less than balanced.
             return {
                 **common,
                 "need_keyword":   True,
                 "need_semantic":  True,
-                # Asked about a document: its best passages; otherwise only clearly relevant ones.
                 "need_rag":       docs_indexed,
                 "rag_strict":     not doc_query,
                 "need_kg":        True,
@@ -255,7 +243,7 @@ class PlannerAgent:
                 "skip_hyde":       False,
                 "max_react_iter":  3,
             }
-        else:  # balanced (default)
+        else:
             return {
                 **common,
                 "need_keyword":   True,
@@ -333,13 +321,11 @@ class OrchestratorMemoryAgent:
         semantic_hits: List[Dict[str, Any]] = []
         rag_hits: List[Dict[str, Any]] = []
         kg_hits: List[Dict[str, Any]] = []
-        # Filled whenever the unified call ran, whatever the mode plan wanted kept (see the fetch plan below).
         _computed_semantic_hits: List[Dict[str, Any]] = []
 
         if retrieval_plan.get("need_keyword") or retrieval_plan.get("need_semantic"):
             try:
                 from eli.memory.unified_retrieval import orchestrator_retrieve
-                # recall_memory runs the vector search regardless, so fetch both and let the thin-evidence check reuse them.
                 _fetch_plan = dict(retrieval_plan)
                 _fetch_plan["need_keyword"] = True
                 _fetch_plan["need_semantic"] = True
@@ -379,7 +365,6 @@ class OrchestratorMemoryAgent:
             kg_hits = self.kg_search(
                 user_input, retrieval_plan.get("kg_limit", 8))
 
-        # Evidence-gap fallback (_THIN_EVIDENCE): turn on channels the plan had off when the turn ran dry.
         try:
             from eli.memory.retrieval import _THIN_EVIDENCE as _thin_evidence
         except Exception:
@@ -387,7 +372,6 @@ class OrchestratorMemoryAgent:
         _total_hits = len(keyword_hits) + len(semantic_hits) + len(rag_hits) + len(kg_hits)
         if _total_hits < _thin_evidence:
             if not retrieval_plan.get("need_semantic") and _computed_semantic_hits:
-                # Only hits sharing a word with the message: vector scores are relative, so nonsense still has neighbours.
                 from eli.cognition.scoring import term_overlap as _overlap
                 semantic_hits = [h for h in _computed_semantic_hits
                                  if _overlap(user_input, str(h.get("text") or "")) > 0]
@@ -418,7 +402,6 @@ class OrchestratorMemoryAgent:
         try:
             from eli.memory.knowledge_graph import get_knowledge_graph
             _kg = get_knowledge_graph()
-            # The KG character budget the user set (tier-scaled).
             try:
                 from eli.core.cognition_tunables import snapshot as _cog_snapshot
                 _max_chars = int(_cog_snapshot().get("cog.kg_max_chars", 3200))
@@ -442,7 +425,6 @@ class OrchestratorMemoryAgent:
 
 
     def keyword_search(self, query: str, limit: int) -> List[Dict[str, Any]]:
-        # keyword_only=True: recall_memory skips FAISS (semantic_search runs it) and KG injection (kg_search queries it).
         hits = self.engine.recall_memory_query(
             query, limit=limit, keyword_only=True) or []
         normalized = []
@@ -466,7 +448,6 @@ class OrchestratorMemoryAgent:
         """
         hits = []
 
-        # Primary: FAISS vector store
         try:
             vs = getattr(self.engine.memory, "vector_store", None)
             if vs is None:
@@ -491,7 +472,6 @@ class OrchestratorMemoryAgent:
         except Exception as e:
             log.debug(f"[ORCHESTRATOR] S06 FAISS error: {e}")
 
-        # Secondary: conversation history search
         try:
             conv = self.engine.memory.search_conversations(
                 query, user_id=self.engine.user_id, limit=max(4, limit // 3),
@@ -516,7 +496,6 @@ class OrchestratorMemoryAgent:
             index = getattr(self.engine, "document_rag", None)
             if index:
                 uid = str(getattr(self.engine, "user_id", "") or "")
-                # A file handed over or named by path is stored now and searched; what exceeds the allowance is read in the background.
                 from eli.memory.document_index import attached_paths, recent_user_messages, with_what_it_refers_to
                 handed = []
                 said = with_what_it_refers_to(query, recent_user_messages(getattr(self.engine, "memory", None), uid))
@@ -551,7 +530,6 @@ class OrchestratorMemoryAgent:
                      limit: int = 20) -> List[Dict[str, Any]]:
         merged: List[Dict[str, Any]] = []
         seen = set()
-        # KG first — identity/relation facts are authoritative and cheap to dedupe against.
         for bucket in ((kg_hits or []), keyword_hits, semantic_hits, rag_hits):
             for item in bucket:
                 text = (item.get("text") or "").strip()
@@ -597,7 +575,6 @@ class AgentOrchestrator:
         """Web/local escalation before LLM — orchestrator path must not skip this."""
         if getattr(self.engine, "_crisis_steering", None):
             return None
-        # A question about the user's own period that the period log answers is not a web question.
         _ws = getattr(getattr(getattr(self, "memory_agent", None), "_last_turn_retrieval", None),
                       "window_stats", None) or {}
         if (_ws and (_ws.get("in_window") or _ws.get("turns") or _ws.get("actions"))
@@ -625,7 +602,6 @@ class AgentOrchestrator:
                 if _held != _text:
                     _text = _held
                     _esc = {**_esc, "response": _text, "content": _text}
-            # Not stored here: what is shown is stored when the turn ends, after the engine's own check before display.
             wm.trace["grounding_escalation"] = dict(_esc.get("meta") or {})
             log.debug(
                 "[ORCHESTRATOR] grounding escalation short-circuit mode=%s",
@@ -662,7 +638,6 @@ class AgentOrchestrator:
             return False
         block = "\n\n".join(b for b in (_self_claims.record_block(rows), "\n".join(measured)) if b)
         wm.assembled_context = (block + "\n\n" + str(wm.assembled_context or "").strip()).strip()
-        # What the reply is checked against: the pipeline's rows, measured figures and the period log, never ELI's own earlier prose.
         from eli.kernel.request_context import note_turn_fact as _note_record
         _note_record("_record_lines", rows + measured)
         _note_record("_record", "\n".join(rows + measured) + "\n" + period + "\n" + live)
@@ -690,7 +665,6 @@ class AgentOrchestrator:
         if not isinstance(user_input, str):
             user_input = str(user_input or "")
 
-        # Grounded remediation pre-intercept: YES/NO consume pending repair state; plain app questions are answered.
         if user_input:
             try:
                 from eli.runtime import grounded_remediation as _gr
@@ -725,7 +699,6 @@ class AgentOrchestrator:
 
         wm = OrchestratorContext(user_input=user_input)
         def _eli_orch_complete_final_stage(status: str, note: str = "") -> None:
-            # A complete stage trail (S01–S12): unneeded steps marked skipped, S11_handoff the hand-back.
             defaults = {
                 "S06_hyde": "skipped_not_required",
                 "S05_plan": "skipped_not_required",
@@ -746,7 +719,6 @@ class AgentOrchestrator:
         stm = ShortTermEpisodic(
             session_id=self.engine.session_id,
             user_id=self.engine.user_id,
-            # this conversation's turns; earlier days come in through retrieval and the period log
             recent_turns=_this_conversation(self.engine.memory.get_recent_conversation(
                 limit=12, user_id=self.engine.user_id) or []),
         )
@@ -769,7 +741,6 @@ class AgentOrchestrator:
             log.debug(f"[ORCHESTRATOR] S03 reusing engine-resolved intent → {intent.get('action')}")
         else:
             intent = self.engine.parse_intent(user_input, stm.recent_turns)
-        # Honour the engine's META_DIAGNOSTIC->CHAT veto: the orchestrator re-resolves intent.
         if getattr(self.engine, "_eli_phase13_chat_override", False):
             try:
                 self.engine._eli_phase13_chat_override = False
@@ -821,7 +792,6 @@ class AgentOrchestrator:
                     reasoning_mode=reasoning_mode,
                 )
                 wm.bus_result = bus_result
-                # Mirror the CHAT path's rotation so non-CHAT turns also feed the next turn's persona handoff.
                 try:
                     self.engine._prev_bus_result = getattr(
                         self.engine, "_last_bus_result", None)
@@ -843,7 +813,6 @@ class AgentOrchestrator:
                 wm.trace["agent_bus_nonchat"] = {"error": str(_bus_err)}
                 log.debug(f"[ORCHESTRATOR] Non-chat AgentBus unavailable: {_bus_err}")
 
-            # ReAct observation loop (mode-aware max iterations)
             _mode_for_react = (reasoning_mode or "balanced").lower()
             MAX_REACT_ITER = 1 if _mode_for_react == "fast" else 3
             observations: list = []
@@ -884,13 +853,10 @@ class AgentOrchestrator:
                     try:
                         _tool_line = _react_decision[5:].strip()
                         _tok = _tool_line.split()[0] if _tool_line.split() else ""
-                        # Strip stray punctuation the model may append (TOOL:DATE.)
                         _next_action = _tok.strip(" .,:;!?\"'`").upper()
-                        # Only chain to a real, registered action; an unknown one ends the loop.
                         if not _next_action or (_VALID_ACTIONS and _next_action not in _VALID_ACTIONS):
                             log.debug(f"[ORCHESTRATOR] ReAct proposed unknown action {_next_action!r}; stopping loop")
                             break
-                        # Merge args — preserve the original args, add observation context.
                         intent = dict(intent)
                         _merged_args = dict(intent.get("args") or {}) if isinstance(intent.get("args"), dict) else {}
                         _merged_args.setdefault("query", user_input)
@@ -1006,7 +972,6 @@ class AgentOrchestrator:
         retrieval_plan["window"] = _followup_window(self.engine, user_input,
                                                     _query_planner.plan_window(user_input)
                                                     or _previous_conversation(self.engine, user_input))
-        # A calculation over a date in the message needs reasoning, not stored logs.
         if _query_planner.is_date_arithmetic(user_input):
             retrieval_plan["window"] = None
             for _eli_source in ("need_keyword", "need_semantic", "need_rag", "need_kg"):
@@ -1034,7 +999,6 @@ class AgentOrchestrator:
         wm.semantic_hits = semantic_hits
         wm.rag_hits = rag_hits
         wm.kg_hits = kg_hits
-        # "rag: 0" on its own read as a search that found nothing; say what there was to search.
         _rag_note: Any = len(rag_hits)
         if not ltm.rag_ready:
             _rag_note = "off"
@@ -1050,7 +1014,6 @@ class AgentOrchestrator:
         try:
             from eli.kernel.request_context import note_turn_fact as _note
             _wsn = getattr(getattr(self.memory_agent, "_last_turn_retrieval", None), "window_stats", None) or {}
-            # a search the mode leaves out is not one that found nothing: "semantic 0" was read as a broken index
             _semantic_note = (len(semantic_hits) if semantic_hits or retrieval_plan.get("need_semantic")
                               else "not searched in this mode")
             _note("retrieval", f"keyword {len(keyword_hits)}, semantic {_semantic_note}, "
@@ -1062,7 +1025,6 @@ class AgentOrchestrator:
             log.debug("retrieval note skipped", exc_info=True)
 
         wm.trace["S07_merge"] = "hybrid_merge"
-        # The plan's merge_cap (scaled by mode); document passages are shown whole in their own block below.
         wm.merged_hits = self.memory_agent.hybrid_merge(
             keyword_hits, semantic_hits, [], kg_hits=kg_hits,
             limit=max(8, int(retrieval_plan.get("merge_cap") or 20)))
@@ -1077,7 +1039,6 @@ class AgentOrchestrator:
         log.debug(f"[ORCHESTRATOR] S07 rerank → {len(wm.reranked_hits)} items")
         _eli_pipe_orch("S07_rerank", reranked=len(wm.reranked_hits), method="heuristic_rerank")
 
-        # Specialist AgentBus (memory prefetched above — no duplicate recall).
         try:
             from eli.cognition.agent_bus import (
                 dispatch_specialists as _dispatch_spec,
@@ -1122,14 +1083,12 @@ class AgentOrchestrator:
             self.engine._pending_recall_ids = [int(h["id"]) for h in shown_memories(wm)]
         except Exception:
             log.debug("recalled ids not recorded", exc_info=True)
-        # Each memory shown: its chance of use and a thought of why it came to mind, settled with the reply.
         try:
             _assess_recalls(user_input, shown_memories(wm))
         except (OSError, ValueError, TypeError, ImportError, LookupError, AttributeError):
             log.debug("recalls not assessed", exc_info=True)
         try:
             _agg = getattr(wm.bus_result, "aggregated_confidence", None)
-            # With no agent run (quick mode) the bus aggregate is a constant, not a measure of this retrieval.
             if not list(getattr(wm.bus_result, "agents_used", None) or []):
                 _agg = None
             self.engine._memory_diag = _memory_diag.retrieval_record(
@@ -1164,13 +1123,11 @@ class AgentOrchestrator:
                                         user_input, max_chars=_period_log_chars(reasoning_mode))
             if _period:
                 wm.assembled_context = (_period + "\n\n" + str(wm.assembled_context or "").strip()).strip()
-                # The days of the period with anything in them; a reply about another day made it up (self_claims checks it).
                 _stats = getattr(getattr(self.memory_agent, "_last_turn_retrieval", None), "window_stats", None) or {}
                 if _stats.get("since") and _stats.get("until"):
                     import time as _t_pd
                     from datetime import datetime as _dt_pd, timedelta as _td_pd
                     _since, _until = float(_stats["since"]), float(_stats["until"])
-                    # Up to where this turn began: the message being answered is not a record of its own day.
                     from eli.kernel.request_context import turn_facts_var as _tf_pd
                     _t0 = (_tf_pd.get() or {}).get("t0")
                     if _t0:
@@ -1189,7 +1146,6 @@ class AgentOrchestrator:
                     from eli.kernel.request_context import note_turn_fact as _note_period
                     _note_period("_period_days", sorted(_days))
                     _note_period("_period_window", (float(_stats["since"]), float(_stats["until"])))
-                    # the record of the period is in hand: a reply denying one is held to it (self_claims)
                     _note_period("_period_found", bool(_days))
                     _note_period("_period_lines", [ln for ln in str(_period).splitlines()[1:] if ln.strip()][:8])
         except Exception as _pl_err:
@@ -1202,14 +1158,12 @@ class AgentOrchestrator:
                     wm.assembled_context = (_passages + "\n\n" + str(wm.assembled_context or "").strip()).strip()
         except Exception as _dp_err:
             log.debug(f"[ORCHESTRATOR] document passages skipped: {_dp_err}")
-        # What it can read in a moment (a playing series, jobs) is read, not left for the person to ask for.
         from eli.runtime.live_reads import live_facts
         _live = live_facts(user_input)
         if _live:
             wm.assembled_context = (_live + "\n\n" + str(wm.assembled_context or "").strip()).strip()
             from eli.kernel.request_context import note_turn_fact as _note_live
             _note_live("_live_facts", _live)
-        # Asked about its own behaviour, ELI gets what the pipeline recorded: routing never reaches the model.
         try:
             self._add_own_record(wm, user_input, period=str(_period or ""), live=str(_live or ""))
         except Exception as _tr_err:
@@ -1217,8 +1171,6 @@ class AgentOrchestrator:
         try:
             _assembled = str(getattr(wm, "assembled_context", "") or "")
             setattr(self.engine, "_last_orchestrator_memory_context", _assembled)
-            # the claim check reads it from the turn: a turn the orchestrator does not run is not checked
-            # against the context of the one before
             from eli.kernel.request_context import note_turn_fact as _note_context
             _note_context("_orchestrator_context", _assembled)
         except Exception:
@@ -1245,7 +1197,6 @@ class AgentOrchestrator:
         except Exception as _ph_err:
             log.debug(f"[ORCHESTRATOR] S07 persona handoff unavailable: {_ph_err}")
 
-        # Private reasoning modes hand off to _run_chat_reasoning_loop, or their algorithm never runs.
         try:
             from eli.cognition.reasoning_modes import is_private_reasoning_mode as _rm_private_chat
             _chat_is_private = _rm_private_chat(reasoning_mode)
@@ -1337,7 +1288,6 @@ class AgentOrchestrator:
         }
 
 
-# How many of the memories shown to a reply are assessed and settled with it.
 RECALLS_SETTLED = 5
 
 
@@ -1369,7 +1319,6 @@ def _assess_recalls(user_input: str, hits: Any, limit: int = RECALLS_SETTLED) ->
     items, notes = [], []
     for h in shown:
         text = " ".join(str(h.get("text") or h.get("content") or "").split())
-        # the ranking's own score, never the calibrated chance: the fit is on what the ranking gave
         raw = h.get("rerank_score", h.get("score", 0.5))
         try:
             score = min(1.0 - 1e-3, max(1e-3, float(raw or 0.5)))

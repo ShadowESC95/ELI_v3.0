@@ -108,7 +108,6 @@ def test_signing_produces_a_verifiable_listing(tmp_path, plugin):
     listing = json.loads(r.stdout)
     assert listing["publisher_id"] == "acme"
 
-    # The signature must verify against the published key, for the real file bytes.
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     Ed25519PublicKey.from_public_bytes(base64.b64decode(pub)).verify(
         base64.b64decode(listing["signature"]), plugin.read_bytes())
@@ -129,8 +128,6 @@ def test_the_registry_template_is_valid_json():
     assert [p["id"] for p in data["plugins"]] == ["unit_converter", "filesystem_mcp"]
     assert data["plugins"][1]["kind"] == "mcp"
 
-
-# ── release statements ───────────────────────────────────────────────────────
 
 def _keypair(tmp_path):
     pytest.importorskip("cryptography")

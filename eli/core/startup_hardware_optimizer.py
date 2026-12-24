@@ -18,7 +18,6 @@ def detect_available_ram_gb() -> float:
 
 
 _MIN_CTX = 4096
-# A proportion of measured memory, not a size band: no thresholds to fall between.
 _RAM_FRACTION_FOR_CTX = 0.25
 
 
@@ -34,7 +33,6 @@ def _ctx_ceiling_for_ram(ram_gb: float, size_gb: float, train_ctx: int = 0,
         return _MIN_CTX
     if mb_per_token <= 0:
         return _MIN_CTX
-    # ram_gb is AVAILABLE headroom: model weights and the runtime reserve come off first, then KV is sized from the rest.
     _model_mb = max(0.0, float(size_gb)) * 1024.0 * 1.08
     _runtime_mb = 512.0
     _net_mb = max(0.0, float(ram_gb) * 1024.0 - _model_mb - _runtime_mb)
@@ -80,7 +78,6 @@ def train_ctx_for_model(model_path: str) -> int:
     conservative default when metadata is unreadable. No brand/filename table —
     redistributed GGUFs must not depend on marketing names in the path.
     """
-    # Metadata missing/unreadable — do not invent a brand-based window.
     return trained_ctx(model_path) or 8192
 
 
@@ -118,7 +115,6 @@ def resize_budgets_to_effective_ctx(effective_ctx: int) -> Dict[str, Any]:
     ctx = int(effective_ctx or 0)
     if ctx <= 0:
         return {}
-    # Budgets stop at the model's trained context, whatever context was built for it.
     try:
         from eli.cognition.gguf_inference import current_context_limit
         limit = int(current_context_limit() or 0)
@@ -142,13 +138,11 @@ def resize_budgets_to_effective_ctx(effective_ctx: int) -> Dict[str, Any]:
     if not delta:
         return {}
 
-    # Only what changed is saved; mode_presets_ctx records the context the budgets were sized against.
     _save({**delta, "mode_presets_ctx": ctx})
     return delta
 
 
 def mode_presets(n_ctx: int, max_tokens: int) -> Dict[str, Dict[str, Any]]:
-    # tier_scale() is 1.0 for the small model and rises (1.5, 2.5, 4.0) as a larger GGUF loads.
     try:
         from eli.core.model_tier import tier_scale as _ts
         _scale = float(_ts())
@@ -161,13 +155,10 @@ def mode_presets(n_ctx: int, max_tokens: int) -> Dict[str, Dict[str, Any]]:
     def _tok(base: int) -> int:
         return min(max_tokens, int(round(base * _scale)))
 
-    # Tree depth is tier-mapped so the SMALL model stays single-level (depth 1 = current
-    # behaviour) and only capable models deepen the tree: small 1, medium 2, large 3, frontier 4.
     _depth = 1 if _scale < 1.5 else (2 if _scale < 2.5 else (3 if _scale < 4.0 else 4))
 
     return {
         "quick": {
-            # No output ceiling per mode: the real limit is applied per call (gguf_inference._fit_generation_budget).
             "max_tokens": max_tokens,
             "passes": 1,
             "memory_depth": "minimal",

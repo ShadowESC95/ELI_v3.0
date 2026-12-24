@@ -1,7 +1,7 @@
 """The longitudinal memory benchmark gates every memory change: no scenario may regress."""
 import pytest
 
-from eli.runtime.persistence_gate import is_chatter, should_store_memory_text  # real ones, bound before any test stubs them
+from eli.runtime.persistence_gate import is_chatter, should_store_memory_text
 from tools.eval import memory_bench
 
 

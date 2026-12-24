@@ -100,7 +100,3 @@ class _OrchestrationTab(QWidget):
         h.append("</div>")
         self._view.setHtml("".join(h))
 
-
-# ═══════════════════════════════════════════════════════════════════════════
-# Test & Review sub-tab — full suite run → LLM summary → backups → option chat
-# ═══════════════════════════════════════════════════════════════════════════

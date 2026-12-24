@@ -14,13 +14,10 @@ import pytest
 from eli.runtime import self_facts
 
 
-# The trigger as wired into the persona handoff (engine.py). Kept in sync here
-# so a phrasing regression is caught by a fast unit test, not a live session.
-from eli.runtime.self_facts import is_self_descriptive as _is_self_descriptive  # the shipped predicate
+from eli.runtime.self_facts import is_self_descriptive as _is_self_descriptive
 
 
 @pytest.mark.parametrize("question", [
-    # The exact message that produced the fabricated paths, typos and all.
     "i' very impreed ! nd what fo you know of yourself? be as detailed and aurate as possibl please",
     "what do you know about yourself",
     "what do you know of yourself",
@@ -29,7 +26,6 @@ from eli.runtime.self_facts import is_self_descriptive as _is_self_descriptive  
     "how do you upgrade yourself",
     "tell me about your architecture",
     "where are your databases",
-    # it then searched the copies in its source folder for its own memories
     "check your memories, you know what today is",
     "what operating system are we on?",
     "are we on mac? check properly",
@@ -54,15 +50,12 @@ def test_ordinary_conversation_is_not_hijacked(question):
     assert not _is_self_descriptive(question), question
 
 
-# ── the facts themselves must be real ───────────────────────────────────────
-
 def test_block_states_the_real_database_paths():
     from eli.core.paths import agent_db_path, db_dir, user_db_path
     block = self_facts.render_self_facts_block()
     assert str(user_db_path()) in block
     assert str(agent_db_path()) in block
     assert f"folder of every database ELI keeps (agenda, audit and the rest): {db_dir()}" in block
-    # The exact fabrications observed live.
     assert "/home/alex" not in block
     assert not re.search(r"agent\.sqlite\b(?!3)", block)
 
@@ -135,8 +128,6 @@ def test_block_never_invents_when_sources_are_missing(monkeypatch):
     assert self_facts.render_self_facts_block() == ""
 
 
-# ── fabricated-internals repair ─────────────────────────────────────────────
-
 def test_repairs_the_exact_fabrication_seen_live():
     from eli.core.paths import user_db_path, agent_db_path
     bad = ("Persistent memory is stored in `/home/alex/.local/share/ELI_v3/artifacts/db/user.sqlite3` "
@@ -165,8 +156,6 @@ def test_real_existing_paths_are_not_rewritten(tmp_path):
     out, fixes = self_facts.repair_self_description(text)
     assert str(real) in out
 
-
-# ── profile hygiene ─────────────────────────────────────────────────────────
 
 def test_single_valued_identity_supersedes_instead_of_accumulating(tmp_path):
     """The live DB held BOTH names, so the persona brief carried
@@ -231,15 +220,11 @@ def test_every_runtime_report_of_the_version_reads_the_one_reader(monkeypatch, t
     monkeypatch.setattr(self_facts, "_version", lambda: "9.8.7")
     assert AwarenessState._running_version() == "9.8.7"
     assert self_improvement.failure_capsule("OPEN_APP", {}, {"ok": False, "error": "x"})["eli_version"] == "9.8.7"
-    # the version record reads the pyproject beside the package first, and the one reader when there is none
     import tomllib
     from pathlib import Path
     beside = Path(version_record.__file__).resolve().parents[2] / "pyproject.toml"
     running = tomllib.loads(beside.read_text())["project"]["version"]
     assert version_record.current_version() == running
-    # the window title, the "what changed" report and the MCP server's handshake read it too: the
-    # window fell back to "2.0" and other products' package names, the report asked for the package
-    # 'eli', and the MCP server gave the pinned release tag instead of what is running
     from eli.execution import executor_enhanced
     from eli.gui import main_window
     from eli.integrations.mcp import server as mcp_server

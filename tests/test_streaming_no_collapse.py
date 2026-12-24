@@ -11,10 +11,6 @@ import pytest
 from unittest.mock import MagicMock, patch, call
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 def _collect_stream(gen) -> list:
     """Drain a generator into a list, handling StopIteration cleanly."""
     tokens = []
@@ -25,10 +21,6 @@ def _collect_stream(gen) -> list:
         pass
     return tokens
 
-
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
 
 class TestStreamingNeverCollapses:
 
@@ -49,7 +41,6 @@ class TestStreamingNeverCollapses:
             gen = engine._stream_chat("hello", args={}, context=[])
             tokens = _collect_stream(gen)
 
-        # At minimum, there must be tokens (not an empty generator)
         assert len(tokens) > 0, (
             "_stream_chat() returned an empty generator for CHAT — "
             "this triggers the GUI double-call fallback"
@@ -80,14 +71,10 @@ class TestStreamingNeverCollapses:
                             f"GUI will fall back to a second process() call"
                         )
                 except Exception:
-                    pass  # Engine may route differently; no crash = pass
+                    pass
                 assert not executor_mock.called, f"the chat stream ran {action}"
         executor_mock = MagicMock(return_value={"ok": True, "action": "VOLUME", "response": ""})
         with patch("eli.execution.executor_enhanced.execute", executor_mock):
             _collect_stream(engine._stream_chat("turn the volume up to 40", args={}, context=[]))
         assert not executor_mock.called, "the chat stream ran the volume command the engine had read as chat"
 
-
-# ---------------------------------------------------------------------------
-# WorkingMemory pinning after successful executor call
-# ---------------------------------------------------------------------------

@@ -86,7 +86,6 @@ def _strip_system_diag_lines(text: str) -> str:
     """Remove lines that are DB health metrics — they leak into identity responses."""
     lines = text.splitlines()
     kept = [ln for ln in lines if not _SYS_DIAG_RE.search(ln)]
-    # Remove bullet numbering holes (e.g. "8. " with nothing after)
     return "\n".join(kept).strip()
 
 def _normalize_assistant_text(user_text: str, text: str) -> str:
@@ -94,39 +93,30 @@ def _normalize_assistant_text(user_text: str, text: str) -> str:
     t = _strip_reasoning_scaffold(t)
     t = _sanitize_identity_drift(t)
     t = _policy_identity_memory_response(user_text, t)
-    # Strip system health metric lines that bleed into user-facing identity responses
     if any(k in (user_text or "").lower() for k in (
         "what do you know about me", "tell me about me", "my memory",
         "who am i", "what have you learned about me",
     )):
         t = _strip_system_diag_lines(t)
 
-    # Strip any turn-boundary continuation the model leaked through stop tokens
-    # Pattern: response ends with "\n\n<role>:" or "\n<role>:" or the user's own text
     _role_markers = re.compile(
         r'\n+(?:User|USER|ELI|Assistant|ASSISTANT)\s*:\s*.*$',
         re.DOTALL
     )
     t = _role_markers.sub('', t).strip()
 
-    # Strip canned completion-style prefixes ("Short answer:", "Answer:", etc.)
     t = re.sub(r"^\s*Short\s+answer\s*:\s*", "", t, flags=re.I).strip()
     t = re.sub(r"^\s*(?:Answer|Response|Reply)\s*:\s*", "", t, flags=re.I).strip()
 
-    # Strip incomplete JSON/list artifacts from truncated max_tokens responses
-    # Catches lone "[", "{", "[\n", "{\n" at the end of otherwise complete text
     t = re.sub(r'\s*[\[{]\s*$', '', t).strip()
 
-    # Strip model meta-commentary: "(Note: This response deviates...)" patterns
     t = re.sub(r'\s*\(Note:[^)]{0,300}\)', '', t, flags=re.I).strip()
     t = re.sub(r'\s*\[Note:[^\]]{0,300}\]', '', t, flags=re.I).strip()
-    # Strip leaked internal-state lines echoed from the brief, anchored to whole lines with a known internal label.
     t = re.sub(
         r'(?im)^[ \t]*\[(?:your\s+)?(?:current\s+activity|attention|remembered\s+past\s+topics'
         r'|recalled\s+(?:past\s+)?topics|recalled\s+research|eli\s+internal\s+state'
         r'|internal\s+state|world\s+state)\b[^\]\n]*\]\s*$',
         '', t).strip()
-    # Strip trailing self-critique the model appended to phatic responses
     t = re.sub(
         r'\s*\(Note:.*$', '', t, flags=re.I | re.DOTALL
     ).strip()
@@ -135,23 +125,18 @@ def _normalize_assistant_text(user_text: str, text: str) -> str:
         _user_stripped = user_text.strip()
         _user_low = _user_stripped.lower()
 
-        # ── HEAD echo: the model starts by repeating the user's message (compared whitespace-collapsed) ──
         _t_norm = re.sub(r'\s+', ' ', t.strip()).lower()
         _u_norm = re.sub(r'\s+', ' ', _user_low)
         if _t_norm.startswith(_u_norm):
-            # Exact leading match — strip the echoed portion
             t = t.strip()[len(_user_stripped):].lstrip('\n\r :–—').strip()
         else:
-            # Partial leading match: first 50 chars align → find where user text ends
             _check = min(50, len(_u_norm))
             if _check >= 20 and _t_norm[:_check] == _u_norm[:_check]:
-                # Find the last ~20 chars of user text in the response and cut there
                 _tail_probe = _u_norm[-20:]
                 _cut = _t_norm.find(_tail_probe)
                 if _cut > 0:
                     t = t.strip()[_cut + 20:].lstrip('\n\r :–—').strip()
 
-        # ── TAIL echo: model ends by repeating the user's message ──
         _t_lines = t.strip().splitlines()
         while _t_lines:
             _last = re.sub(r'\s+', ' ', _t_lines[-1].strip()).lower()

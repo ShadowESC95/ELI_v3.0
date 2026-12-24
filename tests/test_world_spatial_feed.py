@@ -48,8 +48,6 @@ WORLD = {
 }
 
 
-# ── the conversion ───────────────────────────────────────────────────────────
-
 def test_message_carries_room_avatar_and_awareness():
     msg = spatial_feed.spatial_state(WORLD)
     assert msg["type"] == "eli_world_state"
@@ -58,7 +56,7 @@ def test_message_carries_room_avatar_and_awareness():
     assert msg["avatar"]["activity"] == "repairing"
     assert msg["avatar"]["persona_tint"] == {"precision": 0.85}
     assert msg["awareness"]["tool_activity"] == 0.7
-    assert "timestamp" not in msg["awareness"]      # numbers a client draws, nothing else
+    assert "timestamp" not in msg["awareness"]
 
 
 def test_retired_objects_and_the_logs_stay_behind():
@@ -106,8 +104,6 @@ def test_a_long_summary_is_cut_to_a_status_line(monkeypatch):
     assert len(fired[0][2]) == 200
 
 
-# ── versions ─────────────────────────────────────────────────────────────────
-
 def test_a_client_is_welcomed_at_the_newest_version_both_speak():
     answer = spatial_feed.negotiate({"type": "hello", "protocol_versions": [1, 2, 7],
                                      "capabilities": ["say", "building", "telepathy"]})
@@ -143,7 +139,6 @@ def test_version_one_is_exactly_what_it_always_was():
 
 def test_his_memories_and_goals_stand_in_the_rooms_named_for_them(monkeypatch):
     from eli.world import shown
-    # the clean lane installs only what the server needs; ELI's memory may not import there
     memory_module = pytest.importorskip("eli.memory.memory")
     goal_store = pytest.importorskip("eli.planning.goal_store")
 
@@ -156,8 +151,8 @@ def test_his_memories_and_goals_stand_in_the_rooms_named_for_them(monkeypatch):
     reads = []
     monkeypatch.setattr(memory_module, "get_memory", lambda: reads.append(1) or Memory())
     monkeypatch.setattr(goal_store, "summarize_goals", lambda: {"titles": ["Learn the filing system"]})
-    monkeypatch.setattr("eli.runtime.evidence_ledger.recent_events", lambda **k: [])   # nothing done for the user
-    monkeypatch.setattr(shown, "_thought_notes", lambda: [])                            # and no thought sheets
+    monkeypatch.setattr("eli.runtime.evidence_ledger.recent_events", lambda **k: [])
+    monkeypatch.setattr(shown, "_thought_notes", lambda: [])
     shown.forget()
     msg = spatial_feed.spatial_state(WORLD, version=2)
     by_kind = {o["kind"]: o for o in msg["objects"]}
@@ -306,7 +301,7 @@ def test_version_two_adds_how_things_look_his_own_room_and_what_he_did(monkeypat
     assert by_id["lantern"]["form"] == {"shape": "lamp", "colour": "#f5b942", "size": 1.2, "glow": 0.8,
                                         "pos": [1.0, 0.0, 3.0]}
     assert by_id["lantern"]["made_by"] == "eli"
-    bench = by_id["bench"]["form"]                # made by the world, with no form of its own
+    bench = by_id["bench"]["form"]
     assert bench["shape"] == "table" and len(bench["pos"]) == 3 and bench["size"] > 1.0
     mood = msg["spaces"]["own_room"]["mood"]
     assert (mood["sky"], mood["ground"], mood["light"]) == ("dawn", "moss", "#9fd8ff")
@@ -318,8 +313,6 @@ def test_version_two_adds_how_things_look_his_own_room_and_what_he_did(monkeypat
                               "why": "ELI chose to.", "allowed": True}], "ELI's walking about is left out"
 
 
-# ── the routes ───────────────────────────────────────────────────────────────
-
 def _client(monkeypatch, *, ws_allowed=True, world=None, chat=None, remember=None):
     pytest.importorskip("fastapi")
     from fastapi import FastAPI
@@ -330,7 +323,7 @@ def _client(monkeypatch, *, ws_allowed=True, world=None, chat=None, remember=Non
     client = TestClient(app)
     box = {"world": world or WORLD}
     from eli.world import shown
-    monkeypatch.setattr(shown, "items", lambda now=None: [])     # the routes are tested on the world alone
+    monkeypatch.setattr(shown, "items", lambda now=None: [])
     monkeypatch.setattr(spatial_feed, "_load_world", lambda: box["world"])
     monkeypatch.setattr(spatial_feed, "POLL_SECONDS", 0.05)
     return client, box
@@ -402,7 +395,6 @@ def test_the_world_message_gives_each_caller_their_own_thoughts(monkeypatch, tmp
     th.record("recall", "the owner's walk by the canal", decision="shown", ref="recall:r-a:1")
     th.record("claim", "works at: the harbour office", decision="shown", ref="claim:1:r-b", user_id="member-b")
     th.record("proposal", "a fix for the router", decision="proposed", ref="proposal:1")
-    # the owner's records, as the rooms show them: each a thing only the owner's message may hold
     owned = {"id": "memory:7", "name": "the owner's walk by the canal", "kind": "memory", "room": "archive"}
     for name, stand_in in (("items", lambda now=None: [dict(owned)]),
                            ("thoughts", lambda now=None: [{"kind": "tone", "text": "the owner sounded tired"}]),
@@ -411,7 +403,7 @@ def test_the_world_message_gives_each_caller_their_own_thoughts(monkeypatch, tmp
                            ("books", lambda room, now=None: [dict(owned, id="book:1", kind="book")]),
                            ("picture", lambda row_id: str(tmp_path / "shot.png")),
                            ("free", lambda now=None: False)):
-        monkeypatch.setattr(shown, name, stand_in)       # the rest of the message reads no store here
+        monkeypatch.setattr(shown, name, stand_in)
     (tmp_path / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 16)
     from eli.world import books as book_store
     monkeypatch.setattr(book_store, "read", lambda book_id: {"id": book_id, "title": "the owner's year", "sections": []})
@@ -443,7 +435,6 @@ def test_the_world_message_gives_each_caller_their_own_thoughts(monkeypatch, tmp
         owner, member = read(""), read("member-b")
         assert {t["what"] for t in owner["thoughts"]} == {"the owner's walk by the canal", "a fix for the router"}, read.__name__
         assert {t["what"] for t in member["thoughts"]} == {"works at: the harbour office", "a fix for the router"}, read.__name__
-        # the owner's memories, agenda, evidence, books and what happened lately are the owner's only
         assert {"memory:7", "book:1"} <= {o["id"] for o in owner["objects"]} and owner["coming_up"] and owner["evidence"]
         assert {str(o["id"]) for o in member["objects"]} == world_things, read.__name__
         assert (member["mind"], member["coming_up"], member["evidence"], member["recent"], member["log"]) == ([], [], {}, [], [])
@@ -484,11 +475,10 @@ def test_socket_sends_on_connect_then_only_on_change(monkeypatch):
         first = ws.receive_json()
         assert first["room"] == "workshop"
 
-        # a report from the client is taken, and with nothing changed nothing is re-sent
         ws.send_json({"type": "vr_event", "event_type": "vr_room_entered",
                       "summary": "entered", "payload": {"room": "core_room"}})
-        ws.send_json({"type": "vr_event", "event_type": "rollback"})     # not listed: dropped
-        ws.send_text("not json")                                        # malformed: dropped
+        ws.send_json({"type": "vr_event", "event_type": "rollback"})
+        ws.send_text("not json")
 
         box["world"] = {**WORLD, "avatar": {**WORLD["avatar"], "room": "debug_basement"}}
         second = ws.receive_json()
@@ -511,14 +501,12 @@ def test_a_record_the_same_as_when_it_was_last_sent_goes_as_its_id_alone():
     assert out["objects"] == first["objects"], "everything whole the first time"
     assert spatial_feed.lighten(first, held)["objects"] == [
         {"id": "a", "kept": True}, {"id": "b", "kept": True}, {"name": "no id"}, _record("a", "said twice")]
-    # one that changed goes whole; one that left and came back does too; the message itself is not changed
     changed = {**first, "objects": [_record("a", "one"), _record("b", "two, now more")]}
     assert spatial_feed.lighten(changed, held)["objects"] == [{"id": "a", "kept": True}, _record("b", "two, now more")]
     assert spatial_feed.lighten({**first, "objects": [_record("b", "two, now more")]}, held)["objects"] == [
         {"id": "b", "kept": True}]
     assert spatial_feed.lighten(changed, held)["objects"] == [_record("a", "one"), {"id": "b", "kept": True}]
     assert changed["objects"] == [_record("a", "one"), _record("b", "two, now more")]
-    # as the contract a body is given says it goes
     shapes = json.loads(CONTRACT.read_text())["shapes"]
     assert _contract_errors({"id": "a", "kept": True}, "kept_record", shapes) == []
 
@@ -617,7 +605,6 @@ def test_the_scene_is_taken_and_a_bad_one_refused_by_kind(monkeypatch):
     assert ok.status_code == 200 and embodiment.live()["room"] == "workshop"
     bad = client.post("/v1/world/scene", json={"scene": {"seen_as": "x" * 5000}})
     assert bad.status_code == 400 and bad.json()["detail"]["kind"] == "bad_request"
-    # leaving empties it
     import eli.world.world_event_bus as bus
     monkeypatch.setattr(bus, "fire_world_event", lambda *a: None)
     client.post("/v1/world/event", json={"event_type": "vr_session_ended"})
@@ -651,7 +638,7 @@ def test_failures_leave_by_kind_so_a_client_need_not_guess(monkeypatch):
     client, _ = _client(monkeypatch, chat=lambda *a: (_ for _ in ()).throw(RuntimeError("engine down")))
     from eli.world import composer
 
-    def no_model(*a, **k):    # a moment waiting in the world composes by keyword
+    def no_model(*a, **k):
         raise composer.ComposeError("model_unavailable", "GGUF model not available")
 
     monkeypatch.setattr(composer, "compose", no_model)
@@ -708,7 +695,7 @@ def test_what_eli_did_for_the_user_stands_in_its_house_with_what_it_says(monkeyp
     from eli.runtime import evidence_ledger
     from eli.world import shown
     monkeypatch.setattr("eli.kernel.state.get_active_user_id", lambda *a, **k: "owner")
-    rows = [  # newest first, as the ledger gives them
+    rows = [
         _done(9, "PAUSE_MEDIA", {}),
         _done(8, "PLAY_MEDIA", {"media": {"title": "Harbour Lights", "artist": "The Quiet Ferries", "album": "Low Tide"}}),
         _done(7, "WEB_SEARCH", {"query": "when do the tides turn", "results": [
@@ -769,7 +756,6 @@ def test_what_is_coming_up_on_the_agenda_is_in_the_feed(monkeypatch):
     monkeypatch.setattr(agenda, "between", between)
     shown.forget()
     (item,) = shown.coming_up()
-    # an hour from now is today, or tomorrow when the test runs in the last hour of the day
     day = "tomorrow" if clock.localtime(soon).tm_mday != clock.localtime().tm_mday else "today"
     assert item["what"] == "Ferry to the island" and item["said"].startswith(day) and item["when"] == soon
     assert seen == {"user": "owner", "span": shown.AHEAD_HOURS * 3600}
@@ -894,8 +880,8 @@ def test_the_world_link_closing_ends_the_bodys_session(monkeypatch):
         assert client.post("/v1/world/scene", json={"scene": {"surface": "eli_vr", "session": "eli-vr-link",
                                                               "room": "workshop"}}).status_code == 200
         assert [b["session"] for b in embodiment.present()] == ["eli-vr-link"]
-    until = _time.monotonic() + 30.0           # the server side finishes the closed socket on its own thread,
-    while embodiment.present() and _time.monotonic() < until:      # when the runner gets to it
+    until = _time.monotonic() + 30.0
+    while embodiment.present() and _time.monotonic() < until:
         _time.sleep(0.02)
     _ending_finished()
     assert embodiment.present() == []
@@ -927,7 +913,7 @@ def test_the_session_ends_when_the_link_handler_is_cancelled_before_a_thread_is_
     reading, hold = threading.Event(), threading.Event()
     real = spatial_feed.spatial_state
 
-    def held(*a, **k):                  # the one thread is reading the state when the link closes
+    def held(*a, **k):
         if hold.is_set():
             reading.set()
             _time.sleep(0.5)
@@ -948,10 +934,8 @@ def test_the_session_ends_when_the_link_handler_is_cancelled_before_a_thread_is_
         _ending_finished()
         assert embodiment.present() == []
     finally:
-        pool.shutdown(wait=True)          # the held read finishes inside the test, not after it
+        pool.shutdown(wait=True)
 
-
-# ── what ELI VR's knowledge rooms are sent: books, beliefs with their sources, the Evidence Wall ─────
 
 def _contract_errors(value, kind, shapes, where="message"):
     """Every way `value` differs from the contract's `kind` (tests/fixtures/world_feed_v2_contract.json)."""
@@ -1038,7 +1022,6 @@ def _seed_the_knowledge_rooms(records):
 def _knowledge_message(monkeypatch, records, budget=None):
     monkeypatch.setattr(shown, "books", _BOOKS)
     monkeypatch.setattr(shown, "evidence", _EVIDENCE)
-    # what the knowledge rooms are not about is not read from the machine (its world state, agenda, models)
     monkeypatch.setattr(shown, "thoughts", lambda now=None: [])
     monkeypatch.setattr(shown, "coming_up", lambda now=None: [])
     monkeypatch.setattr(shown, "free", lambda now=None: False)
@@ -1148,15 +1131,12 @@ def test_the_evidence_wall_is_sent_one_record_for_one_fact_what_matters_first_an
     msg = _knowledge_message(monkeypatch, records)
     beliefs = {o["id"]: o["claim"] for o in msg["objects"] if o["kind"] == "claim"}
     values = sorted(c["value"] for c in beliefs.values())
-    # one sheet for one fact, however often and under whatever relation the store keeps it
     assert sum("Rowan" in v for v in values) == 1, values
     assert sum("written steps" in v for v in values) == 1, values
     named = next(c for c in beliefs.values() if "Rowan" in c["value"])
     assert len(named["also"]) == 2 and all("Rowan" in a["value"] and a["id"].startswith("claim_") for a in named["also"])
-    # the fuller record of a fact is the one kept, and carries the one it says again
     kept = next(c for c in beliefs.values() if "pears" in c["value"])
     assert [a["value"] for a in kept["also"]] == ["Keeps bees."]
-    # what differs by a figure, or denies, is a fact of its own
     assert sum("Tide Lines" in v for v in values) == 2 and "Does not keep bees any more." in values
     wall = msg["evidence"]["wall"]
     refs = [e["ref"] for e in wall]
@@ -1167,17 +1147,13 @@ def test_the_evidence_wall_is_sent_one_record_for_one_fact_what_matters_first_an
     for e in wall:
         assert e["ref"] in objects or e["ref"] in rows or e["ref"] in figures, f"{e} is a record of this message"
     assert {e["kind"] for e in wall} == {"conflict", "claim", "action", "lesson", "accuracy"}, "no thought is a sheet of its own"
-    # what is in dispute first: the question, then the beliefs it is about
     assert wall[0]["kind"] == "conflict" and beliefs[wall[1]["ref"]]["relation"] == "lives_in"
-    # then each kind of evidence in turn, so the nearest sheets are not all of one kind
     after = [e["kind"] for e in wall[2:6]]
     assert after == ["claim", "action", "lesson", "accuracy"], after
-    # an action whose record says something is on the wall; one run once that worked is on the scoreboard alone
     on_wall = [e["ref"] for e in wall if e["kind"] == "action"]
     assert on_wall[0] == "action_PLAY_TUNE", "the one shown worse than the rest first"
     assert "action_OPEN_APP" in on_wall, "an action a lesson was learned about"
     assert "action_TELL_TIME" not in on_wall and "action_TELL_TIME" in rows
-    # a thought is evidence of the record it is of, folded into it
     folded = {e["ref"]: e["also"] for e in wall}
     bees = next(i for i, c in beliefs.items() if "pears" in c["value"])
     assert f"claim_{ids['Keeps bees.']}" in folded[bees]
@@ -1187,7 +1163,6 @@ def test_the_evidence_wall_is_sent_one_record_for_one_fact_what_matters_first_an
     recalled = {f"thought_{t['id']}" for t in msg["thoughts"] if t["kind"] == "recall"}
     assert len(recalled) == 3 and not recalled & {a for e in wall for a in e["also"]}, \
         "a memory shown to a reply is no evidence of anything on the wall while none is settled"
-    # and the same record thought of in three turns hangs as one sheet in its room
     notes = [o for o in msg["objects"] if o["kind"] == "thought"]
     assert sum(o["room"] == "evidence_wall" for o in notes) == 1
     assert sum(o["room"] == "memory_archive" for o in notes) == 1, "one memory recalled in three turns is one sheet"
@@ -1235,8 +1210,8 @@ def test_elis_books_fill_what_the_rest_of_the_message_leaves_and_the_rest_are_re
     bare = json.loads(json.dumps(everything))
     for obj in bare["objects"]:
         obj.get("book", {}).pop("sections", None)
-    budget = len(json.dumps(bare)) + 6000                  # room for every book, and the text of a few
-    every = len([o for o in everything["objects"] if o["kind"] == "book"])       # the conversations and their weeks
+    budget = len(json.dumps(bare)) + 6000
+    every = len([o for o in everything["objects"] if o["kind"] == "book"])
     msg = _knowledge_message(monkeypatch, records, budget=budget)
     assert len(json.dumps(msg, default=str)) <= budget, "a message is never larger than the body takes"
     sent = [o for o in msg["objects"] if o["kind"] == "book"]
@@ -1270,11 +1245,6 @@ def test_a_book_is_read_whole_over_http_and_anything_else_is_not_found(monkeypat
         assert client.get(f"/v1/world/book/{other}").status_code == 404, other
 
 
-# ── every store in this module's own folder ───────────────────────────────────────────────────────
-# Run without the suite conftest, these tests once read and wrote this machine's own records: the
-# thoughts, the agenda, the world state and the model list, on a developer's machine the owner's live
-# data, and brought the owner's ~/.eli_user_id along. The module puts every store in a folder of its
-# own (tests/_state_env.py), and the last test checks nothing was opened anywhere else.
 from tests import _state_env
 
 

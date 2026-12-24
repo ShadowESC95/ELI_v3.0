@@ -10,7 +10,7 @@ import shutil
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-from eli.runtime.bt_platform import _sh  # the one run-a-tool helper of the device modules
+from eli.runtime.bt_platform import _sh
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -54,7 +54,6 @@ def activate_bt_a2dp(addr: str) -> bool:
         if len(parts) < 2:
             continue
         card_id = parts[1]
-        # Turn off handsfree so PipeWire/BlueZ stops routing phone-quality audio.
         _sh(["pactl", "set-card-profile", card_id, "headset-head-unit", "off"], timeout=6)
         for profile in _A2DP_PROFILES:
             rc, _ = _sh(["pactl", "set-card-profile", card_id, profile], timeout=10)
@@ -112,7 +111,6 @@ def bluetooth_status() -> Dict[str, Any]:
     try:
         from eli.runtime import bt_platform as bp
         from eli.runtime.device_drivers import BluetoothDriver
-        # A status snapshot changes nothing; pairing and connecting set the adapter's name.
         rs = bp.radio_status()
         return {
             "available": rs.get("available", False),
@@ -198,7 +196,6 @@ def _wifi_status_win() -> Dict[str, Any]:
 
 
 def _wifi_status_mac() -> Dict[str, Any]:
-    # Best-effort without extra brew tools — scan still works via networksetup elsewhere.
     tool = "networksetup" if shutil.which("networksetup") else None
     ssid = ""
     if tool:
@@ -286,7 +283,6 @@ def _wifi_scan_win() -> Dict[str, Any]:
 
 
 def _wifi_scan_mac() -> Dict[str, Any]:
-    # airport is deprecated; return guidance rather than failing silently.
     airport = "/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport"
     if not shutil.which(airport) and not Path_exists(airport):
         return {
@@ -387,7 +383,6 @@ def _add_wlan_profile(ssid: str, password: str) -> Tuple[bool, str]:
 def _wifi_connect_win(ssid: str, password: str) -> Dict[str, Any]:
     if not shutil.which("netsh"):
         return {"ok": False, "error": "netsh unavailable"}
-    # Without a password the profile may already exist from a prior join.
     if password:
         added, said = _add_wlan_profile(ssid, password)
         if not added:
@@ -468,7 +463,6 @@ def _enrich_sinks_with_aliases(result: Dict[str, Any]) -> Dict[str, Any]:
         key = sink_key(sid)
         s["device_number"] = i + 1
         apply_name(s, key, os_name)
-        # Direct sink-id alias fallback (legacy).
         legacy = names.get(f"sinkid:{sid}", "")
         if legacy and not s.get("custom_name"):
             s["custom_name"] = legacy
@@ -508,24 +502,20 @@ def resolve_audio_sink(query: str) -> Optional[Dict[str, Any]]:
         if 1 <= n <= len(sinks):
             return sinks[n - 1]
 
-    # 1. Exact hit on a real name — beats every fuzzy tier below.
     for s in sinks:
         if q in _sink_full_names(s):
             return s
 
-    # 2. Exact hit on a voice token ("kitchen" for "Kitchen JBL", "device 2").
     for s in sinks:
         if q in [str(v).strip().lower() for v in (s.get("voice_names") or [])]:
             return s
 
-    # 3. The query names part of exactly one sink; with several, the shortest name wins.
     hits = [s for s in sinks if any(q in n for n in _sink_full_names(s))]
     if len(hits) == 1:
         return hits[0]
     if hits:
         return min(hits, key=lambda s: min(len(n) for n in _sink_full_names(s) if q in n))
 
-    # 4. A sink name inside a longer phrase: word boundaries, longest wins; no match returns None.
     best, best_len = None, 0
     for s in sinks:
         for n in _sink_full_names(s):
@@ -734,7 +724,6 @@ def set_default_audio(sink: str) -> Dict[str, Any]:
                     mrc, _ = _sh(["pactl", "move-sink-input", parts[0], sink], timeout=6)
                     if mrc == 0:
                         moved += 1
-        # Verify the switch took (set-default-sink can exit 0 unchanged) and count the streams moved.
         _, defnow = _sh(["pactl", "get-default-sink"], timeout=6)
         default_now = (defnow or "").strip().splitlines()[0].strip() if defnow.strip() else ""
         switched = rc == 0 and (not default_now or default_now == sink)
@@ -749,7 +738,6 @@ def set_default_audio(sink: str) -> Dict[str, Any]:
             **({} if switched else {"error": f"default sink did not change (still {default_now or 'unknown'})"}),
         }
     if shutil.which("wpctl"):
-        # sink may be numeric id from wpctl status
         target = sink if sink.isdigit() else None
         if not target:
             listed = _list_sinks_wpctl()
@@ -764,7 +752,6 @@ def set_default_audio(sink: str) -> Dict[str, Any]:
     if sys.platform == "darwin" and shutil.which("SwitchAudioSource"):
         rc, out = _sh(["SwitchAudioSource", "-s", sink, "-t", "output"], timeout=10)
         return {"ok": rc == 0, "sink": sink, "output": out.strip()[:200], "backend": "switchaudio-osx"}
-    # Windows and macOS (without SwitchAudioSource) cannot switch the default output: only an output already the default is said so.
     if resolved and resolved.get("is_default"):
         return {"ok": True, "sink": sink, "default_now": sink, "already_default": True, "streams_moved": 0}
     if sys.platform.startswith("win"):

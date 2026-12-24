@@ -25,7 +25,7 @@ def _load_sync_playwright():
     try:
         from playwright.sync_api import sync_playwright  # type: ignore
         return sync_playwright
-    except Exception as e:  # broken install should not crash import-time tests
+    except Exception as e:
         _import_error = str(e)
         return None
 

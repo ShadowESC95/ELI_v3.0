@@ -62,7 +62,6 @@ def runtime_load_facts(snapshot: Dict[str, Any] | None,
     reduced = dict(gap.get("reduced") or {})
     eff = dict(gap.get("effective") or {})
 
-    # the card at load time, so "reduced to fit" can say why: another program's memory, not a guess
     _free_at_load = snapshot.get("vram_free_mb_at_load")
     _held = str(snapshot.get("vram_held_by_others") or "")
     _why = "reduced to fit this machine's free memory"
@@ -71,7 +70,6 @@ def runtime_load_facts(snapshot: Dict[str, Any] | None,
         _why += f"; other programs held {_held})" if _held else ")"
 
     differences: list[str] = []
-    # More than was saved is not a shortfall: llama.cpp pads n_ctx up (16000 loads as 16128).
     above: list[str] = []
     for key, label in _LOAD_LABELS.items():
         pair = reduced.get(key)
@@ -79,7 +77,6 @@ def runtime_load_facts(snapshot: Dict[str, Any] | None,
             differences.append(
                 f"{label}: requested {pair['requested']}, loaded {pair['effective']} — {_why}")
 
-    # A saved value differing from what loaded, when the requested block did not explain it.
     cfg_keys = {"n_ctx": "n_ctx", "n_gpu_layers": "n_gpu_layers", "n_batch": "batch_size"}
     for key, cfg_key in cfg_keys.items():
         if key in reduced:
@@ -341,7 +338,6 @@ def _gguf_runtime() -> Dict[str, Any]:
                 if val is not None:
                     effective[key] = str(val)
 
-            # llama-cpp-python exposes metadata inconsistently across versions.
             try:
                 if hasattr(llm, "n_ctx") and callable(llm.n_ctx):
                     effective["llm_n_ctx_callable"] = llm.n_ctx()
@@ -377,7 +373,6 @@ def import_health(modules: list[str] | None = None) -> Dict[str, Any]:
 
 def runtime_truth_report(engine: Any = None) -> Dict[str, Any]:
     root = _project_root()
-    # A packaged build keeps settings and the snapshot under the user's dirs; the settings file is the one in force.
     try:
         from eli.core.paths import get_paths as _gp
         from eli.core.runtime_settings import _settings_file
@@ -466,7 +461,6 @@ def format_runtime_truth(report: Dict[str, Any] | None = None) -> str:
     gpu = report.get("gpu", {})
     git = report.get("git", {})
     imports = report.get("import_health", {})
-    # Effective runtime: what actually loaded, from runtime_snapshot.json and _live_runtime_params.
     snap_eff = snapshot.get("effective") or {}
     snap_req = snapshot.get("requested") or {}
     eff_n_ctx     = snap_eff.get("n_ctx", snapshot.get("n_ctx"))
@@ -476,7 +470,6 @@ def format_runtime_truth(report: Dict[str, Any] | None = None) -> str:
     load_mode     = snapshot.get("load_mode")
     on_gpu        = snapshot.get("on_gpu")
     facts         = report.get("load_facts") or runtime_load_facts(snapshot, settings)
-    # snapshot["clamped"] is never set by a real writer; an explicit flag wins, else the comparison.
     clamped       = snapshot.get("clamped") if snapshot.get("clamped") is not None \
         else facts.get("clamped")
 

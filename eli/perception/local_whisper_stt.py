@@ -13,11 +13,11 @@ log = get_logger(__name__)
 _MODEL = None
 _MODEL_KEY = None
 _MODEL_LOCK = threading.Lock()
-_MODEL_LOADING = False   # True while a download/load is in progress
-_MODEL_READY = threading.Event()  # set once the model is loaded successfully
-_CUDA_FAILED = False  # set for the session once whisper failed on the GPU; it stays on the CPU
-_LOAD_ERROR = ""     # why the last load failed ("" once one works), for whisper_status
-_CUDA_WHY = ""       # what broke whisper on the GPU, for whisper_status
+_MODEL_LOADING = False
+_MODEL_READY = threading.Event()
+_CUDA_FAILED = False
+_LOAD_ERROR = ""
+_CUDA_WHY = ""
 
 
 def _env(name, default):
@@ -56,8 +56,6 @@ def faster_whisper():
             del sys.modules["av"]
 
 
-# The speech model is chosen in ELI's settings (the Models page, the dashboard); the environment
-# still wins, for a shell that sets it.
 STT_MODEL_SETTING = "stt_model"
 
 
@@ -72,7 +70,7 @@ def _setting(key: str) -> str:
         if not path.is_file():
             return ""
         return str((json.loads(path.read_text(encoding="utf-8")) or {}).get(key) or "").strip()
-    except (ImportError, OSError, ValueError, TypeError, AttributeError) as failure:   # no settings: the default model
+    except (ImportError, OSError, ValueError, TypeError, AttributeError) as failure:
         logging.getLogger(__name__).debug("settings unreadable for the speech model: %s", failure)
         return ""
 
@@ -157,7 +155,7 @@ def _whisper_card() -> Optional[dict]:
     return cards[0] if cards else None
 
 
-_FOOTPRINTS = "whisper_gpu"      # the table of what whisper was measured holding (eli/perception/gpu_room)
+_FOOTPRINTS = "whisper_gpu"
 
 
 def _measured_footprint_mb(card: dict, model: str) -> Optional[float]:
@@ -171,9 +169,6 @@ def _record_footprint(card: dict, model: str, mb: float) -> None:
     record_footprint(_FOOTPRINTS, card, model, mb)
 
 
-# What ctranslate2 loads to run whisper on an NVIDIA card, by the name the system's loader looks for. ELI's builds carry
-# the CPU torch and no cuDNN (and the GPU pack only cuBLAS), so on a machine without them it loaded on the card and
-# failed at its first transcription, or ended the process.
 _CUDA_LIBRARIES = {"win32": ("cublas64_12.dll", "cudnn64_9.dll"), "linux": ("libcublas.so.12", "libcudnn.so.9")}
 _LIBRARIES_MISSING: Dict[tuple, str] = {}
 
@@ -208,7 +203,7 @@ def _gpu_room_for_whisper(model: str, model_dir: str) -> bool:
     layer it can (eli/perception/gpu_room): its measured footprint on this card, or its weights until
     measured. Unknown either way: the CPU, so the language model keeps the GPU."""
     card = _whisper_card()
-    if card is None or not card.get("free_mb"):         # ctranslate2 offloads to NVIDIA only
+    if card is None or not card.get("free_mb"):
         return False
     need = _measured_footprint_mb(card, model) or _whisper_weights_mb(model, model_dir)
     if need <= 0:
@@ -296,15 +291,12 @@ def _resolve_model_dir(raw: str) -> str:
 
 
 def _model_settings():
-    # small.en is the floor (base.en mis-transcribes real speech); ELI_WHISPER_MODEL overrides.
     model = _env("ELI_WHISPER_MODEL", _setting(STT_MODEL_SETTING) or "small.en")
     model_dir = _resolve_model_dir(_env("ELI_WHISPER_MODEL_DIR", "models/whisper"))
-    # GPU (int8_float16) only when the card holds the language model and this whisper model both (measured), else CPU; ELI_WHISPER_DEVICE wins.
     _explicit_device = (os.environ.get("ELI_WHISPER_DEVICE", "") or "").strip().lower()
     if _explicit_device:
         device = _explicit_device
     else:
-        # decided once per model, so whisper's own memory does not flip the answer and reload it
         if model not in _DEVICE_DECIDED:
             room = _gpu_room_for_whisper(model, model_dir)
             missing = _libraries_missing(_CUDA_LIBRARIES.get(sys.platform, ())) if room else ""
@@ -318,7 +310,6 @@ def _model_settings():
         "ELI_WHISPER_COMPUTE_TYPE", "int8_float16" if device == "cuda" else "int8")
     local_only = _env("ELI_WHISPER_LOCAL_ONLY", "0").lower() in {"1", "true", "yes", "on"}
 
-    # Offline by default: local-only, so faster-whisper loads the cached model without asking huggingface.co.
     if not local_only:
         try:
             from eli.core.netguard import should_block_network
@@ -327,7 +318,6 @@ def _model_settings():
         except Exception:
             local_only = True
 
-    # If CUDA has previously OOM'd this session, stay on CPU permanently
     if _CUDA_FAILED:
         device = "cpu"
         compute_type = "int8"
@@ -345,18 +335,15 @@ def get_model():
     model, model_dir, device, compute_type, local_only = _model_settings()
     key = (model, model_dir, device, compute_type, local_only)
 
-    # Fast path — model already loaded and key matches
     if _MODEL is not None and _MODEL_KEY == key:
         return _MODEL
 
     with _MODEL_LOCK:
-        # Re-check under the lock: a load runs whole under it, so a second caller finds the model or loads it itself.
         if _MODEL is not None and _MODEL_KEY == key:
             return _MODEL
 
         _MODEL_LOADING = True
         _MODEL_READY.clear()
-        # Everything that can fail is inside the try, so the loading flags are reset whatever happens.
         try:
             WhisperModel = faster_whisper().WhisperModel
 
@@ -378,7 +365,6 @@ def get_model():
                 )
                 log.debug(f"[LOCAL_STT] faster-whisper ready on {device}")
             except Exception as _stt_dev_err:
-                # GPU load failed: CPU for the rest of the session.
                 if str(device).lower() == "cuda":
                     _CUDA_FAILED, _CUDA_WHY = True, str(_stt_dev_err) or type(_stt_dev_err).__name__
                     log.debug(
@@ -401,7 +387,7 @@ def get_model():
             raise
         finally:
             _MODEL_LOADING = False
-            _MODEL_READY.set()  # unblock any waiters even on failure
+            _MODEL_READY.set()
 
         return _MODEL
 
@@ -440,8 +426,6 @@ def preload_model() -> bool:
             for _seg in segments:
                 pass
         except Exception as exc:
-            # it loads on the GPU and fails at its first transcription when a library it needs there is missing
-            # (cuDNN on Windows): found here, at start, and not at the first thing the owner says
             _reload_model_on_cpu(exc)
             return False
         if _free_before_load is not None:
@@ -462,7 +446,7 @@ def _audio_for_whisper(path):
     return read_mono(path, SPEECH_RATE)[0]
 
 
-_HINTS: list = []          # [the hint words], filled once in the background
+_HINTS: list = []
 _HINTS_STARTED = False
 _LAST_HEARD: dict = {"text": "", "doubtful": False}
 
@@ -494,7 +478,6 @@ def _gather_hints() -> None:
     for name in names:
         if name.lower() in (w.lower() for w in words):
             continue
-        # The whole name, said (one of its words anywhere matched nearly every app).
         said = re.compile(rf"(?<![\w]){re.escape(name)}(?![\w])", re.I)
         try:
             hits = mem.search_conversations(name, limit=None, match_all=True)
@@ -534,7 +517,6 @@ def _do_transcribe(model, audio, language: str | None) -> str:
         audio if _is_samples(audio) else _audio_for_whisper(audio),
         language=language,
         hotwords=hints or None,
-        # beam_size=5 keeps sentence punctuation and accuracy; condition_on_previous_text stays False (repetition loops).
         beam_size=5,
         vad_filter=True,
         condition_on_previous_text=False,
@@ -542,8 +524,6 @@ def _do_transcribe(model, audio, language: str | None) -> str:
     )
     segments = list(segments)
     text = " ".join((seg.text or "").strip() for seg in segments).strip()
-    # Preserve punctuation; collapse whitespace only. Case is normalised by the
-    # consuming wake/command layer (audio_stt), not here.
     text = " ".join(text.lower().split())
     _LAST_HEARD.update(text=text, doubtful=_doubtful(model, segments))
     return text
@@ -553,7 +533,7 @@ def _reload_model_on_cpu(why: BaseException) -> None:
     """Whisper on the CPU for the rest of the session, as it failed on the GPU (`why`): out of memory, or a library
     it needs there that is not found."""
     global _MODEL, _MODEL_KEY, _CUDA_FAILED, _CUDA_WHY
-    _CUDA_FAILED = True  # set before loading so _model_settings() returns cpu/int8
+    _CUDA_FAILED = True
     _CUDA_WHY = str(why) or type(why).__name__
     try:
         import torch

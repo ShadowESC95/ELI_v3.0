@@ -132,8 +132,6 @@ def parse_license_key(key: str) -> LicensePayload:
         if isinstance(raw, dict) and raw.get("issuer"):
             raise ValueError("a key signed by ELI's own key carries no issuer certificate")
     else:
-        # A key from the store: signed by an issuer key that ELI's own key certified, with the
-        # certificate inside it. Read exactly as every ELI product reads it (eli-sdk).
         try:
             raw = json.loads(body.decode("utf-8"))
         except ValueError:
@@ -159,7 +157,6 @@ def parse_license_key(key: str) -> LicensePayload:
             "know — update ELI and try again"
         )
     if payload.version != key_format_version(payload.product) and not payload.needs_activation:
-        # Only a hand-built key gets here: a version-1 key naming a bundle is exactly
         # what older builds would misread as an ELI v3 licence.
         raise ValueError("license key format does not match its product")
     if payload.needs_activation and (payload.machine or payload.activation):

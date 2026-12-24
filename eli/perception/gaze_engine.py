@@ -40,7 +40,6 @@ from eli.utils.log import get_logger
 from eli.plugins.sandbox import entry_point
 log = get_logger(__name__)
 
-# ── gaze_core location: the kit lives in experimental/, injected once, lazily ──
 _GAZE_CORE_CANDIDATES: list[Path] = [
     Path(__file__).resolve().parents[2] / "experimental" / "eli_ar_avatar_kit" / "eli_gaze_core",
 ]
@@ -63,7 +62,6 @@ def _inject_gaze_core() -> bool:
     return False
 
 
-# ── Cross-platform state/config paths (eli.core.paths) ──
 def _gaze_state_dir() -> Path:
     from eli.core.paths import data_dir
     base = Path(data_dir())
@@ -87,8 +85,6 @@ def get_calibration_path() -> Path:
 def needs_calibration() -> bool:
     return not get_calibration_path().exists()
 
-
-# ── Singleton daemon ──
 
 class _GazeEngineService:
     """Singleton background thread managing gaze capture and state writes."""
@@ -115,7 +111,6 @@ class _GazeEngineService:
                 msg = "Gaze core not found. Expected eli_ar_avatar_kit in experimental/."
                 self._error = msg
                 return {"ok": False, "error": msg, "message": msg}
-            # Verify opencv is available before spawning
             try:
                 import cv2  # noqa: F401
             except ImportError:
@@ -135,7 +130,7 @@ class _GazeEngineService:
                 daemon=True,
             )
             self._thread.start()
-            time.sleep(0.15)  # let thread initialise
+            time.sleep(0.15)
             if self._error:
                 return {"ok": False, "error": self._error, "message": self._error}
             return {
@@ -175,8 +170,6 @@ class _GazeEngineService:
             "camera": self._camera,
         }
 
-    # ── background loop ──
-
     def _dwell_config(self) -> Dict[str, Any]:
         """Dwell-click settings (opt-in): rest your gaze on a target and it clicks there, a hands-free and
         voice-free path; off by default, as an always-on auto-click is intrusive."""
@@ -192,8 +185,8 @@ class _GazeEngineService:
                 return float(dflt)
         return {
             "enabled": bool(s.get("gaze_dwell_click", False)),
-            "seconds": max(0.4, _f("gaze_dwell_seconds", 1.0)),   # hold time before it clicks
-            "radius": max(20.0, _f("gaze_dwell_radius", 60.0)),   # px the gaze may wander
+            "seconds": max(0.4, _f("gaze_dwell_seconds", 1.0)),
+            "radius": max(20.0, _f("gaze_dwell_radius", 60.0)),
             "min_conf": max(0.0, min(1.0, _f("gaze_dwell_min_confidence", 0.35))),
         }
 
@@ -234,9 +227,8 @@ class _GazeEngineService:
         state_path.parent.mkdir(parents=True, exist_ok=True)
 
         last_write = 0.0
-        WRITE_INTERVAL = 0.10  # 10 Hz state writes
+        WRITE_INTERVAL = 0.10
 
-        # Dwell-click state; its config is refreshed every 2s, not read on every frame.
         _dwell_anchor: Optional[tuple] = None
         _dwell_start = 0.0
         _last_dwell_click = 0.0
@@ -267,7 +259,6 @@ class _GazeEngineService:
                         raw_x, raw_y = mapper.predict(sample.features)
                         sx, sy = smooth.update(raw_x, raw_y, confidence=sample.confidence)
                     else:
-                        # Uncalibrated: use normalised iris midpoint scaled to 1920×1080 default
                         iris_x = float(sample.features[6]) if len(sample.features) > 6 else 0.5
                         iris_y = float(sample.features[7]) if len(sample.features) > 7 else 0.5
                         sx, sy = iris_x * 1920, iris_y * 1080
@@ -288,7 +279,6 @@ class _GazeEngineService:
                     }
                     self._last_payload = payload
 
-                    # Dwell-click: opt-in, calibrated and confident only, with a cooldown; resets after a click.
                     if now - _dcfg_ts >= 2.0:
                         _dcfg = self._dwell_config()
                         _dcfg_ts = now
@@ -320,8 +310,6 @@ class _GazeEngineService:
 
 _service = _GazeEngineService()
 
-
-# ── Module-level public API ──
 
 def start_gaze_engine(camera: str | int = "auto") -> Dict[str, Any]:
     return _service.start(camera=camera)

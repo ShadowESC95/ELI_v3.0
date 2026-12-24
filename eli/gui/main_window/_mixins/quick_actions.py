@@ -14,7 +14,6 @@ class QuickActionsMixin:
                 btn.setChecked(label == name)
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-        # Re-run the existing filter (which now considers the active category).
         try:
             self._qa_filter(self._qa_search.text())
         except Exception:
@@ -34,14 +33,12 @@ class QuickActionsMixin:
         """
         caps = set()
 
-        # 1. Canonical SUPPORTED_ACTIONS list from executor (primary source of truth)
         try:
             from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
             caps.update(a.upper() for a in SUPPORTED_ACTIONS)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # 2. CapabilitySync — only keep executor-backed entries
         try:
             from eli.runtime.capability_sync import CapabilitySync
             sync = CapabilitySync()
@@ -53,7 +50,6 @@ class QuickActionsMixin:
             log.debug("suppressed exception", exc_info=True)
 
         if not caps:
-            # Hard fallback — always-available no-arg actions
             caps = {"SCREENSHOT", "TIME", "DATE", "SYSTEM_STATS", "CPU_USAGE",
                     "RAM_USAGE", "MEMORY_STATS", "SELF_ANALYZE", "AWARENESS_STATUS",
                     "MORNING_REPORT", "NEWS_FETCH", "HABIT_STATUS", "PROACTIVE_STATUS"}
@@ -94,10 +90,8 @@ class QuickActionsMixin:
     def _qa_pin_visible(self):
         for i in range(self._qa_cap_list.count()):
             it = self._qa_cap_list.item(i)
-            # UserRole always holds the raw action name; text now has "[Cat]  NAME"
             name = it.data(Qt.ItemDataRole.UserRole)
             if not name:
-                # fallback: strip "[Category]  " prefix if present
                 raw = it.text()
                 name = raw.split("]")[-1].strip() if "]" in raw else raw.split()[0]
             self._qa_board.add_card(name)
@@ -131,7 +125,6 @@ class QuickActionsMixin:
             try:
                 import concurrent.futures
                 from eli.execution.executor_enhanced import execute
-                # Run with a 60-second timeout to prevent infinite hangs
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                     fut = pool.submit(execute, action_name, args)
                     try:

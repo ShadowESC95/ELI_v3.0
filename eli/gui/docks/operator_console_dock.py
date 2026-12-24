@@ -42,7 +42,7 @@ class OperatorConsoleDock(QtCompat.QDockWidget):
         layout.addWidget(QtCompat.QLabel("Policy mode"))
         pol_row = QtCompat.QHBoxLayout()
         self.policy_mode = QtCompat.QComboBox()
-        self.policy_mode.addItems(sorted(VALID_POLICY_MODES))   # the modes the policy itself takes
+        self.policy_mode.addItems(sorted(VALID_POLICY_MODES))
         self.policy_reason = QtCompat.QLineEdit()
         self.policy_reason.setPlaceholderText("Policy reason")
         self.policy_apply_btn = QtCompat.QPushButton("Apply Policy")
@@ -171,7 +171,6 @@ class OperatorConsoleDock(QtCompat.QDockWidget):
     def create_goal_from_ui(self):
         title = self.goal_title.text().strip()
         objective = self.goal_objective.text().strip()
-        # How often and how freely a new goal runs are the planner's own defaults (create_goal).
         out = create_goal(title=title, objective=objective or title)
         self.summary.append(f"goal_create: {out}")
         if out.get("ok"):

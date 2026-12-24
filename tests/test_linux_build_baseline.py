@@ -59,7 +59,6 @@ def test_what_users_download_is_never_built_on_a_moving_image(workflow):
 
 
 def test_the_app_and_the_gpu_packs_are_built_on_one_image():
-    # a pack loads into the app and uses its C++ runtime
     images = {image for workflow in BUILD_WORKFLOWS for image in _linux_images(workflow)}
     assert len(images) == 1, f"Linux builds are spread over {sorted(images)}"
 
@@ -77,7 +76,7 @@ def test_the_documents_state_the_floor_the_build_declares():
                  "blueprints/common_errors_and_fixes.md", "blueprints/installation.md"):
         assert floor in (ROOT / name).read_text(encoding="utf-8"), f"{name} does not say {floor}"
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    if "x86_64.AppImage" in readme:          # a README that offers the download says who it is for
+    if "x86_64.AppImage" in readme:
         assert floor in readme, f"README.md offers the AppImage and does not say {floor}"
     assert "any glibc distro" not in readme
 
@@ -97,8 +96,6 @@ def _run_steps(path: Path):
 
 @pytest.mark.parametrize("workflow", sorted(WORKFLOWS.glob("*.yml")), ids=lambda p: p.name)
 def test_no_check_stops_reading_its_pipe_early(workflow):
-    # Actions runs bash with pipefail: in `pip list | grep -q x` grep quits at the first match,
-    # pip dies on the closed pipe, and the test comes out false exactly when it matched
     early = [name for name, script in _run_steps(workflow)
              if re.search(r"\|\s*grep\s+-[A-Za-z]*q", script)]
     assert not early, f"{workflow.name}: piped grep -q in {early}; read the output into a variable first"
@@ -117,15 +114,12 @@ def test_every_file_a_workflow_runs_is_in_the_repo(workflow):
 
 
 def test_extras_resolve_torch_from_the_cpu_index_too():
-    # an extra pinning its own torch (chatterbox: torch==2.6.0) took the CUDA build from PyPI
     script = next(run for _name, run in _run_steps(WORKFLOWS / "release.yml")
                   if "pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu" in run)
     cpu_index = script.index("export PIP_EXTRA_INDEX_URL=https://download.pytorch.org/whl/cpu")
     assert cpu_index < script.index('pip install ".[$(echo $REQUIRED_EXTRAS')
     assert cpu_index < script.index("for extra in $OPTIONAL_EXTRAS")
 
-
-# ── the measuring tool ───────────────────────────────────────────────────────
 
 def _floor(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(FLOOR_TOOL), *args], capture_output=True, text=True)
@@ -177,8 +171,6 @@ def test_versions_compare_as_numbers():
     assert glibc_floor.parse("2.9") < glibc_floor.parse("2.39") < glibc_floor.parse("2.43")
 
 
-# ── no GTK or GLib I/O library in the bundle ─────────────────────────────────
-
 TRIM_TOOL = ROOT / "packaging" / "linux" / "trim_bundle.py"
 
 
@@ -203,12 +195,12 @@ def test_only_what_the_gtk_and_glib_io_plug_ins_needed_leaves_the_bundle(tmp_pat
         "libgdk-3.so.0": ["libglib-2.0.so.0"],
         "libgio-2.0.so.0": ["libglib-2.0.so.0", "libmount.so.1"],
         "libmount.so.1": [],
-        "QtWidgets.abi3.so": ["libQt6Gui.so.6", "libQt6Core.so.6"],     # the application's own use
+        "QtWidgets.abi3.so": ["libQt6Gui.so.6", "libQt6Core.so.6"],
         "libQt6Core.so.6": ["libglib-2.0.so.0"],
         "libQt6Gui.so.6": ["libQt6Core.so.6", "libpng16.so.16"],
         "libglib-2.0.so.0": [],
         "libpng16.so.16": [],
-        "libpython3.12.so.1.0": [],                                      # opened by name, needed by nothing
+        "libpython3.12.so.1.0": [],
     }
     themes, network = tmp_path / "plugins/platformthemes", tmp_path / "plugins/networkinformation"
     themes.mkdir(parents=True), network.mkdir(parents=True)
@@ -242,8 +234,6 @@ def test_the_release_trims_the_bundle_before_it_is_checked_and_packed():
     assert "trim_bundle.py --check" in runs[order[1]]
 
 
-# ── the launcher inside the AppImage ─────────────────────────────────────────
-
 def _apprun() -> str:
     text = APPIMAGE_SCRIPT.read_text(encoding="utf-8")
     start = text.index("cat > \"$APPDIR/AppRun\" <<'EOF'\n") + len("cat > \"$APPDIR/AppRun\" <<'EOF'\n")
@@ -274,7 +264,6 @@ def appdir(tmp_path):
             floor.unlink(missing_ok=True)
         else:
             floor.write_text(needs + "\n")
-        # a non-glibc system has no answer
         _executable(tools / "getconf",
                     "#!/bin/bash\n" + (f'echo "glibc {system}"\n' if system else "exit 1\n"))
         for dialog in ("zenity", "kdialog", "notify-send", "xmessage"):
@@ -299,7 +288,7 @@ def test_a_system_too_old_is_told_so_in_a_sentence(appdir, system):
 
 @linux_only
 def test_started_from_a_file_manager_the_sentence_is_shown_in_a_dialog(appdir):
-    appdir(system="2.35", needs="2.39")        # stderr is a pipe here, as from a file manager
+    appdir(system="2.35", needs="2.39")
     assert "needs glibc 2.39 or newer" in appdir.dialog.read_text()
 
 
@@ -314,7 +303,6 @@ def test_a_system_new_enough_starts_the_app_with_its_arguments(appdir, system):
 
 @linux_only
 def test_the_check_never_blocks_a_start_it_cannot_judge(appdir):
-    # no floor in the bundle, or a system that cannot say which glibc it has
     assert appdir(system="2.35", needs=None).stdout.strip() == "APP STARTED"
     assert appdir(system=None, needs="2.39").stdout.strip() == "APP STARTED"
 

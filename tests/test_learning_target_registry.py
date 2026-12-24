@@ -88,6 +88,6 @@ def test_bad_names_refused(learning_dir, tmp_path, name):
 
 def test_family_matching_is_tolerant_but_not_blind():
     assert tr.family_matches("phi3", "phi-3")
-    assert tr.family_matches("", "anything")   # unpinned target accepts what it finds
-    assert tr.family_matches("qwen3", None)    # unreadable config is not a mismatch
+    assert tr.family_matches("", "anything")
+    assert tr.family_matches("qwen3", None)
     assert not tr.family_matches("qwen3", "llama")

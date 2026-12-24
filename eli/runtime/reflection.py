@@ -46,9 +46,7 @@ def _already_stored(mem, text: str) -> bool:
 
 
 
-# Canonical topic-noise vocabulary, shared by every topic counter.
 TOPIC_STOPWORDS = frozenset({
-            # topic_words() strips apostrophes, so contractions are listed without them.
             "youre", "im", "wont", "isnt", "didnt", "theres", "ive", "youve",
             "hes", "shes", "doesnt", "couldnt", "wouldnt", "havent", "wasnt",
             "arent", "werent", "hasnt", "hadnt", "youll", "theyre", "weve",
@@ -57,7 +55,6 @@ TOPIC_STOPWORDS = frozenset({
             "i", "me", "my", "the", "a", "an", "is", "was", "it", "to", "do",
             "you", "your", "and", "or", "of", "in", "on", "for", "what", "how",
             "can", "that", "this", "with", "not", "are", "have", "has", "be",
-            # high-frequency conversational filler — never a meaningful topic
             "about", "just", "know", "like", "really", "there", "here", "they",
             "them", "then", "than", "some", "any", "get", "got", "one", "out",
             "now", "but", "so", "we", "us", "our", "dont", "cant", "yeah", "okay",
@@ -68,23 +65,19 @@ TOPIC_STOPWORDS = frozenset({
             "told", "ask", "asked", "seeing", "want", "need", "make", "made",
             "using", "use", "used", "lately", "stuff", "things", "thing", "your",
             "yours", "still", "back", "thats", "whats", "gonna", "wanna", "let",
-            # Filler that is never a subject.
             "doing", "does", "mean", "means", "meant", "evening", "afternoon",
             "night", "today", "tomorrow", "yesterday", "sorry", "remember",
             "again", "sure", "actually", "maybe", "think", "thought", "guess",
             "looks", "looking", "talking", "discussing", "anything", "everything",
             "something", "nothing", "another", "though", "each", "every",
-            # Expletives, intensifiers and auxiliary verbs are never a topic (tone_analyzer reads the raw text).
             "did", "had", "has", "was", "were", "am", "are", "be", "being",
             "come", "came", "goes", "went", "gets", "getting", "put", "puts",
             "fuck", "fucking", "fucked", "fucks", "shit", "shite", "shitty",
             "crap", "damn", "damned", "bloody", "bollocks", "arse", "ass",
             "bastard", "bugger", "feck", "fecking", "wtf", "christ", "jesus",
             "hell", "goddamn", "piss", "pissed", "sucks", "sucked",
-            # Interjections, laughter and vague determiners are style, not subjects.
             "well", "haha", "hahaha", "hehe", "lol", "lmao", "hmm", "ahh", "yeah", "yep", "nope",
             "last", "high", "next", "many", "long", "quite", "rather", "kind", "sort", "bit", "lot",
-            # Non-expletive intensifiers in the same category — emphasis, not topic.
             "literally", "totally", "absolutely", "completely", "utterly",
             "seriously", "honestly", "basically", "obviously", "definitely",
 })
@@ -132,14 +125,13 @@ def topic_words(text: str) -> set:
     for part, tells in parts:
         words = ["".join(c for c in w if c.isalnum()) for w in part.lower().split()]
         while tells and words and words[0] in verbs:
-            words = words[1:]                      # "turn up", "play" ...: the command, not its subject
+            words = words[1:]
         for clean in words:
             if len(clean) >= 4 and clean not in TOPIC_STOPWORDS:
                 out.add(clean)
     return out
 
 
-# The hour each part of the day starts, in the day's order; the last runs past midnight to the first.
 _PARTS_OF_DAY = ((5, "morning"), (12, "afternoon"), (17, "evening"), (21, "night"))
 
 
@@ -184,10 +176,8 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
     """Generate a reflection summary from the last N hours."""
     mem = get_memory()
     insights: List[str] = []
-    # Each section swallows its own exceptions; failures are tracked so the conclusion says which failed.
     section_errors: List[str] = []
 
-    # App usage patterns
     try:
         events = mem.get_habit_events(event_type="app_launch", days=hours / 24)
         apps = []
@@ -212,7 +202,6 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         section_errors.append(f"app_usage: {exc}")
         log.debug("suppressed exception", exc_info=True)
 
-    # Conversation volume
     try:
         since = time.time() - (hours * 3600)
         conversations = mem.get_recent_conversation(limit=500)
@@ -220,13 +209,10 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         user_msgs = [c for c in recent if c.get("role") == "user"]
         if user_msgs:
             insights.append(f"Conversation volume: {len(user_msgs)} user messages in last {hours}h")
-            # Topic detection from user messages, with stopwords and a minimum frequency.
             all_words: Dict[str, int] = {}
-            # Count the distinct messages a word appears in, not raw occurrences.
             for msg in user_msgs:
                 for clean in topic_words(msg.get("content", "") or ""):
                     all_words[clean] = all_words.get(clean, 0) + 1
-            # Require a topic to have been raised in at least two messages.
             top_topics = [(w, c) for w, c in
                           sorted(all_words.items(), key=lambda x: x[1], reverse=True)
                           if c >= 2][:5]
@@ -236,7 +222,6 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         section_errors.append(f"conversation_volume: {exc}")
         log.debug("suppressed exception", exc_info=True)
 
-    # Failure patterns
     failures: List[Dict[str, Any]] = []
     try:
         failures = mem.recall_memory("failure error", limit=10)
@@ -246,13 +231,11 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         section_errors.append(f"failure_patterns: {exc}")
         log.debug("suppressed exception", exc_info=True)
 
-    # Runtime evidence ledger: repeated actions, challenges, artifacts.
     try:
         from eli.runtime.evidence_ledger import recent_generated_artifacts, recent_events, repeated_event_signals
 
         repeated = repeated_event_signals(limit=12, days=max(1, int((hours + 23) // 24)))
         if repeated:
-            # Internal/meta actions are plumbing, not patterns; dedup by label.
             from eli.core.self_provenance import is_meta_action
             parts = []
             seen = set()
@@ -276,7 +259,6 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         if challenges:
             insights.append(f"User correction/challenge signals: {len(challenges)} recent events")
 
-        # From real generation events, not filesystem mtime.
         generated = recent_generated_artifacts(hours=hours, limit=5)
         if generated:
             names = ", ".join(g.get("name", "") for g in generated if g.get("name"))
@@ -285,7 +267,6 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
                 f"; latest={generated[0].get('name')}"
             )
 
-        # Continuous User Model: the user's current focus.
         try:
             from eli.runtime.user_model import read_user_model
             _um = read_user_model()
@@ -301,7 +282,6 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         section_errors.append(f"evidence_ledger: {exc}")
         log.debug("suppressed exception", exc_info=True)
 
-    # Lessons: failures that keep recurring become hypotheses that expire and are checked against later runs.
     try:
         from eli.runtime import lessons as _lessons
         _lessons.review()
@@ -312,19 +292,16 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         section_errors.append(f"lessons: {exc}")
         log.debug("suppressed exception", exc_info=True)
 
-    # Store reflection as a memory for future context
     if insights:
         reflection_text = f"Reflection ({hours}h): " + "; ".join(insights)
         if not _already_stored(mem, reflection_text):
             try:
                 _refl_row = mem.store_memory(reflection_text, tags=["reflection", "auto"])
-                # Link it to the failure memories it restates, so they count as one lineage.
                 _parent_ids = [f.get("id") for f in failures if str(f.get("id", "")).isdigit()]
                 if _refl_row.get("id") and _parent_ids:
                     mem.link_derivation(_refl_row["id"], _parent_ids, kind="reflection")
             except Exception:
                 log.debug("reflection: aggregate store failed", exc_info=True)
-        # Each insight is stored as telemetry under source 'eli_reflection', which recall filters out.
         for _ins in insights[:6]:
             _ins_text = str(_ins or "").strip()
             if not _ins_text or len(_ins_text) < 15:
@@ -343,7 +320,6 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
                 log.debug("reflection: insight store failed", exc_info=True)
 
     if section_errors:
-        # Incomplete, not a verified all-clear: say so plainly.
         insights.append(
             f"Could not fully verify activity for this period — "
             f"{len(section_errors)} data source(s) failed to load "

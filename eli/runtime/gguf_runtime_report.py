@@ -171,7 +171,6 @@ def format_gguf_diagnostics_report(
             "PyPI's llama-cpp-python is not it)."
         )
 
-    # Loaded / configured model
     snap_model = ""
     load_err = ""
     try:
@@ -190,7 +189,6 @@ def format_gguf_diagnostics_report(
     except Exception:
         log.debug("gguf_inference state unavailable", exc_info=True)
 
-    # Optional explicit model path the user asked about
     check_paths: List[Path] = []
     if model_path:
         check_paths.append(Path(str(model_path)).expanduser())
@@ -252,20 +250,12 @@ def format_gguf_diagnostics_report(
     return "\n".join(lines)
 
 
-# ── every model file, checked: what it is, whether it opens, and when asked, whether it answers ─────────────
-# Run on any machine, with any models: the folders are ELI's own (eli.core.model_folders), the load plan is
-# the load planner's for the cards and memory this machine has, and the answers are judged by the same
-# checks a reply in chat goes through (eli.cognition.reply_check).
-
 _SYSTEM = "You are a helpful assistant. Answer briefly and directly."
-# (what is asked, what the answer must contain); the last asks about the one before it, as ELI carries a
-# conversation: the earlier turns folded into the prompt
 _TURNS = (
     ("Hello! Say hello back in one short sentence.", None),
     ("What is 17 plus 25? Answer with the number only.", "42"),
     ("And that number doubled? Answer with the number only.", "84"),
 )
-# a reasoning model's markers left in what is shown
 _MARKERS = ("<think>", "</think>", "<thought>", "</thought>", "<|channel|>", "<|start|>", "<|end|>",
             "<|im_end|>", "<|eot_id|>", "<end_of_turn>")
 
@@ -312,7 +302,6 @@ def model_profile(path) -> Dict[str, Any]:
         "parameters": facts.parameters if facts else 0,
         "active_parameters": facts.active_parameters if facts else 0,
         "runtime": f"llama-cpp-python {installed_llama_version() or 'unknown'}",
-        # whether llama.cpp itself was asked: without a runtime to ask, "opens" is the file's word only
         "open_checked": bool(load_plan._runtime_ready()),
         "opens": not refused, "why_not": refused,
     }

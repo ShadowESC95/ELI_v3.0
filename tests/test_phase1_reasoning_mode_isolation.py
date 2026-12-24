@@ -34,8 +34,6 @@ def _bare_engine(session_id="desktop-session"):
     return eng
 
 
-# ── process(): each concurrent request sees its own mode ────────────────────
-
 def test_two_concurrent_requests_never_see_each_others_mode():
     eng = _bare_engine()
 
@@ -131,10 +129,8 @@ def test_a_mode_change_inside_a_turn_applies_to_that_turn_then_releases():
     with patch.object(CognitiveEngine, "_process_impl", _downgrade):
         assert eng.process("hi", reasoning_mode="tree_of_thoughts") == "quick"
     assert rc.reasoning_mode_var.get() is None
-    assert eng._reasoning_mode == "quick"  # the session remembers its last mode
+    assert eng._reasoning_mode == "quick"
 
-
-# ── gguf_inference: the think/no-think call reads the turn's mode ───────────
 
 @pytest.fixture()
 def thinking_model(monkeypatch):
@@ -152,7 +148,7 @@ _CLOSED = "<think>\n\n</think>\n\n"
 def test_the_think_button_decides_in_every_mode_whatever_another_request_set(thinking_model, monkeypatch):
     """Quick once forced thinking off whatever the button showed: "Think: ON" did nothing and the model then
     said it was thinking. The button decides now, in Quick too, and another request's mode changes nothing."""
-    monkeypatch.setenv("ELI_CURRENT_REASONING_MODE", "constitutional_ai")  # another request's
+    monkeypatch.setenv("ELI_CURRENT_REASONING_MODE", "constitutional_ai")
     for mode in ("quick", "constitutional_ai"):
         token = rc.reasoning_mode_var.set(mode)
         try:
@@ -178,8 +174,6 @@ def test_utility_calls_never_think_whatever_the_button_says(thinking_model, monk
     assert thinking_model._no_think_prefill(structured=True, max_tokens=4096) == _CLOSED
     assert thinking_model._no_think_prefill(structured=False, max_tokens=200) == _CLOSED
 
-
-# ── AgentBus: agent threads see the request's context ───────────────────────
 
 def test_agent_threads_see_the_requests_mode_and_identity():
     from eli.cognition.agent_bus import AgentBus, AgentResult, _BaseAgent

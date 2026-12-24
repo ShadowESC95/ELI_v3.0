@@ -43,7 +43,7 @@ def test_no_warning_when_rc_has_no_alias(tmp_path):
 def test_no_warning_when_alias_already_points_at_the_fresh_install(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
-    target = home / ".local" / "bin" / "eli-v3"  # this version's own command name
+    target = home / ".local" / "bin" / "eli-v3"
     (home / ".bashrc").write_text(f"alias eli-v3='{target}'\n", encoding="utf-8")
     env = dict(os.environ)
     env["HOME"] = str(home)
@@ -55,7 +55,6 @@ def test_no_warning_when_alias_already_points_at_the_fresh_install(tmp_path):
     assert "alias eli-v3=" not in cp.stderr
 
 
-# ── which names this version takes ─────────────────────────────────────────────
 FIX = ROOT / "scripts" / "fix_eli_shell_env.sh"
 
 
@@ -94,6 +93,5 @@ def test_a_command_that_is_not_eli_v3s_is_replaced_only_with_force(tmp_path):
                                     capture_output=True, text=True, timeout=30)
     assert run().returncode == 1 and "a different program" in target.read_text(encoding="utf-8")
     assert run("--force").returncode == 0
-    # ELI v3's own command, written before, is brought up to date without --force
     assert run().returncode == 0 and f'APP_ROOT="{ROOT}"' in target.read_text(encoding="utf-8")
 

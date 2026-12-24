@@ -23,8 +23,6 @@ def _control_actions() -> frozenset:
         return frozenset()
 
 
-# Actions whose evidence a file/document read produced — a binary file decoded as
-# text and fed to the model is exactly the confabulation class this guard exists for.
 FILE_EVIDENCE_ACTIONS = frozenset({
     "SUMMARIZE_FILE", "READ_FILE", "ANALYZE_PDF", "ANALYZE_PDF_FOLDER",
     "ANALYZE_IMAGE", "OCR_IMAGE", "TRANSCRIBE", "CONVERT_DOCUMENT",
@@ -108,7 +106,6 @@ def _collect_text(value: Any, *, limit: int = 50000, depth: int = 0) -> str:
 def _looks_like_runtime_status_complete(text: str) -> bool:
     low = text.lower()
 
-    # Accept either structured contract terms or executor/report terms.
     hits = sum(1 for term in RUNTIME_STATUS_REQUIRED_TERMS if term.lower() in low)
 
     has_model = ".gguf" in low or "model_name" in low or "model path" in low or "model_path" in low
@@ -158,8 +155,6 @@ def evidence_complete_for_action(action: str, local_vars: Mapping[str, Any]) -> 
     if action in FILE_EVIDENCE_ACTIONS:
         return _looks_like_file_evidence_complete(text)
 
-    # Conservative generic rule for other grounded controls:
-    # only suppress clarification when the executor returned ok evidence/content.
     low = text.lower()
     return (
         "ok" in low

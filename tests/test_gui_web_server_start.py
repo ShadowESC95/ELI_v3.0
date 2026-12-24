@@ -17,7 +17,7 @@ def auth(monkeypatch):
     import api.api_token as tokens
     from eli.gui.main_window._mixins.chrome_io import ChromeIoMixin
     monkeypatch.setattr(tokens, "get_stable_token", lambda: "a-saved-token")
-    monkeypatch.setenv("ELI_API_ALLOW_TOKENLESS", "1")          # what an earlier start left
+    monkeypatch.setenv("ELI_API_ALLOW_TOKENLESS", "1")
     for name in ("ELI_API_TOKEN", "ELI_API_HOST"):
         monkeypatch.delenv(name, raising=False)
     return ChromeIoMixin._eli_server_auth

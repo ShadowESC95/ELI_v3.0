@@ -15,8 +15,6 @@ log = get_logger(__name__)
 
 
 try:
-    # Resolved per-machine (honours XDG user-dirs, so localised folder names
-    # like ~/Téléchargements work) rather than assuming the English defaults.
     from eli.utils.platform_compat import user_dirs as _user_dirs
     COMMON_DIRS = _user_dirs()
 except Exception:
@@ -100,7 +98,7 @@ def _normalize_text(text: str) -> Tuple[str, str]:
     """
     raw = (text or "")
     raw = raw.replace("\u200b", " ").replace("\ufeff", " ")
-    raw = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", " ", raw)  # strip control chars
+    raw = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", " ", raw)
     raw = re.sub(r"\s+", " ", raw).strip()
     return raw, raw.lower()
 
@@ -117,7 +115,6 @@ def _is_likely_url(s: str) -> bool:
     if s.startswith(("http://", "https://", "www.")):
         return True
 
-    # domain.tld[/...], where the last part is no file's: "open notes.txt" opened https://notes.txt
     m = re.match(r"^(?:[a-z0-9-]+\.)+(?P<tld>[a-z]{2,24})(?:[:/].*)?$", s)
     if m:
         from eli.execution.portable_intent_contract import _FILE_EXTENSIONS
@@ -142,7 +139,6 @@ def _is_likely_path(s: str) -> bool:
     if not s:
         return False
 
-    # URL check first to avoid "google.com" becoming a file
     if _is_likely_url(s):
         return False
 
@@ -155,7 +151,6 @@ def _is_likely_path(s: str) -> bool:
     if s.lower() in COMMON_DIRS:
         return True
 
-    # file.ext style
     if "." in s:
         ext = s.rsplit(".", 1)[-1]
         if ext.isalpha() and 1 <= len(ext) <= 8:
@@ -173,13 +168,12 @@ def _is_likely_path(s: str) -> bool:
 
 
 def _extract_path_from_text(raw: str) -> Optional[str]:
-    # Remove common command prefixes like "file", "in", etc.
     raw = re.sub(
         r'^(?:fix|read|show|open|list)\s+(?:file|directory)?\s*',
         '',
         raw,
         flags=re.IGNORECASE)
-    raw = re.sub(r'\s+in\s+', ' ', raw)  # "file in /path" -> "/path"
+    raw = re.sub(r'\s+in\s+', ' ', raw)
     patterns = [
         r'([~/][\w.\- /]+(?:\.\w+)?)',
         r'(\./[\w.\- /]+(?:\.\w+)?)',
@@ -211,7 +205,6 @@ def _extract_pdf_paths(raw: str) -> list[str]:
     import re
 
     text = str(raw or "")
-    # ELI PATCH: correct common STT errors
     if 'taste' in text and ('today' in text or 'now' in text):
         text = text.replace('taste','date')
     found: list[str] = []
@@ -257,12 +250,8 @@ _WALLCLOCK_TIME_PATTERNS = (
     r"\bwhat(?:'?s|\s+is)?\s+(?:the\s+)?time\b",
     r"\bcurrent time\b", r"^(?:the\s+)?clock[?!.\s]*$", r"\b(?:what|check|read|see|look\s+at|show)\b[^.?!]*\bclock\b", r"^(?:(?:i\s+(?:need|want)\s+)?the\s+)?time(?:\s+please)?[?!.\s]*$", r"\btell me the time\b",
     r"\bwhat\s+time\s+is\s+it\b",
-    # Compound asks — "the day and time", "date & time".
     r"\b(?:day|date)\s*(?:,)?\s*(?:and|&|\+)\s*(?:the\s+)?time\b",
     r"\btime\s*(?:,)?\s*(?:and|&|\+)\s*(?:the\s+)?(?:day|date)\b",
-    # Tolerate words between "the" and "time" — "what the actual time is",
-    # "what the fucking time is". The trailing is/it-is keeps this off phrases
-    # like "what is the best time to call".
     r"\bwhat(?:'?s|\s+is)?\s+(?:the\s+)?(?:\w+\s+){0,2}time\s+(?:is|it\s+is|was)\b",
 )
 
@@ -270,7 +259,6 @@ _WALLCLOCK_TIME_PATTERNS = (
 _WALLCLOCK_DATE_PATTERNS = (
     r"\bwhat(?:'?s|\s+is)?\s+(?:the\s+)?date\b",
     r"\bcurrent date\b",
-    # today's date / today is the date — no greedy .* (would match "update")
     r"\btoday'?s?\s+(?:is\s+the\s+|the\s+)?date\b",
     r"^(?:(?:i\s+(?:need|want)\s+)?the\s+)?date(?:\s+please)?[?!.\s]*$",
     r"\bwhat(?:'s| is) today\b",
@@ -304,7 +292,6 @@ def _is_wallclock_meta_question(low: str) -> bool:
         return False
     if _WALLCLOCK_META_RE.search(low):
         return True
-    # Long compound with explain/why/plan + an embedded date/day clause.
     if len(low.split()) >= 18 and re.search(
         r"\b(explain|why|how come|instead of|plan(?:ning)?|function|incorporat)\b",
         low,
@@ -341,7 +328,6 @@ def _tone_is_negated(low: str, tone: str) -> bool:
         return False
     words = re.findall(r"[a-z']+", low)
     for i, w in enumerate(words):
-        # Find the token that produced this tone, then look back a few words.
         try:
             if _rt(w) != tone:
                 continue

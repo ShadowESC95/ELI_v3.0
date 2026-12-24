@@ -11,7 +11,6 @@ from eli.runtime import deterministic_grounding_gate as G
 
 
 def _redact(s: str) -> str:
-    # The two runtime redactors that carry the home-path stripping.
     return G._eli_v12_redact(G._eli_v11_redact_user_identity(s))
 
 
@@ -44,7 +43,6 @@ def test_all_three_in_one_string():
 
 
 def test_unrelated_text_untouched():
-    # Redaction must not mangle ordinary text that merely contains a common word.
     s = "The user opened a file in their home directory."
     out = _redact(s)
     assert "home directory" in out
@@ -52,9 +50,6 @@ def test_unrelated_text_untouched():
 
 def test_a_name_learned_in_this_installs_own_database_is_redacted_and_the_database_is_only_read(
         tmp_path, monkeypatch):
-    # The learned name lives in the user's database wherever this install keeps it (a packaged app's
-    # data root, ELI_USER_DB): the redactor once read <source folder>/artifacts/db instead, which an
-    # installed app never writes, so the name went out unredacted.
     import sqlite3
     db = tmp_path / "data" / "user.sqlite3"
     db.parent.mkdir()

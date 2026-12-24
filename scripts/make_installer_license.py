@@ -35,7 +35,6 @@ def main() -> int:
     text = (SRC.read_text(encoding="utf-8").rstrip() + "\n\n" + "=" * 79 + "\n\n"
             + EULA.read_text(encoding="utf-8"))
     # Inno's licence pane is a plain RichEdit: CRLF keeps the wrapping sane on
-    # Windows, and the BOM is what makes it decode as UTF-8 at all.
     body = text.replace("\r\n", "\n").replace("\n", "\r\n")
     DEST.parent.mkdir(parents=True, exist_ok=True)
     DEST.write_bytes(b"\xef\xbb\xbf" + body.encode("utf-8"))

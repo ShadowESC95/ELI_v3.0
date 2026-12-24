@@ -32,8 +32,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Paths
-
 def _eli_src() -> Path:
     return Path(__file__).resolve().parent.parent
 
@@ -73,7 +71,6 @@ def _state_file() -> Path:
     if not state_dir or not state_dir.is_absolute():
         state_dir = Path(get_paths().config_dir)
     state_file = state_dir / "plugins_state.json"
-    # No legacy sources: another ELI program's plugin state is never copied in.
     migrate_text_file(
         state_file,
         [],
@@ -86,8 +83,6 @@ def _local_registry() -> Path:
     """Bundled fallback registry shipped with ELI."""
     return _eli_src() / "plugins" / "registry" / "index.json"
 
-
-# State helpers
 
 def _load_state() -> Dict[str, Any]:
     p = _state_file()
@@ -103,8 +98,6 @@ def _save_state(state: Dict[str, Any]) -> None:
     _state_file().write_text(json.dumps(state, indent=2))
 
 
-# Registry
-
 def _fetch_registry(timeout: int = 8) -> List[Dict[str, Any]]:
     """The plugins ELI ships, from the bundled index.json. Never the network: a plugin from
     anywhere else is a marketplace listing (eli.plugins.marketplace), installed only through its
@@ -118,12 +111,8 @@ def _fetch_registry(timeout: int = 8) -> List[Dict[str, Any]]:
     return []
 
 
-# Plugin base (re-exported for convenience)
-
 from eli.plugins.base.base import Plugin  # noqa: E402
 
-
-# Manager
 
 class PluginManager:
     def __init__(self) -> None:
@@ -131,7 +120,6 @@ class PluginManager:
         self._loaded: Dict[str, Plugin] = {}
         self._registry_cache: Optional[List[Dict]] = None
         self._state: Dict[str, Any] = _load_state()
-        # The capability audit hook goes in before any plugin module runs; without it only shipped plugins load (may_load).
         try:
             from eli.plugins.sandbox import install_plugin_sandbox
             install_plugin_sandbox()
@@ -139,8 +127,6 @@ class PluginManager:
             log.error(f"[PLUGIN] the plugin sandbox is not running ({exc}): plugins that do not ship with ELI "
                       f"are not loaded")
         self._auto_load()
-
-    # Registry
 
 
     def list_available(self) -> List[Dict]:
@@ -154,8 +140,6 @@ class PluginManager:
             if p["id"] == plugin_id:
                 return p
         return None
-
-    # Discovery & loading
 
     @staticmethod
     def _all_plugin_dirs() -> List[Path]:
@@ -190,7 +174,6 @@ class PluginManager:
                 log.debug(f"[PLUGIN] Failed to auto-load {pid}: {exc}")
 
     def _load_plugin_from_file(self, plugin_id: str, path: Path) -> Optional[Plugin]:
-        # Only a shipped plugin, or one whose valid manifest declares what it may do while the sandbox enforces it.
         from eli.plugins.sandbox import may_load
         gate = may_load(Path(path).parent)
         if not gate["ok"]:
@@ -205,7 +188,6 @@ class PluginManager:
         sys.modules[f"plugins.{plugin_id}.plugin"] = mod
         spec.loader.exec_module(mod)  # type: ignore[union-attr]
 
-        # Find Plugin subclass
         import inspect
         for attr_name in dir(mod):
             attr = getattr(mod, attr_name)
@@ -237,8 +219,6 @@ class PluginManager:
                 "description": meta.get("description", ""),
             })
         return result
-
-    # Install / uninstall
 
     def install(
         self,
@@ -343,7 +323,6 @@ class PluginManager:
         """Remove plugin files and state."""
         import shutil
 
-        # Only a downloaded plugin's files are removed: uninstalling a built-in disables it.
         plugin_dir = _plugins_dir() / plugin_id
         if plugin_dir.exists() and plugin_dir.resolve() != (_bundled_plugins_dir() / plugin_id).resolve():
             shutil.rmtree(plugin_dir)
@@ -373,8 +352,6 @@ class PluginManager:
             "content": f"🗑️ Plugin '{plugin_id}' uninstalled.",
             "response": f"🗑️ Plugin '{plugin_id}' uninstalled.",
         }
-
-    # Dispatch, enable / disable
 
     def dispatch(self, action: str, args: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
         """Run an installed plugin's own action, or None if no plugin claims it.
@@ -482,8 +459,6 @@ class PluginManager:
             "response": f"⏸ Plugin '{plugin_id}' disabled.",
         }
 
-    # Search (semantic matching against plugin descriptions/actions)
-
     def search(self, query: str) -> List[Dict[str, Any]]:
         """
         Find plugins matching a natural language query.
@@ -511,12 +486,10 @@ class PluginManager:
                 score += 5.0
             if q in desc:
                 score += 3.0
-            # Word overlap
             text_words = set(all_text.split())
             overlap = q_words & text_words
             if overlap:
                 score += len(overlap) * 2.0
-            # Partial word matching (e.g. "timer" matches "pomodoro timer")
             for qw in q_words:
                 if any(qw in tw for tw in text_words):
                     score += 1.0
@@ -528,8 +501,6 @@ class PluginManager:
         return [entry for _, entry in scored]
 
 
-
-# Singleton
 
 _manager: Optional[PluginManager] = None
 _manager_lock = threading.Lock()

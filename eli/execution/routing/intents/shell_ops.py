@@ -10,7 +10,6 @@ from eli.execution.routing._helpers import (
 
 
 def route_shell_ops(text: str, raw: str, low: str, text_l: str):
-    # 14) SHELL EXEC (explicit only)
     shell_prefixes = (
         "bash ",
         "shell cmd ",
@@ -37,18 +36,15 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
         return _mk("SHELL_EXEC", {"cmd": m.group(
             1)}, 0.93, matched_by="shell.backticks", entities={"cmd": m.group(1)})
 
-    # 14c) CREATE FOLDER
     m = re.match(
         r"^(?:create|make|mkdir)\s+(?:a\s+)?(?:new\s+)?(?:folder|directory|dir)(?:\s+called|\s+named)?\s+(.+)$",
         raw,
         re.I)
     if m:
         raw_name = m.group(1).strip()
-        # Extract explicit path like /home/... or ~/...
         path_m = re.search(r"((?:~|/[^\s]+(?:/[^\s]+)*)/[^\s]+)", raw_name)
         if path_m:
             folder_path = path_m.group(1)
-            # folder name is word before "in" or the path basename
             name_m = re.match(r"(\S+)\s+(?:in|at|inside|under)", raw_name)
             folder_name = name_m.group(
                 1) if name_m else os.path.basename(folder_path)
@@ -56,7 +52,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
                 os.path.expanduser(folder_path),
                 folder_name) if not folder_path.endswith(folder_name) else os.path.expanduser(folder_path)
         else:
-            # Just take first token as folder name
             folder_name = re.split(
                 r"\s+(?:in|at|inside|under|on)\s",
                 raw_name)[0].strip()
@@ -64,7 +59,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
         return _mk("CREATE_FOLDER", {"name": full_path}, 0.95,
                    matched_by="fs.create_folder", entities={"name": full_path})
 
-    # 14d) CLOSE / KILL APP
     m = re.match(r"^(?:close|quit|kill|exit)\s+(.+)$", raw, re.I)
     if m:
         name = m.group(1).strip()
@@ -74,16 +68,13 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     m = re.match(r"^(?:list|ls)\s+(.+)$", raw, flags=re.I)
     if m:
         captured = m.group(1).strip()
-        # "list my notes" is about saved notes: LIST_NOTES.
         if re.fullmatch(r"(?:my\s+|the\s+)?notes?\.?", captured, re.I):
             return _mk("LIST_NOTES", {}, 0.95, matched_by="notes.list_from_list_verb")
-        # Extract only the path-like segment, not natural language
         path_match = re.search(r'([~/.][\w/._~-]+|/[\w/._~-]+)', captured)
         if path_match:
             path_value = path_match.group(1).strip().rstrip(".,;:")
             return _mk("LIST_DIR", {"path": path_value}, 0.98,
                        matched_by="fs.list_dir_bare", entities={"path": path_value})
-        # "list it", "list that folder": what the last command opened or listed.
         from eli.execution.routing.command_parser import place_referred_to
         _place = place_referred_to(captured)
         if _place is not None:
@@ -91,13 +82,10 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
                 return None
             return _mk("LIST_DIR", {"path": _place}, 0.92, matched_by="fs.list_dir_referred",
                        entities={"path": _place, "said": captured})
-        # A single bare token is a relative path; multi-word prose falls through to CHAT.
         if len(captured.split()) == 1 and not any(w in captured.lower() for w in ("every", "all", "each", "the")):
             return _mk("LIST_DIR", {"path": captured.rstrip(".,;:")}, 0.90,
                        matched_by="fs.list_dir_bare", entities={"path": captured.rstrip(".,;:")})
-        # Otherwise it's natural language about listing — fall through to CHAT
 
-    # Disk usage queries → SHELL_EXEC
     _du_match = re.search(
         r"(?:disk\s+usage|size|how\s+(?:big|large|much\s+space))\s+(?:of\s+|for\s+|in\s+)?([~/][\w/._~-]+)",
         raw, re.I
@@ -113,11 +101,9 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
         return _mk("SHELL_EXEC", {"cmd": _du_cmd}, 0.95, matched_by="shell.disk_usage",
                    entities={"cmd": _du_cmd})
 
-    # Habit status
     if re.match(r"^(?:show\s+)?habits?(?:\s+status)?$",
                 low) or re.match(r"^(?:my\s+)?habits?$", low):
         return _mk("HABIT_STATUS", {}, 0.95, matched_by="habits.status")
-    # "what habits have you detected" → grounded HABIT_STATUS, not CHAT.
     if re.search(r"\bhabits?\b", low) and re.search(
         r"\b(detect(?:ed)?|notic(?:e|ed)|spot(?:ted)?|observed|"
         r"have you (?:found|seen|got|detected|noticed)|do you have|"
@@ -126,9 +112,7 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     ):
         return _mk("HABIT_STATUS", {}, 0.95, matched_by="habits.detected_query")
 
-    # Power (shutdown/restart/reboot) only as a real command in an imperative frame, never a how-to or state question.
     _power_cmd = (
-        # The verb alone or with a word of time or courtesy; with an object it is that object's command.
         re.match(r"^\s*(?:please\s+|can\s+you\s+|could\s+you\s+|pls\s+)?"
                  r"(?:shut\s*down|power\s*off|poweroff|restart|reboot)"
                  r"(?:\s+(?:now|please|pls|it|immediately|right\s+now))*\s*[.!]?\s*$", low)
@@ -140,37 +124,30 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     if _power_cmd and not _power_question:
         return _mk("OPEN_POWER_SETTINGS", {}, 0.95, matched_by="system.power")
 
-    # System settings (bare)
     if low.strip() in ("system settings", "settings", "preferences"):
         return _mk("OPEN_SYSTEM_SETTINGS", {}, 0.98,
                    matched_by="system.settings")
 
-    # Skip (bare) → NEXT_MEDIA
     if low.strip() in ("skip", "skip it", "next"):
         return _mk("NEXT_MEDIA", {}, 0.88, matched_by="media.next_legacy")
 
-    # Self test
     if re.search(r"\bself[\s_-]*test\b",
                  low) or low.strip() in ("run self test", "self test"):
         return _mk("SELF_TEST", {}, 0.95, matched_by="self.self_test")
 
-    # Self analyze (space separated)
     if low.strip() in ("self analyze", "self analyse", "self-analyze", "self-analyse"):
         return _mk("SELF_ANALYZE", {}, 0.95, matched_by="self.analyze")
 
-    # Google X → web search
     if re.match(r"^google\s+(.+)$", raw, re.I):
         query = re.match(r"^google\s+(.+)$", raw, re.I).group(1).strip()
         return _mk("OPEN_BROWSER", {"query": query}, 0.95, matched_by="web.search",
                    entities={"query": query})
 
-    # Look up X → web search (but NOT "look in memory")
     if re.match(r"^look\s+up\s+(.+)$", raw, re.I):
         query = re.match(r"^look\s+up\s+(.+)$", raw, re.I).group(1).strip()
         return _mk("OPEN_BROWSER", {"query": query}, 0.93, matched_by="web.search",
                    entities={"query": query})
 
-    # Find X → web search (generic, after memory patterns already checked)
     _find_m = re.match(
         r"^find\s+(?:me\s+)?(?:a\s+|the\s+)?(.{10,})$",
         raw,
@@ -181,13 +158,11 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
             return _mk("OPEN_BROWSER", {"query": query}, 0.90, matched_by="web.search",
                        entities={"query": query})
 
-    # Installed plugins / plugin status
     if re.search(r"\binstalled\s+plugins\b",
                  low) or low.strip() == "plugin status":
         return _mk("PLUGIN_LIST", {"scope": "installed"},
                    0.95, matched_by="plugin.list_installed")
 
-    # Bare unix commands: whoami, uptime, hostname, etc.
     _BARE_UNIX = {
         "whoami",
         "uptime",
@@ -201,7 +176,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
         return _mk("SHELL_EXEC", {"cmd": raw.strip()}, 0.92, matched_by="shell.safeish_builtin",
                    entities={"cmd": raw.strip()})
 
-    # Disk usage (bare, no path)
     if low.strip() in ("disk usage", "disk space", "storage space"):
         return _mk("SHELL_EXEC", {"cmd": "df -h"}, 0.95, matched_by="shell.disk_usage",
                    entities={"cmd": "df -h"})

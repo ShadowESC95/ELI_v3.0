@@ -22,7 +22,6 @@ def resolve_embedder_path() -> str:
     env_embed = os.getenv('ELI_EMBED_MODEL_PATH', '').strip()
     if env_embed:
         return str(Path(env_embed).expanduser().resolve())
-    # The one chosen at setup (eli.core.model_download records its file), while it is there.
     try:
         from eli.core.runtime_settings import load_settings
         chosen = str((load_settings() or {}).get('embedder_model_path') or '').strip()
@@ -31,10 +30,8 @@ def resolve_embedder_path() -> str:
         log.debug('[VECTOR_STORE] settings unread for the embedder', exc_info=True)
     if chosen and Path(chosen).expanduser().is_file():
         return str(Path(chosen).expanduser().resolve())
-    # First where the download puts it (eli.core.model_download: models_dir()/embeddings).
     own = models_dir().joinpath(*_EMBEDDER_REL[1:])
     candidates = [own, _project_root().joinpath(*_EMBEDDER_REL)]
-    # A frozen build (PyInstaller/AppImage) may carry one in the bundle when the data folder has none.
     _meipass = getattr(sys, '_MEIPASS', '')
     if _meipass:
         candidates.append(Path(_meipass).joinpath(*_EMBEDDER_REL))
@@ -73,15 +70,10 @@ except ImportError:
     FAISS_AVAILABLE = False
 
 SAVE_EVERY   = 50
-# Width when no embedder has said its own (nomic-embed-text-v1.5's); every index is made at the loaded embedder's width.
 EMBED_DIM    = 768
-# Task prefixes by GGUF architecture, for a file the catalogue does not name (eli.core.model_download gives
-# each of its embedders its own, embedder_prompts); a model with no known pair gets none.
 _TASK_PREFIXES = {"nomic-bert": ("search_query: ", "search_document: "),
                   "nomic-bert-moe": ("search_query: ", "search_document: ")}
-# Share of RAM the semantic index may take, vectors and metadata together; the entry cap is what fits in it.
 INDEX_RAM_SHARE = 0.01
-# A prune goes this far under the cap, so the next one is this many adds away.
 PRUNE_HEADROOM = 0.10
 def entry_cap(meta: Optional[List[Dict[str, Any]]] = None, dim: int = EMBED_DIM) -> int:
     """How many entries the index may hold on this machine: INDEX_RAM_SHARE of its RAM over what
@@ -95,7 +87,7 @@ def entry_cap(meta: Optional[List[Dict[str, Any]]] = None, dim: int = EMBED_DIM)
     if total_gib <= 0:
         return 0
     texts = [len(str(e.get("text") or "").encode("utf-8")) for e in (meta or [])[-1000:]]
-    per_entry = int(dim) * 4 + (sum(texts) / len(texts) if texts else 0.0)      # float32 vectors
+    per_entry = int(dim) * 4 + (sum(texts) / len(texts) if texts else 0.0)
     return max(1, int(total_gib * (1 << 30) * INDEX_RAM_SHARE / per_entry))
 
 _store: Optional["VectorStore"] = None
@@ -112,7 +104,6 @@ def reset_vector_store(discard: bool = False) -> None:
     if old is not None:
         if discard:
             old._discarded = True
-        # Closed, so a running rebuild stops and its embedder is freed; dropped, its final flush restored the wiped index.
         try:
             old.close()
         except Exception:  # noqa: BLE001 - the instance is dropped whatever its embedder does
@@ -141,7 +132,7 @@ def embedder_placement(Llama) -> Dict[str, Any]:
     if not cards:
         return embedder_in_ram(Llama)
     best = max(cards, key=lambda d: d.free_mb)
-    return {"n_gpu_layers": -1, "main_gpu": best.index, "split_mode": 0}    # 0: LLAMA_SPLIT_MODE_NONE, one card
+    return {"n_gpu_layers": -1, "main_gpu": best.index, "split_mode": 0}
 
 
 def get_vector_store() -> Optional["VectorStore"]:
@@ -163,7 +154,6 @@ def get_vector_store() -> Optional["VectorStore"]:
 
 
 
-# Relative to each query's own best hit, never absolute (real and nonsense queries score alike); it only tightens the pool.
 SIM_RELATIVE_FLOOR = 0.94
 SIM_MIN_KEEP = 3
 
@@ -236,7 +226,6 @@ class VectorStore:
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        # Separate re-entrant lock for _embed, so add() -> _embed -> ... cannot self-deadlock.
         self._embed_lock = threading.RLock()
         self._embedder: Any = None
         self._closed = False
@@ -256,7 +245,6 @@ class VectorStore:
         self._load_tombstones()
         self._init_embedder()
         self._check_embedder_identity()
-        # Saves are batched, so an unclean exit can leave the newest memories out: the catch-up embeds what is missing.
         if self._embedder is not None:
             threading.Thread(target=self._auto_rebuild, daemon=True, name="eli-vs-rebuild").start()
 
@@ -315,7 +303,6 @@ class VectorStore:
             self._index.add(vec)
             self._meta.append({"text": text, **meta})
             if getattr(self, "_rebuilding", 0):
-                # a rebuild is under way off to the side: this add goes into the index it swaps in
                 self._added_during.append((vec, {"text": text, **meta}))
             self._adds_since_save += 1
             cap = self._cap()
@@ -351,13 +338,11 @@ class VectorStore:
         with self._lock:
             if self._index.ntotal == 0:
                 return []
-            # over-fetch by the share of the index that is other users', so filtering keeps top_k
             mine = sum(1 for e in self._meta if str(e.get("user_id") or "") == who)
             if not mine:
                 return []
             k = min(self._index.ntotal, max(top_k, -(-top_k * len(self._meta) // mine)))
             distances, indices = self._index.search(vec, k)
-            # Entries read under the search's lock, so a prune or rebuild cannot pair a vector with another entry's text.
             matched = [(dist, dict(self._meta[idx])) for dist, idx in zip(distances[0], indices[0])
                        if 0 <= idx < len(self._meta)]
         results = []
@@ -471,7 +456,6 @@ class VectorStore:
             _model_path = resolve_embedder_path()
             if not _model_path or not os.path.exists(_model_path):
                 raise FileNotFoundError('Embed model not found: ' + str(_model_path))
-            # the embedder's own trained context and the CPU rule the main model uses
             try:
                 from eli.core.gguf_sizes import model_facts
                 _embed_ctx = int(getattr(model_facts(_model_path), "trained_ctx", 0) or 0)
@@ -483,7 +467,7 @@ class VectorStore:
             except Exception:
                 _embed_threads = max(1, (os.cpu_count() or 1) - 1)
             _common = dict(model_path=_model_path, embedding=True,
-                           n_ctx=_embed_ctx,        # 0: llama.cpp uses the model's trained context
+                           n_ctx=_embed_ctx,
                            verbose=False, n_threads=_embed_threads)
             _where = embedder_placement(Llama)
             try:
@@ -507,11 +491,9 @@ class VectorStore:
                 def _get_llm(self): return self._llm
                 def get_llm(self): return self._llm
                 def embed(self, text, role="query"):
-                    # A stored passage as a document, a question as a query; a text that names its task keeps it.
                     pfx = '' if text.startswith(tuple(p for p in _prefixes if p) + (
                         'search_query:', 'search_document:', 'classification:', 'clustering:')) \
                         else _prefixes[1 if role == "document" else 0]
-                    # llama.cpp prints an "embeddings required ... overriding" line from C on every embedding; silence only this call.
                     from eli.utils.native_io import quiet_native_stderr
                     with quiet_native_stderr():
                         r = self._llm.create_embedding(pfx + text)
@@ -565,7 +547,7 @@ class VectorStore:
             return
         with self._lock:
             have = {_entry_id(m) for m in self._meta}
-        if not self._needs_rebuild and None not in have:   # entries from before ids were kept: rebuild
+        if not self._needs_rebuild and None not in have:
             missing = [e for e in entries if e["memory_id"] not in have]
             for e in missing:
                 self.add(e["text"], {k: v for k, v in e.items() if k != "text"})
@@ -604,12 +586,12 @@ class VectorStore:
             return None
         from eli.kernel.request_context import in_user_turn
         with hold_llama_lock(foreground=in_user_turn()), self._embed_lock:
-            if self._embedder is None:        # closed while this call waited
+            if self._embedder is None:
                 return None
             try:
                 try:
                     return self._embedder.embed(text, role=role)
-                except TypeError:          # an embedder that takes no role
+                except TypeError:
                     return self._embedder.embed(text)
             except Exception as e:
                 log.debug(f"[VECTOR_STORE] embed failed: {e}")
@@ -646,7 +628,6 @@ class VectorStore:
                 self._index = faiss.read_index(self._index_path)
                 self._meta, _migrated = _load_meta(self._meta_path)
                 if _migrated:
-                    # Rewrite as JSON immediately and retire the legacy pickle.
                     try:
                         _dump_meta(self._meta_path, self._meta)
                     except Exception as _mig_e:
@@ -654,13 +635,11 @@ class VectorStore:
                 loaded = self._index.ntotal
                 log.debug(f"[VECTOR_STORE] Loaded {loaded} vectors")
                 if loaded != len(self._meta):
-                    # Position i of the index is the text of meta[i]; out of step, hits carry another memory's text.
                     log.warning("[VECTOR_STORE] the saved index (%d) and its metadata (%d) differ: rebuilt "
                                 "from the memory database", loaded, len(self._meta))
                     self._index, self._meta = self._new_index(), []
                     self._needs_rebuild = True
                 elif loaded == 0:
-                    # Saved index is empty — schedule a background rebuild after embedder init
                     self._needs_rebuild = True
                 return
             except Exception as e:
@@ -723,7 +702,7 @@ class VectorStore:
             keep = live[-target:]
             if not self._keep_positions(keep):
                 return False
-            self._adds_since_save = SAVE_EVERY       # the next add saves the smaller index
+            self._adds_since_save = SAVE_EVERY
         log.debug("[VECTOR_STORE] pruned %d entries to %d (cap %d)", total, len(keep), cap)
         return True
 
@@ -732,7 +711,7 @@ class VectorStore:
         index with its own metadata row, nothing embedded again. Call with the store lock held."""
         total = len(self._meta)
         try:
-            if keep and keep[-1] - keep[0] + 1 == len(keep):      # one run: copy only it
+            if keep and keep[-1] - keep[0] + 1 == len(keep):
                 vectors = self._index.reconstruct_n(keep[0], len(keep))
             else:
                 vectors = self._index.reconstruct_n(0, total)[keep] if keep else None
@@ -782,7 +761,6 @@ class VectorStore:
         next start loaded 2 vectors. Returns whether the new index was swapped in."""
         cap = entry_cap(texts_and_meta, getattr(self, "_dim", EMBED_DIM))
         if cap and len(texts_and_meta) > cap:
-            # the newest that fit, as a prune keeps them
             texts_and_meta = list(texts_and_meta)[-cap:]
         new_index = self._new_index()
         new_meta: List[Dict[str, Any]] = []
@@ -803,7 +781,6 @@ class VectorStore:
                           "the index on disk is kept")
                 return False
             with self._lock:
-                # what was added while this was built goes in too (the startup rebuild runs while the first turns store memories)
                 built = {_as_int(_entry_id(e)) for e in new_meta}
                 for vec, entry in getattr(self, "_added_during", []):
                     if _entry_id(entry) is None or _as_int(_entry_id(entry)) not in built:
@@ -853,7 +830,6 @@ def _get_index_paths(create: bool = True) -> tuple:
     try:
         vdir.mkdir(parents=True, exist_ok=True)
     except OSError:
-        # Unwritable target: fall back to the user data dir rather than let VectorStore.__init__ raise.
         from eli.core.paths import artifacts_dir
         vdir = artifacts_dir() / "vectors"
         vdir.mkdir(parents=True, exist_ok=True)
@@ -923,7 +899,7 @@ def _dump_meta(meta_path: str, meta) -> None:
     tmp = meta_path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         _json.dump(meta, f, ensure_ascii=False, default=str)
-    os.replace(tmp, meta_path)      # never a truncated file: written whole, then moved into place
+    os.replace(tmp, meta_path)
     legacy = _legacy_meta_path(meta_path)
     try:
         if os.path.exists(legacy):

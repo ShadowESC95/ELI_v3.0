@@ -11,10 +11,6 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 def _make_memory(tmp_path: Path):
     from eli.memory.memory import Memory
     return Memory(db_path=tmp_path / "test.sqlite3")
@@ -34,10 +30,6 @@ def _make_vector_store_mock(ntotal: int = 5, search_results=None):
     mock_vs.search.return_value = search_results
     return mock_vs
 
-
-# ---------------------------------------------------------------------------
-# SQL identifier hardening
-# ---------------------------------------------------------------------------
 
 class TestSQLIdentifierValidation:
 
@@ -73,10 +65,6 @@ class TestSQLIdentifierValidation:
             _validate_identifier("")
 
 
-# ---------------------------------------------------------------------------
-# FAISS-primary retrieval path
-# ---------------------------------------------------------------------------
-
 class TestFAISSPrimaryRetrieval:
 
     def test_vector_store_search_called_when_index_populated(self, tmp_path):
@@ -93,7 +81,6 @@ class TestFAISSPrimaryRetrieval:
             ],
         )
 
-        # Vector hits must belong to live memory rows (see the deleted/telemetry test below).
         conn = mem._get_connection()
         for i, word in enumerate(("alpha", "beta", "gamma", "delta", "epsilon"), 1):
             conn.execute("INSERT INTO memories (id, text, tags, timestamp) VALUES (?, ?, ?, ?)",
@@ -134,7 +121,6 @@ class TestFAISSPrimaryRetrieval:
         """If FAISS returns < limit//2 results, keyword search also runs."""
         mem = _make_memory(tmp_path)
 
-        # Only 1 result from a populated index — triggers supplement (limit=10 → threshold=5)
         mock_vs = _make_vector_store_mock(
             ntotal=10,
             search_results=[
@@ -142,7 +128,6 @@ class TestFAISSPrimaryRetrieval:
             ],
         )
 
-        # Insert a keyword-matching row so FTS5 has something to find
         conn = mem._get_connection()
         conn.execute(
             "INSERT INTO memories (text, tags, timestamp) VALUES (?, ?, ?)",
@@ -153,8 +138,6 @@ class TestFAISSPrimaryRetrieval:
         with patch("eli.memory.vector_store.get_vector_store", return_value=mock_vs):
             results = mem.recall_memory("keyword match result", limit=10)
 
-        # With 1 vector result and limit=10, threshold = max(1, 10//2) = 5
-        # FTS5 must supplement → we should see the keyword-inserted row
         texts = [r.get("text", "") for r in results]
         assert any("keyword" in t or "vector" in t for t in texts)
 
@@ -166,6 +149,5 @@ class TestFAISSPrimaryRetrieval:
         with patch("eli.memory.vector_store.get_vector_store", return_value=mock_vs):
             results = mem.recall_memory("some query", limit=5)
 
-        # Critical invariant: search() must never be called on an empty index
         mock_vs.search.assert_not_called()
         assert isinstance(results, list)

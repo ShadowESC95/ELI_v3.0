@@ -53,8 +53,6 @@ def _establish(cur, times=5, value="User is a physicist"):
         _insert_user_pattern(cur, "identity.role", value, ts_value=start + i * 86400, provenance="user_explicit")
 
 
-# ── the migration ────────────────────────────────────────────────────────────
-
 def test_the_columns_weighing_needs_exist(cur):
     cols = {r[1] for r in cur.execute("PRAGMA table_info(user_patterns)")}
     assert {"corroboration", "provenance"} <= cols
@@ -70,8 +68,6 @@ def test_reaffirmation_corroborates(cur):
     _establish(cur, times=5)
     assert _role(cur) == [("User is a physicist", 5)]
 
-
-# ── standing its ground ──────────────────────────────────────────────────────
 
 def test_a_passing_mention_cannot_overwrite_an_established_fact(cur):
     _establish(cur)
@@ -105,12 +101,10 @@ def test_reaffirmation_upgrades_provenance_but_never_downgrades_it(cur):
                          provenance="user_passing")
     assert _prov(cur) == "user_passing"
 
-    # Higher-weight reaffirmation of the SAME fact must upgrade provenance.
     _insert_user_pattern(cur, "interest.topic", "quantum computing",
                          provenance="user_explicit")
     assert _prov(cur) == "user_explicit"
 
-    # Lower-weight reaffirmation must NOT downgrade it back.
     _insert_user_pattern(cur, "interest.topic", "quantum computing",
                          provenance="inferred")
     assert _prov(cur) == "user_explicit", "a weaker reaffirmation downgraded provenance"
@@ -125,8 +119,6 @@ def test_a_refused_claim_does_not_leave_both_values(cur):
                          provenance="user_passing")
     assert len(_role(cur)) == 1
 
-
-# ── being movable ────────────────────────────────────────────────────────────
 
 def test_a_stale_belief_yields_to_a_fresh_correction(cur):
     old = time.time() - 400 * 86400
@@ -143,8 +135,6 @@ def test_the_first_value_is_simply_adopted(cur):
     assert _insert_user_pattern(cur, "identity.role", "User is a physicist",
                                 provenance="user_explicit") is True
 
-
-# ── the record ───────────────────────────────────────────────────────────────
 
 def test_a_supersession_is_recorded_with_its_reasoning(cur):
     """`_supersede_single_valued` DELETES the row it replaces, deliberately —
@@ -171,8 +161,6 @@ def test_holding_records_nothing(cur):
                          provenance="user_passing")
     assert SS.revisions_for(cur, "identity.role") == []
 
-
-# ── ELI's own stances ────────────────────────────────────────────────────────
 
 def test_a_stance_survives_the_session_that_formed_it(cur):
     """ELI argued one position for four hours in a live transcript, then had no
@@ -217,8 +205,6 @@ def test_topics_are_matched_case_and_space_insensitively(cur):
 def test_an_unheld_topic_returns_nothing(cur):
     assert SS.get_stance(cur, "nothing was ever said about this") is None
 
-
-# ── where a fact came from, and when it was said ─────────────────────────────
 
 def _style(cur):
     return [r[0] for r in cur.execute(
@@ -289,7 +275,6 @@ def test_the_boot_backfill_reads_each_turn_once(tmp_path):
                 "('s', '', 'user', 'I am a student', ?)", (old,))
     con.commit()
     assert backfill_user_patterns(db_path=db)["scanned"] == 1
-    # the user has since said otherwise
     cur = con.cursor()
     _insert_user_pattern(cur, "identity.role", "User is an engineer.", provenance="user_explicit")
     con.commit()
@@ -298,8 +283,6 @@ def test_the_boot_backfill_reads_each_turn_once(tmp_path):
                                       "WHERE pattern_type='identity.role'")] == ["User is an engineer."]
     con.close()
 
-
-# ── a verdict is voiced, never applied silently ──────────────────────────────
 
 @pytest.fixture()
 def turn(tmp_path, monkeypatch):
@@ -381,7 +364,6 @@ def test_a_verdict_kept_in_the_same_database_never_waits_behind_the_profiles_own
     con.commit()
     token = rc.turn_facts_var.set({})
     try:
-        # an earlier fact of the same message is written and not yet committed: the profile holds the lock
         _insert_user_pattern(cur, "interest.topic", "tide tables", provenance="user_passing")
         started = time.monotonic()
         assert _insert_user_pattern(cur, "identity.role", "User is a chef", provenance="user_passing") is False

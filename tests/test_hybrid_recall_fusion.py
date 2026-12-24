@@ -29,8 +29,6 @@ def _c(text, **kw):
     return dict(text=text, **kw)
 
 
-# ── rank fusion ───────────────────────────────────────────────────────────────
-
 def test_agreement_between_channels_outranks_either_alone():
     """The property a hybrid retriever exists for."""
     fused = fuse_ranked_lists({
@@ -47,7 +45,6 @@ def test_fusion_ignores_incomparable_scores():
         "vector":  [_c("a", score=0.559), _c("b", score=0.558)],
         "keyword": [_c("b", score=-8.2), _c("a", score=-9.9)],
     })
-    # Both appear in both lists at ranks (0,1) and (1,0) — RRF ties them.
     assert {r["text"] for r in fused} == {"a", "b"}
     assert abs(fused[0]["rrf_score"] - fused[1]["rrf_score"]) < 1e-9
 
@@ -77,8 +74,6 @@ def test_empty_and_malformed_input_is_survivable():
     assert fuse_ranked_lists({}) == []
     assert fuse_ranked_lists({"a": [None, 3, {"text": ""}]}) == []
 
-
-# ── the reranker's use of it ──────────────────────────────────────────────────
 
 def test_reranker_rewards_multi_channel_agreement():
     both = _c("shared result", rrf_score=0.03, _channels=["keyword", "vector"])
@@ -112,8 +107,6 @@ def test_the_recall_fit_is_applied_on_its_own_scale(monkeypatch):
                                      "agreement": row["_agreement"]})
     assert row["recall_chance"] == round(want, 6)
 
-
-# ── the keyword query itself ──────────────────────────────────────────────────
 
 def test_fts_query_drops_stopwords():
     """Every token was OR'd, so "what did I say about fallout" matched any memory
@@ -153,8 +146,6 @@ def test_an_index_entry_whose_id_now_belongs_to_another_memory_is_not_recalled(t
     vector = [h["text"] for h in mem.search_memory("does the shed roof leak", limit=5) if "vector" in h.get("_channels", ())]
     assert vector == []
 
-
-# ── one ranking: relevance first, priors among the equally relevant ─────────────────────────────
 
 def _quiet_memory(tmp_path, monkeypatch):
     from eli.memory.memory import Memory
@@ -240,7 +231,7 @@ def test_a_memory_whose_fact_was_superseded_comes_after_the_one_that_replaced_it
     old = mem.store_memory("I live in Fenwick Bay near the harbour", source="conversation")["id"]
     new = mem.store_memory("we moved, I live in Ashby Green now", source="conversation")["id"]
     for _ in range(3):
-        mem.record_recall_outcome([old], helped=True)        # the old one was used more
+        mem.record_recall_outcome([old], helped=True)
     got = [h["id"] for h in mem.recall_memory("where do I live", limit=3)]
     assert got.index(new) < got.index(old), got
     old_hit = next(h for h in mem.recall_memory("where do I live", limit=3) if h["id"] == old)

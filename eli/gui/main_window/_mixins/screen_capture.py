@@ -24,7 +24,6 @@ class ScreenCaptureMixin:
             except Exception as exc:
                 self._sc_capture_sig.emit(f"ERROR:{exc}")
 
-        # Connect once
         try:
             self._sc_capture_sig.disconnect()
         except Exception:
@@ -48,7 +47,6 @@ class ScreenCaptureMixin:
         else:
             self._sc_preview.setText(f"Screenshot saved: {path}")
         self._sc_ocr_btn.setEnabled(True)
-        # A screenshot alone is enough for vision analysis (no OCR needed first).
         self._sc_analyse_btn.setEnabled(True)
         if hasattr(self, "_sc_deep_btn"):
             self._sc_deep_btn.setEnabled(True)
@@ -65,7 +63,6 @@ class ScreenCaptureMixin:
             import subprocess, shutil
             text = ""
 
-            # ── 1. tesseract CLI: fast, no Python binding needed ──
             tess = shutil.which("tesseract")
             if tess:
                 try:
@@ -79,13 +76,11 @@ class ScreenCaptureMixin:
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
 
-            # ── 2. pytesseract binding (also calls the tesseract binary) ──
             if not text:
                 try:
                     import pytesseract
                     from PIL import Image
                     img = Image.open(path)
-                    # Downscale for speed if > 2 MP
                     w, h = img.size
                     if w * h > 2_000_000:
                         scale = (2_000_000 / (w * h)) ** 0.5
@@ -94,7 +89,6 @@ class ScreenCaptureMixin:
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
 
-            # ── 3. Not installed ──
             if not text:
                 text = (
                     "⚠️  No OCR engine found.\n\n"
@@ -157,12 +151,10 @@ class ScreenCaptureMixin:
                     }) or {}
                     resp = str(res.get("content") or res.get("response") or "").strip()
                     if res.get("ok") is False:
-                        # the analysis's own reason (no vision model, no projector...), not a stock line
                         resp = f"❌ {str(res.get('error') or resp or 'the image analysis failed').strip()}"
                     elif not resp:
                         resp = "I captured the screen but couldn't produce a description."
                 else:
-                    # No screenshot — analyse the pasted/typed text with the text model.
                     prompt = (
                         "You are ELI, a helpful AI assistant. The following text was extracted "
                         "from the user's screen. Analyse it and give a helpful summary, "

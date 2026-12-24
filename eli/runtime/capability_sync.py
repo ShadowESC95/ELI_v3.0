@@ -18,8 +18,6 @@ from typing import Any, Dict, List, Optional, Set
 log = logging.getLogger(__name__)
 
 
-# Data structures
-
 class SyncDelta:
     """What changed since the last sync."""
 
@@ -46,8 +44,6 @@ class SyncDelta:
         return "; ".join(parts) if parts else "no capability changes"
 
 
-# AST-based executor introspection (zero imports, no side-effects)
-
 def _ast_extract_dispatch_actions(source: str) -> Set[str]:
     """
     Parse Python source and extract all string literals compared to `a`
@@ -64,7 +60,6 @@ def _ast_extract_dispatch_actions(source: str) -> Set[str]:
     _ACTION_NAME_IDS = {"a", "action_name", "action_text"}
 
     for node in ast.walk(tree):
-        # Pattern: if a == "ACTION"
         if isinstance(node, ast.Compare):
             if (isinstance(node.left, ast.Name) and node.left.id in _ACTION_NAME_IDS
                     and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq)
@@ -73,7 +68,6 @@ def _ast_extract_dispatch_actions(source: str) -> Set[str]:
                 if isinstance(comp, ast.Constant) and isinstance(comp.value, str):
                     actions.add(comp.value.upper())
 
-        # Pattern: if a in ("X", "Y", ...)  or  if a in {"X", "Y", ...}
         if isinstance(node, ast.Compare):
             if (isinstance(node.left, ast.Name) and node.left.id in _ACTION_NAME_IDS
                     and len(node.ops) == 1 and isinstance(node.ops[0], ast.In)
@@ -86,7 +80,6 @@ def _ast_extract_dispatch_actions(source: str) -> Set[str]:
                     if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
                         actions.add(elt.value.upper())
 
-        # Pattern: if ctx["action"] == "ACTION"
         if isinstance(node, ast.Compare):
             if not (len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq) and len(node.comparators) == 1):
                 continue
@@ -99,7 +92,6 @@ def _ast_extract_dispatch_actions(source: str) -> Set[str]:
 
             if isinstance(left, ast.Subscript):
                 key = None
-                # py3.9+: Subscript.slice is expr; older ast.Index wrapper may appear.
                 if isinstance(left.slice, ast.Constant):
                     key = left.slice.value
                 elif hasattr(ast, "Index") and isinstance(left.slice, ast.Index):  # pragma: no cover
@@ -108,7 +100,6 @@ def _ast_extract_dispatch_actions(source: str) -> Set[str]:
                 if key == "action":
                     actions.add(comp.value.upper())
 
-    # Pattern: return {"action": "ACTION", ...} in middleware paths
     for node in ast.walk(tree):
         if not isinstance(node, ast.Dict):
             continue
@@ -121,7 +112,6 @@ def _ast_extract_dispatch_actions(source: str) -> Set[str]:
             ):
                 actions.add(v.value.upper())
 
-    # Literals the `{"action": ...}` heuristic catches that are not dispatchable actions.
     return actions - {"TEMPLATE", "SEQUENCE_STEP"}
 
 
@@ -194,10 +184,8 @@ def _extract_router_intents(router_source: str) -> Set[str]:
     _mk("ACTION", ...) calls and {"action": "ACTION", ...} dicts.
     """
     intents: Set[str] = set()
-    # _mk("ACTION_NAME", ...) and helper mk wrappers such as _eli_lrf_mk(...)
     for m in re.finditer(r'(?:^|[^A-Za-z0-9_])[A-Za-z0-9_]*_mk\(\s*"([A-Z_]+)"', router_source):
         intents.add(m.group(1))
-    # {"action": "ACTION_NAME", ...}  (legacy compat returns)
     for m in re.finditer(r'"action"\s*:\s*"([A-Z_]+)"', router_source):
         intents.add(m.group(1))
     return intents
@@ -215,7 +203,6 @@ def _read_plugin_actions(repo_root: Path) -> Dict[str, List[str]]:
         return result
     try:
         data = json.loads(idx.read_text(encoding="utf-8"))
-        # Format 1: {"plugins": [{id, actions}, ...]}
         if isinstance(data, dict) and "plugins" in data:
             for plugin in data["plugins"]:
                 if not isinstance(plugin, dict):
@@ -224,7 +211,6 @@ def _read_plugin_actions(repo_root: Path) -> Dict[str, List[str]]:
                 acts = plugin.get("actions", [])
                 if isinstance(acts, list) and acts:
                     result[str(name)] = [a.upper() for a in acts if isinstance(a, str)]
-        # Format 2: flat {name: {actions: [...]}}
         elif isinstance(data, dict):
             for name, info in data.items():
                 if not isinstance(info, dict):
@@ -236,8 +222,6 @@ def _read_plugin_actions(repo_root: Path) -> Dict[str, List[str]]:
         log.warning("capability_sync: plugin registry read failed: %s", exc)
     return result
 
-
-# Main sync class
 
 class CapabilitySync:
     """
@@ -276,8 +260,6 @@ class CapabilitySync:
             log.debug("suppressed exception", exc_info=True)
         return self.repo_root
 
-    # Public
-
     def run(self) -> SyncDelta:
         """Full sync: discover → diff → write → return delta."""
         current = self.discover()
@@ -294,7 +276,6 @@ class CapabilitySync:
         """Return {ACTION_NAME: {source: ..., routable: bool, plugin: str|None}}."""
         caps: Dict[str, Dict[str, Any]] = {}
 
-        # 1. Executor: AST-parse for dispatch actions and SUPPORTED_ACTIONS; the canonical layout first.
         _exec_candidates = [
             self.repo_root / "eli" / "execution" / "executor_enhanced.py",
             self.repo_root / "eli" / "tools" / "automation" / "executor_enhanced.py",
@@ -318,7 +299,6 @@ class CapabilitySync:
                     "needs": sorted(needs.get(action, ())),
                 }
 
-        # 1b. Effectors register handlers with `_register("ACTION", fn)`, which the executor scan cannot see.
         if executor_path:
             _eff_acts = self._registered_here()
             _eff_dir = executor_path.parent / "effectors"
@@ -329,11 +309,9 @@ class CapabilitySync:
                         _es = _ep.read_text(encoding="utf-8", errors="replace")
                     except Exception:
                         continue
-                    # Direct `_register("ACTION", fn)` + dict-loop `{"ACTION": _h_fn, …}`.
                     _eff_acts |= set(re.findall(r'_register\(\s*["\']([A-Z_]+)["\']', _es))
                     if "_register(" in _es:
                         _eff_acts |= set(re.findall(r'["\']([A-Z_]{3,})["\']\s*:\s*_h_\w+', _es))
-            # A registered action is a supported one (effectors/registry.SupportedActions).
             for _act in sorted(_eff_acts or ()):
                 if _act in caps:
                     caps[_act]["in_dispatch"] = True
@@ -347,7 +325,6 @@ class CapabilitySync:
                         "plugin": None,
                     }
 
-        # 2. Router: regex-extract intent names; the canonical layout first.
         _router_candidates = [
             self.repo_root / "eli" / "execution" / "router_enhanced.py",
             self.repo_root / "eli" / "tools" / "automation" / "router_enhanced.py",
@@ -357,7 +334,6 @@ class CapabilitySync:
         router_path = next((p for p in _router_candidates if p.exists()), None)
         if router_path and router_path.exists():
             src = router_path.read_text(encoding="utf-8", errors="replace")
-            # Intents in eli/execution/routing/, recursively (the ordered stages live in routing/intents/).
             for _rp in sorted((router_path.parent / "routing").rglob("*.py")):
                 src += "\n" + _rp.read_text(encoding="utf-8", errors="replace")
             intents = _extract_router_intents(src)
@@ -374,7 +350,6 @@ class CapabilitySync:
                         "plugin": None,
                     }
 
-        # 3. Plugins
         plugin_map = _read_plugin_actions(self.repo_root)
         for plugin_name, actions in plugin_map.items():
             for action in actions:
@@ -418,13 +393,10 @@ class CapabilitySync:
         caps = self.discover()
         if include_internal:
             return sorted(caps.keys())
-        # "internal" = in dispatch but not in SUPPORTED_ACTIONS and not routable
         return sorted(
             k for k, v in caps.items()
             if v.get("in_supported_list") or v.get("routable") or v.get("plugin")
         )
-
-    # Diff
 
     def _diff(self, prev: Dict[str, Any], curr: Dict[str, Dict[str, Any]]) -> SyncDelta:
         delta = SyncDelta()
@@ -438,8 +410,6 @@ class CapabilitySync:
             if old_src != new_src:
                 delta.changed.append(key)
         return delta
-
-    # Persistence
 
     def _load_snapshot(self) -> Dict[str, Any]:
         if not self.snapshot_path.exists():
@@ -469,7 +439,6 @@ class CapabilitySync:
             ],
         }
         try:
-            # A new timestamp on identical capabilities is not a change: this file is tracked in git.
             if self._unchanged_but_for_timestamp(payload):
                 return
             self.inventory_path.write_text(

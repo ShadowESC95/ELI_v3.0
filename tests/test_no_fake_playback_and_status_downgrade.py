@@ -14,15 +14,13 @@ import subprocess
 import pytest
 
 from eli.execution import executor_enhanced as ex
-# play_specific and its helpers live in effectors/media.py (the executor re-exports them); patch there.
 from eli.execution.effectors import media as media_impl
 from eli.kernel.engine import _is_soft_informational_action
 
 
-# ── 1. Live-state actions must never be downgraded to CHAT ──────────────────
 def _manifest_actions() -> set[str]:
     from tests.claims import _helpers as H
-    return {str(c["action"]).upper() for c in H.capabilities()}        # the manifest this run generated
+    return {str(c["action"]).upper() for c in H.capabilities()}
 
 
 def test_now_playing_is_never_downgraded():
@@ -73,9 +71,6 @@ def test_the_controls_left_off_the_old_list_are_among_them():
     assert {"MAXIMISE_WINDOW", "FOCUS_APP", "SWITCH_WORKSPACE", "MINIMISE_ALL", "NEXT_WINDOW"} <= set(_catalogue_controls())
 
 
-# ── 2. YouTube playback must be verified before it is claimed ───────────────
-# `play_specific` does `import subprocess as _sp` inside the function, so the
-# alias is the real module object — patching subprocess.Popen is what it sees.
 class _FakeProc:
     """mpv stand-in. `rc=None` = still running; an int = exited with that code."""
 
@@ -86,8 +81,6 @@ class _FakeProc:
     def poll(self):
         return self._rc
 
-    # Patching subprocess.Popen globally means subprocess.run() picks this up too
-    # (via _resolve_media_target); support the context manager so it fails quietly.
     def __enter__(self):
         return self
 
@@ -106,13 +99,10 @@ def _yt_env(monkeypatch):
     monkeypatch.setattr(media_impl, "_set_now_playing", lambda *a, **k: None)
     monkeypatch.setattr(media_impl, "_mpv_ipc", lambda *a, **k: None)
     opened: list[str] = []
-    # _open_in_browser reports whether the browser really opened; the fake always succeeds.
     monkeypatch.setattr(media_impl, "_open_in_browser", lambda url: opened.append(url) or True)
-    # the one results-page reader, used by the mpv attempt and the browser fallback alike
     monkeypatch.setattr(yp, "yt_resolve_watch_url", lambda q: "https://youtu.be/stub")
     monkeypatch.setattr(yp, "yt_mix_url", lambda u: u)
-    monkeypatch.setenv("ELI_YT_VERIFY_SECONDS", "0.3")   # keep the test fast
-    # the Net toggle is on here: with it off mpv is not started at all (test_youtube_mpv_visible)
+    monkeypatch.setenv("ELI_YT_VERIFY_SECONDS", "0.3")
     from eli.core import netguard
     monkeypatch.setattr(netguard, "should_block_network", lambda: False)
     return opened
@@ -157,7 +147,6 @@ def test_confirmed_load_is_reported_as_playing(monkeypatch, _yt_env):
     demuxer opened the stream. That, not mere liveness, is what licenses "Playing".
     """
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: _FakeProc(rc=None))
-    # The mpv attempt (and its load check) lives in youtube_playback since the cross-OS media port.
     from eli.integrations.media import youtube_playback as yp
     monkeypatch.setattr(yp, "mpv_load_confirmed", lambda _sock: True)
 

@@ -50,7 +50,7 @@ def test_face_widget_renders_all_expressions(_app):
         f.set_expression(expr)
         f._tick(); f._tick()
         pm = QPixmap(120, 120)
-        f.render(pm)  # exercises paintEvent — must not raise
+        f.render(pm)
         assert not pm.isNull()
     assert f.current_expression() in _FACES
 

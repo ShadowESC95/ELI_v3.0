@@ -40,10 +40,6 @@ def test_play_pause_falls_back_to_toggle_when_status_unknown(monkeypatch):
     assert calls and calls[0][0] == "play-pause", calls
 
 
-# After "next", ELI names the track that is now playing, or none.
-#
-# Live: "next" -> "⏭ Next track — spotify (Orlo — Trouble)", the track it had just skipped:
-# the player had not switched yet when ELI read what was playing.
 class _Clock:
     def __init__(self):
         self.t = 0.0
@@ -93,8 +89,6 @@ def test_a_track_that_never_changed_is_not_named(player):
     assert r["ok"] and "Trouble" not in r["content"]
 
 
-# A bare "pause" goes to what is playing. A fixed list put Spotify first whenever it was open, so
-# "pause" paused an already-paused Spotify while a browser video played.
 @pytest.fixture
 def two_players(monkeypatch):
     from eli.execution.effectors import media
@@ -117,7 +111,6 @@ def two_players(monkeypatch):
     class _Listed:
         returncode, stdout, stderr = 0, "\n".join(status), ""
 
-    # playerctl is there, as far as anything in ELI can tell
     import shutil
     monkeypatch.setattr(shutil, "which", lambda tool: f"/usr/bin/{tool}")
     monkeypatch.setattr(media.subprocess, "run", lambda argv, **kw: _Listed() if "--list-all" in argv

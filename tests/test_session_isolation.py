@@ -40,12 +40,10 @@ def test_scoped_fetch_keeps_this_session(mem):
 
 
 def test_unscoped_fetch_is_the_documented_leak(mem):
-    # guards the regression: without a session_id the old conversation comes back
     turns = mem.get_recent_conversation(limit=20, user_id="alex")
     assert any(OLD in str(t.get("content", "")) for t in turns)
 
 
 def test_cross_session_recall_is_still_possible_when_asked(mem):
-    # deliberate cross-session lookups must keep working — only the DEFAULT is scoped
     turns = mem.get_recent_conversation(limit=20, user_id="alex", session_id="session_OLD")
     assert any(OLD in str(t.get("content", "")) for t in turns)

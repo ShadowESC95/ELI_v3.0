@@ -31,9 +31,8 @@ def _h_convert_document(a, args):
         import subprocess as _sp
         source = str(args.get("source") or "").strip()
         fmt = str(args.get("format") or "pdf").strip().lower()
-        # Normalise latex aliases
         if fmt in ("latex", "lualatex"):
-            fmt = "pdf"  # pandoc --pdf-engine=lualatex
+            fmt = "pdf"
             engine = "lualatex"
         else:
             engine = None
@@ -47,7 +46,6 @@ def _h_convert_document(a, args):
         out_path = src_path.with_suffix(f".{fmt if fmt != 'markdown' else 'md'}")
         from eli.runtime.undo import keep
         keep(out_path)
-        # Try pandoc first
         if shutil.which("pandoc"):
             cmd = ["pandoc", str(src_path), "-o", str(out_path)]
             if engine:
@@ -59,7 +57,6 @@ def _h_convert_document(a, args):
                         "output_path": str(out_path)}
             else:
                 err = result.stderr.strip()
-                # Fallback: libreoffice headless
                 if shutil.which("libreoffice"):
                     lo_cmd = ["libreoffice", "--headless", "--convert-to", fmt,
                               "--outdir", str(src_path.parent), str(src_path)]
@@ -70,7 +67,6 @@ def _h_convert_document(a, args):
                                 "output_path": str(out_path)}
                 return {"ok": False, "action": a, "error": f"pandoc failed: {err}",
                         "content": f"Conversion failed: {err}", "response": f"Conversion failed: {err}"}
-        # No pandoc — try libreoffice directly
         elif shutil.which("libreoffice"):
             lo_cmd = ["libreoffice", "--headless", "--convert-to", fmt,
                       "--outdir", str(src_path.parent), str(src_path)]
@@ -92,13 +88,11 @@ def _h_convert_document(a, args):
 def _h_list_dir(a, args):
     path = str((args or {}).get("path") or "~")
     try:
-        # One reader of "~/eli/...": eli.core.paths.resolve_user_repo_path.
         p = Path(resolve_user_repo_path(path)).resolve()
 
         if not p.exists():
             return {"ok": False, "action": a, "error": f"Path not found: {p}", "content": f"Path not found: {p}", "response": f"Path not found: {p}"}
         if not p.is_dir():
-            # A file handed to LIST_DIR is a mis-routed "read <file>": read it instead of failing.
             if p.is_file():
                 return _execute_impl("READ_FILE", {"path": str(p)})
             return {"ok": False, "action": a, "error": f"Not a directory: {p}", "content": f"Not a directory: {p}", "response": f"Not a directory: {p}"}
@@ -109,7 +103,6 @@ def _h_list_dir(a, args):
         ])
 
         content = f"Contents of {p} ({len(items)} items):\n" + "\n".join(items[:500])
-        # Kept open, so "the third one" lists that folder or reads that file.
         return {"ok": True, "action": a, "path": str(p), "content": content, "response": content,
                 "listed": [{"title": name, "ref": str(p / name.rstrip("/"))} for name in items[:50]],
                 "follow_up": {"action": "LIST_DIR", "arg": "path", "field": "ref"}}
@@ -128,11 +121,9 @@ def _h_create_file(a, args):
     if not path:
         msg = "Specify a file path to create (e.g. /tmp/note.txt)."
         return {"ok": False, "action": a, "error": "missing path", "content": msg, "response": msg}
-    # What ELI wrote is saved verbatim; the substitutions below are for a file described in words.
     _verbatim = bool(args.get("verbatim"))
     if not _verbatim:
         content = _content_from_line_spec(content)
-    # Light, safe substitution so "containing today's date / your version" resolves.
     _today = _dt_cf.date.today().isoformat()
     _ver = ""
     try:
@@ -159,7 +150,6 @@ def _h_create_file(a, args):
         p = p.resolve()
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    # Allowed under home / project / ELI_ALLOW_ROOTS or the temp dir; elsewhere only with Full Control.
     _allowed = False
     try:
         from eli.runtime.security import SecurityManager as _SM_cf
@@ -176,7 +166,6 @@ def _h_create_file(a, args):
         msg = (f"Refused: {p} is outside allowed roots (home, project, or temp). "
                "Enable ELI Full Control to override.")
         return {"ok": False, "action": a, "error": "path_not_allowed", "content": msg, "response": msg}
-    # An existing file is left as it is unless "overwrite" was asked for outright.
     if p.exists() and not bool(args.get("overwrite") or args.get("replace")):
         _what = "a folder" if p.is_dir() else f"a file ({p.stat().st_size:,} bytes)"
         msg = f"Did not create {p}: {_what} is already there, and I left it as it is."
@@ -204,14 +193,12 @@ def _h_create_folder(a, args):
     raw = (args.get("name") or args.get("path") or "").strip()
     if not raw:
         return {"ok": False, "error": "Missing folder name"}
-    # If raw contains a full path, extract it; otherwise treat as name under ~
     path_match = _re.search(r"(/(?:home|tmp|var|opt|srv)[^ ]+)", raw)
     if path_match:
         path = str(resolve_user_repo_path(path_match.group(1)))
     elif raw.startswith("~") or raw.startswith("/"):
         path = str(resolve_user_repo_path(raw))
     else:
-        # Strip any trailing natural language after the folder name
         clean = _re.split(r"\s+(?:not|inside|in|at|under)\s", raw)[0].strip()
         path = str(resolve_user_repo_path(f"~/{clean}"))
     try:
@@ -233,15 +220,12 @@ def _h_summarize_file(a, args):
     if not _os2.path.exists(expanded):
         return {"ok": False, "action": a, "error": f"Path not found: {expanded}",
                 "content": f"Path not found: {expanded}", "response": f"Path not found: {expanded}"}
-    # Images are binary: describe them through OCR-based image analysis.
     if expanded.lower().endswith(
             (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tiff", ".tif")):
         return _execute_impl("ANALYZE_IMAGE", {"path": expanded})
-    # A folder is read, not described from its names (eli.runtime.folder_analysis), with a summary citing the files read.
     if _os2.path.isdir(expanded):
         return _execute_impl("ANALYZE_PDF_FOLDER", {"folder": expanded, "recursive": True,
                                                     "instruction": _sf_instruction})
-    # Anchor the current file, so a later "prove you read it" audits this file.
     try:
         from eli.runtime import code_examiner as _ce_sf
         _ce_sf.set_last_file(str(expanded))
@@ -255,7 +239,6 @@ def _h_summarize_file(a, args):
                         "content": _sf_doc.get("content"), "response": _sf_doc.get("response")}
             _sf_raw = _sf_doc.get("content", "")
         else:
-            # Read the whole file: the summariser map-reduces to the model's context.
             with open(expanded, errors="replace") as _sf:
                 _sf_raw = _sf.read()
         _sf_summary = None

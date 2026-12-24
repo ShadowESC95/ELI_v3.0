@@ -12,7 +12,6 @@ class SelfImproveMixin:
     def _update_improvements_display(self, text: str):
         self.improvements_display.append(text)
 
-    # Approving or declining a fix candidate runs the same action as in chat.
     def _si_refresh_candidates(self):
         def worker():
             try:

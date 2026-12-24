@@ -53,8 +53,6 @@ def test_server_start_self_heal_upgrades_in_place_and_cannot_crash_the_start():
     block = src[i:j]
     assert "pip" in block and "install" in block and "websockets>=14.0" in block
     assert "importlib.reload" in block
-    # The self-heal's own failure (offline machine, read-only env, pip missing)
-    # must not take down the server-start attempt that follows it.
     assert "except Exception as _ws_fix_err" in block
 
 

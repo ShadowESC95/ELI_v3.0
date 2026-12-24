@@ -84,7 +84,6 @@ def server_programs() -> list:
     return programs
 
 
-# What this server is, in its /api answer and in the note it leaves of where it serves.
 PRODUCT = "eli_v3"
 
 
@@ -143,7 +142,6 @@ def probe_eli_server(port: Optional[int] = None) -> Dict[str, Any]:
 
     health = _http_json(f"http://127.0.0.1:{port}/health")
     api = _http_json(f"http://127.0.0.1:{port}/api")
-    # Only an ELI v3 server is this ELI; ELI v2 answers on the same port with the same health check.
     out["product"] = str((api or {}).get("product") or "")
     if out["product"] == PRODUCT:
         out["eli_running"] = True
@@ -202,7 +200,6 @@ def resolve_lan_ip() -> str:
     except Exception:
         pass
     try:
-        # Route-based: no packets sent; works on Windows/Linux/macOS.
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             s.connect(("8.8.8.8", 80))
@@ -237,11 +234,10 @@ def resolve_lan_ip() -> str:
         except Exception:
             pass
 
-    # Hypervisor/container virtual-bridge subnets, unreachable from a phone, never win over a real LAN IP.
     _VIRTUAL_BRIDGE_PREFIXES = (
-        "192.168.122.",  # libvirt/KVM default NAT bridge
-        "192.168.56.",   # VirtualBox host-only default
-        "192.168.99.",   # legacy docker-machine default
+        "192.168.122.",
+        "192.168.56.",
+        "192.168.99.",
     )
 
     def _score(ip: str) -> int:

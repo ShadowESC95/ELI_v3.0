@@ -20,8 +20,6 @@ def _scheduled(monkeypatch):
     return asked
 
 
-# ── self-upgrade ─────────────────────────────────────────────────────────
-
 def _patch_self_upgrader(monkeypatch, *, local="2.4.48", latest="v2.4.48"):
     class _FakeUpgrader:
         def _local_version(self):
@@ -70,8 +68,6 @@ def test_self_upgrade_never_raises_on_internal_failure(monkeypatch):
     assert sched._maybe_check_self_upgrade({}) == 0
 
 
-# ── LoRA ──────────────────────────────────────────────────────────────────
-
 def test_training_waits_for_examples_it_was_not_trained_on(monkeypatch, tmp_path):
     """"Ready" said only that the programs and the base model were there: it trained every week on the same examples."""
     asked, state = _scheduled(monkeypatch), {}
@@ -93,8 +89,6 @@ def test_where_the_examples_are_comes_from_the_trainers_own_plan():
     from eli.learning.lora_trainer_guard import build_training_plan
     assert build_training_plan("eli_phi")["resolved_paths"]["dataset_path"].endswith("eli_phi.trainable.jsonl")
 
-
-# ── gating ────────────────────────────────────────────────────────────────
 
 def test_scheduler_tick_only_triggers_self_maintenance_in_goal_driven_mode(monkeypatch, tmp_path):
     """The whole point: every other policy mode must behave exactly as before

@@ -23,7 +23,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 TEMPLATES = ROOT / "config" / "templates" / "db"
-# The code whose tables are made after the first run, and why; every other CREATE TABLE in eli/ is built by it.
 MADE_LATER = {
     "eli/bundles/shared_memory.py": "one store for each bundle, made when the bundle is installed",
     "eli/tools/image_engine/image_engine/memory.py": "the history of made pictures, made with the first one",
@@ -168,7 +167,7 @@ def main() -> int:
         _normalise_journal_mode(p)
         dest = out / p.name
         shutil.copy2(p, dest)
-        dest.chmod(0o644)  # copy2 preserves mode; a seed must never ship read-only
+        dest.chmod(0o644)
         copied += 1
         print(f"  [OK] {dest.name} ({dest.stat().st_size} bytes)")
 

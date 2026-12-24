@@ -15,7 +15,6 @@ def _import_gpu_pack_module():
         import eli_gpu_pack
         return eli_gpu_pack
     except ImportError:
-        # The normal case outside a packaged app: the module sits in packaging/pyinstaller.
         log.debug("eli_gpu_pack not on the import path; looking beside the app")
     candidates: list[Path] = []
     meipass = getattr(sys, "_MEIPASS", "")
@@ -50,7 +49,6 @@ def try_activate_gpu_pack(*, verify: bool = True) -> bool:
         if not (dest / "llama_cpp").is_dir():
             return False
         gp = _import_gpu_pack_module()
-        # activate_gpu_pack_runtime() trusts .gpu_pack_ok and live-probes the GPU only when the marker is missing.
         ok = bool(gp.activate_gpu_pack_runtime(dest, verify=verify))
         if ok:
             log.info("GPU pack active for this session (%s)", dest)

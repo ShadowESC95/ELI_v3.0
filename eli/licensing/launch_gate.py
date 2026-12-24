@@ -37,8 +37,6 @@ def gui_prompt_available() -> bool:
         return False
     if sys.platform in {"win32", "darwin"}:
         return True
-    # Offscreen/minimal Qt platforms can create widgets but nobody can see them;
-    # treat those as non-interactive so we fall through to a readable message.
     if os.environ.get("QT_QPA_PLATFORM", "").strip().lower() in {"offscreen", "minimal", "vnc"}:
         return False
     return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
@@ -111,7 +109,7 @@ def ensure_license_or_exit(*, allow_gui_prompt: bool = True) -> None:
 
     from eli.licensing.integrity import refusal
 
-    altered = refusal()  # checked here as well as in validate_activation: taking one out is not enough
+    altered = refusal()
     if altered:
         raise _requirement_error(altered, expired=False)
 
@@ -124,14 +122,12 @@ def ensure_license_or_exit(*, allow_gui_prompt: bool = True) -> None:
             "the computer's clock is behind the last time ELI ran: set the date and time right "
             "and start ELI again (the trial is not lost)", expired=False)
 
-    # ── Trial expired: revoke first, so a clock change cannot resurrect it ──
     if status.trial == "expired":
         revoke_trial(reason="expired")
         status = validate_activation()
         if status.active or not status.required:
             return
 
-    # ── First run on a retail build: start this install's trial, or restore a running one whose activation state was wiped ──
     if status.trial in {"available", "active"}:
         fresh = status.trial == "available"
         state = ensure_trial_activation()
@@ -143,7 +139,6 @@ def ensure_license_or_exit(*, allow_gui_prompt: bool = True) -> None:
                 return
 
     expired = status.trial in {"expired", "revoked"}
-    # After revocation the activation state is gone, so validate_activation()
     # reports "no license activated" — true but misleading. Say what happened.
     reason = (
         f"the {trial_duration_days()}-day trial for this machine has ended and been revoked"
@@ -152,8 +147,6 @@ def ensure_license_or_exit(*, allow_gui_prompt: bool = True) -> None:
     )
 
     if allow_gui_prompt:
-        # A refused key is answered in the dialog and asked for again until one works or the person quits:
-        # a windowed start has no visible stderr, so ELI just closed with no reason given.
         problem = ""
         while key := _ask_for_key(reason=reason, expired=expired, problem=problem):
             try:

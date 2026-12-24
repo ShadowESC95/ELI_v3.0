@@ -22,7 +22,6 @@ GHOST = _A("hci2", "down", False, False, "00:00:00:00:00:00")
 
 
 def test_no_false_alarm_when_another_adapter_works():
-    # the exact live configuration
     assert bt.recovery_hint([DOWN, WORKING, GHOST]) == ""
 
 
@@ -36,10 +35,8 @@ def test_still_advises_recovery_when_nothing_is_usable():
 
 
 def test_ghost_adapter_alone_does_not_claim_readiness():
-    # a zero-MAC phantom is not a working controller
     assert bt.recovery_hint([GHOST]), "a zero-MAC adapter alone was taken for a working one"
 
 
 def test_order_does_not_matter():
-    # the down adapter appearing first must not decide the verdict
     assert bt.recovery_hint([DOWN, WORKING]) == bt.recovery_hint([WORKING, DOWN]) == ""

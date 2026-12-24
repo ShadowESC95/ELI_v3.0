@@ -112,7 +112,6 @@ def test_an_option_this_program_does_not_take_starts_nothing(monkeypatch, capsys
     assert run("--bundle", "legal", "--its-own-option") == 0 and started == [("legal", ["--its-own-option"])]
 
     # the options the command's path reads (eli/__main__.py, the licence flags, the window's start, the
-    # bundle chooser) are the ones it takes
     read = set(LICENSE_FLAGS)
     for name in ("eli/__main__.py", "eli/licensing/flags.py", "eli/gui/app.py", "eli/bundles/chooser.py"):
         text = (REPO / name).read_text(encoding="utf-8")
@@ -139,7 +138,7 @@ def test_each_release_attaches_the_source_of_the_gpl_packages_it_carries():
     assert gs.is_gpl(["GPL-3.0-or-later"]) and gs.is_gpl(["GPLv2"])
     assert gs.is_gpl(["Copyright (c) 2014, a maintainer",
                       "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)"])
-    assert not gs.is_gpl(["LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"])       # used under the LGPL
+    assert not gs.is_gpl(["LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"])
     assert not gs.is_gpl(["License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)"])
     assert not gs.is_gpl(["Apache-2.0"]) and not gs.is_gpl(["MIT"]) and not gs.is_gpl(["EUPL-1.2"])
     cmake = (
@@ -177,8 +176,6 @@ def test_no_install_route_brings_piper_or_espeak():
         reqs = [line.split("#", 1)[0].strip() for line in text.splitlines()]
         for bad in ("piper-tts", "espeakng-loader", "phonemizer", "misaki[en]", "kokoro-onnx", "g2p-en", "g2p_en"):
             assert not any(r.startswith((bad, f'"{bad}')) or f'"{bad}' in r for r in reqs), f"{bad} in {name}"
-    # OpenCV's macOS wheels link an FFmpeg with x264 and x265 (GPL) into cv2: no Mac route installs it,
-    # and the macOS app leaves it out
     gs = _gpl_sources()
     mac = {"sys_platform": "darwin", "platform_system": "Darwin", "os_name": "posix", "extra": "",
            "python_version": "3.12", "python_full_version": "3.12.0", "platform_machine": "arm64"}
@@ -225,7 +222,7 @@ def test_the_gpl_source_archive_holds_each_sdist_and_what_its_build_fetches(tmp_
     monkeypatch.setattr(gs, "_get", fake_get)
     monkeypatch.setattr(gs, "gpl_distributions", lambda: [{"name": "example-speech", "version": "1.0",
                                                            "licence": "GPL-3.0-or-later", "home": ""}])
-    monkeypatch.setattr(gs, "lgpl_distributions", lambda: [])     # the next test covers those
+    monkeypatch.setattr(gs, "lgpl_distributions", lambda: [])
     out = tmp_path / "gpl-sources"
     assert gs.fetch_all(out) == 0
     assert (out / "example_speech-1.0.tar.gz").read_bytes() == sdist
@@ -234,7 +231,7 @@ def test_the_gpl_source_archive_holds_each_sdist_and_what_its_build_fetches(tmp_
     listing = (out / "SOURCES.md").read_text(encoding="utf-8")
     assert "example-speech 1.0 (GPL-3.0-or-later)" in listing and "fetched by its CMake build" in listing
 
-    digest["value"] = "f" * 64                      # PyPI's digest no longer matches the file
+    digest["value"] = "f" * 64
     assert gs.fetch_all(tmp_path / "again") == 1
     assert "does not match" in capsys.readouterr().err
 
@@ -284,7 +281,7 @@ def test_a_compiled_package_whose_sdist_lacks_its_build_files_gets_the_tagged_re
     package = {"name": "example-voice", "version": "2.0", "licence": "GPL-3.0-or-later",
                "home": "http://github.com/example-org/example-voice", "compiled": "yes"}
     monkeypatch.setattr(gs, "gpl_distributions", lambda: [package])
-    monkeypatch.setattr(gs, "lgpl_distributions", lambda: [])     # the LGPL listing has its own test
+    monkeypatch.setattr(gs, "lgpl_distributions", lambda: [])
     out = tmp_path / "gpl-sources"
     assert gs.fetch_all(out) == 0
     names = sorted(p.name for p in out.iterdir())
@@ -292,7 +289,6 @@ def test_a_compiled_package_whose_sdist_lacks_its_build_files_gets_the_tagged_re
     assert any("phonemes" in n for n in names), names
     assert "leaves out" in (out / "SOURCES.md").read_text(encoding="utf-8")
 
-    # pure Python under the GPL: the sdist is the whole source, and nothing else is fetched
     package["compiled"] = ""
     again = tmp_path / "pure"
     assert gs.fetch_all(again) == 0
@@ -316,7 +312,6 @@ def test_the_release_says_where_the_source_of_each_lgpl_package_it_carries_is(tm
         assert not gs._QT_LIBRARY.search(name) and not gs._QT_CORE.search(name), name
     assert gs._QT_CORE.search("PySide6/Qt/lib/libQt6Core.so.6") and not gs._QT_CORE.search("PySide6/Qt/lib/libQt6Gui.so.6")
 
-    # the network and the Qt binding replaced: invented packages, one of each kind
     qt_core = "ExampleQt/Qt/lib/libQt6Core.so.6"
     packages = [
         {"name": "example-mdns", "version": "1.2.0", "licence": "LGPL-2.1-or-later", "home": "", "repos": [],
@@ -346,11 +341,11 @@ def test_the_release_says_where_the_source_of_each_lgpl_package_it_carries_is(tm
     assert f"- Qt 6.0.2, the libraries inside ExampleQt_Essentials (under their licence): {qt}" in listing
     assert (out / "SOURCES.md").is_file() and pyside.endswith("pyside-setup-everywhere-src-6.0.1.tar.xz")
 
-    answering.discard(qt)                           # Qt's source answers nowhere: the release stops
+    answering.discard(qt)
     assert gs.fetch_all(tmp_path / "again") == 1
     assert "LGPL source not found: Qt, the libraries inside ExampleQt_Essentials" in capsys.readouterr().err
 
-    if importlib.util.find_spec("PySide6") is not None:   # the wheels as installed: which Qt they carry
+    if importlib.util.find_spec("PySide6") is not None:
         carriers = [p for p in gs.lgpl_distributions() if p["qt_core"]]
         assert carriers and re.fullmatch(r"\d+\.\d+\.\d+", gs.qt_version(carriers[0]["qt_core"].split("/", 1)[0]))
 
@@ -407,32 +402,28 @@ def test_the_release_says_where_the_source_of_each_native_lgpl_library_it_carrie
     assert hosts[0]["sources"] == ["https://archive.ubuntu.com/ubuntu/pool/main/g/glib2.0/glib2.0_2.80.0-6ubuntu3.dsc",
                                    "https://archive.ubuntu.com/ubuntu/pool/universe/g/glib2.0/glib2.0_2.80.0-6ubuntu3.dsc",
                                    "https://launchpad.net/ubuntu/+source/glib2.0/2.80.0-6ubuntu3"]
-    # a library package's pool folder is "lib" and its next letter, and the epoch is not in the file name
     assert gs.distro_pool_sources("debian", "libexample7", "1:2.4-1") == [
         "https://deb.debian.org/debian/pool/main/libe/libexample7/libexample7_2.4-1.dsc"]
-    # the archive is asked first (Launchpad answering 502, 503 or timing out stopped a release twice) ...
     asked = []
     monkeypatch.setattr(gs, "_answers", lambda url: asked.append(url) or "/pool/main/" in url)
     lines_now, failed_now = gs.lgpl_listing([], hosts)
     assert not failed_now and any("archive.ubuntu.com/ubuntu/pool/main/g/glib2.0/" in line for line in lines_now)
     assert not any("launchpad.net" in url for url in asked)
-    # ... and a version the archive no longer holds is found on Launchpad's page
     monkeypatch.setattr(gs, "_answers", lambda url: "launchpad.net" in url)
     lines_old, failed_old = gs.lgpl_listing([], hosts)
     assert not failed_old and any("launchpad.net/ubuntu/+source/glib2.0/" in line for line in lines_old)
 
-    # gcc.gnu.org answered the release's runners "429 Too Many Requests": GCC's own mirror is asked next
     monkeypatch.setattr(gs, "_answers", lambda url: "gcc.gnu.org" not in url)
     quadmath_lines, failed = gs.lgpl_listing([], [native["libquadmath (GCC)"]])
     assert not failed and "github.com/gcc-mirror/gcc/tree/master/libquadmath" in quadmath_lines[-1]
-    assert "the library's own number, not GCC's" in quadmath_lines[-1]   # 0.0.0 is not a GCC release
+    assert "the library's own number, not GCC's" in quadmath_lines[-1]
 
     monkeypatch.setattr(gs, "first_answering", lambda urls: urls[0] if urls else None)
     lines, failed = gs.lgpl_listing([], list(native.values()) + hosts)
     assert not failed and any("FFmpeg 8.0.1" in line and "ffmpeg-8.0.1.tar.xz" in line for line in lines)
     assert any(line.startswith("- glib2.0 2.80.0-6ubuntu3") for line in lines)
     _, failed = gs.lgpl_listing([], [dict(native["FFmpeg"], version="", sources=[])])
-    assert failed and "no source address" in failed[0]                 # a library it cannot place stops the release
+    assert failed and "no source address" in failed[0]
     release = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "python packaging/gpl_sources.py dist/gpl-sources --bundle dist/ELI" in release
 
@@ -454,7 +445,7 @@ def test_a_release_carries_no_package_under_the_gpl():
     gs = _gpl_sources()
     installed = gs.installed_distributions()
     bundled = gs.bundled_distributions(_release_extras(), installed=installed)
-    assert {"pyside6", "pydantic"} <= set(bundled), sorted(bundled)       # the walk itself works
+    assert {"pyside6", "pydantic"} <= set(bundled), sorted(bundled)
     carried = sorted(key for key, dist in bundled.items() if gs.is_gpl(gs.licence_facts(dist)))
     assert not carried, "a release would carry packages under the GPL:\n  " + "\n  ".join(
         f"{key} {bundled[key].version} ({'; '.join(gs.licence_facts(bundled[key]))})" for key in carried)
@@ -532,7 +523,6 @@ def test_what_every_release_leaves_out_eli_runs_without():
         if entry.held_by:
             _check_held(gs, entry)
         elif spec is not None and spec.submodule_search_locations and entry.modules:
-            # read, not imported: on Linux importing PyAutoGUI opens the X display
             guarded, bound, imports = set(), set(), []
             for path in sorted(Path(next(iter(spec.submodule_search_locations))).glob("*.py")):
                 for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -576,8 +566,6 @@ def test_what_every_release_leaves_out_eli_runs_without():
             assert _top_level(installed[name]) == _top_level(kept), "the stand-in provides another package"
         if kept is None or spec is None or not spec.submodule_search_locations or not gs.intact(kept):
             continue
-        # what the package takes from the stand-in's import package (PyAutoGUI's X11 backend from Xlib),
-        # read against the stand-in's own files
         packages = _top_level(kept)
         provided = {str(f)[:-3].replace("/", "."): Path(kept.locate_file(f)) for f in kept.files or []
                     if str(f).endswith(".py")}
@@ -651,7 +639,6 @@ def _check_taken(backend, tree, taken, provided, kept):
             else:
                 classes[attr] = {n.split(".", 1)[1] for n in defined if n.startswith(f"{attr}.")}
             continue
-        # a module taken whole: read as `X.MotionNotify` (from Xlib import X) or `Xlib.XK.string_to_keysym`
         names = {module} | ({module.rsplit(".", 1)[-1]} if module.count(".") == 1 else set())
         missing += [f"{module}.{a}" for owner, a in uses if owner in names and a not in defined and not a.startswith("_")]
     for node in ast.walk(tree):
@@ -689,7 +676,7 @@ def test_every_build_leaves_them_out_and_stops_on_a_gpl_package():
         assert needed in before, needed
     assert re.search(r"if _gpl:\s*\n\s*_fail\(", before)
 
-    def joined(name):        # each command on one line
+    def joined(name):
         return re.sub(r"\\\n\s*", " ", (REPO / name).read_text(encoding="utf-8"))
 
     build = joined("build_packages.sh")
@@ -757,14 +744,14 @@ def test_leaving_them_out_puts_back_what_shared_their_files(tmp_path, monkeypatc
 
     def pip(cmd, check, restore=True):
         ran.append(cmd[3:])
-        if cmd[3] == "uninstall":             # each file its RECORD lists goes, the shared ones too
+        if cmd[3] == "uninstall":
             for name in cmd[5:]:
                 dist = gs.installed_distributions(path)[gs._key(name)]
                 info = site / f"{name.replace('-', '_')}-{dist.version}.dist-info"
                 for f in dist.files:
                     Path(dist.locate_file(f)).unlink(missing_ok=True)
                 shutil.rmtree(info)
-        elif restore:                         # --force-reinstall writes its own files back
+        elif restore:
             for rel, body in x11.items():
                 (site / rel).write_bytes(body)
         return subprocess.CompletedProcess(cmd, 0)
@@ -774,14 +761,14 @@ def test_leaving_them_out_puts_back_what_shared_their_files(tmp_path, monkeypatc
                    ["install", "--no-deps", "--force-reinstall", "example-x11==0.3"]]
     assert sorted(gs.installed_distributions(path)) == ["example-gui", "example-x11"]
     assert gs.stand_in_problems(path) == [] and gs.intact(gs.installed_distributions(path)["example-x11"])
-    assert gs.leave_out(path, run=pip) == 0 and len(ran) == 2        # nothing left to do
+    assert gs.leave_out(path, run=pip) == 0 and len(ran) == 2
 
     _invented_dist(site, "example-x11-old", "0.1", {"examplex11/__init__.py": b"old = True\n"}, "License: GPLv2\n")
     assert gs.leave_out(path, run=lambda cmd, check: pip(cmd, check, restore=False)) == 1
     assert "not intact after reinstalling: example-x11" in capsys.readouterr().err
 
-    shutil.rmtree(site / "example_x11-0.3.dist-info")                    # no stand-in where one is needed
-    needed = platform.system() == "Linux"                                 # where example-gui asks for one
+    shutil.rmtree(site / "example_x11-0.3.dist-info")
+    needed = platform.system() == "Linux"
     assert gs.stand_in_problems(path) == (
         ["example-x11 is not installed: example-gui needs it in place of example-x11-old"] if needed else [])
 
@@ -904,7 +891,7 @@ def test_the_files_left_out_go_from_the_environment_and_the_wheels(tmp_path, mon
     dist = gs.installed_distributions(path)["example-wake"]
     assert gs.intact(dist) and not [f for f, _ in gs._record(dist) if "hey_example" in f]
     assert "leaving out 2 file(s) of example-wake 0.4" in capsys.readouterr().out
-    assert gs.leave_out(path) == 0                                   # nothing left to do
+    assert gs.leave_out(path) == 0
 
     house = tmp_path / "wheelhouse"
     house.mkdir()
@@ -928,7 +915,7 @@ def test_the_files_left_out_go_from_the_environment_and_the_wheels(tmp_path, mon
             info = tarfile.TarInfo(name)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
-    assert gs.main(["--check-wheels", str(house)]) == 1               # an sdist is refused, not rewritten
+    assert gs.main(["--check-wheels", str(house)]) == 1
 
 
 def test_each_package_and_file_is_sorted_by_what_a_closed_paid_product_may_pass_on(tmp_path, monkeypatch, capsys):
@@ -952,9 +939,9 @@ def test_each_package_and_file_is_sorted_by_what_a_closed_paid_product_may_pass_
                                       "Classifier": [f"License :: {c}" for c in classifiers]}))
 
     assert of("MIT") == of("Apache-2.0 OR BSD-3-Clause") == of(licence="BSD") == gs.PERMISSIVE
-    assert of("EPL-2.0 OR BSD-3-Clause") == gs.PERMISSIVE                  # the freer of two offered
+    assert of("EPL-2.0 OR BSD-3-Clause") == gs.PERMISSIVE
     assert of("MPL-2.0 AND MIT") == of(licence="MPL-2.0 AND (Apache-2.0 OR MIT)") == gs.WEAK
-    assert of("LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only") == gs.WEAK  # Qt for Python, used under the LGPL
+    assert of("LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only") == gs.WEAK
     assert of("GPL-2.0-or-later WITH Classpath-exception-2.0") == gs.WEAK
     assert of(licence="GPLv2-or-later with a special exception which allows to use it in non-free programs") == gs.WEAK
     assert of("GPL-3.0-or-later") == of(licence="GPLv2") == of("AGPL-3.0-only") == gs.STRONG
@@ -996,7 +983,7 @@ def test_each_package_and_file_is_sorted_by_what_a_closed_paid_product_may_pass_
     for rel in ("_internal/av.libs/libx264-0123.so.165", "_internal/libdbus-1.so.3", "_internal/examplegui.py",
                 "_internal/eli/perception/wake_features/melspectrogram.onnx",
                 "_internal/openwakeword/resources/models/hey_example_v0.1.onnx",
-                "_internal/THIRD_PARTY_LICENSES/soundfile--libsndfile/xiph/flac-COPYING.Xiph"):   # a text, not the program
+                "_internal/THIRD_PARTY_LICENSES/soundfile--libsndfile/xiph/flac-COPYING.Xiph"):
         (bundle / rel).parent.mkdir(parents=True, exist_ok=True)
         (bundle / rel).write_bytes(b"")
     assert [line.split(":", 1)[0] for line in gs.bundle_breaches(bundle)] == \
@@ -1015,8 +1002,6 @@ def test_each_package_and_file_is_sorted_by_what_a_closed_paid_product_may_pass_
         text = release.split(f"\n  {job}:", 1)[1].split("\n  build-", 1)[0]
         check = text.index(f"python packaging/gpl_sources.py --check-bundle {built}\n")
         assert text.index("pyinstaller --noconfirm") < check < text.index("Smoke check"), job
-    # Ubuntu's PortAudio links JACK, and JACK links Berkeley DB (Sleepycat): the Linux build compiles
-    # PyAudio against a PortAudio of its own, built for ALSA alone from a checked source archive
     linux = release.split("\n  build-linux:", 1)[1].split("\n  build-source-artifacts:", 1)[0]
     assert "portaudio19-dev" not in linux and "--without-jack" in linux and "sha256sum -c" in linux
     assert linux.index("--without-jack") < linux.index('pip install ".[$(echo $REQUIRED_EXTRAS')
@@ -1170,7 +1155,7 @@ def test_a_wheelhouse_installs_offline_without_what_is_left_out(tmp_path, monkey
                          capture_output=True, text=True, timeout=300)
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert f"example-codec-{gs.PLACEHOLDER_VERSION}" in ran.stdout and "example-speech-1.2" in ran.stdout
-    assert gs.main(["--leave-out", str(house)]) == 0 and len(list(house.glob("*.whl"))) == 3     # kept, not doubled
+    assert gs.main(["--leave-out", str(house)]) == 0 and len(list(house.glob("*.whl"))) == 3
     build = (REPO / "build_packages.sh").read_text(encoding="utf-8")
     loop = build.split("build_windows_wheelhouse_for() {", 1)[1].split("torch \\", 1)[0]
     assert '--abi "$abi" --abi abi3 --abi none' in loop, "the wheelhouse leaves out abi3 wheels (tokenizers) again"
@@ -1234,17 +1219,17 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
                                                     "example_starter-6.1.dist-info/COPYING.txt": b"GPL with an exception\n"},
                    "License: GPLv2-or-later with a special exception\n")
     (site / "examplemath" / "__pycache__").mkdir()
-    (site / "examplemath" / "__pycache__" / "core.cpython-312.pyc").write_bytes(b"")   # in no RECORD
+    (site / "examplemath" / "__pycache__" / "core.cpython-312.pyc").write_bytes(b"")
     usr = tmp_path / "usr" / "lib"
     usr.mkdir(parents=True)
     for name in ("libexampleaudio.so.2", "stray.dat"):
         (usr / name).write_bytes(b"\x7fELF")
     (repo / "eli.py").write_text("", encoding="utf-8")
-    (repo / "example_app.egg-info").mkdir()     # left by building ELI's own wheel in the checkout
+    (repo / "example_app.egg-info").mkdir()
     (repo / "example_app.egg-info" / "PKG-INFO").write_text("Metadata-Version: 2.1\nName: example-app\nVersion: 1.0\n",
                                                            encoding="utf-8")
     runtime_lib = os.path.dirname(os.__file__)
-    stray = site / "example_stray-1.0.dist-info"   # its RECORD names a file beside the runtime's own (none written)
+    stray = site / "example_stray-1.0.dist-info"
     stray.mkdir()
     (stray / "METADATA").write_text("Metadata-Version: 2.1\nName: example-stray\nVersion: 1.0\nLicense-Expression: MIT\n",
                                     encoding="utf-8")
@@ -1254,7 +1239,7 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
     beside_runtime = sorted(glob.glob(os.path.join(runtime_lib, "*", "*.so")) + glob.glob(os.path.join(runtime_lib, "*", "*.pyd")))[:1]
     local = tmp_path / "local" / "lib"
     local.mkdir(parents=True)
-    (local / "libportaudio.so.2").write_bytes(b"\x7fELF")   # built from PortAudio's archive, in no package
+    (local / "libportaudio.so.2").write_bytes(b"\x7fELF")
     installed = gs.installed_distributions([str(site), str(repo)])
 
     def fetch(name, version, home):
@@ -1266,7 +1251,7 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
         if cmd[:2] == ["dpkg", "-S"]:
             names = [Path(a[2:]).name for a in cmd[2:]]
             lines = ["libexamplecodec1:amd64: /usr/lib/libexamplecodec.so.1.2"] * ("libexamplecodec.so.1.2" in names)
-            if "libexampleaudio.so.2" in names:     # a browser's own copy first, the system's own after
+            if "libexampleaudio.so.2" in names:
                 lines += ["example-browser: /opt/example-browser/libexampleaudio.so.2",
                           f"libexampleaudio2:amd64: {usr / 'libexampleaudio.so.2'}"]
             return subprocess.CompletedProcess(cmd, 0, "\n".join(lines) + "\n", "")
@@ -1285,7 +1270,7 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
         ("stray.dat", str(usr / "stray.dat")), ("eli.py", str(repo / "eli.py")), ("examplens", "-"),
         ("libportaudio.so.2", str(local / "libportaudio.so.2"))] + [
         (f"lib-dynload/{os.path.basename(f)}", f) for f in beside_runtime] + [
-        (zlib_module, os.path.join(runtime_lib, zlib_module))]   # as a Linux build carries it (not written)
+        (zlib_module, os.path.join(runtime_lib, zlib_module))]
     components, problems = gs.carried_components(collected, installed, root=repo, fetch=fetch, run=dpkg,
                                                  also={"example-starter": "its bootloader"})
     by_name = {(c.name, c.kind): c for c in components}
@@ -1295,19 +1280,19 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
     assert [n for n, _ in widgets.notices] == ["LGPL-3.0-only.txt", "GPL-3.0-only.txt"] and "published text" in widgets.origin
     assert by_name[("example-starter", "package")].files == ("its bootloader",)
     math = by_name[("example-math", "package")]
-    assert "examplemath/__pycache__/core.cpython-312.pyc" in math.files            # by its folder
+    assert "examplemath/__pycache__/core.cpython-312.pyc" in math.files
     gcc = by_name[("GCC runtime", "inside example-math")]
     assert [n for n, _ in gcc.notices] == ["GPL-3.0-only.txt", "gcc-runtime/COPYING.RUNTIME"]
     codec = by_name[("examplecodec", "inside example-math")]
     assert "libexamplecodec1 (its copyright file)" in codec.origin and codec.licence == "Expat"
-    assert not any(c.name == "namedthing" for c in components)                        # its package's notice names it
+    assert not any(c.name == "namedthing" for c in components)
     assert by_name[("Python", "runtime")].files == tuple(sorted(["os.py", zlib_module, *(f"lib-dynload/{os.path.basename(f)}" for f in beside_runtime)]))
     assert [n for n, _ in by_name[("zlib", "inside Python")].notices] == ["zlib/LICENSE"]  # Python's licence names it nowhere
-    assert not any(c.name == "example-stray" for c in components)                      # the walk did not reach it
+    assert not any(c.name == "example-stray" for c in components)
     assert by_name[("libexampleaudio2", "system")].notices[0][0] == "libexampleaudio2/copyright"
     portaudio = by_name[("PortAudio", "system")]
     assert [n for n, _ in portaudio.notices] == ["portaudio/LICENSE.txt"] and portaudio.licence == "MIT"
-    assert not any("eli.py" in f for c in components for f in c.files)                 # ELI's own
+    assert not any("eli.py" in f for c in components for f in c.files)
     assert len(problems) == 3, problems
     assert any(p.startswith("example-silent 0.1") and "no licence text in the package" in p for p in problems)
     assert any(p.startswith("noonesthing") and "inside example-math 3.0" in p for p in problems)
@@ -1363,7 +1348,6 @@ def test_the_wheels_a_release_passes_on_go_with_their_notices(tmp_path, monkeypa
     assert gs.main(["--check-wheels", str(wheels)]) == 0
     index = (wheels / gs.NOTICES_DIR / "INDEX.md").read_text(encoding="utf-8")
     assert "| example-engine | 1.0 | MIT | wheel |" in index and "| example-tidy | 2.0 | MIT | source package |" in index
-    # the engine's own notices name ggml (llama.cpp's libraries); libquadmath's LGPL text goes beside it
     assert "llama.cpp" not in index and "`example-engine--libquadmath_GCC/`" in index
     assert (wheels / gs.NOTICES_DIR / "example-tidy-2.0" / "LICENSE").is_file()
 
@@ -1435,4 +1419,4 @@ def test_who_made_eli_is_read_from_the_licence_it_ships_with():
     from eli.runtime.license_info import license_text, made_by
     maker = made_by()
     assert maker and maker in license_text() and "rights" not in maker.lower()
-    assert maker == "Jason Fitzgibbon Bridgeman", maker   # the name, never the handle or a cut-off email
+    assert maker == "Jason Fitzgibbon Bridgeman", maker

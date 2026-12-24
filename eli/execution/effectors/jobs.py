@@ -34,7 +34,7 @@ def _h_check_job(a, args):
         _m = _re_jb.search(r"\b(\d+)\b", str(args.get("text") or args.get("query") or args.get("description") or ""))
         _jid = _m.group(1) if _m else None
     _named_job = _jid is not None
-    if _jid is None:        # "how's it going?": the job that is running, else the latest
+    if _jid is None:
         _jobs = _bt.list(limit=1, status="running") or _bt.list(limit=1)
         _jid = _jobs[0]["id"] if _jobs else None
     if _jid is None:
@@ -44,7 +44,6 @@ def _h_check_job(a, args):
     if not t:
         msg = f"No background job #{_jid}."
         return {"ok": False, "action": a, "content": msg, "response": msg}
-    # "tell me when job 3 is done": the job manager tells when it ends; an ended job is reported now.
     _told = bool(args.get("notify")) and _bt.tell_when_done(int(_jid))
     if t["status"] == "done":
         r = t.get("result") or {}
@@ -54,7 +53,6 @@ def _h_check_job(a, args):
             if r.get("solved"):
                 extra += f" (verified, score {r.get('score')})"
         msg = f"Job #{_jid} ({t['name']}) done in {_duration(t['elapsed_s'])}{extra}."
-        # Surface the job's actual result, except when only the latest job's status was asked about.
         _job_content = ""
         if isinstance(r, dict):
             _job_content = str(r.get("content") or r.get("response") or "").strip()

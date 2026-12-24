@@ -17,8 +17,6 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# Replies that are a report or a recall list rather than ELI talking: what they quote is not ELI's
-# offer or question (pending_proposal.read_reply is not run on them).
 _REPORT_REPLY_ACTIONS = frozenset({
     "MEMORY_RECALL", "PERSONAL_MEMORY_DEEP_EXPLAIN", "PERSONAL_MEMORY_SUMMARY", "ROUTING_FAULT_EXPLAIN",
     "DETERMINISTIC_INTROSPECTION", "USER_INFO_REPORT", "USER_IDENTITY_SUMMARY", "MEMORY_STATS",
@@ -47,7 +45,6 @@ class MemoryCommitMixin:
                 capture_task_events(text)
             except Exception:
                 log.debug("task events not captured", exc_info=True)
-        # Never store error strings as memories
         _err_patterns = (
             "gguf streaming failed", "gguf error", "model not ready",
             "requested tokens", "exceed context window", "inference failed",
@@ -56,7 +53,6 @@ class MemoryCommitMixin:
         _resp_low = (text or "").lower().strip()
         if any(p in _resp_low for p in _err_patterns) and len(_resp_low) < 300:
             return
-        # Refuse ELI-authored patterns that leaked into user_input.
         _eli_self_patterns = (
             "i am eli", "i'm eli", "my current reasoning mode",
             "### memory system", "current time (authoritative",
@@ -66,7 +62,6 @@ class MemoryCommitMixin:
             "threads:", "batch:", "gguf loaded:", "confidence:", "agents:",
             "capabilities:", "runtime snapshot failed:"
         )
-        # Governance filter: skip storing junk
         if _HAS_GOVERNANCE and not should_store_as_memory(text, role):
             return
         _user_low = (text or "").lower().strip()
@@ -80,23 +75,19 @@ class MemoryCommitMixin:
                 "i'm here.", "i'm here", "got it.", "got it", "ok.", "ok"
             }:
                 return
-            # ELI talking about itself is not knowledge: stored, it is recited later as fact; only substantive content earns a memory.
             _t_low = text.lower()
             _self_status = (
-                # first person + a state word ("I'm good", "I am ready")
                 (re.search(r"\b(i'?m|i am|i've|i have been|my)\b", _t_low)
                  and re.search(r"\b(glitch\w*|standing by|running on|same old code|"
                                r"still here|buggy|broken|fine|okay|ok|good|alright|well|"
                                r"ready|online|operational|functioning|state|status|mood|"
                                r"feeling)\b", _t_low))
-                # ...or an unmistakable self-status phrase even without the pronoun
                 or re.search(r"\b(still glitch\w*|same old code|standing by|"
                              r"running on the same)\b", _t_low)
             )
             if _self_status:
                 log.debug("[MEMORY] not storing ELI's own self-status remark as knowledge")
                 return
-            # Runtime state is measured live and goes stale; a stored statement of it comes back later as fact.
             if (re.search(r"\b(n_ctx|context (?:length|window|size)|ctx|gpu|vram|layers?|"
                           r"batch|threads?|ram)\b", _t_low)
                     and re.search(r"\d{2,}", _t_low)):
@@ -109,7 +100,6 @@ class MemoryCommitMixin:
             source = "user"
 
         if role == "user":
-            # the user's own words, without text they pasted from elsewhere
             from eli.cognition.correction_patterns import split_pasted
             user_text = split_pasted(text)[0].lower()
             stripped = user_text.strip().rstrip("?!.")
@@ -126,28 +116,23 @@ class MemoryCommitMixin:
 
             facts = []
             pref_tests = [
-                # Explicit preferences
                 ("preference",
      r"my (?:favourite|favorite|preferred|fav) (?:colour|color|language|editor|music|food|drink|tool|os|distro|framework|stack|setup|genre|show|film|game|sport) is .{2,60}"),
                 ("preference",
      r"i (?:prefer|like|love|use|always use|usually use|tend to use|enjoy) .{3,60}"),
                 ("preference",
      r"i(?:'m| am) (?:a big fan of|really into|obsessed with) .{3,60}"),
-                # Identity
                 ("identity", r"(?:^|[.!] )i am (?:a |an )?(?!not |asking |saying |telling |wondering )[a-z].{3,60}"),
                 ("identity", r"my name is (?!not\b|never\b|unknown\b|actually\b|just\b)[a-zA-Z]{2,30}"),
                 ("identity", r"call me (?!later|back|when)[a-zA-Z]{2,25}"),
                 ("identity", r"i(?:'m| am) (?:a |an )?(?:developer|engineer|designer|student|researcher|teacher|writer|artist|musician|gamer|trader|analyst)\b.{0,60}"),
-                # Work / project context
                 ("context", r"i(?:'m| am) (?:working|building|developing|making|creating) (?:on |a |an )?(?:project |app |tool |script |system |bot |game )?.{3,60}"),
                 ("context", r"i work (?:on|with|in|at|for) .{3,60}"),
                 ("context", r"i(?:'ve| have) been (?:working|building|using|running|studying|learning) .{3,60}"),
                 ("context", r"my (?:project|app|tool|system|game|bot|script) (?:is|uses|runs|does|needs) .{3,60}"),
-                # Hardware / environment
                 ("technical", r"i(?:'m| am) (?:using|running|on) .{3,60}"),
                 ("technical", r"i have (?:a |an )?(?:\d+\s*gb\b|nvidia|amd|intel|rtx|gtx|rx\s*\d|core\s*i|ryzen|arm).{2,60}"),
                 ("technical", r"my (?:gpu|cpu|ram|machine|pc|laptop|server|setup|rig|distro|os|kernel) (?:is|has|runs|uses) .{3,60}"),
-                # Software / tech stack
                 ("technical", r"i(?:'m| am) using (?:python|javascript|typescript|rust|go|java|c\+\+|kotlin|swift|ruby|php|elixir|haskell|lua).{0,60}"),
                 ("technical", r"(?:the project|this project|my project|the app|my app) (?:uses|runs on|is built with|is written in) .{3,60}"),
             ]
@@ -169,7 +154,6 @@ class MemoryCommitMixin:
                     if len(fact) > 12 and len(fact.split()) >= 4:
                         facts.append((fact, tag))
 
-            # importance mapping: identity/preference facts are high-salience
             _tag_importance = {
                 "identity": 0.88,
                 "preference": 0.82,
@@ -178,7 +162,7 @@ class MemoryCommitMixin:
                 "technical": 0.68,
             }
 
-            for fact, tag in facts[:8]:  # cap on facts extracted per turn
+            for fact, tag in facts[:8]:
                 try:
                     existing = self.memory.recall_memory(fact[:50], limit=3)
                     already = any(fact[:40].lower() in str(
@@ -193,14 +177,12 @@ class MemoryCommitMixin:
                             importance=_imp,
                         )
                         log.debug(f"[MEMORY] Stored {tag} (importance={_imp}): {fact[:60]}")
-                        # Pin directly into working memory if importance is high enough
                         try:
                             if self._working_memory and _imp >= 0.65:
                                 self._working_memory.pin(
                                     fact, source=f"auto_{tag}", importance=_imp)
                         except Exception:
                             log.debug("suppressed exception", exc_info=True)
-                        # Post-response: also index in vector store
                         try:
                             from eli.memory.vector_store import get_vector_store
                             _vs = get_vector_store()
@@ -212,10 +194,8 @@ class MemoryCommitMixin:
                 except Exception as mem_e:
                     log.debug(f"[MEMORY] store failed: {mem_e}")
         else:
-            # ELI's responses stay out of the FTS5 memories table: they are in conversation_turns, and recalled they reinforce old answers.
             pass
 
-        # --- Periodic working memory persistence (every 10 turns) ---
         try:
             self._wm_turn_counter = getattr(self, "_wm_turn_counter", 0) + 1
             if self._working_memory and self._wm_turn_counter % 3 == 0:
@@ -225,7 +205,6 @@ class MemoryCommitMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # --- Periodic session digest (every 20 turns) ---
         try:
             if getattr(self, "_wm_turn_counter", 0) % 20 == 0:
                 self._generate_session_digest()
@@ -240,7 +219,6 @@ class MemoryCommitMixin:
         return bool(facts and facts.get("parent_request_id"))
 
     def _store_user_turn(self, text: str) -> None:
-        # ELI's own turn (a habit, a scheduled task, an internal helper) is not something the user said.
         if not text or self._in_nested_turn() or (_request_context.turn_facts_var.get() or {}).get("autonomous"):
             return
         try:
@@ -258,8 +236,7 @@ class MemoryCommitMixin:
     def _store_assistant_turn(self, text: str) -> None:
         if not text or self._in_nested_turn():
             return
-        _shown = str(text)      # what the user saw; the stored copy below has closers tidied away
-        # A reply the claim check passed before it was shown is stored as shown; one that reached the screen without that check is governed here.
+        _shown = str(text)
         if not (_request_context.turn_facts_var.get() or {}).get("claims_checked"):
             try:
                 text = govern_output(str(text), is_grounded=False)
@@ -270,7 +247,6 @@ class MemoryCommitMixin:
         try:
             from eli.runtime.diagnostic_patterns import should_exclude_turn_from_prompt
             if should_exclude_turn_from_prompt("assistant", text):
-                # By design an image/status-loop frame is not stored: not a failure, debug-logged only.
                 log.debug("[COGNITIVE] skipped storing unsupported assistant image/status frame")
                 return
         except Exception:
@@ -279,7 +255,6 @@ class MemoryCommitMixin:
             self._last_response = str(text)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # Capture what the reply leaves open (eli.runtime.pending_proposal.read_reply): the numbered steps it offered and the question it ended on, so "yes" or "do 1-3" carries them out. An action that asked for its own confirmation keeps it; a listing this turn replaces the open one.
         try:
             from eli.runtime.pending_proposal import (
                 clear_pending_proposal, get_follow_up, listing, read_reply, set_pending_proposal,
@@ -287,7 +262,6 @@ class MemoryCommitMixin:
             _facts = _request_context.turn_facts_var.get() or {}
             _listed = listing(_facts.get("listed"))
             if _reply_is_a_report(self):
-                # A report or recall list quotes other text: a question in it is not ELI asking; what it listed stays open to pick from.
                 if _listed:
                     set_pending_proposal("", listed=_listed, from_reply=True)
                 else:
@@ -300,7 +274,6 @@ class MemoryCommitMixin:
                 else:
                     clear_pending_proposal(from_reply=True)
             elif _listed:
-                # The action left its own offer open; add what it listed beside it.
                 _kept = get_follow_up() or {}
                 set_pending_proposal(str(_kept.get("command") or ""), str(_kept.get("summary") or ""),
                                      items=_kept.get("items"), question=str(_kept.get("question") or ""),
@@ -319,7 +292,6 @@ class MemoryCommitMixin:
         args = intent.get("args", {}) or {}
         ok = bool((result or {}).get("ok", True))
         meta = intent.get("meta", {}) or {}
-        # ELI's own automation must not feed habit_events: detect_habits() mines it for recurring USER routines.
         autonomous = _is_autonomous_source(source)
 
         try:
@@ -380,7 +352,7 @@ class MemoryCommitMixin:
             log.debug("suppressed exception", exc_info=True)
 
         if autonomous:
-            return   # below this point is app/file usage — real routine-clustering input
+            return
 
         if action == "OPEN_APP" and ok:
             name = args.get("name") or args.get("target") or args.get("app")

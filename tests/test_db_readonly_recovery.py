@@ -59,7 +59,6 @@ def test_apply_pragmas_falls_back_to_delete_on_wal_hostile_fs(wal_hostile):
     conn = sqlite3.connect(str(db))
     mode = apply_pragmas(conn, db_path=str(db), synchronous="NORMAL")
     assert mode == "delete"
-    # Must remain fully functional after the fallback.
     conn.execute("CREATE TABLE t(x)")
     conn.execute("INSERT INTO t VALUES (1)")
     conn.commit()
@@ -74,10 +73,6 @@ def test_apply_pragmas_keeps_wal_on_healthy_fs():
     assert apply_pragmas(conn, db_path=str(db), synchronous="NORMAL") == "wal"
 
 
-# ── a busy database is not an unsupported filesystem ─────────────────────────
-# One part of ELI was writing user.sqlite3 when another opened it. The write-probe could not
-# take the lock; that was reported as a filesystem without WAL and the journal mode was changed.
-
 def _being_written(tmp_path):
     from eli.core import sqlite_util
     db = tmp_path / "busy.sqlite3"
@@ -85,20 +80,20 @@ def _being_written(tmp_path):
     assert sqlite_util.apply_pragmas(writer, db_path=str(db)) == "wal"
     writer.execute("CREATE TABLE t (x)")
     writer.commit()
-    writer.execute("BEGIN IMMEDIATE")              # another part of ELI, mid-write
+    writer.execute("BEGIN IMMEDIATE")
     return sqlite_util, db, writer
 
 
 def test_a_database_another_connection_is_writing_is_not_called_an_unsupported_filesystem(tmp_path, caplog):
     sqlite_util, db, writer = _being_written(tmp_path)
-    sqlite_util._wal_proven.discard(str(db))       # as in a second process, which has proven nothing
+    sqlite_util._wal_proven.discard(str(db))
     other = sqlite3.connect(str(db), timeout=0.1)
     with caplog.at_level("WARNING"):
         assert sqlite_util.apply_pragmas(other, db_path=str(db)) == "wal"
     assert "WAL journal unavailable" not in caplog.text
     assert str(db) not in sqlite_util._wal_unsupported
     writer.commit()
-    assert other.execute("PRAGMA journal_mode").fetchone()[0] == "wal"      # nobody switched it
+    assert other.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     other.execute("INSERT INTO t VALUES (1)")
     other.commit()
 
@@ -176,7 +171,7 @@ def test_recovers_from_unwritable_sidecars(tmp_path):
 
     conn = _open_memory_db(db)
     conn.close()
-    _write(db)  # must succeed after recovery
+    _write(db)
 
 
 def test_recovers_from_readonly_db_file(tmp_path):
@@ -217,7 +212,7 @@ def test_unwritable_directory_reports_actionable_message(tmp_path):
 
     try:
         os.environ["ELI_DATA_DIR"] = str(tmp_path)
-        paths.data_dir.cache_clear()  # data_dir() is lru_cached at import time
+        paths.data_dir.cache_clear()
         msg = store_blocker()
         assert msg and "chown" in msg and str(db_dir) in msg
     finally:

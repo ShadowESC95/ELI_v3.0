@@ -53,16 +53,13 @@ def _norm(value: Any, limit: int = 4000) -> str:
 
 
 def _signature(parts: Iterable[Any]) -> str:
-    # Content/dedup fingerprint, not the security boundary (that is the chain below).
     raw = "|".join(_norm(part, 1000) for part in parts)
     return hashlib.sha256(raw.encode("utf-8", "ignore")).hexdigest()
 
 
-# HMAC-keyed hash chain over the rows; the key lives apart from the DB (config/.audit_hmac_key or $ELI_AUDIT_HMAC_KEY).
 _GENESIS = "ELI-AUDIT-GENESIS"
-_SEP = "\x1f"  # unit separator — can't appear in normalised text/JSON values
+_SEP = "\x1f"
 
-# The stored columns, in order, that the chain commits to; id and the chain columns are excluded.
 _CHAIN_FIELDS = (
     "ts", "event_type", "source", "action", "subject", "content", "payload_json",
     "severity", "outcome", "confidence", "reusable", "session_id", "user_id",
@@ -87,7 +84,6 @@ def _audit_key() -> Optional[bytes]:
             return data.encode("utf-8") if data else None
         import secrets as _secrets
         key = _secrets.token_hex(32)
-        # Born locked (0600), see eli.core.secure_io.
         from eli.core.secure_io import secure_write_text as _secure_write
         _secure_write(kp, key, mode=0o600)
         return key.encode("utf-8")
@@ -164,11 +160,9 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         ("user_id", "TEXT"),
         ("request_id", "TEXT"),
         ("signature", "TEXT"),
-        # Each row commits to the previous row's chain_sig (see _chain_signature / verify_chain).
         ("prev_sig", "TEXT"),
         ("chain_sig", "TEXT"),
         ("keyed", "INTEGER DEFAULT 0"),
-        # When the row's words were taken out on the user's request (redact): its chain_sig stays.
         ("redacted_at", "REAL"),
     ]:
         if name not in existing:
@@ -176,15 +170,12 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_ts ON runtime_events(ts)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_type ON runtime_events(event_type)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_signature ON runtime_events(signature)")
-    # A figure and its outcome are joined by request id.
     conn.execute("CREATE INDEX IF NOT EXISTS idx_runtime_events_request ON runtime_events(request_id, event_type, action)")
 
 
-# Dedup window: an identical signature within this many seconds is skipped; 0 disables.
 _DEDUP_WINDOW_SECONDS: float = 10.0
 
 
-# Only "ok" and "failed" say whether an action works; "started", "no_effect" and "unknown" carry no verdict.
 DECIDED_OUTCOMES = ("ok", "failed")
 
 
@@ -192,9 +183,9 @@ def execution_outcome(result: Any) -> str:
     if not isinstance(result, dict) or "ok" not in result:
         return "unknown"
     if result.get("ran"):
-        return "ok"              # a shell command that ran: what it answered, its exit status too, is its output's to say
+        return "ok"
     if result.get("blocked") and result.get("needs_input"):
-        return "unknown"         # put to the owner, not yet run
+        return "unknown"
     if not result.get("ok") or result.get("played") is False:
         return "failed"
     if result.get("background"):
@@ -226,10 +217,8 @@ def record_event(
 ) -> int:
     now = float(timestamp or time.time())
     payload = dict(payload or {})
-    # user_id and session_id are part of the dedup signature, so each actor is recorded.
     sig = _signature([event_type, source, action, subject, content,
                       payload.get("error") or payload.get("path") or "", user_id, session_id])
-    # Pre-normalise once; these exact stored values are what the chain commits to.
     v_event = _norm(event_type, 120)
     v_source = _norm(source, 160)
     v_action = _norm(action, 160)
@@ -244,9 +233,7 @@ def record_event(
     v_request = _norm(request_id, 200)
     conn = _connect(db_path)
     try:
-        # Serialise read-prev → compute → insert so concurrent writers can't fork the chain.
         conn.execute("BEGIN IMMEDIATE")
-        # Skip if the same signature was inserted within the dedup window.
         if _DEDUP_WINDOW_SECONDS > 0:
             existing = conn.execute(
                 "SELECT id FROM runtime_events WHERE signature = ? AND ts >= ? LIMIT 1",
@@ -309,7 +296,6 @@ def redact(conn: sqlite3.Connection, ids, *, why: str = "forgotten at the user's
     if not rows:
         return 0
     now = time.time()
-    # the update first: it takes the write lock, so no other writer links a row in between
     conn.execute(f"UPDATE runtime_events SET subject = '', content = '', payload_json = '{{}}', redacted_at = ? "
                  f"WHERE id IN ({','.join('?' * len(rows))})", (now, *[r[0] for r in rows]))
     vouched = [[int(r[0]), str(r[1])] for r in rows if r[1]]
@@ -468,7 +454,6 @@ def verify_chain(db_path: Optional[str | Path] = None) -> Dict[str, Any]:
     finally:
         conn.close()
 
-    # A redacted row is vouched for by a later chained redaction row naming its chain_sig.
     vouched: Dict[int, tuple] = {}
     for r in rows:
         if r[2] == REDACTION_EVENT and r[17] is not None:
@@ -490,17 +475,15 @@ def verify_chain(db_path: Optional[str | Path] = None) -> Dict[str, Any]:
         rid = r[0]
         stored_chain = r[17]
         if stored_chain is None:
-            legacy += 1  # pre-tamper-evidence row; not part of the chain
+            legacy += 1
             continue
         checked += 1
         stored_prev = r[16]
         row_keyed = bool(r[18])
-        # 1) Linkage: this row must commit to the previous chained row.
         if str(stored_prev or "") != str(prev_chain):
             first_break = {"id": rid, "reason": "broken link (prev_sig != previous chain_sig) "
                                                  "— a row was deleted, reordered, or inserted"}
             break
-        # 1b) No downgrade: once the chain is HMAC-keyed, every later row must be too.
         if keyed_seen and not row_keyed:
             first_break = {"id": rid, "reason": "downgrade attempt — an unkeyed row after the "
                                                 "HMAC-keyed epoch (chain may have been rewritten)"}
@@ -508,7 +491,6 @@ def verify_chain(db_path: Optional[str | Path] = None) -> Dict[str, Any]:
         if row_keyed and key is None:
             first_break = {"id": rid, "reason": "HMAC key unavailable — cannot verify a keyed row"}
             break
-        # 2) Integrity: recompute chain_sig from the stored fields; a redacted row stands when vouched for.
         ordered = (r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10],
                    r[11], r[12], r[13], r[14], r[15])
         if r[19] is not None:
@@ -645,7 +627,6 @@ def artifact_snapshot(kind: str = "all", limit: int = 12) -> List[Dict[str, Any]
     return rows[: int(limit or 12)]
 
 
-# Actions that genuinely produce a user-facing artifact.
 _GENERATION_ACTIONS = (
     "GENERATE_SCRIPT", "CODE_SOLVE", "GENERATE_DOCUMENT", "DOC_GENERATE",
     "CONVERT_DOCUMENT", "CREATE_FILE", "GENERATE_PROJECT",
@@ -688,7 +669,6 @@ def recent_generated_artifacts(*, hours: float = 24, limit: int = 6,
     for ts, action, subject, content in rows:
         name = ""
         c = str(content or "")
-        # Preferred: the artifact_generated marker carries the real written path.
         if '"artifact_generated"' in c and '"path"' in c:
             try:
                 i, j = c.find("{"), c.rfind("}")
@@ -855,7 +835,7 @@ def executor_runs(*, since: float, action: str = "", session_id: Optional[str] =
         if action:
             sql += " AND action = ?"
             params.append(str(action).upper())
-        if session_id is not None:                  # "" is the desktop's own
+        if session_id is not None:
             sql += " AND COALESCE(session_id, '') = ?"
             params.append(str(session_id))
         rows = conn.execute(sql + " ORDER BY COALESCE(ts, timestamp, 0) DESC, id DESC LIMIT ?",
@@ -896,7 +876,7 @@ def calibration_report(*, days: float = 90.0, db_path: Optional[str | Path] = No
             continue
     if not pairs:
         return {"n": 0, "brier": None, "ece": None, "bands": []}
-    from eli.cognition.epistemics import brier, ece, reliability   # one owner of the scoring rules
+    from eli.cognition.epistemics import brier, ece, reliability
     edges = (0.0, 0.5, 0.8, 0.95, 1.01)
     return {"n": len(pairs), "brier": round(brier(pairs), 4), "ece": round(ece(pairs, edges), 4),
             "bands": reliability(pairs, edges)}

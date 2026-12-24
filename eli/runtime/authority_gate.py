@@ -39,7 +39,6 @@ OWNER, API, MCP, GOAL = "owner", "api", "mcp", "goal"
 CALLERS = (OWNER, API, MCP, GOAL)
 
 _CALLER: ContextVar[Optional[Tuple[str, str, bool]]] = ContextVar("eli_authority_caller", default=None)
-# A process that serves one kind of caller (the MCP server): its threads start without the context above.
 _PROCESS_CALLER: Optional[Tuple[str, str, bool]] = None
 
 
@@ -69,8 +68,6 @@ def serving_as(kind: str, who: str = "") -> Iterator[None]:
 def caller() -> Tuple[str, str, bool]:
     return _CALLER.get() or _PROCESS_CALLER or (OWNER, "", False)
 
-
-# ── the MCP grants ────────────────────────────────────────────────────────────
 
 def _category(action: str) -> str:
     from eli.execution.effectors.registry import facets_of
@@ -123,8 +120,6 @@ def mcp_may(action: str) -> Tuple[bool, str]:
     return False, (f"{name} is not granted to MCP clients; the owner grants it {how} under "
                    f"Extensions ▸ Settings ▸ What MCP clients may do")
 
-
-# ── what the owner said of ELI's own work ─────────────────────────────────────
 
 def kinds_of(action: str, args: Optional[Dict[str, Any]] = None) -> Tuple[str, list]:
     """(this very thing, the kinds it is of): "SHELL_EXEC git push" of ["SHELL_EXEC git"], "OPEN_APP app:editor"
@@ -205,8 +200,6 @@ def _address_it_made(args: Optional[Dict[str, Any]], goal_id: str) -> str:
     return next((a for a in asked if not any(a in text for text in known)), "")
 
 
-# ── the decision ──────────────────────────────────────────────────────────────
-
 def _goal_may(action: str, confirmed: bool, who: str, args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from eli.planning.goal_execution import classify_action
     from eli.planning.proposal_models import ProposalRecord
@@ -214,7 +207,6 @@ def _goal_may(action: str, confirmed: bool, who: str, args: Optional[Dict[str, A
     this, kinds = kinds_of(action, args)
     known = {"action_class": classify_action(action, args), "needs_confirmation": False, "state": "approved"}
     if not confirmed:
-        # what the owner keeps putting back is asked about again, though they said "always" for it
         back, always = doubted(kinds), this in own_work()
         if always and not back:
             return {**known, "allowed": True, "reason": "the owner said ELI may always do this"}
@@ -283,8 +275,6 @@ def _brief(args: Optional[Dict[str, Any]]) -> str:
     except Exception:
         return ""
 
-
-# ── the record ────────────────────────────────────────────────────────────────
 
 _queue: "queue.Queue[tuple]" = queue.Queue()
 _writer: Optional[threading.Thread] = None

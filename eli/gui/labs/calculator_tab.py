@@ -99,7 +99,6 @@ class _CalculatorTab(QWidget):
         item = self._const_table.item(row, 0)
         if item:
             sym = item.text()
-            # Map display symbol to eval key
             key_map = {"ħ": "hbar", "ε₀": "eps0", "μ₀": "mu0", "kB": "kB",
                        "NA": "NA", "me": "me", "mp": "mp", "a₀": "a0"}
             key = key_map.get(sym, sym)
@@ -161,7 +160,3 @@ class _CalculatorTab(QWidget):
         except Exception as ex:
             self._result.setText(f"Error: {ex}")
 
-
-# ═══════════════════════════════════════════════════════════════════════════
-# Physics constants reference sub-tab
-# ═══════════════════════════════════════════════════════════════════════════

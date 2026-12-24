@@ -37,8 +37,6 @@ def _obs(*sessions):
     return [{"session": f"s{i}", "turns": list(turns), "end_new_rows": []} for i, turns in enumerate(sessions)]
 
 
-# ── the script ─────────────────────────────────────────────────────────────────────────────────────
-
 def test_the_replay_script_loads_and_every_fact_names_its_words():
     script = R.load_script()
     facts = [w for _s, _t, turn in R._script_turns(script) for w in turn.get("keep") or []]
@@ -94,8 +92,6 @@ def test_a_time_of_day_is_written_as_hours_and_minutes(tmp_path):
         _script(tmp_path, [{"say": "hi"}], at="7pm")
 
 
-# ── the figures ────────────────────────────────────────────────────────────────────────────────────
-
 def test_a_question_kept_as_a_fact_counts_against_precision_and_a_lost_fact_against_recall(tmp_path):
     script = _script(tmp_path, [
         {"say": "I keep bees on the roof", "keep": ["bees"], "matters": 2},
@@ -105,8 +101,8 @@ def test_a_question_kept_as_a_fact_counts_against_precision_and_a_lost_fact_agai
     kept = [_row(1, "I keep bees on the roof"), _row(2, "where I left the ladder")]
     obs = _obs([{"new_rows": [kept[0]]}, {"new_rows": [_row(9, "boot ok", user=False)]}, {"new_rows": [kept[1]]}])
     got = R.score(script, obs, {"memories": kept})
-    assert got["figures"]["facts_precision"] == 0.5          # the ladder question is not a fact
-    assert got["figures"]["facts_recall"] == 0.5             # the leeks were never kept
+    assert got["figures"]["facts_precision"] == 0.5
+    assert got["figures"]["facts_recall"] == 0.5
     assert got["info"]["facts_lost"] == ["leeks"]
 
 
@@ -129,7 +125,7 @@ def test_claims_standing_at_the_end_are_held_to_the_last_value_said(tmp_path):
     assert got["claims_precision"] == 0.0 and got["claims_recall"] == 0.0
     state["claims"][0]["value"] = "Newfield"
     got = R.score(script, _obs([{}, {}]), state)["figures"]
-    assert got["claims_precision"] == 0.5 and got["claims_recall"] == 1.0   # the stray mood claim stays a miss
+    assert got["claims_precision"] == 0.5 and got["claims_recall"] == 1.0
 
 
 def test_a_claim_the_script_does_not_name_is_right_when_true_and_wrong_when_it_no_longer_holds(tmp_path):
@@ -220,7 +216,7 @@ def test_importance_is_read_pairwise_and_a_tie_counts_half(tmp_path):
 
 def test_the_users_focus_is_held_to_what_they_keep_coming_back_to(tmp_path):
     script = _script(tmp_path, [{"say": "hi there"}], interests=["garden", "chess"])
-    got = R.score(script, _obs([{}]), {"focus": ["week", "gardening"]})   # the last message's 'week' is no interest
+    got = R.score(script, _obs([{}]), {"focus": ["week", "gardening"]})
     assert got["figures"]["interest_focus"] == 0.5 and got["info"]["focus"] == ["week", "gardening"]
 
 
@@ -240,8 +236,6 @@ def test_a_figure_with_nothing_to_rest_on_is_not_measured(tmp_path):
     assert all(v is None for v in got["figures"].values())
 
 
-# ── the gate ───────────────────────────────────────────────────────────────────────────────────────
-
 def _run(noise=0.0, **figures):
     return {"signature": {"model": "stub", "script": "x"}, "figures": figures,
             "noise": {k: noise for k in figures}}
@@ -252,7 +246,6 @@ def test_a_drop_beyond_the_noise_regresses_and_one_within_it_does_not():
     assert R.regressions(_run(0.0, facts_recall=0.79, mrr=0.6), was) == []
     regs = R.regressions(_run(0.0, facts_recall=0.7, mrr=0.6), was)
     assert [r["figure"] for r in regs] == ["facts_recall"] and regs[0]["noise"] == 0.02
-    # the noise this run measured counts as much as the last run's
     assert R.regressions(_run(0.15, facts_recall=0.7, mrr=0.6), was) == []
 
 
@@ -281,8 +274,6 @@ def test_the_run_held_to_is_the_last_recorded_one_that_did_not_regress(tmp_path,
         "20261101T000000-replay.json", "20261102T000000-replay.json"]
 
 
-# ── the replay's processes ─────────────────────────────────────────────────────────────────────────
-
 def test_a_replay_starts_as_a_fresh_install_offline_with_the_named_model(tmp_path):
     R.D.fresh_install(tmp_path, "stub")
     settings = json.loads((tmp_path / "config" / "settings.json").read_text(encoding="utf-8"))
@@ -304,8 +295,6 @@ def test_each_run_of_a_measurement_has_its_own_fixed_hash_seed():
     assert len(set(seeds)) == R.RUNS and "0" not in seeds and seeds == [R.seed_of(i) for i in range(R.RUNS)]
 
 
-# ── the replay itself ──────────────────────────────────────────────────────────────────────────────
-
 @pytest.mark.slow
 def test_the_replay_holds_the_figures_of_the_last_recorded_run():
     base = R.baseline()
@@ -316,9 +305,8 @@ def test_the_replay_holds_the_figures_of_the_last_recorded_run():
         f"the replay now measures something else ({result['signature']} against the recorded "
         f"{base['signature']}): record it with python tools/eval/run_eval.py --target replay --record-baseline")
     regs = R.regressions(result, base)
-    R.record(result, regs)                         # the sandbox's own history
+    R.record(result, regs)
     assert not regs, R.table(result, base) + "\n" + json.dumps(regs, indent=1)
-    # it ran in copies of its own, thrown away, and nothing it was told reached this run's memory
     assert set(R.D.sandbox_parent().glob("run-*")) == leftovers
     from eli.core import paths
     assert R.D.sandbox_parent().parent == Path(paths.artifacts_dir()).resolve(), "made in the checkout, not this run's sandbox"

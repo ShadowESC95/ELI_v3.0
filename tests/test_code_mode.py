@@ -9,7 +9,6 @@ import eli.core.full_control as fc
 from eli.coding import restricted_exec as R
 
 
-# ── restricted executor: the Full Control gate ──────────────────────────────
 def test_gate_blocks_when_full_control_off(monkeypatch):
     monkeypatch.setattr(fc, "is_full_control", lambda: False)
     r = R.run_restricted("result = 1 + 1", api=object())
@@ -23,7 +22,6 @@ def test_runs_when_full_control_on(monkeypatch):
     assert r.ok is True and r.result == 10
 
 
-# ── restricted executor: the AST security whitelist ─────────────────────────
 @pytest.mark.parametrize("code", [
     "import os\nresult = os.getcwd()",
     "result = eval('1+1')",
@@ -43,7 +41,6 @@ def test_security_escapes_rejected(monkeypatch, code):
 
 
 def test_validate_program_is_pure_and_correct():
-    # static, no execution, no gate
     assert R.validate_program("result = api.recall('x')") is None
     assert R.validate_program("import os") is not None
     assert R.validate_program("y = a.__dict__") is not None
@@ -59,7 +56,6 @@ def test_runtime_error_and_stdout_captured(monkeypatch):
     assert r.ok is False and r.runtime_error and "trace" in r.stdout
 
 
-# ── the eli.api facade (sugar over execute) ─────────────────────────────────
 def test_facade_proxies_to_execute(monkeypatch):
     import eli.execution.executor_enhanced as ex
     monkeypatch.setattr(ex, "execute",
@@ -70,7 +66,6 @@ def test_facade_proxies_to_execute(monkeypatch):
     assert api.check_job(5)["args"]["job_id"] == 5
 
 
-# ── the generate → run → retry loop ─────────────────────────────────────────
 def test_code_mode_loop_and_retry(monkeypatch):
     monkeypatch.setattr(fc, "is_full_control", lambda: True)
     from eli.coding.code_mode import run_code_mode
@@ -83,11 +78,9 @@ def test_code_mode_loop_and_retry(monkeypatch):
         def check_job(self, j):
             return {"action": "CHECK_JOB", "job": j}
 
-    # one-shot success
     out = run_code_mode("list jobs", lambda p: "result = api.background_jobs()['action']", api=API())
     assert out["ok"] and out["result"] == "BACKGROUND_JOBS" and out["attempts"] == 1
 
-    # fails first (import → rejected), then fixes → retry recovers
     seq = iter(["import os\nresult = os.getcwd()", "result = api.check_job(5)['action']"])
     out = run_code_mode("check job 5", lambda p: next(seq), api=API(), max_attempts=3)
     assert out["ok"] and out["result"] == "CHECK_JOB" and out["attempts"] == 2
@@ -100,7 +93,6 @@ def test_code_mode_blocked_without_full_control(monkeypatch):
     assert out["ok"] is False and out["blocked"] is True
 
 
-# ── a program cannot keep the turn's thread ─────────────────────────────────
 def test_a_loop_that_never_ends_is_stopped_at_its_deadline(monkeypatch):
     """`while` is allowed and nothing bounded the run: a polling or runaway loop hung the turn's
     thread for good."""

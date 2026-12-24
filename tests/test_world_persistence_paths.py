@@ -96,7 +96,6 @@ def test_the_world_is_kept_where_the_data_folder_is_now_not_where_it_was_at_impo
     assert snapshots.create_snapshot("now").parent == second / "snapshots"
 
 
-# ── append-only logs must not grow forever ──────────────────────────────────# ── append-only logs must not grow forever ──────────────────────────────────
 def test_world_logs_are_trimmed(tmp_path):
     """actions.jsonl reached 41MB / 80,576 lines and events.jsonl 6.2MB on a
     normal desktop. Corrupt state backups were pruned; the logs never were, and
@@ -144,7 +143,7 @@ def test_trim_is_not_run_on_every_append(tmp_path):
 def test_trim_survives_a_missing_file(tmp_path):
     from eli.world.persistence import storage as st
     st._jsonl_since_check[str(tmp_path / "nope.jsonl")] = st._JSONL_CHECK_EVERY
-    st._trim_jsonl(tmp_path / "nope.jsonl")   # must not raise
+    st._trim_jsonl(tmp_path / "nope.jsonl")
 
 
 def test_first_append_in_a_process_always_checks(tmp_path):
@@ -157,7 +156,7 @@ def test_first_append_in_a_process_always_checks(tmp_path):
 
     p = tmp_path / "events.jsonl"
     p.write_text("".join(_json.dumps({"i": i}) + "\n" for i in range(3000)), encoding="utf-8")
-    st._jsonl_since_check.pop(str(p), None)   # as if this process just started
+    st._jsonl_since_check.pop(str(p), None)
 
     st._trim_jsonl(p, max_lines=1000)
 
@@ -165,19 +164,6 @@ def test_first_append_in_a_process_always_checks(tmp_path):
         "an oversized log survived a fresh process untouched"
     )
 
-
-# ── schema drift must not destroy the world ─────────────────────────────────
-# Five `eli_world_state.corrupt_*` backups accumulated between 2026-07-05 and
-# 2026-08-05. Three carry a complete JSON document followed by a single stray
-# "}" — the signature of two writers sharing one fixed ".tmp" name with
-# independent file offsets, fixed in ee43548 (all five predate it).
-#
-# The other two parse as perfectly valid JSON. Those were not corrupt at all:
-# `AwarenessState(**data)` raises TypeError the instant the saved state carries
-# a field the dataclass no longer declares, load() caught *every* exception,
-# renamed the user's world to ".corrupt_*" and returned an empty default. One
-# renamed attribute in a release would wipe every existing user's rooms,
-# objects, goals and habits on upgrade.
 
 def _drifted(**extra):
     base = {
@@ -269,7 +255,7 @@ def test_a_world_that_could_not_be_rebuilt_is_not_saved_over(tmp_path, monkeypat
     engine.ingest_event(WorldEvent("reflection", "test", "thinking"))
     assert p.read_bytes() == before, "the user's world was overwritten by a default one"
 
-    monkeypatch.setattr(st, "_state_from_dict", real)       # readable again: changes are saved
+    monkeypatch.setattr(st, "_state_from_dict", real)
     engine.ingest_event(WorldEvent("reflection", "test", "thinking again"))
     assert _json.loads(p.read_text(encoding="utf-8"))["world_name"] == "mine"
     assert p.read_bytes() != before
@@ -301,7 +287,7 @@ def test_unparseable_json_is_still_backed_up(tmp_path):
     from eli.world.persistence import storage as st
 
     p = tmp_path / "eli_world_state.json"
-    p.write_text('{"world_name": "mine"}}', encoding="utf-8")   # the stray-brace signature
+    p.write_text('{"world_name": "mine"}}', encoding="utf-8")
 
     st.EliWorldStorage(state_path=p).load()
 
@@ -317,9 +303,9 @@ def test_second_append_does_not_re_trim(tmp_path):
     p.write_text("".join(_json.dumps({"i": i}) + "\n" for i in range(3000)), encoding="utf-8")
     st._jsonl_since_check.pop(str(p), None)
 
-    st._trim_jsonl(p, max_lines=1000)          # trims to 1000
-    with p.open("a", encoding="utf-8") as f:   # a normal append after it
+    st._trim_jsonl(p, max_lines=1000)
+    with p.open("a", encoding="utf-8") as f:
         f.write(_json.dumps({"i": "new"}) + "\n")
-    st._trim_jsonl(p, max_lines=1000)          # must NOT rewrite again
+    st._trim_jsonl(p, max_lines=1000)
 
     assert sum(1 for _ in p.open(encoding="utf-8")) == 1001

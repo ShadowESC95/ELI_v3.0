@@ -124,7 +124,6 @@ def test_a_raising_plugin_is_reported_not_propagated(installed, monkeypatch):
     mgr, _, _ = installed
     inst = mgr._loaded["greeter"]
 
-    # Plugin.execute binds handlers as methods (`__get__`), so a stub needs self.
     def boom(self, args):
         raise RuntimeError("kaboom")
     monkeypatch.setitem(inst.actions, "hello", boom)
@@ -153,7 +152,6 @@ def test_ambiguous_bare_name_is_reported_not_guessed(installed, monkeypatch):
     assert res is not None and res["ok"] is False
     assert "more than one" in res["content"]
 
-    # …but the fully-qualified names still work.
     assert mgr.dispatch("GREETER_HELLO", {})["content"] == "hello world"
     assert mgr.dispatch("RIVAL_HELLO", {})["content"] == "rival hello"
 

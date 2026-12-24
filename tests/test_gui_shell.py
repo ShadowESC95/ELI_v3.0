@@ -34,7 +34,6 @@ def test_the_rail_shows_every_page_and_chooses_it(window):
     win, app = window
     assert win.tabs.tabBar().isHidden(), "the rail chooses the page"
     names = [b.name for b in win.rail.buttons]
-    # a tab also counts what waits in it: "Proactive (2)"
     assert names == [re.sub(r" \(\d+\)$", "", win.tabs.tabText(i).split(" ", 1)[-1].strip()) for i in range(win.tabs.count())]
     assert "Chat" in names and "Settings" in names and not any("Image" in n for n in names)
     settings = next(b for b in win.rail.buttons if b.name == "Settings")
@@ -109,7 +108,7 @@ def test_the_machine_is_read_off_the_window_thread(window, monkeypatch):
         return {"ok": True, "name": "Test Card", "total_mb": 8192, "free_mb": 2048, "used_mb": 6144,
                 "util_pct": 50}
 
-    win._runtime_stats_timer.stop()                 # the window's own 2-second reading, and one under way, land first
+    win._runtime_stats_timer.stop()
     for _ in range(300):
         app.processEvents()
         if not getattr(win, "_runtime_stats_reading", False):

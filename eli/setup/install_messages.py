@@ -4,7 +4,6 @@ from __future__ import annotations
 import random
 from typing import Dict, List
 
-# phase → rotating messages shown while backend work runs
 INSTALL_MESSAGES: Dict[str, List[str]] = {
     "welcome": [
         "Local-first AI. No cloud account. No subscription ransom note.",

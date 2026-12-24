@@ -9,7 +9,6 @@ from eli.cognition.output_governor import (
 )
 from eli.kernel import request_context as rc
 
-# What the governor used to serve as ELI's answer. None of these is ever a reply.
 _GOVERNOR_NOTES = ("Wrong frame", "Persona drift detected", "drifted into generic model-speak",
                    "got the timing wrong", "should be regenerated")
 
@@ -33,7 +32,6 @@ def test_open_head_repair_frame_asks_the_model_again(turn):
     )
     _no_note(text)
     assert "cannot remember any surgical procedure" not in text
-    # the reply misread the frame: the engine asks the model again, told what not to say
     short = turn["reply_fell_short"]
     assert "I cannot remember any surgical procedure in this context." in short["dropped"]
 
@@ -66,7 +64,6 @@ def test_engine_visible_response_governance_uses_output_governor(turn):
 
 
 @pytest.mark.parametrize("reply,left", [
-    # a disclaimer goes as a whole sentence, never as a phrase cut out of one
     ("I don't have emotions in the way humans do. That song is still a banger though.",
      "That song is still a banger though."),
     ("I do not have personal memories, beyond what is programmed. Your train leaves at nine.",
@@ -85,7 +82,7 @@ def test_a_disclaimer_goes_as_a_whole_sentence(reply, left):
 def test_a_reply_that_was_only_a_disclaimer_is_asked_for_again(reply, turn):
     out = repair_local_persona_drift(reply)
     _no_note(out)
-    assert out == reply                        # the model's own words until it says it again
+    assert out == reply
     assert turn["reply_fell_short"]["dropped"] == [reply]
 
 

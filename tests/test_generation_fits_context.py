@@ -61,7 +61,6 @@ def _fit(n_ctx, prompt_tokens, max_tokens):
     return len(p) // CHARS_PER_TOK, mt
 
 
-# ── the exact live failure ──────────────────────────────────────────────────
 def test_turn_one_is_not_truncated_mid_sentence():
     """3,893-token prompt, 2,048 requested, 4,096 window."""
     ptok, mt = _fit(4096, 3893, 2048)
@@ -76,7 +75,6 @@ def test_an_oversized_prompt_does_not_raise_and_does_not_collapse_to_128():
     assert mt > 128, "still degrading to the broker's emergency budget"
 
 
-# ── the invariant, across every shape ───────────────────────────────────────
 @pytest.mark.parametrize("n_ctx,ptok,req", [
     (4096, 3893, 2048), (4096, 5188, 2048), (4096, 100, 8192),
     (8192, 7000, 4096), (2048, 2048, 512), (32768, 30000, 8192),
@@ -94,7 +92,6 @@ def test_there_is_always_room_to_say_something(n_ctx):
     assert mt >= 96
 
 
-# ── large models must not be capped ─────────────────────────────────────────
 def test_a_128k_window_is_not_clamped_to_something_small():
     ptok, mt = _fit(131072, 8000, 32000)
     assert mt == 32000, "a large request that fits was reduced anyway"
@@ -115,7 +112,6 @@ def test_budget_is_read_from_the_model_not_a_constant():
     assert budgets == sorted(budgets) and len(set(budgets)) == 3
 
 
-# ── failure modes must not make things worse ────────────────────────────────
 def test_an_unusable_context_limit_is_passed_through_untouched(monkeypatch):
     monkeypatch.setattr(G, "_effective_ctx_limit", lambda llm: 0)
     p, mt = G._fit_generation_budget(FakeLLM(0), _prompt(100), 512)
@@ -137,14 +133,3 @@ def test_a_failing_truncator_still_returns_a_fitting_budget(monkeypatch):
     _, mt = _fit(4096, 5000, 2048)
     assert mt >= 1
 
-
-# ── the clamp must sit where it cannot be bypassed ──────────────────────────
-
-
-# NOTE: the loader's candidate ORDER is asserted in
-# tests/test_vram_reserve_single_default.py, alongside the reserve default that
-# is the actual reason the first attempt failed. An earlier version of this file
-# asserted a ctx-percentage step-down inserted straight after the user's
-# settings — that was the wrong fix and was reverted: it cut context FIRST,
-# inverting hardware_profile.allocate()'s documented "layers -> batch -> ctx
-# LAST" order, which exists so the user's context survives.

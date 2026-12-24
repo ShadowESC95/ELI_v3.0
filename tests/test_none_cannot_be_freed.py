@@ -28,7 +28,7 @@ def test_before_312_none_gets_a_reserve():
             "b = sys.getrefcount(None); sr.pin_singletons()\n"
             "print(sys.getrefcount(None) - b > sr._RESERVE // 2, sr.pin_singletons())" % str(ROOT))
     out = subprocess.run([shutil.which("python3.11"), "-c", code], capture_output=True, text=True, timeout=60)
-    assert out.stdout.split() == ["True", "False"], out.stderr   # applied once, not twice
+    assert out.stdout.split() == ["True", "False"], out.stderr
 
 
 def test_the_frozen_app_is_built_on_a_python_where_none_cannot_be_freed():

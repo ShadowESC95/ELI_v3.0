@@ -25,8 +25,6 @@ from eli.core.runtime_settings import (
 )
 
 
-# ── DEFAULTS completeness ─────────────────────────────────────────────────
-
 def test_defaults_has_provider():
     assert "provider" in DEFAULTS
 
@@ -35,7 +33,7 @@ def test_defaults_has_model_path():
 
 def test_defaults_has_n_ctx():
     assert "n_ctx" in DEFAULTS
-    assert DEFAULTS["n_ctx"] == 0          # auto: sized for the model and machine in use
+    assert DEFAULTS["n_ctx"] == 0
 
 def test_defaults_has_max_tokens():
     assert "max_tokens" in DEFAULTS
@@ -72,8 +70,6 @@ def test_defaults_has_image_keys():
         assert k in DEFAULTS
 
 
-# ── KEY CLASSIFICATION ────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("key", ["n_ctx", "max_tokens", "top_k", "n_gpu_layers",
                                   "n_threads", "batch_size", "image_steps"])
 def test_int_keys_classification(key):
@@ -88,8 +84,6 @@ def test_float_keys_classification(key):
 def test_bool_keys_classification(key):
     assert key in BOOL_KEYS
 
-
-# ── _coerce_value ─────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("key,raw,expected", [
     ("n_ctx", "8192", 8192),
@@ -145,8 +139,6 @@ def test_coerce_unknown_key_passthrough():
     assert result == "some_value"
 
 
-# ── _migrate_legacy_keys ──────────────────────────────────────────────────
-
 def test_migrate_gpu_layers():
     data = {"gpu_layers": 11, "model_path": "model.gguf"}
     out, migrated = _migrate_legacy_keys(data)
@@ -162,10 +154,9 @@ def test_migrate_cpu_threads():
     assert "cpu_threads" in migrated
 
 def test_migrate_does_not_override_canonical():
-    # If n_gpu_layers already present, legacy gpu_layers should NOT override it
     data = {"gpu_layers": 5, "n_gpu_layers": 11}
     out, migrated = _migrate_legacy_keys(data)
-    assert out["n_gpu_layers"] == 11  # canonical value preserved
+    assert out["n_gpu_layers"] == 11
     assert "gpu_layers" not in out
 
 def test_migrate_no_legacy_keys():
@@ -195,9 +186,9 @@ def test_a_thread_count_the_tuner_wrote_goes_back_to_auto_once(monkeypatch):
     monkeypatch.setattr("os.cpu_count", lambda: 12)
     out, migrated = _bring_up_to_date({"n_threads": 10})
     assert out["n_threads"] == 0 and "settings_revision" in migrated
-    out, migrated = _bring_up_to_date({**out, "n_threads": 10})    # chosen afterwards: kept
+    out, migrated = _bring_up_to_date({**out, "n_threads": 10})
     assert out["n_threads"] == 10 and migrated == []
-    assert _bring_up_to_date({"n_threads": 4})[0]["n_threads"] == 4  # not a figure the tuner wrote
+    assert _bring_up_to_date({"n_threads": 4})[0]["n_threads"] == 4
 
 
 def test_a_saved_on_for_expert_offload_becomes_auto_once():
@@ -206,7 +197,7 @@ def test_a_saved_on_for_expert_offload_becomes_auto_once():
     from eli.core.runtime_settings import _bring_up_to_date
     out, _ = _bring_up_to_date({"settings_revision": 2, "moe_expert_offload": "on"})
     assert out["moe_expert_offload"] == "auto"
-    out, migrated = _bring_up_to_date({**out, "moe_expert_offload": "all"})    # chosen afterwards: kept
+    out, migrated = _bring_up_to_date({**out, "moe_expert_offload": "all"})
     assert out["moe_expert_offload"] == "all" and migrated == []
 
 
@@ -224,8 +215,6 @@ def test_a_gpu_layer_count_saved_as_the_users_by_an_older_build_is_the_tuners():
     assert out["n_gpu_layers_source"] == "user" and migrated == []
     assert pinned_gpu_layers_for_model("/m/nemotron.gguf", out) == 21
 
-
-# ── _resolve_relative_model_paths ────────────────────────────────────────
 
 def test_relative_path_resolved_to_absolute():
     settings = {"model_path": "models/gguf/base/test.gguf"}
@@ -255,8 +244,6 @@ def test_non_path_keys_untouched():
     assert result["n_ctx"] == 16384
 
 
-# ── _heal_model_paths ─────────────────────────────────────────────────────
-
 def test_heal_valid_path_unchanged(tmp_path):
     model = tmp_path / "model.gguf"
     model.write_bytes(b"fake")
@@ -272,7 +259,6 @@ def test_heal_empty_path_unchanged():
     assert not changed
 
 def test_heal_relative_path_skipped():
-    # Relative paths are handled by _resolve_relative_model_paths, not healer
     settings = {"model_path": "models/test.gguf"}
     result, changed = _heal_model_paths(settings)
     assert not changed
@@ -281,19 +267,13 @@ def test_heal_relative_path_skipped():
 def test_heal_syncs_model_path_from_fallback(tmp_path):
     model = tmp_path / "model.gguf"
     model.write_bytes(b"fake")
-    # model_path is stale, but custom_model_path points to real file
-    # Note: heal only heals stale absolute paths in real dirs; this tests model_path sync logic
     settings = {
         "model_path": "/stale/path/model.gguf",
         "custom_model_path": str(model),
     }
     result, changed = _heal_model_paths(settings)
-    # model_path should be synced to working custom_model_path
     if changed:
         assert Path(result["model_path"]).exists()
-
-
-# ── load_settings ─────────────────────────────────────────────────────────
 
 
 def test_load_settings_has_all_defaults(tmp_settings_file, monkeypatch):
@@ -349,11 +329,8 @@ def test_load_settings_model_path_fallback(tmp_settings_file, monkeypatch):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_settings_file))
     tmp_settings_file.write_text(json.dumps({"custom_model_path": "/some/model.gguf"}))
     result = load_settings()
-    # model_path should fall back to custom_model_path if empty
     assert result["model_path"] == "/some/model.gguf"
 
-
-# ── save_settings ─────────────────────────────────────────────────────────
 
 def test_save_settings_writes_file(tmp_settings_file, monkeypatch):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_settings_file))
@@ -395,8 +372,6 @@ def test_save_settings_project_paths_are_portable(tmp_settings_file, monkeypatch
     assert data["model_path"] == "models/gguf/base/portable-test.gguf"
 
 
-# ── update_settings ───────────────────────────────────────────────────────
-
 def test_update_settings_returns_full_dict(tmp_settings_file, monkeypatch):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_settings_file))
     result = update_settings(temperature=0.4)
@@ -409,8 +384,6 @@ def test_update_settings_persists(tmp_settings_file, monkeypatch):
     data = json.loads(tmp_settings_file.read_text())
     assert data["theme"] == "light"
 
-
-# ── ENV_TO_KEY mapping completeness ──────────────────────────────────────
 
 def test_env_to_key_has_provider():
     assert "ELI_PROVIDER" in ENV_TO_KEY
@@ -431,8 +404,6 @@ def test_env_to_key_all_values_in_defaults():
         assert key in DEFAULTS or key in ("model_path",), f"{key} from {env_name} not in DEFAULTS"
 
 
-# ── _MODEL_PATH_KEYS ──────────────────────────────────────────────────────
-
 def test_model_path_keys_set():
     assert "model_path" in _MODEL_PATH_KEYS
     assert "bundled_model_path" in _MODEL_PATH_KEYS
@@ -440,8 +411,6 @@ def test_model_path_keys_set():
     assert "gguf_model_path" in _MODEL_PATH_KEYS
     assert "image_model_path" in _MODEL_PATH_KEYS
 
-
-# ── LEGACY_KEY_MIGRATIONS ─────────────────────────────────────────────────
 
 def test_legacy_migrations_defined():
     assert "gpu_layers" in LEGACY_KEY_MIGRATIONS
@@ -452,14 +421,6 @@ def test_legacy_migrations_map_to_canonical():
     assert LEGACY_KEY_MIGRATIONS["cpu_threads"] == "n_threads"
 
 
-# ── corrupt settings file must not silently masquerade as real config ──────
-#
-# A corrupt/truncated settings.json used to fall back to DEFAULTS with zero
-# signal that the user's real saved configuration was discarded -- downstream
-# code reporting "gpu layers configured: N" had no way to know N was a
-# built-in default rather than something the user actually set. Confirmed
-# with a clean first-run (no file at all) NOT raising the same flag, since
-# that is not an error.
 def test_corrupt_settings_file_is_flagged(tmp_path, monkeypatch):
     from eli.core import runtime_settings as rs
 
@@ -539,7 +500,7 @@ def test_a_read_never_puts_the_file_it_read_back_over_a_newer_one(tmp_path, monk
     import threading
     from eli.core import runtime_settings as rs
     saved = tmp_path / "settings.json"
-    saved.write_text(json.dumps({"tts_voice": "en_US-amy-medium"}), encoding="utf-8")   # older: no revision
+    saved.write_text(json.dumps({"tts_voice": "en_US-amy-medium"}), encoding="utf-8")
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(saved))
     has_read, has_saved = threading.Event(), threading.Event()
     bring_up_to_date = rs._bring_up_to_date
@@ -570,7 +531,7 @@ def test_a_folder_set_outside_the_install_is_kept_unless_it_is_another_elis(tmp_
     old_install = tmp_path / "old_install"
     (old_install / "eli" / "cognition").mkdir(parents=True)
     (old_install / "eli" / "gui").mkdir()
-    sandbox = tmp_path / "sandbox" / "config"                 # not made yet
+    sandbox = tmp_path / "sandbox" / "config"
     monkeypatch.setenv("ELI_CONFIG_DIR", str(sandbox))
     monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(old_install / "artifacts"))
     rs._eli_runtime_clear_stale_env_paths()

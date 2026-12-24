@@ -40,7 +40,6 @@ def _code(p: Path) -> str:
                      if not l.strip().startswith("#"))
 
 
-# ── the Vulkan loader must be preloaded, not just CUDA ─────────────────────
 def test_preloader_loads_the_vulkan_loader():
     code = _code(PACK)
     body = code[code.index("def preload_native_libs"):]
@@ -64,7 +63,6 @@ def test_windows_preloads_the_vulkan_runtime_too():
     assert "vulkan-1.dll" in body
 
 
-# ── layer 1: install must prove offload, not just import ───────────────────
 def test_install_verify_requires_actual_offload():
     body = _code(PACK)
     probe = body[body.index("def _verify("):]
@@ -88,7 +86,6 @@ def test_a_pack_that_cannot_offload_is_removed_and_explained():
         "the failure message does not say why keeping the pack would be worse"
 
 
-# ── layer 2: every start must re-prove it, in THIS environment ─────────────
 def test_activation_verifies_offload_in_this_environment():
     code = _code(HOOK)
     assert "activate_gpu_pack_runtime" in code, \
@@ -149,7 +146,6 @@ def test_the_opt_out_still_exists():
     assert "ELI_DISABLE_GPU_PACK" in _code(HOOK)
 
 
-# ── live: the pack installed on this machine must satisfy the contract ─────
 def test_installed_pack_reports_offload_after_preload(machine_gpu):
     """In a process of its own: a pack's native libraries never leave the process that loads them, and
     this run has others. Two builds in one process end in a double free."""
@@ -163,9 +159,6 @@ def test_installed_pack_reports_offload_after_preload(machine_gpu):
     done = subprocess.run([sys.executable, "-c", check, str(PACK.parent), str(gpu_dir)],
                           capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, f"the installed pack fails its own contract: {done.stdout[-200:]} {done.stderr[-200:]}"
-
-
-# ── layer 3: a pack that cannot READ the model must step aside by itself ───
 
 
 def test_deactivation_is_a_noop_when_no_pack_is_active(monkeypatch):

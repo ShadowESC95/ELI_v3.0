@@ -70,7 +70,7 @@ def input_backend() -> dict[str, Any]:
         }
     if pc.LINUX:
         ds = display_server()
-        tools = pc.native_input_tools()     # the order input is tried in, leaving out a ydotool too old to use
+        tools = pc.native_input_tools()
         out = {"primary": tools[0] if tools else "pyautogui", "fallback": "pyautogui", "display": ds,
                "note": ("Wayland: ydotool + ydotoold (uinput) is native; xdotool only reaches XWayland clients."
                         if ds == "wayland" else "X11: xdotool preferred; PyAutoGUI fallback.")}

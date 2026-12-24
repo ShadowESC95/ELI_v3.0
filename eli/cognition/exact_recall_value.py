@@ -38,7 +38,6 @@ def exact_value_from_hits(user_input: str, payload: Any) -> Optional[str]:
     for hit in hits:
         if not isinstance(hit, dict):
             continue
-        # A prior assignment by the person: not ELI's words, a tool's output or an imported document.
         if str(hit.get("role") or "user").lower() not in ("user", "human"):
             continue
         if str(hit.get("origin") or "").lower() in _NOT_THE_PERSON:

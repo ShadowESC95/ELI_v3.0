@@ -17,9 +17,6 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-# What the window sets for the load when OK is pressed or a choice changes (its _apply_env, the RAM
-# and fit choices), kept to the test: the window's CPU choice on a machine with no GPU runtime set
-# ELI_FORCE_GPU_LAYERS=0, and every later recommendation in the run came out at 0 layers.
 _WINDOW_ENV = ("ELI_FORCE_CTX", "ELI_RAM_BUDGET_PERCENT", "ELI_FIT_PRIORITY", "ELI_GPU_DEVICES",
                "ELI_GGUF_TENSOR_SPLIT", "ELI_CTX_FRACTION", "ELI_TARGET_BATCH", "ELI_VRAM_RESERVE_MB",
                "ELI_FORCE_GPU_LAYERS", "ELI_MOE_EXPERT_OFFLOAD", "ELI_MODEL_TRAIN_CTX", "ELI_MODEL_PATH")
@@ -34,7 +31,7 @@ def _the_window_leaves_nothing_behind(monkeypatch, tmp_path):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "settings.json"))
     yield
     from eli.core import load_plan
-    load_plan.set_choice_pending(False)       # a window a test made and never closed
+    load_plan.set_choice_pending(False)
 
 
 def _dialog(models, path):
@@ -82,7 +79,7 @@ def test_dropdown_matches_the_path_even_when_is_file_check_fails(app, tmp_path):
     live filesystem check succeeding at that exact instant."""
     scanned = tmp_path / "other-model.gguf"
     scanned.write_bytes(b"x" * 10)
-    missing = tmp_path / "not-yet-visible.gguf"  # deliberately NOT created
+    missing = tmp_path / "not-yet-visible.gguf"
     d = _dialog(
         [{"source": "custom", "name": "other-model.gguf", "path": str(scanned), "size_gb": 0.1}],
         str(missing),
@@ -106,8 +103,6 @@ def test_a_browsed_model_is_what_the_list_shows(app, tmp_path, monkeypatch):
     d._browse_gguf_file()
     assert d.gguf_combo.currentData() == str(picked) == d.model_path_input.text()
 
-
-# ── the window stays live, and the choice is the user's ─────────────────────
 
 def _settle(app, until, timeout=10.0):
     import time
@@ -227,7 +222,6 @@ def test_the_options_scroll_and_ok_and_cancel_stay_on_a_short_screen(app, tmp_pa
     buttons = d.findChild(QDialogButtonBox)
     assert not d._options.isAncestorOf(buttons), "OK and Cancel are outside what scrolls"
     assert d._options.isAncestorOf(d.load_now_checkbox), "the last option scrolls into view"
-    # the wheel over a box that was not clicked into scrolls the options and leaves the box's value
     box = next(b for b in d._options.widget().findChildren(QAbstractSpinBox) if b.isEnabled())
     before = box.value()
     wheel = QWheelEvent(QPointF(1, 1), QPointF(1, 1), QPoint(0, 0), QPoint(0, 120), Qt.MouseButton.NoButton,

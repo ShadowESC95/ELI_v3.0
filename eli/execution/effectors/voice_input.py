@@ -11,7 +11,6 @@ def _h_dictate(a, args):
     try:
         action = str(args.get("action") or "start").lower()
         if action == "start":
-            # Signal the GUI to enable dictation mode; GUI handles the loop
             msg = "Dictation mode activated. Speak clearly — I'm listening. Say 'stop dictation' to end."
             return {"ok": True, "action": a, "content": msg, "response": msg,
                     "dictate_start": True}
@@ -95,7 +94,6 @@ def _h_transcribe(a, args):
             msg = f"Transcription of {src_path.name}:\n\n{text}" if text else "No speech detected."
             return {"ok": True, "action": a, "content": msg, "response": msg, "text": text}
         else:
-            # Live microphone transcription — single utterance
             import numpy as np, sounddevice as sd
             from eli.perception.local_whisper_stt import faster_whisper
             sr = 16000
@@ -126,7 +124,6 @@ def _h_transcribe(a, args):
                         "content": "No audio captured.", "response": "No audio captured."}
             audio = np.concatenate(frames).astype("float32")
             model = faster_whisper().WhisperModel("small", device="cpu", compute_type="int8")
-            # the samples themselves, recorded at 16 kHz: no file for PyAV to open
             segments, _ = model.transcribe(audio, vad_filter=True)
             text = " ".join(seg.text.strip() for seg in segments).strip()
             msg = f"Transcribed: {text}" if text else "No speech detected."

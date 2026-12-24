@@ -146,7 +146,6 @@ def upsert_state(action: str, *, db_path: Optional[str | Path] = None,
         conn.close()
 
 
-# A failure naming something missing from this machine (a module, a program, an extra); a missing file is the user's.
 _MISSING_PART_RE = re.compile(r"no module named|modulenotfounderror|\b(?:isn't|is not|not) installed\b|command not found",
                               re.I)
 

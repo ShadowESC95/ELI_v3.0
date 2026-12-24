@@ -9,25 +9,21 @@ from __future__ import annotations
 import pytest
 
 
-# ── model-agnostic target modules ────────────────────────────────────────────
 def test_target_modules_honours_explicit_override():
     from eli.learning.lora_trainer import _resolve_target_modules
     assert _resolve_target_modules(object(), {"target_modules": ["qkv_proj"]}) == ["qkv_proj"]
 
 
 def test_target_modules_falls_back_to_all_linear_when_unknown():
-    # with torch mocked / no recognisable Linear leaves → architecture-agnostic default
     from eli.learning.lora_trainer import _resolve_target_modules
     assert _resolve_target_modules(object(), {}) == "all-linear"
 
 
-# ── pipeline DAG (dry-run) ───────────────────────────────────────────────────
 def test_pipeline_runs_stages_in_order_dry_run():
     from eli.learning.lora_pipeline import run_pipeline
     r = run_pipeline("eli_phi", execute=False)
     assert r["dry_run"] is True and r["executed"] is False
     order = [s["stage"] for s in r["stages"]]
-    # preflight first, build_job second, train + eval present
     assert order[:2] == ["preflight", "build_job"]
     assert "train" in order and "eval" in order
 
@@ -45,7 +41,6 @@ def test_pipeline_bad_target_handled():
     assert isinstance(r, dict) and "stages" in r and r["dry_run"] is True
 
 
-# ── actions ──────────────────────────────────────────────────────────────────
 def test_lora_status_action_reports_readiness():
     from eli.execution.executor_enhanced import execute
     r = execute("LORA_STATUS", {})
@@ -66,7 +61,6 @@ def test_lora_actions_supported():
     assert "LORA_STATUS" in SUPPORTED_ACTIONS and "LORA_TRAIN" in SUPPORTED_ACTIONS
 
 
-# ── routing + scheduling ─────────────────────────────────────────────────────
 @pytest.mark.parametrize("phrase,expected", [
     ("lora status", "LORA_STATUS"),
     ("is lora ready", "LORA_STATUS"),

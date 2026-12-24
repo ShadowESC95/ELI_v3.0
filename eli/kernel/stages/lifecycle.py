@@ -17,14 +17,12 @@ from typing import Dict
 
 from eli.core import runtime_settings
 from eli.kernel.stages._common import _eli_test_mode
-# the engine's own module-level handle
 from eli.kernel.stages.model_runtime import gguf_inference
 from eli.utils.log import get_logger
 import logging
 
 log = get_logger(__name__)
 
-# Run the destructive teardown once per process: the close steps hit singletons shared by every engine, and a second close double-frees the CUDA handles.
 _ELI_NATIVE_TEARDOWN_DONE = False
 
 
@@ -64,7 +62,6 @@ class LifecycleMixin:
 
         log.debug("[COGNITIVE] Shutdown: flushing session state…")
 
-        # 0. Abort every generation in flight at its next token and refuse new ones (3.4's summary is exempted); closeEvent signals this too.
         try:
             from eli.cognition import gguf_inference as _ggi_sd
             _ggi_sd.signal_shutdown()
@@ -72,7 +69,6 @@ class LifecycleMixin:
         except Exception as _sd_err:
             log.debug(f"[COGNITIVE] Shutdown: inference abort signal failed (non-fatal): {_sd_err}")
 
-        # 1. Stop the proactive daemon FIRST, so no more writes happen during teardown.
         try:
             daemon = getattr(self, "proactive_daemon", None)
             if daemon is not None and hasattr(daemon, "stop"):
@@ -81,7 +77,6 @@ class LifecycleMixin:
         except Exception as _pd_err:
             log.debug(f"[COGNITIVE] Shutdown: proactive daemon stop failed (non-fatal): {_pd_err}")
 
-        # 2. Flush working memory: every conversation's pins are kept for its user; only the owner's go into long-term memory.
         try:
             _wm_db = str(getattr(self.memory, "db_path", "") or "")
             for _wm in self._all_working_memories():
@@ -95,7 +90,6 @@ class LifecycleMixin:
         except Exception as _wm_err:
             log.debug(f"[COGNITIVE] Shutdown: WM flush failed (non-fatal): {_wm_err}")
 
-        # 3. Log session narrative as a memory for next-session continuity
         try:
             if self._engagement:
                 narrative = self._engagement.session_narrative()
@@ -114,7 +108,6 @@ class LifecycleMixin:
         except Exception as _eng_err:
             log.debug(f"[COGNITIVE] Shutdown: engagement flush failed (non-fatal): {_eng_err}")
 
-        # 3.3 What waits for the owner's pause (inference_broker.when_idle) is dropped, not run: no model call starts once ELI is closing.
         try:
             from eli.cognition.inference_broker import discard_idle_work
             _dropped = discard_idle_work()
@@ -124,7 +117,6 @@ class LifecycleMixin:
         except Exception as _iw_err:
             log.warning(f"[COGNITIVE] Shutdown: the work waiting for the owner's pause was not dropped: {_iw_err}")
 
-        # 3.4 The in-depth end-of-session summary: the one model call after the abort (allow_one_call_during_shutdown), only when this model's measured speed fits the owner's usual pause; else the heuristic summary now and the note later (write_pending_session_summaries).
         try:
             from eli.runtime.profile_extractor import write_llm_session_summary
             _ss = write_llm_session_summary(
@@ -139,7 +131,6 @@ class LifecycleMixin:
         except Exception as _ss_err:
             log.debug(f"[COGNITIVE] Shutdown: session summary failed (non-fatal): {_ss_err}")
 
-        # Steps 4-8 touch process-global singletons: at most once per process.
         global _ELI_NATIVE_TEARDOWN_DONE
         if _ELI_NATIVE_TEARDOWN_DONE:
             log.debug("[COGNITIVE] Shutdown: native teardown already done by another instance; skipping shared steps.")
@@ -147,14 +138,12 @@ class LifecycleMixin:
             return
         _ELI_NATIVE_TEARDOWN_DONE = True
 
-        # 4. Final reflection pass — extract patterns from this session's memories
         try:
             from eli.runtime.reflection import reflect_on_memories
             reflect_on_memories(days=1)
         except Exception:
             logging.getLogger(__name__).debug("suppressed exception", exc_info=True)
 
-        # 5. Self-improvement analysis on exit (if there were failures); analysis only, as fix proposals block on inference.
         try:
             from eli.runtime.self_improvement import get_self_improvement
             si = get_self_improvement()
@@ -162,7 +151,6 @@ class LifecycleMixin:
         except Exception:
             logging.getLogger(__name__).debug("suppressed exception", exc_info=True)
 
-        # 6. Close the memory store — final WAL checkpoint, then SQLite handles.
         try:
             close_fn = getattr(self.memory, "close", None)
             if callable(close_fn):
@@ -171,25 +159,22 @@ class LifecycleMixin:
         except Exception as _mem_err:
             log.debug(f"[COGNITIVE] Shutdown: memory close failed (non-fatal): {_mem_err}")
 
-        # 7. Close the vector-store embedder (also a Llama instance), read from the module singleton without lazy-init.
         try:
             from eli.memory import vector_store as _vs_mod
             vs = getattr(_vs_mod, "_store", None)
             if vs is not None:
-                vs.flush(pending_only=True)   # memories added since the last batched save
+                vs.flush(pending_only=True)
                 vs.close()
                 log.debug("[COGNITIVE] Shutdown: vector-store embedder closed")
         except Exception as _emb_err:
             log.debug(f"[COGNITIVE] Shutdown: embedder close failed (non-fatal): {_emb_err}")
 
-        # 7b. Release the co-resident vision model's CUDA context before the text model.
         try:
             from eli.perception.vision import unload_resident_fast_model
             unload_resident_fast_model()
         except Exception as _rv_err:
             log.debug(f"[COGNITIVE] Shutdown: resident vision close failed (non-fatal): {_rv_err}")
 
-        # 8. Explicit GGUF unload; native stderr is silenced around it only (llama.cpp's destructor prints a benign buffer-size line).
         try:
             import os as _os_sd, sys as _sys_sd
             from eli.cognition.gguf_inference import unload_model
@@ -267,7 +252,6 @@ class LifecycleMixin:
             user_msgs = [t["content"] for t in recent if t.get("role") == "user" and t.get("content")]
             if not user_msgs:
                 return
-            # Extract key topics from user messages
             _stopwords = {"i", "me", "my", "the", "a", "an", "is", "was", "it", "to", "do",
                           "you", "your", "and", "or", "of", "in", "on", "for", "what", "how",
                           "can", "that", "this", "with", "not", "are", "have", "has", "be",
@@ -282,7 +266,6 @@ class LifecycleMixin:
             if not top_topics:
                 return
             digest = f"Session digest ({len(recent)} turns): topics — {', '.join(top_topics)}. Last user message: {user_msgs[-1][:100]}"
-            # Dedup: only store if meaningfully different from last digest
             try:
                 existing = self.memory.recall_memory(top_topics[0], limit=2)
                 if any("Session digest" in str(m.get("text", "")) for m in existing):
@@ -307,9 +290,9 @@ class LifecycleMixin:
          "300") or 300)
             time.sleep(max(0, initial_delay))
             last_reflection = 0.0
-            _FLOOR = 30 * 60      # never reflect more than once per 30 min, even under a signal burst
-            _CEILING = 24 * 3600  # still reflect at least once a day with zero signal
-            _POLL = 30 * 60       # how often to check for an early-wake signal
+            _FLOOR = 30 * 60
+            _CEILING = 24 * 3600
+            _POLL = 30 * 60
             while self.running:
                 self._reflection_wake.wait(timeout=_POLL)
                 self._reflection_wake.clear()
@@ -361,7 +344,6 @@ class LifecycleMixin:
                 insights = result.get("insights", [])
                 if insights:
                     log.debug(f"[COGNITIVE] eli-reflection: {len(insights)} insights generated")
-                    # reflect_on_period already stores each insight: not stored again here.
             except Exception as e:
                 log.debug(f"[COGNITIVE] Reflection failed: {e}")
         finally:

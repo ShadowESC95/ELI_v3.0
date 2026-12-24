@@ -12,7 +12,6 @@ from typing import Optional
 
 log = logging.getLogger(__name__)
 
-# Default wall budget for one self-repair solve: generous for a single call, far below an unbounded run.
 DEFAULT_SOLVE_BUDGET_S = 600.0
 
 

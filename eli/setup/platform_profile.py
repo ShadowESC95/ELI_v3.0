@@ -11,9 +11,9 @@ from typing import Optional
 class InstallProfile(str, Enum):
     """Which installer path ELI should use on this host."""
 
-    DESKTOP = "desktop"              # Full GUI + desktop app (Linux/macOS/Windows x64)
-    ANDROID_HEADLESS = "android"     # Termux / Android — CPU headless runtime only
-    WINDOWS_WOA = "windows_woa"      # Windows on ARM (Snapdragon) — CPU/Vulkan experimental
+    DESKTOP = "desktop"
+    ANDROID_HEADLESS = "android"
+    WINDOWS_WOA = "windows_woa"
 
 
 @dataclass(frozen=True)

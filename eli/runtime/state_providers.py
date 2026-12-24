@@ -20,7 +20,6 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _LOCK = threading.RLock()
-# name -> (capture() -> Any, restore(Any) -> None)
 _PROVIDERS: Dict[str, Tuple[Callable[[], Any], Callable[[Any], None]]] = {}
 
 

@@ -13,8 +13,6 @@ def test_quick_personal_memory_still_returns_direct_visible_text():
         reasoning_mode="quick",
     )
 
-    # the router's PERSONAL_MEMORY_SUMMARY answers it now (the shortcuts follow the router), as a result whose
-    # text is shown as it is
     text = out if isinstance(out, str) else str((out or {}).get("content") or "")
     assert text.strip()
     assert "{'ok'" not in text[:120]

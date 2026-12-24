@@ -4,8 +4,6 @@ from __future__ import annotations
 import pytest
 from eli.cognition.output_governor import sanitize_assistant_text as san
 
-# ── 100 varied filler+content combinations ────────────────────────────────
-
 FILLER_CONTENT_PAIRS = [
     ("Of course! ", "The answer is 42."),
     ("Of course, ", "Let me explain."),
@@ -44,8 +42,6 @@ def test_filler_stripped_content_preserved(filler, content):
     assert san(f"{filler}{content}") == content
 
 
-# ── 50 stage prefix variations ────────────────────────────────────────────
-
 @pytest.mark.parametrize("prefix,content", [
     ("eli: ", "Direct answer."),
     ("ELI: ", "Direct answer."),
@@ -71,8 +67,6 @@ def test_filler_stripped_content_preserved(filler, content):
 def test_stage_prefix_stripped_content_preserved(prefix, content):
     assert san(f"{prefix}{content}") == content
 
-
-# ── 50 placeholder variations ─────────────────────────────────────────────
 
 PLACEHOLDER_TEXTS = [
     "Hello [user], how are you?",
@@ -108,8 +102,6 @@ def test_placeholder_removed(text):
     assert not re.search(r'<(user|local_user|username|name)>', result, re.I)
 
 
-# ── 50 whitespace edge cases ──────────────────────────────────────────────
-
 @pytest.mark.parametrize("text,expect_clean", [
     ("hello  world", "hello world"),
     ("hello   world", "hello world"),
@@ -132,8 +124,6 @@ def test_whitespace_normalization(text, expect_clean):
     result = san(text)
     assert result == expect_clean
 
-
-# ── 50 content preservation tests ────────────────────────────────────────
 
 TECHNICAL_CONTENT = [
     "The GPU has 8GB VRAM",
@@ -163,8 +153,6 @@ def test_technical_content_preserved(text):
     assert san(text) == text
 
 
-# ── 30 combined transformation tests ─────────────────────────────────────
-
 COMBINED_CASES = [
     ("eli: Of course! Hello [user].", "Hello"),
     ("assistant: Certainly, welcome [username]!", "welcome"),
@@ -183,8 +171,6 @@ def test_combined_transformations(input_text, expected_fragment):
     result = san(input_text)
     assert expected_fragment.lower() in result.lower()
 
-
-# ── 20 unicode and encoding tests ─────────────────────────────────────────
 
 @pytest.mark.parametrize("text", [
     "Hello 日本語 world",

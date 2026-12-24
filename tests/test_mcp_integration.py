@@ -17,10 +17,6 @@ import pytest
 from eli.integrations.mcp import client as mcp_client
 
 
-# --------------------------------------------------------------------------
-# Client: config and failure reporting
-# --------------------------------------------------------------------------
-
 def test_no_config_means_no_servers(monkeypatch, tmp_path):
     monkeypatch.setattr(mcp_client, "config_path", lambda: tmp_path / "absent.json")
     assert mcp_client.load_config() == {}
@@ -73,10 +69,6 @@ def test_calling_with_nothing_configured_says_so(monkeypatch, tmp_path):
     assert res["ok"] is False and "no MCP servers are configured" in res["error"]
 
 
-# --------------------------------------------------------------------------
-# Effector surface
-# --------------------------------------------------------------------------
-
 def test_effector_actions_are_registered_and_reachable():
     from eli.execution.effectors.registry import registered_actions
     import eli.execution.executor_enhanced as ex
@@ -111,10 +103,6 @@ def test_mcp_routes_do_not_steal_ordinary_traffic():
         assert route(phrase)["action"] not in mine, f"{phrase!r} was hijacked"
 
 
-# --------------------------------------------------------------------------
-# End to end: ELI's client against ELI's server, over a real subprocess
-# --------------------------------------------------------------------------
-
 @pytest.mark.timeout(120)
 def test_eli_client_talks_to_eli_server_over_stdio(monkeypatch, tmp_path):
     """The whole loop: spawn the real server, discover its tools, call one."""
@@ -128,13 +116,12 @@ def test_eli_client_talks_to_eli_server_over_stdio(monkeypatch, tmp_path):
 
     cfg = tmp_path / "mcp_servers.json"
     cfg.write_text(json.dumps({"mcpServers": {
-        # The sandbox hides $HOME; the server needs the repo (code + venv) and the launcher.
         "eli": {"command": sys.executable, "args": [str(launcher)], "enabled": True,
                 "read_paths": [str(_repo_root()), str(tmp_path)]}}}), encoding="utf-8")
     monkeypatch.setattr(mcp_client, "config_path", lambda: cfg)
     monkeypatch.setenv("ELI_MCP_CONFIG", str(cfg))
     from eli.plugins.mcp import allow_uncontained
-    allow_uncontained("eli")              # the user's exception where this machine cannot contain it
+    allow_uncontained("eli")
 
     mcp_client.shutdown_all()
     try:

@@ -31,7 +31,6 @@ from eli.execution import router_enhanced as router
 from eli.kernel import engine as eng
 
 
-# ── a diagnostic must measure, not recite configuration ────────────────────
 def test_voice_agent_probes_the_live_tts_layer():
     src = Path("eli/cognition/agent_bus.py").read_text(encoding="utf-8")
     start = src.index("class VoiceAgent") if "class VoiceAgent" in src else 0
@@ -61,7 +60,6 @@ def test_live_tts_probe_reports_a_real_engine(monkeypatch, tmp_path):
     assert str(backends["active_model"]).endswith(".onnx")
 
 
-# ── template placeholders must never reach the user ────────────────────────
 def test_unknown_failed_action_does_not_print_the_placeholder():
     line = eng._failed_executor_surface("ok=false something broke").splitlines()[0]
     assert "ACTION" not in line, f"placeholder leaked: {line!r}"
@@ -79,7 +77,6 @@ def test_action_sentinel_is_never_interpolated():
     assert 'act != "ACTION"' in code, "the sentinel is no longer excluded"
 
 
-# ── fragmentary input gets a sentence, not a JSON dump ─────────────────────
 @pytest.mark.parametrize("fragment", ["ply", "th", "uh", "mm"])
 def test_fragment_guard_speaks_english(fragment):
     out = router.route(fragment)
@@ -99,7 +96,6 @@ def test_fragment_guard_still_records_the_diagnostic():
     assert diag.get("heard") == "ply"
 
 
-# ── a complaint about ELI is not a request to audit ELI ────────────────────
 @pytest.mark.parametrize("phrase", [
     "i do not mean close files (the app's name, the softwre) because you "
     "would just close everything, but anyway, that is the issue",
@@ -126,9 +122,6 @@ def test_conversational_complaints_are_not_code_audits(phrase):
 ])
 def test_real_code_audit_requests_still_route(phrase):
     assert router.route(phrase)["action"] == "EXAMINE_CODE", f"{phrase!r} regressed"
-
-
-# ── sockets close on every path, not just the happy one ────────────────────
 
 
 def test_mpv_helpers_survive_a_missing_socket():

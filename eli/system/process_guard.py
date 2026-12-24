@@ -23,10 +23,8 @@ from typing import Optional
 
 log = logging.getLogger(__name__)
 
-# More than this is never "close an app": an app is a handful of processes.
 MAX_KILL_FANOUT = 12
 
-# Too generic to full-cmdline match: they appear inside unrelated command lines (--nopidfile, --config-file).
 GENERIC_KILL_PATTERNS = frozenset({
     "a", "an", "the", "it", "this", "that", "all", "x", "up", "on", "in",
     "app", "apps", "application", "window", "windows", "tab", "tabs",
@@ -41,45 +39,34 @@ GENERIC_KILL_PATTERNS = frozenset({
     "eli", "assistant",
 })
 
-# Killing any of these ends the login session, the display server, the audio stack, or ELI itself.
 PROTECTED_PROCESS_NAMES = frozenset({
-    # init / service management
     "init", "systemd", "systemd-logind", "systemd-journald", "systemd-udevd",
     "systemd-oomd", "systemd-resolved", "systemd-timesyncd", "upstart",
     "launchd", "runit", "openrc", "s6-svscan",
-    # session bus and portals
     "dbus-daemon", "dbus-broker", "dbus-broker-launch", "dbus-launch",
     "at-spi-bus-launcher", "at-spi2-registryd",
     "xdg-desktop-portal", "xdg-document-portal", "xdg-permission-store",
     "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk",
     "xdg-desktop-portal-kde", "xdg-desktop-portal-wlr",
-    # display servers and session managers
     "Xorg", "X", "Xwayland", "wayland", "weston", "mutter", "kwin",
     "kwin_x11", "kwin_wayland", "gnome-shell", "gnome-session",
     "gnome-session-binary", "gnome-keyring-daemon", "plasmashell",
     "ksmserver", "plasma_session", "xfce4-session", "xfwm4", "lxsession",
     "cinnamon", "cinnamon-session", "mate-session", "marco", "openbox",
     "i3", "sway", "hyprland", "labwc", "picom", "compton",
-    # display / login managers
     "gdm", "gdm3", "gdm-session-worker", "sddm", "sddm-helper", "lightdm",
     "lxdm", "xdm", "greetd", "ly",
-    # login / auth / policy
     "sshd", "polkitd", "polkit-gnome-authentication-agent-1", "accounts-daemon",
     "gnome-keyring", "seatd", "elogind",
-    # audio stack — killing these silences the machine
     "pulseaudio", "pipewire", "pipewire-pulse", "wireplumber", "jackd",
-    # filesystem / virtual filesystem daemons
     "gvfsd", "gvfsd-fuse", "gvfsd-metadata", "gvfs-udisks2-volume-monitor",
     "udisksd", "fusermount", "fusermount3", "automount",
-    # kernel-adjacent
     "kthreadd", "kworker", "khugepaged", "ksoftirqd", "migration",
-    # macOS — killing any of these ends the login session or the window server
     "WindowServer", "loginwindow", "SystemUIServer", "Dock", "Finder",
     "coreaudiod", "cfprefsd", "distnoted", "securityd", "opendirectoryd",
     "launchservicesd", "mds", "mds_stores", "mdworker", "notifyd",
     "diskarbitrationd", "configd", "powerd", "kernel_task", "logind",
     "UserEventAgent", "universalaccessd", "sharingd",
-    # Windows — the session, the shell, and the security subsystem
     "winlogon.exe", "csrss.exe", "wininit.exe", "services.exe", "lsass.exe",
     "explorer.exe", "dwm.exe", "smss.exe", "svchost.exe", "system",
     "fontdrvhost.exe", "sihost.exe", "ctfmon.exe", "taskhostw.exe",
@@ -87,10 +74,9 @@ PROTECTED_PROCESS_NAMES = frozenset({
     "audiodg.exe", "spoolsv.exe", "lsaiso.exe", "wudfhost.exe",
 })
 
-# Whole families that must never be signalled, matched on the process name.
 PROTECTED_NAME_PATTERNS = (
     re.compile(r"^gnome-(session|shell|keyring|settings)", re.I),
-    re.compile(r"^gsd-", re.I),            # gnome-settings-daemon plugins
+    re.compile(r"^gsd-", re.I),
     re.compile(r"^xdg-", re.I),
     re.compile(r"^systemd", re.I),
     re.compile(r"^dbus", re.I),
@@ -171,9 +157,7 @@ def is_protected_process(name: str) -> bool:
     """True when signalling this process would break the session or ELI."""
     n = str(name or "").strip()
     if not n:
-        # An unidentifiable process is treated as protected.
         return True
-    # Kernel threads are named "<name>/<cpu>": check the raw name, its basename and the part before the slash.
     candidates = {n, os.path.basename(n), n.split("/", 1)[0]}
     candidates.discard("")
     if candidates & PROTECTED_PROCESS_NAMES:
@@ -313,7 +297,6 @@ def check_kill_pattern(pattern: str, *, full_cmdline: bool = False) -> KillPlan:
 
     pids = _pgrep(pat, full_cmdline)
     if pids is None:
-        # No pgrep: only exact-name matching of a non-generic target is allowed.
         if full_cmdline:
             plan.reason = "pgrep unavailable — refusing an unverifiable command-line kill"
             return plan
@@ -386,12 +369,12 @@ def _refusal_cause(plan: "KillPlan") -> str:
     """Why a refused plan sent nothing, in the failure taxonomy's words (eli/runtime/failure_taxonomy)."""
     from eli.runtime import failure_taxonomy as ft
     if plan.blocked:
-        return ft.PERMISSION                   # what matched is protected
+        return ft.PERMISSION
     if not plan.pids and "no running process" in plan.reason:
         return ft.MISSING
     if "unavailable" in plan.reason:
         return ft.DEPENDENCY
-    return ft.USER_INPUT                       # a target too short or generic to name a process
+    return ft.USER_INPUT
 
 
 def _closed_result(plan: "KillPlan", signalled: int, still: list) -> dict:
@@ -429,7 +412,6 @@ def safe_pkill(pattern: str, *, full_cmdline: bool = False, timeout: float = 8.0
         killed = 0
         for pid in plan.pids:
             try:
-                # /T closes the tree; no /F, so the app can shut down cleanly, as with SIGTERM.
                 if subprocess.run([taskkill, "/PID", str(int(pid)), "/T"],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   timeout=timeout, check=False).returncode == 0:
@@ -445,8 +427,8 @@ def safe_pkill(pattern: str, *, full_cmdline: bool = False, timeout: float = 8.0
 
     def _term(pid: int) -> bool:
         try:
-            os.kill(int(pid), 15)  # SIGTERM — signal the verified pids only,
-            return True            # never re-run a pattern that could re-match.
+            os.kill(int(pid), 15)
+            return True
         except ProcessLookupError:
             return False
         except PermissionError:
@@ -460,7 +442,6 @@ def safe_pkill(pattern: str, *, full_cmdline: bool = False, timeout: float = 8.0
             return False
         return False
 
-    # The app's top processes first so it closes its own helpers; what is left after a few seconds is signalled then.
     pids = [int(p) for p in plan.pids]
     roots = [p for p in pids if _parent_pid(p) not in pids] or pids
     killed = sum(1 for pid in roots if _term(pid))
@@ -468,7 +449,6 @@ def safe_pkill(pattern: str, *, full_cmdline: bool = False, timeout: float = 8.0
     while time.monotonic() < deadline and any(pid_alive(p) for p in pids):
         time.sleep(0.2)
     killed += sum(1 for pid in pids if pid not in roots and pid_alive(pid) and _term(pid))
-    # and closed only once they have gone, within what is left of the time allowed
     deadline = time.monotonic() + max(0.0, float(timeout) - min(float(timeout), 5.0))
     while killed and time.monotonic() < deadline and any(pid_alive(p) for p in pids):
         time.sleep(0.2)

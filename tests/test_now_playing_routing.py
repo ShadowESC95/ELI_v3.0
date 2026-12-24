@@ -49,7 +49,6 @@ def test_now_playing_prefers_live_playerctl(monkeypatch):
     out = em.now_playing()
     assert "Quiet Machine — Harbour Streets" in out["content"]
     assert "liked songs (playlist)" not in out["content"]
-    # what is playing, as fields: "what am I listening to" reads these, not the sentence
     assert out["track"] == {"source": "spotify", "title": "Harbour Streets", "artist": "Quiet Machine",
                             "confirmed": True}
 

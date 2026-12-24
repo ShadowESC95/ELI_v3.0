@@ -22,7 +22,6 @@ class VoiceWorker:
         t.start()
 
     def _run(self, text: str):
-        # Read the flag once under the lock: an interrupt() after this lets the running speak finish (non-blocking TTS); the flag is reset at the end.
         with self._lock:
             active = self._active
         if active:

@@ -59,7 +59,6 @@ class AvatarOverlay(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setOpacity(self.opacity)
 
-        # State ring: modern OS-assistant feel, not decorative glitter.
         if self.mode == "listening":
             ring = QColor(95, 215, 255, 210)
         elif self.mode == "thinking":
@@ -76,14 +75,12 @@ class AvatarOverlay(QWidget):
         inset = max(5, self.size_px // 26)
         painter.drawEllipse(inset, inset, self.size_px - inset * 2, self.size_px - inset * 2)
 
-        # Confidence arc approximation.
         painter.setPen(QPen(QColor(215, 245, 255, 210), max(2, self.size_px // 55)))
         span = int(360 * 16 * self.confidence)
         painter.drawArc(inset + 7, inset + 7, self.size_px - (inset + 7) * 2, self.size_px - (inset + 7) * 2, 90 * 16, -span)
 
         painter.drawPixmap(0, 0, self.size_px, self.size_px, self.avatar)
 
-        # Small status label.
         painter.setOpacity(min(1.0, self.opacity + 0.05))
         painter.setPen(QColor(210, 235, 250, 210))
         font = QFont("DejaVu Sans", max(8, self.size_px // 16))
@@ -152,7 +149,6 @@ class GazeAvatarApp:
         raw_x, raw_y = self.mapper.predict(sample.features, gain=self.args.gain)
         x, y = self.filter.update(raw_x, raw_y, confidence=sample.confidence)
 
-        # Optional deadzone prevents avatar micro-jitter while eyes are steady.
         lx, ly = self.last_xy
         if abs(x - lx) < self.args.deadzone and abs(y - ly) < self.args.deadzone:
             x, y = lx, ly

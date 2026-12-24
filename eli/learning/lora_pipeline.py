@@ -35,7 +35,6 @@ def run_pipeline(
     stages: List[Dict[str, Any]] = []
 
     def _emit(kind: str, message: str) -> None:
-        # A listener must never fail the run it watches; its errors are logged at debug.
         if on_event is not None:
             try:
                 on_event({"type": kind, "message": message})
@@ -46,7 +45,6 @@ def run_pipeline(
 
     _emit("stage", f"Preflight for '{target}'…")
 
-    # 1) PREFLIGHT — modules present + base model resolvable + reviewed rows.
     try:
         from eli.learning.training_preflight import preflight_target
         pf = preflight_target(target)
@@ -63,7 +61,6 @@ def run_pipeline(
 
     _emit("stage", "Validating dataset and base model…")
 
-    # 2) BUILD JOB — validate dataset + base + output (dry-run unless execute).
     try:
         from eli.learning.lora_trainer import build_training_job
         job = build_training_job(
@@ -83,7 +80,6 @@ def run_pipeline(
         stages.append(_stage("build_job", False, {"error": str(e)}))
         return _finish(target, execute, stages)
 
-    # 3) TRAIN — only when execute=True AND the job passed safety validation.
     executed_training = False
     if execute and job.get("will_train"):
         try:
@@ -108,7 +104,6 @@ def run_pipeline(
 
     _emit("stage", "Evaluating…")
 
-    # 4) EVAL — inspect the eval suite + the (new or active) adapter.
     try:
         from eli.learning import lora_eval
         adapter_dir = (job.get("output_dir") if executed_training else job.get("adapter_path")) or None

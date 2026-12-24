@@ -26,7 +26,6 @@ from eli.utils import platform_compat as pc
 from eli.system import portable_app_control as pac
 
 
-# ── keyboard: native tools first on Linux, in the session's order ───────────
 def test_keys_and_combinations_reach_the_window_in_focus(x_display):
     x_display.window()
     before = set(sys.modules)
@@ -39,7 +38,7 @@ def test_keys_and_combinations_reach_the_window_in_focus(x_display):
 
 def test_typed_text_reaches_the_window(x_display):
     x_display.window()
-    assert pc.type_text("-hi")          # a leading dash is text, not an option to the tool
+    assert pc.type_text("-hi")
     assert [k for _kind, k in x_display.presses()] == ["minus", "h", "i"]
 
 
@@ -53,7 +52,7 @@ def test_a_key_that_is_no_key_is_not_reported_pressed(x_display):
 def test_with_no_native_tool_pyautogui_presses_the_combination_together(x_display, monkeypatch, tmp_path):
     """pyautogui.press("ctrl+l") presses nothing, and every shortcut once did nothing where it was used."""
     x_display.window()
-    monkeypatch.setenv("PATH", str(tmp_path))       # no xdotool or ydotool to be found
+    monkeypatch.setenv("PATH", str(tmp_path))
     assert pc.native_input_tools() == []
     assert pc.key_press("ctrl+l") is True
     assert x_display.presses() == [("key", "Control_L"), ("key", "l")]
@@ -85,7 +84,6 @@ def test_ydotool_is_given_kernel_key_codes_from_the_keyboard_map(monkeypatch):
     try:
         names = pc.combo_keysyms(pc._combo_parts("ctrl+L"))
         assert names == ["Control_L", "l"]
-        # KEY_LEFTCTRL 29, KEY_L 38, KEY_LEFTSHIFT 42, KEY_ENTER 28 (linux/input-event-codes.h)
         assert pc.kernel_key_events(names) == ["29:1", "38:1", "38:0", "29:0"]
         assert pc.kernel_key_events(pc.combo_keysyms(["L"])) == ["42:1", "38:1", "38:0", "42:0"]
         assert pc.kernel_key_events(pc.combo_keysyms(["enter"])) == ["28:1", "28:0"]
@@ -102,7 +100,7 @@ def test_a_ydotool_too_old_for_elis_commands_is_left_out():
     if not shutil.which("ydotool"):
         pytest.skip("needs ydotool installed")
     said = subprocess.run(["ydotool"], capture_output=True, text=True, timeout=8)
-    old = "recorder" in (said.stdout + said.stderr).split()     # the tool's own command list
+    old = "recorder" in (said.stdout + said.stderr).split()
     assert ("ydotool" in pc.native_input_tools()) is not old
     assert ("1.0 or newer" in pc.no_pointer_tool_advice("linux", "wayland")) is old
 
@@ -133,13 +131,10 @@ def test_empty_key_is_rejected():
     assert pc.type_text("") is False
 
 
-# ── app launch: no warning, no zombies ─────────────────────────────────────
 @pytest.mark.launches_apps
 def test_launched_children_are_tracked_and_reaped():
     before = pac._reap_launched()
     assert pac._popen(["true"]) is True
-    # The handle is retained while the child lives, which is what makes the
-    # warning legitimate to silence rather than suppressed.
     assert len(pac._LAUNCHED) >= 1
     import time
     for _ in range(40):

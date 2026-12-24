@@ -17,7 +17,6 @@ from eli.core.paths import project_root as _repo_root
 
 log = logging.getLogger(__name__)
 
-# component -> (path relative to repo root, one-line role); matching picks the longest path prefix.
 _COMPONENTS: Dict[str, Tuple[str, str]] = {
     "router":         ("eli/execution/router_enhanced.py",
                        "Maps user input to an action + args (regex-first priority pipeline, LLM-intent fallback)."),
@@ -103,7 +102,7 @@ def _imports_of(pyfile: Path, root: Path) -> Set[str]:
         return out
     try:
         rel = pyfile.relative_to(root).with_suffix("")
-        file_pkg = ".".join(rel.parts[:-1])  # package the file lives in
+        file_pkg = ".".join(rel.parts[:-1])
     except Exception:
         file_pkg = ""
     for node in ast.walk(tree):
@@ -164,7 +163,7 @@ def describe_component(name: str) -> Dict[str, object]:
         "component": name,
         "role": nodes[name]["role"],
         "path": nodes[name]["path"],
-        "depends_on": depends_on,   # [(component, import_sites)]
+        "depends_on": depends_on,
         "used_by": used_by,
     }
 
@@ -230,7 +229,6 @@ def explain(question: str = "") -> str:
     if len(mentioned) >= 2:
         a, b = mentioned[0], mentioned[1]
         out: List[str] = []
-        # 1) A direct import edge is the clearest, truest answer.
         for x, y in ((a, b), (b, a)):
             w = edges.get((x, y))
             if w:
@@ -238,7 +236,6 @@ def explain(question: str = "") -> str:
         if out:
             return (f"How {a} and {b} connect (import/call edges, read live from source):\n  "
                     + "\n  ".join(out))
-        # 2) No direct edge: the components that import both are the mediators.
         mediators = sorted(
             m for m in nodes
             if m not in (a, b) and (m, a) in edges and (m, b) in edges
@@ -247,7 +244,6 @@ def explain(question: str = "") -> str:
             return (f"Neither {a} nor {b} imports the other directly. "
                     f"{', '.join(mediators)} import(s) both and wire(s) them together "
                     f"— that's the real link (read live from source).")
-        # 3) Fall back to the shortest transitive dependency path, labelled as such.
         for x, y in ((a, b), (b, a)):
             ps = paths(x, y)
             if ps:

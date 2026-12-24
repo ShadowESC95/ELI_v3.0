@@ -11,15 +11,11 @@ from eli.runtime.self_improvement import _run_targeted_tests
 
 
 def test_no_matching_tests_is_tolerated():
-    # A module with no tests → ran=False (no signal), passed=True (don't revert).
     ran, passed, _ = _run_targeted_tests(Path("eli/core/zzz_does_not_exist.py"), timeout=20)
     assert ran is False
     assert passed is True
 
 
 def test_clean_module_with_tests_passes():
-    # cognition/scoring.py has dedicated tests that pass on a clean tree.
     ran, passed, detail = _run_targeted_tests(Path("eli/cognition/scoring.py"), timeout=120)
-    # Either it ran the tests and they passed, or (on a constrained box) it was
-    # tolerated — in both cases it must NOT report a false regression.
     assert passed is True, detail

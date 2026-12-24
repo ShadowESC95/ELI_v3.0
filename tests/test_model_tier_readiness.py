@@ -20,11 +20,9 @@ def test_tier_from_env_override(monkeypatch):
 
 def test_format_prompt_routes_by_family():
     from pathlib import Path
-    # Filename last-resort (no template/arch) → chatml for openhermes-style name
     with patch.object(GI, "get_model_path", return_value=Path("openhermes-2.5-mistral-7b.Q3_K_M.gguf")), \
          patch.object(GI, "_gguf_model_metadata", return_value={}):
         assert GI._format_prompt("SYS", "hi").startswith("<|im_start|>")
-    # Embedded/arch family OVERRIDES the filename (model-agnostic)
     with patch.object(GI, "get_model_path", return_value=Path("some-future-model.gguf")), \
          patch.object(GI, "_resolve_family_for_loaded", return_value="llama"):
         assert "<|start_header_id|>" in GI._format_prompt("SYS", "hi")
@@ -35,16 +33,16 @@ def test_format_prompt_routes_by_family():
 
 def test_gather_autoscale_small_unchanged():
     base = snapshot()
-    assert base["cog.mem_semantic_shown"] == 30  # small tier → defaults unchanged
+    assert base["cog.mem_semantic_shown"] == 30
 
 
 def test_gather_autoscale_large_scales_and_clamps():
     with patch("eli.core.model_tier.tier_scale", return_value=2.5):
         big = snapshot()
-    assert big["cog.mem_semantic_shown"] == 75      # 30 * 2.5
-    assert big["cog.rerank_top_k"] == 60            # 24 * 2.5
-    assert big["cog.kg_entities"] == 20             # 8 * 2.5
-    assert big["cog.mem_semantic_recall"] <= 200    # clamped to max
+    assert big["cog.mem_semantic_shown"] == 75
+    assert big["cog.rerank_top_k"] == 60
+    assert big["cog.kg_entities"] == 20
+    assert big["cog.mem_semantic_recall"] <= 200
 
 
 def test_gather_autoscale_off_respects_fixed(monkeypatch):
@@ -53,7 +51,7 @@ def test_gather_autoscale_off_respects_fixed(monkeypatch):
     try:
         with patch("eli.core.model_tier.tier_scale", return_value=2.5):
             s = snapshot()
-        assert s["cog.mem_semantic_shown"] == 30  # auto off → unchanged
+        assert s["cog.mem_semantic_shown"] == 30
     finally:
         C.delete("cog.gather_auto_scale")
 

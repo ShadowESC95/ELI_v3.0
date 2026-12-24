@@ -25,7 +25,6 @@ from eli.core.when import parse_when
 from eli.execution.router_enhanced import _eli_schedule_prepass as prepass
 
 
-# The session clock: Saturday 1 August 2026, 08:44:56.
 NOW = datetime(2026, 8, 1, 8, 44, 56)
 
 GRUMPY_JOKE = ("Stop being so grumpy, it is the weekend after all. You think i want "
@@ -33,17 +32,15 @@ GRUMPY_JOKE = ("Stop being so grumpy, it is the weekend after all. You think i w
                "awke, go back to sleep haha")
 
 
-# ── 1. The gate ──────────────────────────────────────────────────────────────
-
 def test_the_joke_is_not_scheduled():
     assert prepass(GRUMPY_JOKE) is None
 
 
 @pytest.mark.parametrize("text", [
-    "you think i want to run the tests at 8am",          # rhetorical question
-    "stop being so dramatic about the 9am standup",      # chatter + a time
-    "haha you're up at 7am again",                       # banter
-    "i want to sleep until 10am",                        # statement, not a command
+    "you think i want to run the tests at 8am",
+    "stop being so dramatic about the 9am standup",
+    "haha you're up at 7am again",
+    "i want to sleep until 10am",
 ])
 def test_conversational_utterances_with_times_are_not_scheduled(text):
     assert prepass(text) is None, text
@@ -69,11 +66,8 @@ def test_when_is_the_time_phrase_not_the_whole_utterance():
     when = r["args"]["when"]
     assert "8:45am" in when and "today" in when
     assert "woke up" not in when and "wrong side" not in when
-    # A vague day-part from an unrelated clause must not outvote the explicit time.
     assert "this morning" not in when
 
-
-# ── 2. Time parsing ──────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("spec,expected", [
     ("for 8:45am today",             "2026-08-01 08:45"),
@@ -87,9 +81,9 @@ def test_when_is_the_time_phrase_not_the_whole_utterance():
     ("on sunday at 02:00",           "2026-08-02 02:00"),
     ("02:00 on Sunday, August 2nd",  "2026-08-02 02:00"),
     ("noon",                         "2026-08-01 12:00"),
-    ("at 7",                         "2026-08-02 07:00"),   # already past → tomorrow
+    ("at 7",                         "2026-08-02 07:00"),
     ("overnight",                    "2026-08-02 02:00"),
-    ("tonight",                      "2026-08-02 02:00"),   # the COMING night
+    ("tonight",                      "2026-08-02 02:00"),
 ])
 def test_time_specs_resolve_correctly(spec, expected):
     ts = parse_when(spec, now=NOW)
@@ -123,12 +117,9 @@ def test_no_spec_ever_resolves_to_the_past():
                 assert ts > now.timestamp(), f"{spec!r} at {hour}:30 resolved to the past"
 
 
-# ── 3. Task control from chat ────────────────────────────────────────────────
-
 def test_task_control_utterances_route_to_the_new_actions():
     from eli.execution.router_enhanced import route
     cases = {
-        # The verbatim utterance that produced the confabulated denial.
         "delete background task for 02:00 on Sunday, August 2nd": "CANCEL_TASK",
         "cancel task 3": "CANCEL_TASK",
         "what background tasks are scheduled": "LIST_TASKS",

@@ -41,7 +41,6 @@ def sanitize_media_query(query: str) -> str:
             break
         q = q2
     q = _ON_SPOTIFY_TAIL_RE.sub("", q).strip()
-    # Lead words before "play" are not the title ("well play x"); only before the verb, since a title may open with one.
     from eli.runtime.command_splitter import after_lead
     told = after_lead(q)
     if re.match(r"(?:ply|play)\s", told, re.I):
@@ -62,8 +61,6 @@ def playlist_name(query: str) -> str:
 def is_liked_songs(name: str) -> bool:
     return bool(_LIKED_SONGS_RE.match(str(name or "").strip()))
 
-
-# One reading of a play request: the kind wanted and its parts; success is judged by the kind, not by words in a title.
 
 MUSIC_KINDS = frozenset(("liked", "playlist", "album", "artist", "similar", "genre", "track"))
 VIDEO_KINDS = frozenset(("episode", "film"))

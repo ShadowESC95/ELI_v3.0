@@ -54,8 +54,6 @@ def test_user_model_provenance_static_vs_dynamic():
     assert r["action"] == "PERSONAL_MEMORY_DEEP_EXPLAIN"
 
 
-# ── what kind of thing an action is ──────────────────────────────────────────
-
 def test_the_name_of_an_action_says_whether_it_changes_anything():
     from eli.execution.route_contracts import changes_something
 
@@ -104,10 +102,8 @@ def test_a_sentence_fits_its_action_when_it_tells_eli_to_do_it():
                     "because it was not told to quit", stop)
     assert fits("pause the music for a second while i take this call", {"action": "PAUSE_MEDIA", "args": {}})
     assert fits("purge stale context", {"action": "PERSONA_REFRESH", "args": {}}), "a rule's own phrasing need not name its action"
-    # some sentence of the message has to be the instruction
     assert not fits("well done. you did not need to stop spotify though", stop)
     assert fits("well done. stop spotify", stop)
-    # a rule may pass the whole message along for the executor to read the details from
     later = "delete background task for 02:00 on Sunday, August 2nd"
     assert fits(later, {"action": "CANCEL_TASK", "args": {"job_id": None, "text": later}})
     play = {"action": "PLAY_MEDIA", "args": {"query": "the long and winding road to nowhere in particular at all"}}
@@ -127,7 +123,6 @@ def test_a_message_that_asks_to_be_told_something_asks_for_the_reply():
     assert not fits("tell me how to open the music player", {"action": "OPEN_APP", "args": {"app": "music player"}})
     assert fits("tell me the time", {"action": "GET_TIME", "args": {}})
     assert fits("write a story about a lighthouse keeper", document)
-    # told later, when something happens, is a watch or a reminder; beside another instruction it is a part
     assert fits("tell me to stretch at five", {"action": "SET_REMINDER", "args": {"text": "stretch", "time": "17:00"}})
     assert fits("write a story about a lighthouse keeper. tell me when it is done", document)
 
@@ -158,7 +153,6 @@ def test_who_a_message_names():
     for said in ("can you fix your code", "why did you fail", "audit router_enhanced",
                  "debug this error: ValueError in eli/core/paths.py", "eli, check the router"):
         assert names_eli(said), said
-    # the one asked is not what the message is about
     for said in ("can you fix the errors in this paragraph", "do you know why startups fail",
                  "write a script called sort.py"):
         assert not names_eli(said), said
@@ -226,8 +220,6 @@ def test_who_the_user_is_is_decided_in_one_place_with_the_scope_it_asks_for():
     assert route_contracts.identity_question("my name is Sky") is None
     assert route("rebuild profile report")["action"] == "REFRESH_USER_INFO"
 
-
-# ── what an action can take ───────────────────────────────────────────────────────────────────────
 
 _ONLINE = {"OPEN_BROWSER", "WEB_SEARCH", "WEB_FETCH", "NEWS_FETCH"}
 

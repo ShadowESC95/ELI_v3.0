@@ -2,7 +2,6 @@
 import sys as _sys
 
 
-# Error handlers that write something for every character, so a print never raises.
 _WRITES_ANY_TEXT = frozenset({"replace", "backslashreplace", "xmlcharrefreplace", "namereplace", "ignore"})
 
 

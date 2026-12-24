@@ -14,7 +14,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Set by the engine before routing so the web prepass can expand queries; per turn, in the turn's own context.
 _thread_topic_var: "contextvars.ContextVar[str]" = contextvars.ContextVar("eli_thread_topic", default="")
 
 _ENTERTAINMENT_RE = re.compile(
@@ -27,7 +26,6 @@ _SHOW_TITLE_RE = re.compile(
     r"(?:\s+with\s+me|\s+haha|\s+please|\.|,|$)",
     re.I,
 )
-# "Blue Harbor season 3", "we're on Blue Harbor episode 6": a capitalised title before season/episode.
 _TITLE_BEFORE_SEASON_RE = re.compile(
     r"\b((?:[A-Z][\w'’:-]*\s+){0,4}[A-Z][\w'’:-]*)\s+(?:season|episode)\s+\d+")
 _LEADING_VERB_RE = re.compile(r"^(?:Watching|Watched|Watch|Started|Starting|Finished|Finishing)\s+")
@@ -37,11 +35,8 @@ _UNDERSPECIFIED_RE = re.compile(
     r"(?:the\s+)?(?:newest|latest|new|next|upcoming)\s+(?:one|movie|film|show|series|season|episode|game|album|book|part))\b",
     re.I,
 )
-# What ELI's own "now playing" answer names: the strongest sign of what the talk is about.
 _NOW_PLAYING_RE = re.compile(r"(?:▶\s*)?(?:Now\s+)?Playing:\s*(.{2,100}?)\s+[—–]\s", re.I)
-# A "title" that is only a placeholder: "watching something else on that tab".
 _NOT_A_TITLE = re.compile(r"^(?:something|anything|nothing|this|that|it|what|whatever|some)\b", re.I)
-# A clause said to ELI, not about anything to look up: "you should be smart enough to do that".
 _ADDRESSED_TO_ELI = re.compile(
     r"^(?:you|your|you'?re|u)\b|\byou\s+(?:should|need|must|can|could|have|ought|were|are)\b", re.I)
 _GROUNDING_DEMAND_RE = re.compile(
@@ -59,7 +54,6 @@ _SEARCH_VERB_RE = re.compile(
     r"search\s+again|look\s+(?:it|this|that)?\s*up|google\b|find\s+out)\b",
     re.I,
 )
-# "search again", "try again", "once more": the last thing asked about, not these words
 _AGAIN_RE = re.compile(r"^\W*(?:(?:search|look|try|check|do\s+it|run\s+it|go)\s+)?(?:again|once\s+more|one\s+more\s+time)\W*$", re.I)
 _STOP = frozenset({
     "the", "a", "an", "and", "or", "but", "so", "i", "you", "we", "me", "my",
@@ -142,7 +136,6 @@ def expand_web_query(user_input: str, thread_topic: str = "") -> str:
         if topic.lower() not in low:
             q = f"{topic} {q}"
     elif topic and _SEARCH_VERB_RE.search(raw) and not web_query_has_substance(q):
-        # "google it": the topic is what "it" is; a search that names something is left as said.
         q = topic
     return re.sub(r"\s+", " ", q).strip()
 
@@ -222,7 +215,6 @@ def build_thread_aware_query(user_input: str, turns: Optional[List[Dict[str, str
              or subject.lower() in {"some facts", "facts", "info", "some info",
                                     "and come with some facts", "come with some facts"})
     if vague and (is_grounding_demand(raw) or _SEARCH_VERB_RE.search(raw)):
-        # "look it up": what the user last asked about; the show being talked about only when no earlier message names anything.
         earlier = last_subject(turns or [])
         if earlier:
             return expand_web_query(earlier, topic)
@@ -260,7 +252,6 @@ def should_proactive_web_search(
             reason = "grounding_demand" if is_grounding_demand(raw) else "explicit_web"
             return True, q, reason
 
-    # Underspecified factual follow-up in an entertainment thread (reviews, search).
     if topic and _UNDERSPECIFIED_RE.search(raw.lower()):
         if _SEARCH_VERB_RE.search(raw) or re.search(r"\breviews?\b|\bfacts?\b|\binfo\b", raw, re.I):
             q = expand_web_query(raw, topic)

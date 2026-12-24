@@ -24,17 +24,12 @@ def test_off_topic_evidence_scores_lower_than_on_topic_evidence():
 
 
 def test_short_representative_text_is_not_gated():
-    # Below _RELEVANCE_MIN_TEXT_CHARS (40): too little text for term_overlap to mean
-    # anything, so it must NOT be penalised just for being short. Equal-length strings
-    # isolate relevance from _evidence_density's own length sensitivity.
     short_on_topic, _ = _aggregate_confidence(0.5, [_result("a", "the ORBIT status ok")], "CHAT", QUERY)
     short_off_topic, _ = _aggregate_confidence(0.5, [_result("a", "the weather is nice")], "CHAT", QUERY)
     assert short_on_topic == short_off_topic
 
 
 def test_empty_user_input_disables_gating_entirely():
-    # Callers that don't pass user_input (back-compat with the pre-gate 3-arg signature)
-    # must see unchanged behaviour — relevance defaults to 1.0 across the board.
     with_query, _ = _aggregate_confidence(0.5, [_result("a", OFF_TOPIC)], "CHAT", QUERY)
     no_query, _ = _aggregate_confidence(0.5, [_result("a", OFF_TOPIC)], "CHAT")
     assert no_query > with_query
@@ -49,6 +44,5 @@ def test_env_var_disables_the_gate(monkeypatch):
 
 
 def test_three_arg_call_still_works():
-    # The pre-existing call shape (no user_input) must not raise.
     score, ground = _aggregate_confidence(0.5, [_result("a", ON_TOPIC)], "CHAT")
     assert 0.0 <= score <= 1.0 and 0.0 <= ground <= 1.0

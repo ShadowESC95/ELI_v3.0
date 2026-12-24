@@ -95,7 +95,6 @@ def _persisted_install_id() -> str:
         path.write_text(value + "\n", encoding="utf-8")
         path.chmod(0o600)
     except OSError:
-        # Unwritable: a value stable for this boot at least, so one session stays consistent.
         return f"ephemeral-{uuid.getnode():012x}"
     return value
 

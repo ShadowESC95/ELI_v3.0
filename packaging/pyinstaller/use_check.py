@@ -36,9 +36,7 @@ PASSAGES = (
     "Tomatoes grow best in a sunny spot with plenty of water.",
 )
 QUESTION = "When does the bus to the harbour leave?"
-# PyTorch's step: one product of a small matrix of whole numbers, exact in float32, held to numpy's
 MATRIX_SIDE = 4
-# the background work ELI's memory index and speech input start, waited for before the process ends
 BACKGROUND_THREADS = ("eli-vs-rebuild", "stt-hints")
 
 _report = None
@@ -66,7 +64,6 @@ def _inside_the_app(path) -> None:
         raise RuntimeError(f"{path} is not inside the app ({app})")
 
 
-# OpenMP runtimes by their file names: GCC's libgomp, LLVM's libomp, Intel's libiomp5, MSVC's vcomp140
 OPENMP = r"^(?:lib)?(?:g|i|vc)?omp(?:\d|[-._]|$)"
 
 
@@ -107,7 +104,7 @@ def load_embedder():
         raise RuntimeError("faiss is not in the app")
     path = vector_store.resolve_embedder_path()
     _inside_the_app(path)
-    vector_store.embedder_placement = vector_store.embedder_in_ram     # the processor, on every system
+    vector_store.embedder_placement = vector_store.embedder_in_ram
     store = vector_store.VectorStore()
     if store._embedder is None:
         raise RuntimeError(f"the embedder did not load: {store._embedder_error}")
@@ -125,8 +122,6 @@ def embed(store):
         raise RuntimeError(f"the embedder gave no usable vector: {None if vec is None else len(vec)}")
 
 
-# The instructions llama.cpp's CPU code must use on a processor that has them, by the release's systems:
-# the bundled engine had none of them (SSE2 code only on x86, plain ARMv8.0 on Apple silicon).
 WANTED_CPU_FEATURE = {"x86_64": "AVX2", "amd64": "AVX2", "arm64": "DOTPROD"}
 
 
@@ -137,13 +132,12 @@ def processor_has(feature: str):
         from eli.core.llama_cpu_compat import _linux_cpu_flags
         return "avx2" in _linux_cpu_flags()
     if sys.platform == "win32":
-        # IsProcessorFeaturePresent (winnt.h): PF_AVX2_INSTRUCTIONS_AVAILABLE, PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE
         return bool(ctypes.windll.kernel32.IsProcessorFeaturePresent({"AVX2": 40, "DOTPROD": 43}[feature]))
     if sys.platform == "darwin":
         name = {"AVX2": b"hw.optional.avx2_0", "DOTPROD": b"hw.optional.arm.FEAT_DotProd"}[feature]
         value, size = ctypes.c_int(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int))
         if ctypes.CDLL(None).sysctlbyname(name, ctypes.byref(value), ctypes.byref(size), None, ctypes.c_size_t(0)):
-            return False                  # the system has no such entry: the processor has no such instructions
+            return False
         return bool(value.value)
     return None
 
@@ -181,7 +175,6 @@ def listen(speech) -> None:
     from eli.perception import local_whisper_stt
     heard = local_whisper_stt._transcribe_with_fallback(speech, "en")
     say(f"heard: {heard!r}")
-    # the sentence's own words, not one the other passages share ("the" is heard in anything)
     own = _words(SENTENCE).difference(*(_words(p) for p in PASSAGES if p != SENTENCE))
     if not _words(heard) & own:
         raise RuntimeError("speech input heard none of the sentence's words")
@@ -222,7 +215,6 @@ def main(whisper_model: str, report: str) -> None:
     global _report
     _report = report
     Path(report).write_text("", encoding="utf-8")
-    # ELI's own settings for speech input: this model, on the processor, nothing fetched
     os.environ.update(ELI_WHISPER_MODEL=str(Path(whisper_model).resolve()), ELI_WHISPER_DEVICE="cpu",
                       ELI_WHISPER_LOCAL_ONLY="1")
     say(f"{sys.platform}, {sys.executable}")

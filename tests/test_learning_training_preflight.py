@@ -4,8 +4,6 @@ import pytest
 from eli.learning.training_preflight import preflight_target
 
 def _spec_present(mod: str) -> bool:
-    # find_spec raises ValueError if a partially-initialised module has __spec__=None
-    # (seen with `accelerate` in the venv) — treat that as "present but quirky".
     try:
         return importlib.util.find_spec(mod) is not None
     except (ValueError, ImportError, AttributeError):

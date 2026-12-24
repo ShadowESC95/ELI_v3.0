@@ -70,10 +70,8 @@ class CallLock:
         self.release()
 
 
-# One process-local lock for every llama.cpp entry point: several Llama contexts in one process corrupt each other's heap.
 LLAMA_CPP_NATIVE_LOCK = CallLock()
 
-# Set while a person waits for LLAMA_CPP_NATIVE_LOCK; a background generation checks it and yields (eli.cognition.gguf_inference).
 FOREGROUND_WAITING = threading.Event()
 _waiting_lock = threading.Lock()
 _waiting = 0
@@ -114,6 +112,5 @@ def hold_llama_lock(*, foreground: bool):
     finally:
         LLAMA_CPP_NATIVE_LOCK.release()
 
-# FAISS cloning/writing is native code too: persistence stays out of concurrent clone/write races.
 FAISS_IO_LOCK = threading.RLock()
 

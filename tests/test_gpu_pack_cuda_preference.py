@@ -34,8 +34,6 @@ def test_vulkan_asset_is_labelled_vulkan():
 def test_normalize_cuda_idx_never_treats_cuda_as_cuNNN():
     assert eli_gpu_pack._normalize_cuda_idx("cu124") == "cu124"
     assert eli_gpu_pack._normalize_cuda_idx("cu126") == "cu126"
-    # Bare "cuda" must map to the CI toolkit line (12.6), not cu124 — cu124
-    # against a 12.6-built libggml-cuda.so failed verify on live NVIDIA boxes.
     assert eli_gpu_pack._normalize_cuda_idx("cuda") == "cu126"
     assert eli_gpu_pack._normalize_cuda_idx("vulkan") == "cu126"
     assert eli_gpu_pack._normalize_cuda_idx("") == "cu126"
@@ -79,7 +77,7 @@ def test_vulkan_only_picker_ignores_cuda_assets(monkeypatch):
         lambda *a, **k: nullcontext(io.BytesIO(json.dumps({"assets": assets}).encode())),
     )
     monkeypatch.setattr(eli_gpu_pack, "_platform_tag", lambda: "linux_x86_64")
-    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.35")  # the assets' runtime
+    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.35")
 
     class _VI:
         major = 3
@@ -177,7 +175,6 @@ def test_vulkan_picker_falls_back_when_api_fails(monkeypatch):
     monkeypatch.setattr(eli_gpu_pack.sys, "version_info", _VI())
     pinned = re.findall(r"^llama-cpp-python==(\S+)\s*$", (Path(__file__).resolve().parents[1] / "packaging"
                                                          / "llama_cpp_constraints.txt").read_text(), re.M)[0]
-    # a release bundles the pinned runtime, and the fallback names are that version's packs
     monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: pinned)
 
     picked = eli_gpu_pack._pick_vulkan_wheel(prefer_cuda=False)
@@ -216,7 +213,6 @@ def test_verify_trusts_cuda_device_enumeration_on_false_negative():
     verify_fn = body.split("def _verify(")[1].split("\ndef ")[0]
     assert "returncode == 2" not in verify_fn or "cuda_found" in verify_fn
     assert "detail" in verify_fn
-    # Keep-pack path must key off combined detail, not stderr alone.
     assert 're.search(r"ggml_cuda_init:\\s*found\\s+[1-9]", detail' in verify_fn
 
 
@@ -236,7 +232,7 @@ def test_verify_rejects_pack_when_probe_crashes_after_cuda_enum(tmp_path, monkey
     (lib / "libcublasLt.so.12").write_bytes(b"\x00")
 
     class _Out:
-        returncode = -6  # killed by signal after init — this is the crash
+        returncode = -6
         stdout = ""
         stderr = (
             "ggml_cuda_init: found 1 CUDA devices (Total VRAM: 7752 MiB):\n"
@@ -263,7 +259,7 @@ def test_verify_keeps_pack_on_clean_exit_false_negative(tmp_path, monkeypatch):
     (lib / "libcublasLt.so.12").write_bytes(b"\x00")
 
     class _Out:
-        returncode = 2  # clean SystemExit(2), not a signal
+        returncode = 2
         stdout = "gpu-pack-verify-no-offload\n"
         stderr = "ggml_cuda_init: found 1 CUDA devices (Total VRAM: 7752 MiB):\n"
 

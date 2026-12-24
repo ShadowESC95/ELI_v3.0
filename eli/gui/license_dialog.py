@@ -11,7 +11,7 @@ import sys
 import webbrowser
 from typing import Optional
 
-from eli.licensing.launch_gate import PURCHASE_URL  # the website: buying and support
+from eli.licensing.launch_gate import PURCHASE_URL
 
 log = logging.getLogger(__name__)
 
@@ -47,7 +47,6 @@ def _qt():
     }
 
 
-# Holds any QApplication this module creates: without a strong reference it is collected when the creating call returns.
 _OWNED_APP = None
 
 
@@ -101,7 +100,6 @@ def _key_dialog(
     text = qt["QLabel"](body)
     text.setWordWrap(True)
     text.setOpenExternalLinks(True)
-    # the activation code in it can be selected, not only read
     text.setTextInteractionFlags(qt["Qt"].TextInteractionFlag.TextBrowserInteraction)
     layout.addWidget(text)
 
@@ -135,12 +133,10 @@ def _key_dialog(
     row.addWidget(activate)
     layout.addLayout(row)
 
-    # "Buy" opens the browser and keeps the dialog up, so the key can be pasted straight back in.
     buy.clicked.connect(_open_purchase_page)
     activate.clicked.connect(dialog.accept)
     quit_btn.clicked.connect(dialog.reject)
     field.returnPressed.connect(activate.click)
-    # with nothing entered, Activate would close the dialog as if it had been cancelled
     activate.setEnabled(False)
     field.textChanged.connect(lambda entered: activate.setEnabled(bool(entered.strip())))
 
@@ -281,7 +277,6 @@ def show_trial_started(*, days: int, reference: str = "") -> None:
             "purchase the full platform to keep going.</p>"
             f'{ref}<p>Purchase: <a href="{PURCHASE_URL}">{PURCHASE_URL}</a></p>',
         )
-        # the link opens the browser, as in the purchase dialogs
         box.setTextFormat(qt["Qt"].TextFormat.RichText)
         box.setTextInteractionFlags(qt["Qt"].TextInteractionFlag.TextBrowserInteraction)
         _run(box)

@@ -14,7 +14,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Reviewed identity/continuity canon, the authoritative source for identity questions.
 _CANON_REL = "training/datasets/eli_self_model_seed.reviewed.jsonl"
 _CANON_MAX = 6
 
@@ -193,7 +192,6 @@ def is_self_descriptive(text: str) -> bool:
             r"how (?:do|are) you (?:built|structured|made|work)|"
             r"how do you (?:upgrade|update) yourself|what do you run on)\b",
             low)
-        # The machine ELI runs on and the permissions it holds are grounded facts too.
         or re.search(
             r"\b(what|which)\s+(?:operating system|os|platform|system)\b"
             r"|\bwhat\s+(?:os|operating system|platform)\s+(?:are|is|am)\b"
@@ -233,7 +231,6 @@ def get_self_facts() -> Dict[str, Any]:
     return facts
 
 
-# Absolute denials of ELI's own web capability; a truthful "web access is off right now" must survive.
 _WEB_DENIAL_RX = re.compile(
     r"(?:I\s+(?:do\s*n[o']t|don'?t|cannot|can'?t|am\s+unable\s+to)\s+"
     r"(?:have|access|reach|search|browse)[^.!?\n]*"
@@ -245,7 +242,6 @@ _WEB_DENIAL_RX = re.compile(
     re.I,
 )
 
-# Sentence splitter: the whole sentence holding a denial is replaced.
 _SENTENCE_RX = re.compile(r"[^.!?\n]*[.!?\n]|[^.!?\n]+$")
 
 
@@ -258,12 +254,12 @@ def _replace_web_denials(text: str, truth: str) -> Tuple[str, bool]:
             out_parts.append(chunk)
             continue
         if _WEB_DENIAL_RX.search(chunk):
-            if not replaced:            # state it once, not once per denial
+            if not replaced:
                 lead = chunk[: len(chunk) - len(chunk.lstrip())]
                 tail = "." if chunk.rstrip().endswith((".", "!", "?")) else ""
                 out_parts.append(f"{lead}{truth[0].upper()}{truth[1:]}{tail}")
                 replaced = True
-            continue                    # drop any further denials outright
+            continue
         out_parts.append(chunk)
     return "".join(out_parts), replaced
 
@@ -288,7 +284,6 @@ def repair_self_description(text: str) -> Tuple[str, List[str]]:
     original = str(text or "")
     if not original.strip():
         return original, []
-    # Cheap pre-check so this can sit on every reply.
     _denies_web = bool(_WEB_DENIAL_RX.search(original))
     if (not _denies_web and "/home/" not in original and "~/" not in original
             and not _UPGRADE_SCRIPT_RX.search(original)):
@@ -298,13 +293,11 @@ def repair_self_description(text: str) -> Tuple[str, List[str]]:
     corrections: List[str] = []
     out = original
 
-    # Replace a denial of a real capability with the live netguard state.
     if _denies_web and (real_net := facts.get("network")):
         out, _did = _replace_web_denials(out, real_net)
         if _did:
             corrections.append("web-capability denial corrected to live netguard state")
 
-    # Known real paths, by basename, so a fabricated directory can be corrected.
     real_by_name: Dict[str, str] = {}
     for entry in facts.get("databases", []):
         _, _, p = str(entry).partition(": ")
@@ -316,7 +309,6 @@ def repair_self_description(text: str) -> Tuple[str, List[str]]:
         if match in out and any(match == v for v in real_by_name.values()):
             continue
         name = Path(match).name
-        # "agent.sqlite" for "agent.sqlite3" — same slot, truncated name.
         candidate = real_by_name.get(name)
         if candidate is None:
             for real_name, real_path in real_by_name.items():
@@ -362,7 +354,6 @@ def render_self_facts_block(include_canon: bool = True) -> str:
     if facts.get("capabilities"):
         lines.append(f"  capabilities: {facts['capabilities']}")
     if facts.get("network"):
-        # Stated explicitly: its absence was read as an absence of the capability.
         lines.append(f"  {facts['network']}")
     if facts.get("control"):
         lines.append(f"  {facts['control']}")

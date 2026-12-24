@@ -34,15 +34,11 @@ from eli.plugins.sandbox import entry_point
 
 log = get_logger(__name__)
 
-# What of a reply is not read aloud: from the first block of code or command listing on (a repair's
-# script read word by word).
 SPOKEN_CUT_MARKERS = ("```", "Exact command", "## Command", "Command(s):", "Commands:")
 _MARKUP = re.compile(r"[*_`#>|\[\]~]")
 _SENTENCE_END = re.compile(r"[.!?…]+[\"')\]]*(?=\s)")
 _CLAUSE_END = re.compile(r"(?:[,;:]|\s[—–-])(?=\s)")
-# a full stop after these is not a sentence's end
 _ABBREVIATIONS = {"mr", "mrs", "ms", "dr", "st", "vs", "etc", "e.g", "i.e", "no", "approx", "jr", "sr"}
-# a join is faded over one period of the lowest pitch a voice speaks at (about 60 Hz)
 _FADE_S = 1.0 / 60.0
 
 
@@ -201,7 +197,7 @@ class _Queue:
         self.heard: List[str] = []
         self.partial = ""
         self.paused = False
-        self.priming = True              # nothing plays until enough is rendered to play without a break
+        self.priming = True
         self.stopped = False
         self.finished = False
         self.first_at: Optional[float] = None
@@ -394,7 +390,7 @@ class SpeechStream:
                  on_audio: Optional[Callable[[np.ndarray, int, float], None]] = None,
                  hold_lock: bool = True, clock: Callable[[], float] = time.monotonic):
         from eli.perception import tts_router
-        self._voice = voice                # None: the active voice, read for each piece (a change is heard at once)
+        self._voice = voice
         self._render = render or (lambda text: tts_router.render_samples(text, self._voice_now()))
         self._out = output
         self._on_audio = on_audio
@@ -403,18 +399,18 @@ class SpeechStream:
         self._clauses = Clauses()
         self._cv = threading.Condition()
         self._thread: Optional[threading.Thread] = None
-        self._renders: Deque[Tuple[int, float]] = deque(maxlen=6)     # (characters, seconds) of recent renders
+        self._renders: Deque[Tuple[int, float]] = deque(maxlen=6)
         self._fed_at: Optional[float] = None
         self._pause_s = 0.0
         self._last_ended_sentence = False
         self._joins_inside_sentences = 0
         self._pieces = 0
-        self._unrenderable = ""            # text a system voice must speak whole
+        self._unrenderable = ""
         self._lock_held = False
         self._opened = False
-        self._hold = False                 # paused by the user, before or after the output opened
-        self._turn = None                  # its place in ELI's one voice (tts_router.OneVoice)
-        self._writer: Optional[threading.Thread] = None   # the thread that feeds it
+        self._hold = False
+        self._turn = None
+        self._writer: Optional[threading.Thread] = None
         self.started = False
 
     def _voice_now(self) -> str:
@@ -426,7 +422,6 @@ class SpeechStream:
             return self._voice
         return tts_router.voice_for_reply(self._clauses._text(), tts_router.get_active_voice())
 
-    # ── text in ──
     def feed(self, text: str) -> None:
         if not text:
             return
@@ -444,7 +439,6 @@ class SpeechStream:
             self._cv.notify_all()
         self._ensure_started()
 
-    # ── control ──
     def pause(self) -> None:
         self._hold = True
         q = self._q()
@@ -537,7 +531,6 @@ class SpeechStream:
             return 0.0, float(np.max(ts / np.maximum(ns, 1.0)))
         return float(a), float(b)
 
-    # ── the rendering thread ──
     def _q(self) -> Optional[_Queue]:
         return getattr(self._out, "q", None) if self._out is not None else None
 
@@ -547,7 +540,6 @@ class SpeechStream:
             if self.started:
                 return
             self.started = True
-            # in the caller's thread: replies take their turns in the order they were given
             self._turn = tts_router.one_voice().take(stop=self.stop)
         self._thread = threading.Thread(target=self._run, daemon=True, name="eli-speech-render")
         self._thread.start()
@@ -606,11 +598,11 @@ class SpeechStream:
             return 0.0
         a, b = model
         taken = self._clauses._taken
-        clause = taken / float(self._pieces)                    # characters per piece so far
+        clause = taken / float(self._pieces)
         pending = len(self._clauses._rest())
         written = len(self._clauses._text())
         elapsed = max(1e-6, self._clock() - (self._fed_at or self._clock()))
-        pace = written / elapsed                                # characters a second the model writes
+        pace = written / elapsed
         to_write = max(0.0, clause - pending) / pace if pace > 0 else 0.0
         return to_write + a + b * max(clause, pending)
 
@@ -621,7 +613,7 @@ class SpeechStream:
         if q is None or model is None:
             return None
         if q.priming:
-            return lambda n: True           # nothing plays yet, so nothing can fall silent: all that is here
+            return lambda n: True
         waiting = q.seconds_waiting()
         a, b = model
         return lambda n: a + b * n <= waiting
@@ -657,7 +649,6 @@ class SpeechStream:
             took = self._clock() - t0
             if rendered is None:
                 if self._q() is None and not self._pieces:
-                    # a voice that cannot be rendered to samples (the system's own): spoken whole at the end
                     self._unrenderable += " " + piece
                     continue
                 log.warning(f"[SPEECH] a piece was not rendered: {piece[:40]!r}")
@@ -665,13 +656,13 @@ class SpeechStream:
             samples, rate = rendered
             self._renders.append((len(piece), took))
             if not self._opened and not tts_router.one_voice().wait(self._turn):
-                return                              # stopped before the replies ahead of it were heard
+                return
             if not self._open_output(int(rate)):
                 return
             q = self._q()
             if self._hold:
                 with q.lock:
-                    q.paused = True                 # paused before anything could be heard
+                    q.paused = True
             x = np.asarray(samples, dtype=np.float32).ravel()
             if int(rate) != q.rate:
                 from eli.perception.audio_samples import resample
@@ -684,13 +675,11 @@ class SpeechStream:
             self._last_ended_sentence = ends_sentence
             q.put(_fade(x, q.rate), piece)
             if q.priming and (self._clauses.finished or q.seconds_waiting() >= self._lead_needed()):
-                # what waits plays until the next piece is written and rendered: no silence after it
                 with q.lock:
                     q.priming = False
             if not q.paused and not q.priming:
                 self._set_speaking(True)
 
-    # ── the microphone's echo guard and the face ──
     def _set_speaking(self, on: bool) -> None:
         if on == self._lock_held:
             return

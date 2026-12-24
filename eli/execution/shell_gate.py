@@ -19,83 +19,61 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
-# Destructive / dangerous command patterns: blocked outright
 _BLOCKED_PATTERNS = [
-    r"\brm\s+(-[rf]+\s+)?/(?!tmp)",            # rm -rf / (except /tmp)
-    r"\bmkfs\b",                                # format filesystem
-    r"\bdd\s+.*of=/dev/",                       # dd to raw device
-    r"\bchmod\s+777\s+/",                       # chmod 777 on root
-    r"\b:\(\)\s*\{.*\}",                        # fork bomb
-    r"\bshutdown\b|\breboot\b|\bpoweroff\b",    # system power control
-    r"\bcurl\b.*\|\s*(?:ba)?sh\b",              # curl | bash (remote exec)
-    r"\bwget\b.*\|\s*(?:ba)?sh\b",              # wget | bash
-    r"\b/dev/sd[a-z]\b",                        # raw disk device access
-    r"\biptables\s+-F\b",                       # flush firewall rules
-    r"\bmv\s+/\S",                              # mv files from root
-    r"\b(?:bash|sh|zsh|ksh|fish|dash)\s+-c\b",  # shell -c arbitrary exec
-    r"\bpython\d*\s+-c\b",                      # python -c arbitrary exec
-    r"\bperl\s+-e\b",                           # perl -e arbitrary exec
-    r"\bruby\s+-e\b",                           # ruby -e arbitrary exec
-    r"\bnc\b.*-e\b",                            # netcat reverse shell
-    r"\b(?:ncat|netcat)\b.*-e\b",               # netcat variants
-    r">\s*/etc/",                               # redirect to system config
-    r">\s*/boot/",                              # redirect to boot partition
-    r"\bchpasswd\b|\bpasswd\b\s+\w",           # password change
-    r"\bvisudo\b|\bsudoers\b",                  # sudoers modification
-    r"\bcrontab\s+-[re]\b",                     # crontab modification
-    # Windows
-    r"\b(?:del|erase)\b.*\s/s\b",                # recursive delete
-    r"\b(?:rd|rmdir)\b.*\s/s\b",                 # recursive directory removal
-    r"\bformat(?:\.com)?\s+[a-z]:",              # format a drive
-    r"\bremove-item\b.*-recurse\b",              # PowerShell recursive delete
-    r"\breg(?:\.exe)?\s+delete\b",               # registry deletion
-    r"\bvssadmin\b.*\bdelete\b",                # shadow copies (backups) deleted
-    r"\bwbadmin\b.*\bdelete\b",                 # backups deleted
-    r"\bbcdedit\b",                              # boot configuration
-    r"\bcipher(?:\.exe)?\s+/w\b",                # wipe free space
-    r"\b(?:invoke-expression|iex)\b",            # PowerShell arbitrary exec
-    r"\b(?:cmd|powershell|pwsh)(?:\.exe)?\s+(?:/[ck]\b|-c(?:ommand)?\b|-enc)",  # shell -c arbitrary exec
-    r">\s*[a-z]:\\windows\\",                     # redirect into the Windows folder
-    # macOS
-    r"\bdiskutil\s+(?:erase|zerodisk|secureerase|partitiondisk|reformat)",  # erase a disk
-    r"\bcsrutil\s+disable\b",                    # system integrity protection off
-    r"\bspctl\s+--master-disable\b",             # Gatekeeper off
+    r"\brm\s+(-[rf]+\s+)?/(?!tmp)",
+    r"\bmkfs\b",
+    r"\bdd\s+.*of=/dev/",
+    r"\bchmod\s+777\s+/",
+    r"\b:\(\)\s*\{.*\}",
+    r"\bshutdown\b|\breboot\b|\bpoweroff\b",
+    r"\bcurl\b.*\|\s*(?:ba)?sh\b",
+    r"\bwget\b.*\|\s*(?:ba)?sh\b",
+    r"\b/dev/sd[a-z]\b",
+    r"\biptables\s+-F\b",
+    r"\bmv\s+/\S",
+    r"\b(?:bash|sh|zsh|ksh|fish|dash)\s+-c\b",
+    r"\bpython\d*\s+-c\b",
+    r"\bperl\s+-e\b",
+    r"\bruby\s+-e\b",
+    r"\bnc\b.*-e\b",
+    r"\b(?:ncat|netcat)\b.*-e\b",
+    r">\s*/etc/",
+    r">\s*/boot/",
+    r"\bchpasswd\b|\bpasswd\b\s+\w",
+    r"\bvisudo\b|\bsudoers\b",
+    r"\bcrontab\s+-[re]\b",
+    r"\b(?:del|erase)\b.*\s/s\b",
+    r"\b(?:rd|rmdir)\b.*\s/s\b",
+    r"\bformat(?:\.com)?\s+[a-z]:",
+    r"\bremove-item\b.*-recurse\b",
+    r"\breg(?:\.exe)?\s+delete\b",
+    r"\bvssadmin\b.*\bdelete\b",
+    r"\bwbadmin\b.*\bdelete\b",
+    r"\bbcdedit\b",
+    r"\bcipher(?:\.exe)?\s+/w\b",
+    r"\b(?:invoke-expression|iex)\b",
+    r"\b(?:cmd|powershell|pwsh)(?:\.exe)?\s+(?:/[ck]\b|-c(?:ommand)?\b|-enc)",
+    r">\s*[a-z]:\\windows\\",
+    r"\bdiskutil\s+(?:erase|zerodisk|secureerase|partitiondisk|reformat)",
+    r"\bcsrutil\s+disable\b",
+    r"\bspctl\s+--master-disable\b",
 ]
 
-# Denylisted executable names as argv[0]
 _DENIED_EXECUTABLES = {
-    "bash", "sh", "zsh", "ksh", "fish", "dash",  # shell interpreters
-    "python", "python3", "python2",              # scripting engines
-    "perl", "ruby", "node", "nodejs",            # more scripting engines
-    "nc", "ncat", "netcat",                      # network tools
-    "dd", "mkfs", "fdisk", "parted",             # disk tools
-    "rm", "shred", "wipe",                       # destructive file ops
-    "iptables", "ip6tables", "nftables",         # firewall manipulation
-    # Windows
-    "cmd", "powershell", "pwsh",                 # shell interpreters
-    "cscript", "wscript", "mshta",               # scripting engines
-    "diskpart", "format",                        # disk tools
-    "bcdedit", "vssadmin", "wbadmin",            # boot config, backups
-    # macOS
-    "osascript",                                 # scripting engine
+    "bash", "sh", "zsh", "ksh", "fish", "dash",
+    "python", "python3", "python2",
+    "perl", "ruby", "node", "nodejs",
+    "nc", "ncat", "netcat",
+    "dd", "mkfs", "fdisk", "parted",
+    "rm", "shred", "wipe",
+    "iptables", "ip6tables", "nftables",
+    "cmd", "powershell", "pwsh",
+    "cscript", "wscript", "mshta",
+    "diskpart", "format",
+    "bcdedit", "vssadmin", "wbadmin",
+    "osascript",
 }
 
-# ── Commands that only read ──
-# The one table of what runs without Full Control or the owner's allowlist. A command not named here changes something,
-# or might. Each entry says how the command is read (``_rule``):
-#   acting   options that make it change something (``-x`` / ``--long`` / ``--long=value``)
-#   operands "any", or "none": an operand makes it act (``hostname box``, ``git branch new``); or "sql": the first
-#            is a database and every other is what is run on it, each of which must only read (``_sql_reads``)
-#   listing  options under which operands are only patterns to list (``git branch --list 'f*'``)
-#   needs    it reads only with one of these (``git config --get``, ``dpkg -l``)
-#   options  options whose value is the next word (so the value is not taken for an operand)
-#   sub      subcommands that only read, each a rule of its own; any other subcommand acts
-#   bare     with ``sub``: whether the command with no subcommand only reads
-#   order    with ``sub``: the program's own list it matches an abbreviation against, first match
-#            wins (``ip a`` is ``ip address``, ``nmcli d`` is ``nmcli device``)
-#   takes    short options that take their value attached (``-Iseconds``): in a cluster of short
-#            options, the letters after one of these are its value, not options
-#   long1    the program spells long options with one dash (``-name``, ``-brief``): no clusters
 def _rule(acting=(), operands="any", listing=(), needs=(), options=(), sub=None, bare=True,
           order=(), takes="", long1=False, changes="") -> Dict[str, Any]:
     return {"acting": frozenset(acting), "operands": operands, "listing": frozenset(listing),
@@ -107,7 +85,6 @@ _LEAF = _rule()
 _SHOW_VERBS = {"show": _LEAF, "list": _LEAF, "lst": _LEAF, "ls": _LEAF}
 
 _GIT = _rule(
-    # -c and friends set config for this run (core.pager, alias.x=!cmd...): any command at all
     acting={"-c", "--config-env", "--exec-path"},
     options={"-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix"},
     sub={
@@ -157,7 +134,6 @@ _SYSTEMCTL = _rule(
 
 _LISTS = {"ls": _LEAF, "list": _LEAF, "inspect": _LEAF}
 _CONTAINERS = _rule(
-    # these pick the programs a container engine runs
     acting={"--runtime", "--conmon", "--network-cmd-path", "--hooks-dir"},
     options={"-c", "--context", "--connection", "-H", "--host", "--url", "--identity", "--config",
              "-l", "--log-level", "--root", "--runroot", "--storage-driver", "--tlscacert",
@@ -177,7 +153,6 @@ _CONTAINERS = _rule(
                                                  "version", "events")}, bare=False),
     })
 
-# -o / -c hand apt a configuration of the caller's choosing (hooks among it)
 _APT_ACTING = {"-o", "--option", "-c", "--config-file"}
 _APT = _rule(acting=_APT_ACTING, sub={n: _LEAF for n in (
     "list", "show", "search", "policy", "depends", "rdepends", "showsrc", "changelog", "help")})
@@ -196,7 +171,6 @@ _DPKG = _rule(
     options={"--admindir", "--root", "--instdir"})
 
 _PIP = _rule(
-    # --python runs another interpreter, --log writes a file
     acting={"--python", "--log", "--log-file"},
     options={"--cache-dir", "--proxy", "--retries", "--timeout", "--exists-action",
              "--trusted-host", "--cert", "--client-cert", "--use-feature", "--use-deprecated"},
@@ -247,7 +221,6 @@ _IP = _rule(
     acting={"-b", "-ba", "-bat", "-batc", "-batch", "-force"},
     options={"-n", "-netns", "-f", "-family", "-l", "-loops", "-rc", "-rcvbuf"},
     long1=True,
-    # iproute2's own object table, in its order: an abbreviation is the first it begins
     order=("address", "addrlabel", "maddress", "route", "rule", "neighbor", "neighbour", "ntable",
            "ntbl", "link", "l2tp", "fou", "ila", "macsec", "tunnel", "tunl", "tuntap", "tap",
            "token", "tcpmetrics", "tcp_metrics", "monitor", "xfrm", "mroute", "mrule", "netns",
@@ -264,28 +237,24 @@ _READ_ONLY_COMMANDS: Dict[str, Dict[str, Any]] = {
         "dpkg-query", "cut", "tr", "nl", "tac", "rev", "fold", "paste", "column", "comm", "cmp", "join", "seq", "od",
         "hexdump", "strings", "jq", "zcat", "md5sum", "sha1sum", "sha256sum", "sha512sum", "cksum", "shasum", "groups",
         "who", "w", "vmstat", "iostat", "lsusb", "arch", "sw_vers", "vm_stat",
-        # Windows' own read-only commands
         "dir", "type", "where", "findstr", "ver", "systeminfo", "tasklist",
     )
 }
 _READ_ONLY_COMMANDS.update({
     "date": _rule(acting={"-s", "--set"}, takes="dfIr"),
-    # -o writes a file, and a compress program is any program at all
     "sort": _rule(acting={"-o", "--output", "--compress-program"}, takes="kStT"),
-    "uniq": _rule(operands="none", options={"-f", "-s", "-w"}),      # its second file is written
+    "uniq": _rule(operands="none", options={"-f", "-s", "-w"}),
     "tree": _rule(acting={"-o", "--output", "-R"}, options={"-L", "-P", "-I"}),
     "rg": _rule(acting={"--pre", "--hostname-bin"}),
     "fd": _rule(acting={"-x", "--exec", "-X", "--exec-batch"}, takes="edtEcjS"),
-    "lspci": _rule(acting={"-q", "-Q"}),                              # they ask a server by DNS
+    "lspci": _rule(acting={"-q", "-Q"}),
     "ifconfig": _rule(operands="none"),
     "netstat": _LEAF,
-    # -cmd and -init run what they are given before the rest; the rest is read by _sql_reads
     "sqlite3": _rule(acting={"-cmd", "-init", "-A", "-archive", "-append", "-zip", "-deserialize"},
                      options={"-separator", "-newline", "-nullvalue", "-vfs", "-maxsize", "-mmap", "-lookaside",
                               "-pagecache", "-heap", "-memtrace"}, operands="sql", long1=True),
     "find": _rule(acting={"-delete", "-exec", "-execdir", "-ok", "-okdir",
                           "-fprint", "-fprint0", "-fprintf", "-fls"}, long1=True),
-    # ``hostname box`` renames the machine
     "hostname": _rule(acting={"-F", "--file", "-b", "--boot"}, operands="none"),
     "timedatectl": _rule(options={"-H", "--host", "-M", "--machine", "-p", "--property"},
                          sub={n: _LEAF for n in ("status", "show", "list-timezones",
@@ -293,7 +262,6 @@ _READ_ONLY_COMMANDS.update({
     "journalctl": _rule(acting={"--vacuum-size", "--vacuum-time", "--vacuum-files", "--rotate",
                                 "--flush", "--sync", "--relinquish-var", "--smart-relinquish-var",
                                 "--setup-keys", "--update-catalog"}),
-    # -K kills the sockets it lists, -D writes a dump file
     "ss": _rule(acting={"-K", "--kill", "-D", "--diag"}, takes="fAFDN"),
     "git": _GIT,
     "systemctl": _SYSTEMCTL,
@@ -311,14 +279,6 @@ _READ_ONLY_COMMANDS.update({
     "ip": _IP,
 })
 
-# ── Commands whose change can be put back ──
-# The second table, read by the same rules (``_rule``): what each of these does is undone by an ordinary
-# command, or by ELI, which keeps what is there first (eli/runtime/undo.py). ELI shows one and runs it on the
-# owner's yes. A command in neither table destroys something, reaches another machine, or is one ELI cannot read
-# ahead of time: it is confirmed by name (``classify``).
-#   acting   options that make it do what nothing puts back
-#   changes  which of the paths named it changes (``changes``): each is "made", written "over" or "gone"; "into",
-#            each copied to the last one, or in it when that is a folder; "moves", the same and gone from where it was
 _GONE = _rule(changes="gone")
 _INTO = {"-t", "--target-directory"}
 _UNDOABLE_COMMANDS: Dict[str, Dict[str, Any]] = {
@@ -345,14 +305,12 @@ _UNDOABLE_COMMANDS: Dict[str, Dict[str, Any]] = {
             "restore": _rule(acting={"-W", "--worktree"}, needs={"-S", "--staged"}),
             "stash": _rule(sub={"push": _LEAF, "save": _LEAF, "apply": _LEAF}),
         }),
-    # the project's own checks: they run its code, and change none of it
     "pytest": _LEAF, "mypy": _LEAF, "flake8": _LEAF,
     "ruff": _rule(sub={"check": _rule(acting={"--fix", "--unsafe-fixes", "--fix-only"})}, bare=False),
     "cargo": _rule(sub={n: _LEAF for n in ("build", "check", "clippy", "test")}, bare=False),
     "go": _rule(sub={n: _LEAF for n in ("build", "test", "vet")}, bare=False),
 }
 
-# Why a command in neither table asks to be confirmed, by what it is.
 _DELETES = "it deletes, and nothing puts that back"
 _STOPS = "it stops something that is running"
 _REACHES_OUT = "it sends to or fetches from another machine"
@@ -371,28 +329,21 @@ _WHY_IT_ASKS: Dict[str, str] = {
     **dict.fromkeys(("export", "set", "setx", "env"), _SETS_WHAT_RUNS),
 }
 
-# Words that run the rest of their command as a command of its own (``env rm ...``, ``sudo rm ...``).
 _RUNS_ANOTHER = frozenset({
     "env", "sudo", "doas", "su", "runuser", "pkexec", "nohup", "nice", "ionice", "time", "timeout",
     "command", "builtin", "exec", "eval", "xargs", "stdbuf", "setsid", "chrt", "taskset", "watch",
     "strace", "ltrace", "unbuffer", "flock", "chroot", "start", "call",
 })
 
-# Reserved words that open or close a compound command; the command is what follows them.
 _SHELL_KEYWORDS = frozenset({"!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done",
                              "while", "until", "esac"})
-# A loop or case header runs nothing itself (its words are a variable and a list).
 _SHELL_HEADERS = frozenset({"for", "select", "case", "function"})
 
-# Where a redirection may send output without writing anything.
 _DISCARD_TARGETS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "nul"})
 
-# Stands in for what a substitution or expansion produces: no command is named by it.
 _UNKNOWN = "\x00"
 
 _ASSIGNMENT_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\+?=")
-# Variables that change only how a command's output is written, and a line's own (lower case). Any other can
-# change what runs: "GIT_EXTERNAL_DIFF=x git diff" runs x, "PATH=/x; ls" runs the ls in /x.
 _HARMLESS_VARIABLE = re.compile(r"LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLUMNS|LINES|NO_COLOR|CLICOLOR|[a-z_][a-z0-9_]*")
 
 
@@ -415,12 +366,11 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
     posix = (os.name != "nt") if posix is None else bool(posix)
     commands: List[List[str]] = []
     writes: List[str] = []
-    heredocs: List[Tuple[str, bool, bool]] = []    # (closing word, quoted, leading tabs stripped), in order
+    heredocs: List[Tuple[str, bool, bool]] = []
     s = str(line or "")
     n = len(s)
 
     def substitutions(i: int, end: int) -> bool:
-        # the $( ) and backticks in the text of a here-document whose word is not quoted: they run
         while i < end:
             if s[i] == "\\":
                 i += 2
@@ -434,7 +384,6 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
         return True
 
     def past_heredocs(i: int) -> Optional[int]:
-        # where the line goes on after the here-documents that begin at `i`, each up to its closing word
         while heredocs:
             word, quoted, tabs = heredocs.pop(0)
             start, end = i, n
@@ -453,7 +402,7 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
     def read(i: int, closer: Optional[str]) -> Optional[int]:
         words: List[str] = []
         word: Optional[List[str]] = None
-        redirect: List[Optional[str]] = [None]   # "write" | "read" for the word that follows
+        redirect: List[Optional[str]] = [None]
 
         def end_word() -> None:
             nonlocal word
@@ -489,7 +438,6 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
             word.append(text)
 
         def sub(j: int, close: str) -> Optional[int]:
-            # a substitution: its commands are commands of the line; the word gets _UNKNOWN
             k = read(j, close)
             if k is None:
                 return None
@@ -536,7 +484,6 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
                             return None
                         i = k
                     elif d == "$":
-                        # quoted, a variable is no more known: rm "$FOUND" was put back as a file called $FOUND
                         add(_UNKNOWN)
                         add(d)
                         i += 1
@@ -559,7 +506,7 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
                     return None
                 i = k
             elif c == "$":
-                add(_UNKNOWN)   # $NAME / ${NAME}: what it expands to is not known here
+                add(_UNKNOWN)
                 add(c)
                 i += 1
             elif c in "<>" and i + 1 < n and s[i + 1] == "(":
@@ -574,7 +521,7 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
                     return None
                 i = k
             elif c == ")":
-                end_command()       # a stray one (a case pattern): the command before it ends
+                end_command()
                 i += 1
             elif c == "\n" and heredocs:
                 end_command()
@@ -589,7 +536,6 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
                 end_command()
                 i += 1
             elif c in "<>&":
-                # an fd number right before the operator (2>) is not a word of the command
                 if word is not None and "".join(word).isdigit():
                     word = None
                 end_word()
@@ -599,7 +545,6 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
                     op += s[i]
                     i += 1
                 if op.endswith("&") or (op.startswith(">&") or op.startswith("<&")):
-                    # >&2, 2>&1, <&0: a copy of a descriptor, no file; >&file is a write
                     j = i
                     while j < n and s[j] in " \t":
                         j += 1
@@ -609,7 +554,6 @@ def read_line(line: str, posix: Optional[bool] = None) -> Optional[Tuple[List[Li
                         i = j
                         continue
                 if op == "<<" and posix:
-                    # a here-document: its closing word, and its lines come after this line's newline
                     tabs = i < n and s[i] == "-"
                     j = i = i + tabs
                     while j < n and s[j] in " \t":
@@ -657,14 +601,13 @@ def _acts(rule: Dict[str, Any], word: str) -> bool:
     name = word.split("=", 1)[0]
     if name in rule["acting"]:
         return True
-    # programs take a long option cut short: "sort --compress-prog=sh" is --compress-program
     if name.startswith("--") and len(name) > 2 and any(flag.startswith(name) for flag in rule["acting"]):
         return True
     if not rule["long1"] and word.startswith("-") and not word.startswith("--") and len(word) > 2:
-        for letter in word[1:]:            # a cluster of short options: -tK, -us
+        for letter in word[1:]:
             if "-" + letter in rule["acting"]:
                 return True
-            if letter in rule["takes"]:     # the rest is that option's value
+            if letter in rule["takes"]:
                 break
     return False
 
@@ -677,12 +620,9 @@ def _named(rule: Dict[str, Any], word: str) -> str:
     return next((name for name in rule["order"] if name.startswith(word)), "")
 
 
-# What sqlite3 is given that only reads: its own commands that show the database, and queries.
 _SQL_SHOWS = frozenset((".tables", ".schema", ".fullschema", ".dump", ".indexes", ".indices", ".databases", ".dbinfo",
                         ".headers", ".header", ".mode", ".show", ".width", ".separator", ".nullvalue", ".print", ".help"))
 _SQL_QUERY = re.compile(r"^\s*(?:select|with|explain|values)\b", re.I)
-# A word that makes a query write, reach another file or run something: the statements that change a database, and
-# the shell's own functions that write a file or open an editor. One inside a quoted string counts too: it waits.
 _SQL_CHANGES = re.compile(r"\b(?:insert|update|delete|replace|upsert|create|drop|alter|attach|detach|vacuum|reindex|"
                           r"analyze|into|writefile|edit|load_extension|fts3_tokenizer)\b", re.I)
 
@@ -737,7 +677,7 @@ def _reads(rule: Dict[str, Any], words: Sequence[str]) -> bool:
         return False
     if operands and rule["operands"] == "none" and not any(f in rule["listing"] for f in flags):
         return False
-    if rule["operands"] == "sql":           # with nothing to run it waits for typing; that is not a read
+    if rule["operands"] == "sql":
         return len(operands) >= 2 and _a_database_there(operands[0]) and all(_sql_reads(op) for op in operands[1:])
     return True
 
@@ -755,20 +695,19 @@ def only_reads(argv: Sequence[str]) -> bool:
     return _reads(rule, [str(w) for w in argv[1:]])
 
 
-# What a line is, for whoever proposes it (``classify``).
-READS = "reads"          # only reads: ELI runs it
-UNDOABLE = "undoable"    # changes something an ordinary command puts back: shown, and run on a yes
-CONFIRM = "confirm"      # destroys, reaches out, or can't be read ahead: run only when confirmed by that word
-REFUSED = "refused"      # not run even on a yes, while Full Control is off
+READS = "reads"
+UNDOABLE = "undoable"
+CONFIRM = "confirm"
+REFUSED = "refused"
 
 
 def _undoable(argv: Sequence[str]) -> bool:
     words = [str(w) for w in argv]
     if len(words) > 2 and re.fullmatch(r"python[\d.]*|py", _command_name(words[0])) and words[1] == "-m":
-        words = words[2:]          # "python3 -m pytest" is pytest
+        words = words[2:]
     rule = _UNDOABLE_COMMANDS.get(_command_name(words[0])) if _UNKNOWN not in words[0] else None
     if rule is None or (rule["changes"] and any(_UNKNOWN in w for w in words)):
-        return False               # what it changes has to be known for it to be kept
+        return False
     return _reads(rule, words[1:])
 
 
@@ -781,7 +720,6 @@ def changes(line: Union[str, Sequence[str]], folder: str) -> List[Tuple[str, boo
     def where(word: str) -> str:
         return os.path.normpath(os.path.join(folder, os.path.expanduser(word)))
 
-    # One command alone takes a file away as it is; after another, the next may write into what was moved.
     alone = sum(bool((_UNDOABLE_COMMANDS.get(_command_name(a[0])) or _LEAF)["changes"]) for a in commands if a) == 1
     for argv in commands:
         name = _command_name(argv[0]) if argv else ""
@@ -839,7 +777,7 @@ def classify(line: str) -> Tuple[str, str]:
     if refused is not None:
         return REFUSED, str(refused.get("response") or "")
     into = [w for w in writes if w.strip().lower() not in _DISCARD_TARGETS]
-    if into:                                   # Full Control: the gate let the write through
+    if into:
         return CONFIRM, f"it writes over {into[0]}"
     asks = [argv for argv in commands if not only_reads(argv)]
     if not asks:
@@ -850,7 +788,6 @@ def classify(line: str) -> Tuple[str, str]:
     return CONFIRM, _why_it_asks(serious)
 
 
-# Commands that only read and still ask another machine.
 _ASKS_ELSEWHERE = re.compile(
     r"^(?:git\s+(?:.*\s)?(?:ls-remote|remote\s+show)|npm\s+(?:view|v|info|show|outdated|search|find|s|se|audit)"
     r"|pip3?\s+index|(?:docker|podman)\s+search|snap\s+(?:find|search|info)|flatpak\s+(?:search|remote-))\b")
@@ -872,7 +809,6 @@ def runs_unasked(line: str) -> bool:
     return True
 
 
-# Programs that run the file they are handed; what follows -c, -m or -e is code or a module, not a file.
 _INTERPRETER = re.compile(r"(?:ba|z|k|da|fi)?sh|python[\d.]*|pypy[\d.]*|perl|ruby|node|deno|php|lua|pwsh|powershell")
 _GIVES_CODE = frozenset(("-c", "-m", "-e", "--eval", "--command", "-command"))
 _WRAPPER_VALUE = re.compile(r"-.*|\d+(?:\.\d+)?[smhd]?")
@@ -901,8 +837,6 @@ def runs_files(line: str, scripts: bool = True) -> List[str]:
     return out
 
 
-# The line the owner's yes is for, while it runs (``consent``). Never read from an action's arguments: those
-# can come from a model, a page or another app.
 _CONSENT: ContextVar[Optional[str]] = ContextVar("eli_shell_consent", default=None)
 
 
@@ -1005,7 +939,6 @@ def check_command(cmd: Union[str, Sequence[Any]],
     confirmed ``python3 -m pip install x`` runs). The destructive patterns, a line that cannot
     be read and a file written by redirection are refused all the same.
     """
-    # A list cmd is joined for pattern matching, so ["bash", "-c", "..."] cannot slip past as a repr.
     if isinstance(cmd, (list, tuple)):
         cmd_str = " ".join(str(x) for x in cmd)
     else:
@@ -1014,7 +947,7 @@ def check_command(cmd: Union[str, Sequence[Any]],
 
     fc = _full_control() if full_control is None else bool(full_control)
     if fc:
-        return None  # Full Control lifts the hard safety floor
+        return None
     consented = _same_command(cmd, approved)
 
     for pat in _BLOCKED_PATTERNS:

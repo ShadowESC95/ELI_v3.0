@@ -127,8 +127,6 @@ def test_no_fabricated_stage_mask_column(ledger_db):
     assert "stages" not in cols
 
 
-# ── chain v2: source + parent_request_id are signed ─────────────────────────
-
 def test_source_and_parent_are_recorded_and_returned(ledger_db):
     L.record_turn(request_id="req-child", parent_request_id="req-parent", source="followthrough",
                   action="NEWS_FETCH", db_path=ledger_db)

@@ -41,13 +41,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# The models offered at setup, each read from its source at a pinned revision (its files' sizes and SHA-256,
 # its licence, which allows a paid closed product), and checked to be one ELI's llama.cpp builds; each
-# embedder was also checked to rank the passage that answers a question first, in more than one language.
-# A chat model's `facts` are read from its own header by ELI's readers (core/gguf_sizes) and, for the memory
-# its cache and working buffers take, by llama.cpp's simulation of a load (core/load_plan.simulate) at two
-# contexts: what the setup judges each model by on a machine before anything is downloaded. Which are
-# offered first for which machine, and in what role, is the tiers' (HARDWARE_TIERS).
 _CHAT: List[Dict[str, Any]] = [{'key': 'qwen3.5-0.8b',
   'name': 'Qwen3.5-0.8B',
   'repo': 'unsloth/Qwen3.5-0.8B-GGUF',
@@ -552,8 +546,6 @@ _CHAT: List[Dict[str, Any]] = [{'key': 'qwen3.5-0.8b',
             'trained_ctx': 1048576,
             'architecture': 'mistral4'}}]
 
-# The embedders for ELI's memory, by role. `prompts` are what each was trained to have before a question and
-# before a stored passage, from its model card (memory/vector_store reads them for the file it loads).
 _EMBEDDERS: List[Dict[str, Any]] = [{'key': 'nomic-embed-text-v1.5',
   'name': 'nomic-embed-text v1.5',
   'repo': 'nomic-ai/nomic-embed-text-v1.5-GGUF',
@@ -611,9 +603,6 @@ _EMBEDDERS: List[Dict[str, Any]] = [{'key': 'nomic-embed-text-v1.5',
   'role': 'large',
   'note': 'Many languages; the most capable here.',
   'prompts': ['Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:', '']}]
-# Vision: a chat model that reads images, with its projector from the model's own repository. The two are
-# kept in a folder of their own under models/vision, where perception/vision pairs them, the projector named
-# after the model so the pairing does not rest on the folder.
 _VISION: List[Dict[str, Any]] = [{'key': 'qwen3.5-0.8b-vision',
   'name': 'Qwen3.5-0.8B with vision',
   'model': 'qwen3.5-0.8b',
@@ -671,16 +660,10 @@ _VISION: List[Dict[str, Any]] = [{'key': 'qwen3.5-0.8b-vision',
                 'size': 927607488,
                 'sha256': 'cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e'}}]
 
-# The roles a tier offers its models in.
 ROLES: Dict[str, str] = {"fast": "Fast", "normal": "Normal", "large": "Large"}
 ROLE_WORDS: Dict[str, str] = {"fast": "quick replies", "normal": "the everyday choice",
                               "large": "a bigger model, or a mixture of experts"}
 
-# The owner's hardware tiers. A machine whose graphics share its RAM, or that has none (the processor,
-# integrated graphics, a Mac with Apple silicon), is in t0, by its RAM; one with graphics memory of its own
-# is in the tier its GPUs' free memory together falls in, as llama.cpp splits a model across them. Each tier
-# offers its chat and vision models by role; a tier says what is offered first and recommended, never what
-# may be chosen.
 HARDWARE_TIERS: List[Dict[str, Any]] = [
     {"key": "t0", "label": "no graphics card of its own (the processor, integrated graphics, a Mac)",
      "own_gpu": False, "up_to_gb": None,
@@ -708,8 +691,6 @@ HARDWARE_TIERS: List[Dict[str, Any]] = [
      "vision": {"fast": ["qwen3.5-9b-vision"], "normal": ["gemma-4-12b-vision"], "large": ["qwen3.8-27b-vision"]}},
 ]
 
-# The embedders by role, the same on every machine (the largest is well under a gigabyte); the default is the
-# one ELI's memory has used from the start, so a memory built with it is not made again.
 EMBEDDER_ROLES: Dict[str, List[str]] = {"fast": ["nomic-embed-text-v1.5", "bge-small-en-v1.5"],
                                         "normal": ["embeddinggemma-2", "nomic-embed-text-v2-moe"],
                                         "large": ["qwen3-embedding-0.6b"]}
@@ -788,8 +769,6 @@ def _aux_embedder() -> Dict[str, Any]:
     return {**chosen_embedder(), "key": "embedder", "required": True}
 
 
-# Auxiliary models (not the chat model): the embedder ELI's memory needs, under the key "embedder" (the one
-# chosen, as chosen_embedder says). Vision is chosen at setup or in the app, not fetched unasked.
 AUX_MODELS: List[Dict[str, Any]] = [{**_find(EMBEDDERS, EMBEDDER_DEFAULT), "key": "embedder", "required": True}]
 
 
@@ -847,7 +826,7 @@ def aux_status(key: str = "embedder") -> Dict[str, Any]:
     return out
 
 _GGUF_MAGIC = b"GGUF"
-_CHUNK = 1024 * 256  # 256 KiB
+_CHUNK = 1024 * 256
 _GIB = 1024 ** 3
 
 
@@ -868,7 +847,6 @@ def _fmt_size_gib(size_gb_decimal: Any) -> str:
         return "~? GiB"
 
 
-# ── Catalog access ──
 def _load_override_catalog() -> List[Dict[str, Any]]:
     candidates = []
     env = os.environ.get("ELI_MODEL_CATALOG")
@@ -900,16 +878,6 @@ def get_entry(key: str) -> Optional[Dict[str, Any]]:
     return _find(list_catalog(), key) or _find(EMBEDDERS, key) or _find(VISION_MODELS, key)
 
 
-# ── This machine and each model ──
-# Where a model would run here, judged before it is downloaded, from its facts and the free memory:
-#   gpu             every layer on the GPUs (the fastest)
-#   experts_in_ram  a mixture of experts with its layers on the GPUs and its experts in RAM, as the load
-#                   planner places one a card cannot hold (a 35B-A3B on an 8 GB card)
-#   split           part on the GPUs, the rest on the processor (slower)
-#   shared          in the RAM the processor and integrated graphics share (a Mac, an integrated GPU)
-#   cpu             on the processor, in RAM (slower still; the only way on a machine without a GPU)
-#   too_big         more than this machine's free memory holds
-# The real placement is the load planner's once the file is here (core/load_plan.plan).
 PLACEMENT_WORDS = {
     "gpu": "runs on your GPU",
     "experts_in_ram": "runs on your GPU with its experts in RAM",
@@ -972,7 +940,7 @@ def placement(entry: Dict[str, Any], mach: Optional[Dict[str, float]] = None) ->
     experts, embed = float(f.get("expert_bytes") or 0), float(f.get("input_bytes") or 0)
     work = float(f.get("compute_mb") or 0) * 2 ** 20
     ctx = _context_needed(f)
-    for kind in ("f16", "q8_0"):           # the planner's own order: the cache made smaller only when needed
+    for kind in ("f16", "q8_0"):
         cache = _cache_bytes(f, ctx, kind)
         if gpu and layers + experts + cache + work <= gpu and embed <= ram:
             return "gpu"
@@ -1052,7 +1020,6 @@ def recommend(mach: Optional[Dict[str, float]] = None, kind: str = "chat") -> Op
     picks = tier_picks(machine_tier(mach), kind)
     here = {e["key"]: placement(e, mach) for _, e in picks}
     if kind == "vision":
-        # a second model, loaded in turn with the chat model: the tier's everyday pick, not the largest
         fits = [(r, e) for r, e in picks if here[e["key"]] != "too_big"]
         return next((e for r, e in fits if r == "normal"), None) or next((e for _, e in fits), None)
     best = _best(picks, here)
@@ -1130,14 +1097,13 @@ def _size_result_fields(final_path: Path, entry: Dict[str, Any], on_disk: Option
     est_gb = float(entry.get("size_gb") or 0)
     mismatch = bool(est_gb and abs(actual_gb - est_gb) / est_gb > 0.25)
     return {
-        "size_gb_actual": round(actual_gb, 2),      # decimal GB (mismatch math)
-        "size_gib_actual": round(_as_gib(actual_gb), 2),   # binary GiB (display)
+        "size_gb_actual": round(actual_gb, 2),
+        "size_gib_actual": round(_as_gib(actual_gb), 2),
         "size_gb_estimate": est_gb,
         "size_mismatch": mismatch,
     }
 
 
-# ── Validation ──
 def is_valid_gguf(path: Path) -> bool:
     try:
         if not path.is_file() or path.stat().st_size < 1024 * 1024:
@@ -1148,7 +1114,6 @@ def is_valid_gguf(path: Path) -> bool:
         return False
 
 
-# ── Download ──
 def _hash_of(path: Path) -> "hashlib._Hash":
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -1180,14 +1145,13 @@ def _fetch(url: str, final_path: Path, *, size: int = 0, sha256: str = "", done_
                 pass
 
     total = 0
-    # User-initiated download: a scoped network window, still through guarded_urlopen.
     try:
         with netguard.allow_network(f"model download: {final_path.name}"):
             req = urllib.request.Request(url, headers=headers)
             with netguard.guarded_urlopen(req, timeout=timeout) as resp:
                 status = getattr(resp, "status", 200) or 200
                 mode = "ab"
-                if resume_from > 0 and status != 206:     # the server ignored Range: start again
+                if resume_from > 0 and status != 206:
                     resume_from, mode, digest = 0, "wb", hashlib.sha256()
                 crange = resp.headers.get("Content-Range") or ""
                 m = re.match(r"bytes \d+-\d+/(\d+)", str(crange))
@@ -1217,7 +1181,7 @@ def _fetch(url: str, final_path: Path, *, size: int = 0, sha256: str = "", done_
                 "part": str(part_path)}
 
     actual = part_path.stat().st_size if part_path.exists() else 0
-    if total > 0 and actual < total:      # a short file stays .part to resume
+    if total > 0 and actual < total:
         return {"ok": False, "error": f"Download incomplete: got {actual} of {total} bytes.",
                 "resumable": True, "part": str(part_path)}
     if sha256 and digest.hexdigest() != sha256.lower():
@@ -1320,7 +1284,6 @@ def download_model(
         if dest_dir:
             dest_dir = Path(dest_dir)
         else:
-            # Auxiliary models (embedder, vision) live in a subdir, e.g. models/embeddings.
             _sub = str(entry.get("subdir") or "").strip()
             dest_dir = (models_dir() / _sub) if _sub else models_dir()
         dest_dir.mkdir(parents=True, exist_ok=True)
@@ -1346,7 +1309,6 @@ def download_model(
             **_size_result_fields(first, entry, sum((dest_dir / f["filename"]).stat().st_size for f in files))}
 
 
-# ── CLI ──
 def _fmt_catalog() -> str:
     mach = machine()
     lines = [f"Models (downloaded into {models_dir()}), by the owner's hardware tiers; this machine is in "
@@ -1497,7 +1459,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     if argv[0] in ("--choose", "--select", "-c"):
         return interactive_select()
 
-    # Support models. `--aux` → the embedder ELI's memory uses; `--aux <key>` → a named embedder or vision model.
     if argv[0] in ("--aux", "--aux-all"):
         if len(argv) > 1:
             e = get_aux(argv[1])
@@ -1541,7 +1502,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         if res.get("resumable"):
             print("   Re-run the same command to resume.")
 
-    # A chat-model download always ensures the required embedder (memory and RAG need it).
     aux_ok = True
     for ar in download_aux(required_only=True, progress_cb=_cli_progress):
         sys.stdout.write("\n")

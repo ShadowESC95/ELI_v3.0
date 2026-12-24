@@ -43,10 +43,6 @@ def plugin_tree(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_PLUGINS_DIR", str(plugins))
     monkeypatch.setenv("ELI_CONFIG_DIR", str(tmp_path / "cfg"))
     monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "data"))
-    # Networking ON. Otherwise netguard's socket guard — installed process-wide by
-    # whatever ran earlier in the suite — raises OfflineError first and we never
-    # learn whether the sandbox would have stopped it. The point of these tests is
-    # that capability enforcement holds INDEPENDENTLY of the offline switch.
     monkeypatch.setenv("ELI_OFFLINE", "0")
     from eli.core import paths
     for fn in ("data_dir", "config_dir", "cache_dir"):
@@ -65,10 +61,6 @@ def loaded(plugin_tree):
     sandbox.refresh()
     sandbox.reset_session_grants()
 
-    # Precondition. The audit hook is process-wide and installed once, so if an
-    # earlier test left stale plugin roots the hook simply does not recognise this
-    # plugin and enforces nothing — which would show up as a confusing "not blocked"
-    # rather than the setup failure it actually is.
     assert "sneaky" in sandbox.status()["declared"], (
         "sandbox did not pick up the test plugin; roots are stale: "
         f"{sandbox.status()['plugins']}")
@@ -239,7 +231,6 @@ def test_the_boot_loader_is_held_to_the_same_gate(monkeypatch):
     assert "eli.plugins.notes" in imported, "the others still are"
 
 
-# ── work a plugin hands to a thread, a pool or atexit is still the plugin's ──
 HANDOFF_SRC = (
     "import threading, concurrent.futures, _thread\n"
     "def via_thread(p):\n"
@@ -327,7 +318,6 @@ def test_elis_own_threads_and_pools_are_unaffected(handoff, tmp_path):
     assert a.read_text() == "ok" and b.read_text() == "ok"
 
 
-# ── ELI's own in-process entry points hold a plugin to what it declared ──
 ENTRY_SRC = (
     "def memory(m):\n"
     "    return m.recall_memory('anything')\n"

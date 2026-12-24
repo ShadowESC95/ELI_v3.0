@@ -54,17 +54,13 @@ SUITES = {
     "knowledge": "mmlu",
 }
 
-# lm-eval's local-completions always needs a tokenizer (for prompt accounting on
-# generation tasks, and for loglikelihood scoring on mc/knowledge). Map the GGUFs
-# in models/ to their matching HF tokenizer repo (tiny download, cached offline
-# after first use). Substring match on the model file stem; --tokenizer overrides.
 _TOKENIZER_MAP = {
     "smollm2-1.7b": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
     "qwen2.5-coder-7b": "Qwen/Qwen2.5-Coder-7B-Instruct",
     "qwen2.5-7b": "Qwen/Qwen2.5-7B-Instruct",
     "qwen2.5-3b": "Qwen/Qwen2.5-3B-Instruct",
     "qwen3-32b": "Qwen/Qwen3-32B",
-    "qwen3.6-35b-a3b": "Qwen/Qwen3-30B-A3B",   # closest published A3B tokenizer
+    "qwen3.6-35b-a3b": "Qwen/Qwen3-30B-A3B",
     "mistral-7b-instruct-v0.2": "mistralai/Mistral-7B-Instruct-v0.2",
     "mistral-small-3.1-24b": "mistralai/Mistral-Small-3.1-24B-Instruct-2503",
     "mixtral-8x7b": "mistralai/Mixtral-8x7B-Instruct-v0.1",
@@ -108,9 +104,6 @@ def main(argv=None) -> int:
     ap.add_argument("--ctx", type=int, default=4096)
     ap.add_argument("--port", type=int, default=8081)
     ap.add_argument("--name", default="", help="label for the model in results (default: file stem)")
-    # Thinking-aware mode: route through the CHAT endpoint + chat template so a
-    # reasoning model's <think> output stops at the turn boundary (not the few-shot
-    # "\n\n"), with a large generation budget so it can think AND emit the answer.
     ap.add_argument("--chat", action="store_true",
                     help="use the chat endpoint + chat template (correct for instruct/reasoning models)")
     ap.add_argument("--max-gen-toks", type=int, default=0,
@@ -132,12 +125,6 @@ def main(argv=None) -> int:
               f"(the model's matching HF tokenizer).", file=sys.stderr)
         return 2
 
-    # KNOWN LIMITATION: lm-eval's mc/knowledge tasks are loglikelihood-scored,
-    # which needs correct echo+prompt-logprobs. The bundled llama_cpp.server
-    # returns BROKEN prompt logprobs (verified: it ranks " Berlin" above " Paris"
-    # for France's capital), so these suites produce garbage (~0 acc) over this
-    # backend. And the `gen` suite under-measures *reasoning/think* models (Qwen3),
-    # whose <think> output trips the few-shot stop-sequences. See README.
     _is_ll = bool(set(tasks.split(",")) & {
         "truthfulqa_mc1", "truthfulqa_mc2", "arc_easy", "arc_challenge",
         "hellaswag", "winogrande", "mmlu", "piqa", "openbookqa"})
@@ -151,7 +138,6 @@ def main(argv=None) -> int:
     out_dir = OUT_ROOT / name
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1) Launch the llama.cpp OpenAI-compatible server for this GGUF.
     print(f"[bench] starting llama_cpp.server for {name} (gpu_layers={args.gpu_layers}, ctx={args.ctx})")
     server = subprocess.Popen(
         [sys.executable, "-m", "llama_cpp.server",
@@ -168,17 +154,8 @@ def main(argv=None) -> int:
             return 3
         print(f"[bench] server ready on :{args.port}")
 
-        # 2) Build lm-eval model_args + command. Two modes:
-        #    completions (default) — raw /v1/completions, few-shot, fast for
-        #      non-thinking models.
-        #    chat (--chat)         — /v1/chat/completions + chat template, so a
-        #      reasoning model's <think> stops at the turn boundary (not "\n\n")
-        #      and a large gen budget lets it think AND answer. Correct for
-        #      instruct/reasoning models (Qwen3 A3B / 32B).
         endpoint = "chat/completions" if args.chat else "completions"
         model_type = "local-chat-completions" if args.chat else "local-completions"
-        # tokenized_requests=False → send STRING prompts (llama.cpp server rejects
-        # token-id arrays with a 500); the HF tokenizer is still used for accounting.
         ma = [f"base_url=http://127.0.0.1:{args.port}/v1/{endpoint}",
               f"model={name}", f"tokenizer={tokenizer}", "tokenized_requests=False",
               "num_concurrent=1", "max_retries=2"]
@@ -212,9 +189,6 @@ def main(argv=None) -> int:
             print(f"[bench] lm_eval exited rc={rc}", file=sys.stderr)
             return rc
 
-        # 3) Surface a one-line rollup + append to the bake-off ledger. eval_wall
-        #    is the throughput signal (the deciding axis on GPU-poor hardware,
-        #    where a dense 32B's per-token compute dwarfs a 3B-active MoE's).
         _summarise(out_dir, name, tasks, eval_wall, args.limit)
         return 0
     finally:
@@ -243,7 +217,6 @@ def _summarise(out_dir: Path, name: str, tasks: str,
             if isinstance(v, (int, float)) and not k.endswith("_stderr") and k != "alias":
                 print(f"  {task:22} {k:22} {v:.4f}")
                 flat[f"{task}/{k}"] = round(float(v), 4)
-    # Throughput: total examples scored across tasks ÷ wall-time → ex/min.
     n_ex = max(1, len(res)) * (limit or 0)
     sec_per_ex = round(eval_wall_s / n_ex, 1) if (n_ex and eval_wall_s) else None
     print(f"  {'(throughput)':22} {'eval_wall_s':22} {eval_wall_s:.1f}"

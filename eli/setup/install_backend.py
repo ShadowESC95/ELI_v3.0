@@ -17,7 +17,6 @@ _PROGRESS_RE = re.compile(
 )
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
-# Fallback keyword → (phase, pct) when explicit markers are absent
 _LINE_HINTS: Tuple[Tuple[str, str, int], ...] = (
     ("Your system", "system", 8),
     ("Virtual environment", "venv", 12),

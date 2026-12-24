@@ -21,7 +21,7 @@ try:
 except Exception:
     PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-DEFAULT_IN = "training/datasets/eli_supervised_v0.with_self_model.jsonl"   # paths.training_path, at the export
+DEFAULT_IN = "training/datasets/eli_supervised_v0.with_self_model.jsonl"
 REGISTRY = PROJECT_ROOT / "models/lora/registry/eli_phi_targets.json"
 
 ALLOWED_TARGETS = {"eli_phi", "eli_phi_ultra"}
@@ -49,7 +49,6 @@ def _row_targets(row: dict[str, Any]) -> set[str]:
 def _target_allowed_for_row(row: dict[str, Any], target: str) -> bool:
     targets = _row_targets(row)
 
-    # Reviewed legacy rows without explicit targets are not allowed.
     if not targets:
         return False
 

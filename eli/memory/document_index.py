@@ -25,7 +25,6 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 SUFFIXES = frozenset((".pdf", ".docx", ".odt", ".epub", ".txt", ".md", ".markdown", ".rst", ".text", ".tex", ".org"))
-# Never stored, whatever asked to read it.
 _PRIVATE_NAME = re.compile(
     r"(?i)(?:^\.env|\.pem$|\.key$|\.kdbx$|id_rsa|id_ed25519|credential|secret|passw(?:or)?d|token|wallet|recovery[-_ ]?code)")
 _MAX_BYTES = 96 * 1024 * 1024
@@ -33,9 +32,6 @@ _PASSAGE_CHARS = 900
 _OVERLAP_CHARS = 120
 _MAX_PASSAGES = 6000
 
-# Cosines from the nomic embedder sit high and close together: measured on real documents,
-# passages that answer the question score 0.69-0.84 and unrelated ones up to 0.66. A passage
-# nobody asked for is offered only above the first, or above the second with the wording to match.
 _COS_STRONG = 0.70
 _COS_WORDED = 0.64
 
@@ -63,14 +59,11 @@ _THAT_ONE = re.compile(
 _ATTACHED = re.compile(r"\[(?:File|PDF):\s*(.+?)\]")
 
 
-# A path typed into the message: absolute, from the home folder, or a Windows drive.
 _TYPED = re.compile(r"(?<![\w.:/\\])(~?/[^\s,;*?\"'`<>|()\[\]]+|[A-Za-z]:[\\/][^\s,;*?\"'`<>|()\[\]]+)")
 _NOT_HANDED_OVER = (".ssh", ".gnupg", ".aws", ".kube")
-# How many files of a folder are looked at, for the listing and for reading.
 _FOLDER_FILES = 2000
 
 
-# What else a command is not to print unasked: a shell's history, a process's environment, a file called a key.
 _PRIVATE_TO_PRINT = re.compile(r"(?i)(?:_history$|^environ$|^g?shadow$|(?:^|[_-])keys?(?:\.\w+)?$)")
 
 
@@ -312,7 +305,6 @@ def _terms(text: str) -> List[str]:
     return out[:24]
 
 
-# Words a file name is full of that say nothing about which document it is.
 _TITLE_FILLER = frozenset("""week weeks summary pack case cases high risk definition final draft copy version part chapter
 page pages update updated new old use guide intro introduction overview main full short long plan""".split())
 
@@ -376,7 +368,6 @@ def passages(sections: Sequence[tuple]) -> List[tuple]:
                 out.append((where, piece))
             if end >= len(text):
                 break
-            # overlap with the passage before, starting on a word
             back = max(end - _OVERLAP_CHARS, at + 1)
             space = text.find(" ", back, end)
             at = space + 1 if space >= 0 else back
@@ -405,12 +396,10 @@ class DocumentIndex:
         self._jobs: "queue.Queue" = queue.Queue()
         self._worker: Optional[threading.Thread] = None
         self._fts = True
-        self._matrix: Optional[tuple] = None  # (chunk ids, doc ids, vectors)
+        self._matrix: Optional[tuple] = None
         self._stats: Optional[Dict[str, int]] = None
         self._refreshed = False
         self._schema()
-
-    # ── storage ──────────────────────────────────────────────────────────────
 
     def _connect(self) -> sqlite3.Connection:
         self._db.parent.mkdir(parents=True, exist_ok=True)
@@ -455,7 +444,7 @@ class DocumentIndex:
                         INSERT INTO passages_fts(passages_fts, rowid, text) VALUES ('delete', old.id, old.text); END;
                 """)
             except sqlite3.OperationalError:
-                self._fts = False  # an SQLite built without FTS5: wording falls back to LIKE
+                self._fts = False
                 log.debug("document index: FTS5 unavailable, using LIKE")
             con.commit()
         finally:
@@ -471,8 +460,6 @@ class DocumentIndex:
         if is_active_user(uid):
             return "d.user_id IN (?, '')", (uid,)
         return "d.user_id = ?", (uid,)
-
-    # ── adding ───────────────────────────────────────────────────────────────
 
     def add(self, path: Any, *, user_id: str = "", source: str = "", embed: bool = True) -> Dict[str, Any]:
         """Store a document whole. Unchanged since last time, it is left as it is."""
@@ -565,8 +552,6 @@ class DocumentIndex:
             time.sleep(0.05)
         return not self._jobs.unfinished_tasks
 
-    # ── meaning ──────────────────────────────────────────────────────────────
-
     def _embed(self, text: str, *, query: bool = False) -> Optional[Any]:
         try:
             import numpy as np
@@ -575,7 +560,6 @@ class DocumentIndex:
             else:
                 from eli.memory.vector_store import get_vector_store
                 store = get_vector_store()
-                # the embedder's own wording for a question or a passage (memory/vector_store)
                 vec = store._embed(text, role="query" if query else "document") if store else None
             if vec is None:
                 return None
@@ -610,7 +594,7 @@ class DocumentIndex:
             self._yield_to_conversation()
             vec = self._embed(text)
             if vec is None:
-                break  # no embedder: wording search still works
+                break
             con = self._connect()
             try:
                 con.execute("UPDATE passages SET vec=? WHERE id=?", (vec.astype("float16").tobytes(), pid))
@@ -619,7 +603,7 @@ class DocumentIndex:
                 con.close()
             done += 1
             if self._embed_fn is None:
-                time.sleep(0.01)  # let a waiting generation take the lock
+                time.sleep(0.01)
         if done:
             self._changed()
         return done
@@ -648,8 +632,6 @@ class DocumentIndex:
             log.debug("document index: vectors unavailable", exc_info=True)
             return None
 
-    # ── finding ──────────────────────────────────────────────────────────────
-
     def search(self, query: str, limit: int = 8, *, user_id: Optional[str] = None,
                strict: bool = False, doc_ids: Optional[Sequence[int]] = None) -> List[Dict[str, Any]]:
         """Passages for a question, best first.
@@ -672,7 +654,7 @@ class DocumentIndex:
             if doc_ids is None and listed:
                 named = _named(query, titles)
                 if not named and _THAT_ONE.search(query):
-                    named = [max(listed, key=lambda r: r[2])[0]]  # "that file": the one read last
+                    named = [max(listed, key=lambda r: r[2])[0]]
                 if named:
                     doc_ids, strict = named, False
             visible = set(titles) if doc_ids is None else set(titles) & {int(i) for i in doc_ids}
@@ -695,15 +677,12 @@ class DocumentIndex:
                         f"SELECT p.id FROM passages p WHERE ({like}) AND p.doc_id IN ({marks}) LIMIT ?",
                         (*[f"%{t}%" for t in terms], limit * 6))]
             cosine = self._closest(query, terms, visible, limit * 6, both=not strict)
-            # reciprocal rank fusion as the memory reranker does it: the same k, ranks counted from one
             from eli.cognition.reranker import RRF_K
             fused: Dict[int, float] = {}
             for rank, pid in enumerate(worded):
                 fused[pid] = fused.get(pid, 0.0) + 1.0 / (RRF_K + rank + 1)
             for rank, pid in enumerate(sorted(cosine, key=cosine.get, reverse=True)):
                 fused[pid] = fused.get(pid, 0.0) + 1.0 / (RRF_K + rank + 1)
-            # Next to nothing matched inside the named documents: the question is about the
-            # document as a whole ("what is this?"), so show how it opens.
             if doc_ids is not None and len(fused) < 2:
                 for rank, (pid,) in enumerate(con.execute(
                         f"SELECT id FROM passages WHERE doc_id IN ({marks}) ORDER BY doc_id, n LIMIT ?", (limit,))):
@@ -724,7 +703,6 @@ class DocumentIndex:
             low = r[4].lower()
             shared = sum(1 for t in terms if t[:6] in low)
             cos = cosine.get(pid)
-            # No cosine for a passage means it is not among the nearest (or nothing is embedded yet).
             near = (cos >= _COS_WORDED) if cos is not None else not cosine
             if strict:
                 close = cos is not None and cos >= _COS_STRONG
@@ -830,8 +808,6 @@ class DocumentIndex:
             self._stats = stats
         return dict(stats)
 
-    # ── removing ─────────────────────────────────────────────────────────────
-
     def remove(self, doc_ids: Sequence[Any], *, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Take documents out of the index. The files themselves are not touched."""
         wanted = {int(i) for i in (doc_ids or []) if str(i).isdigit()}
@@ -936,7 +912,7 @@ def format_passages(hits: Sequence[Dict[str, Any]], *, max_chars: int = 6000) ->
         line = f"[{author}{m.get('title') or 'document'} | {place}] " + " ".join(str(m.get("text") or "").split())
         if used + len(line) > max_chars:
             if lines:
-                continue  # a shorter one further down may still fit
+                continue
             line = line[:max(200, max_chars - used)]
         lines.append(line)
         used += len(line) + 1

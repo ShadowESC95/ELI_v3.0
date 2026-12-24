@@ -100,7 +100,7 @@ def test_asked_about_itself_eli_is_handed_the_record(monkeypatch):
     assert block.startswith("What you did on recent turns")
     assert "“can you tell me what has been going on" in block
     assert "searched the web" in block and "also executed: WEB_SEARCH" in block
-    assert block.count("\n") == 1  # the other user's turn is not in it
+    assert block.count("\n") == 1
 
 
 RECORD = ["[today 18:34] “what has been going on the past day or two?” -> CHAT (quick, 1 s): ok; routed by "
@@ -163,7 +163,6 @@ def test_a_question_an_offer_and_a_cause_in_no_part_of_eli_are_served(fault_turn
     out = sc.drop_invented_self_claims(reply)
     assert "that's because I dumped the internal state to answer your question" in out
     assert "Want me to strip this down" in out and "Should I keep it to two lines?" in out
-    # a question after a sentence that was cut stands when it points back at nothing ("that isn't")
     out = sc.drop_invented_self_claims("The vector index conflates the two artists. Do you have another "
                                        "checkpoint that isn't MoE?")
     assert "vector index" not in out and "Do you have another checkpoint that isn't MoE?" in out
@@ -192,7 +191,6 @@ def test_a_reply_that_lost_its_explanations_stands_by_what_is_left(fault_turn):
              "That search found nothing that matched.")
     out = sc.drop_invented_self_claims(reply)
     assert out.startswith("You asked what had been going on and I searched the web for it. That search found nothing")
-    # the rows under a reply read as a random data dump to the person complaining
     assert "audit ledger" not in out and "grounding was 0.26" not in out
     streamed = "".join(sc.gate_stream(reply[i:i + 7] for i in range(0, len(reply), 7)))
     assert "audit ledger" not in streamed and "vector" not in streamed
@@ -205,7 +203,7 @@ def test_the_ledger_answer_reworded_by_the_model_is_held_to_its_rows(monkeypatch
     token = rc.turn_facts_var.set(facts)
     try:
         answer = pm.build_routing_fault_explanation(facts["user_input"])
-        assert sc.drop_invented_self_claims(answer) == answer  # its own words are in its own record
+        assert sc.drop_invented_self_claims(answer) == answer
         reworded = ("I searched the web because the question was classed as an outside fact and grounding was 0.26. "
                     "This happened because my attention mechanism latched onto the wrong entity.")
         out = sc.drop_invented_self_claims(reworded)
@@ -335,7 +333,6 @@ def test_a_setting_or_table_eli_does_not_have_is_not_served(turn):
              "I have scanned the raw action logs (`action_logs`) for 2026-10-02.\n"
              "Option A: Enable `verbose_media_logging` in your config.\n"
              "The ledger table is `runtime_events`.")
-    # the tables are read from the databases, which an earlier test may or may not have made
     from eli.runtime import evidence_ledger
     evidence_ledger._connect().close()
     sc.known_identifiers.cache_clear()
@@ -344,7 +341,7 @@ def test_a_setting_or_table_eli_does_not_have_is_not_served(turn):
     finally:
         sc.known_identifiers.cache_clear()
     assert "verbose_media_logging" not in out and "action_logs" not in out
-    assert "There is one entry" in out and "`runtime_events`" in out  # a real table stays
+    assert "There is one entry" in out and "`runtime_events`" in out
 
 
 def test_a_name_that_is_in_the_evidence_stays(turn):
@@ -375,8 +372,6 @@ def test_reporting_a_change_nothing_made_is_dropped_unless_something_ran(sentenc
     try:
         out = sc.drop_invented_self_claims(reply)
         assert sentence not in out and "already written to the evidence ledger" in out
-        # A timer set stands behind "Consider it done.", which names no act of its own, and behind
-        # nothing about logging: what ran backs only what it is about.
         facts["executed_actions"] = ["SET_TIMER"]
         assert (sentence in sc.drop_invented_self_claims(reply)) is (sentence == "Consider it done.")
     finally:
@@ -461,10 +456,6 @@ def test_a_tone_asked_for_is_still_set(text):
     assert route(text)["action"] in ("SET_TONE", "SET_COMMUNICATION_STYLE")
 
 
-# A summary of a period writes only about days that have something in them.
-#
-# Live: "summarise the past 5 days" got a "Wednesday, 7 October" section full of things said on the
-# Thursday; nothing at all was said that Wednesday. Asked "are you making that up?", ELI said no.
 def _t(s):
     return time.mktime(time.strptime(s, "%Y-%m-%d %H:%M"))
 
@@ -555,8 +546,6 @@ def test_asking_if_it_was_made_up_is_a_challenge():
     assert self_claims.complains_about_eli("Are you making that up? where are my timestamps")
 
 
-# ── saying something was done when nothing ran ───────────────────────────────
-
 @pytest.fixture()
 def chat_turn():
     facts = {"user_input": "see, you can do it! open spotify", "t0": time.perf_counter()}
@@ -624,8 +613,6 @@ def test_the_rest_of_a_message_whose_commands_ran_may_refer_to_them(chat_turn):
 def test_talk_about_doing_things_is_not_a_report_of_doing_them(reply, chat_turn):
     assert sc.drop_invented_self_claims(reply) == reply
 
-
-# ── a statement of what ELI just did ─────────────────────────────────────────
 
 STOPPED = ("no, you started the right track, the one i asked for, then you just stopped spotify, "
            "the app stayed open, you only stopped the music?")
@@ -695,8 +682,6 @@ def test_a_fix_said_to_be_made_so_it_will_not_happen_again_is_dropped_on_any_tur
     out = sc.drop_invented_self_claims("Fair point. I have isolated the handler from that loop so it won't happen again.")
     assert "isolated" not in out and "Fair point." in out
 
-
-# ---- a live session: reactions, corrections, insults, and the carried-out footer ----------------
 
 @pytest.mark.parametrize("text,about", [
     ("What the hell is going on!?!?!?", True),
@@ -1131,8 +1116,6 @@ def test_a_finished_reply_is_not_asked_to_go_on(turn):
     assert out == "Yes. It finished at 16:02." and not called
 
 
-# ── what ELI says of itself is held to the record whatever the question's wording ────────────────
-
 @pytest.fixture()
 def pipeline_turn(monkeypatch):
     """A turn the pipeline is running (it has a request id), with the record of the turns before it."""
@@ -1166,7 +1149,7 @@ def test_a_message_about_the_action_that_just_ran_is_about_eli(pipeline_turn):
     pipeline_turn(said, {"action": "SCREEN_READ_ANALYZE", "ok": False, "outcome": "failed",
                          "asked": "take a screenshot and tell me what is on it"})
     assert sc.about_eli(said)
-    assert not sc.about_eli("take another screenshot")       # a request, not a question about it
+    assert not sc.about_eli("take another screenshot")
 
 
 def test_a_bare_reaction_opening_a_session_reacts_to_nothing(pipeline_turn):
@@ -1187,7 +1170,7 @@ def test_without_that_action_it_is_not(pipeline_turn):
     pipeline_turn(said)
     assert not sc.about_eli(said)
     pipeline_turn("is orlo still touring?", {"action": "PLAY_MEDIA", "asked": "play harbour bells by orlo"})
-    assert not sc.about_eli("is orlo still touring?")         # the band is not ELI's doing
+    assert not sc.about_eli("is orlo still touring?")
 
 
 def test_an_invented_cause_goes_on_a_complaint_the_wording_did_not_flag(pipeline_turn):
@@ -1223,8 +1206,6 @@ def test_code_names_in_an_ordinary_answer_stay(pipeline_turn):
     assert sc.drop_invented_self_claims(reply) == reply
 
 
-# ── reading and scanning files is acting ─────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("sentence", [
     "I'm reading the actual source code inside that folder line by line.",
     "I will now read the actual content of the key files.",
@@ -1253,8 +1234,6 @@ def test_a_promise_to_read_files_is_followed_through_and_reading_back_is_not():
     assert detect_action_commitment("Let me read that back to you.") is None
 
 
-# ── what ELI can do, and what an action left ─────────────────────────────────────────────────────
-
 def test_saying_it_cannot_do_what_it_has_an_action_for_is_not_served(pipeline_turn):
     """Live: "I can't force Spotify to resume a paused session from here"; "RESUME" then worked."""
     pipeline_turn("why did the music stop?")
@@ -1280,15 +1259,13 @@ def test_saying_it_cannot_see_the_screen_stands_after_the_screen_reads_failed(pi
 def test_a_state_an_action_did_not_report_is_not_served(pipeline_turn):
     """Live: shuffle is a toggle whose result said "Shuffle toggle", and the reply said it was off."""
     facts = pipeline_turn("is shuffle off now?", executed_actions=["SHUFFLE_MEDIA"],
-                          _printed="",         # what other tests' commands printed is in the ledger they share
+                          _printed="",
                           action_results=[{"action": "SHUFFLE_MEDIA", "ok": True, "said": "Shuffle toggle — spotify"}])
     out = sc.drop_invented_self_claims("Done. Shuffle is now confirmed off. Enjoy the album.")
     assert "confirmed off" not in out
     facts["action_results"] = [{"action": "SHUFFLE_MEDIA", "ok": True, "said": "Shuffle is off — spotify"}]
     assert "Shuffle is now confirmed off." in sc.drop_invented_self_claims("Shuffle is now confirmed off.")
 
-
-# ── what ran stands behind only what it is about ─────────────────────────────────────────────────
 
 def test_in_the_rest_of_a_message_a_played_song_does_not_stand_behind_a_memory_written(chat_turn):
     token = rc.agreed_task_var.set({"message": "that title is the same song", "done": "▶ Playing Harbour Bells by Orlo — spotify"})
@@ -1314,8 +1291,6 @@ def test_a_fix_said_to_be_made_for_next_time_is_not_served(chat_turn):
     assert "corrected the path" not in out
 
 
-# ── what an image or the screen shows needs something to have looked ────────────────────────────
-
 def test_describing_the_screen_when_nothing_looked_is_not_served(chat_turn):
     reply = ("I have the image now. Here is what is on the screen: a terminal on the right and a browser on the left. "
              "Tell me which window you meant and I will go from there.")
@@ -1328,8 +1303,6 @@ def test_describing_the_screen_after_a_screen_read_stands(chat_turn):
     reply = "Here is what is on the screen: a terminal on the right and a browser on the left."
     assert sc.drop_invented_self_claims(reply) == reply
 
-
-# ── figures about its own work ───────────────────────────────────────────────────────────────────
 
 def test_a_clock_time_does_not_stand_behind_a_percentage(pipeline_turn):
     pipeline_turn("how are you doing?")
@@ -1350,10 +1323,8 @@ def test_every_check_of_a_turn_has_the_evidence_of_the_first(pipeline_turn):
     pipeline_turn("how reliable is your media control?")
     reply = "My media success rate is 18% lately."
     assert sc.drop_invented_self_claims(reply, evidence="MEDIA_CONTROL (est. 18% chance of success)") == reply
-    assert sc.drop_invented_self_claims(reply) == reply          # the stored copy, checked with nothing
+    assert sc.drop_invented_self_claims(reply) == reply
 
-
-# ── a denied period record is said again by the model ────────────────────────────────────────────
 
 def test_a_denied_period_is_said_again_with_the_record_not_pasted_under_a_header(pipeline_turn):
     pipeline_turn("what did i do on friday?", _period_found=True, _period_lines=["Fri 21:40 you: the room was dark"])
@@ -1368,8 +1339,6 @@ def test_a_denied_period_is_said_again_with_the_record_not_pasted_under_a_header
     assert asked and "There are no events recorded for Friday." in [d.strip() for d in asked[0]]
     assert "What I have for that period" not in out and "On Friday evening" in out
 
-
-# ── where a file is said to be ───────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("reply,gone", [
     ("The records are kept. Evidence Ledger: /…/evidence.jsonl (or a similar path).", "evidence.jsonl"),
@@ -1430,11 +1399,6 @@ def test_a_source_tag_or_a_written_call_the_user_asked_for_is_not_a_tool_call():
         rc.turn_facts_var.reset(token)
 
 
-# ── output and waits that nothing stands behind ──────────────────────────────────────────────────
-
-# Live, word for word (the user's line with its swearing softened): the sentence saying a search was running was
-# dropped, and the wait for it and the results of that search, which never ran, were served. Neither
-# "[SEARCH RESULTS]" nor its "From:" line is anything of ELI's.
 FAKE_SEARCH = ("I apologize for the delay in responding. I am currently running a search to answer your questions. "
                "Please allow me a moment.\n\n[SEARCH RESULTS]\nFrom: ELI's internal strategy contract & retrieval logs")
 
@@ -1454,7 +1418,6 @@ def test_the_results_of_a_search_that_never_ran_and_the_wait_for_it_are_not_serv
     assert out == "I apologize for the delay in responding."
     for invented in ("running a search", "allow me a moment", "SEARCH RESULTS", "From:", "strategy contract"):
         assert invented not in streamed
-    # what was kept only led up to the output: the model says it again from what actually happened
     assert asked_again and "[SEARCH RESULTS]" in asked_again["dropped"]
     assert said_again and streamed.startswith("I apologize for the delay in responding.")
     assert streamed.rstrip().endswith("Your questions are still open.")
@@ -1480,11 +1443,9 @@ def test_output_set_out_as_a_lookups_is_held_to_what_ran_and_ordinary_labels_are
         for label in ("[SEARCH RESULTS]", "**Web search results:**", "Tool output:", "Here are the search results:"):
             out = sc.drop_invented_self_claims(f"{label}\n- The festival runs Friday to Sunday.\n- Source: harbour.example")
             assert out == "Nothing was carried out in this turn.", (label, out)
-        # a conclusion drawn from that output goes with it; the promise to search is the follow-through's
         out = sc.drop_invented_self_claims("Let me search for that.\n\n[SEARCH RESULTS]\n1. Harbour festival, Friday "
                                            "to Sunday\n\nBased on these results, it runs Friday to Sunday.")
         assert out == "Let me search for that."
-        # a code block under the label is that output too; a block the reply presents as its own is served
         fenced = "Tool output:\n```\nfestival.txt  parade.txt\n```\nThe parade file is the newer one."
         assert sc.drop_invented_self_claims(fenced) == "The parade file is the newer one."
         own = "Run this to see them:\n```\nls ~/festival\n```"
@@ -1565,8 +1526,6 @@ def test_a_search_is_what_the_escalation_ran_not_that_it_escalated(monkeypatch):
         assert "from a live search" not in sc.drop_invented_self_claims(reply)
     finally:
         rc.turn_facts_var.reset(token)
-    # a search the escalation made itself stands behind it (the executor is a stand-in here, so the
-    # turn's actions do not hold it: only the escalation's own note does)
     facts = {"user_input": "who won the 2022 world cup final?"}
     token = rc.turn_facts_var.set(facts)
     try:
@@ -1589,9 +1548,9 @@ def test_a_reply_is_judged_once_and_never_its_own_notes(period):
     assert served.strip().endswith("Nothing is recorded on Wednesday 7 October.")
     facts = turn_facts_var.get()
     dropped = facts.get("claims_dropped")
-    for later in (served, served.strip()):                          # stored, and read aloud
+    for later in (served, served.strip()):
         assert self_claims.drop_invented_self_claims(later).strip() == served.strip()
-    assert facts.get("claims_dropped") == dropped                   # nothing judged again
+    assert facts.get("claims_dropped") == dropped
 
 
 def test_what_an_action_said_is_spoken_as_shown(monkeypatch):
@@ -1602,7 +1561,7 @@ def test_what_an_action_said_is_spoken_as_shown(monkeypatch):
                                    "request_id": "req-play"})
     try:
         assert sc.drop_invented_self_claims(reply) == reply
-        sc.settle(reply)                                             # the turn ends: what was shown is final
+        sc.settle(reply)
     finally:
         rc.turn_facts_var.reset(token)
     from eli.runtime.visible_output import visible_text
@@ -1644,14 +1603,6 @@ def test_done_and_an_act_on_a_name_in_emphasis_is_a_claim_of_acting():
         rc.turn_facts_var.reset(token)
     assert sc.drop_invented_self_claims("Playing **music** helps me think.") == "Playing **music** helps me think."
 
-
-# ── ELI's own speed, model and load ──────────────────────────────────────────
-#
-# Live, 2026-11-23 to 25: asked why a reply took two minutes, what it runs and why its layers were where
-# they were, ELI said "20 billion active parameters" (its model has about 3.45 billion per token), "41/48
-# layers" (40 and the output head), "the 2 minutes is your retrieval time" (retrieval took 140-358 ms),
-# advised VACUUM on the databases, and said "2060 cards do not support more than one layer per GPU" of a
-# plan made while the cards' memory was held. Its record held the real causes.
 
 @pytest.mark.parametrize("text, about", [
     ("2 minutes for a response with 41 layers on gpu? while gemma had 1 layer and was as quick?", True),
@@ -1785,13 +1736,13 @@ LOOPED_READING = ("VRAM: 8872 MiB used / 16384 MiB total (6699 MiB free)\nDuring
 
 
 @pytest.mark.parametrize("sentence, held", [
-    ("Your last generation took 191 s total for a prompt of 1,725 tokens.", True),       # "total": the turn
-    ("During the last generation (188 s measured) GPU 0 averaged 5% use.", True),         # the reading's own words
-    ("VRAM: 8,872 MiB used / 16,384 MiB total.", True),                                  # in the reading
-    ("Generation runs at roughly 1.1–1.3 tokens/s right now.", True),                    # a range at its places
-    ("The \"12 minutes\" you felt is the prompt plus the writing.", True),               # the user's own figure
-    ("The model has 48 layers on the GPUs.", True),                                      # the loader's count
-    ("Writing took 191 s.", False),                                                      # the turn's time on a part
+    ("Your last generation took 191 s total for a prompt of 1,725 tokens.", True),
+    ("During the last generation (188 s measured) GPU 0 averaged 5% use.", True),
+    ("VRAM: 8,872 MiB used / 16,384 MiB total.", True),
+    ("Generation runs at roughly 1.1–1.3 tokens/s right now.", True),
+    ("The \"12 minutes\" you felt is the prompt plus the writing.", True),
+    ("The model has 48 layers on the GPUs.", True),
+    ("Writing took 191 s.", False),
     ("Reading the prompt took 543 s.", False),
     ("VRAM: 9,999 MiB used.", False),
 ])
@@ -1853,8 +1804,6 @@ def test_a_question_about_its_speed_is_never_web_searched(monkeypatch):
     assert ran == []
 
 
-# ── true sentences the check used to cut ─────────────────────────────────────────────────────────
-
 _LOAD_LINES = ("Loaded with: context 50,176 tokens, batch 512, 6 threads. The model has 41 layers and the output head. The expert "
                "weights of the first 23 layers stay in RAM and run on the CPU. What the load plan noted: experts of 23 of 40 layers in "
                "RAM; at 24255 tokens, experts of 22 of 40 layers; the GPUs' memory was full.")
@@ -1908,8 +1857,8 @@ def test_a_reply_that_told_the_period_is_not_written_again(pipeline_turn):
     ("Running it, you'd see the branch name first.", False),
     ("Firing it — same request, but from the right folder.", True),
     ("Running them now.", True),
-    ("I'm running smoothly today, so go ahead with whatever you have.", False),                    # how it runs
-    ("The old plan from last spring is starting to look sensible.", False),                       # comes to be
+    ("I'm running smoothly today, so go ahead with whatever you have.", False),
+    ("The old plan from last spring is starting to look sensible.", False),
     ("I'm starting to think the log is wrong.", False),
     ("I'm running the scan now.", True),
     ("The download is starting now.", True),

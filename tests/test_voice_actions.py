@@ -15,7 +15,6 @@ def _action(text: str) -> str:
     return (route(text).get("action") or "").upper()
 
 
-# ── routing ─────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("text", [
     "what voices do you have", "list voices", "which accents can I get",
     "show me the available voices",
@@ -62,7 +61,6 @@ def test_install_firefox_is_not_a_voice_download():
     assert _action("install firefox") != "DOWNLOAD_VOICE"
 
 
-# ── resolver ────────────────────────────────────────────────────────────────
 def test_resolve_voice_query_kinds():
     assert va.resolve_voice_query("install en_US-amy-medium")["voice"] == "af_heart", \
         "a voice id of the earlier engine names its Kokoro voice"
@@ -77,7 +75,6 @@ def test_resolve_accent_hint_uses_word_boundaries():
     assert va.resolve_voice_query("a us voice")["kind"] == "accent"
 
 
-# ── execution ───────────────────────────────────────────────────────────────
 def test_list_voices_executes():
     from eli.execution.executor_enhanced import execute
     r = execute("LIST_VOICES", {})
@@ -104,16 +101,16 @@ def test_download_voice_unresolvable_is_honest():
 
 def test_new_actions_are_registered_capabilities():
     from tests.claims import _helpers as H
-    by = {c["action"]: c for c in H.capabilities()}            # the manifest this run generated
+    by = {c["action"]: c for c in H.capabilities()}
     for a in ("LIST_VOICES", "DOWNLOAD_VOICE", "SET_VOICE"):
         assert a in by, f"{a} missing from manifest"
         assert by[a].get("routable") and by[a].get("in_dispatch")
 
 
 @pytest.mark.parametrize("text", [
-    "use the apa style for citations",   # the citations' style, not ELI's
-    "answer as soon as you can",         # "as ... as" asks for speed
-    "let's be serious for a second",     # a moment shared, not an instruction for ELI's persona
+    "use the apa style for citations",
+    "answer as soon as you can",
+    "let's be serious for a second",
     "reply as quickly as possible",
 ])
 def test_an_ordinary_sentence_does_not_change_how_eli_speaks(text):

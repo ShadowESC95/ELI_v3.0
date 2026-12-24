@@ -14,21 +14,19 @@ def test_runtime_audit_includes_health_probes():
             "recent_failures"} <= names
     for p in probes:
         assert "ok" in p and "detail" in p and p["detail"]
-    # wired into the report
     rep = _runtime_audit_report()
     assert "health_probes" in rep and rep["health_probes"]
 
 
 def test_health_probe_flags_malformed_habits(tmp_path, monkeypatch):
-    # a db with an un-schedulable enabled rule must make the probe report BAD
     dbp = tmp_path / "user.sqlite3"
     c = sqlite3.connect(str(dbp))
     c.execute("CREATE TABLE habit_rules(id INTEGER PRIMARY KEY, name TEXT, command TEXT, "
               "hour INT, minute INT, enabled INT)")
     c.execute("INSERT INTO habit_rules(name,command,hour,minute,enabled) "
-              "VALUES('spotify','spotify',NULL,NULL,1)")  # corruption
+              "VALUES('spotify','spotify',NULL,NULL,1)")
     c.execute("INSERT INTO habit_rules(name,command,hour,minute,enabled) "
-              "VALUES('Open firefox at 09:30','firefox',9,30,1)")  # valid
+              "VALUES('Open firefox at 09:30','firefox',9,30,1)")
     c.commit(); c.close()
 
     class _FM: db_path = str(dbp)
@@ -49,7 +47,7 @@ def test_scheduler_runs_app_habit_but_skips_action_token(monkeypatch):
             return {"ok": True, "content": "done"}
 
     monkeypatch.setattr("eli.kernel.engine.get_engine", lambda: FakeEngine())
-    sched = HS.HabitScheduler.__new__(HS.HabitScheduler)  # bypass __init__/thread
+    sched = HS.HabitScheduler.__new__(HS.HabitScheduler)
 
     class FakeMem:
         def record_habit_run(self, rid): pass

@@ -36,7 +36,6 @@ def test_a_failure_is_recorded_as_failed(ledger):
 
 
 def test_a_play_that_played_nothing_is_a_failure(ledger):
-    # "opened the search but nothing played" was ok, so failed plays counted as successes
     EX._record_tool_execution("PLAY_MEDIA", {"query": "x"}, {"ok": True, "played": False, "search_only": True})
     assert _events(ledger)[0]["outcome"] == "failed"
 
@@ -59,8 +58,6 @@ def _runs_of(db, action):
 
 
 def test_a_run_answered_above_the_base_is_recorded_once_and_is_on_the_turn(ledger, monkeypatch):
-    # the portable, voice, schema, media and middleware layers answer some actions themselves; whichever
-    # layer answers, the run is checked, recorded and post-dispatched once, by the outermost execute
     from eli.kernel import request_context as rc
     monkeypatch.setattr(EX, "_ELI_EXECUTOR_CANONICAL_BASE",
                         lambda action, args=None, *a, **k: {"ok": True, "action": action, "response": "Tiled 2 windows."})

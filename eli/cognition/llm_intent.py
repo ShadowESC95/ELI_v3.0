@@ -20,17 +20,14 @@ log = get_logger(__name__)
 
 _cache: Dict[str, Any] = {}
 _cache_lock = threading.Lock()
-_CACHE_MAX = 256  # prevent unbounded growth
+_CACHE_MAX = 256
 
-# Actions not offered to the model (offered=False in effectors/registry.py) and the router's non-action answers.
 _INTERNAL_ACTIONS = _Declared("offered", False, extra=("ANSWER", "DIRECT_RESPONSE", "TEMPLATE", "SEQUENCE_STEP"))
 
 
-# Actions that change identity, setup, code or the machine, or erase data, need the user's exact words.
 _EXPLICIT_ONLY_ACTIONS = _Declared("explicit")
 
 
-# What only a person sets going: a step of ELI's own work is one action, not a chain of them.
 _ASKED_FOR_ACTIONS = _Declared("offered", "asked")
 
 
@@ -43,7 +40,6 @@ def _catalogue(own_step: bool = False) -> List[str]:
         acts = [a for a in SUPPORTED_ACTIONS
                 if a not in _INTERNAL_ACTIONS and not (own_step and a in _ASKED_FOR_ACTIONS)
                 and (a not in _EXPLICIT_ONLY_ACTIONS or (own_step and a == "SHELL_EXEC"))]
-        # stable, de-duplicated
         seen, out = set(), []
         for a in acts:
             if a not in seen:
@@ -53,7 +49,6 @@ def _catalogue(own_step: bool = False) -> List[str]:
         return []
 
 
-# A step of ELI's own work that no action can take (a person's message that asks for none is CHAT).
 _NOTHING_FITS = "NO_ACTION_CAN"
 
 # Grammar-constrained decoding: only a well-formed object with a catalogue action; free text where unsupported.
@@ -67,7 +62,6 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
     unavailable."""
     if not catalogue:
         return None
-    # Admit exactly what the resolver accepts: the catalogue plus CHAT, or small talk becomes unrepresentable.
     names = sorted(set(catalogue) | {_NOTHING_FITS if own_step else "CHAT"})
     said = {a: facets_of(a) for a in names}
     takes = {a: None if f.get("takes") is None else (tuple(f["takes"]), tuple(f.get("needs") or ()) if own_step else ())
@@ -78,7 +72,7 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
     grammar = None
     try:
         from llama_cpp import LlamaGrammar
-        alike: Dict[Any, List[str]] = {}             # actions taking the same arguments share their rules
+        alike: Dict[Any, List[str]] = {}
         for a, given in takes.items():
             alike.setdefault(given, []).append(a)
         calls, rules = [], ""
@@ -86,8 +80,6 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
             args = "object" if given is None else f"args{n}x" if given[0] else '"{" ws "}"'
             calls.append("( " + " | ".join('"\\"%s\\""' % a for a in these) + f' ) ws "," ws "\\"args\\":" ws {args}')
             if given and given[0]:
-                # Each is given once, those it needs first: `args<n>x<i>` is what may follow the i-th. With no end to them
-                # a model wrote the same one for two and a half minutes.
                 keys, needed = [*given[1], *(k for k in given[0] if k not in given[1])], len(given[1])
                 for i in range(-1, len(keys)):
                     then = range(i + 1, i + 2) if i + 1 < needed else range(i + 1, len(keys))
@@ -131,7 +123,6 @@ def _catalogue_prompt_lines(catalogue: List[str], with_args: bool = False) -> st
     return "\n".join(lines)
 
 
-# A few diverse format examples (arg extraction, the CHAT default), not a routing table.
 _FEW_SHOT = (
     '{"q":"what day is it","action":"DATE","args":{},"confidence":0.95}\n'
     '{"q":"set the volume to 40 percent","action":"VOLUME",'
@@ -151,7 +142,6 @@ _FEW_SHOT = (
 )
 
 
-# Canonical arg key -> names a model plausibly invents (the grammar constrains only the action); additive only.
 _ARG_ALIASES: Dict[str, tuple] = {
     "name":    ("app_name", "application", "app", "program", "target", "title"),
     "path":    ("file_path", "filepath", "file", "directory", "folder", "dir", "location"),
@@ -177,7 +167,6 @@ def normalize_args(args: Dict[str, Any]) -> Dict[str, Any]:
             if val is not None and str(val).strip():
                 out[canonical] = val
                 break
-    # An app/file target is "target" to some effectors and "name" to others: mirror it.
     if str(out.get("name") or "").strip() and not str(out.get("target") or "").strip():
         out["target"] = out["name"]
     return out
@@ -197,7 +186,6 @@ def _catalogue_words() -> frozenset:
     return frozenset(words - _GRAMMAR - _SAID_OF_ANYTHING)
 
 
-# In the catalogue's own example phrases ("good morning", "well done") and in any remark.
 _SAID_OF_ANYTHING = frozenset("good well nice great fine one two get got see thing things way back right".split())
 
 
@@ -233,7 +221,6 @@ def is_plain_statement(text: str) -> bool:
     resolved only when it shares a word with something ELI can do ("fire up spotify").
     """
     from eli.runtime.command_splitter import without_correction_lead
-    # "i said play X", "no, i meant open downloads": the instruction is what follows the correction's lead
     t = " ".join(without_correction_lead(str(text or "")).split())
     if not t or "?" in t:
         return False
@@ -270,7 +257,6 @@ def _decide(prompt: str, system: str, grammar: Any, room: int) -> tuple:
         except TypeError:
             log.debug("llm_intent: the backend takes no grammar")
         except Exception as exc:
-            # A stopped decode is not a grammar failure: one line, and no second call.
             if _was_stopped(exc):
                 return _held_back() or "the model was stopped", None
             log.debug("llm_intent: grammar decode failed — falling back", exc_info=True)
@@ -279,7 +265,6 @@ def _decide(prompt: str, system: str, grammar: Any, room: int) -> tuple:
         response = gguf_inference.chat_completion(prompt, system=system, max_tokens=room, temperature=0.1)
     if not response and _held_back():
         return _held_back(), None
-    # Markdown-fenced JSON and a real newline inside a string are read too.
     found = re.search(r"\{.*\}", re.sub(r"```(?:json)?|```", " ", response or ""), re.DOTALL)
     return (json.loads(found.group(), strict=False) if found else None), held
 
@@ -303,7 +288,6 @@ def next_step(towards: str, so_far: str, without: str = "") -> Dict[str, Any]:
     asked = f"{so_far}\n\nTHE THING IT WORKS TOWARDS NOW: {towards}\nJSON:".lstrip()
     frame = "You choose the next action in a task ELI works through by itself. "
     try:
-        # A second look is taken in another area; going through all eighteen took minutes and found nothing more.
         for _ in ("first", "second"):
             system = (frame + "Read what its steps gave so far, say in a few words what has to happen next, and then name the area "
                       "of what ELI can do that it belongs to. A thing that takes several actions is begun with the first of them. "
@@ -356,7 +340,6 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
     if not text:
         return {"action": "CHAT", "args": {"message": text}, "confidence": 0.5}
 
-    # A real file marker is a deterministic fact: SUMMARIZE_FILE's own extension dispatch handles it, not a model guess.
     _tag_m = re.search(r"\[(?:Image|File|PDF):\s*(.+?)\]", text)
     _marker_path = _tag_m.group(1).strip() if _tag_m else None
     if not _marker_path:
@@ -372,7 +355,6 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
     catalogue = _catalogue()
     if not catalogue:
         return {"action": "CHAT", "args": {"message": text}, "confidence": 0.5}
-    # ELI's own background work asks only when it may use the model; not asked is "deferred", not CHAT.
     if _in_background():
         from eli.cognition.inference_broker import background_turn
         _why = background_turn()
@@ -392,12 +374,10 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
             "to go further into something ELI's last result listed is the action that does "
             "that. Use ONLY action names from the list. Output ONE JSON object: "
             '{"action": <NAME or CHAT>, "args": {...}, "confidence": <0..1>}.'
-            # The list and examples are the same every call, so they sit in the prompt part whose model state is kept (gguf_inference).
             + "\n\nACTIONS (choose exactly one, or CHAT):\n"
             + _catalogue_prompt_lines(catalogue)
             + "\n\nEXAMPLES (format only):\n" + _FEW_SHOT
         )
-        # The open record goes in the user turn: it changes every turn, and the system prompt's state is kept.
         _open = str(context or "").strip()
         prompt = (f"CONVERSATION SO FAR (to read the message against, not to answer):\n{_open}\n\n"
                   if _open else "") + f'USER: "{text}"\nJSON:'
@@ -413,7 +393,7 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
         args = parsed.get("args")
         if not isinstance(args, dict):
             args = {}
-        if not held or facets_of(action).get("takes") is None:     # held to its real arguments, it needs no other names
+        if not held or facets_of(action).get("takes") is None:
             args = normalize_args(args)
         try:
             conf = float(parsed.get("confidence", 0.6))
@@ -421,7 +401,6 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
             conf = 0.6
         conf = max(0.0, min(1.0, conf))
         if action == "MEMORY_RECALL":
-            # A question about a period is answered by the chat path, which reads every turn in it; MEMORY_RECALL has no dates.
             try:
                 from eli.cognition.query_planner import parse_window
                 if parse_window(text):
@@ -429,7 +408,6 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
             except Exception:
                 log.debug("window check failed", exc_info=True)
         if action in ("DATE", "TIME", "GET_DATE", "GET_TIME"):
-            # The clock action answers the date only; "how many days ago was ..." needs chat.
             try:
                 from eli.cognition.query_planner import asks_date_arithmetic
                 if asks_date_arithmetic(text):
@@ -439,7 +417,6 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
         if action == "CHAT":
             args = {"message": text}
         elif action == "MEMORY_RECALL" and not str(args.get("query") or "").strip():
-            # The grammar allows {}, but MEMORY_RECALL needs a query: the user's words are it.
             args["query"] = text
         return {"action": action, "args": args, "confidence": conf,
                 "meta": {"matched_by": "llm_intent.resolver"}}
@@ -488,7 +465,7 @@ def parse_cached(text: str, context: str = "") -> Dict[str, Any]:
             return _cache[key]
     result = parse_with_llm(text, context)
     if (result.get("meta") or {}).get("matched_by") in (DEFERRED, "llm_intent.failed"):
-        return result               # no answer: the same words are asked again next time
+        return result
     with _cache_lock:
         if len(_cache) >= _CACHE_MAX:
             for k in list(_cache.keys())[: _CACHE_MAX // 2]:

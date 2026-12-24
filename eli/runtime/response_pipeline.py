@@ -37,7 +37,6 @@ def finalize_response_text(
     if not text:
         return ""
     raw = str(text)
-    # JSON surface packets must be passed as raw strings so coerce_user_visible parses them.
     _probe = raw.strip()
     if _probe.startswith("{") and '"surface":' in _probe[:800]:
         return coerce_user_visible(_probe, user_input=user_input, mode=mode).strip()

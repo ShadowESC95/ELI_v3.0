@@ -35,7 +35,6 @@ os.environ.setdefault("ELI_NO_GUI", "1")
 
 _ROOT = Path(__file__).resolve().parents[2]
 
-# The network state the running case is written for, in its own request context only.
 _CASE_NETWORK: contextvars.ContextVar = contextvars.ContextVar("eli_eval_case_network", default=None)
 
 
@@ -76,9 +75,8 @@ def _network(state: Optional[bool]):
         _CASE_NETWORK.reset(token)
 
 
-# A throwaway copy of ELI's folders for engine cases
 SANDBOX: Optional[Path] = None
-REAL_DATA_DIR: Optional[Path] = None      # where the run's history still goes
+REAL_DATA_DIR: Optional[Path] = None
 # Kept from the environment: the code, the models (only read) and the licence keys (only read).
 _KEEP_FROM_ENV = ("ELI_PROJECT_ROOT", "ELI_MODELS_DIR", "ELI_KEYS_DIR")
 _PATH_ENV_ENDINGS = ("_DB", "_DIR", "_PATH", "_FILE", "_ROOT", "_INDEX", "_META")
@@ -117,13 +115,13 @@ def new_sandbox(data_dir: Optional[str] = None) -> Path:
             _MADE_PARENTS.add(parent)
         try:
             return Path(tempfile.mkdtemp(prefix="run-", dir=str(parent)))
-        except FileNotFoundError:           # another run's remove_sandbox took the empty folder away
+        except FileNotFoundError:
             if attempt == 2:
                 raise
     raise AssertionError("unreachable")
 
 
-_MADE_PARENTS: set = set()                  # the copies' folders this process made
+_MADE_PARENTS: set = set()
 
 
 def remove_sandbox(box: Path) -> None:
@@ -135,7 +133,7 @@ def remove_sandbox(box: Path) -> None:
             box.parent.rmdir()
             _MADE_PARENTS.discard(box.parent)
         except OSError:
-            pass                            # another copy is still in it, or it is already gone
+            pass
 
 
 def sandbox_env(box: Path) -> Dict[str, str]:
@@ -150,7 +148,6 @@ def sandbox_env(box: Path) -> Dict[str, str]:
         "ELI_PERSONA_AUTO_PATH": str(box / "persona.auto.txt"),
         "ELI_NOTEBOOK_DIR": str(box / "notebook"),
         "ELI_VOICE_REFS_DIR": str(box / "voice_profiles"),
-        # a starting engine writes the capabilities table, by default over the tracked blueprint
         "ELI_CAPABILITIES_DOC": str(box / "capabilities_and_actions.md"),
     }
 
@@ -174,7 +171,6 @@ def isolated_env(box: Path) -> Dict[str, str]:
     from eli.plugins.subprocess_sandbox import scrub_env
     env = scrub_env(dict(os.environ))
     _without_state_paths(env)
-    # ELI reads either as test mode (_eli_test_mode), which skips the session-end flush and caps every reply
     for name in [n for n in env if n == "ELI_TEST_MODE" or n.startswith("PYTEST_")]:
         env.pop(name)
     env.update(sandbox_env(box))
@@ -242,7 +238,7 @@ def enter_fresh_sandbox(model: str = "") -> Path:
     atexit.register(remove_sandbox, box)
     fresh_install(box, model)
     enter_sandbox(box)
-    env = isolated_env(box)                     # reads eli, so only once its folders are the copy's
+    env = isolated_env(box)
     os.environ.clear()
     os.environ.update(env)
     return box
@@ -311,8 +307,8 @@ def run_executor(action: str, args: Optional[Dict[str, Any]] = None,
 
 _ENGINE = None
 
-STUB = "stub"           # start_engine(STUB): the stand-in model below instead of a GGUF
-STUB_REPLY = "I see."   # what the stand-in says when its caller gives it nothing to say
+STUB = "stub"
+STUB_REPLY = "I see."
 
 
 class StubModel:
@@ -424,12 +420,10 @@ def run_engine(
 def engine_result(res: Any, eng: Any, latency: float) -> Dict[str, Any]:
     """process()'s return, whatever shape it took, as the driver's normalised fields."""
     if isinstance(res, str):
-        # A quick path can return bare text with no action: the engine's _last_response_action says which it was.
         _act = str(getattr(eng, "_last_response_action", "") or "")
         return {"target": "engine", "text": res.strip(), "action": _act, "grounding": None,
                 "response_mode": "", "latency_s": latency, "raw": res}
     if not isinstance(res, dict):
-        # generator → consume
         toks = []
         for c in res:
             toks.append(c.get("response") or c.get("token") or "" if isinstance(c, dict) else str(c))
@@ -439,7 +433,6 @@ def engine_result(res: Any, eng: Any, latency: float) -> Dict[str, Any]:
     meta = res.get("meta") or {}
     trace = res.get("trace") or {}
     text = str(res.get("response") or res.get("content") or res.get("text") or "").strip()
-    # Grounding is in the trace, or at the top level for the fixed responders (RUNTIME_STATUS): both are read.
     _grounding = _maybe_float(trace.get("grounding_confidence"))
     if _grounding is None:
         _grounding = _maybe_float(res.get("grounding"))
@@ -478,7 +471,7 @@ def task_values(case: Dict[str, Any], seed: int, folder: Path) -> Dict[str, Any]
     for name, of in (case.get("vary") or {}).items():
         values[name] = rng.randint(*of) if all(isinstance(x, int) for x in of) else rng.choice(of)
     for name, how in (case.get("derive") or {}).items():
-        values[name] = eval(str(how), {"__builtins__": {}, **_TASK_WORDS}, values)     # the repository's own case file
+        values[name] = eval(str(how), {"__builtins__": {}, **_TASK_WORDS}, values)
     return values
 
 
@@ -523,7 +516,7 @@ def run_task(case: Dict[str, Any], seed: int) -> Dict[str, Any]:
         if not waits:
             last = (((goal.metadata or {}).get("work") or {}).get("steps") or [{}])[-1]
             if last.get("outcome") == "started" and get_background_tasks().wait(last["job"]):
-                continue                 # what the job came to is taken up as it is in the app, when it has ended
+                continue
             break
         asked.append(work_loop._step_words(waits))
         question = next((p for p in pending_goal_proposals() if p["goal_id"] == goal_id), None)

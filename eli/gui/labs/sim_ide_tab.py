@@ -79,7 +79,6 @@ class _SimIDETab(QWidget):
         self._runner: Optional[_CodeRunnerThread] = None
         self._eli_workers = []
         self._build_ui()
-        # Expose the editor buffer so a project's Save/Resume captures and restores the Sim-IDE's code.
         try:
             from eli.runtime.state_providers import register as _reg_state
             _reg_state("sim_ide_code", self._get_code, self._set_code)
@@ -89,7 +88,6 @@ class _SimIDETab(QWidget):
     def _build_ui(self):
         layout = QVBoxLayout(self)
 
-        # ── Toolbar ──
         tb = QHBoxLayout()
         self._file_label = QLabel("Unsaved")
         self._file_label.setStyleSheet("color:#8aa4c8;")
@@ -124,13 +122,11 @@ class _SimIDETab(QWidget):
 
         layout.addLayout(tb)
 
-        # ── Splitter: editor | output ──
         v_splitter = QSplitter(Qt.Orientation.Vertical)
         layout.addWidget(v_splitter)
 
         h_splitter = QSplitter(Qt.Orientation.Horizontal)
 
-        # Editor
         editor_widget = QWidget()
         ev = QVBoxLayout(editor_widget)
         ev.setContentsMargins(0, 0, 0, 0)
@@ -152,14 +148,12 @@ class _SimIDETab(QWidget):
             self._editor.setAutoCompletionThreshold(2)
             self._editor.setFolding(QsciScintilla.FoldStyle.BoxedTreeFoldStyle)
         else:
-            # Native full editor — QScintilla has no PySide6 build.
             from eli.gui.code_editor import PyCodeEditor
             self._editor = PyCodeEditor()
 
         ev.addWidget(self._editor)
         h_splitter.addWidget(editor_widget)
 
-        # Plot panel (right)
         plot_panel = QWidget()
         pv = QVBoxLayout(plot_panel)
         pv.setContentsMargins(0, 0, 0, 0)
@@ -181,7 +175,6 @@ class _SimIDETab(QWidget):
         h_splitter.setSizes([600, 400])
         v_splitter.addWidget(h_splitter)
 
-        # Console
         console_group = QGroupBox("Console")
         cv = QVBoxLayout(console_group)
         self._console = QTextEdit()
@@ -195,7 +188,6 @@ class _SimIDETab(QWidget):
         v_splitter.addWidget(console_group)
         v_splitter.setSizes([500, 200])
 
-        # ELI response panel
         if self._eli:
             self._eli_panel = QTextEdit()
             self._eli_panel.setReadOnly(True)
@@ -203,8 +195,6 @@ class _SimIDETab(QWidget):
             self._eli_panel.setPlaceholderText("ELI responses will appear here…")
             layout.addWidget(QLabel("ELI:"))
             layout.addWidget(self._eli_panel)
-
-    # ── Editor helpers ──
 
     def _get_code(self) -> str:
         if _QSCI:
@@ -216,14 +206,12 @@ class _SimIDETab(QWidget):
             self._editor.setText(text)
         else:
             self._editor.setPlainText(text)
-        # Clear stale plot so previous run's image doesn't persist
         if _MPL and getattr(self, "_canvas", None) and getattr(self, "_fig", None):
             try:
                 self._fig.clear()
                 self._canvas.draw()
             except Exception:
                 pass
-        # Delete cached plot files so "Refresh plot" doesn't show the old image
         try:
             from pathlib import Path as _P
             for _pf in _LABS_PLOT_FILES.values():
@@ -331,7 +319,6 @@ class _SimIDETab(QWidget):
         self._run_eli(prompt)
 
     def _run_eli(self, prompt: str):
-        # Answered off this thread, shown on it: the panel is a Qt widget.
         _start_bg(self._eli_workers, lambda: self._eli(prompt), self._set_eli_panel)
 
     def _set_eli_panel(self, text):
@@ -340,5 +327,3 @@ class _SimIDETab(QWidget):
         if hasattr(self, "_eli_panel"):
             self._eli_panel.setPlainText(str(text))
 
-
-# ── Orchestration sub-tab: read-only view of the agent DAG + last RunReport ──

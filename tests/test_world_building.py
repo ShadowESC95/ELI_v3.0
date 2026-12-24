@@ -29,7 +29,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(composer, "mindset", lambda state: ["Your latest insight: quiet work goes further."])
     monkeypatch.setattr(composer, "capable", lambda: False)
     import eli.cognition.thoughts as thoughts_module
-    monkeypatch.setattr(thoughts_module, "_default_db_path", lambda: tmp_path / "thoughts.sqlite3")   # no thought of the real ELI's is a moment here
+    monkeypatch.setattr(thoughts_module, "_default_db_path", lambda: tmp_path / "thoughts.sqlite3")
     embodiment.forget()
     embodiment.forget_body()
     yield store.load
@@ -41,7 +41,6 @@ def _standing(state, room=building.OWN_ROOM):
     return {o.name: o for o in state.objects.values() if o.room == room and not o.retired}
 
 
-# ── reading what was asked ───────────────────────────────────────────────────
 def test_a_loosely_worded_edit_is_put_right_not_refused():
     clean, refused = building.normalise([
         {"action": "build", "kind": "a tall stone column", "color": "Gray", "scale": 99,
@@ -69,7 +68,6 @@ def test_what_cannot_be_understood_comes_back_with_the_reason():
     assert len(many) == building.MAX_EDITS and len(over) == 3
 
 
-# ── making, moving, changing, taking away ────────────────────────────────────
 def test_eli_makes_a_thing_and_the_world_keeps_how_it_looks_and_why(world):
     out = building.apply(
         [{"op": "create", "name": "Lantern", "shape": "lamp", "colour": "amber", "at": [1, 3],
@@ -116,7 +114,6 @@ def test_every_edit_is_a_world_action_judged_by_the_policy_and_kept(world):
     assert [a.action_type for a in built] == ["create_object", "journal_entry"]
     assert all(a.permission_class == "world_safe" and a.provenance_id for a in built)
     assert all(a.actor == "eli" and a.reason == "ELI chose to." for a in built)
-    # what a thing is called is not part of the action the policy reads
     assert all("Stone" not in str(a.payload) and "first stone" not in str(a.payload) for a in built)
 
 
@@ -181,11 +178,10 @@ def test_the_user_may_take_away_what_the_world_made_and_eli_alone_may_not(world)
     engine.ingest_event(WorldEvent("task_opened", "test", "Task opened: A", {"goal_id": "ga", "title": "Paper"}))
     out = building.apply([{"op": "remove", "name": "Paper"}], actor="eli")
     assert not out["ok"] and "only the user takes those away" in out["results"][0]["reason"]
-    # it has a look and a steady place like anything else, and may be moved
     paper = next(o for o in world().objects.values() if o.name == "Paper")
     assert building.form_of(paper.__dict__)["shape"] == "table"
     assert building.apply([{"op": "move", "name": "Paper", "at": [2, 2]}], actor="user")["ok"]
-    out = building.apply([{"op": "remove", "name": "Paper"}], actor="eli", asked=True)     # said in VR
+    out = building.apply([{"op": "remove", "name": "Paper"}], actor="eli", asked=True)
     assert out["ok"], out
     assert "Paper" not in _standing(world(), room=paper.room)
     engine.ingest_event(WorldEvent("task_opened", "test", "Task opened: A", {"goal_id": "ga", "title": "Paper"}))
@@ -219,7 +215,6 @@ def test_a_room_fills_up(world, monkeypatch):
     assert "the room is full" in out["results"][3]["reason"]
 
 
-# ── ELI's own room ───────────────────────────────────────────────────────────
 def test_his_own_room_takes_a_sky_a_ground_a_light_and_mist(world):
     assert building.mood_of(world().spaces) == building.DEFAULT_MOOD
     out = building.apply([{"op": "room", "sky": "morning", "ground": "grass", "light": "gold", "mist": 3}],
@@ -244,7 +239,6 @@ def test_a_room_of_the_house_takes_a_light_and_keeps_its_own_sky_and_air(world):
     assert building.look_of(world().rooms, "workshop") == {}, "taken back to the room as it was built"
 
 
-# ── taking it back ───────────────────────────────────────────────────────────
 def test_undo_takes_back_the_last_batch_and_then_the_one_before(world):
     building.apply([{"op": "create", "name": "First", "shape": "orb", "at": [1, 1]}], actor="eli")
     building.apply([{"op": "create", "name": "Second", "shape": "cone"},
@@ -272,7 +266,6 @@ def test_a_thing_taken_away_comes_back_when_that_is_undone(world):
     assert building.form_of(_standing(world())["Lantern"].__dict__)["pos"] == [2.0, 0.0, 2.0]
 
 
-# ── where ELI is ─────────────────────────────────────────────────────────────
 SCENE = {
     "surface": "eli_vr", "session": "s1", "room": "Core Room", "room_name": "Core Room",
     "seen_as": "An open deck on a station in orbit, Earth below.", "headset": True, "screen": True,
@@ -314,7 +307,6 @@ def test_a_scene_goes_stale_and_a_leaving_client_is_forgotten(monkeypatch):
             embodiment.report(bad)
 
 
-# ── from words ───────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("said", [
     "build me a fountain over there", "can you put a lamp next to the pillar", "make the sky dawn",
     "paint that crystal red", "undo", "get rid of the arch", "plant a tree here", "change the ground to sand",
@@ -386,7 +378,6 @@ def test_of_his_own_accord_nothing_is_chosen_for_him(world):
     assert pool.symbolic_meaning == "nothing pressing" and pool.reason == "ELI built of its own accord"
     assert building.form_of(pool.__dict__)["pos"] == [3.0, 0.0, 4.0], "where ELI put it, not where a rule would"
     assert [a.reason for a in world().actions if a.payload.get("built")] == ["ELI chose to."]
-    # and ELI may make nothing at all
     out = composer.compose(None, None, generate=lambda p: {"say": "", "edits": []})
     assert out["results"] == [] and out["text"] == "" and set(_standing(world())) == {"Still Water"}
     assert composer.plan(None, [], True) == ("create", "room", "note")
@@ -395,7 +386,6 @@ def test_of_his_own_accord_nothing_is_chosen_for_him(world):
 
 
 def test_if_it_did_not_happen_he_does_not_say_it_did(world):
-    # nothing is here, so nothing can be taken away, whatever the model answers and claims
     out = composer.compose("remove the throne", None,
                            generate=lambda p: {"say": "Gone.", "edits": [{"op": "remove", "name": "Throne"}]})
     assert out["text"] == "I have not changed anything." and out["results"] == []
@@ -422,7 +412,6 @@ def test_a_model_that_is_not_there_or_answers_badly_is_told_apart(world):
     assert out["text"] == "Where shall I put it?" and out["results"] == [] and _standing(world()) == {}
 
 
-# ── holding a small model to it ──────────────────────────────────────────────
 def test_the_answer_is_held_to_an_exact_shape_that_llama_cpp_accepts():
     text = composer.grammar_text(own=True, targets=["Lantern", "Quiet Stone", 'bad"name'])
     assert text.startswith('root ::= "{" ws "\\"say\\":" ws say')
@@ -452,7 +441,7 @@ def test_the_answer_is_held_to_an_exact_shape_that_llama_cpp_accepts():
         from llama_cpp import LlamaGrammar
         for grammar in (text, house, anywhere, composer.grammar_text(own=True, rooms=["workshop"], free=True)):
             LlamaGrammar.from_string(grammar, verbose=False)
-    except Exception as unavailable:  # mocked or absent here
+    except Exception as unavailable:
         pytest.skip(f"llama.cpp not usable in this lane ({type(unavailable).__name__})")
 
 
@@ -476,7 +465,6 @@ def test_what_the_user_named_outright_is_what_the_thing_gets(world):
     assert (orb["shape"], orb["colour"]) == ("orb", "#4c7df0")
     assert building.mood_of(state.spaces)["sky"] == "dawn", "asked for and left out: added"
     assert out["text"] == "Done.", "ELI says something when it did something"
-    # two colours, or two things: nothing is guessed
     both = {"say": "ok", "edits": [{"op": "create", "name": "a", "shape": "cone", "colour": "pink"},
                                    {"op": "create", "name": "b", "shape": "cone", "colour": "pink"}]}
     composer.compose("a red cone and a green cone", None, generate=lambda p: both)
@@ -526,7 +514,7 @@ def test_a_sentence_about_a_thing_that_is_there_cannot_make_a_new_one():
 
 def test_places_given_in_words_are_worked_out_from_where_things_are(world):
     scene = embodiment._clean({**SCENE, "room": building.OWN_ROOM,
-                               "user": {"pos": [1.0, 1.7, 1.0], "facing": [1.0, 0.0]}})   # facing right
+                               "user": {"pos": [1.0, 1.7, 1.0], "facing": [1.0, 0.0]}})
     lantern = [{"name": "Lantern", "form": {"shape": "lamp", "pos": [4.0, 0.0, 4.0], "size": 1.0}, "built": True}]
     for said, spot in (("behind me", [-1.2, 1.0]), ("in front of me", [3.2, 1.0]), ("to my left", [1.4, 2.8]),
                        ("on my right", [1.4, -0.8]), ("in the middle", [0.0, 0.0]), ("next to the lantern", [4.0, 4.0])):
@@ -559,11 +547,9 @@ def test_pointing_at_a_thing_that_is_not_there_is_answered_without_a_model(world
     never = lambda prompt: pytest.fail("no model should pick another thing for it")  # noqa: E731
     out = composer.compose("move the orb behind me", None, generate=never)
     assert out["text"] == "There is no orb here." and out["results"] == []
-    # "the pillar" is the Red Pillar, though that is not its whole name
     out = composer.compose("make the pillar green", None,
                            generate=lambda p: {"say": "Green.", "edits": [{"op": "change", "name": "Red Pillar"}]})
     assert building.form_of(_standing(world())["Red Pillar"].__dict__)["colour"] == "#4fbf73"
-    # and a new orb beside it is not a missing one
     out = composer.compose("put an orb beside the pillar", None,
                            generate=lambda p: {"say": "", "edits": [{"op": "create", "name": "Orb", "shape": "cone"}]})
     assert building.form_of(_standing(world())["Orb"].__dict__)["shape"] == "orb"
@@ -577,13 +563,11 @@ def test_nothing_is_put_on_top_of_the_person_standing_there(world):
     lamp = building.form_of(_standing(world())["Lamp"].__dict__)
     assert (lamp["pos"][0] ** 2 + lamp["pos"][2] ** 2) ** 0.5 >= 1.4, "room to stand and to see it"
     assert lamp["size"] == 1.2, "nobody asked for big"
-    # their own hand may put a thing anywhere, at their feet too
     building.apply([{"op": "move", "name": "Lamp", "at": [0.2, 0.1]}], actor="user", avoid=(0.0, 0.0))
     assert building.form_of(_standing(world())["Lamp"].__dict__)["pos"] == [0.2, 0.0, 0.1]
 
 
 
-# ── ELI's mind ───────────────────────────────────────────────────────────────
 @pytest.fixture
 def minds(tmp_path, monkeypatch):
     """Three models on a disk, none loaded, none chosen. Gives the state to change."""
@@ -696,10 +680,9 @@ def test_how_sure_eli_is_of_what_it_says_is_the_mean_chance_its_replies_were_rig
     clock = _awareness_clock(monkeypatch, state.awareness.timestamp + 30 * 24 * 3600.0)
     for p in (0.9, 0.5, 0.7):
         engine._update_awareness_from_event(state, WorldEvent("answer_assessed", "epistemics", "assessed", {"p": p}))
-        clock["now"] += 20.0                    # replies a few seconds apart: one sitting
+        clock["now"] += 20.0
     a = state.awareness
     assert a.answers == 3 and a.evidence_confidence == pytest.approx(0.7) and a.uncertainty == pytest.approx(0.3)
-    # a sitting that went quiet starts the mean over with its next reply
     clock["now"] += 3600.0
     engine._update_awareness_from_event(state, WorldEvent("answer_assessed", "epistemics", "assessed", {"p": 0.2}))
     assert a.answers == 1 and a.evidence_confidence == pytest.approx(0.2) and a.uncertainty == pytest.approx(0.8)
@@ -721,7 +704,6 @@ def test_one_failed_tool_run_in_a_busy_sitting_is_its_share_not_all_of_it(monkey
     assert state.awareness.repair_pressure == pytest.approx(0.1)
 
 
-# ── anything at all ──────────────────────────────────────────────────────────
 def test_a_thing_can_be_made_part_by_part_from_no_list_at_all(world):
     out = building.apply([{
         "op": "create", "name": "Sundial", "at": [2, 3], "meaning": "time I can see",
@@ -743,7 +725,6 @@ def test_a_thing_can_be_made_part_by_part_from_no_list_at_all(world):
     assert wedge["colour"] == "#e2b44a" and wedge["rot"] == [0.0, 30.0, 0.0] and wedge["glow"] == 0.4
     assert vase["profile"] == [[0.3, 0.0], [0.1, 0.4], [0.25, 0.8]] and vase["clear"] == 0.5 and vase["spin"] == 20.0
     assert form["parts"][4]["text"] == "tempus"
-    # it can be remade, part by part, and that taken back
     building.apply([{"op": "change", "name": "Sundial", "parts": [{"kind": "ball", "colour": "red"}]}], actor="eli")
     assert [p["kind"] for p in building.form_of(_standing(world())["Sundial"].__dict__)["parts"]] == ["ball"]
     building.apply([{"op": "undo"}], actor="user")
@@ -766,13 +747,11 @@ def test_the_sky_and_the_ground_can_be_painted_his_own_way(world):
     assert mood["sky"] == building.PAINTED and mood["sky_top"] == "#1a0b2e" and mood["sky_horizon"] == "#f08a3c"
     assert mood["sun"] == {"height": 0.1, "bearing": 40.0, "colour": "#e5484d", "size": 1.0}
     assert (mood["stars"], mood["ground_colour"], mood["terrain"]) == (0.6, "#203040", 0.7)
-    # a sky by name takes the painted one's place, and undo brings the painting back
     building.apply([{"op": "room", "sky": "dawn"}], actor="eli")
     mood = building.mood_of(world().spaces)
     assert mood["sky"] == "dawn" and "sky_top" not in mood and "sun" not in mood and mood["terrain"] == 0.7
     building.apply([{"op": "undo"}], actor="user")
     assert building.mood_of(world().spaces)["sky_top"] == "#1a0b2e"
-    # and taking the painting itself back leaves nothing of it behind, hills included
     building.apply([{"op": "undo"}], actor="user")
     assert building.mood_of(world().spaces) == building.DEFAULT_MOOD
 
@@ -804,7 +783,6 @@ def test_how_large_his_mind_is_can_be_said_outright(monkeypatch):
     assert composer.capable() is False
 
 
-# ── of ELI's own accord ──────────────────────────────────────────────────────
 def test_a_moment_of_his_own_with_words_is_kept_and_the_rest_is_not(world):
     from eli.world import urges
     from eli.world.core.schemas import WorldEvent
@@ -934,7 +912,6 @@ def test_what_is_on_his_mind_comes_from_his_records_and_gaps_stay_gaps(monkeypat
 
 
 
-# ── real things, which way things face, and paintings ────────────────────────
 _BODY = {"surface": "spatial_client", "props": [
     {"id": "ArmChair_01", "name": "arm chair", "size": [0.85, 1.07, 0.77]},
     {"id": "vintage_oil_lamp", "name": "vintage oil lamp", "size": [0.22, 0.8, 0.22]},
@@ -1037,7 +1014,6 @@ def test_a_tool_that_worked_for_the_user_says_what_came_of_it(monkeypatch):
     assert fired[1][2] == "VOLUME worked." and fired[1][3] == {"action": "VOLUME"}
 
 
-# ── what ELI makes of a moment is a figure, settled by what becomes of it ────────────────────────
 def test_what_eli_makes_of_a_moment_is_a_figure_settled_when_taken_back_or_stood(world, monkeypatch, tmp_path):
     import time as _time
     from eli.cognition import epistemics as ep, thoughts as th
@@ -1094,7 +1070,6 @@ def test_a_kind_of_moment_that_keeps_being_taken_back_is_let_go_and_curiosity_or
     assert urges.act(None, generate=model) is None and asked == [] and urges.waiting() == []
     kept = th.recent(5, kinds=["act"])[0]
     assert kept["decision"] == "declined" and "kept being taken back" in kept["reason"]
-    # with the rates even again, the moment ELI is most curious about is the one it acts on
     monkeypatch.setattr(ep, "base_rate", original)
     th.record("surprise", "the filing system was not where ELI believed", chance=0.9, subject="filing system")
     local_world_bridge._get_engine().ingest_event(
@@ -1144,7 +1119,6 @@ def test_a_thought_of_elis_is_a_moment_it_may_act_on_and_a_note_it_writes_is_pin
     assert not any(u["kind"] == "surprise" for u in urges.waiting()), "acted on once"
     assert world().spaces["own_room"]["acted_thoughts"], "the thought is marked acted on"
     assert "A note" in str(world().events[-1].payload.get("results"))
-    # asked for a thing, ELI makes the thing: no note is on offer
     things = []
     asked = composer.build_prompt("build me a lamp", None, {"rooms": {}, "spaces": {}, "objects": {}}, building.OWN_ROOM,
                                   composer.plan("build me a lamp", things, True))

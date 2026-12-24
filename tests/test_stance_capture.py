@@ -42,8 +42,6 @@ def cur(tmp_path):
     con.close()
 
 
-# ── what counts as a position ────────────────────────────────────────────────
-
 def test_a_committed_claim_is_a_stance():
     found = detect_stance(ASKED, POSITION)
     assert found is not None
@@ -85,8 +83,6 @@ def test_a_topic_needs_enough_substance():
     assert detect_stance("ok", POSITION) is None
 
 
-# ── topics survive rewording ─────────────────────────────────────────────────
-
 def test_the_same_argument_reworded_finds_the_same_stance(cur):
     """An exact-string topic key does not survive natural rephrasing, and a
     stance nobody can find again is a stance that does not exist."""
@@ -101,8 +97,6 @@ def test_unrelated_subjects_stay_separate(cur):
     assert SS.get_stance(cur, topic_of(
         "what do you think of the marketplace signing design")) is None
 
-
-# ── defending a position accumulates weight ──────────────────────────────────
 
 def test_restating_a_position_reinforces_it(cur):
     """ELI restates a position in its own words each time it is challenged, so
@@ -170,8 +164,6 @@ def test_every_held_position_is_listed_and_whether_it_is_a_liking_is_kept_on_it(
     gone = [r for r in rows if not r["current"]]
     assert gone and gone[0]["superseded_by"] == "I am not a person, and I do not pretend to be."
 
-
-# ── a held stance is read back, and a contradiction of it is weighed ─────────
 
 def test_a_held_stance_is_shown_to_the_next_reply_on_its_subject(cur):
     """Stances were written on every reply and read by nothing: ELI could take the opposite line the

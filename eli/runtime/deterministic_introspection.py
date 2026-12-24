@@ -25,7 +25,6 @@ DIAGNOSTIC_ACTIONS = {
 }
 
 
-# A topic is ELI's only when ELI owns it in the sentence ("your agent bus"); "you" anywhere is not enough.
 _ELI_OWNS = r"\b(?:your|yours|eli['’]s)\s+(?:own\s+)?(?:[\w-]+\s+){0,3}?"
 _ELI_HAS = r"[^.?!,]{0,24}?\b(?:do|did|are|were|have|has|can|could|will|would)\s+you\b"
 
@@ -38,19 +37,16 @@ def _of_eli(low: str, topic: str) -> bool:
 
 def classify_diagnostic_action(text: str) -> Optional[str]:
     from eli.runtime.command_splitter import without_statements
-    # what the message asks: "your memories were patchy last spring" is said, not asked
     low = without_statements(str(text or "").strip()).lower()
     if not low:
         return None
 
-    # A request to produce a document about ELI's internals is a generative task, not a status dump.
     if re.search(
         r"\b(generate|create|write|make|draft|produce|compose|prepare|build)\b"
         r".{0,30}\b(document|doc|report|essay|article|paper|write-?up|brief|memo|"
         r"guide|overview|summary|story|blog|post|readme)\b", low):
         return None
 
-    # "who are you" is for the persona; only technical runtime queries map to RUNTIME_STATUS.
     if re.search(r"\bwhat\s+are\s+you\s+running\b", low) or _of_eli(
             low, r"runtime status|model[^.?!]{0,20}context|gpu layers|context size"):
         return "RUNTIME_STATUS"
@@ -68,14 +64,12 @@ def classify_diagnostic_action(text: str) -> Optional[str]:
     if _eli_phase15_import_subject and _eli_phase15_import_request:
         return "IMPORT_AUDIT"
 
-    # An exact mode-status request is not a full diagnostic report.
     if _of_eli(low, r"reasoning mode") and not re.search(r"\b(cognition pipeline|input to output|cognition runtime|diagnostic|diagnostics|audit|every step|explain)\b", low):
         return "REASONING_MODE_STATUS"
 
     if _of_eli(low, r"cognition pipeline|input to output|cognition runtime"):
         return "EXPLAIN_COGNITION_RUNTIME"
 
-    # "why was your answer cut off": a reply of ELI's, not a film or a call ("why did the movie cut off")
     if re.search(r"\bconfidence in your last\b|\bwhich agents contributed\b", low) or _of_eli(
             low, r"last (?:response|answer|reply)") or (
             re.search(r"\bwhy\b.*\b(?:cut off|incomplete)\b", low)
@@ -163,7 +157,6 @@ def _explain_last_response(engine: Any) -> str:
             or trace.get("bus_confidence")
             or trace.get("route_confidence")
         )
-    # A human-readable summary, not a raw JSON trace dump.
     _agent_list = agents
     if isinstance(_agent_list, (list, tuple)):
         _agent_str = ", ".join(str(a) for a in _agent_list) or "none"
@@ -322,7 +315,6 @@ def handle_diagnostic_action(action: str, text: str, engine: Any = None) -> Opti
         )
 
     if action == "USER_IDENTITY_SUMMARY":
-        # "what is my name?" asks for a name, not the whole memory dump.
         _low = str(text or "").lower()
         if (re.search(r"\bmy name\b|\bwhat (?:do|should) you call me\b", _low)
                 and not re.search(r"\b(?:about me|who am i|who i am|know me|everything)\b", _low)):
@@ -347,7 +339,6 @@ def handle_diagnostic_action(action: str, text: str, engine: Any = None) -> Opti
         return _explain_last_response(engine)
 
     if action == "EXPLAIN_COGNITION_RUNTIME":
-        # None, so quick mode falls through to the LLM pipeline; non-quick modes use gather_evidence() and synthesis.
         return None
 
     if action == "IMPORT_AUDIT":

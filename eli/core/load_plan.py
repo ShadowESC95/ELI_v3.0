@@ -43,18 +43,15 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 MIB = 1024 * 1024
-_TYPE_GPU, _TYPE_IGPU = 1, 2          # enum ggml_backend_dev_type
-# Layer split only: a row split spreads every layer over the GPUs, which the log does not show per device.
+_TYPE_GPU, _TYPE_IGPU = 1, 2
 _SPLIT_MODES = {"none": 0, "layer": 1}
 
 
-# ── devices ──
-
 @dataclass(frozen=True)
 class Device:
-    index: int            # position in llama.cpp's device list for a model: its place in tensor_split
-    name: str             # "CUDA0", "Vulkan1", "MTL0"
-    description: str      # "NVIDIA GeForce RTX 2060 SUPER"
+    index: int
+    name: str
+    description: str
     free_mb: int
     total_mb: int
     integrated: bool
@@ -64,7 +61,6 @@ _libs_lock = threading.Lock()
 _libs: Dict[str, Any] = {}
 
 
-# The libggml functions the device list calls and the CPU buffer type moe_offload hands llama.cpp, as ggml-backend.h declares them: name -> (library, return type, argument types); tests/test_llama_runtime_pin.py checks them against the headers.
 GGML_FUNCTIONS = {
     "ggml_backend_dev_count": ("ggml", ctypes.c_size_t, []),
     "ggml_backend_dev_get": ("ggml", ctypes.c_void_p, [ctypes.c_size_t]),
@@ -105,9 +101,6 @@ def _ggml():
         return _libs[key]
 
 
-# The import's failure in this process (its native library refused or missing): it is not tried again,
-# since a library that would not load does not load later in the same process, and on Windows each refused
-# attempt can put up its own "blocked" notification.
 _runtime_failed: List[str] = []
 
 
@@ -128,7 +121,6 @@ def _runtime_ready() -> bool:
         _runtime_failed.append(f"{type(err).__name__}: {err}")
         log.debug("load_plan: llama_cpp not importable", exc_info=True)
         return False
-    # a stand-in (tests mock the native library) is not llama.cpp: calling it with real pointers crashes
     from unittest.mock import Mock
     return not isinstance(llama_cpp, Mock) and not isinstance(getattr(llama_cpp, "llama_cpp", None), Mock)
 
@@ -160,8 +152,6 @@ def devices() -> List[Device]:
             for i, (kind, name, desc, free, total) in enumerate(chosen)]
 
 
-# ── the user choosing a model ──
-
 _CHOOSING = threading.Event()
 
 
@@ -176,28 +166,25 @@ def choice_pending() -> bool:
     return _CHOOSING.is_set()
 
 
-# ── request and plan ──
-
 @dataclass
 class Request:
     model_path: str
-    n_ctx: int = 0                       # 0: auto for this model on this machine
-    n_gpu_layers: Optional[int] = None   # None or -1: as many as fit; a number is a ceiling, never exceeded
-    n_batch: int = 0                     # 0: the batch setting's default
-    n_threads: int = 0                   # 0: the physical performance cores
+    n_ctx: int = 0
+    n_gpu_layers: Optional[int] = None
+    n_batch: int = 0
+    n_threads: int = 0
     cache_type_k: str = ""
     cache_type_v: str = ""
     use_mmap: bool = True
     use_mlock: bool = False
-    fit_priority: str = ""               # "": the setting (hardware_profile.fit_priority)
-    tensor_split: str = ""               # "": shared out by measurement; else the operator's weights
-    gpu_devices: str = ""                # "": every GPU; else the ones to use ("0,1")
-    split_mode: str = ""                 # "" or "layer"; "none": the main GPU alone
+    fit_priority: str = ""
+    tensor_split: str = ""
+    gpu_devices: str = ""
+    split_mode: str = ""
     main_gpu: int = 0
-    cpu_only: bool = False               # compute mode CPU: no GPU at all, not even for compute
-    # planned as the cards will be once the loaded model is closed (a switch closes it first)
+    cpu_only: bool = False
     as_if_unloaded: bool = False
-    batch_typed: bool = False            # the user set the batch (Settings, ELI_GGUF_N_BATCH): never raised
+    batch_typed: bool = False
 
 
 def experts_in_ram_words(n: int, of: int = 0) -> str:
@@ -212,7 +199,7 @@ def experts_in_ram_words(n: int, of: int = 0) -> str:
 class Plan:
     model_path: str
     n_ctx: int
-    n_gpu_layers: int                    # llama.cpp's count: blocks + 1 is every layer and the head
+    n_gpu_layers: int
     n_batch: int
     n_threads: int
     cache_type_k: str
@@ -221,28 +208,28 @@ class Plan:
     split_mode: int
     main_gpu: int
     tensor_split: Optional[List[float]]
-    experts_in_ram: Optional[int]        # leading layers whose expert tensors stay in RAM; None: none
+    experts_in_ram: Optional[int]
     blocks: int
     devices: List[Device] = field(default_factory=list)
-    use_mb: Dict[int, float] = field(default_factory=dict)    # planned use per device index
+    use_mb: Dict[int, float] = field(default_factory=dict)
     host_mb: float = 0.0
     measured: bool = False
     use_mmap: bool = True
     use_mlock: bool = False
     cpu_only: bool = False
     notes: List[str] = field(default_factory=list)
-    asked: Dict[str, int] = field(default_factory=dict)   # what the search started from
-    cannot_open: bool = False            # llama.cpp cannot open the file: the first note says why
-    cannot_fit: bool = False             # no placement fits the memory free now: the last note says why
-    expert_layers: int = 0               # layers with experts in the file (0: not known)
-    reads_from_disk: bool = False        # more of the model stays in RAM than is free: a note says so
-    op_offload: Optional[bool] = None    # llama.cpp's own default when None; False: see plan()
-    n_ubatch: Optional[int] = None       # the batch as one micro-batch (_fewer_expert_copies); else llama-cpp-python's
+    asked: Dict[str, int] = field(default_factory=dict)
+    cannot_open: bool = False
+    cannot_fit: bool = False
+    expert_layers: int = 0
+    reads_from_disk: bool = False
+    op_offload: Optional[bool] = None
+    n_ubatch: Optional[int] = None
 
     @property
     def layers_on_gpu(self) -> int:
         """Transformer blocks on a GPU (the output head not counted)."""
-        if self.n_gpu_layers < 0:                 # -1: every layer
+        if self.n_gpu_layers < 0:
             return self.blocks
         return max(0, min(self.blocks, self.n_gpu_layers - (1 if self.n_gpu_layers > self.blocks else 0)))
 
@@ -250,7 +237,7 @@ class Plan:
         from eli.core.gguf_sizes import llama_cache_args
         kw: Dict[str, Any] = dict(
             model_path=self.model_path, n_ctx=int(self.n_ctx), n_gpu_layers=int(self.n_gpu_layers),
-            n_batch=int(self.n_batch),           # llama-cpp-python sets the micro-batch to min(batch, its own)
+            n_batch=int(self.n_batch),
             n_threads=int(self.n_threads), n_threads_batch=int(self.n_threads),
             use_mmap=bool(self.use_mmap), use_mlock=bool(self.use_mlock), verbose=False)
         kw.update(llama_cache_args(self.cache_type_k, self.cache_type_v))
@@ -259,7 +246,6 @@ class Plan:
         if self.flash_attn:
             kw["flash_attn"] = True
         if self.cpu_only:
-            # no device at all: llama.cpp otherwise still sends large batches to a GPU for compute
             kw.update(n_gpu_layers=0, split_mode=_SPLIT_MODES["none"], main_gpu=-1,
                       offload_kqv=False, op_offload=False)
             return kw
@@ -295,8 +281,6 @@ class Plan:
 
 
 
-
-# ── headroom: what a card needs free after the load ──
 
 _headroom_lock = threading.Lock()
 _watch: Dict[str, Any] = {}
@@ -355,11 +339,9 @@ def headroom_mb(dev: Device, model_path: str, n_batch: int, compute_mb: float, *
     return max(float(compute_mb), float(got or 0.0), taken_while_loading(dev))
 
 
-# What a load takes on a card beyond its plan while llama.cpp builds it: its runtime's own memory and
-# what it uploads through, given back after the first batch. The runtime's, not the model's: kept per card.
 _WHILE_LOADING = "while loading"
-_LOAD_SAMPLE_S = 0.05        # how often the cards are read while a load runs
-_cards_loaded: set = set()   # cards a load in this process has used: a later load finds the runtime there
+_LOAD_SAMPLE_S = 0.05
+_cards_loaded: set = set()
 
 
 def taken_while_loading(dev: Device) -> float:
@@ -462,7 +444,7 @@ def note_headroom() -> None:
             layers = int(_watch["layers"].get(idx, 0))
             models = table.setdefault(_card(dev), {})
             seen = models.get(_watch["model"])
-            if not isinstance(seen, dict) or "mb" in seen:      # the old one-figure-per-model form
+            if not isinstance(seen, dict) or "mb" in seen:
                 seen = models[_watch["model"]] = {}
             key = _config_key(layers, _watch["batch"], _watch["ctx"])
             entry = {"mb": round(grown, 1), "layers": layers, "batch": _watch["batch"], "ctx": _watch["ctx"]}
@@ -472,15 +454,12 @@ def note_headroom() -> None:
         if changed:
             try:
                 path = _headroom_file()
-                # a temporary file of its own for each writer, then moved into place
                 from eli.core.secure_io import secure_write_text
                 secure_write_text(path, json.dumps(table, indent=1))
             except Exception:
                 log.debug("headroom not recorded", exc_info=True)
 
 
-# ── a headset on the cards: what its programs hold (measured while a body is in ELI's rooms; 0 until then) is kept free ──
-# Programs that draw a headset's view, and ELI VR itself, told apart by name from a browser's or a game's.
 XR_PROGRAMS = ("monado", "wivrn", "vrcompositor", "vrserver", "vrmonitor", "vrstartup", "steamvr", "alvr",
                "wayvr", "envision", "godot", "eli_vr", "eli-vr", "eli vr", "elivr")
 
@@ -521,7 +500,6 @@ def smi_index(dev: Device, cards: Optional[Sequence[Dict[str, Any]]] = None) -> 
     place = next((k for k, d in enumerate(alike_dev) if d.index == dev.index), None)
     if place is not None and place < len(alike_smi):
         return alike_smi[place]
-    # an NVIDIA card whose name nvidia-smi spells differently: by position; another vendor's: none
     if not alike_smi and dev.name.upper().startswith("CUDA") and dev.index < len(cards):
         return int(dev.index)
     return None
@@ -577,8 +555,6 @@ def note_xr_footprint(force: bool = False) -> Dict[str, float]:
             return {}
         table = _xr_table()
         changed = False
-        # kept by the card as the headroom table knows it, the llama.cpp device matched to its
-        # nvidia-smi card (smi_index); a card llama.cpp cannot load onto is not planned for
         for dev in devices():
             index = smi_index(dev, cards)
             if index is None:
@@ -613,21 +589,19 @@ def xr_reserve_mb(dev: Device) -> float:
     return max(0.0, peak - float(xr_footprint_now().get(int(index), 0.0)))
 
 
-# ── measuring a configuration ──
-
 @dataclass
 class Footprint:
     ok: bool
     error: str = ""
-    unreadable: bool = False           # llama.cpp could not open the model at all: no setting helps
-    per_device: Dict[str, float] = field(default_factory=dict)   # GPU name -> MiB
-    host_weights_mb: float = 0.0       # weights left on the processor (file-mapped, experts in RAM)
+    unreadable: bool = False
+    per_device: Dict[str, float] = field(default_factory=dict)
+    host_weights_mb: float = 0.0
     host_kv_mb: float = 0.0
     host_compute_mb: float = 0.0
     flash_attn: Optional[bool] = None
-    layer_dev: Dict[int, str] = field(default_factory=dict)      # unit (block; `blocks` = head) -> device
-    layer_kv_mb: Dict[int, float] = field(default_factory=dict)  # block -> KV MiB at this context
-    compute: Dict[str, float] = field(default_factory=dict)      # buffer name -> MiB
+    layer_dev: Dict[int, str] = field(default_factory=dict)
+    layer_kv_mb: Dict[int, float] = field(default_factory=dict)
+    compute: Dict[str, float] = field(default_factory=dict)
 
     @property
     def host_mb(self) -> float:
@@ -710,7 +684,6 @@ def _unit_weight_mb(weights, unit: int, experts_in_ram: Optional[int]) -> float:
 _simulate_lock = threading.Lock()
 
 
-# How many simulations a search runs between progress lines in the log.
 _SIMS_PER_NOTE = 10
 
 
@@ -786,7 +759,7 @@ def simulate(model_path: str, *, n_ctx: int, n_batch: int, n_gpu_layers: int, sp
     cp = lc.llama_context_default_params()
     cp.n_ctx = int(n_ctx)
     cp.n_batch = int(n_batch)
-    cp.n_ubatch = int(n_ubatch) if n_ubatch else int(min(n_batch, cp.n_ubatch))   # as the load will have it
+    cp.n_ubatch = int(n_ubatch) if n_ubatch else int(min(n_batch, cp.n_ubatch))
     cp.n_seq_max = 1
     if op_offload is not None and "op_offload" in {f[0] for f in type(cp)._fields_}:
         cp.op_offload = bool(op_offload)
@@ -814,8 +787,6 @@ def simulate(model_path: str, *, n_ctx: int, n_batch: int, n_gpu_layers: int, sp
         return Footprint(ok=False, error=err, unreadable=not model)
     return parse_footprint(lines, weights, gpu_names, experts_in_ram=experts_in_ram)
 
-
-# ── shares ──
 
 def layer_devices(n_units: int, n_gpu_layers: int, counts: Sequence[int]) -> Dict[int, int]:
     """llama.cpp's assignment: the last `n_gpu_layers` units (blocks, then the head) go to the GPUs in
@@ -869,10 +840,10 @@ def balanced_counts(unit_mb: Sequence[float], n_gpu_layers: int, room: Sequence[
 class _Costs:
     """Every unit's cost at one context, from one measurement (or the file): what predicts other layer
     counts and shares without simulating each."""
-    weights_mb: List[float]            # per unit on a GPU (blocks, then the head)
-    kv_mb: List[float]                 # per block at `ctx`
+    weights_mb: List[float]
+    kv_mb: List[float]
     ctx: int
-    compute_mb: Dict[int, float]       # per device index
+    compute_mb: Dict[int, float]
     host_compute_mb: float
     flash_attn: Optional[bool]
     kv: Tuple[str, str] = ("", "")
@@ -898,8 +869,6 @@ def _predict(costs: _Costs, ctx: int, n_gpu_layers: int, counts: Sequence[int]) 
         use[d] = use.get(d, 0.0) + units[unit]
     return use
 
-
-# ── the planner ──
 
 def _parse_list(raw: Any, kind=float) -> List[Any]:
     out = []
@@ -929,11 +898,10 @@ class _Search:
         self.devs = devs
         self.weights = weights
         self.measure = measure
-        self.op_offload: Optional[bool] = None   # llama.cpp's default until plan() turns it off
-        self.ubatch_is_batch = False             # each batch one micro-batch (_fewer_expert_copies)
+        self.op_offload: Optional[bool] = None
+        self.ubatch_is_batch = False
         self.blocks = int(weights.blocks)
         self.units = self.blocks + 1
-        # the layers whose experts can be kept in RAM (past them, a repeating pass has none)
         self.expert_blocks = int(getattr(weights, "expert_slots", 0) or 0) or self.blocks
         self.names = [d.name for d in devs]
         chosen = set(_parse_list(req.gpu_devices, int)) if str(req.gpu_devices or "").strip() else None
@@ -943,7 +911,7 @@ class _Search:
             chosen = {self.main_gpu}
         self.usable = [chosen is None or d.index in chosen for d in devs]
         self.free = [float(d.free_mb) for d in devs]
-        self.xr = [xr_reserve_mb(d) for d in devs]          # kept free for a headset's programs
+        self.xr = [xr_reserve_mb(d) for d in devs]
         self.fixed = _parse_list(req.tensor_split) if str(req.tensor_split or "").strip() else None
         self.free_ram_mb = float(detect_hardware().available_ram_gb) * 1024.0
         self.ram_mb = float(cpu_ram_budget_mb(self.free_ram_mb / 1024.0))
@@ -953,7 +921,6 @@ class _Search:
         self.unreadable = ""
         self._costs: Dict[tuple, Optional[_Costs]] = {}
         self._verified: Dict[tuple, Optional[dict]] = {}
-        # MiB each card took in a simulation beyond the prediction, per (ctx, batch, KV) measured
         self._extra: Dict[tuple, List[float]] = {}
 
     def _split_for(self, n_gpu_layers: int, room: Optional[List[float]] = None) -> List[int]:
@@ -973,7 +940,6 @@ class _Search:
         _stop_if_shutting_down()
         self.tried += 1
         if self.tried % _SIMS_PER_NOTE == 0:
-            # a long search is said as it goes, or it reads as a hang
             log.info("[LOAD_PLAN] %d configurations simulated so far (%.0f s)", self.tried,
                      time.monotonic() - self.started)
         tk, tv = effective_cache_type(kv[0]), effective_cache_type(kv[1] or kv[0])
@@ -1101,7 +1067,7 @@ class _Search:
         got = self.fits(ctx, batch, good, kv, experts)
         if got is not None:
             return got
-        best, a, b = None, lo, good - 1          # fewer layers take less on the cards: the most that fit
+        best, a, b = None, lo, good - 1
         while a <= b:
             mid = (a + b) // 2
             fit = self.fits(ctx, batch, mid, kv, experts)
@@ -1152,7 +1118,7 @@ def _request_key(req: Request) -> Optional[tuple]:
     from eli.core.gguf_sizes import cache_setting
     from eli.core.hardware_profile import fit_priority as _priority_setting, normalize_fit_priority
     if not req.model_path or not os.path.isfile(req.model_path):
-        return None                               # no file to plan for: nothing to reuse
+        return None
     try:
         st = os.stat(req.model_path)
         layers = None if req.n_gpu_layers is None or int(req.n_gpu_layers) < 0 else int(req.n_gpu_layers)
@@ -1204,11 +1170,9 @@ def plan(req: Request) -> Optional[Plan]:
         with _plans_lock:
             made = _plans.get(key)
         if made is not None and _still_planned(made):
-            # each reader of the plan asks again: said once per search (below), not at every reuse
             log.debug("[LOAD_PLAN] the plan made for this request still fits the memory free now: used again")
             return replace(made, notes=list(made.notes))
     if key is not None:
-        # said when a search starts, with what it is for
         log.info("[LOAD_PLAN] planning %s: context %s, batch %s, GPU layers %s, %s", Path(req.model_path).name,
                  key[3] or "auto", key[5], "as many as fit" if key[4] is None else key[4], key[11])
     p = _plan(req)
@@ -1265,7 +1229,6 @@ def _fewer_expert_copies(s: "_Search", chosen: dict, moe_mode: str, ceiling: int
     while b <= int(chosen["ctx"]):
         fit = (s.fits(chosen["ctx"], b, ceiling, chosen["kv"], s.expert_blocks) if moe_mode == "all"
                else s.fewest_experts(chosen["ctx"], b, chosen["kv"]))
-        # never more of the model left in RAM than the RAM free: what it cannot hold is read from the disk at every pass
         if fit is None or turn(fit, b) >= shortest or float(fit.get("host_weights") or 0.0) > max(
                 s.free_ram_mb, float(chosen.get("host_weights") or 0.0)):
             break
@@ -1297,17 +1260,16 @@ def _plan(req: Request) -> Optional[Plan]:
                        "measured holding there")
     if not any(s.usable):
         return _cpu_plan(req, weights, kv0, threads, devs)
-    ctx_typed = int(req.n_ctx or 0) > 0             # 0 is auto: a context nobody typed
+    ctx_typed = int(req.n_ctx or 0) > 0
     ctx = _within_training(req.model_path, int(req.n_ctx or 0) or _auto_ctx(req.model_path, devs, s), s.notes)
     batch = max(32, int(req.n_batch or 0) or _default_batch())
-    # -1, or a count at or above the block count, means every layer (llama.cpp counts the output head as one more)
     asked_layers = None if req.n_gpu_layers is None else int(req.n_gpu_layers)
     ceiling = s.units if asked_layers is None or asked_layers < 0 or asked_layers >= s.blocks else asked_layers
     priority = normalize_fit_priority(req.fit_priority or _priority_setting())
     moe_mode = moe_offload.mode() if weights.experts_total > 0 else "off"
     experts_all = s.expert_blocks if moe_mode != "off" else None
     batches = [b for b in (batch, batch // 2, batch // 4) if b >= 64] or [batch]
-    kvs = [kv0] + ([("q8_0", "q8_0")] if not kv0[0] else [])   # quantize only when memory limits ctx
+    kvs = [kv0] + ([("q8_0", "q8_0")] if not kv0[0] else [])
     floor = min(ceiling, int(math.ceil(s.units * 0.25)))
 
     def whole(c, b, kv):
@@ -1320,7 +1282,6 @@ def _plan(req: Request) -> Optional[Plan]:
             got = s.fewest_experts(c, b, kv)
         return got
 
-    # Max GPU, an MoE model, a context nobody typed: experts on the GPUs come before context, down to what ELI's prompt needs (prompt_floor_tokens).
     moe_trade = moe_mode == "auto" and ceiling >= s.units
     floor_ctx = min(ctx, max(_CTX_GRAIN, _prompt_floor())) if moe_trade else ctx
     experts_first = priority == "max_gpu" and moe_trade and not ctx_typed and floor_ctx < ctx
@@ -1362,7 +1323,6 @@ def _plan(req: Request) -> Optional[Plan]:
 
     chosen = search()
     if chosen is None and not s.unreadable and s.measure and experts_all is not None:
-        # With experts in RAM, op offload reserves room on a card to copy them for each long prompt and no placement fits: searched again with it off (zero-copy keeps their prompt work on the processor).
         s.op_offload = False
         s._verified.clear()
         s._costs.clear()
@@ -1386,7 +1346,6 @@ def _plan(req: Request) -> Optional[Plan]:
                 f"each), and replies here have taken {seconds[0]:.0f} s to read their prompt and {seconds[1]:.0f} s "
                 f"to write, so fewer copies make the shorter turn. A batch set in Settings is never raised")
     if s.unreadable:
-        # no setting changes it; why, from a build of the model that reads no weights
         from eli.cognition.model_load_diagnostics import cannot_run
         p = as_asked(req)
         p.notes = [cannot_run(req.model_path) or f"llama.cpp cannot open this model: {s.unreadable}"]
@@ -1409,14 +1368,12 @@ def _plan(req: Request) -> Optional[Plan]:
              expert_layers=int(s.expert_blocks or 0))
     p.asked = {"n_ctx": ctx, "n_gpu_layers": ceiling, "n_batch": batch}
     if not s.fixed and len(in_use) > 1:
-        # Said, because the layer counts read as a lopsided split the operator chose.
         held = ", ".join(f"{devs[d].name} {int(counts[d])} layers ({p.use_mb.get(devs[d].index, 0.0):.0f} of "
                          f"{devs[d].free_mb:.0f} MB free)" for d in in_use)
         light = (f"; with {experts_in_ram_words(p.experts_in_ram, p.expert_layers)} in RAM, the first layers weigh less "
                  f"on a card, so the card that holds them holds more of them" if p.experts_in_ram else "")
         p.notes.append(f"automatic split, each card filled to its free memory: {held}{light}")
     if s.fixed and p.experts_in_ram:
-        # A manual split shares layers, and the experts kept in RAM are the first layers'.
         costs = s.costs(p.n_ctx, p.n_batch, chosen["kv"], p.experts_in_ram)
         room = s.room(costs, p.n_batch) if costs is not None else []
         one_layer = max(weights.expert_bytes or [0]) / MIB
@@ -1447,7 +1404,6 @@ def _plan(req: Request) -> Optional[Plan]:
     p.notes.append(f"{s.tried} configurations {'simulated by llama.cpp' if s.measure else 'estimated from the file'}")
     in_ram = float(chosen.get("host_weights") or 0.0)
     if in_ram > s.free_ram_mb:
-        # The weights left in RAM are mapped from the file: what RAM cannot hold is read from the disk again at every pass.
         p.reads_from_disk = True
         what = f" ({experts_in_ram_words(p.experts_in_ram, p.expert_layers)})" if p.experts_in_ram else ""
         p.notes.append(
@@ -1459,7 +1415,6 @@ def _plan(req: Request) -> Optional[Plan]:
                 "; the layers are split between the GPUs by hand, and Auto split fills each card to its free memory"
                 if s.fixed else ""))
     if s.measure:
-        # what the plan left spare on each card, for _still_planned: the room the search measured, less use
         costs = s.costs(p.n_ctx, p.n_batch, chosen["kv"], p.experts_in_ram)
         if costs is not None:
             room = s.room(costs, p.n_batch, p.n_ctx, counts)
@@ -1495,8 +1450,6 @@ def _within_training(model_path: str, ctx: int, notes: List[str]) -> int:
     return int(ctx)
 
 
-# Contexts are tried on this grain (llama.cpp rounds a context to a multiple of 256; a coarser grain keeps
-# the search short), and nothing smaller is planned.
 _CTX_GRAIN = 2048
 
 
@@ -1572,7 +1525,7 @@ def _measured_cpu_ctx(req: Request, weights, kv0, devs, target: int, batch: int,
         return target
     per_token = (hi - lo) / (target - half)
     ctx = min(target, int(half + (ram_mb - lo) / per_token)) if per_token > 0 else 0
-    for _ in range(3):                        # a cache that stops growing (sliding window) can bend the line
+    for _ in range(3):
         if ctx < 1:
             return None
         used = host(ctx)
@@ -1610,7 +1563,6 @@ def _cpu_plan(req: Request, weights, kv0, threads, devs, notes=None) -> Plan:
     p.notes.append(f"on the processor: ctx={p.n_ctx} batch={p.n_batch} for "
                    f"{hw.available_ram_gb:.1f} GB of free RAM" + (" (measured by llama.cpp)" if measured else ""))
     if not measured and simulation_supported():
-        # Nothing fitted the RAM ELI may use: when even the smallest context ELI's prompt needs is more than the RAM free, that is said with what it needs, rather than loaded.
         small = min(target, max(_CTX_GRAIN, _prompt_floor()))
         need = _cpu_host_mb(req, weights, kv0, devs, small, batch)
         free = float(hw.available_ram_gb) * 1024.0
@@ -1646,7 +1598,7 @@ def _default_batch() -> int:
 
 def as_asked(req: Request) -> Plan:
     """The request handed to llama.cpp as it is: for a file whose tensor table cannot be read."""
-    layers = -1 if req.n_gpu_layers is None else int(req.n_gpu_layers)      # -1: every layer
+    layers = -1 if req.n_gpu_layers is None else int(req.n_gpu_layers)
     notes = ["the model file's tensor table could not be read: loading the settings as given"]
     ctx = _within_training(req.model_path, int(req.n_ctx or 0) or 2048, notes)
     p = Plan(model_path=req.model_path, n_ctx=ctx, n_gpu_layers=0 if req.cpu_only else layers,

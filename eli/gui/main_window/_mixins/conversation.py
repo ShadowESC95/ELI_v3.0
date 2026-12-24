@@ -49,7 +49,6 @@ class ConversationMixin:
                 if data:
                     vid = str(data)
             set_active_voice(vid)
-            # Mirror to the Settings tab selector if present
             sel = getattr(self, "_voice_selector", None)
             if sel is not None:
                 for i in range(sel.count()):
@@ -72,7 +71,6 @@ class ConversationMixin:
         log.debug(f"[STT→GUI] {text}")
         self._take_message(text, spoken=True)
 
-    # ── Conversation mode (eli/perception/conversation.py) ──
     _CONVERSATION_LABELS = {"off": "", "listening": "👂 Listening", "thinking": "💭 Thinking",
                             "speaking": "🗣 Speaking", "paused": "⏸ Paused"}
 
@@ -101,7 +99,7 @@ class ConversationMixin:
             mic = getattr(self, "stt_btn", None)
             if mic is not None and not mic.isChecked():
                 self._mic_on_for_conversation = True
-                mic.setChecked(True)            # _stt_toggle starts the listener
+                mic.setChecked(True)
             self._wire_conversing(True)
             self.status_signal.emit("💬 Conversation mode on: just talk. Say “stop the conversation” to end it.")
         else:
@@ -289,10 +287,8 @@ class ConversationMixin:
         self.mic_device_combo.blockSignals(True)
         self.mic_device_combo.clear()
 
-        # Default / system choice
         self.mic_device_combo.addItem("System default", ("alsa", None))
 
-        # ALSA devices via SpeechRecognition, with PortAudio's ALSA/JACK probe noise silenced as audio_stt and mic_resolver do.
         try:
             import speech_recognition as _sr
             from eli.utils.native_io import quiet_native_stderr
@@ -307,7 +303,6 @@ class ConversationMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # PulseAudio / PipeWire sources (catches BT headsets)
         try:
             import subprocess as _sp
             if shutil.which("pactl"):
@@ -318,22 +313,19 @@ class ConversationMixin:
                     if len(parts) < 2:
                         continue
                     src_name = parts[1].strip()
-                    # Skip monitors and virtual sinks
                     if ".monitor" in src_name:
                         continue
                     label = src_name
-                    # Make BT sources human-readable
                     if src_name.startswith("bluez_input"):
                         label = f"Bluetooth: {src_name.split('.')[1].replace('_', ':')}"
                     elif "alsa_input" in src_name:
-                        continue  # already covered by ALSA list above
+                        continue
                     self.mic_device_combo.addItem(label, ("pulse", src_name))
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
         self.mic_device_combo.blockSignals(False)
 
-        # Restore previous selection or load from settings
         saved = prev or getattr(self, "_saved_mic_device", None)
         if saved:
             for i in range(self.mic_device_combo.count()):
@@ -429,7 +421,6 @@ class ConversationMixin:
             return
         import math as _m
         level, gate = float(meter.get("level") or 1.0), float(meter.get("gate") or 1.0)
-        # on a log scale, the gate at the middle of the bar
         bar.setValue(int(max(0.0, min(1.0, 0.5 + _m.log10(max(level, 1.0) / max(gate, 1.0)) / 2.0)) * 1000))
         floor = meter.get("floor")
         how = f"set by hand at {meter['manual']:.0f}" if meter.get("manual") else "automatic"
@@ -445,8 +436,6 @@ class ConversationMixin:
             return
         kind, value = data
         if kind == "alsa":
-            # A PortAudio device (or the system default): no PulseAudio/PipeWire source pinned, so
-            # the resolver does not take a source chosen earlier over this device.
             for name in ("ELI_MIC_PULSE_SOURCE", "PULSE_SOURCE"):
                 _os.environ.pop(name, None)
             if value is None:
@@ -454,14 +443,12 @@ class ConversationMixin:
             else:
                 _os.environ["ELI_MIC_DEVICE_INDEX"] = str(value)
         elif kind == "pulse":
-            # A PulseAudio/PipeWire source (a Bluetooth headset): the resolver opens it through this machine's own 'pulse' device (eli/perception/mic_resolver.py), never a fixed index.
             _os.environ.pop("ELI_MIC_DEVICE_INDEX", None)
             _os.environ["ELI_MIC_PULSE_SOURCE"] = value
             _os.environ["PULSE_SOURCE"] = value
         self._saved_mic_device = data
         if _save:
             self._reresolve_mic()
-        # Not during load_settings (_save=False): no model reload cycle on startup.
         if _save and getattr(self, "_first_run_complete", False):
             self.save_settings(silent=True)
 
@@ -482,7 +469,6 @@ class ConversationMixin:
         import os as _os
         val = "1" if self.allow_direct_chat_checkbox.isChecked() else "0"
         _os.environ["ELI_STT_ALLOW_DIRECT_CHAT"] = val
-        # Keep wake word button in sync with the settings-page checkbox
         if hasattr(self, "wake_word_btn"):
             self.wake_word_btn.blockSignals(True)
             self.wake_word_btn.setChecked(not self.allow_direct_chat_checkbox.isChecked())
@@ -503,7 +489,6 @@ class ConversationMixin:
             try:
                 from eli.perception.audio_stt import get_audio_stt, start_audio_listening, stop_audio_listening
                 stt = get_audio_stt()
-                # a command it was not sure of: said where it can be seen, not left as silence
                 stt.on_unclear = lambda heard: self.status_signal.emit(
                     f"🎤 Not sure I heard that right (“{heard}”). Say it again.")
                 stt.on_unavailable = self.mic_unavailable_signal.emit
@@ -526,7 +511,7 @@ class ConversationMixin:
             except Exception as e:
                 log.debug(f"[STT] stop failed: {e}")
         if getattr(self, "_first_run_complete", False):
-            self.save_settings(silent=True)     # mic_enabled: as it is left, it is at the next start
+            self.save_settings(silent=True)
 
     def _mic_unavailable(self, why: str) -> None:
         """The listener ended for want of a microphone: the button says so, and why."""
@@ -583,7 +568,6 @@ class ConversationMixin:
                 if hasattr(self, "image_proactive_context_checkbox") and self.image_proactive_context_checkbox.isChecked():
                     proactive_ground = self._build_proactive_ground_truth(query=prompt)
 
-                # the size kept in Settings → Identity (the Image Studio's own fields are gone)
                 width = int(settings.get("image_default_width", 1408) or 1408)
                 height = int(settings.get("image_default_height", 896) or 896)
                 req = ImageGenerationRequest(
@@ -651,8 +635,7 @@ class ConversationMixin:
             text = str(text or "").strip()
             if not text:
                 return
-            self.tabs.setCurrentIndex(0)            # Chat is the first/main tab
-            # While a reply is coming it waits its turn.
+            self.tabs.setCurrentIndex(0)
             self._take_message(text)
         except Exception as e:
             log.debug(f"[GUI] send_to_chat failed: {e}")
@@ -690,8 +673,6 @@ class ConversationMixin:
             last_e = profile.get("last_energy", "?")
             last_d = profile.get("last_duration_s", "?")
 
-            # The listener's state when it runs. Asking for the listener made one: the settings page opened the
-            # microphone at every start with the Mic off, and on Windows the window could wait on it for good.
             live_threshold = "?"
             live_pause = "?"
             live_dynamic = "?"
@@ -766,7 +747,6 @@ class ConversationMixin:
             backends = available_backends()
             active = get_active_voice()
             voices = [v for v in backends.get("voices", []) if not str(v).startswith(("char:", "clone:", "natural:", "sys:"))]
-            # A `natural:`/`clone:` voice that cannot synthesise falls back to the default voice: say what actually comes out of the speakers.
             _fb = neural_fallback_state() or {}
             txt_lines = [
                 f"Active voice:       {active}",
@@ -850,7 +830,6 @@ class ConversationMixin:
         if not user_message:
             return
 
-        # Resolve any drag-and-drop attachments into inline context
         dropped_paths = list(getattr(self.chat_input, "_dropped_paths", []))
         if dropped_paths or any(t in user_message for t in ("[Image:", "[File:", "[PDF:")):
             user_message = self._resolve_dropped_attachments(user_message, dropped_paths)
@@ -861,8 +840,6 @@ class ConversationMixin:
         spoken = bool(getattr(self, "_spoken_send", False))
         self._spoken_send = False
         self._take_message(user_message, spoken=spoken)
-
-    # ── A message while ELI is answering or the model is loading: never refused, dropped or allowed to stop the reply; a command needing no model runs at once, anything else waits its turn ──
 
     def _busy_for_messages(self) -> bool:
         return bool(getattr(self, "_turn_running", False) or getattr(self, "_model_loading", False)
@@ -896,7 +873,6 @@ class ConversationMixin:
             self._conversation_control_done(out)
             return
         if conv.active and spoken and self._busy_for_messages():
-            # the user spoke over the reply, or before it came: it is dropped and this is the turn
             self._pending_cut_off = out.cut_off
             self._request_generation_cancel()
         if not self._busy_for_messages():
@@ -940,9 +916,9 @@ class ConversationMixin:
     def _on_turn_ended(self) -> None:
         """A turn's worker has finished (its last word, status 'Turn ended')."""
         self._turn_running = False
-        if getattr(self, "_streaming", False):     # a turn that ended with its reply still open
+        if getattr(self, "_streaming", False):
             self._append_chat_response("__STREAM_END__")
-        self._write_cut_off()                       # before the turn that cut it off is sent
+        self._write_cut_off()
         bar = getattr(self, "command_bar", None)
         if bar is not None:
             bar.refresh()
@@ -993,7 +969,7 @@ class ConversationMixin:
             self.status_signal.emit(f"⚡ {first}")
         if reply:
             self._chat_put("eli", reply)
-            if spoken and not getattr(self, "_tts_auto", False):   # Auto-Speak says it as it is drawn
+            if spoken and not getattr(self, "_tts_auto", False):
                 self._speak_response(reply)
         try:
             self._mem_refresh_sig.emit()
@@ -1024,7 +1000,7 @@ class ConversationMixin:
         self._append_chat_response(text)
 
     def _draw_chat(self, kind: str, text: str) -> None:
-        if kind == "note":                  # shown, but not a turn of the conversation
+        if kind == "note":
             self._append_chat_response(text)
             return
         if kind == "user":
@@ -1042,7 +1018,6 @@ class ConversationMixin:
             self._speak_response(text)
 
     def _start_turn(self, user_message: str, *, spoken: bool = False) -> None:
-        # Auto reasoning-mode selection (toggle on the bottom row controls it)
         try:
             self._maybe_auto_select_reasoning_mode(user_message)
         except Exception as _amx:
@@ -1050,7 +1025,6 @@ class ConversationMixin:
 
         self._chat_put("user", user_message)
 
-        # ── Agent wizard intercept ──
         if self._agent_wizard_state is not None:
             self._handle_wizard_input(user_message)
             return
@@ -1060,17 +1034,13 @@ class ConversationMixin:
             self._start_chat_image_request(image_prompt, source_text=user_message)
             return
 
-        # Normal chat input always goes through CognitiveEngine.process(); direct executor dispatch is for Quick Action buttons.
-
         backend = self._text_backend_ready(notify=False)
         if backend is None:
-            # "pause", "volume 40%": the engine runs these with no model, as it does while one loads.
             if self._needs_no_model(user_message) and self._run_now(user_message, spoken=spoken, shown=True):
                 return
             self._text_backend_ready(notify=True)
             return
 
-        # A prior worker's followthrough tail may still be running — stop it first.
         _prior_thread = getattr(self, "_generate_thread", None)
         if _prior_thread is not None and _prior_thread.is_alive():
             self._request_generation_cancel()
@@ -1086,7 +1056,7 @@ class ConversationMixin:
             log.debug("[GUI] clear_cancel_generation failed", exc_info=True)
         try:
             from eli.cognition import expression_state as _es_think
-            _es_think.set_thinking(True)  # face shows a focused "working" look
+            _es_think.set_thinking(True)
         except Exception:
             log.debug("[GUI] thinking-state set failed", exc_info=True)
         self.status_signal.emit('Generating')
@@ -1111,11 +1081,9 @@ class ConversationMixin:
                 temperature = self.temperature_input.value()
                 reasoning_mode = getattr(self, '_reasoning_mode', 'quick')
                 if _conversing:
-                    # a conversation's turn takes the fast mode, whatever the picker says
                     from eli.cognition.reasoning_modes import canonical_mode as _cm
                     reasoning_mode = _cm("fast")
 
-                # ── CognitiveEngine-first runtime path ──
                 _ce = getattr(self, '_cognitive_engine', None)
                 _ce_ok = False
                 _orchestrator_ok = False
@@ -1139,7 +1107,7 @@ class ConversationMixin:
 
                 full_tokens = []
                 _response_streamed = False
-                _storage_handled = False  # CognitiveEngine stores turns internally
+                _storage_handled = False
                 _was_cancelled = False
                 try:
                     from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as _MAIN_REPLY_DONE
@@ -1170,7 +1138,6 @@ class ConversationMixin:
 
                 if (_ce_ok or _orchestrator_ok) and result is not None:
                     if isinstance(result, (_types.GeneratorType,)) or hasattr(result, '__next__'):
-                        # ── Streaming CHAT response ──
                         first_token = True
                         for token in result:
                             if _generation_cancelled():
@@ -1180,7 +1147,6 @@ class ConversationMixin:
                             if not token:
                                 continue
                             if token == _MAIN_REPLY_DONE:
-                                # Visible reply done — don't make the user wait on followthrough.
                                 self.is_generating = False
                                 self.status_signal.emit('Send enabled')
                                 self.status_signal.emit('🟢 Ready')
@@ -1200,13 +1166,11 @@ class ConversationMixin:
                                 first_token = False
                             self.chat_stream_signal.emit(token)
                         if _was_cancelled and hasattr(result, "close"):
-                            # Closed now: the turn's record says it was stopped and the model is let go at once.
                             try:
                                 result.close()
                             except Exception:
                                 log.debug("[GUI] stopped stream did not close cleanly", exc_info=True)
                         if first_token:
-                            # Nothing was shown: never re-call process() (an action would run twice); the stop shows as it is.
                             log.debug("[GUI] reply ended before its first word: %s", _ended_why(_was_cancelled))
                             if _was_cancelled:
                                 self.chat_stream_signal.emit('__STREAM_CANCELLED__')
@@ -1221,10 +1185,8 @@ class ConversationMixin:
                             _response_streamed = True
                             response = ''.join(full_tokens)
                         if _ce_ok:
-                            # CognitiveEngine stores turns in its finalization paths.
                             _storage_handled = True
                     elif isinstance(result, dict):
-                        # ── Action result or non-streaming CHAT ──
                         try:
                             self._generated_artifact_open_sig.emit(dict(result))
                         except Exception as _artifact_emit_err:
@@ -1235,7 +1197,6 @@ class ConversationMixin:
                     else:
                         response = _eli_gui_visible_text(result)
                 else:
-                    # ── PATH 3: Direct backend fallback (all pipelines failed) ──
                     memory_context = self._retrieve_relevant_memories(user_message, limit=10)
                     system_prompt  = ELI_SYSTEM_PROMPT + self._get_mode_prefix()
                     if memory_context:
@@ -1267,7 +1228,6 @@ class ConversationMixin:
                             temperature=temperature,
                         )
 
-                # The reply is kept as ELI wrote it; persona drift is the engine output stage's (eli/kernel/stages/output_text.py).
                 try:
                     from eli.cognition.reasoning_modes import apply_final_reasoning_contract as _rm_final
                     response = _rm_final(response)
@@ -1283,10 +1243,8 @@ class ConversationMixin:
                 self._last_eli_response = _hist
                 self.save_conversation(quiet=True)
 
-                # ── Persist to conversation_turns table (skip if CognitiveEngine stored) ──
                 if not _storage_handled:
                     try:
-                        # Canonical persistence lives in CognitiveEngine (no GUI duplicate rows).
                         pass
                     except Exception:
                         log.debug("suppressed exception", exc_info=True)
@@ -1305,13 +1263,9 @@ class ConversationMixin:
                         _conv.ended_turn()
                 self._last_turn_cancelled = _was_cancelled
 
-                # "No fake actions" follow-through lives in the engine (_stream_with_followthrough); its result arrives in the token stream.
-
-                # said aloud when asked aloud: from another room there is no screen to read the answer on
                 if (getattr(self, '_tts_auto', False) or spoken) and not _conversing:
                     self._speak_response(response)
                 self._mem_refresh_sig.emit()
-                # Refresh confidence/grounding badge in status bar (via queued signal — worker thread safe)
                 try:
                     self._conf_meta_update_sig.emit()
                 except Exception:
@@ -1321,7 +1275,6 @@ class ConversationMixin:
                 self.chat_response_signal.emit(f"❌ Error: {str(e)}")
                 self._log_turn_failure(e)
             finally:
-                # a turn that raised mid-reply left its voice unfinished: what was written of it is heard, then the next reply
                 if _speech is not None and not _speech.closed:
                     self._finish_speech(_speech)
                 self.is_generating = False
@@ -1338,7 +1291,7 @@ class ConversationMixin:
                     log.debug("[GUI] thinking-state clear failed", exc_info=True)
                 self.status_signal.emit('Send enabled')
                 self.status_signal.emit('🟢 Ready')
-                self.status_signal.emit('Turn ended')        # last: the next message may go
+                self.status_signal.emit('Turn ended')
 
         self._generate_thread = threading.Thread(target=generate_worker, daemon=True)
         self._generate_thread.start()
@@ -1366,7 +1319,6 @@ class ConversationMixin:
             if fc is None:
                 return False
             fc._load_path(str(path))
-            # Switch to Labs tab, then to File Chat sub-tab
             self._focus_tab_widget(labs)
             inner = getattr(labs, "_inner_tabs", None)
             if inner is not None:
@@ -1376,8 +1328,6 @@ class ConversationMixin:
             return True
         except Exception:
             return False
-
-    # Where a turn was said is read from its session id by the one map, eli.world.surfaces; this window's own sessions are never shown twice.
 
     def _own_session_ids(self) -> set:
         own = {"gui-direct", "voice_direct"}
@@ -1419,8 +1369,8 @@ class ConversationMixin:
 
     def _append_chat_response(self, text: str):
         """Handle streamed tokens and complete responses (always on GUI thread)."""
-        _ELI_HEADER_COLOR = "#22d3ee"   # nordic blue for ELI's name
-        _ELI_BODY_COLOR   = "#dbeafe"   # light grey for ELI's response text
+        _ELI_HEADER_COLOR = "#22d3ee"
+        _ELI_BODY_COLOR   = "#dbeafe"
 
         if text == "__STREAM_START__":
             self._stream_buffer = []
@@ -1445,7 +1395,7 @@ class ConversationMixin:
 
         if text == "__STREAM_END__":
             if not getattr(self, "_streaming", False):
-                return                      # nothing was opened (a reply with no words)
+                return
             self._streaming = False
             self._stream_buffer = []
             self._render_rich_reply(getattr(self, "_stream_body_start", None), _ELI_BODY_COLOR)
@@ -1458,7 +1408,6 @@ class ConversationMixin:
 
         if text == "__STREAM_CANCELLED__":
             if not getattr(self, "_streaming", False):
-                # Stopped before its first word: ELI's line is drawn so the stop shows under it.
                 self._append_chat_response("__STREAM_START__")
             self._streaming = False
             self._stream_buffer = []
@@ -1475,7 +1424,6 @@ class ConversationMixin:
             return
 
         if getattr(self, "_streaming", False):
-            # Append token using the body colour format
             cursor = self.chat_display.textCursor()
             cursor.movePosition(cursor.MoveOperation.End)
             body_fmt = QTextCharFormat()
@@ -1487,7 +1435,6 @@ class ConversationMixin:
             self.chat_display.ensureCursorVisible()
             return
 
-        # ── Non-streamed complete response: user-visible text extracted from stray dict blobs, so no raw repr reaches the chat ──
         _r = text
         _r_stripped = _r.strip()
         if _r_stripped.startswith("\u26a1 {") or _r_stripped.startswith("{'") or _r_stripped.startswith("{\""):
@@ -1500,7 +1447,6 @@ class ConversationMixin:
                         _rs = _data["results"]
                         _r = "\U0001f4cb " + " | ".join(r["text"] for r in _rs[:3]) if _rs else "\U0001f4cb No memories found."
                     else:
-                        # Any other result dict \u2014 extract the user-visible field
                         _r = (
                             _data.get("response") or _data.get("content")
                             or _data.get("text") or _data.get("message")

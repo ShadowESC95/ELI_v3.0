@@ -18,7 +18,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# What one call reads and writes; a big folder takes more calls.
 PART_CHARS = 14000
 SUMMARY_TOKENS = 700
 PER_FILE_TOKENS = 520
@@ -33,7 +32,6 @@ _JOIN_ASK = ("Below are {n} summaries, each of a share of the {docs} documents i
              "documents relate. Use only what the summaries say, and do not mention the summaries or how the "
              "folder was split. Write formulas in LaTeX between $ signs. Keep it within about {words} words, so it "
              "ends complete.\n\n")
-# Asked to analyse, the whole text is read, piece by piece, instead of each document's opening.
 _READ_ASK = ("Below is part of the text of the documents in “{folder}”{part}. Note what it establishes: claims, "
              "methods and formalism, equations and results, and anything that sits badly with another part. Be "
              "specific and grounded ONLY in the text shown; do not invent results. Write formulas in LaTeX between "
@@ -50,7 +48,6 @@ _FILE_ASK = ("Summarise this single research document titled “{name}”. Cover
              "so it ends complete.\n\n")
 
 
-# A folder with no PDFs is read from its own files, not guessed from their names.
 _FILES_ASK = ("Below are the openings of {n} files from the folder “{folder}”{part}, the files that define it "
               "first. Say what this folder is: its purpose, how it is organised, its main parts and how they "
               "fit together, naming the files each point comes from. Be specific and grounded ONLY in the text "
@@ -79,7 +76,7 @@ def _is_text(path: Path) -> bool:
     try:
         head.decode("utf-8")
     except UnicodeDecodeError as cut:
-        return cut.start >= len(head) - 4      # a character split at the block's end
+        return cut.start >= len(head) - 4
     return True
 
 
@@ -167,7 +164,6 @@ def _model():
         return None, 0
 
     def call(text: str, reply_tokens: int) -> str:
-        # a summary ELI makes for its own report: asked for without reasoning first (force_no_think)
         with gi.force_no_think():
             return finished(gi.chat_completion(text, system=_SYSTEM, max_tokens=reply_tokens, temperature=0.3) or "")
 
@@ -176,7 +172,6 @@ def _model():
 
 
 _LONE_MARKER = re.compile(r"^\s*(?:#{1,6}|[-*+]|\d+[.)])?\s*\**\s*$")
-# a heading or label, which introduces what follows it: at the end of a reply, what followed was cut
 _LABEL = re.compile(r"^\s*(?:#{1,6}\s.*|(?:[-*+]|\d+[.)])?\s*\*\*[^*]+\*\*\s*:?|.*:)\s*$")
 
 
@@ -236,7 +231,7 @@ def _summary(openings: List[str], folder: str, call, room: int, report, *, docs:
     while len(notes) > 1:
         groups = _pack(notes, max(1, room - len(join_ask)))
         if len(groups) == len(notes):
-            break       # each summary alone fills a call: nothing left to join
+            break
         notes = [call(join_ask.format(n=len(g), folder=folder, docs=docs,
                                       words=_words(SUMMARY_TOKENS, "\n\n".join(g))) + "\n\n---\n\n".join(g),
                       SUMMARY_TOKENS) for g in groups]
@@ -288,17 +283,15 @@ def analyse(folder: Any, *, recursive: bool = True, limit: Optional[int] = None,
     if limit:
         files = files[: int(limit)]
     call, room = _model()
-    # every document's opening gets an equal share of one call, and at least one whole passage
     share = max(_PASSAGE_CHARS, PART_CHARS // max(1, len(files))) if not per_file else max(_PASSAGE_CHARS, room)
     if whole and not per_file:
-        share = sum(f.stat().st_size for f in files if f.exists()) or share  # no text is longer than all the files
+        share = sum(f.stat().st_size for f in files if f.exists()) or share
     index = get_document_index()
     docs: List[Dict[str, Any]] = []
     unreadable: List[tuple] = []
     for n, path in enumerate(files):
         report(n, len(files), "reading")
         if of_files and path.suffix.lower() != ".pdf" and (index is None or not indexable(path)):
-            # source, configuration: read as text, it is not a document for the index
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")
             except OSError as failure:
@@ -361,7 +354,6 @@ def analyse(folder: Any, *, recursive: bool = True, limit: Optional[int] = None,
                 "content": f"{len(docs)} of {len(files)} documents went into the index, but no model is loaded, "
                            "so nothing has been analysed yet."}
     if not summary.strip():
-        # Reading into the index is not analysing: this said "done" over an empty heading.
         return {"ok": False, "count": len(docs), "indexed": len(docs), "summarised": False,
                 "unreadable": [n for n, _ in unreadable], "error": "the model returned nothing",
                 "content": f"{len(docs)} of {len(files)} documents went into the index, but the model returned "
@@ -389,7 +381,7 @@ def analyse(folder: Any, *, recursive: bool = True, limit: Optional[int] = None,
         log.warning("folder summary not saved", exc_info=True)
         path = None
     if index is not None:
-        for d in docs:          # meaning search: embedded by the index's worker, which yields to chat
+        for d in docs:
             index.note(d["path"], user_id=user_id, source="folder analysis")
     return {"ok": True, "count": len(docs), "indexed": len(docs), "summarised": True,
             "unreadable": [n for n, _ in unreadable], "document_path": str(path or ""),

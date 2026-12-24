@@ -99,7 +99,6 @@ class SystemIndex:
     
     def scan_executables(self):
         """Scan all directories in $PATH for executables."""
-        # os.pathsep: ":" on Linux/macOS, ";" on Windows.
         paths = os.environ.get("PATH", "").split(os.pathsep)
         for p in paths:
             if not os.path.isdir(p):
@@ -160,7 +159,6 @@ class SystemIndex:
             "public": str(Path.home() / "Public"),
             "templates": str(Path.home() / "Templates"),
         }
-        # Overlay localized XDG paths on Linux so non-English folder names resolve under the canonical key.
         try:
             dirs.update(self._xdg_user_dirs())
         except Exception:
@@ -179,7 +177,6 @@ class SystemIndex:
         if not query:
             return None
         q = f"%{query}%"
-        # Try exact match first
         cur = self.conn.execute("""
             SELECT name, exec, desktop_id FROM desktop_apps
             WHERE name = ? OR desktop_id = ?
@@ -188,7 +185,6 @@ class SystemIndex:
         row = cur.fetchone()
         if row:
             return {"name": row[0], "cmd": row[1], "desktop_id": row[2]}
-        # Then fuzzy match
         cur = self.conn.execute("""
             SELECT name, exec, desktop_id FROM desktop_apps
             WHERE name LIKE ? OR desktop_id LIKE ?
@@ -197,7 +193,6 @@ class SystemIndex:
         row = cur.fetchone()
         if row:
             return {"name": row[0], "cmd": row[1], "desktop_id": row[2]}
-        # Fallback to executables
         cur = self.conn.execute("""
             SELECT name, path FROM executables WHERE name = ? LIMIT 1
         """, (query,))
@@ -217,14 +212,12 @@ class SystemIndex:
         if not query:
             return None
         q = f"%{query}%"
-        # Try exact match
         cur = self.conn.execute("""
             SELECT path FROM user_dirs WHERE name = ? LIMIT 1
         """, (query,))
         row = cur.fetchone()
         if row:
             return row[0]
-        # Then fuzzy
         cur = self.conn.execute("""
             SELECT path FROM user_dirs WHERE name LIKE ? LIMIT 1
         """, (q,))
@@ -240,7 +233,6 @@ class SystemIndex:
         self.scan_user_dirs()
         self.conn.commit()
 
-# Singleton and public API
 _index = None
 
 def get_index() -> SystemIndex:

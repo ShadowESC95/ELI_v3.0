@@ -33,7 +33,6 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
-# clearbuild and clearbuild-company are separate projects (a submodule and its sibling), not ELI code.
 SKIP_DIRS = {"venv", "build", "dist",
              "node_modules", "__pycache__", "experimental", "training",
              "clearbuild", "clearbuild-company"}
@@ -42,9 +41,6 @@ _spec = importlib.util.spec_from_file_location("eli_env_for_syntax", REPO / "scr
 eli_env = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(eli_env)
 
-# One subprocess per interpreter, parsing every file and reporting all failures at once -- a
-# per-file subprocess would take minutes on a tree this size. File names come on stdin: the
-# list is longer than a Windows command line.
 _PARSE = (
     "import ast, json, sys, warnings\n"
     "bad, warned, mods = [], [], {}\n"

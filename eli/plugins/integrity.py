@@ -40,8 +40,6 @@ def _publishers_path() -> Path:
     return Path(config_dir()) / "plugin_publishers.json"
 
 
-# Hashing
-
 def sha256_of(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -63,8 +61,6 @@ def verify_hash(data: bytes, expected: Optional[str]) -> Dict[str, Any]:
             "reason": "Matches the checksum in the listing."}
 
 
-# Publisher trust
-
 def _load_publishers() -> Dict[str, Dict[str, Any]]:
     p = _publishers_path()
     if not p.is_file():
@@ -85,7 +81,6 @@ def _save_publishers(pubs: Dict[str, Dict[str, Any]]) -> None:
          "publishers": pubs}, indent=2))
 
 
-# The marketplace's own signing identity; ELI_MARKETPLACE_PUBLISHER_KEY overrides it.
 OFFICIAL_PUBLISHER_ID = "eli-marketplace"
 OFFICIAL_PUBLISHER_KEY = "EDziNM24LH45Cn8OzuKS2SJQJp3QiT8B7DWXQX17hVY="
 
@@ -163,8 +158,6 @@ def untrust_publisher(publisher_id: str) -> Dict[str, Any]:
     return {"ok": True, "problems": []}
 
 
-# Signatures
-
 def signing_available() -> bool:
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey  # noqa: F401
@@ -229,7 +222,6 @@ def assess(data: bytes, listing: Dict[str, Any]) -> Dict[str, Any]:
 
     if not h.get("pinned"):
         warnings.append(h["reason"])
-    # A release signature vouches for the file only through the checksum it signs.
     release_covers_file = bool(r["ok"] and h.get("pinned"))
     signed = s["ok"] or release_covers_file
     if not signed:
@@ -240,8 +232,6 @@ def assess(data: bytes, listing: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "status": status, "hash": h, "signature": s, "release": r,
             "warnings": warnings}
 
-
-# Release statements: the signed record of what decides what runs, for one id and version.
 
 RELEASE_STATEMENT_VERSION = 1
 
@@ -303,8 +293,6 @@ def is_official(listing: Dict[str, Any], release: Optional[Dict[str, Any]] = Non
                 and listing.get("official"))
 
 
-# Trust states, as the operator sees them
-
 TRUST_OFFICIAL = "official"
 TRUST_REVIEWED = "reviewed"
 TRUST_SIGNED = "signed"
@@ -339,8 +327,6 @@ def trust_state(listing: Dict[str, Any], *, curated: bool,
         return TRUST_CHECKSUM
     return TRUST_UNVERIFIED
 
-
-# One id and version, one release
 
 def _releases_path() -> Path:
     from eli.core.paths import config_dir

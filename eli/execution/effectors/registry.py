@@ -59,9 +59,7 @@ _HANDLERS: Dict[str, Handler] = {}
 
 FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "whole", "searches", "effect", "takes", "needs")
 _SHOWN = (None, "always", "quick")
-# action -> {facet: value}; set once per facet (a second, different value is refused)
 _DECLARED: Dict[str, Dict[str, Any]] = {}
-# action -> (category, description, [phrases]), in the order declared: the catalogue
 CATALOGUE: "OrderedDict[str, tuple]" = OrderedDict()
 _VERSION = [0]
 
@@ -130,14 +128,14 @@ def _complete() -> None:
     """Every declaration made: the catalogue's and every effector's (both declare at import)."""
     if _COMPLETE[0]:
         return
-    _COMPLETE[0] = True       # first, for a declaration read while these import
+    _COMPLETE[0] = True
     try:
         import importlib
         importlib.import_module("eli.tools.registry.capabilities_doc")
         from eli.execution.effectors import load_all
         load_all()
     except BaseException:
-        _COMPLETE[0] = False  # not complete: the next reader meets the failure too, not half a registry
+        _COMPLETE[0] = False
         raise
 
 

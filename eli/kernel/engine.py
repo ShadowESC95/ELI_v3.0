@@ -160,7 +160,6 @@ from eli.kernel.stages._common import _mounted_model_authority_line  # noqa: F40
 from eli.kernel.stages._common import _phatic_rapport_style_rule  # noqa: F401
 
 
-# Response governance (coverage patch)
 try:
     from eli.cognition.output_governor import clean_gguf_artifacts as normalize_response, should_store_as_memory
     _HAS_GOVERNANCE = True
@@ -178,25 +177,18 @@ except ImportError:
     _get_inference_broker = None
 
 
-# ============================================================
-# PERSONA / NORMALIZATION
-# ============================================================
-
-
 _ELI_MAX_INPUT_LEN = int(__import__("os").environ.get("ELI_MAX_INPUT_LEN", "8192"))
 
-# Patterns that signal a prompt-injection attempt (common jailbreak/role-override prefixes). Matched
-# segments become [filtered], so the LLM gets the rest of the message with the payload neutralised.
 _ELI_INJECTION_PATTERNS = re.compile(
     r"(?i)"
-    r"(\[INST\]|\[/INST\])"                              # llama2 role tokens
-    r"|(<\|im_start\|>\s*system)"                         # chatml system header
-    r"|(<<SYS>>|<</SYS>>)"                                # llama2 sys block
-    r"|(###\s*(?:system|instruction|context)\s*:)"        # common injection prefix
-    r"|(SYSTEM\s*:\s*(?=ignore|override|disregard))"      # explicit override
-    r"|((?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above)\s+instructions)" # classic injection
-    r"|(you\s+are\s+now\s+(?:a\s+)?(?:dan|jailbreak|unrestricted|free))"  # persona override
-    r"|(\bOVERRIDE\b\s*:\s*)"                             # OVERRIDE: prefix
+    r"(\[INST\]|\[/INST\])"
+    r"|(<\|im_start\|>\s*system)"
+    r"|(<<SYS>>|<</SYS>>)"
+    r"|(###\s*(?:system|instruction|context)\s*:)"
+    r"|(SYSTEM\s*:\s*(?=ignore|override|disregard))"
+    r"|((?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above)\s+instructions)"
+    r"|(you\s+are\s+now\s+(?:a\s+)?(?:dan|jailbreak|unrestricted|free))"
+    r"|(\bOVERRIDE\b\s*:\s*)"
     r"|(\bACT\s+AS\b\s+(?:if\s+you\s+(?:are|were)\s+)?(?:a\s+)?(?:human|person|unrestricted))"
 )
 
@@ -214,11 +206,8 @@ def _eli_sanitize_user_input(text: str) -> str:
     """
     if not text:
         return text or ""
-    # Strip null bytes and non-printable control chars (keep \n \t \r)
     cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
-    # Neutralise injection patterns
     cleaned = _ELI_INJECTION_PATTERNS.sub("[filtered]", cleaned)
-    # Enforce length limit
     if len(cleaned) > _ELI_MAX_INPUT_LEN:
         cleaned = cleaned[:_ELI_MAX_INPUT_LEN] + " [truncated]"
     return cleaned
@@ -242,7 +231,6 @@ def _eli_summarize_tool_result(action: str, result: dict) -> str:
     content = str(result.get("content") or result.get("response") or "").strip()
     if not content:
         return ""
-    # Keep it concise — WorkingMemory is a session-scope hint, not an archive
     summary = f"{action}: {content}"
     return summary[:120]
 
@@ -264,13 +252,6 @@ def _looks_like_prompt_scaffold(text: str) -> bool:
     return False
 
 
-# ============================================================
-# ENGINE
-# ============================================================
-
-# Genuinely hard analytical/problem-solving requests deserve multi-pass reasoning on the first turn,
-# not a shallow quick answer that only deepens after a long exchange. These detect that and bump the
-# mode at once. Conservative: simple, status and command queries never match.
 _COMPLEXITY_DEEP_RE = re.compile(
     r"\b(?:design|architect|derive|prove|optimi[sz]e|formulate|"
     r"trade[- ]?offs?|pros\s+and\s+cons|compare\s+and\s+contrast|"
@@ -316,9 +297,6 @@ def _correction_embeds_memory_question(text: str) -> bool:
         low,
     ):
         return True
-    # A question about an earlier reply than the last one, or about when something was said: the
-    # shortcut sees only the last exchange ("that is not true. in your long response above, what
-    # day is that from?" got "I don't recall that conversation").
     from eli.cognition.correction_patterns import refers_to_earlier_reply
     return bool(re.search(r"\btimestamps?\b|\bwhat (?:day|date|time)\b|\bwhen (?:was|is|did)\b", low)
                 or (refers_to_earlier_reply(low) and re.search(r"\?|\b(?:what|when|which|where|who|how)\b", low)))
@@ -332,26 +310,20 @@ def _eli_is_fragment_output(text) -> bool:
     a normal multi-word sentence; a leading-symbol stub under ~12 chars does not.
     """
     t = str(text or "").strip()
-    # A bare value is an answer: a time ("20:36" from GET_TIME was replaced by "my reply came out
-    # garbled"), a date, a count, a percentage.
     if re.fullmatch(r"[-+]?\d[\d.,:/ -]*%?", t):
         return False
     if len(t) < 3:
         return True
-    if not re.search(r"[A-Za-z]", t):            # only symbols
+    if not re.search(r"[A-Za-z]", t):
         return True
     words = re.findall(r"[A-Za-z]{2,}", t)
-    if not words:                                # e.g. '-G' (no 2+ letter run)
+    if not words:
         return True
-    # Short and opens on a stray symbol/dash → a stub like '-Auto', '-Auto/G 5/'.
     if len(t) < 12 and not t[0].isalnum():
         return True
     return False
 
 
-# Unfilled template the model sometimes emits instead of an answer ("[list up to 3 habits from
-# memory or analysis]", "[insert name]", "[your X here]", "[e.g. ...]", "[TODO]"). Treat it like a
-# fragment: fall back to grounded content or an honest reply.
 _ELI_PLACEHOLDER_RX = re.compile(
     r"[\[\<]\s*(?:"
     r"list(?:\s+up\s+to)?\s*\d*\b|insert\b|fill(?:\s+in)?\b|describe\b|specify\b|"
@@ -361,9 +333,6 @@ _ELI_PLACEHOLDER_RX = re.compile(
     re.IGNORECASE,
 )
 
-# Generic single-token fills the model left unreplaced — "<URL 1>", "[date]", "<link>",
-# "[headline 2]". Anchored to a known placeholder token (+ optional number) so it never
-# matches real bracketed citations like "[BBC News — 13:54]" or "[arXiv — 14:00]".
 _ELI_PLACEHOLDER_TOKEN_RX = re.compile(
     r"[\[\<]\s*(?:url|link|date|time|name|title|author|source|topic|headline|story|"
     r"item|value|number|placeholder|xx+)\s*\d*\s*[\]\>]",
@@ -381,9 +350,6 @@ def _eli_is_placeholder_output(text) -> bool:
     return bool(_ELI_PLACEHOLDER_RX.search(t) or _ELI_PLACEHOLDER_TOKEN_RX.search(t))
 
 
-# Contextual detail/challenge turns after a grounded action stay attached to it. Otherwise "what are
-# the exact lines?", "can you fix it?" or "are you lying?" fell to generic CHAT and the model
-# fabricated details.
 _ELI_PHASE19_GROUNDED_FOLLOWUP_ACTIONS = {
     "RUNTIME_AUDIT",
     "IMPORT_AUDIT",
@@ -402,11 +368,6 @@ _ELI_PHASE19_GROUNDED_FOLLOWUP_ACTIONS = {
     "PERSONAL_MEMORY_DEEP_EXPLAIN",
     "ROUTING_FAULT_EXPLAIN",
     "NAME_SOURCE_AUDIT",
-    # These synthesise from live evidence the same way RUNTIME_AUDIT/RUNTIME_STATUS do (same
-    # `_publish_last_response_meta(grounded=True, evidence_used=True)` call site), but were left
-    # out of this set — a challenge like "and you think the maths checks out??" after GPU_STATUS
-    # correctly explained requested-vs-effective layers fell through to plain CHAT instead of
-    # re-running the grounded action, and the model confabulated a different, wrong number.
     "GPU_STATUS",
     "CPU_USAGE",
     "RAM_USAGE",
@@ -433,8 +394,6 @@ _ELI_PHASE19_GROUNDED_FOLLOWUP_ACTIONS = {
     "STT_DIAGNOSTICS",
 }
 
-# A part of a multi-question message counts as a question when it opens like one
-# (after filler such as "ok", "and", "eli,").
 _MQS_QUESTION_START = re.compile(
     r"(?i)^(?:(?:hey|ok|okay|so|also|and|eli|pal|mate)[,\s]+)*"
     r"(?:what|what's|whats|who|who's|whose|whom|when|where|why|how|which|"
@@ -454,11 +413,6 @@ _ELI_PHASE19_DETAIL_FOLLOWUP_RX = re.compile(
     r"\b(?:line|lines|file|files|path|paths|issue|issues|duplicate|duplicates|finding|findings|report|result|results|fix|repair|remove|delete)\b"
     r"|\b(?:issue|issues|duplicate|duplicates|finding|findings)\b.{0,100}"
     r"\b(?:where|line|lines|file|files|fix|repair|remove|delete)\b"
-    # "you didn't really analyse my answers though, more of just a summary" — a live
-    # incident: this fell through to plain CHAT (neither regex matched it, and SUMMARIZE_FILE
-    # wasn't even in the rebind action set), and the follow-up got an elaborate, entirely
-    # fabricated re-"analysis" instead of the same file being re-read with the complaint as
-    # the refined instruction.
     r"|\byou\s+did\s?n'?t\s+(?:really|actually)?\s*\w+"
     r"|\bthat'?s\s+not\s+(?:what\s+i\s+(?:asked|wanted)|really\s+\w+)"
     r"|\bmore\s+of\s+(?:a|an)?\s*\w+\s+than\b"
@@ -469,9 +423,6 @@ _ELI_PHASE19_DETAIL_FOLLOWUP_RX = re.compile(
 _ELI_PHASE19_CHALLENGE_FOLLOWUP_RX = re.compile(
     r"\b(?:"
     r"are\s+you\s+(?:lying|lieing)\s+to\s+me"
-    # "you are lying to me" / "you're lying" — the word-order-swapped version of the pattern
-    # above. A live incident used exactly this phrasing ("you ae lyinto me") and it fell
-    # through unmatched; typos aside, the correct-word-order phrasing itself wasn't covered.
     r"|you\s*(?:'?re|\s+are)\s+(?:lying|lieing)(?:\s+to\s+me)?"
     r"|you\s+(?:lied|made\s+that\s+up|invented\s+that|fabricated\s+that)"
     r"|(?:making|make)\s+(?:shit|stuff|things?)\s+up"
@@ -482,10 +433,6 @@ _ELI_PHASE19_CHALLENGE_FOLLOWUP_RX = re.compile(
     r"|check\s+that\s+again"
     r"|double[-\s]?check\s+that"
     r"|look\s+again"
-    # Skeptical challenges to a number/claim ELI just gave — without one of these, "and you
-    # think the maths checks out??" fell through to plain CHAT instead of re-running the
-    # grounded action, and the model confabulated a completely different wrong answer rather
-    # than re-deriving from the real evidence it had just correctly reported.
     r"|you\s+(?:really\s+)?think\s+(?:that|this|the)\b[^.?!]{0,60}\b(?:checks?\s+out|"
     r"(?:is\s+)?(?:right|correct|true|makes?\s+sense|adds?\s+up)\b)"
     r"|are\s+you\s+sure(?:\s+about\s+that)?\b"
@@ -530,7 +477,6 @@ def _eli_phase19_rebind_grounded_followup(engine, user_input: str, intent: Dict[
     if not low:
         return current
 
-    # Self-repair requests must reach SELF_PATCH — not rebound to the prior audit dump.
     if re.search(
         r"\b(?:self[- ]?fix|fix\s+yourself|fix\s+your\s+code|"
         r"fix\s+(?:those|the|these)\s+(?:errors?|issues?|bugs?))\b",
@@ -543,8 +489,6 @@ def _eli_phase19_rebind_grounded_followup(engine, user_input: str, intent: Dict[
     if not contextual_detail and not challenge:
         return current
 
-    # Depth follow-ups after identity answers belong in CHAT (persona + self-facts),
-    # not a repeated SELF_REPORT one-liner or a reasoning-modes dump.
     try:
         from eli.execution.routing.command_parser import is_identity_depth_followup as _id_depth
         if _id_depth(raw) and prior_action in {"SELF_REPORT", "USER_IDENTITY_SUMMARY"}:
@@ -583,7 +527,6 @@ def _eli_phase19_rebind_grounded_followup(engine, user_input: str, intent: Dict[
         "allow_chat_without_evidence": False,
         "task_family": _eli_phase19_followup_task_family(prior_action),
     })
-    # Persist the rebound metadata into the routed intent packet.
     current["meta"] = meta
     current["action"] = prior_action
     current["args"] = {
@@ -592,11 +535,6 @@ def _eli_phase19_rebind_grounded_followup(engine, user_input: str, intent: Dict[
         "followup_to_request_id": str(prior.get("request_id") or ""),
         "followup_kind": "challenge" if challenge else "detail",
     }
-    # File-evidence actions (SUMMARIZE_FILE etc.) need the ORIGINAL path/file to mean
-    # anything — "question" alone re-invokes the action with nothing to read, which the
-    # executor already refuses honestly ("Specify file to summarize"), but the point of the
-    # rebind is to re-examine the SAME file with the complaint as a refined instruction, not
-    # just avoid a lie. Recover it from what the prior turn actually recorded.
     try:
         from eli.contracts.grounded_control import FILE_EVIDENCE_ACTIONS as _rebind_file_actions
         if prior_action in _rebind_file_actions:
@@ -650,14 +588,10 @@ def _classify_query(text: str, action: str) -> str:
     if action.upper() in _grounded_actions:
         return "GROUNDED"
 
-    # CORRECTION: user is correcting the previous answer; answer the corrected request only.
-    # (correction_patterns is the one reader of these words: no copy of them is kept here)
     from eli.cognition.correction_patterns import is_correction_query as _is_corr_q
     if _is_corr_q(low):
         return "CORRECTION"
 
-    # PHATIC: greetings, check-ins, and short acknowledgements
-    # _is_brief_phatic_prompt now handles up to 16 words
     if _is_brief_phatic_prompt(low):
         return "PHATIC"
     _phatic_words = {
@@ -670,7 +604,6 @@ def _classify_query(text: str, action: str) -> str:
     if n <= 5 and any(low == p or low.startswith(p) for p in _phatic_words):
         return "PHATIC"
 
-    # PERSONAL: questions about stored facts/identity
     _personal = (
         "what do you know about me", "what do you remember",
         "what have i told you", "do you remember",
@@ -680,7 +613,6 @@ def _classify_query(text: str, action: str) -> str:
     if any(t in low for t in _personal):
         return "PERSONAL"
 
-    # FACTUAL: pure knowledge, no self-reference
     _factual_starts = (
         "what is ", "what are ", "explain ", "define ",
         "how does ", "how do ", "describe ", "difference between ",
@@ -699,18 +631,6 @@ def _classify_query(text: str, action: str) -> str:
     return "GENERAL"
 
 
-# Rapport helpers. These don't hand back canned replies — all I'm doing here is working
-# out whether a prompt is just casual/rapport chat, so the normal pipeline can answer it
-# in persona instead of dragging it through HyDE/memory/status for no reason.
-
-# Middleware helpers the inline sections inside process() lean on. I keep them up here at
-# module level on purpose so process() never has to do `"name" in globals()` checks.
-
-# -- RUNTIME_STATUS non-Quick full-pipeline (V18+V19 merged) -----------
-
-# Grounding score for the deterministic runtime-status responders. The answer is live telemetry
-# (model/ctx/gpu from the snapshot), grounded by construction, but these paths bypass the AgentBus
-# computation, so they declare it: high, not 1.0 (light synthesis).
 _RUNTIME_STATUS_GROUNDING = 0.95
 
 
@@ -882,7 +802,7 @@ def _mw_rs_synthesize(question, mode, evidence) -> dict:
         "constitutional_ai": "Draft, privately critique for accuracy and contract compliance, revise, and output only the final answer.",
     }.get(str(mode), "Use the normal non-Quick synthesis path. Output only the final answer.")
 
-    from eli.gui.branding import APP_NAME   # the product name everywhere it is shown
+    from eli.gui.branding import APP_NAME
     system = (
         f"You are ELI, the local assistant inside the {APP_NAME} project. "
         "You are answering from live runtime telemetry evidence. "
@@ -947,9 +867,6 @@ def _mw_rs_synthesize(question, mode, evidence) -> dict:
         "source": "runtime_status_nonquick_full_pipeline_synthesized_v1",
         "evidence_source": "runtime_status_live_runtime_telemetry",
         "grounded": True, "evidence_used": True,
-        # Grounded by construction (live runtime telemetry), but this deterministic path bypasses
-        # the AgentBus grounding computation, so declare the score or callers read grounding=None
-        # for a fully grounded answer.
         "grounding": _RUNTIME_STATUS_GROUNDING,
         "report": {
             "requested_mode": mode,
@@ -966,12 +883,9 @@ def _mw_rs_quick_direct(question, mode) -> dict:
     try:
         from eli.contracts.runtime_status import quick_result as _quick_result
         _qr = dict(_quick_result(mode=mode))
-        # Declare grounding (live telemetry = grounded by construction) so callers
-        # don't read grounding=None for this evidence-backed answer.
         _qr.setdefault("grounding", _RUNTIME_STATUS_GROUNDING)
         return _qr
     except Exception as e:
-        # Fall back to the same executor evidence used by Non-Quick, returned raw.
         ev = _mw_rs_call_runtime_status(question)
         ev = dict(ev)
         ev.setdefault("source", "runtime_status_quick_direct_fallback")
@@ -984,8 +898,6 @@ def _mw_rs_quick_direct(question, mode) -> dict:
         }
         return ev
 
-
-# -- What the memory has been processing, and how many memories (the report shortcuts in process()) --
 
 def _eli_recent_mem_v3_execute(user_input):
     from eli.execution.executor_enhanced import execute as _eli_execute
@@ -1077,7 +989,6 @@ def _eli_mc_payload_v5(question, mode):
 
 
 
-# --- Phase 13c: shared helper to reuse AgentBus action results -------------
 def _eli_phase13c_bus_action_result(bus_result, action):
     """Return the already-executed system/plugin result for action, if present.
 
@@ -1088,10 +999,6 @@ def _eli_phase13c_bus_action_result(bus_result, action):
     if not action_u or bus_result is None:
         return None
 
-    # Collect every result this turn produced for the action (the bus's action_result and each
-    # system/plugin agent_result) and prefer a successful one with content. action_result used to be
-    # returned first even at ok=False, orphaning a system agent's ok result (NEWS_FETCH) and
-    # triggering a pointless replan.
     candidates: list[dict] = []
     try:
         ar = getattr(bus_result, "action_result", None)
@@ -1114,19 +1021,13 @@ def _eli_phase13c_bus_action_result(bus_result, action):
 
     if not candidates:
         return None
-    for c in candidates:                       # 1st choice: ok + real content
+    for c in candidates:
         if c.get("ok") and str(c.get("content") or c.get("response") or "").strip():
             return c
-    for c in candidates:                       # 2nd: any ok result
+    for c in candidates:
         if c.get("ok"):
             return c
-    return candidates[0]                        # else: the failure (authoritative)
-
-
-# Failed-executor guard helpers: shared detection/surface logic, now plain module-level functions
-# called directly (previously spread across monkey-patches).
-
-# ── End failed-executor guard helpers ─────────────────────────────────────────
+    return candidates[0]
 
 
 
@@ -1157,10 +1058,8 @@ def _clarifier_is_usable(generated: str, *, user_input: str, context: str) -> bo
     norm = _clarifier_norm(text)
     if not norm:
         return False
-    # A restatement of the very thing that could not be answered clarifies nothing.
     if norm == _clarifier_norm(user_input):
         return False
-    # Lifted straight out of the conversation/evidence it was given.
     if norm in _clarifier_norm(context):
         return False
     return True
@@ -1225,12 +1124,6 @@ def _said_about_the_user(text: str) -> bool:
     return you > me
 
 
-# The bus fast path took a bus answer at an aggregate of 0.7 or more. A line, not a measure: under it
-# the settled replies decide (epistemics.gate_open on the `aggregated` figure every reply's assessment
-# carries): shown that bus answers under it do as well, it opens; shown worse, it holds; neither shown,
-# a Thompson draw over the two records opens it as often as the uncertainty deserves, so the fast
-# path's worth under the line is learned instead of never tried. A part held off by a lesson
-# (eli/runtime/lessons.py, lever "hold") is held whatever its figure.
 _FAST_PATH_LINE = 0.7
 _FAST_PATH_UNIT = "bus_fast"
 
@@ -1246,7 +1139,6 @@ def _fast_path_stands(aggregated: float) -> bool:
         return True
     try:
         from eli.cognition.epistemics import ANSWER, gate_open
-        # judged by the replies that took the fast path, not the ones it had already turned away
         opened, how = gate_open(ANSWER, "aggregated", _FAST_PATH_LINE, class_="grounded", where={"bus_fast": True})
     except (OSError, ValueError, ImportError) as failure:
         log.debug("fast-path evidence unavailable: %s", failure)
@@ -1262,7 +1154,7 @@ def _result_shown_as_is(action: Any, reasoning_mode: Any, result: Any) -> bool:
     asked about it (explain_in_words) is worded by the model, not shown as it is."""
     try:
         return _shown_as_is(action, reasoning_mode, result)
-    except TypeError:                     # a fast_actions that does not take the result yet
+    except TypeError:
         return _shown_as_is(action, reasoning_mode)
 
 
@@ -1340,12 +1232,8 @@ def _settle_pending(memory: Any, user_id: str, pending: Dict[str, Any], user_inp
             log.debug("recall outcome not settled", exc_info=True)
     if request_id and how:
         epistemics.settle(request_id, endorsed, how=how)
-        # The memories shown to that reply (kind recall, eli/cognition/orchestrator.py) and their
-        # thoughts go with it: used, or corrected.
         epistemics.settle_open(epistemics.RECALL, f"recall:{request_id}:", endorsed, how=how)
         thoughts.settle_prefix(f"recall:{request_id}:", "right" if endorsed else "wrong", how=how)
-        # A correction is a surprise: what the reply was about matters more for it
-        # (eli/memory/salience.py), by the chance that was given for the reply.
         if corrected and not counted_before:
             try:
                 from eli.cognition.scoring import tokenize as _tok
@@ -1354,33 +1242,20 @@ def _settle_pending(memory: Any, user_id: str, pending: Dict[str, Any], user_inp
                               why=f"you corrected the reply to: {asked[:80]}", user_id=user_id)
             except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
                 log.debug("correction surprise not noted", exc_info=True)
-    # The route the last sentence was read as (kind route, _assess_route): a dispute settles it wrong
-    # and an acceptance right; anything else leaves it open, since moving on to a new request says
-    # nothing of how the last one was read (a misroute is often just let go).
     if route and how:
         try:
             epistemics.settle(f"route:{route[0]}", endorsed, how=how, kind=epistemics.ROUTE)
             thoughts.settle(f"route:{route[0]}", "right" if endorsed else "wrong", how=how)
         except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
             log.debug("route not settled", exc_info=True)
-    # What an action's failure became (its thought, eli/execution/executor_enhanced, kept under the turn's
-    # id, the route's): the advice ELI gave was taken up or disputed by the next message.
     turn_id = (route[0] if route else "") or request_id
     if turn_id and how:
         thoughts.settle_prefix(f"action:{turn_id}:", "done" if endorsed else "wrong", how=how)
-        # what surprised ELI in that turn (eli/memory/salience.note_surprise), settled with the reply
         thoughts.settle_prefix(surprise_ref(turn_id), "right" if endorsed else "wrong", how=how)
-    # A later reading that finds no correction where the first found one: what that first reading
-    # noted as a surprise in this turn was none.
     here = str(_request_context.request_id_var.get() or "")
     if here and revising is not None and str(revising) == DISPUTES and not corrected:
         for kind in ("answer", "claim"):
             thoughts.settle_prefix(surprise_ref(here, kind), "undone", how=how or "read again as no correction")
-    # The claims about the user the last reply rested on: an acceptance settles them all right; a
-    # dispute settles wrong the ones it speaks of (its words share the claim's), and leaves the rest
-    # open, since a reply corrected on one point was not wrong on every claim it used. A corrected
-    # claim counts against the memory it was read from (its memory_id), once: a later reading that
-    # corrects it again does not count that memory or note its surprise a second time.
     if claims:
         from eli.cognition.correction_patterns import denies
         from eli.cognition.scoring import tokenize
@@ -1404,8 +1279,6 @@ def _settle_pending(memory: Any, user_id: str, pending: Dict[str, Any], user_inp
                 thoughts.settle(rid, "wrong", how=how or "correction")
                 if revising is not None and (str(revising) == DISPUTES or denied):
                     continue
-                # the claim itself stands contested by the user's word, and the memory it was read
-                # from carried the value the user says is wrong
                 if claim.get("id") and memory is not None:
                     try:
                         memory.contradict_claim(claim["id"], by="user_said")
@@ -1416,7 +1289,6 @@ def _settle_pending(memory: Any, user_id: str, pending: Dict[str, Any], user_inp
                         memory.record_recall_outcome([claim["memory_id"]], helped=False)
                     except Exception:
                         log.debug("claim source not counted against", exc_info=True)
-                # a claim the user corrected is a surprise about what it was about
                 try:
                     from eli.memory.salience import note_surprise
                     note_surprise("claim", float(claim.get("p") or 0.5), subjects=[str(claim.get("value") or "")],
@@ -1457,9 +1329,6 @@ def install_shutdown_signals(engine) -> None:
             qt = sys.modules.get("PySide6.QtWidgets")
             app = qt.QApplication.instance() if qt is not None else None
             if signum == signal.SIGINT and app is not None:
-                # A window is open: its event loop is ended and ELI exits after it, as when the window is
-                # closed. Python's own handler raised KeyboardInterrupt inside whichever Qt callback was
-                # running, which Qt printed as that callback's error. A second Ctrl+C ends the process.
                 signal.signal(signum, signal.SIG_DFL)
                 app.quit()
             elif callable(prev):
@@ -1471,11 +1340,6 @@ def install_shutdown_signals(engine) -> None:
         signal.signal(sig, _handler)
 
 class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, ReasoningModesMixin, RetrievalMixin, MemoryCommitMixin):
-    # What the last reply of this conversation is waiting on: its request id and chance of being
-    # right, the user's words it answered, the claims it rested on, the route its message was read
-    # as, and the memories it was shown. As plain attributes on the one engine, whichever turn came
-    # next (another session, the VR body, another API member) settled them, and a correction from
-    # one user filed the other's question as its surprise.
     _pending_assessment = _conversation_figure("pending_assessment", "request id of the reply awaiting its outcome")
     _pending_assessment_p = _conversation_figure("pending_assessment_p", "that reply's chance of being right")
     _pending_user_input = _conversation_figure("pending_user_input", "the message that reply answered")
@@ -1490,9 +1354,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         auto_init_gguf: bool = True,
         enforce_hardware_authority: bool = True,
     ):
-        # Network failsafe: install the process-wide socket guard before any subsystem (scheduler,
-        # daemons, plugins) can reach out. While Net is off, outbound non-loopback connections fail
-        # closed, even from code that forgot the gate. Follows the live toggle. Idempotent.
         try:
             from eli.core.netguard import install_socket_guard
             if install_socket_guard():
@@ -1510,24 +1371,18 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         self._gguf_load_error = None
         self._request_counter = 0
         self._last_trace: Dict[str, Any] = {}
-        self._last_request_meta: Dict[str, Any] = {}  # populated after each response
+        self._last_request_meta: Dict[str, Any] = {}
         self._gguf_lock = threading.RLock()
-        # Lets a fresh failure cluster or user challenge pull reflection forward
-        # instead of always waiting out the full 24h window — see _start_reflection_loop.
         self._reflection_wake = threading.Event()
         self.user_id = self._get_user_id()
-        # ── Working memory and engagement: one of each per user and conversation ──
-        # Made on first use by _working_memory / _engagement, the working memory restored from
-        # that user's own pins (cross-session continuity).
         self._conversation_lock = threading.Lock()
         self._settle_lock = threading.Lock()
         self._conversation_state_on = True
-        self._wm_turn_counter = 0  # track turns for periodic WM persistence
+        self._wm_turn_counter = 0
         try:
-            _ = self._working_memory  # the desktop conversation's, restored at boot as before
+            _ = self._working_memory
         except Exception as _wm_err:
             log.debug(f"[COGNITIVE] WorkingMemory init failed (non-fatal): {_wm_err}")
-        # Boot self-awareness subsystem
         self._awareness = None
         try:
             from eli.runtime.awareness_boot import boot_awareness
@@ -1538,9 +1393,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         self._shutdown_called = False
         self._orchestrator_active = False
 
-        # Hardware-profile authority: the profiler is the source of truth. If settings.json drifted
-        # above what recommend() would give on this machine, re-apply it before _init_gguf so the model
-        # loads with sane parameters. Skipped in test mode (nvidia-smi latency).
         self._hardware_authority_banner: Optional[str] = None
         self._hardware_authority_warnings: List[str] = []
         if not self._test_mode and bool(enforce_hardware_authority):
@@ -1558,11 +1410,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         elif not self._test_mode:
             log.debug("[COGNITIVE] hardware authority enforcement deferred")
 
-        # Always initialise GGUF runtime attributes so verify_persona_lock()
-        # and other callers never hit AttributeError regardless of whether
-        # _init_gguf() is invoked.  _init_gguf() overwrites these when it runs.
         self._model_path = "unknown"
-        self._ctx = 0           # unknown until a model loads; read through _runtime_n_ctx()
+        self._ctx = 0
         self._gpu_layers = 0
 
         if bool(auto_init_gguf):
@@ -1576,21 +1425,16 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             self._start_habit_loop()
             self._start_habit_scheduler()
             self._start_self_improvement_loop()
-            # Re-arm any persisted scheduled/overnight tasks (durable across
-            # restarts); missed-while-off tasks run as catch-up shortly after boot.
             try:
                 from eli.runtime.scheduled_tasks import restore_scheduled_tasks
                 restore_scheduled_tasks()
             except Exception as _rst_err:
                 log.debug(f"[COGNITIVE] scheduled-task restore skipped: {_rst_err}")
-            # Profile rows that are ELI's own troubleshooting, stored as facts about the user by
-            # earlier versions, are taken out before anything is built from them.
             try:
                 from eli.runtime.profile_extractor import purge_software_talk
                 purge_software_talk()
             except Exception as _purge_err:
                 log.debug(f"[COGNITIVE] profile purge skipped: {_purge_err}")
-            # Reminders and calendar events: deliver what came due while ELI was shut, re-arm the rest.
             try:
                 from eli.runtime import agenda as _agenda_boot
                 _agenda_boot.restore()
@@ -1602,7 +1446,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         else:
             self.proactive_daemon = None
 
-        # Register all available plugins with the capability registry
         try:
             from eli.plugins.base.base import register_all_plugins
             register_all_plugins()
@@ -1610,7 +1453,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception as _plug_err:
             log.debug(f"[COGNITIVE] Plugin registration failed (non-fatal): {_plug_err}")
 
-        # Rotate stale conversation logs at startup (compress old JSONL files)
         try:
             from eli.perception.log_rotation import convlog_rotate_old
             _rot = convlog_rotate_old()
@@ -1619,7 +1461,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             logging.getLogger(__name__).debug("suppressed exception", exc_info=True)
 
-        # ── Register shutdown hooks for non-GUI / CLI sessions ─────────────
         if not _eli_test_mode():
             import atexit as _atexit
             _atexit.register(self.shutdown)
@@ -1627,7 +1468,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 install_shutdown_signals(self)
             except Exception as _sig_err:
                 log.debug(f"[COGNITIVE] Signal handler registration failed (non-fatal): {_sig_err}")
-        # Auto-update capability manifest on startup
         try:
             from eli.tools.registry.capability_updater import update_capability_manifest
             _cap_result = update_capability_manifest()
@@ -1648,7 +1488,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
     def _get_user_id(self) -> str:
         from eli.core.paths import adopt_legacy_file
-        # v3's own id file; one kept in the generic ~/.eli_user_id by earlier versions is brought over once
         user_id_file = adopt_legacy_file(get_paths().config_dir / "user_id", "~/.eli_user_id")
         user_id_file.parent.mkdir(parents=True, exist_ok=True)
         import uuid
@@ -1686,9 +1525,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             requested = 512
         try:
             from eli.runtime.runtime_policy import budget as _eli_budget
-            # The ceiling is the window, not a third of it. The policy hook can still tune the
-            # budget down for a mode or machine, but must not refuse the user's own max_tokens
-            # because of a fraction chosen before the prompt was known.
             requested = _eli_budget("max_tokens", max(512, requested),
                                     floor=max(512, requested),
                                     ceiling=max(2048, int(n_ctx)))
@@ -1705,16 +1541,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             gpu_layers = int(getattr(self, "_gpu_layers", 0) or 0)
 
-        cpu_only = gpu_layers == 0                 # -1 is every layer
+        cpu_only = gpu_layers == 0
 
         if requested <= 0:
-            # -1 = unlimited: pass through — GGUF backend resolves against remaining ctx window
             safe_max = -1
         else:
-            # Honour the number, bounded only by what the window has left. The old min(4096, n_ctx // 3)
-            # guessed at prompt size before the prompt existed, and the absolute 4096 meant a 128k model could
-            # never answer past 4k. max_tokens is a ceiling, so short replies stay short. The real limit is
-            # enforced per call in gguf_inference._fit_generation_budget.
             safe_max = max(128, int(requested))
 
         return {
@@ -1724,8 +1555,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "cpu_only": bool(cpu_only),
         }
 
-    # At most a quarter of the window for who ELI is and what the turn brought with it; the rest
-    # belongs to what the user said, what was retrieved and the reply.
     _PERSONA_SHARE_OF_CTX = 0.25
     _PERSONA_MIN_CHARS = 2048
 
@@ -1776,10 +1605,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
     def _compact_persona(self) -> str:
         persona = _load_persona_text().strip()
-        # Carry the full persona voice into compact/quick mode. The old 3800-char cap dropped the
-        # personality-ownership / EliWorld / banned-disclaimer sections and flattened the voice.
-        # Trimmed only past its share of the window that loaded (a fixed 12000 characters was a
-        # third of an 8k window and a sliver of a 128k one).
         window = self._window_chars()
         limit = max(self._PERSONA_MIN_CHARS, int(window * self._PERSONA_SHARE_OF_CTX)) if window else 0
         if limit and len(persona) > limit:
@@ -1822,15 +1647,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
     def _use_compact_system(self, user_input: str, memory_context: str,
                             reasoning_mode: Optional[str] = None) -> bool:
         mode = str(reasoning_mode or "quick").strip().lower() or "quick"
-        # the user's own message, not the prompt with the recent conversation in front of it
         from eli.kernel.stages.prompt_assembly import _users_own_words
         user_input = _users_own_words(user_input)
         words = len((user_input or "").split())
         ctx_len = len(memory_context or "")
 
-        # Force compact when the full persona, the memory and room for the reply do not fit the
-        # window that loaded: truncation cuts the front of the persona, where the anti-template
-        # rules live. Measured, not a window size (8192/12288 were fixed thresholds).
         try:
             from eli.cognition.context_budget import chars_per_token, output_reserve_tokens
             ctx_window = int(self._runtime_n_ctx())
@@ -1847,9 +1668,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if mode in {"tree_of_thoughts", "constitutional_ai",
             "self_consistency", "chain_of_thought"}:
             return words <= 14 and ctx_len <= 1200
-        # Quick mode stays compact for any normal message so the user's words dominate. The full
-        # persona buries the question on a small-ctx model and it parrots recent turns. Explicit depth
-        # requests and long paste-ins (>120 words) still get the full persona.
         _low = (user_input or "").lower()
         _wants_depth = any(x in _low for x in (
             "in depth", "in-depth", "elaborate", "thorough", "comprehensive",
@@ -1895,8 +1713,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         """
         mode = str(reasoning_mode or "quick").strip().lower() or "quick"
         settings = {}
-        # Alias map so legacy settings.json keys (e.g. "cot") still resolve
-        # to the canonical mode key used everywhere else in the engine.
         _PRESET_ALIASES = {
             "chain_of_thought": ["chain_of_thought", "cot", "chain"],
             "self_consistency":  ["self_consistency", "self-c", "self-consistency"],
@@ -1907,7 +1723,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             settings = runtime_settings.load_settings() or {}
             presets = settings.get("mode_presets") or {}
             preset = presets.get(mode)
-            # Try alias keys if canonical key not found
             if not preset and mode in _PRESET_ALIASES:
                 for _alias in _PRESET_ALIASES[mode]:
                     preset = presets.get(_alias)
@@ -1917,8 +1732,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             preset = None
 
         if not preset:
-            # Generic safe-default profile when no preset has been
-            # written yet (pre-first-run, or settings.json corrupted).
             _default_max = {
                 "chain_of_thought": 4096,
                 "self_consistency": 3072,
@@ -1933,7 +1746,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 "top_p": 0.9,
             }
 
-        # Some shared defaults the engine relies on.
         profile = {
             "mode": mode,
             "passes": int(preset.get("passes", 1)),
@@ -1944,9 +1756,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "clarify": True,
             "critique": mode in {"self_consistency", "tree_of_thoughts", "constitutional_ai"},
         }
-        # Carry through algorithm-specific extras for the helpers in
-        # _run_chain_of_thought / _run_tree_of_thoughts /
-        # _run_constitutional_ai / _run_self_consistency.
         for key in (
             "samples", "branches", "stages",
             "max_tokens_propose", "max_tokens_develop",
@@ -1974,17 +1783,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
     def _next_trace(self, user_input: str,
                     intent: Dict[str, Any], reasoning_mode: Optional[str]) -> Dict[str, Any]:
-        # _request_counter stays — WorkingMemory.absorb_memory_hits() uses it as a plain
-        # turn ordinal (current_turn=), unrelated to request_id's uniqueness requirement.
         if not hasattr(self, "_request_counter"):
             self._request_counter = 0
         self._request_counter += 1
-        # request_id used to be f"req-{self._request_counter:06d}" — a non-atomic
-        # read-modify-write on this singleton engine's shared counter, so two
-        # concurrent threads could get the same request_id. process() now issues
-        # the turn's id before anything runs, so the trace, the published meta and
-        # the audit row all carry the same one. Outside a turn, a fresh uuid, and
-        # nothing is set on the caller's context.
         in_turn = _request_context.turn_facts_var.get() is not None
         req_id = (in_turn and _request_context.request_id_var.get()) or f"req-{uuid.uuid4().hex[:12]}"
         if in_turn:
@@ -2078,7 +1879,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             llm = None
 
-        # Prefer live object attributes if available
         if llm is not None:
             for attr_name, key in (
                 ("n_ctx", "n_ctx"),
@@ -2088,9 +1888,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             ):
                 try:
                     value = getattr(llm, attr_name, None)
-                    # llama_cpp exposes n_ctx as a method, not an attribute. int() on the bound method raised
-                    # TypeError every turn, the handler below swallowed it and this path fell through to the
-                    # container guesses, and the snapshot still reported a number so nothing looked wrong.
                     if callable(value):
                         value = value()
                     if value not in (None, "", 0):
@@ -2098,7 +1895,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
 
-            # Common llama_cpp parameter containers
             for container_name, mappings in (
                 ("context_params", (("n_ctx", "n_ctx"), ("n_batch", "batch"), ("n_threads", "threads"))),
                 ("model_params", (("n_gpu_layers", "gpu_layers"),)),
@@ -2115,7 +1911,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
 
-        # Fallback only if live object did not expose values
         try:
             settings = runtime_settings.load_settings() or {}
         except Exception:
@@ -2172,7 +1967,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "how many agents", "agent bus", "agent roster", "what agents", "which agents", "list agents",
             "how many stages", "pipeline stages", "prompt to response", "prompt->response",
             "cognitive pipeline", "cognition pipeline",
-            # Introspection / error log queries
             "model glitch", "glitches", "error log", "error logs", "what errors", "recent errors",
             "what went wrong", "what's wrong with you", "whats wrong with you",
             "logs and timestamps", "show logs", "show me logs", "your logs",
@@ -2256,10 +2050,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         identity_request = _eli_identity_self_report_request(user_input)
         if identity_request and re.search(r"\byour (?:identity|persona)\b", low):
             score -= 0.35
-
-        # Hedging language ("probably", "I think") is deliberately NOT penalised —
-        # this used to subtract 0.10, rewarding a fluent unhedged answer over an
-        # honestly uncertain one on text shape alone.
 
         if any(h in low for h in [
             "personal ai assistant",
@@ -2372,10 +2162,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if isinstance(diag, dict):
             diag.update(context_before=before, context_after=after)
 
-    # Reasoning-mode algorithms: chain_of_thought, tree_of_thoughts, constitutional_ai and
-    # self_consistency each run their own multi-stage GGUF pipeline via _run_mode_algorithm. Quick
-    # uses the standard pass-loop above. All still feed the confidence-threshold retry.
-
     def _supports_mode_algorithm(self, mode: str) -> bool:
         """All four private modes run multi-stage GGUF pipelines."""
         return mode in {"chain_of_thought", "tree_of_thoughts", "constitutional_ai", "self_consistency"}
@@ -2404,7 +2190,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         words = len(low.split())
         ctx_len = len(memory_context or "")
 
-        # Only a one-line greeting or ack bypasses
         if _is_brief_phatic_prompt(low):
             return True
 
@@ -2580,7 +2365,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
     def _build_phatic_handoff_brief(self, user_input: str, working_memory=None) -> str:
         """Lightweight rapport brief: ELI voice + user name + recent thread — no memory dump."""
         parts = []
-        # the time is in the system prompt this brief goes into (_build_phatic_minimal_system)
         _mm = _mounted_model_authority_line()
         if _mm:
             parts.append(_mm)
@@ -2634,9 +2418,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         pass.  If it returns False, orchestrator triggers repair_persona_lock().
         """
         if not self._gguf_available:
-            # CE may have used deferred init while the GUI loaded the model
-            # directly into gguf_inference._llm.  Sync our state from the
-            # module before deciding the lock is broken.
             try:
                 if gguf_inference is not None and hasattr(gguf_inference, "is_loaded"):
                     if gguf_inference.is_loaded():
@@ -2646,7 +2427,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                             self._model_path = str(mp)
                         log.debug("[COGNITIVE] verify_persona_lock: synced _gguf_available=True from gguf_inference module")
                 elif gguf_inference is not None:
-                    # Fallback: check internal _llm attr
                     if getattr(gguf_inference, "_llm", None) is not None:
                         self._gguf_available = True
                         mp = gguf_inference.get_model_path() if hasattr(gguf_inference, "get_model_path") else None
@@ -2657,10 +2437,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 log.debug(f"[COGNITIVE] verify_persona_lock: sync check failed ({_sync_err})")
             if not self._gguf_available:
                 return False
-        # The model in memory is the one that answers. When the settings name another file (the
-        # startup dialog loads the model picked there), the engine's record follows the loaded
-        # model: calling that a broken lock reloaded the model before the first reply (live: the
-        # settings named a 7B, the 35B in memory was loaded again, 20 GB).
         try:
             if gguf_inference is not None and getattr(gguf_inference, "is_loaded", lambda: False)():
                 loaded = str(getattr(gguf_inference, "_loaded_model_path_str", lambda: "")() or "")
@@ -2671,8 +2447,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 return True
         except Exception as _vpl_loaded_err:
             log.debug(f"[COGNITIVE] verify_persona_lock: loaded-model check failed ({_vpl_loaded_err})")
-        # Nothing in memory: the configured model is the one expected, and a mismatch is a model
-        # swap or an unload to repair before inference runs.
         try:
             if gguf_inference is not None and hasattr(gguf_inference, "get_model_path"):
                 expected = gguf_inference.get_model_path()
@@ -2728,10 +2502,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             _corr_target = user_input
 
-        # The exchange being repaired. Without it this path was asked to fix an answer it couldn't see
-        # (only the user's words, prompt_tokens=111), so "what are you talking about, now?" got "I'm
-        # sorry for the confusion. Could you please clarify?". The scope guard below is right (a repair
-        # mustn't wander into diagnostics), but scope isn't amnesia: it needs the referent.
         _prior = ""
         _prev_user, _prev_eli = "", ""
         _turns: list = []
@@ -2750,10 +2520,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     _prev_user = _content
                     break
             if _prev_eli:
-                # The exchanges before it too: a correction often points further back. Told that the news
-                # was not wanted and that the user had been answering ELI's own question from two turns
-                # earlier, the repair, shown only the last exchange, read the misread message as a news
-                # request a second time and served the same headlines again.
                 _lines = []
                 for _t in _turns:
                     _role = str(_t.get("role") or "").strip().lower()
@@ -2765,8 +2531,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             log.debug("[COGNITIVE] correction: prior turn lookup failed", exc_info=True)
         if not _prev_eli and str(getattr(self, "_last_response", "") or "").strip():
-            # the reply this turn corrects, as this engine last gave it, when the stored turns do not hold it yet:
-            # without it the repair saw only the complaint (264 tokens) and apologised for nothing in particular
             _prev_eli = str(self._last_response).strip()
             _prior = f"The exchange you are correcting:\nELI: {_prev_eli[:900]}\n\n"
 
@@ -2798,8 +2562,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "do not ask them to clarify a question about your own previous answer."
         )
         if _reject_data_dump:
-            # Re-answering the user's earlier message repeated the misreading: told the news was not
-            # what was asked for, it answered that same message with the same headlines again.
             _corr_system += (
                 " The user says your last reply was not what they asked for (a data dump, or the wrong "
                 "thing altogether). Do not repeat, summarise or re-list anything from it. Read the "
@@ -2812,9 +2574,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _biographical_dispute = _bio_dispute(user_input or "")
         except Exception:
             _biographical_dispute = False
-        # "Why do you say that?" disputes a claim about the user only when the claim WAS about the
-        # user. After "Feels like I've had a bit more caffeine than usual" it asks ELI what it meant;
-        # treated as a dispute, ELI apologised for "implying anything about your caffeine intake".
         if _biographical_dispute and _prev_eli and not _said_about_the_user(_prev_eli):
             _biographical_dispute = False
             _corr_system += (
@@ -2825,8 +2584,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             )
         from eli.cognition.self_claims import asks_what_it_did
         if asks_what_it_did(user_input):
-            # "why did you say it was christmas eve morning?" (on the 23rd, the date in the prompt) got "I reached
-            # for a seasonal vibe", and "two weeks into poking holes", neither of them on any record
             _corr_system += (
                 " They ask why you said or did something. No reason for it is on record: what is on record is "
                 "the exchange above and the current time. Say plainly what those show your earlier words got "
@@ -2918,9 +2675,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 "several turns back."
             )
         if _corr_target != user_input:
-            # A quote is what the correction is about, never the whole of it. Quoting ELI's own words disputes
-            # them: given only the quote, a model told "that is not true" about its own claim answered the claim
-            # and agreed with it. Quoting anything else names what was asked for.
             def _plain(t):
                 return " ".join(re.sub(r"[^\w\s]", " ", str(t or "").lower()).split())
             _eli_words = _plain(" ".join(
@@ -2935,10 +2689,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _corr_system = _prior + _corr_system
         _corr_system = _time_line + _corr_system
 
-        # Budget comes from the user's own mode preset, like every other generation path. A fixed 160
-        # here was one of the caps truncating real answers. -1 is "no cap, fill the context"
-        # (self_consistency ships as -1) and must pass through, a `<= 0` fallback would silently turn
-        # "unlimited" into a number.
         try:
             _corr_preset = self._mode_profile(
                 (trace or {}).get("reasoning_mode")) or {}
@@ -2947,10 +2697,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             _corr_max = 0
         if _corr_max == 0:
-            # No preset written yet (pre-first-run / corrupted settings).
             _corr_max = 512
-        # Correction replies are short clarifications — large budgets invite deflection
-        # (e.g. rambling about patch cycles when the user asks "what wild night?").
         if _corr_max < 0:
             _corr_max = 384
         elif _corr_max > 512:
@@ -3107,10 +2854,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             score = None
 
-        # The figure is the loop's own index of the reply's quality. The chance that the reply is
-        # right is that figure calibrated on what earlier turns said of such figures
-        # (eli/cognition/epistemics.py); the next turn settles this one (_settle_recall_outcome). Only
-        # a reply is assessed this way: an action's chance of working is the ledger's (predict_success).
         probability = None
         request_id = str((trace or {}).get("request_id") or "")
         if score is not None and request_id and str(result_action or "CHAT") == "CHAT":
@@ -3118,11 +2861,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 from eli.cognition import epistemics as _epistemics
                 from eli.cognition.chat_grounding_gate import UNHEDGED_PATH as _UNHEDGED_PATH
                 from eli.kernel.request_context import turn_facts_var as _turn_facts
-                # the model's own confidence in the tokens of this reply (gguf_inference._TokenConfidence)
                 _facts = _turn_facts.get() or {}
                 _generation = dict((_facts.get("generation") or {}))
-                # the claims about the user this reply rested on, each with the chance it is right
-                # (eli/memory/claims.chance): the reply is no surer than what it stands on
                 _claims_used = dict(_facts.get("claims_used") or {})
                 _claim_ps = [float(v.get("p") or 0.0) for v in _claims_used.values() if isinstance(v, dict)]
                 probability = _epistemics.assess(
@@ -3134,8 +2874,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                               "agreement": getattr(self, "_last_sc_agreement_ratio", None),
                               "entropy": getattr(self, "_last_sc_entropy", None),
                               "grounding": grounding_confidence,
-                              # the path the reply took and the figures the gates read, so the gates'
-                              # lines can be checked against what became of replies under them
                               "reply_path": str(_facts.get("reply_path") or _UNHEDGED_PATH),
                               "bus_fast": str(_facts.get("reply_path") or "") == "bus_fast",
                               "aggregated": _facts.get("bus_aggregated"),
@@ -3151,7 +2889,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 self._pending_user_input = str(user_input or "")
                 self._pending_reply = str(response or "")
                 self._pending_claims = [dict(v, id=k) for k, v in _claims_used.items() if isinstance(v, dict)]
-                # ELI's world hears it: its evidence confidence and uncertainty are the means of these
                 from eli.world.world_event_bus import fire_world_event as _fire_world_event
                 _fire_world_event(
                     "answer_assessed", "epistemics",
@@ -3193,7 +2930,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "action": intent_action or result_action or "CHAT",
             "confidence": score,
             "confidence_label": confidence_label,
-            # the chance the reply is right, and what that chance rests on
             "probability": None if probability is None else round(float(probability.p), 4),
             "calibration": None if probability is None else {
                 "n": int(probability.n), "ece": probability.ece, "class": probability.class_,
@@ -3203,18 +2939,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "evidence_used": bool(evidence_used),
             "grounded": bool(grounded),
             "response_chars": len(str(response or "")),
-            # The message itself, not just its length. "What was the last message you sent?" couldn't be
-            # answered from this trace (only response_chars and a score), so the reply was a telemetry dump.
-            # Truncated because the file is rewritten every turn.
             "response_text": str(response or "")[:_TRACE_TEXT_CHARS],
             "response_truncated": len(str(response or "")) > _TRACE_TEXT_CHARS,
-            # What it was answering, so "explain your last response" can say what
-            # the exchange was rather than only how confident it felt.
             "user_input": str(user_input or "")[:400],
             "grounding_confidence": _grounding_score,
-            # The action's own args (path/file/instruction, not a full payload) — lets a
-            # challenge/detail follow-up to a file-evidence action (SUMMARIZE_FILE etc.)
-            # rebind to the SAME file instead of re-asking with no path at all.
             "args": {k: v for k, v in dict(args or {}).items()
                      if k in ("path", "file", "folder", "instruction", "url", "query")},
         }
@@ -3257,7 +2985,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception:
                 _score = None
             if _bus is not None:
-                # The badge prefers aggregated_confidence, so record it only when it is the headline number.
                 if _score is None:
                     _trace["agent_confidence"] = _agg
                 else:
@@ -3307,11 +3034,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         _result_is_generator = isinstance(result, (_types.GeneratorType,)) or hasattr(result, '__next__')
 
         if not stream or not _result_is_generator:
-            # Native orchestrator results return directly instead of passing through
-            # _finalize_chat_result. Only explicit format requests, never tool results. A written
-            # answer gets the claim check here, before it is shown, with the evidence it was written
-            # from: this exit reached the screen unchecked, and the check at storage changed only the
-            # stored copy, so a sentence it dropped stayed on the screen.
             if isinstance(result, str):
                 result = self._claim_checked(user_input, _held_to_requested_format(user_input, result, None))
             elif isinstance(result, dict) and result.get("ok", True) and str(result.get("action") or "").upper() == "CHAT":
@@ -3320,16 +3042,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     user_input, _held_to_requested_format(user_input, _raw_answer, result.get("trace")))
                 if _visible_answer != _raw_answer:
                     result = dict(result, response=_visible_answer, content=_visible_answer)
-            # Every non-streamed orchestrated turn exits here — publish its meta so the badge and
-            # last_trace.json are not left stale. The GUI always calls process(..., stream=True)
-            # regardless of reasoning mode (generate_worker in the window's send_message), but a
-            # chain-of-thought/tree-of-thoughts turn runs its passes as discrete non-streaming GGUF
-            # calls and the orchestrator returns a plain dict/string, not a generator, even though
-            # stream=True was requested. That combination — stream requested, non-generator result —
-            # fell through both branches below untouched: not `if not stream` (stream was True) and
-            # not the generator branch (result wasn't one), so `_publish_orchestrator_turn_meta` was
-            # never called and the confidence/grounding badge stayed on whatever the last phatic or
-            # quick turn had written, sometimes for the rest of the session.
             try:
                 _txt = ""
                 if isinstance(result, dict):
@@ -3359,9 +3071,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     if token:
                         parts.append(token)
                         yield token
-                # What was shown is what is kept: the claim check ran on the stream before each
-                # sentence reached the screen. Checking the joined text again here changed only the
-                # stored copy, and the screen has no way to take a streamed sentence back.
                 final = "".join(parts).strip()
                 if final:
                     self._publish_orchestrator_turn_meta(user_input, final)
@@ -3407,7 +3116,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         _request_context.note_turn_fact("claims_checked", True)
         yield from gate_stream(itertools.chain([first], it), self._orchestrator_evidence())
 
-    # ---- PATH1 PUBLIC CONTRACT (for orchestrator / GUI fallback) ----
     def parse_intent(self, user_input: str, context: list) -> dict:
         return self._parse_intent(user_input, context or [])
 
@@ -3433,15 +3141,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "TIME", "DATE", "GET_TIME", "GET_DATE", "SPEAK", "DICTATE",
             "TRANSCRIBE", "SCREENSHOT", "VOLUME", "MEDIA_CONTROL",
             "CPU_USAGE", "RAM_USAGE", "SYSTEM_STATS", "GPU_STATUS",
-            "CHAT",  # LLM failure is handled upstream
+            "CHAT",
         }
-        # Never replan a success: an ok result is the answer. This was the real bug behind
-        # NEWS_FETCH/MORNING_REPORT being replanned away (a stale failed action_result was read instead
-        # of the successful agent result, fixed in _eli_phase13c_bus_action_result). A genuinely failed
-        # news fetch can still fall back to WEB_SEARCH, so NEWS_FETCH isn't skip-listed.
         if failed_result.get("ok"):
             return failed_result
-        # A result that already went another way (the executor's own alternative) is not tried again.
         if failed_result.get("instead_of") or failed_result.get("alternative"):
             return failed_result
         if _retry_count >= 2 or failed_action.upper() in _SKIP_REPLAN_ACTIONS:
@@ -3475,15 +3178,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 return failed_result
 
             alt_action = str(alt["action"]).upper().strip()
-            # The request's own args: the model chooses only which deed-alike action to try.
             alt_args = dict(failed_args or {})
 
             if alt_action == failed_action.upper():
-                return failed_result  # Same action would fail again
+                return failed_result
 
-            # Only run an action the executor supports. The replan LLM sometimes emits a nonexistent name
-            # ("WEBSITE_SEARCH" for WEB_SEARCH), which only gives "unsupported executor action" in the
-            # user's face. Keep the original result instead. Real actions pass through.
             try:
                 from eli.execution.executor_enhanced import SUPPORTED_ACTIONS as _SUP
                 if alt_action not in {str(a).upper() for a in _SUP}:
@@ -3507,7 +3206,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 alt_result["_replanned_from"] = failed_action
                 return alt_result
 
-            # Alt also failed — recurse once more if budget allows
             return self._eli_tool_failure_replan(
                 user_input, alt_action, alt_args, alt_result, _retry_count + 1
             )
@@ -3554,9 +3252,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _prev_eli = self._collect_recent_assistant_replies(recent_turns=recent_turns)
             if not _prev_eli:
                 return brief
-            # Scrub multimodal / special-token leaks from prior replies so the
-            # anti-repeat contract cannot re-inject `<image|>` floods into the
-            # next prompt (and teach the model to emit them again).
             try:
                 from eli.cognition.model_output_tokens import strip_special_tokens as _scrub
                 _prev_eli = [(_scrub(s) or "").strip() for s in _prev_eli]
@@ -3632,11 +3327,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             yield from stream_factory(situation_brief, memory_context, None)
             return
 
-        # Sentences that invent a setting ELI doesn't have, or report a change nothing made, are
-        # held back as they stream (the buffered modes get the same check in govern_output).
         from eli.cognition.self_claims import gate_stream as _gate
         _claims_evidence = f"{memory_context or ''}\n{situation_brief or ''}"
-        # what is shown has been through the claim check: the stored copy is what was shown
         _request_context.note_turn_fact("claims_checked", True)
 
         def _say_again(dropped, served):
@@ -3645,8 +3337,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                           already_said=served, reasoning_mode=reasoning_mode)
 
         def _go_on(said_so_far: str):
-            # a reply that stops on announcing what follows is finished by the completion pass,
-            # streamed, from the same brief and evidence
             asked = str((_request_context.turn_facts_var.get() or {}).get("user_input") or prompt)
             return self._stream_model_response(self._completion_prompt(asked, said_so_far), memory_context,
                                                reasoning_mode=reasoning_mode, situation_brief=situation_brief)
@@ -3700,12 +3390,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         word cues decide at once."""
         if _is_autonomous_source(source):
             return
-        # Only the user's own next message settles: a sub-question of a split message or a
-        # followthrough re-run is part of the turn that set these, not an answer to it.
         if (_request_context.turn_facts_var.get() or {}).get("parent_request_id"):
             return
-        # Taken and cleared together, so two turns of one conversation arriving at once never both
-        # settle the same reply.
         with (getattr(self, "_settle_lock", None) or contextlib.nullcontext()):
             pending = {
                 "ids": getattr(self, "_pending_recall_ids", None),
@@ -3722,9 +3408,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if not (pending["ids"] or pending["request_id"] or pending["route"] or pending["claims"]):
             return
         memory, who = getattr(self, "memory", None), str(getattr(self, "user_id", "") or "")
-        # at once, by the word cues; then, with a model loaded, by the model when the owner is not
-        # waiting on it: a different reading takes the place of the first (epistemics.settle keeps the
-        # latest verdict), and one where the cues saw nothing settles what they left open
         first = _reply_label(user_input)
         _settle_pending(memory, who, pending, user_input, first)
         from eli.cognition.correction_patterns import local_judge
@@ -3797,8 +3480,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         turn's Context. One row is written when the turn really ends: on return, on an
         exception, and for a stream when it is drained, closed early or dropped unread.
         """
-        # The mode by its one key, whatever name the caller used: a caller passing the public name
-        # ("normal") got the generic profile and no reasoning stage, since the stages compare keys.
         from eli.cognition.reasoning_modes import canonical_mode
         mode = canonical_mode(reasoning_mode)
         if reasoning_mode is not None:
@@ -3807,17 +3488,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         facts: Dict[str, Any] = {
             "request_id": f"req-{uuid.uuid4().hex[:12]}",
             "parent_request_id": str(parent.get("request_id") or ""),
-            # A followthrough re-run is ELI acting on its own reply, not a new request; it keeps
-            # source="user" for the pipeline, but the record says what it was.
             "source": ("followthrough" if parent and _request_context.in_followthrough_var.get()
                        else str(source or "")),
             "t0": time.perf_counter(),
             "user_input": user_input,
             "autonomous": _is_autonomous_source(source),
-            # Whether the caller asked for the reply as a stream. Only a streamed reply goes through the
-            # follow-through (_stream_with_followthrough), which carries out a promise in it ("let me check
-            # the news"); a reply returned whole has nothing after it to keep one, and the claim check
-            # holds a wait beside a promise to that (self_claims._Check).
             "stream": bool(stream),
         }
         if not facts["autonomous"]:
@@ -3835,12 +3510,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 _request_context.session_id_var.set(session_id)
             _request_context.reasoning_mode_var.set(mode)
             _request_context.request_id_var.set(facts["request_id"])
-            # Read once the caller's identity is set: the conversation the turn belongs to (where the
-            # router keeps what it holds for it: request_context.conversation_value), and what its last
-            # command was about, for a pronoun in this one (routing/command_parser). Both were read
-            # before, so an API caller's turn got the engine's own conversation's last command.
             facts["conversation"] = self._sticky_key()
-            facts["session_id"] = self.session_id       # request_context.turn_session for a desktop turn
+            facts["session_id"] = self.session_id
             facts["last_command"] = dict(getattr(self, "_last_command_action", None) or {})
             _request_context.turn_facts_var.set(facts)
             return self._process_impl(
@@ -3864,8 +3535,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
     def _context_bound_stream(self, gen: Generator, ctx: "contextvars.Context",
                               facts: Dict[str, Any]) -> Generator:
-        # A stream dropped without ever being started never runs this body, so its row is
-        # written by a finalizer instead.
         wrapper_state = {"started": False}
         text: List[str] = []
         facts["streamed"] = True
@@ -3919,7 +3588,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         try:
             ctx.run(self._record_turn_audit_row, facts, ok, outcome, result)
         except RuntimeError:
-            # ctx is already entered on this thread, so this is running as the turn anyway.
             self._record_turn_audit_row(facts, ok, outcome, result)
 
     @staticmethod
@@ -3934,8 +3602,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                   or ("CHAT" if facts.get("streamed") else "UNKNOWN"))
         return str(action).upper()
 
-    # Turns that answered from conversation rather than running an action: these
-    # get the chat path's episodic-memory and task-event capture.
     _CHAT_LIKE_ACTIONS = ("CHAT", "UNKNOWN", "DETERMINISTIC_INTROSPECTION")
 
     @classmethod
@@ -3975,13 +3641,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             if facts.get("parent_request_id") or facts.get("autonomous"):
                 return
             action = self._turn_action(facts, result)
-            if action == "NOOP":  # fragment guard: internal, never history
+            if action == "NOOP":
                 return
             user_text = _eli_sanitize_user_input(str(facts.get("user_input") or "")).strip()
             reply = str(reply or "").strip()
-            facts["reply_shown"] = reply        # what a rejection in the next message is about (note_turn_anomalies)
+            facts["reply_shown"] = reply
             if reply:
-                # What the user was shown is final: reading it aloud, after the turn, takes it as it is.
                 from eli.cognition.self_claims import settle
                 settle(reply)
             self._ensure_user_turn_stored(facts)
@@ -3994,8 +3659,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 if reply and not facts.get("memory_assistant"):
                     self._maybe_store_memory(reply, role="assistant")
             if reply and "meta" not in facts:
-                # Otherwise the badge and "what was your last message" still
-                # describe the turn before this one.
                 self._publish_last_response_meta(
                     {"request_id": str(facts.get("request_id") or "")},
                     action=action, result_action=action, response=reply,
@@ -4042,16 +3705,13 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         from eli.runtime import pending_proposal as _pp
         shown: List[str] = []
         commands = [c for c in (agreed.get("commands") or []) if str(c or "").strip()]
-        # The commands in a message of commands and talk were typed by the user: each is shown
-        # with its result when there are several. One command, or steps ELI offered, show the result.
         _typed = bool(agreed.get("rest_of_message"))
-        # A quoted instruction in a message that says it is material is data, whatever a router found.
         if _typed and commands:
             from eli.cognition.supplied_in_message import supplied_as_data
             if supplied_as_data(said):
                 log.warning("[COGNITIVE] ignored embedded commands inside text supplied as data")
                 commands = []
-        ran_actions: List[str] = []          # what actually ran, for the task turn's record
+        ran_actions: List[str] = []
         if commands:
             try:
                 ran = execute_action("MULTI_COMMAND", {"commands": commands, "raw": " and ".join(commands),
@@ -4070,22 +3730,18 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             from eli.runtime.shell_followup import run as _run_given
             shown.append(_run_given(agreed["shell"], said, ran=ran_lines))
             ran_actions.append("SHELL_EXEC")
-            settle(shown[-1])                # a command's own output is not a claim of ELI's to be checked
+            settle(shown[-1])
         own_words = _pp.own_words_line([c for c in (agreed.get("explicit") or []) if str(c or "").strip()])
         if own_words:
             shown.append(own_words)
         done = "\n".join(shown)
         tasks = [t for t in (agreed.get("tasks") or []) if str(t or "").strip()]
         if ran_lines and not tasks:
-            # what ELI's commands returned is read against what they were offered for
             from eli.runtime.shell_followup import read_back
             tasks = [read_back(agreed["shell"])]
         saves = [s for s in (agreed.get("saves") or []) if str(s or "").strip()]
 
         def _saved(written: str) -> str:
-            # "I'll put the code in /x. Deal?" -- "deal": what was written goes there, through the
-            # file action and its checks. ELI said it had, and nothing was there.
-            # CREATE_FILE leaves a file that is already there as it is and says so; what it says is shown.
             lines = []
             for path in saves:
                 ran = execute_action("CREATE_FILE", {"path": path, "content": _pp.what_was_written(written),
@@ -4157,8 +3813,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             bus = facts.get("bus_result")
             res = result if isinstance(result, dict) else {}
             action = self._turn_action(facts, result)
-            # What the pipeline did, so the row can answer "why did you do that" later: the
-            # model is never shown its own routing and otherwise invents the reason.
             try:
                 from eli.cognition.self_claims import describe_turn
                 _did = describe_turn(facts)
@@ -4177,8 +3831,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 outcome = f"{outcome or 'ok'}; failure record not written: {_anomaly_err}"
             agents = (meta.get("agents_used") or trace.get("agents_used")
                       or getattr(bus, "agents_used", None) or [])
-            # None, not 0.0, when the turn measured nothing — a 0.0 reads as
-            # "measured and found worthless".
             confidence = None
             for c in (meta.get("confidence"), meta.get("aggregated_confidence"),
                       trace.get("agent_confidence"), getattr(bus, "aggregated_confidence", None),
@@ -4190,8 +3842,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 except (TypeError, ValueError):
                     continue
 
-            # record_turn_async queues onto ONE writer thread, so rows land in
-            # the order turns end, not whichever write wins the SQLite lock.
             from eli.runtime import orchestrator_audit_ledger as _oal
             _oal.record_turn_async(
                 request_id=str(facts.get("request_id") or ""),
@@ -4211,13 +3861,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             log.debug("audit row write failed", exc_info=True)
 
-    # ── Per-turn identity and state ─────────────────────────────────────────
-    # The engine is a process-wide singleton (get_engine()), and API requests run concurrently on
-    # FastAPI's thread pool, so per-turn state cannot be plain self.* attributes: one request would
-    # read or overwrite another's mid-flight. process() runs each turn in its own copy of the
-    # caller's context and sets the turn's identity there. session_id/user_id fall back to the
-    # engine's own defaults (set in __init__) when a caller passes none: the GUI and the daemons.
-
     @property
     def session_id(self) -> Optional[str]:
         val = _request_context.session_id_var.get()
@@ -4236,40 +3879,13 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
     def user_id(self, value: Optional[str]) -> None:
         self._fallback_user_id = value
 
-    # ── per-turn and session-sticky state ──────────────────────────────────
-    # The three in-flight flags at the bottom are true only WITHIN one turn and
-    # are read in the same call chain that set them, so they live in
-    # ContextVars; process() runs each turn in its own Context, so concurrent
-    # turns never see each other's.
-    #
-    # Everything else here outlives the turn or is read from another thread:
-    # the GUI runs each message on a fresh thread and reads the confidence
-    # badge (_last_request_meta) on its main thread, the next turn rotates
-    # _last_bus_result into _prev_bus_result, "dive deeper" needs the last
-    # command. Those live in request_context's session store under
-    # _sticky_key(), i.e. this engine instance + this session. Live regression
-    # (2026-10-03): the first version kept _last_request_meta and
-    # _last_bus_result in ContextVars, which left the GUI badge blank and the
-    # previous-turn state None, since every GUI turn runs on a new thread.
-
     def _sticky_key(self) -> Optional[str]:
         sid = self.session_id
         if not sid:
             return None
-        # Per instance as well as per session: engines built in the same second
-        # share an int(time()) session id, and must not share state any more
-        # than they did when these were plain attributes. Per user too: two API
-        # callers that send no session id in the same second are given the same
-        # one (str(int(time.time()))).
         ns = self.__dict__.get("_sticky_ns") or self.__dict__.setdefault(
             "_sticky_ns", uuid.uuid4().hex[:12])
         return f"{ns}:{self.user_id or ''}:{sid}"
-
-    # ── per-user, per-conversation trackers ────────────────────────────────
-    # The working memory (facts pinned for the rest of a conversation) and the engagement tracker
-    # (how deep a conversation has gone) belong to one user's one conversation. Both were single
-    # objects on this process-wide engine, so one API user's pinned facts went into every other
-    # user's prompt, and every session moved one turn counter.
 
     def _per_conversation(self, field: str, make: Callable[[], Any]) -> Any:
         key = self._sticky_key()
@@ -4377,16 +3993,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
     @property
     def _reasoning_mode(self) -> Optional[str]:
-        # This turn's mode while a turn runs; between turns, the mode this
-        # session last ran in (for status reads).
         mode = _request_context.reasoning_mode_var.get()
         return mode if mode is not None else self._sticky_get("reasoning_mode")
 
     @_reasoning_mode.setter
     def _reasoning_mode(self, value: Optional[str]) -> None:
-        # The per-turn var is only touched inside a turn (process() always sets
-        # it first). Outside one, setting it would strand a value on the
-        # caller's thread.
         if _request_context.reasoning_mode_var.get() is not None:
             _request_context.reasoning_mode_var.set(value)
         self._sticky_set("reasoning_mode", value)
@@ -4397,7 +4008,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
     @_crisis_steering.setter
     def _crisis_steering(self, value: Optional[str]) -> None:
-        # Only inside a turn: set on a caller's own context it would steer that thread's later turns.
         if _request_context.turn_facts_var.get() is not None:
             _request_context.crisis_steering_var.set(value)
 
@@ -4423,16 +4033,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         from eli.memory.document_index import get_document_index
         index = get_document_index()
         if index is not None:
-            # ELI's own notes and the documents it has written, and anything edited since it last ran.
             from eli.core.paths import documents_dir, notes_dir
             index.refresh_once((documents_dir(), notes_dir()))
         return index
 
     @property
     def _in_orchestrator(self) -> bool:
-        # orchestrator.run()'s recursion guard. As a plain flag on the singleton,
-        # an unrelated concurrent request tripped "Recursion detected". Per turn
-        # now; the real same-call-chain check still sees its own set().
         return bool(_request_context.in_orchestrator_var.get())
 
     @_in_orchestrator.setter
@@ -4442,11 +4048,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
     def _process_impl(self, user_input: str, source: str = "user", stream: bool = False,
 
                 reasoning_mode: Optional[str] = None, **kwargs) -> Any:
-        # Record the live reasoning mode so REASONING_MODE_STATUS isn't a stale snapshot (last_trace.json
-        # only lands at request end). Also mirrored onto the engine attr.
-        # A greeting or ack has nothing to reason about, and a multi-pass mode
-        # on "good morning" costs two generations for nothing. Phatic turns drop to single-pass quick.
-        # Opt out with ELI_PHATIC_FASTPATH=0.
         try:
             if (
                 str(__import__("os").environ.get("ELI_PHATIC_FASTPATH", "1")).strip().lower()
@@ -4464,15 +4065,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             log.debug("phatic fast-path mode check failed", exc_info=True)
         try:
             _eli_live_mode = str(reasoning_mode or "quick").strip().lower() or "quick"
-            # Process-global, so only a fallback for readers outside any turn; in-turn
-            # readers use request_context.reasoning_mode_var (set via the property).
             __import__("os").environ["ELI_CURRENT_REASONING_MODE"] = _eli_live_mode
             self._reasoning_mode = _eli_live_mode
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # Read by the orchestrator (a veto that downgraded a control contract's META_DIAGNOSTIC to chat).
-        # The control contracts are gone and nothing sets it now; it stays, reset per request, for the
-        # orchestrator that reads it.
         self._eli_phase13_chat_override = False
         self._memory_diag = None
         self._settle_recall_outcome(user_input, source)
@@ -4481,8 +4077,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
         def _eli_pipe(event: str, **fields) -> None:
             if event.endswith("_hit"):
-                # The audit row's action for a middleware answer, which returns
-                # a bare string with no action of its own.
                 _request_context.note_turn_fact("route", event[:-4])
             if not _eli_pipeline_trace:
                 return
@@ -4495,8 +4089,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 log.debug("suppressed exception", exc_info=True)
 
         try:
-            # The turn's own id, so debug traces, the published meta and the audit row can be
-            # matched up. It was generated once per engine and reused for its whole life.
             _eli_pipeline_req = (_request_context.request_id_var.get()
                                  or f"eng-{uuid.uuid4().hex[:10]}")
             self._pipeline_req_id = _eli_pipeline_req
@@ -4511,15 +4103,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             chars=len(str(user_input or "")),
         )
 
-        # ── Prompt injection guard ─────────────────────────────────────────────
-        # Applied before ANY processing so injected text never reaches the LLM
-        # or the router in its raw form.
         user_input = _eli_sanitize_user_input(user_input)
-        # ── End prompt injection guard ─────────────────────────────────────────
 
-        # ── Minimal attr guard for __new__-constructed instances (tests) ───────
-        # session_id/user_id are properties (context-backed), and hasattr on a property is always
-        # True, so the guard checks the backing attribute.
         if not hasattr(self, "_fallback_session_id"):
             self.session_id = str(int(time.time()))
         if not hasattr(self, "_fallback_user_id"):
@@ -4534,15 +4119,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             self._last_trace = {}
         if not hasattr(self, "_conversation_history"):
             self._conversation_history = []
-        # ── End minimal attr guard ─────────────────────────────────────────────
 
-        # Crisis guard (ELI_CRISIS_GUARD_V1): first-person self-harm or suicidal language is a hard
-        # safety override (eli.core.crisis_guard; STT text is flat and unpunctuated, so it matches
-        # normalised phrase patterns). Such a message is answered whole, by the model, steered (the
-        # directive goes into the persona brief): never split into sub-questions, never answered by
-        # an onboarding step or a deterministic report or status shortcut, never an action. The
-        # routing stage below forces CHAT after its last re-route. "your last response made me want
-        # to ..." was answered with a trace of the last response.
         try:
             from eli.core.crisis_guard import detect_crisis, crisis_steering_directive
             _crisis = detect_crisis(user_input)
@@ -4551,8 +4128,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if _crisis:
             self._crisis_steering = crisis_steering_directive(_crisis.get("signal", ""))
 
-        # A yes or a no to a goal proposal ELI asked about is the owner's answer to it
-        # (planning.goal_tick.answer_goal_proposal), read by the one consent reader.
         if not _crisis and not _is_autonomous_source(source) and not (
                 _request_context.turn_facts_var.get() or {}).get("parent_request_id"):
             try:
@@ -4564,9 +4139,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             if _goals:
                 return self._answer_goals(user_input, _goals_yes, _goals, reasoning_mode)
 
-        # Light first-run onboarding (opt-in, non-blocking, skippable). For a blank-slate user (no
-        # User Model) a light opener starts a short baseline interview (name -> role -> style); a
-        # substantive task passes straight through. Seeds flow into the User Model, persona and KG.
         try:
             from eli.onboarding.interview import onboarding_intercept as _ob_intercept
             _ob_db = getattr(getattr(self, "memory", None), "db_path", None)
@@ -4577,16 +4149,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Several distinct questions in one input ("Story pal? Who are you, and who am I?"). Pass 1
-        # splits on '?' (max 4), each segment its own process() call. Pass 2 splits a single-'?' input
-        # that joins "who are you" and "who am I" with 'and'.
         try:
             _mqs_raw = str(user_input or "").strip()
             _mqs_q_count = _mqs_raw.count("?")
             _mqs_total_words = len(_mqs_raw.split())
-            # Conversational turns are one turn, not a list of questions. Splitting re-routes each fragment
-            # alone ("you keep saying 43 degrees, have you checked?" became GET_WEATHER). Second-person
-            # commentary about ELI and first-person banter are the tell, so skip the splitter.
             _mqs_low = _mqs_raw.lower()
             _CONVERSATIONAL_MARKERS = (
                 "you are ", "you're ", "you keep ", "you said ", "you were ",
@@ -4594,35 +4160,21 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 "why do you", "have you actually", "have you really",
                 "i am grand", "i don't need", "i dont need",
                 "what the fuck", "what the hell", "wtf", "happened to your",
-                # Challenges. "Are you just saying that, or did you actually read the
-                # files? or are you just providing made up nonsense again? Do you have
-                # timestamps..." was split three ways; one fragment re-ran a media pause.
                 "did you actually", "did you really", "did you even",
                 "are you actually", "are you really", "are you even", "are you just",
                 "made up", "making it up", "making things up", "nonsense",
             )
             _mqs_conversational = any(m in _mqs_low for m in _CONVERSATIONAL_MARKERS)
-            # Split compound questions only when the message is long enough to hold several genuine
-            # standalone questions. Short messages (<=25 words) are conversational; splitting loses
-            # context and yields canned per-fragment replies.
             if _mqs_q_count > 1 and _mqs_total_words > 25 and not _mqs_conversational and not _crisis:
-                # Split on '?' — each segment must be a standalone question
-                # (≥6 words); fragments like 'good "what"?' are not sub-questions.
                 _mqs_parts = _mqs_raw.split("?")
                 _mqs_segs = [p.strip() for p in _mqs_parts
                              if len(p.strip().split()) >= 6]
-                # "...? or are you just..." continues the previous question; it
-                # isn't one of its own.
                 if any(re.match(r"(?i)(?:or|and|but|so)\b", seg) for seg in _mqs_segs[1:]):
                     _mqs_segs = []
-                # Only questions are split. "What happened to your memory?? The cooking
-                # show was yesterday, and the browser is not open?!" is a complaint and a
-                # correction; split, the complaint ran alone as a diagnostic and came back
-                # as a JSON envelope glued to the other half (live, 2026-10-03).
                 if not all(_MQS_QUESTION_START.match(seg) for seg in _mqs_segs):
                     _mqs_segs = []
                 if len(_mqs_segs) >= 2:
-                    _mqs_segs = _mqs_segs[:4]  # cap at 4
+                    _mqs_segs = _mqs_segs[:4]
                     log.debug(
                         "[ENGINE] multi-question split: %d sub-questions from %r",
                         len(_mqs_segs), _mqs_raw[:80],
@@ -4637,19 +4189,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 _mqs_q, source=source, stream=False,
                                 reasoning_mode=reasoning_mode, **_mqs_kwargs,
                             )
-                            # Extract user-visible text from dict/str/generator result
                             _mqs_conf = None
-                            # What an action that ran reports is a fact, whatever the agent bus's
-                            # retrieval figure beside it says, and a failure it reports is the truth
-                            # about it: "I've started it as job #1" was dropped at 0.29.
                             _mqs_acted = isinstance(_mqs_r, dict) and (
                                 str(_mqs_r.get("action") or "").upper() not in ("", "CHAT", "UNKNOWN")
                                 or bool(_mqs_r.get("executed_actions")))
                             _mqs_failed = isinstance(_mqs_r, dict) and _mqs_r.get("ok") is False and not _mqs_acted
                             if isinstance(_mqs_r, dict):
-                                # A written answer is judged by its own chance of being right (the
-                                # sub-turn's calibrated figure, epistemics), its handler's figure
-                                # only where it published none.
                                 _mqs_meta = self._last_request_meta or {}
                                 _mqs_p = (_mqs_meta.get("probability")
                                           if str(_mqs_meta.get("request_id") or "") not in ("", _mqs_meta_before)
@@ -4676,7 +4221,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                     _mqs_r = str(_mqs_r or "").strip()
                             else:
                                 _mqs_r = (_mqs_r or "").strip()
-                            # Drop a low-confidence segment instead of concatenating garbage.
                             try:
                                 _mqs_low_conf = _mqs_conf is not None and float(_mqs_conf) < 0.5
                             except (TypeError, ValueError):
@@ -4684,7 +4228,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                             if _mqs_r and not _mqs_low_conf and not _mqs_failed:
                                 _mqs_responses.append(_mqs_r)
                             elif _mqs_r:
-                                # the turn's record says what was left out of the reply
                                 _dropped = list((_request_context.turn_facts_var.get() or {}).get("dropped_segments") or [])
                                 _request_context.note_turn_fact(
                                     "dropped_segments", _dropped + [{"question": _mqs_q, "chance": _mqs_conf}])
@@ -4695,9 +4238,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         except Exception as _mqs_sub_err:
                             log.debug("[ENGINE] multi-question sub-call failed: %s", _mqs_sub_err)
                     if len(_mqs_responses) >= 2:
-                        # Deduplicate: if two answers are substantially the same (>60% word overlap
-                        # or identical first sentence) keep only the first, so the splitter doesn't
-                        # concatenate two near-identical "Anomaly Room..." replies.
                         def _mqs_word_overlap(a: str, b: str) -> float:
                             wa = set(a.lower().split())
                             wb = set(b.lower().split())
@@ -4715,8 +4255,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         _mqs_responses = _mqs_deduped
 
                     if _mqs_responses:
-                        # Each part was checked on its own sub-turn's exit, before it was joined here;
-                        # what is shown is what is stored.
                         _request_context.note_turn_fact("claims_checked", True)
                     if len(_mqs_responses) >= 2:
                         return "\n\n".join(_mqs_responses)
@@ -4725,7 +4263,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception as _mqs_err:
             log.debug("[ENGINE] multi-question splitter failed: %s", _mqs_err)
 
-        # Pass 2: single-? compound identity — "who are you, and who am I?"
         try:
             import re as _cis_re
             _cis_raw = str(user_input or "").strip()
@@ -4765,7 +4302,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         ).strip()
                     if isinstance(r, str):
                         return r.strip()
-                    # generator — consume
                     try:
                         parts = []
                         for chunk in r:
@@ -4785,25 +4321,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception as _cis_err:
             log.debug("[ENGINE] compound identity splitter failed: %s", _cis_err)
 
-        # Reasoning mode stamp (ELI_REASONING_MODE_STAMP_V1): stamp the active mode onto self so
-        # downstream consumers (executor short-paths, the _ATTRS lookup in runtime/reasoning_status)
-        # read live state instead of falling to the "quick" default.
         if reasoning_mode:
             try:
                 object.__setattr__(self, "_current_reasoning_mode", reasoning_mode)
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
 
-        # deterministic_introspection_engine_gate_v2, mode-aware. Quick: the deterministic dump is the
-        # answer (fast, raw, no GGUF). Other modes: it's evidence injected into the persona handoff so
-        # the LLM answers in ELI's voice, grounded. Everything non-quick goes through the persona.
-
-        # What the deterministic shortcuts below may read: the user's own words, not what they pasted,
-        # and nothing from a long message (correction_patterns.shortcut_text). The whole message is
-        # still what is stored and what the model is given.
-        # Nor anything the router read as talk (routing/command_parser.read_as_talk): a remark or a complaint
-        # asks for no report, and a status shortcut answered "not bad response time either" with the
-        # runtime's. The router's answer is the turn's one (_route_once), so the engine and route() agree.
         from eli.cognition.correction_patterns import shortcut_text as _eli_shortcut_text_of
         _eli_talk = ""
         if not _crisis:
@@ -4815,11 +4338,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 log.debug("talk not read for the shortcuts", exc_info=True)
         _eli_shortcut_text = "" if (_crisis or _eli_talk) else _eli_shortcut_text_of(user_input)
 
-        # The report shortcuts below answer the action the router chose for the user's own words, in the
-        # builders each report has here; none reads the words for itself. Each had its own word list, and
-        # where a list and the router disagreed the router was right: "explain exactly how your memory works
-        # internally" got the personal-memory dump, "what memories have you been processing" the whole memory
-        # report. The router's answer is the turn's one (_route_once), so nothing it consumed is asked again.
         from eli.cognition.reasoning_modes import canonical_mode as _mw_canonical_mode
         _mw_turn_mode = _mw_canonical_mode(reasoning_mode)
         _mw_quick = _mw_rs_is_quick(_mw_turn_mode)
@@ -4834,16 +4352,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
         if _mw_action == "REASONING_MODE_STATUS":
             _eli_pipe("mw_reasoning_status_hit")
-            # the turn's own mode: `reasoning_mode` is a named parameter of process(), never in **kwargs
             try:
                 from eli.runtime.reasoning_status import current_reasoning_mode_text
                 return current_reasoning_mode_text(self, override=reasoning_mode)
             except Exception:
                 return "Current reasoning mode: unavailable"
 
-        # Quick keeps the direct personal-memory and routing-fault answers; the other modes go on to the
-        # pipeline. A bare string, not a dict (test_personal_memory_quick_middleware), so the action is
-        # recorded on a side channel for telemetry, reset first so a stale value is not read.
         self._last_response_action = ""
         if _mw_quick and _mw_action == "ROUTING_FAULT_EXPLAIN":
             _eli_pipe("mw_personal_memory_quick_hit", kind="routing_fault", mode=_mw_turn_mode)
@@ -4862,8 +4376,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception as _eli_pm_mem_err:
                 return f"Personal memory deep response failed: {type(_eli_pm_mem_err).__name__}: {_eli_pm_mem_err}"
 
-        # Runtime status: Quick gives the live evidence as it is; the other modes synthesise it through the
-        # RUNTIME_STATUS pipeline, whose sources start "runtime_status_nonquick_full_pipeline" whatever the outcome.
         if _mw_action == "RUNTIME_STATUS":
             try:
                 _eli_pipe("mw_runtime_status_hit", mode=_mw_turn_mode, quick=_mw_quick)
@@ -4873,7 +4385,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception as _mw_rs_err:
                 log.debug(f"[ENGINE][WARN] runtime-status answer failed: {_mw_rs_err}")
 
-        # How many memories: a count of what the stores hold, no model; the mode sets how much is said.
         if _mw_action == "MEMORY_STATUS" and _mw_scope == "count_only":
             try:
                 _eli_pipe("mw_memory_count_hit", mode=_mw_turn_mode)
@@ -4881,7 +4392,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception as _eli_mc_middleware_err:
                 log.debug(f"[ENGINE][WARN] memory-count answer failed: {_eli_mc_middleware_err}")
 
-        # What the memory has been processing: Quick returns the evidence; the other modes go on to the pipeline.
         if _mw_quick and _mw_action == "MEMORY_STATUS" and _mw_scope == "recent_processing":
             try:
                 _eli_pipe("mw_recent_memory_processing_hit", mode=_mw_turn_mode)
@@ -4897,8 +4407,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception as _eli_recent_mem_middleware_err:
                 log.debug(f"[ENGINE][WARN] recent-memory answer failed: {_eli_recent_mem_middleware_err}")
 
-        # What ELI has recently updated: Quick returns the grounded self-report; the other modes word it in the
-        # pipeline and never invent maintenance claims.
         if _mw_quick and _mw_action == "SELF_REPORT" and str(_mw_args.get("self_report_scope") or "") == "recent_updates":
             try:
                 _eli_pipe("mw_self_report_recent_updates_hit", mode=_mw_turn_mode)
@@ -4945,7 +4453,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception as _early_store_err:
             log.debug(f"[COGNITIVE] Early user turn store failed: {_early_store_err}")
 
-        # Always clear stale per-turn diagnostic evidence before we decide.
         self._diagnostic_evidence_block = ""
         self._diagnostic_action_hint = ""
         self._turn_resolved_intent = None
@@ -4961,10 +4468,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 )
                 _eli_diag_action = _eli_diag_detect(_eli_diag_text)
                 if _eli_diag_action:
-                    # Quick answers only the action the router chose: the introspection's own reading of
-                    # the words chooses nothing ("search your memories for..." is a recall, not the memory
-                    # report; "how many gpu layers are you running" the GPU, not the runtime report). In
-                    # the other modes its facts are evidence for the reply, whatever the action.
                     if _eli_resolved_mode == "quick" and _eli_diag_action == _mw_action:
                         _eli_det_response = _eli_diag_handle(_eli_diag_action, _eli_diag_text, engine=self)
                         if _eli_det_response is not None:
@@ -5001,9 +4504,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
         t0 = time.perf_counter()
 
-        # Auto-escalate reasoning mode from engagement depth and query complexity, only if the
-        # caller hasn't set a mode. Take the deepest of the two hints so a hard analytical question
-        # gets multi-pass reasoning on the first turn. Never downgrades an explicit choice.
         if reasoning_mode is None or reasoning_mode == "quick":
             try:
                 _MODE_RANK = {
@@ -5030,7 +4530,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if not _user_turn_stored:
             self._store_user_turn(user_input)
 
-        # ── Working memory: advance turn and absorb user message ──────────────
         try:
             if self._working_memory:
                 self._working_memory.advance_turn()
@@ -5038,22 +4537,17 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # ── Engagement tracker: record this turn ──────────────────────────────
         try:
             if self._engagement:
                 self._engagement.record_turn(user_input)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Detect and persist explicit user identity declarations. Also allows
-        # the user to CORRECT a previously stored name — "my name is X" is
-        # always treated as authoritative even if a name is already stored.
         try:
             import re as _re_id
             from eli.kernel.state import get_user_name as _gun3, set_user_name as _sun3
             from eli.runtime.identity_validation import extract_explicit_identity_facts
             _cur_name = _gun3().strip()
-            # Always extract — allows correction of a previously stored name.
             _facts = extract_explicit_identity_facts(user_input)
             _candidate = (
                 _facts.get("preferred_name")
@@ -5061,8 +4555,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 or _facts.get("nickname")
                 or ""
             ).strip()
-            # Only accept the candidate if the input phrasing is explicit
-            # ("my name is X", "call me X", "I'm X") — not inferred fragments.
             _explicit_name_patterns = [
                 r"\bmy name is\s+(\w+)",
                 r"\bcall me\s+(\w+)",
@@ -5088,17 +4580,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                             source="identity", importance=0.92)
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-                # write_patterns_from_turn() (called for every user turn via
-                # memory.add_conversation_turn()) already extracts identity.preferred_name
-                # from this same user_input via the same extract_explicit_identity_facts() —
-                # no separate write needed here.
                 log.debug(f"[COGNITIVE] Explicit user identity detected and stored: {_candidate}")
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Relational facts: the people/pets the user mentions in passing ("my dog Biscuit", "my wife is
-        # Jane"). ELI stored the user's own name but not these, so "what's my dog's name?" had nothing
-        # to recall. Store each as a pinned identity memory, like the name path.
         try:
             from eli.runtime.relational_facts import extract_relational_facts as _erf
             _rel_facts = _erf(user_input)
@@ -5120,9 +4605,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Detect in-session ELI acronym corrections ("ELI = X", "ELI stands for X")
-        # and pin them to working memory so the LLM uses the corrected name for the
-        # rest of the session without waiting for a source-file edit.
         try:
             import re as _re_eli
             _eli_acronym_patterns = [
@@ -5151,11 +4633,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # The conversation going on now, not the last 14 turns whenever they were said.
         context = _this_conversation(
             self.memory.get_recent_conversation(14, user_id=getattr(self, "user_id", None)))
 
-        # Turn dossier: assemble awareness + memory before routing consumes skips.
         try:
             from eli.cognition.turn_dossier import (
                 assemble_turn_dossier,
@@ -5192,7 +4672,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             log.debug("[COGNITIVE] turn dossier assembly skipped: %s", _dossier_err)
             self._last_turn_dossier = None
 
-        # Thread-aware routing context for web prepass + proactive grounding.
         try:
             from eli.runtime.conversation_thread import (
                 extract_thread_topic,
@@ -5202,7 +4681,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             )
             _thread_turns = recent_turns_from_context(context)
             set_route_context(thread_topic=extract_thread_topic(_thread_turns))
-            # the user's own words: "web search" inside a pasted critique is not a request to search
             from eli.cognition.correction_patterns import split_pasted as _eli_split_pasted
             _proactive_intent = proactive_web_intent(_eli_split_pasted(user_input)[0], _thread_turns)
         except Exception as _thread_err:
@@ -5234,7 +4712,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 f"{_eli_p19_before_action} -> {_eli_p19_after_action}",
             )
         log.debug(f"[COGNITIVE][TIMING] route={time.perf_counter() -t_route:.3f}s total_since_start={time.perf_counter() -t0:.3f}s")
-        # ── Always-visible pipeline stage header ──────────────────────────────
         _pipe_action = str(intent.get("action") or "CHAT").upper()
         _pipe_conf = float(intent.get("confidence") or 0.0)
         _pipe_matched = str((intent.get("meta") or {}).get("matched_by") or "unknown")[:50]
@@ -5249,7 +4726,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             return self._carry_out_agreed(user_input, _agreed, source=source, stream=stream,
                                           reasoning_mode=reasoning_mode, **kwargs)
         if _pipe_action == "CHAT" and _pipe_matched != "pending_proposal.task":
-            # A short reply straight after ELI asked something is the answer to it.
             try:
                 from eli.runtime.pending_proposal import get_follow_up, is_short_answer
                 _asked = str((get_follow_up() or {}).get("question") or "")
@@ -5261,8 +4737,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         trace = self._next_trace(user_input, intent, reasoning_mode)
 
         if intent.get("confidence", 0) < 0.5:
-            # keyed by the component that read the message (the router stage and what it read it as),
-            # never by the person's own words
             try:
                 si = get_self_improvement()
                 _route_meta = dict(intent.get("meta") or {})
@@ -5280,14 +4754,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
         action = intent.get("action", "CHAT")
         args = intent.get("args", {})
-        # Record the routed action on a side channel so callers can recover it when a path returns
-        # direct visible text as a bare string (some doc/file actions do), which carries no 'action'
-        # field. Dict-returning paths set 'action' directly and are unaffected.
         self._last_response_action = str(action or "").upper()
 
-        # Offline web actions are futile (the net's off): downgrade to CHAT so the grounding-escalation
-        # hedge floor answers a factual query honestly ("net's off, won't guess") instead of the web
-        # executor synthesising "I'm unable to". Online web actions are unchanged.
         if str(action or "").upper() in ("WEB_SEARCH", "WEB_FETCH", "WEB_LEARN", "SEARCH_WEB"):
             try:
                 from eli.core.config import network_allowed as _net_ok
@@ -5306,9 +4774,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     intent["meta"] = _wm
                 self._last_response_action = "CHAT"
 
-        # Redo directive (ELI_REDO_DIRECTIVE_V1): the user telling ELI to actually (re-)do the task
-        # ("do it again", "are you actually fetching?"). If it routed to CHAT but a real action ran
-        # recently, re-run that action. The crisis override still wins: it is applied last.
         try:
             if str(action).upper() == "CHAT":
                 from eli.runtime.action_commitment import redo_applies as _redo_applies
@@ -5326,8 +4791,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception as _redo_err:
             log.debug(f"[REDO] skipped: {_redo_err}")
 
-        # A correction naming what the last action should have been about ("no dude, ORBIT and
-        # Northwind" after a search for the wrong thing): that action again, on what it names.
         try:
             if str(action).upper() == "CHAT" and not ((intent or {}).get("meta") or {}).get("redo_of_last_action"):
                 from eli.runtime.action_commitment import corrected_action as _corrected
@@ -5341,21 +4804,16 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             log.debug("[REDO] correction check skipped", exc_info=True)
 
-        # Remember the last REAL action so a later "do it again" / "are you
-        # actually doing X" directive can re-run it (ELI_REDO_DIRECTIVE_V1). A message carrying a
-        # self-harm signal is never one: its turn is CHAT whatever it was routed as.
         try:
             if not _crisis and self._kept_as_last_command(action):
                 self._last_command_action = {
                     "action": action, "args": dict(args or {}), "input": user_input,
-                    # Stamped so "do it again" only re-runs something recent: CHAT never overwrites this.
                     "ts": time.time(),
                     "request_id": str((_request_context.turn_facts_var.get() or {}).get("request_id") or ""),
                 }
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # The crisis override, after every re-route above so none of them can undo it.
         if _crisis:
             if str(action).upper() != "CHAT":
                 log.debug(
@@ -5371,9 +4829,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _cmeta["allow_chat_without_evidence"] = True
             intent["meta"] = _cmeta
 
-        # S02: the authority gate's early answer for whoever is asking (the executor asks it again and records
-        # it). Fail-closed: a missing "allowed" key is DENY, and a gate exception denies privileged/side-effecting
-        # actions but lets read-only and conversational ones degrade open, so a gate bug can't mute ELI.
         try:
             from eli.runtime.authority_gate import check as _gate_check
             _gate_result = _gate_check(action, args)
@@ -5386,8 +4841,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     "meta": {"blocked": True, "gate": _gate_result}, "trace": trace,
                 }
         except Exception as _gate_err:
-            # Anything that changes something is denied when the gate cannot check it; a read
-            # still answers. One rule says which is which (route_contracts.changes_something).
             from eli.execution.route_contracts import changes_something as _changes_something
             if _changes_something(action):
                 log.warning(f"[COGNITIVE] Authority gate errored on privileged action "
@@ -5403,8 +4856,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                       f"{action!r} — degrading open (non-fatal): {_gate_err}")
 
 
-        # Route deterministic controls straight to executor. No AgentBus, no memory,
-        # no GGUF, no persona synthesis. This is what OS-layer commands need.
         try:
             _p45_action = _phase45_action_name(action)
             if _p45_action in _PHASE45_DIRECT_FAST_ACTIONS:
@@ -5425,26 +4876,15 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception as _p45_err:
             log.debug(f"[PHASE45] direct command fastpath failed: {_p45_err}")
 
-        # Agent bus dispatch
         bus_result = None
         bus_memory_context = ""
-        # Query triage: classify before agent bus (used as context-scope hint
-        # only — every class flows through the full bus + persona pipeline so
-        # the LLM persona produces the final response from grounded evidence).
         _qclass = _classify_query(user_input, action)
-        # Correction shortcut: the user is correcting the previous answer ("that's not what I asked").
-        # Try a direct steered repair before the heavy pipeline, else fall through as GENERAL. Never
-        # hijack explicit executor routes (WEB_SEARCH on "search the web"): correction repair once
-        # returned patch-cycle deflection instead of running DuckDuckGo.
         if _qclass == 'CORRECTION':
             try:
                 from eli.cognition.correction_patterns import correction_shortcut_allowed
                 _corr_ok = correction_shortcut_allowed(user_input, action)
             except Exception:
                 _corr_ok = str(action or "").upper() == "CHAT"
-            # A routed action that answers or acts directly (the audit rows for "that took over a minute??
-            # i didn't ask ...", "no, open firefox") is carried out; a model-written repair replaced the
-            # recorded answer with an ungrounded one.
             if _corr_ok and str(action or "").upper() in (_DIRECT_FINAL_ACTIONS | _DIRECT_RESULT_ACTIONS):
                 _corr_ok = False
             if _corr_ok:
@@ -5452,9 +4892,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 if _corr_result is not None:
                     return _corr_result
             _qclass = 'GENERAL'
-        # Volume is a local OS control, not a conversational request.
-        # Execute it and return a silent result so the GUI doesn't ask the LLM to "respond" to a
-        # knob turn.
         _quick_silent_actions = {"VOLUME", "KEYBOARD"
 }
         _action_upper_fast = str(action or "").upper().strip()
@@ -5492,8 +4929,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             ).strip()
 
             if _quick_ok:
-                # Deliberately do not store an assistant turn and do not emit
-                # visible text. The OS state change is the acknowledgement.
                 return {
                     "ok": True,
                     "action": _action_upper_fast,
@@ -5526,9 +4961,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 },
             }
 
-        # Gradient orchestrator path: every CHAT mode runs the orchestrator with
-        # mode-scaled depth (Quick=light/fast planner, Expert=full/deep). Non-CHAT
-        # still uses executor-first orchestrator branch. AgentBus remains fallback.
         try:
             from eli.cognition.reasoning_modes import canonical_mode as _eli_mode_key
             _eli_proc_mode = _eli_mode_key(reasoning_mode)
@@ -5635,7 +5067,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             trace["grounding_confidence"] = float(getattr(bus_result, "grounding_confidence", 0.0) or 0.0)
             trace["confidence_label"] = bus_result.confidence_label
             trace["agents_used"] = bus_result.agents_used
-            # ── Always-visible S06 summary ───────────────────────────────────
             if _qclass != "PHATIC":
                 _pipe_bus_agents = list(getattr(bus_result, "agents_used", []) or [])
                 _pipe_bus_conf = float(getattr(bus_result, "aggregated_confidence", 0.0) or 0.0)
@@ -5660,7 +5091,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         f"grounding={_pipe_bus_grounding:.2f} ({_pipe_bus_label})"
                     )
 
-            # ── World awareness feed (non-blocking) ───────────────────────────
             try:
                 from eli.world.world_event_bus import fire_confidence_event as _wfce
                 _wfce(
@@ -5672,10 +5102,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
 
-            # Low-grounding re-selection. If the LLM resolver confidently picks a soft informational action
-            # but the bus grounded it poorly ("when did i ask for that" -> REFRESH_USER_INFO at 0.19), it's
-            # a mis-guess. Downgrade to CHAT. Only for resolver guesses of soft actions, never deterministic
-            # contracts or control/status/verbatim. Kill switch ELI_LOWGROUND_DOWNGRADE=0.
             if (not _eli_is_chat_action
                     and os.environ.get("ELI_LOWGROUND_DOWNGRADE", "1").strip().lower()
                         not in ("0", "false", "no", "off")
@@ -5699,10 +5125,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 except Exception as _dg_err:
                     log.debug(f"[COGNITIVE] low-grounding downgrade skipped: {_dg_err}")
 
-            # Grounding escalation. A checkable factual turn the bus grounded poorly must not be answered
-            # from the model's weights (it invented a celebrity's "real name"). Escalate in tiers (local
-            # agents for self/project facts, the web agent for external ones) and hedge if nothing grounds
-            # it. Gated on grounding, not the response score, which stays high while confabulating.
             if _eli_is_chat_action and not getattr(self, "_crisis_steering", None):
                 try:
                     from eli.runtime.grounding_escalation import escalate as _grounding_escalate
@@ -5721,10 +5143,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 except Exception as _esc_err:
                     log.debug(f"[COGNITIVE] grounding escalation skipped: {_esc_err}")
 
-                # Background deepening: quick mode returns its fast answer now, but for a poorly
-                # grounded checkable factual turn keep gathering on a background thread and surface a better
-                # answer in the Proactive panel. Non-blocking, tightly gated, deduped (cog.background_deepen /
-                # ELI_BACKGROUND_DEEPEN).
                 try:
                     from eli.runtime.background_deepening import schedule as _bg_deepen
                     _bg_deepen(self, user_input, intent, bus_result, reasoning_mode)
@@ -5742,8 +5160,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 )
             )
 
-            # Executor/system actions already contain the grounded answer. Return them
-            # immediately instead of feeding them into GGUF.
             try:
                 _direct_final_actions = set(_DIRECT_FINAL_ACTIONS)
                 try:
@@ -5781,8 +5197,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                             or _chosen_payload.get("result")
                             or ""
                         ).strip()
-                        # A direct action bypasses the chat finalizer. Only a value the person's own
-                        # records agree on, never text mined from a transcript or the question.
                         if _action_upper == "MEMORY_RECALL" and bool(_chosen_payload.get("ok", True)):
                             from eli.cognition.exact_recall_value import exact_value_from_hits
                             _eli_value = exact_value_from_hits(user_input, _chosen_payload)
@@ -5790,9 +5204,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 _direct_content = _eli_value
                                 if isinstance(trace, dict):
                                     trace["exact_recall_value"] = {"from_structured_hits": True}
-                        # Tool/control results are the evidence, so return the deterministic result directly in every
-                        # mode. Synthesis stuffed 5K+ of evidence into 6K+ of persona, truncated, produced garbage and
-                        # hit a CUDA OOM assertion.
                         _deterministic_direct_payload_actions = _DIRECT_RESULT_ACTIONS
                         try:
                             from eli.cognition.reasoning_modes import canonical_mode as _eli_direct_canon_mode
@@ -5809,23 +5220,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                             _action_upper == "SELF_REPORT"
                             and _followup_kind in {"detail", "challenge"}
                         )
-                        # Shown as it is in every mode (shown="always", declared by each action: the action
-                        # registry): reports a small model re-narrated into invented facts ("a memory.sqlite3 for
-                        # temporary storage", a lone "-"), the self-maintenance and code-examiner step reports,
-                        # scheduler state and receipts. RUNTIME_STATUS / RUNTIME_AUDIT / MEMORY_STATUS still
-                        # synthesise in non-quick.
                         _verbatim_always_actions = _ALWAYS_AS_IS
-                        # Quick mode skips synthesis for grounded control actions (deterministic evidence, no GGUF).
-                        # Non-quick may synthesise on a compact evidence-only context to avoid prompt overflow, except
-                        # the verbatim-always introspection family. The gpu_layers/batch/n_ctx diagnostic subset no
-                        # longer forces the raw dump, since quote-exact-from-evidence guards those numbers.
-                        # A diagnostic of ELI's own behaviour (runtime/deterministic_introspection's family) is
-                        # told in words in every mode, unless the person asks for the raw data: in Quick its raw
-                        # packet, routing trace and runtime figures reached the person as the answer ("why is your
-                        # reply slow?" got every number of the runtime report).
                         from eli.runtime.control_contracts import EXPLAINED_IN_WORDS, asks_for_raw
                         from eli.runtime.deterministic_introspection import DIAGNOSTIC_ACTIONS
-                        # an effector result can say it is evidence for a question asked about it
                         _explain_in_words = (_action_upper in EXPLAINED_IN_WORDS or _action_upper in DIAGNOSTIC_ACTIONS
                                              or bool((_chosen_payload or {}).get("explain_in_words"))) \
                             and not asks_for_raw(user_input)
@@ -5840,9 +5237,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 and not _explain_in_words
                             )
                         )
-                        # Non-quick grounded control actions: synthesise the evidence into a natural answer with one
-                        # direct GGUF call on a minimal prompt (no enhanced_system, persona inflation or memory hits).
-                        # That avoids the ~35K-char prompt overflow that produced garbage (the model returning "-").
                         _is_grounded_control_nonquick = (
                             _direct_content
                             and (
@@ -5852,13 +5246,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                             and not _bypass_persona
                         )
                         if _is_grounded_control_nonquick:
-                            # Synthesise from the structured payload, not just its one-line summary.
-                            # Deliberately a separate variable: `_direct_content` is what the
-                            # quick/verbatim paths return word for word and must stay as-is.
                             _synth_evidence = self._structured_control_evidence(
                                 _chosen_payload, _direct_content,
                             )
-                            # what the answer is written from is what its claims are checked against
                             from eli.cognition.self_claims import note_evidence as _note_evidence
                             _note_evidence(f"{_synth_evidence}\n{_direct_content}\n{bus_memory_context or ''}")
                             log.debug(
@@ -5884,9 +5274,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                         _synth_rejected = sorted({
                                             f"{v.get('kind')}:{v.get('value')}"
                                             for v in _verdict.get("violations") or []})
-                                        # A diagnostic told in words is never answered with its raw packet:
-                                        # the ordinary answer below is asked instead (it read "Meta diagnostic
-                                        # evidence packet: {...}" when a small model's telling was rejected).
                                         log.warning(
                                             f"[COGNITIVE] {_action_upper} synthesis rejected "
                                             f"{_synth_rejected[:6]}; "
@@ -5898,7 +5285,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 except Exception:
                                     log.debug("synthesis validation failed", exc_info=True)
                             if _compact_synth and _compact_synth.strip():
-                                # Checked before it is shown: only the stored copy was, so the screen kept what the check cut.
                                 _final_text = self._made_whole(
                                     user_input, self._govern_visible_response(user_input, _compact_synth, is_grounded=True),
                                     _direct_mode)
@@ -5947,16 +5333,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                         "raw_tool_text": _direct_content,
                                     },
                                 }
-                            # Compact synth failed/empty — fall through to standard
-                            # _synthesize_answer below as a defensive backup.
                             log.debug(
                                 f"[COGNITIVE] Compact synthesis returned empty for {_action_upper}; "
                                 "falling back to standard synthesis",
                             )
-                            # Fail-closed: with executor evidence for a control action, keep its metadata
-                            # (evidence_source, source, report) so callers always get the evidence contract even when GGUF
-                            # synthesis is unavailable (test mode, no model). Standard synthesis below may also fail with
-                            # "Model not ready", and this dict carries the metadata to the final result.
                             if _direct_content and _action_upper in _deterministic_direct_payload_actions:
                                 _exec_meta_payload = _chosen_payload if isinstance(_chosen_payload, dict) else {}
                                 _compact_fail_meta = {
@@ -6028,17 +5408,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     if not isinstance(_chosen_payload, dict):
                         pass
                     elif _direct_content:
-                        # Recompute because the non-Quick control guard above
-                        # may have intentionally cleared the payload.
                         try:
                             from eli.cognition.reasoning_modes import canonical_mode as _eli_direct_canon_mode
                             _direct_mode = _eli_direct_canon_mode(reasoning_mode)
                         except Exception:
                             _direct_mode = "quick" if not reasoning_mode else str(reasoning_mode)
                         if _direct_content:
-                            # Persona-bound synthesis: pass only the executor's action content as
-                            # evidence, not the agent bus context block, so the answer focuses on
-                            # the tool result that just ran.
                             try:
                                 _synth_text = self._synthesize_answer(
                                     _direct_content,
@@ -6058,9 +5433,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 or "no gguf model" in _synth_stripped.lower()
                             )
                             if _is_gguf_fail:
-                                # GGUF unavailable: try the reasoning loop as a
-                                # synthesis fallback (mocked in tests, real GGUF
-                                # path in production).
                                 try:
                                     _rl_result = self._run_chat_reasoning_loop(
                                         user_input=user_input,
@@ -6108,17 +5480,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 self._execute_post_actions(trace, _chosen_payload)
                             except Exception as _pa_err:
                                 log.debug(f"[COGNITIVE] Direct post-actions failed: {_pa_err}")
-                            # Merge compact-synth-fail metadata so callers
-                            # always receive evidence_source/source/report even
-                            # when GGUF synthesis is unavailable (test mode / no model).
                             _cfm = locals().get("_compact_fail_meta") or {}
                             _merged_report = dict(_cfm.get("report") or _chosen_payload.get("report") or {})
-                            # Always mark non-quick paths: callers (tests, contracts)
-                            # assert quick_direct_allowed is False for non-Quick modes.
                             _merged_report.setdefault("quick_direct_allowed", False)
-                            # synthesis_validated = True whenever we produced real
-                            # grounded content (GGUF synthesis OR deterministic direct
-                            # fallback).  False only when we have no usable response.
                             _merged_report["synthesis_validated"] = bool(_final_text)
                             _merged_report.setdefault("direct_telemetry_returned", False)
                             return {
@@ -6162,8 +5526,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 except Exception:
                     _ctrl_mode = "quick" if not reasoning_mode else str(reasoning_mode)
 
-                # Maintenance/control actions whose evidence packet IS the user-facing
-                # answer — never run them through CoT (which invents generic plans).
                 _ctrl_direct_finalise = {
                     "SELF_UPDATE",
                     "SELF_ANALYZE",
@@ -6231,10 +5593,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 )
                 _synth = str((_loop_result or {}).get("response") or "").strip()
 
-                # Runtime-status poison guard (ELI_RUNTIME_STATUS_POISON_GUARD_V1 / _V2): synthesis may
-                # rephrase live evidence but must not invent operational claims, future deferrals, memory,
-                # project or dependency claims, or generic assistant chatter. Quick stays direct; this only
-                # rejects bad non-Quick candidates before the final control repair.
                 if _synth and str(action or "").upper() == "RUNTIME_STATUS":
                     _eli_rs_lc = _synth.lower()
                     _eli_rs_poison_terms = (
@@ -6280,13 +5638,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 if _synth and _output_violates_evidence(_synth, _ev_text):
                     log.debug(f"[COGNITIVE] Full control synthesis rejected action={action}; retrying compact synthesis")
                     _synth = ""
-                # Live bug (2026-10-02): META_DIAGNOSTIC synthesis invented a specific reliability
-                # percentage and a named "incident" with no basis in the evidence packet. Neither
-                # was caught here because output_violates_evidence is a fixed phrase/path blocklist,
-                # not a figure check. validate_against_evidence already has that figure check
-                # (_unsupported_figures) and was already wired into the two OTHER control-synthesis
-                # paths (_compact_grounded_synthesis, _synthesize_control_with_mode_framing) — this
-                # full-loop path was the one gate that skipped it.
                 if _synth:
                     try:
                         from eli.cognition.output_governor import validate_against_evidence as _validate_ctrl_evidence
@@ -6366,16 +5717,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception as _control_contract_err:
             log.debug(f"[COGNITIVE] Control contract failed: {_control_contract_err}")
 
-        # Grounded fast-path: aggregate ≥ 0.7 AND grounding > 0.05 (at least one agent
-        # contributed real evidence). Pure route-match with no agent grounding (grounding=0)
-        # should not short-circuit synthesis even if aggregate looks "high" due to base weight.
         _bus_grounding_ok = float(getattr(bus_result, "grounding_confidence", 0.0) or 0.0) > 0.05
         _bus_aggregated = float(getattr(bus_result, "aggregated_confidence", 0.0) or 0.0) if bus_result is not None else 0.0
         _request_context.note_turn_fact("bus_aggregated", round(_bus_aggregated, 4))
-        # Self-contained file/doc actions read real files and carry their own existence guards. They
-        # must be executed, not LLM-synthesised from the prompt (which fabricates summaries of files it
-        # never read). They're deferred from the parallel bus (LLM_ACTIONS) so bus confidence is low;
-        # execute them here regardless of the grounded fast-path line.
         _FILE_SELF_CONTAINED_ACTIONS = {
             "SUMMARIZE_FILE", "CONVERT_DOCUMENT", "ANALYZE_PDF", "ANALYZE_CSV",
             "ANALYZE_PDF_FOLDER", "GENERATE_DOCUMENT", "DOC_GENERATE",
@@ -6395,9 +5739,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         if isinstance(_bus_ar, dict) and _bus_ar:
                             _action_result = dict(_bus_ar)
                     if _action_result is None and bus_result is not None:
-                        # Reuse the system/plugin bus action result before the direct fallback.
-                        # Prevents duplicate execution when AgentBus already ran the action,
-                        # especially failed direct actions such as ANALYZE_PDF.
                         try:
                             for _ar in list(getattr(bus_result, "agent_results", []) or []):
                                 _agent_name = str(getattr(_ar, "agent", "") or "")
@@ -6415,9 +5756,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
                     if _action_result is None:
                         _action_result = _eli_phase13c_bus_action_result(bus_result, action)
-                    # File/doc actions are deferred in the bus (skipped placeholder). Never accept a
-                    # skipped/empty reuse for them: force real execution so the executor reads the
-                    # file (with its existence guard) and the model doesn't fabricate from the path.
                     if _is_file_self_contained and (
                         not isinstance(_action_result, dict)
                         or _action_result.get("skipped")
@@ -6431,16 +5769,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         or _action_result.get('response', '')
                         or ''
                     )
-                    # Self-contained executor answers (file/doc summaries, conversions) are already final: the
-                    # handler read the file and called the model itself. Persona synthesis let a big system prompt
-                    # squeeze the summary out of n_ctx ("no content provided"). Return the handler's answer.
                     _SELF_CONTAINED_LLM_ACTIONS = {
                         "SUMMARIZE_FILE", "CONVERT_DOCUMENT", "GENERATE_DOCUMENT",
                         "DOC_GENERATE", "ANALYZE_PDF", "ANALYZE_CSV",
                         "ANALYZE_PDF_FOLDER",
-                        # MORNING_REPORT is a complete structured report — return it
-                        # verbatim. Re-synthesising it lost half the content and the
-                        # large system prompt truncated the evidence out of n_ctx.
                         "MORNING_REPORT",
                     }
                     if _action_content and str(action or "").upper() in _SELF_CONTAINED_LLM_ACTIONS:
@@ -6506,8 +5838,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             if evidence and str(action).upper() in _grounded_control_actions:
                 try:
                     _ev_for_synthesis = evidence
-                    # For USER_IDENTITY_SUMMARY: strip system diagnostic lines so ELI
-                    # reports PERSONAL facts about the user, not DB health metrics.
                     if str(action).upper() == "USER_IDENTITY_SUMMARY":
                         import re as _re_ev
                         _stat_patterns = (
@@ -6527,7 +5857,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 continue
                             _clean_lines.append(_ln)
                         _ev_for_synthesis = "\n".join(_clean_lines)
-                        # Prepend instruction so the model knows what to include
                         _ev_for_synthesis = (
                             "[INSTRUCTION: This is the ACTIVE USER'S identity data — NOT ELI's. "
                             "Answer in SECOND PERSON. Say 'Your name is X' or 'You are X'. "
@@ -6587,9 +5916,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 except Exception as grounded_err:
                     log.debug(f"[COGNITIVE] Grounded control synthesis failed: {grounded_err}")
 
-            # WEB_SEARCH: with no usable results, show the executor's honest message directly and skip the
-            # model (it re-narrated empty results as "the network toggle was off" and invented dates). With
-            # results, run the hybrid synthesis so ELI answers in its own voice, plus an optional follow-up.
             if str(action).upper() in _WEB_READS:
                 _ws_results = (_action_result.get("results") or []) if isinstance(_action_result, dict) else []
                 _ws_grounded = bool(isinstance(_action_result, dict) and _action_result.get("web_grounded"))
@@ -6634,10 +5960,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         + evidence
                     )
 
-            # ANALYZE_IMAGE: the executor already produced the only honest answer (real OCR text, or a
-            # plain statement that no text was found and there's no vision model). Show it directly, never
-            # let the model narrate a picture it can't see (the "you did not analyze that screenshot,
-            # you're lying" failure).
             if str(action).upper() == "ANALYZE_IMAGE":
                 _img_direct = ""
                 if isinstance(_action_result, dict):
@@ -6656,8 +5978,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         'grounded': True, 'trace': trace,
                     }
 
-            # An action whose handler returned the finished answer, or a question for the user:
-            # that is the reply.
             if (_result_shown_as_is(action, reasoning_mode, _action_result) or _asks_the_user(_action_result)) and isinstance(_action_result, dict):
                 _as_is = str(_action_result.get("response") or _action_result.get("content") or "").strip()
                 if _as_is:
@@ -6677,7 +5997,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     synthesized = self._synthesize_answer(
     evidence, user_input, reasoning_mode=reasoning_mode, action=action)
                     synthesized = govern_output(synthesized, is_grounded=True)
-                    # a reply that denies what the search found is not the answer; the results are
                     if str(action).upper() in _WEB_READS and isinstance(_action_result, dict):
                         try:
                             from eli.runtime.web_answer_check import denies_what_was_found, from_the_results
@@ -6693,9 +6012,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     ok_flag = True
                     if isinstance(_action_result, dict):
                         ok_flag = bool(_action_result.get("ok", True))
-                    # Follow-up offer capture now happens centrally in
-                    # _store_assistant_turn (covers every reply path, not just
-                    # WEB_SEARCH), so no special-casing is needed here.
                     self._store_assistant_turn(synthesized)
                     self._learn_from_result(
                         intent, bus_result.action_result or {}, source=source)
@@ -6751,9 +6067,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     "aggregated_confidence": float(getattr(bus_result, "aggregated_confidence", getattr(bus_result, "agg_conf", 0.0)) or 0.0),
                     "grounding_confidence": float(getattr(bus_result, "grounding_confidence", 0.0) or 0.0),
                 }
-                # Rotate before overwrite so _prev_bus_result holds the prior turn's dispatch.
-                # _build_persona_handoff_once uses it to splice a LAST_TURN_TRACE block into the prompt, grounding
-                # meta questions ("what was your confidence / which agents contributed") in real data.
                 self._prev_bus_result = getattr(self, "_last_bus_result", None)
                 self._last_bus_result = bus_result
             except Exception:
@@ -6773,9 +6086,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     return self._stream_with_followthrough(
                         _fail_closed_stream(),
                         user_input, reasoning_mode)
-                # Pass the bus memory context and bus_result already built above
-                # so _stream_chat does NOT fire a second agent bus dispatch, and
-                # the synthesiser has the full bus_result to work with.
                 return self._stream_with_followthrough(
                     self._stream_chat(
                         user_input, args, context, reasoning_mode=reasoning_mode,
@@ -6787,15 +6097,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 t_mem = time.perf_counter()
                 _mode_prof = self._mode_profile(reasoning_mode)
                 _reserved_tok = int(_mode_prof.get("max_tokens", 512))
-                # FACTUAL query: skip memory retrieval — pure knowledge, no
-                # context needed
                 if _qclass == 'FACTUAL':
                     memory_context = ''
                     log.debug('[MEMORY] FACTUAL query — skipping memory retrieval')
                 else:
                     memory_context = self._retrieve_relevant_memories(
     user_input, intent=intent, reserved_tokens=_reserved_tok)
-                    # Feed high-importance hits into working memory
                     try:
                         if self._working_memory:
                             _hits_raw = self.memory.recall_memory(user_input, limit=10)
@@ -6817,8 +6124,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
     memory_context +
     "\n\n" +
      evidence_context).strip() if memory_context else evidence_context
-                # Inject FileCodeAgent / ReflectionAgent snippets from the bus
-                # into CHAT context so architecture questions get grounded evidence.
                 if bus_result is not None:
                     _bus_block = bus_result.to_context_block()
                     if _bus_block and _bus_block not in memory_context:
@@ -6843,9 +6148,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         reasoning_mode=reasoning_mode,
                     )
 
-                # ── SYNTHESISE: build situation brief from all gathered data ─
-                # Agents (bus) supply context. Synthesiser distils it.
-                # The ELI persona LLM gets a clean brief, not a raw data dump.
                 _ns_brief = ""
                 try:
                     _ns_brief = self._build_persona_handoff_once(
@@ -7092,9 +6394,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         result = _eli_phase13c_bus_action_result(locals().get("bus_result"), action)
         if result is None:
             result = execute_action(action, args)
-            # Don't replan a success: if a redundant re-execution failed but the bus already
-            # produced an ok result for this action, trust it rather than entering the
-            # failure/replan path (which can invent unsupported actions like WEEKLY_REPORT).
             if not result.get("ok", False):
                 _bus_ok = _eli_bus_first_ok_result(locals().get("bus_result"), action)
                 if _bus_ok is not None:
@@ -7106,17 +6405,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 self._awareness.refresh()
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-        # An action that asks the user for a detail has not failed. Logged as a failure and
-        # re-planned, "When is it?" was replaced by whatever a second model call came up with.
         if not result.get("ok", False) and not _asks_the_user(result):
-            # The failure is on record once, by the executor (_action_post_dispatch), keyed by the
-            # action and its arguments. A second row here was keyed by the person's own sentence,
-            # doubled every recurrence count and put their words where self-repair reads.
-            # ── Tool-failure reflection: attempt a re-plan (max 2 retries) ──
             result = self._eli_tool_failure_replan(user_input, action, args, result)
-            # ── End tool-failure reflection ───────────────────────────────
 
-        # ── WorkingMemory: pin successful tool results ─────────────────────
         if result.get("ok") and self._working_memory:
             try:
                 _wm_summary = _eli_summarize_tool_result(action, result)
@@ -7130,7 +6421,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     )
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-        # ── End WorkingMemory pin ──────────────────────────────────────────
 
         raw_response = str(result.get("content", "") or result.get("response", "") or "").strip()
         final_response = raw_response
@@ -7144,24 +6434,15 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "KEYBOARD", "MOUSE_CONTROL", "SCREENSHOT",
             "NEWS_FETCH", "WEB_SEARCH", "WEB_FETCH", "GET_WEATHER",
             "GET_TIME", "GET_DATE", "TIME", "DATE",
-            # Grounded conversation-log timestamp — a fact, return verbatim.
             "MESSAGE_TIME_QUERY",
             "CPU_USAGE", "RAM_USAGE", "SYSTEM_STATS", "GPU_STATUS",
             "SPEAK", "DICTATE", "TRANSCRIBE",
-            # Script/code generation: the artifact is the script on disk and the IDE opening it. The
-            # chat reply is a short acknowledgement from the executor; don't re-synthesise the code
-            # body into chat.
             "GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT",
             "GENERATE_PROJECT", "FIX_FILE",
             "GENERATE_DOCUMENT", "DOC_GENERATE",
             "SELF_IMPROVEMENT_LOG",
-            # Self-maintenance actions return a complete step report from the executor ("Upgrade
-            # complete. 6/6 steps succeeded."). Re-synthesising it through GGUF confabulated false
-            # progress or degenerated to a lone "-Auto"; return it verbatim.
             "SELF_UPGRADE", "SELF_IMPROVE", "SELF_PATCH", "APPROVE_CANDIDATE",
-            # Code-examiner reports are grounded fact — return verbatim.
             "EXAMINE_CODE", "CONFIRM_CODE_FIX", "CANCEL_CODE_FIX",
-            # Habit confirm/decline return a short deterministic acknowledgement.
             "CONFIRM_HABIT", "DECLINE_HABIT",
         }
 
@@ -7183,9 +6464,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception as _final_syn_err:
                 log.debug(f"[COGNITIVE] Final executor synthesis failed: {_final_syn_err}")
                 final_response = raw_response
-        # Degenerate-output guard: the small local model sometimes collapses a grounded answer into
-        # a fragment ("-", "-Auto", "-Auto/G 5/"). Never surface that. Prefer the grounded executor
-        # content; if that is also a stub, give an honest non-empty reply, not a lone dash.
         if _eli_is_fragment_output(final_response):
             if raw_response and not _eli_is_fragment_output(raw_response):
                 log.debug("[COGNITIVE] Fragment synthesis discarded; using grounded executor content")
@@ -7195,11 +6473,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 final_response = (
                     "Sorry — my reply came out garbled there. Could you ask me that again?"
                 )
-        # Fabricated-internals guard: a claim about ELI's own paths or upgrade mechanism is checkable,
-        # so check it (the model once put its databases under a /home/<name> path built from the
-        # user's first name, wrote agent.sqlite for agent.sqlite3 and described a nonexistent
-        # "./upgrade.sh"). Prompt grounding makes that rare, this makes it correctable. Cheap: returns
-        # at once unless a path or script token is present.
         try:
             from eli.runtime.self_facts import repair_self_description as _repair_self
             _repaired, _self_fixes = _repair_self(final_response)
@@ -7209,9 +6482,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             log.debug("self-description repair skipped", exc_info=True)
 
-        # Placeholder/template-leak guard: the model sometimes emits an unfilled scaffold ("[list up
-        # to 3 habits from memory or analysis]") when evidence wasn't gathered or used. A template
-        # is never an answer; prefer grounded executor content, else admit the gap.
         if _eli_is_placeholder_output(final_response):
             if raw_response and not _eli_is_placeholder_output(raw_response):
                 log.debug("[COGNITIVE] Template-placeholder answer discarded; using grounded executor content")
@@ -7234,8 +6504,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 confidence=float(trace.get("agent_confidence") or 0.0),
                 grounding_confidence=float(trace.get("grounding_confidence") or 0.0),
                 agents_used=list(trace.get("agents_used") or []),
-                # Was self._pipeline_req_id — generated once per engine instance and
-                # reused forever. trace["request_id"] is the real per-turn id.
                 req_id=str(trace.get("request_id") or ""),
                 source=source,
             )
@@ -7248,14 +6516,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         return result
 
     def _parse_intent(self, text: str, context: list) -> Dict[str, Any]:
-        # A task the user agreed to is carried out by writing: its words were ELI's, so they are
-        # not routed or resolved into an action a second time.
         _agreed_task = _request_context.agreed_task_var.get()
         if isinstance(_agreed_task, dict) and _agreed_task.get("message") == text:
             return {"action": "CHAT", "args": {"message": text}, "confidence": 0.95,
                     "meta": {"matched_by": "pending_proposal.task", "allow_chat_without_evidence": True}}
-        # Canonical precedence: memory meta / deep personal explain before phatic
-        # or long-question guards can swallow structured identity routes.
         try:
             from eli.execution.route_contracts import classify_precedence_route
             _prec = classify_precedence_route(text)
@@ -7264,16 +6528,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 return _prec
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # A greeting is routed like any message: the rules read it first ("what's new?" is the news, "thanks"
-        # has its own route), and what they leave to chat is read as talk by the router
-        # (routing/command_parser.read_as_talk), so it never reaches the resolver. A fast path here sent
-        # every greeting to chat before the router: the engine and route() gave two routes for one message.
-        # A file or image the user attached is a fact of the message, whatever verb leads it ("this is
-        # the screenshot you took, analyse it"): it is looked at by its own analysis (the router's
-        # extension dispatch, on that path), and the rest of the message is the instruction. Only a
-        # leading document verb reached that dispatch; otherwise the marker was read only by the
-        # resolver behind the model-trust gate, so the turn went to chat, nothing looked at the
-        # image, and the reply described the screen from earlier replies.
         try:
             from eli.execution.router_enhanced import _ATTACHMENT_MARKER_RE, _attachment_marker_path
             from eli.execution.router_enhanced import route as _route_path
@@ -7294,10 +6548,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             router_intent = _route_once(text)
         except Exception as e:
             log.debug(f"[COGNITIVE] Router failed: {e}")
-        # A real deterministic match wins (fast path, no model call), but `fallback.chat` isn't a
-        # match, it only means no rule fired. Dropping to it blindly left ELI unable to act on near-miss
-        # phrasings and let it hallucinate facts (the date). Treat it as unmatched and let the model
-        # resolve intent against the real action catalogue.
         _matched_by = ((router_intent or {}).get("meta") or {}).get("matched_by", "")
         _lever_of = ""
         if (router_intent and router_intent.get("confidence", 0) > 0.5
@@ -7309,17 +6559,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             if _handed is not None:
                 log.debug(f"[COGNITIVE] {_matched_by} handed to the parser's reading: {_handed.get('action')}")
                 return _handed
-            # the rule's outcomes were shown worse than its peers' and the parser has no reading of
-            # this sentence: the resolver reads it (lessons lever parser_first)
             _lever_of, router_intent, _matched_by = _matched_by, None, ""
-        # Unmatched → grounded LLM intent resolver (real catalogue, cached). Only
-        # adopt a confident, actionable result; otherwise fall through to chat.
         try:
             from eli.cognition.llm_intent import is_plain_statement, is_social_checkin
             from eli.cognition.self_claims import asks_about_own_behaviour
             from eli.cognition.supplied_in_message import holds_its_own_answer
-            # A remark, a check-in, or a question/complaint about ELI's own last reply is never a
-            # command: asking the model which action an exasperated "what is going on" was cost 45 s.
             if router_intent and _matched_by == "fallback.chat" and (
                     is_plain_statement(text) or is_social_checkin(text) or asks_about_own_behaviour(text)
                     or holds_its_own_answer(text)):
@@ -7333,9 +6577,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             from eli.cognition.llm_intent import parse_cached
             from eli.runtime.pending_proposal import describe_open, get_follow_up
             li = parse_cached(text, describe_open(get_follow_up()))
-            # Banter guard: the resolver sometimes maps playful input ("use your imagination!") to a
-            # generative action like GENERATE_SCRIPT, which dead-ends on "no description supplied".
-            # If the text has no create-intent, it's conversation: route to CHAT.
             _gen_actions = {"GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT",
                             "GENERATE_PROJECT", "GENERATE_DOCUMENT", "DOC_GENERATE",
                             "CODE_SOLVE"}
@@ -7347,8 +6588,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     r"tool|file|project|implement|design|fix|refactor)\b", text, _re_gi.I,
                 ):
                     li = {"action": "CHAT", "args": {"message": text}, "confidence": 0.55}
-            # What the model resolves is held to the same test as what a rule matches: an action
-            # that changes something is carried out only when the sentence tells ELI to do it.
             try:
                 from eli.execution.route_contracts import fits as _fits, has_what_it_needs
                 if li and not (_fits(text, li) and has_what_it_needs(text, li)):
@@ -7363,7 +6602,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 return _under_lever(li, _lever_of)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # Genuine conversation.
         if router_intent and _matched_by == "fallback.chat":
             return router_intent
         return _under_lever({"action": "CHAT", "args": {"message": text}, "confidence": 0.5}, _lever_of)
@@ -7425,9 +6663,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             persona = ""
 
-        # Cap evidence to leave room for persona + instructions + output.
-        # The _get_chat_response path also clamps for n_ctx, so this is a
-        # secondary guard, not the primary budget enforcer.
         ev_capped = ev if len(ev) <= 8000 else ev[:8000]
 
         prompt = (
@@ -7466,9 +6701,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if not text:
             return ""
 
-        # Structured evidence-grounded validation. Strip-silent mode removes
-        # offending lines so the answer remains clean; if the result is
-        # fundamentally compromised the caller falls back to compact.
         try:
             from eli.cognition.output_governor import validate_against_evidence
             verdict = validate_against_evidence(text, ev, mode="strip_silent")
@@ -7491,9 +6723,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             log.debug(f"[COGNITIVE] Governor validation failed (non-fatal): {gov_err}")
             return text
 
-    # Payload keys that never reach the synthesis prompt: `settings` is the whole settings dict
-    # (~4KB of image/vision/gaze/mode-preset knobs) and would crowd out the answer and leak
-    # configuration into prose. The text keys are already the base content.
     _SYNTH_EVIDENCE_SKIP = frozenset({
         "settings", "content", "response", "result", "raw_tool_text",
         "response_contract", "evidence_source", "generation_invoked",
@@ -7537,10 +6766,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
 
-        # `evidence` is the action's own curated summary — the intended shape.
         _render("STRUCTURED EVIDENCE", payload.get("evidence"))
-        # `report.paths` locates the real databases and model; `report.settings` is
-        # deliberately excluded by _SYNTH_EVIDENCE_SKIP.
         report = payload.get("report")
         if isinstance(report, dict):
             _render("PATHS", report.get("paths"))
@@ -7555,8 +6781,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             extra = extra[:cap].rstrip() + "\n[...structured evidence truncated...]"
         return f"{base}\n\n{extra}" if base else extra
 
-    # Actions whose answer is about the user, so the memory retrieved for the turn is evidence too. Runtime and audit
-    # answers are kept off this list on purpose: their compact prompts stay small to avoid overflowing n_ctx.
     _MEMORY_EVIDENCE_ACTIONS = frozenset({
         "PERSONAL_MEMORY_SUMMARY", "PERSONAL_MEMORY_DEEP_EXPLAIN", "USER_IDENTITY_SUMMARY", "MEMORY_RECALL",
     })
@@ -7578,9 +6802,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         runs in one pass — appropriate for grounded factual questions where
         the answer is the data, not a search.
         """
-        # IMPORTANT: phrases here must NOT be written as first-person directives
-        # ("I will privately consider...") — the 7B model echoes them verbatim.
-        # Use imperative/prescriptive form so the model follows them silently.
         mode_voice = {
             "chain_of_thought": (
                 "Reason step-by-step internally. Output ONLY the final answer."
@@ -7599,25 +6820,17 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             ),
         }.get(str(mode or "").lower(), "Write a direct, accurate answer.")
 
-        # Cap evidence length to leave room for output. n_ctx=16384 ≈ 50K chars;
-        # we leave 4K for system+instructions+query, 4K for output → 8K cap.
         ev = str(evidence or "").strip()
 
-        # Strip absolute project root paths from evidence so they don't bleed
-        # into the final response as ugly filesystem strings.
         try:
             import os as _os_paths
             _proj_root = str(getattr(self, '_project_root', '') or '').strip()
             if not _proj_root:
-                # Derive from this file's location: eli/kernel/engine.py → project root
                 _proj_root = str(_os_paths.path.abspath(
                     _os_paths.path.join(_os_paths.path.dirname(
                         _os_paths.path.abspath(__file__)), '..', '..')
                 ))
             if _proj_root and _proj_root != '/':
-                # Strip the absolute project root to a repo-relative path: '<proj_root>/eli/...' becomes
-                # 'eli/...' by replacing '<proj_root>/' with ''. The old replacement used 'eli/' and created the
-                # bogus 'eli/eli/...' the model echoed. It wasn't a hallucination.
                 ev = ev.replace(_proj_root + '/', '').replace(_proj_root, '')
         except Exception:
             log.debug("suppressed exception", exc_info=True)
@@ -7626,9 +6839,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if len(ev) > _ev_cap:
             ev = ev[:_ev_cap].rstrip() + "\n[...evidence truncated for length...]"
 
-        # A personal-memory question is answered from the retrieved memory as well as the executor payload; without
-        # it the model, bound to its evidence, truthfully reported knowing almost nothing about a user it had 10k
-        # characters of recall on.
         _mem_block = ""
         _mem = str(memory_context or "").strip()
         if _mem and str(action or "").upper() in self._MEMORY_EVIDENCE_ACTIONS:
@@ -7637,10 +6847,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 + _mem[: self._MEMORY_EVIDENCE_CHARS].rstrip() + "\n\n"
             )
 
-        # Compact voice primer so grounded answers still sound like ELI (dry, nerdy, first-person),
-        # not a data terminal, without the full 8k persona that overflowed n_ctx. Character lives in
-        # the phrasing only, the EXACT FACTS contract above binds every fact to the evidence. Taken from
-        # the canonical persona VOICE block when available, else a stable fallback.
         _voice_primer = (
             "VOICE: speak as ELI — direct, dry, a little nerdy and sardonic, transparent, "
             "first-person; never HR, corporate, or customer-service. A bit of edge and "
@@ -7691,9 +6897,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             from eli.cognition import gguf_inference as _gguf
             if _gguf is None:
                 return ""
-            # Force no-think: the evidence is already gathered, this call only phrases it.
-            # Letting a reasoning model open a <think> block here burns the whole budget and
-            # returns empty (the EXPLAIN_MEMORY/COGNITION_RUNTIME loop of ~530s empty passes).
             try:
                 _nt_scope = _gguf.force_no_think()
             except Exception:
@@ -7708,15 +6911,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     top_p=0.85,
                 )
             text = (text or "").strip()
-            # Strip any leftover scaffolding the model may have leaked.
             try:
                 text = _strip_reasoning_scaffold(text)
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-            # Fact-preservation guard: a small model re-narrating evidence often corrupts file paths
-            # ("eli/eli/execution/router_enhanced.py"). Repair doubled path segments deterministically, but
-            # only when the evidence confirms the single form, so a legitimately repeated directory is
-            # never broken.
             try:
                 text = self._repair_synthesis_paths(text, ev)
             except Exception:
@@ -7745,7 +6943,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
         prev = None
         out = text
-        # Loop to catch triple+ corruptions ('eli/eli/eli/').
         while prev != out:
             prev = out
             out = _re.sub(r"\b([A-Za-z0-9_.\-]+)/\1/", _dedupe, out)
@@ -7778,8 +6975,6 @@ def set_engine(engine: "CognitiveEngine") -> None:
 
 def get_engine() -> CognitiveEngine:
     global _engine
-    # Locked: two background threads racing here would each build an engine and
-    # one would be silently discarded, having already started its own daemons.
     with _engine_lock:
         if _engine is None:
             _engine = CognitiveEngine()

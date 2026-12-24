@@ -85,7 +85,6 @@ def test_the_scope_of_a_search_is_stated_so_a_denial_covers_only_that(monkeypatc
     rec = memory_diag.retrieval_record(2, 0, 0, 0, None, searched={"semantic": 0, "exact": 1, "claims": 0, "archive": None})
     text = memory_diag.block(rec)
     assert "archive: not searched" in text and "exact codes/phrases 1" in text and "A denial covers this scope only" in text
-    # "Only say nothing is stored for this scope." read as an order: replies said those words with the answer in hand
     assert "Only say nothing is stored" not in text
 
 
@@ -120,11 +119,6 @@ def test_exact_codes_are_looked_up_as_written(tmp_path, monkeypatch):
     assert "orchid-7319" in " ".join(str(h.get("text") or "") for h in res.semantic_hits).lower()
 
 
-# ── a figure that means something: calibrated chances (eli/cognition/epistemics.py) ────────────
-# The scores ELI gives a reply are engineering indices, not chances of being right. A chance is what
-# they become once they are checked against what the next turn said: of the answers given "0.9",
-# what share proved right. With nothing recorded the chance is the score; it moves as outcomes say.
-
 from eli.cognition import epistemics as ep
 
 
@@ -140,13 +134,11 @@ def test_with_nothing_recorded_the_chance_is_the_score(db):
 
 
 def test_scores_that_prove_too_sure_are_brought_down_and_the_error_measured(db):
-    _settled(db, score=0.9, right=lambda i: i % 2 == 0, n=12, prefix="r")     # "0.9" right half the time
+    _settled(db, score=0.9, right=lambda i: i % 2 == 0, n=12, prefix="r")
     p = ep.calibrate("answer", 0.9, db_path=db)
     assert p.n == 12 and 0.45 < p.p < 0.75
     rep = ep.report("answer", db_path=db)
     assert rep["n"] == 12 and rep["ece_fitted"] < rep["ece_score"] and rep["brier_fitted"] < rep["brier_score"]
-    # the calibration error a reply carries is that of the chances as they were given, each before its
-    # own outcome was known (prequential), not of the fit on the outcomes it was fitted to
     assert rep["n_given"] == 12 and rep["ece"] < rep["ece_score"]
     assert p.ece == pytest.approx(rep["ece"]) and rep["bands"] != [{"range": "0.90-1.00", "n": 12, "predicted": 0.9,
                                                                     "observed": 0.5}]
@@ -168,7 +160,7 @@ def test_the_calibration_error_is_of_the_chances_as_given_not_the_fit_on_its_own
 
 
 def test_scores_that_prove_right_are_left_about_where_they_are(db):
-    _settled(db, score=0.8, right=lambda i: i != 0, n=10, prefix="a")           # "0.8" right nine times in ten
+    _settled(db, score=0.8, right=lambda i: i != 0, n=10, prefix="a")
     assert abs(ep.calibrate("answer", 0.8, db_path=db).p - 0.8) < 0.1
 
 
@@ -188,7 +180,7 @@ def test_a_figure_nothing_settled_yet_does_not_count(db):
 
 def test_the_scoring_rules_and_the_entropy_of_a_vote():
     assert ep.brier([(1.0, 1.0), (0.0, 0.0)]) == 0.0 and ep.brier([(1.0, 0.0)]) == 1.0
-    assert ep.ece([(0.9, 1.0)] * 9 + [(0.9, 0.0)]) == pytest.approx(0.0, abs=1e-9)   # 0.9 given, 0.9 right
+    assert ep.ece([(0.9, 1.0)] * 9 + [(0.9, 0.0)]) == pytest.approx(0.0, abs=1e-9)
     assert ep.ece([(0.9, 0.0)] * 10) == pytest.approx(0.9, abs=1e-9)
     assert ep.entropy([5]) == 0.0 and ep.entropy([1, 1, 1, 1, 1]) == pytest.approx(1.0)
     assert 0.0 < ep.entropy([3, 2]) < ep.entropy([2, 2, 1]) < 1.0
@@ -229,10 +221,6 @@ def test_a_plain_no_denies_what_it_speaks_of_and_agreement_is_no_denial():
         assert not denies(said), said
 
 
-# ── the model's own confidence in the tokens of a reply, read beside the score ──────────────────
-# gguf_inference records, for each user-facing generation, how sure the model was of the tokens it
-# chose (epistemics.FEATURES); the fit weighs each figure by what the outcomes have shown it to tell.
-
 def test_with_no_features_the_fit_is_the_score_alone():
     weights, shift = ep.fit_rows([])
     assert weights == [1.0] + [0.0] * len(ep.FEATURES) and shift == 0.0
@@ -241,7 +229,6 @@ def test_with_no_features_the_fit_is_the_score_alone():
 
 
 def test_a_token_figure_that_tells_right_from_wrong_gains_weight(db):
-    # the same score every time; the replies the model was unsure of token by token proved wrong
     for i in range(16):
         sure = i % 2 == 0
         ep.assess("answer", 0.8, request_id=f"tok{i}", features={"mean_logprob": -0.3 if sure else -2.5},
@@ -269,12 +256,12 @@ def test_the_token_recorder_settles_each_chosen_token_one_step_later():
     from eli.cognition.gguf_inference import _TokenConfidence
     rec = _TokenConfidence()
     logits = np.array([2.0, 1.0, 0.0, -1.0], dtype=np.float32)
-    rec(np.array([5]), logits)                       # step 1: the prompt's last token in, nothing settled
+    rec(np.array([5]), logits)
     assert rec.logprobs == [] and len(rec.entropies) == 1
-    rec(np.array([5, 1]), logits)                    # step 2: token 1 was chosen from step 1's distribution
+    rec(np.array([5, 1]), logits)
     lse = math.log(sum(math.exp(v) for v in logits))
     assert rec.logprobs == [pytest.approx(1.0 - lse)]
-    rec(np.array([5, 1, 0]), logits)                 # step 3: token 0, the likeliest
+    rec(np.array([5, 1, 0]), logits)
     s = rec.summary()
     assert s["tokens"] == 2 and s["min_logprob"] == pytest.approx(1.0 - lse) and s["max_logprob" if False else "mean_logprob"] < 0
     assert s["low_share"] == 0.5 and s["first_entropy"] == pytest.approx(s["mean_entropy"])
@@ -318,7 +305,7 @@ def test_a_figure_is_settled_once_and_a_later_verdict_takes_the_place_of_the_ear
     assert ep.settle("act:7", True, how="stood", kind="act", db_path=db)
     assert ep.settle("act:7", True, how="stood", kind="act", db_path=db)
     assert [y for _s, y, _f in ep.outcomes("act", db_path=db)] == [1.0]
-    assert ep.settle("act:7", False, how="undone", kind="act", db_path=db)     # within seconds: not a repeat
+    assert ep.settle("act:7", False, how="undone", kind="act", db_path=db)
     assert [y for _s, y, _f in ep.outcomes("act", db_path=db)] == [0.0], "the later verdict stands, once"
     assert ep.base_rate("act", db_path=db) == (pytest.approx(1 / 3), 1)
 
@@ -343,11 +330,11 @@ def test_settling_one_kind_keeps_the_other_kinds_fits(db, monkeypatch):
 def test_a_reply_with_no_token_figures_is_not_read_as_the_surest_reply(db):
     """A missing token figure was imputed as log-probability 0 and entropy 0 (certainty), so replies
     with no figures borrowed the confidence of the surest ones."""
-    for i in range(12):       # replies with token figures: sure ones right, unsure ones wrong
+    for i in range(12):
         sure = i % 2 == 0
         ep.assess("answer", 0.8, request_id=f"t{i}", features={"mean_logprob": -0.1 if sure else -2.0}, db_path=db)
         ep.settle(f"t{i}", sure, db_path=db)
-    for i in range(12):       # replies without any (the fast path): mostly wrong
+    for i in range(12):
         ep.assess("answer", 0.8, request_id=f"n{i}", features={}, db_path=db)
         ep.settle(f"n{i}", i % 4 == 0, db_path=db)
     fit = ep.weights_for("answer", db_path=db)

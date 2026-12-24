@@ -32,9 +32,6 @@ from typing import Any
 SQLITE_SUFFIXES = {".sqlite", ".sqlite3", ".db"}
 SIDE_SUFFIXES = ("-wal", "-shm", "-journal")
 
-# Tables that identify a DB as user/agent memory or assistant state.
-# This prevents machine/environment indexes such as system_index.sqlite3
-# from being wiped by default.
 MEMORY_STATE_TABLE_HINTS = {
     "memories",
     "memories_fts",

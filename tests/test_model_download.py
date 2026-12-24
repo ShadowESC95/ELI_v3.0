@@ -17,10 +17,10 @@ from eli.core import model_download as md
 from eli.runtime.model_licences import TEXTS
 
 _G = 2 ** 30
-_OWNER = {"gpu": 7.6 * _G, "ram": 20 * _G, "shared": False}      # one 8 GB card, 32 GB of RAM
-_SMALL = {"gpu": 3.6 * _G, "ram": 12 * _G, "shared": False}      # a 4 GB laptop GPU
+_OWNER = {"gpu": 7.6 * _G, "ram": 20 * _G, "shared": False}
+_SMALL = {"gpu": 3.6 * _G, "ram": 12 * _G, "shared": False}
 _NO_GPU = {"gpu": 0.0, "ram": 12 * _G, "shared": False}
-_MAC = {"gpu": 0.0, "ram": 12 * _G, "shared": True}               # Apple silicon: graphics share the RAM
+_MAC = {"gpu": 0.0, "ram": 12 * _G, "shared": True}
 
 
 def test_every_offered_model_is_pinned_checked_and_licensed_for_a_paid_product():
@@ -63,7 +63,6 @@ def test_a_mixture_of_experts_runs_with_its_experts_in_ram_on_a_small_card():
     assert md.placement(by_key["qwen3.5-9b"], _OWNER) == "gpu"
     assert md.placement(by_key["gpt-oss-120b"], _OWNER) == "too_big"
     assert {md.placement(e, _NO_GPU) for e in md.CATALOG} <= {"cpu", "too_big"}
-    # a Mac's graphics share its RAM: not "on the processor"
     assert {md.placement(e, _MAC) for e in md.CATALOG} <= {"shared", "too_big"}
 
 
@@ -156,7 +155,6 @@ def test_a_model_in_parts_downloads_each_checked_part_and_keeps_its_licence(tmp_
     licence = (tmp_path / "LICENSE.two-parts.txt").read_text(encoding="utf-8")
     assert "Licence: Apache-2.0" in licence and "org/two-parts-GGUF" in licence
 
-    # a file that does not match its published checksum is removed, never kept as the model
     bad = md._pinned({**{k: v for k, v in entry.items() if k not in ("files", "url", "filename")},
                           "key": "bad", "files": [{"path": "bad.gguf", "size": len(parts[0]), "sha256": "f" * 64}]})
     monkeypatch.setattr(md.netguard, "guarded_urlopen", lambda req, timeout=0: _Served(parts[0]))

@@ -33,7 +33,6 @@ def _route(text):
     return router.route(text)
 
 
-# ── both halves must survive ───────────────────────────────────────────────
 @pytest.mark.parametrize("phrase,parts", [
     ("do a web search on KITE and open the browser",
      ["do a web search on KITE", "open the browser"]),
@@ -69,7 +68,6 @@ def test_second_half_is_not_swallowed_into_a_search_query():
     assert "open the browser" not in str(out.get("args", {}).get("query", ""))
 
 
-# ── and ordinary phrases must NOT be torn apart ────────────────────────────
 @pytest.mark.parametrize("phrase", [
     "play tom and jerry",
     "open the file and folder manager",
@@ -87,10 +85,6 @@ def test_questions_are_never_split():
     assert split_commands("what is the weather and should I take a coat?") is None
 
 
-# ── the vocabulary must track what ELI can actually do ─────────────────────
-# Imperative verbs that appear in ELI's own action names. Nouns lifted from
-# action names are deliberately excluded — admitting them would split ordinary
-# phrases, which the cases above forbid.
 _CAPABILITY_IMPERATIVES = {
     "open", "close", "play", "pause", "stop", "set", "get", "run", "send",
     "search", "find", "read", "generate", "create", "write", "schedule",
@@ -117,13 +111,8 @@ def test_capability_imperatives_are_actually_in_the_manifest():
     """Keeps the list above honest: every verb in it must come from a real
     action, so this test fails if a capability is renamed or removed."""
     from tests.claims import _helpers as H
-    actions = {c["action"] for c in H.capabilities()}          # the manifest this run generated
+    actions = {c["action"] for c in H.capabilities()}
     verbs = {a.split("_")[0].lower() for a in actions}
-    # English imperatives ELI accepts that are not action-name prefixes: they
-    # reach their capability through the router rather than by name ("enable
-    # ambient vision" -> AMBIENT_VISION). Verified absent from the manifest by
-    # this test's own first run, which is why they are listed rather than
-    # assumed.
     extra = {"do", "make", "find", "read", "help", "explain", "say", "listen",
              "enable", "disable", "send", "update", "review"}
     orphans = sorted(_CAPABILITY_IMPERATIVES - verbs - extra)

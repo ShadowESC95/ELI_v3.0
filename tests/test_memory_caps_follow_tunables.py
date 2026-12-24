@@ -77,7 +77,7 @@ def test_kg_context_lists_as_many_entities_and_relations_as_the_tunables_allow(t
         kg.add_relation("Atlas", f"uses_part_{i}", f"Part{i}", source="user")
     with patch("eli.core.model_tier.tier_scale", return_value=1.0):
         text = kg.context_for_prompt("Atlas", max_chars=20000)
-    assert text.count("—[uses_part_") == T.snapshot()["cog.kg_relations"]  # was 5
+    assert text.count("—[uses_part_") == T.snapshot()["cog.kg_relations"]
     narrow = kg.context_for_prompt("Atlas", max_chars=20000, max_relations=3)
     assert narrow.count("—[uses_part_") == 3
 
@@ -95,14 +95,14 @@ def test_orchestrator_kg_lookup_uses_the_kg_character_budget():
     with patch("eli.memory.knowledge_graph.get_knowledge_graph", return_value=_KG()), \
             patch("eli.core.model_tier.tier_scale", return_value=1.0):
         agent.kg_search("Atlas", 8)
-    assert calls["max_chars"] == T.snapshot()["cog.kg_max_chars"]  # was min(2000, 8 * 120)
+    assert calls["max_chars"] == T.snapshot()["cog.kg_max_chars"]
     assert calls["max_entities"] == 8
 
 
 def test_context_assembly_shows_the_tunable_number_of_reranked_hits_and_turns():
     from eli.kernel.engine import CognitiveEngine
     eng = CognitiveEngine.__new__(CognitiveEngine)
-    def wm():  # assemble_precise_context writes its result back onto it, so one per call
+    def wm():
         return SimpleNamespace(assembled_context="", reranked_hits=[
             {"text": f"evidence row {i}", "source": "vector", "score": 0.5} for i in range(60)])
     stm = SimpleNamespace(recent_turns=[
@@ -114,9 +114,8 @@ def test_context_assembly_shows_the_tunable_number_of_reranked_hits_and_turns():
         quick, _ = eng.assemble_precise_context("q", working_memory=wm(), short_term_memory=stm,
                                                 reasoning_mode="quick")
         snap = T.snapshot()
-    assert deep.count("evidence row") == snap["cog.rerank_top_k"]   # was a fixed 8
-    assert deep.count("User: turn") == snap["cog.mem_recent_turns"]  # was a fixed 8
-    # Quick keeps a lean prompt (see cognition_tunables.prompt_count).
+    assert deep.count("evidence row") == snap["cog.rerank_top_k"]
+    assert deep.count("User: turn") == snap["cog.mem_recent_turns"]
     assert quick.count("evidence row") == 12
     assert quick.count("User: turn") == 8
 
@@ -125,8 +124,8 @@ def test_orchestrator_verified_block_uses_the_semantic_shown_tunable():
     from eli.cognition import orchestrator as O
     with patch("eli.core.model_tier.tier_scale", return_value=1.0):
         snap = T.snapshot()
-        assert O._verified_shown_limit("research") == snap["cog.mem_semantic_shown"]  # was 6
-        assert O._recent_turns_limit("research") == snap["cog.mem_recent_turns"]      # was 12
+        assert O._verified_shown_limit("research") == snap["cog.mem_semantic_shown"]
+        assert O._recent_turns_limit("research") == snap["cog.mem_recent_turns"]
         assert O._verified_shown_limit("quick") == 12
         assert O._recent_turns_limit("quick") == 8
 

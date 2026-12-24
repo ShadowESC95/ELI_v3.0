@@ -21,7 +21,6 @@ from eli.kernel import prompt_rules as pr
 ALL = pr.all_rules()
 
 
-# ── invariants ───────────────────────────────────────────────────────────────
 def test_core_is_always_present():
     for ui in ("hey", "how do you work", "", "elaborate", "no you didn't"):
         assert pr.CORE in pr.select_rules(ui), f"CORE dropped for {ui!r}"
@@ -46,7 +45,6 @@ def test_selection_is_always_a_subset_of_the_full_block():
         assert remainder == "", "select_rules emitted text not present in all_rules()"
 
 
-# ── fail-safe ────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("ui", ["", "   ", "\n"])
 def test_unassessable_turn_gets_everything(ui):
     assert pr.select_rules(ui) == ALL
@@ -57,7 +55,6 @@ def test_matcher_failure_falls_back_to_everything(monkeypatch):
     assert pr.select_rules("anything at all") == ALL
 
 
-# ── the closed bugs, as triggers ─────────────────────────────────────────────
 @pytest.mark.parametrize("ui", [
     "no you didn't, you made that up",
     "that's not true",
@@ -111,11 +108,8 @@ def test_invented_preferences_guard_whenever_user_facts_are_in_play():
     assert pr.INVENTED_PREFERENCES in pr.select_rules("hey", "some memory", "")
 
 
-# ── the point of the exercise ────────────────────────────────────────────────
 def test_phatic_turn_is_substantially_cheaper():
     fired = pr._triggers("hey eli", "", "")
-    # no_social_deflection is unconditional by design (it lives in the ordered
-    # list only so the bullet order matches the original block).
     assert [k for k in pr._ORDER if fired.get(k)] == ["no_social_deflection"], \
         "a greeting should trigger no conditional guard"
     chosen, full = len(pr.select_rules("hey eli")), len(pr.all_rules())

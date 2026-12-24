@@ -109,14 +109,13 @@ def download(kind: str, key: str, progress: Optional[Callable[[int, int], None]]
     res = dict(download_model(entry, progress_cb=progress))
     res.setdefault("name", entry.get("name") or key)
     if res.get("ok") and res.get("path") and not Path(str(res["path"])).is_file():
-        # never "downloaded" without the file on disk (a full disk or a virus scanner took it)
         res.update(ok=False, error=f"{res['path']} is not on disk after the download: check the free space and "
                                    "any virus scanner, then download again (it resumes)")
     return res
 
 
 class _DownloadThread(QThread):
-    progress = pyqtSignal(int)          # thousandths; Qt's int signals are 32-bit, a byte count overflows them
+    progress = pyqtSignal(int)
     finished_result = pyqtSignal(dict)
 
     def __init__(self, kind: str, key: str, parent=None):

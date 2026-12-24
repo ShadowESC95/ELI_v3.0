@@ -35,18 +35,16 @@ Headless commands:
 
 def run_headless() -> int:
     """Start the headless REPL.  Returns exit code (0 = clean exit)."""
-    # Suppress Qt-related imports by flagging headless environment
     os.environ.setdefault("ELI_HEADLESS", "1")
     os.environ.setdefault("ELI_NO_GUI", "1")
 
     print(_BANNER)
 
-    # ── Load engine ──────────────────────────────────────────────────────────
     print("Loading ELI engine…", flush=True)
     try:
         from eli.kernel.engine import CognitiveEngine
         from eli.cognition.gguf_inference import loads_allowed
-        with loads_allowed():           # starting the terminal mode is the user's own action
+        with loads_allowed():
             engine = CognitiveEngine(auto_init_gguf=True)
         print("Engine ready.\n", flush=True)
     except Exception as exc:
@@ -65,7 +63,6 @@ def run_headless() -> int:
                 reasoning_mode=reasoning_mode,
                 session_id=session_id,
             )
-            # Normalise: engine.process may return str, dict, or generator
             if isinstance(result, str):
                 return result.strip()
             if isinstance(result, dict):
@@ -75,7 +72,6 @@ def run_headless() -> int:
                     or result.get("text")
                     or str(result)
                 ).strip()
-            # Generator — consume all tokens
             tokens = []
             for chunk in result:
                 if isinstance(chunk, dict):
@@ -86,7 +82,6 @@ def run_headless() -> int:
         except Exception as exc:
             return f"[Error] {exc}"
 
-    # ── REPL loop ────────────────────────────────────────────────────────────
     try:
         while True:
             try:
@@ -98,7 +93,6 @@ def run_headless() -> int:
             if not raw:
                 continue
 
-            # Built-in slash commands
             low = raw.lower()
             if low in ("/quit", "/exit", "/q"):
                 print("[HEADLESS] Goodbye.")
@@ -119,8 +113,6 @@ def run_headless() -> int:
                 from eli.cognition.reasoning_modes import canonical_mode as _cm, mode_display as _md
                 public = {"quick", "normal", "advanced", "research", "expert"}
                 canonical = _cm(mode_name)
-                # canonical_mode falls back to "quick" for anything unknown; only treat
-                # it as set when the input was a real public/legacy name.
                 if mode_name in public or _cm(mode_name) != "quick" or mode_name in {"quick", "fast"}:
                     reasoning_mode = canonical
                     print(f"[HEADLESS] Reasoning mode set to: {_md(canonical)}\n")
@@ -128,7 +120,6 @@ def run_headless() -> int:
                     print("[HEADLESS] Unknown mode. Valid: Quick, Normal, Advanced, Research, Expert\n")
                 continue
 
-            # Normal message
             response = _process(raw)
             print(f"ELI: {response}\n")
 

@@ -76,14 +76,13 @@ def test_the_window_shows_the_session_log_setting_as_it_is_by_default():
         def toggle_theme(self):
             pass
     page = _Page()
-    widget = page._build_settings_app_page()       # kept, or Qt deletes the boxes with it
+    widget = page._build_settings_app_page()
     assert page.log_to_file_checkbox.isChecked() is bool(DEFAULTS["log_to_file"]) is True
     text = __import__("pathlib").Path(__import__("eli.gui.main_window._mixins.settings_model",
                                                 fromlist=["x"]).__file__).read_text(encoding="utf-8")
     assert 's.get("log_to_file", False)' not in text
 
 
-# ── The crash record: what ends ELI before Python can say anything ──────────────────────────────
 import json
 import os
 import subprocess

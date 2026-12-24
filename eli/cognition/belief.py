@@ -30,26 +30,21 @@ HOLD = "hold"
 QUESTION = "question"
 CONCEDE = "concede"
 
-# Claim weight by source: the user's own statement is strongest; ELI's inference is weakest and never outranks the user.
 PROVENANCE_WEIGHT: Dict[str, float] = {
-    "user_explicit": 1.0,    # "I am a physicist" / "remember that I …"
-    "user_passing": 0.65,    # mentioned in passing, not the point of the turn
-    "document": 0.6,         # read out of a file the user pointed at
-    "observed": 0.5,         # inferred from behaviour ELI actually saw
-    "inferred": 0.35,        # ELI's own reasoning from other beliefs
+    "user_explicit": 1.0,
+    "user_passing": 0.65,
+    "document": 0.6,
+    "observed": 0.5,
+    "inferred": 0.35,
     "unknown": 0.3,
 }
 
-# Corroboration saturates: the fifth independent observation adds far less than the second.
 CORROBORATION_HALF = 3.0
 
-# Evidence ages, but floors at 0.5 of its original weight ("I was born in Dublin" does not expire).
 EVIDENCE_HALF_LIFE_DAYS = 240.0
 EVIDENCE_AGE_FLOOR = 0.5
 
-# How much better a challenger must be to change ELI's mind; it has to be reachable.
 CONCEDE_MARGIN = 1.15
-# How close two claims must be to count as open: a direct correction must at least open the question.
 QUESTION_BAND = 0.55
 
 
@@ -77,7 +72,6 @@ class Belief:
         now = float(now or time.time())
         prov = PROVENANCE_WEIGHT.get(self.provenance, PROVENANCE_WEIGHT["unknown"])
 
-        # Diminishing but never saturating (1 -> .25, 3 -> .50, 5 -> .63, 9 -> .75).
         n = max(0, int(self.corroboration))
         corr = n / (n + CORROBORATION_HALF) if n else 0.0
 
@@ -224,7 +218,6 @@ def voice(action: str, *, about: str, standing: str, challenger: str, reasons: O
         facts = turn_facts_var.get()
         if facts is not None:
             facts.setdefault("belief_verdicts", []).append(verdict)
-        # the thought is of the turn it was had in, as every thought is
         turn = str((facts or {}).get("request_id") or request_id_var.get() or "")
     except (ImportError, LookupError) as failure:
         log.debug("verdict not put on the turn: %s", failure)

@@ -40,7 +40,6 @@ class IntrospectionAgent:
         return f"Total conversation turns: {turn_count}\nTotal stored memories: {mem_count}"
 
     def get_runtime(self) -> str:
-        # what is loaded now when this process holds it, else what the loader last wrote to disk
         from eli.cognition.context_synthesiser import _runtime_snapshot
         snapshot = _runtime_snapshot()
         settings = {}

@@ -200,7 +200,6 @@ def _write_eli_run() -> Path:
     dest = _eli_run_path()
     dest.parent.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
-        # the pointer's path from its one definition; a literal % is doubled for cmd
         marker = str(install_root_pointer_path()).replace("%", "%%")
         body = (
             "@echo off\r\n"
@@ -262,7 +261,6 @@ def _apps_dir() -> Path:
 
 def _desktop_search_dirs() -> list[Path]:
     dirs = [_apps_dir()]
-    # User-dragged copies on the Desktop stay stale unless we rewrite them too.
     for key in ("XDG_DESKTOP_DIR",):
         raw = os.environ.get(key)
         if raw:
@@ -270,7 +268,6 @@ def _desktop_search_dirs() -> list[Path]:
     desk = Path.home() / "Desktop"
     if desk.is_dir():
         dirs.append(desk)
-    # user-dirs.dirs
     try:
         cfg = Path.home() / ".config" / "user-dirs.dirs"
         if cfg.is_file():
@@ -280,7 +277,6 @@ def _desktop_search_dirs() -> list[Path]:
                     dirs.append(Path(val))
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    # dedupe
     out: list[Path] = []
     seen = set()
     for d in dirs:
@@ -404,9 +400,8 @@ def scrub_stale_eli_desktops(*, dry_run: bool = False) -> list[Path]:
         except Exception:
             continue
         if not _is_own_entry(text, path):
-            continue  # another ELI version's launcher: not ours to judge
+            continue
         kill = False
-        # Any Path= to a missing directory → GNOME hard-fail
         for line in text.splitlines():
             if not line.startswith("Path="):
                 continue
@@ -418,7 +413,6 @@ def scrub_stale_eli_desktops(*, dry_run: bool = False) -> list[Path]:
                 kill = True
                 break
         if not kill and re.search(r"linux-portable|/ELI_v[23]-[\d.]+-linux", text):
-            # Exec still embeds an extract folder (even with Path= removed)
             kill = True
         if not kill:
             continue
@@ -444,7 +438,6 @@ def _publish_desktop_copies(apps: Path, entries: dict[str, tuple]) -> list[Path]
             log.debug("suppressed exception", exc_info=True)
         if not desk_dir.is_dir():
             continue
-        # Always refresh known ELI shortcuts on Desktop (create if missing).
         for fname in entries:
             src = apps / fname
             if not src.is_file():
@@ -456,7 +449,6 @@ def _publish_desktop_copies(apps: Path, entries: dict[str, tuple]) -> list[Path]
                 written.append(dest)
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-        # Remove any leftover differently-named ELI stubs on Desktop
         for old in list(desk_dir.glob("eli*.desktop")) + list(desk_dir.glob("ELI*.desktop")):
             if old.name in entries:
                 continue
@@ -478,7 +470,6 @@ def _publish_desktop_copies(apps: Path, entries: dict[str, tuple]) -> list[Path]
 
 
 def _write_linux_desktop(root: Path, *, force: bool = False) -> list[Path]:
-    # Kill GNOME-dead stubs FIRST so a later copy cannot resurrect Path=.
     scrub_stale_eli_desktops()
     eli_run = _write_eli_run()
     write_install_root(root)
@@ -522,7 +513,7 @@ def _write_linux_desktop(root: Path, *, force: bool = False) -> list[Path]:
         except Exception:
             continue
         if not _is_own_entry(txt, old):
-            continue  # another ELI version's launcher
+            continue
         if force or _desktop_is_stale(txt, eli_run, version) or old.name in entries:
             if old.name not in entries and _desktop_is_stale(txt, eli_run, version):
                 old.unlink(missing_ok=True)
@@ -543,7 +534,6 @@ def _write_linux_desktop(root: Path, *, force: bool = False) -> list[Path]:
             body += "StartupWMClass=ELI\n"
         if version:
             body += f"X-ELI-Version={version}\n"
-        # Never set Path= — GNOME fails hard if that directory is missing.
         dest = apps / fname
         dest.write_text(body, encoding="utf-8")
         dest.chmod(0o755)
@@ -561,7 +551,6 @@ def _write_linux_desktop(root: Path, *, force: bool = False) -> list[Path]:
     return written
 
 
-# The shortcuts this product makes, by action; every name carries the product's own name.
 def _shortcut_labels(actions) -> Dict[str, str]:
     name = _display_name()
     labels = {"gui": name, "serve": f"{name} Server (Web App)", "setup": f"{name} Setup",
@@ -569,7 +558,6 @@ def _shortcut_labels(actions) -> Dict[str, str]:
     return {action: labels[action] for action in actions}
 
 
-# The names every product used to share, by action: removed only where they lead to this product.
 _LEGACY_LABELS = {"serve": "ELI Server (Web App)", "setup": "ELI Setup", "uninstall": "ELI Uninstall"}
 
 
@@ -610,7 +598,6 @@ def _write_windows_shortcuts(root: Path) -> list[Path]:
     try:
         import win32com.client  # type: ignore
     except Exception:
-        # Fall back: write a tiny PowerShell that creates shortcuts without pywin32
         return _write_windows_shortcuts_ps(root, eli_run)
 
     programs = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
@@ -635,7 +622,7 @@ def _write_windows_shortcuts(root: Path) -> list[Path]:
         sc = shell.CreateShortcut(str(path))
         sc.TargetPath = str(eli_run)
         sc.Arguments = action
-        sc.WorkingDirectory = str(stable_user_root())  # NOT the extract folder
+        sc.WorkingDirectory = str(stable_user_root())
         sc.Description = f"ELI — {action}"
         if icon:
             sc.IconLocation = icon
@@ -652,7 +639,6 @@ def _write_windows_shortcuts_ps(root: Path, eli_run: Path) -> list[Path]:
     for label in _LEGACY_LABELS.values():
         old = programs / f"{label}.lnk"
         if old.is_file():
-            # removed only when it leads to this product's own runner
             powershell("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ELI_PS_LNK); "
                        "if ($s.TargetPath -eq $env:ELI_PS_TARGET) { Remove-Item -LiteralPath $env:ELI_PS_LNK }",
                        timeout=None, env={"ELI_PS_LNK": str(old), "ELI_PS_TARGET": str(eli_run)})
@@ -763,7 +749,7 @@ def ensure_desktop_launchers(root: Optional[Path | str] = None) -> bool:
     if os.environ.get("APPIMAGE") or os.environ.get("ELI_SKIP_DESKTOP_REFRESH") == "1":
         return False
     if getattr(sys, "frozen", False):
-        if not sys.platform.startswith("linux"):    # Linux: eli_entry._integrate cleans its own up
+        if not sys.platform.startswith("linux"):
             try:
                 for path in remove_broken_shortcuts():
                     log.info("removed a shortcut an earlier version left that could not start ELI: %s", path)
@@ -771,7 +757,6 @@ def ensure_desktop_launchers(root: Optional[Path | str] = None) -> bool:
                 log.debug("old shortcuts could not be checked", exc_info=True)
         return False
     try:
-        # Always kill GNOME-dead Path= stubs first (even if root discovery fails).
         scrub_stale_eli_desktops()
         r = _discover_root(root)
         if r is None:

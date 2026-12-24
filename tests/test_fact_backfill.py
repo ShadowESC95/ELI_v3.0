@@ -50,8 +50,6 @@ def db(tmp_path):
     PE.ensure_profile_tables(path)
     con = sqlite3.connect(str(path))
     cur = con.cursor()
-    # conversation_turns belongs to Memory, not the profile extractor, so
-    # ensure_profile_tables does not create it.
     cur.execute("""
         CREATE TABLE IF NOT EXISTS conversation_turns (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -67,7 +65,6 @@ def db(tmp_path):
                 (f"s{s}", role, f"turn {t} of session {s}, about the electrolyser",
                  1000 + s * 100 + t, 1000 + s * 100 + t),
             )
-    # A session too short to carry a durable fact.
     cur.execute("INSERT INTO conversation_turns (session_id, role, content, ts, timestamp) "
                 "VALUES ('tiny','user','hi',9000,9000)")
     con.commit()
@@ -83,8 +80,6 @@ def _patterns(path):
         con.close()
 
 
-# ── the gate ─────────────────────────────────────────────────────────────────
-
 def test_it_never_cold_loads_a_model(db, monkeypatch):
     """Pulling gigabytes off disk to mine history is never worth it. With no
     broker passed and nothing resident, it must decline rather than load."""
@@ -95,8 +90,6 @@ def test_it_never_cold_loads_a_model(db, monkeypatch):
     assert out["sessions_processed"] == 0
     assert "no model resident" in out["reason"]
 
-
-# ── the work ─────────────────────────────────────────────────────────────────
 
 def test_it_mines_historical_sessions(db):
     before = _patterns(db)
@@ -123,23 +116,16 @@ def test_sessions_too_short_to_carry_a_fact_are_skipped(db):
     assert out["skipped_thin"] >= 1
 
 
-# ── resumability ─────────────────────────────────────────────────────────────
-
 def test_a_second_run_does_not_redo_the_work(db):
     """~25s per session means a full history is ~30 minutes. Restarting from
     zero after an interruption would make the job unusable."""
     b1 = _Broker()
     PE.backfill_facts_from_sessions(db_path=db, broker=b1)
-    # The exact first-run count is incidental — the summariser may infer more
-    # than once per session. What matters is that work happened.
     assert b1.calls > 0
 
     b2 = _Broker()
     out = PE.backfill_facts_from_sessions(db_path=db, broker=b2)
     assert b2.calls == 0, "re-summarised sessions it had already mined"
-    # All four, not three: a session too thin to carry a fact is still one this
-    # pass has CONSIDERED, and re-reading it every run costs time to reach the
-    # same conclusion.
     assert out["skipped_done"] == 4
 
 

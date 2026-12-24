@@ -48,7 +48,6 @@ def _same_but_for_the_date(path: Path, text: str) -> bool:
         return False
     return _DATE_LINE.sub(r"\1\2", old) == _DATE_LINE.sub(r"\1\2", text)
 
-# action -> (category, description, [phrases]); facets are explained in effectors/registry.py.
 from eli.execution.effectors import registry as _registry
 
 _C: "OrderedDict[str, Tuple[str, str, List[str]]]" = _registry.CATALOGUE
@@ -186,8 +185,6 @@ _add("Files & notes", "GET_CLIPBOARD", "Read the clipboard", "“what's in my cl
 _add("Files & notes", "SET_CLIPBOARD", "Write to the clipboard", "“copy this to the clipboard”", shown="quick", direct=True, takes={"text": "the text"}, needs=("text",))
 
 _add("Generation (docs/code)", "GENERATE_DOCUMENT", "Grounded document via the multi-stage pipeline (evidence → plan/outline → sections → review→revise)", "“generate a document about X”", "“write a report on Y”", shown="quick", effect="local-file-write", takes={"topic": "what it is about", "format": "md, docx, pdf or txt"}, needs=("topic",))
-# The same drafting under a second name: the intent resolver reads each "NAME: description" here, and a change to the
-# list moved its answers on unrelated sentences (the model gate), so the names it has always been offered stay.
 _add("Generation (docs/code)", "CREATE_DOCUMENT", "Multi-stage grounded document (plan→draft→review); single-pass fallback", "“create a document on X”", shown="quick", effect="local-file-write", takes={"topic": "what it is about", "format": "md, docx, pdf or txt"}, needs=("topic",))
 _add("Generation (docs/code)", "DATA_FABRICATOR", "Generate synthetic/test data", "“fabricate a test dataset for X”", shown="quick", effect="local-file-write", takes={"topic": "what the data is about"})
 _add("Generation (docs/code)", "GENERATE_SCRIPT", "Generate a runnable script via the coding agent", "“write a bash script to monitor the GPU”", effect="local-file-write", takes={"description": "what the program should do", "language": "the language"}, needs=("description",))
@@ -203,7 +200,6 @@ _add("Generation (docs/code)", "OPEN_IN_IDE", "Open a generated artifact in the 
 _add("System status & info", "CPU_USAGE", "Current CPU usage", "“cpu usage”", shown="quick", direct=True, open=True, takes={})
 _add("System status & info", "RAM_USAGE", "Current memory usage", "“how much ram is free”", shown="quick", direct=True, open=True, takes={})
 _add("System status & info", "GPU_STATUS", "GPU/VRAM status", "“gpu status”", "“nvidia-smi”", shown="quick", direct=True, open=True,
-     # what a question asks the state of, for this report (command_parser.route_runtime_question)
      state_of={w: {"explain": True} for w in ("gpu", "gpus", "vram", "cuda", "nvidia", "nvidia-smi", "graphics card", "graphics cards",
                                               "layers", "gpu layers", "n_gpu_layers", "offload", "offloaded", "offloading", "gpu temperature")}, takes={"question": "what is asked about it"})
 _add("System status & info", "SYSTEM_STATS", "Combined system stats", "“system stats”", shown="quick", direct=True, open=True, takes={})
@@ -229,7 +225,6 @@ _add("System status & info", "CHECK_CHRONAL_ALIGNMENT", "Playful date/time sanit
      whole=("check chronal alignment", "check the chronal alignment", "what is the chronal alignment", "what is chronal alignment"), takes={"question": "what is asked about it"})
 
 _add("Grounded introspection", "RUNTIME_STATUS", "Live runtime: model, ctx, GPU layers, batch", "“what are you running on”", "“runtime status — everything”", shown="quick", direct=True, open=True,
-     # which model runs is asked "what model ...", "which model ..." (command_parser._WHICH_MODEL)
      state_of={w: {} for w in ("settings", "parameters", "params", "config", "configuration", "cpu", "threads", "thread count",
                                "n_threads", "provider", "inference provider", "llm provider", "model provider", "backend",
                                "model name", "model path", "model file", "model size", "model weights", "quant",
@@ -243,12 +238,10 @@ _add("Grounded introspection", "GUI_RUNTIME_AUDIT", "Audit GUI wiring with file-
 _add("Grounded introspection", "DIAGNOSE_WRAPPERS", "Show the executor middleware/wrapper chain", "“show the executor wrapper chain”", shown="quick", offered=False, takes={})
 _add("Grounded introspection", "COGNITION_STATUS", "Cognition runtime status", "“cognition status”", shown="quick", direct=True, open=True, takes={})
 _add("Grounded introspection", "EXPLAIN_COGNITION_RUNTIME", "Explain the cognition runtime verbatim", "“explain your cognition runtime”", shown="quick", direct=True, open=True,
-     # what a question about ELI's speed names: asked of ELI, it is answered from the runtime, in words
      explains=("slow", "slower", "slowly", "fast", "faster", "speed", "response time", "reply time", "latency",
                "taking so long", "take so long", "takes so long", "taking long", "lag", "lagging",
                "tokens per second", "tokens a second", "tokens/s", "tok/s", "tk/s", "t/s", "token rate",
                "generation speed", "eval speed", "prompt eval", "eval rate", "throughput"),
-     # one setting of the runtime, and the memory inference takes, measured live in this action's report
      state_of={**{w: {"diagnostic_focus": "inference_ram"} for w in ("ram", "inference ram")},
                **{w: {"diagnostic_focus": "inference_runtime"} for w in ("context", "context window", "context size", "context length",
                                                                         "ctx", "n_ctx", "batch", "batch size", "n_batch")}}, takes={"question": "what is asked about it"})
@@ -269,7 +262,6 @@ _add("Grounded introspection", "CODE_CHANGES", "Recent code changes", "“what c
 _add("Grounded introspection", "NAME_SOURCE_AUDIT", "Where ELI's knowledge of your name comes from", "“how do you know my name”", shown="quick", direct=True, takes={})
 _add("Grounded introspection", "REASONING_MODE_STATUS", "Current reasoning mode", "“what reasoning mode are you in”", shown="quick", direct=True, open=True, takes={})
 _add("Grounded introspection", "EXPLAIN_ALL_REASONING_MODES", "Describe all 5 reasoning modes", "“explain all your reasoning modes”", shown="quick", open=True, takes={})
-# The documented phrase must reach SELF_REPORT (the claims suite checks it).
 _add("Grounded introspection", "SELF_REPORT", "What ELI has recently done/worked on (code, commits, runtime)", "“what updates have you made recently”", shown="quick", direct=True, takes={})
 
 _add("Memory & profile", "MEMORY_STORE", "Store a durable fact", "“remember that my sister's name is Anna”", shown="quick", effect="memory-write", takes={"text": "what to remember"}, needs=("text",))
@@ -351,7 +343,6 @@ _add("Tasks, time & planning", "DECLINE_HABIT", "Decline a proposed habit", "“
 _add("Tasks, time & planning", "EXECUTE_GOAL", "Carry out a stored goal, or a new one in your words: its first step now, the rest by itself", "“execute goal X”", offered="asked", takes={"goal": "the task"}, needs=("goal",))
 _add("Tasks, time & planning", "GOAL_PROGRESS", "How far ELI is with the tasks it works through by itself, step by step", "“how is the task going?”", "“how are your tasks going?”",
      "“how far are you with the task?”", "“show your progress”", reports={"your goals": {}, "your tasks": {}, "your progress": {}}, takes={})
-# What is scheduled and what changed is the scheduler's word, in every mode.
 _add("Tasks, time & planning", "LIST_TASKS", "What is scheduled for later", "“list my scheduled tasks”", "“what is scheduled?”", shown="always", takes={})
 _add("Tasks, time & planning", "CANCEL_TASK", "Take a scheduled task off the list", "“cancel task 12”", shown="always", takes={"job_id": "the job's number"}, needs=("job_id",))
 _add("Tasks, time & planning", "RESCHEDULE_TASK", "Move a scheduled task to another time", "“move task 12 to 14:00”", shown="always", takes={"job_id": "the job's number", "when": "the new time"}, needs=("job_id", "when"))
@@ -400,7 +391,6 @@ def generate_capabilities_doc(manifest=None, to=None) -> Dict:
     caps, routable, plugin = _load_manifest(manifest)
     all_actions = {c["action"] for c in caps}
 
-    # Routable actions without a curated phrase get a placeholder and are reported.
     needs_phrase = sorted(a for a in routable if a not in _C)
 
     cats: "OrderedDict[str, list]" = OrderedDict((c, []) for c in _CAT_ORDER)
@@ -464,7 +454,7 @@ def generate_capabilities_doc(manifest=None, to=None) -> Dict:
 
 
 if __name__ == "__main__":
-    r = generate_capabilities_doc(to=OUT)          # the tracked blueprint, asked for by name
+    r = generate_capabilities_doc(to=OUT)
     print(f"Wrote {r['path']}")
     print(f"  documented {r['documented']}/{r['routable']} routable")
     if r["needs_phrase"]:

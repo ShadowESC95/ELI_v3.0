@@ -23,7 +23,6 @@ from . import _helpers as H
 
 _PLUGIN = {c["action"] for c in H.capabilities() if c.get("plugin")}
 
-# action -> reason it is not a single-phrase router target (legit; not a gap)
 _EXEMPT = {
     "CHAT": "fallback for anything unmatched",
     "OPEN_IN_IDE": "post-action (auto after generate)",
@@ -44,7 +43,6 @@ _EXEMPT = {
     "CHECK_CHRONAL_ALIGNMENT": "novelty action; phrasing variable",
     "MESSAGE_TIME_QUERY": "meta time-of-message query; phrasing variable",
     "GET_STATUS": "generic status; overlaps RUNTIME/SYSTEM status",
-    # identity/memory/awareness → CHAT on purpose (persona summarises gathered evidence)
     "AWARENESS_STATUS": "routes to CHAT → IntrospectionBus gathers + persona summarises",
     "ELI_IDENTITY_AUDIT": "routes to CHAT → IntrospectionBus gathers + persona summarises",
     "MEMORY_RECALL": "engine memory-grounded path, not a bare router match",
@@ -66,7 +64,6 @@ _EXEMPT = {
     "SHELL_EXEC": "security-gated; bare phrase → CHAT unless full-control enabled",
 }
 
-# documented-equivalent route targets (action emits/serves via these)
 _ACCEPTABLE = {
     "OPEN_BROWSER": {"OPEN_APP", "OPEN_URL"},
     "OPEN_IDE": {"OPEN_IN_IDE", "OPEN_APP"},
@@ -83,16 +80,11 @@ _ACCEPTABLE = {
     "SHELL_EXEC": {"RUN_CMD"},
     "LIST_NOTES": {"LIST_DIR"},
     "DOC_GENERATE": {"GENERATE_DOCUMENT"},
-    "CREATE_DOCUMENT": {"GENERATE_DOCUMENT"},   # one drafting handler under both names (effectors/document_creation.py)
-    # minimise/hide-window family: all five are served by ONE executor branch
-    # (executor_enhanced.py: `if a in ("MINIMIZE_APP","MINIMISE_APP","HIDE_APP",
-    # "MINIMIZE_WINDOW","MINIMISE_WINDOW")`), so they are functional synonyms and the
-    # router correctly collapses their phrases onto the canonical MINIMIZE_APP.
+    "CREATE_DOCUMENT": {"GENERATE_DOCUMENT"},
     "MINIMISE_WINDOW": {"MINIMIZE_APP"},
     "MINIMIZE_WINDOW": {"MINIMIZE_APP"},
     "MINIMISE_APP": {"MINIMIZE_APP"},
     "HIDE_APP": {"MINIMIZE_APP"},
-    # a bare "left click" clicks where the gaze cursor is: the same click, by design
     "MOUSE_CONTROL": {"GAZE_CLICK"},
 }
 

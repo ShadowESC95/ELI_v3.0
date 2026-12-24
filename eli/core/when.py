@@ -24,9 +24,7 @@ _MONTHS = {
     "oct": 10, "november": 11, "nov": 11, "december": 12, "dec": 12,
 }
 
-# "in 20 minutes", "in 2 hrs", "in 3 days"
 _REL_RX = re.compile(r"\bin\s+(\d+)\s*(hours?|hrs?|minutes?|mins?|days?)\b", re.I)
-# "at 7", "for 8:45am", "by 19:30", "@ 9pm", and a bare "8:45am"
 _CLOCK_RX = re.compile(
     r"(?:\b(?:at|for|by|around|@)\s*)?\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b"
     r"|(?:\b(?:at|for|by|around|@)\s*)\b(\d{1,2})(?::(\d{2}))\b"
@@ -55,13 +53,13 @@ def _clock_from(text: str) -> Optional[Tuple[int, int]]:
     if not m:
         return None
     g = m.groups()
-    if g[0] is not None:            # H[:MM] am/pm
+    if g[0] is not None:
         hh, mm, ap = int(g[0]), int(g[1] or 0), (g[2] or "").lower()
-    elif g[3] is not None:          # prefixed H:MM
+    elif g[3] is not None:
         hh, mm, ap = int(g[3]), int(g[4] or 0), ""
-    elif g[5] is not None:          # prefixed bare H
+    elif g[5] is not None:
         hh, mm, ap = int(g[5]), 0, ""
-    elif g[6] is not None:          # bare H:MM
+    elif g[6] is not None:
         hh, mm, ap = int(g[6]), int(g[7] or 0), ""
     else:
         return None
@@ -70,7 +68,6 @@ def _clock_from(text: str) -> Optional[Tuple[int, int]]:
         hh += 12
     elif ap == "am" and hh == 12:
         hh = 0
-    # Reject nonsense ("at 25") rather than wrapping it.
     if not (0 <= hh <= 23 and 0 <= mm <= 59):
         return None
     return hh, mm
@@ -89,7 +86,6 @@ def parse_when(text: str, *, now: Optional[datetime] = None,
     if not t:
         return _default_ts(now, default)
 
-    # 1. Relative offsets win — they are unambiguous.
     m = _REL_RX.search(t)
     if m:
         n, unit = int(m.group(1)), m.group(2).lower()
@@ -107,7 +103,6 @@ def parse_when(text: str, *, now: Optional[datetime] = None,
     has_tomorrow = bool(re.search(r"\btomorrow\b", t))
     has_overnight = bool(re.search(r"\bovernight\b", t))
 
-    # 2. Explicit calendar dates.
     base: Optional[datetime] = None
     m = _ISO_RX.search(t)
     if m:
@@ -127,7 +122,6 @@ def parse_when(text: str, *, now: Optional[datetime] = None,
             except ValueError:
                 base = None
 
-    # 3. Weekday names ("on sunday").
     if base is None:
         m = _WEEKDAY_RX.search(t)
         if m:
@@ -137,7 +131,6 @@ def parse_when(text: str, *, now: Optional[datetime] = None,
                 ahead = 7
             base = now + timedelta(days=ahead)
 
-    # 4. Day words.
     if base is None:
         if has_tomorrow:
             base = now + timedelta(days=1)
@@ -150,7 +143,6 @@ def parse_when(text: str, *, now: Optional[datetime] = None,
         return _default_ts(now, default)
 
     if clock is None:
-        # A day with no clock: overnight/tonight → 02:00, otherwise a sane morning.
         hh, mm = ((OVERNIGHT_HOUR, 0) if (has_overnight or has_tonight)
                   else (_TOMORROW_DEFAULT_HOUR, 0))
     else:
@@ -162,7 +154,6 @@ def parse_when(text: str, *, now: Optional[datetime] = None,
     if target > now:
         return target.timestamp()
 
-    # A past instant: "tonight"/"overnight" and a bare "at 7" roll forward; one on a named day ("8:45am today" at 08:46) is None.
     if has_tonight or has_overnight:
         return (target + timedelta(days=1)).timestamp()
     names_a_calendar_day = bool(has_today or has_tomorrow

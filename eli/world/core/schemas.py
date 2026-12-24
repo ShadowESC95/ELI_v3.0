@@ -42,10 +42,10 @@ class AwarenessState:
     curiosity: float = 0.5
     repair_pressure: float = 0.0
     memory_confidence: float = 0.7
-    evidence_confidence: float = 0.7      # the mean calibrated chance its replies were right this sitting
-    answers: int = 0                      # how many replies that mean rests on (eli/cognition/epistemics.py)
-    tools: int = 0                        # how many tool runs this sitting's repair pressure rests on
-    surprises: int = 0                    # how many surprises this sitting's curiosity rests on (eli/cognition/curiosity.py)
+    evidence_confidence: float = 0.7
+    answers: int = 0
+    tools: int = 0
+    surprises: int = 0
     tool_activity: float = 0.0
     reflection_depth: float = 0.0
     autonomy_pressure: float = 0.0
@@ -110,7 +110,6 @@ class EliWorldState:
     awareness: AwarenessState = field(default_factory=AwarenessState)
     avatar: AvatarState = field(default_factory=AvatarState)
     rooms: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    # Places beyond the nine rooms of the house: ELI's own room (eli/world/building.py).
     spaces: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     objects: Dict[str, WorldObject] = field(default_factory=dict)
     events: List[WorldEvent] = field(default_factory=list)

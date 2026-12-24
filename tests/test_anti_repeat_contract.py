@@ -47,8 +47,8 @@ def test_contract_is_emitted_when_eli_has_spoken():
     convo = [{"role": "assistant", "content": LOOP}, {"role": "user", "content": "yo"}]
     c = _build_contract(convo)
     assert "ALREADY SAID" in c
-    assert "post-breakfast haze" in c          # the exact line is quoted back
-    assert "re-ask a question" in c            # covers the repeated "How are you?"
+    assert "post-breakfast haze" in c
+    assert "re-ask a question" in c
 
 
 def test_contract_absent_on_a_fresh_conversation():
@@ -59,7 +59,7 @@ def test_contract_absent_on_a_fresh_conversation():
 def test_contract_quotes_at_most_three_and_truncates():
     convo = [{"role": "assistant", "content": f"{LOOP} #{i}"} for i in range(6)]
     c = _build_contract(convo)
-    assert c.count("  - ") == 3               # bounded, so it can't bloat the prompt
+    assert c.count("  - ") == 3
     for line in [l for l in c.splitlines() if l.startswith("  - ")]:
         assert len(line) <= 226
 

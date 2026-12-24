@@ -32,7 +32,7 @@ def test_a_preview_overtaken_by_new_choices_ends_quietly(monkeypatch, caplog):
     import logging
     try:
         from eli.gui.panels.startup import _PlanPreviewThread
-    except Exception as exc:  # Qt bindings are stubbed in the headless test env
+    except Exception as exc:
         pytest.skip(f"GUI panels unavailable here: {exc}")
     from eli.core import load_plan
     import eli.cognition.model_load_diagnostics as mld
@@ -67,7 +67,7 @@ class _Box:
 def _choice(rows, mode="auto"):
     try:
         from eli.gui.panels.startup import StartupModelSelectionDialog
-    except Exception as exc:  # Qt bindings are stubbed in the headless test env
+    except Exception as exc:
         pytest.skip(f"GUI panels unavailable here: {exc}")
     fake = SimpleNamespace(_gpu_rows=[(i, _Box(on, en), _Box(share=sh)) for i, (on, en, sh) in enumerate(rows)],
                            gpu_split_combo=SimpleNamespace(currentData=lambda: mode))
@@ -97,7 +97,7 @@ def test_on_automatic_the_share_boxes_show_the_split_the_plan_chose(mode, shown)
     an automatic plan as a choice of their own. A manual split is the user's and is left as typed."""
     try:
         from eli.gui.panels.startup import StartupModelSelectionDialog
-    except Exception as exc:  # Qt bindings are stubbed in the headless test env
+    except Exception as exc:
         pytest.skip(f"GUI panels unavailable here: {exc}")
     shares = [_Share(50), _Share(50)]
     fake = SimpleNamespace(_plan_generation=4, plan_preview_label=SimpleNamespace(setText=lambda t: None),

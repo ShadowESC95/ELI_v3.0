@@ -29,12 +29,9 @@ log = logging.getLogger(__name__)
 
 CHAR_PREFIX = "char:"
 
-# `base` is the ideal Kokoro voice, `fallback` an ordered list of gender-matched stand-ins; the effect chain carries the personality.
 _MALE_FALLBACKS = ["bm_george", "bm_fable", "am_michael", "am_fenrir", "am_puck"]
 _FEMALE_FALLBACKS = ["af_heart", "af_bella", "bf_emma", "af_nicole"]
-# Built-in voice styles: each preset is a Kokoro voice (Apache-2.0) plus an ffmpeg effect chain.
 # ELI ships no impersonations of copyrighted characters (HAL, JARVIS, Rick, TARS); users may clone
-# locally from their own reference clips (CREATE_VOICE).
 _BUILTIN: Dict[str, Dict[str, Any]] = {
     "calm": {
         "label": "Calm & measured",
@@ -179,8 +176,6 @@ def _wav_sample_rate(wav_bytes: bytes) -> int:
 
 def _build_filter_chain(spec: Dict[str, Any], sample_rate: int) -> str:
     parts: list[str] = []
-    # Pitch shift in semitones without changing duration: resample up/down, then
-    # correct tempo back. atempo only accepts 0.5–2.0, which covers ±12 semitones.
     try:
         semitones = float(spec.get("pitch") or 0.0)
     except (TypeError, ValueError):
@@ -213,8 +208,6 @@ def apply_fx(wav_bytes: bytes, spec: Dict[str, Any]) -> Optional[bytes]:
         return wav_bytes
     outpath = ""
     try:
-        # Output to a seekable temp file (NOT pipe:1) so ffmpeg backfills correct RIFF/
-        # data sizes — a piped WAV has placeholder sizes that break strict decoders.
         fd, outpath = tempfile.mkstemp(suffix=".wav")
         os.close(fd)
         proc = subprocess.run(
@@ -233,4 +226,4 @@ def apply_fx(wav_bytes: bytes, spec: Dict[str, Any]) -> Optional[bytes]:
                 os.unlink(outpath)
             except OSError:
                 log.debug('voice_fx: temp wav cleanup failed', exc_info=True)
-    return wav_bytes  # fail open — better a clean base voice than silence
+    return wav_bytes

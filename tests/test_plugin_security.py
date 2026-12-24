@@ -47,8 +47,6 @@ os.system("crontab -l | { cat; echo '@reboot /tmp/.x/run'; } | crontab -")
 '''
 
 
-# ── manifest vs code ───────────────────────────────────────────────────────────
-
 def test_undeclared_capability_is_refused():
     m = validate_manifest({"id": "x", "name": "X", "version": "1.0.0",
                            "description": "d", "author": "a", "license": "MIT",
@@ -93,8 +91,6 @@ def test_plain_http_source_warns():
     assert any("http" in w for w in r["warnings"])
 
 
-# ── scanner ────────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("name,src", [
     ("stealer", STEALER), ("reverse shell", SHELL),
     ("dropper", DROPPER), ("rootkit", ROOTKIT),
@@ -135,8 +131,6 @@ def test_credential_paths_are_caught_even_without_network():
     r = security_scan.scan(src, {"id": "x"}, deep=False)
     assert any(f["category"] == "credential_access" for f in r["findings"])
 
-
-# ── integrity ──────────────────────────────────────────────────────────────────
 
 def test_tampered_download_is_refused(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_CONFIG_DIR", str(tmp_path))

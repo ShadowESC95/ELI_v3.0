@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from eli.licensing import activation
-from eli.licensing.activation import _OVERRIDES as _SWITCHES  # the licensing switches: only tests set them
+from eli.licensing.activation import _OVERRIDES as _SWITCHES
 
 from eli.licensing.activation import (
     activate_license_key,
@@ -46,8 +46,6 @@ def signing_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     data_dir.mkdir()
     monkeypatch.setenv("ELI_LICENSE_DIR", str(lic_dir))
     monkeypatch.setenv("ELI_KEYS_DIR", str(tmp_path / "eli-keys"))
-    # Trial markers are mirrored into the data dir; without this they would land
-    # in the developer's real artifacts directory and leak between runs.
     monkeypatch.setenv("ELI_DATA_DIR", str(data_dir))
     monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(data_dir))
     monkeypatch.setitem(_SWITCHES, "ELI_LICENSE_PUBLIC_KEY", str(pub))
@@ -159,7 +157,6 @@ def test_deactivate_clears_state(signing_keys):
 def test_dev_checkout_does_not_require_license(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("ELI_REQUIRE_LICENSE", raising=False)
     monkeypatch.delenv("ELI_RETAIL_BUILD", raising=False)
-    # Typical pytest/dev environment: no retail flag -> not required unless forced
     assert activation_required() in {True, False}
 
 
@@ -200,8 +197,6 @@ def test_deactivating_takes_the_key_back_from_every_eli_product(signing_keys, tm
     assert validate_activation().active is False, "not taken up again from the shared folder"
 
 
-# ── no copy reads the licensing switches from its environment ───────────────────
-# A git clone of the public repository read them: one exported variable ran the paid product with no
 # licence, accepted keys signed by a key of one's own, or gave any trial. Only the tests set them now.
 _FROM_THE_ENVIRONMENT = {"ELI_LICENSE_BYPASS": "1", "ELI_LICENSE_PUBLIC_KEY": "/somewhere/own_key.pub",
                          "ELI_TRIAL_DAYS": "3650", "ELI_MACHINE_ID": "another-computer"}
@@ -212,7 +207,7 @@ def _copy(monkeypatch: pytest.MonkeyPatch, how: str) -> None:
         monkeypatch.setattr("eli.core.paths.is_frozen", lambda: True)
     elif how == "installed":
         monkeypatch.setattr(activation, "developer_checkout", lambda: False)
-    else:  # a git clone of the source, with no release manifest
+    else:
         monkeypatch.setattr(activation, "developer_checkout", lambda: True)
 
 
@@ -243,7 +238,7 @@ def test_keys_are_checked_against_elis_own_public_key_whatever_the_environment_s
     from eli.licensing import signature
 
     key = issue_license_key(_sample_payload(), private_pem=signing_keys["private"].read_bytes())
-    assert parse_license_key(key).license_id == "test-license-001"   # the tests' own key, set in code
+    assert parse_license_key(key).license_id == "test-license-001"
     own = _SWITCHES["ELI_LICENSE_PUBLIC_KEY"]
     monkeypatch.delitem(_SWITCHES, "ELI_LICENSE_PUBLIC_KEY")
     monkeypatch.setenv("ELI_LICENSE_PUBLIC_KEY", own)

@@ -61,8 +61,6 @@ def test_gguf_diagnostics_report_includes_runtime_version(monkeypatch):
     txt = grr.format_gguf_diagnostics_report(question="nemotron")
     assert "llama-cpp-python: 0.3.16" in txt
     assert "unknown model architecture" in txt.lower() or "Common GGUF" in txt
-    # The remedy is ELI's own build, never PyPI's: "pip install -U 'llama-cpp-python>=0.3.30'" took
-    # upstream's newest release, whose bindings the pin corrects and for which no GPU pack exists.
     assert "pip install" not in txt and "llama-cpp-python>=" not in txt
     assert "scripts/eli_env.py llama" in txt
 
@@ -76,8 +74,6 @@ def test_a_window_rounded_up_is_not_called_reduced(monkeypatch):
     out = g._inference_runtime_lines()
     assert "14080" in out and "rounded up" in out and "reduced" not in out
 
-
-# ── every model file, checked ────────────────────────────────────────────────────────────────────────────────
 
 def _gguf_file(p, kv):
     """A GGUF header holding `kv` (strings), no tensors."""
@@ -155,7 +151,6 @@ def test_a_model_is_run_through_elis_own_calls_and_judged_as_a_reply_is(tmp_path
                                                            "tokenizer.ggml.model": "gpt2"}))
     assert out["loaded"] and out["works"] is works and not model.loaded, out["problems"]
     assert len(out["turns"]) == 3 and out["placement"] == {"model_path": "talk.gguf", "n_ctx": 8192, "n_gpu_layers": 32}
-    # the last turn is asked with the conversation before it, as ELI carries one
     assert len(model.asked[-1]) == 5 and model.asked[-1][-1]["content"].startswith("And that number doubled")
     if problem:
         assert any(problem in p for p in out["problems"]), out["problems"]

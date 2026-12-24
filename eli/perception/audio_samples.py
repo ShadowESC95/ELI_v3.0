@@ -11,7 +11,6 @@ from typing import Optional
 
 import numpy as np
 
-# The rate Whisper and the wake-word model are trained at.
 SPEECH_RATE = 16000
 
 
@@ -49,8 +48,6 @@ def _read_pcm_wav(path):
     return x, int(rate), int(channels)
 
 
-# The rate a file only the system's ffmpeg reads is decoded at when the caller names none: Opus, which
-# browsers record in, is always 48 kHz.
 _FFMPEG_RATE = 48000
 
 

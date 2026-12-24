@@ -6,8 +6,6 @@ import json
 
 from eli.runtime.truth_report import format_runtime_truth, runtime_load_facts
 
-# The exact shape the GUI's snapshot writer produces since 2.4.55: requested and
-# effective are separate blocks, and there is no top-level "clamped" flag.
 CLAMPED_SNAPSHOT = {
     "provider": "gguf",
     "model_name": "Qwen3.6-35B-A3B-Q4_K_M.gguf",
@@ -29,8 +27,6 @@ SETTINGS = {
     "hw_profile_batch_size": 256,
 }
 
-
-# ── the shared rule ─────────────────────────────────────────────────────────
 
 def test_a_reduced_load_is_reported_as_a_difference():
     facts = runtime_load_facts(CLAMPED_SNAPSHOT, SETTINGS)
@@ -96,8 +92,6 @@ def test_no_data_does_not_raise_and_claims_nothing_is_wrong():
         facts = runtime_load_facts(snap, cfg)
         assert facts["differences"] == [] and facts["clamped"] is False
 
-
-# ── each surface ────────────────────────────────────────────────────────────
 
 def _report():
     return {"runtime_snapshot": CLAMPED_SNAPSHOT, "settings": SETTINGS,
@@ -175,11 +169,6 @@ def test_the_engine_contract_reads_settings_and_snapshot_through_their_one_reade
     assert "gguf" not in ev.role.lower()
 
 
-# ── the load in words, for a question about ELI's own model and load ───────
-
-# A model that went to the processor: the plan was made while the cards' memory was held, and the
-# context asked for was past what the model was trained on. Asked why, ELI said "2060 cards do not
-# support more than one layer per GPU"; the plan's own notes held the causes.
 CPU_PLAN_SNAPSHOT = {
     "loaded": True, "model_path": "/models/storyteller-q8.gguf",
     "effective": {"n_ctx": 4096, "n_gpu_layers": 0, "n_threads": 8, "n_batch": 512},

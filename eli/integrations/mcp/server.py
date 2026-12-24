@@ -23,7 +23,7 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _PROTOCOL_VERSION = "2024-11-05"
-_CLIENT = {"name": ""}          # the client's own name from initialize, for the authority record
+_CLIENT = {"name": ""}
 
 
 def _exposed_actions() -> List[str]:
@@ -36,7 +36,6 @@ def _exposed_actions() -> List[str]:
 
 
 def _describe(action: str) -> Dict[str, Any]:
-    # What the catalogue says the action does, and what it takes; the effector validates them, so the schema stays open.
     description, takes, needs = f"ELI action {action}", {}, ()
     try:
         from eli.execution.effectors.registry import facets_of
@@ -123,7 +122,7 @@ def serve(stdin=None, stdout=None) -> int:
         try:
             message = json.loads(line)
         except Exception:
-            continue  # not our traffic; the transport is line-delimited JSON
+            continue
         try:
             reply = handle(message)
         except Exception as e:
@@ -164,7 +163,7 @@ def main() -> int:
     from eli.licensing.launch_gate import launch_allowed
     if not launch_allowed(allow_gui_prompt=False):
         return 1
-    with gate.serving_as(gate.MCP):         # every action in this process is an MCP client's
+    with gate.serving_as(gate.MCP):
         return serve(stdout=protocol_out)
 
 

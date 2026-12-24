@@ -37,7 +37,6 @@ def _h_list_notes(a, args):
                      _nt.strftime("note_%Y%m%d_%H%M%S")) + ".md"
             note_path = notes_dir / fname
             if note_path.exists():
-                # A note of that name is there already: what is new goes under it, nothing is lost.
                 with note_path.open("a", encoding="utf-8") as fh:
                     fh.write(f"\n{content}\n")
                 msg = f"Added to the note {note_path}"
@@ -55,7 +54,6 @@ def _h_list_notes(a, args):
             for n in notes[:30]:
                 lines.append(f"  {n.name}")
             msg = "\n".join(lines)
-            # Kept open, so "the second one" or "read the shopping one" opens that note.
             return {"ok": True, "action": a, "notes": [n.name for n in notes],
                     "content": msg, "response": msg,
                     "listed": [{"title": n.stem.replace("_", " "), "ref": str(n)} for n in notes[:30]],

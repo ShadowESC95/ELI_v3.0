@@ -35,9 +35,7 @@ opened ELI v3's window as if nothing had been asked.
 from __future__ import annotations
 import sys
 
-# Every --option `python -m eli` reads: here, in the window's start (--setup, eli/gui/app.py) and in
 # the bundle chooser (eli/bundles/chooser.py), with the licence flags (eli/licensing/flags.py). Qt
-# reads single-dash ones such as -platform itself.
 _OPTIONS = frozenset({"--license", "--licence", "--mcp-server", "--mcp-config", "--allow-control",
                       "--trust-agent", "--force", "--bundles", "--bundle", "--headless", "--setup",
                       "--choose", "--no-bundles", "--help"})
@@ -77,16 +75,12 @@ def main() -> int:
         return license_rc
 
     # ── Licence TERMS ─────────────────────────────────────────────────────────
-    # Runs after the activation flags above (they match exact strings, so
     # "--license" and "--license-status" cannot collide) and before anything
-    # heavy is imported: asking for the terms must work on a broken install.
     if "--license" in args or "--licence" in args:
         from eli.runtime.license_info import print_license
         return print_license()
 
-    # ── ELI as an MCP server ──────────────────────────────────────────────────
     # Before any GUI/engine import: the protocol owns stdout. Behind the licence gate like
-    # every other way in, with no prompt, since the protocol owns stdin too.
     if "--mcp-server" in args:
         from eli.licensing.launch_gate import launch_allowed
         if not launch_allowed(allow_gui_prompt=False):
@@ -102,7 +96,6 @@ def main() -> int:
         print(json.dumps(connection_config(), indent=2))
         return 0
 
-    # ── Trust-agent utility ───────────────────────────────────────────────────
     if "--trust-agent" in args:
         idx = args.index("--trust-agent")
         if idx + 1 < len(args):
@@ -112,9 +105,6 @@ def main() -> int:
             if not target.exists():
                 print(f"Error: file not found: {target}", file=sys.stderr)
                 return 1
-            # Goes through agent_trust so the CLI and the GUI write the SAME
-            # provenance-carrying grant. It also scans first: approving code
-            # without looking at it is what the old path did.
             force = "--force" in args
             result = agent_trust.grant(target, approved_by="cli", force=force)
             if not result.get("ok"):
@@ -138,7 +128,6 @@ def main() -> int:
     if not launch_allowed(allow_gui_prompt=True):
         return 1
 
-    # ELI's console in a file of its own, which it can read back (eli/utils/log.py)
     try:
         from eli.utils.log import keep_console_log
         keep_console_log()
@@ -146,9 +135,6 @@ def main() -> int:
         import logging
         logging.getLogger("eli.boot").debug("console log not kept", exc_info=True)
 
-    # ── First-run/boot DB + machine-inventory bootstrap (idempotent) ─────────
-    # Ensures the full schema exists and the app index is populated even when ELI
-    # was not launched via install.sh (copied tree / portable bundle / bare run).
     try:
         from eli.core.init_data import bootstrap_once
         bootstrap_once()
@@ -156,9 +142,6 @@ def main() -> int:
         import logging
         logging.getLogger("eli.boot").debug("boot bootstrap skipped", exc_info=True)
 
-    # ── Bundles: a separate ELI application in place of ELI v3's window ──────
-    # `eli --bundles` lists them; `eli --bundle legal` opens ELI Legal on ELI v3's core,
-    # `eli --bundle vr` ELI VR.
     if "--bundles" in args:
         from eli.bundles import discover, entitled
 
@@ -178,12 +161,10 @@ def main() -> int:
 
         return _launch_bundle(args[idx + 1], args[idx + 2:])
 
-    # ── Headless REPL ────────────────────────────────────────────────────────
     if "--headless" in args or "-H" in args:
         from eli.cli.headless import run_headless
         return int(run_headless() or 0)
 
-    # ── GUI (default) ────────────────────────────────────────────────────────
     from eli.gui.app import main as _gui_main
     return int(_gui_main() or 0)
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import re
 
-# Stems that make a turn a request rather than a remark: a keyword alone cannot tell a question from a passing mention.
 _ASKING_STEMS = (
     "what", "which", "how", "why", "when", "where", "who", "whose",
     "can you", "could you", "do you", "did you", "are you", "is your",
@@ -11,7 +10,6 @@ _ASKING_STEMS = (
     "describe", "check", "report", "give me", "walk me",
 )
 
-# Word-boundary anchored: "it is yourS" contains "is your".
 _ASKING_RE = re.compile(
     r"\b(?:" + "|".join(s.replace(" ", r"\s+") for s in _ASKING_STEMS) + r")\b",
     re.I,
@@ -40,7 +38,6 @@ def _pm_asks_something(low: str) -> bool:
         return True
     return bool(_ASKING_RE.search(t))
 
-# A sentence that states something (a subject and its verb) is not a request for a record.
 _STATES = re.compile(r"\b(?:is|are|was|were|am|isn'?t|aren'?t|wasn'?t|weren'?t|has|have|had|keeps?|kept|says?|said|"
                      r"saying|seems?|needs?|needed|does|did|doesn'?t|didn'?t)\b", re.I)
 
@@ -71,7 +68,6 @@ from eli.execution.routing._helpers import (
 
 
 def route_self_report(text: str, raw: str, low: str, text_l: str):
-    # WHICH VERSION, WHAT CHANGED: answered from the record of versions seen here.
     if re.search(
             r"\b(?:notice|noticed|see|seen|aware\s+of|know\s+of|spot|spotted|any|been)\s+(?:any\s+|some\s+|new\s+|recent\s+)?"
             r"(?:updates?|changes?|upgrades?|new\s+code|modifications?|patches?)\s+(?:to|in|of|on)\s+"
@@ -97,17 +93,17 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
         low,
     )
     if _introspective_subject and not _dev_update_subject:
-        pass  # fall through to reflective CHAT / introspection routing
+        pass
     elif re.search(
         r"\b(?:notice|sense|feel)\b.{0,60}\b(?:any\s+)?changes?\b.{0,60}\b(?:in|to)\s+your\s+code\b",
         low,
     ) and not re.search(r"\b(?:git|commit|changelog|diff|show me|list|which)\b", low):
-        pass  # casual rapport ("notice any changes in your code?") → CHAT, not audit dump
+        pass
     elif re.search(
         r"\b(?:notice|sense|feel)\b.{0,40}\b(?:any\s+)?changes?\b.{0,40}\b(?:recently|lately|as of late)\b",
         low,
     ) and not re.search(r"\b(?:git|commit|changelog|diff|show me|list|which|updates?\s+and\s+checks?)\b", low):
-        pass  # casual check-in ("notice any changes recently?") → CHAT, not git dump
+        pass
     elif re.search(
         r"\b(what|which|any|show|tell|list)\b.{0,80}\b(updates?|checks?|repairs?|changes?|maintenance|work)\b.{0,80}\b(as of late|recently|lately|performed|done|happened|made)\b",
         low,
@@ -117,7 +113,6 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
             r"|what have you checked|what have you updated)\b",
             low,
         )
-        # A bare "what have you been doing?" is small talk (the shared disambiguator).
         and _eli_activity_question_is_about_dev_work(low)
     ):
         return {
@@ -137,7 +132,6 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
             },
         }
 
-    # Strict control actions never fall through to CHAT; personal memory beats the memory-runtime route.
     _pm_text = low
     if (
         not _eli_memory_runtime_route_lock_should_trigger(_pm_text)
@@ -164,7 +158,6 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
             "query": text if 'text' in locals() else (_pm_text or ""),
         }
 
-    # Tolerate leading filler and trailing punctuation ("do a self update"); "self upgrade" routes to SELF_UPGRADE below.
     if re.fullmatch(
         r"(?:(?:please|pls|can you|could you|now)\s+)*"
         r"(?:(?:do|run|perform|execute|go)\s+(?:a|an|the)?\s*)?"
@@ -174,7 +167,6 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
         return _mk("SELF_UPDATE", {}, 0.99, matched_by="router.self_update", allow_chat_without_evidence=False)
 
 
-    # What has worked and what keeps failing, from runtime/action_outcomes, read in the one sentence that asks.
     if any(_pm_asks_something(asked)
             and re.search(r"\b(?:work(?:ed|s|ing)?|fail(?:ed|s|ing)?|failures?|unreliable|reliable|reliability|succeed(?:ed|s)?|"
                           r"broken|go(?:es|ing)?\s+wrong|went\s+wrong)\b", asked)
@@ -188,12 +180,10 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
     if re.search(r"\b(confidence in (?:your|my) last response|which agents contributed|what agents contributed|last response trace|previous response trace|last turn trace)\b", low):
         return _mk("EXPLAIN_LAST_RESPONSE", {}, 0.99, matched_by="router.explain_last_response", allow_chat_without_evidence=False)
 
-    # How long / why slow the last response was, from the recorded timing.
     if re.search(r"how\s+long\s+(?:did|does|will)\s+(?:that|this|it|your(?:\s+last)?\s+(?:response|reply|answer))\s+take|(?:took|take|taking)\s+(?:you\s+)?(?:about\s+|roughly\s+|like\s+)?(?:\d|a|an|half|couple|few|several|ages|forever|too\s+long|so\s+long)\b[^?.!\n]{0,45}\bfor\s+(?:that|this|your|the)\s+(?:last\s+)?(?:response|reply|answer|one)\b|(?:that|this|your)\s+(?:last\s+)?(?:response|reply|answer)\s+(?:took|was)\s+[^?.!\n]{0,20}\b(?:slow|forever|ages|too\s+long|so\s+long)\b", low):
         return _mk("EXPLAIN_LAST_RESPONSE", {}, 0.96, matched_by="router.explain_last_response.timing",
                    need_grounding=True, allow_chat_without_evidence=False)
 
-    # Where ELI got its last statement, from the agents the bus recorded; needs that/this/it.
     if re.search(
         r"\bwhere\s+(?:are|did)\s+you\s+get(?:ting)?\s+(?:that|this|it|the\s+\w+)\b"
         r"|\bwhere\s+(?:is|did)\s+(?:that|this|it)\s+(?:com(?:e|ing)\s+)?from\b"
@@ -207,7 +197,6 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
                    matched_by="router.explain_last_response.provenance",
                    need_grounding=True, allow_chat_without_evidence=False)
 
-    # Raw metrics / agent logs of a recent cycle come from the logged telemetry (EXPLAIN_LAST_RESPONSE).
     if any(re.search(r"\b(metric|metrics|telemetry|agent log|agent logs|raw log|raw logs|"
                      r"dispatch log|breakdown|trace|logs?)\b", asked)
            and re.search(r"\b(that|this|last|previous|prior|the)\s+"
@@ -218,7 +207,6 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
                    matched_by="router.explain_last_response.metrics",
                    need_grounding=True, allow_chat_without_evidence=False)
 
-    # Explicit grounded speech-act route authority (routing, not canned replies)
     try:
         from eli.cognition.correction_patterns import (
             is_correction_query as _is_corr_q,
@@ -232,7 +220,6 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
         _is_runtime_recheck = lambda t: False  # noqa: E731
         _is_codebase_health = lambda t: False  # noqa: E731
     if _is_model_dispute(low):
-        # A dispute of which model ELI runs is said as a remark ("no, you are Mistral!"): route_contracts.fits tests it.
         return _mk("RUNTIME_STATUS", {}, 0.98, matched_by="router.model_identity_dispute",
                    allow_chat_without_evidence=False, meta_extra={"spoken_as_remark": True})
     if _is_runtime_recheck(low):
@@ -252,13 +239,10 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
     if _is_corr_q(low) and not _is_wallclock_question(low):
         return _mk("CHAT", {"message": raw}, 0.92, matched_by="router.correction_chat", allow_chat_without_evidence=True)
 
-    # What the runtime is, which model runs and why it is as it is: command_parser.route_runtime_question.
-
     if re.search(r"\bcheck(?:\s+the|\s+your)?\s+model\b|\blook at (?:the|your) model\b", low):
         return _mk("RUNTIME_STATUS", {"question": raw}, 0.98,
                    matched_by="router.runtime_status_model_check", allow_chat_without_evidence=False)
 
-    # Self-referential temperature ("your inference temperature"), before the weather prepass.
     if re.search(
         r"\b(?:your|eli(?:'s)?|its)\s+(?:inference\s+)?temp(?:erature)?\b"
         r"|\binference\s+temp(?:erature)?\b"
@@ -280,7 +264,6 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
     if re.search(r"\b(explain your cognition pipeline|cognition pipeline from input to output|input to output.*every step|cognitive pipeline)\b", low):
         return _mk("EXPLAIN_COGNITION_RUNTIME", {}, 0.99, matched_by="router.cognition_runtime", allow_chat_without_evidence=False)
 
-    # "how do your agents work" → EXPLAIN_COGNITION_RUNTIME, ahead of web_search.
     _doc_gen_intent = bool(re.search(
         r"\b(generate|create|write|make|draft|produce|compose|prepare|build)\b"
         r".{0,30}\b(document|doc|report|essay|article|paper|write-?up|brief|memo|"
@@ -296,14 +279,8 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
         return _mk("EXPLAIN_COGNITION_RUNTIME", {"question": raw}, 0.99,
                    matched_by="router.agents_architecture", allow_chat_without_evidence=False)
 
-    # Who the user is: route_contracts.identity_question, read by the router's identity stage before this one.
-
-    # Static profile vs learned understanding: route_contracts.wants_user_model_provenance, earlier.
-
-    # Pure persona questions → CHAT, answered from character and memory.
     if re.search(r"\b(who are you|what are you(?!\s+\w)|what is your name|what's your name|tell me about yourself|what is your purpose)\b", low) and not re.search(r"\b(model|running on|provider|context|gpu|llm|specs?|technical|runtime|layers|threads|batch)\b", low):
         return _mk("CHAT", {"message": raw}, 0.99, matched_by="router.identity_persona_chat", allow_chat_without_evidence=True)
-    # Dynamic evidence preempts
     if re.search(r"\b(who are you.*running on right now|model.*context size.*gpu layers|what are you actually running on right now|you know who you are)\b", low):
         return _mk("CHAT", {"message": raw}, 0.95, matched_by="router.runtime_status_to_chat", allow_chat_without_evidence=False)
 

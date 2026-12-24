@@ -10,8 +10,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-_RESUME_WINDOW_S = 3600.0      # a repeat past this is a new request, not a resume
-_MAX_AGE_S = 7 * 86400.0       # prune records older than this
+_RESUME_WINDOW_S = 3600.0
+_MAX_AGE_S = 7 * 86400.0
 _MAX_RECORDS = 200
 
 

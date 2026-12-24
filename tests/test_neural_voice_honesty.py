@@ -41,7 +41,6 @@ def _reset_fallback_state():
     tts_router._note_neural_fallback(None)
 
 
-# ── 1. the fallback is observable ───────────────────────────────────────────
 def test_fallback_state_starts_clean():
     assert tts_router.neural_fallback_state()["active"] is False
 
@@ -80,7 +79,6 @@ def test_the_synth_path_reports_the_fallback():
     assert "_note_neural_fallback" in block, "clone: path still falls back silently"
 
 
-# ── 2. the diagnostics agree with reality ───────────────────────────────────
 def test_backends_expose_what_is_really_used():
     b = tts_router.available_backends()
     for key in ("engine", "active_voice", "speaking_voice", "default_voice", "active_model", "qwen3"):
@@ -99,7 +97,6 @@ def test_a_neural_voice_is_reported_with_the_engine_that_speaks_it(monkeypatch):
     assert tts_router.available_backends()["engine"] == "qwen3"
 
 
-# ── 3. Qwen3-TTS only where a GPU has room for it ───────────────────────────
 @pytest.fixture
 def qwen(monkeypatch):
     from eli.perception import gpu_room, tts_qwen3
@@ -218,7 +215,7 @@ def test_the_choice_is_made_once_a_run(qwen, monkeypatch):
     rooms = [10 ** 6]
     _cards(monkeypatch, rooms)
     first = qwen.choose("custom")
-    rooms[0] = 0.0                                # its own weights now fill the card
+    rooms[0] = 0.0
     assert qwen.choose("custom") == first
 
 
@@ -306,7 +303,6 @@ def test_a_cloned_voice_is_spoken_by_qwen3_first_with_the_registry_recording(mon
     assert tts_router.neural_fallback_state()["active"] is False
 
 
-# ── 4. the AppImage actually bundles the engine ─────────────────────────────
 def _release_yaml() -> dict:
     import yaml
     return yaml.safe_load((REPO / ".github" / "workflows" / "release.yml").read_text())
@@ -357,7 +353,6 @@ def test_the_two_gib_asset_guard_is_still_in_place():
     assert "2147483648" in raw, "the GitHub 2 GiB asset-size guard is gone"
 
 
-# ── 5. the runtime Qwen3-TTS runs in ─────────────────────────────────────────
 def _tar_with(name: str, body: bytes) -> bytes:
     import io
     import tarfile

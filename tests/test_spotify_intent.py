@@ -12,7 +12,6 @@ def test_sanitize_strips_chat_log_prefix():
 def test_the_words_before_play_are_not_the_title():
     assert si.sanitize_media_query("well play sailors lantern by orlo") == "sailors lantern by orlo"
     assert si.media_request("okay, well play sailors lantern by orlo")["search"] == "sailors lantern orlo"
-    # a title opening on such a word, with or without a verb after it, is the title
     for title in ("so close", "just give me a reason", "hey lantern"):
         assert si.sanitize_media_query(title) == title
 
@@ -76,7 +75,7 @@ def test_album_mid_string_artist_album_name():
     separator, which is how both real requests were phrased."""
     name, artist = si.album_request("veridians album salt and a stone")
     assert name == "salt and a stone"
-    assert artist == "veridian"         # Veridian's album, the apostrophe left out
+    assert artist == "veridian"
 
     name, artist = si.album_request("the copper tides album ox")
     assert name == "ox"
@@ -109,15 +108,11 @@ def test_liked_songs_recognises_the_phrase_without_the_word_playlist():
     )
 
 
-# ── what a play request asks for, read once (media_request) ───────────────────────────────────────
 import pytest  # noqa: E402
 
 
 @pytest.mark.parametrize("said, kind, title, artist, search", [
-    # an album asked for with its artist, the album word first: it never reached the album path
     ("the album salt and a stone by veridian", "album", "salt and a stone", "veridian", "salt and a stone veridian"),
-    # a possessive said without the apostrophe is the artist's name without it, and the filler after
-    # it is kept out of the search; with "the" in front the "s" is the name's own
     ("veridians album salt and a stone (the full album)", "album", "salt and a stone", "veridian",
      "salt and a stone veridian"),
     ("the copper tides album ox", "album", "ox", "copper tides", "ox copper tide"),

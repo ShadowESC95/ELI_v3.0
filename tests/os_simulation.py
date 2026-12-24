@@ -9,8 +9,6 @@ Usage: python tests/os_simulation.py <repo> <windows|macos|linux> <out.json>
 import json
 import os
 
-# The simulator may import GUI-capable ELI modules while pretending to be
-# another OS. Never let Qt attempt to attach to the real desktop/display.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import platform as _platform
@@ -32,12 +30,12 @@ LINUX_ONLY = {
     "espeak", "spd-say", "xfce4-power-manager-settings", "mate-volume-control", "xfce4-mixer",
 }
 if OS_NAME == "macos":
-    LINUX_ONLY -= {"pgrep", "pkill"}  # macOS has its own
+    LINUX_ONLY -= {"pgrep", "pkill"}
 HAVE = {
     "windows": {"powershell", "cmd", "explorer", "clip", "notepad", "tasklist", "taskkill", "code"},
     "macos": {"osascript", "open", "pbcopy", "pbpaste", "screencapture", "say", "afplay", "pmset",
               "pgrep", "pkill", "code", "top"},
-    "linux": None,  # everything
+    "linux": None,
 }[OS_NAME]
 
 calls = []
@@ -123,7 +121,7 @@ fake_plyer.notification = types.SimpleNamespace(notify=lambda **k: calls.append(
     {"kind": "plyer", "argv": ["plyer.notify", str(k.get("title"))], "shell": False}))
 sys.modules["plyer"] = fake_plyer
 for _m in ("sounddevice", "simpleaudio", "pynput", "pynput.keyboard", "pynput.mouse", "jeepney", "dbus", "pulsectl"):
-    sys.modules[_m] = None  # never reach the real desktop from the harness
+    sys.modules[_m] = None
 
 import shutil  # noqa: E402
 _real_which = shutil.which

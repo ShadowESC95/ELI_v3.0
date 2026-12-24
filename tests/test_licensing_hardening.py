@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from eli.licensing.activation import _OVERRIDES as _SWITCHES  # the licensing switches: only tests set them
+from eli.licensing.activation import _OVERRIDES as _SWITCHES
 
 from eli.licensing import activation, integrity
 from eli.licensing import trial as T
@@ -19,7 +19,7 @@ from tests.test_licensing_trial import _clear_caches, retail_env, signing  # noq
 def _installed(monkeypatch):
     """Not the developer's checkout: an installed copy (a .deb, a wheel, a portable folder)."""
     monkeypatch.setattr(activation, "developer_checkout", lambda: False)
-    monkeypatch.delitem(_SWITCHES, "ELI_LICENSE_BYPASS", raising=False)  # checked for real, as a customer's is
+    monkeypatch.delitem(_SWITCHES, "ELI_LICENSE_BYPASS", raising=False)
 
 
 def test_every_copy_needs_a_licence_and_the_environment_cannot_say_otherwise(monkeypatch):

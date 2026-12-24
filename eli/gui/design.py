@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import re
 
-INK = "#05070d"  # the window's ground
-SURFACE = "#0a1019"  # where text is typed
-RAISED = "#0d1421"  # cards and popups
+INK = "#05070d"
+SURFACE = "#0a1019"
+RAISED = "#0d1421"
 HOVER = "#111b2b"
 PRESSED = "#16233a"
 LINE = "#11232f"
@@ -24,8 +24,8 @@ TEXT = "#dbeafe"
 SUBTLE = "#a9bfdc"
 MUTED = "#8aa4c8"
 FAINT = "#5b6b86"
-BRAND_A = "#22d3ee"  # ELI's cyan
-BRAND_B = "#f637ec"  # ELI's magenta
+BRAND_A = "#22d3ee"
+BRAND_B = "#f637ec"
 ON_BRAND = "#04121a"
 GOOD = "#34f5c5"
 WARN = "#ffd166"
@@ -34,7 +34,6 @@ VIOLET = "#a78bfa"
 GLASS = "rgba(13,20,33,0.62)"
 HAIRLINE = "rgba(64,224,255,0.15)"
 
-# The light theme's colours for what ELI draws itself (the rail, the ground).
 LIGHT = {"ground": "#f4f6fb", "rail": "#eceff6", "text": "#1f2937", "muted": "#5b6474",
          "hover": "#e2e7f1", "line": "#d5dbe7"}
 
@@ -45,7 +44,6 @@ def alpha(colour: str, a: float) -> str:
     return f"rgba({r},{g},{b},{max(0.0, min(1.0, a)):.3f})"
 
 
-# ── pages: each tab's icon (eli/gui/icons.py) and colour in the rail ──
 _PAGES = (
     ("chat", "message", BRAND_A), ("proactive", "sparkles", BRAND_B), ("quick", "bolt", "#facc15"),
     ("screen", "maximize", "#38bdf8"), ("files", "folder", "#ffd166"), ("labs", "cube", VIOLET),
@@ -70,7 +68,6 @@ def page_look(title: str) -> tuple[str, str]:
     return "dot", BRAND_A
 
 
-# ── the chat's controls ──
 _BASE = (
     "QPushButton {{ color: {text}; font-weight: 600; border-radius: 12px; padding: 3px 11px;"
     " min-height: 24px; max-height: 28px; border: 1px solid {line}; background: {bg}; }}"
@@ -122,7 +119,6 @@ def combo() -> str:
     )
 
 
-# ── the dark theme ──
 def stylesheet() -> str:
     """The whole application's look in the dark theme. No size is in pixels of type: zooming changes
     the application's font, and the theme is applied again after it (eli/gui/main_window)."""

@@ -6,9 +6,6 @@ from eli.runtime import local_connectivity as lc
 
 import pytest
 
-# Commands that change the machine. The status snapshot ran some of them on the machine the suite
-# ran on: it unblocked and powered the Bluetooth radio and renamed the PC's adapter to 'Eli · Home'
-# over the owner's own name; the Wi-Fi scan ran a real rescan.
 _WRITES = ("power on", "system-alias", "rfkill", "hciconfig", "rescan", "connect", "select")
 
 
@@ -147,7 +144,6 @@ def test_find_bt_a2dp_sink_prefers_music_profile(monkeypatch):
     assert sid == "bluez_output.AA_BB_CC_DD_EE_FF.1"
 
 
-# ── Windows: joining a network with a password ───────────────────────────────
 _WLAN = {"w": "http://www.microsoft.com/networking/WLAN/profile/v1"}
 
 
@@ -208,7 +204,6 @@ def test_windows_says_when_the_profile_or_the_connection_failed(windows_netsh):
     assert r["ok"] is False and "no wireless interface" in r["error"]
 
 
-# ── Windows and macOS: "use X for audio" ──────────────────────────────────────
 @pytest.fixture
 def windows_outputs(monkeypatch):
     import types
@@ -229,7 +224,7 @@ def test_windows_marks_its_default_output_and_never_claims_a_switch_it_cannot_ma
     r = lc.set_default_audio("speakers")
     assert r["ok"] is False and r["cannot_switch"]
     assert "Speakers (USB DAC)" in r["error"] and "Settings" in r["error"]
-    assert lc.set_default_audio("headphones")["ok"] is True       # already the default: nothing to switch
+    assert lc.set_default_audio("headphones")["ok"] is True
 
     import eli.runtime.device_server as ds
     from eli.execution.executor_enhanced import execute

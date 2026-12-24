@@ -15,10 +15,6 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
 @pytest.fixture
 def engine(tmp_path):
     """CognitiveEngine with GGUF and executor mocked out."""
@@ -42,16 +38,11 @@ def engine(tmp_path):
         yield eng
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
 class TestChatFlowIntegration:
 
     def test_process_returns_dict_with_response(self, engine):
         result = engine.process("Hello ELI")
         assert isinstance(result, dict), "process() must return a dict"
-        # Response key may be 'response', 'content', or 'text' depending on path
         has_response = (
             "response" in result
             or "content" in result

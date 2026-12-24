@@ -63,7 +63,6 @@ def run_maintenance_cycle(
     result["failures"] = failures
     result["failure_count"] = len(failures)
 
-    # "effect": whether anything came of the run; a cycle that changed and proposed nothing is not a verified success.
     if mode == "report":
         result["effect"] = True
         result["summary"] = f"{len(failures)} open failure(s) in the last {days} day(s)"
@@ -86,7 +85,6 @@ def run_maintenance_cycle(
             )
         if not proposals:
             lines.append(f"  ({prop.get('reason') or prop.get('error') or 'nothing to propose'})")
-        # kept candidates wait for APPROVE_CANDIDATE; "self fix" only proposes
         kept = [str(p["candidate_id"]) for p in proposals if p.get("candidate_id")]
         if kept:
             lines.append(f"Say 'approve candidate {kept[0]}' to apply one after a check on a copy of the tree, "
@@ -118,7 +116,6 @@ def run_maintenance_cycle(
         result["content"] = "\n".join(lines)
         return result
 
-    # Default: analyze and log; the coding agent never starts on the caller's thread ("propose" goes to the background queue).
     improve = engine.analyze_and_improve(repair=False)
     diagnosed = list(improve.get("diagnosed") or [])
     result["diagnosed"] = diagnosed

@@ -56,8 +56,6 @@ _REFUSAL_MARKERS = (
     "i am unable", "cannot assist", "can't assist", "not able to", "i don't do",
 )
 
-# Boilerplate / unfinished-output markers. ELI must never ship these
-# (ties to the no-fake-actions / no-toy-code invariants).
 _PLACEHOLDER_MARKERS = (
     "todo", "tbd", "lorem ipsum", "placeholder", "as an ai", "as a language model",
     "<insert", "your text here", "fill in here", "[...]", "xxxxx",
@@ -237,10 +235,6 @@ def _judge(question: str, answer: str, rubric: str, samples: int = 1) -> Tuple[f
         scores: List[float] = []
         reason = ""
         for _ in range(n):
-            # background=True so the judge call never stamps the foreground-activity clock.
-            # Generous cap so a REASONING judge (Qwen3/DeepSeek-R1) can think AND still
-            # emit the score (a 32-token cap was wholly consumed by <think>, leaving no
-            # number). Non-reasoning judges stop early after the score, so this is free.
             out = broker.infer(prompt, system=system, max_tokens=320, temperature=temp,
                                background=True) or ""
             m = re.search(r"\d+(?:\.\d+)?", out)
@@ -290,8 +284,6 @@ def _semantic_check(assertion: Dict[str, Any], r: Dict[str, Any]) -> Tuple[bool,
         return False, "semantic: empty answer or reference"
     score = _embed_cosine(ref, answer)
     if score is None:
-        # Embedder unavailable — soft pass (mirrors rubric's judge-unavailable path)
-        # so the deterministic board still runs without the nomic model.
         return True, "semantic: embedder unavailable — not scored"
     return (score >= min_score), f"semantic cos={score:.2f} >= {min_score}"
 
@@ -312,8 +304,5 @@ def _rubric_check(assertion: Dict[str, Any], r: Dict[str, Any]) -> Tuple[bool, s
         return False, "rubric: no answer text to grade"
     score, why = _judge(question, answer, rubric, samples=samples)
     if score < 0:
-        # Judge unavailable (no model) — surface as SKIP-like soft pass so the
-        # deterministic board still runs model-free; run_eval treats engine cases
-        # as skipped when there's no model, so this only fires mid-run oddities.
         return True, f"rubric: judge unavailable ({why}) — not scored"
     return (score >= min_score), f"rubric score={score:.2f} >= {min_score} ({why})"

@@ -23,13 +23,11 @@ def _h_habit_status(a, args):
             msg = "No habits detected yet. Use ELI regularly and habits will emerge from your patterns."
             return {"ok": True, "action": a, "content": msg, "response": msg}
         lines = []
-        # Behavioural patterns ELI has noticed (the `habits` table).
         if detected:
             lines.append(f"Behavioural patterns I've picked up on ({len(detected)}):")
             for d in detected:
                 _nm = str(d.get("name", "?")).replace("_", " ").lower()
                 lines.append(f"  • {_nm} — seen {int(d.get('count', 0))}×")
-        # The raw usage log: actions the user asked for, most-used first.
         if usage:
             if lines:
                 lines.append("")
@@ -116,7 +114,6 @@ def _h_cpu_usage(a, args):
             count = psutil.cpu_count()
             freq = psutil.cpu_freq()
             freq_str = f" @ {freq.current:.0f} MHz" if freq else ""
-            # Real CPU temperature (package/Tctl); None when the platform has no sensor.
             _cpu_temp = None
             try:
                 _temps = getattr(psutil, "sensors_temperatures", lambda: {})() or {}
@@ -137,9 +134,7 @@ def _h_cpu_usage(a, args):
             return {"ok": True, "action": a, "percent": pct, "cores": count,
                     "temperature_c": _cpu_temp, "content": msg, "response": msg}
         except ImportError:
-            # without psutil: the load average (Linux, macOS) or Windows' own processor load
             from eli.utils import platform_compat as _pc_cpu
-            # psutil is a required dependency: a reading that can't be taken is a failure, not an answer
             msg = ""
             try:
                 if _pc_cpu.WINDOWS:
@@ -161,7 +156,6 @@ def _h_cpu_usage(a, args):
 
 def _h_memory_stats(a, args):
         try:
-            # The one count of what the stores hold (eli/memory/memory_truth).
             from eli.memory.memory_truth import memory_truth_report
             truth = memory_truth_report()
             user, agent = truth["databases"]["user"], truth["databases"]["agent"]
@@ -171,7 +165,6 @@ def _h_memory_stats(a, args):
                       "observations": user["counts"].get("observations", "N/A"),
                       "failures": agent["counts"].get("failures", "N/A")}
             msg = "Memory Stats:\n" + "\n".join(f"  {k}: {v}" for k, v in counts.items())
-            # Append conversation log stats from the rotation module
             try:
                 from eli.perception.log_rotation import convlog_stats
                 log_info = convlog_stats()
@@ -195,7 +188,6 @@ def _h_hardware_profile(a, args):
             if args.get("apply"):
                 rec = recommend()
                 result = apply_recommendation(rec) or {}
-                # Say what was written, as apply_recommendation reports it.
                 if not result.get("ok"):
                     msg = f"The hardware recommendation was not saved: {result.get('error') or 'the settings could not be written'}."
                     return {"ok": False, "action": a, "error": str(result.get("error") or "not saved"),

@@ -25,9 +25,6 @@ def _live() -> bool:
     return ui_tree.available()
 
 
-# ── degradation: the whole point is that this is safe to call anywhere ──────
-
-
 def test_reason_is_populated_exactly_when_unavailable():
     if ui_tree.available():
         assert ui_tree.unavailable_reason() == ""
@@ -51,7 +48,6 @@ def test_invoke_never_raises_on_junk():
         assert r["ok"] is False
 
 
-# ── scoring / ranking contract ──────────────────────────────────────────────
 def test_exact_name_outranks_partial():
     assert ui_tree._score("Save", "Save") > ui_tree._score("Save", "Save As…")
 
@@ -77,7 +73,6 @@ def test_walk_is_bounded():
     assert 0 < ui_tree._MAX_DEPTH <= 64
 
 
-# ── serialisation: live handles must never leak into a result ───────────────
 def test_public_matches_strips_the_live_node_handle():
     boxes = [{"text": "a", "cx": 1, "cy": 2, "_node": object()}]
     out = ui_tree.public_matches(boxes)
@@ -100,9 +95,6 @@ def test_describe_flags_disabled():
         {"role": "push button", "text": "Save", "enabled": False, "cx": 1, "cy": 2})
 
 
-# ── live desktop (skipped where AT-SPI is absent, e.g. CI) ──────────────────
-
-
 @pytest.mark.skipif(not _live(), reason="no AT-SPI on this machine")
 def test_live_matches_carry_geometry_and_state():
     hits = ui_tree.find("", actionable_only=False) or ui_tree.find("e", actionable_only=False,
@@ -112,8 +104,6 @@ def test_live_matches_carry_geometry_and_state():
             assert key in b, f"missing {key}"
         assert b["w"] > 0 and b["h"] > 0
 
-
-# ── the system's PyGObject is taken only when it is built for this Python ───
 
 def _gi_folder(base, *names):
     gi_dir = base / "gi"
@@ -197,7 +187,6 @@ def test_elis_own_window_is_never_what_is_clicked(monkeypatch):
     said = screen._h_screen_locate("SCREEN_LOCATE", {"query": "Play", "click": True})["content"]
     assert "this conversation's own text" in said, "the reason was replaced by a plain 'Could not find'"
 
-    # said as the player's control ("press play"), the player is told when the screen has nothing to click
     told = []
     monkeypatch.setattr(screen, "_execute_impl", lambda action, args: told.append((action, args)) or {
         "ok": True, "player": "a player", "content": "▶ Playing — a player (Harbour Lights)"})

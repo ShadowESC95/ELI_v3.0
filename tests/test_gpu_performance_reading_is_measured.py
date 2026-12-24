@@ -31,7 +31,6 @@ from eli.cognition.context_synthesiser import runtime_load_gap
 import eli.execution.executor_enhanced as ex
 
 
-# The live snapshot from that session, verbatim in shape: no "clamped", no "on_gpu".
 AS_REQUESTED = {
     "provider": "gguf", "model_name": "Qwen_Qwen3-8B-Q4_K_M.gguf",
     "n_ctx": 10384, "n_gpu_layers": 99, "n_threads": 10, "n_batch": 128,
@@ -45,12 +44,10 @@ CLAMPED = dict(
     effective={"n_ctx": 4096, "n_gpu_layers": 49, "n_threads": 10, "n_batch": 128},
 )
 
-# name, total, used, free, util, temp, power, limit, driver — the reading from that run.
 SMI_TIGHT = "NVIDIA GeForce RTX 2060 SUPER, 8192, 7493, 260, 11, 44, 24.58, 215.00, 595.84"
 SMI_ROOMY = "NVIDIA GeForce RTX 2060 SUPER, 8192, 2048, 6144, 11, 44, 24.58, 215.00, 595.84"
 
 
-# ── the comparison itself ───────────────────────────────────────────────────
 def test_a_clean_load_is_reported_as_clean():
     gap = runtime_load_gap(AS_REQUESTED)
     assert gap["ok"] and gap["on_gpu"]
@@ -90,7 +87,6 @@ def test_an_empty_snapshot_claims_nothing():
     assert gap["ok"] is False and gap["clamped"] is False and gap["reduced"] == {}
 
 
-# ── the rendered report ─────────────────────────────────────────────────────
 @pytest.fixture
 def gpu_report(monkeypatch, tmp_path):
     def _run(snapshot, smi_row):
@@ -105,10 +101,6 @@ def gpu_report(monkeypatch, tmp_path):
             stdout = smi_row
             stderr = ""
         monkeypatch.setattr(ex.subprocess, "run", lambda *a, **k: _Proc())
-        # The card is the one in the reading, on any machine and in any test order. These tests
-        # passed only where the developer's own card had been detected first and was still in
-        # the half-minute cache; after a test that left another machine there, or on a machine
-        # with no NVIDIA card, the report said "No GPU detected".
         import eli.core.hardware_profile as hp
         name, total, _used, free = [x.strip() for x in smi_row.split(",")[:4]]
         card = hp.HardwareProfile(has_gpu=True, gpu_name=name, gpu_vendor="nvidia",
@@ -172,14 +164,14 @@ def test_on_two_cards_the_fullest_one_limits_the_context(gpu_report, monkeypatch
 
     class _Cost:
         def kv_mb(self, n_ctx):
-            return n_ctx * 0.1                       # 0.1 MiB a token, all cards together
+            return n_ctx * 0.1
     monkeypatch.setattr(hp, "model_cost", lambda *a, **k: _Cost())
     two = "\n".join(["NVIDIA GeForce RTX 2060 SUPER, 8192, 5959, 1825, 15, 38, 8.02, 215.00, 595.84",
                      "NVIDIA GeForce RTX 2060 SUPER, 8192, 2913, 4874, 0, 35, 36.47, 175.00, 595.84"])
     txt = gpu_report(dict(CLAMPED, model_path="/models/a.gguf", tensor_split=[25.0, 24.0]), two)
     assert "GPU 0 1825 MiB" in txt and "GPU 1 4874 MiB" in txt
     more = int(re.search(r"room for about (\d+) more tokens", txt).group(1))
-    assert abs(more - 1825 / (0.1 * 25 / 49)) < 2, more          # the first card's room, not 6699 MiB's
+    assert abs(more - 1825 / (0.1 * 25 / 49)) < 2, more
     assert "not a settings error" not in txt and "its notes say why" in txt
 
 
@@ -199,11 +191,6 @@ def test_the_measured_hardware_lines_are_untouched(gpu_report):
     assert "driver: 595.84" in txt
 
 
-# ── mixture-of-experts: raises gpu_layers above request, not below ──────────
-# From a live session: NVIDIA-Nemotron-3-Nano-Omni-30B-A3B, requested 52 layers, effective 53
-# (llama.cpp's "everything on the GPU" convention for expert offload). The old comparison only
-# checked for effective < requested, so this fell into "Loaded exactly as requested" — wrong,
-# 52 != 53 — and said nothing about the ~21.5GB of expert weights actually sitting in RAM.
 MOE_RAISED = dict(
     AS_REQUESTED,
     model_name="NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-Reasoning-UD-Q4_K_XL.gguf",
@@ -238,7 +225,6 @@ def test_live_runtime_brief_explains_moe(monkeypatch, tmp_path):
     assert "53" in brief and "21.54GB" in brief
 
 
-# ── what the reading means: each card, idle or at work, and the model's split ────────────────────
 def _two_cards(monkeypatch, *, during=None):
     from types import SimpleNamespace
     import eli.core.gguf_sizes as gs
@@ -278,7 +264,7 @@ def test_the_reading_names_each_card_and_that_eli_was_idle(monkeypatch):
     assert "no reading of the cards was taken" in text
     assert "37 of its 48 layers on the GPUs, 11 on the CPU" in text
     assert "GPU 0 41%" in text and "GPU 1 59%" in text
-    assert "explain_in_words" not in out          # a bare request for the reading is the reading
+    assert "explain_in_words" not in out
 
 
 def test_what_the_cards_did_while_eli_generated_is_given_when_measured(monkeypatch):

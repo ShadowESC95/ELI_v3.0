@@ -63,10 +63,10 @@ class Bundle:
     version: str = ""
     edition: str = ""
     icon: str = ""
-    kind: str = "in-process"  # in-process | external
-    launch: str = ""  # in-process: "module:function"
-    command: tuple[str, ...] = ()  # external: the program and its arguments
-    origin: str = ""  # where it was found
+    kind: str = "in-process"
+    launch: str = ""
+    command: tuple[str, ...] = ()
+    origin: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -164,7 +164,7 @@ def _search_folders() -> list[Path]:
     """Where a downloaded application is usually put: the desktop, downloads, an applications folder."""
     from eli.utils.platform_compat import user_dirs
     home = Path.home()
-    dirs = user_dirs()      # the desktop and downloads folders as this machine names them (XDG user dirs)
+    dirs = user_dirs()
     out = [Path(dirs["desktop"]), Path(dirs["downloads"]), home / "Applications"]
     if sys.platform == "darwin":
         out.append(Path("/Applications"))
@@ -237,15 +237,12 @@ def discover() -> dict[str, Bundle]:
         held = found.get(bundle.id)
         newer = held is not None and version_in(bundle.version) > version_in(held.version) > ()
         if held is not None and (held.kind == "in-process" or fallback) and not newer:
-            # An installed package is preferred, since it can use ELI's own model, and a
-            # registration to a copy found by looking; either gives way to a newer version,
-            # so an old copy never hides a new release.
             return
         found[bundle.id] = bundle
 
     try:
         eps = entry_points(group=GROUP)
-    except TypeError:  # Python 3.9 style
+    except TypeError:
         eps = entry_points().get(GROUP, [])  # type: ignore[attr-defined]
     for ep in eps:
         try:
@@ -283,7 +280,7 @@ def discover() -> dict[str, Bundle]:
                 raw = json.loads(path.read_text(encoding="utf-8"))
                 bundle = Bundle.from_description(raw, origin=str(path), kind="external")
                 if not Path(bundle.command[0]).exists():
-                    continue  # the program was removed since it registered
+                    continue
                 add(bundle)
             except Exception:
                 log.warning(
@@ -305,7 +302,7 @@ class Offer:
 
     id: str
     label: str
-    state: str  # "ready" | "needs_key" | "not_installed" | "coming"
+    state: str
     detail: str = ""
     bundle: Bundle | None = None
     releases: str = ""
@@ -366,10 +363,6 @@ def _needs_server(bundle: Bundle) -> bool:
     return "server" in (bundle.extra.get("needs") or ())
 
 
-# A bundle that gives ELI a body (ELI VR) draws on the same GPU ELI loads its model onto, and
-# takes more as it goes. While one is on its way, a model load waits for it to be in the room
-# (api/server.py's preload) and the plan keeps the card room it was measured needing
-# (eli/core/load_plan.py). The expectation lasts as long as the bundle runs.
 _bodies_lock = threading.Lock()
 _bodies_expected: set[str] = set()
 
@@ -458,7 +451,6 @@ def launch(bundle_id: str, argv: list[str] | None = None) -> int:
         print(f"{bundle.title} cannot start: {why}", file=sys.stderr)
         return 3
     log.info("starting bundle %s (%s) from %s", bundle.id, bundle.kind, bundle.origin)
-    # expected before the server starts: its model preload looks for the body
     with _expecting(bundle), _core(bundle) as port:
         if bundle.kind == "external":
             command = [*bundle.command, *(argv or [])]
@@ -472,7 +464,7 @@ def launch(bundle_id: str, argv: list[str] | None = None) -> int:
                 return subprocess.call(
                     command, env={**os.environ, "ELI_API_PORT": str(port)}
                 )
-            except OSError as exc:   # not a program this system can run (wrong format, gone, refused)
+            except OSError as exc:
                 print(f"{bundle.title} cannot start: {command[0]}: {exc.strerror or exc}", file=sys.stderr)
                 return 4
         module, _, attr = bundle.launch.partition(":")
@@ -493,8 +485,6 @@ def spawn(bundle_id: str) -> subprocess.Popen:
     env = dict(os.environ)
     server = None
     if _needs_server(bundle):
-        # Beside a running ELI the bundle is served by this ELI, in this process: the model
-        # already loaded in ELI's window is the one that answers, and nothing is loaded twice.
         from eli.bundles import core_server
 
         port, server = core_server.start()
@@ -511,7 +501,6 @@ def spawn(bundle_id: str) -> subprocess.Popen:
             _bodies_expected.add(bundle.id)
     process = subprocess.Popen(command, env=env, start_new_session=True)
     if server is not None or brings_body(bundle):
-        # a server started for this bundle goes when the bundle does, and so does the body it brought
         def _stop_when_closed() -> None:
             process.wait()
             if server is not None:

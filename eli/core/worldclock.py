@@ -27,11 +27,7 @@ __all__ = [
     "resolve_zone",
 ]
 
-# Places people name that are not IANA zone leaves. The tz database keys on a
-# representative city per zone, so "Shimla" or "Sligo" resolve to nothing
-# without this table. Curated entries win over the derived index below.
 _PLACE_ALIASES: dict[str, str] = {
-    # Ireland
     "ireland": "Europe/Dublin",
     "republic of ireland": "Europe/Dublin",
     "eire": "Europe/Dublin",
@@ -44,7 +40,6 @@ _PLACE_ALIASES: dict[str, str] = {
     "sligo": "Europe/Dublin",
     "drogheda": "Europe/Dublin",
     "dundalk": "Europe/Dublin",
-    # UK
     "uk": "Europe/London",
     "united kingdom": "Europe/London",
     "britain": "Europe/London",
@@ -65,7 +60,6 @@ _PLACE_ALIASES: dict[str, str] = {
     "sheffield": "Europe/London",
     "oxford": "Europe/London",
     "cambridge": "Europe/London",
-    # India
     "india": "Asia/Kolkata",
     "shimla": "Asia/Kolkata",
     "simla": "Asia/Kolkata",
@@ -84,7 +78,6 @@ _PLACE_ALIASES: dict[str, str] = {
     "goa": "Asia/Kolkata",
     "kerala": "Asia/Kolkata",
     "punjab": "Asia/Kolkata",
-    # Europe
     "france": "Europe/Paris",
     "germany": "Europe/Berlin",
     "spain": "Europe/Madrid",
@@ -122,7 +115,6 @@ _PLACE_ALIASES: dict[str, str] = {
     "nice": "Europe/Paris",
     "lyon": "Europe/Paris",
     "marseille": "Europe/Paris",
-    # Americas
     "san francisco": "America/Los_Angeles",
     "silicon valley": "America/Los_Angeles",
     "seattle": "America/Los_Angeles",
@@ -149,7 +141,6 @@ _PLACE_ALIASES: dict[str, str] = {
     "calgary": "America/Edmonton",
     "rio": "America/Sao_Paulo",
     "rio de janeiro": "America/Sao_Paulo",
-    # Asia / Oceania / Africa
     "japan": "Asia/Tokyo",
     "china": "Asia/Shanghai",
     "beijing": "Asia/Shanghai",
@@ -184,8 +175,6 @@ _PLACE_ALIASES: dict[str, str] = {
     "adelaide": "Australia/Adelaide",
 }
 
-# Regions spanning several zones: asking for one clock has no single right
-# answer, so ask which city rather than picking a plausible-looking one.
 _AMBIGUOUS_REGIONS: dict[str, str] = {
     "usa": "the United States",
     "us": "the United States",
@@ -201,7 +190,6 @@ _AMBIGUOUS_REGIONS: dict[str, str] = {
     "kazakhstan": "Kazakhstan",
 }
 
-# "in the morning" / "in a minute" are not places.
 _NOT_PLACES = frozenset({
     "the morning", "the afternoon", "the evening", "the night", "the moment",
     "the future", "the past", "the meantime", "the day", "the week", "fact",
@@ -233,7 +221,7 @@ def _zone_index() -> dict[str, str]:
         leaf = zone.rsplit("/", 1)[-1].replace("_", " ").lower()
         index.setdefault(leaf, zone)
         index.setdefault(zone.replace("_", " ").lower(), zone)
-    index.update(_PLACE_ALIASES)  # curated entries are authoritative
+    index.update(_PLACE_ALIASES)
     return index
 
 
@@ -245,7 +233,6 @@ def resolve_zone(place: object) -> str | None:
     index = _zone_index()
     if key in index:
         return index[key]
-    # "shimla, india" → try each component before giving up.
     for part in (p.strip() for p in re.split(r"[,/]|\bin\b", key)):
         if part and part not in _NOT_PLACES and part in index:
             return index[part]
@@ -296,8 +283,6 @@ def parse_request(text: object, *, default_date: bool, default_time: bool) -> Da
         if found:
             place, zone = candidate, found
             break
-        # Keep the first proper-noun-looking candidate so an unknown place is
-        # reported honestly instead of silently answered with the local clock.
         if place is None and re.match(r"[A-Z]", candidate) and not raw.startswith(candidate):
             place = candidate
 
@@ -315,7 +300,6 @@ def _format_now(request: DateTimeRequest) -> str:
 
     parts: list[str] = []
     if request.wants_date:
-        # Built by hand rather than with %-d/%#d, which are platform-specific.
         parts.append(f"{now.strftime('%A')}, {now.day} {now.strftime('%B %Y')}")
     if request.wants_time:
         parts.append(now.strftime("%H:%M"))
@@ -326,7 +310,7 @@ def _format_now(request: DateTimeRequest) -> str:
     offset = now.strftime("%z")
     offset = f"UTC{offset[:3]}:{offset[3:]}" if offset else "UTC"
     where = request.place.strip() if request.place else request.zone
-    if where.islower():  # user typed "shimla, india" — echo it back as a place
+    if where.islower():
         where = where.title()
     return f"{stamp} in {where} ({request.zone}, {offset})"
 

@@ -27,8 +27,6 @@ def _extract_nvidia_block() -> str:
         "install.sh's nvidia-smi block moved or changed shape — update the "
         "line-range extraction in this test"
     )
-    # Walk to the matching top-level `fi` (the block's own indentation is 4
-    # spaces; the closing `fi` for the outer `if` is at column 0).
     end = next(i for i in range(start + 1, len(lines)) if lines[i] == "fi")
     return "\n".join(lines[start:end + 1])
 

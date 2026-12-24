@@ -52,5 +52,5 @@ def test_what_the_code_monitor_saw_is_kept_in_the_data_folder_not_the_tree():
     into the checkout."""
     from eli.core.paths import data_dir, project_root
     from eli.runtime.code_monitor import CodeMonitor
-    for mon in (CodeMonitor(), CodeMonitor(project_root())):        # awareness_boot names the install's root
+    for mon in (CodeMonitor(), CodeMonitor(project_root())):
         assert mon.state_path.parent == data_dir() / "runtime"

@@ -13,7 +13,6 @@ from eli.execution.routing._helpers import (
 
 
 
-# Asking whether ELI can see, subject-first ("you can see ..."); "can you see ..." takes a glance.
 _SCREEN_CAPABILITY_QUESTION_RX = re.compile(
     r"\b(?:just\s+(?:confirming|checking|making\s+sure)|"
     r"(?<!can\s)you\s+can\s+(?:actually\s+|really\s+)?(?:see|read|view)\b|"
@@ -23,7 +22,6 @@ _SCREEN_CAPABILITY_QUESTION_RX = re.compile(
 )
 
 def route_capture_input(text: str, raw: str, low: str, text_l: str):
-    # mkdir X (bare)
     m = re.match(r"^mkdir\s+(.+)$", raw, re.I)
     if m:
         folder_name = m.group(1).strip()
@@ -33,19 +31,16 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("CREATE_FOLDER", {"name": full_path}, 0.95, matched_by="fs.create_folder",
                    entities={"name": full_path})
 
-    # note: X (colon format)
     m = re.match(r"^note:\s*(.+)$", raw, re.I)
     if m:
         return _mk("WRITE_NOTE", {"text": m.group(
             1).strip()}, 0.95, matched_by="notes.write")
 
-    # Set a timer (bare, no duration) → prompt for duration
     if re.search(r"\bset\s+(?:a\s+)?timer\b",
                  low) and not re.search(r"\d", raw):
         return _mk("SET_TIMER", {"duration": None}, 0.7,
                    matched_by="timer.set_duration_loose")
 
-    # Analyze X.csv / X.pdf (bare, without "summarize")
     m = re.match(r"^(?:analyze|analyse)\s+(.+\.csv)\s*$", raw, re.I)
     if m:
         return _mk("ANALYZE_CSV", {"path": os.path.abspath(os.path.expanduser(m.group(1).strip()))},
@@ -57,13 +52,11 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
                                    "instruction": raw},
                    0.95, matched_by="analyze.pdf")
 
-    # Generate project with description
     if re.search(
             r"\bgenerate\s+(?:a\s+)?(?:new\s+)?(?:python\s+)?project\b", low):
         return _mk("GENERATE_PROJECT", {"description": raw, "use_gguf_only": True, "forbid_ollama": True},
                    0.95, matched_by="dev.generate_project")
 
-    # Hardware: broader triggers
     if re.search(
             r"\b(?:hardware|gpu|cpu|ram|vram)\s+(?:info|specs?|status|check|details?)\b", low):
         return _mk("HARDWARE_PROFILE", {}, 0.90, matched_by="hardware.profile",
@@ -74,7 +67,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("HARDWARE_PROFILE", {}, 0.90, matched_by="hardware.optimize",
                    need_grounding=True, task_family="grounded_audit")
 
-    # Weather: umbrella / rain queries
     if re.search(r"\b(?:umbrella|rain(?:ing)?|snow(?:ing)?|storm)\b", low):
         location_match = re.search(
             r'\b(?:in|at|for)\b\s+([\w\s\-]+?)(?:\s*[,?!.]|\s+and\s+|\s+(?:provide|tell|show|give|also|then|next|tomorrow|today|forecast)|$)',
@@ -85,15 +77,12 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("GET_WEATHER", {"location": location, "_raw_user_text": raw}, 0.90, matched_by="info.weather",
                    entities={"location": location} if location else None)
 
-    # "what is the time" / "what's the time" (expanded TIME patterns)
     if re.search(r"\bwhat\s+is\s+the\s+time\b",
                  low) or re.search(r"\bwhat's\s+the\s+time\b", low):
         return _mk("TIME", {}, 1.0, matched_by="system.time")
-    # WRITE_NOTE with colon
     if re.match(r"^write note:", low):
         return _mk("WRITE_NOTE", {"text": re.sub(
             r"^write note:\s*", "", raw, flags=re.I).strip()}, 0.97, matched_by="notes.write_colon")
-    # SCREENSHOT: final fallback catch
     if re.search(
             r"\b(take|capture)\s+(a\s+)?(screenshot|screen\s*shot|screen\s*capture|screen)\b", raw, re.I):
         region = "area" if re.search(
@@ -101,11 +90,9 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("SCREENSHOT", {"region": region}, 0.98,
                    matched_by="io.screenshot", entities={"region": region})
 
-    # Bare "screenshot" without "take a"
     if low.strip() == "screenshot":
         return _mk("SCREENSHOT", {}, 0.95, matched_by="io.screenshot_bare")
 
-    # "write a report/guide/essay/document about X"
     _doc_m = re.match(
         r"^(?:write|create|generate|draft|produce)\s+(?:a\s+|an\s+)?"
         r"(report|guide|tutorial|essay|article|blog\s*post|document|manual|handbook|specification|proposal|plan|summary|brief)\s+"
@@ -117,7 +104,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("GENERATE_DOCUMENT", {"topic": topic, "doc_type": doc_type, "format": "md"},
                    0.95, matched_by="doc.generate_typed", entities={"type": doc_type, "topic": topic})
 
-    # OCR: extract text from an image file
     m = re.match(
         r"^(?:ocr|read\s+(?:text\s+(?:from|in|on)|image)|extract\s+text\s+(?:from|in))\s+(.+)$",
         raw, re.I)
@@ -126,7 +112,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("OCR_IMAGE", {"path": os.path.abspath(os.path.expanduser(path))},
                    0.95, matched_by="ocr.extract", entities={"path": path})
 
-    # AMBIENT_VISION: continuous "watch my screen" toggle; OFF checked before ON.
     if re.search(r"\b(?:stop|quit|disable|turn\s+off|cease)\b.{0,30}\b(?:watch|watching|"
                  r"look(?:ing)?\s+at|ambient\s+vision|keep\s+an\s+eye)\b", raw, re.I) or \
        re.search(r"\b(?:turn\s+off|disable)\s+ambient\s+vision\b", raw, re.I) or \
@@ -140,7 +125,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("AMBIENT_VISION", {"enabled": True, "text": raw}, 0.95,
                    matched_by="vision.ambient_on")
 
-    # SCREEN_READ_ANALYZE — screenshot then vision (VL model) + OCR
     if re.search(
             r"\b(?:read|analyse?|analyze|describe|interpret|look\s+at|what(?:'s|\s+is)\s+on)\s+"
             r"(?:the|my)\s+(?:screen|display|monitor|desktop)\b", raw, re.I):
@@ -168,11 +152,9 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
     if re.search(r"\bscreen\s*(?:read|analyse?|analyze|ocr)\b", raw, re.I):
         return _mk("SCREEN_READ_ANALYZE", {}, 0.93, matched_by="screen.read_ocr")
 
-    # A question about the capability is not a request to use it: subject-first confirms (CHAT answers).
     if _SCREEN_CAPABILITY_QUESTION_RX.search(raw):
         return ROUTE_NONE
 
-    # Conversational vision: "what do you see", "look at my screen", "see what I see".
     if re.search(
             r"\b(?:what\s+do\s+you\s+see|what\s+can\s+you\s+see|can\s+you\s+see\s+"
             r"(?:this|that|my\s+screen|what|the\s+screen)|see\s+what\s+i(?:'m|\s+am)?\s*"
@@ -180,7 +162,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
             r"(?:this|what\s+i'?m\s+doing)|see\s+my\s+screen)\b", raw, re.I):
         return _mk("SCREEN_READ_ANALYZE", {}, 0.9, matched_by="screen.vision_conversational")
 
-    # Content questions about the screen take a real glance; the vision model answers only from what is visible.
     if re.search(r"\bon\s+(?:the\s+|my\s+)?(?:screen|display|monitor)\b", raw, re.I) and \
        re.search(r"\b(?:what|which|who|where|when|is|are|how\s+many|name|"
                  r"see|show|can\s+you|do\s+you|tell\s+me)\b", raw, re.I):
@@ -192,7 +173,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("SCREEN_READ_ANALYZE", {"prompt": _vp}, 0.87,
                    matched_by="screen.content_question")
 
-    # CONVERT_DOCUMENT: convert between document formats
     m = re.search(
         r"convert\s+(.+?)\s+to\s+(pdf|docx?|html?|markdown|md|txt|tex|latex|lualatex|odt|rtf|epub)",
         raw, re.I)
@@ -218,7 +198,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("CONVERT_DOCUMENT", {"source": src_path, "format": "lualatex"},
                    0.90, matched_by="doc.lualatex")
 
-    # DICTATE / TRANSCRIBE: voice dictation and audio transcription
     if re.search(r"\b(?:start|begin|enable)\s+dictati(?:on|ng)\b", raw, re.I):
         return _mk("DICTATE", {"action": "start"}, 0.97, matched_by="voice.dictate_start")
 
@@ -228,7 +207,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
     if re.match(r"^dictate\b", raw, re.I):
         return _mk("DICTATE", {"action": "start"}, 0.95, matched_by="voice.dictate_bare")
 
-    # the verb, or a transcript of something: "the transcript gives no dates" is about one
     m = re.search(
         r"\btranscribe\s+(.+)$|\btranscript\s+(?:of|for|from)\s+(.+)$", raw, re.I)
     if m:
@@ -240,7 +218,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
     if re.search(r"\btranscribe\b|^(?:(?:a|the|my)\s+)?transcript[\s.!]*$", raw.strip(), re.I):
         return _mk("TRANSCRIBE", {}, 0.90, matched_by="voice.transcribe_bare")
 
-    # MOUSE_CONTROL: move, click, scroll
     m = re.search(
         r"\b(?:mouse\s+)?(?:click|left.click|right.click|double.click)\s+"
         r"(?:at\s+|on\s+)?(?:(\d+)\s*[,x]\s*(\d+))?", raw, re.I)

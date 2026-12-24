@@ -22,10 +22,9 @@ class MediaPlugin(Plugin):
     version = "1.0.0"
     description = ("Controls media playback and system volume: MPRIS2/playerctl on Linux, the system "
                    "media session and media keys on Windows and macOS")
-    requires = ["playerctl (Linux only)"]  # runtime dependency hint
+    requires = ["playerctl (Linux only)"]
 
     def __init__(self):
-        # Each action maps to a bound _act_* adapter, not a lambda: execute()/register() rebind handlers with __get__.
         self.actions = {
             "play": self._act_play,
             "pause": self._act_pause,
@@ -45,8 +44,6 @@ class MediaPlugin(Plugin):
             "clipboard_get": self._act_clipboard_get,
         }
         super().__init__()
-
-    # Action adapters (args: dict -> the kwarg-based methods below)
 
     def _act_play(self, args: Dict[str, Any]) -> Dict[str, Any]:
         return self.play(args.get("player"))

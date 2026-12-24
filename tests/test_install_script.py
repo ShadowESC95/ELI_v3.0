@@ -38,15 +38,14 @@ def test_a_clone_with_no_built_wheel_gets_past_the_wheel_lookup(tmp_path):
 
     dist = tmp_path / "dist"
     dist.mkdir()
-    name = _wheel_lookup_line().split("/dist/", 1)[1].split("*", 1)[0]      # the wheel's name stem
+    name = _wheel_lookup_line().split("/dist/", 1)[1].split("*", 1)[0]
     for version in ("2.9.0", "2.10.0"):
         (dist / f"{name}{version}-py3-none-any.whl").write_text("")
     found = subprocess.run(["bash", "-c", script % (shlex.quote(str(tmp_path)), _wheel_lookup_line())],
                            capture_output=True, text=True)
-    assert found.stdout.strip().endswith("2.10.0-py3-none-any.whl]"), found.stdout     # newest, not first
+    assert found.stdout.strip().endswith("2.10.0-py3-none-any.whl]"), found.stdout
 
 
-# ── shipped shell scripts must run on the bash every Mac has (3.2) ─────────
 def _sh_code():
     """(file, line number, line) for every code line of every shipped shell script."""
     root = Path(__file__).resolve().parents[1]
@@ -92,8 +91,6 @@ def test_install_ps1_uses_editable_dot_full_not_scriptdir_subscript():
     assert '.[$EliExtras]' in text and '$EliExtras = "full"' in text
 
 
-# ── shipped PowerShell must survive Windows PowerShell 5.1 ─────────────────
-# not the shipped tree: dot-folders, virtualenvs, build output
 _PS1_SKIP_DIRS = {"venv", "build", "dist", "node_modules", "__pycache__"}
 
 
@@ -126,16 +123,12 @@ def test_shipped_ps1_uses_crlf_throughout():
     mixed = {}
     for p in _ps1_files():
         raw = p.read_bytes()
-        # Counted outside the f-string on purpose: a backslash inside an
-        # f-string expression is a SyntaxError before Python 3.12 (PEP 701),
-        # and this project still supports 3.11.
         lf, crlf = raw.count(b"\n"), raw.count(b"\r\n")
         if lf != crlf:
             mixed[p.name] = f"{lf} LF vs {crlf} CRLF"
     assert not mixed, f"PowerShell files with mixed line endings: {mixed}"
 
 
-# ── a print never ends a run ───────────────────────────────────────────────
 @pytest.mark.parametrize("stream_encoding", ["cp1252", "cp1252:surrogateescape"])
 def test_printing_never_stops_the_program_on_a_stream_that_is_not_unicode(stream_encoding):
     """On Windows any redirected or piped output uses the legacy code page, which has no arrow:
@@ -197,7 +190,6 @@ def test_both_installers_install_eli_within_the_lock_and_fall_back_the_same_way(
         assert "install-each" in installer and "one at a time" in installer
 
 
-# ── the Windows GPU path ───────────────────────────────────────────────────
 def _ps1_text() -> str:
     return (Path(__file__).resolve().parents[1] / "install.ps1").read_text(encoding="utf-8-sig")
 
@@ -244,7 +236,6 @@ def test_the_windows_engine_is_only_ever_elis_own_build():
         < helper.index("} finally {") < helper.index("$env:CMAKE_ARGS = $before"), \
         "the build settings of one attempt leak into the next, or a failure ends the installer"
     calls = re.findall(r"Install-LlamaPin\b[^\n]*", _ps1_engine().split("function Install-LlamaCpu", 1)[1])
-    # each with the settings of its build, named once above; the CPU build takes this machine's own
     assert calls and all(re.fullmatch(r"Install-LlamaPin(?: -CmakeArgs \$\w+.*|\))", c.strip()) for c in calls), calls
 
 
@@ -264,7 +255,6 @@ def test_windows_installer_falls_back_to_the_cpu_build():
     llama = _ps1_code()
     llama = llama[llama.index("llama-cpp-python (CUDA"):]
     assert "$llamaCudaOk" in llama, "no fallback path when the CUDA build is not made"
-    # After falling back it must stop claiming a GPU build.
     assert "$CpuOnly = $true" in llama, "fallback does not correct the build label"
 
 
@@ -272,7 +262,6 @@ def test_the_windows_cpu_build_is_made_only_where_a_compiler_is():
     code = _ps1_code()
     body = code[code.index("function Install-LlamaCpu"):code.index("$LlamaInstalled = $true")]
     assert body.index("Test-MsvcPresent") < body.index("Install-LlamaPin"), "a source build without a compiler"
-    # with nothing installed, the rest is still installed and the summary does not say OK
     assert "if (-not $LlamaInstalled)" in code and "[WARN] Build" in code
     said = code[code.index("if (-not $LlamaInstalled) {"):]
     assert said.index("if ($LlamaUnprepared)") < said.index("could not be downloaded") < said.index("Visual Studio Build Tools")
@@ -310,7 +299,6 @@ def test_windows_installer_explains_the_fallback():
     assert "-InstallCuda" in text and "$env:CMAKE_ARGS = '$LlamaCudaArgs'; $LlamaAgain" in text, "no remedy offered"
 
 
-# ── the CUDA wheel index is stale; installers must not silently take it ────
 def _sh_text() -> str:
     return (Path(__file__).resolve().parents[1] / "install.sh").read_text(encoding="utf-8")
 
@@ -567,7 +555,7 @@ def test_the_appimage_and_the_deb_share_one_per_user_install():
         assert "packaging/linux/per_user_install.sh" in body and "rsync" not in body
 
 
-_FORMER_DEB = "eli-mkxi"          # the package's name up to and including the 3.0.171 release
+_FORMER_DEB = "eli-mkxi"
 _LAST_FORMER_DEB = "3.0.171"
 
 
@@ -661,7 +649,7 @@ def _payload(folder: Path, version: str, code: str) -> Path:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the Linux launchers")
 @pytest.mark.parametrize("marker,old_marker", [
-    (".eli_deb_ready", ""),              # what every .deb before this wrote: a bare touch
+    (".eli_deb_ready", ""),
     (".eli_deb_ready", None),
     (".eli_appimage_ready", None),
 ])
@@ -671,7 +659,7 @@ def test_a_newer_payload_brings_the_per_user_copy_up_to_date(tmp_path, marker, o
     home, quiet = tmp_path / "home", tmp_path / "quiet-bin"
     root = home / ".local" / "share" / "ELI_v3"
     quiet.mkdir()
-    zenity = quiet / "zenity"                # never a dialog on the desktop running the tests
+    zenity = quiet / "zenity"
     zenity.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     zenity.chmod(0o755)
     env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
@@ -684,7 +672,6 @@ def test_a_newer_payload_brings_the_per_user_copy_up_to_date(tmp_path, marker, o
     assert first.returncode == 0 and "ran --one" in first.stdout, first.stdout + first.stderr
     assert (root / "eli" / "code.py").read_text(encoding="utf-8") == "first"
     assert (root / marker).read_text(encoding="utf-8").strip() == "3.0.1"
-    # what the user made of it since
     (root / "config" / "settings.json").write_text('{"mine": true}', encoding="utf-8")
     (root / "artifacts").mkdir()
     (root / "artifacts" / "memory.sqlite3").write_text("kept", encoding="utf-8")

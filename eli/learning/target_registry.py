@@ -18,7 +18,6 @@ from typing import Any, Optional
 
 from eli.core.secure_io import secure_write_text
 
-# Shipped built-in targets, kept so an existing install keeps working.
 BUILTIN_TARGETS: dict[str, dict[str, Any]] = {
     "eli_phi": {
         "description": "ELI Phi profile / Phi-3-compatible adapter target",
@@ -88,7 +87,7 @@ def family_matches(declared: Any, actual: Any) -> bool:
     if not d:
         return True
     if not a:
-        return True  # unreadable config is reported separately, not as a mismatch
+        return True
     return d == a or d.startswith(a) or a.startswith(d)
 
 
@@ -157,7 +156,7 @@ def _resolve(value: Any) -> Optional[Path]:
     if p.is_absolute():
         return p
     try:
-        from eli.core.paths import training_path      # training state under learning_dir(), the rest the install's
+        from eli.core.paths import training_path
         return training_path(p)
     except Exception:
         return p.resolve()

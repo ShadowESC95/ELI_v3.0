@@ -69,7 +69,7 @@ def trim(root: str) -> list:
     removed = []
     for folder, _dirs, files in os.walk(root):
         for name in files:
-            if name in names:                      # the file, and any link to it by the same name
+            if name in names:
                 os.remove(os.path.join(folder, name))
                 removed.append(os.path.relpath(os.path.join(folder, name), root))
     return sorted(removed)

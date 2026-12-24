@@ -26,22 +26,18 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Text no template produces by itself: where it lands in a rendering shows what surrounds it.
 _SENT_USER = "⁣ELI-USER-7f3a⁣"
 _SENT_SYSTEM = "⁣ELI-SYSTEM-7f3a⁣"
 _SENT_REASON = "⁣ELI-REASON-7f3a⁣"
 _SENT_ANSWER = "⁣ELI-ANSWER-7f3a⁣"
 
-# The keys a message carries its reasoning under in the templates in use.
 _REASONING_KEYS = ("reasoning_content", "reasoning", "thinking")
 
-# Template variables that switch reasoning: a switch, or an effort level whose least is the off value (tried in this order).
 _THINK_SWITCHES = ("enable_thinking", "enable_reasoning")
 _THINK_EFFORTS = ("reasoning_effort", "thinking_effort")
 _EFFORT_OFF = (0, "none", "minimal", "low")
 _SENT_EFFORT = "\u2063ELI-EFFORT-7f3a\u2063"
 
-# Reasoning markers for templates that write them into the reply (DeepSeek-R1) and for files with none.
 DEFAULT_REASONING_MARKERS: Tuple[Tuple[str, str], ...] = (
     ("<think>", "</think>"),
     ("<redacted_thinking>", "</redacted_thinking>"),
@@ -53,15 +49,15 @@ class Template:
     source: str
     bos: str
     eos: str
-    strip_bos: bool                   # llama.cpp adds BOS itself when tokenising this model's prompt
-    thinking_switch: bool             # the template reads `enable_thinking`
-    folds_system: bool                # the template refuses or drops a system turn: it goes into the user turn
+    strip_bos: bool
+    thinking_switch: bool
+    folds_system: bool
     reasoning: Optional[Tuple[str, str]]
     turn_end: str
-    content_parts: bool = False       # the template reads content as a list of parts, not a string
-    think_control: Optional[Tuple[str, Any]] = None   # (variable, its off value); thinking_switch says one exists
-    answer_opener: str = ""           # what the template writes between the model's turn and its answer
-    hidden_markers: bool = False      # its reasoning markers are control tokens: gone from text read plainly
+    content_parts: bool = False
+    think_control: Optional[Tuple[str, Any]] = None
+    answer_opener: str = ""
+    hidden_markers: bool = False
 
 
 _lock = threading.Lock()
@@ -124,7 +120,6 @@ def _compile(source: str):
 def _render(tpl_source: str, messages: List[Dict[str, Any]], *, bos: str, eos: str,
             add_generation_prompt: bool, think: Optional[bool],
             control: Optional[Tuple[str, Any]] = ("enable_thinking", False)) -> str:
-    # what a chat template is rendered with everywhere: some test `tools is none`, and fail undefined
     variables: Dict[str, Any] = dict(messages=messages, bos_token=bos, eos_token=eos, tools=None, documents=None,
                                      add_generation_prompt=add_generation_prompt)
     if think is not None and control:
@@ -132,7 +127,7 @@ def _render(tpl_source: str, messages: List[Dict[str, Any]], *, bos: str, eos: s
         if isinstance(off, bool):
             variables[name] = bool(think)
         elif think is False:
-            variables[name] = off            # an effort level: its least when off, the template's own when on
+            variables[name] = off
     return _compile(tpl_source).render(**variables)
 
 
@@ -275,13 +270,10 @@ def _discover(source: str, bos: str, eos: str) -> Optional[Template]:
                 turn_end = turn_end[:-len(eos)].strip()
         at_reason = full.find(_SENT_REASON)
         if 0 <= at_reason < at_answer:
-            # what the template writes before the reasoning, after the head of the model's turn
             start = len(head) if full.startswith(head) else len(_common_prefix(full, head))
             opener = full[start:at_reason].strip()
             closer = full[at_reason + len(_SENT_REASON):at_answer].strip()
             if not opener and closer:
-                # the prompt itself opens the reasoning (with thinking on, a Qwen-style template ends the prompt
-                # with "<think>"): the opener is the prompt's last line, which the reasoning follows
                 last = full[:at_reason].rstrip().rsplit("\n", 1)[-1].strip()
                 if last and head.rstrip().endswith(last):
                     opener = last
@@ -342,7 +334,6 @@ def for_model(llm, metadata: Optional[Dict[str, Any]] = None) -> Optional[Templa
         with _lock:
             _cache[key] = tpl
     if tpl is not None and llm is not None and tpl.reasoning:
-        # read from the model's own vocabulary, not the cache: the template may have come from file metadata alone
         hidden = _markers_hidden(llm, tpl.reasoning[0])
         if hidden != tpl.hidden_markers:
             tpl = Template(**{**tpl.__dict__, "hidden_markers": hidden})
@@ -379,7 +370,7 @@ def render_prompt(tpl: Template, system: str, user: str, *, think: Optional[bool
                        bos=tpl.bos, eos=tpl.eos, add_generation_prompt=True,
                        think=think if tpl.thinking_switch else None, control=_control_of(tpl))
     except Exception:
-        if think is False and tpl.thinking_switch:      # one that refuses to think less still answers
+        if think is False and tpl.thinking_switch:
             return render_prompt(tpl, system, user, think=None)
         log.debug("chat_template: rendering failed", exc_info=True)
         return None
@@ -388,7 +379,6 @@ def render_prompt(tpl: Template, system: str, user: str, *, think: Optional[bool
     if think is False and tpl.answer_opener:
         return text if text.endswith(tpl.answer_opener) else text + tpl.answer_opener
     if think is False and not tpl.thinking_switch:
-        # No switch to turn reasoning off: close the block the model would open, empty.
         for opener, closer in _pairs(tpl):
             if text.rstrip().endswith(opener):
                 return text.rstrip() + "\n\n" + closer + "\n\n"

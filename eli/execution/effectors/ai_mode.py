@@ -10,7 +10,6 @@ log = get_logger(__name__)
 
 def _h_set_ai_mode(a, args):
     try:
-        # canonical_mode() maps public names and old aliases to the internal key; mode_display() the label.
         from eli.cognition.reasoning_modes import canonical_mode as _cm, mode_display as _md
         raw = str(args.get("mode") or args.get("reasoning_mode") or args.get("value") or "quick")
         canonical = _cm(raw)

@@ -13,7 +13,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# (mode, stage_name) -> (RoomType value, object template id or None) for reasoning stages.
 _REASONING_STAGE_ROOM_MAP: dict = {
     ("chain_of_thought",  "private_scratchpad_reasoning"): (RoomType.REFLECTION_CHAMBER.value, "cot_scratchpad"),
     ("chain_of_thought",  "final_synthesis"):               (RoomType.REFLECTION_CHAMBER.value, "cot_synthesis"),
@@ -46,7 +45,6 @@ from eli.world.persistence.provenance import make_provenance_id, record_provenan
 from eli.world.persistence.snapshots import create_snapshot
 from eli.world.persistence.storage import EliWorldStorage
 
-# One event at a time: ingest_event is called from several threads and read-modify-writes the state.
 INGEST_LOCK = threading.RLock()
 
 
@@ -94,7 +92,6 @@ class EliWorldAutonomyEngine:
             )
             if self.policy.allowed(action):
                 if action.payload.get("built"):
-                    # ELI's building: the edit itself is in the event (eli/world/building.py)
                     from eli.world import building
                     building.apply_action(state, action, event)
                 else:
@@ -103,7 +100,6 @@ class EliWorldAutonomyEngine:
         state.actions = state.actions[-300:]
         self.storage.append_event(event)
         if not self.storage.save(state):
-            # The world on disk was not read (a stand-in), so nothing was kept; the caller is told.
             stood_in = getattr(state, "_stands_in_for", None) or ("", "it was not saved")
             object.__setattr__(state, "_not_saved", str(stood_in[1]))
         return state
@@ -134,14 +130,12 @@ class EliWorldAutonomyEngine:
             if _obj is not None:
                 actions.append(self._retire_object_action(_obj.object_id, _obj.room, f"Task '{_obj.name}' was closed."))
 
-        # A moment of ELI's own with words is kept as an urge (eli/world/urges.py).
         try:
             from eli.world import urges
             urges.consider(state, event)
         except Exception:
             log.debug("world urge skipped", exc_info=True)
 
-        # ELI goes to the room it is working in; each edit is a world action judged by the policy.
         if event.event_type == "world_edit":
             from eli.world import building
             built = building.actions_for(state, event)
@@ -151,7 +145,6 @@ class EliWorldAutonomyEngine:
                 state.avatar.attention_target = None
             actions.extend(built)
 
-        # Move the avatar to the stage's room and materialise its object during multi-pass reasoning.
         if event.event_type == "reasoning_stage":
             _r_mode  = event.payload.get("mode", "")
             _r_stage = int(event.payload.get("stage", 1))
@@ -189,7 +182,6 @@ class EliWorldAutonomyEngine:
         )
 
     def _create_task_object_action(self, goal_id: str, title: str) -> WorldAction:
-        # Own object per task, or retiring one task retires every task's marker.
         template = get_object_template("project_workbench")
         object_id = f"task_workbench_{sha1(goal_id.encode('utf-8')).hexdigest()[:10]}"
         return WorldAction(
@@ -267,19 +259,16 @@ class EliWorldAutonomyEngine:
         a = state.awareness
         et = event.event_type
 
-        # Idle decay for pacing signals only; idle time proves nothing about uncertainty or repair pressure.
         _elapsed = max(0.0, time() - float(a.timestamp or 0.0))
-        if _elapsed > 300:  # only decay after 5+ minutes of inactivity
-            # Decay factor: 0 at 5 min, 1.0 at 60 min (linear, capped)
+        if _elapsed > 300:
             _df = min(1.0, (_elapsed - 300) / 3300)
             a.autonomy_pressure = max(0.0, a.autonomy_pressure - 0.15 * _df)
             a.reflection_depth = max(0.0, a.reflection_depth - 0.15 * _df)
             a.tool_activity = max(0.0, a.tool_activity - 0.20 * _df)
-            a.answers = 0       # a fresh sitting: how sure ELI is of what it says starts over with its next reply
-            a.tools = 0         # and so does the share of its tools that failed
-            a.surprises = 0     # and what has surprised it
+            a.answers = 0
+            a.tools = 0
+            a.surprises = 0
 
-        # new = prev + inc * (1 - prev): increments slow near 1.0; decreases stay linear.
         def _ease_up(prev: float, inc: float) -> float:
             return min(1.0, prev + inc * max(0.0, 1.0 - prev))
 
@@ -289,7 +278,6 @@ class EliWorldAutonomyEngine:
         if et == "memory_recall":
             a.memory_confidence = max(0.0, min(1.0, float(event.payload.get("confidence", a.memory_confidence))))
             a.focus = _ease_up(a.focus, 0.1)
-            # Strong memory hit → evidence is being grounded; restore confidence.
             a.evidence_confidence = _ease_up(a.evidence_confidence, 0.15)
             a.uncertainty = _ease_down(a.uncertainty, 0.10)
         elif et == "memory_uncertainty":
@@ -306,13 +294,11 @@ class EliWorldAutonomyEngine:
             a.reflection_depth = _ease_up(a.reflection_depth, 0.35)
             a.autonomy_pressure = _ease_up(a.autonomy_pressure, 0.1)
         elif et == "surprise":
-            # Curiosity: running mean of the sitting's surprise sizes (eli/cognition/curiosity.py).
             size = max(0.0, min(1.0, float(event.payload.get("magnitude") or 0.0)))
             a.surprises = max(0, int(getattr(a, "surprises", 0))) + 1
             a.curiosity = a.curiosity + (size - a.curiosity) / a.surprises
             a.uncertainty = _ease_up(a.uncertainty, 0.10 * size)
         elif et in {"error_detected", "runtime_fault"}:
-            # Repair pressure: running share of this sitting's tool runs that failed; a fault with no run counts as one.
             a.tools = max(0, int(getattr(a, "tools", 0))) + 1
             a.repair_pressure = a.repair_pressure + (1.0 - a.repair_pressure) / a.tools
             a.uncertainty = _ease_up(a.uncertainty, 0.15)
@@ -323,19 +309,16 @@ class EliWorldAutonomyEngine:
             a.repair_pressure = _ease_down(a.repair_pressure, 0.15)
             a.uncertainty = _ease_down(a.uncertainty, 0.05)
         elif et in {"task_completed", "repair_completed"}:
-            # a tool that worked is one more run that did not fail: the share comes down by its count
             a.tools = max(0, int(getattr(a, "tools", 0))) + 1
             a.repair_pressure = a.repair_pressure + (0.0 - a.repair_pressure) / a.tools
             a.tool_activity = _ease_down(a.tool_activity, 0.2)
             a.uncertainty = _ease_down(a.uncertainty, 0.15)
             a.evidence_confidence = _ease_up(a.evidence_confidence, 0.15)
         elif et == "reasoning_stage":
-            # Multi-pass inference is intensive; ease_up keeps a burst from saturating focus.
             a.focus = _ease_up(a.focus, 0.30)
             a.reflection_depth = _ease_up(a.reflection_depth, 0.20)
             a.tool_activity = _ease_up(a.tool_activity, 0.25)
         elif et == "answer_assessed":
-            # Confidence: running mean of the calibrated reply chances over the sitting (eli/cognition/epistemics.py).
             p = max(0.0, min(1.0, float(event.payload.get("p", a.evidence_confidence))))
             a.answers = max(0, int(getattr(a, "answers", 0))) + 1
             a.evidence_confidence = a.evidence_confidence + (p - a.evidence_confidence) / a.answers
@@ -344,7 +327,6 @@ class EliWorldAutonomyEngine:
             detected = str(event.payload.get("detected") or "neutral").lower()
             expressed = str(event.payload.get("expressed") or "neutral").lower()
             conf = float(event.payload.get("confidence") or 0.0)
-            # Once the affect state stands it is the measure; a single read is a spike.
             try:
                 from eli.cognition.affect_state import estimate as _affect
                 _state = _affect(str(event.payload.get("user_id") or ""))
@@ -375,7 +357,6 @@ class EliWorldAutonomyEngine:
                     )
             except Exception:
                 log.debug("autonomy_engine journal entry skipped", exc_info=True)
-        # Stamp the latest event: the quiet gap that starts a fresh sitting is measured from it.
         a.timestamp = time()
 
     def _stable_object_id(self, template_id: str, room: str) -> str:

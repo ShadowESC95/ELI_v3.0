@@ -27,10 +27,6 @@ def _at(hour, minute=0):
 
 
 @pytest.mark.parametrize("hour,expected", [
-    # Night was added after ELI opened with "Morning, Alex" at 00:21: with
-    # only three bands, `hour < 12` claimed morning for every hour past
-    # midnight and the model was handed that as authoritative fact. 18:16
-    # stays "evening" below -- the case these tests were written for.
     (0, "night"), (4, "night"),
     (7, "morning"), (11, "morning"),
     (12, "afternoon"), (14, "afternoon"), (16, "afternoon"),
@@ -61,9 +57,6 @@ def test_the_daemon_greeting_uses_the_same_boundaries():
         assert greeting.split()[1] in report_label(_at(hour)).lower()
 
 
-# ── topics ──────────────────────────────────────────────────────────────────
-# Messages shaped like the session that produced the bad topic line: greetings and filler around
-# two real subjects.
 SESSION = [
     "Hey pal, how are you doing, now?",
     "you have a better memory than you let on. "

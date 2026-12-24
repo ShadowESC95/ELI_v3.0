@@ -22,16 +22,10 @@ import pytest
 from eli.core import mem_units, hardware_profile
 from tests._sparse import sparse_file
 
-# eli/gui/panels/_qt.py re-exports Qt via `from PySide6.QtWidgets import *`. The root
-# conftest's no-PySide6 fallback is a MagicMock stub, which `import *` exposes nothing
-# from, and GUI classes subclassing a MagicMock instance become MagicMocks themselves —
-# so these two genuinely need a real binding. Run under the project .venv they pass.
 _NEEDS_QT = "imports eli.gui, which needs a real Qt binding (PySide6); not installed here"
 
 
 def _require_real_qt() -> None:
-    # Not pytest.importorskip: the conftest stub sits in sys.modules["PySide6"], so
-    # importing it "succeeds" against the MagicMock. Only a real module counts.
     import importlib
     import sys
     import types
@@ -46,16 +40,12 @@ def _require_real_qt() -> None:
 
 
 def _sparse(path, size: int) -> None:
-    # Every size helper under test reads st_size, so a sparse file is identical to
-    # a real one here. write_bytes(b"\0" * size) built the whole buffer in RAM first
-    # (~20 GB for the 19.71 GiB case) and left it allocated on disk afterwards;
-    # pytest keeps several old basetemp dirs, so repeated runs filled the disk.
     sparse_file(path, size)
 
 
 def test_bytes_to_gib_is_the_binary_base():
     assert mem_units.bytes_to_gib(1024 ** 3) == 1.0
-    assert mem_units.bytes_to_gib(1_000_000_000) < 1.0  # decimal 1GB is less than 1 GiB
+    assert mem_units.bytes_to_gib(1_000_000_000) < 1.0
 
 
 def test_file_size_gib_matches_a_real_file(tmp_path):
@@ -71,10 +61,10 @@ def test_file_size_gib_is_zero_for_a_missing_file(tmp_path):
 def test_dir_size_gib_sums_every_file_under_the_directory(tmp_path):
     d = tmp_path / "whisper-model"
     d.mkdir()
-    _sparse(d / "a.bin", 1024 ** 2 * 512)   # 0.5 GiB
+    _sparse(d / "a.bin", 1024 ** 2 * 512)
     sub = d / "sub"
     sub.mkdir()
-    _sparse(sub / "b.bin", 1024 ** 2 * 512)  # 0.5 GiB
+    _sparse(sub / "b.bin", 1024 ** 2 * 512)
     assert round(mem_units.dir_size_gib(d), 3) == 1.0
 
 
@@ -103,7 +93,7 @@ def test_hardware_profile_ram_figures_are_binary_gib(monkeypatch):
     )
     hw = hardware_profile._detect_hardware_impl()
     assert round(hw.ram_gb, 2) == 32.0
-    assert round(hw.available_ram_gb, 2) <= 24.0  # <= : support-model reserve may trim it further
+    assert round(hw.available_ram_gb, 2) <= 24.0
 
 
 def test_available_ram_is_reduced_by_known_support_model_footprint(monkeypatch):
@@ -140,8 +130,6 @@ def test_available_ram_never_goes_negative_from_the_reserve(monkeypatch):
 
 def test_embedder_footprint_and_resolve_path_are_the_same_source_of_truth():
     from eli.memory import vector_store
-    # embedder_footprint_gib must resolve the identical path _init_embedder() would use —
-    # a second, diverging path-resolution copy is exactly the duplicate this fix removed.
     path = vector_store.resolve_embedder_path()
     footprint = vector_store.embedder_footprint_gib()
     import os

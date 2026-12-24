@@ -18,17 +18,14 @@ from eli.tools.news.news_fetcher import (
 )
 
 
-# --------------------------------------------------------------------------- #
 def test_strip_html_tags_and_entities():
     assert _strip_html("<b>Hi</b> &amp; bye") == "Hi & bye"
     assert _strip_html("<p>a</p><p>b</p>") == "a b"
-    # a feed's escaped markup is markup, and a numeric entity is a character
     assert _strip_html("&lt;p&gt;it&#39;s &quot;q&quot;&lt;/p&gt; &lt;a href=&quot;x&quot;&gt;here&lt;/a&gt;") == 'it\'s "q" here'
     assert _strip_html("a &lt; b and c &gt; d") == "a < b and c > d"
     assert _strip_html("") == ""
 
 
-# --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("topic,expected", [
     ("physics", True), ("quantum computing", True), ("arxiv", True),
     ("machine learning", True), ("black hole physics", True),
@@ -38,7 +35,6 @@ def test_is_science_topic(topic, expected):
     assert _is_science_topic(topic) is expected
 
 
-# --------------------------------------------------------------------------- #
 def test_topic_terms_expands_known_topic():
     terms = _topic_terms("physics")
     assert "neutrino" in terms and "quantum" in terms
@@ -49,24 +45,20 @@ def test_topic_terms_empty():
 
 
 def test_topic_terms_includes_long_words():
-    assert "climate" in _topic_terms("climate")   # >=4 chars, kept
+    assert "climate" in _topic_terms("climate")
 
 
-# --------------------------------------------------------------------------- #
 def test_article_matches_topic():
     hit = {"title": "New quantum computer breaks records", "summary": ""}
     miss = {"title": "Local football team wins final", "summary": ""}
     assert _article_matches_topic(hit, "physics") is True
     assert _article_matches_topic(miss, "physics") is False
-    # No topic → everything matches.
     assert _article_matches_topic(miss, "") is True
 
 
-# --------------------------------------------------------------------------- #
 def test_topic_default_sources():
     assert _topic_default_sources("physics", None) == ["reddit", "arxiv", "rss"]
     assert _topic_default_sources("ai", ["all"]) == ["hn", "reddit", "arxiv", "rss"]
-    # Explicit non-"all" sources are respected untouched.
     assert _topic_default_sources("physics", ["hn"]) == ["hn"]
 
 

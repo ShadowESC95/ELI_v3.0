@@ -24,7 +24,6 @@ from eli.core.secure_io import secure_write_text
 log = logging.getLogger(__name__)
 
 _DEVICE_TYPES = {"light", "switch", "fan", "sensor", "climate", "media", "cover", "outlet"}
-# A registry key goes into file names, URLs and API paths.
 _DEVICE_KEY_UNSAFE = re.compile(r"[^A-Za-z0-9_.:-]")
 
 
@@ -62,11 +61,9 @@ class DeviceServer:
         self._last_error = ""
         self._sched_thread = None
         self._load()
-        # Resume any saved automations after a restart.
         if self.list_automations():
             self._ensure_scheduler()
 
-    # Persistence
     def _load(self) -> None:
         try:
             p = _registry_path()
@@ -85,7 +82,6 @@ class DeviceServer:
         except Exception:
             log.debug("device_server: registry save failed", exc_info=True)
 
-    # Registry
     def register_device(self, *, device_id: str, name: str = "", dtype: str = "switch",
                         command_topic: str = "", state_topic: str = "",
                         room: str = "", attrs: Optional[dict] = None,
@@ -114,7 +110,6 @@ class DeviceServer:
             })
             self._devices[did] = dev
             self._save()
-        # If already connected, (re)subscribe to its state topic.
         if self._connected and dev.get("state_topic"):
             self._subscribe(dev["state_topic"])
         return {"ok": True, "device": dev}
@@ -159,7 +154,6 @@ class DeviceServer:
                     "need_install": True, "driver": driver_name, "pip": pip}
         _admit_lan_device(dev)
         res = drv.pair(dev, code=code)
-        # The driver mutates dev (e.g. stores credentials in attrs); persist if paired.
         if res.get("paired") or res.get("ok"):
             with self._lock:
                 self._devices[device_id] = dev
@@ -222,7 +216,6 @@ class DeviceServer:
                 out.append(row)
             return out
 
-    # Connection
     def status(self) -> Dict[str, Any]:
         cfg = _cfg()
         with self._lock:
@@ -279,7 +272,6 @@ class DeviceServer:
     def connect(self, autodetect: bool = True) -> Dict[str, Any]:
         cfg = _cfg()
         if not cfg["host"] and autodetect:
-            # Look for a broker (mDNS, then the conventional local names) and save what answers.
             try:
                 from eli.runtime.mqtt_setup import autodetect_broker
                 det = autodetect_broker(timeout=2.0)
@@ -300,7 +292,6 @@ class DeviceServer:
         except Exception:
             return {"ok": False, "error": "paho-mqtt not installed (pip install paho-mqtt)"}
 
-        # Permit the broker host (and its IP) through netguard, that host only.
         try:
             from eli.core import netguard
             hosts = [cfg["host"]]
@@ -320,7 +311,6 @@ class DeviceServer:
                     self._client.disconnect()
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-            # paho 2.x requires a callback API version; fall back to the 1.x signature.
             try:
                 client = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION1)
             except (AttributeError, TypeError):
@@ -358,19 +348,16 @@ class DeviceServer:
         except Exception:
             log.debug("device_server: subscribe failed %s", topic, exc_info=True)
 
-    # MQTT callbacks (background thread)
     def _on_connect(self, client, userdata, flags, rc, *args) -> None:
         self._connected = (rc == 0)
         if rc != 0:
             self._last_error = f"broker refused connection (rc={rc})"
             return
         cfg = _cfg()
-        # Subscribe to every known device's state topic.
         with self._lock:
             topics = [d.get("state_topic") for d in self._devices.values() if d.get("state_topic")]
         for t in topics:
             self._subscribe(t)
-        # Optional auto-discovery over the standard retained MQTT discovery messages.
         if cfg["discovery_prefix"]:
             self._subscribe(cfg["discovery_prefix"].rstrip("/") + "/#")
 
@@ -386,7 +373,6 @@ class DeviceServer:
             if prefix and topic.startswith(prefix + "/") and topic.endswith("/config"):
                 self._handle_discovery(topic, payload)
                 return
-            # State update for a known device.
             with self._lock:
                 matches = [d for d in self._devices.values() if d.get("state_topic") == topic]
             for dev in matches:
@@ -407,7 +393,6 @@ class DeviceServer:
                 "binary_sensor": "sensor", "climate": "climate", "cover": "cover"}
         dtype = tmap.get(component, "switch")
         unique_id = str(cfg_obj.get("unique_id") or cfg_obj.get("uniq_id") or "/".join(parts[1:-1]))
-        # The registry key is ELI's own and path/file/URL-safe; the broker's id stays a field.
         did = _DEVICE_KEY_UNSAFE.sub("_", unique_id)
         self.register_device(
             device_id=did,
@@ -421,7 +406,6 @@ class DeviceServer:
 
     def _apply_state(self, device_id: str, payload: str) -> None:
         state = payload.strip()
-        # JSON state payloads (ESPHome/Z2M) — pull the common 'state' key.
         if state.startswith("{"):
             try:
                 obj = json.loads(state)
@@ -436,14 +420,12 @@ class DeviceServer:
                 dev["state"] = state
                 dev["last_seen"] = time.time()
                 self._save()
-        # Fire any "when this device reaches this state" automations.
         if changed:
             try:
                 self.fire_device_state_triggers(device_id, state)
             except Exception:
                 log.debug("device-state trigger dispatch failed", exc_info=True)
 
-    # Control
     def control(self, device_id: str, command: str, value: Any = None) -> Dict[str, Any]:
         with self._lock:
             dev = self._devices.get(device_id)
@@ -451,7 +433,6 @@ class DeviceServer:
             return {"ok": False, "error": f"unknown device: {device_id}"}
         driver_name = (dev.get("driver") or "mqtt").lower()
 
-        # A light whose id is a BLE address is switched by a GATT write, whatever driver is recorded.
         cmd_l = (command or "").lower().strip()
         if (str(dev.get("type") or "").lower() in ("light", "bulb", "lamp")
                 and cmd_l in ("on", "off", "toggle", "rgb", "colour", "color")):
@@ -469,7 +450,6 @@ class DeviceServer:
                     self._record_usage(device_id, cmd_l, dev)
                 return res
 
-        # Non-MQTT devices route to their local driver, which manages its own connection.
         if driver_name != "mqtt":
             from eli.runtime import device_drivers
             drv = device_drivers.get_driver(driver_name)
@@ -521,7 +501,6 @@ class DeviceServer:
         self._record_usage(device_id, cmd, dev, value=value if cmd in ("brightness", "set_brightness", "set") else None)
         return {"ok": True, "device": device_id, "command": cmd}
 
-    # Usage / preference tracking and awareness
     def _record_usage(self, device_id: str, cmd: str, dev: dict, value: Any = None) -> None:
         """Append a usage event (for ELI to learn preferences) + feed the LLM's memory.
         Best-effort; never raises into control(). `value` is what the command set, when it set one."""
@@ -537,7 +516,6 @@ class DeviceServer:
                     fh.write(json.dumps(row, ensure_ascii=False) + "\n")
         except Exception:
             log.debug("device_server: usage log failed", exc_info=True)
-        # Let ELI's preference layer know (so 'what do you know about me' reflects home use).
         try:
             from eli.runtime import home_intel
             home_intel.note_usage(row)
@@ -595,7 +573,6 @@ class DeviceServer:
         return {"connected": st.get("connected"), "broker": st.get("broker"),
                 "device_count": st.get("device_count"), "on": on, "rooms": rooms}
 
-    # Scenes (a named group of device actions: "movie mode" etc.)
     def _scenes_path(self) -> "Path":
         return _registry_path().parent / "scenes.json"
 
@@ -647,12 +624,10 @@ class DeviceServer:
         return {"ok": any(r.get("ok") for r in results), "scene": sc["name"],
                 "ran": sum(1 for r in results if r.get("ok"))}
 
-    # Automations: a trigger (time / sun / device-state) runs an action
     def _automations_path(self) -> "Path":
         return _registry_path().parent / "automations.json"
 
     def _normalize_automation(self, a: dict) -> dict:
-        # Back-compat: an old flat {device,command,time} record → trigger+action.
         if "trigger" not in a:
             a = {**a,
                  "trigger": {"type": "time", "time": a.get("time", ""), "days": a.get("days", "daily")},
@@ -770,7 +745,7 @@ class DeviceServer:
         return {"ok": True}
 
     def _run_action(self, action: Any) -> Dict[str, Any]:
-        if isinstance(action, list):  # multi-action
+        if isinstance(action, list):
             res = [self._run_action(a) for a in action]
             return {"ok": any(r.get("ok") for r in res), "ran": sum(1 for r in res if r.get("ok"))}
         if (action or {}).get("kind") == "scene":
@@ -839,7 +814,6 @@ class DeviceServer:
                         base = sun.get(tr.get("event"))
                         if base and self._apply_offset(base, tr.get("offset", 0)) == hm:
                             fire = True
-                    # device_state triggers fire from on_message, not here.
                     if fire and not self._conditions_met(a.get("condition")):
                         fire = False
                     if fire and last.get(a["id"]) != stamp:
@@ -854,7 +828,6 @@ class DeviceServer:
             time.sleep(20)
 
 
-# mDNS service type → (kind, label, controllable locally?, how); discovery never fakes control.
 _MDNS_KINDS: Dict[str, Dict[str, Any]] = {
     "_mqtt._tcp.local.":            {"kind": "mqtt_broker", "label": "MQTT broker",       "control": "mqtt"},
     "_esphomelib._tcp.local.":      {"kind": "esphome",     "label": "ESPHome device",    "control": "mqtt"},
@@ -873,12 +846,9 @@ _MDNS_KINDS: Dict[str, Dict[str, Any]] = {
     "_http._tcp.local.":            {"kind": "http",        "label": "Web service",       "control": None},
 }
 
-# Only drivers that can act on a device today count as controllable.
-_CONTROL_LIVE = {"mqtt", "upnp", "bluetooth"}   # genuinely actionable right now
-_CONTROL_ROADMAP = {"cast", "airplay", "adb", "atvremote", "hue"}  # detectable, driver pending
-# "cloud" (Spotify) intentionally excluded — not local-first.
+_CONTROL_LIVE = {"mqtt", "upnp", "bluetooth"}
+_CONTROL_ROADMAP = {"cast", "airplay", "adb", "atvremote", "hue"}
 
-# How long one service record may take to resolve in a whole-network sweep (ms).
 _MDNS_RESOLVE_MS = 900
 
 
@@ -897,7 +867,6 @@ def _mdns_discover(timeout: float, found: List[dict], errors: List[str], *,
     class _L(ServiceListener):
         def _grab(self, zc, type_, name):
             try:
-                # Short per-service resolve so one slow record can't stall the sweep.
                 info = zc.get_service_info(type_, name, timeout=int(resolve_ms))
                 if not info:
                     return
@@ -947,10 +916,9 @@ def _mdns_discover(timeout: float, found: List[dict], errors: List[str], *,
             log.debug("suppressed exception", exc_info=True)
 
 
-# Rolling discovery cache keyed by (host, kind): each sweep merges into the union seen within the TTL.
 _DISC_LOCK = threading.Lock()
 _DISC_CACHE: Dict[tuple, dict] = {}
-_DISC_TTL = 300.0  # seconds an entry survives without being re-seen
+_DISC_TTL = 300.0
 
 
 def _bt_discover_entry(addr: str, name: str = "", rssi: Optional[int] = None) -> dict:
@@ -1116,7 +1084,6 @@ def _enrich_bt_discover_results(found: List[dict]) -> None:
     except Exception:
         return
     bp.ensure_radio()
-    # Prefer classic/audio MAC when BlueZ lists the same name twice (BLE ad + BR/EDR).
     known_by_name: Dict[str, str] = {}
     try:
         seen_names: set = set()
@@ -1186,7 +1153,6 @@ def discover(timeout: float = 3.0, fresh: bool = False, include_bluetooth: bool 
         ctx = contextlib.nullcontext()
 
     with ctx:
-        # mDNS, SSDP and Bluetooth run in parallel; either side can be turned off by the flags.
         ssdp_timeout = min(4.0, max(1.5, timeout))
         t_ssdp = None
         if include_network:
@@ -1207,7 +1173,7 @@ def discover(timeout: float = 3.0, fresh: bool = False, include_bluetooth: bool 
             t_ble = threading.Thread(target=_run_ble, name="eli-ble", daemon=True)
             t_ble.start()
         if include_network:
-            _mdns_discover(timeout, found, errors)   # runs in this thread
+            _mdns_discover(timeout, found, errors)
         if t_ssdp is not None:
             t_ssdp.join(timeout=ssdp_timeout + 3.0)
         if t_ble is not None:
@@ -1221,14 +1187,12 @@ def discover(timeout: float = 3.0, fresh: bool = False, include_bluetooth: bool 
         with _DISC_LOCK:
             _DISC_CACHE.clear()
 
-    # Merge this sweep into the rolling cache, deduped + classified.
     with _DISC_LOCK:
         for f in found:
             host = f.get("host")
             if not host:
                 continue
             key = (host, f.get("port"), f.get("kind"))
-            # Friendly-up raw advertisement ids (e.g. Fire TV's "amzn.dmgr:HEX").
             _nm = str(f.get("name") or "")
             if not _nm or _nm.lower().startswith(("amzn.", "amzn-", "_")) or _nm.startswith(f.get("kind", "")):
                 f["name"] = f"{f.get('label', 'Device')} ({host})"
@@ -1244,7 +1208,6 @@ def discover(timeout: float = 3.0, fresh: bool = False, include_bluetooth: bool 
                 prev["last_seen"] = now
             else:
                 _DISC_CACHE[key] = f
-        # Age out stale entries, then snapshot the live union.
         for k in [k for k, v in _DISC_CACHE.items() if now - v.get("last_seen", 0) > _DISC_TTL]:
             _DISC_CACHE.pop(k, None)
         uniq = [dict(v) for v in _DISC_CACHE.values()]
@@ -1279,7 +1242,6 @@ def bluetooth_control_by_name(name: str, command: str, scan_timeout: float = 3.0
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    # Dedupe by address.
     seen: set = set()
     uniq: List[dict] = []
     for d in cands:
@@ -1290,7 +1252,6 @@ def bluetooth_control_by_name(name: str, command: str, scan_timeout: float = 3.0
     if not uniq:
         return {"ok": False, "error": "I don't see any Bluetooth devices — is Bluetooth switched on?"}
 
-    # A specific spoken name wins; generic words match the strongest-signal device.
     from eli.runtime.device_names import GENERIC_DEVICE_WORDS as _GENERIC, match_bluetooth_name
     match = None
     if name_l and name_l not in _GENERIC:
@@ -1325,7 +1286,7 @@ def _admit_lan_device(dev: Dict[str, Any]) -> List[str]:
     from eli.core import netguard
     driver = str(dev.get("driver") or "").lower()
     if driver in ("bluetooth", "ble", "ble_light"):
-        return []                                          # not an IP device
+        return []
     hosts = {str(dev.get("host") or "").strip()}
     location = str(dev.get("location") or (dev.get("attrs") or {}).get("location") or "")
     if location:
@@ -1378,7 +1339,6 @@ def _ssdp_discover(timeout: float) -> List[dict]:
                 elif low.startswith("location:"):
                     location = line[9:].strip()
             ip = addr[0]
-            # Only surface media-relevant UPnP devices; skip raw service/uuid spam + self.
             is_renderer = "mediarenderer" in st.lower()
             is_root = st.lower() in ("upnp:rootdevice", "ssdp:all")
             if not (is_renderer or is_root):
@@ -1400,7 +1360,6 @@ def _ssdp_discover(timeout: float) -> List[dict]:
 
 
 def _ssdp_friendly_name(server: str, ip: str) -> str:
-    # SERVER header is like "Linux UPnP/1.0 GUPnP/1.2" — last token is the most telling.
     tok = (server or "").split()
     return (tok[-1] if tok else "") or ip
 
@@ -1422,7 +1381,7 @@ def _sun_times_local(lat: float, lon: float) -> Optional[Dict[str, str]]:
     try:
         now = time.localtime()
         N = time.struct_time(now).tm_yday
-        zenith = 90.833  # official sunrise/sunset
+        zenith = 90.833
         lng_hour = lon / 15.0
         out: Dict[str, str] = {}
         for event, rising in (("sunrise", True), ("sunset", False)):

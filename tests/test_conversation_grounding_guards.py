@@ -32,7 +32,6 @@ def _stream(text, size=20):
         yield text[i:i + size]
 
 
-# ── 1. the router must not answer a remark with a database report ───────────
 @pytest.mark.parametrize("text", [
     "Still going, one brick at a time. "
     "My memory is fine, it is yours that we are wories about",
@@ -61,7 +60,6 @@ def test_asking_test_is_word_boundary_anchored():
     assert _pm_asks_something("is your memory ok")
 
 
-# ── 2. ELI must not open with the user's own sentence ───────────────────────
 def test_the_live_echo_is_detected():
     echo = ("I'm still on the jigsaw, corner pieces now. Your memory's a bit fuzzy—"
             "last time you asked about it.")
@@ -146,7 +144,6 @@ def test_guard_is_inert_without_echo_sources():
     assert out == echo
 
 
-# ── 3. only a question can be a queued offer ───────────────────────────────
 def test_declarative_about_the_user_is_not_an_offer():
     """The live case: this armed 'keep a deeper' for 300 seconds, so the next
     'yes' would have routed that fragment as a command."""
@@ -175,7 +172,6 @@ def test_narrative_never_queues(reply):
     assert extract_proposal(reply) == ""
 
 
-# ── 4. the startup ALSA storm ──────────────────────────────────────────────
 def test_mic_dropdown_enumerates_under_the_stderr_guard():
     """`list_microphone_names()` builds a PyAudio instance and PortAudio prints
     ~28 lines of ALSA/JACK probe noise from C. This populates a Settings combo
@@ -185,9 +181,6 @@ def test_mic_dropdown_enumerates_under_the_stderr_guard():
 
     text = live_gui_source()
 
-    # Match the CALL, not prose about it — the explanatory comment above the fix
-    # mentions list_microphone_names() too, and anchoring on the first textual
-    # occurrence would have this test pass by reading a comment.
     call = "_sr.Microphone.list_microphone_names()"
     assert call in text, "the mic enumeration call moved; update this test"
     window = text[max(0, text.index(call) - 200):text.index(call)]

@@ -57,7 +57,6 @@ def wants_personal_memory_deep_explain(text: Any) -> bool:
     return wants_user_model_provenance(text)
 
 
-# What ELI holds about the user, as the user says it ("my profile", "what you know about me").
 _USER_MODEL_SUBJECT = re.compile(
     r"\babout me\b|\bwho i am\b|\b(?:understanding|picture|model|view|knowledge|memory|memories|profile|image|idea)"
     r"\s+of me\b|\bwhat you (?:know|remember|think|have|hold|store)\b[^.?!]{0,30}\babout me\b"
@@ -114,7 +113,6 @@ __all__ = [
 ]
 
 
-# Arguments that name one thing a command acts on; a text argument may hold several sentences, these may not.
 TARGET_ARGS = ("name", "target", "app", "url", "path", "query", "title", "song", "artist", "device")
 
 
@@ -132,7 +130,6 @@ def is_command(intent: Any) -> bool:
     return confident and action not in ("", "CHAT", "NOOP") and matched != "fallback.chat"
 
 
-# What kind of thing an action is, by its name (a reading verb first, or what it reports last).
 _READS_START = ("GET_", "LIST_", "CHECK_", "EXPLAIN_", "SHOW_", "READ_", "ANALYZE_", "ANALYSE_", "SUMMARIZE_",
                 "SUMMARISE_", "SEARCH_", "EXAMINE_", "RESOLVE_", "DIAGNOSE_", "OCR_", "TRANSCRIBE")
 _READS_END = ("_STATUS", "_STATS", "_USAGE", "_AUDIT", "_REPORT", "_SUMMARY", "_LOG", "_DIAGNOSTICS", "_DIAG",
@@ -167,7 +164,6 @@ def _reads(said: str) -> bool:
     return bool(set(re.findall(r"[a-z]+", instruction(said).lower())[:1]) & _reading_verbs())
 
 
-# What stands for something said or found before: "open them", "write what changed to ~/notes/new.md".
 _STANDS_FOR_IT = re.compile(r"\b(?:this|that|these|those|it|them|what|which)\b", re.I)
 
 
@@ -180,7 +176,6 @@ def goes_by_what_was_found(told: List[Tuple[str, Any]]) -> bool:
     from eli.runtime.command_splitter import asks_to_be_told, instruction, is_request, starts_with_command
     found = False
     for said, route in told:
-        # "timestamps too" and "stop guessing" tell it nothing to do
         if not said or asks_to_be_told(said) or complains_about_eli(said) or not (
                 is_command(route) or starts_with_command(said, after_lead=True) or is_request(said)):
             continue
@@ -209,7 +204,6 @@ def asks_for_work_here(text: str) -> bool:
                for sentence in sentences(text) for said in filter(None, (sentence, after_phrase_in_front(sentence))))
 
 
-# Reading actions that do work to answer (examine, audit, analyse, diagnose), by name.
 _WORKS_START = ("EXAMINE_", "ANALYZE_", "ANALYSE_", "DIAGNOSE_", "AUTOPILOT_", "SUMMARIZE_", "SUMMARISE_", "OCR_",
                 "TRANSCRIBE")
 _WORKS_END = ("_AUDIT", "_DOCTOR", "_DIAGNOSTICS", "_DIAG", "_READ_ANALYZE", "_GRAPH")
@@ -222,7 +216,6 @@ def does_work(action: Any) -> bool:
     return name.startswith(_WORKS_START) or name.endswith(_WORKS_END)
 
 
-# Grammar words: what is left without them and the command's words is what else the sentence is about.
 _GRAMMAR = frozenset("""a an the this that these those my your his her its our their me you u i it he she we they them us
 to of in on at by for with from into onto over under about as and or but if then so because while when where which who
 whom whose what why how not no nor do does did done doing is are was were be been being am have has had having will
@@ -290,13 +283,12 @@ def fits(text: Any, intent: Any) -> bool:
     for sentence in every:
         told = instruction(sentence)
         words = [w for w in _WORD.findall((told or sentence).lower()) if w not in _GRAMMAR]
-        # Beside other sentences, an instruction is one by its form or by opening with the action's name.
         if told and len(every) > 1 and not (tells_by_form(sentence)
                                              or words[:1] and any(_same_word(words[0], n) for n in named)):
             told = ""
-        if told and (words or starts_with_command(told)):   # "well done." tells nothing; "do it" does
+        if told and (words or starts_with_command(told)):
             instructions.append(told)
-            own.update(words[:1])                  # the verb the instruction starts with
+            own.update(words[:1])
         said += words
     if not instructions or all(asks_to_be_told(told) for told in instructions):
         return False
@@ -304,14 +296,9 @@ def fits(text: Any, intent: Any) -> bool:
     return len(spare) < 6 or len(spare) <= len(said) - len(spare)
 
 
-# ── what an action can take ──────────────────────────────────────────────────────────────────────
-# A rule reads a verb and takes the rest of the sentence as what the verb acts on. Whether that is a thing the
-# action can act on is asked here, once, for every rule and for the model's own choice: the folder in "search
-# ~/projects/kite" went to a web search, and the line in "run git log | grep fix" to the file opener.
 _WEB_SAID = re.compile(r"\b(?:web|internet|online|google|bing|duckduckgo|wikipedia|youtube|browser|web\s?sites?)\b", re.I)
 _ON_THIS_MACHINE = re.compile(
     r"(?<![\w:/])(?:~[/\\]|/home/|/Users/|[A-Za-z]:[\\/])"
-    # "search my files for the tax return", not "search for my laptop charger"
     r"|(?:^|\b(?:in|on|through|inside|within|across)\s+)my\s+(?:\w+\s+)?(?:files?|folders?|director(?:y|ies)|documents?|"
     r"desktop|downloads|computer|pc|laptop|disks?|drives?|machine|repo(?:sitory)?)(?=\s*(?:$|[,.?!]|for\b|about\b))", re.I)
 
@@ -323,7 +310,6 @@ def on_this_machine(text: Any) -> bool:
     said = str(text or "")
     if _ON_THIS_MACHINE.search(said):
         return True
-    # a path mistyped under a folder that is here ("/mnt/projcts/kite") is still no one else's business
     if any(os.path.isdir(root) for root in re.findall(r"(?<![\w:/.])(/[\w.-]+)/[\w.-]", said)):
         return True
     from eli.memory.document_index import named_paths
@@ -345,7 +331,6 @@ def cannot_take(text: Any, intent: Any) -> str:
     from eli.execution.shell_gate import written_for_the_shell
     for key in ("name", "app", "target", "path"):
         value = given.get(key, "")
-        # a path alone is written the shell's way too ("./backup.sh"): only a line of more than one word is a command
         if value and " " in value and written_for_the_shell(value) and not _is_here(value):
             return f"{value!r} is a line for the shell, not a {'place' if key == 'path' else 'name'}"
     if action.endswith("_APP") and _is_folder(given.get("name", "")):
@@ -371,15 +356,11 @@ def _is_here(value: str) -> bool:
 def _is_folder(value: str) -> bool:
     import os
     return value.startswith(("/", "~", "./", "../")) and os.path.isdir(os.path.expanduser(value)) \
-        and not value.rstrip("/").endswith(".app")       # a macOS app is a folder
+        and not value.rstrip("/").endswith(".app")
 
 
-# A rule for a report on ELI that matches a common word ("router", "failure") also asks `names_eli`.
-
-# Second person, ELI by name, and ELI's work on itself ("self-update", "the self-improvement log").
 _ADDRESSED = re.compile(r"\b(?:you|your|yours|yourself|eli|eli's|eli’s)\b"
                         r"|\bself[- ]?(?:updat|improv|test|patch|repair|upgrad|fix|heal|maintenan|analy[sz]|report)\w*", re.I)
-# Who is asked, not what it is about: the asking frame ("can you", "do you know") is passed over before looking for ELI.
 _ASKING_FRAME = re.compile(
     r"\b(?:can|could|would|will|won'?t)\s+you\b(?:\s+(?:please|kindly|just|maybe|possibly|now|also|quickly))*"
     r"|\b(?:do|did|does|would|could|can)\s+you\s+(?:(?:please|just|actually|really|even|ever|happen\s+to)\s+)*"
@@ -433,7 +414,6 @@ def asks_about_eli(text: Any) -> bool:
         return False
 
 
-# A yes/no question about what was done ("did you run the tests?") is answered from the record.
 _DONE_YOU = re.compile(
     r"^\s*(?:(?:so|and|but|wait|well|ok|okay|hey|eli|hold on|sorry)[,\s]+)*"
     r"(?:did|didn'?t|have|haven'?t|has|hasn'?t|had|hadn'?t|were|weren'?t|was|wasn'?t)\s+(?:you|eli)\b(?!\s+(?:to|got\s+to)\b)",
@@ -453,7 +433,6 @@ def asks_what_was_done(text: Any) -> bool:
         for part in parts)
 
 
-# The user's own name as what is asked about; "named", "username" and "filename" are not it.
 _USERS_NAME = re.compile(
     r"\bmy\s+(?:(?:first|full|last|real|preferred|user)\s+)?name\b|\bwhat\s+(?:you\s+)?call\s+me\b"
     r"|\bwho\s+i\s+am\b|\bthe\s+user'?s\s+name\b", re.I)
@@ -469,7 +448,6 @@ def asks_where_the_name_comes_from(text: Any) -> bool:
     return bool(_USERS_NAME.search(said) and _NAME_SOURCE.search(said))
 
 
-# A question about who the user is, read in one place (the router's identity stage).
 _ASKS_MY_NAME = re.compile(r"\b(?:what is my name|what'?s my name|do you know my name)\b")
 _ASKS_MY_NAME_ALONE = re.compile(r"\s*(?:and|but|so|ok|okay|well|hmm?)?[,\s]*(?:what(?:'s| is| about)?\s+)?my name\s*\??\s*")
 _ASKS_WHO_I_AM = re.compile(
@@ -479,7 +457,6 @@ _ASKS_IF_KNOWN = re.compile(r"\b(?:do you know me|do you remember me|don'?t you 
 _ASKS_FOR_THE_REPORT = re.compile(
     r"\b(?:show user info|user info report|profile report|dump (?:my )?(?:user )?(?:profile|info|memory)"
     r"|show (?:my|the) stored memor(?:y|ies)(?: about me)?|what do you know from memory)\b")
-# a request to make the report again is the refresh's (REFRESH_USER_INFO), not a request to read it
 _REMAKE = re.compile(r"\b(?:refresh|rebuild|update|regenerate|redo)\b")
 
 
@@ -500,7 +477,7 @@ def identity_question(text: Any) -> Optional[Dict[str, Any]]:
     """{"action", "args", "matched_by"} for a question about who the user is, else None: the report
     of what ELI keeps on them ("show user info", "dump my profile") is USER_INFO_REPORT; who they are,
     their name, or whether ELI knows them is USER_IDENTITY_SUMMARY with its identity_scope."""
-    low = re.sub(r"\s+", " ", _low(text)).strip(" .,!?:;")     # as identity_scope reads it: "And my name."
+    low = re.sub(r"\s+", " ", _low(text)).strip(" .,!?:;")
     if _ASKS_FOR_THE_REPORT.search(low):
         if _REMAKE.search(low):
             return None

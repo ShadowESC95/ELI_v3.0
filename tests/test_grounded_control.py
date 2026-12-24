@@ -21,8 +21,8 @@ def test_error_evidence_is_incomplete():
 
 
 def test_registry_includes_control_and_file_actions():
-    assert "RUNTIME_STATUS" in gc.GROUNDED_CONTROL_ACTIONS  # original 10, still present
-    assert "SUMMARIZE_FILE" in gc.GROUNDED_CONTROL_ACTIONS  # new file-evidence family
+    assert "RUNTIME_STATUS" in gc.GROUNDED_CONTROL_ACTIONS
+    assert "SUMMARIZE_FILE" in gc.GROUNDED_CONTROL_ACTIONS
     assert "READ_FILE" in gc.GROUNDED_CONTROL_ACTIONS
 
 

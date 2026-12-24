@@ -47,8 +47,6 @@ def test_iteration_still_yields_tokens():
 
 def test_stream_is_recognised_as_a_stream_by_consumers():
     s = _stream(["hi"])
-    # The GUI branch (`hasattr(result, '__next__')`) and to_user_visible_text
-    # (`hasattr(result, '__next__')`) must still see it as an iterator.
     assert hasattr(s, "__next__") and hasattr(s, "__iter__")
 
 
@@ -60,7 +58,7 @@ def test_str_after_partial_iteration_returns_full_text():
     s = _CleanTokenStream(iter(["a", "b", "c"]))
     first = next(s)
     assert first == "a"
-    assert str(s) == "abc"  # buffered "a" + drained "bc"
+    assert str(s) == "abc"
 
 
 def test_dict_response_field_that_is_a_stream_is_consumed():

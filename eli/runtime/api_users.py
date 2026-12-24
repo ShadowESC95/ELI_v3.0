@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 _lock = threading.Lock()
-# Privilege hierarchy: viewer (read-only) < member (acts) < admin (console + user mgmt).
 ROLES = ("admin", "member", "viewer")
 
 
@@ -36,7 +35,6 @@ def _store_path() -> Path:
 
 
 def _hash(token: str) -> str:
-    # Namespaced so the hash is useless outside ELI's token space.
     return hashlib.sha256(("eli-api:" + (token or "")).encode("utf-8")).hexdigest()
 
 
@@ -53,7 +51,6 @@ def _load_raw() -> List[dict]:
 
 
 def _save_raw(users: List[dict]) -> None:
-    # Holds token hashes: born 0600 (eli.core.secure_io).
     from eli.core.secure_io import secure_write_text as _secure_write
     _secure_write(_store_path(), json.dumps(users, indent=2), mode=0o600)
 
@@ -76,7 +73,6 @@ def resolve_token(token: str) -> Optional[Dict[str, str]]:
     h = _hash(token)
     match = None
     for u in _load_raw():
-        # Compare every row (no early return) to avoid leaking which row matched via timing.
         if secrets.compare_digest(str(u.get("token_sha256", "")), h):
             match = {"user_id": u.get("user_id", ""), "role": u.get("role", "member")}
     return match
@@ -102,7 +98,6 @@ def remove_user(user_id: str) -> Dict[str, Any]:
         kept = [u for u in users if u.get("user_id") != user_id]
         if len(kept) == len(users):
             return {"ok": False, "error": "no such user"}
-        # Don't let the LAST admin be removed (would lock everyone out of admin).
         if not any(u.get("role") == "admin" for u in kept):
             return {"ok": False, "error": "cannot remove the last admin"}
         _save_raw(kept)

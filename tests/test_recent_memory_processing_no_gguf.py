@@ -34,8 +34,6 @@ def _assert_recent_memory_result(out, *, quick: bool):
             "recent_memory_processing_grounded_no_gguf_v5",
         } or str(out.get("evidence_source") or "").startswith("recent_memory_processing_")
         assert report.get("quick_direct_allowed") is False
-        # V4 succeeded deterministically without GGUF. V5 fails closed if
-        # non-Quick synthesis cannot be completed.
         if out.get("ok") is True:
             assert report.get("synthesis_validated") is True
         else:

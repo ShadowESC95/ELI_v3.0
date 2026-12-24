@@ -23,7 +23,7 @@ class AgentEditDialog(QDialog):
 
         form = QFormLayout()
         self.name_edit = QLineEdit(self.agent_info.get("name", ""))
-        self.name_edit.setReadOnly(True)  # class name is fixed
+        self.name_edit.setReadOnly(True)
         form.addRow("Name:", self.name_edit)
 
         self.desc_edit = QTextEdit()
@@ -70,9 +70,6 @@ class AgentEditDialog(QDialog):
         }
 
 
-# ── Creating a NEW agent ──
-# The wizard collects an `AgentSpec` (eli/cognition/agent_spec.py): data, not code, so it needs no trust grant, hash or sandbox; its four required fields are what an agent needs to be run and judged.
-
 from eli.gui.panels._qt import (  # noqa: E402
     QComboBox, QGroupBox, QLabel, QListWidget, QListWidgetItem, QMessageBox,
     QSpinBox, QSplitter, QTabWidget, QWidget, Qt,
@@ -103,7 +100,6 @@ class AgentCreateDialog(QDialog):
         from eli.cognition.agent_spec import prefill_from_legacy_wizard
         return prefill_from_legacy_wizard(name_purpose, triggers_data, persona_output)
 
-    # ── ui ──
     def _build_ui(self):
         root = QVBoxLayout(self)
         root.addWidget(QLabel(
@@ -278,7 +274,6 @@ class AgentCreateDialog(QDialog):
         form.addRow(self.perm_box)
         return w
 
-    # ── helpers ──
     def _add_trigger(self):
         kind = self.trigger_kind.currentText()
         value = self.trigger_value.text().strip()
@@ -379,7 +374,6 @@ class AgentCreateDialog(QDialog):
         if not result["ok"]:
             self._problems.setText("• " + "<br>• ".join(result["problems"]))
             return
-        # Register immediately, so a new agent works without a restart.
         registered = ""
         try:
             from eli.cognition.agent_bus import reload_custom_agents

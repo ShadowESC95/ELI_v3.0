@@ -73,7 +73,6 @@ def _handoff_budgets_for_mode(reasoning_mode: str | None = None) -> dict[str, in
             "line_max": 480,
             "full_synthesis": 1,
         }
-    # research / expert / tree / constitutional — deepest evidence carry
     return {
         "grounded_max_lines": 64,
         "grounded_max_chars": 12_000,
@@ -120,7 +119,6 @@ def _runtime_snapshot() -> Dict[str, Any]:
     return {}
 
 
-# The load parameters worth comparing. n_gpu_layers -1 is every layer.
 _LOAD_PARAMS = ("n_ctx", "n_gpu_layers", "n_batch", "n_threads")
 
 
@@ -133,7 +131,6 @@ def runtime_load_gap(snap: Dict[str, Any] | None = None) -> Dict[str, Any]:
     Returns: ok, on_gpu, clamped, reduced {param: {requested, effective}},
     plus the raw requested/effective maps.
     """
-    # `is None`, not truthiness: an empty snapshot means "this is all I have".
     snap = dict(_runtime_snapshot() if snap is None else snap)
     if not snap:
         return {"ok": False, "on_gpu": False, "clamped": False, "reduced": {},
@@ -141,7 +138,6 @@ def runtime_load_gap(snap: Dict[str, Any] | None = None) -> Dict[str, Any]:
 
     eff = dict(snap.get("effective") or {})
     req = dict(snap.get("requested") or {})
-    # Legacy/flat snapshots keep the effective values at the top level.
     for key in _LOAD_PARAMS:
         if key not in eff and snap.get(key) is not None:
             eff[key] = snap.get(key)
@@ -156,12 +152,10 @@ def runtime_load_gap(snap: Dict[str, Any] | None = None) -> Dict[str, Any]:
             e = int(eff.get(key) or 0)
         except Exception:
             continue
-        # 0 GPU layers is a load that fell to the CPU; for ctx and batch a 0 means the figure is missing
         if r > 0 and e < r and (e > 0 or (key == "n_gpu_layers" and eff.get(key) is not None)):
             reduced[key] = {"requested": r, "effective": e}
         elif key == "n_gpu_layers" and r < 0 and e == 0 and eff.get(key) is not None:
-            reduced[key] = {"requested": r, "effective": e}      # every layer asked, none loaded
-        # A mixture-of-experts load raises n_gpu_layers above the request (experts kept in RAM): not "as requested" either.
+            reduced[key] = {"requested": r, "effective": e}
         elif r > 0 and e > r:
             raised[key] = {"requested": r, "effective": e}
 
@@ -227,7 +221,6 @@ def live_runtime_brief() -> str:
     head = model_name or "the local model"
 
     if not on_gpu:
-        # Pure CPU: say why if known (it decides per-turn latency).
         if backend_gpu_offload_supported is False:
             reason = "GPU offload unavailable in llama runtime"
         else:
@@ -244,7 +237,6 @@ def live_runtime_brief() -> str:
             f"clamped due to VRAM headroom)."
         )
     if gap.get("moe_expert_offload"):
-        # MoE raises gpu_layers (clamped=False), so say the layer count here or the model invents one.
         _experts_gb = gap.get("moe_experts_gb")
         return (
             f"ELI loaded {head} with mixture-of-experts offload: all {gpu_layers} layers' "
@@ -317,12 +309,8 @@ def build_persona_handoff(
         "'Stage 1:', 'Selected:', and any analogous self-narrating preamble. "
         "Answer the user's actual message in natural language only."
     )
-    # The message is the prompt's last turn and the time is in its closing lines (reflection.clock_line): here they
-    # were the first things to change each turn, so nothing after them kept its saved model state.
 
-    # User identity
     try:
-        # Continuous User Model: the per-turn direct read, or the onboarding nudge on a blank slate.
         from eli.runtime.user_model import get_user_brief as _ugb
         _ub = _ugb(turn_count=len(list(recent_turns or [])))
         if _ub:
@@ -330,14 +318,12 @@ def build_persona_handoff(
         from eli.kernel.state import get_user_name as _bph_gun
         _bph_name = (_bph_gun("") or "").strip()
         if _bph_name:
-            # Emphatic — LLM must not override this with stale dialogue history.
             parts.append(
                 f"Always address them as {_bph_name}. Never say you do not know their name."
             )
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    # One-line runtime status: empty when loaded as asked on GPU, otherwise CPU or clamped.
     try:
         _runtime_line = live_runtime_brief()
         if _runtime_line:
@@ -345,7 +331,6 @@ def build_persona_handoff(
     except Exception:
         log.debug("live runtime brief unavailable", exc_info=True)
 
-    # Who made it, so the question is not answered with an invented maker.
     from eli.runtime.license_info import made_by
     _maker = made_by()
     if _maker:
@@ -355,7 +340,6 @@ def build_persona_handoff(
     if not network_allowed():
         parts.append("NETWORK: off. Nothing can be looked up live this turn.")
 
-    # ELI's World: the room topology and state; the header is directive because a small model reads "room" as a physical place.
     try:
         from eli.world.persistence.storage import EliWorldStorage as _WS
         _wstate = _WS().load()
@@ -371,7 +355,6 @@ def build_persona_handoff(
             obj for obj in (_wstate.objects or {}).values()
             if getattr(obj, "room", "") == _room_id
         ]
-        # Is the user asking about the world? The whole block is gated on it: only withholding the material works.
         _world_query_terms = (
             "room", "world", "anomaly", "archive", "workshop",
             "basement", "upgrade", "simulation", "evidence", "what are you doing",
@@ -383,7 +366,6 @@ def build_persona_handoff(
             raise _SkipWorldState()
 
         _world_parts: list[str] = []
-        # Current location — only reaches the model when the user asked about it.
         if _room_name:
             _world_parts.append(
                 f"current room: {_room_name} — this is your ACTUAL current room right "
@@ -400,7 +382,6 @@ def build_persona_handoff(
         if _room_objects:
             _obj_names = [getattr(o, "name", str(o)) for o in _room_objects[:4]]
             _world_parts.append(f"objects present: {', '.join(_obj_names)}")
-        # Full world layout — the whole block is already world-gated above.
         if _all_rooms:
             _layout_lines: list[str] = []
             for _rid, _rdata in _all_rooms.items():
@@ -416,18 +397,16 @@ def build_persona_handoff(
                 + "\n".join(f"  {p}" for p in _world_parts)
             )
     except _SkipWorldState:
-        pass          # not a world question — nothing about rooms reaches the model
+        pass
     except Exception:
         log.debug("world state context skipped", exc_info=True)
 
-    # Placeholder non-answers from deterministic lookups must not reach the dialogue context, or the model echoes them.
     _DIALOGUE_BLACKLIST = {
         "i do not have a personal memory of the user's name",
         "no confirmed name/identity label is stored",
         "no confirmed name",
         "i have no memory of your name",
         "i don't have a record of your name",
-        # variants of the same
         "i don't have a personal name or identity stored",
         "i do not have a personal name or identity stored",
         "no memories found for your name",
@@ -435,7 +414,6 @@ def build_persona_handoff(
         "i don't have a confirmed name",
         "no personal name or identity stored",
         "personal name or identity stored for the active user",
-        # Hallucinated world-room narration, blacklisted so recall does not re-seed it.
         "heading into the anomaly room",
         "in the anomaly room for some",
         "anomaly room a few times",

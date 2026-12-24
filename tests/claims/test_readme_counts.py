@@ -34,7 +34,6 @@ def _test_file_count() -> int:
     return len([p for p in (REPO_ROOT / "tests").rglob("test_*.py")])
 
 
-# ── exact claims ────────────────────────────────────────────────────────────
 def test_readme_capability_count_is_exact():
     stated = {int(n) for n in re.findall(r"\*?\*?(\d{3})\*?\*? capabilities", README)}
     assert stated, "README no longer states a capability count — update this test"
@@ -51,7 +50,6 @@ def test_capability_count_is_stated_consistently():
     assert len(set(occurrences)) == 1, f"README states conflicting counts: {occurrences}"
 
 
-# ── floor claims ────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("pattern,actual,label", [
     (r"([\d,]+)\+\s*tests", None, "tests"),
     (r"([\d,]+)\+\s*files", _test_file_count, "test files"),
@@ -62,8 +60,6 @@ def test_plus_claims_are_floors_not_ceilings(pattern, actual, label):
         pytest.skip(f"README no longer states a '{label}' floor")
     claimed = int(m.group(1).replace(",", ""))
     if actual is None:
-        # The test total is only known by running the suite; assert the floor is
-        # merely sane so a typo like "81,000+" cannot slip through.
         assert 0 < claimed <= 100_000, f"implausible {label} floor: {claimed}"
         return
     assert actual() >= claimed, (

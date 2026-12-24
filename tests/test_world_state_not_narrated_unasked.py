@@ -84,4 +84,4 @@ def test_a_real_failure_is_logged_not_silently_skipped(monkeypatch, caplog):
     monkeypatch.setattr("eli.world.persistence.storage.EliWorldStorage", _Boom)
     with caplog.at_level("DEBUG"):
         blob = _brief("what room are you in?")
-    assert "ELI WORLD STATE" not in blob          # degrades, does not crash
+    assert "ELI WORLD STATE" not in blob

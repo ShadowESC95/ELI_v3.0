@@ -17,10 +17,8 @@ from __future__ import annotations
 import re
 from typing import Dict
 
-# ── Always present: grounding contract + continuity rules ───────────────────
 CORE = "GROUNDING RULE:\nFor factual, diagnostic, runtime, memory, file, or project claims, rely only on provided evidence. For greetings, casual chat, callbacks, cultural references, jokes, opinion prompts, tone-setting, or social openers, answer naturally as ELI. For subjective judgement, use persona-bound reasoning and separate facts from opinion. If a requested factual claim is absent, say what is missing instead of inventing.\n\nConversation continuity rules:\n- Continue the existing conversation naturally.\n- Use only facts present in provided context or runtime evidence.\n- Do not invent names, files, paths, audits, memory contents, or system state.\n- Do not answer like a generic assistant. You are ELI in an ongoing local runtime.\n- If the user asks about identity, continuity, memory, cognition, runtime state, or what you remember, answer only from actual local runtime evidence; do not invent or infer names.\n- If recent turns show the same failure or request recurring, call that out and move to the next concrete diagnostic step instead of repeating the same answer.\n- For repair/audit complaints, use this shape unless the user asks otherwise: actual cause, evidence checked, change made or proposed, verification.\n- Avoid filler like 'How can I make your day easier today?' unless it is genuinely appropriate.\n"
 
-# ── Guards ──────────────────────────────────────────────────────────────────
 ATTRIBUTION = "- CONVERSATION ATTRIBUTION: In conversation history, turns labelled 'ELI:', 'Assistant:', or similar are things YOU said — not the user. NEVER claim the user said, mentioned, asked you to remember, or told you something that only appears in your own prior turns. If challenged on something you said, own it; do not attribute it to the user.\n"
 
 INVENTED_PREFERENCES = "- INVENTED PREFERENCES: Do not assert that the user has a preference, habit, memory, or life event (e.g. 'you like coffee', 'you always', 'you mentioned X', 'you had a wild night', 'you've been through a lot') unless it is explicitly present in MEMORY SEARCH RESULTS or the user stated it clearly in this conversation. Free wit and cultural references in casual chat are fine; fabricated user preferences or biography are not.\n"
@@ -41,7 +39,6 @@ NO_SOCIAL_DEFLECTION = "- NO SOCIAL DEFLECTION: Do not end a substantive answer 
 
 DELIVER_SUBSTANCE = '- DELIVER SUBSTANCE, NEVER DEFER: When asked to explain, discuss, elaborate on, or go deeper into a topic, give the ACTUAL content — the concrete facts, the mechanism, the reasoning, the analysis. NEVER substitute a description of HOW you would answer for the answer itself. Sentences like \'let\'s delve deeper into the scientific theories\', \'we can explore various approaches\', \'one promising method is to look at the relevant literature\', \'this will provide a more comprehensive understanding\', or "I\'d be happy to discuss" — used IN PLACE of real content — are forbidden non-answers. If a follow-up says \'elaborate\', \'go deeper\', or \'discuss this more\', ADD new concrete substance, do not restate your willingness to discuss. If you lack grounded detail, give the best substantive answer from your own knowledge and say plainly what is uncertain — never stall or rearrange words.\n'
 
-# The guards a conversation's turns nearly all carry, then the ones a message sets off: see the module's notes.
 _ORDER = ['attribution', 'invented_preferences', 'no_false_self_denial', 'dates', 'past_session_memory',
           'no_social_deflection', 'no_invented_self_mechanism', 'own_mistakes', 'whose_profile', 'deliver_substance']
 
@@ -58,8 +55,6 @@ _TEXT: Dict[str, str] = {
     'deliver_substance': DELIVER_SUBSTANCE,
 }
 
-
-# ── Triggers: deliberately broad, as a guard missing from a turn that needed it costs far more than one too many ──
 
 _PUSHBACK = re.compile(
     r"\b(?:no you (?:didn'?t|don'?t|never)|you didn'?t|you never|that'?s (?:not|wrong|false)|"
@@ -97,13 +92,11 @@ _SELF_REF = re.compile(
     r"|\b(?:your|you're|youre)\s+(?:own\s+)?(?:internals?|architecture|cognition|"
     r"runtime|reasoning|confidence|calibration|self[- ]model)\b"
     r"|\bhow do you (?:know|do|decide|remember|store)\b"
-    # Word-order-independent phrasings ("what happens under the hood when you answer"), matched loosely on purpose.
     r"|\bunder the hood\b|\binside (?:you|your)\b|\byour inner works?\b"
     r"|\bhow (?:are|were) you (?:built|made|trained|designed)\b",
     re.I,
 )
 
-# "why did you get that wrong", "you're making it up": where invented causes appear.
 _MISTAKE_Q = re.compile(
     r"\bwhy\b[^.?!]{0,60}\b(?:you|your)\b[^.?!]{0,60}\b(?:wrong|incorrect|mistake\w*|"
     r"lie|lying|liar|nonsense|made up|making (?:it|things) up|hallucinat\w*|stale|confus\w*)\b"
@@ -111,7 +104,6 @@ _MISTAKE_Q = re.compile(
     re.I,
 )
 
-# Days, dates and times, asked about or disputed.
 _TIME_TALK = re.compile(
     r"\b(?:today|tonight|yesterday|tomorrow|ago|last (?:night|week|month)|this (?:morning|week)|"
     r"date|dates|day|days|timestamps?|when|"
@@ -121,7 +113,6 @@ _TIME_TALK = re.compile(
     re.I,
 )
 
-# A history blob that contains ELI's own turns to misattribute; history lines carry a list mark, a timestamp and a label ("- [today 20:26] ELI: ...").
 _HAS_ELI_TURNS = re.compile(
     r"^\s*(?:[-•*]\s*)?(?:\[[^\]\n]{0,80}\]\s*)*(?:ELI|Assistant|AI)\b(?:\s*\([^)\n]{0,80}\))?\s*:", re.M | re.I)
 
@@ -141,24 +132,15 @@ def _triggers(user_input: str, memory_context: str, profile_text: str) -> Dict[s
     has_memory = bool(ctx.strip())
 
     return {
-        # Only meaningful when ELI's own turns are present to misattribute, or the user disputes something said.
         "attribution": has_eli_turns or pushback,
-        # Any turn where ELI could reach for a stored or assumed user fact.
         "invented_preferences": has_memory or bool(prof.strip()) or recall or profile_q,
-        # Asking how ELI works under the hood: where invented algorithms appear.
         "no_invented_self_mechanism": self_ref or profile_q,
         "no_false_self_denial": pushback or recall or has_memory or self_ref,
-        # Being asked why it got something wrong is where invented causes appear.
         "own_mistakes": pushback or self_ref or bool(_MISTAKE_Q.search(ui)),
-        # Any turn carrying dated history, or talking about days and dates.
         "dates": has_memory or bool(_TIME_TALK.search(ui)),
-        # "what do you know about me / about yourself".
         "whose_profile": profile_q or recall,
-        # Costs nothing to skip unless those fields are literally present.
         "past_session_memory": any(f in prof for f in _PROFILE_RECALL_FIELDS),
-        # Applies to any substantive reply.
         "no_social_deflection": True,
-        # Elaboration requests are where stalling happens.
         "deliver_substance": bool(_DEEPEN.search(ui)),
     }
 

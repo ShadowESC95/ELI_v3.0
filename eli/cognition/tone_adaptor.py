@@ -32,9 +32,8 @@ from eli.cognition import emotion_palette as _palette
 
 log = logging.getLogger(__name__)
 
-_OVERRIDE: Optional[str] = None          # explicit user-set tone (wins over detection)
+_OVERRIDE: Optional[str] = None
 _OVERRIDE_TS: float = 0.0
-# Whether _OVERRIDE is known (read once, or set/cleared here since), so a concurrent read cannot revive a cleared tone.
 _OVERRIDE_KNOWN = False
 
 
@@ -42,18 +41,15 @@ def enabled() -> bool:
     return os.environ.get("ELI_TONE_ADAPT", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
-# System 2: semantic emotion from the conversation text, most specific first; each maps to a detected emotion, not ELI's response.
 _SEMANTIC_RULES: "list[Tuple[str, str]]" = [
-    (r"\b(kill myself|end it all|want to die|self[- ]harm)\b", "sad"),   # safety-adjacent → tender response
+    (r"\b(kill myself|end it all|want to die|self[- ]harm)\b", "sad"),
     (r"\b(so sad|depressed|heartbroken|grieving|lost (my|someone)|miss (him|her|them))\b", "sad"),
     (r"\b(furious|livid|so angry|pissed off|fed up|sick of|hate this|infuriating)\b", "angry"),
-    # Swearing at ELI (anger, not excitement).
     (r"\b(what the fuck|why the fuck|the fuck are you|wtf|for fuck'?s sake|fuck off|"
      r"you(?:'re| are)? (?:a )?(?:fucking )?(?:liar|lying|useless|idiot|stupid)|lying to me|"
      r"making shit up|piece of shit|fucking (?:liar|useless|idiot|joke))\b", "angry"),
     (r"\b(annoyed|irritating|ugh|frustrat\w+|come on|seriously\?)\b", "irritated"),
     (r"\b(lol|lmao|rofl|haha+|hehe|so funny|hilarious|joking|kidding)\b", "comedic"),
-    # "!!" alone is emphasis, not joy: it is as often furious.
     (r"\b(amazing|incredible|can'?t wait|so excited|let'?s go+|yes+!+|woo+)\b", "ecstatic"),
     (r"\b(thank you so much|so happy|love (this|it)|brilliant|made my day)\b", "joyful"),
     (r"\b(confused|don'?t (get|understand)|makes no sense|lost|what do you mean)\b", "confused"),
@@ -69,7 +65,6 @@ def detect_text_emotion(text: str) -> Tuple[Optional[str], float]:
     raw = str(text or "").lower()
     if len(raw.strip()) < 2:
         return (None, 0.0)
-    # Shouting a complaint or an order in capitals.
     letters = [c for c in str(text or "") if c.isalpha()]
     if (len(letters) >= 12 and sum(c.isupper() for c in letters) / len(letters) >= 0.6
             and re.search(r"\b(you|why|not|never|stop|don'?t|didn'?t|wrong|fuck\w*)\b", raw)):
@@ -80,7 +75,6 @@ def detect_text_emotion(text: str) -> Tuple[Optional[str], float]:
     return (None, 0.0)
 
 
-# System 1: acoustic (voice_profile's per-turn read)
 def detect_voice_emotion() -> Tuple[Optional[str], float]:
     """System 1: the user's voice this turn, if they spoke. (emotion|None, conf)."""
     try:
@@ -92,14 +86,12 @@ def detect_voice_emotion() -> Tuple[Optional[str], float]:
     conf = float(t.get("emotion_confidence") or t.get("confidence") or 0.0)
     if emo and emo != "neutral" and conf > 0.0:
         return (emo, conf)
-    # No categorical read: derive a coarse arousal cue so an animated voice still nudges the tone.
     arousal = float(t.get("arousal") or 0.0)
     if arousal >= 0.6:
         return ("ecstatic", min(0.5, arousal))
     return (None, 0.0)
 
 
-# Fusion -> the emotion ELI expresses: mirror where it builds rapport, soften where it helps (distress -> tender, heat -> calm).
 _RESPONSE_POLICY = {
     "sad": "tender", "angry": "calm", "irritated": "calm", "confused": "curious",
     "comedic": "playful", "ecstatic": "joyful", "excited": "ecstatic",
@@ -113,7 +105,6 @@ def _read_this_turn() -> Tuple[Optional[str], float]:
     shows any."""
     v_emo, v_conf = detect_voice_emotion()
     t_emo, t_conf = detect_text_emotion(_last_user_text())
-    # Agreement boosts confidence; otherwise the stronger read, voice slightly favoured.
     if v_emo and t_emo and v_emo == t_emo:
         return v_emo, min(0.95, v_conf + t_conf)
     if (v_conf * 1.05) >= t_conf and v_emo:
@@ -129,7 +120,6 @@ def _fuse() -> Tuple[str, str, float, str]:
     detected, conf = _read_this_turn()
     whence = "read" if detected else ""
     if not detected:
-        # Nothing read this turn: the standing affect state (affect_state) still shades the reply, at the chance it is meant.
         detected, conf = _standing_read()
         if not detected:
             return ("neutral", "neutral", 0.0, "")
@@ -138,9 +128,7 @@ def _fuse() -> Tuple[str, str, float, str]:
     return (expressed, detected, conf, whence)
 
 
-# The affect state's sign as an emotion the response policy knows (irritation is met calm).
 from eli.cognition.emotion_timeline import STATE_AS_EMOTION as _STATE_AS_EMOTION  # noqa: E402
-# The state behind the reads is read once per turn (keyed by request id); outside a turn every call reads afresh.
 _standing_cache: Tuple[str, Tuple[Optional[str], float]] = ("", (None, 0.0))
 
 
@@ -168,7 +156,6 @@ def _standing_read() -> Tuple[Optional[str], float]:
     return read
 
 
-# Last-user-text side channel (set by the engine each turn)
 _LAST_TEXT = ""
 
 
@@ -182,7 +169,6 @@ def _last_user_text() -> str:
     return _LAST_TEXT
 
 
-# Explicit override control
 def set_tone(name_or_phrase: str) -> Dict[str, Any]:
     """Pin the tone ELI expresses ("be comedic", "talk street"). Returns the resolved tone."""
     global _OVERRIDE, _OVERRIDE_TS
@@ -224,8 +210,8 @@ def _load_override() -> Optional[str]:
         v = str((load_settings() or {}).get("expressed_tone", "")).strip()
     except Exception:
         log.debug("tone_adaptor: override load failed", exc_info=True)
-        return None             # not known yet: read again next time
-    if not _OVERRIDE_KNOWN:     # set or cleared here while the settings were being read
+        return None
+    if not _OVERRIDE_KNOWN:
         _OVERRIDE, _OVERRIDE_KNOWN = (v or None), True
     return _OVERRIDE
 
@@ -265,9 +251,7 @@ def text_directive() -> str:
         return ""
     flavour = _palette.get_tone(cur["tone"]).get("text", "")
     if cur["source"] == "override":
-        # The user explicitly asked for this register — lean in, but stay ELI underneath.
         return f"The user asked you to lean {cur['tone']}: {flavour} {_CORE_GUARD}"
-    # Autonomous: frame as situational efficiency, not an emotional takeover.
     note = ""
     if cur["detected"] not in ("neutral", cur["tone"]) and cur["confidence"] >= 0.5:
         note = (f"The user seems {cur['detected']}, so a {cur['tone']} approach reads best here. ")
@@ -285,7 +269,6 @@ def expression() -> str:
     return str(_palette.get_tone(current_tone()["tone"]).get("expression") or "neutral")
 
 
-# Unified prompt + world sync (single source: prompt_assembly + synthesis)
 _last_world_sync: tuple = ()
 
 
@@ -359,7 +342,6 @@ def build_situation_brief(
 
     _dir = text_directive()
     _cur = current_tone()
-    # ELI's world and its VR light show the feeling ELI speaks in; sent when it changes.
     sync_world()
     if _dir and _cur.get("tone") != "neutral":
         brief = _prepend_block(
@@ -382,7 +364,6 @@ def build_situation_brief(
             from eli.cognition import emotion_timeline as _et
             from eli.perception import voice_profile as _vp_ar
             _arousal = (_vp_ar.get_last_tone(max_age_s=15.0) or {}).get("arousal")
-            # What this turn showed of the user, never the standing state or a chosen tone: a turn that showed nothing is nothing read.
             _et.record(
                 _cur.get("read") or "neutral",
                 expressed=_cur.get("tone") or "",

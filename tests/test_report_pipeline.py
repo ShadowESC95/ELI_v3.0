@@ -34,7 +34,6 @@ def test_pipeline_runs_plan_sections_review():
                              doc_type="document", target_words=900)
     assert r["ok"]
     assert r["sections"] == ["Background", "Mechanism", "Implications"]
-    # 1 outline + 3 sections + 1 critique + 1 revise = 6
     assert calls["n"] == 6
     assert r["text"].count("##") >= 3
 
@@ -50,7 +49,7 @@ def test_thin_evidence_triggers_deepen_retry():
 
     r = RP.generate_document("x", ask=ask, evidence="", doc_type="document",
                              target_words=900, deepen_cb=deepen)
-    assert r["ok"] and fired["v"]  # thin evidence → deeper tiers re-gathered
+    assert r["ok"] and fired["v"]
 
 
 def test_degenerate_section_is_retried():
@@ -61,8 +60,7 @@ def test_degenerate_section_is_retried():
         if "planner" in s:
             return "1. Only"
         if "reviewer" in s:
-            return ""  # no critique → keep draft
-        # first section call returns degenerate, retry returns real content
+            return ""
         if "writing one section" in s:
             if state["first"]:
                 state["first"] = False

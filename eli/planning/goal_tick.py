@@ -39,7 +39,7 @@ def _goal_to_proposal(goal) -> Dict[str, Any]:
     }
 
 
-EMITTER = "proactive"           # the same emitter goal_execution's gate uses for a goal's action
+EMITTER = "proactive"
 
 
 def awaiting(goal_id: str) -> bool:
@@ -65,7 +65,6 @@ def _emit_governed_proposal(proposal: Dict[str, Any]) -> Dict[str, Any]:
     try:
         sig = inspect.signature(fn)
         kwargs = {k: v for k, v in proposal.items() if k in sig.parameters}
-        # The queue takes the proposal itself as its payload.
         if "payload" in sig.parameters and "payload" not in kwargs:
             kwargs["payload"] = dict(proposal)
         if kwargs:
@@ -75,7 +74,6 @@ def _emit_governed_proposal(proposal: Dict[str, Any]) -> Dict[str, Any]:
                 rec = fn(proposal)
             except TypeError:
                 rec = fn()
-        # Plain data: the scheduler files each tick's items as JSON attention metadata.
         return {"ok": True, "record": rec.to_dict() if hasattr(rec, "to_dict") else rec, "proposal": proposal}
     except Exception as exc:
         return {"ok": False, "error": str(exc), "proposal": proposal}
@@ -154,7 +152,6 @@ def answer_goal_proposal(proposal_id: str, yes: bool, *, always: bool = False) -
     if goal is None:
         return {"ok": False, "outcome": "not_found", "detail": "the goal it was for is no longer kept"}
     step = step_waiting(goal)
-    # "always" is for the step that waits, or for a goal done by one action, that action
     done_by = step or dict((goal.metadata or {}).get("route") or {})
     if yes and always and done_by.get("action"):
         from eli.runtime.authority_gate import allow_own_work, kinds_of

@@ -29,10 +29,10 @@ log = get_logger(__name__)
 LIBRARY = "https://api.polyhaven.com"
 LIBRARY_NAME = "Poly Haven"
 LIBRARY_LICENCE = "CC0 1.0"
-LIBRARY_RESOLUTION = "1k"          # the textures: enough for a thing stood in a room
-LIBRARY_LIST_FRESH = 24 * 3600     # the list of what it has, kept this long
-MODEL_FILE_MAX = 64 * 1024 * 1024  # one file of a model
-MODEL_FILES_MAX = 40               # files one model may be made of
+LIBRARY_RESOLUTION = "1k"
+LIBRARY_LIST_FRESH = 24 * 3600
+MODEL_FILE_MAX = 64 * 1024 * 1024
+MODEL_FILES_MAX = 40
 IMPORT_EXTENSIONS = (".gltf", ".glb")
 MANIFEST = "models.json"
 _lock = threading.Lock()
@@ -104,8 +104,6 @@ def file_path(ident: str, rel: str) -> Optional[Path]:
     return path if path.is_file() else None
 
 
-# A file on this computer
-
 def _gltf_sidecars(gltf: Path) -> List[str]:
     """The files a .gltf names beside it (buffers and images with relative uris)."""
     try:
@@ -162,8 +160,6 @@ def _plain(name: str) -> str:
     return " ".join(words)[:48]
 
 
-# The library
-
 def _get(url: str, max_bytes: int = MODEL_FILE_MAX) -> bytes:
     from eli.core.netguard import safe_fetch
     return safe_fetch(url, headers={"User-Agent": "ELI-v3 (local assistant; CC0 models for its rooms)"},
@@ -197,7 +193,7 @@ def _words(text: str) -> List[str]:
     for w in re.findall(r"[a-z0-9]+", str(text or "").lower()):
         if w in _STOP:
             continue
-        if len(w) > 3 and w.endswith("s"):      # trees -> tree, rocks -> rock
+        if len(w) > 3 and w.endswith("s"):
             w = w[:-1]
         if w not in out:
             out.append(w)

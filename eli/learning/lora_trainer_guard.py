@@ -29,7 +29,6 @@ def runs_dir() -> Path:
         return PROJECT_ROOT / "training" / "runs"
 
 
-# Built-ins; `allowed_targets()` is the live allowlist: these plus the targets declared in the registry.
 ALLOWED_TARGETS = {"eli_phi", "eli_phi_ultra"}
 
 
@@ -140,7 +139,6 @@ def resolve_target(
     if dataset_path:
         cfg["dataset_path"] = str(dataset_path)
 
-    # Accept several likely registry key names without forcing one schema.
     base_model_path = (
         cfg.get("base_model_path")
         or cfg.get("base_model")
@@ -200,7 +198,6 @@ def _row_targets(row: dict[str, Any]) -> set[str]:
 
 def _validate_dataset_rows(rows: list[dict[str, Any]], target: str) -> tuple[list[str], dict[str, int]]:
     problems: list[str] = []
-    # A row tagged for a declared target is fine; this catches rows aimed at an undeclared artifact (a raw GGUF above all).
     try:
         _declared = allowed_targets()
     except Exception:
@@ -270,7 +267,6 @@ def _plan_before_base_resolution(
     problems: list[str] = []
     warnings: list[str] = []
 
-    # Family is checked against the base model's own config.json model_type.
     actual_family = None
     try:
         from eli.learning.target_registry import detect_family, family_matches
@@ -285,7 +281,6 @@ def _plan_before_base_resolution(
     if not base_path.exists():
         warnings.append(f"base model path missing: {base_path}")
 
-    # No adapter yet is the normal first run; only a malformed adapter is a problem.
     first_run = not adapter_path.exists()
     if first_run:
         warnings.append(f"no existing adapter at {adapter_path} (first run for this target)")
@@ -302,7 +297,6 @@ def _plan_before_base_resolution(
 
         declared_base = str(adapter_config.get("base_model_name_or_path") or "")
         if declared_base and cfg.base_family:
-            # An existing adapter must belong to the family being trained.
             from eli.learning.target_registry import detect_family as _df, family_matches as _fm
             adapter_family = _df(declared_base) or ""
             token_match = cfg.base_family.lower() in declared_base.lower()
@@ -425,7 +419,6 @@ def main(argv: list[str] | None = None) -> int:
     return 0 if ok else 2
 
 
-# Local JSON serializer hardener for guard reports; stdlib json is not patched.
 _ELI_ORIG_JSON_DUMPS = json.dumps
 
 
@@ -488,7 +481,6 @@ def _eli_json_dumps_hardened(obj, *args, **kwargs):
     return _ELI_ORIG_JSON_DUMPS(_eli_harden_lora_guard_payload(obj), *args, **kwargs)
 
 
-# Normalise the plan's base model so a stale ./phi-3-mini-base cannot outlive a valid downloaded HF base.
 def _eli_normalize_plan_base_model_v5(report):
     if not isinstance(report, dict):
         return report

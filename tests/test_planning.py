@@ -4,9 +4,6 @@ from __future__ import annotations
 import sqlite3
 
 
-# ── Knowledge Graph ───────────────────────────────────────────────────────
-
-
 def test_knowledge_graph_schema_has_core_tables(tmp_db):
     from eli.memory.knowledge_graph import KnowledgeGraph
     kg = KnowledgeGraph(db_path=str(tmp_db))

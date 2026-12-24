@@ -42,7 +42,6 @@ class FeaturesMixin:
                 from eli.perception.gaze_engine import start_gaze_engine, needs_calibration
                 res = start_gaze_engine() or {}
                 if not res.get("ok"):
-                    # Failed to start (no camera / cv2 / gaze core) — revert the toggle.
                     self.gaze_btn.blockSignals(True)
                     self.gaze_btn.setChecked(False)
                     self.gaze_btn.blockSignals(False)
@@ -84,7 +83,6 @@ class FeaturesMixin:
         try:
             dock = getattr(self, "_proactive_dock", None)
             if dock is None:
-                # Lazy-attach if it failed at startup.
                 try:
                     from eli.gui.docks.proactive_dock import ProactiveDock
                     dock = ProactiveDock(self)
@@ -128,12 +126,9 @@ class FeaturesMixin:
                     days_str = ", ".join(day_names[d] for d in days if 0 <= d < 7)
                 days_item = QTableWidgetItem(days_str)
                 self.habit_table.setItem(i, 4, days_item)
-                # Status — Active when enabled, otherwise an ELI suggestion awaiting
-                # the user's approval (or a habit the user switched off).
                 enabled = rule.get("enabled", False)
                 status_item = QTableWidgetItem("✅ Active" if enabled else "💡 Suggested (off)")
                 self.habit_table.setItem(i, 5, status_item)
-                # Enabled (checkbox) = approve/activate
                 chk = QCheckBox()
                 chk.setChecked(enabled)
                 chk.stateChanged.connect(lambda state, rid=rule["id"]: self.toggle_habit_rule(rid, state == Qt.Checked))
@@ -274,7 +269,6 @@ class FeaturesMixin:
         """Toggle a habit rule's enabled state."""
         try:
             self.memory_system.toggle_habit_rule(rule_id, enabled)
-            # Optionally refresh the whole table to reflect changes
             self.refresh_habit_list()
         except Exception as e:
             print(f"Failed to toggle habit {rule_id}: {e}")
@@ -410,7 +404,6 @@ class FeaturesMixin:
     def _start_live_data_monitoring(self):
         """Keep memory / proactive panels live without Refresh: memory counts every 30 s, proactive
         status every 5 s; a tick tolerates a transient read error."""
-        # Memory stats: one SELECT, safe on the main thread.
         if self._memory_stats_timer is None:
             def _tick_memory():
                 try:
@@ -422,7 +415,6 @@ class FeaturesMixin:
             self._memory_stats_timer.timeout.connect(_tick_memory)
             self._memory_stats_timer.start()
 
-        # Proactive status label — pure in-memory flag check, very cheap.
         if self._proactive_status_timer is None:
             def _tick_proactive():
                 try:
@@ -435,14 +427,13 @@ class FeaturesMixin:
             self._proactive_status_timer.timeout.connect(_tick_proactive)
             self._proactive_status_timer.start()
 
-        # What is said to ELI from another surface (ELI VR, the web page) is shown here too: the same ELI.
         if getattr(self, "_other_surfaces_timer", None) is None:
             def _tick_other_surfaces():
                 try:
                     self._show_turns_from_other_surfaces()
                     self._other_surfaces_fault = ""
                 except Exception as exc:
-                    self._other_surfaces_fault = str(exc)     # shown by the status line, not hidden
+                    self._other_surfaces_fault = str(exc)
                     log.debug(f"[GUI] other-surfaces tick failed: {exc}")
             self._other_surfaces_timer = QTimer(self)
             self._other_surfaces_timer.setInterval(6_000)
@@ -478,7 +469,6 @@ class FeaturesMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # every card, from the one telemetry reader (hardware_profile.get_live_gpu_telemetry)
         try:
             from eli.core.hardware_profile import get_live_gpu_telemetry
             _t = get_live_gpu_telemetry()
@@ -532,7 +522,7 @@ class FeaturesMixin:
             try:
                 self._runtime_stats_sig.emit(stats)
             except RuntimeError:
-                pass        # the window is gone: nothing to show it in
+                pass
 
         import threading
         threading.Thread(target=_read, name="eli-runtime-stats", daemon=True).start()
@@ -775,7 +765,6 @@ class FeaturesMixin:
         if label is None:
             return
         daemon = getattr(self, "_proactive_daemon", None)
-        # What the daemon is doing, not whether it was ever started (it can be paused).
         try:
             from eli.planning.proactive_daemon import is_running as _pd_live
             live = _pd_live()
@@ -815,7 +804,6 @@ class FeaturesMixin:
                     f"Proactive daemon crashed: {crash_msg[:120]}\n"
                     "Click to restart."
                 )
-                # One-shot: clicking the label attempts to restart the daemon
                 try:
                     label.mousePressEvent = lambda _e: self._restart_proactive_daemon()
                 except Exception:
@@ -854,7 +842,6 @@ class FeaturesMixin:
             "habit_rules": [],
         }
 
-        # 1. FTS5 + FAISS memory recall on query / recent topic
         if self._central_memory:
             _q = query or " ".join(
                 m.get("content", "")[:100] for m in self.conversation_history[-3:]
@@ -875,7 +862,6 @@ class FeaturesMixin:
                     ground["faiss_count"] = vs.ntotal
             except Exception: pass
 
-        # 2. Proactive daemon patterns (live analysis)
         if self._proactive_daemon:
             try:
                 ground["daemon_patterns"] = self._proactive_daemon.analyze_user_patterns() or []
@@ -886,7 +872,6 @@ class FeaturesMixin:
                     ground["habit_rules"] = mem_h.get_habit_rules(enabled_only=True) or []
             except Exception: pass
 
-        # 3. Agent DB: errors, improvements, observations
         try:
             from eli.core.paths import agent_db_path as _adp
             _acon = _sq.connect(str(_adp()))
@@ -914,7 +899,6 @@ class FeaturesMixin:
             _acon.close()
         except Exception: pass
 
-        # 4. AgentBus dispatch (13 specialist agents — SQLite-only, fast)
         try:
             from eli.cognition.agent_bus import get_bus as _gb
             _last_user = next(

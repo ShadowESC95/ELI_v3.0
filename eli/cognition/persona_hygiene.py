@@ -17,7 +17,6 @@ from eli.cognition.persona_updater import _dedup_lines
 
 log = logging.getLogger(__name__)
 
-# Max entries per auto-section before oldest get pruned
 _MAX_ENTRIES_PER_SECTION = 8
 
 
@@ -39,7 +38,7 @@ def clean_auto_persona() -> Dict[str, object]:
         before = len(entries)
         entries = _dedup_lines(entries)
         entries = _prune_noise(entries)
-        entries = entries[-_MAX_ENTRIES_PER_SECTION:]  # keep newest
+        entries = entries[-_MAX_ENTRIES_PER_SECTION:]
         sections[title] = entries
         if len(entries) != before:
             changed = True
@@ -47,7 +46,6 @@ def clean_auto_persona() -> Dict[str, object]:
     if not changed:
         return {"ok": True, "action": "persona_hygiene", "changed": False}
 
-    # written the way every other overlay refresh is (one layout, one empty-section mark)
     from eli.cognition.persona import update_auto_sections
     update_auto_sections(sections)
     log.info("persona_hygiene: cleaned auto-overlay (%d sections)", len(sections))
@@ -72,13 +70,9 @@ def _parse_sections(text: str) -> Dict[str, List[str]]:
 def _prune_noise(entries: List[str]) -> List[str]:
     """Remove entries that are known noise patterns."""
     noise_patterns = [
-        # Repeated daemon started messages
         re.compile(r"^proactive daemon started$", re.I),
-        # Repeated generic test errors without useful context
         re.compile(r"^enterprise test error$", re.I),
-        # Pipe IDs with no context
         re.compile(r"^this:\s*pipe_\d+$", re.I),
-        # Proposal / placeholder contamination
         re.compile(r".*script_exec_proposal.*", re.I),
         re.compile(r".*proposal_id.*", re.I),
         re.compile(r".*<local_path>.*", re.I),

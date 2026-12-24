@@ -34,12 +34,9 @@ from eli.licensing.activation import _parse_iso
 from eli.licensing.machine_id import machine_fingerprint, machine_label
 from eli.licensing.types import ActivationState, MachineBinding
 
-# Obfuscation only — see the module docstring on what this does and does not buy.
 _MARKER_SECRET = b"eli-v3-trial-marker-v1/6f2a1c94d38b"
-# 2: the record also keeps the latest time ELI ran (last_seen), so a clock set back is noticed.
 _MARKER_VERSION = 2
 _DEFAULT_TRIAL_DAYS = 7
-# A clock behind the last time ELI ran by more than this stops the trial until it is right.
 _CLOCK_SLACK = timedelta(hours=6)
 _FIXED_NAME = ".eli-v3-trial.json"
 
@@ -82,8 +79,6 @@ def trial_duration_days() -> int:
     return _DEFAULT_TRIAL_DAYS
 
 
-# ── Marker records ──────────────────────────────────────────────────────────
-
 @dataclass
 class TrialRecord:
     version: int = _MARKER_VERSION
@@ -105,7 +100,7 @@ class TrialRecord:
             "expires_at": self.expires_at,
             "revoked_at": self.revoked_at,
         }
-        if self.version >= 2:  # a version-1 record was sealed without it
+        if self.version >= 2:
             payload["last_seen"] = self.last_seen
         return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -160,7 +155,6 @@ def marker_paths() -> list[Path]:
         log.debug("data dir unavailable for trial marker", exc_info=True)
     if not paths:
         paths.append(Path.home() / ".eli-v3-trial-state.json")
-    # Also in fixed places found from the account itself, never from ELI_*_DIR, $HOME or XDG_*: redirecting those must not reset a trial.
     paths += [folder / _FIXED_NAME for folder in _fixed_marker_dirs()]
     return list(dict.fromkeys(paths))
 
@@ -236,7 +230,7 @@ def load_trial_record() -> TrialRecord | None:
     revoked = [r for r in found if r.revoked_at]
     chosen = (sorted(revoked, key=lambda r: r.revoked_at or "")[0] if revoked
               else sorted(found, key=lambda r: r.started_at or "")[0])
-    chosen.last_seen = max(chosen.last_seen, latest_seen)  # the latest any copy saw
+    chosen.last_seen = max(chosen.last_seen, latest_seen)
     return chosen
 
 
@@ -258,8 +252,6 @@ def save_trial_record(rec: TrialRecord) -> list[Path]:
     return written
 
 
-# ── State machine ───────────────────────────────────────────────────────────
-
 def trial_state() -> str:
     """One of ``available``, ``active``, ``expired``, ``revoked``."""
     if os.environ.get("ELI_TRIAL_DISABLED", "").strip().lower() in {"1", "true", "yes", "on"}:
@@ -274,10 +266,8 @@ def trial_state() -> str:
     if expires is None:
         return "expired"
     now = _utc_now()
-    # Clock rolled back behind the start date: tampering, not extra runway.
     if started is not None and now < started - timedelta(hours=24):
         return "expired"
-    # Behind the last time ELI ran: stopped until the clock is right (the end is fixed, so it cannot add days).
     seen = _parse_iso(rec.last_seen) if rec.last_seen else None
     if seen is not None and now < seen - _CLOCK_SLACK:
         return "clock_behind"
@@ -308,7 +298,7 @@ def trial_days_remaining() -> int:
     seconds = int((expires - _utc_now()).total_seconds())
     if seconds <= 0:
         return 0
-    return -(-seconds // 86400)  # ceil
+    return -(-seconds // 86400)
 
 
 def new_trial_reference() -> str:
@@ -404,7 +394,7 @@ def ensure_trial_activation() -> ActivationState | None:
     current = load_activation_state()
     if current is not None:
         if current.license_id == rec.license_id:
-            return current  # nothing to restore
+            return current
         if current.source != TRIAL_SOURCE:
             return None  # a paid license holds this install; never clobber it
 
@@ -431,7 +421,6 @@ def revoke_trial(*, reason: str = "expired") -> bool:
         rec.revoked_at = _iso(_utc_now())
         save_trial_record(rec)
 
-    # Clear the activation state only when it is the trial's own, never a paid one beside a spent marker.
     from eli.licensing.storage import clear_activation_state, load_activation_state
 
     state = load_activation_state()

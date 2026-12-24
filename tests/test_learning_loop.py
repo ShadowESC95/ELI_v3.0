@@ -24,8 +24,6 @@ def db(tmp_path, monkeypatch):
     ep.forget_fits()
 
 
-# ── the calibration, per kind ──────────────────────────────────────────────────────────────────────
-
 def test_each_kind_reads_its_own_features_and_has_a_base_rate(db):
     assert ep.features_of(ep.RECALL) == ("accessibility", "importance", "overlap", "agreement")
     assert ep.features_of(ep.CLAIM) == ("confirmations", "contested") and ep.features_of("other") == ep.FEATURES
@@ -55,7 +53,6 @@ def test_a_gate_holds_its_line_until_the_outcomes_say_replies_below_it_do_as_wel
     for i in range(8):
         ep.assess(ep.ANSWER, 0.8, request_id=f"h{i}", features={"grounding": 0.1}, db_path=db)
         ep.settle(f"h{i}", i % 2 == 0, db_path=db)
-    # Eight a side, as often right: nothing shown either way. Read as "no worse", it opened the gate.
     assert ep.worse_below(ep.ANSWER, "grounding", 0.35, db_path=db) is None, "not shown as good: the line holds"
 
 
@@ -139,8 +136,6 @@ def test_several_figures_of_one_turn_are_assessed_at_once_and_settled_by_prefix_
     assert ep.settle_open(ep.ACT, "act:", True, how="stood", before=now + 60, db_path=db) == 1
 
 
-# ── the engine: routes and recalled memories, assessed and settled ───────────────────────────────
-
 def _engine(**attrs):
     base = dict(_pending_route=None, _pending_recall_ids=None, _pending_assessment=None, _pending_assessment_p=0.5,
                 _pending_user_input="", _pending_claims=None, user_id="",
@@ -174,7 +169,7 @@ def test_a_route_is_assessed_where_it_is_decided_and_settled_by_the_next_turn(db
         rc.request_id_var.reset(token)
     CognitiveEngine._settle_recall_outcome(_engine(_pending_route=fake._pending_route), "what is the weather like", "user")
     assert len(ep.outcomes(ep.ROUTE, db_path=db)) == 1, "moving on says nothing of how the last one was read"
-    for said in ("you keep forgetting things", "try that again"):     # about the doing, not the reading
+    for said in ("you keep forgetting things", "try that again"):
         CognitiveEngine._settle_recall_outcome(_engine(_pending_route=fake._pending_route), said, "user")
     assert len(ep.outcomes(ep.ROUTE, db_path=db)) == 1
     CognitiveEngine._settle_recall_outcome(_engine(_pending_route=fake._pending_route), "thanks, spot on", "user")
@@ -209,8 +204,6 @@ def test_the_memories_shown_to_a_reply_are_settled_with_it_and_a_correction_is_a
     assert "canal" in noted[0][2]["subjects"] and "corrected" in noted[0][2]["why"]
 
 
-# ── the world: thoughts in the feed, by room ─────────────────────────────────────────────────────
-
 WORLD = {
     "avatar": {"name": "ELI", "room": "workshop", "posture": "leaning", "expression": "focused", "activity": "repairing"},
     "awareness": {"focus": 0.9, "uncertainty": 0.1, "evidence_confidence": 0.8, "tool_activity": 0.7},
@@ -237,8 +230,6 @@ def test_elis_thoughts_ride_in_the_feed_by_room(db, monkeypatch):
     assert len(spatial_feed.spatial_state(WORLD, version=2)["thoughts"]) == 3
 
 
-# ── a reply held to the record it denies ──────────────────────────────────────────────────────────
-
 def test_a_reply_denying_the_record_of_a_period_in_hand_gives_way_to_the_record(monkeypatch):
     from eli.cognition import self_claims as sc
     from eli.kernel import request_context as rc
@@ -263,8 +254,6 @@ def test_a_reply_denying_the_record_of_a_period_in_hand_gives_way_to_the_record(
         rc.turn_facts_var.reset(token)
 
 
-# ── the router: the three misroutes, generally ────────────────────────────────────────────────────
-
 def test_a_catalogue_phrase_an_evening_alarm_and_a_web_search_are_read_right():
     from eli.execution.router_enhanced import route
     assert (route("start a pomodoro") or {}).get("action") == "POMODORO_START"
@@ -276,7 +265,6 @@ def test_a_catalogue_phrase_an_evening_alarm_and_a_web_search_are_read_right():
     assert not search["args"]["query"].startswith("for "), "the preposition after the stem is not the query"
     asked = route("which of your actions are unreliable?") or {}
     assert asked.get("action") == "EXPLAIN_FAILURE_LOG" and asked["args"]["scope"] == "outcomes"
-    # a complaint about a feature is not a question about the record, though its words are spread over it
     complaint = route("your wake word is not being detected with music playing (i thought you have the skills to "
                       "tell my voice from the music?) Also, i know what 20 minutes is. your audio needs some "
                       "upgrades that actually work...") or {}
@@ -284,8 +272,6 @@ def test_a_catalogue_phrase_an_evening_alarm_and_a_web_search_are_read_right():
     assert (route("which voices do you have?") or {}).get("action") == "LIST_VOICES"
     assert (route("how do your agents work") or {}).get("action") == "EXPLAIN_COGNITION_RUNTIME"
 
-
-# ── self-repair: a proposal is a figure settled by what became of it ─────────────────────────────
 
 def test_a_proposal_is_a_figure_settled_by_its_adoption(db, monkeypatch, tmp_path):
     from eli.memory.memory import Memory
@@ -350,8 +336,6 @@ def test_the_old_copies_and_the_corrections_log_are_gone_from_a_store_once_it_op
     con.close()
 
 
-# ── the executor: a result checked, and a proven alternative tried ────────────────────────────────
-
 def test_a_result_that_claims_a_file_is_checked_before_it_is_recorded(tmp_path):
     from eli.execution import executor_enhanced as ex
     gone = ex._checked_result("CREATE_DOCUMENT", {"path": str(tmp_path / "gone.txt")}, {"ok": True, "response": "Wrote it"}, time.time())
@@ -378,7 +362,6 @@ def test_a_proven_alternative_is_tried_when_an_action_fails_and_the_failure_is_a
     out = ex._action_post_dispatch("OPEN_APP", {"name": "spotify"}, {"ok": False, "error": "not found",
                                                                      "response": "Spotify did not start."})
     assert ran == [("OPEN_URL", {"url": "https://open.spotify.com", "_alternative_of": "OPEN_APP"})]
-    # what the failed run said stays first; then what was tried, and what came of it
     assert out["ok"] and out["instead_of"]["action"] == "OPEN_APP" and out["response"].startswith("Spotify did not start.")
     assert "open url worked instead before, so I tried that" in out["response"]
     assert out["response"].endswith("Opened URL: https://open.spotify.com")
@@ -390,8 +373,6 @@ def test_a_proven_alternative_is_tried_when_an_action_fails_and_the_failure_is_a
 
 
 def test_a_failed_play_after_paused_music_runs_nothing_and_keeps_what_the_player_said(db, monkeypatch):
-    # the real post-dispatch on a real ledger: songs asked of Spotify failed and the music was paused
-    # after each; the next failed song must not pause it again, nor lose what the player said
     from eli.execution import executor_enhanced as ex
     from eli.runtime import action_outcomes as ao
     from eli.runtime import grounded_remediation as gr
@@ -420,8 +401,6 @@ def test_a_failed_play_after_paused_music_runs_nothing_and_keeps_what_the_player
     assert out["ok"] is False and out["response"].startswith(said)
     assert "stop media" not in out["response"] and "error inside ELI" not in out["response"]
 
-
-# ── the user's interest and ELI's curiosity, measured ─────────────────────────────────────────────
 
 def test_the_users_interest_is_the_activation_of_their_own_mentions(monkeypatch):
     import eli.memory.memory as memory_module
@@ -477,14 +456,12 @@ def test_elis_curiosity_is_what_surprised_it_lately_and_what_is_still_open(db, m
     assert curiosity.about("Berlin or Lisbon") == 2.0, "one for each open conflict about it"
 
 
-# ── awareness measured over the sitting ───────────────────────────────────────────────────────────
-
 def test_repair_pressure_and_curiosity_are_measured_over_the_sitting():
     from eli.world.agency.autonomy_engine import EliWorldAutonomyEngine
     from eli.world.core.schemas import EliWorldState, WorldEvent
     engine = EliWorldAutonomyEngine.__new__(EliWorldAutonomyEngine)
     state = EliWorldState()
-    state.awareness.timestamp -= 30 * 24 * 3600.0      # made long ago, as a world on disk is: each event moves it
+    state.awareness.timestamp -= 30 * 24 * 3600.0
     state.awareness.repair_pressure = 0.0
     for kind in ("error_detected", "task_completed", "task_completed", "task_completed"):
         engine._update_awareness_from_event(state, WorldEvent(event_type=kind, source="executor", summary="x", payload={"action": "X"}))
@@ -537,8 +514,6 @@ def test_a_thought_in_the_feed_says_what_it_is_about(db):
     assert fed["subject"] == "OPEN_APP" and fed["ref"] == "action:r1:OPEN_APP", "a body can tie it to what it is about"
 
 
-# ── the next message judged by ELI's own model ─────────────────────────────────────────────────────
-
 def test_the_next_message_is_judged_by_the_local_model_with_the_word_cues_as_evidence():
     """Whether a reply was right was settled by regex alone: 'you misunderstood me' was a correction
     to one list and nothing to another. The local model reads the message against the reply, held
@@ -590,7 +565,6 @@ def test_settling_by_the_models_label_waits_for_the_owner_and_a_change_of_subjec
     assert ep.outcomes(ep.ANSWER, db_path=db) == [] and len(queued) == 1, "the cues saw nothing: nothing yet"
     queued[0]()
     assert [y for _s, y, _f in ep.outcomes(ep.ANSWER, db_path=db)] == [1.0] and helped == [True]
-    # the cues settle a plain correction at once; the model's later, different reading takes its place
     monkeypatch.setattr(cp, "local_judge", lambda: (lambda p, s, g: '{"label": "accepts", "confidence": 0.7}'))
     ep.assess(ep.ANSWER, 0.8, request_id="req-n", db_path=db)
     fake = _engine(_pending_assessment="req-n")

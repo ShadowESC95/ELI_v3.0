@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 def _root() -> Path:
-    # parents[2] resolves to the project root for files at eli/<pkg>/<file>.py
     return Path(__file__).resolve().parents[2]
 
 def write_incident(payload: dict) -> str:

@@ -31,7 +31,6 @@ LM = REPO / "artifacts" / "eval" / "benchmarks" / "lm_eval"
 OUT = REPO / "blueprints"
 ASSETS = OUT / "model_bakeoff_assets"
 
-# display label + known spec (params / active / quant) for the 3 candidates
 SPECS = {
     "Qwen2.5-7B-Instruct-Q4_K_M":   dict(label="Qwen2.5-7B", total="7.6B", active="7.6B (dense)", family="Qwen2.5 (non-thinking)"),
     "Qwen3.6-35B-A3B-UD-Q4_K_M":    dict(label="Qwen3-A3B", total="35B (MoE)", active="~3B/token", family="Qwen3 (thinking)"),
@@ -69,7 +68,7 @@ def load_timing() -> dict:
             except Exception:
                 continue
             if "ifeval" in r.get("tasks", "") and r.get("eval_wall_s"):
-                timing[r["model"]] = r           # last write wins (latest run)
+                timing[r["model"]] = r
     return timing
 
 
@@ -110,7 +109,6 @@ def make_charts(rows: list[dict]) -> None:
     ASSETS.mkdir(parents=True, exist_ok=True)
     labels = [r["label"] for r in rows]
 
-    # 1) quality grouped bars
     fig, ax = plt.subplots(figsize=(7, 4))
     import numpy as np
     metrics = [("GSM8K", [r["gsm8k"] for r in rows]),
@@ -124,14 +122,12 @@ def make_charts(rows: list[dict]) -> None:
     ax.legend(fontsize=8); ax.grid(axis="y", alpha=0.3)
     fig.tight_layout(); fig.savefig(ASSETS / "quality.png", dpi=130); plt.close(fig)
 
-    # 2) speed (sec/example) — lower is better
     fig, ax = plt.subplots(figsize=(6, 4))
     _bar(ax, labels, [r["sec_per_ex"] for r in rows],
          "Speed: seconds per example (lower = better)", "s / example", "{:.0f}")
     ax.set_yscale("log")
     fig.tight_layout(); fig.savefig(ASSETS / "speed.png", dpi=130); plt.close(fig)
 
-    # 3) quality-vs-speed scatter (the decision chart) — only points with both axes
     fig, ax = plt.subplots(figsize=(6.5, 4.5))
     plotted = 0
     for r in rows:
@@ -148,7 +144,6 @@ def make_charts(rows: list[dict]) -> None:
     ax.grid(alpha=0.3)
     fig.tight_layout(); fig.savefig(ASSETS / "quality_vs_speed.png", dpi=130); plt.close(fig)
 
-    # 4) generation length (thinking verbosity proxy)
     fig, ax = plt.subplots(figsize=(6, 4))
     _bar(ax, labels, [r["gen_len"] for r in rows],
          "Avg answer length (chars) — thinking verbosity", "chars", "{:.0f}")
@@ -289,7 +284,6 @@ def _est_tok_s(r) -> float | None:
 
 def _analysis(rows) -> str:
     L = []
-    # 1) decode economics, computed from measured data
     L.append("### 5.1 Decode economics (measured)\n")
     L.append("Single-stream decoding is **memory-bandwidth-bound**: each token reads the "
              "*active* weights from memory, so speed ≈ active-bytes ÷ bandwidth. The 8 GB "
@@ -309,7 +303,6 @@ def _analysis(rows) -> str:
         L.append(f"- **Speed spread:** {slow['label']} is **~{ratio:.0f}× slower per "
                  f"example** than {fast['label']} — the direct consequence of how many "
                  f"bytes each must stream per token across the slowest available bus.")
-    # 2) the A3B vs 32B verdict from measured numbers
     a3b = next((r for r in rows if "A3B" in r["label"]), None)
     d32 = next((r for r in rows if "32B" in r["label"]), None)
     if a3b and d32 and a3b["gsm8k"] is not None and d32["gsm8k"] is not None:
@@ -403,8 +396,6 @@ def _append_qa(A, rows, task: str) -> None:
             txt = _raw_text(s)
             ok = s.get("exact_match")
             if ok is None:
-                # ifeval (and some tasks) carry correctness in per-metric keys, not
-                # a single exact_match; metrics may be a dict OR a list.
                 m = s.get("metrics")
                 if isinstance(m, dict):
                     vals = [float(v) for v in m.values() if isinstance(v, (int, float, bool))]

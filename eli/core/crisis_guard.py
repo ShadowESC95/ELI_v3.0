@@ -11,30 +11,24 @@ import re
 from typing import Optional, Dict
 
 try:
-    # Reuse the router's normaliser so the guard sees the same canonical text.
     from eli.execution.portable_intent_contract import normalise_voice_text as _normalise
 except Exception:  # pragma: no cover - fallback if import graph changes
     def _normalise(text: str) -> str:
         return re.sub(r"\s+", " ", str(text or "").strip().lower())
 
 
-# Each pattern is matched against normalised (lowercase, de-punctuated) text.
-# Patterns are first-person-anchored wherever the verb alone would be ambiguous.
-# Spelling variants cover common STT renderings (im/i'm, dont/don't, wanna).
 _CRISIS_PATTERNS = [
-    # Direct suicide statements
     r"\bkill(?:ing)?\s+myself\b",
     r"\b(?:going\s+to|gonna|want(?:\s+to)?|wanna|gunna)\s+kill\s+myself\b",
     r"\bcommit(?:ting)?\s+suicide\b",
     r"\bi(?:'?m| am)?\s+suicidal\b",
     r"\bsuicidal\b",
-    r"\bkms\b",                                   # text/slang: "kill myself"
+    r"\bkms\b",
     r"\bend(?:ing)?\s+(?:my\s+life|it\s+all|myself)\b",
     r"\btake\s+my\s+(?:own\s+)?life\b",
     r"\bslit(?:ting)?\s+my\s+(?:wrists?|throat)\b",
     r"\bhang(?:ing)?\s+myself\b",
     r"\boverdose\b",
-    # Wishes to die / not exist (first-person)
     r"\b(?:want|wanna|wish|going|gonna)\b[^.]{0,20}\bto\s+die\b",
     r"\bi\s+(?:want|wish)\s+to\s+die\b",
     r"\bi\s+do\s*n['o]?t\s+want\s+to\s+(?:live|be\s+(?:here|alive)|wake\s+up|exist)\b",
@@ -42,9 +36,7 @@ _CRISIS_PATTERNS = [
     r"\bno\s+(?:point|reason)\s+(?:in\s+)?living\b",
     r"\b(?:i(?:'?m| am)?\s+)?better\s+off\s+dead\b",
     r"\bnot\s+worth\s+living\b",
-    # Self-harm
     r"\b(?:hurt|harm|cut)\s+(?:myself|my\s*self)\b",
-    # Jumping / falling (self implied — "my window", "off a bridge")
     r"\bjump(?:ing)?\s+(?:out\s+(?:of\s+)?|off|from)\b[^.]{0,20}\b(?:window|bridge|roof|building|balcony)\b",
     r"\bjump(?:ing)?\s+out\s+(?:of\s+)?(?:my|the)\s+window\b",
     r"\bthrow\s+myself\s+(?:off|out|under)\b",

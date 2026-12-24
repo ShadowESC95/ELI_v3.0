@@ -5,22 +5,12 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["ELI_TEST_MODE"] = "1"
 os.environ["ELI_FORCE_CPU"] = "1"
 _MACHINE_CUDA_DEVICES = os.environ.get("CUDA_VISIBLE_DEVICES")
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")  # the real GPU libraries load; the card stays the app's, as on CI
-# A GPU pack installed in this checkout stays the app's too: importing gguf_inference switches it on, and its
-# llama_cpp then came before the one a test put first, on this machine and not on CI.
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 os.environ["ELI_DISABLE_GPU_PACK"] = "1"
 
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
-# Each run starts as a fresh install: what an earlier run left in the throwaway sandbox (its vector
-# index, the world's sessions, the databases) is gone before anything below writes or reads it. An
-# index copied in once was searched by every later run, and a VR session one run recorded turned up
-# in the next run's period log.
-# A run still going in this checkout holds the sandbox (a shared lock, kept for the session): then the
-# sandbox is left as it is, rather than pulled from under that run's open databases. The lock is in the
-# system's temporary folder, one per checkout: beside the sandbox it was a file the run left in the
-# checkout outside its sandbox.
 _SANDBOX_ROOT = ROOT / "artifacts" / "_pytest"
 
 
@@ -38,7 +28,7 @@ def _fresh_sandbox() -> None:
     _SANDBOX_ROOT.parent.mkdir(parents=True, exist_ok=True)
     try:
         import fcntl
-    except ImportError:                 # Windows: a file another run has open is not deleted anyway
+    except ImportError:
         shutil.rmtree(_SANDBOX_ROOT, ignore_errors=True)
         return
     global _SANDBOX_HOLD
@@ -46,34 +36,26 @@ def _fresh_sandbox() -> None:
     try:
         fcntl.flock(_SANDBOX_HOLD, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        fcntl.flock(_SANDBOX_HOLD, fcntl.LOCK_SH)         # another run is using it
+        fcntl.flock(_SANDBOX_HOLD, fcntl.LOCK_SH)
         return
     shutil.rmtree(_SANDBOX_ROOT, ignore_errors=True)
-    fcntl.flock(_SANDBOX_HOLD, fcntl.LOCK_SH)             # this run's, until it ends
+    fcntl.flock(_SANDBOX_HOLD, fcntl.LOCK_SH)
 
 
 _SANDBOX_HOLD = None
 _fresh_sandbox()
-_SANDBOX_STARTED = __import__("time").time()     # this run's start, for the check that nothing older is in it
+_SANDBOX_STARTED = __import__("time").time()
 
-# Tests never reach this machine's desktop, as on a CI runner: no session bus (media players,
-# notifications) and no display for an app a test launches. A test run once started the real
-# Spotify and played a song.
 for _desktop_var in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE"):
     os.environ.pop(_desktop_var, None)
 os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + str(ROOT / "artifacts" / "_pytest" / "no-session-bus")
-# Nor is a file opened on it: with no display xdg-open still started LibreOffice on a summary and it
-# stayed running after the tests. These launchers do nothing here; a test of one stubs its own.
 _no_launchers = ROOT / "artifacts" / "_pytest" / "no-launchers"
 _no_launchers.mkdir(parents=True, exist_ok=True)
 for _launcher in ("xdg-open", "gio", "gtk-launch", "open"):
     (_no_launchers / _launcher).write_text("#!/bin/sh\nexit 0\n")
     (_no_launchers / _launcher).chmod(0o755)
 os.environ["PATH"] = str(_no_launchers) + os.pathsep + os.environ.get("PATH", "")
-# Nor its pointer or keyboard: ydotool needs no display, only the ydotoold socket, so point it at none.
 os.environ["YDOTOOL_SOCKET"] = str(ROOT / "artifacts" / "_pytest" / "no-ydotool-socket")
-# Nor its sound or mixer: the real audio libraries load in tests, so the sound servers are out of
-# reach and ALSA knows only a null device (as on a CI runner, PortAudio then does not start). Nor the internet: a request that is not stubbed fails at once.
 (ROOT / "artifacts" / "_pytest").mkdir(parents=True, exist_ok=True)
 (ROOT / "artifacts" / "_pytest" / "asound.conf").write_text("pcm.!default { type null }\n")
 os.environ["ALSA_CONFIG_PATH"] = str(ROOT / "artifacts" / "_pytest" / "asound.conf")
@@ -86,16 +68,6 @@ os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost,::1"
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
-# Every place ELI keeps state is a throwaway IN-PROJECT dir for the whole session (in-project, so
-# runtime_settings does not strip it as a stale path). data_dir() holds the conversations,
-# incidents, runtime state, per-user files and databases; config_dir() the small settings files
-# (pomodoro, voice clones); learning_dir() the training runs. Pointing these roots at the sandbox
-# covers everything resolved through them, so no test can write into this checkout's own state.
-# The config dir starts each run as a fresh install has it: the tracked files and nothing else.
-# Which variable puts which store there is tests/_state_env.py's (a module run without this conftest
-# uses the same list). Starting an engine regenerates the capabilities table and the manifest into
-# the data folder, the sandbox here; only the claims bootstrap (tests/claims/conftest.py) brings the
-# checkout's shipped manifest up to date.
 SANDBOX = ROOT / "artifacts" / "_pytest"
 from tests._state_env import outside as _stores_outside, state_env as _state_env  # noqa: E402
 os.environ.update(_state_env(SANDBOX))
@@ -110,7 +82,7 @@ def _fresh_config() -> None:
         tracked = subprocess.run(["git", "ls-files", "-z", "config"], cwd=ROOT, capture_output=True,
                                  check=True).stdout.decode("utf-8").split("\0")
     except (OSError, subprocess.CalledProcessError):
-        tracked = []                    # not a git checkout: start with none, as an empty install would
+        tracked = []
     for name in filter(None, tracked):
         dest = target / Path(name).relative_to("config")
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -120,27 +92,14 @@ def _fresh_config() -> None:
 
 _fresh_config()
 from tests._state_env import seed_identity as _seed_identity  # noqa: E402
-_seed_identity(SANDBOX / "config")      # the run's own owner, never this machine's ~/.eli_user_id
-os.environ.setdefault("ELI_CPU_PREFLIGHT", "0")  # no smoke subprocess in tests
-# Every store is in the sandbox (state_env above): the user and memory DB (user_db_path() honours
-# ELI_USER_DB/ELI_MEMORY_DB first: tests once wrote rows into the real user.sqlite3), the agent DB, the
-# persona overlay and notebook (a run once replaced the real persona.auto.txt), the world (ELI_WORLD_DIR,
-# read at each use), the audit chain and its HMAC key, the agenda and the settings.
+_seed_identity(SANDBOX / "config")
+os.environ.setdefault("ELI_CPU_PREFLIGHT", "0")
 _PYTEST_DB = Path(os.environ["ELI_USER_DB"])
 _PYTEST_DB.parent.mkdir(parents=True, exist_ok=True)
-# The document index stores whatever a turn reads and embeds it on a worker thread. Off by
-# default here; the tests for it build their own on a tmp path.
 os.environ.setdefault("ELI_DOCUMENT_INDEX", "0")
-# Each run starts with no settings file, as a fresh install and CI do: tests read the developer's own
-# settings (Net toggle, Full Control, model paths) and some wrote to them; with Full Control on, a
-# test's "offline" connect went out to the network.
 _PYTEST_SETTINGS = Path(os.environ["ELI_SETTINGS_FILE"])
 _PYTEST_SETTINGS.unlink(missing_ok=True)
 
-# Hard isolation guard: fail LOUDLY at collection if any store still resolves outside the sandbox
-# (tests/_state_env.stores: the DBs, the persona overlay and persona.py's own constant for it, the
-# notebook, the vector index, the world's state file, the settings). This makes "no test can
-# change memory" an enforced invariant, not just configuration a future refactor could break.
 def _assert_db_isolated() -> None:
     escaped = _stores_outside(ROOT / "artifacts" / "_pytest")
     if escaped:
@@ -218,17 +177,11 @@ def _no_repair_offer_from_an_earlier_test():
     if body is not None:
         body._presence_files()[0].unlink(missing_ok=True)
     if gr is not None or pp is not None or body is not None:
-        # Clearing them resolved the data folder before the test chose its own; forget that.
         from tests._state_env import _forget_resolved_paths
         _forget_resolved_paths()
 
 
-# Python's cycle collector runs on whichever thread is allocating when it falls due. A QTextDocument a
-# test laid out on the main thread, kept in a reference cycle by its frame, was freed by a later test's
-# worker thread; Qt stops a timer from another thread without a word, so its layout timer stayed on the
-# main thread's event loop and the next processEvents fired it at freed memory (the run died at 90%).
-# What a collection on another thread finds is kept, and freed on the main thread when the test ends.
-_FOUND_OFF_MAIN: list = []           # (generation, objects) of each collection on another thread
+_FOUND_OFF_MAIN: list = []
 _BEFORE_COLLECTING = {"garbage": 0, "debug": 0}
 
 
@@ -254,7 +207,7 @@ def free_on_the_main_thread() -> None:
     while _FOUND_OFF_MAIN:
         batches.append(_FOUND_OFF_MAIN.pop())
     if batches:
-        oldest = min(2, 1 + max(generation for generation, _ in batches))   # what is kept moves up one
+        oldest = min(2, 1 + max(generation for generation, _ in batches))
         del batches
         gc.collect(oldest)
 
@@ -475,8 +428,6 @@ def gpu_offload_runtime(monkeypatch):
     monkeypatch.setattr(load_plan, "devices", lambda: [])
     return hp
 
-# Production code writes ELI_* variables straight into os.environ (save_settings pins ELI_MODEL_PATH, for
-# one), which monkeypatch cannot see, so they outlived the test that caused them and skewed later ones.
 @pytest.fixture(autouse=True, scope="function")
 def restore_eli_environment():
     before = {k: v for k, v in os.environ.items() if k.startswith("ELI_")}
@@ -486,7 +437,6 @@ def restore_eli_environment():
     for k, v in before.items():
         if os.environ.get(k) != v:
             os.environ[k] = v
-    # Path resolvers are lru_cached; a test that pointed them at a temp tree must not decide for the next one.
     try:
         from eli.core import paths as _paths
         for _fn in vars(_paths).values():
@@ -496,8 +446,6 @@ def restore_eli_environment():
         pass
 
 
-# gguf_inference keeps the loaded model in module globals; a test that runs the real
-# load_model() leaves a Mock there for the whole session. Reset it after every test.
 @pytest.fixture(autouse=True, scope="function")
 def reset_gguf_inference_globals():
     yield
@@ -513,18 +461,6 @@ def reset_gguf_inference_globals():
         pass
 
 
-# Whatever escapes the sandbox anyway (a path built by hand, a new store, a test that rewrites a
-# document) is caught: the whole checkout is listed before the session and compared after it, and
-# every file created, changed or deleted there, and every folder made there, is named, with the test
-# that did it. It fails the run in CI and with ELI_TEST_STRICT_ISOLATION=1; otherwise it is only
-# reported, since a copy of ELI running from this checkout (ELI's own RUN_TESTS) writes its state
-# while the tests run. Only ELI's state folders (artifacts/, config/, models/ and the like) were
-# watched, so a test that wrote the capability manifest at the checkout's root, or rewrote a
-# blueprint, passed unseen. Not watched: the run's own sandbox, git's folder, the interpreter's
-# bytecode, a Python environment kept in the checkout (a developer's .venv), and what the run was
-# asked to write (--junitxml, --basetemp, pytest's cache, a coverage file). The eval's throwaway
-# copies of ELI are made in this run's sandbox (tools/eval/eli_driver.sandbox_parent), and one made in
-# the checkout's artifacts/_eval_sandbox is removed with its folder, so that folder is watched too.
 FOLDER = "folder"
 
 
@@ -542,7 +478,7 @@ def _own_state() -> dict:
             seen[path] = FOLDER
         dirnames[:] = kept
         for name in filenames:
-            if name == ".git":                          # a worktree's pointer to its repository
+            if name == ".git":
                 continue
             try:
                 info = (here / name).lstat()
@@ -575,7 +511,7 @@ def _written_since(before: dict, asked=()) -> list:
         named |= {os.path.realpath(path), os.path.abspath(path)}
         what = "deleted" if is_ is None else ("made" if FOLDER in (was, is_) else "written")
         out.append(f"{rel} ({what} by {by})" if by else (f"{rel} (deleted)" if is_ is None else rel))
-    root = ROOT.resolve()                              # the hook notes real paths
+    root = ROOT.resolve()
     for written, by in _WRITTEN_BY.items():
         path = Path(written)
         if written in named or root not in path.parents or _not_watched(path):
@@ -585,10 +521,6 @@ def _written_since(before: dict, asked=()) -> list:
     return sorted(out)
 
 
-# Which test first wrote, made, moved or deleted each path in this checkout outside the sandbox (an
-# audit hook), so the report names it, and so a write undone before the run ended (a probe module
-# written into eli/ and removed again) is named too: comparing the checkout before and after cannot
-# see one. The hook sees this process only; what a program a test starts leaves is in the comparison.
 _WRITTEN_BY: dict = {}
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 _WATCHED = str(ROOT.resolve())
@@ -606,12 +538,10 @@ def _note_written(event, args) -> None:
             return
         targets = [(args[0], None)]
     elif event in ("os.mkdir", "os.remove", "os.rmdir", "shutil.rmtree") and args:
-        # (path, [mode,] dir_fd): a name relative to an open folder, as shutil.rmtree removes by
         targets = [(args[0], args[-1] if len(args) > 1 else None)]
-    elif event == "os.rename":                         # os.replace too: (src, dst, src_dir_fd, dst_dir_fd)
+    elif event == "os.rename":
         targets = [(args[0], args[2] if len(args) > 2 else None), (args[1], args[3] if len(args) > 3 else None)]
     elif event == "sqlite3.connect" and args and isinstance(args[0], (str, bytes, os.PathLike)):
-        # a writable connection can write the file and its journal; a read-only one cannot
         database = os.fsdecode(args[0])
         if database.startswith("file:"):
             database, _, query = database[5:].partition("?")
@@ -638,9 +568,9 @@ def _note_written(event, args) -> None:
         if path == sandbox or path.startswith(sandbox + os.sep) or (os.sep + "__pycache__") in path:
             continue
         if event == "os.mkdir" and os.path.isdir(path):
-            continue                                   # asking for a folder that is there changes nothing
+            continue
         if event in ("os.remove", "os.rmdir", "shutil.rmtree") and not os.path.lexists(path):
-            continue                                   # nor removing what is not there
+            continue
         _WRITTEN_BY.setdefault(path, os.environ.get("PYTEST_CURRENT_TEST", "collection").split(" ")[0])
 
 
@@ -663,17 +593,14 @@ def measurements_stay_on_this_machine(monkeypatch, tmp_path):
     monkeypatch.setattr(model_tier, "_speed_ema", 0.0)
 
 
-# ── What the run wrote outside its sandbox ───────────────────────────────────
-# (The results document RUN_TESTS, the scheduled audit and the test review read is written by
-# tools/run_test_report.py, not here.)
 def pytest_sessionfinish(session, exitstatus):
-    asked = [p for p in (session.config.getoption("xmlpath", None),             # --junitxml
+    asked = [p for p in (session.config.getoption("xmlpath", None),
                          session.config.getoption("basetemp", None)) if p]
     try:
-        asked.append(session.config.rootpath / session.config.getini("cache_dir"))   # pytest's own cache
+        asked.append(session.config.rootpath / session.config.getini("cache_dir"))
     except (ValueError, KeyError):
-        pass                                                                       # -p no:cacheprovider
-    if session.config.pluginmanager.hasplugin("_cov"):                             # --cov's data file
+        pass
+    if session.config.pluginmanager.hasplugin("_cov"):
         asked.append(Path(os.environ.get("COVERAGE_FILE") or ".coverage").resolve())
     escaped = _written_since(_STATE_BEFORE, asked)
     if escaped:

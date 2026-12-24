@@ -42,12 +42,10 @@ def test_allow_once_does_not_persist_but_holds_for_the_session():
     P.set_prompt_handler(lambda req: P.ALLOW_ONCE)
     assert P.check("p", "network")["allowed"] is True
 
-    # asked again this session: still allowed, without re-prompting
     P.set_prompt_handler(None)
     v = P.check("p", "network")
     assert v["allowed"] is True and v["prompted"] is False
 
-    # a new session forgets it, and with no UI it falls back to denied
     P._STORE = None
     assert P.check("p", "network")["allowed"] is False
 

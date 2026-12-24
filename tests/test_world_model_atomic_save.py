@@ -23,7 +23,7 @@ def _isolate(monkeypatch, tmp_path):
 def test_save_and_load_round_trips(monkeypatch, tmp_path):
     path = _isolate(monkeypatch, tmp_path)
     wm.set_preferred_name("Alex", confidence=0.9)
-    monkeypatch.setattr(wm, "_WORLD", None, raising=False)  # force a real reload
+    monkeypatch.setattr(wm, "_WORLD", None, raising=False)
     loaded = wm.load_world_model(force_reload=True)
     assert loaded.identity.preferred_name == "Alex"
     assert loaded.identity.confidence == 0.9
@@ -63,6 +63,5 @@ def test_a_write_failure_does_not_corrupt_the_existing_file(monkeypatch, tmp_pat
         "a failed write corrupted or replaced the previously-good file"
     )
     assert json.loads(original)["schema_version"] == 1
-    # No scratch file left behind by the failed attempt either.
     leftovers = list(tmp_path.glob(f"{path.stem}.*.tmp"))
     assert leftovers == []

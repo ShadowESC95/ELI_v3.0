@@ -9,8 +9,6 @@ def action(text: str) -> str:
     return (route(text).get("action") or "").upper()
 
 
-# ── Math / factual routing ────────────────────────────────────────────────
-
 @pytest.mark.parametrize("text", [
     "Calculate the square root of 144",
     "What is pi?",
@@ -35,8 +33,6 @@ def test_a_sum_is_worked_out_not_guessed():
     assert route("What is 2 + 2?")["action"] == "CALCULATE"
 
 
-# ── Identity / self-awareness queries ────────────────────────────────────
-
 @pytest.mark.parametrize("text", [
     "Who are you?",
     "What are you?",
@@ -57,8 +53,6 @@ def test_identity_queries(text):
                  "USER_IDENTITY_SUMMARY", "LIST_CAPABILITIES"), f"'{a}' for: {text}"
 
 
-# ── Cognition/pipeline queries ────────────────────────────────────────────
-
 @pytest.mark.parametrize("text", [
     "How does your cognition pipeline work?",
     "What agents are you running?",
@@ -74,8 +68,6 @@ def test_cognition_queries(text):
                  "COGNITIVE_CHAT", "SELF_REPORT",
                  "EXPLAIN_COGNITION_RUNTIME", "LIST_CAPABILITIES"), f"'{a}' for: {text}"
 
-
-# ── Long-form queries ─────────────────────────────────────────────────────
 
 LONG_QUERIES = [
     "I'm building a distributed machine learning system with PyTorch and I need to understand the best practices for gradient synchronization across multiple GPUs. Can you explain the different approaches?",
@@ -93,10 +85,6 @@ def test_long_query_routing(text):
         f"'{a}' for long query"
 
 
-# ── Visual content-questions gather a real glance (not CHAT guessing) ────────
-# Regression: a question about what's ON the screen must route to a real vision
-# pass, never fall through to CHAT where the model fabricates an answer
-# (user-reported: ELI invented a Star Trek season/episode it never looked at).
 @pytest.mark.parametrize("text", [
     "what season, or episode is currently on the screen ?",
     "can you see star trek on the screen?",
@@ -110,8 +98,6 @@ def test_screen_content_questions_route_to_vision(text):
 
 
 def test_screen_content_question_passes_user_question_to_vision():
-    # The user's own question is handed to the VL model with an anti-fabrication
-    # instruction so it answers from pixels (or admits it can't tell).
     r = route("what season or episode is on the screen?")
     assert r.get("action") == "SCREEN_READ_ANALYZE"
     prompt = (r.get("args") or {}).get("prompt", "")
@@ -128,10 +114,6 @@ def test_non_visual_screen_phrases_do_not_route_to_vision(text):
     assert action(text) != "SCREEN_READ_ANALYZE"
 
 
-# ── EXAMINE_CODE vs GUI_RUNTIME_AUDIT disambiguation (regression) ────────────
-# A GUI/runtime audit-with-proof request must NOT be stolen by the EXAMINE_CODE
-# guard (which runs in an earlier stage). Both are part of ELI's self-inspection
-# / self-upgrade surface and must keep their own routes.
 @pytest.mark.parametrize("text", [
     "scan the gui runtime wiring and prove every hook with actual file-read evidence",
     "audit your gui file in full and prove you read it",
@@ -159,8 +141,6 @@ def test_fix_recall_routes_examine_code():
     assert action("how did you fix that file/LOC?") == "EXAMINE_CODE"
     assert action("which line did you change?") == "EXAMINE_CODE"
 
-
-# ── a report on ELI answers a question about ELI ──────────────────────────
 
 @pytest.mark.parametrize("text", ["what is heart failure?", "what are common failures of hard drives"])
 def test_failures_of_other_things_are_not_elis_failure_log(text):
@@ -234,7 +214,6 @@ def test_a_diagnostic_report_needs_the_question_to_be_about_eli(monkeypatch):
     assert action("how many memories do you have") == "MEMORY_STATUS"
     assert action("what is your context window") == "EXPLAIN_COGNITION_RUNTIME"
     assert action("what model is loaded") == "RUNTIME_STATUS"
-    # ELI's own doing, as the reader of the record says, counts too
     monkeypatch.setattr(self_claims, "about_eli", lambda text, **k: True, raising=False)
     assert action("how many memories are there") == "MEMORY_STATUS"
 

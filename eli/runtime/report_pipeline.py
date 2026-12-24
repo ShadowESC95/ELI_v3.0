@@ -21,7 +21,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# ask(prompt, *, system=None, max_tokens=int, temperature=float) -> str
 AskFn = Callable[..., str]
 
 
@@ -75,7 +74,6 @@ def _outline(ask: AskFn, topic: str, doc_type: str, evidence: str, n_sections: i
         t = (m.group(1) if m else line).strip(" #*-•").strip()
         if t and len(t) < 120 and not t.lower().startswith(("here", "outline", "section list")):
             titles.append(t)
-    # de-dupe, cap
     seen, out = set(), []
     for t in titles:
         k = t.lower()
@@ -107,7 +105,7 @@ def _review_revise(ask: AskFn, topic: str, doc_type: str, draft: str, evidence: 
     critique = str(ask(f"EVIDENCE:\n{evidence or '(none)'}\n\nDRAFT:\n{draft}\n\nList the problems.",
                        system=crit_sys, max_tokens=500, temperature=0.3) or "").strip()
     if _degenerate(critique, 20):
-        return draft  # no usable critique → keep draft
+        return draft
     rev_sys = (f"You are ELI revising a {doc_type}. Apply the reviewer's fixes to the draft. "
                f"{_EVIDENCE_RULE} Return the FULL revised document in markdown, nothing else.")
     revised = str(ask(f"EVIDENCE:\n{evidence or '(none)'}\n\nDRAFT:\n{draft}\n\n"
@@ -140,7 +138,6 @@ def generate_document(
                 log.debug("suppressed exception", exc_info=True)
 
     try:
-        # Thin evidence: re-gather with deeper agent tiers before drafting.
         if _evidence_thin(evidence) and deepen_cb is not None:
             _p("evidence thin → re-gathering with deeper agent tiers")
             try:
@@ -168,7 +165,6 @@ def generate_document(
         _p("review + revise pass")
         final = _review_revise(ask, topic, doc_type, draft, evidence)
 
-        # Title heading if absent
         if not final.lstrip().startswith("#"):
             final = f"# {topic.strip().capitalize()}\n\n{final}"
         return {

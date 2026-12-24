@@ -43,7 +43,6 @@ def main():
             trail.append((int(x), int(y)))
             trail[:] = trail[-150:]
         sw, sh = mapper.screen_width, mapper.screen_height
-        # Draw screen-space preview scaled into webcam frame.
         h, w = canvas.shape[:2]
         margin = 18
         box_w, box_h = int(w * 0.42), int(h * 0.42)

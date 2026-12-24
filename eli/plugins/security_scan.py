@@ -47,8 +47,6 @@ def _f(engine: str, severity: str, category: str, title: str, detail: str,
             "title": title, "detail": detail, "line": line}
 
 
-# Engine: static AST
-
 def _engine_static_ast(source: str, manifest: Dict[str, Any]) -> Dict[str, Any]:
     from eli.plugins.manifest import verify_against_source, scan_source
 
@@ -73,8 +71,6 @@ def _engine_static_ast(source: str, manifest: Dict[str, Any]) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# Engine: obfuscation
-
 _DECODERS = ("b64decode", "b32decode", "b16decode", "a85decode", "b85decode",
              "decompress", "unhexlify", "fromhex", "rot13", "decrypt")
 
@@ -95,7 +91,6 @@ def _engine_obfuscation(source: str) -> Dict[str, Any]:
                                    "Encoded payloads are how malicious code hides from "
                                    "source review.", node.lineno))
             if name == "join" and isinstance(node.func, ast.Attribute):
-                # "".join(chr(x) for x in [...]) — classic string reconstruction
                 src_seg = ast.get_source_segment(source, node) or ""
                 if "chr(" in src_seg:
                     findings.append(_f("obfuscation", HIGH, "string_building",
@@ -113,8 +108,6 @@ def _engine_obfuscation(source: str) -> Dict[str, Any]:
                                    "May be an embedded payload.", node.lineno))
     return {"ran": True, "findings": findings}
 
-
-# Engine: IOC patterns
 
 _IOC = [
     (CRITICAL, "reverse_shell", r"socket\s*\.\s*socket[\s\S]{0,200}?(dup2|/bin/(ba)?sh|cmd\.exe)",
@@ -162,8 +155,6 @@ def _engine_ioc(source: str) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# Engine: credential access
-
 _CRED_PATHS = [
     (r"\.ssh/(id_[a-z0-9]+|authorized_keys|known_hosts)", "SSH private keys"),
     (r"\.aws/credentials", "AWS credentials"),
@@ -194,7 +185,7 @@ def _engine_credentials(source: str) -> Dict[str, Any]:
     for pattern, what in _CRED_PATHS:
         for m in re.finditer(pattern, haystack):
             line = haystack[:m.start()].count("\n") + 1
-            if line > len(lines):          # matched in the flattened copy
+            if line > len(lines):
                 line = line - len(lines) - 1
             snippet = (lines[line - 1].strip() if 0 < line <= len(lines) else "")[:120]
             findings.append(_f("credentials", HIGH, "credential_access",
@@ -203,8 +194,6 @@ def _engine_credentials(source: str) -> Dict[str, Any]:
                                f"matched: {snippet!r}", line))
     return {"ran": True, "findings": findings}
 
-
-# Engine: persistence / rootkit indicators
 
 _PERSIST = [
     (CRITICAL, r"LD_PRELOAD", "Sets LD_PRELOAD — injects code into other processes."),
@@ -236,8 +225,6 @@ def _engine_persistence(source: str) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# Engine: anti-analysis
-
 _ANTI = [
     (r"(VMware|VirtualBox|QEMU|Xen|vboxguest|hypervisor)", "Detects virtual machines."),
     (r"(sys\.gettrace|sys\.settrace|__debug__\s*==|IsDebuggerPresent)", "Detects debuggers."),
@@ -256,8 +243,6 @@ def _engine_anti_analysis(source: str) -> Dict[str, Any]:
                                line))
     return {"ran": True, "findings": findings}
 
-
-# Engine: entropy
 
 def _shannon(s: str) -> float:
     if not s:
@@ -286,8 +271,6 @@ def _engine_entropy(source: str) -> Dict[str, Any]:
                                       "than readable source.")]
     return {"ran": True, "findings": findings}
 
-
-# Engine: dependency risk
 
 _POPULAR = {"requests", "numpy", "pandas", "urllib3", "pillow", "cryptography",
             "setuptools", "beautifulsoup4", "flask", "django", "pytest", "scipy",
@@ -334,8 +317,6 @@ def _engine_dependencies(manifest: Dict[str, Any]) -> Dict[str, Any]:
     return {"ran": True, "findings": findings}
 
 
-# Engine: hash blocklist
-
 def blocklist_path() -> Path:
     from eli.core.paths import config_dir
     return Path(config_dir()) / "plugin_blocklist.json"
@@ -359,8 +340,6 @@ def _engine_blocklist(raw: bytes) -> Dict[str, Any]:
                str(blocked[digest] or "Previously reported as malicious."))]}
     return {"ran": True, "findings": []}
 
-
-# Engine: ClamAV
 
 def _engine_clamav(raw: bytes, timeout: float = 60) -> Dict[str, Any]:
     exe = shutil.which("clamdscan") or shutil.which("clamscan")
@@ -396,8 +375,6 @@ def _engine_clamav(raw: bytes, timeout: float = 60) -> Dict[str, Any]:
                 log.debug("[SCAN] could not remove ClamAV temp file", exc_info=True)
 
 
-# Engine: YARA
-
 def yara_rules_path() -> Path:
     from eli.core.paths import config_dir
     return Path(config_dir()) / "plugin_yara_rules.yar"
@@ -421,8 +398,6 @@ def _engine_yara(raw: bytes) -> Dict[str, Any]:
            f"tags: {', '.join(getattr(m, 'tags', []) or []) or 'none'}")
         for m in matches]}
 
-
-# Orchestration
 
 def scan(source: Any, manifest: Optional[Dict[str, Any]] = None, *,
          deep: bool = True, timeout: float = 60) -> Dict[str, Any]:
@@ -454,7 +429,6 @@ def scan(source: Any, manifest: Optional[Dict[str, Any]] = None, *,
     for res in engines.values():
         findings.extend(res.get("findings") or [])
 
-    # Score, capped per category: breadth of evidence outweighs repeats of one pattern.
     by_category: Dict[str, int] = {}
     for f in findings:
         by_category[f["category"]] = max(by_category.get(f["category"], 0),

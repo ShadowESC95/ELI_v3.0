@@ -34,8 +34,6 @@ def test_a_body_gone_quiet_is_remembered_as_having_left(monkeypatch):
     assert kept == ["A body arrived", "A body left"]
 
 
-# ── presence is per session, ends at the last moment seen, and is shared on disk ──
-
 def _clock(monkeypatch, start=1_800_000_000.0):
     now = {"t": start}
     monkeypatch.setattr(embodiment, "_now", lambda: now["t"])
@@ -76,10 +74,10 @@ def test_a_session_ends_at_its_last_scene_when_its_link_closes(monkeypatch):
     now = _clock(monkeypatch)
     embodiment.report({"surface": "eli_vr", "session": "eli-vr-9", "room": "workshop", "room_name": "Workshop"})
     started = now["t"]
-    for _ in range(5):                                # a scene every 25 s, as a body sends them
+    for _ in range(5):
         now["t"] += 25
         embodiment.report({"surface": "eli_vr", "session": "eli-vr-9", "room": "workshop", "room_name": "Workshop"})
-    now["t"] += 3000                                  # the link closes long after the last scene
+    now["t"] += 3000
     embodiment.end("eli_vr", "eli-vr-9", why="its world link closed")
     assert kept[-1][0] == "A body left" and "after 2 minutes with ELI" in kept[-1][1]
     done = [s for s in embodiment.sessions_between(started - 1, started + 1) if s["session"] == "eli-vr-9"]

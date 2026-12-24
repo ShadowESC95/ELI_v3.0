@@ -57,7 +57,6 @@ def _candidates_from_patterns(patterns: Optional[List[Dict[str, Any]]]) -> List[
                 "priority": min(0.95, 0.5 + cnt * 0.03),
                 "cadence_sec": 7200,
                 "tags": [AUTO_TAG, "self_repair"],
-                # What serves it: the coding agent's proposals (plan_goal never reads this goal's words for an action).
                 "route": {"action": "SELF_IMPROVE", "args": {"mode": "propose"}},
             })
     return out
@@ -91,7 +90,6 @@ def _kind_of(goal_id: str) -> str:
     return goal_id[len("auto_"):].rsplit("_", 1)[0] if goal_id.startswith("auto_") else ""
 
 
-# The kinds of signal a goal is made from: each is something observed, and says how often.
 _OBSERVED_KINDS = frozenset(("recurring_error", "improve"))
 
 
@@ -151,7 +149,6 @@ def propose_goals_from_signals(
 
         existing = list(load_goals())
         existing_ids = {g.goal_id for g in existing}
-        # A goal whose signal is still coming holds its kind's place.
         held = {_kind_of(g.goal_id) for g in existing if g.enabled and g.goal_id in live_signal}
         for c in sorted(candidates, key=lambda c: (c["priority"], c["evidence"]), reverse=True):
             gid = _stable_goal_id(c["kind"], c["key"])
@@ -173,7 +170,6 @@ def propose_goals_from_signals(
             upsert_goal(spec)
             created.append(gid)
             log.info("[GOAL_AUTOGENESIS] new goal %s — %s", gid, c["title"])
-            # Record that ELI set itself a goal, so the user can see its agenda.
             if memory is not None:
                 try:
                     memory.add_observation(

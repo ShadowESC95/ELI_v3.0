@@ -18,7 +18,7 @@ import threading
 import time
 
 _lock = threading.Lock()
-_speaking_until = 0.0      # speaking flag auto-expires (a missed clear can't freeze the mouth)
+_speaking_until = 0.0
 _thinking = False
 _amplitude = 0.0
 

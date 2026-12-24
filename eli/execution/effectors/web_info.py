@@ -21,14 +21,12 @@ def _h_morning_report(a, args):
         result = run_reflection(hours=24)
         insights = result.get("insights", [])
         _stamp = _dt.now().strftime("%A %d %B %Y, %H:%M")
-        # Named for the hour it is produced.
         _title = report_label()
         if insights:
             msg = (f"{_title} — {_stamp} (activity over the last 24h):\n"
                    + "\n".join(f"  • {i}" for i in insights))
         else:
             msg = f"{_title} — {_stamp}: no notable activity in the last 24h."
-        # Personalised news (network-gated: empty when offline).
         try:
             from eli.tools.news.news_synthesis import interest_news_block
             _news = interest_news_block()
@@ -56,7 +54,6 @@ def _h_get_weather(a, args):
                     if location:
                         break
 
-        # The day asked about ("tomorrow", "on friday"), so the answer is that day's forecast.
         _day = None
         try:
             from eli.runtime.agenda import parse_when as _when_in
@@ -68,7 +65,6 @@ def _h_get_weather(a, args):
 
         from eli.kernel import request_context as _rc_weather
         if not location:
-            # The place last asked about in this conversation, before asking again.
             location = str(_rc_weather.conversation_value("weather_place") or "")
         if not location:
             _msg = "Where? Give me a town or city."
@@ -76,7 +72,6 @@ def _h_get_weather(a, args):
                     "asks_user": True,
                     "awaiting": {"command": f"{_raw or 'weather'} in {{answer}}", "action": a, "needs": "place"}}
 
-        # Network gate: weather is a live open-meteo call.
         from eli.core.netguard import should_block_network, offline_response, OfflineError
         if should_block_network():
             return offline_response(a, "check the weather")
@@ -97,7 +92,6 @@ def _h_get_weather(a, args):
         return {"ok": False, "action": a, "error": str(_e), "content": str(_e), "response": str(_e)}
 
 
-# Results that present several things stay open for a follow-up ("the second one", "tell me more about ...").
 _NEWS_FOLLOW_UP = {"action": "NEWS_FETCH", "arg": "topic",
                    "args": {"mode": "fetch_and_show", "sources": ["all"]}}
 _WEB_FOLLOW_UP = {"action": "WEB_SEARCH", "arg": "query"}
@@ -121,7 +115,7 @@ def _h_news_fetch(a, args):
     topic   = (args or {}).get('topic', '')
     sources = (args or {}).get('sources', ['all'])
     query   = (args or {}).get('query', '')
-    mode    = (args or {}).get('mode', 'fetch_and_show')  # fetch_and_show | fetch | search | recent | stats
+    mode    = (args or {}).get('mode', 'fetch_and_show')
     try:
         from eli.tools.news.news_fetcher import NewsFetcher
         fetcher = NewsFetcher()
@@ -135,14 +129,12 @@ def _h_news_fetch(a, args):
             for r in articles:
                 fetched_raw = r.get('fetched_at')
                 pub_raw = (r.get('published') or '')[:10]
-                # Fetch time for today's articles, the date otherwise, so old items don't read as current.
                 if fetched_raw:
                     try:
                         fetched_dt = _dt.fromtimestamp(float(fetched_raw))
                         if fetched_dt.date() == _today:
                             date_str = f" (fetched {fetched_dt.strftime('%H:%M')})"
                         else:
-                            # Article is from a prior fetch — show the fetch date
                             date_str = f" (fetched {fetched_dt.strftime('%d %b')})"
                     except Exception:
                         date_str = f" ({pub_raw})" if pub_raw else ""
@@ -165,7 +157,6 @@ def _h_news_fetch(a, args):
                                  results, _NEWS_FOLLOW_UP)
 
         elif mode == 'recent':
-            # Auto-refresh if last fetch was more than 6 hours ago
             import time as _news_time
             st_info = fetcher.stats()
             _last_ts_str = st_info.get('last_fetched') or ''
@@ -198,7 +189,7 @@ def _h_news_fetch(a, args):
                    + "\n".join(f"  {src}: {cnt}" for src, cnt in st['by_source'].items()))
             return {'ok': True, 'action': a, 'content': msg, 'response': msg}
 
-        else:  # fetch_and_show (default) or plain fetch
+        else:
             _src = sources if sources and sources != ['all'] else None
             res = fetcher.fetch(sources=_src, topic=topic)
             errs = res.get('errors', [])
@@ -209,7 +200,6 @@ def _h_news_fetch(a, args):
             if _fetched == 0 and errs:
                 msg = f"News fetch failed. Errors: {'; '.join(errs[:3])[:300]}"
                 return {'ok': False, 'action': a, 'content': msg, 'response': msg}
-            # A bounded synthesised briefing (the raw list if empty); its articles stay open for a follow-up.
             _brief: dict = {}
             try:
                 from eli.tools.news.news_synthesis import build_news_briefing, synthesise_news_briefing
@@ -256,7 +246,6 @@ def _h_web_search(a, args):
             return {"ok": False, "action": a, "error": "No query provided",
                     "content": "Provide a search query.", "response": "Provide a search query."}
 
-        # Network gate: never open a browser or confabulate when offline.
         try:
             from eli.core.config import network_allowed
             _net = network_allowed()
@@ -269,14 +258,12 @@ def _h_web_search(a, args):
             return {"ok": False, "action": a, "query": query, "offline": True,
                     "content": msg, "response": msg}
 
-        # Live DuckDuckGo snippets as grounding, not a browser window.
         results = []
         try:
             from eli.plugins.web.plugin import _web_search_results
             results = _web_search_results(query, max_results=5) or []
         except Exception:
             results = []
-        # Supplement with the local news store if the live fetch was empty.
         if not results:
             try:
                 from eli.tools.news.news_fetcher import search_stored_news
@@ -304,7 +291,6 @@ def _h_web_search(a, args):
                 entry += f"\n   {href}"
             lines.append(entry)
         msg = "\n".join(lines)
-        # Relevance gate: clearly off-topic results are neither grounding nor offered as picks; fails open.
         try:
             from eli.runtime.grounding_escalation import (
                 web_evidence_relevance as _web_rel,

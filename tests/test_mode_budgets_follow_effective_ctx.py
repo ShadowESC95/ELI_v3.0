@@ -23,8 +23,8 @@ from eli.core.startup_hardware_optimizer import (
 )
 
 
-TUNER_CTX = 4096      # what the VRAM budget estimated
-EFFECTIVE_CTX = 10384  # what the loader actually ran
+TUNER_CTX = 4096
+EFFECTIVE_CTX = 10384
 
 
 def test_the_two_contexts_really_do_produce_different_budgets():
@@ -43,8 +43,8 @@ def test_the_two_contexts_really_do_produce_different_budgets():
 def settings_sized_for_the_tuner(monkeypatch):
     """Settings as the startup tuner leaves them: budgets built for 4096."""
     store = {
-        "n_ctx": EFFECTIVE_CTX,           # the user's pinned value, preserved
-        "hw_profile_n_ctx": TUNER_CTX,    # the tuner's fallback
+        "n_ctx": EFFECTIVE_CTX,
+        "hw_profile_n_ctx": TUNER_CTX,
         "max_tokens": max_tokens_from_ctx(TUNER_CTX),
         "mode_presets": mode_presets(TUNER_CTX, max_tokens_from_ctx(TUNER_CTX)),
     }
@@ -57,7 +57,7 @@ def settings_sized_for_the_tuner(monkeypatch):
 
 def test_budgets_are_rebuilt_for_the_context_that_loaded(settings_sized_for_the_tuner):
     store = settings_sized_for_the_tuner
-    assert store["max_tokens"] == 2048          # before: sized for 4096
+    assert store["max_tokens"] == 2048
 
     delta = resize_budgets_to_effective_ctx(EFFECTIVE_CTX)
 

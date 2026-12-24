@@ -33,21 +33,16 @@ import pytest
 from eli.cognition import model_load_diagnostics as mld
 
 
-# ── the phantom sampler error ──────────────────────────────────────────────
 def test_destructor_is_hardened_against_a_failed_init():
     """The exact reported symptom: a failed load raising AttributeError about
     a sampler that was never involved."""
-    # llama_cpp is stubbed in parts of this suite, so assert the behaviour on a
-    # stand-in that reproduces the broken state exactly: a class whose __init__
-    # never assigned `sampler`, whose destructor then reads it.
     class _Broken:
         def close(self):
-            return self.sampler        # what LlamaModel.close() does
+            return self.sampler
     assert not hasattr(_Broken, "sampler")
-    _Broken.sampler = None             # what harden_llama_destructor() applies
+    _Broken.sampler = None
     assert _Broken().close() is None, "the destructor path still raises"
 
-    # And the real hardening must run without error on this machine.
     assert mld.harden_llama_destructor() is True
 
 
@@ -56,7 +51,6 @@ def test_hardening_is_idempotent():
     assert mld.harden_llama_destructor() is True
 
 
-# ── architecture is read from the file, not guessed from the name ──────────
 def test_architecture_read_from_gguf_header(tmp_path):
     """Built by hand so the test does not depend on any model being present."""
     p = tmp_path / "synthetic.gguf"
@@ -64,9 +58,9 @@ def test_architecture_read_from_gguf_header(tmp_path):
     key = b"general.architecture"
     with open(p, "wb") as f:
         f.write(b"GGUF")
-        f.write(struct.pack("<I", 3))          # version
-        f.write(struct.pack("<Q", 0))          # tensor count
-        f.write(struct.pack("<Q", 1))          # kv count
+        f.write(struct.pack("<I", 3))
+        f.write(struct.pack("<Q", 0))
+        f.write(struct.pack("<Q", 1))
         f.write(struct.pack("<Q", len(key))); f.write(key)
         f.write(struct.pack("<I", 8))          # type: string
         f.write(struct.pack("<Q", len(arch))); f.write(arch)
@@ -83,7 +77,6 @@ def test_architecture_never_raises_on_a_missing_file():
     assert mld.gguf_architecture("/nonexistent/eli-test.gguf") is None
 
 
-# ── classification is by what llama.cpp said, not by model name ────────────
 @pytest.mark.parametrize("log_line,expect", [
     ("llama_model_load: error loading model: missing tensor 'blk.64.ssm_conv1d.weight'",
      "another set of tensors"),
@@ -204,9 +197,6 @@ def test_no_message_ever_blames_the_sampler(tmp_path):
         assert "sampler" not in msg.lower(), f"still blames the sampler: {msg}"
 
 
-# ── the log capture itself ─────────────────────────────────────────────────
-
-
 def test_loader_routes_failures_through_the_explainer():
     src = Path("eli/cognition/gguf_inference.py").read_text(encoding="utf-8")
     code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
@@ -215,7 +205,6 @@ def test_loader_routes_failures_through_the_explainer():
     assert "harden_llama_destructor" in code, "the phantom sampler error can return"
 
 
-# ── a hopeless load must not be retried thirteen times ─────────────────────
 @pytest.mark.parametrize("line", [
     "llama_model_load: error loading model: missing tensor 'blk.64.ssm_conv1d.weight'",
     "llama_model_load: error loading model: check_tensor_dims: tensor 'blk.0.ssm_beta.weight' not found",
@@ -327,7 +316,7 @@ def test_the_failed_load_lets_go_of_the_cards_before_it_is_planned_again(monkeyp
                                             "device 0: cudaMalloc failed: out of memory"])
     attempts = []
 
-    class _HalfBuilt:                       # what Llama.__init__ holds when its context cannot be made
+    class _HalfBuilt:
         pass
 
     def _new(plan):
@@ -356,9 +345,6 @@ def test_model_load_error_carries_retryability():
     assert err.retryable is False
 
 
-# ── the ctypes callback must outlive C's use of it ─────────────────────────
-# A segfault cannot be caught in-process (see the native-crash rule): the only
-# honest test is to run the pattern in a subprocess and check the exit code.
 import subprocess
 import sys as _sys
 import textwrap
@@ -384,7 +370,6 @@ def test_callbacks_are_module_level_and_permanent():
     code = "\n".join(l for l in src[start:src.index("def _runtime_note(")].splitlines()
                      if not l.strip().startswith("#"))
     assert "_LOG_NULL_CB" in code, "the restore callback is not the permanent one"
-    # The killer construct must not reappear anywhere in the restore path.
     assert "llama_log_callback(lambda" not in code, \
         "restore builds a throwaway ctypes callback again — this is the segfault"
     assert hasattr(mld, "_LOG_CAPTURE_CB")
@@ -428,7 +413,6 @@ def test_capture_then_inference_does_not_segfault():
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")[-500:]
 
 
-# ── the frozen build's GPU pack can be older than what it bundles ──────────
 def test_minimum_modern_arch_version_is_declared():
     assert mld.MIN_MODERN_ARCH_VERSION >= (0, 3, 30), \
         "below 0.3.30 a hybrid attention+SSM GGUF cannot be read"
@@ -478,7 +462,7 @@ def test_a_gguf_named_file_that_is_no_model_is_one_quiet_line_and_read_once(tmp_
     stub = tmp_path / "stub.gguf"
     stub.write_bytes(b"GGUF")
     cut = tmp_path / "cut-off.gguf"
-    cut.write_bytes(b"GGUF" + b"\x03\x00\x00\x00" + b"\x00" * 16 + b"\x05")   # header, then cut mid-key
+    cut.write_bytes(b"GGUF" + b"\x03\x00\x00\x00" + b"\x00" * 16 + b"\x05")
     opened = []
     real_open = open
     monkeypatch.setattr("builtins.open", lambda f, *a, **k: (opened.append(str(f)), real_open(f, *a, **k))[1])

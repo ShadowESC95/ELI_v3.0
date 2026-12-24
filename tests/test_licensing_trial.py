@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from eli.licensing.activation import _OVERRIDES as _SWITCHES  # the licensing switches: only tests set them
+from eli.licensing.activation import _OVERRIDES as _SWITCHES
 
 from eli.licensing import trial as T
 from eli.licensing.activation import activate_license_key, validate_activation
@@ -109,8 +109,6 @@ def _backdate_trial(days_past: int = 1) -> None:
     T.save_trial_record(rec)
 
 
-# ── Stable machine identity ─────────────────────────────────────────────────
-
 def test_fingerprint_ignores_nic_changes(retail_env, monkeypatch: pytest.MonkeyPatch):
     """The v1 scheme moved with uuid.getnode(); v2 must not."""
     from eli.licensing import machine_id
@@ -175,8 +173,6 @@ def test_legacy_binding_is_migrated_not_rejected(retail_env, signing):
     assert [m.id_hash for m in migrated.machines] == [machine_fingerprint()]
 
 
-# ── Trial grant / uniqueness ────────────────────────────────────────────────
-
 def test_trial_duration_defaults_to_seven_days(retail_env):
     assert T.trial_duration_days() == 7
 
@@ -196,7 +192,6 @@ def test_trial_granted_once_with_unique_identity(retail_env):
     assert T.trial_days_remaining() == 7
     assert validate_activation().active is True
 
-    # Second call must not mint another trial.
     assert T.grant_trial() is None
 
 
@@ -211,14 +206,12 @@ def test_two_machines_get_different_trial_identities_and_one_machine_one_trial(
         monkeypatch.setenv("ELI_LICENSE_DIR", str(lic))
         monkeypatch.setenv("ELI_DATA_DIR", str(data))
         monkeypatch.setenv("ELI_REQUIRE_LICENSE", "1")
-        monkeypatch.setitem(_SWITCHES, "ELI_MACHINE_ID", f"machine-{n}")  # another machine
+        monkeypatch.setitem(_SWITCHES, "ELI_MACHINE_ID", f"machine-{n}")
         _clear_caches()
         state = T.grant_trial()
         assert state is not None
         seen.add((state.license_id, state.customer_ref))
     assert len(seen) == 2
-    # The same machine with its folders pointed somewhere new is not a new install: the trial's
-    # records in their fixed places still say it was used (they used to be reset this way).
     monkeypatch.setenv("ELI_LICENSE_DIR", str(tmp_path / "lic-new"))
     monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "data-new"))
     _clear_caches()
@@ -226,12 +219,10 @@ def test_two_machines_get_different_trial_identities_and_one_machine_one_trial(
     _clear_caches()
 
 
-# ── Anti-reset behaviour ────────────────────────────────────────────────────
-
 def test_deleting_activation_state_does_not_restart_trial(retail_env):
     first = T.grant_trial()
     assert first is not None
-    _backdate_trial(days_past=0)  # normalise, still valid
+    _backdate_trial(days_past=0)
     original = T.load_trial_record()
     assert original is not None
 
@@ -276,7 +267,6 @@ def test_forged_marker_signature_is_rejected(retail_env):
         raw = json.loads(path.read_text(encoding="utf-8"))
         raw["expires_at"] = "2099-01-01T00:00:00+00:00"
         path.write_text(json.dumps(raw), encoding="utf-8")
-    # Every marker now fails its HMAC, so none is trusted: the trial is not live.
     assert T.load_trial_record() is None
     assert validate_activation().active is False
 
@@ -285,15 +275,12 @@ def test_clock_rollback_does_not_reopen_trial(retail_env, monkeypatch: pytest.Mo
     T.grant_trial()
     rec = T.load_trial_record()
     assert rec is not None
-    # Marker start date sits far in the future relative to "now".
     future = datetime.now(timezone.utc) + timedelta(days=400)
     rec.started_at = future.replace(microsecond=0).isoformat()
     rec.expires_at = (future + timedelta(days=7)).replace(microsecond=0).isoformat()
     T.save_trial_record(rec)
     assert T.trial_state() == "expired"
 
-
-# ── Expiry -> revocation -> purchase ───────────────────────────────────────
 
 def test_expired_trial_is_revoked_permanently(retail_env):
     T.grant_trial()
@@ -307,7 +294,6 @@ def test_expired_trial_is_revoked_permanently(retail_env):
     assert T.trial_state() == "revoked"
     assert activation_state_path().is_file() is False
 
-    # Revocation is terminal: no new trial on this machine.
     assert T.grant_trial() is None
     assert T.ensure_trial_activation() is None
     assert validate_activation().active is False
@@ -317,11 +303,9 @@ def test_gate_grants_then_revokes_and_demands_purchase(retail_env):
     from eli.licensing.activation import LicenseRequiredError
     from eli.licensing.launch_gate import ensure_license_or_exit
 
-    # First launch: trial granted, app runs.
     ensure_license_or_exit(allow_gui_prompt=False)
     assert T.trial_state() == "active"
 
-    # Trial runs out: gate revokes it and refuses to launch.
     _backdate_trial()
     with pytest.raises(LicenseRequiredError) as excinfo:
         ensure_license_or_exit(allow_gui_prompt=False)
@@ -342,7 +326,6 @@ def test_revoked_trial_does_not_block_paid_key(retail_env, signing):
 
 def test_paid_key_supersedes_running_trial_without_force(retail_env, signing):
     T.grant_trial()
-    # No force_rebind: buying mid-trial must simply work.
     state = activate_license_key(_paid_key(signing))
     assert state.tier == "personal"
     assert state.source == "offline"
@@ -438,7 +421,7 @@ def test_an_activation_with_no_key_is_not_a_licence(retail_env, monkeypatch):
 def test_entering_the_key_replaces_an_activation_that_has_none(retail_env, signing, monkeypatch):
     monkeypatch.setenv("ELI_KEYS_DIR", str(retail_env["tmp"] / "eli-keys"))
     _keyless_activation()
-    state = activate_license_key(_paid_key(signing))   # no --force
+    state = activate_license_key(_paid_key(signing))
     assert state.license_key and validate_activation().active is True
 
 
@@ -456,15 +439,12 @@ def test_the_environment_sets_neither_the_trial_length_nor_the_machine(retail_en
     assert T.trial_duration_days() == days and machine_fingerprint() == fp
 
 
-# ── Entry-point wiring ─────────────────────────────────────────────────────
-
 def test_license_flags_are_handled_before_any_gate(retail_env, signing, capsys):
     from eli.licensing.flags import handle_license_flags, has_license_flag
 
     assert has_license_flag(["--license-status"]) is True
     assert has_license_flag(["--headless"]) is False
 
-    # Unactivated retail build: status must still be reportable (rc 2, not a gate).
     assert handle_license_flags(["--license-status"]) == 2
     payload = json.loads(capsys.readouterr().out)
     assert payload["required"] is True
@@ -570,7 +550,7 @@ def test_the_frozen_server_is_behind_the_licence_gate(retail_env, trial, expect)
     env = {**os.environ, "ELI_NO_GUI_PROMPT": "1",
            "ELI_KEYS_DIR": str(retail_env["tmp"] / "eli-keys"),
            "XDG_DATA_HOME": str(retail_env["tmp"] / "xdg")}
-    env.pop("ELI_REQUIRE_LICENSE", None)    # frozen alone has to be enough
+    env.pop("ELI_REQUIRE_LICENSE", None)
     if trial == "revoked":
         env["ELI_TRIAL_DISABLED"] = "1"
     entry = Path("packaging/pyinstaller/eli_entry.py").resolve()
@@ -601,7 +581,7 @@ def test_the_web_server_run_on_its_own_is_behind_the_licence_gate(retail_env, mo
     pytest.importorskip("fastapi")
     try:
         import api.server as srv
-    except Exception as e:  # the suite's mocked pydantic cannot build the real server
+    except Exception as e:
         pytest.skip(f"web server not importable here: {e}")
     served = []
     monkeypatch.setenv("ELI_TRIAL_DISABLED", "1")
@@ -622,7 +602,7 @@ def test_the_mcp_script_on_its_own_is_behind_the_licence_gate(retail_env, monkey
     monkeypatch.setenv("XDG_DATA_HOME", str(retail_env["tmp"] / "xdg"))
     if trial == "revoked":
         monkeypatch.setenv("ELI_TRIAL_DISABLED", "1")
-    monkeypatch.setattr(sys, "stdout", sys.stdout)          # main() points stdout at stderr; put back after
+    monkeypatch.setattr(sys, "stdout", sys.stdout)
     monkeypatch.setattr(mcp.os, "dup", lambda fd: (_ for _ in ()).throw(OSError("not in a test")))
     monkeypatch.setattr(mcp, "serve", lambda stdout=None: served.append(1) or 0)
     assert (mcp.main(), len(served)) == expect

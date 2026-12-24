@@ -86,24 +86,20 @@ def build_routing_fault_explanation(user_input: str = "") -> str:
     question = str(user_input or "").strip()
     low = question.lower()
     lines: List[str] = []
-    # Asked how long something took: the turns' times (newest first) and where the model runs.
     about_time = bool(re.search(r"\b(?:took|take|taking|long|slow|minutes?|seconds?|ages|forever|latency)\b", low))
 
-    # Phrases the user quoted are what they're asking about.
     quoted = [q for pair in re.findall(r'"([^"]{2,70})"|\'([^\']{2,70})\'', question)
               for q in pair if q and q.strip()]
 
     probe_lines: List[str] = []
     seen: set = set()
     if quoted:
-        # Explicitly quoted phrases: every one is reported, whatever it routes to.
         for p in quoted:
             key = p.strip().lower()
             if key and key not in seen:
                 seen.add(key)
                 probe_lines.append(_route_probe(p.strip())[0])
     else:
-        # Otherwise recent turns, only those that route to a real action.
         for turn in _recent_user_inputs(limit=10):
             key = turn.strip().lower()
             if key == low or len(turn) > 120 or key in seen:
@@ -119,7 +115,6 @@ def build_routing_fault_explanation(user_input: str = "") -> str:
         lines.append("How those inputs route right now (re-run through the live router):")
         lines.extend(probe_lines)
 
-    # What the recent turns did, from the audit ledger: rule, what ran, whether it went to the web and why.
     recorded: List[str] = []
     try:
         from eli.cognition.self_claims import turn_record_lines
@@ -135,7 +130,6 @@ def build_routing_fault_explanation(user_input: str = "") -> str:
         else:
             lines.append("What the last turns did (from the audit ledger):")
             lines.extend(f"- {r}" for r in recorded)
-        # Asked about time, say where the model runs: that is what decides how long its part takes.
         if about_time:
             try:
                 from eli.runtime.deterministic_grounding_gate import _inference_runtime_lines
@@ -174,7 +168,6 @@ def build_routing_fault_explanation(user_input: str = "") -> str:
         lines.append("Each row is what the pipeline wrote as the turn ran: the rule that routed it, what it "
                      "retrieved, whether it went to the web and why, how often the model ran and for how long. "
                      "Where a row gives no reason, none was recorded, and I won't guess one.")
-        # In the slower modes the model rewords this answer; what it writes is held to these rows.
         try:
             from eli.kernel.request_context import note_turn_fact
             note_turn_fact("_record_lines", list(recorded))

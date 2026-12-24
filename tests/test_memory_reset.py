@@ -21,10 +21,10 @@ def test_clear_db_wipes_rows_keeps_schema(tmp_path):
     c.execute("CREATE TABLE facts(id INTEGER PRIMARY KEY, text TEXT)")
     c.executemany("INSERT INTO facts(text) VALUES(?)", [("a",), ("b",), ("c",)])
     c.commit(); c.close()
-    assert mr.clear_db(p) == 3                       # 3 rows cleared
+    assert mr.clear_db(p) == 3
     c = sqlite3.connect(str(p))
-    assert c.execute("SELECT COUNT(*) FROM facts").fetchone()[0] == 0     # rows gone
-    assert c.execute("SELECT name FROM sqlite_master WHERE name='facts'").fetchone()  # schema kept
+    assert c.execute("SELECT COUNT(*) FROM facts").fetchone()[0] == 0
+    assert c.execute("SELECT name FROM sqlite_master WHERE name='facts'").fetchone()
     c.close()
 
 
@@ -38,8 +38,8 @@ def test_clear_db_keep_tables(tmp_path):
     c.commit(); c.close()
     mr.clear_db(p, keep_tables={"habits"})
     c = sqlite3.connect(str(p))
-    assert c.execute("SELECT COUNT(*) FROM facts").fetchone()[0] == 0     # wiped
-    assert c.execute("SELECT COUNT(*) FROM habits").fetchone()[0] == 1    # kept
+    assert c.execute("SELECT COUNT(*) FROM facts").fetchone()[0] == 0
+    assert c.execute("SELECT COUNT(*) FROM habits").fetchone()[0] == 1
     c.close()
 
 
@@ -73,7 +73,7 @@ def test_scrub_json_names(tmp_path):
     p = tmp_path / "d.json"
     p.write_text(json.dumps({"user_name": "Alex", "nested": {"name": "Bob", "keep": "ok"}}),
                  encoding="utf-8")
-    assert mr.scrub_json_names(p) == 2               # user_name + nested.name
+    assert mr.scrub_json_names(p) == 2
     d = json.loads(p.read_text())
     assert d["user_name"] == "" and d["nested"]["name"] == "" and d["nested"]["keep"] == "ok"
 
@@ -112,10 +112,8 @@ def test_reset_persona_overlay_writes_template(tmp_path, monkeypatch):
 
     monkeypatch.setattr("eli.cognition.persona.write_auto_persona", _write)
     assert mr.reset_persona_overlay(tpl) is True
-    assert "blank overlay" in dest.read_text(encoding="utf-8")        # nothing left to clear
+    assert "blank overlay" in dest.read_text(encoding="utf-8")
 
-
-# ── the backup is whole, and nothing is wiped without it ─────────────────────
 
 def _wal_db_with_an_open_writer(path):
     """A database in WAL mode whose last commit is still in the -wal file, its writer still open,
@@ -152,7 +150,7 @@ def _sandbox(tmp_path, monkeypatch):
     (base / "db").mkdir(parents=True)
     config.mkdir()
     monkeypatch.setattr(mr, "bases", lambda: (base, config))
-    monkeypatch.setenv("ELI_SETTINGS_FILE", str(config / "settings.json"))   # the settings file in force
+    monkeypatch.setenv("ELI_SETTINGS_FILE", str(config / "settings.json"))
     monkeypatch.setattr(mr, "reset_persona_overlay", lambda template=None: True)
     return base, config
 
@@ -168,7 +166,7 @@ def test_a_failed_backup_wipes_nothing(tmp_path, monkeypatch):
     note.parent.mkdir()
     note.write_text("the plant needs water on mondays", encoding="utf-8")
 
-    base.chmod(0o500)                # the backup folder cannot be made: a real failure, not a stub
+    base.chmod(0o500)
     try:
         s = mr.run_reset(rebuild=False)
     finally:
@@ -220,11 +218,11 @@ def test_a_reset_leaves_none_of_the_user_s_words_and_keeps_the_installation(tmp_
         assert (base / rel).read_text(encoding="utf-8") == "machine", rel
     c = sqlite3.connect(str(db))
     try:
-        assert c.execute("SELECT COUNT(*) FROM memories").fetchone()[0] == 0          # schema kept, rows gone
+        assert c.execute("SELECT COUNT(*) FROM memories").fetchone()[0] == 0
     finally:
         c.close()
     assert json.loads((config / "settings.json").read_text())["user_name"] == ""
-    for rel in personal:                                   # moved into the backup, not lost
+    for rel in personal:
         assert marker in (bk / rel).read_text(encoding="utf-8"), rel
     c = sqlite3.connect(str(bk / "db" / "user.sqlite3"))
     try:
@@ -239,8 +237,8 @@ def test_a_reset_that_wiped_nothing_is_shown_as_a_failure(tmp_path, monkeypatch)
     pytest.importorskip("PySide6")
     from eli.gui.main_window._mixins.features import reset_outcome
     base, _config = _sandbox(tmp_path, monkeypatch)
-    _wal_db_with_an_open_writer(base / "db" / "user.sqlite3").close()     # something the backup must copy
-    base.chmod(0o500)                # the backup folder cannot be made: nothing is wiped
+    _wal_db_with_an_open_writer(base / "db" / "user.sqlite3").close()
+    base.chmod(0o500)
     try:
         s = mr.run_reset(rebuild=False)
     finally:
@@ -265,14 +263,14 @@ def test_the_reset_tool_lists_the_other_files_and_says_when_nothing_was_wiped(tm
     """tools/clear_memory.py left out the notes, documents and logs it removes, and after a failed
     backup printed "✓ wiped 0 DB rows" as if it had worked."""
     base, _config = _sandbox(tmp_path, monkeypatch)
-    _wal_db_with_an_open_writer(base / "db" / "user.sqlite3").close()     # something the backup must copy
+    _wal_db_with_an_open_writer(base / "db" / "user.sqlite3").close()
     (base / "notes").mkdir()
     (base / "notes" / "shopping.md").write_text("bread", encoding="utf-8")
     tool = _clear_memory_tool()
     assert tool.main(["--dry-run"]) == 0
     plan = capsys.readouterr().out
     assert "1  other files" in plan
-    base.chmod(0o500)                # the backup folder cannot be made: nothing is wiped
+    base.chmod(0o500)
     try:
         rc = tool.main(["--yes"])
     finally:

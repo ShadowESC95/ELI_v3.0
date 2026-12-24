@@ -45,7 +45,7 @@ def polynomial_features(X: np.ndarray, degree: int = 2) -> np.ndarray:
 
 def ridge_fit(Phi: np.ndarray, Y: np.ndarray, lam: float = 1e-3) -> np.ndarray:
     I = np.eye(Phi.shape[1], dtype=np.float64)
-    I[0, 0] = 0.0  # do not penalize bias
+    I[0, 0] = 0.0
     return np.linalg.solve(Phi.T @ Phi + lam * I, Phi.T @ Y)
 
 
@@ -83,12 +83,10 @@ def fit_calibration(
     if len(X) < 30:
         raise ValueError("Too many noisy samples rejected. Improve lighting, face webcam directly, and retry.")
 
-    # Standardize feature space. This is the key fix for tiny compressed output movement.
     mean = X.mean(axis=0)
     std = X.std(axis=0) + 1e-6
     Xn = (X - mean) / std
 
-    # Targets are normalized to [-1, 1] so the solver learns full screen extent.
     Yn = np.column_stack([
         (target_px[:, 0] / max(screen_width - 1, 1)) * 2.0 - 1.0,
         (target_px[:, 1] / max(screen_height - 1, 1)) * 2.0 - 1.0,
@@ -157,7 +155,6 @@ class GazeMapper:
     def predict(self, features: np.ndarray, gain: float | None = None, clamp: bool = True) -> Tuple[float, float]:
         f = np.asarray(features, dtype=np.float64)
         if f.shape[0] != self.mean.shape[0]:
-            # Permit old fallback vectors by padding/truncating.
             fixed = np.zeros_like(self.mean)
             n = min(len(f), len(fixed))
             fixed[:n] = f[:n]

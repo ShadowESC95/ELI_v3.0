@@ -44,12 +44,9 @@ def _patterns(cur):
         "SELECT pattern_type, pattern_data FROM user_patterns").fetchall()]
 
 
-# ── classification ───────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("line,expected", [
     ("User is called Alex by close colleagues", "identity.name_mention"),
     ("User works as an independent physicist", "identity.work"),
-    # "is called" / "is a" of something else, or of the user, is not their name or job
     ("Their cat is called Biscuit", "identity.fact"),
     ("The user is a keen cyclist", "identity.fact"),
     ("User lives in Dublin", "identity.location"),
@@ -99,8 +96,6 @@ def test_a_summary_line_never_replaces_the_name_or_role_the_user_gave(cur):
     kept = [d for t, d in _patterns(cur) if t not in PE._SINGLE_VALUED_PATTERNS]
     assert any("Biscuit" in d for d in kept) and any("cyclist" in d for d in kept)
 
-
-# ── routing ──────────────────────────────────────────────────────────────────
 
 def test_facts_are_written_as_separate_patterns(cur):
     n = PE._route_facts_to_patterns(cur, """
@@ -163,8 +158,6 @@ def test_fragments_too_short_to_be_facts_are_skipped(cur):
     assert PE._route_facts_to_patterns(cur, "- ok\n- yes\n- 42\n") == 0
 
 
-# ── the section is actually asked for and parsed ─────────────────────────────
-
 def test_the_summary_parser_recognises_the_section():
     summary = (
         "SUMMARY: worked on the electrolyser.\n"
@@ -190,8 +183,6 @@ def test_route_summary_writes_facts_end_to_end(cur):
     assert "project.current" in types, "existing behaviour must be preserved"
     assert {"research.field", "interest.explicit"} <= types, "facts must be routed too"
 
-
-# ── the canned-sentence problem ──────────────────────────────────────────────
 
 def test_the_same_rule_on_different_statements_yields_different_rows():
     """Every preference rule emits a FIXED label. That is why hundreds of turns
@@ -226,8 +217,6 @@ def test_evidence_does_not_start_or_end_mid_word():
     inner = q[len(' Said: "'):-1]
     assert inner in text, "the quote must be a verbatim span of what was said"
 
-
-# ── ELI's readings weighed against what the user said ────────────────────────────────────────────
 
 def _claims_now(cur):
     return sorted((r[0], r[1]) for r in cur.execute(
@@ -287,7 +276,7 @@ def test_readings_resting_on_a_value_the_user_changed_retire_with_it(cur, tmp_pa
     cur.connection.commit()
     _user_says(cur, "We moved, I live in Ashby Green now", when=t0 + 20 * 86400)
     cur.connection.commit()
-    PE.ensure_profile_tables(db)          # every profile write passes here
+    PE.ensure_profile_tables(db)
     assert [d for _t2, d in _patterns(cur)] == ["Keeps bees on the roof."]
     assert cur.execute("SELECT COUNT(*) FROM semantic WHERE fact LIKE '%Fenwick%'").fetchone()[0] == 0
     revision = cur.execute("SELECT old_value, new_value FROM belief_revisions WHERE kind = 'user_pattern'").fetchall()
@@ -347,8 +336,6 @@ def test_a_summary_fact_the_users_own_words_do_not_carry_is_not_kept(cur):
     assert data == ["Keeps bees on the roof.", "Learns to play the cello.", "Owns a dog named Pepper."]
 
 
-# ── one fact kept once, under whatever kind it was filed ─────────────────────────────────────────
-
 def test_a_fact_said_again_under_another_kind_is_the_fact_already_kept(cur):
     """The model filed one fact as research.field in one pass and research.science in the next, and
     each stood as a fact and a claim of its own."""
@@ -357,9 +344,7 @@ def test_a_fact_said_again_under_another_kind_is_the_fact_already_kept(cur):
                                        ts_value=1_200_000.0)
     assert _patterns(cur) == [("research.field", "User studies river sediment.")]
     assert _claims_now(cur) == [("research.field", "User studies river sediment.")]
-    # said on another day, it is said twice
     assert cur.execute("SELECT corroboration FROM user_patterns").fetchone()[0] == 2
-    # one that says more, or denies it, is a fact of its own
     assert PE._insert_user_pattern(cur, "research.science", "User studies river sediment in winter.")
     assert PE._insert_user_pattern(cur, "research.science", "User does not study river sediment.")
     assert len(_patterns(cur)) == 3
@@ -399,7 +384,6 @@ def test_facts_kept_twice_before_are_folded_into_one_at_the_next_start(cur, tmp_
     assert kept["identity.name"] == (3, "user_explicit") and kept["research.science"] == (4, "user_passing")
     assert cur.execute("SELECT COUNT(*) FROM belief_revisions WHERE kind = 'user_pattern'").fetchone()[0] == 2
     assert PE.fold_restated_patterns(cur) == 0
-    # and it runs at every start
     cur.execute("INSERT INTO user_patterns (pattern_type, pattern_data, timestamp, ts, corroboration, provenance) "
                 "VALUES ('interest.topic', 'The user likes maps', 1, 1, 1, 'user_passing')")
     cur.connection.commit()

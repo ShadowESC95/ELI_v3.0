@@ -39,8 +39,6 @@ def test_a_goal_tick_is_handed_to_the_queue_with_the_proposal_as_its_payload(mon
     assert "metadata" not in taken["rest"], "only what the queue takes is passed by name"
 
 
-# ── a goal's proposal asks the user; nobody approves it by itself ────────────
-
 def test_a_goal_tick_waits_for_the_user_and_is_asked_once(tmp_path, monkeypatch):
     """Every goal tick was filed observe-only from an unknown emitter and approved by 'policy:auto'
     whatever the goal was, then drained into observations nobody was asked about."""
@@ -51,7 +49,7 @@ def test_a_goal_tick_waits_for_the_user_and_is_asked_once(tmp_path, monkeypatch)
     (rec,) = proposal_queue.read_records()
     assert rec.approval_state == "pending_confirmation" and rec.approved_by is None, rec
     assert rec.emitter == goal_tick.EMITTER
-    goal_tick.governed_goal_tick(now=20_000.0)                    # due again: still one question
+    goal_tick.governed_goal_tick(now=20_000.0)
     assert len(proposal_queue.read_records()) == 1
     drain_proposals_to_agent_memory(memory=type("M", (), {"add_observation": lambda *a, **k: True})(), archive=True)
     assert [r.proposal_id for r in proposal_queue.read_records()] == [rec.proposal_id], "a question was drained away"
@@ -182,7 +180,7 @@ def test_a_self_repair_is_suggested_until_the_owner_says_always_for_its_fix_then
     from eli.runtime.self_improvement import persist_fix_proposals
     goal_store = queue_and_goals(tmp_path, monkeypatch)
     monkeypatch.setattr(evidence_ledger, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
-    monkeypatch.setenv("ELI_AUTONOMY_TICK", "0")            # the yes is kept; the fix itself is not run here
+    monkeypatch.setenv("ELI_AUTONOMY_TICK", "0")
     epistemics.forget_fits()
 
     def repair(n, error):
@@ -350,7 +348,7 @@ def test_a_scheduler_tick_that_proposes_a_goal_completes(tmp_path, monkeypatch):
     out = autonomy_scheduler.scheduler_tick(now=10_000.0)
     assert out["ok"] and out["goal_tick"]["count"] == 1
     assert json.loads((tmp_path / "autonomy_scheduler.json").read_text())["last_run"] == 10_000.0
-    json.dumps(out["goal_tick"])                                    # plain data all the way down
+    json.dumps(out["goal_tick"])
 
 
 def test_a_tick_that_keeps_failing_says_why_and_asks_for_attention(monkeypatch, caplog):

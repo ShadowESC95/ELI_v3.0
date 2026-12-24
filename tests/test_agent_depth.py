@@ -8,11 +8,10 @@ from eli.cognition.agent_bus import (
 )
 
 
-# ── #2: seed-term extraction + multi-hop deepen ──────────────────────────────
 def test_seed_terms_salient_only():
     t = _memory_seed_terms("User references a custom field-theory framework in research work")
     assert "framework" in t and "research" in t
-    assert "user" not in [x.lower() for x in t]  # stopword dropped
+    assert "user" not in [x.lower() for x in t]
     assert _memory_seed_terms("what do you know") == []
 
 
@@ -23,7 +22,6 @@ def test_the_private_word_lists_are_the_shared_stopwords_and_their_own_words():
     from eli.cognition.scoring import STOPWORDS
     for kept_apart in (agent_bus._MEM_HOP_STOP, agent_bus._FILECODE_STOP, curiosity._STOP):
         assert STOPWORDS <= kept_apart
-    # what each dropped before it was built on the shared list
     seed = ("about would could should there their these those which where what your yours really thing things "
             "stuff something anything everything currently actually prefers prefer wants user uses using works working")
     code = ("file files code which where what your about does the this that function functions memory agent agents "
@@ -34,7 +32,6 @@ def test_the_private_word_lists_are_the_shared_stopwords_and_their_own_words():
     assert set(code.split()) <= agent_bus._FILECODE_STOP
     assert agent_bus._filecode_extract_terms(" ".join(f"'{word}'" for word in code.split())) == set()
     assert set(subject.split()) <= curiosity._STOP and curiosity._words(subject) == []
-    # a word only the shared list had names no topic for any of them either
     assert _memory_seed_terms("whose might under again being") == []
     assert curiosity._words("could more garden") == ["garden"]
     assert agent_bus._filecode_extract_terms("'would' 'reranker'") == {"reranker"}
@@ -48,9 +45,8 @@ class _FakeMem:
         self.calls.append(q)
         if len(self.calls) == 1:
             return [{"id": "1", "text": "User researches quantum gravity simulations"}]
-        # hop-2 (seeded by terms from hop-1) returns NEW connected facts
         return [{"id": "2", "text": "User runs FRB dispersion simulations"},
-                {"id": "1", "text": "User researches quantum gravity simulations"}]  # dup
+                {"id": "1", "text": "User researches quantum gravity simulations"}]
     def search_conversations(self, q, user_id=None, limit=5): return []
     def get_recent_conversation(self, limit=6, user_id=None): return []
     def get_session_summaries(self, user_id=None, limit=3): return []
@@ -60,19 +56,17 @@ def test_memory_agent_multi_hop_deepens_thin_recall():
     fake = _FakeMem()
     with patch("eli.memory.get_memory", return_value=fake):
         r = BusMemoryAgent().run("tell me about my research", {"action": "CHAT"}, "s", "u")
-    # second hop fired (thin first hop) and added the connected fact, de-duped
     assert len(fake.calls) == 2
     ctx = (r.data or {}).get("memory_context", "")
-    assert "FRB dispersion" in ctx          # deepened fact surfaced
-    assert ctx.count("quantum gravity simulations") == 1  # dup not double-counted
+    assert "FRB dispersion" in ctx
+    assert ctx.count("quantum gravity simulations") == 1
 
 
-# ── #3: broadened triggers fire on questions, not on commands ────────────────
 @pytest.mark.parametrize("q,fires", [
     ("are you able to edit files", True),
     ("what do you do", True),
     ("do you support pdfs", True),
-    ("can you pause spotify", False),   # command, not capability question
+    ("can you pause spotify", False),
     ("hello", False),
 ])
 def test_capability_trigger_breadth(q, fires):

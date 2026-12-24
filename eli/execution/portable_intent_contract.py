@@ -16,7 +16,6 @@ def _eli_phase10_blocks_media_intent(text: str) -> bool:
     """
     s = str(text or "").lower().strip()
 
-    # An utterance opening with an app/window verb isn't a play request, whatever academic words follow.
     import re as _re10
     if _re10.match(
         r"^(?:please\s+|pls\s+|kindly\s+)?"
@@ -153,7 +152,6 @@ def _known_media_service(target: str) -> bool:
     return bool(site_named(key))
 
 
-# What kind of thing a play asks for when its words say ("the album X", "songs similar to X"); None otherwise.
 _MEDIA_KIND = re.compile(
     r"^(?:the\s+|an?\s+|some\s+)?(?P<kind>album|track|song|artist|episode|film|movie|genre)\b"
     r"|\b(?P<similar>similar\s+to|(?:songs?|music|tracks?|stuff)\s+like)\b", re.I)
@@ -172,7 +170,6 @@ def media_kind(query: str) -> Optional[str]:
     return _MEDIA_KINDS.get(kind, kind)
 
 
-# A generic browser request is OPEN_BROWSER's, not an app called "browser kite".
 _BROWSER_HEAD_RE = re.compile(r"^(?:(?:a|an|the)\s+)?(?:(?:web|internet)\s+)?browsers?\b", re.I)
 _BROWSER_JOINER_RE = re.compile(r"^(?:on|for|about|to|at|with|and|then|showing)\s+", re.I)
 _BROWSER_VERB_RE = re.compile(r"^(?:search(?:\s+for)?|look\s*up|lookup|find|google|browse)\s+", re.I)
@@ -190,7 +187,6 @@ def _browser_open_target(target: str):
     if not m:
         return None
     rest = s[m.end():].strip(" .,:;-")
-    # The query ends at the first sentence break; a restated instruction after it is not the subject.
     rest = re.split(r"(?<=\w)[.!?](?:\s|$)", rest, maxsplit=1)[0].strip()
     rest = re.sub(r"\s*(?:,|and)?\s*(?:then\s+)?open\s+(?:a|an|the)?\s*"
                   r"(?:web\s+)?browser(?:\s+search)?(?:\s+page)?\s*$",
@@ -231,20 +227,16 @@ def _looks_like_app_target(target: str) -> bool:
     return names_an_app(target)
 
 
-# Common TLDs: STT drops the dot, so "github com" and "github dot com" are web addresses.
 _URL_TLDS = frozenset({
     "com", "org", "net", "io", "gov", "edu", "co", "uk", "ie", "dev",
     "app", "ai", "me", "info", "xyz", "tv", "fm", "cloud", "online", "site",
 })
 
-# Endings that are also ordinary words make an address only with the dot ("nasa site" is not nasa.site).
 _SPOKEN_TLDS = _URL_TLDS - {"site", "app", "tv", "me", "info", "cloud", "online", "dev", "ai", "fm", "co"}
 
-# Named sites users say without a TLD — open in the browser, not as an installed app.
 from eli.execution.app_aliases import WEBSITE_ALIASES
 
 
-# Dotted names that are files, not websites: "open notes.txt" is a file.
 _FILE_EXTENSIONS = frozenset({
     "txt", "md", "pdf", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "csv", "tsv",
     "ppt", "pptx", "odp", "json", "yaml", "yml", "toml", "ini", "cfg", "conf", "log", "xml",
@@ -254,7 +246,6 @@ _FILE_EXTENSIONS = frozenset({
     "m4a", "mp4", "mkv", "avi", "mov", "webm", "zip", "tar", "gz", "xz", "7z", "rar", "deb",
     "rpm", "appimage", "exe", "msi", "dmg", "iso", "desktop", "html", "htm", "css", "ipynb",
 })
-# "open example.pk in web" / "... in the browser": says where to open it, not what it is.
 _IN_WEB_SUFFIX_RE = re.compile(
     r"\s+(?:in|on|with|using)\s+(?:the\s+|a\s+|my\s+)?(?:web(?:\s+browser)?|browser|"
     r"internet|chrome|chromium|firefox|brave)\s*$", re.I)
@@ -264,7 +255,6 @@ _ORDINALS = {"first": 1, "1st": 1, "top": 1, "second": 2, "2nd": 2, "third": 3, 
              "fifth": 5, "5th": 5}
 _A_PAGE = r"(?:web\s?sites?|sites?|web\s?pages?|home\s?pages?|pages?|links?|urls?|address(?:es)?|results?|articles?)"
 _AGAIN = r"(?:\s+(?:again|you (?:just )?(?:found|mentioned|listed|gave me|showed me|linked)|from (?:before|earlier|above)))?"
-# "that website", "the second link"; a bare "it" points at a page only when the command says where to open it.
 _POINTS_AT_A_PAGE_RE = re.compile(
     r"(?:that|this|the|the same|those|these)(?:\s+(?P<which>" + "|".join(_ORDINALS) + r"))?\s+" + _A_PAGE + _AGAIN, re.I)
 _POINTS_BACK_RE = re.compile(r"(?:it|that|this|them|those|these|(?:that|the) (?:same )?one)" + _AGAIN, re.I)
@@ -283,26 +273,20 @@ def _looks_like_url_target(target: str) -> bool:
     if re.match(r"https?://", s):
         return True
     collapsed = re.sub(r"\s+dot\s+", ".", s)
-    # Spoken "<name> com" (dot dropped by STT): two tokens, trailing TLD word.
     toks = collapsed.split()
     if len(toks) == 2 and toks[1] in _SPOKEN_TLDS and re.fullmatch(r"[a-z0-9\-]+", toks[0]):
         return True
-    # A single dotted name with any real TLD: "github.com", "docs.python.org", "example.pk".
     m = re.fullmatch(r"(?:www\.)?[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.([a-z]{2,24})/?(?:[/?#]\S*)?", collapsed)
     if m and m.group(1) not in _FILE_EXTENSIONS:
         return True
-    # Embedded dotted domain from the known list, e.g. "github.com page".
     if re.search(r"\b[a-z0-9\-]+\.(?:%s)\b" % "|".join(_URL_TLDS), collapsed):
         return True
     return False
 
 
-# A web address among other words: "otters on example.net", "github.com page", "example.org and look up tide tables".
 _ADDRESS_AMONG = re.compile(r"(?<![\w@.\-/])(?P<address>https?://\S+|(?:www\.)?[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.(?P<tld>[a-z]{2,24})"
                             r"(?:/\S*)?)(?![\w\-])", re.I)
-# Words beside an address that only say it is a site.
 _ONLY_THE_SITE = re.compile(r"^(?:the|its|their|that)?\s*(?:(?:home\s*)?page|site|web\s*site|homepage)?$", re.I)
-# Words to find on a site, said before it ("otters on example.net") or after it ("example.net for otters").
 _WORDS_ON_IT = re.compile(r"^(?P<words>.+?)\s+(?:on|at|from)(?:\s+the)?$", re.I)
 _WORDS_FOR = re.compile(r"^(?:and\s+)?(?:search\s+|look\s+)?(?:for|about)\s+(?P<words>.+)$", re.I)
 
@@ -328,7 +312,7 @@ def _address_among(target: str):
     from eli.runtime.command_splitter import starts_with_command
     goes_on = re.match(r"^(?:and|then|,)\s*(?:then\s+|also\s+)?(?P<next>\S.*)$", after, re.I)
     if _ONLY_THE_SITE.match(before) and goes_on and starts_with_command(goes_on.group("next")):
-        return at.group("address"), ""          # another instruction follows it: what reads chained instructions has it
+        return at.group("address"), ""
     words = (_WORDS_ON_IT.match(before) if _ONLY_THE_SITE.match(after) else None) or \
             (_WORDS_FOR.match(after) if _ONLY_THE_SITE.match(before) else None)
     return (at.group("address"), words.group("words").strip(" \"'“”")) if words else None
@@ -346,17 +330,15 @@ def web_open_target(target: str):
     if among is not None:
         address, words = among
         return "OPEN_URL", {"url": _build_url(address), **({"query": words} if words else {})}
-    if not _addresses(bare) and _looks_like_url_target(raw):           # said, not written: "github dot com"
+    if not _addresses(bare) and _looks_like_url_target(raw):
         return "OPEN_URL", {"url": _build_url(raw)}
     rest = _IN_WEB_SUFFIX_RE.sub("", _AFTERTHOUGHT_RE.sub("", raw)).strip(" .,")
     rest = _AFTERTHOUGHT_RE.sub("", rest).strip(" .,")
-    # "that website", "the second link": an address named earlier in the conversation.
     points = _POINTS_AT_A_PAGE_RE.fullmatch(rest)
     if points:
         return "OPEN_URL", {"refers_to": rest, "which": _ORDINALS.get((points.group("which") or "").lower(), 1)}
     if _IN_WEB_SUFFIX_RE.search(raw) and _POINTS_BACK_RE.fullmatch(rest):
         return "OPEN_URL", {"refers_to": rest, "which": 1}
-    # A site known by name ("nasa website"); its address is found when the command runs (eli.runtime.site_address).
     site = _NAMED_SITE_RE.fullmatch(rest)
     if site and site.group("name").strip().lower() not in _NOT_A_NAME:
         name = re.sub(r"['’]s$", "", site.group("name").strip())
@@ -463,7 +445,6 @@ def _looks_like_generation_complaint(norm: str) -> bool:
     return norm.startswith(complaint_starts) or any(p in norm for p in complaint_phrases)
 
 
-# What follows "by" that is not an artist: "by the way", "by now", "mean by that", a due time ("by friday").
 _NOT_AN_ARTIST = re.compile(
     r"(?:the\s+(?:way|time|end)|now|then|far|default|chance|accident|mistake|hand)\b.*"
     r"|(?:me|you|him|her|it|us|them|that|this|these|those|myself|yourself|himself|herself|itself"
@@ -471,17 +452,14 @@ _NOT_AN_ARTIST = re.compile(
     r"|(?:today|tonight|tomorrow|noon|midnight|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next\s+\w+"
     r"|this\s+(?:morning|afternoon|evening|week|weekend|month|year)|(?:the\s+)?(?:end|start)\s+of\b.*"
     r"|\d{1,2}(?::\d{2})?\s*(?:am|pm|o'?clock)?)\b.*", re.I)
-# Words a request or statement is made of are not a title; pronouns are allowed (titles are full of them).
 _NOT_A_TITLE_WORD = frozenset((
     "will", "would", "could", "should", "can", "please", "did", "does", "done", "been", "got", "get", "go", "run",
     "come", "take", "give", "send", "also", "then", "just", "not", "never", "no", "yes", "ok", "okay", "now", "is",
     "are", "was", "were", "be", "am"))
-# The question words and verbs of another command: "explain X by Y", "search X by Y", "what is X by Y".
 _NOT_A_TITLE_START = re.compile(
     r"^(?:search|find|look|show|get|tell|what|how|why|when|where|which|who|is|are|was|were|will|can|could|should"
     r"|would|do|does|did|make|create|run|start|stop|open|close|pause|explain|describe|define|read|write|list|audit"
     r"|check|scan|review|analyse|analyze|created?|written?|made|designed?|built|developed?|then|so|but|and)\b", re.I)
-# "by" after a passive or participle names who did it ("was written by tolkien").
 _BY_AN_AGENT = re.compile(r"\b(?:am|is|are|was|were|be|been|being|get|gets|got|gotten|getting)\s+(?:\w+ly\s+)?\w+$", re.I)
 
 def implied_song_by_artist(raw: str, norm: str = "") -> str:
@@ -489,7 +467,6 @@ def implied_song_by_artist(raw: str, norm: str = "") -> str:
     queen"), or "" when it is a sentence with "by" in it. The one test of that shape: a copy of it
     ran on every message after routing, so "my car was hit by a truck" played Spotify."""
     raw = str(raw or "").strip()
-    # Lead words before "play" are not the title (command_splitter.after_lead); before another verb they stay.
     from eli.runtime.command_splitter import after_lead
     told = after_lead(raw)
     if told != raw and re.match(r"play\s", told, re.I):
@@ -502,7 +479,6 @@ def implied_song_by_artist(raw: str, norm: str = "") -> str:
     if ("?" in raw or re.search(r"[.!?]", raw.strip().rstrip(".!? "))
             or set(before.lower().split()) & _NOT_A_TITLE_WORD or _NOT_A_TITLE_START.match(before)
             or _BY_AN_AGENT.search(before) or _NOT_AN_ARTIST.fullmatch(artist)
-            # "so what do you mean by the second one": a clarification, not a title
             or re.search(r"\b(?:what|why|how|who|when|where)\b[^.?!]{0,25}\byou\s+(?:mean|meant|said|say|think|thought)\b",
                          before)):
         return ""
@@ -520,12 +496,10 @@ def try_route(text: str) -> Optional[dict]:
     if re.fullmatch(r"(?:start\s+pomodoro|begin\s+pomodoro|pomodoro\s+start)(?:\s+timer)?", norm):
         return None
 
-    # A line for the shell ("run ls") is the parser's, never an app's name.
     from eli.execution.routing.command_parser import shell_line
     if shell_line(raw):
         return None
 
-    # Voice/STT diagnostics — defer to core_router (STT_DIAGNOSTICS), not OPEN_APP.
     if re.search(
         r"\b(voice|stt|speech|whisper|microphone|mic)\s+diagnostics?\b"
         r"|\bdiagnostics?\s+(voice|stt|speech|whisper|microphone|mic)\b"
@@ -535,13 +509,11 @@ def try_route(text: str) -> Optional[dict]:
     ):
         return None
 
-    # A leading politeness marker is stripped for this match only.
     _norm_cmd = re.sub(r"^(?:please|pls|kindly|(?:could|can|would|will)\s+you(?:\s+please)?)\s+",
                        "", norm, flags=re.I).strip() or norm
     m = re.fullmatch(r"(?:open|opens|launch|start|run)\s+(.+)", _norm_cmd)
     if m:
         target = _clean_target(m.group(1))
-        # Deictic targets ("open it / that / here") are a gaze-cursor double-click, left to the gaze router.
         if target.lower().strip() in {
             "it", "that", "this", "these", "those", "here", "there", "them",
         } or re.fullmatch(r"(?:that|this|the|it)\s+command", target.lower().strip()):
@@ -554,13 +526,10 @@ def try_route(text: str) -> Optional[dict]:
             }
             or re.search(r"\b(folder|directory)$", target.strip(), re.I)
             or target.strip().startswith(("/", "~"))
-            # Any well-known user folder, from the one cross-platform table.
             or _known_user_dir(target)
         ):
-            # File-manager and "<x> folder" requests fall through to fs.open_home (OPEN_FILE_SYSTEM).
             pass
         elif (web := web_open_target(target)) is not None and web[0] == "OPEN_URL" and web[1].get("url"):
-            # "open github com" is a web address: route to the browser; "open github.com page" glued the words into it
             return {
                 "action": "OPEN_URL",
                 "args": dict(web[1]),
@@ -591,7 +560,6 @@ def try_route(text: str) -> Optional[dict]:
                 "meta": {"matched_by": "portable_intent_contract.open_browser"},
             }
         elif _catalogue_literal(norm) is not None:
-            # A phrase the catalogue gives an action of its own is that action, not an app.
             return _catalogue_literal(norm)
         elif _looks_like_app_target(target):
             return {
@@ -613,7 +581,6 @@ def try_route(text: str) -> Optional[dict]:
     if m:
         target = _clean_target(m.group(1))
         if _looks_like_app_target(target):
-            # A site ELI opens in the browser is a tab, not a process (args "site").
             site = site_named(target)
             return {
                 "action": "CLOSE_APP",
@@ -645,7 +612,6 @@ def try_route(text: str) -> Optional[dict]:
                 "meta": {"matched_by": "portable_intent_contract.minimize_app"},
             }
 
-    # Making a named window big ("maximise browser").
     m = (re.fullmatch(r"(?:maximize|maximise|full\s?screen)\s+(.+)", norm)
          or re.fullmatch(r"make\s+(.+?)\s+(?:full\s?screen|maximi[sz]ed|as big as (?:possible|it goes))", norm))
     if m:
@@ -658,13 +624,11 @@ def try_route(text: str) -> Optional[dict]:
                 "meta": {"matched_by": "portable_intent_contract.maximise_app"},
             }
 
-    # The volume is read by its one grammar (routing/command_parser.volume_said).
     from eli.execution.routing.command_parser import volume_said
     volume = volume_said(raw)
     if volume is not None:
         return volume
 
-    # "no, play X on youtube": a correction lead is not part of the request; "in"/"at"/"from" take a known service only.
     from eli.runtime.command_splitter import without_correction_lead
     _play_norm = normalise_voice_text(without_correction_lead(norm))
     _play_raw = without_correction_lead(raw)
@@ -682,7 +646,6 @@ def try_route(text: str) -> Optional[dict]:
         except Exception:
             pass
         target = _normalise_media_service(m.group(2))
-        # "no, play it on youtube": "it" is what was last asked to play, not a title to search for
         from eli.execution.routing.command_parser import what_was_played
         query = what_was_played(query)
     if m and query:
@@ -694,7 +657,6 @@ def try_route(text: str) -> Optional[dict]:
             "meta": {"matched_by": "portable_intent_contract.play_query_on_target"},
         }
 
-    # Desktop control — defer to core router (MOUSE_CONTROL / SCREEN_LOCATE).
     if re.search(
         r"\b(?:move|nudge|shift|scroll|click|tap|press)\b.*\b(?:mouse|cursor|pointer)\b"
         r"|\b(?:mouse|cursor|pointer)\b.*\b(?:move|nudge|shift|click|scroll)\b"
@@ -715,25 +677,20 @@ def try_route(text: str) -> Optional[dict]:
 
     wants_generation = re.search(r"\b(?:generate|write|create|build|make)\b", norm)
     wants_code = re.search(r"\b(?:script|code|program|module|tool|app)\b", norm)
-    # A question is conversation, not a generation command.
     _is_question = "?" in raw
-    # A negation before the generation verb in the same clause ("i did NOT ask you to write a code").
     _negated_generation = bool(wants_generation and re.search(
         r"\b(?:not|don'?t|didn'?t|doesn'?t|won'?t|never|no|stop|without|"
         r"cannot|can'?t|rather\s+than|instead\s+of)\b[^.?!]*?\b"
         r"(?:generate|write|create|build|make)\b", norm))
-    # A generation verb subordinate to another verb is talked about, not commanded ("the ability to write code").
     _subordinate_generation = bool(wants_generation and re.search(
         r"\b(?:ability|able|want|wanted|need|needed|ask|asked|tell|told|"
         r"trying|try|going|supposed|meant|ought|refuse|refused|capable)\b"
         r"[^.?!]*?\bto\s+(?:generate|write|create|build|make)\b", norm))
-    # "make sure/sense/it/..." are idioms: generation needs a real imperative verb.
     _make_idiom_only = bool(
         wants_generation
         and not re.search(r"\b(?:generate|write|create|build)\b", norm)
         and re.search(r"\bmake\s+(?:sure|sense|it|this|that|certain|use|note|do|up|mention)\b", norm)
     )
-    # "code" as a noun for existing code is not a generation target.
     _code_is_reference = bool(
         wants_code
         and re.search(r"\b(?:script|code|program)\b", norm)

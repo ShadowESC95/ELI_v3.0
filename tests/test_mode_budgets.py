@@ -38,13 +38,10 @@ def test_mode_budget_is_tunable():
         assert mode_budget_multiplier("research") == 3.0
     finally:
         C.delete("cog.mode_budget_research")
-    assert mode_budget_multiplier("research") == 2.0  # back to default
+    assert mode_budget_multiplier("research") == 2.0
 
 
 def test_dispatch_threads_multiplier_to_layer():
-    # The default execution path is the DAG orchestrator, which consumes the mode
-    # budget multiplier in _agent_timeout (per-agent). Spy there so the assertion
-    # tracks the live path (the layered fallback threads the same multiplier).
     from eli.cognition import agent_bus as AB
     seen = {}
     orig = AB.AgentBus._agent_timeout
@@ -57,10 +54,9 @@ def test_dispatch_threads_multiplier_to_layer():
     assert seen.get('mult') == 2.5
     with patch.object(AB.AgentBus, '_agent_timeout', spy):
         AB.get_bus().dispatch("tell me about my research in depth", {"action": "CHAT"}, "s", "u", reasoning_mode="quick")
-    assert seen.get('mult') == 1.0  # quick unchanged
+    assert seen.get('mult') == 1.0
 
 
-# ── Stage 2: confidence-driven iterative deepening + mode escalation ─────────
 def test_quick_mode_never_deepens():
     """Quick stays fast — escalate() returns None even on a low-grounding factual turn."""
     from unittest.mock import MagicMock
@@ -82,14 +78,14 @@ def test_deeper_mode_iterates_and_escalates():
     calls = []
     def fake_redispatch(engine, ui, intent, reasoning_mode=None, gather_mult=1.0):
         calls.append(reasoning_mode)
-        return _B(0.6 if len(calls) == 1 else 0.9)  # crosses 0.75 on 2nd pass
+        return _B(0.6 if len(calls) == 1 else 0.9)
     eng = MagicMock(); eng.session_id = "s"; eng.user_id = "u"
     eng._synthesize_answer = lambda *a, **k: "Grounded answer."
     with patch.object(GE, "_redispatch_broad", fake_redispatch):
         r = GE.escalate(eng, "what is my research framework called",
                         {"action": "CHAT"}, _B(0.2), reasoning_mode="research")
     assert r is not None and r.get("ok")
-    assert calls and all(m == "constitutional_ai" for m in calls)  # research → expert budget
+    assert calls and all(m == "constitutional_ai" for m in calls)
 
 
 def test_mode_targets_and_iters_table():
@@ -98,11 +94,10 @@ def test_mode_targets_and_iters_table():
     assert GE._mode_max_iters("expert") == 4
     assert GE._mode_target("quick") == 0.45
     assert GE._mode_target("research") == 0.75
-    assert GE._next_mode("normal") == "self_consistency"  # one tier up
-    assert GE._next_mode("expert") == "constitutional_ai"  # caps at top
+    assert GE._next_mode("normal") == "self_consistency"
+    assert GE._next_mode("expert") == "constitutional_ai"
 
 
-# ── Stage 3a: per-turn gather multiplier scales memory counts ────────────────
 def test_gather_multiplier_scales_memory_counts():
     from unittest.mock import patch
     from eli.cognition.agent_bus import BusMemoryAgent
@@ -117,10 +112,9 @@ def test_gather_multiplier_scales_memory_counts():
         with patch("eli.memory.get_memory", return_value=_FM()):
             r = BusMemoryAgent().run(q, {"action": "CHAT", "_gather_mult": gm}, "s", "u")
         return (r.data or {}).get("memory_context", "").count("fact ")
-    assert _shown(2.0) > _shown(1.0)  # deeper iteration gathers more
+    assert _shown(2.0) > _shown(1.0)
 
 
-# ── Stage 3b: background-deepening gating ────────────────────────────────────
 def test_background_deepen_gating():
     from unittest.mock import MagicMock, patch
     import eli.runtime.background_deepening as BD
@@ -133,11 +127,11 @@ def test_background_deepen_gating():
         BD._INFLIGHT.clear(); BD._DONE.clear()
         assert BD.schedule(eng, "what is my research framework called", {"action": "CHAT"}, _B(0.2), "quick") is True
         BD._INFLIGHT.clear()
-        assert BD.schedule(eng, "what is my research framework called", {"action": "CHAT"}, _B(0.9), "quick") is False  # high grounding
+        assert BD.schedule(eng, "what is my research framework called", {"action": "CHAT"}, _B(0.9), "quick") is False
         BD._INFLIGHT.clear()
-        assert BD.schedule(eng, "haha thanks pal", {"action": "CHAT"}, _B(0.1), "quick") is False  # banter
+        assert BD.schedule(eng, "haha thanks pal", {"action": "CHAT"}, _B(0.1), "quick") is False
         BD._INFLIGHT.clear()
-        assert BD.schedule(eng, "what is my research framework called", {"action": "CHAT"}, _B(0.2), "research") is False  # deeper mode
+        assert BD.schedule(eng, "what is my research framework called", {"action": "CHAT"}, _B(0.2), "research") is False
 
 
 def test_background_deepen_kill_switch(monkeypatch):

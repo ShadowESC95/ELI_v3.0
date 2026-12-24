@@ -24,7 +24,6 @@ def test_converge_adopts_deeper_pass_when_agreement_improves(monkeypatch):
     bus = ab.AgentBus()
     results = _results("the dog chased a red ball in the park",
                        "quantum chromodynamics gluon confinement lattice", 0.02, True)
-    # deeper memory pass now corroborates the system source
     monkeypatch.setattr(bus, "_run_agents",
                         lambda ag, ui, it, sid, uid: [R(agent="memory", ok=True, confidence=0.7,
                             data={"content": "quantum chromodynamics gluon confinement lattice gauge"})])
@@ -36,13 +35,12 @@ def test_converge_adopts_deeper_pass_when_agreement_improves(monkeypatch):
 def test_converge_keeps_first_pass_when_no_improvement(monkeypatch):
     bus = ab.AgentBus()
     results = _results("alpha beta gamma delta", "one two three four", 0.02, True)
-    # deeper pass STILL disagrees → must keep the original (never worsen)
     monkeypatch.setattr(bus, "_run_agents",
                         lambda ag, ui, it, sid, uid: [R(agent="memory", ok=True, confidence=0.7,
                             data={"content": "five six seven eight"})])
     out = bus._maybe_converge(results, _deepen_agents(), "q", {}, "s", "u")
     nc = next(r for r in out if r.agent == "critic")
-    assert nc.data.get("converged_round") is None  # nothing adopted
+    assert nc.data.get("converged_round") is None
 
 
 def test_converge_noop_without_contradiction():

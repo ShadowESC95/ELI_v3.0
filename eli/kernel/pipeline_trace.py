@@ -11,7 +11,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Mirrors eli/kernel/pipeline.py STEPS indices 0..11 → stage numbers 1..12.
 STAGE_NAMES: Dict[int, str] = {
     1: "PERCEIVE_INGEST",
     2: "INPUT_GUARDS",

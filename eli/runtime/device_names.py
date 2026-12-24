@@ -52,7 +52,6 @@ def load_custom_names() -> Dict[str, str]:
             for k, v in raw.items():
                 if str(v).strip():
                     names[str(k)] = str(v).strip()[:64]
-        # Legacy audio aliases keyed by sink id — merge + MAC keys.
         for sid, alias in (settings.get("audio_output_aliases") or {}).items():
             if not str(alias).strip():
                 continue
@@ -78,9 +77,7 @@ def save_custom_name(key: str, name: str) -> Dict[str, Any]:
             names[key] = name[:64]
         else:
             names.pop(key, None)
-        # Only the keys changed here are saved, not the whole load_settings() view.
         delta: Dict[str, Any] = {"device_custom_names": names}
-        # Keep audio_output_aliases in sync for sink:* keys (voice router compat).
         if key.startswith("sink:") or key.startswith("sinkid:"):
             aliases = dict(settings.get("audio_output_aliases") or {})
             if key.startswith("sink:"):
@@ -197,7 +194,6 @@ def list_nameable_devices() -> List[Dict[str, Any]]:
     return rows
 
 
-# A word that names a kind of device, not one device: alone it means the nearest such device.
 GENERIC_DEVICE_WORDS = frozenset({
     "headphones", "headphone", "headset", "earbuds", "earphones", "earphone", "buds", "airpods",
     "speaker", "speakers", "soundbar", "bluetooth", "device", "it", "music",

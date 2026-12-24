@@ -78,6 +78,3 @@ def apply_generation_kwargs(kwargs: Dict[str, Any] | None = None, contract: Resp
 
     return out
 
-
-# Role-prefix and HR-phrase polish lives in eli.cognition.output_governor (govern_output → clean_response_style).
-

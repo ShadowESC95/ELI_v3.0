@@ -62,7 +62,6 @@ def load_plugins() -> Dict[str, Plugin]:
     for finder, name, ispkg in pkgutil.iter_modules(package.__path__, package.__name__ + "."):
         short = name.rsplit(".", 1)[-1]
         if ispkg and short not in ("base", "registry"):
-            # A plugin folder is held to the same gate as the manager's loads (sandbox.may_load).
             try:
                 from pathlib import Path
                 from eli.plugins.sandbox import may_load

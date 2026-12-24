@@ -15,7 +15,6 @@ def _eli_safe_read_file(args=None):
     if not p.exists():
         return {"ok": False, "action": "READ_FILE", "content": f"File not found: {p}"}
     if p.is_dir():
-        # A directory passed to READ_FILE is listed instead.
         try:
             _entries = sorted(
                 (f"{x.name}/" if x.is_dir() else x.name) for x in p.iterdir())
@@ -25,7 +24,6 @@ def _eli_safe_read_file(args=None):
         except Exception as _ld_err:
             return {"ok": False, "action": "READ_FILE",
                     "content": f"Could not read directory {p}: {_ld_err}"}
-    # A document (PDF, Word, ...) is read as text by its reader.
     from eli.execution.effectors._base import _read_document_text
     doc = _read_document_text(p)
     if doc is not None:

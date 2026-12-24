@@ -75,8 +75,6 @@ def test_the_snapshot_is_read_from_where_it_is_written():
     import inspect
     from eli.cognition.gguf_inference import context_window
     src = inspect.getsource(context_window)
-    # Strip comments first. Five times this session a test matched the very
-    # comment describing the bug and passed against code that still had it.
     code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
     assert "artifacts_dir" in code, "the snapshot read still uses the project root"
     assert "project_root" not in code

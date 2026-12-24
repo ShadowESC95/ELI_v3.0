@@ -27,15 +27,13 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root on path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.eval import assertions as A          # noqa: E402
 from tools.eval import eli_driver as D           # noqa: E402
 
 _G, _R, _Y, _B, _X = "\033[32m", "\033[31m", "\033[33m", "\033[34m", "\033[0m"
 
-# The ten faculties of DeepMind's cognitive framework for measuring progress toward AGI (arXiv 2605.28405), and what a
-# case here that names one tests of it. Every case names the one it calls on most.
 FACULTIES = {
     "perception": "what the input holds: the screen, a picture, the machine, and what a request names (a site, an app, a file)",
     "generation": "what ELI makes: documents, code and explanations with substance, not filler",
@@ -156,7 +154,6 @@ def run_board(target: str = "router", *, cases_path=None, coding_cases_path=None
             "model": _loaded_model_name()}
 
 
-# The three things the owner's evaluation is about; every task names the one it measures.
 FOCUSES = {
     "reasoning and verification": "drawing the right conclusion from what it has, and not saying what it cannot show",
     "persistent learning": "keeping what it was told or found and using it later, unasked",
@@ -228,7 +225,6 @@ def main(argv=None) -> int:
         return _learning_main(args)
     if args.target == "task" and args.seeds:
         return _seeds_main(args)
-    # Every board runs in a throwaway copy of ELI's folders, entered before eli is imported (eli_driver).
     if args.target == "task":
         args.seed = args.seed or int(time.time())
         D.enter_fresh_sandbox(args.model)

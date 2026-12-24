@@ -44,9 +44,7 @@ def test_facts_are_populated_from_the_live_system():
     for key in ("version", "install_kind", "databases", "components"):
         assert key in f, f"missing fact: {key}"
     assert f["install_kind"] in {"source", "appimage", "frozen"}
-    # Present-or-absent, but never a fabricated value.
     if "capabilities" in f:
-        # what the code has and what this machine has shown of it, not a bare count
         assert re.match(r"\d+ in the code", f["capabilities"]), f["capabilities"]
 
 

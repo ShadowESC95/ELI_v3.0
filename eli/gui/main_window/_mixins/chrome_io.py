@@ -32,7 +32,6 @@ class ChromeIoMixin:
                     self.proactive_insights_signal.emit(
                         f"<b>[{cat}]</b> {det[:200]}")
                 elif kind == "habit_suggestion":
-                    # ELI offers a detected habit and asks first; the daemon set the pending state, and the router's pending_habit_confirm stage takes the "yes".
                     offer = data.get("suggestion", "")
                     log.debug(f"[PROACTIVE] habit suggestion: {offer}")
                     self.chat_response_signal.emit(f"💡 {offer}")
@@ -46,7 +45,6 @@ class ChromeIoMixin:
                     self.proactive_suggestions_signal.emit(
                         f"<b>[habit {icon}]</b> {name}: {sugg}")
                 elif kind == "emotion_checkin":
-                    # ELI opens the conversation about the user's reading, in CHAT, with the pending proposal already set by the daemon.
                     offer = data.get("suggestion", "")
                     log.debug(f"[PROACTIVE] emotional check-in "
                               f"({data.get('detected','')}×{data.get('run_length',0)})")
@@ -54,7 +52,6 @@ class ChromeIoMixin:
                     self.proactive_suggestions_signal.emit(
                         f"<b>[check-in: {data.get('detected','')}]</b> {offer}")
                 elif kind == "reminder":
-                    # A reminder or calendar event coming due (eli.runtime.agenda): said in the chat as well as the desktop notification.
                     note = data.get("suggestion", "")
                     log.debug(f"[PROACTIVE] {note}")
                     self.chat_response_signal.emit(f"⏰ {note}")
@@ -62,7 +59,6 @@ class ChromeIoMixin:
                 elif kind == "morning_report":
                     report_text = data.get("suggestion", "")
                     log.debug(f"[PROACTIVE] morning report ready")
-                    # Route to summaries tab
                     self.proactive_summary_signal.emit(
                         f"<pre style='white-space:pre-wrap'>{report_text}</pre>")
                 else:
@@ -70,7 +66,6 @@ class ChromeIoMixin:
                     log.debug(f"[PROACTIVE] [{kind}]: {sugg[:120]}")
                     self.proactive_suggestions_signal.emit(
                         f"<b>[{kind}]</b> {sugg[:200]}")
-                # Never touch _proactive_dock widgets from this thread (_update_suggestions_display forwards on the GUI thread).
             except Exception as _sig_err:
                 log.debug(f"[GUI] daemon queue signal failed: {_sig_err}")
 
@@ -80,7 +75,6 @@ class ChromeIoMixin:
 
         context_parts = []
 
-        # 1. Always include identity/preference memories
         try:
             identity_mems = self._central_memory.recall_memory("identity preference name", limit=10)
             if identity_mems:
@@ -94,7 +88,6 @@ class ChromeIoMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # 2. Semantic search for the query
         lowered = query.lower()
         commandish = bool(re.match(r"^(open|access|initiate|fabricate|check|run|execute|type|press|pause|resume|play|next|previous|stop|mute|unmute|read|list|show|write|add)\b", lowered))
         if query and not commandish:
@@ -113,7 +106,6 @@ class ChromeIoMixin:
             except Exception as e:
                 print(f"Memory recall failed: {e}")
 
-        # 3. Pull recent conversation turns from user.sqlite3
         try:
             import sqlite3 as _sq3
             from eli.core.paths import user_db_path as _udp3
@@ -199,7 +191,6 @@ class ChromeIoMixin:
             from eli.core import config as _cfg
             _cfg.set("network_enabled", checked)
             self.net_btn.setText("🌐 Net: ON" if checked else "🌐 Net: OFF")
-            # Record the flip in the tamper-evident audit ledger (enabling at 'warning'); once on, netguard records each outbound connection.
             try:
                 from eli.runtime.evidence_ledger import record_event
                 record_event(
@@ -220,7 +211,6 @@ class ChromeIoMixin:
             st = set_ambient_vision(checked)
             self.ambient_vision_btn.setText("👁 Watch: ON" if checked else "👁 Watch: OFF")
             if checked:
-                # Be honest in the UI if the vision model isn't installed yet.
                 try:
                     from eli.perception import vision as _vision
                     ok, reason = _vision.vision_available()
@@ -237,7 +227,6 @@ class ChromeIoMixin:
     def _on_wake_word_toggled(self, wake_on: bool):
         """Wake word button in the chat toolbar — mirrors the Audio settings checkbox."""
         import os as _os
-        # wake_on=True → wake word required → direct chat disabled
         _os.environ["ELI_STT_ALLOW_DIRECT_CHAT"] = "0" if wake_on else "1"
         self.wake_word_btn.setText("Wake: ON" if wake_on else "Wake: OFF")
         _wake_msg = (
@@ -245,7 +234,6 @@ class ChromeIoMixin:
             else 'OFF — all speech dispatched (≥2 words)'
         )
         log.debug(f"[WAKE] {_wake_msg}")
-        # Keep settings-page checkbox in sync
         if hasattr(self, "allow_direct_chat_checkbox"):
             self.allow_direct_chat_checkbox.blockSignals(True)
             self.allow_direct_chat_checkbox.setChecked(not wake_on)
@@ -320,7 +308,6 @@ class ChromeIoMixin:
             import logging as _logging
             from eli.gui.panels.startup import HardwareTuningLogRelay
             relay = HardwareTuningLogRelay(dock)
-            # The "eli" parent logger, not root (every module writing this is eli.*); the level is not raised, so the tab shows what the terminal shows.
             _logging.getLogger("eli").addHandler(relay)
             self._hardware_log_relay = relay
         except Exception as exc:
@@ -336,7 +323,6 @@ class ChromeIoMixin:
             self._hardware_tuning_dock = dock
             self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
             dock.hide()
-            # Subscribe the dock to the hardware/load lines ELI already writes to the terminal, so the tab and the terminal agree.
             self._install_hardware_log_relay(dock)
             return dock
         except Exception as e:
@@ -415,7 +401,6 @@ class ChromeIoMixin:
                 return
             fmt = self._convert_formats[self.convert_format_combo.currentIndex()][1]
             self.convert_status_label.setText(f"Converting {Path(path).name} → {fmt}…")
-            # The executor directly (this window has no execute_action).
             from eli.execution.executor_enhanced import execute as _execute
             _t0 = time.perf_counter()
             res = _execute("CONVERT_DOCUMENT", {"source": path, "format": fmt})
@@ -426,7 +411,6 @@ class ChromeIoMixin:
             else:
                 _ok, _msg = bool(res), str(res or "")
             self.convert_status_label.setText(_msg or ("Converted." if _ok else "Convert failed."))
-            # A button, not a turn through the engine, so it writes its own audit row.
             try:
                 from eli.runtime import orchestrator_audit_ledger as _oal
                 _ce = getattr(self, "_cognitive_engine", None)
@@ -450,7 +434,6 @@ class ChromeIoMixin:
             _settings = {}
         presets = dict(_settings.get("mode_presets") or {})
         if not presets:
-            # Pre-first-run: derive from the current base tune so the page is never empty; saving persists these.
             try:
                 from eli.core.hardware_profile import _derive_mode_presets
                 presets = _derive_mode_presets(
@@ -519,14 +502,12 @@ class ChromeIoMixin:
         from eli.utils.platform_compat import terminal_argv
 
         if sys.platform.startswith("win"):
-            # Frozen Windows CREATE_NO_WINDOW + bash -lc is a dead end — use PowerShell.
             ps = (
                 f"Write-Host 'Run this as Administrator if it fails:'; "
                 f"{cmd}; Write-Host ''; pause"
             )
             term_cmd = ["powershell", "-NoProfile", "-Command",
                         f"Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile','-Command',{shlex.quote(ps)}"]
-            # Fallback without elevation if UAC is declined / unavailable.
             try:
                 subprocess.Popen(term_cmd)
                 return
@@ -615,7 +596,6 @@ class ChromeIoMixin:
                 continue
             if url:
                 try:
-                    # QLabel rich text cannot load a data: URI <img>: decode the PNG into a QPixmap.
                     pix = QPixmap()
                     if not pix.loadFromData(qr_png_bytes(url), "PNG"):
                         raise RuntimeError("QR decode failed")
@@ -666,10 +646,9 @@ class ChromeIoMixin:
         return host, token
 
     def _eli_server_start(self, lan: bool) -> None:
-        # Prefer sharing the loaded model (in-process uvicorn thread), verified by a port bind; else ELI-Server.exe / ``--server`` (LAN QRs painted as soon as URLs exist).
         import os, threading, sys, time, socket
         if getattr(self, "_srv_thread", None) and self._srv_thread.is_alive():
-            return  # already running
+            return
         if getattr(self, "_srv_proc", None) is not None:
             try:
                 if self._srv_proc.poll() is None:
@@ -677,7 +656,6 @@ class ChromeIoMixin:
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
         from eli.runtime.server_util import effective_api_port
-        # Prefer the spinbox / saved setting over a stale ELI_API_PORT from a prior Start.
         os.environ.pop("ELI_API_PORT", None)
         try:
             port = int(self._srv_port_spin.value())
@@ -692,7 +670,6 @@ class ChromeIoMixin:
                         self._eli_server_refresh_firewall_hint()
                     return
             elif probe.get("in_use"):
-                # another program (ELI v2 among them) holds this port: serve on the next free one
                 from eli.runtime.server_util import free_port_after
                 moved = free_port_after(port)
                 if moved:
@@ -726,7 +703,6 @@ class ChromeIoMixin:
         self._srv_err = ""
         https_url = ""
         if lan:
-            # Paint QRs immediately so a slow/failed bind still shows the pair URL.
             try:
                 self._srv_url.setText(url)
                 self._eli_server_refresh_qr(http_url=http_qr, https_url="")
@@ -735,7 +711,6 @@ class ChromeIoMixin:
                 log.debug("suppressed exception", exc_info=True)
 
         frozen = bool(getattr(sys, "frozen", False))
-        # Frozen Windows: in-process uvicorn fails on the worker thread; the console ELI-Server.exe sibling instead.
         if frozen and sys.platform == "win32":
             if self._eli_server_start_subprocess(
                 lan=lan, port=port, host=host, token=token, url=url, http_qr=http_qr,
@@ -750,7 +725,6 @@ class ChromeIoMixin:
             return
 
         try:
-            # uvicorn needs websockets>=14 — self-heal an old/unpinned one live.
             try:
                 from websockets.server import ServerProtocol  # noqa: F401
             except ImportError:
@@ -764,7 +738,6 @@ class ChromeIoMixin:
                                     capture_output=True, text=True)
                     _upgraded = True
                 except subprocess.CalledProcessError as _ws_fix_err:
-                    # PEP 668 (bare system python, not our venv) blocks plain pip — retry once.
                     _stderr = (_ws_fix_err.stderr or "")
                     if "externally-managed-environment" in _stderr:
                         try:
@@ -801,7 +774,6 @@ class ChromeIoMixin:
                     raise _imp_err from None
                 import uvicorn
                 from api.server import app as _app
-            # Signal handlers are skipped off the main thread; loop="asyncio" avoids Windows Proactor edge cases.
             self._srv_uv = uvicorn.Server(uvicorn.Config(
                 _app, host=host, port=port, log_level="warning", loop="asyncio",
             ))
@@ -814,9 +786,8 @@ class ChromeIoMixin:
 
             self._srv_thread = threading.Thread(target=_run, daemon=True)
             self._srv_thread.start()
-            # Confirm the port actually accepted a connection — thread start ≠ listening.
             bound = False
-            for _ in range(20):  # ~2s
+            for _ in range(20):
                 if getattr(self, "_srv_err", ""):
                     break
                 th = getattr(self, "_srv_thread", None)
@@ -923,7 +894,6 @@ class ChromeIoMixin:
         args: list[str]
         use_console_sibling = False
         if getattr(sys, "frozen", False):
-            # Prefer the console sibling so bind errors are visible / loggable.
             from eli.runtime.server_util import server_executable
             sibling = server_executable(exe)
             if sibling is not None and sibling != exe:
@@ -944,7 +914,7 @@ class ChromeIoMixin:
         env["ELI_API_PORT"] = str(port)
         if token:
             env["ELI_API_TOKEN"] = token
-        env.pop("ELI_API_ALLOW_TOKENLESS", None)      # a token either way (_eli_server_auth)
+        env.pop("ELI_API_ALLOW_TOKENLESS", None)
         if lan:
             env.setdefault("ELI_API_HTTPS_PORT", "8443")
         log_dir = None
@@ -971,7 +941,6 @@ class ChromeIoMixin:
         else:
             popen_kw["stdout"] = subprocess.DEVNULL
             popen_kw["stderr"] = subprocess.DEVNULL
-        # Hide a second console flash when we are NOT using the console sibling.
         if sys.platform == "win32" and not use_console_sibling:
             try:
                 popen_kw["creationflags"] = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
@@ -988,7 +957,6 @@ class ChromeIoMixin:
                     except Exception:
                         log.debug("suppressed exception", exc_info=True)
             return False
-        # Keep file handles alive for the child lifetime.
         self._srv_proc_log_fhs = (out_fh, err_fh)
         self._srv_thread = None
         self._srv_uv = None
@@ -1083,7 +1051,7 @@ class ChromeIoMixin:
         import os
         try:
             from api.api_token import rotate_token
-            token = rotate_token()  # persists to disk + exports ELI_API_TOKEN
+            token = rotate_token()
         except Exception as e:
             self._eli_server_update_ui("error", f"token rotate failed: {e}")
             return
@@ -1149,7 +1117,7 @@ class ChromeIoMixin:
         th = getattr(self, "_srv_thread", None)
         if th is None:
             return
-        if not th.is_alive():  # thread exited (error / stopped)
+        if not th.is_alive():
             self._srv_thread = None
             err = getattr(self, "_srv_err", "")
             if err and ("98" in err or "already in use" in err.lower()):
@@ -1239,7 +1207,6 @@ class ChromeIoMixin:
 
     def maybe_run_first_time_setup(self):
         try:
-            # Skip auto-load if the launcher already wired a model
             if getattr(self, 'active_backend', None) and getattr(self.active_backend, 'is_loaded', False):
                 return
             if getattr(self, "_startup_model_prompt_done", False):
@@ -1251,7 +1218,6 @@ class ChromeIoMixin:
 
             if self._show_startup_model_picker:
                 self._run_startup_model_picker()
-                # Model loading is selection-driven from the picker: never fall through to auto-load.
                 return
 
             if self.auto_load_checkbox.isChecked():
@@ -1263,7 +1229,6 @@ class ChromeIoMixin:
         backend = self.get_active_backend()
         if backend and getattr(backend, 'is_loaded', False):
             return backend
-        # While the model loads a message waits for it (ConversationMixin._take_message).
         if notify:
             try:
                 _eli_color = getattr(self, '_eli_text_color', '#22d3ee')
@@ -1294,10 +1259,8 @@ class ChromeIoMixin:
             if kind == "Image":
                 extras.append(f"[Attached image: {p.name} — path: {path}]")
             else:
-                # A dropped file becomes its PATH ONLY, never its inlined content: every file action reads the path itself.
                 extras.append(f"[File: {path}]")
 
-        # Strip the tags from the visible message
         clean = tag_pattern.sub("", raw_text).strip()
         if extras:
             clean = clean + "\n\n" + "\n\n".join(extras)
@@ -1366,7 +1329,6 @@ class ChromeIoMixin:
         )
         self.suggestions_display.append(entry)
 
-        # Update tab label and status bar
         try:
             for _i in range(self.tabs.count()):
                 if "Proactive" in self.tabs.tabText(_i):
@@ -1376,10 +1338,8 @@ class ChromeIoMixin:
             log.debug("suppressed exception", exc_info=True)
         self._update_proactive_status_label()
 
-        # Forward to ProactiveDock (hidden by default — don't auto-show or auto-speak)
         if self._proactive_dock is not None:
             self._proactive_dock.post_message(f"[{stamp}] #{event_no}: {plain}")
-            # TTS only if user explicitly opened dock AND toggled TTS on
             if self._proactive_dock.isVisible() and self._proactive_dock.tts_toggle.isChecked():
                 try:
                     from eli.perception.tts_router import maybe_speak
@@ -1449,7 +1409,6 @@ class ChromeIoMixin:
             try:
                 g = self._build_proactive_ground_truth()
 
-                # Build rich context from actual data
                 parts = []
 
                 conv_lines = [
@@ -1537,19 +1496,16 @@ class ChromeIoMixin:
             try:
                 g = self._build_proactive_ground_truth()
 
-                # Full conversation transcript
                 conv_text = "\n".join(
                     f"{'User' if m['role']=='user' else 'ELI'}: {m['content'][:300]}"
                     for m in self.conversation_history
                 )
 
-                # Semantic memories triggered by this session
                 mem_block = ""
                 if g["memories"]:
                     mem_block = "\n\nRelated stored memories:\n" + "\n".join(
                         f"• {m.get('text','')[:180]}" for m in g["memories"][:5])
 
-                # Agent insights
                 bus_block = f"\n\nAgent context:\n{g['bus_context'][:600]}" if g["bus_context"] else ""
 
                 system = (
@@ -1596,7 +1552,6 @@ class ChromeIoMixin:
 
                 parts = []
 
-                # Memory system state
                 mem_block = (
                     f"MEMORY SYSTEM STATE:\n"
                     f"• Total memories: {stats.get('total',0)}\n"
@@ -1736,8 +1691,6 @@ class ChromeIoMixin:
             "GENERATE_CODE", "WRITE_CODE", "FIX_FILE",
         }
 
-        # A generated script opens in the Labs IDE, ELI's code editor, else as text. It went to a main IDE
-        # whose tab was never built, and every one failed to open ("no attribute 'code_editor'").
         if is_script_action:
             if self._load_path_into_labs_sim_ide(path):
                 return
@@ -1767,7 +1720,6 @@ class ChromeIoMixin:
     def open_text_file(self, path: Path):
         if self._load_into_labs_file_chat(path):
             return
-        # Fallback: floating read-only viewer
         try:
             content = path.read_text(encoding='utf-8', errors='replace')
             dlg = QDialog(self)
@@ -1808,7 +1760,6 @@ class ChromeIoMixin:
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to open PDF: {str(e)}")
             return
-        # Write extracted text to a temp .txt and load into Labs File Chat
         try:
             import tempfile
             with tempfile.NamedTemporaryFile(
@@ -1821,7 +1772,6 @@ class ChromeIoMixin:
                 return
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # Fallback: floating viewer
         dlg = QDialog(self)
         dlg.setWindowTitle(str(path.name))
         dlg.resize(800, 600)
@@ -1847,8 +1797,6 @@ class ChromeIoMixin:
         path_obj = Path(self.file_model.filePath(index))
         if not path_obj.is_file():
             return
-        # Each opener brings its own tab forward. A fixed tab number took the file to whatever tab sat there, and
-        # a .py went to an IDE editor that was never built ("no attribute 'code_editor'").
         if path_obj.suffix == '.py':
             if not self._load_path_into_labs_sim_ide(path_obj):
                 self.open_text_file(path_obj)
@@ -1888,7 +1836,6 @@ class ChromeIoMixin:
             self._note_waiting()
             return
         if message == 'Generating':
-            # Send stays Send (a message meanwhile runs at once or waits its turn); Stop is its own
             self.send_btn.setEnabled(True)
             if getattr(self, "stop_btn", None) is not None:
                 self.stop_btn.show()
@@ -1898,7 +1845,7 @@ class ChromeIoMixin:
                 self.stop_btn.hide()
             self._on_turn_ended()
             return
-        if message == 'Take next message':     # the model has finished loading (or failed to)
+        if message == 'Take next message':
             self._drain_waiting()
             return
         if message == 'Send disabled':

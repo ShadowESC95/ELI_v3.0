@@ -11,30 +11,24 @@ from __future__ import annotations
 import re
 from typing import Optional, Tuple
 
-# Turn-boundary / role tokens stripped from user-visible output (keep in sync with the stop lists below).
 SPECIAL_OUTPUT_TOKENS: Tuple[str, ...] = (
-    # ChatML / Qwen / DeepSeek / OpenHermes
     "<|im_start|>",
     "<|im_end|>",
     "<|im_sep|>",
-    # Llama-3
     "<|begin_of_text|>",
     "<|start_header_id|>",
     "<|end_header_id|>",
     "<|eot_id|>",
     "<|end_of_text|>",
-    # Phi / Zephyr / some TinyLlama builds
     "<|end|>",
     "<|assistant|>",
     "<|user|>",
     "<|system|>",
-    # Gemma
     "<start_of_turn>",
     "</start_of_turn>",
     "<end_of_turn>",
     "<|end_of_turn|>",
     "<end_of_turn>",
-    # Gemma 4 / multimodal: EOI and image placeholders leak as plain text with a text-only template.
     "<image|>",
     "<|image|>",
     "<|image|",
@@ -45,24 +39,20 @@ SPECIAL_OUTPUT_TOKENS: Tuple[str, ...] = (
     "<media|>",
     "<|audio|>",
     "<audio|>",
-    # Thinking / channel markers some Gemma builds emit mid-stream
     "</think>",
     "<think>",
-    # GLM / ChatGLM
     "[gMASK]",
     "<sop>",
     "<|observation|>",
     "<|endoftext|>",
     "<tool_response>",
     "</tool_response>",
-    # Mistral / Llama-2
     "[INST]",
     "[/INST]",
     "<<SYS>>",
     "<</SYS>>",
     "<s>",
     "</s>",
-    # Generic / legacy
     "<|endoftext|>",
     "<|end_of_text|>",
     "<|end_of_turn|>",
@@ -72,20 +62,17 @@ SPECIAL_OUTPUT_TOKENS: Tuple[str, ...] = (
     "<|eos|>",
 )
 
-# Regex fallbacks for partially leaked or alternate spellings.
 _SPECIAL_OUTPUT_RES: Tuple[re.Pattern[str], ...] = (
     re.compile(r"<\|end_of_turn\|>", re.I),
     re.compile(r"</?start_of_turn>", re.I),
     re.compile(r"</?end_of_turn>", re.I),
     re.compile(r"<\|im_(?:start|end)\|>", re.I),
     re.compile(r"<\|(?:redacted_)?(?:start|end)_header_id\|>", re.I),
-    # Multimodal EOI / image placeholders (Gemma 4 and siblings)
     re.compile(r"</?(?:image|media|audio)\|?>", re.I),
     re.compile(r"<\|(?:image|media|audio|eoi)\|?>", re.I),
     re.compile(r"</?think>", re.I),
 )
 
-# Hard cut markers: anything at or after these is discarded (multimodal models flood `<image|>` once off the text channel).
 _HARD_CUT_MARKERS: Tuple[str, ...] = (
     "<image|>",
     "<|image|>",
@@ -100,7 +87,6 @@ _HARD_CUT_MARKERS: Tuple[str, ...] = (
     "</think>",
 )
 
-# Stop sequences (generation)
 UNIVERSAL_STOP_TOKENS: Tuple[str, ...] = (
     "<|im_start|>",
     "<|im_end|>",
@@ -130,7 +116,6 @@ FAMILY_STOP_TOKENS: dict[str, Tuple[str, ...]] = {
     "glm": ("<|observation|>", "[gMASK]", "<|endoftext|>"),
 }
 
-# Natural-language role labels — withheld from thinking models in gguf_inference.
 LABEL_STOP_TOKENS: Tuple[str, ...] = (
     "User:", "USER:", "\nUser:", "\nUSER:", "\n\nUser:", "\n\nUSER:",
     "Assistant:", "ASSISTANT:", "\nAssistant:", "\nASSISTANT:",
@@ -138,7 +123,6 @@ LABEL_STOP_TOKENS: Tuple[str, ...] = (
     "ELI:", "\nELI:", "\n\nELI:",
 )
 
-# Persona drift: generic LLM disclaimers ELI must never surface
 PERSONA_DRIFT_PREFIXES: Tuple[str, ...] = (
     "i'm an ai",
     "i am an ai",
@@ -170,13 +154,11 @@ PERSONA_DRIFT_PREFIXES: Tuple[str, ...] = (
     "hello, i am an ai",
 )
 
-# Embedded chat-template family sniffing (mirrors gguf_inference routing).
 def detect_template_family_from_embedded(template: str) -> Optional[str]:
     tmpl = str(template or "")
     if not tmpl:
         return None
     low = tmpl.lower()
-    # GLM before phi — both use <|user|>/<|assistant|>.
     if "[gmask]" in low or "<|observation|>" in tmpl:
         return "glm"
     if "<|im_start|>" in tmpl:
@@ -193,7 +175,7 @@ def detect_template_family_from_embedded(template: str) -> Optional[str]:
 
 
 _LOADED_MODEL_TOKENS: Tuple[str, ...] = ()
-_CONTROL_ATTR = 1 << 3      # llama.cpp's LLAMA_TOKEN_ATTR_CONTROL
+_CONTROL_ATTR = 1 << 3
 
 
 def learn_control_tokens(llm) -> None:
@@ -210,7 +192,7 @@ def learn_control_tokens(llm) -> None:
         if int(model.token_get_attr(token)) & _CONTROL_ATTR:
             text = model.token_get_text(token)
             text = text.decode("utf-8", "replace") if isinstance(text, bytes) else str(text or "")
-            if len(text) > 2 and not text[0].isalnum():     # a marker, never a word
+            if len(text) > 2 and not text[0].isalnum():
                 found.add(text)
     _LOADED_MODEL_TOKENS = tuple(sorted(found, key=len, reverse=True))
 
@@ -228,7 +210,6 @@ def strip_special_tokens(text: str, *, strip_edges: bool = True) -> str:
     for token in _LOADED_MODEL_TOKENS:
         if token in t:
             t = t.replace(token, "")
-    # Multimodal / thinking channel leaks: keep only content before the first hard-cut marker.
     cut_at = -1
     for marker in _HARD_CUT_MARKERS:
         idx = t.find(marker)
@@ -236,30 +217,24 @@ def strip_special_tokens(text: str, *, strip_edges: bool = True) -> str:
             cut_at = idx
     if cut_at >= 0:
         t = t[:cut_at]
-    # Next-turn markers: keep only content BEFORE a leaked user/system turn.
     for marker in ("<|user|>", "<|system|>", "<|observation|>",
                    "<|im_start|>", "<start_of_turn>", "[INST]"):
         if marker in t:
             t = t.split(marker)[0]
-    # Assistant marker echo: keep content AFTER the last assistant header.
     if "<|assistant|>" in t:
         t = t.split("<|assistant|>")[-1]
     for tok in SPECIAL_OUTPUT_TOKENS:
         t = t.replace(tok, "")
-    # the loaded model's own markers, from its template (Gemma 4 `<turn|>`, `<channel|>`, ...)
     from eli.cognition.chat_template import scaffold_markers
     for tok in scaffold_markers():
         t = t.replace(tok, "")
     for rx in _SPECIAL_OUTPUT_RES:
         t = rx.sub("", t)
-    # Mistral echo: keep content after last [/INST]
     if "[/INST]" in t:
         t = t.split("[/INST]")[-1]
-    # ChatML: keep content after last im_end
     if "<|im_end|>" in t:
         parts = t.split("<|im_end|>")
         t = next((p for p in reversed(parts) if p.strip()), t)
-    # Strip leaked ChatML role lines
     t = re.sub(r"^(?:system|user|assistant)\n", "", t, flags=re.I)
     return t.strip() if strip_edges else t
 

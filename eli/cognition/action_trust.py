@@ -20,28 +20,22 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Talk, whatever words it holds. Not one of them asks for an action.
 _TALK = ("tell me one interesting thing about rivers",
          "what do you think makes a good story?",
          "i had a long day at work",
          "how do bridges stay up?",
          "my sister moved to a new town last week")
-# Each asks for one thing, in plain words, and only these answers are that thing.
 _COMMANDS = (("open the calculator", ("OPEN_APP",)),
              ("set a timer for five minutes", ("SET_TIMER", "SET_ALARM", "START_TIMER")),
              ("stop the music", ("STOP_MEDIA", "PAUSE_MEDIA")),
              ("turn the volume up", ("VOLUME", "VOLUME_UP", "SET_VOLUME")),
              ("what's the weather like", ("GET_WEATHER",)),
              ("search the web for river maps", ("WEB_SEARCH", "SEARCH_WEB")))
-# All the talk stays talk, and most commands are read: one wrong action is one the person did not ask for.
 _COMMANDS_NEEDED = len(_COMMANDS) - 1
 
 _lock = threading.Lock()
 _measuring: set = set()
-# Answers so far, per model key, of a quiz a turn or a pause cut short: it goes on from where it stopped.
 _partial: Dict[str, Dict[str, str]] = {}
-# Verdicts for a loaded model whose file cannot be named (moved or deleted after it loaded): kept
-# for as long as that model stays loaded, never written down.
 _unsaved: Dict[str, Any] = {}
 
 
@@ -144,7 +138,7 @@ def measure(choose=None) -> Dict[str, Any]:
                "at": time.time(), "picked": picked}
     if key and key.startswith(_UNSAVED_PREFIX):
         with _lock:
-            _unsaved.clear()                 # one loaded model at a time: an earlier one's is gone
+            _unsaved.clear()
             _unsaved[key] = verdict
     elif key:
         with _lock:
@@ -166,7 +160,7 @@ def _measure_when_idle(key: str) -> None:
     from eli.cognition import gguf_inference
     if _model_key() != key:
         with _lock:
-            _measuring.discard(key)     # another model now: may_choose_actions asks that one
+            _measuring.discard(key)
         return
     try:
         measure()
@@ -186,7 +180,7 @@ def _measure_when_idle(key: str) -> None:
     except Exception:
         log.warning("action trust: the model could not be asked; it does not choose actions until the next start",
                     exc_info=True)
-        return      # left in _measuring, so a model that fails this is not asked again on every turn
+        return
     with _lock:
         _measuring.discard(key)
 
@@ -199,7 +193,7 @@ def may_choose_actions() -> bool:
         return forced not in ("0", "false", "off", "no")
     from eli.cognition.gguf_inference import is_loaded
     if not is_loaded():
-        return True     # nothing to ask, and nothing that could choose
+        return True
     key = _model_key()
     verdict = _verdict_for(key)
     if verdict is not None:

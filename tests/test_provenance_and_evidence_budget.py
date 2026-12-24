@@ -34,9 +34,8 @@ def _via(text):
     return str(((route(text) or {}).get("meta") or {}).get("matched_by") or "")
 
 
-# ── 1. provenance questions reach the real trace ────────────────────────────
 @pytest.mark.parametrize("text", [
-    "where are you getting this information?",      # the live case, verbatim
+    "where are you getting this information?",
     "where are you getting that from?",
     "how do you know that?",
     "how do you know this?",
@@ -64,7 +63,6 @@ def test_provenance_route_is_confident_enough_to_beat_the_llm_resolver():
     assert route("how do you know that?")["confidence"] >= 0.9
 
 
-# ── 2. legitimate questions are NOT hijacked ────────────────────────────────
 def test_the_name_audit_route_still_wins():
     """"how do you know my name" has its own dedicated route and must keep it —
     which is why the provenance patterns require a demonstrative."""
@@ -86,7 +84,6 @@ def test_the_original_jargon_route_still_works():
     assert _action("which agents contributed to that?") == "EXPLAIN_LAST_RESPONSE"
 
 
-# ── 3. the evidence budget ──────────────────────────────────────────────────
 def _old_budget(n_ctx, max_tok, persona, query):
     """The arithmetic that reserved the whole max_tokens ceiling at 4 chars per token."""
     return max(400, int(n_ctx * 3.5 * 0.80) - persona - query - max_tok * 4)

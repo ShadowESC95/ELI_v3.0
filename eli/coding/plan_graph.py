@@ -74,14 +74,13 @@ def decompose_dag(task: str, generate: Optional[GenerateFn], *,
             node_tasks[nid] = str(n.get("task") or task).strip()
             deps[nid] = [str(d).strip() for d in (n.get("depends_on") or []) if str(d).strip() in id_set]
         g = build_dag(deps)
-        g.validate()  # raises on cycle/dangling → caught below
+        g.validate()
         return g, node_tasks
     except Exception as exc:
         log.debug(f"[PLAN_GRAPH] decomposition failed, single node: {exc}")
         return single, {"root": task}
 
 
-# Only top-level imports are hoisted: an indented import is function-local and would break the header.
 _TOP_IMPORT_RE = re.compile(r"^(?:import\s+\S|from\s+\S+\s+import\s)")
 
 
@@ -142,7 +141,6 @@ def solve_dag(task: str, generate: Optional[GenerateFn], *, language: str,
             for d in (node.depends_on if node else []) if d in solutions
         )
         subtask = node_tasks.get(nid, task)
-        # Anchor each node to the original task, or it drifts into generic boilerplate from its subtask label.
         node_task = (
             f"OVERALL GOAL (the complete program must satisfy this):\n{task}\n\n"
             f"Implement ONLY this part of the overall goal, staying faithful to the "

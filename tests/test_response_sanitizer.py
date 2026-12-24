@@ -5,8 +5,6 @@ import pytest
 from eli.cognition.output_governor import sanitize_assistant_text
 
 
-# ── Stage prefix stripping ────────────────────────────────────────────────
-
 @pytest.mark.parametrize("prefix,content", [
     ("eli: ", "Hello there"),
     ("ELI: ", "Hello there"),
@@ -36,12 +34,9 @@ def test_stage_prefix_stripped(prefix, content):
 ])
 def test_stage_prefix_not_stripped_mid_sentence(text):
     result = sanitize_assistant_text(text)
-    assert result  # not empty
-    # Should not strip mid-sentence occurrences
+    assert result
     assert len(result) >= 5
 
-
-# ── Filler opener stripping ───────────────────────────────────────────────
 
 @pytest.mark.parametrize("opener", [
     "Of course, ",
@@ -83,13 +78,10 @@ def test_filler_openers_stripped(opener):
     "Sure there are many ways to do this",
 ])
 def test_filler_stripped_from_non_opener_context(text):
-    # These ARE openers — they should be stripped
     result = sanitize_assistant_text(text)
-    assert result  # should return something, not empty
+    assert result
     assert result != "..."
 
-
-# ── Placeholder stripping ─────────────────────────────────────────────────
 
 @pytest.mark.parametrize("placeholder", [
     "[user]",
@@ -110,8 +102,6 @@ def test_placeholder_stripped(placeholder):
     assert placeholder not in result
     assert "Hello" in result
 
-
-# ── Whitespace normalization ──────────────────────────────────────────────
 
 def test_multiple_spaces_collapsed():
     result = sanitize_assistant_text("Hello   world   today")
@@ -139,8 +129,6 @@ def test_leading_single_quotes_stripped():
     assert result == "Hello world"
 
 
-# ── Non-string inputs ─────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("val,expected_type", [
     (42, str),
     (3.14, str),
@@ -152,7 +140,7 @@ def test_leading_single_quotes_stripped():
 def test_non_string_inputs_coerced(val, expected_type):
     result = sanitize_assistant_text(val)
     assert isinstance(result, expected_type)
-    assert result  # non-empty
+    assert result
 
 
 def test_empty_string_returns_ellipsis():
@@ -165,11 +153,9 @@ def test_none_returns_ellipsis():
     assert sanitize_assistant_text(None) == "..."
 
 
-# ── Real-world response samples ───────────────────────────────────────────
-
 REAL_SAMPLES = [
     ("Of course! I'd be happy to explain the difference between lists and dicts.",
-     "I'd be happy to explain"),  # should strip "Of course!"
+     "I'd be happy to explain"),
     ("eli: Here's the answer you're looking for.", "Here's the answer"),
     ("Sure thing, let me break that down for you.", "let me break"),
     ("That's a great question! Python uses indentation to define blocks.",
@@ -190,8 +176,6 @@ def test_real_world_samples(raw, expected_fragment):
     assert expected_fragment.lower() in result.lower()
 
 
-# ── Preservation of legitimate content ───────────────────────────────────
-
 PRESERVE_SAMPLES = [
     "The function returns a list of integers.",
     "Use `git commit -m 'message'` to commit.",
@@ -207,17 +191,13 @@ PRESERVE_SAMPLES = [
 @pytest.mark.parametrize("text", PRESERVE_SAMPLES)
 def test_legitimate_content_preserved(text):
     result = sanitize_assistant_text(text)
-    # Core content should survive (check first few words)
     first_word = text.split()[0].lower().rstrip(",.!?:;")
-    assert result  # not empty
+    assert result
     assert result != "..."
 
 
-# ── Edge cases ────────────────────────────────────────────────────────────
-
 def test_only_placeholder_returns_ellipsis():
     result = sanitize_assistant_text("[user]")
-    # Placeholder stripped → empty → "..."
     assert result == "..."
 
 def test_combined_prefix_and_filler():

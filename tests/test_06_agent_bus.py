@@ -5,15 +5,12 @@ def test_agent_bus_dispatch_chat():
     bus = AgentBus(max_workers=2)
     result = bus.dispatch("hello", {"action": "CHAT"}, session_id="test", user_id="test")
     assert result.intent_action == "CHAT"
-    # Some agents may have contributed
     assert isinstance(result.agents_used, list)
-    # confidence between 0 and 1
     assert 0 <= result.aggregated_confidence <= 1
 
 def test_agent_bus_dispatch_runtime_status():
     bus = AgentBus(max_workers=2)
     result = bus.dispatch("what is your runtime status?", {"action": "RUNTIME_STATUS"}, session_id="test", user_id="test")
-    # Expect system agent to contribute
     assert "system" in result.agents_used or "capability" in result.agents_used
 
 def test_agent_bus_dispatch_memory_recall():
@@ -27,7 +24,6 @@ def test_three_agents_resting_on_one_record_are_one_source(monkeypatch):
     corroboration bonus goes to independent sources (eli/cognition/agent_bus.independent_evidence)."""
     import eli.cognition.agent_bus as bus
     from eli.cognition.agent_bus import AgentResult, _aggregate_confidence, independent_evidence
-    # the learned per-agent calibration is another matter: held neutral so the evidence alone counts
     monkeypatch.setattr(bus, "_calibration_factor", lambda *a, **k: 1.0)
     monkeypatch.setattr(bus, "_persist_agent_metrics_for_dispatch", lambda *a, **k: None)
 
@@ -63,8 +59,6 @@ def test_an_agents_factor_is_what_became_of_the_replies_it_was_behind(monkeypatc
     monkeypatch.setattr(ep, "outcomes", lambda kind, **k: list(rows))
     monkeypatch.setattr(bus, "_outcome_cache", {"loaded_at": 0.0, "rows": []})
     memory, reasoning, web = bus._outcome_factor("memory"), bus._outcome_factor("reasoning"), bus._outcome_factor("web")
-    # memory was behind right replies only, web behind mostly wrong ones, reasoning behind half and half:
-    # against a whole that web drags under a half, reasoning stands a little above one
     assert memory > reasoning > 1.0 > web
     assert 0.5 <= web and memory <= 1.5
     assert bus._outcome_factor("vision") is None, "no settled reply names it: the rolling factor stands"

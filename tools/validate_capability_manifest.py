@@ -7,8 +7,6 @@ from collections import Counter, defaultdict
 MANIFEST_PATH = Path("capability_manifest.json")
 
 
-# Deliberately internal executor/admin/diagnostic actions.
-# These may be dispatch-backed but not user-routable.
 INTENTIONAL_INTERNAL_ACTIONS = {
     "ANALYZE_PDF_FOLDER",
     "CANCEL_PENDING_REMEDIATION",

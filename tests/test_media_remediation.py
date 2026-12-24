@@ -88,7 +88,6 @@ def test_media_tool_yes_executes_on_first_affirmation(monkeypatch):
 
 
 def test_remediation_confirm_is_phase45_direct():
-    # Import the module file directly — stages/__init__ pulls the full router.
     import importlib.util
     from pathlib import Path
     path = Path(__file__).resolve().parents[1] / "eli" / "kernel" / "stages" / "fast_actions.py"

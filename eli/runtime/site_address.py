@@ -64,7 +64,7 @@ def _site_forms(url: str) -> List[str]:
     if labels and labels[0] in ("www", "m", "mobile"):
         labels = labels[1:]
     bare = list(labels)
-    while len(bare) > 1 and len(bare[-1]) <= 3:  # gov, com, co.uk, org.au
+    while len(bare) > 1 and len(bare[-1]) <= 3:
         bare = bare[:-1]
     return ["".join(re.findall(r"[a-z0-9]+", "".join(part))) for part in (bare, labels)]
 

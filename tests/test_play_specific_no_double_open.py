@@ -13,7 +13,6 @@ from __future__ import annotations
 import shutil
 import subprocess
 
-# The media layer lives in effectors/media.py (the executor re-exports it), so patch it there.
 from eli.execution.effectors import media as ex
 from eli.integrations.media import cross_platform as cp
 
@@ -48,8 +47,6 @@ def _has_youtube(calls):
     return ("youtube" in blob) or ("ytsearch" in blob) or ("ytdl" in blob)
 
 
-# ── an explicit Spotify target: the test's own session bus, a program called spotify, and a PATH of
-# playerctl, dbus-send and an xdg-open that keeps what it was asked to open ──
 _ASKED = "night ferry by harbour lights"
 
 
@@ -74,7 +71,6 @@ def test_spotify_target_plays_and_never_opens_youtube(only_programs, session_bus
     res = ex.play_specific(_ASKED, "spotify")
     assert res["action"] == "PLAY_MEDIA" and res.get("played") is True, res
     assert not _opened_youtube(progs), "Spotify request must not open YouTube"
-    # what played, as fields the record keeps (the reply's wording is not what is read back)
     assert res["track"]["source"] == "spotify" and res["track"]["confirmed"] is True
     assert res["track"].get("title") == "Night Ferry" and res["track"].get("artist") == "Harbour Lights"
 
@@ -99,19 +95,15 @@ def test_spotify_stale_track_resuming_is_not_reported_as_the_requested_song(only
     assert res.get("played") is not True, "must not claim success for an unrelated stale track"
     assert res.get("search_only") is True
     assert not _opened_youtube(progs), "must not fall through to YouTube either"
-    # the song was searched for, not the queued track resumed
     searched = [asked[1] for asked in player.asked if isinstance(asked, tuple) and asked[0] == "OpenUri"]
     assert any(uri.startswith("spotify:search:") and "night ferry" in uri for uri in searched), player.asked
 
 
-# ── YouTube continuous play: watch URL becomes a Mix/radio so it autoplays ────
 def test_yt_mix_url_adds_radio_playlist():
     from eli.integrations.media.youtube_playback import yt_mix_url
     assert yt_mix_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == \
         "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ"
-    # extra params preserved-but-reseeded to the video id
     assert yt_mix_url("https://www.youtube.com/watch?v=abc123XYZ_-&t=5").endswith("list=RDabc123XYZ_-")
-    # non-watch URLs and None pass through unchanged
     assert yt_mix_url(None) is None
     assert "list=RD" not in yt_mix_url("https://www.youtube.com/results?search_query=x")
 
@@ -119,7 +111,6 @@ def test_yt_mix_url_adds_radio_playlist():
 def test_youtube_dot_com_uses_autoplay_mix_in_browser(monkeypatch):
     from eli.integrations.media import youtube_playback as yp
     opened = []
-    # the one results-page reader: media.py's own copy of it, which this patch did not reach, is gone
     monkeypatch.setattr(yp, "yt_resolve_watch_url", lambda q: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
     monkeypatch.setattr("eli.integrations.media.media_deps.yt_dlp_argv", lambda *a, **k: [])
     monkeypatch.setattr(ex, "_open_in_browser", lambda url: opened.append(url))
@@ -243,14 +234,10 @@ def test_artist_album_name_phrasing_reaches_the_album_block_not_track_search(mon
 
     out = ex.play_specific("the copper tides album ox", "spotify")
 
-    # an album request (name 'ox', artist 'copper tides'), searched for in Spotify, which plays what it
-    # finds over MPRIS. The artist is searched in the form that finds both readings of an "s" said
-    # without an apostrophe: search matches word beginnings, so "copper tide" finds Copper Tides.
     assert out["kind"] == "album"
     assert searched == ["ox copper tide", "album:ox artist:copper tide"]
     assert not track_search_calls
 
-    # where a search only shows its results (not Linux), Spotify's albums for it are opened
     searched.clear()
     monkeypatch.setattr(cp, "spotify_search_autoplays", lambda: False)
     monkeypatch.setattr(ex, "_spotify_running", lambda: True)
@@ -258,7 +245,6 @@ def test_artist_album_name_phrasing_reaches_the_album_block_not_track_search(mon
     assert ("ox copper tide", "albums") in track_search_calls and not searched
 
 
-# ── a site ELI has no player for ────────────────────────────────────────────────────────────────────
 def _nothing_plays(monkeypatch):
     """Every player ELI has is a failure if it is reached."""
     def _never(*a, **k):
@@ -292,7 +278,6 @@ def test_play_on_a_site_with_no_known_address_says_so(monkeypatch):
     assert "network access is switched off" in out["response"]
 
 
-# ── where an untargeted request goes ────────────────────────────────────────────────────────────────
 def _record(monkeypatch, runs):
     import eli.runtime.action_outcomes as ao
     import time as _t
@@ -328,15 +313,12 @@ def test_where_the_person_played_the_same_thing_is_where_it_goes(monkeypatch):
     monkeypatch.setattr(ex, "_spotify_running", lambda: True)
     from eli.integrations.media.spotify_intent import media_request
     assert ex._where_to_play(media_request("puffin cove")) == "youtube"
-    # a kind of thing follows where that kind was played: music the person sent to YouTube
     _record(monkeypatch, [{"query": "silver lanterns by veridian", "target": "youtube"}])
     assert ex._where_to_play(media_request("harbour lights by copper tides")) == "youtube"
-    # a bare title learns nothing from another bare title
     _record(monkeypatch, [{"query": "north and south", "target": "youtube"}])
     assert ex._where_to_play(media_request("puffin cove")) is None
 
 
-# ── kinds of request on Spotify ─────────────────────────────────────────────────────────────────────
 def test_songs_similar_to_a_song_start_from_that_song(monkeypatch):
     """'songs similar to X' was searched as the title of one track and could never be accepted."""
     asked = []

@@ -34,7 +34,6 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
-# Google's module, as Kaggle Models serves TF Hub's google/speech_embedding/1 (no account needed).
 SPEECH_EMBEDDING_URL = ("https://www.kaggle.com/api/v1/models/google/speech-embedding/tensorFlow1/"
                         "speech-embedding/1/download")
 SPEECH_EMBEDDING_SHA256 = "0f626c42009c1eb916401b7b2800229a211e43100115bc591b9afbf1b60da27f"
@@ -42,12 +41,10 @@ _MODULE_FILES = ("saved_model.pb", "tfhub_module.pb", "variables/variables.data-
                  "variables/variables.index")
 _SCOPE = "embeddings/state/MudpuppyLite/"
 
-# The frontend, as Google's module and openWakeWord define it.
 SAMPLE_RATE, N_FFT, WIN_LENGTH, HOP, N_MELS, F_MIN, F_MAX = 16000, 512, 400, 160, 32, 60.0, 3800.0
 AMIN, TOP_DB = 1e-10, 80.0
 
 
-# ── Google's TensorFlow checkpoint, read without TensorFlow ──────────────────────────────────────
 def _varint(b: bytes, i: int) -> Tuple[int, int]:
     r = s = 0
     while True:
@@ -108,7 +105,7 @@ def _snappy(b: bytes) -> bytes:
 
 def _block(table: bytes, offset: int, size: int) -> List[Tuple[bytes, bytes]]:
     data = table[offset:offset + size]
-    if table[offset + size] == 1:                 # the block trailer: 1 = snappy
+    if table[offset + size] == 1:
         data = _snappy(data)
     restarts = struct.unpack("<I", data[-4:])[0]
     end, i, key, out = len(data) - 4 - 4 * restarts, 0, b"", []
@@ -138,21 +135,20 @@ def read_checkpoint(prefix: Path) -> Dict[str, np.ndarray]:
         size, k = _varint(handle, k)
         for key, value in _block(table, offset, size):
             if not key:
-                continue                          # the bundle's header
+                continue
             entry, shape = {}, []
             for number, v in _fields(value):
                 if number == 2:
                     shape = [next((x for n, x in _fields(d) if n == 1), 0) for n2, d in _fields(v) if n2 == 2]
                 else:
                     entry[number] = v
-            if entry.get(1, 1) != 1:              # DT_FLOAT only
+            if entry.get(1, 1) != 1:
                 continue
             raw = data[entry.get(4, 0):entry.get(4, 0) + entry.get(5, 0)]
             out[key.decode()] = np.frombuffer(raw, dtype="<f4").reshape(shape).copy()
     return out
 
 
-# ── the models ────────────────────────────────────────────────────────────────────────────────────
 def mel_filters() -> np.ndarray:
     """[N_FFT // 2 + 1, N_MELS]: librosa.filters.mel(sr, n_fft, n_mels, fmin, fmax), Slaney scale and
     area normalisation, written out."""
@@ -224,7 +220,6 @@ def build_melspectrogram():
     return _model(graph, "Log-mel frontend for ELI's wake word (no trained weights): see packaging/wake_features.py")
 
 
-# Google's graph, block by block: (conv, kernel (time, mel), padding, batch norm, pool after it).
 _POOLS = {"Conv_1": ((2, 2), (2, 2)), "Conv_5": ((1, 2), (1, 2)), "Conv_9": ((2, 2), (2, 2)),
           "Conv_13": ((1, 2), (1, 2)), "Conv_17": ((2, 2), (2, 2))}
 
@@ -248,7 +243,7 @@ def build_embedding(variables: Dict[str, np.ndarray]):
         return out
 
     def activation(x, i):
-        nodes.append(helper.make_node("LeakyRelu", [x], [f"leaky_{i}"], alpha=0.2))     # max(0.2x, x)
+        nodes.append(helper.make_node("LeakyRelu", [x], [f"leaky_{i}"], alpha=0.2))
         nodes.append(helper.make_node("Max", [f"leaky_{i}", "minus_0_4"], [f"act_{i}"]))
         return f"act_{i}"
 
@@ -257,7 +252,7 @@ def build_embedding(variables: Dict[str, np.ndarray]):
     nodes.append(helper.make_node("Transpose", ["input_1"], ["nchw"], perm=[0, 3, 1, 2]))
     nodes.append(helper.make_node("Pad", ["nchw", "pad_mel"], ["padded"]))
     first = v["ZeroMeanConv2d/weights"]
-    first = first - first.mean(axis=(0, 1), keepdims=True)                 # Google's ZeroMeanConv2d
+    first = first - first.mean(axis=(0, 1), keepdims=True)
     nodes.append(helper.make_node("Conv", ["padded", add("ZeroMeanConv2d/weights", first.transpose(3, 2, 0, 1))],
                                   ["conv_0"], kernel_shape=[3, 3]))
     nodes.append(helper.make_node("Relu", ["conv_0"], ["relu_0"]))
@@ -266,11 +261,11 @@ def build_embedding(variables: Dict[str, np.ndarray]):
         conv = "Conv" if i == 0 else f"Conv_{i}"
         weights = v[f"{conv}/weights"]
         kh, kw = weights.shape[:2]
-        pads = [0, kw // 2, 0, kw // 2] if kw > 1 else [0, 0, 0, 0]       # 1x3 SAME, 3x1 VALID
+        pads = [0, kw // 2, 0, kw // 2] if kw > 1 else [0, 0, 0, 0]
         nodes.append(helper.make_node("Conv", [x, add(f"{conv}/weights", weights.transpose(3, 2, 0, 1))],
                                       [f"conv_{i + 1}"], kernel_shape=[kh, kw], pads=pads))
         if i == 18:
-            x = f"conv_{i + 1}"                                          # the embedding: no norm, no activation
+            x = f"conv_{i + 1}"
             break
         x = activation(bn(f"conv_{i + 1}", f"BatchNorm_{i + 1}", f"bn_{i + 1}"), i + 1)
         if conv in _POOLS:
@@ -295,7 +290,6 @@ def _model(graph, doc: str):
     return model
 
 
-# ── fetch, build ──────────────────────────────────────────────────────────────────────────────────
 def fetch(dest: Path) -> Path:
     """Google's module, checked against its sha256 and unpacked (its four files and nothing else)."""
     dest = Path(dest)

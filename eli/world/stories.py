@@ -39,13 +39,12 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# A story is kept only in this shape: a title line, how it is told, then the story.
 _TITLE = re.compile(r"^\s*TITLE:\s*(.+?)\s*$", re.I | re.M)
 _TOLD = re.compile(r"^\s*TOLD:\s*(as it happened|fiction)\s*$", re.I | re.M)
 _SENTENCE_END = re.compile(r"[.!?…][\"'”’)\]]*(?=\s|$)")
 _LABEL = re.compile(r"^\s*(like|dislike|neither)\b", re.I)
 _NOTHING = re.compile(r"^\s*NOTHING\W*$")
-_tried: set = set()          # records no story could be made of, and stances no answer was had for, this run
+_tried: set = set()
 
 
 def folder() -> Path:
@@ -57,8 +56,6 @@ def _shelves_path() -> Path:
     from eli.world.persistence.storage import world_dir
     return world_dir() / "shelves.json"
 
-
-# What is kept
 
 def kept() -> List[Dict[str, Any]]:
     """Every story ELI has written, newest first. A file that is not one is left out."""
@@ -111,8 +108,6 @@ def _told() -> set:
     return ({str(d.get("ref")) for s in kept() for d in s.get("drawn_from") or [] if isinstance(d, dict)}
             | set(_declined()))
 
-
-# The material
 
 def material() -> Optional[Dict[str, Any]]:
     """The newest conversation of the user's no story has been drawn from yet, with ELI's journal and
@@ -190,8 +185,6 @@ def parse_story(answer: str) -> Optional[Dict[str, Any]]:
     return {"title": title.group(1).strip().strip('"'), "fiction": told.group(1).lower() == "fiction", "text": text}
 
 
-# The model
-
 def _ask(prompt: str) -> str:
     """ELI's own model, as background work (inference_broker): "" when it is not there, or a turn came."""
     from eli.cognition import inference_broker
@@ -208,7 +201,6 @@ def _ask(prompt: str) -> str:
     except Exception as failure:  # noqa: BLE001 - nothing written; the record stays for next time
         log.debug("ELI's model did not answer the writing: %s", failure)
         return ""
-    # a turn that came while it wrote stopped it: what it had is not a story ELI finished
     if inference_broker.foreground_in_progress() or inference_broker.foreground_recently_active(
             inference_broker.background_defer_window()):
         return ""
@@ -231,9 +223,8 @@ def write_story(generate: Optional[Callable[[str], str]] = None, *, now: Optiona
         return None
     answer = (generate or _ask)(story_prompt(found))
     if not str(answer or "").strip():
-        return None                  # no model, or a turn came first: the record waits for the next time
+        return None
     if _NOTHING.match(answer):
-        # ELI found no story in it: kept, so it is not asked of the same records again
         path = _declined_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(_declined() + [found["refs"][0]["ref"]]), encoding="utf-8")
@@ -269,7 +260,7 @@ def judge_stance(generate: Optional[Callable[[str], str]] = None) -> Optional[in
             continue
         answer = (generate or _ask)(stance_prompt(stance)) or ""
         if not answer.strip():
-            return None              # no model, or a turn came first
+            return None
         said = _LABEL.match(answer)
         if not said:
             _tried.add(key)
@@ -298,7 +289,7 @@ def name_shelves(generate: Optional[Callable[[str], str]] = None) -> Dict[str, s
         return names
     answer = (generate or _ask)(shelves_prompt(wanted)) or ""
     if not answer.strip():
-        return names                 # no model, or a turn came first
+        return names
     for kind in wanted:
         said = re.search(rf"^\s*{re.escape(kind)}\s*:\s*(.+?)\s*$", answer, re.I | re.M)
         if said and said.group(1).strip().strip('"'):

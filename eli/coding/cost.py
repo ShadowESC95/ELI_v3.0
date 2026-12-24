@@ -11,7 +11,6 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List
 
-# Signals that a task is computationally/structurally heavy.
 _HEAVY_RE = re.compile(
     r"\b(?:simulat\w*|monte\s*carlo|optimi[sz]\w*|benchmark\w*|train\w*|"
     r"dijkstra|a\*|shortest\s+path|backtrack\w*|np-?hard|sat\b|solver|"
@@ -20,12 +19,10 @@ _HEAVY_RE = re.compile(
     r"deep\s+(?:search|reasoning)|thorough\w*|fine[\s-]?tun\w*|"
     r"machine\s+learning|neural|gradient|regression|clustering)\b", re.I)
 
-# Signals of multi-component work (favours the subtask DAG → more nodes → slower).
 _MULTI_RE = re.compile(
     r"\b(?:pipeline|end[\s-]?to[\s-]?end|multiple\s+|several\s+|"
     r"then\s+\w+\s+(?:that|which)|and\s+then\b)", re.I)
 
-# Open-ended / hard / research-grade tasks: long and often unsolvable, so they must not block the UI.
 _OPEN_ENDED_RE = re.compile(
     r"\bp\s*(?:vs\.?|versus)\s*np\b|\bopen\s+problem\b|\bnp[\s-]?(?:complete|hard)\b|"
     r"\b(?:solve|prove|design|architect|build|implement)\b[^.?!]*"
@@ -43,8 +40,8 @@ _BACKGROUND_RE = re.compile(
 
 @dataclass
 class CostEstimate:
-    score: float                       # 0..1 heaviness
-    level: str                         # light | moderate | heavy
+    score: float
+    level: str
     reasons: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict:
@@ -67,7 +64,6 @@ def estimate_cost(task: str, *, language: str = "python", plan_steps: int = 0) -
         s += 0.15; reasons.append("long/detailed spec")
     if plan_steps >= 4:
         s += 0.2; reasons.append(f"{plan_steps} planned steps")
-    # crude: many "and"s implies several requirements
     if len(re.findall(r"\band\b", t, re.I)) >= 3:
         s += 0.1; reasons.append("many conjunctions")
     s = min(1.0, s)

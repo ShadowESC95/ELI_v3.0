@@ -97,7 +97,7 @@ def spotify_launch_if_needed() -> bool:
         return True
     try:
         from eli.execution.media_runtime import open_spotify
-        msg = open_spotify()      # it waits for Spotify to come up (spotify_wait_launched)
+        msg = open_spotify()
         return "Could not open" not in str(msg) and "has not come up" not in str(msg)
     except Exception:
         log.debug("suppressed exception", exc_info=True)
@@ -111,7 +111,6 @@ def spotify_launch_if_needed() -> bool:
     return False
 
 
-# Launch wait: FIRST_LAUNCH_ALLOWANCE_S until a launch is timed here, then LAUNCH_MARGIN times the slowest seen.
 FIRST_LAUNCH_ALLOWANCE_S = 8.0
 LAUNCH_MARGIN = 2.0
 
@@ -191,7 +190,6 @@ def spotify_search_type_and_play(query: str, *, launch: bool = True) -> bool:
     if launch and not spotify_launch_if_needed():
         return False
     spotify_wait_running(timeout=8.0)
-    # Electron windows map late; under Wayland X tools never see a native Spotify, so a long wait only adds delay.
     _win_deadline = time.monotonic() + (3.0 if display_server() == "wayland" else 12.0)
     while time.monotonic() < _win_deadline and not window_exists("spotify"):
         time.sleep(0.3)
@@ -206,7 +204,7 @@ def spotify_search_type_and_play(query: str, *, launch: bool = True) -> bool:
             log.debug("[SPOTIFY] window focus not confirmed, refusing to type blindly")
             return False
         time.sleep(0.2)
-        if not key_press(f"{PRIMARY_MODIFIER}+l"):     # the search box: Ctrl+L, Cmd+L on macOS
+        if not key_press(f"{PRIMARY_MODIFIER}+l"):
             return False
         time.sleep(0.3)
         if not active_window_matches("spotify"):
@@ -239,7 +237,6 @@ def spotify_search_autoplays() -> bool:
     return bool(pc.LINUX and shutil.which("dbus-send") and _session_bus_reachable())
 
 
-# A new track seen playing this many polls in a row is the search result (rules out a mid-change reading).
 SEARCH_ANSWER_POLLS = 2
 
 
@@ -267,7 +264,6 @@ def spotify_play_top_search_result(query: str, timeout: float = 10.0, *, launch:
     deadline = time.monotonic() + timeout
     sent_at, resent, answered = None, False, 0
     while time.monotonic() < deadline:
-        # D-Bus registration lags the process start, and a cold start may ignore the first request.
         now = time.monotonic()
         if sent_at is None:
             if spotify_open_uri(f"spotify:search:{q}"):
@@ -353,9 +349,6 @@ def spotify_search(query: str, prefer: str | None = None) -> bool:
     return spotify_open_uri(f"spotify:search:{q}")
 
 
-# Playlists, albums and artists are found with Spotify's in-app search, never a web lookup.
-
-
 def spotify_open_liked_songs() -> bool:
     """Open the user's Liked Songs collection — try every URI form Spotify accepts."""
     uris = (
@@ -415,7 +408,6 @@ def spotify_shuffle(player: str | None = None, mode: Any = "Toggle") -> dict[str
                 "content": f"Couldn't change shuffle on {p}.",
                 "response": f"Couldn't change shuffle on {p}."}
     if pc.MACOS or pc.WINDOWS:
-        # the running player the OS knows about: Spotify or Music on macOS, any app in Windows' media session
         from eli.integrations.media import system_session
         if wanted is not None:
             before = system_session.shuffle_state()
@@ -498,7 +490,6 @@ def spotify_play() -> bool:
         return False
 
     if pc.WINDOWS:
-        # The media key is play/pause in one: pressed on a Spotify that is already playing, it pauses.
         if spotify_is_playing():
             return True
         try:
@@ -547,7 +538,6 @@ def spotify_wait_running(timeout: float = 8.0) -> bool:
     return False
 
 
-# Request words that are not part of a name: articles, joiners and words naming the kind of thing wanted.
 _TRACK_MATCH_STOPWORDS = {
     "the", "a", "an", "by", "of", "feat", "ft", "featuring", "on", "spotify", "and", "with", "from", "some", "any",
     "song", "songs", "track", "tracks", "tune", "tunes", "music", "stuff", "something", "anything",
@@ -563,7 +553,6 @@ def track_query_matches_now_playing(query: str, player: str = "spotify") -> bool
 
 
 def _match_tokens(text: str) -> set[str]:
-    # "The Notorious B.I.G." is "notorious big", "Don't" is "dont", "Beyoncé" is "beyonce"
     import unicodedata
     low = unicodedata.normalize("NFKD", str(text or "").lower())
     low = "".join(ch for ch in low if not unicodedata.combining(ch))
@@ -582,7 +571,7 @@ def query_matches_track(query: str, artist: str, title: str) -> bool:
     in_title = _match_tokens(title)
     by = _match_tokens(artist)
     if wanted <= by:
-        return True  # an artist was asked for and nothing else: any track of theirs is it
+        return True
     found = wanted & (by | in_title)
     return len(found) * 4 >= len(wanted) * 3 and bool(wanted & in_title)
 
@@ -597,9 +586,7 @@ def _all_words_in(wanted: str, have: str) -> bool:
     return bool(want) and bool(got) and all(any(_same_word(w, h) for h in got) for w in want)
 
 
-# What a version adds to a song's title: "(feat. …)", "[Live]", "- Remastered 2011", "- From \"8 Mile\"".
 _VERSION_IN_TITLE = re.compile(r"\s*[(\[][^)\]]*[)\]]|\s+[-–—]\s+.*$")
-# Words that join a name, not kind words: a song may be called "Music" or "Songs".
 _NAME_JOINERS = frozenset({"the", "a", "an", "of", "and", "by", "with", "feat", "ft", "featuring"})
 
 
@@ -703,7 +690,6 @@ def spotify_live_track(player: str = "spotify") -> dict[str, str]:
         return empty
     if not st.get("ok"):
         return empty
-    # Without MPRIS the OS reports whichever app holds its media session: only Spotify's is Spotify's.
     if not pc.LINUX and player and player.lower() not in str(st.get("player") or "").lower():
         return empty
     return {"status": str(st.get("status") or "").lower(), "artist": str(st.get("artist") or "").strip(),
@@ -719,8 +705,6 @@ def spotify_live_meta(player: str = "spotify") -> tuple[str, str, str]:
     head = _STATUS_HEAD.get(status) or (f"⏺ {status.capitalize()}" if status else "▶ Playing")
     return head, now["artist"], now["title"]
 
-
-# Shuffle, held off while one thing is asked for
 
 def spotify_shuffle_state() -> bool | None:
     """Whether Spotify's shuffle is on; None when it cannot be read."""
@@ -800,7 +784,7 @@ def mpv_alive(sock_path: str | None = None) -> bool:
         return False
 
 
-_MPV_REQUESTS = itertools.count(1)     # request ids, so each answer is told from events
+_MPV_REQUESTS = itertools.count(1)
 
 
 def mpv_ipc_send(

@@ -78,7 +78,7 @@ def _pin_ssl_ca_bundle() -> None:
             os.environ.setdefault("REQUESTS_CA_BUNDLE", ca)
             os.environ.setdefault("CURL_CA_BUNDLE", ca)
     except Exception:
-        pass  # fall back to the platform store
+        pass
 
 
 if getattr(sys, "frozen", False):
@@ -86,10 +86,6 @@ if getattr(sys, "frozen", False):
     _suppress_child_console_windows()
     _pin_ssl_ca_bundle()
 
-# Directories/files seeded into the per-user root. eli/ and api/ are the
-# source trees (introspection + plugin discovery read them from disk); the
-# rest are runtime data the app resolves via PROJECT_ROOT.
-# The voice's files (tts_kokoro/) are read where the bundle keeps them, never seeded.
 _SEED_TREES = ("eli", "api", "config", "blueprints", "docs", "packaging/desktop")
 _SEED_FILES = (
     "pyproject.toml",
@@ -101,8 +97,6 @@ _SEED_FILES = (
     "THIRD_PARTY_NOTICES.md",
     "README.md",
 )
-# Merge-only trees: add missing files, never clobber what the user has
-# (config/ holds live settings.json, tokens, certs).
 _PRESERVE = ("config",)
 
 
@@ -313,13 +307,6 @@ def _pin_frozen_root() -> None:
             f"{seed_errors[0]}\n"
         )
 
-    # GPU pack (see eli_gpu_pack.py): a downloaded CUDA/Vulkan build of
-    # llama_cpp in the user root shadows the bundled CPU build. llama_cpp is
-    # collected as on-disk source (module_collection_mode in ELI.spec), so
-    # plain sys.path priority decides which copy imports. Activation REQUIRES
-    # the install-time verification marker: an unverified/broken pack must
-    # never brick the app (v2.1.4 crashed at every boot when a CUDA pack
-    # missing its runtime libs shadowed the working CPU copy).
     gpu_dir = root / "runtime" / "gpu"
     if not (gpu_dir / ".gpu_pack_ok").is_file():
         try:
@@ -327,12 +314,6 @@ def _pin_frozen_root() -> None:
             eli_gpu_pack.ensure_gpu_pack_for_hardware(bundle_only=True)
         except Exception:
             pass
-    # The pack is CUDA-accelerated but comes from an index that stops at
-    # 0.3.19, while the BUNDLED copy is current. A model whose architecture
-    # only the newer runtime understands (hybrid attention+SSM: qwen35,
-    # nemotron-h) therefore cannot load while the pack is active, even though
-    # the AppImage ships a runtime that could read it. This switch lets the
-    # user take the bundled runtime instead -- slower, but it loads the model.
     _pack_off = str(os.environ.get("ELI_DISABLE_GPU_PACK", "")).strip().lower() \
         in {"1", "true", "yes", "on"}
     if _pack_off and (gpu_dir / "llama_cpp").is_dir():
@@ -350,7 +331,6 @@ def _pin_frozen_root() -> None:
 
     if (gpu_dir / "llama_cpp").is_dir() and not _pack_off:
         if _gpu_choice.startswith("cpu"):
-            # User chose CPU-only or machine has no GPU — never shadow bundled runtime.
             try:
                 import eli_gpu_pack as _gp_skip
                 _gp_skip.deactivate_gpu_pack_runtime(gpu_dir)
@@ -362,7 +342,6 @@ def _pin_frozen_root() -> None:
             try:
                 import eli_gpu_pack
                 _pack_live = eli_gpu_pack.activate_gpu_pack_runtime(gpu_dir, verify=True)
-                # A pack of an earlier ELI's llama.cpp is updated by the start-up itself (eli_entry), which says so.
                 _outdated = None if _pack_live else eli_gpu_pack.outdated_pack(gpu_dir)
             except Exception:
                 _pack_live = False
@@ -372,8 +351,6 @@ def _pin_frozen_root() -> None:
                     _gp_deact.deactivate_gpu_pack_runtime(gpu_dir)
                 except Exception:
                     pass
-                # Keep .gpu_pack_ok — the first-run chooser can retry activation
-                # without forcing a full re-download. Bundled CPU runtime stays active.
                 if _gpu_choice.startswith("gpu") and not _outdated:
                     _warn(
                         "[ELI] GPU pack installed but not active this session — "

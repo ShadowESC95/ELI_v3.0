@@ -24,12 +24,12 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _LOCK = threading.RLock()
-_INFLIGHT: set = set()        # question signatures currently deepening (dedupe)
-_DONE: Dict[str, float] = {}  # signature -> last-completed ts (re-run cooldown)
+_INFLIGHT: set = set()
+_DONE: Dict[str, float] = {}
 _MAX_INFLIGHT = 1
 _RERUN_COOLDOWN_S = 600.0
-_LOW_GROUNDING = 0.40         # only deepen clearly-weak answers
-_SURFACE_BAR = 0.55           # only surface if the deepened pass crosses this
+_LOW_GROUNDING = 0.40
+_SURFACE_BAR = 0.55
 
 
 def _enabled() -> bool:
@@ -54,7 +54,7 @@ def schedule(engine: Any, user_input: str, intent: Dict[str, Any],
     try:
         from eli.cognition.reasoning_modes import canonical_mode
         if canonical_mode(reasoning_mode) != "quick":
-            return False  # deeper modes already deepen synchronously
+            return False
     except Exception:
         return False
     try:
@@ -69,7 +69,7 @@ def schedule(engine: Any, user_input: str, intent: Dict[str, Any],
     except Exception:
         is_fact = False
     if not is_fact:
-        return False  # banter/opinion/command/meta → never deepen
+        return False
     try:
         from eli.cognition.affect_policy import should_defer_proactive
         defer, _why = should_defer_proactive()

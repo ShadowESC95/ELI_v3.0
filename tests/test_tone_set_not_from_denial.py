@@ -30,7 +30,6 @@ def _tone(text: str):
     return ((route(text) or {}).get("args") or {}).get("tone")
 
 
-# ── the exact live failures ─────────────────────────────────────────────────
 @pytest.mark.parametrize("text", [
     "i am not sad eli, i am only trying to get this fixed",
     "yes, but how does that make me sound more sad lately, as you put it ?",
@@ -39,7 +38,6 @@ def test_the_live_misfires_are_chat(text):
     assert _action(text) != "SET_TONE"
 
 
-# ── denial in general ───────────────────────────────────────────────────────
 @pytest.mark.parametrize("text", [
     "I am NOT sad",
     "i'm not sad",
@@ -51,7 +49,6 @@ def test_denied_emotions_never_set_the_tone(text):
     assert _action(text) != "SET_TONE", f"denial set the tone: {text!r}"
 
 
-# ── ordinary words must not gate a tone change ──────────────────────────────
 @pytest.mark.parametrize("text", [
     "can you get the sad file from my desktop",
     "i want to go over the angry customer emails",
@@ -62,7 +59,6 @@ def test_common_words_do_not_carry_a_tone_directive(text):
     assert _action(text) != "SET_TONE", f"ordinary sentence set the tone: {text!r}"
 
 
-# ── genuine directives must still work ──────────────────────────────────────
 @pytest.mark.parametrize("text,expected", [
     ("be more cheerful", "happy"),
     ("be sad", "sad"),

@@ -33,7 +33,6 @@ from tools.eval import eli_driver as D  # noqa: E402
 
 _G, _R, _Y, _X = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
 
-# (id, prompt, reasoning_mode, kind) — kind: "chat" | "grounded"
 _CHECKS = [
     ("greeting",      "hey, how's it going?",                         "quick",    "chat"),
     ("identity",      "who are you?",                                  "quick",    "grounded"),
@@ -62,7 +61,6 @@ def main(argv=None) -> int:
     ap.add_argument("--json", default="")
     args = ap.parse_args(argv)
 
-    # Probe the model once.
     probe = D.run_engine("hi", reasoning_mode="quick")
     if probe.get("skipped"):
         print(f"  {_Y}SKIP{_X} no model loadable ({probe.get('reason')}) — nothing to smoke-test.")

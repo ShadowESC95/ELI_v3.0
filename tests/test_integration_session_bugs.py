@@ -16,10 +16,6 @@ import re
 from unittest.mock import patch, MagicMock
 
 
-# ---------------------------------------------------------------------------
-# 1. Router: "what are you doing" must NOT route to SELF_REPORT
-# ---------------------------------------------------------------------------
-
 class TestRouterSelfReportOverTrigger:
     """The 'what are you' regex must not match 'what are you doing/working/up to'."""
 
@@ -74,10 +70,6 @@ class TestRouterSelfReportOverTrigger:
         )
 
 
-# ---------------------------------------------------------------------------
-# 2. CAI: critique text must never appear in the final response
-# ---------------------------------------------------------------------------
-
 class TestCAICritiqueLeak:
     """_run_constitutional_ai must reject a revision that contains P-lines."""
 
@@ -92,11 +84,9 @@ class TestCAICritiqueLeak:
         engine._get_chat_response = MagicMock(side_effect=[
             initial,
             "1. P1: the capability count needs clarifying — verify it before stating it.",
-            # Revision that leaks critique markers
             "P1: FAIL — still present\nP2: PASS\nP3: PASS\nP4: PASS\nP5: PASS",
         ])
         result = engine._run_constitutional_ai("Describe ELI.", "", {}, "")
-        # Must return initial draft, not the leaked critique
         assert re.search(r"P\d:\s*(PASS|FAIL)", result) is None, (
             f"CAI returned P1-P5 critique lines in the final response: {result!r}"
         )
@@ -134,10 +124,6 @@ class TestCAICritiqueLeak:
         )
 
 
-# ---------------------------------------------------------------------------
-# 4. RUNTIME_AUDIT: must actually check file content, not just existence
-# ---------------------------------------------------------------------------
-
 class TestRuntimeAuditIsReal:
     """RUNTIME_AUDIT must check syntax, merge conflicts, etc — not just existence."""
 
@@ -167,10 +153,8 @@ class TestRuntimeAuditIsReal:
         """A file with a syntax error must get status=FAIL, not PASS."""
 
         bad_file = tmp_path / "bad_syntax.py"
-        bad_file.write_text("def foo(\n    pass\n")  # syntax error
+        bad_file.write_text("def foo(\n    pass\n")
 
-        # Call _live_audit_file-equivalent logic directly
-        # by invoking the audit on a known-bad path
         text = bad_file.read_text()
         entry = {"path": str(bad_file), "status": "PASS", "issues": []}
         try:
@@ -222,10 +206,6 @@ class TestRuntimeAuditIsReal:
         )
 
 
-# ---------------------------------------------------------------------------
-# 5. World state: all 9 rooms are defined
-# ---------------------------------------------------------------------------
-
 class TestWorldStateInPersonaHandoff:
     """The world ontology defines all 9 symbolic rooms."""
 
@@ -245,10 +225,6 @@ class TestWorldStateInPersonaHandoff:
         )
 
 
-# ---------------------------------------------------------------------------
-# 6. EXPLAIN_COGNITION_RUNTIME: must not return hardcoded True booleans
-# ---------------------------------------------------------------------------
-
 class TestExplainCognitionRuntimeIsReal:
     """The cognition runtime report must reflect actual introspection, not hardcoded True."""
 
@@ -258,8 +234,6 @@ class TestExplainCognitionRuntimeIsReal:
         result = build_report("EXPLAIN_COGNITION_RUNTIME")
         report = result.get("report", {})
 
-        # The value should be True because CognitiveEngine IS in engine.py —
-        # but it must get there via AST, not hardcoding.
         assert "cognitive_engine_class_in_engine_py" in report, (
             "EXPLAIN_COGNITION_RUNTIME report is missing 'cognitive_engine_class_in_engine_py'"
         )

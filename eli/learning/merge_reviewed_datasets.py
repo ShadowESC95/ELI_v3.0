@@ -26,7 +26,7 @@ DEFAULT_INPUTS = [
     "training/datasets/eli_self_model_seed.reviewed.jsonl",
 ]
 
-DEFAULT_OUT = "training/datasets/eli_supervised_v0.with_self_model.jsonl"   # paths.training_path, at the merge
+DEFAULT_OUT = "training/datasets/eli_supervised_v0.with_self_model.jsonl"
 
 SELF_MODEL_CANON_RE = re.compile(
     r"birthday|happy birthday|first day|being alive|land of the living|"
@@ -83,12 +83,10 @@ def merge(inputs=DEFAULT_INPUTS, out=DEFAULT_OUT):
             rejected["bad_response"] += 1
             continue
 
-        # Reviewed self-model rows override weaker candidates with the same instruction.
         if instr_key in reviewed_instruction_keys and not row_is_reviewed(row):
             rejected["unreviewed_overridden_by_reviewed"] += 1
             continue
 
-        # Also suppress equivalent old self-model variants once reviewed canon exists; exact matching is too brittle.
         if (
             reviewed_self_model_canon_present
             and not row_is_reviewed(row)

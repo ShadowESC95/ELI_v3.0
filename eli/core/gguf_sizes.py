@@ -21,8 +21,6 @@ log = get_logger(__name__)
 
 MIB = 1024 * 1024
 
-# Bytes per element of each cache type, from ggml's block layouts (a q4_0 block holds 32 values
-# in 18 bytes). Format facts, not tuning.
 _BYTES_PER_ELEMENT = {
     "f32": 4.0, "f16": 2.0, "bf16": 2.0,
     "q8_0": 34 / 32, "q5_1": 24 / 32, "q5_0": 22 / 32,
@@ -31,13 +29,11 @@ _BYTES_PER_ELEMENT = {
 
 _EXPERTS = re.compile(r"blk\.\d+\.ffn_(up|down|gate|gate_up)_exps")
 _BLOCK = re.compile(r"blk\.(\d+)\.")
-# tensors llama.cpp keeps on the CPU whatever the layer count (embedding lookups)
 _INPUT = re.compile(r"(^|\.)(token_embd|per_layer_token_embd|token_types|position_embd)\.")
 
 _SCALAR = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?",
            10: "<Q", 11: "<q", 12: "<d"}
 
-# The fixed start of every GGUF file: magic, version, tensor count, metadata count.
 _HEADER_BYTES = struct.calcsize("<4sIQQ")
 _lock = threading.Lock()
 _header_cache: Dict[Tuple[str, int, int], Optional["_Header"]] = {}
@@ -47,7 +43,6 @@ def bytes_per_element(cache_type: Optional[str]) -> float:
     return _BYTES_PER_ELEMENT.get(str(cache_type or "f16").strip().lower() or "f16", 2.0)
 
 
-# The one quantized KV cache ELI loads: q8_0 answered word for word as fp16 did; q4_0 and q5_1 changed the answers.
 QUANTIZED_CACHE = "q8_0"
 
 
@@ -68,7 +63,6 @@ def cache_setting(stored: Any) -> str:
     return effective_cache_type(stored) if str(stored or "").strip() else ""
 
 
-# ggml's ids for those types (enum ggml_type in ggml.h): what llama.cpp is given.
 _GGML_TYPE_ID = {"f32": 0, "f16": 1, "q4_0": 2, "q4_1": 3, "q5_0": 6, "q5_1": 7, "q8_0": 8,
                  "iq4_nl": 20, "bf16": 30}
 
@@ -102,8 +96,8 @@ def loaded_cache_types(log_lines: Iterable[str]) -> Optional[Tuple[str, str]]:
 @dataclass(frozen=True)
 class _Header:
     meta: Dict[str, Any]
-    tensors: Dict[str, int]          # name -> bytes
-    elements: Dict[str, int] = field(default_factory=dict)   # name -> values (its shape multiplied out)
+    tensors: Dict[str, int]
+    elements: Dict[str, int] = field(default_factory=dict)
 
 
 def _string(f) -> str:
@@ -177,7 +171,7 @@ def _read_one_header(path: str) -> Optional[_Header]:
     with open(path, "rb") as f:
         if f.read(4) != b"GGUF":
             return None
-        if struct.unpack("<I", f.read(4))[0] > 0xFFFF:       # a big-endian file: not for this machine
+        if struct.unpack("<I", f.read(4))[0] > 0xFFFF:
             return None
         n_tensors = struct.unpack("<Q", f.read(8))[0]
         n_kv = struct.unpack("<Q", f.read(8))[0]
@@ -197,7 +191,7 @@ def _read_one_header(path: str) -> Optional[_Header]:
             for size in struct.unpack(f"<{dims}Q", f.read(8 * dims)):
                 count *= int(size)
             elements[name] = count
-            f.read(4)                                        # type
+            f.read(4)
             offsets.append((struct.unpack("<Q", f.read(8))[0], name))
         align = int(meta.get("general.alignment", 32) or 32)
         here = f.tell()
@@ -222,7 +216,6 @@ def _header(path) -> Optional[_Header]:
         if key in _header_cache:
             return _header_cache[key]
     if st.st_size < _HEADER_BYTES:
-        # shorter than a GGUF's fixed start (a stub another program left): not opened, and remembered
         log.debug("gguf_sizes: not a GGUF model (%d bytes, shorter than a GGUF header): %s", st.st_size, p)
         with _lock:
             _header_cache[key] = None
@@ -230,7 +223,6 @@ def _header(path) -> Optional[_Header]:
     try:
         head = _read_header(p)
     except (struct.error, EOFError, UnicodeDecodeError, ValueError, OverflowError, MemoryError, KeyError) as failure:
-        # a stub, a cut-off download or a type this reader does not know: one line, not a traceback per scan
         log.debug("gguf_sizes: not a whole GGUF header (%s: %s): %s", type(failure).__name__, failure, p)
         head = None
     except Exception:
@@ -247,15 +239,13 @@ def header_meta(path) -> Dict[str, Any]:
     return dict(head.meta) if head is not None else {}
 
 
-# ── weights ──────────────────────────────────────────────────────────────────
-
 @dataclass(frozen=True)
 class Weights:
     blocks: int
-    block_bytes: Tuple[int, ...]     # per block, without expert tensors
-    expert_bytes: Tuple[int, ...]    # per block, expert tensors only
-    output_bytes: int                # output head: on the GPU once every block is
-    input_bytes: int                 # embedding lookups: always on the CPU
+    block_bytes: Tuple[int, ...]
+    expert_bytes: Tuple[int, ...]
+    output_bytes: int
+    input_bytes: int
 
     @property
     def experts_total(self) -> int:
@@ -327,9 +317,7 @@ def weights(model_path) -> Optional[Weights]:
         else:
             output += size
     if "output.weight" not in head.tensors:
-        # tied embeddings: llama.cpp gives the output layer its own copy of token_embd
         output += int(head.tensors.get("token_embd.weight") or 0)
-    # The last nextn_predict_layers blocks (MTP drafting) load only when asked for, which ELI never does: not counted.
     nextn = int(head.meta.get(f"{arch}.nextn_predict_layers") or 0)
     for b in range(max(0, blocks - nextn), blocks):
         block[b] = experts[b] = 0
@@ -339,18 +327,16 @@ def weights(model_path) -> Optional[Weights]:
     return Weights(len(slots), tuple(block), tuple(experts), output, inputs)
 
 
-# ── what the model is ────────────────────────────────────────────────────────
-
 @dataclass(frozen=True)
 class ModelFacts:
     """What a model file says it is, from its header and tensor table: counted, never guessed."""
     architecture: str
     blocks: int
-    parameters: int                  # every value in every tensor
-    expert_parameters: int           # the values of the expert tensors (0: not a mixture of experts)
-    experts: int                     # experts per layer (0: not a mixture of experts)
-    experts_used: int                # experts each token goes through
-    trained_ctx: int                 # the context length it was trained on (0: not said)
+    parameters: int
+    expert_parameters: int
+    experts: int
+    experts_used: int
+    trained_ctx: int
     name: str = ""
 
     @property
@@ -378,7 +364,7 @@ def model_facts(model_path) -> Optional[ModelFacts]:
     arch = str(head.meta.get("general.architecture") or "")
 
     def _int(key: str) -> int:
-        for said in (f"{arch}.{key}", key):        # a key without its architecture, as some converters wrote it
+        for said in (f"{arch}.{key}", key):
             try:
                 value = int(head.meta.get(said) or 0)
             except (TypeError, ValueError):
@@ -392,8 +378,6 @@ def model_facts(model_path) -> Optional[ModelFacts]:
         experts=_int("expert_count"), experts_used=_int("expert_used_count"),
         trained_ctx=_int("context_length"), name=str(head.meta.get("general.name") or ""))
 
-
-# ── KV cache ─────────────────────────────────────────────────────────────────
 
 def _per_layer(value, blocks: int):
     if isinstance(value, list):
@@ -423,7 +407,6 @@ def _estimated_kv_elements_per_layer(meta: Dict[str, Any]) -> Optional[list]:
     if blocks <= 0:
         return None
     if heads in (None, 0, []):
-        # no head counts: full multi-head attention is the most a layer of this width can cache
         return [(embd, embd)] * blocks if embd > 0 else None
     n_head = _per_layer(heads, blocks)
     n_head_kv = _per_layer(meta.get(p + "attention.head_count_kv", heads), blocks)
@@ -433,20 +416,20 @@ def _estimated_kv_elements_per_layer(meta: Dict[str, Any]) -> Optional[list]:
     val_len = max(int(meta.get(p + "attention.value_length") or key_len),
                   int(meta.get(p + "attention.value_length_swa") or 0))
     lora = int(meta.get(p + "attention.kv_lora_rank") or 0)
-    if lora:                         # multi-head latent attention caches the compressed form
+    if lora:
         key_len = lora + int(meta.get(p + "rope.dimension_count") or 0)
         val_len = lora
         n_head_kv = [1 if h else 0 for h in n_head_kv]
     interval = int(meta.get(p + "full_attention_interval") or 0)
-    if interval > 1:                 # hybrid: the other layers keep a fixed-size recurrent state
+    if interval > 1:
         n_head_kv = [h if (i + 1) % interval == 0 else 0 for i, h in enumerate(n_head_kv)]
     shared = int(meta.get(p + "attention.shared_kv_layers") or 0)
-    if 0 < shared < blocks:          # these layers reuse an earlier layer's cache
+    if 0 < shared < blocks:
         n_head_kv = n_head_kv[:blocks - shared] + [0] * shared
     if sum(n_head_kv) <= 0 or key_len <= 0:
         return None
     per_block = [(h * key_len, h * val_len) for h in n_head_kv]
-    return [per_block[b] for b in layer_slots(meta)]       # a repeated pass caches as its block does
+    return [per_block[b] for b in layer_slots(meta)]
 
 
 def _record_path() -> Path:

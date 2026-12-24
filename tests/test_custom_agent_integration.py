@@ -49,10 +49,9 @@ def custom_agent_dir(tmp_path, monkeypatch):
     d.mkdir()
     (d / "temp_test_agent.py").write_text(_AGENT_SRC, encoding="utf-8")
     monkeypatch.setenv("ELI_CUSTOM_AGENTS_DIR", str(d))
-    monkeypatch.setenv("ELI_TRUST_ALL_AGENTS", "1")  # bypass trust for the load test
+    monkeypatch.setenv("ELI_TRUST_ALL_AGENTS", "1")
     snapshot = list(AB._ALL_AGENTS)
     yield d
-    # restore global agent list
     AB._ALL_AGENTS[:] = snapshot
 
 
@@ -65,8 +64,6 @@ def test_custom_agent_loads_and_is_tagged(custom_agent_dir):
 
 def test_custom_agent_included_in_dispatch_selection(custom_agent_dir):
     AB._load_custom_agents()
-    # Simulate the dispatch selection: a built-in selection that does NOT name the
-    # custom agent must still include it because it's tagged _custom.
     selected_names = {"memory", "knowledge_graph"}
     custom_names = {
         a.name for a in AB._ALL_AGENTS
@@ -85,8 +82,6 @@ def test_trust_round_trip(tmp_path, monkeypatch):
     """
     from eli.cognition import agent_trust
 
-    # agent_trust honours ELI_AGENT_TRUST_FILE — isolate through that rather than
-    # patching get_paths, which the new code does not use.
     monkeypatch.setenv("ELI_AGENT_TRUST_FILE", str(tmp_path / "trusted_agents.json"))
 
     f = tmp_path / "myagent.py"
@@ -102,6 +97,5 @@ def test_trust_round_trip(tmp_path, monkeypatch):
     assert [g["basename"] for g in grants] == ["myagent.py"]
     assert grants[0]["identity"] == str(f.resolve())
 
-    # Editing the file withdraws the approval automatically.
     f.write_text("# agent\nimport os\n", encoding="utf-8")
     assert agent_trust.inspect(f)["status"] == agent_trust.MODIFIED

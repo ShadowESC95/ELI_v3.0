@@ -25,7 +25,7 @@ def test_escalation_reads_only_the_current_users_turns():
     memory.get_recent_conversation.assert_called_once()
     _, kwargs = memory.get_recent_conversation.call_args
     assert kwargs.get("user_id") == "alice"
-    assert "session_id" not in kwargs  # any of alice's sessions
+    assert "session_id" not in kwargs
     assert esc.call_args.kwargs["recent_turns"] == [{"role": "user", "content": "hi"}]
 
 

@@ -26,8 +26,6 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional
 
 
-# Internal HTTP helpers (stdlib-only, no requests dependency)
-
 DEFAULT_PORT = 11434
 DEFAULT_HOST = f"http://127.0.0.1:{DEFAULT_PORT}"
 
@@ -53,7 +51,6 @@ def normalise_host(raw: str) -> str:
     scheme, _, rest = h.partition("://")
     if not rest:
         return DEFAULT_HOST
-    # IPv6 literals are bracketed, so look for ':' only after the closing bracket.
     hostport, slash, path = rest.partition("/")
     if hostport.startswith("["):
         has_port = "]:" in hostport
@@ -139,7 +136,7 @@ def _get(path: str, timeout: int = 10) -> Dict[str, Any]:
             with urllib.request.urlopen(url, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8", errors="ignore"))
         except urllib.error.URLError as e:
-            last = e            # try the next candidate (IPv6→IPv4 fallback)
+            last = e
         except json.JSONDecodeError as e:
             raise RuntimeError(f"Ollama returned invalid JSON from {path}: {e}") from e
     raise ConnectionError(f"Ollama unreachable at {bases[0]}: {last}") from last
@@ -162,7 +159,6 @@ def _post(path: str, payload: Dict[str, Any], timeout: int = 120) -> Dict[str, A
                 raw = resp.read().decode("utf-8", errors="ignore")
                 return json.loads(raw) if raw.strip() else {}
         except urllib.error.HTTPError as e:
-            # The server answered — a different candidate won't help.
             raw = ""
             try:
                 raw = e.read().decode("utf-8", errors="ignore")
@@ -170,7 +166,7 @@ def _post(path: str, payload: Dict[str, Any], timeout: int = 120) -> Dict[str, A
                 _log.debug("could not read Ollama error body", exc_info=True)
             raise RuntimeError(f"Ollama HTTP {e.code} on {path}: {raw[:300]}") from e
         except urllib.error.URLError as e:
-            last = e            # unreachable — try the next candidate
+            last = e
     raise ConnectionError(f"Ollama unreachable at {bases[0]}: {last}") from last
 
 
@@ -190,8 +186,6 @@ def _delete(path: str, payload: Dict[str, Any], timeout: int = 30) -> bool:
     except Exception:
         return False
 
-
-# Public API
 
 def is_running() -> bool:
     """Return True if Ollama is reachable."""
@@ -223,7 +217,6 @@ def ensure_server_running(timeout: float = 8.0, *, user_choice: bool = False) ->
     skippable with ``ELI_OLLAMA_AUTOSTART=0``. Returns True if reachable (already or after start).
     """
     global _autostart_tried
-    # Ollama starts only when its provider is chosen, or while the user is choosing it (user_choice).
     if not (user_choice or ollama_chosen()):
         return False
     if is_running():
@@ -239,7 +232,7 @@ def ensure_server_running(timeout: float = 8.0, *, user_choice: bool = False) ->
         return False
     base = candidate_hosts()[0]
     if not any(x in base for x in ("localhost", "127.", "::1", "0.0.0.0")):
-        return False   # a remote Ollama is the owner's to start, not ours
+        return False
     import subprocess as _sp
     import time as _t
     try:
@@ -330,7 +323,6 @@ def open_models_folder() -> bool:
         return False
 
 
-# Popular registry tags for one-click pull in the GUI.
 POPULAR_OLLAMA_MODELS = (
     "llama3.2:3b",
     "llama3.2:1b",
@@ -361,7 +353,6 @@ def get_active_model() -> Optional[str]:
     except Exception:
         pass
 
-    # Auto-select first installed model
     models = list_models()
     return models[0] if models else None
 
@@ -433,8 +424,6 @@ def delete_model(model: str) -> Dict[str, Any]:
     return {"ok": ok, "model": model}
 
 
-# Chat completion (matches GGUF's chat_completion() signature)
-
 def chat(
     model: str,
     messages: List[Dict[str, str]],
@@ -468,7 +457,7 @@ def chat(
 
     if not ollama_chosen():
         raise RuntimeError("Ollama is not ELI's selected backend; choose an Ollama model in Settings or at start-up")
-    ensure_server_running()   # an Ollama model is being used: the one time it should start
+    ensure_server_running()
     data = _post("/api/chat", payload, timeout=180)
     msg = data.get("message", {})
     return (msg.get("content") or "").strip()
@@ -490,9 +479,8 @@ def chat_completion(
         return ("[Ollama is not ELI's selected backend. To use an Ollama model, choose it in "
                 "Settings > Model or at start-up; ELI is using its GGUF model.]")
     if not is_running():
-        ensure_server_running()   # a reply is being asked of the chosen Ollama model: start it if installed
+        ensure_server_running()
     if not is_running():
-        # Platform-specific advice, naming the host that was tried.
         return (
             f"[Ollama is not reachable at {candidate_hosts()[0]}]\n"
             f"{install_hint()}\n"
@@ -533,8 +521,6 @@ def chat_completion(
     except Exception as e:
         return f"[Unexpected Ollama error: {e}]"
 
-
-# Backward-compat generate() matching GGUF's generate() API
 
 def generate(
     prompt: str,

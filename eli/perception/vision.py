@@ -30,7 +30,6 @@ except Exception:  # pragma: no cover
     log = logging.getLogger("eli.vision")
 
 
-# Vision model resolution, no model name or size hardcoded: env (ELI_VISION_MODEL/_MMPROJ and the FAST pair), then settings.json, then discovery (any GGUF with a paired projector; largest primary, smallest the fast glance). Quant/format/role tokens below carry no model identity when matching a projector.
 _GENERIC_TOKENS = frozenset({
     "f16", "f32", "bf16", "fp16", "q2", "q3", "q4", "q5", "q6", "q8",
     "k", "m", "s", "l", "xl", "xs", "0", "1",
@@ -87,7 +86,6 @@ def _discover_vl_pairs(models_dir):
         beside = [b for b in bases if b not in seen_base and b.parent == proj.parent]
         for b in beside:
             affinity = len(proj_tokens & _names_of(b))
-            # "mmproj-F16.gguf" names no model: with one language model beside it, that is the one
             if affinity > 0 or len(beside) == 1:
                 scored.append((affinity, _safe_size(b), b))
         if not scored:
@@ -103,12 +101,11 @@ def _discover_vl_pairs(models_dir):
 def _candidate_model_dirs():
     """Every folder ELI looks in for models (eli/core/model_folders: its own, the folders of the
     models the settings name and of the one loaded, the folders the user named), each once."""
-    # The one folder list only (eli/core/model_folders), never the home or what holds it.
     dirs = []
     try:
         from eli.core.model_folders import model_folders
         dirs += model_folders()
-    except (ImportError, OSError, ValueError) as failure:   # the folder list is a convenience; discovery goes on
+    except (ImportError, OSError, ValueError) as failure:
         log.debug("model folders unavailable to vision discovery: %s", failure)
     seen, out = set(), []
     for d in dirs:
@@ -154,7 +151,6 @@ def _discovered_pairs():
     return _discovery_cache
 
 
-# Architecture / filename → llama-cpp chat-handler class: architecture wins when readable; overridable via `vision_chat_handler`; most specific hints first.
 _HANDLER_ARCH = {
     "qwen2vl": "Qwen25VLChatHandler",
     "qwen2.5vl": "Qwen25VLChatHandler",
@@ -184,7 +180,6 @@ _HANDLER_HINTS = (
     ("llava",          "Llava15ChatHandler"),
 )
 
-# Generic fallback when no hint matches: Llava 1.5, the most widely shared multimodal GGUF chat format.
 _DEFAULT_HANDLER = "Llava15ChatHandler"
 
 
@@ -193,7 +188,6 @@ def _resolve_handler_class(model_path: str, explicit: str = ""):
     config override → architecture → filename → generic. Returns (cls, name)."""
     from llama_cpp import llama_chat_format as _lcf
     name = (explicit or "").strip()
-    # The generic handler reads the model's own template and projector; the named ones are for a build without it.
     if not name and hasattr(_lcf, "MTMDChatHandler"):
         name = "MTMDChatHandler"
     if not name:
@@ -229,7 +223,6 @@ _DEFAULT_PROMPT = (
     "factual. Do not invent anything you cannot actually see."
 )
 
-# Example repo for the install hint only: ELI works with any VL GGUF + projector.
 _EXAMPLE_HF_REPO = "unsloth/Qwen2.5-VL-7B-Instruct-GGUF"
 
 
@@ -247,7 +240,7 @@ def vision_settings() -> Dict[str, Any]:
     falling back to structural discovery so no model name is hardcoded."""
     pairs = _discovered_pairs()
     disc_primary = pairs[0] if pairs else None
-    disc_fast = pairs[-1] if len(pairs) >= 2 else None  # smallest distinct pair
+    disc_fast = pairs[-1] if len(pairs) >= 2 else None
 
     def _resolve(env_key: str, cfg_key: str, disc_path) -> str:
         v = (os.environ.get(env_key) or "").strip()
@@ -279,16 +272,13 @@ def vision_settings() -> Dict[str, Any]:
         "mmproj_path": mmproj,
         "chat_handler": chat_handler,
         "n_ctx": _as_int(_cfg("vision_n_ctx", 4096), 4096),
-        # All layers on GPU by default: the text model is unloaded first.
-        "n_gpu_layers": _as_int(_cfg("vision_n_gpu_layers", -1), -1),       # -1: every layer
+        "n_gpu_layers": _as_int(_cfg("vision_n_gpu_layers", -1), -1),
         "n_batch": _as_int(_cfg("vision_n_batch", 256), 256),
-        # Downscale large screenshots (a 4K grab is thousands of image tokens and can crash the clip encoder); OCR covers exact text at full resolution.
         "max_image_px": _as_int(_cfg("vision_max_image_px", 1280), 1280),
         "max_tokens": _as_int(_cfg("vision_max_tokens", 512), 512),
         "temperature": float(_cfg("vision_temperature", 0.2) or 0.2),
         "repeat_penalty": float(_cfg("vision_repeat_penalty", 1.3) or 1.3),
         "default_prompt": str(_cfg("vision_default_prompt", _DEFAULT_PROMPT) or _DEFAULT_PROMPT),
-        # Fast glance model (Moondream)
         "fast_enabled": bool(_cfg("vision_fast_enabled", True)),
         "fast_model_path": _resolve("ELI_VISION_FAST_MODEL", "vision_fast_model_path",
                                     disc_fast[0] if disc_fast else None),
@@ -297,7 +287,6 @@ def vision_settings() -> Dict[str, Any]:
         "fast_chat_handler": fast_chat_handler,
         "fast_n_ctx": _as_int(_cfg("vision_fast_n_ctx", 2048), 2048),
         "fast_n_gpu_layers": _as_int(_cfg("vision_fast_n_gpu_layers", -1), -1),
-        # Co-resident mode: keep the text model loaded and run the fast model alongside it (no reload per glance); off by default, else fast glances hot-swap too.
         "fast_no_swap": bool(_cfg("vision_fast_no_swap", False)),
     }
 
@@ -390,7 +379,7 @@ def _downscaled_png_bytes(path: str, max_px: int) -> Optional[bytes]:
             w, h = img.width, img.height
             longest = max(w, h)
             if max_px <= 0 or longest <= max_px:
-                return None  # no downscale needed
+                return None
             scale = max_px / float(longest)
             new_size = (max(1, int(w * scale)), max(1, int(h * scale)))
             img = img.resize(new_size, Image.LANCZOS)
@@ -418,8 +407,6 @@ def _image_data_uri(path: str, max_px: int = 0) -> str:
     return f"data:image/{mime};base64,{b64}"
 
 
-# Module-level handle so a loaded VL model could be reused within one swap
-# window if ever needed; normally loaded and closed per call.
 _vl_llm = None
 
 
@@ -454,12 +441,10 @@ def _force_cpu_clip() -> None:
 def _load_vl(settings: Dict[str, Any], fast: bool = False):
     from llama_cpp import Llama
 
-    # Vision encoder on CPU by default (GPU clip segfaults on some builds/GPUs).
     if not bool(_cfg("vision_clip_on_gpu", False)):
         _force_cpu_clip()
 
     if fast:
-        # Local glance model: the constructor takes a local clip file, never from_pretrained (the network).
         model = _abs(settings["fast_model_path"])
         mmproj = _abs(settings["fast_mmproj_path"])
         n_ctx = int(settings["fast_n_ctx"])
@@ -494,7 +479,6 @@ def _close_vl(llm) -> None:
         pass
 
 
-# Co-resident fast model: loaded once, before the text model, and kept
 _resident_fast_vl = None
 
 
@@ -547,7 +531,6 @@ def describe_image(
 
     settings = vision_settings()
 
-    # Choose the model: fast (Moondream) when asked and available, else primary.
     use_fast = False
     if prefer_fast:
         _fok, _freason = fast_vision_available()
@@ -556,25 +539,21 @@ def describe_image(
     if not use_fast:
         ok, reason = vision_available()
         if not ok:
-            # If a fast glance was wanted but neither is ready, surface both reasons.
             if prefer_fast:
                 _fok, _freason = fast_vision_available()
                 reason = f"{reason} (fast: {_freason})"
             return {"ok": False, "text": "", "error": reason, "hint": install_hint(),
                     "swapped": False}
 
-    # A resident fast model (co-resident mode) is reused: no load, no swap, no close.
     use_resident = bool(use_fast and _resident_fast_vl is not None)
     no_swap = bool(use_resident or (use_fast and settings.get("fast_no_swap")))
     if use_fast:
-        # The fast model is tuned for short, direct queries: a terse native prompt; OCR and the text model supply the detail.
         prompt = str(_cfg("vision_fast_prompt", "Describe what is shown in this image in one or two sentences.")).strip()
     else:
         prompt = (prompt or settings["default_prompt"]).strip()
     max_tokens = int(max_tokens or settings["max_tokens"])
     _model_path = settings["fast_model_path"] if use_fast else settings["model_path"]
 
-    # Hold the shared LLM lock for the whole swap, so no text call reaches a half-loaded GPU.
     try:
         from eli.cognition import gguf_inference as gi
     except Exception as e:
@@ -601,7 +580,6 @@ def describe_image(
             messages=messages,
             max_tokens=max_tokens,
             temperature=float(settings["temperature"]),
-            # Curb repetition loops on repetitive screens: repeat_penalty + top_k.
             repeat_penalty=float(settings.get("repeat_penalty", 1.3)),
             top_p=0.9,
             top_k=40,
@@ -620,7 +598,6 @@ def describe_image(
         except Exception:
             text_was_loaded = False
         try:
-            # Free the text model's VRAM before loading VL, unless the fast model runs co-resident.
             if not no_swap:
                 try:
                     gi.unload_model()
@@ -640,7 +617,6 @@ def describe_image(
             return {"ok": False, "text": "", "error": f"Vision inference failed: {e}",
                     "swapped": swapped}
         finally:
-            # Never close the RESIDENT model — it stays loaded for reuse.
             if not use_resident:
                 _close_vl(vl)
 
@@ -650,7 +626,6 @@ def describe_image(
     else:
         result = _run()
 
-    # Restore the text model only if it was swapped out, and only after the llama.cpp lock is let go (its loader takes the embed lock first; restoring under the llama.cpp lock could deadlock with an embed).
     if text_was_loaded and swapped:
         for attempt in range(2):
             try:

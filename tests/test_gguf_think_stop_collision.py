@@ -44,12 +44,10 @@ def test_thinking_model_drops_label_stops(monkeypatch):
         monkeypatch, thinking=True,
         model_path="models/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
     )
-    # No natural-language turn labels — they'd fire inside <think>.
     assert "User:" not in stop
     assert "USER:" not in stop
     assert "Assistant:" not in stop
     assert "\nUser:" not in stop
-    # The real terminator survives, so the turn still ends correctly.
     assert "<|im_end|>" in stop
 
 
@@ -58,15 +56,12 @@ def test_non_thinking_model_keeps_label_stops(monkeypatch):
         monkeypatch, thinking=False,
         model_path="models/Qwen2.5-7B-Instruct-Q4_K_M.gguf",
     )
-    # Base / non-reasoning models keep the crude run-on guard.
     assert "User:" in stop
     assert "Assistant:" in stop
     assert "<|im_end|>" in stop
 
 
 def test_streaming_path_uses_same_stop_policy(monkeypatch):
-    # The stream branch shares the stop list — verify a thinking model is
-    # protected there too (the live bug surfaced first on the streaming path).
     captured = {}
     monkeypatch.setattr(g, "load_model", lambda *a, **k: object())
     monkeypatch.setattr(g, "_ctx_max_tokens", lambda *a, **k: 4096)

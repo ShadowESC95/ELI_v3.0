@@ -8,7 +8,7 @@ from typing import Any
 from eli.bundles import Bundle, Offer, discover, offers
 
 log = logging.getLogger("eli.bundles")
-SETTING = "startup_target"  # "ask" (default) | "eli" | "bundle:<id>"
+SETTING = "startup_target"
 
 
 def _settings() -> dict[str, Any]:
@@ -63,10 +63,6 @@ def choose(bundles: dict[str, Bundle]) -> str | None:
 
     app = QApplication.instance()
     if app is None:
-        # Named before the application is made, as the main window's is: a desktop reads the name
-        # when the first window maps, and made from an empty argument list GNOME called ELI
-        # "chooser.py" ("chooser.py is not responding"). The desktop entry is the one ELI's
-        # launchers install.
         import sys
         from eli.gui.branding import APP_NAME
         from eli.runtime.desktop_launchers import _desktop_stem
@@ -98,7 +94,6 @@ def choose(bundles: dict[str, Bundle]) -> str | None:
     states = {offer.id: offer for offer in listed}
 
     def enter_key(label: str = "") -> None:
-        # a key entered here is activated, and the choice is asked again with what it opened
         from PySide6.QtWidgets import QMessageBox
         from eli.gui.license_dialog import enter_licence_key
         said = enter_licence_key(label=label)
@@ -152,5 +147,5 @@ def target_at_startup(args: list[str]) -> str | None:
             return setting[7:]
     choice = choose(bundles)
     if choice is None:
-        raise SystemExit(0)  # closed without choosing: open nothing
+        raise SystemExit(0)
     return None if choice == "eli" else choice

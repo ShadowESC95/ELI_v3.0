@@ -56,8 +56,6 @@ def _assert_self_report_result(out, *, quick: bool):
             "self_report_recent_updates_grounded_no_gguf_v5",
         } or str(out.get("evidence_source") or "").startswith("self_report_recent_updates_")
         assert report.get("quick_direct_allowed") is False
-        # V4 succeeded deterministically without GGUF. V5 fails closed if
-        # non-Quick synthesis cannot be completed.
         if out.get("ok") is True:
             assert "Grounded ELI self-report" in out.get("content")
             assert report.get("synthesis_validated") is True

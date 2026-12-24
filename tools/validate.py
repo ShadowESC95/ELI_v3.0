@@ -30,10 +30,6 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[1]
 _G, _R, _B, _X = "\033[32m", "\033[31m", "\033[34m", "\033[0m"
 
-# Model/runtime env overrides (e.g. a hand-picked eval model) must NOT leak into the
-# pytest suite — the suite asserts DEFAULT/configured behaviour (model tier, settings,
-# paths), so a model override makes it false-fail. The eval keeps the env; the suite
-# runs with these stripped.
 _MODEL_ENV = (
     "ELI_MODEL_PATH", "ELI_GGUF_MODEL_PATH", "ELI_MODEL", "ELI_CUSTOM_MODEL_PATH",
     "ELI_BUNDLED_MODEL_PATH", "ELI_MODEL_TIER", "ELI_MODEL_THINK",
@@ -71,9 +67,7 @@ def main(argv=None) -> int:
         eval_cmd.append("--smoke")
     elif args.engine:
         eval_cmd += ["--target", "all"]
-    # else: default target=router (fast, model-free)
 
-    # Suite first (fast, fail-fast on code regressions) before the slow engine eval.
     results: list[tuple[str, bool]] = []
     if not args.no_suite:
         results.append(("Full test suite",

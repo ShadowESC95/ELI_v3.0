@@ -45,7 +45,5 @@ def test_env_switch_beats_settings(monkeypatch):
     assert moe_offload.mode() == "all"
     monkeypatch.setenv("ELI_MOE_EXPERT_OFFLOAD", "nonsense")
     assert moe_offload.mode() == "auto"
-    # "On" was the start-up window's name for every layer's experts in RAM, offered as "all layers on
-    # the GPU ... usually much faster": what it said is auto
     monkeypatch.setenv("ELI_MOE_EXPERT_OFFLOAD", "on")
     assert moe_offload.mode() == "auto"

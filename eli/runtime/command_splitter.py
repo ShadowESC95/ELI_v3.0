@@ -26,38 +26,30 @@ from typing import Callable, List, Optional
 
 log = logging.getLogger(__name__)
 
-# Conjunctions that separate chained commands; "and then" / "and also" before bare "and"/"then".
 _CONJ_RX = re.compile(
     r"\s+(?:and then|and also|;|,\s*then\s+|\bthen\b|\band\b)\s+", re.I)
 
-# "analyse and summarise report.docx" is one request: these verbs engage one file (the router's SUMMARIZE_FILE).
 _FILE_ENGAGE_VERBS = re.compile(r"^\s*(?:summari[sz]e|analyse|analyze|read|look\s+at)\b", re.I)
 
-# Imperative verbs a real command starts with; only real imperatives, as manifest nouns would split ordinary phrases.
 _SPLIT_VERBS = (
     r"open|launch|start|play|pause|stop|close|quit|kill|set|get|fetch|show"
     r"|check|run|remind|turn|mute|unmute|screenshot|take|send|search|find|read"
     r"|generate|create|write|build|schedule|update|download|enable|disable|email"
     r"|message|post|analyse|analyze|examine|review|make|give me|tell me to"
-    # capability-derived imperatives
     r"|do|add|cancel|clear|compare|confirm|convert|decline|design|diagnose|diff|dictate"
     r"|execute|exit|explain|fix|focus|help|hide|import|list|listen"
     r"|maximise|maximize|minimise|minimize|next|previous|prepare|refresh"
     r"|remove|rename|repeat|resolve|restore|resume|say|shuffle|skip|speak"
     r"|summarise|summarize|switch|test|tile|train|transcribe"
-    # desktop-control imperatives
     r"|click|press|type|copy|paste|scroll|move|select|record|toggle"
     r"|install|uninstall|connect|disconnect|increase|decrease|lower|raise"
 )
 _IMP_START = re.compile(r"^\s*(" + _SPLIT_VERBS + r")\b", re.I)
-# Verbs a command also starts with that do not divide a sentence in two ("save it and tell me when it is done").
-# "work out which boat came in second and write its name to ~/kite/second.txt" is work to do, and was talk.
 _ALSO_STARTS = ("call|delete|describe|forget|give|improve|look|remember|repair|save|store|tell|volume|go to|navigate|browse|visit"
                 "|work out|work it out|figure out|figure it out|calculate|compute|draft")
 _COMMAND_START = re.compile(r"^\s*(" + _SPLIT_VERBS + "|" + _ALSO_STARTS + r")\b", re.I)
 COMMAND_VERBS = tuple(sorted({v for v in (_SPLIT_VERBS + "|" + _ALSO_STARTS).split("|") if " " not in v}))
 
-# Verbs listed inside what is being asked for, not instructions of their own.
 _INSIDE_A_PHRASE = r"\b(?:with|that|which|to|can|could|using|supporting|implementing|including)\s+(?:[\w-]+,\s*)*"
 _ENDS_ON_A_LISTED_VERB = re.compile(_INSIDE_A_PHRASE + r"(?:" + _SPLIT_VERBS + "|" + _ALSO_STARTS + r")\s*$", re.I)
 _ENDS_ON_A_LISTED_WORD = re.compile(_INSIDE_A_PHRASE + r"[\w-]+\s*$", re.I)
@@ -110,40 +102,28 @@ def split_commands(text: str, *, max_parts: int = 5) -> Optional[List[str]]:
     return [_trim_trailing_chatter(p) for p in parts]
 
 
-# Instructions and talk: read by the form of a sentence only; no action is named here.
-
-# What may stand in front of an instruction without changing it: a greeting, an address, a courtesy, a correction's opening.
-# "right" before "click" is the mouse's button ("right click on the desktop" clicked the word "desktop").
 _LEAD = re.compile(
     r"^\s*(?:(?:and|but|so|then|also|now|ok|okay|alright|right(?![\s-]+click)|well|hey|hi|hello|yo|eli|please|pls|kindly|"
     r"just|quickly|buddy|bud|mate|man|good|great|nice|cool|thanks|thank you|cheers|yes|yeah|yep|yup|sure|fine|"
     r"go on|go ahead|come on|no+|nope|nah|wait|hold on|hang on|actually|sorry|oops|oh|hmm+|um+|uh+)\b[\s,.!:;-]*"
-    # "see, ..." and "look, ..." call for attention; "see if ..." and "look up ..." are verbs
     r"|(?:see|look|listen)\s*[,.!:;-]+\s*)*",
     re.I)
-# The frame of a request. What follows it is the instruction.
 _REQUEST = re.compile(
     r"^(?:(?:can|could|would|will|won'?t) (?:you|u)(?: (?:please|kindly|just|now|also|quickly))*"
     r"|i(?:'d| would) (?:like|love)(?: (?:you|for you))? to|i (?:want|need)(?: you)? to|i wanna"
     r"|you (?:can|could|may)(?: (?:now|just|also))?|go ahead and|let'?s|time to"
     r"|why (?:don'?t|not) (?:you|u|we)(?: just)?|how about (?:you|u|we)(?: just)?)\s+", re.I)
-# A sentence about something starts with who or what it is about, or with the verb that asks.
 _ABOUT = re.compile(
     r"^(?:you|u|i|it|he|she|they|we|that|this|these|those|there|someone|something|nothing|everything|"
     r"you'?re|you'?ve|you'?d|i'?m|i'?ve|i'?d|it'?s|that'?s|there'?s|"
     r"why|what(?:'?s)?|who(?:'?s)?|whose|where(?:'?s)?|when|which|how(?:'?s)?|"
     r"did|didn'?t|haven'?t|has|hasn'?t|hadn'?t|was|wasn'?t|were|weren'?t|is|isn'?t|are|aren'?t|am|does|doesn'?t|"
-    # "have you opened it?" asks; "have the summary ready by tomorrow" tells
     r"(?:do|have|had) (?:you|u|i|we|they|it|he|she|that|this))\b(?![.-]\w)", re.I)
-# Where a sentence about something turns to telling ELI what to do; in unpunctuated speech a request frame marks it.
 _CLAUSE_END = re.compile(
     r"[,;]\s+|\s+[-–—]\s+|\s*/\s*(?=[a-z])"
     r"|\s+(?=(?:can|could|would|will) (?:you|u)\b|i(?:'d| would) like you to\b|i (?:want|need) you to\b|please\s+\w)")
-# A sentence ends at its stop, including one inside a closing bracket or quotation mark.
 _SENTENCE_END = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][)\]\"'’”]))[\s]+(?=[^\s])|\n+")
-# A full stop that does not end a sentence (abbreviations, initials).
 _ABBREVIATION = re.compile(r"\b(?:mr|mrs|ms|dr|st|vs|feat|ft|vol|pt|jr|sr|inc|ltd|e\.g|i\.e|etc|[a-z])\.$", re.I)
-# "no. 5" is a number; "No. Open firefox" is a "no" and then an instruction.
 _NUMBER_SIGN = re.compile(r"\bno\.$", re.I)
 
 
@@ -161,11 +141,9 @@ def sentences(text: str) -> List[str]:
     return [part for sentence in out for part in _at_the_turn(sentence)]
 
 
-# Where one instruction ends and the next begins inside a sentence.
 _NEXT_INSTRUCTION = re.compile(r"\s*[,;]\s*(?:and\s+(?:then\s+)?|then\s+)?|\s+(?:and\s+then|and|then)\s+", re.I)
 
 
-# "check the last, say 7-8 messages, ...": "say" before an amount is an aside, not "speak"
 _ASIDE = re.compile(r"say\s+(?:about\s+|around\s+|roughly\s+|maybe\s+)?\d", re.I)
 
 
@@ -182,7 +160,6 @@ def instructions_in(sentence: str, of_its_own: Callable[[str, str], bool] = lamb
     parts: List[str] = []
     start = 0
     for brk in _NEXT_INSTRUCTION.finditer(sentence):
-        # Both sides must be instructions.
         before, after = sentence[start:brk.start()], sentence[brk.end():]
         known = (bool(parts) or _starts_instruction(before)) and _starts_instruction(after)
         nxt = _NEXT_INSTRUCTION.search(after)
@@ -193,7 +170,6 @@ def instructions_in(sentence: str, of_its_own: Callable[[str, str], bool] = lamb
     return [p.strip(" ,;") for p in parts if p.strip(" ,;")]
 
 
-# An instruction whose object only points back at what was just said: "remember that", "write that down", "save it".
 POINTS_BACK_ONLY = re.compile(r"^\s*(?P<verb>[a-z]+(?:\s+[a-z]+)?)\s+(?:that|this|it)(?P<down>\s+down)?[\s.!]*$", re.I)
 
 
@@ -203,7 +179,6 @@ def _at_the_turn(sentence: str) -> List[str]:
     breaks = list(_CLAUSE_END.finditer(sentence))
     if breaks and POINTS_BACK_ONLY.match(_LEAD.sub("", sentence[breaks[-1].end():], count=1)):
         cut = breaks[-1].start() + (1 if sentence[breaks[-1].start()] in ",;" else 0)
-        # what it points back at is something said: "play X, then pause it" is two instructions, read as one
         if sentence[:cut].strip(" ,;/") and not _starts_instruction(sentence[:cut]):
             return [sentence[:cut].strip(" /"), sentence[breaks[-1].end():].strip()]
     if instruction(sentence):
@@ -223,8 +198,6 @@ def starts_with_command(text: str, *, after_lead: bool = False) -> bool:
     return bool(_COMMAND_START.match(_LEAD.sub("", said, count=1) if after_lead else said))
 
 
-# A phrase in front of an instruction that says what to use or where, up to its comma: "using the files in ~/kite,
-# work out ...", "from the logs in ~/kite, write ...". A preposition starts it.
 _PHRASE_IN_FRONT = re.compile(
     r"^(?:using|from|with|in|on|for|by|after|before|given|based\s+on|according\s+to|out\s+of)\s[^,;]*[,;]\s*", re.I)
 
@@ -247,7 +220,6 @@ def after_lead(text: str) -> str:
     return rest if rest != said and _COMMAND_START.match(rest) else said
 
 
-# Frames that ask ELI; "i want to" / "i need to" alone say what the user wants or must do.
 _ASKS_ELI = re.compile(
     r"^(?:(?:can|could|would|will|won'?t) (?:you|u)\b|i(?:'d| would) (?:like|love) (?:you|for you) to\b"
     r"|i (?:want|need) you to\b|go ahead and\b|why (?:don'?t|not) (?:you|u)\b|how about (?:you|u)\b)", re.I)
@@ -258,16 +230,13 @@ def is_request(sentence: str) -> bool:
     return bool(_ASKS_ELI.match(_LEAD.sub("", str(sentence or "").strip(), count=1)))
 
 
-# Someone saying something, by how it starts: "i know what day it is", "you can see what i'm watching".
 _SAYS = re.compile(r"^(?:i|i'm|i've|i'll|we|we're|you|you're|he|she|they|they're|it|it's|that|that's|there|there's|"
                    r"this|don't|dont|do not)\b"
-                   # "your memories/databases were a mess last spring": what is named, then what it is or was
                    r"|^(?:your|my|our|his|her|their|its|the)\s+(?:[\w/'’-]+\s+){0,3}?"
                    r"(?:is|are|was|were|has|have|had|seems?|seemed|looks?|looked)\b", re.I)
 _SAYS_WHAT_THEY_WANT = re.compile(
     r"^(?:i|we)\s+(?:want|need|wonder|would\s+like|'d\s+like)\b|^i'd\s+like\b|^you\s+tell\b"
     r"|^(?:i\s+am|i'?m|we\s+are|we'?re)\s+(?:looking\s+for|after|trying\s+to\s+(?:find|get|see))\b"
-    # the same question again, "i said the day and time"; not "i said it's raining"
     r"|^i\s+(?:said|asked|meant)\b(?!\s+(?:i|i'm|we|you|you're|he|she|they|it|it's|that)\b)", re.I)
 
 
@@ -284,7 +253,6 @@ def says_rather_than_asks(text: str) -> bool:
     return True
 
 
-# A sentence that asks, by how it starts ("how does ...", "what files ...", "is it ...").
 _ASKING_LEAD = re.compile(r"^(?:what|which|who|whom|whose|when|where|why|how|is|are|was|were|do|does|did|can|could|will|"
                           r"would|should|have|has)\b", re.I)
 
@@ -350,7 +318,6 @@ def tells_by_form(sentence: str) -> bool:
     or "it" was taken for an instruction, so "Note: the red box is not the blue one." before a
     question wrote a note, and a rule about switches and a lamp was sent to the smart home."""
     said = _LEAD.sub("", str(sentence or "").strip(), count=1)
-    # "go search the web", "go and open it": the verb comes after "go"; "go to example.org" is said as it is
     if _REQUEST.match(said) or _COMMAND_START.match(said) or _COMMAND_START.match(re.sub(r"^go\s+(?:and\s+)?", "", said, flags=re.I)):
         return True
     words = re.findall(r"[a-z]+", said.lower())
@@ -358,7 +325,6 @@ def tells_by_form(sentence: str) -> bool:
     return bool(words) and all(w in vocab or len(w) > 2 and any(c.startswith(w) for c in vocab) for w in words)
 
 
-# After "tell me", what asks to be told later, when something happens: a watch or a reminder, not a reply.
 _TOLD_LATER = frozenset(("to", "when", "whenever", "once", "if", "as"))
 
 
@@ -378,7 +344,6 @@ def _asks_rather_than_tells(sentence: str) -> bool:
             and not (_REQUEST.match(said) or is_request(said) or starts_with_command(said)))
 
 
-# What a correction starts with, before what it names; an adverb may come between "i" and its verb.
 _I_MEANT = r"i\s+(?:\w+ly\s+)?(?:meant|said|asked\s+(?:about|for))\b[\s,:-]*"
 _CORRECTION_LEAD = re.compile(
     r"^\s*(?:(?:no+|nope|nah|not\s+(?:that|this|it)(?:\s+one)?|wrong)\b[\s,.!:-]*"
@@ -400,7 +365,6 @@ def without_correction_lead(text: str) -> str:
     return correction(text) or str(text or "").strip()
 
 
-# The closed class of words that complete a command after its verb or noun ("volume down", "turn it off").
 COMPLETERS = ("up", "down", "on", "off", "in", "out", "back", "forward", "next", "previous", "louder", "quieter",
                "higher", "lower", "more", "less", "again", "all", "full", "half")
 

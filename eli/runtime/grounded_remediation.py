@@ -28,10 +28,8 @@ _LAST_FAILURE = None
 
 YES_RE = re.compile(r"^\s*(yes|y|yeah|yep|confirm|go ahead|do it|proceed|install it|download it)\s*$", re.I)
 NO_RE = re.compile(r"^\s*(no|n|cancel|stop|abort|never mind|dont|don't)\s*$", re.I)
-# "install X" / "download X" / "get X" / "set up X": the thing named is group 2.
 _INSTALL_ASK = re.compile(r"^\s*(install|download|get|setup|set up)\s+(.+?)[\s.!?]*$", re.I)
 
-# Lenient word-in-input matchers for free-form answers; the anchored YES_RE/NO_RE stay strict for confirm flows.
 _YES_WORD = re.compile(r"\b(yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|go ahead|go for it|do it|please do|proceed|sounds good|go|affirmative)\b", re.I)
 _NO_WORD = re.compile(r"\b(no|nope|nah|cancel|stop|abort|never mind|nevermind|dont|don'?t|leave it|skip it)\b", re.I)
 
@@ -86,7 +84,6 @@ def _q(value: str) -> str:
     return shlex.quote(str(value))
 
 def _pending_file() -> Path:
-    # A write path in the user-writable artifacts dir; a packaged build's project root is read-only.
     try:
         from eli.core.paths import data_dir as _dd
         base = Path(_dd())
@@ -115,7 +112,7 @@ def _save_pending_state(payload: dict | None) -> None:
         return
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
-_PENDING_TTL_SECONDS = 300  # 5 minutes — stale repair offers auto-expire
+_PENDING_TTL_SECONDS = 300
 
 def get_pending():
     global _PENDING
@@ -252,7 +249,7 @@ def _terminal_build_windows(cmd: str, log_path: Path, rc_path: Path, ps1_path: P
     launch argv. Structurally verified only — no Windows host available here."""
     ps_log = str(log_path).replace("'", "''")
     ps_rcf = str(rc_path).replace("'", "''")
-    ps_cmd = str(cmd).replace('"', '`"')  # neutralise quotes for cmd /c "..."
+    ps_cmd = str(cmd).replace('"', '`"')
     script = (
         "$ErrorActionPreference = 'Continue'\n"
         f"$log = '{ps_log}'\n"
@@ -303,7 +300,6 @@ def _run_in_terminal(cmd: str) -> dict:
             return {"cmd": cmd, "rc": err["rc"], "out": "", "err": err["err"],
                     "transport": "script_terminal_spawn"}
         if plat == "macos":
-            # Launch in Terminal.app via AppleScript; sudo prompts interactively there.
             argv = ["osascript", "-e",
                     f'tell application "Terminal" to activate',
                     "-e",
@@ -416,7 +412,6 @@ def _macos_app_hits(name: str) -> list[str]:
             if lowered in p.stem.lower():
                 hits.append(str(p))
     if shutil.which("mdfind"):
-        # Spotlight: GUI apps registered anywhere, matched by display name.
         r = _run(f"mdfind {_q('kMDItemContentType==com.apple.application-bundle && kMDItemDisplayName==*' + name + '*c')} 2>/dev/null")
         for line in (r["out"] or "").splitlines():
             line = line.strip()
@@ -428,7 +423,6 @@ def _windows_app_hits(name: str) -> list[str]:
     import os as _os
     hits = []
     lowered = name.lower()
-    # `where` is PATHEXT-aware; a plain name, as cmd would take shlex single quotes literally.
     if shutil.which("where"):
         r = _run(f"where {name}")
         if r["rc"] == 0:
@@ -436,7 +430,6 @@ def _windows_app_hits(name: str) -> list[str]:
                 line = line.strip()
                 if line:
                     hits.append(line)
-    # Start-Menu shortcuts (all-users + per-user).
     start_dirs = [
         _os.path.join(_os.environ.get("ProgramData", r"C:\ProgramData"),
                       "Microsoft", "Windows", "Start Menu", "Programs"),
@@ -729,7 +722,6 @@ def build_install_candidates(name: str) -> list[dict]:
         "tesseract-ocr": "tesseract",
     }.get(norm, norm)
     name = norm
-    # No package manager's names hold a space, so words with spaces between them name no package.
     if not name or any(ch.isspace() for ch in name):
         return candidates
 
@@ -756,7 +748,6 @@ def build_install_candidates(name: str) -> list[dict]:
         if apt_pkg:
             candidates.append({
                 "source": "apt",
-                # DEBIAN_FRONTEND=noninteractive so a debconf prompt takes its default instead of blocking.
                 "command": (
                     f"sudo DEBIAN_FRONTEND=noninteractive apt-get update && "
                     f"sudo DEBIAN_FRONTEND=noninteractive apt-get install -y {apt_pkg}"
@@ -813,7 +804,6 @@ def build_install_candidates(name: str) -> list[dict]:
                 "command": f"brew install {brew_pkg}",
                 "label": f"Install {name} via Homebrew {brew_pkg}",
             })
-        # flatpak is unusual on macOS but honour it if the user has it.
         flatpak_app = _flatpak_candidate(name)
         if flatpak_app:
             candidates.append({
@@ -841,7 +831,6 @@ def build_install_candidates(name: str) -> list[dict]:
                 "label": f"Install {name} via Chocolatey {choco_pkg}",
             })
 
-    # Native package managers first; app-store style layers (snap/flatpak) last.
     order = {
         "pip": -1,
         "apt": 0, "dnf": 0, "zypper": 0, "pacman": 0, "brew": 0, "winget": 0,
@@ -1003,7 +992,6 @@ def build_repair_plan(result: dict) -> dict | None:
                 "label": chosen.get("label", "Install " + str(result["subject"])),
             }
 
-        # No package source here has it, so nothing is offered.
         return None
 
     if result.get("reason_code") == "PACKAGE_MANAGER_LOCKED":
@@ -1254,10 +1242,8 @@ def offer_for_result(result: dict) -> str:
     plan = build_repair_plan(result)
     if plan:
         set_pending_for_test(plan, result, stage="offered")
-        # An offer that runs on its first yes shows its exact commands; every other plan shows them in its preview.
         shown = ("\n\n" + "\n".join(_command_lines(plan))) if _runs_on_first_yes(plan) else ""
         return msg + shown + "\n\nWould you like me to download/install it?"
-    # A name that is no application and no package may be a site ("open nasa").
     subject = str(result.get("subject") or "").strip()
     if (result.get("domain") == "application" and result.get("reason_code") == "NOT_INSTALLED"
             and 0 < len(subject.split()) <= 3):
@@ -1339,7 +1325,6 @@ def execute_pending_plan() -> str:
     runs = []
 
     for cmd in plan.get("commands", []):
-        # A step the shell gate refuses is reported as refused and never run.
         why = _refused(cmd, approved=cmd)
         if why:
             runs.append({"cmd": cmd, "rc": 1, "out": "",
@@ -1351,7 +1336,6 @@ def execute_pending_plan() -> str:
             run_result["handoff"] = "terminal"
             runs.append(run_result)
         else:
-            # Non-privileged installs run headless with an install-grade timeout.
             run_result = _run(cmd, timeout=900)
             run_result["handoff"] = "direct"
             runs.append(run_result)
@@ -1581,7 +1565,6 @@ def try_handle_query(text: str, *, chat: bool = False) -> str | None:
     if not raw:
         return None
 
-    # Pending-repair intercept: a yes only agrees (pending_proposal.is_consent); a no is never outweighed by a yes word.
     pending = get_pending()
     if pending:
         from eli.runtime.pending_proposal import is_consent
@@ -1593,7 +1576,6 @@ def try_handle_query(text: str, *, chat: bool = False) -> str | None:
             return "Cancelled."
         if _is_yes and stage in {"offered", "pending", "proposed"}:
             plan = pending.get("plan") or {}
-            # Media-tool installs already asked "download/install it?", so the first yes runs the install.
             if _runs_on_first_yes(plan):
                 return execute_pending_plan()
             with _LOCK:
@@ -1604,12 +1586,10 @@ def try_handle_query(text: str, *, chat: bool = False) -> str | None:
         if _is_yes and stage == "previewed":
             return execute_pending_plan()
 
-    # "install X": confirming a pending offer by naming the app, or a fresh direct install request.
     _idm = _INSTALL_ASK.match(raw)
     if _idm:
         subject = extract_app_name(_idm.group(2).strip())
         if names_the_offer(raw):
-            # The app named is the one offered: advance the plan
             _pending = get_pending() or {}
             _plan = _pending.get("plan") or {}
             _stage = str(_pending.get("stage") or "").strip().lower()
@@ -1623,7 +1603,6 @@ def try_handle_query(text: str, *, chat: bool = False) -> str | None:
                 return execute_pending_plan()
         if (chat and _idm.group(1).lower() == "get") or not _a_name(subject):
             return None
-        # No matching pending state — diagnose and offer
         diag = diagnose_app(subject)
         if chat and not _names_an_application(diag):
             return None
@@ -1663,7 +1642,7 @@ def try_handle_query(text: str, *, chat: bool = False) -> str | None:
         last = get_last_failure()
         if not last:
             if chat:
-                return None      # "fix it" about something else in the conversation
+                return None
             return "I cannot verify what to repair because there is no grounded failure record yet."
         plan = build_repair_plan(last)
         if not plan:

@@ -20,7 +20,6 @@ from typing import Any, Optional
 
 log = logging.getLogger(__name__)
 
-# Module import happens at process boot, so this approximates ELI's uptime.
 _PROC_START = time.time()
 
 

@@ -50,8 +50,6 @@ def _sign(priv, data: bytes) -> str:
     return base64.b64encode(priv.sign(data)).decode("ascii")
 
 
-# ── the registry itself ──────────────────────────────────────────────────────
-
 def test_official_registry_appears_and_is_curated(official):
     ids = {r["id"]: r for r in marketplace.list_registries()}
     assert marketplace.OFFICIAL_REGISTRY_ID in ids
@@ -98,8 +96,6 @@ def test_a_stored_entry_cannot_hijack_the_official_id(official, tmp_path, monkey
     assert entries[0]["url"] == "https://plugins.example.org/index.json"
 
 
-# ── the key ──────────────────────────────────────────────────────────────────
-
 def test_official_key_is_trusted_without_the_operator_adding_it(official):
     pubs = integrity.trusted_publishers()
     assert integrity.OFFICIAL_PUBLISHER_ID in pubs
@@ -124,8 +120,6 @@ def test_the_official_key_cannot_be_untrusted(official):
     assert res["ok"] is False
     assert "cannot be removed" in " ".join(res["problems"])
 
-
-# ── enforcement ──────────────────────────────────────────────────────────────
 
 SOURCE = b'"""t."""\nNAME = "testplugin"\ndef run(**kw):\n    return 1\n'
 
@@ -162,9 +156,6 @@ def _approved(priv, **over):
 def test_signed_curated_listing_is_accepted(official, monkeypatch):
     listing = _approved(official)
     res = _preview(monkeypatch, listing)
-    # Assert it got PAST the curation gate, not merely that it failed elsewhere —
-    # an invalid test manifest fails at stage 'listing' and would pass a bare
-    # "stage != curation" check while proving nothing.
     assert res.get("stage") not in ("listing", "curation", "integrity"), (
         f"a correctly signed listing was refused: {res}")
 
@@ -203,8 +194,6 @@ def test_community_listing_is_not_held_to_the_curated_bar(official, monkeypatch)
     assert res.get("stage") != "curation"
 
 
-# ── release statements: the signature covers what the file signature cannot ──
-
 def test_a_curated_listing_signed_over_the_file_alone_is_refused(official, monkeypatch):
     """The file signature leaves permissions and dependencies open to anyone who can
     edit the index, so on the curated registry it is not enough."""
@@ -238,7 +227,6 @@ def test_display_text_can_change_without_a_new_signature(official, monkeypatch):
 def test_a_release_cannot_change_under_the_same_version(official, monkeypatch):
     first = _approved(official)
     assert _preview(monkeypatch, first).get("stage") not in ("curation", "integrity")
-    # Re-approved with more permissions, but under the version already seen here.
     second = _listing(publisher_id=integrity.OFFICIAL_PUBLISHER_ID,
                       signature=_sign(official, SOURCE), permissions=["network"])
     second["release_signature"] = _sign(official, integrity.release_statement(second))
@@ -246,8 +234,6 @@ def test_a_release_cannot_change_under_the_same_version(official, monkeypatch):
     assert res["ok"] is False and res["stage"] == "release"
     assert "new version" in " ".join(res["problems"])
 
-
-# ── trust states ─────────────────────────────────────────────────────────────
 
 def test_official_needs_the_marketplace_key_to_say_so(official):
     plain = _approved(official)
@@ -274,8 +260,6 @@ def test_unsigned_listings_say_only_what_was_checked():
     assert integrity.trust_state(_listing(sha256=""), curated=False) == \
         integrity.TRUST_UNVERIFIED
 
-
-# ── MCP servers: no file, so the release signature is the only proof ──────────
 
 def _mcp(**over):
     base = {"id": "files_mcp", "name": "Files", "version": "1.0.0", "kind": "mcp",

@@ -87,7 +87,6 @@ class ImageMixin:
             self.image_model_combo.blockSignals(False)
 
         if hasattr(self, "model_jobs"):
-            # the Models page's image choice, keeping what the Image Studio holds
             self.model_jobs.refresh_images(self.image_model_path_input.text().strip()
                                            if hasattr(self, "image_model_path_input") else "")
 

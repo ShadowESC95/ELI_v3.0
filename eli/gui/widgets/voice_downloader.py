@@ -107,7 +107,7 @@ class VoiceDownloadDialog(QDialog):
         root.addWidget(self.status)
 
         self.progress = QProgressBar()
-        self.progress.setRange(0, 0)  # indeterminate: a voice, or the engine's files with it
+        self.progress.setRange(0, 0)
         self.progress.setVisible(False)
         root.addWidget(self.progress)
 
@@ -126,7 +126,6 @@ class VoiceDownloadDialog(QDialog):
         self._download_done.connect(self._on_download_done)
         self._load_rows(refresh=False)
 
-    # ── data ──
     def _load_rows(self, refresh: bool) -> None:
         """Read the catalog off the GUI thread (a refresh hits the network)."""
         self._set_busy(True, "Loading voice list…" if refresh else "")
@@ -233,7 +232,6 @@ class VoiceDownloadDialog(QDialog):
             note += f"\n⚠ {_RESTRICTED_NOTE}"
         self.status.setText(note)
 
-    # ── download ──
     def _download_selected(self) -> None:
         r = self._selected()
         if not r or self._busy:

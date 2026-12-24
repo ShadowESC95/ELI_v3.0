@@ -11,7 +11,6 @@ C — repo-context retrieval: the agent gathers relevant existing project code s
 import inspect
 
 
-# ── A ───────────────────────────────────────────────────────────────────────
 def test_the_plan_and_the_code_are_asked_for_without_reasoning_first(monkeypatch):
     import eli.cognition.gguf_inference as ggi
     from eli.coding import agent
@@ -31,11 +30,9 @@ def test_the_plan_and_the_code_are_asked_for_without_reasoning_first(monkeypatch
     assert not ggi._force_no_think_active(), "the scope ends with the call"
 
 
-# ── B ───────────────────────────────────────────────────────────────────────
 def test_static_lint_flags_the_bad_patch_class():
     from eli.coding.verification import _static_lint
     errs, _ = _static_lint("import tempfile as t\nfd, path = tempfile.mkstemp()\nprint(path)")
-    # pyflakes present in this env → must catch the undefined name; if absent, [] (graceful)
     if errs:
         assert any("undefined name" in e for e in errs)
 
@@ -50,15 +47,14 @@ def test_verify_candidate_lint_gate():
     assert bad.gate_failed == "lint" and "pyflakes" in (bad.feedback or "")
     good = Candidate(code="import tempfile\nfd, p = tempfile.mkstemp()\nprint(p)", language="python")
     verify_candidate(good, require_run=False)
-    assert good.gate_failed != "lint"  # clean import must pass the lint gate
+    assert good.gate_failed != "lint"
 
 
-# ── C ───────────────────────────────────────────────────────────────────────
 def test_repo_context_retrieves_real_defs():
     from eli.coding.repo_context import gather_repo_context
     ctx = gather_repo_context("fix the verify_candidate function in verification.py")
     assert "def verify_candidate" in ctx
-    assert ctx.startswith("#") and len(ctx) <= 4000  # file-headed, bounded
+    assert ctx.startswith("#") and len(ctx) <= 4000
 
 
 def test_repo_context_empty_for_no_symbols():
@@ -70,7 +66,6 @@ def test_implement_and_plan_accept_context():
     from eli.coding.planner import implement, plan_task
     assert "context" in inspect.signature(implement).parameters
     assert "context" in inspect.signature(plan_task).parameters
-    # context flows into the implement prompt
     seen = {}
     implement("t", None, lambda p, **k: seen.setdefault("p", p) or "x = 1",
               context="# eli/x.py\ndef real_api(): ...")

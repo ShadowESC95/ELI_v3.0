@@ -45,9 +45,6 @@ def _insert(mem, text, *, age_days=0.0, importance=0.5, tags="", weight=1.0):
             (text, tags, ts, ts, importance, weight),
         )
         rowid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-        # Mirror _store_memory_row: `memories` has no triggers, so the real store
-        # path indexes FTS with an explicit INSERT. A test that skipped this would
-        # be asserting against an empty index.
         conn.execute("INSERT INTO memories_fts(rowid, text, tags) VALUES (?,?,?)",
                      (rowid, text, tags))
         conn.commit()
@@ -63,8 +60,6 @@ def _weights(mem):
     finally:
         conn.close()
 
-
-# ── decay ────────────────────────────────────────────────────────────────────
 
 def test_decay_is_graded_by_age(mem):
     """The whole point: an older memory must end up lighter than a newer one."""
@@ -131,8 +126,6 @@ def test_recent_memories_are_left_alone(mem):
     assert _weights(mem)["today"] == 1.0
 
 
-# ── consolidation ────────────────────────────────────────────────────────────
-
 def test_consolidation_merges_exact_duplicates(mem):
     _insert(mem, "User model — current focus: physics", importance=0.60, tags="a")
     _insert(mem, "User model — current focus: physics", importance=0.99, tags="b")
@@ -177,7 +170,6 @@ def test_dry_run_changes_nothing(mem):
     _insert(mem, "dup", importance=0.5)
 
     result = mem.consolidate_memories(dry_run=True)
-    # Two identical rows collapse to one, so exactly one row is removed.
     assert result["removed"] == 1 and result["dry_run"] is True
 
     conn = mem._get_connection()
@@ -204,8 +196,6 @@ def test_fts_follows_consolidation(mem):
     conn = mem._get_connection()
     try:
         n_mem = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
-        # COUNT(*) on an external-content FTS table just reads the content table,
-        # so it can never reveal a stale index. Query the index itself.
         hit_ids = [r[0] for r in conn.execute(
             "SELECT rowid FROM memories_fts WHERE memories_fts MATCH 'reactors'")]
         live_ids = {r[0] for r in conn.execute("SELECT id FROM memories")}

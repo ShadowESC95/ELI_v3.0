@@ -16,8 +16,6 @@ log = get_logger(__name__)
 CFG_PATH = _settings_file()
 
 
-# ── Tuning ──
-
 def _auto_tune(model_path: Path) -> dict:
     """What this model loads with on this machine now: the plan gguf_inference.load_model uses
     (eli/core/load_plan.py), as the values the setup screen shows and saves."""
@@ -32,7 +30,7 @@ def _auto_tune(model_path: Path) -> dict:
         "n_gpu_layers": plan.n_gpu_layers,
         "n_threads":    plan.n_threads,
         "batch_size":   plan.n_batch,
-        "max_tokens":   -1,      # a ceiling only: each reply is sized from the window
+        "max_tokens":   -1,
         "temperature":  0.7,
         "use_mmap":     True,
         "use_mlock":    mlock_holds(file_size_gib(model_path), float(hw.available_ram_gb)),
@@ -40,8 +38,6 @@ def _auto_tune(model_path: Path) -> dict:
         "cache_type_v": plan.cache_type_v,
     }
 
-
-# ── UI helpers ──
 
 def _print_header():
     print("\n╔══════════════════════════════════════════════════════╗")
@@ -112,8 +108,6 @@ def _confirm_params(model_path: Path, params: dict) -> dict:
     return params
 
 
-# ── Config I/O ──
-
 def _load_config() -> dict:
     try:
         return load_settings()
@@ -136,8 +130,6 @@ def _save_config(changes: dict):
     save_settings(changes)
 
 
-# ── Main ──
-
 def pin_this_install() -> None:
     """Pin THIS install's root for the console scripts (`eli`, `eli-v3`, `eli-cli` through
     eli/__main__.console_main, `eli-gui` here). They are not started by a launcher that exports
@@ -147,10 +139,8 @@ def pin_this_install() -> None:
     try:
         import os as _os, sys as _sys
         from pathlib import Path as _P
-        # NOT .resolve(): the venv's bin/python is a symlink to the system python.
-        _root = _P(_sys.executable).parents[2]  # bin/python → .venv → root
+        _root = _P(_sys.executable).parents[2]
         if (_root / "eli" / "gui").is_dir() and _os.environ.get("ELI_PROJECT_ROOT", "") != str(_root):
-            # The venv launched owns the root: overwrite any stale ELI_PROJECT_ROOT from the shell.
             _os.environ["ELI_PROJECT_ROOT"] = str(_root)
             _os.environ["ELI_DATA_DIR"] = str(_root / "artifacts")
             _os.environ["ELI_CONFIG_DIR"] = str(_root / "config")
@@ -160,14 +150,12 @@ def pin_this_install() -> None:
 
 
 def main():
-    # An extension that drops references to None cannot abort the window (eli/core/singleton_refs.py).
     try:
         from eli.core.singleton_refs import pin_singletons
         pin_singletons()
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     pin_this_install()
-    # Native faults: every thread's stack goes to logs/eli-crash.log and the next start says so (eli/utils/log.py); once the folders are pinned.
     try:
         from eli.utils.log import keep_crash_record
         keep_crash_record()
@@ -184,14 +172,12 @@ def main():
             sys.exit(1)
         raise
 
-    # ELI's console in a file of its own (eli/utils/log.py), once this install's folders are pinned (the console scripts enter here).
     try:
         from eli.utils.log import keep_console_log
         keep_console_log()
     except Exception:
         log.debug("console log not kept", exc_info=True)
 
-    # ── First-run/boot DB + machine-inventory bootstrap (the console scripts bypass eli.__main__); idempotent, never fatal ──
     try:
         from eli.core.init_data import bootstrap_once
         bootstrap_once()
@@ -199,7 +185,6 @@ def main():
         import logging
         logging.getLogger("eli.boot").debug("GUI boot bootstrap skipped", exc_info=True)
 
-    # A database folder this user cannot write (a sudo install) is said plainly, not as a raw sqlite3 traceback.
     try:
         from eli.core.init_data import store_blocker
         _blocker = store_blocker()
@@ -207,7 +192,7 @@ def main():
         _blocker = None
     if _blocker:
         print(f"\n{_blocker}\n", file=sys.stderr)
-        try:  # windowed launches (AppImage, desktop icon) have no visible stderr
+        try:
             from PySide6.QtWidgets import QApplication, QMessageBox
             _app = QApplication.instance() or QApplication(sys.argv)
             QMessageBox.critical(None, "ELI — cannot write to its data folder", _blocker)
@@ -215,7 +200,6 @@ def main():
             log.debug("could not show data-folder blocker dialog", exc_info=True)
         return 1
 
-    # ── A bundle in place of ELI v3's window: with separate ELI applications installed, ask which to open unless remembered ──
     try:
         from eli.bundles.chooser import target_at_startup
 
@@ -230,19 +214,16 @@ def main():
 
         return _launch_bundle(_bundle, [])
 
-    # ── Load config first: it decides whether setup UI is needed ──
     cfg         = _load_config()
     saved_model = cfg.get("model_path") or cfg.get("bundled_model_path") or ""
     first_run   = not cfg.get("first_run_complete", False)
 
-    # Activate GPU pack before any code imports bundled llama_cpp (AppImage/portable).
     try:
         from eli.core.gpu_pack_runtime import try_activate_gpu_pack
         try_activate_gpu_pack(verify=True)
     except Exception:
         log.debug("GPU pack early activation skipped", exc_info=True)
 
-    # The GUI startup picker owns model selection, hardware tuning and load: no terminal pre-load.
     if cfg.get("show_startup_model_picker", True) and "--setup" not in sys.argv:
         import eli.gui.main_window as _gui_mod
         _gui_mod.main()
@@ -252,14 +233,12 @@ def main():
     force_setup = "--setup" in sys.argv
     silent      = (not first_run) and (not force_setup) and (saved_path is not None) and saved_path.exists()
 
-    # The chat models in every model folder (eli/core/model_folders), as the window offers them.
     from eli.core.model_folders import chat_models, model_folders
     models = list(chat_models().values())
     if not models:
         print("❌  No GGUF models found in " + ", ".join(str(folder) for folder in model_folders()))
         sys.exit(1)
 
-    # Silent (returning) launch: the persisted config is the source of truth.
     if silent:
         model_path = saved_path
         params = _auto_tune(model_path)
@@ -270,20 +249,17 @@ def main():
                 params[key] = cfg[key]
         if "n_batch" in cfg and "batch_size" not in cfg:
             params["batch_size"] = cfg["n_batch"]
-        # No interactive prompts — just print a one-liner and continue
         print(f"⏳  ELI  ·  {model_path.name}  "
               f"(ctx={params['n_ctx']} gpu={params['n_gpu_layers']} "
               f"threads={params['n_threads']} batch={params['batch_size']})")
         print(f"    Settings: GUI ⚙ Settings → Runtime  |  "
               f"New model: run with --setup")
     else:
-        # ── First run, or saved model file missing: show interactive setup ──
         _print_header()
         model_path = _pick_model(models)
         params     = _auto_tune(model_path)
         params     = _confirm_params(model_path, params)
 
-    # Persist what the setup chose; a returning launch chose nothing, and the file keeps what it had.
     if not silent:
         chosen = dict(params)
         chosen["model_path"]          = str(model_path)
@@ -294,8 +270,6 @@ def main():
         cfg.update(chosen)
         _save_config(chosen)
 
-    # The same load the window and the server make: the plan for this machine now, the saved
-    # values as the request (gguf_inference.load_model writes what loaded to runtime_snapshot.json).
     from eli.cognition import gguf_inference as _gi
     from eli.core.runtime_settings import DEFAULTS as _setting_defaults
     print(f"⏳  Loading {model_path.name} ...")
@@ -314,7 +288,6 @@ def main():
     _report = _gi.get_effective_runtime_report()
     print(f"✅  {model_path.name} loaded: {(_report.get('load_plan') or {}).get('text', '')}\n")
 
-    # Pre-warm the embedder in the background, so the first request does not pay its cold load.
     def _prewarm_embed():
         try:
             from eli.memory.vector_store import get_vector_store as _gvs
@@ -322,7 +295,7 @@ def main():
             if _vs is not None:
                 _emb = _vs._get_embedder()
                 if _emb is not None:
-                    _emb._get_llm()   # triggers lazy load
+                    _emb._get_llm()
                     print("✅ nomic-embed model pre-warmed (background)")
         except Exception as _pe:
             print(f"⚠️  embed pre-warm: {_pe}")
@@ -332,7 +305,6 @@ def main():
 
     import eli.gui.main_window as _gui_mod
 
-    # User-info startup refresh and its background updater. Not in a test run (ELI_TEST_MODE).
     from eli.core.paths import test_mode as _test_mode
     if not _test_mode():
         try:

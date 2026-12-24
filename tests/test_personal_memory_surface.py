@@ -17,7 +17,6 @@ def test_non_personal_do_not_match():
     assert is_personal_memory_query(None) is False
 
 
-# ── an answer about "me" shows only the asker's rows ──────────────────────────
 import sqlite3
 
 import pytest

@@ -50,16 +50,13 @@ _INVALID_SINGLE_TOKENS = {
     "waiting",
     "coming",
     "running",
-    # Pronouns / possessives / prepositions that never form part of a real name
     "my", "by", "your", "our", "their", "his", "her",
     "i", "me", "we", "they", "he", "she",
     "is", "are", "was", "were", "be", "been", "am",
     "in", "on", "at", "to", "for", "of", "with", "from",
     "and", "or", "but", "so", "if", "then",
-    # Meta-words that appear when an LLM describes rather than states a name
     "name", "named", "called", "call", "nickname",
     "preferred", "prefer", "known",
-    # How a stored name is described, not a name.
     "listed", "stored", "saved", "shown", "displayed", "recorded", "written", "spelled",
     "spelt", "set", "missing", "blank", "empty", "wrong", "correct", "incorrect", "different",
     "changed", "gone", "lost", "fine", "ok", "okay", "here", "there", "now", "still",
@@ -67,7 +64,6 @@ _INVALID_SINGLE_TOKENS = {
     "definitely", "never", "fucking", "fuckin", "bloody", "damn", "effing",
 }
 
-# Words that say how or where someone is, not who, when said alone as the whole name.
 _HOW_OR_WHERE = frozenset("""
 tired bored sleepy hungry thirsty sick ill sad upset angry annoyed stressed exhausted knackered shattered
 good great alright busy free ready done finished back home out away late early outside inside
@@ -75,7 +71,6 @@ upstairs downstairs alone awake asleep cold hot warm confused stuck worried nerv
 curious drunk broke gutted sorry glad sure serious kidding joking leaving off over through bushed
 """.split())
 
-# Command verbs: a multi-word candidate opening with one is a command, not a name.
 _COMMAND_VERBS = frozenset({
     "pause", "play", "resume", "stop", "skip", "next", "previous", "rewind",
     "open", "close", "launch", "start", "quit", "exit", "run", "execute",
@@ -86,11 +81,9 @@ _COMMAND_VERBS = frozenset({
 })
 
 _PLACEHOLDER_RE = re.compile(r"(?i)<[^>]*(?:user|name|username|local_user)[^>]*>|\[[^\]]*(?:user|name|username)[^\]]*\]")
-# A name is Unicode letters (`[^\W\d_]`) with spaces, apostrophes, dots and hyphens between; text is NFC-composed first.
 _LETTER = r"[^\W\d_]"
 _NAME_CHAR = rf"(?:{_LETTER}|[ .'’\-])"
 _IDENTITY_CHARS_RE = re.compile(rf"^{_LETTER}{_NAME_CHAR}{{0,48}}$")
-# The name a declaration gives: two characters at least, up to where the next clause starts.
 _NAME_CAPTURE = rf"({_LETTER}{_NAME_CHAR}{{1,48}}?)"
 
 
@@ -129,7 +122,6 @@ def normalize_identity_candidate(value: Any, *, max_words: int = 3) -> str:
         return ""
     if len(words) == 1 and words[0].lower() in _HOW_OR_WHERE:
         return ""
-    # A multi-word candidate opening with a command verb is a command ("pause spotify"); single words are left alone.
     if len(words) > 1 and words[0].lower() in _COMMAND_VERBS:
         return ""
     if len(words) == 1 and words[0].lower().endswith("ing") and len(words[0]) > 4:
@@ -138,11 +130,9 @@ def normalize_identity_candidate(value: Any, *, max_words: int = 3) -> str:
     return candidate
 
 
-# A name ends at punctuation or at a word that starts the next clause ("my name is sam and i...").
 _NAME_END = (r"\s+(?:and|but|btw|by\s+the\s+way|nice|pleased|from|i|i'm|im|please|thanks|"
              r"thank|instead|now|going|ok|okay|eli)\b")
 
-# "If my name is listed as unknown, ..." talks about a name; it doesn't give one.
 _HYPOTHETICAL_LEAD_RE = re.compile(
     r"\b(?:if|whether|unless|suppose|supposing|assuming|imagine|pretend|as\s+though|as\s+if)\b"
     r"[^,.;!?]{0,30}$", re.I)
@@ -179,7 +169,6 @@ def extract_explicit_identity_facts(text: Any) -> Dict[str, str]:
         return {}
     raw = _drop_hypothetical_clauses(raw)
 
-    # Unambiguous self-declarations only.
     patterns: tuple[tuple[str, str], ...] = (
         ("name", r"\bmy\s+name\s+is\s+" + _NAME_CAPTURE + r"(?=\s*$|\s*[.!?,;]|" + _NAME_END + r")"),
         ("preferred_name", r"\bmy\s+preferred\s+name\s+is\s+" + _NAME_CAPTURE + r"(?=\s*$|\s*[.!?,;]|" + _NAME_END + r")"),
@@ -198,7 +187,6 @@ def extract_explicit_identity_facts(text: Any) -> Dict[str, str]:
         if value and key not in facts:
             facts[key] = value
 
-    # "call me X" counts only as a first-person imperative, never in a question, reference or negation.
     if "preferred_name" not in facts:
         _call_me_is_declaration = not re.search(
             r"\b(?:you|why|what|when|who|how|did|do|does|never|didn'?t|don'?t|"

@@ -30,7 +30,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Every model at one revision, its files' total size, and each weight file's SHA-256 and size.
 MODELS: Dict[str, List[Dict[str, Any]]] = {
     "custom": [
         {"repo": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice", "revision": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
@@ -53,7 +52,6 @@ MODELS: Dict[str, List[Dict[str, Any]]] = {
              "speech_tokenizer/model.safetensors": "836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258"}},
     ],
 }
-# The CustomVoice speakers (the model card's list), by the id ELI stores after `natural:`.
 SPEAKERS: Dict[str, Dict[str, str]] = {
     "vivian": {"speaker": "Vivian", "gender": "female", "desc": "Bright young female voice"},
     "serena": {"speaker": "Serena", "gender": "female", "desc": "Warm, gentle young female voice"},
@@ -65,9 +63,8 @@ SPEAKERS: Dict[str, Dict[str, str]] = {
     "dylan": {"speaker": "Dylan", "gender": "male", "desc": "Youthful male voice"},
     "eric": {"speaker": "Eric", "gender": "male", "desc": "Lively male voice"},
 }
-# The natural voices ELI named before (eli/perception/tts_xtts), so a saved choice keeps its kind.
 LEGACY_NATURAL = {"sophia": "serena", "aria": "vivian", "james": "aiden", "daniel": "ryan"}
-_FOOTPRINTS = "qwen3_tts_gpu"     # what each model was measured holding on a card (gpu_room)
+_FOOTPRINTS = "qwen3_tts_gpu"
 
 
 _CHOICE: Dict[str, Optional[Tuple[Dict[str, Any], str]]] = {}
@@ -242,8 +239,8 @@ class _Worker:
     def __init__(self):
         from eli.perception import qwen3_runtime
         env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "VIRTUAL_ENV"))}
-        env["HF_HUB_OFFLINE"] = "1"                 # ELI fetched the weights already
-        log_path = qwen3_runtime.runtime_dir() / "worker.log"         # its own messages, for the diagnostics
+        env["HF_HUB_OFFLINE"] = "1"
+        log_path = qwen3_runtime.runtime_dir() / "worker.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(log_path, "a", encoding="utf-8")
         self.proc = subprocess.Popen([str(qwen3_runtime.python_path()), str(qwen3_runtime.WORKER)],
@@ -274,7 +271,7 @@ def _worker() -> _Worker:
     global _WORKER
     if _WORKER is None or not _WORKER.alive():
         _WORKER = _Worker()
-        _MODELS_LOADED.clear()                      # a new process has none loaded
+        _MODELS_LOADED.clear()
     return _WORKER
 
 
@@ -332,7 +329,7 @@ def _run(kind: str, req: Dict[str, Any]) -> Optional[bytes]:
             _record_footprint(kind, answer.get("reserved_mb"))
         _LAST_ERROR = ""
         data = Path(out).read_bytes()
-        return data if len(data) > 44 else None             # a WAV header alone holds no speech
+        return data if len(data) > 44 else None
     except Exception as exc:
         _LAST_ERROR = f"{type(exc).__name__}: {exc}"
         log.warning("[TTS] Qwen3-TTS could not speak: %s", _LAST_ERROR, exc_info=True)

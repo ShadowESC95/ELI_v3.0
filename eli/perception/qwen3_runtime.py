@@ -37,8 +37,6 @@ log = get_logger(__name__)
 
 UV_VERSION = "0.10.7"
 _UV_RELEASE = f"https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/"
-# (archive, SHA-256) per platform: GitHub's own digests of the release assets. macOS has no CUDA, so no
-# runtime is made there; its entries are kept so the fetch itself is the same everywhere.
 UV_ASSETS: Dict[str, tuple] = {
     "linux-x86_64": ("uv-x86_64-unknown-linux-gnu.tar.gz",
                      "9ac6cee4e379a5abfca06e78a777b26b7ba1f81cb7935b97054d80d85ac00774"),
@@ -200,13 +198,11 @@ def make(root: Optional[Path] = None, *, torch_backend: str = "", require_cuda: 
             info = check(root)
             if not info.get("ok") or (require_cuda and not info.get("cuda")):
                 raise RuntimeError(f"the runtime does not see CUDA or lacks a package: {info}")
-            # what was fetched for it (uv's downloads, measured before they go) and what it holds on disk,
-            # so what a natural voice needs can be said in numbers (tts_qwen3.needs)
             info["download_bytes"] = _folder_bytes(root / "cache")
             info["disk_bytes"] = _folder_bytes(root) - info["download_bytes"]
             if require_cuda:
                 (root / _READY).write_text(json.dumps(info, indent=1), encoding="utf-8")
-            shutil.rmtree(root / "cache", ignore_errors=True)   # uv's downloads: the environment holds what it needs
+            shutil.rmtree(root / "cache", ignore_errors=True)
             _STATE.update(state="ready", detail="")
             log.info("[TTS] Qwen3-TTS runtime ready: %s", info)
             return {"ok": True, "info": info}

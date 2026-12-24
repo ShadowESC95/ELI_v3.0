@@ -52,17 +52,13 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-DAYS = 30.0                     # how far back runs count
-# A run's weight halves each week: the shared recency weight (eli/cognition/epistemics.recency_weight).
+DAYS = 30.0
 from eli.cognition.epistemics import HALF_LIFE_DAYS, Z_SIG, phi, recency_weight  # noqa: E402
-# Usual pseudo-count shrinkage: a target class toward its action's rate, an action toward every action's.
 SHRINK_RUNS = 3.0
-# A success soon after a failure in the same session, for the same thing, by an action of the same deed: what worked instead.
 ALTERNATIVE_WINDOW_S = 600.0
-CACHE_SECONDS = 30.0            # the ledger is read again after this long, as the agent bus reads it
+CACHE_SECONDS = 30.0
 NOTHING_FOUND = "nothing_found"
 UNVERIFIED = "unverified"
-# Actions never run of ELI's own accord as an alternative.
 _NEVER_ON_ITS_OWN = re.compile(r"DELETE|REMOVE|SHELL|RUN_COMMAND|EXEC|SEND|EMAIL|PAY|BUY|UNINSTALL|FORMAT|KILL|"
                                r"SHUTDOWN|REBOOT|RESET|FORGET|WIPE|PURGE", re.I)
 _WRITES = re.compile(r"WRITE|CREATE|GENERATE|SAVE|CONVERT|DOWNLOAD|EXPORT|RENDER|SCREENSHOT", re.I)
@@ -71,21 +67,17 @@ _APPS = frozenset({"OPEN_APP", "CLOSE_APP", "FOCUS_APP", "MAXIMISE_WINDOW", "MIN
 _PATH_KEYS = ("path", "file", "folder", "doc_path", "filename", "output_path", "dest")
 _URL_KEYS = ("url", "href", "link")
 _NAME_KEYS = ("app", "name", "target")
-# The item asked for: a song asked of a service is the song, so it comes before the service's name.
 _ITEM_KEYS = ("query", "topic", "q")
 _QUERY_KEYS = _ITEM_KEYS + ("instruction", "text", "message")
-# What a run carries as content, never replayed from an old run into a new one.
 _CONTENT_KEYS = ("text", "content", "body", "message", "instruction", "code")
 
-# Actions that do the same deed by other means, declared, never read from names; undoing or destructive ones are never grouped.
 SAME_DEED: Tuple[frozenset, ...] = (
-    frozenset({"OPEN_APP", "OPEN_URL", "FOCUS_APP"}),        # bring a program or a site up
-    frozenset({"WEB_SEARCH", "NEWS_FETCH"}),                 # find out about something
-    frozenset({"MINIMIZE_APP", "MINIMISE_APP"}),             # the same deed, spelt two ways
+    frozenset({"OPEN_APP", "OPEN_URL", "FOCUS_APP"}),
+    frozenset({"WEB_SEARCH", "NEWS_FETCH"}),
+    frozenset({"MINIMIZE_APP", "MINIMISE_APP"}),
     frozenset({"MINIMIZE_WINDOW", "MINIMISE_WINDOW"}),
 )
 
-# What a cause means, in words (the taxonomy's categories, plus the two read from a result's shape).
 CAUSE_WORDS = {
     "dependency": "something it needs is not installed",
     "missing_resource": "what it was pointed at was not there",
@@ -104,12 +96,9 @@ CAUSE_WORDS = {
     "mismatch": "what came up was not what was asked for",
     "not_a_program": "what it was pointed at is a site, not a program",
 }
-# The taxonomy's word for a failure nothing explains: its cause is not asserted.
 UNKNOWN_CAUSE = "stability"
 MISMATCH = "mismatch"
 
-
-# What a run was about
 
 def _first(args: Dict[str, Any], keys: Tuple[str, ...]) -> str:
     for key in keys:
@@ -157,7 +146,7 @@ def target_class(action: str, args: Optional[Dict[str, Any]]) -> str:
         try:
             from eli.execution.app_aliases import APP_ALIASES
             name = APP_ALIASES.get(name.lower(), name)
-        except ImportError as failure:   # the name as said is the class
+        except ImportError as failure:
             log.debug("app aliases unavailable: %s", failure)
         return f"app:{name.lower()}"
     if _first(args, _QUERY_KEYS):
@@ -165,9 +154,6 @@ def target_class(action: str, args: Optional[Dict[str, Any]]) -> str:
     return f"app:{name.lower()}" if name else ""
 
 
-# What a run did, checked
-
-# Where a run that writes says it wrote: a place, so a bare file name ("filename": "x.py") is not one.
 _WRITTEN_KEYS = ("path", "script_path", "doc_path", "output_path", "saved_to", "pdf_path", "file", "filepath", "dest")
 
 
@@ -241,8 +227,6 @@ def cause_words(cause: str) -> str:
     return CAUSE_WORDS.get(str(cause or ""), CAUSE_WORDS[UNKNOWN_CAUSE])
 
 
-# The record, read once
-
 _cache: Dict[str, Any] = {"at": 0.0, "runs": [], "where": ""}
 SHELL_ACTIONS = ("SHELL_EXEC", "RUN_CMD")
 
@@ -277,7 +261,7 @@ def _runs(*, days: float = DAYS, db_path=None) -> List[Dict[str, Any]]:
         result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
         outcome = str(row.get("outcome") or "")
         if row["action"] in SHELL_ACTIONS and isinstance(result.get("code"), int):
-            outcome = "ok"       # it ran: rows from before `execution_outcome` knew that counted its exit status as a failure
+            outcome = "ok"
         if outcome not in ("ok", "failed", "no_effect"):
             continue
         out.append({**row, "args": args, "result": result, "worked": outcome == "ok",
@@ -305,7 +289,7 @@ def _owner(user_id: Any) -> str:
         try:
             from eli.memory.policy import owner_key
             _owners[uid] = owner_key(uid or None) if uid else ""
-        except ImportError as failure:      # no policy to say otherwise: one owner
+        except ImportError as failure:
             log.debug("memory policy unavailable: %s", failure)
             _owners[uid] = ""
     return _owners[uid]
@@ -499,7 +483,7 @@ def _safe_on_its_own(action: str) -> bool:
         from eli.cognition.llm_intent import _EXPLICIT_ONLY_ACTIONS
         if name in _EXPLICIT_ONLY_ACTIONS:
             return False
-    except ImportError as failure:   # with no list of explicit-only actions, only the name's own words say
+    except ImportError as failure:
         log.debug("explicit-only actions unavailable: %s", failure)
     return True
 
@@ -630,8 +614,6 @@ def said(advice_: Dict[str, Any], tried: Any = None) -> str:
         parts.append(f"{_plain(o['action'])} worked instead {when}; say so if you want me to try that")
     return ("; ".join(parts) + ".").strip() if parts else ""
 
-
-# The record, told
 
 def report(days: float = DAYS, action: str = "", *, limit: Optional[int] = 12, db_path=None,
            now: Optional[float] = None) -> Dict[str, Any]:

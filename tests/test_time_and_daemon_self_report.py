@@ -18,8 +18,6 @@ import re
 from datetime import datetime
 
 
-# ── the clock ─────────────────────────────────────────────────────────────────
-
 def _reply_system(text: str = "what's on for this afternoon?") -> str:
     """The system prompt a reply is written under, built by the engine as a turn builds it."""
     from eli.kernel.engine import CognitiveEngine
@@ -52,8 +50,6 @@ def test_a_greeting_is_told_the_time_once_too():
     assert "CURRENT TIME (authoritative" not in brief, "the brief's rules name the clock; the time is stated once"
     assert eng._build_phatic_minimal_system("morning!", situation_brief=brief).count("CURRENT TIME (authoritative") == 1
 
-
-# ── the daemon ────────────────────────────────────────────────────────────────
 
 def test_is_running_does_not_construct_a_daemon():
     """A status check that creates the thing it reports on is not a status check."""
@@ -104,7 +100,7 @@ def test_a_dead_thread_is_not_reported_running(monkeypatch):
     state = pd.is_running()
     assert state["running"] is False
     assert state["thread_alive"] is False
-    assert state["flag"] is True          # the discrepancy stays visible
+    assert state["flag"] is True
 
 
 def test_frontier_status_prefers_the_in_process_answer(monkeypatch):
@@ -127,10 +123,6 @@ def test_frontier_status_prefers_the_in_process_answer(monkeypatch):
     assert proactive["detected_via"] == "in_process"
     assert proactive["pid"] == 0, "in-process daemons have no pid, and that is fine"
 
-
-# "Start proactive mode" started `python -m eli.proactive.proactive_daemon`, a module that does not exist,
-# and kept the dead child's PID; "stop proactive mode" then signalled that PID, which on Windows ends
-# whatever program has been given the number since.
 
 class _Worker:
     """A stand-in daemon: its loop runs until it is stopped, and pauses as the real one does."""
@@ -267,7 +259,4 @@ def test_stop_ends_a_recorded_process_that_is_still_elis_daemon(monkeypatch):
         if daemon.poll() is None:
             daemon.kill()
         record.unlink(missing_ok=True)
-
-
-# ── the probe budget ──────────────────────────────────────────────────────────
 

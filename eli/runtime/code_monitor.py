@@ -19,7 +19,6 @@ from eli.planning.proposal_adapters import safe_git_completed
 
 log = logging.getLogger(__name__)
 
-# Files/dirs we never report on
 _IGNORE = {
     "__pycache__", ".pyc", ".egg-info", ".pytest_cache",
     "node_modules", ".git/", ".venv/", ".bak_", "_graveyard",
@@ -27,7 +26,6 @@ _IGNORE = {
     ".onnx", ".sqlite3", ".cpython-",
 }
 
-# Map path prefixes to human-readable subsystem names.
 _SUBSYSTEM = {
     "eli/cognition":     "cognitive engine",
     "eli/kernel":        "kernel / engine",
@@ -117,8 +115,6 @@ class ChangeReport:
         return "\n".join(lines)
 
 
-# Helpers
-
 def _classify(path: str) -> str:
     for prefix, label in _SUBSYSTEM.items():
         if path.startswith(prefix):
@@ -150,7 +146,6 @@ def _git_head(repo: Path) -> str:
 
 def _git_diff(repo: Path, since: str) -> List[FileChange]:
     changes: List[FileChange] = []
-    # numstat
     r1 = safe_git_completed(
         ["git", "diff", "--numstat", "--diff-filter=ACDMR", since, "HEAD"],
         cwd=repo, capture_output=True, text=True, timeout=30,
@@ -162,7 +157,6 @@ def _git_diff(repo: Path, since: str) -> List[FileChange]:
             a = int(parts[0]) if parts[0] != "-" else 0
             d = int(parts[1]) if parts[1] != "-" else 0
             stats[parts[2]] = (a, d)
-    # name-status
     r2 = safe_git_completed(
         ["git", "diff", "--name-status", "--diff-filter=ACDMR", since, "HEAD"],
         cwd=repo, capture_output=True, text=True, timeout=30,
@@ -184,8 +178,6 @@ def _git_diff(repo: Path, since: str) -> List[FileChange]:
     return changes
 
 
-# Main class
-
 class CodeMonitor:
     """
     Detects what changed in Eli's source tree since last check.
@@ -200,7 +192,6 @@ class CodeMonitor:
     STATE_FILE = ".code_monitor_state.json"
 
     def __init__(self, repo_root: Optional[Path] = None):
-        # What was last seen of ELI's own tree is runtime state (paths.data_dir()); another tree keeps its own beside it.
         if repo_root is None:
             try:
                 from eli.core.paths import get_paths
@@ -235,7 +226,6 @@ class CodeMonitor:
         if report.prev_ref and report.prev_ref != report.git_ref:
             report.changes = _git_diff(self.repo_root, report.prev_ref)
         elif not report.prev_ref:
-            # First run — show changes in last commit
             try:
                 report.changes = _git_diff(self.repo_root, "HEAD~1")
             except Exception:

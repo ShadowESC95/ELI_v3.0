@@ -32,8 +32,6 @@ from pathlib import Path
 
 RISK_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 
-# Kept in step with eli/plugins/permissions.py. Only the wording differs: this is
-# the shopfront's plain-English summary, the client shows the full description.
 PERMISSION_BLURB = {
     "network": "Connects to the internet",
     "filesystem_read": "Reads files",
@@ -102,9 +100,6 @@ def _card(p: dict) -> str:
     else:
         perm_block = '<p class="perms-none">Asks for no permissions.</p>'
 
-    # The page cannot verify signatures (ELI does that on the user's machine), so it
-    # says only what the listing carries. "Official" is the marketplace's own signed
-    # claim; the client ignores it from any other key.
     if p.get("official") and p.get("publisher_id") == "eli-marketplace":
         signed = '<span class="badge badge-ok">Official ELI</span>'
     elif p.get("release_signature") or p.get("signature"):
@@ -145,12 +140,8 @@ def build(index_path: str, out_dir: str, name: str, domain: str, submit_url: str
 
     e = html.escape
     registry_url = f"https://{domain}/index.json" if domain else "index.json"
-    # The store is a room in ELI's house, not a separate building: every page
-    # keeps a way back to the product it belongs to.
     home_url = (home_url or "https://geteli.tech").rstrip("/")
 
-    # The mark is embedded as a data URI rather than linked: this page must not
-    # make a single outbound request, and an <img src> to anywhere would be one.
     logo_tag = ('<span class="mark" aria-hidden></span>')
     if logo_path:
         try:
@@ -392,14 +383,8 @@ footer.foot a{{color:var(--fg-dim);transition:var(--fast)}} footer.foot a:hover{
     out.mkdir(parents=True, exist_ok=True)
     page_path = out / "index.html"
     page_path.write_text(page, encoding="utf-8")
-    # GitHub Pages reads the custom domain from a CNAME file inside the PUBLISHED
-    # artifact, not from the repository root. A CNAME sitting beside the workflow
-    # is invisible to the deployment: the domain binding never completes and no
-    # certificate is ever issued, so the site answers on http and hangs on https
-    # with no error anywhere to explain it.
     if domain:
         (out / "CNAME").write_text(domain.strip() + "\n", encoding="utf-8")
-    # The client fetches the same file the page was built from.
     (out / "index.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     return page_path
 

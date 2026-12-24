@@ -40,7 +40,7 @@ def test_gui_unlocks_input_on_the_sentinel_without_appending_it_as_text():
     assert "self.is_generating = False" in block
     k = block.index("token == _MAIN_REPLY_DONE")
     nearby = block[k:k + 600]
-    assert "continue" in nearby  # must not fall through to full_tokens.append
+    assert "continue" in nearby
 
 
 def test_send_message_cancels_and_joins_a_still_running_prior_worker():
@@ -63,11 +63,6 @@ def test_worker_thread_reference_is_stored_not_fire_and_forget():
     src = live_gui_source()
     assert "self._generate_thread = threading.Thread(target=generate_worker" in src
 
-
-# ── A message while ELI answers or the model loads (the real mixins, offscreen Qt) ──────────
-# Owner's rule: a message typed while ELI is answering never stops the answer (Stop is its own
-# control); a command that needs no model runs at once; anything else waits its turn. A turn
-# stopped before its first word shows it was stopped, as its history says.
 
 import threading
 import time
@@ -129,7 +124,7 @@ def window():
 
         def __init__(self):
             super().__init__()
-            self._host = host = QWidget()            # never shown: nothing reaches a screen
+            self._host = host = QWidget()
             self.chat_input, self.chat_display = QTextEdit(host), QTextEdit(host)
             self.send_btn, self.stop_btn = QPushButton("Send", host), QPushButton("Stop", host)
             self.status_label, self.model_info_label = QLabel(host), QLabel(host)
@@ -139,7 +134,6 @@ def window():
             self._running_now, self._waiting_messages, self._held_chat = 0, [], []
             self.backend, self.statuses, self._cognitive_engine = object(), [], _Engine()
             self.status_signal.connect(self._status, Qt.ConnectionType.QueuedConnection)
-            # as the window wires them: complete messages, and the reply being written
             self.chat_response_signal.connect(getattr(self, "_on_chat_message", self._append_chat_response),
                                               Qt.ConnectionType.QueuedConnection)
             if hasattr(self, "chat_stream_signal"):
@@ -195,7 +189,7 @@ def test_a_message_typed_while_eli_answers_does_not_stop_the_answer_and_is_sent_
     w, engine = window, window._cognitive_engine
     w.type_and_send("tell me about the history of bridges")
     w.settle(lambda: "A long" in _transcript(w))
-    w.type_and_send("what is a river")                       # needs the model
+    w.type_and_send("what is a river")
     w.settle()
     assert engine.calls == [("tell me about the history of bridges", True)], "nothing else sent yet"
     assert w._cancel_stream_requested is False and not __import__(
@@ -237,7 +231,7 @@ def test_a_command_that_needs_no_model_runs_with_no_model_loaded(window):
     w.settle(lambda: w.idle() and "Volume set" in _transcript(w))
     assert engine.calls == [("volume 40%", False)]
     assert _transcript(w).count("volume 40%") == 2, "the message once, and once in what was done"
-    w.type_and_send("what is a river")                       # needs the model: nothing is sent
+    w.type_and_send("what is a river")
     w.settle()
     assert engine.calls == [("volume 40%", False)]
 
@@ -271,9 +265,9 @@ def test_a_turn_stopped_before_its_first_word_shows_it_was_stopped(window):
     w = window
     w._cognitive_engine.tokens = ("never shown",)
     from eli.cognition import gguf_inference
-    gguf_inference.request_cancel_generation()          # Stop pressed before the first token...
+    gguf_inference.request_cancel_generation()
     real_clear = gguf_inference.clear_cancel_generation
-    gguf_inference.clear_cancel_generation = lambda: None   # ...after the turn cleared it at its start
+    gguf_inference.clear_cancel_generation = lambda: None
     try:
         w.type_and_send("vol 60%")
         w.settle(w.idle)
@@ -290,11 +284,11 @@ def test_a_message_typed_while_the_model_loads_waits_for_it_and_a_command_runs_a
     """'play ...' typed while the model loaded was answered 'Still loading the model' and dropped."""
     w, engine = window, window._cognitive_engine
     w._model_loading, w.backend = True, None
-    w.type_and_send("open the calculator")                  # needs no model: runs now
+    w.type_and_send("open the calculator")
     w.settle(lambda: not w._running_now)
     assert engine.calls == [("open the calculator", False)]
-    assert "Volume set (open the calculator)." in _transcript(w)    # nothing is being written: shown now
-    w.type_and_send("what is a river")                       # waits for the model
+    assert "Volume set (open the calculator)." in _transcript(w)
+    w.type_and_send("what is a river")
     w.settle()
     assert "Still loading" not in _transcript(w) and len(engine.calls) == 1
     assert any("sent when the model has loaded" in m for m in w.statuses)
@@ -345,7 +339,7 @@ def test_a_command_said_while_eli_answers_runs_at_once_like_a_typed_one(window, 
     """The voice path ran the executor on the window's thread and wrote its own chat lines into the
     reply being written; it goes the way a typed message goes now."""
     import eli.execution.executor_enhanced as ex
-    for name in ("execute_action", "execute"):             # nothing real may run (the volume)
+    for name in ("execute_action", "execute"):
         monkeypatch.setattr(ex, name, lambda *a, **k: (_ for _ in ()).throw(AssertionError("ran")))
     w, engine = window, window._cognitive_engine
     w.type_and_send("tell me about the history of bridges")

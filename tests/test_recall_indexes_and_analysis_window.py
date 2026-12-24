@@ -22,8 +22,6 @@ import time
 import pytest
 
 
-# ── indexes ───────────────────────────────────────────────────────────────────
-
 @pytest.fixture()
 def db(tmp_path):
     path = tmp_path / "user.sqlite3"
@@ -80,7 +78,6 @@ def test_one_failing_index_cannot_prevent_the_others(tmp_path, caplog):
     """Four statements shared one try, so the first failure took the rest with it."""
     from eli.memory.memory import _ensure_memory_indexes
     conn = sqlite3.connect(str(tmp_path / "partial.sqlite3"))
-    # Only ONE of the indexed tables exists; the rest must still be attempted.
     conn.execute("CREATE TABLE observations (id INTEGER PRIMARY KEY, timestamp REAL)")
     _ensure_memory_indexes(conn)
     assert "idx_observations_timestamp" in _indexes(conn)
@@ -91,13 +88,11 @@ def test_index_failures_are_logged_not_swallowed(tmp_path, caplog):
     from eli.memory.memory import _ensure_memory_indexes
     conn = sqlite3.connect(str(tmp_path / "empty.sqlite3"))
     with caplog.at_level("DEBUG"):
-        _ensure_memory_indexes(conn)   # no tables at all — every statement fails
+        _ensure_memory_indexes(conn)
     conn.close()
     assert any("index" in r.message.lower() for r in caplog.records), \
         "a database where every index failed produced no log line"
 
-
-# ── the analysis window ───────────────────────────────────────────────────────
 
 @pytest.fixture()
 def engine_with_old_failures(tmp_path, monkeypatch):
@@ -109,9 +104,6 @@ def engine_with_old_failures(tmp_path, monkeypatch):
         if hasattr(f, "cache_clear"):
             f.cache_clear()
 
-    # The engine is a module singleton, and by this point in a suite run it is
-    # already bound to whatever database imported first. Reset it, or the fixture
-    # silently tests the dev tree's real failures instead of the ones seeded here.
     import eli.runtime.self_improvement as si
     monkeypatch.setattr(si, "_self_engine", None, raising=False)
 
@@ -119,10 +111,6 @@ def engine_with_old_failures(tmp_path, monkeypatch):
     engine = si.SelfImprovementEngine(memory=get_agent_memory(db_path=str(tmp_path / "agent.sqlite3")))
     monkeypatch.setattr(si, "_self_engine", engine, raising=False)
 
-    # Setting ELI_DATA_DIR fires vector_store's legacy-index migration, which copies
-    # the dev tree's index into the tmp dir AND leaves the module singleton bound to
-    # it — poisoning every later test that touches the vector store. Reset it on the
-    # way in and the way out.
     try:
         from eli.memory.vector_store import reset_vector_store
         reset_vector_store()
@@ -141,11 +129,6 @@ def engine_with_old_failures(tmp_path, monkeypatch):
     conn.close()
     yield engine
 
-    # Teardown matters as much as setup here. paths.data_dir() is lru_cached, so
-    # clearing it only on the way IN leaves it pinned to this tmp_path for every
-    # later test — artifacts_dir() is an alias of it, and the vector store resolves
-    # through that. Live symptom: test_vector_store_isolation and
-    # test_recent_memory_processing_no_gguf failed only when run after this file.
     try:
         from eli.memory.vector_store import reset_vector_store
         reset_vector_store()
@@ -180,8 +163,6 @@ def test_the_report_states_its_window_and_the_backlog(engine_with_old_failures):
     assert "7 open issue" in text, "the older backlog is still hidden"
     assert "No recent failures found." not in text, "the misleading phrasing survives"
 
-
-# ── the live schema path, not only the test one ─────────────────────────────────────────────────
 
 def _live(tmp_path, monkeypatch):
     from eli.memory.memory import Memory

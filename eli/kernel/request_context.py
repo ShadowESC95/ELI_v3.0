@@ -20,26 +20,16 @@ from typing import Any, Optional
 session_id_var: ContextVar[Optional[str]] = ContextVar("eli_session_id", default=None)
 user_id_var: ContextVar[Optional[str]] = ContextVar("eli_user_id", default=None)
 request_id_var: ContextVar[Optional[str]] = ContextVar("eli_request_id", default=None)
-# The current turn's reasoning mode (per turn: a process-global value let one request switch another's <think> off).
 reasoning_mode_var: ContextVar[Optional[str]] = ContextVar("eli_reasoning_mode", default=None)
-# None = not set this turn, not False: False is a legitimate in-turn value.
 in_followthrough_var: ContextVar[Optional[bool]] = ContextVar("eli_in_followthrough", default=None)
-# Set while a turn carries out what the user agreed to ("yes please" to an offer ELI does by
-# writing): {"said", "offer", "message", "done"}. The turn it is set for runs with the offered
-# task as its message.
 agreed_task_var: ContextVar[Optional[dict]] = ContextVar("eli_agreed_task", default=None)
 orchestrator_active_var: ContextVar[Optional[bool]] = ContextVar("eli_orchestrator_active", default=None)
-# The safety steering for this turn's reply (eli.core.crisis_guard); a sub-turn runs in a copy of its parent's context and is steered as it is.
 crisis_steering_var: ContextVar[Optional[str]] = ContextVar("eli_crisis_steering", default=None)
 in_orchestrator_var: ContextVar[Optional[bool]] = ContextVar("eli_in_orchestrator", default=None)
-# What this turn actually did (trace, bus result, published meta), so process() writes the audit row from the turn's own data whichever exit it took; a nested call gets its own.
 turn_facts_var: ContextVar[Optional[dict]] = ContextVar("eli_turn_facts", default=None)
-# "typed" when the user typed this turn's message, "voice" when it was spoken, None when the
-# caller did not say. Only speech can arrive as a fragment ("ply", "find your mo").
 input_channel_var: ContextVar[Optional[str]] = ContextVar("eli_input_channel", default=None)
 
 
-# The ids api/server.py gives a caller naming no user ("default", "anon", the RBAC loopback "operator"): the machine's owner, who reads the owner's own records.
 OWNER_STANDIN_IDS = frozenset({"default", "anon", "operator"})
 
 
@@ -77,7 +67,6 @@ def note_turn_fact(name: str, value: Any) -> None:
         facts[name] = value
 
 
-# ── session-sticky state: outlives the turn or is read from another thread; keyed by CognitiveEngine._sticky_key (engine + session), bounded oldest-first ──
 import threading as _threading
 from collections import OrderedDict as _OrderedDict
 
@@ -108,8 +97,6 @@ def set_session_sticky(session_id: Optional[str], field: str, value: Any) -> Non
         while len(_session_sticky) > _SESSION_STICKY_MAX:
             _session_sticky.popitem(last=False)
 
-
-# ── this conversation's own values, for parts of ELI with no engine in hand (keyed by facts["conversation"]), never a module global; nothing kept outside a turn ──
 
 def conversation_value(field: str, default: Any = None) -> Any:
     facts = turn_facts_var.get() or {}

@@ -25,13 +25,10 @@ def test_socket_guard_allows_loopback_when_offline(monkeypatch):
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         with pytest.raises(OSError):
-            # Closed port on loopback — connection refused, not OfflineError.
             sock.connect(("127.0.0.1", 1))
     finally:
         sock.close()
 
-
-# ---- nothing reports to a company --------------------------------------------------------------
 
 def test_reporting_hosts_never_resolve_even_with_the_network_on():
     from eli.core.netguard import allow_network, is_reporting_host
@@ -42,7 +39,7 @@ def test_reporting_hosts_never_resolve_even_with_the_network_on():
     with allow_network("test"):
         with pytest.raises(socket.gaierror, match="only collects telemetry"):
             socket.getaddrinfo("mobile.events.data.microsoft.com", 443)
-        assert socket.getaddrinfo("localhost", 80)  # every other name still resolves
+        assert socket.getaddrinfo("localhost", 80)
 
 
 def test_importing_eli_switches_library_telemetry_off():
@@ -63,7 +60,6 @@ def test_onnxruntime_keeps_no_telemetry_queue(tmp_path):
     import sys
     from importlib.machinery import PathFinder
     from pathlib import Path
-    # the real packages on disk (the test session may stand in for them in sys.modules)
     ort, fw = PathFinder.find_spec("onnxruntime"), PathFinder.find_spec("faster_whisper")
     if ort is None or fw is None or not fw.origin:
         pytest.skip("onnxruntime and faster_whisper are not installed")
@@ -75,7 +71,6 @@ def test_onnxruntime_keeps_no_telemetry_queue(tmp_path):
     run_model = f"import onnxruntime as ort; ort.InferenceSession({models[0]!r}, providers=['CPUExecutionProvider'])"
     subprocess.run([sys.executable, "-c", "import eli; " + run_model], env=env, check=True, timeout=300)
     assert not (tmp_path / ".cache" / "Microsoft").exists(), "onnxruntime set up its telemetry"
-    # a program ELI starts, which never imports eli, run with the environment ELI gives it
     starts_a_program = ("import eli, subprocess, sys; from eli.core.host_env import host_env; "
                         f"subprocess.run([sys.executable, '-c', {run_model!r}], env=host_env(), check=True)")
     subprocess.run([sys.executable, "-c", starts_a_program], env=env, check=True, timeout=300)

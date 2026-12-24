@@ -7,8 +7,6 @@ from eli.execution.execution_planner import build_execution_plan, build_route_de
 from eli.runtime.pipeline_models import RouteDecision
 
 
-# ── Helper ────────────────────────────────────────────────────────────────
-
 def plan_for(action: str, provider: str = "custom_gguf", quick: bool = False) -> ExecutionPlan:
     rd = RouteDecision(
         user_input="test input",
@@ -18,9 +16,6 @@ def plan_for(action: str, provider: str = "custom_gguf", quick: bool = False) ->
         meta={},
     )
     return build_execution_plan(rd)
-
-
-# ── ExecutionPlan structure ───────────────────────────────────────────────
 
 
 def test_execution_plan_has_action():
@@ -33,8 +28,6 @@ def test_execution_plan_steps_not_empty():
     result = plan_for("CHAT")
     assert len(result.steps) > 0
 
-
-# ── Per-action plans ──────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("action", [
     "CHAT",
@@ -72,8 +65,6 @@ def test_unknown_action_builds_fallback_plan():
     assert len(result.steps) > 0
 
 
-# ── Steps structure ───────────────────────────────────────────────────────
-
 def test_chat_steps_include_final_response():
     result = plan_for("CHAT")
     step_names = [s.name for s in result.steps]
@@ -92,8 +83,6 @@ def test_runtime_status_steps_include_response():
                for n in step_names)
 
 
-# ── Agent profiles ────────────────────────────────────────────────────────
-
 def test_chat_profile_includes_memory():
     result = plan_for("CHAT")
     assert "memory" in result.agent_profile or "planner" in result.agent_profile
@@ -102,8 +91,6 @@ def test_runtime_status_profile_not_empty():
     result = plan_for("RUNTIME_STATUS")
     assert len(result.agent_profile) > 0
 
-
-# ── build_route_decision ──────────────────────────────────────────────────
 
 def test_build_route_decision_from_dict():
     rd = build_route_decision("hello", {"action": "CHAT", "confidence": 0.9})
@@ -133,8 +120,6 @@ def test_build_route_decision_args():
     rd = build_route_decision("test", {"action": "CHAT", "args": {"query": "test"}})
     assert rd.args == {"query": "test"}
 
-
-# ── RouteDecision ─────────────────────────────────────────────────────────
 
 def test_route_decision_is_dataclass():
     rd = RouteDecision(user_input="hi", action="CHAT", args={}, confidence=0.9, meta={})

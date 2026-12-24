@@ -26,16 +26,13 @@ from typing import Any, Dict, List, Optional
 
 log = logging.getLogger(__name__)
 
-# Kokoro's files: the ONNX export of Kokoro-82M v1.0 (Apache-2.0) at one revision; fp32, as the reduced exports changed the sound.
 _KOKORO_REPO = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/"
-# spaCy's small English tagger (MIT), which misaki tags words with to tell "read" from "read".
 _SPACY_MODEL = "en_core_web_sm-3.8.0"
 _SPACY_WHEEL = ("https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/"
                 "en_core_web_sm-3.8.0-py3-none-any.whl")
-# rhasspy/gruut's English grapheme-to-phoneme CRF (MIT), for words misaki's dictionaries lack.
 _G2P_CRF = ("https://raw.githubusercontent.com/rhasspy/gruut/a2187f9dfe472e4aafffcf043bd1a220c057ee9d/"
             "gruut-lang-en/gruut_lang_en/g2p/model.crf")
-_MARKER = ".eli-sha256"           # in an unpacked folder: the checksum of the archive it came from
+_MARKER = ".eli-sha256"
 
 
 @dataclass(frozen=True)
@@ -87,7 +84,7 @@ _VOICE_SHA256 = {
     "zm_yunxia": "6b2b8fc15b3df19a368daebe5c581c7fabf433ee5b8a17ffd6b3d723cff8936d",
     "zm_yunyang": "261e2c89470534dbbcb8fd98b8fdc495ec94063d9bb6c8277f7be43cccba3f42",
 }
-_VOICE_BYTES = 522_240           # each voice: 510 style vectors of 256 float32
+_VOICE_BYTES = 522_240
 
 KOKORO_ENGINE_FILES: Dict[str, KokoroFile] = {
     "model": KokoroFile("model.onnx", _KOKORO_REPO + "onnx/model.onnx",
@@ -200,7 +197,6 @@ def _fetch(entry: KokoroFile, dest_root: Path) -> None:
     req = urllib.request.Request(entry.url, headers={"User-Agent": "ELI-voice-assets"})
     with netguard.allow_network(f"voice asset: {entry.rel}"):
         with netguard.guarded_urlopen(req, timeout=300) as r:
-            # the folder is made once the download has started: a refused one leaves nothing behind
             target.parent.mkdir(parents=True, exist_ok=True)
             with open(part, "wb") as fh:
                 while True:
@@ -237,7 +233,7 @@ def _fetch(entry: KokoroFile, dest_root: Path) -> None:
             shutil.rmtree(target, ignore_errors=True)
             staging.replace(target)
         finally:
-            shutil.rmtree(staging, ignore_errors=True)    # gone once moved; a half-unpacked one too
+            shutil.rmtree(staging, ignore_errors=True)
     finally:
         part.unlink(missing_ok=True)
 
@@ -286,8 +282,6 @@ def _place_licences(root: Path, wanted: List[KokoroFile]) -> None:
         model_licences.place(key, root)
 
 
-# The voices a user can pick
-
 def _voice_row(vid: str) -> Dict[str, Any]:
     from eli.perception.tts_kokoro import VOICES, describe
     meta = VOICES[vid]
@@ -315,7 +309,7 @@ def list_available_voices(language: str = "", installed_only: bool = False,
         if installed_only and not row["present"]:
             continue
         rows.append(row)
-    rank = {vid: i for i, vid in enumerate(VOICES)}        # VOICES lists each kind best grade first
+    rank = {vid: i for i, vid in enumerate(VOICES)}
     rows.sort(key=lambda r: (not r["recommended"], r["language"], rank[r["id"]]))
     return rows
 
@@ -331,7 +325,6 @@ def download_voice(voice_id: str, mirror: bool = False) -> Dict[str, Any]:
     return {**res, "voice": vid}
 
 
-# Accent / language words mapped to a voice language, so the voice actions never hard-code voice ids.
 _ACCENT_HINTS = {
     "british": "en_GB", "uk": "en_GB", "england": "en_GB", "english accent": "en_GB",
     "scottish": "en_GB", "scotland": "en_GB", "northern": "en_GB",
@@ -363,7 +356,6 @@ def resolve_voice_query(text: str) -> Dict[str, Any]:
     fem = re.search(r"\b(female|woman|women|she|her|girl|lady)\b", raw)
     male = re.search(r"\b(male|man|men|he|him|guy|boy)\b", raw)
 
-    # Natural neural voice ("use the natural/human/realistic voice"): the GPU engine's, gender-aware.
     if re.search(r"\b(natural|human|human[- ]like|realistic|lifelike|neural)\b", raw):
         try:
             from eli.perception import tts_xtts

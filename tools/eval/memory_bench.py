@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Callable, Dict, List, Tuple
 
-from eli.runtime.persistence_gate import should_store_memory_text as _GATE  # bound now, before a test can stub it
+from eli.runtime.persistence_gate import should_store_memory_text as _GATE
 
 DAY = 86400.0
 Result = Tuple[bool, str]
@@ -49,8 +49,6 @@ def _said(mem, text: str, days_ago: float = 0.0, session: str = "s1") -> int:
 def _texts(hits) -> str:
     return " ".join(str(h.get("text") or h.get("content") or "") for h in hits).lower()
 
-
-# ── scenarios: each returns (passed, note) ─────────────────────────────────────────────────────────
 
 def extraction(mem) -> Result:
     _said(mem, "My sister Priya lives in Lisbon and teaches marine biology")
@@ -150,7 +148,6 @@ def no_self_reinforcement(mem) -> Result:
 
 
 def chatter_is_not_durable(mem) -> Result:
-    # The persistence gate is bypassed in test mode, so this scenario runs with the real one on.
     import eli.memory.memory as mm
     prior = mm._eli_should_store_memory_text
     mm._eli_should_store_memory_text = _GATE

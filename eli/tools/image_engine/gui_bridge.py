@@ -96,7 +96,7 @@ def discover_local_image_models() -> List[Path]:
     ]
     try:
         from eli.core.model_folders import model_folders
-        for folder in model_folders():          # the folders the settings name and the user named
+        for folder in model_folders():
             candidate_roots += [folder / "image", folder / "diffusion", folder / "sd", folder]
     except Exception:   # noqa: BLE001 - the roots above are still scanned
         logging.getLogger(__name__).debug("model folders unavailable to image discovery", exc_info=True)
@@ -395,7 +395,6 @@ def generate_images(
 
     out_dir = str((Path(args.out).expanduser().resolve() if args.out else output_dir().resolve()))
 
-    # Diffusion VRAM swap: the chat LLM is unloaded around a diffusion job; missing weights are reported.
     from eli.tools.image_engine.image_engine import visual_core as _vc
     _use_diffusion = (args.backend == "diffusion") or (args.backend == "auto" and bool(args.model))
     if _use_diffusion and args.model and not _vc.weights_present(args.model):
@@ -420,7 +419,7 @@ def generate_images(
         if _swapped:
             try:
                 from eli.cognition import gguf_inference as _gguf
-                _gguf.reload_model(await_completion=False)  # restore chat LLM in background
+                _gguf.reload_model(await_completion=False)
             except Exception:
                 pass
 

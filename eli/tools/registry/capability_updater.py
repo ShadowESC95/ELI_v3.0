@@ -12,7 +12,6 @@ from pathlib import Path
 
 from eli.core.paths import project_root
 
-# The env-honouring root: __file__ is in the read-only bundle in frozen builds.
 ELI_ROOT = Path(project_root())
 
 
@@ -102,10 +101,8 @@ def _build_capability_entry(action: str, meta: dict) -> dict:
 
     entry = manifest_entry(action, meta)
     _cs.touch_discovered(action)
-    # Permission decisions can change between runs and are cheap to recompute: refreshed every call.
     fields = {"permission_state": _plugin_permission_rollup(entry["plugin"]) if entry["plugin"] else "not_applicable"}
     if entry["needs"]:
-        # measured here: a module the branch imports is installed or it is not
         fields["dependency_ready"] = not _missing_modules(entry["needs"])
     _cs.upsert_state(action, **fields)
     return entry
@@ -162,12 +159,10 @@ def update_capability_manifest(path=None):
         "capabilities": capabilities,
     }
 
-    # Write only when the capabilities changed: the file is tracked, and a fresh timestamp alone is not an update.
     if not _manifest_matches(target, manifest):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
-    # Keep the reference table in sync (best-effort); actions without a curated phrase are still emitted, flagged.
     doc_needs_phrase = []
     try:
         from eli.tools.registry.capabilities_doc import generate_capabilities_doc

@@ -37,7 +37,6 @@ class SecurityManager:
         if root:
             return Path(root).resolve()
         
-        # Fallback: parent of this file
         return Path(__file__).resolve().parents[2]
     
     def _get_allowed_roots(self) -> List[Path]:
@@ -58,7 +57,6 @@ class SecurityManager:
         """Parse allowed commands with normalization"""
         raw = os.environ.get("ELI_ALLOWED_CMDS", "").strip()
         if not raw:
-            # Empty allowlist is fail-closed unless Full Control is on; ELI_ALLOWED_CMDS=cmd1,cmd2 (or "*") permits commands.
             return set()
         
         allowed = set()
@@ -67,18 +65,16 @@ class SecurityManager:
         
         for cmd in parts:
             if cmd == "*":
-                return {"*"}  # Wildcard
+                return {"*"}
             
             normalized = os.path.normpath(cmd)
             allowed.add(normalized)
             
-            # Add common variations
             if normalized.startswith("./"):
                 allowed.add(normalized[2:])
             else:
                 allowed.add(f"./{normalized}")
         
-        # Always allow our own venv python
         venv_py = self.project_root / ".venv" / "bin" / "python"
         if venv_py.exists():
             allowed.add(str(venv_py))
@@ -90,7 +86,7 @@ class SecurityManager:
         """Parse allowed applications"""
         raw = os.environ.get("ELI_ALLOWED_APPS", "").strip()
         if not raw:
-            return set()  # Empty means use default safe apps
+            return set()
         
         apps = {a.strip().lower() for a in raw.split(",") if a.strip()}
         return apps
@@ -115,7 +111,6 @@ class SecurityManager:
     
     def is_command_allowed(self, command: str) -> bool:
         """Check if command is allowed to execute"""
-        # ELI Full Control (the GUI toggle / `full_control` setting) bypasses all restrictions.
         try:
             from eli.core.full_control import is_full_control
             if is_full_control():
@@ -126,7 +121,6 @@ class SecurityManager:
         if "*" in self.allowed_commands:
             return True
 
-        # ELI_ALLOWED_CMDS unset and Full Control off: fail-closed.
         if not self.allowed_commands:
             return False
         
@@ -138,7 +132,6 @@ class SecurityManager:
         if _sec_full_control():
             return True
         
-        # Empty allowed list means use default safe apps
         if not self.allowed_apps:
             return self._is_default_safe_app(app_name)
         
@@ -147,18 +140,14 @@ class SecurityManager:
     def _is_default_safe_app(self, app_name: str) -> bool:
         """Default safe applications — cross-platform (Linux/macOS/Windows)."""
         safe_apps = {
-            # generic / cross-platform aliases
             "settings", "files", "file manager", "filemanager", "explorer",
             "texteditor", "text editor", "editor", "calculator", "calc",
             "terminal", "console", "browser", "mail", "email",
-            # Linux
             "gnome-control-center", "nautilus", "dolphin", "nemo", "thunar",
             "gedit", "kate", "gnome-calculator", "kcalc", "gnome-terminal",
             "konsole", "xterm", "firefox", "chrome", "chromium", "thunderbird",
-            # macOS
             "finder", "safari", "textedit", "terminal.app", "mail.app",
             "system preferences", "system settings",
-            # Windows
             "explorer.exe", "notepad", "notepad.exe", "calc.exe", "cmd",
             "cmd.exe", "powershell", "edge", "msedge", "wordpad", "control",
             "control panel", "outlook",

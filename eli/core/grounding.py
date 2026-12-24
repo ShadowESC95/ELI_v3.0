@@ -7,7 +7,6 @@ from __future__ import annotations
 from typing import Optional
 
 
-# Actions that are always grounded regardless of the input text.
 _GROUNDED_ACTIONS: frozenset = frozenset({
     "RUNTIME_AUDIT",
     "IMPORT_AUDIT",
@@ -29,9 +28,7 @@ _GROUNDED_ACTIONS: frozenset = frozenset({
     "EXPLAIN_ALL_REASONING_MODES",
 })
 
-# Substring triggers: any of these in the lowercased input means grounded.
 _TRIGGERS: tuple = (
-    # Identity / user knowledge
     "who am i",
     "who are you",
     "who created you",
@@ -41,7 +38,6 @@ _TRIGGERS: tuple = (
     "do you remember me",
     "what is my name",
     "remember me",
-    # Memory internals
     "how does your memory work",
     "how does memory work",
     "memory recall",
@@ -51,13 +47,11 @@ _TRIGGERS: tuple = (
     "how many memories",
     "what memories do you have",
     "from memory",
-    # Conversation history
     "what were we discussing",
     "last conversation",
     "yesterday",
     "3 days ago",
     "three days ago",
-    # Runtime / architecture
     "what are you running",
     "what files are involved",
     "gpu layers",
@@ -77,7 +71,6 @@ _TRIGGERS: tuple = (
     "db tables",
     "which file",
     "which files",
-    # Pipeline / cognition
     "broker",
     "orchestrator",
     "agent bus",
@@ -93,14 +86,12 @@ _TRIGGERS: tuple = (
     "how does your cognition",
     "input to output",
     "every step",
-    # Agents / capabilities
     "how many agents",
     "agent roster",
     "what agents",
     "which agents",
     "folders and paths involved",
     "full wiring",
-    # Specific audit types
     "full system audit",
     "full system wiring",
     "cross-system matrix",
@@ -108,12 +99,10 @@ _TRIGGERS: tuple = (
     "classify eli",
     "classification audit",
     "frontier status",
-    # System components mentioned by name
     "world tab",
     "labs tab",
     "image engine",
     "proactive daemon",
-    # Diagnostics / health
     "diagnostic",
     "diagnostics",
     "full audit",

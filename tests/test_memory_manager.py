@@ -30,7 +30,5 @@ class TestMemoryManager:
         assert stats["total"] >= 1
 
 
-        # No assertion, just ensure no crash
-
 if __name__ == "__main__":
     pytest.main([__file__])

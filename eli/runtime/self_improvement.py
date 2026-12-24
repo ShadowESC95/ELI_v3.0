@@ -32,13 +32,12 @@ _PROTECTED_PATCH_PATHS = {
     "eli/runtime/approval_engine.py",
     "eli/runtime/self_improvement.py",
     "eli/runtime/deterministic_grounding_gate.py",
-    "eli/execution/shell_gate.py",        # the shell denylist
-    "eli/runtime/authority_gate.py",      # action allow/check gate
-    "eli/runtime/persistence_gate.py",    # upstream action/persistence gate
-    "eli/runtime/evidence_ledger.py",     # the record calibration and reliability are judged from
-    "eli/runtime/lessons.py",             # decides which lessons survive
-    "eli/runtime/failure_taxonomy.py",    # classifies what failed
-    # what contains and judges model-written code: a candidate cannot loosen its own sandbox
+    "eli/execution/shell_gate.py",
+    "eli/runtime/authority_gate.py",
+    "eli/runtime/persistence_gate.py",
+    "eli/runtime/evidence_ledger.py",
+    "eli/runtime/lessons.py",
+    "eli/runtime/failure_taxonomy.py",
     "eli/coding/sandbox.py",
     "eli/coding/verification.py",
     "eli/coding/restricted_exec.py",
@@ -46,7 +45,6 @@ _PROTECTED_PATCH_PATHS = {
     "eli/plugins/subprocess_sandbox.py",
     "eli/plugins/permissions.py",
 }
-# A candidate may change the code under test, never what tests it or what counts as passing.
 _PROTECTED_PATCH_PREFIXES = ("tests/", "tools/eval/", "conftest.py", "pytest.ini")
 
 
@@ -129,7 +127,6 @@ def _dotted_module_for_path(p: Path) -> Optional[str]:
     return ".".join(parts) if parts else None
 
 
-# Detail of an import check that could not run at all: not a pass, so the patch is labelled unverified.
 _NOT_RUN = "could not run: "
 
 
@@ -247,7 +244,6 @@ def _ensure_failure_tables(conn: sqlite3.Connection) -> None:
     _ensure_columns(conn, "code_patches", {
         "hypothesis": "TEXT", "verdict": "TEXT", "results": "TEXT", "cost_s": "REAL", "parent_id": "INTEGER",
         "probation_actions": "TEXT", "probation_baseline": "TEXT", "probation_started": "REAL",
-        # failure the candidate was made for
         "failure_id": "INTEGER",
     })
     conn.commit()
@@ -259,7 +255,6 @@ _WORKSPACE_FILES = ("pytest.ini", "pyproject.toml", "conftest.py")
 _REPLAYABLE_ACTIONS = frozenset({"DATE", "TIME", "GPU_STATUS", "RUNTIME_STATUS", "MEMORY_STATUS", "MEMORY_STATS",
                                  "SYSTEM_STATUS", "CPU_USAGE", "LIST_DIR", "EXPLAIN_MEMORY_RUNTIME", "IMAGE_STATUS"})
 
-# Probation: the runs a verdict needs, the drop in reliability that is a regression, and how long to watch.
 _PROBATION_MIN_INVOCATIONS = 5
 _PROBATION_REGRESSION_DROP = 0.15
 _PROBATION_MAX_DAYS = 14.0
@@ -429,9 +424,6 @@ def _change_in_workspace(path: Path, old: str, new: str) -> bool:
     return True
 
 
-# Colour codes are stripped (autopilot_debugger._strip_ansi), so the parse below sees "FAILED".
-
-
 def _run_cmd(cmd: List[str], cwd: Path, timeout: float) -> Dict[str, Any]:
     env = dict(os.environ, PYTHONPATH=str(cwd), ELI_TEST_MODE="1", PYTHONDONTWRITEBYTECODE="1",
                PY_COLORS="0", NO_COLOR="1")
@@ -501,8 +493,6 @@ def failure_lines(rows: List[Dict[str, Any]]) -> List[str]:
     return out
 
 
-# Each conversation's last turn, kept until its next message: a rejection there is about that turn's reply, and keeps
-# what it takes to ask it again; the lessons from rejected replies it was shown are checked by whether it was rejected.
 _LAST_TURN: Dict[str, Dict[str, Any]] = {}
 _LAST_TURN_LOCK = threading.Lock()
 
@@ -521,14 +511,13 @@ def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> Lis
     if not said or facts.get("parent_request_id"):
         return []
     turn = str(facts.get("request_id") or "")
-    found: List[tuple] = []          # (kind, rule, what of this turn)
+    found: List[tuple] = []
     from eli.cognition.correction_patterns import rejects_reply
     from eli.cognition.self_claims import replay_case
     from eli.runtime.lessons import observe_rejection
     conversation = str(facts.get("conversation") or facts.get("session_id") or "")
     case = replay_case(facts)
     with _LAST_TURN_LOCK:
-        # a turn ELI started by itself is not the person's next message
         before = None if facts.get("autonomous") else _LAST_TURN.pop(conversation, None)
         if facts.get("reply_shown") and not facts.get("autonomous"):
             _LAST_TURN[conversation] = {"turn": turn, "action": action, "outcome": outcome,
@@ -538,7 +527,6 @@ def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> Lis
     if before:
         observe_rejection(before["lessons"], rejected)
     if rejected:
-        # the turn before in this conversation, else (ELI restarted since) the last on the ledger
         last, why = ({"request_id": before["turn"], "action": before["action"], "outcome": before["outcome"]}, "") \
             if before else (None, "")
         if last is None:
@@ -558,7 +546,6 @@ def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> Lis
             found.append(("rejected", "the person rejected the reply to the turn before", {"why": why}))
     if facts.get("downgraded_from"):
         found.append(("downgraded", f"the model chose {facts['downgraded_from']} and it was answered as chat", {}))
-    # a mistake in the reply keeps what it takes to replay the turn, to try a lesson on it (lessons.try_reply_lesson)
     for rule, cut in _by_rule(facts.get("claims_dropped") or []).items():
         said_here = [c["said"] for c in cut]
         found.append(("claim", f"the reply {rule}", {"rule": rule, "said": said_here, "why": [c["why"] for c in cut],
@@ -572,7 +559,7 @@ def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> Lis
     if not found:
         return []
     memory = get_self_improvement().memory
-    for kind, broke, what in found:     # what carries the check's own rule where there is one
+    for kind, broke, what in found:
         memory.log_failure(said, error=f"anomaly ({kind}): {broke}",
                            context={"action": action, "outcome": outcome, "kind": kind, "rule": broke,
                                     "turn": turn, **what}, source="anomaly")
@@ -594,10 +581,7 @@ class SelfImprovementEngine:
     def __init__(self, memory: Optional[Memory] = None):
         self.memory: Memory = memory or get_agent_memory()
 
-    # The failure record
-
     def log_failure(self, input_text: str, error: str = "", confidence: float = 0.0, context: dict = None):
-        # Drop MagicMock reprs at the source.
         import re as _re_mock
         if _re_mock.search(r"<\s*(?:Magic)?Mock\b|(?:Magic)?Mock\s+name=|\bMock\s+id=0x",
                            f"{error} {input_text}"):
@@ -608,14 +592,13 @@ class SelfImprovementEngine:
                 ctx["capsule"] = failure_capsule(ctx.get("action"), ctx.get("args"), ctx.get("result") or {"error": error})
             except Exception:
                 log.debug("failure capsule not built", exc_info=True)
-        # One failure store: the failures table (Memory.log_failure); its occurrence count is the recurrence counted below.
         try:
             row_id = self.memory.log_failure(input_text, error=error, confidence=confidence, context=ctx)
         except Exception:
             log.debug("failure not recorded", exc_info=True)
             return
         if row_id is None:
-            return                      # not an actionable failure (Memory._NON_ACTIONABLE_FAILURE_PATTERNS)
+            return
         error_type = _safe_str(error) or _safe_str(input_text)
         conn = self.memory._get_connection()
         try:
@@ -624,7 +607,6 @@ class SelfImprovementEngine:
             conn.close()
         new_count = int((row or [1])[0] or 1)
 
-        # Five times gets a notice on the next turn, ten also a try at fixing it; fault=False is left out.
         if new_count in (5, 10) or (new_count > 10 and new_count % 5 == 0):
             if not (isinstance(ctx, dict) and ctx.get("fault") is False):
                 stage = "notice" if new_count < 10 else "act"
@@ -636,7 +618,6 @@ class SelfImprovementEngine:
                     "error_type": error_type[:140], "count": int(new_count),
                     "stage": stage, "message": f"{head} {tail}",
                 })
-        # An error seen five times (and every five after) starts the analysis
         if new_count >= 5 and new_count % 5 == 0:
             log.debug(f"[SELF-IMPROVE] Recurring error pattern detected ({new_count}×) — auto-triggering capability analysis")
             threading.Thread(target=self._background_analyze, daemon=True,
@@ -670,9 +651,6 @@ class SelfImprovementEngine:
             _report()
             return
 
-        # A fix for each failure that keeps recurring with a traceback into ELI's own code, kept as a self-repair goal:
-        # the owner's yes applies it after a check on a copy of the tree, or ELI does by itself once they said it may
-        # always (work_loop.pre_approved), and what is put back counts against that (authority_gate.doubted).
         _proposed = self._generate_and_persist_fix_proposals(max_items=2)
         _report()
 
@@ -680,8 +658,6 @@ class SelfImprovementEngine:
                         code_before: str = "", code_after: str = ""):
         self.memory.log_improvement(category, description, area=area,
                                     code_before=code_before, code_after=code_after)
-
-    # Analysis
 
     def failures_outside_window(self, days: int = 7) -> Dict[str, Any]:
         """Open failures older than the analysis window, so "none in the last N days" is not
@@ -748,7 +724,6 @@ class SelfImprovementEngine:
             log.debug("suppressed exception", exc_info=True)
 
         from eli.cognition import thoughts as _th
-        # old diagnosis refs used the description text
         _th.settle_prefix("diagnosis:Investigate failure:", "dropped", how="kept again under its failure's row")
         failures = [f for f in self.analyze_failures(limit=25, min_cluster_size=1) if f.get("id") is not None]
         under_way = {t.get("ref") for t in _th.recent(len(failures), kinds=["diagnosis"], open_only=True,
@@ -759,7 +734,6 @@ class SelfImprovementEngine:
             err = _safe_str(f.get("error"))
             if (not ui and not err) or _diagnosis_ref(f["id"]) in under_way:
                 continue
-            # Classified from the failure itself.
             try:
                 from eli.runtime.failure_taxonomy import classify
                 tags = classify(err, _safe_str(f.get("command")), ui)
@@ -776,7 +750,6 @@ class SelfImprovementEngine:
                 "description": _investigation(f),
             })
 
-        # Real defects before environment noise, in a fixed order within each.
         try:
             from eli.runtime.failure_taxonomy import is_actionable
             diagnosed.sort(key=lambda i: not is_actionable(i.get("category", "")))
@@ -794,7 +767,6 @@ class SelfImprovementEngine:
             except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
                 log.debug("diagnosis thought not kept", exc_info=True)
 
-        # Repair through the coding agent only when asked for, only proposed, and within the caller's time.
         repair = bool(repair or propose)
         proposals_made = 0
         if diagnosed and repair:
@@ -826,7 +798,6 @@ class SelfImprovementEngine:
         return persist_fix_proposals(gen.get("proposals") or [])
 
 
-    # The coding agent: split, solve, verify, and only propose
     def _build_fix_task(self, failure: dict, evidence: Optional[dict] = None) -> str:
         """A coding task built from a reproducible failure: the action that failed, its arguments,
         the error and the code location. Never from what the person said: a complaint is evidence for calibration, not a
@@ -843,7 +814,6 @@ class SelfImprovementEngine:
             parts.append(f"The action that failed: {ev['action']}"
                          + (f" with arguments {json.dumps(ev.get('args') or {}, default=str, ensure_ascii=False)[:300]}"
                             if ev.get("args") else ""))
-            # what the record says of this action: how it has fared here, the causes, what worked instead
             try:
                 from eli.runtime.action_outcomes import report as _outcomes
                 told = _outcomes(action=ev["action"]).get("lines") or []
@@ -930,14 +900,12 @@ class SelfImprovementEngine:
         from eli.coding.agent import NO_MODEL
         from eli.cognition.inference_broker import model_ready
         if not model_ready():
-            # every step would end with nothing and be kept as finished, so a later run with a model would skip it
             return {"ok": True, "proposals": [], "reason": NO_MODEL}
         try:
             from eli.core.dag import Task, run_graph
             from eli.coding.agent import CodeAgent
             from eli.coding.budget import Deadline, DEFAULT_SOLVE_BUDGET_S
             agent = CodeAgent()
-            # One absolute deadline shared by every failure, checked before each model call.
             deadline = Deadline(
                 float(budget_s) if budget_s else _env_float(
                     "ELI_SELF_REPAIR_BUDGET_S", DEFAULT_SOLVE_BUDGET_S),
@@ -951,7 +919,6 @@ class SelfImprovementEngine:
                     finished = self._finished_step(key)
                     if finished is not None:
                         return {**finished, "resumed": True}
-                    # background calls, which a turn can take over (run_graph may run this on the caller's thread)
                     from eli.cognition.gguf_inference import as_background
                     with as_background():
                         cr = agent.solve(self._build_fix_task(failure, ev), run_timeout=run_timeout, deadline=deadline,
@@ -977,7 +944,7 @@ class SelfImprovementEngine:
                     elif isinstance(patch, dict):
                         proposal["not_a_patch"] = "; ".join(patch.get("problems") or [])
                     if not deadline.expired():
-                        self._finish_step(key, proposal)        # a step the deadline (or shutdown) cut short is not finished
+                        self._finish_step(key, proposal)
                     try:
                         from eli.runtime.background_tasks import report as _report
                         _report(sum(1 for _f, _e in picked if self._finished_step(self._step_key(_f, _e))),
@@ -989,15 +956,12 @@ class SelfImprovementEngine:
 
             tasks = [Task(id=f"fix_{i}", run=_mk(f, ev), critical=False)
                      for i, (f, ev) in enumerate(picked)]
-            # One at a time: one model behind one lock (gguf_inference._LLM_CALL_LOCK).
             report = run_graph(tasks, max_workers=1)
             proposals = [o.result for _tid, o in report.outcomes.items() if o.ok and o.result]
             return {"ok": True, "proposals": proposals, "count": len(proposals),
                     "orchestration": report.to_dict()}
         except Exception as e:
             return {"ok": False, "error": str(e), "proposals": []}
-
-    # Patching: write, check, apply
 
     def generate_code_patch(self, failure: dict) -> dict:
         """A targeted {file, old, new, description} patch for a recorded failure.
@@ -1022,7 +986,6 @@ class SelfImprovementEngine:
         message = [ev["error"][:600]]
         if ev.get("action"):
             message.append(f"The action that failed: {ev['action']}")
-        # A prior fix for the same bug class (the coding engine's bug memory) is the approach to try first.
         try:
             from eli.coding.bug_memory import classify_bug, get_bug_memory
             _dg = classify_bug(traceback_text=ev["error"], code=ev.get("source") or ev.get("context") or "")
@@ -1080,7 +1043,6 @@ class SelfImprovementEngine:
         if not patches or not isinstance(patches, list):
             return {"ok": False, "applied": False, "message": "no patches supplied"}
 
-        # 1: check them all in memory, writing nothing
         _root = _patch_root()
         by_path: Dict[Path, str] = {}
         original: Dict[Path, str] = {}
@@ -1104,7 +1066,6 @@ class SelfImprovementEngine:
                 rel = p.relative_to(_root).as_posix()
             except ValueError:
                 return {"ok": False, "applied": False, "message": f"{_at(i)}Refused: {p} is outside source root"}
-            # The self-improver must never change the guardrails that contain it.
             if is_protected_patch_path(p):
                 return {"ok": False, "applied": False,
                         "message": f"{_at(i)}Refused: {rel} is a protected safety guardrail and cannot be auto-patched"}
@@ -1128,7 +1089,6 @@ class SelfImprovementEngine:
             by_path[p] = changed
             described.setdefault(p, []).append(patch)
 
-        # 2: import each first; a broken import is the patch's only if it imported before
         dotted: Dict[Path, Optional[str]] = {}
         pre_ok: Dict[Path, bool] = {}
         if verify:
@@ -1137,7 +1097,6 @@ class SelfImprovementEngine:
                 dotted[p] = d
                 pre_ok[p] = _smoke_import_module(d)[0] if d else False
 
-        # 3: back up, then write
         backups: Dict[Path, Path] = {}
         try:
             for p in order:
@@ -1161,7 +1120,6 @@ class SelfImprovementEngine:
             _rollback_all()
             return {"ok": False, "applied": False, "message": f"Write failed (all reverted): {exc}"}
 
-        # 4: check; any failure rolls back all
         import py_compile
         for p in order:
             try:
@@ -1205,7 +1163,6 @@ class SelfImprovementEngine:
         if unchecked:
             verification = "unverified: " + "; ".join(unchecked)
 
-        # 5: record and reload
         files = [p.relative_to(_root).as_posix() for p in order]
         status = "applied" if verification == "targeted tests passed" else "applied_unverified"
         for p, rel in zip(order, files):
@@ -1356,7 +1313,6 @@ class SelfImprovementEngine:
         return self.adopt_candidate(candidate_id)
 
     def _assess_proposal(self, patch: dict, hypothesis: str, result: dict, status: str) -> None:
-        # The proposal as a figure (epistemics, kind proposal) and a thought in the Upgrade Bay; settled when its fate is known.
         try:
             from eli.cognition import epistemics as _ep
             from eli.cognition.thoughts import record as _thought
@@ -1685,7 +1641,6 @@ class SelfImprovementEngine:
                 results["patches_generated"] += 1
 
                 if dry_run:
-                    # Kept whole as a candidate, so the owner's yes applies exactly what they were shown.
                     _cid = self.record_candidate(patch, hypothesis=str(patch.get("description") or ""))
                     results["details"].append({
                         "failure": err_preview,
@@ -1703,7 +1658,6 @@ class SelfImprovementEngine:
 
                 apply_result = self.apply_autonomously(patch, failure)
                 if apply_result.get("applied"):
-                    # The tests too, not only the import: a patch whose tests fail is reverted.
                     _tv = self._test_verify_patch(patch) if verify_tests else {"verified": None}
                     if _tv.get("verified") is False:
                         self.revert_patch(patch.get("file"))
@@ -1784,11 +1738,8 @@ class SelfImprovementEngine:
         finally:
             conn.close()
 
-    # The background loop
-
     def start_self_improvement_loop(self, interval_hours: int = 24):
         def loop():
-            # This thread's model calls are background ones, so a turn goes first.
             try:
                 from eli.cognition.gguf_inference import set_background_inference as _set_bg
                 _set_bg(True)
@@ -1797,14 +1748,12 @@ class SelfImprovementEngine:
             from eli.cognition.inference_broker import owner_pace, wait_for_background_turn
             while True:
                 try:
-                    self.analyze_and_improve()      # the failure table, read-mostly, no model: at once
+                    self.analyze_and_improve()
                 except Exception as _exc:
                     log.warning("[SELF_IMPROVEMENT] analyze_and_improve error: %s", _exc)
-                # Proposing fixes waits for a model the owner loaded and for them to be away (owner_pace().longest()).
                 if not wait_for_background_turn(lambda: owner_pace().longest()):
                     return
                 try:
-                    # The one autonomous repair path: background, and bounded inside propose_via_agent.
                     self.analyze_and_improve(repair=True)
                 except Exception as _exc:
                     log.warning("[SELF_IMPROVEMENT] analyze_and_improve error: %s", _exc)
@@ -1813,9 +1762,6 @@ class SelfImprovementEngine:
         threading.Thread(target=loop, daemon=True).start()
 
 
-# The one instance
-
-# Self-heal notices: a recurring error queues a notice the engine raises at the start of a turn.
 def persist_fix_proposals(proposals: List[dict]) -> int:
     """Each self-repair proposal as a proposal-only goal (GET_PROPOSALS lists them); a goal the work loop or the owner
     closed stays closed. Returns how many were kept."""
@@ -1850,7 +1796,6 @@ def persist_fix_proposals(proposals: List[dict]) -> int:
                 "tags": ["self_improve", "verified_fix" if verified else "candidate_fix"],
                 "enabled": True,
                 "status": "active",
-                # What serves it is the owner's yes to the candidate (goal_execution routes it by this).
                 "metadata": ({"route": {"action": "APPROVE_CANDIDATE",
                                         "args": {"candidate_ids": [int(pr["candidate_id"])]}}}
                              if pr.get("candidate_id") else {}),
@@ -1861,7 +1806,6 @@ def persist_fix_proposals(proposals: List[dict]) -> int:
     return made
 
 def _self_heal_notices_path() -> Path:
-    # A write path in the data folder: the install tree is read-only in a packaged build.
     from eli.core.paths import data_dir as _dd
     return Path(_dd()) / "runtime" / "self_heal_notices.json"
 

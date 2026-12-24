@@ -29,9 +29,7 @@ _INLINE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 _SHELL_LABELS = (frozenset(("cmd", "bat", "batch", "dos", "shell", "console", "terminal")) if os.name == "nt" else
                  frozenset(("bash", "sh", "zsh", "shell", "console", "terminal", "shell-session", "shellsession")))
 _PROMPT = re.compile(r"^\s*(?:[$%]|[A-Za-z]:\\[^>\n]*>)\s+")
-# A hole for the reader to fill: "<your-file>", "/path/to/project", an ellipsis standing for the rest.
 _HOLE = re.compile(r"<[A-Za-z][\w .:/-]*>|/path/to\b|(?<![\w/-])your[-_]\w+|\bYOUR_\w+|(?<!\S)(?:\.\.\.|…)(?!\S)")
-# A block whose lines make one command together: a loop, a condition, a function, text handed to a command.
 _ONE_PIECE = re.compile(r"^\s*(?:for|while|until|if|case|select|function)\b|^\s*\w+\s*\(\)\s*\{|<<-?\s*['\"]?\w", re.M)
 _CHANGE_FOLDER = re.compile(r"cd\s+(?:/d\s+)?(?P<to>\"[^\"]+\"|'[^']+'|\S+)", re.I)
 
@@ -48,7 +46,7 @@ def _lines(body: str) -> List[str]:
         if not held and (not line.strip() or line.lstrip().startswith("#")):
             continue
         held = f"{held}\n{line}" if held else line.strip()
-        if read_line(held) is not None:     # None: an open quote, and the next line is part of it
+        if read_line(held) is not None:
             out.append(held.strip())
             held = ""
     return out + ([held.strip()] if held.strip() else [])
@@ -112,8 +110,6 @@ def read_back(commands: Sequence[Dict[str, Any]]) -> str:
     return "Tell me what the output of those commands shows" + (f', for what I asked: "{asked}"' if asked else ".")
 
 
-# ── whose word counts ─────────────────────────────────────────────────────────────────────────────
-
 def may_approve() -> bool:
     """Whether the one asking can say yes to a command on this machine: its owner in a turn of their own, or an
     administrator of the web API. Never a member, another app, a goal or a turn ELI started itself."""
@@ -129,10 +125,8 @@ def may_approve() -> bool:
         return False
     from eli.runtime.api_users import list_users
     role = next((u["role"] for u in list_users() if u["user_id"] == who), "")
-    return role == "admin" or (not role and who == "operator")       # the machine's own operator has no account
+    return role == "admin" or (not role and who == "operator")
 
-
-# ── the conversation ──────────────────────────────────────────────────────────────────────────────
 
 def _current_turn() -> tuple:
     """(session id, user id) of the turn being answered: the request's own, else the engine's."""
@@ -142,7 +136,7 @@ def _current_turn() -> tuple:
         if session is None or user is None:
             import sys
             _eng_mod = sys.modules.get("eli.kernel.engine")
-            eng = getattr(_eng_mod, "_engine", None)  # read a running engine; never construct one
+            eng = getattr(_eng_mod, "_engine", None)
             if eng is not None:
                 session = session if session is not None else getattr(eng, "session_id", None)
                 user = user if user is not None else getattr(eng, "user_id", None)
@@ -229,9 +223,6 @@ def picked(commands: Sequence[Dict[str, Any]], words: str) -> List[Dict[str, Any
     return named or list(commands)
 
 
-# ── carrying them out ─────────────────────────────────────────────────────────────────────────────
-
-# The word for a command that can't be put back. "yes" and "run it" are said to many things; this is not.
 _CONFIRMS = re.compile(r"\bconfirm(?:ed)?\b", re.I)
 
 
@@ -246,7 +237,6 @@ def waiting_line(commands: Sequence[Dict[str, Any]]) -> str:
     from eli.runtime import authority_gate as gate
     if not commands:
         return ""
-    # the reason in brackets, as the Run bar shows it: after a colon it read as more of the command
     lines = [f"- `{c['command']}`" + (f" ({c['why']})" if c.get("why") else "") for c in commands]
     word = "confirm" if any(c["class"] == CONFIRM for c in commands) else "run it"
     button = ", or press Run," if gate.caller()[0] == gate.OWNER else ""
@@ -263,7 +253,7 @@ def _offer(commands: Sequence[Dict[str, Any]]) -> None:
     clear_pending_proposal()
     set_pending_proposal("", items=items, question=str(open_now.get("question") or ""),
                          awaiting=open_now.get("awaiting"), written=str(open_now.get("written") or ""))
-    note_turn_fact("proposal_set_by_action", True)      # the result shown next is read for no offer of its own
+    note_turn_fact("proposal_set_by_action", True)
 
 
 def ask_first(line: str) -> str:
@@ -292,7 +282,7 @@ def run(commands: Sequence[Dict[str, Any]], said: Any = "", ran: Optional[List[s
     left: List[Dict[str, Any]] = []
     for at, item in enumerate(commands):
         line = str(item["command"])
-        kind, why = classify(line)                 # read again now: Full Control may have changed since
+        kind, why = classify(line)
         if kind == REFUSED:
             shown.append(why)
             left = list(commands[at + 1:])
@@ -303,7 +293,6 @@ def run(commands: Sequence[Dict[str, Any]], said: Any = "", ran: Optional[List[s
         if kind != READS and not may_approve():
             shown.append(f"`{line}` was not run: only the owner of this machine can say yes to it.")
             break
-        # on the owner's word a command runs to its end; one ELI runs by itself keeps the runner's time limit
         with consent(line) if said or kind != READS else nullcontext():
             result = execute("SHELL_EXEC", {"cmd": line, **({"cwd": item["folder"]} if item.get("folder") else {})}) or {}
         if ran is not None:
@@ -339,7 +328,6 @@ def dismiss() -> None:
     _offer([])
 
 
-# A question about how something is done, or for the command itself: the command is the answer.
 _ASKS_HOW = re.compile(
     r"\bhow\s+(?:do|can|could|would|should|might)\s+(?:i|you|we|one|someone)\b|\bhow\s+to\b"
     r"|\b(?:what|which)(?:'s|\s+is|\s+are|\s+would\s+be)?\s+(?:\w+\s+){0,2}commands?\b"

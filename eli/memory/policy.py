@@ -20,21 +20,16 @@ ORIGIN_NEWS = "news"
 ORIGIN_TOOL = "tool"
 
 _NEWS = {"news_synthesis", "news", "briefing", "news_reflection", "news_digest"}
-# What a tool read or the world layer saw: recorded as seen, never as the user's words.
 _TOOL = {"tool", "executor", "observation", "document_reader", "document", "embodiment", "games"}
 _ELI = {"assistant", "eli"}
 _USER_TAGS = {"user_confirmed", "user_explicit"}
-# The user's own words, by the source that stored them; everything else ELI wrote itself.
 _USER = {"user", "chat", "conversation", "voice_direct", "user_correction", "user_explicit",
          "onboarding_interview", "identity", "identity_extract", "session_context", "relation",
          "runtime_identity_extractor", "runtime_relational_extractor"}
-# What the user asked to be kept, by the route that brought it to memory, not the words of the request.
 _EXPLICIT = {"chat", "user_explicit", "user_correction", "onboarding_interview"}
-# A working-memory row's tags carry its pin's source; a recalled-memory pin and an "auto_<kind>" pin are the user's words too.
 _PIN_TAGS = {"working_memory", "session_pin"}
 _USER_PINS = {"memory_recall"}
 
-# The forgetting curve's method constants (the one place they live); not yet fitted from recall outcomes.
 DEFAULT_HALF_LIFE_DAYS = 30.0
 MAX_HALF_LIFE_DAYS = 120.0
 IMPORTANCE_STRETCH = 3.0
@@ -70,7 +65,6 @@ def classify_origin(source: str = "user", kind: str = "memory", tags=None, text:
     return ORIGIN_USER if src in _USER else ORIGIN_ELI
 
 
-# A fact one of ELI's readers wrote down from what the user said: the user's word (salience.importance_of).
 _READ_FROM_USER = {"identity", "identity_extract", "runtime_identity_extractor", "runtime_relational_extractor",
                    "relation"}
 
@@ -84,11 +78,9 @@ def is_explicit(source: str = "", tags=None) -> bool:
     return str(source or "").lower() in _EXPLICIT or bool(_tags(tags) & _USER_TAGS)
 
 
-# Bumped when classify_origin changes, so older rows are labelled again (Memory.backfill_policy_fields).
 ORIGIN_VERSION = "2"
 
 
-# Whose a row is: the owner ('' in user_id) or an RBAC member (an id eli/runtime/api_users authenticates); other ids are the owner.
 _MEMBERS_SEEN: list = [None, frozenset()]
 
 
@@ -178,9 +170,6 @@ def text_key(text: str) -> str:
     return hashlib.sha1(n.encode("utf-8")).hexdigest()[:20] if n else ""
 
 
-# Subjects a friend does not bring up unasked: a death or a loss, self-harm, serious illness, abuse. A memory about
-# one is the person's to raise. Live (v2.5.43): asked what had been going on in the last few hours, a model brought
-# up such a memory from months before, because keyword retrieval had put it in the prompt.
 _SENSITIVE = re.compile(
     r"\b(?:suicid\w*|self[- ]harm\w*|overdos\w*|died|passed\s+away|funeral\w*|grie(?:f|ving|ves?)|bereave\w*|"
     r"mourn\w*|miscarr\w*|cancer|chemo\w*|hospice|abus(?:e|ed|ive)|assault\w*|raped?|trauma\w*|ptsd|"
@@ -196,7 +185,6 @@ def held_back(text: str, asked: str) -> str:
         return ""
     from eli.cognition.scoring import STOPWORDS
     low = f" {' '.join(re.findall(r'[a-z]+', str(asked or '').lower()))} "
-    # a name the memory gives: a capitalised word that is not a common one opening a sentence ("The", "User")
     names = {n.lower() for n in _NAME.findall(str(text or ""))} - STOPWORDS - {"user", "eli"}
     return "note" if any(f" {n} " in low for n in names) else "drop"
 
@@ -260,12 +248,11 @@ def merge_group(rows: Iterable[dict]) -> dict:
     }
 
 
-# How readily a memory comes to mind: ACT-R base-level activation over its uses (Anderson & Schooler, 1991), shared among look-alikes.
-ACTR_DECAY = 0.5          # d: how fast each past use fades, the value across ACT-R's literature
-ACTR_THRESHOLD = 0.0      # tau: the activation at which a memory comes to mind half the time (ACT-R's :rt default)
-ACTR_NOISE = 0.5          # s: the activation noise; the middle of the 0.2-0.8 ACT-R's manual recommends
+ACTR_DECAY = 0.5
+ACTR_THRESHOLD = 0.0
+ACTR_NOISE = 0.5
 DAY = 86400.0
-TICK = 1.0 / DAY          # the stored timestamps' own resolution (a second) in days: no age is under it
+TICK = 1.0 / DAY
 
 
 def base_activation(uses: int, lifetime_days: float, known_ages_days: Sequence[float],
@@ -280,13 +267,13 @@ def base_activation(uses: int, lifetime_days: float, known_ages_days: Sequence[f
     rest = max(0, int(uses) - len(known))
     life = max(TICK, float(lifetime_days))
     if rest:
-        start = known[-1] if known else TICK          # the oldest known use, or just now with none known
+        start = known[-1] if known else TICK
         if life > start:
             if abs(1.0 - d) < 1e-9:
                 mean = (math.log(life) - math.log(start)) / (life - start)
             else:
                 mean = (life ** (1.0 - d) - start ** (1.0 - d)) / ((1.0 - d) * (life - start))
-            total += rest * mean                      # the mean of t^-d over [start, life]
+            total += rest * mean
         else:
             total += rest * life ** -d
     return math.log(total) if total > 0.0 else -math.inf
@@ -343,8 +330,6 @@ def retrievable(activations: Sequence[float], *, threshold: float = ACTR_THRESHO
             out.append(1.0 / (1.0 + math.exp(-z)))
     return out
 
-
-# How sure a claim about the user is
 
 def claim_confidence(confirming: Iterable[float], contradicting: Iterable[float] = ()) -> float:
     """How sure ELI is of a claim from how it was borne out: the mean of a Beta posterior with one

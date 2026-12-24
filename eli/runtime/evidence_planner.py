@@ -34,7 +34,6 @@ _PER_CHANNEL_CAP = 1800
 _TOTAL_CAP = 5200
 
 
-# Planning
 def _deterministic_channels(action: str, query: str) -> List[str]:
     """Signal-based FLOOR — guarantees the obvious channel is gathered even when
     the model planning step is skipped/fails. Not the final word; unioned with the
@@ -55,10 +54,9 @@ def _deterministic_channels(action: str, query: str) -> List[str]:
         chans.append("runtime")
     if personal:
         chans.append("memory")
-    # A non-code, non-personal subject is an external-world topic → web (net-gated).
     if not code_topic and not personal:
         chans.append("web")
-    return list(dict.fromkeys(chans))  # dedupe, keep order
+    return list(dict.fromkeys(chans))
 
 
 def _model_channels(action: str, query: str) -> List[str]:
@@ -103,12 +101,10 @@ def plan_channels(action: str, query: str, mode: str = "quick") -> List[str]:
     return chans or ["web"]
 
 
-# Gathering: each channel runs the real agent or tool
 def _gather_code(query: str, mode: str, session_id: str, user_id: str) -> Tuple[str, List[str]]:
     blocks: List[str] = []
     src: List[str] = []
     deep = str(mode or "quick").strip().lower() in _DEEP_MODES
-    # (a) Code analysis over resolved targets (with LLM logic review in deeper modes).
     try:
         from eli.runtime import code_examiner as _ce
         targets = _ce.resolve_targets(query)
@@ -120,7 +116,6 @@ def _gather_code(query: str, mode: str, session_id: str, user_id: str) -> Tuple[
                 src.append("code_examiner")
     except Exception as e:
         log.debug(f"[EVIDENCE] code_examiner failed: {e}")
-    # (b) self-improvement signals — real failures + pending upgrade proposals.
     try:
         from eli.runtime.self_improvement import get_self_improvement
         fails = get_self_improvement().analyze_failures(limit=8, days=21, min_cluster_size=1) or []
@@ -136,7 +131,6 @@ def _gather_code(query: str, mode: str, session_id: str, user_id: str) -> Tuple[
             src.append("self_improvement")
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    # (c) file_code repo scan — real source lines from core subsystems.
     try:
         from eli.cognition.agent_bus import FileCodeAgent
         fcq = query
@@ -151,7 +145,6 @@ def _gather_code(query: str, mode: str, session_id: str, user_id: str) -> Tuple[
             src.append("file_code")
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    # (d) latest test-suite report — so upgrade proposals cite real correctness state.
     try:
         from pathlib import Path as _P
         rep = _P(__file__).resolve().parents[2] / "artifacts" / "test_report.md"
@@ -162,7 +155,6 @@ def _gather_code(query: str, mode: str, session_id: str, user_id: str) -> Tuple[
                 src.append("test_report")
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    # (e) architecture grounding (concise; last).
     try:
         from eli.execution.executor_enhanced import _eli_self_description_block
         arch = _eli_self_description_block(1400)
@@ -262,7 +254,7 @@ def gather(channels: List[str], query: str, mode: str = "quick",
 
     parts: List[str] = []
     sources: List[str] = []
-    for ch in KNOWN_CHANNELS:                       # deterministic merge order
+    for ch in KNOWN_CHANNELS:
         if ch not in outcomes:
             continue
         ev, s = outcomes[ch]

@@ -37,7 +37,6 @@ def _valid_mac(addr: str) -> bool:
     return bool(a and a != _ZERO_MAC and _MAC_RE.match(a))
 
 
-# The colour codes bluetoothctl writes around its listings.
 _ANSI_COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -77,10 +76,10 @@ class BtAdapter:
     name: str = ""
     address: str = ""
     powered: bool = False
-    state: str = "unknown"       # up, down, unknown
-    bus: str = "unknown"         # usb, builtin, pci, unknown
-    bluez: bool = False          # registered with BlueZ bluetoothctl
-    source: str = ""             # kernel, bluez, os
+    state: str = "unknown"
+    bus: str = "unknown"
+    bluez: bool = False
+    source: str = ""
 
 
 def _linux_hci_bus(hci_path: str) -> str:
@@ -100,7 +99,6 @@ def _linux_kernel_adapters() -> List[BtAdapter]:
     for path in sorted(glob.glob("/sys/class/bluetooth/hci*")):
         name = os.path.basename(path)
         addr = ""
-        # Current kernels give an adapter no `address` file; that is not an error (hciconfig gives it).
         address_file = os.path.join(path, "address")
         if os.path.isfile(address_file):
             try:
@@ -160,7 +158,6 @@ def list_adapters() -> List[BtAdapter]:
                 if b.address:
                     existing.address = b.address
             else:
-                # Match kernel hci by MAC when BlueZ knows the address
                 matched = False
                 for k, existing in by_id.items():
                     if existing.address and existing.address == b.address:
@@ -195,7 +192,6 @@ def list_adapters() -> List[BtAdapter]:
         ))
         return adapters
 
-    # Windows — WinRT Bluetooth radio via PowerShell
     rc, out = _powershell(
         "try {"
         "  $r = [Windows.Devices.Radios.Radio,Windows.System.Devices,ContentType=WindowsRuntime]"
@@ -223,7 +219,6 @@ def list_adapters() -> List[BtAdapter]:
                 source="os",
             ))
     if not adapters:
-        # Fallback: PnP Bluetooth radio devices
         rc2, pnp = _powershell(
             "Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue |"
             " Where-Object { $_.FriendlyName -match 'Radio|Adapter' } |"
@@ -252,11 +247,9 @@ def recovery_hint(adapters: Optional[List[BtAdapter]] = None) -> str:
     kind = platform_kind()
 
     if kind == "linux":
-        # Any usable adapter means Bluetooth is ready: judge the capability, not one device.
         if any(getattr(a, "powered", False) or getattr(a, "bluez", False)
                or a.state == "up" for a in adapters):
             return ""
-        # From the resolved adapter list, skipping zero-MAC ghosts.
         down = [a.id for a in adapters
                 if a.state == "down" and a.source == "kernel"
                 and (not getattr(a, "address", "") or _valid_mac(a.address))]
@@ -295,7 +288,6 @@ def _linux_hci_down() -> List[str]:
     for a in _linux_kernel_adapters():
         if a.state != "down":
             continue
-        # Skip ghost adapters (zero MAC) — common with disabled second radios.
         if not _valid_mac(a.address):
             continue
         down.append(a.id)
@@ -347,7 +339,6 @@ def _linux_ensure_radio() -> Tuple[bool, str]:
         return re.findall(r"Controller\s+([0-9A-Fa-f:]{17})", listing or "")
 
     adapters = list_adapters()
-    # A usable controller anywhere means we can scan.
     if any(getattr(a, "powered", False) or getattr(a, "bluez", False)
            or a.state == "up" for a in adapters) or _controllers():
         return True, ""
@@ -355,7 +346,6 @@ def _linux_ensure_radio() -> Tuple[bool, str]:
     if down_hci:
         try_recover_radio()
         time.sleep(0.4)
-        # Re-check for a usable controller after the recovery attempt before giving up.
         if any(getattr(a, "powered", False) or getattr(a, "bluez", False)
                or a.state == "up" for a in list_adapters()) or _controllers():
             return True, ""
@@ -513,7 +503,6 @@ def _ingest_bt_line(line: str, found: List[dict], seen: Set[str],
         name = rest if rest and not rest.upper().startswith("RSSI") else ""
         found.append(entry_fn(addr, name))
         return
-    # macOS blueutil: "address, name" or "address (name)"
     m2 = re.match(r"^([0-9a-f:]{17})\s*,?\s*(.*)$", line.strip(), re.I)
     if m2:
         addr = m2.group(1).upper()
@@ -536,7 +525,6 @@ def classic_discover(
     ok, msg = ensure_radio()
     if not ok:
         errors.append(f"Bluetooth radio unavailable — {msg}")
-        # Still try to list cached/paired devices where the OS allows it.
 
     kind = platform_kind()
     if kind == "linux":
@@ -864,7 +852,6 @@ def _name_matches(want: str, candidate: str) -> bool:
         return True
     if want in cand or cand in want:
         return True
-    # Strip common suffixes/prefixes from scan noise
     for strip in ("-bt", " bt", " series", " headphones", " headset"):
         if want.replace(strip, "") == cand.replace(strip, ""):
             return True
@@ -939,7 +926,6 @@ def resolve_device(addr: str = "", name: str = "", timeout: float = 20.0) -> Dic
     addr_u = _prefer_address(addr, name)
     want_name = _norm_bt_name(name)
 
-    # Resolve by friendly name from the OS cache first (fixes BLE vs classic MAC mismatch).
     if want_name and platform_kind() == "linux" and shutil.which("bluetoothctl"):
         best = _best_address_for_name(name)
         if best:
@@ -1092,7 +1078,6 @@ def _linux_default_hci_id() -> str:
         hci = _linux_hci_for_controller_mac(mac)
         if hci:
             return hci
-    # Prefer a powered kernel interface that BlueZ also knows about.
     bluez_hcis = set(_linux_busctl_hci_ids())
     for a in _linux_kernel_adapters():
         if a.id in bluez_hcis and a.state == "up" and _valid_mac(a.address):
@@ -1238,12 +1223,10 @@ def linux_pair_session(
     alias = (alias or adapter_display_alias()).strip() or adapter_display_alias()
     scan_secs = max(6, min(int(scan_secs), 25))
 
-    # Discover device while it is in pairing mode
     _linux_active_scan(scan_secs)
     addr = _resolve_addr_after_scan(addr, name)
     phase = "scan_done"
 
-    # Prefer D-Bus (uses the system/desktop pairing agent — no agent registration conflict).
     dbus_ok, dbus_out, dbus_phase = _linux_dbus_bt_steps(addr, steps)
     if dbus_ok or _device_paired(addr):
         return True, dbus_out, "paired"
@@ -1251,7 +1234,6 @@ def linux_pair_session(
         return False, (dbus_out + "\nDevice not responding — keep headphones in pairing mode "
                        "(LED flashing) and tap Pair again"), "not_found"
 
-    # Fallback: bluetoothctl script without agent (desktop agent handles pairing prompts).
     script = "\n".join([
         "power on",
         "pairable on",
@@ -1287,9 +1269,7 @@ def linux_pair_session(
         return False, str(e), "error"
 
 
-# What Windows' pairing call answers when paired; every other status is a failure, said as it came.
 _PAIRED = ("Paired", "AlreadyPaired")
-# WinRT async calls awaited from Windows PowerShell, where .GetAwaiter() is not callable.
 _WINRT_AWAIT = (
     "Add-Type -AssemblyName System.Runtime.WindowsRuntime;"
     "$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {"

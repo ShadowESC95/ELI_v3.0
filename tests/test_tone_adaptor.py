@@ -18,7 +18,6 @@ def _reset_tone():
     ta.clear_tone()
 
 
-# ── palette ───────────────────────────────────────────────────────────────────
 def test_palette_is_rich_and_extensible():
     tones = ep.list_tones()
     for t in ("comedic", "professional", "street_smart", "deadpan", "sad", "ecstatic",
@@ -44,7 +43,6 @@ def test_user_can_add_a_tone(tmp_path, monkeypatch):
     assert r["ok"] and "noir" in ep.list_tones()
 
 
-# ── two-system detection ──────────────────────────────────────────────────────
 @pytest.mark.parametrize("text,emo", [
     ("this is so frustrating ugh", "irritated"),
     ("haha that's hilarious", "comedic"),
@@ -57,7 +55,6 @@ def test_semantic_detection(text, emo):
     assert ta.detect_text_emotion(text)[0] == emo
 
 
-# ── empathetic autonomous policy (respond, don't mirror) ──────────────────────
 @pytest.mark.parametrize("user,expressed", [
     ("this is so frustrating ugh", "calm"),
     ("I'm heartbroken", "tender"),
@@ -75,10 +72,9 @@ def test_neutral_when_no_signal():
     assert ta.current_tone()["tone"] == "neutral"
 
 
-# ── override wins ─────────────────────────────────────────────────────────────
 def test_override_beats_detection():
     assert ta.set_tone("talk street")["tone"] == "street_smart"
-    ta.note_user_text("I'm heartbroken")   # would otherwise → tender
+    ta.note_user_text("I'm heartbroken")
     assert ta.current_tone()["tone"] == "street_smart"
     ta.clear_tone()
     ta.note_user_text("I'm heartbroken")
@@ -89,12 +85,11 @@ def test_set_tone_rejects_unknown():
     assert ta.set_tone("florblegorb")["ok"] is False
 
 
-# ── the three output channels ─────────────────────────────────────────────────
 def test_voice_prosody_changes_with_tone():
     ta.set_tone("sad")
-    assert ta.voice_prosody()["length_scale"] > 1.1   # slow
+    assert ta.voice_prosody()["length_scale"] > 1.1
     ta.set_tone("ecstatic")
-    assert ta.voice_prosody()["length_scale"] < 1.0    # fast
+    assert ta.voice_prosody()["length_scale"] < 1.0
 
 
 def test_expression_channel():
@@ -120,10 +115,9 @@ def test_disabled_via_env(monkeypatch):
     assert ta.current_tone()["tone"] == "neutral"
 
 
-# ── registered as real actions ────────────────────────────────────────────────
 def test_tone_actions_registered():
     from tests.claims import _helpers as H
-    by = {c["action"]: c for c in H.capabilities()}            # the manifest this run generated
+    by = {c["action"]: c for c in H.capabilities()}
     for act in ("SET_TONE", "CLEAR_TONE"):
         assert act in by and by[act]["routable"], act
 
@@ -131,7 +125,7 @@ def test_tone_actions_registered():
 @pytest.mark.parametrize("text,action", [
     ("be comedic", "SET_TONE"), ("talk street", "SET_TONE"),
     ("go back to normal", "CLEAR_TONE"), ("be yourself", "CLEAR_TONE"),
-    ("that joke was comedic gold", "CHAT"),  # passing mention must NOT switch tone
+    ("that joke was comedic gold", "CHAT"),
 ])
 def test_tone_routing(text, action):
     from eli.execution.router_enhanced import route

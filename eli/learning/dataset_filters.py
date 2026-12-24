@@ -21,7 +21,6 @@ PROJECT_ALIAS_PATH_RE = re.compile(
 )
 
 BAD_RESPONSE_PATTERNS = [
-    # Generic assistant poison
     re.compile(r"\bAs\s+an?\s+AI\b", re.I),
     re.compile(r"\bAI\s+language\s+model\b", re.I),
     re.compile(r"\btrained\s+by\s+OpenAI\b", re.I),
@@ -29,7 +28,6 @@ BAD_RESPONSE_PATTERNS = [
     re.compile(r"\bprevious\s+interactions\s+may\s+not\s+be\s+readily\s+available\b", re.I),
     re.compile(r"\brest\s+assured\b", re.I),
 
-    # Runtime / router / execution artifacts
     re.compile(r"^\s*Searching\s+for\s*:", re.I),
     re.compile(r"^\s*Search\s+query\s*:", re.I),
     re.compile(r"^\s*Looking\s+up\s*:", re.I),
@@ -41,12 +39,10 @@ BAD_RESPONSE_PATTERNS = [
     re.compile(r"^\s*Mode\s*:", re.I),
     re.compile(r"^\s*Render_preview\s*:", re.I),
 
-    # Stack/error surfaces
     re.compile(r"\bTraceback\s+\(most\s+recent\s+call\s+last\)", re.I),
     re.compile(r"\bFile\s+\".*?\",\s+line\s+\d+", re.I),
     re.compile(r"\bNameError\b|\bTypeError\b|\bImportError\b|\bModuleNotFoundError\b", re.I),
 
-    # Secrets/tokens
     re.compile(r"\bghp_[A-Za-z0-9_]{20,}\b"),
     re.compile(r"\bgho_[A-Za-z0-9_]{20,}\b"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
@@ -126,7 +122,6 @@ def write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
             f.write(json.dumps(dict(row), ensure_ascii=False) + "\n")
 
 
-# Internal reasoning/scoring scaffold leaking into a reply (is_bad_response rejects these too).
 import re as _eli_learning_re
 
 _ELI_SCAFFOLD_LEAKAGE_RE = [

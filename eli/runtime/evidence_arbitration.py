@@ -35,7 +35,6 @@ def _trim(text: Any, n: int = 280) -> str:
 
 
 def _score_tool_result(rec: Any) -> EvidenceItem:
-    # A missing "ok" is an unverified outcome, not a success.
     ok = _get(rec, "ok", None)
     status = str(_get(rec, "status", "ok") or "ok")
     action = str(_get(rec, "action", "") or "")
@@ -43,7 +42,6 @@ def _score_tool_result(rec: Any) -> EvidenceItem:
     payload = _get(rec, "payload", {}) or {}
     created_at = str(_get(rec, "created_at", "") or _utc_now())
 
-    # Missing and failed both score low; a reported success is scored by the action's measured reliability once there is history.
     score = 0.86 if (ok is not None and bool(ok)) else 0.30
     if ok is not None and bool(ok) and action:
         try:
@@ -51,7 +49,7 @@ def _score_tool_result(rec: Any) -> EvidenceItem:
             measured = predict_success(action)
             if measured is not None:
                 score = float(measured)
-        except (OSError, ValueError, ImportError) as failure:   # no history to be read: the fixed figure stands
+        except (OSError, ValueError, ImportError) as failure:
             log.debug("reliability unavailable for the tool result: %s", failure)
     if status in {"approved", "applied", "executed"}:
         score += 0.05

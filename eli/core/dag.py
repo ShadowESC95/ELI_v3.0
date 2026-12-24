@@ -31,7 +31,7 @@ class DAGCycleError(DAGError):
 class DAGNode:
     id: str
     payload: Any = None
-    depends_on: Set[str] = field(default_factory=set)   # ids this node needs first
+    depends_on: Set[str] = field(default_factory=set)
 
     def to_dict(self) -> Dict[str, Any]:
         return {"id": self.id, "depends_on": sorted(self.depends_on)}
@@ -46,12 +46,10 @@ class DAG:
     def __init__(self) -> None:
         self._nodes: Dict[str, DAGNode] = {}
 
-    # ── construction ──
     def add_node(self, node_id: str, payload: Any = None,
                  depends_on: Optional[Iterable[str]] = None) -> DAGNode:
         node_id = str(node_id)
         if node_id in self._nodes:
-            # merge dependencies / payload rather than clobbering
             if payload is not None:
                 self._nodes[node_id].payload = payload
             if depends_on:
@@ -70,7 +68,6 @@ class DAG:
         self.add_node(to)
         self._nodes[to].depends_on.add(frm)
 
-    # ── access ──
     def __contains__(self, node_id: str) -> bool:
         return str(node_id) in self._nodes
 
@@ -83,7 +80,6 @@ class DAG:
     def get(self, node_id: str) -> Optional[DAGNode]:
         return self._nodes.get(str(node_id))
 
-    # ── validation ──
     def missing_dependencies(self) -> Dict[str, Set[str]]:
         """Map node → deps that reference ids not in the graph."""
         out: Dict[str, Set[str]] = {}
@@ -99,11 +95,9 @@ class DAG:
             miss = self.missing_dependencies()
             if miss:
                 raise DAGError(f"edges reference unknown nodes: {miss}")
-        self.topological_order()  # raises DAGCycleError on a cycle
+        self.topological_order()
 
-    # ── algorithms ──
     def _indegree(self) -> Dict[str, int]:
-        # Only count deps that exist in the graph (tolerate dangling unless validated).
         indeg = {nid: 0 for nid in self._nodes}
         for n in self._nodes.values():
             for d in n.depends_on:
@@ -220,7 +214,6 @@ def build_dag(dependencies: Dict[str, Iterable[str]]) -> DAG:
     return g
 
 
-# Running the DAG: layers run in parallel, a node can have a timeout, and a node whose upstream did not complete is skipped.
 import time as _time
 import contextvars
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FTimeout
@@ -245,14 +238,14 @@ class Task:
     id: str
     run: Optional[NodeFn] = None
     depends_on: Set[str] = _fld(default_factory=set)
-    timeout: Optional[float] = None        # total per-node budget (seconds)
-    critical: bool = True                  # if it fails, the overall run is not ok
+    timeout: Optional[float] = None
+    critical: bool = True
 
 
 @_dc
 class NodeOutcome:
     id: str
-    status: str                            # ok | skipped | failed | timeout
+    status: str
     result: Any = None
     error: Optional[str] = None
     attempts: int = 0
@@ -309,11 +302,10 @@ class Orchestrator:
     def __init__(self, *, max_workers: Optional[int] = None) -> None:
         self.max_workers = max_workers
 
-    # ── per-node execution, run inside a worker ──
     def _run_one(self, task: "Task", results_snapshot: Dict[str, Any],
                  shared: Dict[str, Any]) -> "NodeOutcome":
         t0 = _time.perf_counter()
-        if task.run is None:  # pass-through / join node
+        if task.run is None:
             return NodeOutcome(task.id, "ok", None, attempts=0,
                                seconds=_time.perf_counter() - t0)
         try:
@@ -329,7 +321,7 @@ class Orchestrator:
         task_map: Dict[str, Task] = {str(t.id): t for t in tasks}
         dag = build_dag({tid: ({str(d) for d in t.depends_on} & set(task_map))
                          for tid, t in task_map.items()})
-        order = dag.topological_order()           # raises DAGCycleError on a cycle
+        order = dag.topological_order()
         layers = dag.topological_layers()
         shared: Dict[str, Any] = dict(context or {})
         results: Dict[str, Any] = {}
@@ -360,8 +352,6 @@ class Orchestrator:
             runnable.sort(key=lambda t: t.id)
             snapshot = dict(results)
             workers = self.max_workers or min(len(runnable), 8)
-            # Use the pool whenever we parallelise OR any node sets a timeout (a
-            # per-node timeout can only be enforced by running it in a thread).
             use_pool = (workers > 1 and len(runnable) > 1) or \
                 any(t.timeout is not None for t in runnable)
             if not use_pool:
@@ -370,7 +360,6 @@ class Orchestrator:
             else:
                 _late: Dict[Any, "Task"] = {}
                 with ThreadPoolExecutor(max_workers=max(workers, 1)) as ex:
-                    # Each task runs in a copy of the caller's context (a pool thread starts with an empty one).
                     futs = {ex.submit(contextvars.copy_context().run, self._run_one, t, snapshot, shared): t
                             for t in runnable}
                     for fut, task in futs.items():
@@ -380,7 +369,6 @@ class Orchestrator:
                             _late[fut] = task
                             continue
                         _emit(o)
-                # Leaving the `with` waited for every task, so each answer is in its future: harvested, not recorded as a timeout.
                 for fut, task in _late.items():
                     try:
                         o = fut.result(timeout=0)

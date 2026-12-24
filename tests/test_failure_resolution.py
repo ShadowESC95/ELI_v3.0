@@ -9,14 +9,13 @@ from eli.memory.memory import Memory
 def _mem(tmp_path):
     m = Memory(db_path=str(tmp_path / "user.sqlite3"))
     conn = m._get_connection()
-    # ensure failures table exists with the columns the helper uses
     conn.execute("CREATE TABLE IF NOT EXISTS failures(id INTEGER PRIMARY KEY, "
                  "user_input TEXT, command TEXT, error TEXT, occurrence_count INT, "
                  "timestamp REAL, ts REAL, status TEXT)")
     rows = [
         ("q1", "MESSAGE_TIME_QUERY", "cannot access local variable 'get_memory'", 3),
         ("q2", "NEWS_SEARCH", "Unsupported executor action: NEWS_SEARCH", 2),
-        ("q3", "PLAY_MEDIA", "I couldn't reach Spotify to play x", 1),  # unresolved
+        ("q3", "PLAY_MEDIA", "I couldn't reach Spotify to play x", 1),
     ]
     for ui, cmd, err, n in rows:
         conn.execute("INSERT INTO failures(user_input,command,error,occurrence_count,timestamp,ts,status)"
@@ -34,10 +33,9 @@ def test_mark_resolved_hides_only_fixed(tmp_path):
     assert n2 == 1
     live = m.get_recent_failures()
     errs = [f["error"] for f in live]
-    assert len(live) == 1                                   # unresolved kept
+    assert len(live) == 1
     assert "Spotify" in errs[0]
-    assert not any("get_memory" in e for e in errs)         # resolved hidden
-    # history preserved (not deleted)
+    assert not any("get_memory" in e for e in errs)
     conn = m._get_connection()
     total = conn.execute("SELECT COUNT(*) FROM failures").fetchone()[0]
     conn.close()
@@ -46,9 +44,9 @@ def test_mark_resolved_hides_only_fixed(tmp_path):
 
 def test_mark_resolved_by_id_and_noop(tmp_path):
     m = _mem(tmp_path)
-    assert m.mark_failure_resolved(id=999) == 0     # nonexistent
-    assert m.mark_failure_resolved() == 0           # no criteria
-    assert m.mark_failure_resolved(id=3) == 1       # the Spotify row, by id
+    assert m.mark_failure_resolved(id=999) == 0
+    assert m.mark_failure_resolved() == 0
+    assert m.mark_failure_resolved(id=3) == 1
     assert len(m.get_recent_failures()) == 2
 
 
@@ -99,7 +97,7 @@ def test_the_daemons_rescan_closes_what_it_no_longer_finds_and_the_prompt_counts
     source = tmp_path / "pkg" / "execution" / "executor_enhanced.py"
     source.parent.mkdir(parents=True)
     source.write_text("def run():\n    # TODO: say why\n    return 1\n", encoding="utf-8")
-    monkeypatch.setattr(pd, "_owner_away", lambda: False)        # the scan alone, no self-maintenance
+    monkeypatch.setattr(pd, "_owner_away", lambda: False)
     daemon = pd.ProactiveDaemon.__new__(pd.ProactiveDaemon)
     daemon.package_root, daemon.agent_mem = tmp_path / "pkg", m
     assert [i["type"] for i in daemon.analyze_code_quality()] == ["todos"]

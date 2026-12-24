@@ -28,7 +28,7 @@ def test_the_voice_is_ready_when_its_files_and_the_default_voice_are_on_disk(mon
     monkeypatch.setattr(va, "_kokoro_roots", lambda: [tmp_path])
     assert va.kokoro_ready() is True
     assert va.kokoro_ready("bm_george") is False, "a voice not fetched is not ready"
-    (tmp_path / "model.onnx").write_bytes(b"short")          # a truncated model is not the model
+    (tmp_path / "model.onnx").write_bytes(b"short")
     assert va.kokoro_ready() is False
 
 
@@ -41,14 +41,13 @@ def test_whisper_cache_ready_resolves_relative_to_project_root(monkeypatch, tmp_
     snap.mkdir(parents=True)
     (snap / "config.json").write_text("{}")
     monkeypatch.setenv("ELI_PROJECT_ROOT", str(root))
-    monkeypatch.chdir(tmp_path)  # cwd != install root
+    monkeypatch.chdir(tmp_path)
     assert stt.whisper_cache_ready() is True
     model, model_dir, *_ = stt._model_settings()
     assert Path(model_dir).is_absolute()
     assert str(root) in model_dir
 
 
-# ── the speech model is chosen in the settings, listed with what is on this computer ───────────
 def test_the_speech_model_comes_from_the_settings_unless_the_environment_says(monkeypatch, tmp_path):
     import json
     from eli.perception import local_whisper_stt as stt
@@ -64,7 +63,6 @@ def test_the_speech_model_comes_from_the_settings_unless_the_environment_says(mo
     monkeypatch.setenv("ELI_WHISPER_MODEL", "tiny.en")
     settings_file.write_text(json.dumps({"stt_model": "medium.en"}))
     assert stt._model_settings()[0] == "tiny.en", "the environment wins"
-    # reading the setting leaves the launcher's root alone (the loader would drop one outside this install)
     monkeypatch.setenv("ELI_PROJECT_ROOT", str(tmp_path / "elsewhere"))
     stt._setting("stt_model")
     assert os.environ.get("ELI_PROJECT_ROOT") == str(tmp_path / "elsewhere")

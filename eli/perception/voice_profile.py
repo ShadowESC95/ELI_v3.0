@@ -23,11 +23,8 @@ log = get_logger(__name__)
 
 SR = 16000
 
-# Emotions the labelled-capture flow collects + the classifier learns. Extensible:
-# add a label here and a prompt in the TRAIN_VOICE script and it's picked up.
 EMOTIONS = ["neutral", "happy", "angry", "excited", "sad"]
 
-# Feature order for the emotion classifier (prosody → vector).
 _FEAT_KEYS = ["f0_mean", "f0_std", "f0_range", "energy_mean", "energy_std",
               "voiced_ratio", "speaking_rate", "terminal_pitch_slope"]
 
@@ -102,7 +99,6 @@ def _to_float(audio_int16: np.ndarray) -> np.ndarray:
 from eli.perception.audio_samples import resample as _resample  # noqa: E402  (one resampler for ELI)
 
 
-# ── prosody (autocorrelation F0 + energy) ────────────────────────────────────
 def _f0_autocorr(frame: np.ndarray, sr: int, fmin: float, fmax: float) -> float:
     """Fundamental frequency of one frame via autocorrelation, 0 if unvoiced."""
     frame = frame - float(np.mean(frame))
@@ -117,7 +113,6 @@ def _f0_autocorr(frame: np.ndarray, sr: int, fmin: float, fmax: float) -> float:
         return 0.0
     seg = corr[lo:hi]
     peak = int(np.argmax(seg)) + lo
-    # voicing test: clear periodicity (peak well above the zero-lag energy floor)
     if corr[peak] < 0.3 * corr[0]:
         return 0.0
     return float(sr / peak) if peak > 0 else 0.0
@@ -144,7 +139,6 @@ def analyze_prosody(audio_int16: np.ndarray, sr: int = SR,
     energies = np.array(energies, dtype=np.float32)
     voiced = f0s[f0s > 0]
     voiced_ratio = float(len(voiced) / max(1, len(f0s)))
-    # terminal pitch slope over the last 30% of voiced frames (semitones/sec)
     term_slope = 0.0
     if len(voiced) >= 6:
         tail = voiced[max(0, int(len(voiced) * 0.7)):]
@@ -155,7 +149,6 @@ def analyze_prosody(audio_int16: np.ndarray, sr: int = SR,
                 term_slope = float(np.polyfit(t, semis, 1)[0])
             except Exception:
                 term_slope = 0.0
-    # speaking-rate proxy: voiced-onset count per second (energy peaks)
     rate = 0.0
     if len(energies) > 3:
         thr = float(np.mean(energies) + 0.5 * np.std(energies))
@@ -170,7 +163,7 @@ def analyze_prosody(audio_int16: np.ndarray, sr: int = SR,
         "energy_std": float(np.std(energies)),
         "voiced_ratio": voiced_ratio,
         "speaking_rate": rate,
-        "terminal_pitch_slope": term_slope,   # +ve = rising (question-like)
+        "terminal_pitch_slope": term_slope,
         "duration_s": float(len(x) / sr),
     }
 
@@ -179,8 +172,7 @@ def question_or_statement(prosody: Dict[str, Any]) -> Tuple[str, float]:
     """Rising terminal pitch ⇒ question. Returns (label, confidence)."""
     if not prosody.get("ok"):
         return ("unknown", 0.0)
-    slope = float(prosody.get("terminal_pitch_slope", 0.0))   # semitones/sec
-    # ~>2 st/s rise over the tail is a reliable interrogative cue.
+    slope = float(prosody.get("terminal_pitch_slope", 0.0))
     if slope > 2.0:
         return ("question", float(min(1.0, slope / 6.0)))
     if slope < -1.0:
@@ -188,7 +180,6 @@ def question_or_statement(prosody: Dict[str, Any]) -> Tuple[str, float]:
     return ("statement", 0.4)
 
 
-# ── labelled emotion: storage + a prototype (nearest-centroid) classifier ────
 def _labelled_dir(user_id: str | None = None) -> Path:
     d = _dir(user_id) / "labelled"
     d.mkdir(parents=True, exist_ok=True)
@@ -274,7 +265,6 @@ def train_emotion_classifier(user_id: str | None = None) -> Dict[str, Any]:
     for lab in uniq:
         rows = Xn[[i for i, l in enumerate(labels) if l == lab]]
         centroids[lab] = rows.mean(axis=0).tolist()
-        # each class's own variance per feature, shrunk toward the whole set's by as many pseudo-samples as there are features
         own = rows.var(axis=0) if len(rows) > 1 else np.zeros(dim, dtype=np.float32)
         n = float(len(rows))
         spread[lab] = ((n * own + dim * np.ones(dim, dtype=np.float32)) / (n + dim)).tolist()
@@ -323,8 +313,7 @@ def _classify_emotion(prosody: Dict[str, Any], user_id: str | None = None) -> Tu
             var = np.array(spreads.get(lab) or np.ones(len(diff)), dtype=np.float32) + 1e-6
             squared[lab] = float(np.sum(diff * diff / var))
         if min(squared.values()) > _chi_square_quantile(int(m.get("dim") or len(v))):
-            return ("neutral", 0.0)            # unlike everything learned: no label is better than a wrong one
-        # posterior over the classes: likelihood e^(-d²/2) times the class prior, normalised
+            return ("neutral", 0.0)
         logs = {lab: -0.5 * d2 + math.log(max(float(priors.get(lab) or 1.0), 1e-9)) for lab, d2 in squared.items()}
         top = max(logs.values())
         weights = {lab: math.exp(x - top) for lab, x in logs.items()}
@@ -344,7 +333,6 @@ def classify_tone(audio_int16: np.ndarray, sr: int = SR, *, user_id: str | None 
     if not pr.get("ok"):
         return {"ok": False, "reason": pr.get("reason", "no prosody")}
     prof = get_profile(user_id=uid)
-    # arousal proxy: z-scored energy + pitch variability vs the user's baseline.
     e0 = prof.get("energy_mean", pr["energy_mean"]) or pr["energy_mean"]
     es = prof.get("energy_std_across", 0.0) or 1e-6
     f0v0 = prof.get("f0_std", pr["f0_std"]) or 1e-6
@@ -355,14 +343,14 @@ def classify_tone(audio_int16: np.ndarray, sr: int = SR, *, user_id: str | None 
         log.debug("suppressed exception", exc_info=True)
     arousal = float(max(-1.0, min(1.0, arousal)))
     qs, qconf = question_or_statement(pr)
-    emotion, econf = _classify_emotion(pr, uid)   # trained classifier, or ('neutral',0)
+    emotion, econf = _classify_emotion(pr, uid)
     trained = _load_emotion_model(uid) is not None
     out = {
         "ok": True,
-        "arousal": arousal,                 # -1 calm … +1 excited/agitated
+        "arousal": arousal,
         "intent": qs, "intent_confidence": qconf,
         "emotion": emotion, "emotion_confidence": econf,
-        "confidence": econf,                # alias for tone_adaptor System 1
+        "confidence": econf,
         "emotion_model": trained,
         "prosody": pr,
         "note": ("arousal + question/statement are prosody-derived; categorical "
@@ -385,7 +373,6 @@ def classify_tone(audio_int16: np.ndarray, sr: int = SR, *, user_id: str | None 
     return out
 
 
-# ── enrollment + profile ─────────────────────────────────────────────────────
 def add_sample(audio_int16: np.ndarray, sr: int = SR, *, user_id: str | None = None) -> Optional[Path]:
     """Persist one natural-speech sample for the voice baseline."""
     uid = _resolve_user_id(user_id)
@@ -447,7 +434,6 @@ def build_profile(user_id: str | None = None) -> Dict[str, Any]:
         "voiced_ratio": _m("voiced_ratio"),
     }
     _profile_path(uid).write_text(json.dumps(profile, indent=2))
-    # (Re)train the labelled-emotion classifier too, so one "train my voice" session builds the baseline and the emotion model.
     try:
         em = train_emotion_classifier(uid)
         profile["emotion_model"] = em

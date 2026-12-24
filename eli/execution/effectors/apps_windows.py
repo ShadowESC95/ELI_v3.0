@@ -61,9 +61,7 @@ def _eli_open_url_action(raw_url=None, *, query=None):
     from eli.execution.effectors.system_open import search_address
     if not value and query:
         value = search_address(query)
-    elif value and query and query.lower() not in unquote_plus(value).lower():      # a search address carries them already
-        # words to find on a site are looked for on that site: "open otters on example.net" opened the site and
-        # dropped "otters"; the site's own search is not known here, so the search is the web's, kept to that site
+    elif value and query and query.lower() not in unquote_plus(value).lower():
         host = urlparse(value if "://" in value else "https://" + value).netloc or value
         value, searched = search_address(query, host), f"Searched {host} for “{query}”"
 
@@ -77,7 +75,6 @@ def _eli_open_url_action(raw_url=None, *, query=None):
             "response": f"⚡ Could not open URL. {msg}",
         }
 
-    # Allow common bare domains: github.com, openai.com/docs, etc.
     if "://" not in value:
         if " " in value or "." not in value:
             msg = f"Not a valid URL or bare domain: {value!r}"
@@ -151,7 +148,6 @@ def _eli_open_url_action(raw_url=None, *, query=None):
 __all__ = ['open_browser', '_eli_open_url_action']
 
 
-# Dispatch handlers
 from eli.execution.effectors.registry import register as _register
 
 
@@ -172,7 +168,6 @@ def _h_open_url(a, args):
 
 
 def _h_open_communication_hub(a, args):
-    # The mail app installed on this OS, else whatever the OS opens mailto: links with.
     try:
         from eli.utils.platform_compat import open_app_uri, open_role
         opened = open_role("mail") or ("your mail app" if open_app_uri("mailto:") else "")

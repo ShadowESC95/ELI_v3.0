@@ -141,7 +141,6 @@ def _config_checks(root: Path) -> List[str]:
     return issues
 
 
-# pytest colourises under FORCE_COLOR/PY_COLORS, breaking word-boundary matching: colour is turned off in the child and stripped.
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 
@@ -193,7 +192,6 @@ def _run_pytest(root: Path, targets: List[str], timeout: int = 300,
     try:
         py = _python_with_pytest(root)
         if py is None:
-            # Nothing here can run a test, so nothing was run. Not a failure, not a pass.
             log.debug("autopilot: no interpreter with pytest; no run")
             return ("", None) if with_status else ""
         cmd = [py, "-m", "pytest", "-x", "--tb=short", "-q", "--color=no",
@@ -208,7 +206,6 @@ def _run_pytest(root: Path, targets: List[str], timeout: int = 300,
         return (text, out.returncode) if with_status else text
     except Exception:
         log.debug("autopilot: pytest run failed", exc_info=True)
-        # No run happened, so there is no verdict to report — None, not 0 ("passed").
         return ("", None) if with_status else ""
 
 
@@ -249,7 +246,6 @@ def diagnose(error_text: str = "", targets: Optional[List[str]] = None,
     config_issues = _config_checks(root)
     fail_frame = frames[-1] if frames else None
 
-    # Static findings relevant to this failure (on a traceback frame's file, within ~15 lines) vs incidental lint.
     def _relevant(f: Dict[str, Any]) -> bool:
         fl = f.get("line")
         for (ff, fline) in frames:
@@ -260,7 +256,6 @@ def diagnose(error_text: str = "", targets: Optional[List[str]] = None,
     relevant = [f for f in findings if _relevant(f)] if frames else findings
     incidental = [f for f in findings if f not in relevant]
 
-    # Root cause (best grounded hypothesis)
     if exc and fail_frame:
         if relevant:
             f0 = relevant[0]
@@ -279,7 +274,6 @@ def diagnose(error_text: str = "", targets: Optional[List[str]] = None,
     else:
         root_cause = "No traceback/pytest failure detected in the input — nothing to diagnose."
 
-    # Rollback plan (grounded in git history of the affected files)
     rollback: List[str] = []
     for rel, c in suspects.items():
         rollback.append(f"# {rel} last changed by {c['sha']} \"{c['subject']}\" ({c['date']})")
@@ -292,7 +286,6 @@ def diagnose(error_text: str = "", targets: Optional[List[str]] = None,
     if not rollback:
         rollback.append("# no in-repo file history to roll back (error may be in a dependency or runtime state)")
 
-    # Patch plan (relevant defects first; incidental lint summarised)
     patch: List[str] = []
     for f in relevant[:8]:
         loc = f"{f['file']}:{f['line']}" if f.get("line") else f["file"]
@@ -310,7 +303,6 @@ def diagnose(error_text: str = "", targets: Optional[List[str]] = None,
     if not patch:
         patch.append("No static defect found — reproduce with the validation commands and inspect the failing frame.")
 
-    # Validation commands
     validation: List[str] = []
     for t in failing_tests:
         validation.append(f".venv/bin/python -m pytest {t} -q")
@@ -355,7 +347,6 @@ def _run_validation(root: Path, targets: List[str]) -> Dict[str, Any]:
     if not targets:
         return {"ran": False, "failed": False, "output": ""}
     out, status = _run_pytest(root, targets, with_status=True)
-    # Exit code first; the text is the fallback when the run could not be started.
     failed = bool(re.search(r"\b\d+\s+failed\b", out) or re.search(r"^(?:FAILED|ERROR)\s", out, re.M)
                   or "errors" in out.lower() and "0 errors" not in out.lower())
     if status is not None:
@@ -386,7 +377,6 @@ def resolve(error_text: str = "", targets: Optional[List[str]] = None,
         "reproduction": repro, "applied": False, "resolved": False, "rounds": [],
     }
     if not apply or not repro["failed"]:
-        # verified diagnosis (or nothing to reproduce / nothing to fix)
         return trace
 
     trace["applied"] = True
@@ -419,7 +409,6 @@ def resolve(error_text: str = "", targets: Optional[List[str]] = None,
                                     "fix": patch.get("description")})
             trace["resolved"] = True
             return trace
-        # applied cleanly but tests still red → revert (never leave a non-green change)
         try:
             eng.revert_patch(patch["file"])
         except Exception:

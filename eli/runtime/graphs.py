@@ -64,7 +64,7 @@ def missing_words() -> str:
 
 def _safe_env() -> Dict[str, str]:
     env = dict(os.environ)
-    env["SERVER_NAME"] = "eli"            # Graphviz then reads no file a graph names
+    env["SERVER_NAME"] = "eli"
     env.pop("GV_FILE_PATH", None)
     return env
 

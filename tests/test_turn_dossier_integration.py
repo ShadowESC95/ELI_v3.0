@@ -145,20 +145,20 @@ def test_the_dossier_shows_each_user_their_own_identity(monkeypatch):
 
     monkeypatch.setattr("eli.memory.policy.rbac_members", lambda: frozenset({"member-b"}), raising=False)
     before = get_user_name()
-    set_user_name("Robin")                               # the owner's, outside any turn
+    set_user_name("Robin")
     try:
         engine = SimpleNamespace(memory=None, _awareness=None, user_id="", session_id="s")
         token = rc.user_id_var.set("member-b")
         try:
             member = assemble_turn_dossier(engine, "what is my name?", user_id="member-b")
-            set_user_name("Kit")                         # the member says theirs, in their turn
+            set_user_name("Kit")
             again = assemble_turn_dossier(engine, "what is my name?", user_id="member-b")
         finally:
             rc.user_id_var.reset(token)
         assert "Robin" not in member.identity_block
         assert "Kit" in again.identity_block and "Robin" not in again.identity_block
-        assert get_user_name() == "Robin"                # the member's name did not replace the owner's
-        token = rc.user_id_var.set("default")            # an API caller that named nobody is the owner
+        assert get_user_name() == "Robin"
+        token = rc.user_id_var.set("default")
         try:
             owner = assemble_turn_dossier(engine, "what is my name?", user_id="default")
         finally:

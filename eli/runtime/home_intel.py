@@ -18,7 +18,6 @@ from typing import Any, Dict, List
 
 log = logging.getLogger(__name__)
 
-# Throttle memory writes: at most one note per (device, command) per this many seconds.
 _NOTE_THROTTLE = 12 * 3600.0
 _last_note: Dict[str, float] = {}
 
@@ -92,7 +91,6 @@ def home_context(max_chars: int = 420) -> str:
     return " ".join(parts)[:max_chars]
 
 
-# What each command does, in the words a suggestion uses; a command not here is named as it is.
 _DOING = {"on": "turn on", "off": "turn off", "toggle": "switch", "brightness": "set the brightness of",
           "set_brightness": "set the brightness of", "set": "set"}
 

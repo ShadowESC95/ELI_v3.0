@@ -32,7 +32,7 @@ _lock = threading.Lock()
 def _world_worker() -> None:
     while True:
         item = _event_queue.get()
-        if item is None:          # sentinel — shut down
+        if item is None:
             break
         event_type, source, summary, payload = item
         try:
@@ -70,8 +70,6 @@ def fire_world_event(
     except queue.Full:
         log.debug("suppressed exception", exc_info=True)
 
-
-# Convenience helpers used by the engine
 
 def fire_confidence_event(
     grounding_confidence: float,

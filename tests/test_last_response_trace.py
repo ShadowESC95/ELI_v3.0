@@ -37,7 +37,6 @@ def isolated_trace(tmp_path, monkeypatch):
     yield target
 
 
-# ── session scoping ─────────────────────────────────────────────────────────
 def test_a_trace_from_this_run_is_returned():
     lt.save_last_trace({"route_action": "CHAT", "response_text": "hello"})
     assert lt.load_last_trace().get("response_text") == "hello"
@@ -47,7 +46,7 @@ def test_a_trace_from_a_previous_run_is_treated_as_absent(isolated_trace):
     """The live failure: a closed session's turn reported as 'your last response'."""
     lt.save_last_trace({"route_action": "PERSONAL_MEMORY_DEEP_EXPLAIN"})
     data = json.loads(isolated_trace.read_text())
-    data["session_pid"] = os.getpid() + 99_999          # as if another run wrote it
+    data["session_pid"] = os.getpid() + 99_999
     isolated_trace.write_text(json.dumps(data))
 
     assert lt.load_last_trace() == {}, "stale cross-session trace served as current"
@@ -79,7 +78,6 @@ def test_saving_stamps_the_session():
     assert json.loads(p.read_text())["session_pid"] == os.getpid()
 
 
-# ── the report says what the message WAS ────────────────────────────────────
 def _trace(**over):
     base = {
         "request_id": "req-000003", "route_action": "CHAT", "result_action": "CHAT",
@@ -134,11 +132,6 @@ def test_no_trace_says_so_rather_than_inventing_one():
     assert "trace_available: false" in _trace_text({})
 
 
-# ── EXPLAIN_LAST_RESPONSE gets a plain-language header before the raw trace ──
-# Live report (2026-10-02): a blunt "what happened?" got a wall of raw telemetry
-# with zero framing. The header is template-built from trace fields already
-# asserted above — never LLM-generated, so no new hallucination surface.
-
 def test_header_line_states_action_confidence_agents_grounded():
     out = _trace_header_line(_trace(route_action="NEWS_FETCH", confidence_label="very high",
                                      agents_used=["system", "voice", "file_code"], grounded=True))
@@ -154,7 +147,7 @@ def test_header_line_derives_only_from_fields_already_in_the_trace():
     t = _trace(route_action="CHAT", confidence_label="low", agents_used=[], grounded=False)
     out = _trace_header_line(t)
     assert "CHAT" in out and "low" in out
-    assert "grounded" not in out  # grounded=False must not claim it
+    assert "grounded" not in out
 
 
 def test_explain_last_response_leads_with_the_header_then_the_trace():

@@ -50,16 +50,14 @@ def test_set_valid_mode_persists():
     rec = op.set_policy_mode("observe_only", actor="tester", reason="unit test")
     assert rec["ok"] is True and rec["mode"] == "observe_only"
     assert rec["actor"] == "tester" and rec["reason"] == "unit test"
-    # Round-trips through the store.
     assert op.load_policy()["mode"] == "observe_only"
 
 
 def test_set_invalid_mode_rejected_and_no_write():
-    op.set_policy_mode("goal_driven")           # a known-good baseline
-    bad = op.set_policy_mode("full_send_yolo")   # not a valid mode
+    op.set_policy_mode("goal_driven")
+    bad = op.set_policy_mode("full_send_yolo")
     assert bad["ok"] is False and "invalid mode" in bad["error"]
     assert "valid" in bad
-    # The rejected mode must NOT have overwritten the baseline.
     assert op.load_policy()["mode"] == "goal_driven"
 
 

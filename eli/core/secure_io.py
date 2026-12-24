@@ -47,7 +47,6 @@ def secure_write_bytes(path: Union[str, "os.PathLike[str]"], data: bytes,
     world-readable at any instant. Returns the resolved destination Path."""
     dest = Path(path)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    # mkstemp is born 0600 with O_EXCL: owner-only from the first byte.
     fd, tmp = tempfile.mkstemp(dir=str(dest.parent), prefix="." + dest.name + ".",
                                suffix=".tmp")
     try:
@@ -58,12 +57,11 @@ def secure_write_bytes(path: Union[str, "os.PathLike[str]"], data: bytes,
                 os.fsync(f.fileno())
             except OSError:
                 log.debug("suppressed exception", exc_info=True)
-        # Set the intended mode explicitly rather than relying on mkstemp's default.
         try:
             os.chmod(tmp, mode)
         except OSError:
             log.debug("suppressed exception", exc_info=True)
-        os.replace(tmp, dest)  # atomic on the same filesystem
+        os.replace(tmp, dest)
         _apply_private_acl(dest)
     except Exception:
         try:

@@ -16,7 +16,6 @@ from api import api_token
 
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
-    # Point the token file at a temp config dir; clear any env override first.
     import eli.core.paths as paths
     monkeypatch.setattr(paths, "config_dir", lambda: tmp_path)
     monkeypatch.delenv("ELI_API_TOKEN", raising=False)
@@ -26,7 +25,6 @@ def _isolate(tmp_path, monkeypatch):
 def test_env_override_wins(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_API_TOKEN", "explicit-token")
     assert api_token.get_stable_token() == "explicit-token"
-    # An env override must NOT write a file — it's used as-is.
     assert not (tmp_path / "api_token").exists()
 
 
@@ -34,7 +32,6 @@ def test_mints_and_persists_and_is_stable(tmp_path):
     t1 = api_token.get_stable_token()
     assert isinstance(t1, str) and t1
     assert (tmp_path / "api_token").exists()
-    # Second call returns the SAME token (the whole point — no stranding).
     assert api_token.get_stable_token() == t1
 
 
@@ -47,9 +44,8 @@ def test_rotate_changes_and_exports(tmp_path, monkeypatch):
     t1 = api_token.get_stable_token()
     t2 = api_token.rotate_token()
     assert t2 and t2 != t1
-    assert os.environ.get("ELI_API_TOKEN") == t2          # exported to env
-    assert (tmp_path / "api_token").read_text().strip() == t2  # persisted
-    # After rotation, the stable getter returns the new one (env precedence).
+    assert os.environ.get("ELI_API_TOKEN") == t2
+    assert (tmp_path / "api_token").read_text().strip() == t2
     assert api_token.get_stable_token() == t2
 
 

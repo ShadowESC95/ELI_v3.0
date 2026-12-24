@@ -79,7 +79,6 @@ def plan(model_path: Optional[str], model_size_gb: float, *, free_vram_mb: int, 
         from eli.core import gguf_sizes
         w = gguf_sizes.weights(model_path)
         if w is not None and w.experts_total > 0:
-            # the file's own tensor sizes; the fraction is only for a file whose table cannot be read
             experts_gb = w.experts_total / 1024 ** 3
             resident_gb = w.resident_total / 1024 ** 3
     except Exception:
@@ -135,7 +134,6 @@ def override_table(layers: Optional[int] = None):
     with _patch_lock:
         if layers in _tables:
             return _tables[layers]
-        # llama.cpp recognises its own CPU buffer type by address: it must come from the libggml-base libllama uses.
         from eli.core.load_plan import _ggml
         cpu = _ggml().ggml_backend_cpu_buffer_type()
         table = (BufferOverride * 2)(BufferOverride(expert_pattern(layers), cpu), BufferOverride(None, None))

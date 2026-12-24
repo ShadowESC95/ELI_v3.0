@@ -18,7 +18,6 @@ from eli.runtime import ble_light
 from eli.runtime.ble_light import PROTOCOLS, _match_protocol, _rgb_payload, _u, is_ble_address
 
 
-# ── addressing ──────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("addr,expected", [
     ("AC:15:18:17:93:0E", True),
     ("ac:15:18:17:93:0e", True),
@@ -31,7 +30,6 @@ def test_ble_address_detection(addr, expected):
     assert is_ble_address(addr) is expected
 
 
-# ── protocol is chosen from what the bulb exposes ───────────────────────────
 @pytest.mark.parametrize("char,expected", [
     ("ffe9", "triones"),
     ("fff3", "elk-bledom"),
@@ -61,7 +59,6 @@ def test_every_protocol_declares_a_write_characteristic():
         assert p.write_chars, f"{p.name} has nowhere to write"
 
 
-# ── colour frames ───────────────────────────────────────────────────────────
 @pytest.mark.parametrize("fmt", ["triones", "bledom"])
 def test_rgb_payload_encodes_the_channels(fmt):
     payload = _rgb_payload(fmt, 10, 20, 30)
@@ -80,7 +77,6 @@ def test_unknown_colour_format_returns_none():
     assert _rgb_payload("nonesuch", 1, 2, 3) is None
 
 
-# ── honesty: never claim the light moved ────────────────────────────────────
 def test_absent_bulb_fails_loudly_not_silently(monkeypatch):
     """The old path reported success for a bulb that never received anything."""
     monkeypatch.setattr(ble_light, "_probe", _fake_probe_absent)
@@ -111,7 +107,6 @@ def test_set_power_never_raises():
     assert out["ok"] is False and out["error"]
 
 
-# ── helpers ─────────────────────────────────────────────────────────────────
 async def _fake_probe_absent(address, timeout):
     return ble_light.BleProbe(
         address=address,

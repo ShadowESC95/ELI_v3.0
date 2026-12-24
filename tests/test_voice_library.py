@@ -14,7 +14,6 @@ from eli.runtime import voice_assets as va
 from tests._sparse import sparse_file
 
 
-# ── the pinned files ────────────────────────────────────────────────────────
 def test_every_kokoro_file_is_pinned_to_a_revision_and_a_checksum():
     files = va.kokoro_manifest()
     assert len(files) == len(va.KOKORO_ENGINE_FILES) + len(tts_kokoro.VOICES)
@@ -57,8 +56,6 @@ class _Net:
 
 
 def _net(monkeypatch, bodies):
-    # Patch the attribute on the package as well as sys.modules: `from eli.core import netguard`
-    # reads the bound attribute once the real module was imported by an earlier test.
     import eli.core
     net = _Net(bodies)
     monkeypatch.setattr(eli.core, "netguard", net, raising=False)
@@ -138,7 +135,7 @@ def test_a_release_build_reads_the_files_where_the_bundle_keeps_them(monkeypatch
             (path / va._MARKER).write_text(entry.sha256, encoding="utf-8")
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
-            sparse_file(path, entry.size)         # the size is what is checked on the way in
+            sparse_file(path, entry.size)
     monkeypatch.setattr(va, "kokoro_dir", lambda: tmp_path / "user" / "models" / "tts" / "kokoro")
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False)
     files = va.kokoro_files()
@@ -146,7 +143,6 @@ def test_a_release_build_reads_the_files_where_the_bundle_keeps_them(monkeypatch
     assert not (tmp_path / "user").exists(), "the bundle's files were copied out"
 
 
-# ── the voices a user can pick ──────────────────────────────────────────────
 def test_the_library_lists_every_voice_with_its_grade_and_whether_it_is_here(monkeypatch):
     monkeypatch.setattr(va, "kokoro_voice_file", lambda vid: "here" if vid == "bm_george" else None)
     rows = va.list_available_voices()
@@ -169,7 +165,7 @@ def test_download_voice_fetches_that_voice_and_says_so(monkeypatch):
 
 
 @pytest.mark.parametrize("query,voice,kind", [
-    ("use the alan voice", "bm_george", "name"),          # a name of the earlier engine's voices
+    ("use the alan voice", "bm_george", "name"),
     ("switch your voice to amy", "af_heart", "name"),
     ("install en_GB-alan-medium", "bm_george", "id"),
     ("use the emma voice", "bf_emma", "name"),
@@ -186,7 +182,6 @@ def test_a_spoken_voice_request_resolves_to_a_voice(monkeypatch, query, voice, k
     assert (got["voice"], got["kind"]) == (voice, kind)
 
 
-# ── style presets on Kokoro voices ──────────────────────────────────────────
 def test_every_style_preset_is_built_on_a_kokoro_voice():
     from eli.perception import voice_fx
     for c in voice_fx.list_characters():

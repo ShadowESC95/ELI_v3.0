@@ -39,7 +39,6 @@ def image(tmp_path):
     return p
 
 
-# ── 1. the attachment marker ────────────────────────────────────────────────
 def test_marker_path_excludes_the_closing_bracket(image):
     msg = f"analyse [Attached image: {image.name} — path: {image}]"
     assert _attachment_marker_path(msg) == str(image)
@@ -82,7 +81,6 @@ def test_trailing_chatter_is_still_dropped(tmp_path):
     assert r["args"]["path"] == str(p)
 
 
-# ── 2. the model path the process is already running ────────────────────────
 def _resolve():
     """Call get_model_path() as the app does: the fixture below turns test mode (ELI_TEST_MODE, the
     one switch) off, or this whole section would test the short-circuit."""
@@ -272,7 +270,7 @@ def test_routing_a_bare_document_name_reads_no_folder():
                 "what did we talk about yesterday", "it rained all afternoon here", "turn the volume down",
                 "how much memory is free", "write a short story about a lighthouse", "search for cute cats"]
     said = "summarise orbit_paper.pdf"
-    route(said)                                       # what it imports, imported before the count
+    route(said)
     imports = [str(Path(p).resolve()) for p in sys.path if p]
     read: list = []
     watching = [False]

@@ -20,9 +20,6 @@ import eli.execution.executor_enhanced as ex
 import eli.execution.effectors._base as gate
 
 
-# --------------------------------------------------------------------------- #
-# _normalize_result — the GUI/voice response-shape contract
-# --------------------------------------------------------------------------- #
 def test_normalize_non_dict_becomes_error_dict():
     r = ex._normalize_result("just a string")
     assert r["ok"] is False and r["error"] == "handler_returned_non_dict"
@@ -37,7 +34,7 @@ def test_normalize_none():
 def test_normalize_mirrors_response_into_content():
     r = ex._normalize_result({"response": "hi"})
     assert r["content"] == "hi" and r["response"] == "hi"
-    assert r["ok"] is False  # missing ok defaults to False
+    assert r["ok"] is False
 
 
 def test_normalize_mirrors_content_into_response():
@@ -50,18 +47,12 @@ def test_normalize_content_fallback_to_error():
     assert r["content"] == "boom" and isinstance(r["response"], str)
 
 
-# --------------------------------------------------------------------------- #
-# _strip_ollama_artifacts
-# --------------------------------------------------------------------------- #
 def test_strip_artifacts():
     assert ex._strip_ollama_artifacts("hello<|end|>") == "hello"
     assert ex._strip_ollama_artifacts("  spaced   ") == "spaced"
     assert ex._strip_ollama_artifacts(None) == ""
 
 
-# --------------------------------------------------------------------------- #
-# _sha256_file
-# --------------------------------------------------------------------------- #
 def test_sha256_file_matches_hashlib(tmp_path):
     p = tmp_path / "f.bin"
     data = b"the quick brown fox" * 1000
@@ -69,9 +60,6 @@ def test_sha256_file_matches_hashlib(tmp_path):
     assert ex._sha256_file(p) == hashlib.sha256(data).hexdigest()
 
 
-# --------------------------------------------------------------------------- #
-# _shell_command_allowed_fallback — MUST fail closed (security)
-# --------------------------------------------------------------------------- #
 @pytest.fixture
 def no_full_control(monkeypatch):
     monkeypatch.setattr(gate, "_full_control", lambda: False)
@@ -79,7 +67,6 @@ def no_full_control(monkeypatch):
 
 def test_shell_gate_fails_closed_by_default(no_full_control, monkeypatch):
     monkeypatch.delenv("ELI_ALLOWED_CMDS", raising=False)
-    # No Full Control, no allowlist → NOTHING runs.
     assert gate._shell_command_allowed_fallback("ls") is False
     assert gate._shell_command_allowed_fallback("rm") is False
 
@@ -88,7 +75,7 @@ def test_shell_gate_honours_allowlist(no_full_control, monkeypatch):
     monkeypatch.setenv("ELI_ALLOWED_CMDS", "echo ls")
     assert gate._shell_command_allowed_fallback("echo") is True
     assert gate._shell_command_allowed_fallback("ls") is True
-    assert gate._shell_command_allowed_fallback("rm") is False  # not on the list
+    assert gate._shell_command_allowed_fallback("rm") is False
 
 
 def test_shell_gate_wildcard(no_full_control, monkeypatch):
@@ -102,13 +89,9 @@ def test_shell_gate_full_control_bypasses(monkeypatch):
     assert gate._shell_command_allowed_fallback("rm") is True
 
 
-# --------------------------------------------------------------------------- #
-# _run — the gate blocks a disallowed command BEFORE it executes
-# --------------------------------------------------------------------------- #
 def test_run_blocks_disallowed_command(no_full_control, monkeypatch):
-    monkeypatch.setattr(gate, "_get_security_manager", lambda: None)  # force fallback gate
+    monkeypatch.setattr(gate, "_get_security_manager", lambda: None)
     monkeypatch.setenv("ELI_ALLOWED_CMDS", "echo")
-    # 'rm' is not allowlisted → blocked, and crucially never executed.
     r = gate._run(["rm", "-rf", "/tmp/should-not-happen"])
     assert r["ok"] is False and "blocked by security policy" in r["stderr"]
 
@@ -120,9 +103,6 @@ def test_run_executes_allowlisted_command(no_full_control, monkeypatch):
     assert r["ok"] is True and "hello-from-test" in r["stdout"]
 
 
-# --------------------------------------------------------------------------- #
-# Code-hygiene scanners (redistributable / merge safety)
-# --------------------------------------------------------------------------- #
 def test_scan_merge_markers_detects_conflicts():
     lines = ["ok line", "<<<<<<< HEAD", "mine", "=======", "theirs", ">>>>>>> branch"]
     issues = ex._scan_merge_markers(lines)

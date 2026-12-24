@@ -35,8 +35,6 @@ except AttributeError:  # pragma: no cover
     RESAMPLE = Image.LANCZOS
 
 
-# Paths and logging
-
 def package_root() -> Path:
     """Return the image-engine tool root.
 
@@ -74,8 +72,6 @@ def configure_logging(log_dir: Path, verbose: bool = False) -> None:
         force=True,
     )
 
-
-# General helpers
 
 def clamp(x: float | int, lo: int = 0, hi: int = 255) -> int:
     return int(max(lo, min(hi, x)))
@@ -162,8 +158,6 @@ def get_font(size: int, bold: bool = False) -> ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
-# Palette system
-
 @dataclass(frozen=True)
 class Palette:
     name: str
@@ -228,8 +222,6 @@ def choose_palette(text: str, seed: int, preferred: str = "auto", project_colors
     names = sorted(PALETTES)
     return PALETTES[names[abs(seed) % len(names)]]
 
-
-# Project scan
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
 TEXT_EXTS = {".txt", ".md", ".json", ".csv", ".yaml", ".yml", ".toml"}
@@ -315,8 +307,6 @@ def analyze_project_folder(path: str | Path | None, *, max_files: int = 350, max
         files=files,
     )
 
-
-# Scene model
 
 @dataclass
 class SceneSpec:
@@ -404,8 +394,6 @@ class PromptInterpreter:
             output_format=args.format.lower(),
         )
 
-
-# Noise and image helpers
 
 def value_noise(width: int, height: int, cells_x: int, cells_y: int, seed: int) -> np.ndarray:
     rng = np.random.default_rng(seed)
@@ -601,8 +589,6 @@ def finish_image(ctx: RenderContext, img: Image.Image) -> Image.Image:
     return resize_final(img, ctx.out_w, ctx.out_h, ctx.ss)
 
 
-# Procedural renderers
-
 def render_landscape(ctx: RenderContext) -> Image.Image:
     w, h, p, rng, py = ctx.w, ctx.h, ctx.palette, ctx.rng, ctx.random
     horizon = int(h * rng.uniform(0.52, 0.62))
@@ -648,7 +634,6 @@ def render_landscape(ctx: RenderContext) -> Image.Image:
 
         img.alpha_composite(layer.filter(ImageFilter.GaussianBlur(ctx.scale(max(0.6, 2.8 - layer_idx)))))
 
-    # Reflection / foreground water.
     water_h = h - horizon
     reflection = img.crop((0, 0, w, horizon)).transpose(Image.FLIP_TOP_BOTTOM).resize((w, water_h), RESAMPLE)
     refl = np.asarray(reflection).astype(np.float32)
@@ -1072,8 +1057,6 @@ def render_product(ctx: RenderContext) -> Image.Image:
     return finish_image(ctx, img)
 
 
-# Backends
-
 class ProceduralBackend:
     def generate(self, spec: SceneSpec) -> Image.Image:
         ctx = RenderContext(spec)
@@ -1108,7 +1091,6 @@ def weights_present(model: str) -> bool:
     return False
 
 
-# The VAE scale of the Stable Diffusion family, for a pipeline that does not say its own.
 _SD_VAE_SCALE = 8
 
 
@@ -1148,7 +1130,6 @@ class DiffusionBackend:
         dtype = torch.float16 if device == "cuda" else torch.float32
 
         self.pipe = DiffusionPipeline.from_pretrained(model, torch_dtype=dtype, use_safetensors=True)
-        # Low VRAM: model CPU offload and VAE tiling (the caller unloads the chat LLM first).
         if device == "cuda":
             try:
                 self.pipe.enable_model_cpu_offload()
@@ -1187,7 +1168,6 @@ class DiffusionBackend:
             generator=generator,
         ).images[0].convert("RGB")
         if image.size != (spec.width, spec.height):
-            # made at the nearest size the model takes, given back at the size asked for
             image = image.resize((spec.width, spec.height), Image.Resampling.LANCZOS)
         return image
 
@@ -1205,8 +1185,6 @@ def build_backend(args: argparse.Namespace) -> ProceduralBackend | DiffusionBack
             logging.warning("Using procedural backend instead.")
     return ProceduralBackend()
 
-
-# Output
 
 def spec_to_jsonable(spec: SceneSpec) -> dict[str, Any]:
     data = asdict(spec)
@@ -1326,8 +1304,6 @@ def generate_batch(args: argparse.Namespace) -> list[Path]:
 
     return saved
 
-
-# CLI
 
 def load_preset(name_or_path: str) -> dict[str, Any]:
     if not name_or_path:

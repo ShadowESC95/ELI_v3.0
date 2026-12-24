@@ -19,7 +19,7 @@ from eli.kernel.engine import _is_brief_phatic_prompt as phatic
 
 
 @pytest.mark.parametrize("asked", [
-    "Hey buddy, how's the ould head doing, now?",   # the live message
+    "Hey buddy, how's the ould head doing, now?",
     "how's the head",
     "how's the head doing",
     "how's the head today",

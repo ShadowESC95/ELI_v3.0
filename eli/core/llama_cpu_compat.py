@@ -21,8 +21,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Kernels in current abetlen linux x86_64 wheels (0.3.30+) assume AVX-VNNI on
-# the CPU backend even when GPU offload is enabled.
 _PREBUILT_WHEEL_CPU_FLAGS: Sequence[str] = ("avx_vnni", "avx512vnni", "avx512_vnni")
 
 
@@ -54,7 +52,6 @@ def _windows_cpu_has_any(substrings: Iterable[str]) -> Optional[bool]:
         log.debug("llama_cpu_compat: wmic probe failed", exc_info=True)
         return None
     blob = out.lower()
-    # No reliable VNNI bit via WMI — treat as unknown so smoke test decides.
     if any(s in blob for s in substrings):
         return True
     return None
@@ -64,7 +61,6 @@ def cpu_supports_prebuilt_llama_wheel() -> bool:
     """True when this host can safely run upstream prebuilt x86_64 llama-cpp wheels."""
     machine = (platform.machine() or "").lower()
     if machine not in ("x86_64", "amd64"):
-        # ARM / other arches use different wheels or source builds.
         return False
     flags = _linux_cpu_flags()
     if flags:
@@ -72,7 +68,6 @@ def cpu_supports_prebuilt_llama_wheel() -> bool:
     win = _windows_cpu_has_any(_PREBUILT_WHEEL_CPU_FLAGS)
     if win is not None:
         return win
-    # Unknown host — try wheel, but caller must still smoke-test.
     return True
 
 
@@ -99,14 +94,12 @@ def safe_source_cmake_flags() -> str:
             else:
                 march = "x86-64"
         else:
-            # Conservative default when /proc/cpuinfo is unavailable.
             march = "x86-64-v2"
     elif machine in ("aarch64", "arm64"):
         march = "armv8-a"
     elif machine in ("armv7l", "armv7", "armhf"):
         march = "armv7-a"
     else:
-        # Unknown or niche (ppc64le, riscv64, s390x): portable build, no ISA flag.
         return "-DGGML_NATIVE=OFF"
 
     return (
@@ -143,14 +136,8 @@ def runtime_smoke_test(*, timeout_s: float = 30.0) -> Tuple[bool, str]:
 
 
 _ILLEGAL_INSTRUCTION = "illegal instruction"
-# A process killed by an instruction its processor lacks: SIGILL on Linux and macOS (132 from a shell,
-# -4 from Python), STATUS_ILLEGAL_INSTRUCTION on Windows (0xC000001D, unsigned or signed).
 _ILLEGAL_INSTRUCTION_EXITS = (132, -4, 0xC000001D, 0xC000001D - (1 << 32))
 
-# Why the engine's native library would not start, by what loading it reported. Each is a different
-# remedy, and only the first is the processor's: a file Windows refused (Smart App Control or an
-# Application Control policy: the 455x/458x "system integrity" errors; a group policy, 1260; Defender,
-# 225), a library missing beside it or on the system, a build for another kind of machine.
 _BLOCKED = re.compile(r"WinError (?:45[5-8]\d|1260|225)\b|application control policy|blocked by group policy|"
                       r"contains a virus", re.I)
 _MISSING = re.compile(r"WinError 126\b|specified module could not be found|cannot open shared object file|"
@@ -158,7 +145,6 @@ _MISSING = re.compile(r"WinError 126\b|specified module could not be found|canno
 _OTHER_MACHINE = re.compile(r"WinError 193\b|not a valid win32 application|wrong elf class|"
                             r"incompatible architecture|have 'x86_64', need 'arm64|have 'arm64', need 'x86_64", re.I)
 
-# Smart App Control's state, as Windows records it (0 off, 1 on, 2 evaluating).
 _SAC_STATES = {0: "off", 1: "on", 2: "evaluation"}
 
 
@@ -177,7 +163,6 @@ def smart_app_control() -> str:
         return ""
 
 
-# Where Smart App Control is switched, with the warning Windows gives about it, said alike in every notice
 SAC_WHERE = ("Smart App Control is in Windows Security > App & browser control > Smart App Control (read Windows' "
              "note there before switching it off: on some versions it can only be switched on again by resetting "
              "Windows)")
@@ -203,7 +188,7 @@ def quiet_loader_errors() -> None:
     try:
         import ctypes
         k32 = ctypes.windll.kernel32
-        k32.SetErrorMode(k32.GetErrorMode() | 0x0001 | 0x8000)  # SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX
+        k32.SetErrorMode(k32.GetErrorMode() | 0x0001 | 0x8000)
     except Exception:
         log.debug("llama_cpu_compat: the loader's error mode could not be set", exc_info=True)
 
@@ -316,7 +301,6 @@ def preflight_runtime() -> Optional[str]:
     ok, detail = runtime_smoke_test()
     kind = "" if ok else runtime_failure(detail)
     if kind in ("blocked", "missing", "machine"):
-        # Said, not kept: allowing the file or putting the library back ends it with nothing else changed.
         title, text = runtime_failure_notice(detail)
         return f"{title}. {text}"
     if ok:

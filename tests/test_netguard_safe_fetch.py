@@ -63,8 +63,6 @@ def server():
     srv.shutdown()
 
 
-# ── scheme pinning ─────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("url", [
     "file:///etc/passwd",
     "ftp://example.com/x",
@@ -76,8 +74,6 @@ def test_only_http_schemes_are_fetched(url):
     with pytest.raises(UnsafeURLError):
         assert_safe_url(url)
 
-
-# ── address filtering ──────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("url,what", [
     ("http://127.0.0.1/x", "loopback"),
@@ -107,16 +103,12 @@ def test_unresolvable_is_its_own_error():
         assert_safe_url("https://nonexistent.invalid/index.json")
 
 
-# ── the redirect hole ──────────────────────────────────────────────────────────
-
 def test_redirect_into_loopback_is_refused_mid_flight(online, server):
     """Validating only the URL the caller passed is worth little: the interesting
     address is the last one, and the server chooses it."""
     with pytest.raises(UnsafeURLError):
         safe_fetch(f"{server}/redirect-inward", allow_private=False, timeout=5)
 
-
-# ── size caps ──────────────────────────────────────────────────────────────────
 
 def test_declared_oversize_is_refused(online, server):
     with pytest.raises(ValueError):
@@ -135,8 +127,6 @@ def test_a_normal_body_comes_back_intact(online, server):
     body = safe_fetch(f"{server}/internal", allow_private=True, timeout=5)
     assert json.loads(body.decode())["secret"] == "INTERNAL SERVICE DATA"
 
-
-# ── the offline switch still wins ──────────────────────────────────────────────
 
 def test_offline_still_blocks_even_a_safe_url(monkeypatch, server):
     from eli.core.netguard import OfflineError

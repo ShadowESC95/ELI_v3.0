@@ -33,7 +33,7 @@ class _Clock:
 def clock(monkeypatch):
     from eli.coding import budget
     c = _Clock()
-    monkeypatch.setattr(budget, "time", c)      # the deadline reads time.monotonic() alone
+    monkeypatch.setattr(budget, "time", c)
     return c
 
 
@@ -83,8 +83,6 @@ def test_solve_stops_making_calls_once_deadline_passes(clock):
     cr = agent.solve("write a function that returns 1", use_tests=False,
                      use_dag=False, deadline=Deadline(budget, label="test"))
 
-    # No call starts once the deadline has passed: at most the calls that fit, the last of them
-    # allowed to finish past it.
     assert len(calls) <= math.ceil(budget / per_call) < len(unbounded), (len(calls), len(unbounded))
     assert clock.now - started <= budget + per_call
     assert cr is not None
@@ -110,5 +108,4 @@ def test_shared_deadline_is_not_rearmed_per_node(clock):
     agent.solve("task one", use_tests=False, use_dag=False, deadline=shared)
     first = len(calls)
     agent.solve("task two", use_tests=False, use_dag=False, deadline=shared)
-    # The second solve inherits the already-spent clock and adds little or nothing.
     assert len(calls) - first <= 1, "second solve re-armed the budget"

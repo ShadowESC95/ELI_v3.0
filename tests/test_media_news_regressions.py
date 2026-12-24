@@ -61,26 +61,21 @@ def test_show_me_topic_news_does_not_route_as_file_read():
 
 
 def test_news_topic_strips_politeness_tail():
-    # "...for you" must not leak into the topic (was topic="you" / "hubble for you").
     r = route("get news about Hubble for me")
     assert r["action"] == "NEWS_FETCH"
     assert r["args"].get("topic") == "hubble"
 
     r2 = route("fetch me the news for you")
     assert r2["action"] == "NEWS_FETCH"
-    assert not (r2["args"].get("topic") or "")   # general briefing, no junk topic
+    assert not (r2["args"].get("topic") or "")
 
 
 def test_deepen_query_routes_to_topic_news():
-    # The follow-through rewrites a news deepen to this canonical form; it must
-    # resolve to a topic-scoped NEWS_FETCH, not a general dump.
     r = route("fetch the latest news about Hubble")
     assert r["action"] == "NEWS_FETCH"
     assert r["args"].get("topic") == "hubble"
 
 
-# A briefing keeps its stories open (executor `listed` / `follow_up`, runtime.pending_proposal),
-# and the router reads the next message against them. The stories and replies are invented.
 REGATTA = "Coastal regatta 'grand race' postponed after storm warnings"
 MUSEUM = "Museum reopens its glass gallery after a year of repairs"
 SMALL_MODEL = "Small model trained in 1.5 hours beats larger models"
@@ -103,8 +98,8 @@ def briefing_open(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("said", [
-    "No idea, how?",                   # answering ELI's own question
-    "That kite festivals are fading",  # an opinion on a story
+    "No idea, how?",
+    "That kite festivals are fading",
     "You just keep fetching the news again and not actually answering me",
 ])
 def test_a_reply_to_a_briefing_is_not_a_new_news_fetch(briefing_open, said):
@@ -118,7 +113,7 @@ def test_a_reply_to_a_briefing_is_not_a_new_news_fetch(briefing_open, said):
     ("tell me more about the regatta story", REGATTA),
     ("the second one", MUSEUM),
     ("the regatta one", REGATTA),
-    ("go deeper into Hubble", "Hubble"),   # a subject the briefing did not list
+    ("go deeper into Hubble", "Hubble"),
 ])
 def test_going_further_into_a_briefing_fetches_that_story(briefing_open, said, topic):
     r = route(said)
@@ -151,9 +146,6 @@ def test_news_fetch_complaint_pattern():
 
 
 def test_whats_going_on_aimed_at_eli_is_not_news():
-    # Regression: "what's going on" aimed at ELI/the user must NOT detonate a
-    # news fetch mid-conversation. (Live bug: "are you blaming that on me or
-    # what's going on" → 55s NEWS_FETCH dump.)
     for t in [
         "are you blaming that on me or what's going on",
         "what's going on with you",
@@ -188,7 +180,7 @@ def test_browser_tab_controls_route_to_keyboard_shortcuts():
     assert next_tab["action"] == "KEYBOARD"
     assert next_tab["args"]["key"] == "ctrl+tab"
     assert close_tab["action"] == "KEYBOARD"
-    assert close_tab["args"]["key"] == "cmdorctrl+w"      # Cmd+W on macOS (platform_compat.PRIMARY_MODIFIER)
+    assert close_tab["args"]["key"] == "cmdorctrl+w"
 
 
 def test_browser_play_button_routes_to_browser_media_control():
@@ -258,8 +250,6 @@ def test_play_specific_music_provider_targets_are_normalized():
     assert amazon_music["action"] == "PLAY_MEDIA"
     assert amazon_music["args"]["target"] == "amazonmusic"
 
-    # "amazon prime"/"amazon" alone must still mean Prime Video, unaffected by the
-    # new "amazon music" alias.
     amazon_prime = route("play Coco on amazon prime")
     assert amazon_prime["args"]["target"] == "primevideo"
 
@@ -390,7 +380,6 @@ def test_stt_streaming_play_with_named_service_is_complete():
     assert not _is_potentially_incomplete_media_play("play severance on prime")
     assert not _is_potentially_incomplete_media_play("play severance on prime video")
     assert not _is_potentially_incomplete_media_play("play the tree body problem on netflix")
-    # Ambiguous play-without-service should still wait for completion.
     assert _is_potentially_incomplete_media_play("play blood runs cold")
 
 
@@ -521,8 +510,6 @@ def test_agent_bus_preserves_failed_direct_media_result():
 
 
 def test_news_fetch_is_verbatim_even_in_nonquick_mode():
-    # The executor builds a complete briefing with source tags. Compact synthesis
-    # in non-Quick stripped citations and collapsed depth (live dry-run, 2026-08-29).
     briefing = (
         "SiFive unveiled its first server platform [HackerNews — 25 Aug]. "
         "GLM-5.3 is now open-source [HackerNews — 28 Aug]."
@@ -583,13 +570,6 @@ def test_control_action_result_uses_full_pipeline_in_nonquick_mode():
 
 
 def test_explain_memory_runtime_verbatim_in_quick_synthesised_in_nonquick():
-    # 2026-06-08 (user-requested): EXPLAIN_MEMORY_RUNTIME returns the grounded report
-    # VERBATIM in quick mode (fast deterministic dump) but SYNTHESISES it into a
-    # persona-bound answer in non-quick modes (blueprint intent: gather-then-summarise,
-    # never a raw dump — and never the same raw dump for two different questions). The
-    # 2026-06-06 phantom-DB/miscount corruption is now guarded by the hardened
-    # evidence-only contract in _compact_grounded_synthesis (every number/path/table/DB
-    # quoted exactly from evidence), not by a blanket verbatim-in-all-modes rule.
     grounded = (
         "Memory runtime:\n- user_db: .../user.sqlite3\n- agent_db: .../agent.sqlite3\n"
         "SQLite tables observed live: conversation_turns(374), memories(156)..."
@@ -600,7 +580,6 @@ def test_explain_memory_runtime_verbatim_in_quick_synthesised_in_nonquick():
         "evidence_source": "memory_runtime_sanitized",
     }
 
-    # Quick mode → verbatim dump; synthesis must NOT be invoked.
     with ExitStack() as stack:
         eng = _prepare_engine_for_synthesis_test(stack, "EXPLAIN_MEMORY_RUNTIME", dict(_payload))
 
@@ -613,12 +592,9 @@ def test_explain_memory_runtime_verbatim_in_quick_synthesised_in_nonquick():
             "tell me exactly how your memory works — files, folders, processes",
             reasoning_mode="quick",
         )
-    # Quick returns the deterministic dump directly (str or dict) and never
-    # reaches synthesis (the _no_synth mocks would have raised). Grounded, no phantom.
     _content_q = result_q if isinstance(result_q, str) else result_q.get("content", "")
     assert _content_q and "memory.sqlite3" not in _content_q
 
-    # Non-quick mode → the grounded evidence IS synthesised (not dumped raw).
     with ExitStack() as stack:
         eng = _prepare_engine_for_synthesis_test(stack, "EXPLAIN_MEMORY_RUNTIME", dict(_payload))
         _called = {"synth": False}
@@ -634,16 +610,10 @@ def test_explain_memory_runtime_verbatim_in_quick_synthesised_in_nonquick():
         )
     assert _called["synth"], "non-quick must synthesise the introspection evidence, not dump it verbatim"
     _content_n = result_n if isinstance(result_n, str) else result_n.get("content", "")
-    assert "memory.sqlite3" not in _content_n  # no phantom DB
+    assert "memory.sqlite3" not in _content_n
 
 
 def test_memory_runtime_report_is_live_derived_not_hardcoded_prose():
-    # #5/Option 4 (user-requested, 2026-06-06): every claim about ELI's own
-    # internals must be re-derived live each call (it can add/remove its own DBs,
-    # tables and modules), never hardcoded prose. The formatter must render from
-    # the report's live fields (db_files / fts_tables / kg / mechanisms), so a
-    # synthetic report with a NEW db + an unusual FTS table + a MISSING module is
-    # reflected faithfully — proving it is data-driven, not a fixed description.
     from eli.execution.executor_enhanced import _format_memory_runtime
     report = {
         "ok": True,
@@ -672,25 +642,18 @@ def test_memory_runtime_report_is_live_derived_not_hardcoded_prose():
         "name_guess": "", "identity_hits": [], "recent_turn_count": 3,
     }
     out = _format_memory_runtime(report)
-    # No hardcoded-prose leftovers.
     assert "the four physical databases" not in out
-    assert "conversation_turns_fts" not in out  # was a hardcoded hedge; now live-only
-    # Live store count + a brand-new DB that no static description could know.
+    assert "conversation_turns_fts" not in out
     assert "2 physical SQLite file(s)" in out
     assert "future_store.sqlite3" in out
     assert "brand_new_table" in out
-    # Live FTS5 set + live KG counts.
     assert "new_thing_fts" in out
     assert "42 entities, 7 relations" in out
-    # A MISSING module is reported as missing, not silently claimed present.
     assert "plan_graph_dag=missing" in out
     assert "hyde=present" in out
 
 
 def test_examine_code_is_verbatim_even_in_nonquick_mode():
-    # The code-examiner tiered report is grounded fact (real syntax/import/lint
-    # findings). Like EXPLAIN_MEMORY_RUNTIME it must surface verbatim in every
-    # reasoning mode — a weak model re-narrating it would drop/invent findings.
     report = (
         "Examined 1 file(s): eli/foo.py\n\n"
         "Tier 1 — high confidence (syntax / import) — these are real:\n"
@@ -758,7 +721,6 @@ def test_runtime_status_quick_is_direct_nonquick_uses_full_pipeline():
         reasoning_mode="constitutional_ai",
     )
 
-    # V19 contract: non-Quick is a structured RUNTIME_STATUS dict, never raw evidence.
     assert isinstance(nonquick_result, dict)
     assert nonquick_result.get("action") == "RUNTIME_STATUS"
 
@@ -767,16 +729,12 @@ def test_runtime_status_quick_is_direct_nonquick_uses_full_pipeline():
         f"non-Quick must take the V19 full-pipeline path; got source={source!r}"
     )
 
-    # Must not be the legacy V8 raw-evidence surface.
     assert nonquick_result.get("evidence_source") != "runtime_status_grounded_dynamic_evidence_v8"
 
     report = nonquick_result.get("report") or {}
     assert report.get("quick_direct_allowed") is False
     assert report.get("direct_telemetry_returned") is False
 
-    # Under live GGUF, synthesis_validated should be True and content should mention
-    # runtime terms. Under test mode (no model loaded), synthesis fails closed and
-    # synthesis_validated is False — both states are spec-compliant.
     if report.get("synthesis_validated") is True:
         synthesized = surface_text(nonquick_result).lower()
         runtime_terms = ("model", "context", "gpu", "provider", "runtime")
@@ -815,9 +773,6 @@ def test_gguf_stream_keeps_global_llm_lock_during_iteration():
         grammar=None,
     )
 
-    # The decode runs on a thread of its own that holds the lock from the first piece to the last
-    # (gguf_inference._decode_on_own_thread): the reader's thread never holds it, so a reader on
-    # another thread for each piece cannot leave it held.
     assert [chunk["choices"][0]["text"] for chunk in stream] == ["ok"]
     assert observed == [True]
     assert owns_lock() is False
@@ -839,7 +794,6 @@ def test_live_media_question_routes_to_now_playing_even_when_wrapped():
     ]:
         assert route(q)["action"] == "NOW_PLAYING", f"expected NOW_PLAYING for {q!r}"
 
-    # A declarative remark (no request lead) and the calendar must NOT be grabbed as now-playing.
     for q in ["see, you can see what i am watching", "it's okay, you can see what i'm watching"]:
         assert route(q)["action"] != "NOW_PLAYING", f"declarative wrongly routed: {q!r}"
     assert route("what's on my calendar today?")["action"] != "NOW_PLAYING"
@@ -857,9 +811,6 @@ def test_a_clarification_question_with_by_does_not_play_music():
     ]:
         assert route(q)["action"] != "PLAY_MEDIA", f"clarification wrongly played music: {q!r}"
 
-    # Real "<song> by <artist>" still plays — including titles that contain 'you mean' / 'what you'.
-    # Said bare, a title that opens on "you" reads as a sentence to ELI (route_contracts.fits): with
-    # "play" in front it is a request for it.
     for q in [
         "bohemian rhapsody by queen",
         "play you mean everything to me by neil sedaka",
@@ -893,8 +844,6 @@ def test_a_question_or_by_the_way_is_not_a_song_request(said):
 def test_a_title_by_an_artist_still_plays(said):
     assert route(said)["action"] == "PLAY_MEDIA", said
 
-
-# ── a held "play X" is never lost, and the command the gate chose is the one handed on ──
 
 class _Clock:
     def __init__(self):
@@ -930,7 +879,7 @@ def test_stt_held_play_goes_on_as_it_stands_when_the_window_closes(monkeypatch):
 def test_stt_held_play_waits_for_this_users_own_pause(monkeypatch):
     gate, clock = _gate_on_clock(monkeypatch)
     gate.classify("computer play some jazz")
-    clock.now += 2.0                                         # this user finishes after 2 s
+    clock.now += 2.0
     assert gate.classify("on spotify") == ("dispatch", "play some jazz on spotify", None)
     clock.now += 30
     gate.classify("computer play some blues")
@@ -1035,7 +984,6 @@ def test_a_play_after_a_complaint_searches_for_the_song_alone():
     got = route("damn man.. play golden hour by jvke")
     assert got["action"] == "PLAY_MEDIA"
     assert got["args"]["query"].lower() == "golden hour by jvke"
-    # a longer complaint is answered as talk beside the command, which carries the song alone
     got = route("ugh this is so annoying man.. play golden hour by jvke")
     assert [c.lower() for c in (got["args"].get("agreed") or {}).get("commands", [])] == ["play golden hour by jvke"]
 

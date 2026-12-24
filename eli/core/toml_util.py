@@ -7,7 +7,7 @@ from typing import Any, Dict, Union
 
 def loads_toml(data: bytes) -> Dict[str, Any]:
     text = data.decode("utf-8")
-    import tomllib   # in the standard library from Python 3.11, the oldest ELI runs on
+    import tomllib
 
     return tomllib.loads(text)
 

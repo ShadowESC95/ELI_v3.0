@@ -51,7 +51,7 @@ def _label(key: str) -> str:
     return str(mode_display(_norm(key) or "quick"))
 
 def _from_settings() -> str:
-    from eli.core.runtime_settings import _settings_file    # the settings file in force
+    from eli.core.runtime_settings import _settings_file
     data = _read_json(_settings_file())
     for key in _SETTING_KEYS:
         n = _norm(data.get(key))
@@ -114,7 +114,6 @@ def current_reasoning_mode_label(engine: Any = None, override: Any = None) -> st
     return _label(current_reasoning_mode(engine, override=override))
 
 def current_reasoning_mode_text(engine: Any = None, override: Any = None, explain: bool = True) -> str:
-    # Each mode's own description from cognition/reasoning_modes.mode_description().
     key = current_reasoning_mode(engine, override=override)
     label = _label(key)
     if not explain:

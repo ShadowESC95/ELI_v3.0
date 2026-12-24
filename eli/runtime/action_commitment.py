@@ -11,7 +11,6 @@ import time
 from functools import lru_cache
 from typing import Any, Dict, Optional
 
-# Verbs of promising to perform or redo a task, plus cognition.self_claims.looking_verbs; vague ones are excluded.
 _PHRASAL_VERBS = (r"re-?check|re-?fetch|look(?:ing)?\s+(?:up|into|through|over)|go(?:ing)?\s+through|"
                   r"pull\s+(?:up|it\s+up)|run|re-?run|verify|confirm|find\s+out|update|refresh|look\s+that\s+up")
 
@@ -36,10 +35,8 @@ def _commit_patterns():
         looking = set(looking_verbs()) - {"check", "fetch", "search"}
     except Exception:
         looking = set()
-    # "let me … <verb>", "I'll … <verb>", "give me a moment … <verb>", etc.
     commit = re.compile(_COMMIT_LEAD + r"(?:check|fetch|search|" + _PHRASAL_VERBS + r")\b", re.I)
     look = re.compile(_COMMIT_LEAD + _verb_forms(looking) + r"\b", re.I) if looking else None
-    # Present-tense "doing it now" theatre.
     doing = re.compile(
         r"\b(?:checking|re-?checking|fetching|re-?fetching|searching|"
         r"looking\s+that\s+up|running\s+that|pulling\s+(?:that|it)\s+up|verifying)\b"
@@ -63,27 +60,22 @@ def _looks_at_something(text: str, at: int) -> bool:
     return any(w in things for w in re.findall(r"[a-z]+", rest.lower()))
 
 
-# Obvious fabricated fill-ins / fake-fetch markers — always a fake action.
 _FAKE_THEATRE_RE = re.compile(
     r"\bchecking\s*\.\.\.|\(\s*fetching|\[\s*story\s*\d|\[\s*insert\b|\[\s*headline\s*\d",
     re.I,
 )
 
 
-# The user telling ELI to (re-)do the task: one reader, eli/cognition/correction_patterns.
 from eli.cognition.correction_patterns import REDO_RE as _REDO_RE, is_redo_directive  # noqa: E402,F401
 
 
-# Re-running the last action on "did you actually X?" is right only when X is that action and it just happened.
 REDO_MAX_AGE_S = 300.0
 
-# Verbs that point back at whatever ELI last did, not at one kind of action.
 _GENERIC_REDO_VERBS = {
     "do", "doing", "did", "done", "run", "running", "check", "checking", "try",
     "trying", "go", "look", "looking", "fetch", "fetching", "search", "searching",
     "it", "that", "again", "work", "working", "worked", "happen", "happening", "happened",
 }
-# Words that say nothing about WHAT should have happened.
 _NOT_AN_OBJECT = {
     "the", "a", "an", "it", "that", "this", "again", "me", "my", "for", "properly", "even",
     "actually", "really", "when", "i", "asked", "you", "to", "at", "all", "fucking", "fuckin",
@@ -109,14 +101,12 @@ def redo_applies(text: str, last_cmd: Optional[Dict[str, Any]],
     age = (time.time() if now is None else float(now)) - float(last_cmd.get("ts") or 0.0)
     if age > REDO_MAX_AGE_S:
         return False
-    # A complaint naming what didn't happen is about the last command only if it was about the same thing.
     verb = _redo_verb(text)
     s = str(text or "")
     m = _REDO_RE.search(s)
     said = re.findall(r"[a-z0-9']+", m.group(0).lower()) + re.findall(r"[a-z0-9']+", s[m.end():].lower())[:4]
     named = [w for w in said if w != verb and w not in _NOT_AN_OBJECT and w not in _GENERIC_REDO_VERBS]
     if named:
-        # What the last command was about: what was said, its arguments and the catalogue's description, not its example phrases.
         try:
             from eli.tools.registry.capabilities_doc import action_words
             about = action_words(str(last_cmd.get("action") or ""), with_phrases=False)
@@ -129,12 +119,11 @@ def redo_applies(text: str, last_cmd: Optional[Dict[str, Any]],
             return False
     if not verb or verb in _GENERIC_REDO_VERBS:
         return True
-    stem = re.sub(r"(?:ing|ed)$", "", verb)  # pausing -> paus, played -> play
+    stem = re.sub(r"(?:ing|ed)$", "", verb)
     tokens = [t for t in str(last_cmd.get("action") or "").lower().split("_") if len(t) >= 3]
     return any(t.startswith(stem[:4]) or stem.startswith(t[:4]) for t in tokens)
 
 
-# Words that point at something already said rather than name it
 _POINTS_BACK = frozenset(("the", "a", "an", "this", "that", "these", "those", "it", "them", "one", "ones", "other",
                           "another", "same", "thing", "previous", "last", "first", "second", "next", "earlier",
                           "before", "again", "instead", "please", "mate", "dude"))
@@ -152,9 +141,8 @@ def corrected_action(text: str, last_cmd: Optional[Dict[str, Any]],
     from eli.runtime.pending_proposal import declines
     from eli.cognition.correction_patterns import SAYS_HOW_IT_WENT_RE
     if declines(text):
-        return None                     # "no thank you" turns an offer down: it opened an app named "thank you"
+        return None
     named = correction(text)
-    # A correction that is an instruction of its own is read as that instruction, whatever ran last.
     if named and "?" not in named and starts_with_command(named, after_lead=True):
         return _instruction_again(named)
     if not last_cmd:
@@ -165,18 +153,18 @@ def corrected_action(text: str, last_cmd: Optional[Dict[str, Any]],
     if not named or "?" in named or starts_with_command(named) or len(named.split()) > 12:
         return None
     if SAYS_HOW_IT_WENT_RE.search(named):
-        return None                     # "no still not opened" opened a web address "still not opened"
+        return None
     if not instruction(named):
-        return None                     # "no you did not!": a sentence about what happened; its words were clicked on screen
+        return None
     if not [w for w in re.findall(r"[a-z0-9']+", named.lower()) if w not in _POINTS_BACK]:
-        return None                     # "the other one" points back; it names nothing new
+        return None
     args = dict(last_cmd.get("args") or {})
     key = next((k for k in TARGET_ARGS if isinstance(args.get(k), str) and args[k].strip()), None)
     if key is None:
         return None
     args[key] = named
     if key == "name" and isinstance(args.get("target"), str):
-        args["target"] = named          # app actions carry the name twice
+        args["target"] = named
     return {"action": str(last_cmd.get("action") or ""), "args": args}
 
 
@@ -194,7 +182,6 @@ def _instruction_again(instruction: str) -> Optional[Dict[str, Any]]:
     return {"action": action, "args": dict(routed.get("args") or {}), "instruction": instruction}
 
 
-# "Go deeper on <topic>": after a news briefing, the topic is what the user wants re-fetched.
 _DEEPEN_RE = re.compile(
     r"\b(?:"
     r"look(?:ing)?\s+(?:closer|deeper)?\s*(?:in)?to|"
@@ -208,7 +195,6 @@ _DEEPEN_RE = re.compile(
     re.I,
 )
 
-# Trailing nouns that are framing, not part of the topic ("the Hubble story").
 _DEEPEN_TAIL = re.compile(
     r"\s+(?:story|stories|article|articles|news|headline|headlines|situation|"
     r"thing|topic|piece|report|please|for\s+(?:me|us))\s*$",
@@ -231,7 +217,6 @@ def extract_deepen_topic(text: str) -> str:
     if not m:
         return ""
     topic = m.group(1).strip().strip("?.!,;:\"' ")
-    # Strip trailing framing nouns, possibly more than one.
     prev = None
     while prev != topic:
         prev = topic
@@ -242,13 +227,11 @@ def extract_deepen_topic(text: str) -> str:
     while toks and toks[-1].lower() in _DEEPEN_STOP:
         toks.pop()
     topic = " ".join(toks).strip()
-    # Reject runaway captures; a descriptive topic may run to 12 words.
     if not topic or len(toks) > 12:
         return ""
     return topic
 
 
-# A promise that waits on the user or a condition, or says only what ELI could do, is an offer, not an act.
 _WAITS_ON_THE_USER = re.compile(
     r"\b(?:if|once|when|whenever|after|as\s+soon\s+as|unless)\s+you(?:'?re|'?d|'?ve|'?ll)?\b"
     r"|\bshould\s+you\b|\bwould\s+you\s+like\b|\bwant\s+me\s+to\b", re.I)
@@ -286,7 +269,6 @@ def is_an_offer(clause: str, verb_start: int, verb_end: int) -> bool:
                 or _CAPABILITY_AHEAD.search(clause[:verb_start]))
 
 
-# Text in double quotation marks; single quotes are left out (the apostrophe in "I'll").
 _QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”|«[^»\n]*»')
 
 
@@ -309,7 +291,6 @@ def detect_action_commitment(text: str) -> Optional[Dict[str, str]]:
     if not s:
         return None
     _commit_re, _look_re, _doing_re = _commit_patterns()
-    # A promise inside quotation marks is reported, not made.
     quoted = [(q.start(), q.end()) for q in _QUOTED.finditer(s)]
 
     def _first(rx):
@@ -321,9 +302,8 @@ def detect_action_commitment(text: str) -> Optional[Dict[str, str]]:
     m = _first(_commit_re) or looked or _first(_doing_re) or _first(_FAKE_THEATRE_RE)
     if not m:
         return None
-    # Only a forward commitment ("let me check", "I'll fetch") triggers follow-through, never a past or negated mention.
     start, end = _clause_around(s, m.start(), m.end())
-    _pre = s[max(start, m.start() - 40):m.start()].lower()     # in this sentence, not the one before
+    _pre = s[max(start, m.start() - 40):m.start()].lower()
     if re.search(r"\b(?:been|was|were|have\s+been|had\s+been|i'?ve\s+been|"
                  r"earlier|already|recently|just\s+(?:checked|finished)|"
                  r"instead\s+of|rather\s+than|without|should(?:'?ve|\s+have)|"

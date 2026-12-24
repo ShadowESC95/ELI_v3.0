@@ -31,10 +31,9 @@ from eli.world.core.schemas import (
 log = get_logger(__name__)
 
 EVENT_TYPE = "world_edit"
-BUILT = "built"                      # object_type of a thing made this way
-GAME = "game"                        # object_type of a game ELI set (eli/world/games.py): its rules ride in metadata
+BUILT = "built"
+GAME = "game"
 
-# The one room that is ELI's to shape whole, kept in the world's `spaces`; the house's rooms get a light (HOUSE_LOOK).
 OWN_ROOM = "own_room"
 OWN_ROOM_INFO: Dict[str, Any] = {
     "name": "ELI's Room",
@@ -46,23 +45,21 @@ OWN_ROOM_INFO: Dict[str, Any] = {
 SHAPES = (
     "orb", "pillar", "block", "slab", "arch", "ring", "crystal", "tree",
     "lamp", "board", "cone", "stair", "table", "seat", "pool", "beacon", "painting", "mat",
-    "target", "arm",                 # a ringed target on its stand, and a gun of the range (eli/world/games.py)
+    "target", "arm",
 )
-PROP = "prop"                        # the shape of a real thing the body has (a chair, a lamp)
-# A painting is ELI's own: a style and the colours it is painted in.
+PROP = "prop"
 ART_STYLES = ("rings", "stripes", "waves", "cells", "blooms", "horizon", "rays", "drift")
 SKIES = ("stars", "dawn", "mist", "sunset", "void")
-PAINTED = "painted"                  # a sky that is not one of those: ELI's own colours
+PAINTED = "painted"
 GROUNDS = ("stone", "marble", "wood", "sand", "snow", "moss", "metal", "dark")
 DEFAULT_MOOD: Dict[str, Any] = {"sky": "stars", "light": "#9fd8ff", "ground": "stone", "mist": 0.15}
 HOUSE_LOOK = ("light",)
 
-# What a thing can be made of, part by part.
 PART_KINDS = ("box", "ball", "cylinder", "cone", "torus", "capsule", "prism", "lathe", "extrude", "tube", "text")
-MADE = "made"                        # the shape of a thing given as parts
+MADE = "made"
 MAX_PARTS = 24
-MAX_POINTS = 24                      # in a profile, an outline or a path
-PART_REACH = 6.0                     # how far from the thing's foot a part may be
+MAX_POINTS = 24
+PART_REACH = 6.0
 TEXT_MAX = 80
 
 COLOURS = {
@@ -73,13 +70,12 @@ COLOURS = {
     "brown": "#8a5a3c",
 }
 
-# Positions are metres from the middle of the room's floor: [right, up, forward].
-REACH = 9.0            # how far from the middle a thing may stand
+REACH = 9.0
 MAX_HEIGHT = 6.0
 MIN_SIZE, MAX_SIZE = 0.1, 4.0
-MAX_EDITS = 12         # in one batch
-MAX_PER_ROOM = 60      # things standing in one room
-STANDING_ROOM = 2.4    # the room a person needs round them, to stand and to see a thing
+MAX_EDITS = 12
+MAX_PER_ROOM = 60
+STANDING_ROOM = 2.4
 NAME_MAX, MEANING_MAX, NOTE_MAX = 48, 160, 400
 
 _OPS = {
@@ -117,7 +113,6 @@ _GROUND_WORDS = {"rock": "stone", "concrete": "stone", "timber": "wood", "planks
                  "earth": "moss", "forest": "moss", "steel": "metal", "glass": "dark",
                  "black": "dark", "white": "marble"}
 
-# How the things the world makes by itself look, when nobody gave them a form.
 _TYPE_FORMS = {
     "diagnostic_station": ("table", "#4fd2f2"), "reflection_tool": ("board", "#8b6cf0"),
     "upgrade_station": ("beacon", "#4fbf73"), "debug_marker": ("cone", "#e5484d"),
@@ -127,7 +122,6 @@ _TYPE_FORMS = {
 _HEX = re.compile(r"^#?[0-9a-fA-F]{6}$")
 
 
-# Reading an edit
 def _number(value: Any, fallback: float = 0.0) -> float:
     try:
         number = float(value)
@@ -262,7 +256,7 @@ def _choice(value: Any, allowed: Tuple[str, ...], words: Dict[str, str]) -> Opti
         return word
     if word in words:
         return words[word]
-    for part in word.split():           # "a tall stone pillar" -> pillar
+    for part in word.split():
         if part in allowed:
             return part
         if part in words:
@@ -316,7 +310,7 @@ def normalise(edits: Any, default_room: str = OWN_ROOM) -> Tuple[List[Dict[str, 
         target = _text(_first(raw, "id", "object_id"), 80)
         named = _text(_first(raw, "name", "target", "object", "title"), NAME_MAX)
         if target and (op != "create" or re.fullmatch(r"[a-z0-9_]+", target)):
-            edit["id"] = target          # a new thing may be given its id, so others can be made part of it
+            edit["id"] = target
         if named:
             edit["name"] = named
 
@@ -326,11 +320,11 @@ def normalise(edits: Any, default_room: str = OWN_ROOM) -> Tuple[List[Dict[str, 
             shape = _choice(_first(raw, "shape", "kind", "type", "form"), SHAPES, _SHAPE_WORDS)
             wanted = _text(_first(raw, "fetch", "want", "bring"), NAME_MAX) if op == "create" else ""
             if real:
-                edit["prop"], shape = real, PROP        # a real thing the body has
+                edit["prop"], shape = real, PROP
             elif wanted:
-                edit["fetch"], shape = wanted, PROP     # a real thing to bring in first (models.fetch)
+                edit["fetch"], shape = wanted, PROP
             elif made:
-                edit["parts"], shape = made, MADE       # anything at all, part by part
+                edit["parts"], shape = made, MADE
             elif shape is None and op == "create":
                 shape = _choice(named, SHAPES, _SHAPE_WORDS) or "orb"
             if shape:
@@ -352,7 +346,6 @@ def normalise(edits: Any, default_room: str = OWN_ROOM) -> Tuple[List[Dict[str, 
                 edit["meaning"] = meaning
             if op == "change" and raw.get("rename"):
                 edit["rename"] = _text(raw.get("rename"), NAME_MAX)
-            # a piece of a game, and a game itself (eli/world/games.py): carried, judged as any creation
             mark = raw.get("piece")
             if op == "create" and isinstance(mark, dict) and _text(mark.get("game"), 80):
                 edit["piece"] = {"game": _text(mark.get("game"), 80), "role": _text(mark.get("role"), 16) or "piece",
@@ -364,7 +357,6 @@ def normalise(edits: Any, default_room: str = OWN_ROOM) -> Tuple[List[Dict[str, 
             if spot is not None:
                 edit["at"] = list(spot)
             if _first(raw, "turn", "facing", "yaw") is not None:
-                # which way it faces, in degrees round from straight ahead
                 edit["turn"] = round(_number(_first(raw, "turn", "facing", "yaw"), 0.0) % 360.0, 1)
             if _first(raw, "height", "up") is not None:
                 edit["height"] = round(_clamp(_number(_first(raw, "height", "up"), 0.0), 0.0, MAX_HEIGHT), 2)
@@ -389,7 +381,6 @@ def normalise(edits: Any, default_room: str = OWN_ROOM) -> Tuple[List[Dict[str, 
                 edit["light"] = light
             if raw.get("mist") is not None:
                 edit["mist"] = round(_clamp(_number(raw.get("mist"), 0.0), 0.0, 1.0), 2)
-            # a sky and a ground of its own, not from the list
             for key in ("sky_top", "sky_horizon", "ground_colour", "mist_colour"):
                 tint = colour(raw.get(key))
                 if tint:
@@ -406,7 +397,7 @@ def normalise(edits: Any, default_room: str = OWN_ROOM) -> Tuple[List[Dict[str, 
             if any(k in edit for k in ("sky_top", "sky_horizon", "stars", "sun")) and "sky" not in edit:
                 edit["sky"] = PAINTED
             if isinstance(raw.get("whole"), dict):
-                edit["whole"] = dict(raw["whole"])      # the room exactly as it was: how an undo puts it back
+                edit["whole"] = dict(raw["whole"])
             if len(edit) == 2:
                 refused.append({"index": index, "reason": "room needs a sky, a ground, a light or mist"})
                 continue
@@ -424,12 +415,11 @@ def _props() -> List[Dict[str, Any]]:
     return embodiment.props()
 
 
-# How a thing looks
 def _ring_spot(object_id: str) -> Tuple[float, float]:
     """A steady place for a thing nobody placed: on a ring round the middle,
     kept out of the way straight ahead, where a client hangs its own screen."""
     digest = hashlib.sha1(object_id.encode("utf-8")).digest()
-    bearing = math.radians(50.0 + 260.0 * digest[0] / 255.0)   # 0 is straight ahead
+    bearing = math.radians(50.0 + 260.0 * digest[0] / 255.0)
     radius = 3.6 + 2.2 * digest[1] / 255.0
     return round(radius * math.sin(bearing), 2), round(radius * math.cos(bearing), 2)
 
@@ -488,7 +478,6 @@ def mood_of(spaces: Dict[str, Any], room: str = OWN_ROOM) -> Dict[str, Any]:
     return mood
 
 
-# From edits to the world's own actions
 def look_of(rooms: Dict[str, Any], room: str) -> Dict[str, Any]:
     """What ELI has given a room of the house: its light. Empty when the room is
     still as it was built."""
@@ -556,7 +545,7 @@ def _free_spot(state: EliWorldState, room: str, near: Tuple[float, float], size:
     taken = [(form_of(o.__dict__)["pos"], form_of(o.__dict__)["size"])
              for o in _standing(state, room) if o.object_id != ignore]
     if isinstance(avoid, (list, tuple)) and len(avoid) == 2:
-        taken.append(([float(avoid[0]), 0.0, float(avoid[1])], STANDING_ROOM))   # room to stand and to see it
+        taken.append(([float(avoid[0]), 0.0, float(avoid[1])], STANDING_ROOM))
 
     def clear(spot: Tuple[float, float]) -> bool:
         return all(math.hypot(spot[0] - pos[0], spot[1] - pos[2]) >= 0.5 * (size + other) + 0.25
@@ -564,7 +553,7 @@ def _free_spot(state: EliWorldState, room: str, near: Tuple[float, float], size:
 
     if clear(near):
         return near
-    for step in range(1, 60):                       # a spiral outwards
+    for step in range(1, 60):
         angle, reach = step * 2.399963, 0.45 * math.sqrt(step) * max(1.0, size)
         spot = (near[0] + reach * math.cos(angle), near[1] + reach * math.sin(angle))
         if math.hypot(*spot) <= REACH and clear(spot):
@@ -658,7 +647,7 @@ def _carry_out(state: EliWorldState, edit: Dict[str, Any], event: WorldEvent) ->
             info["mood"] = dict(edit["whole"])
             return {"op": op, "ok": True, "room": room, "inverse": {"op": "room", "room": room, "whole": before}}
         kept = dict(before)
-        if edit.get("sky") in SKIES:            # a sky by name takes the place of a painted one
+        if edit.get("sky") in SKIES:
             for key in ("sky_top", "sky_horizon", "stars", "sun"):
                 kept.pop(key, None)
         if "ground" in edit:
@@ -686,12 +675,10 @@ def _carry_out(state: EliWorldState, edit: Dict[str, Any], event: WorldEvent) ->
         size = float(edit.get("size", 1.0))
         near = tuple(edit["at"]) if "at" in edit else tuple(event.payload.get("near") or (0.0, 2.5))
         if edit.get("piece"):
-            # A game piece stands where the game laid it out, not at the nearest free spot.
             right, forward = round(float(near[0]), 2), round(float(near[1]), 2)
         else:
             right, forward = _free_spot(state, room, (float(near[0]), float(near[1])), size,
                                         avoid=event.payload.get("avoid"))
-        # two things in a room do not share a name: the second is "Lantern 2"
         taken = {o.name.lower() for o in _standing(state, room)}
         name, count = edit["name"], 2
         while name.lower() in taken:
@@ -706,7 +693,6 @@ def _carry_out(state: EliWorldState, edit: Dict[str, Any], event: WorldEvent) ->
             if key in edit:
                 form[key] = edit[key]
         if "turn" not in form and (edit.get("prop") or edit.get("shape") == "painting"):
-            # a chair or a picture nobody turned faces the middle of the room
             form["turn"] = round(math.degrees(math.atan2(-right, -forward)) % 360.0, 1) if (right or forward) else 180.0
         links = [dict(link) for link in event.payload.get("links") or [] if isinstance(link, dict)]
         metadata: Dict[str, Any] = {"form": form}
@@ -736,7 +722,6 @@ def _carry_out(state: EliWorldState, edit: Dict[str, Any], event: WorldEvent) ->
     form = form_of(obj.__dict__)
 
     if op == "remove":
-        # The user may take away anything standing (a world-made thing keeps its id); ELI alone only what it built.
         if obj.object_type not in (BUILT, GAME) and not _the_user_asked(event, actor):
             return {"op": op, "ok": False, "name": obj.name,
                     "reason": f"{obj.name} was made by ELI's world ({obj.object_type.replace('_', ' ')}), "
@@ -754,7 +739,7 @@ def _carry_out(state: EliWorldState, edit: Dict[str, Any], event: WorldEvent) ->
         if key in form:
             before[key] = form[key]
     if "at" in edit:
-        avoid = event.payload.get("avoid") if actor != "user" else None    # their own hand put it there
+        avoid = event.payload.get("avoid") if actor != "user" else None
         form["pos"][0], form["pos"][2] = _free_spot(
             state, obj.room, (float(edit["at"][0]), float(edit["at"][1])), float(form["size"]),
             ignore=obj.object_id, avoid=avoid)
@@ -765,13 +750,13 @@ def _carry_out(state: EliWorldState, edit: Dict[str, Any], event: WorldEvent) ->
             if key in edit:
                 form[key] = edit[key]
         if edit.get("parts"):
-            form["parts"] = edit["parts"]            # remade, part by part
+            form["parts"] = edit["parts"]
             form.pop("prop", None)
         elif edit.get("prop"):
-            form["prop"] = edit["prop"]              # now a real thing
+            form["prop"] = edit["prop"]
             form.pop("parts", None)
         elif edit.get("shape") in SHAPES:
-            form.pop("parts", None)                  # back to a plain shape
+            form.pop("parts", None)
             form.pop("prop", None)
         for key in ("turn", "art"):
             if key in edit:
@@ -785,7 +770,6 @@ def _carry_out(state: EliWorldState, edit: Dict[str, Any], event: WorldEvent) ->
     return {"op": op, "ok": True, "id": obj.object_id, "name": obj.name, "room": obj.room, "inverse": before}
 
 
-# The way in
 def _expand_undo(state: EliWorldState, edits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """An undo becomes the edits that take back the last batch not yet taken back."""
     out: List[Dict[str, Any]] = []
@@ -825,24 +809,22 @@ def apply(edits: Any, *, actor: str = "eli", summary: str = "", asked: bool = Fa
             return {"ok": False, "results": [], "refused": refused + [{"index": 0, "reason": "nothing to undo"}]}
         payload: Dict[str, Any] = {"edits": clean, "actor": actor, "asked": bool(asked), "is_undo": is_undo}
         if final:
-            payload["undone"] = True        # nothing to take back: an undo passes over it
+            payload["undone"] = True
         if near is not None:
             payload["near"] = [round(float(near[0]), 2), round(float(near[1]), 2)]
         if avoid is not None:
             payload["avoid"] = [round(float(avoid[0]), 2), round(float(avoid[1]), 2)]
         if links:
-            payload["links"] = links        # what in its records each new thing is about
+            payload["links"] = links
         state = append_event(EVENT_TYPE, source, str(summary)[:200], payload)
     event = (state.get("events") or [{}])[-1]
     results = list((event.get("payload") or {}).get("results") or [])
     if state.get("not_saved"):
-        # applied to a stand-in for a world that could not be read, and not kept: none of it was done
         for result in results:
             if result.get("ok"):
                 result.update(ok=False, reason=f"the world on disk could not be read ({state['not_saved']}), "
                                                "so this change was not saved")
     if is_undo:
-        # Taking back what came of a moment of ELI's own settles that act's figure as wrong (eli/world/urges.undone).
         try:
             undid = {e.get("undoes") for e in clean if e.get("undoes")}
             refs = []
@@ -853,7 +835,6 @@ def apply(edits: Any, *, actor: str = "eli", summary: str = "", asked: bool = Fa
                 from eli.world.urges import undone
                 undone(refs)
             if any(r.get("ok") for r in results):
-                # a note written in a batch that was taken back is a thought that was undone
                 from eli.cognition.thoughts import settle as _settle_thought
                 for ts in undid:
                     _settle_thought(f"note:{ts}", "undone", how="the batch it was written in was taken back")
@@ -861,7 +842,7 @@ def apply(edits: Any, *, actor: str = "eli", summary: str = "", asked: bool = Fa
             log.debug("undone acts not settled", exc_info=True)
     done = {r["index"] for r in results}
     for index in range(len(clean)):
-        if index not in done:       # the policy did not let it through
+        if index not in done:
             results.append({"index": index, "op": clean[index]["op"], "ok": False,
                             "reason": "the world's policy did not allow it"})
     results.sort(key=lambda r: r["index"])

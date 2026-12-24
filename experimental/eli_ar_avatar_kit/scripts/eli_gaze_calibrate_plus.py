@@ -11,7 +11,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-# Allow running from scripts/ without installing package.
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -48,7 +47,6 @@ def calibration_points(width: int, height: int, mode: str):
     else:
         raise ValueError("points must be 9, 16, or 25")
     pts = [(x, y) for y in ys for x in xs]
-    # Centre first improves user orientation; then sweep outer/full grid.
     centre = (width // 2, height // 2)
     pts = [centre] + [p for p in pts if p != centre]
     return pts
@@ -57,7 +55,6 @@ def calibration_points(width: int, height: int, mode: str):
 def draw_target(canvas, x, y, radius, phase, label, stats=""):
     h, w = canvas.shape[:2]
     canvas[:] = (8, 10, 14)
-    # subtle grid for spatial reference
     for gx in range(0, w, max(80, w // 16)):
         cv2.line(canvas, (gx, 0), (gx, h), (24, 30, 40), 1)
     for gy in range(0, h, max(80, h // 10)):
@@ -125,7 +122,6 @@ def main():
 
     try:
         for pid, (tx, ty) in enumerate(pts):
-            # Warmup/fixation phase
             start = time.time()
             while (time.time() - start) * 1000 < args.warmup_ms:
                 ok, frame = cap.read()

@@ -34,8 +34,6 @@ _spec = importlib.util.spec_from_file_location("eli_env_for_claims", REPO / "scr
 eli_env = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(eli_env)
 
-# Import names whose distribution is called something else (spelling alone, `_` for `-` or the case,
-# is not listed: names are compared in PEP 503 form).
 DISTRIBUTION = {
     "PIL": "pillow",
     "cv2": "opencv-python",
@@ -52,7 +50,6 @@ DISTRIBUTION = {
     "Xlib": "python-xlib",
 }
 
-# Imported, never declared anywhere, and why.
 NOT_DECLARED = {
     "PyQt5": "a GPL binding; ELI ships PySide6, and eli/gui/qt_compat.py uses PyQt only where the user has it",
     "PyQt6": "a GPL binding; ELI ships PySide6, and eli/gui/qt_compat.py uses PyQt only where the user has it",
@@ -67,14 +64,9 @@ NOT_DECLARED = {
                 "(eli/perception/qwen3_runtime.py, its own requirements in qwen3_runtime.txt), never in ELI's",
 }
 
-# Built for, or chosen by, the machine's GPU. The installers fetch each by a step of their own: the
-# engine is built for CUDA, Metal, ROCm, Vulkan or the CPU, and PyTorch comes from the index for the GPU
-# found; the rest run on PyTorch. Only these may wait in an optional extra.
 GPU_BOUND = frozenset({"llama-cpp-python", "torch", "torchaudio", "diffusers", "transformers", "peft",
                        "datasets", "bitsandbytes"})
 
-# What each requirements file is installed on (install.sh, install.ps1 and their fallbacks): the lock on
-# Linux and Windows, the ranges when the lock cannot be met there, requirements-macos.txt on a Mac.
 ROUTES = {
     "requirements.lock.txt": ("linux", "win32"),
     "requirements.txt": ("linux",),
@@ -264,7 +256,6 @@ def test_the_full_suite_installs_what_a_release_ships():
     assert any("$REQUIRED_EXTRAS" in line for line in installs) and any("$extra" in line for line in installs)
 
 
-# `.[x]`, `eli-v3[x]`, `<wheel>.whl[x]`, `$ROOT[x]`, `${DIR}[x]`: the project with an extra
 _ASKED = re.compile(r"(?:\.|eli-v3|\.whl|(?:ROOT|DIR)\}?)\[([a-z][a-z0-9_-]*(?:,[a-z0-9_-]+)*)\]")
 
 

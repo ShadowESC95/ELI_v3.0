@@ -17,10 +17,6 @@ CONTROL_ACTIONS = {
     "EXPLAIN_LAST_RESPONSE",
     "EXPLAIN_MEMORY_RUNTIME",
     "EXPLAIN_COGNITION_RUNTIME",
-    # EXPLAIN_ALL_REASONING_MODES: the executor reads reasoning_modes.py and returns the full
-    # multi-paragraph descriptions. It has to bypass the quick-mode 512-token GGUF cap, so it goes
-    # through the control evidence path (direct_evidence_actions in finalise_control_result returns
-    # the executor text unchanged).
     "EXPLAIN_ALL_REASONING_MODES",
     "RUNTIME_AUDIT",
     "IMPORT_AUDIT",
@@ -48,8 +44,6 @@ CONTROL_ACTIONS = {
     "IMAGE_STATUS",
     "FRONTIER_STATUS",
     "ELI_IDENTITY_AUDIT",
-    # Gaze engine control — start/stop/status/calibrate are executor-direct,
-    # no GGUF synthesis needed.
     "GAZE_ENABLE",
     "GAZE_DISABLE",
     "GAZE_STATUS",
@@ -75,10 +69,6 @@ _BAD_PHRASES = (
     "i don't have access to the actual codebase",
     "confidentiality reasons",
     "no need for you to worry",
-    # False self-denial: ELI disowning its own grounded memory when pushed back on. It reported
-    # real stored profile fields, the user said "wrong", and it retracted the lot ("likely a
-    # hallucination / I have no access to your data"). Both halves are false, the facts came from
-    # user.sqlite3. Denying a real capability is as damaging as inventing one.
     "i don't have access to your personal files",
     "i do not have access to your personal files",
     "i have no hidden access",
@@ -101,8 +91,6 @@ def is_control_action(action: Any) -> bool:
     return normalise_action(action) in CONTROL_ACTIONS
 
 
-# Diagnostics about ELI's own behaviour: told in ELI's own words from their evidence, never shown
-# as the raw packet or trace, unless that is what the person asked to see.
 EXPLAINED_IN_WORDS = {"META_DIAGNOSTIC", "ROUTING_FAULT_EXPLAIN"}
 _ASKS_FOR_RAW = re.compile(
     r"\b(?:show|give|paste|print|dump|send)\b[^.?!]{0,40}\b(?:trace|raw|json|packet|log|logs|plumbing|evidence|debug)\b"
@@ -159,7 +147,7 @@ def runtime_paths() -> Dict[str, Any]:
         _agent_db = _artifacts / "db" / "agent.sqlite3"
 
     snap = _read_json(_artifacts / "runtime_snapshot.json")
-    from eli.core.runtime_settings import _settings_file    # the settings file in force
+    from eli.core.runtime_settings import _settings_file
     _settings = _settings_file()
     cfg = _read_json(_settings)
 
@@ -311,9 +299,6 @@ def _trace_text(trace: Dict[str, Any]) -> str:
     grounding = trace.get("grounding_confidence")
     conf_str = "" if agg_val is None else f"{agg_val:.2f}"
 
-    # Lead with the message. "What was the last message you sent, explain it" got request ids, agent
-    # names and confidence scores and never the message, because only response_chars was recorded.
-    # It's recorded now, so quote it first and let the telemetry support it.
     head: list[str] = []
     _said = str(trace.get("response_text") or "").strip()
     if _said:
@@ -448,8 +433,6 @@ def _meta_diagnostic_report(engine: Any, action: str, user_input: Any, intent: D
 def build_control_evidence(engine: Any, action: Any, args: Dict[str, Any] | None, user_input: Any, intent: Dict[str, Any] | None = None, bus_result: Any = None, trace: Dict[str, Any] | None = None) -> Dict[str, Any]:
     act = normalise_action(action)
 
-    # Actions with dedicated evidence builders (trace + telemetry, memory audit)
-    # must not be short-circuited by the deterministic grounding gate.
     _EVIDENCE_BUILDER_ACTIONS = frozenset({"EXPLAIN_LAST_RESPONSE", "MEMORY_AUDIT"})
     if act not in _EVIDENCE_BUILDER_ACTIONS:
         try:
@@ -493,9 +476,6 @@ def build_control_evidence(engine: Any, action: Any, args: Dict[str, Any] | None
         text = _trace_text(prev)
         if header:
             text = f"{header}\n\n{text}"
-        # Attach real per-cycle telemetry (agent_dispatches timings + runtime_events) so "give me the
-        # raw metric breakdowns / agent logs for that cycle" is answered from logged data. Without it
-        # the evidence was just the trace summary, so ELI concluded it had "no logs" and made things up.
         telemetry = _runtime_telemetry_text()
         if telemetry:
             text = f"{text}\n\n{telemetry}"
@@ -746,7 +726,6 @@ _DYNAMIC_FALSE_CLAIMS = (
 )
 
 
-# === ELI_PHASE19_CONTROL_TRUTH_LOCK_V1 ===
 _ELI_PHASE19_LINE_CLAIM_RX = re.compile(
     r"\blines?\s+((?:\d+\s*(?:(?:,|/|-|and|or)\s*)?)+)",
     re.IGNORECASE,
@@ -778,12 +757,6 @@ def _eli_phase19_mutation_claim_supported(out: str, ev: str) -> bool:
     ev_low = re.sub(r"\s+", " ", str(ev or "").lower()).strip()
     return bool(phrase and phrase in ev_low)
 
-# === END ELI_PHASE19_CONTROL_TRUTH_LOCK_V1 ===
-
-# Evidence renders these under a machine-style key (n_gpu_layers, model_path, user_db) while
-# prose uses the human phrase ("gpu layers"), so a plain substring check rejected correct answers
-# on spelling. That's why these terms were blanket-exempted below, which also let the model state
-# them with no evidence. Checking every known spelling closes that hole without false positives.
 _CONCRETE_TERM_ALIASES: Dict[str, tuple] = {
     "context size": ("context size", "n_ctx", "context_size"),
     "gpu layers": ("gpu layers", "n_gpu_layers", "gpu_layers"),
@@ -852,8 +825,6 @@ def output_violates_evidence(text: Any, evidence_text: Any = "") -> bool:
             if str(match) not in ev:
                 return True
 
-    # If the answer mentions a concrete runtime parameter, the supporting value
-    # must already exist in the evidence packet. This blocks polished guesses.
     concrete_terms = [
         "n_ctx", "context size", "gpu layers", "batch size", "cpu threads",
         "temperature", "mmap", "mlock", "model path", "provider",
@@ -866,8 +837,6 @@ def output_violates_evidence(text: Any, evidence_text: Any = "") -> bool:
                 continue
             return True
 
-    # Exact line references and claims of code mutation are not allowed unless
-    # the deterministic evidence packet supports them.
     if not _eli_phase19_line_claims_supported(out, ev):
         return True
     if not _eli_phase19_mutation_claim_supported(out, ev):
@@ -951,7 +920,6 @@ def compact_evidence_answer(action: str, evidence_result: Dict[str, Any]) -> str
     if content:
         return content
 
-    # Plain words, never a JSON envelope: this string can be the reply the user reads.
     return NO_USABLE_EVIDENCE_TEXT
 
 def finalise_control_result(engine: Any, user_input: Any, action: str, evidence_result: Dict[str, Any], trace: Dict[str, Any] | None = None, bus_result: Any = None, synthesized_text: Any = None) -> Dict[str, Any]:
@@ -972,8 +940,6 @@ def finalise_control_result(engine: Any, user_input: Any, action: str, evidence_
         "EXPLAIN_LAST_RESPONSE",
         "EXPLAIN_MEMORY_RUNTIME",
         "EXPLAIN_COGNITION_RUNTIME",
-        # Returns full multi-paragraph mode descriptions from reasoning_modes.py —
-        # must not be truncated by quick-mode GGUF synthesis (512 tok cap).
         "EXPLAIN_ALL_REASONING_MODES",
         "RUNTIME_AUDIT",
         "IMPORT_AUDIT",
@@ -995,26 +961,16 @@ def finalise_control_result(engine: Any, user_input: Any, action: str, evidence_
         "EXPLAIN_FAILURE_LOG",
         "EXPLAIN_GGUF_DIAGNOSTICS",
         "EXPLAIN_LAST_FAILURE",
-        # Gaze engine — executor returns status text directly, no GGUF pass.
         "GAZE_ENABLE",
         "GAZE_DISABLE",
         "GAZE_STATUS",
         "GAZE_CALIBRATE",
     }
-    # Mode contract: quick passes synthesized_text="" so the compact deterministic evidence is the
-    # answer (evidence-final by design). Non-quick modes (CoT/ToT/Self-C/Constitutional) run a
-    # single-call control synthesis with the evidence as immutable ground truth, then the governor
-    # validates. Synthesis that passes is the answer, compact is the fallback if it failed or was
-    # empty.
     if act in direct_evidence_actions and not final_text:
         final_text = compact
-    # Any other action with nothing synthesized (quick mode passes "" by design) answers
-    # from its own evidence too. META_DIAGNOSTIC wasn't in the set above, so every
-    # quick-mode one showed the user a JSON envelope (live, 2026-10-03).
     if not final_text and compact and compact != NO_USABLE_EVIDENCE_TEXT:
         final_text = compact
 
-    # For control actions, do not let the output governor re-expand with generic chat.
     ok = bool(evidence_result.get("ok", False))
     if not final_text:
         ok = False
@@ -1024,9 +980,6 @@ def finalise_control_result(engine: Any, user_input: Any, action: str, evidence_
         source = str(evidence_result.get("evidence_source") or "executor")
         agents = ["introspection"] if "runtime" in source or "introspection" in source else [source]
 
-    # Confidence: only the bus-aggregated value, with no synthetic fallback. If the bus produced no
-    # measurement, label it 'unmeasured' rather than invent 0.96 from `ok` (that stub put a "very
-    # high (0.96)" label on turns with no real agent evidence).
     raw_conf = getattr(bus_result, "aggregated_confidence", None)
     if raw_conf is None:
         confidence = None
@@ -1061,9 +1014,6 @@ def finalise_control_result(engine: Any, user_input: Any, action: str, evidence_
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    # Keep the structured `report` and full `meta` inside the envelope for telemetry and learning,
-    # but make `content`/`response` always plain text so a caller that str()s the result still emits
-    # the user-facing answer and not the whole envelope.
     if not final_text:
         final_text = NO_USABLE_EVIDENCE_TEXT
 

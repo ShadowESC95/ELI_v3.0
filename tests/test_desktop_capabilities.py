@@ -54,7 +54,6 @@ def test_the_session_type_is_decided_one_way(monkeypatch):
         assert dc.display_server() == expected, env
         assert pb._clipboard_backend() == clip, env
 
-    # os_controller decides once, at import: a fresh process with only WAYLAND_DISPLAY set
     import os
     env = {k: v for k, v in os.environ.items() if k not in ("XDG_SESSION_TYPE", "DISPLAY")}
     env["WAYLAND_DISPLAY"] = "wayland-0"

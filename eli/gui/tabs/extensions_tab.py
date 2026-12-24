@@ -55,8 +55,6 @@ _OK = "#34f5c5"
 _WARN = "#ffd166"
 _BAD = "#ff5d73"
 _DIM = "#8aa4c8"
-# Short forms for the table; the full meaning (eli.plugins.integrity.TRUST_LABELS)
-# is the tooltip and heads the detail pane, so a badge never claims more than it says.
 _TRUST_SHORT = {
     "official": "Official ELI",
     "reviewed": "reviewed",
@@ -75,8 +73,6 @@ _MODEL_LABELS = {"perpetual": "one-time purchase", "subscription": "subscription
                  "paid": "paid"}
 _RISK = {"low": _OK, "medium": _WARN, "high": "#fb923c", "critical": _BAD}
 
-# Documentation that ships with ELI. Local files, opened in whatever the OS uses for
-# them — an offline install must not be told to go and read a website.
 _DOC_LINKS = [
     ("Extending ELI — writing a plugin", "blueprints/EXTENDING_ELI.md"),
     ("MCP — both directions", "blueprints/mcp.md"),
@@ -100,7 +96,6 @@ def _repo_doc(rel: str) -> Optional[Path]:
     return None
 
 
-# The config files this tab reads and writes, resolved through their owning modules (ELI_CONFIG_DIR, portable and frozen paths differ).
 def _mcp_config_path():
     from eli.plugins.mcp import config_path
     return config_path()
@@ -171,8 +166,6 @@ def _scanner_summary() -> str:
             has_rules = Path(yara_rules_path()).is_file()
         except Exception:
             has_rules = False
-        # A ruleset-less YARA is reported as absent rather than present: it runs and
-        # matches nothing, which is not the same as having looked.
         parts.append(f"<span style='color:{_OK}'>YARA</span>" if has_rules
                      else f"<span style='color:{_DIM}'>YARA (no ruleset)</span>")
     return " · ".join(parts)
@@ -198,7 +191,6 @@ class _Worker(QObject):
 class ExtensionsTab(QWidget):
     """Plugins, MCP servers and the marketplace, as one top-level tab."""
 
-    #: Page order, so `open_page("mcp")` survives someone inserting a tab.
     PAGES = ("overview", "browse", "installed", "permissions", "mcp",
              "sources", "settings")
 
@@ -215,7 +207,6 @@ class ExtensionsTab(QWidget):
         self._refresh_mcp()
         self._refresh_overview()
 
-    # ── shell ──
     def _build(self) -> None:
         v = QVBoxLayout(self)
         v.setContentsMargins(6, 6, 6, 6)
@@ -256,12 +247,9 @@ class ExtensionsTab(QWidget):
             log.debug("[EXT] no such page: %s", name)
 
     def _on_page_changed(self, index: int) -> None:
-        # The overview counts what the other pages change, so it is recomputed on
-        # arrival rather than left showing whatever was true when the tab was built.
         if index == self.PAGES.index("overview"):
             self._refresh_overview()
 
-    # ── overview ──
     def _page_overview(self) -> QWidget:
         """What this tab is, what is actually installed, and where to read more: the first page, for
         someone still working out what the tab's words mean and whether any of it is safe."""
@@ -272,7 +260,6 @@ class ExtensionsTab(QWidget):
         body = QWidget()
         v = QVBoxLayout(body)
 
-        # ── the three things, and where each one runs ──
         what = QGroupBox("What lives in this tab")
         wv = QVBoxLayout(what)
         for title, text, page, button in (
@@ -311,7 +298,6 @@ class ExtensionsTab(QWidget):
             wv.addLayout(box)
         v.addWidget(what)
 
-        # ── live state ──
         state = QGroupBox("On this machine")
         sv = QVBoxLayout(state)
         self._ov_status = QLabel("…")
@@ -326,7 +312,6 @@ class ExtensionsTab(QWidget):
         sv.addLayout(row)
         v.addWidget(state)
 
-        # ── containment, stated honestly ──
         contain = QGroupBox("What ELI can enforce here")
         cv = QVBoxLayout(contain)
         self._ov_sandbox = QLabel("…")
@@ -335,7 +320,6 @@ class ExtensionsTab(QWidget):
         cv.addWidget(self._ov_sandbox)
         v.addWidget(contain)
 
-        # ── documentation ──
         docs = QGroupBox("Documentation")
         dv = QVBoxLayout(docs)
         note = QLabel("Shipped with ELI — these open from disk, not the internet.")
@@ -362,7 +346,6 @@ class ExtensionsTab(QWidget):
             dv.addWidget(miss)
         v.addWidget(docs)
 
-        # ── links out ──
         links = QGroupBox("Links")
         lv = QVBoxLayout(links)
         self._ov_home_btn = QPushButton("🌐 Marketplace website")
@@ -440,8 +423,6 @@ class ExtensionsTab(QWidget):
         lines.append(f"🔎 Malware scanners: {_scanner_summary()}")
         self._ov_status.setText("<br>".join(lines))
 
-        # Containment. Never optimistic — if this machine cannot contain a child
-        # process, the overview says so in the same place it says everything else.
         try:
             from eli.plugins import subprocess_sandbox
             caps = subprocess_sandbox.capabilities()
@@ -467,7 +448,6 @@ class ExtensionsTab(QWidget):
             self._ov_sandbox.setText(
                 f"<span style='color:{_WARN}'>Sandbox status unavailable: {exc}</span>")
 
-        # A link to a website nobody has configured is a dead end; say which it is.
         try:
             from eli.plugins.marketplace import marketplace_home
             home = marketplace_home()
@@ -477,7 +457,6 @@ class ExtensionsTab(QWidget):
             f"🌐 Marketplace website — {home}" if home
             else "🌐 Marketplace website — none set yet")
 
-    # ── opening things ──
     def _open_path(self, path) -> None:
         """Open a local file with whatever the OS uses for it."""
         try:
@@ -498,8 +477,6 @@ class ExtensionsTab(QWidget):
         is worse than saying plainly that the web server is off.
         """
         try:
-            # server_util, not api.server: this only needs the port number, and
-            # importing api.server would drag FastAPI in on an install that has none.
             from eli.runtime.server_util import effective_api_port
             port = int(effective_api_port())
         except Exception as exc:
@@ -522,7 +499,6 @@ class ExtensionsTab(QWidget):
             return
         self._open_url(f"http://127.0.0.1:{port}/mcp")
 
-    # ── browse ──
     def _page_browse(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -666,7 +642,6 @@ class ExtensionsTab(QWidget):
                     item.setToolTip("\n".join(perms))
                     item.setForeground(QColor(_RISK.get(risk, _DIM)))
                 if c == 6:
-                    # The trust level in its colour as well as its word, so "signed" and "unverified" stand apart in a long list.
                     item.setToolTip(str(m.get("trust_label") or ""))
                     item.setForeground(QColor(_TRUST_COLOUR.get(trust, _BAD)))
                 self._browse_table.setItem(r, c, item)
@@ -715,8 +690,6 @@ class ExtensionsTab(QWidget):
             ("Terms", "terms_url"), ("Licence text", "license_url"))]
         links = [(label, url) for label, url in links if url.startswith("https://")]
         if links:
-            # Shown in full rather than as link text: the pane does not open links,
-            # and a publisher's URL should be read before it is visited.
             lines.append("<p>" + "<br>".join(
                 f"<b>{label}:</b> {e(url)}" for label, url in links) + "</p>")
         fits = m.get("compatible") or {}
@@ -773,7 +746,6 @@ class ExtensionsTab(QWidget):
 
     def _after_quick(self, listing: Dict[str, Any], result: Dict[str, Any]) -> None:
         if result.get("review_needed"):
-            # Not a failure — just something the operator has to see.
             self._browse_status.setText(
                 "Needs your decision: " + "; ".join(result["reasons"]))
             dlg = InstallReviewDialog(listing, result["preview"], parent=self)
@@ -859,7 +831,6 @@ class ExtensionsTab(QWidget):
             QMessageBox.warning(self, "Marketplace",
                                 "\n\n".join(res.get("problems") or ["Install failed."]))
 
-    # ── installed ──
     def _page_installed(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -973,7 +944,6 @@ class ExtensionsTab(QWidget):
         self._refresh_installed()
         self._refresh_permissions()
 
-    # ── permissions ──
     def _page_permissions(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -1048,7 +1018,6 @@ class ExtensionsTab(QWidget):
         lay.addWidget(te)
         dlg.exec()
 
-    # ── MCP servers ──
     def _page_mcp(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -1136,7 +1105,6 @@ class ExtensionsTab(QWidget):
         """Add a server: collect it, verify it (off the GUI thread: a cold `npx` fetch can take a
         minute), then write it."""
         if self._thread is not None:
-            # Checked before the dialog, so nobody fills in a form only to find the worker busy.
             self._note_busy()
             return
         dlg = AddMcpServerDialog(parent=self)
@@ -1227,7 +1195,6 @@ class ExtensionsTab(QWidget):
         if servers:
             self._mcp_status.setText(f"Config: {config_path()}")
         else:
-            # An empty grid says what is missing and which button fixes it.
             self._mcp_status.setText(
                 f"<span style='color:{_DIM}'>No MCP servers configured. "
                 f"<b>➕ Add server…</b> takes a config pasted from a server's README, or "
@@ -1282,7 +1249,6 @@ class ExtensionsTab(QWidget):
         self._mcp_status.setTextFormat(Qt.TextFormat.RichText)
         self._refresh_mcp()
 
-    # ── registries ──
     def _page_registries(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -1344,7 +1310,6 @@ class ExtensionsTab(QWidget):
         from eli.plugins.marketplace import marketplace_home
         url = marketplace_home()
         if not url:
-            # Reached from Overview as well as Sources, so it names where to set it.
             QMessageBox.information(
                 self, "Marketplace",
                 "No marketplace website is set.\n\nELI ships without one on purpose — "
@@ -1396,7 +1361,6 @@ class ExtensionsTab(QWidget):
         self._refresh_registries()
 
 
-    # ── settings ──
     def _page_settings(self) -> QWidget:
         """The knobs that change how everything else on this tab behaves; there is deliberately no
         switch to skip the install scan."""
@@ -1407,7 +1371,6 @@ class ExtensionsTab(QWidget):
         body = QWidget()
         v = QVBoxLayout(body)
 
-        # ── MCP behaviour ──
         mcp_box = QGroupBox("MCP")
         form = QFormLayout(mcp_box)
 
@@ -1458,7 +1421,6 @@ class ExtensionsTab(QWidget):
         form.addRow(row)
         v.addWidget(mcp_box)
 
-        # ── where everything lives ──
         files = QGroupBox("Files on this machine")
         fv = QVBoxLayout(files)
         note = QLabel(
@@ -1471,7 +1433,6 @@ class ExtensionsTab(QWidget):
             fv.addLayout(self._path_row(label, getter))
         v.addWidget(files)
 
-        # ── containment, again, where someone changing settings will read it ──
         sandbox = QGroupBox("Sandbox")
         sv = QVBoxLayout(sandbox)
         self._set_sandbox = QLabel("…")
@@ -1480,7 +1441,6 @@ class ExtensionsTab(QWidget):
         sv.addWidget(self._set_sandbox)
         v.addWidget(sandbox)
 
-        # ── taking it all back ──
         danger = QGroupBox("Reset")
         dv = QVBoxLayout(danger)
         for label, tip, slot in (
@@ -1548,7 +1508,6 @@ class ExtensionsTab(QWidget):
         for category, box in self._grant_boxes.items():
             box.setChecked(category in (saved.get("categories") or []))
         self._grant_names.setText(", ".join(saved.get("actions") or []))
-        # ELI_MCP_ALLOW_CONTROL=0 takes every grant away wherever it is set: no box may look in charge then.
         env = os.environ.get("ELI_MCP_ALLOW_CONTROL")
         off = env is not None and env.strip().lower() in {"0", "false", "no", "off"}
         for box in self._grant_boxes.values():
@@ -1597,7 +1556,6 @@ class ExtensionsTab(QWidget):
         except Exception as exc:
             QMessageBox.warning(self, "Extensions", f"Could not save settings:\n{exc}")
             return
-        # No restart: the timeout is read per server start, the grants per request.
         self._settings_status.setText("Saved. Takes effect on the next server start.")
 
     def _clear_session_grants(self) -> None:
@@ -1831,7 +1789,6 @@ class AddMcpServerDialog(QDialog):
 
         tabs = QTabWidget()
 
-        # ── paste ──
         paste = QWidget()
         pv = QVBoxLayout(paste)
         hint = QLabel(
@@ -1856,7 +1813,6 @@ class AddMcpServerDialog(QDialog):
         pv.addWidget(self._paste_status)
         tabs.addTab(paste, "📋 Paste a config")
 
-        # ── form ──
         form_w = QWidget()
         fv = QVBoxLayout(form_w)
         form = QFormLayout()
@@ -1908,7 +1864,6 @@ class AddMcpServerDialog(QDialog):
         buttons.rejected.connect(self.reject)
         v.addWidget(buttons)
 
-    # ── paste parsing ──
     def _parse_paste(self) -> None:
         """Report what was pasted as it is typed, including why it will not do."""
         text = self._paste.toPlainText().strip()
@@ -1937,7 +1892,6 @@ class AddMcpServerDialog(QDialog):
             f"<span style='color:{_OK}'>Found {len(servers)} server(s): "
             f"{', '.join(servers)}</span>")
 
-    # ── result ──
     def entry(self) -> Optional[Dict[str, Any]]:
         return self._entry
 

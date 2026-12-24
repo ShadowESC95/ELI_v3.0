@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional, Set
 
-# Sentence-level patterns: assistant attributing facts to the user.
 _USER_ATTRIBUTION_RXES: List[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\byou(?:'ve| have) been through\b", re.I), "life_event"),
     (re.compile(r"\byou(?:'ve| have)? (?:had|have had) (?:a |an )?", re.I), "life_event"),
@@ -56,7 +55,6 @@ _CURRENT_ACTIVITY_RE = re.compile(
     re.I,
 )
 
-# User stating when something happened this turn ("the match was today").
 _TEMPORAL_ANCHOR_RE = re.compile(
     r"\b(.{2,80}?)\s+was\s+"
     r"(today|yesterday|this morning|this evening|just now|earlier today)\b",
@@ -65,7 +63,6 @@ _TEMPORAL_ANCHOR_RE = re.compile(
 
 _STALE_RECENCY_RE = re.compile(r"\blast week\b", re.I)
 
-# Assistant inventing a different show/movie/game than the user just named.
 _ENTERTAINMENT_MENTION_RE = re.compile(
     r"\b(?:watching|watch(?:ed|ing)?|listening to|reading|playing|"
     r"catching up on)\s+(?:the\s+)?([a-z0-9][a-z0-9\s'\-:]{2,60})",
@@ -86,7 +83,6 @@ def _sentence_supported(sentence: str, evidence: str) -> bool:
     if not tokens:
         return True
     hits = sum(1 for t in tokens if t in ev)
-    # Require meaningful overlap — vague life-event claims need >=2 token hits.
     needed = 2 if len(tokens) >= 2 else 1
     return hits >= needed
 
@@ -205,7 +201,6 @@ def validate_user_claims_against_evidence(
                     sanitized = sanitized.replace(m.group(0), "").strip()
                     unverified += 1
 
-    # User corrected recency ("was today") — drop assistant "last week" claims.
     if _TEMPORAL_ANCHOR_RE.search(str(user_input or "")):
         for sentence in _split_sentences(out):
             if _STALE_RECENCY_RE.search(sentence):
@@ -242,7 +237,6 @@ def validate_user_claims_against_evidence(
     if unsafe and not sanitized.strip():
         sanitized = _RETRACTION
     elif unsafe and unverified == total:
-        # Every attribution sentence was unsupported — full retraction is clearer.
         sanitized = _RETRACTION
 
     return {

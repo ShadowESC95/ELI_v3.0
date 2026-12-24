@@ -38,16 +38,12 @@ def _run_returns(monkeypatch, returncode, stdout):
                         lambda *a, **k: types.SimpleNamespace(returncode=returncode, stdout=stdout, stderr=""))
 
 
-# ── no GPU ───────────────────────────────────────────────────────────────────
-
 def test_a_cpu_only_machine_reports_no_gpu(machine):
     machine(_hw())
     out = hp.get_live_gpu_telemetry()
     assert out["ok"] is False and out["total_mb"] is None and out["devices"] == []
     assert hp.describe_gpus(out) == "unavailable"
 
-
-# ── NVIDIA ───────────────────────────────────────────────────────────────────
 
 def test_every_nvidia_card_is_read_and_summed(machine, monkeypatch):
     machine(_hw(has_gpu=True, gpu_name="NVIDIA GeForce RTX 2060 SUPER ×2", gpu_vendor="nvidia",
@@ -59,7 +55,7 @@ def test_every_nvidia_card_is_read_and_summed(machine, monkeypatch):
     out = hp.get_live_gpu_telemetry()
     assert out["name"] == "NVIDIA GeForce RTX 2060 SUPER ×2"
     assert (out["total_mb"], out["used_mb"], out["free_mb"]) == (16384, 1700, 14684)
-    assert (out["util_pct"], out["temp_c"]) == (61, 58)          # the busiest card
+    assert (out["util_pct"], out["temp_c"]) == (61, 58)
     assert out["power_w"] == pytest.approx(107.5) and out["power_limit_w"] == pytest.approx(350.0)
     assert out["driver"] == "595.99.02" and out["live_probe_failed"] is False
     assert [d["free_mb"] for d in out["devices"]] == [6892, 7792]
@@ -86,17 +82,15 @@ def test_a_broken_nvidia_driver_falls_back_to_the_estimate_and_says_so(machine, 
     assert hp.gpu_label(out) == "NVIDIA GeForce RTX 2060 SUPER (estimated)"
 
 
-# ── AMD on Linux: the amdgpu driver's counters, then rocm-smi ────────────────
-
 def _symlink(link, target):
     try:
         os.symlink(target, link)
-    except (OSError, NotImplementedError) as exc:     # Windows without symlink rights
+    except (OSError, NotImplementedError) as exc:
         pytest.skip(f"symlinks unavailable: {exc}")
 
 
 def _pci(tmp_path, addr, vendor, **files):
-    dev = tmp_path / "pci" / (addr.replace(":", "_") if os.name == "nt" else addr)   # Windows names have no ':'
+    dev = tmp_path / "pci" / (addr.replace(":", "_") if os.name == "nt" else addr)
     dev.mkdir(parents=True)
     if vendor:
         (dev / "vendor").write_text(vendor)
@@ -128,7 +122,7 @@ def test_the_linux_device_scan_finds_every_gpu_once(tmp_path, monkeypatch):
     (adreno / "of_node").mkdir()
     (adreno / "of_node" / "compatible").write_bytes(b"qcom,adreno-43050c01\0qcom,adreno\0")
     _drm(tmp_path, monkeypatch, {"card0": amd, "card1": intel, "card2": adreno, "card3": amd})
-    (tmp_path / "drm" / "card0-DP-1").mkdir()                       # a connector, not a device
+    (tmp_path / "drm" / "card0-DP-1").mkdir()
     found = hp._linux_drm_gpus()
     assert [v for v, _ in found] == ["amd", "intel", "qualcomm"]
     monkeypatch.setattr(hp, "_lspci_name_for_pci_addr", lambda addr: "")
@@ -148,12 +142,12 @@ def test_amd_cards_are_read_from_the_kernel_driver_without_rocm(tmp_path, monkey
     _drm(tmp_path, monkeypatch, {"card0": card, "card1": apu})
     cards = hp._amd_cards()
     assert [c["integrated"] for c in cards] == [False, True]
-    assert cards[1]["total_mb"] is None                     # an APU's memory is system memory
+    assert cards[1]["total_mb"] is None
     out = hp.get_live_gpu_telemetry()
     assert (out["total_mb"], out["used_mb"], out["free_mb"]) == (16384, 1024, 15360)
     assert (out["util_pct"], out["temp_c"]) == (37, 54)
     assert out["power_w"] == pytest.approx(41.0) and out["power_limit_w"] == pytest.approx(203.0)
-    assert len(out["devices"]) == 1                          # the APU is not where a model loads
+    assert len(out["devices"]) == 1
 
 
 def test_rocm_smi_reads_every_card_when_the_driver_counters_are_absent(machine, monkeypatch):
@@ -165,7 +159,7 @@ def test_rocm_smi_reads_every_card_when_the_driver_counters_are_absent(machine, 
     _run_returns(monkeypatch, 0, json.dumps(data))
     out = hp.get_live_gpu_telemetry()
     assert (out["total_mb"], out["used_mb"], out["free_mb"]) == (49152, 6144, 43008)
-    assert out["util_pct"] is None and out["temp_c"] is None   # rocm-smi was not asked; nothing made up
+    assert out["util_pct"] is None and out["temp_c"] is None
     assert len(out["devices"]) == 2
 
 
@@ -175,8 +169,6 @@ def test_amd_without_any_live_source_still_reports_what_detection_found(machine)
     out = hp.get_live_gpu_telemetry()
     assert out["ok"] is True and out["name"] == "AMD Radeon RX 7900 XTX" and out["total_mb"] == 24576
 
-
-# ── Windows, any vendor: DXGI ────────────────────────────────────────────────
 
 def test_a_dedicated_card_is_used_before_the_integrated_one():
     hw = _hw(ram_gb=32.0, available_ram_gb=24.0)
@@ -221,8 +213,6 @@ def test_dxgi_lists_this_machines_adapters():
         assert a["free_mb"] is None or a["free_mb"] >= 0
 
 
-# ── macOS: the IOAccelerator registry ────────────────────────────────────────
-
 def test_macos_reads_apple_silicon_and_amd_cards(monkeypatch):
     monkeypatch.setattr(hp.sys, "platform", "darwin")
     monkeypatch.setattr(hp.shutil, "which", lambda name: "/usr/sbin/ioreg" if name == "ioreg" else None)
@@ -263,8 +253,6 @@ def test_what_a_vendor_tool_leaves_out_comes_from_llama_cpp(machine, monkeypatch
     assert (out["total_mb"], out["free_mb"], out["used_mb"], out["util_pct"]) == (21845, 19797, 2048, 12)
 
 
-# ── every status surface reads the same telemetry ────────────────────────────
-
 _AMD = {"ok": True, "name": "AMD Radeon RX 7900 XTX", "vendor": "amd", "estimated": False,
         "live_probe_failed": False, "total_mb": 24576, "free_mb": 22000, "used_mb": 2576,
         "util_pct": None, "temp_c": None, "driver": None, "devices": [{"index": 0}]}
@@ -279,8 +267,6 @@ def test_every_status_surface_shows_a_non_nvidia_gpu(monkeypatch):
     assert runtime_status._gpu_probe()["total_mib"] == 24576
     assert self_status._gpu()["vram_used_mb"] == 2576
     assert "AMD Radeon RX 7900 XTX" in hp.describe_gpus(dict(_AMD))
-    # grounded evidence and replies print the same line: each had its own nvidia-smi call that
-    # said "unavailable" on every other vendor and on an NVIDIA driver mismatch
     from eli.runtime import deterministic_grounding_gate
     assert deterministic_grounding_gate._describe_gpus is hp.describe_gpus
 

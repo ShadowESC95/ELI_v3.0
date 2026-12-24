@@ -12,7 +12,7 @@ log = get_logger(__name__)
 
 def expand_query_hyde(
     query: str,
-    inference_fn,  # callable(prompt) -> str
+    inference_fn,
     n_hypothetical: int = 1,
 ) -> List[str]:
     """
@@ -24,7 +24,7 @@ def expand_query_hyde(
         f"Write a short, factual answer (2-3 sentences) to this question "
         f"as if you already know the answer from memory:\n\n{query}\n\nAnswer:"
     )
-    hypotheticals = [query]  # always include original
+    hypotheticals = [query]
     for _ in range(n_hypothetical):
         try:
             hyp = inference_fn(prompt)

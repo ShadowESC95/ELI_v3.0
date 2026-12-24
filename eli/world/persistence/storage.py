@@ -28,7 +28,6 @@ def _world_dir() -> Path:
         from eli.core.paths import get_paths as _gp
         return Path(_gp().artifacts_dir) / "world"
     except Exception:
-        # Fallback: resolve relative to this file → project root / artifacts / world
         return Path(__file__).resolve().parents[4] / "artifacts" / "world"
 
 
@@ -43,12 +42,10 @@ def state_file() -> Path:
 
 
 _CORRUPT_BACKUP_KEEP = 5
-# Serialises the read-modify-write swap; the GUI, the daemon and the panel timer all write this file.
 _SAVE_LOCK = threading.RLock()
 
-# These logs grow on every autonomy tick and only their tail is read, so they are trimmed.
 _JSONL_MAX_LINES = int(os.environ.get("ELI_WORLD_LOG_MAX_LINES", "20000"))
-_JSONL_CHECK_EVERY = 250          # stat() cost, not a rewrite, on most appends
+_JSONL_CHECK_EVERY = 250
 _jsonl_since_check: Dict[str, int] = {}
 
 
@@ -79,7 +76,7 @@ def _trim_jsonl(path: Path, max_lines: int = 0) -> None:
         tmp = path.with_suffix(path.suffix + ".trim")
         with tmp.open("w", encoding="utf-8") as f:
             f.writelines(keep_lines)
-        os.replace(tmp, path)      # atomic; a crash mid-trim leaves the original
+        os.replace(tmp, path)
         log.debug("world log %s trimmed %d → %d lines", path.name, len(lines), len(keep_lines))
     except Exception:
         log.debug("world log trim failed for %s", path, exc_info=True)
@@ -115,7 +112,6 @@ def _fit(cls, data: Any):
     try:
         return cls(**{k: v for k, v in data.items() if k in known})
     except TypeError:
-        # A required field is missing: better to lose one record than the whole world.
         log.debug("world state: could not rebuild %s from %s", cls.__name__, sorted(data), exc_info=True)
         return None
 
@@ -170,20 +166,17 @@ class EliWorldStorage:
         try:
             raw = self.state_path.read_text(encoding="utf-8")
         except OSError as exc:
-            # A transient read failure (EIO/EBUSY) is not corruption.
             log.warning("world state unreadable; keeping the file", exc_info=True)
             return self._stand_in(f"it could not be read ({type(exc).__name__}: {exc})")
         try:
             data = json.loads(raw)
         except ValueError:
-            # Genuinely unparseable. This is the only case that earns a backup.
             log.warning("world state is not valid JSON; filing it as corrupt")
             data = None
         if data is not None:
             try:
                 return _state_from_dict(data)
             except Exception as exc:
-                # The JSON parsed, so the data on disk is intact: keep the file and start fresh in memory.
                 log.warning("world state parsed but could not be rebuilt; leaving "
                             "the file in place", exc_info=True)
                 return self._stand_in(f"this build could not rebuild it ({type(exc).__name__}: {exc})")

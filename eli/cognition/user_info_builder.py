@@ -23,7 +23,6 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 def _root() -> Path:
-    # parents[2] resolves to the project root for files at eli/<pkg>/<file>.py
     return Path(__file__).resolve().parents[2]
 
 def _artifacts() -> Path:
@@ -61,7 +60,6 @@ def _paths() -> Dict[str, Path]:
     }
 
 def _atomic_write_json(path: Path, obj: Dict[str, Any]) -> None:
-    # what ELI holds about its owner: written whole or not at all, readable by the owner only
     secure_write_text(path, json.dumps(obj, indent=2, ensure_ascii=False) + "\n")
 
 def _load_json(path: Path, default: Any) -> Any:
@@ -285,7 +283,6 @@ def _gather_user_patterns(conn: sqlite3.Connection, user_id: str | None = None) 
     type_expr = _sql_coalesce_expr(cols, ["pattern_type", "kind", "tags"], "''")
     time_expr = _sql_time_expr(cols)
 
-    # user_patterns may have no user_id column: scope by user_id only when it exists.
     if "user_id" in cols:
         where = "WHERE COALESCE(user_id,'') = ? AND COALESCE(%s, '') != ''" % text_expr
         params = (str(user_id or ""),)
@@ -332,7 +329,6 @@ def _gather_stable_memories(conn: sqlite3.Connection, user_id: str | None = None
 
     cols = _columns(conn, "memories")
 
-    # Multi-user rule: identity/profile extraction only uses scoped rows.
     if "user_id" not in cols:
         return out
 
@@ -433,7 +429,6 @@ def _categorise_semantic(semantic: List[Dict[str, Any]]) -> Dict[str, List[str]]
     }
     from eli.cognition.evidence_format import as_of
     for item in semantic:
-        # a fact's own "currently", "two weeks ago" are as of when it was recorded
         fact = as_of(item["fact"], item.get("created_at"))
         raw_tags = str(item.get("tags") or "")
         if _is_profile_noise(fact, raw_tags):

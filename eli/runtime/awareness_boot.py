@@ -84,7 +84,6 @@ class AwarenessState:
             from eli.runtime.evidence_ledger import unreliable_actions
             bad = unreliable_actions()
             if bad:
-                # p is a smoothed success estimate, not a count.
                 return "  Unreliable lately (measured): " + ", ".join(
                     f"{b['action']} (est. {b['p']:.0%} chance of success, from {b['n']} recent runs)"
                     for b in bad)
@@ -104,7 +103,6 @@ class AwarenessState:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         bits.append("4 local SQLite stores")
-        # What ELI can actually quote from, as a count.
         try:
             from eli.memory.document_index import get_document_index
             _docs = get_document_index()
@@ -128,10 +126,8 @@ class AwarenessState:
         head = "[Live self-model: " + ", ".join(bits) + "]" if bits else "[Live self-model: ready]"
         head += (" You have no record of what specific fixes were made to you unless they are listed under recent code changes"
                  " or in evidence: do not say fixes were applied, or what they were, on the strength of being told so.")
-        # Told "log everything", a model promised to switch on logging that was never off.
         head += (" Logging is always on and is not something a reply can change: every action you run is written to"
                  " the evidence ledger and every turn to the audit chain, both signed. Asked to log more, say that.")
-        # The avatar's room is not said here: it reaches the model only when the person asks about ELI's world.
         try:
             from eli.world.local_world_bridge import get_world_state
             from eli.world.core.schemas import AwarenessState
@@ -193,8 +189,6 @@ class AwarenessState:
         return "\n".join(lines)
 
 
-# Singleton
-
 _awareness: Optional[AwarenessState] = None
 
 
@@ -237,7 +231,6 @@ def boot_awareness(
 
     state = AwarenessState()
 
-    # 1. Capability sync
     try:
         from eli.runtime.capability_sync import CapabilitySync
         cap_sync = CapabilitySync(repo_root)
@@ -250,7 +243,6 @@ def boot_awareness(
     except Exception as exc:
         log.warning("awareness: capability sync failed: %s", exc)
 
-    # 2. Code change detection
     try:
         from eli.runtime.code_monitor import CodeMonitor
         code_mon = CodeMonitor(repo_root)
@@ -262,7 +254,6 @@ def boot_awareness(
     except Exception as exc:
         log.warning("awareness: code monitor failed: %s", exc)
 
-    # 3. Persona hygiene (dedup/prune)
     try:
         from eli.cognition.persona_hygiene import clean_auto_persona
         result = clean_auto_persona()
@@ -270,7 +261,6 @@ def boot_awareness(
     except Exception as exc:
         log.warning("awareness: persona hygiene failed: %s", exc)
 
-    # 4. Persona auto-update (rebuild overlay from current memory state)
     try:
         from eli.runtime.profile_extractor import backfill_user_patterns
         backfill_user_patterns(limit=2500)
@@ -283,7 +273,6 @@ def boot_awareness(
     except Exception as exc:
         log.warning("awareness: persona update failed: %s", exc)
 
-    # 5. Platform / media / hardware capability probe
     try:
         from eli.integrations.media.capabilities import (
             detect_hardware_capabilities,
@@ -306,7 +295,6 @@ def boot_awareness(
 
     state.boot_time = time.time() - t0
 
-    # 4. Store in memory
     if memory is None:
         try:
             from eli.memory import get_memory

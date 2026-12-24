@@ -199,7 +199,6 @@ def resolve_base_model_path(
             checked.append(inspect_base_candidate(candidate, source="default_candidate"))
 
     if allow_default_candidates and not any(i.get("ok") for i in checked):
-        # No Phi-3 in the known spots: look for any trainable base the operator has downloaded.
         checked.extend(discover_base_models())
 
     for item in checked:

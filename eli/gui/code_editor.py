@@ -77,7 +77,6 @@ class PythonHighlighter(QSyntaxHighlighter):
             for m in pattern.finditer(text):
                 self.setFormat(m.start(), m.end() - m.start(), fmt)
 
-        # Triple-quoted strings across blocks. State: 0/-1 none, 1 in ''', 2 in """.
         self.setCurrentBlockState(0)
         pos = 0
         state = self.previousBlockState()
@@ -139,14 +138,12 @@ class PyCodeEditor(QPlainTextEdit):
         if highlight:
             self._highlighter = PythonHighlighter(self.document())
 
-    # Qsci-style aliases so QSCI-written call sites keep working.
     def text(self) -> str:
         return self.toPlainText()
 
     def setText(self, text: str) -> None:
         self.setPlainText(text)
 
-    # ── line-number margin ──
     def _line_number_width(self) -> int:
         digits = max(3, len(str(max(1, self.blockCount()))))
         return 12 + self.fontMetrics().horizontalAdvance("9") * digits
@@ -187,7 +184,6 @@ class PyCodeEditor(QPlainTextEdit):
             block_no += 1
         painter.end()
 
-    # ── current-line highlight ──
     def _highlight_current_line(self) -> None:
         if self.isReadOnly():
             self.setExtraSelections([])
@@ -199,7 +195,6 @@ class PyCodeEditor(QPlainTextEdit):
         sel.cursor.clearSelection()
         self.setExtraSelections([sel])
 
-    # ── auto-indent + spaces-for-tab ──
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Tab and not event.modifiers():
             self.insertPlainText("    ")

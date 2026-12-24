@@ -29,12 +29,11 @@ from eli.kernel.engine import (
 )
 
 
-# The previous session's opener, verbatim from the transcript.
 PRIOR_GREETING = "Evening. You're still alive, I see. How's the fallout?"
 
 
 @pytest.mark.parametrize("asked", [
-    "Good aftrnoon, Eli",      # the actual message that exposed this
+    "Good aftrnoon, Eli",
     "good evening bud",
     "afternoon pal, ho is the head?",
     "morning",
@@ -53,10 +52,10 @@ def test_greetings_are_recognised_including_typos(asked):
 
 @pytest.mark.parametrize("asked", [
     "what have you been doing?",
-    "his name is Sam",                      # 'his' scores 0.8 against 'hi'
+    "his name is Sam",
     "how do I fix the parser",
     "how is the head",
-    "night mode is broken please fix",      # a time word opening a real request
+    "night mode is broken please fix",
     "morning, why did the build fail",
     "evening run the tests",
     "so what happened to the vector index",

@@ -21,7 +21,6 @@ from eli.integrations.media.spotify_intent import playlist_name
 from eli.integrations.media.youtube_playback import yt_is_client_bound_failure
 
 
-# ── YouTube: recover from a client-bound refusal, change nothing else ──────
 def test_the_default_client_is_still_in_the_ladder(monkeypatch):
     """The ladder ends on whatever yt-dlp picks by itself, so playback that worked before still works."""
     from eli.integrations.media import yt_player_clients
@@ -57,7 +56,6 @@ def test_permanent_failures_are_not_retried(tail):
     assert yt_is_client_bound_failure(tail) is False
 
 
-# ── Spotify: a playlist is a different context from a song ─────────────────
 @pytest.mark.parametrize("query,expected", [
     ("my workout playlist", "workout"),
     ("the chill playlist", "chill"),
@@ -71,7 +69,7 @@ def test_playlist_requests_are_recognised(query, expected):
 @pytest.mark.parametrize("query", [
     "the first light by quiet machine",
     "drift along by the tide",
-    "my playlist",          # names nothing
+    "my playlist",
     "",
 ])
 def test_song_requests_are_not_mistaken_for_playlists(query):

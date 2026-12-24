@@ -20,7 +20,7 @@ def test_release_workflow_publishes_wheel_and_deb():
     publish = RELEASE_YML.split("release:", 1)[1]
     assert "dist/*.whl" in publish
     assert "dist/*.deb" in publish
-    assert "dist/WHEELHOUSE*.txt" in publish        # WHEELHOUSE.txt and WHEELHOUSE-arm64.txt
+    assert "dist/WHEELHOUSE*.txt" in publish
     assert "dist/RELEASE_NOTES.md" in publish
     assert "windows-portable-full" in publish
 
@@ -49,5 +49,5 @@ def test_every_file_the_checksums_list_is_one_the_release_uploads():
         summed += patterns.split()
     assert "WHEELHOUSE*.txt" in summed and "*.dmg" in summed, summed
     for pattern in summed:
-        name = pattern.replace("*", "-arm64")          # a name this pattern picks up
+        name = pattern.replace("*", "-arm64")
         assert any(fnmatch.fnmatchcase(name, up) for up in uploaded), f"{name} is in the checksums, not the release"

@@ -19,7 +19,6 @@ def play_sound(*a, **k):
 
 def _h_set_alarm(a, args):
     if a == "SET_ALARM" and str(args.get("text") or "").strip():
-        # "remind me at 4pm to prepare for the presentation": a labelled reminder that survives a restart
         try:
             from eli.execution.effectors.datetime_calendar import agenda_turn_context
             from eli.runtime import agenda as _agenda
@@ -36,7 +35,6 @@ def _h_set_alarm(a, args):
 
         if duration:
             secs = int(duration)
-            # Background thread timer with notify-send
             def _timer_fire():
                 time.sleep(secs)
                 try:
@@ -53,7 +51,6 @@ def _h_set_alarm(a, args):
             return {"ok": True, "action": a, "content": msg, "response": msg}
 
         elif alarm_time:
-            # Parse a spoken time ("7am", "19:00", "noon", "tomorrow at 7am", bare "7") into seconds until it.
             from datetime import datetime as _dt, timedelta as _td
             import re as _re_alarm
             now = _dt.now()
@@ -82,10 +79,9 @@ def _h_set_alarm(a, args):
                     raise ValueError(f"time out of range: {target_h:02d}:{target_m:02d}")
                 target = now.replace(hour=target_h, minute=target_m, second=0, microsecond=0)
                 if _force_tomorrow or target <= now:
-                    target = target + _td(days=1)   # timedelta (safe across month/year ends)
+                    target = target + _td(days=1)
                 alarm_time = f"{target_h:02d}:{target_m:02d}"
                 secs = int((target - now).total_seconds())
-                # Kept in the agenda, not a sleeping thread, so an alarm survives a restart.
                 from eli.execution.effectors.datetime_calendar import agenda_turn_context
                 from eli.runtime import agenda as _agenda
                 _agenda.add_reminder(args.get("label") or f"Alarm ({alarm_time})", target.timestamp(),

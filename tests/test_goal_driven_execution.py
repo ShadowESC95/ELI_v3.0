@@ -25,10 +25,6 @@ class _Goal:
     tags: List[str] = field(default_factory=list)
 
 
-# --------------------------------------------------------------------------
-# Classification — the safety-critical part
-# --------------------------------------------------------------------------
-
 def test_unknown_actions_land_in_a_manual_tier():
     """An action nobody classified must never be auto-approved for being unrecognised."""
     from eli.runtime.approval_engine import AUTO_APPROVE
@@ -86,7 +82,7 @@ def test_every_supported_action_gets_a_valid_class():
         assert klass in ACTION_CLASSES, f"{action} -> unknown class {klass}"
         if changes_something(action):
             assert klass not in AUTO_APPROVE - {"memory-write", "local-file-write"}, f"{action} auto-approves ({klass})"
-    for action in ("MEMORY_FORGET", "SET_USER_NAME"):           # only from the owner's own words
+    for action in ("MEMORY_FORGET", "SET_USER_NAME"):
         assert ge.classify_action(action) not in AUTO_APPROVE, action
 
 
@@ -108,10 +104,6 @@ def test_the_web_follows_the_net_toggle(monkeypatch):
     monkeypatch.setattr("eli.core.config.network_allowed", lambda *a, **k: False)
     assert ge._approve("WEB_SEARCH", "g1")["state"] == "pending_confirmation"
 
-
-# --------------------------------------------------------------------------
-# Planning
-# --------------------------------------------------------------------------
 
 def test_a_goal_with_no_objective_is_not_actioned():
     out = ge.plan_goal(_Goal(objective="", title=""))
@@ -177,10 +169,6 @@ def test_a_goal_the_model_could_not_be_asked_about_now_is_deferred_not_unplannab
     assert out["ok"] is False and out["deferred"] and "a turn is using the model" in out["reason"]
     assert ge.execute_goal(_Goal(objective="tell me the date"))["outcome"] == "deferred"
 
-
-# --------------------------------------------------------------------------
-# Execution gating
-# --------------------------------------------------------------------------
 
 def _plan(monkeypatch, action, confidence=0.95):
     monkeypatch.setattr("eli.cognition.llm_intent.next_step",
@@ -280,10 +268,6 @@ def test_an_unavailable_approval_engine_refuses(monkeypatch):
     assert trace["executed"] is False and ran == []
 
 
-# --------------------------------------------------------------------------
-# The mode itself
-# --------------------------------------------------------------------------
-
 def _scheduler(monkeypatch, tmp_path, mode):
     from eli.planning import autonomy_scheduler as sched, goal_store
     monkeypatch.setenv("ELI_PROPOSAL_QUEUE_PATH", str(tmp_path / "queue.jsonl"))
@@ -360,7 +344,6 @@ def test_the_daemons_ticks_pass_on_what_ran_and_name_what_failed(monkeypatch):
     for out, kind in ((ac.safe_goal_tick(), "safe_goal_tick"), (ac.safe_scheduler_tick(), "safe_scheduler_tick")):
         assert out == {"ok": False, "kind": kind, "error": "the goal store is locked"}
 
-    # one step of the maintenance tick failing is named, and the others still run
     monkeypatch.setattr(code_monitor.CodeMonitor, "check", _fails)
     monkeypatch.setattr(self_model_refresh, "refresh_all_overlays_nonfatal", lambda reason="": {"ok": True})
     monkeypatch.setattr(proposal_queue, "summarize_by_state", lambda: {"pending": 1})

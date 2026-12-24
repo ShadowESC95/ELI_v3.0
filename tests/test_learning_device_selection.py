@@ -31,7 +31,7 @@ def test_amd_is_reported_as_amd_not_cuda():
     with patch.dict("sys.modules", {"torch": _torch(hip="6.2", name="AMD Radeon RX 7900 XTX")}):
         acc = lt._accelerator()
     assert acc["vendor"] == "amd"
-    assert acc["kind"] == "cuda"          # torch routes ROCm through the cuda API
+    assert acc["kind"] == "cuda"
     assert acc["trainable"] is True
     assert "ROCm" in acc["note"]
 
@@ -62,7 +62,7 @@ def test_small_model_fits_a_small_card(tmp_path):
     """The old flat 10 GiB floor refused a 1B on a 6 GB card that fits easily."""
     tiny = tmp_path / "tiny"
     tiny.mkdir()
-    sparse_file(tiny / "model.safetensors", 1024 ** 3)  # ~1 GB
+    sparse_file(tiny / "model.safetensors", 1024 ** 3)
     with patch.dict("sys.modules", {"torch": _torch(free=6 * 1024 ** 3, total=8 * 1024 ** 3)}):
         d = lt._pick_device("auto", base_model_path=tiny)
     assert d["selected"] == "cuda"
@@ -76,8 +76,8 @@ def test_refusal_explains_what_would_fix_it(tmp_path):
         with patch.dict("sys.modules", {"torch": _torch(free=6 * 1024 ** 3, total=8 * 1024 ** 3)}):
             d = lt._pick_device("auto", base_model_path=big)
     assert d["selected"] == "cpu"
-    assert "hours to days" in d["reason"]        # not a silent fall-through
-    assert "bitsandbytes" in d["reason"]         # and a route out
+    assert "hours to days" in d["reason"]
+    assert "bitsandbytes" in d["reason"]
 
 
 def test_cpu_only_machine_says_so_plainly():

@@ -16,7 +16,6 @@ log = get_logger(__name__)
 
 _BAD_NAMES = {
     "asking", "[user]", "<user>", "<username>", "<local_user>", "unknown", "none",
-    # Common false-positive words that appear near names in logs/UI/code context:
     "screenshot", "user", "the", "a", "an", "no", "not", "name", "unnamed",
     "anonymous", "guest", "admin", "root", "system", "default", "test", "sample",
     "example", "placeholder", "null", "undefined", "true", "false",
@@ -88,7 +87,6 @@ def set_active_user_id(user_id: str) -> str:
     uid = _safe_user_id(user_id)
     state = load_state()
     state["active_user_id"] = uid
-    # Never store a name globally here. This is only a scope key.
     state.pop("user_name", None)
     save_state(state)
     return uid
@@ -120,7 +118,6 @@ def member_user_id(user_id: str | None = None) -> str:
         owner_key = None
     if owner_key is not None:
         return owner_key(user_id if str(user_id or "").strip() else None)
-    # A memory policy without that rule: an id the API gives a caller that named nobody is the owner.
     from eli.kernel.request_context import user_scope
     uid = user_scope(user_id)
     if not uid:
@@ -147,8 +144,6 @@ def _profile_path(user_id: str | None = None) -> Path:
 
 
 def load_user_profile(user_id: str | None = None) -> Dict[str, Any]:
-    # Strictly user-scoped. No automatic legacy fallback, because that leaks one user's
-    # identity/preferences into every other user.
     return _read_json(_profile_path(user_id), {})
 
 
@@ -167,8 +162,6 @@ def get_user_name(default: str = "", user_id: str | None = None) -> str:
 
 
 def set_user_name(name: str, user_id: str | None = None) -> str:
-    # Dynamic and user-scoped. This function is allowed, but it must only be called
-    # after explicit identity extraction/confirmation for the active user.
     n = _clean_name(name)
     profile = load_user_profile(user_id)
 
@@ -231,7 +224,6 @@ def update_user_profile(update: Dict[str, Any] | None = None, user_id: str | Non
 
 
 def _format_profile_value(key: str, v: Any) -> str:
-    # Past-session fields, labelled as recalled context so the model does not take them as the current request or activity.
     _PAST_SESSION_KEYS = {
         "active_projects": "Recalled past topics (previous sessions — not current request)",
         "research": "Recalled research areas (previous sessions)",
@@ -254,7 +246,6 @@ def get_user_profile_text(user_id: str | None = None) -> str:
     if name:
         lines.append(f"Name: {name}")
 
-    # Explicit tone preference (set_communication_style() or the GUI): right after the name, a directive over ELI's inferred tone.
     style = str(profile.get("communication_style") or "").strip()
     if style:
         lines.append(f"How to speak to {name or 'the user'} (honour this tone): {style}")

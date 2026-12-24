@@ -21,10 +21,9 @@ from eli.learning.dataset_filters import (
 
 log = get_logger(__name__)
 
-# Verdicts from triage — advisory only; the operator's decision is stored separately.
-VERDICT_REJECT = "reject"   # provably unusable
-VERDICT_FLAG = "flag"       # needs a human eye
-VERDICT_OK = "ok"           # nothing suspicious found
+VERDICT_REJECT = "reject"
+VERDICT_FLAG = "flag"
+VERDICT_OK = "ok"
 
 DECISION_PENDING = "pending"
 DECISION_APPROVED = "approved"
@@ -96,7 +95,6 @@ class ReviewQueue:
                 "weight": row.get("weight", 0.35),
                 "verdict": verdict,
                 "reason": reason,
-                # Triage pre-rejects; it never pre-approves. Approval is a person's act.
                 "decision": DECISION_REJECTED if verdict == VERDICT_REJECT else DECISION_PENDING,
                 "edited": False,
             })
@@ -111,7 +109,6 @@ class ReviewQueue:
         src = Path(candidate_path) if candidate_path else candidates_path()
         rows = load_jsonl(src) if src.is_file() else []
         if not rows and dataset_path.is_file():
-            # No fresh candidate file — review whatever the target already points at.
             rows = load_jsonl(dataset_path)
             src = dataset_path
 

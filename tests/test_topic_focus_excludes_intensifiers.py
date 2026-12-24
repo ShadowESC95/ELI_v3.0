@@ -76,8 +76,8 @@ def test_frustration_detection_is_untouched():
 
 def test_the_earlier_two_instances_stay_fixed():
     """Regression guard for the cases already recorded in the source comments."""
-    assert "youre" in TOPIC_STOPWORDS       # 2.3.0
-    assert "afternoon" in TOPIC_STOPWORDS   # overnight run
+    assert "youre" in TOPIC_STOPWORDS
+    assert "afternoon" in TOPIC_STOPWORDS
     assert "doing" in TOPIC_STOPWORDS
 
 

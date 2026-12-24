@@ -162,12 +162,6 @@ def test_a_disputed_claim_reaches_the_evidence_marked(mem):
     assert "Berlin" in text and "DISPUTED" in text
 
 
-# "What am I watching?" is answered from the newest thing the user said or ELI saw, with dates.
-#
-# Live: the user said "MBW is on in the background" a week earlier and ELI's own pause replies named
-# "Moorland Bird Watch — S2 E5", yet ELI answered with a show from a month before and then said there was no
-# record of MBW. Nothing about what the user was watching ever became a claim: the extractor knew only
-# jobs, homes and pets, and only read the messages the storage policy kept.
 def _dt(s):
     return time.mktime(time.strptime(s, "%Y-%m-%d %H:%M"))
 
@@ -206,7 +200,7 @@ def test_the_newest_wins_and_an_older_statement_is_history():
     conn = sqlite3.connect(":memory:")
     claims.record(conn, "watching", "Coastal Paths", valid_from=_dt("2026-09-01 20:00"))
     claims.record(conn, "watching", "MBW", valid_from=_dt("2026-10-01 09:00"))
-    claims.record(conn, "watching", "The Lantern Road", valid_from=_dt("2026-08-25 14:00"))   # read back late
+    claims.record(conn, "watching", "The Lantern Road", valid_from=_dt("2026-08-25 14:00"))
     assert [c["value"] for c in claims.current(conn)] == ["MBW"]
     old = [c for c in claims.history(conn, "watching") if c["value"] == "The Lantern Road"][0]
     assert old["status"] == "superseded" and old["valid_to"] == _dt("2026-10-01 09:00")
@@ -217,7 +211,7 @@ def test_what_eli_saw_playing_replaces_what_was_said_and_initials_are_the_same_s
     claims.record(conn, "watching", "Coastal Paths", valid_from=_dt("2026-09-01 20:00"))
     claims.record(conn, "watching", "Moorland Bird Watch", origin="observed", valid_from=_dt("2026-10-01 15:00"))
     assert [c["value"] for c in claims.current(conn)] == ["Moorland Bird Watch"] and claims.open_conflicts(conn) == []
-    claims.record(conn, "watching", "MBW", valid_from=_dt("2026-10-08 21:00"))          # the same show, confirmed
+    claims.record(conn, "watching", "MBW", valid_from=_dt("2026-10-08 21:00"))
     assert [c["value"] for c in claims.current(conn)] == ["Moorland Bird Watch"]
 
 
@@ -269,7 +263,6 @@ def test_how_sure_a_claim_is_follows_what_bore_it_out(conn):
     assert "contradicted" in claims.describe(standing)
 
 
-# ── the chance a claim is right (eli/memory/claims.chance, kind "claim" in epistemics) ────────────
 @pytest.fixture()
 def ledger(tmp_path, monkeypatch):
     from eli.runtime import evidence_ledger as led
@@ -282,7 +275,6 @@ def test_the_chance_is_the_sureness_until_claims_of_that_origin_were_checked(con
     from eli.cognition import epistemics as ep
     row = claims.current(conn)[0]
     assert claims.chance(row).p == pytest.approx(row["confidence"]) and claims.chance(row).n == 0
-    # replies rested on inferred claims that the user kept correcting: an inference's chance comes down
     for i in range(12):
         ep.assess(ep.CLAIM, 0.6, request_id=ep.claim_request_id(100 + i, f"turn{i}"), class_="inferred")
         ep.settle(ep.claim_request_id(100 + i, f"turn{i}"), i % 4 == 0, how="correction", kind=ep.CLAIM)
@@ -308,7 +300,7 @@ def test_the_user_settling_a_conflict_settles_the_figures_given_for_both_claims(
     from eli.cognition import epistemics as ep
     c = sqlite3.connect(":memory:")
     first = claims.record(c, "lives_in", "Berlin", origin="user_said")
-    second = claims.record(c, "lives_in", "Lisbon", origin="document")       # disputed: the user's word stands
+    second = claims.record(c, "lives_in", "Lisbon", origin="document")
     ep.assess(ep.CLAIM, 0.6, request_id=ep.claim_request_id(first, "t1"), class_="user_said")
     ep.assess(ep.CLAIM, 0.4, request_id=ep.claim_request_id(second, "t1"), class_="document")
     claims.resolve_conflict(c, "lives_in", "Lisbon")
@@ -349,8 +341,6 @@ def test_a_claim_reaches_the_evidence_scored_by_its_chance_and_is_assessed_only_
                                              subject_prefix="claim:")) == 1
 
 
-# ── where a claim came from, and what bore it out ────────────────────────────────────────────────
-
 def test_every_origin_a_writer_uses_is_known_to_the_weighting_and_the_words():
     """The profile wrote 'user_passing' and a revised stance 'user_explicit', which the weighting did
     not know: both fell to ELI's own inference (0.574, "ELI's inference once"), and an explicit user
@@ -373,8 +363,8 @@ def test_a_claim_is_as_sure_as_each_of_its_sources_and_a_restatement_another_day
     claims.record(c, "employer", "Harbour Works", origin="observed", now=_d("2026-05-02"), root_id=2)
     [row] = claims.current(c)
     assert row["confirmations"] == 2 and row["confidence"] == pytest.approx(0.7143, abs=1e-3), "1 + 0.5, not 1 + 1"
-    claims.record_from_text(c, "I work at Harbour Works", when=_d("2026-05-03"))          # said again, no root
-    claims.record_from_text(c, "I work at Harbour Works", when=_d("2026-05-03"))          # the same day again
+    claims.record_from_text(c, "I work at Harbour Works", when=_d("2026-05-03"))
+    claims.record_from_text(c, "I work at Harbour Works", when=_d("2026-05-03"))
     [row] = claims.current(c)
     assert row["confirmations"] == 3
 
@@ -471,7 +461,6 @@ def test_a_contradiction_of_the_users_own_word_that_says_no_change_is_raised(tmp
     c = sqlite3.connect(":memory:")
     claims.record_from_text(c, "My dog is called Pepper", when=_d("2026-05-01"))
     claims.record_from_text(c, "My dog is called Biscuit", when=_d("2026-05-08"))
-    # the same statement read again (the turn, then the memory it was kept as) settles nothing
     claims.record_from_text(c, "My dog is called Biscuit", when=_d("2026-05-08"), source_memory_id=9, root_id=9)
     assert {r["value"]: r["status"] for r in claims.history(c, "dog_name")} == {"Pepper": "current", "Biscuit": "disputed"}
     [raised] = th.recent(5, kinds=["conflict"])
@@ -480,8 +469,6 @@ def test_a_contradiction_of_the_users_own_word_that_says_no_change_is_raised(tmp
     claims.record_from_text(c, "We moved last month, I live in Ashby Green now", when=_d("2026-06-01"))
     assert [r["value"] for r in claims.current(c) if r["relation"] == "lives_in"] == ["Ashby Green"]
 
-
-# ── ELI's reading of what the user said (claims.READING) ─────────────────────────────────────────
 
 @pytest.mark.parametrize("line, read", [
     ("Lives in Fenwick Bay near the old harbour.", [("lives_in", "Fenwick Bay")]),
@@ -492,7 +479,6 @@ def test_a_contradiction_of_the_users_own_word_that_says_no_change_is_raised(tmp
     ("The user's sister is called Ines", [("sister_name", "Ines")]),
     ("Recently moved to Ashby Green", [("lives_in", "Ashby Green")]),
     ("Works as a tram driver", [("occupation", "tram driver")]),
-    # someone the line has just named is not the user: "she" is left alone
     ("Has a sister named Ines. She works as a tram driver.", [("sister_name", "Ines")]),
     ("Sister Ines lives in Oslo", []),
     ("Is learning the cello", []),
@@ -524,7 +510,6 @@ def test_elis_reading_bears_the_users_word_out_once_and_never_stands_against_it(
     assert claims.record_reading(c, "Lives in Oslo", when=_d("2026-05-10")) is None
     assert [(r["value"], r["status"]) for r in claims.history(c, "lives_in")] == [("Fenwick Bay", "current")]
     assert th.recent(5, kinds=["conflict"]) == [], "ELI's misreading is not put to the user as a conflict"
-    # a side of a dispute: borne out, nothing settled
     claims.record_from_text(c, "My dog is called Pepper", when=_d("2026-05-01"))
     claims.record_from_text(c, "My dog is called Biscuit", when=_d("2026-05-08"))
     side = claims.record_reading(c, "They have a dog named Biscuit", when=_d("2026-05-09"))
@@ -532,17 +517,13 @@ def test_elis_reading_bears_the_users_word_out_once_and_never_stands_against_it(
     assert side == [rows["Biscuit"]["id"]] and rows["Biscuit"]["status"] == "disputed" and rows["Pepper"]["status"] == "current"
     assert rows["Biscuit"]["confirmations"] == 2 and rows["Biscuit"]["confidence"] < claims.confirmed(["user_said", "inferred"])
     assert claims.record_reading(c, "Owns a dog named Rex", when=_d("2026-05-09")) is None
-    # where the user said nothing, it stands as ELI's inference until they do
     [sister] = claims.record_reading(c, "Has a sister named Ines", when=_d("2026-05-09"))
     claims.record_from_text(c, "My sister is called Ines", when=_d("2026-05-12"))
     [held] = [r for r in claims.current(c) if r["relation"] == "sister_name"]
     assert held["id"] == sister and held["origin"] == "user_said" and held["confirmations"] == 2
-    # what the line says ended is not acted on, nor what it says used to hold where the user says it holds
     assert claims.record_reading(c, "No longer lives in Fenwick Bay", when=_d("2026-05-13")) == []
     assert claims.record_reading(c, "Used to live in Fenwick Bay", when=_d("2026-05-13")) is None
     assert [r["value"] for r in claims.current(c) if r["relation"] == "lives_in"] == ["Fenwick Bay"]
-    # nor does it bring back what the user's word ended, and a line with a part that goes against
-    # their word is no part of a claim
     claims.record_from_text(c, "I work nights at the depot", when=_d("2026-05-01"))
     claims.record_from_text(c, "I no longer work nights", when=_d("2026-05-14"))
     assert claims.record_reading(c, "Works nights", when=_d("2026-05-15")) is None

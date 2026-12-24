@@ -22,9 +22,9 @@ from eli.perception import audio_stt
 from eli.perception.noise_floor import NoiseFloor
 from tests import _audio_fixtures as fx
 
-_CHUNK = 1024                       # the listener's capture chunk at 16 kHz: 64 ms
+_CHUNK = 1024
 _CHUNK_S = _CHUNK / fx.SR
-_PHRASE_CHUNKS = math.ceil(0.2 / _CHUNK_S)       # SpeechRecognition's phrase_threshold, 0.2 s
+_PHRASE_CHUNKS = math.ceil(0.2 / _CHUNK_S)
 
 
 def _chunk_rms(x):
@@ -42,7 +42,7 @@ def _hear(floor, x, t0=0.0, *, own=False):
     return np.array(gates)
 
 
-_GAP_CHUNKS = math.ceil(0.5 / _CHUNK_S)          # the silence that ends a phrase, ELI_STT_SHORT_PAUSE
+_GAP_CHUNKS = math.ceil(0.5 / _CHUNK_S)
 
 
 def _phrase_starts(levels, gates):
@@ -70,7 +70,7 @@ def test_the_gate_rises_above_the_music_the_mic_hears():
     bleed = fx.int16_rms(fx.through_the_room(fx.music(40.0, 1), 1), 7924)
     gates = _hear(floor, bleed, 12.0)
     assert floor.threshold() > 7924 > quiet_gate
-    after = int(12 / _CHUNK_S)            # once the music has filled the room's history
+    after = int(12 / _CHUNK_S)
     starts = _phrase_starts(_chunk_rms(bleed)[after:], gates[after:])
     assert starts <= 2, f"{starts} phrases started on music alone in {40 - 12:.0f} s"
 
@@ -102,8 +102,8 @@ def test_the_owners_words_and_elis_voice_are_not_the_room():
     gate = floor.threshold()
     talk = fx.int16_rms(fx.voice(rng, 6.0, 118.0, (0.15, 0.25)), 3000)
     _hear(floor, talk, 12.0)
-    floor.mark_speech(12.0, 18.0)                       # the listener took it as the owner's words
-    _hear(floor, fx.int16_rms(fx.voice(rng, 6.0, 190.0, (0.12, 0.2)), 3000), 18.0, own=True)   # ELI
+    floor.mark_speech(12.0, 18.0)
+    _hear(floor, fx.int16_rms(fx.voice(rng, 6.0, 190.0, (0.12, 0.2)), 3000), 18.0, own=True)
     assert floor.threshold() == pytest.approx(gate, rel=0.1)
     assert floor.level() > gate
 
@@ -154,7 +154,6 @@ def test_the_mic_check_says_how_the_gate_is_set(manual, caplog):
     assert ("gate=2500 (set by hand)" in line) if manual else ("gate=automatic" in line and "1200 until then" in line)
 
 
-# Each room's level at the mic (16-bit RMS); the owner speaks 6 and 12 dB louder than the room.
 _ROOMS = {
     "quiet room": (lambda s: np.random.default_rng(s).standard_normal(fx.SR * 60), 120),
     "fan": (lambda s: fx.fan(60.0, s), 600),
@@ -238,7 +237,7 @@ def test_a_voice_command_said_during_a_reply_is_sent_after_it(monkeypatch):
     win._take_message("one more", spoken=True)
     assert started == [] and [m["text"] for m in win._waiting_messages] == ["one more"]
     win._turn_running = False
-    win._drain_waiting()                      # what the reply's 'Turn ended' runs
+    win._drain_waiting()
     assert started == [("one more", True)] and win._waiting_messages == []
 
 
@@ -258,7 +257,6 @@ def test_a_spoken_volume_command_is_read_by_the_one_volume_grammar(said, expect,
     from eli.perception.audio_stt import _is_volume_percent_command
     import eli.execution.executor_enhanced as ex
     taken = []
-    # nothing real may run: the voice path ran the executor itself, and that set the machine's volume
     monkeypatch.setattr(ex, "execute_action", lambda *a, **k: (_ for _ in ()).throw(AssertionError("ran")))
     monkeypatch.setattr(ex, "execute", lambda *a, **k: (_ for _ in ()).throw(AssertionError("ran")))
 
@@ -273,7 +271,6 @@ def test_a_spoken_volume_command_is_read_by_the_one_volume_grammar(said, expect,
     assert _is_volume_percent_command(said) is (expect.get("mode") == "absolute")
 
 
-# ── the voice profile learns the owner's speech, not the room's music ─────────
 def _scripted_listener(monkeypatch, said, *, threshold=1200.0, base=1200.0, media_playing=False):
     """The real listen loop with the microphone and Whisper stood in: each capture in `said` is
     (transcript, rms); nothing is heard, played or transcribed for real."""
@@ -318,7 +315,7 @@ def _scripted_listener(monkeypatch, said, *, threshold=1200.0, base=1200.0, medi
     stt._voice_gate = audio_stt.VoiceGate()
     stt._eli_duck_snapshot, stt._eli_ignore_until, stt._eli_ignore_reason = None, 0.0, ""
     stt._floor = NoiseFloor()
-    if threshold > base:              # a room louder than the quietest it has been heard
+    if threshold > base:
         rng = np.random.default_rng(0)
         _hear(stt._floor, rng.standard_normal(fx.SR * 12) * base / 3)
         _hear(stt._floor, rng.standard_normal(fx.SR * 12) * threshold / 3, 12.0)
@@ -364,7 +361,6 @@ def test_a_profile_learnt_from_every_capture_starts_over(tmp_path, monkeypatch):
     assert stt._load_voice_profile()["count"] == 7
 
 
-# ── echo cancellation: what the default sink plays, out of the microphone ─────
 def _aec_world(monkeypatch, tmp_path, server):
     from eli.utils import platform_compat
     import eli.core.paths as paths
@@ -445,7 +441,6 @@ def test_on_windows_and_macos_no_echo_canceller_is_claimed(monkeypatch, tmp_path
     assert "system's own" not in state["reason"] and "not taken out" in state["reason"]
 
 
-# ── the wake word learnt from the owner's use ─────────────────────────────────
 def _learning_listener(monkeypatch, tmp_path, said, **kw):
     from eli.perception import wakeword as ww
     monkeypatch.setattr(ww, "_model_dir", lambda: tmp_path / "wakeword")
@@ -473,7 +468,6 @@ def test_a_wake_word_heard_over_elis_music_with_no_speech_of_the_owners_is_not_k
     assert ww.enrollment_count() == 0, "music alone may have said it"
 
 
-# ── hearing the owner over ELI's own music ───────────────────────────────────
 _SR = fx.SR
 _voice, _music, _through_the_room, _feed = fx.voice, fx.music, fx.through_the_room, fx.feed
 
@@ -599,7 +593,7 @@ def test_in_conversation_the_users_turn_lowers_the_media_and_nothing_said_puts_i
         if t.name == "eli-turn-duck":
             t.join(timeout=2)
     assert calls == ["duck", "pause"], "a conversation turn (no wake word in one) did not lower the media"
-    stt._act_on_transcript("hmm")                 # a sound VoiceGate drops: nothing for ELI
+    stt._act_on_transcript("hmm")
     assert calls[-1] == ("restore", ("wpctl", "Volume: 0.65")) and stt._eli_duck_snapshot is None
     quiet, calls2, _c, _t = _onset_listener(monkeypatch, media_playing=False)
     quiet._voice_gate.set_conversing(True)
@@ -607,8 +601,7 @@ def test_in_conversation_the_users_turn_lowers_the_media_and_nothing_said_puts_i
     assert calls2 == [] and quiet._eli_duck_snapshot is None, "nothing playing, nothing to lower"
 
 
-# ── the wake word heard over a television and music, measured on fixtures ────
-_WAKE = fx.voice(np.random.default_rng(77), 0.7, 118.0, (0.15, 0.25))       # "computer", the owner's voice
+_WAKE = fx.voice(np.random.default_rng(77), 0.7, 118.0, (0.15, 0.25))
 
 
 class _MatchedWake:
@@ -632,7 +625,7 @@ class _MatchedWake:
         return self.score_audio(pcm) >= self.threshold
 
 
-_LEVEL = 3000.0                       # the fixtures' unit RMS in the mic's 16-bit units
+_LEVEL = 3000.0
 
 
 def _scene(seconds, seed, *, music, wake_at=None, db=-3.0):
@@ -742,10 +735,10 @@ def test_what_is_said_while_the_loop_is_not_reading_is_kept(monkeypatch):
             produced.append("closed")
 
     mic = audio_stt._ContinuousMic(_Device(), 4, 2).bind_rate(16000)
-    time.sleep(0.3)                                    # "transcribing": nothing read meanwhile
+    time.sleep(0.3)
     got = [int.from_bytes(mic.read(4)[:4], "little") for _ in range(len(produced) - 1)]
     assert got == list(range(len(got))) and len(got) > 20, "a chunk captured while not read was lost"
-    time.sleep(0.1)                                    # ELI speaks: what the mic holds now is its voice
+    time.sleep(0.1)
     mic.flush()
     flushed_at = len(produced)
     after = int.from_bytes(mic.read(4)[:4], "little")
@@ -754,7 +747,6 @@ def test_what_is_said_while_the_loop_is_not_reading_is_kept(monkeypatch):
     assert produced[-1] == "closed"
 
 
-# ── Windows and macOS: what plays is the OS's own media session, read off the listening path ──
 @pytest.fixture
 def os_session(monkeypatch):
     """A Windows or macOS host whose media session answers through `answer` once `release` is set;
@@ -792,18 +784,18 @@ def test_media_playing_is_the_os_sessions_and_the_listener_never_waits_for_it(os
     music, the bleed filter never ran and conversation mode never lowered the media. The session is
     read by a program that can take seconds, so the listener takes the last answer at once."""
     os_session.host(host)
-    assert audio_stt._eli_media_probably_audible() is False      # nothing read yet, and not waited for
+    assert audio_stt._eli_media_probably_audible() is False
     reader = audio_stt._OS_MEDIA._reader
     assert os_session.entered.wait(30) and reader.is_alive() and os_session.reads == [1]
-    assert audio_stt._eli_media_probably_audible() is False      # one read at a time
+    assert audio_stt._eli_media_probably_audible() is False
     os_session.release.set()
     reader.join(30)
     assert audio_stt._eli_media_probably_audible() is True
     assert audio_stt.VoiceGate().classify("pause")[0] == "ignore_unarmed"
     assert os_session.reads == [1], "read again before its interval"
     os_session.answer["status"] = "paused"
-    audio_stt._OS_MEDIA._due = 0.0                                # its interval has gone by
-    assert audio_stt._eli_media_probably_audible() is True       # the last answer, while the next is read
+    audio_stt._OS_MEDIA._due = 0.0
+    assert audio_stt._eli_media_probably_audible() is True
     audio_stt._OS_MEDIA._reader.join(30)
     assert audio_stt._eli_media_probably_audible() is False
     assert audio_stt.VoiceGate().classify("pause")[0] == "dispatch"
@@ -818,7 +810,7 @@ def test_while_eli_listens_the_session_is_read_again_one_listener_interval_apart
     listening = {"on": True}
     slept = []
     monkeypatch.setattr(audio_stt, "_require_running_stt", lambda: object() if listening["on"] else None)
-    clock = iter([0.0, 0.0, 0.0, 10.0, 12.0, 12.0])  # an instant read, then one that took 2 s; then stopped
+    clock = iter([0.0, 0.0, 0.0, 10.0, 12.0, 12.0])
 
     def sleep(seconds):
         slept.append(seconds)
@@ -831,7 +823,6 @@ def test_while_eli_listens_the_session_is_read_again_one_listener_interval_apart
     assert len(os_session.reads) == 2, "a read was made after ELI stopped listening"
 
 
-# ── where a phrase ends (noise_floor.PhraseEnd), for the listener's capture and a browser's microphone ──
 class _Levels:
     """A microphone stream whose every chunk is one level (16-bit units)."""
 
@@ -857,7 +848,6 @@ def _captured(levels):
 
 
 def test_the_capture_ends_at_the_pause_and_keeps_what_came_just_before_and_after():
-    # 64 ms chunks: 6 make the 0.35 s kept either side, a pause of more than 8 (0.5 s) ends the phrase
     kept, _ = _captured([_ROOM] * 20 + [_WORD] * 10 + [_ROOM] * 20)
     assert kept == 5 + 10 + 6
     kept, _ = _captured([_ROOM] * 20 + [_WORD] * 2 + [_ROOM] * 20 + [_WORD] * 10 + [_ROOM] * 20)
@@ -880,7 +870,7 @@ def test_a_browsers_microphone_ends_its_phrase_by_the_listeners_rule(monkeypatch
     seconds = samples / rate
     rng = np.random.default_rng(3)
     room = lambda n: list(20 + rng.normal(0, 2, n))          # noqa: E731
-    voice = 400.0                                             # a quiet voice: under the configured start
+    voice = 400.0
     heard = HeardStream(seconds, rule, samples)
     assert heard.levels(room(math.ceil(rule["room_s"] / seconds) + 1)) == "waiting"
     assert heard.levels([voice] * math.ceil(1.0 / seconds)) == "phrase"
@@ -931,4 +921,4 @@ def test_a_browser_recording_ends_with_the_voice_and_not_on_the_room(name):
     if name in ("quiet room", "fan"):
         ended, late = _browser_recordings(name, 12)
         assert ended == 5, name
-        assert all(0 < t <= rule["short_pause"] + rule["room_s"] for t in late), (name, late)   # after the voice, not long after
+        assert all(0 < t <= rule["short_pause"] + rule["room_s"] for t in late), (name, late)

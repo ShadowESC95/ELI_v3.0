@@ -91,7 +91,6 @@ def test_directive_states_the_behaviour_not_the_mood(monkeypatch):
     _runs(monkeypatch, 0)
     d = ap.directive()
     assert d and "briefly" in d.lower()
-    # it instructs behaviour; it must not tell the model to *sound* a way
     assert "irritated" not in d.lower()
 
 
@@ -99,10 +98,6 @@ def test_directive_is_empty_when_inactive(monkeypatch):
     _tone(monkeypatch, "neutral")
     assert ap.directive() == ""
 
-
-# --------------------------------------------------------------------------
-# The wiring: affect reaching a real decision point
-# --------------------------------------------------------------------------
 
 def test_proactive_suggestions_are_held_when_the_user_is_frustrated(monkeypatch):
     """The whole point — emotion reaching a decision, not just the wording."""

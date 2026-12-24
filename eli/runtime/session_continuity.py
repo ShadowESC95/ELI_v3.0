@@ -11,7 +11,6 @@ from typing import Any, Dict, List, Optional
 
 from eli.cognition.evidence_format import ASKED, PERSON
 
-# How far back the live session thread reaches (user + ELI turns).
 SESSION_THREAD_MAX_TURNS = 12
 SESSION_THREAD_CHARS_PER_TURN = 320
 INLINE_EXCHANGE_MAX_TURNS = 12
@@ -44,7 +43,6 @@ def _stamped(item: Any, text: str) -> str:
     return f"[{stamp}] {text}" if stamp else text
 
 
-# Turns come from every session of this user: history with times on them, said once in each block's header.
 _HISTORY_NOTE = ("each line is timestamped. Lines from before today are history: what was "
                  "true then (a song playing, an app open, a plan) is not the current state")
 
@@ -145,7 +143,6 @@ def exchange_budget_chars(user_input: str = "") -> int:
     return max(1200, room - len(str(user_input or "")) - 64)
 
 
-# Actions whose reply is a result carried out, named on ELI's line so follow-ups are read against what was fetched.
 def _reply_actions(items: List[Any]) -> Dict[int, str]:
     try:
         from eli.runtime import orchestrator_audit_ledger as oal
@@ -199,7 +196,6 @@ def build_inline_exchange_block(
             continue
         if role == "user":
             label, cap = PERSON, max_chars_per * 2
-            # Pasted text is someone else's (correction_patterns.split_pasted).
             from eli.cognition.correction_patterns import split_pasted
             own, pasted = split_pasted(content)
             if pasted:
@@ -207,7 +203,6 @@ def build_inline_exchange_block(
         else:
             replies_seen += 1
             label = f"ELI (result of {actions[i]}, not recalled)" if i in actions else "ELI"
-            # Whole: ELI's latest reply, a fetched result a few replies back, or any reply the user points back at.
             whole = whole_replies or replies_seen == 1 or (i in actions and replies_seen <= 3)
             cap = reply_cap if whole else max_chars_per
         if len(content) > cap:

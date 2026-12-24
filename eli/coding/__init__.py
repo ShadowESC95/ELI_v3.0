@@ -31,7 +31,6 @@ __all__ = [
 
 
 def __getattr__(name):
-    # Lazy import so importing the package does not pull in the search/planner graph.
     if name in ("CodeAgent", "solve"):
         from eli.coding.agent import CodeAgent, solve
         return {"CodeAgent": CodeAgent, "solve": solve}[name]

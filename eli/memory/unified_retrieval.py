@@ -26,7 +26,6 @@ def split_verified_evidence_packet(text: str) -> Tuple[str, str]:
     start = ctx.find(_VERIFIED_MARKER)
     if start < 0:
         return "", ctx
-    # Block runs until the next blank-line section header or end.
     rest = ctx[start:]
     end = rest.find("\n\n[")
     if end > 0:
@@ -41,7 +40,6 @@ def split_verified_evidence_packet(text: str) -> Tuple[str, str]:
 def _normalize_hit(hit: Dict[str, Any], *, default_source: str) -> Dict[str, Any]:
     text = (hit.get("text") or hit.get("content") or "").strip()
     src = str(hit.get("_source") or default_source or "fts").lower()
-    # as the one ranking left it (reranker.hit_score): the stored weight only decides what is kept
     from eli.cognition.reranker import hit_score
     score = hit_score(hit)
     return {
@@ -86,7 +84,6 @@ def orchestrator_retrieve(
         return int(retrieval_plan.get(key) or _tn.get(tunable, fallback))
 
     kw_limit = _plan("keyword_limit", "cog.orch_keyword_limit", 32)
-    # 0 (fast mode) is not "no semantic search": the vector search runs either way, so 0 falls back to the normal width.
     sem_limit = _plan("semantic_limit", "cog.orch_semantic_limit", 32)
     merge_limit = max(kw_limit, sem_limit, 8)
     verified_only = not is_explicit_memory_audit_query(user_input)
@@ -128,14 +125,12 @@ def orchestrator_retrieve(
             elif need_semantic:
                 semantic_hits.append(norm)
 
-    # A period's turns go to the period log whole and in order, not cut to the semantic limit here.
     for h in ([] if tr.window_stats else tr.conv_hits):
         text = (h.get("content") or h.get("text") or "").strip()
         if not text:
             continue
         role = str(h.get("role") or "?")
         prefix = "User said: " if role == "user" else "Assistant said: "
-        # scored as every hit is, by the one ranking (eli/cognition/reranker), not a fixed figure
         semantic_hits.append({
             "source": "conversation",
             "text": f"{prefix}{text}",
@@ -197,7 +192,6 @@ def format_verified_memory_block(
     from eli.cognition.evidence_format import as_of, row_time
     lines: List[str] = []
     for h in rendered:
-        # when it was said (event_ts), not when the row was last stored again
         raw_ts = row_time(h) or 0
         try:
             ts_str = _time.strftime("%Y-%m-%d %H:%M", _time.localtime(float(raw_ts))) if raw_ts else ""
@@ -221,7 +215,6 @@ def format_verified_memory_block(
     )
 
 
-# It names the period log too, or the model denies what the log right below it shows.
 VERIFIED_SCOPE_NOTE = ("ground user-specific claims only in these rows and in any dated period log "
                        "of what was said and done")
 
@@ -236,7 +229,6 @@ def _terms(text: str) -> set:
     return {w[:5] for w in _re.findall(r"[a-z0-9]{3,}", str(text or "").lower()) if w not in _STOP}
 
 
-# What a question is about, by the actions that answer it; listed first and on their own, a small model stops skipping rows.
 _FAMILIES = (
     (r"\b(?:songs?|music|tracks?|albums?|artists?|playlists?|listen\w*|play(?:ed|ing)?|spotify|youtube)\b",
      lambda a: "MEDIA" in a or a == "NOW_PLAYING"),
@@ -279,7 +271,7 @@ def _tracks_in(rows, lines_fmt) -> str:
     a row written before results did is read from the executor's own result formats: “query”,
     (Artist — Title), "Playing: Artist — Title"."""
     import re as _re
-    seen: Dict[frozenset, List[Any]] = {}     # words -> [time, title, confirmed, failed every time]
+    seen: Dict[frozenset, List[Any]] = {}
     for ts, text, _is_action, _name, track in rows:
         failed = bool(track and track.get("failed")) or (not track and " (failed): " in text)
         if track:
@@ -306,12 +298,11 @@ def _tracks_in(rows, lines_fmt) -> str:
             continue
         entry[3] = entry[3] and failed
         if confirmed and not entry[2]:
-            entry[0], entry[2] = ts, True     # timed from when it actually played
+            entry[0], entry[2] = ts, True
         if title[0] != "“" and entry[1][0] == "“":
-            entry[1] = title                  # the player's own "Artist — Title" over the search words
+            entry[1] = title
     if not seen:
         return ""
-    # a play that failed opened nothing: it read "search opened", as an unconfirmed one does
     items = "; ".join(f"{lines_fmt(ts)} {title}" + ("" if ok else " (asked for; it did not play)" if failed
                                                     else " (search opened, playback not confirmed)")
                       for ts, title, ok, failed in sorted(seen.values()))
@@ -374,7 +365,6 @@ def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: in
         return ""
     import time as _time
     from eli.world.surfaces import where
-    # (time, line, is an action, the action, the track its result carried: evidence_ledger.actions_between)
     rows: List[Tuple[float, str, bool, str, Optional[Dict[str, Any]]]] = []
     for t in getattr(tr, "conv_hits", None) or []:
         txt = " ".join(str(t.get("content") or t.get("text") or "").split())
@@ -382,7 +372,6 @@ def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: in
         if txt and ts:
             place = where(t.get("session_id"))
             rows.append((float(ts), f"{PERSON}{f' ({place})' if place else ''}: {txt[:200]}", False, "", None))
-    # Who came into ELI's rooms: the presence record where it covers the period, else the presence notes among the memories.
     vr = _vr_sessions(float(stats["since"]), float(stats["until"]))
     rows.extend((*r, None) for r in vr)
     if not vr:
@@ -398,7 +387,7 @@ def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: in
         failed = "" if str(a.get("outcome") or "ok") == "ok" else " (failed)"
         track = a.get("track") if isinstance(a.get("track"), dict) else None
         if track and failed:
-            track = dict(track, failed=True)     # nothing opened: not "a search opened" in the track list
+            track = dict(track, failed=True)
         rows.append((float(a["ts"]), f"ELI ran {a['action']}{failed}: {txt}", True, str(a["action"]), track))
     if not rows:
         return ""
@@ -412,7 +401,7 @@ def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: in
     focus = [i for i, r in enumerate(rows) if about and r[2] and about(r[3])]
     keep: set = set()
     used = 0
-    for i in focus:  # what the question is about is kept first, oldest first
+    for i in focus:
         if used + len(lines[i]) + 1 > max_chars:
             break
         keep.add(i)
@@ -421,7 +410,6 @@ def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: in
     if used + sum(len(lines[i]) + 1 for i in others) <= max_chars:
         keep.update(others)
     else:
-        # Each day gets an equal share of what is left; within a day, what matches the question, then actions.
         want = _terms(query)
         score = {i: len(want & _terms(rows[i][1])) + (1.0 if rows[i][2] else 0.0) for i in others}
         by_day: Dict[str, List[int]] = {}
@@ -445,7 +433,6 @@ def format_period_log(tr: TurnRetrievalResult, query: str = "", *, max_chars: in
     until = _time.strftime("%a %d %b %H:%M", _time.localtime(float(stats["until"])))
     note = ""
     if len(keep) != len(rows):
-        # What was left out, by day, so the answer can say what it is not showing.
         tally: Dict[str, Dict[str, Any]] = {}
         for ts, _text, is_action, name, _track in rows:
             d = tally.setdefault(_time.strftime("%a %d %b", _time.localtime(ts)), {"said": 0, "ran": {}})

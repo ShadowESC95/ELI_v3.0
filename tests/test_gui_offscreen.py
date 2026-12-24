@@ -12,10 +12,6 @@ from __future__ import annotations
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-# Constructing a widget must never reach the network. FirstBootWizard kicks off a
-# real asset prefetch (the voice + the embedder) from its constructor, which here
-# downloaded and copied files mid-test and ABORTED the pytest process, taking every
-# test after it with it.
 os.environ["ELI_OFFLINE"] = "1"
 
 import pytest
@@ -30,17 +26,11 @@ def qapp():
     yield app
 
 
-# --------------------------------------------------------------------------- #
-# qt_compat — the tri-binding shim
-# --------------------------------------------------------------------------- #
 def test_qt_compat_binding_resolved():
     import eli.gui.qt_compat as qc
     assert qc.QT_API in {"PySide6", "PyQt6", "PyQt5", "headless"}
-    # Core symbols are re-exported under one name regardless of binding.
     for name in ("Qt", "QTimer", "QWidget", "QVBoxLayout", "Signal", "QDialogButtonBox"):
-        assert hasattr(qc, name) or name == "Signal"  # Signal aliased as pyqtSignal
-    # ... and the slot decorator under the name its docstring gives, on a real binding too: it was
-    # defined for the headless stubs only, so two other shims each kept a binding list of their own.
+        assert hasattr(qc, name) or name == "Signal"
     assert callable(qc.pyqtSlot) and callable(qc.pyqtSignal)
     assert qc.real_qt_available() is (qc.QT_API in {"PySide6", "PyQt6", "PyQt5"})
 
@@ -54,9 +44,6 @@ def test_labs_tabs_use_the_binding_labs_chose():
         assert "from PySide6" not in text and "import PySide6" not in text, path.name
 
 
-# --------------------------------------------------------------------------- #
-# coding_tab
-# --------------------------------------------------------------------------- #
 def test_coding_tab_constructs(qapp):
     from eli.gui.coding_tab import CodingTab
     w = CodingTab(parent_window=None)
@@ -64,21 +51,14 @@ def test_coding_tab_constructs(qapp):
     assert len(w.findChildren(QPushButton)) >= 1
 
 
-# --------------------------------------------------------------------------- #
-# labs_tab
-# --------------------------------------------------------------------------- #
-
-
 def test_labs_container_builds_full_tree(qapp):
     from eli.gui.labs import LabsTab
     w = LabsTab(parent_window=None)
     assert isinstance(w, QWidget)
-    # The container hosts all the sub-tabs — a deep child tree.
     assert len(w.findChildren(QWidget)) > 50
 
 
 def test_calculator_tab_has_inputs(qapp):
-    # A concrete sub-tab built its interactive surface (not just an empty frame).
     import eli.gui.labs as lt
     w = lt._CalculatorTab()
     from PySide6.QtWidgets import QLineEdit, QTextEdit, QPlainTextEdit
@@ -88,14 +68,11 @@ def test_calculator_tab_has_inputs(qapp):
     assert fields, "the calculator has nowhere to type"
 
 
-# --------------------------------------------------------------------------- #
-# panels
-# --------------------------------------------------------------------------- #
 def test_settings_dialog_builds_deep_tree(qapp):
     from eli.gui.panels.settings import AdvancedSettingsDialog
     w = AdvancedSettingsDialog()
     assert isinstance(w, QWidget)
-    assert len(w.findChildren(QWidget)) > 50   # a full multi-tab settings surface
+    assert len(w.findChildren(QWidget)) > 50
 
 
 def test_settings_dialog_has_no_second_plugin_install_path(qapp):
@@ -116,9 +93,6 @@ def test_settings_dialog_has_no_second_plugin_install_path(qapp):
         assert "mgr.install(" not in text and "manager.install(" not in text, path
 
 
-# --------------------------------------------------------------------------- #
-# extensions_tab — the top-level plugins / MCP / marketplace surface
-# --------------------------------------------------------------------------- #
 def test_extensions_tab_has_every_page(qapp):
     """The page list and PAGES must not drift — open_page() indexes into PAGES."""
     from eli.gui.tabs.extensions_tab import ExtensionsTab
@@ -267,7 +241,6 @@ def test_extensions_overview_reports_real_counts(qapp):
     for word in ("Plugins", "Permissions", "MCP servers", "Sources", "scanners"):
         assert word in text, f"overview does not report {word}: {text}"
     assert "unavailable" not in text, text
-    # Containment is stated, whatever this machine can actually do.
     assert w._ov_sandbox.text().strip()
 
 
@@ -288,11 +261,10 @@ def test_extensions_settings_load_and_save(qapp, tmp_path, monkeypatch):
     assert saved["mcp_start_timeout"] == 77
     assert saved["mcp_grants"] == {"categories": [category], "actions": ["OPEN_APP", "SET_TIMER"]}
 
-    # And the code that consumes them agrees.
     from eli.plugins.mcp import start_timeout
     from eli.runtime.authority_gate import mcp_grants
     assert start_timeout() == 77.0
-    assert start_timeout(5) == 5.0          # an explicit argument still wins
+    assert start_timeout(5) == 5.0
     assert mcp_grants() == saved["mcp_grants"]
     w2 = ExtensionsTab(parent_window=None)
     assert w2._grant_boxes[category].isChecked() and "OPEN_APP" in w2._grant_names.text()
@@ -319,9 +291,6 @@ def test_extensions_grants_are_per_category_and_leave_out_owner_only_actions(qap
     assert not any(facets_of(a).get("explicit") or facets_of(a).get("open") for a in granted)
 
 
-# --------------------------------------------------------------------------- #
-# AddMcpServerDialog — the form that was missing entirely
-# --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("payload,expected", [
     ({"mcpServers": {"files": {"command": "npx", "args": ["-y", "x"]}}}, ["files"]),
     ({"files": {"command": "npx"}, "other": {"command": "uvx"}}, ["files", "other"]),
@@ -356,18 +325,15 @@ def test_add_mcp_dialog_form_parses_args_env_and_network(qapp):
     d._tabs.setCurrentIndex(1)
     d._f_id.setText("files")
     d._f_cmd.setText("npx")
-    d._f_args.setText('-y pkg "/a path"')       # quoting must survive
+    d._f_args.setText('-y pkg "/a path"')
     d._f_env.setText("API_KEY=abc MODE=fast")
     d._f_net.setChecked(True)
     entry = d._entry_from_form()
     assert entry["args"] == ["-y", "pkg", "/a path"]
     assert entry["env"] == {"API_KEY": "abc", "MODE": "fast"}
-    assert entry["permissions"] == ["network"]  # asked for, so the sandbox grants it
+    assert entry["permissions"] == ["network"]
 
 
-# --------------------------------------------------------------------------- #
-# Labs tools answer on a worker and write on the window's thread
-# --------------------------------------------------------------------------- #
 def _wait_for(qapp, done, seconds=10.0):
     import time
     deadline = time.monotonic() + seconds
@@ -408,7 +374,7 @@ def test_file_chat_writes_the_answer_on_the_window_thread(qapp):
     tab._ask()
     _wait_for(qapp, lambda: len(writes) >= 2)
     assert asked_on_window_thread == [False]
-    assert writes == [True, True]                     # the question, then the answer
+    assert writes == [True, True]
     assert "it is a list of three steps" in tab._chat_history.toPlainText()
 
 
@@ -437,9 +403,6 @@ def test_sim_ide_writes_the_answer_on_the_window_thread(qapp):
     assert tab._eli_panel.toPlainText() == "it prints a greeting"
 
 
-# --------------------------------------------------------------------------- #
-# Test & Review: a run that produced no results is not a pass
-# --------------------------------------------------------------------------- #
 def test_a_run_with_no_results_is_shown_as_no_tests_ran(qapp):
     """With pytest missing (or the runner absent in a bundle) the bar went green: "0 passed …
     of 0 ✅ all green"."""
@@ -450,7 +413,7 @@ def test_a_run_with_no_results_is_shown_as_no_tests_ran(qapp):
                       "stdout": "collecting ...\n/usr/bin/python: No module named pytest\n"})
     text = tab._summary.text()
     assert text.startswith("No tests ran") and "No module named pytest" in text
-    assert "all green" not in text and "#34f5c5" not in tab._summary.styleSheet()  # ELI's green (design.GOOD)
+    assert "all green" not in text and "#34f5c5" not in tab._summary.styleSheet()
     assert "No module named pytest" in tab._detail.toPlainText()
     tab._on_run_done({"ok": True, "totals": {"total": 3, "passed": 3, "failed": 0, "errored": 0},
                       "failures": [], "options": [], "stdout": ""})

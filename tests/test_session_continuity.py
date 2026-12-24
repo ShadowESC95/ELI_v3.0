@@ -106,7 +106,7 @@ def test_the_exchange_fits_its_budget_keeping_the_newest():
     turns = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"turn {i} " + "y" * 250} for i in range(12)]
     block = build_inline_exchange_block(turns, user_input="next", budget_chars=1200)
     assert "turn 11" in block and "turn 0 " not in block
-    assert len(block) <= 1200 + 200   # the budget plus the one header line
+    assert len(block) <= 1200 + 200
 
 
 def test_a_prompt_over_budget_drops_old_lines_not_the_message():

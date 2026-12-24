@@ -22,7 +22,6 @@ def test_router_weather_prepass():
 
 def test_router_shell_prepass():
     result = route("run ls -la")
-    # Actual router may return OPEN_APP or SHELL_EXEC depending on config
     assert result["action"] in ("SHELL_EXEC", "OPEN_APP")
 
 def test_router_browser_with_query():
@@ -31,5 +30,4 @@ def test_router_browser_with_query():
 
 def test_router_open_file_system():
     result = route("open my documents folder")
-    # Some versions may route to OPEN_APP, but that's acceptable
     assert result["action"] in ("OPEN_FILE_SYSTEM", "OPEN_APP")

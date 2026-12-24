@@ -8,12 +8,10 @@ import time
 
 from eli.core.paths import get_paths
 
-# One process is one session: the PID tells this run's trace from an earlier run's.
 _SESSION_PID = os.getpid()
 
 
 def trace_path() -> Path:
-    # data_dir() only honours ELI_DATA_DIR (unset in tests) — override directly.
     override = os.environ.get("ELI_LAST_TRACE_PATH")
     p = Path(override).expanduser().resolve() if override else (
         Path(get_paths().artifacts_dir) / "runtime" / "last_trace.json"

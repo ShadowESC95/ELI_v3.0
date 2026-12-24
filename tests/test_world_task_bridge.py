@@ -38,7 +38,7 @@ def test_task_closed_retires_only_its_own_object(engine):
     obj_a = _linked_object(state, "ga")
     obj_b = _linked_object(state, "gb")
     assert obj_a.retired is True
-    assert obj_b.retired is False  # closing one task must not touch another's object
+    assert obj_b.retired is False
 
 
 def test_two_tasks_get_distinct_objects_not_a_shared_one(engine):

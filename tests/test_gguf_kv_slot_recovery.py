@@ -60,10 +60,10 @@ def test_safe_invoke_recovers_from_kv_slot_decode_failure(monkeypatch):
         repeat_penalty=1.1, stop=[], stream=False, grammar=None,
     )
 
-    assert out["choices"][0]["text"] == "recovered"   # not zero tokens
-    assert llm.calls == 2                              # failed once, then recovered
-    assert llm.resets >= 1 and llm._ctx.cleared >= 1   # the cache was actually cleared
-    assert resume_calls == [True]                      # resume ran once, then was SKIPPED on the retry
+    assert out["choices"][0]["text"] == "recovered"
+    assert llm.calls == 2
+    assert llm.resets >= 1 and llm._ctx.cleared >= 1
+    assert resume_calls == [True]
 
 
 def test_non_kv_errors_still_propagate(monkeypatch):
@@ -108,14 +108,13 @@ def test_an_abort_nothing_asked_for_is_tried_again_as_it_was(monkeypatch):
     thread, and every later abort there was taken for a turn taking the model."""
     resume_calls = []
     _patch_helpers(monkeypatch, resume_calls)
-    monkeypatch.setattr(g._bg_tls, "cut_short", True, raising=False)     # left by an earlier call
+    monkeypatch.setattr(g._bg_tls, "cut_short", True, raising=False)
     llm = _Llm(fail_times=1, code=2)
     out = g._safe_invoke_llm(llm, "p", temperature=0.7, max_tokens=200, top_p=0.9, top_k=40,
                              repeat_penalty=1.1, stop=[], stream=False, grammar=None)
     assert out["choices"][0]["text"] == "recovered" and llm._ctx.cleared == 0 and resume_calls == [True, True]
 
 
-# ── the model lock and a streamed reply ────────────────────────────────────────────────────────
 import threading
 
 
@@ -125,7 +124,7 @@ class _StreamLlm(_Llm):
     def __init__(self, pieces=3, gate=None):
         super().__init__(fail_times=0)
         self.pieces = pieces
-        self.gate = gate              # when set: every piece after the first waits for it
+        self.gate = gate
         self.decode_threads = []
 
     def __call__(self, prompt, **kw):
@@ -334,8 +333,6 @@ def test_the_engines_stream_read_from_different_threads_leaves_nothing_held(monk
 
 def test_the_engines_stream_stopped_midway_leaves_nothing_held(monkeypatch):
     import concurrent.futures as cf
-    # a reply's opening sentence comes as one piece, once it is plainly a reply
-    # (eli/cognition/reply_check.py); what follows streams as it comes
     eng = _engine_streaming(monkeypatch, ["The tide turns ", "twice a day. ", "It is the moon's pull."])
     stream = eng._stream_model_response("tell me about tides", "")
     with cf.ThreadPoolExecutor(max_workers=1) as reader:

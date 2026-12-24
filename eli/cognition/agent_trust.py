@@ -68,7 +68,6 @@ def _load() -> Dict[str, Any]:
     if isinstance(data, dict) and "agents" in data:
         return data
 
-    # Migrate the v1 shape ({filename: hash}) so existing approvals survive, marked legacy (granted without the checks below).
     agents = {}
     if isinstance(data, dict):
         for name, h in data.items():
@@ -97,7 +96,6 @@ def _lookup(data: Dict[str, Any], path: Path) -> Optional[Dict[str, Any]]:
     ident = _identity(path)
     if ident in agents:
         return agents[ident]
-    # A legacy (v1) entry is keyed by basename: honoured once, reported as legacy so it can be re-granted.
     legacy = agents.get(Path(path).name)
     if legacy and legacy.get("legacy"):
         return legacy

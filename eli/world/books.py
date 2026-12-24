@@ -32,20 +32,15 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 MEMORY_ARCHIVE, OWN_ROOM, EVIDENCE_WALL = "memory_archive", "own_room", "evidence_wall"
-# Where each kind of book stands, and who made the record it is of.
 ROOM_OF = {"conversation": MEMORY_ARCHIVE, "session": MEMORY_ARCHIVE, "log": MEMORY_ARCHIVE,
            "period": MEMORY_ARCHIVE, "story": MEMORY_ARCHIVE,
            "likes": OWN_ROOM, "dislikes": OWN_ROOM, "beliefs": OWN_ROOM, "thoughts": OWN_ROOM,
            "reflection": OWN_ROOM, "goals": OWN_ROOM, "diary": OWN_ROOM,
            "lesson": EVIDENCE_WALL}
 MADE_BY = {MEMORY_ARCHIVE: "memory", OWN_ROOM: "eli", EVIDENCE_WALL: "lessons"}
-# The kinds of ELI's own room, in the order its shelves stand (ELI VR's own_room.gd keeps the same).
 OWN_SHELVES = ("likes", "dislikes", "beliefs", "thoughts", "reflection", "goals", "diary")
-# Title, cover and spine lengths follow the feed's own limits (building.NAME_MAX, MEANING_MAX).
 TITLE_MAX, SPINE_MAX = 60, 24
-# The thoughts that are ELI's own doing, kept in its room (a note goes in its diary).
 OWN_THOUGHTS = ("act",)
-# The words a book adds of its own: headings and the lines that say what a book is.
 WORDS = {"you": "You", "eli": "ELI", "turn": "turn", "failed": "failed", "tried_instead": "tried instead of",
          "action": "action", "conversation_n": "conversation", "week": "The week of", "held": "held since",
          "changed": "changed", "because": "because", "argued": "argued", "sure": "sure",
@@ -55,8 +50,6 @@ WORDS = {"you": "You", "eli": "ELI", "turn": "turn", "failed": "failed", "tried_
          "helped": "helped", "harmed": "harmed", "retired": "retired", "note": "A note",
          "journal": "the journal entry", "conversation": "the conversation of", "insight": "An insight"}
 
-
-# Small pieces
 
 def _plain(text: Any) -> str:
     return " ".join(str(text or "").split())
@@ -153,8 +146,6 @@ def _section(heading: Any, when: Any, text: Any) -> Dict[str, Any]:
     return {"heading": _plain(heading), "when": when, "text": "\n".join(line for line in lines if line)}
 
 
-# The Memory Archive
-
 def _memory():
     from eli.memory.memory import get_memory
     return get_memory()
@@ -201,7 +192,6 @@ def _conversation_sections(books: List[Dict[str, Any]]) -> Dict[str, List[Dict[s
     until = max(float(b.get("to") or 0.0) for b in wanted.values())
     out: Dict[str, List[Dict[str, Any]]] = {b["id"]: [] for b in wanted.values()}
     by_session: Dict[str, List[Dict[str, Any]]] = {}
-    # limit -1: every turn of the stretch (SQLite's "no limit"), oldest first; `until` is exclusive
     for turn in _memory().get_recent_conversation(limit=-1, since=since, until=math.nextafter(until, math.inf)) or []:
         sid = str(turn.get("session_id") or "")
         if sid in wanted and policy.owner_key(turn.get("user_id")) == key:
@@ -327,8 +317,6 @@ def _stories() -> List[Dict[str, Any]]:
     return out
 
 
-# ELI's own room
-
 def _shelf(of: str) -> str:
     """ELI's own name for one of its shelves, when it has given one (eli/world/stories.shelf_names)."""
     try:
@@ -441,8 +429,6 @@ def _diary() -> List[Dict[str, Any]]:
     return out
 
 
-# The Evidence Wall
-
 def _lessons() -> List[Dict[str, Any]]:
     """A case file for every lesson ELI learned (eli/runtime/lessons.py), with its whole record."""
     from eli.runtime import lessons
@@ -461,14 +447,11 @@ def _lessons() -> List[Dict[str, Any]]:
                          spine=lessons.about(row), about=record.split("\n")[0], start=row["created_at"],
                          end=row.get("last_checked") or row["created_at"], importance=(helped + 1.0) / (checks + 2.0),
                          sections=sections, applies_to=str(row["applies_to"]),
-                         # what the lesson says to do, whole: the title is cut to a cover
                          change=_plain(row["proposed_change"]),
                          record={"status": row["status"], "checks": checks, "helped": helped, "harmed": harmed,
                                  "retired_reason": str(row.get("retired_reason") or "")}))
     return out
 
-
-# The books, together
 
 def _sources() -> List[Tuple[str, Callable[[], List[Dict[str, Any]]]]]:
     """Each source of books, by name; those that share a read (the summaries, the runs) share it."""

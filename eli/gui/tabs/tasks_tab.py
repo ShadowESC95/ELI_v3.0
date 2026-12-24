@@ -39,9 +39,9 @@ class TasksTab(QWidget):
     def __init__(self, parent_window=None):
         super().__init__()
         self._parent_window = parent_window
-        self._rows: list = []  # row index -> job id
-        self._goals: list = []  # row index -> work_loop.progress_report's row
-        self._goals_read = None  # when the files behind that were written
+        self._rows: list = []
+        self._goals: list = []
+        self._goals_read = None
         self._build_ui()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)
@@ -131,7 +131,6 @@ class TasksTab(QWidget):
         btn_row.addWidget(self.summary)
         layout.addLayout(btn_row)
 
-    # ── data ──
     def _bt(self):
         try:
             from eli.runtime.background_tasks import get_background_tasks
@@ -237,8 +236,6 @@ class TasksTab(QWidget):
         except Exception as e:
             log.debug(f"[TASKS] list failed: {e}")
             return
-        # Project filter: repopulate the dropdown from distinct project owners,
-        # then filter the displayed rows. Signals blocked to avoid re-entrancy.
         projects = sorted({(t.get("meta") or {}).get("project") for t in tasks
                            if (t.get("meta") or {}).get("project")})
         sel = self.project_filter.currentText()
@@ -270,7 +267,6 @@ class TasksTab(QWidget):
                     if col:
                         item.setForeground(Qt.GlobalColor.white)
                 self.table.setItem(i, c, item)
-        # restore selection
         if keep in self._rows:
             self.table.selectRow(self._rows.index(keep))
         try:
@@ -312,11 +308,10 @@ class TasksTab(QWidget):
         bt = self._bt()
         if jid is None or bt is None:
             return
-        ok = bt.cancel(jid)             # a cancel that takes also drops the stored record
+        ok = bt.cancel(jid)
         self.result.setPlainText(f"Cancel job #{jid}: {'cancelled' if ok else 'could not cancel (already running/finished)'}")
         self._refresh()
 
-    # ── add / edit (Habits-style CRUD) ──
     def _task_dialog(self, title: str, request: str = "", when: str = "overnight",
                      kind: str = "auto"):
         """Modal for a scheduled task. Returns (request, when, kind) or None."""
@@ -328,7 +323,6 @@ class TasksTab(QWidget):
         when_edit = QLineEdit(when)
         when_edit.setPlaceholderText("overnight · tonight · at 2am · in 3 hours · tomorrow")
         kind_combo = QComboBox()
-        # Every kind the scheduler can dispatch (scheduled_tasks._WORKERS), so editing keeps the job's kind.
         from eli.runtime.task_admin import KNOWN_KINDS
         kind_combo.addItems(list(KNOWN_KINDS))
         kind_combo.setCurrentText(kind if kind in KNOWN_KINDS else "auto")
@@ -381,8 +375,7 @@ class TasksTab(QWidget):
                                  kind=str(meta.get("kind") or "auto"))
         if not vals:
             return
-        bt.cancel(jid)                  # un-arm the old timer and drop its stored record
-        # Preserve recurrence: editing a nightly job keeps it recurring.
+        bt.cancel(jid)
         r = self._schedule(*vals, recurring=bool(meta.get("recurring")))
         if r.get("ok"):
             self.result.setPlainText(f"Rescheduled → job #{r['job_id']} ({r['kind']}) for {r['when_human']}.")

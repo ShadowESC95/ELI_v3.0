@@ -62,7 +62,6 @@ def test_shared_context_bag_visible_to_all():
         Task("b", run=lambda c: c.shared["hits"].append("b"), depends_on={"a"}),
     ]
     r = run_graph(tasks, max_workers=1, context={})
-    # shared bag mutated across nodes
     assert r.ok
 
 

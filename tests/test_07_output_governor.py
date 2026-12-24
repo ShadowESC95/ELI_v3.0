@@ -11,7 +11,6 @@ def test_validate_against_evidence_fabricated_path():
     assert "fabricated_path" in [v["kind"] for v in r["violations"]]
 
 def test_validate_against_evidence_fabricated_runtime():
-    # Use colon format to guarantee detection
     evidence = "context size: 4096"
     output = "context size: 16384"
     r = validate_against_evidence(output, evidence)

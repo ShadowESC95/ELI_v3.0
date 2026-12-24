@@ -86,7 +86,7 @@ class Session:
                  start_timeout: Optional[float] = None, launch_command: str = "") -> None:
         self.name = name
         self.spec = spec
-        self._launch_command = launch_command     # the runtime check's resolved path; the spec keeps what was typed
+        self._launch_command = launch_command
         self.proc: Optional[subprocess.Popen] = None
         self.tools: List[Dict[str, Any]] = []
         self.error: str = ""
@@ -121,7 +121,7 @@ class Session:
         if proc is None or proc.stdin is None:
             raise OSError("not running")
         body = json.dumps(payload, ensure_ascii=False) + "\n"
-        watchdog = threading.Timer(timeout, self.stop)      # a full pipe the server never reads blocks the write
+        watchdog = threading.Timer(timeout, self.stop)
         watchdog.daemon = True
         watchdog.start()
         try:
@@ -175,7 +175,6 @@ class Session:
                     return msg
 
     def start(self) -> bool:
-        # Servers install disabled; the live path must honour that, as install_server() promises.
         if self._require_enabled and not bool(self.spec.get("enabled")):
             self.stage, self.error = "config", f"{self.name} is disabled — enable it before it can be used"
             return False
@@ -277,7 +276,6 @@ class Session:
         if reply.get("error"):
             return {"ok": False, "error": str(reply["error"].get("message") or "tool call failed")}
         result = reply.get("result") or {}
-        # MCP returns content as a list of typed parts; flatten the text ones.
         parts = []
         for part in (result.get("content") or []):
             if isinstance(part, dict) and part.get("type") == "text":
@@ -353,7 +351,6 @@ def call_tool(qualified: str, arguments: Optional[Dict[str, Any]] = None) -> Dic
 
     server_name, _, tool_name = qualified.partition(".")
     if not tool_name:
-        # Bare tool name — resolve it if exactly one server offers it.
         matches = [t for t in list_tools() if t["name"] == qualified]
         if not matches:
             return {"ok": False, "error": f"no configured MCP server offers a tool called '{qualified}'"}
@@ -379,5 +376,4 @@ def shutdown_all() -> None:
         _SESSIONS.clear()
 
 
-# The servers ELI started are stopped when ELI exits, instead of being left to notice their stdin close.
 atexit.register(shutdown_all)

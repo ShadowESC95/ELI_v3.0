@@ -23,13 +23,13 @@ def test_fix_file_uses_codeagent_for_python(workspace, tmp_path, monkeypatch):
     monkeypatch.setattr(ca, "solve", _fake_solve)
 
     f = workspace / "broken.py"
-    f.write_text("def main:\n  print('broken')\n")          # SyntaxError (bad-patch class)
+    f.write_text("def main:\n  print('broken')\n")
     r = EX.execute("FIX_FILE", {"path": str(f), "_no_background": True})
 
     assert r.get("ok") is True
-    assert "broken.py" in called.get("task", "")            # the agent was actually used
-    assert f.read_text().strip() == fixed.strip()            # verified fix written
-    assert "def main:" not in f.read_text()                  # the broken form is gone
+    assert "broken.py" in called.get("task", "")
+    assert f.read_text().strip() == fixed.strip()
+    assert "def main:" not in f.read_text()
     assert not any(p.name.startswith("broken.py.") for p in workspace.iterdir()), "no copy is left beside it"
     assert EX.execute("UNDO", {})["ok"] and "def main:" in f.read_text(), "what was there is kept, and put back"
 
@@ -44,6 +44,4 @@ def test_fix_file_non_python_does_not_invoke_codeagent(workspace, monkeypatch):
     monkeypatch.setattr(ca, "solve", _boom)
     f = workspace / "script.sh"
     f.write_text("echo broken\n")
-    # Should not raise from the CodeAgent path (it falls through to the legacy generator,
-    # which has no model here → returns a graceful failure, but never calls solve()).
     EX.execute("FIX_FILE", {"path": str(f)})

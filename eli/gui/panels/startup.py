@@ -24,7 +24,6 @@ from eli.gui.panels._qt import (
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-# The voice engines offered before the model loads (eli/perception/tts_router._engine_setting).
 _TTS_ENGINE_CHOICES = (
     ("Automatic — the GPU voice where the GPU has room, Kokoro elsewhere (recommended)", "auto"),
     ("Kokoro — runs on the CPU, keeps all VRAM for the model", "kokoro"),
@@ -54,7 +53,6 @@ MODEL_PROVIDER_LABELS = {
 }
 
 
-# The GPU pack module, found by the one loader that activates the pack at start.
 from eli.core.gpu_pack_runtime import _import_gpu_pack_module as _import_eli_gpu_pack  # noqa: E402
 
 
@@ -89,7 +87,7 @@ class _PlanPreviewThread(QThread):
         self._generation = generation
         self._model_path = model_path
         self._overrides = dict(overrides)
-        self._superseded = superseded or (lambda: False)   # the window's choices changed since
+        self._superseded = superseded or (lambda: False)
 
     def run(self):
         shares = None
@@ -97,7 +95,6 @@ class _PlanPreviewThread(QThread):
             from eli.cognition.gguf_inference import load_request
             from eli.cognition.model_load_diagnostics import cannot_run
             from eli.core import load_plan
-            # what this llama.cpp cannot run is said instead of a plan (read without loading weights)
             why = cannot_run(self._model_path)
             with load_plan.stop_when(self._superseded):
                 plan = None if why else load_plan.plan(load_request(self._model_path, **self._overrides))
@@ -112,7 +109,6 @@ class _PlanPreviewThread(QThread):
         except Exception as exc:
             from eli.core.load_plan import PlanningStopped
             if isinstance(exc, PlanningStopped):
-                # the choices changed while it planned: the preview for the new ones says the plan
                 log.debug("load plan preview given up: %s", exc)
                 return
             log.debug("load plan preview failed", exc_info=True)
@@ -157,7 +153,6 @@ def _hw_summary_text(ram_pct: int) -> str:
     return txt
 
 
-# Start-up workers are kept until they finish, not by the window: one destroyed while it runs ends the process.
 _WORKERS: set = set()
 
 
@@ -223,13 +218,11 @@ class _GpuPackInstallThread(QThread):
             if rc == 0:
                 dest = gp._eli_root() / "runtime" / "gpu"
                 if not gp.activate_gpu_pack_runtime(dest, verify=True):
-                    # Pack on disk and verified: activation may need a restart; no stale last_failure() is shown.
                     msg = (
                         "GPU pack installed. Restart ELI once so this process "
                         "can load the Vulkan/CUDA runtime (offload was not "
                         "active in this session yet)."
                     )
-                    # Soft success — files are good; user must relaunch.
                     rc = 0
                 else:
                     msg = "GPU pack installed."
@@ -297,7 +290,6 @@ def _gpu_pack_state() -> Dict[str, Any]:
 
 def _show_gpu_pack_state(owner, status, vulkan_btn, cuda_btn, thread_attr: str) -> None:
     try:
-        # off the window's thread: a pack with no record of working is probed live (up to minutes)
         from eli.gui.off_thread import run_pumping
         state = run_pumping(_gpu_pack_state, QApplication.instance())
         status.setText(state["text"])
@@ -426,7 +418,6 @@ def _ollama_unreachable_message(host: str, err) -> str:
     )
 
 
-# ── HardwareTuningDock: shows the tuner's and the loader's own log lines (these prefixes), so the tab matches the terminal ──
 HARDWARE_LOG_MARKERS = (
     "[STARTUP_DIALOG][HW_OPT]",
     "[GUI][LOAD]",
@@ -457,7 +448,6 @@ class HardwareTuningLogRelay(logging.Handler):
         try:
             dock.log_line.emit(msg)
         except RuntimeError:
-            # Dock destroyed (window closed) — detach so we stop trying.
             self._dock = None
             try:
                 logging.getLogger().removeHandler(self)
@@ -465,13 +455,11 @@ class HardwareTuningLogRelay(logging.Handler):
                 logging.getLogger(__name__).debug(
                     "suppressed exception", exc_info=True)
         except Exception:
-            # Handler.emit must never raise.
             logging.getLogger(__name__).debug(
                 "suppressed exception", exc_info=True)
 
 
 class HardwareTuningDock(QDockWidget):
-    # Lines from worker threads arrive as a signal and are appended in the slot (a QPlainTextEdit is GUI-thread only).
     log_line = pyqtSignal(str)
 
     def __init__(self, parent=None):
@@ -514,8 +502,6 @@ class HardwareTuningDock(QDockWidget):
         self.log_view.appendPlainText(f"[{ts}] {text}")
 
 
-# ── StartupModelSelectionDialog ──
-
 class StartupModelSelectionDialog(QDialog):
     def __init__(
         self,
@@ -532,13 +518,10 @@ class StartupModelSelectionDialog(QDialog):
         self.setWindowTitle("Startup Model Selection")
         self.setMinimumWidth(760)
         self._models = list(models or [])
-        # While the user chooses, nothing loads the saved model (a background caller did, before)
         from eli.core import load_plan as _lp_choice
         _lp_choice.set_choice_pending(True)
         self.finished.connect(lambda _r: _lp_choice.set_choice_pending(False))
 
-        # The options scroll, and OK and Cancel stay under them: on a short screen the last options and the buttons
-        # were below the bottom of the screen, with no way to reach them.
         outer = QVBoxLayout(self)
         outer.setContentsMargins(14, 14, 14, 14)
         outer.setSpacing(10)
@@ -578,7 +561,6 @@ class StartupModelSelectionDialog(QDialog):
         for m in self._models:
             self.gguf_combo.addItem(self._model_label(m), str(m.get("path") or ""))
             if m.get("not_chat") or m.get("draft_only"):
-                # a draft head, a vision projector or an embedding model: listed, but not pickable as the model to talk to
                 _item = self.gguf_combo.model().item(self.gguf_combo.count() - 1)
                 if _item is not None:
                     _item.setEnabled(False)
@@ -612,7 +594,6 @@ class StartupModelSelectionDialog(QDialog):
         refresh_ollama_btn.clicked.connect(self._refresh_ollama_models)
         form.addRow("", refresh_ollama_btn)
 
-        # Voice engine, chosen before hardware tuning, so a neural voice's VRAM is an up-front choice.
         self.tts_engine_combo = QComboBox()
         for _label, _key in _TTS_ENGINE_CHOICES:
             self.tts_engine_combo.addItem(_label, _key)
@@ -629,8 +610,6 @@ class StartupModelSelectionDialog(QDialog):
         form.addRow("Voice engine", self.tts_engine_combo)
         layout.addLayout(form)
 
-        # The model of each of ELI's other jobs, the same part as the Models page (eli/gui/panels/model_jobs.py), and
-        # every job's models to download, the same part as the first-boot wizard's (eli/gui/panels/model_catalogue)
         self.model_jobs = None
         self.model_catalogue = None
         self._jobs_toggle = self._fold(
@@ -646,13 +625,11 @@ class StartupModelSelectionDialog(QDialog):
         self.auto_tune_checkbox.setEnabled(False)
         layout.addWidget(self.auto_tune_checkbox)
 
-        # Direct context window, pre-filled with the ctx last chosen FOR THIS MODEL (ELI_FORCE_CTX, else the saved n_ctx for this model), else 0 = auto; applied as ELI_FORCE_CTX.
         _saved_ctx, _saved_for = 0, ""
         try:
             from eli.core.runtime_settings import load_settings as _rs_load
             _s = _rs_load() or {}
             _saved_ctx = int(_s.get("n_ctx", 0) or 0)
-            # Only the explicit n_ctx_model association counts (model_path changes on every load).
             _saved_for = str(_s.get("n_ctx_model") or "")
         except Exception:
             _saved_ctx, _saved_for = 0, ""
@@ -664,14 +641,12 @@ class StartupModelSelectionDialog(QDialog):
 
         _env_ctx = (os.environ.get("ELI_FORCE_CTX") or "").strip()
         if _env_ctx.isdigit() and int(_env_ctx) > 0:
-            _initial_ctx = int(_env_ctx)            # explicit in-session override
+            _initial_ctx = int(_env_ctx)
         elif _saved_ctx > 0 and _same_model:
-            _initial_ctx = _saved_ctx               # your last choice, for THIS model
+            _initial_ctx = _saved_ctx
         else:
-            # Auto (0): derived per model.
             _initial_ctx = 0
         self.ctx_window_spin = QSpinBox()
-        # no ceiling of ELI's own: the planner holds it to the trained length and the room (eli/core/load_plan.py); QSpinBox counts in int32
         self.ctx_window_spin.setRange(0, 2_147_483_647)
         self.ctx_window_spin.setSingleStep(2048)
         self.ctx_window_spin.setValue(_initial_ctx)
@@ -681,14 +656,12 @@ class StartupModelSelectionDialog(QDialog):
         self.ctx_fraction_spin.setRange(0.10, 0.95)
         self.ctx_fraction_spin.setSingleStep(0.05)
         self.ctx_fraction_spin.setDecimals(2)
-        # Default matches the optimizer and the gguf loader (0.9): VRAM is the real limit, this is the train-ctx cap.
         self.ctx_fraction_spin.setValue(float(os.environ.get("ELI_CTX_FRACTION", "0.9")))
         form.addRow("Context target fraction", self.ctx_fraction_spin)
 
         self.target_batch_spin = QSpinBox()
-        self.target_batch_spin.setRange(1, 2_147_483_647)     # llama.cpp holds it to the context
+        self.target_batch_spin.setRange(1, 2_147_483_647)
         self.target_batch_spin.setSingleStep(16)
-        # The batch asked for: ELI_TARGET_BATCH, else the batch setting; the load plan cuts it to what the cards hold and shows that below.
         _env_batch = (os.environ.get("ELI_TARGET_BATCH") or "").strip()
         if _env_batch.isdigit() and int(_env_batch) > 0:
             _initial_batch = int(_env_batch)
@@ -700,7 +673,7 @@ class StartupModelSelectionDialog(QDialog):
                 log.debug("batch setting unreadable for the start-up window", exc_info=True)
                 _initial_batch = self.target_batch_spin.minimum()
         self.target_batch_spin.setValue(_initial_batch)
-        self.initial_batch = int(self.target_batch_spin.value())   # what it opened with: not the user's choice
+        self.initial_batch = int(self.target_batch_spin.value())
         form.addRow("Target batch", self.target_batch_spin)
 
         self.compute_mode_combo = QComboBox()
@@ -797,7 +770,6 @@ class StartupModelSelectionDialog(QDialog):
         )
         form.addRow("Hardware fit profile", self.fit_priority_combo)
 
-        # Which GPUs ("gpu_devices" empty: every card) and the split ("tensor_split" empty: the planner's own, by free memory).
         try:
             from eli.core.runtime_settings import load_settings as _ls_gpu
             _gpu_saved = _ls_gpu() or {}
@@ -886,7 +858,6 @@ class StartupModelSelectionDialog(QDialog):
         self._refresh_gpu_pack_controls()
 
         self.vram_reserve_spin = QSpinBox()
-        # 0 = measured: what llama.cpp takes on each card after a load is left free (eli/core/load_plan.py, headroom); a figure here is used as given.
         self.vram_reserve_spin.setRange(0, int(max([float(g.get("total_mb") or 0) for g in self._gpus], default=0))
                                         or 2_147_483_647)
         self.vram_reserve_spin.setSingleStep(max(1, int(self.vram_reserve_spin.maximum() // 64)))
@@ -914,13 +885,11 @@ class StartupModelSelectionDialog(QDialog):
         )
 
         def _apply_env():
-            # Direct context window wins (0 = auto → let fraction/VRAM size it).
             _ctx_window = int(self.ctx_window_spin.value())
             if _ctx_window > 0:
                 os.environ["ELI_FORCE_CTX"] = str(_ctx_window)
             else:
                 os.environ.pop("ELI_FORCE_CTX", None)
-            # Record WHICH model this context was chosen for, so the next launch tells a deliberate setting from a leftover.
             try:
                 from eli.core.runtime_settings import update_settings as _rs_update
                 _chosen_for = (self.model_path_input.text().strip()
@@ -928,11 +897,9 @@ class StartupModelSelectionDialog(QDialog):
                 if _ctx_window > 0 and _chosen_for:
                     _rs_update(n_ctx_model=str(Path(_chosen_for).name))
                 elif _ctx_window <= 0:
-                    _rs_update(n_ctx_model="")     # back to auto — no association
+                    _rs_update(n_ctx_model="")
             except Exception:
-                # Observable, not swallowed.
                 log.debug("could not record the context/model association", exc_info=True)
-            # Commit what is still being TYPED before reading it (interpretText(); a no-op when nothing is pending).
             for _spin in (self.ctx_fraction_spin, self.target_batch_spin,
                           self.ram_budget_spin, self.vram_reserve_spin,
                           self.model_train_ctx_spin):
@@ -966,7 +933,7 @@ class StartupModelSelectionDialog(QDialog):
             if int(self.vram_reserve_spin.value()) > 0:
                 os.environ["ELI_VRAM_RESERVE_MB"] = str(int(self.vram_reserve_spin.value()))
             else:
-                os.environ.pop("ELI_VRAM_RESERVE_MB", None)        # measured
+                os.environ.pop("ELI_VRAM_RESERVE_MB", None)
             _cmode = str(self.compute_mode_combo.currentData() or "auto")
             try:
                 from eli.core.runtime_settings import update_settings as _rs_cm
@@ -1004,7 +971,6 @@ class StartupModelSelectionDialog(QDialog):
             """The OK step's slow part: Whisper loaded on its card before the language model is planned,
             off the window's thread (_accept_wrapper), touching no widget. The load itself is planned
             once, by the loader (eli/core/load_plan.py), after the model loaded now is closed."""
-            # Preload faster-whisper FIRST (warmed on a GPU), so its memory is taken before the language model is planned.
             try:
                 from eli.perception.local_whisper_stt import preload_model as _eli_preload_whisper
                 if _eli_preload_whisper():
@@ -1019,12 +985,11 @@ class StartupModelSelectionDialog(QDialog):
 
         def _accept_wrapper():
             if getattr(self, "_preparing_load", False):
-                return              # OK pressed again while the first press is being prepared
+                return
             selected_path = self.model_path_input.text().strip()
             chosen = selected_path or str(self.gguf_combo.currentData() or "").strip()
             from eli.gui.off_thread import run_pumping
             if self.selected_provider() != "ollama" and chosen and self.should_load_now():
-                # What this llama.cpp cannot run is said before anything is let go of (read without loading weights).
                 from eli.cognition.model_load_diagnostics import cannot_run
                 self._preparing_load = True
                 buttons.setEnabled(False)
@@ -1034,9 +999,8 @@ class StartupModelSelectionDialog(QDialog):
                     buttons.setEnabled(True)
                     self._preparing_load = False
                 if why and not self._carry_on_without_loading(why):
-                    return          # back to the window to choose another model
+                    return
             _apply_env()
-            # Off the window's thread: the window is kept alive while it runs.
             self._preparing_load = True
             buttons.setEnabled(False)
             try:
@@ -1044,14 +1008,13 @@ class StartupModelSelectionDialog(QDialog):
             finally:
                 buttons.setEnabled(True)
                 self._preparing_load = False
-            if self.isVisible():    # closed meanwhile (Esc, the close button): not accepted
+            if self.isVisible():
                 _old_accept()
 
         self.accept = _accept_wrapper
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         outer.addWidget(buttons)
-        # the wheel scrolls the options: over a box it changed the box's value (a context size, the GPU layers)
         for box in body.findChildren(QComboBox) + body.findChildren(QAbstractSpinBox):
             box.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             box.installEventFilter(self)
@@ -1080,7 +1043,6 @@ class StartupModelSelectionDialog(QDialog):
         self.resize(min(max(self.sizeHint().width(), self.minimumWidth()), room.width()), min(want, room.height()))
 
     def eventFilter(self, watched, event):
-        # a box the pointer passes over while the options scroll is left as it is, unless it was clicked into first
         if (event.type() == QEvent.Type.Wheel and isinstance(watched, (QComboBox, QAbstractSpinBox))
                 and not watched.hasFocus()):
             QApplication.sendEvent(self._options.verticalScrollBar(), event)
@@ -1141,7 +1103,7 @@ class StartupModelSelectionDialog(QDialog):
             idx = self.provider_combo.findData("custom_gguf")
             if idx >= 0:
                 self.provider_combo.setCurrentIndex(idx)
-            self._select_model_path(file_path)    # the list shows what will load, not the last pick
+            self._select_model_path(file_path)
 
     def _populate_compute_mode_combo(self) -> None:
         self.compute_mode_combo.clear()
@@ -1174,7 +1136,6 @@ class StartupModelSelectionDialog(QDialog):
         self._refresh_hw_summary()
 
     def _on_moe_choice_changed(self, _index: int) -> None:
-        # the plan below is made with the choice shown (load_plan reads moe_offload.mode())
         os.environ["ELI_MOE_EXPERT_OFFLOAD"] = str(self.moe_offload_combo.currentData() or "auto")
         self._schedule_plan_preview()
 
@@ -1256,11 +1217,10 @@ class StartupModelSelectionDialog(QDialog):
             "fit_priority": str(self.fit_priority_combo.currentData() or "balanced"),
             "gpu_devices": choice["gpu_devices"], "tensor_split": choice["tensor_split"],
             "cpu_only": choice["cpu_only"] or str(self.compute_mode_combo.currentData() or "auto") == "cpu",
-            # the plan the load will make: the model loaded now is closed first
             "as_if_unloaded": True,
         }
         if int(self.target_batch_spin.value()) != int(getattr(self, "initial_batch", 0) or 0):
-            overrides["batch_typed"] = True           # changed here: the user's batch, never raised
+            overrides["batch_typed"] = True
         self._plan_generation += 1
         self.plan_preview_label.setText("Working out how the model will load…")
         generation = self._plan_generation
@@ -1269,15 +1229,14 @@ class StartupModelSelectionDialog(QDialog):
                     self._on_plan_preview)
 
     def _on_plan_preview(self, generation: int, text: str, shares=None) -> None:
-        if generation != self._plan_generation:     # a newer choice has a newer plan coming
+        if generation != self._plan_generation:
             return
         self.plan_preview_label.setText(text)
-        # On automatic the share boxes show the split the plan chose.
         if shares and getattr(self, "gpu_split_combo", None) is not None \
                 and self.gpu_split_combo.currentData() != "manual":
             for i, (_index, _cb, share) in enumerate(getattr(self, "_gpu_rows", []) or []):
                 if i < len(shares):
-                    share.blockSignals(True)          # a shown figure is no new choice to plan for
+                    share.blockSignals(True)
                     share.setValue(max(share.minimum(), int(round(shares[i] * 100))))
                     share.blockSignals(False)
 
@@ -1326,7 +1285,6 @@ class StartupModelSelectionDialog(QDialog):
         provider = self.selected_provider()
         is_ollama = provider == "ollama"
         if is_ollama:
-            # Ollama chosen here: start its local server (off the GUI thread) so its models can be listed
             try:
                 from eli.gui.widgets.ollama_model_selector import _start_ollama_for_choice
                 _start_ollama_for_choice()
@@ -1338,7 +1296,6 @@ class StartupModelSelectionDialog(QDialog):
         self.ollama_model_combo.setEnabled(is_ollama)
         self.auto_tune_checkbox.setChecked(not is_ollama)
         self.auto_tune_checkbox.setEnabled(False)
-        # Selecting the Ollama provider lists the installed models at once.
         if is_ollama:
             self._auto_load_ollama_models()
 
@@ -1350,7 +1307,6 @@ class StartupModelSelectionDialog(QDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
-        # Whatever filled the path box, the dropdown must name the same model (settings may load after the first selection).
         if not getattr(self, "_aligned_once", False):
             self._aligned_once = True
             try:
@@ -1445,7 +1401,6 @@ class StartupModelSelectionDialog(QDialog):
                 except Exception:
                     continue
         if idx < 0 and target:
-            # A saved path outside the scanned folders is listed (sized when it can be), so the dropdown never names another model than the one that loads.
             try:
                 _size_gb = file_size_gib(target)
             except Exception:
@@ -1504,8 +1459,6 @@ class StartupModelSelectionDialog(QDialog):
         super().accept()
 
 
-# ── Model download worker ──
-
 class _SupportAssetsThread(QThread):
     """Fetch required embedder + voice weights (idempotent) off the UI thread."""
     finished_result = pyqtSignal(dict)
@@ -1515,7 +1468,6 @@ class _SupportAssetsThread(QThread):
 
     def run(self):
         out: Dict[str, Any] = {"embedder": {}, "voice": {}}
-        # First-boot support assets (memory + voice) are fetched in a scoped allow_network window, as model_download does.
         try:
             from contextlib import ExitStack
             from eli.core.netguard import allow_network
@@ -1526,7 +1478,6 @@ class _SupportAssetsThread(QThread):
                 out["embedder"] = aux[0] if aux else {"ok": False, "error": "no embedder entry"}
                 from eli.runtime.voice_assets import ensure_voice_assets
                 out["voice"] = ensure_voice_assets()
-            # The GPU voice's runtime is made on a thread of its own where the GPU has room (a few GB); Kokoro speaks meanwhile.
             try:
                 from eli.perception import qwen3_runtime
                 out["voice_gpu"] = qwen3_runtime.make_if_room(background=True)
@@ -1540,8 +1491,6 @@ class _SupportAssetsThread(QThread):
                 out["voice"] = {"kokoro": {"ok": False, "error": str(exc)}, "whisper": {"ok": False}}
         self.finished_result.emit(out)
 
-
-# ── FirstBootWizard ──
 
 _WIZARD_QSS = """
 QDialog { background: #16181d; }
@@ -1642,8 +1591,6 @@ class FirstBootWizard(QDialog):
         self._tabs.currentChanged.connect(self._on_tab_changed)
         self._on_tab_changed(0)
 
-    # ── Tab builders ──
-
     def _build_welcome_tab(self):
         w = QWidget()
         v = QVBoxLayout(w)
@@ -1703,7 +1650,6 @@ class FirstBootWizard(QDialog):
         title.setStyleSheet("font-size:15px;font-weight:bold;color:#22d3ee;")
         v.addWidget(title)
 
-        # Provider choice
         prow = QHBoxLayout()
         prow.addWidget(QLabel("Provider:"))
         self._wiz_provider = QComboBox()
@@ -1714,7 +1660,6 @@ class FirstBootWizard(QDialog):
         prow.addStretch()
         v.addLayout(prow)
 
-        # GGUF path browser
         self._gguf_widget = QWidget()
         gv = QVBoxLayout(self._gguf_widget)
         gv.setContentsMargins(0, 8, 0, 0)
@@ -1732,7 +1677,6 @@ class FirstBootWizard(QDialog):
         hint.setStyleSheet("color:#60a5fa;font-size:11px;")
         gv.addWidget(hint)
 
-        # ── Download models: every job's, from ELI's catalogue (eli/gui/panels/model_catalogue) ──
         dl_title = QLabel("— or — download one now:")
         dl_title.setStyleSheet("color:#22d3ee;font-weight:bold;margin-top:8px;")
         gv.addWidget(dl_title)
@@ -1761,7 +1705,6 @@ class FirstBootWizard(QDialog):
 
         v.addWidget(self._gguf_widget)
 
-        # Ollama section
         self._ollama_widget = QWidget()
         ov = QVBoxLayout(self._ollama_widget)
         ov.setContentsMargins(0, 8, 0, 0)
@@ -1774,7 +1717,6 @@ class FirstBootWizard(QDialog):
             "as a local service, so it works with the Net toggle off.")
         ov.addWidget(self._wiz_ollama_host)
         ov.addWidget(QLabel("Model (pick one you already have, or type a name):"))
-        # Editable combo: installed models are selectable, and a name not yet pulled can be typed.
         self._wiz_ollama_model = QComboBox()
         self._wiz_ollama_model.setEditable(True)
         ov.addWidget(self._wiz_ollama_model)
@@ -1784,7 +1726,6 @@ class FirstBootWizard(QDialog):
         v.addWidget(self._ollama_widget)
         self._ollama_widget.setVisible(False)
 
-        # Voice engine, the same choice as the model picker, for a brand-new user before the model loads.
         v.addWidget(QLabel("Voice engine:"))
         self._wiz_tts_engine = QComboBox()
         for _label, _key in _TTS_ENGINE_CHOICES:
@@ -1841,14 +1782,11 @@ class FirstBootWizard(QDialog):
         v.addStretch()
         self._tabs.addTab(w, "3 — Hardware")
 
-    # ── Navigation ──
-
     def _on_tab_changed(self, idx: int):
         last = self._tabs.count() - 1
         self._back_btn.setEnabled(idx > 0)
         self._next_btn.setVisible(idx < last)
         self._finish_btn.setVisible(idx == last)
-        # Step 3 promises automatic detection — run it on first entry, not on click.
         if idx == 2 and not self._hw_auto_ran:
             self._hw_auto_ran = True
             self._run_hw_detection()
@@ -1883,13 +1821,10 @@ class FirstBootWizard(QDialog):
     def _go_back(self):
         self._tabs.setCurrentIndex(self._tabs.currentIndex() - 1)
 
-    # ── Helpers ──
-
     def _sync_wiz_provider(self):
         is_ollama = self._wiz_provider.currentData() == "ollama"
         self._gguf_widget.setVisible(not is_ollama)
         self._ollama_widget.setVisible(is_ollama)
-        # Auto-surface installed models the moment Ollama is chosen (quiet).
         if is_ollama and self._wiz_ollama_model.count() == 0:
             names, _err = _query_ollama_tags(self._wiz_ollama_host.text().strip(), timeout=2)
             if names:
@@ -1987,8 +1922,6 @@ class FirstBootWizard(QDialog):
             if not whisper.get("ok"):
                 parts.append(f"whisper: {whisper.get('error','missing')}")
             self._voice_status.setText("✗ Voice: " + "; ".join(parts))
-
-    # ── Download ──
 
     def _on_model_downloaded(self, res: Dict[str, Any]):
         """A chat model downloaded is the one this wizard chooses, said with how much of it fits the GPU; another
@@ -2108,8 +2041,6 @@ class FirstBootWizard(QDialog):
             self._hw_result_label.setStyleSheet("color:#ff5d73;font-size:12px;")
             self._hw_result_label.setText(f"Detection failed: {exc}")
 
-    # ── Public accessors ──
-
     def selected_provider(self) -> str:
         return str(self._wiz_provider.currentData() or "bundled_gguf")
 
@@ -2128,7 +2059,7 @@ class FirstBootWizard(QDialog):
         except Exception:
             return "auto"
 
-    selected_tts_voice = StartupModelSelectionDialog.selected_tts_voice   # one rule for both windows
+    selected_tts_voice = StartupModelSelectionDialog.selected_tts_voice
 
     def accept(self):
         provider = self.selected_provider()

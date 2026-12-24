@@ -20,13 +20,6 @@ from eli.gui.qt_compat import QTimer, QWidget, QPainter, QPen, QBrush, QColor
 
 log = logging.getLogger(__name__)
 
-# Expression → face parameters. All in [-1, 1] unless noted:
-#   brow   brow vertical (−down/angry … +raised/surprised)
-#   slant  inner-brow slant (−angry frown … +worried)
-#   eye    eye openness (0 shut … 1 wide)
-#   curve  mouth curve (−frown … +smile)
-#   open   mouth openness (0 closed … 1 agape)
-#   pupil  vertical pupil offset (−up … +down)
 _FACES = {
     "neutral":   {"brow": 0.0,  "slant": 0.0,  "eye": 0.8, "curve": 0.05, "open": 0.0,  "pupil": 0.0},
     "smiling":   {"brow": 0.15, "slant": 0.15, "eye": 0.8, "curve": 0.7,  "open": 0.0,  "pupil": 0.0},
@@ -47,7 +40,6 @@ _FACES = {
     "confident": {"brow": 0.0,  "slant": -0.05,"eye": 0.75,"curve": 0.4,  "open": 0.05, "pupil": 0.2},
     "manic":     {"brow": 0.6,  "slant": 0.0,  "eye": 1.0, "curve": 0.9,  "open": 0.4,  "pupil": -0.3},
     "intense":   {"brow": -0.3, "slant": -0.1, "eye": 0.65,"curve": -0.1, "open": 0.0,  "pupil": 0.0},
-    # world-view expressions (persona_mapper) reuse the closest face
     "concerned": {"brow": 0.2,  "slant": 0.3,  "eye": 0.8, "curve": -0.3, "open": 0.05, "pupil": 0.2},
     "cautious":  {"brow": 0.1,  "slant": 0.1,  "eye": 0.7, "curve": -0.1, "open": 0.0,  "pupil": 0.2},
     "reflective":{"brow": 0.15, "slant": 0.1,  "eye": 0.6, "curve": 0.05, "open": 0.0,  "pupil": -0.2},
@@ -68,18 +60,18 @@ class EliFaceWidget(QWidget):
         self._target = face_params("neutral")
         self._cur = dict(self._target)
         self._expression = "neutral"
-        self._blink = 1.0            # 1 = open, dips to 0 on a blink
+        self._blink = 1.0
         self._blink_phase = 0.0
         self._next_blink = random.uniform(2.0, 5.0)
         self._t = 0.0
-        self._speaking = False       # lip-sync: mouth animates while ELI talks
-        self._thinking = False       # a focused "working" look while generating
-        self._mouth_lipsync = 0.0    # extra mouth openness from speech
+        self._speaking = False
+        self._thinking = False
+        self._mouth_lipsync = 0.0
         self._skin = QColor("#f4f7cf")
         self._ink = QColor("#2d3220")
 
         self._timer = QTimer(self)
-        self._timer.setInterval(50)   # 20 fps — cheap, smooth enough
+        self._timer.setInterval(50)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
         self._poll = poll_tone
@@ -89,7 +81,6 @@ class EliFaceWidget(QWidget):
             self._tone_timer.timeout.connect(self._poll_tone)
             self._tone_timer.start()
 
-    # ── control ──
     def set_expression(self, expression: str) -> None:
         expr = str(expression or "neutral").lower()
         if expr == self._expression:
@@ -101,8 +92,6 @@ class EliFaceWidget(QWidget):
         return self._expression
 
     def _poll_tone(self) -> None:
-        # Priority: thinking > speaking-lip-sync > expressed tone. Thinking wins the
-        # face (a focused look); speaking keeps the tone face but animates the mouth.
         try:
             from eli.cognition import expression_state as _es
             self._thinking = _es.is_thinking()
@@ -116,13 +105,10 @@ class EliFaceWidget(QWidget):
         except Exception:
             log.debug("eli_face: tone poll failed", exc_info=True)
 
-    # ── animation ──
     def _tick(self) -> None:
         self._t += 0.05
-        # Ease current params toward target (smooth morph between expressions).
         for k, tv in self._target.items():
             self._cur[k] += (tv - self._cur[k]) * 0.18
-        # Lip-sync while ELI speaks: from the real speech amplitude if the player reports it, else a talk oscillation.
         try:
             from eli.cognition import expression_state as _es
             speaking = _es.is_speaking()
@@ -133,14 +119,12 @@ class EliFaceWidget(QWidget):
             if amp > 0.0:
                 target_open = min(0.6, amp * 0.7)
             else:
-                # Two overlaid sines → an irregular, mouth-like flap, not a metronome.
                 osc = 0.5 + 0.5 * math.sin(self._t * 13.0)
                 osc *= 0.6 + 0.4 * math.sin(self._t * 4.3 + 1.0)
                 target_open = 0.12 + 0.4 * max(0.0, osc)
             self._mouth_lipsync += (target_open - self._mouth_lipsync) * 0.5
         else:
             self._mouth_lipsync += (0.0 - self._mouth_lipsync) * 0.35
-        # Blink scheduling.
         if self._blink_phase > 0:
             self._blink_phase -= 0.16
             self._blink = abs(math.cos(max(0.0, self._blink_phase) * math.pi))
@@ -151,7 +135,6 @@ class EliFaceWidget(QWidget):
             self._next_blink = self._t + random.uniform(2.5, 6.0)
         self.update()
 
-    # ── painting ──
     def paintEvent(self, _event) -> None:  # noqa: N802 (Qt override)
         try:
             self._paint()
@@ -182,7 +165,6 @@ class EliFaceWidget(QWidget):
             p.setBrush(QBrush(QColor("#ffffff")))
             p.setPen(QPen(self._ink, max(1.5, r * 0.02)))
             p.drawEllipse(int(ex - eye_w / 2), int(eye_y - eye_h / 2), int(eye_w), int(eye_h))
-            # Pupil (only when the eye is meaningfully open).
             if c["eye"] * self._blink > 0.25:
                 pr = eye_w * 0.34
                 px = ex - pr / 2
@@ -191,19 +173,16 @@ class EliFaceWidget(QWidget):
                 p.setPen(QPen(self._ink, 1))
                 p.drawEllipse(int(px), int(py), int(pr), int(pr))
 
-        # Brows — a line per side. `brow` raises/lowers both; `slant` tilts the inner
-        # end (+ = inner up = worried ^, − = inner down = angry V).
         brow_y = eye_y - r * 0.42 - c["brow"] * r * 0.12
         brow_len = r * 0.42
         p.setPen(QPen(self._ink, max(2.5, r * 0.055)))
         for sign in (-1, 1):
             bx = cx + sign * eye_dx
-            inner_x = bx - sign * (brow_len / 2)   # toward the centre of the face
-            outer_x = bx + sign * (brow_len / 2)   # toward the side
+            inner_x = bx - sign * (brow_len / 2)
+            outer_x = bx + sign * (brow_len / 2)
             inner_y = brow_y - c["slant"] * r * 0.16
             p.drawLine(int(inner_x), int(inner_y), int(outer_x), int(brow_y))
 
-        # Mouth: an arc; curve sets smile/frown, open sets height, plus lip-sync openness while ELI speaks.
         open_amt = c["open"] + self._mouth_lipsync
         mouth_w = r * 0.9
         mouth_h = r * (0.15 + 0.6 * open_amt) + abs(c["curve"]) * r * 0.35
@@ -215,7 +194,6 @@ class EliFaceWidget(QWidget):
             p.drawChord(int(mx), int(my - mouth_h / 2), int(mouth_w), int(mouth_h),
                         0 if c["curve"] >= 0 else 180 * 16, 180 * 16 if c["curve"] >= 0 else -180 * 16)  # noqa: E501
         else:
-            # Closed mouth: an arc bowed up (smile) or down (frown).
             span = int(160 * 16)
             if c["curve"] >= 0:
                 p.drawArc(int(mx), int(my - mouth_h), int(mouth_w), int(mouth_h * 2),

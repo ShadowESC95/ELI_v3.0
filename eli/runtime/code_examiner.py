@@ -27,7 +27,6 @@ from typing import Any, Dict, List, Optional
 
 from eli.utils.log import get_logger
 
-# Reuse the self-improvement engine's import/path helpers; the tree examined is _patch_root(), read at each use.
 from eli.runtime.self_improvement import (
     _smoke_import_module,
     _dotted_module_for_path,
@@ -37,10 +36,8 @@ from eli.core.paths import artifacts_dir
 
 log = get_logger(__name__)
 
-# Cap the default sweep so the Tier-3 LLM pass stays bounded.
 MAX_SWEEP_FILES = int(os.environ.get("ELI_EXAMINE_MAX_FILES", "25"))
 TIER3_MAX_FILES = int(os.environ.get("ELI_EXAMINE_TIER3_MAX_FILES", "8"))
-# Max line-windows to deep-review per file; bounds the LLM cost per file.
 TIER3_MAX_CHUNKS = int(os.environ.get("ELI_EXAMINE_TIER3_MAX_CHUNKS", "3"))
 
 
@@ -55,11 +52,10 @@ def _max_file_chars() -> int:
             return max(1, int(window * float(chars_per_token()) / 2))
     except Exception:
         log.debug("loaded window unavailable for code windows", exc_info=True)
-    return sys.maxsize                # no window known: nothing to fit it to
+    return sys.maxsize
 
 TIER_CONF = {1: 0.95, 2: 0.70, 3: 0.40}
 
-# Small alias map so "examine the orchestrator" resolves without a path.
 _MODULE_ALIASES = {
     "orchestrator": "eli/cognition/orchestrator.py",
     "router": "eli/execution/router_enhanced.py",
@@ -77,7 +73,6 @@ _MODULE_ALIASES = {
     "eli pro audio gui": "eli/gui/main_window/window.py",
 }
 
-# Curated fallback set when no files are named and git gives us nothing.
 _CORE_FALLBACK = [
     "eli/execution/router_enhanced.py",
     "eli/execution/executor_enhanced.py",
@@ -89,19 +84,18 @@ _CORE_FALLBACK = [
 
 @dataclass
 class Finding:
-    file: str            # path relative to project root
-    tier: int            # 1 | 2 | 3
-    confidence: float    # see TIER_CONF
-    kind: str            # e.g. "syntax", "import", "unused-import", "logic"
+    file: str
+    tier: int
+    confidence: float
+    kind: str
     message: str
     line: Optional[int] = None
-    needs_confirmation: bool = False   # True for Tier 3
+    needs_confirmation: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
 
-# Target resolution
 def _rel(p: Path) -> str:
     try:
         return str(p.resolve().relative_to(_patch_root()))
@@ -134,23 +128,19 @@ def _extract_named_paths(request: str) -> List[Path]:
             seen.add(key)
             out.append(rp)
 
-    # 1) explicit path tokens ending in .py (eli/..., ./..., ~/..., absolute)
     for tok in re.findall(r"[~./\w-]*\.py\b", raw):
         cand = Path(os.path.expanduser(tok))
         if not cand.is_absolute():
             cand = root / cand
         _add(cand)
 
-    # 2) dotted modules: eli.cognition.orchestrator
     for tok in re.findall(r"\beli(?:\.\w+)+\b", raw):
         _add(root / (tok.replace(".", "/") + ".py"))
 
-    # 3) aliases ("the orchestrator", "the router", "your gui file")
     for alias, rel in _MODULE_ALIASES.items():
         if re.search(rf"\b{re.escape(alias)}\b", low):
             _add(root / rel)
 
-    # 4) bare "gui" when the user is auditing wiring (not "gui runtime audit proof")
     if re.search(r"\b(gui|gui file|your gui)\b", low) and re.search(
         r"\b(audit|examine|review|inspect|scan|check|wired|wiring)\b", low
     ):
@@ -193,20 +183,17 @@ def _git_recent_py(days: int = 7, max_files: int = MAX_SWEEP_FILES) -> List[Path
             key = str(p)
             if key in seen or not p.exists() or not _inside_project(p):
                 continue
-            # Keep the examiner focused on the package itself.
             if not str(p.relative_to(root)).startswith("eli/"):
                 continue
             seen.add(key)
             found.append(p)
 
-    _collect(["ls-files", "-m"])                          # locally modified
+    _collect(["ls-files", "-m"])
     _collect(["log", f"--since={days} days ago", "--name-only", "--pretty=format:"])
     return found[:max_files]
 
 
-# "it", "that file", "the code": the request points back at the file just examined or fixed.
 _POINTS_BACK = re.compile(r"\b(?:it|(?:that|this|the|same)\s+(?:file|code|script|module))\b", re.I)
-# The project's code as a whole: the only code this examiner reads (_inside_project).
 _THE_CODEBASE = re.compile(r"\b(?:code\s*base|repo(?:sitory)?|source\s+code|source\s+tree)\b", re.I)
 
 
@@ -232,7 +219,6 @@ def resolve_targets(request: str) -> List[Path]:
     return []
 
 
-# Tier 1: deterministic (syntax + import)
 def _tier1(path: Path) -> List[Finding]:
     rel = _rel(path)
     findings: List[Finding] = []
@@ -244,7 +230,6 @@ def _tier1(path: Path) -> List[Finding]:
     try:
         ast.parse(src)
     except SyntaxError as e:
-        # A syntax error means the file can't even be imported; report and stop.
         return [Finding(rel, 1, TIER_CONF[1], "syntax",
                         f"SyntaxError: {e.msg}", line=e.lineno)]
 
@@ -258,7 +243,6 @@ def _tier1(path: Path) -> List[Finding]:
     return findings
 
 
-# Tier 2: static lint (pyflakes if available, else conservative AST)
 def _tier2_pyflakes(path: Path, src: str) -> Optional[List[Finding]]:
     """pyflakes' findings through the one wrapper (eli.coding.verification.pyflakes_messages, which
     drops star-import noise); None when pyflakes is not here or could not check the file."""
@@ -290,9 +274,9 @@ def _tier2_ast_unused_imports(path: Path, src: str) -> List[Finding]:
     try:
         tree = ast.parse(src)
     except SyntaxError:
-        return findings  # Tier 1 already reported it
+        return findings
 
-    imported: Dict[str, int] = {}   # bound name -> lineno
+    imported: Dict[str, int] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -300,7 +284,7 @@ def _tier2_ast_unused_imports(path: Path, src: str) -> List[Finding]:
                 imported.setdefault(name, node.lineno)
         elif isinstance(node, ast.ImportFrom):
             if node.names and node.names[0].name == "*":
-                continue  # star imports — can't track
+                continue
             for alias in node.names:
                 name = alias.asname or alias.name
                 imported.setdefault(name, node.lineno)
@@ -316,7 +300,6 @@ def _tier2_ast_unused_imports(path: Path, src: str) -> List[Finding]:
             if isinstance(base, ast.Name):
                 used.add(base.id)
 
-    # __all__ / re-export modules: skip to avoid false positives.
     if "__all__" in src:
         return findings
     for name, lineno in imported.items():
@@ -340,7 +323,6 @@ def _tier2(path: Path) -> List[Finding]:
     return findings
 
 
-# Tier 3: local-LLM logic review (low confidence, gated)
 _TIER3_SYS = (
     "You are a precise code reviewer. Report ONLY concrete, specific bugs you can "
     "point to (logic errors, wrong conditions, off-by-one, unhandled None, etc.). "
@@ -406,7 +388,6 @@ def _tier3_review_window(rel: str, lo: int, hi: int, body: str, partial: bool) -
             line = int(line) if line is not None else None
         except Exception:
             line = None
-        # Reject a finding citing a line outside this window.
         if line is not None and not (lo <= line <= hi):
             continue
         out.append(Finding(rel, 3, TIER_CONF[3], "logic", issue,
@@ -424,7 +405,7 @@ def _tier3(path: Path) -> List[Finding]:
         return []
     numbered = [f"{i + 1}\t{ln}" for i, ln in enumerate(src.splitlines())]
     windows = list(_tier3_windows(numbered))
-    capped = windows[:TIER3_MAX_CHUNKS]   # bound the LLM cost per file
+    capped = windows[:TIER3_MAX_CHUNKS]
     partial = len(capped) > 1 or len(windows) > len(capped)
     findings: List[Finding] = []
     for (lo, hi, body) in capped:
@@ -432,7 +413,6 @@ def _tier3(path: Path) -> List[Finding]:
     return findings
 
 
-# Orchestration
 def examine(paths: List[Path], *, run_tier3: bool = True) -> List[Finding]:
     """Run the three tiers over the given files. Tier 3 is capped separately."""
     findings: List[Finding] = []
@@ -440,7 +420,6 @@ def examine(paths: List[Path], *, run_tier3: bool = True) -> List[Finding]:
     for p in paths:
         t1 = _tier1(p)
         findings.extend(t1)
-        # If the file has a hard syntax error, deeper tiers are meaningless.
         if any(f.kind == "syntax" for f in t1):
             continue
         findings.extend(_tier2(p))
@@ -450,7 +429,6 @@ def examine(paths: List[Path], *, run_tier3: bool = True) -> List[Finding]:
     return findings
 
 
-# Only genuine breakage is auto-fixable; cosmetic lint is report-only, as the local model botches such fixes.
 _REAL_BREAKAGE_KINDS = frozenset({"syntax", "import", "read-error"})
 
 
@@ -460,7 +438,7 @@ def is_real_breakage(f: "Finding") -> bool:
     kind = str(getattr(f, "kind", "") or "")
     if kind in _REAL_BREAKAGE_KINDS:
         return True
-    if kind == "lint":  # pyflakes mixes real "undefined name" with cosmetic warnings
+    if kind == "lint":
         return "undefined name" in str(getattr(f, "message", "") or "").lower()
     return False
 
@@ -516,7 +494,6 @@ def format_report(paths: List[Path], findings: List[Finding], *, allow_fix: bool
                     log.debug("tier3 fp check skipped", exc_info=True)
             lines.append(f"  - [{f.file}{loc}] {f.message}  (conf {f.confidence:.2f}){note}")
 
-    # Only genuine breakage is offered for fixing, and only when specific files were named.
     fixable = [f for f in findings if is_real_breakage(f)]
     cosmetic = [f for f in findings
                 if f.tier in (1, 2) and not is_real_breakage(f)]
@@ -542,7 +519,6 @@ def format_report(paths: List[Path], findings: List[Finding], *, allow_fix: bool
     return "\n".join(lines)
 
 
-# Fix generation: finding → targeted {file, old, new} patch (broker)
 _FIX_SYS = (
     "You are ELI's code-patch engine. You fix ONE specific issue in a real source file. "
     "'old' MUST be copied CHARACTER-FOR-CHARACTER from the provided code (exact text, exact "
@@ -618,7 +594,6 @@ def _validate_patch(src: str, patch: Dict[str, Any]) -> Optional[str]:
         return "patch has an empty 'old'"
     if not isinstance(new, str):
         return "patch 'new' is not a string"
-    # The applier's own rule: an `old` that occurs twice is refused, so the generator retries with the reason.
     from eli.runtime.self_improvement import _replace_exactly_once
     changed, why = _replace_exactly_once(src, old, new)
     if changed is None:
@@ -635,7 +610,7 @@ def _fix_attempt_budget() -> int:
     stronger one usually lands attempt 1. Derived from the capability tier (no model identity)."""
     try:
         from eli.core.model_tier import tier_scale
-        return max(2, min(4, int(round(5 - tier_scale()))))  # small 1.0→4 … frontier 4.0→2
+        return max(2, min(4, int(round(5 - tier_scale()))))
     except Exception:
         return 3
 
@@ -691,7 +666,6 @@ def generate_fix_patch(finding: Dict[str, Any]) -> Dict[str, Any]:
             last_err = f"patch JSON parse failed: {e}"
             continue
         if patch.get("ok") is False or patch.get("reason"):
-            # The model explicitly declined — that's a terminal answer, not a retry.
             return {"ok": False, "error": patch.get("reason") or "model declined to patch"}
         if not all(k in patch for k in ("old", "new")):
             last_err = "patch missing old/new"
@@ -710,7 +684,6 @@ def generate_fix_patch(finding: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": False, "error": f"no valid patch after {attempts} attempts: {last_err}"}
 
 
-# Pending-fix state (mirrors grounded_remediation's pending pattern)
 _PENDING_TTL_SECONDS = 600
 
 
@@ -720,7 +693,6 @@ def _pending_file() -> Path:
     return path
 
 
-# Last file path the user referred to in this conversation (request_context), for a bare "fix the file".
 def set_last_file(path: Any) -> None:
     from eli.kernel.request_context import keep_for_conversation
     keep_for_conversation("last_file", str(path or "").strip() or None)
@@ -776,14 +748,12 @@ def clear_pending_fix(*, asked_at: Optional[float] = None) -> None:
     """Withdraw the fix waiting for the user's yes; with `asked_at`, not one offered since then."""
     if _offer_made_since(asked_at):
         return
-    # missing_ok: clearing an absent file is the normal case, not an error.
     try:
         _pending_file().unlink(missing_ok=True)
     except OSError:
         log.debug("could not clear the pending code fix", exc_info=True)
 
 
-# Last-audit persistence, with no TTL, so "list the errors you found" replays the real audit.
 def _last_audit_file() -> Path:
     path = artifacts_dir() / "code_exam_last.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -800,7 +770,7 @@ def save_last_audit(paths: List[Path], findings: List[Finding]) -> None:
         _last_audit_file().write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
-        log.debug("suppressed exception", exc_info=True)  # persistence is best-effort; the live report already went out
+        log.debug("suppressed exception", exc_info=True)
 
 
 def get_last_audit() -> Optional[Dict[str, Any]]:
@@ -821,7 +791,6 @@ _RECALL_RE = re.compile(
     + _RECALL_VERBS + r"\b.{0,60}\b(?:errors?|issues?|findings?|problems?|breakages?)\b.{0,40}\b(?:found|flagged|reported|earlier|before|audit|scan)"
     r"|(?:errors?|issues?|findings?|problems?|breakages?)\b.{0,20}\byou\s+(?:found|flagged|reported)"
     r"|(?:last|previous|that)\s+(?:audit|scan|examination|code\s+exam)"
-    # A definite reference to an existing report, not a fresh-scan target.
     r"|" + _RECALL_VERBS + r"\b.{0,40}\b(?:the|those|these|each\s+of\s+(?:those|these|them)|all(?:\s+of)?(?:\s+the)?)\s+(?:\d+\s+)?(?:errors?|issues?|findings?|problems?|breakages?)\b(?!\s+in\b)"
     r")",
     re.I | re.S,

@@ -44,8 +44,7 @@ def test_ble_discover_shapes_devices(monkeypatch):
     assert named["kind"] == "bluetooth"
     assert named["transport"] == "bluetooth"
     assert named["name"] == "My Buds"
-    assert named["control"] == "bluetooth"     # controllable: pair/connect/disconnect/audio
-    # An unnamed device still gets a friendly fallback carrying its address.
+    assert named["control"] == "bluetooth"
     unnamed = next(f for f in found if f["host"] == "11:22:33:44:55:66")
     assert "11:22:33:44:55:66" in unnamed["name"]
 
@@ -92,7 +91,7 @@ def test_ble_discover_survives_scan_error(monkeypatch):
     monkeypatch.setattr(ds, "_classic_bt_discover", lambda *a, **k: None)
     monkeypatch.setattr(ds, "_enrich_bt_discover_results", lambda *a, **k: None)
     found, errors = [], []
-    ds._ble_discover(2.0, found, errors)          # must NOT raise
+    ds._ble_discover(2.0, found, errors)
     assert found == []
     assert any("scan failed" in e.lower() for e in errors)
 

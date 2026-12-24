@@ -22,14 +22,10 @@ def test_on_topic_corroboration_scores_higher_than_off_topic_corroboration():
     assert on.ok and off.ok
     assert not on.data.get("contradiction")
     assert not off.data.get("contradiction")
-    # Both pairs agree with EACH OTHER (that's the whole point of this test), but only
-    # one pair is actually about the query — its confidence must come out higher.
     assert on.confidence > off.confidence
 
 
 def test_contradiction_branch_is_unaffected_by_relevance():
-    # Genuinely disagreeing sources should stay low-confidence regardless of topic —
-    # the relevance factor only applies inside the corroboration branch.
     critic = CriticAgent()
     r = critic.run(QUERY, _intent({"memory": {"content": ON_TOPIC_A},
                                     "system": {"content": "Completely unrelated text about tax law filings."}}),
@@ -46,7 +42,6 @@ def test_relevance_gate_disabled_falls_back_to_pure_agreement(monkeypatch):
                                       "system": {"content": OFF_TOPIC_B}}), "s", "u")
     monkeypatch.setenv("ELI_AGENT_BUS_RELEVANCE_GATE", "1")
     assert off.ok and not off.data.get("contradiction")
-    # ungated: confidence is purely agreement-derived, same formula as before this change
     assert off.confidence == round(min(0.9, 0.4 + off.data["agreement"]), 3)
 
 

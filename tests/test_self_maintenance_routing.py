@@ -76,5 +76,5 @@ def test_a_question_about_what_was_done_starts_nothing():
     """"did you inspect any of those files?" started a lint of ELI's core (EXAMINE_CODE) nobody asked for."""
     for asked in ("did you inspect any of those files?", "have you run the tests?"):
         assert route(asked)["action"] not in ("EXAMINE_CODE", "FILE_AUDIT", "RUN_TESTS", "SELF_TEST", "TEST_REVIEW"), asked
-    assert route("did you add it to my calendar?")["action"] == "LIST_EVENTS"   # reading the state answers it
+    assert route("did you add it to my calendar?")["action"] == "LIST_EVENTS"
     assert route("inspect those files")["action"] == "EXAMINE_CODE"

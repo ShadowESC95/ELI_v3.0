@@ -81,7 +81,6 @@ def mpv_load_confirmed(sock_path: str) -> bool:
     return mpv_numeric(pos)
 
 
-# The results page is asked for with a browser's user agent.
 _RESULTS_PAGE_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
 
 
@@ -236,7 +235,6 @@ def attempt_youtube_mpv(
 
     from eli.core.netguard import should_block_network
     if should_block_network():
-        # mpv and yt-dlp fetch the stream themselves, past ELI's own guard: offline, they are not started
         return {"ok": False, "played": False, "reason": "offline",
                 "error": "ELI is offline: the Net toggle is off"}
     missing = missing_youtube_tools()

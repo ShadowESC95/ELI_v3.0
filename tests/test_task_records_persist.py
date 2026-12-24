@@ -67,10 +67,8 @@ def test_find_task_recovers_what_the_passive_brief_drops():
             g.updated_at = g.created_at = g.created_at - 30 * 86400
     gs.save_goals(goals)
 
-    # passive lookup: it no longer comes to mind
     assert gs.current_task() is None
     assert gs.task_brief() == ""
-    # explicit lookup: still finds it, brief still has the real recorded content
     found = gs.find_task("continue the orbit project")
     assert found is not None and found.goal_id == t.goal_id
     assert "use SQLite" in gs.task_brief_for(found)
@@ -95,7 +93,6 @@ def test_open_task_notifies_world_close_task_notifies_world(monkeypatch):
     assert ok is True
     assert calls[-1][0][0] == "task_closed"
     assert calls[-1][0][3]["goal_id"] == t.goal_id
-    # the task record itself is marked done, not deleted
     goals = gs.load_goals()
     assert any(g.goal_id == t.goal_id and g.status == "done" for g in goals)
 
@@ -106,10 +103,8 @@ def test_close_task_is_a_no_op_for_unknown_or_already_closed(monkeypatch):
     assert gs.close_task("no-such-goal-id") is False
     t = gs.open_task("Twice closed")
     assert gs.close_task(t.goal_id) is True
-    assert gs.close_task(t.goal_id) is False  # already done, not active
+    assert gs.close_task(t.goal_id) is False
 
-
-# ── one writer at a time, and an unreadable store is never written over ──────
 
 def test_writers_on_many_threads_lose_nothing():
     """goals.json was read-modify-written with no lock by the daemon and the user's turns, through
@@ -139,7 +134,7 @@ def test_writers_on_many_threads_lose_nothing():
 
 def test_an_unreadable_store_is_kept_and_not_written_over(tmp_path):
     path = tmp_path / "goals.json"
-    path.write_text('[{"title": "keep me", "goal_id": "g1"}', encoding="utf-8")     # cut short
+    path.write_text('[{"title": "keep me", "goal_id": "g1"}', encoding="utf-8")
     assert gs.load_goals() == []
     with pytest.raises(gs.GoalStoreUnreadable):
         gs.upsert_goal({"title": "a new goal"})

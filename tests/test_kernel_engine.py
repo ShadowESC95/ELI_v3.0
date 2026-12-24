@@ -4,12 +4,8 @@ from __future__ import annotations
 import pytest
 
 
-# ── Import ────────────────────────────────────────────────────────────────
-
 from eli.kernel.engine import CognitiveEngine
 
-
-# ── Fixtures ──────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def engine():
@@ -17,14 +13,8 @@ def engine():
     return CognitiveEngine()
 
 
-# ── Initialization ────────────────────────────────────────────────────────
-
-
 def test_engine_request_counter_starts_zero(engine):
     assert engine._request_counter == 0
-
-
-# ── _build_enhanced_system ────────────────────────────────────────────────
 
 
 def test_build_enhanced_system_reasoning_mode_quick(engine):
@@ -32,13 +22,11 @@ def test_build_enhanced_system_reasoning_mode_quick(engine):
     assert "Quick" in result
 
 def test_build_enhanced_system_reasoning_mode_tree(engine):
-    # Public mode name (Research) is shown; the internal key (tree_of_thoughts) is not.
     result = engine._build_enhanced_system(reasoning_mode="tree_of_thoughts")
     assert "Research" in result
     assert "Tree of Thoughts" not in result
 
 def test_build_enhanced_system_reasoning_mode_cot(engine):
-    # Public mode name (Normal) is shown; the internal key (chain_of_thought) is not.
     result = engine._build_enhanced_system(reasoning_mode="chain_of_thought")
     assert "Normal" in result
     assert "Chain of Thought" not in result
@@ -46,7 +34,6 @@ def test_build_enhanced_system_reasoning_mode_cot(engine):
 
 def test_build_enhanced_system_valid_modes_list(engine):
     result = engine._build_enhanced_system()
-    # Public mode names (Stage rename) — the old internal/display names must not appear.
     valid_modes = ["Quick", "Normal", "Advanced", "Research", "Expert"]
     for mode in valid_modes:
         assert mode in result, f"Missing mode: {mode}"
@@ -54,21 +41,12 @@ def test_build_enhanced_system_valid_modes_list(engine):
         assert legacy not in result, f"Leaked legacy mode name: {legacy}"
 
 
-# ── _compact_persona ──────────────────────────────────────────────────────
-
-
 def test_compact_persona_limit_chars(engine):
-    # The FULL persona voice (personality ownership, EliWorld, banned-disclaimer sections)
-    # reaches the model in compact/quick mode, trimmed only past its share of the window that
-    # loaded. It was a fixed 12000 characters: a third of an 8k window, a sliver of a 128k one.
     window = engine._window_chars()
     result = engine._compact_persona()
     if window:
         limit = max(engine._PERSONA_MIN_CHARS, int(window * engine._PERSONA_SHARE_OF_CTX))
         assert len(result) <= limit + len("\n[persona trimmed]")
-
-
-# ── _normalize_assistant_text ─────────────────────────────────────────────
 
 
 def test_normalize_assistant_text_not_empty():
@@ -77,15 +55,11 @@ def test_normalize_assistant_text_not_empty():
     assert result
 
 
-# ── recall_memory_query ───────────────────────────────────────────────────
-
-
 def test_recall_memory_query_respects_limit(engine):
     result = engine.recall_memory_query("test", limit=3)
     assert len(result) <= 3
 
 
-# ── Degenerate-output guard (fragment never surfaced) ─────────────────────
 import pytest as _pytest
 
 
@@ -111,7 +85,6 @@ def test_fragment_detector_passes_real_answers(ok):
     assert _eli_is_fragment_output(ok) is False
 
 
-# ── Constitutional grounded-trust override (#3b/Option C) ─────────────────
 def _cai_seq(draft, critique, revised):
     it = iter([draft, critique, revised])
     return lambda *a, **k: next(it)
@@ -147,7 +120,6 @@ def test_cai_low_grounding_accuracy_issue_still_revises():
     assert "Revised grounded answer" in out
 
 
-# ── Placeholder/template-leak guard (#evidence: appropriate answer every time) ─
 @_pytest.mark.parametrize("scaffold", [
     "Based on my observations: [list up to 3 habits from memory or analysis]",
     "Your name is [insert name].",

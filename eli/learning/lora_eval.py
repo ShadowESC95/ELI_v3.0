@@ -14,7 +14,6 @@ try:
     PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 except Exception:
     PROJECT_ROOT = Path(__file__).resolve().parents[2]
-# runs are recorded where ELI keeps its training (learning_dir), never inside the install
 from eli.learning.lora_trainer_guard import runs_dir  # noqa: E402
 
 ALLOWED_TARGETS = {"eli_phi", "eli_phi_ultra"}
@@ -78,7 +77,6 @@ def _patch_transformers_cache_compat_v2() -> None:
 
     if not hasattr(DynamicCache, "get_max_length"):
         def _get_max_length(self):
-            # None means unbounded, as in Transformers 4; Transformers 5's max_cache_len raises on a cache with no layers yet.
             for name in ("max_cache_len", "max_length", "_max_length"):
                 try:
                     value = getattr(self, name, None)
@@ -93,7 +91,6 @@ def _patch_transformers_cache_compat_v2() -> None:
         except Exception:
             pass
 
-    # Phi-3's remote code calls get_usable_length, which Transformers 5 dropped: restore the Transformers 4 method.
     if not hasattr(DynamicCache, "get_usable_length"):
         def _get_usable_length(self, new_seq_length, layer_idx=0):
             previous = self.get_seq_length(layer_idx)

@@ -20,7 +20,6 @@ def test_generate_project_uses_planner_dag():
 
 
 def test_generate_project_falls_back_when_agent_empty(monkeypatch):
-    # agent yields nothing → single-pass chat fallback (still returns a result)
     monkeypatch.setenv("ELI_PROJECT_DAG", "1")
     with patch("eli.coding.agent.CodeAgent.solve",
                return_value=MagicMock(code="", solved=False, score=0.0, plan={}, search={})):
@@ -29,8 +28,6 @@ def test_generate_project_falls_back_when_agent_empty(monkeypatch):
 
 
 def test_generate_project_missing_description():
-    # Missing description is incomplete INPUT, not a system fault: ELI asks for the
-    # detail (ok=True) and flags fault=False so it isn't logged as a recurring error.
     r = execute("GENERATE_PROJECT", {"_evidence": ""})
     assert r.get("fault") is False
     assert r.get("needs_input") is True

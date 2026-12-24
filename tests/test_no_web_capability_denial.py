@@ -27,7 +27,6 @@ from eli.runtime.self_facts import (
     repair_self_description,
 )
 
-# The exact reply from the transcript.
 LIVE_FAILURE = (
     "Yes. Here's why.\n\nI don't have internet access. I am a local, private AI "
     "running on this machine, with no external connectivity or web search "
@@ -40,7 +39,6 @@ EARLIER_FAILURE = (
 )
 
 
-# ── the fact must exist, and be read from the live policy ───────────────────
 def test_network_reach_is_a_verified_self_fact():
     assert get_self_facts().get("network"), (
         "the brief must state ELI's network reach; its absence is what the model "
@@ -60,11 +58,9 @@ def test_network_fact_follows_the_live_netguard_state(monkeypatch, blocked, expe
     monkeypatch.setattr("eli.core.netguard.should_block_network", lambda: blocked)
     fact = self_facts._network_reach()
     assert expect in fact
-    # Even switched off, it must not read as "ELI cannot do this at all".
     assert "CAN search the web" in fact or "can search the web" in fact
 
 
-# ── and the denial must be repaired if it is emitted anyway ─────────────────
 @pytest.mark.parametrize("bad", [LIVE_FAILURE, EARLIER_FAILURE])
 def test_web_denial_is_corrected(bad):
     out, corrections = repair_self_description(bad)
@@ -89,7 +85,6 @@ def test_surrounding_content_survives_the_repair():
     assert "SQLite" in out
 
 
-# ── a TRUTHFUL statement about being offline must not be rewritten ──────────
 def test_truthful_offline_statement_is_left_alone():
     """When the Net toggle really is off, saying so is correct — the guard targets
     the absolute denial, not an accurate report of current state."""

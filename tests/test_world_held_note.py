@@ -45,11 +45,9 @@ def test_a_thought_sheet_in_the_users_hand_is_in_elis_prompt_with_its_record(qui
                  "answer from that record: why it came up, how sure you were"):
         assert line in block, line
     assert "They are looking at: a sheet." in block
-    # a sheet whose record is gone still reads as the body reports it, and nothing is filled in
     embodiment.report(_scene({"id": "thought_999999", "kind": "thought", "name": "gone", "lines": ["what it said"]}))
     block = embodiment.context_block()
     assert 'In their hand: a thought sheet of yours, "gone". It reads: what it said' in block and "A recall thought" not in block
-    # nothing in hand: nothing said of one
     embodiment.report({k: v for k, v in _scene(None).items() if k != "holding"})
     assert embodiment.held() is None and "In their hand" not in embodiment.context_block()
     assert "holding" not in embodiment._clean({"holding": {"kind": "thought"}}), "a sheet with no id is not one"

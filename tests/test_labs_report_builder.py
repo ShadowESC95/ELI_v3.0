@@ -1,9 +1,6 @@
 from pathlib import Path
 
 
-# Report Builder was extracted from the labs_tab.py monolith into its own module
-# during the v3 core-modularisation strangler refactor. These tests assert on the
-# report-builder *source*, so they follow it to its new home.
 LABS_SOURCE = Path("eli/gui/labs/report_tab.py")
 
 
@@ -29,7 +26,7 @@ def test_report_builder_exposes_quality_citation_depth_controls():
     assert "Citation policy:" in source
     assert "Run internal review pass" in source
     assert "Auto-save finished draft" in source
-    assert "📄 Report Builder" not in source  # no longer a Labs sub-tab
+    assert "📄 Report Builder" not in source
 
 
 def test_report_builder_keeps_document_type_generation_profiles():
@@ -76,8 +73,6 @@ def test_report_pipeline_has_review_revision_and_autosave():
     assert "artifacts" in source and "documents" in source
 
 
-# ── behaviour, on the real widget (offscreen Qt) ─────────────────────────────
-
 import subprocess
 import threading
 import time
@@ -105,10 +100,10 @@ def _converter(monkeypatch, rt, tab, exe):
 
     def run(cmd, cwd=None, **kw):
         seen.append(list(cmd))
-        if "-o" in cmd:                                        # pandoc <in> -o <out>
+        if "-o" in cmd:
             pathlib_out = cmd[cmd.index("-o") + 1]
             open(pathlib_out, "wb").write(b"converted")
-        else:                                                  # lualatex -output-directory <d> <tex>
+        else:
             out_dir = cmd[cmd.index("-output-directory") + 1]
             stem = cmd[-1].rsplit("/", 1)[-1].rsplit(".", 1)[0]
             for ext in (".pdf", ".aux", ".log", ".toc"):

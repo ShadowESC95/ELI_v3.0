@@ -31,16 +31,11 @@ def _gguf(path, meta, tensors=()):
 
 
 @pytest.mark.parametrize("source, folded, parts", [
-    # ignores a system turn without a word, as several public models do
     ("{% for m in messages %}{% if m['role'] == 'user' %}<u>{{ m['content'] }}</u>{% endif %}{% endfor %}<a>", True, False),
-    # refuses one
     ("{% for m in messages %}{% if m['role'] == 'system' %}{{ raise_exception('no system') }}{% endif %}"
      "<u>{{ m['content'] }}</u>{% endfor %}<a>", True, False),
-    # keeps one
     ("{% for m in messages %}<{{ m['role'] }}>{{ m['content'] }}{% endfor %}<a>", False, False),
-    # reads content as parts
     ("{% for m in messages %}<{{ m['role'] }}>{{ m['content'][0].get('text') }}{% endfor %}<a>", False, True),
-    # tests for tools
     ("{% if tools is none %}{% else %}{% for t in tools %}{{ t }}{% endfor %}{% endif %}"
      "{% for m in messages %}<{{ m['role'] }}>{{ m['content'] }}{% endfor %}<a>", False, False),
 ])
@@ -143,7 +138,7 @@ def test_a_model_in_the_format_before_gguf_is_named_so_not_called_broken(tmp_pat
     it is whole, only old. Both checks name it and say how to get a GGUF of it."""
     from eli.cognition import model_load_diagnostics as mld
     old = tmp_path / "old-model.bin"
-    old.write_bytes(struct.pack("<I", 0x67676A74) + b"\0" * 64)        # ggjt, as llama.cpp wrote it
+    old.write_bytes(struct.pack("<I", 0x67676A74) + b"\0" * 64)
     said = mld.preflight_gguf_model(old)
     assert said and "GGML" in said and "corrupt" not in said and "convert" in said
     assert mld.cannot_run(old) == said
@@ -267,7 +262,7 @@ def test_a_quiz_a_turn_cuts_short_goes_on_from_where_it_stopped_at_the_owners_ne
     monkeypatch.setattr(inference_broker, "when_idle", queued.append)
     at._measure_when_idle("some-model|1")
     assert len(asked) == 3 and len(queued) == 1 and not (tmp_path / "trust.json").exists()
-    queued.pop()()                                   # the owner's next pause
+    queued.pop()()
     assert len(asked) == at._QUESTIONS and len(set(asked)) == at._QUESTIONS, "nothing asked twice"
     assert at._records()["some-model|1"]["trusted"] is True and queued == []
     assert "some-model|1" not in at._measuring and at._partial == {}
@@ -367,12 +362,6 @@ def test_no_load_starts_during_shutdown(monkeypatch):
         g.clear_shutdown()
 
 
-# ── who loads a model, and what a switch does first ─────────────────────────
-# Background callers loaded the saved model on their own: one launch tried a file this llama.cpp
-# cannot read five times with a traceback each, another loaded the saved model before the user had
-# chosen. A switch planned the next model while the old one still filled the cards, and waited for
-# background calls on it (67 s, 73 s).
-
 def test_only_the_users_own_action_loads_a_model(monkeypatch):
     from eli.cognition import gguf_inference as g
     from eli.core import load_plan
@@ -444,10 +433,10 @@ def test_a_model_that_failed_is_not_tried_again_until_it_is_picked_again(monkeyp
         assert g.load_model() is None and g.load_model() is None and len(tries) == 1
         assert "cannot run on this ELI" in g.get_last_error()
         with pytest.raises(ModelLoadError):
-            g.load_model(request=Request(model_path=str(model)))         # the user picked it again
+            g.load_model(request=Request(model_path=str(model)))
         assert len(tries) == 2 and g.load_model() is None and len(tries) == 2
         st = model.stat()
-        os.utime(model, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))   # a new copy of the file
+        os.utime(model, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
         with pytest.raises(ModelLoadError):
             g.load_model()
         assert len(tries) == 3
@@ -625,7 +614,7 @@ def test_the_model_that_is_loaded_is_measured_even_when_the_configured_path_is_m
     from eli.cognition import inference_broker
     monkeypatch.setattr(inference_broker, "when_idle", queued.append)
     monkeypatch.setattr(at, "_measuring", set())
-    assert at.may_choose_actions() is False          # not measured yet: rules and chat this turn
+    assert at.may_choose_actions() is False
     assert len(queued) == 1 and at._model_key() in at._measuring, "the loaded model is asked, at the owner's pause"
 
 
@@ -645,8 +634,6 @@ def test_a_loaded_model_whose_file_cannot_be_read_is_still_measured_for_this_loa
     monkeypatch.delenv("ELI_MODEL_CHOOSES_ACTIONS", raising=False)
     assert at.may_choose_actions() is True
 
-
-# ── where a call's time went ─────────────────────────────────────────────────
 
 def _calls(monkeypatch, pieces=("A", "B", "C"), usage=None):
     """_generate_legacy with the model call stood in for: a stream of these pieces, or one reply."""
@@ -679,7 +666,7 @@ def test_each_call_of_a_turn_notes_what_it_read_and_wrote(monkeypatch):
     streamed, whole = facts["model_timing"]
     assert streamed["prompt_tokens"] == 1200 and streamed["generated"] == 3 and streamed["timed_by"] == "measured"
     assert streamed["prompt_s"] >= 0 and streamed["generation_s"] >= 0 and streamed["waited_s"] == 0
-    assert whole["generated"] == 3 and "total_s" in whole        # one reply: reading and writing not told apart
+    assert whole["generated"] == 3 and "total_s" in whole
 
 
 def test_llama_cpps_own_counts_are_used_where_it_keeps_them(monkeypatch):
@@ -689,11 +676,11 @@ def test_llama_cpps_own_counts_are_used_where_it_keeps_them(monkeypatch):
     timing = g._CallTiming(object(), 11650, stream=True)
     timing.taken()
     timing.given_back()
-    timing.started = timing.released - 180.0          # the call held the model for three minutes
+    timing.started = timing.released - 180.0
     out = timing.finish()
     assert out["timed_by"] == "llama.cpp"
     assert (out["prompt_read"], out["prompt_s"]) == (11650, 116.4)
-    assert (out["generated"], out["generation_s"]) == (412, 58.2)      # the first token comes from the prompt's pass
+    assert (out["generated"], out["generation_s"]) == (412, 58.2)
 
 
 def test_counts_that_exceed_the_calls_own_time_are_not_its_own(monkeypatch):
@@ -744,15 +731,15 @@ def test_only_the_calls_own_work_is_counted(monkeypatch):
             return 4096
 
         def __call__(self, prompt, **kw):
-            add(2000.0, 3000.0, 500, 60)                # this call: 500 tokens read in 2 s, 61 written in 3 s
+            add(2000.0, 3000.0, 500, 60)
             return {"choices": [{"text": "ok"}], "usage": {"completion_tokens": 61}}
 
     timing = g._CallTiming(_Llm(), 500, stream=False)
     assert held == [], "nothing is read before the call has the model"
-    add(95000.0, 4000.0, 11000, 80)                    # a background job has the model first
+    add(95000.0, 4000.0, 11000, 80)
     g._safe_invoke_llm(_Llm(), "p", temperature=0.7, max_tokens=64, top_p=0.9, top_k=40,
                        repeat_penalty=1.1, stop=[], stream=False, grammar=None, timing=timing)
-    timing.started = timing.released - 6.0             # the stand-in's 5 s of work took 6 s of the call
+    timing.started = timing.released - 6.0
     out = timing.finish()
     assert held == [True, True], "read when the call has the model and before it gives it back"
     assert (out["timed_by"], out["prompt_read"], out["prompt_s"]) == ("llama.cpp", 500, 2.0)
@@ -773,7 +760,6 @@ def test_background_calls_are_not_put_on_the_turn(monkeypatch):
     assert "model_timing" not in facts
 
 
-# A Qwen-style template: with thinking on, the prompt itself ends with the opener, and the reply starts inside it.
 _OPENS_IN_PROMPT = (
     "{%- for m in messages -%}"
     "{%- if m.role == 'assistant' -%}<|im_start|>assistant\n"
@@ -802,7 +788,6 @@ def test_a_template_whose_prompt_opens_the_reasoning_has_its_markers_found_and_u
         assert gi._clean_eli_output(gi._opened_by_prompt(thinking) + reply) == "42"
         pieces = [{"response": "<think>"}] + [{"response": p} for p in ("The user asks", " for a sum.", "</think>", "\n\n42")]
         assert "".join(c["response"] for c in gi._strip_think_stream(iter(pieces))).strip() == "42"
-        # a reply that spent its whole budget reasoning shows nothing of it
         cut = [{"response": "<think>"}, {"response": "still working it out"}]
         assert "".join(c["response"] for c in gi._strip_think_stream(iter(cut))) == ""
     finally:

@@ -4,7 +4,6 @@ import shutil
 import subprocess
 import sys
 
-# pyautogui binds the display it is first imported under; one imported during a test is let go after it
 _PYAUTOGUI = {"pyautogui", "pymsgbox", "pytweening", "pyscreeze", "mouseinfo"}
 
 
@@ -16,8 +15,6 @@ def _keysym_name(keysym: int) -> str:
 class XDisplay:
     def __init__(self):
         read, write = os.pipe()
-        # -displayfd: the server picks a free display and writes its number; -noreset: the pointer stays
-        # where a tool put it when that tool disconnects
         self.server = subprocess.Popen(
             [shutil.which("Xvfb"), "-displayfd", str(write), "-screen", "0", "1024x768x24", "-nolisten", "tcp",
              "-noreset"], pass_fds=(write,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -52,7 +49,7 @@ class XDisplay:
         """What the windows got since last asked, as (window id, kind, detail): ("key", keysym name),
         ("button", n), or ("close", None) for a window manager asking the window to close."""
         from Xlib import X
-        self.x.sync()          # a round trip: every event sent before it has arrived
+        self.x.sync()
         delete = self.x.intern_atom("WM_DELETE_WINDOW")
         got = []
         while self.x.pending_events():
@@ -76,7 +73,7 @@ class XDisplay:
         self.wm = subprocess.Popen([shutil.which("openbox"), "--startup", f"echo {ready}"],
                                    env={**os.environ, "DISPLAY": self.name}, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        for line in self.wm.stdout:        # openbox's own messages come first
+        for line in self.wm.stdout:
             if line.strip() == ready:
                 return
         raise RuntimeError("openbox did not start")
@@ -93,7 +90,7 @@ class XDisplay:
         win.change_property(self.x.intern_atom("_NET_WM_NAME"), self.x.intern_atom("UTF8_STRING"), 8, title.encode())
         win.set_wm_class(wm_class.lower(), wm_class)
         win.set_wm_client_machine(socket.gethostname())
-        win.set_wm_protocols([self.x.intern_atom("WM_DELETE_WINDOW")])   # closed by asking, as apps are
+        win.set_wm_protocols([self.x.intern_atom("WM_DELETE_WINDOW")])
         win.map()
         self.x.sync()
         listed = self.x.intern_atom("_NET_CLIENT_LIST")

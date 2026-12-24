@@ -13,7 +13,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Why a kind of file has no job of ELI's; model_load_diagnostics.KINDS says what it is.
 _NO_JOB = {
     "draft": "ELI decodes without a draft model",
     "video": "ELI makes no video",
@@ -111,7 +110,6 @@ class ModelJobs(QWidget):
         self.unused_note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         form.addRow("", self.unused_note)
 
-    # ── what is set, and what to save ──
     def load(self, settings: Dict[str, Any]) -> None:
         s = settings or {}
         self._picks = {"vision": (str(s.get("vision_model_path") or ""), str(s.get("vision_mmproj_path") or "")),
@@ -142,7 +140,6 @@ class ModelJobs(QWidget):
         self._refresh_embedders(kinds.get("embedding", []))
         self._refresh_unused(kinds, {str(Path(p).resolve()) for _b, p, _s in pairs})
 
-    # ── vision ──
     def _refresh_vision(self) -> List[tuple]:
         try:
             from eli.perception.vision import discovered_pairs, rescan
@@ -197,7 +194,6 @@ class ModelJobs(QWidget):
         if not projector:
             self.vision_note.setText(f"No projector (mmproj) found beside {Path(path).name}; vision needs one to run.")
 
-    # ── image generation ──
     def refresh_images(self, chosen: str = "") -> None:
         """The image models the image engine reads (diffusers checkpoints and folders), keeping `chosen` or the one set."""
         if chosen:
@@ -238,7 +234,6 @@ class ModelJobs(QWidget):
         self.refresh_images(path)
         self._image_chosen(path)
 
-    # ── speech to text ──
     def _refresh_stt(self) -> None:
         try:
             from eli.perception.local_whisper_stt import available_models
@@ -257,7 +252,6 @@ class ModelJobs(QWidget):
         self.stt_combo.setCurrentIndex(index if index >= 0 else 0)
         self.stt_combo.blockSignals(False)
 
-    # ── memory's embedder ──
     def _refresh_embedders(self, found: List[Path]) -> None:
         try:
             from eli.memory.vector_store import resolve_embedder_path
@@ -282,7 +276,6 @@ class ModelJobs(QWidget):
             + "Another embedder takes effect at the next start: memory's index is rebuilt for it then, from the "
               "memory database.")
 
-    # ── what no job uses ──
     def _refresh_unused(self, kinds: Dict[str, List[Path]], paired: set) -> None:
         from eli.cognition.model_load_diagnostics import KINDS
         lines = []

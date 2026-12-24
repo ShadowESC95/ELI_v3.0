@@ -35,10 +35,6 @@ def _only(*known):
     return lambda name: f"/usr/bin/{name}" if name in known else None
 
 
-# --------------------------------------------------------------------------
-# Linux: not every Linux is Ubuntu with GNOME
-# --------------------------------------------------------------------------
-
 def test_linux_terminals_cover_non_debian_desktops():
     names = pc.LINUX_APP_CANDIDATES["terminal"]
     for arch_common in ("alacritty", "kitty", "foot", "konsole", "xterm"):
@@ -81,10 +77,6 @@ def test_linux_terminal_argv_is_none_when_nothing_installed(as_host, monkeypatch
     assert pc.terminal_argv(["bash"]) is None
 
 
-# --------------------------------------------------------------------------
-# macOS: bundles, not PATH — and names move between releases
-# --------------------------------------------------------------------------
-
 def test_macos_settings_falls_back_on_older_releases(as_host, monkeypatch):
     """Monterey and older: `open -a "System Settings"` fails; use Preferences."""
     as_host("macos")
@@ -116,10 +108,6 @@ def test_macos_terminal_covers_third_party():
     assert "iTerm" in pc.MACOS_APP_CANDIDATES["terminal"]
 
 
-# --------------------------------------------------------------------------
-# Windows: no Windows Terminal on a stock 10
-# --------------------------------------------------------------------------
-
 def test_windows_terminal_falls_back_without_windows_terminal(as_host, monkeypatch):
     as_host("windows")
     monkeypatch.setattr(pc.shutil, "which", _only("powershell.exe"))
@@ -150,10 +138,6 @@ def test_windows_terminal_argv_falls_back_to_cmd(as_host, monkeypatch):
     assert argv and argv[0] == "cmd.exe"
 
 
-# --------------------------------------------------------------------------
-# Cross-cutting
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize("platform", ["linux", "macos", "windows", "android", "bsd"])
 def test_every_platform_has_candidates_and_a_canonical_table(platform):
     table = pc.APP_CANDIDATES_BY_PLATFORM[platform]
@@ -167,17 +151,13 @@ def test_known_aliases_still_resolve():
     assert pc.app_aliases("android")["terminal"] == "com.termux"
     assert pc.normalize_app_name("vs code", "windows") == "code.cmd"
     assert pc.normalize_platform("arch") == "linux"
-    assert pc.normalize_platform("manjaro") == "manjaro"  # unknown → passthrough
+    assert pc.normalize_platform("manjaro") == "manjaro"
 
 
 def test_first_available_returns_none_when_nothing_exists(monkeypatch):
     monkeypatch.setattr(pc.shutil, "which", lambda n: None)
     assert pc.first_available("nope-a", "nope-b", platform_name="linux") is None
 
-
-# --------------------------------------------------------------------------
-# Windows: the user's folders are where Windows has them
-# --------------------------------------------------------------------------
 
 def test_windows_user_folders_are_where_windows_has_them(as_host, monkeypatch):
     """%USERPROFILE%\\Desktop, \\Documents and \\Pictures were assumed; once OneDrive backs them up,

@@ -22,7 +22,6 @@ def _search_dirs() -> list[str]:
     dirs: list[str] = []
     exe = Path(sys.executable).resolve()
     exe_parent = exe.parent
-    # Bundled / frozen interpreter layout (AppImage, PyInstaller, one-click).
     if exe_parent.is_dir():
         dirs.append(str(exe_parent))
     if getattr(sys, "frozen", False):
@@ -82,7 +81,7 @@ def _starts(path: str) -> bool:
             first = f.read(256).split(b"\n", 1)[0]
         key = (path, os.stat(path).st_mtime_ns)
     except OSError:
-        return True   # nothing to judge: trust whoever named it
+        return True
     if not (first.startswith(b"#!") and b"python" in first):
         return True
     if key not in _STARTS:
@@ -90,9 +89,9 @@ def _starts(path: str) -> bool:
             _STARTS[key] = subprocess.run([path, "--version"], capture_output=True,
                                           timeout=30).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
-            _STARTS[key] = False      # its interpreter is gone, or it hangs
+            _STARTS[key] = False
         except Exception:
-            return True               # could not tell
+            return True
         if not _STARTS[key]:
             log.debug("%s does not start; passed over", path)
     return _STARTS[key]
@@ -109,7 +108,6 @@ def resolve_binary(name: str) -> str:
     if first:
         if _starts(first):
             return first
-        # the first one on PATH is broken: look for a working copy further along it
         cands += [str(Path(d) / name) for d in os.environ.get("PATH", "").split(os.pathsep) if d
                   for name in (tool, f"{tool}.exe")]
     for d in _search_dirs():

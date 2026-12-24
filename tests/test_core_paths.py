@@ -25,9 +25,6 @@ from eli.core.paths import (
 )
 
 
-# ── Basic imports and constants ───────────────────────────────────────────
-
-
 def test_project_root_exists():
     assert project_root().exists()
 
@@ -37,11 +34,6 @@ def test_project_root_has_eli_dir():
 def test_project_root_constant_matches_function():
     assert PROJECT_ROOT == project_root()
 
-# ── where data is kept is asked when it is used, not fixed at import ──────────────────────────────
-
-# A store path fixed when its module is imported keeps the folder that was current then, so a folder
-# set afterwards (a test lane setting its stores aside) is not followed: the executor's state file did
-# so and a test read this checkout's own file. Every store is asked for when it is used.
 _STORE_RESOLVERS = frozenset((
     "data_dir", "artifacts_dir", "config_dir", "cache_dir", "logs_dir", "log_dir", "db_dir", "learning_dir",
     "user_db_path", "memory_db_path", "agent_db_path", "conversations_dir", "proactive_dir", "documents_dir",
@@ -100,8 +92,6 @@ def test_no_store_path_is_fixed_when_its_module_is_imported():
                 found.add(py.relative_to(root).as_posix())
     assert not found, f"a store path fixed at import: {sorted(found)}"
 
-
-# ── Dev mode detection ────────────────────────────────────────────────────
 
 def test_is_not_frozen():
     assert not is_frozen()
@@ -177,9 +167,6 @@ def test_models_dir_relative_override_is_not_cwd_based(monkeypatch, tmp_path):
     assert paths.models_dir() != cwd / "models"
 
 
-# ── DB path functions ────────────────────────────────────────────────────
-
-
 def test_knowledge_graph_db_same_as_memory():
     assert knowledge_graph_db_path() == memory_db_path()
 
@@ -190,11 +177,8 @@ def test_agent_db_path_ends_with_sqlite3():
     assert agent_db_path().suffix == ".sqlite3"
 
 
-# ── Env overrides ────────────────────────────────────────────────────────
-
 def test_user_db_env_override(monkeypatch, tmp_path):
     monkeypatch.setenv("ELI_USER_DB", str(tmp_path / "custom.sqlite3"))
-    # Re-import to pick up override (functions are not cached for these env paths)
     from eli.core.paths import user_db_path as _udb
     assert str(tmp_path) in str(_udb())
 
@@ -213,8 +197,6 @@ def test_plugins_dir_env_override(monkeypatch, tmp_path):
     assert plugins_dir() in (project_root() / "plugins", data_dir() / "plugins")
 
 
-# ── Models directories ────────────────────────────────────────────────────
-
 def test_gguf_models_dir_inside_models_root():
     assert str(models_root()) in str(gguf_models_dir())
 
@@ -228,16 +210,10 @@ def test_models_root_matches_models_dir():
     assert models_root() == models_dir()
 
 
-# ── get_paths / PATHS singleton ───────────────────────────────────────────
-
-
 def test_paths_repr():
     p = get_paths()
     r = repr(p)
     assert "EliPaths" in r
-
-
-# ── GGUF model path ───────────────────────────────────────────────────────
 
 
 def test_gguf_env_override(monkeypatch, tmp_path):
@@ -266,9 +242,6 @@ def test_gguf_relative_env_path_anchors_to_project_root(monkeypatch, tmp_path):
     assert paths.get_gguf_model_path() == str(model)
 
 
-# ── path_info ────────────────────────────────────────────────────────────
-
-
 def test_path_info_has_project_root():
     info = path_info()
     assert "project_root" in info
@@ -290,8 +263,6 @@ def test_path_info_has_key(key):
     info = path_info()
     assert key in info
 
-
-# ── EliPaths class ────────────────────────────────────────────────────────
 
 def test_eli_paths_root_alias():
     p = EliPaths()
@@ -360,7 +331,6 @@ def test_test_mode_is_one_switch_read_in_one_place(monkeypatch):
                      if re.search(r"getenv\(\s*[\"']PYTEST_CURRENT_TEST|environ[^\n]{0,20}PYTEST_CURRENT_TEST"
                                   r"|[\"']pytest[\"'] in sys\.modules", f.read_text(encoding="utf-8")))
     assert not readers, readers
-    # and ELI_TEST_MODE itself is read through test_mode(), not by each module on its own terms
     own = sorted(str(f.relative_to(package)) for f in package.rglob("*.py") if f.resolve() != pathlib.Path(P.__file__).resolve()
                  and re.search(r"(?:getenv|environ\.get)\(\s*[\"']ELI_TEST_MODE|environ\[\s*[\"']ELI_TEST_MODE[\"']\s*\](?!\s*=)",
                                f.read_text(encoding="utf-8")))
@@ -400,7 +370,7 @@ def test_a_data_home_left_empty_or_relative_is_not_the_folder_eli_starts_in(tmp_
     hook_file = Path(P.__file__).resolve().parents[2] / "packaging" / "pyinstaller" / "rthook_eli_frozen_paths.py"
     spec = importlib.util.spec_from_file_location("_rthook_under_test", hook_file)
     hook = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(hook)          # not frozen here: it only defines its functions
+    spec.loader.exec_module(hook)
     assert P.user_root() == own
     assert hook._user_root().resolve() == own
     assert dl.stable_user_root() == own

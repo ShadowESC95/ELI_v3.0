@@ -21,7 +21,6 @@ import pytest
 from eli.plugins.web import plugin as web
 
 
-# ── screening: adult hosts out, everything else untouched ──────────────────
 @pytest.mark.parametrize("url", [
     "https://pornhub.com/view", "https://www.xvideos.com/a", "https://xnxx.com/b",
     "https://rule34.xxx/", "https://nhentai.net/g/1", "https://onlyfans.com/u",
@@ -35,12 +34,12 @@ def test_adult_hosts_are_screened(url):
 @pytest.mark.parametrize("url", [
     "https://en.wikipedia.org/wiki/Quantum_field_theory",
     "https://plato.stanford.edu/entries/quantum-field-theory/",
-    "https://www.essex.ac.uk/departments/physics",       # contains "sex"
-    "https://www.sussex.ac.uk/research",                  # contains "sex"
-    "https://middlesex.gov.uk/",                          # contains "sex"
-    "https://www.nhs.uk/conditions/breast-cancer/",       # medical
-    "https://sussex.gov.uk/health/sexual-health",         # public health
-    "https://www.cambridge.org/core/books",               # contains "cam"
+    "https://www.essex.ac.uk/departments/physics",
+    "https://www.sussex.ac.uk/research",
+    "https://middlesex.gov.uk/",
+    "https://www.nhs.uk/conditions/breast-cancer/",
+    "https://sussex.gov.uk/health/sexual-health",
+    "https://www.cambridge.org/core/books",
     "https://pubmed.ncbi.nlm.nih.gov/12345/",
     "https://arxiv.org/abs/hep-th/9711200",
 ])
@@ -63,7 +62,6 @@ def test_filter_removes_only_adult_entries():
     assert [r["title"] for r in kept] == ["KITE", "paper"]
 
 
-# ── query hygiene ──────────────────────────────────────────────────────────
 @pytest.mark.parametrize("raw,expected", [
     ("please open the browser and search for KITE. OPEN A BROWSER SEARCH PAGE", "KITE"),
     ("do a web search on KITE and open the browser", "KITE"),

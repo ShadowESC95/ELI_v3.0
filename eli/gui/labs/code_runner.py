@@ -25,7 +25,3 @@ class _CodeRunnerThread(QThread):
         except Exception as ex:
             self.finished.emit("", str(ex))
 
-
-# ═══════════════════════════════════════════════════════════════════════════
-# Notebook sub-tab
-# ═══════════════════════════════════════════════════════════════════════════

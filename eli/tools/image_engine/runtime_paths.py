@@ -30,7 +30,6 @@ def project_root() -> Path:
     physical = _physical_project_root()
 
     env_root_raw = os.getenv("ELI_PROJECT_ROOT", "").strip()
-    # Frozen builds: trust ELI_PROJECT_ROOT (pinned by the bundle's runtime hook).
     import sys as _sys
     if getattr(_sys, "frozen", False) and env_root_raw:
         return Path(env_root_raw).expanduser().resolve()
@@ -39,14 +38,12 @@ def project_root() -> Path:
             env_root = Path(env_root_raw).expanduser().resolve()
             here = Path(__file__).resolve()
 
-            # Accept env override only when this module is physically inside it.
             try:
                 here.relative_to(env_root)
                 return env_root
             except ValueError:
                 pass
 
-            # If physical detection failed badly, allow env as last-resort fallback.
             if not (physical / "eli").is_dir():
                 return env_root
         except Exception:
@@ -65,7 +62,6 @@ def artifacts_dir() -> Path:
     env_artifacts = os.getenv("ELI_ARTIFACTS_DIR", "").strip()
     env_root_raw = os.getenv("ELI_PROJECT_ROOT", "").strip()
 
-    # Frozen builds: same exception as project_root() above.
     import sys as _sys
     if getattr(_sys, "frozen", False) and env_artifacts:
         p = Path(env_artifacts).expanduser().resolve()

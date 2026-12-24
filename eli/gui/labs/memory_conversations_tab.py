@@ -24,7 +24,6 @@ class _MemoryAndConversationsTab(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(6, 6, 6, 6)
 
-        # Top control bar
         top = QHBoxLayout()
         top.addWidget(QLabel("Source:"))
         self._source = QComboBox()
@@ -55,11 +54,9 @@ class _MemoryAndConversationsTab(QWidget):
 
         root.addLayout(top)
 
-        # Splitter: list / detail
         splitter = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(splitter, stretch=1)
 
-        # Left: results table
         self._table = QTableWidget(0, 4)
         self._table.setHorizontalHeaderLabels(["Timestamp", "Source", "Kind/Role", "Snippet"])
         self._table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
@@ -68,7 +65,6 @@ class _MemoryAndConversationsTab(QWidget):
         self._table.cellClicked.connect(self._on_row_clicked)
         splitter.addWidget(self._table)
 
-        # Right: detail + store
         right = QWidget()
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
@@ -104,7 +100,6 @@ class _MemoryAndConversationsTab(QWidget):
         splitter.addWidget(right)
         splitter.setSizes([520, 380])
 
-    # ── Data loading ──
     def _load(self, *_):
         keyword = self._search.text().strip().lower()
         kind = self._kind_filter.currentText()
@@ -288,5 +283,3 @@ class _MemoryAndConversationsTab(QWidget):
         except Exception as ex:
             QMessageBox.critical(self, "Export error", str(ex))
 
-
-# ── Jupyter sub-tab ──

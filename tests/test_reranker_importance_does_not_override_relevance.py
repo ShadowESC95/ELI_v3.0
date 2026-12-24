@@ -39,8 +39,6 @@ def test_an_important_but_unrelated_memory_no_longer_beats_an_on_topic_one():
 
 
 def test_a_genuinely_relevant_exact_match_still_wins_on_its_own_importance():
-    # Sanity: this is not "importance never matters" — a real topical match legitimately
-    # outranked by importance/recency among otherwise-similar candidates is untouched.
     strong_a = dict(ON_TOPIC, importance=0.9)
     strong_b = dict(ON_TOPIC, importance=0.3, text=ON_TOPIC["text"] + " (a second near-duplicate)")
     out = rerank_candidates(QUERY, [strong_b, strong_a], limit=8)
@@ -54,10 +52,6 @@ def test_zero_signal_candidates_are_dampened_hardest():
 
 
 def test_window_sourced_memories_are_not_crushed_by_the_overlap_gate():
-    # memories_between() (the explicit date/time-window path "what happened in the past 7 days"
-    # goes through) tags rows _source="window" and sets neither _channels nor rrf_score. The
-    # relevance gate added above was treating that as "no retriever vouched for this" and
-    # crushing these to near-zero — exactly the candidates a "past week" question needs most.
     window_hit = {
         "text": "Session: 4 turns. Recent: how are you today; a late night yesterday",
         "importance": 0.6, "weight": 1.0, "ts": time.time() - 2 * 86400, "_source": "window",

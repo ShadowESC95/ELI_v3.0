@@ -120,10 +120,6 @@ def review(directory: str) -> dict:
     out["risk"] = risk_of(declared)
     out["permission_detail"] = [describe(c) for c in declared]
 
-    # The check that matters most: does the CODE stay inside what the manifest
-    # declares? An undeclared capability is a refusal, not a note — the consent
-    # dialog a user sees is generated from the manifest, so code that reaches
-    # past it is asking for something the user was never shown.
     code = verify_against_source(m, source)
     if code.get("undeclared"):
         out["problems"].append(

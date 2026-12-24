@@ -51,7 +51,6 @@ def test_tools_list_exposes_real_actions(monkeypatch):
     monkeypatch.delenv("ELI_MCP_ALLOW_CONTROL", raising=False)
     reply = srv.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     names = {t["name"] for t in reply["result"]["tools"]}
-    # every open action is a real one (the list cannot rot into names the executor lacks)
     assert _open() <= set(SUPPORTED_ACTIONS)
     assert names == _open()
     assert all("inputSchema" in t for t in reply["result"]["tools"])
@@ -63,8 +62,6 @@ def test_control_actions_are_withheld_by_default(monkeypatch):
     exposed = set(srv._exposed_actions())
     assert "COMPUTER_USE" not in exposed, "must not hand out the mouse by default"
     assert not any(a.startswith(("SHELL", "SELF_")) for a in exposed)
-    # what a list of prefixes to withhold never named: it changes things, runs other actions,
-    # or reads what is the user's own
     for action in ("PLUGIN_INSTALL", "PLUGIN_UNINSTALL", "FIX_FILE", "CONFIRM_CODE_FIX",
                    "MEMORY_FORGET", "CLEAR_CHAT_HISTORY", "PERSONA_LOCK_SET", "PERSONA_LOCK_CLEAR",
                    "MCP_CALL", "SEQUENCE", "MULTI_COMMAND", "READ_FILE", "LIST_DIR", "GET_CLIPBOARD",
@@ -73,7 +70,6 @@ def test_control_actions_are_withheld_by_default(monkeypatch):
                    "CREATE_FILE", "CREATE_FOLDER", "LORA_TRAIN", "TRAIN_VOICE", "WAKE_TRAIN"):
         assert action in SUPPORTED_ACTIONS, action
         assert action not in exposed, action
-    # and every action not on the open list is withheld, whatever it is named
     assert exposed == set(SUPPORTED_ACTIONS) & _open()
 
 
@@ -101,7 +97,6 @@ def test_a_granted_category_is_offered_but_not_its_owner_only_actions(monkeypatc
     for action in exposed - _open():
         held = facets_of(action)
         assert held["about"][0] == category and not held.get("explicit"), action
-    # an action in no category (the mouse-and-screen agent) comes by name only
     assert not facets_of("COMPUTER_USE").get("about") and "COMPUTER_USE" not in exposed
     assert facets_of("MEMORY_FORGET").get("explicit"), "an action only the owner's own words may ask for"
     _grant(monkeypatch, categories=[facets_of("MEMORY_FORGET")["about"][0]])
@@ -213,7 +208,6 @@ def test_a_real_process_keeps_stdout_pure_protocol():
     msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
     # The licence off in the child as tests/conftest.py turns it off here, in code: no copy of ELI
-    # reads a switch from the environment, and the child's trial would read this account's records.
     server = ("from eli.licensing import activation; activation._OVERRIDES['ELI_LICENSE_BYPASS'] = '1'; "
               "import runpy, sys; sys.argv = ['eli', '--mcp-server']; runpy.run_module('eli', run_name='__main__')")
     out = subprocess.run(

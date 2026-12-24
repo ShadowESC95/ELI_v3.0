@@ -62,7 +62,6 @@ class SelfUpgrader:
 
     def __init__(self):
         self.log: List[str] = []
-        # "upgraded" | "current" | "failed"; the executor reads it so a no-op isn't reported as success
         self.upgrade_state: str = "failed"
         self.upgraded: bool = False
 
@@ -71,8 +70,6 @@ class SelfUpgrader:
         entry = f"[{ts}] {msg}"
         self.log.append(entry)
         print(entry)
-
-    # ── Public API (called by executor) ──
 
     def upgrade(self, request: str = "") -> str:
         """Upgrade this install by the mechanism its packaging supports: the step list is chosen from the install kind."""
@@ -108,7 +105,6 @@ class SelfUpgrader:
                 ok, detail = fn()
             except Exception as e:
                 ok, detail = False, str(e)
-            # None means it doesn't apply to this install
             if ok is None:
                 mark = "—"
             elif ok:
@@ -153,8 +149,6 @@ class SelfUpgrader:
         except Exception as e:
             return f"Patch generation failed: {e}"
 
-    # ── Private step implementations ──
-
     def _local_version(self) -> str:
         """The version actually running: pyproject.toml first (installed dist metadata goes stale, and
         the frozen builds ship pyproject too)."""
@@ -171,8 +165,6 @@ class SelfUpgrader:
         except Exception:
             pass
         return "0.0.0"
-
-    # ── AppImage / frozen-build upgrade ──
 
     def _release_url(self, filename: str, tag: Optional[str] = None) -> str:
         return (f"https://github.com/{_DEFAULT_RELEASE_REPO}/releases/download/"
@@ -270,7 +262,6 @@ class SelfUpgrader:
             return "", f"could not fetch SHA256SUMS.txt: {str(e)[:140]}"
         for line in text.splitlines():
             parts = line.split()
-            # "<sha256>  <filename>"; some tools put '*' before the name for binary mode
             if len(parts) >= 2 and parts[-1].lstrip("*") == asset:
                 return parts[0].strip().lower(), ""
         return "", f"{asset} has no entry in SHA256SUMS.txt — refusing to install unverified."
@@ -288,8 +279,6 @@ class SelfUpgrader:
 
         current = Path(running)
         have = self._local_version()
-        # Never move backwards: a mis-tagged or yanked release must not be able
-        # to talk a newer install into downgrading itself.
         if _ver_tuple(want) <= _ver_tuple(have):
             if _ver_tuple(have) > _ver_tuple(want):
                 return None, (
@@ -314,14 +303,12 @@ class SelfUpgrader:
 
         try:
             if target.name == current.name:
-                # Stable filename: swap in place (the running process keeps its old inode) and keep a .bak.
                 backup = current.with_name(current.name + ".bak")
                 backup.unlink(missing_ok=True)
                 os.replace(current, backup)
                 os.replace(tmp, target)
                 return True, (f"{have} → {want}. Replaced {target.name}; previous build kept as "
                               f"{backup.name}. Restart ELI to run it.")
-            # Versioned filename: place the new build alongside and leave the running one alone.
             os.replace(tmp, target)
             return True, (f"{have} → {want}. Verified and saved {target}. Restart ELI from that "
                           f"file — your {have} build is untouched at {current.name}.")
@@ -355,7 +342,6 @@ class SelfUpgrader:
                  "--pattern", "eli_v2_0-*.whl", "--dir", str(work), "--clobber"],
                 timeout=180,
             )
-            # Releases publish installers, never a wheel: not applicable rather than a failed step.
             if not dl["ok"]:
                 return None, f"release {tag} publishes no wheel — not applicable to this install."
             wheels = sorted(work.glob("eli_v2_0-*.whl"))
@@ -396,7 +382,6 @@ class SelfUpgrader:
             return False, "Could not compare local/remote revisions."
         if local["stdout"] == remote["stdout"]:
             return True, "Already up to date with origin."
-        # local is ahead: don't pull over newer local work
         ancestor = _run(["git", "merge-base", "--is-ancestor", remote["stdout"], "HEAD"])
         if ancestor["ok"] and ancestor["returncode"] == 0:
             return True, "Local checkout is ahead of origin — skipped pull."
@@ -408,7 +393,6 @@ class SelfUpgrader:
 
     def _pip_upgrade(self):
         """Reinstall ELI package in editable mode to pick up any new deps."""
-        # Prefer pyproject.toml editable install; fall back to requirements.txt.
         pyproject = PROJECT_ROOT / "pyproject.toml"
         req = PROJECT_ROOT / "requirements.txt"
         if pyproject.exists():
@@ -433,7 +417,6 @@ class SelfUpgrader:
                 f"({result.get('indexed', 0)}/{result.get('source_count', 0)} vectors)."
             )
         except Exception as e:
-            # One rebuild, the vector store's own (VectorStore.rebuild_from_db).
             return False, str(e)[:120]
 
     def _rebuild_kg(self):

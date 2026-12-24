@@ -54,7 +54,6 @@ def test_audit_table_columns_cover_only_real_fields():
         assert col in header
     assert "content" not in header.lower()
     assert "response" not in header.lower()
-    # No per-stage "did it really run" claim — see module docstring.
     assert "Stages" not in header
     assert "Stage" not in header
 

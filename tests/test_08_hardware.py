@@ -18,15 +18,11 @@ def test_detect_hardware_counts_every_nvidia_card(quiet_gpu_sources, monkeypatch
     assert [g["free_mb"] for g in hw.gpus] == [23576, 11788]
 
 def test_detect_hardware_no_gpu(quiet_gpu_sources):
-    # Simulate a genuinely GPU-less machine: no nvidia-smi AND no loaded kernel
-    # driver (the driver-loaded fallback must also see nothing). Otherwise this
-    # test detects the real GPU on a developer's NVIDIA box via /proc//sys.
     hw = quiet_gpu_sources.detect_hardware(force=True)
     assert hw.has_gpu is False
 
 def test_recommend_no_models():
     rec = recommend(detect_hardware(), [])
-    # When no models, model_path is empty string, not None
     assert rec.model_path == ""
 
 def test_recommend_with_model():
@@ -76,7 +72,7 @@ def test_recommend_matches_the_load_for_a_large_model_on_a_small_card(gpu_offloa
     rec = recommend(hw, models)
     total = _layers_for_size(20.61)
     from eli.core.hardware_profile import auto_ctx_target
-    kvq = bool(rec.cache_type_k)            # the KV type recommend() chose for this model
+    kvq = bool(rec.cache_type_k)
     _target_ctx = auto_ctx_target(
         "/fake/big.gguf", 20.61, free_vram_mb=hw.free_vram_mb,
         available_ram_gb=hw.available_ram_gb, use_gpu=True, kv_quantized=kvq)
@@ -166,7 +162,7 @@ def test_gpu_use_is_sampled_from_the_first_generation_s_start_to_the_last_one_s_
     monkeypatch.setattr(hp, "_gpu_use_reader", lambda: reader)
     monkeypatch.setattr(hp, "_GPU_USE", hp._GpuUseDuringGeneration())
     first = ib.foreground_call_started()
-    second = ib.foreground_call_started()          # a second call inside the same answer
+    second = ib.foreground_call_started()
     deadline = _t.time() + 5
     while _t.time() < deadline and len(hp._GPU_USE._samples.get(0, {}).get("values", [])) < 2:
         _t.sleep(0.01)

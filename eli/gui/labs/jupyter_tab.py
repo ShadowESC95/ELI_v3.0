@@ -119,7 +119,3 @@ class _JupyterTab(QWidget):
         except Exception as ex:
             QMessageBox.critical(self, "Error", str(ex))
 
-
-# ═══════════════════════════════════════════════════════════════════════════
-# Scientific calculator sub-tab
-# ═══════════════════════════════════════════════════════════════════════════

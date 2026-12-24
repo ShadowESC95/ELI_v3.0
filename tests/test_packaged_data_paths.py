@@ -42,7 +42,6 @@ def _under_packaged(p) -> bool:
     return str(p).startswith(str(PACKAGED))
 
 
-# ── the module that actually failed ────────────────────────────────────────
 def test_personal_memory_surface_uses_the_data_dir(packaged):
     from eli.runtime.personal_memory_surface import _artifacts_dir
     assert _under_packaged(_artifacts_dir())
@@ -55,7 +54,6 @@ def test_who_am_i_does_not_point_inside_the_install_tree(packaged):
     assert "_internal" not in str(_artifacts_dir())
 
 
-# ── the snapshot readers (the 2.1.82 self-report failure class) ────────────
 @pytest.mark.parametrize("module,attr", [
     ("eli.runtime.deterministic_grounding_gate", "_artifacts_dir"),
 ])
@@ -65,7 +63,6 @@ def test_snapshot_readers_use_the_data_dir(packaged, module, attr):
     assert _under_packaged(getattr(mod, attr)())
 
 
-# ── the write paths — worst case, the mount is read-only ──────────────────
 def test_self_heal_notices_are_writable(packaged):
     from eli.runtime.self_improvement import _self_heal_notices_path
     assert _under_packaged(_self_heal_notices_path())
@@ -77,7 +74,6 @@ def test_grounded_remediation_is_writable(packaged, monkeypatch, tmp_path):
     assert str(_pending_file()).startswith(str(tmp_path))
 
 
-# ── the pattern must not come back ─────────────────────────────────────────
 def test_no_module_reads_runtime_data_from_its_own_location():
     """A module may resolve its own file location — for source paths, or as a
     fallback after the canonical resolver. What it must not do is build a
@@ -95,7 +91,7 @@ def test_no_module_reads_runtime_data_from_its_own_location():
         if not file_rel.search(text) or not data_path.search(text):
             continue
         if canonical.search(text):
-            continue                      # resolves properly; file path is a fallback
+            continue
         offenders.append(str(py.relative_to(repo)))
 
     assert not offenders, (
@@ -121,4 +117,4 @@ def test_the_grounding_gate_reports_the_databases_in_force(monkeypatch, tmp_path
     index, meta = _get_index_paths(create=False)
     assert (str(paths["vector_index"]), str(paths["vector_meta"])) == (index, meta)
     assert paths["vector_index"].parent == (tmp_path / "data" / "vectors").resolve()
-    assert not (tmp_path / "data").exists()                      # asking where they are makes nothing
+    assert not (tmp_path / "data").exists()

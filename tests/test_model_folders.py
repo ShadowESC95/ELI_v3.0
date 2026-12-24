@@ -41,9 +41,9 @@ def test_the_folders_come_in_order_each_once_and_only_those_that_exist(own, sett
     named = tmp_path / "named"
     named.mkdir()
     settings["model_path"] = str(kept / "Chosen.gguf")
-    settings["vision_model_path"] = str(kept / "Seer.gguf")          # the same folder, once
-    settings["image_model_path"] = str(tmp_path / "gone" / "sd")     # a folder that is not there
-    settings[mf.SETTING] = os.pathsep.join([str(named), str(own)])    # ELI's own folder named again
+    settings["vision_model_path"] = str(kept / "Seer.gguf")
+    settings["image_model_path"] = str(tmp_path / "gone" / "sd")
+    settings[mf.SETTING] = os.pathsep.join([str(named), str(own)])
     folders = mf.model_folders()
     assert folders == [own, kept, named]
 
@@ -209,7 +209,7 @@ def test_setup_finds_a_chat_model_kept_in_a_folder_the_user_named(own, settings,
     assert status.has_chat_model() is False
     named = tmp_path / "elsewhere"
     named.mkdir()
-    (named / "nomic-embed-text.gguf").write_bytes(b"")           # an embedder is not a chat model
+    (named / "nomic-embed-text.gguf").write_bytes(b"")
     monkeypatch.setenv(mf.ENV, str(named))
     assert status.has_chat_model() is False
     (named / "a-chat-model.gguf").write_bytes(b"")

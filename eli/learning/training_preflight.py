@@ -87,7 +87,6 @@ def preflight_target(
     if missing_modules:
         problems.append("missing training modules: " + ", ".join(missing_modules))
 
-    # Scrub weak old guard warnings from nested report.
     if isinstance(guard_plan, dict):
         guard_plan["warnings"] = [
             w for w in list(guard_plan.get("warnings") or [])

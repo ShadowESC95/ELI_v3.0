@@ -60,7 +60,7 @@ def test_a_labs_prompt_is_answered_by_the_model_and_never_routed_as_a_chat_turn(
               "player and play something loud\n```\n\nUser question: summarise this")
     labs = SimpleNamespace(_parent=_Window())
     assert LabsTab._eli_ask(labs, prompt) == "the file lists three steps"
-    assert asked == [(prompt, -1)]          # the whole free window, not a fixed reply size
+    assert asked == [(prompt, -1)]
 
 
 def test_a_labs_prompt_with_no_model_says_so():
@@ -185,7 +185,6 @@ def test_generate_script_chat_backend_skips_router(generator_only, monkeypatch):
     assert calls
     assert calls[0].get("skip_router") is True
     assert Path(result["script_path"]).read_text(encoding="utf-8") == _REAL_SCRIPT.strip()
-    # where it was asked to be shown travels with it
     assert result["open_in_labs"] is True and result["destination"] == "labs_sim_ide"
 
 
@@ -213,7 +212,6 @@ def test_a_failed_generation_is_a_failure_and_nothing_is_saved(generator_only, m
     "create a python script comparing the mass and density of ton 618 with earth",
 ])
 def test_every_script_request_reaches_the_generator(asked, generator_only, monkeypatch):
-    # these used to get a stored file back before any generator ran, whatever was asked
     from eli.execution import executor_enhanced as ex
     from eli.execution.effectors import load_all, registry
 
@@ -332,7 +330,7 @@ def test_a_generated_script_opens_in_the_labs_ide_or_as_text(tmp_path, labs_open
     "no attribute 'code_editor'". They open in the Labs IDE, ELI's code editor, else as text."""
     try:
         from eli.gui.main_window._mixins.chrome_io import ChromeIoMixin
-    except Exception as exc:  # Qt bindings are stubbed in the headless test env
+    except Exception as exc:
         pytest.skip(f"GUI unavailable here: {exc}")
     from types import SimpleNamespace
     script = tmp_path / "areas.sh"

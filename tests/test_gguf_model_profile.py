@@ -42,7 +42,7 @@ def test_block_count_read_from_gguf_header(tmp_path):
             "gpt-oss.expert_used_count": (4, 4),
         },
     )
-    facts = model_facts(p)          # a header without its tensor table still says what the model is
+    facts = model_facts(p)
     assert facts.architecture == "gpt-oss"
     assert facts.blocks == 24
     assert facts.trained_ctx == 131072
@@ -58,7 +58,6 @@ def test_layers_for_model_prefers_metadata_over_size_heuristic(tmp_path):
         "dense-21gb-but-24-blocks.gguf",
         {"general.architecture": (8, "gpt-oss"), "gpt-oss.block_count": (4, 24)},
     )
-    # Size heuristic for 21 GB would be 48; metadata says 24.
     assert layers_for_model(str(p), 21.0) == 24
 
 

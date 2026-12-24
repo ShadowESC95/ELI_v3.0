@@ -96,7 +96,7 @@ def test_step_budget_is_bounded(monkeypatch):
     def obs():
         seen["n"] += 1
         import hashlib
-        t = f"screen {seen['n']}"  # always changing, so no-progress never trips
+        t = f"screen {seen['n']}"
         return {"ok": True, "text": t, "ocr": "",
                 "digest": hashlib.sha1(t.encode()).hexdigest(), "screenshot_path": ""}
     monkeypatch.setattr(cu, "_observe", obs)

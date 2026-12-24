@@ -14,8 +14,6 @@ def test_an_action_goes_to_the_executor_and_its_result_is_the_reply(mock_execute
     assert result.get("action") == "SCREENSHOT" and "Screenshot saved." in result.get("content")
 
 def test_engine_verify_persona_lock():
-    # verify_persona_lock() returns False when no GGUF model is loaded — correct
-    # behaviour. The lock is only "verified" when a model is actually running.
     engine = CognitiveEngine(auto_init_gguf=False)
     assert engine.verify_persona_lock() is False
 

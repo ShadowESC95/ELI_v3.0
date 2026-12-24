@@ -22,7 +22,7 @@ from typing import Optional
 
 
 _CONFIGURED = False
-_FMT = "%(message)s"  # keep existing [TAG] prefix style intact; no extra decoration
+_FMT = "%(message)s"
 
 
 def _configure_root() -> None:
@@ -38,7 +38,7 @@ def _configure_root() -> None:
     if root.handlers:
         return
 
-    root.setLevel(logging.DEBUG)  # capture everything; handler filters by ELI_LOG_LEVEL
+    root.setLevel(logging.DEBUG)
 
     handler = logging.StreamHandler(sys.stdout)
     handler.setLevel(level)
@@ -57,10 +57,9 @@ def get_logger(name: Optional[str] = None) -> logging.Logger:
     return logging.getLogger(name or "eli")
 
 
-# ── ELI's own console log (started by an entry point once ELI's folders are settled; native fd writes are not caught) ──
 CONSOLE_LOG_NAME = "eli-console.log"
-_LOG_SHARE_OF_FREE_DISK = 1 / 2000   # each log file may use this share of the disk's free space
-_LOG_BACKUPS = 3                     # rotated files kept besides the current one
+_LOG_SHARE_OF_FREE_DISK = 1 / 2000
+_LOG_BACKUPS = 3
 _FILE_FMT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 _console: dict = {}
 
@@ -118,7 +117,7 @@ def keep_console_log(path=None) -> Optional[str]:
     handler.setFormatter(logging.Formatter(_FILE_FMT))
     _configure_root()
     logging.getLogger("eli").addHandler(handler)
-    console = logging.getLogger("eli.console")      # print() lines: to the file only, the terminal has them
+    console = logging.getLogger("eli.console")
     console.propagate = False
     console.setLevel(logging.DEBUG)
     console.addHandler(handler)
@@ -186,13 +185,11 @@ def read_own_log(*, tail: Optional[int] = None, contains: str = "", since: Optio
                          if n > 1]}
 
 
-# ── Crash record: faulthandler stacks and native output go to a file; a clean end clears the session mark ──
 CRASH_LOG_NAME = "eli-crash.log"
 NATIVE_LOG_NAME = "eli-native.log"
 SESSION_MARK_NAME = "eli-session.running"
 _crash: dict = {}
 
-# What Windows' exception codes mean (ntstatus.h), for the codes a crashing program ends with.
 _WINDOWS_EXCEPTIONS = {
     0xC0000005: "it read or wrote memory it did not own (access violation)",
     0xC000001D: "the processor met an instruction it does not have (illegal instruction)",
@@ -221,9 +218,9 @@ def _null_output(fd: int) -> bool:
             return True
         k32 = ctypes.windll.kernel32
         kind = k32.GetFileType(handle)
-        if kind == 0:                    # FILE_TYPE_UNKNOWN: no file behind it
+        if kind == 0:
             return True
-        if kind == 2:                    # FILE_TYPE_CHAR: a console, or NUL
+        if kind == 2:
             return not k32.GetConsoleMode(handle, ctypes.byref(ctypes.c_ulong()))
         return False
     try:
@@ -256,7 +253,7 @@ def _native_output_to(path) -> bool:
     if os.name == "nt":
         import ctypes
         import msvcrt
-        for handle_id, fd_no in ((-11, 1), (-12, 2)):  # STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+        for handle_id, fd_no in ((-11, 1), (-12, 2)):
             ctypes.windll.kernel32.SetStdHandle(ctypes.c_ulong(handle_id & 0xFFFFFFFF),
                                                 ctypes.c_void_p(msvcrt.get_osfhandle(fd_no)))
     return True

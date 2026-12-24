@@ -45,7 +45,7 @@ def test_mode_contract_pressure_reduces_batch_and_gpu_layers():
         profile={"max_tokens_develop": 1600, "temperature": 0.4, "top_p": 0.85},
         runtime_snapshot={"n_ctx": 8192, "n_batch": 512, "n_gpu_layers": 24, "n_threads": 10},
         query_text="Analyse every subsystem and produce a complete end-to-end answer.",
-        memory_context="x" * 28000,  # force high prompt pressure
+        memory_context="x" * 28000,
     )
     runtime = contract["runtime"]
 

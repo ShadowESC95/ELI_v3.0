@@ -230,7 +230,6 @@ def personal_memory_surface(question: Any = None) -> str:
     research: list[dict[str, Any]] = []
     counts: dict[str, int] = {}
 
-    # Highest priority: user_profile.json, the authoritative store; SQLite identity patterns are backup evidence.
     try:
         from eli.kernel.state import get_user_name as _gun, load_user_profile as _lup
         from eli.runtime.personal_memory_render import request_user as _request_user
@@ -274,7 +273,6 @@ def personal_memory_surface(question: Any = None) -> str:
     ]:
         counts[table] = _count(cur, table)
 
-    # 1. Highest priority: structured user_patterns.
     _seen = _scope(cur, "user_patterns") if _table_exists(cur, "user_patterns") else None
     if _seen is not None:
         rows = cur.execute(
@@ -301,7 +299,6 @@ def personal_memory_surface(question: Any = None) -> str:
             elif ptype.startswith("research."):
                 research.append(_item("user_patterns", r["id"], pdata, 300, 4, ts_value))
 
-    # 2. Stable memories: backup evidence.
     _seen = _scope(cur, "memories") if _table_exists(cur, "memories") else None
     if _seen is not None:
         rows = cur.execute(
@@ -338,7 +335,6 @@ def personal_memory_surface(question: Any = None) -> str:
             elif source_l == "user" and re.search(r"\bphysics\b|\bchemistry\b|\bbiology\b|\bengineering\b|\bsimulation\b|\bresearch\b|\bexperiment\b|\btheory\b", text, re.IGNORECASE):
                 research.append(_item("memories", r["id"], text, 160, 3, ts_value))
 
-    # 3. User conversation turns: last-resort evidence, mostly project/preference examples.
     _seen = _scope(cur, "conversation_turns") if _table_exists(cur, "conversation_turns") else None
     if _seen is not None:
         rows = cur.execute(
@@ -360,7 +356,6 @@ def personal_memory_surface(question: Any = None) -> str:
 
             low = text.lower()
 
-            # Generic identity-signal extraction. No user-specific names here.
             if (
                 re.fullmatch(r".{0,60}\bmy name is\s+[a-z][a-z' -]{1,30}\b.{0,40}", low)
                 or re.fullmatch(r".{0,80}\bit is\s+[a-z][a-z' -]{1,30},?\s+or\s+[a-z][a-z' -]{1,30}\b.{0,80}", low)

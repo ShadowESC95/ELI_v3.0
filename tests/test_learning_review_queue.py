@@ -25,15 +25,15 @@ def _rows():
          "response": "You said the filing was due in December, and you sent it on the 3rd.",
          "tags": ["conversation_candidate", "needs_review"], "source": "sqlite:turns"},
         {"instruction": "hi", "response": "Hello.",
-         "tags": ["needs_review"], "source": "sqlite:turns"},          # too short both ends
+         "tags": ["needs_review"], "source": "sqlite:turns"},
         {"instruction": "Summarise the reactor notes for me please",
-         "response": "x", "tags": ["needs_review"], "source": "sqlite:turns"},  # bad response
+         "response": "x", "tags": ["needs_review"], "source": "sqlite:turns"},
         {"instruction": "What did I say about the grant deadline?",
          "response": "You said the filing was due in December, and you sent it on the 3rd.",
-         "tags": ["needs_review"], "source": "sqlite:turns"},          # duplicate
+         "tags": ["needs_review"], "source": "sqlite:turns"},
         {"instruction": "Walk me through the pulse circuit again",
          "response": "The ZVS driver charges the primary, then " + "the flyback dumps it. " * 400,
-         "tags": ["needs_review"], "source": "sqlite:turns"},          # very long -> flag
+         "tags": ["needs_review"], "source": "sqlite:turns"},
     ]
 
 
@@ -45,17 +45,17 @@ def queue(tmp_path):
 def test_triage_rejects_the_unusable_and_keeps_the_rest(queue):
     verdicts = [x["verdict"] for x in queue.items]
     assert verdicts[0] == VERDICT_OK
-    assert verdicts[1] == VERDICT_REJECT      # instruction under the floor
-    assert verdicts[2] == VERDICT_REJECT      # bad response surface
-    assert verdicts[3] == VERDICT_REJECT      # duplicate
-    assert verdicts[4] == VERDICT_FLAG        # long, needs a human eye
+    assert verdicts[1] == VERDICT_REJECT
+    assert verdicts[2] == VERDICT_REJECT
+    assert verdicts[3] == VERDICT_REJECT
+    assert verdicts[4] == VERDICT_FLAG
 
 
 def test_triage_never_approves_on_its_own(queue):
     """The whole point of the gate. Triage may pre-reject; approval is a person's act."""
     assert all(x["decision"] != DECISION_APPROVED for x in queue.items)
     assert queue.items[0]["decision"] == DECISION_PENDING
-    assert queue.items[4]["decision"] == DECISION_PENDING  # flagged stays for the human
+    assert queue.items[4]["decision"] == DECISION_PENDING
 
 
 def test_approve_clean_leaves_flagged_rows_for_the_operator(queue):
@@ -74,8 +74,8 @@ def test_saved_rows_satisfy_the_guard_contract(tmp_path):
     from eli.learning.dataset_filters import row_is_reviewed
     saved = [json.loads(l) for l in (tmp_path / "out.jsonl").read_text().splitlines() if l.strip()]
     for row in saved:
-        assert row_is_reviewed(row)                 # the gate the trainer checks
-        assert row["target"] == "my_target"          # scoped to this target
+        assert row_is_reviewed(row)
+        assert row["target"] == "my_target"
         assert "my_target" in row["targets"]
         assert "needs_review" not in row["tags"]
 

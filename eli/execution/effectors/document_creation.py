@@ -20,7 +20,6 @@ def _h_generate_document(a, args):
         msg = "Missing topic for document generation"
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
 
-    # Evidence from the central evidence-routing hook; gathered here as a fallback when called without it.
     _doc_evidence = str(args.get("_evidence") or "")
     _doc_sources = list(args.get("_evidence_sources") or [])
     if args.get("_evidence") is None:
@@ -85,7 +84,6 @@ def _h_generate_document(a, args):
             "open_in_ide": False,
         }
 
-    # Determine document type and tailor the generation settings.
     _topic_low = topic.lower()
     _requested_doc_type = str(
         args.get("doc_type")
@@ -191,7 +189,6 @@ def _h_generate_document(a, args):
         _model = _gguf.load_model()
         if _model is not None:
             content = ""
-            # Multi-stage grounded pipeline, with a deepen-retry when evidence is thin; a single pass on any miss.
             try:
                 from eli.runtime import report_pipeline as _rp
                 if _rp.enabled():
@@ -239,7 +236,6 @@ def _h_generate_document(a, args):
                     ext = ".md" if fmt == "md" else f".{fmt}"
                     fname = f"{safe_name}{ext}" if safe_name else f"document{ext}"
 
-                    # The canonical artifacts root; tests patch _artifacts_dir, not the env value.
                     doc_dir = _artifacts_dir() / "documents"
                     doc_dir.mkdir(parents=True, exist_ok=True)
                     doc_path = doc_dir / fname
@@ -263,12 +259,10 @@ def _h_generate_document(a, args):
     except Exception as _e:
         log.debug(f"[GENERATE_DOCUMENT] GGUF error: {_e}")
 
-    # Fallback
     msg = "Document generation failed — GGUF model unavailable or produced a document below the quality threshold."
     return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
 
 
-# What a document's text is given under, by the callers that save text already written.
 _BODY_KEYS = ("content", "body", "text", "markdown", "generated")
 _DOCUMENT_FORMATS = frozenset(("md", "txt", "json", "csv", "tex", "py"))
 
@@ -286,7 +280,6 @@ def save_written_document(a, args, *, open_it: bool = False):
     args = args if isinstance(args, dict) else {}
     body = written_text(args)
     if not body and args.get("referent") == "last_reply":
-        # "save that as a document": what ELI last wrote, titled by its first line unless a title is given
         from eli.runtime.session_continuity import elis_last_reply
         body = elis_last_reply()
         if body and not (args.get("title") or args.get("name")):

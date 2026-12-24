@@ -148,7 +148,6 @@ def embed_audio(audio_int16: np.ndarray, sr: int = SR) -> Optional[np.ndarray]:
         return None
     oww = _oww_embedding(audio_int16, sr)
     if oww is not None and len(oww) > 0:
-        # Down-project OWW to 32 dims via fixed random projection (deterministic seed)
         rng = np.random.default_rng(42)
         proj = rng.standard_normal((32, len(oww)), dtype=np.float32) / np.sqrt(len(oww))
         oww32 = proj @ oww
@@ -209,7 +208,6 @@ def enroll_speaker(
     _save_registry(reg)
     _update_centroid(sid, vec)
 
-    # Persist WAV sample for re-training
     try:
         import soundfile as sf
         d = _user_voice_dir(uid) / "enrollment"

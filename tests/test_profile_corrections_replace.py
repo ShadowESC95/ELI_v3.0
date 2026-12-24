@@ -47,7 +47,6 @@ def _values(con, ptype):
     )]
 
 
-# ── single-valued keys: a correction REPLACES ───────────────────────────────
 @pytest.mark.parametrize("ptype", sorted(_SINGLE_VALUED_PATTERNS))
 def test_correcting_a_single_valued_key_replaces_it(db, ptype):
     cur = db.cursor()
@@ -94,7 +93,6 @@ def test_semantic_mirror_does_not_resurrect_the_old_value(db):
     assert "User prefers thorough answers." in facts
 
 
-# ── reconciling databases written before the fix ────────────────────────────
 def test_reconcile_collapses_pre_existing_contradictions(db):
     cur = db.cursor()
     cur.execute("INSERT INTO user_patterns(pattern_type, pattern_data, timestamp, ts) "
@@ -162,7 +160,6 @@ def test_reconcile_leaves_unrelated_memories_alone(db):
         "only the onboarding snapshot may be scrubbed"
 
 
-# ── a complaint is not an answer ────────────────────────────────────────────
 @pytest.mark.parametrize("text", [
     "no, i said more than software and tech?! i prefer #4 answers by default",
     "No that's wrong",
@@ -177,7 +174,7 @@ def test_corrections_are_recognised(text):
 @pytest.mark.parametrize("text", [
     "I do embedded firmware and RF design",
     "mostly research, some engineering",
-    "Nobody in particular, I work alone",     # starts with "no" but is an answer
+    "Nobody in particular, I work alone",
     "I know a bit of everything",
 ])
 def test_genuine_answers_are_not_treated_as_corrections(text):

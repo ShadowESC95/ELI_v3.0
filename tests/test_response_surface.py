@@ -13,9 +13,6 @@ import pytest
 from eli.runtime import user_visible_response_surface as rs
 
 
-# --------------------------------------------------------------------------- #
-# coerce_user_visible
-# --------------------------------------------------------------------------- #
 def test_plain_string_passes_through():
     assert rs.coerce_user_visible("hello world") == "hello world"
 
@@ -31,7 +28,7 @@ def test_dict_uses_content_when_no_response():
 def test_dict_without_text_never_leaks_envelope():
     out = rs.coerce_user_visible({"ok": False, "action": "OPEN_APP"})
     assert "OPEN_APP" in out and out.startswith("No user-visible response")
-    assert "{" not in out  # never a raw dict repr
+    assert "{" not in out
 
 
 def test_none_becomes_empty_string():
@@ -52,9 +49,6 @@ def test_generator_is_consumed_not_repr():
     assert "alpha" in out and "beta" in out
 
 
-# --------------------------------------------------------------------------- #
-# JSON surface packets must render as readable text, never raw JSON
-# --------------------------------------------------------------------------- #
 def test_identity_surface_packet_renders_readable():
     packet = json.dumps({"surface": "identity_evidence"})
     out = rs.coerce_user_visible(packet)
@@ -67,9 +61,6 @@ def test_generic_surface_packet_extracts_response():
     assert rs.coerce_user_visible(packet) == "grounded answer"
 
 
-# --------------------------------------------------------------------------- #
-# _coerce_streaming_result
-# --------------------------------------------------------------------------- #
 def test_streaming_dict_collapses_to_string():
     assert rs._coerce_streaming_result({"response": "done"}) == "done"
 
@@ -78,7 +69,7 @@ def test_streaming_generator_yields_clean_chunks():
     def gen():
         yield {"delta": "one "}
         yield "two"
-        yield {"no_text": True}   # envelope chunk with no usable text → dropped
+        yield {"no_text": True}
     out = "".join(list(rs._coerce_streaming_result(gen())))
     assert "one" in out and "two" in out
     assert "no_text" not in out and "{" not in out

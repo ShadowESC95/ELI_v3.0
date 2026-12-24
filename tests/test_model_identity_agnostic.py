@@ -21,7 +21,6 @@ def test_family_from_architecture_not_filename():
 
 
 def test_resolve_chat_family_template_beats_filename():
-    # Filename says mistral; template is ChatML → ChatML wins.
     fam = resolve_chat_family(
         template="<|im_start|>user\n{{message}}<|im_end|>",
         path="Mistral-7B-Instruct-v0.2.gguf",
@@ -46,8 +45,6 @@ def test_thinking_from_template_not_brand_name():
     )
     assert template_enables_thinking(tmpl)
     assert is_thinking_model(template=tmpl, path="renamed-mystery.gguf")
-    # No template, no thinking arch → False even with qwen3 in the *name*
-    # wait — arch default still applies for qwen3; use a neutral arch:
     assert not is_thinking_model(
         template="",
         architecture="llama",

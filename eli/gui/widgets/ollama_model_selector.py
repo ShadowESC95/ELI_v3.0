@@ -99,7 +99,7 @@ class _PullsModels:
 
         def _progress(status, pct):
             if cancel.is_set():
-                raise _PullCancelled()      # the client closes the download and reports it ended
+                raise _PullCancelled()
             relay.pull_progress.emit(key, str(status or ""), int(pct or 0))
 
         def _done(result):
@@ -136,7 +136,7 @@ class _PullsModels:
             dlg.close()
         self._pull_dialog = None
         if result.get("cancelled"):
-            return                          # the user stopped it; nothing more to say
+            return
         if result.get("ok"):
             QMessageBox.information(self, "Pull complete", f"✅ {model} is ready.")
             self._pulled(model)
@@ -289,7 +289,6 @@ class OllamaSetupDialog(_PullsModels, QDialog):
 class _WorkerRelay(QObject):
     """Where worker threads report: the relay lives for the process, on the GUI thread, so a worker
     never holds a selector's last reference; each selector takes only the results tagged with its id."""
-    # the key is id(selector): object, because a Qt int is 32 bits and an id is not
     models_ready = pyqtSignal(object, bool, list, object)
     pull_progress = pyqtSignal(object, str, int)
     pull_done = pyqtSignal(object, dict)
@@ -299,7 +298,6 @@ _relay: Optional[_WorkerRelay] = None
 
 
 def _worker_relay() -> _WorkerRelay:
-    # first called from a selector's constructor, so it is created on the GUI thread
     global _relay
     if _relay is None:
         _relay = _WorkerRelay()
@@ -448,7 +446,7 @@ class OllamaModelSelector(_PullsModels, QWidget):
         try:
             from eli.integrations.ollama.client import get_active_host, set_active_host, set_active_model
             host = get_active_host()
-            _start_ollama_for_choice()   # opening Ollama setup is the user choosing Ollama
+            _start_ollama_for_choice()
         except Exception:
             host = "http://localhost:11434"
 
@@ -472,7 +470,7 @@ class OllamaModelSelector(_PullsModels, QWidget):
         try:
             from eli.integrations.ollama.client import set_active_model
             set_active_model(model)
-            _start_ollama_for_choice()   # the user picked an Ollama model
+            _start_ollama_for_choice()
         except Exception:
             log.debug("[OLLAMA] persisting active model failed", exc_info=True)
         self.model_changed.emit(model)
@@ -487,7 +485,6 @@ class OllamaModelSelector(_PullsModels, QWidget):
         self._start_pull(model.strip())
 
     def _pulled(self, model: str) -> None:
-        # chosen once the refreshed list has it
         self._select_when_listed = model
         self._refresh_async()
 

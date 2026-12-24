@@ -14,7 +14,6 @@ _ERR_PATTERNS = (
     "broker unavailable",
 )
 
-# These prefixes mark ELI system / error messages — never store as assistant turns.
 _ERR_PREFIXES = ("[eli] ", "[eli]")
 
 _ASSISTANT_TRIVIAL = {
@@ -61,7 +60,6 @@ def _tag_list(tags: Any) -> list[str]:
     return [s] if s else []
 
 
-# Status report outputs are real answers but internal evidence dumps: excluded from context injection.
 _REPORT_DUMP_MARKERS = (
     "grounded eli self-report",
     "grounded recent memory-processing answer",
@@ -72,7 +70,6 @@ _REPORT_DUMP_MARKERS = (
     "(grounded local matrix)",
     "long-term memory rows:",
     "fts memory rows:",
-    # The JSON envelope an earlier build sent as a reply.
     '"surface": "control_result_without_visible_synthesis"',
     "personal memory summary from active local db",
 )
@@ -85,7 +82,6 @@ def is_internal_report_dump(text: Any) -> bool:
     return any(m in low for m in _REPORT_DUMP_MARKERS)
 
 
-# ELI narrating its own cross-session recall is never stored as an assistant turn; the user still sees the reply.
 _RECALL_NARRATION_RE = re.compile(
     r"\bfrom\s+(?:a|the|our|your|my)\s+previous\s+(?:session|conversation|chat|exchange)s?\b",
     re.I,
@@ -102,15 +98,12 @@ def should_store_conversation_turn(role: str, text: Any) -> bool:
         return False
     low = t.lower()
     if role == "assistant":
-        # Block [ELI] system/error prefix messages regardless of length.
         if any(low.startswith(p) for p in _ERR_PREFIXES):
             return False
-        # Block known error patterns (no length guard — short OR long error dumps).
         if any(p in low for p in _ERR_PATTERNS):
             return False
         if low in _ASSISTANT_TRIVIAL:
             return False
-        # Block self-referential recall-narration (breaks the echo-chamber).
         if is_recall_narration(t):
             return False
     return True
@@ -165,7 +158,6 @@ def should_store_memory_text(text: Any, role: str = "user", tags: Any = None) ->
                 structured_match = True
                 break
         if structured_match and not facts:
-            # Structured identity memories by ELI must still carry a valid candidate.
             candidate = ""
             for sep in (" is ", ":"):
                 if sep in t:

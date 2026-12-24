@@ -8,8 +8,6 @@ import pytest
 from eli.core.dag import DAG, DAGCycleError, build_dag
 
 
-# ── generic DAG engine ──────────────────────────────────────────────────────
-
 def test_linear_chain_layers():
     g = build_dag({"A": [], "B": ["A"], "C": ["B"]})
     assert g.topological_order() == ["A", "B", "C"]
@@ -25,7 +23,6 @@ def test_diamond_layers_and_closure():
 
 
 def test_independent_nodes_single_layer():
-    # The agent-bus default case: no edges ⇒ one parallel layer.
     g = build_dag({"x": [], "y": [], "z": []})
     assert g.topological_layers() == [["x", "y", "z"]]
 
@@ -41,12 +38,9 @@ def test_cycle_detected():
 
 
 def test_build_dag_ignores_out_of_subset_deps():
-    # build_dag must drop deps not in the provided node set (global-map safety).
     g = build_dag({"memory": [], "knowledge_graph": ["memory", "not_selected"]})
     assert g.topological_layers() == [["memory"], ["knowledge_graph"]]
 
-
-# ── DAG-layered agent bus ───────────────────────────────────────────────────
 
 def test_agent_bus_layered_dispatch_and_upstream():
     os.environ.setdefault("ELI_TRUST_ALL_AGENTS", "1")
@@ -69,7 +63,6 @@ def test_agent_bus_layered_dispatch_and_upstream():
             FakeKG.saw = (intent or {}).get("_upstream", {}).get("memory")
             return AgentResult(agent="knowledge_graph", ok=True, confidence=0.4, data={"memory_context": "kg"})
 
-    # memory in layer 0, knowledge_graph (depends on memory) in layer 1
     assert _agent_execution_layers(["memory", "knowledge_graph"]) == [["memory"], ["knowledge_graph"]]
 
     bus = AgentBus(max_workers=4)
@@ -79,7 +72,7 @@ def test_agent_bus_layered_dispatch_and_upstream():
         names = [r.agent for r in res]
         assert set(names) == {"memory", "knowledge_graph"}
         assert order.index("memory") < order.index("knowledge_graph")
-        assert FakeKG.saw and "results" in FakeKG.saw     # upstream propagated
+        assert FakeKG.saw and "results" in FakeKG.saw
     finally:
         bus.shutdown()
 
@@ -88,8 +81,6 @@ def test_agent_layers_independent_is_single_layer():
     from eli.cognition.agent_bus import _agent_execution_layers
     assert _agent_execution_layers(["reflection", "habit", "voice"]) == [["habit", "reflection", "voice"]]
 
-
-# ── coding subtask DAG ──────────────────────────────────────────────────────
 
 def test_coding_plan_graph_topo_solve_and_compose():
     from eli.coding.plan_graph import solve_dag
@@ -130,9 +121,9 @@ def test_compose_keeps_indented_imports_in_body():
         "2": "def b():\n        from itertools import product\n        return list(product([1], [2]))\n",
     }
     out = compose(["1", "2"], solutions)
-    ast.parse(out)  # must not raise IndentationError
-    assert "\nimport time" in ("\n" + out)          # top-level import hoisted
-    assert "        from itertools import product" in out  # local import stays indented in body
+    ast.parse(out)
+    assert "\nimport time" in ("\n" + out)
+    assert "        from itertools import product" in out
 
 
 def test_broken_candidate_never_wins():

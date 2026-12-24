@@ -17,7 +17,6 @@ def _someone_there() -> bool:
     return bool(embodiment.present())
 
 
-# "stop the game" asks whatever is on; "i give up", "game over" stop a game only while one is on.
 _NAMES_THE_GAME = re.compile(r"\b(?:the|this|that|our|your)\s+(?:game|round|range)\b", re.I)
 
 

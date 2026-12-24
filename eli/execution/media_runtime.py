@@ -122,7 +122,6 @@ def _launch_spotify() -> str:
                 return "Opened app: spotify"
             except Exception:
                 continue
-        # Last resort on Linux: the spotify: URI scheme via the app handler.
         try:
             if _pc.open_app_uri("spotify:"):
                 return "Opened app: spotify"
@@ -130,7 +129,6 @@ def _launch_spotify() -> str:
             log.debug("suppressed exception", exc_info=True)
         return "Could not open spotify. Tried: spotify, flatpak com.spotify.Client, snap spotify, gtk-launch, xdg-open spotify:"
 
-    # macOS / Windows: the cross-platform app launcher, then the spotify: URI scheme.
     try:
         if _pc.open_app("spotify") or _pc.open_app_uri("spotify:"):
             return "Opened app: spotify"
@@ -138,8 +136,6 @@ def _launch_spotify() -> str:
         log.debug("suppressed exception", exc_info=True)
     return "Could not open spotify."
 
-
-# Streaming platforms ELI can target but not deep-control: their search opens in the browser.
 
 _STREAMING_CANONICAL_URLS: dict[str, str] = {
     "netflix": "https://www.netflix.com/search?q={q}",
@@ -221,21 +217,17 @@ _STREAMING_ALIASES: dict[str, str] = {
     "tubi tv": "tubi",
     "pluto": "pluto",
     "pluto tv": "pluto",
-    # Twitch (VOD search — still login-gated playback)
     "twitch": "twitch",
     "soundcloud": "soundcloud",
     "sound cloud": "soundcloud",
-    # Apple Music (distinct from Apple TV above)
     "apple music": "applemusic",
     "applemusic": "applemusic",
     "tidal": "tidal",
     "deezer": "deezer",
-    # "amazon"/"amazon prime" alone stay Prime Video; only the "music" phrasing routes here.
     "amazon music": "amazonmusic",
     "amazonmusic": "amazonmusic",
 }
 
-# Flat lookup used by legacy callers/tests: every alias + canonical id → URL template.
 STREAMING_PLATFORMS: dict[str, str] = {}
 for _canon, _url in _STREAMING_CANONICAL_URLS.items():
     STREAMING_PLATFORMS[_canon] = _url
@@ -461,7 +453,6 @@ def install_media_executor(original_execute_action: Callable[..., Any]) -> Calla
         if target in YOUTUBE_TARGETS | SPOTIFY_TARGETS and act in _MEDIA_DELEGATE_ACTIONS:
             return original_execute_action(action, args, *a, **kw)
 
-        # Explicit streaming platform → deep-link its search; a named platform never falls through to YouTube.
         if target and act in PLAY_ACTIONS and is_streaming_platform(target):
             browser = bool(data.get("browser"))
             msg = _play_on_streaming(target, query, browser=browser)

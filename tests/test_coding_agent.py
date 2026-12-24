@@ -17,8 +17,6 @@ from eli.coding.verification import Candidate, verify_candidate, score_candidate
 from eli.coding.agent import CodeAgent
 
 
-# ── sandbox ───────────────────────────────────────────────────────────────────
-
 def test_sandbox_clean_run():
     r = run_code("print(sum(range(10)))", "python", timeout=8)
     assert r.clean and not r.crashed and r.returncode == 0
@@ -63,8 +61,6 @@ def test_an_inconclusive_run_earns_no_execution_credit():
     assert clean.score > c.score
 
 
-# An uncaught sys.exit(n)/os._exit(n) has no traceback but a positive returncode; it must not
-# be tolerated like a signal kill.
 def test_sandbox_sys_exit_nonzero_is_a_crash_not_tolerated():
     r = run_code("import sys\nsys.exit(1)", "python", timeout=8)
     assert r.crashed and not r.clean and r.returncode == 1
@@ -82,14 +78,12 @@ def test_sandbox_sys_exit_zero_is_still_clean():
     assert r.clean and not r.crashed and r.returncode == 0
 
 
-# A kill for the run's budget (SIGKILL: the OOM killer or a hard limit) says nothing about the code.
 def test_sandbox_a_budget_kill_is_inconclusive():
     r = run_code("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)", "python", timeout=8)
     assert not r.crashed and not r.clean and r.verdict == "inconclusive"
     assert "SIGKILL" in r.note
 
 
-# A crash signal is a crash: it counted as a clean run.
 def test_sandbox_a_crash_signal_is_a_failure():
     r = run_code("import os, signal\nos.kill(os.getpid(), signal.SIGSEGV)", "python", timeout=8)
     assert r.crashed and not r.clean and r.verdict == "failed" and "SIGSEGV" in r.note
@@ -122,8 +116,6 @@ def test_a_candidate_runs_contained_with_no_session_secrets_and_no_stdin(monkeyp
         assert not r.contained and "uncontained" in r.note
 
 
-# ── bug classification ─────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("tb,expected", [
     ("Traceback (most recent call last):\n  File \"x\", line 1, in f\n    o.v\n"
      "AttributeError: 'NoneType' object has no attribute 'v'", BugClass.NULL_DEREF),
@@ -146,8 +138,6 @@ def test_bug_memory_record_and_recall():
         assert bm.stats()["total_fixes"] == 1
 
 
-# ── verification + scoring ──────────────────────────────────────────────────────
-
 def test_verify_syntax_gate():
     c = verify_candidate(Candidate(code="def f(:\n  pass"))
     assert c.syntax_ok is False and c.gate_failed == "syntax"
@@ -159,8 +149,6 @@ def test_verify_clean_scores_higher_than_crash():
     assert good.score > bad.score and good.runs_clean and bad.runs_clean is False
 
 
-# A failing candidate and test must not verify as "1/1 tests passed"; the sandbox
-# classification and _parse_test_result fixes are exercised independently.
 def test_a_candidate_that_sys_exits_is_not_scored_as_passing():
     """The candidate itself dies via sys.exit(1) -- must fail at Gate 2
     (execution), never even reaching the tests gate as a false pass."""
@@ -188,14 +176,12 @@ def test_a_test_harness_that_sys_exits_before_the_marker_is_not_a_pass():
     before ever printing ELI_TESTS: -- this must fail Gate 3, not silently
     credit a pass just because the harness process "didn't crash"."""
     good_code = "def add(a, b):\n    return a + b\n"
-    tests = "import candidate, sys\nsys.exit(1)\n"  # dies before any print
+    tests = "import candidate, sys\nsys.exit(1)\n"
     cand = verify_candidate(Candidate(code=good_code), tests=tests)
     assert cand.runs_clean is True, "the candidate alone is fine"
     assert cand.gate_failed == "tests"
     assert cand.tests_passed < cand.tests_total
 
-
-# ── full agent loop (stub generator) ────────────────────────────────────────────
 
 def _stub(prompt, system="", max_tokens=1000, temperature=0.2, **k):
     p = prompt.lower()
@@ -224,7 +210,7 @@ def test_search_early_exits_on_plateau():
         calls["n"] += 1
         if "test harness" in prompt.lower():
             return "import candidate, sys\nprint('ELI_TESTS: 0/1')\nsys.exit(1)\n"
-        return "def f():\n    return 1 / 0\n"  # always crashes → never improves
+        return "def f():\n    return 1 / 0\n"
 
     r = tree_search("do x", gen, plan=Plan(approach="x", steps=["x"]), language="python",
                     tests=None, beam=2, max_iterations=8, no_improve_patience=2, run_timeout=6)
@@ -240,7 +226,7 @@ def test_agent_repairs_via_search_and_records_fix():
         assert r.solved, f"expected solved, got score {r.score}"
         assert "a + b" in r.code and "a - b" not in r.code
         assert r.score >= 0.95
-        assert bm.stats()["total_fixes"] >= 1   # the repair was remembered
+        assert bm.stats()["total_fixes"] >= 1
 
 
 def test_search_prefers_the_node_whose_refinements_improve():
@@ -250,13 +236,11 @@ def test_search_prefers_the_node_whose_refinements_improve():
     b = Candidate(code="b", language="python")
     a.score = b.score = 0.6
     a.feedback = b.feedback = "fails"
-    rewards = {a.id: [0.6, 0.2, 0.1], b.id: [0.6, 0.7, 0.8]}     # from a it got worse; from b, better
+    rewards = {a.id: [0.6, 0.2, 0.1], b.id: [0.6, 0.7, 0.8]}
     visits = {a.id: 3, b.id: 3}
     assert _select_ucb([a, b], visits, 6, 0.95, 0.0, rewards) is b
     assert _select_ucb([a, b], visits, 6, 0.95, 0.0) is a, "with nothing tried yet the scores alone decide"
 
-
-# ── solving never writes ELI's source ────────────────────────────────────────────
 
 @pytest.fixture
 def in_tree_file(workspace):
@@ -303,8 +287,6 @@ def test_a_target_file_gets_a_proposal_not_a_write(in_tree_file):
     assert r.patch["old"] == before and "a + b" in r.patch["new"]
     assert in_tree_file.read_text() == before
 
-
-# ── a harness that does not report its own count ─────────────────────────────────
 
 def test_a_harness_without_a_count_is_run_not_credited():
     """A model harness that defined test_* functions but never ran them got a constant

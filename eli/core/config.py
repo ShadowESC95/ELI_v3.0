@@ -30,11 +30,9 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# Exposed for back-compat with any caller that reads the path directly.
 CONFIG_PATH = _rs_file()
 
 
-# Legacy -> canonical key translation for get/set.
 _KEY_ALIASES = {
     "gguf_n_ctx": "n_ctx",
     "gguf_n_gpu_layers": "n_gpu_layers",
@@ -77,7 +75,6 @@ def delete(key: str):
         ck = _canonical(key)
         if ck in data:
             del data[ck]
-            # settings may hold secrets — write born-0600, never world-readable.
             from eli.core.secure_io import secure_write_text as _secure_write
             _secure_write(settings_file, json.dumps(data, indent=2, ensure_ascii=False), mode=0o600)
             return True
@@ -85,8 +82,6 @@ def delete(key: str):
         log.debug("suppressed exception", exc_info=True)
     return False
 
-
-# ---------- GGUF parameters (canonical + legacy getter/setter names) ----------
 
 def get_gguf_model_path() -> Optional[str]:
     env = os.getenv("ELI_GGUF_MODEL_PATH")
@@ -104,7 +99,6 @@ def get_gguf_model_path() -> Optional[str]:
     try:
         from eli.core.paths import PATHS
         model = PATHS.model
-        # none configured is None: str(None) would read as a file named "None"
         return str(model) if model else None
     except Exception:
         return None
@@ -139,8 +133,6 @@ def get_gguf_n_batch() -> int:
     return int(get("batch_size", _RS_DEFAULTS["batch_size"]))
 
 
-# ---------- Persona (delegates to canonical persona authority) ----------
-
 DEFAULT_PERSONA = ("You are ELI, a local reasoning and automation assistant. "
                    "Be direct, accurate, grounded, privacy-preserving, and useful.")
 
@@ -159,9 +151,6 @@ def get_persona() -> str:
 def get_eli_persona() -> str:
     return get_persona()
 
-
-# ---------- Generation parameters ----------
-# A value the settings cannot give falls back to the one defaults table (runtime_settings.DEFAULTS).
 
 def _setting_or_env(key: str, env_names: tuple, kind):
     """The setting `key`, else the first of `env_names` set, else the default; each read as `kind`."""
@@ -200,8 +189,6 @@ def get_num_predict() -> int:
     return _setting_or_env("max_tokens", ("ELI_NUM_PREDICT", "ELI_MAX_TOKENS"), int)
 
 
-# ---------- Threads ----------
-
 def get_n_threads() -> int:
     env = os.getenv("ELI_GGUF_THREADS") or os.getenv("ELI_N_THREADS") or os.getenv("ELI_CPU_THREADS")
     if env:
@@ -216,11 +203,9 @@ def get_n_threads() -> int:
                 return int(cur)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-    from eli.core.hardware_profile import recommend_cpu_threads   # auto: the one thread rule
+    from eli.core.hardware_profile import recommend_cpu_threads
     return int(recommend_cpu_threads())
 
-
-# ---------- Network / offline policy ----------
 
 def network_allowed() -> bool:
     """Return True only if networked features are explicitly enabled.

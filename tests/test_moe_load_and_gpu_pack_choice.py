@@ -24,8 +24,6 @@ PACK_DIR = ROOT / "packaging" / "pyinstaller"
 STARTUP = ROOT / "eli" / "gui" / "panels" / "startup.py"
 
 
-# ── 1. expert tensors are read in place ──────────────────────────────────────
-
 class _NewParams(ctypes.Structure):
     _fields_ = [("n_gpu_layers", ctypes.c_int), ("use_extra_bufts", ctypes.c_bool),
                 ("no_host", ctypes.c_bool)]
@@ -82,14 +80,11 @@ def test_the_model_is_built_with_the_experts_the_plan_keeps_in_ram(monkeypatch, 
     assert seen == ([] if expected == "no override" else [expected])
 
 
-# ── 2. an installed pack is switched back on, not downloaded again ───────────
-
 @pytest.fixture()
 def gp(tmp_path, monkeypatch):
     sys.path.insert(0, str(PACK_DIR))
     import eli_gpu_pack
     monkeypatch.setenv("ELI_PROJECT_ROOT", str(tmp_path))
-    # the runtime the fake pack below was made for (else the installed llama_cpp's version decides)
     monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.35")
     return eli_gpu_pack
 
@@ -134,8 +129,6 @@ def test_install_buttons_enable_an_existing_pack_before_downloading():
         j = src.index(starter)
 
 
-# ── 3. the Install GPU pack buttons call install() as this build defines it ───────
-
 def _install_thread_against(monkeypatch, signature_of, *, emits_progress=False):
     import inspect
     import types
@@ -145,7 +138,7 @@ def _install_thread_against(monkeypatch, signature_of, *, emits_progress=False):
     called, progress = [], []
 
     def install(*args):
-        inspect.signature(signature_of).bind(*args)   # refuses what the real one refuses
+        inspect.signature(signature_of).bind(*args)
         called.append(args[0])
         if emits_progress:
             args[1]("downloading", 0.5)
@@ -160,7 +153,7 @@ def _install_thread_against(monkeypatch, signature_of, *, emits_progress=False):
     done = []
     thread.finished_result.connect(lambda rc, msg: done.append((rc, msg)))
     thread.progress_text.connect(progress.append)
-    thread.run()                                       # on this thread: no Qt event loop needed
+    thread.run()
     return real, called, progress, done
 
 

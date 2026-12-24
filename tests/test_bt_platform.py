@@ -50,7 +50,7 @@ def test_linux_pick_controller_takes_the_usb_one_over_a_built_in_listed_first():
                 bp.BtAdapter(id="hci1", address="aa:bb:cc:dd:ee:ff", bus="usb", bluez=True)]
     listed = ["11:22:33:44:55:66", "AA:BB:CC:DD:EE:FF"]
     assert bp._linux_pick_controller(listed, adapters) == "AA:BB:CC:DD:EE:FF"
-    assert bp._linux_pick_controller(listed, adapters[:1]) == "11:22:33:44:55:66"   # no USB one: the first
+    assert bp._linux_pick_controller(listed, adapters[:1]) == "11:22:33:44:55:66"
 
 
 def test_linux_default_hci_id_uses_busctl_not_hardcoded(monkeypatch):
@@ -99,8 +99,6 @@ def test_an_adapter_with_no_address_file_is_read_without_a_traceback(monkeypatch
     assert [(a.id, a.address, a.state) for a in found] == [("hci0", "AA:BB:CC:DD:EE:FF", "up")]
     assert not [r for r in caplog.records if r.exc_info], "nothing went wrong: nothing to trace"
 
-
-# ── Windows: an address is a value, never part of the script; success is the status Windows gives ──
 
 @pytest.mark.parametrize("bad", ["00') ; Start-Process notepad ; ('", "AA:BB:CC:DD:EE:FF'; calc; '", "not-a-mac"])
 def test_an_address_that_is_not_one_never_reaches_powershell(only_programs, bad):

@@ -9,7 +9,6 @@ import re
 
 from eli.execution.routing._helpers import _mk
 
-# What refers to the thing in hand, and what asks about it.
 _IT = re.compile(r"\b(?:this|that|it|these|the\s+(?:note|sheet|card|page|paper|thought|belief|claim|memory|record|"
                  r"finding|one))\b", re.I)
 _ASKS = re.compile(r"\b(?:why|how\s+sure|how\s+confident|how\s+certain|when|what\s+(?:became|happened|came)|"

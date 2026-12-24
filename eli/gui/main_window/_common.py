@@ -34,8 +34,6 @@ from pathlib import Path
 
 
 from typing import Dict, Any, List, Optional, Tuple
-# The window's other modules take their names from here with `import *`, so an import that
-# looks unused in this file is used by them (tests/test_gui_names_resolve.py checks).
 import gc
 import json
 import re
@@ -66,7 +64,6 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# The folder that holds the eli package (three up from this file).
 _BOOT_PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -106,12 +103,11 @@ except ImportError as _pyside_error:
             QT_VERSION = 5
             QT_API = "PyQt5"
         except ImportError:
-            # installed but failing to load is not absent: without libGL this said "Please install PySide6"
             from eli.utils.platform_compat import window_cannot_start
             _why = "ELI's window cannot start. " + window_cannot_start(_qt_load_error)
             try:
                 print("❌ " + _why)
-            except UnicodeEncodeError:      # a console that cannot print the symbol still gets the reason
+            except UnicodeEncodeError:
                 print(_why.encode("ascii", "replace").decode("ascii"))
             sys.exit(1)
 
@@ -162,7 +158,6 @@ def _eli_gui_visible_text(result):
 from eli.gui.branding import APP_NAME  # noqa: E402,F401  (one product name)
 
 
-# The version of the source actually running: the one reader every report uses.
 from eli.runtime.version_record import current_version as _current_version  # noqa: E402
 APP_VERSION = _current_version()
 
@@ -170,7 +165,6 @@ APP_VERSION = _current_version()
 PROJECT_ROOT = _BOOT_PROJECT_ROOT
 
 
-# Where ELI keeps its settings, memory and conversations is asked when used, not fixed at import.
 def gui_config_dir() -> Path:
     try:
         from eli.core.paths import config_dir as _config_dir
@@ -201,7 +195,6 @@ def gui_data_dir() -> Path:
     return PROJECT_ROOT / "artifacts"
 
 
-# No model filename is hardcoded: any .gguf under models/, else "" so the picker prompts the user.
 def _eli_pick_any_bundled_model() -> str:
     try:
         root = PROJECT_ROOT / "models"
@@ -236,7 +229,6 @@ else:
                 return p.read_text().strip()
         return "You are ELI, a helpful local AI assistant."
     ELI_SYSTEM_PROMPT = _load_eli_persona()
-    # Strip any "prove it" remnants from dynamically loaded prompt
     ELI_SYSTEM_PROMPT = ELI_SYSTEM_PROMPT.replace('- "Now prove it." is your catchphrase.\n', '')
     ELI_SYSTEM_PROMPT = ELI_SYSTEM_PROMPT.replace('"Now prove it." is your catchphrase.\n', '')
 
@@ -282,7 +274,6 @@ def classify_gguf_source(path: str) -> str:
         if bundled_base in p.parents:
             return "bundled"
         if bundled_root in p.parents:
-            # Models dropped directly into project `models/` are user-managed.
             return "custom"
     except Exception:
         log.debug("suppressed exception", exc_info=True)
@@ -337,7 +328,6 @@ def recommend_model_setup(models, sysinfo, ollama_models=None):
         except Exception as e:
             log.debug(f"[SETTINGS] hardware-profile recommendation failed: {e}")
 
-        # Fallback: smallest bundled model first, then smallest custom model.
         try:
             by_size = sorted(models, key=lambda m: float(m.get("size_gb") or 0.0))
             if by_size:
@@ -352,7 +342,6 @@ def recommend_model_setup(models, sysinfo, ollama_models=None):
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-    # Ollama is never picked for the user: with no GGUF found the default stays GGUF, and the reason says Ollama can be chosen.
     return {
         "provider": "custom_gguf",
         "path": DEFAULT_MODEL_PATH,
@@ -368,8 +357,8 @@ def discover_gguf_models(base_dirs: Optional[List[Path]] = None) -> List[Dict[st
         base_dirs = [BUNDLED_MODEL_DIR, gui_custom_models_dir()]
         try:
             from eli.core.model_folders import model_folders
-            base_dirs += model_folders()          # the folders the settings name and the user named
-        except (ImportError, OSError, ValueError) as failure:   # ELI's own two folders are still scanned
+            base_dirs += model_folders()
+        except (ImportError, OSError, ValueError) as failure:
             log.debug("model folders unavailable to the GUI scanner: %s", failure)
     for base in base_dirs:
         try:
@@ -384,7 +373,7 @@ def discover_gguf_models(base_dirs: Optional[List[Path]] = None) -> List[Dict[st
                 from eli.core.gguf_sizes import is_later_part, model_bytes
                 from eli.core.mem_units import bytes_to_gib
                 if is_later_part(path):
-                    continue    # the file past the first of a split model: the first stands for them all
+                    continue
                 size_gb = bytes_to_gib(model_bytes(path))
                 family = 'unknown'
                 name_low = path.name.lower()
@@ -488,9 +477,8 @@ def recommend_optimal_settings(sysinfo: Dict[str, Any]) -> Dict[str, Any]:
     cpu_count = int(sysinfo.get('cpu_count', 4) or 4)
     has_gpu   = bool(sysinfo.get('has_gpu', False))
 
-    # No model is selected: the context is auto and the layers "all", settled by the measured fit at load.
     n_ctx = 0
-    n_gpu_layers = -1 if (has_gpu and vram_mb > 0) else 0      # -1: every layer
+    n_gpu_layers = -1 if (has_gpu and vram_mb > 0) else 0
 
     try:
         from eli.core.hardware_profile import recommend_cpu_threads as _rct
@@ -498,9 +486,8 @@ def recommend_optimal_settings(sysinfo: Dict[str, Any]) -> Dict[str, Any]:
     except Exception:
         n_threads = max(1, cpu_count - 1)
 
-    # the loader's own minimum; the fit raises it where the card has room
     batch_size = int(os.environ.get("ELI_MIN_BATCH", "128") or "128")
-    max_tokens = None           # a ceiling of the user's; the window sizes each reply
+    max_tokens = None
 
     return {
         'n_ctx':        n_ctx,
@@ -545,7 +532,6 @@ from eli.gui.panels.settings import AdvancedSettingsDialog  # noqa: E402
 
 
 
-# Blocking work off the window's thread, the window kept alive meanwhile (shared with the start-up window).
 from eli.gui.off_thread import run_pumping as _run_pumping  # noqa: E402,F401
 
 

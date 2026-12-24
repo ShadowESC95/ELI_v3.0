@@ -78,32 +78,25 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-ANSWER = "answer"                 # a reply to the user: right unless the user says otherwise
-ASSESSED = "answer_assessed"      # ledger event: a figure was given
-OUTCOME = "answer_outcome"        # ledger event: what the next turn said of it
-CLAIM = "claim"                   # a claim about the user that a reply rested on (eli/memory/claims.py)
-RECALL = "recall"                 # a memory shown to a reply (eli/cognition/orchestrator.py, reranker.py)
-ROUTE = "route"                   # the action a sentence was read as (eli/kernel/engine.py)
-ACT = "act"                       # something ELI made of its own accord (eli/world/urges.py)
-PROPOSAL = "proposal"             # a fix ELI proposed for itself (eli/runtime/self_improvement.py)
-LESSON = "lesson"                 # a change ELI made to one of its parts (eli/runtime/lessons.py)
-# each kind's pair of ledger events: the figure given, and what became of it
+ANSWER = "answer"
+ASSESSED = "answer_assessed"
+OUTCOME = "answer_outcome"
+CLAIM = "claim"
+RECALL = "recall"
+ROUTE = "route"
+ACT = "act"
+PROPOSAL = "proposal"
+LESSON = "lesson"
 EVENTS = {ANSWER: (ASSESSED, OUTCOME), CLAIM: ("claim_assessed", "claim_outcome"),
           RECALL: ("recall_assessed", "recall_outcome"), ROUTE: ("route_assessed", "route_outcome"),
           ACT: ("act_assessed", "act_outcome"), PROPOSAL: ("proposal_assessed", "proposal_outcome"),
           LESSON: ("lesson_assessed", "lesson_outcome")}
-DAYS = 90.0                       # how far back outcomes count toward a calibration
-# A score of exactly 0 or 1 has no finite logit; it is read as a thousandth short of the edge.
+DAYS = 90.0
 EDGE = 1e-3
-# Reliability is read in ten equal bands of the chance, the usual way (Naeini et al., 2015).
 BANDS = 10
-# Prior on the fit (standard normal): the score is the chance until outcomes say otherwise.
 PRIOR_SD = 1.0
-# The model's token confidence (gguf_inference._TokenConfidence); a reply with none has them missing (MISSING), never certain.
 FEATURES = ("mean_logprob", "min_logprob", "mean_entropy", "low_share")
-# What a reply rests on beside its tokens: its claims' least chance, sample agreement and vote spread, and its path.
 ANSWER_FEATURES = FEATURES + ("claims_min_p", "agreement", "entropy", "grounded", "memory_ctx", "bus_fast")
-# What each kind's fit reads beside its score.
 FEATURES_BY_KIND = {
     ANSWER: ANSWER_FEATURES,
     CLAIM: ("confirmations", "contested"),
@@ -113,18 +106,12 @@ FEATURES_BY_KIND = {
     PROPOSAL: ("recurrence",),
     LESSON: ("evidence_z",),
 }
-# The fit's name for "this feature was not there" (one indicator per feature some outcome lacked).
 MISSING = "_missing"
-# The part of a kind a figure belongs to, for rank and standing (any other kind: its class).
 UNIT_KEY = {ROUTE: "via", ANSWER: "reply_path", CLAIM: "class"}
-# One-sided 90 % significance (z = 1.282), the one point every test of a proportion in ELI uses, with MIN_EACH_SIDE figures per side.
 Z_SIG = 1.282
 MIN_EACH_SIDE = 5
-# A gate opens only once replies below its line are shown no worse than those above by more than this share (non-inferiority).
 NON_INFERIORITY_MARGIN = 0.10
-# A fit and its settled outcomes are cached this long; a settle drops its kind at once.
 FIT_SECONDS = 30.0
-# A run's or figure's weight halves each week (how far back "lately" reaches).
 HALF_LIFE_DAYS = 7.0
 
 
@@ -133,14 +120,14 @@ class Probability:
     """A chance ELI can stand behind, with what it rests on."""
     p: float
     kind: str
-    score: float                              # the raw figure it was read from
-    class_: str = ""                          # the task class the calibration was fitted for
+    score: float
+    class_: str = ""
     features: Dict[str, Any] = field(default_factory=dict)
-    n: int = 0                                # outcomes the calibration rests on
-    ece: Optional[float] = None               # the calibration error of the chances given, when any
-    slope: float = 1.0                        # the score's weight in the fit
+    n: int = 0
+    ece: Optional[float] = None
+    slope: float = 1.0
     shift: float = 0.0
-    weights: Dict[str, float] = field(default_factory=dict)   # what the score and each feature weighs in the fit
+    weights: Dict[str, float] = field(default_factory=dict)
 
     def as_dict(self) -> Dict[str, Any]:
         return {"p": round(self.p, 4), "kind": self.kind, "class": self.class_, "score": round(self.score, 4),
@@ -148,8 +135,6 @@ class Probability:
                 "slope": round(self.slope, 4), "shift": round(self.shift, 4),
                 "weights": {k: round(v, 4) for k, v in self.weights.items()}, "features": dict(self.features)}
 
-
-# The scoring rules and the shared building blocks
 
 def _clip(p: float) -> float:
     return min(1.0 - EDGE, max(EDGE, float(p)))
@@ -248,8 +233,6 @@ def entropy(counts: Iterable[int]) -> float:
     h = -sum((c / total) * math.log(c / total) for c in counts)
     return max(0.0, min(1.0, h / math.log(total)))
 
-
-# The fit
 
 def _numeric(value: Any) -> Optional[float]:
     """A feature as a number: a boolean as 1 or 0, None when it is not there or not a number."""
@@ -375,8 +358,6 @@ def features_of(kind: str) -> Tuple[str, ...]:
     return tuple(FEATURES_BY_KIND.get(kind, FEATURES))
 
 
-# Outcomes, in the ledger
-
 def _ledger():
     from eli.runtime import evidence_ledger
     return evidence_ledger
@@ -389,7 +370,6 @@ def _where_of(db_path) -> str:
         return str(db_path or "")
 
 
-# (kind, ledger, days) -> (read at, every settled figure of the kind, newest first)
 _settled_cache: Dict[Tuple[str, str, float], Tuple[float, List[Dict[str, Any]]]] = {}
 
 
@@ -457,7 +437,7 @@ def by_week(points: Iterable[Tuple[float, float]], *, days: float, now: Optional
     start = week_start(now - float(days) * 86400.0)
     while start <= now:
         weeks.append({"from": start, "n": 0, "sum": 0.0})
-        start = week_start(start + 8 * 86400.0)      # past the next Monday whatever the clocks did
+        start = week_start(start + 8 * 86400.0)
     for ts, value in points:
         begun = week_start(ts)
         for week in weeks:
@@ -587,7 +567,6 @@ def settle(request_id: str, right: bool, *, how: str = "", kind: str = ANSWER, d
     try:
         _ledger().record_event(
             outcome_type, source="epistemics", action=kind.upper(), subject=str(request_id),
-            # the verdict in the row's words, so a reversed verdict is never taken for a repeat of the first
             content=f"{'right' if right else 'wrong'}{' (' + how + ')' if how else ''}"
                     + (f", in place of {'right' if had == 'ok' else 'wrong'}" if had else ""),
             payload={"kind": kind, "how": how, **({"replaces": had} if had else {})}, outcome=verdict,
@@ -645,7 +624,6 @@ def report(kind: str = ANSWER, *, days: float = DAYS, db_path=None) -> Dict[str,
             "weeks": weeks}
 
 
-# What each kind's figures are of, for the record a reply about ELI's own accuracy is given.
 _KIND_WORDS = {ANSWER: "replies to you", ROUTE: "readings of what a sentence asked for",
                RECALL: "memories shown to a reply", CLAIM: "claims about you a reply rested on",
                ACT: "things ELI did of its own accord", PROPOSAL: "fixes ELI proposed for itself",
@@ -700,8 +678,6 @@ def base_rate(kind: str = ANSWER, *, class_: str = "", where: Optional[Dict[str,
     n = len(rows)
     return ((sum(r["y"] for r in rows) + 1.0) / (n + 2.0), n)
 
-
-# The one test, and what is decided by it
 
 def compare(a: Tuple[float, float], b: Tuple[float, float], *, min_each: int = MIN_EACH_SIDE,
             margin: float = NON_INFERIORITY_MARGIN) -> Optional[bool]:
@@ -805,8 +781,6 @@ def gate_open(kind: str, feature: str, value: float, *, class_: str = "", where:
     b = draw.betavariate(above[0] + 1.0, above[1] - above[0] + 1.0)
     return a + float(margin) >= b, "explored"
 
-
-# The parts of a kind
 
 def unit_of(kind: str, row: Dict[str, Any]) -> str:
     """The part a settled figure belongs to (UNIT_KEY): a route's rule or stage, a reply's path, a

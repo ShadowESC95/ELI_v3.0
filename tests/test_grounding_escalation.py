@@ -24,10 +24,8 @@ def test_classify_factual_domains():
     assert G.classify_factual("what is bonos real name")[0] is True
     assert G.classify_factual("who is bono") == (True, "external")
     assert G.classify_factual("what is the capital of france") == (True, "external")
-    # identity / self → local, never external (never web-searched)
     assert G.classify_factual("who are you")[1] == "local"
     assert G.classify_factual("what model are you running")[1] == "local"
-    # banter / opinion / command / chitchat → not factual
     for t in ("how are you", "fuck off", "i hate techno", "play the next song",
               "what do you think of jazz", "love ya bud"):
         assert G.classify_factual(t) == (False, "none"), t
@@ -67,8 +65,6 @@ def test_real_facts_still_external_despite_advice_gate():
 def test_external_online_escalates_to_web(monkeypatch):
     monkeypatch.setattr(C, "network_allowed", lambda: True)
     import eli.execution.executor_enhanced as E
-    # A realistic result snippet echoes the query terms (that's what the engine
-    # matched on), so it clears the relevance floor and is synthesised.
     monkeypatch.setattr(
         E, "execute",
         lambda a, args=None: ({"web_grounded": True,
@@ -110,9 +106,7 @@ def test_web_relevance_floor_separates_junk_from_real():
     real = [{"title": "Acme Dynamics", "body": "Acme Dynamics was founded by Jane Roe"}]
     assert G.web_evidence_relevance(q, junk) < G._web_relevance_floor()
     assert G.web_evidence_relevance(q, real) >= G._web_relevance_floor()
-    # one on-topic result among junk is enough (max over results)
     assert G.web_evidence_relevance(q, junk + real) >= G._web_relevance_floor()
-    # fails open: no query terms, or non-dict results, never wrongly block
     assert G.web_evidence_relevance("", junk) == 1.0
     assert G.web_evidence_relevance(q, [1, None, "x"]) == 0.0
 
@@ -126,18 +120,16 @@ def test_executor_web_search_withholds_grounding_on_offtopic_results(monkeypatch
     import eli.execution.executor_enhanced as E
     import eli.plugins.web.plugin as WP
 
-    # Off-topic results for an obscure lookup — must NOT come back grounded.
     monkeypatch.setattr(WP, "_web_search_results",
                         lambda q, max_results=5: [{"title": "Best Buy Official Online Store",
                                                    "body": "Shop electronics, laptops and deals.",
                                                    "href": "https://example.com/bestbuy"}])
     off = E.execute("WEB_SEARCH", {"query": "who founded Acme Dynamics Ltd"})
     assert off["ok"] is True
-    assert not off.get("web_grounded")          # grounding withheld
+    assert not off.get("web_grounded")
     assert off.get("web_offtopic") is True
     assert "answers that" in off["response"].lower() and "guess" in off["response"].lower()
 
-    # On-topic result echoing the query clears the floor and comes back grounded.
     monkeypatch.setattr(WP, "_web_search_results",
                         lambda q, max_results=5: [{"title": "Acme Dynamics",
                                                    "body": "Acme Dynamics was founded by Jane Roe in 1998.",
@@ -194,7 +186,6 @@ def test_already_grounded_no_escalation(monkeypatch):
 
 
 def test_self_action_state_claim_hedges_when_ungrounded(monkeypatch):
-    # ELI must NOT confabulate a job status / saved-file path it has no grounding for.
     monkeypatch.setenv("ELI_GROUNDING_ESCALATION", "1")
     for q in ("did you not save your review/summary as a document?",
               "check job #4 please",
@@ -203,11 +194,10 @@ def test_self_action_state_claim_hedges_when_ungrounded(monkeypatch):
         r = G.escalate(_FakeEngine(), q, {"action": "CHAT"}, _FakeBus(0.0),
                        reasoning_mode="quick", trace={})
         assert r is not None and not r.get("grounded"), q
-        assert "invent" in (r.get("content") or "").lower(), q  # honest hedge, not a status
+        assert "invent" in (r.get("content") or "").lower(), q
 
 
 def test_self_action_claim_not_hedged_when_grounded(monkeypatch):
-    # A real grounded answer (job data actually present) must pass through, not hedge.
     monkeypatch.setenv("ELI_GROUNDING_ESCALATION", "1")
     assert G.escalate(_FakeEngine(), "did you save the summary?", {"action": "CHAT"},
                       _FakeBus(0.85), reasoning_mode="quick", trace={}) is None
@@ -227,9 +217,6 @@ def test_disabled_via_env(monkeypatch):
 
 
 def test_self_meta_questions_never_escalate(monkeypatch):
-    # Regression: self-referential "what are you doing / how do you not know"
-    # questions were classified external → web-searched → produced a degenerate
-    # "-" answer. They must be non-factual (answered as conversational CHAT).
     monkeypatch.setattr(C, "network_allowed", lambda: True)
     for t in [
         "what are you busy fixing",
@@ -243,11 +230,6 @@ def test_self_meta_questions_never_escalate(monkeypatch):
 
 
 def test_frustration_and_relational_vent_never_escalate(monkeypatch):
-    # Regression (user-reported, 2026-06-06): a frustrated user got robotic grounding
-    # hedges. Profanity injected mid-question ("what THE FUCK are you talking
-    # about") broke the meta gate, and "what is going on with you" (vs the
-    # contraction "what's") slipped through — both were classified factual and
-    # routed to the web/hedge ladder. They must be non-factual conversational.
     monkeypatch.setattr(C, "network_allowed", lambda: True)
     for t in [
         "What the hell are you talking about?!",
@@ -260,14 +242,10 @@ def test_frustration_and_relational_vent_never_escalate(monkeypatch):
     ]:
         assert G.classify_factual(t) == (False, "none"), t
         assert G.escalate(_FakeEngine(), t, {"action": "CHAT"}, _FakeBus(0.20)) is None, t
-    # Guard: a genuine current-events question must still escalate (not be eaten
-    # by the relational-vent pattern).
     assert G.classify_factual("what is going on in ukraine") == (True, "external")
 
 
 def test_degenerate_answer_falls_through_to_hedge(monkeypatch):
-    # A model that synthesises a degenerate "-" must NOT surface it; the external
-    # ladder falls through to the honest hedge instead.
     monkeypatch.setattr(C, "network_allowed", lambda: True)
     import eli.execution.executor_enhanced as E
     monkeypatch.setattr(
@@ -397,7 +375,6 @@ def test_a_question_about_tonight_is_not_a_lookup_because_a_film_is_playing(monk
     assert "WEB_SEARCH" not in searched
 
 
-# ── local or outside is decided by what the question is about in this conversation ───────────────
 import time as _time
 
 from eli.cognition import self_claims as _sc

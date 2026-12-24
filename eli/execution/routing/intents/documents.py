@@ -18,7 +18,6 @@ def route_documents(text: str, raw: str, low: str, text_l: str):
         return _mk("GENERATE_DOCUMENT", {"topic": topic, "format": "md", "use_advanced_generator": True, "use_gguf_only": True,
                    "forbid_ollama": True}, 0.9, matched_by="doc.generate_structured", entities={"topic": topic})
 
-    # Data fabricator alias
     if re.search(
             r"\b(?:fabricate|create|make)\s+data\s+(?:construct|fabricator)\b", raw, re.I):
         topic_match = re.search(
@@ -30,7 +29,6 @@ def route_documents(text: str, raw: str, low: str, text_l: str):
         return _mk("DATA_FABRICATOR", {}, 0.98,
                    matched_by="alias.data_fabricator")
 
-    # CLIPBOARD / WEATHER / CALENDAR; the clipboard only on an instruction about it.
     m_set = re.match(r"^\s*(?:please\s+)?(?:copy|put)\s+(.+?)\s+(?:to|into|on|onto)\s+(?:the\s+|my\s+)?clipboard\s*[.!]?$"
                      r"|^\s*(?:please\s+)?set\s+(?:the\s+|my\s+)?clipboard\s+to\s+(.+?)\s*[.!]?$", raw, re.I)
     if m_set:
@@ -42,7 +40,6 @@ def route_documents(text: str, raw: str, low: str, text_l: str):
         return _mk("GET_CLIPBOARD", {}, 0.9, matched_by="clipboard.get")
 
     if any(w in low for w in ["weather", "forecast", "temperature"]):
-        # Only an actual weather request, not a sentence that mentions weather.
         _wx_request = re.search(
             r"\b(?:what(?:'s|s|\s+is|\s+will)?\s+(?:the\s+)?(?:weather|forecast|temperature)|"
             r"how(?:'s|\s+is)\s+(?:the\s+)?weather|"
@@ -64,5 +61,4 @@ def route_documents(text: str, raw: str, low: str, text_l: str):
             return _mk("GET_WEATHER", {"location": location, "_raw_user_text": raw}, 0.95, matched_by="info.weather", entities={
                        "location": location} if location else None)
 
-    # Calendar and reminder requests are routed by router_enhanced._eli_agenda_prepass.
     return None

@@ -141,7 +141,6 @@ def test_the_network_caveat_matches_what_is_actually_enforced():
     else:
         assert "cannot stop it" in text
 
-    # A server that asked for network is always told it has it.
     assert "cannot see what it sends" in mcp.network_caveat(allow_network=True)
 
 
@@ -151,7 +150,7 @@ def test_a_server_without_the_network_capability_is_contained(cfg, server_script
     if not subprocess_sandbox.capabilities()["network_isolation"]:
         pytest.skip("no unprivileged sandbox on this platform")
     entry = _entry(server_script)
-    entry["permissions"] = []          # no network declared
+    entry["permissions"] = []
     plan = subprocess_sandbox.build_command(
         [sys.executable, str(server_script)], allow_network=False)
     assert plan["contained"] is True
@@ -172,7 +171,7 @@ def test_the_sandbox_module_imports_where_resource_does_not_exist(monkeypatch):
     """`resource` is Unix-only; a top-level import made every MCP launch fail on Windows."""
     import importlib.util
     import eli.plugins.subprocess_sandbox as real
-    monkeypatch.setitem(sys.modules, "resource", None)       # import resource -> ImportError
+    monkeypatch.setitem(sys.modules, "resource", None)
     spec = importlib.util.spec_from_file_location("_ss_without_resource", real.__file__)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -201,8 +200,6 @@ def test_the_session_sockets_are_masked_in_the_sandbox():
         if os.path.isdir(d):
             assert os.path.realpath(d) in masked, f"{d} is reachable inside the sandbox"
 
-
-# ── a machine that cannot contain a server: it runs only under the user's own exception ──
 
 @pytest.fixture()
 def uncontained_machine(monkeypatch):
@@ -267,8 +264,6 @@ def test_the_exception_is_recorded_with_the_other_authority_decisions(cfg, serve
             if r["subject"] == "recorded"]
     assert rows and rows[0]["outcome"] == "allowed" and "filesystem and network" in rows[0]["content"]
 
-
-# ── a server that stops answering is stopped, not waited on ──
 
 HANGING_SERVER = textwrap.dedent('''
     import json, sys, time
@@ -354,7 +349,6 @@ def test_stopping_a_server_ends_what_it_started(tmp_path):
     subprocess_sandbox.terminate_tree(proc)
 
     def ended() -> bool:
-        # it may end between asking whether it exists and asking its state
         try:
             return psutil.Process(child).status() == psutil.STATUS_ZOMBIE
         except psutil.NoSuchProcess:
@@ -404,6 +398,4 @@ def test_a_contained_child_cannot_read_home_write_outside_or_reach_the_network(t
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     stdout, stderr = proc.communicate(timeout=60)
     assert stdout.strip() == "contained", (stdout, stderr[-400:])
-    # A write outside the declared folder never reaches the real disk (bubblewrap may give the child a
-    # private /tmp, where it lands instead); the declared folder's does.
     assert (out / "inside.txt").exists() and not (tmp_path / "outside.txt").exists()

@@ -50,17 +50,17 @@ from contextlib import contextmanager
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from eli.utils.log import get_logger
-from eli.world.building import _number, _text  # the one reading of a number and of a line of text a body sends
+from eli.world.building import _number, _text
 
-FRESH_SECONDS = 45.0       # a scene older than this is not where anyone is
-SCENE_MAX = 4000           # characters of JSON a report may be
+FRESH_SECONDS = 45.0
+SCENE_MAX = 4000
 _TEXT, _LONG = 60, 240
-HELD_LINES = 8             # what a held sheet says, line by line, as a body reports it
+HELD_LINES = 8
 
 log = get_logger(__name__)
-PROPS_MAX = 400            # real things one body may offer
+PROPS_MAX = 400
 _lock = threading.Lock()
-_body: Dict[str, Any] = {}       # the last body that said what it can draw
+_body: Dict[str, Any] = {}
 
 
 def _triple(value: Any) -> Optional[List[float]]:
@@ -97,7 +97,6 @@ def _clean(scene: Dict[str, Any]) -> Dict[str, Any]:
         "pos": _triple(eli.get("pos")),
         "distance": round(max(0.0, _number(eli.get("distance"))), 1),
     }
-    # a record of ELI's the user has picked up (a thought sheet, a belief, a memory, a finding)
     holding = scene.get("holding") if isinstance(scene.get("holding"), dict) else None
     if holding and _text(holding.get("id"), 80):
         out["holding"] = {"id": _text(holding.get("id"), 80), "kind": _text(holding.get("kind"), 24),
@@ -114,8 +113,8 @@ def _clean(scene: Dict[str, Any]) -> Dict[str, Any]:
 
 BODY_NAMES = {"eli_vr": "ELI VR", "spatial_client": "a spatial client"}
 
-PRESENCE_FILE = "presence.json"      # the bodies here now, each with its last scene
-SESSIONS_FILE = "sessions.jsonl"     # the bodies that were here, one line per finished session
+PRESENCE_FILE = "presence.json"
+SESSIONS_FILE = "sessions.jsonl"
 _presence_lock = threading.RLock()
 
 
@@ -217,7 +216,6 @@ def _change_presence(change: Change) -> Dict[str, Dict[str, Any]]:
     except OSError:
         log.warning("who is in ELI's world could not be kept on disk", exc_info=True)
         return {}
-    # a memory write may embed and index: never while presence is held (scenes and prompts wait on it)
     for entry in left:
         _remember("A body left", _departure_words(entry))
     for entry in arrived:
@@ -284,7 +282,7 @@ def report(scene: Any) -> Dict[str, Any]:
         left = _end_stale(open_, now, FRESH_SECONDS)
         surface, session = clean["surface"], clean["session"]
         key = _key(surface, session)
-        if session:          # the same surface on a new session: the old one is over
+        if session:
             for other in [k for k, e in open_.items() if e.get("surface") == surface and k != key]:
                 left.append(_ended(open_.pop(other), "a new session began"))
         room = clean.get("room_name") or clean.get("room") or ""

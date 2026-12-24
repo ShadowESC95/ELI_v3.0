@@ -19,7 +19,6 @@ from eli.utils.log import get_logger
 from eli.plugins.sandbox import entry_point
 log = get_logger(__name__)
 
-# ── Environment detection: one rule for the session type (eli.system.portable_app_control.display_server) ──
 SESSION_TYPE = _display_server()
 DESKTOP = os.environ.get('XDG_CURRENT_DESKTOP', '').lower()
 IS_WAYLAND = SESSION_TYPE == 'wayland'
@@ -120,7 +119,6 @@ def latest_screenshot() -> Optional[str]:
     return best
 
 
-# ── How long each way of capturing may take: measured on this desktop ──
 FIRST_TRY_CEILING_S = 120.0
 """The longest ELI waits for a way of capturing it has not seen work on this desktop, and the bound
 on one whole capture. The desktop's portal may be showing its own permission question and an area
@@ -172,7 +170,7 @@ def _note_outcome(kind: str, outcome: Dict[str, Any]) -> None:
     import json
     import tempfile
     if outcome.get("status") in ("unavailable", "skipped", "cancelled"):
-        return  # not tried, or refused: says nothing about whether it works
+        return
     with _RECORD_LOCK:
         data = _load_record()
         desktop = data.setdefault(_desktop_key(), {})
@@ -263,7 +261,6 @@ def _capture_with_imagegrab(path: str) -> Dict[str, Any]:
     return _outcome("Pillow", "ok", took) if _written(path) else _outcome("Pillow", "failed", took, "no picture came back")
 
 
-# ── The desktop portal (xdg-desktop-portal): asked and answered on one D-Bus connection ──
 PORTAL_BUS = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
 _PORTAL_REQUEST = "org.freedesktop.portal.Request"
@@ -347,7 +344,7 @@ def portal_request(interface: str, method: str, signature: str, body: list, opti
                 why = f"{reply.error_name}: {reply.body[0] if reply.body else ''}".strip(": ")
                 return _done("refused", why, version=version)
             returned = str(reply.body[0]) if reply.body else handle
-            if returned not in watched:            # portals before 0.9 name the request themselves
+            if returned not in watched:
                 watched.add(returned)
                 await _match(returned)
             stage["now"] = "waiting for the portal's answer"
@@ -364,10 +361,9 @@ def portal_request(interface: str, method: str, signature: str, body: list, opti
             return _done("timeout", f"no answer within {limit:.0f} s while {stage['now']}")
         except (OSError, EOFError) as exc:
             return _done("unavailable", f"no session bus ({type(exc).__name__}: {exc})")
-        except Exception as exc:              # dbus-fast's own errors (auth, a closed bus)
+        except Exception as exc:
             return _done("unavailable", f"the session bus failed ({type(exc).__name__}: {exc})")
 
-    # Its own event loop on its own thread: the caller may be inside one already (the API's).
     box: Dict[str, Any] = {}
 
     def _run() -> None:
@@ -416,7 +412,7 @@ def _capture_with_portal(path: str, *, interactive: bool, limit: float) -> Dict[
             return _outcome(way, "cancelled", seconds, "the screenshot was cancelled on the desktop")
         return _outcome(way, "failed", seconds, f"the portal ended the request (response {code})")
     late = _portal_picture_since(before)
-    if late and _take_portal_file(late, path):          # it saved the picture after all
+    if late and _take_portal_file(late, path):
         return _outcome(way, "ok", seconds, "the picture was found in the Pictures folder")
     status = {"timeout": "timeout", "refused": "refused", "unavailable": "unavailable"}.get(out["status"], "failed")
     return _outcome(way, status, seconds, str(out.get("detail") or ""), limit=limit if status == "timeout" else None)
@@ -558,7 +554,6 @@ def _capture_windows_area(path: str, limit: float) -> Dict[str, Any]:
     return _outcome(way, "timeout", time.monotonic() - started, f"no area was snipped within {limit:.0f} s", limit=limit)
 
 
-# ── Screenshot: every OS, every Linux desktop (X11 and Wayland) ──
 _PORTAL_BACKENDS = (("gnome", "xdg-desktop-portal-gnome"), ("kde", "xdg-desktop-portal-kde"),
                     ("hyprland", "xdg-desktop-portal-hyprland"), ("sway", "xdg-desktop-portal-wlr"),
                     ("river", "xdg-desktop-portal-wlr"), ("wayfire", "xdg-desktop-portal-wlr"),
@@ -731,7 +726,6 @@ def _collect_late_portal_picture(before: Optional[Dict[str, tuple]], path: str, 
     return False
 
 
-# ── Volume control: pactl, wpctl when pactl is missing ──
 def get_volume() -> Optional[int]:
     """Get current volume percentage (0-100)."""
     portable = platform.get_volume()
@@ -784,7 +778,6 @@ def set_volume(level: Optional[int] = None, direction: Optional[str] = None, del
             "response": "Volume control unavailable",
         }
 
-    # ── pactl (PulseAudio / PipeWire-pulse) ── primary on all sessions ──
     if _check_tool("pactl"):
         try:
             if level is not None:
@@ -804,9 +797,8 @@ def set_volume(level: Optional[int] = None, direction: Optional[str] = None, del
                 subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"], check=True, capture_output=True)
                 return {"ok": True, "content": "Unmuted", "response": "Unmuted"}
         except Exception as e:
-            pass  # fall through to wpctl
+            pass
 
-    # ── wpctl fallback (only if pactl unavailable) ──
     if IS_WAYLAND and _check_tool("wpctl"):
         try:
             if level is not None:
@@ -830,13 +822,11 @@ def set_volume(level: Optional[int] = None, direction: Optional[str] = None, del
 
     return {"ok": False, "error": "No volume control tool found (install pulseaudio-utils: sudo apt install pulseaudio-utils)", "content": "Volume control failed", "response": "Volume control failed"}
 
-# ── Keyboard simulation: ydotool (Wayland), xdotool (X11) ──
 @entry_point("os_control", "press a key")
 def press_key(key: str) -> Dict[str, Any]:
     """Simulate a key press."""
     key_raw = (key or "").strip()
     if "+" in key_raw.strip("+"):
-        # A combination goes through the one key presser (platform.key_press), which names each key as this OS does.
         shown = "+".join(platform.key_combo(key_raw))
         if platform.key_press(key_raw):
             return {"ok": True, "content": f"Pressed {shown}", "response": f"Pressed {shown}"}
@@ -917,7 +907,6 @@ def type_text(text: str) -> Dict[str, Any]:
     return {"ok": False, "error": "No input tool could type (xdotool, ydotool or pyautogui).",
             "content": "Failed to type", "response": "Failed to type"}
 
-# ── Clipboard: no timeouts, wl-copy in the foreground ──
 def set_clipboard(text: str) -> Dict[str, Any]:
     """Set clipboard content with platform-native fallbacks."""
     if platform.copy_to_clipboard(text):
@@ -930,12 +919,10 @@ def set_clipboard(text: str) -> Dict[str, Any]:
             "response": "Failed to set clipboard",
         }
 
-    # Wayland – use -f to keep in foreground, no timeout
     if _check_tool("wl-copy"):
         try:
-            # No timeout – let it finish naturally
             proc = subprocess.run(
-                ["wl-copy", "-f"],  # -f = foreground, prevents forking
+                ["wl-copy", "-f"],
                 input=text,
                 text=True,
                 capture_output=True
@@ -947,10 +934,8 @@ def set_clipboard(text: str) -> Dict[str, Any]:
         except Exception as e:
             log.debug(f"[CLIPBOARD] wl-copy exception: {e}")
 
-    # X11 fallback
     if _check_tool("xclip"):
         try:
-            # No timeout
             proc = subprocess.run(
                 ["xclip", "-selection", "clipboard"],
                 input=text,
@@ -978,7 +963,7 @@ def get_clipboard() -> Optional[str]:
     if _check_tool("wl-paste"):
         try:
             proc = subprocess.run(
-                ["wl-paste"],  # no timeout
+                ["wl-paste"],
                 capture_output=True,
                 text=True
             )

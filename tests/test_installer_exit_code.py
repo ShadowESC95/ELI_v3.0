@@ -45,8 +45,6 @@ def test_the_exit_code_is_not_the_qt_dialog_result():
 
 def test_the_exit_code_derives_from_install_success():
     fn = _function("run_unified_installer")
-    # The success signal may be read directly or through a local; either is fine so
-    # long as it reaches the return.
     names = set()
     for node in ast.walk(fn):
         if isinstance(node, ast.Assign):

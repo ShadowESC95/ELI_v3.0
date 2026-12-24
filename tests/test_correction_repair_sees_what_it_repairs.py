@@ -45,7 +45,6 @@ def source():
     return inspect.getsource(engine.CognitiveEngine._correction_repair)
 
 
-# ── it must see the exchange ───────────────────────────────────────────────
 def test_the_repair_prompt_includes_the_prior_exchange(source):
     assert "get_recent_conversation" in source, \
         "the correction path cannot see the answer it is repairing"
@@ -70,7 +69,6 @@ def test_the_scope_guard_survives(source):
     assert "do not introduce memory, runtime, files, diagnostics" in low
 
 
-# ── the budget must follow the operator's settings ─────────────────────────
 def test_no_hardcoded_output_cap_remains(source):
     assert "max_tokens=160" not in source, \
         "the fixed 160-token cap is back on the correction path"
@@ -105,11 +103,6 @@ def test_quick_mode_budget_beats_the_old_fixed_cap():
             pass
 
 
-# ── "I did not ask for that" ─────────────────────────────────────────────────
-# Live: ELI asked what was new with the user, was shown what was playing, read the reply that
-# this was what's new as a news request, and was told the news was not wanted and that the user had
-# been answering its own question. The repair re-answered the misread message from the last exchange
-# alone and served the same headlines again as a bulleted list.
 _NEWS = ("The harbour council has opened an independent review into the ferry collision to establish what "
          "happened before and after the impact [Coast News — 15:49]. Ada Brennan received a suspended "
          "eight-month sentence after admitting the warehouse fire [City Desk — 14:16].")
@@ -187,9 +180,6 @@ def test_asked_why_it_said_something_it_is_told_no_reason_is_on_record(monkeypat
     assert seen["system"].count("CURRENT TIME (authoritative") == 1
 
 
-# ── a quote of ELI's own words is what is disputed ──────────────────────────────
-# Live (v2.5.43): told '"we keep the big model for accuracy and swap in small ones for speed." that is not true, you
-# use one model as chosen at startup', the repair was given only the quoted words and answered "Exactly. That is the
 # pragmatic reality..." - it agreed with the claim it was told was false.
 _CLAIM = "we keep the big model for accuracy and swap in small ones for speed."
 _DISPUTE = f'"{_CLAIM}" that is not true, you use one model as chosen at startup'

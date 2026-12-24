@@ -24,7 +24,6 @@ from typing import Optional
 
 EULA_NAME = "COMMERCIAL_EULA.md"
 
-# Companion files worth naming when someone asks about terms.
 _COMPANIONS = ("NOTICE", "THIRD_PARTY_NOTICES.md", "models/MODEL_LICENSES.md")
 
 SUMMARY = (
@@ -47,11 +46,10 @@ def _roots() -> tuple[Path, ...]:
     """Every directory that could hold the licence, most specific first."""
     roots: list[Path] = []
     meipass = getattr(sys, "_MEIPASS", None)
-    if meipass:  # PyInstaller one-dir/one-file bundle
+    if meipass:
         roots.append(Path(meipass))
     exe_dir = Path(sys.executable).resolve().parent
     roots.append(exe_dir)
-    # …/ELI.app/Contents/MacOS/ELI -> the bundle's Resources
     roots.append(exe_dir.parent / "Resources")
     # source checkout: eli/runtime/license_info.py -> repo root
     roots.append(Path(__file__).resolve().parent.parent.parent)

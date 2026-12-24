@@ -104,8 +104,6 @@ except Exception:
             )
             QT_API = "PyQt5"
         except Exception:
-            # Headless / test environment: keep stubs subclassable so dock
-            # modules can still be imported for audits and tests.
             class _StubMeta(type):
                 def __getattr__(cls, name):
                     return cls

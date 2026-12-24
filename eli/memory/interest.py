@@ -29,10 +29,10 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-LOOKBACK_DAYS = 30.0            # as the proactive daemon read patterns
-REFRESH_SECONDS = 60.0          # the user's talk is read again after this long
-TICK_DAYS = 1.0                 # the time scale of returning to a topic: no mention is younger than a day
-MIN_DAYS = 2                    # a topic is an interest once it came up on this many different days
+LOOKBACK_DAYS = 30.0
+REFRESH_SECONDS = 60.0
+TICK_DAYS = 1.0
+MIN_DAYS = 2
 _cache: Dict[Tuple[str, str], Tuple[float, Dict[str, float], float]] = {}
 _lock = threading.Lock()
 
@@ -110,7 +110,6 @@ def _activations(user_id: str = "", *, now: Optional[float] = None, memory: Any 
     except Exception:
         log.debug("the user's talk unreadable for their interests", exc_info=True)
         activation = {}
-    # shares are over e^A, the activations' own scale
     total = sum(math.exp(a) for a in activation.values())
     with _lock:
         _cache[key] = (now, activation, total)
@@ -128,7 +127,6 @@ def focus(limit: int = 6, user_id: str = "", *, now: Optional[float] = None, mem
     activation, total = _activations(user_id, now=now, memory=memory)
     if not activation or total <= 0.0:
         return []
-    # the same activation: the word, so the order never rests on a set's hash
     ranked = sorted(activation.items(), key=lambda kv: (-kv[1], kv[0]))[:int(limit)]
     return [(word, round(math.exp(a) / total, 4)) for word, a in ranked]
 

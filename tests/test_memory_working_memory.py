@@ -4,19 +4,13 @@ from __future__ import annotations
 import pytest
 
 
-# ── Import ────────────────────────────────────────────────────────────────
-
 from eli.cognition.working_memory import WorkingMemory
 
-
-# ── Fixtures ──────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def wm():
     return WorkingMemory()
 
-
-# ── Thread safety ────────────────────────────────────────────────────────
 
 def test_working_memory_concurrent_access(wm):
     """Basic concurrent access test."""
@@ -38,8 +32,6 @@ def test_working_memory_concurrent_access(wm):
     assert len(errors) == 0, f"Thread safety errors: {errors}"
 
 
-# ── one working memory per user and conversation ──────────────────────────
-
 def test_pins_are_kept_and_restored_for_their_own_user_only(tmp_path):
     """persist() emptied one table and wrote this object's pins with no user, and restore() loaded
     them all, so after a restart one user's pinned facts were restored into whoever talked next."""
@@ -49,7 +41,7 @@ def test_pins_are_kept_and_restored_for_their_own_user_only(tmp_path):
     a.persist(db)
     owner = WorkingMemory(user_id="", session_id="s2")
     owner.pin("the allotment opens at eight", source="user_explicit", importance=0.95)
-    owner.persist(db)          # replaces only the owner's own rows
+    owner.persist(db)
     assert WorkingMemory(user_id="member-b").restore(db) == 0
     back = WorkingMemory(user_id="member-a", session_id="s3")
     assert back.restore(db) == 1 and "boathouse" in back.context_block()
@@ -94,13 +86,11 @@ def test_the_engine_keeps_one_working_memory_per_user_and_conversation(monkeypat
     assert "boathouse" in as_user("member-a", "s1", lambda: eng._working_memory.context_block())
     assert "boathouse" not in as_user("member-b", "s2", lambda: eng._working_memory.context_block())
     assert "boathouse" not in as_user("member-b", "s1", lambda: eng._working_memory.context_block())
-    assert "boathouse" not in eng._working_memory.context_block()          # the desktop's own
+    assert "boathouse" not in eng._working_memory.context_block()
     as_user("member-b", "s2", lambda: eng._working_memory.advance_turn())
     assert as_user("member-a", "s1", lambda: eng._working_memory._turn) == 0, "another session moved the counter"
     assert as_user("member-a", "s1", lambda: eng._engagement) is not eng._engagement
 
-
-# ── what is pinned: statements, not questions or denials ─────────────────────
 
 @pytest.mark.parametrize("said", [
     "do you remember what I said about the trip yesterday?",

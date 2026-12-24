@@ -59,27 +59,19 @@ log = get_logger(__name__)
 
 KINDS = ("targets", "catch", "sort", "order", "hide", "range")
 ROLES = {"targets": "target", "catch": "catch", "sort": "piece", "order": "light", "hide": "hidden", "range": "target"}
-MAT = "mat"                           # the role of a sorting mat
-ARM = "arm"                           # the role of a gun on the range's table
-RACK = "rack"                         # the role of the table the guns lie on
-MOTIONS = ("still", "drift", "orbit", "pop", "fly")   # how targets move, when they do
-# Shapes small enough to be a piece of a game; a target is a disc with its rings.
+MAT = "mat"
+ARM = "arm"
+RACK = "rack"
+MOTIONS = ("still", "drift", "orbit", "pop", "fly")
 PIECE_SHAPES = ("orb", "block", "crystal", "cone", "ring", "lamp", "target")
-# Limits of the protocol, the same way as building.MAX_PARTS: what one room and one body bear.
-MAX_KINDS = 4                         # kinds of piece in one game
-MAX_PIECES = 24                       # pieces in all
+MAX_KINDS = 4
+MAX_PIECES = 24
 MIN_SECONDS, MAX_SECONDS = 10, 600
 LINE_MAX = 120
-KEPT = 40                             # finished games whose results are kept in the world
+KEPT = 40
 EVENT_PLAYED = "game_played"
 SOURCE = "games"
 
-# The guns of the range, as a body draws and fires them: each its class, how it fires and the
-# measures of that firing. A shot is instant along the aim (spread: the cone it scatters in,
-# radians; shots: how many at once, a shotgun's pellets); a bolt travels (speed, metres a second;
-# drop, how far it falls a second squared); a beam must rest on a target (hold, seconds); a rail
-# gun charges (charge, seconds) and then goes through everything on its line. rate: the least time
-# between two shots. The body derives the rest from these.
 ARMS: Dict[str, Dict[str, Any]] = {
     "pistol": {"name": "Pistol", "class": "real", "fire": "shot", "rate": 0.25, "spread": 0.012, "shots": 1},
     "rifle": {"name": "Rifle", "class": "real", "fire": "shot", "rate": 0.12, "spread": 0.004, "shots": 1},
@@ -88,13 +80,11 @@ ARMS: Dict[str, Dict[str, Any]] = {
     "beam": {"name": "Beam lance", "class": "sci-fi", "fire": "beam", "rate": 0.0, "hold": 0.3},
     "rail": {"name": "Rail gun", "class": "sci-fi", "fire": "rail", "rate": 1.2, "charge": 0.6},
 }
-RINGS = (3, 2, 1)                     # points for a target's inner, middle and outer ring
+RINGS = (3, 2, 1)
 
-# The first game of each kind (pieces or rounds, seconds, pace) until the record sets them (rules_for).
 FIRST = {"targets": (8, 60, 0.5), "catch": (6, 45, 0.5), "sort": (6, 90, 0.3), "order": (5, 60, 0.5),
          "hide": (3, 90, 0.5), "range": (12, 75, 0.5)}
-STEP = 0.25                           # how much harder a game gone well makes the next, and kinder one gone badly
-# What each kind is to do, as the body's board says it before ELI's own words arrive.
+STEP = 0.25
 GOALS = {
     "targets": "Hit each one as it comes up: point and pull the trigger, or touch it, before it fades.",
     "catch": "Catch each one in your hand before it reaches the floor.",
@@ -107,7 +97,6 @@ GOALS = {
 NOUNS = {"targets": "Targets", "catch": "Catch", "sort": "Sorting", "order": "In order", "hide": "Hide and seek",
          "range": "The range"}
 
-# What is asked
 _PLAY = re.compile(
     r"\b(?:let'?s|lets|shall we|can we|could we|want to|wanna|like to|fancy)\s+(?:all\s+)?play\b"
     r"|\bplay\s+(?:a|some|another|one more|a quick|a little|a small|a new|a different|the)\s+(?:\w+\s+){0,2}?(?:game|round)s?\b"
@@ -121,7 +110,6 @@ _PLAY = re.compile(
     r"|\b(?:give\s+me|throw\s+me|i\s+want|i'?d\s+like|i\s+need)\s+(?:some\s+|a\s+few\s+|a\s+couple\s+of\s+|an?\s+|the\s+)?(?:\w+\s+)?"
     r"(?:targets?|things?|something|lights?|orbs?|balls?|pieces?|objects?|lanterns?|crystals?|blocks?|stuff)\s+to\s+(?:hit|shoot|catch|find|sort)\b"
     r"|\bsomething\s+to\s+(?:catch|find|sort|hit|shoot)\b"
-    # the range: guns on a table and targets to shoot
     r"|\b(?:set\s+up|open|build|make|start|let'?s\s+(?:do|try|go\s+to|have)|go\s+to|to)\s+(?:a\s+|the\s+)?(?:shooting\s+|firing\s+|gun\s+)?range\b"
     r"|\b(?:shooting|firing)\s+range\b|\btarget\s+practice\b|\blet'?s\s+shoot\b"
     r"|\b(?:give\s+me|hand\s+me|i\s+want|i'?d\s+like|get\s+me)\s+(?:a\s+|the\s+|some\s+)?(?:guns?|pistol|rifle|shotgun|blaster|laser|weapons?)\b"
@@ -160,7 +148,6 @@ def kind_named(text: str) -> str:
     return ""
 
 
-# The rules: the first game's, then the record's
 def rules_for(kind: str, past: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
     """How many, how long and how quick a game of this kind is now: FIRST for the first one, and
     after that a step harder than the last of its kind when that went well (two hits in three or
@@ -173,12 +160,11 @@ def rules_for(kind: str, past: Sequence[Dict[str, Any]] = ()) -> Dict[str, Any]:
         return {"count": count, "seconds": seconds, "pace": pace, "from": None}
     tried = max(1, int(last.get("hits", last.get("score", 0)) or 0) + int(last.get("misses", 0) or 0))
     share = float(int(last.get("hits", last.get("score", 0)) or 0)) / tried
-    # how it was then, stepped from how it went, so the games climb or ease and do not reset
     count = int(last.get("count") or count)
     pace = float(last.get("pace") or pace)
-    if share >= 2.0 / 3.0:          # at least one more, however few there were
+    if share >= 2.0 / 3.0:
         count, pace = max(count + 1, round(count * (1.0 + STEP))), pace + STEP / 2.0
-    elif share <= 1.0 / 3.0:        # at least one fewer
+    elif share <= 1.0 / 3.0:
         count, pace = min(count - 1, round(count * (1.0 - STEP))), pace - STEP / 2.0
     count = int(building._clamp(count, 2 if kind != "hide" else 1, MAX_PIECES))
     return {"count": count, "seconds": int(building._clamp(seconds, MIN_SECONDS, MAX_SECONDS)),
@@ -241,7 +227,6 @@ def quick(kind: str, text: str = "", state: Optional[Dict[str, Any]] = None, roo
     return spec
 
 
-# The shape ELI's words are held to
 def words_grammar(bounded: bool = True) -> str:
     """A llama.cpp grammar for ELI's words on a game already set: what it says to the user, the
     game's name, its goal in ELI's words, and the lines at the start, at a hit, at a miss and at
@@ -303,7 +288,6 @@ def words_prompt(spec: Dict[str, Any], text: Optional[str], scene: Optional[Dict
     return "\n".join(parts)
 
 
-# Reading what the model made
 def _tag(value: Any, fallback: str) -> str:
     word = re.sub(r"[^a-z0-9]", "", str(value or "").lower())[:12]
     return word or fallback
@@ -363,7 +347,7 @@ def normalise(raw: Any, text: str = "", room_left: int = building.MAX_PER_ROOM, 
             second["name"], second["colour"] = second["name"] + " 2", "#f08a3c" if pieces[0]["colour"] != "#f08a3c" else "#4c7df0"
             pieces.append(second)
         seen: Dict[str, int] = {}
-        for i, piece in enumerate(pieces):          # two kinds never share a tag
+        for i, piece in enumerate(pieces):
             if piece["tag"] in seen:
                 piece["tag"] = f"{piece['tag']}{i + 1}"
             seen[piece["tag"]] = i
@@ -387,7 +371,7 @@ def normalise(raw: Any, text: str = "", room_left: int = building.MAX_PER_ROOM, 
     if kind == "range":
         wanted = raw.get("arms") if isinstance(raw.get("arms"), dict) else {a: {} for a in (raw.get("arms") or ARMS)}
         arms = {str(a): dict(ARMS[str(a)]) for a in wanted if str(a) in ARMS} or {a: dict(i) for a, i in ARMS.items()}
-    room_left = int(room_left) - 1 - len(mats) - len(arms) - (1 if arms else 0)   # the game, its mats, its guns and their table stand in the room too
+    room_left = int(room_left) - 1 - len(mats) - len(arms) - (1 if arms else 0)
     if room_left < 1:
         raise composer.ComposeError("bad_output", f"the room is full ({building.MAX_PER_ROOM} things)")
     count = min(count, room_left) if kind != "hide" else count
@@ -414,7 +398,6 @@ def normalise(raw: Any, text: str = "", room_left: int = building.MAX_PER_ROOM, 
     return spec
 
 
-# Where the pieces stand to begin with
 def layout(spec: Dict[str, Any], scene: Optional[Dict[str, Any]], seed: str) -> Dict[str, Any]:
     """Where each piece and mat stands when the game is set, as [right, forward] and a height,
     from where the user stands and faces. The body moves them from there."""
@@ -440,7 +423,6 @@ def layout(spec: Dict[str, Any], scene: Optional[Dict[str, Any]], seed: str) -> 
         return at(distance * math.cos(bearing), distance * math.sin(bearing))
 
     def facing_user(spot: List[float]) -> float:
-        # which way a thing's front turns to look at the user: degrees round from straight ahead
         return round(math.degrees(math.atan2(px - spot[0], pz - spot[1])) % 360.0, 1)
 
     pieces: List[Dict[str, Any]] = []
@@ -457,8 +439,8 @@ def layout(spec: Dict[str, Any], scene: Optional[Dict[str, Any]], seed: str) -> 
             pieces.append({"at": around(1.5, reach * 0.4, 90.0), "height": building.MAX_HEIGHT})
     elif kind == "sort":
         step = widest + 0.4
-        row = 0.5 * (widest + building.STANDING_ROOM) + 0.5     # clear of where the user stands
-        per_row = max(1, int((reach * 0.8) // step))             # a row no wider than the room is deep
+        row = 0.5 * (widest + building.STANDING_ROOM) + 0.5
+        per_row = max(1, int((reach * 0.8) // step))
         for i in range(count):
             r, c = divmod(i, per_row)
             in_row = min(per_row, count - r * per_row)
@@ -468,38 +450,35 @@ def layout(spec: Dict[str, Any], scene: Optional[Dict[str, Any]], seed: str) -> 
         for i in range(count):
             angle = -span / 2.0 + span * (i / max(1, count - 1)) if count > 1 else 0.0
             pieces.append({"at": at(2.5 * math.cos(angle), 2.5 * math.sin(angle)), "height": round(eye * 0.8, 2)})
-    else:                                                   # hide: anywhere, not here
+    else:
         pieces.append({"at": around(2.5, reach * 0.8, 180.0), "height": round(rng.uniform(0.0, eye), 2)})
     mats = []
     if spec.get("mats"):
         step = widest + 0.4
         row = 0.5 * (widest + building.STANDING_ROOM) + 0.5
         half = (min(count, max(1, int((reach * 0.8) // step))) - 1) / 2.0 * step
-        clear = half + 0.5 * (widest + 1.0) + 0.6              # past the end of the row, with room between
+        clear = half + 0.5 * (widest + 1.0) + 0.6
         for i, _mat in enumerate(spec["mats"]):
-            side = (i % 2 * 2 - 1) * (clear + 1.6 * (i // 2))  # left, right, further left, further right
+            side = (i % 2 * 2 - 1) * (clear + 1.6 * (i // 2))
             mats.append({"at": at(row, side), "height": 0.0})
     rack = None
     arms: List[Dict[str, Any]] = []
     if spec.get("arms"):
-        # the table a step ahead and to the right, turned side-on to the user; the guns along its top,
-        # each turned to point away from the user
         rack_at = at(1.1, 0.75)
         rack = {"at": rack_at, "height": 0.0, "turn": round((facing_user(rack_at) + 90.0) % 360.0, 1)}
         names = list(spec["arms"])
-        top = 0.76                                              # a table's top (building: the table shape)
+        top = 0.76
         for i, _arm in enumerate(names):
             along = (i - (len(names) - 1) / 2.0) * (1.2 / max(1, len(names) - 1)) if len(names) > 1 else 0.0
             arms.append({"at": at(1.1 + along, 0.75), "height": round(top + 0.02, 2),
                          "turn": round((facing_user(rack_at) + 180.0) % 360.0, 1)})
-    board = {"at": at(reach * 0.45), "height": round(eye * 0.95, 2)}   # the score, out of the way of the pieces
+    board = {"at": at(reach * 0.45), "height": round(eye * 0.95, 2)}
     out = {"pieces": pieces, "mats": mats, "board": board}
     if rack:
         out["rack"], out["arms"] = rack, arms
     return out
 
 
-# The way in
 def _store():
     from eli.world.local_world_bridge import _get_engine
     return _get_engine().storage
@@ -634,7 +613,6 @@ def compose(text: Optional[str], scene: Optional[Dict[str, Any]] = None, *,
     return out
 
 
-# ELI's words, after
 def words_after(game_id: str, spec: Dict[str, Any], text: str, scene: Optional[Dict[str, Any]],
                 state: Dict[str, Any], room: str, past: Sequence[Dict[str, Any]] = (), *,
                 generate: Optional[Callable[[str], Any]] = None) -> Optional[Dict[str, Any]]:
@@ -699,7 +677,6 @@ def apply_words(game_id: str, said: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"say": spec.get("say", ""), "name": spec["name"], "goal": spec["goal"], "lines": lines}
 
 
-# How it went
 def _noun(kind: str) -> str:
     return {"targets": "hits", "catch": "catches", "sort": "sorted right", "order": "rounds", "hide": "found",
             "range": "points"}.get(kind, "points")
@@ -806,7 +783,7 @@ def played(game_id: str, result: Any, *, said: str = "", now: Optional[float] = 
     with INGEST_LOCK:
         state = store.load()
         for piece in pieces:
-            state.objects.pop(piece, None)                  # a game's pieces are not kept once it is over
+            state.objects.pop(piece, None)
         game = state.objects.get(obj.object_id)
         if game is not None:
             game.metadata = {**(game.metadata or {}), "status": "done", "result": clean, "ended": ended}

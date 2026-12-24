@@ -18,7 +18,6 @@ import os
 import sys
 from pathlib import Path
 
-# Put the repo root on sys.path so `tools.eval.eli_driver` imports.
 _REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_REPO))
 os.environ.setdefault("ELI_HEADLESS", "1")

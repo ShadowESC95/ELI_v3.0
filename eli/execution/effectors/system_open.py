@@ -30,7 +30,6 @@ def open_settings_panel(action: str, role: str, what: str) -> Dict[str, Any]:
 
 
 def _h_open_audio_settings(a, args):
-    # This OS's own sound settings.
     return open_settings_panel(a, "sound settings", "sound settings")
 
 
@@ -63,7 +62,6 @@ def _h_open_browser(a, args):
     import re as _re2
     raw_q = (args.get("query") or args.get("url") or args.get("link") or "").lower()
 
-    # YouTube with a search query → open YouTube search/watch URL in browser
     _yt_query = (args.get("query") or "").strip()
     if "youtube" in raw_q and _yt_query and "youtube.com" not in raw_q:
         try:
@@ -75,7 +73,6 @@ def _h_open_browser(a, args):
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-    # Several sites asked for by name ("youtube and github"): each is opened.
     from eli.execution.app_aliases import WEBSITE_ALIASES as _sites
     _asked = [w.strip() for w in _re2.split(r"\s*(?:,|&|\band\b)\s*", raw_q) if w.strip()]
     found_urls = [_sites[w] for w in _asked if w in _sites] if len(_asked) > 1 else []
@@ -104,7 +101,6 @@ def _h_open_power_settings(a, args):
     return open_settings_panel(a, "power settings", "power settings")
 
 
-# What opens the home folder in the file manager (the command parser reads an object by the same names).
 HOME_NAMES = frozenset(("home", "/home", "home directory", "home folder", "home dir", "my home", "my files", "files",
                         "~", "~/", "file manager", "file explorer"))
 
@@ -121,7 +117,6 @@ def _h_open_file_system(a, args):
         low_target = raw_target.lower()
 
         if low_target in {"trash", "/trash", "recycle bin", "bin"}:
-            # each OS's own: the trash:// location on Linux, ~/.Trash on macOS, the Recycle Bin on Windows
             from eli.utils import platform_compat as _pc_trash
             if _pc_trash.WINDOWS:
                 probe = open_app_with_timeout(["explorer.exe", "shell:RecycleBinFolder"])
@@ -181,7 +176,6 @@ def _h_open_file_system(a, args):
                 msg = f"Could not open folder: {raw_target}"
                 return {"ok": False, "action": a, "error": "path_not_found", "found": False, "content": msg, "response": msg}
 
-        # Cross-platform folder open via platform_compat.
         from eli.utils.platform_compat import open_file as _open_file
         if _open_file(resolved):
             msg = f"Opened folder: {resolved}"
@@ -210,7 +204,6 @@ def _h_open_media_hub(a, args):
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
 
-        # Spotify when installed, else this OS's music player, else the Music folder.
         from eli.system.portable_app_control import open_app as _open_app, resolve_app
         from eli.utils.platform_compat import known_user_dir, open_role
         if resolve_app("spotify").source != "unknown":

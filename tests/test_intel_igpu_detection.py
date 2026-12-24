@@ -50,7 +50,7 @@ def test_discrete_arc_device_ids_are_not_treated_as_igpu(tmp_path):
     dev = tmp_path / "pci0000_03_00_0"
     dev.mkdir()
     (dev / "vendor").write_text("0x8086", encoding="utf-8")
-    (dev / "device").write_text("0x56a0", encoding="utf-8")  # Arc A770 family
+    (dev / "device").write_text("0x56a0", encoding="utf-8")
     assert hp._intel_pci_device_is_discrete_arc(dev) is True
 
 
@@ -59,7 +59,7 @@ def test_integrated_intel_device_is_not_arc(tmp_path):
     dev = tmp_path / "pci0000_00_02_0"
     dev.mkdir()
     (dev / "vendor").write_text("0x8086", encoding="utf-8")
-    (dev / "device").write_text("0x9a49", encoding="utf-8")  # typical Iris Xe
+    (dev / "device").write_text("0x9a49", encoding="utf-8")
     assert hp._intel_pci_device_is_discrete_arc(dev) is False
 
 
@@ -134,7 +134,7 @@ def test_detect_hardware_is_cached(monkeypatch):
         return hw
 
     monkeypatch.setattr(hp, "_detect_hardware_impl", _fake_impl)
-    monkeypatch.setattr(hp, "_DETECT_HW_CACHE", None)    # restored afterwards: the fake must not leak
+    monkeypatch.setattr(hp, "_DETECT_HW_CACHE", None)
     a = hp.detect_hardware()
     b = hp.detect_hardware()
     assert calls["n"] == 1
@@ -147,7 +147,7 @@ def test_detect_hardware_is_cached(monkeypatch):
 def test_recommend_igpu_cpu_only_sizes_from_ram_not_shared_vram(monkeypatch):
     """Without an active GPU backend, recommend() must not plan iGPU layers."""
     monkeypatch.setattr(hp, "_llama_gpu_offload_available", lambda: False)
-    monkeypatch.setattr(hp, "ram_budget_fraction", lambda: 0.6)    # the budget is the operator's, not under test
+    monkeypatch.setattr(hp, "ram_budget_fraction", lambda: 0.6)
     hw = hp.HardwareProfile(
         ram_gb=16.0,
         available_ram_gb=10.0,
@@ -184,7 +184,7 @@ def test_cpu_ctx_ceiling_from_ram_scales_with_model():
     small_model = cpu_ctx_ceiling_from_ram(2.0, train_ctx=32768)
     huge_model = cpu_ctx_ceiling_from_ram(40.0, train_ctx=32768)
     assert small_model >= 2048
-    assert small_model >= huge_model  # bigger model footprint → smaller ctx ceiling
+    assert small_model >= huge_model
 
 
 def test_runtime_cpu_only_honours_load_mode_and_offload_flag():

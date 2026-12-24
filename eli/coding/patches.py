@@ -77,7 +77,6 @@ def compute_line_patches(file_path: str | Path, old_content: str, new_content: s
     new_lines = new_content.splitlines(keepends=True)
     patches: List[Dict[str, str]] = []
     current = old_content
-    # Bottom-up, so a hunk's line numbers still describe the text it is anchored in.
     opcodes = [op for op in difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes()
                if op[0] != "equal"]
     for _tag, i1, i2, j1, j2 in reversed(opcodes):
@@ -134,7 +133,6 @@ def propose_file_patch(target_file: str | Path, new_content: str) -> Dict[str, A
     except SyntaxError:
         dropped = []
     if dropped:
-        # A standalone program written for the task is not a new version of this file.
         out["problems"].append(f"the candidate drops {len(dropped)} public name(s) of {out['file']}: "
                                + ", ".join(dropped[:8]))
         return out

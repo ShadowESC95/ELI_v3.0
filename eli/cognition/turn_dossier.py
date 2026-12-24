@@ -14,7 +14,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Phatic turns stay light ("hi" should not pull a biography); full turns read the tier-scaled tunables.
 _PHATIC_SEMANTIC_LIMIT = 4
 _PHATIC_CONV_LIMIT = 4
 
@@ -34,7 +33,6 @@ def _full_turn_limits(reasoning_mode: str = "quick") -> Dict[str, int]:
         "summary_limit": int(tn.get("cog.mem_summaries_recall", 40)),
         "hop2_limit": int(tn.get("cog.mem_hop2_recall", 20)),
         "merge_cap": int(tn.get("cog.mem_merge_cap", 40)),
-        # Shown, not fetched: these two go into the prompt.
         "semantic_shown": int(shown.get("cog.mem_semantic_shown", 12)),
         "conv_shown": int(shown.get("cog.mem_conv_shown", 8)),
     }
@@ -207,7 +205,6 @@ def assemble_turn_dossier(
         reasoning_mode=str(reasoning_mode or "quick"),
     )
     phatic = dossier.query_class == "PHATIC"
-    # Whose turn this is: `who` keys the turn's own rows; `scope` is whose records those are (None: the owner's).
     who = str(user_id or getattr(engine, "user_id", "") or "")
     try:
         from eli.kernel.state import member_user_id
@@ -215,7 +212,6 @@ def assemble_turn_dossier(
     except Exception:
         scope = None
 
-    # Identity + user brief (always)
     try:
         from eli.kernel.state import get_user_name, get_user_profile_text
         from eli.cognition.personal_context_gate import (
@@ -229,7 +225,6 @@ def assemble_turn_dossier(
             dossier.provenance.append("kernel.state")
         if profile:
             if not asks_about_stored_personal_context(dossier.query):
-                # Keep name/style; drop recalled projects/research so unrelated turns get no stale plans as "profile".
                 profile = strip_recalled_projects_from_profile_text(profile)
             if profile:
                 dossier.user_brief = f"[USER PROFILE — structured snapshot]\n{profile[:1200]}"
@@ -245,7 +240,6 @@ def assemble_turn_dossier(
         )
         brief = (get_user_brief(user_id=scope) or "").strip()
         if brief and not asks_about_stored_personal_context(dossier.query):
-            # Unrelated turns must not see "Currently focused on: ..." lines.
             brief = strip_focus_lines_from_brief(brief)
         if brief:
             dossier.user_brief = (
@@ -270,7 +264,6 @@ def assemble_turn_dossier(
         dossier.machine_block = machine
         dossier.provenance.append("machine_runtime")
 
-    # Files and folders named by path are looked at on disk first, so ELI answers from what is there.
     mem = getattr(engine, "memory", None)
     if dossier.query and not phatic:
         try:
@@ -286,7 +279,6 @@ def assemble_turn_dossier(
         except Exception:
             log.debug("named paths not looked at", exc_info=True)
 
-    # Shared retrieval (light for phatic, full otherwise)
     if mem is not None and dossier.query:
         try:
             from eli.memory.retrieval import retrieve_for_turn
@@ -336,7 +328,6 @@ def assemble_turn_dossier(
         except Exception as exc:
             log.debug("[TURN_DOSSIER] retrieval skipped: %s", exc)
 
-    # Background cognition artifacts
     try:
         from eli.core.paths import get_paths
         art = get_paths().artifacts_dir
@@ -391,7 +382,6 @@ def handoff_blocks_from_dossier(
     if not blocks:
         return []
     if phatic:
-        # Rapport only — no biography, retrieval, or proactive dumps on hello turns.
         _keep_prefixes = (
             "[SESSION OPENER",
             "[BACKGROUND REFLECTION",
@@ -403,7 +393,6 @@ def handoff_blocks_from_dossier(
         ]
         blocks = trimmed
     else:
-        # Full handoff path: orchestrator already assembles memory — avoid duplicate dumps.
         _skip_prefixes = (
             "[USER PROFILE",
             "[USER MODEL",

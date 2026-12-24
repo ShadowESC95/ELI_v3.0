@@ -50,7 +50,6 @@ def test_convert_button_calls_a_real_executor_and_is_audited():
     assert "executor_enhanced import execute" in block
     assert "record_direct_action(" in block
     assert 'source="gui_button"' in block
-    # The method the old code called lives on ExecutorBridge, not the window.
     i = src.index("class EliMainWindow(")
     j = src.find("\nclass ", i + 1)
 
@@ -77,5 +76,4 @@ def test_pipeline_hit_markers_feed_the_route_fact():
     block = _block(src, "def _eli_pipe(event: str", "\n\n")
     assert 'event.endswith("_hit")' in block
     assert 'note_turn_fact("route"' in block
-    # Recorded even when ELI_PIPELINE_TRACE is off.
     assert block.index("note_turn_fact") < block.index("if not _eli_pipeline_trace")

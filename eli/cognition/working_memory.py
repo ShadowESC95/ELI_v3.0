@@ -38,14 +38,13 @@ from collections import OrderedDict
 from typing import Any, Dict, List, Optional
 
 
-MAX_PINS = 20          # hard cap on pinned items
-MAX_AGE_TURNS = 40     # evict if not referenced for this many turns
-MAX_AGE_SECONDS = 86400.0 * 3  # wall-clock backstop -- see _evict_stale
-IMPORTANCE_THRESHOLD = 0.65  # auto-pin memories above this score
-_RECALL_PIN_TURNS = 1  # a recalled pin is shown on the turn it came back and the next
+MAX_PINS = 20
+MAX_AGE_TURNS = 40
+MAX_AGE_SECONDS = 86400.0 * 3
+IMPORTANCE_THRESHOLD = 0.65
+_RECALL_PIN_TURNS = 1
 _RECALL_PIN_SHOWN = 5
 
-# Executor command echoes (ALL-CAPS token + colon) are tool output, not user facts; real facts are mixed-case.
 _ACTION_ECHO_RE = re.compile(r"^\s*[A-Z][A-Z0-9_]{3,}\s*:")
 
 
@@ -77,9 +76,7 @@ class _PinnedFact:
         self.last_hit_turn = turn
         self.hit_count = 1
         self.importance = importance
-        # When this fact was first pinned (wall-clock, immutable); restore() reads back the persisted saved_at.
         self.ts = float(ts) if ts is not None else time.time()
-        # Wall-clock of the last reference, beside last_hit_turn, so staleness can be judged by elapsed time too.
         self.last_hit_ts = time.time()
 
     def touch(self, turn: int) -> None:
@@ -115,8 +112,6 @@ class WorkingMemory:
         self.user_id = str(user_id or "")
         self.session_id = str(session_id or "")
 
-    # Public API
-
     def advance_turn(self) -> None:
         """Call once per request before processing."""
         self._turn += 1
@@ -128,7 +123,6 @@ class WorkingMemory:
         Pin a fact.  Returns True if newly added, False if already present
         (which still refreshes the hit counter).
         """
-        # Never pin tool-output echoes: they masquerade as high-importance facts.
         if _is_junk_pin(text):
             return False
 
@@ -139,7 +133,6 @@ class WorkingMemory:
                 self._facts[key].importance, importance)
             return False
 
-        # Enforce cap: evict lowest-importance oldest fact first
         if len(self._facts) >= MAX_PINS:
             self._evict_one()
 
@@ -162,7 +155,6 @@ class WorkingMemory:
             if not text:
                 continue
             if imp >= IMPORTANCE_THRESHOLD:
-                # keep the memory's own date, not "now"
                 _hit_ts = hit.get("event_ts") or hit.get("ts") or hit.get("timestamp")
                 try:
                     _hit_ts = float(_hit_ts) if _hit_ts else None
@@ -183,7 +175,6 @@ class WorkingMemory:
         from eli.memory.salience import is_question
         text = str(user_input or "").strip()
         low = text.lower()
-        # How an English request to keep something opens: at a clause start, after at most "please" or "can you".
         _trigger = re.compile(
             r"(?:^|[.!?;:]\s+|,\s*|\band\s+|\bso\s+)(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?"
             r"(?:remember|note|keep\s+in\s+mind|don'?t\s+forget|make\s+a\s+note|store\s+this|save\s+this)"
@@ -191,14 +182,12 @@ class WorkingMemory:
         m = _trigger.search(text)
         if m:
             fact = m.group("fact").strip().rstrip(".!?,").strip()
-            # a statement relates something to something: at least two words, and not a question
             if len(fact.split()) >= 2 and not is_question(fact):
                 self.pin(fact, source="user_explicit", importance=0.95)
-            return  # only process first trigger per message
+            return
 
         if is_question(text):
             return
-        # A name only through the shared extractor, which refuses non-names and moods.
         try:
             from eli.runtime.identity_validation import extract_explicit_identity_facts
             _facts = extract_explicit_identity_facts(user_input)
@@ -207,7 +196,6 @@ class WorkingMemory:
                 self.pin(f"User's name is {_nm}", source="identity_extract", importance=0.85)
         except Exception:
             pass
-        # Tastes and kinds through the graph's statement reader (knowledge_graph.statements), which tells wishes and dislikes apart.
         try:
             from eli.memory.knowledge_graph import statements
             for subject, predicate, obj in statements(text):
@@ -216,7 +204,6 @@ class WorkingMemory:
         except Exception:
             pass
 
-        # Session/device/plan corrections are pinned at once so ELI does not confuse this machine with prior sessions.
         if re.search(
             r"\b(on (the|my) (pc|laptop|phone|machine)|not the laptop|beside me|"
             r"talking to you on|i live in|he lives in|driving from|collect him|"
@@ -238,7 +225,6 @@ class WorkingMemory:
             return ""
         now = time.time()
         lines = ["WORKING MEMORY (pinned facts for this session):"]
-        # A recalled memory is pinned when a search returns it, and stays only while searches keep returning it.
         _recalled = [f for f in self._facts.values() if f.source == "memory_recall"
                      and self._turn - f.last_hit_turn <= _RECALL_PIN_TURNS]
         _recalled = sorted(_recalled, key=lambda f: (f.last_hit_turn, f.importance),
@@ -250,7 +236,6 @@ class WorkingMemory:
             src = f"({fact.source})" if fact.source != "auto" else ""
             age = _age_label(now - fact.ts)
             if fact.source == "memory_recall":
-                # ts is when it was said, so its relative words keep their meaning
                 try:
                     from eli.cognition.evidence_format import turn_stamp
                     said = turn_stamp(fact.ts, now)
@@ -268,12 +253,10 @@ class WorkingMemory:
         """
         saved = 0
         for fact in self._facts.values():
-            # recalled pins are already stored; re-saving them re-dated old statements and duplicated them
             if fact.source == "memory_recall":
                 continue
             if fact.importance >= 0.8 and fact.hit_count >= 2:
                 try:
-                    # its importance is the memory store's to weigh (salience.importance_of), not the pin's session figure
                     memory_store.store_memory(
                         fact.text,
                         tags=["working_memory", fact.source, "session_pin"],
@@ -326,11 +309,9 @@ class WorkingMemory:
             conn.execute("DELETE FROM working_memory_pins WHERE user_id = ? AND session_id = ?",
                          (self.user_id, self.session_id))
             for key, fact in self._facts.items():
-                # A recalled memory is already in long-term memory: carried over as a pin it filled every later prompt.
                 if fact.source == "memory_recall":
                     continue
                 if fact.importance >= 0.65:
-                    # saved_at is the fact's original pin time (fact.ts), not the flush time.
                     conn.execute(
                         "INSERT OR REPLACE INTO working_memory_pins "
                         "(user_id, session_id, key, text, source, importance, hit_count, saved_at, last_hit) "
@@ -366,11 +347,9 @@ class WorkingMemory:
             for row in rows:
                 key, text, source, importance, hit_count, saved_at, last_hit_ts = row
                 if text and text.strip() and (key or self._key(text)) not in self._facts:
-                    # saved_at is the real original pin time written by persist().
                     fact = _PinnedFact(text, source or "auto", self._turn,
                                        float(importance or 0.5), ts=saved_at)
                     fact.hit_count = int(hit_count or 1)
-                    # When it was last used, not "now", so carried-over pins can still age out.
                     if last_hit_ts:
                         fact.last_hit_ts = float(last_hit_ts)
                     self._facts[key or self._key(text)] = fact
@@ -394,8 +373,6 @@ class WorkingMemory:
                                 key=lambda x: x.importance, reverse=True)
             ],
         }
-
-    # Internal
 
     @staticmethod
     def _key(text: str) -> str:

@@ -144,7 +144,6 @@ def _invalid_generated_script(path: Any) -> tuple[bool, str]:
     except Exception as e:
         return True, f"could not read generated artifact: {e}"
 
-    # A stub is told by the executor's one reader of stubs; "TODO" in a string is real code.
     from eli.execution.executor_enhanced import _stub_marker
     stub = _stub_marker(txt)
     if stub:
@@ -179,8 +178,7 @@ def _quarantine(path: Any, reason: str) -> None:
 
 
 _SCRIPT_ACTIONS = frozenset({"GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT", "GENERATE_CODE", "WRITE_CODE"})
-_DOCUMENT_ACTIONS = frozenset({"GENERATE_DOCUMENT"})   # drafted by the model; text given to save is the user's own
-# Where a generated script's result names its file (the generator says script_path).
+_DOCUMENT_ACTIONS = frozenset({"GENERATE_DOCUMENT"})
 _SCRIPT_PATH_KEYS = ("script_path", "path", "file", "filepath", "saved_path", "output_path")
 
 

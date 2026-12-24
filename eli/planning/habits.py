@@ -17,7 +17,6 @@ from eli.planning import routine_stats as _rs
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-# Habit-offer state: the offer awaiting yes/no (pending_habit) and the offered rule ids, so none is pitched twice.
 def _artifacts_dir() -> Path:
     try:
         from eli.core.paths import get_paths
@@ -28,7 +27,7 @@ def _artifacts_dir() -> Path:
     return d
 
 
-_PENDING_HABIT_TTL = 1800  # 30 min — a habit offer auto-expires
+_PENDING_HABIT_TTL = 1800
 
 
 def _pending_habit_file() -> Path:
@@ -89,7 +88,6 @@ def mark_offered(rule_id: int) -> None:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-# Uses of an action that make ELI offer to streamline it before any offer was answered; answers move it (offer_threshold).
 OFFER_PRIOR_USES = 8
 
 
@@ -148,9 +146,9 @@ def _extract_hour_minute(ts):
         return None
 
     if iv <= 0:
-        return None  # epoch-0 / missing sentinel — not a real time of day
+        return None
 
-    if iv <= 2359:  # synthetic HHMM test timestamp
+    if iv <= 2359:
         hour, minute = iv // 100, iv % 100
         return (hour, minute) if (0 <= hour <= 23 and 0 <= minute <= 59) else None
 
@@ -171,7 +169,7 @@ def _extract_day_key(ts):
         iv = int(float(ts))
     except (TypeError, ValueError):
         return None
-    if iv <= 2359:  # synthetic HHMM or missing — no real calendar date
+    if iv <= 2359:
         return None
     try:
         return datetime.fromtimestamp(float(ts)).date().toordinal()
@@ -188,7 +186,6 @@ def detect_habits(days: int = 14, min_occurrences: int = 3, min_days: int = 3):
     days; dateless events fall back to the raw >= ``min_occurrences`` count.
     """
     mem = get_memory()
-    # Drop legacy un-schedulable rows (NULL time and command == name).
     try:
         if hasattr(mem, "purge_invalid_habit_rules"):
             mem.purge_invalid_habit_rules()
@@ -196,13 +193,12 @@ def detect_habits(days: int = 14, min_occurrences: int = 3, min_days: int = 3):
         log.debug("suppressed exception", exc_info=True)
     events = mem.get_habit_events(event_type=None, days=days)
 
-    obs = defaultdict(list)  # (app, command) -> [(minute of day, calendar day or None)]
-    active_days = set()      # days with any event at all: the days a routine could have happened
+    obs = defaultdict(list)
+    active_days = set()
     behavior_counts = Counter()
     behavior_examples = {}
 
     for e in events:
-        # Guard against raw tuples from SQLite (no row_factory)
         if not isinstance(e, dict):
             try:
                 e = dict(e)
@@ -255,7 +251,6 @@ def detect_habits(days: int = 14, min_occurrences: int = 3, min_days: int = 3):
 
         hm = _extract_hour_minute(ts)
         if hm is None:
-            # Timestamp-less / degenerate event — don't fabricate a 00:00 habit.
             continue
         hour, minute = hm
         obs[(str(app), command)].append((_rs.minute_of_day(hour, minute), _extract_day_key(ts)))
@@ -280,14 +275,12 @@ def detect_habits(days: int = 14, min_occurrences: int = 3, min_days: int = 3):
             log.debug("routine change check failed", exc_info=True)
 
     for app, command, cluster in [(a, c, cl) for (a, c), pts in obs.items() for cl in _rs.cluster_times(pts)]:
-        # Recurrence: distinct days when events are dated, the raw count only when they are not.
         if cluster.distinct_days:
             if cluster.distinct_days < int(min_days):
                 continue
         elif len(cluster.minutes) < int(min_occurrences):
             continue
 
-        # The cluster's circular mean, so 08:58 and 09:02 are one routine; a time on the hour goes to the next five minutes.
         _mid = int(round(cluster.centre))
         _mid = _mid + 5 if _mid % 60 == 0 else ((_mid + 4) // 5) * 5
         hour, minute = _rs.to_hour_minute(_mid)
@@ -311,7 +304,6 @@ def detect_habits(days: int = 14, min_occurrences: int = 3, min_days: int = 3):
                 break
 
         if not exists:
-            # Created disabled: ELI never activates a habit without the user's say-so (enabling it in the Habits tab).
             mem.add_habit_rule(name, command, hour, minute, None, enabled=False)
             summary["suggested"] += 1
             log.debug(f"[HABIT] Suggested (disabled) rule created — awaiting approval: {name}")

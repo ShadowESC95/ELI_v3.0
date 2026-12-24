@@ -86,8 +86,6 @@ def declared_ceiling(root: str = ROOT) -> Optional[Tuple[int, int]]:
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-# Below 3.13 since misaki (ELI's voice) is published for nothing newer: pip will not install ELI on a
-# newer Python, so a new install never takes one, however many packages come ready-made for it.
 CEILING = declared_ceiling()
 _DECLARED: object = object()
 
@@ -152,15 +150,12 @@ def _places(dotted: str, tag: str) -> List[str]:
     """Where an interpreter of version `dotted` ("3.12", or "3.*" for any) is installed outside PATH."""
     home = os.path.expanduser("~")
     places = [
-        # uv and pyenv keep whole interpreters under the home directory
         os.path.join(home, ".local", "share", "uv", "python", "cpython-%s*" % dotted, "bin", "python%s" % dotted),
         os.path.join(home, ".pyenv", "versions", "%s.*" % dotted, "bin", "python%s" % dotted),
-        # Homebrew (Apple silicon, Intel) and python.org on macOS
         "/opt/homebrew/opt/python@%s/bin/python%s" % (dotted, dotted),
         "/usr/local/opt/python@%s/bin/python%s" % (dotted, dotted),
         "/Library/Frameworks/Python.framework/Versions/%s/bin/python%s" % (dotted, dotted),
         "/usr/local/bin/python%s" % dotted,
-        # the one fetched_python() keeps, when the system had none ELI runs on
         os.path.join(standalone_home(), "cpython-%s*" % dotted, "bin", "python3"),
     ]
     if WINDOWS:
@@ -194,7 +189,6 @@ def _candidates(minor: Optional[Tuple[int, int]] = None) -> List[str]:
     for pattern in _places(dotted, tag):
         found += sorted(glob.glob(pattern), reverse=True)
     if WINDOWS and shutil.which("py"):
-        # the launcher knows every registered install
         try:
             if minor:
                 out = subprocess.run(["py", "-%d.%d" % minor, "-c", "import sys; print(sys.executable)"],
@@ -227,8 +221,6 @@ def prefer(versions: Iterable[Tuple[int, int]],
     not_yet = set(unfinished)
     return min(on_offer, key=lambda v: (v in not_yet, len((gaps or {}).get(v, [])), -v[0], -v[1]))
 
-
-# ── which Pythons the locked packages come ready-made for ─────────────────────
 
 _PYPI_RELEASE = "https://pypi.org/pypi/{name}/{version}/json"
 
@@ -391,7 +383,7 @@ def pick_python(root: str = ROOT) -> Optional[str]:
         if not version or (version in by_version and version not in unfinished):
             continue
         final = _is_final(path)
-        if version not in by_version or final:      # a finished install of a version replaces a preview of it
+        if version not in by_version or final:
             by_version[version] = path
             (unfinished.discard if final else unfinished.add)(version)
     usable = sorted(v for v in by_version if supported(v))
@@ -409,8 +401,6 @@ def pick_python(root: str = ROOT) -> Optional[str]:
               file=sys.stderr)
     return by_version[best] if best else None
 
-
-# ── which PyTorch build fits this machine ────────────────────────────────────
 
 _TORCH_BUILDS = "https://download.pytorch.org/whl/torch/"
 _TORCH_INDEX = "https://download.pytorch.org/whl/%s"
@@ -476,11 +466,6 @@ def how_to_get(version: str) -> str:
     return "your package manager's python%s, or https://www.python.org/downloads/" % version
 
 
-# ── a Python ELI runs on, when this computer has none ────────────────────────
-# python-build-standalone (the builds uv installs), one release pinned and each file checked by its
-# SHA-256 (from the release's SHA256SUMS). A system whose own Python is older or newer than ELI runs
-# on (Ubuntu 22.04 has 3.10, Ubuntu 26.04 3.14) gets this one, kept per user beside the system's:
-# the .deb's setup and the portable package's ran the system Python, and pip refused to install ELI.
 STANDALONE_RELEASE = "20261110"
 STANDALONE_VERSION = "3.12.16"
 _STANDALONE_URL = ("https://github.com/astral-sh/python-build-standalone/releases/download/"
@@ -559,7 +544,7 @@ def fetch_python(*, url: Optional[str] = None, sha256: Optional[str] = None) -> 
     url = url or _STANDALONE_URL.format(release=STANDALONE_RELEASE, version=STANDALONE_VERSION, triple=triple)
     expected = (sha256 or _STANDALONE_SHA256.get(triple or "", "")).lower()
     os.makedirs(standalone_home(), exist_ok=True)
-    work = tempfile.mkdtemp(prefix=".fetching-", dir=standalone_home())     # beside the target: one rename
+    work = tempfile.mkdtemp(prefix=".fetching-", dir=standalone_home())
     try:
         archive = os.path.join(work, "python.tar.gz")
         digest = hashlib.sha256()
@@ -581,14 +566,11 @@ def fetch_python(*, url: Optional[str] = None, sha256: Optional[str] = None) -> 
             members = tar.getmembers()
             if not members or not all(_inside(m) for m in members):
                 return {"ok": False, "say": "The Python archive holds files outside its own folder; nothing was installed."}
-            # Every member and link was checked above, and the file is the one pinned by its SHA-256.
-            # tarfile's own "data" filter is not used: on Ubuntu 22.04's Python (3.10.12) it read a
-            # hard link inside the archive as reaching outside it, and refused Python's own terminfo.
             if hasattr(tarfile, "fully_trusted_filter"):
                 tar.extractall(work, members, filter="fully_trusted")
             else:
                 tar.extractall(work, members)
-        if os.path.isdir(target):                                            # a half-made one from before
+        if os.path.isdir(target):
             shutil.rmtree(target, ignore_errors=True)
         os.replace(os.path.join(work, "python"), target)
     finally:
@@ -607,8 +589,6 @@ def find_python(minor: Tuple[int, int]) -> Optional[str]:
             return path
     return None
 
-
-# ── an existing environment ──────────────────────────────────────────────────
 
 def venv_dir(root: str) -> str:
     return os.path.join(os.path.abspath(root), ".venv")
@@ -637,7 +617,7 @@ def built_for(root: str) -> Optional[Tuple[int, int]]:
     venv = venv_dir(root)
     dirs = sorted(glob.glob(os.path.join(venv, "lib", "python3.*", "site-packages")))
     if dirs:
-        name = os.path.basename(os.path.dirname(dirs[-1]))          # python3.12
+        name = os.path.basename(os.path.dirname(dirs[-1]))
         digits = name.replace("python", "").split(".")
         if len(digits) == 2 and all(d.isdigit() for d in digits):
             return int(digits[0]), int(digits[1])
@@ -710,8 +690,6 @@ def relink(root: str, python: str) -> bool:
         with open(cfg_path, "w", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
         if not WINDOWS:
-            # on Windows the environment's python.exe is a small launcher that reads `home`;
-            # elsewhere it is a link to the interpreter itself
             bin_dir = os.path.join(venv, "bin")
             os.makedirs(bin_dir, exist_ok=True)
             for name in ("python", "python3", "python%d.%d" % version):
@@ -803,7 +781,6 @@ def create(root: str, python: Optional[str] = None) -> Dict[str, object]:
     if not _can_make_environments(python):
         command = _system_package(version)
         if command:
-            # no package lists yet on a fresh system: refresh once if the first try fails
             if not _as_root(command, quiet=True) and _as_root([command[0], "update"], quiet=True):
                 _as_root(command)
         if not _can_make_environments(python):
@@ -815,7 +792,7 @@ def create(root: str, python: Optional[str] = None) -> Dict[str, object]:
     existed = os.path.isdir(target)
     if not _make(python, target):
         if not existed:
-            shutil.rmtree(target, ignore_errors=True)      # no half-made environment left behind
+            shutil.rmtree(target, ignore_errors=True)
         return {"ok": False, "say": "The Python environment could not be created at %s." % target,
                 "fix": "The lines above are Python's own account of why."}
     return {"ok": True, "say": "Python environment created (Python %d.%d)." % version}
@@ -879,17 +856,9 @@ def full_extras(root: str, without: Iterable[str] = ()) -> List[str]:
     return [e.strip() for e in (found.group(1).split(",") if found else []) if e.strip() and e.strip() not in leave]
 
 
-# ── the inference engine ─────────────────────────────────────────────────────
-# ELI runs one llama-cpp-python: the one packaging/llama_source.py prepares from pinned
-# llama-cpp-python and llama.cpp archives checked by their SHA-256, with the binding changes and
-# checks the packaged apps and GPU packs are built with. Upstream's release on PyPI is not it: the pin
-# corrects its bindings, the load planner reads the pinned llama.cpp's log lines, and a GPU pack is
-# only made at the pin's version. Every installer step that installs or rebuilds the engine comes
-# here, with its own build settings (CUDA, ROCm, Vulkan, Metal, a CPU baseline) in CMAKE_ARGS.
-
 LLAMA_SOURCE = os.path.join("packaging", "llama_source.py")
-LLAMA_UNPREPARED = 9      # the pinned source could not be fetched or did not check out: nothing installed
-LLAMA_NOT_BUILT = 10      # it was prepared, and did not build or install here
+LLAMA_UNPREPARED = 9
+LLAMA_NOT_BUILT = 10
 
 
 def _last_line(text: Optional[str]) -> str:
@@ -974,8 +943,6 @@ def install_llama(root: str, options: Iterable[str] = ()) -> Dict[str, object]:
         shutil.rmtree(work, ignore_errors=True)
 
 
-# Run by the environment's Python from outside the checkout, where `import eli` cannot
-# succeed off the source tree.
 _WHAT_IS_INSTALLED = r"""
 import json, re, sys
 from importlib import metadata

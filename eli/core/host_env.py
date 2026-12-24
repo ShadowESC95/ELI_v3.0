@@ -15,10 +15,8 @@ import subprocess
 import sys
 from typing import Dict, List, Mapping, Optional
 
-# Plain logging: this loads before anything else in a frozen build.
 log = logging.getLogger(__name__)
 
-# Variables that hold a list of directories: only the bundle's entries are taken out.
 _PATH_LISTS = frozenset({
     "PATH", "LD_LIBRARY_PATH", "LD_PRELOAD", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "PYTHONPATH",
     "QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "GST_PLUGIN_PATH", "GST_PLUGIN_SYSTEM_PATH",
@@ -61,7 +59,6 @@ def host_env(base: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
     roots = bundle_roots()
     if not roots:
         return env
-    # The bundle as given and as resolved: on macOS a temp dir under /var is /private/var resolved.
     spellings = set(roots) | {c for c in _candidates() if c != os.sep}
     if "LD_LIBRARY_PATH_ORIG" in env:
         env["LD_LIBRARY_PATH"] = env.pop("LD_LIBRARY_PATH_ORIG")
@@ -82,7 +79,7 @@ def host_env(base: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
             else:
                 env.pop(key, None)
         elif _inside(value, roots):
-            env.pop(key, None)   # one path into the bundle: QT_PLUGIN_PATH, SSL_CERT_FILE, ...
+            env.pop(key, None)
     if not env.get("LD_LIBRARY_PATH"):
         env.pop("LD_LIBRARY_PATH", None)
     return env
@@ -126,7 +123,7 @@ def install() -> None:
 
     def __init__(self, args, *pargs, **kwargs):
         try:
-            if len(pargs) < 10 and not _for_bundle(_program(args, kwargs)):   # env is the 11th
+            if len(pargs) < 10 and not _for_bundle(_program(args, kwargs)):
                 kwargs["env"] = host_env(kwargs.get("env"))
         except Exception:
             log.debug("suppressed exception", exc_info=True)

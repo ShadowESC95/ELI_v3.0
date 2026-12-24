@@ -18,8 +18,6 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-# Used only behind a check that they exist: QScintilla is PyQt-only, and _eli_runtime_publish is
-# read after an `in locals()` test.
 GUARDED = {"QsciScintilla", "QsciLexerPython", "_eli_runtime_publish"}
 
 
@@ -118,7 +116,6 @@ def build_window(window_module: str) -> dict:
     root.setLevel(logging.DEBUG)
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
-    # No event processing: the first queued event is the model picker, a dialog waiting for a click.
     window = importlib.import_module(window_module).EliMainWindow()
     from eli.perception import audio_stt, mic_resolver
     return {"tabs": [window.tabs.tabText(i) for i in range(window.tabs.count())], "failed": failed,
@@ -196,9 +193,7 @@ def learned(window_module: str) -> dict:
 
 def main(argv: list) -> None:
     what, window_module = argv[0], (argv[1] if len(argv) > 1 else "")
-    if os.environ.get("ELI_GUI_CHECK_SECONDS"):  # the test's time: where every thread is, then out
-        # to a copy of stderr: opening a microphone points stderr at the null device, and the stack of a build
-        # stalled there went nowhere
+    if os.environ.get("ELI_GUI_CHECK_SECONDS"):
         faulthandler.dump_traceback_later(float(os.environ["ELI_GUI_CHECK_SECONDS"]), exit=True,
                                           file=os.fdopen(os.dup(2), "w"))
     try:
@@ -219,7 +214,7 @@ def main(argv: list) -> None:
             result.pop("window", None)
     print("RESULT " + json.dumps(result), flush=True)
     from eli.utils.platform_compat import hard_exit
-    hard_exit(0)  # the window starts background threads; nothing here needs them to finish
+    hard_exit(0)
 
 
 if __name__ == "__main__":

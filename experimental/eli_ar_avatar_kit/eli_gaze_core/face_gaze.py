@@ -103,7 +103,6 @@ class FaceGazeExtractor:
         fs_w = fw / w
         fs_h = fh / h
 
-        # MediaPipe landmarks: eye contours + iris centres when refine_landmarks=True
         left_eye_ids = [33, 133, 159, 145, 160, 144, 158, 153]
         right_eye_ids = [362, 263, 386, 374, 387, 373, 385, 380]
         left_iris_ids = [468, 469, 470, 471, 472]
@@ -117,21 +116,17 @@ class FaceGazeExtractor:
             p = pts[ids, :2]
             return p[:, 0].min(), p[:, 0].max(), p[:, 1].min(), p[:, 1].max()
 
-        # refine_landmarks=True should expose 478 landmarks, including iris rings.
-        # If it does not, the result is not suitable for desktop gaze control.
         has_iris = len(pts) >= 478
         left_iris = centre(left_iris_ids) if has_iris else centre(left_eye_ids)
         right_iris = centre(right_iris_ids) if has_iris else centre(right_eye_ids)
         le_x0, le_x1, le_y0, le_y1 = eye_bounds(left_eye_ids)
         re_x0, re_x1, re_y0, re_y1 = eye_bounds(right_eye_ids)
 
-        # Normalized iris positions inside each eye. These are the core calibration inputs.
         le_rx = (left_iris[0] - le_x0) / max(le_x1 - le_x0, 1.0)
         le_ry = (left_iris[1] - le_y0) / max(le_y1 - le_y0, 1.0)
         re_rx = (right_iris[0] - re_x0) / max(re_x1 - re_x0, 1.0)
         re_ry = (right_iris[1] - re_y0) / max(re_y1 - re_y0, 1.0)
 
-        # Head pose proxies. Not exact PnP; stable enough to help calibration separate eye vs head motion.
         nose = pts[1, :2]
         chin = pts[152, :2]
         left_face = pts[234, :2]
@@ -141,13 +136,11 @@ class FaceGazeExtractor:
         pitch_proxy = (nose[1] - ((pts[10, 1] + chin[1]) * 0.5)) / max(abs(chin[1] - pts[10, 1]), 1.0)
         roll_proxy = np.arctan2(right_face[1] - left_face[1], right_face[0] - left_face[0])
 
-        # Pupil distance and asymmetry stabilize multiple distances from webcam.
         eye_dist = np.linalg.norm(centre(left_eye_ids) - centre(right_eye_ids)) / max(w, h)
         iris_mid = (left_iris + right_iris) * 0.5
         iris_mid_x = iris_mid[0] / w
         iris_mid_y = iris_mid[1] / h
 
-        # Feature vector deliberately includes redundant signals; ridge regression handles correlation.
         features = np.array([
             le_rx, le_ry, re_rx, re_ry,
             (le_rx + re_rx) * 0.5, (le_ry + re_ry) * 0.5,
@@ -184,7 +177,6 @@ class FaceGazeExtractor:
         eyes = self.eye_cascade.detectMultiScale(roi, 1.15, 4, minSize=(20, 20))
         eyes = sorted(eyes, key=lambda e: e[0])[:2]
         if len(eyes) < 2:
-            # Head-only fallback.
             cx = (x + w * 0.5) / frame_bgr.shape[1]
             cy = (y + h * 0.42) / frame_bgr.shape[0]
             features = np.array([cx, cy, w / frame_bgr.shape[1], h / frame_bgr.shape[0], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], dtype=np.float64)

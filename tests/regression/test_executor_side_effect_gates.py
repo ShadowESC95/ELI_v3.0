@@ -7,12 +7,8 @@ def _executor():
 
 
 def test_web_search_uses_mocked_fetch_not_real_network(monkeypatch):
-    # WEB_SEARCH no longer opens a browser; it does a headless text fetch and
-    # returns grounded snippets. Verify it (a) honours the offline gate by being
-    # given network, and (b) uses the mocked fetch — never a real network call.
     ex = _executor()
 
-    # Pass the offline-by-default gate.
     import eli.core.config as cfg
     monkeypatch.setattr(cfg, "network_allowed", lambda: True)
 
@@ -64,8 +60,6 @@ def test_speak_uses_mocked_tts_not_real_audio(monkeypatch):
 
 
 def test_smart_home_with_no_devices_is_honest(monkeypatch):
-    # SMART_HOME now routes through ELI's OWN MQTT device server (no Home Assistant).
-    # With no devices registered it must refuse honestly — and never touch the network.
     import urllib.request as urllib_request
 
     def blocked_urlopen(*args, **kwargs):
@@ -92,7 +86,6 @@ def test_smart_home_with_no_devices_is_honest(monkeypatch):
 
 
 def test_smart_home_controls_device_via_mqtt_server(monkeypatch):
-    # A registered device is resolved by name and controlled via the device server.
     import eli.runtime.device_server as ds
 
     calls = []
@@ -118,7 +111,6 @@ def test_smart_home_controls_device_via_mqtt_server(monkeypatch):
 
 
 def test_smart_home_controls_room(monkeypatch):
-    # A spoken room name controls every device in that room.
     import eli.runtime.device_server as ds
 
     calls = []

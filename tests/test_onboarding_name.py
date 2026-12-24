@@ -14,7 +14,7 @@ from eli.onboarding import interview as I
 
 
 @pytest.mark.parametrize("text,expected", [
-    ("Hello and Good Morning", ""),      # the reported case — greeting, no name
+    ("Hello and Good Morning", ""),
     ("Good morning", ""),
     ("yo", ""),
     ("Hi, I'm Keith", "Keith"),
@@ -22,7 +22,7 @@ from eli.onboarding import interview as I
     ("Keith", "Keith"),
     ("hey there, my name is Bob", "Bob"),
     ("Good afternoon, this is Alex", "Alex"),
-    ("I would like you to help me build a website", ""),  # a sentence, not a name
+    ("I would like you to help me build a website", ""),
 ])
 def test_extract_name(text, expected):
     assert I._extract_name(text) == expected
@@ -34,18 +34,17 @@ def test_greeting_at_name_step_reasks_not_stores(tmp_path, monkeypatch):
     state = tmp_path / "onboarding_state.json"
     monkeypatch.setattr(I, "_state_file", lambda: state)
     captured = {}
-    # Don't touch the real user DB / name store.
     monkeypatch.setattr("eli.kernel.state.set_user_name",
                         lambda n: captured.__setitem__("name", n), raising=False)
 
     I._set_onboarding_state("name", {})
     reply = I.onboarding_intercept("Hello and Good Morning")
 
-    assert reply is not None and "call you" in reply.lower()   # re-asked for the name
+    assert reply is not None and "call you" in reply.lower()
     st = I.get_onboarding_state()
-    assert st["step"] == "name"                                # did NOT advance
-    assert not st["answers"].get("name")                       # greeting NOT stored
-    assert "name" not in captured                              # set_user_name NOT called
+    assert st["step"] == "name"
+    assert not st["answers"].get("name")
+    assert "name" not in captured
 
 
 def test_real_name_after_reask_advances(tmp_path, monkeypatch):
@@ -54,17 +53,15 @@ def test_real_name_after_reask_advances(tmp_path, monkeypatch):
     monkeypatch.setattr("eli.kernel.state.set_user_name", lambda n: None, raising=False)
 
     I._set_onboarding_state("name", {})
-    I.onboarding_intercept("Hello and Good Morning")           # re-ask
-    reply = I.onboarding_intercept("I'm Keith")                # real name
+    I.onboarding_intercept("Hello and Good Morning")
+    reply = I.onboarding_intercept("I'm Keith")
 
     st = I.get_onboarding_state()
     assert st["answers"].get("name") == "Keith"
-    assert st["step"] == "role"                                # advanced past name
+    assert st["step"] == "role"
     assert reply is not None
 
 
-# ── greeting-vs-name hardening (from a user screencast where "Greetings and
-#    Salutations!" was captured as the name "Salutations") ──────────────────
 @pytest.mark.parametrize("reply", [
     "Greetings and Salutations!", "Salutations", "sup", "what's up", "hola",
     "Good day to you", "greetings friend", "hi there friend",
@@ -97,7 +94,6 @@ def test_real_names_still_captured_through_greetings(reply, expected):
     assert _extract_name(reply) == expected
 
 
-# ── a command typed at a question is a command ──────────────────────────────
 @pytest.fixture()
 def interview(tmp_path, monkeypatch):
     """The interview with its state in this test's folder and no real name store."""
@@ -122,7 +118,7 @@ def test_a_command_typed_at_the_name_question_is_carried_out_not_stored_as_the_n
 
 @pytest.mark.parametrize("typed,name", [
     ("tomas", "tomas"), ("Mark", "Mark"), ("Will", "Will"), ("June", "June"), ("Rose", "Rose"),
-    ("call me Pause", "Pause"),             # introduced as a name: a name, whatever the word
+    ("call me Pause", "Pause"),
     ("hi, my name is Stop", "Stop"),
 ])
 def test_a_name_is_still_a_name_with_the_router_asked(typed, name, interview):

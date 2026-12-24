@@ -18,7 +18,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Closed step vocabulary: primitives that already exist and are gated.
 _STEPS = ("LOCATE_AND_CLICK", "TYPE_TEXT", "PRESS_KEY", "WAIT", "DONE", "ABORT")
 
 _DEFAULT_MAX_STEPS = 12
@@ -101,7 +100,7 @@ def _decide(goal: str, observation: str, history: List[str]) -> Dict[str, Any]:
             response = gguf_inference.chat_completion(
                 prompt, system=system, max_tokens=200, temperature=0.1, grammar=grammar)
         except TypeError:
-            response = None  # backend does not accept a grammar kwarg
+            response = None
         except Exception:
             log.debug("computer_use: grammar decode failed — falling back", exc_info=True)
             response = None
@@ -162,7 +161,6 @@ def _act(step: Dict[str, Any]) -> Dict[str, Any]:
         if refusal:
             return {"ok": False, "detail": refusal}
         res = _execute_impl("SCREEN_LOCATE", {"query": target, "click": True})
-        # Found-but-not-clicked stays a failure.
         clicked = bool(res.get("clicked"))
         return {"ok": clicked,
                 "detail": str(res.get("content") or res.get("response") or "").strip()}
@@ -252,7 +250,6 @@ def _h_computer_use(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
                        f"{'ok' if result['ok'] else 'failed'}"
                        f"{'' if changed else ' (screen did not change)'}")
 
-        # A step that neither succeeded nor changed the screen means stuck: stop and say so.
         if result["ok"] and changed:
             no_progress = 0
         else:
@@ -291,5 +288,4 @@ def _h_computer_use(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
 
 from eli.execution.effectors.registry import register as _register
 
-# In no category of the catalogue: another program granted one (eli.plugins.mcp) is not handed the mouse with it.
-_register("COMPUTER_USE", _h_computer_use, shown="always", takes={"goal": "what to get done on the screen"}, needs=("goal",))   # the actions really taken, as they were
+_register("COMPUTER_USE", _h_computer_use, shown="always", takes={"goal": "what to get done on the screen"}, needs=("goal",))

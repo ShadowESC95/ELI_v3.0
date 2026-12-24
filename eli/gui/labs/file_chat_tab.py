@@ -111,8 +111,6 @@ class _FileChatTab(QWidget):
         self._chat_history.append(f"\n**You:** {question}\n")
         self._question.clear()
         if self._eli:
-            # The model answers off this thread; the answer is written on it (the widget is
-            # Qt's, so only the window's thread may touch it).
             _start_bg(self._workers, lambda: self._eli(prompt), self._append_answer)
         else:
             self._chat_history.append("*[ELI not connected — load a model first]*\n")
@@ -122,7 +120,3 @@ class _FileChatTab(QWidget):
             text = f"[Error: {text['__error__']}]"
         self._chat_history.append(f"**ELI:** {text}\n")
 
-
-# ═══════════════════════════════════════════════════════════════════════════
-# Named Workspaces sub-tab
-# ═══════════════════════════════════════════════════════════════════════════

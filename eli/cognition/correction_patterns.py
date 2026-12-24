@@ -10,7 +10,6 @@ import os
 import re
 from typing import Any, Dict, Tuple
 
-# Words that say the last answer was wrong: it answered something not asked, or said what is not so.
 _DISPUTES = (
     r"i did not ask|i didn't ask|not what i asked|that's not what i asked|"
     r"that is not what i asked|what are you talking about|what are you talking bout|"
@@ -25,12 +24,10 @@ _DISPUTES = (
     r"you misunderstood|you misunderstand|you missed the point|missed the point|not what i meant|"
     r"that's not it|that is not it"
 )
-# Words that open a challenge as often as a question or news: a turn to look at, never a verdict.
 _ALSO_QUESTIONS = r"what do you mean|what wild night|what night|i never|didn't have|did not have"
 
 CORRECTION_QUERY_RE = re.compile(rf"\b({_DISPUTES}|{_ALSO_QUESTIONS})\b", re.IGNORECASE)
 
-# Meta-conversation: the user challenging ELI's prior reply or asking it to elaborate (not a new factual lookup).
 META_CONVERSATION_RE = re.compile(
     r"(?:^|\b)("
     r"like what\??|"
@@ -60,16 +57,13 @@ def is_continuity_complaint(text: str) -> bool:
     return bool(CONTINUITY_COMPLAINT_RE.search(str(text or "")))
 
 
-# user pointing back at something already said ("your answer above")
 EARLIER_REPLY_RE = re.compile(
     r"\b(?:that|our|last|previous|earlier)\s+(?:\w+\s+)?(?:conversation|chat|exchange)\b"
     r"|\b(?:your|my|that|the|this)\s+(?:(?:long|last|previous|earlier|first|whole)\s+)?"
     r"(?:reply|response|answer|message|list)\s+(?:above|earlier|before|from\s+(?:above|earlier|before|you))\b"
     r"|\b(?:your|my)\s+(?:long|last|previous|earlier|first)\s+(?:reply|response|answer|message|list)\b"
     r"|\b(?:reply|response|answer|message)\s+from\s+you\b"
-    # by count: "two messages ago", "a few replies back"
     r"|\b(?:\d+|one|two|three|four|five|a\s+few|a\s+couple(?:\s+of)?)\s+(?:messages?|replies|repl(?:y|ies)|responses?|answers?|turns?)\s+(?:ago|back|up|before)\b"
-    # the last few messages of this conversation
     r"|\b(?:last|previous|past|recent)\b,?\s*(?:(?:say|about|around|like|the)\b\s*,?\s*)?(?:\d+(?:\s*[-–]\s*\d+)?|few|couple(?:\s+of)?|several)\s+(?:messages?|replies|responses|exchanges|turns)\b",
     re.I,
 )
@@ -79,7 +73,6 @@ def refers_to_earlier_reply(text: str) -> bool:
     return bool(EARLIER_REPLY_RE.search(str(text or "")))
 
 
-# user correcting when something was ("that was today", "not last week")
 TEMPORAL_CORRECTION_RE = re.compile(
     r"\b(?:was|is)\s+(?:today|yesterday|this morning|this evening|just now|earlier today)\b"
     r"|\bnot\s+last\s+week\b"
@@ -87,7 +80,6 @@ TEMPORAL_CORRECTION_RE = re.compile(
     re.I,
 )
 
-# Complaints that ELI failed to read time/timestamps in the conversation.
 META_CAPABILITY_COMPLAINT_RE = re.compile(
     r"\b(?:can(?:'t| not)|cannot|won't|will not)\s+(?:you\s+)?(?:read|parse|see|get)\b"
     r".{0,50}\b(?:timestamp|time|date|clock)\b"
@@ -131,7 +123,6 @@ def _loaded_model_names() -> frozenset:
 
 
 def _identity_dispute_re(names: Tuple[str, ...]) -> "re.Pattern":
-    # a name as itself or with its version ("qwen2.5", "phi-4", "gpt-4o"), never inside a longer word
     alts = "|".join(re.escape(n) + r"(?:[-\d.][\w.-]*)?" for n in names)
     words = rf"(?:{alts}|(?:the|that|a|this)\s+model|running\s+\w+|loaded|using\s+\w+)"
     return re.compile(
@@ -157,7 +148,6 @@ def _identity_dispute() -> "re.Pattern":
 
 MODEL_IDENTITY_DISPUTE_RE = _identity_dispute_re(_model_names())
 
-# The user saying what ELI said of them is not so.
 _BIOGRAPHICAL_DISPUTES = (
     r"that's not true|that is not true|i didn't say|"
     r"i did not say|where did you get|why do you say|what are you talking about|"
@@ -167,7 +157,6 @@ BIOGRAPHICAL_DISPUTE_RE = re.compile(
     rf"\b({_BIOGRAPHICAL_DISPUTES}|{_ALSO_QUESTIONS}|been through|waking up late|wild night)\b",
     re.IGNORECASE,
 )
-# What says the last answer was wrong, and nothing that is as often a question or the user's news.
 _ANSWER_DISPUTE_RE = re.compile(rf"\b(?:{_DISPUTES}|{_BIOGRAPHICAL_DISPUTES})\b", re.IGNORECASE)
 
 
@@ -190,10 +179,8 @@ def is_news_fetch_complaint(text: str) -> bool:
         r"\b(?:news|story|stories|article|headline|fetch|deeper|briefing)\b", s, re.I))
 
 
-# "no, the ..." is a correction; "no, I ..." often isn't
 FACT_CORRECTION_RE = re.compile(r"(?:^|[.!?]\s+)(?:no|nope|nah)[,.!]?\s+(?:the|that|it|those|this)\b", re.I)
 
-# "that's not right", "you got that wrong", with or without the apostrophe
 DISPUTE_RE = re.compile(
     r"\b(?:that|it|this)(?:['’]?s|\s+is|\s+was)\s+(?:(?:just|simply|totally|completely|all)\s+)?"
     r"(?:not\s+(?:right|correct|true|accurate)|wrong|incorrect|false|inaccurate|made\s+up)\b"
@@ -211,14 +198,12 @@ def is_answer_correction(text: str) -> bool:
                 or FACT_CORRECTION_RE.search(s) or DISPUTE_RE.search(s))
 
 
-# The user saying the last answer was right, read at the start of their next message (not "ok"/"yes" alone).
 ENDORSEMENT_WORDS = (
     r"thanks|thank you|thankyou|ta|cheers|great|perfect|brilliant|excellent|spot on|exactly|"
     r"that's right|that is right|correct|that's it|that's the one|nice one|lovely|good answer|well done|"
     r"got it|cool|nice|yes,?\s+(?:that's|that is)\s+(?:right|it|correct)"
 )
 ENDORSEMENT_RE = re.compile(rf"^\s*(?:ok(?:ay)?[,.!\s]+)?(?P<word>{ENDORSEMENT_WORDS})\b", re.IGNORECASE)
-# Of those, the ones that open a new request, sarcasm or a remark as often as a verdict: a closing remark, never an endorsement.
 _ACKNOWLEDGING_ONLY = frozenset({"ta", "great", "got it", "cool", "nice"})
 
 
@@ -231,15 +216,10 @@ def is_endorsement(text: str) -> bool:
     return not is_answer_correction(s)
 
 
-# Complaints, redos and challenges about ELI's last reply
-
-# user saying what ELI just did ("you just closed the wrong window")
 _YOU_JUST_DID = (r"\byou\s+(?:(?:just|then|only|also|somehow|suddenly|actually|even|literally|fucking|bloody|damn)\s+)+"
-                 # a past form, not a present one that happens to end the same way
                  r"(?!(?:need|want|feed|speed|proceed|exceed|could|should|would|point|count|print)\b)\w+(?:ed|pt|ld|nt)\b"
                  r"|\bthen\s+you\s+(?!(?:can|could|should|will|would|may|might|need|want|have|just)\b)\w+")
 
-# A complaint aimed at ELI.
 _COMPLAINT_RE = re.compile(
     r"\byou\s+(?:do\s+not|don'?t|did\s+not|didn'?t)\s+(?:need|have)\s+to\b"
     r"|\byou\s+should(?:\s+not|n'?t)?\s+(?:have|be|know|check|remember|log|stop)\b"
@@ -250,10 +230,8 @@ _COMPLAINT_RE = re.compile(
     r"|\bthat(?:'s|’s| is| was)\s+(?:wrong|incorrect|bullshit|not\s+(?:right|true|what\s+i\s+(?:asked|said)))\b"
     r"|\bi\s+asked\s+you\b|\bwhy\s+the\s+(?:fuck|hell)\b"
     r"|\bi\s+(?:\w+\s+)?(?:told|gave|sent)\s+you\b"
-    # an insult at ELI is a complaint about its last reply
     r"|\byou(?:'re|’re| are)?\s+(?:\w+\s+){0,2}(?:idiot|moron|stupid|useless|dumb|incompetent|clueless|clown|slow)\b"
     r"|\b(?:talking|talk|spouting|chatting)\s+(?:shit|bollocks|nonsense|rubbish|crap|garbage)\b"
-    # correcting what was answered: "I didn't ask about that"
     r"|\bi\s+(?:did\s+not|didn'?t|never|was\s+not|wasn'?t)\s+ask(?:ed|ing)?\b"
     r"|\bi\s+(?:only\s+|just\s+)?asked\s+(?:you\s+)?(?:why|what|how|about|for|if|whether|when|where)\b"
     r"|\b(?:are|were)\s+you\s+(?:just\s+)?making\s+(?:that|this|it|stuff|things|shit)\s+up\b"
@@ -263,7 +241,6 @@ _COMPLAINT_RE = re.compile(
     re.I)
 
 
-# banter ending in a tag question ("you didn't forget, did you?") is not a complaint
 _GENERIC_DIDNT_RE = re.compile(r"\byou\s+(?:did\s+not|didn'?t|have\s+not|haven'?t)\s+(?:actually\s+|even\s+)?\w+", re.I)
 _TAG_QUESTION_RE = re.compile(r",?\s*\b(?:did|have|were|would|could|do)\s+you\s*\?+\W*$", re.I)
 
@@ -278,13 +255,10 @@ def complains_about_eli(text: Any) -> bool:
     return True
 
 
-# the action not happening ("it didn't open", "still not opened")
 _OUTCOME_VERBS = (r"(?:open|opened|play|played|playing|start|started|launch|launched|load|loaded|work|worked|working|"
                   r"happen|happened)")
-# how the last action went ("not working", "nothing happened"); names nothing to act on
 SAYS_HOW_IT_WENT_RE = re.compile(rf"(?:\bnot|n['’]t|\bnever|\bnothing)\s+(?:\w+\s+)?{_OUTCOME_VERBS}\b", re.I)
 
-# redo directives need "again", "it", "that" or a doubt, so a fresh request isn't a redo
 REDO_RE = re.compile(
     r"\b(?:"
     r"(?:do|run|check|fetch|search|look)\s+(?:it|that)\s+again|"
@@ -295,9 +269,7 @@ REDO_RE = re.compile(
     r"did\s+you\s+(?:actually|even|really)\s+\w+|"
     r"go\s+(?:on|ahead)\s+(?:then|and\s+\w+)|"
     r"actually\s+(?:do|run|check|fetch|search)\s+it|"
-    # it didn't happen: "you didn't open it", "nothing happened"
     r"you\s+(?:did\s*n[o']?t|didn'?t|never|have\s*n[o']?t|haven'?t)\s+(?:actually\s+|even\s+|really\s+)?\w+|"
-    # the same as a question: "why didn't you open it"
     r"(?:did\s+you\s+not|didn'?t\s+you|have\s*n'?t\s+you)\s+(?:actually\s+|even\s+|really\s+)?\w+|"
     r"\b(?!(?:i|we)\b)\w+\s+(?:did\s*n[o']?t|didn'?t|never|has\s*n[o']?t|hasn'?t|won'?t)\s+"
     rf"{_OUTCOME_VERBS}|"
@@ -307,7 +279,6 @@ REDO_RE = re.compile(
 )
 
 
-# asking what was done, not asking to redo it ("what did you search for?")
 _ASKS_WHAT_WAS_DONE = re.compile(r"\b(?:what|which|where|who|whom|how|when|why)\s+(?:\w+\s+){0,2}did\s+you\s+"
                                  r"(?:actually|even|really)\b", re.I)
 
@@ -318,14 +289,12 @@ def is_redo_directive(text: str) -> bool:
     m = REDO_RE.search(s)
     if not m or _ASKS_WHAT_WAS_DONE.search(s):
         return False
-    # not "I'll check it myself": that's the user doing it
     pre = s[max(0, m.start() - 25):m.start()].lower()
     if "myself" in s.lower() or re.search(r"\b(?:i|i'?ll|i'?m|we|we'?ll)\b", pre):
         return False
     return True
 
 
-# A message challenging ELI.
 USER_CHALLENGE_RE = re.compile(
     r"(?is)\b(?:"
     r"i\s+did(?:n'?t| not)\s+ask"
@@ -343,7 +312,6 @@ def is_user_challenge(text) -> bool:
     return bool(USER_CHALLENGE_RE.search(str(text or "")))
 
 
-# A sentence opening with no: no verdict on the answer, but a denial of what the rest speaks of.
 _DENIAL_RE = re.compile(r"(?:^|[.!?]\s+)(?:no|nope|nah)\b(?![-'’])", re.I)
 _SAYS_RIGHT_RE = re.compile(r"\b(?<!not )(?:you(?:'re|’re| are)\s+right|(?:that's|that is)\s+(?:right|it)|correct|"
                             r"exactly|spot on|i\s+agree)\b", re.I)
@@ -427,7 +395,6 @@ WEB_SEARCH_REQUEST_RE = re.compile(
     re.I,
 )
 
-# Routed executor actions must not be overridden by the CORRECTION repair shortcut.
 _CORRECTION_BYPASS_ACTIONS = frozenset({
     "WEB_SEARCH", "WEB_FETCH", "WEB_LEARN", "SEARCH_WEB",
     "NEWS_FETCH", "GET_WEATHER",
@@ -459,18 +426,13 @@ def correction_shortcut_allowed(text: str, action: str) -> bool:
     return True
 
 
-# the user's own words vs what they pasted
-
-# an arrow between the user's words and a paste ("their reply -->")
 _PASTE_ARROW_RE = re.compile(r"\s*(?:-{2,}>|={1,2}>|→|»)\s*")
-# a lead-in ending in a colon or line break ("here's what it said:")
 _PASTE_LEAD_IN_RE = re.compile(
     r"^.{0,200}?\b(?:here(?:'s| is| are)|this is|look at|read|check)\b.{0,120}?"
     r"\b(?:reply|replies|response|message|said|says|wrote|critique|answer|review|feedback)\b[^:\n]{0,60}?[:\n]",
     re.IGNORECASE | re.DOTALL,
 )
 
-# A report answers a short request for it; longer than this, the user is talking and a keyword is not that request.
 SHORTCUT_MAX_CHARS = 300
 
 
@@ -497,7 +459,6 @@ def shortcut_text(text: str) -> str:
     return own if len(own) <= SHORTCUT_MAX_CHARS else ""
 
 
-# What the next message says of the last reply
 CORRECTION, COMPLAINT, REDO, ENDORSEMENT, NONE = "correction", "complaint", "redo", "endorsement", "none"
 
 
@@ -528,7 +489,6 @@ def rejects_reply(text: str) -> bool:
     return reply_verdict(text) in (CORRECTION, REDO, COMPLAINT)
 
 
-# The next message judged against the reply by ELI's own model, the cues as evidence; with no model, the cues decide.
 DISPUTES, ACCEPTS, NEITHER = "disputes", "accepts", "neither"
 LABELS = (DISPUTES, ACCEPTS, NEITHER)
 _FROM_WORDS = {CORRECTION: DISPUTES, ENDORSEMENT: ACCEPTS}
@@ -572,7 +532,7 @@ def judge_reply(message: str, reply: str = "", asked: str = "", *, ask=None) -> 
     said = str(reply or "")
     room = int(getattr(ask, "room_chars", 0) or 0)
     over = len(_prompt(said)) + len(_JUDGE_SYSTEM) - room if room else 0
-    if over > 0:      # the window the model loaded cannot hold the whole reply: its start and its end
+    if over > 0:
         gap = " … "
         keep = max(0, len(said) - over - len(gap))
         said = said[:keep // 2] + gap + said[len(said) - keep // 2:] if keep else ""
@@ -609,7 +569,7 @@ def local_judge():
     def ask(prompt: str, system: str, grammar) -> str:
         kwargs = {"grammar": grammar} if grammar is not None else {}
         return gguf_inference.chat_completion(prompt, system=system, temperature=0.0, max_tokens=budget, **kwargs)
-    try:      # what the loaded window holds beside the answer, in characters
+    try:
         from eli.cognition.context_budget import chars_per_token
         window = gguf_inference._loaded_ctx(getattr(gguf_inference, "_llm", None))
         ask.room_chars = int(max(0, window - budget) * chars_per_token()) if window else 0

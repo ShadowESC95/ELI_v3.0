@@ -12,24 +12,18 @@ from eli.integrations.ollama import client
 
 
 @pytest.mark.parametrize("raw,expected", [
-    # Ollama's own documented env form — the reported breakage
     ("127.0.0.1:11434", "http://127.0.0.1:11434"),
     ("0.0.0.0:11434", "http://0.0.0.0:11434"),
-    # what users actually type
     ("localhost:11434", "http://localhost:11434"),
     ("localhost", "http://localhost:11434"),
     ("192.168.1.5", "http://192.168.1.5:11434"),
     ("192.168.1.5:11434", "http://192.168.1.5:11434"),
-    # custom port must survive
     ("10.0.0.7:1234", "http://10.0.0.7:1234"),
     ("http://box.lan:9999", "http://box.lan:9999"),
-    # already-valid input is untouched (bar the trailing slash)
     ("http://localhost:11434/", "http://localhost:11434"),
     ("https://ollama.box.lan", "https://ollama.box.lan:11434"),
-    # IPv6 literal keeps its brackets and is not mistaken for host:port
     ("[::1]:11434", "http://[::1]:11434"),
     ("[2001:db8::1]", "http://[2001:db8::1]:11434"),
-    # whitespace / empty
     ("  10.0.0.7:1234  ", "http://10.0.0.7:1234"),
     ("", client.DEFAULT_HOST),
     (None, client.DEFAULT_HOST),
@@ -89,7 +83,7 @@ def test_gui_query_normalises_the_same_way(monkeypatch):
     """The startup picker/wizard must accept exactly what the client accepts."""
     try:
         from eli.gui.panels import startup
-    except Exception as exc:  # Qt bindings are stubbed in the headless test env
+    except Exception as exc:
         pytest.skip(f"GUI panels unavailable here: {exc}")
     seen = []
 
@@ -98,8 +92,6 @@ def test_gui_query_normalises_the_same_way(monkeypatch):
         raise OSError("no server")
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
-    # the query first auto-starts an installed Ollama; that is not under test, and must not
-    # launch a real `ollama serve` on the machine running the tests
     monkeypatch.setattr("eli.integrations.ollama.client.ensure_server_running", lambda *a, **k: None)
     names, err = startup._query_ollama_tags("localhost:11434", timeout=1)
     assert names is None and err is not None
@@ -112,7 +104,7 @@ def test_startup_listing_registers_a_lan_host_with_the_network_guard(monkeypatch
     it. They read through the window's one reader, which registers the address first."""
     try:
         from eli.gui.panels import startup
-    except Exception as exc:  # Qt bindings are stubbed in the headless test env
+    except Exception as exc:
         pytest.skip(f"GUI panels unavailable here: {exc}")
     import io
     order = []
@@ -146,5 +138,5 @@ def test_ollama_never_starts_or_answers_unless_it_is_the_chosen_backend(monkeypa
     assert client.ensure_server_running(timeout=0.1) is False
     assert "not ELI's selected backend" in client.chat_completion("hi")
     assert not spawned
-    client.ensure_server_running(timeout=0.1, user_choice=True)   # the user choosing it in the GUI
+    client.ensure_server_running(timeout=0.1, user_choice=True)
     assert spawned

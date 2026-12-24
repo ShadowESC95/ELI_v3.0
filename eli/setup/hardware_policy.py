@@ -156,7 +156,6 @@ def _nvidia_smi_gpu_names() -> list[str]:
         name = ln.strip()
         if not name or _NVIDIA_SMI_NOISE.search(name):
             continue
-        # Real CSV names are short product strings, not multi-sentence errors.
         if len(name) > 120 or "\t" in name:
             continue
         names.append(name)
@@ -168,9 +167,6 @@ def detect_accelerators() -> AcceleratorInventory:
     nvidia = amd = intel_igpu = intel_arc = qualcomm = False
     apple_metal = sys.platform == "darwin"
     smi_names = _nvidia_smi_gpu_names()
-    # Positive evidence the driver can't run CUDA right now (smi present but
-    # every query failed) must not be overridden by the WMI/lspci fallback
-    # below just because the PCI device is still physically there.
     _nvidia_driver_broken = bool(shutil.which("nvidia-smi")) and not smi_names
     if smi_names:
         nvidia = True
@@ -178,11 +174,6 @@ def detect_accelerators() -> AcceleratorInventory:
         notes.append("nvidia-smi present but driver unusable — not selecting CUDA")
 
     if shutil.which("rocm-smi"):
-        # The BINARY existing is not the same as a working AMD GPU behind it —
-        # confirmed in the field: rocm-smi installed (a generic driver-utils
-        # package) on a machine with no AMD GPU at all, erroring "Driver not
-        # initialized (amdgpu not found in modules)" the moment it's actually
-        # queried. Require it to successfully report something before trusting it.
         _rocm_out = _run(["rocm-smi", "--showproductname"], timeout=6.0)
         if re.search(r"(?i)card\s*\d|gpu\s*\[|series|radeon|instinct", _rocm_out) \
                 and not re.search(r"(?i)driver not initialized|not found|error", _rocm_out):
@@ -221,7 +212,6 @@ def detect_accelerators() -> AcceleratorInventory:
             elif re.search(r"qualcomm|adreno|snapdragon", low):
                 qualcomm = True
 
-    # Arc is discrete; do not also treat as iGPU.
     if intel_arc:
         intel_igpu = False
 
@@ -265,8 +255,6 @@ def recommend_cpu_only(
         return True
     if inv.ram_gb is not None and inv.ram_gb <= 8:
         return True
-    # No discrete accelerator → CPU wheels (Qualcomm Vulkan is experimental;
-    # install.sh may still attempt Vulkan when not forced CPU-only).
     if inv.qualcomm and (inv.ram_gb is None or inv.ram_gb > 8):
         return False
     return True

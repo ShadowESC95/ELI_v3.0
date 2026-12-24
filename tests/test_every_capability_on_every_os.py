@@ -23,20 +23,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# ── simulated Windows and macOS (run on Linux) ──────────────────────────────
-
 
 def _simulate(os_name: str, tmp: Path) -> dict:
     out = tmp / f"{os_name}.json"
     sb = tmp / f"sb-{os_name}"
     runtime_dir = sb / "home" / "run"
     runtime_dir.mkdir(parents=True, exist_ok=True)
-    # XDG runtime dirs are required to be private to the user.  Native desktop
-    # libraries may reject or mis-handle a world-readable synthetic runtime dir.
     runtime_dir.chmod(0o700)
 
-    # Deliberately hermetic environment: the simulator must never inherit the
-    # developer's display/session bus or launch anything on the real desktop.
     env = {
         "HOME": str(sb / "home"),
         "XDG_RUNTIME_DIR": str(runtime_dir),
@@ -68,11 +62,6 @@ def _simulate(os_name: str, tmp: Path) -> dict:
         str(out),
     ]
 
-    # tests/conftest.py intentionally gives the pytest process a dead D-Bus
-    # address so tests cannot touch the real desktop.  Some native GTK/AT-SPI
-    # libraries abort (SIGABRT) rather than degrade when there is no session bus
-    # at all.  Give the simulator an isolated private D-Bus instead.  This keeps
-    # the real desktop unreachable while allowing native libraries to initialise.
     dbus_run = shutil.which("dbus-run-session")
     cmd = [dbus_run, "--", *simulator] if dbus_run else simulator
 
@@ -135,7 +124,7 @@ def test_macos_window_commands_are_macos_own(simulated):
     assert "set visible of" in _calls(mac, "MINIMISE_ALL")
     assert "AXMinimized" in _calls(mac, "RESTORE_WINDOWS")
     assert "bounds of window of desktop" in _calls(mac, "TILE_WINDOWS")
-    assert "-l JavaScript" in _calls(mac, "PAUSE_MEDIA")  # a real media key when no player app runs
+    assert "-l JavaScript" in _calls(mac, "PAUSE_MEDIA")
 
 
 def test_windows_window_commands_are_windows_own(simulated):
@@ -143,7 +132,7 @@ def test_windows_window_commands_are_windows_own(simulated):
     assert "MinimizeAll()" in _calls(win, "MINIMISE_ALL")
     assert "UndoMinimizeALL()" in _calls(win, "RESTORE_WINDOWS")
     assert "TileVertically()" in _calls(win, "TILE_WINDOWS")
-    assert "@(17,91,39)" in _calls(win, "SWITCH_WORKSPACE", direction="right")  # Ctrl+Win+→
+    assert "@(17,91,39)" in _calls(win, "SWITCH_WORKSPACE", direction="right")
     every = "\n".join("\n".join(r["calls"]) for r in win.values())
     assert "SendWait('#d')" not in every and "SendWait('^{Right}')" not in every
 
@@ -163,9 +152,6 @@ def test_windows_runs_cmd_builtins_inside_cmd(simulated):
     win = simulated["windows"]
     assert _calls(win, "RUN_CMD", cmd="echo hi").splitlines()[0] == "cmd.exe /d /s /c echo hi"
     assert _calls(simulated["macos"], "SHELL_EXEC", cmd="echo hi").splitlines()[0] == "/bin/sh -c echo hi"
-
-
-# ── closing an app by the program ELI opened ────────────────────────────────
 
 
 def test_the_program_of_an_app_on_every_os():
@@ -197,16 +183,13 @@ def test_closing_an_app_with_no_window_needs_force_and_then_ends_its_program(onl
     """With no window or quit command to ask, a plain close used to end the app by a signal, which
     skips its "save your changes?". That is a forced close now, by the program it runs."""
     from eli.system import portable_app_control as pac
-    only_programs(real=("pgrep", "kill"))          # no window tool, nothing else of this machine
+    only_programs(real=("pgrep", "kill"))
     app = running_program("quillpad")
     r = pac.close_app("quillpad")
     assert not r["ok"] and r["needs_force"] and r["handled"] and app.poll() is None, r
     r = pac.close_app("quillpad", force=True)
     assert r["ok"], r
     assert app.wait(timeout=10) is not None
-
-
-# ── the real Windows and macOS (their CI runners) ───────────────────────────
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("osacompile"), reason="macOS only")
@@ -241,7 +224,6 @@ def test_every_windows_script_parses_and_the_media_session_answers():
     for script in scripts:
         cp = pc.powershell(check, timeout=120, env={"ELI_PS_CHECKED": script})
         assert cp.returncode == 0, (script[:200], cp.stdout, cp.stderr)
-    # the WinRT media session loads and answers on a real Windows (nothing is playing on a runner)
     now = system_session.info()
     assert now is None or isinstance(now, dict)
     assert re.match(r"^(ms-settings:|code\.cmd)", pc.WINDOWS_APP_CANDIDATES["sound settings"][0])
@@ -267,7 +249,7 @@ def test_bluetooth_on_windows_takes_the_address_as_a_value_and_says_what_windows
     from eli.runtime import bt_platform as bp
     rc, out = bp._powershell("$env:ELI_BT_ADDR", values={"addr": "AABBCCDDEEFF"}, winrt=True)
     assert rc == 0 and out.strip() == "AABBCCDDEEFF"
-    ok, said = bp.windows_bt_action("AA:BB:CC:DD:EE:FF", "pair")     # no such device near a runner
+    ok, said = bp.windows_bt_action("AA:BB:CC:DD:EE:FF", "pair")
     assert ok is False and said
 
 
@@ -332,7 +314,7 @@ def test_a_window_on_windows_that_stays_open_is_said_to_and_a_program_with_none_
     """Windows said "Closed" as soon as it had asked, over a window asking whether to save; and a program
     with no window was asked nothing and needs a forced close."""
     from eli.system import portable_app_control as pac
-    windows_program("powershell", "-NoProfile", "-Command", _STUBBORN)      # found by its title
+    windows_program("powershell", "-NoProfile", "-Command", _STUBBORN)
     assert _until(lambda: pac.window_exists("quillpad"))
     r = pac.close_app("quillpad")
     assert r["ok"] is False and r["asked_to_close"] and r["still_open"] == 1, r

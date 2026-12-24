@@ -59,7 +59,7 @@ def ensure_claims_artifacts() -> None:
     proc = _run_bootstrap()
     _BOOTSTRAPPED.append(proc)
     if manifest_file().is_file():
-        return                  # anything else the bootstrap reported fails the session (fixture below)
+        return
     if proc is None:
         raise RuntimeError(
             "capability_manifest.json is missing and tools/bootstrap_claims_artifacts.py "
@@ -69,8 +69,6 @@ def ensure_claims_artifacts() -> None:
     raise RuntimeError(f"claims bootstrap failed: {msg}")
 
 
-# Runs before pytest imports the test modules in this directory — which is the whole
-# point; see the module docstring and ensure_claims_artifacts.
 ensure_claims_artifacts()
 
 

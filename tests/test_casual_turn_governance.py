@@ -34,7 +34,6 @@ from eli.kernel.stages.generation import _ft_summarise_findings
 from eli.kernel.stages.guards import _first_sentence
 
 
-# ── 1. invented self-status ────────────────────────────────────────────────
 REAL_OPENING = ("evening, alex. all systems nominal - no glitches detected in "
                 "the last 12 hours. how's your day shaping up?")
 
@@ -79,7 +78,6 @@ def test_a_reply_that_is_only_a_status_claim_is_not_emptied():
     assert og.drop_unverified_self_status(only, is_grounded=False) == only
 
 
-# ── 2. handing its own diagnostic to the user ──────────────────────────────
 @pytest.mark.parametrize("deflection", [
     "run the full acceleration diagnostics again, and I'll flag any lingering hiccups",
     "you should run a self test",
@@ -99,7 +97,6 @@ def test_other_run_instructions_are_left_alone(legitimate):
     assert og.defers_own_diagnostic_to_user(legitimate) is False
 
 
-# ── 3. a promised check must report what it found ──────────────────────────
 REAL_AUDIT = """FAIL /tmp/eli/eli/kernel/engine.py
   - line 3561 [duplicate_top_level_symbol] _first_sentence also defined at lines [3508, 3561]
 PASS /tmp/eli/eli/cognition/gguf_inference.py
@@ -132,7 +129,6 @@ def test_the_gate_still_suppresses_unpromised_dumps():
         "the unrequested-dump suppression was removed along with the fix"
 
 
-# ── 4. ELI claiming the user's life as its own ─────────────────────────────
 REAL_EVENING_REPLY = (
     "Well, the plan for the evening is to chill out, get some beer, and maybe "
     "play a board game while watching a documentary. I'll be around, just "
@@ -157,17 +153,14 @@ def test_embodied_plans_are_detected(claim):
 
 @pytest.mark.parametrize("persona", [
     "You're stuck in a loop of pain and pop culture, buddy.",
-    "I'll play some music if you want.",            # PLAY_MEDIA is real
+    "I'll play some music if you want.",
     "I'll keep the vibe low and quiet for you.",
     "I'm not planning anything - yet.",
-    "I'll open Fallout for you if you like.",       # OPEN_APP is real
+    "I'll open Fallout for you if you like.",
 ])
 def test_the_voice_survives(persona):
     """The persona is not the bug. Only false claims are."""
     assert og.repair_embodied_self_claims(persona) == persona
-
-
-# ── the defect ELI's own audit found ───────────────────────────────────────
 
 
 def test_first_sentence_understands_ellipses_and_quotes():

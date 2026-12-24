@@ -36,8 +36,8 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _RECORD = "record.json"
-_NO_FILES = ("/proc/", "/sys/", "/dev/")          # the kernel's, not files on a disk
-_BESIDE = ".eli-undo"                             # at the top of a disk other than the one ELI's data is on
+_NO_FILES = ("/proc/", "/sys/", "/dev/")
+_BESIDE = ".eli-undo"
 
 
 def _home() -> Path:
@@ -131,7 +131,7 @@ class _Recording:
         self.id, self.action, self.args, self.result = str(time.time_ns()), action, args, None
         self.changes: List[Dict[str, Any]] = []
         self.stores: List[str] = []
-        self.links: Dict[Tuple[int, int], str] = {}            # (disk, file) -> the link it is kept by
+        self.links: Dict[Tuple[int, int], str] = {}
         self.bytes = 0
 
     def hold(self, path: Any, gone: bool = False) -> None:
@@ -141,13 +141,13 @@ class _Recording:
             return
         was = _there(path)
         linked = None if gone or was is None else self.links.pop((was.st_dev, was.st_ino), None)
-        if linked:                                             # moved here in this run: a link would change with it
+        if linked:
             shutil.copy2(path, linked + "~")
             os.replace(linked + "~", linked)
         if any(_under(path, c["path"]) for c in self.changes):
             return
         if was is None:
-            while not _there(os.path.dirname(path)):           # made along with the folders it is in
+            while not _there(os.path.dirname(path)):
                 path = os.path.dirname(path)
             self.changes.append({"path": path, "kept": ""})
             return
@@ -187,7 +187,7 @@ class _Recording:
             except (OSError, shutil.Error):
                 if put is copy:
                     raise
-                shutil.rmtree(kept, ignore_errors=True)       # a disk without hard links
+                shutil.rmtree(kept, ignore_errors=True)
 
     def before(self, event: str, args: tuple) -> None:
         if event == "subprocess.Popen":
@@ -204,8 +204,8 @@ class _Recording:
             if not isinstance(args[0], int):
                 self.hold(args[0])
         elif event == "os.mkdir" and _there(args[0]):
-            return                                             # it is there: none is made
-        elif event == "shutil.rmtree" or args[-1] == -1:       # else a step of a tree walk, already kept whole
+            return
+        elif event == "shutil.rmtree" or args[-1] == -1:
             self.hold(args[0], gone=True)
 
     def _program(self, argv: Any, folder: Any) -> None:
@@ -220,7 +220,7 @@ class _Recording:
         for word in words[1:]:
             path = os.path.join(at, os.path.expanduser(word))
             if os.sep in word and not _there(path) and os.path.isdir(os.path.dirname(path)):
-                self.hold(path)                                # what it is told to make ("pandoc a.md -o /x/a.pdf")
+                self.hold(path)
 
     def finish(self) -> None:
         from eli.core import paths
@@ -233,7 +233,7 @@ class _Recording:
             path, now = change["path"], _there(change["path"])
             was = change.pop("was", None)
             if was == (now and [now.st_size, now.st_mtime_ns, now.st_ino]):
-                continue                                       # it is as it was
+                continue
             if (any(_under(path, t) or _under(t, path) for t in told)
                     or (changes_something(self.action) and not any(_under(path, o) for o in own))):
                 kept.append({**change, "left": now is not None, "file": was[-1] if was else 0})
@@ -276,7 +276,7 @@ def _about_to(event: str, args: tuple) -> None:
     recording = _UNDER_WAY.get()
     if recording is None:
         return
-    token = _UNDER_WAY.set(None)                               # what keeping does itself is not recorded
+    token = _UNDER_WAY.set(None)
     try:
         recording.before(event, args)
     finally:
@@ -347,7 +347,7 @@ def _put_back(path: str, kept: str, file: int) -> None:
     now = _there(path)
     if kept and now and now.st_ino == file and stat.S_ISREG(now.st_mode):
         if not os.path.samefile(kept, path):
-            shutil.copy2(kept, path)                           # still the same file: other names of it follow
+            shutil.copy2(kept, path)
         return
     _remove(path)
     if kept:

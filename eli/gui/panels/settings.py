@@ -19,7 +19,6 @@ class AdvancedSettingsDialog(QDialog):
     Settings dialog: Agents, Models, Cognition, Marketplace, Self-Upgrade. Plugins are installed,
     enabled and removed in the Extensions tab (eli/gui/tabs/extensions_tab.py).
     """
-    # Thread-safe signals — worker threads emit these; Qt delivers them on the main thread
     _upgrade_log_sig  = pyqtSignal(str)
 
     def __init__(self, parent=None, start_tab=0):
@@ -40,7 +39,6 @@ class AdvancedSettingsDialog(QDialog):
         if 0 <= int(page) < self.inner_tabs.count():
             self.inner_tabs.setCurrentIndex(int(page))
 
-    # ── UI skeleton ──
     def _build_ui(self):
         root = QVBoxLayout(self)
         self.inner_tabs = QTabWidget()
@@ -55,7 +53,6 @@ class AdvancedSettingsDialog(QDialog):
         _page("agents", self._build_agents_tab(), "\U0001f916 Agents")
         _page("models", self._build_models_tab(), "\U0001f9e0 Models")
         _page("cognition", self._build_cognition_tab(), "\U0001f9e0 Cognition")
-        # Community marketplace: the Extensions tab's own widget, opened at Browse (one copy for both places).
         try:
             from eli.gui.tabs.extensions_tab import ExtensionsTab
             self._marketplace_tab = ExtensionsTab(parent_window=self)
@@ -70,7 +67,6 @@ class AdvancedSettingsDialog(QDialog):
         close_btn.clicked.connect(self.accept)
         root.addWidget(close_btn)
 
-    # ── Cognition tab (knowledge-gathering tunables) ──
     def _build_cognition_tab(self) -> QWidget:
         """Auto-rendered control for every user-tunable cognition parameter, read
         from the central registry so the GUI and the cognition code never drift."""
@@ -91,7 +87,6 @@ class AdvancedSettingsDialog(QDialog):
         intro.setWordWrap(True)
         outer.addWidget(intro)
 
-        # Scrollable form (many parameters)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         body = QWidget()
@@ -116,7 +111,6 @@ class AdvancedSettingsDialog(QDialog):
                 self._cog_spins[t.key] = spin
             body_layout.addWidget(box)
 
-        # ── Tone override: the register ELI answers in (the override `set_tone` sets by voice), listed so every tone is visible ──
         try:
             from eli.cognition import emotion_palette as _pal
             tone_box = QGroupBox("Tone of voice")
@@ -168,7 +162,6 @@ class AdvancedSettingsDialog(QDialog):
         for key, spin in getattr(self, "_cog_spins", {}).items():
             if set_tunable(key, spin.value()):
                 ok += 1
-        # Tone override goes through tone_adaptor, the one authority the voice, avatar and persona read.
         tone_note = ""
         combo = getattr(self, "_tone_combo", None)
         if combo is not None:
@@ -196,7 +189,6 @@ class AdvancedSettingsDialog(QDialog):
         QMessageBox.information(
             self, "Cognition settings", "Restored all parameters to defaults.")
 
-    # ── Agents tab ──
     def _build_agents_tab(self) -> QWidget:
         w = QWidget()
         layout = QVBoxLayout(w)
@@ -390,7 +382,6 @@ class AdvancedSettingsDialog(QDialog):
                         for ag in _ALL_AGENTS:
                             if ag.name == name:
                                 ag._enabled = chk.isChecked()
-            # Persist spec-agent fields to JSON so enable/timeout survive restart.
             for ag in _ALL_AGENTS:
                 if isinstance(ag, SpecAgent):
                     spec = ag.spec
@@ -408,7 +399,6 @@ class AdvancedSettingsDialog(QDialog):
         except Exception as e:
             QMessageBox.warning(self, "Error", f"Could not apply changes: {e}")
 
-    # ── Models tab ──
     def _build_models_tab(self) -> QWidget:
         w = QWidget()
         layout = QVBoxLayout(w)
@@ -463,7 +453,6 @@ class AdvancedSettingsDialog(QDialog):
             self.models_table.setItem(i, 3, QTableWidgetItem(str(path)))
         self.models_table.resizeRowsToContents()
 
-    # ── Self-Upgrade tab ──
     def _build_upgrade_tab(self) -> QWidget:
         w = QWidget()
         layout = QVBoxLayout(w)

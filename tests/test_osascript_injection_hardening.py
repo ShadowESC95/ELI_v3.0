@@ -27,24 +27,17 @@ class _CP:
 
 
 def test_osa_quote_escapes_double_quotes_and_backslashes():
-    # A name designed to break out of `tell application "<name>" to activate`
-    # and append a second AppleScript command, e.g. one that shells out.
     hostile = 'Spotify" to activate' + chr(10) + 'tell app "Terminal'
     quoted = pac._osa_quote(hostile)
-    assert '"' not in quoted.replace('\\"', "")  # every raw " is now escaped
+    assert '"' not in quoted.replace('\\"', "")
     assert quoted == hostile.replace("\\", "\\\\").replace('"', '\\"')
 
 
 def test_osa_quote_handles_embedded_backslash_before_quote():
-    # Escaping order matters: backslashes must be doubled BEFORE quotes are escaped,
-    # or a name ending in `\"` could still close the string early.
     hostile = 'evil\\" ; do shell script "rm -rf ~"'
     quoted = pac._osa_quote(hostile)
-    # Reconstructing what AppleScript actually sees: every literal backslash and
-    # quote in the source is individually escaped, so none of them can terminate
-    # the surrounding string early.
     assert quoted.count('\\"') == hostile.count('"')
-    assert "rm -rf" in quoted  # content preserved, just neutralised as a string
+    assert "rm -rf" in quoted
 
 
 def test_focus_app_darwin_uses_osa_quote(monkeypatch):
@@ -60,7 +53,6 @@ def test_focus_app_darwin_uses_osa_quote(monkeypatch):
     pac.focus_app('Spotify" to activate end tell' + chr(10) + 'tell app "Finder')
     assert calls, "osascript should have been invoked"
     script = calls[0][2]
-    # The injected `"` from the hostile name must be escaped, not raw, inside the script.
     assert 'to activate end tell\ntell app "Finder" to activate' not in script
 
 
@@ -77,4 +69,4 @@ def test_window_exists_darwin_uses_osa_quote(monkeypatch):
     pac.window_exists('x" to activate' + chr(10) + 'tell application "System Events" to keystroke "pwned')
     assert calls
     script = calls[0][2]
-    assert script.count('"') % 2 == 0  # quotes balance — no literal break-out
+    assert script.count('"') % 2 == 0

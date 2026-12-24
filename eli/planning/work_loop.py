@@ -45,7 +45,7 @@ def _persist(goal, work: Dict[str, Any]) -> bool:
         try:
             goal.metadata = meta
         except Exception:
-            pass  # a frozen spec: the stored record below still carries it
+            pass
 
         def _record(stored) -> None:
             stored.metadata = {**dict(stored.metadata or {}), "work": work}
@@ -64,9 +64,9 @@ def _persist(goal, work: Dict[str, Any]) -> bool:
         return False
 
 
-_FINISHED = {"done": "done", "stopped": "stopped"}     # the work's end -> the goal's status
-_REFUSED = "refused"                                   # a step the owner said no to
-_RUNNING = "running"                                   # a step that is being taken
+_FINISHED = {"done": "done", "stopped": "stopped"}
+_REFUSED = "refused"
+_RUNNING = "running"
 
 
 def _asked_for(goal) -> List[str]:
@@ -135,7 +135,7 @@ def _no_way_on(goal, work: Dict[str, Any]) -> str:
     steps = work["steps"]
     achieved = len({_same_as(s) + str(s.get("detail")) for s in steps if s.get("outcome") == "done"})
     if _tried_twice(steps) == "CHAT" or (_tried_twice(steps[:-1]) and steps[-1].get("outcome") != "done"):
-        return str(steps[-1].get("detail") or "the same step failed again")      # it was told, and found no other way
+        return str(steps[-1].get("detail") or "the same step failed again")
     if _tried_twice(steps):
         return ""
     if len(steps) - achieved > achieved + len(_asked_for(goal)):
@@ -291,7 +291,7 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
     done = [n for n, s in enumerate(work["steps"], 1) if s.get("outcome") == "done"]
     if not done:
         return True
-    if own_goal_kind(goal):                      # its one step was set when ELI set itself the goal
+    if own_goal_kind(goal):
         work["met"] = dict.fromkeys(_asked_for(goal), done[-1])
         return True
     if gguf_inference.is_background_inference() and background_turn():
@@ -301,7 +301,7 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
     held = {"grammar": grammar} if grammar is not None else {}
     gave = _what_happened(work)
     ordered, after = not goal.success_criteria and bool(work.get("things")), 0
-    last, before_last = None, 0                  # the thing met just before, and the step the one before that was met by
+    last, before_last = None, 0
     for thing in _asked_for(goal):
         if thing in work["met"]:
             last, before_last, after = thing, after, work["met"][thing]
@@ -494,7 +494,7 @@ def answer(goal, yes: bool) -> None:
     goal.metadata = {**dict(goal.metadata or {}), "work": work}
 
 
-_at_work: set = set()                                  # the goals a step is being taken on in this process
+_at_work: set = set()
 _at_work_lock = threading.Lock()
 
 
@@ -536,7 +536,6 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
             out.update(outcome=steps[-1]["outcome"], action=steps[-1]["action"], detail=steps[-1]["detail"])
             return out
 
-    # A yes is for the step that was asked about: that one runs, not one planned afresh after it.
     plan, agreed = step_waiting(goal), bool(work.get("agreed"))
     if plan and not (agreed or may_run(plan, goal_id)):
         out.update(outcome="needs_approval", action=plan["action"], detail=steps[-1].get("detail", ""))
@@ -551,7 +550,6 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
         plan = _plan_next(goal, work)
         agreed = agreed and not likely_misread(plan)
     if plan.get("deferred"):
-        # The model was not asked now: no step is taken or counted, and the goal is taken up later.
         out.update(outcome="deferred", detail=plan.get("reason", ""))
         return out
     work.pop("agreed", None)
@@ -577,7 +575,6 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
         _check_lessons(step)
     out.update(outcome=step["outcome"], detail=step["detail"], action=step["action"])
     if step["outcome"] == "needs_approval":
-        # Waiting for the owner's yes is not a failed attempt.
         step["plan"] = plan
         _persist(goal, work)
         _put_to_the_owner(goal, step)
@@ -596,7 +593,7 @@ def _settled(goal, step: Dict[str, Any]) -> bool:
     """Whether this step has ended. One that was being taken when ELI closed was cut off; one that started a
     background job ends as the job does, with what the job gave and changed."""
     if step["outcome"] == _RUNNING:
-        step.pop("lessons", None)        # cut off by ELI closing, not by what it was told
+        step.pop("lessons", None)
         step.update(outcome="failed", detail="ELI was closed while doing this: it may have been done in part",
                     changed=_changed(goal, step))
     if step["outcome"] != "started":

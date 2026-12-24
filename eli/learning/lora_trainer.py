@@ -19,7 +19,6 @@ except Exception:
     PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 log = get_logger(__name__)
-# runs are recorded where ELI keeps its training (learning_dir), never inside the install
 from eli.learning.lora_trainer_guard import runs_dir  # noqa: E402
 
 ALLOWED_TARGETS = {"eli_phi", "eli_phi_ultra"}
@@ -175,7 +174,6 @@ def _accelerator() -> dict[str, Any]:
         except Exception:
             log.debug("[lora] torch.cuda.mem_get_info unavailable", exc_info=True)
         if not info["total_gb"]:
-            # ROCm on some cards has no mem_get_info; fall back to the card total.
             try:
                 total = torch.cuda.get_device_properties(0).total_memory
                 info["total_gb"] = _as_gb(total)
@@ -220,7 +218,7 @@ def estimate_vram_gb(base_model_path: Any = None, *, four_bit: bool = False,
     so it holds for a 1B and for a 35B. Deliberately generous — telling someone it
     will fit and then OOMing forty minutes in is the worse failure.
     """
-    weights_gb = 3.8  # fallback ~ a 2B fp16 checkpoint
+    weights_gb = 3.8
     try:
         p = Path(str(base_model_path))
         if p.is_dir():
@@ -233,7 +231,7 @@ def estimate_vram_gb(base_model_path: Any = None, *, four_bit: bool = False,
                   exc_info=True)
     resident = weights_gb * (0.30 if four_bit else 1.0)
     activations = 0.5 + (seq_len / 1024.0) * 0.6 * max(1, batch_size)
-    overhead = 1.2  # optimiser states for the adapter, cuda context, fragmentation
+    overhead = 1.2
     return round(resident + activations + overhead, 2)
 
 
@@ -380,7 +378,6 @@ def build_training_job(
     else:
         out_path = _resolve_project_path(config.get("output_dir"))
 
-    # Build the dataset from reviewed rows if it is not built yet; an empty one means no curated data, not an error.
     if dataset_path and not dataset_path.exists():
         try:
             from eli.learning.dataset_builder import build_dataset
@@ -406,7 +403,6 @@ def build_training_job(
     elif base_model_path.suffix.lower() == ".gguf":
         problems.append("base model is GGUF; training requires Hugging Face model directory")
 
-    # Data not ready (no reviewed rows, wrong target, bad rows) blocks training but is not a pipeline failure.
     data_not_ready: list[str] = []
     if not dataset.get("ok"):
         if not dataset_path:
@@ -430,7 +426,6 @@ def build_training_job(
     if grad_accum < 1:
         problems.append("grad_accum must be >= 1")
 
-    # Training requires BOTH no structural problems AND curated/ready data.
     will_train = bool(execute and not problems and not data_not_ready)
 
     job = {
@@ -519,7 +514,6 @@ def _load_model_config(base_model_path: Path):
 
 
 
-# LoRA target-module names across common causal-LM architectures, so target_modules follow the loaded base.
 _LORA_PROJ_LEAVES = {
     "qkv_proj", "q_proj", "k_proj", "v_proj", "o_proj", "out_proj",
     "gate_proj", "up_proj", "down_proj", "wqkv", "w1", "w2", "w3",
@@ -582,7 +576,6 @@ def _training_args_kwargs(cls, raw: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in raw.items() if k in sig.parameters}
 
 
-# Phi-3 loads through native transformers here: the downloaded modeling_phi3.py rejects default RoPE.
 def run_training(job: dict[str, Any], on_event=None) -> dict[str, Any]:
     if not job.get("execute"):
         job["result"] = {"skipped": True, "reason": "dry-run; pass --execute to train"}
@@ -652,7 +645,6 @@ def run_training(job: dict[str, Any], on_event=None) -> dict[str, Any]:
     else:
         model_kwargs["dtype"] = dtype
 
-    # QLoRA: the frozen base loads in 4-bit so a smaller card can train; the adapter itself trains in fp16.
     if four_bit and selected_device == "cuda":
         try:
             from transformers import BitsAndBytesConfig
@@ -725,7 +717,6 @@ def run_training(job: dict[str, Any], on_event=None) -> dict[str, Any]:
         data_collator=DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False),
     )
 
-    # Live per-step progress for the Training tab; a long run otherwise looks like a hang.
     if on_event is not None:
         try:
             from transformers import TrainerCallback

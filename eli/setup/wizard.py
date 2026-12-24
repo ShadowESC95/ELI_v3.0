@@ -7,9 +7,6 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
-# Single Qt binding policy lives in eli.gui.qt_compat (PySide6 → PyQt6 → PyQt5 →
-# headless stubs). Importing through the shim avoids a broken hard dependency on
-# PyQt6 when only PySide6 is installed (the shipped, LGPL-safe binding).
 from eli.gui.qt_compat import (
     QThread,
     pyqtSignal,
@@ -115,10 +112,6 @@ class _SetupWorker(QThread):
         if sid == "database":
             return self._py("-m", "eli.core.init_data")
         if sid == "embedder":
-            # Must use --aux (required_only) with a real exit code. The old
-            # download_aux(required_only=0) path tried optional multi-GB
-            # vision models and always exited 0, so the wizard claimed success
-            # while nomic was still missing.
             return self._py("-m", "eli.core.model_download", "--aux")
         if sid == "voice":
             return self._py("-m", "eli.runtime.voice_assets")

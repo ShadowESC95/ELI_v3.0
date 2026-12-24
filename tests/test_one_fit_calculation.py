@@ -51,23 +51,22 @@ def _loader_fit(size_gb: float, free_mb: int, ctx: int, kv_q: bool, avail_ram_gb
         min_batch=128,
         gpu_integrated=False,
     )
-    return _c, (total if int(layers) < 0 else int(layers))      # -1: every layer
+    return _c, (total if int(layers) < 0 else int(layers))
 
 
 @pytest.mark.parametrize("size_gb,free_mb,total_mb", [
-    (4.68, 6168, 7752),     # the live case: 8B on a 2060 SUPER
-    (4.68, 3000, 4096),     # small card
-    (0.7, 6168, 7752),      # 1B — must not be assumed
-    (20.0, 6168, 7752),     # 34B on a small card
-    (20.0, 24000, 24576),   # 34B with room
-    (60.0, 80000, 81920),   # 100B+ on a big card
+    (4.68, 6168, 7752),
+    (4.68, 3000, 4096),
+    (0.7, 6168, 7752),
+    (20.0, 6168, 7752),
+    (20.0, 24000, 24576),
+    (60.0, 80000, 81920),
 ])
 def test_the_recommendation_matches_what_the_loader_would_do(size_gb, free_mb, total_mb):
     hw = _hw(free_mb, total_mb)
     rec = recommend(hw, _models(size_gb))
-    kv_q = bool(rec.cache_type_k)             # the KV type recommend() chose
+    kv_q = bool(rec.cache_type_k)
     # "auto" is derived from the model and this machine, not a constant: the
-    # invariant is that the recommendation equals the loader's fit of THAT target.
     from eli.core.hardware_profile import auto_ctx_target
     _target_ctx = auto_ctx_target(
         "/tmp/test.gguf", size_gb, free_vram_mb=free_mb,

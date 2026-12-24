@@ -35,7 +35,6 @@ def test_window_declares_and_connects_the_new_signals():
     assert "self._sc_eli_done_sig.connect(self._sc_eli_done, Qt.ConnectionType.QueuedConnection)" in src
 
 
-# ── what the Screen tab's capture runs ──────────────────────────────────────────────────────────────
 class _Recorder:
     """A button, label or signal stand-in that records what it was told (no window is made)."""
 
@@ -71,7 +70,7 @@ def _capture(monkeypatch, taken):
     monkeypatch.setattr(os_controller, "take_screenshot", lambda region="full", *, keep=True: dict(taken))
     monkeypatch.setattr(subprocess, "run", _never)
     monkeypatch.setattr(tempfile, "NamedTemporaryFile", _never)
-    monkeypatch.setitem(__import__("sys").modules, "mss", None)       # importing it would fail loudly
+    monkeypatch.setitem(__import__("sys").modules, "mss", None)
     monkeypatch.setattr(sc.threading, "Thread", lambda target, daemon=None: type("T", (), {"start": staticmethod(target)})())
     tab = _tab()
     tab._sc_capture()

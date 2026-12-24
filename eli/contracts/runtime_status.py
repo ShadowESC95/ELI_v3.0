@@ -46,8 +46,6 @@ class RuntimeStatusEvidence:
     temperature: Any
     use_mmap: Any
     use_mlock: Any
-    # requested-vs-loaded comparison (truth_report.runtime_load_facts). Defaulted
-    # and last so nothing that builds this dataclass has to know about it.
     load_facts: Any = None
 
 
@@ -124,9 +122,6 @@ def build_live_evidence(
 ) -> RuntimeStatusEvidence:
     paths = _canonical_runtime_paths()
 
-    # The snapshot and the settings each have one reader (the loader's artifacts folder; the
-    # settings file with its ELI_SETTINGS_FILE override and defaults). A private read of guessed
-    # locations here showed "unknown" for values the rest of ELI could see.
     snapshot = dict(runtime_snapshot or {})
     if not snapshot:
         try:
@@ -143,7 +138,6 @@ def build_live_evidence(
         except Exception:
             log.debug("settings unavailable", exc_info=True)
 
-    # Some snapshots are flat; some use {"runtime": {...}}.
     runtime = _as_mapping(snapshot.get("runtime") or snapshot)
 
     requested = _as_mapping(runtime.get("requested"))
@@ -277,7 +271,6 @@ def build_content(
         "",
     ]
 
-    # Requested vs loaded: the block above shows only what loaded, so state the comparison.
     facts = e.get("load_facts") or {}
     if facts:
         lines.append("Requested vs loaded:")

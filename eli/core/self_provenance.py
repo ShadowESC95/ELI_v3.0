@@ -13,44 +13,34 @@ from __future__ import annotations
 
 from typing import Any, Iterable, List, Tuple
 
-# ── memories ───────────────────────────────────────────────────────────────
-# Kinds that are ELI's own output rather than something learned about the user.
 MEMORY_KINDS: frozenset = frozenset({
     "assistant_insight", "episodic", "reflection",
 })
 
-# Sources that only ever write generated records (`eli_reflection` covers both reflection writers); `eli_world` is left out: autonomy notes describe things that happened.
 MEMORY_SOURCES: frozenset = frozenset({
     "awareness", "eli_reflection", "orchestrator",
 })
 
-# Tag substrings, for rows that are reflections by their tags while carrying a generic kind.
 MEMORY_TAG_MARKERS: Tuple[str, ...] = (
     "reflection", "assistant_insight", "session_summary",
 )
 
-# A recalled memory longer than this is a transcript blob, not a fact.
 MEMORY_MAX_CHARS = 1500
 
-# Rows skipped when counting words in bulk: every auto-generated row, news and briefings included.
 AUTO_TAG_MARKERS: Tuple[str, ...] = (
     "auto", "insight", "reflection", "proactive", "news", "briefing",
 )
 
-# Observation categories written by ELI's own loops.
 OBSERVATION_CATEGORIES: frozenset = frozenset({
     "proactive_pattern_tick", "runtime", "world_autonomy", "system",
 })
 
-# Openings that identify a bookkeeping row whatever it is filed under.
 OBSERVATION_TEXT_PREFIXES: Tuple[str, ...] = (
     "proactive daemon started", "proactive daemon stopped", "pattern_summary",
     "persona auto-overlay cleaned", "[world_suggestion]", "[auto] world awareness",
     "daemon initialized", "habit scheduler started", "self-improvement loop started",
 )
 
-# ── event labels ───────────────────────────────────────────────────────────
-# Internal/meta actions are ELI's own plumbing, never a pattern worth reporting.
 META_ACTIONS: frozenset = frozenset({
     "CHAT", "NOOP", "CHECK_JOB", "BACKGROUND_JOBS", "HABIT_RUN",
     "MORNING_REPORT", "DATE", "TIME", "SELF_REPORT", "RUNTIME_AUDIT",
@@ -85,7 +75,6 @@ def is_bookkeeping_observation(row: Any) -> bool:
     low = _text_of(row, "observation", "content", "text", "details").lower()
     if any(low.startswith(p) for p in OBSERVATION_TEXT_PREFIXES):
         return True
-    # A serialised pattern tick is machine bookkeeping however it is filed.
     if low.startswith("{") and '"patterns"' in low:
         return True
     return False
@@ -152,7 +141,6 @@ def memory_exclusion_sql(
     return "".join(parts), list(kinds) + list(sources)
 
 
-# Retention: bookkeeping observations are churn filtered from every reasoning path, so they are capped; genuine ones get a generous ceiling.
 OBSERVATION_RETENTION_BOOKKEEPING = 250
 OBSERVATION_RETENTION_DEFAULT = 5000
 

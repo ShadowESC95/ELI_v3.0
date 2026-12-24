@@ -4,7 +4,6 @@ from eli.memory import Memory
 def test_memory_store_and_recall(memory_instance):
     mem = memory_instance
     mem.init_db()
-    # store_memory now returns dict with id
     result = mem.store_memory("The spare key is under the blue flowerpot", tags=["pytest"], source="test")
     assert result["ok"] is True
     assert result.get("id", 0) > 0
@@ -18,10 +17,7 @@ def test_memory_store_with_importance(memory_instance):
     mem.init_db()
     mem.store_memory("The boiler service is due in March", importance=0.95)
     hits = mem.recall_memory("boiler", limit=5)
-    # May be empty if FAISS not available; fallback to LIKE search
     assert len(hits) >= 1, "Should find at least one memory"
-    # Importance may not be returned in recall; skip assertion
-    # assert hits[0].get("importance", 0) == 0.95
 
 def test_conversation_turns(memory_instance):
     mem = memory_instance
@@ -56,8 +52,6 @@ def test_weight_decay(memory_instance):
     assert weights["Old"] < 1.0 and weights["Old"] < weights["Recent"]
 
 
-# ── one user's memory is theirs ──────────────────────────────────────────────
-
 import contextlib
 
 
@@ -80,7 +74,7 @@ def two_users(tmp_path, monkeypatch):
     monkeypatch.setattr("eli.memory.vector_store.get_vector_store", lambda: None)
     monkeypatch.setattr("eli.kernel.state.get_active_user_id", lambda *a, **k: "owner-1")
     monkeypatch.setenv("ELI_API_USERS_FILE", str(tmp_path / "api_users.json"))
-    assert api_users.add_user("member-7", role="member")["ok"]      # RBAC on: member-7 is a user of its own
+    assert api_users.add_user("member-7", role="member")["ok"]
     mem = Memory(db_path=tmp_path / "user.sqlite3")
     monkeypatch.setattr(kgm, "_INSTANCE", kgm.KnowledgeGraph(db_path=mem.db_path))
     return mem

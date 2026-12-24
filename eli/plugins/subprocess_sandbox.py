@@ -36,7 +36,6 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# No RLIMIT_NPROC (per-user: broke bubblewrap) or RLIMIT_AS (JITs); these only cap runaways.
 DEFAULT_RLIMITS = {
     "cpu_seconds": 3600,
     "open_files": 4096,
@@ -144,10 +143,9 @@ def _make_preexec(new_session: bool, cpu_seconds: Optional[int] = None):
     `new_session` is False when bubblewrap does it (--new-session); `cpu_seconds` is the caller's CPU
     budget for the child (default: DEFAULT_RLIMITS's backstop).
     """
-    import resource   # POSIX only; this module is imported on Windows too
+    import resource
     cpu_limit = int(cpu_seconds) if cpu_seconds else DEFAULT_RLIMITS["cpu_seconds"]
     def _warn(message: str) -> None:
-        # Runs between fork and exec, where logging can deadlock: failures go out by a direct write.
         try:
             os.write(2, ("[SANDBOX:child] " + message + "\n").encode("utf-8", "replace"))
         except Exception:
@@ -156,7 +154,6 @@ def _make_preexec(new_session: bool, cpu_seconds: Optional[int] = None):
     def _preexec() -> None:
         try:
             import ctypes
-            # PR_SET_NO_NEW_PRIVS = 38 — a setuid binary can no longer raise privilege.
             ctypes.CDLL("libc.so.6", use_errno=True).prctl(38, 1, 0, 0, 0)
         except Exception as exc:
             _warn(f"could not set no-new-privs: {exc!r}")
@@ -212,7 +209,6 @@ def _executable_paths(argv: Sequence[str]) -> List[str]:
         if any(real == m or real.startswith(m + os.sep) for m in masked):
             out.append(real)
 
-    # An argument that is an existing path is something the child was told to use, so it stays visible.
     for arg in list(argv)[1:]:
         text = str(arg)
         if text.startswith("-") or os.sep not in text:
@@ -227,11 +223,9 @@ def _executable_paths(argv: Sequence[str]) -> List[str]:
     exe = shutil.which(argv[0]) if argv else None
     if exe:
         add(os.path.dirname(os.path.realpath(exe)))
-        # A venv: .../venv/bin/python -> bind the whole venv, not just bin.
         parent = os.path.dirname(os.path.dirname(os.path.realpath(exe)))
         if parent and os.path.isdir(os.path.join(parent, "lib")):
             add(parent)
-    # The interpreter's prefix (sys.executable launches) and a frozen ELI's bundle.
     add(getattr(sys, "prefix", None))
     add(getattr(sys, "base_prefix", None))
     try:
@@ -240,7 +234,6 @@ def _executable_paths(argv: Sequence[str]) -> List[str]:
             add(root)
     except Exception:
         log.debug("[SANDBOX] bundle roots unavailable", exc_info=True)
-    # Common user-local runtime roots, bound only if they exist (--ro-bind-try).
     for candidate in (".nvm", ".local/share/uv", ".local/bin", ".npm", ".cache/uv",
                       ".bun", ".deno"):
         add(os.path.join(home, candidate))
@@ -264,7 +257,7 @@ def build_command(argv: Sequence[str], *, allow_network: bool = False,
 
     if caps.get("seatbelt_path"):
         from eli.core.paths import temp_path
-        temp = str(temp_path(f"sandbox-{os.getpid()}-{next(_TEMP_IDS)}"))  # popen makes it
+        temp = str(temp_path(f"sandbox-{os.getpid()}-{next(_TEMP_IDS)}"))
         profile = _seatbelt_profile(argv, allow_network, read_paths or [], write_paths or [], temp)
         applied += ["fs:home-unreadable", "fs:writes-declared-only", "apple-events:denied", "clipboard:denied"]
         if allow_network:
@@ -280,24 +273,20 @@ def build_command(argv: Sequence[str], *, allow_network: bool = False,
         return {"argv": argv, "applied": applied, "notes": notes, "contained": False, "isolation": "none",
                 "env": {}}
 
-    bwrap = caps.get("bwrap_path")      # probed: present AND able to contain here
+    bwrap = caps.get("bwrap_path")
     if bwrap:
         cmd = [bwrap, "--die-with-parent", "--new-session", "--unshare-pid",
                "--unshare-uts", "--unshare-ipc", "--unshare-cgroup-try"]
-        # A read-only root keeps arbitrary runtimes working; the sensitive parts are masked below.
         cmd += ["--ro-bind", "/", "/"]
         cmd += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
 
-        # Mask the home directory (credentials); declared paths are bound back.
         home = os.path.expanduser("~")
         if home and home != "/":
             cmd += ["--tmpfs", home]
-        # The session sockets: session and system bus, ssh/gpg agents, PipeWire, Wayland.
         for d in _session_dirs():
             cmd += ["--tmpfs", d]
             applied.append(f"session:masked:{d}")
 
-        # Bind the program's own tree back read-only, or masking $HOME hides the thing being contained.
         for needed in _executable_paths(argv):
             cmd += ["--ro-bind-try", needed, needed]
             applied.append(f"runtime:{needed}")
@@ -328,7 +317,7 @@ def build_command(argv: Sequence[str], *, allow_network: bool = False,
         return {"argv": cmd + ["--"] + argv, "applied": applied, "notes": notes,
                 "contained": True, "isolation": "full", "env": {}}
 
-    unshare = caps.get("unshare_path")  # probed: `unshare -n` actually works here
+    unshare = caps.get("unshare_path")
     if unshare and not allow_network:
         notes.append("bubblewrap is not installed; the network is isolated but the "
                      "filesystem is not. Install bubblewrap for full containment.")
@@ -367,9 +356,7 @@ def _seatbelt_profile(argv: Sequence[str], allow_network: bool, read_paths: Sequ
     return "\n".join(rules)
 
 
-# Names that carry a secret ELI holds; not the child's business.
 _SECRET_MARKERS = ("TOKEN", "SECRET", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "CREDENTIAL")
-# Session addresses: with one a child reaches the bus, ssh/gpg agents, sound or display despite the masks.
 SESSION_ENV = ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "SSH_AUTH_SOCK", "SSH_AGENT_PID",
                "GPG_AGENT_INFO", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY",
                "PULSE_SERVER", "PIPEWIRE_REMOTE")
@@ -401,9 +388,7 @@ def popen(argv: Sequence[str], *, allow_network: bool = False,
     kwargs.setdefault("env", child_env)
     bwrap = plan["argv"][:1] == [capabilities().get("bwrap_path")]
     if os.name == "posix":
-        # bubblewrap starts its own session (--new-session); any other child leads a process group of its own.
         kwargs.setdefault("preexec_fn", _make_preexec(not bwrap))
-    # bwrap sets its own cwd via --chdir; passing cwd too would fail if masked.
     if cwd and not bwrap:
         kwargs.setdefault("cwd", cwd)
     if plan.get("temp"):
@@ -450,7 +435,7 @@ def _windows_job(proc: subprocess.Popen):
         if not job:
             raise OSError(ctypes.get_last_error(), "CreateJobObjectW")
         info = _Extended()
-        info.BasicLimitInformation.LimitFlags = 0x2000          # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        info.BasicLimitInformation.LimitFlags = 0x2000
         if not k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
             raise OSError(ctypes.get_last_error(), "SetInformationJobObject")
         if not k32.AssignProcessToJobObject(job, wintypes.HANDLE(int(proc._handle))):  # type: ignore[attr-defined]

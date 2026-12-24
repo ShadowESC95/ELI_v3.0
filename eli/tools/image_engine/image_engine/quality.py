@@ -45,18 +45,14 @@ def score_image(path: str | Path) -> dict[str, Any]:
         arr = np.asarray(rgb, dtype=np.float32) / 255.0
         gray = np.asarray(rgb.convert("L"), dtype=np.float32) / 255.0
 
-    # Sharpness: average squared gradient magnitude.
     gy, gx = np.gradient(gray)
     sharpness = float(np.mean(gx * gx + gy * gy) * 350.0)
 
-    # Contrast and color richness.
     contrast = float(np.std(gray) * 2.2)
     saturation = float(np.mean(np.max(arr, axis=2) - np.min(arr, axis=2)) * 1.8)
 
-    # Exposure: mid-grey scores 1, all black or all white 0.
     exposure = float(1.0 - abs(np.mean(gray) - 0.50) * 2.0)
 
-    # Entropy-like spread.
     hist, _ = np.histogram(gray, bins=64, range=(0.0, 1.0), density=True)
     hist = hist / max(hist.sum(), 1e-9)
     entropy = float(-(hist * np.log2(hist + 1e-9)).sum() / 6.0)

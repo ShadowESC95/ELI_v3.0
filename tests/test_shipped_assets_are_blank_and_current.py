@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "config" / "templates" / "db"
 FTS_INTERNALS = ("_fts_data", "_fts_idx", "_fts_docsize", "_fts_config")
 
-# sha256 of identifiers that must never appear in a tracked text file (stored hashed on purpose).
 DENIED = {
     "4c1001c251c1c923bca00789638afb17e908d526bf3e9975407c65d2b03f4b10",
     "fdee276f3cb6a67d315d6edc3e1f3c84a82703caf8b240ec08b726100d79e27b",
@@ -20,7 +19,7 @@ DENIED = {
     "049c4c6467b13c6e9cea71a2bf8e57ffba34131bf2cbd3c20bb534b71d0a1726",
 }
 HOME_PATH = "/home/" + "jay"
-ALLOWED_HOME_MENTION = {"docs/REDISTRIBUTABILITY_AUDIT.md"}   # states that no such path is present
+ALLOWED_HOME_MENTION = {"docs/REDISTRIBUTABILITY_AUDIT.md"}
 TOKEN = re.compile(r"[A-Za-z0-9-]{4,40}")
 SKIP_DIRS = ("models/", "build/", "dist/", ".github/", "blueprints/_md_backup")
 TEXT_SUFFIXES = {".py", ".md", ".txt", ".json", ".yml", ".yaml", ".toml", ".sh", ".iss", ".cfg", ".ini", ".bat", ".ps1"}

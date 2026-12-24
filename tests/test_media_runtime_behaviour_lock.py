@@ -77,7 +77,6 @@ def test_spotify_play_delegates_to_original_executor():
     assert result["response"] == "Playing on Spotify"
 
 
-# ── "open spotify" says it opened once Spotify can take commands ─────────────────────────────────
 from eli.execution.media_runtime import open_spotify as _real_open_spotify  # noqa: E402 (before the test stub)
 
 

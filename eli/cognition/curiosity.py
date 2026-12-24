@@ -24,12 +24,10 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# A surprise weighs half as much after a week: the shared recency weight (epistemics.recency_weight).
 from eli.cognition.epistemics import HALF_LIFE_DAYS, recency_weight  # noqa: E402
 from eli.cognition.scoring import STOPWORDS  # noqa: E402
-LOOKBACK_DAYS = 30.0            # how far back surprises count, as the ledger reads runs
+LOOKBACK_DAYS = 30.0
 _WORD = re.compile(r"[a-z0-9][a-z0-9'-]{2,}")
-# The shared stopwords (eli/cognition/scoring.py) and the pointing words a subject is not.
 _STOP = STOPWORDS | frozenset("this that these those it its".split())
 
 

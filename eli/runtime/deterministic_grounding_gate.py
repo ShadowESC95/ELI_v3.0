@@ -4,7 +4,6 @@ import json
 import re
 import sqlite3
 
-# Logger for the safety wrappers, defined before the module's main logger.
 import logging as _swlog_logging
 _SWLOG = _swlog_logging.getLogger(__name__)
 
@@ -50,7 +49,6 @@ def _runtime_snapshot() -> dict[str, Any]:
 def _is_quick_mode(label: str) -> bool:
     low = str(label or "").lower().strip()
 
-    # Explicit deeper modes are never quick, whatever label a stale helper reports.
     deeper_tokens = (
         "self-c",
         "self consistency",
@@ -68,7 +66,6 @@ def _is_quick_mode(label: str) -> bool:
     if any(tok in low for tok in deeper_tokens):
         return False
 
-    # Only raw quick/direct labels may bypass synthesis.
     return low in {
         "quick",
         "quick mode",
@@ -82,8 +79,6 @@ def _is_quick_mode(label: str) -> bool:
         "rapid mode",
     }
 
-
-# Response surface contract: separates diagnostic evidence from the user-facing answer.
 
 import os as _eli_os
 import re as _eli_re
@@ -106,7 +101,7 @@ def _eli_json_file_v2(path: _EliPath) -> dict:
 
 
 def _eli_settings_v2() -> dict:
-    from eli.core.runtime_settings import _settings_file    # the settings file in force
+    from eli.core.runtime_settings import _settings_file
     return _eli_json_file_v2(_settings_file())
 
 
@@ -317,7 +312,6 @@ def _inference_runtime_lines() -> str:
         except (TypeError, ValueError):
             _r = _e = 0
         if _e > _r > 0:
-            # llama.cpp sizes the window in whole blocks: 14000 asked becomes 14080
             lines.append(f"  (requested {_r}, rounded up by llama.cpp to a whole number of its blocks)")
         elif 0 < _e < _r:
             lines.append(f"  (requested {_r}, reduced to fit memory)")
@@ -327,7 +321,6 @@ def _inference_runtime_lines() -> str:
     _moe = bool(snap.get("moe_expert_offload"))
     _kept = snap.get("moe_experts_in_ram_layers")
     if _moe:
-        # Under expert offload n_gpu_layers exceeds the ask: shared weights on the GPU, the experts in RAM on the CPU.
         _experts_gb = snap.get("moe_experts_gb")
         _resident_gb = snap.get("moe_resident_gb")
         lines.append(
@@ -343,7 +336,6 @@ def _inference_runtime_lines() -> str:
                      f"dominant cost of a slow reply)")
     lines.append(f"- batch: {pick('n_batch')}   threads: {pick('n_threads')}")
     lines.append(f"- load mode: {snap.get('load_mode', 'unknown')}")
-    # The model file's own counts, where each part went and the load plan's notes (truth_report).
     try:
         from eli.runtime.truth_report import load_record_lines
         lines += [f"- {x}" for x in load_record_lines(snap) if snap]
@@ -368,7 +360,6 @@ def _eli_cognition_pipeline_v2(focus: str = "", question: str = "") -> str:
     except Exception:
         log.debug("inference runtime block unavailable", exc_info=True)
 
-    # A runtime question leads with the numbers, then keeps the architecture description; both are required.
     if focus_l == "inference_runtime":
         parts = []
         if runtime_block:
@@ -542,7 +533,6 @@ def _render_v2(action: str, args: _EliMapping[str, _EliAny] | None = None, user_
         return _eli_runtime_audit_v2()
 
     if a == "EXPLAIN_COGNITION_RUNTIME":
-        # Pass the router's diagnostic_focus through rather than one architecture text for every question.
         return _eli_cognition_pipeline_v2(str((args or {}).get("diagnostic_focus") or ""))
 
     if a in {"EXPLAIN_MEMORY_RUNTIME", "MEMORY_STATUS", "PERSONAL_MEMORY_DEEP_EXPLAIN"}:
@@ -565,9 +555,6 @@ def _render_v2(action: str, args: _EliMapping[str, _EliAny] | None = None, user_
         default=str,
         indent=2,
     )
-
-
-# Personal memory noise filter: overrides the sampler and name handling without touching routing.
 
 
 def _eli_known_user_name_v2() -> str:  # type: ignore[override]
@@ -596,8 +583,6 @@ def _eli_known_user_name_v2() -> str:  # type: ignore[override]
 
     return "the local user"
 
-
-# Personal memory profile filter: extracts valid durable clauses before rejecting mixed or noisy rows.
 
 _PERSONAL_MEMORY_HARD_ROW_REJECT_V6 = (
     "runtime truth report:",
@@ -690,11 +675,9 @@ def _eli_v6_is_bad_clause(s: str) -> bool:
     if any(bad in low for bad in _PERSONAL_MEMORY_CLAUSE_REJECT_V6):
         return True
 
-    # Reject direct event/request rows.
     if _eli_re.search(r"\b(?:user|current user|active user)\s+(?:asked|asks|is asking|requested|requests|said|sent|uploaded|loaded|provided|opened|ran|runs|typed)\b", low):
         return True
 
-    # Reject rows that are obviously assistant self-reports, not user facts.
     if _eli_re.search(r"\b(?:i am|i'm|my model|my runtime|my confidence|my response)\b", low):
         return True
 
@@ -891,8 +874,6 @@ def _eli_sample_memory_texts_v2(limit: int = 80) -> list[str]:  # type: ignore[o
     return clean
 
 
-# Dynamic user profile filter: durable facts only from this installation's own DB/memory.
-
 import re as _eli_v8_re
 from pathlib import Path as _EliV8Path
 
@@ -1049,7 +1030,6 @@ def _eli_v8_extract_fact(text: str) -> str | None:
     t = _eli_v8_norm(text)
     low = t.lower()
 
-    # Keep explicit durable user facts only.
     durable_patterns = (
         r"\buser'?s preferred name is\b",
         r"\bpreferred name\b",
@@ -1071,7 +1051,6 @@ def _eli_v8_extract_fact(text: str) -> str | None:
     if not any(_eli_v8_re.search(p, low) for p in durable_patterns):
         return None
 
-    # Normalise common forms without hard-coding a shipped identity.
     t = _eli_v8_re.sub(r"^User's preferred name is\s+", "Preferred name: ", t, flags=_eli_v8_re.I)
     t = _eli_v8_re.sub(r"^User preferred name is\s+", "Preferred name: ", t, flags=_eli_v8_re.I)
     t = _eli_v8_re.sub(r"^User's name is\s+", "Name: ", t, flags=_eli_v8_re.I)
@@ -1117,8 +1096,6 @@ def _eli_v8_bucket_for_fact(fact: str) -> str:
 
     return "other stable memory"
 
-
-# Portable user-profile surface: no static profile files; runtime SELF_REPORT only for runtime-status questions.
 
 import re as _eli_v9_re
 from typing import Any as _EliV9Any, Mapping as _EliV9Mapping
@@ -1262,11 +1239,10 @@ def _eli_v9_identity_label() -> tuple[str, str]:
     if names:
         return names[0], "local_memory"
 
-    # Never the OS username: it is a system account, not the user's identity.
     return "", "no_identity"
 
 
-_eli_v9_bucket_for_fact = _eli_v8_bucket_for_fact  # the same function, written out again in a later layer
+_eli_v9_bucket_for_fact = _eli_v8_bucket_for_fact
 
 
 def _eli_personal_memory_answer_v2(mode_label: str = "") -> str:  # type: ignore[override]
@@ -1366,7 +1342,6 @@ def _render_v9(
         q = str(args.get("question") or user_input or "")
         low = q.lower()
 
-        # Keep memory architecture questions on the internals surface.
         if (
             "internally" in low
             or "which files" in low
@@ -1379,8 +1354,6 @@ def _render_v9(
         return _eli_personal_memory_answer_v2(mode_label=mode_label)
 
     return prev(a, args, user_input, mode_label=mode_label)
-
-# Profile clause extractor: recovers durable preference clauses from noisy rows.
 
 import re as _eli_v10_re
 
@@ -1464,7 +1437,6 @@ def _eli_v10_clause_is_durable(clause: str) -> bool:
 def _eli_v10_split_candidate_clauses(row: object) -> list[str]:
     raw = str(row or "")
 
-    # Normalize common prompt/list boundaries into extractable clause boundaries.
     raw = raw.replace(";", ". ")
     raw = raw.replace(" | ", ". ")
     raw = raw.replace(" - ", ". ")
@@ -1480,7 +1452,6 @@ def _eli_v10_split_candidate_clauses(row: object) -> list[str]:
         if not p:
             continue
 
-        # Also recover embedded "User prefers..." from long text (name-agnostic).
         matches = _eli_v10_re.findall(
             r"(User\s+(?:prefers|values|dislikes|wants|works on|is working on|is actively|is developing|uses|runs)\b[^.;\n]{3,220})",
             p,
@@ -1628,8 +1599,6 @@ def _eli_v10_personal_memory_answer(mode_label: str = "") -> str:
     return "\n".join(lines).strip()
 
 
-# Never leak the user's name or OS account name and redact home paths; quick uses the deterministic surfaces.
-
 import getpass as _eli_v11_getpass
 import re as _eli_v11_re
 
@@ -1658,7 +1627,6 @@ def _eli_v11_user_tokens() -> list[str]:
 def _eli_v11_redact_user_identity(text: object) -> str:
     s = str(text or "")
 
-    # Redact /home/<user> and terminal-style home paths.
     try:
         os_user = _eli_v11_getpass.getuser()
     except Exception:
@@ -1676,7 +1644,6 @@ def _eli_v11_redact_user_identity(text: object) -> str:
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
 
-    # Redact known personal tokens as standalone words/phrases.
     for tok in sorted(_eli_v11_user_tokens(), key=len, reverse=True):
         if not tok:
             continue
@@ -1687,7 +1654,6 @@ def _eli_v11_redact_user_identity(text: object) -> str:
             flags=_eli_v11_re.IGNORECASE,
         )
 
-    # Clean common ugly double punctuation after redaction.
     s = s.replace("<user> / <user>", "<user>")
     s = s.replace("<user>.", "<user>.")
     return s
@@ -1698,7 +1664,6 @@ def _eli_v11_strip_identity_facts(lines: list[str]) -> list[str]:
     for line in lines:
         low = line.lower()
 
-        # Remove explicit identity facts from personal-memory surfaces.
         if low.startswith("- preferred name:"):
             continue
         if low.startswith("- name:"):
@@ -1716,7 +1681,6 @@ def _render_v11(prev, action, args=None, user_input="", mode_label=""):
     a = str(action or "").upper()
     args = args or {}
 
-    # Casual identity must never expose name/account.
     if a == "SELF_REPORT" and not _eli_v9_is_runtime_status_question(user_input):  # type: ignore[name-defined]
         return json.dumps(
             {
@@ -1733,7 +1697,6 @@ def _render_v11(prev, action, args=None, user_input="", mode_label=""):
             indent=2,
         )
 
-    # Personal memory must not include identity names/account names.
     if a == "PERSONAL_MEMORY_DEEP_EXPLAIN":
         q = str((args or {}).get("question") or user_input or "")
         low = q.lower()
@@ -1755,12 +1718,10 @@ def _render_v11(prev, action, args=None, user_input="", mode_label=""):
         lines = rendered.splitlines()
         lines = _eli_v11_strip_identity_facts(lines)
 
-        # Remove empty identity section if stripping left it blank.
         cleaned = []
         skip_blank_identity = False
         for i, line in enumerate(lines):
             if line.strip().lower() == "## identity":
-                # Keep only if next non-empty line is a real bullet.
                 has_identity_fact = False
                 for nxt in lines[i + 1:i + 5]:
                     if nxt.startswith("- "):
@@ -1790,11 +1751,8 @@ def _render_v11(prev, action, args=None, user_input="", mode_label=""):
 
         return _eli_v11_redact_user_identity(rendered)
 
-    # Everything else: delegate, then redact.
     return _eli_v11_redact_user_identity(prev(a, args, user_input, mode_label=mode_label))
 
-
-# Non-quick identity/runtime actions never use the older wrappers; identity is never exposed and paths are redacted.
 
 import getpass as _eli_v12_getpass
 import re as _eli_v12_re
@@ -1820,7 +1778,6 @@ def _eli_v12_dynamic_identity_tokens() -> list[str]:
     except Exception:
         _SWLOG.debug("suppressed exception", exc_info=True)
 
-    # Explicit learned identity facts from local DB rows, to be redacted.
     patterns = [
         r"\bpreferred[_ -]?name\s*(?:is|:|=)\s*([A-Z][A-Za-z0-9_. -]{1,48})",
         r"\buser'?s preferred name\s*(?:is|:|=)\s*([A-Z][A-Za-z0-9_. -]{1,48})",
@@ -1842,7 +1799,6 @@ def _eli_v12_dynamic_identity_tokens() -> list[str]:
         if not db.exists():
             continue
         try:
-            # Read-only: the redaction only looks, and must never create or change the user's data.
             con = _eli_ro_connect(db)
             cur = con.cursor()
             cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -1902,7 +1858,6 @@ def _eli_v12_dynamic_identity_tokens() -> list[str]:
 def _eli_v12_redact(text: object) -> str:
     s = str(text or "")
 
-    # Redact /home/<current-user> aggressively.
     try:
         os_user = str(_eli_v12_getpass.getuser() or "").strip()
     except Exception:
@@ -1930,7 +1885,6 @@ def _eli_v12_redact(text: object) -> str:
             flags=_eli_v12_re.I,
         )
 
-    # Fix role inversion if GGUF or memory context says the user is ELI.
     s = _eli_v12_re.sub(
         r"\bYou are ELI\b(?:\s*[—-]\s*[^.\n]+)?",
         "",
@@ -1944,7 +1898,6 @@ def _eli_v12_redact(text: object) -> str:
         flags=_eli_v12_re.I,
     )
 
-    # Remove known hallucinated runtime claims.
     s = _eli_v12_re.sub(
         r"\bMy model size is about\s+\d+\s*GB\b[^.\n]*[.\n]?",
         "",
@@ -2010,8 +1963,6 @@ def _render_v12(prev, action: str, args=None, user_input="", mode_label="") -> s
     return _eli_v12_redact(prev(a, args, user_input, mode_label=mode_label))
 
 
-# Quick gets a short deterministic answer; deeper modes a persona answer built from the deterministic runtime evidence.
-
 import re as _eli_v13_re
 
 
@@ -2023,7 +1974,6 @@ def _eli_v13_safe_redact(text: object) -> str:
     except Exception:
         _SWLOG.debug("suppressed exception", exc_info=True)
 
-    # Clean bad identity prose introduced by earlier surfaces.
     s = _eli_v13_re.sub(
         r"\bYou are\s+<user>\s+local user\b\.?",
         "You are the local user of this installation.",
@@ -2043,7 +1993,6 @@ def _eli_v13_safe_redact(text: object) -> str:
         flags=_eli_v13_re.I,
     )
 
-    # Preserve redacted paths, but avoid identity placeholders in normal prose.
     s = s.replace("You are <user> local user.", "You are the local user of this installation.")
     s = s.replace("You are <user>.", "You are the local user of this installation.")
 
@@ -2061,7 +2010,6 @@ def _eli_v13_previous_self_report(user_input: str, mode_label: str) -> str:
 def _eli_v13_extract_runtime_block(text: str) -> str:
     s = _eli_v13_safe_redact(text)
 
-    # Strip V12 wrapper prose if present.
     s = _eli_v13_re.sub(
         r"^(?:i\s+am\s+eli)\.\s+You are.*?\n\nCurrent runtime evidence:\n\n",
         "",
@@ -2079,7 +2027,6 @@ def _eli_v13_extract_runtime_block(text: str) -> str:
 
 
 def _eli_v13_field(block: str, key: str) -> str:
-    # Finds lines like "- n_ctx: 8192" or "project_root: ..."
     pat = r"(?im)^\s*-?\s*" + _eli_v13_re.escape(key) + r"\s*:\s*(.+?)\s*$"
     m = _eli_v13_re.search(pat, block)
     return m.group(1).strip() if m else "unknown"
@@ -2097,7 +2044,6 @@ def _eli_v13_runtime_answer(user_input: str, mode_label: str) -> str:
     configured_batch = _eli_v13_field(block, "batch_size")
     configured_max_tokens = _eli_v13_field(block, "max_tokens")
 
-    # Effective fields appear later with same key names. Extract manually from the effective block.
     eff_block = block
     m = _eli_v13_re.search(r"effective loaded snapshot:\s*(.*?)(?:\n\ngpu:|\Z)", block, flags=_eli_v13_re.I | _eli_v13_re.S)
     if m:
@@ -2193,8 +2139,6 @@ def _render_v13(prev, action, args=None, user_input="", mode_label="") -> str:
     return _eli_v13_safe_redact(prev(a, args, text, mode_label=mode_label))
 
 
-# Direct deterministic bypass only in quick mode; runtime/identity answers are post-validated, redaction is path/name-safe.
-
 import getpass as _eli_v14_getpass
 import re as _eli_v14_re
 import socket as _eli_v14_socket
@@ -2270,7 +2214,6 @@ def _eli_v14_name_tokens() -> set[str]:
     except Exception:
         _SWLOG.debug("suppressed exception", exc_info=True)
 
-    # Pull explicit name-like memory facts dynamically from this installation only.
     db = _eli_v8_db_paths()[0]
     try:
         if db.exists():
@@ -2310,13 +2253,10 @@ def _eli_v14_name_tokens() -> set[str]:
 def _eli_v14_redact(text: object) -> str:
     s = str(text or "")
 
-    # Path-only redaction. Do NOT replace normal words like "the" or "your".
     s = _eli_v14_re.sub(r"/home/[^/\s]+", "/home/<user>", s)
 
-    # Redact shell prompts / user@host if they leak.
     s = _eli_v14_re.sub(r"\b[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+(?=[:\s])", "<user>@<host>", s)
 
-    # Redact learned local name tokens in normal prose.
     for token in sorted(_eli_v14_name_tokens(), key=len, reverse=True):
         s = _eli_v14_re.sub(
             rf"\b{_eli_v14_re.escape(token)}\b",
@@ -2325,7 +2265,6 @@ def _eli_v14_redact(text: object) -> str:
             flags=_eli_v14_re.I,
         )
 
-    # Clean previous bad placeholder prose.
     s = s.replace("You are <user> local user.", "You are the local user of this installation.")
     s = s.replace("You are <user>.", "You are the local user of this installation.")
     s = s.replace("<user> local assistant", "the local assistant")
@@ -2341,7 +2280,6 @@ def _eli_v14_redact(text: object) -> str:
     s = s.replace("<user> effective", "the effective")
     s = s.replace("of this installation. of this installation.", "of this installation.")
 
-    # Correct identity inversion.
     s = _eli_v14_re.sub(
         r"\bYou are ELI\b",
         "You are the local user of this installation",
@@ -2361,7 +2299,7 @@ def _eli_v14_is_quick(mode_label: str) -> bool:
         }
 
 
-_eli_v14_runtime_question = _eli_v13_is_runtime_question  # the same function, written out again in a later layer
+_eli_v14_runtime_question = _eli_v13_is_runtime_question
 
 
 def _eli_v14_quick_runtime_answer() -> str:
@@ -2462,14 +2400,13 @@ _ELI_V14_SURFACE_ACTIONS = {
 }
 
 
-# render_action is one ordered pipeline: each layer takes the renderer below it as its first argument.
 def _stack(layer, below):
     def render(action, args=None, user_input="", mode_label=""):
         return layer(below, action, args, user_input, mode_label)
     return render
 
 
-_ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1 = True      # read by the frontier and identity status reports
+_ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1 = True
 _RENDER_BELOW_V13 = _stack(_render_v12, _stack(_render_v11, _stack(_render_v9, _render_v2)))
 _RENDER_PIPELINE = _stack(_render_v14, _stack(_render_v13, _RENDER_BELOW_V13))
 

@@ -73,18 +73,15 @@ def gpu_use_facts(report: Dict[str, Any]) -> Dict[str, Any]:
     if w is not None and on_gpu is not None:
         n = int(on_gpu)
         layers_gpu = _layers_on_gpu(n, w.blocks)
-        # the plan keeps the experts of as few leading layers in RAM as the GPUs need, not all of them
         kept = snap.get("moe_experts_in_ram_layers") or bool(snap.get("moe_expert_offload"))
         gpu_bytes = w.gpu_bytes(n, experts_in_ram=kept)
         all_bytes = sum(w.block_bytes) + sum(w.expert_bytes) + w.output_bytes
         offload = {"layers_on_gpu": layers_gpu, "layers": w.blocks, "layers_on_cpu": w.blocks - layers_gpu,
                    "weights_on_gpu_mb": gpu_bytes / 2 ** 20, "weights_mb": all_bytes / 2 ** 20}
-        # how the model is placed, said by the one formatter every runtime surface uses (truth_report)
         lines.append(placement_line(snap, w))
     split = snap.get("tensor_split")
     if isinstance(split, (list, tuple)) and len(split) > 1 and any(float(x or 0) for x in split):
         offload["tensor_split"] = list(split)
-    # The model file, what the load asked for and the plan's notes: why it is placed as it is.
     lines += load_record_lines(snap, placement=False)
     return {"lines": lines, "devices": devices, "generating": generating, "during": during, "offload": offload}
 

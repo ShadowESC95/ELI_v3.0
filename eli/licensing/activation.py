@@ -180,7 +180,6 @@ def activate_license_key(key: str, *, force_rebind: bool = False) -> ActivationS
         # Discard all prior bindings, the same license id's too: the documented repair when a machine is no longer recognised.
         existing = None
     elif existing and existing.license_id and existing.license_id != payload.license_id:
-        # A purchased key always supersedes this install's trial; an activation with no key kept holds nothing a key could take away.
         from eli.licensing.trial import TRIAL_SOURCE
 
         if existing.source == TRIAL_SOURCE or not existing.license_key:
@@ -207,7 +206,6 @@ def activate_license_key(key: str, *, force_rebind: bool = False) -> ActivationS
     state.license_key = normalized
 
     if not _machine_is_bound(state, fp):
-        # Reuse a pre-stabilisation binding for this same host rather than spending a second seat on it.
         if not _migrate_legacy_binding(state, fp):
             if len(state.machines) >= state.seats:
                 raise ValueError(
@@ -216,7 +214,6 @@ def activate_license_key(key: str, *, force_rebind: bool = False) -> ActivationS
             _bind_machine(state, fp, label)
 
     save_activation_state(state)
-    # and where ELI VR, ELI Legal and the other ELI products look for it
     share_key(product, normalized)
     return state
 
@@ -233,7 +230,6 @@ def deactivate_license(*, machine_only: bool = False, product: str = PLATFORM) -
         if state.machines:
             save_activation_state(state)
             return True
-    # gone from this computer for every ELI product, or the next check would take it up again
     unshare_key(product)
     return clear_activation_state(product)
 
@@ -314,7 +310,6 @@ def _ensure_bound_here(state: ActivationState) -> bool:
     fp = machine_fingerprint()
     if _machine_is_bound(state, fp):
         return True
-    # Before rejecting: the same host under its old pre-stabilisation hash is migrated and carries on.
     if not _migrate_legacy_binding(state, fp):
         return False
     state.last_validated_at = _utc_now()
@@ -345,7 +340,7 @@ def _adopt_shared_key(product: str) -> Optional[ActivationState]:
         return None
     try:
         if parse_license_key(key).needs_activation:
-            return None  # never activated online in passing: only when someone enters the key
+            return None
         return activate_license_key(key)
     except (ValueError, RuntimeError):
         return None
@@ -426,15 +421,13 @@ def validate_activation() -> ActivationStatus:
 
     rec = load_trial_record()
     if rec is not None and rec.license_id and state.license_id == rec.license_id:
-        # This install's trial, whatever activation.json now says its source is: the file
         # is plain JSON, and relabelling it must not turn the trial into a licence.
         state.source = TRIAL_SOURCE
 
     if state.source == TRIAL_SOURCE:
-        # For trials the signed marker decides, not activation.json, which is plain JSON a user can edit.
         ts = trial_state()
         if rec is not None and rec.license_id and rec.license_id != state.license_id:
-            ts = "expired"  # state does not belong to this install's trial
+            ts = "expired"
         elif rec is not None and rec.license_id == state.license_id:
             state.tier = "trial"
             state.expires_at = rec.expires_at
@@ -454,7 +447,6 @@ def validate_activation() -> ActivationStatus:
             )
 
     if state.source != TRIAL_SOURCE and not state.license_key:
-        # Nothing in activation.json is signed: with no key, a key kept in the shared folder is taken up, else the key is asked for again (no trial over it).
         adopted = _adopt_shared_key(PLATFORM)
         if adopted is None or not adopted.license_key:
             return _inactive(required, _NO_KEY_KEPT, state)
@@ -512,7 +504,7 @@ def _included_with_platform(product: str, version: str) -> Optional[ActivationSt
     key = (platform.state.license_key if platform.state is not None else "") \
         or os.environ.get("ELI_LICENSE_KEY", "").strip()
     if not key:
-        return None   # a trial: no key to read
+        return None
     try:
         payload = require_product(parse_license_key(key), PLATFORM)
     except Exception:

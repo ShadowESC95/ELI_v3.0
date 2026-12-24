@@ -78,7 +78,6 @@ def _best_text_column(con: sqlite3.Connection, table: str) -> Optional[str]:
 
     candidates = [c for c in preferred if c in cols]
 
-    # Add any declared TEXT-ish columns not already included.
     try:
         info = con.execute(f"PRAGMA table_info({table})").fetchall()
         for r in info:
@@ -112,7 +111,6 @@ def _best_text_column(con: sqlite3.Connection, table: str) -> Optional[str]:
             n = int(row[0] or 0)
             avg_len = float(row[1] or 0.0)
 
-            # Prefer populated columns with meaningful text length.
             score = n * max(avg_len, 1.0)
 
             if score > best_score:
@@ -172,8 +170,6 @@ def format_memory_inventory(limit: int = 16) -> str:
     """
     counts = _memory_counts()
 
-    # Rows that hold no memory: bad name extractions, ELI's own startup and reflection lines, questions put to
-    # ELI and ELI's own statements of how many memories it has.
     noise = (
         "the user's name is the",
         "your name is the",
@@ -223,7 +219,6 @@ def format_memory_inventory(limit: int = 16) -> str:
             LIMIT ?
             """
 
-            # Pull deep enough to skip auto-noise.
             for r in con.execute(q, (max_rows * 80,)).fetchall():
                 txt = clean(r["txt"])
                 if is_noise(txt):

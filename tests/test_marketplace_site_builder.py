@@ -79,7 +79,6 @@ def test_permissions_are_shown_in_plain_english(site):
 def test_high_risk_is_marked_and_sorted_last(site):
     html, _ = site
     assert 'data-risk="high"' in html and 'data-risk="low"' in html
-    # Low risk sorts before high, so the safest listings are seen first.
     assert html.index('data-risk="low"') < html.index('data-risk="high"')
 
 

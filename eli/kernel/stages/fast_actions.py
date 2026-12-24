@@ -12,28 +12,28 @@ from eli.execution.effectors.registry import Declared as _Declared
 
 
 _PHASE45_DIRECT_FAST_ACTIONS = {
-    'AMBIENT_VISION',  # deterministic toggle — return the executor's confirmation directly
-    'ANALYZE_IMAGE',  # executor OCR/metadata is authoritative — never let the model "describe" an image it can't see
+    'AMBIENT_VISION',
+    'ANALYZE_IMAGE',
     'ASK_CLARIFY',
-    'BACKGROUND_JOBS',  # deterministic job-list read — verbatim, never paraphrase
-    'CHECK_JOB',  # job status/result is authoritative; the model invents elapsed times and drops the actual summary if it re-narrates this
-    'CANCEL_PENDING_REMEDIATION',  # grounded cancel — never let GGUF invent "cancelled"
+    'BACKGROUND_JOBS',
+    'CHECK_JOB',
+    'CANCEL_PENDING_REMEDIATION',
     'CHECK_TARGET_STATUS',
     'CLOSE_APP',
-    'CONFIRM_PENDING_REMEDIATION',  # apt/mpv install confirm — executor must run, not narrate
-    'CANCEL_TASK',  # deterministic executor result: the receipt or list is the answer
-    'COMPUTER_USE',  # deterministic executor result: the receipt or list is the answer
-    'LIST_TASKS',  # deterministic executor result: the receipt or list is the answer
-    'RESCHEDULE_TASK',  # deterministic executor result: the receipt or list is the answer
-    'MEMORY_FORGET',  # the list of what would be deleted, and the deletion receipt, are the executor's word
-    'MEMORY_STORE',  # the executor's verified receipt (row, index) is the confirmation; a model paraphrase could deny it
-    'CREATE_FILE',  # fs mutation: executor writes + reads back, result is authoritative — never let the heuristic agent profile drop `system` and punt "run touch yourself"
+    'CONFIRM_PENDING_REMEDIATION',
+    'CANCEL_TASK',
+    'COMPUTER_USE',
+    'LIST_TASKS',
+    'RESCHEDULE_TASK',
+    'MEMORY_FORGET',
+    'MEMORY_STORE',
+    'CREATE_FILE',
     'DATE',
     'EXPLAIN_LAST_FAILURE',
     'KEYBOARD',
     'LIST_EVENTS',
     'MEDIA_CONTROL',
-    'MINIMISE_APP',  # window control: deterministic executor result is authoritative — never let GGUF fabricate "Done."
+    'MINIMISE_APP',
     'MINIMISE_WINDOW',
     'MINIMIZE_APP',
     'MINIMIZE_WINDOW',
@@ -42,7 +42,7 @@ _PHASE45_DIRECT_FAST_ACTIONS = {
     'MUTE',
     'NEXT_MEDIA',
     'NOOP',
-    'NOW_PLAYING',  # live playerctl read — must never be GGUF-synthesised
+    'NOW_PLAYING',
     'OPEN_APP',
     'OPEN_BROWSER',
     'OPEN_FILE_SYSTEM',
@@ -53,18 +53,17 @@ _PHASE45_DIRECT_FAST_ACTIONS = {
     'PREVIOUS_MEDIA',
     'REPEAT_MEDIA',
     'SCREEN_LOCATE',
-    'SCREEN_READ_ANALYZE',  # vision/OCR result is authoritative — never re-narrate the screen
-    'SHELL_EXEC',  # executor result is authoritative — never let model contradict it
+    'SCREEN_READ_ANALYZE',
+    'SHELL_EXEC',
     'SHUFFLE_MEDIA',
     'SPEAK',
     'STOP_MEDIA',
     'TIME',
-    'TIMESTAMP_DIAG',  # wall clock + stored conversation turn timestamps
+    'TIMESTAMP_DIAG',
     'UNMUTE',
     'VOLUME'
 }
 
-# Every desktop, input-device or media-player control counts, by the catalogue's own grouping, whether or not it is listed above.
 _CONTROL_CATEGORIES = ("App & window control", "Input control", "Media")
 
 
@@ -79,20 +78,15 @@ def _catalogue_controls() -> set:
 
 _PHASE45_DIRECT_FAST_ACTIONS = frozenset(_PHASE45_DIRECT_FAST_ACTIONS | _catalogue_controls())
 
-# NOOP = fragment rejected or truly empty input; return silence, store nothing
 _PHASE45_SILENT_FAST_ACTIONS = frozenset({'NOOP'})
 
 
-# Declared by each action (direct=True: eli/tools/registry/capabilities_doc.py, or where its effector
-# registers it): read from the action registry, not a list kept here.
 _DIRECT_FINAL_ACTIONS = _Declared("direct")
 
 
-# Actions whose handler returns the finished answer, shown as it is in Quick (shown="quick") or in every mode (shown="always"); declared by each action.
 _DIRECT_RESULT_ACTIONS = _Declared("shown", "quick", "always")
 
 
-# Shown as they are in every mode: confirmations with nothing to add, grounded reports a model re-narrated wrongly, raw content.
 _ALWAYS_AS_IS = _Declared("shown", "always")
 
 
@@ -113,9 +107,7 @@ def _shown_as_is(action, reasoning_mode=None, result=None) -> bool:
         return not reasoning_mode or str(reasoning_mode).lower() == "quick"
 
 
-# Live-state reads (socket, player, device) score 0.00 grounding, but executing them is the fact-check; matched by naming convention.
 _LIVE_STATE_ACTION_SUFFIXES = ("_STATUS", "_STATS", "_USAGE")
-# Only names the suffix rule cannot catch belong here.
 _LIVE_STATE_ACTIONS = frozenset({
     "NOW_PLAYING",
 })

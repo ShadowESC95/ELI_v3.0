@@ -16,7 +16,6 @@ log = get_logger(__name__)
 
 
 def scheduler_state_path() -> Path:
-    # artifacts_dir(), which is also right for a bare pip install.
     return _artifacts_dir() / "runtime" / "autonomy_scheduler.json"
 
 
@@ -181,7 +180,6 @@ def scheduler_tick(now: float | None = None) -> Dict[str, Any]:
         return out
 
     attention_added = 0
-    # The goals ELI may work on by itself go on in the owner's pauses (a restart left them where they were).
     from eli.planning.work_loop import keep_working
     keep_working()
 
@@ -219,7 +217,6 @@ def scheduler_tick(now: float | None = None) -> Dict[str, Any]:
                                  metadata={"counts": counts}, about=kind)
         attention_added += not filed["suppressed"]
 
-    # Autonomous self-maintenance triggering (self_upgrade/lora), goal_driven mode only.
     if mode == "goal_driven":
         attention_added += _maybe_check_self_upgrade(state)
         attention_added += _maybe_check_lora_retrain(state)

@@ -60,17 +60,14 @@ def _engine(monkeypatch, streamed, again="", retried=""):
 
 @pytest.mark.parametrize("asked", ["hey pal, what's up", "tell me about tides"])
 @pytest.mark.parametrize("streamed,retried,shown", [
-    # the logged turns
     (["Okay, let's break down ", "what the user is asking for. ", "They're providing"], "Hey! Not much, you?",
      "Hey! Not much, you?"),
     (["-"], "", rc.held_back(rc.EMPTY)),
     (["Hello,"], "Hello! What's up?", "Hello! What's up?"),
-    # asking again is no better: the first reply if it was only cut short, else the plain words
     (["Hello,"], "The user wants a greeting.", "Hello,"),
     (["Okay, let's break down what the user is asking for. "], "The user wants a greeting.",
      rc.held_back(rc.REASONING)),
     (["Okay, let's break down what the user is asking for. "], "", rc.held_back(rc.REASONING)),
-    # a reply streams as before, and one shorter than a sentence is shown whole
     (["Hey! ", "Not much. ", "What are you ", "working on?"], "", "Hey! Not much. What are you working on?"),
     (["Hi"], "", "Hi"),
 ])
@@ -105,7 +102,6 @@ def test_a_bad_start_stops_the_model_instead_of_reading_it_to_the_end(monkeypatc
     ("</thought>\n</dusc\n</deduction>\n" + "</deduction>\n" * 20, False),
     ("SUMMARY: The user and ELI talked about the rent being due on Friday.", True),
     ("Just some words with no section at all, long enough to pass a length check.", False),
-    # a section set out as a heading or in bold is one: "# SUMMARY" was dropped as having none of the note's sections
     ("# SUMMARY\nThe user and ELI talked about the rent being due on Friday.\n\n## Open threads\n- the lease", True),
     ("**Summary:** The user and ELI talked about the rent being due on Friday.", True),
 ])
@@ -147,7 +143,6 @@ def test_a_reply_that_reads_the_prompt_back_is_never_served_as_one():
     served = "".join(sc.gate_stream([reply], instructions=prompt))
     assert "[" not in served and "freely" not in served
     assert served.strip() == held_back(EMPTY)
-    # a reply of its own is untouched, and markup before it is not shown as a reply's start
     ok = "".join(sc.gate_stream(["<br>\nYes, I'm here and running fine.\n"], instructions=prompt))
     assert ok.strip() == "Yes, I'm here and running fine."
 
@@ -170,7 +165,6 @@ def test_a_reply_stitched_from_its_prompt_or_telling_of_the_conversation_is_not_
     for reply in (stitched, narrated, third, record):
         check = sc._Check("", prompt)
         assert check.why(reply), reply
-    # a reply in its own voice is untouched, and so is one the message asks for in those terms
     for reply, asked in (("Head's fine. The model is loaded and answering.", "how's the head?"),
                          ("The user guide is in the docs folder.", "where is the user guide?"),
                          ("At 20:19 you asked about the garden plan.", "what did I ask earlier?")):

@@ -452,9 +452,6 @@ class UnifiedInstallWizard(QDialog):
         log_dir = self._root / "artifacts" / "startup" / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         log_path = log_dir / "eli_setup_launch.log"
-        # Detach from the installing terminal — shared stdin/stdout caused the
-        # shell to hang after GUI close and made setup look like it launched ELI
-        # multiple times when output was tee'd through the installer.
         with open(log_path, "a", encoding="utf-8") as log_fh:
             subprocess.Popen(
                 [str(py), "-m", mod],

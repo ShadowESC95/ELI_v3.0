@@ -49,7 +49,7 @@ def live_index(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_DOCUMENT_INDEX_DB", str(tmp_path / "live.sqlite3"))
     ix = di.get_document_index()
     ix._embed_fn = _fake_embed
-    ix._refreshed = True  # no walk over the checkout's own notes
+    ix._refreshed = True
     yield ix
     ix.wait(10)
     di._indexes.pop(str(tmp_path / "live.sqlite3"), None)
@@ -57,7 +57,7 @@ def live_index(tmp_path, monkeypatch):
 
 def test_a_fact_far_past_the_readers_preview_is_found(index, pack):
     from eli.plugins.document_reader.plugin import DocumentReaderPlugin
-    assert FACT not in DocumentReaderPlugin().read({"path": str(pack)})["content"]  # the reply never saw it
+    assert FACT not in DocumentReaderPlugin().read({"path": str(pack)})["content"]
     added = index.add(pack, source="READ_FILE")
     assert added["ok"] and added["passages"] > 20
     hits = index.search("what is the third soil type in the garden guide?", 3)
@@ -77,10 +77,10 @@ def test_every_page_of_a_pdf_is_stored_with_its_page_number(index, tmp_path, mon
     pdf = tmp_path / "manual.pdf"
     pdf.write_bytes(b"%PDF-1.4 stand-in")
     from eli.plugins.document_reader.plugin import DocumentReaderPlugin, document_sections
-    assert "coolant" not in DocumentReaderPlugin().read({"path": str(pdf)})["content"]  # page 40 is past the preview
+    assert "coolant" not in DocumentReaderPlugin().read({"path": str(pdf)})["content"]
     assert len(document_sections(pdf)) == 60
     whole = list(pages)
-    pages[1:] = []                  # one page is page 1, not unlabelled (its row showed no pages)
+    pages[1:] = []
     assert document_sections(pdf) == [("p. 1", pages[0])]
     pages[:] = whole
     index.add(pdf)
@@ -93,7 +93,7 @@ def test_passages_overlap_and_start_on_a_word():
     parts = di.passages([("", "alpha beta gamma delta epsilon. " * 200)])
     assert len(parts) > 5
     assert all(text.split()[0] in {"alpha", "beta", "gamma", "delta", "epsilon."} for _, text in parts)
-    assert parts[0][1][-40:] in parts[0][1] and parts[1][1][:20] in parts[0][1]  # the second starts inside the first
+    assert parts[0][1][-40:] in parts[0][1] and parts[1][1][:20] in parts[0][1]
 
 
 def test_an_unchanged_document_is_not_stored_twice_and_a_changed_one_is_replaced(index, pack):
@@ -240,7 +240,7 @@ def test_a_file_handed_over_with_the_message_is_read_on_that_turn(index, pack, t
     hits = agent.document_rag_search(message, 3)
     assert index.wait(20)
     assert hits and {h["meta"]["title"] for h in hits} == {"garden_guide.md"}
-    assert hits[0]["meta"]["part"] == 1  # too general a question to match a passage: how the document opens
+    assert hits[0]["meta"]["part"] == 1
 
 
 def test_document_passages_outrank_ordinary_evidence_when_the_prompt_is_trimmed():
@@ -273,7 +273,7 @@ def test_the_first_reach_for_the_index_picks_up_elis_own_folders(index, tmp_path
     (notes / "amplituhedron.md").write_text("The amplituhedron is a geometric object whose volume gives scattering amplitudes.")
     (notes / "settings.json").write_text("{}")
     index.refresh_once([notes])
-    index.refresh_once([notes])  # once is once
+    index.refresh_once([notes])
     for _ in range(100):
         if index.stats()["documents"]:
             break
@@ -308,8 +308,8 @@ def test_when_the_block_is_too_small_the_best_passages_are_the_ones_kept():
             hit(30, "Penalties apply.")]
     block = di.format_passages(hits, max_chars=900)
     assert "part 26 of 35" in block and "within 2 days" in block
-    assert "part 1 of 35" not in block           # no room for it once the best is in
-    assert block.splitlines()[1].startswith("[policy.md | part 26 of 35]")  # best first: the tail is what gets trimmed
+    assert "part 1 of 35" not in block
+    assert block.splitlines()[1].startswith("[policy.md | part 26 of 35]")
 
 
 def test_passages_that_open_alike_are_not_taken_for_copies_of_each_other():
@@ -336,18 +336,12 @@ def test_one_word_of_a_file_name_in_passing_does_not_pull_the_document_in(index,
                  "give me a summary of this week", "what a week, the survey says rain"):
         assert not index.mentions(said), said
     assert index.mentions("what does the GARDEN guide say about chalky clay")
-    assert index.mentions("the lee park garden work")           # two of the title's own words
+    assert index.mentions("the lee park garden work")
     _, planner, _, _ = _orchestrator(index)
     plan = planner.plan_retrieval("I was sure the GARDEN meeting was at 10am, turns out it is at 7.30pm haha",
                                   {"action": "CHAT"}, "", None, reasoning_mode="quick")
     assert not plan["need_rag"]
 
-
-# ── a file or folder named by its path ───────────────────────────────────────
-#
-# Live: given two folders to study, ELI answered "that is a string literal to me", asked the
-# user to run `ls -lR` and paste the output, and on the next turn wrote "Scanning ... (Waiting
-# for system execution output...)" with nothing running.
 
 @pytest.fixture()
 def study(tmp_path):

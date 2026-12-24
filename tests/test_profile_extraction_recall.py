@@ -8,7 +8,6 @@ from eli.runtime.personal_memory_clean_response import _extract_fact
 from eli.runtime.profile_extractor import extract_patterns_from_text as _extract
 
 
-# ── Recall: facts that used to be dropped by the narrow _FACT_PATTERNS ────────
 @pytest.mark.parametrize("fact", [
     "User focuses on ELI cognition pipeline/orchestrator correctness.",
     "User is actively debugging ELI's SQLite-backed memory and recall system.",
@@ -30,7 +29,6 @@ def test_clean_response_still_rejects_noise(noise):
     assert _extract_fact(noise) is None
 
 
-# ── Extraction: high-precision biographical capture from first-person text ────
 def _kinds(text):
     return {k for k, _ in _extract(text)}
 
@@ -58,7 +56,6 @@ def test_extraction_ignores_casual_chat(casual):
     assert not ({"identity.role", "interest.explicit", "research.field"} & _kinds(casual))
 
 
-# ── Dynamic facts: recency refresh on reaffirmation + staleness aging ─────────
 def test_reaffirmation_refreshes_recency(tmp_path):
     import sqlite3, time
     import eli.runtime.profile_extractor as PE
@@ -68,7 +65,6 @@ def test_reaffirmation_refreshes_recency(tmp_path):
     now = time.time()
     PE._insert_user_pattern(cur, "project.x", "User focuses on project X.", ts_value=now - 40 * 86400)
     con.commit()
-    # Re-mention today → ts refreshed to ~now (not a no-op).
     PE._insert_user_pattern(cur, "project.x", "User focuses on project X.", ts_value=now)
     con.commit()
     ts = cur.execute("SELECT ts FROM user_patterns WHERE pattern_type='project.x'").fetchone()[0]
@@ -93,7 +89,7 @@ def test_stale_volatile_dropped_stable_kept(tmp_path, monkeypatch):
     monkeypatch.setattr(PM, "db_paths", lambda: (db, tmp_path / "a.sqlite3"))
     facts, _ = PM._collect_facts()
     blob = " | ".join(facts)
-    assert "image generator" not in blob          # stale volatile project dropped
-    assert "debugging the memory" in blob          # current project kept
-    assert "dislikes vague" in blob                # stable preference kept regardless of age
-    assert "field-theory" in blob                  # stable research framework kept
+    assert "image generator" not in blob
+    assert "debugging the memory" in blob
+    assert "dislikes vague" in blob
+    assert "field-theory" in blob

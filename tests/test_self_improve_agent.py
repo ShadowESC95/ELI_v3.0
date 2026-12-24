@@ -235,7 +235,6 @@ def test_repair_opt_in_still_reaches_the_coding_agent():
     """repair=True still reaches the coding agent."""
     import uuid
     eng = SI.get_self_improvement()
-    # a failure with no open diagnosis
     fails = [{"id": uuid.uuid4().int % 10**9, "error": f"boom-{uuid.uuid4().hex[:8]}", "user_input": "do x"}]
     with patch.object(eng, "analyze_failures", return_value=fails):
         with patch.object(eng, "propose_via_agent",
@@ -249,7 +248,6 @@ def test_self_improve_detects_propose_intent_from_text():
     from eli.execution.executor_enhanced import execute
     eng = SI.get_self_improvement()
     with patch.object(eng, "analyze_failures", return_value=[]):
-        # default mode=analyze, but the raw text asks to propose fixes → routes to propose
         r = execute("SELF_IMPROVE",
                     {"_raw_user_text": "improve your code: propose verified fixes for the failing tests"})
     assert r["ok"] and r.get("evidence_source") == "coding_agent"
@@ -424,7 +422,7 @@ def test_the_self_improve_panel_lists_the_waiting_candidates_and_approves_throug
     monkeypatch.setattr(SI, "get_self_improvement", lambda: SimpleNamespace(waiting_candidates=lambda: list(waiting)))
     monkeypatch.setattr(EX, "execute", lambda action, args=None: decided.append((action, args)) or {"content": "done"})
 
-    class _Now(threading.Thread):                       # the panel's workers, run at once here
+    class _Now(threading.Thread):
         def start(self):
             self.run()
     monkeypatch.setattr(threading, "Thread", _Now)
@@ -434,7 +432,7 @@ def test_the_self_improve_panel_lists_the_waiting_candidates_and_approves_throug
             self.self_improve_candidates_signal = SimpleNamespace(emit=self._update_candidates)
             self.self_improve_improvements_signal = SimpleNamespace(emit=said.append)
     panel = _Panel()
-    widget = panel._build_self_improve_panel()          # kept, or Qt deletes the list with it
+    widget = panel._build_self_improve_panel()
     assert panel.candidates_list.count() == 1 and "#7 eli/a.py" in panel.candidates_list.item(0).text()
     panel.candidates_list.setCurrentRow(0)
     assert "+x = 2" in panel.candidate_display.toPlainText()

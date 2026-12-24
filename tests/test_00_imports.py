@@ -13,7 +13,6 @@ import pytest
 
 # ── Complete module list derived from `tree` output ───────────────────────────
 ALL_MODULES = [
-    # ── cognition ──────────────────────────────────────────────────────────────
     "eli.cognition",
     "eli.cognition.agent_bus",
     "eli.cognition.context_synthesiser",
@@ -31,27 +30,20 @@ ALL_MODULES = [
     "eli.cognition.persona_values",
     "eli.cognition.reranker",
     "eli.cognition.user_info_builder",
-    # eli.cognition.working_memory — deleted module, removed from list
-    # ── cli ───────────────────────────────────────────────────────────────────
-    "eli.cli.headless",          # the runtime with no window (eli/__main__.py --headless)
-    # ── core ──────────────────────────────────────────────────────────────────
+    "eli.cli.headless",
     "eli.core",
-    # eli.core.architecture_contracts — deleted module (no consumer), removed 2026-09-29
     "eli.core.config",
     "eli.core.hardware_profile",
     "eli.core.legacy_paths",
     "eli.core.paths",
     "eli.core.portable_paths",
     "eli.core.runtime_settings",
-    # ── execution ─────────────────────────────────────────────────────────────
     "eli.execution",
     "eli.execution.execution_planner",
     "eli.execution.executor_enhanced",
     "eli.execution.operator_actions",
     "eli.execution.operator_policy",
-    # eli.execution.route_authority — deleted module (route-cycle locking, no caller), removed 2026-09-29
     "eli.execution.router_enhanced",
-    # ── gui ───────────────────────────────────────────────────────────────────
     "eli.gui",
     "eli.gui.app",
     "eli.gui.qt_compat",
@@ -60,31 +52,23 @@ ALL_MODULES = [
     "eli.gui.docks.proactive_dock",
     "eli.gui.widgets",
     "eli.gui.widgets.ollama_model_selector",
-    # ── integrations ──────────────────────────────────────────────────────────
     "eli.integrations",
     "eli.integrations.mpris",
     "eli.integrations.mpris.playerctl_backend",
     "eli.integrations.ollama",
     "eli.integrations.ollama.client",
-    # ── kernel ────────────────────────────────────────────────────────────────
     "eli.kernel",
     "eli.kernel.engine",
     "eli.kernel.pipeline",
     "eli.kernel.scheduler",
     "eli.kernel.self_upgrade",
     "eli.kernel.state",
-    # eli.kernel.verify_dual_models — module does not exist (stale entry), removed 2026-06-01
     "eli.kernel.world_model",
-    # ── memory ────────────────────────────────────────────────────────────────
     "eli.memory",
-    # eli.memory.db_paths — module does not exist (stale entry), removed 2026-06-01
-    # eli.memory.habits_memory_db — deleted module, superseded by memory.py + planning/habits.py (fc5b8b6b's sibling removal), removed 2026-09-29
     "eli.memory.knowledge_graph",
     "eli.memory.memory",
     "eli.memory.system_index",
     "eli.memory.vector_store",
-    # eli.memory.working_memory — deleted module, removed from list
-    # ── perception ────────────────────────────────────────────────────────────
     "eli.perception",
     "eli.perception.analyze_csv",
     "eli.perception.analyze_image",
@@ -94,12 +78,10 @@ ALL_MODULES = [
     "eli.perception.os_controller",
     "eli.perception.tts_router",
     "eli.perception.voice_worker_streaming",
-    # ── planning ──────────────────────────────────────────────────────────────
     "eli.planning",
     "eli.planning.attention_queue",
     "eli.planning.autonomy_controller",
     "eli.planning.autonomy_scheduler",
-    # eli.planning.db_paths — module does not exist (stale entry), removed 2026-06-01
     "eli.planning.goal_models",
     "eli.planning.goal_store",
     "eli.planning.goal_tick",
@@ -113,7 +95,6 @@ ALL_MODULES = [
     "eli.planning.proposal_memory_bridge",
     "eli.planning.proposal_models",
     "eli.planning.proposal_queue",
-    # ── plugins ───────────────────────────────────────────────────────────────
     "eli.plugins",
     "eli.plugins.base",
     "eli.plugins.base.base",
@@ -138,16 +119,13 @@ ALL_MODULES = [
     "eli.plugins.web.plugin",
     "eli.plugins.web_automation",
     "eli.plugins.web_automation.plugin",
-    # ── runtime ───────────────────────────────────────────────────────────────
     "eli.runtime",
     "eli.runtime.approval_engine",
     "eli.runtime.authority_gate",
-    # eli.runtime.auth — deleted module (was already a 4-line tombstone comment), removed 2026-09-29
     "eli.runtime.awareness_boot",
     "eli.runtime.capability_sync",
     "eli.runtime.code_monitor",
     "eli.runtime.control_contracts",
-    # eli.runtime.eli_agent — module does not exist (stale entry), removed 2026-06-01
     "eli.runtime.evidence_arbitration",
     "eli.runtime.final_response_provider",
     "eli.runtime.grounded_remediation",
@@ -162,26 +140,19 @@ ALL_MODULES = [
     "eli.runtime.profile_extractor",
     "eli.runtime.reflection",
     "eli.runtime.response_contracts",
-    # eli.runtime.route_authority — deleted module (shim over the deleted execution module), removed 2026-09-29
     "eli.runtime.security",
     "eli.runtime.self_improvement",
     "eli.runtime.self_model_refresh",
-    # ── tools ─────────────────────────────────────────────────────────────────
     "eli.tools",
     "eli.tools.image_engine",
-    # eli.tools.media — deleted module (empty package, no content), removed 2026-09-29
     "eli.tools.news",
     "eli.tools.news.news_fetcher",
     "eli.tools.registry",
-    # eli.tools.registry.capabilities — deleted module, superseded by capability_registry, removed 2026-09-29
     "eli.tools.registry.capability_registry",
     "eli.tools.registry.capability_updater",
-    # ── utils ─────────────────────────────────────────────────────────────────
     "eli.utils",
     "eli.utils.platform_compat",
-    # ── top-level ─────────────────────────────────────────────────────────────
     "eli",
-    # load-bearing modules the runtime and claims suites used to import in lists of their own
     "eli.cognition.reasoning_modes",
     "eli.runtime.evidence_planner",
     "eli.runtime.report_pipeline",

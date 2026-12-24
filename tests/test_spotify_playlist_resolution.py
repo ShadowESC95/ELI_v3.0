@@ -1,6 +1,5 @@
 """How play_specific reaches Spotify: its own search first, then typing, then the results page. Nothing is
 looked up on open.spotify.com (a web call, and its page carries no results)."""
-# The media layer lives in effectors/media.py (the executor re-exports it), so patch it there.
 from eli.execution.effectors import media as ex
 
 
@@ -26,7 +25,6 @@ def test_play_specific_types_into_spotify_when_the_top_result_is_not_it(monkeypa
                         lambda q, timeout=10.0, launch=True, accept=None: False)
     monkeypatch.setattr("eli.integrations.media.cross_platform.spotify_search_type_and_play",
                         lambda q, launch=True: True)
-    # what the player then reports: the song asked for, by its title and artist
     monkeypatch.setattr("eli.integrations.media.cross_platform.spotify_live_track", lambda player="spotify": {
         "status": "playing", "artist": "Veridian", "title": "Silver Lanterns", "album": ""})
 

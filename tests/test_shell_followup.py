@@ -47,8 +47,6 @@ def _agreed(text):
     return agreement(route(text)) or {}
 
 
-# ── what a command is ─────────────────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("line,kind", [
     ("git status", READS), ("git log --oneline | grep -i fix", READS), ("df -h", READS),
     ("ruff check eli", UNDOABLE), ("mkdir notes", UNDOABLE), ("git add notes.txt", UNDOABLE), ("git commit -m one", UNDOABLE),
@@ -103,8 +101,6 @@ def test_the_lines_of_a_here_document_are_text_not_commands(monkeypatch):
     assert read_line("cat <<A\nno closing word > anywhere") == ([["cat"]], [])
 
 
-# ── reading them out of a reply ───────────────────────────────────────────────────────────────────
-
 def test_an_offered_command_keeps_the_message_it_was_offered_for(turn):
     """What it is read against once it runs (read_back); after a restart the reply is all there is."""
     turn("what is filling my disk?")
@@ -137,8 +133,6 @@ def test_a_command_named_in_a_sentence_waits_and_is_never_run_by_itself(turn):
     assert _commands("That would be `git branch --show-current`.") == ["git branch --show-current"]
     assert sf.after_reply("That would be `git branch --show-current`.", "what is the branch?") == ""
 
-
-# ── after a reply ─────────────────────────────────────────────────────────────────────────────────
 
 REPLY = "```bash\ngit status --short\ngit add notes.txt\nrm notes.txt\n```"
 
@@ -178,8 +172,6 @@ def test_what_is_not_plainly_a_read_here_is_not_run_by_itself(turn, monkeypatch,
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda *a, **k: pytest.fail("ran"))
     sf.after_reply(f"```bash\n{block}\n```", "check it")
 
-
-# ── the owner's word ──────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("said", ["run the commands yourself", "run the damn commands yourself!", "run that command",
                                   "Eli, run the command please", "run them", "go ahead and run them"])
@@ -238,8 +230,6 @@ def test_only_the_owner_or_an_administrator_can_say_yes(turn, monkeypatch):
     assert not sf.may_approve()
 
 
-# ── a command the owner typed ─────────────────────────────────────────────────────────────────────
-
 def test_one_they_typed_runs_at_once_when_it_can_be_put_back_and_is_put_to_them_when_not(turn):
     from eli.execution.executor_enhanced import execute
     project = turn("run rm notes.txt")
@@ -272,8 +262,6 @@ def test_output_is_shown_as_it_was_printed_and_a_long_one_by_its_ends(monkeypatc
     long = shell.shown_output("cat log", 0, "\n".join(f"line {i}" for i in range(20_000)))
     assert "line 0\n" in long and "line 19999" in long and "characters left out" in long and len(long) < 10_000
 
-
-# ── the chat window's bar ─────────────────────────────────────────────────────────────────────────
 
 def test_the_bar_lists_what_waits_and_runs_only_what_it_shows(monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
@@ -309,8 +297,6 @@ def test_the_bar_lists_what_waits_and_runs_only_what_it_shows(monkeypatch):
         sf.on_the_desktop(pp.clear_pending_proposal)
         bar.deleteLater()
 
-
-# ── routed beside them ────────────────────────────────────────────────────────────────────────────
 
 def test_dig_into_timestamps_routes_to_diag():
     assert (route("yes please dig into the timestamps") or {}).get("action") == "TIMESTAMP_DIAG"

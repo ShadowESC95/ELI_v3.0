@@ -47,15 +47,13 @@ def _packages_dir(root: Path) -> Path:
     return root / ".venv" / "lib" / ("python%d.%d" % HERE)
 
 
-# ── which Python a new install uses ──────────────────────────────────────────
-
 @pytest.mark.parametrize("on_offer,gaps,chosen", [
-    ([(3, 12), (3, 14)], None, (3, 14)),                                 # nothing measured: the newest
-    ([(3, 15)], None, (3, 15)),                                          # a version this file has never heard of
-    ([(3, 12), (3, 14)], {(3, 12): [], (3, 14): ["numpy"]}, (3, 12)),    # fewer packages to build wins
-    ([(3, 12), (3, 13), (3, 14)], {(3, 12): [], (3, 13): [], (3, 14): []}, (3, 14)),   # a tie: the newest
-    ([(3, 14)], {(3, 14): ["numpy", "scipy"]}, (3, 14)),                 # the only one there is: use it
-    ([(3, 9), (2, 7)], None, None),                                      # too old to run ELI
+    ([(3, 12), (3, 14)], None, (3, 14)),
+    ([(3, 15)], None, (3, 15)),
+    ([(3, 12), (3, 14)], {(3, 12): [], (3, 14): ["numpy"]}, (3, 12)),
+    ([(3, 12), (3, 13), (3, 14)], {(3, 12): [], (3, 13): [], (3, 14): []}, (3, 14)),
+    ([(3, 14)], {(3, 14): ["numpy", "scipy"]}, (3, 14)),
+    ([(3, 9), (2, 7)], None, None),
     ([], None, None),
 ])
 def test_a_new_install_takes_the_python_most_packages_come_ready_made_for_and_never_refuses_a_new_one(
@@ -67,8 +65,8 @@ def test_a_new_install_takes_the_python_most_packages_come_ready_made_for_and_ne
 @pytest.mark.parametrize("on_offer,gaps,chosen", [
     ([(3, 12), (3, 14)], None, (3, 12)),
     ([(3, 11), (3, 12), (3, 13), (3, 14)], {(3, 11): ["x"], (3, 12): ["x"], (3, 13): ["x"], (3, 14): ["x"]}, (3, 12)),
-    ([(3, 12), (3, 14)], {(3, 12): ["numpy"], (3, 14): []}, (3, 12)),    # fewer to build, but ELI does not run on it
-    ([(3, 13), (3, 14)], None, None),                                    # only newer ones: none (the installer gets one)
+    ([(3, 12), (3, 14)], {(3, 12): ["numpy"], (3, 14): []}, (3, 12)),
+    ([(3, 13), (3, 14)], None, None),
 ])
 def test_a_new_install_never_takes_a_python_newer_than_eli_runs_on(on_offer, gaps, chosen):
     """pyproject.toml says below 3.13 (misaki is published for nothing newer): the installer took
@@ -112,7 +110,7 @@ def test_an_unfinished_python_is_taken_only_when_there_is_no_finished_one():
     preview = {(3, 15)}
     assert eli_env.prefer([(3, 14), (3, 15)], None, preview, ceiling=None) == (3, 14)
     assert eli_env.prefer([(3, 14), (3, 15)], {(3, 14): ["numpy"], (3, 15): []}, preview, ceiling=None) == (3, 14)
-    assert eli_env.prefer([(3, 15)], None, preview, ceiling=None) == (3, 15)             # the only one there is
+    assert eli_env.prefer([(3, 15)], None, preview, ceiling=None) == (3, 15)
     assert eli_env._is_final(sys.executable) == (sys.version_info.releaselevel == "final")
     assert eli_env._is_final("/no/such/python") is False
 
@@ -122,7 +120,7 @@ def test_the_floor_is_the_one_pyproject_declares():
 
 
 def test_the_python_picked_on_this_machine_exists_and_is_new_enough(monkeypatch):
-    monkeypatch.setattr(eli_env, "wheel_gaps", lambda versions, root=None: None)     # PyPI is not asked from a test
+    monkeypatch.setattr(eli_env, "wheel_gaps", lambda versions, root=None: None)
     python = eli_env.pick_python()
     assert python and os.path.isfile(python)
     assert eli_env.supported(eli_env._version_of(python))
@@ -157,12 +155,12 @@ HERE_TAG = next((tag for tag in ("manylinux_2_28_x86_64", "manylinux_2_28_aarch6
 @pytest.mark.parametrize("python_tag,abi,version,fits", [
     ("cp312", "cp312", (3, 12), True),
     ("cp312", "cp312", (3, 13), False),
-    ("cp39", "abi3", (3, 14), True),             # the stable ABI: built once, runs on every later Python
+    ("cp39", "abi3", (3, 14), True),
     ("cp313", "abi3", (3, 12), False),
     ("py3", "none", (3, 15), True),
     ("py2.py3", "none", (3, 12), True),
     ("py2", "none", (3, 12), False),
-    ("cp313", "cp313t", (3, 13), False),         # free-threaded builds need a free-threaded Python
+    ("cp313", "cp313t", (3, 13), False),
 ])
 def test_a_wheel_is_read_for_the_python_it_installs_on(python_tag, abi, version, fits):
     assert eli_env._python_fits(python_tag, abi, version) is fits
@@ -180,16 +178,16 @@ def test_which_python_the_locked_packages_come_ready_made_for_is_asked_of_pypi(t
         'backport==7.0 ; python_version >= "3.13"\n')
     asked = _fake_index(monkeypatch, tmp_path, {
         "/only312/": ["only312-1.0-cp312-cp312-%s.whl" % HERE_TAG],
-        "/backport/": ["backport-7.0-cp313-abi3-%s.whl" % HERE_TAG],      # not installed on 3.12 at all
+        "/backport/": ["backport-7.0-cp313-abi3-%s.whl" % HERE_TAG],
         "/stable/": ["stable-2.0-cp39-abi3-%s.whl" % HERE_TAG],
         "/pure/": ["pure-3.0-py3-none-any.whl"],
-        "/nowhere/": ["nowhere-4.0-cp312-cp312-%s.whl" % FOREIGN],     # built here on every Python alike
+        "/nowhere/": ["nowhere-4.0-cp312-cp312-%s.whl" % FOREIGN],
     })
     gaps = eli_env.wheel_gaps([(3, 12), (3, 14)], str(tmp_path))
     assert gaps == {(3, 12): [], (3, 14): ["only312"]}
-    assert not any("elsewhere" in url or "later" in url for url in asked)   # not installed on this machine
+    assert not any("elsewhere" in url or "later" in url for url in asked)
     asked.clear()
-    assert eli_env.wheel_gaps([(3, 12), (3, 14)], str(tmp_path)) == gaps and not asked   # kept, not asked again
+    assert eli_env.wheel_gaps([(3, 12), (3, 14)], str(tmp_path)) == gaps and not asked
 
 
 @pytest.mark.parametrize("pip_here", [True, False])
@@ -203,7 +201,7 @@ def test_which_python_the_locked_packages_come_ready_made_for_is_asked_of_pypi(t
 def test_a_locked_package_is_judged_for_the_python_it_would_install_on(monkeypatch, pip_here, marker, version, holds):
     """Judged by the running Python, audioop-lts (3.13 and later) counted against 3.12 and 3.11."""
     if not pip_here:
-        monkeypatch.setitem(sys.modules, "pip._vendor.packaging.markers", None)    # a Python without pip
+        monkeypatch.setitem(sys.modules, "pip._vendor.packaging.markers", None)
     assert eli_env._marker_holds(marker, version) is holds
 
 
@@ -222,25 +220,23 @@ def test_the_pytorch_build_is_chosen_from_what_pytorch_publishes_for_this_python
     here = "cp%d%d" % HERE
     page = "".join('<a href="/whl/%s/torch-2.9.0%%2B%s-%s-%s-%s.whl">x</a>\n' % (v, v, py, py, tag) for v, py, tag in [
         ("cu130", here, HERE_TAG), ("cu128", here, HERE_TAG), ("cu126", here, HERE_TAG),
-        ("cu124", "cp39", HERE_TAG),                   # no build for this Python
-        ("cu118", here, FOREIGN),                      # not for this machine
+        ("cu124", "cp39", HERE_TAG),
+        ("cu118", here, FOREIGN),
         ("rocm6.4", here, HERE_TAG), ("rocm7.1", here, HERE_TAG), ("cpu", here, HERE_TAG)])
     _fake_index(monkeypatch, tmp_path, {"/whl/torch/": page})
     index = "https://download.pytorch.org/whl/%s"
     monkeypatch.setattr(eli_env, "_driver_cuda", lambda: (12, 8))
-    assert eli_env.torch_indexes("cuda") == [index % "cu128", index % "cu126"]     # cu130 needs a newer driver
+    assert eli_env.torch_indexes("cuda") == [index % "cu128", index % "cu126"]
     assert eli_env.torch_indexes("rocm") == [index % "rocm7.1", index % "rocm6.4"]
     assert eli_env.torch_indexes("cpu") == [index % "cpu"]
     monkeypatch.setattr(eli_env, "_driver_cuda", lambda: None)
-    assert eli_env.torch_indexes("cuda") == []          # a driver that cannot say what it runs gets no CUDA build
+    assert eli_env.torch_indexes("cuda") == []
     assert eli_env.main(["eli_env.py", "torch-index", "cuda"]) == 7
 
 
 def test_the_driver_is_read_by_the_frozen_apps_own_reader():
     assert "_driver_cuda_version()" in HELPER.read_text(encoding="utf-8")
 
-
-# ── whether an environment still works ───────────────────────────────────────
 
 def test_a_fresh_environment_is_fine(install):
     got = eli_env.status(str(install))
@@ -260,7 +256,7 @@ def test_an_environment_built_for_another_python_is_recognised_and_explained(ins
     got = eli_env.status(str(install))
     assert got["ok"] is False and got["why"] == "version_changed" and got["built_for"] == (3, 99)
     assert "changed from 3.99 to %d.%d" % HERE in got["say"]
-    monkeypatch.setattr(eli_env, "find_python", lambda minor: None)        # no 3.99 anywhere
+    monkeypatch.setattr(eli_env, "find_python", lambda minor: None)
     mended = eli_env.repair(str(install))
     assert mended["ok"] is False and mended["repaired"] is False
     assert "install.sh" in mended["fix"] and "not touched" in mended["fix"]
@@ -272,7 +268,7 @@ def test_an_environment_whose_python_has_gone_is_pointed_at_one_of_the_same_vers
     for link in bin_dir.iterdir():
         if link.name.startswith("python"):
             link.unlink()
-            link.symlink_to(install / "gone" / "python")                   # where the interpreter used to be
+            link.symlink_to(install / "gone" / "python")
     broken = eli_env.status(str(install))
     assert broken["ok"] is False and broken["why"] == "dead_interpreter"
     monkeypatch.setattr(eli_env, "find_python", lambda minor: BASE_PYTHON if minor == HERE else None)
@@ -299,15 +295,13 @@ def test_a_python_of_one_version_is_found_by_name(tmp_path, monkeypatch):
     assert eli_env.find_python((3, 99)) is None
 
 
-# ── the command the launchers and installers run ─────────────────────────────
-
 def test_the_command_reports_by_exit_status(install, tmp_path_factory):
     fine = subprocess.run([sys.executable, str(HELPER), "status", str(install)], capture_output=True, text=True)
     assert fine.returncode == 0 and "fine" in fine.stdout
     empty = tmp_path_factory.mktemp("no_install")
     missing = subprocess.run([sys.executable, str(HELPER), "status", str(empty)], capture_output=True, text=True)
     assert missing.returncode == 3
-    away = str(tmp_path_factory.mktemp("away"))      # only the running Python in reach: nothing to measure, no cache written
+    away = str(tmp_path_factory.mktemp("away"))
     alone = dict(os.environ, PATH=os.path.dirname(sys.executable), HOME=away, USERPROFILE=away,
                  LOCALAPPDATA=away, XDG_CACHE_HOME=away)
     picked = subprocess.run([sys.executable, str(HELPER), "pick"], capture_output=True, text=True, env=alone)
@@ -330,7 +324,7 @@ def test_the_helper_needs_nothing_but_the_standard_library():
 def test_a_launcher_starts_a_working_environment_and_explains_a_broken_one(install):
     check = 'source "%s/scripts/eli_isolate_env.sh"; eli_env_ready "$1"' % ROOT
     fine = subprocess.run(["bash", "-c", check, "_", str(install)], capture_output=True, text=True)
-    assert fine.returncode == 0 and fine.stdout.strip() == ""               # nothing to say when all is well
+    assert fine.returncode == 0 and fine.stdout.strip() == ""
     _packages_dir(install).rename(install / ".venv" / "lib" / "python3.99")
     broken = subprocess.run(["bash", "-c", check, "_", str(install)], capture_output=True, text=True,
                             env=dict(os.environ, ELI_ENV_HELPER=str(HELPER)))
@@ -384,16 +378,11 @@ def test_the_installers_choose_their_python_and_rebuild_an_environment_that_no_l
     assert "status" in ps
 
 
-# ── the voice engine is ELI's own, and it has to run ─────────────────────────
-
 def _fake_tool(path: Path, body: str) -> Path:
     path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
     path.chmod(0o755)
     return path
 
-
-# ── making the environment ───────────────────────────────────────────────────
-# Debian and Ubuntu ship Python without venv; the installer stopped at its first step.
 
 def test_an_environment_is_made_with_pip_in_it(tmp_path):
     got = eli_env.create(str(tmp_path))
@@ -405,7 +394,7 @@ def test_an_environment_is_made_with_pip_in_it(tmp_path):
 
 def test_without_venv_support_the_user_is_told_the_command_and_nothing_is_left_behind(tmp_path, monkeypatch):
     monkeypatch.setattr(eli_env, "_can_make_environments", lambda python: False)
-    monkeypatch.setattr(eli_env, "_as_root", lambda command, quiet=False: False)        # needs a password
+    monkeypatch.setattr(eli_env, "_as_root", lambda command, quiet=False: False)
     monkeypatch.setattr(eli_env.shutil, "which", lambda name: "/usr/bin/" + name if name == "apt-get" else None)
     got = eli_env.create(str(tmp_path))
     assert not got["ok"]
@@ -430,7 +419,7 @@ def test_a_system_with_no_package_lists_yet_refreshes_them_once(tmp_path, monkey
 
     def as_root(command, quiet=False):
         ran.append(command[1])
-        return ran != ["install"]            # the first install fails: nothing is known about the package
+        return ran != ["install"]
 
     monkeypatch.setattr(eli_env, "_can_make_environments", lambda python: ran[-2:] == ["update", "install"])
     monkeypatch.setattr(eli_env, "_as_root", as_root)
@@ -478,10 +467,6 @@ def test_the_installers_make_their_environment_through_the_helper(script):
     assert not [line for line in text.splitlines()
                 if "-m venv" in line and not line.lstrip().startswith("#")], f"{script} calls venv directly"
 
-
-# ── filling it, and saying what is in it ─────────────────────────────────────
-# pip installs a requirement file all or nothing: one package that would not compile and
-# none went in, while the installer's check passed by importing ELI from the source folder.
 
 def test_requirements_are_read_one_to_a_line_without_comments_or_pip_options(tmp_path):
     listing = tmp_path / "requirements.txt"
@@ -542,10 +527,6 @@ def test_the_version_in_the_environment_is_read_by_package_name(install):
         assert eli_env._installed_version(python, written) == "1.0", written
     assert eli_env._installed_version(python, "never-installed>=1") is None
 
-
-# ── the inference engine: ELI's own build, from the pinned source, or nothing ────────────────
-# The source installers installed "llama-cpp-python>=0.3.30" from PyPI: upstream's newest release,
-# whose bindings the pin corrects and for whose version no GPU pack exists.
 
 PIN = re.findall(r"^llama-cpp-python==(\S+)\s*$",
                  (ROOT / "packaging" / "llama_cpp_constraints.txt").read_text(encoding="utf-8"), re.M)[0]
@@ -608,7 +589,6 @@ def test_the_engine_at_the_pin_is_not_built_again_unless_asked(engine_root, tmp_
     calls, _work = _engine_runs(monkeypatch, tmp_path / "again", have=PIN)
     assert eli_env.install_llama(str(engine_root), ["--force-reinstall"])["ok"]
     assert [c for c, _ in calls if c[1:3] == ["-m", "pip"]], "a rebuild asked for is a rebuild"
-    # another version left in the environment is replaced, not taken as the engine
     (tmp_path / "older").mkdir()
     calls, _work = _engine_runs(monkeypatch, tmp_path / "older", have="0.3.38")
     assert eli_env.install_llama(str(engine_root))["ok"]
@@ -701,7 +681,7 @@ def test_the_lock_installs_what_the_declared_requirements_do_on_every_python(sys
             out.setdefault(eli_env._normal(req.name), []).append(req.marker)
         return out
     lock, wanted = table("requirements.lock.txt"), table(declared)
-    own_step = {"torch", "llama-cpp-python"}                  # the installers fetch these by their own steps
+    own_step = {"torch", "llama-cpp-python"}
     wrong = []
     for minor in range(eli_env.MINIMUM[1], HERE[1] + 4):
         env = {"sys_platform": system, "platform_system": {"linux": "Linux", "win32": "Windows"}[system],
@@ -740,7 +720,7 @@ def test_the_project_name_is_read_from_its_own_table(project):
 
 def test_a_folder_holding_the_source_is_not_an_installation(project):
     (project / "eli").mkdir()
-    (project / "eli" / "__init__.py").write_text("", encoding="utf-8")     # importable from here, installed nowhere
+    (project / "eli" / "__init__.py").write_text("", encoding="utf-8")
     got = eli_env.verify(str(project))
     assert not got["ok"] and "is not installed" in got["say"]
 
@@ -749,7 +729,7 @@ def test_a_package_eli_cannot_run_without_is_named_when_it_is_missing(project):
     _dist(project, "eli-test.0", ["surely-not-installed-anywhere>=1", 'only-for-a-feature>=1; extra == "full"'])
     got = eli_env.verify(str(project))
     assert not got["ok"]
-    assert got["missing"] == ["surely-not-installed-anywhere"]          # the optional one is not an error
+    assert got["missing"] == ["surely-not-installed-anywhere"]
 
 
 def test_an_environment_with_eli_and_what_it_needs_passes(project):
@@ -762,8 +742,8 @@ def test_packages_built_for_one_another_at_other_versions_are_named(project):
     """Every fresh install had this: the newest Qt was installed with its add-on packages, then
     the locked Qt replaced it and the add-ons stayed, built for a Qt no longer there."""
     _dist(project, "eli-test.0", [])
-    _dist(project, "toolkit", [])                                        # 1.0 is installed
-    _dist(project, "toolkit-addon", ["toolkit==2.0"])                    # left behind by a 2.0
+    _dist(project, "toolkit", [])
+    _dist(project, "toolkit-addon", ["toolkit==2.0"])
     _dist(project, "toolkit-other", ["toolkit (==1.0.0)", 'toolkit==9; sys_platform == "no-such-system"'])
     got = eli_env.verify(str(project))
     assert got["ok"], "ELI runs; this is said, not fatal"
@@ -781,15 +761,14 @@ def test_verify_reports_by_exit_status(project):
 
 def test_the_installer_installs_what_it_builds_with_first_and_ends_on_what_it_found():
     text = (ROOT / "install.sh").read_text(encoding="utf-8")
-    body = text[text.index("\nattempt_build_prereqs\n"):]                  # from the call on
+    body = text[text.index("\nattempt_build_prereqs\n"):]
     assert body.index("attempt_build_prereqs") < body.index('eli_env.py" create ')
     assert body.index('eli_env.py" create ') < body.index('_ELI_TARGET=".[full]"') < body.index('install -e "$_ELI_TARGET"')
-    assert 'install -e . --no-deps' in body                               # ELI itself, whatever else fails
-    assert 'eli_env.py" install-each "$SCRIPT_DIR" "$RANGES"' in body      # then one at a time, by range
+    assert 'install -e . --no-deps' in body
+    assert 'eli_env.py" install-each "$SCRIPT_DIR" "$RANGES"' in body
     assert 'eli_env.py" verify "$SCRIPT_DIR"' in body
-    assert '"$PYTHON_VENV" -c "import eli"' not in text                    # the check the folder could satisfy
+    assert '"$PYTHON_VENV" -c "import eli"' not in text
     assert text.rstrip().endswith('[ "$VERIFY_OK" -eq 1 ] || exit 1')
-    # the summary does not report an inference engine that failed to build, or one that is not the pin
     summary = text[text.index('section "Summary"'):]
     assert summary.index('_llama_installed_version') < summary.index('= "$_LLAMA_PIN" ]') < summary.index('ok "Build ') \
         < summary.index("not ELI's own build") < summary.index('llama-cpp NOT installed')
@@ -811,10 +790,9 @@ def test_a_system_without_what_the_install_builds_with(tmp_path, root, can_add):
         path.chmod(0o755)
 
     added = tmp_path / "added"
-    # no venv and no headers until the system packages are there
     tool("python-here", f'case "$2" in *version_info*) echo 3.10 ;; *) [ -e "{added}" ] ;; esac\n')
     tool("apt-get", f'echo "apt-get $*" >> "{tmp_path}/ran"; [ "$1" = install ] && touch "{added}"; exit 0\n')
-    tool("sudo", "exit 1\n")                                  # would ask for a password
+    tool("sudo", "exit 1\n")
     tool("id", "echo %d\n" % (0 if root else 1000))
     script = (f'set -euo pipefail\nOS=Linux\nPYTHON="{tools}/python-here"\n'
               'info(){ echo "[..] $*"; }; ok(){ echo "[OK] $*"; }; warn(){ echo "[WARN] $*"; }\n'
@@ -832,21 +810,17 @@ def test_a_system_without_what_the_install_builds_with(tmp_path, root, can_add):
         assert not (tmp_path / "ran").exists()
 
 
-# ── system libraries ELI cannot carry ────────────────────────────────────────
-# On a system without libGL the window failed with "Please install PySide6". The graphics
-# libraries belong to the GPU driver, so they are named and installed, not bundled.
-
 def _only(monkeypatch, pc, *tools):
     """A system that has just these package tools."""
     monkeypatch.setattr(pc.shutil, "which", lambda name: "/usr/bin/" + name if name in tools else None)
 
 
 @pytest.mark.parametrize("tool,asks_for", [
-    ("apt-get", "sudo apt-get install -y libgl1"),                 # Debian names the package after the library
-    ("dnf", "sudo dnf install -y 'libGL.so.1()(64bit)'"),          # rpm installs by library name
+    ("apt-get", "sudo apt-get install -y libgl1"),
+    ("dnf", "sudo dnf install -y 'libGL.so.1()(64bit)'"),
     ("zypper", "sudo zypper install 'libGL.so.1()(64bit)'"),
-    ("apk", "sudo apk add so:libGL.so.1"),                         # so does Alpine
-    ("pacman", "sudo pacman -S --needed libglvnd"),                # Arch does not: listed
+    ("apk", "sudo apk add so:libGL.so.1"),
+    ("pacman", "sudo pacman -S --needed libglvnd"),
 ])
 def test_a_missing_system_library_is_named_with_the_command_that_installs_it(monkeypatch, tool, asks_for):
     from eli.utils import platform_compat as pc
@@ -887,7 +861,7 @@ def test_several_missing_libraries_come_as_one_command(monkeypatch):
     from eli.utils import platform_compat as pc
     _only(monkeypatch, pc, "apt-get")
     said = pc.explain_missing_libraries(["libGL.so.1", "libfontconfig.so.1", "libgthread-2.0.so.0", "libglib-2.0.so.0"])
-    assert said.endswith("sudo apt-get install -y libgl1 libfontconfig1 libglib2.0-0")       # one package, once
+    assert said.endswith("sudo apt-get install -y libgl1 libfontconfig1 libglib2.0-0")
     assert "system libraries" in said and "Install them" in said
 
 
@@ -943,7 +917,6 @@ class Broken(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, Broken())
 import %s
 """
-# the window the launcher opens
 _GUI_MODULES = ("eli.gui.main_window",)
 
 
@@ -980,8 +953,6 @@ def test_the_debian_package_depends_on_what_the_install_builds_with_and_the_wind
         assert package in depends, package
 
 
-# ── a Python fetched when the system has none ELI runs on ────────────────────
-
 def _python_archive(tmp_path, members, links=()):
     """A python-build-standalone-shaped archive (everything under python/) and its SHA-256.
     `links`: (name, target, "sym" | "hard"), recorded as tar records them."""
@@ -1002,7 +973,6 @@ def _python_archive(tmp_path, members, links=()):
     return archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest()
 
 
-# a stand-in interpreter: answers the version question as a Python 3.12 would
 _FAKE_PYTHON = ("python/bin/python3", "#!/bin/sh\necho 3 12\n", 0o755)
 
 
@@ -1012,8 +982,6 @@ def test_a_python_is_fetched_checked_kept_per_user_and_found_again(tmp_path, mon
     Python and pip refused to install ELI. The installer now fetches one, kept per user."""
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    # the real archives hold both kinds of link: python3 -> python3.12, and hard links in terminfo
-    # (Ubuntu 22.04's Python refused those with tarfile's own filter)
     url, digest = _python_archive(
         tmp_path, [_FAKE_PYTHON, ("python/lib/os.py", "", 0o644), ("python/share/terminfo/a/adm1178", "x", 0o644)],
         links=[("python/bin/python3.12", "python3", "sym"),
@@ -1022,10 +990,10 @@ def test_a_python_is_fetched_checked_kept_per_user_and_found_again(tmp_path, mon
     assert got["ok"], got
     kept = Path(eli_env.standalone_home())
     assert Path(str(got["python"])).is_relative_to(kept) and eli_env._version_of(str(got["python"])) == (3, 12)
-    assert [p.name for p in kept.iterdir()] == ["cpython-%s" % eli_env.STANDALONE_VERSION]    # no download left
-    assert str(got["python"]) in eli_env._candidates((3, 12))                # pick and repair find it
+    assert [p.name for p in kept.iterdir()] == ["cpython-%s" % eli_env.STANDALONE_VERSION]
+    assert str(got["python"]) in eli_env._candidates((3, 12))
     again = eli_env.fetch_python(url="file:///nowhere/at/all.tar.gz", sha256="0" * 64)
-    assert again["ok"] and "already here" in str(again["say"])               # never fetched twice
+    assert again["ok"] and "already here" in str(again["say"])
 
 
 def test_a_download_that_is_not_the_pinned_file_is_refused_and_nothing_is_kept(tmp_path, monkeypatch):
@@ -1075,5 +1043,4 @@ def test_both_installers_fetch_a_python_when_none_installed_will_do():
     sh = (ROOT / "install.sh").read_text(encoding="utf-8")
     assert sh.index('eli_env.py" pick') < sh.index('eli_env.py" fetch') < sh.index('PYTHON="${PYTHON:-python3}"')
     assert "$EnvHelper fetch" in (ROOT / "install.ps1").read_text(encoding="utf-8")
-    # the pip package carries what the installers run
     assert "recursive-include scripts *.py *.sh *.ps1" in (ROOT / "MANIFEST.in").read_text(encoding="utf-8")

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Dict
 
-# Sites opened by name: the one table the router, the portable contract and the executor share.
 WEBSITE_ALIASES: Dict[str, str] = {
     "youtube": "https://youtube.com",
     "google": "https://google.com",
@@ -37,9 +36,7 @@ WEBSITE_ALIASES: Dict[str, str] = {
     "disney": "https://www.disneyplus.com",
 }
 
-# Spoken/misheard form → the role or canonical name platform_compat understands (lowercase, whitespace-normalised keys).
 APP_ALIASES: Dict[str, str] = {
-    # Speech-recognition damage
     "thunderbirds": "mail",
     "thunder birds": "mail",
     "tundra bird": "mail",
@@ -48,10 +45,9 @@ APP_ALIASES: Dict[str, str] = {
     "calender": "calendar",
     "calander": "calendar",
     "calandar": "calendar",
-    "virtual studio code": "vscode",   # STT hears "virtual" for "visual"
+    "virtual studio code": "vscode",
     "codes": "vscode",
 
-    # Spoken forms platform_compat's common table does not carry
     "vs code": "vscode",
     "visual studio code": "vscode",
     "code-oss": "vscode",
@@ -83,5 +79,4 @@ def normalize_app(spoken: str, *, platform_name: str | None = None) -> str:
         from eli.utils.platform_compat import normalize_app_name
         return normalize_app_name(role, platform_name)
     except Exception:
-        # An unresolved role beats a failed command.
         return role

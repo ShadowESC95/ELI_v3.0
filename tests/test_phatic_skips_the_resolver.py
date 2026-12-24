@@ -28,7 +28,6 @@ import pytest
 from eli.kernel.engine import _is_brief_phatic_prompt as phatic
 
 
-# ── the utterances that were paying 46 seconds ─────────────────────────────
 @pytest.mark.parametrize("text", [
     "hey buddy, you better now?",
     "are you ok?",
@@ -55,7 +54,6 @@ def test_the_forms_that_already_worked_still_do():
         assert phatic(text), text
 
 
-# ── and the ones that must still reach the router ──────────────────────────
 @pytest.mark.parametrize("text", [
     "fix the router bug in engine.py",
     "open spotify",
@@ -87,7 +85,6 @@ def test_the_state_check_cannot_carry_an_object():
     assert not phatic("you better fix the parser")
 
 
-# ── and no generation is spent on one ──────────────────────────────────────
 def test_the_resolver_is_skipped_when_the_prompt_is_phatic(monkeypatch):
     """A greeting the rules leave to chat is read as talk by the router (command_parser.read_as_talk) and
     the engine takes the router's answer, so the resolver is never asked. The engine's own fast path
@@ -133,7 +130,7 @@ def test_casual_notice_changes_recently_not_self_report():
     from eli.kernel.engine import _phatic_rapport_style_rule as rule
 
     text = rule()
-    assert "2" in text and "4" in text  # 2–4 sentences
+    assert "2" in text and "4" in text
     assert "telegraphic" in text.lower() or "parrot" in text.lower()
     assert "functioning as intended" in text
 

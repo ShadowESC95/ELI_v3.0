@@ -28,25 +28,24 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _installed = False
-_enforcing = False                  # the audit hook is in place, not merely asked for
+_enforcing = False
 _not_enforcing = "it has not been started"
 _install_lock = threading.Lock()
 
-# event name → capability it needs. `open` and `sqlite3.connect` are resolved per call.
 _EVENT_CAPABILITY = {
     "socket.connect": "network",
-    "socket.sendto": "network",          # UDP needs no connect
+    "socket.sendto": "network",
     "socket.sendmsg": "network",
-    "socket.bind": "network",            # listening for the world
+    "socket.bind": "network",
     "socket.getaddrinfo": "network",
     "socket.gethostbyname": "network",
     "socket.gethostbyaddr": "network",
     "urllib.Request": "network",
-    "webbrowser.open": "process_exec",   # starts a browser
+    "webbrowser.open": "process_exec",
     "subprocess.Popen": "process_exec",
-    "os.kill": "process_exec",           # signals another process
+    "os.kill": "process_exec",
     "os.killpg": "process_exec",
-    "os.startfile": "process_exec",      # Windows: opens a file with its program
+    "os.startfile": "process_exec",
     "os.system": "process_exec",
     "os.exec": "process_exec",
     "os.spawn": "process_exec",
@@ -75,22 +74,19 @@ _EVENT_CAPABILITY = {
     "os.utime": "filesystem_write",
     "os.setxattr": "filesystem_write",
     "os.removexattr": "filesystem_write",
-    # sqlite opens its file in C, so no `open` event fires; read or write is decided from the database argument.
     "sqlite3.connect": "filesystem_write",
 }
 
-# A thread being started (3.13 uses start_joinable_thread); the function it runs is the first argument.
 _THREAD_EVENTS = ("_thread.start_new_thread", "_thread.start_joinable_thread")
 
-# Loopback is not egress: ELI's model server, local API and MQTT live there.
 _LOOPBACK = {"127.0.0.1", "::1", "localhost", "0.0.0.0", ""}
 
-_plugin_roots: Dict[str, str] = {}          # resolved plugin dir -> plugin id
-_declared: Dict[str, Set[str]] = {}          # plugin id -> declared capabilities
-_frame_cache: Dict[str, Optional[str]] = {}  # code filename -> plugin id or None
-_session_allowed: Set[tuple] = set()         # (plugin, capability) consented this session
+_plugin_roots: Dict[str, str] = {}
+_declared: Dict[str, Set[str]] = {}
+_frame_cache: Dict[str, Optional[str]] = {}
+_session_allowed: Set[tuple] = set()
 _cache_lock = threading.RLock()
-_acting = threading.local()                  # .plugin: the plugin a handed-off callable runs for; .bounds: entry frames
+_acting = threading.local()
 
 
 def plugin_trust(plugin_dir: Path) -> Dict[str, object]:
@@ -215,7 +211,7 @@ def _attribute(frame=None) -> Optional[str]:
     if pid is not None:
         return pid
     if stop is not None:
-        return None                 # ELI's work behind an entry point the plugin was let through
+        return None
     return getattr(_acting, "plugin", None)
 
 
@@ -301,7 +297,6 @@ def _capability_for(event: str, args) -> Optional[str]:
             if str(host) in _LOOPBACK:
                 return None
         except Exception:
-            # Unparseable address: require the network capability rather than fail open.
             log.debug("[SANDBOX] could not read connect address", exc_info=True)
         return "network"
     return _EVENT_CAPABILITY.get(event)
@@ -315,7 +310,7 @@ def _audit(event: str, args) -> None:
         return
     plugin = _attribute()
     if plugin is None:
-        return                      # ELI's own code — not this hook's business
+        return
     _enforce(plugin, event, args)
 
 
@@ -333,14 +328,13 @@ def _require(plugin: str, capability: str, what: str) -> None:
     if already:
         return
     if declared and "*" in declared:
-        return                      # shipped with ELI
+        return
 
     if declared is not None and capability not in declared:
         raise PermissionError(
             f"Plugin '{plugin}' attempted {what} which needs the '{capability}' "
             f"permission, and its manifest does not declare it. Blocked.")
 
-    # Declared — now the operator's consent decides, once per session per capability.
     try:
         from eli.plugins.permissions import check
         verdict = check(plugin, capability, f"{what} (enforced at runtime)")
@@ -365,7 +359,6 @@ def install_plugin_sandbox() -> bool:
     global _installed, _enforcing, _not_enforcing
     with _install_lock:
         if _installed:
-            # Already hooked, but the plugin set may have changed: re-read the roots so no plugin goes unenforced.
             _refresh_roots()
             return False
         if (os.environ.get("ELI_PLUGIN_SANDBOX", "").strip().lower()

@@ -48,7 +48,6 @@ def test_a_bundled_pack_of_another_version_than_the_runtime_is_never_picked(tmp_
     assert eli_gpu_pack._pick_bundled_wheel(prefer_cuda=True) is None
 
 
-# ── a bundled pack never downloads on its own, and a failed one is not retried every start ──
 import json  # noqa: E402
 import zipfile  # noqa: E402
 
@@ -72,7 +71,7 @@ def _staged(tmp_path, *, with_runtime: bool) -> Path:
 def no_download(monkeypatch, tmp_path):
     fetched = []
 
-    def fetch(libdir, *_):     # stands in for the pypi.org download
+    def fetch(libdir, *_):
         fetched.append(libdir)
         for name in _RUNTIME:
             (libdir / name).write_bytes(b"\0")
@@ -119,7 +118,7 @@ def test_the_start_up_install_never_downloads_and_does_not_retry_a_bundle_that_f
     monkeypatch.setattr(eli_gpu_pack, "_eli_root", lambda: root)
     monkeypatch.setattr(eli_gpu_pack, "_bundled_gpu_dir", lambda: packs)
     monkeypatch.setattr(eli_gpu_pack, "_platform_tag", lambda: "win_amd64" if _WIN else "linux_x86_64")
-    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.36")  # the bundle's runtime
+    monkeypatch.setattr(eli_gpu_pack, "bundled_runtime_version", lambda: "0.3.36")
     monkeypatch.setattr("eli.core.hardware_profile.detect_hardware",
                         lambda: types.SimpleNamespace(has_gpu=True, gpu_name="NVIDIA GeForce RTX"))
 
@@ -129,6 +128,5 @@ def test_the_start_up_install_never_downloads_and_does_not_retry_a_bundle_that_f
     assert len(unpacked) == 1, "the bundle that failed was unpacked again"
     failed = json.loads((root / "runtime" / ".gpu_bundle_failed").read_text(encoding="utf-8"))
     assert failed["wheel"] == wheel.name and "download" in failed["reason"]
-    # an install the person asks for still may fetch it
     assert eli_gpu_pack.ensure_gpu_pack_for_hardware() == 0 and len(no_download) == 1
     assert not (root / "runtime" / ".gpu_bundle_failed").exists()

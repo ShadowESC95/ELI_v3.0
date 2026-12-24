@@ -23,15 +23,11 @@ def test_grammar_is_cached_not_rebuilt_per_turn():
 
 
 def test_empty_catalogue_yields_no_grammar():
-    # never constrain to nothing — that would make every turn unsatisfiable
     assert li._action_grammar([]) is None
 
 
 def test_grammar_admits_only_catalogue_actions():
-    # built by literal alternation, so a fabricated name cannot appear in the grammar
     cat = li._catalogue()
-    # CHAT is internal (not advertised in the catalogue) but must still be emittable,
-    # otherwise every greeting would be forced into a command.
     assert "CHAT" not in cat
     assert "TOTALLY_MADE_UP_ACTION" not in cat
     admitted = set(cat) | {"CHAT"}
@@ -52,7 +48,6 @@ def test_grammar_admits_chat_so_small_talk_stays_routable():
     finally:
         LlamaGrammar.from_string = real
         li._GRAMMAR_CACHE.clear()
-    # GBNF escapes the JSON quotes, so the literal reads \"CHAT\"
     assert '\\"CHAT\\"' in calls["gbnf"], "CHAT must be an admitted alternative"
 
 
@@ -155,7 +150,6 @@ def test_a_step_is_chosen_by_its_area_first_so_the_list_never_fills_the_window(m
 
 
 def test_resolver_still_returns_a_valid_shape_without_a_model(monkeypatch):
-    # with inference unavailable the resolver must degrade to CHAT, not raise
     monkeypatch.setattr(li.gguf_inference, "chat_completion",
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no model")))
     out = li.parse_with_llm("open my project")
@@ -164,7 +158,6 @@ def test_resolver_still_returns_a_valid_shape_without_a_model(monkeypatch):
 
 
 def test_grammar_failure_falls_back_to_free_text(monkeypatch):
-    # a backend that rejects the grammar kwarg (Ollama/remote) must still route
     calls = {"n": 0}
     def fake(*a, **k):
         calls["n"] += 1
@@ -174,7 +167,7 @@ def test_grammar_failure_falls_back_to_free_text(monkeypatch):
     monkeypatch.setattr(li.gguf_inference, "chat_completion", fake)
     out = li.parse_with_llm("hello there friend")
     assert out["action"] == "CHAT"
-    assert calls["n"] >= 1  # tried grammar, then fell back
+    assert calls["n"] >= 1
 
 
 def test_grammar_object_reaches_the_live_model_call(monkeypatch):
@@ -189,7 +182,7 @@ def test_grammar_object_reaches_the_live_model_call(monkeypatch):
         return {"choices": [{"text": '{"action":"DATE","args":{},"confidence":0.9}'}]}
 
     monkeypatch.setattr(gi, "_safe_invoke_llm", fake_safe_invoke)
-    monkeypatch.setattr(gi, "_llm", object())  # non-None so generate() proceeds
+    monkeypatch.setattr(gi, "_llm", object())
     out = li.parse_with_llm("what is the date today")
 
     assert seen.get("grammar") is not None, "grammar was dropped before reaching the model"

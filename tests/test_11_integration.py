@@ -9,11 +9,6 @@ and public API surface.
 import importlib
 
 
-# ── Cross-layer connectivity checks ───────────────────────────────────────────
-
-# (removed test_wire_cognition_to_memory — tested the deleted eli.memory.working_memory)
-
-
 def test_wire_persona_txt_exists():
     """Persona definition text file must exist alongside persona.py."""
     import os

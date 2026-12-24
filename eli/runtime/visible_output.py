@@ -45,7 +45,6 @@ def _extract_explicit_final(text: str) -> str:
     start = matches[-1].end()
     final = s[start:].strip()
 
-    # Remove obvious trailing private blocks if the model put them after final.
     final = re.split(
         r"(?is)\n\s*(?:chain[-_ ]?of[-_ ]?thought|scratchpad|hidden reasoning|private reasoning|critique pass)\s*[:\-]",
         final,

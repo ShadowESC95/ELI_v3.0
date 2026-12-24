@@ -24,8 +24,8 @@ log = get_logger(__name__)
 
 SR = 16000
 CLIP_S = 1.5
-CLIP_N = int(SR * CLIP_S)            # 24000 samples
-LIVE_STEP_N = SR // 2                # the live wake check (audio_stt) scores a window every half second
+CLIP_N = int(SR * CLIP_S)
+LIVE_STEP_N = SR // 2
 _DEFAULT_PHRASES = ["computer", "hey computer", "eli", "hey eli"]
 
 
@@ -35,7 +35,7 @@ def _model_dir() -> Path:
         d = models_dir() / "wakeword"
     except Exception:
         d = Path(__file__).resolve().parents[2] / "models" / "wakeword"
-    return d                            # made by what writes into it, never by a read
+    return d
 
 
 def _config_path() -> Path:
@@ -130,7 +130,6 @@ def is_trained() -> bool:
     return _head_path().exists() and _meta_path().exists()
 
 
-# ── audio helpers ──
 from eli.perception.audio_samples import resample as _resample  # noqa: E402  (one resampler for ELI)
 
 
@@ -166,13 +165,6 @@ def _mix_snr(sig: np.ndarray, noise: np.ndarray, snr_db: float) -> np.ndarray:
     return (out / peak * 0.97).astype(np.float32) if peak > 1.0 else out.astype(np.float32)
 
 
-# ── openWakeWord feature extractor (lazy singleton) ──
-# The two models AudioFeatures runs are ELI's own (wake_features/, built by packaging/wake_features.py):
-# the log-mel frontend, built from its definition, and Google's speech_embedding/1 (Apache-2.0),
-# converted from Google's own release. The copies inside the openwakeword package fall under its note
-# that "all of the included pre-trained models" are CC BY-NC-SA 4.0 (non-commercial), so no release
-# carries or installs any of its model files (packaging/gpl_sources.py, LEFT_OUT_FILES); ELI trains its
-# own head, and openWakeWord's code (Apache-2.0) runs ELI's models.
 FEATURE_DIR = Path(__file__).with_name("wake_features")
 FEATURE_MODELS = ("melspectrogram", "embedding_model")
 
@@ -208,7 +200,6 @@ def _embed(clips_int16: np.ndarray) -> np.ndarray:
     return emb
 
 
-# ── tiny custom head ──
 def _build_head(in_dim: int):
     import torch.nn as nn
     return nn.Sequential(
@@ -221,7 +212,6 @@ def _build_head(in_dim: int):
 
 
 
-# ── synthesis of positives / negatives with ELI's own voices (Kokoro) ──
 def _synth(text: str, voice: str, speed: float = 1.0) -> Optional[np.ndarray]:
     """Synthesise text → float32 16k clip, or None on failure."""
     try:
@@ -241,10 +231,10 @@ def _voices(limit: int = 6) -> List[str]:
     try:
         from eli.perception import tts_kokoro
         from eli.perception.tts_router import list_voices
-        have = [v for v in list_voices()       # the phrase is English: English voices only
+        have = [v for v in list_voices()
                 if tts_kokoro.voice_id(v) and tts_kokoro.VOICES[v]["accent"] in tts_kokoro.ENGLISH]
         kinds: dict = {}
-        for v in have:                               # VOICES is ordered best grade first per kind
+        for v in have:
             meta = tts_kokoro.VOICES[v]
             kinds.setdefault((meta["accent"], meta["gender"]), []).append(v)
         out: List[str] = []
@@ -258,7 +248,6 @@ def _voices(limit: int = 6) -> List[str]:
         return []
 
 
-# A small set of non-wake words/phrases for hard negatives (synthesised too).
 _NEG_WORDS = [
     "open the door", "what time is it", "play some music", "volume up",
     "tell me a story", "computer science", "complete the task", "hello there",
@@ -286,7 +275,6 @@ def _noise_beds() -> List[np.ndarray]:
                     log.debug("suppressed exception", exc_info=True)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-    # synthetic noise: white, pink (1/f) and brown (1/f²)
     rng = np.random.default_rng(0)
     white = rng.standard_normal(SR * 4).astype(np.float32) * 0.3
     spectrum = np.fft.rfft(rng.standard_normal(SR * 4))
@@ -301,7 +289,7 @@ def _noise_beds() -> List[np.ndarray]:
     return beds
 
 
-FOLDS = 5   # the threshold is set on out-of-fold scores: five folds, the usual choice
+FOLDS = 5
 
 
 def train_model(phrases: Optional[List[str]] = None, *, per_voice_speeds=(0.87, 1.0, 1.18),
@@ -324,7 +312,6 @@ def train_model(phrases: Optional[List[str]] = None, *, per_voice_speeds=(0.87, 
             snr = float(np.random.uniform(0.0, 15.0))
             pos.append(_fix_len(_mix_snr(base, bed, snr)))
 
-    # Synthetic positives (ELI's own voices) — breadth/generalisation.
     for ph in phrases:
         for vm in voices:
             for speed in per_voice_speeds:
@@ -333,10 +320,9 @@ def train_model(phrases: Optional[List[str]] = None, *, per_voice_speeds=(0.87, 
                     continue
                 _add_positive(_fix_len(clip), augment_per_clip)
 
-    # Real-mic enrollment positives (the user's own voice, room and mic), weighted heavily.
     enrolled = _load_enrolled()
     for clip in enrolled:
-        for _ in range(3):                       # repeat the clean real sample
+        for _ in range(3):
             _add_positive(clip, augment_per_clip + 2)
 
     neg: List[np.ndarray] = []
@@ -345,7 +331,6 @@ def train_model(phrases: Optional[List[str]] = None, *, per_voice_speeds=(0.87, 
         clip = _synth(w, vm, speed=float(np.random.uniform(0.87, 1.18)))
         if clip is not None and len(clip) >= SR // 4:
             neg.append(_fix_len(clip))
-    # noise/music-only negatives (so music alone never fires)
     for bed in beds:
         for _ in range(8):
             start = np.random.randint(0, max(1, len(bed) - CLIP_N))
@@ -357,8 +342,8 @@ def train_model(phrases: Optional[List[str]] = None, *, per_voice_speeds=(0.87, 
 
     X = np.stack([_to_int16(c) for c in (pos + neg)])
     y = np.array([1] * len(pos) + [0] * len(neg), dtype=np.float32)
-    emb = _embed(X)                                   # (N, T, 96)
-    flat = emb.reshape(emb.shape[0], -1)              # (N, T*96)
+    emb = _embed(X)
+    flat = emb.reshape(emb.shape[0], -1)
 
     Xt = torch.tensor(flat, dtype=torch.float32)
     yt = torch.tensor(y, dtype=torch.float32).unsqueeze(1)
@@ -377,7 +362,6 @@ def train_model(phrases: Optional[List[str]] = None, *, per_voice_speeds=(0.87, 
         head.eval()
         return head
 
-    # The threshold is set on out-of-fold scores (five-fold), then one head is trained on everything.
     held = np.zeros(len(y), dtype=np.float32)
     fold_of = np.arange(len(y)) % FOLDS
     for k in range(FOLDS):
@@ -385,13 +369,11 @@ def train_model(phrases: Optional[List[str]] = None, *, per_voice_speeds=(0.87, 
         train_rows = np.where(fold_of != k)[0]
         if len(test_rows) == 0 or len(train_rows) == 0:
             continue
-        fold_head = _fit(train_rows)            # trained with gradients: under no_grad nothing could learn
+        fold_head = _fit(train_rows)
         with torch.no_grad():
             held[test_rows] = torch.sigmoid(fold_head(Xt[test_rows])).numpy().ravel()
     head = _fit(np.arange(len(y)))
     scores = held
-    # threshold = midpoint between the positive 5th-pct and negative 95th-pct of the held-out
-    # scores, clamped — favours precision so music doesn't false-fire.
     p_lo = float(np.percentile(scores[y == 1], 5))
     p_mid = float(np.percentile(scores[y == 1], 50))
     n_hi = float(np.percentile(scores[y == 0], 95))
@@ -405,14 +387,12 @@ def train_model(phrases: Optional[List[str]] = None, *, per_voice_speeds=(0.87, 
         "positives": len(pos), "negatives": len(neg),
         "emb_shape": list(emb.shape[1:]),
         "pos_score_p5": p_lo, "pos_score_p50": p_mid, "neg_score_p95": n_hi,
-        # what it learnt from the owner's own use (learn_from_use), for retrain_due and the status
         "enrolled": len(enrolled), "trained_at": __import__("time").time(),
     }, indent=2))
     return {"ok": True, "positives": len(pos), "negatives": len(neg),
             "threshold": thr, "pos_p5": p_lo, "neg_p95": n_hi}
 
 
-# ── streaming detector ──
 class WakeDetector:
     def __init__(self):
         import torch
@@ -430,7 +410,6 @@ class WakeDetector:
         """Max wake score over 1.5s windows sliding across the given int16 clip."""
         x = np.asarray(audio_int16, dtype=np.int16).ravel()
         if len(x) < CLIP_N:
-            # centred, as every training clip is (_fix_len)
             x = _to_int16(_fix_len(x.astype(np.float32) / 32768.0))
         wins = []
         step = SR // 2
@@ -461,7 +440,6 @@ class WakeDetector:
         return self.score_audio(audio_int16) >= self.threshold_for(known_voice)
 
 
-# ── learning from use: each confirmed wake keeps its clip and its room as a noise bed; enough new clips retrain in the background ──
 _TRAINING = threading.Lock()
 
 
@@ -552,7 +530,7 @@ def retrain_in_background(train=None) -> bool:
             res = (train or train_model)()
             if res.get("ok"):
                 with _detector_lock:
-                    _detector = None                 # the next get_detector() loads the new one
+                    _detector = None
             log.info(f"[WAKE] trained again from use: {res}")
         except Exception:
             log.warning("[WAKE] training from use failed", exc_info=True)

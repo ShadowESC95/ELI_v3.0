@@ -13,7 +13,6 @@ from eli.perception import tts_router as tr
 from eli.runtime import voice_assets as va
 
 
-# ── Delivery ──────────────────────────────────────────────────────────────────
 def test_prosody_present_by_default():
     vals = tr._prosody()
     assert vals.get("sentence_silence", 0) > 0, "the pause after a full stop"
@@ -30,7 +29,6 @@ def test_env_overrides_prosody(monkeypatch):
     assert tr._prosody()["sentence_silence"] == 0.9
 
 
-# ── Robotic-voice removal ─────────────────────────────────────────────────────
 def test_default_list_hides_the_systems_own_voices(monkeypatch):
     monkeypatch.setattr(tr, "_list_system_voices", lambda refresh=False: ["sys:gmw/en-us", "sys:gmw/en"])
     monkeypatch.delenv("ELI_TTS_ALLOW_ROBOTIC", raising=False)
@@ -46,14 +44,12 @@ def test_robotic_voices_restorable(monkeypatch):
     assert tr._allow_robotic_voices() is True
 
 
-# ── Natural neural voice ──────────────────────────────────────────────────────
 def test_no_engine_speaks_a_non_commercial_model():
     """XTTS-v2 (non-commercial model licence) and Chatterbox (pulls in GPL-3.0 pykakasi) are not clone engines."""
     from eli.perception import tts_router
     assert not tts_router._clone_backend_available("xtts") and not tts_router._clone_backend_available("chatterbox")
 
 
-# ── Routing / resolver for the natural voice ──────────────────────────────────
 @pytest.mark.parametrize("text,expected", [
     ("use the natural voice", "natural:sophia"),
     ("switch to a human voice", "natural:sophia"),
@@ -89,7 +85,6 @@ def test_natural_voice_without_a_neural_engine_speaks_with_the_default_voice_and
     tr._note_neural_fallback(None)
 
 
-# ── Voice creation engine (drop-in wav/mp4) ───────────────────────────────────
 import subprocess as _sp
 import shutil as _sh
 
@@ -162,5 +157,5 @@ def test_create_voice_reads_the_file_and_the_name(text, file, name):
 
 def test_create_voice_registered_capability():
     from tests.claims import _helpers as H
-    by = {c["action"]: c for c in H.capabilities()}            # the manifest this run generated
+    by = {c["action"]: c for c in H.capabilities()}
     assert "CREATE_VOICE" in by and by["CREATE_VOICE"]["routable"]

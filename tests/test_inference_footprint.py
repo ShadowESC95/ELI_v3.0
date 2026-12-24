@@ -53,8 +53,6 @@ def test_read_live_inference_memory_not_loaded():
     assert live["inference_active"] is False
 
 
-# ── segfault regression ── int() on a wholesale-mocked llama_cpp result segfaults the process;
-# _as_int never calls int() on anything that is not already a plain number.
 def test_as_int_rejects_a_mock_without_crashing():
     assert _as_int(MagicMock()) is None
 
@@ -65,8 +63,6 @@ def test_as_int_accepts_real_numbers():
 
 
 def test_as_int_rejects_bool_none_and_strings():
-    # bool is technically an int subclass in Python; a native size/count field
-    # being a bool would itself be a sign something upstream is wrong.
     assert _as_int(True) is None
     assert _as_int(None) is None
     assert _as_int("1234") is None
@@ -89,8 +85,6 @@ def test_read_llama_live_survives_a_fully_mocked_native_layer(monkeypatch):
         ctx = object()
 
     out = _read_llama_live(_FakeLlama())
-    # No crash, and no field is populated from a value that was never proven
-    # to be a real number -- silently wrong data would be worse than absent.
     assert out == {}
 
 

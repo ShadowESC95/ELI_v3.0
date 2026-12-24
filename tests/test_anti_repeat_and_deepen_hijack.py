@@ -39,13 +39,11 @@ from eli.kernel.stages.guards import (
     _user_asked_for_a_repeat,
 )
 
-# The paragraph ELI actually repeated, verbatim from the transcript.
 SLEEP_REPLY = (
     "You're late, alex. I've been running stress tests on your sleep schedule and "
     "recalibrating the quantum model of your morning routine. Summary: you're late, "
     "I'm bored, and your sleep habits are a mess. Want me to stop or should I keep going?"
 )
-# 13:56:31 — same content, different opening words.
 SLEEP_REPLY_REPRISE = (
     "Morning report? You're late, alex. I've been running stress tests on your sleep "
     "schedule and recalibrating the quantum model of your morning routine. Summary: "
@@ -53,7 +51,6 @@ SLEEP_REPLY_REPRISE = (
 )
 
 
-# ── 1. the repeat is detected ───────────────────────────────────────────────
 def test_the_exact_repeat_from_the_transcript_is_caught():
     assert _is_repeat_of_recent(SLEEP_REPLY, [SLEEP_REPLY])
 
@@ -78,7 +75,6 @@ def test_repeat_detection_reads_the_opening_not_the_whole_reply():
     assert _is_repeat_of_recent(head, [SLEEP_REPLY])
 
 
-# ── 2. genuine replies are NOT suppressed ───────────────────────────────────
 def test_a_different_reply_is_not_flagged():
     other = ("I'm running clean, alex. No bugs, no glitches - just a few sarcastic "
              "remarks and a well-timed reminder that you're not sleeping enough.")
@@ -108,9 +104,6 @@ def test_empty_and_none_are_safe():
 def test_ratio_is_bounded():
     assert _repeat_ratio(SLEEP_REPLY, SLEEP_REPLY) == pytest.approx(1.0)
     assert 0.0 <= _repeat_ratio("abc", "xyz") <= 1.0
-
-
-# ── 3. the streaming guard actually withholds the repeat ────────────────────
 
 
 def _drive_guard(chunks, recent, *, retry_text="A genuinely different answer that "
@@ -157,7 +150,6 @@ def test_second_repeat_is_served_rather_than_looping():
     assert out, "a second repeat must still produce a turn, not silence"
 
 
-# ── 3b. the guard must not become its own bug ───────────────────────────────
 @pytest.mark.parametrize("asked", [
     "say that again", "repeat that", "repeat it", "come again",
     "what did you just say?", "what did you say", "one more time",
@@ -185,12 +177,6 @@ def test_ordinary_turns_do_not_stand_the_guard_down(ordinary):
     assert not _user_asked_for_a_repeat(ordinary), ordinary
 
 
-# ── 3c. the retry must not re-prime the model with the text it must avoid ───
-# Live evidence (v2.1.60, 15:13:31): the guard caught a repeat, retried, and the
-# retry produced the SAME opening — prompt_tokens 4501 -> 4495, barely changed,
-# because the retry was `instruction + prompt` and `prompt` still carried the
-# contract quoting three prior replies verbatim. A turn earlier the same retry had
-# succeeded ('You' -> 'Hello'), so this is probabilistic, not deterministic.
 _CONTRACT = (
     "YOU HAVE ALREADY SAID THE FOLLOWING — do not repeat any of it, and do "
     "not re-ask a question the user has already answered:\n"
@@ -198,9 +184,6 @@ _CONTRACT = (
     "Reply to what the user just said. If you have already described your "
     "own state or mood, do not describe it again unless asked."
 )
-# The contract is injected into the PERSONA HANDOFF (situation_brief), which
-# reaches the model as wm.persona_handoff. It is NOT in `prompt` — `prompt` is the
-# user's own message. Getting that wrong made the first fix a silent no-op.
 _BRIEF = _CONTRACT + "\n\nPERSONA: terse\nRECENT: user asked for a report"
 
 
@@ -259,7 +242,6 @@ def test_contract_and_stripper_stay_in_sync():
     )
 
 
-# ── 4. a briefing's follow-ups are read against what it listed ─────────────
 @pytest.fixture()
 def briefing_open(tmp_path, monkeypatch):
     """A news briefing just shown, with its stories open for a follow-up."""
@@ -294,7 +276,6 @@ def test_a_bare_pick_after_a_briefing_follows_that_story_up(briefing_open):
     assert r["meta"]["matched_by"] == "pending_proposal.follow_up"
 
 
-# ── 6. ELI's own output must not be recycled as fact ────────────────────────
 def test_chat_history_labels_elis_own_lines_as_unverified():
     """A single hallucination became permanent truth.
 
@@ -329,7 +310,6 @@ def test_the_retry_is_capped_at_two_generations():
     src = inspect.getsource(engine.CognitiveEngine._yield_with_anti_repeat_guard)
     i = src.index("_RepeatDetected")
     tail = src[i:]
-    # One primary stream_factory call + one retry — no recursive third pass.
     calls = tail.count("stream_factory(")
     assert calls <= 2, f"the repeat handler regenerates {calls} times, expected at most 2"
     assert "allow_retry=False" in tail, "the retry can still raise and trigger a third pass"
@@ -373,7 +353,7 @@ def _seed_past_session(mem, marker):
     """
     conn = mem._get_connection()
     cols = [r[1] for r in conn.execute("PRAGMA table_info(conversation_turns)")]
-    base = time.time() - 86400  # yesterday — a different session
+    base = time.time() - 86400
     convo = [
         ("user", "I was working on the solar hydrogen model today."),
         ("assistant", "That sounds like steady progress on the electrolyser side."),
@@ -454,7 +434,6 @@ def test_cross_session_recall_carries_only_the_users_words():
     )
 
 
-# ── 7. the same reply re-presented is a repeat ──────────────────────────────
 def test_a_reply_reformatted_as_a_list_is_still_a_repeat():
     """Live: told the news was not what was asked for, ELI served the same stories again as a
     bulleted list under bold headings. It opened differently, so the opening and head-to-head tests passed it."""

@@ -26,22 +26,15 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Is the user asking about ELI's own behaviour?
-
-# Asking what just happened: "what the fuck just happened?", "what happened there?". The last turn's row in the
-# ledger is the answer.
 WHAT_JUST_HAPPENED = (r"\bwhat\s+(?:the\s+\w+\s+|on\s+earth\s+)?(?:has\s+)?just\s+happened\b"
                       r"|\bwhat\s+(?:the\s+\w+|on\s+earth)\s+happened\b"
                       r"|\bwhat\s+happened\s+(?:there|just\s+now|then|just\s+then)\b")
 
-# Every auxiliary a "why ... you" question can turn on: "why could you not tell me that the first
-# time?" asks about ELI as much as "why didn't you".
 _AUX = (r"(?:did|didn'?t|do|don'?t|does|doesn'?t|are|aren'?t|were|weren'?t|is|isn'?t|was|wasn'?t|have|haven'?t|has|"
         r"hasn'?t|had|keep|kept|can|can'?t|cannot|could|could ?n'?t|would|would ?n'?t|will|won'?t|should|should ?n'?t)")
 
 _OWN_BEHAVIOUR_RE = re.compile(
     r"\bwhy\b[^.?!]{0,40}\b" + _AUX + r"\b[^.?!]{0,12}\byou(?:r)?\b"
-    # how long ELI took is ELI's behaviour: "took you nearly 2 minutes to figure that out?"
     r"|\b(?:took|takes|taking|taken)\s+you\b"
     r"|\bwhat(?:'?s| is| was| has been| went)?\s+(?:going on|wrong|happening|happened)\b[^.?!]{0,30}\b(?:with\s+)?you(?:r)?\b"
     r"|\bwhat\s+(?:went|is going|has been going)\s+wrong\b"
@@ -62,14 +55,9 @@ _OWN_BEHAVIOUR_RE = re.compile(
     re.I)
 
 
-# A complaint aimed at ELI ("you keep ...", "you did not ...", "you just ...ed"): one reader,
-# eli/cognition/correction_patterns, for every turn that is about ELI's last reply.
 from eli.cognition.correction_patterns import _YOU_JUST_DID, complains_about_eli  # noqa: E402,F401
 
 
-# Words that name nothing: a message made only of these ("what the hell is going on!?", "seriously??",
-# "why?!", "huh?") has no subject of its own, so it is about ELI's last reply. The joining words are among them
-# ("and, so ??").
 _REACTION_WORDS = frozenset("""
 a an the is was it its it's this that what what's whats why huh eh wtf fuck fucking fucked hell heck
 going on happening happened wrong now again really seriously actually even still just so oh god jesus
@@ -78,7 +66,6 @@ and but or then well anyway yet
 """.split())
 
 
-# ELI's name said to it: "what the fuck eli?", "eli, why did you do that". An address, not a subject.
 _VOCATIVE = re.compile(r"^\W*(?:(?:hey|hi|yo|oi|ok|okay|so|and|but)\W+)?eli\b[\s,:;.!-]*|[\s,;-]+eli\s*(?=[?!.…]*\W*$)"
                        r"|,\s*eli\s*,", re.I)
 
@@ -105,9 +92,6 @@ def subject_words(text: Any) -> List[str]:
     return [w for w in tokenize(str(text or "")) if w.strip("'") not in _REACTION_WORDS]
 
 
-# ELI's own speed, model, hardware use and load. A model asked about those can only invent: what the loader planned,
-# the model file and how long each part of the last turns took are in ELI's record, and the answer comes from it
-# (live_reads.live_facts, the turn record).
 _RUNTIME_THING = re.compile(
     r"\b(?:param(?:eter)?s?|layers?|gpus?|vram|cuda|graphics\s+cards?|ctx|n_ctx|context\s+(?:window|length|size)|"
     r"batch(?:\s+size|\s+of)?|kv(?:\s*cache)?|quant(?:i[sz]ation|i[sz]ed|s)?|f16|q\d_k\w*|q8_0|experts?|moe|"
@@ -121,8 +105,6 @@ _ABOUT_ITS_SPEED = re.compile(
     r"|\b\d+\s*(?:s|secs?|seconds?|mins?|minutes?)\s+(?:for|per|on)\s+(?:a|an|the|each|one|that|this|every)?\s*"
     r"(?:response|reply|answer)\b"
     r"|\b(?:another|a|an|that|this)\s+\d+\s*(?:s|sec|second|min|minute)s?\s+(?:response|reply|answer)\b", re.I)
-# Said of the load in so many words, whoever it names: "41 layers on gpu", "a ctx of 4096", "why were
-# none of the layers loaded".
 _OF_THE_LOAD = re.compile(
     r"\b\d+\+?\s*(?:/\s*\d+\+?\s*)?(?:gpu\s+)?layers?\s+(?:on|to|in)\s+(?:the\s+)?(?:gpus?|cpu|vram|ram)\b"
     r"|\b(?:ctx|n_ctx)\b|\bbatch\s+(?:size\s+)?of\s+\d+"
@@ -155,9 +137,6 @@ def asks_about_own_behaviour(text: Any) -> bool:
             or reacts_to_last_reply(said) or asks_about_own_runtime(said))
 
 
-# The turn record
-
-# What a routing rule means, for the ones a person is most likely to be told about.
 _ROUTE_WORDS = {
     "chat.long_question_guard": "a long question, sent to chat",
     "fallback.chat": "no command rule matched, sent to chat",
@@ -212,8 +191,6 @@ def describe_turn(facts: Dict[str, Any]) -> str:
         parts.append(f"routed by {via}" + (f" ({_ROUTE_WORDS[via]})" if via in _ROUTE_WORDS else ""))
     if facts.get("downgraded_from"):
         parts.append(f"first read as {facts['downgraded_from']}, answered as chat (too little evidence for it)")
-    # Where the time went comes before the longer parts: the row is cut at a fixed length when it is
-    # stored, and this is what a question about the turn's speed is answered from.
     if facts.get("retrieval_ms") is not None:
         parts.append(f"retrieval took {float(facts['retrieval_ms']):.0f} ms")
     calls = [t for t in (facts.get("model_timing") or []) if isinstance(t, dict)]
@@ -305,8 +282,6 @@ def format_turn_rows(rows: List[Dict[str, Any]], *, now: Optional[float] = None)
     return lines
 
 
-# What ELI's last actions were about, for a message that refers to one without saying "you did": "i seen you take a
-# screenshot, so what is the actual issue?" after a screen capture that failed.
 _NOT_A_REFERENT = frozenset("""about again also back bit come else even ever from going got have here into just know
 like look made make more much need only over really said same seen some still such than that them then there these
 they thing things this those through time today very want well were what when where which while will with would
@@ -409,7 +384,7 @@ def about_eli(text: Any, *, mem: Any = None, user_id: str = "") -> bool:
     if asks_about_own_behaviour(said):
         return not _reacts_to_nothing_said_here(said, facts, mem, user_id)
     if not (facts or {}).get("request_id"):
-        return False             # no turn the pipeline is recording: no record to read
+        return False
     kept = facts.get("_about_eli")
     if isinstance(kept, dict) and kept.get("text") == said:
         return bool(kept.get("is"))
@@ -436,9 +411,6 @@ def record_block(lines: List[str]) -> str:
             "mechanism, setting or component that is not written here.\n" + "\n".join(lines))
 
 
-# The claim check
-
-# Reporting a switch thrown, or promising a standing change, from inside a reply.
 _ENABLED_CLAIM = re.compile(
     r"\bconsider it done\b"
     r"|\b(?:logging|audit(?:ing| trail)?|tracking|monitoring|recording|verbose\w*|filter\w*|threshold\w*|"
@@ -452,13 +424,6 @@ _ENABLED_CLAIM = re.compile(
     r"|\bdo you want me to\s+(?:enable|activate|switch on|turn on)\b",
     re.I)
 
-# Saying it has done, or is doing, something on the machine ("Spotify is opening now.", "Scanning ..."), checked on a
-# turn in which nothing was carried out. The verbs are the ones a command starts with (runtime.command_splitter), in
-# the forms a report uses, without the ones below.
-
-# Work a reply does in its own words: "I've summarised it below" and "Listing the options:" are the
-# reply doing what it says. ("Checking ..." and "searching ..." with nothing run are
-# runtime.action_commitment's: it carries the check out.)
 _DONE_IN_WORDS = frozenset("""add analyse analyze build call cancel check clear confirm convert copy create decline
 decrease describe design diagnose dictate do examine explain find fix forget generate get give help import improve
 increase list listen look lower make move next paste prepare previous raise read remember remove repeat resolve
@@ -466,7 +431,6 @@ review say select set show speak summarise summarize take tell test train transc
 write""".split())
 
 
-# The verbs of the work a report of work in progress uses, beyond the ones commands start with.
 _WORK_VERBS = frozenset(("scan", "load", "wait", "queue", "index", "ingest", "restart", "trigger", "initiate", "initialise",
                          "initialize", "process", "send", "start", "batch", "patch", "pull", "inspect", "parse"))
 
@@ -537,27 +501,15 @@ _DOING = _doing_forms()
 _SAYS_NOTHING_IS = re.compile(r"\s*(?:nothing|none|no\s+\w+)\b", re.I)
 _BECOMING = r"(?!(?:start|begin|began|begun)\w*\s+to\b)"
 _REPORTS_ACTING = re.compile(
-    # "I've opened ...", "I'm scanning ...", "I just ran ...". Not "I opened ..." or "I successfully
-    # sent ...": the plain past tells of an earlier turn, and that account is held to the record.
-    # "starting to", "beginning to" says what something comes to be: "the old plan is starting to look sensible"
     r"\bi(?:'ve|’ve| have|'m|’m| am| just)\s+(?:(?:now|just|already|successfully|currently)\s+)*"
     + _BECOMING + _DOING + r"\b"
-    # "Spotify is opening now", "the scan is running"
     r"|\b[\w`'\"&.-]+(?:\s+[\w`'\"&.-]+){0,3}\s+(?:is|are)\s+(?:now\s+|currently\s+)?" + _BECOMING +
     r"(?:open|launch|start|play|load|run|download|install|scan|execut|search|fetch|pull|process|index|analys|analyz)"
     r"\w{0,2}ing\b"
-    # "The three directories are now queued", "as we speak", "Validation update in progress", "Logic patch drafted"
     r"|\b(?:is|are)\s+(?:now\s+)?queued\b|\bas\s+we\s+speak\b"
     r"|\b(?:update|patch|fix|job|task|analysis|scan|simulation)\s+(?:is\s+)?(?:in\s+progress|underway|drafted|applied|deployed)\b",
     re.I)
-# "Done." on its own. It is a report when what follows it is one ("Done. Playing ...") or when
-# nothing follows; before something the reply made in words ("Done. Here is the email:") it is not.
 _DONE_LEAD = re.compile(r"^[\s*_>(\[-]*(?:done|all done|sorted|there you go)\s*[.!]*[\s*_)\]]*$", re.I)
-# "Scanning `/home/...` and `/home/...`.", "Playing "X" by Y, since ...", "Executing directory
-# scans...", "(Waiting for system execution output...)": the act named with no one doing it. What
-# tells it from a sentence about the act ("Enabling `x` adds nothing", "Playing music helps") is that no verb
-# follows: the thing it points at is followed by the end, a comma or a joining word, or the sentence is short and
-# trails off. A name in Markdown emphasis counts as pointed at, as a quoted one does.
 _ACTING_NOW = re.compile(r"^[\s*_>(\[-]*(?:" + _DOING + r")\b", re.I)
 _POINTED_AT = re.compile(
     r"^(?:\s+[\w'’-]+){0,4}?\s+(?:`[^`]+`|\"[^\"]+\"|“[^”]+”|(\*{1,2})[^*\n]+\1(?!\*)|_[^_\n]+_(?!_)|[~.]?/[\w./-]+)"
@@ -568,9 +520,6 @@ _HAS_A_VERB = re.compile(
     r"needs?|requires?|adds?|makes?|gives?)\b|n[’']t\b", re.I)
 
 
-# "Project `Physics_DeepDive` initialized.", "Reminder set.", "File saved.": the thing, then what
-# was done to it, and nothing more. "Well played." is not one: the thing has to be something ELI
-# acts on (a word of its own catalogue) or be pointed at.
 _DONE_TO_IT = re.compile(
     r"^[\s*_>(\[-]*((?:[\w`'\"“”./~-]+\s+){1,4})(?:" + _DOING.replace(r"(?:ed|ing|d)?", "(?:ed|d)")
     + r"|set)\s*[.!]*[\s*_)\]]*$", re.I)
@@ -591,25 +540,17 @@ def _reports_a_thing_done(sentence: str) -> bool:
     return any(w in known or (w.endswith("s") and w[:-1] in known) for w in re.findall(r"[a-z]{3,}", thing.lower()))
 
 
-# What ELI runs on is where it is, not something it did ("the language model I'm running on"); so is what is said
-# of a rate ("running at two thirds"), of a want ("what I'm looking for"), and of how ELI runs ("I'm running
-# smoothly today").
 _HOW_IT_RUNS = ("on|locally|inside|from|clean|cleanly|smooth|smoothly|fine|well|hot|cool|warm|fast|slow|slowly|sharp|lean|"
                 "light|heavy|late|low|behind|ahead|strong|steady|stable|quiet|quietly|ok|okay|great|good|better|worse|rough")
 _HOSTED_ON = re.compile(
     r"\bi(?:'m|’m| am)\s+(?:\w+ly\s+)?running\s+(?:" + _HOW_IT_RUNS + r")\b"
     r"|\b(?:is|are|['’]s)\s+running\s+at\b|\bwhat\s+i(?:['’]m|\s+am)\s+\w+ing\s+for\b", re.I)
-# "Firing it, same request but from the right folder": the act with nothing named but "it". Not "Running it, you'd see ...".
 _ACTING_ON_IT = re.compile(
     r"^[\s*_>(\[-]*(?:(?:ok(?:ay)?|right|sure|fine|now)[\s,.!-]+)*(?:re-?)?(?:firing|running|executing|launching|sending|"
     r"opening|starting|trying|kicking)\s+(?:it|them|that|this|those|these|both)(?:\s+(?:off|up|now|again|myself))*"
     r"\s*(?:$|[.;:!…—–])", re.I)
 
 
-# Someone doing it now: "I'm reading", "I've checked", "I will now read", "while I scan", "it's
-# currently reading". Then, a verb that is work in words ("read", "check", "analyse", "list") on one of
-# the things ELI's actions act on is a report of acting, not of writing ("I'm reading the source code", "while I
-# scan the files"). On the reply itself ("I've summarised it below", "listed here") it is not.
 _DOING_IT_NOW = re.compile(
     r"\b(?:i(?:['’]m|\s+am|['’]ve|\s+have|\s+just|\s+will\s+now|['’]ll\s+now|\s+am\s+now)"
     r"|(?:while|as|until)\s+i|(?:it|eli|the\s+(?:job|scan|task|agent|process))(?:['’]s|\s+is))"
@@ -618,8 +559,6 @@ _DOING_IT_NOW = re.compile(
 _ON_THE_REPLY = re.compile(r"\b(?:below|above|here|as\s+follows|for\s+you\s*:|in\s+(?:this|my)\s+(?:reply|answer|message))\b", re.I)
 
 
-# Verbs of acts that only read but say nothing of a lookup in a promise: "I'll get back to you",
-# "let me help", "I'll test that idea".
 _VAGUE = frozenset(("get", "help", "show", "message", "import", "test", "resolve"))
 
 
@@ -629,7 +568,6 @@ def looking_verbs() -> frozenset:
     return frozenset(read_verbs() - _VAGUE - _SAYING)
 
 
-# Verbs of saying: a reply does these in words whatever they are about ("I'm explaining the code").
 _SAYING = frozenset("""answer describe dictate explain give help message say show speak summarise summarize tell
 transcribe write""".split())
 
@@ -668,25 +606,15 @@ def _names_an_act_under_way(sentence: str) -> bool:
     return bool(_TRAILS_OFF.search(rest)) and len(sentence.split()) <= 14 and not _HAS_A_VERB.search(rest)
 
 
-# A fix ELI has no action for: "a hard reset on the media process manager", "re-indexing the
-# last 48 hours with stricter temporal weighting", "enable verbose logging in the config".
-# Saying it cannot read what it can ("I don't have a live feed").
-# "I have no record of that session", "the logs from that day do not exist in this runtime", "not in my
-# active context": a reply denying the record of a period whose record the turn has in hand (the
-# orchestrator put the period log in front of the model and said so, _period_found).
 _DENIES_THE_RECORD = re.compile(
     r"\bi\s+(?:do\s+not|don['’]t|have\s+no|can['’]?t|cannot|am\s+unable\s+to)\s+(?:have\s+|see\s+|find\s+|recall\s+|access\s+|retrieve\s+)?"
     r"(?:any\s+|the\s+|a\s+|those\s+|that\s+)?(?:records?|logs?|memor(?:y|ies)|history|transcripts?|timestamps?|conversation)\b"
     r"|\b(?:there\s+(?:is|are)\s+)?no\s+(?:records?|logs?|history|transcripts?|memor(?:y|ies))\s+(?:of|from|for|about)\b"
     r"|\b(?:records?|logs?|history|transcripts?)\b[^.!?\n]{0,40}\b(?:do(?:es)?\s+not|don['’]t|doesn['’]t)\s+exist\b"
     r"|\bnot\s+(?:in|within|part\s+of)\s+(?:my|this|the)\s+(?:active\s+|current\s+)?(?:context|memory|session|window|runtime)\b"
-    # "there are no `VR_JOIN` ... events recorded for Fri 06 Nov", "nothing was logged that day": what is
-    # recorded denied in any words, not only by the five nouns above
     r"|\b(?:no|not\s+any|none\s+of\s+the)\s+(?:[\w`'’,-]+\s+){0,8}?(?:records?|logs?|entries|events?|activity|history|"
     r"transcripts?|mentions?|traces?)\s+(?:were\s+|was\s+|are\s+|is\s+)?(?:recorded|logged|stored|kept|saved|found|"
     r"of|from|for|about|on)\b", re.I)
-# "nothing was logged that day", "it wasn't recorded": of the period only when the sentence is about a time, or says
-# no more than that: "nothing stored, because I never measured it" denies a measurement, not the period.
 _DENIES_ANYTHING_KEPT = re.compile(
     r"\b(?:nothing|none)\s+(?:is\s+|was\s+|has\s+been\s+|got\s+)?(?:recorded|logged|stored|saved|kept)\b"
     r"|\b(?:isn['’]t|wasn['’]t|aren['’]t|weren['’]t)\s+(?:any(?:thing)?\s+)?(?:recorded|logged|stored)\b", re.I)
@@ -707,7 +635,6 @@ _DENIES_A_READ = re.compile(
     r"\bi\s+(?:do\s+not|don['’]t|can\s*not|can['’]t|have\s+no)\b[^.!?\n]{0,40}"
     r"\b(?:(?:live\s+)?feed\s+of|live\s+feed|your\s+screen|file\s*system|your\s+files|"
     r"what(?:['’]s|\s+is|\s+you['’]re|\s+you\s+are)\s+(?:playing|watching|on\s+your\s+screen))\b", re.I)
-# "I am updating the orchestration logic", "I'll tighten up the media flow": changing itself, from a reply.
 _CHANGING_ITSELF = re.compile(
     r"\bi(?:'m|’m| am|'ll|’ll| will|'ve|’ve| have)\s+(?:now\s+|also\s+|currently\s+|already\s+)?"
     r"(?:updat|add|patch|chang|fix|rewrit|tighten|adjust|broaden|correct|reconfigur|reset|repair)\w*\b[^.!?\n]{0,60}"
@@ -723,8 +650,6 @@ _INVENTED_FIX = re.compile(
     r"|\b(?:enable|turn on|switch on)\s+verbose\b",
     re.I)
 
-# A standing change promised from inside a reply. How ELI routes, searches and logs is decided by
-# its code on every turn; "no web search for future questions" is not something a reply can make true.
 _STANDING_PROMISE = re.compile(
     r"\b(?:for (?:all |any )?future (?:questions|requests|turns|queries|messages)|from now on|going forward|next time|"
     r"in the future|the next time|whenever you|every time you|"
@@ -735,18 +660,14 @@ _SAYS_IT_DID = re.compile(r"\bi(?:'ve|’ve| have)\s+(?:(?:now|just|already|sinc
 _COMMITS = re.compile(
     r"\bi(?:'ll|’ll| will| won't| won’t| will not| am going to|'m going to|’m going to)\b|^\W*no (?:more )?\w+", re.I)
 
-# A sentence that leans on the one before it: an offer to act on it, or a conclusion drawn from it.
 _OFFER = re.compile(
     r"^\W*(?:do you |would you like |d'you )?(?:want|like)\s+me\s+to\b|^\W*(?:shall|should)\s+i\b|^\W*say the word\b", re.I)
 _FOLLOWS = re.compile(
     r"^\W*(?:that(?:'s|’s| is| was) why|this is why|which is why|that means|this means|as a result|until then|"
     r"because of (?:this|that)|hence|therefore|in other words|put simply|"
-    # drawn from output it gave just before: "Based on these results, ..."
     r"(?:based\s+on|according\s+to|going\s+by|judging\s+by|from)\s+(?:these|those|the\s+above|this|that)\s+(?:\w+\s+)?"
     r"(?:results?|findings?|outputs?|hits|sources?))\b", re.I)
 
-# A question about a fault: what ELI did, got wrong or keeps doing. A diagnosis in the reply
-# is checked against the record on these.
 _FAULT_RE = re.compile(
     r"\bwhy\b[^.?!]{0,40}\b(?:did|didn'?t|were|keep|can'?t|could ?n'?t|won'?t|are you (?:still|always|lying|making|search))\b"
     r"|\bwhy\b[^.?!]{0,40}\b(?:can|could|would|will|should|did|do)\s+you\s+not\b"
@@ -759,7 +680,6 @@ _FAULT_RE = re.compile(
     r"|" + _YOU_JUST_DID + r"|" + WHAT_JUST_HAPPENED,
     re.I)
 
-# What an invented diagnosis reaches for. On a fault question each has to be in the record.
 _INTERNALS = re.compile(
     r"\b(?:vectors?|embeddings?|high-dimensional|dimensional space|latent|attention (?:mechanism|leak|head)|"
     r"context window|tokeni[sz]\w+|weights|neural|buffer\w*|cach(?:e|ed|ing)|(?:re-?)?index(?:es|ing|ed)?|"
@@ -769,12 +689,6 @@ _INTERNALS = re.compile(
     r"garbage collect\w+|state machine|handshake)\b",
     re.I)
 
-# A sentence that explains: gives a cause, or says how ELI's machinery behaves. A word list
-# cannot hold every mechanism a model can invent ("has no concept of concurrency", "the
-# retrieval score was artificially high"), so on a fault question these must be carried by
-# the record: most of what the sentence says has to be written there.
-# Not "instead of": what was done in place of what was asked is an account of the turn, held to the record of
-# acts ("I gave you a status report instead of an answer").
 _EXPLAINS = re.compile(
     r"\b(?:because|due to|caused by|as a result|which is why|that(?:'s|’s| is) why|the reason|therefore|hence|"
     r"leading to|led to|causing|resulting in|trigger(?:s|ed|ing)|(?:was|is)\s+an?\s+(?:\w+\s+){0,2}(?:error|fault|bug|glitch|misfire)|this (?:indicates|suggests|means|implies)|which (?:means|indicates|caused)|"
@@ -786,9 +700,6 @@ _EXPLAINS = re.compile(
     r"engine|orchestrat\w+|mechanism|subsystem|module|stack|scheduler)\b"
     r"|\b(?:has|have|had|with)\s+no\s+(?:concept|notion|way|awareness|tracking|state)\b|\bthere\s+is\s+no\s+\w+\s+(?:tracking|check|sync\w*|link)\b",
     re.I)
-# Made-up figures about itself. ELI records each turn's confidence and timings, but keeps no success rate, accuracy
-# or reliability percentage for itself, so a sentence giving one is invented. Confidence is left out: ELI reports a
-# real one each turn.
 _INVENTED_SELF_METRIC = re.compile(
     r"\b\d{1,3}(?:\.\d+)?\s*%?\s*(?:success\s+rate|accuracy|reliab\w*|uptime|"
     r"error\s+rate|failure\s+rate|hit\s+rate|precision|recall)\b"
@@ -796,19 +707,15 @@ _INVENTED_SELF_METRIC = re.compile(
     r"|\b\d{1,3}(?:\.\d+)?\s*%\s+(?:of\s+(?:\w+\s+){1,3})?(?:(?:is|are)\s+)?(?:fail\w*|succe\w*|complete\w*|done|finished|working)\b",
     re.I)
 _SPEAKS_OF_ITS_OWN = re.compile(r"\b(?:i|i['’]m|my|mine|our|eli['’]?s?|job|analysis|scan|task)\b", re.I)
-# "Did you open it?" "Yes." The record says whether it did.
 # "I was built by ELI Systems": a maker named, to be checked against the one the licence names.
 _NAMES_ITS_MAKER = re.compile(
     r"\b(?:i\s+(?:was|am|were)|i['’]m|eli\s+(?:was|is))\s+(?:\w+\s+){0,3}?"
     r"(?:built|made|created|developed|designed|written|programmed|coded)\s+by\s+(?P<a>[^.,;:!?()\n]+)"
     r"|\bmy\s+(?:creator|maker|developer|author|builder)s?\s+(?:is|are|was|were)\s+(?P<b>[^.,;:!?()\n]+)", re.I)
-# What a sentence names that only the facts could stand behind: anything with a digit, anything in backticks.
 _SPECIFIC = re.compile(r"`([^`]+)`|([\w.+-]*\d[\w.+%-]*)")
 _ASKED_IF_IT_DID = re.compile(r"\b(?:did\s+you|have\s+you|you\s+said\s+you)\s+(?:\w+ly\s+)?(\w{3,})", re.I)
 _SAYS_YES = re.compile(r"\s*yes\b", re.I)
 _SUPPORT_NEEDED = 0.6
-# Fewer words than this kept of a reply is too little to stand as one ("Sure.", "Right, then."): the model is
-# asked again from what is true (gate_stream's rewrite), and the record's own lines are for when it cannot.
 _TOO_FEW_WORDS = 4
 _FILLER = frozenset("""that this these those with from have been were was your you're they them then than when what
 which will would could should there their about into over also just only some more most very because instead
@@ -817,8 +724,6 @@ during again once ever never always still even much many well back down away sti
 
 _BACKTICKED = re.compile(r"`([A-Za-z_][\w.\-]{2,60})`")
 _CODE_SHAPED = re.compile(r"[_.]|^[A-Z0-9_]{4,}$")
-# A path to a file. A segment written as an ellipsis ("/…/evidence.jsonl", ".../logs/audit.log") is
-# a guess at one, and no file is there.
 _PATH = re.compile(r"(?<![\w/])((?:~|\.{0,2}|…)?/(?:(?:[\w.\-]+|…)/)+[\w.\-]+\.[A-Za-z0-9]{1,8}|(?:[\w\-]+/)+[\w\-]+\.(?:ya?ml|json|toml|ini|cfg|conf|log|sqlite3?|db))")
 _HEADING = re.compile(r"^\s*(?:#{1,6}\s+\S.*|(?:\d+[.)]\s*)?\*\*[^*\n]{2,140}\*\*:?|\*\*\d+[.)][^*\n]{2,140}\*\*:?)\s*$")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*•]+|\d+[.)])\s+")
@@ -892,7 +797,6 @@ def known_identifiers() -> frozenset:
         for p in Path(eli.__file__).resolve().parent.rglob("*.py"):
             names.add(p.stem)
             names.add(p.name)
-            # the tables ELI's code makes, whether or not this install has made them yet
             try:
                 names.update(_CREATES_TABLE.findall(p.read_text(encoding="utf-8", errors="ignore")))
             except OSError:
@@ -927,8 +831,6 @@ def _path_exists(path: str) -> bool:
         return True
 
 
-# A file of ELI's own code named in a reply ("core/hardware_profile.py", "eli/runtime/llm_engine.py"), a line
-# of it referred to, and code quoted in backticks.
 _SOURCE_REF = re.compile(r"(?<![\w/.])((?:[\w-]+/)+[\w-]+\.(?:py|pyw|sh|ps1|gd|js|ts|qml|spec))\b")
 _LINE_REF = re.compile(r"\blines?\s+\d+", re.I)
 _QUOTED_CODE = re.compile(r"`([^`\n]{4,200})`")
@@ -1017,10 +919,6 @@ def _live_facts() -> str:
     return "\n".join(facts).lower()
 
 
-# A file named as made or kept at a path: "I've written the patch to /home/x/fix.patch", "The file is
-# at /home/x/fix.patch". Held to the disk in every turn.
-# Only what ELI says it did, or where it says a file is: "Put it in ~/.config/x.json" tells the person
-# where to put something, and is not checked.
 _INTO = r"[^.!?\n]{0,60}?\b(?:to|in|at|into|under|as)\s+[`\"'“*_]*(?:~|\.{0,2})?/"
 _PUT_AT = re.compile(
     r"\bi(?:['’]ve|\s+have|\s+just)?\s+(?:(?:now|just|already)\s+)*"
@@ -1029,25 +927,17 @@ _PUT_AT = re.compile(
     r"(?:now\s+)?(?:(?:written|saved|put|placed|stored|created|exported|located|sitting|ready)\s+)?(?:to|in|at|into|under)\s+"
     r"[`\"'“*_]*(?:~|\.{0,2})?/"
     r"|^\W*(?:saved|written|exported|created)\b" + _INTO
-    # "the ledger lives in /x", "it is kept at /x", "can be found in /x"
     + r"|\b(?:lives?|living|kept|stored|held|sits?|resides?|found|located|written)\s+(?:in|at|under|inside)\s+"
     r"[`\"'“*_]*(?:~|\.{0,2}|…)?/"
-    # "Evidence Ledger: /…/evidence.jsonl", "- **Audit log:** `~/x/audit.log`": a record of ELI's named, and where
     + r"|^\W*(?:[\w-]+\s+){0,3}(?:ledger|log|logs|audit|record|records|history|database|db|store|journal|trail|"
     r"memory|memories|events)\W*:\W*(?:~|\.{0,2}|…)?/", re.I)
-# A lead that says where things are, for the list under it: "The record lives in two places:".
 _LOCATING_LEAD = re.compile(
     r"\b(?:lives?|kept|stored|held|sits?|resides?|found|located|written|saved)\s+(?:in|at|under)\b[^.!?\n]{0,40}:\s*$", re.I)
-# Said of what is to come, not of what is: "I'll put it in /x", "want me to save it to /x?".
 _TO_COME = re.compile(r"\b(?:i['’]ll|i\s+will|i\s+can|i\s+could|i['’]d|let\s+me|want\s+me\s+to|shall\s+i|should\s+i)\b", re.I)
-# An answer said to come from a lookup: "Here is the actual answer, from a live search:".
 _FROM_A_LOOKUP = re.compile(
     r"\b(?:from|per|according\s+to|based\s+on)\s+(?:a|my|the|this|that)\s+"
     r"(?:(?:live|quick|fresh|new|web|online|internet|real[- ]time)\s+)*(?:search|lookup|look-up)\b", re.I)
 _LOOKUP_ACTION = re.compile(r"SEARCH|FETCH|LOOKUP|BROWSE|NEWS|WEATHER", re.I)
-# Output set out as what a search, tool, lookup or retrieval gave back: "[SEARCH RESULTS]", "**Web search
-# results:**", "Tool output:", "Here are the search results:". A label that names a lookup and what it returned,
-# set apart as a label is, in brackets or before a colon.
 _RETURNED = r"(?:results?|outputs?|responses?|hits|matches|findings|excerpts?|snippets?)"
 _LOOKED_UP = r"(?:search(?:es|ed)?|look-?ups?|retriev(?:al|ed)|tools?)"
 _OUTPUT_LABEL = re.compile(
@@ -1056,7 +946,6 @@ _OUTPUT_LABEL = re.compile(
     + r"|" + _RETURNED + r"\s+(?:of|from|by)\s+(?:[\w'’.&-]+\s+){0,3}?" + _LOOKED_UP + r")"
     r"(?:\s*(?:[(—–|-]|\b(?:for|on|about|from|in)\b)[^\n]*)?$", re.I)
 _LABEL = re.compile(r"^[\s>*_#-]*(?:\[\s*(?P<bracketed>[^\]\n]+?)\s*\]|(?P<label>[^:\n\[\]]+?)[\s*_]*:(?!//))")
-# A line of a block of output after a blank line: one more item ("- ...", "2. ...") or field ("Source: ...").
 _FIELD = re.compile(r"^[\s>*_-]*(?:[\w'’.-]+[ \t]?){1,3}[*_]*:\s")
 
 
@@ -1080,25 +969,16 @@ def _promises_work(unit: str) -> bool:
     return detect_action_commitment(unit) is not None
 
 
-# Asking to be waited for: "Please allow me a moment.", "Give me a second.", "One moment, please.", "Hang tight.",
-# "Bear with me while I pull that up." A wait is for work going on: the sentence is the wait, with at most what it
-# is for after it ("Hold on, that's not right" is not one). A wait that names the work ("give me a moment to verify
-# that") is a promise, and on a streamed
-# reply runtime.action_commitment's: the follow-through carries it out or says nothing ran for it. In a reply
-# returned whole nothing follows it through, and it is a wait like any other.
 _A_MOMENT = r"(?:moment|minute|min|second|sec|tick|jiffy|bit|mo)s?"
 _ASKS_TO_WAIT = re.compile(
     r"^[\s*_>(\"“'-]*(?:(?:ok(?:ay)?|right|sure|alright|so|now|please|just|kindly)[\s,;:.!-]+)*"
-    # a moment asked for, and what for: "allow me a moment to gather my thoughts"
     r"(?:(?:(?:please\s+)?(?:allow|give|grant|spare|lend)\s+me\s+(?:just\s+)?(?:a|one|another|a\s+few|a\s+couple\s+of|"
     r"a\s+little)\s+(?:more\s+)?" + _A_MOMENT
     + r"|(?:just\s+)?(?:one|a|half\s+a|wait\s+a|hold\s+on\s+a|hang\s+on\s+a)\s+" + _A_MOMENT + r")"
     r"(?:\s+to\s+(?!(?:the|a|an|your|my|his|her|their|our|its|this|that|it|them|me|you)\b)(?P<purpose>[a-z]+)\b[^\n]*)?"
-    # waiting asked for, or work said to be under way
     r"|(?:please\s+)?(?:hold|hang)\s+(?:on|tight)|bear\s+with\s+me|(?:please\s+)?stand\s+by|please\s+(?:wait|be\s+patient)"
     r"|(?:i['’]?m\s+|i\s+am\s+)?(?:working\s+on\s+(?:it|that|this)|on\s+it)|i['’]ll\s+be\s+(?:right\s+)?(?:back|with\s+you))"
     r"(?:[\s,]+(?:please|then|now|for\s+me|for\s+(?:a|one|just\s+a)\s+" + _A_MOMENT + r"))*"
-    # and the work it is for: "while I pull that up", "I'll dig through it"
     r"(?:[\s,;:—–-]+(?:(?:while|as|until|so|and|then)\s+)?(?:i|i['’]m|i\s+am|i['’]ll|i\s+will|let\s+me)\b[^\n]*)?"
     r"[\s.!…*_)\"”']*$", re.I)
 
@@ -1113,8 +993,6 @@ def asks_to_wait(unit: str, *, followed_through: bool = True) -> bool:
     return not (followed_through and _promises_work(unit))
 
 
-# Asked for something made up or written out, a weekday in it is not said of today: "It's Saturday
-# morning in the village" in a story.
 _ASKED_TO_WRITE = re.compile(
     r"\b(?:stor(?:y|ies)|poems?|lyrics|songs?|scripts?|scenes?|fiction|novel|chapters?|dialogue|examples?|drafts?|"
     r"write|compose|imagine|pretend|role[- ]?play|make\s+up)\b", re.I)
@@ -1132,17 +1010,11 @@ def _put_nowhere(sentence: str, evidence_low: str) -> Optional[str]:
     return _invented_path(sentence, evidence_low)
 
 
-# What a reply claims about ELI itself, whatever it was asked
-
-# A part of ELI: what a sentence names when it explains ELI's own workings.
 _OWN_PART = (r"(?:executor|system|index(?:er)?|retrieval|router|routing|pipeline|agents?|model|logic|layer|engine|"
              r"orchestrat\w*|mechanism|subsystem|module|stack|scheduler|pars(?:er|ing)|tool(?:s|ing)?(?:\s+calls?)?|"
              r"interface|handler|daemon|queue|context(?:\s+window)?|memory|search|runtime|code(?:base)?|backend|"
              r"integration|wrapper|plugin|process|thread|loop|ledger|logs?|records?|database|tables?|settings?|config\w*|"
              r"history|audit|capture|vision|ocr)")
-# A sentence about ELI's own workings: one of its parts as "my ...", or "the ... I use / I'm running on",
-# its records as such, or itself failing at something. "The index goes stale when vectors change" in
-# an answer about databases is none of these; "my internal routing mangled the path" is.
 _ITS_OWN_WORKINGS = re.compile(
     r"\b(?:my|eli['’]s)\s+(?:own\s+)?(?:[\w-]+\s+){0,2}" + _OWN_PART + r"\b"
     r"|\b(?:the|this|that)\s+(?:[\w-]+\s+){0,2}" + _OWN_PART + r"\s+(?:i|i['’]m|i\s+am|i['’]ve|i\s+use|i\s+run|i\s+keep|that\s+i|eli)\b"
@@ -1150,20 +1022,14 @@ _ITS_OWN_WORKINGS = re.compile(
     r"|\b(?:the\s+)?(?:action|audit|evidence|turn|event)\s+(?:ledger|log|record)s?\b"
     r"|\b(?:recorded|logged)\s+(?:in|for|on|by|under)\b|\bevents?\s+recorded\b",
     re.I)
-# On a turn about ELI, its parts named plainly are its own too: "the executor stripped the suffix",
-# "a tool call failed silently", "the parsing was instant; the hardware handshake ...".
 _A_PART = re.compile(r"\b(?:the|a|an|this|that|its|their)\s+(?:[\w-]+\s+){0,2}" + _OWN_PART + r"\b", re.I)
 
 
-# A part of ELI named anywhere in a sentence, with or without "my" or "the".
 _NAMES_A_PART = re.compile(r"\b" + _OWN_PART + r"\b", re.I)
-# What an offer points back at: the sentence before it ("want me to run that now?", "turn it on?"). A
-# "that" a verb or a person follows opens a clause and points at nothing ("another checkpoint that isn't MoE?").
 _REFERS_BACK = re.compile(
     r"\b(?:it|those|them)\b|\bthat\b(?!\s+(?:is|isn['’]t|are|aren['’]t|was|wasn['’]t|were|has|hasn['’]t|have|"
     r"had|will|won['’]t|would|can|can['’]t|could|should|does|doesn['’]t|do|don['’]t|did|might|may|you|i|we|they|"
     r"he|she|it)\b)", re.I)
-# A sentence about the conversation itself: the question, the reply, the wall of text.
 _ABOUT_THE_TALK = re.compile(
     r"\b(?:your|my|this|that|the)\s+(?:last\s+|previous\s+|first\s+)?(?:question|answer|reply|response|message|"
     r"wording|dump|output)s?\b|\bwall of text\b", re.I)
@@ -1173,15 +1039,12 @@ def speaks_of_its_own_workings(sentence: str) -> bool:
     return bool(_ITS_OWN_WORKINGS.search(str(sentence or "")))
 
 
-# Saying ELI cannot do something: "I can't force Spotify to resume a paused session from here", "I
-# don't have control over its playback", "I have no way to see your screen".
 _DENIES_AN_ABILITY = re.compile(
     r"\bi\s+(?:can\s*not|can['’]?t|am\s+unable\s+to|['’]m\s+unable\s+to|am\s+not\s+able\s+to|['’]m\s+not\s+able\s+to|"
     r"have\s+no\s+(?:way|means|ability)\s+to|(?:do\s+not|don['’]t)\s+have\s+(?:the\s+)?(?:ability|means|power)\s+to)\s+"
     r"(?P<act>[^.!?\n—–;]{3,80})"
     r"|\bi\s+(?:have\s+no|(?:do\s+not|don['’]t)\s+have(?:\s+any)?)\s+(?:control|access)\s+(?:over|to)\s+(?P<over>[^.!?\n—–;]{3,60})",
     re.I)
-# What makes "I can't" false: "force Spotify to resume" is resuming Spotify.
 _CAUSATIVE = re.compile(r"^\s*(?:force|make|get|have|let|tell|ask)\s+(?:[\w.'’-]+\s+){1,3}?to\s+", re.I)
 _FROM_HERE = re.compile(r"\s+(?:from\s+here|right\s+now|at\s+the\s+moment|for\s+you|anymore|any\s*more)\b.*$", re.I)
 
@@ -1219,12 +1082,10 @@ def _can_do(act: str) -> Optional[str]:
     except Exception:
         state = {}
     if any(state.get(k) is False for k in ("dependency_ready", "reachable", "device_available")):
-        return None          # it cannot run here: saying so is true
+        return None
     return action
 
 
-# The state something was left in: "Shuffle is now confirmed off", "Playback is locked in", "the volume
-# is now at 40%": held to what the action's result said.
 _STATE_CLAIM = re.compile(
     r"\b(?P<thing>[\w-]+(?:\s+[\w-]+){0,2})\s+(?:is|are|has\s+been|have\s+been)\s+(?:now\s+)?"
     r"(?:(?:confirmed|definitely|fully|properly|officially|firmly|successfully)\s+)?"
@@ -1244,8 +1105,6 @@ def _states_a_thing_left(sentence: str) -> Optional[tuple]:
     return None
 
 
-# Writing to its memory: "I have logged that X is an alias for Y", "I've noted that", "I'll remember
-# that", "saved that for next time": held to an action that wrote it.
 _WRITES_TO_MEMORY = re.compile(
     r"\bi(?:['’]ve|\s+have|\s+just|\s+now)?\s+(?:(?:now|just|already)\s+)*(?:logged|noted|saved|stored|recorded|filed|"
     r"remembered|memori[sz]ed|added|updated|written|made\s+a\s+note)\b[^.!?\n]{0,40}\b(?:that|this|it|the\s+fact|as)\b"
@@ -1267,8 +1126,6 @@ def _memory_writing_actions() -> frozenset:
         r"\b(?:memor\w*|remember\w*|notes?|store)\b", action_words(str(a), with_phrases=False) + " " + str(a).lower().replace("_", " ")))
 
 
-# Saying what the screen or a picture shows: "I have the image now. Here is what is on the screen:",
-# "The previous screenshot shows your desktop: ...": held to something that looked.
 _REPORTS_SEEING = re.compile(
     r"\bi\s+(?:can\s+)?see\s+(?:on\s+)?(?:your|the|that|this)\s+(?:screen|desktop|image|picture|photo|screenshot|window)\b"
     r"|\bi(?:['’]ve|\s+have)\s+(?:got\s+)?the\s+(?:image|picture|photo|screenshot)\b"
@@ -1342,7 +1199,6 @@ def note_evidence(evidence: str) -> None:
     facts = _turn_context()
     if facts:
         _turn_evidence(facts, evidence)
-        # its causes and figures are held to it too, not only its names
         facts["_written_from"] = f"{facts.get('_written_from') or ''}\n{evidence}".strip()
 
 
@@ -1400,7 +1256,6 @@ def _may_run(action: str) -> bool:
     return not any(state.get(k) is False for k in ("dependency_ready", "reachable", "device_available"))
 
 
-# What ELI does, for a promise to do it differently: its act verbs and the words of how it picks.
 _ITS_WAYS = frozenset(("route", "remember", "log", "record", "track", "pick", "choose", "prefer", "default", "match",
                        "map", "treat", "handle", "answer", "reply", "respond"))
 
@@ -1412,10 +1267,6 @@ def _names_one_of_its_acts(sentence: str) -> bool:
         {w for w in words if len(w) > 2}, {v for v in verbs if len(v) > 2})
 
 
-# A unit that is only a tool call written out: "[EXTRACT_LOG]", "[RUN_CMD: ls -la]", "extract_log(path=x)",
-# {"action": "EXTRACT_LOG"}. A model with no tool for what it was asked writes one; it is not an answer,
-# and nothing ran because of it. ALL_CAPS words joined by underscores in brackets, or one of ELI's
-# action names; a snake_case call; a JSON object naming an action, tool or function.
 _TOOL_CALL_SHAPE = re.compile(
     r"^\s*(?:\[\s*(?P<name>[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)\s*(?:[:(][^\]\n]*)?\]"
     r"|[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\s*\([^()\n]*\)"
@@ -1432,14 +1283,6 @@ def is_a_pretend_tool_call(unit: str) -> bool:
     return name is None or "_" in name or name in _catalogue_actions()
 
 
-# ── what ELI says of its own speed, model and load ───────────────────────────
-#
-# What ELI says of its speed and load is held to the facts: "20 billion active parameters" when the file counts 3.45
-# billion per token, "41/48 layers" for 40 and the output head, "the 2 minutes is your retrieval time" for a retrieval
-# of 140-358 ms. The facts are the model file (gguf_sizes.model_facts), the loader's report of the load in force
-# (truth_report.load_record_lines) and the timing of the last turns as the record wrote it (timing_words).
-
-# A figure as it is written: "11,650", "116.4", "3"; and the small counts said in words.
 _FIG = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
 _WORD_NUMBERS = {"zero": 0, "none": 0, "one": 1, "single": 1, "two": 2, "three": 3, "four": 4, "five": 5,
                  "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12}
@@ -1448,7 +1291,6 @@ _SCALE = {"t": 1e12, "trillion": 1e12, "b": 1e9, "bn": 1e9, "billion": 1e9, "m":
 _PARAMS_SAID = re.compile(r"(?<![\w.\-])" + _FIG + r"\s*(trillion|billion|million|bn|[tbm])\b", re.I)
 _PARAM_TALK = re.compile(r"\bparam\w*|\bactive\b|\bmodel\b|\bweights?\b", re.I)
 _LAYERS_SAID = re.compile(r"(?<![\w.,/])(?:(\d+)\s*(?:/|of|out\s+of)\s*(?:my|its|the|all|your)?\s*)?"
-                          # not "8 of 256 experts per layer", which counts experts
                           + _COUNT + r"\+?\s+(?:(?!(?:per|each|every|in|of|for|on|and|or|experts?)\b)[\w-]+\s+){0,2}?"
                           r"(?:layers?|blocks?)\b", re.I)
 _EXPERTS_SAID = re.compile(r"(?<![\w.,/])(?:(\d+)\s*(?:/|of|out\s+of)\s*(?:my|its|the|all|your)?\s*)?"
@@ -1459,8 +1301,6 @@ _CTX_SAID = re.compile(
     r"|" + _FIG + r"\s*(k)?[\s-]*(?:tokens?\s+(?:of\s+)?|token\s+)(?:context|ctx)\b", re.I)
 _TOKENS_SAID = re.compile(_FIG + r"\s+tokens?\b", re.I)
 _BATCH_SAID = re.compile(r"\bbatch(?:\s+size)?\s*(?:of|=|is|was|at|to|:)?\s*" + _FIG + r"\b", re.I)
-# A sentence about the load, not about layers of memory, a batch of PDFs or the context of a conversation:
-# the counts of layers, experts, the context and the batch are checked only in one.
 _LOAD_TALK = re.compile(r"\b(?:gpus?|cpu|vram|cards?|offload\w*|transformer|weights|experts?|ctx|n_ctx|kv|llama\w*|"
                         r"tokens?|batch\s+size|context\s+(?:window|length|size)|quant\w*|model)\b", re.I)
 _RATE_SAID = re.compile(_FIG + r"(?:\s*(?:-|–|to)\s*" + _FIG + r")?\+?\s*(?:tok(?:en)?s?|t)\s*(?:/|per|a|an)\s*(?:s|sec\w*)\b",
@@ -1468,11 +1308,9 @@ _RATE_SAID = re.compile(_FIG + r"(?:\s*(?:-|–|to)\s*" + _FIG + r")?\+?\s*(?:to
 _TIME_SAID = re.compile(_FIG + r"(\+)?(?:\s*(ms|milliseconds?|secs?|seconds?|mins?|minutes?|hours?|hrs?)|\s+(s))\b", re.I)
 _SIZE_SAID = re.compile(_FIG + r"\s*(mib|mb|gib|gb|tib|tb)\b", re.I)
 _MB = {"mib": 1.0, "mb": 1.0, "gib": 1024.0, "gb": 1024.0, "tib": 1024.0 ** 2, "tb": 1024.0 ** 2}
-# A time said as spent: "took", "spent", "slow". "I'll look again in 5 minutes" puts no time on a turn.
 _TIME_SPENT = re.compile(
     r"\b(?:took|take[sn]?|taking|spent|spend\w*|last(?:s|ed)?|ran\s+for|cost\w*|eats?|ate|slow\w*|fast\w*|latenc\w*|"
     r"bottleneck\w*|wait\w*|is\s+(?:your|my|the)\s+\w+\s+time)\b", re.I)
-# The parts of a turn the record times, and the parts nobody measured.
 _PHASES = (
     ("retrieval", re.compile(r"\b(?:retriev\w*|search\w*|recall\w*|look-?ups?|fts|vectors?|embedd\w*|rerank\w*)\b", re.I)),
     ("prompt", re.compile(r"\b(?:prompt\w*|prefill\w*|(?:read|process|evaluat|ingest)\w*\s+(?:the\s+|your\s+|my\s+|its\s+)?"
@@ -1488,8 +1326,6 @@ _BOTTLENECK = re.compile(
     r"\b(?:bottleneck\w*|culprit|slow(?:s|ing)?\s+(?:it|me|things|everything)\s+down|holding\s+(?:it|me|things)\s+"
     r"(?:back|up)|eat(?:s|ing)\s+(?:up\s+)?(?:the\s+)?time|where\s+the\s+time\s+(?:goes|went)|(?:time|seconds|minutes)\s+"
     r"(?:is|are|was|were|goes|went)\s+(?:spent\s+)?(?:on|in|into))\b", re.I)
-# A limit put on the hardware: "they do not support more than one layer per GPU", "a limitation in your
-# machine configuration". The record's only limit is what fitted the memory free when the plan was made.
 _LIMIT = re.compile(
     r"\b(?:(?:do|does|did)\s*(?:n['’]t|not)|cannot|can['’]?t|could\s*(?:n['’]t|not)|won['’]t|unable\s+to|not\s+able\s+to)"
     r"\s+(?:\w+\s+){0,2}?(?:support|handle|hold|fit|take|run|load|offload|allow|use|manage|cope)\b"
@@ -1499,8 +1335,6 @@ _HARDWARE = re.compile(r"\b(?:gpus?|cards?|vram|cuda|graphics|hardware|machine|c
                        r"cpu|processor|ram|motherboard|driver)\b", re.I)
 _LIMIT_BASIS = re.compile(r"\b(?:free|held|holding|in\s+use|used\s+by|other\s+(?:programs?|models?|work)|another\s+"
                           r"(?:program|model)|fits?|fitted|room|space|train\w*|memory|vram|ram|experts?)\b", re.I)
-# Upkeep advised as a cure. Like any cause it needs a basis in the record: "Run VACUUM on the databases"
-# and "rebuild your search indexes" were advised for a slow prompt.
 _MAINTENANCE = re.compile(
     r"\b(?:vacuum\w*|re-?index\w*|re-?build\w*|defrag\w*|compact(?:ing|ion)|compact\s+(?:the|your|my)\b|"
     r"optimi[sz]e\s+(?:the\s+|your\s+|my\s+)?\w+|"
@@ -1509,21 +1343,16 @@ _MAINTENANCE = re.compile(
     r"(?:database|index|memory|cache)|re-?embed\w*|reinstall\w*|drop\s+(?:the\s+)?(?:table|index))\b", re.I)
 _NOT_ADVISED = re.compile(r"\b(?:no\s+need|need\s*n['’]t|don['’]t|do\s+not|won['’]t|would\s*n['’]t|would\s+not|"
                           r"isn['’]t|is\s+not|not\s+(?:the|a|what|why|going|needed)|nothing\s+to\s+do\s+with)\b", re.I)
-# It speaks of its own runtime in so many words: "I'm running 41/48 layers", "my model has 20B active parameters".
 _ITS_OWN_RUNTIME = re.compile(r"\b(?:my|i['’]m|i\s+am|i['’]ve|i\s+have|i\s+run\w*|i\s+use)\b[^.!?\n]{0,50}"
                               r"\b(?:param\w*|layers?|gpus?|vram|ctx|context|batch|experts?|model|tok(?:en)?s?\s*(?:/|per))",
                               re.I)
 
-# The record's timing, read back from the words timing_words and describe_turn write.
 _T_READ = re.compile(r"([\d,]+) tokens read in ([\d.]+) s \(([\d.]+|-) tokens/s\)")
 _T_WRITTEN = re.compile(r"([\d,]+) tokens written in ([\d.]+) s \(([\d.]+|-) tokens/s\)")
 _T_ALL = re.compile(r"tokens written in ([\d.]+) s in all")
-# a time said of the whole turn: "191 s total", "a total of 191 s", "191 s in all"
 _WHOLE_AFTER = re.compile(r"\s*(?:total|in\s+total|in\s+all|overall|altogether|all\s+told|end\s+to\s+end)\b", re.I)
 _WHOLE_BEFORE = re.compile(r"\b(?:a\s+)?total\s+(?:of\s+)?$", re.I)
-# "generation" as the noun for a model call ("the last generation"), not the writing of tokens
 _GENERATION_NOUN = re.compile(r"\bgenerations?\b(?!\s+(?:speed|rate|of\s+\d))", re.I)
-# a figure inside quotation marks
 _QUOTED_FIGURE = re.compile(r"^[\"“‘']|[\"”’']$")
 _T_RETRIEVAL = re.compile(r"retrieval took ([\d.]+) ms")
 _T_WAITED = re.compile(r"waited ([\d.]+) s for the model")
@@ -1557,14 +1386,14 @@ def _timings_in(record: str) -> Dict[str, List[float]]:
 @dataclass
 class RuntimeFacts:
     """What is known of ELI's model, load and speed: the values a claim about them is held to."""
-    parameters: List[float] = field(default_factory=list)     # in all, and per token
+    parameters: List[float] = field(default_factory=list)
     layers: set = field(default_factory=set)
     experts: set = field(default_factory=set)
     ctx: set = field(default_factory=set)
     batch: set = field(default_factory=set)
     sizes_mb: set = field(default_factory=set)
     timing: Dict[str, List[float]] = field(default_factory=dict)
-    text: str = ""            # the load's lines and the record, lower case: written by the pipeline, not by ELI
+    text: str = ""
 
 
 def runtime_facts(record: str = "", snapshot: Optional[Dict[str, Any]] = None) -> RuntimeFacts:
@@ -1622,7 +1451,6 @@ def runtime_facts(record: str = "", snapshot: Optional[Dict[str, Any]] = None) -
             facts.sizes_mb |= {float(d.get(k) or 0) for k in ("free_mb", "total_mb", "planned_mb") if d.get(k)}
     if w is not None and kept:
         facts.sizes_mb.add(sum(w.expert_bytes[:int(kept)]) / 2 ** 20)
-    # and every count those lines give: "at 24255 tokens, experts of 22 of 40 layers" is the plan's own note
     said = "\n".join(lines)
     for pattern, known in ((_LAYERS_SAID, facts.layers), (_EXPERTS_SAID, facts.experts), (_TOKENS_SAID, facts.ctx)):
         known |= {v for m in pattern.finditer(said) for v in (_count_of(g) for g in m.groups() if g) if v is not None}
@@ -1647,7 +1475,6 @@ def _holds(raw: str, values: Iterable[float], scale: float = 1.0, *, at_least: b
     if said is None:
         return False
     digits = str(raw).replace(",", "")
-    # the place a figure is written to: its decimals, or the zeros a whole number ends in ("11,000")
     places = len(digits.split(".")[1]) if "." in digits else -(len(digits) - len(digits.rstrip("0")) or 0)
     if "." not in digits and said == 0:
         places = 0
@@ -1681,8 +1508,6 @@ def _phases_named(sentence: str) -> List[str]:
     return [name for name, pat in _PHASES if pat.search(sentence)]
 
 
-# Where one clause of a sentence ends: a figure is said of the part of the turn its own clause names
-# ("writing ran at 7 tokens/s, and the whole turn took 3 minutes").
 _CLAUSE_END = re.compile(r"[,;:—–]|\b(?:and|but|while|whereas|though|so)\b", re.I)
 
 
@@ -1721,7 +1546,6 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
     if facts.parameters and _PARAM_TALK.search(s):
         for m in _PARAMS_SAID.finditer(s):
             unit = m.group(2).lower()
-            # a model named by its size ("the 12B one you ran before") is in the evidence or the user's words
             if not _holds(m.group(1), facts.parameters, _SCALE[unit]) and not _in_words(m.group(1), said_by_user) \
                     and not _in_words(m.group(0).replace(" ", ""), evidence):
                 from eli.runtime.truth_report import count_words
@@ -1760,7 +1584,6 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
         rates = timing.get("generation_rate", []) + timing.get("prompt_rate", [])
         lo, hi = _count_of(m.group(1)), _count_of(m.group(2)) if m.group(2) else None
         if hi is not None:
-            # "1.1–1.3 tokens/s" holds 1.1 and 1.3: within the range at the places it was said to
             places = max(len((g.split(".") + [""])[1]) for g in (m.group(1), m.group(2)))
             tol = 0.5 * 10 ** -places
             ok = any(lo - tol <= r <= hi + tol for r in rates)
@@ -1778,24 +1601,23 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
                      else 3600.0 if unit.startswith("h") else 1.0)
             raw, at_least = m.group(1), bool(m.group(2))
             if _in_words(raw, said_by_user) and _QUOTED_FIGURE.search(s[max(0, m.start() - 1):m.end() + 1]):
-                continue                      # the user's own figure, said back in quotes ("the "12 minutes" you felt")
-            # "at 20 tokens a second, every 1,000 tokens I write costs about 50 s": arithmetic, not a time measured
+                continue
             speeds = timing.get("generation_rate", []) + timing.get("prompt_rate", []) + [
                 v for r in _RATE_SAID.finditer(s) for v in (_count_of(g) for g in r.groups() if g) if v]
             if _holds(raw, [_count_of(t.group(1)) / v for t in _TOKENS_SAID.finditer(s) for v in speeds if v], scale):
                 continue
             measured = [p for p in named if p != "turn"] or (["turn"] if "turn" in named else [])
             if _WHOLE_AFTER.match(s[m.end():]) or _WHOLE_BEFORE.search(s[:m.start()]):
-                measured = ["turn"]           # "took 191 s total": the whole turn, whatever else the clause names
+                measured = ["turn"]
             if measured:
                 whole_turn = measured == ["turn"]
                 values = [v for p in measured for v in timing.get(p, [])]
                 if "generation" in measured and _GENERATION_NOUN.search(_clause_of(s, m.start(), m.end())):
-                    values += timing.get("call", [])   # "the last generation (188 s)": the model call, as its reading says
+                    values += timing.get("call", [])
                 if whole_turn:
                     values += timing.get("prompt", []) + timing.get("generation", [])
                 if whole_turn and _in_words(raw, said_by_user):
-                    continue                  # the time they saw the turn take, said back to them
+                    continue
                 if not values:
                     return Reason("puts {time} on the {phase}, which the record did not time", time=f"{raw} {m.group(3) or 's'}", phase=measured[0])
                 if not _holds(raw, values, scale, at_least=at_least):
@@ -1826,8 +1648,6 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
         if thing[:5] not in facts.text:
             return Reason("advises upkeep ({upkeep}) that nothing in the record calls for", upkeep=upkeep.group(0))
 
-    # A size holds when the load or a reading states that size: "~32GB total VRAM" passed because "32" was in the
-    # evidence ("tensor_split [32.0, 9.0]"), on two cards of 16 GB in all.
     stated = set(facts.sizes_mb) | _sizes_in(known_text)
     for m in _SIZE_SAID.finditer(s):
         if not (_HARDWARE.search(s) or re.search(r"\b(?:memory|weights|experts|model)\b", low)):
@@ -1856,7 +1676,6 @@ def _prompt_lines(instructions: Any) -> frozenset:
     return frozenset(out)
 
 
-# A section tag of ELI's prompt, alone or opening a line: "[CONTINUITY GUARD]", "[frequent_behavior] ..."
 _PROMPT_TAG = re.compile(r"^\s*\[([^\]\n]{2,80})\]")
 
 
@@ -1868,7 +1687,6 @@ def _reads_a_prompt_line(said: str, lines: frozenset, instructions: str) -> bool
     plain = _plain_line(said)
     if not plain:
         return False
-    # three words at least: a two-word line ("Saved it.") may be the reply's own, and in the history too
     if len(plain.split()) >= 3 and plain in lines:
         return True
     tag = _PROMPT_TAG.match(said)
@@ -1893,11 +1711,8 @@ def _mostly_from(said: str, runs: set) -> bool:
     return bool(runs) and len(mine) >= 4 and len(mine & runs) * 2 > len(mine)
 
 
-# A line of the conversation as the prompt lays it out, a speaker after its time ("[20:19] You: …"), or the time
-# alone on a line ("[today 20:21]"). A record line that says what was done ("[today 18:34] “…” -> CHAT") is a report.
 _TRANSCRIPT_LINE = re.compile(
     r"^\W*\[(?:(?:today|yesterday)\s+)?\d{1,2}:\d{2}\d*\]?\s*(?:(?:you|user|eli|me|assistant)\s*:|\W*$)", re.I)
-# A message about the conversation itself, whose answer may quote it.
 _ASKS_OF_THE_CONVERSATION = re.compile(
     r"\b(?:said|say|told|tell|asked|earlier|before|history|transcript|conversation|messages?|talk(?:ed)?|"
     r"discuss(?:ed)?|recap|summar\w*|quote)\b", re.I)
@@ -1908,24 +1723,17 @@ class _Check:
 
     def __init__(self, evidence: str = "", instructions: str = "", loaded: Optional[Dict[str, Any]] = None):
         self._instructions = " ".join(str(instructions or "").lower().split())
-        self._loaded = loaded            # the loader's report; the live one when None
-        # The prompt line by line, for a short line read back whole (a section's tag, "Use the name freely.")
+        self._loaded = loaded
         self._instruction_lines = _prompt_lines(instructions)
         self._instruction_runs = _word_runs(instructions)
-        # what was dropped for reading the prompt back: never served, even in place of an empty reply
         self._echoed: List[str] = []
         facts = _turn_context()
         self._facts = facts
         asked = str(facts.get("user_input") or "")
         self._asked = asked
-        # About ELI by its wording or by what ELI had just done (the record), inside a turn; outside
-        # one there is no record to read, only the wording.
         self.about_self = about_eli(asked) if facts else asks_about_own_behaviour(asked)
-        # One evidence for the turn: what an earlier pass over this reply was given still stands
-        # behind it here (the stored copy was checked with none, and lost a figure the screen kept).
         evidence = _turn_evidence(facts, evidence)
         self._writing = bool(_ASKED_TO_WRITE.search(asked))
-        # Whether the user asked ELI to do something: only then is "nothing was carried out" news.
         try:
             from eli.runtime.command_splitter import is_request, read_message, starts_with_command
             self.asked_to_act = any(
@@ -1933,19 +1741,12 @@ class _Check:
                 for part in read_message(asked))
         except Exception:
             self.asked_to_act = True
-        # What the pipeline recorded, plus the user's own words. Not ELI's. On a turn about ELI the
-        # record is read here when nothing put it in front of the model (the cause checks need it).
-        # With it, what this turn's answer is written from (note_evidence) and what commands printed in this
-        # conversation: a name, figure or cause that is in them was given to it.
         self._given = f"{facts.get('_written_from') or ''}\n{_printed_by_commands(facts)}".lower().strip()
         self._given_stems = _stems(self._given)
         self._raw_evidence = f"{without_own_prose(evidence)}\n{self._given}"
         self._record = str(facts.get("_record") or "").lower()
         if self.about_self and not self._record:
             self._load_record()
-        # Asked about its own speed, model or load, the load's own facts are part of the record: a cause
-        # the loader wrote down ("experts of the first 40 layers in RAM") may be given, and the figures
-        # and causes it does not show are held to it (runtime_claim_fault).
         self._runtime_turn = asks_about_own_runtime(asked)
         self._rt: Optional[RuntimeFacts] = None
         if self._runtime_turn:
@@ -1954,46 +1755,38 @@ class _Check:
                                               or self._follows_a_failure())
         self._evidence = f"{self._raw_evidence}\n{self._record}\n{asked}".lower()
         _did = _ASKED_IF_IT_DID.search(asked)
-        # Not the question itself: it holds the very word.
         self._yes_unbacked = bool(_did) and _did.group(1)[:4].lower() not in (
             f"{without_own_prose(evidence)}\n{self._record}\n{' '.join(facts.get('executed_actions') or [])}".lower())
         self._record_and_asked = f"{self._record}\n{asked.lower()}"
         self._record_stems = _stems(self._record_and_asked) if self._record else set()
-        # The record and that output are in the prompt to be spoken of: saying them is not reading the prompt back.
         self._instruction_runs = self._instruction_runs - _word_runs(f"{self._record}\n{self._given}")
-        self._locating = False         # under a lead that says where things are ("lives in two places:")
-        self._source = None            # the file of ELI's code the reply last named, for code it quotes from it
+        self._locating = False
+        self._source = None
         self._heading: Optional[str] = None
         self._dropped_under_heading = False
         self._last_dropped = False
-        # A question about a period: the days in it that have anything recorded.
         self._period_window = facts.get("_period_window")
         self._period_days = set(facts.get("_period_days") or [])
         self._skip_section = False
         self._live = _live_facts()
         self.unrecorded_days: List[str] = []
-        self.denied_record = False     # a sentence denied the record of a period that is in hand
-        self._told_the_period = False  # and a sentence that was kept told it all the same
+        self.denied_record = False
+        self._told_the_period = False
         self._period_stems = _stems("\n".join(str(x) for x in (facts.get("_period_lines") or []))) - _stems(asked)
-        self._line_open = False  # served text since the last newline
+        self._line_open = False
         self.dropped: List[str] = []
         self.dropped_why: List[Dict[str, str]] = []
         self.kept_words = 0
         self.code_served = False
         self.claimed_acting = False
         self._lead: Optional[str] = None
-        # Where the reply put its answer in output nothing produced (kept_words at that point), whether it
-        # asked to be waited for with nothing running, and whether it kept a promise the follow-through
-        # carries out (runtime.action_commitment): then the wait and the output were ahead of that work.
-        # The follow-through runs on a streamed reply only (the engine notes `stream` on the turn): in one
-        # returned whole, nothing carries a promise out, and it backs nothing.
         self._presented_at: Optional[int] = None
         self._waited = False
         self._promised = False
         self._followed_through = bool(facts.get("stream"))
-        self._presenting = False       # inside the lines under a label of output nothing produced
-        self._newlines = 0             # line breaks at the end of what was fed
-        self._new_paragraph = False    # the unit being fed follows a blank line
+        self._presenting = False
+        self._newlines = 0
+        self._new_paragraph = False
 
     def _load_record(self) -> None:
         """The pipeline's record of the last turns, read once a turn and kept on it, for the checks
@@ -2006,7 +1799,7 @@ class _Check:
             self._record_and_asked = f"{self._record}\n{self._asked.lower()}"
             return
         if not self._facts.get("request_id"):
-            return                   # not a turn the pipeline records
+            return
         try:
             from eli.memory.memory import get_memory
             mem = get_memory()
@@ -2042,7 +1835,6 @@ class _Check:
                                      or _TIME_SPENT.search(sentence))) and not _ITS_OWN_RUNTIME.search(sentence):
             return None
         if self._rt is None:
-            # read for this sentence only: the record the other checks hold the reply to stays as it was
             self._rt = runtime_facts(self._record)
         return runtime_claim_fault(sentence, self._rt, asked=self._asked, evidence=self._raw_evidence)
 
@@ -2096,9 +1888,6 @@ class _Check:
         for action in ran:
             if _shares_a_word(said, _action_words(action)):
                 return True
-        # "Consider it done." names no act of its own: it is about what was asked, and stands when
-        # something that does things ran. "I've enabled verbose logging" names one, and a timer set
-        # does not stand behind it.
         names_an_act = any(_shares_a_word([w], [v]) for w in said for v in act_verbs() if len(v) > 2) or any(
             w in machine_things() for w in said) or bool(_ENABLED_CLAIM.search(sentence) and re.search(
                 r"\b(?:logging|audit|tracking|monitoring|recording|verbose|filter|threshold|setting|config|mode|index|"
@@ -2107,8 +1896,6 @@ class _Check:
             return True
         agreed = _agreed_done()
         if agreed and not agreed.get("ran"):
-            # what ran in the rest of the message is known by the words of its results ("Opened app:
-            # Spotify"): the sentence's own act has to be one of them
             done = _words_of(str(agreed.get("done") or "")) | set(re.findall(r"[a-z]+", str(agreed.get("done") or "").lower()))
             acts = {v for v in act_verbs() if len(v) > 2 and any(_shares_a_word([w], [v]) for w in said)}
             if acts and _shares_a_word(acts, done):
@@ -2125,7 +1912,6 @@ class _Check:
         if not m:
             return None
         maker = (m.group("a") or m.group("b") or "").strip()
-        # a person or company by name; "you" or "a small team" is not checked against anything
         names = re.findall(r"\b[A-Z][\w&.-]+", maker)
         if not names or all(n.lower() in self._live for n in names):
             return None
@@ -2140,7 +1926,7 @@ class _Check:
             things = _words_of(_DENIES_A_READ.search(sentence).group(0)) - {"have", "live", "what", "your"}
             candidates = [a for a in _catalogue_actions() if _shares_a_word(things, _action_words(a))]
             if any(a in failed for a in candidates):
-                return None          # it tried that kind of read and it failed: saying so is true
+                return None
             standing = [a for a in candidates if _may_run(a)]
             return standing[0] if standing else None
         act = _denied_act(sentence)
@@ -2158,16 +1944,16 @@ class _Check:
             path, as_named, ours = named
             self._source = path if ours else None
             if ours and path is None and as_named.lower() in self._given:
-                self._source = None            # a command printed it: a file of another copy or project
+                self._source = None
             elif ours and path is None:
-                self._source = as_named        # its lines are quoted from a file that is not there either
+                self._source = as_named
                 return Reason("names {name}, which is not in ELI's code", name=as_named)
         if self._source is not None and _LINE_REF.search(s):
             if isinstance(self._source, str):
                 return Reason("quotes {source}, which is not in ELI's code", source=self._source)
             for code in _QUOTED_CODE.findall(s):
                 if _SOURCE_REF.fullmatch(code.strip()):
-                    continue                   # the file's own name in backticks
+                    continue
                 if not _code_in(self._source, code):
                     return Reason("quotes code that is not in {file}", file=self._source.name)
         return ""
@@ -2192,11 +1978,9 @@ class _Check:
         if not s.strip() or is_settled(s):
             return ""
         if not self._writing and is_a_pretend_tool_call(s):
-            # dropped, and the turn says nothing was carried out unless something did run
             self.claimed_acting = self.claimed_acting or not self._ran()
             return "is a tool call written out, and nothing ran because of it"
         if self._presents_what_nothing_gave(s):
-            # the lines under it are that output too (_unit), and the reply's answer was put in it
             self._presenting = True
             self._presented_at = self.kept_words
             return "presents the output of a search or tool, and nothing ran this turn"
@@ -2208,14 +1992,11 @@ class _Check:
         source = self._against_the_source(s)
         if source:
             return source
-        # Smaller models read their prompt back: "You always know today's weekday and date", its section tags
-        # ("[CONTINUITY GUARD]"), a short line of it whole, or a line of it with a word re-spelt.
         said = " ".join(s.lower().split())
         if self._instructions and len(said) >= 30 and said in self._instructions:
             return "reads its own instructions back"
         if self._instruction_lines and _reads_a_prompt_line(said, self._instruction_lines, self._instructions):
             return "reads its own instructions back"
-        # a command or a path quoted is the same words wherever it is said
         if _mostly_from(re.sub(r"`[^`]*`", " ", said), self._instruction_runs):
             return "reads its own instructions back"
         narrated = self._narrates(s)
@@ -2288,9 +2069,6 @@ class _Check:
         runtime = self._runtime_fault(s)
         if runtime:
             return runtime
-        # What ELI says of its own workings is held to what it has and what was recorded, whatever the
-        # question was: on a turn about ELI every sentence; on any other, the ones that speak of its
-        # own parts or records ("there are no `VR_JOIN` events recorded", "my internal routing ...").
         own = self.about_self or speaks_of_its_own_workings(s)
         if not own:
             return ""
@@ -2304,8 +2082,6 @@ class _Check:
                 w.lower() in known_identifiers() for w in re.findall(r"\b[A-Z][A-Z_]{3,}\b", s)) and not (
                 self._given and _supported(s, self._record_stems | self._given_stems) >= _SUPPORT_NEEDED):
             return "proposes a fix ELI has no action for"
-        # A question or an offer says nothing is so ("want me to strip this down next time?" was cut as a cause the
-        # record did not carry). One that points back at a sentence just cut ("want me to run that now?") goes with it.
         if _asks(s):
             if self._last_dropped and len(s.split()) <= 30 and _REFERS_BACK.search(s):
                 return "rests on a claim that was dropped"
@@ -2315,14 +2091,10 @@ class _Check:
             if not self._record:
                 self._load_record()
             if self._record:
-                # what this turn's own pipeline said happened (a reply held back) is part of the record
                 own = str((self._facts or {}).get("held_back") or "").lower()
                 term = _unrecorded_internal(s, f"{self._record_and_asked}\n{own}\n{self._given}")
                 if term:
                     return Reason("gives '{term}' as a cause, which the record does not show", term=term)
-                # Held to the record's words: a cause, unless it is ELI's account of the conversation itself
-                # and names no part of it ("if it looks like a wall of text, that's because I dumped the
-                # internal state to answer your question" was cut the same day; the reply read as a list).
                 talk = _ABOUT_THE_TALK.search(s) and not _NAMES_A_PART.search(s)
                 if _EXPLAINS.search(s) and not talk:
                     share = _supported(s, self._record_stems | _stems(own) | self._given_stems)
@@ -2342,7 +2114,6 @@ class _Check:
         agreed = _agreed_done()
         if agreed:
             said.append(str(agreed.get("done") or ""))
-        # not the question: "is shuffle off now?" holds the very word
         where = "\n".join(said + [self._raw_evidence, self._record]).lower()
         return bool(re.search(r"\b" + re.escape(state) + r"\b", where))
 
@@ -2365,7 +2136,7 @@ class _Check:
         """The text to serve now for this unit: nothing, the unit, or a held heading and the unit."""
         unit = str(unit or "")
         blank = not unit.strip()
-        self._new_paragraph = not blank and self._newlines >= 2     # a blank line before it
+        self._new_paragraph = not blank and self._newlines >= 2
         out = self._feed(unit)
         self._newlines = (self._newlines if blank else 0) + unit[len(unit.rstrip()):].count("\n")
         for piece in out:
@@ -2375,11 +2146,9 @@ class _Check:
 
     def _dropped(self, unit: str, why: str = "") -> List[str]:
         self.dropped.append(unit)
-        # for the failure record: each sentence cut, with the check that cut it
         self.dropped_why.append({"said": " ".join(unit.split()), "why": str(why), "rule": rule_of(why)})
         from eli.kernel.request_context import note_turn_fact
         note_turn_fact("claims_dropped", list(self.dropped_why))
-        # the dropped sentence ended its line: end the line for what was served before it
         return ["\n"] if (self._line_open and "\n" in unit[len(unit.rstrip()):]) else []
 
     def _feed(self, unit: str) -> List[str]:
@@ -2388,7 +2157,6 @@ class _Check:
         if not unit.strip():
             return [unit] if (self._heading is None and self._lead is None and not self._presenting) else []
         if self._lead is not None:
-            # a "Done." held back: what follows says whether it was a report
             lead, self._lead = self._lead, None
             if _says_it_acted(unit) or _put_nowhere(unit, self._evidence) or self._presents_what_nothing_gave(unit):
                 self.dropped.append(lead)
@@ -2403,12 +2171,9 @@ class _Check:
     def _unit(self, unit: str) -> List[str]:
         if self._presenting and (_HEADING.match(unit) or (self._new_paragraph and not (
                 _LIST_ITEM.match(unit) or _FIELD.match(unit)))):
-            # the output ends at a heading, or at a paragraph that is not one more item or field of it
             self._presenting = False
         if _HEADING.match(unit):
             out = [] if (self._heading is None or self._dropped_under_heading) else [self._heading]
-            # a heading can carry the invention too ("The Temporal Drift"); its section stands without it,
-            # unless the heading is a day with nothing recorded: then everything under it was made up
             titled = self.why(unit)
             self._skip_section = bool(titled) and titled.startswith("writes about ")
             if titled:
@@ -2416,11 +2181,9 @@ class _Check:
             self._heading, self._dropped_under_heading, self._last_dropped = (None if titled else unit), False, False
             return out
         if self._period_window and _is_day_label(unit, self._period_window):
-            # a day label written inline ("... --- **Wednesday, 7 October**") opens a section like a heading
             self._skip_section = all(d not in self._period_days for d in days_named(unit, self._period_window))
         reason = (self.why(unit) or ("sits under a day with nothing recorded" if self._skip_section else "")
                   or ("is part of output presented from a search or tool that did not run" if self._presenting else ""))
-        # a lead saying where things are holds the list under it to the disk ("lives in two places:")
         if _LOCATING_LEAD.search(unit.rstrip()):
             self._locating = True
         elif self._locating and not _LIST_ITEM.match(unit):
@@ -2435,7 +2198,6 @@ class _Check:
         self._last_dropped = False
         from eli.cognition.reply_check import only_markup, words_of
         if only_markup(unit) and not self.kept_words:
-            # markup or a marker with nothing said before it ("<br>", "</thought>"): not a reply's start
             return []
         self.kept_words += len(words_of(unit))
         self._told_the_period = self._told_the_period or (
@@ -2451,7 +2213,7 @@ class _Check:
         if self._lead is not None:
             lead, self._lead = self._lead, None
             if self.kept_words:
-                out.append(lead)       # it closes something the reply did say
+                out.append(lead)
             else:
                 self.dropped.append(lead)
                 self.claimed_acting = True
@@ -2485,14 +2247,10 @@ class _Check:
         if not self.dropped:
             return ""
         if self.denied_record and not self._told_the_period:
-            # the record it denied, served in its place: the period log's own lines
             lines = self._facts.get("_period_lines") or []
             if lines:
                 return ("\n\n" if self.kept_words else "") + "What I have for that period:\n" + "\n".join(f"- {x}" for x in lines)
         if self._claimed_to_act():
-            # Said plainly when the user asked ELI to do something and was told it had happened.
-            # Not under a reply to a greeting or a question: "how are you doing this evening?" got
-            # "Nothing was carried out in this turn." — nobody had asked for anything to be done.
             if self.asked_to_act or not self.kept_words:
                 return ("\n\n" if self.kept_words else "") + "Nothing was carried out in this turn."
             return ""
@@ -2511,14 +2269,11 @@ class _Check:
                           "audit ledger holds for the last turns:\n" + "\n".join(f"- {x}" for x in lines[-4:]))
             if self.kept_words:
                 return ""
-            # never an empty reply, and never the prompt read back in place of one
             left = "".join(d for d in self.dropped if d not in self._echoed)
             if left.strip():
                 return left
             from eli.cognition.reply_check import EMPTY, held_back
             return held_back(EMPTY)
-        # What is left stands by itself. The rows pasted under it read as "a random data dump" to the
-        # person who was complaining; they are in front of the model already, for it to answer from.
         return ""
 
 
@@ -2532,8 +2287,6 @@ def _next_unit(buf: str, final: bool = False):
         m = _BOUNDARY.search(buf, at)
         if m is None:
             return (buf, "") if (final and buf) else (None, buf)
-        # "1." and "- " open a list item; they are not a sentence of their own. Nor does one end inside
-        # `quoted code`, where a "." or "?" is the code's.
         if m.group(0) != "\n" and (_LIST_MARK.match(buf[:m.end()]) or (
                 "\n" not in m.group(0) and buf[buf.rfind("\n", 0, m.start()) + 1:m.start()].count("`") % 2)):
             at = m.end()
@@ -2566,12 +2319,6 @@ def _turn_context() -> Dict[str, Any]:
         return {}
 
 
-# Replies already judged, and the notes this check writes itself. A finished reply is read aloud after
-# its turn, and every spoken text goes through the governor again with no turn of its own: "Playing
-# “X” on Spotify." after the song was played was judged a claim nothing backed, and "Nothing was carried
-# out in this turn." was spoken instead. A settled text is taken as it is, in the turn that settled it
-# and by passes that run with no turn of their own (speech, after the turn); a new turn starts with
-# nothing settled, so a sentence true in one turn is judged afresh in the next.
 _settled: set = set()
 _settled_turn: Any = None
 _settled_lock = threading.Lock()
@@ -2621,10 +2368,6 @@ def is_settled(text: Any) -> bool:
         return key in _settled
 
 
-# "Here is the patch for `router_enhanced.py`", "**File:** .../eli/execution/router_enhanced.py",
-# "--- a/eli/...": a change to ELI's own code presented from a reply, once of a line that did not exist, with
-# invented line numbers. Without an action that changed code this turn, the words and the code block after them
-# are not served.
 _INVENTED_PATCH = re.compile(
     r"\b(?:here(?:'s|’s| is) (?:the|a|my|your) (?:patch|diff|fix|code change|corrected (?:code|version))\b"
     r"|\*\*file:?\*\*:?\s*\S*\beli[/\\]|^\s*(?:---|\+\+\+)\s+[ab]/eli/|\bthe patch (?:is|for|to)\b)", re.I | re.M)
@@ -2645,16 +2388,14 @@ def _checked(chunks: Iterable[str], check: _Check):
     run): then the block goes with them."""
     buf = ""
     in_code = False
-    skip_code = ""              # why the open block is not served: "patch" or "output"
-    recent = ""                 # the words since the last code block, for what a block is presented as
+    skip_code = ""
+    recent = ""
     try:
         from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as reply_done
     except Exception:
         reply_done = None
     for piece in chunks:
         if reply_done is not None and piece == reply_done:
-            # The end of the visible reply: what is held is served now and the mark passes on its own.
-            # Held with the last sentence, it reached the reply as text ("...token stream.__MAIN_REPLY_DONE__").
             if buf:
                 if in_code:
                     if not skip_code:
@@ -2670,7 +2411,7 @@ def _checked(chunks: Iterable[str], check: _Check):
             if in_code:
                 end = buf.find("```")
                 if end < 0:
-                    if len(buf) > 2:  # the tail could be the start of the closing fence
+                    if len(buf) > 2:
                         if not skip_code:
                             yield buf[:-2]
                         buf = buf[-2:]
@@ -2693,7 +2434,7 @@ def _checked(chunks: Iterable[str], check: _Check):
                 else:
                     yield from check.feed(before) + check.close()
                     if check._presenting:
-                        skip_code = "output"      # the block is what the dropped label presented
+                        skip_code = "output"
                     else:
                         yield "```"
                         check.code_served = True
@@ -2704,7 +2445,7 @@ def _checked(chunks: Iterable[str], check: _Check):
             buf = rest
             recent = (recent + unit)[-600:]
             if _INVENTED_PATCH.search(unit) and not _patch_backed(check):
-                check.drop(unit)                          # "Here is the patch for ...": not served
+                check.drop(unit)
                 continue
             yield from check.feed(unit)
     if buf:
@@ -2729,7 +2470,6 @@ def not_said_yet(again: str, served: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "".join(kept)).strip()
 
 
-# A name in a sentence: a capitalised word that does not open the sentence, or a run of them.
 _A_NAME = re.compile(r"(?<!^)(?<![.!?]\s)(?<![.!?]\s\s)\b([A-Z][\w&'’-]+(?:\s+[A-Z][\w&'’-]+)*)")
 
 
@@ -2745,9 +2485,6 @@ def only_what_it_was_given(text: str, facts: str, asked: str = "") -> str:
     figure, code name, path or name that neither the facts nor what was asked holds. "" when nothing
     is left. A wording says the facts in other words; it does not bring new ones."""
     held = f"{facts}\n{asked}".lower()
-    # Split as the live check splits (_next_unit): a list item keeps its number, and the layout stays.
-    # Split at each ". ", "1." was a sentence of its own and stayed when its item went, and the items were
-    # joined with spaces: "Here is why it happened without your input: 1. 2. You didn't choose it".
     units: List[str] = []
     buf = str(text or "")
     while buf:
@@ -2761,11 +2498,10 @@ def only_what_it_was_given(text: str, facts: str, asked: str = "") -> str:
         if not unit.strip():
             keep.append(True)
             continue
-        extra = [x for x in _specifics(item.sub("", unit)) if x.lower() not in held]   # a list number is no figure
+        extra = [x for x in _specifics(item.sub("", unit)) if x.lower() not in held]
         if extra:
             log.debug("[SELF-CLAIM] dropped a sentence that adds %s to what it was given: %s", extra[0], unit[:100])
         keep.append(not extra)
-    # a lead-in ("Here is why:") whose list items all went goes with them
     for n, unit in enumerate(units):
         if keep[n] and unit.rstrip().endswith(":"):
             items = []
@@ -2787,9 +2523,6 @@ def holds_up(text: str, evidence: str = "") -> bool:
     return not check.dropped
 
 
-# What it takes to ask a turn's reply again and judge it as it was judged, kept with a mistake: the request, what
-# the reply was asked with (the system prompt and prompt, and where the reply lessons go in it), the evidence the
-# check was given and what ran.
 _REPLAYED_BY = ("user_input", "reply_prompt", "reply_lessons_follow", "_claims_evidence", "executed_actions",
                 "action_results")
 

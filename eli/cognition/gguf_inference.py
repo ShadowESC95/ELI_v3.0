@@ -39,8 +39,6 @@ def _eli_normalize_prompt(prompt=None, messages=None, system=None, **kwargs):
             sys_text = sys_text or content
         elif role in ("user", "assistant"):
             turns.append({"role": role, "content": content})
-    # The message to answer is the user's last; what came before it is the conversation so far, laid out as ELI's own
-    # chat path lays it out (session_continuity). Every turn joined into one message had a small model answer the first.
     last = next((i for i in range(len(turns) - 1, -1, -1) if turns[i]["role"] == "user"), None)
     if last is None:
         return sys_text, "\n".join(t["content"] for t in turns) or str(fallback)
@@ -63,7 +61,6 @@ import threading
 import time
 import zlib
 
-# Logger for suppressed-exception reporting, needed before the module's main logger exists.
 import logging as _swlog_logging
 _SWLOG = _swlog_logging.getLogger(__name__)
 
@@ -74,16 +71,11 @@ from pathlib import Path
 from eli.plugins.sandbox import entry_point
 from typing import Optional, Dict, Any, Generator, List, Sequence, Union
 
-# The engine's native library may not load: Windows refuses a file it does not trust (Smart App Control,
-# an Application Control policy), a library beside it is missing, or it was built for another processor.
-# ELI still opens; no model loads, and a load says why (core/llama_cpu_compat.runtime_failure_notice).
 try:
     from eli.core.llama_cpu_compat import quiet_loader_errors
     quiet_loader_errors()
 except Exception:
     _SWLOG.debug("the loader's error mode was left as it was", exc_info=True)
-# Before the first import of llama_cpp: after it, the bundled processor-only build stays for the process. Only the
-# window switched the GPU pack on, so ELI without a window (the terminal, the API) never used it.
 from eli.core.gpu_pack_runtime import try_activate_gpu_pack
 try_activate_gpu_pack(verify=False)
 try:
@@ -129,7 +121,6 @@ def _as_int(value, fallback):
         return int(fallback)
 
 
-# Set when llama.cpp refused a quantized KV cache here (no flash attention): the default cache is used from then on.
 _kv_cache_refused = False
 
 
@@ -160,7 +151,6 @@ def _requested_ctx(settings: Dict[str, Any], model_path) -> int:
 
 _last_error: Optional[str] = None
 _last_params: Dict[str, Any] = {}
-# ELI_GGUF_MODEL_PATH values already reported missing: said once each.
 _MISSING_ENV_PATHS_SAID: set = set()
 
 
@@ -184,7 +174,6 @@ def loaded_model_path() -> Optional[Path]:
 def get_model_path() -> Optional[Path]:
     from eli.core.paths import resolve_runtime_path
 
-    # Strongest override: an explicit file path; if it is missing, no other model is chosen in its place.
     from eli.core.gguf_sizes import first_part
     env_path = os.environ.get("ELI_GGUF_MODEL_PATH")
     env_path = str(first_part(env_path)) if env_path else env_path
@@ -200,7 +189,7 @@ def get_model_path() -> Optional[Path]:
         return loaded
 
     from eli.core.paths import test_mode
-    if test_mode():                      # a test never finds this machine's model through its settings
+    if test_mode():
         return None
 
     settings = _load_runtime_settings()
@@ -213,7 +202,6 @@ def get_model_path() -> Optional[Path]:
                 if p.exists():
                     return p
 
-    # Next: (models dir, filename) pair
     model_name = os.environ.get("ELI_GGUF_MODEL")
     models_dir = os.environ.get("ELI_MODELS_DIR")
     if model_name and models_dir:
@@ -221,7 +209,6 @@ def get_model_path() -> Optional[Path]:
         if cand.exists():
             return cand
 
-    # Next: PATHS.model (portable dirs / platformdirs)
     try:
         from eli.core.paths import PATHS
         cand = getattr(PATHS, "model", None)
@@ -238,7 +225,6 @@ def get_model_path() -> Optional[Path]:
         if p.exists():
             return p
 
-    # Last resort: the model this process already runs (the GUI hands it over via _llm, not the settings); explicit config still wins.
     for _src in (globals().get("_live_runtime_override"),
                  globals().get("_live_runtime_params")):
         try:
@@ -250,7 +236,6 @@ def get_model_path() -> Optional[Path]:
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
 
-    # And the loader's snapshot on disk, which survives a reload of this module.
     try:
         import json as _json_rs
         from eli.core.paths import get_paths as _gp_rs
@@ -353,7 +338,6 @@ def _is_thinking_model(model_path: Optional[Path] = None) -> bool:
     return _think(metadata=md, path=_loaded_model_path_str())
 
 
-# Thread-local "force no-think" scope for calls that only phrase known facts or must return a fixed shape (`with force_no_think():`).
 _NO_THINK_TLS = threading.local()
 
 
@@ -399,7 +383,6 @@ def _no_think_prefill(*, structured: bool, max_tokens) -> str:
     _glm = _is_glm_model()
     _closed_think = "<think>\n\n</think>\n\n"
     _open_think = "<think>\n\n"
-    # Utility scopes suppress thinking even on models the heuristics miss, or an unclosed block eats the whole budget.
     if _force_no_think_active():
         return _closed_think
     if not _is_thinking_model():
@@ -440,7 +423,6 @@ def _canonical_eli_persona() -> str:
     from eli.core.config import DEFAULT_PERSONA
     return DEFAULT_PERSONA
 
-# A hypothetical answer to search with, or a bare factual one: no persona, no filler.
 FACTUAL_ANSWER_SYSTEM = "You are a knowledge assistant. Write a short factual answer (2-3 sentences, no roleplay, no filler)."
 
 
@@ -512,7 +494,6 @@ def _clean_eli_output(text: str) -> str:
     t = t.replace("assistant\n", "")
     t = t.strip()
     t = re.sub(r"^\s*ELI:\s*", "", t)
-    # Weak or short-context models sometimes echo ELI's prompt scaffolding: cut the reply at the first marker.
     _scaffold_markers = (
         "--- BRIEF ---", "--- END HISTORY", "END HISTORY ---", "--- END BRIEF",
         "--- CONVERSATION HISTORY", "--- CONVERSACTION HISTORY", "CONVERSACTION HISTORY",
@@ -523,7 +504,6 @@ def _clean_eli_output(text: str) -> str:
     _hits = [_low.find(m.lower()) for m in _scaffold_markers if m.lower() in _low]
     if _hits:
         t = t[:min(_hits)].strip()
-    # Strip canned completion-style prefixes the model outputs in prompt-continuation mode
     t = re.sub(r"^\s*Short\s+answer\s*:\s*", "", t, flags=re.I)
     t = re.sub(r"^\s*(?:Answer|Response|Reply)\s*:\s*", "", t, flags=re.I)
     t = t.strip()
@@ -535,22 +515,19 @@ def _clean_eli_output(text: str) -> str:
         salvaged = strip_persona_drift_prefix(t)
         if salvaged:
             return salvaged
-        return t  # empty responses are worse than imperfect ones
-    # Strip model meta-commentary appended after main response
+        return t
     t = re.sub(r'\s*\(Note:[^)]{0,400}\)', '', t, flags=re.I).strip()
     t = re.sub(r'\s*\[Note:[^\]]{0,400}\]', '', t, flags=re.I).strip()
     t = re.sub(r'\s*\(Note:.*$', '', t, flags=re.I | re.DOTALL).strip()
 
     if not t.strip():
         log.debug("[GGUF][CLEAN] Empty after cleaning, returning raw fallback")
-        # Strip think and meta-commentary from the fallback too: never surface raw chain-of-thought.
         from eli.cognition.model_output_tokens import (
             contains_hard_cut_marker,
             strip_special_tokens as _strip_fallback,
         )
         raw_fallback = _strip_think_text(str(text or "")).strip()
         raw_fallback = re.sub(r'\s*\(Note:.*$', '', raw_fallback, flags=re.I | re.DOTALL).strip()
-        # Multimodal EOI floods (`<image|>` only) stay empty.
         if contains_hard_cut_marker(raw_fallback):
             raw_fallback = _strip_fallback(raw_fallback)
         return raw_fallback if raw_fallback else ''
@@ -562,12 +539,11 @@ def _strip_think_stream(chunks):
     adds no latency and is a pure pass-through otherwise."""
     from eli.cognition.chat_template import reasoning_markers
     pats = _reasoning_patterns()
-    # what an opener starts with, to know whether a short head may still become one
     heads = [re.sub(r">$", "", o.strip()).lower() if re.fullmatch(r"<[A-Za-z_][\w-]*>", o.strip())
              else o.strip().lower() for o, _c in reasoning_markers()]
     longest = max((len(h) for h in heads), default=0) + 8
     buf = ""
-    mode = "detect"  # detect → suppress → pass  (or detect → pass)
+    mode = "detect"
     closer = None
     for chunk in chunks:
         raw = chunk.get("response", "") if isinstance(chunk, dict) else str(chunk or "")
@@ -583,7 +559,7 @@ def _strip_think_stream(chunks):
             if opened is not None:
                 mode, closer = "suppress", opened
             elif (low == "" or any(h.startswith(low) for h in heads)) and len(buf) < longest:
-                continue          # still undecided: leading whitespace or part of an opener
+                continue
             else:
                 mode = "pass"
                 yield {"response": buf}
@@ -624,7 +600,6 @@ def _stream_clean_chunks(chunks):
     def _mid_sanitize(raw: str) -> str:
         if contains_hard_cut_marker(raw):
             return strip_special_tokens(raw, strip_edges=False)
-        # Fast path: most chunks have no scaffolding — keep bytes intact.
         if "<" not in raw and "[" not in raw:
             return raw
         return strip_special_tokens(raw, strip_edges=False)
@@ -661,7 +636,6 @@ def _stream_clean_chunks(chunks):
         if len(head_buffer) >= max_head:
             started = True
             fallback = re.sub(r"^\s*(?:ELI|Assistant|AI)\s*:\s*", "", head_buffer, flags=re.I)
-            # Preserve interior whitespace; only trim role-label leftovers.
             fallback = strip_special_tokens(fallback, strip_edges=False)
             if fallback.strip():
                 yield {"response": fallback}
@@ -674,16 +648,14 @@ def _stream_clean_chunks(chunks):
 
 _llm: Optional[Llama] = None
 _live_runtime_override: Optional[Dict[str, Any]] = None
-# What the last load asked for and loaded (requested/effective, plan, per device), as written to runtime_snapshot.json.
 _ELI_EFFECTIVE_RUNTIME_REPORT: Dict[str, Any] = {}
-_load_failed: bool = False  # sentinel: don't retry after a confirmed failure
+_load_failed: bool = False
 _last_load_error: Optional[str] = None
 try:
     from eli.runtime.native_locks import LLAMA_CPP_NATIVE_LOCK as _LLM_CALL_LOCK
 except Exception:
     _LLM_CALL_LOCK = threading.RLock()
 
-# Foreground preemption: a turn or a requested load sets _FG_PRIORITY; background calls yield (ELI_FG_PREEMPT=0: off).
 try:
     from eli.runtime.native_locks import FOREGROUND_WAITING as _FG_PRIORITY, foreground_waiting
 except Exception:
@@ -696,13 +668,9 @@ except Exception:
             yield
         finally:
             _FG_PRIORITY.clear()
-# Keep the ctypes abort callback alive for the process lifetime.
 _LLAMA_ABORT_CB = None
-# Set at shutdown to abort every in-flight generation at the next token (a native call cannot be killed mid-thread).
 _SHUTDOWN = threading.Event()
-# Set by Stop during chat generation: the same cooperative abort, without tearing down the model.
 _USER_CANCEL = threading.Event()
-# Set while the loaded model is let go of (unload or switch): every call on it stops at its next token or in its prompt evaluation.
 _LETTING_GO = threading.Event()
 _bg_tls = threading.local()
 
@@ -831,7 +799,7 @@ def _should_abort_generation(background: bool) -> bool:
         return True
     if _SHUTDOWN.is_set() and not getattr(_bg_tls, "allow_during_shutdown", False):
         return True
-    if _LETTING_GO.is_set():             # the model is being unloaded or replaced (_let_go_of_model)
+    if _LETTING_GO.is_set():
         if background:
             _bg_tls.cut_short = True
         return True
@@ -964,7 +932,6 @@ def load_request(model_path, settings: Optional[Dict[str, Any]] = None, **overri
         main_gpu=_as_int(os.environ.get("ELI_GGUF_MAIN_GPU") or main_gpu, 0),
         cpu_only=_force_cpu or str(settings.get("compute_mode") or "").strip().lower() == "cpu"
         or str(os.environ.get("ELI_FORCE_GPU_LAYERS", "")).strip() == "0",
-        # set by the user (typed in Settings, or the operator's variable): the planner never raises it
         batch_typed=bool(_env_int("ELI_GGUF_N_BATCH", None))
         or str(settings.get("batch_size_source") or "").strip().lower() == "user",
     )
@@ -1030,7 +997,7 @@ def _build_with_plan(plan, req, model_path):
                 return _new_llama(plan), lines, plan, req
         except Exception as err:
             _let_go_of(err)
-            load_plan.forget_plans()         # the plan did not hold: none made before stands for reuse
+            load_plan.forget_plans()
             if (plan.cache_type_k or plan.cache_type_v) and kv_cache_refused(lines) and not _kv_cache_refused:
                 globals()["_kv_cache_refused"] = True
                 log.warning("[LOAD_PLAN] llama.cpp refused a %s KV cache here (it needs flash attention); "
@@ -1040,7 +1007,6 @@ def _build_with_plan(plan, req, model_path):
                 continue
             if not is_retryable_load_failure(lines):
                 if not dropped_pack and gpu_pack_is_too_old() and deactivate_gpu_pack():
-                    # the pack in the way of a model only the bundled runtime reads: drop it and try that
                     dropped_pack = True
                     globals()["Llama"] = __import__("importlib").import_module("llama_cpp").Llama
                     log.warning("[LOAD_PLAN] the GPU pack cannot read this model; loading on the bundled "
@@ -1053,7 +1019,7 @@ def _build_with_plan(plan, req, model_path):
                 e.retryable = False
                 raise e from err
             msg = explain_load_failure(err, lines, model_path, gpu_layers=plan.n_gpu_layers)
-            if attempt >= 3 or (plan.n_gpu_layers == 0 and not plan.devices):     # already on the processor
+            if attempt >= 3 or (plan.n_gpu_layers == 0 and not plan.devices):
                 globals()["_last_load_error"] = msg
                 e = ModelLoadError(msg)
                 e.retryable = True
@@ -1065,7 +1031,6 @@ def _build_with_plan(plan, req, model_path):
             if fresh is None or _same(fresh, plan):
                 fresh = load_plan.on_processor(req)
             if _same(fresh, plan) or getattr(fresh, "cannot_fit", False):
-                # the same plan again would only fail again
                 if getattr(fresh, "cannot_fit", False):
                     msg = f"{msg}\n{fresh.notes[-1]}"
                 globals()["_last_load_error"] = msg
@@ -1137,12 +1102,10 @@ def _requested_and_effective(plan, llm) -> tuple:
     return requested, effective
 
 
-# One load at a time, handed out only when whole; an unload counts instead of waiting, and a late load closes what it made.
 _LOADING = threading.RLock()
 _HANDING_OVER = threading.Lock()
 _unloads = 0
 
-# Only a user action loads a model; background callers get none. A failed load is remembered per file.
 _FAILED_LOADS: Dict[tuple, str] = {}
 _REFUSALS_SAID: set = set()
 
@@ -1225,7 +1188,6 @@ def load_model(force_reload: bool = False, *, request=None):
                 _REFUSALS_SAID.add(why)
                 log.debug(f"[GGUF] not loading the model: {why.splitlines()[0]}")
             return None
-    # A caller inside a model call does not wait for a load on another thread (each would wait for the other): it gets no model now.
     if not _LOADING.acquire(blocking=not (not explicit and _native_lock_held_here())):
         globals()["_last_error"] = "a model is being loaded"
         return None
@@ -1236,7 +1198,7 @@ def load_model(force_reload: bool = False, *, request=None):
             raise RuntimeError("ELI is shutting down: the model is not being loaded")
         target = request.model_path if request is not None else None
         if explicit and target:
-            _FAILED_LOADS.pop(_file_identity(target), None)       # the user picked it again
+            _FAILED_LOADS.pop(_file_identity(target), None)
         unloads_before = _unloads
         try:
             llm = _load_model_now(request)
@@ -1262,7 +1224,6 @@ def load_model(force_reload: bool = False, *, request=None):
     raise RuntimeError("the model was unloaded while it was loading")
 
 
-# Card readings after a close, until two agree (a driver may free memory late): the pause and the most taken.
 _FREED_POLL_S = 0.25
 _FREED_READINGS = 8
 
@@ -1276,7 +1237,6 @@ def _let_go_of_model(*, count_as_unload: bool) -> None:
     global _llm, _unloads
     from eli.core import load_plan
     had = _llm is not None
-    # the cards are read for a switch only: an unload (at exit too) has nothing to plan after it
     before = {d.index: d.free_mb for d in load_plan.devices()} if had and not count_as_unload else {}
     _LETTING_GO.set()
     try:
@@ -1322,7 +1282,6 @@ def _load_model_now(request=None):
     from pathlib import Path as _Path
     from eli.core import load_plan
 
-    # Resolve the path before dropping the handle: a reload that cannot succeed must not destroy the loaded model.
     settings = _load_runtime_settings()
     model_path = request.model_path if request is not None else _model_path_to_load()
     if not model_path:
@@ -1331,14 +1290,11 @@ def _load_model_now(request=None):
     if not model_path.exists():
         raise FileNotFoundError(f"GGUF model not found: {model_path}")
 
-    # What this llama.cpp cannot run is said before the loaded model is let go of (model_load_diagnostics.cannot_run).
     from eli.cognition.model_load_diagnostics import (
         ModelLoadError as _ModelLoadError,
         cannot_run as _cannot_run,
         preflight_gguf_model as _preflight_gguf_model,
     )
-    # (the processor check first: a runtime this processor cannot run is not called at all; a runtime that
-    # did not load in this process is said as it is, with its remedy)
     from eli.core.llama_cpu_compat import preflight_runtime as _cpu_preflight, runtime_failure_notice
 
     def _runtime_loaded():
@@ -1353,14 +1309,11 @@ def _load_model_now(request=None):
             _pe.retryable = False
             raise _pe
 
-    # Let go of the current model before planning the next, so the plan sees the cards as the new model will.
     _let_go_of_model(count_as_unload=False)
 
-    # Place the embedder before planning so the plan sees what it holds; after the let-go, as its lock waits for the model's.
     if not _native_lock_held_here():
         _place_embedder()
 
-    # Co-resident vision: the small fast model loads first so the plan below sees the memory it takes.
     if bool(_runtime_value(settings, "vision_coresident", default=False)):
         try:
             from eli.perception import vision as _eli_vision
@@ -1377,7 +1330,6 @@ def _load_model_now(request=None):
         log.info("[LOAD_PLAN] %s", note)
     log.info("[LOAD_PLAN] %s: %s", model_path.name, plan.describe())
     if getattr(plan, "cannot_fit", False):
-        # a load the plan knows cannot fit only runs out of memory, minutes later: said now instead
         from eli.cognition.model_load_diagnostics import ModelLoadError
         globals()["_last_load_error"] = plan.notes[-1]
         _err = ModelLoadError(plan.notes[-1])
@@ -1393,14 +1345,13 @@ def _load_model_now(request=None):
 
     llm, _load_log, plan, req = _build_with_plan(plan, req, model_path)
     try:
-        load_plan.watch_headroom(plan)       # what llama.cpp takes on each card from here is measured
+        load_plan.watch_headroom(plan)
     except Exception:
         log.debug("[LOAD_PLAN] headroom watch not started", exc_info=True)
-    _warm_up(llm, plan)                      # its buffers at size now, not on the first reply
+    _warm_up(llm, plan)
 
     _kv_loaded = None
     try:
-        # llama.cpp's own KV size for this model replaces the estimate from its header
         from eli.core.gguf_sizes import record_load_report, loaded_cache_types
         record_load_report(model_path, _load_log)
         _kv_loaded = loaded_cache_types(_load_log)
@@ -1436,7 +1387,7 @@ def _load_model_now(request=None):
                                    "free_mb": d.free_mb, "total_mb": d.total_mb,
                                    "planned_mb": round(plan.use_mb.get(d.index, 0.0))} for d in plan.devices]},
         "gpu_offload_supported": gpu_supported,
-        "load_mode": "GPU" if plan.n_gpu_layers != 0 else "CPU",          # -1: every layer
+        "load_mode": "GPU" if plan.n_gpu_layers != 0 else "CPU",
         "n_ctx": effective["n_ctx"],
         "n_gpu_layers": effective["n_gpu_layers"],
         "n_threads": effective["n_threads"],
@@ -1446,7 +1397,6 @@ def _load_model_now(request=None):
         "requested_n_gpu_layers": requested["n_gpu_layers"],
         "requested_n_threads": requested["n_threads"],
         "requested_n_batch": requested["n_batch"],
-        # the cache llama.cpp says it made; what was asked for when it did not say
         "cache_type_k": (_kv_loaded[0] if _kv_loaded else (plan.cache_type_k or "f16")),
         "cache_type_v": (_kv_loaded[1] if _kv_loaded else (plan.cache_type_v or plan.cache_type_k or "f16")),
         "flash_attn": bool(plan.flash_attn),
@@ -1568,7 +1518,6 @@ def _format_chat(system: Optional[str], user: str, *, think: Optional[bool] = No
     model_path = get_model_path()
     fam = _resolve_family_for_loaded(path=model_path)
 
-    # GLM / ChatGLM — [gMASK]<|system|>…<|user|>…<|assistant|> (must precede phi)
     if fam == "glm":
         parts = ["[gMASK]"]
         if system:
@@ -1577,17 +1526,14 @@ def _format_chat(system: Optional[str], user: str, *, think: Optional[bool] = No
         parts.append("<|assistant|>")
         return "".join(parts)
 
-    # Qwen / ChatML format (OpenHermes, Hermes, Dolphin, Zephyr, DeepSeek, Qwen…)
     if fam == "chatml":
         parts = []
         if system:
             parts.append(f"<|im_start|>system\n{system}<|im_end|>")
         parts.append(f"<|im_start|>user\n{user}<|im_end|>")
-        # Prime the assistant turn — do NOT echo back the user message
         parts.append("<|im_start|>assistant\n")
         return "\n".join(parts)
 
-    # Llama-3 instruct format
     if fam == "llama":
         parts = ["<|begin_of_text|>"]
         if system:
@@ -1596,12 +1542,10 @@ def _format_chat(system: Optional[str], user: str, *, think: Optional[bool] = No
         parts.append("<|start_header_id|>assistant<|end_header_id|>\n\n")
         return "\n".join(parts)
 
-    # Gemma format (no system role — fold system into the user turn)
     if fam == "gemma":
         _u = f"{system}\n\n{user}" if system else user
         return f"<start_of_turn>user\n{_u}<end_of_turn>\n<start_of_turn>model\n"
 
-    # Phi-3 format
     if fam == "phi":
         parts = []
         if system:
@@ -1610,13 +1554,11 @@ def _format_chat(system: Optional[str], user: str, *, think: Optional[bool] = No
         parts.append("<|assistant|>\n")
         return "\n".join(parts)
 
-    # Mistral / Llama-2 [INST] format; no <s> here, llama.cpp prepends BOS itself.
     if fam == "mistral":
         if system:
             return f"[INST] <<SYS>>\n{system}\n<</SYS>>\n\n{user} [/INST]"
         return f"[INST] {user} [/INST]"
 
-    # Generic fallback (works for most models not recognized above)
     if system:
         return system + "\n\nUser:\n" + user + "\n\nELI:\n"
     return user + "\n"
@@ -1638,13 +1580,12 @@ def _fit_generation_budget(llm, full_prompt: str, max_tokens):
         return full_prompt, int(max_tokens)
 
     gen_floor = max(96, min(512, n_ctx // 8))
-    reserve = 32                      # BOS/EOS and template slack
+    reserve = 32
     try:
         prompt_tokens = int(_estimate_prompt_tokens(llm, full_prompt))
     except Exception:
         return full_prompt, int(max_tokens)
 
-    # (2) The prompt has eaten the room to answer: shrink it, keeping the head (system/persona) and the tail (recent turns).
     if prompt_tokens > n_ctx - gen_floor - reserve:
         budget = max(256, n_ctx - gen_floor - reserve)
         try:
@@ -1656,7 +1597,6 @@ def _fit_generation_budget(llm, full_prompt: str, max_tokens):
         except Exception:
             log.debug("[GGUF][FIT] prompt truncation failed", exc_info=True)
 
-    # (1) Never ask for more than is left.
     available = max(1, n_ctx - prompt_tokens - reserve)
     requested = int(max_tokens) if max_tokens and int(max_tokens) > 0 else available
     fitted = max(1, min(requested, available))
@@ -1666,12 +1606,9 @@ def _fit_generation_budget(llm, full_prompt: str, max_tokens):
     return full_prompt, fitted
 
 
-# Model state at the end of a prompt's fixed part, reused by the next prompt that starts the same way.
 _stable_prefix_var: "ContextVar[str]" = ContextVar("eli_stable_prompt_prefix", default="")
 _SAVED_STATES: "OrderedDict[tuple, Dict[str, Any]]" = OrderedDict()
-# The last prompts' tokens by model (id), to find where the next prompt stops matching them
 _RECENT_PROMPTS: Dict[int, List[tuple]] = {}
-# Saved states take at most this share of the memory free when one is added, and at most two full contexts' worth.
 _SAVED_STATES_SHARE = 0.125
 
 
@@ -1747,11 +1684,10 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
     if os.environ.get("ELI_PROMPT_STATE_REUSE", "1").strip().lower() in ("0", "false", "no", "off"):
         return ""
     if not create and not any(e["llm"]() is llm for e in list(_SAVED_STATES.values())):
-        return ""          # background work only puts back what a turn kept: nothing kept, nothing to read
+        return ""
     try:
         whole = llm.tokenize(full_prompt.encode("utf-8"), add_bos=True, special=True)
         batch = max(1, int(getattr(llm, "n_batch", 0) or 0))
-        # points worth keeping a state at: past one batch and before the prompt's end
         points = set()
         fixed = _stable_prefix_var.get()
         if fixed and full_prompt.startswith(fixed) and len(fixed) < len(full_prompt):
@@ -1759,12 +1695,10 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
         for recent in _RECENT_PROMPTS.get(id(llm), ()):
             points.add(_common_start(recent, whole))
         if create:
-            # background work keeps no state, so its prompts do not push the turns' own out
             _note_recent_prompt(llm, whole)
         points = sorted(n for n in points if batch <= n < len(whole))
         if not points and not _SAVED_STATES:
             return ""
-        # the longest saved state the prompt begins with
         at, put_back = 0, None
         for key, entry in list(_SAVED_STATES.items()):
             n = len(entry["tokens"])
@@ -1788,9 +1722,8 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
         if not wanted:
             return "restored" if restored else ""
         if _USER_CANCEL.is_set() or (_SHUTDOWN.is_set() and not getattr(_bg_tls, "allow_during_shutdown", False)):
-            return "restored" if restored else ""     # a stopped call reads nothing: it stops at once
+            return "restored" if restored else ""
         if not restored:
-            # An attention cache holding this prompt's start is cut back to it; a running state is read again.
             held = list(llm._input_ids[: llm.n_tokens]) if llm.n_tokens else []
             same = min(_common_start(held, whole), wanted[0])
             if same and llm._ctx.kv_cache_seq_rm(-1, same, -1):
@@ -1812,7 +1745,6 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
             if state is None:
                 break
             size = int(state[1])
-            # At most two contexts' worth too: "available" memory counts the file cache the weights are mapped from.
             room = _saved_states_room()
             if n_ctx > 0:
                 room = min(room, int(2 * n_ctx * size / max(1, n)))
@@ -1830,7 +1762,6 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
         return "saved" if kept else ("restored" if restored else "")
     except Exception as exc:
         if _decode_error_code(exc) == "2":
-            # Aborted (Stop, shutdown, a turn taking the model): the state is fine, and the call's own retry decides.
             raise
         _SWLOG.debug("saved model state not used", exc_info=True)
         try:
@@ -1853,9 +1784,8 @@ def _drop_saved_states_for(llm) -> None:
         _SWLOG.debug("suppressed exception", exc_info=True)
 
 
-_RUNAWAY_TOKENS = 512          # how much of a reply is judged at a time
-_RUNAWAY_MIN_CHARS = 1000      # below this nothing can be told
-# measured on real replies: prose 0.5, tables 0.42, JSON rows 0.27; a model that had lost the thread settled at 0.14
+_RUNAWAY_TOKENS = 512
+_RUNAWAY_MIN_CHARS = 1000
 _RUNAWAY_COMPRESSES_TO = 0.15
 
 
@@ -1898,7 +1828,7 @@ class _TokenConfidence:
     def __init__(self) -> None:
         self.logprobs: List[float] = []
         self.entropies: List[float] = []
-        self._last = None                      # the previous step's log-softmax
+        self._last = None
 
     def __call__(self, input_ids, scores):
         import numpy as np
@@ -2007,18 +1937,15 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
     - if requested tokens exceed context window, retry with smaller max_tokens
     `timing` reads llama.cpp's counts when this call has the model and again before it gives it back.
     """
-    # Fit the request to the window before calling; the retry below covers what an estimate misses.
     _fit_prompt, attempt_max = _fit_generation_budget(llm, full_prompt, max_tokens)
     if _fit_prompt is not full_prompt:
         full_prompt = _fit_prompt
     last_exc = None
     bg = is_background_inference()
     job = bool(getattr(_bg_tls, "job", False))
-    # Each call starts with nothing said against it: an earlier cut-short or empty answer must not decide this one.
     _bg_tls.cut_short = _bg_tls.out_of_time = False
     _bg_tls.held_back = ""
     if not bg:
-        # On the turn's audit row: how many times the model ran and how much it was given to read.
         try:
             from eli.kernel.request_context import turn_facts_var as _turn_facts
             _facts = _turn_facts.get()
@@ -2033,24 +1960,21 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
     if _stopped_by_shutdown():
         note_held_back("ELI is shutting down")
         return _nothing()
-    # Every generation carries a cooperative abort: at shutdown, and for background work when a foreground turn claims priority.
     extra = {}
     _sc = _make_stopping_criteria(bg)
     _abort = _AbortWhileReading(llm) if _sc is not None else None
     if _abort is not None:
         _sc.insert(0, _abort)
-    # A reply held to a grammar has its own shape, and is left alone.
     if _sc is not None and grammar is None and hasattr(llm, "detokenize"):
         _sc.append(_runaway_stop(llm))
     if _sc is not None:
         extra["stopping_criteria"] = _sc
-    # how sure the model is of what it says, for the reply's calibration (not for grammar-held or background calls)
     _confidence = None
     if not bg and grammar is None:
         _confidence = _TokenConfidence()
         extra["logits_processor"] = LogitsProcessorList([_confidence])
 
-    _fg_started = [0.0]   # set while this call counts as a user-facing generation in progress
+    _fg_started = [0.0]
 
     def _acquire_lock_fg_priority() -> bool:
         """The model lock for this call; False (and not held) for a background call that has to give
@@ -2068,11 +1992,9 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
             else:
                 _LLM_CALL_LOCK.acquire()
             return True
-        # A call made inside this thread's own call already has the model: nothing can be given way to.
         nested = _native_lock_held_here()
         while True:
             _LLM_CALL_LOCK.acquire()
-            # Waiting for the lock, a background call can be overtaken: it gives the model straight back instead of decoding.
             if nested or not _background_must_wait(job, holding=True):
                 return True
             _LLM_CALL_LOCK.release()
@@ -2080,7 +2002,6 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                 return False
 
     def _safe_release():
-        # Given back by whoever ends the call (CallLock); releasing a lock nobody holds is logged at error.
         try:
             _LLM_CALL_LOCK.release()
         except RuntimeError:
@@ -2098,10 +2019,9 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                 _SWLOG.debug("suppressed exception", exc_info=True)
             _fg_started[0] = 0.0
 
-    _skip_resume = [False]   # set after a KV-slot failure so the retry decodes fresh, not from a reloaded state
+    _skip_resume = [False]
 
     def _resume():
-        # Taken before this call had the lock and closed by an unload since: a native call on it would be on freed memory.
         if getattr(getattr(llm, "_ctx", None), "ctx", llm) is None:
             raise RuntimeError("the model was unloaded before this call could run")
         if timing is not None:
@@ -2120,20 +2040,19 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                 _consumer_gone = threading.Event()
                 _stream_extra = dict(extra)
                 if _sc is not None:
-                    # the decode stops at the next token once whoever reads the stream has gone
                     _stream_extra["stopping_criteria"] = type(_sc)(
                         list(_sc) + [lambda _ids, _logits: _consumer_gone.is_set()])
 
-                _holding = [False]          # whether this stream holds the model, for its reader's end
+                _holding = [False]
 
                 def _open_stream(_max=attempt_max, _prompt=full_prompt, _kw=_stream_extra):
                     if not _acquire_lock_fg_priority():
-                        return iter(())          # gave way, holding nothing (_background_must_wait)
+                        return iter(())
                     _holding[0] = True
                     try:
                         if _stopped_by_shutdown():
                             note_held_back("ELI is shutting down")
-                            return iter(())      # the reader's end gives the lock back (_stream_done)
+                            return iter(())
                         _resume()
                         return llm(
                             _prompt,
@@ -2164,7 +2083,6 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
 
                 if not _native_lock_held_here():
                     return _decode_on_own_thread(_open_stream, _stream_done, _consumer_gone)
-                # This thread already holds the model: decode here, and the reader (this thread) gives it back.
                 response = _open_stream()
 
                 def _locked_stream():
@@ -2204,13 +2122,12 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                 _safe_release()
             _note_token_confidence(_confidence)
             if _stopped_mid_call(bg, job):
-                return _nothing()            # part of an answer is not an answer (said: _stopped_mid_call)
+                return _nothing()
             return _result
         except Exception as e:
             last_exc = e
             msg = str(e).lower()
             _code = _decode_error_code(e)
-            # 2 is llama.cpp's "aborted" (Stop, shutdown, a turn taking the model): the cache is fine.
             if _code == "2":
                 if not stream and _stopped_mid_call(bg, job):
                     return _nothing()
@@ -2218,7 +2135,6 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                     raise
                 log.debug("[GGUF] decode aborted with nothing asking it to stop; trying again as it was")
                 continue
-            # 1 is a full / fragmented KV cache: clear it, drop the reusable states, decode fresh with real headroom.
             _kv_slot = _code is not None or ("kv" in msg and "slot" in msg)
             if "exceed context window" in msg or "requested tokens" in msg or _kv_slot:
                 if _kv_slot:
@@ -2230,7 +2146,6 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                         _SWLOG.debug("kv reset after decode failure failed", exc_info=True)
                     _skip_resume[0] = True
                     log.debug(f"[GGUF] decode failed ({str(e)[:60]}); cleared KV cache, retrying fresh")
-                # Two overflow shapes: max_tokens too big for the window (halve it), or the prompt alone too big (shrink it, once).
                 _lim = _effective_ctx_limit(llm)
                 _ptok = _estimate_prompt_tokens(llm, full_prompt)
                 _gen_floor = max(64, min(256, _lim // 8))
@@ -2243,7 +2158,6 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                     continue
                 new_attempt = max(64, attempt_max // 2)
                 if _kv_slot:
-                    # leave headroom so prompt+gen doesn't seat right at the window edge
                     new_attempt = max(64, min(new_attempt, _lim - _ptok - _gen_floor))
                 if new_attempt >= attempt_max and not _kv_slot:
                     break
@@ -2273,7 +2187,6 @@ def _native_lock_held_here() -> bool:
         return False
 
 
-# The end of a stream decoded on its own thread, with whether a turn cut a background call short.
 _STREAM_END = object()
 
 
@@ -2298,7 +2211,7 @@ def _decode_on_own_thread(open_stream, done, consumer_gone: threading.Event):
         _bg_tls.cut_short = _bg_tls.out_of_time = False
         try:
             response = open_stream()
-        except BaseException as exc:          # the lock is already given back (open_stream)
+        except BaseException as exc:
             started.put(exc)
             return
         started.put(None)
@@ -2369,7 +2282,6 @@ def _truncate_prompt_to_tokens(llm, text: str, max_tokens: int) -> str:
         return head + "\n…\n" + tail
     except Exception:
         _SWLOG.debug("suppressed exception", exc_info=True)
-    # char-based fallback (~4 chars/token)
     max_chars = max_tokens * 4
     if len(text) <= max_chars:
         return text
@@ -2386,7 +2298,6 @@ def _model_train_ctx(model_path=None) -> int:
     model/metadata is unknown. Model-agnostic — driven by metadata, not the filename.
     """
     try:
-        # trained_ctx, not train_ctx_for_model, which stands in 8192 for a limit nobody read.
         from eli.core.startup_hardware_optimizer import trained_ctx as _tc
         mp = model_path or loaded_model_path() or get_model_path()
         if mp:
@@ -2405,7 +2316,6 @@ def _effective_ctx_limit(llm) -> int:
     """
     loaded = _loaded_ctx(llm)
     train = _model_train_ctx()
-    # Cross-check the ctx load_model() recorded: llm.n_ctx() can read a stale larger figure after a reload, and the smaller wins.
     snap_eff = 0
     try:
         _rep = globals().get("_ELI_EFFECTIVE_RUNTIME_REPORT") or {}
@@ -2575,15 +2485,11 @@ class _CallTiming:
             counted = tuple(a - b for a, b in zip(after, self.before))
             held = (self.released or ended) - self.started
             if (counted[0] + counted[1]) / 1000.0 > held * 1.05 + 0.5:
-                # More time than the call held the model: not this call's alone. The first call after a load
-                # on two cards counted 118 s of reading in a 50 s call, and that record is what the speed
-                # questions and the batch planner read.
                 log.debug("[GGUF][TIMING] llama.cpp counted %.1f s in a call of %.1f s; measured instead",
                           (counted[0] + counted[1]) / 1000.0, held)
                 counted = None
         if counted is not None:
             p_ms, g_ms, p_n, g_n = counted
-            # the first token is sampled from the prompt's own pass: written, though never decoded alone
             written = g_n + 1 if (g_n or p_n) else 0
             out.update(timed_by="llama.cpp", prompt_read=int(p_n), prompt_s=round(p_ms / 1000.0, 2),
                        generated=int(written), generation_s=round(g_ms / 1000.0, 2))
@@ -2592,7 +2498,6 @@ class _CallTiming:
             out.update(timed_by="measured", prompt_read=self.prompt_tokens, prompt_s=round(first - self.started, 2),
                        generated=int(self.pieces), generation_s=round(ended - first, 2))
         else:
-            # one reply handed back whole: how long reading took and how long writing took are not known apart
             out.update(timed_by="measured", prompt_read=self.prompt_tokens, prompt_s=0.0,
                        generated=int(completion_tokens), generation_s=0.0, total_s=round(ended - self.started, 2))
         return out
@@ -2646,12 +2551,10 @@ def _generate_legacy(
     if llm is None:
         raise RuntimeError("GGUF model not available")
 
-    # A reply held to a grammar has the grammar's shape from its first token: no room to reason in.
     full_prompt = _prompt_for_call(system, prompt, structured=grammar is not None, max_tokens=max_tokens)
 
     available_tokens = _ctx_max_tokens(llm, full_prompt)
     if available_tokens <= 0:
-        # The prompt alone exceeds the window: truncate head and tail to fit and reserve a minimum generation budget.
         _n_ctx = _effective_ctx_limit(llm)
         _min_gen = max(96, min(512, _n_ctx // 8))
         _budget = max(256, _n_ctx - _min_gen - 96)
@@ -2664,7 +2567,6 @@ def _generate_legacy(
             f"[GGUF] prompt {_ptok_before} tok > n_ctx {_n_ctx}; truncated head+tail "
             f"to fit (gen budget ~{available_tokens} tok)")
 
-    # max_tokens=None or -1 means "use all available context" — compute dynamically.
     if max_tokens is None or int(max_tokens) <= 0:
         max_tokens = available_tokens
     else:
@@ -2682,7 +2584,6 @@ def _generate_legacy(
             include_label_stops=not _is_thinking_model(),
         )
     except Exception:
-        # Fallback: legacy universal stops if import fails
         stop += ["<|im_start|>", "<|im_end|>",
                  "<|user|>", "<|assistant|>", "<|system|>"]
         if not _is_thinking_model():
@@ -2699,7 +2600,6 @@ def _generate_legacy(
             stop += ["<|end|>", "<|eot_id|>"]
         if _is_chatml_model(_mp):
             stop += ["<|im_end|>"]
-    # the end of the model's turn as its own template writes it
     from eli.cognition.chat_template import stop_markers
     stop += stop_markers()
 
@@ -2737,10 +2637,8 @@ def _generate_legacy(
                     _streamed_any = True
                     yield {"response": cleaned}
         finally:
-            # a reader that stops early still leaves the call's timing (what it read and wrote so far)
             if timing is not None:
                 _note_call_timing(timing.finish())
-        # A reasoning model can spend its whole budget inside <think> and stream nothing: retry once forcing no-think.
         if (not _streamed_any) and (not _force_no_think_active()) and grammar is None:
             log.debug("[GGUF] empty stream — one no-think retry")
             try:
@@ -2786,7 +2684,6 @@ def _generate_legacy(
             except (AttributeError, TypeError, ValueError):
                 _done = 0
             _note_call_timing(timing.finish(completion_tokens=_done))
-        # Record live decode speed (tokens/sec) so the speed-aware tier can cap multi-pass modes on a slow model.
         try:
             _gen = int((response.get("usage") or {}).get("completion_tokens") or 0) \
                 or max(1, len(_raw_text) // 4)
@@ -2850,7 +2747,6 @@ def _generate_json_legacy_1(
     _full_prompt = _prompt_for_call(system, prompt, structured=True, max_tokens=max_tokens)
     _available_tokens = _ctx_max_tokens(llm, _full_prompt)
     if _available_tokens <= 0:
-        # Truncate head+tail to fit rather than fail the call (same as the chat path).
         _n_ctx = _effective_ctx_limit(llm)
         _min_gen = max(96, min(512, _n_ctx // 8))
         _full_prompt = _truncate_prompt_to_tokens(llm, _full_prompt, max(256, _n_ctx - _min_gen - 96))
@@ -2869,7 +2765,6 @@ def _generate_json_legacy_1(
     if repeat_penalty is None:
         repeat_penalty = config.get_repeat_penalty()
 
-    # A caller may bring a grammar (a LlamaGrammar) for the exact shape it needs; without one, any JSON goes.
     grammar = kwargs.pop("grammar", None) or _json_grammar
     full_prompt = _full_prompt
     try:
@@ -2885,7 +2780,6 @@ def _generate_json_legacy_1(
                 **kwargs,
             )
         content = response["choices"][0]["text"]
-        # strict=False: a model may put a real newline inside a string, which the grammar allows
         return json.loads(content, strict=False)
     except Exception as e:
         log.debug(f"[GGUF] JSON generation failed: {e}")
@@ -2900,8 +2794,6 @@ def _chat_completion_legacy(prompt: str, system: Optional[str] = None, **kwargs)
         return _clean_eli_output(_raw_chunk)
     return ""
 
-
-# Compatibility adapters for legacy cognitive_engine callers
 
 _chat_completion_impl = _chat_completion_legacy
 _generate_impl = _generate_legacy
@@ -2990,7 +2882,7 @@ def chat_completion(*args, **kwargs) -> str:
     system_prompt, user_prompt, rest = _normalize_call_args(*args, **kwargs)
     if not getattr(_bg_tls, "job", False):
         return _chat_completion_impl(prompt=user_prompt, system=system_prompt, **rest)
-    while True:         # a turn that took the model mid-call leaves part of an answer, not an answer
+    while True:
         _bg_tls.cut_short = False
         try:
             text = _chat_completion_impl(prompt=user_prompt, system=system_prompt, **rest)
@@ -3007,7 +2899,6 @@ def generate(*args, **kwargs):
     global _llm
 
     if _llm is None:
-        # Auto-reload: a model unloaded (e.g. by a settings save) is brought back rather than failing.
         try:
             _llm = load_model()
         except Exception as _reload_err:
@@ -3036,7 +2927,7 @@ def gguf_try_infer(
     This prevents background tasks from holding the lock and delaying main inference.
     """
     if not _LLM_CALL_LOCK.acquire(blocking=(lock_timeout > 0), timeout=lock_timeout if lock_timeout > 0 else -1):
-        return None  # GGUF busy — caller should skip gracefully
+        return None
     try:
         system_prompt, user_prompt, rest = _normalize_call_args(
             prompt, system=system, max_tokens=max_tokens, temperature=temperature
@@ -3058,7 +2949,6 @@ def unload_model() -> None:
     _last_error = None
 
 
-# Reload coordination: set by reload_model() so callers can poll without blocking the UI thread.
 _reload_state: Dict[str, Any] = {
     "in_progress": False,
     "started_ts": 0.0,
@@ -3090,7 +2980,6 @@ def reload_model(*, await_completion: bool = True) -> Dict[str, Any]:
         "params": {},
     }
     try:
-        # Re-publish the env from the saved settings: the GUI pins ELI_GGUF_MODEL_PATH, which get_model_path() prefers.
         try:
             from eli.core.runtime_settings import (
                 load_settings_from_disk as _rs_disk,
@@ -3110,7 +2999,6 @@ def reload_model(*, await_completion: bool = True) -> Dict[str, Any]:
                 or (_disk or {}).get("bundled_model_path")
                 or ""
             ).strip()
-            # Different weights → drop last-known-good ctx/gpu (sized for the old file).
             if _new_path and _prev_path:
                 from eli.core.paths import resolve_runtime_path as _rrp
                 try:
@@ -3121,7 +3009,6 @@ def reload_model(*, await_completion: bool = True) -> Dict[str, Any]:
         except Exception:
             log.debug("[GGUF] reload env sync skipped", exc_info=True)
 
-        # One load at a time across the unload and the load; the embedder is placed after it, outside the model lock.
         with _LOADING:
             unload_model()
             llm = load_model(force_reload=True)
@@ -3157,7 +3044,6 @@ log = get_logger(__name__)
 
 _atexit.register(unload_model)
 
-# Aliases expected by cognitive_engine._init_gguf()
 _get_model = load_model
 get_model = load_model
 is_available = lambda: load_model() is not None
@@ -3337,7 +3223,6 @@ def get_live_runtime_override():
     return _live_runtime_override
 
 
-# Stream-aware persona/role-prefix filter, delegating to output_governor as the one source of truth.
 def _stream_clean(text: str) -> str:
     if not isinstance(text, str):
         return text
@@ -3358,7 +3243,6 @@ def _stream_chunk_text(tok) -> str:
             val = tok.get(key)
             if isinstance(val, str) and val:
                 return val
-        # OpenAI-shaped: {"choices": [{"text": ...}]}
         try:
             choice = (tok.get("choices") or [{}])[0]
             for key in ("text", "content"):
@@ -3412,7 +3296,6 @@ def _wrap_stream_or_text(out):
     if isinstance(out, str):
         return _stream_clean(out)
 
-    # Streaming: buffer the head so split tokens like " As" + " ELI:" can be cleaned before display.
     if hasattr(out, "__iter__") and not isinstance(out, (str, bytes, dict, list, tuple)):
         def gen():
             head = ""
@@ -3455,6 +3338,5 @@ def _wrap_generate(fn):
     return wrapped
 
 
-# `generate` self-recurses for auto-reload, so it is wrapped in place (a rebind would double-wrap each retry).
 if callable(globals().get("generate")):
     globals()["generate"] = _wrap_generate(globals()["generate"])

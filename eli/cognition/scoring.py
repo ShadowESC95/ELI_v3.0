@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import re
 
-# General-purpose retrieval stopwords, the canonical base for relevance scoring; heavier topic-detection lists stay their own.
 STOPWORDS = frozenset({
     "the", "a", "an", "and", "or", "but", "if", "then", "than", "to", "of", "in", "on", "at",
     "for", "with", "from", "by", "is", "are", "was", "were", "be", "been", "being",
@@ -50,7 +49,6 @@ def jaccard(a_tokens, b_tokens) -> float:
     return len(a & b) / len(a | b)
 
 
-# Maximal marginal relevance (Carbonell & Goldstein, 1998): relevance-leaning, so likeness only breaks near-ties.
 MMR_LAMBDA = 0.7
 
 
@@ -87,7 +85,6 @@ def mmr_select(items: list, limit: int, *, text=None, score=None, lam: float = M
     return [items[i] for i in chosen][:limit]
 
 
-# Overlap floor for "genuinely about the query", shared by the reranker and the agent bus.
 RELEVANCE_OVERLAP_FLOOR = 0.2
 RELEVANCE_STRONG_CREDIT = 1.0
 RELEVANCE_WEAK_CREDIT = 0.55

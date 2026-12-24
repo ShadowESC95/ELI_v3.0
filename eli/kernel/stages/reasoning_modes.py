@@ -34,9 +34,7 @@ class ReasoningModesMixin:
         max_tokens and temperatures come from `mode_presets["tree_of_thoughts"]` (hardware_profile)."""
         preset = self._mode_profile("tree_of_thoughts")
         k = int(k if k is not None else preset.get("branches", 3))
-        # Tree DEPTH is tier-mapped (small=1, frontier=4); >1 refines the strongest path each level before the final develop.
         depth = max(1, int(preset.get("depth", 1) or 1))
-        # Speed-aware cap: a big but slow (CPU-offloaded) model gets a narrower, shallower tree.
         try:
             from eli.core.model_tier import speed_passes as _spass
             k, depth = _spass(k), _spass(depth)
@@ -75,7 +73,6 @@ class ReasoningModesMixin:
         log.debug(f"[REASONING][ToT] proposed {k} candidates ({len(candidates)} chars, "
               f"max_tok={max_tok_propose}, temp={temp_propose})")
 
-        # Deepening (depth > 1, capable models only), beam width 1: k proposals per extra level, not k**depth.
         for _level in range(2, depth + 1):
             try:
                 from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
@@ -130,7 +127,6 @@ class ReasoningModesMixin:
             reasoning_mode="tree_of_thoughts", gen_overrides=develop_overrides,
             situation_brief=situation_brief,
         )
-        # Strip leftover scaffolding if the model still leaked deliberation prefixes
         final = _strip_reasoning_scaffold(final)
         log.debug(f"[REASONING][ToT] developed final ({len(final)} chars, "
               f"max_tok={max_tok_develop}, temp={temp_develop})")
@@ -145,7 +141,6 @@ class ReasoningModesMixin:
         """
         preset = self._mode_profile("self_consistency")
         n = int(n if n is not None else preset.get("samples", 3))
-        # Speed-aware cap: fewer samples on a big but slow model (never a shorter sample).
         try:
             from eli.core.model_tier import speed_passes as _spass
             n = _spass(n)
@@ -164,7 +159,7 @@ class ReasoningModesMixin:
         sample_overrides = dict(gen_overrides or {})
         sample_overrides["temperature"] = max(sample_temp, 0.6)
         sample_overrides["max_tokens"] = sample_max_tok
-        _sc_total_stages = n + 1  # n samples + 1 consensus selection pass
+        _sc_total_stages = n + 1
         for i in range(n):
             try:
                 from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
@@ -180,20 +175,17 @@ class ReasoningModesMixin:
             log.debug(f"[REASONING][SelfConsistency] sample {i+1}/{n} ({len(s)} chars, "
                   f"max_tok={sample_max_tok}, temp={sample_temp:.2f})")
 
-        # One sample (speed-capped): no consensus to take and no agreement signal; return it directly.
         self._last_sc_agreement_ratio = None
         self._last_sc_entropy = None
         if len(samples) <= 1:
             return _strip_reasoning_scaffold(samples[0]) if samples else ""
 
-        # True consensus first: a strict majority of the samples on the same answer is returned (facts, values, short answers).
         _maj = self._self_consistency_majority(samples)
         if _maj is not None:
             log.debug(f"[REASONING][SelfConsistency] majority consensus ({len(_maj)} chars, "
                       f"of {len(samples)} samples)")
             return _strip_reasoning_scaffold(_maj)
 
-        # Selection: synthesise the CONSENSUS across samples (keep what most agree on).
         try:
             from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
             _frs("self_consistency", _sc_total_stages, _sc_total_stages, "consensus_selection")
@@ -219,9 +211,7 @@ class ReasoningModesMixin:
             situation_brief=situation_brief,
         )
 
-        # A small selector often echoes the labelled bundle instead of choosing: fall back to the longest non-trivial sample and strip "=== SAMPLE N ===" headers.
         import re as _re_sc
-        # Both leaked forms: "=== SAMPLE 2 ===" and a bare "SAMPLE 2:" prefix.
         _leak_re = r"(?:===\s*)?\bSAMPLE\s+\d+\s*(?:===|:)"
         _has_leak = bool(_re_sc.search(_leak_re, chosen or ""))
         if _has_leak:
@@ -231,7 +221,6 @@ class ReasoningModesMixin:
                 chosen = max(_candidates, key=lambda s: len(s.strip()))
             else:
                 chosen = samples[0] if samples else chosen
-        # Strip any residual marker (either form), anchored at line start.
         chosen = _re_sc.sub(r"(?m)^\s*(?:===\s*)?SAMPLE\s+\d+\s*(?:===|:)?\s*", "", chosen or "").strip()
         chosen = _strip_reasoning_scaffold(chosen)
 
@@ -255,7 +244,6 @@ class ReasoningModesMixin:
         temp_reason    = float(preset.get("temperature_reasoning", min(0.50, base_temp)))
         temp_final     = float(preset.get("temperature_final",     max(0.10, base_temp - 0.15)))
 
-        # S09 pass 1: private chain-of-thought scratchpad
         try:
             from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
             _frs("chain_of_thought", 1, 2, "private_scratchpad_reasoning")
@@ -273,7 +261,6 @@ class ReasoningModesMixin:
         reason_overrides = dict(gen_overrides or {})
         reason_overrides["temperature"] = temp_reason
         reason_overrides["max_tokens"]  = max_tok_reason
-        # Closed-think prefill (gguf_inference.force_no_think): a <think> wrapper cut off at max_tokens would leave stage 2 an empty scratchpad.
         try:
             from eli.cognition.gguf_inference import force_no_think as _fnt
         except Exception:
@@ -289,7 +276,6 @@ class ReasoningModesMixin:
             f"max_tok={max_tok_reason}, temp={temp_reason:.2f})"
         )
 
-        # S09 pass 2: final answer informed by private reasoning
         try:
             from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
             _frs("chain_of_thought", 2, 2, "final_synthesis")
@@ -316,7 +302,6 @@ class ReasoningModesMixin:
         final_overrides = dict(gen_overrides or {})
         final_overrides["temperature"] = temp_final
         final_overrides["max_tokens"]  = max_tok_final
-        # Pass 2 already has the scratchpad: the same closed-think prefill, so it synthesises instead of re-thinking.
         try:
             from eli.cognition.gguf_inference import force_no_think as _fnt2
         except Exception:
@@ -346,7 +331,6 @@ class ReasoningModesMixin:
         max_tok_rev = int(preset.get("max_tokens_revise", 1500))
         gen_temp = float(preset.get("temperature", 0.3))
 
-        # S09 pass 1: initial response
         try:
             from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
             _frs("constitutional_ai", 1, 3, "initial_draft")
@@ -362,13 +346,11 @@ class ReasoningModesMixin:
         )
         log.debug(f"[REASONING][Constitutional] initial draft ({len(initial)} chars, max_tok={max_tok_gen})")
 
-        # S09 pass 2: critique against principles
         try:
             from eli.world.world_event_bus import fire_reasoning_stage_event as _frs
             _frs("constitutional_ai", 2, 3, "principle_critique")
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # Grounded trust: on a well-grounded turn the weak local critic must not invent factual problems and delete a correct answer (prompt clause here, post-filter below).
         try:
             _grounding_conf = float(getattr(self, "_current_grounding_confidence", 0.0) or 0.0)
         except Exception:
@@ -402,14 +384,10 @@ class ReasoningModesMixin:
         )
         log.debug(f"[REASONING][Constitutional] critique ({len(critique)} chars, max_tok={max_tok_crit})")
 
-        # S09 pass 3: revise only if the critique found CONCRETE issues (a small model lists problems far more reliably than PASS/FAIL tokens).
         crit_text = str(critique or "").strip()
-        # Extract numbered / bulleted concrete issues.
         _issues = [l.strip() for l in crit_text.splitlines()
                    if re.match(r"^\s*(?:\d+[\.\)]|[-•*])\s+\S", l)]
-        # Explicit "NO ISSUES" sentinel (and no numbered issues) = the draft is sound.
         _no_issues = bool(re.search(r"\bno\s+issues?\b", crit_text, re.I)) and not _issues
-        # Grounded-trust post-filter: on a well-grounded turn, drop issues about factual accuracy or unsupported claims.
         if _grounding_conf >= _GROUNDED_TRUST_FLOOR and _issues:
             _kept = [l for l in _issues if not re.search(
                 r"\b(p1|p2|factual|inaccurat|unsupported|not\s+(?:in|supported)|no\s+evidence|"
@@ -451,7 +429,6 @@ class ReasoningModesMixin:
         )
         revise_overrides = dict(gen_overrides or {})
         revise_overrides["max_tokens"] = max_tok_rev
-        # Lower revision temperature so the model doesn't just regenerate the same answer
         revise_overrides["temperature"] = max(0.1, gen_temp - 0.15)
         final = self._get_chat_response(
             revise_prompt, working_context,
@@ -482,7 +459,6 @@ class ReasoningModesMixin:
         ):
             bad_final = True
         elif re.search(r"^\s*P[1-5]\s*:?\s*(PASS|FAIL)\b", final_text, re.MULTILINE | re.I):
-            # Critique lines leaked into the revision: rejected, the initial draft is used.
             log.debug("[REASONING][Constitutional] revision contained P1-P5 critique lines — leaked critique rejected")
             bad_final = True
         if bad_final:
@@ -601,7 +577,6 @@ class ReasoningModesMixin:
     working_context +
     "\n\nDeterministic executor evidence:\n" +
      evidence['content']).strip()
-        # Short-circuit: COMMAND with deterministic executor result skips LLM
         _intent_action = str((intent or {}).get('action', '')).upper()
         if _intent_action in {
             'LIST_DIR','SHELL_EXEC','GET_WEATHER','TIME','DATE',
@@ -627,9 +602,7 @@ class ReasoningModesMixin:
         best_answer = ''
         best_score = 0.0
 
-        # Algorithmic modes (ToT / Constitutional / Self-Consistency) run their multi-stage pipelines; the pass-loop below stays a confidence safety net.
         _mode_str = str(profile.get('mode') or reasoning_mode or '').strip().lower()
-        # This turn's grounding confidence, for the constitutional grounded-trust override.
         try:
             self._current_grounding_confidence = float((trace or {}).get('grounding_confidence') or 0.0)
         except Exception:
@@ -647,7 +620,6 @@ class ReasoningModesMixin:
                     user_input, algo_resp, working_context, intent_conf, evidence
                 )
                 if _mode_str == "self_consistency":
-                    # Fold in how much the samples agreed, so a forced synthesis of contradictory samples does not score as consensus.
                     _sc_ratio = getattr(self, "_last_sc_agreement_ratio", None)
                     if _sc_ratio is not None:
                         algo_score = max(0.0, algo_score - (1.0 - _sc_ratio) * 0.35)
@@ -658,7 +630,6 @@ class ReasoningModesMixin:
                 if algo_score >= threshold:
                     return {'response': algo_resp, 'score': algo_score,
                             'threshold': threshold, 'evidence': evidence, 'clarified': False}
-                # Below threshold: the algorithmic output seeds the pass-loop as best-so-far.
                 best_answer = algo_resp
                 best_score = algo_score
 
@@ -679,7 +650,6 @@ class ReasoningModesMixin:
     situation_brief=situation_brief)
             elapsed = time.perf_counter() - started
             log.debug(f'[COGNITIVE][TIMING] chat_pass_{pass_no}={elapsed:.3f}s')
-            # Govern once here, before scoring and every return path, so the confidence describes what the user gets.
             try:
                 response = govern_output(
                     response,
@@ -765,16 +735,10 @@ class ReasoningModesMixin:
         return {'response': best_answer, 'score': best_score,
             'threshold': threshold, 'evidence': evidence, 'clarified': False}
 
-    # ── Reasoning-mode algorithms ──
-    # chain_of_thought (scratchpad → clean answer), tree_of_thoughts (propose K → score → develop),
-    # constitutional_ai (generate → critique → revise), self_consistency (N samples → consensus) go
-    # through _run_mode_algorithm; quick is the pass-loop above. All feed the confidence-threshold retry.
-
     def _synthesize_answer(self, evidence: str, query: str,
                            reasoning_mode=None,
                            max_tokens_override: Optional[int] = None,
                            action: Optional[str] = None) -> str:
-        # The executor already reported failure: a grounded failure message, not a generation that would claim success.
         if _failed_executor_is_failed(evidence, action=action or ""):
             return _failed_executor_surface(evidence, query, action=action or "")
 
@@ -797,7 +761,6 @@ class ReasoningModesMixin:
                 return ev[:1200] if ev else "Directory listed."
 
         persona = self.get_persona()
-        # Cap evidence to prevent context overflow (persona, instructions and query take the rest).
         _ev_max_chars = 10000
         if len(ev) > _ev_max_chars:
             ev = ev[-_ev_max_chars:]
@@ -840,7 +803,6 @@ class ReasoningModesMixin:
             _max_tokens = int(max_tokens_override) if (max_tokens_override is not None and max_tokens_override != 0) else -1
             if _nonquick_depth and _max_tokens == -1:
                 _max_tokens = 1800
-            # A grounded factual answer (web/news) is a few sentences: quick mode's -1 is capped so the evidence fits; non-quick keeps 1800.
             if _max_tokens == -1 and str(action or "").upper() in (_WEB_READS | {"NEWS_FETCH"}):
                 _max_tokens = 700
             _gen_kwargs = _eli_apply_response_kwargs(
@@ -887,10 +849,8 @@ class ReasoningModesMixin:
             return None
         top_norm, top_count = counts.most_common(1)[0]
         self._last_sc_agreement_ratio = top_count / len(valid)
-        # the entropy of the vote tells a 3-2 split from five different answers, and goes to the calibration with the share
         from eli.cognition.epistemics import entropy as _entropy
         self._last_sc_entropy = _entropy(counts.values())
-        # Strict majority, and short enough that exact match is a real signal (a fact or value).
         if top_count > len(valid) / 2 and len(top_norm) <= 400:
             winners = [s for s, nm in zip(valid, norms) if nm == top_norm]
             return max(winners, key=lambda s: len(str(s).strip()))

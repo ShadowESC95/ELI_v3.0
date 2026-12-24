@@ -277,7 +277,6 @@ def command_run(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
 
-    # Old style `python -m image_engine --query "..."` means `generate --query "..."`.
     if not argv or argv[0].startswith("-"):
         argv = ["generate", *argv]
 

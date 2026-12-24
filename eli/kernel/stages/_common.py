@@ -15,7 +15,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Response governance is optional: normalize_response (engine) and should_store_as_memory (memory commit) both gate on _HAS_GOVERNANCE.
 try:
     from eli.cognition.output_governor import (  # noqa: F401
         clean_gguf_artifacts as normalize_response,
@@ -35,21 +34,16 @@ def _is_brief_phatic_prompt(text: str) -> bool:
     normalized = re.sub(r"\s+", " ", normalized).strip()
     if not normalized:
         return False
-    # a greeting that asks ELI to remember is a memory request, not small talk
     if _ctx_budget.is_recall_question(raw):
         return False
-    # Strip a trailing direct address ("good afternoon eli" -> "good afternoon") so greetings with the wake name still match.
     normalized = re.sub(
         r"\s+(?:eli|pal|bud|buddy|mate|man|dude|bro|friend)$", "", normalized
     ).strip() or normalized
-    # Strip a leading greeting so greeting + check-in still matches; a substantive remainder ("good morning fix the bug") stays non-phatic.
     _lead = re.sub(r"^(?:good\s+)?(?:morning|afternoon|evening)\b[\s,.]*", "", normalized)
     _lead = re.sub(r"^(?:hi|hey|hello|hiya|howya|yo|sup)\b[\s,.]+", "", _lead).strip()
-    # A leading direct address mirrors the trailing strip ("hey buddy, how's the head" is "how's the head").
     _lead = re.sub(
         r"^(?:pal|bud|buddy|mate|man|dude|bro|lad|friend|eli)\b[\s,.]+", "", _lead
     ).strip() or _lead
-    # Trailing filler on a check-in ("how's the head doing, now"), stripped only after an idiom stem is present.
     if re.match(r"^how'?s?\s+(?:is\s+)?(?:the|your)\b", _lead):
         _lead = re.sub(
             r"[\s,]+(?:doing|going|keeping|holding up)?[\s,]*"
@@ -60,11 +54,9 @@ def _is_brief_phatic_prompt(text: str) -> bool:
     words = normalized.split()
     n = len(words)
 
-    # Hard cap: more than 30 words is never purely phatic
     if n > 30:
         return False
 
-    # Follow-up / result-request patterns are never phatic even if short
     _followup_patterns = (
         r"^(okay|ok|so|and|now)[,.]?\s*(what|where|when|how|why|tell|show|give|any)",
         r"^what (are|were|is|did|do) (the )?results?",
@@ -86,21 +78,16 @@ def _is_brief_phatic_prompt(text: str) -> bool:
         "all good", "you good",         "you ok", "you okay",
         "you any better", "any better",
         "good morning", "good afternoon", "good evening", "morning eli", "evening eli",
-        # Irish / colloquial check-ins (idiom for "how are things", NOT a request for a story)
         "whats the story", "what's the story", "what is the story", "story bud", "story pal",
         "whats the craic", "what's the craic", "hows the craic", "how's the craic", "any craic",
         "whats new", "what's new", "whats happening", "what's happening",
-        # Irish / colloquial — same rapport class as "how's things"
         "hows tricks", "how's tricks", "how are tricks",
         "hows the form", "how's the form", "hows the head", "how's the head",
-        # Gratitude / closers: purely phatic; a substantive remainder is caught by the follow-up guard.
         "thanks", "thank you", "thanks a lot", "thanks so much", "thank you so much",
         "cheers", "ta", "much appreciated", "appreciate it", "nice one", "good stuff",
         "good job", "well done", "great stuff", "lovely", "perfect", "brilliant",
         "no worries", "no problem", "you're welcome", "youre welcome",
-        # Sign-offs / closers: purely phatic, as above.
         "night", "good night", "goodnight", "gnight", "night night", "nighty night",
-        # Bare time-of-day greetings (the address strip reduces "afternoon, Eli" to "afternoon").
         "morning", "afternoon", "evening",
         "mornin", "evenin", "good evening", "good day", "gday", "g'day",
         "see ya", "see you", "see you later", "see ya later", "talk later",
@@ -109,13 +96,11 @@ def _is_brief_phatic_prompt(text: str) -> bool:
     if normalized in phrases:
         return True
 
-    # Compound phatic: "what's the story? you good?" — Irish greeting + check-in.
     if re.search(r"\b(?:whats|what'?s|what is) the story\b", normalized) and re.search(
         r"\b(?:you good|you ok|you okay|you alright|you better|you sorted)\b", normalized
     ):
         return True
 
-    # Short (<=5 word) check-ins: "how's the X" is a wellbeing idiom unless X is something ELI runs on ("how's the GPU" is a real question).
     _technical_subject = re.match(
         r"^how'?s? (?:is )?(?:the|your) (gpu|cpu|ram|vram|server|model|build|tests?|code|api|"
         r"db|database|memory|disk|network|index|suite|pipeline|daemon|queue|log)\b",
@@ -124,7 +109,6 @@ def _is_brief_phatic_prompt(text: str) -> bool:
     _casual_patterns = () if _technical_subject else (
         r"^how'?s? (?:is )?the \w+(\s+\w+)?$",
         r"^how'?s? (?:is )?your \w+(\s+\w+)?$",
-        # A second-person state check aimed at ELI ("are you ok"), anchored end to end so no real request can hide in it.
         r"^(?:are |r )?you(?:\s+any)?\s+"
         r"(?:ok|okay|alright|allright|good|well|better|fine|right|sorted|sound|normal"
         r"|back(?: to (?:normal|yourself|form))?)"
@@ -138,14 +122,12 @@ def _is_brief_phatic_prompt(text: str) -> bool:
         for pat in _casual_patterns:
             if re.match(pat, normalized):
                 return True
-    # Longer check-ins: "are you back to normal yet, or not?" — still rapport, not CLEAR_TONE.
     if n <= 10 and re.match(
         r"^(?:are |r )?you back to (?:normal|yourself)(?: yet|, or not)?(?:\?)?$",
         normalized,
     ):
         return True
 
-    # "feeling normal again" / typo-tolerant "you oaynow" after the greeting strip stay phatic.
     if n <= 6 and re.match(
         r"^feeling (?:normal|better|ok|okay|fine|alright)(?: again| now| yet)?$",
         normalized,
@@ -161,7 +143,6 @@ def _is_brief_phatic_prompt(text: str) -> bool:
     ) and not re.search(r"\b(gpu|layer|vram|fix|install|bug|code|error)\b", normalized):
         return True
 
-    # Identity/self-awareness questions — phatic if combined with a greeting
     _identity_only = {
         "do you know who you are", "do you know who i am",
         "do you know me", "who are you", "who am i",
@@ -170,7 +151,6 @@ def _is_brief_phatic_prompt(text: str) -> bool:
     if normalized in _identity_only:
         return False
 
-    # Multi-sentence greeting + identity combo (e.g. "hey how are you do you know who you are")
     starts_as_greeting_check = any(normalized.startswith(g) for g in (
         "hey", "hi", "hello", "hiya", "yo", "howdy", "morning", "evening",
         "afternoon", "good morning", "good afternoon", "good evening",
@@ -183,7 +163,6 @@ def _is_brief_phatic_prompt(text: str) -> bool:
         return False
 
     if starts_as_greeting_check and has_checkin_quick and n <= 30:
-        # Only phatic if no actual task is embedded.
         _task_words_check = (
             "help", "fix", "write", "create", "open", "run", "search", "find",
             "explain", "tell me", "show me", "generate", "code", "script",
@@ -193,7 +172,6 @@ def _is_brief_phatic_prompt(text: str) -> bool:
         if not any(t in normalized for t in _task_words_check):
             return True
 
-    # Multi-sentence greeting (≤30 words): starts with a greeting word and holds only check-in content.
     _greeting_starts = (
         "hey", "hi", "hello", "hiya", "yo", "howdy", "morning", "evening",
         "afternoon", "good morning", "good afternoon", "good evening",
@@ -204,7 +182,6 @@ def _is_brief_phatic_prompt(text: str) -> bool:
         "you doing", "you alright", "you good", "you okay",
         "all good", "everything ok", "everything good",
         "how are things", "hows things",
-        # ELI-directed wellbeing / status queries are phatic however the sentence opens.
         "how has your last", "how have you been", "how's your last",
         "how was your last", "how was your day", "how has your day",
         "checking up on you", "just checking up", "just checking in",
@@ -213,7 +190,6 @@ def _is_brief_phatic_prompt(text: str) -> bool:
     starts_as_greeting = any(normalized.startswith(g) for g in _greeting_starts)
     has_checkin = any(p in normalized for p in _checkIn_phrases)
 
-    # No task/question words that suggest actual work is needed
     _task_words = (
         "help", "fix", "write", "create", "open", "run", "search", "find",
         "what is", "explain", "tell me", "show me", "can you", "could you",
@@ -227,14 +203,12 @@ def _is_brief_phatic_prompt(text: str) -> bool:
     if starts_as_greeting and has_checkin and not has_task:
         return True
 
-    # ELI wellbeing/status check-in, without a greeting opener ("Still here pal, how has your last 24 hours been?").
     _eli_status_phrases = (
         "how has your last", "how have you been", "how's your last",
         "how was your last", "checking up on you", "just checking up",
         "just checking in",
     )
     has_eli_status = any(p in normalized for p in _eli_status_phrases)
-    # "just checking in" alone is phatic; with "what have you been doing the past week?" it is a substantive social ask.
     _substantive_activity = any(p in normalized for p in (
         "what have you been doing", "what have you been up to",
         "what have you been working on", "what you been doing", "what you been up to",
@@ -246,7 +220,6 @@ def _is_brief_phatic_prompt(text: str) -> bool:
     if has_eli_status and not has_task and n <= 30:
         return True
 
-    # Meta about ELI's own speech/output quality: light rapport, so no unrelated session memory is dumped.
     if n <= 14 and not has_task and re.search(
         r"\b(?:still\s+)?(?:speaking|talking|writing|replying|answering)\b"
         r".*\b(?:tongue|tongues|tounges|gibberish|garble|garbled|nonsense|weird|broken)\b"
@@ -259,12 +232,10 @@ def _is_brief_phatic_prompt(text: str) -> bool:
     return False
 
 
-# Where a turn that is ELI's own comes from (automation, internal helpers): never the user speaking, never stored or read as theirs. Matched on the tag before any ":detail".
 _AUTONOMOUS_SOURCES = frozenset(("habit", "proactive", "scheduler", "scheduled_task", "system", "autonomy",
                                  "labs"))
 
 
-# Reading the web: a search's results or a linked page, answered from what came back and nothing else.
 _WEB_READS = frozenset(("WEB_SEARCH", "WEB_FETCH"))
 
 
@@ -275,7 +246,7 @@ def _is_autonomous_source(source: str) -> bool:
 
 
 def _eli_test_mode() -> bool:
-    from eli.core.paths import test_mode     # the one switch, ELI_TEST_MODE
+    from eli.core.paths import test_mode
     return test_mode()
 
 
@@ -344,7 +315,6 @@ def _clarifier_norm(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", lowered)).strip()
 
 
-# Memory block of the evidence prompt: characters per token of the loaded window.
 ELI_BUDGET_MEMORY_CHARS_PER_TOKEN = 0.25
 
 

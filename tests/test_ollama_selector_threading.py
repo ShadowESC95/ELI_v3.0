@@ -23,16 +23,6 @@ def qapp():
 
 
 
-# --------------------------------------------------------------------------- #
-# Ollama selector — worker-thread → GUI-thread marshalling
-#
-# Regression: _fetch_models runs on a plain threading.Thread and originally handed
-# its result back with QTimer.singleShot(0, ...). A QTimer started from a thread
-# with no Qt event loop never fires, so _update_ui was silently never called: the
-# dropdown stayed empty and the status dot stuck on "Checking Ollama..." while the
-# client underneath was returning models perfectly. Constructing the widget did NOT
-# catch this — only asserting that the models actually LAND in the combo does.
-# --------------------------------------------------------------------------- #
 def _drive(qapp, predicate, timeout_ms=8000, step_ms=50):
     """Spin the real Qt event loop until predicate() is true or we time out."""
     from PySide6.QtCore import QDeadlineTimer, QEventLoop
@@ -67,7 +57,6 @@ def test_ollama_selector_populates_from_worker_thread(qapp, _stub_ollama):
     items = [w._combo.itemText(i) for i in range(w._combo.count())]
     assert items == ["alpha:7b", "beta:13b"]
     assert w._combo.isEnabled()
-    # The configured active model wins the restored selection.
     assert w.current_model() == "beta:13b"
 
 
@@ -83,7 +72,7 @@ def test_ollama_selector_reports_stopped_daemon(qapp, monkeypatch):
     w = OllamaModelSelector()
     assert _drive(qapp, lambda: w._combo.count() > 0), "no status ever surfaced"
     assert "not running" in w._combo.itemText(0)
-    assert w.current_model() is None      # a status string is not a selectable model
+    assert w.current_model() is None
 
 
 def test_ollama_selector_reports_daemon_with_no_models(qapp, monkeypatch):
@@ -106,7 +95,6 @@ def test_ollama_selector_marshals_over_signals_not_timers(qapp):
     import inspect
     from eli.gui.widgets import ollama_model_selector as mod
     src = inspect.getsource(mod._fetch_models)
-    # Strip comments/docstring mentions — we care about a real call, not the word.
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     assert "QTimer.singleShot(" not in code, \
         "_fetch_models runs off-thread; a QTimer started there never fires. Emit a signal."
@@ -131,11 +119,6 @@ def test_a_selector_dropped_mid_fetch_is_not_destroyed_on_the_worker(qapp, _stub
     assert _drive(qapp, lambda: later._combo.count() > 0)
 
 
-# --------------------------------------------------------------------------- #
-# Pulling a model from the setup dialog: widgets touched on the GUI thread only,
-# and Cancel stops the download. The dialog drove its progress dialog and message
-# boxes from the pull thread, and Cancel was connected to nothing.
-# --------------------------------------------------------------------------- #
 class _PullResponse:
     """/api/pull as Ollama streams it, a line per progress step, closing when the client does."""
 
@@ -172,7 +155,7 @@ def _pull_lane(qapp, monkeypatch):
     for kind in ("information", "warning", "critical"):
         monkeypatch.setattr(QMessageBox, kind, lambda *a, _k=kind, **kw: said.append(
             (_k, threading.current_thread() is threading.main_thread(), a[2] if len(a) > 2 else "")))
-    monkeypatch.setattr(QProgressDialog, "show", lambda self: None)     # nothing reaches a screen
+    monkeypatch.setattr(QProgressDialog, "show", lambda self: None)
     monkeypatch.setattr(client, "set_active_host", lambda host: None, raising=False)
     monkeypatch.setattr(client, "candidate_hosts", lambda *a, **k: ["http://127.0.0.1:9"], raising=False)
     monkeypatch.setattr(client, "_allow_via_netguard", lambda host: None, raising=False)
@@ -200,7 +183,7 @@ def test_cancel_stops_a_pull_and_says_nothing_more(_pull_lane, monkeypatch, qapp
     dlg._run_pull("gamma:2b")
     assert _drive(qapp, lambda: response.read > 3), "the pull is running"
     from PySide6.QtWidgets import QPushButton
-    dlg._pull_dialog.findChild(QPushButton).click()  # the progress dialog's own Cancel button
+    dlg._pull_dialog.findChild(QPushButton).click()
     assert _drive(qapp, lambda: response.closed.is_set() and dlg._pull_dialog is None)
     assert said == [], "a cancelled pull is neither a success nor a failure"
     assert dlg.selected_model() != "gamma:2b"

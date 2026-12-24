@@ -42,7 +42,6 @@ CHECK_KINDS = (CHECK_CONTAINS, CHECK_NOT_CONTAINS, CHECK_REGEX, CHECK_MIN_LENGTH
 
 _ID_RE = re.compile(r"^[a-z][a-z0-9_]{2,39}$")
 
-# Text that parses as an objective but says nothing, rejected so a placeholder cannot pass.
 _PLACEHOLDERS = {
     "todo", "tbd", "n/a", "na", "none", "test", "testing", "asdf", "xxx",
     "does stuff", "does things", "helper", "helps", "agent", "my agent",
@@ -142,11 +141,10 @@ class AgentSpec:
     timeout_s: float = 8.0
     max_tokens: int = 512
     temperature: float = 0.4
-    enabled: bool = False          # created off; enabling is a separate decision
+    enabled: bool = False
     created: str = ""
     notes: str = ""
 
-    # serialisation
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
         d["spec_version"] = SPEC_VERSION
@@ -188,7 +186,6 @@ class AgentSpec:
         return hashlib.sha256(
             json.dumps(d, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
-    # behaviour
     def should_run(self, user_input: str, action: str = "") -> bool:
         return any(t.matches(user_input, action) for t in self.triggers)
 
@@ -200,8 +197,6 @@ class AgentSpec:
                 "passed": passed, "total": len(results), "checks": results,
                 "score": round(passed / len(results), 3) if results else 0.0}
 
-
-# validation
 
 def _is_placeholder(text: str) -> bool:
     t = re.sub(r"[^a-z ]", "", str(text or "").lower()).strip()
@@ -352,8 +347,6 @@ def prefill_from_legacy_wizard(
         "temperature": 0.4,
     }
 
-
-# storage
 
 def specs_dir() -> Path:
     """Where agent specs live. In the DATA dir, never the installation — a packaged

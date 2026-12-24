@@ -16,7 +16,6 @@ from eli.kernel.stages._common import _phatic_rapport_style_rule
 
 
 def test_the_rule_does_not_use_the_word_mirror():
-    # "Mirror" was the literal word a weak model could take as "copy their text".
     assert "mirror" not in _phatic_rapport_style_rule().lower()
 
 

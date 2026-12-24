@@ -150,7 +150,7 @@ def test_rows_an_older_rule_called_the_users_are_labelled_again(mem):
     assert out["origin_relabelled"] == 1 and out["claims_withdrawn"] == 1
     assert _rows(mem, "select origin, verification_status from memories where id=?", row["id"]) == [("eli_said", "hypothesis")]
     assert _rows(mem, "select status from memory_claims") == [("retracted",)]
-    assert mem.backfill_policy_fields().get("origin_relabelled") is None      # once per rule version
+    assert mem.backfill_policy_fields().get("origin_relabelled") is None
 
 
 def test_repeated_revisions_and_inflated_corroboration_are_tidied(mem):
@@ -159,10 +159,10 @@ def test_repeated_revisions_and_inflated_corroboration_are_tidied(mem):
     c = sqlite3.connect(mem.db_path)
     cur = c.cursor()
     ensure_tables(cur)
-    for _ in range(50):   # the flip-flop: same pair logged on every pass
+    for _ in range(50):
         cur.execute("INSERT INTO belief_revisions (kind, topic, old_value, new_value, reason, ts) "
                     "VALUES ('user_pattern','preference.style','A','B','r',1.0)")
-    record_revision(cur, "user_pattern", "preference.style", "A", "B")   # already on record: not repeated
+    record_revision(cur, "user_pattern", "preference.style", "A", "B")
     cur.execute("INSERT INTO user_patterns (pattern_type, pattern_data, timestamp, ts, corroboration) "
                 "VALUES ('research.science','x',1,1,19219)")
     ts = time.time() - 3 * DAY
@@ -203,7 +203,7 @@ def test_earlier_generated_user_ids_fold_into_the_owner_and_named_users_stay(mem
 
     ensure_profile_tables(mem.db_path)
     assert mem.owner_id(owner) == owner
-    assert mem.owner_id("a-later-random-uuid") == owner          # a reinstall can't change it
+    assert mem.owner_id("a-later-random-uuid") == owner
     c = sqlite3.connect(mem.db_path)
     for uid in (owner, u1, u2, "alice"):
         c.execute("insert into conversation_turns (session_id, user_id, role, content, ts, timestamp) values ('s',?,'user','hi',1,1)", (uid,))
@@ -220,7 +220,7 @@ def test_earlier_generated_user_ids_fold_into_the_owner_and_named_users_stay(mem
     (row,) = _rows(mem, "select user_id, identity, interests, confidence, dossier from user_model")
     assert row[0] == owner and json.loads(row[1]) == ["Software", "Physics"] and json.loads(row[2]) == ["chemistry"]
     assert row[3] == 0.9 and row[4] == "new"
-    assert mem.merge_user_ids()["merged_ids"] == 0                 # idempotent
+    assert mem.merge_user_ids()["merged_ids"] == 0
 
 
 def test_the_integrity_report_measures_agreement(mem, monkeypatch):
@@ -252,7 +252,6 @@ def test_repeated_evidence_folds_into_one_dated_fact(mem):
     rows = cur.execute("select fact, evidence_count, last_seen, evidence from semantic").fetchall()
     assert len(rows) == 1 and rows[0][0] == base and rows[0][1] == 3 and rows[0][2] == 1002.0
     assert rows[0][3] == '["do better, much more in depth", "be more in depth"]'
-    # legacy rows written one per quote are folded by upkeep
     for i in range(3):
         cur.execute("insert into semantic (user_id, fact, tags, confidence, created_at) values ('default', ?, 't', 0.8, ?)",
                     (f'User is a tester. Said: "q{i}"', 10.0 + i))
@@ -274,7 +273,7 @@ def test_documents_filed_as_memories_move_to_the_document_index(mem, monkeypatch
     mem.store_memory("Some readers prefer screening the light.", source="tool", kind="pdf:abc123:chunk:1")
     from pathlib import Path
     from eli.memory import knowledge_graph as kgm
-    monkeypatch.setattr(kgm, "_db_path", lambda: Path(mem.db_path))   # the graph lives beside the memories
+    monkeypatch.setattr(kgm, "_db_path", lambda: Path(mem.db_path))
     kgm.reset_knowledge_graph()
     kg = kgm.get_knowledge_graph()
     kg.add_relation("User", "prefers", "screening", source="tool")
@@ -286,7 +285,7 @@ def test_documents_filed_as_memories_move_to_the_document_index(mem, monkeypatch
     names = {r[0] for r in _rows(mem, "select name from kg_entities")}
     assert "screening" not in names and {"User", "Biscuit"} <= names
     import os
-    assert queued == [] or all(os.path.isfile(p) for p in queued)   # only files that still exist
+    assert queued == [] or all(os.path.isfile(p) for p in queued)
     kgm.reset_knowledge_graph()
 
 
@@ -300,14 +299,11 @@ def test_only_what_the_user_said_becomes_graph_facts(mem, monkeypatch):
     assert seen == ["I prefer tea in the morning"]
 
 
-# ── how readily a memory comes to mind (eli/memory/policy.py, read by the recall) ───────────────
-
 def test_a_memory_used_over_months_comes_to_mind_before_one_said_once(mem):
     a = mem.store_memory("The greenhouse thermostat is set to nineteen degrees")
     b = mem.store_memory("The greenhouse thermostat was set to nineteen degrees once")
     now = time.time()
     c = sqlite3.connect(mem.db_path)
-    # a: first said 200 days ago, seen 8 times, used in 3 answers, last three weeks ago; b: said yesterday
     c.execute("UPDATE memories SET event_ts=?, ts=?, timestamp=?, last_seen=?, seen_count=8, last_recalled=?, "
               "recall_count=3 WHERE id=?", (now - 200 * DAY, now - 200 * DAY, now - 200 * DAY, now - 21 * DAY,
                                            now - 21 * DAY, a["id"]))

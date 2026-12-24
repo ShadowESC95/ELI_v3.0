@@ -96,9 +96,6 @@ def test_phase19_output_governor_rejects_fake_mutation_claims():
 
 
 class _GpuStatusEngine:
-    # From a live session: GPU_STATUS correctly explained requested vs effective GPU layers,
-    # then "and you think the maths checks out??" fell through to plain CHAT and the model
-    # confabulated a different, wrong explanation instead of re-running the grounded action.
     _last_request_meta = {
         "request_id": "req-gpu-1",
         "route_action": "GPU_STATUS",

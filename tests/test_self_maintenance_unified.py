@@ -23,7 +23,7 @@ def test_run_maintenance_cycle_analyze_mode(monkeypatch, tmp_path):
     out = run_maintenance_cycle(mode="analyze", days=14)
     assert out["mode"] == "analyze"
     assert "Improvement cycle complete" in out["content"]
-    assert out["failure_count"] == out["failure_count"]  # numeric
+    assert out["failure_count"] == out["failure_count"]
 
 
 def test_generate_patch_routes_to_self_improve_propose():

@@ -187,8 +187,6 @@ def main(argv=None) -> int:
     return 0
 
 
-# Fields carried from the manifest into the listing when present. None of them is in
-# the release statement, so they can be corrected later without a new review.
 _OPTIONAL = ("homepage", "purchase_url", "currency", "kind", "mcp", "purchase",
              "entitlement", "support_url", "privacy_url", "terms_url", "license_url",
              "eli_min_version", "eli_max_version", "publisher")

@@ -73,7 +73,6 @@ def ast_extract(path: Path):
 
         if isinstance(node, ast.Assign):
             for target in node.targets:
-                # self.actions = {...} or actions = {...}
                 is_actions_target = False
                 is_actions_list_target = False
 

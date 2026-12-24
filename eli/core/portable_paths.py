@@ -116,7 +116,6 @@ def make_portable_path_value(value: Any, root: str | Path | None = None) -> Any:
     root_path = Path(root or PROJECT_ROOT).resolve()
     root_s = str(root_path).replace("\\", "/").rstrip("/")
     norm = s.replace("\\", "/")
-    # Windows compares names without case (normcase); elsewhere case is part of the name.
     same = os.path.normcase
 
     if same(norm) == same(root_s):

@@ -24,7 +24,6 @@ try:
     PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 except Exception:
     PROJECT_ROOT = Path(__file__).resolve().parents[2]
-# Stores and conversation logs are read from the folders the runtime writes them to, asked when a build runs.
 def _db_dir() -> Path:
     try:
         from eli.core.paths import db_dir
@@ -40,7 +39,6 @@ def _conversations_dir() -> Path:
     except Exception:
         return PROJECT_ROOT / "artifacts" / "conversations"
 
-# Where ELI keeps its training state (paths.training_path: learning_dir()), read when a build runs.
 DEFAULT_OUT = "training/datasets/eli_supervised_v0.jsonl"
 DEFAULT_REPORT = "training/datasets/eli_supervised_v0.report.json"
 
@@ -61,7 +59,6 @@ REJECT_PATTERNS = [
     re.compile(r"\bAs an AI\b", re.I),
     re.compile(r"\bI am a large language model\b", re.I),
     re.compile(r"\btrained by OpenAI\b", re.I),
-    # Router/search/command-surface traces, not behaviour to imitate.
     re.compile(r"^\s*Searching\s+for\s*:", re.I),
     re.compile(r"^\s*Search\s+query\s*:", re.I),
     re.compile(r"^\s*Looking\s+up\s*:", re.I),
@@ -70,7 +67,6 @@ REJECT_PATTERNS = [
     re.compile(r"^\s*Action\s+.+\s+not\s+implemented", re.I),
 
 
-    # Bad identity/persona surfaces that must never become training examples.
     re.compile(r"\bI\s+am\s+ELI,?\s+an?\s+AI\s+language\s+model\b", re.I),
     re.compile(r"\bI['’]m\s+ELI,?\s+an?\s+AI\s+language\s+model\b", re.I),
     re.compile(r"\bAI\s+language\s+model\s+developed\s+to\s+assist\b", re.I),
@@ -79,12 +75,9 @@ REJECT_PATTERNS = [
     re.compile(r"\brest\s+assured\b", re.I),
 ]
 
-# Redact the actual local checkout, whatever its folder name or host.
 PROJECT_PATH_RE = re.compile(re.escape(str(PROJECT_ROOT)))
-# one pattern, shared with dataset_filters (another checkout's folder name, either case)
 from eli.learning.dataset_filters import PROJECT_ALIAS_PATH_RE  # noqa: E402
 
-# Redaction patterns for common user-home path shapes.
 HOME_PATH_RE = re.compile(
     r"(?:"
     r"/home/[A-Za-z0-9._-]+"
@@ -259,7 +252,6 @@ def examples_from_turn_tables(conn: sqlite3.Connection, stats: BuildStats) -> li
             role = pick(d, role_keys).lower()
             text = pick(d, text_keys)
 
-            # Some schemas use explicit user/assistant columns in one row.
             user_inline = pick(d, ["user", "user_text", "prompt", "input", "question"])
             assistant_inline = pick(d, ["assistant", "assistant_text", "response", "answer", "output"])
 
@@ -312,14 +304,12 @@ def load_jsonish_file(path: Path) -> list[Any]:
     if not raw:
         return []
 
-    # JSON array/object.
     try:
         obj = json.loads(raw)
         return obj if isinstance(obj, list) else [obj]
     except Exception:
         pass
 
-    # JSONL.
     out = []
     for line in raw.splitlines():
         line = line.strip()
@@ -352,7 +342,6 @@ def flatten_messages(obj: Any) -> list[dict[str, Any]]:
     ):
         return [obj]
 
-    # Some saved conversations use direct fields.
     if any(k in obj for k in ["user", "user_text", "prompt"]) and any(
         k in obj for k in ["assistant", "assistant_text", "response"]
     ):

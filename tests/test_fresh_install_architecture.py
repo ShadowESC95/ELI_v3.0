@@ -16,7 +16,6 @@ EXPECTED_DBS = (
     "coding_memory.sqlite3",
 )
 
-# Content tables that must stay empty on a blank slate (schema-only install).
 PERSONAL_TABLES = (
     ("user.sqlite3", "memories"),
     ("user.sqlite3", "conversation_turns"),
@@ -28,7 +27,6 @@ PERSONAL_TABLES = (
     ("agent.sqlite3", "agent_dispatches"),
 )
 
-# Architecture tables that must exist after init (subset — full list is larger).
 REQUIRED_TABLES = (
     ("user.sqlite3", "memories"),
     ("user.sqlite3", "memories_fts"),
@@ -64,7 +62,6 @@ def fresh_install_env(tmp_path, monkeypatch):
     db_dir.mkdir(parents=True)
     install_root = tmp_path / "ELI_v3"
     install_root.mkdir()
-    # Mirror frozen layout: templates live beside eli/ under project root.
     template_dest = install_root / "config" / "templates" / "db"
     template_dest.mkdir(parents=True)
     for src in TEMPLATES.glob("*.sqlite3"):

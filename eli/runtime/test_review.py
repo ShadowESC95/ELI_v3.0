@@ -173,7 +173,6 @@ def run_and_review(target: str = "tests/", *, timeout: int = 3600,
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
 
-    # 1) Back up the previous report before it is overwritten.
     prev = art / "test_report.md"
     backup_path = None
     if prev.is_file():
@@ -183,7 +182,6 @@ def run_and_review(target: str = "tests/", *, timeout: int = 3600,
         except Exception:
             backup_path = None
 
-    # 2) Run the suite; the last run's junit is removed first so a run that wrote none is not read as its results.
     junit = art / "test_report.junit.xml"
     try:
         junit.unlink()
@@ -201,7 +199,6 @@ def run_and_review(target: str = "tests/", *, timeout: int = 3600,
     except Exception as e:
         return {"ok": False, "error": str(e), "options": []}
 
-    # 3) Parse + write an errors backup file when there are failures.
     totals, failures = _parse_junit(junit)
     error_file = None
     if failures:
@@ -211,7 +208,6 @@ def run_and_review(target: str = "tests/", *, timeout: int = 3600,
         except Exception:
             error_file = None
 
-    # On failure, the code examiner proposes fixes (propose-only).
     fix_analysis = propose_fixes(failures) if failures else {"ok": True, "proposals": []}
 
     options = build_options(totals, failures)
@@ -222,7 +218,6 @@ def run_and_review(target: str = "tests/", *, timeout: int = 3600,
     except Exception:
         report_text = stdout[-2000:]
     _say("done")
-    # Passed only when tests ran, none failed, and the run's exit code says so.
     ran = int(totals.get("total") or 0)
     passed = bool(ran) and not failures and r.returncode == 0
     return {

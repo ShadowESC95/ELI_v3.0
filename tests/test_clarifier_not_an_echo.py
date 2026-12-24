@@ -23,7 +23,6 @@ def _usable(generated, context=CONTEXT, user_input=CURRENT_INPUT):
     return _clarifier_is_usable(generated, user_input=user_input, context=context)
 
 
-# ── it must actually be a question ──────────────────────────────────────────
 def test_the_live_failure_is_rejected():
     assert not _usable(USER_FIRST_TURN)
 
@@ -39,7 +38,6 @@ def test_statements_are_not_laundered_into_questions(statement):
     assert not _usable(statement)
 
 
-# ── and it must not be a replay of the conversation ─────────────────────────
 def test_verbatim_replay_of_a_user_turn_is_rejected():
     """Even when it already ends in '?', quoting the user back is not clarifying."""
     assert not _usable(USER_FIRST_TURN + "?")
@@ -49,7 +47,6 @@ def test_restating_the_current_input_is_rejected():
     assert not _usable(CURRENT_INPUT)
 
 
-# ── genuine clarifiers still pass ───────────────────────────────────────────
 @pytest.mark.parametrize("question", [
     "Which project should I look at first?",
     "What target format and audience should I ground this on?",

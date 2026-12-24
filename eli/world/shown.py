@@ -40,7 +40,6 @@ log = get_logger(__name__)
 
 REFRESH_SECONDS = 30.0
 MEMORIES, GOALS = 16, 8
-# What ELI did for the user, by what came of it, and where in the house it stands.
 DONE = {
     "WEB_SEARCH": "found", "NEWS_FETCH": "found", "GET_WEATHER": "found",
     "GENERATE_DOCUMENT": "written", "DOC_GENERATE": "written",
@@ -48,14 +47,12 @@ DONE = {
     "PLAY_MEDIA": "playing", "NOW_PLAYING": "playing", "NEXT_MEDIA": "playing", "PREVIOUS_MEDIA": "playing",
     "SCREENSHOT": "seen", "ANALYZE_IMAGE": "seen", "OCR_IMAGE": "seen",
 }
-# What a picture ELI took or looked at may be served as, read from the file's first bytes.
 PICTURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"RIFF", "image/webp"))
 STOPPED = ("PAUSE_MEDIA", "STOP_MEDIA")
 ROOM_OF = {"found": "evidence_wall", "written": "workshop", "playing": "core_room", "seen": "evidence_wall"}
 KEPT = {"found": 6, "written": 6, "playing": 1, "seen": 4}
-LINES = 8                   # what one printed sheet holds
-NOTES_PER_ROOM = 6          # thought sheets a room hangs up: the newest of those that belong there
-# A thought sheet's paper by the thought's kind, as the rooms' screens colour the kinds.
+LINES = 8
+NOTES_PER_ROOM = 6
 THOUGHT_COLOURS = {"action": "#ffb347", "surprise": "#ffb347", "conflict": "#ffb347", "act": "#8fe8a8",
                    "recall": "#b9a4ff", "memory": "#b9a4ff", "claim": "#d9e4f2", "route": "#d9e4f2",
                    "proposal": "#d9e4f2", "diagnosis": "#d9e4f2", "note": "#f5e6c8"}
@@ -117,8 +114,6 @@ def _goals() -> List[Dict[str, Any]]:
     return out
 
 
-# One record for one fact
-
 def _says(text: Any) -> Tuple[frozenset, bool]:
     """What a record says as it reads on paper (eli/memory/claims.says)."""
     from eli.memory.claims import says
@@ -158,7 +153,7 @@ def one_per_fact(rows: List[Dict[str, Any]], said: Any, strength: Any) -> List[T
         members.setdefault(root(i), []).append(i)
     out = []
     for ids in members.values():
-        best = max(ids, key=lambda i: (strength(rows[i]), len(told[i][0])))    # of equals, the one that says most
+        best = max(ids, key=lambda i: (strength(rows[i]), len(told[i][0])))
         out.append((best, [i for i in ids if i != best]))
     out.sort(key=lambda pair: pair[0])
     return [(rows[best], [rows[i] for i in rest]) for best, rest in out]
@@ -178,7 +173,6 @@ def _claims() -> List[Dict[str, Any]]:
     rows.sort(key=lambda r: (float(r.get("recorded_at") or 0.0), float(r.get("confidence") or 0.0)), reverse=True)
 
     def sure_of(row: Dict[str, Any]) -> float:
-        # the chance the claim is right (its sureness calibrated on what became of such claims), on the sheet
         try:
             return max(0.0, min(1.0, float(chance(row).p)))
         except (OSError, ValueError, ImportError):
@@ -209,7 +203,6 @@ def _claims() -> List[Dict[str, Any]]:
                       "confirmations": int(row.get("confirmations") or 1), "contested": contested,
                       "status": str(row.get("status") or ""),
                       "sources": sources,
-                      # the other wordings of this fact, folded into this sheet
                       "also": [{"id": f"claim_{o.get('id')}", "relation": str(o.get("relation") or ""),
                                 "value": str(o.get("value") or ""), "learned": o.get("recorded_at")} for o in others]},
             "form": {"shape": "board", "colour": "#f5b942" if contested else "#d9e4f2", "size": 0.6,
@@ -289,11 +282,10 @@ def _mind() -> List[Dict[str, str]]:
 
 
 _thoughts_cache: Tuple[float, List[Dict[str, str]]] = (0.0, [])
-# the thoughts last read, per reader (thoughts.for_feed's user_id; "" the turn's own, the owner outside one)
 _kept_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
-THOUGHTS = 60               # the latest thoughts a body is handed, across the rooms
+THOUGHTS = 60
 _coming_cache: Tuple[float, List[Dict[str, Any]]] = (-REFRESH_SECONDS, [])
-AHEAD_HOURS = 36            # how far ahead the agenda a room shows reaches, as ELI's own prompt does
+AHEAD_HOURS = 36
 _free_cache: Tuple[float, bool] = (-REFRESH_SECONDS, False)
 
 
@@ -490,9 +482,9 @@ def _results() -> List[Dict[str, Any]]:
             if str(r.get("user_id") or "") in ("", owner)]
     out: List[Dict[str, Any]] = []
     counted: Dict[str, int] = {}
-    stopped_after = False            # the newest music action was a pause or a stop
+    stopped_after = False
     seen_music = False
-    for row in rows:                 # newest first
+    for row in rows:
         action = str(row.get("action") or "").upper()
         if action in STOPPED and not seen_music:
             stopped_after = True
@@ -510,7 +502,7 @@ def _results() -> List[Dict[str, Any]]:
             lines = lines + (["paused"] if stopped_after else [])
         shows = _picture_file(row) if kind in ("seen", "written") else ""
         if kind == "seen" and not shows:
-            continue                 # a picture that is gone, or never was one, is not shown
+            continue
         counted[kind] = counted.get(kind, 0) + 1
         key = "playing" if kind == "playing" else f"{kind}_{row.get('id')}"
         out.append({
@@ -567,7 +559,7 @@ def _thought_notes() -> List[Dict[str, Any]]:
         room = str(thought.get("room") or room_of(kind))
         of = about(thought)
         if of and (room, of) in hung:
-            continue                 # the same record thought of again in another turn: its newest sheet hangs
+            continue
         hung.add((room, of))
         if counted.get(room, 0) >= NOTES_PER_ROOM:
             continue
@@ -587,9 +579,6 @@ def _thought_notes() -> List[Dict[str, Any]]:
     return out
 
 
-# What ELI did and how often it was right, for the Evidence Wall
-
-# Figures to the hundredth, as a body shows them, so the message changes only when what it shows does.
 FIGURE_DIGITS = 2
 _evidence_cache: Tuple[float, Dict[str, Any]] = (-REFRESH_SECONDS, {})
 
@@ -697,7 +686,6 @@ def _wall(found: Dict[str, Any]) -> List[Dict[str, Any]]:
     accuracy = sorted((r for r in found.get("accuracy") or [] if r.get("n") and r.get("right") is not None),
                       key=lambda r: -int(r["n"]))
 
-    # where a thought folds in: the record it is of
     folded: Dict[str, List[str]] = {}
     claim_of = {c["id"]: c["id"] for c in claims}
     for c in claims:
@@ -752,9 +740,6 @@ def _wall(found: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-# ELI's books, as many as a message holds
-
-# A book's paper by what it is a book of, as the thought sheets are coloured by their kind.
 BOOK_COLOURS = {"conversation": "#6b4f9a", "session": "#4f6b9a", "log": "#9a4f4f", "period": "#4f8a6b",
                 "story": "#b08a3c", "likes": "#4f9a6b", "dislikes": "#9a6b4f", "beliefs": "#4f6b8a",
                 "thoughts": "#8fe8a8", "reflection": "#b9a4ff", "goals": "#4fbf73", "diary": "#f5e6c8",
@@ -817,15 +802,14 @@ def books(room: int, now: float | None = None) -> List[Dict[str, Any]]:
         entries = []
         for book in listed:
             obj = _book_object(book)
-            entries.append((book, obj, _size(obj) + 2))          # and the ", " between it and the next
+            entries.append((book, obj, _size(obj) + 2))
         _books_cache.update({"at": clock, "books": entries, "sections": {}})
     chosen = []
     used = 0
-    for book, obj, cost in _books_cache["books"]:                 # the books themselves, as many as fit
+    for book, obj, cost in _books_cache["books"]:
         if used + cost <= room:
             chosen.append((book, obj))
             used += cost
-    # Their text, newest first, for as many as still fit whole, read once together for the run of books.
     left, might = room - used, set()
     for book, _obj in chosen:
         if int(book.get("length") or 0) > left:

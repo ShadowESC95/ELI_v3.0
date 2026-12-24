@@ -17,14 +17,10 @@ from eli.memory.memory import Memory
 
 @pytest.fixture
 def mem(monkeypatch):
-    # Force sparse durable results so recall exercises the real durable path
-    # rather than being masked by the global FAISS store.
     import eli.memory.vector_store as vs
     monkeypatch.setattr(vs, "get_vector_store", lambda *a, **k: None)
     return Memory(db_path=pathlib.Path(tempfile.mktemp(suffix=".sqlite3")))
 
-
-# ── Importance is the evidence for it (eli/memory/salience.importance_of) ────
 
 def test_a_stated_fact_outweighs_chitchat_and_a_question():
     from eli.memory.salience import importance_of
@@ -86,7 +82,6 @@ def test_what_eli_or_a_tool_wrote_carries_no_users_word():
     ("I can't remember where I left my reading glasses", False),
     ("I didn't have time to try the new recipe yet", False),
     ("I don't know if I will make it", False),
-    # non-facts / queries / requests / chit-chat:
     ("what is the weather today", False),
     ("what is my dog's name?", False),
     ("do you remember what I said about the trip yesterday?", False),
@@ -101,8 +96,6 @@ def test_states_about_user(text, memorable):
     from eli.memory.salience import states_about_user
     assert states_about_user(text) is memorable, text
 
-
-# ── Auto-capture on the conversation-turn path ──────────────────────────────
 
 def test_passing_fact_is_captured_and_recallable(mem):
     """A non-relational fact said in passing must become durable + recallable."""
@@ -125,7 +118,6 @@ def test_chitchat_and_questions_not_promoted(mem):
      ["ELI's name day is the 3rd of May 2025"]),
     ("your name is Orbit", ["ELI's name is Orbit"]), ("you were set up in 2025", ["ELI was set up in 2025"]),
     ("you're 1 year old today!", ["ELI is 1 year old today"]),
-    # what the user thinks of ELI, a question and a hedge tell nothing of what ELI is
     ("your answer is wrong", []), ("you are useless", []), ("your memory is a mess", []),
     ("is your name day the 3rd of May?", []), ("maybe your name day is in May", []),
 ])
@@ -167,7 +159,6 @@ def test_captured_fact_carries_the_users_word_and_said_again_counts_the_sighting
     passing = PROVENANCE_WEIGHT["user_passing"]
     assert imp is not None and imp[0] == pytest.approx((1 + passing) / (2 + passing), abs=1e-3), \
         "a statement no reader reads is the user's word in passing"
-    # said again in another conversation (one conversation's re-entrant double write is not a sighting)
     mem.add_conversation_turn("user", "my daughter's birthday is on the 3rd of March", session_id="later")
     conn = sqlite3.connect(mem.db_path)
     rows = conn.execute("SELECT seen_count FROM memories WHERE text = ?",

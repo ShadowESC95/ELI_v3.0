@@ -58,8 +58,6 @@ def kokoro_here(monkeypatch, tmp_path):
     return said
 
 
-# ── Voices ────────────────────────────────────────────────────────────────
-
 def test_every_kokoro_voice_is_offered_even_before_the_first_fetch(monkeypatch):
     """Before the voice's files are fetched (they come with the first reply spoken) every Kokoro
     voice is listed, so one can be chosen; after, the ones on this machine."""
@@ -159,8 +157,6 @@ def test_the_backends_say_which_engine_speaks_and_whether_its_files_are_here(no_
         assert key not in b
 
 
-# ── speak_if_enabled ─────────────────────────────────────────────────────
-
 def test_speak_if_enabled_false_does_not_speak():
     with patch("eli.perception.tts_router._run_tts") as mock_tts:
         speak_if_enabled("hello", enabled=False)
@@ -186,8 +182,6 @@ def test_text_with_nothing_to_say_is_not_spoken_and_says_so(blank):
         assert speak(blank) is False
     mock_tts.assert_not_called()
 
-
-# ── Speaking: every sentence, the next rendered while one plays ──────────────
 
 def _record_playback(monkeypatch, *, ok=True, hold=None):
     """A stand-in for playing a WAV: records each file's length and the tail asked for."""
@@ -287,8 +281,6 @@ def test_a_style_voice_is_its_base_kokoro_voice_through_its_effects(kokoro_here,
     assert applied == ["bm_george"] and kokoro_here[0][1] == "bm_george"
 
 
-# ── Delivery ─────────────────────────────────────────────────────────────────
-
 def test_kokoro_speaks_with_the_palettes_neutral_voice(monkeypatch):
     """The prosody figures were typed out here and in the tone palette; the palette's pace is
     Kokoro's speed, inverted."""
@@ -302,8 +294,6 @@ def test_kokoro_speaks_with_the_palettes_neutral_voice(monkeypatch):
     monkeypatch.setenv("ELI_TTS_PROSODY", "0")
     assert tts_router._prosody() == {}
 
-
-# ── Never speak a degenerate fragment ─────────────────────────────────────────
 
 @pytest.mark.parametrize("frag", ["-", "-G", "-Auto", "-Auto/G 5/", "", "   ", "/ "])
 def test_tts_refuses_unspeakable_fragment(frag):
@@ -328,8 +318,6 @@ def test_the_speaking_lock_is_held_for_the_whole_reply(tmp_path, monkeypatch):
     assert tr._run_tts("hello there", voice_name="any") is True
     assert seen == [str(os.getpid())] and not lock.exists()
 
-
-# ── One voice: replies are heard one after another ───────────────────────────
 
 def _timed_player(monkeypatch, seconds=0.03):
     """A stand-in player that takes `seconds` per sentence and notes, for each, the reply it belongs
@@ -402,8 +390,6 @@ def test_a_blocking_reply_waits_for_the_one_being_spoken_and_stopping_drops_the_
         "the reply being heard went on after the stop, or the dropped one was heard"
     assert tr.one_voice().pending() == 0
 
-
-# ── The Kokoro engine ────────────────────────────────────────────────────────
 
 def test_misaki_is_built_with_every_attribute_its_own_constructor_sets():
     """ELI builds misaki's G2P without its constructor, which installs a missing spaCy model with pip
@@ -505,7 +491,6 @@ def test_without_its_files_and_offline_the_engine_says_why_and_makes_no_folder(m
     assert not (tmp_path / "models").exists(), "a refused download made a folder"
 
 
-# ── Playback goes through the desktop's sound server ─────────────────────────
 def _tone_wav(path, rate=22050):
     import wave
     import numpy as np
@@ -574,7 +559,7 @@ def _player(monkeypatch, name="pw-play", amplitudes=None):
 
     def _play(path, post_play_tail=None):
         played.append(str(path))
-        time.sleep(0.15)                    # the player's own time: lip-sync runs meanwhile
+        time.sleep(0.15)
         return name
     monkeypatch.setattr(tts_router, "_platform_play_wav", _play)
     return played
@@ -711,7 +696,6 @@ def test_a_stop_ends_the_system_player_mid_sentence(tmp_path, monkeypatch):
         took = time.monotonic() - t0
     assert took < 0.3 + 2.0 + pc._PLAYER_STOP_CHECK_S, "the player was not ended at the stop"
     assert started and started[0].poll() is not None, "the player process was left running"
-    # a reply stopped while the system player plays it: its turn's stop reaches the player
     seen = []
     monkeypatch.setattr(tr, "_platform_play_wav", lambda path, post_play_tail=None, stop=None: seen.append(stop) or "pw-play")
     monkeypatch.setattr(tr, "_portaudio_output", lambda sd: None)
@@ -723,8 +707,6 @@ def test_a_stop_ends_the_system_player_mid_sentence(tmp_path, monkeypatch):
         tr.one_voice().done(turn)
     assert seen == [turn.cut]
 
-
-# ── A voice for the reply's language ─────────────────────────────────────────
 
 @pytest.mark.parametrize("text,lang", [
     ("Sure, I've set a timer for ten minutes.", "en"), ("Done.", "en"), ("Volume set to 40%.", "en"),
@@ -747,7 +729,7 @@ def test_a_reply_in_another_language_gets_qwen3_then_a_kokoro_voice_then_the_sys
     import logging
     from eli.perception import tts_qwen3, tts_router as tr, reply_language
     monkeypatch.setattr(reply_language, "language_of", lambda text: {"A": "de", "B": "zh", "C": "sw"}.get(text, "en"))
-    monkeypatch.setattr(tr, "_SYSTEM_BY_LANGUAGE", {})                 # this machine's own voices left out
+    monkeypatch.setattr(tr, "_SYSTEM_BY_LANGUAGE", {})
     monkeypatch.setattr(tts_kokoro, "speaks", lambda lang: [])
     monkeypatch.setattr(tts_qwen3, "usable", lambda kind="custom": True)
     assert tr.voice_for_reply("A", "af_heart") == "natural:serena", "Qwen3-TTS speaks German where it runs"
@@ -802,7 +784,7 @@ def test_kokoro_speaks_mandarin_through_misakis_own_chinese_g2p():
     eng = tts_kokoro._Engine.__new__(tts_kokoro._Engine)
     eng._g2p = {}
     ps = eng.phonemes("好的，我已经设置了十分钟的计时器。", "z")
-    assert ps and "↓" in ps or "→" in ps or "↗" in ps, ps                 # tone marks: Mandarin phonemes
+    assert ps and "↓" in ps or "→" in ps or "↗" in ps, ps
     assert tts_kokoro.describe("zm_yunjian") == "Yunjian (Mandarin male)"
 
 

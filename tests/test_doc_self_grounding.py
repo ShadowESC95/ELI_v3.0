@@ -20,7 +20,6 @@ import eli.execution.executor_enhanced as E
 import eli.runtime.evidence_planner as EP
 
 
-# ── topic parsing strips command framing + stacked leading connectives ───────
 @pytest.mark.parametrize("text,expected", [
     ("generate a document with proposals for upgrades for yourself",
      "proposals for upgrades for yourself"),
@@ -39,7 +38,6 @@ def test_self_description_block_is_grounded():
     assert b and "ELI" in b and "local" in b.lower()
 
 
-# ── planner: deterministic floor picks the right channel per topic ───────────
 @pytest.mark.parametrize("query,expected", [
     ("proposals for upgrades for ELI itself", "code"),
     ("my research framework", "memory"),
@@ -51,7 +49,6 @@ def test_planner_floor_routes_channel(query, expected):
 
 
 def test_planner_quick_mode_skips_model(monkeypatch):
-    # quick mode must NOT make a model call (keeps the hot path fast)
     called = {"n": 0}
     monkeypatch.setattr(EP, "_model_channels", lambda *a, **k: called.__setitem__("n", called["n"] + 1) or [])
     EP.plan_channels("GENERATE_DOCUMENT", "the history of rome", mode="quick")
@@ -61,10 +58,9 @@ def test_planner_quick_mode_skips_model(monkeypatch):
 def test_planner_deep_mode_uses_model(monkeypatch):
     monkeypatch.setattr(EP, "_model_channels", lambda *a, **k: ["runtime"])
     chans = EP.plan_channels("GENERATE_DOCUMENT", "the history of rome", mode="tree_of_thoughts")
-    assert "runtime" in chans  # model proposal merged in
+    assert "runtime" in chans
 
 
-# ── gather: each channel runs the real agent/tool ────────────────────────────
 def test_gather_external_uses_web(monkeypatch):
     import eli.core.config as C
     import eli.plugins.web.plugin as W
@@ -87,7 +83,6 @@ def test_gather_personal_uses_memory(monkeypatch):
 
 
 def test_gather_code_includes_real_analysis():
-    # code channel must include the real architecture grounding at minimum
     ev, src = EP.gather(["code"], "proposals for upgrades for ELI itself", mode="quick")
     assert ev and ("blueprints" in src or "code_examiner" in src or "file_code" in src)
 
@@ -98,7 +93,6 @@ def test_evidence_planner_disabled_via_env(monkeypatch):
     assert ev == "" and src == []
 
 
-# ── the gathered evidence is injected + consumed by the generator ────────────
 def _capture_doc_prompt(monkeypatch, evidence, sources):
     import eli.cognition.gguf_inference as g
     captured = {}
@@ -107,13 +101,8 @@ def _capture_doc_prompt(monkeypatch, evidence, sources):
         captured["user"] = user_prompt
         return "# Doc\n\n" + ("Substantive grounded body content here. " * 60)
     monkeypatch.setattr(g, "chat_completion", fake_chat)
-    # central hook calls plan_and_gather → stub it deterministically
     monkeypatch.setattr(EP, "plan_and_gather", lambda *a, **k: (evidence, sources))
-    # Artifacts already redirect to the in-project test dir (conftest ELI_ARTIFACTS_DIR),
-    # so the doc write can't pollute the real artifacts/ — no per-test redirect needed.
     monkeypatch.setenv("ELI_TEST_MODE", "0")
-    # These tests assert the single-pass evidence-injection (the fallback prompt);
-    # disable the multi-stage pipeline so chat_completion gets that exact prompt.
     monkeypatch.setenv("ELI_DOC_PIPELINE", "0")
     E.execute("GENERATE_DOCUMENT", {"topic": "proposals for upgrades for yourself",
                                     "_raw_user_text": "x", "format": "md"})

@@ -51,7 +51,6 @@ def test_repeated_gui_audit_proof_route():
 
 
 def test_latency_route():
-    # how long the last reply took is answered from its audit row, not from a RAM report
     assert_route("it took you 20 minutes to generate that answer?", "ROUTING_FAULT_EXPLAIN")
 
 
@@ -132,7 +131,6 @@ def test_a_question_about_the_last_response_time_is_grounded_not_guessed(asked):
 
 
 @pytest.mark.parametrize("asked", [
-    # a complaint that opens "took too long" is talk, not a timing lookup, and keeps its own command
     "took too long, you need to sort out a plan. open nasa website",
     "why are you processing that so slowly",
     "how long until the bus comes", "the download was slow last night",

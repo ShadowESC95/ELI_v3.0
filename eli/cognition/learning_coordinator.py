@@ -38,7 +38,6 @@ def finalize_turn(
         action=str(intent.get("action") or "CHAT"),
     )
 
-    # 1. Confidence / trace metadata for GUI and world panel
     try:
         if hasattr(engine, "_publish_last_response_meta"):
             engine._publish_last_response_meta(
@@ -56,14 +55,12 @@ def finalize_turn(
     except Exception as exc:
         log.debug(f"[LEARNING] publish meta failed: {exc}")
 
-    # 2. Persist assistant turn (governed, proposal capture)
     try:
         if response and hasattr(engine, "_store_assistant_turn"):
             engine._store_assistant_turn(str(response))
     except Exception as exc:
         log.debug(f"[LEARNING] store assistant turn failed: {exc}")
 
-    # 3. Command/action learning (habits, ledger, app cmd memory)
     try:
         if hasattr(engine, "_learn_from_result"):
             _learn_intent = dict(intent)
@@ -72,10 +69,8 @@ def finalize_turn(
     except Exception as exc:
         log.debug(f"[LEARNING] learn_from_result failed: {exc}")
 
-    # 4. The session digest is triggered inside _learn_from_result (every 20 turns); this turn did S12 itself.
     _request_context.note_turn_fact("finalized", True)
 
-    # 5. Task-event capture for non-chat turns, gated on ok; a nested turn's parent captures instead.
     try:
         _nested = bool((_request_context.turn_facts_var.get() or {}).get("parent_request_id"))
         if bool(result.get("ok", True)) and not _nested:
@@ -83,7 +78,6 @@ def finalize_turn(
             capture_task_events(str(user_input or ""))
     except Exception as exc:
         log.debug(f"[LEARNING] task event capture failed: {exc}")
-    # process() completes whatever a turn skipped; this turn did S12 itself.
     _request_context.note_turn_fact("finalized", True)
 
     log_pipeline_stage(

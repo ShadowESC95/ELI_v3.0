@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 
 import pytest
 
-T0 = 1_790_000_000.0          # a fixed time every record here is placed from (September 2026)
+T0 = 1_790_000_000.0
 DAY = 86400.0
 
 
@@ -41,11 +41,10 @@ class Records:
         from eli.memory import policy
         from eli.world import stories
         monkeypatch.setattr(stories, "_tried", set())
-        monkeypatch.setattr(stories, "_model_name", lambda: "")                  # no scan of the machine's models
-        monkeypatch.setattr("eli.cognition.persona.get_persona", lambda: "ELI.")  # nor its persona file
-        monkeypatch.setattr(policy, "rbac_members", lambda: frozenset())          # nor its API's users
+        monkeypatch.setattr(stories, "_model_name", lambda: "")
+        monkeypatch.setattr("eli.cognition.persona.get_persona", lambda: "ELI.")
+        monkeypatch.setattr(policy, "rbac_members", lambda: frozenset())
 
-    # ── the memory ──
     def turn(self, session: str, role: str, content: str, ts: float, user_id: str = "") -> None:
         conn = sqlite3.connect(self.db)
         conn.execute("INSERT INTO conversation_turns (session_id, user_id, role, content, ts, timestamp) "
@@ -78,7 +77,6 @@ class Records:
         conn.close()
         return int(sid)
 
-    # ── the ledger ──
     def ran(self, action: str, ok: bool, ts: float, *, session: str = "s1", said: str = "done",
             args: Optional[Dict[str, Any]] = None, user_id: str = "") -> None:
         from eli.runtime import evidence_ledger

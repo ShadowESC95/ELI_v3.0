@@ -10,7 +10,6 @@ except Exception:  # pragma: no cover - fallback during partial imports
     def apply_final_reasoning_contract(text, mode=None):
         return str(text or "")
 
-# Strip chat-template role leaks from the start of output only (a mid-sentence "user" is another issue).
 _ROLE_PREFIX_RE = re.compile(
     r"^\s*[\"“‘']?\s*(?:"
     r"As\s+ELI(?:\s*[,:\-—])?\s*"
@@ -70,7 +69,6 @@ def normalize_assistant_text(user_input: str, text: str) -> str:
     return result
 
 
-# No fake actions: a bracketed pseudo-confirmation of a command is fabrication; real source tags ("[BBC — 14:23]") are untouched.
 _FAKE_TOOL_CONFIRMATION_RE = re.compile(
     r"\s*\[[^\]\n]*?(?:"
     r"\bexecut(?:ed|ing|ion|es)\b"
@@ -86,7 +84,6 @@ def strip_fabricated_action_claims(text: str) -> str:
     return _FAKE_TOOL_CONFIRMATION_RE.sub("", str(text or ""))
 
 
-# A sentence with what follows it (spaces after its stop, or the line breaks).
 _UNIT_SPLIT = re.compile(r"((?<=[.!?])[ \t]+|\n+)")
 
 
@@ -153,7 +150,6 @@ def strip_fabricated_diagnostic_shell(text: str) -> str:
         return body
     if len(cleaned.split()) >= 3:
         return cleaned
-    # Too little left: the reply is asked for again, and the invented block is not served.
     cleaned, lead = _without_sentences(cleaned, lambda u: bool(_PROMISES_A_CHECK.search(u)))
     return _short_of_a_reply(blocks + lead, cleaned, cleaned or body, words=3)
 
@@ -161,9 +157,6 @@ def strip_fabricated_diagnostic_shell(text: str) -> str:
 _PROMISES_A_CHECK = re.compile(r"(?i)let me check|i'll (?:check|run|look at)|check the actual")
 
 
-# Repeated clarification: if ELI already asked for the user's intent and they have answered since, the repeat sentence goes.
-
-# Phrases asking the user to restate their intent, matched per sentence so only that sentence goes.
 _CLARIFY_PHRASES = re.compile(
     r"(?i)\b(?:"
     r"what (?:exactly )?(?:are|were) you (?:trying|hoping|aiming) to"
@@ -178,9 +171,8 @@ _CLARIFY_PHRASES = re.compile(
     r")\b"
 )
 
-# A sentence with its ending and following space, a line with no ending, or blank lines: dropping one sentence keeps the rest whole.
 _SENTENCE_RE = re.compile(r"[^.!?\n]*[.!?]+\s*|[^.!?\n]+\n*\s*|\n+")
-_SENTENCE_PARTS = _SENTENCE_RE   # shared by the self-status guard
+_SENTENCE_PARTS = _SENTENCE_RE
 
 
 def asks_user_to_restate(text: str) -> bool:
@@ -209,7 +201,6 @@ def _user_answered_since_last_ask(history) -> bool:
             if asks_user_to_restate(text):
                 asked = True
         elif role.startswith("user"):
-            # A substantive reply, not "ok" / "yes".
             if asked and len(text.split()) >= 3:
                 answered_after_ask = True
     return asked and answered_after_ask
@@ -233,8 +224,6 @@ def drop_repeated_clarification(text: str, history=None) -> str:
     return stripped
 
 
-# Unverified self-status claims: a health claim is checkable, so an unchecked one is dropped, never replaced.
-
 _SELF_STATUS_CLAIM = re.compile(
     r"(?i)\b(?:"
     r"all (?:systems|subsystems) (?:are )?(?:nominal|operational|green|fine|healthy)"
@@ -248,7 +237,6 @@ _SELF_STATUS_CLAIM = re.compile(
     r")"
 )
 
-# ELI telling the user to run a self-diagnostic ELI has itself; only self-diagnostics, so "run your backup" is untouched.
 _SELF_DIAGNOSTIC_DEFLECTION = re.compile(
     r"(?i)\b(?:you (?:should|can|could|might want to)\s+)?"
     r"(?:re-?)?run(?:ning)?\s+(?:the\s+|a\s+|your\s+|full\s+)*"
@@ -257,7 +245,6 @@ _SELF_DIAGNOSTIC_DEFLECTION = re.compile(
 )
 
 
-# ELI asserting its own runtime state (accelerator, offload, layers) without evidence; a grounded turn (GPU_STATUS) may say it.
 _SELF_RUNTIME_CLAIM = re.compile(
     r"(?i)\b(?:"
     r"(?:the )?gpu(?:'s| is)?\s+(?:back (?:to|on)|now (?:at|on)|at)\s+full\b"
@@ -271,7 +258,6 @@ _SELF_RUNTIME_CLAIM = re.compile(
 )
 
 
-# ELI explaining its own internals: routing never reaches the prompt, so any account is invented; grounded turns are exempt.
 _SELF_MECHANISM_CLAIM = re.compile(
     r"(?i)(?:"
     r"(?:my|the)\s+(?:\w+\s+){0,3}?"
@@ -289,7 +275,6 @@ _SELF_MECHANISM_CLAIM = re.compile(
 )
 
 
-# ELI saying what was changed in itself on the strength of being told: without a recent-changes record it has no such knowledge.
 _SELF_CHANGE_CLAIM = re.compile(
     r"(?i)(?:"
     r"\b(?:fixes|patches|updates|changes|upgrades)\b[^.?!]{0,40}?\b(?:have\s+been|has\s+been|were|are|got)\s+"
@@ -301,7 +286,6 @@ _SELF_CHANGE_CLAIM = re.compile(
 )
 
 
-# What a measurable part of this machine is doing now (idle, busy, a percentage, hot), in any phrasing; model numbers name it too.
 _HARDWARE_PART = re.compile(
     r"(?i)\b(?:gpus?|graphics\s+cards?|cards?|vram|video\s+memory|cpus?|processors?|cores?|ram|memory\s+usage|"
     r"disks?|drives?|fans?)\b")
@@ -333,7 +317,6 @@ def _hardware_state_claim(sentence: str, cards: Optional[List[str]] = None) -> b
                 or any(re.search(rf"(?i)\b{re.escape(m)}(?:'?s)?\b", sentence) for m in _card_model_numbers(cards)))
 
 
-# The runtime claims that say the model is wholly on the GPU.
 _WHOLLY_ON_GPU_CLAIM = re.compile(
     r"(?i)\b(?:(?:the )?gpu(?:'s| is)?\s+(?:back (?:to|on)|now (?:at|on)|at)\s+full\b"
     r"|back to full (?:gpu )?offload\w*"
@@ -362,7 +345,7 @@ def contradicts_the_loaded_placement(sentence: str, loaded: Optional[Dict[str, A
         return False
     snap = _loaded_report() if loaded is None else loaded
     if not snap or str(snap.get("provider") or "gguf") != "gguf" or not snap.get("loaded", True):
-        return False                 # no report, another backend, or nothing loaded: nothing to judge by
+        return False
     return (snap.get("gpu_offload_supported") is False or int(snap.get("n_gpu_layers") or 0) <= 0
             or int(snap.get("moe_experts_in_ram_layers") or 0) > 0)
 
@@ -392,7 +375,6 @@ def drop_unverified_self_status(text: str, *, is_grounded: bool = False, cards: 
     if not body.strip():
         return body
     if is_grounded:
-        # Evidence for the turn is not evidence about the load: a claim the loader's report contradicts goes even in a grounded turn.
         if loaded is None:
             loaded = _loaded_report()
         if not any(contradicts_the_loaded_placement(s, loaded) for s in _SENTENCE_PARTS.findall(body)):
@@ -409,28 +391,21 @@ def drop_unverified_self_status(text: str, *, is_grounded: bool = False, cards: 
         ]
     stripped = re.sub(r"\s{2,}", " ", "".join(kept))
     stripped = re.sub(r"\n{3,}", "\n\n", stripped).strip()
-    # Never empty the reply: silence is worse than an over-claim.
     if len(stripped.split()) < 3:
         return body
     return stripped
 
 
-# ELI claiming the user's physical life as its own (consume, ingest, sleep); jokes, opinions and "I'll play music" are untouched.
-
 _EMBODIED_PLAN = re.compile(
     r"(?i)\b(?:"
-    # a stated intention ...
     r"(?:my |the )?plan (?:for (?:the |this )?(?:evening|night|day|weekend)\s*)?is to"
     r"|i(?:'m| am) (?:going to|gonna|planning to|off to)"
-    # No trailing literal space here: the shared `\s+` below supplies it.
     r"|i(?:'ll| will)(?:\s+(?:probably|maybe|just|only|then|later))*"
     r")\s+(?:\w+[, ]+){0,6}?"
-    # ... to do something only a body can do
     r"(?:smoke|vape|get (?:some )?(?:weed|beer|booze|food)|buy (?:some )?(?:weed|beer)"
     r"|eat|drink|sleep|nap|lie down|crash out|get (?:some )?(?:sleep|rest))\b"
 )
 
-# Bodily states ELI does not have: the same confusion in the present tense.
 _EMBODIED_STATE = re.compile(
     r"(?i)\bmy (?:head|headache|hands?|eyes|stomach|body|legs?|back)\s+"
     r"(?:is|are|'s|feels?|hurts?|aches?)\b"
@@ -464,7 +439,6 @@ def repair_embodied_self_claims(text: str) -> str:
     return stripped
 
 
-# Questions asking the user for the current local time/date; "What time do you want the alarm" must survive.
 _ASKS_FOR_CLOCK = re.compile(
     r"(?i)\b(?:"
     r"what(?:'s|s| is) the (?:current |right )?time"
@@ -497,11 +471,8 @@ def govern_output(text: str, is_grounded: bool = False,
                   evidence: Optional[str] = None, history=None, memory_diag=None) -> str:
     result = apply_final_reasoning_contract(text).strip()
     result = _memory_diag.drop_false_diagnosis(result, memory_diag).strip()
-    # Drop an intent question the user already answered; a no-op without history.
     result = drop_repeated_clarification(result, history).strip()
-    # An invented health report is the same fault as a fabricated action claim, governed at the same choke point.
     result = drop_unverified_self_status(result, is_grounded=is_grounded).strip()
-    # A setting or table ELI doesn't have, or "logging is now active" when nothing ran.
     try:
         from eli.cognition.self_claims import drop_invented_self_claims
         result = drop_invented_self_claims(result, evidence or "").strip()
@@ -509,13 +480,11 @@ def govern_output(text: str, is_grounded: bool = False,
         import logging
         logging.getLogger(__name__).debug("self-claim check skipped", exc_info=True)
     result = repair_embodied_self_claims(result).strip()
-    # ELI holds the clock; asking the user for it is handing back work it had.
     result = drop_questions_for_facts_already_held(result).strip()
     result = _strip_placeholder_identity(result).strip()
     if not result:
         return ""
     result = _ROLE_PREFIX_RE.sub("", result).strip()
-    # Strip any inline second occurrence ("…\n\nAs ELI: …" etc.)
     result = re.sub(
         r"(?im)^\s*(?:as\s+eli|as\s+(?:an?\s+)?assistant|eli|assistant|ai)\s*[:\-—]\s*",
         "",
@@ -524,10 +493,8 @@ def govern_output(text: str, is_grounded: bool = False,
     result = strip_generic_ai_identity_drift(result).strip()
     result = repair_self_user_confusion(result).strip()
     result = clean_response_style(result).strip()
-    # No fake actions: drop fabricated "[… command executed …]" confirmations for actions that never ran.
     result = strip_fabricated_action_claims(result).strip()
     result = strip_fabricated_diagnostic_shell(result).strip()
-    # A token-capped answer must not end on an empty bullet; cheap, so trimmed in every mode.
     result = trim_dangling_fragment(result).strip()
     m = _OUTER_FENCE_RE.match(result)
     if m:
@@ -556,7 +523,6 @@ def strip_generic_ai_identity_drift(text: str) -> str:
     lead = _GENERIC_AI_IDENTITY_RE.match(result)
     if not lead or not lead.group(0).strip():
         return result
-    # Disclaimer sentences at the start go whole; a reply left with too little is asked for again.
     opening = lead.group(0)
     cleaned, dropped = _without_sentences(opening, lambda u: True)
     cleaned = result[len(opening):].strip()
@@ -602,11 +568,9 @@ def repair_local_persona_drift(text: str, user_input: str = "") -> str:
     if not result:
         return ""
 
-    # If the user explicitly asked about tone, persona or style, a persona-flavoured reply is on-topic.
     if _TONE_PERSONA_REQUEST_RE.search(str(user_input or "")):
         return result
 
-    # Only emit the corrective "Wrong frame" reply when the user's prompt itself carries the repair/surgery metaphor.
     _eli_phase13_repair_prompt = str(user_input or "")
     _eli_phase13_repair_context = bool(
         _LOCAL_REPAIR_FRAME_RE.search(_eli_phase13_repair_prompt)
@@ -615,7 +579,6 @@ def repair_local_persona_drift(text: str, user_input: str = "") -> str:
         _MEDICAL_METAPHOR_DRIFT_RE.search(result)
         or _GENERIC_MEMORY_IDENTITY_DRIFT_RE.search(result)
     ):
-        # The reply took the repair for human surgery: those sentences go, and the reply is asked for again.
         left, dropped = _without_sentences(result, lambda u: bool(
             _MEDICAL_METAPHOR_DRIFT_RE.search(u) or _GENERIC_MEMORY_IDENTITY_DRIFT_RE.search(u)))
         return _short_of_a_reply(dropped, left, result, words=len(result.split()) + 1)
@@ -627,27 +590,19 @@ def repair_local_persona_drift(text: str, user_input: str = "") -> str:
     return result
 
 
-# What a generic disclaimer comes wrapped in ("However, if we are speaking literally, ...").
 _LITERAL_HEDGE_RE = re.compile(
     r"(?is)\b(?:however,\s+)?if\s+we\s+are\s+speaking\s+literally\b"
     r"|\bif\s+you\s+meant\s+something\s+else,\s+please\s+clarify\b")
 
 
-# Style polish (HR-ish phrasing), applied via clean_response_style(); role prefixes are _ROLE_PREFIX_RE's job.
-
 _HR_PHRASE_REPLACEMENTS = (
     (re.compile(r"\bI'd be pleased to delve deeper into\b", re.I), "Here is the useful version of"),
     (re.compile(r"\bI'd be happy to provide more details about\b", re.I), "Here is more detail on"),
-    # Strip the entire "feel free to ask [...]" clause, not just the phrase.
     (re.compile(r"[^.!?\n]*\bfeel free to ask\b[^.!?\n]*[.!?]?\s*", re.I), ""),
-    # Strip "I'd be happy/pleased to [do X]." — whole closing clause.
     (re.compile(r"[^.!?\n]*\bI(?:'d| would) be (?:happy|pleased|glad) to\b[^.!?\n]*[.!?]?\s*", re.I), ""),
-    # Strip "Don't hesitate to ask [...]."
     (re.compile(r"[^.!?\n]*\bdon'?t hesitate to ask\b[^.!?\n]*[.!?]?\s*", re.I), ""),
-    # Strip "Let me know if [you need anything]."; an offer of a particular thing ("let me know if you'd like me to draft it") stays.
     (re.compile(r"[^.!?\n]*\blet me know if (?!you(?:'d| would)? (?:like|want|need) me to\b)(?:you|there)[^.!?\n]*[.!?]?\s*",
                 re.I), ""),
-    # Strip "Is there anything else I can [help/assist] [you with]?"
     (re.compile(r"[^.!?\n]*\bis there anything else I can\b[^.!?\n]*[.!?]?\s*", re.I), ""),
     (re.compile(r"\ba wealth of information\b", re.I), "stored information"),
     (re.compile(r"\breadily accessible\b", re.I), "available"),
@@ -666,8 +621,6 @@ def clean_response_style(text: str) -> str:
         out = pat.sub(rep, out)
     return out.strip()
 
-
-# Self/user confusion repair: "my X is <user-fact>" is attributed to the user; identity comes from runtime state.
 
 _USER_FACT_KEYS = (
     "github_handle", "github", "handle", "username",
@@ -698,7 +651,6 @@ def _runtime_user_facts() -> Dict[str, str]:
     try:
         from eli.kernel.state import load_user_profile as _lup
         prof = _lup() or {}
-        # Map preferred_name → first_name if set
         pref = (prof.get("preferred_name") or "").strip()
         if pref:
             facts["first_name"] = pref
@@ -752,7 +704,6 @@ def repair_self_user_confusion(text: str) -> str:
             result,
             flags=re.IGNORECASE,
         )
-        # Bare "I am <handle>" / "I'm <handle>": self-as-user impersonation
         result = re.sub(
             rf"\bI\s*['’]?\s*m\s+{val_re}\b|\bI\s+am\s+{val_re}\b",
             f"the user is {name} (GitHub: {val})",
@@ -772,9 +723,6 @@ def repair_self_user_confusion(text: str) -> str:
     return result
 
 
-# Evidence validator: invented paths, figures, scaffolding, fake PASS/FAIL lines and truncation.
-
-# The path body ends in a word/slash/hyphen character so trailing punctuation is not captured.
 _PATH_BODY = r"[\w./\-]*[\w/\-]"
 _FAB_PATH_PREFIXES_RX = re.compile(
     r"(?<![\w/])"
@@ -801,7 +749,6 @@ _RUNTIME_NUM_RX = re.compile(
     re.IGNORECASE,
 )
 
-# Concrete figures and model designations stated without support in the evidence; no name lists.
 _FIG_RX = re.compile(
     r"(?<![\w./-])(\d[\d,]*(?:\.\d+)?)\s*"
     r"(kib|kb|k|mib|mb|gib|gb|tib|tb|%|cores?|threads?|layers?|tokens?|ghz|mhz)?(?![\w])",
@@ -908,7 +855,6 @@ _TOT_SCAFFOLDING_RXES = (
     re.compile(r"^\s*The\s+highest[-\s]?scoring\s+approach\s+is\b", re.IGNORECASE | re.MULTILINE),
 )
 
-# Section labels the context synthesiser writes (keep in step with context_synthesiser.py); only an echoed label line goes.
 _PROMPT_SECTION_LABELS = (
     "AGENT BUS NOTES",
     "FINAL INSTRUCTION",
@@ -918,7 +864,6 @@ _PROMPT_SECTION_LABELS = (
     "RERANKED HITS",
 )
 _PROMPT_SECTION_LABEL_RX = re.compile(
-    # \r is matched explicitly: with CRLF text it sits between the colon and the line end.
     r"^[ \t]*(?:%s)[ \t]*:[ \t\r]*$\r?\n?"
     % "|".join(re.escape(_l) for _l in _PROMPT_SECTION_LABELS),
     re.MULTILINE,
@@ -929,7 +874,6 @@ _PASS_FAIL_AUDIT_RX = re.compile(
     re.IGNORECASE,
 )
 
-# Generic fabrication signatures; other users' home paths are _check_cross_user_home_paths's, resolved at runtime.
 _FAB_VERBATIM_SIGNATURES = (
     "/usr/local/lib/eli/",
     "gpu_status.so",
@@ -987,7 +931,6 @@ _EVASIVE_PHRASES = (
     "i'd be happy to",
     "i'll report back",
     "once the audit is complete",
-    # Canned filler against the persona's no-HR-voice rule, scrubbed here in case the persona rules were truncated out.
     "that's an interesting question",
     "i apologize for the incomplete response",
     "i'd be pleased",
@@ -1009,7 +952,6 @@ _EVASIVE_PHRASES = (
 )
 
 
-# A last sentence that only announces what comes next ("Here's why."): with nothing after it, the answer never started.
 _ANNOUNCES_MORE = re.compile(
     r"(?i)^\W*(?:(?:so|and|ok(?:ay)?|well|yes|yeah|yep|right|sure|alright|fine|look)[,.!\s]+)*"
     r"(?:here(?:['’]s|\s+is|\s+are)\s+(?:why|how|what|where|when|who|the\s+(?:thing|deal|reason|reasons|problem|"
@@ -1041,17 +983,14 @@ def _looks_truncated(text: str) -> bool:
     t = (text or "").rstrip()
     if not t:
         return False
-    # Announcing what follows and stopping there is a cut-off answer however it is punctuated.
     if announces_what_follows(t):
         return True
-    # A dangling list marker (the cap hit as the next bullet opened), checked before the terminator test.
     _last_line = t.splitlines()[-1].strip() if t.splitlines() else ""
     if _last_line and re.fullmatch(r"(?:[-*+•]|\d+[.)]|#{1,6})", _last_line):
         return True
     last_char = t[-1]
     if last_char in ".!?\"')]>}…":
         return False
-    # Mid-word cut with substantive prior content
     if t[-1].isalnum() and len(t.split()) > 8:
         return True
     return False
@@ -1139,7 +1078,6 @@ def validate_against_evidence(
     """
     out = str(text or "")
     ev = str(evidence or "")
-    # What the user said this turn is a source too: a figure they gave is theirs, not invented.
     try:
         from eli.kernel.request_context import turn_facts_var
         _said = str((turn_facts_var.get() or {}).get("user_input") or "")
@@ -1166,7 +1104,6 @@ def validate_against_evidence(
     ev_lower = ev.lower()
     out_lower = out.lower()
 
-    # 1. Catastrophic verbatim fabrication signatures
     for sig in _FAB_VERBATIM_SIGNATURES:
         if sig in out and sig not in ev:
             violations.append({
@@ -1176,12 +1113,10 @@ def validate_against_evidence(
             })
             catastrophic = True
 
-    # 1b. Cross-user home-directory paths not in evidence, resolved at runtime.
     for v in _check_cross_user_home_paths(out, ev):
         violations.append(v)
         catastrophic = True
 
-    # 2. ToT / critique scaffolding leakage
     for rx in _TOT_SCAFFOLDING_RXES:
         m = rx.search(out)
         if m:
@@ -1193,7 +1128,6 @@ def validate_against_evidence(
             sanitized = rx.sub("", sanitized)
             catastrophic = True
 
-    # 2b. Prompt SECTION LABELS echoed back verbatim
     _label_m = _PROMPT_SECTION_LABEL_RX.search(out)
     if _label_m:
         violations.append({
@@ -1203,7 +1137,6 @@ def validate_against_evidence(
         })
         sanitized = _PROMPT_SECTION_LABEL_RX.sub("", sanitized).lstrip()
 
-    # 3. Filesystem paths
     seen_paths = set()
     for match in _FAB_PATH_PREFIXES_RX.findall(out):
         if match in seen_paths:
@@ -1217,7 +1150,6 @@ def validate_against_evidence(
                 continue
         except Exception:
             pass
-        # Allow a project-rooted prefix match (paths under project_root that exist).
         claims_unverified += 1
         violations.append({
             "kind": "fabricated_path",
@@ -1225,7 +1157,6 @@ def validate_against_evidence(
             "reason": "path not in evidence and not on filesystem",
         })
 
-    # 4. Numeric runtime parameter values
     for key, val in _RUNTIME_NUM_RX.findall(out):
         claims_total += 1
         val_str = str(val)
@@ -1238,7 +1169,6 @@ def validate_against_evidence(
             "reason": "runtime parameter value not present in evidence",
         })
 
-    # 4b. Figures and model designations the evidence does not contain.
     for fig in _unsupported_figures(out, ev):
         claims_total += 1
         claims_unverified += 1
@@ -1249,7 +1179,6 @@ def validate_against_evidence(
         })
         catastrophic = True
 
-    # 5. PASS/FAIL audit lines for specific files
     for status, fname in _PASS_FAIL_AUDIT_RX.findall(out):
         claims_total += 1
         if fname in ev:
@@ -1261,7 +1190,6 @@ def validate_against_evidence(
             "reason": "audit line for file not in evidence audit results",
         })
 
-    # 5b. Line numbers only if every one appears in the evidence packet.
     for claim in _eli_phase19_gov_line_claims(out):
         claims_total += 1
         missing = [num for num in claim.get("numbers", []) if str(num) not in ev]
@@ -1274,7 +1202,6 @@ def validate_against_evidence(
             "reason": "line number reference not present in evidence",
         })
 
-    # 5c. A claim that a code edit was or will be applied must be evidenced.
     mutation_match = _ELI_PHASE19_GOV_MUTATION_CLAIM_RX.search(out)
     if mutation_match:
         claims_total += 1
@@ -1288,7 +1215,6 @@ def validate_against_evidence(
             })
             catastrophic = True
 
-    # 6. Truncated mid-thought
     if _looks_truncated(out):
         violations.append({
             "kind": "truncated",
@@ -1296,7 +1222,6 @@ def validate_against_evidence(
             "reason": "output appears cut off mid-thought",
         })
 
-    # 7. Evasive / clarifying-question patterns in answer position
     for phrase in _EVASIVE_PHRASES:
         if phrase in out_lower:
             violations.append({
@@ -1307,7 +1232,6 @@ def validate_against_evidence(
             catastrophic = True
             break
 
-    # 7b. Fabricated template placeholders ("[Story 1]", "[TBD]") never reach the user; real source tags do not match.
     _placeholder_rx = re.compile(
         r"\[\s*(?:story|item|headline|insert[^\]]*|placeholder|details?|tbd|todo|xxx)\s*\d*\s*\]",
         re.I,
@@ -1321,7 +1245,6 @@ def validate_against_evidence(
         })
         catastrophic = True
 
-    # Apply sanitization mode
     if mode == "strip_silent":
         for v in violations:
             kind = v["kind"]
@@ -1330,7 +1253,6 @@ def validate_against_evidence(
             elif kind == "fabricated_runtime_value":
                 key_part = v["value"].split("=", 1)[0].strip()
                 num_part = v["value"].split("=", 1)[1].strip() if "=" in v["value"] else ""
-                # Strip lines containing both the parameter name AND the value
                 if num_part:
                     sanitized = "\n".join(
                         line for line in sanitized.split("\n")
@@ -1343,7 +1265,6 @@ def validate_against_evidence(
             if kind in ("fabricated_path", "fabricated_signature", "fabricated_audit_line", "fabricated_line_reference", "unsupported_mutation_claim", "fabricated_figure"):
                 sanitized = sanitized.replace(v["value"], f"<unverified: {v['value']}>")
             elif kind == "fabricated_runtime_value":
-                # mark inline near the key
                 sanitized = sanitized.replace(v["value"], f"<unverified: {v['value']}>")
 
     ratio = (claims_unverified / claims_total) if claims_total else 0.0
@@ -1368,7 +1289,6 @@ def validate_against_evidence(
     }
 
 
-# Low-level sanitizer
 _STAGE_PREFIX_RE = re.compile(
     r'^\s*(?:eli|assistant|calmly|quietly|softly|gently|warmly|plainly|dryly)\s*:\s*["\']?',
     re.IGNORECASE,
@@ -1376,7 +1296,6 @@ _STAGE_PREFIX_RE = re.compile(
 _PLACEHOLDER_RE = re.compile(
     r'(?i)(?:\[(?:user|username|name)\]|<(?:user|local_user|username|name)>)'
 )
-# Generic assistant-speak openers, stripped only as the full opening clause.
 _FILLER_OPENER_RE = re.compile(
     r'^\s*(?:'
     r'of course[,!.]?\s*'
@@ -1406,7 +1325,6 @@ def sanitize_assistant_text(text: Any) -> str:
     out = out.strip()
     return out or "..."
 
-# Error strings that should never appear in user-facing responses
 _ERROR_LEAKAGE_PATTERNS = [
     re.compile(r"(?:Traceback|File \"|ModuleNotFoundError|ImportError|NameError|KeyError|TypeError|ValueError)", re.I),
     re.compile(r"gguf\s+(?:streaming\s+)?failed", re.I),
@@ -1416,10 +1334,6 @@ _ERROR_LEAKAGE_PATTERNS = [
     re.compile(r"model\s+not\s+(?:ready|loaded)", re.I),
 ]
 
-# No canned hedge/decline phrases: confidence is flagged in the governance result for the engine to act on.
-
-
-# Memory storage filter
 
 def should_store_as_memory(text: str, role: str = "user") -> bool:
     """
@@ -1435,7 +1349,6 @@ def should_store_as_memory(text: str, role: str = "user") -> bool:
         return False
 
     if role == "user":
-        # Don't store questions as facts
         if low.rstrip("?!.").endswith("?") or low.endswith("?"):
             return False
         question_starts = (
@@ -1458,7 +1371,6 @@ def should_store_as_memory(text: str, role: str = "user") -> bool:
             return False
         if len(low.split()) < 4:
             return False
-        # Don't store ELI's own meta-patterns
         eli_patterns = (
             "i am eli", "i'm eli", "my current reasoning mode",
             "### memory system", "current time (authoritative",
@@ -1470,8 +1382,6 @@ def should_store_as_memory(text: str, role: str = "user") -> bool:
     return True
 
 
-# Response normalization
-
 def clean_gguf_artifacts(response: str, user_input: str = "") -> str:
     """
     Clean up common GGUF response artifacts:
@@ -1482,7 +1392,6 @@ def clean_gguf_artifacts(response: str, user_input: str = "") -> str:
     if not response:
         return response
 
-    # Remove "Current Time" sections when user didn't ask about time
     time_keywords = ("time", "clock", "hour", "when")
     if not any(k in user_input.lower() for k in time_keywords):
         response = re.sub(
@@ -1492,7 +1401,6 @@ def clean_gguf_artifacts(response: str, user_input: str = "") -> str:
             flags=re.DOTALL | re.I,
         )
 
-    # Remove duplicate paragraphs (GGUF sometimes repeats itself)
     paragraphs = response.split("\n\n")
     seen = set()
     deduped = []

@@ -23,7 +23,7 @@ class _Seen(_Llm):
         if processors:
             import numpy as np
             logits = np.array([1.0, 0.0, -1.0], dtype=np.float32)
-            for step in range(4):                  # the processor sees each step's logits and the token chosen
+            for step in range(4):
                 for p in processors:
                     p(np.array([7] + [0] * step), logits)
         if kw.get("stream"):

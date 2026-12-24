@@ -19,7 +19,7 @@ def test_a_qt_object_another_thread_finds_in_a_cycle_is_freed_on_the_main_thread
     QApplication.instance() or QApplication([])
     freed_on = []
     collecting = gc.isenabled()
-    gc.disable()                     # the worker's collection is the one that finds it
+    gc.disable()
     try:
         made = QObject()
         made.destroyed.connect(lambda *_: freed_on.append(threading.current_thread().name),

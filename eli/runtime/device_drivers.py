@@ -41,13 +41,11 @@ def _creds_dir() -> Path:
     return p
 
 
-# Driver base
 class Driver:
     name: str = "base"
     label: str = "Device"
-    pip: Optional[str] = None          # pip package that powers it (None = no dep)
+    pip: Optional[str] = None
     needs_pairing: bool = False
-    # How pairing works, for the UI: "accept" (confirm on the device), "pin" (enter a code it shows), or "".
     pair_style: str = ""
 
     def available(self) -> Tuple[bool, str]:
@@ -67,7 +65,7 @@ class Driver:
         return []
 
     def pair(self, dev: Dict[str, Any], code: Optional[str] = None) -> Dict[str, Any]:
-        return {"ok": True, "paired": True}  # no pairing needed by default
+        return {"ok": True, "paired": True}
 
     def control(self, dev: Dict[str, Any], command: str, value: Any = None) -> Dict[str, Any]:
         return {"ok": False, "error": f"{self.name}: unsupported command {command!r}"}
@@ -76,14 +74,12 @@ class Driver:
         """Push a URL (audio/video/image) to a renderer. Override per driver."""
         return {"ok": False, "error": f"{self.name}: media push not supported for this device"}
 
-    # Small helper so async libs can be driven from the sync device server.
     @staticmethod
     def _run(coro):
         import asyncio
         return asyncio.new_event_loop().run_until_complete(coro)
 
 
-# UPnP / DLNA MediaRenderer: raw SOAP, no dependency, no pairing
 class UpnpDriver(Driver):
     name = "upnp"
     label = "Media renderer (UPnP/DLNA)"
@@ -107,7 +103,7 @@ class UpnpDriver(Driver):
         import urllib.request
         from urllib.parse import urljoin
         import xml.etree.ElementTree as ET
-        with urllib.request.urlopen(loc, timeout=4) as r:  # local LAN URL
+        with urllib.request.urlopen(loc, timeout=4) as r:
             xml = r.read().decode(errors="ignore")
         base = loc
         ns = {"u": "urn:schemas-upnp-org:device-1-0"}
@@ -141,7 +137,7 @@ class UpnpDriver(Driver):
             "Content-Type": 'text/xml; charset="utf-8"',
             "SOAPAction": f'"{service}#{action}"',
         })
-        with urllib.request.urlopen(req, timeout=4) as r:  # local LAN
+        with urllib.request.urlopen(req, timeout=4) as r:
             return r.read().decode(errors="ignore")
 
     def control(self, dev, command, value=None):
@@ -200,7 +196,6 @@ def _guess_media_type(url: str) -> str:
     return "video/mp4"
 
 
-# Google Cast / Chromecast: pychromecast, no pairing (open on LAN)
 class CastDriver(Driver):
     name = "cast"
     label = "Google Cast"
@@ -271,7 +266,6 @@ class CastDriver(Driver):
         return {"ok": True, "device": dev.get("id"), "url": url, "content_type": ct}
 
 
-# Amazon Fire TV / Android TV: androidtv (ADB); pairing is accept-on-device
 class FireTVDriver(Driver):
     name = "firetv"
     label = "Amazon Fire TV"
@@ -300,7 +294,7 @@ class FireTVDriver(Driver):
     def _connect(self, dev):
         setup = self._import()
         host = dev.get("host")
-        port = 5555  # Fire TV ADB network port (independent of the mDNS advert port)
+        port = 5555
         aftv = setup(host, self._adbkey(), port=port, device_class="firetv",
                      auth_timeout_s=2.0)
         return aftv
@@ -381,7 +375,6 @@ class FireTVDriver(Driver):
         return {"ok": True, "device": dev.get("id"), "url": url}
 
 
-# AirPlay (Apple TV / AirPlay-2 receivers / some TVs): pyatv; pairing is a PIN
 class AirPlayDriver(Driver):
     name = "airplay"
     label = "AirPlay"
@@ -403,7 +396,6 @@ class AirPlayDriver(Driver):
         report what we *did* see, so 'not found' is actionable instead of a dead end."""
         import asyncio
         loop = asyncio.get_event_loop()
-        # 1) targeted unicast scan (fast path)
         confs = []
         try:
             confs = await pyatv.scan(loop, hosts=[host], timeout=timeout)
@@ -411,7 +403,6 @@ class AirPlayDriver(Driver):
             confs = []
         if confs:
             return confs[0]
-        # 2) broadcast sweep, match by address
         try:
             confs = await pyatv.scan(loop, timeout=timeout)
         except Exception:
@@ -452,12 +443,10 @@ class AirPlayDriver(Driver):
 
         try:
             if not code:
-                # Begin, then immediately close — we only needed to make the device show a PIN.
                 pairing = self._run(_begin())
                 self._run(pairing.close())
                 return {"ok": False, "need_code": True,
                         "prompt": "Enter the 4-digit code shown on your AirPlay device."}
-            # Finish: re-begin (stateless across HTTP calls) and submit the code.
             pairing = self._run(_begin())
             creds = self._run(_finish(pairing, str(code)))
             attrs = dev.get("attrs") or {}
@@ -508,16 +497,15 @@ class AirPlayDriver(Driver):
             return {"ok": False, "error": f"airplay: {e}"}
 
 
-# Bluetooth through the OS stack via bt_platform; every branch degrades to a clear message and never raises.
 class BluetoothDriver(Driver):
     name = "bluetooth"
     label = "Bluetooth device"
-    pip = None                    # OS tools, no python package
+    pip = None
     needs_pairing = True
-    pair_style = "accept"         # usually confirm/accept the pairing on the device itself
+    pair_style = "accept"
     BRAND = "Eli"
     DEFAULT_HUB_ZONE = "Home"
-    MAX_ALIAS_LEN = 48            # TVs truncate long Bluetooth names
+    MAX_ALIAS_LEN = 48
 
     def capabilities(self, dev):
         return ["connect", "disconnect", "pair", "trust", "use_for_audio"]
@@ -536,7 +524,7 @@ class BluetoothDriver(Driver):
             a = str(dev["id"])[4:]
         return a
 
-    _sh = staticmethod(_run_tool)   # bt_platform._sh, the one run-a-tool helper of the device modules
+    _sh = staticmethod(_run_tool)
 
     def pair(self, dev, code=None):
         return self.control(dev, "pair")
@@ -547,7 +535,6 @@ class BluetoothDriver(Driver):
             return {"ok": False, "error": "bluetooth: no device address"}
         from eli.runtime import bt_platform as bp
         if not bp._valid_mac(addr):
-            # Checked where every caller comes in: an address goes on to OS tools, and on Windows into PowerShell.
             return {"ok": False, "error": f"bluetooth: {addr[:40]!r} is not a Bluetooth address"}
         cmd = (command or "").lower().replace("-", "_")
         if cmd in ("use_for_audio", "audio", "route_audio", "listen", "output"):
@@ -647,7 +634,6 @@ class BluetoothDriver(Driver):
         is_tv = "tv" in nm or "[tv]" in nm
         has_sink = any("audio sink" in u or "0000110b" in u for u in uuids)
         has_headphones = any(x in icon for x in ("headset", "headphones", "audio-headphones"))
-        # USB BT dongles only — not bundled headphone kits that ship with their own dongle.
         is_adapter = (
             any(x in nm for x in ("adapter", "dongle", "transmitter", "receiver", "csr"))
             and not (has_sink or has_headphones)
@@ -771,7 +757,6 @@ class BluetoothDriver(Driver):
             timeout=20,
         )
         _ = rc
-        # Match discovered endpoint name to paired device
         target = ""
         for line in (out or "").splitlines():
             ln = line.strip()
@@ -785,7 +770,6 @@ class BluetoothDriver(Driver):
                 break
         if not target and (out or "").strip():
             target = (out or "").splitlines()[0].strip()
-        # Nothing here sets Windows' default output, so that is said with the output found.
         return {
             "ok": False,
             "routed": False,
@@ -1018,7 +1002,6 @@ class BluetoothDriver(Driver):
         return res
 
 
-# Registry and on-demand install
 _DRIVERS: Dict[str, Driver] = {
     d.name: d for d in (UpnpDriver(), CastDriver(), FireTVDriver(), AirPlayDriver(),
                         BluetoothDriver())

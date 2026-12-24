@@ -6,7 +6,6 @@ from eli.gui.main_window.widgets import _CapabilityList, _QABoard, _ZoomableSett
 
 class TabsMixin:
     def init_ui(self):
-        # ELI's ground behind every page and the rail that chooses it (eli/gui/shell.py); the tab bar is hidden.
         from eli.gui.shell import Backdrop
         central = Backdrop()
         central.setObjectName("eliBody")
@@ -20,7 +19,6 @@ class TabsMixin:
         self.tabs.setUsesScrollButtons(True)
         self.create_chat_tab()
         self.create_proactive_tab()
-        # Pictures are made in ELI Creation Station; one asked for in the chat is still made here.
         self.create_quick_actions_tab()
         self.create_screen_control_tab()
         self.create_files_tab()
@@ -28,11 +26,9 @@ class TabsMixin:
         self.create_coding_tab()
         self.create_tasks_tab()
         self.create_report_builder_tab()
-        # Orchestration and Test & Review are under Labs; Experimental only lists `experimental/` and never runs a kit.
         self.create_experimental_tab()
         self.create_eli_world_tab()
         self.create_audit_tab()
-        # Extensions sits left of Settings: installing someone else's code is not a preference.
         self.create_extensions_tab()
         self.create_settings_tab()
         from eli.gui.shell import Rail
@@ -47,13 +43,11 @@ class TabsMixin:
         self.status_bar = self.statusBar()
         self.status_label = QLabel("🔴 Model not loaded")
         self.status_bar.addWidget(self.status_label)
-        # The confidence and grounding badge, updated after each reply
         self._confidence_meta_label = QLabel("")
         self._confidence_meta_label.setStyleSheet(
             "color:#8aa4c8;font-size:10px;padding:0 6px;"
         )
         self.status_bar.addWidget(self._confidence_meta_label)
-        # Proactive daemon status indicator (right side of status bar)
         self._proactive_status_label = QLabel()
         self.status_bar.addPermanentWidget(self._proactive_status_label)
         self._update_proactive_status_label()
@@ -108,7 +102,6 @@ class TabsMixin:
         toggle_theme.setShortcut("Ctrl+T")
         toggle_theme.triggered.connect(self.toggle_theme)
         view_menu.addAction(toggle_theme)
-        # Proactive dock toggle: the dock is created hidden, so it is exposed here.
         view_menu.addSeparator()
         toggle_proactive = QAction("Proactive Dock", self)
         toggle_proactive.setCheckable(True)
@@ -218,7 +211,6 @@ class TabsMixin:
             try:
                 spawn(bundle_id)
             except PermissionError as refused:
-                # An official bundle is a separate product: its key is taken here (Windows and macOS users have no terminal for --activate-key).
                 if self._activate_bundle_key(bundle_id, str(refused)):
                     spawn(bundle_id)
         except Exception as exc:
@@ -261,7 +253,6 @@ class TabsMixin:
         theme_action.triggered.connect(self.toggle_theme)
         toolbar.addAction(theme_action)
 
-        # The Ollama model picker: it switches at once and leaves the GPU to Ollama.
         try:
             from eli.gui.widgets.ollama_model_selector import OllamaModelSelector
             self.ollama_selector = OllamaModelSelector(self)
@@ -279,7 +270,7 @@ class TabsMixin:
         try:
             idx = self.provider_combo.findData("ollama")
             if idx >= 0:
-                self.provider_combo.setCurrentIndex(idx)   # enables the Ollama controls
+                self.provider_combo.setCurrentIndex(idx)
             self.ollama_model_combo.setEditText(model)
             self.save_settings(silent=True)
             self.load_model()
@@ -315,8 +306,6 @@ class TabsMixin:
         toolbar.addStretch()
         layout.addLayout(toolbar)
 
-        # Explain the approval model: ELI proposes habits switched OFF; the user
-        # approves one by ticking Enabled. Manual adds are on immediately.
         hint = QLabel("💡 Habits ELI suggests start OFF (Status: Suggested). Tick "
                       "“Enabled” to approve & activate one. Use Add/Edit to manage "
                       "them yourself.")
@@ -329,7 +318,6 @@ class TabsMixin:
         self.habit_table.setHorizontalHeaderLabels(
             ["ID", "Name", "Command", "Time", "Days", "Status", "Enabled"])
         self.habit_table.horizontalHeader().setStretchLastSection(True)
-        # Set selection behavior (Qt version safe)
         select_rows = getattr(
             getattr(QAbstractItemView, "SelectionBehavior", QAbstractItemView),
             "SelectRows",
@@ -368,8 +356,6 @@ class TabsMixin:
         run_btn.clicked.connect(self._si_run_cycle)
         imp_layout.addWidget(run_btn)
         layout.addWidget(imp_group)
-        # The fixes ELI proposed to its own code, each waiting for a yes or no (the same candidates
-        # and the same wording as in chat: self_improvement.waiting_candidates / candidate_lines).
         cand_group = QGroupBox('Fix candidates waiting for your yes')
         cand_layout = QVBoxLayout(cand_group)
         self.candidates_list = QListWidget()
@@ -387,7 +373,7 @@ class TabsMixin:
         cand_layout.addLayout(cand_row)
         layout.addWidget(cand_group)
         self._si_refresh_candidates()
-        self._si_run_cycle(diagnose=False)      # what ELI has learned, before anything is pressed
+        self._si_run_cycle(diagnose=False)
         return widget
 
     def _build_memory_panel(self) -> QWidget:
@@ -451,7 +437,6 @@ class TabsMixin:
         proactive_widget = QWidget()
         layout = QVBoxLayout(proactive_widget)
 
-        # Header row with title and pause/resume button
         hdr_row = QHBoxLayout()
         header = QLabel("🎯 Proactive Insights")
         header.setStyleSheet("font-size: 13px; font-weight: bold; padding: 6px;")
@@ -521,11 +506,9 @@ class TabsMixin:
         sub.setWordWrap(True)
         root.addWidget(sub)
 
-        # Main splitter: list | board
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setHandleWidth(4)
 
-        # Left: the capability list
         left = QWidget()
         left.setMaximumWidth(240)
         ll = QVBoxLayout(left)
@@ -545,7 +528,6 @@ class TabsMixin:
         self._qa_search.textChanged.connect(self._qa_filter)
         ll.addWidget(self._qa_search)
 
-        # Category filter: one press narrows the list to a group
         cat_row = QHBoxLayout()
         cat_row.setSpacing(2)
         cat_row.setContentsMargins(0, 2, 0, 2)
@@ -587,7 +569,6 @@ class TabsMixin:
         )
         ll.addWidget(self._qa_cap_list, 1)
 
-        # Refresh + count label
         btn_row = QHBoxLayout()
         refresh_btn = QPushButton("🔄 Refresh List")
         refresh_btn.setStyleSheet(
@@ -605,7 +586,6 @@ class TabsMixin:
 
         splitter.addWidget(left)
 
-        # Right: the button board
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(4, 0, 0, 0)
@@ -637,7 +617,6 @@ class TabsMixin:
         board_hdr.addWidget(clear_btn)
         rl.addLayout(board_hdr)
 
-        # Drop-zone hint bar (shown when board is empty)
         self._qa_drop_hint = QLabel(
             "  ⬆  Drag a capability here  —  or double-click one in the list"
         )
@@ -648,7 +627,6 @@ class TabsMixin:
         )
         rl.addWidget(self._qa_drop_hint)
 
-        # Scroll area wrapping the board
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet(
@@ -661,7 +639,6 @@ class TabsMixin:
         scroll.setWidget(self._qa_board)
         rl.addWidget(scroll, 1)
 
-        # Result display
         result_lbl = QLabel("Action Output:")
         result_lbl.setStyleSheet("font-size:9px;color:#6677aa;margin-top:4px;")
         rl.addWidget(result_lbl)
@@ -682,12 +659,10 @@ class TabsMixin:
 
         self.tabs.addTab(widget, "⚡ Quick Actions")
 
-        # Wire the thread-safe result signal
         self._qa_result_sig.connect(
             self._qa_result.setPlainText, Qt.ConnectionType.QueuedConnection
         )
 
-        # Load capabilities and saved buttons
         self._qa_refresh_capabilities()
         self._qa_load_buttons()
 
@@ -706,7 +681,6 @@ class TabsMixin:
         sub.setStyleSheet("font-size:11px; color:#8aa4c8; padding-bottom:6px;")
         layout.addWidget(sub)
 
-        # Screen analysis settings (all local)
         cfg_box = QGroupBox("Screen analysis settings")
         cfg_box.setStyleSheet(
             "QGroupBox { color:#8aa4c8; font-weight:bold; border:1px solid #111b2b; "
@@ -775,7 +749,6 @@ class TabsMixin:
         layout.addWidget(cfg_box)
         self._sc_load_settings()
 
-        # Screenshot and OCR row
         btn_row = QHBoxLayout()
         self._sc_capture_btn = QPushButton("📸 Capture Full Screen")
         self._sc_capture_btn.clicked.connect(self._sc_capture)
@@ -803,7 +776,6 @@ class TabsMixin:
         btn_row.addStretch()
         layout.addLayout(btn_row)
 
-        # Screenshot preview
         preview_label = QLabel("Screenshot Preview:")
         preview_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:4px;")
         layout.addWidget(preview_label)
@@ -815,7 +787,6 @@ class TabsMixin:
         self._sc_preview.setText("(no screenshot yet)")
         layout.addWidget(self._sc_preview)
 
-        # OCR output
         ocr_label = QLabel("Extracted Text (OCR):")
         ocr_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:6px;")
         layout.addWidget(ocr_label)
@@ -827,7 +798,6 @@ class TabsMixin:
         self._sc_ocr_text.setMaximumHeight(140)
         layout.addWidget(self._sc_ocr_text)
 
-        # ELI's reply
         resp_label = QLabel("ELI Analysis:")
         resp_label.setStyleSheet("font-size:10px; color:#8aa4c8; margin-top:6px;")
         layout.addWidget(resp_label)
@@ -1019,11 +989,9 @@ class TabsMixin:
             self.file_tree.hideColumn(i)
         layout.addWidget(self.file_tree)
 
-        # Convert document (CONVERT_DOCUMENT: pandoc and lualatex, else LibreOffice)
         conv_row = QHBoxLayout()
         conv_row.addWidget(QLabel("Convert selected →"))
         self.convert_format_combo = QComboBox()
-        # label → CONVERT_DOCUMENT format token
         self._convert_formats = [
             ("PDF", "pdf"),
             ("PDF (LuaLaTeX)", "lualatex"),
@@ -1061,11 +1029,9 @@ class TabsMixin:
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        # Body: the sidebar and the pages
         body = QSplitter(Qt.Orientation.Horizontal)
         body.setHandleWidth(1)
 
-        # Left: the sidebar
         self._settings_nav = QListWidget()
         self._settings_nav.setFixedWidth(138)
         self._settings_nav.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -1101,7 +1067,6 @@ class TabsMixin:
             self._settings_nav.addItem(item)
         body.addWidget(self._settings_nav)
 
-        # Right: the pages, in a view that zooms
         self._settings_stack = QStackedWidget()
         self._settings_stack.setStyleSheet(
             "QStackedWidget { background: #0a1019; border: none; }"
@@ -1126,7 +1091,6 @@ class TabsMixin:
         body.setCollapsible(1, False)
         root_layout.addWidget(body, stretch=1)
 
-        # Footer: the save bar, always shown
         footer = QWidget()
         footer.setFixedHeight(42)
         footer.setStyleSheet(
@@ -1193,7 +1157,6 @@ class TabsMixin:
         footer_layout.addStretch()
         root_layout.addWidget(footer)
 
-        # the sidebar picks the page
         self._settings_nav.currentRowChanged.connect(
             self._settings_stack.setCurrentIndex
         )
@@ -1201,7 +1164,6 @@ class TabsMixin:
 
         self.tabs.addTab(root, "⚙️ Settings")
 
-        # Register the plugin consent dialog: until it runs, permissions.check() denies everything (right for headless processes).
         try:
             from eli.gui.panels.permission_dialog import install_consent_ui
             self._consent_bridge = install_consent_ui(self)

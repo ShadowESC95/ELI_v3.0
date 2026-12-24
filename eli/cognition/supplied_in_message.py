@@ -92,7 +92,7 @@ _BINARY = re.compile(
 _REMAINDER = re.compile(rf"\bremainder\s+(?:when|of)\s+{_NUMBER}\s+(?:is\s+)?divided\s+by\s+{_NUMBER}", re.I)
 _PERCENT = re.compile(rf"{_NUMBER}\s*(?:%|percent)\s+of\s+{_NUMBER}", re.I)
 _OF_TWO = re.compile(rf"\b(sum|product|average)\s+of\s+{_NUMBER}\s+and\s+{_NUMBER}", re.I)
-_LARGEST_POWER = 1024       # past this a number has no place in a sentence
+_LARGEST_POWER = 1024
 
 
 def _worked(op: str, a: float, b: float) -> Optional[float]:
@@ -173,7 +173,7 @@ def holds_its_own_answer(text: Any) -> bool:
         return True
     if _OPERATION.search(without_dates) and not _CURRENT_WORLD.search(said):
         return True
-    if _CURRENT_WORLD.search(said):       # a passage does not settle what is true now
+    if _CURRENT_WORLD.search(said):
         return False
     return bool(_RULES.search(said) or (_HYPOTHETICAL.search(said) and _PREMISE.search(said))
                 or (supplied_as_data(said) and _STATED_VALUE.search(said)))

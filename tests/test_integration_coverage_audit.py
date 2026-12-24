@@ -19,10 +19,6 @@ import pytest
 from unittest.mock import MagicMock, patch
 
 
-# ---------------------------------------------------------------------------
-# Meta: test-mode awareness
-# ---------------------------------------------------------------------------
-
 class TestTestModeAwareness:
 
     def test_eli_test_mode_is_set_in_conftest(self):
@@ -53,24 +49,16 @@ class TestTestModeAwareness:
     def test_integration_reasoning_tests_patch_test_mode(self):
         """Verify that the reasoning algorithm tests in test_integration_reasoning_multipass.py
         call the algorithm methods DIRECTLY rather than going through the test-mode guard."""
-        # The integration tests call engine._run_chain_of_thought() directly,
-        # bypassing the _eli_test_mode() guard in _run_chat_reasoning_loop.
-        # This test documents that design decision.
         from eli.kernel.engine import CognitiveEngine
         engine = CognitiveEngine(auto_init_gguf=False)
         mock = MagicMock(side_effect=["scratchpad", "final answer"])
         engine._get_chat_response = mock
-        # Direct call bypasses _eli_test_mode guard
         result = engine._run_chain_of_thought("test question", "", {}, "")
         assert mock.call_count == 2, (
             "Direct _run_chain_of_thought call should always make 2 _get_chat_response calls "
             f"regardless of test mode. Got {mock.call_count}."
         )
 
-
-# ---------------------------------------------------------------------------
-# Response length: private modes must produce longer responses than quick
-# ---------------------------------------------------------------------------
 
 class TestPrivateModeResponseLength:
     """With identical prompts and token budgets, private modes must produce
@@ -99,7 +87,6 @@ class TestPrivateModeResponseLength:
         mock = MagicMock(side_effect=[scratchpad, final])
         engine._get_chat_response = mock
         result = engine._run_chain_of_thought(self.PROMPT, "", {}, "")
-        # The final output is what's returned (scratchpad stays private)
         assert result.strip() == final.strip()
         assert mock.call_count == 2
 
@@ -118,7 +105,6 @@ class TestPrivateModeResponseLength:
         engine._get_chat_response = capture
         engine._run_self_consistency(self.PROMPT, "", {}, "", n=3)
 
-        # The selection prompt (4th call) must contain all 3 sample texts
         selection_prompt = calls_seen[3]
         for i, sample in enumerate(samples, 1):
             assert sample in selection_prompt, (
@@ -141,16 +127,11 @@ class TestPrivateModeResponseLength:
         engine._get_chat_response = capture
         engine._run_tree_of_thoughts(self.PROMPT, "", {}, "")
         assert len(calls_seen) == 2
-        # Stage 2 (develop) must reference the proposals
         assert "Branch" in calls_seen[1] or "branch" in calls_seen[1].lower(), (
             "ToT develop call did not receive the branch proposals from stage 1. "
             "Development pass is reasoning in the dark."
         )
 
-
-# ---------------------------------------------------------------------------
-# Wiring audit: all 4 algorithm dispatch names match _supports_mode_algorithm
-# ---------------------------------------------------------------------------
 
 class TestAlgorithmDispatchSurface:
 
@@ -198,10 +179,6 @@ class TestAlgorithmDispatchSurface:
             "_run_mode_algorithm('quick') should return None (no algorithm for quick mode)"
         )
 
-
-# ---------------------------------------------------------------------------
-# Reasoning modes module: is_private_reasoning_mode covers all 4
-# ---------------------------------------------------------------------------
 
 class TestReasoningModesModule:
 

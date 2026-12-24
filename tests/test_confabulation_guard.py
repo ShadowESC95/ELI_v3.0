@@ -22,7 +22,6 @@ def test_self_mechanism_guard_present_in_default_prompt():
 def test_guard_forbids_fabricated_algorithms():
     text = _system().lower()
     assert "fabricate" in text and "algorithm" in text
-    # The exact failure mode is named so the steer is concrete, not abstract.
     assert "entropy normalization" in text
 
 
@@ -38,7 +37,5 @@ def test_guard_is_not_a_blanket_refusal():
 
 
 def test_guard_present_across_reasoning_modes():
-    # The confabulation was observed in chain_of_thought; the guard rides the shared
-    # base_rules, so it must appear in every non-quick mode.
     for mode in ("chain_of_thought", "tree_of_thoughts", "self_consistency"):
         assert "NO INVENTED SELF-MECHANISM" in _system(reasoning_mode=mode), mode

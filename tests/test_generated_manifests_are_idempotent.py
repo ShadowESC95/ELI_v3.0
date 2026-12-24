@@ -27,14 +27,12 @@ def _payload(**over):
     return base
 
 
-# ── capability_manifest.json ────────────────────────────────────────────────
 def test_manifest_match_ignores_only_the_timestamp(tmp_path):
     from eli.tools.registry.capability_updater import _manifest_matches
 
     path = tmp_path / "capability_manifest.json"
     path.write_text(json.dumps(_payload()), encoding="utf-8")
 
-    # Same capabilities, later clock → considered a match, so no write.
     assert _manifest_matches(path, _payload(generated_at="2026-08-15T23:59:59")) is True
 
 
@@ -83,13 +81,12 @@ def test_a_test_that_regenerates_the_manifest_never_rewrites_the_checkouts(monke
     assert [c["action"] for c in written["capabilities"]] == ["A_TEST_ONLY_ACTION"]
 
 
-# ── capability_inventory.generated.json ─────────────────────────────────────
 @pytest.fixture
 def sync(tmp_path, monkeypatch):
     from eli.runtime.capability_sync import CapabilitySync
     state = tmp_path / "state"
     state.mkdir()
-    monkeypatch.setattr(CapabilitySync, "_state_dir", lambda self: state)   # never the real artifacts tree
+    monkeypatch.setattr(CapabilitySync, "_state_dir", lambda self: state)
     return CapabilitySync(repo_root=tmp_path)
 
 
@@ -103,7 +100,7 @@ def test_inventory_is_not_rewritten_when_nothing_changed(sync):
     mtime = sync.inventory_path.stat().st_mtime_ns
 
     time.sleep(0.01)
-    sync._write_inventory(caps)          # same capabilities, later clock
+    sync._write_inventory(caps)
     assert sync.inventory_path.read_text(encoding="utf-8") == first
     assert sync.inventory_path.stat().st_mtime_ns == mtime, "file was rewritten"
 

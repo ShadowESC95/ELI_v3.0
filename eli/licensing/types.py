@@ -6,7 +6,6 @@ from typing import Any
 from eli.licensing.products import PLATFORM
 
 
-# Key format versions (see key_format_version): 1 is an ELI v3 key, 2 names an official bundle, which builds that ignore ``product`` refuse.
 LICENSE_VERSION = 1
 PRODUCT_LICENSE_VERSION = 2
 # A key bought to be activated: opens nothing until the licence store binds it to one computer and returns that computer's own key.
@@ -14,8 +13,6 @@ ACTIVATION_LICENSE_VERSION = 3
 SUPPORTED_LICENSE_VERSIONS = frozenset({LICENSE_VERSION, PRODUCT_LICENSE_VERSION,
                                         ACTIVATION_LICENSE_VERSION})
 VALID_TIERS = frozenset({"trial", "personal", "pro", "enterprise"})
-# Keys and activations from before products existed were all ELI v3. This stays 3
-# when ELI moves on to v4: it describes those old keys, not the current build.
 LEGACY_MAJOR = 3
 
 
@@ -32,17 +29,12 @@ class LicensePayload:
     issued_at: str
     expires_at: str | None = None
     customer_ref: str | None = None
-    # Keys issued before products existed carry neither field: they are ELI v3 keys.
     product: str = PLATFORM
     major_version: int = LEGACY_MAJOR
-    # Official bundles an ELI v3 key includes, each with the major version line it covers
-    # ({"legal": 1}): a bundled sale. A bundle bought on its own has its own key instead.
     includes: dict[str, int] = field(default_factory=dict)
-    # The one machine the key works on (a trial key from the store), or "" for any.
     machine: str = ""
     # The store's id for this computer's activation of the licence, or "".
     activation: str = ""
-    # Who signed it: "" for ELI's own key, else a certified issuer (the store); never signed in.
     issuer_id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -111,7 +103,6 @@ class ActivationState:
     source: str = "offline"
     product: str = PLATFORM
     major_version: int = LEGACY_MAJOR
-    # The signed key, re-verified on every check so editing this file changes nothing; empty for trials and for older activations.
     license_key: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -167,6 +158,5 @@ class ActivationStatus:
     expires_at: str | None
     message: str
     state: ActivationState | None = None
-    # Trial lifecycle for this install: available | active | expired | revoked.
     # None when trials are irrelevant (paid license active, or env-key path).
     trial: str | None = None

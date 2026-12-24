@@ -24,7 +24,7 @@ def test_the_engine_sees_a_model_that_loaded(monkeypatch, tmp_path):
         get_model_path=lambda: model, load_model=lambda: object(), get_last_error=lambda: ""))
     eng._init_gguf()
     assert eng._gguf_available is True and eng._gguf_load_error is None
-    assert eng._model_path == str(model) and eng._ctx == 8192        # what loaded, not a default
+    assert eng._model_path == str(model) and eng._ctx == 8192
 
 
 def test_a_load_that_failed_is_reported_with_its_reason(monkeypatch, tmp_path):

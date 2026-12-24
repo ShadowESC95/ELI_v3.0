@@ -9,7 +9,6 @@ from eli.onboarding import interview as iv
 
 @pytest.fixture(autouse=True)
 def _clean_onboarding_state():
-    # The onboarding state file is global — never let it leak into other tests.
     iv.clear_onboarding_state()
     yield
     iv.clear_onboarding_state()
@@ -20,7 +19,6 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setattr(iv, "_state_file", lambda: tmp_path / "onboarding_state.json")
     p = tmp_path / "user.sqlite3"
     ensure_profile_tables(p)
-    # Force a true blank slate: no stored name.
     monkeypatch.setattr("eli.kernel.state.get_user_name", lambda default="", user_id=None: "")
     return p
 
@@ -32,7 +30,7 @@ def _seed(db, ptype, data, user_id=None):
 
 def test_blank_slate_brief_is_onboarding_nudge(db):
     assert um.get_user_brief(turn_count=0, db_path=db).startswith("ONBOARDING")
-    assert um.get_user_brief(turn_count=9, db_path=db) == ""   # stops nudging later
+    assert um.get_user_brief(turn_count=9, db_path=db) == ""
     assert um.read_user_model(db_path=db)["is_seeded"] is False
 
 
@@ -57,31 +55,27 @@ def test_synthesize_consolidates_with_fake_broker(db):
     m = um.read_user_model(db_path=db)
     assert m["is_seeded"] and "scalar-field" in m["dossier"]
     assert "scalar-field" in m["current_focus"][0]
-    # the per-turn read is now the stored brief (single SELECT)
     assert "USER MODEL" in um.get_user_brief(db_path=db)
 
 
 def test_synthesize_degrades_without_broker(db):
     _seed(db, "identity.role", "User is an engineer.")
-    assert um.synthesize_user_model(db_path=db, broker=None) is True   # heuristic fallback
-    assert um.read_user_model(db_path=db)["dossier"]  # non-empty heuristic dossier
+    assert um.synthesize_user_model(db_path=db, broker=None) is True
+    assert um.read_user_model(db_path=db)["dossier"]
 
 
 def test_onboarding_flow_seeds_and_finishes(db, monkeypatch):
     captured = {}
     monkeypatch.setattr("eli.kernel.state.set_user_name", lambda n: captured.__setitem__("name", n))
     iv.clear_onboarding_state()
-    # substantive task passes straight through
     assert iv.onboarding_intercept("fix this failing import in my module", db_path=db) is None
     assert not iv.is_onboarding_active()
-    # light opener begins it
     assert "call you" in iv.onboarding_intercept("hey", db_path=db).lower()
     assert iv.is_onboarding_active()
     assert "work on" in iv.onboarding_intercept("Alex", db_path=db).lower()
     assert "1)" in iv.onboarding_intercept("physics", db_path=db).lower()
     assert "last one" in iv.onboarding_intercept("2", db_path=db).lower()
     done = iv.onboarding_intercept("d", db_path=db)
-    # closing summary echoes the name + at least one captured answer, and ends onboarding
     assert "Alex" in done and "picked up" in done.lower() and not iv.is_onboarding_active()
     assert captured.get("name") == "Alex"
     rows = dict(sqlite3.connect(str(db)).execute(
@@ -119,7 +113,6 @@ def members(monkeypatch):
 def test_user_model_row_is_user_scoped(db, members):
     _seed(db, "identity.role", "User is a physicist.", user_id="alice")
     um.synthesize_user_model(user_id="alice", db_path=db, broker=None)
-    # the synthesized ROW for alice exists; bob has no row of his own
     assert um._read_row("alice", db_path=db) is not None
     assert um._read_row("bob", db_path=db) is None
 
@@ -127,12 +120,11 @@ def test_user_model_row_is_user_scoped(db, members):
 def test_each_user_model_is_built_from_that_users_own_facts(db, members):
     """user_patterns was one pooled table: an API member's facts went into the owner's model and the
     owner's into the member's brief."""
-    _seed(db, "identity.role", "User is a surveyor.")                       # the owner's
-    _seed(db, "identity.role", "User is a beekeeper.", user_id="member-b")  # a member's
+    _seed(db, "identity.role", "User is a surveyor.")
+    _seed(db, "identity.role", "User is a beekeeper.", user_id="member-b")
     assert "surveyor" in um.get_user_brief(db_path=db) and "beekeeper" not in um.get_user_brief(db_path=db)
     member = um.get_user_brief(user_id="member-b", db_path=db)
     assert "beekeeper" in member and "surveyor" not in member
-    # a member's single-valued fact did not retire the owner's
     con = sqlite3.connect(str(db))
     assert con.execute("SELECT COUNT(*) FROM user_patterns WHERE pattern_type='identity.role'").fetchone()[0] == 2
     con.close()
@@ -147,7 +139,6 @@ def test_the_brief_inside_a_members_turn_is_the_members(db, members):
         assert "beekeeper" in um.get_user_brief(db_path=db) and "surveyor" not in um.get_user_brief(db_path=db)
     finally:
         rc.user_id_var.reset(token)
-    # an API caller that named no user is the owner
     token = rc.user_id_var.set("default")
     try:
         assert "surveyor" in um.get_user_brief(db_path=db)

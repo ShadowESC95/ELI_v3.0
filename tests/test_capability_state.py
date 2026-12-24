@@ -43,7 +43,7 @@ def test_upsert_merges_fields_without_wiping_others(db):
 
     state = cs.get_state("OPEN_APP", db_path=db)
     assert state["reachable"] is True
-    assert state["device_available"] is True  # not wiped by the second call
+    assert state["device_available"] is True
 
 
 def test_upsert_rejects_an_unknown_field(db):
@@ -57,7 +57,6 @@ def test_regenerating_state_does_not_reset_what_is_already_known(db):
     cs.upsert_state("OPEN_APP", db_path=db, reachable=True, dependency_ready=False, now=1000.0)
     before = cs.get_state("OPEN_APP", db_path=db)
 
-    # Simulate a later capability_updater.py run touching this same action.
     cs.touch_discovered("OPEN_APP", db_path=db)
     cs.upsert_state("OPEN_APP", db_path=db, permission_state="not_applicable")
 

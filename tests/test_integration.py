@@ -10,8 +10,6 @@ from eli.core.runtime_settings import load_settings, save_settings, _resolve_rel
 from eli.core.paths import project_root
 
 
-# ── Settings + Path integration ───────────────────────────────────────────
-
 def test_settings_relative_path_resolves_to_project(tmp_settings_file, monkeypatch):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_settings_file))
     tmp_settings_file.write_text(json.dumps({
@@ -31,8 +29,6 @@ def test_settings_absolute_valid_path_unchanged(tmp_settings_file, monkeypatch, 
     assert s["model_path"] == str(model)
 
 
-# ── Sanitizer + Engine integration ───────────────────────────────────────
-
 def test_sanitizer_consistency_with_engine_persona():
     """All filler patterns that engine warns about should be stripped."""
     fillers = [
@@ -47,7 +43,6 @@ def test_sanitizer_consistency_with_engine_persona():
     ]
     for filler in fillers:
         result = sanitize_assistant_text(filler)
-        # Content after filler should remain
         assert result != "..."
         assert len(result) > 0
 
@@ -61,11 +56,8 @@ def test_sanitizer_preserves_technical_content():
     ]
     for text in tech_texts:
         result = sanitize_assistant_text(text)
-        # Technical content should survive
         assert len(result) > 0
 
-
-# ── Settings + Memory integration ─────────────────────────────────────────
 
 def test_settings_auto_load_respected(tmp_settings_file, monkeypatch):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_settings_file))
@@ -86,8 +78,6 @@ def test_settings_use_mlock_bool(tmp_settings_file, monkeypatch):
     assert s["use_mlock"] is True
 
 
-# ── Router + Memory integration ───────────────────────────────────────────
-
 def test_memory_recall_route_leads_to_memory_agent():
     from eli.execution.router_enhanced import route
 
@@ -106,16 +96,11 @@ def test_chat_route_includes_memory_in_plan():
     assert len(plan.steps) > 0
 
 
-# ── TTS + Settings integration ────────────────────────────────────────────
-
 def test_tts_voice_setting_persists(tmp_settings_file, monkeypatch):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_settings_file))
     save_settings({"tts_voice": "en_US-ryan-high"})
     s = load_settings()
     assert s["tts_voice"] == "en_US-ryan-high"
-
-
-# ── Paths + Settings integration ──────────────────────────────────────────
 
 
 def test_project_root_consistent():
@@ -130,9 +115,6 @@ def test_settings_config_dir_consistent(tmp_settings_file, monkeypatch):
     assert s1["provider"] == s2["provider"]
 
 
-# ── Memory no-hallucination integration ──────────────────────────────────
-
-
 def test_populated_db_recall_with_engine(populated_db):
     """Engine recall should find relevant memories from populated_db."""
     from eli.memory.memory import Memory
@@ -144,15 +126,12 @@ def test_populated_db_recall_with_engine(populated_db):
         assert any("jazz" in t.lower() for t in texts)
 
 
-# ── Portability integration ───────────────────────────────────────────────
-
 def test_settings_no_home_user_hardcoded(tmp_settings_file, monkeypatch):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_settings_file))
     tmp_settings_file.write_text(json.dumps({
         "model_path": "models/gguf/base/openhermes-2.5-mistral-7b.Q3_K_M.gguf"
     }))
     s = load_settings()
-    # model_path should be absolute but not hardcoded to one user's home
     resolved = s["model_path"]
     forbidden_user_home = str(Path("/home") / "someuser")
     assert forbidden_user_home not in resolved or str(project_root()) in resolved

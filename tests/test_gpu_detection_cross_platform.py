@@ -24,9 +24,6 @@ import pytest
 from eli.core import hardware_profile as hp
 
 
-# ── the fallback must not be Linux-only ────────────────────────────────────
-
-
 @pytest.mark.parametrize("fn,empty", [("_windows_dxgi_adapters", None), ("_macos_gpus", []),
                                       ("_macos_accelerators", None), ("_linux_drm_gpus", [])])
 def test_native_enumerators_are_safe_off_platform(fn, empty):
@@ -38,7 +35,6 @@ def test_native_enumerators_are_safe_off_platform(fn, empty):
         assert getattr(hp, fn)() == empty
 
 
-# ── the frozen-app path (what a downloaded exe actually runs) ──────────────
 def test_gpu_pack_resolves_nvidia_smi_by_path():
     src = Path("packaging/pyinstaller/eli_gpu_pack.py").read_text(encoding="utf-8")
     code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
@@ -48,7 +44,6 @@ def test_gpu_pack_resolves_nvidia_smi_by_path():
         "gpu pack still looks up nvidia-smi by bare name"
 
 
-# ── live sanity on whatever machine runs the suite ─────────────────────────
 def test_detect_hardware_reports_consistently():
     hw = hp.detect_hardware()
     assert hw.cpu_threads >= 1
@@ -58,13 +53,6 @@ def test_detect_hardware_reports_consistently():
         assert hw.free_vram_mb <= hw.total_vram_mb, "free VRAM exceeds total"
 
 
-# ── "no GPU" vs "couldn't check": confirmed negative and probe failure must
-# not collapse into the same has_gpu=False with no way to tell them apart.
-# Every vendor probe failure used to be silently indistinguishable from a
-# genuinely GPU-less machine, so a probe timeout/missing-tool/permission
-# error got reported to the user with the same confidence as a verified "no
-# GPU here" — the worst failure mode for a product whose pitch is honest,
-# grounded local intelligence. ─────────────────────────────────────────────
 def test_confirmed_no_gpu_is_not_marked_uncertain(monkeypatch, quiet_gpu_sources):
     monkeypatch.setattr(sys, "platform", "linux")
 

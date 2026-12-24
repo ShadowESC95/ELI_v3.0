@@ -9,9 +9,6 @@ from eli.execution.router_enhanced import route
 
 @pytest.fixture(autouse=True)
 def isolated_command_sequence_log(tmp_path, monkeypatch):
-    # test_executor_runs_each_command below exercises MULTI_COMMAND for real, which
-    # persists to command_sequence_log.py — without this it writes to the real
-    # artifacts/runtime/command_sequences.json.
     monkeypatch.setenv("ELI_COMMAND_SEQUENCE_LOG", str(tmp_path / "seq.json"))
 
 
@@ -27,12 +24,12 @@ def test_split_chained_commands(text, n):
 
 
 @pytest.mark.parametrize("text", [
-    "play tom and jerry",                    # 'jerry' not imperative → whole
-    "open the file and folder manager",      # 'folder manager' not imperative
+    "play tom and jerry",
+    "open the file and folder manager",
     "set the volume and brightness",
-    "who are you and who am i?",             # question → handled elsewhere
-    "close steam",                           # single command
-    "how are you today",                     # not imperative
+    "who are you and who am i?",
+    "close steam",
+    "how are you today",
 ])
 def test_does_not_oversplit(text):
     assert split_commands(text) is None
@@ -47,7 +44,7 @@ def test_router_routes_chain_to_multi_command():
 @pytest.mark.parametrize("text,expected", [
     ("close steam", "CLOSE_APP"),
     ("play tom and jerry", "PLAY_MEDIA"),
-    ("who are you and who am i?", None),     # not MULTI_COMMAND
+    ("who are you and who am i?", None),
 ])
 def test_single_or_nonchain_not_multi(text, expected):
     a = route(text)["action"]
@@ -58,7 +55,6 @@ def test_single_or_nonchain_not_multi(text, expected):
 
 def test_executor_runs_each_command():
     from eli.execution.executor_enhanced import execute
-    # two read-only commands → combined result, no side effects / no model needed
     r = execute("MULTI_COMMAND", {"commands": ["what time is it", "what time is it"]})
     assert r["action"] == "MULTI_COMMAND"
     assert r["content"].count("•") == 2
@@ -66,20 +62,10 @@ def test_executor_runs_each_command():
 
 def test_executor_empty_commands():
     from eli.execution.executor_enhanced import execute
-    # No commands = incomplete input, not a system fault: ELI asks what to run
-    # (ok=True) and marks fault=False so it isn't logged as a recurring error.
     r = execute("MULTI_COMMAND", {"commands": []})
     assert r.get("fault") is False
     assert r.get("needs_input") is True
 
-
-# ── a message read as instructions and talk ──────────────────────────────────
-#
-# Live, one evening on a 35B model: a complaint that ended "open nasa website" stopped the film
-# that was playing and opened nothing; "see, you can do it! open spotify" was answered by the
-# model alone, which wrote that Spotify was opening and then that a song was playing; and a
-# sentence of ELI's own explanation ("Spotify received that stop signal, paused the track, ...")
-# was stored as a step and run when the user said "yes please".
 
 from eli.runtime import command_splitter as cs
 
@@ -94,21 +80,20 @@ NARRATIVE = ("Spotify received that stop signal, paused the track, but left the 
     ("I'd like you to pause the music", "pause the music"),
     ("you can stop the music now", "stop the music now"),
     ("open nasa website", "open nasa website"),
-    ("you did not open spotify", ""),                       # about what happened
+    ("you did not open spotify", ""),
     ("And you did not open spotify or play any song just now", ""),
-    # a remark in front, then what happened
     ("half right, you did not actually play the album on youtube, you just played one song", ""),
     ("not quite, it's still too loud", ""),
-    ("open spotify, you know the one", "open spotify, you know the one"),   # a command in front tells
-    ("did you open spotify?", ""),                          # asks about it
+    ("open spotify, you know the one", "open spotify, you know the one"),
+    ("did you open spotify?", ""),
     ("why is nothing playing?", ""),
     ("it stopped again", ""),
     ("i think you should stop", ""),
     ("have you opened spotify", ""),
-    ("look up the opening hours", "look up the opening hours"),   # a verb here, not a call for attention
+    ("look up the opening hours", "look up the opening hours"),
     ("look, open spotify", "open spotify"),
     ("have the summary ready by tomorrow", "have the summary ready by tomorrow"),
-    ("does.not.exist", "does.not.exist"),                   # an address, not a question
+    ("does.not.exist", "does.not.exist"),
 ])
 def test_an_instruction_is_told_from_a_statement_by_its_form(sentence, tells):
     assert cs.instruction(sentence) == tells
@@ -123,11 +108,9 @@ def test_sentences_are_split_at_their_ends_and_not_inside_a_title():
     whole = "Spotify received that stop signal, paused the track, but left the app window open"
     assert cs.sentences(whole) == [whole]
     assert cs.sentences("play salt in salt out, then pause it") == ["play salt in salt out, then pause it"]
-    # speech has no punctuation: the request's own frame marks where it starts
     assert cs.sentences("that was great can you play some jazz") == ["that was great", "can you play some jazz"]
     assert cs.sentences("it stopped again please resume it") == ["it stopped again", "please resume it"]
     assert cs.sentences("can you play some jazz") == ["can you play some jazz"]
-    # a stop inside a closing bracket or quotation mark ends the sentence too
     assert cs.sentences("it stays quiet (i thought you could hear me?) Also, i know what time it is.") == [
         "it stays quiet (i thought you could hear me?)", "Also, i know what time it is."]
     assert cs.sentences('She said "go." Then she left.') == ['She said "go."', "Then she left."]
@@ -206,7 +189,6 @@ def test_a_sentence_that_only_says_something_of_elis_memory_asks_for_no_report()
     for said in ("You were patchy, your memories/databases were a mess last spring haha.",
                  "your memories/databases were a mess last spring haha.", "I think your memories are fine",
                  "my notes from last week were stored twice, no big deal",
-                 # an interjection in front is no question: this got a count of memory rows in place of an answer
                  "COME ON, YOU SHOULD HAVE BEEN ABLE TO KEEP THAT BY YOURSELF. Your name day is the 3rd of May!"):
         assert route(said)["action"] not in ("EXPLAIN_MEMORY_RUNTIME", "MEMORY_STATUS") and not classify_diagnostic_action(said)
     for asked in ("how does your memory system work internally?", "your memory database seems broken, show me the tables"):
@@ -277,17 +259,13 @@ def test_a_question_among_sentences_is_talk_not_an_instruction():
 
 
 @pytest.mark.parametrize("text, never", [
-    # a labelled remark before a question is material for the answer
     ("Context: the red crate is not the blue crate. Note: the blue crate holds bolts and the red one "
      "holds nails. What does the blue crate hold? Reply with one word.", "WRITE_NOTE"),
     ("The shelf has three boxes. Oak = A1. Birch = B2. Note: Oak is not Birch. Which code belongs to Birch?",
      "WRITE_NOTE"),
-    # a rule about switches and a lamp is a puzzle, not the smart home
     ("Use only the facts given. Rules: if switch A is ON and switch B is OFF, the lamp is GREEN; otherwise "
      "RED. Actual A=ON, B=ON. If B were OFF with A unchanged, what color is the lamp?", "SMART_HOME"),
-    # asked to say words back, not to set the player to repeat
     ("The list is long. The key is PLUM-7. Repeat exactly the key.", "REPEAT_MEDIA"),
-    # about a transcript, not a request to make one
     ("The transcript gives no dates for the meeting. Can you tell when it was held? YES or NO.", "TRANSCRIBE"),
 ])
 def test_a_statement_among_other_sentences_is_not_carried_out(text, never):

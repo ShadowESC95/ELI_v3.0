@@ -40,7 +40,7 @@ def _chat_model_folders(root: Path) -> List[Path]:
         from eli.core.model_folders import model_folders
         folders += [f for f in model_folders(include_loaded=False) if f not in folders]
     except (ImportError, OSError, RuntimeError, ValueError):
-        pass      # before the install is complete only the checkout's own folder can be read
+        pass
     return folders
 
 

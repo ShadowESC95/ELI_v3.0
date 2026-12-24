@@ -82,7 +82,6 @@ def main(argv=None) -> int:
                     do_backup=not args.no_backup)
     print("  " + "─" * 56)
     if not s.get("wiped"):
-        # nothing was touched (the backup could not be made whole): say so, never "✓ wiped 0 rows"
         print(f"  ✗ nothing was wiped: {'; '.join(str(e) for e in s.get('errors') or []) or 'the reset did not run'}")
         if s.get("backup_incomplete"):
             print(f"  incomplete backup left at: {s['backup_incomplete']}")

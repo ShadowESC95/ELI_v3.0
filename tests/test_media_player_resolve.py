@@ -40,5 +40,4 @@ def test_partial_id_with_underscores_resolves(monkeypatch):
 def test_friendly_name_still_resolves(monkeypatch):
     _patch(monkeypatch)
     assert mp.resolve_player_target("spotify") == "spotify"
-    # a generic "browser" target still finds the firefox tab
     assert mp.resolve_player_target("netflix", command="pause") == "firefox.instance_1_125"

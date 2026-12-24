@@ -35,20 +35,13 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Time constants tried (minutes): from a mood that turns in a few sentences to one lasting a working day.
 TAU_GRID_MINUTES = (5.0, 15.0, 30.0, 60.0, 120.0, 240.0, 480.0)
-# How much the state wanders, as a share of the reads' spread, tried alongside.
 Q_GRID = (0.05, 0.1, 0.25, 0.5, 1.0)
-# Below this many reads the likelihood cannot tell the constants apart; the grids' middles stand.
 IDENTIFY_MIN_READS = 4
-# A mood that turns: innovations past the chi-square 95 % point raise the state's uncertainty (Mehra, 1970).
 SURPRISE_WINDOW = 2
 SURPRISE_95 = 5.991 / SURPRISE_WINDOW
-# A read sees the state as far as its reader is sure (y = c·x + v); floor and spread start at 1/4.
 FLOOR_PRIOR = 0.25
-# The floor comes from read-to-read differences (von Neumann, 1941), weighed by c²; alone once they see this much.
 FLOOR_MEASURED_AT = 2.0
-# A state is meant, not a spike, at least this far from neutral and Z_SIG standard deviations from zero.
 STATE_MIN = 0.45
 from eli.cognition.epistemics import Z_SIG  # noqa: E402  (the project's one significance point)
 HOW_MANY_READS = 40
@@ -62,10 +55,10 @@ class AffectState:
     var_arousal: float = FLOOR_PRIOR
     reads: int = 0
     tau_minutes: float = 60.0
-    q_scale: float = 0.25                 # the state's wander per time constant, as a share of the spread
-    label: str = ""                       # "negative" | "positive" | "neutral" | "" (nothing read)
-    confidence: float = 0.0               # the chance the state is meant: 2Φ(|valence| / σ) − 1
-    run_length: int = 0                   # reads in a row whose filtered sign is the label's
+    q_scale: float = 0.25
+    label: str = ""
+    confidence: float = 0.0
+    run_length: int = 0
     transition: Dict[str, str] = field(default_factory=dict)
     at: float = 0.0
 
@@ -73,7 +66,7 @@ class AffectState:
     def z_valence(self) -> float:
         if self.var_valence > 0:
             return self.valence / math.sqrt(self.var_valence)
-        return math.copysign(math.inf, self.valence) if self.valence else 0.0   # held without doubt
+        return math.copysign(math.inf, self.valence) if self.valence else 0.0
 
     def as_dict(self) -> Dict[str, Any]:
         return {"valence": round(self.valence, 3), "arousal": round(self.arousal, 3),
@@ -160,22 +153,21 @@ def _run(obs: Sequence[Dict[str, Any]], tau_minutes: float, q_scale: float = 0.2
     x_v, p_v, x_a, p_a = 0.0, spread_v, 0.0, spread_a
     last_ts = None
     loglik = 0.0
-    innovations: List[Tuple[float, float]] = []       # (innovation, its expected variance), in order
+    innovations: List[Tuple[float, float]] = []
     out = []
     for o in obs:
         if last_ts is not None:
             phi = math.exp(-max(0.0, o["ts"] - last_ts) / tau)
             x_v, x_a = phi * x_v, phi * x_a
-            p_v = phi * phi * p_v + (1.0 - phi * phi) * q_scale * spread_v   # the state wanders its own share
+            p_v = phi * phi * p_v + (1.0 - phi * phi) * q_scale * spread_v
             p_a = phi * phi * p_a + (1.0 - phi * phi) * q_scale * spread_a
         last_ts = o["ts"]
-        h = o["c"]                                  # the read sees the state only as far as it is sure
+        h = o["c"]
         r_v = h * (1.0 - h) + floor_v
         recent = innovations[-SURPRISE_WINDOW:]
         if len(recent) == SURPRISE_WINDOW and sum(i * i / v for i, v in recent) / len(recent) > SURPRISE_95:
-            p_v = max(p_v, sum(i * i for i, _ in recent) / len(recent) - r_v)   # the state moved: the reads say so
+            p_v = max(p_v, sum(i * i for i, _ in recent) / len(recent) - r_v)
         s = h * h * p_v + r_v
-        # A measured floor can be zero; a read then weighs nothing only against a state already held without doubt.
         if s > 0.0:
             innovation = o["y_v"] - h * x_v
             loglik += -0.5 * (math.log(2.0 * math.pi * s) + innovation * innovation / s)
@@ -213,7 +205,6 @@ def _spreads(obs: Sequence[Dict[str, Any]]) -> Dict[str, float]:
     y_v = [o["y_v"] for o in obs]
     y_a = [o["y_a"] for o in obs if o["y_a"] is not None]
     return {"spread_v": _mean_square(y_v, FLOOR_PRIOR), "spread_a": _mean_square(y_a, FLOOR_PRIOR),
-            # a label is seen at the reader's sureness; the voice's arousal is seen whole
             "floor_v": _noise_floor(y_v, [o["c"] for o in obs], FLOOR_PRIOR),
             "floor_a": _noise_floor(y_a, [1.0] * len(y_a), FLOOR_PRIOR)}
 
@@ -235,7 +226,6 @@ def trajectory(rows: Sequence[Dict[str, Any]], tau_minutes: Optional[float] = No
 def _label_of(valence: float, var: float) -> str:
     if abs(valence) < STATE_MIN:
         return "neutral"
-    # a state held without doubt (reads with no noise left) stands clear of zero by any margin
     if var > 0 and abs(valence) / math.sqrt(var) < Z_SIG:
         return "neutral"
     return "negative" if valence < 0 else "positive"
@@ -260,7 +250,6 @@ def estimate(user_id: str = "", *, rows: Optional[Sequence[Dict[str, Any]]] = No
     tau, q = identify(obs, **spreads)
     states, _ll = _run(obs, tau, q, **spreads)
     x_v, p_v, x_a, p_a = states[-1]
-    # faded for the quiet since the last read, the uncertainty growing back by the state's wander
     phi = math.exp(-max(0.0, at - obs[-1]["ts"]) / (tau * 60.0))
     x_v, x_a = phi * x_v, phi * x_a
     p_v = phi * phi * p_v + (1.0 - phi * phi) * q * spreads["spread_v"]
@@ -277,7 +266,6 @@ def estimate(user_id: str = "", *, rows: Optional[Sequence[Dict[str, Any]]] = No
     if len(signs) >= 2 and signs[-1] != signs[-2]:
         names = {1: "positive", -1: "negative", 0: "neutral"}
         transition = {"from": names[signs[-2]], "to": names[signs[-1]]}
-    # the chance the sign is meant (a state held without doubt: whether it has a sign at all)
     confidence = 2.0 * _phi(abs(x_v) / math.sqrt(p_v)) - 1.0 if p_v > 0 else (1.0 if x_v else 0.0)
     return AffectState(valence=x_v, arousal=x_a, var_valence=p_v, var_arousal=p_a, reads=len(obs),
                        tau_minutes=tau, q_scale=q, label=label, confidence=max(0.0, min(1.0, confidence)),

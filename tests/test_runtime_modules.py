@@ -2,12 +2,6 @@
 from __future__ import annotations
 
 
-# ── Security ──────────────────────────────────────────────────────────────
-
-
-# ── Response Contracts ────────────────────────────────────────────────────
-
-
 def test_status_reports_answer_from_the_fast_path_and_a_chat_turn_does_not():
     """It asserted only that a contract came back, which contract_for_action always does."""
     from eli.runtime.response_contracts import contract_for_action
@@ -18,11 +12,3 @@ def test_status_reports_answer_from_the_fast_path_and_a_chat_turn_does_not():
     assert not chat.quick and chat.provider != "fastpath"
     assert contract_for_action(None).action == "CHAT"
 
-
-# ── Reflection ────────────────────────────────────────────────────────────
-
-
-# ── Self Improvement ──────────────────────────────────────────────────────
-
-
-# ── Live Introspection ────────────────────────────────────────────────────

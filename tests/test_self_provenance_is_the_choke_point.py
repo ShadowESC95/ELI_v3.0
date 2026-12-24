@@ -30,7 +30,6 @@ import pytest
 from eli.core import self_provenance as sp
 
 
-# ── the predicate answers for every substrate ──────────────────────────────
 @pytest.mark.parametrize("row", [
     {"category": "proactive_pattern_tick", "observation": '{"patterns": []}'},
     {"category": "runtime", "observation": "pattern_summary"},
@@ -91,7 +90,6 @@ def test_auto_tags_are_recognised():
     assert not sp.has_auto_tag("user_fact")
 
 
-# ── the SQL form matches the Python form ───────────────────────────────────
 def test_sql_fragment_binds_one_parameter_per_placeholder():
     sql, params = sp.memory_exclusion_sql(
         {"kind", "source", "tags", "text", "content"}, alias="m.")
@@ -131,7 +129,6 @@ def test_missing_columns_degrade_to_a_valid_fragment():
     assert "COALESCE(kind" not in sql
 
 
-# ── the call sites must consult it ─────────────────────────────────────────
 CALL_SITES = [
     ("eli.memory.memory", "memory_exclusion_sql"),
     ("eli.planning.insight_synthesis", "observation_text"),
@@ -140,7 +137,6 @@ CALL_SITES = [
 ]
 
 
-# ── retention ──────────────────────────────────────────────────────────────
 def test_bookkeeping_is_capped_far_below_genuine_observations():
     assert sp.observation_retention_limit("proactive_pattern_tick") == \
         sp.OBSERVATION_RETENTION_BOOKKEEPING
@@ -170,7 +166,6 @@ def test_observations_stop_growing_without_bound():
         ).fetchone()[0]
     finally:
         con.close()
-    # Pruning is throttled, so the count is bounded rather than exact.
     assert n <= cap + _OBS_PRUNE_EVERY, f"observations grew unbounded: {n}"
 
 

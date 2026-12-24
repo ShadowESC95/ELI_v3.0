@@ -39,7 +39,6 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 
-# ── what was said, read locally ──
 _LEAD = r"^(?:(?:okay|ok|so|um|uh|hey|eli|computer|please|now|then|and|just|can you|could you|would you|will you)[\s,]+)*"
 _TAIL = r"(?:[\s,]+(?:please|thanks|thank you|now|then|eli|for me|a bit|a little))*[\s.!?]*$"
 
@@ -48,8 +47,6 @@ def _whole(pattern: str) -> re.Pattern:
     return re.compile(_LEAD + pattern + _TAIL, re.I)
 
 
-# The start names the conversation itself: "let's talk" or "talk to me" typed into the chat is a
-# message, and turning the microphone on for it would be a surprise.
 _START = _whole(r"(?:(?:let'?s|lets)\s+have\s+a\s+conversation|"
                 r"(?:start|begin|enter|turn\s+on|switch\s+on)\s+(?:a\s+|the\s+)?conversation(?:\s+mode)?|"
                 r"conversation\s+mode(?:\s+on)?)")
@@ -79,7 +76,7 @@ _BLEND = _whole(r"(?:blend|mix|combine)\s+(?:the\s+)?(?P<a>[a-z_ ]+?)(?:\s+voice
 @dataclass
 class Control:
     """What a thing said asks of the conversation itself."""
-    kind: str                                   # start stop pause resume pace level tone normal voice
+    kind: str
     value: Any = None
     said: str = ""
 
@@ -163,7 +160,6 @@ def read_control(text: str, *, active: bool) -> Optional[Control]:
     return None
 
 
-# ── the voice's delivery, kept in the settings ──
 def _pace_step() -> float:
     """How much one "slower" or "faster" changes the pace: half the spread of the paces the tone
     palette itself uses (its slowest and fastest tones)."""
@@ -172,7 +168,6 @@ def _pace_step() -> float:
     return (max(paces) - min(paces)) / 2.0 if paces else 0.0
 
 
-# One "softer" or "louder": half or double the voice's power.
 _LEVEL_STEP_DB = 10.0 * __import__("math").log10(2.0)
 
 
@@ -188,7 +183,7 @@ def apply_control(control: Control) -> Dict[str, Any]:
         cur = float(s.get("tts_length_scale") or base)
         step = _pace_step()
         new = cur + step if control.value == "slower" else cur - step
-        new = max(step, new)                     # a pace of zero or less is no speech at all
+        new = max(step, new)
         save_settings({"tts_length_scale": round(new, 4)})
     elif kind == "level":
         cur = tts_router.gain_db()
@@ -233,12 +228,11 @@ def delivery_summary() -> str:
     return " · ".join(parts)
 
 
-# ── the conversation ──
 @dataclass
 class Heard:
     """What a thing heard comes to: a control that was carried out, a turn for ELI, or nothing.
     `cut_off` is what ELI had said of the reply the user spoke over (None when nothing was cut)."""
-    kind: str                                    # control | turn | none
+    kind: str
     text: str = ""
     control: Optional[Control] = None
     result: Dict[str, Any] = field(default_factory=dict)
@@ -255,12 +249,11 @@ class Conversation:
         self._clock = clock
         self._lock = threading.RLock()
         self.state = "off"
-        self._streams: List[Any] = []            # the replies' SpeechStreams, the one being heard first
+        self._streams: List[Any] = []
         self._quiet_since: Optional[float] = None
         self._barged = False
         self._gaps: List[float] = _load_gaps()
 
-    # ── on, off and the state ──
     @property
     def active(self) -> bool:
         return self.state != "off"
@@ -307,7 +300,6 @@ class Conversation:
             self._cut()
             self._set("off")
 
-    # ── the idle end, learnt from use ──
     def idle_timeout(self) -> float:
         from eli.perception.audio_stt import WAKE_ARM_TIMEOUT, VoiceGate
         if not self._gaps:
@@ -332,7 +324,6 @@ class Conversation:
             if self.state == "listening":
                 self._quiet_since = self._clock()
 
-    # ── a reply ──
     def thinking(self) -> None:
         with self._lock:
             if self.active:
@@ -370,7 +361,6 @@ class Conversation:
             if self.active and not self._streams:
                 self._set("listening")
 
-    # ── the user over ELI ──
     def barge_in(self, _t: Optional[float] = None) -> None:
         """Speech began over ELI's voice: silent at once, the rest kept until what was said is known."""
         with self._lock:
@@ -378,7 +368,7 @@ class Conversation:
             if stream is not None and not stream.paused:
                 stream.pause()
                 self._barged = True
-                self._set("listening")       # ELI is quiet and listening to them
+                self._set("listening")
 
     def barge_in_was_nothing(self) -> None:
         """The sound that silenced ELI held no words: it goes on."""
@@ -393,7 +383,7 @@ class Conversation:
         with self._lock:
             control = read_control(text, active=self.active)
             if control is not None and control.kind in ("pause", "resume", "hush") and self.stream is None:
-                control = None          # nothing of ELI's to pause: "pause", "stop" are for the music
+                control = None
             barged, self._barged = getattr(self, "_barged", False), False
             if control is None:
                 if not self.active:
@@ -403,7 +393,7 @@ class Conversation:
                 if self._streams and (barged or (spoken and self.state in ("speaking", "paused"))):
                     cut = self._cut()
                 if not self._streams:
-                    self._set("thinking")    # a typed message while ELI speaks waits its turn: it goes on speaking
+                    self._set("thinking")
                 return Heard("turn", text, cut_off=cut)
             kind = control.kind
             if kind == "start":
@@ -418,7 +408,6 @@ class Conversation:
                     self._set("paused")
                 return Heard("control", text, control)
             if kind == "hush":
-                # ELI stops talking and listens; the conversation goes on
                 if self._streams:
                     control.value = self._cut()
                 self._set("listening")
@@ -430,7 +419,7 @@ class Conversation:
                 return Heard("control", text, control)
             result = apply_control(control)
             if barged and self.stream is not None:
-                self.stream.resume()       # the change is made; ELI goes on (its next pieces take it)
+                self.stream.resume()
             return Heard("control", text, control, result)
 
 
@@ -441,7 +430,6 @@ def cut_off_record(heard: str) -> str:
     return f"{heard} … [the user spoke over me here and I stopped]" if heard else ""
 
 
-# ── the answer gaps, kept between runs ──
 def _load_gaps() -> List[float]:
     try:
         from eli.core.runtime_settings import load_settings

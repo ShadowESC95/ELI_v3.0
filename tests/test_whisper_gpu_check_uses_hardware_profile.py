@@ -43,8 +43,6 @@ def test_a_cuda_card_found_only_by_llama_cpp_is_named_nvidia():
     assert _vendor_of("Unknown", "Vulkan0") == ""
 
 
-# ── what faster-whisper is given ─────────────────────────────────────────────
-
 def test_a_recording_reaches_faster_whisper_as_16_khz_samples_not_a_file(tmp_path, monkeypatch):
     """faster-whisper opens a file with PyAV, and PyAV 18 refused the argument faster-whisper
     1.2.1 passes: every transcription in the 2.5.11 packaged app failed. Handed samples, it
@@ -64,7 +62,7 @@ def test_a_recording_reaches_faster_whisper_as_16_khz_samples_not_a_file(tmp_pat
             seen["audio"] = audio
             return iter([type("S", (), {"text": " Open Spotify."})()]), None
 
-    monkeypatch.setattr(stt, "_HINTS_STARTED", True)      # no search of this machine's apps from a test
+    monkeypatch.setattr(stt, "_HINTS_STARTED", True)
     assert stt._do_transcribe(_Model(), str(path), "en") == "open spotify."
     audio = seen["audio"]
     assert isinstance(audio, np.ndarray) and audio.dtype == np.float32 and abs(len(audio) - 16000) <= 2
@@ -176,8 +174,6 @@ def test_the_hints_are_gathered_when_the_start_menu_cannot_be_listed_in_time(mon
     assert stt._HINTS == ["computer"]
 
 
-# ── a load that cannot happen is reported, not left "loading" ────────────────
-
 def _reset_model_state(monkeypatch):
     monkeypatch.setattr(stt, "_MODEL", None)
     monkeypatch.setattr(stt, "_MODEL_KEY", None)
@@ -218,7 +214,7 @@ def test_a_live_recording_is_handed_over_from_memory(monkeypatch):
             seen["audio"] = audio
             return iter([type("S", (), {"text": " Pause."})()]), None
 
-    class _AudioData:                        # what speech_recognition hands over
+    class _AudioData:
         def get_raw_data(self, convert_rate=None, convert_width=None):
             assert convert_rate == 16000 and convert_width == 2
             return np.full(1600, 2000, dtype="<i2").tobytes()

@@ -29,7 +29,6 @@ _lock = threading.RLock()
 BUNDLED_REGISTRY_ID = "builtin"
 OFFICIAL_REGISTRY_ID = "eli-official"
 
-# ELI's own curated marketplace (docs/MARKETPLACE.md); overridable to run your own.
 OFFICIAL_REGISTRY_URL = "https://plugins.geteli.tech/index.json"
 OFFICIAL_REGISTRY_LABEL = "ELI Marketplace"
 
@@ -72,8 +71,6 @@ def _licences_path() -> Path:
     return Path(config_dir()) / "plugin_licences.json"
 
 
-# Registries
-
 def _bundled() -> Dict[str, Any]:
     return {
         "id": BUNDLED_REGISTRY_ID,
@@ -98,7 +95,6 @@ def _load_registries() -> List[Dict[str, Any]]:
             if official and OFFICIAL_REGISTRY_ID in disabled:
                 official["enabled"] = False
             for r in (data.get("registries") or []):
-                # A stored entry may not claim a reserved id, nor `curated` (which makes a signature mandatory).
                 if isinstance(r, dict) and r.get("id") not in reserved:
                     entry = dict(r)
                     entry.pop("curated", None)
@@ -187,7 +183,6 @@ def add_registry(registry_id: str, url: str, label: str = "") -> Dict[str, Any]:
         warnings.append("This registry is plain http. Its listings can be altered in "
                         "transit by anyone on the network path.")
 
-    # A local or LAN registry must be an explicit, recorded decision; public registries never reach a private address.
     local = False
     try:
         from eli.core.netguard import (assert_safe_url, UnsafeURLError,
@@ -195,7 +190,6 @@ def add_registry(registry_id: str, url: str, label: str = "") -> Dict[str, Any]:
         try:
             assert_safe_url(url)
         except UnresolvableHostError as exc:
-            # Unreachable is not local: a typo must not get a LAN registry's permissions.
             warnings.append(f"This registry did not resolve ({exc}). It will be listed "
                             f"but cannot be reached until DNS works.")
         except UnsafeURLError as exc:
@@ -229,8 +223,6 @@ def remove_registry(registry_id: str) -> Dict[str, Any]:
     return {"ok": True, "problems": []}
 
 
-# Browsing
-
 def _fetch_one(registry: Dict[str, Any], timeout: float = 10) -> Dict[str, Any]:
     """Fetch one registry's index. Network access is netguard's decision, not ours."""
     if registry.get("builtin") or not registry.get("url"):
@@ -248,7 +240,6 @@ def _fetch_one(registry: Dict[str, Any], timeout: float = 10) -> Dict[str, Any]:
         return {"ok": False, "plugins": [], "error": f"netguard unavailable: {exc}"}
 
     try:
-        # safe_get_json pins the scheme, refuses non-public addresses, re-checks redirects and caps the body.
         data = safe_get_json(registry["url"],
                              headers={"User-Agent": "ELI-marketplace/1.0"},
                              timeout=timeout,
@@ -379,14 +370,12 @@ def browse(*, refresh: bool = True, timeout: float = 10) -> Dict[str, Any]:
             m["purchase"] = sale
             m["price"] = sale["price"]
             m["currency"] = sale["currency"]
-            # The release signature covers checksum, permissions and dependencies; the file is checked at install.
             release = integrity.verify_release(raw)
             m["trust"] = integrity.trust_state(raw, curated=bool(reg.get("curated")),
                                                release=release)
             m["trust_label"] = integrity.TRUST_LABELS[m["trust"]]
             m["official"] = m["trust"] == integrity.TRUST_OFFICIAL
             m["compatible"] = compatibility(raw)
-            # A registry may list MCP servers too; they install differently, so the kind travels with the listing.
             m["kind"] = integrity.listing_kind(raw)
             if m["kind"] == "mcp":
                 m["mcp"] = raw.get("mcp") or {}
@@ -433,9 +422,7 @@ def licence_key(plugin_id: str) -> Optional[str]:
     return _load_licences().get(str(plugin_id)) or None
 
 
-# Install
-
-MAX_PLUGIN_BYTES = 8 * 1024 * 1024      # a plugin is source, not a payload
+MAX_PLUGIN_BYTES = 8 * 1024 * 1024
 
 
 def _download(url: str, *, licence: Optional[str], timeout: float = 30,
@@ -468,7 +455,6 @@ def preview_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str
     m = check["manifest"]
     registry = str(listing.get("registry") or "")
 
-    # Only a plugin installs here: an MCP server is configured (install_mcp).
     kind = integrity.listing_kind(listing)
     if kind != "plugin":
         where = commerce(listing)["purchase_url"] or str(listing.get("homepage") or "")
@@ -531,7 +517,6 @@ def preview_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str
         return {"ok": False, "stage": "integrity", "integrity": verdict,
                 "problems": verdict["warnings"], "warnings": []}
 
-    # A curated listing must carry a valid release signature from the registry's key.
     curated = is_curated(registry)
     if curated:
         refused = _curation_refusal(m["name"], listing, verdict.get("release") or {})
@@ -542,7 +527,6 @@ def preview_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str
             return {"ok": False, "stage": "curation", "integrity": verdict,
                     "warnings": [], "problems": refused}
 
-    # Verified bytes (and on the curated registry, a signed listing): the release for this id and version from now on.
     integrity.remember_release(registry, listing)
 
     try:
@@ -554,7 +538,6 @@ def preview_install(listing: Dict[str, Any], *, timeout: float = 30) -> Dict[str
     code = verify_against_source(m, source)
     declared = list(m.get("permissions") or [])
 
-    # Malware scan on the operator's own machine, whatever the registry did upstream.
     from eli.plugins import security_scan
     scan = security_scan.scan(raw, m, deep=True)
 
@@ -665,7 +648,6 @@ def install(listing: Dict[str, Any], *,
     m = preview["manifest"]
     pid = m["id"]
 
-    # pip dependencies run publisher code in a child process netguard cannot gate: off unless confirmed separately.
     if preview["pip"] and not allow_pip:
         return {"ok": False, "stage": "dependencies",
                 "problems": [
@@ -697,7 +679,6 @@ def install(listing: Dict[str, Any], *,
         return {"ok": False, "stage": "write",
                 "problems": [f"Could not write the plugin: {exc}"], "warnings": []}
 
-    # Installed disabled; the flag goes straight to state, since get_manager() would import the module.
     try:
         from eli.plugins.manager import _load_state, _save_state
         state = _load_state()
@@ -811,7 +792,6 @@ def install_mcp(listing: Dict[str, Any], *, verify: bool = True,
     if not spec:
         return {"ok": False, "problems": ["This listing has no MCP server definition."]}
 
-    # No file to hash: on the curated registry the release signature alone proves the launch command was reviewed.
     registry = str(listing.get("registry") or "")
     name = str(listing.get("name") or listing.get("id") or "this server")
     unchanged = integrity.check_release_unchanged(registry, listing)

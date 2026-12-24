@@ -39,7 +39,6 @@ def test_nvidia_smi_error_text_is_not_a_gpu(monkeypatch):
     from eli.setup import hardware_policy as hp
 
     monkeypatch.setattr(hp.shutil, "which", lambda name: "/usr/bin/nvidia-smi" if name == "nvidia-smi" else None)
-    # The classic pre-existing failure: nonzero exit, one line of prose.
     monkeypatch.setattr(
         hp.subprocess, "run",
         lambda *a, **k: _fake_smi_result(

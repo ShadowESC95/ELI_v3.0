@@ -75,14 +75,12 @@ def unique():
     return uuid.uuid4().hex[:12]
 
 
-# ── the telemetry must not surface as a memory ─────────────────────────────
 @pytest.mark.parametrize("text", TELEMETRY)
 def test_reflection_telemetry_does_not_surface_in_recall(mem, text):
     mem.store_memory(
         text, tags=["eli_insight", "auto"], kind="insight",
         source="eli_reflection", importance=1.0,
     )
-    # Query with the row's own words — the strongest possible retrieval cue.
     hits = mem.recall_memory(text, limit=25) or []
     surfaced = [h for h in hits if text[:30].lower() in str(h.get("text", "")).lower()]
     assert not surfaced, f"reflection telemetry reached recall: {surfaced[:1]}"
@@ -117,7 +115,6 @@ def test_noise_sources_names_the_reflection_writer():
     assert "eli_reflection" in params
 
 
-# ── duplicate suppression must be an existence check ───────────────────────
 def test_already_stored_detects_an_exact_duplicate(mem, unique):
     from eli.runtime.reflection import _already_stored
 
@@ -166,7 +163,6 @@ def test_repeated_reflection_does_not_multiply_rows(mem, unique):
         con.close()
 
 
-# ── the engine must not write the same insights a second time ──────────────
 def test_the_engine_does_not_double_store_reflection_insights():
     """reflect_on_period already persists them; the engine storing them again
     was the unbounded-growth half of the bug."""
@@ -182,20 +178,11 @@ def test_the_engine_does_not_double_store_reflection_insights():
         "the engine is storing reflection insights again on top of reflect_on_period"
 
 
-# ── "nothing happened" vs "couldn't check" ──────────────────────────────────
-#
-# Every data source reflect_on_period reads is independently try/excepted, so
-# one bad source doesn't kill the whole reflection. That used to mean a
-# section that genuinely found nothing and a section that flat-out FAILED
-# produced the identical confident conclusion: "No evidence-backed activity
-# signals recorded for this period." A periodic self-report that can't tell
-# those apart is exactly the "confidently lying about its own certainty"
-# failure class for a product whose pitch is trustworthy local intelligence.
 class _ReflectionMemBase:
     def store_memory(self, *a, **kwargs):
         return {"ok": True, "id": 1}
 
-    db_path = None  # _already_stored() degrades to "not stored" cleanly on this
+    db_path = None
 
 
 class _AllSectionsFailMem(_ReflectionMemBase):
@@ -235,7 +222,6 @@ def _isolated_evidence_and_user_model(monkeypatch):
     monkeypatch.setattr(ledger, "recent_events", lambda **kw: [])
     monkeypatch.setattr(ledger, "recent_generated_artifacts", lambda **kw: [])
     monkeypatch.setattr(user_model, "read_user_model", lambda: {"is_seeded": False})
-    # The lessons section reads the failure record other tests in the run leave behind.
     import eli.runtime.lessons as lessons
     monkeypatch.setattr(lessons, "review", lambda *a, **kw: None)
     monkeypatch.setattr(lessons, "from_failure_clusters", lambda **kw: [])

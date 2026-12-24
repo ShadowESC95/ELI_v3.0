@@ -44,14 +44,12 @@ def test_gui_badge_and_previous_turn_survive_the_per_message_thread():
         return "reply"
 
     with patch.object(CognitiveEngine, "_process_impl", _turn):
-        worker = threading.Thread(target=lambda: eng.process("hi"))  # generate_worker's shape
+        worker = threading.Thread(target=lambda: eng.process("hi"))
         worker.start()
         worker.join()
 
-    # The badge slot runs on the main thread.
     assert eng._last_request_meta == {"confidence": 0.91, "confidence_label": "high"}
 
-    # The next message runs on another new thread and rotates last -> prev.
     seen = {}
     nxt = threading.Thread(target=lambda: seen.setdefault("v", eng._last_bus_result))
     nxt.start()
@@ -71,14 +69,14 @@ def test_streamed_api_reply_keeps_identity_and_mode_on_every_chunk_and_ends_clea
                 yield (self.user_id, self.session_id, rc.reasoning_mode_var.get())
         return g()
 
-    def chat_stream_gen():  # same shape as api/server.py chat_stream._gen()
+    def chat_stream_gen():
         yield "session-frame"
         try:
             for chunk in eng.process("hi", stream=True, reasoning_mode="constitutional_ai",
                                      user_id="alice", session_id="s-alice"):
                 yield chunk
             yield "done"
-        except Exception as e:  # what the real endpoint turns into an error frame
+        except Exception as e:
             yield f"error: {type(e).__name__}: {e}"
 
     frames = []

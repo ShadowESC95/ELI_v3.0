@@ -15,7 +15,6 @@ from eli.execution.router_enhanced import route
     ("close spotify please", "CLOSE_APP", "name", "spotify"),
     ("open youtube please", "OPEN_URL", "url", "https://youtube.com"),
     ("play trouble by orlo please", "PLAY_MEDIA", "query", "trouble by orlo"),
-    # before the command too: "good. play the first light ..." searched for "good. play the first light"
     ("good. play the first light by quiet machine on spotify", "PLAY_MEDIA", "query",
      "the first light by quiet machine"),
     ("ok, open spotify", "OPEN_APP", "name", "spotify"),
@@ -34,8 +33,6 @@ def test_conversation_keeps_its_words():
     assert r["action"] == "CHAT" and r["args"]["message"] == "I love it thanks"
 
 
-# Nor are the words that only open a request: "okay, well play <song> by <artist>" searched for "well play
-# <song>", and when the right song did play it was refused, the extra words not being in its name.
 @pytest.mark.parametrize("text,query", [
     ("okay, well play sailors lantern by orlo", "sailors lantern by orlo"),
     ("well play sailors lantern by orlo", "sailors lantern by orlo"),

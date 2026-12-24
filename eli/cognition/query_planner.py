@@ -14,7 +14,6 @@ _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 _NUM = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
         "eight": 8, "nine": 9, "ten": 10, "couple": 2, "few": 3, "several": 4}
 _UNIT_DAYS = {"day": 1, "week": 7, "fortnight": 14, "month": 30, "year": 365}
-# "couple" with or without "of"
 _N = r"(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|couple(?: of)?|few|several)"
 _U = r"(day|week|fortnight|month|year)s?"
 
@@ -92,7 +91,6 @@ def _explicit_dates(low: str, n: datetime) -> list:
             pass
     for m in _ISO.finditer(low):
         add(m.start(), m.group(1), int(m.group(2)), int(m.group(3)))
-    # A date that reads both ways: the reading nearest today, never the span between them.
     by_pos: dict = {}
     for pos, y, mo, d in numeric_dates(low):
         try:
@@ -109,7 +107,6 @@ def _explicit_dates(low: str, n: datetime) -> list:
     return sorted(found)
 
 
-# Weekdays a reply places against now. At 23:51 on a Monday, "a fresh Monday looming in six hours".
 _DAY = r"(monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 _SAYS_TODAY = re.compile(
     r"\b(?:it(?:['’]s|\s+is)|today(?:['’]s|\s+is)|tonight(?:['’]s|\s+is))\s+((?:[\w-]+\s+){0,2}?)" + _DAY
@@ -140,7 +137,6 @@ def wrong_day_now(text: str, now: Optional[datetime] = None) -> str:
     today, tomorrow = _WEEKDAYS[n.weekday()], _WEEKDAYS[(n.weekday() + 1) % 7]
     for m in _SAYS_TODAY.finditer(text or ""):
         said = m.group(2).lower()
-        # "it's Monday night" a little after midnight is still that night
         late = bool(m.group(3)) and n.hour < 5 and said == _WEEKDAYS[(n.weekday() - 1) % 7]
         if said != today and not late and not _NOT.search(m.group(1) or ""):
             return f"says it is {said.title()}, and it is {today.title()}"
@@ -159,7 +155,6 @@ def wrong_day_now(text: str, now: Optional[datetime] = None) -> str:
     return ""
 
 
-# A week and the hour a clock change adds: the longest window whose days are each named (a weekday names one date in it)
 _A_WEEK_S = 7 * 86400 + 3600
 
 
@@ -205,7 +200,6 @@ def days_named(text: str, window: Window) -> list:
                     if day.weekday() == i and day <= last:
                         add(day)
                         break
-    # Words that place something earlier on the window's last day or the day before: only words for time gone by ("today" can be now).
     gone_by = r"earlier\s+today|earlier\s+on\b"
     if last.hour >= 12:
         gone_by += r"|this\s+morning"
@@ -250,7 +244,6 @@ def asks_about_the_past(text: str) -> bool:
     return "?" in t or bool(_RECALL_CUE.search(t))
 
 
-# "when was our last conversation": the previous conversation (Memory.previous_conversation_window).
 _LAST_CONVERSATION = re.compile(
     r"\b(?:last|previous|prior|most\s+recent)\s+(?:conversation|chat|talk|session)\b"
     r"|\blast\s+time\s+(?:we|i|you)\s+(?:spoke|talked|chatted)\b"
@@ -269,7 +262,6 @@ def plan_window(text: str, now: Optional[float] = None) -> Optional[Window]:
     return parse_window(text, now) if asks_about_the_past(text) else None
 
 
-# "if today is saturday the 3rd" states the date; it is not the period asked about.
 _TODAY_IS = re.compile(r"\b(?:if\s+|as\s+|since\s+)?(?:today|it)(?:'s|\s+is)\s+"
                        r"[^,.;!?()]*?(?=\s+(?:and|but|so)\b|[,.;!?()]|$)")
 
@@ -306,7 +298,6 @@ from eli.cognition.supplied_in_message import is_date_arithmetic  # noqa: E402
 
 def parse_window(text: str, now: Optional[float] = None) -> Optional[Window]:
     """(start, end) epoch seconds for the period a question refers to, or None if it names none."""
-    # A computation about an ISO date, not an audit of that day's history.
     if is_date_arithmetic(text):
         return None
     low = _TODAY_IS.sub(" ", str(text or "").lower())
@@ -316,7 +307,6 @@ def parse_window(text: str, now: Optional[float] = None) -> Optional[Window]:
 
     days = _explicit_dates(low, n)
     if not (len(days) >= 2 and re.search(r"\b(?:between|from)\b", low)):
-        # Several disagreeing day references get a window covering all of them.
         cues = _day_cues(low, n, sod)
         if len(cues) > 1:
             return min(c[0] for c in cues), max(c[1] for c in cues)

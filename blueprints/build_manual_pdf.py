@@ -16,7 +16,6 @@ ASSETS = HERE / "manual_assets"
 BUILD_MD = HERE / "_manual_pdf_build.md"
 OUT_PDF = HERE / "ELI_USER_MANUAL.pdf"
 
-# Emoji -> text (meaningful tags) or "" (decorative). The .md keeps the originals.
 EMOJI_MAP = {
     "🟢": "[Anyone] ", "🟡": "[A bit technical] ", "🔴": "[Advanced] ",
     "➡️": "->", "✓": "-", "✗": "x",
@@ -60,8 +59,8 @@ def render_mermaid(code: str, idx: int) -> Path | None:
         except Exception as e:
             last = str(e)
         if cached.exists():
-            break        # a good PNG is already on disk; don't burn the backoff
-        time.sleep(1.5 * (attempt + 1))  # back off, then retry the same source
+            break
+        time.sleep(1.5 * (attempt + 1))
 
     if cached.exists():
         print(f"  cached block {idx}: kroki unavailable ({last}) — reusing {cached.name}")
@@ -71,17 +70,10 @@ def render_mermaid(code: str, idx: int) -> Path | None:
 
 
 def _weight_tables(text: str) -> str:
-    # Size a table's columns to its ACTUAL content, not a fixed template, so the
-    # widest column (whichever it is) gets the room and numeric columns stay tight.
-    # Only tables with a genuinely wide column (content over WRAP chars) are given
-    # explicit p{} widths; narrower tables render fine at natural width and are left
-    # alone. Columns are weighted by their longest UNBREAKABLE token (a text column
-    # wraps at spaces; a monospace name/path can't) so a monospace column never
-    # overruns the next one. Shared verbatim with build_blueprint_pdf.py.
     CAP, FLOOR, WRAP = 42, 4, 40
 
     def _plain(cell):
-        t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell)  # links -> text
+        t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell)
         return t.replace("`", "").replace("**", "").replace("*", "")
 
     def _cells(line, n):
@@ -114,7 +106,7 @@ def _weight_tables(text: str) -> str:
                         raw_max = max(raw_max, len(p))
                         longest = max((len(tok) for tok in p.split()), default=0)
                         widths[c] = max(widths[c], min(longest, CAP))
-                if raw_max <= WRAP:            # fits at natural width — leave it
+                if raw_max <= WRAP:
                     out.append(lines[i]); i += 1
                     continue
                 aligns = ["c" if s.startswith(":") and s.endswith(":") else
@@ -134,10 +126,6 @@ def _weight_tables(text: str) -> str:
 def main() -> int:
     text = SRC.read_text(encoding="utf-8")
 
-    # PDF-only de-duplication: pandoc's --title and --toc already render the title and a
-    # contents list, so strip the markdown's own H1 title block and the hand-written
-    # "## Table of contents" section (which exists for GitHub anchors). The source .md
-    # keeps both. Without this the PDF showed the title and a contents list twice.
     text = re.sub(r"^# ELI .*User Manual\s*\n", "", text, count=1, flags=re.M)
     text = re.sub(r"^### Plain-English Edition.*\n", "", text, count=1, flags=re.M)
     text = re.sub(r"^\*A friendly, no-jargon guide.*\n", "", text, count=1, flags=re.M)
@@ -146,7 +134,6 @@ def main() -> int:
     blocks = list(re.finditer(r"```mermaid\n(.*?)\n```", text, re.DOTALL))
     print(f"Found {len(blocks)} mermaid blocks; rendering via kroki...")
 
-    # Replace from the end so offsets stay valid.
     out = text
     for i, m in enumerate(reversed(blocks), start=1):
         idx = len(blocks) - i + 1
@@ -154,19 +141,14 @@ def main() -> int:
         if png:
             repl = f"\n![]({png.as_posix()})\\\n"
         else:
-            # Fallback: keep the diagram source as a readable code block.
             repl = "```\n" + m.group(1) + "\n```"
         out = out[:m.start()] + repl + out[m.end():]
 
-    # Emoji handling (PDF only).
     for e, t in EMOJI_MAP.items():
         out = out.replace(e, t)
     for ch in DECORATIVE:
         out = out.replace(ch + " ", "").replace(ch, "")
 
-    # Content-measured table widths (shared with the other blueprint builders). The
-    # manual's tables are all 2–3 columns and already fit at natural width, so this
-    # is a no-op here — it's in place for consistency and any future wide table.
     out = _weight_tables(out)
 
     BUILD_MD.write_text(out, encoding="utf-8")

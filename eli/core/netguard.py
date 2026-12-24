@@ -36,10 +36,9 @@ class OfflineError(RuntimeError):
     """Raised when a network operation is attempted while ELI is offline."""
 
 
-# Scoped in-process override: a deliberate user-initiated task (a first-boot model download) opens a narrow window that closes itself; the persisted policy is untouched.
 _allow_lock = threading.Lock()
-_allow_depth = 0          # reentrant: nested allow_network() blocks
-_allow_reason = ""        # last reason, for diagnostics
+_allow_depth = 0
+_allow_reason = ""
 
 
 def network_override_active() -> bool:
@@ -65,10 +64,8 @@ def allow_network(reason: str = "user-initiated network task"):
 
 
 def _net_allowed() -> bool:
-    # A scoped allow_network() window wins — it is an explicit user action.
     if _allow_depth > 0:
         return True
-    # ELI Full Control lifts the offline-by-default barrier (user opt-in).
     try:
         from eli.core.full_control import is_full_control
         if is_full_control():
@@ -79,7 +76,6 @@ def _net_allowed() -> bool:
         from eli.core.config import network_allowed
         return bool(network_allowed())
     except Exception:
-        # Fail closed: if we can't read the policy, assume offline.
         return False
 
 
@@ -108,7 +104,6 @@ def offline_response(action: str, what: str = "do that") -> Dict[str, Any]:
     }
 
 
-# Telemetry/analytics/crash-report hosts, refused by name whatever the network setting (their switches are also off in eli/__init__.py).
 REPORTING_HOSTS = (
     "events.data.microsoft.com", "vortex.data.microsoft.com", "pipe.aria.microsoft.com",
     "api.gradio.app", "posthog.com", "sentry.io", "api.segment.io", "segment.com", "mixpanel.com",
@@ -124,12 +119,9 @@ def is_reporting_host(host: Optional[str]) -> bool:
     return bool(h) and any(h == d or h.endswith("." + d) for d in REPORTING_HOSTS)
 
 
-# Loopback / local addresses are always permitted even when offline — these are
-# local IPC, not internet access (e.g. a local inference server).
 _LOCAL_HOST_PREFIXES = ("127.", "0.0.0.0", "::1", "localhost", "::ffff:127.")
 
 
-# Explicitly registered LAN services (a user-configured MQTT broker): only those exact hosts are allowed while offline.
 _local_services_lock = threading.Lock()
 _LOCAL_SERVICES: set = set()
 
@@ -171,11 +163,10 @@ def _is_local_host(host: Optional[str]) -> bool:
         return h in _LOCAL_SERVICES
 
 
-# Egress monitoring: with network on, every allowed non-loopback connection goes to an in-memory ring and, throttled, the audit ledger; never delays a connection.
 _EGRESS_RING_MAX = 500
 _egress_ring: "deque" = deque(maxlen=_EGRESS_RING_MAX)
 _egress_ring_lock = threading.Lock()
-_egress_total = 0                       # monotonic count of recorded egress events
+_egress_total = 0
 _egress_q: "Optional[queue.Queue]" = None
 _egress_writer_started = False
 _egress_writer_lock = threading.Lock()
@@ -211,13 +202,11 @@ def _egress_writer_loop() -> None:
             key = f"{host}:{port}"
             bucket = int(ts // win) if win > 0 else int(ts)
             if win > 0 and last_logged.get(key) == bucket:
-                continue                # already logged this host this window
+                continue
             last_logged[key] = bucket
-            if len(last_logged) > 4096:  # cap the throttle map
+            if len(last_logged) > 4096:
                 last_logged.clear()
             from eli.runtime.evidence_ledger import record_event
-            # The window bucket is in `content` (part of the dedup signature) so each
-            # window produces a distinct durable row rather than collapsing to one ever.
             record_event(
                 "net_egress",
                 source="netguard",
@@ -262,7 +251,7 @@ def _record_egress(host: Optional[str], port: Any = None) -> None:
                 try:
                     _egress_q.put_nowait((nh, port, ts))
                 except Exception:
-                    pass            # queue full → ring still has it; drop the ledger write
+                    pass
     except Exception:
         pass
 
@@ -297,10 +286,8 @@ def guarded_urlopen(url, *args, timeout: float = 20, **kwargs):
     return urllib.request.urlopen(url, *args, timeout=timeout, **kwargs)
 
 
-# Hardened fetch for third-party content: pins the scheme, rejects non-public addresses (SSRF), re-checks every redirect hop and caps the response.
-
 _SAFE_SCHEMES = ("http", "https")
-MAX_FETCH_BYTES = 32 * 1024 * 1024      # 32 MiB — far above any plugin, far below OOM
+MAX_FETCH_BYTES = 32 * 1024 * 1024
 
 
 class UnsafeURLError(RuntimeError):
@@ -326,7 +313,6 @@ def _is_public_address(ip: str) -> bool:
         addr = ipaddress.ip_address(ip)
     except ValueError:
         return False
-    # link_local covers 169.254.0.0/16, which is where cloud metadata services live.
     return not (addr.is_private or addr.is_loopback or addr.is_link_local
                 or addr.is_multicast or addr.is_reserved or addr.is_unspecified)
 
@@ -390,7 +376,6 @@ def safe_fetch(url, *, headers: Optional[Dict[str, str]] = None, timeout: float 
     elif headers:
         for k, v in headers.items():
             request.add_header(k, v)
-    # Ask for an undecoded body so a compressed response cannot expand past the cap.
     request.add_header("Accept-Encoding", "identity")
 
     import ssl
@@ -411,7 +396,6 @@ def safe_fetch(url, *, headers: Optional[Dict[str, str]] = None, timeout: float 
         if declared and declared.isdigit() and int(declared) > max_bytes:
             raise ValueError(
                 f"response is {int(declared)} bytes, over the {max_bytes} byte limit")
-        # Read with a cap, so an oversized body is never allocated.
         body = response.read(max_bytes + 1)
         if len(body) > max_bytes:
             raise ValueError(f"response exceeded the {max_bytes} byte limit")
@@ -434,8 +418,6 @@ def http_get_json(url: str, headers: Optional[Dict[str, str]] = None, timeout: f
         return json.loads(r.read().decode("utf-8"))
 
 
-# ── Process-wide failsafe ──
-
 _GUARD_INSTALLED = False
 _REAL_CONNECT = None
 _REAL_CONNECT_EX = None
@@ -456,7 +438,6 @@ def install_socket_guard() -> bool:
     if _GUARD_INSTALLED:
         return False
 
-    # A packaged build can import this module under two names: never wrap an already-guarded socket.
     if getattr(socket.socket.connect, "_eli_netguard", False):
         _GUARD_INSTALLED = True
         return False
@@ -467,7 +448,6 @@ def install_socket_guard() -> bool:
     _REAL_GETADDRINFO = socket.getaddrinfo
 
     def _guarded_getaddrinfo(host, *args, **kwargs):
-        # Telemetry/analytics hosts never resolve, online or not (see REPORTING_HOSTS)
         if isinstance(host, (str, bytes)) and is_reporting_host(host.decode() if isinstance(host, bytes) else host):
             raise socket.gaierror(socket.EAI_NONAME, f"blocked: {host} only collects telemetry")
         return _REAL_GETADDRINFO(host, *args, **kwargs)
@@ -482,19 +462,16 @@ def install_socket_guard() -> bool:
         return isinstance(address, tuple) and not _is_local_host(_addr_host(address))
 
     def _guarded_connect(self, address):
-        # AF_UNIX (str address) and loopback are always local → allow.
         if _is_remote(address):
             if should_block_network():
                 raise OfflineError(
                     f"network disabled (offline mode): blocked connection to {address}"
                 )
-            # Allowed non-loopback egress is recorded here, the one chokepoint every connection passes.
             _host, _port = _addr_host_port(address)
             _record_egress(_host, _port)
         return _REAL_CONNECT(self, address)
 
     def _guarded_connect_ex(self, address):
-        # The non-raising sibling: when blocked it returns ENETUNREACH instead of raising.
         if _is_remote(address):
             if should_block_network():
                 return errno.ENETUNREACH
@@ -512,7 +489,6 @@ def install_socket_guard() -> bool:
             _record_egress(_host, _port)
         return _REAL_CREATE_CONNECTION(address, *args, **kwargs)
 
-    # Tag the wrapper so a second copy of netguard sees the socket is guarded already.
     _guarded_connect._eli_netguard = True
     _guarded_connect_ex._eli_netguard = True
     _guarded_create_connection._eli_netguard = True
@@ -535,7 +511,7 @@ def _install_proactor_guard() -> None:
     try:
         from asyncio.windows_events import IocpProactor  # type: ignore
     except Exception:
-        return  # not Windows (or no proactor) → nothing to guard
+        return
     if _REAL_PROACTOR_CONNECT is not None:
         return
     try:
@@ -554,4 +530,4 @@ def _install_proactor_guard() -> None:
 
         IocpProactor.connect = _guarded_proactor_connect
     except Exception:
-        _REAL_PROACTOR_CONNECT = None  # leave it unpatched rather than half-patched
+        _REAL_PROACTOR_CONNECT = None

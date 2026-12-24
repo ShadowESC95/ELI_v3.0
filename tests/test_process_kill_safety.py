@@ -28,7 +28,6 @@ import pytest
 from eli.system import process_guard as pg
 
 
-# ── the exact pattern that ended the session ────────────────────────────────
 @pytest.mark.parametrize("pattern", [
     "file", "files", "folder", "home", "app", "window", "session",
     "python", "python3", "bash", "system", "systemd", "daemon", "eli",
@@ -46,7 +45,6 @@ def test_empty_and_tiny_targets_are_refused():
         assert plan.allowed is False, f"{pattern!r} was allowed"
 
 
-# ── the processes that must never be signalled ─────────────────────────────
 @pytest.mark.parametrize("name", [
     "dbus-daemon", "dbus-broker", "systemd", "systemd-logind", "init",
     "gnome-shell", "gnome-session-binary", "gdm3", "Xorg", "Xwayland",
@@ -70,7 +68,6 @@ def test_ordinary_applications_are_not_blanket_protected():
         assert pg.is_protected_process(name) is False, f"{name} wrongly protected"
 
 
-# ── a refused plan must send no signal at all ──────────────────────────────
 def test_refused_kill_signals_nothing():
     res = pg.safe_pkill("file", full_cmdline=True)
     assert res["ok"] is False
@@ -90,7 +87,7 @@ def test_an_app_is_asked_to_quit_from_its_top_process_first(monkeypatch):
     monkeypatch.setattr(pg, "_parent_pid", lambda pid: {100: 1, 101: 100, 102: 100}[pid])
     signalled = []
     monkeypatch.setattr(pg.os, "kill", lambda pid, sig: signalled.append(pid))
-    monkeypatch.setattr(pg, "pid_alive", lambda pid: pid == 102 and signalled == [100])  # 101 closed with its parent
+    monkeypatch.setattr(pg, "pid_alive", lambda pid: pid == 102 and signalled == [100])
     res = pg.safe_pkill("spotify", full_cmdline=True, timeout=0.3)
     assert signalled[0] == 100 and signalled.count(101) == 0
     assert res["ok"] and res["pids"] == [100, 101, 102]
@@ -104,11 +101,11 @@ def test_an_app_is_closed_only_once_its_processes_are_gone(monkeypatch):
     monkeypatch.setattr(pg, "check_kill_pattern", lambda *a, **k: plan)
     monkeypatch.setattr(pg, "_parent_pid", lambda pid: 1)
     monkeypatch.setattr(pg.os, "kill", lambda pid, sig: None)
-    monkeypatch.setattr(pg, "pid_alive", lambda pid: True)          # it does not go
+    monkeypatch.setattr(pg, "pid_alive", lambda pid: True)
     res = pg.safe_pkill("player", timeout=0.3)
     from eli.runtime import failure_taxonomy as ft
     assert res["ok"] is False and res["still_running"] == [200] and res["cause"] == ft.TIMEOUT
-    monkeypatch.setattr(pg, "pid_alive", lambda pid: False)         # it goes
+    monkeypatch.setattr(pg, "pid_alive", lambda pid: False)
     assert pg.safe_pkill("player", timeout=0.3)["ok"] is True
 
 
@@ -138,9 +135,7 @@ def test_fanout_cap_is_enforced_in_policy():
     assert pg.MAX_KILL_FANOUT <= 20, "a single app is never dozens of processes"
 
 
-# ── structural lock: the raw kill loop must not come back ──────────────────
 def _close_app_branch() -> str:
-    # v3 decomposes the executor: CLOSE_APP is a handler in an effector module.
     src = Path("eli/execution/effectors/window_control.py").read_text(encoding="utf-8")
     start = src.index("def _h_close_app")
     end = src.index("def _h_tile_windows", start)
@@ -162,9 +157,7 @@ def test_close_app_without_a_target_asks_rather_than_guessing():
     assert "specify" in str(res.get("content", "")).lower()
 
 
-# ── the guard must protect every platform, not just the one it was written on ──
 @pytest.mark.parametrize("name", [
-    # macOS: killing any of these ends the session or the window server
     "WindowServer", "loginwindow", "SystemUIServer", "Dock", "Finder",
     "coreaudiod", "securityd", "opendirectoryd", "launchd", "configd",
     "kernel_task", "diskarbitrationd",
@@ -195,7 +188,6 @@ def test_windows_has_a_verified_kill_path():
     assert hasattr(pg, "_check_kill_pattern_windows")
     assert hasattr(pg, "_windows_processes")
     src = Path("eli/system/process_guard.py").read_text(encoding="utf-8")
-    # The same rules must apply, not a weaker set.
     win = src[src.index("def _check_kill_pattern_windows"):src.index("def check_kill_pattern")]
     for rule in ("is_protected_process", "_own_pids", "MAX_KILL_FANOUT"):
         assert rule in win, f"Windows path skips {rule}"
@@ -219,7 +211,7 @@ def test_a_close_is_done_only_when_the_process_is_gone(monkeypatch):
                                  "signal.SIG_IGN); print('ignoring', flush=True); time.sleep(120)"],
                                 stdout=subprocess.PIPE, text=True)
     try:
-        assert stubborn.stdout.readline().strip() == "ignoring"     # its handler is in place
+        assert stubborn.stdout.readline().strip() == "ignoring"
         monkeypatch.setattr(pg, "check_kill_pattern", lambda pattern, full_cmdline=False: pg.KillPlan(
             allowed=True, reason="test", pattern=pattern, full_cmdline=full_cmdline, pids=[stubborn.pid]))
         res = pg.safe_pkill("stubborn-test-app", timeout=1.0)
@@ -236,7 +228,7 @@ def test_the_close_effector_signals_an_app_only_when_told_to_force_it(monkeypatc
     its "save your changes?". Without force it says the app needs force, and signals nothing."""
     from eli.execution.effectors import window_control as wc
     signalled = []
-    monkeypatch.setattr(wc.shutil, "which", lambda c, *a, **k: None)          # no window tool here
+    monkeypatch.setattr(wc.shutil, "which", lambda c, *a, **k: None)
     monkeypatch.setattr(pg, "check_kill_pattern", lambda pattern, full_cmdline=False: pg.KillPlan(
         allowed=True, reason="1 matching process(es), none protected", pattern=pattern,
         full_cmdline=full_cmdline, pids=[4242]))

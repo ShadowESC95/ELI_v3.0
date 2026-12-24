@@ -33,7 +33,6 @@ def _resolve_existing_user_or_artifact_path(*a, **k):
     return _f(*a, **k)
 
 
-# Every language a script can be written in: its portable_intent_contract name, its name in a prompt, its file ending.
 _LANGUAGES = {
     "python": ("Python", ".py"), "bash": ("Bash", ".sh"), "zsh": ("Zsh", ".zsh"),
     "javascript": ("JavaScript", ".js"), "typescript": ("TypeScript", ".ts"),
@@ -93,7 +92,6 @@ def _h_code_solve(a, args):
     if not desc:
         msg = "Missing description for CODE_SOLVE"
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
-    # Code mode: run a short program in-process against eli.api (opt-in; refused unless Full Control is on).
     if args.get("code_mode") or args.get("execute_via_eli"):
         try:
             from eli.coding.code_mode import run_code_mode
@@ -128,7 +126,6 @@ def _h_code_solve(a, args):
     try:
         from eli.coding import solve as _code_solve
         _lang = (args.get("language") or "python").strip().lower()
-        # Quick vs Thorough (from the Coding tab). Quick = single-shot, lean.
         _mode = str(args.get("mode") or "").strip().lower()
         _solve_kw = {}
         def _argint(k):
@@ -150,7 +147,6 @@ def _h_code_solve(a, args):
         if not code.strip():
             msg = res.get("message") or "coding agent produced no solution"
             return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
-        # Final syntax gate: never present un-parseable Python as runnable.
         _runnable = True
         _syntax_note = ""
         if _lang == "python":
@@ -161,7 +157,6 @@ def _h_code_solve(a, args):
                 _runnable = False
                 _syntax_note = f"SyntaxError: {_se_cs.msg} (line {_se_cs.lineno})"
         _ext = _LANGUAGES.get(_lang, ("", ".txt"))[1]
-        # Park un-runnable output as a .draft so nobody runs a broken file.
         if not _runnable:
             _ext = _ext + ".draft"
         safe = _re_cs.sub(r"[^a-z0-9]+", "_", desc.lower())[:40].strip("_") or "solution"
@@ -193,7 +188,6 @@ def _verify_python_module_apis(_code: str) -> str | None:
     Catches hallucinated APIs like nx.is_clique, nx.graph_clique_number, np.bool, etc.
     Only checks fast-to-import libs to keep latency low."""
     import importlib as _il
-    # alias -> module name (only checked if alias is used as module.attr)
     _ALIAS_DEFAULT = {
         "nx": "networkx", "np": "numpy", "pd": "pandas",
         "sp": "scipy", "sk": "sklearn", "sym": "sympy",
@@ -233,13 +227,10 @@ def _h_generate_script(a, args):
     if not desc:
         msg = "Missing description for GENERATE_SCRIPT"
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
-    # The language the request names (or the router's), read before evidence is added, whose words could pick another.
     _named_lang = str(args.get("language") or "").strip().lower()
     _lang_key, _detected_lang, _detected_ext = (
         (_named_lang,) + _LANGUAGES[_named_lang] if _named_lang in _LANGUAGES else script_language(desc))
-    # What the request is about is read from it alone too, not from the evidence added to it.
     _desc_low = desc.lower()
-    # Evidence from the central evidence-routing hook, fed to the coding agent so it plans from real specifics.
     _scr_evidence = str(args.get("_evidence") or "")
     if _scr_evidence:
         desc = (desc + "\n\n[Grounding evidence gathered by ELI's agents — build on "
@@ -249,15 +240,12 @@ def _h_generate_script(a, args):
     if _bg is not None:
         return _bg
 
-    # The verified coding agent first; the inline generator below if disabled or it yields nothing.
     if os.environ.get("ELI_GENERATE_SCRIPT_AGENT", "1").strip().lower() not in ("0", "false", "no", "off"):
         try:
             from eli.coding import solve as _agent_solve
-            # One coherent script: no subtask DAG, and a lean beam/iteration budget.
             _ag = _agent_solve(desc, language=_lang_key,
                                use_dag=False, beam=2, max_iterations=2)
             _ag_code = (_ag or {}).get("code") or ""
-            # A Python script that does not parse drops to the inline generator (which validates and repairs).
             if _ag_code.strip() and _lang_key == "python":
                 try:
                     import ast as _ast_gs
@@ -265,7 +253,6 @@ def _h_generate_script(a, args):
                 except SyntaxError as _se_gs:
                     log.debug(f"[GENERATE_SCRIPT] agent output failed to parse ({_se_gs}); inline fallback")
                     _ag_code = ""
-                # Runtime gate: run once; a crash falls through to the inline generator's sandbox repair loop.
                 if _ag_code.strip():
                     try:
                         from eli.coding.sandbox import run_code as _rc_gs
@@ -296,7 +283,6 @@ def _h_generate_script(a, args):
         except Exception as _ag_e:
             log.debug(f"[GENERATE_SCRIPT] coding-agent path failed, inline fallback: {_ag_e}")
 
-    # Topic intent — drives prompt depth, quality bar, and rejection rules
     _analytical = bool(re.search(
         r"\b(?:evaluat|calculat|comput|analy[sz]|estimat|predict|simulat|model|"
         r"likelihood|probabilit|statistic|distribution|correlation|regress|"
@@ -407,23 +393,19 @@ def _h_generate_script(a, args):
         )
         if not _real_compute_re.search(_code):
             return "output contained only text analysis, no real computation"
-        # Function count check
         _func_count = len(re.findall(r"^\s*def\s+\w+", _code, re.MULTILINE))
         if _analytical and _func_count < 2:
             return "analytical task needs decomposition into multiple functions"
-        # All-required-args check
         if "argparse" in _code:
             _required_args = re.findall(r"add_argument\s*\([^)]*required\s*=\s*True", _code)
             _has_defaults = re.search(r"add_argument\s*\([^)]*default\s*=", _code)
             if _required_args and not _has_defaults:
                 return "argparse uses required=True without defaults — script can't run without args"
-        # Plot requirement
         if _wants_plot and _detected_lang == "Python":
             if not re.search(r"\b(?:plt\.|matplotlib|pyplot|seaborn|sns\.)\b", _code):
                 return "request implies visualisation but no matplotlib/plotting was used"
             if not re.search(r"\bplt\.savefig\b", _code):
                 return "matplotlib used but plt.savefig was not called"
-        # Python AST syntax check + known-bad API blacklist
         if _detected_lang == "Python":
             import ast as _ast_q
             try:
@@ -452,12 +434,11 @@ def _h_generate_script(a, args):
             from eli.coding.sandbox import run_code as _run_code
             _r = _run_code(_code, "python", timeout=_timeout)
         except Exception:
-            return True, ""           # sandbox infra failure — never block generation
+            return True, ""
         if _r.clean:
             return True, ""
         return False, (_r.traceback_tail or _r.note or "runtime crash")
 
-    # Try GGUF first (local, fast, no Ollama dependency)
     try:
         from eli.cognition import gguf_inference as _gguf
         _model = _gguf.load_model()
@@ -466,7 +447,6 @@ def _h_generate_script(a, args):
             _attempt_tokens = 8000 if (_analytical or _wants_plot) else 4500
             code = ""
             _reject_reason = None
-            # 3 attempts: room for a static-quality fix and a runtime-crash repair (the traceback is fed back).
             for _attempt in range(3):
                 _attempt_prompt = prompt
                 if _attempt > 0 and _reject_reason:
@@ -475,7 +455,6 @@ def _h_generate_script(a, args):
                         + f"\n\nPREVIOUS ATTEMPT WAS REJECTED: {_reject_reason}. "
                         "Fix this specifically. Produce a substantially more complete implementation."
                     )
-                # code and nothing else: asked for without reasoning first (agent._broker_generate)
                 with _gguf.force_no_think():
                     raw_out = _gguf.chat_completion(
                         _attempt_prompt,
@@ -530,10 +509,8 @@ def _h_generate_script(a, args):
                     "open_in_ide": True}
     except Exception as _e:
         log.debug(f"[GENERATE_SCRIPT] GGUF failed: {_e}, falling back to Ollama")
-    # Ollama fallback
     result = chat(prompt, skip_router=True)
     if not result.get("ok", True):
-        # Its content then is why it failed ("The model is not loaded yet..."), not a script.
         msg = f"No script was written: {result.get('error') or result.get('content') or 'the model did not answer'}"
         return {"ok": False, "action": a, "error": str(result.get("error") or "model_failed"),
                 "content": msg, "response": msg}
@@ -552,7 +529,6 @@ def _h_generate_script(a, args):
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
     safe = _re.sub(r"[^a-z0-9]+", "_", desc.lower())[:40].strip("_")
     fname = f"{safe}{_detected_ext}" if safe else f"generated{_detected_ext}"
-    # Save script to disk
     scripts_dir = _eli_generated_scripts_dir()
     scripts_dir.mkdir(parents=True, exist_ok=True)
     full_path = scripts_dir / fname
@@ -584,16 +560,13 @@ def _h_generate_script(a, args):
 def _h_generate_project(a, args):
     desc = (args.get("description") or args.get("text") or args.get("prompt") or "").strip()
     if not desc:
-        # Incomplete input, not a fault: ask for the detail (fault=False).
         msg = "What would you like the project to do? Give me a sentence or two and I'll scaffold it."
         return {"ok": True, "action": a, "fault": False, "needs_input": True,
                 "content": msg, "response": msg}
-    # Ground in evidence gathered by the central evidence-routing hook.
     _proj_ev = str(args.get("_evidence") or "")
     _proj_ev_block = ("\n\nGrounding evidence gathered by ELI's agents — build on "
                       "these real specifics; do not invent APIs, files, or behaviour:\n"
                       + _proj_ev) if _proj_ev else ""
-    # Through the coding planner DAG (decompose, solve in order, verify the composed module); else a single pass.
     import os as _os_gp
     if str(_os_gp.environ.get("ELI_PROJECT_DAG", "1")).lower() not in ("0", "false", "no", "off"):
         try:
@@ -651,11 +624,9 @@ def _h_generate_tests(a, args):
 
 def _h_examine_code(a, args):
     request = (args or {}).get('request') or (args or {}).get('query') or ''
-    # When this examination was asked for: an offer made since then is newer than its result and stands.
     asked_at = float((args or {}).get('_asked_at') or time.time())
     try:
         from eli.runtime import code_examiner as _ce
-        # Fix provenance ("how did you fix that file?") is answered from the verified patch log.
         if _ce.is_fix_recall_request(request):
             report = _ce.format_fix_provenance(request)
             return {'ok': True, 'action': a, 'content': report, 'response': report,
@@ -663,17 +634,14 @@ def _h_examine_code(a, args):
         _bg = _maybe_background_code_work(a, args)
         if _bg is not None:
             return _bg
-        # "list the errors you found" replays the last saved audit instead of re-scanning.
         if _ce.is_recall_request(request):
             _saved = _ce.get_last_audit()
             if _saved:
                 report = _ce.format_saved_audit(_saved)
                 return {'ok': True, 'action': a, 'content': report, 'response': report,
                         'evidence_source': 'code_examiner_last_audit'}
-            # No saved audit → fall through and run a fresh scan.
         paths = _ce.resolve_targets(request)
         if not paths:
-            # No file named, nor ELI's code, nor one just referred to: ask.
             msg = ("Which file or module should I examine? (e.g. 'eli/memory/memory.py', a module, "
                    "or 'your code' for ELI's own recent files)")
             return {'ok': True, 'action': a, 'content': msg, 'response': msg, 'asked': True,
@@ -681,9 +649,7 @@ def _h_examine_code(a, args):
                     'awaiting': {'command': 'examine {answer}', 'action': a, 'needs': 'file'}}
         findings = _ce.examine(paths)
         _ce.save_last_audit(paths, findings)
-        # Report-only for broad audits; a fix is offered only for named files with real breakage.
         _named = _ce._extract_named_paths(request)
-        # Anchor the named file as the current one, for a later "prove you read it".
         if _named:
             try:
                 _ce.set_last_file(str(_named[0]))
@@ -712,7 +678,6 @@ def _h_fix_file(a, args):
     path = str(args.get("path") or "").strip()
     path = _re_ff.sub(r'^file\s+', '', path, flags=_re_ff.IGNORECASE).strip()
     if not path:
-        # Bare "please fix the file": recover the file named a turn earlier.
         try:
             from eli.runtime import code_examiner as _ce_lf
             path = str(_ce_lf.get_last_file() or "").strip()
@@ -732,7 +697,6 @@ def _h_fix_file(a, args):
     if not pp.exists():
         msg = f"Path not found: {pp}"
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
-    # Protected-path guard (the list self_improvement refuses), checked before any model work.
     try:
         from eli.runtime.self_improvement import is_protected_patch_path
         if is_protected_patch_path(pp):
@@ -745,7 +709,6 @@ def _h_fix_file(a, args):
     extra_error = str(args.get("error") or args.get("stderr") or "").strip()
     lang = _EXTENSION_LANGUAGE.get(pp.suffix.lower(), "the same language")
     err_block = f"\n\nReported error / stderr:\n{extra_error}" if extra_error else ""
-    # IMPROVE mode (file.improve_python) vs FIX mode: the same verified CodeAgent, different intent.
     _improve = str(args.get("mode") or "").strip().lower() == "improve"
     _verb = "Improve" if _improve else "Fix"
     base_fix_prompt = (
@@ -772,7 +735,6 @@ def _h_fix_file(a, args):
         f"Output the fixed {lang} file content now (raw code only):"
     )
 
-    # The model rewrites the whole file: if it does not fit the window, nothing is changed.
     _room = whole_file_room(original, len(base_fix_prompt) - len(original))
     if not _room["fits"]:
         msg = (f"I left {pp} unchanged: it is about {_room['file_tokens']:,} tokens, a whole-file fix reads it "
@@ -785,7 +747,6 @@ def _h_fix_file(a, args):
 
     fixed_code = ""
     ff_reject_reason = None
-    # Python fixes go through the verified CodeAgent first; the plain loop for other languages or if it yields nothing.
     if pp.suffix.lower() == ".py":
         try:
             from eli.coding import solve as _code_solve
@@ -807,14 +768,13 @@ def _h_fix_file(a, args):
                 (f" Reported error: {extra_error}." if extra_error else "")
                 + f"\n\n--- FILE: {pp.name} ---\n{original}"
             )
-            # Full verified pass; use_dag=False, since the DAG path duplicated a single file per component.
             _cr = _code_solve(_fix_task, language="python", use_tests=False,
                               beam=2, max_iterations=3, use_dag=False)
             _cand = str((_cr or {}).get("code") or "").strip()
             if _cand and len(_cand) >= 20 and _cand != original.strip():
                 import ast as _ast_v
                 try:
-                    _ast_v.parse(_cand)          # belt-and-suspenders (agent already gated)
+                    _ast_v.parse(_cand)
                     fixed_code = _cand
                     log.debug(f"[FIX_FILE] CodeAgent produced verified fix "
                               f"(score {(_cr or {}).get('score')})")
@@ -836,7 +796,6 @@ def _h_fix_file(a, args):
         try:
             from eli.cognition import gguf_inference as _gguf_ff
             if _gguf_ff.load_model() is not None:
-                # the corrected file and nothing else: asked for without reasoning first
                 with _gguf_ff.force_no_think():
                     raw = _gguf_ff.chat_completion(
                         _ff_prompt,
@@ -858,7 +817,6 @@ def _h_fix_file(a, args):
         if not _candidate:
             chat_result = chat(_ff_prompt, skip_router=True)
             if not chat_result.get("ok", True):
-                # A failure message is not code: never save it over the file.
                 ff_reject_reason = str(chat_result.get("error") or chat_result.get("content") or "the model did not answer")
                 continue
             raw = (chat_result.get("content") or "").strip()
@@ -888,7 +846,6 @@ def _h_fix_file(a, args):
     if not fixed_code:
         msg = f"Fix failed after retries: {ff_reject_reason or 'unknown reason'}"
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
-    # ELI's own modules change only through self_improvement.apply_code_patch (backup, tests, roll back).
     from eli.runtime.self_improvement import _dotted_module_for_path, get_self_improvement
     if pp.suffix.lower() == ".py" and _dotted_module_for_path(pp):
         applied = get_self_improvement().apply_code_patch(
@@ -900,7 +857,6 @@ def _h_fix_file(a, args):
             return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg,
                     "path": str(pp), "patch": applied}
         return _fixed_file_result(pp, lang, fixed_code, verification=applied.get("verification"))
-    # The user's own file (not one of ELI's modules): what it was is kept as for every change (eli/runtime/undo.py).
     pp.write_text(fixed_code, encoding="utf-8")
     return _fixed_file_result(pp, lang, fixed_code)
 
@@ -955,7 +911,6 @@ def _h_file_audit(a, args):
         import os as _os
         from pathlib import Path as _Path
 
-        # Determine scan root: default to the ELI package directory
         _project_root = _Path(__file__).resolve().parents[3]
         _eli_root = _project_root / "eli"
         _scope = (args or {}).get("scope", "eli")
@@ -969,7 +924,6 @@ def _h_file_audit(a, args):
         _skipped = {"__pycache__", ".git", ".venv", "venv", "node_modules"}
 
         for _dirpath, _dirnames, _filenames in _os.walk(str(_eli_root)):
-            # Prune skip dirs in-place
             _dirnames[:] = [d for d in _dirnames if d not in _skipped]
             _rel = str(_Path(_dirpath).relative_to(_project_root))
             _py_files = [f for f in _filenames if f.endswith(".py")]
@@ -997,7 +951,6 @@ def _h_file_audit(a, args):
                 f"[{_ds['total']} files: {_ds['py']} .py, {_ds['other']} other]"
             )
 
-        # Also list top-level .py module names in eli/ directly
         _top_py = sorted(
             f.name for f in _eli_root.iterdir()
             if f.is_file() and f.suffix == ".py"
@@ -1007,7 +960,6 @@ def _h_file_audit(a, args):
             _lines.append(f"eli/ root-level modules: {', '.join(_top_py)}")
 
         _msg = "\n".join(_lines)
-        # Fire task_completed to keep world state clean
         try:
             from eli.world.world_event_bus import fire_world_event as _fwe_fa
             _fwe_fa(
@@ -1048,7 +1000,6 @@ def _h_confirm_code_fix(a, args):
                "errors' first.")
         return {'ok': True, 'action': a, 'content': msg, 'response': msg}
 
-    # Tier-3 (logic) findings only get patched if the user explicitly opted in.
     _msg_low = str((args or {}).get('message') or '').lower()
     include_tier3 = bool(re.search(r"\b(logic|tier ?3|all|everything|including)\b", _msg_low))
 
@@ -1095,11 +1046,10 @@ def _h_run_tests(a, args):
     try:
         import subprocess as _ts_sp, sys as _ts_sys
         from eli.core.paths import project_root as _pr
-        repo = _pr()  # location-independent
+        repo = _pr()
         target = str(args.get("target") or "tests/claims/test_structural_claims.py")
         r = _ts_sp.run([_ts_sys.executable, "tools/run_test_report.py", target],
                        cwd=str(repo), capture_output=True, text=True, timeout=900)
-        # The report is in the data dir, else <repo>/artifacts.
         try:
             from pathlib import Path as _RepPath
 

@@ -31,10 +31,6 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 
-# ---------------------------------------------------------------------------
-# 1. Auth gate fails closed  (real FastAPI stack, clean subprocess)
-# ---------------------------------------------------------------------------
-
 _AUTH_DRIVER = textwrap.dedent(
     """
     import os, sys
@@ -90,17 +86,13 @@ def test_auth_gate_fails_closed_and_enforces_token():
                     f"STDOUT:\n{r.stdout}\nSTDERR:\n{r.stderr[-2000:]}")
 
 
-# ---------------------------------------------------------------------------
-# 2. Research ingest is confined to the research root  (in-process)
-# ---------------------------------------------------------------------------
-
 @pytest.fixture()
 def research_root(monkeypatch):
     root = tempfile.mkdtemp(prefix="eli_research_root_")
     monkeypatch.setenv("ELI_RESEARCH_ROOT", root)
     import importlib
     import eli.runtime.research_corpus as rc
-    importlib.reload(rc)  # pick up the env-configured root + caps
+    importlib.reload(rc)
     yield root, rc
 
 

@@ -42,7 +42,6 @@ def _initial_ctx(saved_ctx, saved_for, selected, env=""):
     return 0
 
 
-# ── the live failure ───────────────────────────────────────────────────────
 def test_a_context_from_another_model_is_not_reused():
     assert _initial_ctx(12192, "Qwen3-8B.gguf", "Nemotron-30B.gguf") == 0
 
@@ -65,9 +64,6 @@ def test_the_path_may_move_without_losing_the_association():
     """Matched on filename: a model that moved directories is the same model."""
     assert _initial_ctx(12192, "/old/dir/Nemotron-30B.gguf",
                         "/new/dir/Nemotron-30B.gguf") == 12192
-
-
-# ── the source must actually do this ───────────────────────────────────────
 
 
 def test_the_association_does_not_fall_back_to_model_path():
@@ -93,9 +89,6 @@ def test_the_batch_default_is_the_batch_setting():
         "flat 256 batch default is back"
     assert '.get("batch_size") or _rs_defaults["batch_size"]' in code, "the batch is not the setting's"
     assert "_rec(_dh())" not in code, "a second planner runs on the window's thread again"
-
-
-# ── the derivation it falls back to is real ────────────────────────────────
 
 
 def test_hardware_recommend_supplies_a_batch():

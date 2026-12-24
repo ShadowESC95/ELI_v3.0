@@ -47,7 +47,7 @@ def test_a_trimmed_persona_ends_where_a_paragraph_does_and_stays_put_from_turn_t
 
 def test_compact_prompt_is_chosen_by_fit_not_by_window_size(monkeypatch):
     E, eng = _engine(monkeypatch, 4096)
-    monkeypatch.setattr(E, "_load_persona_text", lambda: "x" * 30000)       # 7500 tokens
+    monkeypatch.setattr(E, "_load_persona_text", lambda: "x" * 30000)
     assert eng._use_compact_system("hello there", "", "chain_of_thought") is True
     E, eng = _engine(monkeypatch, 65536)
     monkeypatch.setattr(E, "_load_persona_text", lambda: "x" * 30000)
@@ -67,7 +67,7 @@ def test_code_review_windows_are_half_the_loaded_window(monkeypatch):
     monkeypatch.setattr(runtime_policy, "context_size", lambda default=0: 8192)
     assert code_examiner._max_file_chars() == 16384
     monkeypatch.setattr(runtime_policy, "context_size", lambda default=0: 0)
-    assert code_examiner._max_file_chars() > 10 ** 12          # no window, nothing to cut to
+    assert code_examiner._max_file_chars() > 10 ** 12
 
 
 def test_the_mode_evidence_table_scales_with_the_window(monkeypatch):
@@ -78,7 +78,7 @@ def test_the_mode_evidence_table_scales_with_the_window(monkeypatch):
     monkeypatch.setattr(runtime_policy, "context_size", lambda default=0: runtime_policy._BUDGET_REFERENCE_CTX // 4)
     small = cs._handoff_budgets("tree_of_thoughts")
     assert big["grounded_max_chars"] == 16 * small["grounded_max_chars"]
-    assert big["grounded_max_lines"] == small["grounded_max_lines"]    # counts are not sizes
+    assert big["grounded_max_lines"] == small["grounded_max_lines"]
 
 
 def test_answers_are_capped_by_the_window_only():
@@ -96,8 +96,6 @@ def test_timeouts_grow_with_the_window_without_steps(monkeypatch):
     assert times[0] == 10.0 and times[1] == pytest.approx(12.5) and times[2] == pytest.approx(15.0)
     assert times[3] > times[2]
 
-
-# ── whisper takes the GPU only when there is measured room ──────────────────
 
 def test_whisper_stays_off_the_gpu_when_the_language_model_needs_it(monkeypatch, tmp_path):
     """Whisper goes on the card only if the card still holds it after the language model's plan."""
@@ -119,11 +117,11 @@ def test_whisper_stays_off_the_gpu_when_the_language_model_needs_it(monkeypatch,
                           tensor_split=None, experts_in_ram=None, blocks=32, devices=[dev],
                           use_mb={0: 6900.0})
     monkeypatch.setattr(load_plan, "plan", lambda req: plan)
-    card["free_mb"] = 7200                       # 300 MB left after the language model: no room
+    card["free_mb"] = 7200
     assert w._gpu_room_for_whisper("small.en", str(tmp_path)) is False
-    card["free_mb"] = 11500                      # 4.5 GB left: room
+    card["free_mb"] = 11500
     assert w._gpu_room_for_whisper("small.en", str(tmp_path)) is True
-    plan.n_gpu_layers = 20                       # the language model does not fit: whisper stays off
+    plan.n_gpu_layers = 20
     assert w._gpu_room_for_whisper("small.en", str(tmp_path)) is False
 
 
@@ -131,7 +129,7 @@ def test_whisper_is_never_put_on_the_gpu_on_a_guess(monkeypatch, tmp_path):
     from eli.perception import local_whisper_stt as w
     monkeypatch.setattr(w, "_whisper_card", lambda: {"name": "Card", "vendor": "nvidia", "free_mb": 24000})
     monkeypatch.setattr(w, "_measured_footprint_mb", lambda c, m: None)
-    monkeypatch.setattr(w, "_whisper_weights_mb", lambda m, d: 0.0)         # not downloaded
+    monkeypatch.setattr(w, "_whisper_weights_mb", lambda m, d: 0.0)
     assert w._gpu_room_for_whisper("small.en", str(tmp_path)) is False
 
 
@@ -150,7 +148,7 @@ def test_the_evidence_prompt_quotes_what_the_bus_ran_instead_of_running_it_again
                           action_result={"ok": True, "action": "RUNTIME_STATUS", "content": "first run: 4096 context"})
     prompt = pa.PromptAssemblyMixin._build_evidence_prompt(me, "what are you running on", bus)
     assert ran == [] and "first run: 4096 context" in prompt
-    bus.action_result = None      # the bus has nothing for it: it is run here, once
+    bus.action_result = None
     prompt = pa.PromptAssemblyMixin._build_evidence_prompt(me, "what are you running on", bus)
     assert ran == ["RUNTIME_STATUS"] and "second run" in prompt
 
@@ -174,7 +172,6 @@ def test_the_self_model_is_read_once_for_a_prompt():
                                            user_input="tell me how rivers shape a valley")
     assert _Awareness.reads == 1
     assert system.count("SELF-MODEL: seven agents, one room") == 1, "once, not again at the head of the brief"
-    # the turn dossier in the brief carries it too: the prompt still reads it once
     system = engine._build_enhanced_system(
         memory_context="notes on rivers", user_input="tell me how rivers shape a valley",
         situation_brief="[MACHINE & ELI RUNTIME — verified]\nELI v3\n\nSELF-MODEL: seven agents, one room")

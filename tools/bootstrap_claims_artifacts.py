@@ -97,20 +97,12 @@ def main(argv=None) -> int:
         print("[ERR] capability_manifest.json missing after bootstrap", file=sys.stderr)
         ok = False
 
-    # capability_inventory.generated.json — bundled introspection data (the engine
-    # fallback at engine.py + capability_sync's baseline). It is written by
-    # CapabilitySync, NOT by update_capability_manifest (whose docstring wrongly
-    # claims it), so without generating it here a fresh CI clone would ship the
-    # AppImage WITHOUT it (ELI.spec only WARNS on its absence, it doesn't fail).
-    # Produce it now so the same CI PyInstaller step bundles a complete set.
     inventory = out / "capability_inventory.generated.json"
     if not inventory.is_file():
         try:
             from eli.runtime.capability_sync import CapabilitySync
             sync = CapabilitySync(repo_root=ROOT)
             sync.run()
-            # CapabilitySync writes into the runtime state dir, never the repo. This file is
-            # not tracked here, so on a fresh clone the copy in `out` has to be made.
             if not inventory.is_file() and Path(sync.inventory_path).is_file():
                 inventory.write_bytes(Path(sync.inventory_path).read_bytes())
         except Exception as e:

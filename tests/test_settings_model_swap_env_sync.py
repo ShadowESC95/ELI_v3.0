@@ -26,8 +26,6 @@ def settings_home(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(settings_file))
     monkeypatch.setenv("ELI_PROJECT_ROOT", str(tmp_path))
     monkeypatch.setenv("ELI_ALLOW_EXTERNAL_MODEL_PATHS", "1")
-    # Relative env pin (same shape the GUI/apply_env write) so the portability
-    # guard does not treat it as a foreign-machine absolute path.
     monkeypatch.setenv("ELI_GGUF_MODEL_PATH", "models/old-model.gguf")
 
     from eli.core import runtime_settings as rs
@@ -49,8 +47,6 @@ def test_save_settings_updates_gguf_model_path_env(settings_home):
     })
     env_raw = os.environ.get("ELI_GGUF_MODEL_PATH", "")
     assert "new-model.gguf" in env_raw.replace("\\", "/")
-    # Prefer basename check — resolve may map through install root depending
-    # on path helpers, but apply_env must have flipped away from old-model.
     assert "old-model.gguf" not in env_raw.replace("\\", "/")
     assert new_model.name in Path(env_raw).name
 
@@ -64,7 +60,6 @@ def test_load_settings_from_disk_ignores_stale_env(settings_home, monkeypatch):
         '"custom_model_path":"models/new-model.gguf"}\n',
         encoding="utf-8",
     )
-    # Env still points at the old model (GUI pin).
     monkeypatch.setenv("ELI_GGUF_MODEL_PATH", "models/old-model.gguf")
     poisoned = rs.load_settings()
     assert "old-model" in str(poisoned.get("model_path") or "")
@@ -103,7 +98,6 @@ def test_draft_only_gguf_preflight(tmp_path):
     msg = draft_only_load_message(p, "dflash-draft")
     assert "draft" in msg.lower()
     assert "chat" in msg.lower()
-    # preflight needs a real readable header for arch; filename markers still work
     assert is_draft_only_gguf(p)
 
 
@@ -147,7 +141,7 @@ def test_a_path_set_while_running_stays_through_later_settings_reads(tmp_path, m
 def test_a_path_inherited_from_another_install_is_dropped_at_start(tmp_path, monkeypatch):
     from eli.core import runtime_settings as rs
     monkeypatch.setattr(rs, "_STALE_ENV_CHECKED", False)
-    other = tmp_path / "another-install"                     # an ELI install: it holds the eli package
+    other = tmp_path / "another-install"
     (other / "eli" / "cognition").mkdir(parents=True)
     (other / "eli" / "gui").mkdir()
     monkeypatch.setenv("ELI_CONFIG_DIR", str(other / "config"))

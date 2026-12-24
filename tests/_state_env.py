@@ -21,50 +21,35 @@ def state_env(root: Path) -> Dict[str, str]:
     root = Path(root)
     db = root / "db"
     return {
-        # data_dir() holds the conversations, incidents, runtime state, per-user files and databases;
-        # config_dir() the small settings files (pomodoro, voice clones); learning_dir() training runs.
         "ELI_ARTIFACTS_DIR": str(root),
         "ELI_DATA_DIR": str(root),
         "ELI_LEARNING_DIR": str(root / "training"),
         "ELI_CONFIG_DIR": str(root / "config"),
-        "ELI_GPU_PACK_LOG": str(root / "gpu-pack.log"),          # beside the checkout's runtime/ otherwise
-        "ELI_VOICE_REFS_DIR": str(root / "voice_profiles"),      # and a cloned voice beside its models/
+        "ELI_GPU_PACK_LOG": str(root / "gpu-pack.log"),
+        "ELI_VOICE_REFS_DIR": str(root / "voice_profiles"),
         "ELI_KEYS_DIR": str(root / "eli-keys"),                  # licence keys every ELI product shares
-        "ELI_PLUGINS_DIR": str(root / "plugins"),                # downloaded plugins (the checkout's plugins/)
-        # starting an engine regenerates the capabilities table (data_dir() otherwise; never the blueprint)
+        "ELI_PLUGINS_DIR": str(root / "plugins"),
         "ELI_CAPABILITIES_DOC": str(root / "capabilities_and_actions.md"),
-        # the user DB is resolved by user_db_path(), which honours ELI_USER_DB/ELI_MEMORY_DB before
-        # anything else; the agent DB by ELI_AGENT_DB first
         "ELI_USER_DB": str(db / "user.sqlite3"),
         "ELI_MEMORY_DB": str(db / "user.sqlite3"),
         "ELI_DB_DIR": str(db),
         "ELI_AGENT_DB": str(db / "agent.sqlite3"),
-        # persona_auto_path() and notebook_dir() have their own overrides
         "ELI_PERSONA_AUTO_PATH": str(root / "persona.auto.txt"),
         "ELI_NOTEBOOK_DIR": str(root / "eli_notebook"),
-        # the world (eli/world/persistence/storage.world_dir, read at each use)
         "ELI_WORLD_DIR": str(root / "world"),
         "ELI_LAST_TRACE_PATH": str(root / "last_trace.json"),
-        # the audit chain, the capability state and the HMAC key the chain is signed with
         "ELI_ORCHESTRATOR_AUDIT_DB": str(db / "orchestrator_audit.sqlite3"),
         "ELI_CAPABILITY_STATE_DB": str(db / "capability_state.sqlite3"),
         "ELI_AUDIT_HMAC_KEY": "eli-pytest-audit-key-not-a-real-secret",
         "ELI_DOCUMENT_INDEX_DB": str(db / "documents.sqlite3"),
-        # the agenda (calendar and reminders): a DB, an .ics file, and no desktop notifications
         "ELI_AGENDA_DB": str(db / "agenda.sqlite3"),
         "ELI_CALENDAR_FILE": str(root / "calendar.ics"),
         "ELI_AGENDA_NOTIFY": "0",
-        # nor this machine's settings (Net toggle, Full Control, model paths)
         "ELI_SETTINGS_FILE": str(root / "settings.json"),
-        # The user's own folders (Desktop, Documents, Downloads...), which ELI saves to and looks through for
-        # a file named by its name, as platform_compat.user_dirs finds them on Linux: the router searched
-        # this machine's Desktop, Documents and Downloads whenever a test named a PDF.
         **{f"XDG_{key}_DIR": str(root / "home" / name.capitalize()) for name, key in _XDG_KEYS.items()},
     }
 
 
-# The run's own owner. With none in its config folder, ELI brings the generic ~/.eli_user_id over
-# (paths.adopt_legacy_file), so every test ran as this machine's real owner.
 TEST_OWNER_ID = "a-test-owner"
 
 
@@ -105,8 +90,6 @@ def outside(root: Path) -> Dict[str, Path]:
     return {name: p for name, p in stores().items() if p != safe and safe not in p.parents}
 
 
-# ── a module's own folder ────────────────────────────────────────────────────────────────────────
-
 class OwnState:
     """What `own_state` holds: the folder, and every file or database opened, and every folder made,
     meanwhile under this machine's own state folders (test, path)."""
@@ -114,8 +97,6 @@ class OwnState:
     def __init__(self, root: Path, roots: Tuple[str, ...], callers_sandbox: str = "") -> None:
         self.root = Path(root)
         self.roots = roots
-        # a run that was a test before the module (the suite's conftest) has its own throwaway
-        # sandbox: a world object built there earlier in the run is the run's, not the machine's
         self.callers_sandbox = callers_sandbox
         self.opened_elsewhere: List[Tuple[str, str]] = []
 
@@ -132,7 +113,7 @@ def _note_opened(event, args) -> None:
     try:
         path = os.path.realpath(os.fsdecode(args[0]))
     except (TypeError, ValueError):
-        return                                         # a file descriptor and the like
+        return
     held = _HELD[-1]
     for own in (str(held.root.resolve()), held.callers_sandbox):
         if own and (path == own or path.startswith(own + os.sep)):

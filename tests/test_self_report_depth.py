@@ -64,7 +64,7 @@ def test_structured_evidence_reaches_synthesis(self_report_payload):
 
 
 @pytest.mark.parametrize("fact", [
-    "runtime_health",          # the concerns block ELI could never mention
+    "runtime_health",
     "concerns",
     "effective_gpu_layers",
     "active_user_name",
@@ -79,7 +79,6 @@ def test_the_one_liner_is_still_included(self_report_payload):
     assert ONE_LINER in _enrich(self_report_payload)
 
 
-# ── the overflow that the flat-only design was protecting against ───────────
 def test_the_settings_blob_is_excluded(self_report_payload):
     """~4KB of image/vision/gaze knobs would crowd out the answer and leak config."""
     out = _enrich(self_report_payload)
@@ -106,7 +105,6 @@ def test_stays_well_under_the_synthesis_cap(self_report_payload):
     assert len(_enrich(self_report_payload)) < 8000
 
 
-# ── it must never break the ordinary paths ──────────────────────────────────
 @pytest.mark.parametrize("payload", [None, "not a dict", 42, []])
 def test_non_dict_payloads_pass_through(payload):
     assert _enrich(payload) == ONE_LINER

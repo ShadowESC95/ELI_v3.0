@@ -35,27 +35,22 @@ def test_import_audit_needs_subject_and_request():
 
 
 def test_generative_request_is_not_a_status_dump():
-    # "write/generate a report about X" is a doc-gen task — must NOT be intercepted.
     assert clf("write a report about your agent bus") is None
     assert clf("generate a document about your cognition runtime") is None
 
 
 def test_persona_and_empty_not_diagnostic():
-    assert clf("who are you") is None          # persona question → LLM answers
+    assert clf("who are you") is None
     assert clf("") is None
     assert clf(None) is None
     assert clf("tell me a joke") is None
 
 
 def test_reasoning_mode_vs_full_cognition():
-    # "reasoning mode" alone → mode status; but with "cognition pipeline" → the fuller
-    # cognition report (not the narrow mode status).
     assert clf("what reasoning mode are you in") == "REASONING_MODE_STATUS"
     assert clf("explain your reasoning mode and cognition runtime") == "EXPLAIN_COGNITION_RUNTIME"
 
 
-# Questions about the world that share a word with ELI's machinery. Each used to get one of ELI's
-# internal reports, in Quick mode as the whole reply.
 WORLD_QUESTIONS = [
     "who is the governor of california?",
     "can you tell me who the governor of texas is",

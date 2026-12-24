@@ -70,7 +70,7 @@ def _cmd_activate(args: argparse.Namespace) -> int:
 def _cmd_deactivate(args: argparse.Namespace) -> int:
     try:
         ok = deactivate_license(machine_only=args.machine_only, product=args.product)
-    except ValueError as exc:  # the seat could not be given back (no internet): nothing removed
+    except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
     if not ok:

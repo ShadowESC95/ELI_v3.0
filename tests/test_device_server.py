@@ -53,16 +53,12 @@ def fake_paho(monkeypatch):
 @pytest.fixture()
 def server(tmp_path, monkeypatch):
     import eli.runtime.device_server as ds
-    # Isolate the registry file and the config store so tests never touch the real
-    # artifacts/ registry or settings.json (and can't pollute each other).
     regfile = tmp_path / "registry.json"
     monkeypatch.setattr(ds, "_registry_path", lambda: regfile)
     store = {}
     import eli.core.config as cfg
     monkeypatch.setattr(cfg, "get", lambda k, d=None: store.get(k, d))
     monkeypatch.setattr(cfg, "set", lambda k, v: store.__setitem__(k, v))
-    # netguard's local-service allowlist is a process global — clear it so each test
-    # starts with a clean slate (broker registration is asserted per-test).
     from eli.core import netguard
     netguard._LOCAL_SERVICES.clear()
     return ds.DeviceServer()
@@ -74,7 +70,6 @@ def test_manual_register_and_persist(server, tmp_path):
     assert r["ok"]
     ids = [d["id"] for d in server.list_devices()]
     assert "lamp1" in ids
-    # persisted to disk
     reg = tmp_path / "registry.json"
     assert reg.exists() and "lamp1" in json.loads(reg.read_text())
 
@@ -131,7 +126,6 @@ def test_connect_registers_broker_with_netguard(server, fake_paho):
     assert netguard._is_local_host("192.168.1.50") is False
     server.connect()
     assert netguard._is_local_host("192.168.1.50") is True
-    # an unrelated LAN host is still blocked — only the configured broker opened up
     assert netguard._is_local_host("10.9.9.9") is False
 
 
@@ -143,11 +137,11 @@ def test_no_broker_configured_degrades(server):
 def test_rooms_grouping_and_ordering(server):
     server.register_device(device_id="lamp", dtype="light", command_topic="h/lamp/set", room="Living Room")
     server.register_device(device_id="tv", dtype="switch", command_topic="h/tv/set", room="Living Room")
-    server.register_device(device_id="kettle", dtype="outlet", command_topic="h/kettle/set")  # no room
+    server.register_device(device_id="kettle", dtype="outlet", command_topic="h/kettle/set")
     rooms = server.rooms()
     names = [r["room"] for r in rooms]
-    assert names[0] == "Living Room"        # named rooms first
-    assert names[-1] == "Unassigned"        # unassigned last
+    assert names[0] == "Living Room"
+    assert names[-1] == "Unassigned"
     living = [r for r in rooms if r["room"] == "Living Room"][0]
     assert {d["id"] for d in living["devices"]} == {"lamp", "tv"}
 
@@ -203,7 +197,6 @@ def test_scheduler_fires_due_automation(server, fake_paho):
     now = _t.localtime()
     server.add_automation(device="lamp", command="on", time_str="%02d:%02d" % (now.tm_hour, now.tm_min))
     fake_paho.clear()
-    # run one scheduler pass (the loop body) for the current minute
     cur = "%02d:%02d" % (now.tm_hour, now.tm_min)
     for a in server.list_automations():
         if a["enabled"] and a["trigger"].get("time") == cur:
@@ -220,7 +213,7 @@ def test_scenes_create_and_activate(server, fake_paho):
                                         {"device": "tv", "command": "on"}])
     assert r["ok"]
     fake_paho.clear()
-    act = server.activate_scene("movie mode")  # by name, case-insensitive
+    act = server.activate_scene("movie mode")
     assert act["ok"] and act["ran"] == 2
     assert {t for t, _ in fake_paho} == {"h/lamp/set", "h/tv/set"}
 
@@ -245,7 +238,7 @@ def test_device_state_trigger_fires(server, fake_paho):
     class M:
         topic = "h/door/state"
         payload = b"ON"
-    server._on_message(None, None, M())  # door reports ON -> lamp on
+    server._on_message(None, None, M())
     assert fake_paho and ("h/lamp/set", "ON") in fake_paho
 
 
@@ -278,21 +271,16 @@ def test_automation_condition_gating(server, fake_paho):
 
 def test_sun_times_calc():
     from eli.runtime.device_server import _sun_times_local
-    t = _sun_times_local(53.35, -6.26)  # Dublin
+    t = _sun_times_local(53.35, -6.26)
     assert t is None or (":" in t.get("sunrise", "") and ":" in t.get("sunset", ""))
 
 
 def test_discover_degrades_without_zeroconf(monkeypatch):
     import sys
     import eli.runtime.device_server as ds
-    monkeypatch.setitem(sys.modules, "zeroconf", None)  # force the mDNS ImportError path
-    # SSDP is an independent path, so discovery no longer hard-fails when zeroconf is
-    # absent — it degrades: the mDNS leg is reported in errors, the scan still returns ok.
-    monkeypatch.setattr(ds, "_ssdp_discover", lambda timeout: [])  # keep it offline/deterministic
-    # The Bluetooth leg scans the REAL radio — stub it too, or this test fails on any
-    # machine with paired/nearby BT devices (environment leak, not a product bug).
+    monkeypatch.setitem(sys.modules, "zeroconf", None)
+    monkeypatch.setattr(ds, "_ssdp_discover", lambda timeout: [])
     monkeypatch.setattr(ds, "_ble_discover", lambda timeout, found, errors, quick=False: None)
-    # fresh=True drops the rolling discovery cache so earlier tests/scans can't leak in.
     r = ds.discover(timeout=1.0, fresh=True)
     assert r["ok"] is True
     assert r["found"] == []
@@ -309,20 +297,18 @@ def test_control_room_targets_only_that_room(server, fake_paho):
     r = server.control_room("Living Room", "off")
     assert r["ok"] and r["count"] == 2
     topics = {t for t, _ in fake_paho}
-    assert topics == {"h/lamp/set", "h/tv/set"}  # kitchen kettle untouched
+    assert topics == {"h/lamp/set", "h/tv/set"}
     assert all(payload == "OFF" for _, payload in fake_paho)
 
 
-# ── Non-MQTT local-control drivers (AirPlay / Fire TV / Cast / UPnP) ──────────
 def test_driver_status_and_graceful_degrade():
     """Driver registry reports availability + pairing style, and never crashes when a
     library is absent — the dashboard relies on this to offer Install/Pair."""
     from eli.runtime import device_drivers as dd
     by = {d["name"]: d for d in dd.driver_status()}
-    assert by["upnp"]["installed"] is True and by["upnp"]["pip"] is None     # no dep
+    assert by["upnp"]["installed"] is True and by["upnp"]["pip"] is None
     assert by["firetv"]["pair_style"] == "accept" and by["firetv"]["pip"]
     assert by["airplay"]["pair_style"] == "pin" and by["airplay"]["needs_pairing"] is True
-    # install of a no-dep driver is a no-op success; unknown driver fails cleanly.
     assert dd.install_driver("upnp")["ok"] is True
     assert dd.install_driver("does-not-exist")["ok"] is False
 
@@ -332,9 +318,7 @@ def test_add_discovered_routes_to_driver(server):
     r = server.add_discovered_device(
         {"kind": "firetv", "control": "adb", "name": "Fire TV", "host": "10.0.0.9", "port": 5555})
     assert r["ok"] and r["device"]["driver"] == "firetv" and r["device"]["host"] == "10.0.0.9"
-    # An MQTT broker is NOT addable as a device.
     assert server.add_discovered_device({"kind": "mqtt_broker", "host": "10.0.0.1"})["ok"] is False
-    # A merely-detected, non-controllable kind is rejected (no fake control).
     assert server.add_discovered_device({"kind": "printer", "host": "10.0.0.5"})["ok"] is False
 
 
@@ -403,13 +387,13 @@ def test_a_routine_suggestion_carries_the_command_and_needs_separate_days(server
     monkeypatch.setattr(home_intel, "_server", lambda: server)
     today = _dt.datetime.now().replace(hour=23, minute=0, second=0, microsecond=0)
     rows = []
-    for back in range(4):                                       # off at 23:00 on four nights
+    for back in range(4):
         ts = (today - _dt.timedelta(days=back)).timestamp()
         rows.append({"id": "porch", "name": "Porch Light", "room": "Hall", "command": "off", "ts": ts, "hour": 23})
-    burst = (today - _dt.timedelta(hours=5)).timestamp()      # on, five times in one afternoon
+    burst = (today - _dt.timedelta(hours=5)).timestamp()
     rows += [{"id": "porch", "name": "Porch Light", "room": "Hall", "command": "on", "ts": burst + i, "hour": 18}
              for i in range(5)]
-    for back in range(3):                                       # dimmed to 30 at 21:30 on three nights
+    for back in range(3):
         ts = (today - _dt.timedelta(days=back, minutes=90)).timestamp()
         rows.append({"id": "lamp", "name": "Desk Lamp", "room": "", "command": "brightness", "value": 30,
                      "ts": ts, "hour": 21})

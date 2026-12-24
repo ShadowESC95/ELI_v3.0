@@ -27,8 +27,6 @@ def test_open_url_helper_blocks_unsafe_schemes():
     assert ex._eli_open_url_action("data:text/html,test")["ok"] is False
 
 
-# ── the address behind a name or a reference ─────────────────────────────────
-
 _TURNS = [
     {"role": "user", "content": "search nasa website"},
     {"role": "assistant", "content": "- *Official site:* https://www.nasa.gov/ (latest news)\n"
@@ -99,8 +97,6 @@ def test_the_address_found_is_opened_and_the_reply_says_where_it_came_from(monke
     assert res["url"] == "https://www.nasa.gov/"
     assert res["content"] == "Opened URL: https://www.nasa.gov/ (the nasa site, from a web search)"
 
-
-# ── an address among other words ─────────────────────────────────────────────
 
 def test_words_to_find_on_a_site_are_searched_for_on_that_site(monkeypatch):
     """"open otters on example.net" opened the site and dropped "otters"."""

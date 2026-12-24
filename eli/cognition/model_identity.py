@@ -16,9 +16,7 @@ from typing import Any, Mapping, Optional
 
 from eli.cognition.model_output_tokens import detect_template_family_from_embedded
 
-# ``general.architecture`` (lowercase, exact) → chat-template family used by ELI's prompt builders.
 ARCHITECTURE_TO_FAMILY: dict[str, str] = {
-    # ChatML / Qwen-family
     "qwen": "chatml",
     "qwen2": "chatml",
     "qwen2moe": "chatml",
@@ -37,35 +35,28 @@ ARCHITECTURE_TO_FAMILY: dict[str, str] = {
     "starcoder2": "chatml",
     "command-r": "chatml",
     "command-r7b": "chatml",
-    # Llama-3 header format (llama-2 often ships [INST] — template wins when present)
     "llama": "llama",
-    # Mistral / Llama-2 style
     "mistral": "mistral",
     "mixtral": "mistral",
-    # Gemma
     "gemma": "gemma",
     "gemma2": "gemma",
     "gemma3": "gemma",
     "gemma3n": "gemma",
     "gemma4": "gemma",
-    # Phi
     "phi2": "phi",
     "phi3": "phi",
     "phimoe": "phi",
-    # GLM / ChatGLM
     "chatglm": "glm",
     "glm4": "glm",
     "glm4moe": "glm",
 }
 
-# Architectures whose default template enables thinking even when the Jinja is unreadable (narrow: never "any deepseek").
 ARCHITECTURE_DEFAULT_THINKING: frozenset[str] = frozenset({
     "smollm3",
     "qwen3",
     "qwen3moe",
 })
 
-# Filename last-resort markers (only when template + arch unavailable).
 _FILENAME_FAMILY_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("glm", ("glm-", "glm_", "chatglm", "glm4", "glm-4")),
     ("gemma", ("gemma",)),
@@ -90,7 +81,6 @@ def family_from_architecture(architecture: Optional[str]) -> Optional[str]:
         return None
     if arch in ARCHITECTURE_TO_FAMILY:
         return ARCHITECTURE_TO_FAMILY[arch]
-    # Prefix match for versioned arches (e.g. qwen2.5 → treat like qwen2)
     for key, fam in ARCHITECTURE_TO_FAMILY.items():
         if arch.startswith(key):
             return fam
@@ -102,7 +92,6 @@ def family_from_filename(path: Optional[str | Path]) -> Optional[str]:
     name = str(path or "").lower()
     if not name:
         return None
-    # ChatML fine-tunes on Mistral bases must win over plain "mistral".
     _chatml_on_mistral = ("openhermes", "hermes", "dolphin", "zephyr", "neural")
     if any(x in name for x in _chatml_on_mistral):
         return "chatml"
@@ -138,13 +127,11 @@ def template_enables_thinking(template: Optional[str]) -> bool:
     if not tmpl:
         return False
     low = tmpl.lower()
-    # Explicit default-on (SmolLM3 / Qwen3 style Jinja).
     if re.search(r"enable_thinking\s*=\s*true", tmpl, flags=re.I):
         return True
     if "enable_thinking" in low and re.search(
         r"enable_thinking\s+is\s+not\s+defined", low
     ):
-        # Default branch usually sets thinking true when undefined.
         if re.search(r"set\s+enable_thinking\s*=\s*true", low):
             return True
     if "<think>" in tmpl or "</think>" in tmpl or "redacted_thinking" in low:
@@ -183,8 +170,7 @@ def is_thinking_model(
     arch = architecture if architecture is not None else md.get("general.architecture")
     if architecture_default_thinking(arch):
         return True
-    # Filename is intentionally NOT consulted — redistributed renames must work.
-    _ = path  # kept for API symmetry with resolve_chat_family
+    _ = path
     return False
 
 
@@ -212,7 +198,7 @@ def read_gguf_identity(path: Optional[str | Path]) -> dict[str, Any]:
         "family": None,
         "thinking": False,
         "draft_only": False,
-        "not_chat": "",          # what the file is when it is not a chat model (not_a_chat_model)
+        "not_chat": "",
     }
     if not path:
         return out

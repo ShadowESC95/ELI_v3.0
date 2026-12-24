@@ -164,11 +164,6 @@ def test_peft_trainable_parameter_report_contains_summary():
     assert "all params: 125" in report["summary"]
 
 
-# ---------------------------------------------------------------------
-# Updated Phi-3 RoPE expectations:
-# default 4k RoPE remains default; factor-based long-context RoPE becomes longrope.
-# ---------------------------------------------------------------------
-
 def test_phi3_rope_scaling_normalizer_infers_longrope():
     from eli.learning import lora_trainer
 

@@ -19,7 +19,6 @@ from eli.execution.routing import command_parser as cp
 from eli.execution.router_enhanced import route
 
 
-# ── the atoms ────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("said, digits", [
     ("five minutes", "5 minutes"),
     ("twenty five minutes", "25 minutes"),
@@ -37,7 +36,7 @@ def test_numbers_said_in_words_are_read_as_digits(said, digits):
 
 @pytest.mark.parametrize("said, seconds", [
     ("10 minutes", 600),
-    ("1 hour 30 minutes", 5400),          # the rules took the first part only
+    ("1 hour 30 minutes", 5400),
     ("two and a half hours", 9000),
     ("45 seconds", 45),
     ("1h", 3600),
@@ -49,7 +48,7 @@ def test_a_duration_is_the_sum_of_its_parts(said, seconds):
 
 @pytest.mark.parametrize("said, when", [
     ("7am", "07:00"),
-    ("7:30pm", "19:30"),                   # the rules dropped the pm
+    ("7:30pm", "19:30"),
     ("half past six", "06:30"),
     ("quarter to seven", "06:45"),
     ("at 6 o'clock", "06:00"),
@@ -61,7 +60,6 @@ def test_a_time_of_day_is_read_as_the_agenda_reads_it(said, when):
     assert cp.clock_time(said) == when
 
 
-# ── the form of a command ────────────────────────────────────────────────────────────────────────
 def test_what_stands_in_front_of_a_command_is_passed_over():
     cmd = cp.read("ok, could you please fire up spotify for me")
     assert cmd is not None
@@ -84,7 +82,6 @@ def test_the_particle_of_a_phrasal_verb_may_follow_its_object():
     assert cmd is not None and cmd.verb == "turn down" and cmd.object == "it a bit"
 
 
-# ── the vocabulary is the catalogue's ────────────────────────────────────────────────────────────
 def test_every_frame_names_a_real_action_and_its_verb_is_the_catalogue_s():
     from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
     from eli.execution.route_contracts import _same_word
@@ -103,16 +100,13 @@ def test_a_literal_names_its_action_in_the_action_s_own_words():
     assert lits["stop the pomodoro"] == "POMODORO_STOP"
     assert lits["show my habits"] == "HABIT_STATUS"
     assert lits["give me my briefing"] == "MORNING_REPORT"
-    # an example inside a phrase is not the action
     assert "more on the transformer story" not in lits
     assert "go deeper into hubble" not in lits
-    # explicit-only and internal actions are never literals by their phrases, only by a saying their entry declares
     assert "clear chat history" not in lits and "patch yourself" not in lits
     assert lits["learn how i speak"] == "TRAIN_VOICE" and lits["catch me up"] == "NEWS_FETCH"
     assert all(a != "CHAT" for a in lits.values())
 
 
-# ── what the rules already route is left as it was ───────────────────────────────────────────────
 def _without_parser(monkeypatch):
     import eli.execution.router_enhanced as rh
     monkeypatch.setattr(rh, "_ELI_ROUTE_PRIORITY_STAGES",
@@ -135,19 +129,15 @@ def _catalogue_phrases():
                 yield action, p
 
 
-# The three the parser reads otherwise, each for the better: the catalogue's phrase for OPEN_IDE
-# is OPEN_IDE, not an IDE opened on an empty path; "status" is the catalogue's phrase for
-# GET_STATUS, not a fragment to drop; "start a timer for twenty minutes" is a timer, not an app.
 _READ_BETTER = {
     "open the IDE": "OPEN_IDE",
     "status": "GET_STATUS",
-    # the catalogue's phrases for the active window; a rule made them MINIMIZE_APP of an app named "this"
     "minimise the window": "MINIMISE_WINDOW",
     "minimise this": "MINIMISE_WINDOW",
     "minimize this window": "MINIMIZE_WINDOW",
-    "open the file manager": "OPEN_FILE_SYSTEM",       # the same action; the parser says its folder (~)
-    "start a new chat": "CLEAR_CHAT_HISTORY",          # one of ELI's tasks, not an app called "a new chat"
-    "read the text in image.jpg": "OCR_IMAGE",         # the text in it read, not the picture described
+    "open the file manager": "OPEN_FILE_SYSTEM",
+    "start a new chat": "CLEAR_CHAT_HISTORY",
+    "read the text in image.jpg": "OCR_IMAGE",
 }
 
 
@@ -158,7 +148,7 @@ def test_the_rules_route_the_catalogue_s_phrases_as_before(monkeypatch):
         before = route(p)
         after = with_parser[p]
         if before.get("action") in ("CHAT", None):
-            continue                      # the parser may only add where the rules had nothing
+            continue
         if p in _READ_BETTER:
             assert after["action"] == _READ_BETTER[p]
             continue
@@ -169,19 +159,15 @@ def test_the_parser_only_adds_where_the_rules_had_nothing():
     gained = [p for a, p in _catalogue_phrases()
               if str((_routed(p).get("meta") or {}).get("matched_by") or "").startswith("parser.")
               and (_routed(p).get("meta") or {}).get("matched_by") != "parser.talk"]
-    # the catalogue phrases the rules did not route and the parser now does
     for p in ("stop the pomodoro", "show my habits", "give me my briefing", "go back a song", "audit your identity",
               "refresh my user info", "explain your cognition runtime"):
         assert p in gained, p
-    # the same command: the catalogue's action or another name of it (MINIMISE_APP, MINIMIZE_APP and HIDE_APP
-    # are one handler)
     from eli.execution.effectors.registry import get as handler
     assert all(handler(_routed(p)["action"]) is handler(a) for a, p in _catalogue_phrases() if p in gained), \
         [(a, p, _routed(p)["action"]) for a, p in _catalogue_phrases()
          if p in gained and handler(_routed(p)["action"]) is not handler(a)]
 
 
-# ── what the parser takes that the rules missed ──────────────────────────────────────────────────
 @pytest.mark.parametrize("said, action, args", [
     ("can you fire up spotify", "OPEN_APP", {"name": "spotify"}),
     ("pull up github.com", "OPEN_URL", {"url": "https://github.com"}),
@@ -209,11 +195,11 @@ def test_a_command_said_another_way_is_the_same_command(said, action, args):
 
 
 @pytest.mark.parametrize("said", [
-    "take a screenshot of the left half",      # a region the rules read
-    "open github.com in firefox",              # a browser the rules read
-    "go to sleep",                             # "go to" opens an address, not a thing
+    "take a screenshot of the left half",
+    "open github.com in firefox",
+    "go to sleep",
     "shut up",
-    "shut the fuck up eli..",                  # "shut … up" is "be quiet" wherever its particle stands
+    "shut the fuck up eli..",
     "shut your mouth up",
     "hold on a sec",
     "back up my files",
@@ -224,7 +210,6 @@ def test_what_is_not_a_command_of_the_language_is_left_to_the_rules(said):
     assert not str((route(said).get("meta") or {}).get("matched_by") or "").startswith("parser.")
 
 
-# ── an app is opened only when the sentence names one ───────────────────────────────────────────
 @pytest.mark.parametrize("said", [
     "open with a short story about a lighthouse",
     "launch into the history of the printing press",
@@ -288,7 +273,6 @@ def test_a_program_no_app_starts_is_a_command(monkeypatch):
     assert not cp.shell_line("run a-tool"), "which apps are installed is not known"
 
 
-# ── a task said in one message ─────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("said", [
     "read north.txt, south.txt and yard.txt in ~/stock and write the total number of crates to total.txt",
     "find the code of the birch gate in the files in ~/notes and write only that code to ~/notes/code.txt",
@@ -341,7 +325,6 @@ def test_what_needs_nothing_found_first_stays_what_it_was(said, action):
     assert route(said)["action"] == action
 
 
-# ── a pronoun stands for what the last command was about ────────────────────────────────────────
 def test_a_pronoun_is_what_the_last_command_was_about():
     from eli.kernel.request_context import turn_facts_var
     token = turn_facts_var.set({"request_id": "t", "last_command": {
@@ -374,7 +357,6 @@ def test_a_last_command_too_old_to_mean_it_is_not_used():
         turn_facts_var.reset(token)
 
 
-# ── what "it" and "that folder" point back at ───────────────────────────────────────────────────
 def test_it_and_that_folder_are_the_place_the_last_command_opened(tmp_path):
     """"list it" after a folder was opened listed <working directory>/it, and "summarise what that folder
     contains" dumped old messages from memory."""
@@ -400,10 +382,9 @@ def test_with_nothing_opened_it_is_not_a_path():
         turn_facts_var.reset(token)
 
 
-# ── the volume, said by its noun ────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("said,args", [
-    ("vol down 10%", {"direction": "down", "delta": 10}),     # the number was dropped: a fixed 15
-    ("vol 60%", {"level": 60, "mode": "absolute"}),           # every absolute rule needed "volume"
+    ("vol down 10%", {"direction": "down", "delta": 10}),
+    ("vol 60%", {"level": 60, "mode": "absolute"}),
     ("vol up 8%", {"direction": "up", "delta": 8}),
     ("volume 60%", {"level": 60, "mode": "absolute"}),
     ("set the volume to 40 percent", {"level": 40, "mode": "absolute"}),
@@ -464,7 +445,7 @@ def test_it_is_the_place_the_executor_found_and_a_recall_does_not_replace_it(tmp
     def _first_turn(user_input, **k):
         eng._last_command_action = {"action": "LIST_DIR", "args": {"path": "my project folder"}, "ts": time.time(),
                                     "request_id": rc.turn_facts_var.get()["request_id"]}
-        return execute("LIST_DIR", {"path": str(found)})     # what the executor resolved it to
+        return execute("LIST_DIR", {"path": str(found)})
 
     def _next_turn(user_input, **k):
         said.append(place_referred_to("it"))
@@ -505,7 +486,6 @@ def test_a_command_word_with_a_letter_wrong_is_still_read():
     assert ("vol down", "down") in misspelt_commands("vol don")
 
 
-# ── talk ─────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("said, why", [
     ("it rained all afternoon here", "a statement"),
     ("i think the second chapter was the best one", "a statement"),
@@ -520,15 +500,15 @@ def test_a_message_that_asks_nothing_and_tells_nothing_is_talk(said, why):
 
 
 @pytest.mark.parametrize("said", [
-    "play some jazz",                            # an instruction
-    "could you open the notes app",              # a request by its frame
-    "you add it to the calendar!",               # ELI told what to do, its subject said
+    "play some jazz",
+    "could you open the notes app",
+    "you add it to the calendar!",
     "you need to analyse the failures and start fixing them",
-    "what time is it",                           # a question, said without a question mark
+    "what time is it",
     "is the lamp on?",
-    "the meeting is at 8",                       # a time named: the agenda reads it
-    "no you are wrong, check again",             # a re-check asked for
-    "vol up",                                    # command words only
+    "the meeting is at 8",
+    "no you are wrong, check again",
+    "vol up",
 ])
 def test_an_instruction_a_question_a_time_or_a_recheck_is_not_talk(said):
     assert cp.talk(said) == ""
@@ -612,14 +592,11 @@ def test_a_question_for_a_report_names_the_thing_it_wants_and_a_yes_no_question_
         counted = route(text) or {}
         assert counted.get("action") == "MEMORY_STATUS" and counted["args"]["memory_scope"] == "count_only", text
     assert (route("how many memories can a human brain hold") or {}).get("action") != "MEMORY_STATUS"
-    # the thing asked, not where it is ("in your memory DB"), nor someone else's ("of owls")
     assert route("Analyze the habits table in your memory DB — how many events, what apps?")["action"] == "HABIT_STATUS"
     assert route("tell me about the habits of owls")["action"] != "HABIT_STATUS"
-    # where a thing is kept, how it works and what ELI knows are other questions than the report
     assert route("where is my name stored")["action"] != "USER_IDENTITY_SUMMARY"
     assert route("tell me how your memory system works internally")["action"] != "MEMORY_STATUS"
     assert route("what do you know about my habits and personality")["action"] != "HABIT_STATUS"
-    # a token rate asked of ELI is its runtime's to explain
     assert route("what is your generation v eval tk/s?")["action"] == "EXPLAIN_COGNITION_RUNTIME"
 
 
@@ -671,7 +648,7 @@ def test_a_search_of_one_of_elis_own_stores_is_that_store_not_the_web(said, acti
 
 
 def test_a_declared_saying_said_whole_is_its_action_before_any_rule():
-    assert route("minimise everything")["action"] == "MINIMISE_ALL"      # not an app called "everything"
+    assert route("minimise everything")["action"] == "MINIMISE_ALL"
     assert route("catch me up")["action"] == "NEWS_FETCH"
 
 
@@ -702,7 +679,6 @@ def test_a_declared_saying_is_one_command_and_its_own_action(said, action):
     assert route(said)["action"] == action
 
 
-# ── what a command acts on, for the voice gate ──────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("said, acts", [
     ("could you delete my downloads", True), ("get rid of that file", True), ("please uninstall vlc", True),
     ("shut down the pc", True), ("restart my laptop", True), ("power off", True), ("make a folder called projects", True),

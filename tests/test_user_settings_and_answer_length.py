@@ -36,11 +36,9 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 
 
-# ── 1. the voice no longer instructs brevity ───────────────────────────────
 VOICE_FILES = [
     "eli/cognition/persona.txt",
     "eli/cognition/context_synthesiser.py",
-    # v3 decomposes the engine: the voice prompts live in the stage modules.
     "eli/kernel/stages/persona_text.py",
     "eli/kernel/stages/prompt_assembly.py",
 ]
@@ -50,7 +48,6 @@ VOICE_FILES = [
 def test_the_base_voice_does_not_ask_for_terseness(rel):
     import re
     text = (REPO / rel).read_text(encoding="utf-8")
-    # Word-boundary: "terse" as a voice instruction, not a substring of prose.
     assert not re.search(r"\bterse\b", text, re.I), \
         f"{rel} still instructs the model to be terse"
 
@@ -68,21 +65,6 @@ def test_padding_is_still_discouraged():
     persona = (REPO / "eli/cognition/persona.txt").read_text(encoding="utf-8").lower()
     assert "filler" in persona or "padding" in persona
 
-
-# ── 2. no artificial ceiling on the answer ────────────────────────────────
-# These originally asserted a tier-scaled ceiling (1024 small, 4096 frontier).
-# That was still a cap, and the question "why is there a cap in the first
-# place?" has no good answer: max_tokens is a CEILING, not a target, so a short
-# reply is short regardless and the cap only ever bites when the model had more
-# to say. It never made anything faster — it made long answers incomplete.
-#
-# What was removed:
-#   engine.py     min(4096, n_ctx // 3)  on GPU, n_ctx // 4 on CPU, and a
-#                 policy ceiling of n_ctx // 3 above them
-#   optimizer     a flat 1024 (quick) and 3072 (standard)
-#
-# The real constraint is enforced where it can be known: per call, from the
-# actual prompt, in gguf_inference._fit_generation_budget.
 
 def _presets(scale, n_ctx=12192, max_tokens=6000, monkeypatch=None):
     import eli.core.model_tier as MT
@@ -128,9 +110,9 @@ def test_engine_no_longer_caps_the_budget_at_a_fraction_of_the_window():
 
 
 @pytest.mark.parametrize("n_ctx,prompt_tok,at_least", [
-    (12192, 5184, 6000),      # the live session: was capped at 4064
-    (131072, 8000, 100000),   # a large model: was capped at 4096
-    (4096, 3000, 500),        # a small window still gets what is left
+    (12192, 5184, 6000),
+    (131072, 8000, 100000),
+    (4096, 3000, 500),
 ])
 def test_the_budget_is_whatever_the_window_actually_has_left(n_ctx, prompt_tok, at_least, monkeypatch):
     import eli.cognition.gguf_inference as G

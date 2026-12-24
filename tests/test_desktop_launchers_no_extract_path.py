@@ -27,7 +27,6 @@ def test_linux_desktop_has_no_path_or_extract_folder(tmp_path, monkeypatch):
         p.chmod(0o755)
 
     monkeypatch.setattr(dl, "sys", type("S", (), {"platform": "linux", "frozen": False})())
-    # Force linux branch even if host is linux (it is)
     written = dl.install_desktop_launchers(root, force=True)
     assert written
 
@@ -50,9 +49,7 @@ def test_linux_desktop_has_no_path_or_extract_folder(tmp_path, monkeypatch):
     assert "install_root" in gtxt
     assert "linux-portable" not in gtxt
 
-    # Desktop mirror must exist and also be Path=-free
     desk_copy = home / "Desktop" / "eli-v2.desktop"
-    # Desktop may not exist in this fixture — create and reinstall
     (home / "Desktop").mkdir(exist_ok=True)
     dl.install_desktop_launchers(root, force=True)
     assert desk_copy.is_file()
@@ -207,12 +204,11 @@ def test_appimage_integration_touches_only_its_own_entries_and_command(tmp_path)
     _run_appimage_integration(entry, home, appimage, tmp_path / "root")
     for name, body in others.items():
         assert (apps / name).read_text(encoding="utf-8") == "[Desktop Entry]\n" + body, name
-    assert generic.read_text(encoding="utf-8") == other_shim  # another product's command
+    assert generic.read_text(encoding="utf-8") == other_shim
     assert str(appimage) in (bindir / f"eli-{line}").read_text(encoding="utf-8")
     assert str(appimage) in (apps / f"eli-{line}.desktop").read_text(encoding="utf-8")
-    assert not list(desk.iterdir())  # nothing is put on the desktop that was not there
+    assert not list(desk.iterdir())
 
-    # the generic command is removed when it is a shim this line wrote for itself
     generic.write_text(f'#!/usr/bin/env bash\nexec "/x/ELI_{line}-1.0.0-x86_64.AppImage" "$@"\n', encoding="utf-8")
     _run_appimage_integration(entry, home, appimage, tmp_path / "root")
     assert not generic.exists()
@@ -271,7 +267,7 @@ def test_an_installed_v3_names_its_folder_and_launchers_for_v3(tmp_path, monkeyp
     from eli.setup.status import has_desktop_launcher
     home = tmp_path / "home"
     site = tmp_path / "site-packages"
-    (site / "eli").mkdir(parents=True)                       # an installed package: no pyproject.toml
+    (site / "eli").mkdir(parents=True)
     monkeypatch.delenv("ELI_PRODUCT_LINE", raising=False)
     monkeypatch.setattr(dl, "_discover_root", lambda explicit=None: site)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
@@ -281,7 +277,7 @@ def test_an_installed_v3_names_its_folder_and_launchers_for_v3(tmp_path, monkeyp
     apps = home / ".local" / "share" / "applications"
     apps.mkdir(parents=True)
     (apps / "eli-v2.desktop").write_text("[Desktop Entry]\nName=ELI v2.0\n", encoding="utf-8")
-    assert not has_desktop_launcher()                        # another version's entry is not v3's
+    assert not has_desktop_launcher()
     (apps / "eli-v3.desktop").write_text("[Desktop Entry]\nName=ELI v3.0\n", encoding="utf-8")
     assert has_desktop_launcher()
 
@@ -346,7 +342,7 @@ def test_a_packaged_mac_app_writes_no_launchers_and_removes_its_old_broken_ones(
     runner = dl._eli_run_path()
     runner.parent.mkdir(parents=True)
     runner.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
-    seeded = tmp_path / "ELI_v3"                          # what a packaged app runs from: no scripts/
+    seeded = tmp_path / "ELI_v3"
     (seeded / "eli").mkdir(parents=True)
     dl.write_install_root(seeded)
     own = apps / "ELI v3.0.command"
@@ -372,16 +368,15 @@ def test_a_packaged_windows_app_writes_no_start_menu_entries_and_removes_its_old
     monkeypatch.delenv("ELI_SKIP_DESKTOP_REFRESH", raising=False)
     monkeypatch.setattr(dl, "product_line", lambda: "v3")
     _fake_os(monkeypatch, "win32", frozen=True)
-    # a shortcut here is a file naming its target: reading a real .lnk needs Windows
     monkeypatch.setattr(dl, "_lnk_target", lambda path: Path(path).read_text(encoding="utf-8"))
     runner = dl._eli_run_path()
     runner.parent.mkdir(parents=True)
     runner.write_text("@echo off\r\n", encoding="utf-8")
-    dl.write_install_root(local / "ELI_v3")                # the packaged app's own folder: no eli.bat
+    dl.write_install_root(local / "ELI_v3")
     (programs / "ELI v3.0.lnk").write_text(str(runner), encoding="utf-8")
     (programs / "Uninstall ELI v3.0.lnk").write_text(str(runner), encoding="utf-8")
     (programs / "ELI Setup.lnk").write_text(str(local / "ELI_v2" / "eli-run.cmd"), encoding="utf-8")
-    installer_group = programs / "ELI v3.0"                # the installer's own entries
+    installer_group = programs / "ELI v3.0"
     installer_group.mkdir()
     (installer_group / "ELI v3.0.lnk").write_text(r"C:\Program Files\ELI\ELI.exe", encoding="utf-8")
 

@@ -24,8 +24,6 @@ def test_handoff_carries_user_input():
 
 
 def test_handoff_incorporates_grounded_evidence():
-    # The whole point: evidence from the agent bus reaches the persona context so the
-    # model answers from it rather than inventing.
     h = build_persona_handoff(
         "what's the weather",
         agent_bus_context="EVIDENCE: it is 12 degrees and cloudy in Dublin",

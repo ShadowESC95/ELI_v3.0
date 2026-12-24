@@ -20,7 +20,6 @@ def _clear():
         conn.commit()
     finally:
         conn.close()
-    # The module dedupes identical consecutive reads; reset so tests are independent.
     et._last_key = ""
     et._last_key_ts = 0.0
     p = et._cooldown_path()
@@ -28,10 +27,6 @@ def _clear():
         p.unlink()
 
 
-# Reads come turns apart, not milliseconds: the state behind them (eli/cognition/affect_state) has
-# inertia, and reads a few milliseconds apart are one moment. The clock below stamps each new read
-# five minutes after the last (a repeated text, the same turn read twice, keeps its moment), starting
-# far enough back that a long baseline still lies inside the assessment's window.
 _CLOCK = {"t": 0.0, "last_text": None}
 _READ_GAP_S = 300.0
 
@@ -54,8 +49,6 @@ def clean_slate(monkeypatch):
             _CLOCK["last_text"] = text
         return real_record(detected, *args, **kwargs)
 
-    # the timeline's clock is this one for the whole test: reads are stamped by it, and the
-    # assessment, the window and the cooldown read "now" from it, as a turn does right after a read
     monkeypatch.setattr(et.time, "time", _clock_now)
     monkeypatch.setattr(et, "record", spaced)
     yield
@@ -70,7 +63,6 @@ def _seed(emotion, n, *, user_id="u1", confidence=0.8, action="", prefix="turn")
                          user_id=user_id, eli_prior_action=action)
 
 
-# ── Storage ───────────────────────────────────────────────────────────────────
 def test_record_and_read_back():
     assert et.record("irritated", expressed="calm", confidence=0.7, source="text",
                      user_text="ugh this again", user_id="u1")
@@ -107,7 +99,6 @@ def test_user_scoping():
     assert len(et.recent(user_id="bob")) == 3
 
 
-# ── Valence ───────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("emotion,expected", [
     ("sad", "negative"), ("angry", "negative"), ("irritated", "negative"),
     ("happy", "positive"), ("joyful", "positive"), ("ecstatic", "positive"),
@@ -118,7 +109,6 @@ def test_valence_classification(emotion, expected):
     assert et.valence_of(emotion) == expected
 
 
-# ── The check-in gates ────────────────────────────────────────────────────────
 def test_single_spike_does_not_trigger_checkin():
     """One bad sentence is not a mood — this is the guard against nagging. The state behind the
     reads stays neutral: one read moves it a little, not clear of neutral."""
@@ -177,7 +167,6 @@ def test_no_reads_is_reported_not_guessed():
     assert "no reads" in a["reason"]
 
 
-# ── Transition + antecedent ───────────────────────────────────────────────────
 def test_transition_and_trigger_action_are_captured():
     """The whole point of 'was it something I did' — the action at the turn it turned."""
     _seed("calm", 3, action="CHAT")
@@ -188,7 +177,6 @@ def test_transition_and_trigger_action_are_captured():
     assert a["trigger_text"]
 
 
-# ── Baseline ──────────────────────────────────────────────────────────────────
 def test_baseline_is_not_credible_without_enough_history():
     _seed("happy", 3)
     b = et.baseline("u1")
@@ -221,7 +209,6 @@ def test_negative_run_is_not_unusual_for_a_habitually_negative_user():
     assert not a["unusual"]
 
 
-# ── Model-facing output ───────────────────────────────────────────────────────
 def test_evidence_block_empty_when_no_checkin_warranted():
     _seed("calm", 2)
     assert et.evidence_block(user_id="u1") == ""
@@ -232,10 +219,8 @@ def test_evidence_block_states_measurement_and_delegates_wording():
     block = et.evidence_block(user_id="u1")
     assert block
     assert "irritated" in block
-    # It must hand the decision to the model, not script a reply.
     assert "your own words" in block
     assert "Never quote these numbers" in block
-    # And it must not contain a ready-made sentence for ELI to parrot.
     assert "You seem" not in block
 
 
@@ -257,7 +242,6 @@ def test_trend_line_needs_more_than_one_read():
     assert et.trend_line(user_id="u1") == ""
 
 
-# ── Kill switch ───────────────────────────────────────────────────────────────
 def test_disabled_records_nothing_and_asserts_nothing(monkeypatch):
     monkeypatch.setenv("ELI_EMOTION_MEMORY", "0")
     assert not et.enabled()
@@ -267,10 +251,6 @@ def test_disabled_records_nothing_and_asserts_nothing(monkeypatch):
     assert not a["should_checkin"]
     assert a["reason"] == "disabled"
 
-
-# ── the state behind the reads (eli/cognition/affect_state) ──────────────────────────────────
-# The reads are observations of a valence that moves with inertia and fades when nothing is heard;
-# a Kalman filter keeps it with its uncertainty, and the time constant is this user's own.
 
 def _reads(labels, *, confidence=0.8, gap_s=60.0, now=None, arousal=None):
     """Reads `gap_s` apart, the last one at `now`, as a turn assesses right after its read."""
@@ -313,7 +293,7 @@ def test_arousal_is_read_from_the_voice_only_and_missing_reads_are_simply_not_ob
     from eli.cognition import affect_state as af
     now = 1_700_000_000.0
     rows = _reads(["positive"] * 3, now=now, arousal=0.8)
-    rows[1]["arousal"] = None                       # a typed turn: no voice, nothing of arousal
+    rows[1]["arousal"] = None
     state = af.estimate(rows=rows, now=now)
     assert state.arousal > 0.3 and state.var_arousal < af.FLOOR_PRIOR
     assert af.estimate(rows=_reads(["positive"] * 3, now=now), now=now).arousal == 0.0

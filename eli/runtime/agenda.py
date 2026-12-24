@@ -25,9 +25,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Before an event with a time: a nudge this long ahead, and one as it starts.
 DEFAULT_REMIND_BEFORE_MIN = (30, 0)
-# A reminder that came due while ELI was shut is still delivered if it is this recent.
 _MISSED_WINDOW_S = 18 * 3600
 _DEFAULT_EVENT_MIN = 60
 
@@ -38,8 +36,8 @@ _MONTH_RE = "|".join(f"{m}|{m[:3]}" for m in _MONTHS) + "|sept"
 _PART_OF_DAY = {"morning": 9, "afternoon": 14, "evening": 18, "night": 20, "tonight": 20, "lunchtime": 13}
 
 _CLOCK = re.compile(
-    r"(?<![\w.:/])(?:(?P<h>\d{1,2})[:.](?P<m>\d{2})\s*(?P<ap>a\.?m\.?|p\.?m\.?)?"      # 7.30pm, 19:30
-    r"|(?P<h2>\d{1,2})\s*(?P<ap2>a\.?m\.?|p\.?m\.?)"                                    # 7pm
+    r"(?<![\w.:/])(?:(?P<h>\d{1,2})[:.](?P<m>\d{2})\s*(?P<ap>a\.?m\.?|p\.?m\.?)?"
+    r"|(?P<h2>\d{1,2})\s*(?P<ap2>a\.?m\.?|p\.?m\.?)"
     r"|(?P<word>noon|midday|midnight))(?![\w:])", re.I)
 _BARE_HOUR = re.compile(r"\b(?:at|by|until|till|from|for|@)\s+(?P<h>\d{1,2})(?:\s*o'?clock)?(?![\w:.]|\s*(?:am|pm|minutes?|mins?|hours?|hrs?|days?|weeks?|%))", re.I)
 _HALF = re.compile(r"\b(?:half(?:\s+past)?|(?P<q>quarter)\s+(?P<pt>past|to))\s+(?P<h>\d{1,2})\b", re.I)
@@ -53,7 +51,6 @@ _NAMED_DATE = re.compile(
 _WEEKDAY = re.compile(rf"\b(?:(?P<mod>next|this|on|coming)\s+)?(?P<wd>{'|'.join(_WEEKDAYS)})\b", re.I)
 _DAY_WORD = re.compile(r"\b(?P<w>day after tomorrow|tomorrow|tonight|today|this (?:morning|afternoon|evening)|tmrw|tomoz)\b", re.I)
 _PART = re.compile(r"\b(?:in the |this |that )?(?P<p>morning|afternoon|evening|night|lunchtime)\b", re.I)
-# "not until 7.30", "moved to 3pm", "it's actually at 4": the time that replaces the one before it.
 _CORRECTS = re.compile(r"\b(?:not\s+(?:until|till)|until|till|actually|instead|moved\s+to|pushed\s+to|changed\s+to|"
                        r"now\s+at|rather|turns?\s+out)\b[^.;!?]{0,24}$", re.I)
 
@@ -64,7 +61,6 @@ _EVENT_NOUN = (r"presentation|meeting|appointment|interview|exam|test|class|lect
 _EVENT_PHRASE = re.compile(
     rf"\b(?:(?:a|an|my|the|our|that|this)\s+)?(?P<pre>(?:[A-Za-z][\w'&-]*\s+){{0,2}}?)(?P<noun>{_EVENT_NOUN})\b"
     rf"(?:\s+(?P<prep>for|with|about|on)\s+(?P<obj>(?:(?:the|my|our|a|an)\s+)?[A-Za-z0-9][\w'&-]*(?:\s+[A-Z0-9][\w'&-]*){{0,3}}))?", re.I)
-# Words that sit in front of an event's name without being part of it.
 _NOT_NAME = frozenset("""i i've i'm we you had have has got a an the my our your that this thought think is was be been
 to about me for of at on and but some another upcoming new next it its there so then just also add put create make
 schedule book set log save note remember pencil in with please""".split())
@@ -80,7 +76,6 @@ _LEAD_CMD = re.compile(
     r"|(?:to|about|of|for|that|me|us|you|called|named|titled|saying|as|is)\b\s*"
     r"|(?:alert|notify|tell|warn|nudge|ping)\s+(?:me|you|us)\b\s*)+", re.I)
 _TRAIL_GLUE = re.compile(r"(?:[\s,]+(?:to|at|on|by|for|from|until|till|and|but|is|it|not|haha+|lol|please|pls|as))+\s*$", re.I)
-# A label that names nothing ("the upcoming meeting", "a final check-in point").
 _GENERIC_LABEL = re.compile(
     r"^(?:(?:a|an|the|my|your|this|that|another|final|upcoming|next|quick|last)\s+)*"
     r"(?:reminder|check-?in(?:\s+point)?|meeting|event|appointment|presentation|thing|it|alert|heads-?up|point)?$", re.I)
@@ -112,11 +107,9 @@ def _clock_candidates(text: str) -> List[Tuple[int, int, int, int, Optional[str]
         ap = _ampm(m.group("ap") or m.group("ap2"))
         if h > 23 or mi > 59 or (ap and h > 12):
             continue
-        # "7.30" with no am/pm and no cue in front is as likely a version number or a score
         if m.group("m") and not ap and "." in m.group(0) and not re.search(
                 r"\b(?:at|by|until|till|from|for|around|about|@)\s*$", text[:m.start()], re.I):
             continue
-        # "06:45" is the morning as written; only an unpadded hour is open to "which half of the day"
         if not ap and (m.group("h") or "").startswith("0"):
             ap = "am"
         out.append((m.start(), m.end(), h, mi, ap))
@@ -156,7 +149,6 @@ def parse_when(text: Any, now: Optional[datetime] = None) -> Optional[When]:
                      else timedelta(days=n) if unit.startswith("day") else timedelta(weeks=n))
         if not unit.startswith(("day", "week")):
             return When((now + delta).replace(second=0, microsecond=0), True, True, [rel.span()])
-        # "in 3 days" names a day and no time of day: it was given the clock's time now, and "in 2 weeks at 3pm" lost its 3pm
         spans.append(rel.span())
 
     day: Optional[datetime] = (now + delta) if rel else None
@@ -190,7 +182,6 @@ def parse_when(text: Any, now: Optional[datetime] = None) -> Optional[When]:
         if m:
             a, b, c = int(m.group("a")), int(m.group("b")), int(m.group("c"))
             try:
-                # 2026-10-05, else day first (05/10/2026); month first only when day first is impossible
                 if a > 31:
                     day = now.replace(year=a, month=b, day=c)
                 elif b > 12:
@@ -233,7 +224,6 @@ def parse_when(text: Any, now: Optional[datetime] = None) -> Optional[When]:
         elif ap == "am" and h == 12:
             h = 0
         elif ap is None and h <= 12:
-            # No am/pm: the part of day decides, else 1-6 is the afternoon; with no day named, the next time the clock shows that hour.
             if part_hour is not None:
                 if part_hour >= 12 and h < 12:
                     h += 12
@@ -247,7 +237,7 @@ def parse_when(text: Any, now: Optional[datetime] = None) -> Optional[When]:
         if start <= now and not has_date:
             start += timedelta(days=1)
         elif start <= now and weekday_named:
-            start += timedelta(days=7)  # "monday at 9", said on a Monday after 9
+            start += timedelta(days=7)
         return When(start, True, has_date, spans)
     if part_hour is not None:
         start = base.replace(hour=part_hour, minute=0)
@@ -294,7 +284,6 @@ def _event_name(cut: str) -> str:
         before = cut[:m.start()].split()[-1:]
         whose = next((w.lower() for w in [*before, *lead] if w.lower() in ("your", "his", "her", "their")), "")
         article = bool(whose) or any(w.lower() in ("a", "an", "my", "the", "our", "that", "this") for w in lead)
-        # the name is what sits directly on the noun ("ORBIT presentation"), not words further back
         pre_words = (m.group("pre") or "").split()
         while pre_words and any(w.lower() in _NOT_NAME for w in pre_words):
             pre_words.pop(0)
@@ -304,12 +293,11 @@ def _event_name(cut: str) -> str:
         obj = "" if obj.lower() in ("the", "a", "an", "my") else obj
         noun = m.group("noun")
         more = re.match(rf"\s+({_EVENT_NOUN})\b", cut[m.end("noun"):], re.I)
-        # the calendar is the user's: what is said to be ELI's ("your birthday") is ELI's there
         pre = f"ELI's {pre}" if whose == "your" else pre
         if more and not obj:
             return _tidy(f"{pre} {noun} {more.group(1)}")
         if not (pre or obj or article):
-            continue  # "call the bank": a verb here, not "a call"
+            continue
         if obj and (m.group("prep") or "").lower() == "for" and len(obj.split()) <= 3:
             return _tidy(f"{obj} {pre} {noun}")
         return _tidy(f"{pre} {noun} {m.group('prep')} {obj}" if obj else f"{pre} {noun}")
@@ -337,8 +325,6 @@ def describe(ts: float, now: Optional[datetime] = None, *, has_time: bool = True
     where = f"{lead} ({day})" if lead else day
     return f"{where} at {dt.strftime('%H:%M')}" if has_time else f"{where}, all day"
 
-
-# The store
 
 def _db_path() -> Path:
     from eli.core.paths import agenda_db_path
@@ -592,8 +578,6 @@ def _choices(matches: Sequence[Dict[str, Any]], text: str, *, dated: bool) -> Li
     return out
 
 
-# Telling the user
-
 def format_period(rows: Sequence[Dict[str, Any]], label: str, now: Optional[datetime] = None) -> str:
     """The answer to "what's on today": every event and reminder in the period, or that there is none."""
     now = now or datetime.now()
@@ -670,8 +654,6 @@ def prompt_line(user_id: str = "", now: Optional[datetime] = None, *, hours: int
     return ("ON THE USER'S CALENDAR (ELI's own, kept locally; these are facts, use them): " + "; ".join(parts) + ".")
 
 
-# Firing
-
 def set_delivery(fn: Optional[Callable[[Dict[str, Any], bool], None]]) -> None:
     """Replace how a due reminder reaches the user (tests; a headless server)."""
     global _deliver
@@ -718,7 +700,7 @@ def fire_due(now_ts: Optional[float] = None) -> List[Dict[str, Any]]:
     for item in due:
         late = now_ts - item["start_ts"]
         if late > _MISSED_WINDOW_S:
-            continue  # too old to be worth interrupting anyone for
+            continue
         try:
             (_deliver or _default_delivery)(item, late > 120)
             delivered.append(item)
@@ -746,7 +728,6 @@ def _run() -> None:
         except Exception:
             log.debug("agenda: notifier pass failed", exc_info=True)
             nxt = None
-        # Woken early when the agenda changes; otherwise at least once a minute, so a suspended laptop catches up.
         wait = 60.0 if nxt is None else max(0.5, min(60.0, nxt - time.time()))
         _wake.wait(wait)
         _wake.clear()
@@ -772,8 +753,6 @@ def restore() -> int:
         log.debug("agenda: restore failed", exc_info=True)
         return 0
 
-
-# The .ics mirror
 
 def _ics_escape(text: str) -> str:
     return str(text).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
@@ -817,9 +796,6 @@ def _ledger(action: str, title: str, what: str, user_id: str) -> None:
         log.debug("agenda: ledger write skipped", exc_info=True)
 
 
-# From a sentence to an entry
-
-# What kind of thing an event is, as opposed to which one: two "appointments" are not one event.
 _KIND_WORDS = frozenset((
     "event", "appointment", "meeting", "presentation", "interview", "exam", "class", "lecture", "call", "session",
     "dinner", "lunch", "breakfast", "party", "flight", "seminar", "workshop", "review", "demo", "reminder", "the",
@@ -836,7 +812,6 @@ def from_text(text: Any, *, earlier: Sequence[str] = (), now: Optional[datetime]
     title = title_from(text, when) if when else ""
     source = str(text or "")
     if when is None or not title:
-        # A time is taken from an earlier message only for the same event, or when the request names none.
         own = title or title_from(text, None)
         own = "" if generic_label(own) else own
         for prior in earlier:
@@ -864,8 +839,6 @@ def _same_event(a: str, b: str) -> bool:
         return False
     return bool(shared - _KIND_WORDS) or wa <= wb or wb <= wa
 
-
-# Noticing an event the user mentioned
 
 _ASKS = re.compile(r"\?\s*$|^\s*(?:what|when|where|who|why|how|which|is|are|was|were|do|does|did|can|could|should|would|will)\b", re.I)
 
@@ -895,11 +868,8 @@ def mentioned_event(texts: Sequence[str], *, user_id: str = "", now: Optional[da
         when = parse_when(raw, now)
         if when is None or not when.has_time or when.start <= now:
             continue
-        # The hour given to "tonight" is for sorting, not a time the user said.
         if not (_clock_candidates(raw) or _RELATIVE.search(raw)):
             continue
-        # What the event is, from the sentence that gives its time: "Oh, forgot to say ... Your anniversary is in
-        # 3 days. It will be two years on the 21st" was offered whole as the name of an event.
         at = when.spans[0][0]
         begins = max((m.end() for m in re.finditer(r"[.!?]+\s+", raw[:at])), default=0)
         ends = next((m.start() for m in re.finditer(r"[.!?]+(?:\s+|$)", raw[at:])), len(raw) - at) + at
@@ -908,7 +878,7 @@ def mentioned_event(texts: Sequence[str], *, user_id: str = "", now: Optional[da
             continue
         start = when.start.timestamp()
         if _known_event(title, start, user_id):
-            return None  # already there, or was there and the user moved or removed it
+            return None
         day = when.start.strftime("%Y-%m-%d")
         return {"title": title, "start_ts": start,
                 "command": f'add "{title}" on {day} at {when.start.strftime("%H:%M")} to my calendar',
@@ -916,15 +886,12 @@ def mentioned_event(texts: Sequence[str], *, user_id: str = "", now: Optional[da
     return None
 
 
-# The actions
-
 _REPEATS = re.compile(r"\b(?:every|each|daily|weekly|monthly|fortnightly)\b", re.I)
 
 
 def _reply(action: str, ok: bool, text: str, **extra: Any) -> Dict[str, Any]:
     out = {"ok": ok, "action": action, "content": text, "response": text, **extra}
     if not ok:
-        # Every not-ok reply here is a question or an instruction for the user, not a fault.
         out["asks_user"] = True
     return {k: v for k, v in out.items() if v is not None}
 
@@ -987,9 +954,9 @@ def _do_move(text: str, *, user_id: str, now: datetime) -> Optional[Dict[str, An
     old = datetime.fromtimestamp(target["start_ts"])
     start = when.start
     if when.has_time and not when.has_date:
-        start = old.replace(hour=start.hour, minute=start.minute, second=0, microsecond=0)   # same day, new time
+        start = old.replace(hour=start.hour, minute=start.minute, second=0, microsecond=0)
     elif when.has_date and not when.has_time and target["has_time"]:
-        start = start.replace(hour=old.hour, minute=old.minute)                               # new day, same time
+        start = start.replace(hour=old.hour, minute=old.minute)
     has_time = bool(when.has_time or target["has_time"])
     if start.timestamp() < now.timestamp() - 60:
         return _reply("ADD_EVENT", False, f"{describe(start.timestamp(), now, has_time=has_time)} has already passed. "
@@ -1068,13 +1035,11 @@ def do_remind(args: Dict[str, Any], *, user_id: str = "", earlier: Sequence[str]
         when = When(when.start.replace(hour=9, minute=0), True, True, when.spans)
     label = str((args or {}).get("label") or "") or title_from(text, when)
     if generic_label(label):
-        # "a reminder at 4" with an event later that day is a reminder about that event
         day_end = when.start.replace(hour=23, minute=59).timestamp()
         ahead = [r for r in between(when.start.timestamp(), day_end, user_id=user_id, kinds=("event",))]
         if len(ahead) == 1:
             label = f"{ahead[0]['title']} at {datetime.fromtimestamp(ahead[0]['start_ts']).strftime('%H:%M')}"
         else:
-            # or about the event they have just been talking about
             for prior in earlier:
                 w2 = parse_when(prior, now)
                 t2 = title_from(prior, w2) if (w2 and _EVENT_PHRASE.search(str(prior))) else ""

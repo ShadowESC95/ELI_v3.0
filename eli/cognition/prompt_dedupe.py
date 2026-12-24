@@ -11,13 +11,11 @@ from __future__ import annotations
 import re
 from typing import Iterable, Optional, Set, Tuple
 
-# Leading list marks, numbering, date/source tags and speaker labels differ between the builders.
 _PREFIX = re.compile(
     r"^\s*(?:[-•*]\s*)?(?:\d{1,3}\.\s*)?(?:\[[^\]]{0,120}\]\s*)*"
     r"(?:(?:user|you|eli|assistant)\s*(?:said)?\s*:\s*)?", re.I)
 _MIN_CHARS = 24
 _KEY_CHARS = 48
-# A document passage: passages overlap and share running headers, so two can open alike and still differ.
 _PASSAGE = re.compile(r"^\s*\[[^\]]*\bpart \d+ of \d+\]")
 
 
@@ -51,7 +49,6 @@ def dedupe(text: str, seen: Optional[Set[str]] = None) -> Tuple[str, Set[str]]:
     lines all went goes with them. Returns the text and the updated set."""
     seen = set() if seen is None else seen
     out = []
-    # Titles waiting for a kept line: [line, lost_a_line]; a title that lost lines and kept none is dropped.
     pending: list = []
 
     def flush(keep_lost: bool) -> None:
@@ -64,7 +61,6 @@ def dedupe(text: str, seen: Optional[Set[str]] = None) -> Tuple[str, Set[str]]:
             if _is_header(line):
                 pending.append([line, False])
             else:
-                # a blank line or a short untitled line: the section before it is over
                 flush(keep_lost=False)
                 out.append(line)
             continue

@@ -25,7 +25,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Pattern-prefix → structured column. user_patterns is the evidence; this groups it.
 _PREFIX_TO_COL = {
     "identity": "identity",
     "preference": "comms_style",
@@ -37,9 +36,6 @@ _PREFIX_TO_COL = {
 }
 _COLS = ("identity", "comms_style", "current_focus", "interests", "habits", "goals", "relationship")
 
-# Facts with one current value: newest wins. The same set profile_extractor.py supersedes on write.
-
-# First-person fragments and conversational punctuation mean a raw sentence leaked into a profile slot.
 _RAW_UTTERANCE_RX = re.compile(
     r"(?:\?|\bi\s+(?:said|meant|prefer|want|think|asked)\b|\bmy\s+(?:name|preference)\b|!\?|\?!)",
     re.I,
@@ -49,13 +45,11 @@ _RAW_UTTERANCE_RX = re.compile(
 def _looks_like_raw_utterance(value: str) -> bool:
     """True when a stored 'fact' is really the user's own sentence."""
     text = str(value or "")
-    # Strip the third-person template heads before judging.
     body = re.sub(r"^\s*(?:the\s+)?user(?:'s)?\s+(?:prefers?|wants?|is|are|has|"
                   r"actively|occasionally|work/role:|name is|preferred name is|nickname is)\s*",
                   "", text, flags=re.I)
     return bool(_RAW_UTTERANCE_RX.search(body))
 
-# Single source of the onboarding nudge.
 ONBOARDING_NUDGE = (
     "ONBOARDING: You do not know this user yet — no profile is stored. Offer the baseline "
     "setup: name, then work area (A–E), answer style (1–4), and primary focus (A–D). "
@@ -64,7 +58,6 @@ ONBOARDING_NUDGE = (
 )
 
 
-# Paths / identity
 def _db_path(db_path: Optional[Path | str] = None) -> Path:
     if db_path:
         return Path(db_path)
@@ -106,7 +99,6 @@ def _get_name(user_id: Optional[str] = None) -> str:
         return ""
 
 
-# Evidence: group user_patterns by structured column
 def _read_patterns_grouped(db_path: Optional[Path | str] = None,
                            user_id: Optional[str] = None) -> Dict[str, List[str]]:
     """Return {column: [pattern_data, ...]} from one user's user_patterns (most-recent first): the
@@ -124,7 +116,6 @@ def _read_patterns_grouped(db_path: Optional[Path | str] = None,
                     "ORDER BY COALESCE(timestamp, ts, 0) DESC", (who,)
                 ).fetchall()
             except sqlite3.OperationalError:
-                # written before rows carried a user: every row is the owner's
                 rows = [] if who else con.execute(
                     "SELECT pattern_type, pattern_data FROM user_patterns "
                     "ORDER BY COALESCE(timestamp, ts, 0) DESC"
@@ -140,14 +131,11 @@ def _read_patterns_grouped(db_path: Optional[Path | str] = None,
         ptype_l = str(ptype or "").strip().lower()
         pfx = ptype_l.split(".", 1)[0]
         col = _PREFIX_TO_COL.get(pfx)
-        # the fact, not the user's words kept as its evidence (persona_updater._read_user_patterns says why)
         data = split_evidence(pdata or "")[0]
         if not col or not data:
             continue
-        # A raw user utterance in a profile slot is not a fact about the user.
         if _looks_like_raw_utterance(data):
             continue
-        # Single-valued facts supersede: rows arrive newest-first, so the first wins.
         if ptype_l in _SINGLE_VALUED_TYPES:
             if ptype_l in taken_single:
                 continue
@@ -160,7 +148,6 @@ def _read_patterns_grouped(db_path: Optional[Path | str] = None,
     return out
 
 
-# Render the fast per-turn brief
 def _join(items: List[str], n: int = 4) -> str:
     return "; ".join(s.rstrip(". ") for s in items[:n] if s and s.strip())
 
@@ -169,7 +156,6 @@ def render_brief(name: str, grouped: Dict[str, List[str]], dossier: str = "") ->
     lines: List[str] = []
     head = f"USER MODEL: {name}" if name else "USER MODEL: (name not yet known)"
     ident = _join(grouped.get("identity", []))
-    # comms_style holds every preference.* signal; these are the voice directives, so all of them are rendered.
     style = _join(grouped.get("comms_style", []), n=12)
     bits = [b for b in (ident, style) if b]
     lines.append(head + (" — " + " ".join(bits) if bits else ""))
@@ -190,7 +176,6 @@ def render_brief(name: str, grouped: Dict[str, List[str]], dossier: str = "") ->
     return "\n".join(l for l in lines if l).strip()
 
 
-# Store helpers
 def ensure_user_model_row(user_id: Optional[str] = None, db_path: Optional[Path | str] = None) -> None:
     uid = _resolve_user_id(user_id)
     try:
@@ -226,7 +211,6 @@ def _loads(v) -> Any:
         return v
 
 
-# Public reads
 def read_user_model(user_id: Optional[str] = None, db_path: Optional[Path | str] = None) -> Dict[str, Any]:
     """Full structured model. Falls back to assembling from user_patterns + name when no
     synthesized row exists yet (blank slate / pre-first-synthesis)."""
@@ -270,7 +254,6 @@ def get_user_brief(user_id: Optional[str] = None, turn_count: int = 0,
     return render_brief(name, grouped)
 
 
-# Updates
 def refresh_user_model_brief(memory: Any = None, user_id: Optional[str] = None,
                              db_path: Optional[Path | str] = None, retired: Any = ()) -> str:
     """Cheap, non-LLM: re-render the structured columns + brief from current user_patterns
@@ -283,7 +266,7 @@ def refresh_user_model_brief(memory: Any = None, user_id: Optional[str] = None,
     row = _read_row(uid, db_path)
     dossier = _without_mentions((row or {}).get("dossier") or "", retired)
     if not (name or any(grouped[c] for c in _COLS)):
-        if row and retired:      # nothing left to tell: the brief that told it goes
+        if row and retired:
             _upsert(uid, grouped, dossier, "", db_path, confidence=(row or {}).get("confidence") or 0.4)
         return ""
     brief = render_brief(name, grouped, dossier)
@@ -340,7 +323,7 @@ def synthesize_user_model(memory: Any = None, user_id: Optional[str] = None,
     except Exception:
         dossier = ""
 
-    if not dossier:  # heuristic fallback — never block on the LLM
+    if not dossier:
         parts = [p for p in (_join(grouped["identity"]), _join(grouped["comms_style"]),
                              _join(grouped["current_focus"])) if p]
         dossier = (f"{name + ': ' if name else ''}" + ". ".join(parts)).strip()

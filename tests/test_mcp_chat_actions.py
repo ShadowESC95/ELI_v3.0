@@ -35,15 +35,11 @@ def isolated(tmp_path, monkeypatch):
     yield
 
 
-# ── routing ────────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("phrase,expected", [
-    # Runtime half — what live servers expose. Owned by the MCP client.
     ("mcp status", "MCP_STATUS"),
     ("what mcp servers do you have", "MCP_STATUS"),
     ("list my mcp tools", "MCP_TOOLS"),
     ("run the mcp tool read_file", "MCP_CALL"),
-    # Lifecycle half — what is configured on this machine.
     ("list my mcp servers", "MCP_LIST"),
     ("show mcp servers", "MCP_LIST"),
     ("mcp doctor", "MCP_DOCTOR"),
@@ -78,8 +74,6 @@ def test_uninstall_mcp_is_not_claimed_by_the_plugin_matcher():
     assert _action(reply) == "MCP_REMOVE"
     assert args.get("server") == "filesystem"
 
-
-# ── execution ──────────────────────────────────────────────────────────────────
 
 def test_mcp_list_on_a_fresh_machine_explains_itself():
     r = execute("MCP_LIST", {})

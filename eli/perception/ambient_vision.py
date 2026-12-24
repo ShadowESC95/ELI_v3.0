@@ -46,7 +46,7 @@ _state: Dict[str, Any] = {
     "last_skip_reason": "",
 }
 
-_MIN_INTERVAL = 60  # never glance more often than once a minute
+_MIN_INTERVAL = 60
 
 
 def _cfg(key: str, default: Any = None) -> Any:
@@ -155,7 +155,7 @@ def _do_glance() -> None:
                 "Briefly note what the user is doing on screen right now: the focused "
                 "app and the task. One or two sentences. Only what you can actually see."
             ),
-            prefer_fast=True,  # glances use the small fast model when available
+            prefer_fast=True,
         )
         _state["last_glance_ts"] = time.time()
         _state["last_glance_ok"] = bool(res.get("ok"))
@@ -175,11 +175,9 @@ def _do_glance() -> None:
 def _run() -> None:
     log.debug("[AMBIENT_VISION] loop started")
     _state["running"] = True
-    # Start the clock now, so the first glance waits a full interval instead of colliding with startup or an on-demand glance.
     last_glance = time.time()
     try:
         while not _stop_event.is_set():
-            # Re-read the toggle every cycle so it can be flipped at runtime.
             if not _enabled():
                 _stop_event.wait(5)
                 continue
@@ -192,7 +190,6 @@ def _run() -> None:
                 else:
                     _do_glance()
                     last_glance = time.time()
-            # Sleep in short steps so disable/interval/stop are responsive.
             _stop_event.wait(5)
     finally:
         _state["running"] = False

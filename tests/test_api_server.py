@@ -25,9 +25,6 @@ import api.server as srv  # noqa: E402
 from api.server import app  # noqa: E402
 
 
-# --------------------------------------------------------------------------- #
-# Fixtures
-# --------------------------------------------------------------------------- #
 @pytest.fixture(autouse=True)
 def _single_operator(monkeypatch):
     """Force single-operator (RBAC off) so token/tokenless auth is deterministic."""
@@ -58,9 +55,6 @@ def secured():
     return _factory
 
 
-# --------------------------------------------------------------------------- #
-# Pure auth helpers — every branch
-# --------------------------------------------------------------------------- #
 def test_bearer_parsing():
     assert srv._bearer("Bearer abc123") == "abc123"
     assert srv._bearer("bearer  spaced ") == "spaced"
@@ -71,7 +65,7 @@ def test_bearer_parsing():
 
 def test_rank_hierarchy():
     assert srv._rank("admin") > srv._rank("member") > srv._rank("viewer")
-    assert srv._rank("nonsense") == 0          # unknown role → least privilege
+    assert srv._rank("nonsense") == 0
     assert srv._rank("") == 0
     assert srv._rank(None) == 0
 
@@ -124,14 +118,12 @@ def test_resolve_principal_wrong_token_fails_closed(monkeypatch):
     monkeypatch.delenv("ELI_API_ALLOW_TOKENLESS", raising=False)
     monkeypatch.setenv("ELI_API_TOKEN", "right")
     assert srv._resolve_principal("Bearer wrong", loopback=False) is None
-    # ...but a same-machine (loopback) caller with no token is still the owner.
     assert srv._resolve_principal("", loopback=True).role == "admin"
 
 
 def test_resolve_principal_no_config_no_tokenless_denies(monkeypatch):
     monkeypatch.delenv("ELI_API_TOKEN", raising=False)
     monkeypatch.delenv("ELI_API_ALLOW_TOKENLESS", raising=False)
-    # No token configured, not tokenless, not loopback → fail closed.
     assert srv._resolve_principal("", loopback=False) is None
 
 
@@ -143,13 +135,9 @@ def test_loopback_admin_opt_out(monkeypatch):
     assert srv._resolve_principal("", loopback=True) is None
     monkeypatch.setenv("ELI_API_TOKEN", "secret")
     assert srv._resolve_principal("Bearer secret", loopback=True).role == "admin"
-    # ...and with a token configured, a loopback caller without it is not the owner either
     assert srv._resolve_principal("", loopback=True) is None
 
 
-# --------------------------------------------------------------------------- #
-# Only ELI's own pages and native clients are served
-# --------------------------------------------------------------------------- #
 def test_a_page_whose_name_was_pointed_at_this_machine_is_refused(monkeypatch):
     """DNS rebinding: a site's own name re-pointed at 127.0.0.1 makes its page same-origin with
     this server, and tokenless loopback is the owner. The Host it sends gives it away."""
@@ -170,7 +158,6 @@ def test_this_servers_own_addresses_and_listed_names_are_served(monkeypatch):
     for base in ("http://127.0.0.1:8081", "http://localhost:8081",
                  "http://192.0.2.10:8081", f"http://{own}.local:8081"):
         assert TestClient(app, base_url=base).get("/v1/me").status_code == 200, base
-    # (the test client cannot take a bracketed IPv6 address as its base)
     assert srv._names_this_server(srv._split_host("[::1]:8081")[0])
     assert TestClient(app, base_url="http://eli.home.arpa").get("/v1/me").status_code == 403
     monkeypatch.setenv("ELI_API_ALLOWED_HOSTS", "eli.home.arpa, other.example")
@@ -185,27 +172,22 @@ def test_another_sites_page_cannot_act_through_the_owners_browser(tokenless_clie
             calls.append(message)
             return {"response": "ok"}
     monkeypatch.setattr(srv, "get_engine", lambda: _Engine())
-    # a cross-site form post or fetch: the browser names the page's origin
     for origin in ("http://evil.example", "null", "http://127.0.0.1:3000"):
         r = tokenless_client.post("/v1/chat", json={"message": "hi"}, headers={"Origin": origin})
         assert r.status_code == 403, origin
-    # a cross-site request that names no origin still carries Sec-Fetch-Site
     assert tokenless_client.get("/v1/me", headers={"Sec-Fetch-Site": "cross-site",
                                                    "Sec-Fetch-Mode": "no-cors"}).status_code == 403
     assert tokenless_client.get("/v1/me", headers={"Sec-Fetch-Site": "same-site"}).status_code == 403
     assert calls == [], "a refused request never reaches the engine"
-    # ELI's own page: same origin, or no Origin at all (a native client)
     assert tokenless_client.post("/v1/chat", json={"message": "hi"},
                                  headers={"Origin": "http://127.0.0.1",
                                           "Sec-Fetch-Site": "same-origin"}).status_code == 200
     assert tokenless_client.post("/v1/chat", json={"message": "hi"}).status_code == 200
-    # a link on another site may open the page itself, but never call /v1 by navigating
     nav = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"}
     assert tokenless_client.get("/", headers=nav).status_code == 200
     assert tokenless_client.get("/v1/me", headers=nav).status_code == 403
 
 
-# The test client joins a WebSocket path onto ws://testserver whatever its base_url is.
 _OWN_WS = "ws://127.0.0.1:8081"
 
 
@@ -229,7 +211,7 @@ def test_a_native_client_reaches_the_world_feed_gate(monkeypatch):
     with pytest.raises(WebSocketDisconnect) as closed:
         with client.websocket_connect(_OWN_WS + "/v1/world/ws"):
             pass
-    assert closed.value.code == 4401   # the feed's own refusal, not the site guard's
+    assert closed.value.code == 4401
 
 
 def test_a_sentence_the_world_answered_is_a_turn_of_the_owners_conversation(tokenless_client, monkeypatch):
@@ -267,7 +249,6 @@ def test_a_sentence_the_world_answered_is_a_turn_of_the_owners_conversation(toke
         "with no session named, the engine's own, as a chat turn from VR gets"
 
 
-# ── the three clients, as the window starts the server: its own page, ELI VR, the phone ──────────
 _SAVED_TOKEN = "the-saved-stable-token"
 
 
@@ -314,8 +295,6 @@ def test_the_link_the_server_opens_on_this_computer_carries_its_token(monkeypatc
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(srv.uvicorn, "run", lambda *a, **k: None)
     monkeypatch.setattr(srv, "_open_browser_async", lambda url: opened.append(url) or True)
-    # the server keeps its console in a file from here on; started for real, it held the rest of the
-    # run's output and test_console_log's own file was never opened
     monkeypatch.setattr("eli.utils.log.keep_console_log", lambda *a, **k: None)
     monkeypatch.setattr(sys, "argv", ["api.server", "--port", "8099", "--token", _SAVED_TOKEN])
     srv.main()
@@ -347,7 +326,6 @@ def test_started_on_its_own_the_server_moves_off_a_port_another_program_holds(mo
     srv.main()
     monkeypatch.setattr(server_util, "probe_eli_server", lambda port=None: {"in_use": False, "eli_running": False})
     srv.main()
-    # this ELI already there: it is not started a second time on another port
     monkeypatch.setattr(server_util, "probe_eli_server", lambda port=None: {"in_use": True, "eli_running": True})
     srv.main()
     assert served == [18102, 18099, 18099]
@@ -393,9 +371,6 @@ def test_the_page_draws_the_controls_each_driver_declares(tokenless_client):
     assert "DRIVER_CAPS" not in tokenless_client.get("/").text
 
 
-# --------------------------------------------------------------------------- #
-# Static / PWA routes (no auth)
-# --------------------------------------------------------------------------- #
 def test_the_page_is_told_when_the_phrase_its_mic_records_has_ended(tokenless_client):
     """The page recorded until its mic was tapped again; now it sends the levels and stops at "ended"."""
     seconds = 1024 / 48000
@@ -417,7 +392,7 @@ def test_the_microphone_setting_starts_elis_own_listener_when_no_window_runs_eli
     from eli.core import config
     from eli.perception import audio_stt
     started, stopped = [], []
-    monkeypatch.setattr(config, "set", lambda key, value: True)       # applied, not written to this machine
+    monkeypatch.setattr(config, "set", lambda key, value: True)
     monkeypatch.setattr(audio_stt, "get_audio_stt", lambda: type("Listener", (), {})())
     monkeypatch.setattr(audio_stt, "start_audio_listening", lambda callback: started.append(callback) or True)
     monkeypatch.setattr(audio_stt, "stop_audio_listening", lambda: stopped.append(True))
@@ -451,7 +426,6 @@ def test_what_elis_own_listener_heard_is_the_owners_spoken_turn_and_the_reply_is
 
 
 def test_health_is_tokenless(monkeypatch):
-    # Health must answer even in fully-secured LAN mode (used by the PWA self-heal).
     monkeypatch.delenv("ELI_API_ALLOW_TOKENLESS", raising=False)
     monkeypatch.setenv("ELI_API_TOKEN", "x")
     r = TestClient(app, base_url="http://127.0.0.1").get("/health")
@@ -475,9 +449,6 @@ def test_api_descriptor(tokenless_client):
     assert r.status_code == 200 and isinstance(r.json(), dict)
 
 
-# --------------------------------------------------------------------------- #
-# Auth gating through the real dependency graph
-# --------------------------------------------------------------------------- #
 def test_protected_endpoint_401_without_token(secured, monkeypatch):
     client, _ = secured(monkeypatch)
     assert client.get("/v1/capabilities").status_code == 401
@@ -495,9 +466,6 @@ def test_protected_endpoint_401_with_wrong_token(secured, monkeypatch):
     assert r.status_code == 401
 
 
-# --------------------------------------------------------------------------- #
-# Read endpoints (tokenless owner)
-# --------------------------------------------------------------------------- #
 def test_whoami(tokenless_client):
     r = tokenless_client.get("/v1/me")
     assert r.status_code == 200
@@ -531,9 +499,6 @@ def test_system_vitals(tokenless_client):
     assert r.status_code == 200 and isinstance(r.json(), dict)
 
 
-# --------------------------------------------------------------------------- #
-# Engine-backed paths — engine + executor mocked, no model loaded
-# --------------------------------------------------------------------------- #
 def test_execute_action_mocked(tokenless_client, monkeypatch):
     import eli.execution.executor_enhanced as ex
     monkeypatch.setattr(
@@ -591,11 +556,9 @@ def test_a_member_under_rbac_keeps_their_own_turns(monkeypatch):
     import eli.runtime.api_users as api_users
     monkeypatch.setattr(api_users, "rbac_enabled", lambda: True, raising=False)
     assert srv._turn_user(srv.Principal("bob", "member")) == "bob"
-    assert srv._turn_user(srv.Principal("operator", "admin")) is None   # the machine's owner
+    assert srv._turn_user(srv.Principal("operator", "admin")) is None
 
 
-# How long a test waits for a stream's own thread to give the model lock back. It is a bound
-# on a wait that ends at the stream's next frame (a few milliseconds here), not a pace.
 _LOCK_WAIT_S = 10.0
 
 
@@ -776,16 +739,9 @@ def test_a_research_answer_is_a_model_call_never_a_turn(tokenless_client, monkey
 
 def test_chat_requires_auth(secured, monkeypatch):
     client, _ = secured(monkeypatch)
-    # /v1/chat is token-gated; no token → 401 before the engine is ever touched.
     assert client.post("/v1/chat", json={"message": "hi"}).status_code == 401
 
 
-# --------------------------------------------------------------------------- #
-# Read-endpoint contract: every GET surface degrades gracefully — it returns a
-# structured JSON body (200), never an unhandled 500, even when its subsystem is
-# unavailable. That "never crash the dashboard" guarantee matters for an audited
-# service, so it's asserted per endpoint (which also executes each handler).
-# --------------------------------------------------------------------------- #
 _READ_ENDPOINTS = [
     "/v1/system", "/v1/net", "/v1/net/egress", "/v1/audit", "/v1/settings",
     "/v1/ui/prefs", "/v1/cognition/orchestration", "/v1/autonomy/work", "/v1/learning", "/v1/tasks",
@@ -794,8 +750,6 @@ _READ_ENDPOINTS = [
     "/v1/media", "/v1/research/corpora",
     "/v1/connect",
 ]
-# Note: /v1/research/documents and /v1/research/activity require a `corpus_id` query
-# param (a bare GET correctly returns 422), so they're not in the no-arg read set.
 
 
 @pytest.mark.parametrize("path", _READ_ENDPOINTS)
@@ -808,17 +762,12 @@ def test_read_endpoint_returns_structured_json(tokenless_client, path):
 
 @pytest.mark.parametrize("path", _READ_ENDPOINTS)
 def test_read_endpoint_is_token_gated(secured, monkeypatch, path):
-    # Every dashboard read requires auth in secured (LAN) mode. /v1/ui/prefs is the
-    # one deliberately-open UI-preferences read (no principal), so it's exempt.
     if path == "/v1/ui/prefs":
         pytest.skip("ui/prefs is intentionally open (no principal)")
     client, _ = secured(monkeypatch)
     assert client.get(path).status_code == 401, f"{path} served unauthenticated"
 
 
-# --------------------------------------------------------------------------- #
-# Mutating endpoints must reject unauthenticated callers (fail-closed).
-# --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("method,path,body", [
     ("post", "/v1/tasks", {"request": "x", "kind": "reflection", "when_spec": "tonight"}),
     ("post", "/v1/devices/control", {"device_id": "x", "command": "on"}),
@@ -853,7 +802,6 @@ def test_list_models_endpoint(tokenless_client):
 
 
 def test_switch_model_rejects_unknown_path(tokenless_client):
-    # Unknown path is rejected WITHOUT reloading anything (a dropdown can't strand it).
     r = tokenless_client.post("/v1/model", json={"path": "models/nope-not-real.gguf"})
     assert r.status_code == 200
     d = r.json()
@@ -892,9 +840,6 @@ def test_home_mesh_config_partial_update_preserves_other_fields(tokenless_client
                                "node_name": "Eli · Home", "primary_url": ""})
 
 
-# --------------------------------------------------------------------------- #
-# Values in the dashboard's inline handlers cannot become script
-# --------------------------------------------------------------------------- #
 def test_no_inline_handler_splices_a_value_the_html_way():
     """HTML-escaping is no protection inside an onclick's JavaScript (the page decodes &#39; back
     to a quote first), and JSON.stringify inside a double-quoted attribute ends the attribute.
@@ -906,7 +851,6 @@ def test_no_inline_handler_splices_a_value_the_html_way():
         handlers = re.findall(r'\bon[a-z]+="[^"]*"', page)
         assert handlers or name == "_MCP_PAGE"
         for h in handlers:
-            # a choice between two fixed words ('on' / 'off') is no value from outside
             h = re.sub(r"\\''\+\(\w+\?'\w*':'\w*'\)\+'\\'", "", h)
             assert "\\''+" not in h and "+'\\'" not in h, h
             assert "JSON.stringify(" not in h, h
@@ -933,14 +877,12 @@ def test_jsq_turns_any_device_id_into_a_literal_that_cannot_end_anything():
       // ASCII only on the way back: a console code page (Windows) turns U+2028 into a space
       console.log(JSON.stringify(out).replace(/[\u007f-\uffff]/g,
                   c => "\\\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")));"""
-    # no limit of its own: a cold node start on a CI runner (virus scan on first launch) outlasted the
-    # lock wait this borrowed; the job's own time limit still stops a real hang
     res = subprocess.run([node, "-e", script, _json.dumps(hostile)], capture_output=True, text=True,
                          encoding="utf-8")
     assert res.returncode == 0, res.stderr
     for value, got in zip(hostile, _json.loads(res.stdout)):
-        assert got["ok"], value          # nothing that ends the attribute or the tag
-        assert got["back"] == value      # and the handler receives exactly the id
+        assert got["ok"], value
+        assert got["back"] == value
         assert "'" not in got["html"] and '"' not in got["html"]
 
 
@@ -959,10 +901,6 @@ def test_accepting_a_suggestion_automates_what_was_suggested(tokenless_client, m
     page = tokenless_client.get("/").text
     assert "command:x.command" in page and "minute:x.minute" in page and "command:'on'" not in page
 
-
-# ── the firewall hint names the program that listens ────────────────────────────────────────────
-# macOS's firewall allows programs, not ports, and the hint told every macOS user to allow "python3",
-# the packaged app's users too, whose server is ELI itself.
 
 def test_the_firewall_hint_names_the_program_that_runs_this_server(monkeypatch):
     """Run for real on each OS CI runs (cross-platform-smoke): the hint names this Python."""
@@ -1017,12 +955,7 @@ def test_the_packaged_windows_apps_firewall_hint_names_its_programs(monkeypatch,
     assert "localport=18081" in hint["commands"][0]
 
 
-# ── every store in this module's own folder ───────────────────────────────────────────────────────
-# The server reaches every store ELI keeps. Run without the suite conftest, these tests once wrote the
 # checkout's databases, world, settings and licence activation, took up the key every ELI product
-# shares from ~/.config/eli-keys and wrote it back there, and read the owner's ~/.eli_user_id. The
-# module keeps every store in a folder of its own (tests/_state_env.py) and notes anything opened
-# under this machine's own state meanwhile.
 from tests import _state_env
 
 
@@ -1037,8 +970,6 @@ def test_zz_no_test_here_reads_or_writes_this_machines_own_records(_every_store_
     assert not _state_env.outside(held.root)
     assert not held.opened_elsewhere, sorted(set(held.opened_elsewhere))[:20]
 
-
-# ── ELI's own work and what it learned, from the web app ─────────────────────
 
 def _card(widget, data):
     """The page's own renderer (ovWidget) run on what the server sent, under node."""

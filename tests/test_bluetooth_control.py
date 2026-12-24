@@ -178,7 +178,7 @@ def test_use_for_audio_no_sink_is_clean_error(monkeypatch):
 
 def test_degrades_when_bluetoothctl_absent(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(shutil, "which", lambda t: None)   # nothing installed
+    monkeypatch.setattr(shutil, "which", lambda t: None)
     r = dd.get_driver("bluetooth").control(DEV, "connect")
     assert r["ok"] is False and "bluetoothctl" in r["error"].lower()
 

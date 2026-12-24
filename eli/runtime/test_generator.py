@@ -50,12 +50,10 @@ def _manifest() -> Path:
     return drafts_dir() / "_manifest.json"
 
 
-# Candidates are verified under the source tree's tests/, each check in a folder of its own, removed with it.
 def _verify_parent() -> Path:
     from eli.core.paths import source_root
     return Path(source_root()) / "tests"
 
-# Curated pure, cheap-to-import modules (no GUI, daemons, model or network).
 SAFE_MODULES = (
     "eli.core.dag",
     "eli.core.model_tier",
@@ -73,7 +71,6 @@ def enabled() -> bool:
     return os.environ.get("ELI_TESTGEN", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
-# Target selection
 class Target:
     __slots__ = ("module", "name", "func", "source")
 
@@ -138,7 +135,6 @@ def _call_sites(name: str, max_hits: int = 5) -> List[str]:
     return hits
 
 
-# Generation
 def build_prompt(t: Target) -> str:
     sig = ""
     try:
@@ -170,7 +166,6 @@ def generate_test(t: Target, ask: AskFn) -> str:
     return code
 
 
-# Verification (the gate)
 def verify_test(code: str) -> Dict[str, Any]:
     """Run the candidate under pytest in isolation. Accept iff it parses, collects
     ≥1 test, and passes. Returns {accepted, reason, output}."""
@@ -206,13 +201,11 @@ def verify_test(code: str) -> Dict[str, Any]:
         shutil.rmtree(folder, ignore_errors=True)
 
 
-# Orchestration
 def _default_ask() -> AskFn:
     from eli.cognition import gguf_inference as g
     g.load_model()
 
     def _ask(prompt, system=None, max_tokens=1200, temperature=0.2):
-        # Suppress thinking so a reasoning model's budget goes to the test code; a no-op on other models.
         with g.force_no_think():
             return g.chat_completion(prompt, system=system, max_tokens=max_tokens,
                                      temperature=temperature, top_p=0.85)

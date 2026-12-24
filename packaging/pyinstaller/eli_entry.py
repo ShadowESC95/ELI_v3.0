@@ -44,39 +44,28 @@ from pathlib import Path
 
 multiprocessing.freeze_support()
 
-# None/True/False get a reference reserve, so an extension that drops references to them cannot
-# abort the app (eli/core/singleton_refs.py). First, before anything else is imported.
 try:
     from eli.core.singleton_refs import pin_singletons as _pin_singletons
     _pin_singletons()
 except Exception as _pin_exc:
     print(f"[ELI] could not reserve references for None: {_pin_exc}", file=sys.stderr)
 
-# GNOME/KDE set QT_STYLE_OVERRIDE=adwaita; PySide6 only ships Fusion/Windows.
 os.environ.pop("QT_STYLE_OVERRIDE", None)
-# The Linux bundle carries Qt and no GTK (packaging/linux/trim_bundle.py says why). File dialogs
-# are the desktop's own, asked for through its portal; where there is none Qt shows its own.
 if sys.platform.startswith("linux"):
     os.environ["QT_QPA_PLATFORMTHEME"] = "xdgdesktopportal"
 
-# Programs ELI starts get the machine's environment, not the bundle's libraries and paths
-# (eli/core/host_env.py). Before the python passthrough, so helper processes are covered too.
 try:
     from eli.core.host_env import install as _install_host_env
     _install_host_env()
 except Exception as _host_env_exc:
     print(f"[ELI] host environment for child programs not installed: {_host_env_exc}", file=sys.stderr)
 
-# A library Windows refuses is reported to ELI, which says why, not by a "Bad Image" box per attempt; before
-# the python passthrough, so the probes ELI starts are covered.
 try:
     from eli.core.llama_cpu_compat import quiet_loader_errors as _quiet_loader_errors
     _quiet_loader_errors()
 except Exception as _loader_exc:
     print(f"[ELI] loader error mode left as it was: {_loader_exc}", file=sys.stderr)
 
-# Interpreter switches a helper may put first, as `python` takes them (-I, -u, -B, -X utf8, ...). In a
-# frozen app only -u changes anything; -I and -P also keep the script's folder off sys.path.
 _PY_SWITCHES = re.compile(r"-[IuBEsSOqbdvxRP]+")
 _PY_VALUED = ("-X", "-W")
 
@@ -146,7 +135,6 @@ def _run_python_invocation(kind, target, rest, switches):
     sys.exit(0)
 
 
-# python passthrough for self-spawned helpers (see module docstring), before anything heavy loads.
 if __name__ == "__main__":
     _helper = _python_invocation(sys.argv[1:])
     if _helper is not None:
@@ -171,9 +159,7 @@ def _assert_paths_outside_bundle() -> None:
         "config_dir": Path(_paths.config_dir()),
         "models_dir": Path(_paths.models_dir()),
         "remediation_root": _grem._root(),
-        # runtime WRITE targets that shipped broken once each — keep gated
         "persona_auto_file": Path(_persona.auto_path()),
-        # the tree the code examiner and self-improvement write, as they find it when they use it
         "code_examiner_root": __import__("eli.runtime.self_improvement", fromlist=["_patch_root"])._patch_root(),
         "image_artifacts_dir": Path(_img_paths.artifacts_dir()),
         "custom_agents_dir": Path(os.environ.get("ELI_CUSTOM_AGENTS_DIR", "")) if os.environ.get("ELI_CUSTOM_AGENTS_DIR") else Path(_paths.project_root()) / "eli",
@@ -189,9 +175,6 @@ def _assert_paths_outside_bundle() -> None:
     probe.parent.mkdir(parents=True, exist_ok=True)
     probe.write_text("ok", encoding="utf-8")
     probe.unlink()
-    # Speech input: a recording is read here into the 16 kHz samples faster-whisper is given, so it
-    # never opens the file itself (PyAV 18 refused the argument faster-whisper 1.2.1 passes, and
-    # every transcription in 2.5.11 failed with nothing at build time to say so).
     import tempfile
     import wave
     from eli.perception.local_whisper_stt import _audio_for_whisper
@@ -206,15 +189,11 @@ def _assert_paths_outside_bundle() -> None:
         if isinstance(_samples, str) or not (15900 <= len(_samples) <= 16100):
             raise RuntimeError("selftest: a recording cannot be read into 16 kHz samples for speech input")
     print("selftest: speech input reads a recording into 16 kHz samples")
-    # and faster-whisper imports without PyAV, which no build carries (its FFmpeg holds x264, under the GPL)
     from eli.perception.local_whisper_stt import faster_whisper as _faster_whisper
     if not hasattr(_faster_whisper(), "WhisperModel"):
         raise RuntimeError("selftest: faster-whisper does not import for speech input")
     print("selftest: faster-whisper imports without PyAV")
     if os.environ.get("ELI_REQUIRE_VOICES") == "1":
-        # The voice must SPEAK in the frozen app, not merely be on disk: misaki, spaCy's tagger, the
-        # unknown-word model and onnxruntime each load on the first reply, and a piece the spec did
-        # not collect fails only there.
         from eli.runtime import voice_assets as _va
         from eli.perception import tts_kokoro as _tk
         if _va.kokoro_files() is None or _va.kokoro_voice_file(_tk.DEFAULT_VOICE) is None:
@@ -229,12 +208,8 @@ def _selftest() -> int:
     import traceback
     try:
         import eli                                    # noqa: F401
-        # Replicate the real launch order: eli.gui.app:main runs the DB/schema
-        # bootstrap BEFORE importing the GUI module (whose import opens the
-        # memory DB).
         from eli.core.init_data import bootstrap_once
         bootstrap_once()
-        # the module eli.gui.app:main opens: the full GUI import chain (Qt, plugins, memory)
         import eli.gui.main_window as gui
         import api.server                             # noqa: F401  web/phone server stack
         import segno                                  # noqa: F401  LAN QR codes in GUI
@@ -244,20 +219,15 @@ def _selftest() -> int:
         if not _qr.startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError("qr_png_bytes did not return a PNG (segno/QR broken in bundle)")
         import llama_cpp                              # noqa: F401  native inference libs load
-        # llama_cpp must import from REAL files on disk (module_collection_mode
-        # "py") or the GPU pack cannot shadow it via sys.path.
         if getattr(sys, "frozen", False) and not Path(llama_cpp.__file__).is_file():
             raise RuntimeError(
                 f"llama_cpp imported from the frozen archive, not from disk "
                 f"({llama_cpp.__file__}) — GPU pack shadowing would be broken"
             )
         _assert_paths_outside_bundle()
-        # every action module is in the build and imports: one that does not takes its actions with it
         from eli.execution import effectors as _effectors
         if _effectors.failed():
             raise RuntimeError(f"effector modules did not load: {_effectors.failed()}")
-        # A Qt binding that loses a reference to None on each call kills the app within the hour on
-        # Python before 3.12 (PySide6 6.12.0 on 3.11). The reserve hides it; the build must not ship it.
         from eli.core.singleton_refs import none_refs_lost_per_qt_call
         _lost = none_refs_lost_per_qt_call()
         if _lost > 0.5:
@@ -266,10 +236,6 @@ def _selftest() -> int:
                                f"on Python {sys.version.split()[0]}; build with a version that does not")
         print(f"selftest OK — ELI {gui.APP_VERSION}, python {sys.version.split()[0]}")
 
-        # Report the inference runtime and whether it can actually reach a GPU.
-        # A user whose GPU silently stopped working had no single command to
-        # ask; the answer was buried in a Hardware Tuning panel. This is also
-        # how a GPU pack regression gets caught before it ships.
         try:
             _from_pack = "runtime/gpu" in str(llama_cpp.__file__).replace("\\", "/")
             _offload = bool(llama_cpp.llama_supports_gpu_offload())
@@ -277,7 +243,6 @@ def _selftest() -> int:
                   f"({'GPU pack' if _from_pack else 'bundled'})")
             print(f"  GPU offload      : {'YES' if _offload else 'NO (CPU only)'}")
             if _from_pack and not _offload:
-                # The pack is the thing in the way; the bundle would be better.
                 print("  WARNING: the GPU pack is active but cannot reach a GPU "
                       "backend. Reinstall it (ELI --install-gpu-pack --force) "
                       "or remove it (ELI --remove-gpu-pack).")
@@ -288,7 +253,7 @@ def _selftest() -> int:
         tb = traceback.format_exc()
         if sys.stderr is not None:
             sys.stderr.write(tb)
-        try:  # windowed exes have no visible stderr — leave a breadcrumb file
+        try:
             Path("eli_selftest_error.log").write_text(tb, encoding="utf-8")
         except Exception:
             pass
@@ -416,10 +381,6 @@ def _fresh_start(argv: list[str]) -> int:
     return 0
 
 
-# This product line. Every menu entry, icon and command the AppImage installs is named for it, and it
-# only ever replaces or removes its own: v2, v3, the first version (eli-ai), ELI Legal and ELI VR are
-# separate products. (Until v2.5.17 / v3.0.138 the AppImage deleted every eli*.desktop in the menu,
-# other products' too, and pointed the generic ~/.local/bin/eli at itself; v3 wrote eli-v2 names.)
 _LINE = "v3"
 _STEM = f"eli-{_LINE}"
 
@@ -502,7 +463,6 @@ def _bundle_version() -> str:
             text = pyproject.read_text(encoding="utf-8")
             for line in text.splitlines():
                 if line.strip().startswith("version"):
-                    # version = "2.4.28"
                     return line.split("=", 1)[1].strip().strip("\"'")
         except Exception:
             continue
@@ -526,7 +486,7 @@ def _desktop_needs_refresh(appimage: str, version: str) -> bool:
     try:
         files = _desktop_files()
         apps = files["eli"].parent
-        desks = [d for d in apps.glob("eli*.desktop") if _is_own_desktop_entry(d)]  # another product's are not ours
+        desks = [d for d in apps.glob("eli*.desktop") if _is_own_desktop_entry(d)]
         if not desks:
             return False
         for desk in desks:
@@ -539,7 +499,6 @@ def _desktop_needs_refresh(appimage: str, version: str) -> bool:
             for line in text.splitlines():
                 if not line.startswith("Exec="):
                     continue
-                # Exec="/path/to/AppImage" [--flags]
                 raw = line.split("=", 1)[1].strip()
                 path = raw.split(None, 1)[0].strip().strip('"').strip("'")
                 if path.lower().endswith(".appimage") and not os.path.isfile(path):
@@ -549,7 +508,7 @@ def _desktop_needs_refresh(appimage: str, version: str) -> bool:
             return False
         prev = marker.read_text(encoding="utf-8", errors="ignore").strip()
         if prev in ("", "asked"):
-            return True  # legacy marker — rewrite once with version + current AppImage
+            return True
         if version and prev != version:
             return True
     except Exception:
@@ -577,7 +536,6 @@ def _integrate(quiet: bool = False) -> int:
     bundle = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
     version = _bundle_version()
     files = _desktop_files()
-    # replace this line's stale entries from any older install (never another product's)
     _remove_own_desktop_entries()
     files["icon"].parent.mkdir(parents=True, exist_ok=True)
     src_icon = bundle / "packaging" / "desktop" / "eli-256.png"
@@ -600,10 +558,6 @@ def _integrate(quiet: bool = False) -> int:
         if version:
             body += f"X-ELI-Version={version}\n"
         files[key].write_text(body, encoding="utf-8")
-    # Keep this line's own command on PATH pointing at THIS AppImage — otherwise a leftover
-    # portable wrapper (e.g. 2.4.24) keeps launching after users install a newer
-    # AppImage and wonder why CUDA packs / loaders still crash. The generic ``eli``
-    # is removed only when it is one this line wrote; another product's is left alone.
     try:
         shim, generic = _command_shims()
         shim.parent.mkdir(parents=True, exist_ok=True)
@@ -621,16 +575,12 @@ def _integrate(quiet: bool = False) -> int:
         if not quiet:
             print(f"[integrate] could not write ~/.local/bin/{_STEM} ({exc})", file=sys.stderr)
     _mark_desktop_integrated(version)
-    # Kill leftover Desktop / menu stubs that still Path= to deleted portables
-    # (GNOME fails before Exec — AppImage refresh alone never reaches those icons).
     try:
         from eli.runtime.desktop_launchers import scrub_stale_eli_desktops
         removed = scrub_stale_eli_desktops()
         if removed and not quiet:
             for p in removed:
                 print(f"[integrate] removed stale launcher: {p}")
-        # Refresh copies of the menu entries the user dragged onto ~/Desktop so they match;
-        # nothing is put on the desktop that was not there.
         desk = Path.home() / "Desktop"
         if desk.is_dir():
             for key in ("eli", "server", "uninstall"):
@@ -689,11 +639,6 @@ def _first_run_integrate_offer() -> None:
         return
     appimage = _resolve_appimage_path()
     if not appimage:
-        # Running the extracted AppRun (or not an AppImage) — nothing to point a
-        # launcher at. Say so once, so "no menu icon" is diagnosable instead of a
-        # silent no-op. Users on lean distros who were told to use
-        # --appimage-extract-and-run are fine (that DOES set APPIMAGE); only the
-        # raw extracted AppRun path lands here.
         print(
             "[ELI] app-menu integration skipped: launch the .AppImage directly "
             "(not the extracted AppRun) to get menu icons, or run:  ELI --integrate",
@@ -825,7 +770,6 @@ def _first_run_model_offer() -> None:
                 "model (a download resumes where it stopped).",
             )
     except Exception:
-        # never blocks the window, which offers the models in its own first-boot wizard; said in the console log
         import traceback
         print("[first-run] the model chooser could not be shown:\n" + traceback.format_exc(), file=sys.stderr)
 
@@ -875,15 +819,9 @@ def _verify_cpu_runtime() -> None:
     try:
         from eli.core.llama_cpu_compat import runtime_failure, runtime_failure_notice, runtime_identity, runtime_smoke_test
     except Exception:
-        # The check itself is unavailable; that is no evidence against the CPU.
         print("[cpu-check] llama_cpu_compat unavailable — skipping runtime probe")
         return
 
-    # The check costs a process spawn plus a backend init, so it is paid ONCE per
-    # runtime rather than on every launch. The marker holds the identity of the app's
-    # own engine (its native libraries: an update rebuilt them under the same llama.cpp
-    # version) and is invalidated whenever the GPU pack changes, because swapping the
-    # pack swaps the native binary this is asserting about.
     ok_marker = None
     bundled = runtime_identity(Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "llama_cpp")
     try:
@@ -912,19 +850,11 @@ def _verify_cpu_runtime() -> None:
         return
     print(f"[cpu-check] llama-cpp runtime did not start: {detail}")
 
-    # An active GPU pack shadows the bundled runtime and is the most likely source
-    # of a binary built for a newer CPU. Retry with the pack switched OFF.
-    #
-    # It has to be the ENV switch, not deactivate_gpu_pack(): that clears sys.path
-    # and sys.modules in THIS process, while the smoke test measures a CHILD, whose
-    # runtime hook would re-activate the pack from disk and reproduce the same
-    # crash. ELI_DISABLE_GPU_PACK is read by the hook, so the child inherits it.
     if not os.environ.get("ELI_DISABLE_GPU_PACK"):
         os.environ["ELI_DISABLE_GPU_PACK"] = "1"
         ok, detail = runtime_smoke_test()
         if ok:
             print("[cpu-check] bundled runtime starts once the GPU pack is disabled")
-            # Persist it, or every launch pays the same crash and retry.
             try:
                 from eli.core.paths import project_root
                 _rt = Path(project_root()) / "runtime"
@@ -946,11 +876,8 @@ def _verify_cpu_runtime() -> None:
             except Exception:
                 print("[cpu-check] could not show the GPU pack notice")
             return
-        # The pack was not the problem — do not leave it disabled.
         os.environ.pop("ELI_DISABLE_GPU_PACK", None)
 
-    # The notice names what stopped it: Windows refusing the file is not the processor (an Application
-    # Control policy blocked llama.dll on a PC whose CPU runs it, and this said "not supported").
     try:
         _message_box_warning(*runtime_failure_notice(detail))
     except Exception:
@@ -987,15 +914,10 @@ def _first_run_gpu_offer() -> None:
 
         if marker.is_file():
             choice = marker.read_text(encoding="utf-8", errors="replace").strip()
-            # A pack the person chose that failed to update is not a choice of the CPU (a failed
-            # download used to be recorded so, and every start after stayed on the CPU): tried again.
             if choice.startswith("cpu") and not (choice == "cpu-install-failed" and _gp.outdated_pack(dest)):
                 return
 
         if _gp.gpu_pack_looks_installed(dest) or _gp.gpu_pack_operational(dest):
-            # Failing to activate in THIS process is not evidence the pack is broken
-            # (it was verified at install). Deleting its marker here is what made
-            # an unpinned release throw away working packs and ask for the download again.
             if not _gp.activate_gpu_pack_runtime(dest, verify=True):
                 print("[gpu-pack] installed pack not active this session; "
                       "running on the bundled runtime")
@@ -1004,8 +926,6 @@ def _first_run_gpu_offer() -> None:
         old = _gp.outdated_pack(dest)
         chosen = _gp._pack_backend(dest) if old else ""
         if chosen:
-            # Chosen under an earlier ELI whose llama.cpp this one no longer runs: the pack follows
-            # the app, same backend, without asking again.
             nvidia, vulkan = chosen == "cuda", chosen == "vulkan"
             label = (f"Updating the GPU pack to match this version of ELI "
                      f"(llama.cpp {old} → {_gp.bundled_runtime_version()})…")
@@ -1019,7 +939,6 @@ def _first_run_gpu_offer() -> None:
                 return
             blocked = gpu_pack_blocked()
             if blocked:
-                # no download that cannot be used, and said once: offered again once it is off, no choice recorded
                 print(f"[gpu-pack] {blocked}")
                 told = runtime / ".gpu_blocked_told"
                 if not told.exists():
@@ -1072,8 +991,6 @@ def _first_run_gpu_offer() -> None:
         )
         if rc == 0 and _gp.gpu_pack_operational(dest):
             marker.write_text("gpu-vulkan" if (vulkan and not nvidia) else "gpu", encoding="utf-8")
-            # Verified just now in its own process; if this one cannot switch to it (the bundled
-            # runtime is already loaded), the next start will. Its marker stays.
             if not _gp.activate_gpu_pack_runtime(dest, verify=True):
                 print("[gpu-pack] installed and verified; active from the next start")
         elif rc != 0:
@@ -1091,8 +1008,6 @@ def _first_run_gpu_offer() -> None:
             )
             from eli.core.llama_cpu_compat import runtime_failure
             if runtime_failure(reason) == "blocked":
-                # Not "fully functional on the processor": that build is ELI's own too, and Windows may refuse
-                # it the same way; the check that follows says so if it does.
                 body = ("Windows did not let the GPU acceleration pack load. ELI runs on its processor build if "
                         f"Windows allows that one; if not, the next notice says what to do. Retry with: {retry}")
             else:
@@ -1109,12 +1024,11 @@ def _first_run_gpu_offer() -> None:
                 body += f"\n\nFull log: {log_path}"
             _message_box_warning("ELI - GPU acceleration", body)
     except Exception:
-        # never blocks the window, whose start-up window offers the pack too; said in the console log
         import traceback
         print("[gpu-pack] the GPU pack offer could not be made:\n" + traceback.format_exc(), file=sys.stderr)
 
 
-_SINGLETON_LOCK = None   # the open lock file; the OS holds the lock until this process ends
+_SINGLETON_LOCK = None
 
 
 def _gui_singleton_or_exit() -> None:
@@ -1184,9 +1098,6 @@ def _mode() -> str:
         return "selftest"
     if "--license" in argv or "--licence" in argv:
         return "license"
-    # ELI's own commands, read by eli/__main__.py as in a source tree: a frozen ELI spawns
-    # `ELI --bundle <id>` (eli/bundles) and tells other apps to run `ELI --mcp-server`
-    # (connection_config), and this entry opened its window for each, which met the single-instance guard.
     if any(flag in argv for flag in _CLI_COMMANDS):
         return "cli"
     if "--install-gpu-pack" in argv:
@@ -1207,8 +1118,6 @@ def _mode() -> str:
 
 if __name__ == "__main__":
     # License flags first: this entry point never goes through eli/__main__.py,
-    # so without this the GUI's own gate fires before the flags are seen and
-    # `ELI --activate-key …` can never succeed on a frozen build.
     try:
         from eli.licensing.flags import handle_license_flags
 
@@ -1217,7 +1126,7 @@ if __name__ == "__main__":
             sys.exit(_license_rc)
     except SystemExit:
         raise
-    except Exception as _exc:  # never let flag handling block a normal launch
+    except Exception as _exc:
         print(f"[ELI] license flag handling unavailable: {_exc}", file=sys.stderr)
 
     mode = _mode()

@@ -7,10 +7,8 @@ DAY = 86400.0
 NOW = 1_800_000_000.0
 
 
-# ── origin ────────────────────────────────────────────────────────────────
 def test_the_live_misfiled_rows_are_classified_correctly():
     assert P.classify_origin("eli_reflection", "insight", ["eli_insight", "auto"]) == P.ORIGIN_TELEMETRY
-    # the reflection aggregate that was stored with the default source
     assert P.classify_origin("user", "memory", ["reflection", "auto"],
                              "Reflection (24h): Top topics: self, buddy") == P.ORIGIN_TELEMETRY
     assert P.classify_origin("news_synthesis", "news_reflection", []) == P.ORIGIN_NEWS
@@ -59,14 +57,12 @@ def test_tallies_are_not_embedded():
     assert P.wants_vector_index(P.ORIGIN_USER)
 
 
-# ── identity of a statement ──────────────────────────────────────────────
 def test_text_key_ignores_case_and_punctuation():
     assert P.text_key("No, no -- I am your father!") == P.text_key("no no i am your FATHER")
     assert P.text_key("a") != P.text_key("b")
     assert P.text_key("   ") == ""
 
 
-# ── strength ─────────────────────────────────────────────────────────────
 def _s(days, imp=0.6, origin=P.ORIGIN_USER, seen=1, rec=0, half=30.0, pinned=False):
     return P.strength(NOW, NOW - days * DAY, imp, origin, seen, rec, half, pinned)
 
@@ -97,7 +93,6 @@ def test_derived_rows_fade_faster_than_the_users_words():
 def test_important_user_facts_never_fade():
     assert _s(5000, imp=0.95) == 1.0
     assert _s(5000, pinned=True) == 1.0
-    # importance alone doesn't pin ELI's own statements
     assert _s(5000, imp=0.95, origin=P.ORIGIN_TELEMETRY) < 1.0
 
 
@@ -105,11 +100,10 @@ def test_half_life_is_derived_from_usage():
     assert P.adaptive_half_life_days([1] * 20) == P.DEFAULT_HALF_LIFE_DAYS
     assert P.adaptive_half_life_days([14] * 20) > P.adaptive_half_life_days([1] * 20)
     assert P.adaptive_half_life_days([400] * 20) == P.MAX_HALF_LIFE_DAYS
-    assert P.adaptive_half_life_days([1, 2]) == P.DEFAULT_HALF_LIFE_DAYS   # too little history
+    assert P.adaptive_half_life_days([1, 2]) == P.DEFAULT_HALF_LIFE_DAYS
     assert math.isclose(P.adaptive_half_life_days([14] * 20), 30 * math.sqrt(14), rel_tol=1e-6)
 
 
-# ── archive ──────────────────────────────────────────────────────────────
 def test_nothing_the_user_said_is_ever_archived():
     assert not P.should_archive(P.ORIGIN_USER, 0.05, 0, 0.1)
 
@@ -125,7 +119,6 @@ def test_used_or_important_derived_rows_stay():
     assert not P.should_archive(P.ORIGIN_TELEMETRY, 0.5, 0, 0.5)
 
 
-# ── merging duplicates ───────────────────────────────────────────────────
 def test_a_merge_keeps_the_first_date_and_counts_every_sighting():
     m = P.merge_group([
         {"ts": 100.0, "seen_count": 1, "importance": 0.6},
@@ -139,10 +132,6 @@ def test_a_merge_keeps_the_first_date_and_counts_every_sighting():
     assert m["recall_count"] == 3 and m["last_recalled"] == 250.0
 
 
-# ── how readily a memory comes to mind ───────────────────────────────────────────────────────────
-# The forgetting curve says how long a row is kept; these say how readily it is recalled, after
-# ACT-R: faded uses summed, and a share among look-alikes.
-
 import math
 
 import pytest
@@ -155,7 +144,7 @@ def test_a_use_just_now_comes_to_mind_more_readily_than_one_last_month():
 
 
 def test_many_uses_spread_over_months_outweigh_one_use_yesterday():
-    spread = P.base_activation(10, 300.0, [20.0])       # ten uses over ten months, the last three weeks ago
+    spread = P.base_activation(10, 300.0, [20.0])
     once = P.base_activation(1, 1.0, [1.0])
     assert spread > once
 
@@ -178,7 +167,7 @@ def test_the_curves_own_factors_carry_over_as_log_terms():
 
 def test_look_alikes_compete_and_the_stronger_one_comes_first():
     acts = [2.0, 2.0, 0.5]
-    same = [[0, 1, 0], [1, 0, 0], [0, 0, 0]]          # the first two say the same thing
+    same = [[0, 1, 0], [1, 0, 0], [0, 0, 0]]
     shared = P.compete(acts, same)
     assert shared[0] == pytest.approx(2.0 - math.log(2.0)) and shared[2] == 0.5, "an equal look-alike halves the share; the unlike one is untouched"
     stronger = P.compete([3.0, 2.0], [[0, 1], [1, 0]])

@@ -7,14 +7,10 @@ import time
 from eli.runtime.background_tasks import BackgroundTasks
 
 
-# ── background task manager ─────────────────────────────────────────────────
-
 def test_background_job_marks_inference_background_so_it_yields():
-    # A background job's model calls must be marked background so a foreground turn
-    # preempts them (no more 200-530s memory waits queued behind a PDF/codegen job).
     import eli.cognition.gguf_inference as gi
     from eli.runtime.background_tasks import BackgroundTasks
-    gi.set_background_inference(False)  # this (main) thread = foreground
+    gi.set_background_inference(False)
     bt = BackgroundTasks(max_workers=1)
     seen = {}
     try:
@@ -22,8 +18,8 @@ def test_background_job_marks_inference_background_so_it_yields():
             seen["bg"] = gi.is_background_inference()
             return "ok"
         bt.wait(bt.submit("job", _job), timeout=5)
-        assert seen.get("bg") is True            # job inference is background → yields
-        assert gi.is_background_inference() is False  # foreground thread untouched
+        assert seen.get("bg") is True
+        assert gi.is_background_inference() is False
     finally:
         bt.shutdown()
 
@@ -84,8 +80,6 @@ def test_background_captures_failure():
         bt.shutdown()
 
 
-# ── cost / should-background heuristic ──────────────────────────────────────
-
 def test_cost_light_vs_heavy():
     from eli.coding.cost import should_background
     assert should_background("add two numbers")["background"] is False
@@ -100,12 +94,9 @@ def test_cost_explicit_phrasing_wins():
 
 
 def test_cost_open_ended_backgrounds():
-    # Open-ended/hard tasks must background (they ran foreground and blocked the
-    # UI for minutes before this fix).
     from eli.coding.cost import should_background
     assert should_background("solve the P vs NP problem")["background"] is True
     assert should_background("design a compiler from scratch")["background"] is True
-    # …but a trivial script stays foreground.
     assert should_background("write a function to add two numbers")["background"] is False
 
 
@@ -145,8 +136,6 @@ def test_examine_recall_skips_background():
     assert result is None
 
 
-# ── executor job-inspection actions ─────────────────────────────────────────
-
 def test_executor_check_and_list_jobs():
     from eli.runtime.background_tasks import get_background_tasks
     from eli.execution.executor_enhanced import execute
@@ -180,11 +169,11 @@ def test_a_job_reports_how_far_it_has_got_and_what_is_left():
 
     jid = bt.submit("Analyse 4 PDFs: physics", work)
     assert half.wait(5)
-    bt._tasks[jid].progress["since"] -= 60          # two of four took a minute: a minute to go
+    bt._tasks[jid].progress["since"] -= 60
     t = bt.get(jid)
     assert 55 <= t["eta_s"] <= 65
     assert t["progress"]["done"] == 2 and t["progress"]["total"] == 4 and t["eta_s"] is not None
-    msg = execute("CHECK_JOB", {})["content"]                 # no number: the running job
+    msg = execute("CHECK_JOB", {})["content"]
     assert f"#{jid}" in msg and "Reading: 2 of 4" in msg and "left" in msg
     from eli.execution.router_enhanced import route
     assert route("cool, do you have an eta?")["action"] == "CHECK_JOB"
@@ -221,12 +210,12 @@ def test_the_record_outlives_the_session_and_a_cut_off_job_reads_as_cut_off(tmp_
         if bt.get(cut)["status"] == "running":
             break
         time.sleep(0.01)
-    again = BackgroundTasks(max_workers=1, ledger=ledger)     # what the next start finds
+    again = BackgroundTasks(max_workers=1, ledger=ledger)
     release.set()
     bt.wait(cut, timeout=5)
     assert again.get(done)["status"] == "done" and again.get(done)["note"] == "2 of 2 read"
     assert again.get(cut)["status"] == "interrupted" and again.get(cut)["meta"]["targets"] == ["/b"]
-    assert again.submit("next", lambda: 1) > cut        # ids carry on
+    assert again.submit("next", lambda: 1) > cut
 
 
 def test_someone_is_told_when_their_job_ends():
@@ -412,5 +401,5 @@ def test_what_a_kind_of_job_takes_per_item_is_read_from_the_record(tmp_path):
                               meta={"action": "ANALYZE_PDF_FOLDER", "files": files})
     bt._tasks[9] = Task(id=9, name="Other", status="done", started=0.0, finished=999.0,
                         meta={"action": "CODE_SOLVE", "files": 1})
-    assert bt.seconds_per("ANALYZE_PDF_FOLDER", "files") == 10.0       # 10, 10, 20 s a file: a failed,
-    assert bt.seconds_per("CODE_SOLVE", "files") == 999.0               # empty or other kind is not it
+    assert bt.seconds_per("ANALYZE_PDF_FOLDER", "files") == 10.0
+    assert bt.seconds_per("CODE_SOLVE", "files") == 999.0

@@ -38,7 +38,6 @@ def eng(tmp_path, monkeypatch):
     monkeypatch.setattr(CognitiveEngine, "_maybe_store_memory",
                         lambda self, text, role="user": self._episodic.append((role, text)))
     yield e
-    # the audit row is written from a queue: let it land in this test's database, not the next one's
     from eli.runtime import orchestrator_audit_ledger
     orchestrator_audit_ledger.flush(timeout=10.0)
 
@@ -66,7 +65,7 @@ def test_a_middleware_answer_stores_both_turns_in_order(eng):
 
 def test_an_orchestrator_stream_reply_is_stored(eng):
     def impl(self, user_input, *a, **k):
-        self._store_user_turn(user_input)  # the pipeline's own early store
+        self._store_user_turn(user_input)
 
         def g():
             yield "Crisp as "
@@ -97,12 +96,11 @@ def test_a_split_message_is_stored_once_as_the_user_typed_it(eng):
             parts = [self.process("what is the capital of peru?"),
                      self.process("who won the match yesterday?")]
             return "\n\n".join(p["content"] for p in parts)
-        self._store_user_turn(user_input)  # children behave like real turns
+        self._store_user_turn(user_input)
         self._store_assistant_turn(f"answer to {user_input}")
         return {"ok": True, "action": "CHAT", "content": f"answer to {user_input}"}
 
     _run(eng, impl, msg)
-    # The store-time governor folds paragraph breaks into spaces.
     assert [(r, " ".join(t.split())) for r, t in _roles(eng)] == [
         ("user", msg),
         ("assistant", "answer to what is the capital of peru? "
@@ -116,7 +114,6 @@ def test_a_followthrough_rerun_never_becomes_a_user_turn(eng):
             def reply():
                 yield "Sure. Let me check the news for you."
             return self._stream_with_followthrough(reply(), user_input)
-        # The re-run: a real turn would store both sides of itself.
         self._store_user_turn(user_input)
         self._store_assistant_turn("Headline A")
         return {"ok": True, "action": "NEWS_FETCH", "content": "Headline A"}
@@ -185,15 +182,11 @@ def test_a_turn_finalize_turn_already_handled_is_left_alone(eng):
                       intent={"action": "CHAT"}, result={"ok": True}, trace={})
         return {"ok": True, "action": "CHAT", "content": "Sure thing."}
 
-    # (the reply is not "Done.": on a chat turn in which nothing ran, that is a report of an
-    # act and the claim check replaces it)
     with patch.object(CognitiveEngine, "_learn_from_result", lambda *a, **k: None):
         _run(eng, impl, "do the thing")
     assert _roles(eng) == [("user", "do the thing"), ("assistant", "Sure thing.")]
     assert eng._episodic == []
 
-
-# ── the splitter no longer cuts a challenge into separate turns ──────────────
 
 class _ReachedPipeline(BaseException):
     pass

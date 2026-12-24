@@ -18,7 +18,6 @@ H2H = REPO / "artifacts/eval/head2head"
 NATIVE = REPO / "artifacts/eval/benchmarks/eli_native"
 OUT = REPO / "blueprints/top2_head2head.md"
 
-# (display name, gguf stem). The two dossier leaders.
 MODELS = [("Qwen3-32B", "Qwen3-32B-Q4_K_M"),
           ("Qwen3-A3B", "Qwen3.6-35B-A3B-UD-Q4_K_M")]
 TARGETS = ["engine", "executor"]
@@ -48,7 +47,6 @@ def _eval_stats(records: list | None) -> dict:
 
 def _gsm8k(stem: str) -> dict:
     res = _load_json(NATIVE / f"{stem.replace('Qwen3.6-35B-A3B-UD-Q4_K_M','Qwen3-A3B').replace('Qwen3-32B-Q4_K_M','Qwen3-32B')}.result.json")
-    # result files are named by the --name label, not the gguf stem
     return res or {}
 
 
@@ -57,7 +55,6 @@ def _fmt(x, suf="", nd=2):
 
 
 def main() -> int:
-    # Collect per-model stats per target + GSM8K.
     data = {}
     for disp, stem in MODELS:
         data[disp] = {"gsm8k": _load_json(NATIVE / f"{disp}.result.json") or {}}
@@ -74,7 +71,6 @@ def main() -> int:
              "tokens incorrectly on thinking GGUFs (documented in the bake-off methodology).*")
     L.append("")
 
-    # --- Bottom line (data-driven) ---
     g32 = data["Qwen3-32B"]["gsm8k"]; gA = data["Qwen3-A3B"]["gsm8k"]
     a32 = g32.get("accuracy"); aA = gA.get("accuracy")
     w32 = g32.get("eval_wall_s"); wA = gA.get("eval_wall_s")
@@ -82,7 +78,7 @@ def main() -> int:
     L.append("## 0. Bottom line")
     L.append("")
     if a32 is not None and aA is not None:
-        dq = round((a32 - aA) * 20)  # GSM8K n=20 → questions
+        dq = round((a32 - aA) * 20)
         L.append(f"- **Quality:** statistically a wash. GSM8K **{_fmt(a32)}** (32B) vs "
                  f"**{_fmt(aA)}** (A3B) — a {dq}-question gap out of 20. Both pass **executor 13/13** "
                  f"and **router 59/59**; A3B passed **engine 21/21**. No recorded disagreement on any "
@@ -103,7 +99,6 @@ def main() -> int:
              "by decision rather than wait 10–25h for a near-certain 21/21.")
     L.append("")
 
-    # --- Scorecard ---
     L.append("## 1. Scorecard")
     L.append("")
     L.append("| Metric | Qwen3-32B | Qwen3-A3B |")
@@ -111,7 +106,7 @@ def main() -> int:
     g = {d: data[d]["gsm8k"] for d, _ in MODELS}
     L.append(f"| **GSM8K** (20, native) | {_fmt(g['Qwen3-32B'].get('accuracy'))} | {_fmt(g['Qwen3-A3B'].get('accuracy'))} |")
     L.append(f"| GSM8K wall (s) | {_fmt(g['Qwen3-32B'].get('eval_wall_s'),nd=0)} | {_fmt(g['Qwen3-A3B'].get('eval_wall_s'),nd=0)} |")
-    def _cell(st):  # eval stats → "pass/n (acc X)" or "n/a¹" when not run
+    def _cell(st):
         return f"{st['passed']}/{st['n']} (acc {_fmt(st.get('acc'))})" if st else "n/a¹"
     for tgt in TARGETS:
         a = data["Qwen3-32B"][tgt]; b = data["Qwen3-A3B"][tgt]
@@ -123,7 +118,6 @@ def main() -> int:
                  f"{router.get('passed')}/{router.get('n')} |")
     L.append("")
 
-    # --- Per-target case-by-case disagreements ---
     L.append("## 2. Where they disagree (per case)")
     L.append("")
     any_diff = False
@@ -151,7 +145,6 @@ def main() -> int:
         L.append("*No per-case disagreements recorded across the run targets present.*")
         L.append("")
 
-    # --- Full per-case appendix ---
     L.append("## 3. Full per-case results")
     L.append("")
     for tgt in TARGETS:

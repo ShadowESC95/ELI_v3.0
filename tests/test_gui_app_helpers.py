@@ -12,14 +12,11 @@ from eli.gui import app
 
 
 def test_kv_cache_mb_math_without_a_model_file():
-    # only when no model file can be read: 2048 ctx * 32 layers * 6000 B / 1 MiB = 375 MB
     from eli.core.hardware_profile import _kv_cache_mb
     assert round(_kv_cache_mb(2048, 32), 1) == 375.0
-    # the quantized cache ELI loads is q8_0: 34 bytes for 32 values, against fp16's 64
     assert _kv_cache_mb(2048, 32, quant=True) == _kv_cache_mb(2048, 32) * 34 / 64
 
 
-# --------------------------------------------------------------------------- #
 def _plan(**kw):
     from eli.core import load_plan
     base = dict(model_path="m.gguf", n_ctx=16384, n_gpu_layers=29, n_batch=256, n_threads=6,
@@ -48,12 +45,10 @@ def test_auto_tune_of_an_unreadable_file_is_the_request_as_given(tmp_path, monke
     assert params["n_ctx"] >= 2048 and params["n_threads"] >= 1
 
 
-# --------------------------------------------------------------------------- #
 def test_config_round_trip(monkeypatch):
     store: dict = {}
     monkeypatch.setattr(app, "save_settings", lambda c: store.clear() or store.update(c))
     monkeypatch.setattr(app, "load_settings", lambda: dict(store))
-    # _save_config strips legacy keys before persisting.
     app._save_config({"temperature": 0.5, "gpu_layers": 99, "context_size": 4096})
     assert "gpu_layers" not in store and "context_size" not in store
     assert store["temperature"] == 0.5
@@ -70,7 +65,7 @@ def test_the_window_keeps_its_console_log_once_its_folders_are_set(monkeypatch, 
     class _Stop(BaseException):
         pass
 
-    monkeypatch.setattr(sys, "executable", str(tmp_path / "venv" / "bin" / "python"))   # pins no root
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "venv" / "bin" / "python"))
     monkeypatch.setattr("eli.licensing.launch_gate.ensure_license_or_exit",
                         lambda **k: order.append("licence"))
     monkeypatch.setattr(L, "keep_console_log", lambda *a, **k: order.append("console") or None)
@@ -100,7 +95,7 @@ def test_a_returning_launch_writes_nothing_and_setup_writes_only_what_it_chose(m
     def _stop(*a, **k):
         raise _Stop()
 
-    monkeypatch.setattr(sys, "executable", str(tmp_path / "venv" / "bin" / "python"))   # pins no root
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "venv" / "bin" / "python"))
     monkeypatch.setattr("eli.licensing.launch_gate.ensure_license_or_exit", lambda **k: None)
     monkeypatch.setattr("eli.utils.log.keep_console_log", lambda *a, **k: None)
     monkeypatch.setattr("eli.core.init_data.bootstrap_once", lambda: None)
@@ -112,8 +107,6 @@ def test_a_returning_launch_writes_nothing_and_setup_writes_only_what_it_chose(m
             "n_ctx": 12288, "theme": "a-default", "ram_budget_percent": 61}
     monkeypatch.setattr(app, "_load_config", lambda: dict(view))
     monkeypatch.setattr(app, "save_settings", lambda c: saved.append(dict(c)))
-    # the models offered are the ones of every model folder (eli/core/model_folders), not only of
-    # ELI's own models folder: a model kept in a folder the user named was "No GGUF models found"
     monkeypatch.setattr("eli.core.model_folders.chat_models", lambda current=None: {model.name: model})
     tuned = {"n_ctx": 4096, "n_gpu_layers": 0, "n_threads": 2, "batch_size": 64, "max_tokens": -1,
              "temperature": 0.7, "use_mmap": True, "use_mlock": False, "cache_type_k": "f16", "cache_type_v": "f16"}
@@ -149,7 +142,7 @@ def test_the_eli_commands_read_every_option_with_this_install_pinned_first(monke
     install = tmp_path / "install"
     (install / "eli" / "gui").mkdir(parents=True)
     for name in ("ELI_PROJECT_ROOT", "ELI_DATA_DIR", "ELI_CONFIG_DIR", "ELI_MODELS_DIR"):
-        monkeypatch.setenv(name, os.environ.get(name, ""))              # put back afterwards
+        monkeypatch.setenv(name, os.environ.get(name, ""))
     monkeypatch.setattr(sys, "executable", str(install / ".venv" / "bin" / "python"))
     started, first_write = [], []
     monkeypatch.setattr(app, "main", lambda: started.append("window") or 0)

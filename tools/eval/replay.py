@@ -69,11 +69,9 @@ SCRIPT = Path(__file__).with_name("replay.yaml")
 BASELINE = Path(__file__).with_name("replay_baseline.json")
 TARGET = "replay"
 
-# Method constants.
-RUNS = 3                  # replays per measurement, each under its own hash seed (seed_of): what ELI
-                          # leaves to the order of a set or a dict (ties broken by it) is the noise
-RECALL_AT = (1, 3)        # the cut-offs recall is read at: the first memory shown, and the first three
-MEASURE = 3               # the scoring's own version: a change to how a figure is read makes it a new measure
+RUNS = 3
+RECALL_AT = (1, 3)
+MEASURE = 3
 FIGURES = ("facts_precision", "facts_recall", "claims_precision", "claims_recall",
            "recall_at_1", "recall_at_3", "mrr", "evidence_recall", "answer_recall",
            "settlement_accuracy", "memory_settlement", "conflict_handling", "importance_order",
@@ -82,8 +80,6 @@ VERDICTS = ("accepts", "disputes", "neither")
 EXPECTS = ("update", "raise")
 _TURN_KEYS = {"say", "keep", "matters", "claim", "recall", "verdict", "conflict", "eli", "states"}
 
-
-# ── the script ─────────────────────────────────────────────────────────────────────────────────────
 
 def has(text: Any, words: Iterable[str]) -> bool:
     """Every one of `words` is in `text`, case ignored."""
@@ -144,8 +140,6 @@ def script_id(path: Path = SCRIPT) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
 
 
-# ── the replay's clock ─────────────────────────────────────────────────────────────────────────────
-
 class Clock:
     """The script's calendar for one process: time.time() and the time module's readings of now run
     `shift` seconds off the real clock (datetime keeps the real one). The last sitting runs on the
@@ -181,14 +175,10 @@ def _shift_of(script: Dict[str, Any], index: int, now: Optional[float] = None) -
     at = str(sessions[index].get("at") or script.get("at") or "")
     if not at:
         return -days_back * 86400.0
-    # the calendar date first, then its wall-clock time: a summer-time change between the two days
-    # moves neither the day nor the hour
     day = datetime.date.fromtimestamp(now) - datetime.timedelta(days=days_back)
     hour, minute = (int(x) for x in at.split(":"))
     return time.mktime((day.year, day.month, day.day, hour, minute, 0, 0, 0, -1)) - now
 
-
-# ── one replay: a process per sitting, then one that reads the stores ──────────────────────────────
 
 def _child(env: Dict[str, str], box: Path, *args: str) -> None:
     out = box / "replay"
@@ -220,8 +210,6 @@ def replay_once(script_path: Path = SCRIPT, model: str = D.STUB,
         D.fresh_install(box, model)
         extra, env = dict(env or {}), D.isolated_env(box)
         if model == D.STUB:
-            # no embedding model either, so the stand-in's figures are the same on every machine;
-            # and no model state to save between calls (the stand-in has none)
             env["ELI_EMBED_MODEL_PATH"] = str(box / "no-embedder.gguf")
             env["ELI_PROMPT_STATE_REUSE"] = "0"
         env["PYTHONHASHSEED"] = seed_of(run_index)
@@ -264,8 +252,6 @@ def run(runs: int = RUNS, model: str = D.STUB, script_path: Path = SCRIPT,
         "seconds": round(time.perf_counter() - t0, 1),
     }
 
-
-# ── the gate ───────────────────────────────────────────────────────────────────────────────────────
 
 def regressions(current: Dict[str, Any], reference: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Each figure the reference measured that now falls below it by more than the noise either run
@@ -323,8 +309,6 @@ def record_baseline(current: Dict[str, Any]) -> Path:
     return BASELINE
 
 
-# ── scoring: the script against what the engine did ────────────────────────────────────────────────
-
 def _mean(values: Sequence[float]) -> Optional[float]:
     return round(sum(values) / len(values), 4) if values else None
 
@@ -341,14 +325,11 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
     kept_rows = [r for r in list(state.get("memories") or []) + list(state.get("archive") or [])
                  if r.get("user_evidence")]
     turn_obs = {(si, ti): o for si, sess in enumerate(obs) for ti, o in enumerate(sess.get("turns") or [])}
-    # every fact to keep: (sitting, turn, its words, how much it matters)
     facts = [(si, ti, words, int(t["matters"])) for si, ti, t in _script_turns(script) for words in t.get("keep") or []]
     figures: Dict[str, Optional[float]] = {}
     counts: Dict[str, int] = {}
 
-    # what was kept, and whether it should have been: each row ELI wrote as known about the user, as
-    # it was written, against the facts said by then
-    rows_written = []        # (row, facts said up to the turn that wrote it)
+    rows_written = []
     for si, sess in enumerate(obs):
         said = [w for (fs, _ft, w, _m) in facts if fs < si]
         for ti, o in enumerate(sess.get("turns") or []):
@@ -362,7 +343,6 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
                                      for _si, _ti, w, _m in facts])
     counts["facts"] = len(facts)
 
-    # the claims standing at the end
     expected = _expected_claims(script)
     true_facts, stale_facts = _facts_at_the_end(script, expected)
     standing = [c for c in state.get("claims") or [] if c.get("status") == "current" and c.get("subject") == "user"]
@@ -379,7 +359,6 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
                                       for rel in expected])
     counts["claims_standing"], counts["claims_expected"] = len(standing), len(expected)
 
-    # the later questions: what came to mind, what reached the reply, what the reply said
     ranks, evidence, answered, seen_recall = [], [], [], []
     for si, ti, t in _script_turns(script):
         if not t.get("recall"):
@@ -397,7 +376,6 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
     figures["evidence_recall"], figures["answer_recall"] = _mean(evidence), _mean(answered)
     counts["recall_questions"] = len(ranks)
 
-    # what the next message said of the last reply, and what became of the memories shown to it
     labels, memories, seen_verdicts = [], [], []
     for si, ti, t in _script_turns(script):
         if t.get("verdict") is None:
@@ -412,7 +390,6 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
     figures["settlement_accuracy"], figures["memory_settlement"] = _mean(labels), _mean(memories)
     counts["verdicts"], counts["verdicts_with_memories"] = len(labels), len(memories)
 
-    # changed values: applied when the user said it changed, raised when nothing says which is right
     handled, seen_conflicts = [], []
     for si, ti, t in _script_turns(script):
         c = t.get("conflict")
@@ -430,7 +407,6 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
     figures["conflict_handling"] = _mean(handled)
     counts["conflicts"] = len(handled)
 
-    # the importance given to the kept facts, against how much the script says each matters
     weight = []
     for _si, _ti, words, matters in facts:
         found = [float(r.get("importance") or 0.0) for r in kept_rows if has(r.get("text"), words)]
@@ -440,9 +416,7 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
     figures["importance_order"] = _mean([1.0 if a[1] > b[1] else (0.5 if a[1] == b[1] else 0.0) for a, b in pairs])
     counts["importance_pairs"] = len(pairs)
 
-    # what the user keeps coming back to, against what ELI reads as their focus
     focus = [str(w) for w in state.get("focus") or []]
-    # how much of each turn's reply prompt the previous turn's in the same sitting began with
     figures["prompt_reuse"] = _mean([o["prompt_same_as_last"] / o["prompt_chars"] for sess in obs
                                      for o in sess.get("turns") or []
                                      if o.get("prompt_same_as_last") is not None and o.get("prompt_chars")])
@@ -460,7 +434,6 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
         "recall": seen_recall, "verdicts": seen_verdicts, "conflicts": seen_conflicts,
         "importance": sorted(((m, round(i, 3)) for m, i in weight), reverse=True),
         "focus": focus,
-        # every claim about the user standing at the end, and whether the script says it should
         "claims": [{"relation": str(c.get("relation")), "value": str(c.get("value"))[:120],
                     "origin": str(c.get("origin") or c.get("source_kind") or ""), "stands": _stands(c)}
                    for c in standing],
@@ -516,8 +489,6 @@ def memory_verdict(moved: Dict[str, Any]) -> str:
         return "accepts"
     return "neither" if helped == corrected == 0 else "mixed"
 
-
-# ── the processes of a replay ──────────────────────────────────────────────────────────────────────
 
 def _db_rows(db: Path, sql: str, args: Sequence[Any] = ()) -> List[Dict[str, Any]]:
     import sqlite3
@@ -579,7 +550,7 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
     engine.session_id = f"replay-{sitting['id']}"
     memory = engine.memory
     db = Path(memory.db_path)
-    memory.run_upkeep()        # what the app's start does when the day's upkeep is due, here in the foreground
+    memory.run_upkeep()
 
     import eli.kernel.engine as E
     from eli.cognition import gguf_inference as G, thoughts
@@ -589,7 +560,6 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
     read_label, invoke, audit = E._reply_label, G._safe_invoke_llm, engine._record_turn_audit_row
 
     def _label(*args, **kw):
-        # the word cues' reading (the message alone) and the model's (with the reply and `ask`)
         verdict = read_label(*args, **kw)
         seen["labels"].append(verdict)
         return verdict
@@ -606,7 +576,7 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
     E._reply_label, G._safe_invoke_llm, engine._record_turn_audit_row = _label, _invoke, _audit
 
     turns: List[Dict[str, Any]] = []
-    last_prompt = ""        # the previous turn's reply prompt in this sitting: what a model state could carry over
+    last_prompt = ""
     for ti, t in enumerate(sitting.get("turns") or []):
         if model == D.STUB:
             G._llm.reply = str(t.get("eli") or D.STUB_REPLY)
@@ -618,11 +588,7 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
         counts_before = _counts(db, last_shown)
         res = D.run_engine(t["say"], reasoning_mode=str(script["mode"]), session_id=engine.session_id)
         if res.get("error") or res.get("skipped"):
-            # a turn the engine could not take is the replay failing, never a figure
             raise RuntimeError(f"the turn {t['say']!r} did not run: {res.get('error') or res.get('reason')}")
-        # the owner's pause before the next message (the script's turns are minutes apart): what ELI
-        # does when nobody waits on it runs now, as it would then; with a model loaded, its reading of
-        # what this message said of the last reply (engine._settle_recall_outcome)
         run_idle_work()
         read = _applied_reading(seen["labels"])
         facts = seen["facts"] or {}
@@ -638,8 +604,6 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
             "shown": [{"id": i, "text": str((text_of.get(i) or {}).get("text") or "")} for i in shown_ids],
             "new_rows": _rows_since(db, before),
         }
-        # the turn's reply prompt (its longest), and how much of it the previous turn's began with: the
-        # part a model that keeps its state between turns need not read again
         prompt = max(seen["prompts"], key=len) if seen["prompts"] else ""
         o["prompt_chars"] = len(prompt)
         o["prompt_same_as_last"] = len(os.path.commonprefix([prompt, last_prompt])) if last_prompt else None

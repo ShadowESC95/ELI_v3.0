@@ -49,7 +49,6 @@ def test_mpv_takes_commands_and_answers_over_its_ipc_socket(tmp_path):
         mpv.wait()
 
 
-# ── typing into Spotify's own search box: a real desktop, session bus and process ──
 _FERRY = {"title": "Night Ferry", "artist": "Harbour Lights", "album": "Tides"}
 _ASKED = "night ferry by harbour lights"
 
@@ -150,12 +149,11 @@ def test_with_no_player_on_the_bus_nothing_matches(session_bus):
     assert cp.track_query_matches_now_playing("night ferry by harbour lights") is False
 
 
-# ── Windows: Spotify is read through the OS media session, not playerctl ──────────────────────────
 def _windows(monkeypatch):
     monkeypatch.setattr(cp.pc, "LINUX", False)
     monkeypatch.setattr(cp.pc, "MACOS", False)
     monkeypatch.setattr(cp.pc, "WINDOWS", True)
-    monkeypatch.setattr(cp.shutil, "which", lambda tool: None)     # no playerctl on Windows
+    monkeypatch.setattr(cp.shutil, "which", lambda tool: None)
 
 
 def test_windows_spotify_playback_is_confirmed_from_the_media_session(monkeypatch):
@@ -190,7 +188,6 @@ def test_windows_play_does_not_press_the_toggle_on_a_playing_spotify(monkeypatch
     assert pressed == []
 
 
-# ── shuffle is off while one particular thing is started, then put back ──────────────────────────
 def test_shuffle_is_held_off_and_put_back(session_bus):
     player = session_bus.player("spotify", "Spotify", status="Playing", track=_FERRY, shuffle=True)
     with cp.spotify_shuffle_held_off() as held:
@@ -203,7 +200,6 @@ def test_shuffle_is_held_off_and_put_back(session_bus):
     assert [a for a in player.asked if a[0] == "Shuffle"] == []
 
 
-# ── an album is judged by its album ────────────────────────────────────────────────────────────────
 def test_album_is_judged_by_the_playing_tracks_album():
     now = {"artist": "Veridian", "title": "Harbour", "album": "Salt and a Stone (Remastered)"}
     assert cp.album_matches("salt and a stone", "veridians", now) is True
@@ -211,7 +207,6 @@ def test_album_is_judged_by_the_playing_tracks_album():
     assert cp.album_matches("north and south", "", now) is False
 
 
-# ── shuffle says what the player reports, and "shuffle on/off" sets it ───────────────────────────────
 def test_a_shuffle_toggle_says_the_state_the_player_reports_after(session_bus):
     """"Shuffle toggle — spotify" said nothing of whether shuffle was now on, and a reply claiming it
     was off had nothing to be held to."""

@@ -33,7 +33,6 @@ log = get_logger(__name__)
 SAY_MAX = 400
 MAX_TOKENS = 700
 ALL_OPS = ("create", "move", "change", "remove", "room", "note", "undo")
-# What a moment of ELI's own is to ELI, in the prompt, by its kind (eli/world/urges.py).
 _MOMENT_WORDS = {
     "done_for_you": "What you just did for the user: {}",
     "time_of_day": "The day has turned: {}",
@@ -44,7 +43,6 @@ _MOMENT_WORDS = {
     "recall": "A memory you brought to mind that proved wrong: {}",
 }
 
-# Words that make a sentence about the place; a cheap test that only picks one of two paths.
 _MAKING = (r"build|make|create|construct|conjure|place|put|add|plant|grow|raise|set up|"
            r"draw|sculpt|paint|colou?r|recolou?r|resize|enlarge|shrink|move|shift|turn|"
            r"remove|delete|get rid of|take away|clear|undo|rearrange|decorate|furnish")
@@ -69,9 +67,7 @@ _MOVING = re.compile(r"\b(move|shift|bring|put|place|push|pull|slide|drag)\b", r
 _LOOK = re.compile(r"\b(colou?r|paint|glow|brighter|dimmer|bright|dim|shape|turn (it|that|the)|make (it|that|the))\b",
                    re.IGNORECASE)
 _ROOM = re.compile(r"\b(sky|ground|floor|mist|fog|lighting|the light|the room)\b", re.IGNORECASE)
-# What of a room of the house can change: its light (building.HOUSE_LOOK).
 _LIGHT = re.compile(r"\b(lighting|the light|the lights)\b", re.IGNORECASE)
-# A question is conversation, even with a making word in it ("what do you make of this place").
 _QUESTION = re.compile(r"^\W*(what|why|how|who|when|where|which|do you|did you|are you|is it|is there|is this|"
                        r"have you|tell me|describe|explain)\b", re.IGNORECASE)
 
@@ -114,7 +110,6 @@ class ComposeError(RuntimeError):
         self.detail = detail or kind
 
 
-# What is there
 def _standing(state: Dict[str, Any], room: str) -> List[Dict[str, Any]]:
     """The things in a room, each with how it looks."""
     out = []
@@ -225,7 +220,6 @@ def mindset(state: Dict[str, Any]) -> List[str]:
     return lines
 
 
-# What may be asked of the model this time
 def plan(text: Optional[str], things: List[Dict[str, Any]], own: bool) -> Tuple[str, ...]:
     """The ops the answer may use. Asked: the ones that make sense for the
     sentence. Unasked: all of them. Which ELI uses, if any, is up to ELI. In a
@@ -235,16 +229,14 @@ def plan(text: Optional[str], things: List[Dict[str, Any]], own: bool) -> Tuple[
         ops = [op for op in ALL_OPS if op != "undo"]
         return tuple(op for op in ops if things or op in ("create", "room", "note"))
     about_room = _ROOM.search(text) if own else _LIGHT.search(text)
-    # a note is ELI's own to write, unasked; asked for a thing, ELI makes the thing
     ops = [op for op in ALL_OPS if op not in ("undo", "note") and (op != "room" or own or about_room)]
     if not things:
         ops = [op for op in ops if op in ("create", "room")]
     if _A_NEW.search(text):
-        return ("create",)          # "a blue orb next to the pillar" makes an orb, whatever else is named
+        return ("create",)
     about_one_here = bool(things) and not _NEW.search(text) and bool(
         _named(text, things) or re.search(r"\b(it|that|them|those)\b", text, re.I))
     if about_one_here:
-        # About a thing that is there: nothing new is made, and the verb says which of the rest.
         if _AWAY.search(text):
             return ("remove",)
         if _BIGGER.search(text) or _SMALLER.search(text) or _LOOK.search(text) \
@@ -254,7 +246,7 @@ def plan(text: Optional[str], things: List[Dict[str, Any]], own: bool) -> Tuple[
             return ("move",)
         ops.remove("create")
     elif about_room and not _NEW.search(text):
-        return ("room",)            # about the room itself
+        return ("room",)
     return tuple(ops)
 
 
@@ -411,7 +403,6 @@ def build_prompt(text: Optional[str], scene: Optional[Dict[str, Any]], state: Di
         else:
             parts.append("If there is something you want to make or change here, do. If not, leave the edits empty.")
     parts += ["", 'Answer as JSON: "say" (one or two short sentences, spoken to the user), then "edits" (a list).']
-    # the order the shapes are named in is not ELI's choice and should not look like one
     shapes = list(building.SHAPES)
     random.Random(str((about or {}).get("ref") or text or state.get("timestamp"))).shuffle(shapes)
     if "create" in ops:
@@ -476,18 +467,16 @@ def _generate(prompt: str, grammar: str, loose: str = "") -> Any:
     from eli.cognition.gguf_inference import generate_json
     try:
         compiled = LlamaGrammar.from_string(grammar, verbose=False)
-    except Exception:  # an older llama.cpp without bounded repeats
+    except Exception:
         compiled = LlamaGrammar.from_string(loose or grammar, verbose=False)
     return generate_json(prompt=prompt, max_tokens=MAX_TOKENS, temperature=0.5, grammar=compiled)
 
 
 def _load_world() -> Dict[str, Any]:
-    # the same store the building writes to, read without touching goals or habits
     from eli.world.local_world_bridge import _get_engine
     return _get_engine().storage.load().to_dict()
 
 
-# Holding the answer to what was plainly said
 def _where(text: str, scene: Optional[Dict[str, Any]], things: List[Dict[str, Any]],
            moving: str = "") -> Optional[List[float]]:
     """A place the user gave in words, as [right, forward]; None if they gave none."""
@@ -497,7 +486,7 @@ def _where(text: str, scene: Optional[Dict[str, Any]], things: List[Dict[str, An
     fr, ff = user["facing"]
     length = math.hypot(fr, ff) or 1.0
     fr, ff = fr / length, ff / length
-    rr, rf = ff, -fr                                   # the user's right hand
+    rr, rf = ff, -fr
 
     def at(ahead: float, aside: float = 0.0) -> List[float]:
         return [round(px + ahead * fr + aside * rr, 2), round(pz + ahead * ff + aside * rf, 2)]
@@ -506,7 +495,7 @@ def _where(text: str, scene: Optional[Dict[str, Any]], things: List[Dict[str, An
         name = re.escape(thing["name"].lower())
         if re.search(rf"\b(next to|beside|by|near|close to|at|around|behind|in front of|left of|right of)\s+"
                      rf"(the |that |my |your )?{name}\b", low):
-            return [thing["form"]["pos"][0], thing["form"]["pos"][2]]      # the building finds the free spot beside it
+            return [thing["form"]["pos"][0], thing["form"]["pos"][2]]
     if re.search(r"\bbehind (me|us)\b", low):
         return at(-2.2)
     if re.search(r"\b(in front of|before|ahead of) (me|us)\b|\bstraight ahead\b", low):
@@ -537,30 +526,27 @@ def _said_outright(text: str, edits: List[Any], own: bool, things: List[Dict[str
     creates = [e for e in made if op(e) == "create"]
     changes = [e for e in made if op(e) == "change"]
 
-    # one colour named, one thing made or changed: that colour
     colours = [c for c in building.COLOURS if re.search(rf"\b{c}\b", low.replace("gray", "grey"))]
     if len(colours) == 1 and len(made) == 1:
         made[0]["colour"] = colours[0]
 
-    # one shape named, one thing made: that shape
     shapes = {building._SHAPE_WORDS.get(w, w) for w in re.findall(r"[a-z]+", low)
               if w in building.SHAPES or w in building._SHAPE_WORDS}
-    shapes -= {t["form"]["shape"] for t in _named(text, things)}       # "beside the pillar" is not a pillar
+    shapes -= {t["form"]["shape"] for t in _named(text, things)}
     if len(shapes) > 1 and re.search(r"\bon the (floor|ground)\b", low):
-        shapes.discard("slab")                                          # "a lamp on the floor" is a lamp
+        shapes.discard("slab")
     if len(shapes) == 1 and len(creates) == 1:
         creates[0]["shape"] = next(iter(shapes))
 
-    # a size in words
     if len(creates) == 1:
         if _BIG.search(low):
             creates[0]["size"] = max(float(creates[0].get("size") or 1.0), 2.2)
         elif _SMALL.search(low):
             creates[0]["size"] = min(float(creates[0].get("size") or 1.0), 0.45)
     if not _BIG.search(low):
-        for made_new in creates:        # nobody asked for big: the size of a thing in a room
+        for made_new in creates:
             made_new["size"] = min(float(made_new.get("size") or 1.0), 1.2)
-    for made_new in creates:            # and it glows if they said so, or if it is a light
+    for made_new in creates:
         lit = _GLOWING.search(low) or made_new.get("shape") in ("lamp", "beacon")
         made_new["glow"] = max(0.7, float(made_new.get("glow") or 0.0)) if lit \
             else min(float(made_new.get("glow") or 0.0), 0.3)
@@ -569,21 +555,18 @@ def _said_outright(text: str, edits: List[Any], own: bool, things: List[Dict[str
                     if t["name"].lower() == str(changes[0].get("name", "")).lower()), 1.0)
         changes[0]["size"] = round(now * 1.6, 2) if _BIGGER.search(low) else round(now * 0.6, 2)
 
-    # the one thing asked to be taken away, and not taken away
     if _AWAY.search(low):
         asked_for = _named(text, things)
         going = {str(e.get("name", "")).lower() for e in edits if op(e) == "remove"}
         if len(asked_for) == 1 and asked_for[0]["name"].lower() not in going:
             edits.append({"op": "remove", "name": asked_for[0]["name"]})
 
-    # a place given in words
     placed = [e for e in edits if op(e) in ("create", "move")]
     if len(placed) == 1:
         spot = _where(text, scene, things, moving=str(placed[0].get("name", "")) if op(placed[0]) == "move" else "")
         if spot is not None:
             placed[0]["at"] = spot
 
-    # a sky or a ground asked for in its own room, and none given
     if own and not any(op(e) == "room" for e in edits):
         room: Dict[str, Any] = {}
         for key, noun, allowed, words in (("sky", "sky", building.SKIES, building._SKY_WORDS),
@@ -597,7 +580,6 @@ def _said_outright(text: str, edits: List[Any], own: bool, things: List[Dict[str
     return edits
 
 
-# The way in
 def compose(text: Optional[str], scene: Optional[Dict[str, Any]] = None, *,
             generate: Optional[Callable[[str], Any]] = None,
             state: Optional[Dict[str, Any]] = None,
@@ -613,7 +595,6 @@ def compose(text: Optional[str], scene: Optional[Dict[str, Any]] = None, *,
     own = room == building.OWN_ROOM
 
     if asked and _UNDO.match(text):
-        # nothing for a model to decide
         outcome = building.apply([{"op": "undo"}], actor="user", asked=True, default_room=room,
                                  summary=text.strip(), source="composer")
         said = "Taken back." if outcome["ok"] else "There is nothing to take back."
@@ -623,19 +604,15 @@ def compose(text: Optional[str], scene: Optional[Dict[str, Any]] = None, *,
     things = _standing(world, room)
     gone = missing(text, things) if asked and not _A_NEW.search(text) else ""
     if gone:
-        # pointing at something that is not here: say so, and let no model pick another thing for it
         return {"kind": "build", "text": f"There is no {gone} here.", "room": room, "asked": True,
                 "results": [], "refused": []}
     ops = plan(text if asked else None, things, own)
     names = [t["name"] for t in things]
     free = capable()
-    # a moment of ELI's own may belong in any room of the house: where it goes is ELI's choice
     rooms = [r for r in (world.get("rooms") or {}) if r != building.OWN_ROOM] if about and not asked else []
     real = embodiment.props()
     fetch = "create" in ops and can_fetch()
     prompt = build_prompt(text if asked else None, scene, world, room, ops, about, free, rooms, real, fetch)
-    # one edit when the sentence is about one thing: a new one ("a lamp"), or one that is here.
-    # Asked for something, or moved by a moment of its own: at least one. Otherwise as it likes.
     one = asked and ((len(ops) == 1 and ops[0] != "create") or (
         ops == ("create",) and bool(re.search(r"\b(a|an|another|one)\b", text, re.I))
         and not re.search(r"\b(two|three|four|five|few|several|some|more)\b|\band an?\b", text, re.I)))
@@ -646,7 +623,7 @@ def compose(text: Optional[str], scene: Optional[Dict[str, Any]] = None, *,
         grammar_text(own, ops, names, one=one, some=some, free=free, bounded=False, rooms=rooms,
                      props=[p["id"] for p in real], fetch=fetch)))
     data: Any = None
-    for attempt in (1, 2):                 # a second go if the first is not an answer at all
+    for attempt in (1, 2):
         try:
             data = ask(prompt)
         except Exception as failure:  # noqa: BLE001 - told apart below, never raised raw
@@ -667,14 +644,12 @@ def compose(text: Optional[str], scene: Optional[Dict[str, Any]] = None, *,
         edits = [edits]
     if not isinstance(edits, list):
         edits = []
-    # only what was planned for this sentence, whatever came back
     edits = [e for e in edits if isinstance(e, dict)
              and building._OPS.get(str(e.get("op", "")).strip().lower()) in ops]
     links = None
     if asked:
         edits = _said_outright(text, edits, own, things, scene)
     elif about:
-        # what ELI makes of a moment is tied to that moment, and says so if ELI gave no reason of its own
         links = [{"type": str(about.get("kind", "")), "ref": about.get("ref"), "text": str(about.get("text", ""))[:200]}]
         for edit in edits:
             if str(edit.get("op", "")).lower() in ("create", "change") and len(str(edit.get("meaning") or "")) < 8:
@@ -692,12 +667,10 @@ def compose(text: Optional[str], scene: Optional[Dict[str, Any]] = None, *,
     failed = [r for r in outcome["results"] if not r.get("ok")] + list(outcome["refused"])
     done = [r for r in outcome["results"] if r.get("ok")]
     if failed and not done:
-        # ELI said it would, and it did not happen: the user hears the truth.
         say = f"I could not do that: {failed[0].get('reason', 'it was not allowed')}."
     elif failed:
         say = (say + " " if say else "") + f"One part did not happen: {failed[0].get('reason', 'it was not allowed')}."
     elif not done and not say.endswith("?"):
-        # Whatever the model claimed, nothing was changed. A question back to the user stands.
         say = "I have not changed anything." if asked else ""
     elif not say:
         say = "Done." if asked else ""

@@ -46,7 +46,6 @@ def _code(p: Path) -> str:
 def _function_body(text: str, def_line: str) -> str:
     start = text.index(def_line)
     rest = text[start + len(def_line):]
-    # Next top-level (4-space-indent) "def " marks the end of this function.
     for marker in ("\n    def ", "\ndef "):
         idx = rest.find(marker)
         if idx != -1:
@@ -61,8 +60,6 @@ def test_first_run_gpu_offer_tries_the_cheap_check_first():
         "unconditionally -- the exact redownload/stall bug, at a call site "
         "the original fix missed"
     )
-    # The live probe may still appear (post-install verification, or as an
-    # `or` fallback), but the cheap check must be tried first / be present.
     cheap_idx = body.index("gpu_pack_looks_installed(dest)")
     first_live_gate = body.find("if _gp.gpu_pack_operational(dest):")
     if first_live_gate != -1:
@@ -77,7 +74,6 @@ def test_gpu_pack_status_tries_the_cheap_check_first():
     assert body.index("gpu_pack_looks_installed(dest)") < body.index("gpu_pack_operational(dest)")
     for panel in ("def _refresh_gpu_pack_controls(", "def _wiz_refresh_gpu_pack_controls("):
         assert "_show_gpu_pack_state(" in _function_body(code, panel), panel
-    # worked out off the window's thread: a pack with no record of working is probed live
     assert "run_pumping(_gpu_pack_state," in _function_body(code, "def _show_gpu_pack_state(")
 
 

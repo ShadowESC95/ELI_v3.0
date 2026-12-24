@@ -21,7 +21,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Every kind the scheduler can actually dispatch, plus "auto" (the kind is read from the request).
 KNOWN_KINDS = ("auto", *_WORKERS)
 
 
@@ -105,12 +104,11 @@ def reschedule_task(jid: int, when: str, *, request: Optional[str] = None,
     req = str(request or meta.get("request") or d.get("name") or "").strip()
     if not req:
         return {"ok": False, "error": f"task #{jid} has no request text to re-create"}
-    bt.cancel(jid)   # also forgets the durable record
+    bt.cancel(jid)
     r = schedule_request(
         req,
         when_spec=when,
         kind=(kind or meta.get("kind") or None),
-        # Preserve recurrence, so editing a nightly job keeps it nightly.
         recurring=bool(meta.get("recurring")),
     )
     if r.get("ok"):

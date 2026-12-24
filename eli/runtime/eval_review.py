@@ -73,7 +73,6 @@ def run_eval_board(target: str = "router", *, smoke: bool = False,
                 f"{k}={v}" for k, v in res.items() if v is not None))
         failures.append({
             "node": f"eval::{rec['id']}",
-            # An eval case is not a file, so the module stays symbolic and the examiner finds nothing.
             "message": "\n\n".join(message_parts) or "case failed",
         })
 

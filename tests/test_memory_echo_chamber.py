@@ -24,10 +24,8 @@ def test_b1_recall_narration_not_stored():
     assert is_recall_narration(_ECHO) is True
     assert should_store_conversation_turn("assistant", _ECHO) is False
     assert should_store_conversation_turn("assistant", _ECHO2) is False
-    # genuine assistant turns are kept
     assert should_store_conversation_turn("assistant", _GENUINE) is True
     assert should_store_conversation_turn("assistant", _GENUINE2) is True
-    # a USER turn that quotes the phrase is NOT blocked (only assistant self-talk)
     assert should_store_conversation_turn("user", _ECHO) is True
 
 
@@ -56,8 +54,6 @@ def test_b2_search_filters_narration_and_prefers_session():
     conn.close()
 
     res = m.search_conversations("recall memory previous", limit=10, session_id="cur")
-    # narration is gone
     assert all("from a previous session" not in (h.get("content") or "").lower()
                for h in res)
-    # current-session row is first
     assert res and res[0].get("session_id") == "cur"

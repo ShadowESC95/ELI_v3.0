@@ -23,14 +23,12 @@ def _h_analyze_pdf(a, args):
 
         path = str(args.get("path") or "").strip()
         _instruction = str(args.get("instruction") or "").strip()
-        # No path, or a folder: not something to open as one PDF ("Not a PDF: /home/x").
         if not path or path == "." or os.path.isdir(os.path.expanduser(path)):
             _given = {"instruction": _instruction, "_force_background": bool(args.get("_force_background"))}
             if path and path != ".":
                 _given["folder"] = path
             return {**_h_analyze_pdf_folder("ANALYZE_PDF_FOLDER", _given), "action": a}
 
-        # A bare name ("orbit_paper.pdf") is found now, where the user keeps files; routing never reads the disk.
         if not os.path.isabs(os.path.expanduser(path)) and not os.path.isfile(path):
             from eli.memory.document_index import find_named_document
             found = find_named_document(path, _instruction)
@@ -45,7 +43,6 @@ def _h_analyze_pdf(a, args):
         doc = analysis.doc
         full_text = "\n\n".join(analysis.chunks) if analysis.chunks else analysis.preview
 
-        # --- Task classification ---
         if any(w in _instr_low for w in ["falsif", "disprove", "refut", "critique", "challenge"]):
             _task_label = "Critical Analysis & Falsification"
             _directive = (
@@ -104,28 +101,22 @@ def _h_analyze_pdf(a, args):
             return _pgi.chat_completion(
                 user_msg,
                 system=sys_msg,
-                max_tokens=None,   # auto: n_ctx - prompt_tokens - 128
+                max_tokens=None,
                 temperature=0.2,
             )
 
         _section_outputs = []
 
         if _llm_ready:
-            # Determine how many chars fit per chunk given the directive overhead
-            # ~4 chars per token, directive ~400 tokens → reserve 1600 chars for directive
-            # Use available_generation_tokens to know how much output we can get
             _avail = _pgi.available_generation_tokens(
                 _chunk_task + "\n\n" + full_text[:100],
                 system=_directive
             )
-            # Each chunk: leave room for output generation (roughly n_ctx/2 for input)
             _n_ctx = int(_pgi.context_window() or 0)
-            # chars per chunk = roughly half the context minus directive, times 4 chars/token
             _chars_per_chunk = max(3000, (_n_ctx // 2 - 600) * 4)
 
-            # Split full text into overlapping chunks
             _chunks_to_process = []
-            _stride = max(1000, _chars_per_chunk - 500)  # 500-char overlap
+            _stride = max(1000, _chars_per_chunk - 500)
             _pos = 0
             while _pos < len(full_text):
                 _chunks_to_process.append(full_text[_pos: _pos + _chars_per_chunk])
@@ -155,12 +146,10 @@ def _h_analyze_pdf(a, args):
                         f"## Section {_ci}\n\n[Processing failed: {_ce}]"
                     )
 
-            # Synthesis pass if multiple chunks
             _analysis_body = None
             if len(_section_outputs) > 1:
                 log.debug(f"[ANALYZE_PDF] Running synthesis pass over {len(_section_outputs)} sections...")
                 _synth_input = "\n\n".join(_section_outputs)
-                # If synthesis input fits, do it in one pass; otherwise just concatenate
                 _synth_avail = _pgi.available_generation_tokens(
                     _synth_task + "\n\n" + _synth_input[:200],
                     system=_directive
@@ -247,7 +236,7 @@ def _h_analyze_pdf_folder(a, args):
     targets = [str(t).strip() for t in (args.get("folders") or []) if str(t).strip()]
     folder = str(args.get("folder") or args.get("path") or "").strip()
     targets = targets or ([folder] if folder and folder != "." else [])
-    if not targets:     # the model chose this for "do the pdfs": the job in hand, if there is one
+    if not targets:
         from eli.runtime.background_tasks import work_targets
         targets = work_targets()
     if not targets:
@@ -257,7 +246,6 @@ def _h_analyze_pdf_folder(a, args):
         msg = "I can't find " + ", ".join(_missing) + "."
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
     args = dict(args, folders=targets)
-    # Heavy folders → run async and hand back a job id (don't block).
     _bg = _maybe_background_file_analysis(a, args)
     if _bg is not None:
         return _bg

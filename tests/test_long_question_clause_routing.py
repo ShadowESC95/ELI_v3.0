@@ -42,7 +42,6 @@ def _via(text):
     return str(((route(text) or {}).get("meta") or {}).get("matched_by") or "")
 
 
-# ── 1. the trailing clause carries the request ──────────────────────────────
 LIVE_CASE = ("No, i don't want to go round in circles either, "
              "the old one is broken now anyway. What's the morning report?")
 
@@ -66,7 +65,6 @@ def test_short_forms_are_unchanged():
     assert _action("what's the morning report?") == "MORNING_REPORT"
 
 
-# ── 2. the guard still does its job ─────────────────────────────────────────
 @pytest.mark.parametrize("text", [
     "I was thinking about what you said earlier and I wonder whether you actually enjoy any of this or not?",
     "I've been up since five and my head is pounding and everything hurts. How are you?",
@@ -90,7 +88,6 @@ def test_wallclock_exemption_still_works():
     assert _action("Eli, what is the date, the day, and what is the time right now please?") == "TIME"
 
 
-# ── 3. clause extraction is conservative ────────────────────────────────────
 def test_single_sentence_has_no_trailing_clause():
     """Nothing to narrow to — the guard must handle it as before."""
     assert _trailing_request_clause("why do you keep doing that to me every single day") == ""
@@ -116,7 +113,6 @@ def test_clause_routing_does_not_recurse_indefinitely():
     assert _action("A. " * 30 + "What's the morning report?") in ("MORNING_REPORT", "CHAT")
 
 
-# ── 4. yes/no questions are not scheduled ───────────────────────────────────
 @pytest.mark.parametrize("text", [
     "Do you ever get tired of me asking you the same kinds of questions over and over again every day?",
     "Are you doing anything in the background every day?",

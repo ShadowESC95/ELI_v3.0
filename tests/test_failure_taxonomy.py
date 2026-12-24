@@ -47,8 +47,6 @@ def test_an_unrecognised_failure_is_honestly_unclassified():
     assert c["severity"] == "unknown"
 
 
-# ── area ─────────────────────────────────────────────────────────────────────
-
 def test_area_prefers_the_traceback_path_over_the_action_name():
     """The traceback is evidence; the action name is inference."""
     err = ('FileNotFoundError: missing\n  File "eli/perception/audio_stt.py", line 12')
@@ -63,8 +61,6 @@ def test_area_falls_back_to_the_action_when_there_is_no_traceback():
 def test_area_is_runtime_when_nothing_identifies_it():
     assert T.classify_area("boom", command="") == "runtime"
 
-
-# ── severity drives what happens next ────────────────────────────────────────
 
 def test_code_defects_are_actionable():
     for c in (T.INTERFACE, T.CORRECTNESS, T.DATA, T.CONCURRENCY):

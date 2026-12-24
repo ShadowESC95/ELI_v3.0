@@ -29,19 +29,16 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# One grumpy sentence is not a mood: conservative, as a wrong "you seem upset" costs more than a missed one.
-SUSTAINED_MIN_READS = 3          # reads of one valence before it counts as a state
-SUSTAINED_WINDOW = 8             # how many recent reads we look back over
-SUSTAINED_WINDOW_HOURS = 6.0     # ...and how far back those reads may be
-BASELINE_DAYS = 30               # how much history defines "normal for this user"
-BASELINE_MIN_READS = 20          # below this we have no credible baseline
-CHECKIN_COOLDOWN_S = 45 * 60.0   # never raise a mood twice inside this window
+SUSTAINED_MIN_READS = 3
+SUSTAINED_WINDOW = 8
+SUSTAINED_WINDOW_HOURS = 6.0
+BASELINE_DAYS = 30
+BASELINE_MIN_READS = 20
+CHECKIN_COOLDOWN_S = 45 * 60.0
 
-# Valence classes, so "negative for a while" holds whether each read was 'angry' or 'irritated'.
 _NEGATIVE = {"sad", "angry", "irritated", "confused", "frustrated"}
 _POSITIVE = {"happy", "joyful", "ecstatic", "comedic", "playful"}
 _NEUTRAL = {"neutral", "calm", "curious", "professional", "street_smart", "deadpan"}
-# The affect state's sign as an emotion tone_adaptor and affect_policy both know.
 STATE_AS_EMOTION = {"negative": "irritated", "positive": "happy"}
 
 
@@ -80,7 +77,6 @@ def valence_of(emotion: str) -> str:
     return "neutral"
 
 
-# Storage
 def _db_path() -> Path:
     try:
         from eli.core.paths import user_db_path
@@ -130,7 +126,6 @@ def _ensure(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_emotion_events_user_ts ON emotion_events(user_id, ts)")
 
 
-# Dedupe guard: the system prompt can be built more than once per turn; keyed on the utterance so a genuine repeat still counts.
 _last_key: str = ""
 _last_key_ts: float = 0.0
 _DEDUPE_WINDOW_S = 20.0
@@ -201,7 +196,6 @@ def recent(limit: int = 40, user_id: str = "",
             if within_hours:
                 sql += " AND ts >= ?"
                 params.append(time.time() - float(within_hours) * 3600.0)
-            # id breaks ts ties, so same-second reads still come back newest-first.
             sql += " ORDER BY ts DESC, id DESC LIMIT ?"
             params.append(int(limit))
             return [dict(r) for r in conn.execute(sql, params).fetchall()]
@@ -258,7 +252,6 @@ def baseline(user_id: str = "", days: Optional[int] = None) -> Dict[str, Any]:
         return empty
 
 
-# Check-in cooldown
 def _cooldown_path() -> Path:
     try:
         from eli.core.paths import get_paths
@@ -300,7 +293,6 @@ def checkin_allowed(valence: str) -> bool:
     return True
 
 
-# The assessment the model reasons over
 def assess(user_id: str = "", session_id: str = "") -> Dict[str, Any]:
     """Measure the user's current emotional state and whether it is worth raising.
 
@@ -335,14 +327,12 @@ def assess(user_id: str = "", session_id: str = "") -> Dict[str, Any]:
     if not rows:
         out["reason"] = "no reads in window"
         return out
-    # The state behind the reads (affect_state): a state stands clear of neutral and of its own uncertainty.
     from eli.cognition.affect_state import estimate as _affect
     affect = _affect(user_id, rows=rows, now=time.time())
     head_valence = affect.label or "neutral"
     out["state"] = head_valence
     out["affect"] = affect.as_dict()
     out["confidence"] = round(float(affect.confidence), 3)
-    # The reads of the state's sign in a row, newest first: what the run is about and when it began
     run: List[Dict[str, Any]] = []
     for r in rows[:SUSTAINED_WINDOW]:
         if head_valence == "neutral" or r["valence"] != head_valence:
@@ -353,7 +343,6 @@ def assess(user_id: str = "", session_id: str = "") -> Dict[str, Any]:
     for r in run:
         counts[r["detected"]] = counts.get(r["detected"], 0) + 1
     out["dominant"] = max(counts.items(), key=lambda kv: kv[1])[0] if counts else ""
-    # The turn the mood changed: first read AFTER the run, plus what ELI did there.
     if run and len(rows) > len(run):
         prior = rows[len(run)]
         if prior["valence"] != head_valence:
@@ -361,14 +350,12 @@ def assess(user_id: str = "", session_id: str = "") -> Dict[str, Any]:
             edge = run[-1]
             out["trigger_action"] = str(edge["eli_prior_action"] or "")
             out["trigger_text"] = str(edge["user_text"] or "")[:200]
-    # Unusual FOR THIS USER — not unusual in the abstract.
     base = out["baseline"]
     if base.get("credible"):
         if head_valence == "negative" and base["negative_share"] < 0.5:
             out["unusual"] = True
         elif head_valence == "positive" and base["positive_share"] < 0.5:
             out["unusual"] = True
-    # Should ELI raise it? Every gate has to pass.
     if head_valence == "neutral":
         out["reason"] = ("neutral state — nothing to raise" if abs(affect.valence) < 1e-9
                          else f"valence {affect.valence:+.2f} ± {affect.var_valence ** 0.5:.2f}, confidence "

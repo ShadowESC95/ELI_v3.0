@@ -14,7 +14,6 @@ import pathlib
 
 
 
-# ── is_protected_patch_path() ────────────────────────────────────────────────
 def test_security_py_is_protected():
     from eli.runtime.self_improvement import is_protected_patch_path
     assert is_protected_patch_path(pathlib.Path("eli/runtime/security.py")) is True
@@ -37,7 +36,6 @@ def test_a_file_outside_the_source_root_is_not_protected():
     assert is_protected_patch_path(pathlib.Path("/tmp/some_users_script.py")) is False
 
 
-# ── FIX_FILE refuses to touch a protected guardrail file ────────────────────
 def test_fix_file_refuses_a_protected_guardrail():
     from eli.execution import executor_enhanced as EX
 
@@ -47,31 +45,23 @@ def test_fix_file_refuses_a_protected_guardrail():
     assert "protected" in (r.get("error") or "").lower()
 
 
-# ── post-write verification + rollback ───────────────────────────────────────
 def test_fix_file_rolls_back_a_fix_that_breaks_import(workspace, monkeypatch):
     import eli.coding.agent as ca
     from eli.execution import executor_enhanced as EX
     import eli.runtime.self_improvement as si
 
     original = "def main():\n    print('original, importable')\n"
-    # Syntactically VALID (passes the earlier ast.parse gate) but semantically
-    # broken, so it reaches the new import-verify step.
     broken_fix = "import this_module_does_not_exist_anywhere\n\ndef main():\n    pass\n"
 
     monkeypatch.setattr(ca, "solve", lambda task, **kw: {"code": broken_fix, "score": 0.9, "solved": True})
-    # Force the dotted-module / pre-import-baseline path to engage even though
-    # this file lives under artifacts/, not the real eli/ package tree.
     monkeypatch.setattr(si, "_dotted_module_for_path", lambda p: "fake.module.for.test")
 
-    # First call = pre-write baseline (must report True so the differential
-    # check engages); second call = post-write verification (must report the
-    # real failure).
     calls = {"n": 0}
 
     def _fake_smoke_import(dotted, timeout=30.0):
         calls["n"] += 1
         if calls["n"] == 1:
-            return True, "ok"          # pre-write baseline: importable before our fix
+            return True, "ok"
         return False, "ModuleNotFoundError: this_module_does_not_exist_anywhere"
 
     monkeypatch.setattr(si, "_smoke_import_module", _fake_smoke_import)
@@ -106,9 +96,7 @@ def test_fix_file_keeps_a_fix_that_imports_cleanly(workspace, monkeypatch):
     assert f.read_text().strip() == good_fix.strip()
 
 
-# ── a file is fixed whole or not at all ──────────────────────────────────────
 def _home_elsewhere(monkeypatch, tmp_path):
-    # ~/eli/... is read as an old layout of the project; a worktree under ~/eli must not be.
     monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: tmp_path / "home"))
 
 
@@ -127,7 +115,7 @@ def test_fix_file_leaves_a_file_the_model_cannot_hold_unchanged(workspace, monke
     monkeypatch.setattr(gguf_inference, "chat_completion", _never)
     monkeypatch.setattr(gguf_inference, "context_window", lambda: 4096)
     monkeypatch.setattr(context_budget, "chars_per_token", lambda: 4.0)
-    original = "".join(f"echo line {i}\n" for i in range(4000))     # ~52 KB
+    original = "".join(f"echo line {i}\n" for i in range(4000))
     f = workspace / "long.sh"
     f.write_text(original)
     r = EX.execute("FIX_FILE", {"path": str(f), "_no_background": True})

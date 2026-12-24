@@ -20,7 +20,7 @@ def _slope(bed: np.ndarray, sr: int) -> float:
 
 def test_the_noise_beds_are_white_pink_and_brown(tmp_path, monkeypatch):
     from eli.perception import wakeword as ww
-    monkeypatch.setattr(ww, "_model_dir", lambda: tmp_path)       # no clips of the user's: the synthetic three
+    monkeypatch.setattr(ww, "_model_dir", lambda: tmp_path)
     beds = ww._noise_beds()
     assert len(beds) == 3
     white, pink, brown = (_slope(b, ww.SR) for b in beds)
@@ -62,12 +62,11 @@ def test_the_trainer_says_the_phrase_in_elis_own_voices_spread_over_accents_and_
     assert clip is not None and len(clip) == ww.SR, "one second at Kokoro's rate is one second at 16 kHz"
 
 
-# ── learning from use, and the voice as a second signal ──────────────────────
 import pytest  # noqa: E402
 
 from tests import _audio_fixtures as fx  # noqa: E402
 
-_WAKE = [2, 0, 4]                  # the fixture's wake phrase: three syllables, these vowels in turn
+_WAKE = [2, 0, 4]
 _PEOPLE = {"owner": (118.0, 1.0), "guest": (210.0, 1.16), "tv_a": (205.0, 1.15), "tv_b": (102.0, 0.94)}
 
 
@@ -219,7 +218,6 @@ def test_false_wakes_and_misses_in_each_room_with_and_without_the_voice(wake_roo
     assert all(after[k][1] <= after[k][0] for k in rooms), "knowing the voice never misses more"
     assert all(after[k][1] <= after[k][0] for k in ("guest", "tv talk")), "an unknown voice never wakes more"
     assert sum(after[k][0] for k in rooms) <= sum(before[k][0] for k in rooms), "learning from use helped"
-# ── the feature models are ELI's own ───────────────────────────────────────────
 def _wake_features_builder():
     import importlib.util
     from pathlib import Path

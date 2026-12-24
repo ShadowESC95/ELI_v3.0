@@ -19,8 +19,6 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WINDOW_MODULE = "eli.gui.main_window"
-# The start-up window and the parts it shares with the window: modules of their own, which the window's name check
-# did not read. One used three Qt classes it never imported, and the start-up window failed only when it opened.
 PANEL_MODULES = sorted(f"eli.gui.panels.{p.stem}" for p in (ROOT / "eli" / "gui" / "panels").glob("*.py")
                        if not p.stem.startswith("_"))
 
@@ -30,18 +28,14 @@ def _run(what: str, tmp_path, timeout: int = 300, module: str = WINDOW_MODULE) -
     env = dict(os.environ)
     for key in ("HOME", "USERPROFILE", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
         env[key] = str(tmp_path / "home")
-    # every store of its own, the settings file too: the run's user database came through ELI_USER_DB, and the
-    # Self-Improve tab listed the failures every earlier test had logged
     env.update(state_env(tmp_path / "state"))
-    pathlib.Path(env["ELI_DB_DIR"]).mkdir(parents=True, exist_ok=True)     # made at start, before any store opens
+    pathlib.Path(env["ELI_DB_DIR"]).mkdir(parents=True, exist_ok=True)
     env.update(ELI_OFFLINE="1", ELI_FORCE_CPU="1", QT_QPA_PLATFORM="offscreen",
-               # a build that stalls prints where every thread is when the time is up, and ends: one on Windows
-               # ran out of time and left nothing to say where it had stopped
                ELI_GUI_CHECK_SECONDS=str(timeout))
     try:
         proc = subprocess.run([sys.executable, "-m", "tests._gui_runtime_checks", what, module],
                               cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout * 2)
-    except subprocess.TimeoutExpired as exc:   # it could not even say where it was
+    except subprocess.TimeoutExpired as exc:
         pytest.fail(f"no answer in {timeout * 2}s\n{exc.stdout or ''}\n{exc.stderr or ''}")
     lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("RESULT ")]
     stalled = proc.stderr.find("Timeout (")
@@ -68,8 +62,6 @@ def test_the_window_builds_with_every_tab(tmp_path):
     built = _run("window", tmp_path)
     assert not built["failed"], "tabs that fell back to 'unavailable':\n" + "\n".join(built["failed"])
     assert any("Chat" in t for t in built["tabs"]) and any("Settings" in t for t in built["tabs"])
-    # the settings page made the listener to show its state: every start opened the microphone with the Mic off,
-    # and on Windows the build waited on it past five minutes about one time in forty
     assert not built["microphone"], "building the window opened or probed a microphone"
     assert built["listener_owned"], "a server in the window's process (or one it starts) would open a second listener"
 

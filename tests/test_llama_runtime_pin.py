@@ -31,8 +31,6 @@ def _pinned() -> str:
     return pins[0]
 
 
-# ── the pin, everywhere it has to agree ──────────────────────────────────────
-
 def test_release_builds_install_the_pinned_runtime():
     wf = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     assert any(f.endswith("/packaging/llama_cpp_constraints.txt") for f in wf["env"]["PIP_CONSTRAINT"].split())
@@ -43,7 +41,6 @@ def test_release_builds_keep_to_the_lock_and_every_job_writes_it_before_pip():
     every transcription in the packaged app failed. The build now installs under the lock."""
     wf = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
     files = wf["env"]["PIP_CONSTRAINT"].split()
-    # absolute: one step builds from a clean export of the committed tree, where this file is not
     assert "${{github.workspace}}/.build-constraints/lock.txt" in files
     for name, job in wf["jobs"].items():
         runs = [str(step.get("run") or "") for step in job.get("steps", [])]
@@ -66,8 +63,6 @@ def test_the_lock_constraints_leave_out_only_what_the_build_tools_do_not_allow(t
     assert lc.constraints(lock, build) == ["av==17.0.1", "Pillow==11.0.0", 'comtypes==1.4.17 ; sys_platform == "win32"']
     real = lc.constraints(ROOT / "requirements.lock.txt", ROOT / "requirements-build.txt")
     assert any(x.startswith("faster-whisper==") for x in real) and not any(x.startswith("setuptools==") for x in real)
-    # PyAV, whose version 18 broke faster-whisper 1.2.1, is in no build any more (its FFmpeg holds x264,
-    # under the GPL: packaging/gpl_sources.py, LEFT_OUT), so the lock holds no pin of it
     assert not any(x.startswith("av==") for x in real)
 
 
@@ -103,10 +98,9 @@ def test_the_pin_is_not_a_version_upstream_publishes_and_every_parser_reads_it()
     sys.path.insert(0, str(ROOT / "packaging" / "pyinstaller"))
     import eli_gpu_pack as gp
     pin = _source_module().pinned_version()
-    # upstream numbers its releases with three parts; ELI's build of one carries a fourth
     assert pin == _pinned() and len(pin.split(".")) == 4
     assert ".".join(str(n) for n in gp._ver_tuple(pin)) == pin
-    assert re.fullmatch(r"\d+(?:\.\d+)+", pin)  # the wheel patterns in eli_gpu_pack stop at anything else
+    assert re.fullmatch(r"\d+(?:\.\d+)+", pin)
 
 
 def test_a_download_is_tried_again_when_the_server_is_down_and_not_when_the_file_is_missing(monkeypatch):
@@ -161,7 +155,7 @@ def test_the_engine_wheel_carries_llama_cpps_licence():
     assert "wheel.license-files" in change
     assert all(f in change for f in ('"vendor/llama.cpp/LICENSE"', '"vendor/llama.cpp/licenses/*"', "vendor/**/LICEN"))
     packs = (ROOT / ".github" / "workflows" / "gpu-packs.yml").read_text(encoding="utf-8")
-    assert packs.count("python packaging/gpl_sources.py --check-wheels wheelhouse") == 2     # Vulkan and CUDA
+    assert packs.count("python packaging/gpl_sources.py --check-wheels wheelhouse") == 2
 
 
 @pytest.mark.parametrize("filters", [True, False])
@@ -224,14 +218,10 @@ def test_v3_builds_its_own_packs_and_takes_them_from_its_own_release():
     wf = yaml.safe_load(GPU_PACKS.read_text(encoding="utf-8"))
     steps = [s for job in wf["jobs"].values() for s in job.get("steps", [])]
     published = [s for s in steps if "action-gh-release" in str(s.get("uses"))]
-    # both backends, to this repository's own release (no other repository named)
     assert sorted(s["with"]["files"] for s in published) == ["wheelhouse/cuda-*.whl", "wheelhouse/vulkan-*.whl"]
     assert all(s["with"]["tag_name"] == "gpu-packs" and "repository" not in s["with"] for s in published)
-    # each build is checked for its backend's library: every wheel carries include/ggml-vulkan.h,
-    # so a check for any name with "vulkan" in it passed a processor-only build as a Vulkan pack
     sanity = [str(s["run"]) for s in steps if str(s.get("name", "")).startswith("Sanity")]
     assert len(sanity) == 2 and all('endswith((".so", ".dll"))' in run for run in sanity)
-    # every pack from the one source and the one pin
     runs = "\n".join(str(s.get("run") or "") for s in steps)
     assert runs.count('llama_src="$(python packaging/llama_source.py)"') == 2
     assert "packaging/llama_source.py --pin" in runs and "LLAMA_VERSION" in runs
@@ -284,7 +274,7 @@ def test_the_packaged_apps_carry_cpu_code_for_the_processor_they_run_on():
                                              "-DGGML_NATIVE=OFF")), (job, line)
     line = engine_install("build-macos")
     assert "-DCMAKE_C_FLAGS=-mcpu=apple-m1" in line and "-DCMAKE_CXX_FLAGS=-mcpu=apple-m1" in line
-    assert "GGML_BACKEND_DL" not in line and "GGML_METAL" not in line      # Metal and Accelerate as upstream sets them
+    assert "GGML_BACKEND_DL" not in line and "GGML_METAL" not in line
     assert "GGML_BACKEND_DL" not in (ROOT / ".github/workflows/gpu-packs.yml").read_text(encoding="utf-8")
 
 
@@ -294,13 +284,11 @@ def test_a_llama_cpp_that_no_longer_defines_a_build_option_eli_passes_stops_the_
     (tmp_path / "ggml" / "CMakeLists.txt").write_text(
         "".join(f'option({n} "example" OFF)\n' for n in src.BUILD_OPTIONS if n != "GGML_HIP"))
     (tmp_path / "CMakeLists.txt").write_text("llama_option_depr(WARNING LLAMA_HIP GGML_HIP)\n")
-    assert src.missing_build_options(tmp_path) == ["GGML_HIP"]      # an alias that only maps does not count
+    assert src.missing_build_options(tmp_path) == ["GGML_HIP"]
     (tmp_path / "ggml" / "CMakeLists.txt").write_text(
         "".join(f'option({n} "example" OFF)\n' for n in src.BUILD_OPTIONS))
     assert src.missing_build_options(tmp_path) == []
 
-
-# ── the bindings against the headers of the llama.cpp they are built with ──────
 
 def _installed_runtime():
     """(the folder llama_cpp is installed in, its include folder) for the real llama-cpp-python, found
@@ -444,8 +432,6 @@ def test_the_build_stops_on_a_disagreement(tmp_path, monkeypatch):
         source.prepare(tmp_path / "src")
 
 
-# ── the runtime guard ────────────────────────────────────────────────────────
-
 @pytest.fixture()
 def gp(tmp_path, monkeypatch):
     sys.path.insert(0, str(ROOT / "packaging" / "pyinstaller"))
@@ -454,7 +440,6 @@ def gp(tmp_path, monkeypatch):
     (meipass / "llama_cpp").mkdir(parents=True)
     (meipass / "llama_cpp" / "__init__.py").write_text('__version__ = "0.3.36"\n')
     monkeypatch.setattr(sys, "_MEIPASS", str(meipass), raising=False)
-    # not through ELI_PROJECT_ROOT: the process's first load_settings() removes a path outside the install
     monkeypatch.setattr(eli_gpu_pack, "_eli_root", lambda: tmp_path / "root")
     return eli_gpu_pack
 
@@ -477,7 +462,7 @@ def test_a_mismatched_pack_is_never_loaded_into_the_process(gp, tmp_path, monkey
     before = list(sys.path)
     assert gp.activate_gpu_pack_runtime(dest, verify=True) is False
     assert sys.path == before
-    assert (dest / ".gpu_pack_ok").is_file()  # verified once; left alone
+    assert (dest / ".gpu_pack_ok").is_file()
 
 
 def test_a_mismatched_pack_does_not_count_as_installed(gp, tmp_path):
@@ -508,7 +493,7 @@ def test_only_the_runtime_version_is_downloaded(gp, monkeypatch):
     monkeypatch.setattr(gp, "_platform_tag", lambda: "linux_x86_64")
     with patch.object(gp.urllib.request, "urlopen", lambda *a, **k: _Resp()), \
             patch.object(gp.json, "load", lambda r: assets):
-        assert gp._pick_vulkan_wheel(prefer_cuda=True) == ("0.3.36", "u36")  # not the newest, 0.3.37
+        assert gp._pick_vulkan_wheel(prefer_cuda=True) == ("0.3.36", "u36")
 
 
 def test_run_from_source_a_pack_is_held_to_the_runtime_installed_for_eli(tmp_path, monkeypatch):
@@ -523,7 +508,6 @@ def test_run_from_source_a_pack_is_held_to_the_runtime_installed_for_eli(tmp_pat
     (site / "llama_cpp").mkdir(parents=True)
     (site / "llama_cpp" / "__init__.py").write_text('__version__ = "0.3.38.1"\n')
     dest = _pack(tmp_path, "0.3.36.1")
-    # an activated pack is first on sys.path; the runtime is what is found past it
     monkeypatch.setattr(sys, "path", [str(dest.resolve()), str(site)] + list(sys.path))
     monkeypatch.setattr(gp, "preload_native_libs", lambda *_: pytest.fail("loaded an older pack's libraries"))
     assert gp.bundled_runtime_version() == "0.3.38.1"
@@ -617,7 +601,6 @@ def test_an_update_brings_the_pack_up_to_date_without_asking_again(gp, tmp_path,
     calls, choice = _offer(tmp_path, backend, "gpu")
     assert "asked" not in calls and calls[1] == argv
     assert "0.3.35 → 0.3.36" in calls[0]
-    # the download failed (the fake returns 1): still the person's GPU choice, tried again next start
     assert choice == "gpu"
 
 
@@ -629,9 +612,6 @@ def test_a_failed_update_recorded_as_cpu_is_tried_again(gp, tmp_path):
     assert calls[1] == ["--force"] and "asked" not in calls
 
 
-# ── the pinned runtime run through ELI's own calls ───────────────────────────
-
-# a head of 32 values: the quantised caches store blocks of 32 (q8_0), which must divide it
 _TINY = {"n_embd": 64, "n_ff": 128, "n_head": 2, "n_block": 2, "n_ctx": 128}
 
 
@@ -642,7 +622,7 @@ def _tiny_llama_gguf(path: Path) -> Path:
     import struct
     n_embd, n_ff, n_head, n_block, n_ctx = (_TINY[k] for k in ("n_embd", "n_ff", "n_head", "n_block", "n_ctx"))
     tokens = ["<unk>", "<s>", "</s>"] + [f"<0x{b:02X}>" for b in range(256)] + ["▁a", "▁b", "a", "b", "▁"]
-    kinds = [2, 3, 3] + [6] * 256 + [1] * 5         # unknown, control, byte, normal
+    kinds = [2, 3, 3] + [6] * 256 + [1] * 5
 
     def text(s: str) -> bytes:
         raw = s.encode("utf-8")
@@ -678,7 +658,7 @@ def _tiny_llama_gguf(path: Path) -> Path:
         values = [1.0] * count if name.endswith("norm.weight") else [0.02 * math.sin(i * 0.37 + k) for i in range(count)]
         blob = array.array("f", values).tobytes()
         infos.append(text(name) + struct.pack("<I", len(dims)) + struct.pack(f"<{len(dims)}Q", *dims)
-                     + struct.pack("<IQ", 0, offset))                       # type 0: F32
+                     + struct.pack("<IQ", 0, offset))
         blobs.append(blob + b"\0" * pad(len(blob)))
         offset += len(blobs[-1])
     head = b"GGUF" + struct.pack("<IQQ", 3, len(shapes), len(meta))
@@ -695,7 +675,7 @@ def real_runtime(tmp_path):
     try:
         import llama_cpp
         from llama_cpp import llama_cpp as lc
-    except Exception as exc:                  # no runtime installed, or one that cannot load here
+    except Exception as exc:
         pytest.skip(f"no llama.cpp runtime: {exc}")
     if isinstance(llama_cpp, Mock) or isinstance(lc, Mock):
         pytest.skip("llama_cpp is a stand-in in this process")
@@ -710,8 +690,8 @@ def test_the_runtime_plans_loads_and_keeps_state_through_elis_own_calls(real_run
     from eli.cognition import gguf_inference as gi
     from eli.core import gguf_sizes, load_plan
     weights = gguf_sizes.weights(str(model))
-    units = _TINY["n_block"] + 1                               # the blocks, then the output head
-    for experts_in_ram in (None, _TINY["n_block"]):           # the second passes the MoE override table
+    units = _TINY["n_block"] + 1
+    for experts_in_ram in (None, _TINY["n_block"]):
         fp = load_plan.simulate(str(model), n_ctx=_TINY["n_ctx"], n_batch=32, n_gpu_layers=0, split_mode=0,
                                 main_gpu=0, tensor_split=None, type_k=lc.GGML_TYPE_Q8_0, type_v=lc.GGML_TYPE_Q8_0,
                                 flash_attn=True, experts_in_ram=experts_in_ram, weights=weights, gpu_names=[])
@@ -719,7 +699,6 @@ def test_the_runtime_plans_loads_and_keeps_state_through_elis_own_calls(real_run
         assert fp.layer_dev == {u: "CPU" for u in range(units)}
         assert sorted(fp.layer_kv_mb) == list(range(_TINY["n_block"])) and fp.host_kv_mb > 0
         assert fp.host_compute_mb > 0 and fp.flash_attn is True
-    # the trailing fields, past every one that moved between llama.cpp versions, read as their defaults
     cp, mp = lc.llama_context_default_params(), lc.llama_model_default_params()
     assert not cp.samplers and cp.n_samplers == 0 and not cp.ctx_other and cp.n_seq_max == 1
     assert not mp.devices and not mp.tensor_buft_overrides and not mp.kv_overrides and mp.no_alloc is False
@@ -733,7 +712,7 @@ def test_the_runtime_plans_loads_and_keeps_state_through_elis_own_calls(real_run
         llm.reset()
         llm._ctx.kv_cache_clear()
         assert gi._load_seq_state(llm, saved, tokens) and llm.n_tokens == len(tokens)
-        llm.eval(llm.tokenize(b" a", add_bos=False))          # decodes on from the restored state
+        llm.eval(llm.tokenize(b" a", add_bos=False))
     finally:
         llm.close()
 
@@ -753,14 +732,12 @@ def test_elis_own_ggml_calls_reach_the_registry_and_buffer_type_llama_cpp_uses(r
     devices = [ggml.ggml_backend_dev_get(i) for i in range(int(ggml.ggml_backend_dev_count()))]
     cpu = [d for d in devices if ggml.ggml_backend_dev_name(d) == b"CPU"]
     assert cpu, [ggml.ggml_backend_dev_name(d) for d in devices]
-    if sys.platform != "win32":           # Windows: one ggml-base.dll, whatever opens it
+    if sys.platform != "win32":
         import ctypes
         dev_buffer_type = lc._lib["ggml_backend_dev_buffer_type"]
         dev_buffer_type.restype, dev_buffer_type.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
         assert moe_offload.override_table(1)[0].buft == dev_buffer_type(cpu[0])
 
-
-# ── moving to another llama.cpp release ─────────────────────────────────────────────────────────────────────────
 
 def test_what_a_llama_cpp_release_reads_comes_from_its_own_source():
     source = _source_module()
@@ -795,6 +772,5 @@ def test_a_proposed_release_moves_the_pin_the_label_and_says_what_it_adds(tmp_pa
     assert 'LLAMA_CPP_TAG = "v99.0.0"' in moved and "c" * 40 in moved and "d" * 64 in moved
     assert f"llama-cpp-python=={out['version']}" in (tmp_path / "packaging" / "llama_cpp_constraints.txt").read_text(
         encoding="utf-8")
-    # pyproject moves with it where it names the build exactly (v3); a lower bound (v2's >=) is left as it is
     if f"llama-cpp-python=={pin}" in (ROOT / "pyproject.toml").read_text(encoding="utf-8"):
         assert f"llama-cpp-python=={out['version']}" in (tmp_path / "pyproject.toml").read_text(encoding="utf-8")

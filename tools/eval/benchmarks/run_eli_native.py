@@ -49,7 +49,7 @@ def _load_gsm8k_docs(limit: int) -> list[dict]:
                 seen.add(q); docs.append({"question": q, "answer": a})
         if docs:
             break
-    if not docs:  # fallback: HF dataset
+    if not docs:
         from datasets import load_dataset
         ds = load_dataset("gsm8k", "main", split="test")
         docs = [{"question": r["question"], "answer": r["answer"]} for r in ds]
@@ -78,7 +78,7 @@ def _gen(question: str, max_tokens: int) -> str:
                       temperature=0.0, stream=False)
     if isinstance(out, str):
         return out
-    chunks = []  # consume a generator if that's what we got
+    chunks = []
     for c in out:
         chunks.append(c.get("response") or c.get("token") or "" if isinstance(c, dict) else str(c))
     return "".join(chunks)
@@ -99,15 +99,12 @@ def main(argv=None) -> int:
     name = args.name or model_path.stem
     os.environ["ELI_GGUF_MODEL_PATH"] = str(model_path)
     os.environ.setdefault("ELI_HEADLESS", "1")
-    os.environ.setdefault("ELI_MODEL_THINK", "1")  # keep reasoning ON for the main call
+    os.environ.setdefault("ELI_MODEL_THINK", "1")
 
     OUT.mkdir(parents=True, exist_ok=True)
     samples_path = OUT / f"{name}.samples.jsonl"
-    samples_path.write_text("")  # fresh
+    samples_path.write_text("")
 
-    # Load the model directly via gguf_inference (NOT the full CognitiveEngine) so
-    # ELI's background daemons don't compete for the model lock or pollute timing —
-    # gguf_inference itself carries the chat-template + <think> handling these models need.
     print(f"[eli-native] loading {name} via gguf_inference.load_model()…", flush=True)
     t_load = time.time()
     from eli.cognition import gguf_inference as gi

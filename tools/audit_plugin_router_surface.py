@@ -21,14 +21,12 @@ router_mk_actions = set()
 router_literal_actions = set()
 
 for node in ast.walk(tree):
-    # _mk("ACTION", ...)
     if isinstance(node, ast.Call):
         fn = node.func
         if isinstance(fn, ast.Name) and fn.id == "_mk":
             if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                 router_mk_actions.add(node.args[0].value.upper())
 
-    # {"action": "ACTION"}
     if isinstance(node, ast.Dict):
         keys = node.keys
         vals = node.values

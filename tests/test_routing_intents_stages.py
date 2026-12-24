@@ -10,14 +10,11 @@ def test_stage_order_is_the_legacy_order():
     from eli.execution.routing.intents import INTENT_STAGES
 
     assert [name for name, _ in INTENT_STAGES] == [
-        # early group — before the inline code-generation block (the command language reads every message
-        # before any rule: router_enhanced's parser stage)
-        "world_held",              # a question about the sheet of ELI's in the user's hand: conversation, from its record
+        "world_held",
         "self_report",
         "runtime_voice",
         "input_agents",
         "world_games",
-        # tail group — after it
         "documents",
         "system_settings",
         "app_launch",
@@ -25,9 +22,7 @@ def test_stage_order_is_the_legacy_order():
         "world_models",
         "capture_input",
         "session_ops",
-        # (a question for one of ELI's reports by the thing it names is read before every rule: the router's
-        # report_question stage)
-        "command_parser_tail",     # the parser's verb frames: what no rule took, before the chat fallback
+        "command_parser_tail",
     ]
 
 
@@ -106,7 +101,7 @@ def test_route_none_sentinel_is_distinct_from_passing():
     from eli.execution.routing.intents import ROUTE_NONE
 
     assert ROUTE_NONE is not None
-    assert not ROUTE_NONE          # falsy, but distinguishable by identity
+    assert not ROUTE_NONE
 
 
 def test_topic_without_a_verb_stays_unrouted():

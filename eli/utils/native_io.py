@@ -36,7 +36,6 @@ def quiet_native_stderr(enabled: bool = True):
         devnull = os.open(os.devnull, os.O_WRONLY)
         os.dup2(devnull, 2)
     except Exception:
-        # Could not swap the descriptor — carry on unsilenced rather than fail.
         log.debug("native stderr suppression unavailable", exc_info=True)
         _close(saved, devnull)
         yield

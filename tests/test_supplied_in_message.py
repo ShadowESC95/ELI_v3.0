@@ -33,7 +33,7 @@ def test_a_question_that_brings_its_own_facts_needs_no_lookup(text):
     "who is 3 - 4 in the rankings today?",
     "verify online: is 3 + 4 really 7?",
     "suppose the rule is X. who is the current mayor?",
-    "what is 3 + 4",     # no question asked of it is a statement of a sum, not a closed question
+    "what is 3 + 4",
 ])
 def test_a_question_about_the_world_still_needs_one(text):
     assert not holds_its_own_answer(text)

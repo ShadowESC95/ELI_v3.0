@@ -15,7 +15,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Kill-switch for redistribution debugging only — default ON.
 _FAIL_CLOSED_ENABLED = os.environ.get("ELI_CHAT_FAIL_CLOSED", "1").strip().lower() not in (
     "0", "false", "no", "off",
 )
@@ -24,7 +23,6 @@ _GROUNDING_FLOOR = float(os.environ.get("ELI_CHAT_GROUNDING_FLOOR", "0.35") or "
 
 from eli.cognition.correction_patterns import ENDORSEMENT_WORDS as _ENDORSEMENT_WORDS
 
-# A greeting, a closer that endorses the last answer (the one list of those words), or a filler.
 _PHATIC_RE = re.compile(
     r"^\s*(?:"
     r"hi\b|hey\b|hello\b|yo\b|sup\b|what(?:'?s| is) up\b|how(?:'?s| is) it going\b|"
@@ -92,7 +90,6 @@ def count_verified_memory_lines(memory_context: str) -> int:
     return len(lines)
 
 
-# The path an unhedged reply took (the engine's default reply_path), and the one this gate marks a hedged reply with.
 UNHEDGED_PATH = "synthesis"
 HEDGED_PATH = "grounding_hedge"
 
@@ -104,7 +101,6 @@ def _floor_stands() -> bool:
     the reply. Shown nothing, or shown they do worse, it holds as it did."""
     try:
         from eli.cognition.epistemics import ANSWER, worse_below
-        # judged by the replies that went out unhedged, not the hedged ones or the fast path
         verdict = worse_below(ANSWER, "grounding", _GROUNDING_FLOOR, where={"reply_path": UNHEDGED_PATH})
     except (OSError, ValueError, ImportError) as failure:
         log.debug("grounding evidence unavailable: %s", failure)

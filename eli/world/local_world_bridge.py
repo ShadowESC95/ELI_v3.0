@@ -6,7 +6,6 @@ from eli.world.agency.autonomy_engine import EliWorldAutonomyEngine
 from eli.world.agency.reflection_bridge import load_persona_text
 from eli.world.core.schemas import WorldEvent
 
-# Singleton: the engine is stateful and caches what it parsed.
 _engine_instance: Optional[EliWorldAutonomyEngine] = None
 _engine_lock = threading.Lock()
 

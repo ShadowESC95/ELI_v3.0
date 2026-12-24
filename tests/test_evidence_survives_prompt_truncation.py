@@ -48,7 +48,7 @@ def test_truncation_never_drops_the_evidence_block_when_it_fits_the_budget():
     full = _make_enhanced_system(
         pre_brief_chars=3000, brief_chars=13080, evidence_chars=4575, tail_chars=9000,
     )
-    budget = 25866  # the exact _max_prompt_chars value from the real incident's log
+    budget = 25866
 
     old_head = int(budget * 0.5)
     old_tail = budget - old_head
@@ -84,7 +84,5 @@ def test_evidence_itself_is_trimmed_head_tail_as_a_last_resort_not_dropped():
     )
     budget = 5000
     out = _truncate_system_prompt_preserving_evidence(full, budget)
-    # The "…[trimmed]…" markers add a little on top of the char budget — same slop
-    # the original head+tail cut always had; this is a soft, approximate budget.
     assert len(out) <= budget + 200
     assert "REAL_RETRIEVED_MEMORY_MARKER_" in out

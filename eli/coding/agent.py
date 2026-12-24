@@ -115,7 +115,6 @@ class CodeAgent:
             return CodeResult(False, False, "", language, 0.0, {}, "", {}, None, NO_MODEL)
         deadline = Deadline.coerce(
             deadline if deadline is not None else DEFAULT_SOLVE_BUDGET_S, label="solve")
-        # Subtask-DAG path for decomposable tasks (shared eli.core.dag engine).
         if use_dag is None:
             use_dag = os.environ.get("ELI_CODING_DAG", "1").strip().lower() not in ("0", "false", "no", "off")
         if use_dag and language == "python":
@@ -125,8 +124,7 @@ class CodeAgent:
                 if target_file is not None:
                     from eli.coding.patches import propose_file_patch
                     dag_cr.patch = propose_file_patch(target_file, dag_cr.code)
-                return dag_cr   # else fall through to single-shot
-            # A self-repair task rarely composes: the fall-through must not run a second pass on a spent budget.
+                return dag_cr
             if dag_cr is not None and deadline.expired():
                 return dag_cr
         return self._solve_single(task, language=language, use_tests=use_tests, beam=beam,
@@ -155,7 +153,6 @@ class CodeAgent:
             tests = synthesize_tests(task, dag_res.combined_code, self.generate) if use_tests else ""
             verify_candidate(cand, tests=tests or None, run_timeout=run_timeout)
             if cand.syntax_ok is False:
-                # Composition did not parse: let the single-shot path try one coherent module.
                 log.debug("[CODE_AGENT] DAG composition failed syntax; falling back to single-shot")
                 return None
             return CodeResult(
@@ -184,30 +181,25 @@ class CodeAgent:
             return CodeResult(False, False, "", language, 0.0, {}, "", {}, None,
                               f"halted at {stage}: {'shutdown' if _shutting_down() else 'deadline'}")
 
-        # 0) Repo context: existing project code the task touches, so the agent writes against real APIs.
         try:
             from eli.coding.repo_context import gather_repo_context
             ctx = gather_repo_context(task)
         except Exception:
             ctx = ""
 
-        # Every model call is gated on the shared deadline, checked before the call. 1) Plan
         if deadline.check("plan"):
             return _aborted("plan")
         plan = plan_task(task, self.generate, language=language, context=ctx)
 
-        # 2) A first implementation, which the tests are written against
         if deadline.check("seed"):
             return _aborted("seed")
         seed_code = implement(task, plan, self.generate, language=language,
                               context=ctx, temperature=0.2)
 
-        # 3) Synthesize tests (only meaningful for Python execution gating)
         tests = ""
         if use_tests and language == "python" and seed_code.strip() and not deadline.check("tests"):
             tests = synthesize_tests(task, seed_code, self.generate)
 
-        # 4) Tree search: every candidate is run, and the bug memory is used
         result: SearchResult = tree_search(
             task, self.generate, plan=plan, language=language, tests=tests or None,
             beam=beam, max_iterations=max_iterations, target_score=target_score,
@@ -217,7 +209,6 @@ class CodeAgent:
         best = result.best
         solved = result.solved
 
-        # 5) Self-critique: one review, then one refinement kept only if no worse (ELI_CODING_CRITIQUE=0: off).
         if (best.code.strip() and self.generate is not None
                 and _env_int("ELI_CODING_CRITIQUE", 1)
                 and not deadline.check("critique")):
@@ -239,7 +230,6 @@ class CodeAgent:
         msg = (f"solved (score {best.score:.2f})" if solved
                else f"best effort (score {best.score:.2f}, gate: {best.gate_failed or 'none'})")
 
-        # Solving never writes: a new version of a named file comes back as a proposal (apply_patch_set).
         patch_result: Optional[Dict[str, Any]] = None
         if target_file is not None and best.code.strip() and language == "python":
             from eli.coding.patches import propose_file_patch

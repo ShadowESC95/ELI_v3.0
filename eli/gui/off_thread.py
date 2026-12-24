@@ -27,7 +27,7 @@ def run_pumping(fn, app, *args, _poll: float = 0.02, **kwargs):
     def _run():
         try:
             box["value"] = fn(*args, **kwargs)
-        except BaseException as exc:            # re-raised on the caller's thread below
+        except BaseException as exc:
             box["error"] = exc
 
     worker = threading.Thread(target=_run, daemon=True, name="eli-off-gui-thread")

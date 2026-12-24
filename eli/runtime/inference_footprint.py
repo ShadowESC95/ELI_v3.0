@@ -101,7 +101,6 @@ def _read_llama_live(llm) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     if llm is None:
         return out
-    # A Mock passed to the native binding segfaults: treated as no live state.
     if isinstance(llm, Mock):
         return out
     try:

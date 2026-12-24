@@ -39,7 +39,6 @@ from eli.core import load_plan
 from eli.core.hardware_profile import smart_fit_config, vram_reserve_mb
 from eli.core.load_plan import Device
 
-# The live case, as logged, and the reserve that case was measured against.
 FREE_MB, MODEL_GB, USER_CTX, USER_BATCH = 6346, 4.68, 10384, 128
 RESERVE_MB = 700
 
@@ -50,7 +49,6 @@ def clean_env(monkeypatch, tmp_path):
     monkeypatch.setattr(load_plan, "devices", lambda: [Device(0, "CUDA0", "Card", 6346.0, 8192.0, False)])
 
 
-# ── one source: measured on this machine, or the operator's own figure ─────
 def test_nothing_is_held_back_by_a_guess_before_anything_is_measured():
     """It was a fixed 700 MB (400 on integrated GPUs), measured once on one card."""
     assert vram_reserve_mb() == 0
@@ -97,7 +95,6 @@ def test_no_module_hardcodes_its_own_default_any_more():
     assert not offenders, f"still carrying their own reserve default: {offenders}"
 
 
-# ── the default must produce a config that actually loads ───────────────────
 def test_the_default_reserve_does_not_claim_every_layer_fits():
     """At 250 the fit said 99 layers and llama.cpp refused to make the context."""
     _, layers, _ = smart_fit_config(
@@ -137,5 +134,3 @@ def test_a_bigger_reserve_never_yields_more_layers():
             assert layers <= prev, "more headroom produced MORE offload"
         prev = layers
 
-
-# ── recovery order, when a load fails anyway ───────────────────────────────

@@ -17,16 +17,15 @@ from eli.integrations.media import cross_platform as cp
 @pytest.mark.parametrize("query,artist,title,ok", [
     ("trouble orlo", "Orlo", "Trouble", True),
     ("trouble by orlo", "Orlo", "Trouble", True),
-    ("trouble orlo", "Orlo", "Mockingbird", False),         # one shared word is not the song
+    ("trouble orlo", "Orlo", "Mockingbird", False),
     ("edge of the map quiet machine", "Quiet Machine", "Edge Of The Map", True),
     ("lose yourself orlo", "Orlo", "Lose Yourself - Original Demo Version", True),
     ("evil by orlo", "Quiet Machine", "Edge Of The Map", False),
     ("anything", "", "", False),
-    ("juicy notorious big", "The Notorious B.I.G.", "Juicy", True),    # dotted initials
+    ("juicy notorious big", "The Notorious B.I.G.", "Juicy", True),
     ("dont stop me now queen", "Queen", "Don't Stop Me Now", True),
-    # live: the right track started and was refused, "songs" and "and" not being in its name
     ("songs veridian and red tamsin", "Veridian", "North & South (feat. Red tamsin)", True),
-    ("songs by orlo", "Orlo", "Mockingbird", True),         # only the artist was asked for
+    ("songs by orlo", "Orlo", "Mockingbird", True),
     ("some music by queen", "Queen", "Under Pressure", True),
     ("songs by orlo", "Quiet Machine", "Edge Of The Map", False),
 ])
@@ -127,7 +126,6 @@ def test_the_top_result_is_asked_for_over_mpris_and_confirmed(monkeypatch):
     opened = _linux_spotify(monkeypatch, [("⏸ Paused", "Orlo", "Mockingbird"),
                                           ("▶ Playing", "Orlo", "Trouble")])
     assert cp.spotify_play_top_search_result("trouble orlo") is True
-    # the spotify: form, which plays; the https search page only shows results
     assert opened == ["spotify:search:trouble orlo"]
 
 
@@ -178,16 +176,15 @@ def test_the_reply_names_what_is_playing_and_never_asks_the_user_to_press_play(m
     assert "coldplay" in text and "press play" not in text
 
 
-# ── the song asked for, by its title and artist ──────────────────────────────────────────────────────
 @pytest.mark.parametrize("title,artist,got_artist,got_title,ok", [
     ("trouble", "orlo", "Orlo", "Trouble", True),
-    ("trouble", "orlo", "Orlo", "Crack the Bottle", False),      # the artist's best-known song
-    ("evil", "orlo", "Orlo", "Evil Deeds", False),               # a title that holds the words and more
-    ("evil", "orlo", "Orlo", "Evil - Remastered 2011", True),    # what a version adds is not more
+    ("trouble", "orlo", "Orlo", "Crack the Bottle", False),
+    ("evil", "orlo", "Orlo", "Evil Deeds", False),
+    ("evil", "orlo", "Orlo", "Evil - Remastered 2011", True),
     ("sailors lantern", "orlo", "Orlo", "Sailor's Lantern", True),
     ("north and south", "veridian", "Veridian", "North & South (feat. Red tamsin)", True),
     ("trouble", "orlo", "Coldplay", "Trouble", False),
-    ("music", "orlo", "Orlo", "Music", True),                    # a title that is a kind word
+    ("music", "orlo", "Orlo", "Music", True),
 ])
 def test_a_song_is_judged_by_its_title_and_its_artist(title, artist, got_artist, got_title, ok):
     assert cp.track_matches(title, artist, {"artist": got_artist, "title": got_title}) is ok

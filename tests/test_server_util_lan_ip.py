@@ -25,8 +25,6 @@ def _fake_udp_socket(getsockname_ip: str):
 
 
 def test_prefers_real_lan_ip_over_libvirt_bridge_even_when_bridge_seen_first():
-    # hostname -I lists the libvirt bridge BEFORE the real Wi-Fi IP -- the
-    # exact ordering that let the virtual bridge win the old tie-break.
     with patch("socket.gethostbyname", return_value="192.168.122.1"), \
          patch("socket.socket", return_value=_fake_udp_socket("192.168.122.1")), \
          patch(
@@ -53,9 +51,6 @@ def test_prefers_real_lan_ip_over_virtualbox_hostonly_bridge():
 
 
 def test_falls_back_to_virtual_bridge_when_it_is_the_only_candidate():
-    # No real LAN IP anywhere -- still return SOMETHING rather than the
-    # "<this-computer-ip>" placeholder, since a virtual-only box has no
-    # better answer to give and the placeholder isn't a URL a phone can use.
     with patch("socket.gethostbyname", return_value="192.168.122.1"), \
          patch("socket.socket", return_value=_fake_udp_socket("192.168.122.1")), \
          patch(

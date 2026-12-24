@@ -73,7 +73,6 @@ def _write_epub(path, *, spine=True):
     return path
 
 
-# ── ODT ─────────────────────────────────────────────────────────────────────
 def test_odt_text_is_extracted(plugin, tmp_path):
     res = plugin.read({"path": str(_write_odt(tmp_path / "a.odt"))})
     assert res["ok"] is True
@@ -93,11 +92,6 @@ def test_odt_paragraphs_are_not_double_counted(plugin, tmp_path):
     res = plugin.read({"path": str(_write_odt(tmp_path / "a.odt"))})
     assert res["content"].count("Nested list paragraph") == 1
 
-
-# ── the shapes only a REAL word processor produces ──────────────────────────
-# The fixtures above were written by the same person as the parser, so they only
-# proved it could read its own output. These two are modelled on what
-# LibreOffice and Calibre actually emit, and both caught live bugs.
 
 LO_FOOTNOTE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <office:document-content
@@ -230,15 +224,12 @@ def test_epub_href_forms_real_readers_emit(plugin, tmp_path, href, stored):
 
 
 @pytest.mark.parametrize("xml_frag,needle", [
-    # A text box: draw:frame nests text:p exactly the way a footnote does.
     ('<text:p>Before<draw:frame><draw:text-box><text:p>Boxed</text:p>'
      '</draw:text-box></draw:frame>After</text:p>', "Boxed"),
-    # Endnotes share text:note with footnotes, differing only by note-class.
     ('<text:p>Claim.<text:note text:note-class="endnote">'
      '<text:note-citation>i</text:note-citation><text:note-body>'
      '<text:p>Endnote text.</text:p></text:note-body></text:note> Rest.</text:p>',
      "Endnote text."),
-    # Three-level lists are ordinary in any real document.
     ('<text:list><text:list-item><text:p>L1</text:p><text:list><text:list-item>'
      '<text:p>L2</text:p><text:list><text:list-item><text:p>L3</text:p>'
      '</text:list-item></text:list></text:list-item></text:list>'
@@ -300,7 +291,6 @@ def test_odt_survives_malformed_xml(plugin, tmp_path):
     assert res["ok"] is False, "must report, not raise"
 
 
-# ── EPUB ────────────────────────────────────────────────────────────────────
 def test_epub_text_is_extracted(plugin, tmp_path):
     res = plugin.read({"path": str(_write_epub(tmp_path / "b.epub"))})
     assert res["ok"] is True
@@ -338,7 +328,6 @@ def test_epub_rejects_a_non_zip(plugin, tmp_path):
     assert res["ok"] is False
 
 
-# ── the silent-garbage class of bug, generally ──────────────────────────────
 def test_unknown_binary_is_refused_not_decoded(plugin, tmp_path):
     """Any small binary used to sail through the <2MB text branch."""
     p = tmp_path / "thing.pptx"
@@ -365,7 +354,6 @@ def test_extensionless_text_still_reads(plugin, tmp_path):
     assert res["ok"] is True and "PolyForm" in res["content"]
 
 
-# ── html extraction unit ────────────────────────────────────────────────────
 def testhtml_to_text_separates_block_elements():
     assert html_to_text("<p>one</p><p>two</p>").splitlines() == ["one", "two"]
 
@@ -378,7 +366,6 @@ def test_html_to_text_survives_malformed_markup():
     assert html_to_text("<p>unclosed <b>bold").split() == ["unclosed", "bold"]
 
 
-# ── coverage matches what is advertised ─────────────────────────────────────
 def test_plugin_description_lists_the_formats_it_dispatches():
     """(2): the description is the user-facing claim, so drift shows up here."""
     desc = DocumentReaderPlugin.description.lower()
@@ -386,11 +373,6 @@ def test_plugin_description_lists_the_formats_it_dispatches():
         assert fmt in desc, f"{fmt} is dispatched but not advertised"
 
 
-# ── DOCX ────────────────────────────────────────────────────────────────────
-# python-docx builds real .docx files (a zip of OOXML parts), not worth hand-
-# rolling the XML the way the ODT/EPUB fixtures above do. Only these two tests
-# need it, so only they skip when it's missing — importorskip at module scope
-# would skip every other test in this file too (ODT/EPUB need nothing extra).
 try:
     import docx
 except ImportError:
@@ -414,9 +396,6 @@ def _write_docx_with_table(path):
 
 @_needs_docx
 def test_docx_reads_table_cells(plugin, tmp_path):
-    # _read_docx used to only join doc.paragraphs — doc.tables is a separate
-    # collection, never included in that, so table content was silently
-    # dropped. ODT got this fix already (test_odt_reads_table_cells); DOCX didn't.
     res = plugin.read({"path": str(_write_docx_with_table(tmp_path / "report.docx"))})
     assert res["ok"] is True
     assert "Name | Score" in res["content"]

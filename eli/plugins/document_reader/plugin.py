@@ -13,7 +13,6 @@ _TEXT_SUFFIXES = {
 _MAX_CHARS = 8000
 _MAX_PAGES = 20
 _MAX_PARTS = 50
-# The document index stores a document whole; a reply only ever gets the preview above.
 _WHOLE_CHARS = 4_000_000
 _WHOLE_PAGES = 5000
 
@@ -23,7 +22,6 @@ def _localname(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-# Paragraph-ish blocks, and what must not be absorbed into one.
 _ODT_BLOCK = ("p", "h")
 _ODT_NESTED = {"p", "h", "note"}
 
@@ -120,7 +118,7 @@ def document_sections(path) -> list:
     if not text.strip():
         return []
     starts = out.get("page_starts") or []
-    if starts:              # a one-page PDF is page 1 too
+    if starts:
         ends = starts[1:] + [len(text)]
         return [(f"p. {i}", text[a:b]) for i, (a, b) in enumerate(zip(starts, ends), 1) if text[a:b].strip()]
     return [("", text)]
@@ -143,8 +141,6 @@ class DocumentReaderPlugin(Plugin):
     def is_available(self) -> bool:
         return True
 
-    # Public actions
-
     def read(self, args: dict) -> dict:
         path = (args.get("path") or args.get("file") or args.get("filename") or "").strip()
         if not path:
@@ -164,7 +160,6 @@ class DocumentReaderPlugin(Plugin):
                 return self._read_epub(p)
             elif suffix in _TEXT_SUFFIXES or p.stat().st_size < 2_000_000:
                 raw = p.read_bytes()
-                # Only known-text suffixes get the benefit of the doubt: anything else with early NULs is binary.
                 if suffix not in _TEXT_SUFFIXES and b"\x00" in raw[:4096]:
                     return {"ok": False, "error": "unsupported_format",
                             "content": f"Unsupported binary file type: {suffix}",
@@ -205,8 +200,6 @@ class DocumentReaderPlugin(Plugin):
             result["index_error"] = str(e)
         return result
 
-    # Private readers
-
     def _text_result(self, p: Path, text: str) -> dict:
         return {
             "ok": True, "content": text[:self._max_chars], "response": text[:self._max_chars],
@@ -234,11 +227,9 @@ class DocumentReaderPlugin(Plugin):
         except ET.ParseError as e:
             return self._bad_container(p, f"Malformed OpenDocument content.xml: {e}")
 
-        # Every paragraph/heading in document order; nested footnote and text-box paragraphs come once, on their own.
         lines = []
         for el in root.iter():
             if _localname(el.tag) in _ODT_BLOCK:
-                # Collapse the whitespace that pretty-printed XML introduces.
                 line = " ".join(_odt_paragraph_text(el).split())
                 if line:
                     lines.append(line)
@@ -285,7 +276,6 @@ class DocumentReaderPlugin(Plugin):
             )
 
         def _resolve(base: str, href: str) -> str:
-            # Strip any fragment, decode %XX, then normalise ../ against the OPF dir.
             href = unquote(href.split("#", 1)[0])
             return posixpath.normpath(posixpath.join(base, href)) if base else href
 
@@ -315,11 +305,9 @@ class DocumentReaderPlugin(Plugin):
                 href = hrefs.get(idref)
                 if not href:
                     continue
-                # OPF hrefs are relative to the OPF's own directory.
                 resolved = _resolve(base, href)
                 if resolved in present:
                     names.append(resolved)
-            # A spine that resolved to nothing real is no better than no spine.
             return names or _fallback()
         except Exception:
             return _fallback()
@@ -328,7 +316,6 @@ class DocumentReaderPlugin(Plugin):
         try:
             import logging
             import pypdf
-            # pypdf logs every damaged page; the caller reports the file as unreadable.
             logging.getLogger("pypdf").setLevel(logging.ERROR)
             reader = pypdf.PdfReader(str(p))
             pages = [page.extract_text() or "" for page in reader.pages[:self._max_pages]]

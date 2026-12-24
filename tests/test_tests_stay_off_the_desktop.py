@@ -34,8 +34,8 @@ def test_sound_cannot_reach_a_real_device():
         import sounddevice as sd
         outputs = [d["name"] for d in sd.query_devices() if d["max_output_channels"] > 0]
     except (ImportError, OSError):
-        outputs = []        # no PortAudio library at all
-    except Exception as e:  # PortAudioError: no sound system reachable, as on a CI runner
+        outputs = []
+    except Exception as e:
         assert type(e).__name__ == "PortAudioError", e
         outputs = []
     assert all(name in ("default", "null") for name in outputs), outputs

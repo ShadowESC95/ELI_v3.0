@@ -70,7 +70,7 @@ def test_router_web_query_uses_thread_context():
         assert "blue harbor" in q.lower()
         assert "season 3" in q.lower()
     finally:
-        set_route_context(thread_topic="")     # the topic is this turn's: left set, a bare "do a search" later searched it
+        set_route_context(thread_topic="")
 
 
 def test_extract_search_subject_mid_sentence():

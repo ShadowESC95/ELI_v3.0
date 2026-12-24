@@ -29,12 +29,11 @@ def test_shutdown_aborts_every_call():
 
 
 def test_fg_priority_preempts_background_only_not_foreground():
-    # A waiting foreground turn preempts BACKGROUND work but never aborts foreground work.
     gi.clear_shutdown()
     gi._FG_PRIORITY.set()
     try:
-        assert gi._should_abort_generation(background=False) is False  # foreground runs
-        assert gi._should_abort_generation(background=True) is True    # background yields
+        assert gi._should_abort_generation(background=False) is False
+        assert gi._should_abort_generation(background=True) is True
     finally:
         gi._FG_PRIORITY.clear()
 
@@ -81,7 +80,7 @@ def test_a_call_that_waited_through_the_shutdown_signal_does_not_decode():
     gi.clear_shutdown()
     gi._FG_PRIORITY.clear()
     out = {}
-    gi._LLM_CALL_LOCK.acquire()            # held, as unload_model() holds it while it frees the model
+    gi._LLM_CALL_LOCK.acquire()
     waiter = threading.Thread(target=lambda: out.setdefault("r", gi._safe_invoke_llm(StandInModel(), "hello", **kw)))
     try:
         waiter.start()
@@ -134,7 +133,7 @@ def test_the_close_is_prompt_on_a_slow_model(monkeypatch, tmp_path):
     monkeypatch.setattr(lifecycle, "_eli_test_mode", lambda: False)
     monkeypatch.setattr(lifecycle, "_ELI_NATIVE_TEARDOWN_DONE", True)
     monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
-    monkeypatch.setattr(ib.owner_pace(), "gaps", [])          # no pause of the owner's measured yet this run
+    monkeypatch.setattr(ib.owner_pace(), "gaps", [])
     gi.clear_shutdown()
 
     def call(job):
@@ -142,13 +141,13 @@ def test_the_close_is_prompt_on_a_slow_model(monkeypatch, tmp_path):
         gi.set_job_inference(job)
         gi.chat_completion("classify this " * 600, system="You are ELI's intent resolver.", max_tokens=200)
 
-    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic() - 3600)    # the owner was away ...
+    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic() - 3600)
     decoding = threading.Thread(target=call, args=(False,), daemon=True)
     decoding.start()
     deadline = time.monotonic() + 10
     while not model.calls and time.monotonic() < deadline:
         time.sleep(0.01)
-    ib.stamp_foreground_activity()                                                # ... and has just typed
+    ib.stamp_foreground_activity()
     waiting = threading.Thread(target=call, args=(True,), daemon=True)
     waiting.start()
     for i in range(10):
@@ -190,7 +189,7 @@ def test_planning_stops_at_the_next_simulation_once_shutdown_is_signalled(monkey
             load_plan._stop_if_shutting_down()
     finally:
         gi.clear_shutdown()
-    load_plan._stop_if_shutting_down()          # not shutting down: no stop
+    load_plan._stop_if_shutting_down()
 
 
 def test_a_stop_signal_ends_eli_after_its_shutdown():

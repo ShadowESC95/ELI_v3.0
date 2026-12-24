@@ -24,7 +24,6 @@ log = get_logger(__name__)
 
 _id_counter = itertools.count(1)
 
-# A synthesised test harness must print this line; <p>/<t> = passed/total.
 _TEST_RESULT_RE = re.compile(r"ELI_TESTS:\s*(\d+)\s*/\s*(\d+)")
 
 GenerateFn = Callable[..., str]
@@ -34,20 +33,19 @@ GenerateFn = Callable[..., str]
 class Candidate:
     code: str
     language: str = "python"
-    origin: str = "implementer"          # implementer | refine | seed
+    origin: str = "implementer"
     parent_id: Optional[int] = None
     id: int = field(default_factory=lambda: next(_id_counter))
 
-    # verdicts (None = gate not reached)
     syntax_ok: Optional[bool] = None
     runs_clean: Optional[bool] = None
     tests_total: int = 0
     tests_passed: int = 0
     score: float = 0.0
-    gate_failed: str = ""                 # which gate stopped it
+    gate_failed: str = ""
     run_result: Optional[RunResult] = None
     diagnosis: Optional[BugDiagnosis] = None
-    feedback: str = ""                    # repair feedback for the next attempt
+    feedback: str = ""
 
     def summary(self) -> Dict[str, Any]:
         return {
@@ -165,14 +163,13 @@ def _static_lint(code: str) -> tuple[list[str], list[str]]:
                                   "used prior to global", "f-string")):
             errors.append(entry)
         else:
-            warnings.append(entry)  # unused imports and names: noted, not failed
+            warnings.append(entry)
     return errors, warnings
 
 
 def verify_candidate(cand: Candidate, *, tests: Optional[str] = None,
                      run_timeout: float = 20.0, require_run: bool = True) -> Candidate:
     """Run the explicit gate ladder, populating the candidate's verdicts."""
-    # Gate 1: syntax (Python only; other languages go straight to the run)
     if cand.language == "python":
         ok, detail = _python_syntax_ok(cand.code)
         cand.syntax_ok = ok
@@ -182,7 +179,6 @@ def verify_candidate(cand: Candidate, *, tests: Optional[str] = None,
             cand.feedback = f"syntax error: {detail}"
             cand.score = score_candidate(cand)
             return cand
-        # Gate 1.5: lint, for correctness errors that parse and run
         _lint_errs, _ = _static_lint(cand.code)
         if _lint_errs:
             cand.gate_failed = "lint"
@@ -194,7 +190,6 @@ def verify_candidate(cand: Candidate, *, tests: Optional[str] = None,
     else:
         cand.syntax_ok = None
 
-    # Gate 2: the run. An inconclusive run (a timeout, a budget kill, no runner) earns no credit.
     if require_run:
         res = run_code(cand.code, cand.language, timeout=run_timeout)
         cand.run_result = res
@@ -208,7 +203,6 @@ def verify_candidate(cand: Candidate, *, tests: Optional[str] = None,
             cand.score = score_candidate(cand)
             return cand
 
-    # Gate 3: the tests, when there are any
     if tests:
         res_t = run_code(tests, "python", timeout=run_timeout,
                          extra_files={"candidate.py": cand.code}, entry_name="run_tests")
@@ -229,20 +223,16 @@ def _parse_test_result(res: RunResult) -> tuple[int, int]:
     m = _TEST_RESULT_RE.search((res.stdout or "") + "\n" + (res.stderr or ""))
     if m:
         return int(m.group(1)), int(m.group(2))
-    # No ELI_TESTS: marker means the harness never reported; absence of failure is not a pass.
     return (0, 1)
 
 
 def score_candidate(cand: Candidate) -> float:
     """A 0..1 score from the evidence there is: mostly the tests when there are any, else a clean run."""
-    # No code is no answer, though an empty file parses and runs clean.
     if not (cand.code or "").strip():
         return 0.0
-    # Unparseable code is hard-capped so any valid candidate outranks it and it is never shipped.
     if cand.syntax_ok is False:
         return 0.05
     syntax = 1.0 if cand.syntax_ok else 0.5
-    # Inconclusive (None) gets half credit: below a clean exit, never enough to reach a "solved" target.
     runs = 1.0 if cand.runs_clean else (0.0 if cand.runs_clean is False else 0.5)
     quality = _quality_signals(cand.code)
 
@@ -251,8 +241,6 @@ def score_candidate(cand: Candidate) -> float:
         return round(0.10 * syntax + 0.25 * runs + 0.55 * test_ratio + 0.10 * quality, 4)
     return round(0.20 * syntax + 0.60 * runs + 0.20 * quality, 4)
 
-
-# Test writing
 
 _TEST_HARNESS_RULES = (
     "Write a SELF-CONTAINED Python test harness that imports the candidate "
@@ -295,7 +283,6 @@ def _deterministic_smoke_harness() -> str:
     )
 
 
-# Appended to a harness that never reports its count: runs its no-arg test_* functions and prints the real pass/total.
 _ELI_TEST_RUNNER = (
     "\n\n# --- ELI test runner: the harness did not report a count ---\n"
     "import inspect as _eli_inspect, sys as _eli_sys, traceback as _eli_tb\n"
@@ -345,7 +332,6 @@ def synthesize_tests(task: str, code: str, generate: Optional[GenerateFn] = None
         harness = re.sub(r"^```[a-z]*\n?|\n?```$", "", (raw or "").strip(), flags=re.MULTILINE).strip()
         ast.parse(harness)
         if "ELI_TESTS:" not in harness:
-            # Never a constant pass: count the tests it defines, else use the smoke harness.
             if not _runnable_test_functions(harness):
                 log.debug("[VERIFICATION] harness has no runnable tests and no count; smoke harness used")
                 return _deterministic_smoke_harness()

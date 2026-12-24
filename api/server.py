@@ -3,21 +3,11 @@ ELI API Server – Enterprise edition.
 Provides REST endpoints for chat and command execution.
 """
 
-# --- Make the repo root importable regardless of how we were launched ---
-# `python api/server.py` (path form) puts the api/ dir on sys.path[0], NOT the repo
-# root, so `import eli` / `import api.*` fail. Prepend the repo root so the script form
-# works the same as `python -m api.server` and the in-process GUI launch.
 import os as _os, sys as _sys
 _REPO_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _REPO_ROOT not in _sys.path:
     _sys.path.insert(0, _REPO_ROOT)
 
-# --- Self-heal: run under the project's venv even if invoked with system python ---
-# `python api/server.py` (system interpreter) lacks fastapi/uvicorn; the deps live in
-# the project's .venv. Rather than fail with ModuleNotFoundError, transparently re-exec
-# this same command under .venv/bin/python (Scripts/python.exe on Windows) when it
-# exists and we're not already running it. Cross-platform; one-shot (guarded against a
-# re-exec loop); falls through to the normal import if no venv is found.
 def _reexec_under_venv() -> None:
     import os, sys
     try:
@@ -26,10 +16,8 @@ def _reexec_under_venv() -> None:
     except Exception:
         pass
     if os.environ.get("_ELI_VENV_REEXEC") == "1":
-        return  # already tried once — avoid an exec loop; let the real ImportError surface
+        return
     _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    # NB: compare plain abspaths, NOT realpath — a venv's python is usually a *symlink*
-    # to the base interpreter, so realpath() would make them equal and skip the re-exec.
     _here = os.path.normcase(os.path.abspath(sys.executable))
     for _cand in (os.path.join(_root, ".venv", "bin", "python"),
                   os.path.join(_root, ".venv", "Scripts", "python.exe")):
@@ -38,14 +26,9 @@ def _reexec_under_venv() -> None:
             try:
                 os.execv(_cand, [_cand, os.path.abspath(__file__), *sys.argv[1:]])
             except Exception:
-                break  # exec failed — fall through to the normal import / error
-    # No venv found (or exec failed): let the import below raise the real, clear error.
+                break
 
 
-# Only self-heal when launched as the entry point (`python api/server.py` or
-# `python -m api.server`). When imported in-process (e.g. the GUI launcher does
-# `from api.server import app`), never re-exec — that would replace the host process;
-# the caller is responsible for its own interpreter.
 if __name__ == "__main__":
     _reexec_under_venv()
 
@@ -64,10 +47,6 @@ import uvicorn
 
 from eli.kernel.engine import get_engine, MAIN_REPLY_DONE_SENTINEL, _visible_reply_text
 
-# Bearer-token gate. Enforced ONLY when ELI_API_TOKEN is set — which the launcher does
-# automatically when binding beyond loopback (--lan). Loopback (default) runs tokenless
-# for zero-friction same-machine use. Local-first: nothing here reaches the network; the
-# token only controls who on YOUR LAN may talk to the server.
 def _api_token() -> str:
     """Active bearer token, read LIVE from the environment so a token set at startup
     (e.g. the non-loopback safety guard in main()) is always enforced — not merely
@@ -152,19 +131,16 @@ def _resolve_principal(authorization: str, loopback: bool = False) -> Optional[P
             rec = api_users.resolve_token(token)
             if rec:
                 return Principal(rec["user_id"], rec["role"])
-            # No matching token. The LOOPBACK operator (machine owner) stays admin so they
-            # can manage users / never lock themselves out. A LAN client (non-loopback, no
-            # tokenless) with no/invalid token still fails closed.
             if not token and tokenless:
                 return Principal("operator", "admin")
             return None
     except Exception:
-        pass  # store unreadable → fall through to single-operator mode (fail-closed below)
+        pass
     configured = _api_token()
     if configured:
         if token and secrets.compare_digest(token, configured):
             return Principal("operator", "admin")
-        if not token and loopback_admin:   # same machine, no token typed → owner (unless ELI_LOOPBACK_ADMIN=0)
+        if not token and loopback_admin:
             return Principal("operator", "admin")
         return None
     if tokenless:
@@ -172,12 +148,11 @@ def _resolve_principal(authorization: str, loopback: bool = False) -> Optional[P
     return None
 
 
-# Privilege hierarchy: viewer (read-only) < member (acts) < admin (console + user mgmt).
 _ROLE_RANK = {"viewer": 0, "member": 1, "admin": 2}
 
 
 def _rank(role: str) -> int:
-    return _ROLE_RANK.get((role or "").strip().lower(), 0)  # unknown role → least privilege
+    return _ROLE_RANK.get((role or "").strip().lower(), 0)
 
 
 def _authenticated(authorization: str, loopback: bool = False) -> Principal:
@@ -303,9 +278,6 @@ def _eli_startup_hooks():
             _listen_here(True)
     except Exception:
         print("[ELI] ELI's own microphone did not start")
-    # Preload whisper when cached so web mic (/v1/voice/stt) works offline. Do it in a
-    # BACKGROUND thread — loading the model on CPU takes ~20s and would otherwise block
-    # uvicorn's startup event, delaying the HTTP/HTTPS port bind (and the Connect page).
     try:
         from eli.perception.local_whisper_stt import whisper_cache_ready, preload_model
         if whisper_cache_ready():
@@ -314,11 +286,6 @@ def _eli_startup_hooks():
                              name="eli-whisper-preload").start()
     except Exception:
         pass
-    # Preload the GGUF chat model at boot (BACKGROUND thread, like whisper above) so the
-    # FIRST chat request isn't stuck loading it. Otherwise a large model makes the first
-    # reply appear to "hang" for minutes (or fail on VRAM), which reads as a dead server.
-    # Failures surface in the log at startup instead of as a silent spinner. Run the server
-    # standalone so the model loads once — not alongside the desktop GUI (double-load OOM).
     try:
         import threading as _th, logging as _lg
         def _preload_chat_model():
@@ -327,18 +294,14 @@ def _eli_startup_hooks():
                 import sys as _sys
                 from eli.cognition import gguf_inference as _gi
                 if "eli.gui.main_window.window" in _sys.modules:
-                    # The desktop window is in this process: its start-up choice loads the model
-                    # (a preload here loaded the saved model before the user had chosen).
                     return
                 if not _gi.is_loaded():
-                    # ELI VR on its way: its runtime takes the card as it starts, so the model is
-                    # planned once it is in the room, from what is free then (eli/bundles).
                     from eli.bundles import body_expected, wait_for_body
                     if body_expected():
                         _log.info("[SERVER] a body is on its way; the chat model loads once it is in the room")
                         wait_for_body()
                 if not _gi.is_loaded():
-                    with _gi.loads_allowed():        # starting the server is the operator's own action
+                    with _gi.loads_allowed():
                         loaded = _gi.load_model()
                     if loaded is not None:
                         _log.info("[SERVER] chat model preloaded — first request will be fast")
@@ -350,27 +313,9 @@ def _eli_startup_hooks():
     except Exception:
         pass
 
-# Has any device OTHER than this machine actually reached the server? In LAN mode the
-# desktop connects via loopback, so if this stays False after the server's been up a
-# while, real LAN traffic isn't getting through — almost always the OS firewall. The
-# Connect tab uses this to detect-and-warn (with the exact 'allow' command).
 _LAN_SEEN = {"any": False, "count": 0, "last": None}
 
 
-# ----------------------------------------------------------------------
-# Only ELI's own pages and native clients are served
-# ----------------------------------------------------------------------
-# The owner's browser is a loopback peer for every page it has open, so the loopback rule above
-# would make any web page the admin: through DNS rebinding (a site's own name pointed at 127.0.0.1
-# makes its page same-origin with this server), through plain cross-site form posts, and through
-# WebSockets, which the browser's same-origin policy does not cover at all. So before anything else
-# runs, every request and every WebSocket handshake is checked for where it came from:
-#   * Host must name this server: an IP address, localhost, this machine's own name, or a name the
-#     owner lists in ELI_API_ALLOWED_HOSTS (a reverse proxy's, say). A rebound page sends its site's.
-#   * Origin, when a browser sends one, must be this server's own address or a listed name. Native
-#     clients (ELI VR, the phone app, the desktop's own calls, curl) send none.
-#   * Sec-Fetch-Site, when a browser sends it, must be same-origin or none (typed, bookmarked,
-#     opened by ELI). A link on another site may still open one of ELI's pages, never call /v1.
 def _split_host(value: str):
     """(host, port) of a Host header value; IPv6 literals in brackets, port '' when none."""
     v = (value or "").strip().lower()
@@ -407,11 +352,11 @@ def _own_names() -> set:
 
 def _names_this_server(host: str) -> bool:
     if not host:
-        return True       # no Host at all (HTTP/1.0): no name a page could have rebound
+        return True
     try:
         import ipaddress
         ipaddress.ip_address(host)
-        return True       # a page whose address is an IP is that address's own page
+        return True
     except ValueError:
         pass
     if host == "localhost" or host.endswith(".localhost"):
@@ -428,7 +373,7 @@ def _same_origin(origin: str, host_header: str, scheme: str) -> bool:
     except ValueError:
         return False
     if not o_host:
-        return False      # "null": a file, a sandboxed frame, an opaque redirect
+        return False
     if o_host in _listed_hosts():
         return True
     h_host, h_port = _split_host(host_header)
@@ -474,7 +419,6 @@ class _OwnSiteOnly:
                     from fastapi.responses import JSONResponse
                     await JSONResponse({"detail": why}, status_code=403)(scope, receive, send)
                 else:
-                    # closed before it is accepted: the server answers the handshake with 403
                     await send({"type": "websocket.close", "code": 1008, "reason": why[:120]})
                 return
             if kind == "http":
@@ -492,19 +436,9 @@ class _OwnSiteOnly:
 
 app.add_middleware(_OwnSiteOnly)
 
-# The escapes every page this server writes uses, one copy (spliced in where a page says
-# /*ELI_ESCAPES*/). esc() is for text and attribute values; jsq() is for a value inside an inline
-# handler's JavaScript: a quoted JS string literal in which every character that could end the
-# string, the attribute or the tag is a \u escape. HTML-escaping a value is no protection there (the
-# page decodes &#39; back to a quote before the script runs), and a device id taken from a broker's
-# discovery message is anyone's text: one that closed the string ran script with the dashboard's
-# own authority when the owner clicked Turn on.
 _PAGE_ESCAPES = r'''function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function jsq(s){return "'"+String(s==null?'':s).replace(/[^\w .,:\/@-]/g,c=>'\\u'+('000'+c.charCodeAt(0).toString(16)).slice(-4))+"'";}'''
 
-# Minimal, dependency-free, mobile-first chat UI. Served at "/". Lets any device
-# with a browser (Android/iOS/desktop) talk to a self-hosted ELI over the network —
-# inference stays on the host running this server (no on-device model build needed).
 _WEB_UI = """<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
@@ -3431,9 +3365,6 @@ _WEB_UI = """<!doctype html>
   })();
 </script></body></html>"""
 
-# ----------------------------------------------------------------------
-# Request/Response Models
-# ----------------------------------------------------------------------
 class ChatRequest(BaseModel):
     message: str
     user_id: str = "default"
@@ -3465,25 +3396,24 @@ class StatusResponse(BaseModel):
     user_id: str
 
 class DeviceConfig(BaseModel):
-    # ELI's own MQTT broker connection — NOT Home Assistant.
     host: str = ""
     port: int = 1883
     username: str = ""
     password: str = ""
-    discovery_prefix: str = ""   # optional MQTT discovery; blank = manual devices only
+    discovery_prefix: str = ""
     tls: bool = False
 
 class DeviceRegister(BaseModel):
     device_id: str
     name: str = ""
-    type: str = "switch"          # light|switch|fan|sensor|climate|media|cover|outlet
+    type: str = "switch"
     command_topic: str = ""
     state_topic: str = ""
     room: str = ""
 
 class DeviceControl(BaseModel):
     device_id: str
-    command: str                  # on | off | brightness | set
+    command: str
     value: Optional[Any] = None
 
 class DeviceRoom(BaseModel):
@@ -3492,69 +3422,67 @@ class DeviceRoom(BaseModel):
 
 class RoomControl(BaseModel):
     room: str
-    command: str                  # on | off
+    command: str
 
 class DriverInstall(BaseModel):
-    name: str                     # cast | firetv | airplay | upnp
+    name: str
 
 class AddDiscovered(BaseModel):
-    # A discovery result from /v1/devices/discover (kind/host/port/control/name/...).
     device: dict = {}
 
 class BluetoothAction(BaseModel):
-    address: str = ""             # BT MAC (from a scan); or leave blank and give a name
+    address: str = ""
     name: str = ""
-    command: str = "connect"      # connect | disconnect | pair | trust | use_for_audio
+    command: str = "connect"
 
 class WifiConnect(BaseModel):
     ssid: str
     password: str = ""
 
 class AudioRoute(BaseModel):
-    sink: str                     # pactl sink id, alias, or "device 1"
+    sink: str
 
 class AudioAlias(BaseModel):
     sink: str
-    name: str = ""                # friendly label; empty clears
+    name: str = ""
 
 class DeviceNameSave(BaseModel):
-    key: str = ""                 # stable key: dev:{id}, sink:{MAC}, bt:{MAC}
-    name: str = ""                # user label for voice; empty clears
-    sink: str = ""                # legacy: resolve sink → stable key when key omitted
+    key: str = ""
+    name: str = ""
+    sink: str = ""
 
 class DevicePair(BaseModel):
     device_id: str
-    code: Optional[str] = None    # PIN for AirPlay; omit to begin pairing
+    code: Optional[str] = None
 
 class MeshPeer(BaseModel):
     id: str = ""
     name: str = ""
     url: str = ""
-    role: str = "secondary"       # primary | secondary | tertiary
+    role: str = "secondary"
 
 class MeshConfig(BaseModel):
     enabled: bool = False
-    role: str = "off"             # primary | secondary | tertiary | reflex | off
+    role: str = "off"
     node_name: str = ""
     primary_url: str = ""
     peers: List[MeshPeer] = []
-    # no figure of their own: left out, the mesh keeps its value (eli/runtime/home_mesh.py owns the defaults)
     heartbeat_interval_sec: Optional[float] = None
     failover_after_sec: Optional[float] = None
     auto_takeover: bool = True
 
 class MediaControl(BaseModel):
-    command: str                          # play|pause|play-pause|stop|next|previous|volume
-    player: Optional[str] = None          # target a specific player; None = active player
-    value: Optional[float] = None         # for volume (0–100)
+    command: str
+    player: Optional[str] = None
+    value: Optional[float] = None
 
 class UIPrefs(BaseModel):
-    prefs: dict = {}                      # arbitrary per-user dashboard layout JSON
+    prefs: dict = {}
 
 class TaskCreate(BaseModel):
-    request: str                          # what ELI should do
-    when: str = "overnight"               # "overnight" | "tonight" | "in 1 hour" | "2am" …
-    kind: Optional[str] = None            # code|research|eval|reflection|… (None = inferred)
+    request: str
+    when: str = "overnight"
+    kind: Optional[str] = None
 
 class TaskRef(BaseModel):
     pid: str
@@ -3584,9 +3512,9 @@ class GraphSource(BaseModel):
 class AutomationCreate(BaseModel):
     device: str
     command: str = "on"
-    time: str                     # HH:MM
+    time: str
     value: Optional[Any] = None
-    days: Any = "daily"           # "daily" or a list of weekday ints (0=Mon)
+    days: Any = "daily"
     name: str = ""
 
 class AutomationRef(BaseModel):
@@ -3616,13 +3544,13 @@ class SceneRef(BaseModel):
     id: str
 
 class SceneActivate(BaseModel):
-    scene: str                    # id or name
+    scene: str
 
 class AutomationCreateV2(BaseModel):
     name: str = ""
     trigger: dict                 # {type:time|sun|device_state, ...}
-    action: Any                   # an action dict, or a list of them (multi-action)
-    condition: list = []          # [{device, state}] — all must hold for it to run
+    action: Any
+    condition: list = []
 
 class HomeLocation(BaseModel):
     lat: float
@@ -3633,8 +3561,6 @@ class CompletionMessage(BaseModel):
     content: str = ""
 
 class CompletionRequest(BaseModel):
-    # The de-facto industry chat shape. Extra fields (temperature, top_p, …) are
-    # accepted and ignored so any standard client connects without erroring.
     model: Optional[str] = "eli-local"
     messages: list[CompletionMessage] = []
     stream: bool = False
@@ -3645,8 +3571,6 @@ class ResearchIngest(BaseModel):
     user: str = "anon"
 
 class NetToggle(BaseModel):
-    # The monitored internet switch. Off by default; admin-only to flip. Every
-    # change is recorded in the tamper-evident audit ledger.
     enabled: bool
     reason: str = ""
 
@@ -3657,9 +3581,6 @@ class SettingsUpdate(BaseModel):
 class ModelSwitch(BaseModel):
     path: str = ""
 
-# Curated, safe-to-expose ELI settings — real keys from runtime_settings.DEFAULTS, grouped
-# for the dashboard. Excludes anything that could strand a running model (model_path,
-# n_gpu_layers, tensor_split…). (type, group, label, hint, [min, max, step] for numbers).
 _SETTINGS_SCHEMA = {
     "user_name":              ("str",  "General",    "Your name", "What ELI calls you"),
     "auto_save":              ("bool", "General",    "Auto-save conversations", ""),
@@ -3716,14 +3637,11 @@ class TTSRequest(BaseModel):
 
 class UserCreate(BaseModel):
     user_id: str
-    role: str = "member"   # admin | member
+    role: str = "member"
 
 class UserRef(BaseModel):
     user_id: str
 
-# ----------------------------------------------------------------------
-# API Endpoints
-# ----------------------------------------------------------------------
 def _extract_response_text(result) -> str:
     """Normalise whatever engine.process() returned into user-visible text.
 
@@ -3734,7 +3652,7 @@ def _extract_response_text(result) -> str:
     engine's own reader (_visible_reply_text), not by a copy of its field order here."""
     if isinstance(result, (str, dict)):
         return _visible_reply_text(result).strip()
-    try:  # streaming generator / iterable of chunks
+    try:
         parts = []
         for chunk in result:
             if isinstance(chunk, dict):
@@ -3981,7 +3899,6 @@ async def root():
     """The web chat UI — open this host in any browser (incl. Android/iOS)."""
     return HTMLResponse(_WEB_UI)
 
-# ── PWA: make the web app installable (home-screen icon) + an offline shell ──
 _PWA_ICON = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
     '<rect width="512" height="512" rx="96" fill="#05070d"/>'
@@ -4111,7 +4028,7 @@ async def api_info():
     from eli.runtime.server_util import PRODUCT
     return {
         "service": "ELI Cognitive OS Agent",
-        "product": PRODUCT,           # which ELI this is: ELI v2 answers on the same port
+        "product": PRODUCT,
         "version": _version() or "",
         "ui": "/",
         "documentation": "/docs",
@@ -4161,7 +4078,7 @@ def _stream_on_its_own_thread(frames, name: str):
         def _hand_over(item) -> None:
             try:
                 loop.call_soon_threadsafe(frames_out.put_nowait, item)
-            except RuntimeError:     # the loop is closed: the server is going away
+            except RuntimeError:
                 gone.set()
 
         def _produce() -> None:
@@ -4237,8 +4154,6 @@ def chat(request: ChatRequest, principal: Principal = Depends(require_member)):
         session_id = request.session_id or str(int(time.time()))
         who = _turn_user(principal)
 
-        # The engine is one process-wide instance: the turn runs as this caller, in this session, so
-        # concurrent callers never read or overwrite each other's turn state; its actions are this account's.
         from eli.runtime import authority_gate as _gate
         with _gate.acting_for(_gate.API, principal.user_id), _as_said(principal.user_id, request.message):
             result = engine.process(
@@ -4294,7 +4209,7 @@ def chat_stream(request: ChatRequest, principal: Principal = Depends(require_mem
                              or chunk.get("response") or "")
                     else:
                         t = str(chunk)
-                    if t and t != MAIN_REPLY_DONE_SENTINEL:   # the end-of-reply marker is never text
+                    if t and t != MAIN_REPLY_DONE_SENTINEL:
                         yield _frame({"delta": t})
             yield _frame({"done": True})
         except Exception as e:
@@ -4305,12 +4220,6 @@ def chat_stream(request: ChatRequest, principal: Principal = Depends(require_mem
     return StreamingResponse(_stream_on_its_own_thread(_gen, "chat"), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-# ----------------------------------------------------------------------
-# ELI local API — the de-facto industry chat shape, served by the LOCAL model.
-# Lets any standard local-AI client (IDE assistants, notebooks, MCP bridges) point
-# its "Base URL" at ELI and run on your hardware. NOT OpenAI: nothing leaves the
-# box; the model is ELI's local GGUF, behind netguard, token-gated like everything.
-# ----------------------------------------------------------------------
 def _messages_to_prompt(messages):
     """A standard `messages` array as (system, prompt): the client's own system message(s), and
     its conversation (single-turn → the raw user text; multi-turn → a transcript)."""
@@ -4481,9 +4390,6 @@ def status(user_id: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-# ----------------------------------------------------------------------
-# Commands catalogue  (powers the "Commands" tab)
-# ----------------------------------------------------------------------
 @app.get("/v1/capabilities", tags=["Commands"], dependencies=[Depends(_require_token)])
 async def capabilities():
     """The full command catalogue (categories → actions → descriptions → example
@@ -4493,11 +4399,6 @@ async def capabilities():
     cats = catalogue()
     return {"total": sum(len(c["actions"]) for c in cats), "categories": cats}
 
-# ----------------------------------------------------------------------
-# Devices  (powers the "Devices" tab — ELI's OWN MQTT device server, no Home Assistant)
-# ELI keeps its own device registry and talks to devices directly over MQTT
-# (ESPHome / Tasmota / Zigbee2MQTT, or anything that speaks MQTT).
-# ----------------------------------------------------------------------
 def _device_server():
     from eli.runtime.device_server import get_server
     return get_server()
@@ -4641,7 +4542,6 @@ def devices_bluetooth(req: BluetoothAction):
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
-# ── Local connectivity (WiFi + audio routing) — sovereign, OS tools only ──
 @app.get("/v1/connectivity/status", tags=["Devices"], dependencies=[Depends(_require_token)])
 def connectivity_status_ep():
     """WiFi link, default audio output, Bluetooth stack — all local, nothing cloud."""
@@ -4703,7 +4603,6 @@ def devices_drivers():
     from eli.runtime import device_drivers
     drivers = device_drivers.driver_status()
     for row in drivers:
-        # the controls each driver declares, so the page does not keep a list of its own
         row["capabilities"] = list(device_drivers.get_driver(row["name"]).capabilities({}))
     return {"ok": True, "drivers": drivers, "adb": device_drivers.adb_available()}
 
@@ -4744,9 +4643,6 @@ def home_mesh_status():
 @app.post("/v1/home/mesh/config", tags=["Devices"], dependencies=[Depends(require_member)])
 def home_mesh_config(req: MeshConfig):
     from eli.runtime import home_mesh
-    # Only patch fields the client actually sent — a full model_dump() would splat
-    # every default (node_name="", primary_url="", …) over update_config and WIPE
-    # settings the user didn't touch (e.g. editing just the role blanked the name).
     patch = req.model_dump(exclude_unset=True)
     if "peers" in patch:
         patch["peers"] = [p.model_dump() if hasattr(p, "model_dump") else p for p in (req.peers or [])]
@@ -4757,7 +4653,6 @@ def home_mesh_takeover():
     from eli.runtime import home_mesh
     return home_mesh.manual_takeover()
 
-# ── Now-playing media (local MPRIS players: Spotify desktop, VLC, browsers, …) ──
 @app.get("/v1/media", tags=["Media"], dependencies=[Depends(_require_token)])
 def media_now_playing():
     """Live now-playing across local MPRIS2 players (the same backend voice control uses).
@@ -4809,7 +4704,6 @@ def media_control(req: MediaControl):
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
-# ── Per-user dashboard layout (server-side so it syncs across PC ↔ phone) ──
 _UI_PREFS_LOCK = threading.Lock()
 
 def _ui_prefs_path():
@@ -4846,7 +4740,6 @@ def ui_prefs_set(req: UIPrefs, request: Request, authorization: str = Header(def
             return {"ok": False, "error": str(e)}
     return {"ok": True, "prefs": req.prefs or {}}
 
-# ── Cognition / autonomy: surface ELI's real internals to the dashboard ──
 @app.get("/v1/cognition/orchestration", tags=["Cognition"], dependencies=[Depends(_require_token)])
 def cognition_orchestration():
     """The live agent DAG: orchestration engine, agents, and parallel execution layers."""
@@ -5011,7 +4904,6 @@ def home_automation_create(req: AutomationCreateV2):
     actions (control a device, or activate a scene), optionally only when conditions hold."""
     return _device_server().create_automation(req.name, req.trigger, req.action, req.condition)
 
-# ── Scenes ──────────────────────────────────────────────────────────────────
 @app.get("/v1/home/scenes", tags=["Devices"], dependencies=[Depends(_require_token)])
 def scenes_list():
     return {"ok": True, "scenes": _device_server().list_scenes()}
@@ -5028,7 +4920,6 @@ def scenes_remove(req: SceneRef):
 def scenes_activate(req: SceneActivate):
     return _device_server().activate_scene(req.scene)
 
-# ── Location (for sunrise/sunset triggers) ──────────────────────────────────
 @app.get("/v1/home/sun", tags=["Devices"], dependencies=[Depends(_require_token)])
 def home_sun():
     return {"ok": True, "sun": _device_server()._sun_hm()}
@@ -5041,9 +4932,6 @@ def home_location(req: HomeLocation):
     config.set("home_lon", req.lon)
     return {"ok": True, "sun": _device_server()._sun_hm()}
 
-# ----------------------------------------------------------------------
-# System telemetry  (powers the "System" tab — real, measured, never guessed)
-# ----------------------------------------------------------------------
 @app.get("/v1/system", tags=["System"], dependencies=[Depends(_require_token)])
 def system_status():
     """Live, MEASURED self-status — GPU temp/util/VRAM, CPU load/temp, RAM, the
@@ -5059,15 +4947,6 @@ def system_status():
     except Exception as e:
         return {"ok": False, "error": str(e), "status": {}}
 
-# ----------------------------------------------------------------------
-# Internet toggle + egress monitoring  (powers the Overview "Internet" switch)
-# ELI is offline-by-default and hard-gated at the socket boundary (eli.core.netguard).
-# This surface lets the OWNER deliberately open internet access while keeping it
-# monitored: the switch is admin-only and every flip is written to the tamper-evident
-# audit ledger, AND — once on — netguard records every allowed outbound connection
-# (host:port) to the same ledger (`net_egress` events) and an in-memory live tail.
-# Reading the state/egress is token-gated; flipping the switch is admin-only.
-# ----------------------------------------------------------------------
 def _net_state() -> dict:
     """Current, grounded internet-gate state — what netguard will actually enforce."""
     from eli.core import netguard
@@ -5077,12 +4956,12 @@ def _net_state() -> dict:
     except Exception:
         enabled = False
     return {
-        "enabled": enabled,                                  # persisted policy
-        "override_active": netguard.network_override_active(),  # scoped allow_network()
-        "blocked": netguard.should_block_network(),          # net effect right now
-        "local_services": netguard.local_services(),         # permitted LAN hosts
-        "egress_total": netguard.egress_total(),             # outbound connections recorded
-        "egress_recent": netguard.recent_egress(limit=5),    # last few host:port (live tail)
+        "enabled": enabled,
+        "override_active": netguard.network_override_active(),
+        "blocked": netguard.should_block_network(),
+        "local_services": netguard.local_services(),
+        "egress_total": netguard.egress_total(),
+        "egress_recent": netguard.recent_egress(limit=5),
     }
 
 @app.get("/v1/net", tags=["System"], dependencies=[Depends(_require_token)])
@@ -5299,15 +5178,12 @@ def _connect_url() -> dict:
     (token included when set), and whether the server is actually reachable from the LAN."""
     host = os.environ.get("ELI_API_HOST", "127.0.0.1")
     port = os.environ.get("ELI_API_PORT", "8081")
-    lan_accessible = host in ("0.0.0.0", "::", "")  # bound to all interfaces
+    lan_accessible = host in ("0.0.0.0", "::", "")
     ip = _lan_ip()
     token = _api_token()
-    # Token in the URL FRAGMENT (#token=…), never the query: the fragment is not sent to
-    # the server, so it can't land in uvicorn's access log; the page JS reads location.hash,
-    # stores it, and strips it from history. Keeps the bearer token out of logs/history.
     q = f"#token={token}" if token else ""
-    url = f"http://{ip}:{port}/" + q            # primary connect — opens on any phone
-    hport = os.environ.get("ELI_API_HTTPS_PORT")  # set only when HTTPS (voice) is running
+    url = f"http://{ip}:{port}/" + q
+    hport = os.environ.get("ELI_API_HTTPS_PORT")
     voice_url = (f"https://{ip}:{hport}/" + q) if hport else None
     return {"lan_ip": ip, "port": port, "bind_host": host, "scheme": "http",
             "lan_accessible": lan_accessible, "url": url, "has_token": bool(token),
@@ -5360,9 +5236,6 @@ def connect_qr(kind: str = "connect"):
         import segno
         svg = segno.make(target, error="m").svg_inline(
             scale=8, border=4, dark="#06141f", light="#eafcff")
-        # segno's svg_inline emits width/height but NO viewBox, so a CSS resize CLIPS it
-        # (cutting off the QR → unscannable). Add a viewBox so it scales to its container,
-        # and make it responsive (width/height 100%).
         m = re.search(r'width="(\d+)" height="(\d+)"', svg)
         if m:
             w = m.group(1)
@@ -5374,12 +5247,6 @@ def connect_qr(kind: str = "connect"):
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"qr unavailable: {e} (pip install segno)")
 
-# ----------------------------------------------------------------------
-# Audit trail  (powers the "Audit" tab — tamper-evident, read-only)
-# Every API action is recorded into a hash-chained ledger (who did what, with what
-# outcome). /v1/audit returns recent events (optionally per user) plus a live
-# verification of the chain's integrity — any edited/deleted/reordered row is flagged.
-# ----------------------------------------------------------------------
 @app.get("/v1/audit", tags=["System"], dependencies=[Depends(_require_token)])
 def audit_log(user_id: Optional[str] = None, limit: int = 50):
     """Tamper-evident audit trail: recent action events (optionally filtered to one
@@ -5406,11 +5273,6 @@ def whoami(principal: Principal = Depends(require_viewer)):
     return {"ok": True, "user_id": principal.user_id, "role": principal.role,
             "rbac": api_users.rbac_enabled()}
 
-# ----------------------------------------------------------------------
-# Admin / Enterprise console  (powers the "Admin" tab — read-only management view)
-# Aggregates the tamper-evident audit ledger (integrity, totals, per-user activity)
-# and surfaces the approval/risk-gate policy. All local; metadata only.
-# ----------------------------------------------------------------------
 def _approval_policy() -> dict:
     """The risk-gate policy: which action classes auto-approve vs need manual approval,
     and which emitter (agent) may propose which classes."""
@@ -5475,12 +5337,6 @@ def admin_user(user_id: str, limit: int = 50):
     except Exception as e:
         return {"ok": False, "error": str(e), "events": []}
 
-# ----------------------------------------------------------------------
-# Research workspaces  (powers the "Research" tab — fully local, no external surface)
-# Ingest your own documents into an isolated corpus, then ask grounded questions
-# answered ONLY from those sources (with citations). Reuses ELI's nomic embedder +
-# FAISS + the local model; nothing leaves the box.
-# ----------------------------------------------------------------------
 @app.get("/v1/research/corpora", tags=["Research"], dependencies=[Depends(_require_token)])
 def research_corpora():
     from eli.runtime.research_corpus import corpora
@@ -5534,7 +5390,6 @@ def research_query(req: ResearchQuery, principal: Principal = Depends(require_me
               "the answer, say so plainly — do not invent.\n\nSOURCES:\n" + ctx +
               "\n\nQUESTION: " + req.question)
     try:
-        # the passages are documents, not the owner talking: a model call, never a turn
         answer = "".join(_model_reply(prompt)).strip()
     except Exception as e:
         answer = f"(retrieval succeeded; local-model synthesis unavailable: {e})"
@@ -5542,11 +5397,6 @@ def research_query(req: ResearchQuery, principal: Principal = Depends(require_me
                for h in hits]
     return {"ok": True, "answer": answer, "sources": sources}
 
-# ----------------------------------------------------------------------
-# Browser voice  (powers "Talk to ELI" from any phone — fully local)
-# Mic audio → ELI's local faster-whisper STT → text; reply text → local Kokoro
-# TTS → WAV the browser plays itself. No cloud STT/TTS; nothing leaves the box.
-# ----------------------------------------------------------------------
 @app.get("/v1/voice/voices", tags=["Voice"], dependencies=[Depends(_require_token)])
 def voice_voices():
     try:
@@ -5558,9 +5408,6 @@ def voice_voices():
 
 _VOICE_EXTS = {"webm", "ogg", "mp4", "m4a", "wav", "mp3"}
 
-# What /v1/voice/stt last heard from each caller. A message that is that text was spoken; any other was typed. The
-# router asks a speaker, not a typist, to say a lone word again (_eli_phase38_tiny_fragment_post): "thanks" typed in
-# the web page got "I only caught 'thanks'".
 _LAST_HEARD: dict = {}
 _LAST_HEARD_LOCK = threading.Lock()
 
@@ -5581,7 +5428,6 @@ def _as_said(user_id: str, message: str):
         input_channel_var.reset(token)
 
 
-# ── ELI's own listener on this computer, for a server that is ELI here ──
 def _heard_here(text: str) -> None:
     """A command ELI's own listener heard on this computer (after its wake word, or in direct talk): the owner's
     turn, spoken (no entry point claims it, so it is authority_gate's owner, as the window's voice is), and its
@@ -5624,8 +5470,6 @@ def _listen_here(on: bool) -> bool:
     return bool(audio_stt.start_audio_listening(callback=_heard))
 
 
-# The page's microphone, judged as ELI's own (noise_floor.HeardStream): each caller's recordings, by the page's id for
-# one, with when it was last heard from and the longest a phrase may run (no page sends nothing for longer).
 _HEARING: dict = {}
 _HEARING_LOCK = threading.Lock()
 
@@ -5684,7 +5528,6 @@ async def voice_stt(request: Request, ext: str = "webm", principal: Principal = 
             tmp_path = tmp.name
         from eli.perception.local_whisper_stt import transcribe_file
         from fastapi.concurrency import run_in_threadpool
-        # Offload the blocking transcription so it doesn't stall the event loop.
         text = (await run_in_threadpool(transcribe_file, tmp_path) or "").strip()
         with _LAST_HEARD_LOCK:
             _LAST_HEARD[principal.user_id] = text
@@ -5710,9 +5553,6 @@ def voice_tts(req: TTSRequest):
         raise HTTPException(status_code=503, detail="no speakable text or no local voice available")
     return Response(content=wav, media_type="audio/wav")
 
-# ----------------------------------------------------------------------
-# World feed for spatial clients (ELI VR)
-# ----------------------------------------------------------------------
 def _ws_authorised(ws) -> Optional[Principal]:
     """The read gate, for a WebSocket handshake: the caller, as the read gate gives it, or None when
     the handshake may not proceed (the world feed then reads the caller's own thoughts, as
@@ -5752,12 +5592,9 @@ try:
     app.include_router(_build_world_router(_require_token, require_member, _ws_authorised,
                                            chat=_world_chat, require_admin=require_admin,
                                            remember=_world_remember, reader=_turn_user))
-except Exception as _world_err:  # the world is never on the server's critical path
+except Exception as _world_err:
     print(f"[ELI] world feed unavailable: {_world_err}")
 
-# ----------------------------------------------------------------------
-# Run the server
-# ----------------------------------------------------------------------
 def _lan_ip() -> str:
     """Best-effort private LAN IP a phone on the same Wi-Fi can actually reach."""
     try:
@@ -5789,7 +5626,7 @@ def _ensure_lan_cert():
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
 
-    if crt.exists() and key.exists():  # reuse if valid + covers this IP
+    if crt.exists() and key.exists():
         try:
             c = x509.load_pem_x509_certificate(crt.read_bytes())
             ok_time = c.not_valid_after_utc > datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)
@@ -5849,16 +5686,12 @@ def _open_browser_async(url: str, delay: float = 1.2) -> bool:
     ELI_API_NO_BROWSER is set."""
     if os.environ.get("ELI_API_NO_BROWSER", "").strip().lower() in ("1", "true", "yes", "on"):
         return False
-    # Only bail if there's clearly NO desktop session to open onto (real headless server).
     if _sys.platform.startswith("linux") and not any(
             os.environ.get(v) for v in
             ("DISPLAY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP")):
         return False
 
     def _launch():
-        # Try every mechanism until one works — different desktops/confinements favour
-        # different ones. webbrowser first (it returns True on success and is what worked
-        # historically), then the OS "open" handlers.
         import shutil
         import subprocess
         plat = _sys.platform
@@ -5884,7 +5717,7 @@ def _open_browser_async(url: str, delay: float = 1.2) -> bool:
             pass
 
     def _go():
-        time.sleep(delay)          # let uvicorn finish binding first
+        time.sleep(delay)
         _launch()
     threading.Thread(target=_go, daemon=True).start()
     return True
@@ -5896,7 +5729,6 @@ def main():
     from eli.licensing.launch_gate import launch_allowed
     if not launch_allowed(allow_gui_prompt=True):
         return 1
-    # ELI's console in a file of its own, which it can read back (eli/utils/log.py)
     try:
         from eli.utils.log import keep_console_log
         keep_console_log()
@@ -5920,11 +5752,7 @@ def main():
                          "microphone (browsers block the mic on plain http://LAN-IP)")
     args, _ = ap.parse_known_args()
 
-    # Precedence: explicit flag > --lan > env default. --lan means 0.0.0.0 unless --host given.
     host = args.host or ("0.0.0.0" if args.lan else os.environ.get("ELI_API_HOST", "127.0.0.1"))
-    # One owner for where ELI serves (eli/runtime/server_util), as the window and the bundles use:
-    # --port > env > saved api_port setting > 8081, and the next free port when another program
-    # (ELI v2 among them) holds that one. Started on its own, this server failed to bind instead.
     from eli.runtime import server_util
     port = args.port or server_util.effective_api_port()
     _held = server_util.probe_eli_server(port)
@@ -5936,16 +5764,9 @@ def main():
     reload = args.reload or os.environ.get("ELI_API_RELOAD", "0").strip().lower() in ("1", "true", "yes", "on")
     if args.token:
         os.environ["ELI_API_TOKEN"] = args.token
-    # Record the actual bind host/port so the "Connect a phone" tab can tell whether the
-    # server is reachable from the LAN (0.0.0.0) or loopback-only, and build the phone URL.
     os.environ["ELI_API_HOST"] = host
     os.environ["ELI_API_PORT"] = str(port)
 
-    # Optional HTTPS for the phone MICROPHONE (getUserMedia is blocked on http://LAN-IP).
-    # Key insight: a self-signed HTTPS URL is hostile to QR scanners (many refuse to open
-    # it). So we keep PLAIN HTTP as the primary connect path — it opens on any phone — and,
-    # when --https is on, run HTTPS ALONGSIDE on its own port purely for voice. The Connect
-    # tab shows the HTTP QR to connect + an HTTPS link/QR to enable the mic.
     use_https = args.https or os.environ.get("ELI_API_HTTPS", "0").strip().lower() in ("1", "true", "yes", "on")
     https_port = None
     _crt = _key = None
@@ -5958,26 +5779,18 @@ def main():
             print(f"  HTTPS requested but cert setup failed ({_e}); HTTP only.", flush=True)
             use_https = False
             https_port = None
-    os.environ["ELI_API_SCHEME"] = "http"  # primary is always HTTP (reliable phone-open)
+    os.environ["ELI_API_SCHEME"] = "http"
 
-    # The auth gate fails CLOSED by default; main() relaxes it for the two safe cases ONLY.
     if _is_loopback_host(host):
-        # Started with a token for this computer (the window passes its saved one), it stays asked for,
-        # and the page this opens carries it, as the window's link does; this machine's own clients
-        # (ELI VR) are still let in without one unless ELI_LOOPBACK_ADMIN=0.
         _local_token = _api_token()
         if not _local_token:
             os.environ.setdefault("ELI_API_ALLOW_TOKENLESS", "1")
         local_url = f"http://127.0.0.1:{port}/" + (f"#token={_local_token}" if _local_token else "")
     else:
         os.environ.pop("ELI_API_ALLOW_TOKENLESS", None)
-        token = _api_token()   # explicit --token / ELI_API_TOKEN env wins
+        token = _api_token()
         auto_generated = not token
         if auto_generated:
-            # Use the PERSISTED stable token (saved 0600 under config_dir) so it stays the
-            # SAME across restarts — otherwise every restart mints a fresh random token and
-            # strands the already-paired phone (its QR/URL carries the old one → 401 →
-            # "loads but not fully"). Rotate deliberately via the Connect tab.
             from api.api_token import get_stable_token
             token = get_stable_token()
             os.environ["ELI_API_TOKEN"] = token
@@ -6011,8 +5824,6 @@ def main():
             pass
         print(_bar, flush=True)
 
-    # Open-on-this-computer: a clickable link + auto-launch the local browser so you
-    # never have to copy-paste the URL (set ELI_API_NO_BROWSER=1 to skip the launch).
     print(f"  On this computer:  {local_url}", flush=True)
     if _is_loopback_host(host):
         print("  Phone / Wi-Fi: this bind is localhost-only (127.0.0.1) — your phone cannot",
@@ -6026,7 +5837,6 @@ def main():
     else:
         print("  (copy the URL above into your browser)", flush=True)
 
-    # Run HTTPS (voice) alongside on its own port, in a daemon thread.
     if https_port and _crt and _key:
         import threading
         _hsrv = uvicorn.Server(uvicorn.Config(

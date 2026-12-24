@@ -33,7 +33,6 @@ nothing is a version 1 client.
 The feed only reads, from storage directly, so a client polling it never decays a goal or
 rewrites the state file. Everything that changes the world goes through eli/world/building.py.
 """
-# No `from __future__ import annotations`: FastAPI resolves route annotations in this module's globals.
 import asyncio
 import hashlib
 import json
@@ -44,7 +43,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-FEED_VERSION = 1                       # what a client that never said hello is given
+FEED_VERSION = 1
 PROTOCOL_VERSIONS = (1, 2)
 MESSAGE_TYPE = "eli_world_state"
 CAPABILITIES = {
@@ -52,15 +51,11 @@ CAPABILITIES = {
     2: ("world-state", "room-events", "scene", "say", "building", "undo", "own-room", "mind", "props", "pictures",
         "models", "games", "thoughts", "books", "evidence", "kept-records", "asks"),
 }
-# A client asking for this keeps the records it was sent; an unchanged one goes as its id alone (lighten).
 KEPT_RECORDS = "kept-records"
-# The most one message to a body may take, in bytes, unless its hello says otherwise ("max_message").
 MESSAGE_BYTES = 1 << 20
-# Close codes a client can tell apart.
 CLOSE_UNAUTHORISED = 4401
 CLOSE_INCOMPATIBLE = 4406
 
-# The state is a file rewritten elsewhere and nothing notifies us, so the WebSocket polls.
 POLL_SECONDS = 2.0
 
 _AWARENESS = (
@@ -73,7 +68,6 @@ _AVATAR = (
     "movement_intent", "persona_tint",
 )
 
-# Everything a spatial client is allowed to tell the world.
 CLIENT_EVENTS = frozenset({
     "vr_session_started",
     "vr_session_ended",
@@ -98,7 +92,6 @@ def _server_name() -> str:
         return "ELI v3"
 
 
-# Versions
 def protocol() -> Dict[str, Any]:
     """What this ELI speaks."""
     return {
@@ -132,9 +125,7 @@ def negotiate(hello: Dict[str, Any]) -> Dict[str, Any]:
         "type": "welcome",
         "version": version,
         "capabilities": have,
-        # what the client asked for and this ELI cannot give, so it can say so and not guess
         "missing": sorted(set(map(str, wanted)) - set(have)) if wanted else [],
-        # the most one message to it will take, as it said (or MESSAGE_BYTES)
         "max_message": message_bytes(hello),
         "server": _server_name(),
     }
@@ -149,7 +140,6 @@ def message_bytes(hello: Optional[Dict[str, Any]] = None) -> int:
     return MESSAGE_BYTES
 
 
-# The message
 def spatial_state(state: Optional[Dict[str, Any]] = None, version: int = FEED_VERSION,
                   budget: Optional[int] = None, *, reader: Optional[str] = None) -> Dict[str, Any]:
     """The world reduced to what a body draws, from `state` or, with none, from storage.
@@ -183,9 +173,9 @@ def spatial_state(state: Optional[Dict[str, Any]] = None, version: int = FEED_VE
             item["made_by"] = str(obj.get("created_by", ""))
             meta = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
             if isinstance(meta.get("piece"), dict):
-                item["piece"] = dict(meta["piece"])        # its part in a game (eli/world/games.py)
+                item["piece"] = dict(meta["piece"])
             if obj.get("object_type") == building.GAME and isinstance(meta.get("game"), dict):
-                item["game"] = dict(meta["game"])          # the rules, for the body to run
+                item["game"] = dict(meta["game"])
                 item["status"] = str(meta.get("status") or "set")
         objects.append(item)
 
@@ -216,7 +206,6 @@ def spatial_state(state: Optional[Dict[str, Any]] = None, version: int = FEED_VE
             "purpose": str(own.get("purpose") or building.OWN_ROOM_INFO["purpose"]),
             "mood": building.mood_of(spaces),
         }}
-        # each room of the house ELI has given a light or a mist of its own
         rooms = state.get("rooms") or {}
         for room_id, info in rooms.items():
             look = building.look_of(rooms, room_id)
@@ -227,22 +216,16 @@ def spatial_state(state: Optional[Dict[str, Any]] = None, version: int = FEED_VE
         message["recent"] = _recent(state) if owners else []
         message["log"] = _log(state) if owners else []
         try:
-            # ELI's real memories and goals, standing in the rooms named for them
             from eli.world import shown
             message["objects"] = objects + (shown.items() if owners else [])
             message["mind"] = shown.thoughts() if owners else []
             message["coming_up"] = shown.coming_up() if owners else []
-            # the steps ELI's own tasks wait on the owner for, to show and to answer
             message["asks"] = shown.asks() if owners else []
-            # ELI's own models, for a body to fetch and draw
             from eli.world import models
             message["models"] = models.listed()
-            # Moments of ELI's own waiting to be made into something; a body may ask ELI to make one.
             message["waiting"] = len([u for u in own.get("urges") or [] if isinstance(u, dict)]) if owners else 0
             message["free"] = shown.free()
-            # ELI's recent thoughts with their reasons and outcomes, by room (eli/cognition/thoughts.py).
             message["thoughts"] = shown.kept(user_id=reader)
-            # what ELI's actions did and how often its figures proved right (the Evidence Wall)
             message["evidence"] = shown.evidence() if owners else {}
         except Exception:
             log.debug("ELI's records were not all read for the world message", exc_info=True)
@@ -266,7 +249,6 @@ def _add_books(message: Dict[str, Any], budget: int) -> None:
         message["objects"].pop()
 
 
-# A screenful of ELI's own log for a body to show (the Debug Basement's terminals), newest last.
 LOG_LINES = 24
 
 
@@ -315,7 +297,7 @@ def lighten(message: Dict[str, Any], held: Dict[str, str]) -> Dict[str, Any]:
     sent, out = {}, []
     for record in records:
         ident = str(record.get("id") or "") if isinstance(record, dict) else ""
-        if not ident or ident in sent:          # nothing to keep it by, or an id twice: sent as it is
+        if not ident or ident in sent:
             out.append(record)
             continue
         sent[ident] = hashlib.sha1(json.dumps(record, sort_keys=True, default=str).encode()).hexdigest()
@@ -561,7 +543,6 @@ def build_router(require_read: Callable[..., Any], require_act: Callable[..., An
         """ELI making something unasked: of a moment of its own, in any room it chooses; with none, in its own room."""
         from eli.world import composer, embodiment, urges
         try:
-            # a moment of ELI's own that is waiting comes first; with none, what is on ELI's mind
             return urges.act(embodiment.live()) or composer.compose(None, embodiment.live())
         except Exception as e:  # noqa: BLE001
             raise _problem(e)
@@ -646,12 +627,12 @@ def build_router(require_read: Callable[..., Any], require_act: Callable[..., An
             await ws.close(code=CLOSE_UNAUTHORISED)
             return
         await ws.accept()
-        reads = _reads(caller)         # whose thoughts the messages carry: the caller's own
+        reads = _reads(caller)
         version = FEED_VERSION
-        budget = MESSAGE_BYTES         # the most one message to it takes, as its hello says
+        budget = MESSAGE_BYTES
         sent = ""
-        keeps: Optional[Dict[str, str]] = None    # the records a client that keeps them holds (lighten)
-        who: Dict[str, str] = {}       # the surface and session the client named in its hello
+        keeps: Optional[Dict[str, str]] = None
+        who: Dict[str, str] = {}
         try:
             while True:
                 message = await asyncio.to_thread(spatial_state, None, version, budget, reader=reads)
@@ -680,9 +661,8 @@ def build_router(require_read: Callable[..., Any], require_act: Callable[..., An
                     if answer["type"] == "incompatible":
                         await ws.close(code=CLOSE_INCOMPATIBLE)
                         return
-                    version, sent = answer["version"], ""   # the state again, as agreed
+                    version, sent = answer["version"], ""
                     asked = incoming.get("capabilities") if isinstance(incoming.get("capabilities"), list) else []
-                    # from here the client holds what it is sent, if it said it keeps records: all of it first
                     keeps = {} if KEPT_RECORDS in asked and KEPT_RECORDS in answer["capabilities"] else None
                     budget = int(answer.get("max_message") or MESSAGE_BYTES)
                 elif incoming.get("type") == "vr_event":
@@ -694,11 +674,10 @@ def build_router(require_read: Callable[..., Any], require_act: Callable[..., An
                             who=who or None,
                         )
                     except (ValueError, TypeError):
-                        pass  # a malformed or unlisted report is dropped, never fatal
+                        pass
         except WebSocketDisconnect:
             pass
         finally:
-            # Once the link closes its session is over; ended on its own thread, as an awaited end died with the handler.
             if who:
                 from eli.world import embodiment
                 threading.Thread(target=embodiment.end, args=(who["surface"], who["session"], "its world link closed"),

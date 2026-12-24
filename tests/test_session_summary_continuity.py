@@ -40,8 +40,6 @@ class _FakeBroker:
         return self._text
 
 
-# ---- Piece 1: LLM session summary -----------------------------------------
-
 def test_llm_session_summary_written(tmp_path):
     db = tmp_path / "user.sqlite3"
     _seed_turns(db)
@@ -57,7 +55,7 @@ def test_llm_session_summary_written(tmp_path):
     ).fetchone()
     con.close()
     assert "Atlas" in row[0]
-    assert "OPEN THREADS" in row[1]      # full sectioned text kept in content
+    assert "OPEN THREADS" in row[1]
     assert row[2] == "session_end"
 
 
@@ -92,7 +90,6 @@ def test_summary_survives_shutdown_already_signalled(tmp_path):
         gi.clear_shutdown()
     assert r["inserted"] and r["llm"]
 
-    # Any OTHER caller (not wrapped in allow_one_call_during_shutdown) still aborts.
     gi.signal_shutdown()
     try:
         assert gi._should_abort_generation(background=False) is True
@@ -110,10 +107,8 @@ def test_session_summary_is_idempotent(tmp_path):
         "SELECT COUNT(*) FROM session_summaries WHERE session_id='s1' "
         "AND source IN ('session_end','session_end_heuristic')").fetchone()[0]
     con.close()
-    assert n == 1   # replaced, not accumulated
+    assert n == 1
 
-
-# ---- Piece 2: recent-sessions digest --------------------------------------
 
 def test_digest_prefers_session_summaries(tmp_path):
     db = tmp_path / "user.sqlite3"
@@ -133,8 +128,8 @@ def test_digest_prefers_session_summaries(tmp_path):
         db_path = str(db)
     out = pu._get_session_narrative(M(), limit=3)
     assert any("Beacon module" in o for o in out) and any("Atlas" in o for o in out)
-    assert out[0].startswith("Beacon")                     # newest first
-    assert not any("old short session" in o for o in out)  # not the memories fallback
+    assert out[0].startswith("Beacon")
+    assert not any("old short session" in o for o in out)
 
 
 def test_digest_falls_back_to_memories_when_table_empty(tmp_path):
@@ -152,8 +147,6 @@ def test_digest_falls_back_to_memories_when_table_empty(tmp_path):
     assert out and "old session narrative" in out[0]
 
 
-# ---- The note at the close: bounded, or written later from the stored turns ----
-
 _NOTE = ("SUMMARY: The user is building the Atlas rig and wants the report filed.\n"
          "OPEN THREADS: file the report.\nUSER PREFERENCES: in-depth answers.")
 
@@ -169,9 +162,9 @@ def _at_close(monkeypatch, tmp_path, model, rates):
     monkeypatch.setattr(pe, "_pending_path", lambda: tmp_path / "pending.json")
     monkeypatch.setattr(pe, "_loaded_model_key", lambda: "standin.gguf|1")
     monkeypatch.setattr(ib, "measured_seconds_per_token", lambda: rates)
-    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic() - 3600)   # the owner is away
+    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic() - 3600)
     monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
-    monkeypatch.setattr(ib.owner_pace(), "gaps", [])          # no pause of the owner's measured yet this run
+    monkeypatch.setattr(ib.owner_pace(), "gaps", [])
     install(monkeypatch, model)
     return db
 
@@ -221,7 +214,7 @@ def test_a_note_longer_than_the_owners_pause_is_written_later_from_the_stored_tu
 def test_a_note_that_runs_past_its_time_is_stopped_and_written_later(monkeypatch, tmp_path):
     from tests._standin_model import SlowModel
     import time
-    model = SlowModel(reply=_NOTE, reply_tokens=400, decode_s=0.01)     # slower than it measured
+    model = SlowModel(reply=_NOTE, reply_tokens=400, decode_s=0.01)
     db = _at_close(monkeypatch, tmp_path, model, (0.00001, 0.0002))
     started = time.monotonic()
     r = pe.write_llm_session_summary(session_id="s1", at_close=True)
@@ -263,7 +256,7 @@ def test_a_model_that_answered_with_no_note_is_not_asked_again(monkeypatch, tmp_
     r = pe.write_llm_session_summary(session_id="s1", at_close=True)
     assert not r["llm"] and "none of the note's sections" in r["deferred"]
     assert pe.pending_session_summaries()[0]["model"] == "standin.gguf|1" and _source(db) == "session_end_heuristic"
-    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic() - 3600)   # the next launch, owner away
+    monkeypatch.setattr(ib, "_last_foreground_ts", ib._time.monotonic() - 3600)
     monkeypatch.setattr(ib, "background_turn", lambda window=None: "")
     assert pe.write_pending_session_summaries()["left"] == 1 and len(model.calls) == 1, "not asked again"
     model.reply = _NOTE

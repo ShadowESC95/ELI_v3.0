@@ -23,12 +23,9 @@ from eli.execution.router_enhanced import route
 from eli.runtime.personal_memory_clean_response import _extract_fact
 
 
-# The verbatim question from the session log, typos and all.
 USER_QUESTION = ("What do you know about me, eli ? My name, preferrences, music, "
                  "style, tone- as a person, who am i ?")
 
-
-# ── 1. Routing ───────────────────────────────────────────────────────────────
 
 _REPORTS = ("SELF_REPORT", "RUNTIME_STATUS")
 
@@ -60,8 +57,6 @@ def test_eli_identity_questions_are_answered_in_elis_own_voice():
         assert route(q)["action"] == "CHAT", q
 
 
-# ── 2. Evidence assembly ─────────────────────────────────────────────────────
-
 def _capture_prompt(engine, **kwargs) -> str:
     seen = {}
 
@@ -76,7 +71,7 @@ def _capture_prompt(engine, **kwargs) -> str:
 
 def test_retrieved_memory_reaches_the_synthesis_prompt():
     from eli.kernel.engine import CognitiveEngine
-    engine = CognitiveEngine.__new__(CognitiveEngine)   # no __init__: no model load
+    engine = CognitiveEngine.__new__(CognitiveEngine)
     prompt = _capture_prompt(
         engine,
         user_input=USER_QUESTION,
@@ -119,8 +114,6 @@ def test_empty_memory_context_keeps_the_single_evidence_prompt():
     )
     assert "RETRIEVED MEMORY" not in prompt
 
-
-# ── 3. Read-boundary normalisation ───────────────────────────────────────────
 
 def test_first_person_statements_become_readable_facts():
     """The writer stores the user's own words; the readback patterns required a

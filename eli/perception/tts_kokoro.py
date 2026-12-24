@@ -33,15 +33,9 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-SAMPLE_RATE = 24_000          # Kokoro's output rate (a property of the model)
-PREFIX = "kokoro:"            # accepted on a voice id; the bare id is the stored form
+SAMPLE_RATE = 24_000
+PREFIX = "kokoro:"
 
-# The voices Kokoro ships whose text side needs no espeak-ng, with the grade its authors give each
-# (VOICES.md: an estimate of the quality and amount of the voice's training audio). Accent "a" is American
-# English, "b" British English, "z" Mandarin Chinese (misaki's Chinese G2P: jieba and pypinyin, MIT).
-# Kokoro's Spanish, French, Hindi, Italian and Portuguese are left out: misaki reads them through espeak-ng;
-# its Japanese needs pyopenjtalk, which has no ready-made build. Those languages are spoken by Qwen3-TTS
-# on a GPU, or by the operating system's own voices (tts_router.voice_for_reply).
 VOICES: Dict[str, Dict[str, str]] = {
     "af_heart": {"name": "Heart", "accent": "a", "gender": "female", "grade": "A"},
     "af_bella": {"name": "Bella", "accent": "a", "gender": "female", "grade": "A-"},
@@ -81,13 +75,9 @@ VOICES: Dict[str, Dict[str, str]] = {
     "zm_yunyang": {"name": "Yunyang", "accent": "z", "gender": "male", "grade": "D"},
 }
 ENGLISH = ("a", "b")
-# The language each accent speaks (ISO 639-1), for choosing a voice for a reply's language.
 ACCENT_LANGUAGE = {"a": "en", "b": "en", "z": "zh"}
-DEFAULT_VOICE = "af_heart"    # the one voice its authors grade A
+DEFAULT_VOICE = "af_heart"
 
-# The voices that ELI's earlier engine (Piper) offered, mapped to the nearest Kokoro voice by accent
-# and gender, so a saved choice keeps its kind of voice. Anything else falls to voice_for_legacy's
-# accent rule.
 _LEGACY_VOICES = {
     "en_US-amy-medium": "af_heart", "en_US-amy-low": "af_heart",
     "en_US-hfc_female-medium": "af_bella", "en_US-kathleen-low": "af_nicole",
@@ -104,7 +94,7 @@ _LEGACY_VOICES = {
 }
 
 
-BLEND = "+"                   # 'af_heart+bf_emma': the voices' styles averaged (Kokoro's own blending)
+BLEND = "+"
 
 
 def voice_id(name: str) -> str:
@@ -116,7 +106,6 @@ def voice_id(name: str) -> str:
     parts = [p.strip() for p in re.split(r"[+,]", vid) if p.strip()]
     if len(parts) > 1:
         parts = list(dict.fromkeys(parts))
-        # one language: the phonemes are read for the first voice's
         if all(p in VOICES for p in parts) and len({ACCENT_LANGUAGE.get(VOICES[p]["accent"]) for p in parts}) == 1:
             return BLEND.join(parts) if len(parts) > 1 else parts[0]
         return ""
@@ -162,14 +151,8 @@ def describe(vid: str) -> str:
     return f"{meta['name']} ({where} {meta['gender']})"
 
 
-# ── out-of-dictionary words ───────────────────────────────────────────────────
-
 _STRESS = "ˈˌ"
-# gruut's IPA (from the CMU dictionary) in Kokoro's symbols: Kokoro writes each diphthong and
-# affricate as one letter (misaki's EN_PHONES.md).
 _IPA_TO_KOKORO = (("d͡ʒ", "ʤ"), ("t͡ʃ", "ʧ"), ("aɪ", "I"), ("aʊ", "W"), ("eɪ", "A"), ("ɔɪ", "Y"))
-# A word is split into two dictionary words only when each part is a word of its own; parts this
-# short ("an", "is") made more wrong splits than right ones on the held-out set.
 _MIN_PART = 3
 
 
@@ -223,7 +206,7 @@ def ipa_to_kokoro(phones: List[str], british: bool) -> str:
         if p == "oʊ":
             p = "Q" if british else "O"
         elif p == "æ" and british:
-            p = "a"                       # misaki's British TRAP vowel
+            p = "a"
         elif p == "ɚ":
             p = ("ɜː" if st else "ə") if british else ("ɜɹ" if st else "əɹ")
         out.append(st + p)
@@ -275,7 +258,7 @@ class _OovFallback:
         if ps is None and self._crf is not None:
             ps = ipa_to_kokoro(self._crf(word.lower().replace("'", "").replace("-", "")), self._british)
         if ps is None:
-            ps, _ = self._lex.get_NNP(word)          # no model: spell it rather than drop it
+            ps, _ = self._lex.get_NNP(word)
         ps = "".join(c for c in (ps or "") if c in self._vocab)
         return (ps, 1) if ps else (None, None)
 
@@ -298,8 +281,6 @@ def _misaki_g2p(nlp, british: bool, fallback):
 
     return _G2P()
 
-
-# ── the engine ───────────────────────────────────────────────────────────────
 
 class _Engine:
     """One ONNX session, the tokenizer's vocabulary and the voices loaded so far."""
@@ -324,7 +305,6 @@ class _Engine:
     def pack(self, vid: str):
         parts = blend_parts(vid)
         if len(parts) > 1 and vid not in self._packs:
-            # a blend is its voices' style vectors averaged, row by row, over the rows all of them have
             packs = [self.pack(p) for p in parts]
             rows = min(len(p) for p in packs)
             self._packs[vid] = sum(p[:rows] for p in packs) / float(len(packs))
@@ -333,7 +313,6 @@ class _Engine:
             path = voice_assets.kokoro_voice_file(vid)
             if path is None:
                 raise FileNotFoundError(f"Kokoro voice {vid} is not on this machine")
-            # (rows, 1, 256): one style vector per phoneme count; rows is the longest input it takes
             self._packs[vid] = self._np.fromfile(str(path), dtype=self._np.float32).reshape(-1, 1, 256)
         return self._packs[vid]
 
@@ -341,7 +320,7 @@ class _Engine:
         if accent == "z":
             if "z" not in self._g2p:
                 from misaki import zh
-                self._g2p["z"] = zh.ZHG2P(version=None)          # the v1.0 model's Chinese frontend
+                self._g2p["z"] = zh.ZHG2P(version=None)
             return self._g2p["z"]
         british = accent == "b"
         if accent not in self._g2p:
@@ -368,7 +347,7 @@ class _Engine:
 
     def run(self, ids: List[int], pack, speed: float):
         np = self._np
-        style = pack[min(len(ids), len(pack)) - 1]   # the reference package's index: pack[len(ps) - 1]
+        style = pack[min(len(ids), len(pack)) - 1]
         out = self.session.run(None, {
             "input_ids": np.array([[0, *ids, 0]], dtype=np.int64),
             "style": np.asarray(style, dtype=np.float32),
@@ -465,7 +444,7 @@ def synthesize(text: str, voice: str = DEFAULT_VOICE, *, speed: float = 1.0):
     if eng is None:
         return None
     try:
-        accent = VOICES[blend_parts(vid)[0]]["accent"]     # a blend reads as its first voice
+        accent = VOICES[blend_parts(vid)[0]]["accent"]
         with eng._lock:
             pack = eng.pack(vid)
             ps = eng.phonemes(text, accent)

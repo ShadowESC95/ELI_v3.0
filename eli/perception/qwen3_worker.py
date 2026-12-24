@@ -44,7 +44,7 @@ def _load(req: dict) -> dict:
     if kind in _MODELS:
         return {"ok": True, "loaded": True}
     import importlib.util
-    attn = "flash_attention_2" if importlib.util.find_spec("flash_attn") else "sdpa"   # an optional speed-up
+    attn = "flash_attention_2" if importlib.util.find_spec("flash_attn") else "sdpa"
     dtype = torch.bfloat16 if device.startswith("cuda") else torch.float32
     _MODELS[kind] = (Qwen3TTSModel.from_pretrained(req["path"], device_map=device, dtype=dtype,
                                                    attn_implementation=attn), device)

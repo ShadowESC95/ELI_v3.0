@@ -107,11 +107,7 @@ def test_unified_fit_igpu_merges_budgets():
     assert batch >= 128
 
 
-# The layer ceiling must hold on every backend that shares this planner (discrete VRAM and
-# the iGPU/unified-memory RAM-clamp path).
 def test_unified_fit_respects_gpu_layers_ceiling_discrete_gpu():
-    # Generous VRAM: with no ceiling this backfills to 99 (all TOTAL layers),
-    # same setup as test_generous_vram_keeps_user_settings_full_offload.
     ctx, layers, batch = unified_fit_config(
         MODEL_GB, 40000, AVAIL_RAM_GB,
         user_ctx=USER_CTX, user_batch=USER_BATCH,
@@ -126,7 +122,6 @@ def test_unified_fit_respects_gpu_layers_ceiling_discrete_gpu():
 
 
 def test_unified_fit_respects_gpu_layers_ceiling_igpu_unified_memory():
-    # gpu_integrated=True also runs _clamp_fit_to_ram_budget, a second backfill loop.
     ctx, layers, batch = unified_fit_config(
         MODEL_GB, 20000, 64.0,
         user_ctx=USER_CTX, user_batch=USER_BATCH,
@@ -141,7 +136,6 @@ def test_unified_fit_respects_gpu_layers_ceiling_igpu_unified_memory():
 
 
 def test_max_gpu_priority_also_respects_ceiling():
-    # The ceiling must hold in the max-GPU priority too.
     ctx, layers, batch = smart_fit_config(
         MODEL_GB, 40000,
         user_ctx=USER_CTX, user_batch=USER_BATCH,

@@ -13,12 +13,10 @@ def test_test_verify_green_red_and_absent(source_tree):
     assert eng._test_verify_patch({"file": "eli/zz_probe_src.py"})["verified"] is True
     tst.write_text("def test_x():\n    assert False\n", encoding="utf-8")
     assert eng._test_verify_patch({"file": "eli/zz_probe_src.py"})["verified"] is False
-    # no test file at all → cannot verify (None), never a false 'green'
     assert eng._test_verify_patch({"file": "eli/no_such_zz.py"})["verified"] is None
 
 
 def test_run_patch_cycle_accepts_verify_flag_and_is_stable_with_no_failures():
     eng = SelfImprovementEngine()
-    # With no recurring failures, the cycle is a safe no-op — and must accept verify_tests.
     r = eng.run_patch_cycle(max_patches=1, dry_run=True, verify_tests=True)
     assert "summary" in r and r["dry_run"] is True

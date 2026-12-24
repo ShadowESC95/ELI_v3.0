@@ -29,20 +29,20 @@ log = get_logger(__name__)
 class Task:
     id: int
     name: str
-    status: str = "queued"          # scheduled | queued | running | done | failed | skipped | cancelled | interrupted
+    status: str = "queued"
     created: float = field(default_factory=time.time)
     started: Optional[float] = None
     finished: Optional[float] = None
     result: Any = None
     error: str = ""
-    note: str = ""                  # short human summary set by the task or on completion
-    kind: str = "task"              # task | code | research | self_upgrade | reflection | action
-    scheduled_for: Optional[float] = None  # unix ts when a scheduled task fires
-    meta: Dict[str, Any] = field(default_factory=dict)  # display/edit metadata (request, when_spec…)
-    progress: Dict[str, Any] = field(default_factory=dict)  # done, total, stage, since (report())
+    note: str = ""
+    kind: str = "task"
+    scheduled_for: Optional[float] = None
+    meta: Dict[str, Any] = field(default_factory=dict)
+    progress: Dict[str, Any] = field(default_factory=dict)
 
     def elapsed(self) -> float:
-        if self.status == "scheduled":      # waiting for its time, not working: read 12069 s on "check jobs"
+        if self.status == "scheduled":
             return 0.0
         end = self.finished or time.time()
         start = self.started or self.created
@@ -71,7 +71,7 @@ class Task:
         return d
 
 
-_running = threading.local()      # the job this worker thread is running
+_running = threading.local()
 
 
 def _as_asked(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -176,7 +176,6 @@ class BackgroundTasks:
             t.status = "running"
             t.started = time.time()
         self._save_ledger()
-        # Mark this job's model calls background, so a foreground turn preempts them at the next token.
         try:
             from eli.cognition.gguf_inference import set_background_inference as _set_bg, set_job_inference
             _set_bg(True)
@@ -190,7 +189,6 @@ class BackgroundTasks:
                 t = self._tasks[jid]
                 t.result = res
                 t.finished = time.time()
-                # A handler that reports failure, or skipped the job, did not finish it.
                 if isinstance(res, dict) and res.get("ok") is False and res.get("skipped"):
                     t.status = "skipped"
                     t.note = str(res.get("said") or res.get("reason") or "it was not run")[:500]
@@ -208,7 +206,7 @@ class BackgroundTasks:
                 t = self._tasks[jid]
                 t.status = "failed"
                 t.finished = time.time()
-                t.error = f"{exc}\n{''.join(traceback.format_exception(exc, limit=-2))}"      # where it failed, not how the job got there
+                t.error = f"{exc}\n{''.join(traceback.format_exception(exc, limit=-2))}"
             log.debug(f"[BG] task {jid} ({name}) failed: {exc}")
         finally:
             _running.job = None
@@ -224,7 +222,7 @@ class BackgroundTasks:
             for listener in list(self._listeners) if ended else ():
                 try:
                     listener(ended)
-                except Exception as exc:    # the job's own record says what did not happen after it
+                except Exception as exc:
                     log.debug("job listener failed", exc_info=True)
                     with self._lock:
                         self._tasks[jid].meta["after_job_error"] = str(exc)[:200]
@@ -368,7 +366,6 @@ class BackgroundTasks:
                 return False
             if t.status in ("done", "failed", "skipped", "cancelled"):
                 return False
-            # A scheduled task that hasn't fired: cancel its timer outright.
             if t.status == "scheduled":
                 if timer is not None:
                     try:
@@ -385,7 +382,6 @@ class BackgroundTasks:
                 t.finished = time.time()
                 self._forget_persisted(t)
                 return True
-            # running: mark; cooperative tasks may observe this via get()
             t.note = (t.note + " | cancel requested").strip(" |")
             return False
 
@@ -495,7 +491,6 @@ def _tell_the_person(job: Dict[str, Any]) -> None:
     body = f"Job {job['id']} ({job['name']}) {job['status']}" + (f": {said[0][:_tunable('cog.job_line_chars')]}" if said else ".")
     from eli.utils.platform_compat import notify
     notify("ELI", body)
-    # said in the conversation that asked for it, in ELI's words (the proactive daemon)
     from eli.planning.proactive_daemon import get_daemon
     get_daemon().tell_job_ended(job, body)
 

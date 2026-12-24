@@ -51,7 +51,7 @@ def _drive(messages):
     return dock.log_line.sent
 
 
-REAL_TERMINAL_LINES = [   # a development launch on two RTX 2060 SUPER, 2026-10-19
+REAL_TERMINAL_LINES = [
     "[STARTUP_DIALOG][HW_OPT] regenerated profile ctx=50000 gpu_layers=43 batch=128 "
     "gpu=NVIDIA GeForce RTX 2060 SUPER ×2 free_vram=13991MB",
     "[LOAD_PLAN] your settings fit as asked",
@@ -89,8 +89,8 @@ def test_a_broken_record_does_not_take_the_app_down():
     ns = _relay_namespace()
     relay = ns["HardwareTuningLogRelay"](None)
     rec = logging.LogRecord("eli.x", logging.DEBUG, __file__, 1, "[GUI][LOAD] x", None, None)
-    relay.emit(rec)          # dock is None
-    relay._dock = object()   # no log_line attribute
+    relay.emit(rec)
+    relay._dock = object()
     relay.emit(rec)
 
 
@@ -148,10 +148,8 @@ def test_hardware_probe_runs_off_the_gui_thread_without_freezing():
     assert out == {"ctx": 8192}
     assert app.pumped > 0, "the event loop was not pumped while the probe ran"
 
-    # app is None (headless / tests): runs inline and still returns.
     assert run_pumping(lambda: 7, None) == 7
 
-    # a failure in the probe surfaces on the caller's thread, not swallowed on the worker.
     import pytest
     with pytest.raises(ValueError):
         run_pumping(lambda: (_ for _ in ()).throw(ValueError("boom")), app)

@@ -8,7 +8,7 @@ def load_all() -> None:
     global _LOADED
     if _LOADED:
         return
-    _LOADED = True      # first: an effector that reads the registry while it imports must not start this again
+    _LOADED = True
     import importlib
     import logging
     import pkgutil

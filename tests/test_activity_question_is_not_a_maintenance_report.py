@@ -31,7 +31,6 @@ from eli.execution.router_enhanced import route
 from eli.execution.executor_enhanced import execute
 
 
-# ── 1. the same words, two different questions ──────────────────────────────
 @pytest.mark.parametrize("asked", [
     "what have you been doing?",
     "what have you been doing",
@@ -39,7 +38,6 @@ from eli.execution.executor_enhanced import execute
     "what have you been up to?",
     "what have you been working on today?",
     "what you been up to",
-    # Jess Iris Xe 2.4.29: "checking in" matched check(?:ing)? → SELF_REPORT dump
     "just checking in on you. what have you been doing the past week ?",
     "just checking in on you. what have you been doing the past week?",
 ])
@@ -62,7 +60,6 @@ def test_maintenance_question_still_reaches_the_grounded_report(asked):
     assert r["meta"]["forbid_chat_fallback"] is True
 
 
-# ── 2. the model-facing instruction is not the answer ───────────────────────
 def _report():
     return execute("SELF_REPORT", {
         "question": "what have you been doing to the code?",
@@ -90,7 +87,6 @@ def test_the_visible_reply_is_still_the_evidence():
     assert "Working tree status:" in txt
 
 
-# ── 3. the report reads the canonical root, and never claims "clean" blind ──
 def test_runtime_snapshot_is_read_from_the_canonical_artifacts_dir(tmp_path, monkeypatch):
     """The snapshot the loader writes must be the snapshot the report reads."""
     import json
@@ -136,7 +132,5 @@ def test_missing_git_is_reported_as_missing_not_as_clean(monkeypatch):
     monkeypatch.setattr(ex.subprocess, "run", _no_git)
     txt = _report()["content"]
     assert "clean according to git status --short" not in txt
-    # Packaged AppImage path and missing-git path use different wording; both must
-    # refuse to invent a clean tree.
     assert "no git" in txt.lower()
     assert "packaged" in txt.lower() or "not available" in txt.lower()

@@ -9,7 +9,6 @@ import pytest
 
 from . import _helpers as H
 
-# ── 15 bus agents ────────────────────────────────────────────────────────────
 _EXPECTED_AGENTS = [
     "memory", "knowledge_graph", "system", "habit", "self_improvement",
     "proactive", "frontier", "plugin", "capability", "voice", "orchestrator",
@@ -24,7 +23,6 @@ def test_bus_agent_registered(name):
     assert name in names, f"bus agent '{name}' not registered"
 
 
-# ── 5 reasoning modes ────────────────────────────────────────────────────────
 _MODES = {
     "quick": "Quick", "chain_of_thought": "Normal", "self_consistency": "Advanced",
     "tree_of_thoughts": "Research", "constitutional_ai": "Expert",
@@ -37,8 +35,6 @@ def test_reasoning_mode_display(key, display):
     assert mode_display(key) == display
 
 
-# ── 12 main GUI tabs (static source check — no Qt needed) ────────────────────
-# (Images left for ELI Creation Station, ELI's studio for pictures.)
 _TAB_CREATORS = [
     "create_chat_tab", "create_proactive_tab",
     "create_quick_actions_tab", "create_screen_control_tab", "create_files_tab",
@@ -46,12 +42,10 @@ _TAB_CREATORS = [
     "create_report_builder_tab", "create_eli_world_tab", "create_extensions_tab",
     "create_settings_tab",
 ]
-# EliMainWindow methods were split into mixins — read the whole main_window package.
 _GUI_SRC = "\n".join(p.read_text(encoding="utf-8")
                      for p in sorted((H.REPO / "eli" / "gui" / "main_window").rglob("*.py")))
 
 
-# ── every SQLite store a download ships ─────────────────────────────────────
 _DBS = sorted(p.name for p in (H.REPO / "config" / "templates" / "db").glob("*.sqlite3"))
 
 
@@ -63,9 +57,7 @@ def test_sqlite_store_present(db):
     assert (db_dir() / db).exists(), f"{db} missing from {db_dir()}"
 
 
-# ── a few behavioural claims ─────────────────────────────────────────────────
 def test_netguard_offline_is_fail_closed():
-    # The offline-by-default claim: when network is not allowed, WEB_SEARCH no-ops.
     import eli.core.config as C
     orig = C.network_allowed
     try:
@@ -87,17 +79,12 @@ def test_report_pipeline_default_enabled():
     assert enabled() is True
 
 
-# ── the test suite itself: every marker it uses is registered ────────────────
-# One unregistered marker is a collection error under strict markers, and that one error
-# stops every run that collects tests/, including the targeted `pytest tests/ -k <module>`
-# runs ELI uses to check its own patches (a failed run there reads as a regression).
 def _markers_used_under_tests() -> dict:
     import ast
     used: dict = {}
     for path in sorted((H.REPO / "tests").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
-            # pytest.mark.<name>, whatever pytest was imported as
             if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Attribute)
                     and node.value.attr == "mark"):
                 used.setdefault(node.attr, []).append(f"{path.relative_to(H.REPO)}:{node.lineno}")

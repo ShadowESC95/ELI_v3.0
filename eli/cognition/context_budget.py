@@ -44,7 +44,7 @@ def head_within(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     for end in ("\n\n", "\n"):
-        at = text.rfind(end, 0, limit + len(end))      # a break just past the limit: the head is whole
+        at = text.rfind(end, 0, limit + len(end))
         if at >= limit // 2:
             return text[:at].rstrip()
     return text[:limit].rstrip()

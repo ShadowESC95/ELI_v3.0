@@ -33,7 +33,6 @@ def test_a_check_runs_in_the_source_trees_tests_and_leaves_nothing_there(source_
 
 
 def test_verify_rejects_syntax_error():
-    # long enough to pass the min-length guard so it reaches the syntax check
     r = TG.verify_test("def test_broken_syntax(:\n    assert True  # missing paren arg\n")
     assert r["accepted"] is False and "syntax" in r["reason"]
 
@@ -57,16 +56,13 @@ def test_generate_test_strips_fences():
 
 
 def test_run_testgen_pipeline_accepts_and_writes(tmp_path, monkeypatch, source_tree):
-    # redirect the generated area to a temp dir so the real suite isn't touched
     monkeypatch.setattr(TG, "drafts_dir", lambda: tmp_path)
-    # stub the model to return a valid, passing test
     ask = lambda *a, **k: "def test_generated_ok():\n    assert sum([1, 2, 3]) == 6\n"
     res = TG.run_testgen(limit=1, ask=ask, modules=["eli.core.dag"])
     assert res["ok"] and res["accepted"] >= 1
     assert (tmp_path / "_manifest.json").exists()
     data = json.loads((tmp_path / "_manifest.json").read_text())
     assert any(e.get("accepted") for e in data["entries"])
-    # the accepted test file exists
     assert list(tmp_path.glob("test_gen_*.py"))
 
 
@@ -75,7 +71,7 @@ def test_run_testgen_rejects_bad_candidate(tmp_path, monkeypatch, source_tree):
     ask = lambda *a, **k: "def test_bad():\n    assert False\n"
     res = TG.run_testgen(limit=1, ask=ask, modules=["eli.core.dag"])
     assert res["ok"] and res["accepted"] == 0 and res["rejected"] >= 1
-    assert not list(tmp_path.glob("test_gen_*.py"))  # nothing written
+    assert not list(tmp_path.glob("test_gen_*.py"))
 
 
 def test_disabled_via_env(monkeypatch):

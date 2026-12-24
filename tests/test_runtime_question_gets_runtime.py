@@ -44,7 +44,6 @@ def live_snapshot(monkeypatch):
     monkeypatch.setattr(G, "_runtime_snapshot", lambda: dict(SNAPSHOT))
 
 
-# ── the question must be answerable from the evidence ───────────────────────
 def test_the_context_window_is_in_the_evidence(live_snapshot):
     assert "12192" in G._inference_runtime_lines()
 
@@ -73,7 +72,6 @@ def test_no_divergence_means_no_noise(monkeypatch):
     assert "requested" not in G._inference_runtime_lines()
 
 
-# ── the focus the router already computed must be honoured ──────────────────
 def test_an_inference_question_leads_with_the_numbers(live_snapshot):
     out = G._eli_cognition_pipeline_v2("inference_runtime")
     assert out.index("12192") < out.index("Cognition pipeline"), \
@@ -92,7 +90,6 @@ def test_the_runtime_is_present_even_without_a_focus(live_snapshot):
     assert "12192" in G._eli_cognition_pipeline_v2("")
 
 
-# ── the executor's copy of the report, which is what the user saw ──────────
 def test_the_executor_report_also_leads_with_the_runtime(live_snapshot):
     from eli.execution.executor_enhanced import _format_cognition_runtime
     out = _format_cognition_runtime({
@@ -103,7 +100,6 @@ def test_the_executor_report_also_leads_with_the_runtime(live_snapshot):
     assert out.index("12192") < out.index("Cognition runtime:")
 
 
-# ── failure modes ──────────────────────────────────────────────────────────
 def test_a_missing_snapshot_does_not_break_the_report(monkeypatch):
     monkeypatch.setattr(G, "_runtime_snapshot", lambda: {})
     out = G._eli_cognition_pipeline_v2("inference_runtime")
@@ -125,7 +121,6 @@ def test_the_pipeline_text_is_a_constant_not_rebuilt_per_call():
     assert "Cognition pipeline" in G._COGNITION_PIPELINE_TEXT
 
 
-# ── mixture-of-experts: the divergence explanation must not say the layers ran on CPU ──
 MOE_SNAPSHOT = dict(
     SNAPSHOT, n_gpu_layers=53, moe_expert_offload=True, moe_resident_gb=2.39, moe_experts_gb=21.54,
     requested={"n_ctx": 12192, "n_gpu_layers": 52, "n_threads": 10, "n_batch": 128},

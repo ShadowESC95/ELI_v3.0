@@ -63,7 +63,6 @@ from eli.runtime.reflection import (
 )
 
 
-# ── 1. the words reported as the operator's interests ──────────────────────
 @pytest.mark.parametrize("word", ["afternoon", "doing", "today", "talking", "evening", "morning"])
 def test_the_reported_focus_areas_are_filler(word):
     assert word in TOPIC_STOPWORDS
@@ -82,7 +81,6 @@ def test_a_real_message_still_yields_its_subjects():
     assert "doing" not in got
 
 
-# ── 2. trend detection must read the shape it writes ───────────────────────
 def test_the_stored_pattern_shape_is_the_shape_that_is_read():
     """The writer nests topics inside patterns[]; a top-level lookup found
     nothing, so every topic was 'not seen in prior ticks' forever."""
@@ -95,10 +93,8 @@ def test_the_stored_pattern_shape_is_the_shape_that_is_read():
     })
     data = json.loads(payload)
 
-    # The old reader.
     assert data.get("topics", []) == [], "premise: a top-level key finds nothing"
 
-    # The new reader.
     past = set()
     for p in data.get("patterns", []) or []:
         if str((p or {}).get("type") or "") == "topic_focus":
@@ -127,7 +123,6 @@ def test_a_repeat_tick_reports_nothing_as_emerging():
     assert not (cur - past)
 
 
-# ── 3. the synthesiser must not reflect on its own plumbing ────────────────
 PLUMBING = [
     {"category": "proactive_pattern_tick", "observation": '{"patterns": [], "ts": 1}'},
     {"category": "runtime", "observation": "pattern_summary"},
@@ -175,7 +170,6 @@ def test_no_inference_is_spent_when_only_plumbing_remains(monkeypatch, tmp_path)
     assert out == "previous real insight"
 
 
-# ── 4. the detector and the router must agree about a greeting ─────────────
 @pytest.mark.parametrize("greeting", [
     "afternoon, Eli", "afternoon", "morning", "morning, Eli",
     "evening", "evening Eli", "good evening", "good day",
@@ -215,7 +209,7 @@ def _focus(*topics):
 def test_the_same_focus_tick_after_tick_is_not_emerging():
     """The comparison read the five newest observations of any kind, and the same tick writes others
     first: the previous tick dropped out and the same topics were 'emerging' at four ticks running."""
-    crowded = [{"category": "habit", "content": "{}"}] * 5           # what the tick wrote before reading
+    crowded = [{"category": "habit", "content": "{}"}] * 5
     daemon = _daemon_reading(crowded)
     first = _focus("router", "cork", "weather")
     daemon._trend_patterns(first)

@@ -50,9 +50,6 @@ def test_nonquick_personal_memory_uses_cognition_pipeline(monkeypatch):
     visible = str(result.get("content") or result.get("response") or "").strip()
     assert visible
 
-    # In isolated tests, GGUF may be unavailable. That is still valid: this
-    # assertion proves Non-Quick returned a structured cognition envelope rather
-    # than the old direct wrapper string.
     low = visible.lower()
     assert (
         "memory" in low

@@ -55,7 +55,6 @@ ENGINE_PY = Path(__file__).resolve().parents[1] / "eli" / "kernel" / "engine.py"
 
 
 def _deterministic_direct_payload_actions() -> set[str]:
-    # one module-level list now, shared by every path that returns an action's result
     from eli.kernel.engine import _DIRECT_RESULT_ACTIONS
     return set(_DIRECT_RESULT_ACTIONS)
 
@@ -70,8 +69,6 @@ AUDITED_2026_09_18 = {
     "NAME_SOURCE_AUDIT", "ROUTING_FAULT_EXPLAIN", "SHELL_EXEC",
 }
 
-# Second pass, same day: confirmation/status/report actions whose handlers
-# were individually verified after the first batch shipped.
 AUDITED_2026_09_18_PASS2 = {
     "ADD_EVENT", "PLUGIN_STATUS", "MEMORY_STORE", "GET_WEATHER",
     "PERSONA_LOCK_SET", "PERSONA_LOCK_CLEAR", "SET_TONE", "CLEAR_TONE",
@@ -87,18 +84,10 @@ AUDITED_2026_09_18_PASS2 = {
     "CLEAR_CHAT_HISTORY", "REFRESH_USER_INFO", "MESSAGE_TIME_QUERY",
 }
 
-# Fifth pass (2026-10-02): RESUME_TASK, added by the task-continuity bridge
-# (2026-09-29) after this audit shipped, was routable but never added to the
-# verbatim set — the exact gap test_every_routable_action_is_covered_or_
-# documented_excluded exists to catch. Its handler does a real goal_store
-# lookup and builds its own staleness-grounded message; re-narration risks a
-# model inventing staleness the lookup never reported.
 AUDITED_2026_10_02_PASS5 = {
     "RESUME_TASK",
 }
 
-# Third pass, same day: the remaining confirmation/report/raw-content actions
-# from the full ~186 routable-action sweep.
 AUDITED_2026_09_18_PASS3 = {
     "CODE_CHANGES", "TRANSCRIBE", "DICTATE", "SMART_HOME", "PERSONA_REFRESH",
     "PROACTIVE_START", "PROACTIVE_STOP", "HELP", "LIST_CAPABILITIES",
@@ -107,33 +96,16 @@ AUDITED_2026_09_18_PASS3 = {
     "GENERATE_DOCUMENT", "DOC_GENERATE", "DESIGN_VOICE", "CREATE_VOICE",
 }
 
-# Fourth pass, same day: re-verified "genuinely creative" exclusions by
-# actually reading each handler; over half turned out to be misclassified.
 AUDITED_2026_09_18_PASS4 = {
     "ANALYZE_IMAGE", "ANALYZE_PDF", "ANALYZE_PDF_FOLDER", "SCREEN_READ_ANALYZE",
     "DATA_FABRICATOR", "GENERATE_PROJECT", "SEQUENCE", "MULTI_COMMAND",
 }
 
-# Deliberately NOT in the set, verified by reading the handler: their content
-# is either not meant for verbatim display (FIX_FILE/CODE_SOLVE/GENERATE_SCRIPT:
-# JSON event blob on the primary success path; RUN_TESTS: handler's own comment
-# states the design intent is LLM narration) or the action never reaches a
-# verifiable single handler (CHAT is the model call itself; SHOW_DIFF's diff is
-# evidence for the model to word; WEB_SEARCH's own comment says its results are evidence
-# for the model, not the answer, and the same holds for WEB_FETCH, a linked page's
-# text (2026-10-19); EXECUTE_GOAL has no executor handler at all; NOOP has no
-# single handler in the dispatch ladder).
-# MEMORY_AUDIT is an evidence builder (control_contracts._EVIDENCE_BUILDER_ACTIONS): its packet grounds
-# the model's answer to "why did you think X", it is not the answer.
 AUDITED_2026_09_18_EXCLUDED = {
     "FIX_FILE", "RUN_TESTS", "CODE_SOLVE", "GENERATE_SCRIPT", "CHAT",
     "SHOW_DIFF", "WEB_SEARCH", "WEB_FETCH", "EXECUTE_GOAL", "NOOP", "MEMORY_AUDIT",
 }
 
-# The highest-risk entries: raw content/tool output that must never be
-# paraphrased by an LLM synthesis pass, or the "answer" stops being
-# guaranteed to match what is actually on disk / what a command, tool, or
-# transcription/OCR engine actually produced.
 HIGH_RISK_RAW_CONTENT_ACTIONS = {
     "READ_FILE", "SHELL_EXEC", "MCP_CALL", "TRANSCRIBE", "OCR_IMAGE",
 }
@@ -201,14 +173,13 @@ def test_every_routable_action_is_covered_or_documented_excluded():
     with a reason. Catches a newly-added routable action silently landing in
     neither -- the exact gap this whole audit exists to close."""
     from tests.claims import _helpers as H
-    data = H.manifest()                     # the one this run generated
+    data = H.manifest()
     caps = data.get("capabilities", data)
     items = caps.items() if isinstance(caps, dict) else (
         (c.get("action") or c.get("name"), c) for c in caps
     )
     routable = {k for k, v in items if isinstance(v, dict) and v.get("routable")}
 
-    # shown in every mode, declared by each action in the action registry (the engine reads the same)
     from eli.kernel.stages.fast_actions import _ALWAYS_AS_IS
     verbatim_always = set(_ALWAYS_AS_IS)
 

@@ -14,7 +14,6 @@ import re
 import unicodedata
 from typing import Dict, List
 
-# Relations worth remembering. Matched as the word right after "my ".
 _RELATIONS = [
     "dog", "cat", "pet", "puppy", "kitten", "bird", "fish", "hamster", "rabbit", "horse",
     "wife", "husband", "partner", "spouse", "girlfriend", "boyfriend", "fiance", "fiancee",
@@ -26,22 +25,18 @@ _RELATIONS = [
     "boss", "manager", "colleague", "coworker", "neighbour", "neighbor", "landlord",
 ]
 _REL_ALT = "|".join(re.escape(r) for r in sorted(_RELATIONS, key=len, reverse=True))
-# A name is letters of any script; its first letter is not a small one (checked after the case-insensitive match).
 _NAME = r"(?P<name>[^\W\d_][^\W\d_'\-]{1,30})"
 
-# "my dog Biscuit" · "my dog is Biscuit" · "my dog's name is Biscuit" · "my dog, Biscuit"
 _P_MY_REL_NAME = re.compile(
     rf"\bmy\s+(?P<rel>{_REL_ALT})(?:'s)?\s*"
     rf"(?:name\s+is|is\s+called|is\s+named|is|named|called|,|:|-)?\s*{_NAME}\b",
     re.I,
 )
-# "Biscuit (my dog)" · "Biscuit, my dog"
 _P_NAME_MY_REL = re.compile(
     rf"\b{_NAME}\s*(?:\(\s*|,\s*)my\s+(?P<rel>{_REL_ALT})\b",
     re.I,
 )
 
-# Words that look like a name slot but aren't (avoids "my dog is The …" etc.).
 _STOP_NAMES = {
     "The", "A", "An", "Is", "Named", "Called", "And", "Who", "That", "He", "She", "It",
     "They", "My", "Name", "Great", "Good", "Best", "Very", "So", "Just", "Really",
@@ -68,7 +63,6 @@ def extract_relational_facts(text: str) -> List[Dict[str, str]]:
     s = unicodedata.normalize("NFC", str(text or "")).strip()
     if not s:
         return []
-    # Skip pure questions/recalls unless they also assert ("my dog is X but what breed?").
     if "?" in s and not re.search(r"\bmy\s+\w+\s+(?:is|'s\s+name\s+is)\b", s, re.I):
         return []
 
@@ -79,5 +73,5 @@ def extract_relational_facts(text: str) -> List[Dict[str, str]]:
             rel = _canon_rel(m.group("rel"))
             if not name or name[0].islower() or name in _STOP_NAMES or name.lower() in {r.lower() for r in _RELATIONS}:
                 continue
-            found[rel] = name  # last mention wins
+            found[rel] = name
     return [{"relation": r, "name": n} for r, n in found.items()]

@@ -6,7 +6,6 @@ take any colour (each studio's accent, a disabled grey), need no image format or
 carry no third party's licence. ``icon(name, colour)`` gives a QIcon; ``pixmap`` a picture.
 """
 
-# The drawing table builds paths in one-line lambdas; their values are not used.
 # mypy: disable-error-code="func-returns-value"
 from __future__ import annotations
 
@@ -14,7 +13,7 @@ import math
 from collections.abc import Callable
 from functools import lru_cache
 
-try:  # the binding eli/gui/qt_compat.py chose: PySide6 first
+try:
     from PySide6.QtCore import QPointF, QRectF, QSize, Qt
     from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
     from PySide6.QtWidgets import QApplication
@@ -463,7 +462,6 @@ ICONS: dict[str, Callable[[_Draw], object]] = {
             p.closeSubpath(),
         )
     ).poly((8.8, 12), (11, 14.2), (15.4, 9.6)),
-    # ELI Legal's own
     "file": lambda d: (
         d.poly((6, 3), (14, 3), (19, 8), (19, 21), (6, 21), closed=True)
         .poly((14, 3), (14, 8), (19, 8))

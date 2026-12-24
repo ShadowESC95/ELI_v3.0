@@ -11,8 +11,6 @@ from eli.core.load_plan import balanced_counts
 
 @pytest.fixture(autouse=True)
 def _restore_env():
-    # apply_env() mutates os.environ (ELI_GGUF_*). Snapshot + restore so these tests
-    # never leak environment into later settings/stress tests (ordering isolation).
     snap = dict(os.environ)
     yield
     os.environ.clear()
@@ -58,7 +56,7 @@ def test_layers_are_split_so_every_card_fills_the_same_share():
     small, big = balanced_counts(units, 40, room=[2000.0, 6000.0], usable=[True, True])
     assert small + big == 40 and 9 <= small <= 11
     assert balanced_counts(units, 40, room=[2000.0, 6000.0], usable=[False, True]) == [0, 40]
-    assert balanced_counts(units, 40, room=[1000.0, 1000.0], usable=[True, True]) is None   # 4 GB of layers
+    assert balanced_counts(units, 40, room=[1000.0, 1000.0], usable=[True, True]) is None
 
 
 def test_shipped_profiles_file_is_valid_and_disabled():
@@ -66,6 +64,6 @@ def test_shipped_profiles_file_is_valid_and_disabled():
     from eli.core.runtime_settings import _eli_runtime_physical_project_root
     p = _eli_runtime_physical_project_root() / "config" / "gpu_profiles.json"
     if not p.is_file():
-        return  # not present in this checkout; template covers it
+        return
     data = json.loads(p.read_text())
     assert all(not prof.get("enabled") for prof in data.get("profiles", []))

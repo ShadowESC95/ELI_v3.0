@@ -1,7 +1,3 @@
-# Deterministic intent router. Stable and redistributable (no machine-specific paths), strong
-# URL/path detection, backward compatible with legacy tests (e.g. STOP_MEDIA), canonical aliases
-# and STT cleanup, route metadata for debugging. Deterministic first, extensible second.
-
 from __future__ import annotations
 
 def _eli_pipeline_trace(stage: str, **data):
@@ -9,14 +5,10 @@ def _eli_pipeline_trace(stage: str, **data):
         import json, time, os
         from pathlib import Path
         from eli.core.paths import logs_dir
-        # this install's logs (paths.logs_dir), never the install's own tree: an engine start in a test
-        # or an eval wrote ops/reports/ into the checkout
         out = Path(logs_dir()) / "pipeline_visibility" / "runtime_pipeline_trace.jsonl"
         out.parent.mkdir(parents=True, exist_ok=True)
         with out.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": time.time(), "stage": stage, **data}, ensure_ascii=False, default=str) + "\n")
-        # CLI print: silent by default (file write still happens for forensics).
-        # Set ELI_PIPELINE_TRACE_VERBOSE=1 to restore the per-call print.
         if os.environ.get("ELI_PIPELINE_TRACE_VERBOSE", "0").lower() in {"1", "true", "yes", "on"}:
             _preview = {k: (v[:60] + "..." if isinstance(v, str) and len(v) > 60 else v) for k, v in data.items()}
             _SWLOG.debug(f"[PIPELINE_TRACE] {stage} {_preview}")
@@ -40,7 +32,6 @@ def _eli_phase10_is_codebase_audit_request(text: str) -> bool:
         "what is wrong", "what's wrong", "broken", "missing",
         "how is", "how's", "how are", "status", "health", "state",
     )
-    # the code itself, or a name only ELI's code has
     code_words = (
         "agent_bus", "world_model",
         "gguf_inference", "output_governor",
@@ -53,11 +44,9 @@ def _eli_phase10_is_codebase_audit_request(text: str) -> bool:
         "python files", ".py", "eli_pro_audio_gui", "router_enhanced",
         "executor_enhanced", "codebase", "code base", "repo", "repository",
     )
-    # parts of ELI said in words that name other things too
     part_words = ("router", "executor", "engine", "orchestrator", "pipeline", "hyde", "reranker")
 
     def _has(word: str) -> bool:
-        # "repo" must not match "report", "engine" must not match "engineer".
         if re.fullmatch(r"[a-z0-9_ ]+", word):
             return re.search(rf"\b{re.escape(word)}\b", s) is not None
         return word in s
@@ -73,15 +62,10 @@ import re
 from pathlib import Path
 from typing import Dict, Any, Optional, List
 
-# Logger for safety-wrapper suppressed-exception reporting (used before the
-# module's main logger exists; must be defined at the top of the file).
 import logging as _swlog_logging
 _SWLOG = _swlog_logging.getLogger(__name__)
 
 
-# Wall-clock requests, shared by the TIME/DATE routes and the long-question guard. The guard must
-# not divert a clock question into CHAT, where the model has no clock and truthfully says it can't
-# read one, which reads as ELI denying a capability it has.
 from eli.execution.routing._helpers import (
     _WALLCLOCK_DATE_PATTERNS,
     _WALLCLOCK_TIME_PATTERNS,
@@ -119,17 +103,11 @@ def _eli_latest_screenshot() -> str | None:
         return None
 
 
-# ============================================================
-# STATIC CONFIG
-# ============================================================
-
 from eli.execution.routing.intents import (
     INTENT_STAGES_EARLY,
     INTENT_STAGES_TAIL,
     ROUTE_NONE,
 )
-# Route helpers live in eli.execution.routing._helpers (v3 modularisation). Change them there:
-# an inline copy here is what let a v2 port silently drop _mk(meta_extra=).
 from eli.execution.app_aliases import WEBSITE_ALIASES  # noqa: E402
 from eli.execution.routing._helpers import (
     COMMON_DIRS,
@@ -142,8 +120,6 @@ from eli.execution.routing._helpers import (
     _normalize_text,
     _normalize_url,
 )
-# Whether a message names ELI as what it is about ("your", "you" past an asking frame, "ELI", one of
-# its source files): the rules for ELI's own reports ask it before taking a common word as theirs.
 from eli.execution.route_contracts import names_eli as _names_eli  # noqa: E402
 
 
@@ -178,9 +154,6 @@ DESKTOP_APP_PRIORITY = {
 }
 
 
-# Canonical alias table — see eli/execution/app_aliases.py. It used to be
-# duplicated here and in executor_enhanced with ZERO overlap between them,
-# so an alias worked or not depending on which layer saw the word first.
 from eli.execution.app_aliases import APP_ALIASES
 
 MEDIA_APPS = [
@@ -203,26 +176,17 @@ MEDIA_APPS = [
 ]
 
 
-# ============================================================
-# LOW-LEVEL HELPERS
-# ============================================================
-
 _COURTESY_TAIL = re.compile(
     r"(?:[\s,.!]+(?:please|pls|plz|thanks|thank\s+you|thx|cheers|mate|pal|bud|buddy|for\s+me|"
     r"right\s+now|now|eli))+[\s,.!?]*$", re.I)
 
 
-# The same before a command: "good. play the first light by quiet machine" searched for
-# "good. play the first light". Only with punctuation after it ("right click" is a command), and never
-# yes/no: those answer a question ELI asked. A name or "again" may follow the word: "Thanks bud, open
-# youtube please" went to the intent model (32 s) and came back as an app to install.
 _COURTESY_HEAD = re.compile(
     r"^\s*(?:(?:good|great|nice|cool|ok|okay|right|alright|perfect|lovely|grand|brilliant|sweet|cheers|thanks|"
     r"thank\s+you)(?:\s+(?:mate|pal|bud|buddy|man|dude|eli|again|a\s+lot|so\s+much|very\s+much))*"
     r"\s*[,.!;:]+\s*)+(?=\w)", re.I)
 
 
-# A command and then one or two words set off by a comma: "resume, pal", "pause, eli", "open firefox, chrome".
 _ADDRESSED = re.compile(r"^(?P<cmd>.*\w)\s*,\s*(?P<to>[^\W\d_][\w'’-]*(?:\s+[^\W\d_][\w'’-]*)?)[\s.!?]*$")
 
 
@@ -237,16 +201,12 @@ def _without_courtesy(text: str) -> str:
 
 def _eli_weather_prepass(user_text: str):
     low = user_text.lower().strip()
-    # Guard: only fire when the sentence is *requesting* weather info.
-    # Skip if the user is talking *about* a weather-related topic (e.g.
-    # "the script is for a weather forecast", "stop telling me the weather").
     _REQUEST_SIGNALS = re.compile(
         r"\b(?:what(?:'s|s|\s+is|\s+will)?\s+(?:the\s+)?(?:weather|forecast|temperature|temp)|"
         r"how(?:'s|\s+is)\s+(?:the\s+)?weather|"
         r"(?:check|get|tell\s+me|show(?:\s+me)?|give\s+me)\s+(?:the\s+)?(?:weather|forecast|temperature)|"
         r"(?:will\s+it|is\s+it|going\s+to)\s+(?:rain|snow|be\s+(?:hot|cold|warm|sunny|cloudy)))\b",
         re.I)
-    # Also allow bare "weather in X" / "weather for X" at the start of input
     _BARE_WEATHER_REQUEST = re.compile(
         r"^(?:weather|forecast|temperature)\b[^.!?]{0,60}\b(?:in|at|for)\s+[A-Za-z]",
         re.I)
@@ -264,8 +224,6 @@ def _eli_weather_prepass(user_text: str):
         user_text,
         re.I)
     if m:
-        # "weather for tomorrow" is a day, not a place, and "in Porto like" is Porto: the weather
-        # plugin's own reading of a place (clean_place), here and in the handler alike
         from eli.plugins.weather.plugin import clean_place
         loc = clean_place(m.group(1)) or None
         return {
@@ -292,7 +250,7 @@ def _run_the_commands_given(text: str):
             continue
         commands = given()
         if not commands and (not pointed[1] or shell_line(told)):
-            return None                        # "run it" with no command of ELI's open points at something else
+            return None
         rest = " ".join(p["said"] for i, p in enumerate(parts) if i != at).strip()
         asks = rest if len(re.findall(r"[A-Za-z0-9']+", rest)) >= 3 and "?" in rest else ""
         return _mk("CHAT", {"message": text, "agreed": {"shell": picked(commands, pointed[0]), "tasks": [asks] if asks else [],
@@ -305,11 +263,6 @@ def _eli_shell_prepass(user_text: str):
     """A question about the clock's own timestamps, answered by reading the clock."""
     import re as _re
     text = str(user_text or "").strip()
-    # Timestamp investigation — run real clock diagnostics, never fake bash in CHAT.
-    # "check memory, logs, timestamps, etc., summarise everything" was matching this: "timestamp"
-    # was just the last item in a list of things to check as part of a broad memory-recall
-    # request, not a complaint about the clock itself. A real timestamp complaint is not also
-    # asking for a discussion summary over a day range.
     _low = _re.sub(r"\s+", " ", text.lower())
     _broad_memory_request = bool(_re.search(
         r"\b(?:summaris|summariz|discuss(?:ed|ing|ion)?|past\s+\d+\s+days?|last\s+\d+\s+days?|"
@@ -335,10 +288,9 @@ _SCHEDULE_TIME_RX = re.compile(
     r"|this\s+(?:morning|afternoon|evening|noon)"
     r"|every\s+(?:morning|day|night|evening|week)|each\s+(?:morning|day|night)"
     r"|at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?"
-    r"|(?:for|by|at)\s+\d{1,2}[:\s]\d{2}\s*(?:am|pm)?"   # 'for 7 15', 'at 7:15'
-    r"|(?:for|by|at)\s+\d{1,2}\s*(?:am|pm)"               # 'for 7am'
+    r"|(?:for|by|at)\s+\d{1,2}[:\s]\d{2}\s*(?:am|pm)?"
+    r"|(?:for|by|at)\s+\d{1,2}\s*(?:am|pm)"
     r"|in\s+\d+\s*(?:hours?|hrs?|minutes?|mins?))\b", re.I)
-# When the work is to be done, said outright: a clock time, a delay, "overnight", "every morning".
 _EXPLICIT_WHEN_RX = re.compile(
     r"\b(overnight|later tonight"
     r"|every\s+(?:morning|day|night|evening|week)|each\s+(?:morning|day|night)"
@@ -346,19 +298,13 @@ _EXPLICIT_WHEN_RX = re.compile(
     r"|(?:for|by|at)\s+\d{1,2}[:\s]\d{2}\s*(?:am|pm)?"
     r"|(?:for|by|at)\s+\d{1,2}\s*(?:am|pm)"
     r"|in\s+\d+\s*(?:hours?|hrs?|minutes?|mins?))\b", re.I)
-# Words that ask for something to be done later rather than now.
 _DEFER_RX = re.compile(
     r"\b(schedule|queue|remind|run|upgrade|update yourself|reflect|later|while\s+i(?:'m|\s+am)\s+(?:asleep|sleeping|out|away)"
     r"|when\s+i\s+wake|by\s+(?:tomorrow|tonight|morning|the\s+morning)|ready\s+(?:for|by))\b", re.I)
-# Heavy/agentic task verbs (NOT 'set'/'get' — those would hijack alarms, weather,
-# forecasts). Only unambiguous scheduling verbs are added.
 _SCHEDULE_VERB_RX = re.compile(
     r"\b(build|make|write|code|create|generate|implement|develop|design"
     r"|research|analyse|analyze|investigate|study|work on|put together"
     r"|run|upgrade|update yourself|reflect|schedule|remind|prepare|queue)\b", re.I)
-# Known schedulable actions. Naming one with a future-time marker means "schedule this action", even
-# with a casual verb ("get a morning report ready for tomorrow"). The re-run request becomes just
-# the action (no time), so the task fires once and doesn't reschedule itself.
 _SCHEDULE_ACTION_RX = re.compile(
     r"\b(morning report|daily report|intelligence report|morning briefing"
     r"|daily briefing|daily summary|engine eval|test suite|test report"
@@ -392,16 +338,10 @@ def _strip_schedule_time(t: str) -> str:
     return s or t
 
 
-# Imperative command verbs — "open spotify at 8pm", "get the news at 7am", "play X
-# at 9", "close steam in 2 hours". With a future-time marker these mean DEFER the
-# command to the background workers.
 _IMPERATIVE_RX = re.compile(
     r"\b(open|launch|start|play|pause|stop|close|quit|kill|get|fetch|show|check"
     r"|run|remind|turn|mute|unmute|screenshot|take|send|search|find|read|enable"
     r"|disable|update|download|email|message|post)\b", re.I)
-# Genuine questions aren't scheduling ("what's on tonight?"). do/does/did/are/is + pronoun is
-# ELI being asked something, so it's chat. can/could/would/will you is a polite request and must
-# still schedule ("can you open spotify at 8pm?").
 _QUESTION_RX = re.compile(
     r"^\s*(what|whats|what's|how|why|who|where|which|whose|tell me|show me what)\b"
     r"|^\s*(do|does|did|are|is|was|were|have|has|had|am)\s+"
@@ -409,7 +349,6 @@ _QUESTION_RX = re.compile(
     re.I,
 )
 
-# These have their own dedicated time-aware handlers — never hijack them.
 _DEDICATED_TIME_RX = re.compile(r"\b(alarm|timer|stopwatch|pomodoro)\b", re.I)
 
 
@@ -482,17 +421,11 @@ def _eli_agenda_prepass(user_text: str):
     try:
         from eli.runtime.command_splitter import split_commands
         if len(split_commands(t) or []) >= 2:
-            return None  # each command is routed on its own
+            return None
     except Exception:
         log.debug("agenda prepass: split probe failed", exc_info=True)
-    # "did you add it to my calendar?" asks what is there; showing the calendar answers it.
     if _AG_ASKING_RX.search(low) and re.search(rf"\b{_AG_CAL}\b|\b{_AG_ITEM}\b", low):
         return _mk("LIST_EVENTS", {"text": t}, 0.96, matched_by="agenda.list")
-    # The rules anchored on the start of the message read the request's own form ("You add it!",
-    # "can you cancel the dentist"), so they say so (meta "spoken_as_remark"). The two that may match
-    # further in ("remind me", "add/put ... to my calendar") take an instruction of the message that
-    # starts with their verb: "you remind me of my brother" set an alarm, and "my boss forgot to put
-    # it on the schedule again" added an event.
     _own_form = {"spoken_as_remark": True}
     try:
         from eli.runtime.command_splitter import read_message as _ag_read
@@ -503,7 +436,6 @@ def _eli_agenda_prepass(user_text: str):
         try:
             from eli.runtime.agenda import parse_when as _ag_when
             if _ag_when(t) is not None:
-                # "i meant 8pm", "move the dentist to friday": changes what is there, adds nothing
                 return _mk("ADD_EVENT", {"text": t, "move": True}, 0.96, matched_by="agenda.move", meta_extra=_own_form)
         except Exception:
             log.debug("agenda prepass: time probe failed", exc_info=True)
@@ -527,11 +459,9 @@ def _eli_agenda_prepass(user_text: str):
     return None
 
 
-# Banter and second-person commentary are not task requests, however many clock words they hold.
 _SCHEDULE_CHATTER_RX = re.compile(
     r"\b(you think|you're|you are|being so|stop being|i think|i reckon|do you want|don't want|dont want"
     r"|go back to sleep|haha|lol|jesus christ|for fuck'?s sake|shut up|calm down|wake up)\b", re.I)
-# "can you open spotify at 8pm?" is a request put politely, and the only question that schedules.
 _SCHEDULE_POLITE_ASK_RX = re.compile(r"^\s*(?:please\s+)?(?:can|could|would|will)\s+you\b", re.I)
 
 
@@ -554,30 +484,19 @@ def _eli_schedule_prepass(user_text: str):
         return None
     if _QUESTION_RX.search(t):
         return None
-    # _QUESTION_RX is ^-anchored and only saw the start, so an imperative opener followed by a
-    # question slipped through ("Stop talking about engines.. How are things, this evening?"
-    # created a background task). Test the closing sentence too. Polite requests ("can you open
-    # spotify at 8pm?") still schedule; only a real trailing question is refused.
     if _QUESTION_RX.search(_eli_final_clause(t)):
         return None
-    # The opener only sees the start: "you think i want to run that at 8:30 on a sunday?" got scheduled.
     if any(not _SCHEDULE_POLITE_ASK_RX.match(q) for q in re.findall(r"[^.!?\n]+\?", t)):
         return None
     if _SCHEDULE_CHATTER_RX.search(t):
         return None
     m_action = _SCHEDULE_ACTION_RX.search(t)
-    # The verb and the time belong to one sentence: anywhere in a paragraph, "stop" and "this morning" made a job.
     _timed = [s for s in re.split(r"(?<=[.!?])\s+|\n+", t) if _SCHEDULE_TIME_RX.search(s)]
     if not (m_action or any(_SCHEDULE_VERB_RX.search(s) or _IMPERATIVE_RX.search(s) for s in _timed)):
         return None
-    # A day on its own usually says what the request is about, not when to do it: "help me plan
-    # a study session for tonight", "check the weather for tomorrow", "write a speech for
-    # tomorrow". Those were queued as background jobs for 2am. A bare "tonight" or "tomorrow"
-    # makes a job only with a named report or a word that asks for it to be done later.
     if not (_EXPLICIT_WHEN_RX.search(t) or m_action or _DEFER_RX.search(t)):
         return None
     inner = m_action.group(0) if m_action else _strip_schedule_time(t)
-    # the name of a report is a command on its own; the name of a test run is not
     if re.fullmatch(r"(?i)test suite|test report|engine eval|self[\s_-]?test", inner):
         inner = f"run the {inner}"
     return {
@@ -602,9 +521,6 @@ def _eli_multi_command_prepass(user_text: str):
         segs = None
     if not segs:
         return None
-    # "open the browser and search KITE" is one browser request, not two. Splitting it opened the
-    # home page and answered the search in chat. Only decline to split when the whole phrase
-    # resolves to a browser search with a query; other chained utterances still split.
     try:
         from eli.execution.portable_intent_contract import try_route as _pic_route
         _whole = _pic_route(user_text or "")
@@ -614,8 +530,6 @@ def _eli_multi_command_prepass(user_text: str):
             return None
     except Exception:
         log.debug("multi_command: browser-request probe failed", exc_info=True)
-    # "get out of your room and do some work" joins two remarks: each went to chat alone and came back
-    # as a bulleted pair of replies. At least one part has to be something ELI can carry out.
     try:
         from eli.execution.route_contracts import is_command
         if not any(is_command(route(seg)) for seg in segs):
@@ -631,9 +545,6 @@ def _eli_multi_command_prepass(user_text: str):
     }
 
 
-# Person-attribute nouns for personal-knowledge routing ("what do you know about
-# my <attr>" → PERSONAL_MEMORY_SUMMARY). Kept as one shared group so the two
-# question frames stay in sync.
 _PM_PERSON_ATTR = (
     r"(?:interest|interests|habit|habits|personality|character|background|"
     r"academ\w+|research|work|studies|field|life|preference|preferences|"
@@ -651,10 +562,6 @@ def _eli_resolve_known_eli_file(low: str):
         from eli.core.paths import persona_auto_path, persona_path
         candidates = []
         if re.search(r"persona\.?\s*auto|auto\.txt|persona overlay|auto[- ]persona", low):
-            # Where the overlay lives is eli.core.paths' to say (the config folder in an install, the
-            # source tree in development); a fixed source-tree path found nothing in an install. The
-            # overlay is ELI's own file whether or not it has been written yet: asked to read it,
-            # SUMMARIZE_FILE says what is there, or that it is not there.
             return str(persona_auto_path())
         if "persona" in low and "auto" not in low:
             candidates.append(persona_path())
@@ -684,7 +591,6 @@ def _clean_app_name(s: str) -> str:
 def _expand_common_dir(s: str) -> str:
     key = s.strip()
 
-    # If already a full/home path, just expand ~ and return
     if key.startswith(("~", "/", "./")):
         return str(Path(key).expanduser())
 
@@ -694,13 +600,11 @@ def _expand_common_dir(s: str) -> str:
         if re.search(rf"\b{re.escape(dirname)}\b", low):
             rest = re.sub(rf"\b{re.escape(dirname)}\b", "", low).strip()
             rest = re.sub(r"\b(?:folder|directory|dir|files?|contents?)\b", "", rest).strip()
-            # Clean leftover slashes/dots
             rest = rest.strip("/. ")
             if rest:
                 return str(Path(path).expanduser() / rest)
             return str(Path(path).expanduser())
 
-    # Singular phrasings ("download directory") the plural-keyed loop misses.
     _known = _known_dir_path(key)
     if _known:
         return str(Path(_known).expanduser())
@@ -727,15 +631,12 @@ def _media_words_beyond(low: str, app: str) -> List[str]:
 
 
 def _canonical_media_command(low: str) -> Optional[str]:
-    # Whole-word matching only: substring matching fired media commands from prose ("prev" in
-    # "prevent", "mute" in "commuter"). Word boundaries don't save "next" in "the next log lands",
-    # so callers must also gate on command shape and length. Ordering matters.
     if re.search(r"\bunmute\b", low):
         return "unmute"
     if re.search(r"\bmute\b", low):
         return "mute"
     if re.search(r"\b(?:pause|stop)\b", low):
-        return "pause"  # generic media stop often means pause
+        return "pause"
     if re.search(r"\b(?:resume|play)\b", low):
         return "play"
     if re.search(r"\b(?:next|skip)\b", low):
@@ -758,10 +659,6 @@ def _is_time_recall_query(raw: str, low: str) -> bool:
     ]
     if any(re.search(p, low) for p in patterns):
         return True
-    # Any request to recall what was said between the user and ELI over a period it names
-    # ("timestamp and summary of our conversations over the past 5 days", "what have we discussed
-    # this week"). The period is the query planner's to read; it was matched here by four phrasings
-    # only, and the rest went to the model's guess at an action (a status report, live).
     if _OUR_TALK_RE.search(low):
         try:
             from eli.cognition.query_planner import plan_window
@@ -785,9 +682,6 @@ def _looks_like_conversation_summary(low: str) -> bool:
     ])
 
 
-# ============================================================
-# ROUTER
-# ============================================================
 def _eli_asked_for_the_name() -> bool:
     """ELI's last message asked the user what they are called."""
     try:
@@ -802,8 +696,6 @@ def _route_set_user_name(raw: str, low: str) -> Optional[Dict[str, Any]]:
     """Detect explicit name-setting statements and route to SET_USER_NAME."""
     import re as _re
 
-    # Negation guard: bail immediately on "my name is NOT", "my name isn't",
-    # "that is not my name", "not my name", "I am not", etc.
     _negation_patterns = (
         r"\bmy name is(?:n't| not)\b",
         r"\bmy name isn't\b",
@@ -814,15 +706,9 @@ def _route_set_user_name(raw: str, low: str) -> Optional[Dict[str, Any]]:
         r"\bi am not\b",
         r"\bi'm not\b",
         r"\bmy name is not\b",
-        # "User is not my name" / "X is not my name"
         r"\bis not my name\b",
-        # "that's not my name" / "that is not my name"
         r"\bthat(?:'?s?|\s+is)\s+not\s+my\b",
-        # "stop calling me X" / "don't call me X"
         r"\bstop calling me\b",
-        # Questions/references about what ELI calls the user are NOT name-set
-        # commands: "why did you call me speak", "you called me X", "what did
-        # you call me". Bail so they fall through to CHAT.
         r"\byou\s+call(?:ed)?\s+me\b",
         r"\b(?:why|what|when|who|how|did|do|does)\b[^.?!]*\bcall(?:ed)?\s+me\b",
     )
@@ -830,50 +716,34 @@ def _route_set_user_name(raw: str, low: str) -> Optional[Dict[str, Any]]:
         if _re.search(_npat, low, _re.IGNORECASE):
             return None
 
-    # "my name is X" / "call me X" go through the same extractor as the profile and the
-    # graph: it rejects "my name is listed wrongly, ..." (renamed a user "listed").
     from eli.runtime.identity_validation import (
         _DECLARATION_RE, _drop_hypothetical_clauses, extract_explicit_identity_facts)
     _said = _drop_hypothetical_clauses(_re.sub(r"(?i)\bmy name's\b", "my name is", raw))
-    # The last declaration wins: "my name is speak, my name is alex" means alex.
     _decls = list(_DECLARATION_RE.finditer(_said))
     _facts = extract_explicit_identity_facts(_said[_decls[-1].start():]) if _decls else {}
     _declared = _facts.get("name") or _facts.get("preferred_name") or _facts.get("nickname") or ""
     if _declared and _declared.lower() not in {"you", "eli"}:
-        # A declaration is the request said as a statement: "my name is Alex" tells ELI nothing to
-        # do by its form, and is what it is (route_contracts.fits).
         return _mk("SET_USER_NAME", {"name": _declared}, 0.97, matched_by="identity.set_user_name",
                    meta_extra={"spoken_as_remark": True, "declared_by": "my_name_is"})
     if _re.search(r"\b(?:my name is|my name's|call me)\b", low):
         return None
 
-    # "i'm X" / "i am X" as the whole message, or a bare capitalised name. "I'm tired", "i am bored"
-    # and "I'm home!" say how or where the user is, not who: after "I'm" a word is a name only as
-    # typed with a capital (a proper noun), or as the answer when ELI has just asked for the name
-    # (speech arrives in lower case). The pattern matched any case, and every one of those renamed
-    # the user.
     _asked = _eli_asked_for_the_name()
     _patterns = (
         r"^(?i:i'?m|i am|im)\s+([A-Za-z][a-z]{2,24})\s*[.,!?]?\s*$" if _asked
         else r"^(?i:i'?m|i am|im)\s+([A-Z][a-z]{2,24})\s*[.,!?]?\s*$",
-        # Bare name as full message: require actual uppercase first char (typed, not STT-lowercased)
         r"^([A-Z][a-z]{3,24})\s*[.,!?]?\s*$",
     )
-    # Common words / abbreviations that must never be treated as names.
     _bad = {"you", "eli", "okay", "ok", "sure", "fine", "good", "here",
             "yes", "no", "hi", "hey", "hello", "there", "done", "ready",
             "sorry", "thanks", "thank", "great", "right", "wrong", "not",
-            # Media control reserved words — must never become a name
             "play", "pause", "resume", "stop", "next", "skip", "back",
             "previous", "mute", "unmute", "louder", "quieter", "volume",
             "shuffle", "repeat", "rewind", "forward", "restart",
-            # Voice/system reserved words
             "start", "go", "cancel", "abort", "quit", "exit", "close",
             "open", "search", "find", "show", "hide", "run", "launch",
-            # Command keywords — must never become a user name
             "help", "commands", "command", "list", "check", "status",
             "info", "about", "what", "when", "where", "who", "why", "how",
-            # Common English words that STT might produce as single-word utterances
             "port", "read", "write", "note", "chat", "call", "ping", "send",
             "move", "copy", "load", "save", "take", "make", "time", "date",
             "week", "test", "demo", "data", "text", "file", "code", "mode",
@@ -883,36 +753,26 @@ def _route_set_user_name(raw: str, low: str) -> Optional[Dict[str, Any]]:
             "done", "used", "like", "want", "need", "make", "knew", "know",
             "told", "tell", "said", "says", "came", "come", "goes", "went",
             "seem", "seen", "been", "gave", "give", "took", "take", "keep",
-            # Common abbreviations / acronyms — never a personal name
             "eta", "ata", "ota", "asap", "fyi", "btw", "tbd", "tba",
             "aka", "tldr", "diy", "imo", "imho", "afk", "brb", "wtf",
             "omg", "lol", "idk", "nvm", "tbh", "irl", "gg", "rn",
             "api", "gui", "cli", "url", "cpu", "gpu", "ram", "ssd",}
 
     for i, pat in enumerate(_patterns):
-        # Use the LAST occurrence: "my name is speak, my name is alex" must
-        # resolve to the final assertion (alex), not a quoted earlier error.
         _matches = list(_re.finditer(pat, raw.strip()))
         m = _matches[-1] if _matches else None
         if m:
             candidate = m.group(1).strip().rstrip(".,!?")
             _clow = candidate.lower()
             _has_vowel = any(c in "aeiou" for c in _clow)
-            # Bare-word pattern (index 1): require actual uppercase first letter in raw text.
-            # STT produces all-lowercase; a typed name would be capitalised.
             if i == 1 and (not raw or not raw[0].isupper()):
                 continue
-            # A word on its own is a name only as the answer to being asked for one. Without
-            # this "Dublin", "Tuesday" or "Pizza", typed in reply to anything, renamed the user.
             if i == 1 and not _asked:
                 continue
-            # the one validator of a name every identity path uses (runtime/identity_validation)
             from eli.runtime.identity_validation import normalize_identity_candidate
             if not normalize_identity_candidate(candidate, max_words=1):
                 continue
             if _clow not in _bad and len(candidate) >= 3 and _has_vowel:
-                # read from one word, not from "my name is": what it replaces is the executor's to
-                # keep until the user confirms, so the executor is told how it was said
                 _how = "answer_to_name_question" if _asked else "i_am_word"
                 return _mk(
                     "SET_USER_NAME",
@@ -924,13 +784,10 @@ def _route_set_user_name(raw: str, low: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-# What may follow how ELI is to speak without being about something else: "use a dry tone with me",
-# "... from now on". "use the apa style for citations" names the citations, not ELI's voice.
 _STYLE_FOR_ELI = re.compile(
     r"\s*(?:(?:with|for|to)\s+(?:me|us)|when\s+(?:you\s+)?(?:talk|speak|answer|reply|respond)(?:\s+to\s+(?:me|us))?"
     r"|in\s+(?:your\s+)?(?:answers|replies|responses)|from\s+now\s+on|for\s+now|please|thanks|again|instead"
     r"|[\s,.!?])*$", re.I)
-# A way of speaking for a moment ("let's be serious for a second") is not a standing preference.
 _FOR_A_MOMENT = re.compile(r"\bfor\s+(?:a|one)\s+(?:sec(?:ond)?|moment|minute|bit|while|tick)\b", re.I)
 
 
@@ -975,9 +832,6 @@ def _route_set_communication_style(raw: str, low: str) -> Optional[Dict[str, Any
         if m:
             style = m.group(1).strip().strip('."\'!?,').strip()
             if len(style) >= 2:
-                # Disambiguate a spoken voice from persona tone. "use the alan voice" / "use the HAL
-                # voice" name a real TTS voice, so route to SET_VOICE; a phrase that isn't a real
-                # voice ("use a sarcastic voice", "speak formally") stays persona tone.
                 if _re.search(r"\bvoice\b", low):
                     try:
                         from eli.runtime.voice_assets import resolve_voice_query
@@ -986,9 +840,6 @@ def _route_set_communication_style(raw: str, low: str) -> Optional[Dict[str, Any
                                        matched_by="voice.set.persona_disambig")
                     except Exception:
                         log.debug("voice disambig in persona route failed", exc_info=True)
-                # A named emotion/tone from the palette ("be comedic", "more sarcastic",
-                # "professional tone") → SET_TONE (shades delivery, keeps core persona).
-                # A free-text style that isn't a palette tone stays persona.
                 try:
                     from eli.cognition.emotion_palette import resolve_tone as _rt
                     if _rt(style) or _rt(raw):
@@ -1007,10 +858,6 @@ def _route_set_communication_style(raw: str, low: str) -> Optional[Dict[str, Any
 
 
 
-# The GUI turns an attached image into a marker: [Attached image: shot.png — path: /home/u/
-# Pictures/shot.png]. The generic path extractor swept up the closing bracket, so the path
-# didn't exist and an image went to SUMMARIZE_FILE instead of ANALYZE_IMAGE. Parse the marker
-# exactly, which also handles spaces and brackets.
 _ATTACHMENT_MARKER_RE = re.compile(
     r"\[\s*Attached\s+(?:image|file)\s*:[^\]]*?\bpath\s*:\s*(?P<path>[^\]]+?)\s*\]",
     re.I,
@@ -1030,7 +877,6 @@ def _route_grounded_runtime_intent(
     if not raw:
         return None
 
-    # ── Identity / personality questions → CHAT (clean fixed) ───────
     _identity_phrases = (
         "who are you", "what are you", "tell me about yourself",
         "who do you think you are", "what is your purpose", "what do you want",
@@ -1045,9 +891,6 @@ def _route_grounded_runtime_intent(
     _is_identity = any(p in low for p in _identity_phrases)
     _has_system_kw = any(k in low for k in _memory_system_keywords)
 
-    # Identity precedence: pure persona questions go to CHAT so ELI answers in its own voice.
-    # SELF_REPORT is only for technical runtime queries (model path, gpu layers, provider, context
-    # size), not "who are you". "do you know who I am AND who you are" wants one natural answer.
     if (re.search(r"\bwho\s+(?:i\s+am|am\s+i)\b", raw, re.I)
             and re.search(r"\bwho\s+(?:you\s+are|are\s+you)\b", raw, re.I)):
         return _mk("CHAT", {"message": raw}, 0.96,
@@ -1062,15 +905,11 @@ def _route_grounded_runtime_intent(
     ):
         return _mk("CHAT", {"message": raw}, 0.99, matched_by="identity.persona_chat", allow_chat_without_evidence=True)
 
-    # Last-turn trace questions need retrieval plus the live _prev_bus_result. COGNITION_STATUS
-    # returned static line numbers and made the 7B confabulate confidence/agent values. CHAT lets
-    # stages 3-11 engage and splices in the real prior-turn AgentBus metadata.
     if re.search(r"\b(confidence in (?:your|my) last response|which agents contributed|what agents contributed|agents contributed|grounded trace|trace metadata|last turn trace|previous response trace)\b", raw, re.I):
         return _mk("EXPLAIN_LAST_RESPONSE", {}, 0.99,
                    matched_by="router.explain_last_response",
                    allow_chat_without_evidence=False)
 
-    # Belief audit — "why did you think I'm a developer?" → stored memories + ledger.
     if re.search(
         r"\bwhy\s+did\s+you\s+(?:think|believe|assume|remember|say)\b"
         r"|\bwhy\s+do\s+you\s+think\s+(?:that|this|i)\b"
@@ -1191,7 +1030,6 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
     "system stats" otherwise get stolen by generic status/identity rules. Words
     to say aloud ("say system check complete") are the parser's (frame "say").
     """
-    # Web plugin: explicit only. Generic "search for X" stays browser-routed.
     _web_m = re.match(
         r"^(?:web\s+search|search\s+the\s+web\s+for|search\s+online\s+for|online\s+search\s+for|internet\s+search\s+for)\s+(.+)$",
         raw,
@@ -1203,14 +1041,12 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
             return _mk("WEB_SEARCH", {"query": query}, 0.98, matched_by="plugin.prepass.web_search",
                        entities={"query": query})
 
-    # System stats plugin: must beat generic runtime/status routing.
     if re.match(r"^(?:system\s+stats|system\s+statistics|resource\s+usage|show\s+system\s+stats)$", low):
         return _mk("SYSTEM_STATS", {}, 0.98, matched_by="plugin.prepass.system_stats")
 
     if re.match(r"^(?:cpu\s+usage|processor\s+usage|show\s+cpu\s+usage|how\s+busy\s+is\s+the\s+cpu)$", low):
         return _mk("CPU_USAGE", {}, 0.98, matched_by="plugin.prepass.cpu_usage")
 
-    # ELI's inference RAM (model + KV cache) — not system psutil, not SQLite memory DB.
     try:
         from eli.runtime.inference_footprint import is_inference_ram_question
         if is_inference_ram_question(raw):
@@ -1229,22 +1065,15 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
     if re.match(r"^(?:ram\s+usage|memory\s+usage|show\s+ram\s+usage|show\s+memory\s+usage|how\s+much\s+ram\s+is\s+used)$", low):
         return _mk("RAM_USAGE", {}, 0.98, matched_by="plugin.prepass.ram_usage")
 
-    # Hardware/system temperature goes to grounded GPU status (which has the real temp), never
-    # weather. "temperature/thermal/how hot" about the gpu/cpu/card/system, or a bare "temperature
-    # reading(s)" follow-up, went to GET_WEATHER and ELI then denied data it had just shown. Still
-    # guarded against a real weather/location query.
     if (re.search(r"\b(?:temperatures?|temps?|thermal|how\s+hot|degrees|°c)\b", low)
             and re.search(r"\b(?:gpu|cpu|card|chip|core|vram|system|your|hardware|"
                           r"sensor|readings?|head)\b", low)
             and not re.search(r"\b(?:weather|forecast|outside|outdoors|humid|rain|"
                               r"snow|sunny|tomorrow|in\s+[a-z]+land)\b", low)):
-        # CPU-specific temp → CPU_USAGE (now reports temp); otherwise GPU_STATUS
-        # (its grounded report includes the GPU temperature).
         if re.search(r"\bcpu\b", low) and not re.search(r"\bgpu\b", low):
             return _mk("CPU_USAGE", {}, 0.95, matched_by="system.hw_temperature")
         return _mk("GPU_STATUS", {}, 0.95, matched_by="system.hw_temperature")
 
-    # Pomodoro plugin.
     if re.match(r"^(?:start\s+pomodoro|begin\s+pomodoro|pomodoro\s+start)(?:\s+timer)?$", low):
         return _mk("POMODORO_START", {}, 0.98, matched_by="plugin.prepass.pomodoro_start")
 
@@ -1254,7 +1083,6 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
     if re.match(r"^(?:pomodoro\s+status|show\s+pomodoro|pomodoro)$", low):
         return _mk("POMODORO_STATUS", {}, 0.96, matched_by="plugin.prepass.pomodoro_status")
 
-    # Notes plugin.
     _new_note_m = re.match(
         r"^(?:new\s+note|create\s+note|write\s+note)\s+(.+)$",
         raw,
@@ -1280,26 +1108,17 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
     if re.match(r"^(?:list\s+notes|show\s+notes|show\s+my\s+notes|notes\s+list)$", low):
         return _mk("LIST_NOTES", {}, 0.98, matched_by="plugin.prepass.notes_list")
 
-    # Bluetooth voice control — connect/pair/disconnect a device, or route audio to it.
-    # ("connect my headphones", "pair the speaker", "disconnect my earbuds",
-    #  "play through the kitchen speaker", "use my headphones for audio")
     _BT_WORDS = (r"headphones?|headset|earbuds?|earphones?|buds|airpods|speakers?|soundbar|"
                  r"bluetooth|smart\s*watch|earpiece|dongle")
     if not re.search(r"\b(wi-?fi|internet|network|vpn|server|hotspot|ethernet|the\s+call)\b", low):
-        # Route audio to a device: "play/route/send audio through|to the <speaker/headphones>".
         _bt_audio = re.search(
             r"\b(?:play|route|send|switch|output|put)\s+(?:the\s+)?"
             r"(?:audio|sound|music|it|everything)?\s*(?:through|to|on|via|out\s+of)\s+"
             r"(?:my\s+|the\s+)?(.+)$", low)
-        # Explicit form: "use my headphones for audio/output".
         _bt_audio2 = re.search(
             r"\buse\s+(?:my\s+|the\s+)?(.+?)\s+(?:for|as)\s+(?:the\s+)?"
             r"(?:audio|sound|output|speaker|playback)\b", low)
         _excl_media = re.search(r"\b(spotify|youtube|netflix|playlist|song|track|video|album|podcast|radio)\b", low)
-        # "change/play/switch music|media|audio to kitchen speaker / device 1". The media noun was
-        # optional before an open-ended tail, so prose ("fair play ON your explanation...") parsed as a
-        # device name and hit the Bluetooth stack. Now the utterance must open like a command, the tail
-        # must look like a device name, and the media word or the tail (headphones/speaker) is named.
         _audio_out = re.search(
             r"^(?:\s*(?:eli|hey\s+eli|ok\s+eli|please|can\s+you|could\s+you)[,\s]+)?"
             r"(?:change|switch|move|play|route|send|put|output)\s+(?:the\s+)?"
@@ -1324,7 +1143,6 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
             if _dev:
                 return _mk("SMART_HOME", {"device": _dev, "command": "use_for_audio", "bt": True},
                            0.95, matched_by="bluetooth.audio", entities={"device": _dev})
-        # Connect / pair — only when a BT device word (or "bluetooth") is present.
         _bt_conn = re.search(r"\b(connect|pair|reconnect)\s+(?:to\s+)?(?:my\s+|the\s+)?(.+)$", low)
         if _bt_conn and (re.search(_BT_WORDS, _bt_conn.group(2)) or "bluetooth" in low):
             _dev = re.sub(r"\b(over|via|by|using|through)\s+bluetooth\b", "", _bt_conn.group(2)).strip(" .!?")
@@ -1332,7 +1150,6 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
             if _dev:
                 return _mk("SMART_HOME", {"device": _dev, "command": _cmd, "bt": True},
                            0.95, matched_by="bluetooth.connect", entities={"device": _dev})
-        # Disconnect — same guard.
         _bt_disc = re.search(r"\bdisconnect\s+(?:from\s+)?(?:my\s+|the\s+)?(.+)$", low)
         if _bt_disc and (re.search(_BT_WORDS, _bt_disc.group(1)) or "bluetooth" in low):
             _dev = re.sub(r"\b(over|via|by|using|from)\s+bluetooth\b", "", _bt_disc.group(1)).strip(" .!?")
@@ -1340,7 +1157,6 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
                 return _mk("SMART_HOME", {"device": _dev, "command": "disconnect", "bt": True},
                            0.95, matched_by="bluetooth.disconnect", entities={"device": _dev})
 
-    # Smart-home plugin.
     _smart_m = re.match(
         r"^(?:smart\s+home|home\s+automation)\s+(.+)$",
         raw,
@@ -1352,10 +1168,6 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
             return _mk("SMART_HOME", {"command": command, "text": command}, 0.97,
                        matched_by="plugin.prepass.smart_home", entities={"command": command})
 
-    # Generic smart-home commands with no "smart home" prefix ("turn off the lights", "dim the
-    # bedroom lamp", "set the thermostat to 20"). SMART_HOME is a core action on ELI's own MQTT
-    # device server. Scoped to real device nouns so "turn off the music" and "turn off the pc"
-    # are untouched.
     _dev_cmd = re.search(
         r"\b(turn|switch|toggle|dim|brighten|set)\b[^.?!]{0,40}?\b"
         r"(lights?|lamps?|bulbs?|thermostat|heating|radiator|plugs?|sockets?|"
@@ -1407,20 +1219,14 @@ def _eli_web_lookup_prepass(raw: str, low: str):
     """
     if not low:
         return None
-    # Never hijack ELI-internal / self / memory introspection or media control.
     if re.search(r"\b(my|your|you)\b.{0,30}\b(memory|memories|remember|stored|profile|runtime|cognition|capabilit|status|identity|persona)", low):
         return None
     if re.match(r"^(play|pause|resume|stop|next|previous|open|close|volume|mute|unmute)\b", low):
         return None
-    # Local notes search/list is SEARCH_NOTES/LIST_NOTES, not a web lookup.
     if re.search(r"\b(search|find|list|show|read|open)\s+(?:my\s+|the\s+)?notes?\b", low):
         return None
-    # "news" has a dedicated NEWS_FETCH path — let core_router handle it.
     if re.search(r"\bnews\b", low):
         return None
-    # Meta/clarification questions about a previous answer are conversation, not lookups ("how do
-    # you know X if you don't know Y", "what do you mean", "why did you say that"). Don't web-search
-    # the sentence; let CHAT answer, even if a trigger like "release date" is in it.
     if re.match(
         r"^\s*(?:how (?:do|would|can|could) (?:you|u) know"
         r"|what do you mean|what'?s that supposed to mean"
@@ -1453,7 +1259,7 @@ def _eli_web_lookup_prepass(raw: str, low: str):
     try:
         from eli.core.config import network_allowed
         if not network_allowed():
-            return None  # offline: stay CHAT; persona explains it can't check live
+            return None
     except Exception:
         return None
 
@@ -1462,42 +1268,28 @@ def _eli_web_lookup_prepass(raw: str, low: str):
             build_thread_aware_query,
             web_query_has_substance,
         )
-        # "search again!!" searched for the words "search again": what was asked about last is in
-        # the recent messages. A bare "search" with nothing pointing back asks, as before.
         _points_back = bool(re.search(r"\b(?:again|once more|one more time|it|that|this|those|them)\b", low))
         query = build_thread_aware_query(raw, _recent_turns_for_search() if _points_back else [])
     except Exception:
         query = raw.strip()
     if realtime_fact and realtime_fact.start() > 0 and query == raw:
-        # No explicit "search for..." stem, but a real-time fact phrase appears mid-sentence after a
-        # conversational or profane preamble. Trim to the factual ask ("when is X out") so the
-        # search query isn't the whole frustrated sentence.
         query = raw[realtime_fact.start():].strip()
     query = re.sub(r"\b(for me|please|now|on the internet|online)\b\.?$", "", query, flags=re.I).strip(" .?!")
     if not query:
         query = raw.strip()
-    # Self-referential internals — "search your code and tell me how your agents work",
-    # "search your codebase for how cognition works" — are about ELI's OWN system, NEVER the
-    # web. Fall through (return None) so the grounded cognition/agents/memory guards answer.
     if re.search(r"\byour\s+(?:own\s+)?(?:code|codebase|agents?|cognition|"
                  r"pipeline|architecture|internals?|memory\s+system)\b", raw, re.I):
         return None
-    # "what did you actually search for?" asks about ELI's last turn, and searches for nothing.
     from eli.cognition.self_claims import asks_about_own_behaviour
     from eli.runtime.command_splitter import tells_eli_to_do
     if asks_about_own_behaviour(raw) and not tells_eli_to_do(raw):
         return None
-    # Bare search instruction with NO subject — fall back to CHAT so ELI asks
-    # what to look up instead of searching its own instruction.
     if not web_query_has_substance(query):
         return None
     return _mk("WEB_SEARCH", {"query": query}, 0.92,
                matched_by="web.realtime_lookup", entities={"query": query})
 
 
-# Words that are never a real news topic on their own — question fragments,
-# politeness tails, and generic news adjectives. A topic that reduces to one of
-# these (or to nothing) means "no specific topic → general briefing".
 _NEWS_TOPIC_NOISE = frozenset({
     "the", "a", "an", "any", "some", "today", "todays", "world", "current",
     "latest", "recent", "news", "what", "whats", "is", "are", "was", "were",
@@ -1505,9 +1297,6 @@ _NEWS_TOPIC_NOISE = frozenset({
     "thank", "for", "about", "on", "in", "of", "more", "story", "stories",
 })
 
-# Carrier/question tokens that, surviving trimming anywhere in a capture, show the regex grabbed an
-# instruction fragment ("can you tell") and not a subject. A topic with any of them is rejected, so
-# the ask becomes a general briefing and not a garbage-topic dump.
 _NEWS_TOPIC_CARRIER = frozenset({
     "can", "could", "would", "should", "will", "shall", "do", "does", "did",
     "have", "has", "had", "tell", "give", "show", "get", "find", "fetch",
@@ -1526,10 +1315,8 @@ def _sanitise_news_topic(topic: str) -> str:
     """
     t = (topic or "").strip().lower()
     t = re.sub(r"[?.!,;:]+$", "", t).strip()
-    # Drop trailing politeness / deictic filler.
     t = re.sub(r"\s+(?:for\s+(?:you|me|us)|right\s+now|please|thanks?|"
                r"today|now|for\s+a\s+\w+)\s*$", "", t).strip()
-    # Trim leading/trailing stop-words token by token.
     toks = [w for w in re.split(r"\s+", t) if w]
     while toks and toks[0] in _NEWS_TOPIC_NOISE:
         toks.pop(0)
@@ -1538,8 +1325,6 @@ def _sanitise_news_topic(topic: str) -> str:
     cleaned = " ".join(toks).strip()
     if not cleaned or all(w in _NEWS_TOPIC_NOISE for w in toks):
         return ""
-    # A surviving carrier/question token means the capture is an instruction fragment
-    # ("can you tell"), not a subject — reject so the ask falls through to general news.
     if any(w in _NEWS_TOPIC_CARRIER for w in toks):
         return ""
     if len(cleaned) < 2:
@@ -1572,14 +1357,10 @@ def _eli_proof_of_reading_challenge(low: str) -> bool:
         low,
     ):
         return False
-    # (a) explicit reference to ELI's own runtime/source.
     runtime_ref = re.search(
         r"\b(gui|audit|runtime|your (?:code|source|files?)|source code|the codebase)\b",
         low,
     )
-    # (b) a challenge aimed at ELI's *own* reading/scanning action. Bare "you
-    #     read" is excluded (it collides with the request "can you read…");
-    #     it only counts with an emphatic adverb or inside a proof/did-you frame.
     eli_read_claim = (
         re.search(r"\bproof that you\b", low)
         or re.search(r"\bprove (?:to me )?(?:that )?(?:you|u)\b", low)
@@ -1604,10 +1385,10 @@ def _trailing_request_clause(raw: str) -> str:
     """
     parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", str(raw or "").strip()) if p.strip()]
     if len(parts) < 2:
-        return ""                       # single sentence: nothing to narrow to
+        return ""
     tail = parts[-1]
     if len(tail.split()) > 8:
-        return ""                       # still rambling; the guard should handle it
+        return ""
     return tail
 
 
@@ -1636,10 +1417,8 @@ def _asks_now_playing(low: str) -> bool:
     if re.search(r"\bwhat\s+(?:song|track|music|movie|film|show|episode|series)\s+is\s+"
                  r"(?:this|that|playing)\b", low):
         return True
-    # bare interrogative: "what am i (currently) watching/playing/listening to"
     if re.search(r"\bwhat\s+am\s+i\s+(?:currently\s+)?(?:watching|playing|listening(?:\s+to)?)\b", low):
         return True
-    # wrapped request: "do you know / can|could you … what i'm watching/playing/listening"
     if re.search(r"\b(?:do\s+you\s+know|can\s+you|could\s+you|tell\s+me|show\s+me)\b[^?.!\n]{0,40}"
                  r"\bwhat\s+i(?:'m|\s+am)\s+(?:watching|playing|listening(?:\s+to)?)\b", low):
         return True
@@ -1648,10 +1427,6 @@ def _asks_now_playing(low: str) -> bool:
     return False
 
 
-# "when did I tell you about X", "what day did I drive to X", "the day that I went to X", "the
-# timestamps of that interaction": answered from the conversation log, which has every message's
-# time. ELI answered from memories whose dates had moved when they were stored again, and said the
-# times weren't recorded.
 _WHEN_SAID_RE = re.compile(
     r"\b(?:when|what\s+(?:day|date|time))\s+did\s+(?:i|we)\s+(?:first\s+|last\s+|ever\s+)?"
     r"(?:tell|told|mention|say|said|talk|speak|bring|ask|go|went|drive|travel|visit|fly|head)\w*\s+"
@@ -1664,15 +1439,11 @@ _TIMESTAMPS_OF_RE = re.compile(
     r"\btime\s?stamps?\s+(?:of|for|on)\s+(?:that|this|the|those|our)\s+"
     r"(?:interaction|conversation|chat|message|talk|exchange)s?\b"
     r"|^(?:\w+[\s,]+){0,3}(?:give|show|tell)\s+me\s+the\s+time\s?stamps?(?:\s+then)?[\s.!?]*$"
-    # "when was that timestamp from exactly", "do you have logs", "can i have the full logs from that
-    # comment on the 27th": the record of the exchange just had, with its times
     r"|\b(?:when|what\s+(?:time|date|day))\s+(?:was|is|were)\s+(?:that|this|the)\s+"
     r"(?:time\s?stamps?|message|comment|conversation|chat|exchange|log|record)\s+(?:from|of|for)\b"
-    # "do you have logs eli?": the record is asked for with nothing else named
     r"|\b(?:do\s+you\s+have|have\s+you\s+got|is\s+there)\s+(?:the\s+|those\s+|any\s+|some\s+|a\s+)?"
     r"(?:full\s+|raw\s+|exact\s+|complete\s+|actual\s+)?(?:logs?|transcripts?|records?|time\s?stamps?)"
     r"(?:\s+(?:of|from|for|on)\s+(?:that|this|it|those))?\s*(?:[,.!?]|$|\beli\b)"
-    # "can i have the full logs from that comment on the 27th": the record of a thing said
     r"|\b(?:can\s+i\s+(?:have|see|get)|could\s+i\s+(?:have|see|get)|give\s+me|show\s+me|send\s+me|pull\s+up|"
     r"i\s+(?:want|need)|do\s+you\s+have|have\s+you\s+got)\s+(?:the\s+|those\s+|any\s+|some\s+|me\s+the\s+|a\s+)?"
     r"(?:full\s+|raw\s+|exact\s+|complete\s+|actual\s+)?(?:logs?|transcripts?|records?|time\s?stamps?)\s+"
@@ -1712,7 +1483,7 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     clause through this same function, and must not recurse further than once."""
 
     raw, low = _normalize_text(text)
-    text_l = low  # compatibility alias for legacy route guards
+    text_l = low
     _several = _route_several_paths(str(text or ""), low)
     if _several is not None:
         return _several
@@ -1721,15 +1492,9 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _plugin_prepass
 
 
-    # Asking ELI to explain something it said is not a runtime-diagnostics request
-    # (command_parser.asks_what_eli_meant).
     from eli.execution.routing.command_parser import asks_what_eli_meant, saves_a_thing
     _explain_prior_claim = asks_what_eli_meant(low)
 
-    # Primary-contract diagnostics: proof / latency / inference. They need grounded runtime/file
-    # evidence and belong in route() itself, not an end-of-file wrapper. A proof challenge aimed at
-    # ELI's own reading (_eli_proof_of_reading_challenge) reads the whole utterance, so "prove you
-    # read the file" routes here and "read the data in that file and prove it's right" doesn't.
     if _eli_proof_of_reading_challenge(low):
         return _mk(
             "GUI_RUNTIME_AUDIT",
@@ -1777,10 +1542,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             task_family="grounded_audit",
         )
 
-    # ELI's own failure log. "what is heart failure?" and "what are common failures of hard drives"
-    # name another thing's failures and got the executor's log: the failures asked for are ELI's
-    # when the message says so ("your failures", "what failed just now") or names nothing else
-    # ("what are the failures", "show me the last 20 failures").
     if not _explain_prior_claim and (
         re.search(r"\b(?:what (?:are|have been|were)|show|list|get)\s+(?:me\s+)?"
                   r"(?:(?:the|all|any|recent|latest|last|most|\d+)\s+)*failures?\s*(?:(?:so far|today|lately|recently|"
@@ -1799,8 +1560,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             task_family="grounded_audit",
         )
 
-    # ELI's inference runtime in its own terms; a common one ("context window", "batch size") asked of ELI
-    # is read by the parser (command_parser.route_runtime_question).
     if not _explain_prior_claim and re.search(
             r"\b(current inference|inference issues|gguf issues|prompt overflow|context overflow|sacrificing reasoning|"
             r"sacrifice reasoning|llama slow|gpu_layers|max_tokens|n_ctx|llama_context)\b", low):
@@ -1816,24 +1575,15 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             allow_chat_without_evidence=False,
             task_family="grounded_audit",
         )
-    # --- end primary contract diagnostics ---
 
 
-    # ── Intent stages (early group) ───────────────────────────────────────────
-    # Ordered guards lifted into eli.execution.routing.intents (self-report, runtime/voice,
-    # input/agents). First match wins, exactly as the inline chain did; a stage returns None to pass.
-    # Change a guard in its stage module, not here.
     for _stage_name, _stage in INTENT_STAGES_EARLY:
         _hit = _stage(text, raw, low, text_l)
         if _hit is ROUTE_NONE:
-            return None          # the stage ended routing outright
+            return None
         if _hit is not None:
             return _hit
 
-    # Persona / active-profile refresh and stale-overlay purge. Backs the offer "purge the stale
-    # context and update the active profile" so a "yes" executes it (PERSONA_REFRESH =
-    # clean_auto_persona + refresh_user_info). Before the user-info refresh below so those phrasings
-    # reach the richer action; "user info" / "profile report" still fall through.
     if re.search(
         r"\b(?:"
         r"purge\b[\w\s'-]*\b(?:stale|persona|overlay|context)\b|"
@@ -1861,18 +1611,15 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             matched_by="identity.user_info.refresh",
             allow_chat_without_evidence=False,
         )
-    # --- DIRECT SCREENSHOT MATCH ---
     if raw.strip().lower() == "screenshot":
         return _mk("SCREENSHOT", {"region": "full"},
                    1.0, matched_by="io.screenshot_exact")
-    # --- SCREENSHOT: direct capture before anything else ---
     if re.search(
             r"\b(take|capture|grab)\s+(a\s+)?(screenshot|screen\s*shot|screen\s*capture|screen|picture of screen)\b", raw, re.I):
         region = "area" if re.search(
             r"\b(area|region|selection|part)\b", raw, re.I) else "full"
         return _mk("SCREENSHOT", {"region": region}, 0.99,
                    matched_by="io.screenshot_direct", entities={"region": region})
-    # --- WRITE_NOTE: colon format ---
     if re.match(r"^write note:\s*(.+)", raw, re.I):
         note_text = re.match(
             r"^write note:\s*(.+)",
@@ -1885,9 +1632,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     if grounded is not None:
         return grounded
 
-    # Known ELI files named in a question ("is your persona.auto.txt up to date? read it", "what's
-    # in your settings file") resolve to the real path and SUMMARIZE_FILE. Placed before the
-    # long-question guard so the long phrasing isn't swallowed as CHAT, which then confabulated.
     _known_file = _eli_resolve_known_eli_file(low)
     if _known_file and re.search(
         r"\b(read|summari[sz]e|summarise|what'?s?\s+(?:in|inside)|what\s+is\s+in|"
@@ -1898,10 +1642,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("SUMMARIZE_FILE", {"path": _known_file, "instruction": raw},
                    0.9, matched_by="analyze.known_eli_file")
 
-    # Relational / wellbeing / concern questions aimed at ELI go to CHAT, never a status dump
-    # (AWARENESS_STATUS, REASONING_MODE_STATUS, META_DIAGNOSTIC); the resolver mis-maps them ("what
-    # is happening with you"). Meta-provenance about a prior reply ("is that hardcoded / canned")
-    # goes to EXPLAIN_LAST_RESPONSE with real trace data, not a Think-mode stream that blocks the UI.
     if re.search(
         r"\b(?:is|was|are|were)\s+(?:that|this|it|those|the\s+(?:answer|response|reply)|you)\b"
         r"[^?.!]*\b(?:hard[\s-]?coded|deterministic|scripted|canned|pre[\s-]?written|"
@@ -1912,8 +1652,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                    matched_by="router.explain_last_response.provenance_style",
                    need_grounding=True, allow_chat_without_evidence=False)
 
-    # Fix provenance follow-ups ("how did you fix that file/LOC?") → deterministic
-    # patch log via EXAMINE_CODE, not an open-ended reasoning stream.
     if re.search(
         r"\bhow\s+(?:did|do)\s+you\s+fix\b"
         r"|\b(?:which|what)\s+(?:line|loc|lines?)\s+(?:did\s+you|was|were)\s+(?:fix|change|patch|edit)"
@@ -1934,7 +1672,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         r"|\bwhat(?:'?s?|\s+is)\s+(?:happening|going\s+on|up)\s+with\s+you\b"
         r"|\beli[,\s]+what(?:'?s?|\s+is)\s+(?:happening|going\s+on|wrong)\b"
         r"|\bwhat(?:'?s?|\s+is)\s+(?:happening|going\s+on)\b(?=.*\byou\b)"
-        # "what's going on/happening, eli" — vocative anywhere (incl. trailing).
         r"|\bwhat(?:'?s?|\s+is)\s+(?:happening|going\s+on)\b(?=.*\beli\b)",
         low,
     ):
@@ -1944,8 +1681,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     if _said is not None:
         return _mk("MESSAGE_TIME_QUERY", {"topic": _said, "question": raw}, 0.95,
                    matched_by="memory.when_said", allow_chat_without_evidence=False)
-    # "you remember him, Eli?" straight after ELI named who was playing: a bare pronoun points at
-    # what ELI itself last named, and the answer is what ELI remembers of them, not a guess.
     if re.match(r"^\W*(?:eli[,!]?\s+)?(?:do\s+you\s+|d'?you\s+|you\s+|can\s+you\s+|still\s+)?"
                 r"(?:remember|recall|recognise|recognize|know|heard\s+of|know\s+of)\s+"
                 r"(?:him|her|them|it|that\s+(?:one|guy|band|song|place|name|person|artist)|this\s+one|that)"
@@ -1953,18 +1688,9 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("MEMORY_RECALL", {"query": "", "referent": "last_reply"}, 0.92,
                    matched_by="memory.remember_that_one", allow_chat_without_evidence=False)
 
-    # A question about the live media session reads the active session (NOW_PLAYING), not a guess from
-    # history — even when wrapped in a longer sentence ("do you know what i am watching now? and we
-    # can get to the project later"). This runs BEFORE the long-question guard, which otherwise swallowed the
-    # wrapped forms into CHAT: observed live, ELI claimed it was blind while NOW_PLAYING could see the
-    # stream the whole time (the bare "what am i watching?" worked, the wrapped ones didn't).
     if _asks_now_playing(low):
         return _mk("NOW_PLAYING", {}, 0.95, matched_by="media.now_playing")
 
-    # Long-question guard: a long rambling question goes to CHAT at 0.85 so the LLM intent resolver
-    # never mis-maps it. It shadows ~300 keyword routes, so asking completely must never get a worse
-    # answer than asking tersely. The guard measures the whole message but the request lives in a
-    # clause, so re-route the last sentence alone and accept it only if it's short and confident.
     if (("?" in raw or "!" in raw) and len(low.split()) >= 12
             and not _is_wallclock_question(low)
             and not _asks_what_is_on_screen(low)
@@ -1987,9 +1713,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     if not raw:
         return _mk("CHAT", {"message": ""}, 0.2, matched_by="empty_input")
 
-    # "timestamps / dates / when for those articles/stories/news" is a follow-up on the news just
-    # shown, not a calendar query (the resolver sent it to a calendar action and got "Calendar
-    # integration is not configured"). Keep it on the news context.
     if (re.search(r"\b(time-?stamps?|dates?|times?|when)\b", low)
             and re.search(r"\b(articles?|stories|story|headlines?|news)\b", low)
             and not re.search(r"\b(calendar|event|appointment|meeting|schedule|"
@@ -1997,7 +1720,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("CHAT", {"message": raw}, 0.9, matched_by="news.timestamps_followup",
                    allow_chat_without_evidence=True)
 
-    # ── NEWS / WEB LEARNING (before generic web/search routes) ───────────────
     if re.search(r"\b(fetch|get|pull|download|update)\b.{0,25}\bnews\b"
                  r"|\bnews\b.{0,20}(fetch|get|update|refresh)\b", low):
         _tm = re.search(r"(?:about|on|for|topic[:\s]+)\s*([a-z][a-z ]{2,30})", low)
@@ -2006,16 +1728,12 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                    {"mode": "fetch_and_show", "topic": _topic, "sources": ["all"]},
                    0.96, matched_by="news.fetch")
 
-    # Unambiguous news asks — always news (minus chatty interjections).
     _news_explicit = re.search(
         r"\bwhat(?:'?s?|\s+is)\s+the\s+news\b"
         r"|\bcurrent\s+events?\b|\blatest\s+news\b"
         r"|\btoday'?s?\s+news\b|\bworld\s+news\b|\bnews\s+today\b"
         r"|\bany\s+news\b"
         r"|\bthe\s+news\b|\bheadlines?\b|\bnews[,\s]*eli\b|\beli[,\s]*news\b", low)
-    # "what's happening / what's going on" is ambiguous, in a companion it's usually relational
-    # ("what's going on with you"). News only when explicitly world/time-scoped and never when aimed
-    # at ELI or the user (you/your/me/here/this/that), or a casual one triggers a 55s news dump.
     _amb = re.search(r"\bwhat(?:'?s?|\s+is)\s+(?:happening|going\s+on)\b", low)
     _world_scope = re.search(
         r"\b(?:in|around|out)\s+(?:the\s+)?world\b|\bout\s+there\b|\bin\s+the\s+news\b"
@@ -2025,10 +1743,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         r"\b(?:you|your|yourself|me|my|here|us|this|that|blaming|wrong|"
         r"with\s+you)\b", low)
     _news_ambiguous = bool(_amb and _world_scope and not _relational)
-    # "what's new" is the news only as a question about the world. Said, not asked ("that's what's
-    # new", "here's what's new"), it tells ELI something; "what's new with you?" asks about ELI or the
-    # user. Both went to the news: ELI asked what was new with the user, was shown what was playing,
-    # and the reply saying that was what's new got three headlines.
     _whats_new = re.search(r"\bwhat(?:'?s?|\s+is)\s+new\b", low)
     if _whats_new and not _news_explicit and (
             _relational or re.search(
@@ -2038,7 +1752,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     _news_explicit = _news_explicit or _whats_new
     if (_news_explicit or _news_ambiguous) \
             and not re.search(r"\b(dude|bro|man|wtf|omg|lol|hey|seriously|really)\b", low):
-        # Extract topic from "news in/about/on/for X" or "X news" phrasing.
         _topic = ""
         _tm = re.search(r"\bnews\s+(?:in|about|on|for|regarding|covering)\s+([a-z][a-z0-9 \-]{2,40})\b", low)
         if not _tm:
@@ -2046,8 +1759,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         if not _tm:
             _tm = re.search(r"\b([a-z][a-z0-9 \-]{2,40})\s+news\b", low)
         if _tm:
-            # Sanitise: strips "for you", trailing/leading stop-words, and
-            # rejects question fragments / pure-noise captures.
             _topic = _sanitise_news_topic(_tm.group(1))
         args_news = {"mode": "fetch_and_show", "sources": ["all"]}
         if _topic:
@@ -2063,7 +1774,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     if re.search(r"\b(show|list|give\s+me)\b.{0,30}\b(headlines?|recent\s+news|news\s+articles?)\b", low):
         return _mk("NEWS_FETCH", {"mode": "recent"}, 0.94, matched_by="news.recent")
 
-    # "show me X news" / "give me X news" / "show me news on X"
     _topic_news = re.search(
         r"\b(?:show|list|give|tell|fetch|pull|get|bring)\s+(?:me\s+|us\s+)?"
         r"(?:some\s+|the\s+|any\s+)?"
@@ -2104,7 +1814,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                    {"mode": "fetch_and_show", "topic": _tm.group(1).strip() if _tm else "", "sources": ["all"]},
                    0.93, matched_by="news.learn")
 
-    # ── SELF_UPGRADE (before generic 'update' routes) ─────────────────────────
     if re.search(r"\b(upgrade|update)\s+(yourself|eli|the\s+system)\b"
                  r"|\bself.?upgrade\b|\brun\s+upgrade\b", low):
         return _mk("SELF_UPGRADE", {"request": raw}, 0.96, matched_by="self.upgrade")
@@ -2120,9 +1829,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     if re.search(r"\b(generate|create)\s+patch\b|\bpatch\s+(eli|system)\b", low):
         return _mk("SELF_IMPROVE", {"mode": "propose", "_raw_user_text": raw}, 0.93, matched_by="self.patch_propose")
 
-    # The owner's yes or no to the fix candidates ELI proposed (self_improvement.waiting_candidates):
-    # "approve candidate 12", "decline candidates 3 and 4", "apply that fix", "apply the patch".
-    # "apply a nicotine patch" names no fix of ELI's.
     _cand = re.match(r"^(?:please\s+|yes,?\s+|ok(?:ay)?,?\s+)?(approve|apply|accept|decline|reject|discard)\s+"
                      r"(?:the\s+)?(?:fix\s+)?candidates?\s+(\d+(?:\s*(?:,|and|&)?\s*\d+)*)\s*[.!]?$", low)
     if _cand:
@@ -2138,11 +1844,9 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("APPROVE_CANDIDATE", {"decision": "decline" if _decline else "approve"},
                    0.95, matched_by="self.candidate_in_hand")
 
-    # ELI's own patch: "apply a nicotine patch" is not one. It proposes; the yes is APPROVE_CANDIDATE.
     if re.search(r"\bpatch\s+yourself\b|\bself.?patch\b|\bfix\s+your\s+own\s+code\b", low):
         return _mk("SELF_PATCH", {}, 0.95, matched_by="self.patch_cycle")
 
-    # User file fix — must beat the generic "fix the bugs/errors" self-patch guard.
     m = re.search(
         r"\b(fix|debug|repair|correct|patch)\s+(?:the\s+)?(?:bugs?|errors?|issues?)\s+(?:in\s+)?([\w./~-]+\.py)\b",
         raw,
@@ -2156,9 +1860,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     if re.search(r"\bself[- ]?fix\w*\b|\bfix\s+yourself\b", low):
         return _mk("SELF_PATCH", {}, 0.96, matched_by="self.fix")
 
-    # ELI's own code: the errors it just listed ("fix those issues"), or its code named as its own.
-    # "can you fix the errors in this paragraph" and "please fix the issues with my cv" are the
-    # user's text, and ran a patch cycle on ELI's source.
     if re.search(
         r"\bfix\s+(?:all\s+)?(?:those|the|these|them)\s+(?:errors?|issues?|bugs?|findings?|problems?)"
         r"\s*(?:(?:for me|please|now|then|too|as well|again)\s*)*[.!?]*$"
@@ -2168,21 +1869,15 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             r"\b(?:can you|could you|please)\s+fix\b.{0,50}\b(?:code|errors?|issues?|bugs?)\b", low)):
         return _mk("SELF_PATCH", {}, 0.97, matched_by="self.fix_errors_or_code")
 
-    # ── SELF_TEST (before generic 'test' routes) ──────────────────────────────
     if re.search(r"\b(run\s+)?self.?test\b|\btest\s+yourself\b|\brun\s+tests?\b", low):
         return _mk("SELF_TEST", {}, 0.94, matched_by="self.test")
 
-        # ── Memory search (must be before web search to prevent mis-routing) ─
-    # Bare forms: 'search your memory', 'search memory', 'check memory'
     _bare_mem = re.match(
         r'^(?:search|check|look\s+in|query)\s+(?:your\s+)?memor(?:y|ies)$', low
     )
     if _bare_mem:
         return _mk('MEMORY_RECALL', {'query': 'recent conversations'},
                    0.95, matched_by='memory.search_bare')
-    # A recap of this conversation's last few messages is read from the conversation itself, every
-    # reply whole (session_continuity), not searched for: "check the last, say 7-8 messages, summarise
-    # what has been said" went to the intent model (90 s) and came back as a memory dump from August.
     try:
         from eli.cognition.correction_patterns import refers_to_earlier_reply as _rter
         if _rter(text) and re.search(
@@ -2192,7 +1887,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     except Exception:
         _SWLOG.debug("suppressed exception", exc_info=True)
 
-    # Conversation recall — "do you remember what we were talking about last week?"
     if re.search(
         r"\b(?:do you|can you|did you)\s+remember\b",
         low,
@@ -2203,8 +1897,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         r"\bremember\s+what\s+we\s+(?:were\s+)?(?:talking|discussing)\b",
         low,
     ):
-        # A named period ("last week", "yesterday", "on thursday") goes to chat, like
-        # memory.temporal_recall_as_chat: that path reads the period's turns and actions.
         try:
             from eli.cognition.query_planner import parse_window as _pw_rc
             if _pw_rc(text):
@@ -2217,9 +1909,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             0.93,
             matched_by="memory.recall_conversation",
         )
-    # Forms with 'for X': 'search your memory/memories for python'
-    # NOTE: memor(?:y|ies) handles both singular and plural to prevent
-    # "search your memories for X" from falling through to OPEN_BROWSER web.search.
     _mem_search_patterns = (
         r'^search\s+(?:your\s+)?memor(?:y|ies)\s+(?:for\s+)?(.+)$',
         r'^(?:look|check)\s+(?:in\s+)?(?:your\s+)?memor(?:y|ies)\s+(?:for\s+)?(.+)$',
@@ -2234,8 +1923,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             return _mk('MEMORY_RECALL', {'query': _mq}, 0.95, matched_by='memory.search_explicit',
                        entities={'query': _mq})
 
-# ---- PLUGINS ----
-    # MCP runtime — what the configured servers expose right now.
     if re.search(r"\b(?:mcp|external\s+tool)\s+(?:server\s+)?status\b", low) or \
        re.search(r"\bwhat\s+mcp\s+servers?\b", low):
         return _mk("MCP_STATUS", {}, 0.95, matched_by="mcp.status")
@@ -2246,9 +1933,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
        re.search(r"\bmcp\s+tools?\b", low):
         return _mk("MCP_TOOLS", {}, 0.94, matched_by="mcp.tools")
 
-    # MCP servers are a separate process ELI configures, not code it loads. Matched before the
-    # generic plugin patterns and ordered verb-first, because "remove the mcp server X" contains the
-    # literal "mcp server" a list pattern would claim.
     _mcp_rm = re.search(r"\b(?:remove|uninstall|delete|drop)\s+(?:the\s+)?"
                         r"mcp(?:\s+server)?\s+['\"]?([a-z0-9._@/-]+)", low)
     if _mcp_rm:
@@ -2303,8 +1987,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         query = m.group(1).strip() if m else raw
         return _mk("PLUGIN_SEARCH", {"query": query}, 0.95, matched_by="plugin.search",
                    entities={"query": query}, task_family="plugin")
-    # Ambient vision toggle — must beat the generic "enable/disable X" plugin
-    # matcher below ("enable ambient vision" is not a plugin).
     if re.search(r"\bambient\s+vision\b", low):
         _av_off = bool(re.search(r"\b(?:disable|turn\s+off|stop|deactivate)\b", low))
         return _mk("AMBIENT_VISION", {"enabled": not _av_off, "text": raw}, 0.96,
@@ -2324,9 +2006,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("PLUGIN_DISABLE", {"plugin": pid}, 0.95, matched_by="plugin.disable",
                    entities={"plugin": pid}, task_family="plugin")
 
-    # ---- RUNTIME AUDIT ----
-    # "run the audit", "yes start the audit please", "run_audit", "audit yourself": the same audit. Told
-    # to type "run_audit", the user did, and ELI said it was a text token, not a trigger.
     if re.search(
             r"\b(?:run|do|perform|execute|start|begin|launch|kick\s+off|go\s+ahead\s+with|carry\s+out)"
             r"(?:\s+(?:a|an|the|your|that|this|my|full|quick|minimal|same|another|proper|real))*\s+"
@@ -2345,7 +2024,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("RUNTIME_AUDIT", {}, 0.90, matched_by="audit.all_agents",
                    need_grounding=True, task_family="grounded_audit")
 
-    # ---- HARDWARE PROFILE ----
     if re.search(
             r"\b(?:hardware|system)\s+(?:profile|benchmark|scan|detect)\b", low):
         return _mk("HARDWARE_PROFILE", {}, 0.95, matched_by="hardware.profile",
@@ -2362,18 +2040,14 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("HARDWARE_PROFILE", {}, 0.90, matched_by="hardware.optimize",
                    need_grounding=True, task_family="grounded_audit")
 
-    # ---- AWARENESS / CODE CHANGES ----
     if re.search(
             r"\b(?:awareness|self[- ]?awareness)\s+(?:status|report|check)\b", low):
         return _mk("AWARENESS_STATUS", {"query": raw}, 0.95, matched_by="awareness.status",
                    entities={"query": raw}, need_grounding=True, task_family="grounded_audit")
-    # How the memory is doing gets the short health report. "and the memory, how is that doing?" went
-    # to the model's intent guess, which ran a recall of "memory status" and dumped eighteen messages.
     if re.search(r"\bhow(?:'s|\s+is|\s+are)\s+(?:your|the|ur)\s+memor(?:y|ies)\b(?!\s+(?:of|about|for|on)\b)"
                  r"|\bmemor(?:y|ies)\W{0,4}how(?:'s|\s+is|\s+are)\s+(?:that|it|they)\s+(?:doing|holding|working|going|getting|coming)\b"
                  r"|\bis\s+(?:your|the)\s+memory\s+(?:ok|okay|fine|good|working|back|alright|holding)\b", low):
         return _mk("MEMORY_STATUS", {"memory_scope": "health", "question": raw}, 0.97, matched_by="memory.health")
-    # "how many memories" is ELI's count only asked of ELI: a brain's memories are not (_eli_about_eli).
     if (re.search(r"memory\s*(status|stats|report|info|summary|check|usage|count|size|total)|memories (do you have|count|total)", low)
             or (re.search(r"how many memories", low) and _eli_about_eli(raw))):
         try:
@@ -2410,9 +2084,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("AWARENESS_STATUS", {"query": raw}, 0.93, matched_by="awareness.cap_changes",
                    entities={"query": raw}, need_grounding=True, task_family="grounded_audit")
 
-        # Legacy-compat media intents, before generic MEDIA_CONTROL, to keep test compatibility and
-        # deterministic semantics. "what's playing?" reports the current track/source, matched
-        # before the play matchers so it's never taken for a play command.
     if re.search(r"\bwhat(?:'?s| is| are you)\s+playing\b|\bwhat\s+(?:song|track|music)\s+is\s+"
                  r"(?:this|playing|that)\b|\bnow\s+playing\b|\bwhat\s+am\s+i\s+listening\s+to\b", low):
         return _mk("NOW_PLAYING", {}, 0.96, matched_by="media.now_playing")
@@ -2434,13 +2105,10 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             r"\b(previous|prev|back)\s+(?:the\s+)?(?:song|track|media)\b", low):
         return {"action": "PREVIOUS_MEDIA", "args": {}, "confidence": 0.96}
 
-    # 0) Hard compatibility / regression contracts. Tests may expect STOP_MEDIA exactly for "stop
-    # media".
     if low.strip() == "stop media":
         return _mk("STOP_MEDIA", {}, 0.99,
                    matched_by="compat.stop_media_exact")
 
-    # Bare domain / URL
     if _is_likely_url(raw):
         return _mk(
             "OPEN_URL",
@@ -2450,17 +2118,9 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             entities={"url": _normalize_url(raw)},
         )
 
-    # ------------------------------------------------------------
-    # 1) SELF / SYSTEM INTELLIGENCE INTENTS
-    # ------------------------------------------------------------
-    # "diagnostic" inside a sentence names something else ("this memory diagnostic bench"); said alone, it is
-    # the runtime audit's (intents/input_agents)
     if any(p in low for p in ["analyze yourself", "analyse yourself", "self analysis", "check yourself"]):
         return _mk("SELF_ANALYZE", {}, 0.95, matched_by="self.analyze")
 
-    # Bare greetings ("morning", "good morning") are conversation, never a report command. Must be a
-    # whole-utterance greeting: "morning report" and "good morning, give me the report" fall through
-    # to the report rule below.
     if re.fullmatch(
         r"(?:hi+|hey+|hello+|yo|sup|howdy|hiya|heya|hai|gm|gn|greetings|"
         r"good\s+(?:morning|afternoon|evening|day|night)|morning|afternoon|evening)"
@@ -2471,8 +2131,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
 
     if any(p in low for p in ["morning report",
            "daily report", "intelligence report"]):
-        # ...but not when the user is negating or merely referring to it
-        # ("i said good morning, not morning report", "don't give me the report").
         if not re.search(
             r"\b(?:not|no|never|stop|cancel|don'?t|didn'?t|isn'?t|wasn'?t|"
             r"without|skip|instead\s+of|rather\s+than)\b", low
@@ -2483,9 +2141,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     if any(p in low for p in ["run patch cycle", "patch yourself", "fix your own code", "self-patch", "self fix"]):
         return _mk("SELF_PATCH", {}, 0.95, matched_by="self.patch")
 
-    # "improve / enhance / refactor / optimise / clean up <a named .py file>" goes to the verified
-    # CodeAgent on that file (the FIX_FILE path) in improve mode, not ELI's own self-improvement. A
-    # bare "improve yourself / your code" (no .py path) still reaches SELF_IMPROVE.
     _imp_file = re.search(
         r"\b(?:improve|enhance|refactor|optimi[sz]e|clean\s*up|tidy(?:\s*up)?|make\s+better)\b"
         r".{0,40}?([\w./~ -]+\.py)\b", raw, re.I)
@@ -2503,9 +2158,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("SELF_ANALYZE", {"suggest": True},
                    0.9, matched_by="self.suggest_improvements")
 
-    # ------------------------------------------------------------
-    # 2) CODE / IDE / DEV WORKFLOWS
-    # ------------------------------------------------------------
     if any(p in low for p in [
         "create project", "build project", "generate project", "make project",
         "new project", "start project"
@@ -2513,13 +2165,11 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("GENERATE_PROJECT", {"description": raw, "use_gguf_only": True,
                    "forbid_ollama": True}, 0.95, matched_by="dev.generate_project")
 
-    # "run nvidia-smi": a program on this machine that is no word of the parser's, when nothing above took it.
     from eli.execution.routing.command_parser import shell_line
     _line = shell_line(raw, any_program=True)
     if _line and not re.search(r"\b(script|function|program|code)\b", _line, re.I):
         return _mk("SHELL_EXEC", {"cmd": _line}, 0.95, matched_by="parser.shell_line", entities={"cmd": _line})
 
-    # Non-code "script" intents — must check BEFORE code triggers
     _NON_CODE_SCRIPT = re.compile(
         r"\b(?:for|about|on|regarding)\s+(?:[\w]+\s+)*?"
         r"(?:presentation|slides?|talk|speech|podcast|film|movie|play|show|actors?|"
@@ -2530,9 +2180,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         r"theatre\s+script|stage\s+script|script\s+for\s+(?:a\s+)?(?:film|movie|play|"
         r"podcast|show|talk|video|event|presentation|slides?|actors?|onboarding|ceremony|"
         r"wedding|performance|audience|interview|marketing|campaign|youtube))\b", re.I)
-    # _NON_CODE_SCRIPT must only fire when there's a clear creation intent.
-    # Without this guard "...drowning on youtube" matches because "on" is in
-    # the preposition set and "youtube" is in the keyword list.
     _CREATION_VERB = re.compile(
         r"\b(?:write|create|generate|make|build|prepare|draft|produce|develop|design)\b",
         re.I)
@@ -2548,7 +2195,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         "create code", "build a script", "make a script",
         "create me a script", "write me a script"
     ]
-    # Also catch: "write a bash/python/shell/js script to/for/that"
     _CODE_SCRIPT_RE = re.compile(
         r"\b(?:write|create|generate|make|build)\s+(?:a\s+)?(?:bash|python|shell|sh|"
         r"js|javascript|ruby|perl|powershell|zsh|fish|lua|go|rust)\s+(?:script|function|"
@@ -2564,15 +2210,8 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             "did not open", "didn't open", "dump it into chat", "not provide any path",
         ))
     )
-    # Background-job inspection: 'job 3', 'job #3', 'job no. 3', the STT mangle 'ob #3', and
-    # status/ping phrasings ("status of job #3", "ping me when job #3 is done"). The old regex needed
-    # 'job'+space+digits, so status queries went to SET_ALARM/LIST_DIR/CHAT and the model made things
-    # up. CHECK_JOB reads the registry authoritatively.
     _JOB_REF = r"\bj?ob\s*#?\s*(?:no\.?\s*|number\s*)?(\d+)\b"
     if re.search(_JOB_REF, low):
-        # Don't hijack a compound utterance whose main action is something else ("list the files in
-        # ~/Documents. Also, what is the status of job #3?" leads with 'list'). Claim it only when it's
-        # about the job: a job-intent word (or a short bare "job 3") and no different leading verb.
         _starts_other = re.match(
             r"^\s*(?:please\s+|could\s+you\s+|can\s+you\s+|hey[, ]+|eli[, ]+)*"
             r"(?:list|ls|open|launch|start|play|pause|close|quit|kill|create|make|write|"
@@ -2593,29 +2232,17 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     if re.search(r"\b(?:background\s+jobs|(?:list|check)\s+(?:the\s+|my\s+|on\s+)?(?:background\s+|running\s+)?jobs|"
                  r"running\s+jobs|what\s+jobs)\b", low):
         return _mk("BACKGROUND_JOBS", {}, 0.9, matched_by="dev.background_jobs")
-    # "do you have an eta?" while a job runs: the job's own progress, not a guess ("several hours" for a
-    # ten-minute read of a few hundred PDFs, after a detour through the intent model)
     if _JOB_PROGRESS.search(low):
         from eli.runtime.background_tasks import get_background_tasks as _bt_running
         if _bt_running().list(limit=1, status="running"):
             return _mk("CHECK_JOB", {"job_id": None, "text": raw}, 0.9, matched_by="dev.running_job_progress")
-    # a bare "results?" / "the results" asks for the job in hand (the latest, within the hours a job
-    # counts as work in hand), not a web search for the word
     if re.fullmatch(r"\W*(?:(?:and|so|any|the|my)\s+)*results?\W*", low):
         from eli.runtime.background_tasks import job_in_hand
         _in_hand = job_in_hand()
         if _in_hand:
             return _mk("CHECK_JOB", {"job_id": _in_hand["id"], "text": raw}, 0.9, matched_by="dev.job_results_in_hand")
 
-    # ── Scheduled-task control ────────────────────────────────────────────────
-    # Chat had no way to see or change the scheduler: the triggers above demand the
-    # literal word "jobs", so "delete background TASK for 02:00 on Sunday" matched
-    # nothing, fell through to CHAT, and the model asserted there were no scheduled
-    # tasks while four were armed. These claim the "task" phrasings authoritatively.
     _TASK_WORD = r"(?:task|tasks|scheduled\s+task|background\s+task|scheduled\s+job)"
-    # What may stand between the verb and the task it acts on: the words that name the task
-    # ("the 2am research", "background", "#12"), not another clause. Any forty characters used to
-    # do, and "you need to stop lying to me and giving false task updates" cancelled a task.
     _ITS_TASK = r"(?:\s+(?!(?:to|me|you|u|i|we|and|or|but|is|are|was|were|it|that)\b)[\w#:'.-]+){0,5}?\s+"
 
     if re.search(r"\b(?:cancel|delete|remove|kill|drop|clear|stop)\b" + _ITS_TASK + _TASK_WORD + r"\b", low):
@@ -2626,7 +2253,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
 
     if re.search(r"\b(?:reschedule|re-schedule|move|push|shift|change)\b" + _ITS_TASK + _TASK_WORD + r"\b", low):
         _m_id = re.search(r"\b(?:task|job)\s*#?\s*(\d{1,6})\b", low)
-        # The new time is whatever follows to/for/until/at.
         _m_when = re.search(r"\b(?:to|for|until|till|at)\s+(.{2,40})$", low)
         return _mk("RESCHEDULE_TASK",
                    {"job_id": _m_id.group(1) if _m_id else None,
@@ -2640,9 +2266,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             or re.search(r"\bwhat(?:'s| is| have you got)\s+(?:scheduled|queued|pending|planned)\b", low):
         return _mk("LIST_TASKS", {}, 0.9, matched_by="tasks.list")
 
-    # CODE_SOLVE — the verified coding agent (plan → DAG/tree search → execute →
-    # repair). Takes precedence over GENERATE_SCRIPT for requests that ask for
-    # verification/testing/robustness; plain "write a script" stays GENERATE_SCRIPT.
     _CODE_SOLVE_RE = re.compile(
         r"\b(?:code[\s_-]?solve"
         r"|solve\s+(?:this\s+|the\s+)?(?:coding|programming|algorithm|leetcode|kata)"
@@ -2651,8 +2274,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         r"|verified\s+(?:code|solution|implementation)"
         r"|use\s+the\s+coding\s+agent)\b", re.I)
     if not _GENERATION_COMPLAINT and _CODE_SOLVE_RE.search(raw):
-        # the language from the one reader of it (portable_intent_contract.infer_script_language): a bare
-        # word list read "go through" as Go
         from eli.execution.portable_intent_contract import infer_script_language
         _cs_lang = infer_script_language(raw)
         _cs_lang = "python" if _cs_lang in ("", "auto") else _cs_lang
@@ -2665,13 +2286,11 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
 
     if re.search(
             r"(show|open|view|display)\s+.{0,20}?(diff|changes?|what.{0,10}fixed)", low):
-        # "diff a.py and b.py": the files named are what to compare
         _diff_paths = [m.group(0) for m in re.finditer(r"(?<![\w:/])(?:~|\.{1,2})?/?[\w./-]*[\w-]\.[A-Za-z0-9]{1,8}\b", raw)
                        if not m.group(0).lower().startswith("www.")]
         return _mk("SHOW_DIFF", {"paths": _diff_paths[:2]} if len(_diff_paths) >= 2 else {}, 0.9,
                    matched_by="dev.show_diff")
 
-    # fixed regex (no hidden control char nonsense)
     if re.search(
             r"(open|show|view)\s+.{0,20}?(?:in\s+)?(?:code|editor|ide)\b", low):
         pm = re.search(r"([~/\w.\- /]+\.py)\b", raw)
@@ -2682,11 +2301,7 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     if re.search(r"(?:open|launch|start|run)\s+(?:my\s+)?(?:ide|code\s+editor|vscode|visual\s+studio\s+code|pycharm|intellij|sublime|atom|gedit|notepad\+\+|nano|vim)", low):
         return _mk("OPEN_IDE", {}, 0.97, matched_by="dev.open_ide")
 
-    # ------------------------------------------------------------
-    # 3) MEMORY / CONTEXT / TEMPORAL RECALL
-    # ------------------------------------------------------------
     if _is_time_recall_query(raw, low):
-        # Let chat/planner handle temporal interpretation using memory backend
         return _mk("CHAT", {"message": raw}, 0.98,
                    matched_by="memory.temporal_recall_as_chat")
 
@@ -2716,7 +2331,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("MEMORY_RECALL", {
                    "query": "recent", "limit": limit}, 0.95, matched_by="memory.conversation_summary")
 
-    # ── Note taking: check BEFORE memory store to avoid confusion ──
     _note_m = re.match(
         r'^(?:write|save|create|make|add|take|jot)\s+(?:(?:a|the|down)\s+)*notes?(?:\s+down)?[:\s]+(?:saying\s+|that\s+)?(.+)$',
         raw,
@@ -2741,11 +2355,9 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         r"^(?:please\s+)?(?:forget\s+(?:about\s+|that\s+|what\s+i\s+(?:said|told\s+you)\s+about\s+|everything\s+about\s+)?"
         r"|(?:delete|erase|remove)\s+(?:the\s+)?(?:memory|memories)\s+(?:about|of|that)\s+"
         r"|erase\s+what\s+you\s+know\s+about\s+)(.{4,200}?)[.!]?$", raw.strip(), re.I)
-    # "forget that, your gpu is fine" brushes something off: a pronoun and then another clause is no thing to forget
     if m and not re.match(r"^(?:(?:it|this|that|me)(?:$|\s*[,;:.!?—–-])|(?:everything|all)\b)", m.group(1).strip(), re.I):
         return _mk("MEMORY_FORGET", {"query": m.group(1).strip()}, 0.97, matched_by="memory.forget_request")
 
-    # "Please store this fact in memory: X. Then confirm ..." stores X; the trailing request is not part of it.
     m = re.match(
         r"^(?:please\s+)?(?:store|save|record|remember|keep)\s+(?:this|the following|that)?\s*(?:fact|information|detail|note)?\s*"
         r"(?:in|to|into|inside)\s+(?:your\s+)?(?:long[- ]term\s+)?memory\s*[:\-]\s*(.+?)"
@@ -2756,8 +2368,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("MEMORY_STORE", {"text": text_to_store, "tags": ["user_memory", "remembered"]}, 1.0,
                    matched_by="memory.store_in_memory_phrase", entities={"text": text_to_store})
 
-    # Explicit remember/store (keep this later than some command parses). "save the page", "save the file as
-    # report.md" name a thing to save: they were kept as memories reading "the page"
     m = re.match(
         r"^(?:remember|store|save|note)\s+(?:that\s+)?(.+)$",
         raw,
@@ -2776,8 +2386,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("MEMORY_STORE", {"text": raw},
                    0.8, matched_by="memory.store_generic")
 
-    # 4) Media control, specific to generic. Specific next/previous track controls
-    # (legacy-friendly).
     if re.search(r"\b(next|skip)\s+(?:the\s+)?(?:song|track)\b", low):
         return _mk("NEXT_MEDIA", {}, 0.95,
                    matched_by="media.next_track_specific")
@@ -2785,11 +2393,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("PREVIOUS_MEDIA", {}, 0.95,
                    matched_by="media.prev_track_specific")
 
-    # App-targeted media commands: a transport verb said to an app ("pause spotify", "skip it on
-    # youtube"). "play <X> playlist spotify", "no, play <X> on youtube" and "play <X> in youtube"
-    # were read as "resume Spotify/YouTube" and <X> was dropped: a "play" with words of its own asks
-    # for them on that app. (Any other verb is the transport whatever else is said; whether the
-    # message tells ELI to do it is the fit test's.)
     from eli.runtime.command_splitter import without_correction_lead as _wcl
     _told_low = _wcl(low).lower()
     for app in MEDIA_APPS:
@@ -2806,8 +2409,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                 return _mk("PLAY_MEDIA", {"query": _q, "target": app}, 0.93,
                            matched_by="media.app_targeted_query", entities={"query": _q, "target": app})
             if cmd:
-                # preserve STOP_MEDIA semantic if user literally says stop
-                # media/music/spotify later
                 if cmd == "pause" and re.search(r"\bstop\b", low) and app in {
                         "spotify"}:
                     return _mk("STOP_MEDIA", {
@@ -2820,8 +2421,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                     entities={"target": app, "command": cmd},
                 )
 
-    # Browser tab controls — handled before browser/media fallback so
-    # "go to next tab" / "exit current tab" do not become MEDIA_CONTROL.
     if re.search(r"\b(?:go\s+to\s+|switch\s+to\s+|move\s+to\s+|next)\s*next\s+tab\b|\bnext\s+(?:browser\s+)?tab\b", low):
         return _mk("KEYBOARD", {"key": "ctrl+tab"}, 0.94,
                    matched_by="browser.tab_next.early")
@@ -2835,8 +2434,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("KEYBOARD", {"key": "cmdorctrl+t"}, 0.93,
                    matched_by="browser.tab_new.early")
 
-    # ── Window management (screen control) ─────────────────────────────────
-    # "optimise screen" / "tile windows" / "minimise all" / "focus X" / etc.
     _window_ops = (
         (r"\boptimi[sz]e\s+(?:my\s+)?screen\b|\btile\s+(?:all\s+)?windows?\b|"
          r"\barrange\s+(?:my\s+)?windows?\b|\borganis[ez]e\s+(?:my\s+)?windows?\b|"
@@ -2874,12 +2471,10 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             return _mk(_waction, args_w, 0.93,
                        matched_by=f"window.{_waction.lower()}")
 
-    # Focus a specific app: "focus spotify", "switch to firefox", "bring up X"
     m = re.match(
         r"^(?:focus|switch\s+to|bring\s+up|jump\s+to|raise|activate)\s+(.+?)\s*$",
         low,
     )
-    # "go to the futurama tab" is the same request ("go to" alone belongs to addresses, below).
     m = m or re.match(r"^(?:go|change|move)\s+to\s+(.+?\s+tab(?:\s+(?:in|on|of)\s+.+?)?)\s*$", low)
     if m:
         from eli.execution.portable_intent_contract import window_target
@@ -2890,9 +2485,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                        matched_by="window.focus_app",
                        entities={"name": app_name})
 
-    # ── Per-service quick commands ─────────────────────────────────────────
-    # "next song on spotify", "next video on youtube",
-    # "pause spotify", "pause youtube", "resume soundcloud", "volume up"
     m = re.search(
         r"\b(?:next|skip)\s+(?:song|track|video|episode|item|clip|chapter)\s+on\s+"
         r"(spotify|youtube|soundcloud|netflix|prime(?:\s+video)?|primevideo|"
@@ -2923,10 +2515,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                    matched_by="media.prev_on_service",
                    entities={"target": target, "command": "previous"})
 
-    # Browser/video media: whole-word match only. "tab" fired inside "me-tab-olise" and with "next"
-    # from "the next log lands" sent a pasted paragraph to a browser next-track command. The
-    # "bro"/"brows" fragments went for the same reason. Also gate on shape: a real media control is
-    # terse, so anything longer than a short phrase isn't a bare "next/pause/play".
     if (len(low.split()) <= 9
             and re.search(r"\b(?:netflix|youtube|browser|tab|video|prime|disney|twitch|hulu)\b", low)):
         cmd = _canonical_media_command(low)
@@ -2943,7 +2531,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                 entities={"command": cmd},
             )
 
-    # Generic media control
     media_keywords = [
         "media",
         "music",
@@ -2982,9 +2569,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                 r"\b(play|resume|start)\s+(?:the\s+)?(?:media|music|spotify)\b", low):
             return _mk("PLAY_MEDIA", {}, 0.9, matched_by="media.play_legacy")
 
-    # "play X by Y" / "play X from Z" / "play some jazz" / "play movie soundtrack"
-    # the service or site follows "on", or "in" / "at" / "from" when it names one ("play X in
-    # youtube", "play X at example.ch"; "play songs from the eighties" keeps its words)
     _play_specific_m = re.match(
         r"^play\s+(?:me\s+|my\s+|some\s+|the\s+)?(.+?)(?:\s+on\s+(.+))?$", raw, re.I
     )
@@ -3012,7 +2596,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                         target = _canon
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-        # Only route as specific if it's not a bare "play" or "play media"
         if query and query.lower() not in ("media", "music", "audio", ""):
             _args = {"query": query, "target": target}
             if browser:
@@ -3024,10 +2607,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                        matched_by="media.play_specific",
                        entities={"query": query, "target": target})
 
-    # "shuffle" toggles; "shuffle on" / "shuffle off" (and "turn shuffle off") ask for that state, and
-    # carry it as "state" ("on"/"off"), the argument the shuffle action sets it from
-    # (effectors/media.shuffle_media). Both were a toggle, so "shuffle off" said with shuffle already
-    # off turned it on; then the router said "mode" and the action read "state", so it still toggled.
     _shuffle = (re.match(r"^shuffle(?:\s+(on|off|music))?\b", low)
                 or re.match(r"^turn\s+(?:the\s+)?shuffle\s+(on|off)\b|^turn\s+(on|off)\s+(?:the\s+)?shuffle\b", low))
     if _shuffle:
@@ -3035,14 +2614,9 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("SHUFFLE_MEDIA", {"state": _state} if _state else {}, 0.95, matched_by="media.shuffle",
                    entities={"state": _state} if _state else None)
 
-    # "repeat" / "repeat track" / "loop" / "repeat all"
-    # the whole message: "repeat exactly the code above" asks for words, not for the player
     if re.match(r"^(?:repeat|loop)(?:\s+(?:this|that|the|it))?(?:\s+(?:one|track|song|all|playlist|on|off))?[\s.!]*$", low):
         return _mk("REPEAT_MEDIA", {}, 0.95, matched_by="media.repeat")
 
-    # 5) Time / date / capabilities. Before the current-time route: "what time did I first/last
-    # send a message today" and "when did we start talking today" ask about the conversation log, not
-    # the clock. They used to return the current time. Route to a grounded query on conversation_turns.
     if (
         re.search(r"\b(what time|when)\b", low)
         and re.search(r"\b(i|we|my)\b", low)
@@ -3053,18 +2627,11 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         _mt_scope = "today" if re.search(r"\btoday\b", low) else "all"
         return _mk("MESSAGE_TIME_QUERY", {"which": _mt_which, "scope": _mt_scope},
                    0.96, matched_by="memory.message_time", allow_chat_without_evidence=False)
-    # The conversational/file pre-guards are computed here so the TIME route gets them too. They sat
-    # below it and guarded DATE only, so "...i have asked you what the time is quite a bit lately"
-    # answered with a bare timestamp.
     _date_conv_starters = frozenset({
         "yeah", "yes", "yep", "yup", "no", "nope", "ok", "okay",
         "so", "well", "fair", "right", "sure", "true", "exactly",
         "indeed", "agreed", "alright", "fine", "cool",
     })
-    # Only habitual/reportive framings ("i have asked ... quite a bit lately") mean the sentence is
-    # about having asked. Bare "i said" / "i asked" / "i told" is how an exasperated user restates an
-    # unanswered request ("i said the day AND time"). "asked you what" still covers "i asked you what
-    # the date is".
     _date_anti_signals = (
         "i have asked", "i've asked",
         "i keep asking", "i've been asking", "i was asking",
@@ -3075,9 +2642,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         _first_word_low in _date_conv_starters
         or any(s in low for s in _date_anti_signals)
     )
-    # File-command guard: "create/write/make/save a file … today's date …, then
-    # read it back" is a file operation, not a date query — don't let "today's
-    # date" hijack it into a bare DATE answer. (Fix: issue #5 DATE misroute.)
     _file_command = bool(
         re.search(r"\b(?:create|write|make|save|append|generate|put)\b[^.?!]*\bfile\b", low)
         or re.search(r"\bread it back\b", low)
@@ -3086,19 +2650,12 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
 
     _wallclock_meta = _is_wallclock_meta_question(low)
 
-    # "what time is it and how long until the presentation?" wants more than the clock: answered
-    # as TIME it got "09:05" and nothing else.
     from eli.cognition.query_planner import asks_date_arithmetic as _asks_time_sum
     if (not _is_date_conv and not _file_command and not _wallclock_meta
             and not _asks_time_sum(low)
             and any(re.search(p, low) for p in _WALLCLOCK_TIME_PATTERNS)):
-        # original_query carries the phrasing the TIME effector needs to tell
-        # "the time" from "the day and the time", and to spot a named place.
         return _mk("TIME", {"original_query": text}, 1.0, matched_by="system.time")
 
-    # CREATE_FILE: "create/make/write/save a file called PATH containing CONTENT [, then read it
-    # back]". Needs the word 'file' and a path with an extension so it can't steal "write a
-    # function/script". Before DATE so "...containing today's date..." doesn't return a bare date.
     if re.search(r"\b(?:create|make|write|save|generate|overwrite|replace)\s+(?:a\s+|an\s+|the\s+|new\s+)*[a-z]*\s*file\b", low):
         _cf_path_m = (
             re.search(r"(?:called|named|at|to|in)\s+[\"']?([~/]?[\w./\-]+\.[A-Za-z0-9]{1,8})", raw)
@@ -3107,9 +2664,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         )
         if _cf_path_m:
             _cf_path = _cf_path_m.group(1)
-            # Honour an explicit target directory ("...notes.txt in the ~/Documents directory"). The
-            # path alternatives above capture only a filename, so the requested directory was
-            # dropped and the file landed in artifacts/scratch.
             if "/" not in _cf_path.strip("~/"):
                 _cf_dir_m = (
                     re.search(r"\b(?:in|inside|into|under)\s+(?:the\s+)?"
@@ -3125,16 +2679,12 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                 r"(?:,?\s*(?:then|and\s+(?:then\s+)?read|and\s+read\s+it\s+back)\b|[.!?]?\s*$)",
                 raw, re.IGNORECASE)
             _cf_content = (_cf_content_m.group(1).strip() if _cf_content_m else "")
-            # "save the file as report.md" names a file to save and gives nothing to put in it: it made an empty one
             if _cf_content or not saves_a_thing(raw):
                 _cf_args = {"path": _cf_path, "content": _cf_content}
-                # an existing file is replaced only when the request says so
                 if re.search(r"\b(?:overwrite|overwriting|replace|replacing)\b", low):
                     _cf_args["overwrite"] = True
                 return _mk("CREATE_FILE", _cf_args, 0.96, matched_by="fs.create_file")
 
-    # "What date is it, and how many days ago was 09-09-2026?" asks for arithmetic as well; DATE
-    # answered only the date. Chat answers both, with the days worked out for it (date facts).
     from eli.cognition.query_planner import asks_date_arithmetic
     _date_and_more = asks_date_arithmetic(low)
     if (not _is_date_conv and not _file_command and not _wallclock_meta and not _date_and_more
@@ -3145,8 +2695,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         re.search(r"\b(?:list|show)\s+(?:me\s+)?(?:all\s+(?:of\s+)?)?(?:your\s+)?capabilities\b", low)
         or re.search(r"\bfull\s+list\s+of\s+(?:your\s+)?capabilities\b", low)
         or low in ("capabilities", "what can you do", "what can you do?")
-        # NOTE: 'agents' REMOVED — agents (the 14 specialists) are NOT the 207-action
-        # capability list. Questions about agents route to EXPLAIN_COGNITION_RUNTIME above.
         or re.search(r"\b(what|which|list|show)\b.{0,25}\b(capabilities|skills|actions|tools)\b", low)
         or re.search(r"\bwhat can you do\b|\bwhat are you capable\b|\byour capabilities\b|\byour skills\b", low)
     ):
@@ -3154,7 +2702,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                    matched_by="system.capabilities")
 
 
-    # Alarm with am/pm format: "set alarm for 7am", "alarm at 8pm"
     _ampm_m = re.search(
         r"\balarm\s+(?:for\s+|at\s+)?(\d{1,2})\s*([ap]m)\b", low)
     if _ampm_m:
@@ -3168,9 +2715,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("SET_ALARM", {"time": _alarm_time}, 0.95, matched_by="timer.set_alarm_loose",
                    entities={"time": _alarm_time})
 
-    # ------------------------------------------------------------
-    # 5b) ALARM / TIMER
-    # ------------------------------------------------------------
     m = re.search(
         r"\b(?:(?:set|start|create)\s+(?:a\s+)?)?(?:timer|countdown)\s+(?:for\s+)?(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b",
         low)
@@ -3188,18 +2732,15 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         r"\b(?:(?:set|create)\s+(?:an?\s+)?)?(?:alarm|reminder)\s+(?:for\s+)?(\d{1,2}[:.]\d{2})\b",
         low)
     if m:
-        # "7:30pm" is 19:30: the clock reader keeps the am or pm the rule's own pattern passes over
         from eli.execution.routing.command_parser import clock_time
         alarm_time = clock_time(low) or m.group(1).replace(".", ":")
         return _mk("SET_ALARM", {"time": alarm_time}, 0.98,
                    matched_by="timer.set_alarm", entities={"time": alarm_time})
 
     m = re.search(
-        # "an": "set an alarm for 30 minutes" matched nothing and went to chat
         r"\b(?:set|create)\s+(?:an?\s+)?(?:alarm|timer|reminder)\b",
         low)
     if m:
-        # Try to find a time anywhere in the string
         time_m = re.search(r"(\d{1,2}[:.]\d{2})", raw)
         dur_m = re.search(
             r"(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)", low)
@@ -3219,9 +2760,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("CHAT", {"message": raw}, 0.6,
                    matched_by="timer.no_time_found")
 
-    # ------------------------------------------------------------
-    # 6) FILE SYSTEM / PATH / DIRECTORY
-    # ------------------------------------------------------------
     m = re.match(
         r"^(?:list|show|read)\s+(?:me\s+)?(?:my\s+|the\s+)?"
         r"(?:files?|contents?|directory|folder)\s+"
@@ -3230,27 +2768,18 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         re.I)
     if m:
         _raw_path = m.group(1).strip()
-        # Stop at a sentence/clause boundary so a trailing question isn't swallowed into the path
-        # ("...in ~/Documents. Also, what is the status of job #3?"). Split only on sentence terminators
-        # and clear clause joiners, never a bare "and" ("documents and settings" survives).
         _raw_path = re.split(r"\s*[.?!]\s+|,?\s+(?:also|and then|then)\b",
                              _raw_path, maxsplit=1)[0].strip().rstrip(".,;:")
         path = _expand_common_dir(_raw_path)
         return _mk("LIST_DIR", {
                    "path": path}, 0.95, matched_by="fs.list_dir_explicit", entities={"path": path})
 
-    # Bare "list/show <path>" without a files/contents/directory keyword ("show ~/Downloads").
-    # Without it the resolver emits the unsupported 'LIST_FILE', which falls to CHAT and the model
-    # invents the contents. Needs an explicit path token (/, ~, ./, ../) so it never matches prose.
     m_bare = re.search(
         r"\b(?:list|ls|show|read)\b(?:\s+(?:or|and)\s+\w+)?\s+(?:me\s+|out\s+)?(?:the\s+)?"
         r"((?:/|~/|\./|\.\./)[^\s,?!]+)",
         raw, re.I)
     if m_bare:
         path = _expand_common_dir(m_bare.group(1).strip())
-        # "read/show <file>" is a file op, not a directory listing. When the token is a file (has an
-        # extension, or exists as one) route to READ_FILE; otherwise a conversation .json/.docx went to
-        # LIST_DIR, errored "Not a directory" and was replayed as a recurring failure. Dirs still LIST_DIR.
         try:
             _pb = Path(path).expanduser()
             _looks_file = (bool(_pb.suffix) and not path.rstrip().endswith(("/", "\\"))) \
@@ -3277,9 +2806,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("LIST_DIR", {"path": "."}, 0.9,
                    matched_by="fs.list_dir_default")
 
-    # Home only: a conjunction means more targets follow ("open home directory AND the downloads
-    # directory") and this route carries one path, so it opened home, reported success and dropped
-    # the rest. Defer those to the open/launch block, which splits them into a sequence.
     if (re.match(
             r"^(?:open|launch|start|show)\s+(?:the\s+)?(?:home|home\s+(?:folder|directory)|file\s+manager|files?)\b", low)
             and not re.search(r"\band\b", low)):
@@ -3291,9 +2817,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                    1.0, matched_by="alias.storage_matrix")
 
 
-    # ------------------------------------------------------------
-    # 7) URL / BROWSER
-    # ------------------------------------------------------------
     if re.match(r"^(?:open|launch)\s+url\s+(.+)$", raw, re.I):
         url = re.match(
             r"^(?:open|launch)\s+url\s+(.+)$",
@@ -3319,8 +2842,7 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("OPEN_BROWSER", {}, 0.98,
                    matched_by="web.browser_internet_alias")
 
-    # Named site + optional search: "open youtube and search for cats"
-    _BROWSER_SITES = WEBSITE_ALIASES  # the one table (eli/execution/app_aliases.py)
+    _BROWSER_SITES = WEBSITE_ALIASES
     _site_m = re.match(
         r"^(?:open|launch|go\s+to|navigate\s+to)\s+(\w+)(?:\s+and\s+search\s+(?:for\s+)?(.+))?$",
         raw, re.I)
@@ -3342,8 +2864,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             return _mk("OPEN_URL", {"url": url, "query": search_q},
                        0.97, matched_by="web.site_open", entities={"url": url})
 
-    # Multiple sites: "open wikipedia and google" / "open wikipedia, google
-    # and reddit"
     _multi_m = re.match(
         r"^(?:open|launch)\s+(?:multiple\s+tabs?\s*(?:in\s+\w+)?\s*[:,]?\s*)?(.+)$",
         raw,
@@ -3355,7 +2875,7 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         from eli.execution.portable_intent_contract import web_open_target as _web_target
         for p in parts:
             key = p.strip().split()[0] if p.strip() else ""
-            _addr = _web_target(p.strip()) if p.strip() else None       # "open github.com and gitlab.com" glued the two
+            _addr = _web_target(p.strip()) if p.strip() else None
             if _addr is not None and _addr[0] == "OPEN_URL" and _addr[1].get("url") and not _addr[1].get("query"):
                 urls.append(_addr[1]["url"])
             elif key in _BROWSER_SITES:
@@ -3364,15 +2884,11 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             return _mk("OPEN_BROWSER", {"url": urls[0], "urls": urls},
                        0.97, matched_by="web.multi_tab", entities={"urls": urls})
 
-    # "browse to X.com" / "go to X.com" / "navigate to X"
     m_browse = re.match(
         r"^(?:browse\s+to|go\s+to|navigate\s+to|visit)\s+(.+)$",
         raw,
         re.I)
     if m_browse:
-        # The address is what was given, a site in the table, or one found when the command
-        # runs. It used to be "https://" in front of whatever followed: "go to the youtube tab"
-        # opened https://the youtube tab.
         target = m_browse.group(1).strip().rstrip("?.!,;:")
         from eli.execution.portable_intent_contract import web_open_target
         _web = web_open_target(target)
@@ -3384,24 +2900,15 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         if _web is not None:
             return _mk(_web[0], _web[1], 0.97, matched_by="web.browse_to", entities=dict(_web[1]))
 
-    # Guard: "search your memory/memories ..." must never fall through to web search.
     m = re.match(r"^(?:search\s+(?:for\s+)?)(.+)$", raw, re.I)
     if m:
         query = m.group(1).strip()
-        # "search your fucking memories, ..." opened a web search: a word or two between "your" and the
-        # store, or another of ELI's own stores, is still a lookup in ELI's memory.
         if query and not re.match(r"(?:(?:through|in|into)\s+)?(?:(?:your|my|the)\s+)?(?:\w+\s+){0,2}?"
                                   r"(?:memor(?:y|ies)|records|logs|history|notes|database|conversations?|chats?)\b",
                                   query, re.I):
             return _mk("OPEN_BROWSER", {"query": query}, 0.95,
                        matched_by="web.search", entities={"query": query})
 
-    # ------------------------------------------------------------
-    # 8) INPUT / VOLUME (a screenshot is taken by the direct rule near the top)
-    # ------------------------------------------------------------
-    # Volume: said by its noun ("vol down 10%", "volume 60%") it is read by command_parser.volume_said,
-    # its one grammar; said by its verb ("turn it down", "raise the volume") by that parser's volume
-    # frames. Order matters: unmute before mute.
     if re.search(r"\bmax(?:imum)?\s+volume\b|\bfull\s+volume\b", low):
         return _mk("VOLUME", {"level": 100, "percent": 100, "mode": "absolute", "direction": "set"},
                    0.99, matched_by="audio.volume_max")
@@ -3419,7 +2926,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                    0.98, matched_by="audio.mute")
 
 
-    # Browser tab controls — keyboard shortcuts for tab navigation.
     if re.search(r"\b(?:go\s+to\s+|switch\s+to\s+|move\s+to\s+|next)\s*(?:next\s+)?tab\b|\bnext\s+(?:browser\s+)?tab\b", low):
         return _mk("KEYBOARD", {"key": "ctrl+tab"}, 0.93,
                    matched_by="browser.tab_next")
@@ -3433,8 +2939,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("KEYBOARD", {"key": "cmdorctrl+t"}, 0.92,
                    matched_by="browser.tab_new")
 
-    # Screen-locator routes — find/click visible UI text on the screen.
-    # "find the word compose" names on-screen text without saying "on screen" (it searched the web).
     m = (re.search(r"\b(?:find|locate|where\s+is)\s+(?:the\s+)?(.+?)\s+on\s+(?:the\s+)?(?:screen|page)\b", low)
          or re.match(r"^(?:please\s+|can\s+you\s+)?(?:find|locate|highlight|show\s+me|where\s+is)\s+(?:the\s+)?"
                      r"(?:word|words|text|button|link|label)\s+(.{1,40}?)[\s.!?]*$", low))
@@ -3443,14 +2947,11 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         if query:
             return _mk("SCREEN_LOCATE", {"query": query}, 0.93,
                        matched_by="screen.locate", entities={"query": query})
-    # A click on what the screen shows by its words is the parser's (command_parser: the "click" frame), read before
-    # the rules: "tap the play button on youtube" played a search for "button" here.
     if re.search(r"\b(?:click|tap|press)\s+play\b", low):
         return _mk("MEDIA_CONTROL", {"command": "play", "target": "browser", "type": "browser"},
                    0.92, matched_by="media.click_play_mpris",
                    entities={"command": "play", "target": "browser"})
 
-    # Keyboard typing/press
     m = re.match(r"^type\s+(.+)$", raw, re.I)
     if m:
         typed = m.group(1).strip()
@@ -3458,28 +2959,17 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             return _mk("KEYBOARD", {
                        "type": typed}, 0.95, matched_by="io.keyboard_type", entities={"text": typed})
 
-    # A key pressed by its name, or keys held together ("press ctrl+c"), is the parser's (command_parser.key_said).
-
-    # ------------------------------------------------------------
-    # 9) CALENDAR shortcuts before generic read/show
-    # ------------------------------------------------------------
     if re.match(r"^(?:show|list)\s+(?:my\s+)?calendar$", low, re.I):
         return _mk("LIST_EVENTS", {}, 0.97, matched_by="calendar.show_exact")
 
-    # 10) File read / fix / summarize / analyze. "Show clipboard" must be checked before generic
-    # "show X" -> READ_FILE.
     if "clipboard" in low and "show" in low:
         return _mk("GET_CLIPBOARD", {}, 0.9, matched_by="clipboard.show")
 
-    # Exclude habit queries from file-read
     if re.match(r"^(?:show|list|read)\s+habits?$", low):
         return _mk("HABIT_STATUS", {}, 0.95, matched_by="habits.show")
     m = re.match(r"^(read|show)\s+(~?/?[\w./\-]+(?:\.[\w]+)?)", raw, re.I)
     if m:
         path = m.group(2).strip()
-        # Require the candidate to look like a path: a slash, an extension, a leading ~/, or a path
-        # delimiter. Bare words ("me", "the") are excluded so "show me physics news" doesn't become
-        # a file read.
         looks_like_path = (
             "/" in path or "." in path or path.startswith("~")
         )
@@ -3512,8 +3002,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             return _mk("FIX_FILE", {
                        "path": guessed}, 0.86, matched_by="file.fix_fallback", entities={"path": guessed})
 
-    # Message starts with a file path (dropped file + instruction format)
-    # e.g. "/home/user/research-doc.pdf , tell me what this is about"
     if raw.strip().startswith(("/", "~/")):
         if ".pdf" in raw.lower():
             _pdf_p = _extract_pdf_path(raw)
@@ -3521,19 +3009,12 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                 return _mk("ANALYZE_PDF", {"path": _pdf_p, "instruction": raw},
                            0.95, matched_by="analyze.path_first_pdf")
 
-    # Per-file / "put it in a document" follow-up on the last analysed folder ("i want the summary
-    # for each file"). It fell into CHAT and the model invented filenames and a document it never
-    # wrote. Route to ANALYZE_PDF_FOLDER's per-file mode. Only when a folder is in context.
     _last = _last_used_path()
     if _last and os.path.isdir(os.path.expanduser(_last)):
         _per_file_intent = bool(
             re.search(r"\b(?:each|every|per[\s-]?|individual|one[\s-]by[\s-]one)\b", low)
             and re.search(r"(?:file|files|document|documents|doc|docs|pdf|pdfs|summar)", low)
         ) or bool(re.search(r"summar\w+\s+(?:for\s+|of\s+)?(?:each|every|all)\b", low))
-        # Doc-output follow-up ("put it in a document", "as a docx", a bare "docx, doc, pdf — i don't
-        # care"). Must refer to the analysis just run, not a fresh "create a document about <topic>"
-        # (GENERATE_DOCUMENT). So: no explicit path or topic ("about X", "on X"), and either a
-        # back-reference (it/them/these/each) or a short elliptical reply.
         _has_path_token = bool(re.search(r"[~/]", raw))
         _fresh_topic = bool(re.search(r"\b(?:about|regarding|explaining|describing|on\s+the\s+(?:topic|subject)|on\s+\w)", low))
         _referential = bool(re.search(r"\b(?:it|them|these|those|the\s+summar\w+|each|per[\s-]?file|the\s+results?|the\s+docs?|the\s+files?)\b", low))
@@ -3541,9 +3022,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         _put_in_doc = bool(re.search(
             r"\b(?:put|save|export|turn|compile|write)\b[^.]{0,30}\b(?:in|into|to|as)\s+a?\s*(?:document|docx|doc|word|pdf|file)\b", low))
         _bare_fmt = bool(re.search(r"\b(?:document|docx|word\s+doc)\b", low))
-        # Two+ distinct explicit format tokens with no topic = a "which format?"
-        # reply (e.g. "docx, doc, pdf — i don't care"). "doc" is excluded here
-        # because it over-matches "document"/"doctor".
         _multi_fmt = len(set(re.findall(r"\b(?:docx|pdf|word|markdown|md|odt|rtf)\b", low))) >= 2
         _doc_output_intent = (
             (not _has_path_token) and (not _fresh_topic)
@@ -3558,11 +3036,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                         "per_file": True, "_force_background": True, "format": _fmt},
                        0.9, matched_by="analyze.pdf_per_file_followup")
 
-    # summarize / analyse / read / look at / evaluate: conversation vs file/path. Matches
-    # "summarise /path", "analyse and read /path", "read /path", "can you look at /path",
-    # "evaluate /path". One verb group so this list can't drift from the one below it again —
-    # "evaluate X" used to fall through to CHAT entirely (no verb here matched it at all,
-    # not even as a plain summary), which is worse than the instruction-dropping bug below.
     _DOC_VERBS = r"summari[sz]e|analyse|analyze|read|look\s+at|evaluate"
     m = re.match(
         rf"^(?:please\s+)?(?:can\s+you\s+)?(?:{_DOC_VERBS})"
@@ -3571,27 +3044,18 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         raw, re.I,
     ) or re.match(rf"^(?:please\s+)?(?:{_DOC_VERBS})\s+(.+)$", raw, re.I)
     if m:
-        # Text supplied in the request is not a memory-search topic, and stays data, not orders.
         from eli.cognition.supplied_in_message import supplied_as_data
         if supplied_as_data(raw):
             return _mk("CHAT", {"message": raw}, 0.97, matched_by="chat.supplied_text")
 
         target = m.group(1).strip()
-        # If target contains an absolute path, extract from the first / or ~/
-        # This handles typos, extra verbs, and multi-word prefixes cleanly.
         _attached = _attachment_marker_path(raw)
         _path_hit = None if _attached else re.search(r'[~/].*$', target)
         if _attached:
             target = _attached
         elif _path_hit:
-            # Capture the full remainder (paths contain spaces, parens, ×, –, accents), then take the
-            # longest existing prefix, so a spaced path stays whole and trailing chatter is dropped. The old
-            # [^\s]+ cut spaced paths and produced phantom paths the model "summarised" from the name.
             _cand = _path_hit.group(0).strip()
             if not os.path.exists(os.path.expanduser(_cand)):
-                # A closing delimiter glued to the last token survives the walk-back below because
-                # no token prefix drops it. Applied only when it helps, so a real path ending in ')'
-                # ("paper (2).pdf") is left alone.
                 _untrimmed = _cand
                 _cand = _cand.rstrip("]})>\"'`,;")
                 if _cand != _untrimmed and not os.path.exists(os.path.expanduser(_cand)):
@@ -3605,13 +3069,10 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                         break
             target = _cand
         else:
-            # Fallback: strip leading filler words
             target = re.sub(
                 rf"^(?:and\s+)?(?:{_DOC_VERBS}|summaise|the|this|file|directory|folder)\s+",
                 "", target, flags=re.I,
             ).strip()
-        # If the target contains a PDF, use the robust extractor to avoid
-        # Unicode/em-dash path issues (captures everything before the extension)
         if ".pdf" in target.lower():
             _pdf_path = _extract_pdf_path(raw)
             if _pdf_path:
@@ -3625,8 +3086,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             abs_path = os.path.abspath(expanded)
             if _path_exists:
                 _keep_last_used_path(abs_path)
-            # Route PDFs → ANALYZE_PDF, CSVs → ANALYZE_CSV, everything else →
-            # SUMMARIZE_FILE
             if abs_path.lower().endswith(".pdf"):
                 return _mk("ANALYZE_PDF", {"path": abs_path, "instruction": raw},
                            0.95, matched_by="analyze.summarize_pdf")
@@ -3640,35 +3099,26 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             return _mk("SUMMARIZE_FILE", {
                        "path": abs_path, "instruction": raw},
                        0.92, matched_by="analyze.summarize_file")
-        # Referential: "summarise the pdfs in that directory" with no explicit path
         if any(w in low for w in ["pdf", "pdfs"]) and any(
                 w in low for w in ["that", "there", "those", "the folder", "the directory"]):
             _last = _last_used_path()
             if _last and os.path.isdir(_last):
                 return _mk("ANALYZE_PDF_FOLDER", {"folder": _last, "recursive": True},
                            0.90, matched_by="analyze.pdf_referential")
-        # Referential: "analyse the recent/last screenshot" → resolve newest
-        # screenshot file and OCR it, rather than confabulating from memory.
         if "screenshot" in low:
             _shot = _eli_latest_screenshot()
             if _shot:
                 return _mk("ANALYZE_IMAGE", {"path": _shot},
                            0.93, matched_by="analyze.recent_screenshot")
-        # Live screen: "look at my screen", "read the screen", "analyse my display"
-        # → capture + vision, not a memory lookup.
         if re.search(r"\b(?:my|the)\s+(?:screen|display|monitor)\b", low):
             return _mk("SCREEN_READ_ANALYZE", {}, 0.92,
                        matched_by="screen.analyze_referential")
-        # "summarise what that folder contains", "read that file": the place the last command opened
-        # or listed. Taken as a topic, it was looked up in memory and old messages came back.
         from eli.execution.routing.command_parser import place_referred_to
         _place = place_referred_to(target)
         if _place is None:
-            # "read this folder": the "this" the verb's pattern passed over is the pointer
             _place = place_referred_to(re.sub(rf"^.*?\b(?:{_DOC_VERBS})\b[,\s]+(?:(?:and\s+)?(?:{_DOC_VERBS})[,\s]+)*",
                                               "", raw, count=1, flags=re.I))
         if _place:
-            # a folder of PDFs is read as papers (ANALYZE_PDF_FOLDER); any other place by its files
             try:
                 _names = [n for n in os.listdir(_place) if not n.startswith(".")] if os.path.isdir(_place) else []
             except OSError:
@@ -3681,17 +3131,11 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                        matched_by="analyze.summarize_referred", entities={"path": _place, "said": target})
         if _place == "":
             return _mk("CHAT", {"message": raw}, 0.6, matched_by="chat.vague_file_ref")
-        # A bare generic file-noun ("read the document", "summarize the file") with no filename or
-        # path isn't a memory topic; there's nothing to recall. Defer to CHAT so ELI asks which
-        # file.
         if target.strip().lower() in {
             "document", "documents", "doc", "docs", "file", "files",
             "it", "this", "that",
         }:
             return _mk("CHAT", {"message": raw}, 0.6, matched_by="chat.vague_file_ref")
-        # A conversation back-reference ("read my previous reply", "what did I just say") means the
-        # live transcript, not a long-term topic. MEMORY_RECALL does a LIKE on "previous"/"reply" and
-        # dredges up days-old chatter. Defer to CHAT, whose context carries recent conversation_turns.
         if (re.search(r"\b(?:previous|last|that|my|the)\s+(?:reply|message|response|answer|comment)\b", low)
                 or re.search(r"\bwhat\s+(?:did\s+)?i\s+(?:just\s+)?(?:say|said|wrote|ask|asked)\b", low)
                 or re.search(r"\bread\s+(?:the|my)\s+(?:response|reply|message|answer)\b", low)
@@ -3700,13 +3144,10 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         _in_hand = _route_work_in_hand(raw, low)
         if _in_hand is not None:
             return _in_hand
-        # Summarising a topic is a question for memory. "Analyse the 3 remaining folders", "look at
-        # what i'm watching" and "analyse them" are not: each got a dump of old messages.
         if re.match(r"^(?:please\s+)?(?:can\s+you\s+)?(?:summari[sz]e\b|read\s+about\b)", raw, re.I):
             return _mk("MEMORY_RECALL", {"query": target},
                        0.8, matched_by="memory.summarize_topic")
 
-    # PDF analysis
     if any(w in low for w in ["pdf", "pdfs"]) and (any(w in low for w in [
             "analyze", "analyse", "summarize", "summarise", "read", "extract"])
             or re.match(r"^(?:\w+[,!\s]+){0,2}do\s+(?:the|those|these|them|my)\b", low)):
@@ -3714,7 +3155,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         if path_match:
             return _mk("ANALYZE_PDF", {"path": path_match, "instruction": raw}, 0.95,
                        matched_by="analyze.pdf", entities={"path": path_match})
-        # Referential: "the pdfs in that directory" → use last resolved path
         _is_referential = any(w in low for w in ["that", "there", "those", "the folder", "the directory"])
         _last = _last_used_path()
         if _is_referential and _last and os.path.isdir(_last):
@@ -3726,7 +3166,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("ANALYZE_PDF", {"path": "", "instruction": raw},
                    0.85, matched_by="analyze.pdf_default")
 
-    # CSV analysis
     if any(w in low for w in ["csv", "spreadsheet"]) or (
             any(w in low for w in ["read", "show"]) and ".csv" in low):
         if any(w in low for w in [
@@ -3736,9 +3175,6 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                 return _mk("ANALYZE_CSV", {"path": m.group(1).strip(
                 )}, 0.95, matched_by="analyze.csv", entities={"path": m.group(1).strip()})
 
-    # ------------------------------------------------------------
-    # 10) DOCUMENT / NOTES / GENERATION
-    # ------------------------------------------------------------
     note_m = re.match(
         r'^(?:write|save|create|make|add)\s+(?:a\s+)?notes?[:\s]+(?:saying\s+)?(.+)$',
         raw,
@@ -3755,35 +3191,23 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                    matched_by="notes.add", entities={"text": note_text})
 
     if "generate" in low and "document" in low and not _GENERATION_COMPLAINT:
-        # Strip the command framing, then peel stacked leading connectives ("a document with
-        # proposals..." -> "proposals..."). Collapse whitespace so a removed word doesn't leave gaps or a
-        # leaked "with"/"for" (it produced "with_proposals_for_upgrades_for_yourself.md").
         topic = re.sub(r'\b(generate|create|write|make|draft|produce|prepare)\b', ' ', low)
         topic = re.sub(r'\bdocuments?\b', ' ', topic)
         topic = re.sub(r'\s+', ' ', topic).strip()
         topic = re.sub(
             r'^(?:(?:a|an|the|with|about|on|of|for|regarding|covering|containing|'
             r'detailing|outlining|me|please)\s+)+', '', topic).strip()
-        # keep the user's own pronouns ("yourself") so the executor can detect a
-        # self-referential document and ground it in ELI's real architecture.
         return _mk("GENERATE_DOCUMENT", {"topic": topic or raw, "_raw_user_text": raw,
                    "use_advanced_generator": True, "use_gguf_only": True,
                    "forbid_ollama": True}, 0.95, matched_by="doc.generate_generic", entities={"topic": topic or raw})
 
-    # ── Intent stages (tail group) ────────────────────────────────────────────
-    # The tail of this function lives in eli.execution.routing.intents as ordered stages. They run
-    # in the legacy order and the first to match wins, exactly as the inline guards did; a stage
-    # returns None to pass. Change a guard in its stage module, not here.
     for _stage_name, _stage in INTENT_STAGES_TAIL:
         _hit = _stage(text, raw, low, text_l)
         if _hit is ROUTE_NONE:
-            return None          # the stage ended routing outright
+            return None
         if _hit is not None:
             return _hit
 
-    # A question about ELI's own tastes or views ("what's your favourite kind of music?", "do you like
-    # jazz?") is conversation. Left at the fallback's confidence it went to the intent model, and a
-    # small one sent it to NEWS_FETCH. Every specific route above has already had its turn.
     if re.search(r"\b(?:what|which)(?:'?s|\s+is|\s+are|\s+would\s+be)?\s+(?:your|ur)\s+(?:favou?rite|fav|preferred)\b"
                  r"|\bdo\s+(?:you|u)\s+(?:like|love|enjoy|prefer|hate|dislike)\b"
                  r"|\bhow\s+do\s+(?:you|u)\s+feel\s+about\b"
@@ -3795,12 +3219,9 @@ def route(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     return _mk("CHAT", {"message": raw}, 0.6, matched_by="fallback.chat")
 
 
-# Backward-compatible route alias
 _ROUTE_CORE = route
 
 
-# Open-typo guard: catch common STT typos for OPEN_APP routing
-# Handles common STT/typing variants before fallback chat.
 import re as _eli_open_typo_re
 
 def _eli_open_typo_norm(v):
@@ -3810,8 +3231,6 @@ def _eli_open_typo_norm(v):
     return t
 
 
-# Media query cleaner: normalize search query before media routing
-# Clean residual open/play media query mistakes after routing.
 import re as _eli_mqc_re
 
 def _eli_mqc_clean_query(q: str) -> str:
@@ -3822,12 +3241,7 @@ def _eli_mqc_clean_query(q: str) -> str:
     """
     q = _eli_mqc_re.sub(r"\s+", " ", str(q or "")).strip(" .,!?:;")
     q = _eli_mqc_re.sub(r"^(open|play|search|find)\s+", "", q, flags=_eli_mqc_re.I).strip()
-    # Punctuation between words is not part of the song: "play evil; by orlo" searched "evil; orlo".
-    # Inside a word it stays (P!nk, AC/DC, B.I.G.).
     q = _eli_mqc_re.sub(r"[\"“”]+|(?:[;!?,]+|\.{2,}|…)(?=\s|$)", " ", q)
-    # Strip trailing service qualifiers — the router already extracted `target`.
-    # Without this, "logic by veridian on spotify" → query="logic by veridian on spotify"
-    # instead of the expected "logic by veridian".
     q = _eli_mqc_re.sub(
         r"\s+on\s+(spotify|youtube|yt|youtube\.com|mpv|soundcloud|apple\s+music|tidal|deezer|amazon\s+music)\s*$",
         "",
@@ -3844,14 +3258,6 @@ def _eli_mqc_clean_query(q: str) -> str:
     )
     return _eli_mqc_re.sub(r"\s+", " ", q).strip()
 
-
-# Identity route wrapper, tiny-chat guard, follow-up pass-through,
-# and persona-route override all use the top-level re import.
-
-
-# Deterministic voice-command grammar for common local-control
-# requests. Fixes ASR wording variants before the tiny-fragment/fallback chat guards see them. No
-# absolute paths.
 
 def _eli_voice_contract_text_from_call(args, kwargs):
     for item in args:
@@ -3880,14 +3286,11 @@ def _eli_voice_contract_route(text):
     if not norm:
         return None
 
-    # The volume is read by its one grammar (routing/command_parser.volume_said).
     from eli.execution.routing.command_parser import volume_said
     volume = volume_said(raw)
     if volume is not None:
         return volume
 
-    # Keep "open settings" on the direct-execution path. Do not send this to
-    # cognition/broker after the OS action has already succeeded.
     if re.fullmatch(r"(?:open|launch|show)\s+(?:system\s+)?settings", norm):
         return {
             "action": "OPEN_APP",
@@ -3948,8 +3351,6 @@ for _obj in list(globals().values()):
 
 
 
-# ELI_LIVE_ROUTE_SECOND_FIX_20260505
-# High-priority route wrapper for cases the base router currently lets fall into CHAT/search.
 import re as _eli_lrf_re
 
 
@@ -3982,10 +3383,6 @@ def _eli_lrf_word_to_int(s):
         return int(s)
     return table.get(s)
 
-# "continue/resume the X project" -> goal_store lookup, not a CHAT guess. The task-noun
-# requirement is load-bearing: bare "resume X" also matches media's dynamic_control_contract
-# post-contract ("resume spotify" -> MEDIA_CONTROL) and would otherwise lose to it — see
-# _eli_media_contract_post's RESUME_TASK short-circuit below.
 _RESUME_TASK_RX = re.compile(
     r"\b(?:continue|resume|pick\s+(?:back\s+)?up|go\s+back\s+to|get\s+back\s+to)\s+"
     r"(?:working\s+on\s+)?(?:the\s+|my\s+|that\s+|our\s+)?"
@@ -4017,8 +3414,6 @@ def _eli_lrf_pre_route(text):
     low = raw.lower().strip()
     low = low.replace("×", "x")
 
-    # Exact/near-exact mode query: status action only, not full RUNTIME_STATUS.
-
     if _eli_phase10_is_codebase_audit_request(raw):
         return _mk(
             "RUNTIME_AUDIT",
@@ -4030,21 +3425,14 @@ def _eli_lrf_pre_route(text):
             task_family="grounded_audit",
         )
 
-    # Only report current mode status if the query is specifically about the active/current mode.
-    # Queries asking about ALL modes, explaining modes, differences, etc. must reach CHAT/synthesis.
     _lrf_asking_all_modes = _eli_lrf_re.search(
         r"\b(all|every|each|how many|list|explain|full|describe|detail|difference|differ|compare|what are|tell me about|tell me all|tell me everything|what do|how do|modes?\s+you\s+have|modes?\s+does)\b",
         low,
     )
-    # A frustrated correction that merely MENTIONS a mode ("you are not in quick mode",
-    # "what are you talking about", "that's not right") must NOT trigger the all-modes
-    # explainer — that's a relational CHAT turn, not a request to list the modes.
     _is_mode_correction = bool(_eli_lrf_re.search(
         r"\byou('?re| are| were)\s+not\b|\bnot\s+in\b|\bwhat\s+are\s+you\s+talking\s+about\b"
         r"|\bthat('?s| is| was)\s+not\b|\byou\s+said\b|\bnot\s+(?:quick|normal|advanced|research|expert)\b",
         low))
-    # Require an actual modes TOPIC ("reasoning mode(s)" or plural "modes"), not a bare
-    # singular "<x> mode" mention, so "quick mode" in passing doesn't match.
     if (_lrf_asking_all_modes and not _is_mode_correction
             and _eli_lrf_re.search(r"\b(reasoning modes?|modes)\b", low)):
         return _eli_lrf_mk(
@@ -4058,7 +3446,6 @@ def _eli_lrf_pre_route(text):
     ):
         return _eli_lrf_mk("REASONING_MODE_STATUS", {}, 0.995, "reasoning.mode_status.second_fix")
 
-    # Internal memory architecture question must not become document/search plugin output.
     if _eli_lrf_re.search(r"\b(memory system|memory internally|memory.*db tables|db tables|which files|which functions)\b", low) and _eli_lrf_re.search(r"\b(memory|db|sqlite|faiss|functions?|files?|internally|runtime)\b", low):
         return _eli_lrf_mk(
             "EXPLAIN_MEMORY_RUNTIME",
@@ -4067,7 +3454,6 @@ def _eli_lrf_pre_route(text):
             "memory.runtime_architecture.second_fix",
         )
 
-    # Bare grid follow-up, including STT's "tree" for "three" and optional trailing "grid/layout/windows".
     m = _eli_lrf_re.fullmatch(
         r"\s*(\d{1,2}|one|two|three|tree|four|five|six|seven|eight)\s*(?:x|by)\s*(\d{1,2}|one|two|three|tree|four|five|six|seven|eight)\s*(?:grid|layout|windows?)?\s*",
         low,
@@ -4086,7 +3472,6 @@ def _eli_lrf_pre_route(text):
     return None
 
 
-# High-priority route wrapper: personal memory questions need synthesis, not raw truth reports/search.
 import re as _eli_pm_re
 from eli.cognition.self_claims import WHAT_JUST_HAPPENED as _WHAT_JUST_HAPPENED
 
@@ -4126,9 +3511,6 @@ def _eli_pm_wants_personal_memory(low):
     ))
     return has_memory and has_depth
 
-# "why did you go to the browser / search the web for that": a complaint about ELI's own
-# dispatch. Was any "why ... search/web/online", so "why the vector search is drifting"
-# got a routing-trace dump about an earlier, unrelated command.
 _ROUTING_FAULT_COMPLAINT_RE = _eli_pm_re.compile(
     r"\bwhy\b[^.?!]{0,40}?\b(?:did|do|does|are|were|would|have|has)\s+(?:you|eli|it)\b"
     r"[^.?!]{0,40}?\b(?:go|went|going|open|opened|opening|send|sent|sending|search|searched|"
@@ -4138,10 +3520,6 @@ _ROUTING_FAULT_COMPLAINT_RE = _eli_pm_re.compile(
     _eli_pm_re.I,
 )
 
-# "why did you NOT search properly" / "why didn't you search the web right" is a complaint about the
-# QUALITY of a search the user wanted done, not a complaint that ELI went to the web at all: the
-# opposite of a routing fault. Routed to ROUTING_FAULT_EXPLAIN it dumped the routing table at the
-# user. Those stay out of the routing-fault path and go to chat (ELI apologises / offers a fresh search).
 _WANTED_BETTER_SEARCH_RE = _eli_pm_re.compile(
     r"\bwhy\b[^.?!]{0,40}?\b(?:did\s*n[o']?t|didn'?t|not|never|failed\s+to|couldn'?t|could\s+not)\b"
     r"[^.?!]{0,25}?\b(?:search|look|check|google|browse)\b"
@@ -4184,14 +3562,6 @@ def _eli_pm_pre_route(text):
             "routing_fault.browser_complaint",
         )
 
-    # "why did that one work and the others didn't", "why did you fail to open downloads", "why was
-    # that routed wrong": questions about ELI's own dispatch. Runs in the pre-route, ahead of
-    # chat.long_question_guard which would force 12+ words to CHAT with no trace, and the model
-    # invented a cause. ROUTING_FAULT_EXPLAIN answers from the actual router result.
-    # The second and third forms name no subject of their own: "why did the roman empire fail", "why
-    # does my wifi not work" and "why is this route closed" got ELI's routing trace. They are about
-    # ELI's dispatch when ELI is their subject ("why did you fail to open it", "why was my request
-    # routed there") or one of ELI's own commands is ("why did the search fail").
     if (
         _eli_pm_re.search(
             r"\bwhy\b[^?]*\b(?:did|does|didn'?t|do)\b[^?]*"
@@ -4209,14 +3579,11 @@ def _eli_pm_pre_route(text):
             "routing_fault.dispatch_question",
         )
 
-    # "why did that take so long", "what exactly did you do to answer that": the last turn's audit
-    # row has its route, what ran, the model calls and the time. Sent to chat, this was web-searched.
     if len(low.split()) <= 30 and (
         _eli_pm_re.search(
             r"\bwhy\s+(?:the\s+\w+\s+)?(?:did|does|is|was)\s+(?:(?:it|that|this)\s+tak\w+\s+(?:you\s+)?|you\s+tak\w+\s+)"
             r"(?:so|that)\s+long(?:\s+to\s+(?:answer|reply|respond|do|get|come|load|think|say|work)\b[^?,]*)?\s*(?:\?|$|,|\band\b)", low)
         or _eli_pm_re.search(r"\bwhy\s+(?:are|were|was|is)\s+(?:you|that|it)\s+(?:so\s+|that\s+)?slow\b", low)
-        # a remark that the last reply was slow: "that took over a minute??", "it took you 20 minutes"
         or _eli_pm_re.search(
             r"\b(?:that|it|this|you)\s+took\s+(?:you\s+)?(?:(?:over|nearly|almost|more\s+than|about|just\s+under|like)\s+)?"
             r"(?:(?:a|an|one|\d+)\s*(?:minutes?|mins?|seconds?|secs?|hours?)|so\s+long|too\s+long|way\s+too\s+long|ages|forever)\b", low)
@@ -4260,8 +3627,6 @@ def _eli_pm_pre_route(text):
     return None
 
 
-# --- ELI high-priority self-improvement route guard ---
-# A failure in code: a traceback's frames, an exception class, a source file, a line number, pytest.
 _CODE_FAILURE_EVIDENCE = re.compile(
     r"\b[A-Z]\w*(?:Error|Exception|Warning)\b|\.py\b|\bline\s+\d+\b|File \"|\beli/|\bpytest\b|\btests?/\w"
     r"|\bstack\s*trace\b|\btraceback\b")
@@ -4271,11 +3636,6 @@ def _eli_self_improvement_phrase_guard(text):
     raw = str(text or "")
     low = raw.lower().strip()
 
-    # Self/system routes that the generic portable open_app / shell / memory
-    # matchers would otherwise steal (claims-suite findings: "run a self test" →
-    # OPEN_APP, etc.). Tight patterns, matched here BEFORE portable_route.
-    # GENERATE_TESTS writes tests for ELI's own functions: "write unit tests for my react app" is the
-    # user's code, a script to write.
     _gen_tests = re.search(r"\b(generate|write|create)\s+(behaviou?ral\s+|unit\s+)?tests?\b|"
                            r"\btest\s+generation\b|\bgrow\s+(your\s+)?(test\s+)?coverage\b|"
                            r"\bwrite\s+tests?\s+for\s+(your|the)\b", low)
@@ -4290,7 +3650,6 @@ def _eli_self_improvement_phrase_guard(text):
         return _mk("TEST_REVIEW", {}, 0.96, matched_by="tests.review.guard")
     if re.search(r"\b(run\s+(the\s+|your\s+)?(test\s+suite|tests|pytest|claims\s+suite)|"
                  r"test\s+report|generate\s+(a\s+)?test\s+report|how('?s| is)\s+the\s+test\s+suite)\b", low):
-        # "run the test suite tonight" asks for it then, not now.
         return _eli_schedule_prepass(raw) or _mk("RUN_TESTS", {}, 0.96, matched_by="tests.run.guard")
     if re.search(r"\bself[\s_-]?test\b|\brun\s+(a\s+)?self[\s_-]?test\b", low):
         return _mk("SELF_TEST", {}, 0.96, matched_by="self.test.guard")
@@ -4298,10 +3657,6 @@ def _eli_self_improvement_phrase_guard(text):
                  r"(agent\s+)?(dag|orchestration)\b|\bagent\s+dag\b|\bhow\s+are\s+your\s+agents\s+wired\b|"
                  r"\b(execution|agent)\s+layers\b", low):
         return _mk("ORCHESTRATION_STATUS", {}, 0.95, matched_by="orchestration.status.guard")
-    # CODEBASE_GRAPH: own-architecture questions answered from the live import graph
-    # (codebase_graph.py). Triggers on an explicit graph/map request or a component name plus a
-    # connection verb ("how does the router reach the executor"). Below ORCHESTRATION_STATUS so
-    # agent-DAG questions still win there.
     _comp = (r"(router|executor|engine|agent\s*bus|orchestrat(?:or|ion)|gguf|inference|"
              r"memory|vector\s*store|plugins?|perception|planning|world|netguard|"
              r"components?|modules?|subsystems?|internals?)")
@@ -4309,21 +3664,12 @@ def _eli_self_improvement_phrase_guard(text):
             or re.search(r"\b(show|explain|draw|describe|map)\s+(me\s+)?(your\s+)?"
                          r"(codebase|code\s*base|how\s+your\s+code\s+(is\s+)?(built|organi[sz]ed|connects|fits))\b", low)
             or re.search(r"\bhow\s+(are|do)\s+your\s+" + _comp + r"\s+(connect|wired|linked|relate)", low)
-            # A part of ELI said in common words ("memory", "world", "engine") is ELI's when ELI is
-            # named or what it connects to is a part as well: "how does the router reach the
-            # executor", not "how does memory relate to sleep".
             or ((_names_eli(raw) or len(re.findall(r"\b" + _comp + r"\b", low)) >= 2)
                 and re.search(r"\bhow\s+does\s+(the\s+|your\s+)?" + _comp +
                               r"\b.{0,40}\b(connect|talk|link|relate|reach|wire|depend|feed|work\s+with)\b", low))
             or (_names_eli(raw)
                 and re.search(r"\bwhat\s+does\s+(the\s+|your\s+)?" + _comp + r"\b.{0,20}\bdepend\s+on\b", low))):
         return _mk("CODEBASE_GRAPH", {"question": low}, 0.9, matched_by="codebase.graph.guard")
-    # AUTOPILOT_DEBUG — a pasted traceback / pytest failure, or an explicit "debug/diagnose
-    # this error" request. Passes the RAW text (case-preserved) so file paths in the
-    # traceback parse correctly. A bare Python traceback signature is enough on its own.
-    # The plan is drawn from ELI's own git history, so the failure has to be one in code: a traceback,
-    # a pytest line, an exception class, a source file, or ELI named. "why did the plane crash?" was
-    # given a debugging plan for ELI's own code.
     if ("traceback (most recent call last)" in low
             or re.search(r"^failed\s+\S+\.py|^\s*failed\s+tests?/", low, re.M)
             or (re.search(r"\b(debug|diagnose|root[\s-]?cause|troubleshoot|"
@@ -4333,12 +3679,9 @@ def _eli_self_improvement_phrase_guard(text):
                               r"stack\s*trace|pytest|assert(ion)?|bug)\b", low)
                 and (_names_eli(raw) or _CODE_FAILURE_EVIDENCE.search(raw)))):
         _dbg_args = {"error_text": raw}
-        # "reproduce/verify/confirm this" → run the failing tests (read-only). v2 keeps the
-        # verify half only; the governed apply→fix loop is a v3 frontier feature.
         if re.search(r"\b(reproduce|verify|confirm)\b", low):
             _dbg_args["verify"] = True
         return _mk("AUTOPILOT_DEBUG", _dbg_args, 0.93, matched_by="autopilot.debug.guard")
-    # ELI's own model: "fine-tune the eq on my speakers" and "can you train my dog" are not.
     _own_model = r"(?:yourself|your\s+(?:own\s+)?(?:model|weights|llm|brain|voice|persona)|eli|the\s+(?:model|llm)|a\s+lora|an?\s+adapter)"
     if re.search(r"\blora\s+status\b|\b(lora|training)\s+(status|readiness|ready)\b|"
                  r"\bis\s+lora\s+ready\b|\bcheck\s+(the\s+)?lora\b|"
@@ -4352,12 +3695,6 @@ def _eli_self_improvement_phrase_guard(text):
         return _mk("SELF_ANALYZE", {}, 0.96, matched_by="self.analyze.guard")
     if re.search(r"\bproactive\s+status\b|\bstatus\s+of\s+(the\s+)?proactive\b", low):
         return _mk("PROACTIVE_STATUS", {}, 0.96, matched_by="proactive.status.guard")
-    # ELI's self-generated agenda: "do you have any proposals/suggestions/ideas for me",
-    # "what are you proposing", "what's on your agenda". Surfaces proposal_only goals +
-    # capability proposals (GET_PROPOSALS) — was mis-routing to unrelated status dumps.
-    # The proposals are ELI's own when nothing else is what they are for: "i want to repaint my kitchen,
-    # any suggestions?" and "do you have any ideas for me for dinner" ask for advice, and got ELI's
-    # list of its own goals.
     _ask_proposals = re.search(
         r"\b(?:do you have|have you got|got|any|you have)\b[^?]*\b(?:proposals?|suggestions?|ideas?|"
         r"recommendations?)\b[^?]*\b(?:for me|to make)\b(?P<rest>.*)$", low)
@@ -4401,7 +3738,6 @@ def _eli_self_improvement_phrase_guard(text):
     ):
         return {
             "action": "SELF_IMPROVE",
-            # the executor reads the words for "propose" / "self fix" / "in the foreground"
             "args": {"_raw_user_text": raw},
             "confidence": 0.99,
             "meta": {
@@ -4455,9 +3791,6 @@ def _eli_self_improvement_phrase_guard(text):
             },
         }
 
-    # SELF_UPGRADE must be claimed here, before the portable open-app contract, or "run upgrade"
-    # becomes OPEN_APP for a phantom app. "run bash upgrade.sh" isn't caught: the regex needs
-    # 'upgrade' directly after run/the/a/self, so an interposed binary stays on the shell path.
     if re.search(
         r"\b(?:run|start|perform|execute|do|go)\s+(?:an?\s+|the\s+)?(?:self[- ]?)?upgrade\b"
         r"|\bself[- ]?upgrade\b"
@@ -4477,10 +3810,6 @@ def _eli_self_improvement_phrase_guard(text):
             },
         }
 
-    # A request to see the findings from the last code audit again ("pull up each of those 59
-    # findings once more") replays the stored audit, not chat, where the model invented a fake file
-    # tree of files that do not exist. Only fires when a stored audit actually exists, so an unrelated
-    # "pull those up" cannot route here.
     try:
         from eli.runtime import code_examiner as _ce_recall
         if _ce_recall.is_recall_request(raw) and _ce_recall.get_last_audit():
@@ -4498,14 +3827,10 @@ def _eli_self_improvement_phrase_guard(text):
     except Exception:
         pass
 
-    # EXAMINE_CODE: "examine/review/scan <file|module|codebase> for errors". Needs a code word, .py
-    # path or eli.* module so "examine this image" doesn't match. GUI/runtime audits with proof go to
-    # the core router's gui_audit_proof contract instead.
     _runtime_audit_proof = bool(
         re.search(r"\b(prove|proof|evidence|timestamps?|wiring|hooks?)\b", low)
         and re.search(r"\b(gui|runtime|wiring|pipeline|hooks?)\b", low)
     )
-    # a diff of files is SHOW_DIFF's (core router), not an examination of them
     _asks_a_diff = bool(re.search(r"\b(?:diff|differences?\s+between|changes\s+between|compare)\b", low))
     if (
         not _runtime_audit_proof
@@ -4520,24 +3845,13 @@ def _eli_self_improvement_phrase_guard(text):
         )
         or re.search(r"\b(examine|review|inspect|scan|audit|check)\b[^.?!]*\.py\b", low)
         or re.search(r"\b(examine|review|inspect|scan|audit|check)\b[^.?!]*\beli(?:\.\w+)+\b", low)
-        # "check/look at <files|the code> for errors/issues" and the bare "is there any issues with the
-        # files/code?" must run the real examiner, not FILE_AUDIT (a directory counter whose output got
-        # confabulated into invented buggy files). Needs an error word and a code/file word, so casual
-        # "issues" don't match.
         or (
-            # NOT a fix request — "fix the bugs in foo.py" is FIX_FILE's job; this is the
-            # diagnose-only "is there any issues with the files?" form.
             not re.search(r"\b(fix|repair|correct|patch|solve|resolve|debug|rewrite)\b", low)
-            # The issue word and the code word must be about each other, not just co-occur ("i do not
-            # mean close files (the app's name)... that is the problem" went to a code examination at
-            # 0.96). Requiring them within a few words keeps "any issues with the files?" and "the code has
-            # bugs" and drops incidental co-occurrence.
             and re.search(
                 r"\b(issues?|errors?|bugs?|problems?|mistakes?|faults?)\b\s+"
                 r"(?:\w+\s+){0,3}?(?:with|in|inside|across|throughout|within)\s+"
                 r"(?:the\s+|my\s+|your\s+|our\s+|any\s+|these\s+|those\s+|that\s+|this\s+)?"
                 r"(?:file|files|code|codebase|module|modules|script|scripts|"
-                # "code of conduct" is a document in this very repo, not code.
                 r"function|functions|class|classes)\b(?!\s+of\s+conduct)"
                 r"|\b(?:file|files|code|codebase|module|modules|script|scripts|"
                 r"function|functions|class|classes)\b\s+"
@@ -4565,15 +3879,10 @@ def _eli_self_improvement_phrase_guard(text):
 
     return None
 
-# --- end ELI high-priority self-improvement route guard ---
 
-
-# --- ELI runtime/cognition/failure high-priority route guard ---
 def _eli_runtime_cognition_failure_guard(text):
     raw = str(text or "")
     low = raw.lower().strip()
-    # Questions about the GPU, the runtime's settings and ELI's speed are read by the parser
-    # (command_parser.route_runtime_question, the "runtime_question" stage); what is left here is commands.
     if re.search(r"\b(full\s+)?runtime\s+audit\b", low) or re.search(r"\bwhat'?s?\s+actually\s+(broken|missing)\b", low):
         return {
             "action": "RUNTIME_AUDIT",
@@ -4600,9 +3909,6 @@ def _eli_runtime_cognition_failure_guard(text):
             },
         }
 
-    # SELF_ANALYZE inspects ELI's OWN failure log — so require a self-reference
-    # ("your/you/eli"), not a bare "recent failures" / "root cause" which over-matched
-    # questions about the user's own code/project.
     if (re.search(r"\b(your|you'?ve had|eli'?s)\s+(?:recent\s+)?failures?\b", low)
             or re.search(r"\bactual root cause of (?:your|eli'?s|the last)\b", low)
             or re.search(r"\banalyse?\s+(?:your|eli'?s)\s+(?:own\s+)?(?:recent\s+)?failures?\b", low)):
@@ -4620,33 +3926,10 @@ def _eli_runtime_cognition_failure_guard(text):
 
     return None
 
-# --- end ELI runtime/cognition/failure high-priority route guard ---
 
-
-# =============================================================================
-
-# Identity / name-source route fix: a single closure-safe install.
-
-# Final runtime status route contract: runtime identity/status questions route to grounded runtime
-# evidence. Quick mode may show compact output downstream; non-quick modes synthesise.
-
-# Final memory question route contract: separates "what do you know about me" from "explain memory
-# internals".
-
-# PERSONAL_MEMORY_SUMMARY compatibility: it is now a first-class evidence action. Keep this wrapper
-# only to preserve the final route binding and metadata hygiene; don't collapse summary requests
-# back into the old deep-response override.
-
-# Identity scope contract: USER_IDENTITY_SUMMARY must carry the original question and not be treated
-# as a generic "what do you know about me" memory/profile dump.
 def _eli_identity_scope_for_text(text):
     from eli.execution.route_contracts import identity_scope
     return identity_scope(text)
-# =============================================================================
-
-# Profile memory scope contract. Separates identity-only questions, memory-presence questions,
-# generic profile inventory, explicit preference detail requests, and full profile dumps. No user
-# names hardcoded.
 
 def _eli_profile_scope_low(text):
     import re as _re
@@ -4706,10 +3989,6 @@ def _eli_is_full_profile_dump(low):
     ):
         return True
     return False
-# =============================================================================
-
-# Memory count grounded synthesis contract: count questions are evidence-backed. Quick mode may
-# direct-return; non-quick modes synthesise from compact evidence and validate the answer.
 
 def _eli_is_memory_count_question(text):
     """A count of ELI's own memories: its store's words ("memory rows", "stored memories"), or
@@ -4723,8 +4002,6 @@ def _eli_is_memory_count_question(text):
         or re.fullmatch(r"(memory count|count memories|count memory|memories count|memory rows)", low)
     )
 
-# Recent memory processing route: "what memories have you been processing lately?" is not CHAT. It
-# needs grounded memory/runtime evidence or the model invents fake memory activity.
 import re as _eli_recent_mem_re
 
 
@@ -4733,29 +4010,19 @@ log = get_logger(__name__)
 
 def _eli_recent_memory_processing_question(text: object) -> bool:
     from eli.runtime.command_splitter import without_statements
-    # what the message asks: "your memories were a mess last spring" says something of them and asks for no report
     low = without_statements(str(text or "").strip()).lower()
     if not low:
         return False
 
-    # Preserve existing count-only route.
     if _eli_recent_mem_re.search(r"\b(how many|count|number of)\b.{0,40}\b(memories|memory rows|memory entries)\b", low):
         return False
 
-    # Looking something up in memory, or asking about the user's own life, is recall, not the memory
-    # store's activity: "look in your memories for the latest series i have been watching" got
-    # a count of memory rows.
     if (_eli_recent_mem_re.search(r"\b(?:check|search|look|dig|go|scan)\b.{0,24}\b(?:memor(?:y|ies)|records|logs|history|notes)\b"
                                   r".{0,16}\b(?:for|and|to|about|what|when|which|if)\b", low)
             or _eli_recent_mem_re.search(r"\bi(?:'ve|'m|\s+have|\s+am|\s+was|\s+had)?(?:\s+been)?\s+"
                                          r"(?:watch|said|told|mention|ask|play|read|listen|work)\w*", low)):
         return False
 
-    # "processed"/"processing" are deliberately not memory terms. They're also in recent_terms
-    # below, so counting them here collapsed the two-signal AND at the end into a bare "processing"
-    # + "you" test and routed complaints ("you're not processing my questions properly, are you
-    # okay?") to a SQLite memory inventory. Explicit patterns below still catch "what memories have
-    # you been processing".
     memory_terms = _eli_recent_mem_re.search(
         r"\b(memories|memory|remembered|remembering|learning|stored|recalled|recall)\b",
         low,
@@ -4782,14 +4049,7 @@ def _eli_recent_memory_processing_question(text: object) -> bool:
 
     return bool(memory_terms and recent_terms and "you" in low)
 
-# Self-report recent updates route: questions about what updates/checks happened must not fall into
-# generic CHAT, or GGUF invents plausible maintenance activity.
 
-
-# "What have you been doing?" is two questions. After "what updates have you made to the code"
-# it's the maintenance question this contract is for; mid-chat about Oblivion it's small talk and
-# a git/runtime dump is worse than the invented activity it prevents. Bare activity phrasings
-# need a development subject somewhere in the question; ones that name it themselves don't.
 from eli.execution.routing.memory_runtime import (
     _BARE_ACTIVITY_PHRASES,
     _asks_for_remembered_content,
@@ -4818,9 +4078,6 @@ def _eli_self_report_recent_updates_question(text):
         "checks have been",
         "checks were",
         "performed as of late",
-        # NOTE: bare "as of late" removed — it fires on casual idioms like
-        # "are you saying i'm obsessive these days as of late".
-        # "performed as of late" above is specific enough.
         "recent checks",
         "routine updates",
         "recent updates",
@@ -4831,9 +4088,6 @@ def _eli_self_report_recent_updates_question(text):
 
     return bool(update_ref and (self_ref or " you " in f" {low} " or " your " in f" {low} "))
 
-
-# GUI audit actual-scan proof route: catches direct "did you actually scan/read the file in full"
-# probes.
 
 def _eli_gui_audit_actual_scan_v2(text):
     q = " ".join(str(text or "").lower().split())
@@ -4864,11 +4118,6 @@ def _eli_gui_audit_actual_scan_v2(text):
     return bool(file_hit and scan_hit)
 
 
-# Memory-runtime route lock (ELI_MEMORY_RUNTIME_ROUTE_LOCK_V1): architecture/control questions
-# about memory are grounded telemetry and must not be stolen by generic CHAT, OPEN_APP or
-# personal-memory routing. It only guarantees the right evidence action, it doesn't answer.
-
-
 def _eli_memory_runtime_route_lock_result(raw):
     return {
         "action": "EXPLAIN_MEMORY_RUNTIME",
@@ -4882,17 +4131,8 @@ def _eli_memory_runtime_route_lock_result(raw):
             "response_contract": "canonical_grounded_memory_runtime_no_raw_gguf",
         },
     }
-# =============================================================================
 
 
-# Final route wrapper (ELI_PATCH_FINAL_PERSONAL_MEMORY_ROUTE_PRECEDENCE_AFTER_ROUTE_LOCK_20260511),
-# installed after the late memory-runtime locks. Phrase logic is in eli.execution.route_contracts;
-# this stays at EOF only to keep precedence over legacy route wrappers.
-
-
-# Multi-PDF route contract wrapper. Existing branches call _extract_pdf_path(raw), which
-# returns only the first PDF; _extract_pdf_paths(raw) returns all. Keeps route behaviour and adds
-# paths=[...] to ANALYZE_PDF args. Also a standalone helper for the flattened dispatch.
 def _eli_phase11_enrich_pdf_route(raw, result):
     try:
         if not isinstance(result, dict):
@@ -4939,10 +4179,6 @@ def _eli_phase11_enrich_pdf_route(raw, result):
     except Exception:
         return result
 
-
-# Flattened canonical dispatch (ELI_PHASE38_FLATTENED_CANONICAL_DISPATCH_V1): one explicit
-# pipeline instead of the nested wrapper chain, same semantics and stage order. It shadows the
-# old wrapper blocks rather than deleting them; prune once parity is proven.
 
 try:
     from eli.execution.portable_intent_contract import try_route as _eli_phase38_portable_try_route
@@ -5036,10 +4272,6 @@ def _eli_phase39_identity_audit_contract(raw):
 
 
 def _eli_phase38_runtime_status_or_name_source_contract(raw):
-    # Who ELI is and what it runs on: command_parser.route_runtime_question reads the runtime half.
-    # The user's own name, in words: "where is the file named report.pdf located", "which file has the
-    # username in it" and "how do you know the name of that song" got the audit of where ELI keeps
-    # the user's name (route_contracts.asks_where_the_name_comes_from).
     from eli.execution.route_contracts import asks_where_the_name_comes_from
     if asks_where_the_name_comes_from(raw):
         return {
@@ -5063,8 +4295,6 @@ def _eli_phase38_final_memory_question_contract(raw):
     low = _re.sub(r"\s+", " ", str(raw or "").lower()).strip()
 
     _mem_kw = ("memory" in low or "memori" in low)
-    # Compliments ("how well your memory is working") are casual CHAT — not
-    # requests for the memory-internals audit (which dumps grounded counts).
     _memory_compliment = bool(
         _re.search(
             r"\b(how well|scary how well|pretty well|so well|working well|works well|"
@@ -5074,8 +4304,6 @@ def _eli_phase38_final_memory_question_contract(raw):
         or _re.search(r"\b(good job|well done|impressive|scary)\b.{0,40}\b(memory|remembering)\b", low)
         or _re.search(r"\bhow\s+well\b.{0,40}\b(memory|remembering)\b", low)
     )
-    # This report is about ELI's own memory. "how does memory work in the brain" and "what is a
-    # knowledge graph" are questions about the world and got ELI's table counts.
     _about_eli = bool(_re.search(r"\b(?:you|your|yours|yourself|eli|eli's)\b", low))
     _other_subject = (not _about_eli) and bool(_re.search(
         r"\b(?:in the brain|the brain|brains|human|humans|people|person's|children|elderly|animals?|goldfish|"
@@ -5101,7 +4329,6 @@ def _eli_phase38_final_memory_question_contract(raw):
         or ("which files" in low and ("db tables" in low or "database" in low or "tables" in low))
         or ("which db tables" in low)
         or ("which functions" in low and _mem_kw)
-        # "how/explain/describe/walk me through … your memory … work/store/recall/pipeline …"
         or (
             _mem_kw
             and _re.search(r"\b(how|explain|describe|walk me through|break ?down|outline|detail)\b", low)
@@ -5111,17 +4338,11 @@ def _eli_phase38_final_memory_question_contract(raw):
                 r"recall|retriev|pipeline|architecture|internal|internally|flow|mechanism|"
                 r"start to finish|end to finish|end to end)\b", low)
         )
-        # Mechanism / recall+storage phrasing — common as a follow-up that omits
-        # the word "memory" entirely ("the full info, all paths, databases,
-        # mechanism of recall and storage, everything").
         or _re.search(r"\bmechanism(s)?\s+of\s+(recall|storage|retrieval|memory)", low)
         or _re.search(r"\b(recall and storage|storage and recall|store and recall|recall and store)\b", low)
         or ("all paths" in low and ("database" in low or "db" in low or "sqlite" in low))
         or "all the databases" in low
         or "all databases" in low
-        # Explicit mechanism names → unmistakably about the retrieval/storage stack.
-        # "kg" and bare "rag" were dropped: ELI's own log line "kg sync complete" matched them
-        # and misrouted pasted logs to EXPLAIN_MEMORY_RUNTIME.
         or _re.search(r"\b(faiss|fts5?|knowledge graph|hyde|rag pipeline|"
                       r"vector store|embedder|vector index|dag pipeline)\b", low)
         )
@@ -5136,10 +4357,6 @@ def _eli_phase38_final_memory_question_contract(raw):
         or ("most recent things" in low and "stored" in low and "me" in low)
         or "patterns have you detected" in low
         or "how i interact with you" in low
-        # "what do you know about my interests/habits/personality...", "tell me about my research" are
-        # personal-knowledge questions and go to the clean PERSONAL_MEMORY_SUMMARY (which excludes the
-        # news cache). They fell to MEMORY_RECALL, which surfaced news digests and synthesised a
-        # 39k-char prompt into a lone "-".
         or bool(_re.search(
             r"\b(?:what (?:do|can) you know|what do you (?:remember|recall)|"
             r"do you (?:know|remember) (?:anything|much|something)|"
@@ -5292,11 +4509,6 @@ def _eli_phase38_followup_passthrough_contract(raw):
             allow_chat_without_evidence=False,
         )
 
-    # This is for short nudges ("be more in depth", "go deeper") that continue whatever ELI just
-    # said. A full new sentence that happens to contain "in depth" is a fresh question, not a
-    # continuation — "give me an in depth response about X" was matching here and getting the
-    # quick, evidence-free follow-up treatment instead of a real answer. Gate it on brevity, the
-    # same signal the literal short_contextual set above already relies on.
     from eli.execution.routing.command_parser import is_identity_depth_followup
     if is_identity_depth_followup(low):
         return _mk(
@@ -5315,9 +4527,6 @@ def _eli_phase38_identity_contract(raw):
 
     low = _re.sub(r"\s+", " ", str(raw or "").lower()).strip(" .,!?:;")
 
-    # Symbolic-world / room questions go to CHAT so the persona handoff's live current room and
-    # 9-room topology are used. They fell to the llm_intent fallback, which guessed GAZE_STATUS (no
-    # world context), and the model defaulted to "Core Room".
     if _re.search(
         r"\b(?:what|which)\s+room\s+(?:are\s+you|you'?re|is\s+eli)\b"
         r"|\bwhere\s+are\s+you\s+(?:right\s+now|currently|at|in\s+your\s+world)\b"
@@ -5341,8 +4550,6 @@ def _eli_phase38_identity_contract(raw):
         r"describe yourself)\b",
         low,
     ):
-        # Persona/identity questions answered from ELI's character + memory.
-        # SELF_REPORT (raw spec JSON) is wrong here — that's for runtime/model queries.
         if not _re.search(r"\b(model|running on|provider|context|gpu|llm|specs?|technical|runtime|layers|threads|batch)\b", low):
             return _mk(
                 "CHAT",
@@ -5359,9 +4566,6 @@ def _eli_phase38_identity_contract(raw):
             allow_chat_without_evidence=False,
         )
 
-    # "do you know who I am AND who you are" — a rhetorical/relational identity check that
-    # wants a natural answer covering BOTH (who you are / I'm ELI), not a one-sided
-    # user-identity summary dump.
     if (_re.search(r"\bwho\s+(?:i\s+am|am\s+i)\b", low)
             and _re.search(r"\bwho\s+(?:you\s+are|are\s+you)\b", low)):
         return _mk(
@@ -5369,10 +4573,6 @@ def _eli_phase38_identity_contract(raw):
             matched_by="identity.relational_both", allow_chat_without_evidence=True,
         )
 
-    # Who the user is, their name ("and my name?" too, a bare name question after the topic was
-    # raised: it fell to CHAT, where the critique replaced the stored name), whether ELI knows them,
-    # and the report of what ELI keeps on them: one classifier decides all of it
-    # (route_contracts.identity_question), here and nowhere else in the router.
     from eli.execution.route_contracts import identity_question
     asked = identity_question(raw)
     if asked is not None:
@@ -5416,13 +4616,8 @@ def _eli_phase38_open_typo_or_core_route(raw, *args, **kwargs):
 def _eli_media_contract_post(raw, result):
     """Final media-routing contract for legacy GUI/STT command shapes."""
     try:
-        # A chained utterance was already split into MULTI_COMMAND by the prepass ("play X on
-        # youtube AND close spotify"). Don't collapse it into one PLAY_MEDIA whose query swallows
-        # "and close spotify"; let the executor run each segment in order.
         if isinstance(result, dict) and str(result.get("action") or "").upper() == "MULTI_COMMAND":
             return result
-        # Already resolved to a real task lookup — don't let the "resume X" catch-all below
-        # reinterpret it as media playback.
         if isinstance(result, dict) and str(result.get("action") or "").upper() == "RESUME_TASK":
             return result
         original = str(raw or "")
@@ -5432,8 +4627,6 @@ def _eli_media_contract_post(raw, result):
         text = re.sub(r"^(?:eli|vera|computer|assistant|buddy)\s+", "", low).strip()
 
         def _target(value: str) -> str:
-            # where it plays is what is said after "on", "in" or "at": "pause on netflix" and "pause the video on netflix"
-            # paused a player called "on netflix" and "video on netflix"
             target = re.sub(r"^(?:.*?\s)?(?:on|in|at)\s+(?=\S)", "", str(value or "").strip(" .,!?:;"), count=1, flags=re.I)
             target = re.sub(r"^(?:the|a|an)\s+", "", target)
             target = re.sub(r"(?:\s+com|\.com)\s*$", "", target, flags=re.I).strip()
@@ -5458,7 +4651,6 @@ def _eli_media_contract_post(raw, result):
             ))
 
         def _play(target: str, query: str, matched_by: str):
-            # "play it on youtube": what was last played, or nothing to search for
             from eli.execution.routing.command_parser import what_was_played
             args = {"target": _target(target), "query": what_was_played(query)}
             if _wants_browser_target(target):
@@ -5489,7 +4681,6 @@ def _eli_media_contract_post(raw, result):
                 matched_by="media.incomplete_play_guard",
             )
 
-        # ── "youtube web/website" variants → browser (yt-dlp resolves watch URL) ─
         _ytw = r"youtube\s+web(?:site)?"
         m = re.match(rf"^play\s+(.+?)\s+on\s+({_ytw})\s*$", text)
         if m:
@@ -5555,10 +4746,6 @@ def _eli_media_contract_post(raw, result):
         if m and not re.search(r"\bon\s+(?:youtube|spotify|soundcloud|mpv)\b", text):
             return _play("spotify", m.group(1), "media.play_song_by_artist_contract")
 
-        # A "<title> by <artist>" with no "play" is read by its one test in the portable contract
-        # (implied_song_by_artist), as a stage held to the fit test. Applied here as well, after the
-        # stages, it played "my car was hit by a truck".
-
         m = re.match(r"^(open|launch|start|close|quit|kill|exit)\s+(.+?)$", text)
         if m:
             verb = m.group(1)
@@ -5571,9 +4758,6 @@ def _eli_media_contract_post(raw, result):
                 or name in {"browser", "youtube"}
             )
             if known:
-                # "open browser" listed "browser" as a known app name, so it
-                # tried to launch a program called browser instead of opening
-                # the user's default one.
                 if verb in {"open", "launch", "start"} and name in {
                     "browser", "web browser", "internet browser",
                 }:
@@ -5666,8 +4850,6 @@ def _eli_phase38_media_query_cleaner_post(result):
 def _eli_phase38_tiny_fragment_post(raw, result):
     import re as _re
 
-    # A typed one-word message ("thanks", "cheers", "bye") is what the user meant to send; asking
-    # them to say it again is for speech, where a word can be all that was caught.
     try:
         from eli.kernel.request_context import input_channel_var
         if input_channel_var.get() == "typed":
@@ -5708,8 +4890,6 @@ def _eli_phase38_tiny_fragment_post(raw, result):
                 )
             )
 
-            # One word straight after ELI asked or offered something is the answer ("B", "2",
-            # "tomorrow"), not a fragment to ask again about.
             if looks_fragmentary and not allowed_short:
                 if str((result.get("meta") or {}).get("matched_by") or "").startswith("pending_proposal."):
                     return result
@@ -5758,8 +4938,6 @@ def _eli_phase38_tiny_fragment_post(raw, result):
                 return _mk("TIME", {}, 0.999, matched_by="system.time.fragment")
 
             if looks_fragmentary and not allowed_short:
-                # install/download commands are valid 2-word actions — bypass
-                # the fragment guard and let the remediation handler process them.
                 _idm = _re.match(r"^(install|download|get|setup)\s+(\S+)", low)
                 if _idm:
                     return _mk(
@@ -5769,9 +4947,6 @@ def _eli_phase38_tiny_fragment_post(raw, result):
                         matched_by="remediation.install_download_fragment_bypass",
                     )
 
-                # Pending-repair confirmation bypass — if a repair plan is waiting
-                # and the input contains a clear yes/no word (even with STT noise),
-                # route to remediation instead of dropping as a fragment.
                 try:
                     from eli.runtime import grounded_remediation as _gr_frag
                     if _gr_frag.get_pending():
@@ -5809,10 +4984,6 @@ def _eli_phase38_tiny_fragment_post(raw, result):
                             matched_by="window.grid_followup",
                         )
 
-                # The structured record belongs in the log and meta, not in `response`/`content`, which the
-                # user reads and TTS speaks. A JSON blob there put {"event": "input_fragment_guard", ...} on
-                # screen for a mistyped "ply". diagnostic_patterns.py and memory.py filter that string as a
-                # workaround for a leak that shouldn't happen at source.
                 _heard = str(raw or "").strip()
                 _diag = {
                     "event": "input_fragment_guard",
@@ -5869,12 +5040,6 @@ def _eli_phase38_identity_scope_post(raw, out):
 
 log.debug("[ROUTER] router_enhanced module loaded — canonical dispatch pipeline active")
 
-# =============================================================================
-# End ELI_PHASE38_FLATTENED_CANONICAL_DISPATCH_V1
-# =============================================================================
-
-# Route priority pipeline (ELI_ROUTE_PRIORITY_PIPELINE_V1): an explicit priority pipeline that
-# replaces nested phase-chain dispatch as the exported route surface.
 try:
     if not globals().get("_ELI_ROUTE_PRIORITY_PIPELINE_V1"):
         _ELI_ROUTE_PRIORITY_PIPELINE_V1 = True
@@ -5887,8 +5052,6 @@ try:
                 return _eli_phase38_frontier_status_contract(text)
 
             def _stage_mcp_explicit(text, *_a, **_k):
-                # "run mcp tool X" names the mechanism outright and must outrank the
-                # generic "run <thing>" app-launch route further down.
                 m = re.search(r"\b(?:run|call|use|invoke)\s+(?:the\s+)?mcp\s+tool\s+"
                               r"(?P<t>[\w.\-]+)(?:\s+with\s+(?P<rest>.+))?$",
                               str(text or ""), re.I)
@@ -5907,14 +5070,9 @@ try:
                         "matched_by": "mcp.call_explicit"}
 
             def _stage_parser(text, *_a, **_k):
-                # The command language reads every message before any rule, for what it is sure of: a command
-                # whose object is an atom (an address, a path, a time, a volume). Its verb frames that take any
-                # object (an app, a search, something to play) read after the rules (intents' tail) until the
-                # rules' object readers (media targets, tabs, times to do it at) are the parser's: read first,
-                # they lost what those readers give. A catalogue phrase said whole has the last word (below).
                 from eli.execution.routing.command_parser import asking_the_rules, route_command
                 if asking_the_rules():
-                    return None          # a frame put its command to the rules: they answer it
+                    return None
                 raw, low = _normalize_text(text)
                 return route_command(str(text or ""), raw, low, low, strict=True)
 
@@ -5933,9 +5091,6 @@ try:
                 return route_report_question(str(text or ""), raw, low, low)
 
             def _stage_computer_use_explicit(text, *_a, **_k):
-                # An explicit "computer use: <goal>" prefix is the user stating the
-                # mechanism outright, so it must outrank keyword heuristics further
-                # down (a goal mentioning "search for X" was landing on WEB_SEARCH).
                 m = re.match(r"^\s*computer[\s_-]?use\b[:,]?\s*(.+)$", str(text or ""), re.I)
                 if not m:
                     return None
@@ -6056,7 +5211,6 @@ try:
                 import re as _rgs
                 raw2 = str(text or "").strip()
                 low2 = raw2.lower()
-                # Skip complaint/follow-up phrases — they are not generation requests
                 _complaint_starts = (
                     "you did not", "you didn't", "you just", "that script", "this script",
                     "why did you", "why didn't you", "where is", "where did",
@@ -6067,14 +5221,11 @@ try:
                 )
                 if low2.startswith(_complaint_starts) or any(f in low2 for f in _complaint_frags):
                     return None
-                # Defer test-generation requests to GENERATE_TESTS (self-improvement guard).
                 if _rgs.search(r"\b(generate|write|create)\b", low2) and \
                    _rgs.search(r"\b(behaviou?ral\s+|unit\s+)?tests?\b", low2):
                     return None
-                # Skip questions
                 if raw2.rstrip().endswith("?"):
                     return None
-                # First token must be a creation verb (typo-tolerant whitelist).
                 _CREATION_VERBS = {
                     "write", "writ", "writes", "wrtie", "wright",
                     "create", "creat", "craete", "cretae", "creaet", "crete", "crate",
@@ -6089,12 +5240,10 @@ try:
                 from eli.execution.routing.command_parser import says_a_note
                 if says_a_note(raw2):
                     return None
-                # Reject negated generation: "not generate...", "don't write..."
                 if _rgs.search(
                     r"\b(?:not|don'?t|never|no|stop|without|rather\s+than|instead\s+of)\b\s+\w*\s*"
                     r"(?:generate|write|create|build|make)\b", low2):
                     return None
-                # Non-code creative scripts (film/podcast/etc.) → skip
                 _NON_CODE_SCRIPT2 = _rgs.compile(
                     r"\b(?:for|about|on|regarding)\s+(?:[\w]+\s+)*?"
                     r"(?:presentation|slides?|talk|speech|podcast|film|movie|play|show|actors?|"
@@ -6109,13 +5258,11 @@ try:
                     r"marketing|campaign|youtube))\b", _rgs.I)
                 if _NON_CODE_SCRIPT2.search(raw2) or _CREATIVE_SCRIPT2.search(raw2):
                     return None
-                # Explicit language keywords
                 _LANG_RE = _rgs.compile(
                     r"\b(?:bash|python|shell|sh|javascript|js|typescript|ts|ruby|perl|"
                     r"powershell|zsh|fish|lua|go|golang|rust|c\+\+|cpp|java|"
                     r"script|function|program|module|code)\b", _rgs.I)
                 if _LANG_RE.search(raw2):
-                    # "build me a script at 2am" asks for it then, not now.
                     return _eli_schedule_prepass(raw2) or {
                         "action": "GENERATE_SCRIPT",
                         "args": {"description": raw2, "use_gguf_only": True, "forbid_ollama": True},
@@ -6242,9 +5389,6 @@ try:
                     if not get_pending_habit():
                         return None
                     low = _re.sub(r"\s+", " ", str(text or "").strip().lower()).strip(" .!")
-                    # Only intercept a SHORT, unambiguous reply — never a real
-                    # sentence that merely contains "do it"/"don't" (that is
-                    # normal conversation and must route normally).
                     if len(low.split()) > 6:
                         return None
                     if _gr.NO_RE.match(low) or _re.fullmatch(
@@ -6278,9 +5422,6 @@ try:
                     if not _ce.get_pending_fix():
                         return None
                     low = _re.sub(r"\s+", " ", str(text or "").strip().lower()).strip(" .!")
-                    # Intercept only a short, unambiguous reply. A real sentence that merely
-                    # contains "fix" / "do not" ("you do not know my name?") must route normally;
-                    # the broader search hijacked those for up to 10 minutes.
                     if len(low.split()) > 7:
                         return None
                     if _gr.NO_RE.match(low) or _re.fullmatch(
@@ -6331,8 +5472,6 @@ try:
                             "confidence": 0.99,
                             "meta": {"matched_by": "pending_remediation.no_intercept"},
                         }
-                    # "install X" / "download X" answers the offer only when X is what was
-                    # offered; "get the news at 7am" or "install plugin notes" routes as itself.
                     if _gr.names_the_offer(low):
                         return {
                             "action": "CONFIRM_PENDING_REMEDIATION",
@@ -6372,14 +5511,10 @@ try:
                             is_affirmation, is_negation,
                         )
                     except Exception:
-                        # Lenient local fallback (tolerates "yes please" etc.).
                         _yw = re.compile(r"\b(yes|yeah|yep|sure|ok|okay|go ahead|go for it|do it|please do|proceed)\b", re.I)
                         _nw = re.compile(r"\b(no|nope|nah|cancel|don'?t|never mind|leave it|skip it)\b", re.I)
                         is_affirmation = lambda t: bool(_yw.search(t or ""))
                         is_negation = lambda t: bool(_nw.search(t or ""))
-                    # The answer is the one said first: "yes, not no" agrees, and "no, don't do it"
-                    # declines (it holds "do it", and an affirmation anywhere had won, so the offer
-                    # stayed open for the next turn to agree to).
                     _said = low.split()
 
                     def _first(reader):
@@ -6401,28 +5536,22 @@ try:
                                          written=prop.get("written") or "")
                         cmds = got["commands"]
                         if got["tasks"] or got["explicit"] or got["saves"] or got.get("shell"):
-                            # Some of it ELI does by writing, or may only do on the user's own
-                            # words: the engine carries the whole agreement out (_carry_out_agreed).
                             return _mk("CHAT", {"message": text, "agreed": got}, 0.95,
                                        matched_by="pending_proposal.confirm")
                         if len(cmds) == 1:
-                            routed = route(cmds[0])  # pending already cleared → no recursion
+                            routed = route(cmds[0])
                             if isinstance(routed, dict):
                                 routed.setdefault("meta", {})
                                 routed["meta"]["matched_by"] = "pending_proposal.confirm"
                                 routed["meta"]["rerouted_from_proposal"] = cmds[0]
                                 return routed
                         elif cmds:
-                            # Several steps were offered and agreed to: each runs as its own command.
                             return _mk("MULTI_COMMAND", {"commands": cmds, "raw": " and ".join(cmds),
                                                          "results_only": True}, 0.95,
                                        matched_by="pending_proposal.confirm")
                         return None
                     waiting = prop.get("awaiting") if isinstance(prop.get("awaiting"), dict) else None
                     if waiting and _pp.is_the_detail(text, waiting.get("needs")):
-                        # An action asked for a missing detail ("When is it?") and the reply is
-                        # that detail: the original request is run again with it. One that names the
-                        # argument the answer fills ("arg") is run as it was, with that argument.
                         _pp.clear_pending_proposal()
                         _asked_cmd = str(waiting.get("command") or "")
                         _detail = _pp.detail_of(text, waiting.get("needs"))
@@ -6437,10 +5566,6 @@ try:
                             whole["meta"]["matched_by"] = "pending_proposal.answer"
                             return whole
                         return None
-                    # Going further into something the last result listed ("the second one",
-                    # "tell me more about the tennis story"): the action and arguments the
-                    # listing declared, for the item named. Not a "yes" and not an answer to a
-                    # question, both of which were read above.
                     follow = _pp.follow_up_on(prop, text)
                     if follow:
                         return _mk(follow["action"], follow["args"], 0.9,
@@ -6448,8 +5573,6 @@ try:
                                    meta_extra={"follow_up_of": follow["listed_by"],
                                                "follow_up_item": (follow.get("item") or {}).get("n")})
                     if offered and is_affirmation(low):
-                        # "yes please dig into the timestamps" is a new request, not consent to
-                        # what was offered.
                         _pp.clear_pending_proposal()
                         return None
                 except Exception:
@@ -6465,8 +5588,6 @@ try:
                 ("pending_proposal_confirm", _stage_pending_proposal_confirm),
                 ("read_linked_page", lambda t, *a, **k: _eli_linked_page_prepass(str(t or ""))),
                 ("parser", _stage_parser),
-                # a question about the runtime or ELI's speed, or one that asks for a report by the thing it
-                # names, read by the parser before any rule
                 ("runtime_question", _stage_runtime_question),
                 ("report_question", _stage_report_question),
                 ("mcp_explicit", _stage_mcp_explicit),
@@ -6476,8 +5597,6 @@ try:
                 ("frontier_status", _stage_frontier_status),
                 ("memory_runtime_lock", _stage_memory_runtime_lock),
                 ("gui_actual_scan", _stage_gui_actual_scan),
-                # Before the self-report and schedule stages: "check your calendar for any recent
-                # updates" is a calendar request, and a reminder is not a background work task.
                 ("agenda", lambda t, *a, **k: _eli_agenda_prepass(t)),
                 ("self_report_recent_updates", _stage_self_report_recent_updates),
                 ("recent_memory", _stage_recent_memory),
@@ -6491,13 +5610,7 @@ try:
                 ("personal_memory_pre_route", _stage_personal_memory_pre_route),
                 ("lrf_pre_route", _stage_lrf_pre_route),
                 ("resume_task_pre_route", _stage_resume_task_pre_route),
-                # set_user_name runs before portable_route so "call me Alex" / "my name is X" aren't taken for
-                # media-play requests by portable_intent_contract. multi_command_prepass runs first so a chained
-                # utterance is split and each command routed on its own.
                 ("multi_command_prepass", lambda t, *a, **k: _eli_multi_command_prepass(t)),
-                # schedule_prepass runs BEFORE portable_route so "open spotify at 8pm"
-                # / "close steam in 2 hours" defer to the background workers instead of
-                # being executed now by the app router (no-time commands fall through).
                 ("schedule_prepass", lambda t, *a, **k: _eli_schedule_prepass(t)),
                 ("set_user_name", _stage_set_user_name),
                 ("set_communication_style", _stage_set_communication_style),
@@ -6512,7 +5625,6 @@ try:
             )
 
         _ELI_ROUTE_PRIORITY_STAGES = _eli_route_priority_stages()
-        # The stages that answer what the conversation has open (a confirmation, a follow-up, a linked page).
         _ELI_STATE_STAGES = frozenset(("pending_habit_confirm", "pending_code_fix_confirm", "pending_remediation_confirm",
                                        "timestamp_and_shell_followup", "pending_proposal_confirm", "read_linked_page"))
 
@@ -6552,13 +5664,8 @@ try:
 
             return out
 
-        # The stages whose rules match on words anywhere in the text. What they return is carried
-        # out only when the sentence is telling ELI to do it.
         _ELI_WORD_RULE_STAGES = frozenset((
             "schedule_prepass", "portable_route", "voice_contract", "web_lookup", "core_router"))
-        # The stages that read a reply to something ELI itself left open (a "yes" to its offer, a
-        # pick from its list), an explicit tool prefix, or a chained message whose parts are each
-        # routed, and held to the tests below, on their own. What they return is carried out as is.
         _ELI_REPLY_STAGES = frozenset((
             "pending_habit_confirm", "pending_code_fix_confirm", "pending_remediation_confirm",
             "pending_proposal_confirm", "mcp_explicit", "computer_use_explicit", "multi_command_prepass"))
@@ -6567,7 +5674,6 @@ try:
             try:
                 from eli.execution.route_contracts import fits
                 from eli.runtime.command_splitter import without_correction_lead
-                # "i said play X", "no, i meant open downloads": the instruction is behind the lead
                 return fits(without_correction_lead(text), candidate)
             except Exception:
                 _SWLOG.debug("fits check failed", exc_info=True)
@@ -6589,10 +5695,6 @@ try:
                 if mismatch:
                     _SWLOG.debug("[ROUTER] %s is not for this: %s", action, mismatch)
                     return False
-                # "did you inspect any of those files?" asks what was done, and the record answers it:
-                # it is not a request to do it. A rule matching "inspect ... files" in it started a
-                # lint of ELI's own core nobody asked for. Reading a state ("did you add it to my
-                # calendar?" shows the calendar) still answers it.
                 if (changes_something(action) or does_work(action)) and asks_what_was_done(text):
                     return False
                 if stage_name in _ELI_WORD_RULE_STAGES or changes_something(action):
@@ -6686,16 +5788,12 @@ try:
             try:
                 from eli.execution.route_contracts import goes_by_what_was_found, is_command
                 from eli.runtime.command_splitter import read_message
-                # Commands are read from the person's own words, not from what the message quotes.
                 from eli.cognition.supplied_in_message import supplied_as_data, without_supplied_text
                 if supplied_as_data(text):
                     return None
-                # a saying the catalogue declares, said whole, is one command ("run the tests and tell me what to fix")
                 if ((whole or {}).get("meta") or {}).get("matched_by") == "parser.saying":
                     return None
                 own_words = without_supplied_text(text)
-                # chained instructions are looked for when one command took the message, or a
-                # command rule matched it and was turned down for the other words it holds
                 chained = is_command(whole) or bool(((whole or {}).get("meta") or {}).get("not_told"))
                 parts = read_message(own_words, chains=chained)
                 if not (2 <= len(parts) <= 12):
@@ -6718,11 +5816,6 @@ try:
                 _whole_facets = facets_of(str((whole or {}).get("action") or ""))
                 if (not steps and is_command(whole) and not changes_something(whole.get("action"))
                         and _whole_facets.get("takes") == {} and _whole_facets.get("direct")):
-                    # A question a reading that takes nothing answers, beside talk asked of ELI ("Hey Eli, how are you?
-                    # What day is today?"): its result is the reply as it is, so the reading runs and the talk is
-                    # answered with it in hand. Taken whole, the date was the reply and the greeting went unanswered.
-                    # A remark asks for nothing, and more of the same question ("tell me about yourself") is the talk
-                    # parser's to leave unread: the reading alone answers those.
                     from eli.execution.routing.command_parser import talk as _talk
                     from eli.memory.salience import is_question
                     asked = [p["said"] for p in parts if not p["tells"] and str(
@@ -6737,15 +5830,10 @@ try:
                     return None
                 if (is_command(whole) and not _eli_target_took_the_rest(whole)
                         and all(_eli_carried_by(tells, told, whole, told_parts) for tells, told in told_parts)):
-                    return None                    # one command that carries every instruction in it
+                    return None
                 rest = " ".join(talk).strip()
                 if len(re.findall(r"[A-Za-z0-9']+", _without_courtesy(rest) if rest else "")) < 3:
-                    rest = ""                      # "well done." before a command is not a second subject
-                # One thing to read and something to say about it ("look up ORBIT and tell me what
-                # you can see"): the read, with its own words as its target, answered against the
-                # whole message, as "look up ORBIT" alone is. Shown first as a result and then
-                # replied to, the search was a list of links and the reply saw 600 characters of it.
-                # A read that points back at the rest ("explain whether you recalled this") needs it.
+                    rest = ""
                 if (rest and len(told_parts) == 1 and not changes_something(told_parts[0][1].get("action"))
                         and not re.search(r"\b(?:this|that|these|those|it|them)\b", told_parts[0][0], re.I)):
                     out = dict(told_parts[0][1])
@@ -6767,9 +5855,6 @@ try:
                 return None
 
         def _eli_route_with_courtesy(raw="", *args, **kwargs):
-            # Courtesy after a command ended up in its target: "open spotify please" looked for an
-            # app called "spotify please" and offered to install it. A command is routed without
-            # it; anything that is not a command keeps the user's words as they were.
             text = str(raw or "")
             clean = _without_courtesy(text)
             if clean != text:
@@ -6777,13 +5862,11 @@ try:
                 if isinstance(out, dict) and str(out.get("action") or "").upper() not in ("", "CHAT"):
                     return out
             out = _eli_priority_route_core(text, *args, **kwargs)
-            # "resume, pal", "pause, eli": words set off by a comma after a command of one word are said to ELI. It went
-            # to the model, which asked what to resume. Taken only when the whole is no command and the word alone is one.
             addressed = _ADDRESSED.match(text)
             if addressed and isinstance(out, dict) and str(out.get("action") or "").upper() in ("", "CHAT"):
                 from eli.execution.route_contracts import is_command
                 if len(addressed.group("cmd").split()) > 1:
-                    return out                      # "open firefox, chrome" goes on with a list, not Chrome spoken to
+                    return out
                 alone = _eli_priority_route_core(addressed.group("cmd"), *args, **kwargs)
                 if is_command(alone):
                     return alone
@@ -6804,11 +5887,10 @@ try:
                     given = " ".join(str(v) for k, v in (out.get("args") or {}).items()
                                      if k in TARGET_ARGS + ("text", "message", "content") and isinstance(v, str))
                     target = re.findall(r"[a-z]+", given.lower())
-                    # "clock off" is not "click off": a word that only completes a command is no target
                     if is_command(out) and corrected not in target and not (target and set(target) <= set(COMPLETERS)):
                         found.append((reading, out))
                 if len({str(o.get("action")) for _r, o in found}) != 1:
-                    return None                      # nothing, or two different commands: not a guess to act on
+                    return None
                 reading, out = found[0]
                 out = dict(out)
                 out["meta"] = dict(out.get("meta") or {}, read_as=f"misspelt: {reading}")
@@ -6818,9 +5900,6 @@ try:
                 return None
 
         def _eli_priority_route(raw="", *args, **kwargs):
-            # "i said play X", "no, i meant open downloads": a correction's lead stands in front of the
-            # instruction it repeats, which is routed as said (command_splitter.correction). A reply
-            # to something ELI left open is read whole ("no, do it later" declines).
             try:
                 from eli.runtime.command_splitter import correction, starts_with_command
                 from eli.runtime.pending_proposal import get_follow_up
@@ -6841,10 +5920,6 @@ try:
                     return _mk("EXECUTE_GOAL", {"goal": said}, 0.9, matched_by="message.task")
             except Exception:
                 _SWLOG.debug("task not read", exc_info=True)
-            # Talk is read on what every rule left to the chat fallback (routing/command_parser.read_as_talk):
-            # a greeting, a remark or a complaint goes to chat as talk, not to the resolver to be guessed into
-            # an action. It is read on the words as written, so before the guess that a word was misspelt:
-            # "cheers mate" was muted as "cheers mute".
             try:
                 from eli.execution.routing.command_parser import read_as_talk
                 talked = read_as_talk(said, whole)
@@ -6880,8 +5955,6 @@ try:
                         f"[PIPELINE][ROUTER] stage={stage_name} hit={candidate is not None} dt_ms={_dt:.2f}",
                     )
                 if candidate is not None and not _eli_told(stage_name, text, candidate):
-                    # A rule matched a word in a sentence that is not telling ELI to do that
-                    # (route_contracts.fits). The later stages still get the message.
                     not_told = not_told or {
                         "action": str(candidate.get("action") or ""), "stage": stage_name,
                         "matched_by": str((candidate.get("meta") or {}).get("matched_by") or "")}
@@ -6899,8 +5972,6 @@ try:
                     "meta": {"matched_by": "eli.priority_pipeline.fallback_chat"},
                 }
             if not_told and str(result.get("action") or "").upper() in ("", "CHAT", "NOOP"):
-                # Talk that mentions a command is talk: it goes to chat as it is, and is not
-                # handed to the intent model to be turned into the same command again.
                 result = {
                     "action": "CHAT",
                     "args": {"message": text},
@@ -6910,13 +5981,6 @@ try:
                 }
                 matched_by = "not_an_instruction"
 
-            # The final contracts normalise what was chosen. One that turns the result into another
-            # action is held to the same tests as a stage: "my car was hit by a truck" was made a
-            # song request after the stages had all passed it by.
-            # A catalogue phrase said whole names its own action. Where a rule took the message to another one,
-            # the phrase's action stands ("minimise the window" was MINIMIZE_APP of an app called "the window",
-            # "tell me the time" TIME); where the rule agrees it keeps the arguments it read ("move the mouse
-            # up", "mute"). The stages that answer an open question or a link are left as they are.
             if matched_by not in _ELI_STATE_STAGES and isinstance(result, dict):
                 from eli.execution.routing.command_parser import catalogue_phrase
                 named = catalogue_phrase(text)

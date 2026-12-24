@@ -28,7 +28,6 @@ from eli.execution.app_aliases import APP_ALIASES, normalize_app
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-# ── one table ───────────────────────────────────────────────────────────────
 def test_router_and_executor_share_the_one_table():
     """Identity, not equality — a copy would drift again."""
     from eli.execution.router_enhanced import APP_ALIASES as router_tbl
@@ -54,7 +53,6 @@ def test_no_gnome_executables_hardcoded_in_the_alias_layer():
         assert target not in gnome_only, f"{spoken!r} hardcodes the GNOME name {target!r}"
 
 
-# ── speech-recognition damage still absorbed ────────────────────────────────
 @pytest.mark.parametrize("spoken", [
     "tundra bird", "thunder birds", "tundrabird", "thunderbirds",
 ])
@@ -74,7 +72,6 @@ def test_virtual_studio_code_is_vscode():
         "code", "code-oss", "codium"}
 
 
-# ── correct on every OS, which is the point ─────────────────────────────────
 @pytest.mark.parametrize("spoken,plat,expected", [
     ("files", "macos", "Finder"),
     ("files", "windows", "explorer.exe"),
@@ -104,7 +101,6 @@ def test_roles_added_for_the_gnome_only_entries(spoken, plat):
     assert got and got != spoken, f"{spoken!r} unresolved on {plat}"
 
 
-# ── chrome/chromium, the outright disagreement ──────────────────────────────
 def test_chrome_is_not_chromium_on_macos_or_windows():
     assert normalize_app("chrome", platform_name="macos") == "Google Chrome"
     assert normalize_app("chrome", platform_name="windows") == "chrome.exe"
@@ -121,7 +117,6 @@ def test_chrome_resolves_against_what_is_installed_on_the_host():
         assert resolved
 
 
-# ── general contract ────────────────────────────────────────────────────────
 def test_unknown_names_pass_through():
     assert normalize_app("some-private-tool", platform_name="linux") == "some-private-tool"
 

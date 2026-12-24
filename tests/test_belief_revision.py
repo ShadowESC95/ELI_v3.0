@@ -42,8 +42,6 @@ def _claim(**kw):
     return Belief(**d)
 
 
-# ── standing its ground ──────────────────────────────────────────────────────
-
 def test_a_passing_mention_does_not_overturn_a_corroborated_belief():
     v = assess_claim(_held(), _claim(provenance="user_passing"), NOW)
     assert v.action == HOLD
@@ -62,8 +60,6 @@ def test_holding_explains_what_it_is_standing_on():
     assert v.reasons
     assert any("held" in r.lower() or "supported" in r.lower() for r in v.reasons)
 
-
-# ── being movable ────────────────────────────────────────────────────────────
 
 def test_a_direct_correction_at_least_opens_the_question():
     """The user is authoritative about themselves. Scoring this HOLD is not a
@@ -91,8 +87,6 @@ def test_conceding_is_reachable_at_all():
     worst = _held(corroboration=1, provenance="inferred", last_seen=NOW - 500 * 86400)
     assert assess_claim(worst, best, NOW).action == CONCEDE
 
-
-# ── the weights themselves ───────────────────────────────────────────────────
 
 def test_corroboration_never_fully_saturates():
     """It must keep ordering all the way up, or sustained correction is
@@ -122,8 +116,6 @@ def test_evidence_ages_but_does_not_expire():
     assert old < new
     assert old > new * 0.45, "an old fact must not decay to nothing"
 
-
-# ── updating ─────────────────────────────────────────────────────────────────
 
 def test_corroboration_strengthens_and_refreshes():
     b = _claim(corroboration=2, last_seen=NOW - 10 * 86400, confidence=0.8)

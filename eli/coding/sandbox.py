@@ -38,7 +38,6 @@ log = get_logger(__name__)
 
 _TRACEBACK_MARKER = "Traceback (most recent call last)"
 
-# A frozen ELI runs a python command line it is handed as python (eli_entry.py); -c runs the script as __main__.
 _FROZEN_RUNNER = ("import os, runpy, sys\n"
                   "p = sys.argv[1]\n"
                   "sys.argv = sys.argv[1:]\n"
@@ -52,7 +51,6 @@ def _python_argv(path: str) -> List[str]:
     return [sys.executable, path]
 
 
-# language -> (file extension, argv builder given the script path)
 _RUNNERS: Dict[str, tuple] = {
     "python": (".py", _python_argv),
     "bash": (".sh", lambda p: ["bash", p]),
@@ -75,14 +73,11 @@ def runner_for(path: str) -> tuple:
     return "", []
 
 
-# Budget stops, not crashes: the CPU rlimit (SIGXCPU) and the OOM / hard-limit kill (SIGKILL).
 _BUDGET_SIGNALS = frozenset(int(getattr(signal, n)) for n in ("SIGXCPU", "SIGKILL") if hasattr(signal, n))
 
-# Only enough environment to start an interpreter and read locale text; nothing that reaches a session or credential.
 _ENV_KEEP = ("PATH", "LANG", "LANGUAGE", "TZ", "TERM", "PYTHONPATH",
-             "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT")     # Windows cannot start Python without these
+             "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT")
 _ENV_KEEP_PREFIX = ("LC_",)
-# A frozen interpreter loads its own libraries through these.
 _FROZEN_ENV_KEEP = ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH")
 
 _MISSING_MODULE_RE = re.compile(r"ModuleNotFoundError: No module named '([^']+)'")
@@ -92,16 +87,16 @@ _IMPORT_NAME_RE = re.compile(r"ImportError: cannot import name '[^']+' from '([^
 @dataclass
 class RunResult:
     """Outcome of one sandboxed execution."""
-    ran: bool                      # did we manage to launch + observe it at all
-    crashed: bool                  # genuine failure of the code (verdict "failed")
+    ran: bool
+    crashed: bool
     returncode: Optional[int]
     timed_out: bool
     stdout: str
     stderr: str
-    traceback_tail: str = ""       # last lines of a real traceback, for repair feedback
-    note: str = ""                 # human-readable explanation of the verdict
-    inconclusive: bool = False     # ran (or tried to) but showed nothing about the code
-    contained: bool = False        # an OS sandbox was applied to the run
+    traceback_tail: str = ""
+    note: str = ""
+    inconclusive: bool = False
+    contained: bool = False
     containment: List[str] = field(default_factory=list)
 
     @property
@@ -169,7 +164,7 @@ def _run_env(workdir: str) -> Dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith(_ENV_KEEP_PREFIX)}
     env.update({
         "HOME": workdir, "USERPROFILE": workdir, "TMPDIR": workdir, "TEMP": workdir, "TMP": workdir,
-        "MPLBACKEND": "Agg",       # never open / block on a GUI window (plt.show())
+        "MPLBACKEND": "Agg",
         "ELI_SANDBOX": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
     })
@@ -275,11 +270,9 @@ def run_code(
         return RunResult(True, False, 0, False, out, err, note="exited cleanly" + uncontained, **base)
 
     tail = "\n".join(err.strip().splitlines()[-8:])
-    # The sandbox itself could not start the program: nothing is known about the code.
     if contained and err.lstrip().startswith(("bwrap:", "unshare:")) and _TRACEBACK_MARKER not in err:
         return RunResult(False, False, proc.returncode, False, out, err, inconclusive=True,
                          note=f"not run: the sandbox could not start it ({tail[:200]})", **base)
-    # Signal death: a negative status, or 128+signal, which is how bubblewrap reports its child's death.
     sig = -proc.returncode if proc.returncode < 0 else None
     if (sig is None and contained and os.path.basename(str(plan["argv"][0])) == "bwrap"
             and proc.returncode > 128 and _TRACEBACK_MARKER not in err):

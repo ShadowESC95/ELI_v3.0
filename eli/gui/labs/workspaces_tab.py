@@ -158,7 +158,6 @@ class _WorkspacesTab(QWidget):
         self._ws_tasks_label.setText(
             f"Background tasks: {len(owned)}" + (
                 "  (" + ", ".join(f"#{t['id']}:{t['status']}" for t in owned[:5]) + ")" if owned else " (none)"))
-        # project memories (by tag) + active state
         tag = self._ws_memtag.text().strip() or f"project.{name.lower().replace(' ', '_')}"
         self._ws_mem_label.setText(f"Project memories: {len(self._project_memories(tag))}")
         self._refresh_active_label(name)
@@ -206,7 +205,6 @@ class _WorkspacesTab(QWidget):
         item = self._ws_list.currentItem()
         self._refresh_active_label(item.text() if item else "")
 
-    # ── last-state save / resume ──
     def _main_tabs(self):
         """The main window's QTabWidget (for capturing/restoring the active tab)."""
         try:
@@ -256,11 +254,8 @@ class _WorkspacesTab(QWidget):
         name = item.text()
         self._activate_log.clear()
         self._activate_log.append(f"Resuming project '{name}'…\n")
-        # 1) re-open files/folders
         self._open_project()
-        # 2) make it the active project (resuming = working in it)
         self._set_active()
-        # 3) restore the saved GUI tab
         rec = self._workspaces.get(name, {})
         ls = rec.get("last_state") or {}
         tabname = (ls.get("active_tab") or "").strip()
@@ -274,7 +269,6 @@ class _WorkspacesTab(QWidget):
                         break
                 except Exception:
                     pass
-        # 4) restore component state (Sim-IDE code buffer, etc.)
         try:
             from eli.runtime.state_providers import restore_all
             n = restore_all(ls.get("providers") or {})
@@ -282,7 +276,6 @@ class _WorkspacesTab(QWidget):
                 self._activate_log.append(f"  ✓ restored {n} component state(s)")
         except Exception:
             pass
-        # 5) relaunch its apps (commands) — _activate has its own confirm gate
         self._activate()
 
     def _owned_tasks(self, name: str):
@@ -365,7 +358,7 @@ class _WorkspacesTab(QWidget):
             "notes": self._ws_notes.toPlainText(),
             "last_saved": datetime.now().isoformat(),
         }
-        if prev.get("last_state"):  # a saved resume-state is kept through an edit
+        if prev.get("last_state"):
             self._workspaces[name]["last_state"] = prev["last_state"]
         self._save()
 
@@ -383,7 +376,6 @@ class _WorkspacesTab(QWidget):
             self._activate_log.append("(no commands configured)")
             return
 
-        # Explicit user gate. Workspace commands are local process launches.
         buttons = getattr(QMessageBox, "StandardButton", QMessageBox)
         preview = "\n".join(f"• {c}" for c in cmds[:12])
         if len(cmds) > 12:
@@ -430,5 +422,3 @@ class _WorkspacesTab(QWidget):
         from eli.utils.jsonio import read_json_dict
         self._workspaces = read_json_dict(self._DATA_FILE)
 
-
-# ── Sim / IDE sub-tab (enhanced IDE with matplotlib output) ──

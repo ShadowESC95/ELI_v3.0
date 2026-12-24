@@ -15,7 +15,7 @@ class _BgWorker(QThread):
     def run(self):
         try:
             self.done.emit(self._fn())
-        except Exception as e:  # surfaced to the slot
+        except Exception as e:
             self.done.emit({"__error__": str(e)})
 
 

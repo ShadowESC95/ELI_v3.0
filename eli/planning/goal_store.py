@@ -16,7 +16,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# One read-modify-write of goals.json at a time in this process; several parts of ELI write it.
 _STORE_LOCK = threading.RLock()
 
 

@@ -33,8 +33,6 @@ def test_gate_is_re_read_at_every_guard(monkeypatch):
     assert calls["n"] == 3, "the gate memoised instead of re-reading"
 
 
-# ── how long chores wait comes from the owner's own pauses ──────────────────
-
 def _broker(monkeypatch, state):
     import eli.cognition.inference_broker as br
     monkeypatch.setattr(br, "foreground_in_progress", lambda: state["busy"])
@@ -101,7 +99,7 @@ def test_the_pace_is_the_brokers_and_every_background_wait_reads_it(monkeypatch)
     monkeypatch.setattr(ib, "_fg_inflight", 0)
     monkeypatch.setattr(ib, "_last_foreground_duration", 0.0)
     import time
-    monkeypatch.setattr(ib, "_last_foreground_ts", time.monotonic() - 60.0)       # a minute since the last turn
+    monkeypatch.setattr(ib, "_last_foreground_ts", time.monotonic() - 60.0)
     assert ib.foreground_recently_active() is True, "inside the owner's usual pause"
     monkeypatch.setattr(ib, "_last_foreground_ts", time.monotonic() - 120.0)
     assert ib.foreground_recently_active() is False
@@ -120,7 +118,7 @@ def test_the_daemons_tick_never_starts_the_coding_agent(monkeypatch, tmp_path):
     monkeypatch.setattr(gi, "is_loaded", lambda: True, raising=False)
     monkeypatch.setattr(pd, "_owner_away", lambda: True)
     daemon = pd.ProactiveDaemon.__new__(pd.ProactiveDaemon)
-    daemon.package_root = tmp_path                      # no source files to lint here
+    daemon.package_root = tmp_path
     daemon.agent_mem = type("M", (), {"log_improvement": lambda self, *a, **k: None})()
     daemon.analyze_code_quality()
     assert asked == [False]

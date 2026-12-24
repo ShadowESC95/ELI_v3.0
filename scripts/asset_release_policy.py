@@ -8,8 +8,6 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-# Run as `python3 scripts/<script>.py` only scripts/ is on the path; the checkout's own eli package
-# holds the voice list and the model catalog this policy reads.
 _ROOT = Path(__file__).resolve().parents[1]
 if (_ROOT / "eli").is_dir() and str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -17,12 +15,6 @@ if (_ROOT / "eli").is_dir() and str(_ROOT) not in sys.path:
 DEFAULT_ASSET_REPO = "ShadowESC95/ELI_v3.0"
 DEFAULT_ASSET_TAG = "local-assets-v3.0"
 
-# ── what may be published from models/ ──────────────────────────────────────────
-# ELI keeps beside the models what it made from the person's own voice and conversations: a cloned
-# voice's reference recordings (voice_profiles), their speaker profile (voice_profile), wake-word
-# models trained on their voice (wakeword), adapters, merges and data fine-tuned on their
-# conversations (lora*, eli-*, training_data) and the cache that training leaves. Those, and any
-# recording, log or partial download under models/, are never published: no option uploads them.
 _PRIVATE_MODEL_DIRS = frozenset({"voice_profiles", "voice_profile", "wakeword", "training_data",
                                  "unsloth_compiled_cache"})
 _PRIVATE_MODEL_DIR_PREFIXES = ("lora", "eli-")
@@ -40,9 +32,7 @@ def is_private_user_asset(rel: str) -> bool:
     return top in _PRIVATE_MODEL_DIRS or top.startswith(_PRIVATE_MODEL_DIR_PREFIXES)
 
 
-# ── which catalog models a closed, paid product may pass on ─────────────────────
 # A catalog entry's licence, as eli/core/model_download.py keeps it from the upstream model card (the
-# model installer's field). An entry without one counts as unknown, and is never published or bundled.
 CATALOG_LICENCE_FIELD = "licence"
 
 

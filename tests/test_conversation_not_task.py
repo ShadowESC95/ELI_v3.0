@@ -38,7 +38,6 @@ def test_real_code_questions_still_extract_terms():
 
 
 def test_capitalised_english_is_not_an_identifier():
-    # the exact regression: sentence-initial / proper nouns are not code symbols
     for word in ("Sound", "Thanks", "Morty", "Nice", "Good"):
         assert _filecode_extract_terms(f"{word} is a word.") == set()
 
@@ -48,7 +47,6 @@ def test_genuine_camelcase_still_matches():
         assert _filecode_extract_terms(f"look at {ident} please")
 
 
-# ── follow-up-about-ELI's-own-reply must stay conversational ──
 _EXPLICIT = (r"\b(analy[sz]e|diagnos|report|audit|log[s]?|status|metrics|"
              r"failures?|errors?|statistics|health\s*check)\b")
 _LAST = "Sahns. Still glitchy, still running on the same old code. How's it going?"

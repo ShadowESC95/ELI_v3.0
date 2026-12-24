@@ -77,7 +77,6 @@ class LocalModelManager:
                 try_activate_gpu_pack(verify=True)
             except Exception:
                 log.debug("GPU pack activation before model load skipped", exc_info=True)
-            # The memory embedder loads first: the plan then sees the memory it takes.
             try:
                 from eli.memory.vector_store import get_vector_store as _pre_vs
                 _pre_vs()
@@ -108,7 +107,7 @@ class LocalModelManager:
                 path_obj,
                 n_ctx=max(0, int(n_ctx or 0)),
                 n_gpu_layers=None if n_gpu_layers is None else max(0, int(n_gpu_layers)),
-                n_batch=max(1, int(n_batch or _setting_defaults["batch_size"])),   # none named: the setting's own default
+                n_batch=max(1, int(n_batch or _setting_defaults["batch_size"])),
                 n_threads=max(0, int(n_threads or 0)),
                 cache_type_k=str(cache_type_k or ""),
                 cache_type_v=str(cache_type_v or ""),
@@ -119,7 +118,6 @@ class LocalModelManager:
             gc.collect()
             llm = _gg.load_model(force_reload=True, request=request)
             self.adopt(llm)
-            # Size the reasoning-mode budgets for the window the model can use: what loaded, up to what it was trained on.
             _usable = int(_gg.current_context_limit() or 0) or int(self.n_ctx)
             if _train and int(self.n_ctx) > _train:
                 log.warning(f"[LOAD_PLAN] {path_obj.name} loaded at ctx={self.n_ctx}, but it was trained "
@@ -144,7 +142,6 @@ class LocalModelManager:
             gc.collect()
             return False
 
-    # The window's own generations go through gguf_inference, so llama.cpp's one lock (eli/runtime/native_locks.py), Stop and the user's priority hold for them too.
     @staticmethod
     def _call_args(messages) -> Dict[str, Any]:
         return {"prompt": messages} if isinstance(messages, str) else {"messages": list(messages or [])}
@@ -215,7 +212,6 @@ class OllamaModelManager:
         """The models an Ollama server holds, in the server's order; raises when no address
         answers. The one /api/tags reader of the window, the start-up window and the wizard."""
         last = None
-        # Listing never starts Ollama; the client starts it when a reply is asked of an Ollama model.
         for base in self._candidates(host):
             try:
                 from eli.integrations.ollama.client import _allow_via_netguard

@@ -39,7 +39,6 @@ def load_activation_state(product: str = PLATFORM) -> ActivationState | None:
         if not isinstance(raw, dict):
             return None
         state = ActivationState.from_dict(raw)
-        # A file that names another product is not this product's activation.
         return state if state.product == product else None
     except Exception:
         return None
@@ -72,8 +71,6 @@ def clear_activation_state(product: str = PLATFORM) -> bool:
         return True
     return False
 
-
-# ── The keys every ELI product shares: one file per product ("eli.key", "vr.key", ...) in one folder they all read ──
 
 def shared_keys_dir() -> Path:
     named = os.environ.get("ELI_KEYS_DIR", "").strip()

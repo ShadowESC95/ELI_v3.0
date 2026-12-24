@@ -171,15 +171,12 @@ def test_the_answer_lists_every_message_by_day_and_follows_up_on_the_last_topic(
     c.commit()
     c.close()
     from eli.execution.executor_enhanced import execute
-    # every word must appear: "driving to the shop" is not about the trip
     assert "can't find" in execute("MESSAGE_TIME_QUERY", {"topic": "drive to the coast"})["content"]
-    for topic in ("the coast", ""):         # "" is "give me the timestamp then": the last topic asked about
+    for topic in ("the coast", ""):
         out = execute("MESSAGE_TIME_QUERY", {"topic": topic})["content"]
         assert "coast” in 2 messages" in out and "Thu 10 Sep 2026 at 10:05" in out and "10:05, 23:05" in out, out
         assert "shop" not in out and "When did" not in out
 
-
-# ── ELI VR in the period's record ────────────────────────────────────────────────────────────────
 
 def test_the_period_log_holds_who_came_into_elis_world_and_what_was_said_there(monkeypatch):
     """Asked "were we in VR yesterday?", the log held only what was typed and run."""
@@ -260,7 +257,7 @@ def test_a_period_says_where_each_turn_was_said_and_who_came_into_the_rooms(engi
               (arrived + 60, arrived + 60))
     c.commit()
     c.close()
-    for i in range(40):                      # a busy day of stronger memories
+    for i in range(40):
         mem.store_memory(f"the greenhouse tomato row number {i} was watered", importance=0.95,
                          metadata={"event_ts": arrived + i})
     mem.store_memory("A body arrived: ELI VR (headset) joined ELI in the Reading Room.", tags=["embodiment", "body", "vr"],

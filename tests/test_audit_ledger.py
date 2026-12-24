@@ -75,8 +75,7 @@ def test_different_users_same_action_recorded_separately(ledger_db):
     must each be recorded — user_id is part of the dedup signature."""
     a = L.record_event("e", source="api", action="EXECUTE", user_id="alice", db_path=ledger_db)
     b = L.record_event("e", source="api", action="EXECUTE", user_id="bob", db_path=ledger_db)
-    assert a != b  # not collapsed into one row
-    # but the SAME user's duplicate (racing threads, same turn) still collapses
+    assert a != b
     a2 = L.record_event("e", source="api", action="EXECUTE", user_id="alice", db_path=ledger_db)
     assert a2 == a
 
@@ -117,7 +116,7 @@ def test_hmac_defeats_knowledgeable_forger(ledger_db, monkeypatch):
     conn.commit()
     conn.close()
     v2 = L.verify_chain(db_path=ledger_db)
-    assert v2["ok"] is False  # the plain-SHA-256 forgery doesn't match the HMAC
+    assert v2["ok"] is False
 
 
 def test_chain_links_each_row_to_previous(ledger_db):
@@ -130,7 +129,7 @@ def test_chain_links_each_row_to_previous(ledger_db):
     conn.close()
     assert rows[0][0] == L._GENESIS
     for i in range(1, len(rows)):
-        assert rows[i][0] == rows[i - 1][1]  # prev_sig == previous chain_sig
+        assert rows[i][0] == rows[i - 1][1]
 
 
 def test_a_row_redacted_on_request_keeps_the_chain_whole_and_an_edit_still_breaks_it(ledger_db):
@@ -152,7 +151,7 @@ def test_a_row_redacted_on_request_keeps_the_chain_whole_and_an_edit_still_break
     L.record_event("executor_action", source="t", action="TIME", content="12:05", db_path=ledger_db)
     assert L.verify_chain(db_path=ledger_db)["ok"], "the chain goes on after a redaction"
     conn = sqlite3.connect(str(ledger_db))
-    try:   # blanking a row by hand, with no redaction record for it, is tampering
+    try:
         conn.execute("UPDATE runtime_events SET content = '', redacted_at = 1 WHERE id = ?", (b,))
         conn.commit()
     finally:

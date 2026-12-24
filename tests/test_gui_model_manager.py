@@ -22,12 +22,12 @@ class _Llm:
         self.held.append(LLAMA_CPP_NATIVE_LOCK._is_owned())
         self.prompts.append(prompt)
         if any(stop(None, None) for stop in kw.get("stopping_criteria") or ()):
-            return iter(()) if stream else {"choices": [{"text": ""}]}      # stopped at once
+            return iter(()) if stream else {"choices": [{"text": ""}]}
         if stream:
             return iter([{"choices": [{"text": "a streamed reply"}]}])
         return {"choices": [{"text": "a reply"}]}
 
-    def create_chat_completion(self, **kw):           # what the manager used to call
+    def create_chat_completion(self, **kw):
         self.held.append(LLAMA_CPP_NATIVE_LOCK._is_owned())
         if kw.get("stream"):
             return iter([{"choices": [{"delta": {"content": "a reply"}}]}])

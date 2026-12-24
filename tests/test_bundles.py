@@ -16,7 +16,7 @@ def isolated(monkeypatch, tmp_path):
     """No installed packages, no real registry folders: only what each test provides."""
     monkeypatch.setattr(bundles, "entry_points", lambda group=None: [])
     monkeypatch.setattr(bundles, "registry_dirs", lambda: [tmp_path / "registry"])
-    monkeypatch.setattr(bundles, "_search_folders", lambda: [])   # not this machine's desktop
+    monkeypatch.setattr(bundles, "_search_folders", lambda: [])
     monkeypatch.delenv("ELI_EXTRA_BUNDLES", raising=False)
     return tmp_path
 
@@ -516,7 +516,7 @@ def test_eli_legal_found_by_looking_is_the_highest_version_and_never_its_setup_p
     setup = downloads / "ELI_Legal-0.9.0-windows-x64-setup.exe"
     old = downloads / "ELI_Legal-0.6.1-linux-x86_64.AppImage"
     new = downloads / "ELI_Legal-0.7.0-linux-x86_64.AppImage"
-    for i, path in enumerate((new, setup, old)):  # the old copy was touched last
+    for i, path in enumerate((new, setup, old)):
         path.write_text("")
         os.utime(path, (1_000_000 + i, 1_000_000 + i))
     monkeypatch.setattr(bundles, "_search_folders", lambda: [downloads])

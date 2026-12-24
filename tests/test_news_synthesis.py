@@ -15,9 +15,6 @@ import pytest
 from eli.tools.news import news_synthesis as ns
 
 
-# --------------------------------------------------------------------------- #
-# _one_sentence_gist
-# --------------------------------------------------------------------------- #
 def test_gist_takes_first_sentence():
     assert ns._one_sentence_gist("First sentence. Second sentence.") == "First sentence."
 
@@ -32,7 +29,7 @@ def test_gist_collapses_whitespace():
 
 
 def test_gist_respects_cap():
-    long = "word " * 200  # far over the cap
+    long = "word " * 200
     assert len(ns._one_sentence_gist(long, cap=240)) <= 240
 
 
@@ -42,9 +39,6 @@ def test_gist_empty_is_empty():
     assert ns._one_sentence_gist(None) == ""
 
 
-# --------------------------------------------------------------------------- #
-# _spread_across_domains
-# --------------------------------------------------------------------------- #
 def _art(title, category):
     return {"title": title, "category": category, "source": category}
 
@@ -56,7 +50,6 @@ def test_spread_prefers_domain_diversity():
     ]
     picked = ns._spread_across_domains(arts, 3)
     cats = {p["category"] for p in picked}
-    # Round-robin: 3 picks should span all 3 domains, not 3 from "world".
     assert cats == {"world", "science", "tech"}
 
 
@@ -69,17 +62,12 @@ def test_spread_dedupes_by_title():
 
 def test_spread_caps_at_n_and_available():
     arts = [_art("x", "world"), _art("y", "science")]
-    assert len(ns._spread_across_domains(arts, 5)) == 2   # only 2 available
-    assert len(ns._spread_across_domains(arts, 1)) == 1   # capped at n
+    assert len(ns._spread_across_domains(arts, 5)) == 2
+    assert len(ns._spread_across_domains(arts, 1)) == 1
     assert ns._spread_across_domains([], 5) == []
 
 
-# --------------------------------------------------------------------------- #
-# _article_age_days
-# --------------------------------------------------------------------------- #
 def test_age_from_iso_published():
-    # "now minus a bit" — not a hardcoded 08:00, which becomes a FUTURE time when the
-    # test runs in the small hours and throws the day-math off by one.
     recent = (dt.datetime.now() - dt.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert ns._article_age_days({"published": recent}) == 0
 
@@ -90,11 +78,10 @@ def test_age_counts_days_back():
 
 
 def test_age_from_rfc822_pubdate():
-    # RSS <pubDate> style
     d = (dt.datetime.now() - dt.timedelta(days=3))
     rfc = d.strftime("%a, %d %b %Y %H:%M:%S +0000")
     age = ns._article_age_days({"published": rfc})
-    assert age in (2, 3, 4)  # tolerant of tz/rounding
+    assert age in (2, 3, 4)
 
 
 def test_age_falls_back_to_fetched_at():
@@ -107,9 +94,6 @@ def test_age_none_when_no_usable_date():
     assert ns._article_age_days({"published": "not a date"}) is None
 
 
-# --------------------------------------------------------------------------- #
-# Freshness disclosure — offline must never be narrated as "the latest"
-# --------------------------------------------------------------------------- #
 def test_offline_briefing_flags_stale_and_discloses(monkeypatch):
     import eli.core.config as cfg
     monkeypatch.setattr(cfg, "network_allowed", lambda: False)
@@ -160,7 +144,6 @@ def test_conversation_focus_terms_are_the_users_interests_less_noise(monkeypatch
     assert b.get("offline") is False
 
 
-# ── the user's interests are matched here, never sent out ──────────────────────
 def _record_fetches(monkeypatch):
     import eli.core.config as cfg
     from eli.tools.news import news_fetcher as nf

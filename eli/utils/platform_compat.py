@@ -122,19 +122,18 @@ COMMON_APP_ALIASES = {
     "disk usage": "disk usage",
 }
 
-# Terminal emulators as (executable, flags before the command); every entry must take the command as argv.
 TERMINAL_CANDIDATES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("x-terminal-emulator", ("-e",)),      # Debian/Ubuntu alternatives symlink
+    ("x-terminal-emulator", ("-e",)),
     ("gnome-terminal", ("--",)),
-    ("kgx", ("-e",)),                      # GNOME Console
+    ("kgx", ("-e",)),
     ("konsole", ("-e",)),
-    ("xfce4-terminal", ("-x",)),           # -x = execute the rest of the argv
+    ("xfce4-terminal", ("-x",)),
     ("tilix", ("-e",)),
     ("terminator", ("-x",)),
     ("alacritty", ("-e",)),
     ("ghostty", ("-e",)),
-    ("kitty", ()),                         # takes a bare argv
-    ("foot", ()),                          # takes a bare argv
+    ("kitty", ()),
+    ("foot", ()),
     ("wezterm", ("start", "--")),
     ("urxvt", ("-e",)),
     ("rxvt", ("-e",)),
@@ -142,7 +141,6 @@ TERMINAL_CANDIDATES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("xterm", ("-e",)),
 )
 
-# Each role is a candidate list resolved against PATH at call time; the first entry is the fallback label.
 LINUX_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "browser": ("xdg-open",),
     "mail": ("thunderbird", "evolution", "kmail", "geary"),
@@ -159,7 +157,6 @@ LINUX_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "camera": ("snapshot", "cheese", "kamoso", "guvcview"),
     "photos": ("loupe", "eog", "gwenview", "ristretto", "shotwell", "feh"),
     "music": ("rhythmbox", "elisa", "audacious", "clementine", "strawberry", "vlc"),
-    # Arch names: chromium, google-chrome-stable, code-oss (the repo build of VS Code).
     "chrome": ("google-chrome", "google-chrome-stable", "chrome"),
     "google chrome": ("google-chrome", "google-chrome-stable", "chrome"),
     "chromium": ("chromium", "chromium-browser"),
@@ -178,7 +175,6 @@ LINUX_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "disk usage": ("baobab", "filelight", "qdirstat"),
     "ide": ("code", "codium", "code-oss", "cursor", "subl", "kate", "gnome-builder", "gnome-text-editor",
             "gedit"),
-    # Settings panels: a candidate with arguments runs as written (open_role)
     "sound settings": ("gnome-control-center sound", "systemsettings kcm_pulseaudio",
                        "systemsettings5 kcm_pulseaudio", "pavucontrol", "mate-volume-control", "xfce4-mixer"),
     "power settings": ("gnome-control-center power", "systemsettings kcm_powerdevilprofilesconfig",
@@ -192,7 +188,6 @@ LINUX_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
                            "systemsettings5 kcm_bluetooth", "blueman-manager"),
 }
 
-# macOS .app names change between releases (System Settings/Preferences, Music/iTunes); candidates cover both.
 MACOS_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "browser": ("Safari", "Google Chrome", "Firefox", "Arc", "Brave Browser"),
     "mail": ("Mail", "Microsoft Outlook", "Spark", "Thunderbird"),
@@ -221,7 +216,6 @@ MACOS_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "disks": ("Disk Utility",),
     "disk usage": ("Disk Utility",),
     "ide": ("Visual Studio Code", "VSCodium", "Cursor", "Sublime Text", "Xcode", "BBEdit", "TextEdit"),
-    # Settings panels by their pane ids, which every macOS from 11 on opens in System Settings/Preferences
     "sound settings": ("x-apple.systempreferences:com.apple.preference.sound",),
     "power settings": ("x-apple.systempreferences:com.apple.preference.battery",),
     "network settings": ("x-apple.systempreferences:com.apple.preference.network",),
@@ -229,7 +223,6 @@ MACOS_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "bluetooth settings": ("x-apple.systempreferences:com.apple.preferences.Bluetooth",),
 }
 
-# wt.exe is absent on stock Windows 10; entries ending in ":" are URI handlers (os.startfile), never probed with which().
 WINDOWS_APP_CANDIDATES: dict[str, tuple[str, ...]] = {
     "browser": ("msedge.exe", "chrome.exe", "firefox.exe"),
     "mail": ("outlook.exe", "olk.exe", "ms-mail:"),
@@ -302,7 +295,6 @@ APP_CANDIDATES_BY_PLATFORM: dict[str, dict[str, tuple[str, ...]]] = {
     "bsd": BSD_APP_CANDIDATES,
 }
 
-# Canonical (first-choice) name per role, per platform; app_aliases() resolves the full list on the host.
 APP_ALIASES_BY_PLATFORM = {
     platform: {role: names[0] for role, names in table.items()}
     for platform, table in APP_CANDIDATES_BY_PLATFORM.items()
@@ -356,7 +348,7 @@ _MACOS_APP_DIRS = (
 
 def _macos_app_exists(name: str) -> bool:
     """macOS apps are .app bundles, not PATH entries — which() never finds them."""
-    if shutil.which(name):  # CLI-installed terminals (kitty, alacritty) still count
+    if shutil.which(name):
         return True
     dirs = (*_MACOS_APP_DIRS, str(Path.home() / "Applications"))
     return any((Path(d) / f"{name}.app").exists() for d in dirs)
@@ -377,13 +369,11 @@ def app_exists(name: str, platform_name: str | None = None) -> bool:
     if platform == "macos":
         return _is_uri(name) or _macos_app_exists(name)
     if platform == "windows":
-        # "ms-settings:" / "shell:..." are protocol handlers, not files on PATH.
         if name.endswith(":") or name.startswith(("ms-", "shell:")):
             return True
         base = name[:-4] if name.lower().endswith(".exe") else name
         return bool(shutil.which(name) or shutil.which(base))
     if platform == "android":
-        # Package ids can't be probed without a live `pm`; treat as available.
         return True
     return bool(shutil.which(name.split()[0]))
 
@@ -435,9 +425,8 @@ def terminal_argv(argv: list[str]) -> list[str] | None:
             return ["cmd.exe", "/k", subprocess.list2cmdline(argv)]
         return None
     if MACOS:
-        # Terminal.app takes a file, not an argv: macOS callers use terminal_script_argv().
         term = first_available(*MACOS_APP_CANDIDATES["terminal"])
-        if term and shutil.which(term):  # CLI terminals accept a bare argv
+        if term and shutil.which(term):
             return [term, *argv]
         return None
     for name, flags in TERMINAL_CANDIDATES:
@@ -479,10 +468,8 @@ def normalize_app_name(name: str, platform_name: str | None = None) -> str:
     return app_aliases(platform_name).get(raw, raw)
 
 
-# Well-known per-user folders: the one source for "is this phrase a location or an app name?".
 USER_DIR_NAMES = ("home", "desktop", "downloads", "documents", "music", "pictures", "videos")
 
-# XDG keys are irregular (DOWNLOAD is singular, DOCUMENTS is plural), so they
 # are spelled out rather than derived from the spoken name.
 _XDG_KEYS = {
     "desktop": "DESKTOP",
@@ -518,7 +505,6 @@ def _xdg_user_dir(key: str) -> str:
     return ""
 
 
-# Windows known folders (KNOWNFOLDERID): Desktop moves once OneDrive backs it up or the user moves it.
 _WINDOWS_FOLDER_IDS = {
     "desktop": "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}",
     "documents": "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}",
@@ -614,8 +600,6 @@ def _browser_override_argv(url: str) -> list[str] | None:
     return [exe[0], *parts[1:], url]
 
 
-# Links open in the default browser (ELI_BROWSER overrides it); the lists are only the fallback when the OS has no handler.
-
 def _macos_open_url(url: str) -> bool:
     override = _browser_override_argv(url)
     if override:
@@ -653,7 +637,7 @@ def _windows_open_url(url: str) -> bool:
         except Exception:
             log.debug("suppressed browser override exception", exc_info=True)
     try:
-        os.startfile(url)  # the default browser
+        os.startfile(url)
         return True
     except Exception:
         log.debug("no default handler for the URL", exc_info=True)
@@ -689,7 +673,6 @@ def _is_app_handled_uri(url: str) -> bool:
         return True
     if "open.spotify.com" in u:
         return True
-    # Custom schemes (not http/https/file) → OS default handler.
     if "://" in u and not u.startswith(("http://", "https://", "file://")):
         return True
     return False
@@ -808,7 +791,6 @@ def _linux_open_url(url: str) -> bool:
                 return True
 
     argv_list: list[list[str]] = []
-    # the default browser first
     if shutil.which("xdg-open"):
         argv_list.append(["xdg-open", url])
     if shutil.which("gio"):
@@ -845,7 +827,6 @@ def _linux_try_browser(argv: list[str]) -> bool:
         if base in {"xdg-open", "gio"}:
             return True
     except subprocess.TimeoutExpired:
-        # Only treat a timeout as success for detached launchers, not Firefox.
         if base in {"xdg-open", "gio", "google-chrome", "chromium", "chromium-browser",
                     "brave-browser", "microsoft-edge", "opera", "vivaldi"}:
             return True
@@ -918,7 +899,6 @@ def _applescript_text(text: str) -> str:
     return str(text or "").replace("\\", "\\\\").replace('"', '\\"')
 
 
-# Windows toast under PowerShell's own app id (an unregistered id shows nothing on Windows 10); text comes in the environment.
 WINDOWS_TOAST_SCRIPT = (
     "$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]\n"
     "$x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent("
@@ -982,7 +962,6 @@ def notify(title: str, message: str) -> bool:
 
 # PowerShell pipes in the console code page; this prefix makes it write UTF-8 for callers decoding with encoding="utf-8".
 POWERSHELL_UTF8 = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); "
-# What powershell(stdin=...) sent, read from the raw stream as UTF-8 rather than in the console code page.
 POWERSHELL_STDIN = "[IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.UTF8Encoding]::new()).ReadToEnd()"
 
 
@@ -1041,7 +1020,6 @@ def copy_to_clipboard(text: str) -> bool:
             p.communicate(text)
             return p.returncode == 0
         elif WINDOWS:
-            # clip.exe reads UTF-16 only after a byte-order mark, and keeps the mark in what it copies.
             return powershell(f"Set-Clipboard -Value ({POWERSHELL_STDIN})", timeout=None, stdin=str(text)).returncode == 0
         return False
     except Exception as e:
@@ -1093,7 +1071,6 @@ def _linux_get_volume() -> int | None:
                 ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
                 text=True, stderr=subprocess.DEVNULL,
             )
-            # "Volume: 0.65" is a factor (1.0 is 100%), also above 1.0.
             m = re.search(r"(\d+(?:\.\d+)?)", out)
             if m:
                 return int(round(float(m.group(1)) * 100))
@@ -1275,7 +1252,6 @@ def adjust_volume(delta: int) -> bool:
             current = get_volume()
             if current is not None:
                 return set_volume(current + delta)
-            # Windows' audio API not reached (volume_problem says why): the keyboard's volume keys, 2% a press
             key = VK["volume_up"] if delta > 0 else VK["volume_down"]
             return windows_press_keys(key, times=max(1, abs(int(delta)) // 2))
     except Exception as e:
@@ -1283,7 +1259,6 @@ def adjust_volume(delta: int) -> bool:
     return False
 
 
-# Why Windows' volume was last unreachable ("" once it is), and whether a package is missing.
 _WINDOWS_AUDIO_PROBLEM = {"reason": "", "missing": False}
 _COM_THREADS = threading.local()
 
@@ -1312,7 +1287,6 @@ def _windows_com_ready() -> None:
     try:
         comtypes.CoInitialize()
     except OSError:
-        # RPC_E_CHANGED_MODE: this thread is in COM's multithreaded apartment already, which serves as well
         log.debug("COM was started on this thread in the other mode", exc_info=True)
     _COM_THREADS.ready = True
 
@@ -1386,7 +1360,6 @@ def _windows_get_volume() -> int | None:
 def _windows_set_volume(level: int) -> bool:
     volume = _windows_volume_interface()
     if volume is None:
-        # Windows' audio API not reached: volume keys all the way down, then up to the level.
         lvl = max(0, min(100, int(level)))
         return windows_press_keys(VK["volume_down"], times=50) and (
             lvl < 2 or windows_press_keys(VK["volume_up"], times=lvl // 2))
@@ -1474,7 +1447,6 @@ def play_alarm_sound() -> bool:
     if path:
         return play_wav_blocking(path, post_play_tail=0.0) or play_sound(path)
 
-    # Dev/fresh clone before `tools/gen_alarm_wav.py` — synthetic beep, no OS paths.
     import io
     import math
     import struct
@@ -1532,7 +1504,7 @@ def sound_server() -> str:
     pulse = os.environ.get("PULSE_SERVER", "").strip()
     if pulse:
         if not pulse.startswith(("unix:", "/")):
-            return "pulseaudio"                        # a network server: it is there or the session is broken
+            return "pulseaudio"
         if _socket_at(pulse[len("unix:"):] if pulse.startswith("unix:") else pulse):
             return "pulseaudio"
     elif runtime and _socket_at(os.path.join(runtime, "pulse", "native")):
@@ -1596,7 +1568,6 @@ def play_wav_blocking(path: str | Path, *, post_play_tail: float | None = None) 
     return bool(play_wav_with_player(path, post_play_tail=post_play_tail))
 
 
-# How soon a stop reaches a playing player: one frame of video.
 _PLAYER_STOP_CHECK_S = 1.0 / 30.0
 
 
@@ -1636,7 +1607,6 @@ def play_wav_with_player(path: str | Path, *, post_play_tail: float | None = Non
             if stop is None:
                 winsound.PlaySound(str(wav), winsound.SND_FILENAME | winsound.SND_SYNC)
             else:
-                # played asynchronously so it can be stopped: waited for as long as it lasts
                 winsound.PlaySound(str(wav), winsound.SND_FILENAME | winsound.SND_ASYNC)
                 if stop.wait(_wav_seconds(wav)):
                     winsound.PlaySound(None, 0)
@@ -1699,8 +1669,6 @@ def user_pictures_dir() -> Path:
         return Path.home() / "Pictures"
 
 
-# X11 key names for the keys people actually ask for by word. xdotool and
-# ydotool take X keysyms, not the lowercase words pyautogui accepts.
 _XKEY_MAP = {
     "enter": "Return", "return": "Return", "tab": "Tab", "space": "space",
     "backspace": "BackSpace", "delete": "Delete", "del": "Delete",
@@ -1713,11 +1681,8 @@ _XKEY_MAP = {
     "cmdorctrl": "ctrl",
 }
 
-# Command on macOS, Ctrl elsewhere: callers say "cmdorctrl+l" and key_press presses the platform's own.
 PRIMARY_MODIFIER = "cmdorctrl"
 
-# pyautogui's names (pyautogui.KEY_NAMES) for words it does not take as they are: the X keysyms
-# callers also send, and the menu key. The modifiers, which differ by OS, are in _pyautogui_key.
 _PYAUTOGUI_ALIASES = {"control": "ctrl", "page_up": "pageup", "page_down": "pagedown",
                       "caps_lock": "capslock", "menu": "apps"}
 
@@ -1758,7 +1723,7 @@ def native_input_tools() -> list:
     subprocesses they leak no display handles."""
     if not LINUX:
         return []
-    from eli.system.portable_app_control import display_server   # the one rule for the session type
+    from eli.system.portable_app_control import display_server
     order = ("ydotool", "xdotool") if display_server() == "wayland" else ("xdotool", "ydotool")
     return [tool for tool in order if shutil.which(tool) and (tool != "ydotool" or not old_ydotool())]
 
@@ -1788,7 +1753,6 @@ def input_tool_available() -> bool:
     return pyautogui is not None
 
 
-# xdotool's modifier names as keysyms, for the keyboard map
 _MODIFIER_KEYSYMS = {"ctrl": "Control_L", "alt": "Alt_L", "shift": "Shift_L", "super": "Super_L", "meta": "Meta_L"}
 
 
@@ -1854,7 +1818,6 @@ def _keysym_codes() -> dict:
     try:
         if keymap:
             syms = ctypes.POINTER(ctypes.c_uint32)()
-            # X keycodes are the kernel's plus 8 (the evdev rules every XKB map uses)
             for xkb_code in range(lib.xkb_keymap_min_keycode(keymap), lib.xkb_keymap_max_keycode(keymap) + 1):
                 for level in (0, 1):
                     for i in range(lib.xkb_keymap_key_get_syms_by_level(keymap, xkb_code, 0, level, ctypes.byref(syms))):
@@ -1882,7 +1845,7 @@ def combo_keysyms(parts: list) -> list:
             name = name.lower()
         lib = _xkb()
         if len(name) == 1 and not name.isalnum() and lib:
-            buf = ctypes.create_string_buffer(64)        # xkbcommon: 64 bytes hold any keysym name
+            buf = ctypes.create_string_buffer(64)
             sym = lib.xkb_utf32_to_keysym(ord(name))
             if sym and lib.xkb_keysym_get_name(sym, buf, len(buf)) > 0:
                 name = buf.value.decode()
@@ -1928,7 +1891,6 @@ def pointer_commands(tool: str, action: str, *, x=None, y=None, dx: int = 0, dy:
                 else [tool, "mousemove_relative", "--", str(dx), str(dy)]]
     if action == "click":
         if ydo:
-            # ydotool click: 0x40 down + 0x80 up on button left 0, right 1, middle 2
             click = [tool, "click", *(["--repeat", "2"] if double else []),
                      {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}[button]]
         else:
@@ -1936,9 +1898,7 @@ def pointer_commands(tool: str, action: str, *, x=None, y=None, dx: int = 0, dy:
                      {"left": "1", "middle": "2", "right": "3"}[button]]
         return ([to] if to else []) + [click]
     if ydo:
-        # the wheel is a relative mousemove; positive is up
         return [[tool, "mousemove", "--wheel", "--", "0", str(scroll if direction == "up" else -scroll)]]
-    # xdotool's wheel is buttons 4 (up) and 5 (down)
     return [[tool, "click", "--clearmodifiers", "--repeat", str(scroll), "4" if direction == "up" else "5"]]
 
 
@@ -1998,7 +1958,6 @@ def _run_native(args: list) -> bool:
         return False
 
 
-# Virtual-key codes for windows_press_keys
 VK = {"ctrl": 0x11, "alt": 0x12, "shift": 0x10, "win": 0x5B, "tab": 0x09, "left": 0x25, "up": 0x26,
       "right": 0x27, "down": 0x28, "volume_mute": 0xAD, "volume_down": 0xAE, "volume_up": 0xAF,
       "media_next": 0xB0, "media_previous": 0xB1, "media_stop": 0xB2, "media_play_pause": 0xB3}
@@ -2042,7 +2001,6 @@ def key_press(key: str) -> bool:
     names = combo_keysyms(parts)
     for tool in (native_input_tools() if not _unknown_keys(names) else ()):
         if tool == "ydotool":
-            # ydotool takes kernel key codes; a name it cannot read is only a delay, and it exits 0
             events = kernel_key_events(names)
             if events and _run_native([tool, "key", *events]):
                 return True
@@ -2095,7 +2053,6 @@ def is_android() -> bool:
     """Return True if running on Android or Termux."""
     return ANDROID
 
-# ── System libraries that cannot be bundled (libGL is the GPU driver's): name the package that installs a missing one ──
 _APT_ODD = {
     "libglib-2.0.so.0": "libglib2.0-0", "libgobject-2.0.so.0": "libglib2.0-0", "libgio-2.0.so.0": "libglib2.0-0",
     "libgmodule-2.0.so.0": "libglib2.0-0", "libgthread-2.0.so.0": "libglib2.0-0",
@@ -2103,7 +2060,7 @@ _APT_ODD = {
     "libharfbuzz.so.0": "libharfbuzz0b", "libatk-1.0.so.0": "libatk1.0-0", "libgdk-3.so.0": "libgtk-3-0",
     "libwayland-egl.so.1": "libwayland-egl1", "libcairo-gobject.so.2": "libcairo-gobject2",
 }
-_PACMAN = (  # library name starts with -> package
+_PACMAN = (
     ("libGL.so", "libglvnd"), ("libEGL.so", "libglvnd"), ("libGLX.so", "libglvnd"), ("libOpenGL.so", "libglvnd"),
     ("libglib-2.0", "glib2"), ("libgobject-2.0", "glib2"), ("libgio-2.0", "glib2"), ("libgmodule-2.0", "glib2"),
     ("libgthread-2.0", "glib2"), ("libxcb-cursor", "xcb-util-cursor"), ("libxcb-icccm", "xcb-util-wm"),

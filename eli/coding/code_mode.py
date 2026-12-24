@@ -78,7 +78,7 @@ def run_code_mode(
         code = _strip_fences(generate(prompt))
         r = run_restricted(code, api=api)
 
-        if r.blocked:  # Full Control off — terminal, no retry, no execution happened
+        if r.blocked:
             return {"ok": False, "blocked": True,
                     "message": r.meta.get("reason", "code-mode requires Full Control"),
                     "attempts": attempt}

@@ -1,7 +1,6 @@
 import inspect
 from typing import List
 
-# Step definitions with source locations; fallback paths use the live `eli/` layout so evidence cannot cite stale locations.
 STEPS = [
     {
         "name": "1. PERCEIVE + INGEST",
@@ -95,8 +94,6 @@ def _get_source_location(module_name: str, func_name: str = None) -> str:
         if func_name:
             mod = __import__(module_name, fromlist=[func_name])
             func = getattr(mod, func_name, None)
-            # Many "functions" are actually CognitiveEngine methods, invisible to a module-level
-            # getattr — resolve on the class instead.
             if not callable(func):
                 for _cls_name in ("CognitiveEngine",):
                     _cls = getattr(mod, _cls_name, None)
@@ -109,13 +106,11 @@ def _get_source_location(module_name: str, func_name: str = None) -> str:
             line_no = inspect.getsourcelines(func)[1]
             return f"{file_path} (line {line_no})"
         else:
-            # Module only
             import importlib
             spec = importlib.import_module(module_name)
             file_path = inspect.getfile(spec)
             return file_path
     except Exception:
-        # Fallback to static path
         for step in STEPS:
             if step['module'] == module_name:
                 return step.get('fallback_path', 'unknown')

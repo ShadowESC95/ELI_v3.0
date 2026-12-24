@@ -57,7 +57,6 @@ def test_resolve_targets_named_and_alias():
 
 
 def test_resolve_targets_default_sweep_is_capped():
-    # No file named → falls back to git-recent / core set, always capped.
     paths = CE.resolve_targets("examine the codebase for bugs")
     assert paths, "default sweep should return something"
     assert len(paths) <= CE.MAX_SWEEP_FILES
@@ -68,15 +67,12 @@ def test_tier1_catches_syntax_error(tmp_module):
     p = tmp_module("_ce_syntax.py", "def broken(:\n    pass\n")
     findings = CE.examine([p], run_tier3=False)
     assert any(f.tier == 1 and f.kind == "syntax" for f in findings)
-    # Syntax error short-circuits deeper tiers.
     assert all(f.tier == 1 for f in findings)
 
 
 def test_tier2_catches_unused_import(tmp_module):
     p = tmp_module("_ce_unused.py", "import os\n\nVALUE = 1\n")
     findings = CE.examine([p], run_tier3=False)
-    # Tier 2 uses pyflakes when installed (kind "lint") and an AST fallback
-    # otherwise (kind "unused-import"); accept either, but it must flag 'os'.
     t2 = [f for f in findings if f.tier == 2 and "os" in f.message]
     assert t2, f"expected a Tier-2 unused-import finding, got {[f.to_dict() for f in findings]}"
     assert t2[0].confidence == CE.TIER_CONF[2]
@@ -92,8 +88,6 @@ def test_clean_file_reports_no_errors(tmp_module):
 
 
 def test_format_report_cosmetic_is_report_only(tmp_module):
-    # An unused import is COSMETIC — it must be shown but NEVER offered for fixing, even with
-    # allow_fix=True. Only genuine breakage (syntax/import/undefined-name) is auto-fixable.
     p = tmp_module("_ce_report.py", "import os\n\nVALUE = 1\n")
     findings = CE.examine([p], run_tier3=False)
     report = CE.format_report([p], findings, allow_fix=True)
@@ -103,12 +97,10 @@ def test_format_report_cosmetic_is_report_only(tmp_module):
 
 
 def test_format_report_offers_real_breakage_when_named(tmp_module):
-    # A genuine undefined name IS offered for fixing when files were explicitly named.
     p = tmp_module("_ce_break.py", "def g():\n    return undefined_xyz\n")
     findings = CE.examine([p], run_tier3=False)
     assert any(CE.is_real_breakage(f) for f in findings)
     assert "Say 'yes'" in CE.format_report([p], findings, allow_fix=True)
-    # ...but a broad audit (allow_fix=False) never offers, even for real breakage.
     assert "Say 'yes'" not in CE.format_report([p], findings, allow_fix=False)
 
 
@@ -129,11 +121,8 @@ def test_examine_confirm_patch_roundtrip(tmp_module, monkeypatch):
     from eli.execution import executor_enhanced as EX
     import eli.cognition.inference_broker as IB
 
-    # Run inline: on a CPU-only runtime the examine is queued as a background job and
-    # the pending fix appears asynchronously.
     monkeypatch.setenv("ELI_EXAMINE_CODE_BACKGROUND", "0")
 
-    # REAL breakage (undefined name) on an explicitly-named file → fix is offered.
     p = tmp_module("_ce_e2e.py", "def g():\n    return undefined_xyz\n")
 
     res = EX.execute("EXAMINE_CODE", {"request": f"examine eli/_ce_e2e.py for errors"})
@@ -152,7 +141,6 @@ def test_examine_confirm_patch_roundtrip(tmp_module, monkeypatch):
     res2 = EX.execute("CONFIRM_CODE_FIX", {"message": "yes"})
     assert res2["ok"]
     assert "Code-fix cycle complete" in res2["content"]
-    # File is syntactically valid and the undefined name is gone.
     after = p.read_text(encoding="utf-8")
     assert "undefined_xyz" not in after
     import ast
@@ -164,15 +152,11 @@ def test_sweep_audit_is_report_only(tmp_module, monkeypatch):
     from eli.execution import executor_enhanced as EX
     CE.clear_pending_fix()
     p = tmp_module("_ce_sweep.py", "def g():\n    return undefined_xyz\n")
-    # Force the sweep to target our file (no named path in the request).
     monkeypatch.setattr(CE, "resolve_targets", lambda _req: [p])
-    # in the foreground: run in the background this test checked nothing, and its job went on to
-    # clear the next test's offer
     res = EX.execute("EXAMINE_CODE", {"request": "run a full audit of your files", "_no_background": True})
     assert res["ok"] and not res.get("background"), res.get("content")
-    assert CE.get_pending_fix() is None       # report-only: nothing pending to patch
+    assert CE.get_pending_fix() is None
     assert "Say 'yes'" not in res["content"]
-    # Pending cleared after a confirm.
     assert CE.get_pending_fix() is None
 
 
@@ -211,7 +195,6 @@ def test_tier3_findings_gated_until_confirmed(tmp_module, monkeypatch):
                     needs_confirmation=True)
     CE.set_pending_fix([t3], [p])
 
-    # Plain "yes" → Tier-3 left untouched (0 confirmed), nothing patched.
     res = EX.execute("CONFIRM_CODE_FIX", {"message": "yes"})
     assert res["ok"]
     assert "patches_applied: 0/0" in res["content"]
@@ -233,25 +216,20 @@ def test_pending_confirm_routing(tmp_module):
         CE.clear_pending_fix()
 
 
-# --------------------------------------------------------------------------- #
-# Frontier patch generator: scope context + validate-and-retry                #
-# --------------------------------------------------------------------------- #
 def test_enclosing_scope_picks_smallest_def():
     src = ("import os\n\ndef outer():\n    x = 1\n    def inner():\n"
            "        return undefined_xyz\n    return inner\n")
-    # line 6 is inside inner() — the smallest enclosing def
     assert CE._enclosing_scope(src, 6) == (5, 6)
-    # line 4 is in outer() but not inner()
     assert CE._enclosing_scope(src, 4) == (3, 7)
     assert CE._file_import_block(src).strip() == "import os"
 
 
 def test_validate_patch_rejects_nonverbatim_and_syntax_break():
     src = "def f():\n    x = 1\n    return x\n"
-    assert CE._validate_patch(src, {"old": "NOT IN FILE", "new": "y"})  # truthy error string
-    assert CE._validate_patch(src, {"old": "x = 1", "new": "x = ("})    # breaks syntax
-    assert CE._validate_patch(src, {"old": "", "new": "y"})             # empty old
-    assert CE._validate_patch(src, {"old": "return x", "new": "return 0"}) is None  # valid
+    assert CE._validate_patch(src, {"old": "NOT IN FILE", "new": "y"})
+    assert CE._validate_patch(src, {"old": "x = 1", "new": "x = ("})
+    assert CE._validate_patch(src, {"old": "", "new": "y"})
+    assert CE._validate_patch(src, {"old": "return x", "new": "return 0"}) is None
 
 
 def test_generate_fix_patch_retries_with_feedback(tmp_module, monkeypatch):
@@ -266,7 +244,6 @@ def test_generate_fix_patch_retries_with_feedback(tmp_module, monkeypatch):
             calls["n"] += 1
             if calls["n"] == 1:
                 return json.dumps({"old": "this snippet is not in the file", "new": "x"})
-            # The retry prompt must carry the prior error back to the model.
             assert "previous attempt FAILED" in prompt
             return json.dumps({"old": "return undefined_xyz", "new": "return 0",
                                "description": "replace undefined name"})
@@ -276,7 +253,7 @@ def test_generate_fix_patch_retries_with_feedback(tmp_module, monkeypatch):
                                    "kind": "lint", "message": "undefined name 'undefined_xyz'"})
     assert patch["ok"] is True
     assert patch["new"] == "return 0"
-    assert calls["n"] == 2   # proves it retried after the local rejection
+    assert calls["n"] == 2
 
 
 def test_recall_request_covers_pull_up_and_again_phrasings():
@@ -331,7 +308,7 @@ def test_a_request_that_names_no_target_is_asked_not_answered_with_a_sweep(tmp_m
     assert CE.resolve_targets("is there any issues with the files?") == []
     out = _h_examine_code("EXAMINE_CODE", {"request": "is there any issues with the files?"})
     assert out["asked"] is True and out["awaiting"]["command"] == "examine {answer}"
-    core = source_tree / CE._CORE_FALLBACK[0]                    # the sweep reads ELI's source tree
+    core = source_tree / CE._CORE_FALLBACK[0]
     core.parent.mkdir(parents=True, exist_ok=True)
     core.write_text("x = 1\n", encoding="utf-8")
     assert CE.resolve_targets("examine your code for errors") == [core.resolve()], "ELI's own code, named"

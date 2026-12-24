@@ -37,7 +37,6 @@ _DIM = "#8aa4c8"
 _VERDICT_COLOR = {"ok": _OK, "flag": _WARN, "reject": _BAD}
 _DECISION_COLOR = {"approved": _OK, "pending": _WARN, "rejected": _DIM}
 
-# Recipes: three, not twenty knobs; the raw parameters stay reachable under Advanced.
 RECIPES = {
     "Light — a quick pass (minutes)": dict(
         max_steps=60, seq_len=256, batch_size=1, grad_accum=4, learning_rate=2e-4),
@@ -70,7 +69,6 @@ class _TrainWorker(QObject):
         else:
             self.progress.emit(str(ev.get("message") or ""))
         if self._cancel:
-            # Cooperative stop at a step boundary: the HF Trainer has no hard kill that leaves the adapter directory sane.
             raise KeyboardInterrupt("cancelled by operator")
 
     def run(self) -> None:
@@ -99,7 +97,6 @@ class TrainingTab(QWidget):
         self._build_ui()
         self._refresh_hardware()
 
-    # ── shell ──
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
@@ -147,7 +144,6 @@ class TrainingTab(QWidget):
         elif index == 3:
             self._refresh_run_header()
 
-    # ── step 1: hardware ──
     def _page_hardware(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -230,7 +226,6 @@ class TrainingTab(QWidget):
                 f"<div style='color:{_WARN};font-size:14px'><b>Not ready yet — see below.</b></div>")
         self._hw_text.setHtml(head + "<br>" + "<br><br>".join(lines))
 
-    # ── step 2: target ──
     def _page_target(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -378,7 +373,6 @@ class TrainingTab(QWidget):
             QMessageBox.warning(self, "Training", "\n".join(res.get("problems") or ["Failed."]))
         self._refresh_targets()
 
-    # ── step 3: data ──
     def _page_data(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -494,7 +488,6 @@ class TrainingTab(QWidget):
             QMessageBox.warning(self, "Training", f"Could not load candidates:\n{exc}")
             return
 
-        # A newly declared target has no candidate pool yet: offer to mine it rather than show an empty table.
         if not self._queue.items:
             ask = QMessageBox.question(
                 self, "Training",
@@ -608,7 +601,6 @@ class TrainingTab(QWidget):
                else "Nothing was approved, so there is nothing to train on yet."))
         self._refresh_targets()
 
-    # ── step 4: train ──
     def _page_train(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)

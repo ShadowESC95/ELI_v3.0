@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-try:  # the binding eli/gui/qt_compat.py chose: PySide6 first
+try:
     from PySide6.QtCore import QLineF, QPointF, QRectF, QSize, Qt
     from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QRadialGradient
     from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QSizePolicy, QTabWidget,
@@ -59,7 +59,7 @@ class Backdrop(QWidget):
         p.setPen(QPen(QColor(34, 211, 238, 11), 1))
         lines = [QLineF(x, 0.0, x, r.height()) for x in range(0, int(r.width()) + 1, self.GRID)]
         lines += [QLineF(0.0, y, r.width(), y) for y in range(0, int(r.height()) + 1, self.GRID)]
-        p.drawLines(lines)  # the whole grid in one call
+        p.drawLines(lines)
         p.end()
 
 

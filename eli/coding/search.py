@@ -74,7 +74,6 @@ def _select_ucb(nodes: List[Candidate], visits: Dict[int, int], total: int,
     failing is passed over for one whose refinements improve, however the two scored themselves."""
     expandable = [n for n in nodes if n.score < target and n.feedback]
     if not expandable:
-        # fall back to refining the best imperfect node even without explicit feedback
         expandable = [n for n in nodes if n.score < target]
     if not expandable:
         return None
@@ -108,11 +107,10 @@ def tree_search(
     context: str = "",
 ) -> SearchResult:
     t0 = time.time()
-    # One absolute deadline for the whole solve, shared with the DAG/critique passes; `time_budget_s` is the fallback.
     deadline = deadline if deadline is not None else Deadline(time_budget_s, label="tree_search")
     nodes: List[Candidate] = []
     visits: Dict[int, int] = {}
-    rewards: Dict[int, List[float]] = {}      # what came of each node: its score, then its refinements'
+    rewards: Dict[int, List[float]] = {}
     trace: List[Dict] = []
 
     def _record_success(parent: Candidate, child: Candidate) -> None:
@@ -131,9 +129,7 @@ def tree_search(
             except Exception as exc:
                 log.debug(f"[SEARCH] record_fix failed: {exc}")
 
-    # Roots: a diverse beam (temperature ladder for exploration).
     for i in range(max(1, beam)):
-        # Check before the call: one generation can outlast the whole budget.
         if deadline.check(f"root#{i}"):
             break
         temp = round(0.15 + 0.25 * i, 2)
@@ -149,12 +145,10 @@ def tree_search(
             return SearchResult(cand, nodes, trace, 0, time.time() - t0, solved=True)
 
     if not nodes:
-        # Deadline/shutdown hit before a single root was generated.
         trace.append({"step": "aborted", "reason": "deadline before first root"})
         empty = Candidate(code="", language=language, origin="aborted")
         return SearchResult(empty, [], trace, 0, time.time() - t0, solved=False)
 
-    # Iterative expansion.
     iterations = 0
     best_score = max((c.score for c in nodes), default=0.0)
     stale = 0
@@ -177,11 +171,10 @@ def tree_search(
         nodes.append(child)
         visits[child.id] = 1
         rewards[child.id] = [child.score]
-        rewards.setdefault(parent.id, [parent.score]).append(child.score)   # what trying from it yielded
+        rewards.setdefault(parent.id, [parent.score]).append(child.score)
         trace.append({"step": f"refine#{it}<-{parent.id}", **child.summary()})
         if child.score >= target_score:
             return SearchResult(child, nodes, trace, iterations, time.time() - t0, solved=True)
-        # Early exit when refinements stop improving (e.g. an ill-posed task where everything scores ~0).
         if child.score > best_score + 1e-6:
             best_score = child.score
             stale = 0

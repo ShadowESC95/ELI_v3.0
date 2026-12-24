@@ -37,14 +37,12 @@ from eli.kernel.engine import (
 )
 from eli.execution.routing.command_parser import route_runtime_question
 
-# Turn 2, verbatim from the transcript.
 PRIOR = (
     "You're not wrong — I'm a bit of a hot mess, but at least I've got the simulation "
     "grid running on autopilot. A late night's like a bad software update: it "
     "crashes your system and leaves you wondering if you'll ever reboot. "
     "How's the board game going?"
 )
-# Turn 3: the same two sentences, then a genuine answer to what was asked.
 RECYCLED_OPENING = (
     "You're not wrong — I'm a bit of a hot mess, but at least I've got the simulation "
     "grid running on autopilot. A late night's like a bad software update: it "
@@ -61,14 +59,12 @@ def _drive(text, recent, *, size=7, **kw):
     return "".join(_stream_holding_back_repeats(chunks, recent, **kw))
 
 
-# ── 1. the first attempt still asks for a regeneration ──────────────────────
 def test_first_attempt_still_raises_for_a_retry():
     """Salvage is the last resort, not a replacement for regenerating."""
     with pytest.raises(_RepeatDetected):
         _drive(RECYCLED_OPENING, [PRIOR], allow_retry=True)
 
 
-# ── 2. the last attempt salvages instead of serving the duplicate ───────────
 @pytest.mark.parametrize("size", [1, 3, 7, 9, 40, 500])
 def test_recycled_opening_is_trimmed_and_the_answer_survives(size):
     """The bug the user saw: the reply led with two sentences they had just read."""
@@ -112,7 +108,6 @@ def test_strip_returns_the_original_substring_not_a_rejoin():
         "Second paragraph, entirely new,  with  odd spacing."
 
 
-# ── 3. the retry prompt no longer contains the reply it must not repeat ─────
 def test_prior_reply_is_redacted_from_the_retry_prompt():
     ctx = ("USER PROFILE: prefers direct answers\n"
            + PRIOR
@@ -133,7 +128,6 @@ def test_redaction_survives_empty_input():
     assert _redact_prior_replies(PRIOR, [None, ""]) == PRIOR
 
 
-# ── 4. "world model" is not a hardware question ─────────────────────────────
 def _runtime_read(asked):
     return route_runtime_question(asked, asked, asked.lower(), asked.lower())
 

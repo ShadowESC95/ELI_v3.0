@@ -57,8 +57,6 @@ def _leave_open(text):
     pp.set_pending_proposal("", items=got["items"], question=got["question"], from_reply=True)
 
 
-# ── what a reply leaves open ─────────────────────────────────────────────────
-
 def test_an_offer_eli_carries_out_by_writing_is_kept_in_the_users_words():
     assert _kinds(WRITING) == [(None, "task", "walk me through how the search actually works")]
     assert _kinds("That is the short version. Want me to elaborate?") == [(None, "task", "elaborate")]
@@ -151,8 +149,6 @@ def test_an_offer_spoken_as_what_eli_will_do_if_you_want_is_kept_as_the_request_
     assert _kinds("I'll explain the difference if you want.") == [(None, "task", "explain the difference")]
 
 
-# ── saying yes, picking, declining ───────────────────────────────────────────
-
 @pytest.mark.parametrize("text", ["yes please", "yes", "ok", "sure", "go ahead", "do it", "sounds good", "that works",
                                   "why not", "go for it", "I said yes already", "YES! DO 1-3", "both", "perfect, do it",
                                   "yes please do that", "i'd like that"])
@@ -181,7 +177,7 @@ def test_yes_to_a_writing_offer_is_carried_out_as_that_task(proposals):
     got = route("yes please")
     assert got["action"] == "CHAT" and got["meta"]["matched_by"] == "pending_proposal.confirm"
     assert got["args"]["agreed"]["tasks"] == ["walk me through how the search actually works"]
-    assert got["args"]["agreed"]["commands"] == [] and pp.get_follow_up() is None       # spent
+    assert got["args"]["agreed"]["commands"] == [] and pp.get_follow_up() is None
 
 
 @pytest.mark.parametrize("reply,tasks", [
@@ -189,8 +185,8 @@ def test_yes_to_a_writing_offer_is_carried_out_as_that_task(proposals):
                     "List the open questions for the discussion section"]),
     ("do 2", ["Write the abstract"]),
     ("yes, 1 and 3", ["Draft an outline for the report", "List the open questions for the discussion section"]),
-    ("the second one", ["Write the abstract"]),                     # a pick needs no "yes"
-    ("the abstract one", ["Write the abstract"]),                   # by its own words
+    ("the second one", ["Write the abstract"]),
+    ("the abstract one", ["Write the abstract"]),
     ("just the outline", ["Draft an outline for the report"]),
     ("2", ["Write the abstract"]),
 ])
@@ -214,7 +210,7 @@ def test_a_decline_drops_what_was_offered(proposals):
     _leave_open(WRITING)
     assert (route("no thanks").get("meta") or {}).get("matched_by") != "pending_proposal.confirm"
     assert pp.get_follow_up() is None
-    assert (route("yes please").get("meta") or {}).get("matched_by") != "pending_proposal.confirm"   # nothing left to agree to
+    assert (route("yes please").get("meta") or {}).get("matched_by") != "pending_proposal.confirm"
 
 
 def test_agreeing_to_a_mixed_list_runs_the_actions_and_writes_the_rest(proposals):
@@ -234,8 +230,6 @@ def test_yes_to_an_offer_that_needs_the_users_own_words_is_passed_on_as_that(pro
     got = route("yes")["args"]["agreed"]
     assert got["explicit"] == ["clear the persona lock"] and got["tasks"] == [] and got["commands"] == []
 
-
-# ── carrying it out ──────────────────────────────────────────────────────────
 
 def _engine(monkeypatch, reply="Here is the walk-through."):
     from eli.kernel.engine import CognitiveEngine
@@ -264,7 +258,7 @@ def test_an_agreed_task_runs_as_a_turn_of_its_own_with_the_task_as_its_message(m
     assert seen.messages == ["walk me through how the search actually works"] and seen.ran == []
     assert seen.agreed[0]["said"] == "yes please" and seen.agreed[0]["message"] == seen.messages[0]
     assert out["response"] == "Here is the walk-through."
-    assert rc.agreed_task_var.get() is None                    # set for that turn only
+    assert rc.agreed_task_var.get() is None
 
 
 def test_agreed_actions_run_first_and_their_results_lead_the_reply(monkeypatch):
@@ -330,7 +324,7 @@ def test_the_model_is_told_what_the_message_is_a_reply_to():
         line = _follow_up_line()
         assert line.startswith('\nAGREED: You offered this in your last message and the user answered "do 2".')
         assert "Do it now, completely" in line and "ALREADY DONE THIS TURN" in line and "Reminder set for 16:00." in line
-        rc.turn_facts_var.get()["user_input"] = "something else"       # a turn nested inside it is not the task
+        rc.turn_facts_var.get()["user_input"] = "something else"
         assert _follow_up_line() == ""
     finally:
         rc.agreed_task_var.reset(agreed)
@@ -342,8 +336,6 @@ def test_the_model_is_told_what_the_message_is_a_reply_to():
     finally:
         rc.turn_facts_var.reset(facts)
 
-
-# ── a message of commands and talk goes the same way ─────────────────────────
 
 def test_the_commands_in_a_message_run_and_the_rest_of_it_is_answered(monkeypatch):
     """Live: "see, you can do it! open spotify" was answered by the model alone ("Spotify is opening
@@ -434,7 +426,6 @@ def test_a_reply_that_comes_late_does_not_close_what_a_later_turn_asked(proposal
     got = in_turn("req-answer", 1.0, lambda: route("spotify"))
     assert got["action"] == "PLAY_MEDIA" and got["args"].get("target") == "spotify"
     assert got["args"].get("query") == "puffin lanterns"
-    # a reply from a turn that began later still replaces what is open, as every reply does
     in_turn("req-ask", 0.8, lambda: CognitiveEngine._store_assistant_turn(me, EITHER))
     assert pp.get_follow_up()["question"] == "Which one should I plan around?"
     in_turn("req-next", 0.5, lambda: CognitiveEngine._store_assistant_turn(me, "Paris is the capital of France."))
@@ -447,8 +438,6 @@ def test_a_reply_that_comes_late_does_not_close_what_a_later_turn_asked(proposal
 def test_what_counts_as_a_short_answer(text, short):
     assert pp.is_short_answer(text) is short
 
-
-# ── an action that asks is answered, not forgotten ───────────────────────────
 
 def test_the_answer_to_when_is_it_completes_the_request(agenda, proposals):
     from eli.execution import executor_enhanced as ex
@@ -470,7 +459,7 @@ def test_a_new_command_after_a_question_is_a_new_command(agenda, proposals):
     ex.execute("ADD_EVENT", {"text": "add dentist appointment to my calendar"})
     assert pp.get_follow_up()["question"] == "When is it?"
     assert route("set a timer for 5 minutes")["action"] == "SET_TIMER"
-    assert route("what's on tomorrow")["action"] == "LIST_EVENTS"          # names a day, but asks for something else
+    assert route("what's on tomorrow")["action"] == "LIST_EVENTS"
 
 
 def test_the_answer_to_when_should_i_remind_you_sets_the_reminder(agenda, proposals):
@@ -495,8 +484,6 @@ def test_which_one_is_answered_by_number_or_by_name(agenda, proposals, answer):
     assert got["action"] == "REMOVE_EVENT"
     gone = ex.execute("REMOVE_EVENT", got["args"])
     assert gone["ok"] and gone["response"].startswith("Removed from your calendar: Dentist check-up")
-    # what is left, whatever the date: "this month" missed the appointment three days on, near a
-    # month's end
     assert [e["title"] for e in ag.find("dentist", user_id="owner")] == ["Dentist appointment"]
 
 
@@ -506,7 +493,7 @@ def test_the_answer_to_which_folder_runs_the_request_with_that_folder(proposals,
     from eli.execution import executor_enhanced as ex
     from eli.execution.router_enhanced import route
     from eli.runtime import background_tasks
-    monkeypatch.setattr(background_tasks, "work_targets", lambda *a, **k: [])   # no job in hand
+    monkeypatch.setattr(background_tasks, "work_targets", lambda *a, **k: [])
     papers = tmp_path / "field papers"
     papers.mkdir()
     asked = ex.execute("ANALYZE_PDF_FOLDER", {})
@@ -570,7 +557,7 @@ def test_a_word_on_its_own_is_the_name_when_eli_asked_for_it(proposals):
 @pytest.mark.parametrize("reply", ["B", "2", "tomorrow", "later", "Dublin"])
 def test_one_word_after_a_question_is_an_answer_not_a_fragment(proposals, reply):
     from eli.execution.router_enhanced import route
-    assert route(reply)["action"] == "NOOP"                    # nothing open: "I only caught ..." as before
+    assert route(reply)["action"] == "NOOP"
     pp.set_pending_proposal("", question="Which one should I plan around?", from_reply=True)
     assert route(reply)["action"] != "NOOP"
 
@@ -595,8 +582,6 @@ def test_a_question_about_how_long_something_else_takes_is_not_about_the_reply(t
     assert route(text)["action"] != "ROUTING_FAULT_EXPLAIN" and not asks_about_own_behaviour(text)
 
 
-# ── asking for help with something is not asking what ELI can do ─────────────
-
 @pytest.mark.parametrize("text", ["help", "help me", "i need help", "help please", "commands", "what can i ask you?",
                                   "show me the commands", "what commands do you have"])
 def test_asking_what_eli_can_do_lists_it(text):
@@ -611,8 +596,6 @@ def test_asking_for_help_with_something_is_a_request_for_that(text):
     from eli.execution.router_enhanced import route
     assert route(text)["action"] != "HELP"
 
-
-# ── a question about the world is not a question about ELI ───────────────────
 
 @pytest.mark.parametrize("text", ["what's a vector index?", "what is a knowledge graph", "what is faiss",
                                   "how does memory work in the brain", "how do i improve my memory",
@@ -650,12 +633,9 @@ def test_disputing_the_last_answer_is_not_a_question_about_the_memory_machinery(
         assert not is_answer_correction(not_a_dispute)
 
 
-# ── weather for a day ────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("text,place", [("check the weather for tomorrow", None), ("weather for tomorrow", None),
                                         ("what's the weather in Dublin tomorrow", "Dublin"), ("weather in Paris", "Paris"),
                                         ("what's the forecast for this weekend in Bristol", "Bristol"),
-                                        # what a question says after the place is no part of its name
                                         ("Is it fine though? What's the weather in Larchmere like?", "Larchmere"),
                                         ("how's the weather in Oakvale looking", "Oakvale"),
                                         ("what's the weather in Brightwater going to be like tomorrow?", "Brightwater"),
@@ -723,7 +703,7 @@ def test_where_is_asked_once_and_the_answer_completes_the_request(monkeypatch, p
     from eli.execution.router_enhanced import route
     _weather_net(monkeypatch, [])
     token = rc.session_id_var.set("weather-test-session")
-    in_conversation = rc.turn_facts_var.set({"conversation": "engine:user:weather-test-session"})   # as a turn has it
+    in_conversation = rc.turn_facts_var.set({"conversation": "engine:user:weather-test-session"})
     try:
         asked = ex.execute("GET_WEATHER", {"location": None, "_raw_user_text": "check the weather for tomorrow"})
         assert asked["response"] == "Where? Give me a town or city." and asked["error"] == "missing_location"
@@ -731,7 +711,7 @@ def test_where_is_asked_once_and_the_answer_completes_the_request(monkeypatch, p
         assert got["action"] == "GET_WEATHER" and got["args"]["location"] == "Dublin"
         assert got["meta"]["matched_by"] == "pending_proposal.answer"
         assert ex.execute("GET_WEATHER", got["args"])["response"].startswith("Forecast for Dublin, Leinster, IE, ")
-        again = ex.execute("GET_WEATHER", {"location": None, "_raw_user_text": "and the weather now"})   # remembered
+        again = ex.execute("GET_WEATHER", {"location": None, "_raw_user_text": "and the weather now"})
         assert again["response"].startswith("Weather for Dublin, Leinster, IE: 12°C")
     finally:
         rc.turn_facts_var.reset(in_conversation)
@@ -757,8 +737,6 @@ def test_opening_an_app_still_opens_it(text):
     assert route(text)["action"] in ("OPEN_APP", "OPEN_BROWSER", "PLAY_MEDIA", "OPEN_MEDIA_HUB")
 
 
-# ── "for tonight" says what it is about, not when to do it ───────────────────
-
 @pytest.mark.parametrize("text", ["help me plan a study session for tonight", "write a speech for tomorrow",
                                   "find a recipe for tonight", "i need to study tonight", "make a packing list for tomorrow",
                                   "prepare some questions for my interview tomorrow", "check the weather for tomorrow"])
@@ -780,7 +758,7 @@ def test_a_scheduled_test_run_is_stored_as_a_command_that_runs_tests():
     from eli.execution.router_enhanced import route
     job = route("run the test suite tonight")
     assert job["action"] == "SCHEDULE_TASK" and job["args"]["request"] == "run the test suite"
-    assert route(job["args"]["request"])["action"] == "RUN_TESTS"          # what the job does when it fires
+    assert route(job["args"]["request"])["action"] == "RUN_TESTS"
 
 
 def test_the_calendar_can_be_asked_about_a_month(agenda):
@@ -795,7 +773,7 @@ def test_the_calendar_can_be_asked_about_a_month(agenda):
 
 
 @pytest.mark.parametrize("said,offered", [
-    ("help me plan a study session for tonight", False),          # no time was given
+    ("help me plan a study session for tonight", False),
     ("i have a meeting this evening", False),
     ("i have a team meeting at 8pm tonight", True),
     ("got a dentist appointment tomorrow at 2.30pm", True),
@@ -809,16 +787,14 @@ def test_a_request_that_names_its_own_event_does_not_borrow_another_events_time(
     from datetime import datetime
     now = datetime(2026, 10, 5, 9, 5)
     said = "I was sure the ORBIT presentation was at 10am, but it is not until 7.30pm haha"
-    assert ag.from_text("add dentist appointment to my calendar", earlier=[said], now=now) is None      # asks when
+    assert ag.from_text("add dentist appointment to my calendar", earlier=[said], now=now) is None
     asked = ag.do_add_event({"text": "add dentist appointment to my calendar"}, earlier=[said], now=now)
     assert not asked["ok"] and asked["response"].startswith("I can add that. When is it?")
-    same = ag.from_text("add the ORBIT presentation to my calendar", earlier=[said], now=now)            # the same event
+    same = ag.from_text("add the ORBIT presentation to my calendar", earlier=[said], now=now)
     assert same["title"] == "ORBIT presentation" and datetime.fromtimestamp(same["start_ts"]).strftime("%H:%M") == "19:30"
-    it = ag.from_text("add it to my calendar", earlier=[said], now=now)                                   # names nothing
+    it = ag.from_text("add it to my calendar", earlier=[said], now=now)
     assert it["title"] == "ORBIT presentation" and datetime.fromtimestamp(it["start_ts"]).strftime("%H:%M") == "19:30"
 
-
-# ── offers made as statements, and questions from any action ─────────────────
 
 @pytest.mark.parametrize("reply,task", [
     ("That is the gist. Let me know if you'd like me to draft the cover letter.", "draft the cover letter"),
@@ -848,11 +824,11 @@ def test_yes_to_an_offer_made_as_a_statement_is_carried_out(proposals):
 
 
 @pytest.mark.parametrize("result,asks", [
-    ({"ok": False, "response": "Which file do you mean?"}, True),                       # any handler that asks
+    ({"ok": False, "response": "Which file do you mean?"}, True),
     ({"ok": False, "response": "No app called 'spotfy'. Did you mean 'spotify'?"}, True),
     ({"ok": False, "awaiting": {"command": "x", "action": "Y"}, "response": "When is it?"}, True),
-    ({"ok": False, "response": "The file could not be read."}, False),                  # a real failure
-    ({"ok": True, "response": "Done. Anything else?"}, False),                          # it worked
+    ({"ok": False, "response": "The file could not be read."}, False),
+    ({"ok": True, "response": "Done. Anything else?"}, False),
     ("Which file?", False),
 ])
 def test_an_action_that_answers_with_a_question_is_asking_not_failing(result, asks):
@@ -864,14 +840,13 @@ def test_an_offer_survives_the_tidying_of_the_stored_reply(proposals):
     from eli.cognition.output_governor import govern_output
     from eli.kernel.engine import CognitiveEngine
     offer = "That is the gist. Let me know if you'd like me to draft the cover letter."
-    assert govern_output(offer, is_grounded=False) == offer                        # a particular offer is kept
+    assert govern_output(offer, is_grounded=False) == offer
     assert govern_output("That is the gist. Let me know if you need anything else!", is_grounded=False) == "That is the gist."
     stored = []
     me = SimpleNamespace(memory=SimpleNamespace(add_conversation_turn=lambda role, text, *a, **k: stored.append(text)),
                          session_id="s", user_id="u", _in_nested_turn=lambda: False)
     token = rc.turn_facts_var.set({"user_input": "x"})
     try:
-        # even where the stored copy loses a sentence, what was offered is read from what was shown
         CognitiveEngine._store_assistant_turn(me, "Here it is. I'd be happy to turn this into a checklist if you'd like.")
         assert [i["command"] for i in pp.get_follow_up()["items"]] == ["turn this into a checklist"]
         assert stored == ["Here it is."]
@@ -901,7 +876,6 @@ def test_agreeing_to_save_what_eli_wrote_saves_it_as_written(monkeypatch, tmp_pa
     said = []
 
     def _create_file(args):
-        # CREATE_FILE's own contract: a file that is there is left as it is, and it says so
         from pathlib import Path
         p = Path(args["path"])
         if p.exists():
@@ -931,8 +905,6 @@ def test_agreeing_to_save_what_eli_wrote_saves_it_as_written(monkeypatch, tmp_pa
     assert written_before.read_text() == "The plan, in three lines.\n" and seen.messages.count("draft the patch") == 3
 
 
-# ── whose offer it is ─────────────────────────────────────────────────────────
-
 def _as(user, session, fn, *a, **k):
     tokens = [rc.turn_facts_var.set({"request_id": "req-x"})]
     if user is not None:
@@ -951,7 +923,7 @@ def test_an_offer_is_only_open_in_the_conversation_it_was_made_in():
     _as("member-a", "s1", pp.set_pending_proposal, "set a reminder for the ferry", from_reply=True)
     assert _as("member-b", "s2", pp.get_follow_up) is None
     assert _as("member-b", "s1", pp.get_follow_up) is None
-    assert _as(None, None, pp.get_follow_up) is None                       # the desktop's own
+    assert _as(None, None, pp.get_follow_up) is None
     assert _as("member-a", "s1", pp.get_follow_up)["command"] == "set a reminder for the ferry"
     _as("member-a", "s1", pp.clear_pending_proposal)
 
@@ -959,7 +931,7 @@ def test_an_offer_is_only_open_in_the_conversation_it_was_made_in():
 def test_elis_own_offer_outside_a_turn_does_not_replace_a_conversations():
     _as(None, None, pp.set_pending_proposal, "open the tide table", from_reply=True)
     _as("member-a", "s1", pp.set_pending_proposal, "set a reminder for the ferry", from_reply=True)
-    pp.set_pending_proposal("go for a walk while it is dry", summary="a check-in")   # the daemon, no turn
+    pp.set_pending_proposal("go for a walk while it is dry", summary="a check-in")
     assert _as("member-a", "s1", pp.get_follow_up)["command"] == "set a reminder for the ferry"
     assert _as(None, None, pp.get_follow_up)["command"] == "go for a walk while it is dry", "the newest thing said there"
     _as(None, None, pp.set_pending_proposal, "open the tide table", from_reply=True)
@@ -1021,9 +993,9 @@ def test_i_am_with_a_name_still_sets_it_typed_or_asked_for(proposals):
     from eli.execution.router_enhanced import route
     got = route("I'm Alex")
     assert got["action"] == "SET_USER_NAME" and got["args"]["name"] == "Alex"
-    assert got["meta"]["declared_by"] == "i_am_word"           # one word, not "my name is": the executor confirms
+    assert got["meta"]["declared_by"] == "i_am_word"
     pp.set_pending_proposal("", question="So, to start with, what should I call you?", from_reply=True)
-    got = route("i'm alex")                                     # speech arrives in lower case
+    got = route("i'm alex")
     assert got["action"] == "SET_USER_NAME" and got["args"]["name"].lower() == "alex"
     assert got["meta"]["declared_by"] == "answer_to_name_question"
 

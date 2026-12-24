@@ -66,8 +66,6 @@ def test_output_governor_and_sanitizer_apply_contract():
     assert normalize_assistant_text("question", raw) == "Visible final."
 
 
-# Words a private pass's parts go by are ordinary words too: an answer that lists branches, paths,
-# samples or candidates keeps them. Only a reply that shows it is a private pass's output loses them.
 ORDINARY_LABELLED = [
     "You have three git branches.\nBranches: main, dev, feature-x\nThe current one is dev.",
     "Here are the two files:\nPath 1: /home/user/a.txt\nPath 2: /home/user/b.txt\nBoth exist.",

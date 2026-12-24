@@ -72,8 +72,6 @@ def test_startup_probes_llama_before_launch():
     assert "repairing CPU backend" in text
 
 
-# ── preflight: report an incompatible CPU instead of dying with SIGILL ─────────
-
 import pytest as _pytest
 
 
@@ -89,7 +87,6 @@ def test_illegal_instruction_blocks_with_a_plain_message(_preflight_env, monkeyp
     monkeypatch.setattr(lcc, "runtime_smoke_test", lambda **k: (False, "illegal instruction (x)"))
     msg = lcc.preflight_runtime()
     assert msg and "missing an instruction" in msg
-    # the rebuild it names is of ELI's own build, with this CPU's flags
     assert "eli_env.py llama" in msg and "--force-reinstall" in msg and "cmake-flags" in msg
 
 
@@ -109,7 +106,7 @@ def test_the_verdict_is_cached_across_processes(_preflight_env, monkeypatch):
     calls = []
     monkeypatch.setattr(lcc, "runtime_smoke_test", lambda **k: calls.append(1) or (False, "illegal instruction"))
     first = lcc.preflight_runtime()
-    monkeypatch.setattr(lcc, "_memo", {})          # a fresh process: memo empty, file present
+    monkeypatch.setattr(lcc, "_memo", {})
     assert lcc.preflight_runtime() == first and len(calls) == 1
 
 
@@ -153,7 +150,6 @@ def test_a_rebuilt_engine_is_told_from_the_one_before_without_importing_it(_pref
     assert len(calls) == 2
 
 
-# What Windows reported on a PC whose CPU runs the engine: Smart App Control refused llama.dll.
 _BLOCKED_BY_WINDOWS = ("RuntimeError: Failed to load shared library 'C:\\ELI\\_internal\\llama_cpp\\lib\\llama.dll': "
                        "OSError: [WinError 4551] An Application Control policy has blocked this file")
 
@@ -164,7 +160,6 @@ def test_the_cause_is_told_from_what_loading_reported():
     assert lcc.runtime_failure("OSError: [WinError 193] %1 is not a valid Win32 application") == "machine"
     assert lcc.runtime_failure("illegal instruction (prebuilt wheel CPU backend incompatible)") == "cpu"
     assert lcc.runtime_failure("timeout") == "other"
-    # Windows' own code for an instruction the processor lacks counts as one, signed or not
     assert 0xC000001D in lcc._ILLEGAL_INSTRUCTION_EXITS and -1073741795 in lcc._ILLEGAL_INSTRUCTION_EXITS
     title, text = lcc.runtime_failure_notice(_BLOCKED_BY_WINDOWS)
     assert "Windows blocked" in title and "processor" not in (title + text).lower()

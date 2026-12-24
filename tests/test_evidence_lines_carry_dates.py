@@ -19,7 +19,6 @@ def test_age_labels():
 
 
 def test_weekday_comes_from_the_timestamp():
-    # 2026-08-24 was a Monday
     assert when_label(_ts("2026-08-24 19:01"), NOW).startswith("2026-08-24 Mon")
 
 
@@ -49,7 +48,7 @@ def test_an_older_summary_says_which_night_it_meant():
     assert out.startswith("[Thu 15 Oct 18:24, 5 days ago]")
     assert "last night" not in out and "the night before Thu 15 Oct" in out
     assert "today" not in out and "currently" not in out
-    assert as_of("today I feel fine", now - 60, now) == "today I feel fine"     # today's words are right as they are
+    assert as_of("today I feel fine", now - 60, now) == "today I feel fine"
 
 
 def test_a_memory_stored_again_keeps_the_date_it_was_said():

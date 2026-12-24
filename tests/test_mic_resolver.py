@@ -11,7 +11,6 @@ import eli.perception.mic_resolver as mr
 
 @pytest.fixture(autouse=True)
 def _reset(monkeypatch):
-    # Fresh module-level cache and clean env for every test.
     mr._CACHED = None
     for var in ("ELI_MIC_DEVICE_INDEX", "ELI_MIC_AUTORESOLVE", "PULSE_SOURCE",
                 "ELI_MIC_PULSE_SOURCE", "ELI_MIC_PROBE_TIMEOUT", "ELI_MIC_PROBE_MAX"):
@@ -27,7 +26,7 @@ def test_explicit_override_skips_probing(monkeypatch):
     c = mr.resolve_capture()
     assert c.device_index == 7
     assert c.pulse_source is None
-    assert called["probe"] is False  # never probed
+    assert called["probe"] is False
 
 
 def test_invalid_override_falls_through(monkeypatch):
@@ -51,7 +50,6 @@ def test_picks_first_live_candidate(monkeypatch):
              (20, "alsa_input.built_in", "pulse:alsa_input.built_in", "pulse"),
              (20, "bluez_input.headset", "pulse:bluez_input.headset", "pulse")]
     monkeypatch.setattr(mr, "_candidates", lambda: cands)
-    # default-source dead, built-in live.
     live = {"alsa_input.built_in"}
     monkeypatch.setattr(mr, "_probe", lambda idx, src, t: src in live)
     c = mr.resolve_capture()
@@ -61,7 +59,6 @@ def test_picks_first_live_candidate(monkeypatch):
 
 
 def test_default_source_is_pinned_when_live(monkeypatch):
-    # Explicit default-source pin is tried before the unpinned default route.
     cands = [(20, "bluez_input.default", "pulse:bluez_input.default", "pulse"),
              (20, None, "pulse:default-source", "pulse")]
     monkeypatch.setattr(mr, "_candidates", lambda: cands)
@@ -92,7 +89,7 @@ def test_result_is_cached(monkeypatch):
     first = mr.resolve_capture()
     second = mr.resolve_capture()
     assert first is second
-    assert calls["n"] == 1  # not re-probed
+    assert calls["n"] == 1
 
 
 def test_force_rebuilds(monkeypatch):
@@ -105,12 +102,11 @@ def test_force_rebuilds(monkeypatch):
 
 
 def test_pulse_source_ordering(monkeypatch):
-    # default first, then alsa_input (wired), then bluez, then other.
     listing = "\n".join([
         "1\tother_input\tPipeWire\ts16le\tIDLE",
         "2\talsa_input.pci\tPipeWire\ts16le\tIDLE",
         "3\tbluez_input.hs\tPipeWire\ts16le\tIDLE",
-        "4\talsa_output.x.monitor\tPipeWire\ts16le\tSUSPENDED",  # excluded
+        "4\talsa_output.x.monitor\tPipeWire\ts16le\tSUSPENDED",
         "5\tbluez_input.default\tPipeWire\ts16le\tIDLE",
     ])
 
@@ -124,8 +120,8 @@ def test_pulse_source_ordering(monkeypatch):
     monkeypatch.setattr(mr, "_pactl", fake_pactl)
     names, default = mr._pulse_sources()
     assert default == "bluez_input.default"
-    assert "alsa_output.x.monitor" not in names  # monitors excluded
-    assert names[0] == "bluez_input.default"      # default first
+    assert "alsa_output.x.monitor" not in names
+    assert names[0] == "bluez_input.default"
     assert names.index("alsa_input.pci") < names.index("bluez_input.hs")
     assert names.index("bluez_input.hs") < names.index("other_input")
 
@@ -134,7 +130,6 @@ def test_diagnostics_shape_without_probe():
     d = mr.diagnostics()
     assert set(d) >= {"autoresolve_enabled", "probe_timeout_s",
                       "resolved_device_index", "resolved_reason"}
-    # No probe forced → resolved fields are None.
     assert d["resolved_device_index"] is None
 
 
@@ -178,14 +173,12 @@ def test_the_input_the_system_is_set_to_comes_before_a_usb_microphone(monkeypatc
     assert labels[0] == "portaudio:25:bluez_input.00_11_22_33_44_55.0"
     assert labels[1] == "portaudio:5:Example USB Microphone: USB Audio (hw:1,0)", "the rest keep their order"
     assert len(labels) == len(set(labels)), "the chosen input is not offered twice"
-    # PortAudio without its own list of sources: the source is pinned through the 'pulse' device
     labels = _offered(monkeypatch, "linux", 0, [d for d in _LINUX if d[0] != 25], "bluez_input.00_11_22_33_44_55.0")
     assert labels[0] == "pulse:bluez_input.00_11_22_33_44_55.0"
 
 
 def test_a_loopback_of_the_speakers_is_no_chosen_input(monkeypatch):
     assert _offered(monkeypatch, "linux", 0, _LINUX, "alsa_output.example.monitor")[0].startswith("portaudio:5:")
-    # without pactl the ALSA default may be a loopback: hardware first, as before
     assert _offered(monkeypatch, "linux", 0, _LINUX)[0].startswith("portaudio:5:")
     win = [(0, "Microphone Array (Example Audio)"), (1, "Microsoft Sound Mapper - Input"), (2, "Stereo Mix (Example Audio)"),
            (3, "Example USB Microphone")]
@@ -218,7 +211,7 @@ def test_windows_ranked_portaudio_candidates(monkeypatch):
     assert labels[0].startswith("portaudio:2:")
     assert labels.index("portaudio:2:Headset Microphone (Turtle Beach Recon Chat)") < \
         labels.index("portaudio:3:Headset (Turtle Beach Recon Game)")
-    assert labels[-1].startswith("portaudio:1:")  # Sound Mapper last
+    assert labels[-1].startswith("portaudio:1:")
 
 
 def test_macos_ranked_portaudio_candidates(monkeypatch):

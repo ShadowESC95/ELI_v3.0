@@ -49,8 +49,6 @@ def config_path() -> Path:
     return Path(config_dir()) / "mcp_servers.json"
 
 
-# Config i/o
-
 def _read() -> Dict[str, Dict[str, Any]]:
     p = config_path()
     if not p.is_file():
@@ -92,8 +90,6 @@ def get_server(server_id: str) -> Optional[Dict[str, Any]]:
         entry = _read().get(str(server_id))
         return {"id": str(server_id), **entry} if entry else None
 
-
-# Validation + runtime preflight
 
 def validate_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
     problems: List[str] = []
@@ -174,8 +170,6 @@ def check_runtime(entry: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": False, "runtime": command, "found": None,
             "reason": f"'{command}' is not installed or not on PATH. {hint}".strip()}
 
-
-# The handshake: proof it actually works
 
 def _rpc(payload: Dict[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False) + "\n"
@@ -280,8 +274,6 @@ def probe(entry: Dict[str, Any], *, timeout: Optional[float] = None) -> Dict[str
         sess.stop()
 
 
-# Install / manage
-
 def install_server(entry: Dict[str, Any], *, verify: bool = True, enable: bool = False,
                    timeout: Optional[float] = None, allow_uncontained: bool = False) -> Dict[str, Any]:
     """Add an MCP server to the one config ELI reads: validate, check the runtime, run the handshake, and only
@@ -317,7 +309,6 @@ def install_server(entry: Dict[str, Any], *, verify: bool = True, enable: bool =
         servers = _read()
         servers[sid] = {
             **e,
-            # Installed disabled by default: reaching ELI's actions is a separate decision.
             "enabled": bool(enable),
             "installed": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "verified": bool(probe_result.get("ok")),

@@ -98,7 +98,7 @@ class _Transport(ServiceInterface):
     @Shuffle.setter
     def Shuffle(self, value: "b"):
         self.player.asked.append(("Shuffle", value))
-        if self.player.takes_shuffle:       # some players take the request and keep their own setting
+        if self.player.takes_shuffle:
             self.player.shuffle = value
 
     @dbus_property()

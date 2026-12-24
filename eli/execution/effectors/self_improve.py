@@ -29,7 +29,6 @@ def _h_self_analyze(a, args):
         _window_days = int((args or {}).get("days") or DEFAULT_ANALYSIS_DAYS)
         failures = engine.analyze_failures(limit=10, days=_window_days,
                                            min_cluster_size=1)
-        # State the lookback window, or "0 recent issues" reads as "nothing is wrong".
         lines = [f"Self-Analysis Report ({len(failures)} open issue(s) "
                  f"in the last {_window_days} day(s)):"]
 
@@ -37,10 +36,9 @@ def _h_self_analyze(a, args):
             text = " ".join(str(value or "").split())
             return text if len(text) <= limit else text[: max(0, limit - 3)] + "..."
 
-        _rc_llm_budget = [3]  # the model is asked for at most three causes per report
+        _rc_llm_budget = [3]
 
         def _llm_root_cause(ui, err):
-            # The model guesses a cause for failures no signature covers, as background work.
             low = f"{ui}\n{err}".lower()
             if any(x in low for x in (
                 "missing app name", "missing topic", "give the voice a name",
@@ -68,7 +66,6 @@ def _h_self_analyze(a, args):
                 return None
 
         def _descriptive_cause(err):
-            # Without the model: a description that still differs per failure.
             err = (err or "").strip()
             first = err.splitlines()[0][:160] if err else ""
             m = re.search(r"\b([A-Za-z_]+Error|Exception)\b", err)
@@ -81,7 +78,7 @@ def _h_self_analyze(a, args):
             err = str(failure.get("error") or "")
             low = f"{ui}\n{err}".lower()
             if err.startswith(("anomaly (", "background job failed")):
-                return err      # what the pipeline recorded, not a guess at it
+                return err
             if "missing topic for document generation" in low:
                 return (
                     "GENERATE_DOCUMENT was called without topic/name/target — "
@@ -132,7 +129,6 @@ def _h_self_analyze(a, args):
                     "The router produced an action that the executor did not implement, "
                     "so the engine fell back into chat/synthesis instead of returning grounded output."
                 )
-            # No signature matches: the model guesses the cause, or it is described.
             return _llm_root_cause(ui, err) or _descriptive_cause(err)
 
         for f in failures[:10]:
@@ -169,10 +165,8 @@ def _h_self_analyze(a, args):
         if (args or {}).get("suggest"):
             from eli.runtime.self_improvement import analysis_lines
             lines += [""] + analysis_lines(engine.analyze_and_improve(), limit=5)
-        # The live self-model block is private prompt context: never appended to this report.
 
         msg = "\n".join(lines)
-        # A review eases repair_pressure, or it builds into an endless proactive SELF_ANALYZE loop.
         try:
             from eli.world.world_event_bus import fire_world_event as _fwe_sa
             _fwe_sa(
@@ -199,10 +193,8 @@ def _h_self_improve(a, args):
     if mode == "analyze" and any(k in _raw_si for k in ("self fix", "apply patch", "patch cycle")):
         mode = "patch"
     if mode == "patch":
-        # the patch cycle proposes and waits for the owner's yes, as "fix your own code" does
         return _h_self_patch(a, args)
     if mode == "propose":
-        # The coding agent makes many model calls one after another, so it runs as a background job.
         from eli.execution.effectors.coding import _maybe_background_code_work
         _bg = _maybe_background_code_work(a, dict(args or {}, mode="propose"))
         if _bg is not None:
@@ -340,7 +332,6 @@ def _h_self_report(a, args):
     rep = _runtime_status_report()
     runtime_eff = rep.get('runtime') or {}
     settings_req = rep.get('settings') or {}
-    # The user's confirmed profile name belongs in identity evidence (the source USER_IDENTITY_SUMMARY uses).
     try:
         from eli.kernel.state import get_user_name as _gun_sr
         _active_user = str(_gun_sr("") or "").strip()
@@ -373,14 +364,12 @@ def _h_self_report(a, args):
             "batch_size": settings_req.get('batch_size', 'unknown'),
         },
     }
-    # Runtime health: recommended vs effective, so the model can flag an underused GPU or oversized ctx.
     try:
         _eff_layers = int(runtime_eff.get('n_gpu_layers') or 0)
         _eff_ctx = int(runtime_eff.get('n_ctx') or 0)
         _rec_ctx = int(settings_req.get('hw_profile_n_ctx') or 0)
         _rec_layers = int(settings_req.get('hw_profile_n_gpu_layers') or 0)
         _concerns = []
-        # A larger context costs GPU layers only when fewer are on the card than the profile found room for.
         if _rec_ctx and _eff_ctx > _rec_ctx and _rec_layers and _eff_layers < _rec_layers:
             _concerns.append(
                 f"context {_eff_ctx} is above the hardware profile's {_rec_ctx} and {_eff_layers} of the "
@@ -408,7 +397,6 @@ def _h_self_report(a, args):
     )
     if _active_user:
         summary += f" You're {_active_user}."
-    # how its actions have fared here lately, from the record, the ones with failures first
     try:
         from eli.runtime.action_outcomes import report as _outcomes_report
         _rep = _outcomes_report(limit=3)
@@ -417,14 +405,13 @@ def _h_self_report(a, args):
         ev["actions"] = _rep["actions"]
     except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
         log.debug("action outcomes unavailable to the self report", exc_info=True)
-    # content and response are the plain summary; the structured data stays in report and evidence.
     return {'ok': bool(rep.get('ok', True)), 'action': a, 'report': rep,
             'evidence': ev, 'content': summary, 'response': summary}
 
 
 def _h_self_upgrade(a, args):
     request = (args or {}).get('request', '')
-    _asked_at = time.time()        # an offer of a fix made while the upgrade ran stands
+    _asked_at = time.time()
     try:
         from eli.kernel.self_upgrade import SelfUpgrader
         inst = SelfUpgrader()
@@ -435,7 +422,6 @@ def _h_self_upgrade(a, args):
             result = inst.generate_patch(request)
         else:
             result = inst.upgrade(request)
-        # An upgrade request that also named files or asked to examine runs the code examiner too.
         try:
             from eli.runtime import code_examiner as _ce
             _low = str(request or "").lower()
@@ -447,7 +433,6 @@ def _h_self_upgrade(a, args):
                 _paths = _ce.resolve_targets(request)
                 if _paths:
                     _findings = _ce.examine(_paths)
-                    # Report-only policy: a fix is offered only for real breakage in named files.
                     _named = bool(_ce._extract_named_paths(request))
                     _fixable = [f for f in _findings if _ce.is_real_breakage(f)]
                     if _named and _fixable:
@@ -459,7 +444,6 @@ def _h_self_upgrade(a, args):
                                           allow_fix=(_named and bool(_fixable)))
         except Exception as _ex_exc:
             log.debug(f"[SELF_UPGRADE] examine stage skipped: {_ex_exc}")
-        # Report the real outcome of the upgrade.
         _state = getattr(inst, 'upgrade_state', 'failed')
         return {'ok': _state in ('upgraded', 'current'), 'action': a,
                 'upgrade_state': _state, 'upgraded': bool(getattr(inst, 'upgraded', False)),

@@ -48,7 +48,6 @@ def test_recommend_cpu_path_matches_ram_not_igpu_vram(monkeypatch):
         "eli.core.hardware_profile._llama_gpu_offload_available",
         lambda: False,
     )
-    # a real file says how long a context it was trained for (32k for this 3B)
     monkeypatch.setattr("eli.core.startup_hardware_optimizer._gguf_metadata_ctx", lambda p: 32768)
     rec = recommend(_igpu_hw(), _models())
     assert rec.n_gpu_layers == 0
@@ -72,11 +71,10 @@ def test_recommend_threads_and_kv_on_iris_class(monkeypatch):
         "eli.core.hardware_profile._llama_gpu_offload_available",
         lambda: False,
     )
-    # a model trained on 32k: 4.7 GB available cannot hold that at fp16, so the cache is quantized
     monkeypatch.setattr("eli.core.startup_hardware_optimizer._gguf_metadata_ctx", lambda p: 32768)
     rec = recommend(_igpu_hw(ram_gb=8.0, avail_gb=4.7), _models())
-    assert rec.n_threads == 7  # 8 cores, CPU-bound → leave 1
-    assert rec.cache_type_k == "q8_0"      # the quantized cache that answers the same as fp16
+    assert rec.n_threads == 7
+    assert rec.cache_type_k == "q8_0"
     assert rec.use_mmap is True
     assert rec.use_mlock is False
 
@@ -96,8 +94,8 @@ def test_compute_mode_cpu_forces_zero_layers(monkeypatch):
 
 
 @pytest.mark.parametrize("integrated,free_vram_mb,avail_gb", [
-    (True, 3800, 4.5),          # a laptop's integrated GPU, taking its share of the same RAM
-    (False, 7400, 6.0),         # an 8 GB card in a machine with little RAM free
+    (True, 3800, 4.5),
+    (False, 7400, 6.0),
 ])
 def test_the_model_chosen_from_several_fits_what_the_gpu_leaves_in_ram(gpu_offload_runtime, integrated,
                                                                        free_vram_mb, avail_gb):
@@ -111,10 +109,9 @@ def test_the_model_chosen_from_several_fits_what_the_gpu_leaves_in_ram(gpu_offlo
         hw.gpu_name, hw.gpu_vendor = "NVIDIA GeForce RTX 3070", "nvidia"
     big = {"name": "big.gguf", "path": "/m/big.gguf", "size_gb": 18.0, "size_bytes": int(18.0 * 1024 ** 3)}
     small = {"name": "small.gguf", "path": "/m/small.gguf", "size_gb": 0.7, "size_bytes": int(0.7 * 1024 ** 3)}
-    # a context short enough that the large model's cache leaves room for some of its layers on the GPU
     rec = recommend(hw, [big, small], user_ctx=4096)
     assert rec.model_path == small["path"], rec.reasoning
-    roomy = _igpu_hw(ram_gb=64.0, avail_gb=56.0)       # with the RAM for what is left over it is chosen
+    roomy = _igpu_hw(ram_gb=64.0, avail_gb=56.0)
     roomy.gpu_integrated = integrated
     roomy.free_vram_mb = roomy.total_vram_mb = free_vram_mb
     assert recommend(roomy, [big, small], user_ctx=4096).model_path == big["path"]

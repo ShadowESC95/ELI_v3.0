@@ -55,14 +55,12 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         finally:
             conn.close()
 
-    # 0) Data directories (idempotent mkdir via platformdirs/paths).
     def _paths():
         from eli.core.paths import get_paths
         get_paths()
         return "data/config/cache/models dirs ready"
     _step("paths", _paths)
 
-    # 0b) Repair stores left unwritable by a root/sudo run before any store opens one (several share user.sqlite3).
     def _repair():
         from pathlib import Path
         from eli.core.paths import db_dir
@@ -72,7 +70,6 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "; ".join(fixed) if fixed else "all stores writable"
     _step("writability", _repair)
 
-    # 0c) Blank schema-only DB templates (config/templates/db/) are copied into an empty artifacts/db/ before live schema init.
     def _seed_templates():
         import shutil
         from pathlib import Path
@@ -105,32 +102,27 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "no template dir found — schema will be built live"
     _step("db.templates", _seed_templates)
 
-    # 1) user.sqlite3 — core memory schema (memories, conversations, habits, ...).
     def _memory():
         from eli.memory import get_memory
         get_memory()
         return "memory schema"
     _step("user.memory", _memory)
 
-    # 2) user.sqlite3 — profile/User-Model schema (user_patterns, user_model,
-    #    observations, session_summaries). Tables only; no profile rows written.
     def _profile():
         from eli.runtime.profile_extractor import ensure_profile_tables
         ensure_profile_tables()
         return "user_patterns, user_model, observations, session_summaries"
     _step("user.profile", _profile)
 
-    # 3) user.sqlite3 — knowledge-graph schema (kg_entities/*, kg_relations).
     def _kg():
         from eli.memory.knowledge_graph import KnowledgeGraph
         KnowledgeGraph()
         return "kg_entities, kg_relations"
     _step("user.knowledge_graph", _kg)
 
-    # 4) system_index.sqlite3 (regenerable environment data) is filled on a fresh install so "open <app>" works; scanned only when empty.
     def _sysindex():
         from eli.memory.system_index import SystemIndex
-        idx = SystemIndex()  # ensures schema
+        idx = SystemIndex()
         try:
             _n = int(idx.conn.execute("SELECT COUNT(*) FROM executables").fetchone()[0] or 0)
         except Exception:
@@ -144,16 +136,12 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "desktop_apps, executables, recent_files, user_dirs"
     _step("system_index", _sysindex)
 
-    # 5) coding_memory.sqlite3 — code bug-fix memory.
     def _coding():
         from eli.coding.bug_memory import BugMemory
         BugMemory()
         return "coding_bug_fixes"
     _step("coding_memory", _coding)
 
-    # 6) agent.sqlite3 — agent dispatch + metrics telemetry, ELI's own memory (a Memory store like the
-    #    user's: the memory schema, the profile tables its upkeep reads and the events it records), its
-    #    lessons and its self-repair records.
     def _agent():
         import sqlite3
         from eli.cognition.agent_bus import ensure_agent_tables
@@ -171,26 +159,20 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "agent_dispatches, agent_metrics, memory schema, profile, runtime_events, lessons, self-repair"
     _step("agent", _agent)
 
-    # 7) user.sqlite3 news cache schema (news_articles + FTS) and reflections; constructing NewsFetcher fetches nothing.
     def _news():
         from eli.tools.news.news_fetcher import NewsFetcher
-        NewsFetcher()  # __init__ → _ensure_db(): news_articles, news_fts, triggers
+        NewsFetcher()
         from eli.tools.news import news_synthesis as _ns
-        _ns._conn().close()  # creates news_reflections
+        _ns._conn().close()
         return "news_articles, news_fts, news_reflections"
     _step("user.news", _news)
 
-    # 8) user.sqlite3 — runtime-events evidence ledger (telemetry signatures used by
-    #    autonomy/goal-genesis). Schema only; no events written.
     def _events():
         from eli.runtime.evidence_ledger import _connect
         _built(_connect())
         return "runtime_events"
     _step("user.runtime_events", _events)
 
-    # 9) user.sqlite3 — the tables the modules that write them would otherwise make on first use, so a
-    #    fresh install and the shipped templates hold every table (tools/seed_template_dbs.py --check
-    #    finds one the code makes that the first run does not).
     def _user_owned():
         import sqlite3
         from eli.cognition import emotion_timeline, thoughts
@@ -203,8 +185,6 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "emotion_events, memory_claims, thoughts, working_memory_pins"
     _step("user.owned", _user_owned)
 
-    # 10) The stores of their own: ELI's calendar, capability state, the orchestrator's audit ledger,
-    #     the document index, the coding repo index and the job queue.
     def _own_stores():
         from eli.coding.repo_index import get_repo_index
         from eli.memory.document_index import DocumentIndex
@@ -218,7 +198,6 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "agenda, capability_state, orchestrator_audit, documents, coding_repo_index, jobs"
     _step("own_stores", _own_stores)
 
-    # 11) persona.auto.txt — runtime overlay seeded from the template when absent (git ignores the live file).
     def _persona_overlay():
         from eli.core.paths import persona_auto_path
         dest = persona_auto_path()
@@ -296,7 +275,7 @@ def main() -> int:
     if failed:
         print(f"[WARN] {len(failed)} store(s) deferred to first launch: "
               + ", ".join(n for n, _, _ in failed))
-        return 0  # non-fatal: stores self-build lazily on first use
+        return 0
     print(f"[OK] All {len(results)} architecture steps ready — no personal data written.")
     return 0
 

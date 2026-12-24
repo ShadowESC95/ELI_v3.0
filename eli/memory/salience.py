@@ -36,7 +36,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-GAIN = 0.25                 # the learning rate: the share of the remaining distance to one a full surprise covers
+GAIN = 0.25
 
 
 def _weight(provenance: str) -> float:
@@ -50,22 +50,14 @@ def beta_mean(evidence_for: float, evidence_against: float = 0.0) -> float:
     return claim_confidence([max(0.0, float(evidence_for))], [max(0.0, float(evidence_against))])
 
 
-# What a message states: the words below are English statement grammar, never topics.
-
-# A question to ELI: it ends asking, or opens the way an English question does.
 _ASKS = re.compile(r"^(?:what|who|whom|whose|when|where|why|how|which|whether|is|are|was|were|am|do|does|did|"
                    r"can|could|will|would|should|shall|may|might|have|has|had|tell\s+me)\b", re.I)
-# Words that only open a sentence ("by the way, I'm…", "oh and my…"): taken off before the speaker is read.
 _OPENER = re.compile(r"^(?:(?:by\s+the\s+way|btw|fyi|well|so|also|oh|and|but|anyway|actually|honestly|ok|okay|yeah|"
                      r"yes|no|hey|hi|right|just\s+so\s+you\s+know|for\s+the\s+record)\b[\s,:-]*)+", re.I)
-# The user speaking of themselves: the clause's subject is the first person.
 _FIRST_PERSON = re.compile(r"^(?:i|i['’]m|im|i['’]ve|i['’]d|i['’]ll|we|we['’]re|we['’]ve|my|our|mine)\b", re.I)
-# A clause put to ELI ("I want you to…", "I need you…"): about the exchange, not the user's life.
 _TO_ELI = re.compile(r"\b(?:you|your|yours|u)\b", re.I)
-# A past negation ("I didn't have time") tells of an episode that did not happen; a standing one ("I don't eat meat") is a fact.
 _PAST_NEGATION = re.compile(r"\b(?:didn['’]?t|did\s+not|wasn['’]?t|was\s+not|weren['’]?t|were\s+not|hadn['’]?t|"
                             r"had\s+not|couldn['’]?t|could\s+not)\b", re.I)
-# A question inside a statement ("I don't know if…"): what follows is something the user does not know.
 _EMBEDDED_QUESTION = re.compile(r"\b(?:what|where|when|why|how|which|who|whom|whose|whether|if)\b", re.I)
 
 
@@ -138,8 +130,6 @@ def states_about_user(text: str) -> bool:
     return False
 
 
-# Said to ELI of ELI: the clause's subject is the second person ("your birthday is…", "you were set up in…"), or ELI
-# by name, said of again as kept. What it says ELI is or has runs to the clause's first comma.
 _OF_ELI = re.compile(r"^(?:(?:your|eli['’]s)\s+(?P<what>[a-z][\w'’ -]{0,40}?)\s+(?P<be>is|was|are|were)"
                      r"|(?:you|eli)\s+(?P<be2>are|is|were|was)|you['’](?P<re>re))\s+(?P<value>[^,;]+)", re.I)
 
@@ -177,8 +167,6 @@ def _names_something(value: str, *, shouting: bool) -> bool:
     words = value.split()
     return not shouting and any(w[:1].isupper() for w in words[1:] or words) and not value.isupper()
 
-
-# Novelty: what the statement tells ELI that it did not already hold
 
 def _held_chance(fact: Dict[str, Any], held_claims: List[Dict[str, Any]], graph_holds) -> float:
     """The chance ELI already gave this fact: the sureness of the same value standing as a claim, 1 for a
@@ -220,19 +208,16 @@ def importance_of(text: str, *, source: str = "user", kind: str = "memory", tags
         if asked:
             out["asked"] = True
             evidence += _weight("user_explicit")
-        # A fact of a kind ELI's readers read is the user's word (user_explicit); any other statement of theirs is user_passing.
         if asked or states_about_user(text) or said_of_eli(text) or _policy.is_read_from_user(source):
             out["stated"] = True
             new = novelty(text, held_claims=held_claims, graph_holds=graph_holds)
             if new is None and _policy.is_read_from_user(source):
-                new = 1.0          # written down by one of ELI's readers: a fact of a kind it reads
+                new = 1.0
             out["novelty"] = new
             evidence += (_weight("user_passing") if new is None else _weight("user_explicit") * new)
     out["importance"] = round(beta_mean(evidence), 4)
     return out
 
-
-# Surprise
 
 def importance_gain(magnitude: float) -> float:
     """The importance a surprise of this size adds: GAIN times the error, 0..GAIN."""
@@ -255,7 +240,7 @@ def note_surprise(kind: str, magnitude: float, *, subjects: Iterable[str], why: 
         try:
             from eli.kernel.request_context import request_id_var
             request_id = str(request_id_var.get() or "")
-        except ImportError:                 # no turn to have it in: kept without a ref
+        except ImportError:
             request_id = ""
     gain = importance_gain(magnitude)
     named = [str(s).strip() for s in (subjects or []) if str(s).strip()]
@@ -274,7 +259,6 @@ def note_surprise(kind: str, magnitude: float, *, subjects: Iterable[str], why: 
             log.debug("importance not raised: %s", failure)
             touched = []
     try:
-        # ELI's world hears it: curiosity is the mean size of the sitting's surprises (autonomy_engine).
         from eli.world.world_event_bus import fire_world_event
         fire_world_event("surprise", "salience", str(why or kind)[:200],
                          {"magnitude": max(0.0, min(1.0, float(magnitude or 0.0))), "subjects": named[:3]})

@@ -20,10 +20,6 @@ def _make_engine():
     return CognitiveEngine(auto_init_gguf=False)
 
 
-# ---------------------------------------------------------------------------
-# Canonical key resolution
-# ---------------------------------------------------------------------------
-
 class TestCanonicalKeyResolution:
 
     def test_chain_of_thought_key_resolves(self):
@@ -55,10 +51,6 @@ class TestCanonicalKeyResolution:
         assert profile["mode"] == "quick"
 
 
-# ---------------------------------------------------------------------------
-# Alias key resolution (the 'cot' bug)
-# ---------------------------------------------------------------------------
-
 class TestAliasKeyResolution:
 
     @pytest.mark.parametrize("alias,canonical", [
@@ -74,7 +66,6 @@ class TestAliasKeyResolution:
     def test_alias_resolves_to_canonical_mode_key(self, alias, canonical):
         """_mode_profile(alias) must resolve to the canonical mode — not 'quick' fallback."""
         engine = _make_engine()
-        # Inject a settings stub that only has the alias key, not the canonical one
         fake_settings = {
             "mode_presets": {
                 alias: {
@@ -114,10 +105,6 @@ class TestAliasKeyResolution:
         )
 
 
-# ---------------------------------------------------------------------------
-# Fallback defaults are realistic for each mode
-# ---------------------------------------------------------------------------
-
 class TestFallbackDefaults:
 
     @pytest.mark.parametrize("mode,min_tokens", [
@@ -150,10 +137,6 @@ class TestFallbackDefaults:
                 )
 
 
-# ---------------------------------------------------------------------------
-# Per-mode algorithm keys are present
-# ---------------------------------------------------------------------------
-
 class TestPerModeAlgorithmKeys:
 
     def test_chain_of_thought_has_reasoning_temperature(self):
@@ -161,17 +144,11 @@ class TestPerModeAlgorithmKeys:
         so _run_chain_of_thought can use per-stage temperatures."""
         engine = _make_engine()
         profile = _mode_profile(engine, "chain_of_thought")
-        # Either the preset has them or the algorithm falls back to derivations —
-        # just confirm the profile is not the quick-mode stub
         assert profile["mode"] == "chain_of_thought"
         assert float(profile.get("temperature", 1.0)) <= 0.7, (
             "CoT temperature should be ≤ 0.7 to reduce rambling in scratchpad"
         )
 
-
-# ---------------------------------------------------------------------------
-# canonical_mode() from reasoning_modes.py resolves all aliases
-# ---------------------------------------------------------------------------
 
 class TestCanonicalModeFunction:
 
@@ -187,14 +164,12 @@ class TestCanonicalModeFunction:
         ("tree_of_thoughts", "tree_of_thoughts"),
         ("constitutional",   "constitutional_ai"),
         ("constitutional_ai","constitutional_ai"),
-        # GUI combo box labels (strippable)
         ("⚡ Quick",         "quick"),
         ("🔗 CoT",           "chain_of_thought"),
         ("🌳 ToT",           "tree_of_thoughts"),
     ])
     def test_canonical_mode_resolves(self, raw, expected):
         from eli.cognition.reasoning_modes import canonical_mode
-        # Strip emoji prefixes that the GUI adds
         import re
         clean = re.sub(r"^[^\w]+", "", raw).strip()
         result = canonical_mode(clean)

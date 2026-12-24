@@ -11,9 +11,6 @@ Fix: each segment's result dict is checked for `confidence`; anything below
 """
 from eli.kernel.engine import CognitiveEngine
 
-# Since 2026-10-03 the live message above isn't split at all: only parts that open
-# like a question are, and "Well we just need to..." doesn't. The gate below is still
-# needed when two real questions arrive together, so it's tested with those.
 COMPOUND = (
     "What is the quickest way to send a recorded letter to the county council "
     "these days? What is the news headline about the comet that passed last "
@@ -83,8 +80,6 @@ def test_both_low_confidence_falls_through_to_normal_single_pass():
         {"response": "also garbage", "confidence": 0.2},
     ])
     out = eng.process(COMPOUND, stream=False)
-    # Falls through past the splitter entirely; whatever the normal pipeline
-    # does next, it must not be the raw garbled sub-answers joined together.
     assert out != "garbage\n\nalso garbage"
 
 

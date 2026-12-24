@@ -42,8 +42,7 @@ os.environ.setdefault("ELI_NO_GUI", "1")
 
 _ELI_DIR = (_REPO / "eli").resolve()
 
-# ── line tracer (dependency-free) ──────────────────────────────────────────
-_hits: "defaultdict[str, Counter]" = defaultdict(Counter)   # file → {lineno: count}
+_hits: "defaultdict[str, Counter]" = defaultdict(Counter)
 _tracing = False
 
 
@@ -69,7 +68,6 @@ def _stop_trace():
     _tracing = False
 
 
-# ── universes (denominators) ────────────────────────────────────────────────
 def _executable_lines(path: Path) -> set:
     """AST statement linenos — a fair 'could-execute' denominator."""
     try:
@@ -97,7 +95,6 @@ def _agent_universe() -> list:
     return [getattr(a, "name", "?") for a in B._ALL_AGENTS]
 
 
-# ── turn corpus ─────────────────────────────────────────────────────────────
 def _load_turns(limit: int = 0):
     turns = []
     conv_dir = _REPO / "artifacts" / "conversations"
@@ -111,7 +108,6 @@ def _load_turns(limit: int = 0):
                 t = str(m.get("content") or "").strip()
                 if t:
                     turns.append(t)
-    # eval cases too
     try:
         import yaml
         cases = yaml.safe_load((Path(__file__).with_name("cases.yaml")).read_text())
@@ -125,7 +121,6 @@ def _load_turns(limit: int = 0):
     return turns
 
 
-# ── run ─────────────────────────────────────────────────────────────────────
 def _run(turns, mode):
     from tools.eval import eli_driver as D
     actions = Counter()
@@ -148,7 +143,7 @@ def _run(turns, mode):
                         agents[a] += 1
                 except Exception:
                     errors += 1
-            else:  # engine
+            else:
                 r = D.run_engine(t)
                 if not r.get("skipped"):
                     actions[r.get("action") or "?"] += 1
@@ -159,10 +154,9 @@ def _run(turns, mode):
     return actions, agents, errors, elapsed
 
 
-# ── analyse ───────────────────────────────────────────────────────────────--
 def _analyse():
     per_file = {}
-    pkg = defaultdict(lambda: [0, 0, 0])   # pkg → [hit_lines, exec_lines, hit_count]
+    pkg = defaultdict(lambda: [0, 0, 0])
     for py in _ELI_DIR.rglob("*.py"):
         execset = _executable_lines(py)
         if not execset:
@@ -203,7 +197,6 @@ def main(argv=None) -> int:
           f"{tot_hit}/{tot_exec}  ({100.0*tot_hit/max(tot_exec,1):.1f}%)   "
           f"[{elapsed:.1f}s, {errors} errs]\n")
 
-    # actions
     universe = _action_universe()
     fired = set(a for a in actions if a and a != "?")
     print(f"  ACTIONS routed: {len(fired)} distinct  (executor knows ~{len(universe)})")
@@ -211,7 +204,6 @@ def main(argv=None) -> int:
         print(f"      {n:5d}  {a}")
     print()
 
-    # agents
     if args.mode in ("agents", "engine") and agents:
         roster = _agent_universe()
         fired_a = set(agents)
@@ -221,7 +213,6 @@ def main(argv=None) -> int:
             print(f"      {mark} {a:18s} {agents.get(a,0)}")
         print()
 
-    # heatmap by package
     print("  MODULE HEATMAP (package · % stmt-lines hit · total line-hits):")
     rows = sorted(pkg.items(), key=lambda kv: kv[1][2], reverse=True)
     for name, (h, e, c) in rows:
@@ -231,7 +222,6 @@ def main(argv=None) -> int:
         print(f"      [{band}] eli/{name:14s} {pct:5.1f}%  hits={c:<7d} {bar}")
     print()
 
-    # cold files (0% hit) — refactor/cut candidates, biggest first
     cold = [(f, d) for f, d in per_file.items() if d["hit_lines"] == 0]
     cold.sort(key=lambda fd: fd[1]["exec_lines"], reverse=True)
     print(f"  COLD files (0 lines hit this run): {len(cold)} — largest 12:")

@@ -8,27 +8,15 @@ import pytest
 from pathlib import Path
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-#  pytest_configure — runs BEFORE any module collection or import
-# ─────────────────────────────────────────────────────────────────────────────
-
 def pytest_configure(config):
     """Test-run isolation. The real libraries are used: replacing the model runtime, FAISS, PyTorch,
     Qt and others with mocks let tests pass against code that could not run. Where ELI keeps its
     state during tests is set in one place, tests/conftest.py, which pytest loads before this hook
     runs (a second redirect here once replaced it with another folder)."""
     import os as _os
-    # Deterministic network baseline: tests must not depend on the user's live
-    # Net toggle (config/settings.json network_enabled). Force offline so e.g.
-    # search routing is stable (offline → OPEN_BROWSER); tests that need network
-    # mock network_allowed() directly.
     _os.environ.setdefault("ELI_OFFLINE", "1")
     _os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-#  MEMORY SCHEMA
-# ─────────────────────────────────────────────────────────────────────────────
 
 _MEMORY_SCHEMA = """
 CREATE TABLE IF NOT EXISTS memories (
@@ -57,10 +45,6 @@ CREATE TABLE IF NOT EXISTS knowledge (
 """
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-#  FIXTURES
-# ─────────────────────────────────────────────────────────────────────────────
-
 @pytest.fixture
 def project_root():
     return Path(__file__).parent
@@ -71,7 +55,6 @@ def eli_package_path(project_root):
     return project_root / "eli"
 
 
-# G + F  tmp_db  — pathlib.Path, schema initialised
 @pytest.fixture
 def tmp_db(tmp_path):
     """Isolated SQLite DB with full ELI memory schema. Returns pathlib.Path."""
@@ -80,10 +63,9 @@ def tmp_db(tmp_path):
     conn.executescript(_MEMORY_SCHEMA)
     conn.commit()
     conn.close()
-    return db_path          # <── pathlib.Path, NOT str
+    return db_path
 
 
-# E  populated_db  — tmp_db pre-filled with representative rows
 @pytest.fixture
 def populated_db(tmp_db):
     """tmp_db with 10 varied memory rows covering all filter/recall scenarios."""
@@ -110,7 +92,6 @@ def populated_db(tmp_db):
     return tmp_db
 
 
-# D  tmp_settings_file  — isolated JSON settings with module monkey-patch
 @pytest.fixture
 def tmp_settings_file(tmp_path, monkeypatch):
     """
@@ -132,7 +113,6 @@ def tmp_settings_file(tmp_path, monkeypatch):
             ):
                 if hasattr(mod, attr):
                     monkeypatch.setattr(mod, attr, settings_path, raising=False)
-            # Also patch any Path-returning functions that resolve the settings path
             for fn_name in ("_get_settings_path", "get_settings_path", "_settings_path"):
                 if hasattr(mod, fn_name) and callable(getattr(mod, fn_name)):
                     monkeypatch.setattr(mod, fn_name, lambda: settings_path, raising=False)
@@ -142,7 +122,6 @@ def tmp_settings_file(tmp_path, monkeypatch):
     yield settings_path
 
 
-# Convenience alias expected by some test files
 @pytest.fixture
 def mock_config(tmp_settings_file):
     return tmp_settings_file

@@ -99,7 +99,6 @@ def records_from_object(obj: Any) -> list[dict[str, Any]]:
             return records_from_object(obj["records"])
         if "data" in obj:
             return records_from_object(obj["data"])
-        # Column-oriented object: {"x": [...], "y": [...]}
         if all(isinstance(v, list) for v in obj.values()):
             keys = list(obj)
             length = min(len(obj[k]) for k in keys) if keys else 0

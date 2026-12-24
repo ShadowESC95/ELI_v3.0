@@ -46,15 +46,12 @@ DAY = 86400.0
 TITLE_MAX = 200
 TEXT_MAX = 2000
 
-# bundle id: (the bundle's name, {category: days kept, None: until replaced or forgotten})
 POLICY: Dict[str, tuple] = {
     "creation": ("ELI Creation Station", {"work": 730, "preferences": None}),
     "legal": ("ELI Legal", {"preferences": None}),
     "cax": ("ELI CAx", {"work": 730}),
 }
-# Bundles that may attach references (paths of what was made, ids of projects) to a record.
 REFERENCES = {"creation", "cax"}
-# A conversation held from inside a bundle: its session id starts with this (eli/world/surfaces).
 SESSIONS = {"creation-station-": "creation", "eli-cax-": "cax"}
 
 _lock = threading.Lock()
@@ -185,7 +182,7 @@ def forget(bundle: str, record_id: Optional[int] = None) -> int:
         gone = con.execute("SELECT COUNT(*) FROM records").fetchone()[0]
         con.execute("DELETE FROM records")
     with _lock, closing(sqlite3.connect(str(path))) as con:
-        con.execute("VACUUM")  # what was deleted does not stay in the file's free pages
+        con.execute("VACUUM")
     return int(gone)
 
 

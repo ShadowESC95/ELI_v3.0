@@ -15,7 +15,6 @@ def _eli_shutting_down() -> bool:
 
 class SettingsModelMixin:
     def change_reasoning_mode(self, label: str = 'quick'):
-        # the mode leaves the Think button as the user set it: only the button turns thinking on or off
         self._reasoning_mode = self._REASONING_MODE_LABELS.get(label, "quick")
         try:
             self.chat_display.append(
@@ -44,7 +43,6 @@ class SettingsModelMixin:
             return
         if detected == getattr(self, "_reasoning_mode", "quick"):
             return
-        # Find a label in the combo that maps to `detected`
         for i in range(self.reasoning_mode_combo.count()):
             label = self.reasoning_mode_combo.itemText(i)
             if self._REASONING_MODE_LABELS.get(label) == detected:
@@ -111,7 +109,6 @@ class SettingsModelMixin:
         if state["step"] < len(self._WIZARD_QUESTIONS):
             self.wizard_say_signal.emit(self._WIZARD_QUESTIONS[state["step"]])
         else:
-            # All 3 answers collected — open the spec wizard prefilled for review
             self._agent_wizard_state = None
             answers = state["answers"]
             self._wizard_display_message(
@@ -231,7 +228,6 @@ class SettingsModelMixin:
         self.bundled_model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         form2.addRow(self._field_label("Model"), self.bundled_model_combo)
 
-        # Custom card: every chat model found in the model folders, then the path it stands for
         form3 = self._section_card(vbox, "CUSTOM GGUF")
         self.custom_model_combo = QComboBox()
         self.custom_model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
@@ -255,21 +251,16 @@ class SettingsModelMixin:
         refresh_ollama_btn.clicked.connect(self.refresh_ollama_models)
         form4.addRow("", refresh_ollama_btn)
 
-        # The model of every other job (vision, image generation, speech to text, memory's embedder), and what no
-        # job uses: the same part the start-up window shows
         from eli.gui.panels.model_jobs import ModelJobs
         self.model_jobs = ModelJobs(self._section_card, self._field_label)
         self.model_jobs.image_model_chosen.connect(self._image_model_selected)
         vbox.addWidget(self.model_jobs)
 
-        # Every job's models to download from ELI's catalogue: the same part the start-up window and the first-boot
-        # wizard show
         from eli.gui.panels.model_catalogue import ModelCatalogue
         self.model_catalogue = ModelCatalogue()
         self.model_catalogue.downloaded.connect(lambda _res: self.refresh_model_choices())
         self._section_card(vbox, "DOWNLOAD MODELS").addRow(self.model_catalogue)
 
-        # Voice: the same voice list as the Runtime page, applied at once
         form7 = self._section_card(vbox, "VOICE")
         self.models_voice_combo = QComboBox()
         self.models_voice_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
@@ -291,7 +282,6 @@ class SettingsModelMixin:
         voice_note.setStyleSheet("color:#8aa4c8;font-size:11px;")
         form7.addRow("", voice_note)
 
-        # Model folders: the one list every scanner reads
         form9 = self._section_card(vbox, "MODEL FOLDERS")
         self.model_folders_list = QListWidget()
         self.model_folders_list.setMaximumHeight(120)
@@ -314,7 +304,6 @@ class SettingsModelMixin:
         self.refresh_model_choices()
         return page
 
-    # ── the Models page's choices ──
     def refresh_model_choices(self):
         """Fill every list on the Models page from the model folders, keeping what is chosen."""
         self._refresh_custom_model_combo()
@@ -486,8 +475,6 @@ class SettingsModelMixin:
                          f"Not made: {res.get('skipped') or res.get('error') or 'unknown reason'}.")
             note.setVisible(True)
 
-    # The test phrase in each language a Kokoro voice reads (tts_kokoro.ACCENT_LANGUAGE): a voice is tested in
-    # its own language, else the router hands an English phrase on to an English voice (voice_for_reply).
     _VOICE_TEST_PHRASES = {"en": "ELI voice test. Systems operational.", "zh": "ELI 语音测试，系统运行正常。"}
 
     def test_voice(self, voice_id: str):
@@ -578,7 +565,6 @@ class SettingsModelMixin:
         form = self._section_card(vbox, "INFERENCE ENGINE")
 
         self.n_ctx_input = QSpinBox()
-        # 0 is auto; the upper end is llama.cpp's own limit, the model's trained length caps it at load
         self.n_ctx_input.setRange(0, 2_147_483_647)
         self.n_ctx_input.setSpecialValueText("auto")
         self.n_ctx_input.setValue(0)
@@ -598,14 +584,13 @@ class SettingsModelMixin:
             "The most layers the model may put on the GPU. A number you type here caps the load plan for "
             "this model; otherwise the plan puts on the GPUs as many layers as their free memory holds, "
             "and this box shows the last figure.")
-        # what the user changes is theirs; what the window puts here (_set_gpu_layers_box) is not
         self.n_gpu_layers_input.valueChanged.connect(self._note_gpu_layers_typed)
         form.addRow(self._field_label("GPU-layer parameter"), self.n_gpu_layers_input)
 
         self.batch_size_input = QSpinBox()
-        self.batch_size_input.setRange(1, 2_147_483_647)   # llama.cpp limits it to the context
+        self.batch_size_input.setRange(1, 2_147_483_647)
         from eli.core.runtime_settings import DEFAULTS as _setting_defaults
-        self.batch_size_input.setValue(int(_setting_defaults["batch_size"]))   # the setting's own default
+        self.batch_size_input.setValue(int(_setting_defaults["batch_size"]))
         self.batch_size_input.setSingleStep(64)
         self.batch_size_input.setToolTip("Prompt processing batch size — larger is faster but uses more VRAM. "
                                          "One you type is never raised, only cut when the GPUs cannot hold it; "
@@ -613,7 +598,6 @@ class SettingsModelMixin:
         self.batch_size_input.valueChanged.connect(self._note_batch_typed)
         form.addRow(self._field_label("Batch size"), self.batch_size_input)
 
-        # KV-cache quantization: q8_0 halves the cache and answers as fp16; q4_0 gave wrong answers, so it is not offered and a stored one loads as q8_0; empty is fp16.
         self.cache_type_k_combo = QComboBox()
         self.cache_type_k_combo.addItems(["", "q8_0", "f16"])
         self.cache_type_k_combo.setToolTip(
@@ -640,7 +624,6 @@ class SettingsModelMixin:
 
         self._build_live_runtime_monitor_section(vbox)
 
-        # TTS backend status + voice selector
         tts_form = self._section_card(vbox, "VOICE / TTS")
         try:
             from eli.perception.tts_router import (
@@ -722,7 +705,6 @@ class SettingsModelMixin:
             _test_btn.clicked.connect(_test_voice)
             tts_form.addRow(_test_btn)
 
-            # Voice library: every Kokoro voice; every voice combo is repopulated on close.
             _get_btn = QPushButton("＋ Voice library…")
             _get_btn.setStyleSheet(
                 "QPushButton { background:#1e2a3a; color:#7aa7d0; border:1px solid #2a4a6a;"
@@ -736,7 +718,6 @@ class SettingsModelMixin:
             _get_btn.clicked.connect(self.open_voice_library)
             tts_form.addRow(_get_btn)
 
-            # Create-your-own-voice: a recording becomes a voice (Qwen3-TTS, on a GPU with room); without that the voice is registered and ELI keeps its own.
             _VOICE_CLIP_EXTS = (".wav", ".mp3", ".mp4", ".m4a", ".ogg", ".flac", ".aac", ".webm")
 
             def _create_voice_from_path(path: str):
@@ -761,10 +742,8 @@ class SettingsModelMixin:
                         except Exception:
                             log.debug("[TTS] set created voice active failed", exc_info=True)
                         self._reload_voice_selectors()
-                        # The remediation matches the runtime: a packaged build has no pip.
                         extra = ""
                         if not res.get("synth_ready"):
-                            # the same on every install route: ELI makes the engine's runtime itself
                             extra = (
                                 "\n\nThis machine cannot run the voice-cloning engine yet: Qwen3-TTS needs an "
                                 "NVIDIA GPU with room for it beside the model, where ELI sets it up by itself "
@@ -848,7 +827,6 @@ class SettingsModelMixin:
             _drop_zone = VoiceDropZone(_create_voice_from_path, _browse_voice_file)
             tts_form.addRow(_drop_zone)
 
-            # Record-now: capture a fresh reference from the mic — no pre-existing file.
             def _record_voice_now():
                 secs = 12
                 try:
@@ -930,7 +908,7 @@ class SettingsModelMixin:
         form = self._section_card(vbox, "SAMPLING")
 
         self.max_tokens_input = QSpinBox()
-        self.max_tokens_input.setRange(128, 2_147_483_647)  # a ceiling: each reply is sized to the window
+        self.max_tokens_input.setRange(128, 2_147_483_647)
         self.max_tokens_input.setValue(4096)
         self.max_tokens_input.setSingleStep(128)
         form.addRow(self._field_label("Max tokens"), self.max_tokens_input)
@@ -942,7 +920,6 @@ class SettingsModelMixin:
         self.temperature_input.setToolTip("0 = deterministic · 1 = creative · 2 = chaotic")
         form.addRow(self._field_label("Temperature"), self.temperature_input)
 
-        # Visual temperature slider synced to spinbox
         self.temp_slider = QSlider(Qt.Orientation.Horizontal)
         self.temp_slider.setRange(0, 200)
         self.temp_slider.setValue(70)
@@ -1097,11 +1074,10 @@ class SettingsModelMixin:
         self.user_name_input.setPlaceholderText("Your preferred name")
         form.addRow(self._field_label("Name"), self.user_name_input)
 
-        # How ELI speaks to you: the explicit tone preference in the persona brief, above the inferred tone; editable.
         self.communication_style_combo = QComboBox()
         self.communication_style_combo.setEditable(True)
         self.communication_style_combo.addItems([
-            "",  # blank = ELI's default, emergent voice
+            "",
             "blunt, concise, no preamble",
             "warm and encouraging",
             "dry humour, a bit sarcastic",
@@ -1114,7 +1090,6 @@ class SettingsModelMixin:
             "voice. This takes priority over the tone ELI infers. You can also just tell ELI "
             "in chat, e.g. 'speak to me more bluntly'."
         )
-        # An editable QComboBox has no native placeholder: its line edit gets one, so a blank value does not read as broken.
         if self.communication_style_combo.lineEdit() is not None:
             self.communication_style_combo.lineEdit().setPlaceholderText(
                 "Default — ELI's own emergent voice (or type e.g. blunt, warm, formal...)")
@@ -1240,7 +1215,6 @@ class SettingsModelMixin:
             "STT calibration, voice profile, and TTS diagnostics."
         )
 
-        # ── Microphone selector ──
         mic_card = self._section_card(vbox, "STT — MICROPHONE DEVICE")
 
         self.mic_device_combo = QComboBox()
@@ -1258,7 +1232,6 @@ class SettingsModelMixin:
         refresh_mic_btn.clicked.connect(lambda: self._populate_mic_device_combo(restore=True))
         mic_card.addRow("", refresh_mic_btn)
 
-        # Sensitivity: the room's own gate (eli/perception/noise_floor.py), or a number set by hand
         self.dynamic_energy_checkbox = QCheckBox("Automatic sensitivity (follows the room's noise)")
         self.dynamic_energy_checkbox.setChecked(True)
         self.dynamic_energy_checkbox.setToolTip(
@@ -1284,7 +1257,6 @@ class SettingsModelMixin:
         _thresh_row.addStretch()
         mic_card.addRow(self._field_label("Speech level (manual)"), _thresh_row)
 
-        # The live meter: what the mic hears now, the room's level and the gate over it
         self.mic_level_bar = QProgressBar()
         self.mic_level_bar.setRange(0, 1000)
         self.mic_level_bar.setTextVisible(False)
@@ -1301,7 +1273,6 @@ class SettingsModelMixin:
         except Exception:
             log.debug("mic meter timer not started", exc_info=True)
 
-        # ── Wake word / listen mode ──
         wake_card = self._section_card(vbox, "STT — WAKE WORD SETTINGS")
 
         self.allow_direct_chat_checkbox = QCheckBox(
@@ -1317,7 +1288,6 @@ class SettingsModelMixin:
         )
         wake_card.addRow(self.allow_direct_chat_checkbox)
 
-        # The wake phrase, and what the detector has learnt from the owner's own use
         _wake_row = QHBoxLayout()
         self.wake_phrase_input = QLineEdit()
         self.wake_phrase_input.setToolTip(
@@ -1347,7 +1317,7 @@ class SettingsModelMixin:
         try:
             from eli.perception.audio_stt import echo_cancel_state
             _aec_here = echo_cancel_state()
-            if not _aec_here.get("possible"):        # Windows, macOS: ELI runs no canceller there
+            if not _aec_here.get("possible"):
                 self.echo_cancel_checkbox.setEnabled(False)
                 self.echo_cancel_checkbox.setToolTip(f"Echo cancellation: {_aec_here.get('reason')}.")
         except Exception:
@@ -1355,7 +1325,6 @@ class SettingsModelMixin:
         wake_card.addRow(self.echo_cancel_checkbox)
         self._refresh_wake_status()
 
-        # ── STT diagnostic panel ──
         stt_card = self._section_card(vbox, "STT — VOICE PROFILE & CALIBRATION")
 
         self._stt_diag_label = QLabel("Loading…")
@@ -1379,7 +1348,6 @@ class SettingsModelMixin:
         btn_row.addStretch(1)
         stt_card.addRow(btn_row)
 
-        # ── TTS diagnostic panel ──
         tts_card = self._section_card(vbox, "TTS — BACKENDS & VOICE")
 
         self._tts_diag_label = QLabel("Loading…")
@@ -1404,7 +1372,6 @@ class SettingsModelMixin:
 
         vbox.addStretch(1)
 
-        # Initial paint, then auto-refresh every 5 seconds while visible.
         self._refresh_stt_diagnostics()
         self._refresh_tts_diagnostics()
         try:
@@ -1450,7 +1417,6 @@ class SettingsModelMixin:
         self._srv_btn_stop.clicked.connect(self._eli_server_stop)
         self._srv_btn_rotate.clicked.connect(self._eli_server_rotate_token)
 
-        # Server port — move ELI off a busy port. Saved; applied on the next Start.
         port_row = QHBoxLayout()
         _port_lbl = QLabel("Server port:")
         _port_lbl.setStyleSheet("color:#dbeafe;font-size:11px;")
@@ -1558,7 +1524,6 @@ class SettingsModelMixin:
 
         vbox.addStretch()
 
-        # Poll the child process so the UI reflects crashes / external stops.
         self._srv_timer = QTimer(self)
         self._srv_timer.setInterval(1500)
         self._srv_timer.timeout.connect(self._eli_server_poll)
@@ -1575,14 +1540,12 @@ class SettingsModelMixin:
 
         self.auto_save_checkbox = QCheckBox("Auto-save conversations")
         self.auto_save_checkbox.setChecked(True)
-        # Read by the reply worker, which must not touch the widget.
         self._autosave_enabled = True
         self.auto_save_checkbox.toggled.connect(lambda on: setattr(self, "_autosave_enabled", bool(on)))
         self.auto_save_checkbox.setStyleSheet("color:#dbeafe;")
         form.addRow("", self.auto_save_checkbox)
 
         self.log_to_file_checkbox = QCheckBox("Write session log to file")
-        # the setting's own default (runtime_settings.DEFAULTS)
         from eli.core.runtime_settings import DEFAULTS as _settings_defaults
         self.log_to_file_checkbox.setChecked(bool(_settings_defaults.get("log_to_file")))
         self.log_to_file_checkbox.setStyleSheet("color:#dbeafe;")
@@ -1672,7 +1635,6 @@ class SettingsModelMixin:
             "Webcam-based gaze tracking — iris position → screen coordinates via ridge regression.",
         )
 
-        # ── Enable toggle ──
         form = self._section_card(vbox, "ENGINE")
 
         self.gaze_enabled_checkbox = QCheckBox("Enable gaze engine on startup")
@@ -1681,7 +1643,6 @@ class SettingsModelMixin:
         self.gaze_enabled_checkbox.toggled.connect(self._on_gaze_toggle)
         form.addRow("", self.gaze_enabled_checkbox)
 
-        # Camera index
         gaze_cam_row = QWidget()
         gaze_cam_lay = QHBoxLayout(gaze_cam_row)
         gaze_cam_lay.setContentsMargins(0, 0, 0, 0)
@@ -1699,7 +1660,6 @@ class SettingsModelMixin:
         gaze_cam_lay.addStretch()
         form.addRow(self._field_label("Camera"), gaze_cam_row)
 
-        # ── Status row ──
         form2 = self._section_card(vbox, "STATUS")
 
         self._gaze_status_label = QLabel("● stopped")
@@ -1720,7 +1680,6 @@ class SettingsModelMixin:
         refresh_btn.clicked.connect(self._refresh_gaze_status)
         form2.addRow("", refresh_btn)
 
-        # ── Control buttons ──
         form3 = self._section_card(vbox, "CONTROLS")
 
         btn_row = QWidget()
@@ -1751,7 +1710,6 @@ class SettingsModelMixin:
         btn_lay.addStretch()
         form3.addRow("", btn_row)
 
-        # ── Calibration ──
         form4 = self._section_card(vbox, "CALIBRATION")
 
         cal_info = QLabel(
@@ -1775,7 +1733,6 @@ class SettingsModelMixin:
 
         vbox.addStretch()
 
-        # Populate status on page build
         QTimer.singleShot(200, self._refresh_gaze_status)
         return page
 
@@ -1926,7 +1883,7 @@ class SettingsModelMixin:
         optimal = recommend_optimal_settings(sysinfo)
         self.n_ctx_input.setValue(optimal['n_ctx'])
         self._set_gpu_layers_box(optimal['n_gpu_layers'])
-        self.n_threads_input.setValue(0)     # auto: the same count, kept as auto, not as a number of yours
+        self.n_threads_input.setValue(0)
         self._set_batch_box(optimal['batch_size'])
         self.temperature_input.setValue(optimal['temperature'])
         if optimal.get('max_tokens'):
@@ -1939,8 +1896,6 @@ class SettingsModelMixin:
             self.save_settings(silent=True)
         except Exception as _se:
             log.debug(f"[SETTINGS] Auto-save after detect_optimal failed: {_se}")
-
-    # ── whose GPU-layer count is in the Settings box: the saved count, the tuner's last figure, or what the user typed ──
 
     def _set_batch_box(self, value: int) -> None:
         """Show a batch in the box that is not one the user typed (the tuner's, a recommendation's)."""
@@ -2017,7 +1972,6 @@ class SettingsModelMixin:
                 _supports_fn = getattr(_llama_native, "llama_supports_gpu_offload", None)
                 _gpu_support = bool(_supports_fn()) if callable(_supports_fn) else None
                 self._hardware_tuning_log(f"llama.cpp GPU offload support: {_gpu_support}")
-                # Report which runtime answered the probe (a GPU pack live, stale or torn out).
                 try:
                     import llama_cpp as _llama_pkg
 
@@ -2032,7 +1986,6 @@ class SettingsModelMixin:
                             "No GPU backend is active - this runtime will use CPU only."
                         )
                 except Exception:
-                    # Provenance is a diagnostic extra: never let it break tuning.
                     log.debug("runtime provenance probe failed", exc_info=True)
             except Exception as _gpu_probe_err:
                 self._hardware_tuning_log(f"llama.cpp GPU offload probe failed: {_gpu_probe_err}")
@@ -2041,16 +1994,13 @@ class SettingsModelMixin:
             if not model_file.exists():
                 raise FileNotFoundError(f"Model not found: {model_file}")
             size_bytes = int(model_file.stat().st_size)
-            # Off the main thread, pumping the event loop: detect_hardware()'s uncached probes froze the window.
             hw = _run_pumping(_hp_detect, QApplication.instance())
-            # The user's EXPLICIT ctx anchors the recommendation: ELI_FORCE_CTX (the startup dialog), else the ctx spinbox; recommend() only trims it on a real VRAM constraint.
             import os as _os_ctx
             _forced_ctx = (_os_ctx.environ.get("ELI_FORCE_CTX") or "").strip()
             try:
                 _spin_ctx = int(self.n_ctx_input.value())
             except Exception:
                 _spin_ctx = 0
-            # The box counts as the operator's only when changed this session or saved for this model (the startup dialog's rule).
             try:
                 from eli.core.runtime_settings import load_settings as _rs_saved_ctx
                 _saved = _rs_saved_ctx() or {}
@@ -2065,14 +2015,12 @@ class SettingsModelMixin:
                 _user_pinned_ctx = _spin_ctx
             else:
                 _user_pinned_ctx = None
-            # The user's own GPU-layer choice, protected like ctx: a count typed this session or saved as typed for this model; anything else the box shows is never a ceiling.
             _user_pinned_layers = int(self._users_gpu_layers(model_path) or 0)
             try:
                 _user_pinned_batch = int(self.batch_size_input.value())
             except Exception:
                 _user_pinned_batch = 0
             from eli.core.mem_units import bytes_to_gib
-            # llama.cpp simulates the load here (seconds): off the window's thread, as detection is
             rec = _run_pumping(_hp_recommend, QApplication.instance(), hw, [{
                 "name": model_file.name,
                 "path": str(model_file),
@@ -2080,7 +2028,6 @@ class SettingsModelMixin:
                 "size_gb": bytes_to_gib(size_bytes),
             }], user_ctx=_user_pinned_ctx)
 
-            # The runtime backend may be unavailable though VRAM shows a GPU: keep the layer fit for display, clamp batch for a CPU load.
             if _gpu_support is False:
                 _fit_layers = int(rec.n_gpu_layers or 0)
                 rec.batch_size = min(int(getattr(rec, "batch_size", 128) or 128), 128)
@@ -2101,7 +2048,6 @@ class SettingsModelMixin:
                         "(gpu_layers=0, batch<=128)."
                     )
 
-            # KV-cache quantization: a hardware fact, safe to update in the combo.
             _ck = self._shown_cache_type(getattr(rec, "cache_type_k", ""))
             _cv = self._shown_cache_type(getattr(rec, "cache_type_v", ""))
             self.cache_type_k_combo.setCurrentIndex(max(0, self.cache_type_k_combo.findText(_ck)))
@@ -2110,7 +2056,6 @@ class SettingsModelMixin:
             for line in list(getattr(rec, "reasoning", []) or []):
                 self._hardware_tuning_log(str(line))
 
-            # These are a RECOMMENDATION, not what loads: what loads is reported in the dock's log below ([GUI][LOAD] / [LOAD_PLAN] lines, HardwareTuningLogRelay).
             from eli.core.hardware_profile import describe_gpu_layers as _describe_gpu_rec
             summary = (
                 f"HW Profile (recommended): ctx={int(rec.n_ctx)} "
@@ -2125,9 +2070,9 @@ class SettingsModelMixin:
                 _lc, _lg = _eff.get("n_ctx"), _eff.get("n_gpu_layers")
                 _loaded_plan = str(((_live.get("load_plan") or {}) if isinstance(_live, dict) else {}).get("text") or "")
                 if not _live.get("loaded"):
-                    pass                                          # settings are not a load
+                    pass
                 elif _loaded_plan:
-                    summary += f"  |  loaded: {_loaded_plan}"      # every card, experts in RAM, cache type
+                    summary += f"  |  loaded: {_loaded_plan}"
                 elif _lc and _lg is not None:
                     summary += (f"  |  loaded: ctx={int(_lc)} gpu_layers={_describe_gpu_rec(_lg)}"
                                 f" batch={int(_eff.get('n_batch') or 0)}")
@@ -2140,9 +2085,7 @@ class SettingsModelMixin:
                 dock.set_summary(summary)
             self.status_signal.emit(summary)
 
-            # CANONICAL ctx is the user's chosen value, not the VRAM-reduced rec.n_ctx; smart-fit reduces at load time.
             _canonical_ctx = int(_user_pinned_ctx) if _user_pinned_ctx else int(rec.n_ctx)
-            # A pinned layer count belongs to the MODEL it was chosen for; the same normalisation as the headless loader and the pin-matcher.
             try:
                 from eli.core.runtime_settings import model_identity_key as _mk
                 _this_model = _mk(model_path)
@@ -2150,7 +2093,6 @@ class SettingsModelMixin:
                 _this_model = _os_ctx.path.basename(str(model_path)) if model_path else ""
             if (_user_pinned_layers and self._typed_gpu_layers(model_path) is None
                     and self._users_gpu_layers(model_path, _canonical_ctx) is None):
-                # saved as typed at another context: a count is a measurement at its context
                 self._hardware_tuning_log(
                     f"gpu_layers={_user_pinned_layers} was set at another context, not ctx={_canonical_ctx}: "
                     f"the load plan puts on the GPUs as many layers as fit. Type it again to keep it.")
@@ -2158,7 +2100,6 @@ class SettingsModelMixin:
             _canonical_layers = int(_user_pinned_layers) if _user_pinned_layers else int(rec.n_gpu_layers)
             _min_batch = int(_os_ctx.environ.get("ELI_MIN_BATCH", "128") or "128")
             _apply_batch = max(int(rec.batch_size), _min_batch)
-            # Batch follows ctx and layers: the user's choice is a preference, the tuner's a measurement; the ELI_MIN_BATCH floor applies to either.
             _canonical_batch = (max(int(_user_pinned_batch), _min_batch)
                                 if _user_pinned_batch else _apply_batch)
             try:
@@ -2168,27 +2109,21 @@ class SettingsModelMixin:
             except Exception as _spin_err:
                 self._hardware_tuning_log(f"Warning: spinbox apply failed: {_spin_err}")
 
-            # Persist as the canonical runtime settings and the hw_profile_* mirror.
             try:
                 from eli.core.runtime_settings import load_settings as _rs_load, save_settings as _rs_save
                 _s = dict(_rs_load() or {})
-                # the operator's own ctx, or auto; the tuner's figure goes in hw_profile_n_ctx only
                 _s["n_ctx"] = int(_user_pinned_ctx or 0)
                 _s["n_gpu_layers"] = _canonical_layers
-                # Only a count the user typed is theirs; the tuner's or a plan's must not come back next launch as a pin.
                 _s["n_gpu_layers_source"] = "user" if _user_pinned_layers else "tuner"
-                # Record the model and ctx this pin was measured at, so a swap or ctx change can invalidate it.
                 _s["n_gpu_layers_model"] = _this_model
                 _s["n_gpu_layers_ctx"] = _canonical_ctx
-                _s["batch_size"] = _canonical_batch   # user's choice, preserved
-                # Threads stay the operator's: auto (0) is what the tuner measures, never written as a number.
-                _s["hw_profile_n_ctx"] = int(rec.n_ctx)   # effective (VRAM-reduced) value
+                _s["batch_size"] = _canonical_batch
+                _s["hw_profile_n_ctx"] = int(rec.n_ctx)
                 _s["hw_profile_n_gpu_layers"] = int(rec.n_gpu_layers)
                 _s["hw_profile_batch_size"] = int(rec.batch_size)
                 _s["cache_type_k"] = _ck
                 _s["cache_type_v"] = _cv
                 _rs_save(_s)
-                # Say what was applied and what was NOT (n_ctx is never taken from the profile).
                 _applied_desc = (f"threads={int(_s.get('n_threads') or 0) or 'auto'}"
                                  + (f" ({int(rec.n_threads)})" if not int(_s.get('n_threads') or 0)
                                     and int(rec.n_threads) > 0 else ""))
@@ -2237,7 +2172,6 @@ class SettingsModelMixin:
             return result
 
     def _run_startup_model_picker(self) -> bool:
-        # the model folders scanned and Ollama asked off the window's thread, the window kept alive meanwhile
         models = _run_pumping(discover_gguf_models, QApplication.instance())
         ollama_names: List[str] = []
         try:
@@ -2260,7 +2194,6 @@ class SettingsModelMixin:
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
 
-        # Persist the voice-engine choice before tuning, so a neural voice's VRAM is accounted for up front.
         try:
             _tts_engine = dlg.selected_tts_engine()
             _tts_updates = {"tts_engine": _tts_engine}
@@ -2272,7 +2205,7 @@ class SettingsModelMixin:
             if _tts_engine == "natural":
                 try:
                     from eli.perception.tts_router import set_active_voice as _sav
-                    _sav(_tts_voice)   # the natural engine's default voice (dlg.selected_tts_voice)
+                    _sav(_tts_voice)
                 except Exception:
                     log.debug("[STARTUP] set natural voice active failed", exc_info=True)
         except Exception as _te:
@@ -2300,11 +2233,9 @@ class SettingsModelMixin:
             else:
                 self.model_path_input.setText(selected_path)
 
-            # The dialog's Target batch is the request: copy it into the Settings spinbox.
             try:
                 _dlg_batch = int(dlg.target_batch_spin.value())
                 if _dlg_batch > 0:
-                    # a batch changed in the dialog is the user's; the one it was opened with is not
                     if _dlg_batch != int(getattr(dlg, "initial_batch", _dlg_batch)):
                         self.batch_size_input.setValue(_dlg_batch)
                     else:
@@ -2315,7 +2246,7 @@ class SettingsModelMixin:
             if selected_path:
                 tune_result = self._apply_hardware_recommendation_for_model(selected_path)
                 if not bool(tune_result.get("ok")) and _eli_shutting_down():
-                    return False                 # closed while tuning: nothing to warn about
+                    return False
                 if not bool(tune_result.get("ok")):
                     try:
                         QMessageBox.warning(
@@ -2344,14 +2275,13 @@ class SettingsModelMixin:
             if selected_path:
                 tune_result = self._apply_hardware_recommendation_for_model(selected_path)
                 if _eli_shutting_down():
-                    return                       # closed while tuning: no load to start
+                    return
                 if not bool(tune_result.get("ok")):
                     self.status_signal.emit("🔴 Hardware tuning failed; model load cancelled")
                     return
 
         n_ctx = self.n_ctx_input.value()
         n_threads = self.n_threads_input.value()
-        # a ceiling only when the user typed it; otherwise the load plan places the layers
         n_gpu_layers = self._typed_gpu_layers(self.resolve_selected_model_path()) if provider != "ollama" else None
         batch_size = self.batch_size_input.value()
         cache_type_k = self.cache_type_k_combo.currentText().strip()
@@ -2366,7 +2296,6 @@ class SettingsModelMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         self.status_signal.emit("🔄 Loading model...")
-        # Send stays open while the model loads (a message needing the model waits: ConversationMixin._take_message); set before the thread starts.
         self._model_loading = True
 
         def load_worker():
@@ -2401,7 +2330,6 @@ class SettingsModelMixin:
                         self.status_signal.emit(self.model_manager.status_line())
                     else:
                         self.status_signal.emit(f"🟢 Model ready: {model_name_display}")
-                    # Tell the CognitiveEngine the model is available, so its self-reports say so.
                     _ce = getattr(self, "_cognitive_engine", None)
                     if _ce is not None:
                         try:
@@ -2445,7 +2373,7 @@ class SettingsModelMixin:
             finally:
                 self._model_loading = False
                 self.status_signal.emit("Ready")
-                self.status_signal.emit("Take next message")   # what waited for the model goes now
+                self.status_signal.emit("Take next message")
 
         threading.Thread(target=load_worker, daemon=True).start()
 
@@ -2502,19 +2430,16 @@ class SettingsModelMixin:
             print(f"⚠️ Failed to load runtime settings: {e}")
             s = {}
 
-        # Numeric / generation params
         try:
-            # 0 is auto; whether a saved number is still yours is decided per model when tuning
             self.n_ctx_input.setValue(int(s.get("n_ctx") or 0))
             self.n_threads_input.setValue(int(s.get("n_threads") or 0))
-            self._set_gpu_layers_box(max(0, int(s.get("n_gpu_layers") or 0)))   # -1 (every layer) is auto
+            self._set_gpu_layers_box(max(0, int(s.get("n_gpu_layers") or 0)))
             self.max_tokens_input.setValue(int(s.get("max_tokens", 4096)))
             self.temperature_input.setValue(float(s.get("temperature", 0.7)))
             _batch = s.get("batch_size") or s.get("n_batch")
             if _batch:
-                self._set_batch_box(int(_batch))     # the saved batch shown: typed only if it was saved as typed
+                self._set_batch_box(int(_batch))
             self._batch_typed = str(s.get("batch_size_source") or "").strip().lower() == "user"
-            # KV cache quantization combos
             try:
                 _k = self._shown_cache_type(s.get("cache_type_k", ""))
                 _v = self._shown_cache_type(s.get("cache_type_v", ""))
@@ -2529,7 +2454,6 @@ class SettingsModelMixin:
         except Exception as e:
             print(f"⚠️ Failed to apply numeric settings to widgets: {e}")
 
-        # Provider + paths
         try:
             provider = s.get("provider", "bundled_gguf")
             idx = self.provider_combo.findData(provider)
@@ -2549,14 +2473,12 @@ class SettingsModelMixin:
             self.ollama_model_combo.setEditText(s.get("ollama_model", ""))
         except Exception as e:
             print(f"⚠️ Failed to apply provider/path settings to widgets: {e}")
-        # The Models page: the model of every other job, the chat model list
         try:
             self.model_jobs.load(s)
             self._refresh_custom_model_combo()
         except Exception as e:
             log.debug(f"[GUI] Models page settings not applied: {e}", exc_info=True)
 
-        # Mic device selection
         try:
             _mic = s.get("mic_device")
             if _mic:
@@ -2565,7 +2487,6 @@ class SettingsModelMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # STT sensitivity: automatic (the room's gate) unless set by hand
         try:
             _auto = bool(s.get("stt_sensitivity_auto", True))
             _threshold = int(s.get("stt_energy_threshold", 1200))
@@ -2579,7 +2500,6 @@ class SettingsModelMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Echo cancellation
         try:
             self.echo_cancel_checkbox.blockSignals(True)
             self.echo_cancel_checkbox.setChecked(bool(s.get("stt_echo_cancel", False)))
@@ -2587,7 +2507,6 @@ class SettingsModelMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # STT behaviour flags
         try:
             _direct = bool(s.get("allow_direct_chat_without_wake", False))
             self.allow_direct_chat_checkbox.blockSignals(True)
@@ -2600,13 +2519,11 @@ class SettingsModelMixin:
                 self.wake_word_btn.setChecked(not _direct)
                 self.wake_word_btn.setText("Wake: ON" if not _direct else "Wake: OFF")
                 self.wake_word_btn.blockSignals(False)
-            # Mic left on stays on: a headset's wake word reaches ELI after a restart, with nothing pressed
             if bool(s.get("mic_enabled")) and not self.stt_btn.isChecked():
                 QTimer.singleShot(0, lambda: self.stt_btn.setChecked(True))
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # Gaze engine
         try:
             _gaze_on = bool(s.get("gaze_engine_enabled", False))
             _gaze_cam = str(s.get("gaze_camera", "auto") or "auto")
@@ -2627,7 +2544,6 @@ class SettingsModelMixin:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        # GUI-local flags + theme
         try:
             self.auto_save_checkbox.setChecked(bool(s.get("auto_save", True)))
             from eli.core.runtime_settings import DEFAULTS as _settings_defaults
@@ -2645,11 +2561,9 @@ class SettingsModelMixin:
         except Exception as e:
             print(f"⚠️ Failed to apply GUI flags: {e}")
 
-        # Identity + image studio defaults
         try:
             _gui_user_name = str(s.get("user_name", "") or "").strip()
             try:
-                # A stored value that is not a name is not shown as one.
                 from eli.kernel.state import _clean_name as _cn_gui
                 _gui_user_name = _cn_gui(_gui_user_name)
             except Exception:
@@ -2711,7 +2625,6 @@ class SettingsModelMixin:
 
         updates = {
             "provider": provider,
-            # The canonical active model path for the provider, so the per-provider keys cannot diverge from model_path.
             "model_path": model_path,
             "custom_model_path": (
                 self.model_path_input.text().strip()
@@ -2719,7 +2632,6 @@ class SettingsModelMixin:
                 else str(existing.get("custom_model_path") or self.model_path_input.text() or "")
             ),
             "bundled_model_path": bundled_path or str(existing.get("bundled_model_path") or ""),
-            # The canonical form, so "localhost:11434" or a bare IP is saved as a URL every consumer can use.
             "ollama_host": self.ollama_manager._normalize_host(
                 self.ollama_host_input.text().strip()),
             "ollama_model": self.ollama_model_combo.currentText().strip(),
@@ -2728,13 +2640,11 @@ class SettingsModelMixin:
                             if int(self.n_ctx_input.value()) > 0 else ""),
             "n_threads": int(self.n_threads_input.value()),
             "n_gpu_layers": int(self.n_gpu_layers_input.value()),
-            # the user's only when typed in the box; a figure the window put there is the tuner's
             "n_gpu_layers_source": (
                 "user" if self._typed_gpu_layers(model_path) is not None
                 else "tuner" if int(self.n_gpu_layers_input.value()) != int(existing.get("n_gpu_layers") or 0)
                 else str(existing.get("n_gpu_layers_source") or "")),
             "batch_size": int(self.batch_size_input.value()),
-            # the user's only when typed in the box: otherwise the planner chooses (load_plan._fewer_expert_copies), as for GPU layers
             "batch_size_source": (
                 "user" if getattr(self, "_batch_typed", False)
                 else "tuner" if int(self.batch_size_input.value()) != int(existing.get("batch_size") or 0)
@@ -2758,7 +2668,6 @@ class SettingsModelMixin:
             "image_profile_notes": self.image_profile_notes_input.toPlainText().strip(),
             "image_backend": self.image_backend_default_combo.currentText().strip(),
             "image_model_path": self.image_model_path_input.text().strip() or self._selected_image_model_path(),
-            # vision, the quick glance, speech to text and memory's embedder; the image model is the Image Studio's above
             **{k: v for k, v in self.model_jobs.chosen().items() if k != "image_model_path"},
             "image_device": self.image_device_default_combo.currentText().strip(),
             "image_quality_preset": self.image_quality_default_combo.currentText().strip(),
@@ -2793,10 +2702,9 @@ class SettingsModelMixin:
                 "ambient_vision_interval": int(self._sc_interval_spin.value()),
             })
         if updates["n_gpu_layers_source"] == "user":
-            # a typed count is kept for the model it was typed for (pinned_gpu_layers_for_model)
             from eli.core.runtime_settings import model_identity_key as _model_key
             updates["n_gpu_layers_model"] = _model_key(model_path)
-            updates["n_gpu_layers_ctx"] = int(self.n_ctx_input.value())     # 0: auto, any context
+            updates["n_gpu_layers_ctx"] = int(self.n_ctx_input.value())
 
         try:
             from eli.core.runtime_settings import save_settings as _rs_save
@@ -2807,7 +2715,6 @@ class SettingsModelMixin:
             else:
                 log.debug(f"[SETTINGS] Save failed: {e}")
             return
-        # The tone preference goes to user_profile.json + the persona overlay (the persona brief reads it from the profile).
         try:
             from eli.kernel.state import set_communication_style as _scs
             _scs(str(updates.get("communication_style", "")))
@@ -2825,7 +2732,6 @@ class SettingsModelMixin:
         except Exception as e:
             log.debug(f"[SETTINGS] User profile sync skipped: {e}")
 
-        # Generation params are per-inference; the keys below change how the model is constructed and force a rebuild.
         reload_keys = {
             "provider", "model_path", "custom_model_path", "bundled_model_path",
             "ollama_host", "ollama_model", "n_ctx", "n_threads",
@@ -2835,7 +2741,6 @@ class SettingsModelMixin:
         }
         requires_reload = any(existing.get(k) != updates.get(k) for k in reload_keys)
 
-        # An explicit save that changed reload keys reloads in the background, so the new config is live before the next message; silent saves skip it.
         try:
             if requires_reload and not silent and gguf_inference:
                 changed_keys = sorted(
@@ -2866,7 +2771,6 @@ class SettingsModelMixin:
                                 f"threads={params.get('n_threads')} "
                                 f"batch={batch}"
                             )
-                            # Refresh the min-chat model strip (as the initial load_model status path does).
                             try:
                                 self.status_signal.emit(
                                     f"🟢 Model ready: {model_name} "
@@ -2908,7 +2812,6 @@ class SettingsModelMixin:
         """The dark theme is ELI's own design (eli/gui/design.py), as every ELI application draws it;
         the light theme is the system's look. The rail and the ground behind the pages follow."""
         dark = self.current_theme == "dark"
-        # The application's stylesheet too: the Settings pages (_ZoomableSettingsView) and dialogs are windows of their own that the window's stylesheet does not reach.
         from eli.gui import design
         sheet = design.stylesheet() if dark else ""
         self.setStyleSheet(sheet)

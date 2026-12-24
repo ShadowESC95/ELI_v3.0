@@ -61,9 +61,6 @@ R1_STYLE = (
     "{%- if add_generation_prompt -%}{{- '<|Assistant|><think>\\n' -}}{%- endif -%}"
 )
 
-# Inkling 2: each part of the model's turn is its own message ending <|end_message|>, reasoning and
-# answer alike, the turn ends <|content_model_end_sampling|>, and a system note sets the thinking
-# effort (0 to 0.99, 0.9 when not given); no generation prompt.
 INKLING = (
     "{%- set effort_map = {'none': 0.0, 'low': 0.2, 'high': 0.9} -%}"
     "{%- set rtok = {'user': '<|message_user|>', 'assistant': '<|message_model|>', 'system': '<|message_system|>'} -%}"
@@ -86,7 +83,6 @@ INKLING = (
     "{%- if not state.said -%}{{- effort() -}}{%- endif -%}"
 )
 
-# gpt-oss: an effort printed as given (low, medium or high), the answer in its final channel.
 GPT_OSS = (
     "{%- if reasoning_effort is not defined -%}{%- set reasoning_effort = 'medium' -%}{%- endif -%}"
     "{{- '<|start|>system<|message|>Reasoning: ' + reasoning_effort + '<|end|>' -}}"

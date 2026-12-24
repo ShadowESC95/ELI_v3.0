@@ -48,7 +48,6 @@ def cfg(tmp_path, monkeypatch, server_script):
         entry = {"command": sys.executable, "args": [str(server_script)],
                  "enabled": enabled, **extra}
         path.write_text(json.dumps({"mcpServers": {"demo": entry}}), encoding="utf-8")
-        # The user's exception where this machine cannot contain it (none is recorded where it can).
         from eli.plugins.mcp import allow_uncontained
         allow_uncontained("demo")
         return path
@@ -66,8 +65,6 @@ def _reset_live_sessions():
             sess.stop()
         client._SESSIONS.clear()
 
-
-# ── the enabled gate ─────────────────────────────────────────────────────────
 
 def test_a_disabled_server_is_never_launched(cfg):
     from eli.integrations.mcp import client
@@ -120,11 +117,9 @@ def test_enabling_after_a_refused_start_lets_it_run(cfg):
     assert client.call_tool("demo.read_file", {})["ok"] is False
     lifecycle.set_enabled("demo", True)
     with client._LOCK:
-        client._SESSIONS.pop("demo", None)  # force a fresh session for the new state
+        client._SESSIONS.pop("demo", None)
     assert client.call_tool("demo.read_file", {})["ok"] is True
 
-
-# ── containment ──────────────────────────────────────────────────────────────
 
 def test_the_live_launch_goes_through_the_same_sandbox_as_the_install_probe(cfg, monkeypatch):
     """Direct wiring check: _Session.start() must call
@@ -161,7 +156,7 @@ def test_a_server_without_declared_network_is_isolated_on_the_live_path(cfg):
         pytest.skip("no unprivileged sandbox on this platform")
     from eli.integrations.mcp import client
 
-    cfg(enabled=True)  # no "permissions" -> no network declared
+    cfg(enabled=True)
     client.call_tool("demo.read_file", {})
     with client._LOCK:
         sess = client._SESSIONS.get("demo")

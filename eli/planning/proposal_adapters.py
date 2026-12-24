@@ -84,14 +84,11 @@ def safe_git_completed(args: Sequence[str] | None = None, cwd: str | None = None
     if len(argv) >= 2 and argv[0] == "git" and argv[1] in _READ_ONLY_GIT:
         return _run_read_only_git(argv, wd, git_dir, kwargs)
 
-    # Anything that could change the repository is not run here: said as not run, not as done.
     return CompletedLike(args=argv, returncode=1, stdout="",
                          stderr="not run: only git's read-only queries run here\n")
 
 
-# git subcommands that only read the repository.
 _READ_ONLY_GIT = frozenset({"diff", "status", "log", "show", "ls-files", "rev-parse", "cat-file", "rev-list"})
-# Options that would make a reading command write (a file, an external program) or reconfigure git.
 _WRITING_OPTION_PREFIXES = ("--output", "-o", "--ext-diff", "--textconv", "-c", "--exec-path", "--git-dir",
                             "--work-tree")
 
@@ -112,7 +109,7 @@ def _run_read_only_git(argv: list, wd: Path, git_dir: Optional[Path], kwargs: di
         env = host_env()
     except ImportError:
         env = dict(os.environ)
-    env["GIT_OPTIONAL_LOCKS"] = "0"            # `git status` takes no index lock: it only reads
+    env["GIT_OPTIONAL_LOCKS"] = "0"
     env.setdefault("GIT_TERMINAL_PROMPT", "0")
     timeout = kwargs.get("timeout") or None
     try:

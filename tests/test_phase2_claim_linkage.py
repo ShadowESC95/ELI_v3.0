@@ -41,8 +41,6 @@ def cur(tmp_path):
     conn.close()
 
 
-# ── user_patterns ────────────────────────────────────────────────────────────
-
 def test_a_fresh_pattern_gets_a_real_linked_claim(cur):
     assert _insert_user_pattern(cur, "employer", "Acme Corp") is True
 
@@ -64,14 +62,13 @@ def test_reaffirming_the_same_pattern_reuses_the_same_claim_id(cur):
         "SELECT claim_id FROM user_patterns WHERE pattern_type = 'employer'"
     ).fetchone()[0]
 
-    # Reaffirmation returns False (row already existed) but must still link.
     assert _insert_user_pattern(cur, "employer", "Acme Corp") is False
     second = cur.execute(
         "SELECT claim_id FROM user_patterns WHERE pattern_type = 'employer'"
     ).fetchone()[0]
 
     assert first == second
-    assert len(claims.current(cur)) == 1  # confirmed, not duplicated
+    assert len(claims.current(cur)) == 1
 
 
 def test_a_single_valued_pattern_change_supersedes_its_claim(cur):
@@ -103,8 +100,6 @@ def test_a_change_the_evidence_does_not_settle_is_disputed_in_the_claims_too(cur
     assert claims.open_conflicts(cur)[0]["relation"] == "project.current"
 
 
-# ── eli_stances ───────────────────────────────────────────────────────────────
-
 def test_a_new_stance_gets_a_real_linked_claim(cur):
     assert record_stance(cur, "machine consciousness", "I don't have subjective experience") is True
 
@@ -117,7 +112,6 @@ def test_a_new_stance_gets_a_real_linked_claim(cur):
     assert current[0]["relation"] == "machine consciousness"
     assert current[0]["value"] == "I don't have subjective experience"
     assert current[0]["id"] == row[0]
-    # ELI's own position is never among what is known about the user
     assert claims.current(cur) == []
 
 

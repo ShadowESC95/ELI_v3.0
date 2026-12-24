@@ -24,7 +24,6 @@ def test_unknown_action_returns_none():
     assert get("NO_SUCH_ACTION_XYZ") is None
 
 
-# ── one declaration per action ─────────────────────────────────────────────────────────────────
 @pytest.fixture()
 def a_new_action():
     """Registered for the test and taken out of the registry again afterwards."""
@@ -69,7 +68,7 @@ def test_an_action_is_described_in_one_place():
     from eli.execution.effectors import registry
     registry.declare("A_TEST_ONLY_TWICE", shown="quick")
     try:
-        registry.declare("A_TEST_ONLY_TWICE", shown="quick")            # the same again is no second say
+        registry.declare("A_TEST_ONLY_TWICE", shown="quick")
         with pytest.raises(ValueError):
             registry.declare("A_TEST_ONLY_TWICE", shown="always")
         with pytest.raises(TypeError):

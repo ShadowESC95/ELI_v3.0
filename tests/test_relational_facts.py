@@ -15,7 +15,6 @@ def _pairs(text):
 
 
 @pytest.mark.parametrize("text, expected", [
-    # The exact bug: a casual appositive mention.
     ("haha, i am going to explain the rules to Biscuit (my dog), next", [("dog", "Biscuit")]),
     ("my dog is Biscuit", [("dog", "Biscuit")]),
     ("my dog Biscuit loves treats", [("dog", "Biscuit")]),
@@ -29,11 +28,11 @@ def test_extracts_real_relations(text, expected):
 
 
 @pytest.mark.parametrize("text", [
-    "what is my dog's name?",       # a question / recall, not a statement
-    "my dog is happy today",        # lowercase adjective is not a name
-    "my dog is a Labrador",         # a breed after an article is not a name
-    "i have a dog",                 # no name given
-    "the dog ran across the road",  # no possessive relation
+    "what is my dog's name?",
+    "my dog is happy today",
+    "my dog is a Labrador",
+    "i have a dog",
+    "the dog ran across the road",
     "",
 ])
 def test_ignores_non_facts(text):
@@ -41,7 +40,6 @@ def test_ignores_non_facts(text):
 
 
 def test_canonicalises_relation_synonyms():
-    # mum/mom -> mother, puppy -> dog, etc.
     assert _pairs("my mum is Mary") == [("mother", "Mary")]
     assert _pairs("my puppy is Rex") == [("dog", "Rex")]
 

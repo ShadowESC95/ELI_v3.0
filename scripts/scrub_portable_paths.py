@@ -49,8 +49,6 @@ def scrub_file(path: Path, root: Path) -> bool:
     try:
         data = json.loads(raw)
     except Exception:
-        # Not JSON: only this install's own prefix is taken off, as in a JSON value. Folder names of
-        # other versions and checkouts were matched here and rewritten to this install's root.
         prefix = str(root).replace("\\", "/").rstrip("/") + "/"
         new_raw = raw.replace(prefix, "")
         if new_raw != raw:
@@ -79,7 +77,6 @@ def main() -> int:
         if scrub_file(t, root):
             print(f"scrubbed: {t.relative_to(root)}")
             changed += 1
-    # Reload + resave world model through canonical code path
     try:
         from eli.kernel.world_model import load_world_model, save_world_model
         load_world_model(force_reload=True)

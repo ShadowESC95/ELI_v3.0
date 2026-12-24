@@ -14,10 +14,6 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 
-# ---------------------------------------------------------------------------
-# Persistence helper
-# ---------------------------------------------------------------------------
-
 class TestPersistDispatchResult:
 
     def test_persist_writes_to_db(self, tmp_path):
@@ -26,8 +22,6 @@ class TestPersistDispatchResult:
 
         from eli.cognition.agent_bus import _persist_dispatch_result
 
-        # _persist_dispatch_result resolves the DB via eli.core.paths.agent_db_path()
-        # (imported at call time inside the writer thread) — patch that target.
         with patch("eli.core.paths.agent_db_path", return_value=db_path):
             _persist_dispatch_result(
                 action="CHAT",
@@ -38,7 +32,6 @@ class TestPersistDispatchResult:
                 summary="test run",
             )
 
-        # Wait for the daemon thread to finish
         time.sleep(0.3)
 
         assert db_path.exists(), "agent.sqlite3 was not created"
@@ -66,13 +59,8 @@ class TestPersistDispatchResult:
             _persist_dispatch_result("TIME", [], 1.0, 5.0, True, "")
             elapsed = time.monotonic() - start
 
-        # Should return in well under 100 ms (not waiting for DB write)
         assert elapsed < 0.1, f"_persist_dispatch_result blocked for {elapsed:.3f}s"
 
-
-# ---------------------------------------------------------------------------
-# Custom agent trust verification
-# ---------------------------------------------------------------------------
 
 class TestCustomAgentTrust:
 
@@ -80,9 +68,7 @@ class TestCustomAgentTrust:
         """An unregistered custom agent file must be skipped (not loaded)."""
         from eli.cognition.agent_bus import _load_custom_agents, _ALL_AGENTS
 
-        # Point the custom agents dir to tmp_path via env var
         monkeypatch.setenv("ELI_CUSTOM_AGENTS_DIR", str(tmp_path))
-        # Ensure trust bypass is off
         monkeypatch.delenv("ELI_TRUST_ALL_AGENTS", raising=False)
 
         agent_file = tmp_path / "my_agent.py"
@@ -91,10 +77,9 @@ class TestCustomAgentTrust:
         )
 
         before_count = len(_ALL_AGENTS)
-        monkeypatch.setenv("ELI_AGENT_TRUST_FILE", str(tmp_path / "trusted_agents.json"))  # no approval on record
+        monkeypatch.setenv("ELI_AGENT_TRUST_FILE", str(tmp_path / "trusted_agents.json"))
         _load_custom_agents()
 
-        # The untrusted agent must not have been added to _ALL_AGENTS
         after_count = len(_ALL_AGENTS)
         new_names = [getattr(a, "name", type(a).__name__) for a in _ALL_AGENTS[before_count:]]
         assert "MyAgent" not in new_names, (

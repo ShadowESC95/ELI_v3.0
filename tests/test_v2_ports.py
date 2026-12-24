@@ -9,9 +9,6 @@ from __future__ import annotations
 
 
 
-# ── Ollama auto-start ────────────────────────────────────────────────────────
-
-
 def test_autostart_is_skippable(monkeypatch):
     from eli.integrations.ollama import client
     monkeypatch.setenv("ELI_OLLAMA_AUTOSTART", "0")

@@ -26,8 +26,6 @@ def is_personal_memory_query(text: str) -> bool:
     return bool(_is_pm(text))
 
 
-# Whose rows a personal-memory answer may show: a row with a user id is that user's; one with none is the owner's.
-
 def request_user() -> Tuple[str, bool]:
     """(the user this request is for, whether that user is the install's owner). Outside a request
     from someone else it is the active local user, who is the owner."""

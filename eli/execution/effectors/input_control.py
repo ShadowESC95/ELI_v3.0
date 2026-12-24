@@ -23,7 +23,6 @@ def _h_keyboard(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
 
 @entry_point("os_control", "move and click the mouse")
 def _h_mouse_control(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
-    # Nothing below reports success unless a tool actually acted.
     import sys as _sys
 
     _mc_action = str(args.get("action") or args.get("command") or "").strip().lower()
@@ -36,7 +35,6 @@ def _h_mouse_control(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     except Exception:
         _mc_amount = 0
 
-    # Keys that land in the button slot ("click enter") go to the keyboard.
     _MC_KEYNAMES = {
         "enter", "return", "escape", "esc", "space", "spacebar", "tab",
         "backspace", "delete", "del", "insert", "home", "end",
@@ -74,7 +72,6 @@ def _h_mouse_control(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
                f"I can move, click or scroll.")
         return {"ok": False, "action": a, "error": _mm, "content": _mm, "response": _mm}
 
-    # Relative movement: a direction plus a step, defaulting to 100px.
     _mc_step = _mc_amount if _mc_amount > 0 else 100
     _mc_dx = {"right": _mc_step, "left": -_mc_step}.get(_mc_dir, 0)
     _mc_dy = {"down": _mc_step, "up": -_mc_step}.get(_mc_dir, 0)

@@ -36,11 +36,9 @@ def _open_in_browser(url: str) -> bool:
     return False
 
 
-# App/security primitives
 _security_manager = None
 
 
-# What a SecurityManager reads when made; it is remade when any of these changes, so list edits apply at once.
 _SECURITY_INPUTS = ("ELI_ALLOWED_CMDS", "ELI_ALLOW_ROOTS", "ELI_ALLOWED_APPS", "ELI_ROOT")
 _security_inputs_seen = None
 
@@ -55,7 +53,7 @@ def _get_security_manager():
             _security_manager = SecurityManager()
             _security_inputs_seen = now
         except Exception:
-            _security_manager = None  # degrade gracefully if unavailable
+            _security_manager = None
     return _security_manager
 
 
@@ -65,7 +63,7 @@ def _shell_command_allowed_fallback(cmd: str) -> bool:
         return True
     raw = (os.environ.get("ELI_ALLOWED_CMDS") or "").strip()
     if not raw:
-        return False  # fail-closed
+        return False
     allowed = {p for p in raw.replace(",", " ").split() if p}
     if "*" in allowed:
         return True
@@ -73,7 +71,6 @@ def _shell_command_allowed_fallback(cmd: str) -> bool:
 
 
 def _run(argv: List[str], timeout: int = 15) -> Dict[str, Any]:
-    # Security gate, fail closed: without a SecurityManager an inline allowlist check runs.
     if argv:
         sm = _get_security_manager()
         allowed = sm.is_command_allowed(argv[0]) if sm is not None else _shell_command_allowed_fallback(argv[0])
@@ -146,17 +143,14 @@ def _save_artifact(content: str, subdir: str, filename: str, fmt: str = "md") ->
     root = _artifacts_dir() / subdir
     root.mkdir(parents=True, exist_ok=True)
 
-    # Clean filename
     safe = _re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", filename).strip(". ")[:80] or "output"
     out_path = root / f"{safe}.{fmt}"
-    # Avoid collisions
     if out_path.exists():
         import time as _t
         ts = _t.strftime("%Y%m%d_%H%M%S")
         out_path = root / f"{safe}_{ts}.{fmt}"
 
     if fmt in ("docx", "pdf"):
-        # one writer for documents (eli/runtime/rich_document.py): headings, lists, typeset formulas
         try:
             from eli.runtime.rich_document import write_document
             out_path = write_document(content, out_path)
@@ -169,7 +163,6 @@ def _save_artifact(content: str, subdir: str, filename: str, fmt: str = "md") ->
 
     return str(out_path)
 
-# Binary documents go through the document_reader plugin's per-format extraction (SUMMARIZE_FILE and READ_FILE).
 _DOC_READER_SUFFIXES = (".pdf", ".docx", ".doc", ".odt", ".epub")
 
 

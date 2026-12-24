@@ -55,7 +55,6 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         )
         """
     )
-    # Additive for older chains: old rows keep chain_v NULL and verify against the original fields (_signed_fields()).
     have = {r[1] for r in conn.execute("PRAGMA table_info(orchestrator_audit)")}
     for name, decl in (("source", "TEXT"), ("chain_v", "INTEGER"), ("parent_request_id", "TEXT")):
         if name not in have:
@@ -64,7 +63,6 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_orch_audit_request ON orchestrator_audit(request_id)")
 
 
-# chain_v 2 also signs `source` and `parent_request_id`, so who asked cannot be edited after the fact.
 _CHAIN_V = 2
 
 
@@ -124,7 +122,6 @@ def record_turn(
         conn.close()
 
 
-# One worker thread draining one FIFO queue, so rows are written in the order the turns happened.
 _write_queue: "queue.Queue[Dict[str, Any]]" = queue.Queue()
 _worker_started = False
 _worker_lock = threading.Lock()
@@ -151,7 +148,6 @@ def _ensure_worker() -> None:
         threading.Thread(
             target=_worker_loop, daemon=True, name="eli-orch-audit-writer"
         ).start()
-        # Daemon threads still run during atexit, so this drains the queue before the writer is killed.
         atexit.register(flush)
         _worker_started = True
 

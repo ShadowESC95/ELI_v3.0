@@ -26,11 +26,8 @@ import ast
 from pathlib import Path
 from typing import Dict, Iterable, List
 
-# The packages the app ships as code (ELI.spec collects their submodules); what they import is what
-# the app can reach.
 SHIPPED_CODE = ("eli", "api")
 
-# Apple's usage-description keys, each with what in the code reaches its resource.
 REACHED_BY: Dict[str, Dict[str, tuple]] = {
     "NSBluetoothAlwaysUsageDescription": {"modules": ("bleak", "CoreBluetooth", "IOBluetooth"),
                                           "programs": ("blueutil",)},
@@ -39,8 +36,8 @@ REACHED_BY: Dict[str, Dict[str, tuple]] = {
     "NSCameraUsageDescription": {"modules": ("cv2", "eli_gaze_core", "picamera", "AVFoundation")},
     "NSAppleEventsUsageDescription": {"modules": ("appscript", "ScriptingBridge"), "programs": ("osascript",)},
     "NSLocalNetworkUsageDescription": {"modules": ("zeroconf", "paho", "pychromecast", "pyatv"),
-                                       "text": ("239.255.255.250",)},   # SSDP's multicast address
-    "NSSpeechRecognitionUsageDescription": {"modules": ("Speech",)},     # Apple's own speech recognition
+                                       "text": ("239.255.255.250",)},
+    "NSSpeechRecognitionUsageDescription": {"modules": ("Speech",)},
     "NSLocationUsageDescription": {"modules": ("CoreLocation",)},
     "NSLocationWhenInUseUsageDescription": {"modules": ("CoreLocation",)},
     "NSContactsUsageDescription": {"modules": ("Contacts", "AddressBook")},
@@ -51,7 +48,6 @@ REACHED_BY: Dict[str, Dict[str, tuple]] = {
     "NSPhotoLibraryUsageDescription": {"modules": ("Photos",)},
 }
 
-# What the user is told when macOS asks, for each resource the code reaches.
 USAGE: Dict[str, str] = {
     "NSBluetoothAlwaysUsageDescription":
         "ELI looks for Bluetooth lights, speakers and other devices near you and controls the ones you ask it to.",

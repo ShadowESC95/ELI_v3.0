@@ -22,7 +22,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Unicode script name (unicodedata.name's first word) -> language
 _SCRIPTS = {"CJK": "zh", "HIRAGANA": "ja", "KATAKANA": "ja", "HANGUL": "ko", "CYRILLIC": "ru", "GREEK": "el",
             "ARABIC": "ar", "HEBREW": "he", "DEVANAGARI": "hi", "THAI": "th"}
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?", re.UNICODE)
@@ -75,14 +74,14 @@ def language_of(text: str) -> str:
         if lang:
             counts[lang] = counts.get(lang, 0) + 1
     if counts and sum(counts.values()) * 2 > len(letters):
-        if counts.get("ja"):                      # kana among Han characters: Japanese
+        if counts.get("ja"):
             return "ja"
         return max(counts, key=counts.get)
     if english_share(text) * 2 >= 1:
         return "en"
     try:
         from langdetect import DetectorFactory, detect_langs
-        DetectorFactory.seed = 0                  # the same answer for the same text, every time
+        DetectorFactory.seed = 0
         best = detect_langs(str(text))[0]
         return str(best.lang).split("-", 1)[0]
     except Exception:

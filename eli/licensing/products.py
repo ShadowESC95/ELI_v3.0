@@ -17,11 +17,8 @@ import re
 
 PLATFORM = "eli"
 PLATFORM_LABEL = "ELI v3"
-# The major version of ELI this build is. A key for an earlier major version does not open it.
 PLATFORM_MAJOR = 3
 
-# Official bundles, by product id. Add a bundle here before issuing its first key: a product not
-# listed is refused when a key is issued, and a bundle not listed is treated as a third party's.
 OFFICIAL_BUNDLES: dict[str, str] = {
     "legal": "ELI Legal",
     "vr": "ELI VR",

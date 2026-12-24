@@ -18,9 +18,8 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-_MIN_REFRESH_INTERVAL = 1800.0  # 30 min — don't re-synthesise more often than this
+_MIN_REFRESH_INTERVAL = 1800.0
 
-# What counts as ELI's own record-keeping lives in one place (eli/core/self_provenance).
 from eli.core.self_provenance import observation_text as _observation_text  # noqa: F401
 
 
@@ -29,7 +28,7 @@ def _cache_path() -> Path:
     return Path(get_paths().artifacts_dir) / "runtime" / "reflection_insight.json"
 
 
-_INSIGHT_MAX_AGE_S = 4 * 3600  # stale insight must not drive greetings
+_INSIGHT_MAX_AGE_S = 4 * 3600
 
 
 def cached_insight_record(max_age_s: float = _INSIGHT_MAX_AGE_S) -> dict:
@@ -67,7 +66,6 @@ def refresh_insight(memory: Any = None, force: bool = False) -> str:
                     return str(d.get("insight") or "")
             except Exception:
                 pass
-        # Yield to the user: no background synthesis while a foreground request is or was just generating.
         if not force:
             try:
                 from eli.cognition.inference_broker import foreground_recently_active
@@ -75,7 +73,6 @@ def refresh_insight(memory: Any = None, force: bool = False) -> str:
                     return get_cached_insight()
             except Exception:
                 pass
-        # Gate: only synthesise with an already-resident model (never cold-load).
         try:
             import eli.cognition.gguf_inference as _gi
             if not getattr(_gi, "is_loaded", lambda: False)():
@@ -104,7 +101,6 @@ def refresh_insight(memory: Any = None, force: bool = False) -> str:
             sums = []
         sums = [s for s in sums if s][:3]
         if not obs and not sums:
-            # Nothing but plumbing to reflect on: keep the last real insight.
             return get_cached_insight()
 
         material = "OBSERVATIONS:\n" + "\n".join(f"- {o[:200]}" for o in obs)

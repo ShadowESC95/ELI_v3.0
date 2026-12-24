@@ -10,7 +10,6 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# folders inside the tree that are not documents (any dot-folder too)
 SKIP_DIRS = {"models", "node_modules", "build", "clearbuild"}
 
 
@@ -28,7 +27,6 @@ def _loc_stats() -> dict:
 _TOTAL_LINES = re.compile(r"(?<![\d,])\d{3},\d{3}(?=(?:\*\*)? (?:LOC|lines))")
 _TOTAL_FILES = re.compile(r"(?<![\d,])\d{3}(?=(?:\*\*)? (?:Python files|modules|files)\b)")
 _ROW = re.compile(r"^(\| `)([\w/.]+\.py)(` \| )([\d,]+)( \|)", re.M)
-# Living docs only: logs, diffs and comparisons are dated snapshots whose numbers must stay as written.
 _LIVING = {"architecture.md", "architecture_ascii.md", "project_overview.md", "what_eli_is.md",
            "what_eli_can_do.md", "ARCHITECTURE_MAP.md", "README.md"}
 _NOT_ELI_TOTAL = re.compile(r"v3|sibling|Tracked Python|tests?/|swallow", re.I)
@@ -71,7 +69,6 @@ def _refresh_file_rows(text: str) -> str:
     return _ROW.sub(_row, text)
 
 
-# a size written after a file's name: "`api/server.py` (5,774 lines", "`memory.py` (5.7k)", or a table cell
 _NAMED = re.compile(r"(`(?P<path>[\w/]+\.py)`\s*(?:\|\s*\*\*|\())(?P<n>\d{1,3}(?:,\d{3})+|\d+\.\dk|\d{4,})(?=[\s)*,:])")
 
 
@@ -94,7 +91,7 @@ def refresh_file(path: Path) -> bool:
     if path.suffix == ".md":
         if path.name in _LIVING:
             text = _refresh_named_sizes(_refresh_totals(text, _loc_stats()))
-        if "SILENT_EXCEPTION" not in path.name and path.name in _LIVING | {"capability_catalogue.md", "learning.md", "memory.md", "perception.md", "gui.md"}:      # there the column is a handler count, not lines
+        if "SILENT_EXCEPTION" not in path.name and path.name in _LIVING | {"capability_catalogue.md", "learning.md", "memory.md", "perception.md", "gui.md"}:
             text = _refresh_file_rows(text)
     if text != orig:
         path.write_text(text, encoding="utf-8")

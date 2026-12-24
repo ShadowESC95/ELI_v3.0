@@ -23,7 +23,6 @@ _PERSONA_FILE = Path(
     os.environ.get("ELI_PERSONA_FILE", str(_PERSONA_DIR / "persona.txt"))
 ).expanduser().resolve()
 def _default_persona_auto_file() -> Path:
-    # Delegate to paths.persona_auto_path() so its ELI_PERSONA_AUTO_PATH override reaches this write path.
     try:
         from eli.core.paths import persona_auto_path
         return persona_auto_path()

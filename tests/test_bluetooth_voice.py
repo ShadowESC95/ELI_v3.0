@@ -14,7 +14,6 @@ def _r(q):
     return d.get("action"), (d.get("args") or {})
 
 
-# ── routing ──────────────────────────────────────────────────────────────────
 def test_connect_pair_disconnect_route():
     for q, cmd, dev in [
         ("connect my headphones", "connect", "headphones"),
@@ -50,7 +49,6 @@ def test_media_playback_still_wins():
     assert a == "PLAY_MEDIA"
 
 
-# ── name resolution ──────────────────────────────────────────────────────────
 def _fake_devices(monkeypatch, devices, driver_calls):
     monkeypatch.setattr(ds, "discover",
                         lambda timeout=3.0, include_bluetooth=True, **k: {"found": devices})
@@ -91,7 +89,6 @@ def test_resolver_no_devices_is_clean(monkeypatch):
     assert r["ok"] is False and "bluetooth" in r["error"].lower()
 
 
-# ── executor: the "disconnect" must NOT become "on" ──────────────────────────
 def test_executor_disconnect_is_not_on(monkeypatch):
     from eli.execution.executor_enhanced import execute
     seen = {}
@@ -102,16 +99,13 @@ def test_executor_disconnect_is_not_on(monkeypatch):
 
     monkeypatch.setattr(ds, "bluetooth_control_by_name", fake)
     r = execute("SMART_HOME", {"device": "earbuds", "command": "disconnect", "bt": True})
-    assert seen["command"] == "disconnect"          # not "on" (the substring trap)
+    assert seen["command"] == "disconnect"
     assert r["ok"] and "Disconnected" in r["content"]
 
 
 def test_executor_use_for_audio_message(monkeypatch):
     from eli.execution.executor_enhanced import execute
 
-    # use_for_audio tries the PulseAudio sink route first and only falls back to
-    # the Bluetooth driver. Without stubbing that first hop the test reaches the
-    # host's real sinks and reports whatever speaker the developer has plugged in.
     import eli.runtime.local_connectivity as lc
     monkeypatch.setattr(lc, "route_audio_by_name",
                         lambda n: {"ok": False, "error": "no sink"})
@@ -139,7 +133,6 @@ def test_use_for_audio_says_set_as_output_when_nothing_was_playing(monkeypatch):
     monkeypatch.setattr(lc, "route_audio_by_name",
                         lambda n: {"ok": True, "display_name": "Kitchen JBL",
                                    "alias": "Kitchen JBL", "streams_moved": 0})
-    # Also stub the BT fallback so a failed early hop can't reach real hardware.
     monkeypatch.setattr(ds, "bluetooth_control_by_name",
                         lambda n, c, scan_timeout=3.0: {"ok": False, "error": "x"})
     r = execute("SMART_HOME", {"device": "kitchen speaker", "command": "use_for_audio", "bt": True})

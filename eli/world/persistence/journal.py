@@ -5,7 +5,6 @@ from pathlib import Path
 from time import strftime
 from typing import Any, Dict, List
 
-# How an entry begins in the journal file (append_journal_entry writes it): "## <stamp> — <title>".
 STAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 _HEAD = re.compile(r"^## (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) — (.*)$", re.M)
 _SOURCE = re.compile(r"^Source: `([^`]*)`\s*$", re.M)

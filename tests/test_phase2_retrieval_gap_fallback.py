@@ -56,10 +56,8 @@ def test_thin_keyword_result_pulls_in_already_computed_semantic_hits():
             "query", "hyde", plan, _ltm())
 
     assert len(keyword_hits) == 1
-    assert semantic_hits == related  # reused, not re-fetched
+    assert semantic_hits == related
     agent.semantic_search.assert_not_called()
-    # The fetch plan sent to orchestrator_retrieve requested semantic even
-    # though the mode plan said no — that's what makes the hits available.
     _, _, _, fetch_plan = mock_retrieve.call_args.args
     assert fetch_plan["need_semantic"] is True
 
@@ -77,7 +75,7 @@ def test_a_rich_keyword_result_does_not_trigger_the_fallback():
             "query", "hyde", plan, _ltm())
 
     assert len(keyword_hits) == 6
-    assert semantic_hits == []  # mode plan said no, and there was no gap to fill
+    assert semantic_hits == []
     agent.document_rag_search.assert_not_called()
     agent.kg_search.assert_not_called()
 
@@ -94,7 +92,6 @@ def test_thin_result_enables_rag_when_ready_and_not_already_requested():
             "query", "hyde", plan, _ltm(rag_ready=True))
 
     assert rag_hits == _hits(4, "rag")
-    # strict: the question did not ask about a document, so only passages that clearly bear on it
     agent.document_rag_search.assert_called_once_with("query", 8, strict=True)
 
 
@@ -140,7 +137,7 @@ def test_a_channel_that_already_ran_and_came_back_thin_is_not_rerun():
         agent.document_rag_search = MagicMock(return_value=[])
         agent.sequential_retrieve("query", "hyde", plan, _ltm(rag_ready=True))
 
-    agent.document_rag_search.assert_called_once()  # the normal, planned call
+    agent.document_rag_search.assert_called_once()
 
 
 def test_falling_back_to_keyword_and_semantic_search_on_unified_failure_is_unaffected():

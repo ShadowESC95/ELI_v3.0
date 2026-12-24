@@ -86,7 +86,7 @@ def test_the_archives_hold_only_what_the_manifest_publishes(tmp_path):
     py_bin.mkdir()
     (py_bin / "python3").symlink_to(sys.executable)
     env = dict(os.environ, PATH=f"{py_bin}:{os.environ.get('PATH', '')}",
-               PYTHONPATH=str(ROOT))           # the model catalog, from this checkout
+               PYTHONPATH=str(ROOT))
     out = subprocess.run(["bash", str(tree / "scripts" / "create_github_asset_archives.sh")],
                          cwd=str(tree), env=env, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stdout + out.stderr

@@ -42,7 +42,7 @@ def test_intent_questions_are_detected(reply):
 @pytest.mark.parametrize("reply", [
     "I closed the file via wmctrl.",
     "Playing the first light by quiet machine on Spotify.",
-    "What time would you like the alarm set for?",     # a specific detail, not intent
+    "What time would you like the alarm set for?",
     "The model failed to load because a tensor is missing.",
 ])
 def test_ordinary_replies_are_not_flagged(reply):
@@ -116,7 +116,6 @@ def test_governor_accepts_history_and_stays_backward_compatible():
     assert "history" in sig.parameters
     assert sig.parameters["history"].default is None, \
         "existing callers must behave exactly as before"
-    # A call without history must not raise.
     assert og.govern_output("Hello there.") .strip()
 
 

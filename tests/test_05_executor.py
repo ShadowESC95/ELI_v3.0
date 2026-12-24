@@ -31,8 +31,6 @@ def test_executor_memory_actions(action, memory_instance):
             result = execute(action, {"text": "The bins go out on Thursday mornings"})
             assert result["ok"] is True
         else:
-            # Pre-store a memory
             memory_instance.store_memory("test content")
             result = execute(action, {"query": "test"})
             assert result["ok"] is True
-            # Some recall results may be empty if faiss missing; just check ok

@@ -18,7 +18,7 @@ from eli.kernel import request_context as rc
 from eli.runtime import agenda as ag
 from eli.runtime import pending_proposal as pp
 
-NOW = datetime(2026, 10, 5, 9, 5)  # the Monday morning of the session
+NOW = datetime(2026, 10, 5, 9, 5)
 SAID = "I was sure the ORBIT presentation was at 10am, but it is not until 7.30pm haha"
 
 
@@ -65,8 +65,6 @@ def proposals(tmp_path, monkeypatch):
     yield
 
 
-# ── reading a day and a time out of ordinary words ───────────────────────────
-
 @pytest.mark.parametrize("text,when,title", [
     (SAID, "today (Mon 5 Oct) at 19:30", "ORBIT presentation"),
     ("add an event tomorrow at 3pm", "tomorrow (Tue 6 Oct) at 15:00", ""),
@@ -83,7 +81,6 @@ def proposals(tmp_path, monkeypatch):
     ("add team stand-up every monday at 9", "Mon 12 Oct at 09:00", "Team stand-up"),
     ("book a table for dinner with Aoife on saturday at 8pm", "Sat 10 Oct at 20:00", "Dinner with Aoife"),
     ("add 'Board review' to my calendar for friday 3pm", "Fri 9 Oct at 15:00", "Board review"),
-    # a number of days names a day: it was given the clock's time now, and the 3pm said with it was dropped
     ("the party is in 3 days", "Thu 8 Oct, all day", "Party"),
     ("my sister's wedding is in 2 weeks at 3pm", "Mon 19 Oct at 15:00", "Sister's wedding"),
 ])
@@ -104,8 +101,6 @@ def test_a_date_with_no_time_is_an_all_day_event():
 def test_a_sentence_that_names_no_time_gives_none(text):
     assert ag.parse_when(text, NOW) is None
 
-
-# ── the calendar and reminders are real ──────────────────────────────────────
 
 def test_an_event_is_added_listed_and_written_to_a_calendar_file(agenda, monday):
     out = ag.do_add_event({"text": "add the ORBIT presentation at 7.30pm today to my calendar"}, now=NOW)
@@ -142,17 +137,17 @@ def test_with_nothing_to_go_on_it_asks_when_and_does_not_invent(agenda, monday):
 def test_a_reminder_has_a_label_and_is_delivered_when_due(agenda):
     out = ag.do_remind({"text": "remind me in 20 minutes to check the oven"}, now=datetime.now())
     assert out["ok"] and out["content"].endswith(": Check the oven.")
-    assert ag.fire_due() == []                                  # not yet
+    assert ag.fire_due() == []
     fired = ag.fire_due(time.time() + 21 * 60)
     assert [f["title"] for f in fired] == ["Check the oven"] and agenda.delivered == [("Check the oven", False)]
-    assert ag.fire_due(time.time() + 22 * 60) == []             # once
+    assert ag.fire_due(time.time() + 22 * 60) == []
 
 
 def test_a_reminder_that_came_due_while_eli_was_shut_is_still_delivered(agenda):
     ag.add_reminder("Take the bins out", time.time() - 3600)
     ag.add_reminder("Ancient", time.time() - 3 * 86400)
     ag.fire_due()
-    assert agenda.delivered == [("Take the bins out", True)]    # late, and said to be; the 3-day-old one is dropped
+    assert agenda.delivered == [("Take the bins out", True)]
 
 
 def test_a_reminder_without_a_subject_takes_the_event_it_is_for(agenda, monday):
@@ -186,8 +181,6 @@ def test_cancelling_an_event_takes_its_reminders_with_it(agenda):
     assert "Dentist" not in agenda.ics.read_text()
 
 
-# ── routing ──────────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("text,action", [
     ("add the ORBIT presentation at 7.30pm today to my calendar", "ADD_EVENT"),
     ("put dentist on friday at 2pm in my calendar", "ADD_EVENT"),
@@ -213,8 +206,6 @@ def test_calendar_and_reminder_requests_reach_the_right_action(text, action):
     "what a boring meeting that was", "i missed my appointment", "what events led to the first world war",
     "what's on tv tonight", "remind me what we talked about yesterday", "add milk to my shopping list",
     "i have a meeting at 3pm tomorrow with the bank", "have you added anything to the report",
-    # a word of a command inside a remark: "you remind me" says who someone is like, "forgot to put it
-    # on the schedule" is about someone else. Both set an alarm or added an event.
     "you remind me of my brother", "my boss forgot to put it on the schedule again",
 ])
 def test_a_sentence_that_only_mentions_a_meeting_is_not_a_calendar_command(text):
@@ -236,8 +227,6 @@ def test_elis_own_sentence_about_checking_the_calendar_is_a_read_not_an_add():
     got = route("Let's check your calendar for any scheduled events around 10 AM and 7:30 PM today")
     assert got["action"] == "LIST_EVENTS"
 
-
-# ── "yes" acts on what was offered ───────────────────────────────────────────
 
 REPLY_WITH_STEPS = (
     "Yes. Let's proceed.\n\n1. **Review and Prepare**:\n   - Ensure all materials for the presentation are complete.\n"
@@ -284,10 +273,10 @@ def test_yes_runs_the_offer_and_do_1_3_runs_the_listed_steps(proposals):
     assert got["action"] == "MULTI_COMMAND" and len(got["args"]["commands"]) == 3 and got["args"]["results_only"]
 
     pp.set_pending_proposal("check your calendar", from_reply=True)
-    assert route("I said yes already")["action"] == "LIST_EVENTS"   # five words used to be "a new request"
+    assert route("I said yes already")["action"] == "LIST_EVENTS"
 
     pp.set_pending_proposal("check your calendar", from_reply=True)
-    assert route("yes please dig into the timestamps")["action"] != "LIST_EVENTS"   # a new request, not consent
+    assert route("yes please dig into the timestamps")["action"] != "LIST_EVENTS"
 
 
 def test_a_message_is_routed_once_a_turn_so_a_yes_is_not_spent_on_a_probe(proposals, monkeypatch):
@@ -313,15 +302,13 @@ def test_an_action_that_asks_for_confirmation_keeps_its_own_offer(proposals):
         rc.turn_facts_var.reset(token)
 
 
-# ── ELI's own words are not commands ─────────────────────────────────────────
-
 @pytest.mark.parametrize("action,user,clause,runs", [
-    ("LIST_EVENTS", "YES! DO 1-3", "Let's check your calendar for any scheduled events", True),     # a read
+    ("LIST_EVENTS", "YES! DO 1-3", "Let's check your calendar for any scheduled events", True),
     ("NEWS_FETCH", "anything happening?", "let me check the latest news", True),
-    ("ADD_EVENT", "YES! DO 1-3", "Let's check your calendar for any scheduled events", False),      # a write nobody asked for
-    ("PLAY_MEDIA", "can you put some jazz on", "Sure, let me play some jazz", True),                # asked for
+    ("ADD_EVENT", "YES! DO 1-3", "Let's check your calendar for any scheduled events", False),
+    ("PLAY_MEDIA", "can you put some jazz on", "Sure, let me play some jazz", True),
     ("PLAY_MEDIA", "how was your day", "let me play some jazz", False),
-    ("SHELL_EXEC", "run the cleanup command", "let me run the cleanup command", False),             # never from ELI's words
+    ("SHELL_EXEC", "run the cleanup command", "let me run the cleanup command", False),
     ("CHAT", "anything", "let's delve into the details", False),
     ("", "anything", "let's delve into the details", False),
 ])
@@ -347,7 +334,7 @@ def test_a_promise_that_did_not_run_does_not_stand_as_kept(monkeypatch):
     stored = []
     me = SimpleNamespace(_in_followthrough=False, process=lambda *a, **k: "x", _agenda_offer=lambda *a, **k: "",
                          _store_followthrough_reply=lambda main, extra: stored.append(extra),
-                         _say_in_own_words=lambda *a, **k: "")          # no model to say it: the record's line
+                         _say_in_own_words=lambda *a, **k: "")
     monkeypatch.setattr("eli.kernel.engine.route_intent", lambda text: {"action": "CHAT"})
     out = list(CognitiveEngine._stream_with_followthrough(
         me, iter(["Point taken. I am going to check the current load before we start."]), "be proactive"))
@@ -390,8 +377,6 @@ def test_an_action_run_from_the_dag_pool_is_recorded_on_the_turn():
     assert facts.get("executed_actions") == ["ADD_EVENT", "ADD_EVENT"]
 
 
-# ── results are shown as they are ────────────────────────────────────────────
-
 def test_calendar_and_timer_results_are_never_handed_to_the_model_to_reword():
     from eli.kernel import engine as E
     for action in ("ADD_EVENT", "LIST_EVENTS", "SET_ALARM", "SET_TIMER", "MULTI_COMMAND", "MEMORY_FORGET"):
@@ -408,8 +393,6 @@ def test_agreed_steps_report_their_outcomes_not_elis_sentences_back(agenda, monk
     assert "check my calendar" not in out["content"]
 
 
-# ── noticing an event the user mentions ──────────────────────────────────────
-
 def test_an_event_the_user_mentions_is_offered_once_and_yes_adds_it(agenda, monday):
     found = ag.mentioned_event([SAID], now=NOW)
     assert found["title"] == "ORBIT presentation"
@@ -420,7 +403,7 @@ def test_an_event_the_user_mentions_is_offered_once_and_yes_adds_it(agenda, mond
     assert routed["action"] == "ADD_EVENT"
     added = ag.do_add_event(routed["args"], now=NOW)
     assert "ORBIT presentation, today (Mon 5 Oct) at 19:30" in added["content"]
-    assert ag.mentioned_event([SAID], now=NOW) is None          # it is on the calendar now
+    assert ag.mentioned_event([SAID], now=NOW) is None
 
 
 @pytest.mark.parametrize("text", [
@@ -444,8 +427,6 @@ def test_listing_an_empty_calendar_points_out_what_was_just_mentioned(agenda, mo
     assert out["offer"].startswith('add "ORBIT presentation" on 2026-10-05 at 19:30')
 
 
-# ── clock arithmetic is done for the model ───────────────────────────────────
-
 def test_times_the_user_names_are_worked_out_against_the_clock():
     """Live at 09:06: "The original meeting at 10 AM has passed." """
     from eli.cognition.evidence_format import time_facts
@@ -459,8 +440,6 @@ def test_times_the_user_names_are_worked_out_against_the_clock():
     assert "TIME FACTS" in _date_facts_line("earlier turns\n\nUser: is 7.30pm too late for dinner")
 
 
-# ── changing and removing what is on the calendar ────────────────────────────
-
 def test_i_meant_8pm_moves_the_event_just_added_and_its_reminders(agenda, monday):
     ag.do_add_event({"text": "add the ORBIT presentation at 7.30pm today to my calendar"}, now=NOW)
     out = ag.do_add_event({"text": "cancel that, i meant 8pm", "move": True}, now=NOW)
@@ -470,7 +449,7 @@ def test_i_meant_8pm_moves_the_event_just_added_and_its_reminders(agenda, monday
     day_end = NOW.replace(hour=23, minute=59).timestamp()
     times = [datetime.fromtimestamp(r["start_ts"]).strftime("%H:%M")
              for r in ag.between(NOW.timestamp(), day_end, kinds=("reminder",), own_reminders_only=False)]
-    assert times == ["19:30", "20:00"]                       # the 19:00 one went with the old time
+    assert times == ["19:30", "20:00"]
 
 
 def test_an_event_can_be_moved_by_name_to_another_day_keeping_its_time(agenda, monday):
@@ -535,8 +514,6 @@ def test_removing_an_event_is_never_the_models_guess():
     assert "REMOVE_EVENT" in _EXPLICIT_ONLY_ACTIONS and "REMOVE_EVENT" not in _catalogue()
 
 
-# ── the calendar is known on every turn, and never looked for on the web ─────
-
 def test_what_is_coming_up_is_in_the_prompt_with_how_far_off_it_is(agenda, monday):
     ag.do_add_event({"text": "add the ORBIT presentation at 7.30pm today to my calendar"}, now=NOW)
     line = ag.prompt_line(now=NOW)
@@ -563,8 +540,6 @@ def test_a_compound_time_question_is_not_answered_with_the_clock_alone():
     assert route("what time is it")["action"] == "TIME"
 
 
-# ── results reach the user as they are ───────────────────────────────────────
-
 @pytest.mark.parametrize("action,mode,as_is", [
     ("ADD_EVENT", "quick", True), ("ADD_EVENT", "chain_of_thought", True), ("SET_TIMER", "research", True),
     ("LIST_EVENTS", "expert", True), ("MEMORY_STATUS", "quick", True), ("MEMORY_STATUS", "chain_of_thought", False),
@@ -574,8 +549,6 @@ def test_one_rule_decides_whether_a_result_is_shown_as_it_is(action, mode, as_is
     from eli.kernel.engine import _shown_as_is
     assert _shown_as_is(action, mode) is as_is
 
-
-# ── old talk is not this conversation ────────────────────────────────────────
 
 def test_the_dialogue_block_is_this_conversation_not_the_last_argument():
     from eli.cognition.evidence_format import this_conversation
@@ -641,7 +614,7 @@ def test_a_status_report_nobody_was_promised_is_not_run(monkeypatch):
     run = lambda reply: list(CognitiveEngine._stream_with_followthrough(me, iter([reply]), "how was your night"))
     run("Fine thanks. Let me check my memory status.")
     assert ran == []
-    run("Let me check my memory status. I'll flag anything that looks off.")       # promised: it runs
+    run("Let me check my memory status. I'll flag anything that looks off.")
     assert len(ran) == 1
 
 
@@ -694,7 +667,7 @@ def test_a_due_reminder_reaches_the_desktop_and_the_chat(monkeypatch):
     kind, data = q.get_nowait()
     assert kind == "reminder" and data["suggestion"] == "Reminder: ORBIT presentation in 30 minutes (19:00)"
     seen.clear()
-    ag._default_delivery({"title": "Call mum", "start_ts": at}, missed=True)      # came due while ELI was shut: no alarm
+    ag._default_delivery({"title": "Call mum", "start_ts": at}, missed=True)
     assert seen == [("notify", "Call mum (was due at 19:00; ELI was not running)")]
     assert q.get_nowait()[1]["suggestion"].endswith("ELI was not running)")
 

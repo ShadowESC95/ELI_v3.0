@@ -18,22 +18,10 @@ OUT_PDF = HERE / "capabilities_and_actions.pdf"
 
 
 def _weight_tables(text: str) -> str:
-    # Size a table's columns to its ACTUAL content, not a fixed template. A fixed
-    # weighting can only favour one shape — it starved the "Purpose" column of
-    # package tables (name|num|num|text) while over-feeding a numeric column, yet
-    # a sector table (name|code|num|short) needs the middle column wide instead.
-    # Measuring per table serves both: the widest column (whichever it is) gets the
-    # room, numeric columns stay tight, and the longest unbreakable token sets a
-    # floor so a monospace path can't overrun its cell.
-    #
-    # Only tables with a genuinely wide column (content over WRAP chars, i.e. one
-    # that MUST wrap) are given explicit p{} widths; tables that already fit at
-    # natural width — e.g. the 5-column before→after tables — are left untouched,
-    # because natural width renders them perfectly.
     CAP, FLOOR, WRAP = 42, 4, 40
 
     def _plain(cell):
-        t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell)  # links -> text
+        t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", cell)
         return t.replace("`", "").replace("**", "").replace("*", "")
 
     def _cells(line, n):
@@ -64,15 +52,9 @@ def _weight_tables(text: str) -> str:
                     for c, cell in enumerate(_cells(row, ncols)):
                         p = _plain(cell)
                         raw_max = max(raw_max, len(p))
-                        # Weight by the longest UNBREAKABLE token, not the whole cell:
-                        # a text column wraps at spaces so it needs only its longest
-                        # word, while a monospace column (an action name / path) can't
-                        # wrap and must get its full token width. Weighting by cell
-                        # length instead lets two wide text columns starve a narrow-
-                        # looking monospace one until its names overrun the next column.
                         longest = max((len(tok) for tok in p.split()), default=0)
                         widths[c] = max(widths[c], min(longest, CAP))
-                if raw_max <= WRAP:            # fits at natural width — leave it
+                if raw_max <= WRAP:
                     out.append(lines[i]); i += 1
                     continue
                 aligns = ["c" if s.startswith(":") and s.endswith(":") else
@@ -91,15 +73,9 @@ def _weight_tables(text: str) -> str:
 
 def main() -> int:
     text = SRC.read_text(encoding="utf-8")
-    # Drop the H1 title + the italic subtitle line (pandoc --title/--subtitle render them),
-    # so the PDF doesn't show the title twice.
     text = re.sub(r"^# ELI — Capabilities & Actions.*\n", "", text, count=1, flags=re.M)
     text = re.sub(r"^\*Auto-generated.*\n", "", text, count=1, flags=re.M)
 
-    # Size the tables to their actual content so long action names (e.g.
-    # CONFIRM_PENDING_REMEDIATION) and the wide "Example phrase(s)" column get room
-    # instead of overflowing a fixed template. Same content-measured widths as
-    # build_blueprint_pdf.py.
     text = _weight_tables(text)
     BUILD_MD.write_text(text, encoding="utf-8")
 

@@ -41,17 +41,16 @@ def room_mb(card: Dict[str, Any], position: int = 0) -> Optional[float]:
         room = float(card["free_mb"]) - float(vram_reserve_mb())
         gi = sys.modules.get("eli.cognition.gguf_inference")
         if gi is None or getattr(gi, "_llm", None) is None:
-            # not loaded yet: what its plan puts on this card
             from eli.core import config, load_plan
             from eli.cognition.gguf_inference import load_request
             model = config.get_gguf_model_path()
             if not model:
-                return None                       # no language model chosen: its needs are not known
+                return None
             plan = load_plan.plan(load_request(model))
             if plan is None or plan.cpu_only:
                 return None
             if plan.n_gpu_layers < plan.blocks + 1 or plan.experts_in_ram:
-                return None                       # the language model already wants more than the cards hold
+                return None
             same = [d.index for d in plan.devices if d.name.lower() == f"cuda{int(position)}"] or \
                 [d.index for d in plan.devices if d.description == card.get("name")]
             room -= float(plan.use_mb.get(same[0], 0.0)) if same else max(plan.use_mb.values(), default=0.0)

@@ -26,7 +26,6 @@ def test_natural_language_click_routes_gaze_when_gaze_on(monkeypatch):
 
 
 def test_explicit_click_commands_always_gaze_click(monkeypatch):
-    # Unambiguous click commands route regardless of gaze state.
     for state in (True, False):
         monkeypatch.setattr(ge, "is_gaze_running", lambda: state)
         assert _act("double click") == "GAZE_CLICK"

@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-# User is explicitly asking about stored personal continuity / plans / memory.
 _ASKS_STORED_PERSONAL_RE = re.compile(
     r"\b("
     r"my (?:plans?|schedule|projects?|agenda|trip|travel)|"
@@ -25,7 +24,6 @@ _ASKS_STORED_PERSONAL_RE = re.compile(
     re.I,
 )
 
-# Near-term schedule / travel language — ages out faster than general projects.
 _TRAVEL_OR_SCHEDULE_RE = re.compile(
     r"\b("
     r"collect(?:ing)?|pick(?:ing)?\s*up|pickup|drive|driving|travel|trip|"
@@ -37,7 +35,6 @@ _TRAVEL_OR_SCHEDULE_RE = re.compile(
     re.I,
 )
 
-# Explicit near-term plan stated THIS turn (authoritative over stored memory).
 _CURRENT_PLAN_RE = re.compile(
     r"(?i)\b(?:"
     r"(?:i(?:'m| am)|we(?:'re| are)|i(?:'ll| will)|we(?:'ll| will))\s+"
@@ -67,7 +64,6 @@ def extract_current_user_plan(user_input: str) -> str:
     if not m:
         return ""
     plan = (m.group(1) or "").strip().rstrip(".,!? ")
-    # Reject tiny / non-plan fragments.
     if len(plan) < 8 or len(plan.split()) < 2:
         return ""
     return plan[:240]

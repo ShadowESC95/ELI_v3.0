@@ -20,7 +20,6 @@ def test_install_sh_drm_pci_expands_in_outer_shell():
     """Intel/Qualcomm DRM vendor walk must expand $_drm in the outer shell."""
     src = Path("install.sh").read_text(encoding="utf-8")
     assert 'readlink -f "$(dirname "$_drm")"' in src
-    # Nested single-quoted bash -c left $_drm unset → blank Intel/Qualcomm name.
     assert 'bash -c \'readlink -f "$(dirname "$_drm")"' not in src
 
 

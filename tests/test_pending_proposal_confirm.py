@@ -24,8 +24,6 @@ def _clear_pending():
     pp.clear_pending_proposal()
 
 
-# ---- B. affirmation / negation helpers -------------------------------------
-
 @pytest.mark.parametrize("text", [
     "yes", "yes please", "yeah", "yep", "yup", "sure", "ok", "okay",
     "go ahead", "go for it", "do it", "please do", "proceed",
@@ -33,7 +31,7 @@ def _clear_pending():
 ])
 def test_affirmations_recognised(text):
     assert is_affirmation(text)
-    assert not is_negation(text) or is_affirmation(text)  # yes wins on conflict
+    assert not is_negation(text) or is_affirmation(text)
 
 
 @pytest.mark.parametrize("text", [
@@ -52,11 +50,8 @@ def test_neither_for_non_answers(text):
 
 
 def test_yes_please_specifically_the_regression():
-    # This exact phrase was missed by the old anchored ^yes$ regex.
     assert is_affirmation("yes please")
 
-
-# ---- A. offer capture + round trip -----------------------------------------
 
 def test_extract_proposal_from_real_offer():
     offer = ("Fair point. The persona text is intact but stale in spirit. "
@@ -76,7 +71,6 @@ def test_full_round_trip_offer_then_affirm():
     pp.set_pending_proposal(prop)
     got = pp.get_pending_proposal()
     assert got and got["command"] == prop
-    # User affirms with the previously-broken phrase -> would be consumed.
     assert is_affirmation("yes please")
 
 
@@ -87,8 +81,6 @@ def test_decline_clears_pending():
     pp.clear_pending_proposal()
     assert pp.get_pending_proposal() is None
 
-
-# ---- #3. the offered action actually resolves + executes -------------------
 
 @pytest.mark.parametrize("phrase", [
     "purge the stale context and update the active profile",
@@ -104,8 +96,8 @@ def test_offered_phrasings_route_to_persona_refresh(phrase):
 
 
 @pytest.mark.parametrize("phrase,expected", [
-    ("refresh user info", "REFRESH_USER_INFO"),   # not hijacked
-    ("purge my chat history", "CHAT"),            # unrelated purge untouched
+    ("refresh user info", "REFRESH_USER_INFO"),
+    ("purge my chat history", "CHAT"),
 ])
 def test_persona_refresh_does_not_hijack_siblings(phrase, expected):
     from eli.execution.router_enhanced import route
@@ -113,8 +105,6 @@ def test_persona_refresh_does_not_hijack_siblings(phrase, expected):
 
 
 def test_persona_refresh_executes_for_real():
-    # The action must DO something (overlay hygiene + profile rebuild) and
-    # return a grounded report — not a fabricated "I did it" chat reply.
     from eli.execution import executor_enhanced as ex
     res = ex.execute(action="PERSONA_REFRESH", args={"reason": "test"})
     assert res.get("ok") is True
@@ -128,23 +118,10 @@ def test_expired_proposal_not_returned(monkeypatch):
     real_now = _t.time()
     pp.set_pending_proposal("do the thing")
     assert pp.get_pending_proposal() is not None
-    # Advance the clock past the TTL window (patch the module's own time ref).
     monkeypatch.setattr(pp.time, "time", lambda: real_now + pp._TTL_SECONDS + 10.0)
     assert pp.get_pending_proposal() is None
 
 
-# ── the weak-offer capture must stop at its own clause ─────────────────────
-# The "?" that qualifies an "I can …" offer has to close THAT clause. With a
-# lazy `(.+?)\?` the capture ran across a comma to find a question mark
-# belonging to a different sentence half, so a live reply —
-#
-#   "Now that we've established I can finish a sentence again, what do you
-#    actually want to work on?"
-#
-# — armed the proposal 'finish a sentence again, what do you actually want to
-# work on'. Eleven words of narrative, stored for 300 seconds, ready for the
-# next "yes" to route as a command. That is the no-fake-actions violation the
-# offer layer exists to prevent, so it is locked here.
 @pytest.mark.parametrize("reply", [
     "Now that we've established I can finish a sentence again, "
     "what do you actually want to work on?",
@@ -179,9 +156,6 @@ def test_a_short_yes_reroutes_the_pending_offer():
     assert routed["meta"].get("matched_by") == "pending_proposal.confirm", routed
 
 
-# ELI's runtime status lines are not steps it offered to take.
-#
-# Live: after the status dump, "provider: gguf" was stored as the offer a "yes" would run.
 DUMP = """Runtime status evidence:
 
 Identity:

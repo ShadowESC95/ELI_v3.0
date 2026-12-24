@@ -10,7 +10,7 @@ from eli.gui.qt_compat import QFrame, QHBoxLayout, QLabel, QMessageBox, QPushBut
 
 
 class CommandBar(QFrame):
-    run = pyqtSignal(str)             # what the owner says by pressing Run
+    run = pyqtSignal(str)
     dismissed = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -19,7 +19,7 @@ class CommandBar(QFrame):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         self.text = QLabel()
-        self.text.setTextFormat(Qt.TextFormat.PlainText)        # a command is shown as it is, never as markup
+        self.text.setTextFormat(Qt.TextFormat.PlainText)
         self.text.setWordWrap(True)
         self.text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         row.addWidget(self.text, 1)
@@ -45,7 +45,7 @@ class CommandBar(QFrame):
         shown = [c["command"] for c in self.commands]
         self.refresh()
         if not self.commands or [c["command"] for c in self.commands] != shown:
-            return                       # they changed since the bar was drawn: it shows the new ones, to be read first
+            return
         serious = [c for c in self.commands if c.get("class") == CONFIRM]
         if serious and not self._confirmed(serious):
             return

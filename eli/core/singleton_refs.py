@@ -11,7 +11,6 @@ import gc
 import os
 import sys
 
-# Far more references than any session can lose: at a million lost a second this lasts weeks.
 _RESERVE = 1 << 40
 
 _pinned = False
@@ -27,7 +26,6 @@ def pin_singletons() -> bool:
     if _pinned or not applies():
         return False
     for obj in (None, True, False):
-        # ob_refcnt is the first field of every object on these versions.
         ctypes.c_ssize_t.from_address(id(obj)).value += _RESERVE
     _pinned = True
     return True

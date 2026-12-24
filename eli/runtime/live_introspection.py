@@ -148,7 +148,6 @@ def mine_user_fact_candidates(limit: int = 12) -> List[str]:
         seen.add(key)
         facts.append(item)
 
-    # Profile/state name remains dynamic and active-user scoped through eli.kernel.state.
     name = stored_user_name()
     if name:
         add(f"name: {name}")
@@ -158,7 +157,6 @@ def mine_user_fact_candidates(limit: int = 12) -> List[str]:
 
     try:
         if conn is not None:
-            # Highest-priority structured profile signals.
             if _table_exists(conn, "user_patterns"):
                 cols = _table_columns(conn, "user_patterns")
                 if active_uid and "user_id" in cols:
@@ -190,7 +188,6 @@ def mine_user_fact_candidates(limit: int = 12) -> List[str]:
                         elif typ.startswith("research."):
                             add(txt if txt.lower().startswith("research") else f"research: {txt}")
 
-            # User turns, scoped by active user_id when available.
             if _table_exists(conn, "conversation_turns"):
                 cols = _table_columns(conn, "conversation_turns")
                 if "content" in cols:
@@ -217,7 +214,6 @@ def mine_user_fact_candidates(limit: int = 12) -> List[str]:
                         ).fetchall()
                     )
 
-            # Stable memory rows, now safely scoped after migration.
             if _table_exists(conn, "memories"):
                 cols = _table_columns(conn, "memories")
                 if active_uid and "user_id" in cols:
@@ -245,11 +241,9 @@ def mine_user_fact_candidates(limit: int = 12) -> List[str]:
     for raw in rows:
         text = _clean_value(raw)
 
-        # Avoid turning questions into stored identity facts.
         if "?" in text:
             continue
 
-        # A name only from what the one extractor (identity_validation) takes as a declaration.
         for key, val in extract_explicit_identity_facts(text).items():
             add(f"{key}: {val}")
 
@@ -423,7 +417,6 @@ def build_report(action: str, user_input: str = "") -> Dict[str, Any]:
                                         "message": str(exc)})
                 return entry
             lines_list = text.splitlines()
-            # 1. Syntax
             try:
                 compile(text, str(p), "exec")
             except SyntaxError as exc:
@@ -432,12 +425,10 @@ def build_report(action: str, user_input: str = "") -> Dict[str, Any]:
                     "line": int(getattr(exc, "lineno", 0) or 0),
                     "message": str(exc),
                 })
-            # 2. Merge conflict markers: a line that is one, as git writes it (executor_enhanced's scanner).
             from eli.execution.executor_enhanced import _scan_merge_markers, documentation_lines
             for found in _scan_merge_markers(lines_list):
                 entry["issues"].append({"type": "merge_conflict_marker", "line": found["line"],
                                         "message": found["message"][:80]})
-            # 3. Hardcoded absolute user-home paths outside documentation lines.
             _docs = documentation_lines(text)
             for i, ln in enumerate(lines_list, 1):
                 stripped = ln.strip()
@@ -448,7 +439,6 @@ def build_report(action: str, user_input: str = "") -> Dict[str, Any]:
                         "type": "hardcoded_user_path", "line": i,
                         "message": ln.strip()[:90],
                     })
-            # 4. Obvious stubs / dead code
             _stub_pat = _re_audit.compile(
                 r'raise\s+NotImplementedError|'
                 r'\bpass\b\s*#\s*(?:TODO|stub|placeholder|fake|decorat|FIXME)',

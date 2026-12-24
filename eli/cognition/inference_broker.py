@@ -12,10 +12,9 @@ log = get_logger(__name__)
 _broker: Optional["InferenceBroker"] = None
 _broker_lock = threading.Lock()
 
-# Time of the last foreground inference; background work checks foreground_recently_active() and yields between a request's calls.
 _last_foreground_ts = 0.0
-_last_foreground_duration = 0.0   # seconds the most recent foreground turn took to generate
-_MAX_ADAPTIVE_DEFER = 900.0       # so one very long turn cannot hold chores off for ever
+_last_foreground_duration = 0.0
+_MAX_ADAPTIVE_DEFER = 900.0
 
 
 def _is_think_only(response: str) -> bool:
@@ -37,12 +36,11 @@ def stamp_foreground_activity() -> None:
     _last_foreground_ts = _time.monotonic()
 
 
-# User-facing generations in progress (streamed replies bypass the broker, so time alone is not enough).
 _fg_inflight = 0
 _fg_inflight_lock = __import__("threading").Lock()
 
 
-_last_foreground_end = 0.0        # wall-clock time the most recent foreground generation ended
+_last_foreground_end = 0.0
 
 
 def foreground_call_started() -> float:
@@ -96,7 +94,7 @@ def measured_seconds_per_token() -> Optional[tuple]:
         from llama_cpp import llama_cpp as _lc
     except ImportError:
         return None
-    with gi._LLM_CALL_LOCK:            # read while nothing can free the context under it
+    with gi._LLM_CALL_LOCK:
         ctx = getattr(getattr(getattr(gi, "_llm", None), "_ctx", None), "ctx", None)
         if ctx is None:
             return None
@@ -312,18 +310,17 @@ def wait_for_background_turn(window=None) -> bool:
         if why == "ELI is shutting down":
             return False
         left = held_back_for(win)[1]
-        if not left:            # no model loaded yet, and no clock runs for that: look again a pause later
+        if not left:
             left = float(win) if win else (background_defer_window() or BASE_WINDOW_S)
         if gi._wait_or_shutdown(left):
             return False
 
 
-# Model work that must never hold a turn up: one worker runs it once the owner's usual pause has passed.
-_idle_jobs: Any = None            # (context, fn), oldest first
+_idle_jobs: Any = None
 _idle_lock = threading.Lock()
 _idle_cv = threading.Condition(_idle_lock)
 _idle_running = 0
-_owner_away = threading.local()   # set on the thread run_idle_work runs the work on
+_owner_away = threading.local()
 
 
 def when_idle(fn) -> None:
@@ -376,7 +373,6 @@ def _idle_worker() -> None:
             while not _idle_jobs:
                 _idle_cv.wait()
         while foreground_recently_active(background_defer_window()):
-            # wait out the owner's pause (or, with the wait turned off, as long as the last turn took)
             _time.sleep(max(background_defer_window(), float(_last_foreground_duration)) or BASE_WINDOW_S)
         job = _take_idle_job()
         if job is not None:
@@ -400,7 +396,7 @@ def run_idle_work(timeout: Optional[float] = None) -> bool:
         with _idle_cv:
             if not _idle_jobs and not _idle_running:
                 return True
-            if not _idle_jobs:       # the worker took one meanwhile: it is done when it is done
+            if not _idle_jobs:
                 left = None if deadline is None else deadline - _time.monotonic()
                 if left is not None and left <= 0:
                     return False
@@ -474,7 +470,6 @@ class InferenceBroker:
         try:
             if hasattr(self._gguf, "is_loaded"):
                 _probe = self._gguf.is_loaded
-                # is_loaded is a function here, and bool() of it is always True.
                 return bool(_probe() if callable(_probe) else _probe)
             if hasattr(self._gguf, "model"):
                 return self._gguf.model is not None
@@ -497,20 +492,17 @@ class InferenceBroker:
         if not self.gguf_ready:
             raise RuntimeError("GGUF model not ready")
         global _last_foreground_ts, _last_foreground_duration
-        # Background if the caller said so or its thread is marked background (the proactive daemon marks its loop thread).
         gi = self._gguf
         try:
             background = bool(background) or bool(gi.is_background_inference())
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # During shutdown no new background generations; foreground calls (e.g. the end-of-session summary) still run.
         try:
             if background and self._gguf.is_shutting_down():
                 _say_held_back(gi, "ELI is shutting down")
                 return ""
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # A foreground turn is live or just ran: skip this cycle (ELI_BG_DEFER_WINDOW); a job waits for the pause.
         job = False
         try:
             job = bool(gi.is_job_inference())
@@ -521,7 +513,6 @@ class InferenceBroker:
             if _why:
                 _say_held_back(gi, _why)
                 return ""
-        # Background generations are capped (ELI_BG_MAX_TOKENS, 256 unless set) and can be stopped; a job keeps its own budget.
         if background and not job:
             try:
                 import os as _os
@@ -530,31 +521,27 @@ class InferenceBroker:
                 _cap = 256
             if _cap > 0:
                 max_tokens = min(int(max_tokens), _cap)
-        # Foreground calls stamp the activity clock before and after, so the whole generation counts as active.
         _fg_start = 0.0
         if not background:
             _last_foreground_ts = _time.monotonic()
             _fg_start = _last_foreground_ts
-        # The thread's background flag, so gguf_inference sets the stop hook on any thread.
         from contextlib import nullcontext
         try:
             with gi.as_background() if background else nullcontext():
                 with self._lock:
                     response = self._call(prompt, system, max_tokens, temperature, top_p)
                 if (not response or _is_think_only(response)) and retry and not _held_back(gi):
-                    # A reasoning model can spend its budget inside <think>, so the retry has thinking off.
                     with gi.force_no_think(), self._lock:
                         response = self._call(prompt, system, max_tokens, temperature, top_p)
         finally:
             if not background:
                 _now = _time.monotonic()
                 if _fg_start:
-                    # How long this turn took, which sets how long chores wait.
                     _last_foreground_duration = max(0.0, _now - _fg_start)
                 _last_foreground_ts = _now
         if not response:
             if _held_back(gi):
-                return ""              # not the model's answer, and said so in the log (note_held_back)
+                return ""
             raise RuntimeError("GGUF returned empty response after retry")
         return response
 
@@ -576,7 +563,6 @@ class InferenceBroker:
                           temperature=temperature) or "").strip()
         raise RuntimeError("gguf_inference has neither generate() nor chat_completion()")
 
-# the short name some callers import
 get_broker = get_inference_broker
 
 

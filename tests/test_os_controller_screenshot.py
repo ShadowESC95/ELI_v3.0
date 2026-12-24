@@ -39,7 +39,7 @@ class _Portal:
     def __init__(self, *, picture: Path | None, answer: bool = True, has_screenshot: bool = True,
                  dated_back: float = 0.0):
         self.picture, self.answer, self.has_screenshot = picture, answer, has_screenshot
-        self.dated_back = dated_back          # seconds the folder's clock dates the picture before now
+        self.dated_back = dated_back
         self.handlers, self.rules, self.asked = [], [], []
         self.disconnected = False
 
@@ -184,7 +184,7 @@ def test_the_way_that_worked_here_goes_first_with_a_limit_from_its_own_times(des
 
     def way(name, status, seconds):
         def run(limit):
-            calls.append((name, pytest.approx(limit, abs=0.5)))     # the whole capture's deadline trims it a little
+            calls.append((name, pytest.approx(limit, abs=0.5)))
             return osc._outcome(name, status, seconds)
         return (name, None, run)
 

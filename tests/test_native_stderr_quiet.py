@@ -21,8 +21,6 @@ import pytest
 
 from eli.utils.native_io import quiet_native_stderr
 
-# A child process writing to fd 2 the way a C extension does — not via
-# sys.stderr, which a Python-level redirect would have caught anyway.
 _WRITER = (
     "import os,sys;"
     "os.write(2, b'NATIVE_NOISE\\n');"
@@ -115,7 +113,6 @@ def test_does_not_leak_descriptors():
     assert after <= before + 1, f"descriptor leak: {before} -> {after}"
 
 
-# ── the callers that motivated it ───────────────────────────────────────────
 def test_embedder_wraps_only_the_embedding_call():
     """Scoped narrowly on purpose: wrapping model construction or the whole
     store would hide a genuine load failure."""

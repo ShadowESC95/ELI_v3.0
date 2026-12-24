@@ -6,7 +6,7 @@ import pytest
 
 from eli.cognition.query_planner import parse_window
 
-NOW = datetime(2026, 9, 25, 14, 30).timestamp()      # a Friday
+NOW = datetime(2026, 9, 25, 14, 30).timestamp()
 DAY = 86400
 
 
@@ -69,7 +69,7 @@ def test_couple_of_days_with_or_without_of():
     assert parse_window("the past couple days") is not None
 
 
-_MONDAY_NIGHT = datetime(2026, 11, 2, 23, 51)        # a Monday
+_MONDAY_NIGHT = datetime(2026, 11, 2, 23, 51)
 
 
 @pytest.mark.parametrize("said,wrong", [
@@ -80,9 +80,8 @@ _MONDAY_NIGHT = datetime(2026, 11, 2, 23, 51)        # a Monday
     ("It's Monday night (23:52), and Tuesday is just around the corner.", False),
     ("It's not Sunday, it's Monday.", False),
     ("Tomorrow's Tuesday.", False),
-    ("Friday is looming for the deadline.", False),           # a day still to come, said of one
+    ("Friday is looming for the deadline.", False),
     ("Monday's meeting went fine.", False),
-    # quoted or reported words are someone else's, and a sentence naming another date places its weekday there
     ('On 20 October you wrote: "it\'s sunday and nothing works".', False),
     ('20 October: *"it\'s sunday and nothing works"*', False),
     ('You said "tomorrow is Friday" last week.', False),
@@ -103,8 +102,8 @@ def test_last_night_is_still_that_night_a_little_after_midnight():
     ("What is the last thing you remember/what we talked about?", True),
     ("so when was our last conversation before this?", True),
     ("what did we talk about last time?", True),
-    ("what did we talk about yesterday?", False),        # a period of its own
-    ("the last conversation was great.", False),         # a statement, not a question
+    ("what did we talk about yesterday?", False),
+    ("the last conversation was great.", False),
     ("play the last song", False),
 ])
 def test_a_question_about_the_last_conversation_is_known(text, about_it):

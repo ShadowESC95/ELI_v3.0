@@ -64,7 +64,7 @@ def store(tmp_path, monkeypatch):
     s._entry_cap = 6
     s._index_path = str(tmp_path / "idx.faiss")
     s._meta_path = str(tmp_path / "meta.json")
-    s._embedder = object()          # non-None so _embed is attempted
+    s._embedder = object()
     embedded = []
 
     def fake_embed(text, role="query"):
@@ -110,7 +110,7 @@ def test_adds_past_the_cap_prune_once_not_on_every_add(store, monkeypatch):
     for i in range(20, 23):
         assert s.add(f"memory {i}", metadata={"memory_id": i}) is True
     assert len(prunes) == 1, f"pruned {len(prunes)} times for three adds"
-    assert embedded == [f"memory {i}" for i in range(20, 23)]     # each new memory once, nothing else
+    assert embedded == [f"memory {i}" for i in range(20, 23)]
     assert s._index.ntotal == len(s._meta) == 20
 
 
@@ -220,8 +220,6 @@ def test_storing_a_memory_does_not_rewrite_the_whole_index(monkeypatch, tmp_path
         mem.store_memory(f"I visited place number {i} last spring")
     assert calls == ["add", "add", "add"]
 
-
-# ── rebuilds, resets, saves and the embedder that made the vectors ──────────────────────────────
 
 def test_a_memory_added_while_the_index_is_rebuilt_is_in_the_index_swapped_in(store):
     """The startup rebuild built a new index off the lock and swapped it in, dropping every add that

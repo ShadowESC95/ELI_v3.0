@@ -21,7 +21,7 @@ log = get_logger(__name__)
 
 _STEPS = ("name", "role", "style", "focus")
 _SKIP_WORDS = ("skip", "later", "skip onboarding", "no thanks", "not now", "maybe later")
-_STATE_TTL = 7 * 24 * 3600  # a week — fine to resume; cleared on finish/skip
+_STATE_TTL = 7 * 24 * 3600
 
 _ROLE_OPTIONS = {
     "a": "Software / tech",
@@ -58,7 +58,6 @@ def _state_file() -> Path:
     return _artifacts_dir() / "onboarding_state.json"
 
 
-# State
 def get_onboarding_state() -> Optional[Dict[str, Any]]:
     p = _state_file()
     if not p.exists():
@@ -102,7 +101,6 @@ def is_onboarding_active() -> bool:
     return bool(st and st.get("status") == "active")
 
 
-# Blank-slate detection and opener heuristic
 def _profile_missing(db_path=None) -> bool:
     """True when no structured user profile exists yet (name + patterns)."""
     try:
@@ -152,7 +150,6 @@ def _is_not_an_answer(text: str) -> bool:
     if t.endswith("?"):
         return True
     first = t.split()[0]
-    # A lone auxiliary asks nothing, and one of them is a first name ("Will").
     if " " not in t and first in ("do", "does", "can", "are", "will", "could", "would", "is"):
         return False
     _q = ("what", "why", "how", "when", "where", "who", "which", "do", "does", "can",
@@ -163,13 +160,11 @@ def _is_not_an_answer(text: str) -> bool:
     return first in _q or first in _cmd
 
 
-# An explicitly marked choice ("#4", "option c"): safe to find anywhere in a sentence.
 _MARKED_CHOICE = re.compile(
     r"(?:#|\boption\s+|\bnumber\s+|\bletter\s+|\bchoice\s+|\bno\.\s*)([a-e1-4])\b",
     re.I,
 )
 
-# Only choice tokens and connectors; in free prose a bare "a" is an article, not a pick.
 _CHOICE_LIST_ONLY = re.compile(
     r"^[a-e1-4](?:\s*(?:,|;|/|&|\+|\band\b|\bor\b|\s)+\s*[a-e1-4])*$", re.I
 )
@@ -191,14 +186,12 @@ def _picked_keys(t: str, options: Dict[str, str]) -> list:
     if picks:
         return picks
     if _CHOICE_LIST_ONLY.match(t.strip().rstrip(".!")):
-        # Split on connectors first so the letters inside "and"/"or" are never read as picks.
         for tok in re.split(r"[\s,;/&+]+|\band\b|\bor\b", t.strip().rstrip(".!"), flags=re.I):
             tok = tok.strip()
             if len(tok) == 1:
                 _add(tok)
         if picks:
             return picks
-    # Unmarked digit in prose; only consulted for digit-keyed steps.
     for m in re.finditer(r"(?<![\w.])([1-4])(?![\w.])", t):
         _add(m.group(1))
     return picks
@@ -220,7 +213,6 @@ def _resolve_mc_choice(text: str, options: Dict[str, str]) -> str:
         labels = []
         for k in picks:
             label = re.sub(r"\s*\(user described\)\s*$", "", options[k], flags=re.I).strip()
-            # Keep the leading noun of a "label — gloss" option.
             labels.append(label.split(" — ")[0].strip())
         return "; ".join(labels)[:200]
 
@@ -235,7 +227,6 @@ def _resolve_mc_choice(text: str, options: Dict[str, str]) -> str:
     for key, label in options.items():
         if label.lower() in t or t == label.lower():
             return label
-    # fuzzy: map how-they-describe-it to the closest interaction style
     if options is _STYLE_OPTIONS:
         if any(w in t for w in ("terse", "direct", "short", "just the answer", "quick", "brief", "concise")):
             return options["1"]
@@ -245,13 +236,11 @@ def _resolve_mc_choice(text: str, options: Dict[str, str]) -> str:
             return options["3"]
         if "balanc" in t:
             return options["2"]
-    # Last resort: the user's own words, but a correction returns "" so the caller re-asks.
     if _looks_like_a_correction(raw):
         return ""
     return raw[:200]
 
 
-# A reply that argues with the question; this only suppresses storing a value.
 _CORRECTION_RE = re.compile(
     r"^\s*(?:no|nope|nah|wrong|incorrect|not\s+(?:that|it|what)|that'?s\s+(?:not|wrong))\b"
     r"|\bi\s+(?:said|meant|already\s+(?:said|told))\b"
@@ -272,7 +261,6 @@ def _format_options(options: Dict[str, str]) -> str:
     return "\n".join(lines)
 
 
-# Question script
 def _short(val: str) -> str:
     """A tidy, lowercase fragment of a stored answer, safe to drop inline into the
     next question so the interview references what the user just said."""
@@ -281,7 +269,6 @@ def _short(val: str) -> str:
     return s[:48]
 
 
-# What each step is really asking about + the answer scaffold (options + how to answer).
 _STEP_TOPIC = {
     "name": "what they'd like you to call them",
     "role": "what they mostly work on or spend their days doing",
@@ -332,7 +319,6 @@ def _llm_question(step: str, answers: Dict[str, Any]) -> Optional[str]:
     topic = _STEP_TOPIC.get(step)
     if not topic:
         return None
-    # CPU-only uses the scripted questions; ELI_ONBOARDING_LLM=1 forces generated ones.
     if os.environ.get("ELI_ONBOARDING_LLM", "").strip().lower() not in ("1", "true", "yes", "on") \
             and not _gpu_offload_active():
         return None
@@ -353,7 +339,6 @@ def _llm_question(step: str, answers: Dict[str, Any]) -> Optional[str]:
         usr_p = f"What you know so far: {_known_facts(answers)}. Now ask about: {topic}. {extra}".strip()
         out = _unwrap_generate(_llm.generate(sys_p, usr_p, max_tokens=90, temperature=0.8))
         q = out.strip().strip('"').split("\n\n")[0].strip()
-        # Reject junk: empty/too short/long, leaked options, or template markers.
         if not q or len(q) < 12 or len(q) > 400:
             return None
         if any(m in q for m in ("A)", "B)", "1)", "2)", "<|", "•", "```")):
@@ -430,7 +415,6 @@ _GREETING_WORDS = (
     "morning", "afternoon", "evening", "hola", "bonjour", "aloha", "welcome",
 )
 
-# Words that survive greeting-peeling but are never the user's name (e.g. "Salutations", "ELI").
 _NON_NAMES = frozenset({
     "eli", "assistant", "bot", "robot", "computer", "ai", "there", "you", "u",
     "friend", "friends", "mate", "buddy", "pal", "dude", "man", "sir", "madam",
@@ -438,11 +422,9 @@ _NON_NAMES = frozenset({
     "me", "myself", "human", "user", "guest", "anon", "anonymous", "test",
 })
 
-# Trailing forms of address to drop: "good day to you" -> (nothing), not "to you".
 _TRAILING_ADDRESS = ("to you", "to ya", "there", "friend", "mate", "everyone", "all")
 
 
-# How a name is introduced. A reply that opens with one is an answer whatever its words are.
 _NAME_LEADS = ("my name is ", "i'm ", "i am ", "call me ", "it's ", "name's ", "the name's ", "this is ")
 
 
@@ -491,7 +473,6 @@ def _extract_name(text: str) -> str:
     s = _without_greeting(text)
     if not s:
         return ""
-    # Strip an explicit self-introduction lead.
     low = s.lower()
     introduced = False
     for lead in _NAME_LEADS:
@@ -500,20 +481,17 @@ def _extract_name(text: str) -> str:
             introduced = True
             break
     s = s.strip().strip(".!,").split("\n")[0].strip()
-    # Drop a trailing form of address ("good day to you", "hi there friend").
     low = s.lower()
     for tail in _TRAILING_ADDRESS:
         if low == tail or low.endswith(" " + tail):
             s = s[: len(s) - len(tail)].strip().strip(",")
             low = s.lower()
-    if not s or len(s.split()) > 4:   # empty (pure greeting) or a full sentence, not a name
+    if not s or len(s.split()) > 4:
         return ""
-    # Reject leftovers that are clearly not a name, ELI's own included.
     if all(w.strip(".,!'") .lower() in _NON_NAMES for w in s.split() if w.strip(".,!'")):
         return ""
     if not any(ch.isalpha() for ch in s):
         return ""
-    # Unintroduced, a reply holding a word no name is made of ("clock off") is a remark.
     from eli.runtime.command_splitter import COMPLETERS
     from eli.execution.route_contracts import _GRAMMAR
     words = {w.strip(".,!'").lower() for w in s.split()}
@@ -530,7 +508,7 @@ def _apply_answer(step: str, text: str, db_path=None) -> str:
     if step == "name":
         nm = _extract_name(text)
         if not nm:
-            return ""   # greeting / no real name — caller re-asks instead of storing it
+            return ""
         try:
             from eli.kernel.state import set_user_name
             set_user_name(nm)
@@ -635,7 +613,6 @@ def _begin_or_resume(db_path=None) -> str:
     return _question("name", {})
 
 
-# The engine intercept
 def onboarding_intercept(user_input: str, user_id: Optional[str] = None, db_path=None,
                          route=None) -> Optional[str]:
     """Return ELI's onboarding message if this turn is part of onboarding, else None
@@ -651,7 +628,6 @@ def onboarding_intercept(user_input: str, user_id: Optional[str] = None, db_path
         if text.lower() in _SKIP_WORDS:
             clear_onboarding_state()
             return "No problem — I'll pick it up as we go. Ask me anything."
-        # Commands the router carries out are carried out before interview questions are looked for.
         if _is_a_command(step, text, route):
             clear_onboarding_state()
             return None
@@ -666,14 +642,13 @@ def onboarding_intercept(user_input: str, user_id: Optional[str] = None, db_path
         canonical = _apply_answer(step, text, db_path=db_path)
         if step == "name":
             if not canonical:
-                # No usable name: re-ask once, then move on without one.
                 attempts = int(answers.get("_name_attempts", 0)) + 1
                 answers["_name_attempts"] = attempts
                 if attempts < 2:
                     _set_onboarding_state("name", answers)
                     return ("I don't think I caught your name in there — what would you "
                             "like me to call you? (Or just say 'skip' and I'll move on.)")
-                answers.pop("name", None)   # give up gracefully; continue the interview
+                answers.pop("name", None)
             else:
                 answers["name"] = canonical
         else:
@@ -690,7 +665,6 @@ def onboarding_intercept(user_input: str, user_id: Optional[str] = None, db_path
             and not _is_a_command(None, text, route)):
         return _begin_or_resume(db_path=db_path)
 
-    # Offered once, not on every short message of a new profile.
     from eli.cognition.chat_grounding_gate import is_phatic_turn
     if (_is_blank_slate(db_path=db_path) and not _offered_before() and is_phatic_turn(text)
             and not _is_a_command(None, text, route)):

@@ -83,10 +83,9 @@ def test_two_engine_instances_never_share_even_with_the_same_session_id():
 def test_an_engine_with_no_session_id_never_reads_or_writes_any_sessions_sticky_state():
     eng = CognitiveEngine.__new__(CognitiveEngine)
     eng._fallback_session_id = None
-    eng._last_orchestrator_reasoning_mode = "tree_of_thoughts"  # must be a safe no-op
+    eng._last_orchestrator_reasoning_mode = "tree_of_thoughts"
     assert eng._last_orchestrator_reasoning_mode == "quick"
 
-    # Confirm it truly never touched the shared store under any key.
     assert rc.get_session_sticky(None, "last_orchestrator_reasoning_mode") is None
 
 

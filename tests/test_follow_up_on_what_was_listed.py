@@ -47,20 +47,16 @@ def _reply(text, *, listed=None):
         rc.turn_facts_var.reset(token)
 
 
-# ── the shape of a listing ───────────────────────────────────────────────────
-
 def test_a_listing_needs_items_and_a_way_to_follow_one_up():
     assert pp.listing(_news("A", "B"))["items"] == [{"n": 1, "title": "A"}, {"n": 2, "title": "B"}]
-    assert pp.listing({"action": "X", "items": [{"title": "A"}]}) is None          # no follow_up
+    assert pp.listing({"action": "X", "items": [{"title": "A"}]}) is None
     assert pp.listing({"action": "X", "items": [{"ref": "/a"}], "follow_up": NOTES_FOLLOW_UP}) is None
     assert pp.listing(None) is None
 
 
-# ── how long it stays open ───────────────────────────────────────────────────
-
 def test_a_listing_outlives_a_reply_that_lists_nothing(proposals):
     _reply("Here is the news.", listed=_news("Hubble images a newborn star", "Rates held"))
-    _reply("Honestly, nobody knows yet.")                    # chat in between
+    _reply("Honestly, nobody knows yet.")
     assert [i["title"] for i in pp.get_follow_up()["listed"]["items"]] == [
         "Hubble images a newborn star", "Rates held"]
 
@@ -94,8 +90,6 @@ def test_closing_an_offer_keeps_the_listing(proposals):
     left = pp.get_follow_up()
     assert not left["command"] and left["listed"]["items"]
 
-
-# ── reading the next message against it ──────────────────────────────────────
 
 @pytest.mark.parametrize("said,title", [
     ("the second one", "Rates held at 4%"),
@@ -140,8 +134,6 @@ def test_what_is_open_is_described_for_the_model(proposals):
     assert pp.describe_open(None) == ""
 
 
-# ── who declares listings ────────────────────────────────────────────────────
-
 def test_the_executor_records_what_a_result_listed(tmp_path, monkeypatch):
     from eli.execution.executor_enhanced import execute
     notes = tmp_path / "notes"
@@ -170,7 +162,6 @@ def test_a_folder_listing_follows_up_into_the_entry(tmp_path, monkeypatch):
 
 
 def test_a_web_search_lists_its_results(monkeypatch):
-    # results that answer the query: off-topic ones are held back and not offered as picks
     from eli.execution.effectors import web_info
     monkeypatch.setattr("eli.core.config.network_allowed", lambda: True)
     monkeypatch.setattr("eli.plugins.web.plugin._web_search_results",
@@ -203,8 +194,6 @@ def test_a_news_briefing_lists_the_stories_it_was_written_from(monkeypatch):
     assert got["follow_up"]["action"] == "NEWS_FETCH" and got["follow_up"]["arg"] == "topic"
 
 
-# ── the model resolving intent sees what is open ─────────────────────────────
-
 def test_the_intent_model_reads_the_message_against_what_is_open(monkeypatch):
     from eli.cognition import gguf_inference, llm_intent
     prompts = []
@@ -214,29 +203,25 @@ def test_the_intent_model_reads_the_message_against_what_is_open(monkeypatch):
     llm_intent._cache.clear()
     opened = 'ELI\'s last reply ended by asking: "How might the delay affect the season?"'
     llm_intent.parse_cached("I don't know, how?", opened)
-    llm_intent.parse_cached("I don't know, how?", opened)                 # same situation: cached
-    llm_intent.parse_cached("I don't know, how?", "")                     # different situation: asked again
+    llm_intent.parse_cached("I don't know, how?", opened)
+    llm_intent.parse_cached("I don't know, how?", "")
     assert len(prompts) == 2
     assert opened in prompts[0] and prompts[0].rstrip().endswith('USER: "I don\'t know, how?"\nJSON:')
     assert "CONVERSATION SO FAR" not in prompts[1]
 
-
-# ── the last action is the session's own ─────────────────────────────────────
 
 def test_the_last_action_belongs_to_its_session():
     from eli.kernel.engine import CognitiveEngine
     one = CognitiveEngine.__new__(CognitiveEngine)
     one.session_id = "a"
     other = CognitiveEngine.__new__(CognitiveEngine)
-    other.session_id = "a"                       # same id, different engine: not shared either
+    other.session_id = "a"
     one._last_command_action = {"action": "PLAY_MEDIA", "ts": time.time()}
     assert one._last_command_action["action"] == "PLAY_MEDIA"
     assert other._last_command_action is None
     one.session_id = "b"
     assert one._last_command_action is None
 
-
-# ── an action run by an agent records into the turn that asked for it ────────
 
 def test_what_an_agent_records_reaches_the_turn():
     """The agent bus runs agents on pool threads, which do not inherit the turn's context: the

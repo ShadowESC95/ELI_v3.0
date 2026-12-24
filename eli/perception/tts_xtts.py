@@ -23,10 +23,8 @@ log = logging.getLogger(__name__)
 
 CLONE_PREFIX = "clone:"
 NATURAL_PREFIX = "natural:"
-# The natural voice (Qwen3-TTS's CustomVoice speaker) the natural engine starts with.
 _DEFAULT_NATURAL = "serena"
 
-# ── Registry (offline-safe) ──────────────────────────────────────────────────────
 def _registry_path() -> Path:
     try:
         from eli.core.paths import config_dir
@@ -75,7 +73,6 @@ def _save_registry(reg: Dict[str, Dict[str, Any]]) -> None:
 def _to_reference_wav(audio_path: str, dest: Path) -> bool:
     """Normalise any input audio to a mono 22.05kHz WAV reference via ffmpeg."""
     if not shutil.which("ffmpeg"):
-        # No ffmpeg: only accept an existing .wav as-is.
         if str(audio_path).lower().endswith(".wav") and Path(audio_path).is_file():
             shutil.copy2(audio_path, dest)
             return True
@@ -114,7 +111,6 @@ def add_clone(name: str, audio_path: str, language: str = "en",
 
 
 def _clone_synth_available() -> bool:
-    # Clones are spoken by Qwen3-TTS where the GPU runs it (tts_router.synthesize_wav).
     try:
         from eli.perception import tts_qwen3
         return bool(tts_qwen3.usable("base"))

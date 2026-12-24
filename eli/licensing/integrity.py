@@ -22,7 +22,6 @@ log = logging.getLogger(__name__)
 
 MANIFEST = "RELEASE.manifest"
 PRODUCT = "eli"
-# What decides whether ELI may run, relative to the folder holding the ``eli`` package.
 COVERED = (
     "eli/licensing",
     "eli/__init__.py",
@@ -75,7 +74,7 @@ def problems() -> tuple[str, ...]:
 
         token = find_manifest(package_dir(), (MANIFEST,))
         return tuple(check_tree(package_dir().parent, token, product=PRODUCT, version=_version()))
-    except Exception as exc:  # a check that cannot run is a failed check, never a pass
+    except Exception as exc:
         log.debug("integrity check failed to run", exc_info=True)
         return (f"the integrity check could not run ({exc})",)
 

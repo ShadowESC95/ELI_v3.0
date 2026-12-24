@@ -92,7 +92,6 @@ def _h_plugin_status(a, args):
                 lines.append(f"  {p['id']:20s} [{status}]  {p.get('description','')[:60]}")
         else:
             lines.append("  No plugins installed.")
-        # Check each installed plugin imports cleanly
         lines.append("")
         lines.append("Plugin health:")
         for p in installed:
@@ -121,13 +120,11 @@ def _h_plugin_install(a, args):
                     "content": json.dumps({"missing_arg": "plugin", "action": a}, ensure_ascii=False),
                     "response": json.dumps({"missing_arg": "plugin", "action": a}, ensure_ascii=False)}
 
-        # Community listings go through the marketplace's verified install; a bundled built-in uses the manager.
         market = _eli_marketplace_install(query)
         if market is not None:
             return {"ok": market["ok"], "action": a,
                     "content": market["message"], "response": market["message"]}
 
-        # The manager installs only what ships with ELI; downloads come through the marketplace above.
         entry = mgr.get_registry_entry(query.lower().replace(" ", "_"))
         if entry:
             if entry.get("source"):
@@ -137,14 +134,12 @@ def _h_plugin_install(a, args):
                     "content": result.get("content", str(result)),
                     "response": result.get("response", str(result))}
 
-        # Semantic search
         matches = mgr.search(query)
         if not matches:
             msg = f"No plugins found matching '{query}'. Use 'list plugins' to see what's available."
             return {"ok": False, "action": a, "content": msg, "response": msg}
 
         if len(matches) == 1:
-            # The name matched loosely, so it is offered, not installed: "yes" installs it by its id.
             only = matches[0]
             if only.get("source"):
                 return _not_from_chat(a, only)
@@ -155,7 +150,6 @@ def _h_plugin_install(a, args):
                     "choices": [{"n": 1, "text": only["id"], "command": f"install plugin {only['id']}"}],
                     "content": msg, "response": msg}
 
-        # Multiple matches — show options
         lines = [f"Found {len(matches)} plugins matching '{query}':"]
         for m in matches[:5]:
             lines.append(f"  • {m['id']} — {m.get('description', '')}")
@@ -273,10 +267,7 @@ def _h_plugin_disable(a, args):
 
 
 
-# MCP servers: separate processes ELI configures, so they get their own actions.
-
 def _h_mcp_list(a, args):
-    # Lifecycle view: what is configured; the runtime view is MCP_STATUS/MCP_TOOLS (effectors/mcp_tools.py).
     try:
         from eli.plugins.mcp import config_path, list_servers
         servers = list_servers()
@@ -326,7 +317,6 @@ def _h_mcp_remove(a, args):
 
 
 def _h_mcp_add(a, args):
-    # Not installable from chat: chat points at the screen that states the server's containment.
     try:
         from eli.plugins.mcp import network_caveat
         name = (args.get("server") or args.get("name") or "").strip()

@@ -14,10 +14,6 @@ from eli.runtime.identity_validation import normalize_identity_candidate as _nor
 from eli.execution.router_enhanced import route
 
 
-# --------------------------------------------------------------------------
-# #2 — a command is not a name
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize("command", [
     "pause spotify", "open chrome", "play music", "turn off the lights",
     "set a timer", "mute the volume", "skip track", "search the web",
@@ -35,8 +31,6 @@ def test_real_names_still_accepted(name):
 
 def test_single_word_overlap_with_a_verb_is_left_alone():
     """The command guard only fires on the verb+object SHAPE, not lone words."""
-    # "Set" as a standalone one-word candidate is not treated as a command here
-    # (the guard requires >1 word), so ordinary short names are unaffected.
     assert _norm("Sky") == "Sky"
 
 
@@ -47,8 +41,6 @@ def test_set_user_name_rejects_a_command(tmp_path, monkeypatch):
     saved = {}
     monkeypatch.setattr(state, "save_user_profile", lambda p, uid=None: saved.update(p))
     monkeypatch.setattr(state, "sync_identity_to_world_model", lambda **k: None)
-    # set_user_name once wrote a copy of the name into config/settings.json by hand, and the suite
-    # blanked user_name in the repo's own file on every run; paths stay this test's own.
     from types import SimpleNamespace
     monkeypatch.setattr("eli.core.paths.get_paths", lambda: SimpleNamespace(config_dir=tmp_path))
     returned = state.set_user_name("pause spotify")
@@ -77,7 +69,6 @@ def test_a_name_that_is_also_a_word_is_still_a_name(executor_name_store, name):
 
 
 def test_the_executor_leaves_a_names_letters_to_the_shared_validator(executor_name_store, monkeypatch):
-    # the executor refused any letter outside A-Z on its own, whatever the shared validator said
     import eli.runtime.identity_validation as iv
     ex, stored = executor_name_store
     monkeypatch.setattr(iv, "normalize_identity_candidate", lambda value, **k: str(value).strip())
@@ -100,7 +91,7 @@ def test_a_name_from_one_word_asks_before_replacing_the_stored_one(executor_name
     out = _h_set_user_name("SET_USER_NAME", {"name": "Sam", "declared_by": "i_am_word"})
     assert out["changed"] is False and out["user_name"] == "Robin" and out["explain_in_words"] is True
     assert "profile" not in stored and purged == [] and armed == ["my name is Sam"]
-    out = _h_set_user_name("SET_USER_NAME", {"name": "Robin", "declared_by": "i_am_word"})   # the same name
+    out = _h_set_user_name("SET_USER_NAME", {"name": "Robin", "declared_by": "i_am_word"})
     assert out.get("changed") is not False and stored.get("profile") == "Robin"
     out = _h_set_user_name("SET_USER_NAME", {"name": "Sam", "declared_by": "my_name_is"})
     assert stored.get("profile") == "Sam" and purged == ["Robin", "Sam"]
@@ -113,8 +104,6 @@ def test_the_name_route_tells_the_executor_how_it_was_said():
 
 
 def test_asking_who_i_am_never_stores_a_name(tmp_path, monkeypatch):
-    # "who am I" with no name stored: the answer used to mine the install-wide learned patterns for
-    # "called X" (another user's name, or a pet's) and store it as this user's name
     import sqlite3
     from eli.core import paths
     from eli.execution import executor_enhanced as ex
@@ -134,10 +123,6 @@ def test_asking_who_i_am_never_stores_a_name(tmp_path, monkeypatch):
     assert "No confirmed name is stored for the active user." in text
 
 
-# --------------------------------------------------------------------------
-# #3 — explaining a prior claim is conversation, not a runtime dump
-# --------------------------------------------------------------------------
-
 @pytest.mark.parametrize("text", [
     'can you explain "the context window was full of noise"?',
     "what do you mean the context window was full of noise?",
@@ -149,9 +134,6 @@ def test_explaining_a_prior_claim_does_not_dump_runtime(text):
     assert action != "EXPLAIN_COGNITION_RUNTIME", f"{text!r} dumped the runtime map"
 
 
-# Real diagnostics must still reach a GROUNDED report (not a confabulated CHAT).
-# Which grounded action varies — a GPU question goes to GPU_STATUS, an inference
-# question to EXPLAIN_COGNITION_RUNTIME — but never to unguarded chat.
 _GROUNDED_DIAGNOSTICS = {"EXPLAIN_COGNITION_RUNTIME", "GPU_STATUS", "RUNTIME_STATUS"}
 
 

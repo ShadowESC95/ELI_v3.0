@@ -71,7 +71,6 @@ _FACT_PATTERNS = [
     r"\bUser is developing\b.{3,220}",
     r"\bUser uses\b.{3,220}",
     r"\bUser is using\b.{3,220}",
-    # Biographical, interest, project and research facts from user_patterns.
     r"\bUser focuses on\b.{3,220}",
     r"\bUser is focused on\b.{3,220}",
     r"\bUser is actively\b.{3,220}",
@@ -90,7 +89,6 @@ _FACT_PATTERNS = [
     r"\bUser is an\b.{3,220}",
     r"\bUser has\b.{3,220}",
     r"\bUser asked to remember\b.{3,220}",
-    # Possessive forms ("my favourite X is Y"), where most taste facts live.
     r"\bUser's (?:favou?rite|preferred|fav)\b.{3,220}",
     r"\bUser's (?:name|job|role|setup|stack|style|tone|accent|timezone|birthday)\b.{3,220}",
     r"\bUser likes\b.{3,220}",
@@ -156,7 +154,6 @@ def _is_poison(text: str) -> bool:
     return any(re.search(p, text, re.IGNORECASE) for p in _POISON_PATTERNS)
 
 
-# First-person → third-person normalisation, before the `User …`-anchored patterns below.
 _FIRST_PERSON_NORMALISERS: tuple[tuple[str, str], ...] = (
     (r"^\s*my\s+(?=favourite|favorite|preferred|fav\b)", "User's "),
     (r"^\s*my\s+(name|job|role|setup|stack|style|tone|accent|timezone|birthday)\b", r"User's \1"),
@@ -196,7 +193,6 @@ def _extract_fact(text: str) -> str | None:
             if not _is_poison(fact):
                 return fact
 
-    # Allow short direct identity/preference facts (any name), but reject generic logs.
     if re.search(r"\b(preferred name|name)\b\s*[:=]\s*[A-Za-z][A-Za-z0-9 _.\-]{1,40}", text, re.IGNORECASE):
         return text.rstrip(" .;") + "."
 
@@ -235,7 +231,6 @@ def _iter_table_texts(con: sqlite3.Connection, table: str, limit: int = 80) -> I
     return out
 
 
-# Volatile fact types age out of recall when not reaffirmed (7d default; travel/schedule 3d); stable types never.
 _VOLATILE_PREFIXES = ("project.", "interest.", "app_cmd")
 _VOLATILE_STALE_SECONDS = 7 * 86400
 _TRAVEL_STALE_SECONDS = 3 * 86400
@@ -276,7 +271,7 @@ def _iter_user_patterns_fresh(con: sqlite3.Connection, limit: int = 200) -> list
         if any(ptype.startswith(p) for p in _VOLATILE_PREFIXES):
             _cut = travel_cutoff if _is_travel(text) else cutoff
             if float(pts or 0) < _cut:
-                continue  # stale volatile fact — project/interest no longer current
+                continue
         out.append(text)
     return out
 
@@ -312,7 +307,6 @@ def _collect_facts() -> tuple[list[str], dict[str, int]]:
 
             counts[f"{db_label}.{table}"] = int(n)
 
-            # user_patterns rows are curated facts: most recent first, stale volatile ones dropped.
             texts = (
                 _iter_user_patterns_fresh(con)
                 if table == "user_patterns"
@@ -364,12 +358,11 @@ def build_clean_personal_memory_response(user_input: str = "", mode_label: str =
         return "\n".join(lines)
 
     lines.append("Clean facts found:")
-    # The active user's name lives in the runtime profile, so it is surfaced explicitly.
     try:
         from eli.kernel.state import get_user_name as _gun
         _name = (_gun(user_id=request_user()[0] or None) or "").strip()
         if _name and _name.lower() not in {"unknown", "user", "none"}:
-            lines.append(f"- The active user's name is {_name} (from your runtime profile).")   # as stored: .title() made McKenna "Mckenna"
+            lines.append(f"- The active user's name is {_name} (from your runtime profile).")
     except Exception:
         pass
     for fact in facts:

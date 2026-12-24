@@ -18,7 +18,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Decisions
 ALLOW_ALWAYS = "allow_always"
 ALLOW_ONCE = "allow_once"
 DENY_ONCE = "deny_once"
@@ -29,7 +28,6 @@ _PERSISTED = (ALLOW_ALWAYS, DENY_ALWAYS)
 
 RISK_LOW, RISK_MEDIUM, RISK_HIGH, RISK_CRITICAL = "low", "medium", "high", "critical"
 
-# The capability vocabulary: what the operator reads when deciding, so it says what the plugin can do to them.
 CAPABILITIES: Dict[str, Dict[str, Any]] = {
     "network": {
         "title": "Connect to the internet",
@@ -150,8 +148,6 @@ def risk_of(capabilities) -> str:
     return worst
 
 
-# Storage
-
 def _grants_path() -> Path:
     from eli.core.paths import config_dir
     return Path(config_dir()) / "plugin_permissions.json"
@@ -163,7 +159,6 @@ class PermissionStore:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._persistent: Dict[str, Dict[str, Any]] = self._load()
-        # Session grants die with the process — that is what "once" means.
         self._session: Dict[str, set] = {}
 
     def _load(self) -> Dict[str, Dict[str, Any]]:
@@ -187,7 +182,6 @@ class PermissionStore:
         except Exception:
             log.debug("[PLUGIN-PERM] could not persist grants", exc_info=True)
 
-    # Queries
     def stored_decision(self, plugin_id: str, capability: str) -> Optional[str]:
         with self._lock:
             return (self._persistent.get(plugin_id, {}).get(capability) or {}).get("decision")
@@ -204,7 +198,6 @@ class PermissionStore:
         with self._lock:
             return {k: dict(v) for k, v in self._persistent.items()}
 
-    # Mutation
     def record(self, plugin_id: str, capability: str, decision: str,
                detail: str = "") -> None:
         if decision not in DECISIONS:
@@ -240,7 +233,6 @@ class PermissionStore:
             else:
                 self._session.pop(plugin_id, None)
 
-    # Audit
     def _audit(self, plugin_id: str, capability: str, decision: str, detail: str) -> None:
         try:
             from eli.runtime.authority_gate import record
@@ -277,7 +269,6 @@ def store() -> PermissionStore:
         return _STORE
 
 
-# The prompt handler: the GUI registers a dialog; anywhere else it is unset, and an unset handler denies.
 _PROMPT: Optional[Callable[[Dict[str, Any]], str]] = None
 
 
@@ -312,7 +303,6 @@ def check(plugin_id: str, capability: str, detail: str = "",
                 "reason": "Allowed for this session."}
 
     if not interactive or _PROMPT is None:
-        # Fail closed: no permission is gained where nobody can be asked.
         s._audit(plugin_id, capability, DENY_ONCE, "no consent UI available")
         return {"allowed": False, "decision": DENY_ONCE, "prompted": False,
                 "reason": ("This plugin asked for a permission while nothing could ask you. "

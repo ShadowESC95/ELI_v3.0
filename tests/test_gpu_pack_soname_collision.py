@@ -80,7 +80,6 @@ def test_llama_and_mtmd_are_not_preloaded(tmp_path, monkeypatch):
             f"Loaded: {names!r}")
 
 
-# A runtime whose backends are libraries of their own carries one CPU backend per instruction set.
 _CPU_VARIANTS = ("libggml-cpu-x64.so", "libggml-cpu-haswell.so", "libggml-cpu-alderlake.so", "libggml-cpu-icelake.so")
 
 
@@ -136,7 +135,7 @@ def test_one_file_of_each_library_is_preloaded_when_the_pack_holds_copies(tmp_pa
 def test_copies_of_a_library_become_links_to_one_file(tmp_path):
     lib = _pack_of_copies(tmp_path) / "llama_cpp" / "lib"
     (lib / "libother.so").write_bytes(b"one build")
-    (lib / "libother.so.1").write_bytes(b"another build")          # not the same bytes: left alone
+    (lib / "libother.so.1").write_bytes(b"another build")
     freed = eli_gpu_pack._link_library_copies(lib)
     for base in ("libggml-base", "libggml-cpu", "libggml-cuda", "libggml"):
         assert not (lib / f"{base}.so.1.1.1").is_symlink()

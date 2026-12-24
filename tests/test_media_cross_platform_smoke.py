@@ -39,7 +39,7 @@ def test_macos_open_url_smoke(monkeypatch):
     monkeypatch.setattr(pc, "LINUX", False)
     monkeypatch.setattr(pc, "WINDOWS", False)
     assert pc._macos_open_url("https://example.com") is True
-    assert calls == [["open", "https://example.com"]]  # the default browser, not Safari by name
+    assert calls == [["open", "https://example.com"]]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows browser open smoke")
@@ -56,7 +56,7 @@ def test_windows_open_url_smoke(monkeypatch):
     monkeypatch.setattr(pc, "LINUX", False)
     monkeypatch.setattr(pc, "MACOS", False)
     assert pc._windows_open_url("https://example.com") is True
-    assert opened == ["https://example.com"]  # the default browser, not Chrome by name
+    assert opened == ["https://example.com"]
 
 
 def _fake_mixer(monkeypatch, start):
@@ -94,7 +94,6 @@ def test_an_unreadable_volume_is_said(monkeypatch):
     assert out["ok"] is False and out["error"] == "volume_unreadable"
 
 
-# ── up is up, down is down, and the level said is the one in force ─────────────────────────────────
 def test_a_level_above_full_is_read_as_it_is(monkeypatch):
     """wpctl gives a factor (1.0 is 100%); "Volume: 1.05" was taken for a percentage and read as 1%."""
     from eli.utils import platform_compat as pc
@@ -110,11 +109,11 @@ def test_a_step_names_the_level_it_found_and_the_level_it_left(monkeypatch):
     from eli.execution.effectors.system_helpers import volume_fallback
     level = _fake_mixer(monkeypatch, 29)
     assert volume_fallback("up")["response"] == "Volume up from 29% to 39%"
-    level["v"] = 87                                  # changed elsewhere
+    level["v"] = 87
     out = volume_fallback("down")
     assert out["response"] == "Volume down from 87% to 77%" and out["level"] == 77 and out["was"] == 87
     level["v"] = 95
-    assert volume_fallback("up")["level"] == 100     # up stops at full
+    assert volume_fallback("up")["level"] == 100
     level["v"] = 105
     out = volume_fallback("up")
     assert out["level"] == 105 and level["v"] == 105, "up never lowers a level above full"
@@ -158,7 +157,7 @@ def test_a_volume_change_while_eli_listens_is_made_to_the_level_in_force(monkeyp
     assert round(sink["v"] * 100) == 18
     out = volume_fallback("up")
     assert out["response"] == "Volume up from 65% to 75%"
-    stt._eli_restore_duck(held)                      # the listener's own put-back, after the command
+    stt._eli_restore_duck(held)
     assert round(sink["v"] * 100) == 75
 
 

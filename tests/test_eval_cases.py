@@ -84,7 +84,6 @@ def test_every_task_is_read_as_one_and_its_checks_are_filled_at_any_seed(tmp_pat
             assert route(D._told(case["prompt"], values))["action"] == "EXECUTE_GOAL", (case["id"], seed)
 
 
-# ── the eval never changes the network or the data for the rest of ELI ─────────
 def _driver():
     import sys
     if str(_REPO) not in sys.path:
@@ -100,7 +99,7 @@ def test_a_cases_network_state_is_seen_only_by_the_case(monkeypatch):
     import eli.core.config as C
 
     D = _driver()
-    monkeypatch.setattr(C, "network_allowed", lambda: False)        # the user's setting: off
+    monkeypatch.setattr(C, "network_allowed", lambda: False)
     seen = {}
     with D._network(True):
         from eli.core.config import network_allowed
@@ -213,14 +212,12 @@ def test_the_router_board_from_the_command_line_runs_in_its_copy_and_writes_noth
     from tests._state_env import state_env
     from tools.eval import run_eval
     real = tmp_path / "real"
-    in_checkout = _REPO / "artifacts" / "_eval_sandbox"          # where a data folder outside the project puts it
+    in_checkout = _REPO / "artifacts" / "_eval_sandbox"
     was_there = in_checkout.exists()
     case = next(c for c in run_eval._load_cases(Path(run_eval.__file__).with_name("cases.yaml"))
                 if str(c.get("target") or "router").lower() == "router" and not c.get("desktop"))
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
     env.update(state_env(real))
-    # as a Windows console takes it (cp1252 has no box-drawing or arrow characters): the board printed
-    # them and stopped with a UnicodeEncodeError on every Windows runner
     env["PYTHONIOENCODING"] = "cp1252"
     out = subprocess.run([sys.executable, str(_REPO / "tools" / "eval" / "run_eval.py"), "--filter", str(case["id"])],
                          cwd=str(_REPO), env=env, capture_output=True, text=True, encoding="cp1252",
@@ -238,7 +235,7 @@ def test_a_copys_folder_goes_with_the_last_copy_in_it():
     import tempfile
     from eli.core.paths import data_dir
     D = _driver()
-    data = Path(tempfile.mkdtemp(dir=str(data_dir())))          # a data folder of its own, inside the project
+    data = Path(tempfile.mkdtemp(dir=str(data_dir())))
     try:
         first, second = D.new_sandbox(str(data)), D.new_sandbox(str(data))
         parent = first.parent
@@ -247,7 +244,6 @@ def test_a_copys_folder_goes_with_the_last_copy_in_it():
         assert not first.exists() and second.is_dir(), "another copy still in use keeps the folder"
         D.remove_sandbox(second)
         assert not parent.exists()
-        # a folder this process did not make (another run's) is left as it was
         parent.mkdir()
         third = D.new_sandbox(str(data))
         D.remove_sandbox(third)

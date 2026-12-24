@@ -32,7 +32,7 @@ def _paths(monkeypatch, create=True, **env):
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     from eli.core import paths
-    paths.data_dir.cache_clear()          # resolved again for these variables, not the run's
+    paths.data_dir.cache_clear()
     import eli.memory.vector_store as vs
     importlib.reload(vs)
     return Path(vs._get_index_paths(create=create)[0])
@@ -87,7 +87,6 @@ def test_paths_never_raise_when_the_target_is_unwritable(tmp_path, monkeypatch):
     blocked.mkdir()
     blocked.chmod(0o500)
     try:
-        # the user data dir it falls back to is this test's own, not the checkout's artifacts
         p = _paths(monkeypatch, ELI_ARTIFACTS_DIR=str(blocked), ELI_DATA_DIR=str(tmp_path / "data"))
         assert p.name == "index.faiss" and p.parent == (tmp_path / "data" / "vectors").resolve()
     finally:
@@ -194,7 +193,7 @@ def test_a_run_going_on_in_the_checkout_keeps_its_sandbox(tmp_path, monkeypatch)
     marker.write_text("in use")
     monkeypatch.setattr(conftest, "ROOT", tmp_path)
     monkeypatch.setattr(conftest, "_SANDBOX_ROOT", sandbox)
-    monkeypatch.setattr(conftest, "_SANDBOX_HOLD", conftest._SANDBOX_HOLD)    # this session's own, put back
+    monkeypatch.setattr(conftest, "_SANDBOX_HOLD", conftest._SANDBOX_HOLD)
     other_run = open(conftest._sandbox_lock(), "a+")
     assert tmp_path not in conftest._sandbox_lock().parents, "the lock is a file left in the checkout"
     try:
@@ -241,13 +240,11 @@ def test_whatever_a_test_writes_anywhere_in_the_checkout_is_named_with_the_test(
     (tmp_path / "__pycache__").mkdir()
     (tmp_path / ".venv" / "lib").mkdir()
     (tmp_path / "report.xml").write_text("asked for")
-    # written and removed again before the end: the comparison alone cannot see it
     (tmp_path / "eli").mkdir()
     (tmp_path / "eli" / "_probe.py").write_text("X = 1\n")
     (tmp_path / "eli" / "_probe.py").unlink()
     (tmp_path / "eli").rmdir()
-    (tmp_path / "artifacts").mkdir(exist_ok=True)                  # there already: nothing made
-    # a folder removed elsewhere is not this checkout's, though rmtree names its files relative to it
+    (tmp_path / "artifacts").mkdir(exist_ok=True)
     import shutil
     import tempfile
     monkeypatch.chdir(tmp_path)

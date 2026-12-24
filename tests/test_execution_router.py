@@ -7,8 +7,6 @@ import pytest
 from eli.execution.router_enhanced import route
 
 
-# ── Helper ────────────────────────────────────────────────────────────────
-
 def route_action(text: str) -> str:
     result = route(text)
     return (result.get("action") or "").upper()
@@ -17,8 +15,6 @@ def route_action(text: str) -> str:
 def route_full(text: str) -> dict:
     return route(text)
 
-
-# ── CHAT routing ──────────────────────────────────────────────────────────
 
 CHAT_INPUTS = [
     "What's the weather like today?",
@@ -46,8 +42,6 @@ def test_chat_routing(text):
         f"Unexpected action '{action}' for: {text}"
 
 
-# ── MEMORY_RECALL routing ─────────────────────────────────────────────────
-
 MEMORY_INPUTS = [
     "What do you remember about me?",
     "What do you know about me?",
@@ -68,9 +62,6 @@ def test_memory_recall_routing(text):
         f"Unexpected action '{action}' for: {text}"
 
 
-# ── Route returns valid structure ─────────────────────────────────────────
-
-
 def test_route_has_action_key():
     result = route_full("hello")
     assert "action" in result
@@ -79,8 +70,6 @@ def test_route_has_confidence():
     result = route_full("hello")
     assert 0.0 <= result["confidence"] <= 1.0
 
-
-# ── RUNTIME_STATUS routing ────────────────────────────────────────────────
 
 RUNTIME_INPUTS = [
     "What are your system stats?",
@@ -98,8 +87,6 @@ def test_runtime_status_routing(text):
         "SELF_REPORT", "MEMORY_STATUS"
     ), f"Unexpected action '{action}' for: {text}"
 
-
-# ── Identity routing ──────────────────────────────────────────────────────
 
 IDENTITY_INPUTS = [
     "Who are you?",
@@ -128,8 +115,6 @@ def test_proactive_daemon_status_question_routes_to_status():
     assert route_action("What’s the status of the proactive daemon?") == "PROACTIVE_STATUS"
 
 
-# ── File/code routing ─────────────────────────────────────────────────────
-
 FILE_CODE_INPUTS = [
     "Open the file config.json",
     "Read ~/file.txt",
@@ -144,7 +129,6 @@ FILE_CODE_INPUTS = [
 @pytest.mark.parametrize("text", FILE_CODE_INPUTS)
 def test_file_code_routing(text):
     action = route_action(text)
-    # These should route to execution/file actions, not pure CHAT
     assert isinstance(action, str)
     assert len(action) > 0
 
@@ -166,15 +150,11 @@ def test_raise_document_does_not_route_as_volume():
     assert result["args"]["topic"].lower() == "sir roger penrose"
 
 
-# ── Edge cases ────────────────────────────────────────────────────────────
-
 def test_route_empty_string():
     result = route_full("")
     assert isinstance(result, dict)
     assert "action" in result
 
-
-# ── Reasoning mode queries ────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text", [
     "What reasoning mode are you in?",
@@ -188,8 +168,6 @@ def test_reasoning_mode_queries_routed(text):
     assert isinstance(result, dict)
     assert "action" in result
 
-
-# ── Operator commands ─────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("text", [
     "Pause",
@@ -205,8 +183,6 @@ def test_operator_commands_routed(text):
     assert "action" in result
 
 
-# ── Confidence bounds ─────────────────────────────────────────────────────
-
 def test_confidence_in_valid_range():
     for text in CHAT_INPUTS[:5]:
         result = route_full(text)
@@ -214,8 +190,6 @@ def test_confidence_in_valid_range():
         if conf is not None:
             assert 0.0 <= float(conf) <= 1.0, f"Confidence {conf} out of range for: {text}"
 
-
-# ── Action is uppercase ───────────────────────────────────────────────────
 
 def test_action_is_uppercase():
     for text in CHAT_INPUTS[:5]:
@@ -225,12 +199,6 @@ def test_action_is_uppercase():
             assert action == action.upper(), f"Action '{action}' should be uppercase"
 
 
-# Asking ELI to look in its memory gets memory, not a row count, a web search or a timestamp dump.
-#
-# Live: "look in your memories for the latest series i have been watching" got the memory store's
-# row counts; "search your memories, ... tell me the newest series i am watching" opened a
-# DuckDuckGo search; ELI's own "Let me double-check more recent timestamps to find out what you've been
-# watching" ran a timestamp diagnostic and showed it as the answer.
 @pytest.mark.parametrize("said", [
     "look in your memories for the latest series i have been watching",
     "search your memories and tell me the newest series that i am watching",

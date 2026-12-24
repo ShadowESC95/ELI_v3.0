@@ -5,9 +5,6 @@ from __future__ import annotations
 import pytest
 
 
-# --------------------------------------------------------------------------- #
-# analyze_csv
-# --------------------------------------------------------------------------- #
 @pytest.fixture
 def _csv(tmp_path):
     p = tmp_path / "data.csv"
@@ -29,7 +26,7 @@ def test_csv_missing_file(tmp_path):
 def test_csv_profile_shape_and_columns(_csv, tmp_path):
     r = _analyze(_csv, tmp_path)
     assert r["ok"] is True
-    assert r["shape"] == [3, 3]                      # 3 rows, 3 cols
+    assert r["shape"] == [3, 3]
     assert r["columns"] == ["name", "age", "score"]
 
 

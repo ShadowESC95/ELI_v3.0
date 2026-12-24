@@ -18,7 +18,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# ── Qt binding detection (prefer the live binding) ──
 _eli_qt_pref = str(os.environ.get("ELI_QT_API") or "").strip()
 if "PySide6" in sys.modules:
     _ORDER = ["PySide6", "PyQt6", "PyQt5"]
@@ -57,7 +56,7 @@ for _cand in _ORDER:
     except Exception:
         continue
 
-if _QT is None:  # headless / no Qt — provide a stub so import never crashes
+if _QT is None:
     class CodingTab:  # type: ignore
         def __init__(self, *a, **k):
             raise RuntimeError("Qt not available; CodingTab cannot be constructed")
@@ -70,13 +69,12 @@ else:
         def __init__(self, parent_window=None):
             super().__init__()
             self.parent_window = parent_window
-            self._watched = {}  # job_id → last status (to refresh result box on completion)
+            self._watched = {}
             self._build()
             self._timer = QTimer(self)
             self._timer.timeout.connect(self._refresh_jobs)
             self._timer.start(1200)
 
-        # ── UI ──
         def _build(self):
             root = QVBoxLayout(self)
             title = QLabel("🧩  Coding Agent — plan → DAG/tree-search → execute → verify → repair")
@@ -85,7 +83,6 @@ else:
             root.addWidget(QLabel("Verified, runnable code via the local model. Heavy tasks run in the "
                                   "background automatically — track all jobs in the Tasks tab."))
 
-            # Input row
             in_box = QGroupBox("Task")
             in_l = QVBoxLayout(in_box)
             self.prompt = QPlainTextEdit()
@@ -105,7 +102,6 @@ else:
             in_l.addLayout(row)
             root.addWidget(in_box)
 
-            # The result of the job started on this tab; every background job is listed in the Tasks tab.
             res_box = QGroupBox("Result  ·  (all background jobs are listed in the Tasks tab)")
             rl = QVBoxLayout(res_box)
             self.result = QPlainTextEdit(); self.result.setReadOnly(True)
@@ -114,12 +110,10 @@ else:
             rl.addWidget(self.result)
             root.addWidget(res_box, 1)
 
-        # ── actions ──
         def _on_solve(self):
             task = self.prompt.toPlainText().strip()
             if not task:
                 return
-            # Read widget values on the GUI thread (never inside the worker).
             lang = self.lang.currentText()
             mode = self.mode.currentText().lower()
             try:
@@ -128,7 +122,6 @@ else:
 
                 def _work():
                     from eli.execution.executor_enhanced import execute
-                    # Force foreground inside the worker (we ARE the background here).
                     return execute("CODE_SOLVE", {"description": task, "language": lang,
                                                   "mode": mode, "_no_background": True})
                 jid = bt.submit(f"CODE_SOLVE: {task[:50]}", _work)
@@ -138,7 +131,6 @@ else:
                 self.result.setPlainText(f"Could not start job: {exc}")
 
         def _refresh_jobs(self):
-            # Watch only the job this tab launched, so its result appears in the Result box.
             try:
                 from eli.runtime.background_tasks import get_background_tasks
                 jobs = get_background_tasks().list(limit=20)

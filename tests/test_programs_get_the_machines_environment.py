@@ -48,7 +48,6 @@ def test_the_bundle_is_taken_out_of_a_childs_environment(bundle):
 
 @pytest.mark.skipif(os.name == "nt", reason="symlinks")
 def test_the_bundle_is_found_as_given_and_as_resolved(bundle, tmp_path, monkeypatch):
-    # macOS: a bundle unpacked under /var/folders is /private/var/folders resolved.
     link = tmp_path / "var"
     link.symlink_to(bundle)
     monkeypatch.setattr(sys, "_MEIPASS", str(link))
@@ -68,7 +67,7 @@ def test_from_source_nothing_changes(monkeypatch):
 
 @pytest.mark.skipif(os.name == "nt", reason="uses env(1)")
 def test_installed_wrapper_cleans_system_programs_only(bundle, monkeypatch):
-    monkeypatch.setattr(subprocess.Popen, "__init__", subprocess.Popen.__init__)   # restored after
+    monkeypatch.setattr(subprocess.Popen, "__init__", subprocess.Popen.__init__)
     monkeypatch.setattr(he, "_installed", False)
     monkeypatch.setenv("LD_LIBRARY_PATH", f"{bundle}/_internal")
     monkeypatch.setenv("QT_PLUGIN_PATH", f"{bundle}/qt")

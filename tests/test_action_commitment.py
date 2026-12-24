@@ -23,14 +23,14 @@ def test_detects_fake_theatre():
 def test_clause_carries_the_task_for_redispatch():
     out = d("Sure thing. Let me check the latest news for you. Hang tight.")
     assert out is not None
-    assert "news" in out["clause"].lower()  # re-routing this yields NEWS_FETCH
+    assert "news" in out["clause"].lower()
 
 
 def test_ignores_non_commitments():
     for t in [
         "Here are the latest headlines: a meteor exploded over Massachusetts.",
-        "I'll get back to you if anything changes.",   # 'get back' is not an action verb
-        "Let me know if you'd like more detail.",       # 'know' is not an action verb
+        "I'll get back to you if anything changes.",
+        "Let me know if you'd like more detail.",
         "That's an interesting question to think about.",
         "The news is fresh as of 14:23.",
     ]:
@@ -62,12 +62,12 @@ def test_redo_directives():
 
 def test_not_redo():
     for t in [
-        "what is the latest news",      # fresh request, not a redo
-        "check the news",               # fresh request
-        "i'll check it myself later",   # user doing it
+        "what is the latest news",
+        "check the news",
+        "i'll check it myself later",
         "that's a good check",
         "thanks, that's great",
-        "what did you actually search for?",   # live: it searched again, for these words
+        "what did you actually search for?",
         "which file did you even open?",
     ]:
         assert not redo(t), f"false redo: {t!r}"
@@ -77,8 +77,6 @@ from eli.runtime.action_commitment import extract_deepen_topic as deepen
 
 
 def test_extract_deepen_topic():
-    # "look closer into Hubble" must yield the topic, not the whole briefing,
-    # so a news deepen re-fetches that subject (user-reported: topic-deepen bug).
     cases = {
         "look closer into Hubble": "Hubble",
         "look into Hubble": "Hubble",
@@ -116,7 +114,6 @@ def test_redo_only_reruns_a_recent_action_it_is_about():
     assert not redo_applies("did you actually play it?", pause, now=now)
     assert redo_applies("did you actually pause it?", pause, now=now)
     assert redo_applies("did you really set the timer?", {"action": "SET_TIMER", "ts": now - 5}, now=now)
-    # Generic directives still re-run whatever just ran.
     for t in ("did you actually check?", "are you actually fetching the news?", "do it again"):
         assert redo_applies(t, news, now=now), t
 
@@ -125,15 +122,10 @@ def test_redo_never_reruns_a_stale_or_missing_action():
     now = 1_000_000.0
     stale = {"action": "NEWS_FETCH", "ts": now - REDO_MAX_AGE_S - 1}
     assert not redo_applies("do it again", stale, now=now)
-    assert not redo_applies("do it again", {"action": "NEWS_FETCH"}, now=now)  # no timestamp
+    assert not redo_applies("do it again", {"action": "NEWS_FETCH"}, now=now)
     assert not redo_applies("do it again", None, now=now)
 
 
-# "You did not open spotify" re-runs the open, when that is what ELI just did.
-#
-# Live: "open spotify" -> "Opened app: Spotify" (it had died at once), then "You did not open spotify
-# again!!!" went to chat and ELI wrote that it had reviewed the logs, and a pretend ```bash open
-# spotify``` block. Nothing was opened.
 NOW = time.time()
 OPENED = {"action": "OPEN_APP", "args": {"name": "spotify"}, "input": "open spotify", "ts": NOW - 20}
 PLAYED = {"action": "PLAY_MEDIA", "args": {"target": "spotify", "query": "trouble by orlo"},
@@ -179,12 +171,10 @@ def test_retrospective_or_negated_verbs_are_not_commitments():
     ]:
         assert d(t) is None, f"retrospective/negated wrongly treated as a commitment: {t!r}"
 
-    # A genuine forward commitment still fires.
     assert d("Let me verify the current schedule for you")
     assert d("I'll search the web for the release date")
 
 
-# ── a correction that repeats an instruction carries it out ──────────────────────────────────────
 from eli.runtime.action_commitment import corrected_action
 
 
@@ -238,7 +228,6 @@ def test_a_correction_naming_something_else_still_redoes_it_on_that(said, named)
     assert fix and fix["args"]["name"] == named
 
 
-# ── an offer or a condition is not a promise to act now ─────────────────────────────────────────────
 def test_an_offer_a_condition_or_a_capability_is_not_a_commitment():
     """A conditional offer and a statement of what ELI could do were each followed by "nothing ran
     for …", as if ELI had promised to act."""

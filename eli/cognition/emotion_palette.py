@@ -24,11 +24,9 @@ from typing import Any, Dict, List, Optional
 
 log = logging.getLogger(__name__)
 
-# Neutral baseline every tone inherits; matches tts_router._PIPER_PROSODY_DEFAULTS.
 NEUTRAL_VOICE = {"length_scale": 1.03, "noise_scale": 0.72, "noise_w": 0.85,
                  "sentence_silence": 0.38, "pitch": 0.0}
 
-# Built-in tones: persona directive, voice overrides, avatar expression and matching aliases.
 _BUILTIN: Dict[str, Dict[str, Any]] = {
     "neutral": {
         "desc": "ELI's default — dry, direct, alive", "category": "core",
@@ -212,7 +210,6 @@ def resolve_tone(text: str) -> Optional[str]:
     if not raw:
         return None
     idx = _alias_index()
-    # Longest alias first so "street kid" beats "street".
     for key in sorted(idx, key=len, reverse=True):
         if key and re.search(rf"(?<![a-z0-9]){re.escape(key)}(?![a-z0-9])", raw):
             return idx[key]

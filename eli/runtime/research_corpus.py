@@ -34,9 +34,8 @@ def _audit_research(action: str, corpus: str, user: str, detail: str = "") -> No
 
 _SUPPORTED = {".pdf", ".txt", ".md", ".markdown", ".rst", ".text"}
 
-# Hard caps on a single ingest (env overrides for large local corpora).
 _MAX_FILES = int(os.environ.get("ELI_RESEARCH_MAX_FILES", "2000"))
-_MAX_BYTES = int(os.environ.get("ELI_RESEARCH_MAX_BYTES", str(512 * 1024 * 1024)))  # 512 MB
+_MAX_BYTES = int(os.environ.get("ELI_RESEARCH_MAX_BYTES", str(512 * 1024 * 1024)))
 
 
 def _root() -> Path:
@@ -70,7 +69,7 @@ def _resolve_within_root(path: str) -> Path:
         p = root / p
     p = p.resolve()
     try:
-        p.relative_to(root)  # raises if p is not root or beneath it
+        p.relative_to(root)
     except ValueError:
         raise ValueError(f"path is outside the research root ({root}); "
                          f"set ELI_RESEARCH_ROOT or place documents under it")
@@ -88,7 +87,6 @@ def _corpus_dir(name: str) -> Path:
     return d
 
 
-# Embedding (reuse the embedder ELI's memory has loaded)
 def _embed(text: str, role: str = "query") -> Optional[list]:
     """Through the vector store, which serialises the shared model and never uses it once closed, and gives
     the text the embedder's own wording for a question or a stored passage."""
@@ -109,7 +107,6 @@ def _embed_query(text: str) -> Optional[list]:
     return _embed(text)
 
 
-# Text extraction and chunking
 def _extract_text(path: Path) -> str:
     if path.suffix.lower() == ".pdf":
         try:
@@ -150,7 +147,6 @@ def _gather_files(src: Path, root: Path):
         candidates = [src]
     else:
         candidates = []
-        # followlinks=False: a symlinked subdirectory can't redirect the walk outside root.
         for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
             for fn in sorted(filenames):
                 fp = Path(dirpath) / fn
@@ -169,7 +165,7 @@ def _gather_files(src: Path, root: Path):
             continue
         try:
             rp = fp.resolve()
-            rp.relative_to(root)  # reject individual files that symlink outside root
+            rp.relative_to(root)
             sz = rp.stat().st_size
         except (ValueError, OSError):
             continue
@@ -182,7 +178,6 @@ def _gather_files(src: Path, root: Path):
     return files
 
 
-# Public API
 def _append(corpus: str, vecs: List[list], metas: List[dict], dim: int) -> int:
     """Append vectors + metadata to a corpus index (append-only). Returns total chunks."""
     import numpy as np
@@ -215,7 +210,7 @@ def ingest(corpus: str, path: str, user: str = "") -> Dict[str, Any]:
 
     root = research_source_root()
     files = _gather_files(src, root)
-    if isinstance(files, dict):  # cap/error sentinel
+    if isinstance(files, dict):
         return files
     if not files:
         return {"ok": False, "error": "no supported documents (.pdf/.txt/.md) found within the research root"}
@@ -258,7 +253,6 @@ def add_note(corpus: str, title: str, text: str, user: str = "") -> Dict[str, An
     text = (text or "").strip()
     if not text:
         return {"ok": False, "error": "empty note text"}
-    # Edit semantics: drop any existing note with this title first.
     existing = {m.get("source") for m in _read_metas(corpus)}
     if title in existing:
         remove_document(corpus, title, user=user, _silent=True)
@@ -372,7 +366,6 @@ def corpora() -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     try:
         for d in sorted(_root().iterdir()):
-            # Skip the source-documents sandbox dir — it is not a corpus.
             if not d.is_dir() or d.name == "_sources":
                 continue
             n, srcs, who = 0, set(), set()

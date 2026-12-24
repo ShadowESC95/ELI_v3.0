@@ -31,7 +31,6 @@ def format_name_source_audit(text: Any = "") -> str:
 
 
 def _consume_generator(gen: Any) -> str:
-    # The engine's end-of-main-reply marker drives the stream consumer and is never text.
     try:
         from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as _done
     except Exception:
@@ -61,7 +60,6 @@ def _consume_generator(gen: Any) -> str:
 
 
 def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> str:
-    # Prevent <generator object ...> from ever reaching the GUI.
     if inspect.isgenerator(result) or inspect.isasyncgen(result):
         return _consume_generator(result)
 
@@ -76,7 +74,6 @@ def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> st
                 or "missing_user_visible_text" in _s[:800]
             )
         ):
-            # Never dump raw JSON to the user — format surface packets as readable text.
             try:
                 _blob = json.loads(_s)
                 _surface = _blob.get("surface", "")
@@ -85,7 +82,6 @@ def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> st
                     _cfg = _blob.get("configured", {}) or {}
                     _gpu = _blob.get("gpu", {}) or {}
                     _live = (_blob.get("gguf", {}) or {}).get("live_override", {}) or {}
-                    # provider/model/gpu live under configured / gguf.live_override / gpu, as in RUNTIME_STATUS.
                     _provider = _live.get("provider") or _cfg.get("provider")
                     _model = (_live.get("model_path") or _live.get("model_name")
                               or _cfg.get("model_path"))
@@ -112,7 +108,6 @@ def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> st
                         ),
                         f"GPU: {_gpu_name or 'unavailable'}",
                     ]
-                    # Requested vs loaded, from the shared rule (truth_report.runtime_load_facts).
                     _facts = _blob.get("load_facts") or {}
                     if _facts.get("differences"):
                         _lines.append("Loaded differently from what was requested:")
@@ -134,7 +129,6 @@ def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> st
                     _resp = _blob.get("response") or _blob.get("content") or ""
                     if _resp:
                         return str(_resp).strip()
-                # Generic surface: try response/content fields before giving up.
                 for _k in ("response", "content", "text", "message"):
                     _v = _blob.get(_k)
                     if isinstance(_v, str) and _v.strip():
@@ -147,7 +141,6 @@ def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> st
     if isinstance(result, dict):
         action = str(result.get("action") or "").upper()
 
-        # Prefer a clean response/content field (including streaming iterators).
         for key in ("response", "content", "message", "text"):
             val = result.get(key)
             if val is not None and hasattr(val, "__next__"):
@@ -155,7 +148,6 @@ def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> st
             if isinstance(val, str) and val.strip():
                 return val.strip()
 
-        # Last-resort: never surface a raw envelope to the user.
         return f"No user-visible response was produced for action {action or 'UNKNOWN'}."
 
     if result is None:
@@ -191,7 +183,6 @@ def _coerce_streaming_result(result: Any, user_input: Any = "", mode: Any = "") 
                                 break
                         if text:
                             yield text
-                        # Silently drop any envelope chunk with no usable text.
                         continue
                     yield str(chunk)
             except Exception as e:

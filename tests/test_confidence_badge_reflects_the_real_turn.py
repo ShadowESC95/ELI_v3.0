@@ -50,8 +50,6 @@ def test_a_non_generator_result_under_stream_true_still_publishes_meta():
     meta = eng._last_request_meta
     assert meta.get("response_text") == "a real chain-of-thought answer"
     assert meta.get("confidence_label") != "phatic_light"
-    # No CoT pass score was recorded on the trace, so this falls back to the agent-bus
-    # aggregate (0.49) rather than staying stale/untouched — still a real, current number.
     assert meta.get("confidence") == 0.49
 
 
@@ -59,7 +57,7 @@ def test_a_streamed_phatic_reply_uses_its_own_response_score_not_the_agent_aggre
     eng = CognitiveEngine()
     pre_built_bus_result = type("Bus", (), {
         "intent_confidence": 0.6,
-        "aggregated_confidence": 0.0,   # agents are skipped for a phatic turn — genuinely 0
+        "aggregated_confidence": 0.0,
         "grounding_confidence": 0.0,
         "agents_used": [],
         "confidence_label": "phatic_light",
@@ -82,7 +80,6 @@ def test_a_streamed_phatic_reply_uses_its_own_response_score_not_the_agent_aggre
             reasoning_mode="quick",
         )) if hasattr(eng, "_stream_generate_and_govern") else None
 
-    # Exercised directly against the meta shape the streaming path publishes.
     meta = {
         "confidence": 0.79,
         "aggregated_confidence": 0.0,
@@ -146,7 +143,7 @@ def test_a_reply_is_no_surer_than_the_claims_it_rests_on_and_they_are_settled_wi
     f = seen["features"]
     assert f["claims_used"] == 2 and f["claims_min_p"] == pytest.approx(0.6) and f["claims_mean_p"] == pytest.approx(0.675)
     assert [c["id"] for c in eng._pending_claims] == ["7", "8"]
-    eng._settle_recall_outcome("no, I live in Lisbon now", "user")       # a correction about one claim
+    eng._settle_recall_outcome("no, I live in Lisbon now", "user")
     pairs = ep._ledger().assessment_pairs("claim", since=0, assessed_type="claim_assessed", outcome_type="claim_outcome")
     settled = {p[0]["request_id"]: p[1]["outcome"] for p in pairs}
     assert settled == {ep.claim_request_id(8, "req-c"): "failed"}, "the schedule claim is left open"

@@ -34,12 +34,11 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# How long an offer stays open; every reply replaces it, and reading a long answer takes time.
 _TTL_SECONDS = 1800.0
 
 
-_DESKTOP = "\x1f"          # the desktop's own conversation: no user and no session given
-_ELIS_OWN = "proactive"     # what ELI offered outside any turn
+_DESKTOP = "\x1f"
+_ELIS_OWN = "proactive"
 
 
 def _conversation() -> str:
@@ -64,7 +63,7 @@ def _path_of(key: str) -> Path:
         base = Path(__file__).resolve().parents[2] / "artifacts" / "runtime"
     base.mkdir(parents=True, exist_ok=True)
     if key == _DESKTOP:
-        return base / "pending_proposal.json"        # where the desktop's has always been kept
+        return base / "pending_proposal.json"
     import hashlib
     own = base / "pending_proposals"
     own.mkdir(parents=True, exist_ok=True)
@@ -130,7 +129,6 @@ def set_pending_proposal(command: str, summary: str = "", *, items: Optional[Lis
                         "turn": began, "request": request,
                         "items": items, "question": question, "awaiting": awaiting,
                         "listed": listed,
-                        # the reply, when a step offers to save what it wrote ("Want me to save it to ~/x.md?")
                         "written": written if any(destination(i["command"]) for i in items) else ""}),
             encoding="utf-8",
         )
@@ -193,7 +191,6 @@ def get_follow_up() -> Optional[Dict[str, Any]]:
         return None
     listed = _current_listing()
     if _lapsed(data.get("ts")):
-        # What the last reply offered or asked has lapsed; a listing keeps its own time.
         if not listed:
             clear_pending_proposal()
             return None
@@ -242,8 +239,6 @@ def clear_pending_proposal(*, from_reply: bool = False) -> None:
         log.debug("suppressed exception", exc_info=True)
 
 
-# What a result listed: `listed` items and a `follow_up` declared as an action and its arguments, never a phrase.
-
 _MAX_LISTED = 20
 
 
@@ -278,10 +273,8 @@ def listing(raw: Any) -> Optional[Dict[str, Any]]:
     }
 
 
-# Offer extraction from an ELI response: the proposed command phrase, or "".
 import re as _re
 
-# Strong offer stems; question form is enforced per sentence by the caller, and the phrase stops at the first clause boundary.
 _STRONG_OFFER_RE = _re.compile(
     r"\b(?:want me to|shall i|should i|would you like me to|do you want me to|do you need me to|need me to|"
     r"like me to|how about i|why don'?t i|would it help if i)\s+"
@@ -289,7 +282,6 @@ _STRONG_OFFER_RE = _re.compile(
     _re.I,
 )
 
-# An offer made as a statement ("let me know if you'd like me to draft it"): "yes" can only answer it.
 _STATED_OFFER_RE = _re.compile(
     r"\b(?:let me know if you(?:'d| would)? (?:like|want|need) me to|"
     r"if you(?:'d| would)? (?:like|want|prefer)(?: me to)?,?\s+i(?: can| could| will|'ll)|"
@@ -298,29 +290,23 @@ _STATED_OFFER_RE = _re.compile(
     r"\s+if you(?:'d| would)? (?:like|want)(?: me to)?\b",
     _re.I,
 )
-# "Can I help with anything else?" offers nothing in particular: there is nothing to carry out.
 _VACUOUS_OFFER = _re.compile(
     r"^(?:help|assist|do)(?: you)?(?: with| on)?(?: anything| something)?(?: else| further| more)?$"
     r"|\banything else\b|\bsomething else\b", _re.I)
 
-# Weak declarative stems ("I can ...", "I'll ...") are an offer only when their own clause ends with "?".
 _WEAK_OFFER_RE = _re.compile(
     r"\b(?:i can|i could|i'?ll|i'd be happy to|happy to)\s+([^,;?!.]+)\?",
     _re.I,
 )
 
-# A queued action phrase is short and imperative; a runaway capture is prose.
 _MAX_PROPOSAL_WORDS = 12
 
-# Sentence boundaries, so question form is judged per sentence.
 _SENTENCES_RE = _re.compile(r"(?<=[.!?])\s+")
 
-# Phrases that are conversational, not real actions worth queuing.
 _NON_ACTION = _re.compile(
     r"^(help|assist|explain|tell you|let you know|clarify|answer|continue|"
     r"keep going|elaborate|go on|see|check back|be here|appreciate|understand|"
     r"remember|think|know|be honest|admit|note|"
-    # Grounded remediation owns "Would you like me to download/install it?".
     r"download/?install(?:\s+it)?|install it|download it)\b",
     _re.I,
 )
@@ -337,7 +323,6 @@ def extract_proposal(response_text: str) -> str:
         return ""
     for sentence in _SENTENCES_RE.split(text):
         sentence = sentence.strip()
-        # Only a question can be answered "yes"; a declarative with an offer stem is ELI describing.
         if not sentence.endswith("?"):
             continue
         m = _STRONG_OFFER_RE.search(sentence) or _WEAK_OFFER_RE.search(sentence)
@@ -354,8 +339,6 @@ def extract_proposal(response_text: str) -> str:
     return ""
 
 
-# Every step a reply offers
-
 _FENCED = _re.compile(r"```[^\n`]*\n(.*?)```", _re.S)
 _LIST_MARK = _re.compile(r"^(?P<indent>\s*)(?:(?P<n>\d{1,2})[.)]|[-*•])\s+")
 _BOLD_LEAD = _re.compile(r"^\*\*([^*\n]{1,80})\*\*\s*(.*)$")
@@ -364,14 +347,12 @@ _COMMIT_LEAD = _re.compile(
     r"^(?:(?:for thoroughness|first(?:ly)?|then|next|also|finally|to help(?: you)?(?: with this)?)[,:]?\s+)?"
     r"(?:i'?ll|i will|i can|i could|let'?s|let me|we'?ll|we can|consider|you (?:can|could|might))\b", _re.I)
 _MAX_ITEMS = 8
-# A list item is a step when it says what to do; a field and its value, a dated record or a named thing is not.
 _FIELD_LINE = _re.compile(r"^(?:[a-z][a-z0-9_ ]{0,30}:\s+\S|\[[^\]]{1,40}\]\s|`[^`]+`(?:\s*(?:,|and|or)\s*`[^`]+`)*\s*[:—–-]\s)",
                           _re.I)
 _DESCRIBES = _re.compile(
     r"^(?:i(?!'ll\b|\s+will\b|\s+can\b|\s+could\b)\b|i'm|i've|i'd|my|me|we(?!'ll\b|\s+can\b)\b|our|you|"
     r"your|it|its|it's|this|that|these|those|there|here|a|an|the|since|if|when|while|because|"
     r"as|so|but|and|or|which|what|why|how|who|maybe|perhaps)\b", _re.I)
-# Never run because ELI offered it: these change ELI or the system and need the user's own words.
 _NOT_OFFERABLE = frozenset((
     "CHAT", "UNKNOWN", "NOOP", "MULTI_COMMAND", "SEQUENCE", "TIME", "DATE", "GET_TIME", "GET_DATE",
     "SELF_REPORT", "RUNTIME_STATUS", "ROUTING_FAULT_EXPLAIN", "DETERMINISTIC_INTROSPECTION", "MEMORY_STATUS",
@@ -380,34 +361,28 @@ _NOT_OFFERABLE = frozenset((
     "EXPLAIN_ALL_REASONING_MODES", "CAPABILITY", "CAPABILITY_STATUS", "LIST_CAPABILITIES", "HABIT_STATUS",
     "ORCHESTRATION_STATUS", "EXAMINE_CODE", "FILE_AUDIT", "HELP", "PERSONAL_MEMORY_DEEP_EXPLAIN",
 ))
-# An offer that points at what was just listed rather than naming a thing of its own.
 _REFERS_BACK = _re.compile(
     r"\b(?:these|those|them|that|this|it|any of|either|both|all of|one of|the above|the following|each)\b", _re.I)
 _BARE_GO_AHEAD = _re.compile(
     r"^(?:proceed|go ahead|continue|carry on|go on|start|begin|get started|do (?:that|so|it|this)|help)\b", _re.I)
 _WHICH_ONE = _re.compile(
     r"\b(?:which (?:one|of (?:these|those|them)|option|would|should)|shall we|should we)\b", _re.I)
-# Grounded remediation owns "Would you like me to download/install it?".
 _REMEDIATION = _re.compile(r"^(?:download/?install(?:\s+it)?|install it|download it)\b", _re.I)
 
 
-# A question that only asks for a go-ahead ("Deal?"): a "yes" agrees to what the reply said it would do.
 _GO_AHEAD_TAG = _re.compile(
     r"^\W*(?:deal|ok(?:ay)?|alright|sound(?:s)?\s+(?:good|ok(?:ay)?|fair|right)|agreed|happy\s+with\s+that|"
     r"does\s+that\s+(?:sound|work)(?:\s+(?:good|ok(?:ay)?|for\s+you))?|(?:is\s+)?that\s+ok(?:ay)?|"
     r"(?:does\s+that\s+)?work\s+for\s+you|shall\s+(?:i|we)(?:\s+go\s+ahead)?|go\s+ahead)\W*\?\W*$", _re.I)
 
 _NOT_AN_ACTION = ("", "CHAT", "UNKNOWN", "NOOP")
-# Things only an action can reach: a task needing one with no action is not something ELI can do by writing.
 _NEEDS_THE_MACHINE = _re.compile(
     r"\b(?:logs?|log\s+files?|terminal|console|stdout|stderr|shell|command\s+line|traceback|stack\s+trace|"
     r"files?|folders?|director(?:y|ies)|disk|drives?|partitions?|process(?:es)?|services?|daemons?|registry|"
     r"database|screen|screenshot|window|browser|tabs?|network|ports?|devices?|sensors?|"
     r"camera|microphone|clipboard|downloads?|installed|packages?|drivers?)\b", _re.I)
-# A line that introduces a list as what ELI offers to do; its items are steps.
 _OFFERS_THE_LIST = _re.compile(
     r"\b(?:i|we)\s+(?:can|could|will)\b|\bi['’]ll\b|\blet\s+me\b|\boptions?\b|\bnext\s+steps?\b", _re.I)
-# A question the user is meant to answer: an offer, a question about what to do or a detail, or one asked outright.
 _ASKS_THE_USER = _re.compile(
     r"^\W*(?:what|which|when|where|who|whom|whose|how|why)\b"
     r"|^\W*(?:do|did|does|would|could|can|should|shall|will|are|were|is|was|have|has)\s+(?:you|i|we|that|this|it)\b",
@@ -419,9 +394,7 @@ def asks_the_user(sentence: str) -> bool:
     s = str(sentence or "").strip()
     return bool(s.endswith("?") and (_ASKS_THE_USER.search(s) or _STRONG_OFFER_RE.search(s)
                                      or _WEAK_OFFER_RE.search(s) or _GO_AHEAD_TAG.match(s)))
-# A compound of several commands is never taken from ELI's own question.
 _NOT_FROM_A_QUESTION = frozenset(("MULTI_COMMAND", "SEQUENCE"))
-# A wh-question asks for a choice or a detail; "yes" does not answer it.
 _WH_BEFORE_OFFER = _re.compile(
     r"\b(?:which|what|how|when|where|who|whom|whose|why)\b[^?]*?"
     r"\b(?:want me to|shall i|should i|would you like me to|do you want me to|do you need me to|need me to|"
@@ -477,11 +450,8 @@ _OBJECT_YOU = _re.compile(
     r"update|keep|write|draft|find|make|build|talk|point|fill|let)\s+you\b", _re.I)
 
 
-# A name in Markdown emphasis ("*The Long Road*", "**Harbour Bells**") is the name.
 _EMPHASIS = _re.compile(r"(?<!\w)(\*{1,2}|_{1,2})(?=\S)([^*_\n]+?)(?<=\S)\1(?!\w)")
-# "have Spotify queue up X", "get Firefox to open the page": the act, done in the app named.
 _CAUSATIVE = _re.compile(r"^(?:have|get|make)\s+(?P<app>[A-Z][\w.&'-]*(?:\s+[A-Z][\w.&'-]*){0,2})\s+(?:to\s+)?(?P<act>\S.*)$")
-# "again" in ELI's offer points back at the conversation; the request it stands for is the act itself.
 _AGAIN_AT_END = _re.compile(r"\s+(?:again|once\s+more|one\s+more\s+time)$", _re.I)
 
 
@@ -529,8 +499,7 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
     points_back = False
     number: Optional[int] = None
     last_sentence = ""
-    offer_q = 0          # the offers the reply asks about, counted: a "yes" answers the last
-    # Stored replies have their blank lines closed up, so list items are split back out; patterns use the plain apostrophe.
+    offer_q = 0
     laid_out = _re.sub(r"(?<=[:.!?])[ \t]+(?=\d{1,2}[.)][ \t]+\S)", "\n",
                        _FENCED.sub("\n", str(response_text or "")).replace("’", "'"))
     for line in laid_out.splitlines():
@@ -538,18 +507,17 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
             continue
         mark = _LIST_MARK.match(line)
         if not mark and line.rstrip().endswith(":") and _OFFERS_THE_LIST.search(line):
-            points_back = True    # the list below is what ELI offers to do
+            points_back = True
         if mark:
             if mark.group("n") and not mark.group("indent"):
                 number = int(mark.group("n"))
         elif not line.startswith((" ", "\t")):
-            number = None  # back to prose: no longer under a numbered item
+            number = None
         body, label = _unlabel(_LIST_MARK.sub("", line).strip())
         if label and not body and mark:
             cands.append({"n": number, "text": label, "src": "label"})
         first = True
         for sentence in _SENTENCES_RE.split(body):
-            # a list flattened onto one line leaves its dashes and labels inside the sentence
             inline = bool(_re.match(r"\s*[-*•]\s+", sentence))
             sentence, inner = _unlabel(sentence.strip().lstrip("-*• ").strip())
             named = (label if first else "") or inner
@@ -560,7 +528,7 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
                 continue
             if sentence.endswith("?"):
                 if mark and not first_of_line:
-                    number = None      # a question after a list item's own sentence closes the list
+                    number = None
                 m = _STRONG_OFFER_RE.search(sentence) or _WEAK_OFFER_RE.search(sentence)
                 if _WH_BEFORE_OFFER.search(sentence) or (not m and _WHICH_ONE.search(sentence)):
                     points_back = points_back or bool(_WHICH_ONE.search(sentence))
@@ -582,7 +550,6 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
                 cands.append({"n": number, "text": sentence.rstrip(".! "), "src": "said", "said": sentence})
 
     if _GO_AHEAD_TAG.match(last_sentence):
-        # "I'll draft the patch ... Deal?": what it said it would do is what it asked about
         for c in cands:
             plain = _re.sub(r"^(?:\W*\w+[,:]\s+)?(?:i['’]ll|i\s+will|i\s+can|i\s+could|let['’]?s|let\s+me|we['’]ll|we\s+can)\s+",
                             "", c["text"], flags=_re.I)
@@ -591,8 +558,6 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
                 c["text"] = _re.sub(r"^(?:\W*\w+[,:]\s+)?(?:i['’]ll|i\s+will|i\s+can|i\s+could|let['’]?s|let\s+me|we['’]ll|we\s+can)\s+",
                                    "", c["text"], flags=_re.I)
 
-    # "Want me to open the website instead? ... Do you want me to inspect the logs instead?": a "yes" answers the
-    # later offer, and it ran the first. A numbered step keeps its number to be picked by.
     cands = [c for c in cands if c.get("q") in (None, offer_q) or c["n"] is not None]
     listed = [c for c in cands if c["src"] in ("list", "label")]
     for c in cands:
@@ -612,7 +577,7 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
             note_turn_fact("offered_without_action", text[:200])
             return
         if c.get("label") and c["label"].lower() not in text.lower():
-            text = f"{c['label']}: {text}"      # "Write the abstract: about 200 words"
+            text = f"{c['label']}: {text}"
         task = _as_request(text)
         key = ("CHAT", _re.sub(r"\W+", " ", task.lower()).strip()[:60])
         if task and key not in seen:
@@ -625,28 +590,23 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
         if not text or len(text.split()) > 40:
             continue
         if c["src"] == "said" and _NON_ACTION.match(_as_request(text) or "continue"):
-            # ELI saying the two of them will go on talking ("let's continue to work together seamlessly") is nothing to
-            # do: read with its lead, "continue" was taken for a request to resume a task
             continue
         asked = c["src"] == "offer"
         if c["src"] == "label" and any(o is not c and o["n"] == c["n"] and o["src"] == "list" for o in cands):
-            continue  # the label of a step whose lines say what the step is
+            continue
         route = {} if (asked and _NON_ACTION.match(text)) else _route_of(text)
         act = str(route.get("action") or "").upper()
         if asked and act in _NOT_AN_ACTION and not _NON_ACTION.match(text):
-            # An offer in ELI's own voice routes only as the request it stands for.
             request = _as_request(text)
             again = _route_of(request) if request and request != text else {}
             if _offerable(again.get("action")):
                 text, route, act = request, again, str(again["action"]).upper()
         if act in _NOT_AN_ACTION:
-            # something ELI does by writing: only where it asked for a go-ahead
             if asked and not c.get("points_back"):
                 _task(c)
             elif c["src"] in ("list", "label") and points_back and not offers_only:
                 _task(c)
         elif asked and act in ("SHELL_EXEC", "RUN_CMD"):
-            # "Want me to run `git status`?": that command, as if it had been given in a block
             line = str((route.get("args") or {}).get("cmd") or "").strip(" `")
             items += [i for i in _shell.as_offers(_shell.proposed(f"```\n{line}\n```"))
                       if not any(i["command"] == had["command"] for had in items)]
@@ -673,8 +633,6 @@ def actionable_items(response_text: str, *, offers_only: bool = False) -> List[D
     return [{"n": i["n"], "command": i["command"], "action": i["action"]}
             for i in read_reply(response_text, offers_only=offers_only)["items"] if i["kind"] == "action"]
 
-
-# The user's reply to it
 
 _CONSENT_WORDS = _re.compile(
     r"\b(?:yes|yeah|yep|yup|aye|sure|ok|okay|alright|please|pls|do|did|go|ahead|proceed|carry|on|it|that|them|those|this|"
@@ -713,7 +671,7 @@ def is_consent(text: str) -> bool:
     if not _CONSENT_CUE.search(low):
         return False
     rest = _re.sub(r"[\d\-–,.!?&/+]+", " ", _CONSENT_WORDS.sub(" ", low))
-    rest = _re.sub(r"['’][a-z]{0,2}\b", " ", rest)          # what is left of "i'd", "that's", "let's"
+    rest = _re.sub(r"['’][a-z]{0,2}\b", " ", rest)
     return not rest.strip()
 
 
@@ -734,7 +692,7 @@ def declines(text: str) -> bool:
     if not low or "?" in low or len(low.split()) > 12 or not _DECLINE_CUE.search(low):
         return False
     rest = _re.sub(r"[\d\-–,.!&/+]+", " ", _DECLINE_WORDS.sub(" ", low))
-    rest = _re.sub(r"['’][a-z]{0,2}\b", " ", rest)          # what is left of "i'm", "that's", "it's"
+    rest = _re.sub(r"['’][a-z]{0,2}\b", " ", rest)
     return not rest.strip()
 
 
@@ -768,7 +726,7 @@ def _words(text: str) -> set:
 def _by_number(items: List[Dict[str, Any]], picked: set) -> List[Dict[str, Any]]:
     if any(i.get("n") is not None for i in items):
         return [i for i in items if i.get("n") in picked]
-    return [i for at, i in enumerate(items, 1) if at in picked]   # an unnumbered list: by position
+    return [i for at, i in enumerate(items, 1) if at in picked]
 
 
 def _by_name(items: List[Dict[str, Any]], reply: str) -> List[Dict[str, Any]]:
@@ -838,7 +796,6 @@ def commands_for(prop: Dict[str, Any], reply: str) -> List[str]:
     return [i["command"] for i in chosen_items(prop, reply) if i.get("kind", "action") == "action"]
 
 
-# "put the code in /home/x/fix.patch", "save it to ~/notes/plan.md": where something written goes.
 _GOES_TO = _re.compile(
     r"^\W*(?:put|save|write|store|place|drop|keep|export)\b[^/~]{0,60}?\b(?:in|to|into|at|under|as)\s+[`\"'“]?"
     r"(?P<path>(?:~|\.{0,2})?/[\w./\-]+?)[`\"'”]?\W*$", _re.I)
@@ -850,9 +807,6 @@ def destination(step: str) -> str:
     return m.group("path") if m and "." in m.group("path").rsplit("/", 1)[-1].strip(".") else ""
 
 
-# The routes whose "agreed" the engine carries out: a yes to what ELI offered, commands given with talk, and the word to
-# run the commands in ELI's reply. Any other route's args are no agreement (what a model reads into a message could carry
-# one). The third was missing, and "I confirm: run the commands" was answered six times without running anything.
 AGREED_BY = frozenset(("pending_proposal.confirm", "message.instructions_and_talk", "shell.commands_given"))
 
 
@@ -925,16 +879,13 @@ def is_the_detail(reply: str, needs: str) -> bool:
         return not is_consent(low) and not _re.search(
             r"\b(?:no|nope|nah|never ?mind|cancel|stop|skip|leave it|forget it|nowhere|dunno|idk|what|why|how)\b", low)
     if str(needs or "") in ("path", "file"):
-        # A file or a folder answers a path question.
         return bool(detail_of(reply, "path"))
-    # Any other detail an action asks for: a short answer that is not a yes, a no, or a new request.
     from eli.runtime.command_splitter import starts_with_command
     low = str(reply or "").strip().lower().strip(" .!")
     return bool(low) and not is_consent(low) and not starts_with_command(low, after_lead=True) and not _re.search(
         r"\b(?:no|nope|nah|never ?mind|cancel|stop|skip|leave it|forget it|nothing|dunno|idk)\b", low)
 
 
-# What comes before a path in an answer: "it's ~/papers", "in /data/scans", "the folder is ~/x".
 _PATH_LEAD = _re.compile(r"^(?:(?:it'?s|its|it\s+is|that'?s|in|at|from|under|use|try|"
                          r"the\s+(?:folder|file|directory|path)(?:\s+is)?)\s+)+", _re.I)
 
@@ -966,8 +917,6 @@ def detail_of(reply: str, needs: str) -> str:
         known = ""
     return os.path.abspath(os.path.expanduser(known)) if known else ""
 
-
-# Going further into something a result listed
 
 def follow_up_on(prop: Optional[Dict[str, Any]], reply: str) -> Optional[Dict[str, Any]]:
     """The follow-up a reply asks for on something the last result listed, as

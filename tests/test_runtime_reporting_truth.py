@@ -25,11 +25,6 @@ import pytest
 from eli.cognition import gguf_inference as gi
 
 
-# ── 1. "effective" means what the runtime really did ───────────────────────
-# tests/test_runtime_snapshot_requested_ctx_batch.py: what loaded is read from the live model.
-
-
-# ── 3. a stream's str() must not drop the text ─────────────────────────────
 @pytest.mark.parametrize("chunk,expected", [
     ("plain text", "plain text"),
     ({"response": "from response"}, "from response"),
@@ -78,7 +73,6 @@ def test_partial_iteration_then_str_keeps_everything():
     assert "two" in str(stream) and "three" in str(stream)
 
 
-# ── 4. the introspection agent's runtime lines read what is loaded now ─────
 def test_the_introspection_runtime_lines_are_the_live_load_not_a_file_left_on_disk(monkeypatch, tmp_path):
     """The agent read only runtime_snapshot.json, so a load in this process was reported with
     whatever an earlier process had written there."""

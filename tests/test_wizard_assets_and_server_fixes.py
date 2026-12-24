@@ -9,7 +9,6 @@ def test_windows_installer_no_desktop_server_icon():
     assert 'Name: "{autodesktop}\\ELI Server"' not in iss
     assert 'Name: "{autodesktop}\\{#MyAppName}"' in iss
     assert iss.count("[Run]") >= 1
-    # Only one postinstall Launch ELI line in the final [Run] block
     assert 'Description: "Launch ELI"' in iss
 
 
@@ -59,7 +58,7 @@ def test_a_helper_run_through_the_frozen_app_is_python_and_never_a_second_window
     import subprocess
     import sys
     entry = "packaging/pyinstaller/eli_entry.py"
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")    # were it to reach the GUI, nothing shows
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
 
     parse = subprocess.run([sys.executable, "-c", r"""
 import importlib.util, sys
@@ -76,7 +75,7 @@ for argv in (["cand.py", "a"], ["-u", "cand.py"], ["-I", "-X", "utf8", "-c", "pa
     assert lines[1].endswith("('path', 'cand.py', [], ['-u'])")
     assert lines[2].endswith("('c', 'pass', ['x'], ['-I', '-X', 'utf8'])")
     assert lines[3].endswith("('m', 'pip', [], [])") and lines[4].endswith("('stdin', '-', [], [])")
-    assert all(line.endswith(" None") for line in lines[5:]), lines[5:]     # ELI's own, or nothing to run
+    assert all(line.endswith(" None") for line in lines[5:]), lines[5:]
 
     script = tmp_path / "candidate.py"
     script.write_text("import sys\nimport sibling\nprint('ran', sys.argv[1:], sibling.VALUE)\n", encoding="utf-8")
@@ -125,7 +124,6 @@ for argv in (["--bundle", "legal"], ["--bundles"], ["--mcp-server"], ["--mcp-con
     assert modes.stdout.split() == ["cli"] * 7 + ["gui", "server", "selftest"]
 
     # The entry run with the licence off, as tests/conftest.py turns it off here, in code: no copy of
-    # ELI reads a switch from the environment, and the child's trial would read this account's records.
     unlicensed = ("import runpy, sys; sys.path[0] = 'packaging/pyinstaller'; sys.path.insert(1, '.'); "
                   "from eli.licensing import activation; activation._OVERRIDES['ELI_LICENSE_BYPASS'] = '1'; "
                   "sys.argv = [%r, *sys.argv[1:]]; runpy.run_path(%r, run_name='__main__')" % (entry, entry))

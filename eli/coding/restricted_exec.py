@@ -30,7 +30,6 @@ _PROGRAM_FILENAME = "<eli-code-mode>"
 class ProgramStopped(Exception):
     """Raised inside a code-mode program that ran past its deadline (or ELI is shutting down)."""
 
-# Safe builtins exposed to the program (nothing introspective or dangerous).
 _SAFE_BUILTINS: Dict[str, Any] = {
     k: __builtins__[k] if isinstance(__builtins__, dict) else getattr(__builtins__, k)
     for k in (
@@ -43,7 +42,6 @@ _SAFE_BUILTINS: Dict[str, Any] = {
 }
 _SAFE_BUILTINS.update({"True": True, "False": False, "None": None})
 
-# Names that must never be referenced (escape vectors), even though they're not injected.
 _FORBIDDEN_NAMES = frozenset({
     "eval", "exec", "compile", "open", "__import__", "input", "globals", "locals", "vars",
     "getattr", "setattr", "delattr", "hasattr", "dir", "id", "type", "object", "super",
@@ -51,7 +49,6 @@ _FORBIDDEN_NAMES = frozenset({
     "staticmethod", "property",
 })
 
-# AST node types the program may contain (anything else is rejected outright).
 _ALLOWED_NODES: tuple = (
     ast.Module, ast.Expr, ast.Assign, ast.AugAssign, ast.AnnAssign, ast.NamedExpr,
     ast.If, ast.For, ast.While, ast.Break, ast.Continue, ast.Pass,
@@ -66,7 +63,6 @@ _ALLOWED_NODES: tuple = (
     ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Is, ast.IsNot,
     ast.In, ast.NotIn,
 )
-# Explicitly hostile / out-of-scope nodes (clearer error than the generic whitelist reject).
 _BANNED_NODES = (
     ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef,
     ast.Lambda, ast.Global, ast.Nonlocal, ast.With, ast.AsyncWith, ast.Try, ast.Raise,
@@ -77,10 +73,10 @@ _BANNED_NODES = (
 @dataclass
 class RestrictedResult:
     ok: bool = False
-    blocked: bool = False              # refused by the Full Control gate
-    validation_error: str = ""         # rejected by the AST whitelist
-    runtime_error: str = ""            # raised during execution
-    result: Any = None                 # the program's `result` variable
+    blocked: bool = False
+    validation_error: str = ""
+    runtime_error: str = ""
+    result: Any = None
     stdout: str = ""
     meta: Dict[str, Any] = field(default_factory=dict)
 
@@ -105,10 +101,8 @@ def validate_program(code: str, *, allowed_roots=("api", "execute")) -> Optional
             return f"disallowed construct: {type(node).__name__}"
         if not isinstance(node, _ALLOWED_NODES):
             return f"disallowed construct: {type(node).__name__}"
-        # No dunder / private attribute access (blocks __class__, __globals__, … escapes).
         if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
             return f"disallowed attribute access: .{node.attr}"
-        # No dangerous builtin names, no private/dunder identifiers.
         if isinstance(node, ast.Name):
             if node.id in _FORBIDDEN_NAMES:
                 return f"disallowed name: {node.id}"
@@ -183,7 +177,6 @@ def run_restricted(
     The program should assign its answer to a variable named `result`. `api` and (if given)
     `execute` are the only injected names besides safe builtins, `print` and `wait`.
     """
-    # 1) Full Control gate — the master switch the user flips in the GUI.
     try:
         from eli.core.full_control import is_full_control
         _fc = bool(is_full_control())
@@ -197,12 +190,10 @@ def run_restricted(
             meta={"reason": "code-mode execution requires Full Control (the GUI toggle is OFF)"},
         )
 
-    # 2) Static AST whitelist.
     err = validate_program(code)
     if err is not None:
         return RestrictedResult(ok=False, validation_error=err)
 
-    # 3) Restricted namespace — only safe builtins + api/execute + the bounded print and wait.
     limit = Deadline.coerce(deadline if deadline is not None else DEFAULT_SOLVE_BUDGET_S, label="code_mode")
     out: List[str] = []
     meta: Dict[str, Any] = {}
@@ -225,7 +216,7 @@ def run_restricted(
     except ProgramStopped as e:
         return RestrictedResult(ok=False, runtime_error=f"stopped: {e}", stdout="".join(out),
                                 meta={**meta, "stopped": True})
-    except Exception as e:  # the program raised
+    except Exception as e:
         return RestrictedResult(
             ok=False, runtime_error=f"{type(e).__name__}: {e}",
             stdout="".join(out), meta=meta,

@@ -75,7 +75,6 @@ class _CapabilityList(QListWidget):
             return
         drag = QDrag(self)
         mime = QMimeData()
-        # Store only the raw action name (strip description suffix)
         mime.setText(item.data(Qt.ItemDataRole.UserRole) or item.text().split()[0])
         drag.setMimeData(mime)
         drag.exec(Qt.DropAction.CopyAction)
@@ -83,18 +82,17 @@ class _CapabilityList(QListWidget):
 
 class _QABoard(QWidget):
     """Drop target for quick-action cards: each has the action's label, a Run button and a remove button."""
-    changed = pyqtSignal()  # emitted whenever cards are added/removed
+    changed = pyqtSignal()
 
     def __init__(self, execute_fn, parent=None):
         super().__init__(parent)
-        self._execute_fn = execute_fn   # callable(action_name, args)
+        self._execute_fn = execute_fn
         self._cards: dict[str, QWidget] = {}
         self._flow = _FlowLayout(self, h_spacing=10, v_spacing=10)
         self.setLayout(self._flow)
         self.setAcceptDrops(True)
         self.setMinimumHeight(120)
 
-    # Drop handling
     def dragEnterEvent(self, event):
         if event.mimeData().hasText():
             event.acceptProposedAction()
@@ -112,7 +110,6 @@ class _QABoard(QWidget):
                 self.add_card(action)
                 event.acceptProposedAction()
 
-    # Cards
     def add_card(self, action_name: str) -> bool:
         """Add a card for action_name. Returns False if already present."""
         if action_name in self._cards:
@@ -130,7 +127,6 @@ class _QABoard(QWidget):
         vl.setContentsMargins(8, 6, 8, 6)
         vl.setSpacing(4)
 
-        # Top row: label + close
         top = QHBoxLayout()
         lbl = QLabel(action_name)
         lbl.setStyleSheet("font-size:10px;font-weight:bold;color:#22d3ee;")
@@ -177,9 +173,7 @@ class _QABoard(QWidget):
     def action_names(self) -> list:
         return list(self._cards.keys())
 
-    # Running an action
     def _fire(self, action_name: str):
-        # Empty args: _qa_run_action asks for what the action needs (effectors/registry), the others just run.
         self._execute_fn(action_name, {})
 
 
@@ -344,7 +338,6 @@ class _GlobalScrollZoom(QObject):
                 if new_size != cur:
                     f.setPointSize(new_size)
                     app.setFont(f)
-                    # Repolish every top-level widget so children pick up the new application font.
                     for w in app.topLevelWidgets():
                         try:
                             w.setFont(f)
@@ -355,7 +348,6 @@ class _GlobalScrollZoom(QObject):
                                     child.setFont(cf)
                         except Exception:
                             log.debug("suppressed exception", exc_info=True)
-                        # Dark theme's stylesheet pins font sizes: regenerate it at the new size.
                         try:
                             if hasattr(w, "apply_theme"):
                                 w.apply_theme()

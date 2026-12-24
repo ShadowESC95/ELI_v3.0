@@ -44,7 +44,7 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-DAYS = 90.0                       # how long a thought is kept, as epistemics keeps outcomes
+DAYS = 90.0
 ROOM_OF = {
     "recall": "memory_archive", "memory": "memory_archive",
     "claim": "evidence_wall",
@@ -54,7 +54,6 @@ ROOM_OF = {
     "proposal": "upgrade_bay", "diagnosis": "upgrade_bay", "lesson": "upgrade_bay",
     "note": "evidence_wall",
 }
-# The kinds that are about ELI itself and are any reader's to see; every other kind is its user's.
 SHARED_KINDS = ("proposal", "diagnosis", "lesson", "act", "note")
 DECISIONS = ("shown", "held", "kept", "raised", "dropped", "taken", "declined", "tried", "advised", "told",
              "proposed", "adopted", "pinned")
@@ -83,7 +82,6 @@ CREATE TABLE IF NOT EXISTS thoughts (
 CREATE INDEX IF NOT EXISTS idx_thoughts_ts ON thoughts(ts);
 CREATE INDEX IF NOT EXISTS idx_thoughts_ref ON thoughts(ref);
 """
-# Databases whose schema this process has made sure of, once each.
 _ensured: set = set()
 _COLUMNS = ("id", "ts", "kind", "what", "why_json", "chance", "decision", "reason", "subject", "request_id", "ref",
             "status", "outcome", "how", "settled_at", "user_id", "room")
@@ -99,12 +97,12 @@ def _connect(db_path=None) -> sqlite3.Connection:
     path = Path(db_path).expanduser().resolve() if db_path else _default_db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
-        _ensured.discard(str(path))  # store was wiped: make it again
+        _ensured.discard(str(path))
     conn = sqlite3.connect(str(path), timeout=5.0)
     try:
         from eli.core.sqlite_util import apply_pragmas
         apply_pragmas(conn, db_path=str(path), synchronous="NORMAL")
-    except ImportError as failure:   # the plain connection serves
+    except ImportError as failure:
         log.debug("pragmas not applied to the thoughts store: %s", failure)
     key = str(path)
     if key not in _ensured:
@@ -118,7 +116,7 @@ def _owner_key(user_id: Any = None) -> str:
     try:
         from eli.memory.policy import owner_key
         return owner_key(None if user_id in (None, "") else user_id)
-    except ImportError as failure:      # no policy to say otherwise: one owner
+    except ImportError as failure:
         log.debug("memory policy unavailable: %s", failure)
         return ""
 
@@ -168,7 +166,6 @@ def record(kind: str, what: str, *, why: Any = None, chance: Optional[float] = N
         "decision": str(decision or "")[:40], "reason": " ".join(str(reason or "").split())[:300],
         "subject": " ".join(str(subject or "").split())[:200], "request_id": str(request_id or "")[:120],
         "ref": str(ref or "")[:200], "room": str(room or room_of(kind)),
-        # a thought about ELI itself is any reader's; any other is the user's of the turn it was had in
         "user_id": "" if str(kind) in SHARED_KINDS else _owner_key(user_id)[:120],
     }
     try:
@@ -354,7 +351,7 @@ def words(thought: Dict[str, Any]) -> str:
     if chance is not None:
         try:
             parts.append(f"chance {float(chance):.0%}")
-        except (TypeError, ValueError) as failure:   # a chance that is not a number is left unsaid
+        except (TypeError, ValueError) as failure:
             log.debug("a thought's chance was not a number: %s", failure)
     outcome = str(thought.get("outcome") or "").strip()
     if outcome:

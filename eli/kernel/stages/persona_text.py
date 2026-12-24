@@ -34,7 +34,6 @@ _BAD_ASSISTANT_IDENTITY_DRIFT_SNIPPETS = (
 def _load_persona_text() -> str:
     """Canonical persona loader: eli/cognition/persona.txt and persona.auto.txt; a generic assistant
     identity only when both are missing."""
-    # One source: eli.cognition.persona reads and cleans the base and the overlay (base + "\n\n" + overlay).
     try:
         from eli.cognition.persona import read_base_persona as _canon_base, read_auto_persona as _canon_auto
         _cb = (_canon_base() or "").strip()
@@ -105,7 +104,6 @@ def _eli_scrub_recent_turns_for_identity(recent_turns, user_input: str = ""):
 
         cleaned.append(item)
 
-    # Never return empty if we started with content.
     return cleaned if cleaned else recent_turns
 
 def _eli_sanitize_identity_context_block(text: str, user_input: str = "") -> str:
@@ -177,7 +175,6 @@ def _eli_is_subjective_opinion_prompt(text: str) -> bool:
     if any(m in q for m in opinion_markers):
         return True
 
-    # Lists of public/cultural/scientific figures after an opinion marker.
     if re.search(r"\b(opinion|thoughts|take|view)\b.*\b(on|about)\b", q):
         return True
 

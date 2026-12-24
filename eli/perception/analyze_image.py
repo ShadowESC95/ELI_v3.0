@@ -21,8 +21,6 @@ from pathlib import Path
 from typing import Any, Dict
 
 
-# ── Helpers ──
-
 def _ocr_text(path: Path, max_chars: int = 2000) -> str:
     """The image's text through the one OCR helper (screen_locator.ocr_text_from_image), which has
     tesseract print to stdout: nothing is written beside the user's image, so analysing notes.png
@@ -55,8 +53,6 @@ def _pil_info(path: Path) -> Dict[str, Any]:
             "height": None,
         }
 
-
-# ── Public API ──
 
 def analyze_image_file(
     path: str,
@@ -125,8 +121,6 @@ def analyze_image_file(
     outp.write_text("".join(md), encoding="utf-8")
     return report
 
-
-# ── CLI ──
 
 if __name__ == "__main__":
     import argparse

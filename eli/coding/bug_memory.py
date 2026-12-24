@@ -31,20 +31,20 @@ log = get_logger(__name__)
 
 class BugClass(str, Enum):
     SYNTAX = "syntax_error"
-    NULL_DEREF = "null_handling"              # None/null dereference
+    NULL_DEREF = "null_handling"
     TYPE_ERROR = "type_error"
-    INDEX_OOB = "index_out_of_bounds"         # incl. off-by-one
+    INDEX_OOB = "index_out_of_bounds"
     KEY_MISSING = "key_missing"
-    NAME_UNDEFINED = "name_undefined"         # NameError / UnboundLocalError
+    NAME_UNDEFINED = "name_undefined"
     IMPORT_ERROR = "import_error"
     ZERO_DIVISION = "zero_division"
     VALUE_ERROR = "value_error"
     ASSERTION = "assertion_failure"
     RECURSION = "recursion_depth"
     INFINITE_LOOP = "infinite_loop_or_timeout"
-    LOGIC_INVERSION = "logic_inversion"       # semantic: inverted condition/boolean
-    STATE_CORRUPTION = "state_corruption"     # semantic: mutation/aliasing
-    CONCURRENCY = "concurrency"               # race/deadlock
+    LOGIC_INVERSION = "logic_inversion"
+    STATE_CORRUPTION = "state_corruption"
+    CONCURRENCY = "concurrency"
     RESOURCE_LEAK = "resource_leak"
     IO_ERROR = "io_error"
     UNKNOWN = "unknown"
@@ -57,7 +57,7 @@ class BugDiagnosis:
     signature: str
     exception_type: str = ""
     message: str = ""
-    hint: str = ""               # repair hint fed to the implementer
+    hint: str = ""
     evidence: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -68,7 +68,6 @@ class BugDiagnosis:
         }
 
 
-# exception type -> (class, repair hint)
 _EXC_MAP: Dict[str, tuple] = {
     "AttributeError": (BugClass.NULL_DEREF, "a value was None/unset where an attribute was accessed; add a None-guard or ensure initialisation"),
     "TypeError": (BugClass.TYPE_ERROR, "an operation got the wrong type; check argument types, None, and call signatures"),
@@ -127,7 +126,7 @@ def classify_bug(traceback_text: str = "", code: str = "", message: str = "",
     exc_type, exc_msg = "", message or ""
     m = None
     for m in _EXC_RE.finditer(tb):
-        pass  # take the LAST exception line (the actual raised one)
+        pass
     if m:
         exc_type, exc_msg = m.group(1).split(".")[-1], (m.group(2) or "").strip()
 
@@ -138,7 +137,6 @@ def classify_bug(traceback_text: str = "", code: str = "", message: str = "",
 
     if exc_type:
         bug_class, hint = _EXC_MAP.get(exc_type, (BugClass.UNKNOWN, "investigate the raised exception"))
-        # AttributeError specifically on None → null handling (high confidence)
         if exc_type == "AttributeError" and "NoneType" in exc_msg:
             evidence.append("AttributeError on NoneType")
         norm = _normalize_message(exc_msg)
@@ -147,7 +145,6 @@ def classify_bug(traceback_text: str = "", code: str = "", message: str = "",
         return BugDiagnosis(bug_class, conf, sig, exception_type=exc_type,
                             message=exc_msg[:200], hint=hint, evidence=evidence or [f"raised {exc_type}"])
 
-    # No exception: semantic heuristics over code (for review/repair).
     low = (code or "")
     semantic: List[tuple] = []
     if re.search(r"\bthreading\.|asyncio\.|multiprocessing\.|\.acquire\(|Lock\(", low):
@@ -173,8 +170,6 @@ def classify_bug(traceback_text: str = "", code: str = "", message: str = "",
     return BugDiagnosis(BugClass.UNKNOWN, 0.2, _signature("", last_frame, norm, BugClass.UNKNOWN),
                         message=(exc_msg or message)[:200], hint="no clear classification; inspect manually")
 
-
-# Long-term memory.
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS coding_bug_fixes (

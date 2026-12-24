@@ -15,7 +15,7 @@ from __future__ import annotations
 from eli.world.agency.autonomy_engine import EliWorldAutonomyEngine
 from eli.world.core.schemas import AwarenessState, EliWorldState, WorldEvent
 
-_ONE_HOUR_AGO = 3700.0  # well past the 60-minute full-decay point
+_ONE_HOUR_AGO = 3700.0
 
 
 def _state_with(**awareness_kwargs) -> EliWorldState:
@@ -25,8 +25,6 @@ def _state_with(**awareness_kwargs) -> EliWorldState:
 
 
 def _tick(state: EliWorldState, *, now: float, event_type: str = "reflection") -> None:
-    # Any real WorldEvent triggers the decay-then-apply pass; use a low-impact
-    # event type (reflection) so its own effects don't confound the assertion.
     event = WorldEvent(event_type=event_type, source="test", summary="tick", timestamp=now)
     EliWorldAutonomyEngine._update_awareness_from_event(None, state, event)  # type: ignore[arg-type]
 
@@ -58,7 +56,7 @@ def test_pacing_signals_still_decay_when_idle(monkeypatch):
 
 def test_uncertainty_only_falls_on_a_real_resolution_event(monkeypatch):
     state = _state_with(uncertainty=0.9)
-    monkeypatch.setattr("eli.world.agency.autonomy_engine.time", lambda: 10.0)  # no idle decay window
+    monkeypatch.setattr("eli.world.agency.autonomy_engine.time", lambda: 10.0)
 
     _tick(state, now=10.0, event_type="task_completed")
 

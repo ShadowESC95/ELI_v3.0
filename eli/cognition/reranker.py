@@ -3,7 +3,6 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, Iterable, List
 
-# Canonical text primitives (one owner — no bespoke stopwords/tokeniser here).
 from eli.cognition.scoring import tokenize as _tok
 
 
@@ -13,7 +12,6 @@ def _as_float(v: Any, default: float = 0.0) -> float:
     except Exception:
         return float(default)
 
-# Reciprocal Rank Fusion constant: 60, the original paper's value and the usual hybrid-search default.
 RRF_K = 60
 
 
@@ -49,19 +47,16 @@ def fuse_ranked_lists(lists: "dict[str, list]", *, k: int = RRF_K,
             slot["rrf"] += 1.0 / (k + rank + 1)
             slot["channels"].append(channel)
             slot["ranks"][channel] = rank
-            # Union the metadata when a memory arrives from both channels (a vector hit lacks the SQL row's id/tags/kind).
             for field, value in cand.items():
                 if value in (None, "", []):
                     continue
                 if slot["candidate"].get(field) in (None, "", []):
                     slot["candidate"][field] = value
 
-    # the retrievers that ran: a hit's agreement is the share of these that found it (relevance)
     ran = sorted(name for name, items in (lists or {}).items() if items is not None)
     out = []
     for slot in fused.values():
         row = dict(slot["candidate"])
-        # 9dp, not 6: at k=60 adjacent ranks differ in the 7th place.
         row["rrf_score"] = round(slot["rrf"], 9)
         row["_channels"] = sorted(set(slot["channels"]))
         row["_channel_ranks"] = slot["ranks"]
@@ -71,7 +66,6 @@ def fuse_ranked_lists(lists: "dict[str, list]", *, k: int = RRF_K,
     return out
 
 
-# The retrievers Memory.recall_memory runs; a hit that names none is read against these.
 RETRIEVERS = ("vector", "keyword")
 
 
@@ -187,12 +181,10 @@ def rerank_candidates(query: str, candidates: Iterable[Dict[str, Any]], limit: i
         row["rerank_score"] = relevance(c, q_toks)
         row["_prior"] = round(prior(c), 6)
         row["rerank_rank"] = idx
-        # what the learned ranking reads (eli/cognition/epistemics, kind recall)
         row["_overlap"] = round(overlap, 4)
         row["_agreement"] = 1.0 if len(channels) > 1 else 0.0
         out.append(row)
 
-    # Spreading activation: a linked memory takes its best link's relevance times the link's strength, if higher.
     by_id = {str(r.get("id")): r["rerank_score"] for r in out if r.get("id") is not None}
     for row in out:
         links = _get(row, "_links") or {}
@@ -209,7 +201,6 @@ def rerank_candidates(query: str, candidates: Iterable[Dict[str, Any]], limit: i
     except Exception:  # noqa: BLE001 - no outcomes to be had: relevance orders
         fit = {"n": 0}
     if fit.get("n"):
-        # the fit applied as it was made (its features read on its own scale: epistemics.apply_fit)
         for row in out:
             score = min(1.0 - 1e-3, max(1e-3, _as_float(row.get("rerank_score"), 0.0)))
             features = {"accessibility": _as_float(_get(row, "accessibility"), 0.0),

@@ -23,7 +23,6 @@ class ELIApi:
         """Run any action by name: api.call("SUMMARIZE_FILE", path="/x.pdf")."""
         return _execute(action, dict(args))
 
-    # Convenience helpers over confirmed actions (read-mostly)
     def summarize_file(self, path: str, **kw: Any) -> Dict[str, Any]:
         return _execute("SUMMARIZE_FILE", {"path": path, **kw})
 
@@ -62,7 +61,6 @@ class ELIApi:
         return sorted(names)
 
 
-# Module-level singleton — what the restricted executor injects as `api`.
 api = ELIApi()
 
 __all__ = ["api", "ELIApi"]

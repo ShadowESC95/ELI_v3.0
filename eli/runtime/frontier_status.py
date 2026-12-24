@@ -40,7 +40,7 @@ def _safe_getattr(obj: Any, name: str, default: Any = None) -> Any:
 def _runtime_status() -> Dict[str, Any]:
     artifacts = _artifacts_dir()
     snap = _read_json(artifacts / "runtime_snapshot.json")
-    from eli.core.runtime_settings import _settings_file    # the settings file in force
+    from eli.core.runtime_settings import _settings_file
     settings_path = _settings_file()
     settings = _read_json(settings_path)
     return {
@@ -113,7 +113,6 @@ def _awareness_status() -> Dict[str, Any]:
 
 def _proactive_status() -> Dict[str, Any]:
     pro_dir = _artifacts_dir() / "proactive"
-    # In-process first (the GUI runs the daemon as a thread); a recorded PID counts only while it is still ELI's daemon.
     running, mode, pid, pid_file = False, "pid_file", 0, str(pro_dir / "daemon.pid")
     try:
         from eli.planning.proactive_daemon import daemon_status

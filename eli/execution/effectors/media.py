@@ -9,9 +9,8 @@ log = get_logger(__name__)
 
 from eli.execution.effectors._base import _open_in_browser
 from eli.execution.effectors.system_helpers import volume_fallback as _volume_fallback
-# YouTube's helpers have one copy, read through the module so a test or a fix there reaches every caller.
 from eli.integrations.media import youtube_playback as _yp
-import re  # module-level: the cause patterns are compiled at import time
+import re
 
 
 def _execute_impl(*a, **k):
@@ -23,7 +22,6 @@ _MEDIA_STATE: Dict[str, Any] = {
     "source": None, "title": None, "mpv_sock": None, "mpv_headless": False,
 }
 _TARGET_ALIASES: dict = {
-    # streaming services → browser player
     "netflix":    "browser",
     "youtube":    "browser",
     "prime":      "browser",
@@ -33,7 +31,6 @@ _TARGET_ALIASES: dict = {
     "twitch":     "browser",
     "brow":       "browser",
     "browser":    "browser",
-    # explicit players
     "spotify":    "spotify",
     "vlc":        "vlc",
     "mpv":        "mpv",
@@ -75,7 +72,6 @@ def _playerctl(cmd: str, player: Optional[str] = None) -> Dict[str, Any]:
     return _with_cause(fn(player))
 
 
-# Why a transport command failed, in action_outcomes' cause words.
 _NOT_RUNNING = re.compile(r"no (?:media )?players? (?:found|matching|is currently running)|"
                           r"no media player is currently running|not running|was not found", re.I)
 _NOT_INSTALLED = re.compile(r"not installed|command not found|no such file", re.I)
@@ -98,7 +94,6 @@ def _resolve_media_target(target: str | None, command: Optional[str] = None) -> 
         return None
     alias = _TARGET_ALIASES.get(target.lower().strip())
     if alias == "browser":
-        # The browser player that is playing (or paused, for "play"), not the first one listed.
         try:
             from eli.integrations.mpris import playerctl_backend as pb
             found = pb.resolve_player_target("browser", command=command)
@@ -106,11 +101,10 @@ def _resolve_media_target(target: str | None, command: Optional[str] = None) -> 
                 return found
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        return "firefox"   # fallback name
-    return alias   # e.g. "spotify", "vlc"
+        return "firefox"
+    return alias
 
 
-# Transport commands that need the named player running; pause/stop of a stopped player has nothing to do (_NOT_RUNNING).
 _STARTS_THE_PLAYER = frozenset({"play", "next", "previous", "shuffle", "loop"})
 
 
@@ -133,7 +127,6 @@ def _start_named_player(target: str | None, command: str) -> Optional[Dict[str, 
         msg = f"{alias} is not running, and starting it failed: {why}"
         return {"ok": False, "error": "player_not_started", "cause": "missing_resource", "content": msg,
                 "response": msg, "player": alias}
-    # Its MPRIS name comes up after its window: wait for it, within the bound measured for this app.
     try:
         from eli.integrations.mpris import playerctl_backend as pb
         if pb._has("playerctl"):
@@ -278,7 +271,6 @@ def _set_now_playing(
     mpv_sock: str | None = None,
     mpv_headless: bool = False,
 ) -> None:
-    # A different source stops the old mpv so two things don't play at once.
     if _MEDIA_STATE.get("source") == "mpv" and source != "mpv":
         _mpv_quit()
     _MEDIA_STATE.update({
@@ -429,7 +421,6 @@ def _play_on_spotify(asked: Dict[str, Any]) -> Dict[str, Any]:
     import time as _time
     kind = asked["kind"]
 
-    # Liked Songs
     if kind == "liked":
         try:
             _before = _spotify_live_meta("spotify")[1:]
@@ -451,22 +442,18 @@ def _play_on_spotify(asked: Dict[str, Any]) -> Dict[str, Any]:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-    # Named playlist, or a style or mood: a playlist keeps going, a track stops
     if kind in ("playlist", "genre"):
         name = asked["title"] if kind == "playlist" else asked["search"]
         return _spotify_playlist_search(name, kind)
 
-    # Album (optionally by artist): judged by the playing track's album
     if kind == "album":
         from eli.integrations.media.cross_platform import spotify_shuffle_held_off
         with spotify_shuffle_held_off():
             return _spotify_album(asked)
 
-    # Artist
     if kind == "artist":
         return _spotify_play_track(asked["search"])
 
-    # Songs like a song: its own track starts it, Spotify's autoplay picks what follows
     if kind == "similar":
         out = _spotify_play_track(asked["seed"])
         if out.get("played"):
@@ -542,20 +529,18 @@ def _spotify_album(asked: Dict[str, Any]) -> Dict[str, Any]:
         return _cp.album_matches(_album, _album_artist, _cp.spotify_live_track() if now is None else now)
 
     if _cp.spotify_search_autoplays():
-        # Over MPRIS a search plays its top result; kept only when it is a track of the album asked for.
         if _cp.spotify_launch_if_needed():
             for words in spotify_searches(asked):
                 if _cp.spotify_play_top_search_result(words, launch=False, accept=_from_it):
                     return _album_started(asked, _cp.spotify_live_track())
     else:
-        # Elsewhere a search only opens the results: Spotify's albums for it, then play.
         if not _spotify_running():
             _ensure_spotify_running()
             _spotify_wait_running(timeout=8.0)
         if _spotify_search(asked["search"], prefer="albums"):
             _time.sleep(2.4)
             _spotify_clear_track_repeat()
-            for settle in (0.0, 1.2):       # once more after the results have settled
+            for settle in (0.0, 1.2):
                 _time.sleep(settle)
                 if _spotify_play() and _from_it():
                     return _album_started(asked, _cp.spotify_live_track())
@@ -593,7 +578,6 @@ def _spotify_play_track_now(track_q: str, *, asked: Optional[Dict[str, Any]] = N
     from eli.integrations.media import cross_platform as _cp
     from eli.integrations.media.spotify_intent import spotify_searches
     _track_q = track_q
-    # A song named with its artist is judged by both (track_matches); otherwise by the request's words.
     parts = asked if (asked and asked.get("kind") == "track" and asked.get("title") and asked.get("artist")) else None
     if parts:
         wanted, said = f"“{parts['title']}” by {parts['artist']}", f"{parts['title']} by {parts['artist']}"
@@ -606,11 +590,10 @@ def _spotify_play_track_now(track_q: str, *, asked: Optional[Dict[str, Any]] = N
     _launch_attempted = False
     _spotify_up = True
     _autoplays = False
-    # Linux: Spotify plays its top search result over MPRIS, accepted only when it is the song asked for.
     try:
         _autoplays = _cp.spotify_search_autoplays()
         _launch_attempted = True
-        _spotify_up = bool(_cp.spotify_launch_if_needed())  # once for every path below
+        _spotify_up = bool(_cp.spotify_launch_if_needed())
         if _spotify_up:
             for words in searches:
                 if _cp.spotify_play_top_search_result(words, launch=False, accept=accept):
@@ -621,7 +604,6 @@ def _spotify_play_track_now(track_q: str, *, asked: Optional[Dict[str, Any]] = N
     def _is_it() -> bool:
         return _now_playing_matches_query(_track_q) if accept is None else accept(_cp.spotify_live_track())
 
-    # Then type into Spotify's own search box (X11, or an XWayland window).
     try:
         if _spotify_up and _cp.spotify_search_type_and_play(_track_q, launch=not _launch_attempted) \
                 and (accept is None or _is_it()):
@@ -630,7 +612,6 @@ def _spotify_play_track_now(track_q: str, *, asked: Optional[Dict[str, Any]] = N
         log.debug("Spotify's search box not typed into", exc_info=True)
     _opened = False
     if not _autoplays:
-        # Where a search only shows results (no MPRIS): open them and play.
         if not _spotify_running() and not _launch_attempted:
             _ensure_spotify_running()
             _spotify_wait_running(timeout=8.0)
@@ -653,7 +634,6 @@ def _spotify_play_track_now(track_q: str, *, asked: Optional[Dict[str, Any]] = N
     if _spotify_up and (_autoplays or _opened):
         _np_head, _np_artist, _np_title = _spotify_live_meta()
         if _np_head.startswith("▶") and (_np_artist or _np_title):
-            # Whatever is playing is not what was asked for: say which, claim nothing.
             how = "searched for by its words and then by its title and artist" if parts else "after two tries"
             msg = (f"Spotify is playing “{_np_artist} — {_np_title}”, not {wanted}: it didn't find that, "
                    f"{how}. Say “play {said} on youtube” for YouTube.")
@@ -689,7 +669,6 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
 
     t = (target or "").lower().strip()
 
-    # 0. Named streaming platform: never fall through to YouTube
     try:
         from eli.execution.media_runtime import (
             _play_on_streaming,
@@ -713,10 +692,8 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
 
     from eli.integrations.media import spotify_intent as _si
 
-    # What is asked for, read once: its kind and its parts (spotify_intent.media_request).
     asked = _si.media_request(query, kind)
 
-    # A place ELI has no player for: go there, and play nothing anywhere else
     if t and not _known_target(t):
         return _open_named_site(target, asked)
 
@@ -727,7 +704,6 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
         if where not in ("spotify", "youtube"):
             return play_specific(query, where, browser=browser, kind=kind)
         t = where
-    # What YouTube is asked for: the parts, said the way its search helpers read them.
     if asked["kind"] == "similar":
         query = asked["seed"]
     elif asked["kind"] == "album":
@@ -739,7 +715,6 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
     _by_m = _re.match(r"^(.+?)\s+by\s+(.+)$", f"{asked['title']} by {asked['artist']}", _re.I) \
         if asked["kind"] == "track" and asked["artist"] else None
 
-    # 1. Spotify
     is_spotify = "spotify" in t
     is_youtube = "youtube" in t or t in ("yt",)
     is_yt_web  = is_youtube and bool(_re.search(r"\bweb(?:site)?\b", t))
@@ -751,7 +726,6 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
     if is_spotify and not is_youtube:
         return _play_on_spotify(asked)
 
-    # 2. "youtube web/website/.com" → browser only (never mpv)
     if is_yt_browser:
         from eli.integrations.media.spotify_intent import youtube_search_query as _yt_q
         yt_q = _yt_q(query)
@@ -768,7 +742,6 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
         return {"ok": True, "action": "PLAY_MEDIA", "content": msg, "response": msg,
                 "track": _track("youtube", query=yt_q, confirmed=False)}
 
-    # 3. YouTube target (plain) or "X by Y" → yt-dlp+mpv
     from eli.integrations.media.spotify_intent import (
         youtube_search_query as _yt_q,
         youtube_mpv_query as _yt_mpv_q,
@@ -814,7 +787,6 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
                     msg = f"Playing {_what} on YouTube (audio, in the background)."
                 else:
                     msg = f"Playing {_what} on YouTube in mpv — video on screen."
-                # what mpv says it opened (its own title); else the title and artist asked for
                 if isinstance(_resolved, str) and _resolved.strip():
                     _heard = _track("youtube", query=yt_search, title=_resolved, confirmed=True)
                 else:
@@ -857,7 +829,6 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
             "response": msg,
             "track": _track("youtube", query=yt_search, confirmed=False),
         }
-    # In-app playback needs yt-dlp and mpv: say this is a fallback, with the real reason.
     _play_hint = (
         f" — direct playback failed ({_yt_direct_err})" if _yt_direct_err
         else "" if _yt_have_tools
@@ -880,7 +851,6 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
                 "search_only": True, "content": msg, "response": msg,
                 "track": _track("youtube", query=yt_search, confirmed=False)}
 
-    # 5. Last resort: YouTube search page
     encoded = urllib.parse.quote_plus(query)
     if not _open_in_browser(f"https://www.youtube.com/results?search_query={encoded}"):
         msg = (
@@ -896,7 +866,6 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
             "track": _track("youtube", query=query, confirmed=False)}
 
 
-# Public transport API
 def stop_media(target: str | None = None) -> Dict[str, Any]:
     """Stop media. Spotify doesn't support MPRIS Stop so uses pause."""
     if _targets_mpv(target):
@@ -905,7 +874,6 @@ def stop_media(target: str | None = None) -> Dict[str, Any]:
         return {"ok": True, "action": "STOP_MEDIA", "content": "⏹ Stopped — YouTube",
                 "response": "⏹ Stopped — YouTube"}
     p = _resolve_media_target(target, "stop") or _get_active_player("stop")
-    # Spotify ignores Stop — use pause instead
     cmd = "pause" if (p and "spotify" in p.lower()) else "stop"
     result = _playerctl(cmd, p)
     result["action"] = "STOP_MEDIA"
@@ -918,7 +886,6 @@ def pause_media(target: str | None = None) -> Dict[str, Any]:
         _mpv_ipc(["set_property", "pause", True])
         return {"ok": True, "action": "PAUSE_MEDIA", "content": "⏸ Paused — YouTube",
                 "response": "⏸ Paused — YouTube"}
-    # No player named: the media backend picks the one that is playing.
     result = _playerctl("pause", _resolve_media_target(target, "pause"))
     result["action"] = "PAUSE_MEDIA"
     return result
@@ -980,7 +947,6 @@ def now_playing() -> Dict[str, Any]:
     src = _MEDIA_STATE.get("source")
     title = _MEDIA_STATE.get("title") or "a track"
     if src == "mpv" and _mpv_alive():
-        # prefer mpv's resolved media-title; fall back to the requested query
         mt = _mpv_ipc(["get_property", "media-title"], want_response=True)
         if isinstance(mt, str) and mt.strip():
             title = mt.strip()
@@ -991,7 +957,6 @@ def now_playing() -> Dict[str, Any]:
         return {"ok": True, "action": "NOW_PLAYING", "content": msg, "response": msg,
                 "track": _track("youtube", title=title, confirmed=paused is not True)}
 
-    # Windows and macOS have no MPRIS: ask the OS what is playing (eli.integrations.media.system_session)
     from eli.utils import platform_compat as _pc_np
     if _pc_np.WINDOWS or _pc_np.MACOS:
         from eli.integrations.mpris import playerctl_backend as _pb_np
@@ -1005,7 +970,6 @@ def now_playing() -> Dict[str, Any]:
                     "track": _track(str(_st.get("player") or ""), title=_st["title"], artist=_st.get("artist") or "",
                                     confirmed=str(_st.get("status")) == "playing")}
 
-    # Live playerctl metadata beats the cached title, which is what was asked for, not what plays.
     _player = "spotify" if src == "spotify" else (_get_active_player() or "")
     if _player:
         head, artist, track = _spotify_live_meta(_player)
@@ -1033,8 +997,6 @@ def _ensure_spotify_running() -> bool:
     return spotify_launch_if_needed()
 
 
-# Dispatch handlers: registering here adds a media action, no executor edit.
-# The words MEDIA_CONTROL takes as its command, and the action each is.
 TRANSPORT = {
     "pause": "PAUSE_MEDIA", "stop": "STOP_MEDIA",
     "play": "PLAY_MEDIA", "resume": "PLAY_MEDIA",
@@ -1071,14 +1033,12 @@ def _h_media_control(a, args):
         if mapped == "REPEAT_MEDIA":
             return repeat_media(target=target)
         return _execute_impl(mapped, forwarded)
-    # Anything else ("toggle"): the media backend (MPRIS on Linux, the OS media session or keys elsewhere).
     res = _playerctl({"toggle": "play-pause", "playpause": "play-pause"}.get(cmd, cmd), target)
     res["action"] = a
     return res
 
 
 def _h_skip_youtube_ad(a, args):
-    # YouTube's own skip button, found on screen and clicked (screen_locator); ELI's mpv plays no ads.
     if _MEDIA_STATE.get("source") == "mpv" and _mpv_alive():
         msg = "ELI's YouTube player has no ads to skip."
         return {"ok": True, "action": a, "content": msg, "response": msg}
@@ -1119,7 +1079,6 @@ def _h_play_media(action, args):
     target = _media_target(args)
     browser = bool(args.get("browser"))
     if query:
-        # `kind` when the router or model read it; else the request's words are read (spotify_intent.media_request).
         return play_specific(query, target, browser=browser, kind=str(args.get("kind") or "") or None)
     return _start_named_player(target, "play") or play_media(target)
 

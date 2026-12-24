@@ -14,10 +14,8 @@ from eli.tools.image_engine import ImageGenerationRequest, generate_images
 
 
 def test_weights_present(tmp_path):
-    # configs-only scaffold → False
     (tmp_path / "model_index.json").write_text("{}", encoding="utf-8")
     assert weights_present(str(tmp_path)) is False
-    # add a weight file → True
     (tmp_path / "unet").mkdir()
     (tmp_path / "unet" / "diffusion_pytorch_model.safetensors").write_bytes(b"x")
     assert weights_present(str(tmp_path)) is True
@@ -25,10 +23,6 @@ def test_weights_present(tmp_path):
 
 
 def test_missing_weights_returns_fetch_message(tmp_path):
-    # A diffusion model dir with configs but NO weight files → clear fetch note,
-    # no images, no crash. Use a temp scaffold (not the real models/image/ssd-1b,
-    # whose weights may now be downloaded locally) so the missing-weights path is
-    # exercised deterministically regardless of the machine.
     (tmp_path / "model_index.json").write_text("{}", encoding="utf-8")
     req = ImageGenerationRequest(prompt="a lake", backend="diffusion",
                                  model=str(tmp_path), count=1,
@@ -40,7 +34,6 @@ def test_missing_weights_returns_fetch_message(tmp_path):
 
 
 def test_vram_swap_order_when_weights_present(tmp_path, monkeypatch):
-    # Fake a model dir with weights so the diffusion branch + swap engage.
     (tmp_path / "model_index.json").write_text("{}", encoding="utf-8")
     (tmp_path / "x.safetensors").write_bytes(b"x")
 
@@ -72,7 +65,6 @@ def test_no_swap_for_procedural(tmp_path, monkeypatch):
     assert calls == ["generate"]
 
 
-# ── a size the model does not take ──────────────────────────────────────────────
 class _Pipe:
     """Stands in for a diffusers pipeline: it refuses a size off its multiple, as SD/SDXL do."""
     vae_scale_factor = 8

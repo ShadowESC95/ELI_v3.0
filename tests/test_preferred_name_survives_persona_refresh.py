@@ -36,8 +36,6 @@ def test_a_persona_auto_txt_rebuild_does_not_touch_it(db, tmp_path, monkeypatch)
                          provenance="user_explicit")
     db.commit()
 
-    # Simulate persona_updater's real section set — it never includes "User Preferences"
-    # (persona_updater.py:418-436) — this is the exact rebuild that used to wipe the name.
     from eli.cognition.persona import update_auto_sections
     update_auto_sections({"Runtime Persona Notes": "some other content"})
 
@@ -63,8 +61,6 @@ def test_correcting_the_name_supersedes_not_accumulates(db):
     assert len(rows) == 1
     assert "James" in rows[0][0]
 
-
-# ── what the persona overlay carries, and how often it is rewritten ──────────
 
 def test_the_overlay_never_carries_the_owners_complaints_word_for_word():
     """Raw failure errors never reach the persona overlay."""

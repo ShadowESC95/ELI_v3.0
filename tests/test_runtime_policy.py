@@ -12,9 +12,6 @@ from eli.runtime.control_contracts import (
 )
 
 
-# ── CONTROL_ACTIONS ───────────────────────────────────────────────────────
-
-
 def test_memory_recall_is_control():
     assert "MEMORY_RECALL" in CONTROL_ACTIONS
 
@@ -32,8 +29,6 @@ def test_standard_actions_in_control(action):
     assert action in CONTROL_ACTIONS
 
 
-# ── normalise_action ──────────────────────────────────────────────────────
-
 def test_normalise_action_uppercase():
     assert normalise_action("chat") == "CHAT"
 
@@ -43,8 +38,6 @@ def test_normalise_action_already_upper():
 def test_normalise_action_strips_whitespace():
     assert normalise_action("  CHAT  ") == "CHAT"
 
-
-# ── is_control_action ─────────────────────────────────────────────────────
 
 def test_is_control_action_true():
     assert is_control_action("RUNTIME_STATUS")
@@ -161,10 +154,6 @@ def test_cognition_runtime_control_falls_back_when_synthesis_is_evasive():
     assert text.startswith("Cognition runtime surface:")
     assert "What specific information" not in text
 
-
-# ─────────────────────────────────────────────────────────────────────
-# Output governor: validate_against_evidence
-# ─────────────────────────────────────────────────────────────────────
 
 from pathlib import Path as _GovernorPath  # noqa: E402
 

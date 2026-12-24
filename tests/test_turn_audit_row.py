@@ -17,8 +17,6 @@ from eli.runtime import orchestrator_audit_ledger as L
 
 @pytest.fixture()
 def audit_db(tmp_path, monkeypatch):
-    # Rows an earlier test's turns queued (or left to a stream's finalizer) are written before this
-    # test's database is set, not into it.
     gc.collect()
     L.flush(timeout=10.0)
     db = tmp_path / "orch.sqlite3"
@@ -95,7 +93,7 @@ def _streaming(*pieces):
 
 def test_a_streamed_reply_is_recorded_once_when_it_ends(audit_db):
     stream = _run(_bare(), _streaming("Hello ", "there.", MAIN_REPLY_DONE_SENTINEL), "hi", stream=True)
-    assert _rows(audit_db) == []  # nothing until the stream is read
+    assert _rows(audit_db) == []
     assert "".join(p for p in stream if p != MAIN_REPLY_DONE_SENTINEL) == "Hello there."
     rows = _rows(audit_db)
     assert len(rows) == 1 and rows[0]["ok"] == 1 and rows[0]["action"] == "CHAT"
@@ -115,7 +113,7 @@ def test_the_turns_facts_last_for_the_whole_stream(audit_db):
 
     assert "".join(_run(_bare(), impl, "tell me", stream=True)) == "one two."
     assert seen == ["tell me", "tell me"]
-    assert rc.turn_facts_var.get() is None  # nothing left on the caller's own context
+    assert rc.turn_facts_var.get() is None
     assert "routed by fallback.chat" in _rows(audit_db)[0]["outcome"]
 
 

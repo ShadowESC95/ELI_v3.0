@@ -61,7 +61,6 @@ def test_voice_prosody_shifts_for_detected_user_emotion(monkeypatch):
     assert cur["tone"] == "calm"
     prosody = tone_adaptor.voice_prosody()
     assert prosody.get("length_scale") is not None
-    # Calm tone is slower/flatter than ecstatic defaults.
     assert float(prosody.get("length_scale", 1.0)) >= 1.0
 
 
@@ -126,5 +125,5 @@ def test_a_clip_unlike_every_learned_emotion_is_no_emotion_and_a_near_one_is_its
     near = vp._classify_emotion(vp.analyze_prosody(_tone_clip(222.0), 16000), uid)
     assert near[0] == "happy" and near[1] > 0.5
     t = np.arange(8000, dtype=np.float32) / 16000
-    loud = (0.95 * np.sin(2 * np.pi * 300.0 * t) * 32767).astype(np.int16)    # nothing like the clips learned
+    loud = (0.95 * np.sin(2 * np.pi * 300.0 * t) * 32767).astype(np.int16)
     assert vp._classify_emotion(vp.analyze_prosody(loud, 16000), uid) == ("neutral", 0.0)

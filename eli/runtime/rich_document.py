@@ -22,15 +22,13 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _DISPLAY = re.compile(r"\$\$(.+?)\$\$|\\\[(.+?)\\\]", re.S)
-# $x$ but not prices: no space inside either dollar, no digit or letter right after the closing one
 _INLINE = re.compile(r"\\\((.+?)\\\)|(?<![\\$\w])\$(?=\S)([^$\n]+?)(?<=\S)\$(?![\w$])")
 _ENV = re.compile(r"\\begin\{(\w+)\*?\}(.*?)\\end\{\1\*?\}", re.S)
 _CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
-_DRAW_LOCK = threading.Lock()      # matplotlib's text engine keeps global state
-_RC = {"mathtext.fontset": "cm"}   # Computer Modern, as TeX sets maths
-_MATHS_ITALIC = "cmmi10"           # its maths italic, whose x sets how large the letters look
-_BASELINE: Dict[str, float] = {}   # formula image -> its baseline's height above its lower edge (pt)
-# LaTeX commands mathtext lacks, written with ones it has
+_DRAW_LOCK = threading.Lock()
+_RC = {"mathtext.fontset": "cm"}
+_MATHS_ITALIC = "cmmi10"
+_BASELINE: Dict[str, float] = {}
 _SPELLINGS = ((r"\Box", "\u25a1"), (r"\boldsymbol", r"\mathbf"), (r"\bm", r"\mathbf"),
               (r"\lvert", "|"), (r"\rvert", "|"), (r"\lVert", r"\Vert"), (r"\rVert", r"\Vert"),
               (r"\coloneqq", ":="), (r"\tfrac", r"\frac"))
@@ -196,7 +194,6 @@ def to_html(md: str, *, color: str, font, scale: float) -> Tuple[str, Dict[str, 
     text = _DISPLAY.sub(display, text)
     text = _INLINE.sub(inline, text)
     text = _nest_lists(text)
-    # Markdown starts a list only after a blank line; replies often put one straight under a sentence
     text = re.sub(r"(?m)^(?!\s*(?:[-*+]|\d+[.)])\s)(\S.*)\n(?=\s{0,3}(?:[-*+]|\d+[.)])\s)", r"\1\n\n", text)
     text = re.sub(r"ELICODESLOT(\d+)X", lambda m: codes[int(m.group(1))], text)
     try:
@@ -301,7 +298,6 @@ def write_pdf(md: str, path, *, title: str = "") -> Path:
     path = Path(path)
     writer = QPdfWriter(str(path))
     writer.setPageSize(_page_size())
-    # a tenth of the width each side (QPdfWriter starts with 10 pt margins, so a check for none never set it)
     side = writer.pageLayout().fullRect(QPageLayout.Unit.Millimeter).width() / 10
     writer.setPageMargins(QMarginsF(side, side, side, side), QPageLayout.Unit.Millimeter)
     writer.setTitle(title or path.stem)
@@ -312,14 +308,14 @@ def write_pdf(md: str, path, *, title: str = "") -> Path:
     dpi = metrics.fontDpi()
     zoom = writer.resolution() / dpi
     area = writer.pageLayout().paintRect(QPageLayout.Unit.Inch)
-    foot = 2 * metrics.lineSpacing()                     # the page number, and a line clear above it
+    foot = 2 * metrics.lineSpacing()
     doc.setPageSize(QSizeF(area.width() * dpi, area.height() * dpi - foot))
     body, images = to_html(md, color="#000000", font=font, scale=zoom)
     put_html(doc, (f"<h1>{html.escape(title)}</h1>" if title else "") + body, images)
     page = doc.pageSize()
     paper = QAbstractTextDocumentLayout.PaintContext()
-    paper.palette.setColor(QPalette.ColorRole.Text, QColor("black"))    # the window's dark theme is not the page's
-    numbers = QFont(font)          # the painter sizes points at the printer's resolution, before the zoom
+    paper.palette.setColor(QPalette.ColorRole.Text, QColor("black"))
+    numbers = QFont(font)
     numbers.setPointSizeF((font.pointSizeF() if font.pointSizeF() > 0 else font.pixelSize() * 72.0 / dpi) / zoom)
     painter = QPainter(writer)
     try:
@@ -363,8 +359,7 @@ def write_docx(md: str, path, *, title: str = "") -> Path:
             return
         run = par.add_run()
         run.add_picture(io.BytesIO(png), height=Pt(_png_size(png)[1] * 72.0 / 300.0))
-        # Word stands a picture on the baseline: lowered by the formula's depth, the two baselines meet
-        lower = round(_box(tex, size.pt)[2] * 2)          # w:position counts half-points
+        lower = round(_box(tex, size.pt)[2] * 2)
         if lower:
             shift = OxmlElement("w:position")
             shift.set(qn("w:val"), str(-lower))

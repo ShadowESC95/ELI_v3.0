@@ -70,8 +70,6 @@ def test_a_memory_let_go_is_a_thought_with_its_reason(mem):
     assert "archive" in kept[0]["reason"] and mem.search_archive("index rebuilt")
 
 
-# ── association: what went together into endorsed answers comes to mind together ──────────────
-
 _HOUSE = [
     "the spare key is under the blue flowerpot at the front door",
     "the alarm panel is behind the coat rack, the code starts with seven",
@@ -81,7 +79,6 @@ _HOUSE = [
     "the back door sticks in winter",
     "the front garden gate is broken",
 ]
-# (question, what answers it), asked after the first two went together into endorsed answers
 _LATER = [("locked out at the front door again", {0, 1}),
           ("where is the spare key for the front door", {0, 1})]
 

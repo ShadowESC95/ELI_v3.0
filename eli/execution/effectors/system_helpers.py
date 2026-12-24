@@ -182,7 +182,6 @@ def volume_fallback(direction: str, delta: int = 10, level: int | None = None) -
         return {"ok": False, "action": "VOLUME", "error": str(e),
                 "content": str(e), "response": str(e)}
 
-    # Legacy direct-tool path (kept for environments where platform_compat misses)
     try:
         if direction == "set" and level is not None:
             if shutil.which("wpctl") and _run_ok(

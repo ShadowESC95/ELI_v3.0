@@ -42,11 +42,6 @@ def test_profile_extractor_tracks_anti_stub_persona_preferences():
         "Bring back the full persona with more depth and character."
     )
 
-    # Match on the LABEL, not the whole row. Each rule now appends the user's own
-    # words ('… Said: "…"') because the fixed label alone was byte-identical
-    # whatever was said, so dedupe folded hundreds of turns into ten rows. The
-    # labels below are still the thing persona and proactive surfaces read, and
-    # they must keep being emitted for this text.
     def _label(ptype: str) -> str:
         for t, d in patterns:
             if t == ptype:
@@ -55,7 +50,6 @@ def test_profile_extractor_tracks_anti_stub_persona_preferences():
 
     assert _label("preference.output_quality").startswith(
         "User rejects stubs, templates, placeholders, and boilerplate as generated output.")
-    # its own facet: preference.style is the one answer style the user chose
     assert _label("preference.originality").startswith(
         "User rejects generic, repetitive, shallow, customer-service style responses.")
     assert _label("preference.persona").startswith(

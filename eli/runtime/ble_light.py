@@ -16,7 +16,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-# Bluetooth base UUID — 16-bit IDs are expanded into this for comparison.
 _BASE = "-0000-1000-8000-00805f9b34fb"
 
 
@@ -30,15 +29,13 @@ class BleLightProtocol:
     """One bulb protocol family: where to write, and what."""
 
     name: str
-    write_chars: Sequence[str]          # candidate characteristic UUIDs, best first
+    write_chars: Sequence[str]
     on: bytes
     off: bytes
-    #: brightness/colour builders are optional — many bulbs only do power well
-    rgb: Optional[str] = None           # format key, see _rgb_payload
+    rgb: Optional[str] = None
     notes: str = ""
 
 
-# Families are matched by the characteristic the bulb exposes; the order is a tiebreak.
 PROTOCOLS: List[BleLightProtocol] = [
     BleLightProtocol(
         name="triones",
@@ -66,7 +63,6 @@ PROTOCOLS: List[BleLightProtocol] = [
     ),
 ]
 
-#: Characteristic property that lets us write at all.
 _WRITABLE = ("write", "write-without-response")
 
 
@@ -77,7 +73,7 @@ class BleProbe:
     address: str
     name: str = ""
     connected: bool = False
-    services: Dict[str, List[str]] = field(default_factory=dict)   # service → chars
+    services: Dict[str, List[str]] = field(default_factory=dict)
     writable: List[str] = field(default_factory=list)
     protocol: Optional[BleLightProtocol] = None
     error: str = ""
@@ -127,7 +123,6 @@ async def _probe(address: str, timeout: float) -> BleProbe:
         out.error = f"scan failed: {exc}"
         return out
     if dev is None:
-        # An unplugged or sleeping bulb looks like a broken one, so it is said plainly.
         out.error = ("not advertising — the bulb is powered off, out of range, or "
                      "already connected to another device")
         return out
@@ -183,7 +178,6 @@ async def _write(address: str, payload: bytes, timeout: float) -> dict:
     except Exception as exc:
         return {"ok": False, "error": f"GATT write failed: {exc}",
                 "protocol": proto.name, "characteristic": target}
-    # These bulbs give no read-back: the only claim is which bytes went where.
     return {"ok": True, "protocol": proto.name, "characteristic": target,
             "wrote": payload.hex(), "verified": False,
             "note": "command written; BLE bulbs report no state back, so this is "

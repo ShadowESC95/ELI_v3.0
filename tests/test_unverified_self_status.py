@@ -10,7 +10,6 @@ from eli.cognition.output_governor import (
     drop_unverified_self_status,
 )
 
-# (reply, what must go, what must stay)
 _INVENTED_MECHANISM = (
     "You're not getting data dumps because I didn't have a chance to activate the guard - and honestly, "
     "I'm still figuring out why it's not triggering when you're clearly trying to push me. But let's cut "
@@ -72,7 +71,6 @@ def test_what_the_cards_are_doing_is_not_said_without_measuring_it():
     assert drop_unverified_self_status(calm, cards=cards) == calm
 
 
-# ── held to what loaded, grounded or not ─────────────────────────────────────
 _FULL_OFFLOAD = ("Slightly. The media control and app-focusing failures have been annoying, but I'm back to full "
                  "GPU offload now, so the heavy lifting is smooth again.\n\nWhat's new with you?")
 

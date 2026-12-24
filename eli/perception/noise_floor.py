@@ -25,8 +25,6 @@ from typing import Deque, List, Optional, Tuple
 
 from eli.perception.near_speech import LEARN_S, NEED_FRAMES, Z
 
-# 1.4826 × the median absolute deviation estimates a standard deviation (the normal distribution's
-# own constant), as near_speech uses it.
 _MAD_TO_SIGMA = 1.4826
 
 
@@ -69,17 +67,16 @@ class NoiseFloor:
     def __init__(self, history_s: float = LEARN_S):
         self._lock = threading.Lock()
         self._history_s = float(history_s)
-        self._room: Deque[Tuple[float, float, float]] = deque()     # (t_end, seconds, log rms)
-        self._speech: Deque[Tuple[float, float]] = deque()          # spans heard as words
+        self._room: Deque[Tuple[float, float, float]] = deque()
+        self._speech: Deque[Tuple[float, float]] = deque()
         self._level = 0.0
-        self._quiet: Optional[Tuple[float, float]] = None           # the quietest (median, deviation)
+        self._quiet: Optional[Tuple[float, float]] = None
         self._background_s = 0.0
-        self._samples = 0                                           # samples in a chunk (its level's precision)
+        self._samples = 0
 
-    # ── what the microphone hears ───────────────────────────────────────────
     def push(self, rms: float, seconds: float, t_end: float, *, own_voice: bool = False,
              samples: int = 0) -> None:
-        rms = max(float(rms), 1.0)                                  # 1 LSB: a digital silence's floor
+        rms = max(float(rms), 1.0)
         with self._lock:
             self._level = rms
             if samples > 0:
@@ -103,7 +100,6 @@ class NoiseFloor:
         return [lv for t, s, lv in self._room
                 if not any(a <= t - s / 2 <= b for a, b in spans)]
 
-    # ── what follows from it ────────────────────────────────────────────────
     def stats(self, min_seconds: float = 0.0) -> Optional[Tuple[float, float]]:
         """(median, deviation) of the room's log level, None before `min_seconds` of it."""
         with self._lock:
@@ -124,14 +120,14 @@ class NoiseFloor:
         levels = sorted({lv for _t, _s, lv, said in rows if not said})
         if not levels:
             return None
-        lo, hi = 0, len(levels) - 1          # the lowest level that starts no phrase (the top one never does)
+        lo, hi = 0, len(levels) - 1
         while lo < hi:
             mid = (lo + hi) // 2
             if _starts_a_phrase(rows, levels[mid], phrase_s, gap_s):
                 lo = mid + 1
             else:
                 hi = mid
-        self.stats()                          # keeps the quietest room seen up to date
+        self.stats()
         chance = Z / math.sqrt(2.0 * self._samples) if self._samples else 0.0
         return math.exp(levels[lo] + chance)
 
@@ -218,8 +214,8 @@ class PhraseEnd:
         self._limit = float(limit or 0.0)
         self._on_inner_pause = on_inner_pause
         self.started = False
-        self.pause = 0          # chunks under the gate since the last one over it
-        self._count = 0         # chunks since the phrase started
+        self.pause = 0
+        self._count = 0
 
     def chunk(self, level: float, gate: float) -> str:
         """'waiting' (no phrase yet), 'start' (this chunk began one), 'phrase', 'noise' (it ended too short to be
@@ -233,7 +229,7 @@ class PhraseEnd:
         heard_s = self._count * self.seconds
         if level > gate:
             if self.pause and self._on_inner_pause is not None:
-                self._on_inner_pause(self.pause * self.seconds)   # the person paused and went on
+                self._on_inner_pause(self.pause * self.seconds)
             self.pause = 0
         else:
             self.pause += 1

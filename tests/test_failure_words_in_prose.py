@@ -49,7 +49,6 @@ COMMIT_MESSAGE = (
 )
 
 
-# ── the exact live trigger ─────────────────────────────────────────────────
 def test_a_commit_message_about_an_error_is_not_an_error():
     assert not _failed_executor_is_failed_block(COMMIT_MESSAGE)
 
@@ -70,7 +69,6 @@ def test_narrative_mentions_are_ignored(prose):
     assert not _failed_executor_is_failed_block(prose)
 
 
-# ── real failures must still be caught ────────────────────────────────────
 @pytest.mark.parametrize("block", [
     "execute result: {'ok': False, 'action': 'ANALYZE_PDF'}",
     'execute result: {"ok": false, "action": "OPEN_APP"}',
@@ -89,7 +87,6 @@ def test_an_explicitly_named_failing_action_is_still_caught():
         "execute result: {'ok': False}", action="ANALYZE_PDF")
 
 
-# ── the report family ─────────────────────────────────────────────────────
 @pytest.mark.parametrize("action", sorted(_REPORTS_ABOUT_STATE))
 def test_report_actions_are_exempt(action):
     """Their evidence is failure data by definition."""
@@ -114,7 +111,6 @@ def test_a_normal_action_is_not_exempt():
     assert "OPEN_APP" not in _REPORTS_ABOUT_STATE
 
 
-# ── actions that CHANGE things are never exempt ───────────────────────────
 @pytest.mark.parametrize("action", sorted(_MUTATING_SELF_ACTIONS))
 def test_mutating_self_actions_are_never_exempt(action):
     """A failed self-patch narrated as success is exactly the fabrication this
@@ -140,7 +136,6 @@ def test_telemetry_rows_do_not_flip_an_unnamed_action():
     assert not _failed_executor_is_failed(telemetry)
 
 
-# ── the co-occurrence set must not include a universal marker ─────────────
 def test_grounded_evidence_is_not_used_to_qualify_a_failure():
     """It appears on every grounded turn, so it disqualified nothing: a failed result in the text counts only next to a
     result's own heading."""

@@ -53,7 +53,7 @@ def infer_dependencies(commands: List[str]) -> Dict[int, List[int]]:
 
         from eli.core.dag import build_dag
         g = build_dag({str(i): [str(d) for d in deps.get(i, [])] for i in range(n)})
-        g.topological_layers()   # raises DAGCycleError on a cycle
+        g.topological_layers()
         return deps
     except Exception as exc:
         log.debug(f"[MULTI_COMMAND] dependency inference failed, treating as independent: {exc}")

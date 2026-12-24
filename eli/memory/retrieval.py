@@ -30,12 +30,9 @@ class TurnRetrievalResult:
     cache_key: str = ""
     window_stats: Dict[str, Any] = field(default_factory=dict)
     searched: Dict[str, Any] = field(default_factory=dict)
-    # With a time window: every action ELI ran in it, from the evidence ledger.
     actions: List[Dict[str, Any]] = field(default_factory=list)
-    # With a time window: the bodies that came and went in ELI's rooms (world presence records), whole and in order.
     presence: List[Dict[str, Any]] = field(default_factory=list)
 
-# Per-process turn cache: key → (monotonic_ts, limits gathered with, result); stale entries are swept on each add.
 _TURN_CACHE: Dict[str, tuple] = {}
 _CACHE_TTL_S = 8.0
 
@@ -48,7 +45,6 @@ def _cache_get(key: str, limits: tuple = ()) -> Optional[TurnRetrievalResult]:
     if (time.monotonic() - ts) > _CACHE_TTL_S:
         _TURN_CACHE.pop(key, None)
         return None
-    # gathered with at least what is asked now: a superset the caller shows its part of
     if limits and had and any(int(a) > int(b) for a, b in zip(limits, had)):
         return None
     return entry
@@ -73,7 +69,6 @@ def invalidate_turn_cache(session_id: str = "") -> None:
 
 
 _THIN_EVIDENCE = 3
-# A period question reads every turn and action in the period; the period log picks what fits when rendered.
 _WINDOW_ROWS = 400
 
 
@@ -107,7 +102,6 @@ def _exact_token_hits(mem: Any, query: str, have: List[Dict[str, Any]], verified
 def _archive_hits(mem: Any, query: str) -> List[Dict[str, Any]]:
     """Faded rows are out of normal recall, not gone: search them only when live evidence is thin, and label them."""
     try:
-        # ranked as every hit is (eli/cognition/reranker); the row's own importance is its prior
         return [{"id": f"archive:{r['id']}", "text": r["text"], "content": r["text"], "source": "archive", "kind": "archived",
                  "importance": r.get("importance"), "timestamp": r.get("archived_at"), "origin": r.get("origin"),
                  "verification_status": "verified"}
@@ -173,7 +167,6 @@ def assess_shown_claims(hits: Any) -> int:
                               "value": str(c.get("value") or ""), "request_id": claim_request_id(c["id"], rid),
                               "memory_id": c.get("source_memory_id")}
         n += 1
-        # the claim the reply rests on, as a thought on the Evidence Wall, settled with the reply
         try:
             from eli.cognition.thoughts import record as _thought
             _thought("claim", f"{str(c.get('relation') or '').replace('_', ' ')}: {c.get('value')}",
@@ -192,7 +185,6 @@ def _claim_hits(mem: Any, query: str, window: Optional[tuple]) -> List[Dict[str,
         if window:
             rows = mem.claims_during(window[0], window[1])
         else:
-            # Words that say what the question is about, so words every question shares do not crowd out the claim asked for.
             from eli.cognition.scoring import tokenize
             words = set(tokenize(query))
             broad = bool(re.search(r"\b(?:about me|know about|remember about|my (?:job|work|home|pet))\b",
@@ -232,7 +224,6 @@ def retrieve_for_turn(
     """Retrieve, optionally deepen, rerank, and dedupe memory evidence for one turn."""
     t0 = time.perf_counter()
     q = (query or "").strip()
-    # Kept by the turn: a later caller of the same turn gets it when it was gathered with at least the limits asked for.
     try:
         from eli.kernel.request_context import request_id_var
         request_id = str(request_id_var.get() or "")
@@ -257,7 +248,6 @@ def retrieve_for_turn(
     conv_hits: List[Dict[str, Any]] = []
     try:
         if window:
-            # what the user said inside the period, oldest first: all of the owner's turns, only a member's own for a member
             from eli.memory import policy as _policy
             member = _policy.is_member(user_id)
             conv_hits = [t for t in (mem.get_recent_conversation(
@@ -274,7 +264,6 @@ def retrieve_for_turn(
         from eli.cognition.context_budget import is_recall_question
         from eli.cognition.evidence_format import this_conversation
         recent = list(mem.get_recent_conversation(limit=int(recent_limit), user_id=user_id) or [])
-        # A question about the past keeps earlier sessions' turns; anything else gets this conversation only.
         if not is_recall_question(q):
             recent = this_conversation(recent)
     except Exception:
@@ -325,7 +314,6 @@ def retrieve_for_turn(
             added = len(timed)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        # what was said of the days asked about, whenever it was said: a birthday named a year ago is today's
         named: List[Dict[str, Any]] = []
         try:
             from eli.cognition.query_planner import days_of
@@ -338,7 +326,6 @@ def retrieve_for_turn(
         raw_hits = [h for h in raw_hits if window[0] <= (row_time(h) or 0) < window[1]] + named
         outside = 0
         if not raw_hits and _before_window:
-            # Nothing on the days asked about: keep the closest matches, dated and marked, so the model does not invent dates.
             raw_hits = [dict(h, outside_window=True) for h in _before_window[:6]]
             outside = len(raw_hits)
         if window and not conv_hits:
@@ -347,11 +334,9 @@ def retrieve_for_turn(
                              (mem.search_conversations(q, user_id=user_id, limit=int(conv_limit)) or [])]
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
-        # What ELI did in the period, as the executor reported it; ELI's own prose replies stay out of recall.
         try:
             from eli.runtime.evidence_ledger import actions_between
             actions = actions_between(window[0], window[1], limit=_WINDOW_ROWS, user_id=user_id,
-                                      # executions recorded without a user are the owner's (policy.is_active_user)
                                       include_unattributed=_policy_is_active_user(user_id),
                                       db_path=getattr(mem, "db_path", None))
         except Exception:
@@ -398,7 +383,6 @@ def retrieve_for_turn(
         contradictions = []
 
     elapsed = (time.perf_counter() - t0) * 1000
-    # On the turn's audit row: how long its memory took to search (eli/cognition/self_claims.describe_turn).
     try:
         from eli.kernel.request_context import turn_facts_var
         _facts = turn_facts_var.get()

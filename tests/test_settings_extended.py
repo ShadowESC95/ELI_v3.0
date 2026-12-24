@@ -9,8 +9,6 @@ from eli.core.runtime_settings import (
 )
 
 
-# ── Coercion — all int keys ───────────────────────────────────────────────
-
 @pytest.mark.parametrize("key", list(INT_KEYS))
 def test_coerce_int_key_from_string(key):
     default = DEFAULTS.get(key, 100)
@@ -21,11 +19,8 @@ def test_coerce_int_key_from_string(key):
 @pytest.mark.parametrize("key", list(INT_KEYS))
 def test_coerce_int_key_invalid(key):
     result = _coerce_value(key, "not_a_number")
-    # Should return default or None
     assert result is None or isinstance(result, int)
 
-
-# ── Coercion — all float keys ─────────────────────────────────────────────
 
 @pytest.mark.parametrize("key", list(FLOAT_KEYS))
 def test_coerce_float_key_from_string(key):
@@ -34,8 +29,6 @@ def test_coerce_float_key_from_string(key):
     assert isinstance(result, float)
     assert abs(result - float(default)) < 1e-6
 
-
-# ── Coercion — all bool keys ──────────────────────────────────────────────
 
 BOOL_TRUE_VALUES = ["1", "true", "True", "TRUE", "yes", "Yes", "YES", "on", "On", "ON"]
 BOOL_FALSE_VALUES = ["0", "false", "False", "FALSE", "no", "No", "NO", "off", "Off", "OFF"]
@@ -50,8 +43,6 @@ def test_coerce_bool_false_values(val):
     result = _coerce_value("auto_speak", val)
     assert result is False
 
-
-# ── ENV overrides for all ENV_TO_KEY entries ──────────────────────────────
 
 @pytest.mark.parametrize("env_name,key", list(ENV_TO_KEY.items())[:20])
 def test_env_override_applied(env_name, key, tmp_settings_file, monkeypatch):
@@ -73,8 +64,6 @@ def test_env_override_applied(env_name, key, tmp_settings_file, monkeypatch):
         s = load_settings()
         assert s[key] == "test_value"
 
-
-# ── Save then load roundtrip for all canonical keys ───────────────────────
 
 ROUNDTRIP_VALUES = {
     "provider": "ollama",
@@ -147,8 +136,6 @@ def test_save_load_roundtrip_bool(key, value, tmp_settings_file, monkeypatch):
     assert s[key] is value
     assert isinstance(s[key], bool)
 
-
-# ── Multiple saves accumulate ─────────────────────────────────────────────
 
 def test_multiple_saves_accumulate(tmp_settings_file, monkeypatch):
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_settings_file))

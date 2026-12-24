@@ -53,7 +53,6 @@ def proactive_stop() -> Dict[str, Any]:
 __all__ = ['proactive_status', 'proactive_start', 'proactive_stop']
 
 
-# Dispatch handlers
 from eli.execution.effectors.registry import register as _register
 
 

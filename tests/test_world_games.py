@@ -32,7 +32,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(local_world_bridge, "_engine_instance", EliWorldAutonomyEngine(storage=store))
     monkeypatch.setattr(local_world_bridge, "load_persona_text", lambda: "")
     monkeypatch.setattr(composer, "mindset", lambda state: ["Your latest insight: quiet work goes further."])
-    monkeypatch.setattr(games, "_mind_loaded", lambda: False)       # no mind in memory: no words unless a caller brings one
+    monkeypatch.setattr(games, "_mind_loaded", lambda: False)
     import eli.cognition.thoughts as thoughts_module
     monkeypatch.setattr(thoughts_module, "_default_db_path", lambda: tmp_path / "thoughts.sqlite3")
     from eli.world.persistence import journal
@@ -79,7 +79,6 @@ def _model(words):
     return answer
 
 
-# ── asking for one ───────────────────────────────────────────────────────────
 @pytest.mark.parametrize("said", [
     "let's play a game", "can we play catch", "set up a quick game here", "make me a game",
     "challenge me", "play a round", "something to play?", "rematch", "let's play again",
@@ -111,7 +110,6 @@ def test_stopping_and_the_kind_named():
         assert games.kind_named(said) == kind, said
 
 
-# ── the rules: the first game's, then the record's ───────────────────────────
 def _went(kind, hits, misses, count=None, pace=None, abandoned=False):
     return {"kind": kind, "hits": hits, "score": hits, "misses": misses, "abandoned": abandoned,
             "count": count or games.FIRST[kind][0], "pace": games.FIRST[kind][2] if pace is None else pace}
@@ -148,7 +146,6 @@ def test_a_game_by_the_rules_takes_the_shape_named_and_the_rooms_light():
     assert shoot["motion"] == "pop" and games.quick("range", "", {}, "core_room", [_went("range", 9, 1, pace=0.75)])["motion"] == "fly"
 
 
-# ── the shape of ELI's words ─────────────────────────────────────────────────
 def test_elis_words_are_held_to_an_exact_shape_that_llama_cpp_accepts():
     text = games.words_grammar()
     assert text.startswith('root ::= "{" ws "\\"say\\":" ws say "," ws "\\"name\\":" ws name')
@@ -158,7 +155,7 @@ def test_elis_words_are_held_to_an_exact_shape_that_llama_cpp_accepts():
         from llama_cpp import LlamaGrammar
         for grammar in (text, games.words_grammar(bounded=False)):
             LlamaGrammar.from_string(grammar, verbose=False)
-    except Exception as unavailable:  # mocked or absent here
+    except Exception as unavailable:
         pytest.skip(f"llama.cpp not usable in this lane ({type(unavailable).__name__})")
 
 
@@ -170,7 +167,6 @@ def test_a_game_is_made_exact_and_held_to_what_a_room_bears():
     assert spec["pieces"] == [{"name": "Lantern", "colour": "#8a8f98", "size": building.MAX_SIZE, "glow": 0.3,
                                "tag": "lamppost", "shape": "orb"}], "a shape too big to be a piece is an orb"
     assert spec["lines"] == {"start": "", "hit": "", "miss": "", "end": ""} and spec["name"] == "Targets"
-    # a sorting game has two kinds at least, no two with one tag, and a mat for each
     spec = games.normalise({"kind": "sort", "pieces": [{"name": "Stone", "shape": "block", "colour": "grey", "tag": "a"},
                                                        {"name": "Shell", "shape": "orb", "colour": "pink", "tag": "a"}],
                             "mats": [{"name": "Stone mat", "colour": "white", "tag": "a"}], "count": 1})
@@ -184,11 +180,9 @@ def test_a_game_is_made_exact_and_held_to_what_a_room_bears():
     assert games.normalise({"kind": "nonsense", "pieces": []}, "let's play catch")["kind"] == "catch", "the kind the user named"
     assert games.normalise({"pieces": []})["pieces"][0]["shape"] == "orb", "no pieces given: one is made"
     assert games.normalise({"kind": "targets", "count": 20}, room_left=5)["count"] == 4, "the game itself stands in the room too"
-    # the range: its guns and their table stand in the room too, and only guns there are
     shoot = games.normalise({"kind": "range", "count": 20, "arms": ["rifle", "phaser"]}, room_left=12)
     assert list(shoot["arms"]) == ["rifle"] and shoot["rings"] == [3, 2, 1] and shoot["count"] == 12 - 1 - 1 - 1
     assert set(games.normalise({"kind": "range", "arms": "none"}, room_left=20)["arms"]) == set(games.ARMS), "no guns named: all of them"
-    # a small mind hands the prompt back: a name, a goal or a line that is a line of the prompt, or no words, is dropped
     prompt = games.words_prompt(games.quick("targets"), "let's play", None, {"rooms": {}, "spaces": {}, "objects": {}}, "core_room",
                                 [{"name": "Lantern Hunt", "kind": "targets", "room": "core_room", "score": 2, "misses": 4, "seconds": 45, "when": ""}])
     echoed = games.normalise({"kind": "targets", "name": "> Quiet work goes further.", "goal": ".10.00",
@@ -203,7 +197,6 @@ def test_a_game_is_made_exact_and_held_to_what_a_room_bears():
         games.normalise("not a game")
 
 
-# ── set in the room ──────────────────────────────────────────────────────────
 def test_eli_sets_a_game_where_the_user_stands_at_once_and_the_feed_carries_it(world):
     scene = embodiment.report(SCENE)
     model = _model(WORDS)
@@ -234,14 +227,12 @@ def test_eli_sets_a_game_where_the_user_stands_at_once_and_the_feed_carries_it(w
         assert 1.0 <= far <= building.REACH and 0.4 <= form["pos"][1] <= 2.2, "round the user, where a hand or a pointer reaches"
     assert games.current("core_room")["id"] == game.object_id and games.current("workshop") is None
     assert [a.action_type for a in state.actions if a.payload.get("built")] == ["create_object"] * 9, "every piece judged by the policy"
-    # the feed carries the game and each piece's part in it, and the body may tell the pieces from the rest
     message = spatial_feed.spatial_state(state.to_dict(), version=2)
     sent = {o["id"]: o for o in message["objects"]}
     assert sent[game.object_id]["kind"] == "game" and sent[game.object_id]["game"]["kind"] == "targets"
     assert sent[game.object_id]["status"] == "set" and sent[game.object_id]["game"]["lines"]["start"] == "Go."
     assert sent[pieces[0].object_id]["piece"]["role"] == "target" and "game" not in sent[pieces[0].object_id]
     assert "games" in spatial_feed.CAPABILITIES[2]
-    # the user's own words handed back are not an answer: the goal is said instead
     echo = games.compose("let's play a game", scene, generate=_model({**WORDS, "say": "Let's play a game!"}))
     assert echo["text"] == WORDS["goal"], "the user's own words handed back are not an answer: the goal is said"
 
@@ -252,20 +243,17 @@ def test_a_game_is_set_whether_or_not_a_mind_has_words_for_it(world, monkeypatch
     assert out["kind"] == "game" and "words" not in out and out["text"] == games.GOALS["targets"], "no mind in memory: the plain goal"
     game = world.load().objects[out["game"]["id"]]
     assert game.name == "Targets" and game.metadata["game"]["lines"] == {"start": "", "hit": "", "miss": "", "end": ""}
-    # a mind that fails, or answers with no words, leaves the game as it is
     def gone(prompt):
         raise RuntimeError("GGUF model not available")
     assert games.compose("let's play", scene, generate=gone)["kind"] == "game"
     assert "words" not in games.compose("let's play", scene, generate=lambda p: {"say": "", "name": ""})
     assert "words" not in games.compose("let's play", scene, generate=lambda p: "nonsense")
-    # ELI's words put on a game later, in the background: the body reads them off the game object
     out = games.compose("let's play", scene)
     put = games.apply_words(out["game"]["id"], {"name": "Night Lanterns", "lines": {"start": "Ready?", "hit": "", "miss": "", "end": ""}})
     assert put["name"] == "Night Lanterns" and put["lines"]["start"] == "Ready?" and put["lines"]["hit"] == ""
     assert games.current("core_room")["game"]["name"] == "Night Lanterns" and world.load().objects[out["game"]["id"]].name == "Night Lanterns"
     games.played(out["game"]["id"], {"score": 1})
     assert games.apply_words(out["game"]["id"], {"name": "Too late"}) is None, "a game over takes no words"
-    # with a mind in memory the words are asked for in the background and arrive on the game
     monkeypatch.setattr(games, "_mind_loaded", lambda: True)
     monkeypatch.setattr(composer, "_generate", lambda prompt, grammar, loose="": {"say": "Mine.", "name": "Quiet Hunt", "goal": "", "lines": {}})
     out = games.compose("let's play", scene)
@@ -356,7 +344,6 @@ def test_a_game_already_on_gives_way_to_the_next(world):
     assert len(_pieces(state)) == 8, "the first game's pieces are gone"
 
 
-# ── how it went ──────────────────────────────────────────────────────────────
 def test_how_it_went_is_kept_journalled_remembered_and_a_moment_of_elis_own(world):
     scene = embodiment.report(SCENE)
     building.apply([{"op": "create", "name": "Old Lamp", "shape": "lamp", "room": "core_room"}], actor="user", asked=True,
@@ -380,14 +367,12 @@ def test_how_it_went_is_kept_journalled_remembered_and_a_moment_of_elis_own(worl
     fired = world.kept["events"][-1]
     assert fired[0] == games.EVENT_PLAYED and fired[1] == games.SOURCE and fired[2] == told["said"]
     assert fired[3]["result"]["score"] == 5 and fired[3]["game"] == game_id
-    # the record reads newest first, and "undo" after a game does not bring its pieces back
     (kept,) = games.record()
     assert (kept["name"], kept["kind"], kept["score"], kept["misses"], kept["seconds"]) == ("Lantern Hunt", "targets", 5, 1, 44)
     assert kept["when"].endswith(":00") or kept["when"], "told with when it was"
     assert games.played(game_id, {"score": 99})["already"] is True, "finished once"
     building.apply([{"op": "undo"}], actor="user", asked=True)
     assert _standing(world.load()) == {}, "the undo took back the lamp, not the game"
-    # the moment of it is kept as an urge, in its own words
     from eli.world import urges
     from eli.world.core.schemas import WorldEvent
     local_world_bridge._get_engine().ingest_event(WorldEvent(games.EVENT_PLAYED, games.SOURCE, told["said"], fired[3]))
@@ -457,13 +442,11 @@ def test_a_sentence_in_the_room_goes_to_the_games_first(world, monkeypatch):
     assert spatial_feed.say("stop the game")["stopped"] is True
 
 
-# ── from the desktop ─────────────────────────────────────────────────────────
 def test_from_the_desktop_a_game_needs_the_rooms_or_someone_in_them(world):
     from eli.execution.routing.intents.world_games import route_world_games
     route = lambda s: route_world_games(s, s, s.lower(), s.lower())  # noqa: E731
     embodiment.forget()
     assert route("let's play a game") is None, "nobody in a room: conversation"
-    # naming the game asks for it to stop whatever is on: ELI then says there is no game on
     assert route("stop the game")["action"] == "STOP_GAME"
     assert route("I give up") is None, "a remark stops a game only while one is on"
     assert route("let's play a game in VR")["action"] == "PLAY_GAME"

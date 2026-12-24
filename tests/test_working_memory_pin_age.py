@@ -22,8 +22,8 @@ from eli.cognition.working_memory import (
 
 
 def test_age_label_is_empty_for_a_fresh_pin():
-    assert _age_label(60) == ""          # 1 minute
-    assert _age_label(3 * 3600) == ""    # 3 hours, under the 4h floor
+    assert _age_label(60) == ""
+    assert _age_label(3 * 3600) == ""
 
 
 def test_age_label_shows_hours_then_days():
@@ -36,7 +36,7 @@ def test_context_block_shows_age_for_an_old_pin_but_not_a_fresh_one():
     wm = WorkingMemory()
     wm.pin("Fresh fact", source="test")
     wm.pin("Old fact", source="test")
-    wm._facts[wm._key("Old fact")].ts = time.time() - 3 * 86400  # 3 days old
+    wm._facts[wm._key("Old fact")].ts = time.time() - 3 * 86400
 
     block = wm.context_block()
     assert "Fresh fact" in block
@@ -51,7 +51,7 @@ def test_restore_preserves_the_real_original_pin_time(tmp_path):
     db = tmp_path / "wm.sqlite3"
     wm1 = WorkingMemory()
     wm1.pin("A fact from a while ago", source="test", importance=0.9)
-    real_pin_time = time.time() - 5 * 86400  # backdate it 5 days
+    real_pin_time = time.time() - 5 * 86400
     wm1._facts[wm1._key("A fact from a while ago")].ts = real_pin_time
     wm1.persist(str(db))
 
@@ -83,9 +83,9 @@ def test_wall_clock_eviction_catches_a_rarely_used_long_lived_session():
     wm.pin("Ancient unreferenced fact", source="test", importance=0.3)
     fact = wm._facts[wm._key("Ancient unreferenced fact")]
     fact.last_hit_ts = time.time() - (MAX_AGE_SECONDS + 3600)
-    fact.last_hit_turn = wm._turn  # turn count says "just referenced"
+    fact.last_hit_turn = wm._turn
 
-    wm.advance_turn()  # triggers _evict_stale()
+    wm.advance_turn()
 
     assert wm._key("Ancient unreferenced fact") not in wm._facts
 
@@ -97,7 +97,7 @@ def test_touching_a_fact_refreshes_last_hit_ts_not_just_last_hit_turn():
     fact.last_hit_ts = time.time() - 1000
     old_ts = fact.last_hit_ts
 
-    wm.pin("Reaffirmed fact", source="test")  # re-pin = touch()
+    wm.pin("Reaffirmed fact", source="test")
 
     assert fact.last_hit_ts > old_ts
 
@@ -108,8 +108,8 @@ def test_a_fact_reaffirmed_recently_survives_even_if_first_pinned_long_ago():
     wm = WorkingMemory()
     wm.pin("Long-standing but active fact", source="test", importance=0.3)
     fact = wm._facts[wm._key("Long-standing but active fact")]
-    fact.ts = time.time() - (MAX_AGE_SECONDS * 5)  # ancient original pin
-    fact.last_hit_ts = time.time()                  # but touched just now
+    fact.ts = time.time() - (MAX_AGE_SECONDS * 5)
+    fact.last_hit_ts = time.time()
 
     wm.advance_turn()
 

@@ -11,7 +11,6 @@ def test_a_reply_cut_at_its_limit_ends_at_its_last_finished_line():
     assert fa.finished("### Methods\n1. **Action:** variational.\n4.  **") == "### Methods\n1. **Action:** variational."
     assert fa.finished("All done.") == "All done."
     assert fa.finished("The documents outline an attempt to") == "The documents outline an attempt to…"
-    # cut right after a heading's closing ** it looked finished, and the PDF showed the heading alone
     cut = "Intro.\n\n6. **Roadmaps**:\n   - Numerical methods.\n\n7.  **Theoretical Challenges**"
     assert fa.finished(cut) == "Intro.\n\n6. **Roadmaps**:\n   - Numerical methods."
     assert fa.finished("Intro.\n\nKey themes include:\n1.  **") == "Intro."
@@ -20,7 +19,7 @@ def test_a_reply_cut_at_its_limit_ends_at_its_last_finished_line():
 def test_the_model_is_told_how_many_words_its_reply_holds(monkeypatch):
     monkeypatch.setattr("eli.cognition.context_budget.chars_per_token", lambda: 4.0)
     assert fa._words(700, "aaaa bbbb") == int(700 * 4.0 * 2 / 9)
-    assert fa._words(700, "a b c d") > fa._words(700, "abcdefghij klmnopqrst")     # longer words, fewer
+    assert fa._words(700, "a b c d") > fa._words(700, "abcdefghij klmnopqrst")
     assert all("{words}" in ask for ask in (fa._PART_ASK, fa._JOIN_ASK, fa._FILE_ASK))
 
 
@@ -66,11 +65,10 @@ def test_a_folder_goes_to_the_document_index_and_a_saved_document(tmp_path, inde
     folder.mkdir()
     for i in range(3):
         (folder / f"chapter{i}.pdf").write_text(f"Chapter {i} the scalar field and its potential")
-    for sub in ("a", "b"):          # the same name in two subfolders is shown by where it is
+    for sub in ("a", "b"):
         (folder / sub).mkdir()
         (folder / sub / "notes.pdf").write_text(f"Notes on {sub}")
     (folder / "broken.pdf").write_bytes(b"")
-    # the reader stands in for pypdf, which the test setup's mocked Pillow keeps from importing
     monkeypatch.setattr("eli.plugins.document_reader.plugin.document_sections",
                         lambda p: [("p. 1", p.read_text())] if p.stat().st_size else [])
     calls, seen = [], []
@@ -152,10 +150,9 @@ def test_asked_to_analyse_the_whole_text_is_read(tmp_path, monkeypatch):
     fa, made, seen = _two_folders(tmp_path, monkeypatch, "Claim and method.")
     out = fa.analyse(made, whole=True)
     assert out["ok"] and "read in full" in out["content"] and "## Analysis" in out["content"]
-    assert sum(t.count("w ") for t in seen) >= 2 * 1400     # all of both, not their openings
+    assert sum(t.count("w ") for t in seen) >= 2 * 1400
 
 
-# ── a folder with no PDFs is read from its own files ──────────────────────────────────────────────
 def _project(tmp_path):
     folder = tmp_path / "garden_tool"
     (folder / "garden").mkdir(parents=True)
@@ -184,7 +181,7 @@ def test_the_files_that_define_a_folder_come_first(tmp_path):
     folder = _project(tmp_path)
     order = [f.relative_to(folder).as_posix() for f in fa.folder_files(folder)]
     assert order[0] == "README.md"
-    assert order.index("garden/soil.py") < order.index("garden/water.py")   # named by water.py
+    assert order.index("garden/soil.py") < order.index("garden/water.py")
     assert "logo.png" not in order and ".secret" not in order
 
 
