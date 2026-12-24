@@ -62,9 +62,6 @@ from eli.execution.routing.memory_runtime import (
     _eli_memory_runtime_route_lock_should_trigger,
     _not_asking_about_the_memory_machinery,
 )
-from eli.execution.routing._helpers import (
-    _mk,
-)
 
 
 def route_self_report(text: str, raw: str, low: str, text_l: str):

@@ -433,7 +433,7 @@ class OllamaModelSelector(_PullsModels, QWidget):
 
     def _open_setup(self):
         try:
-            from eli.integrations.ollama.client import get_active_host, set_active_host, set_active_model
+            from eli.integrations.ollama.client import get_active_host
             host = get_active_host()
             _start_ollama_for_choice()
         except Exception:

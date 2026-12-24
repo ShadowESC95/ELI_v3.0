@@ -358,7 +358,6 @@ def detect_system_capabilities() -> Dict[str, Any]:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     try:
-        import shutil
         info['ollama_cli'] = shutil.which('ollama') is not None
         from eli.core.hardware_profile import detect_hardware
         hw = detect_hardware()
