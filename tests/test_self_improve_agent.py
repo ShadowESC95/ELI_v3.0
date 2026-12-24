@@ -51,46 +51,98 @@ def _tb(rel, line=3, exc="KeyError: 'k'"):
             f"    x = d['k']\n{exc}")
 
 
-def test_propose_via_agent_orchestrates_failures(contained, fresh_engine):
-    eng = fresh_engine
-    fails = [{"error": _tb("eli/core/dag.py"), "user_input": "do x",
-              "context": '{"action": "SOME_ACTION", "args": {"n": 1}}'},
-             {"error": _tb("eli/coding/budget.py", exc="TypeError: bad"), "user_input": "do y"}]
-    with patch.object(eng, "analyze_failures", return_value=fails):
-        with patch("eli.coding.agent.CodeAgent.solve", return_value=_fake_cr()):
-            r = eng.propose_via_agent(max_items=2)
-    assert r["ok"] and r["count"] == 2
-    assert all(p["verified"] for p in r["proposals"])
-    # ran as a DAG layer (orchestrated, not a sequential loop)
-    assert r["orchestration"]["layers"] == [["fix_0", "fix_1"]]
-    assert {p["file"] for p in r["proposals"]} == {"eli/core/dag.py", "eli/coding/budget.py"}
-
-
-def test_complaints_and_sentences_never_become_coding_tasks(contained, fresh_engine):
-    """The proactive loop ran the coding agent on the person's own complaints: note_turn_anomalies
-    logs each one with the sentence as user_input, and the agent was told to 'fix the bug' in it.
-    Only a failure with a traceback into ELI's source is a coding task, and the task is built from
-    the action, its arguments and the error — never the person's words."""
+def test_only_failures_with_a_traceback_into_eli_become_repair_steps_and_never_the_persons_words(fresh_engine):
+    """The proactive loop ran the coding agent on the person's own complaints: note_turn_anomalies logs each one with
+    the sentence as user_input, and the agent was told to 'fix the bug' in it. Only a failure with a traceback into
+    ELI's source is a step, and its task is built from the action, its arguments and the error, never the person's
+    words. Real failures, in the engine's own store."""
     eng = fresh_engine
     said = "you useless thing, that search was rubbish"
-    fails = [{"error": "anomaly (rejected): the person rejected the reply", "user_input": said,
-              "source": "anomaly", "context": '{"action": "WEB_SEARCH"}'},
-             {"error": "Low confidence", "user_input": said, "context": '{"intent": {"action": "CHAT"}}'},
-             {"error": "background job failed: boom", "user_input": said, "source": "anomaly"},
-             {"error": _tb("eli/core/dag.py"), "user_input": said, "command": said,
-              "context": '{"action": "SOME_ACTION", "args": {"n": 1}}'}]
-    tasks = []
+    eng.log_failure(said, error="anomaly (rejected): the person rejected the reply", context={"action": "WEB_SEARCH"})
+    eng.log_failure(said, error="Low confidence", context={"intent": {"action": "CHAT"}})
+    eng.log_failure(said, error="background job failed: boom")
+    eng.log_failure(said, error=_tb("eli/core/dag.py"), context={"action": "SOME_ACTION", "args": {"n": 1}})
+    eng.log_failure("do y", error=_tb("eli/coding/budget.py", exc="TypeError: bad"))
+    picked = eng._repairable_failures(3)
+    assert sorted(ev["file"] for _f, ev in picked) == ["eli/coding/budget.py", "eli/core/dag.py"]
+    failure, ev = next(p for p in picked if p[1]["file"] == "eli/core/dag.py")
+    task = eng._build_fix_task(failure, ev)
+    assert said not in task and "rubbish" not in task
+    assert "SOME_ACTION" in task and "KeyError" in task
 
-    def _solve(self, task, **kw):
-        tasks.append(task)
-        return _fake_cr()
-    with patch.object(eng, "analyze_failures", return_value=fails):
-        with patch("eli.coding.agent.CodeAgent.solve", _solve):
-            r = eng.propose_via_agent(max_items=3)
-    assert r["count"] == 1 and len(tasks) == 1
-    assert said not in tasks[0] and "rubbish" not in tasks[0]
-    assert "SOME_ACTION" in tasks[0] and "KeyError" in tasks[0]
-    assert all(said not in str(p) for p in r["proposals"])
+
+def test_with_no_model_loaded_self_repair_proposes_nothing_and_keeps_no_step_finished(fresh_engine):
+    """Every step ran with nothing behind it and was kept as finished, so a later run with a model skipped it."""
+    eng = fresh_engine
+    eng.log_failure("do x", error=_tb("eli/core/dag.py"))
+    (failure, ev), = eng._repairable_failures(1)
+    r = eng.propose_via_agent(max_items=1)
+    assert r["ok"] and r["proposals"] == [] and r["reason"]
+    assert eng._finished_step(eng._step_key(failure, ev)) is None
+
+
+def test_a_finished_repair_step_is_kept_and_a_recurring_failure_is_a_new_step(fresh_engine):
+    """Each failure is one step; a finished step is checkpointed, so a job a restart cut off redoes only what had not
+    finished, and the same failure recurring is a new step. The engine's own checkpoints."""
+    eng = fresh_engine
+    eng.log_failure("do x", error=_tb("eli/core/dag.py"))
+    eng.log_failure("do y", error=_tb("eli/coding/budget.py", exc="TypeError: bad"))
+    steps = {ev["file"]: (f, ev) for f, ev in eng._repairable_failures(2)}
+    done, waiting = steps["eli/core/dag.py"], steps["eli/coding/budget.py"]
+    eng._finish_step(eng._step_key(*done), {"file": "eli/core/dag.py", "verified": True})
+    assert eng._finished_step(eng._step_key(*done)) == {"file": "eli/core/dag.py", "verified": True}
+    assert eng._finished_step(eng._step_key(*waiting)) is None
+    eng.log_failure("do x", error=_tb("eli/core/dag.py"))
+    again = next(f for f, ev in eng._repairable_failures(2) if ev["file"] == "eli/core/dag.py")
+    assert again["occurrence_count"] > done[0]["occurrence_count"]
+    assert eng._finished_step(eng._step_key(again, done[1])) is None
+
+
+def test_background_work_marks_its_calls_and_gives_the_thread_its_mark_back():
+    """A self-repair step run on its caller's thread left it marked background, and the same turn's later calls were
+    capped, deferred or preempted; the broker's idle work run inside other background work cleared the mark."""
+    from eli.cognition.gguf_inference import as_background, is_background_inference, set_background_inference
+    from eli.cognition.inference_broker import _run_in_background
+    set_background_inference(False)
+    seen = []
+    _run_in_background(lambda: seen.append(is_background_inference()))
+    with as_background():
+        seen.append(is_background_inference())
+    assert seen == [True, True] and is_background_inference() is False
+    set_background_inference(True)
+    try:
+        _run_in_background(lambda: None)
+        assert is_background_inference() is True
+    finally:
+        set_background_inference(False)
+
+
+def test_a_whole_file_fix_is_kept_for_approval_with_its_failure_and_the_file_is_untouched(fresh_engine, workspace):
+    """The 'propose-only' loop wrote the agent's code into the failing file. A failure in a file small enough is
+    asked for whole, and the fix is recorded, unchecked, with the failure it was made for; the file stays as it
+    was until a yes."""
+    from pathlib import Path
+    from eli.coding.patches import propose_file_patch
+    from eli.core.paths import source_root
+    target = workspace / "calc.py"
+    target.write_text("def add(a, b):\n    d = {}\n    return d['k']\n", encoding="utf-8")
+    rel = target.relative_to(Path(source_root())).as_posix()
+    before = target.read_text()
+    eng = fresh_engine
+    eng.log_failure("add two numbers", error=_tb(rel))
+    (failure, ev), = eng._repairable_failures(1)
+    assert ev["file"] == rel and ev.get("whole_file"), "the agent is asked for the whole file back"
+    patch = propose_file_patch(SI._patch_root() / ev["file"], "def add(a, b):\n    return a + b\n")
+    cid = eng.record_candidate({"file": patch["file"], "old": patch["old"], "new": patch["new"],
+                                "description": "fix add", "failure_id": failure["id"]})
+    assert target.read_text() == before and not list(workspace.glob("*.eli_bak*"))
+    conn = eng.memory._get_connection()
+    try:
+        kept = conn.execute("SELECT failure_id FROM code_patches WHERE id = ?", (cid,)).fetchone()[0]
+    finally:
+        conn.close()
+    assert kept == failure["id"], "the candidate names the failure it was made for"
+    assert {c["id"]: c for c in eng.candidate_archive(limit=200)}.get(cid) is None, "no verdict until checked"
 
 
 def test_nothing_runs_where_model_written_code_cannot_be_contained(monkeypatch):
@@ -102,72 +154,6 @@ def test_nothing_runs_where_model_written_code_cannot_be_contained(monkeypatch):
         with patch("eli.coding.agent.CodeAgent.solve", side_effect=AssertionError("must not run")):
             r = eng.propose_via_agent()
     assert r["ok"] and r["proposals"] == [] and "contained" in r["reason"]
-
-
-def test_the_callers_thread_is_not_left_marked_background(contained, fresh_engine):
-    """run_graph with one worker runs the task on the caller's thread, and the marker it set was
-    never restored: the same turn's later model calls were capped, deferred or preempted."""
-    from eli.cognition.gguf_inference import is_background_inference, set_background_inference
-    eng = fresh_engine
-    seen = []
-
-    def _solve(self, task, **kw):
-        seen.append(is_background_inference())
-        return _fake_cr()
-    set_background_inference(False)
-    with patch.object(eng, "analyze_failures", return_value=[{"error": _tb("eli/core/dag.py")}]):
-        with patch("eli.coding.agent.CodeAgent.solve", _solve):
-            eng.propose_via_agent(max_items=1)
-    assert seen == [True], "the agent's calls are background work"
-    assert is_background_inference() is False
-
-
-def test_a_whole_file_candidate_is_kept_for_approval_not_applied(contained, tmp_path, workspace):
-    """The 'propose-only' loop wrote the agent's code into the failing file. Now the candidate is
-    recorded, unchecked, for the owner; approving it checks it on a copy and applies it only if
-    it fixes the failure."""
-    from pathlib import Path
-    from eli.core.paths import source_root
-    d = workspace
-    target = d / "calc.py"
-    target.write_text("def add(a, b):\n    d = {}\n    return d['k']\n", encoding="utf-8")
-    rel = target.relative_to(Path(source_root())).as_posix()
-    before = target.read_text()
-    fixed = "def add(a, b):\n    return a + b\n"
-    from eli.coding.patches import propose_file_patch
-    cr = _fake_cr()
-    tasks = {}
-
-    def _solve(self, task, **kw):
-        tasks["target_file"] = kw.get("target_file")
-        cr.patch = propose_file_patch(kw["target_file"], fixed)
-        return cr
-    eng = SI.get_self_improvement()
-    with patch.object(eng, "analyze_failures", return_value=[{"id": 41, "error": _tb(rel)}]):
-        with patch("eli.coding.agent.CodeAgent.solve", _solve):
-            r = eng.propose_via_agent(max_items=1)
-    assert Path(tasks["target_file"]) == target
-    cid = r["proposals"][0]["candidate_id"]
-    assert target.read_text() == before and not list(d.glob("*.eli_bak*"))
-    conn = eng.memory._get_connection()
-    try:
-        kept = conn.execute("SELECT failure_id FROM code_patches WHERE id = ?", (cid,)).fetchone()[0]
-    finally:
-        conn.close()
-    assert kept == 41, "the candidate names the failure it was made for"
-    assert {c["id"]: c for c in eng.candidate_archive(limit=200)}.get(cid) is None, "no verdict until checked"
-
-    # approval: the copy-of-the-tree check decides
-    with patch.object(eng, "verify_in_workspace", return_value={"verdict": "unchanged", "cost_s": 0.0}):
-        res = eng.approve_candidate(cid)
-    assert res["applied"] is False and target.read_text() == before
-
-    cid2 = eng.record_candidate({"file": rel, "old": before, "new": fixed, "description": "fix add"})
-    with patch.object(eng, "verify_in_workspace", return_value={"verdict": "fixed", "cost_s": 0.0}), \
-            patch.object(SI, "_run_targeted_tests", return_value=(True, True, "targeted tests passed")):
-        res = eng.approve_candidate(cid2)
-    assert res["applied"] is True and target.read_text() == fixed
-    assert {c["id"]: c for c in eng.candidate_archive(limit=200)}[cid2]["status"] == "adopted"
 
 
 def test_propose_via_agent_no_failures():
@@ -313,43 +299,6 @@ def test_a_database_made_before_loses_the_second_failure_store_and_no_prompt_cou
     tables = {r[0] for r in sqlite3.connect(db).execute("select name from sqlite_master where type='table'")}
     assert "error_tracking" not in tables and "failures" in tables
     assert "error_tracking" not in inspect.getsource(prompt_assembly)
-
-
-def test_an_interrupted_self_repair_job_resumes_after_its_finished_steps(contained, tmp_path):
-    """Each failure is one step; a finished step is checkpointed, so running the job again (after a
-    restart cut it off) redoes only what had not finished."""
-    from eli.memory import Memory
-    eng = SI.SelfImprovementEngine(memory=Memory(db_path=str(tmp_path / "agent.sqlite3"), db_type="agent"))
-    fails = [{"id": 1, "occurrence_count": 2, "error": _tb("eli/core/dag.py")},
-             {"id": 2, "occurrence_count": 1, "error": _tb("eli/coding/budget.py", exc="TypeError: bad")}]
-    solved = []
-
-    def _solve_then_die(self, task, **kw):
-        if "budget.py" in task:
-            raise RuntimeError("the job was cut off here")
-        solved.append("dag")
-        return _fake_cr()
-    with patch.object(eng, "analyze_failures", return_value=fails):
-        with patch("eli.coding.agent.CodeAgent.solve", _solve_then_die):
-            first = eng.propose_via_agent(max_items=2)
-    assert [p["file"] for p in first["proposals"]] == ["eli/core/dag.py"]
-
-    def _solve(self, task, **kw):
-        solved.append("budget" if "budget.py" in task else "dag")
-        return _fake_cr()
-    with patch.object(eng, "analyze_failures", return_value=fails):
-        with patch("eli.coding.agent.CodeAgent.solve", _solve):
-            second = eng.propose_via_agent(max_items=2)
-    assert solved == ["dag", "budget"], "the finished step must not run again"
-    assert {p["file"] for p in second["proposals"]} == {"eli/core/dag.py", "eli/coding/budget.py"}
-    assert any(p.get("resumed") for p in second["proposals"])
-
-    # the same failure recurring is a new step
-    fails[0]["occurrence_count"] = 3
-    with patch.object(eng, "analyze_failures", return_value=fails):
-        with patch("eli.coding.agent.CodeAgent.solve", _solve):
-            eng.propose_via_agent(max_items=2)
-    assert solved[2:] == ["dag"]
 
 
 def test_a_closed_self_repair_goal_is_not_reopened(contained):

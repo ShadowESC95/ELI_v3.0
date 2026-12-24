@@ -150,23 +150,9 @@ def _worker_research(request: str):
         eng = get_engine()
         if eng is None:
             return {"ok": False, "error": "engine unavailable"}
-        _armed = False
-        try:
-            from eli.cognition import gguf_inference as _gi
-            if not _gi.is_background_inference():
-                _gi.set_background_inference(True)
-                _armed = True
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-        try:
+        from eli.cognition.gguf_inference import as_background
+        with as_background():
             res = eng.process(request, source="scheduled_task", reasoning_mode="research")
-        finally:
-            if _armed:
-                try:
-                    from eli.cognition import gguf_inference as _gi
-                    _gi.set_background_inference(False)
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
         text = res.get("response") or res.get("content") if isinstance(res, dict) else str(res)
         return {"ok": True, "answer": str(text or "")}
     except Exception as e:

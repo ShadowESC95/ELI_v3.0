@@ -765,6 +765,19 @@ def is_background_inference() -> bool:
     return bool(getattr(_bg_tls, "background", False))
 
 
+@contextmanager
+def as_background():
+    """The calls made inside are background work a turn can take over, and the thread's mark is put back as it was:
+    a job run on its caller's thread left the mark set, and the caller's later calls were capped, deferred or
+    preempted; one run inside other background work cleared it."""
+    was = is_background_inference()
+    set_background_inference(True)
+    try:
+        yield
+    finally:
+        set_background_inference(was)
+
+
 def set_job_inference(flag: bool) -> None:
     """Mark the CURRENT thread as running a job someone asked for. Daemons skip a round when a
     conversation is live; a job waits for its turn and runs a call again if a turn cut it short."""

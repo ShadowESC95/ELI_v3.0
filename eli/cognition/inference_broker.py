@@ -419,16 +419,9 @@ def discard_idle_work() -> int:
 
 
 def _run_in_background(fn) -> None:
-    try:
-        from eli.cognition import gguf_inference as gi
-        gi.set_background_inference(True)
-    except ImportError:
-        gi = None
-    try:
+    from eli.cognition.gguf_inference import as_background
+    with as_background():
         fn()
-    finally:
-        if gi is not None:
-            gi.set_background_inference(False)
 
 
 def _say_held_back(gi, why: str) -> None:
@@ -543,31 +536,16 @@ class InferenceBroker:
             _last_foreground_ts = _time.monotonic()
             _fg_start = _last_foreground_ts
         # The thread's background flag, so gguf_inference sets the stop hook on any thread.
-        _armed = False
+        from contextlib import nullcontext
         try:
-            if background and not gi.is_background_inference():
-                gi.set_background_inference(True)
-                _armed = True
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-        try:
-            with self._lock:
-                response = self._call(prompt, system, max_tokens, temperature, top_p)
-            if (not response or _is_think_only(response)) and retry and not _held_back(gi):
-                # A reasoning model can spend its budget inside <think>, so the retry has thinking off.
-                try:
-                    _nt_ctx = gi.force_no_think()
-                except Exception:
-                    from contextlib import nullcontext as _nullctx
-                    _nt_ctx = _nullctx()
-                with _nt_ctx, self._lock:
+            with gi.as_background() if background else nullcontext():
+                with self._lock:
                     response = self._call(prompt, system, max_tokens, temperature, top_p)
+                if (not response or _is_think_only(response)) and retry and not _held_back(gi):
+                    # A reasoning model can spend its budget inside <think>, so the retry has thinking off.
+                    with gi.force_no_think(), self._lock:
+                        response = self._call(prompt, system, max_tokens, temperature, top_p)
         finally:
-            if _armed:
-                try:
-                    gi.set_background_inference(False)
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
             if not background:
                 _now = _time.monotonic()
                 if _fg_start:

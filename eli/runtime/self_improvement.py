@@ -951,20 +951,11 @@ class SelfImprovementEngine:
                     finished = self._finished_step(key)
                     if finished is not None:
                         return {**finished, "resumed": True}
-                    # Background calls, which a turn can take over; the mark is put back, as run_graph may use the caller's thread.
-                    try:
-                        from eli.cognition.gguf_inference import is_background_inference, set_background_inference
-                    except Exception:
-                        is_background_inference = set_background_inference = None
-                    was_bg = bool(is_background_inference()) if is_background_inference else False
-                    if set_background_inference:
-                        set_background_inference(True)
-                    try:
+                    # background calls, which a turn can take over (run_graph may run this on the caller's thread)
+                    from eli.cognition.gguf_inference import as_background
+                    with as_background():
                         cr = agent.solve(self._build_fix_task(failure, ev), run_timeout=run_timeout, deadline=deadline,
                                          target_file=(_patch_root() / ev["file"]) if ev.get("whole_file") else None)
-                    finally:
-                        if set_background_inference:
-                            set_background_inference(was_bg)
                     label = f"{ev.get('action') or ev['file']}: {_error_summary(ev['error'])}"[:140]
                     proposal = {
                         "failure": label,
