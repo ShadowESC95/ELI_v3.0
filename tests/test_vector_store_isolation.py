@@ -11,8 +11,7 @@
   (292 -> 297). The suite only escaped the same fate because faiss is absent here,
   which is luck, not isolation.
 
-Dev-tree behaviour must stay byte-identical: artifacts_dir() IS
-<project_root>/artifacts in dev mode.
+Dev-tree behaviour must stay byte-identical: data_dir() is <project_root>/artifacts in dev mode.
 """
 import importlib
 import os
@@ -32,7 +31,6 @@ def _paths(monkeypatch, create=True, **env):
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     from eli.core import paths
-    paths.data_dir.cache_clear()
     import eli.memory.vector_store as vs
     importlib.reload(vs)
     return Path(vs._get_index_paths(create=create)[0])
@@ -48,14 +46,14 @@ def test_data_dir_override_is_honoured(tmp_path, monkeypatch):
     assert tmp_path in p.parents
 
 
-def test_artifacts_dir_wins_over_data_dir(tmp_path, monkeypatch):
+def test_the_data_folder_wins_over_its_older_name(tmp_path, monkeypatch):
     a = tmp_path / "a"; d = tmp_path / "d"
     p = _paths(monkeypatch, ELI_ARTIFACTS_DIR=str(a), ELI_DATA_DIR=str(d))
-    assert a in p.parents and d not in p.parents
+    assert d in p.parents and a not in p.parents
 
 
 def test_dev_tree_default_is_unchanged(monkeypatch):
-    """The whole point of using artifacts_dir(): a source checkout must land in
+    """The whole point of using data_dir(): a source checkout must land in
     exactly the directory it always did, so nobody's index moves. (Alone, this read the run's
     cached data folder and failed; in the file's order it made the checkout's folder.)"""
     p = _paths(monkeypatch, create=False)
@@ -67,7 +65,7 @@ def test_the_hardcoded_project_path_is_gone():
     import eli.memory.vector_store as vs
     src = inspect.getsource(vs._get_index_paths)
     body = "\n".join(l for l in src.splitlines() if not l.strip().startswith(("*", "#")))
-    assert "ELI_ARTIFACTS_DIR" in body and "artifacts_dir" in body
+    assert "data_dir()" in body and "_project_root" not in body and "environ" not in body
 
 
 def test_migration_does_not_clobber_an_existing_index(tmp_path, monkeypatch):

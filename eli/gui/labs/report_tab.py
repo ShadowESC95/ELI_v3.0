@@ -713,12 +713,8 @@ class _ReportTab(QWidget):
             self._source_preview.setPlainText(self._sources[idx].get("preview", ""))
 
     def _reports_output_dir(self) -> Path:
-        artifacts = os.environ.get("ELI_ARTIFACTS_DIR")
-        if artifacts:
-            base = Path(artifacts)
-        else:
-            base = Path(__file__).resolve().parents[2] / "artifacts"
-        return base / "documents"
+        from eli.core.paths import documents_dir
+        return documents_dir()
 
     @staticmethod
     def _slugify_filename(text: str, default: str = "eli_report") -> str:

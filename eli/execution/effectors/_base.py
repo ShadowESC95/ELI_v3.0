@@ -120,18 +120,6 @@ def _run_ok(argv, timeout: int = 5) -> bool:
         return False
 
 
-def _artifacts_dir() -> Path:
-    env = os.environ.get("ELI_ARTIFACTS_DIR")
-    if env:
-        p = Path(env).expanduser()
-        if p.is_absolute():
-            return p
-        from eli.core.paths import project_root
-        return Path(project_root()) / p
-    from eli.core.paths import project_root
-    return Path(project_root()) / "artifacts"
-
-
 def _save_artifact(content: str, subdir: str, filename: str, fmt: str = "md") -> str:
     """
     Save content to artifacts/{subdir}/{filename}.{fmt}.
@@ -140,7 +128,8 @@ def _save_artifact(content: str, subdir: str, filename: str, fmt: str = "md") ->
     """
     import re as _re
 
-    root = _artifacts_dir() / subdir
+    from eli.core.paths import data_dir
+    root = data_dir() / subdir
     root.mkdir(parents=True, exist_ok=True)
 
     safe = _re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", filename).strip(". ")[:80] or "output"
@@ -173,4 +162,4 @@ def _read_document_text(path):
     return DocumentReaderPlugin().read({"path": str(path)})
 
 
-__all__ = ['_full_control', '_open_in_browser', '_get_security_manager', '_shell_command_allowed_fallback', '_run', '_run_ok', '_artifacts_dir', '_save_artifact', '_DOC_READER_SUFFIXES', '_read_document_text']
+__all__ = ['_full_control', '_open_in_browser', '_get_security_manager', '_shell_command_allowed_fallback', '_run', '_run_ok', '_save_artifact', '_DOC_READER_SUFFIXES', '_read_document_text']

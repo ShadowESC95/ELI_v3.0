@@ -20,7 +20,6 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
-import os
 import sys
 import threading
 from pathlib import Path
@@ -64,13 +63,10 @@ def _plugin_search_dirs() -> List[Path]:
 
 def _state_file() -> Path:
     """JSON file tracking enabled/disabled state and metadata per plugin."""
-    state_dir = Path(os.environ.get("ELI_ARTIFACTS_DIR", "")).expanduser()
-    if not state_dir or not state_dir.is_absolute():
-        state_dir = Path(get_paths().config_dir)
-    state_file = state_dir / "plugins_state.json"
+    state_file = Path(get_paths().config_dir) / "plugins_state.json"
     migrate_text_file(
         state_file,
-        [],
+        [Path(get_paths().data_dir) / "plugins_state.json"],
         default_text=json.dumps({"enabled": [], "disabled": [], "installed": {}}, indent=2),
     )
     return state_file

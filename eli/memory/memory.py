@@ -29,44 +29,15 @@ class DBPaths:
     memory_db: Optional[Path] = None
 
 
-def _resolve_project_artifacts_dir() -> Path:
-    """The paths eli.core.paths gives."""
-    try:
-        return core_paths.get_paths().artifacts_dir.resolve()
-    except Exception:
-        log.debug("[MEMORY] core_paths artifact dir lookup failed", exc_info=True)
-    for env_name in ("ELI_DATA_DIR", "ELI_ARTIFACTS_DIR"):
-        raw = os.environ.get(env_name, "").strip()
-        if raw:
-            return Path(raw).expanduser().resolve()
-
-    here = Path(__file__).resolve()
-    eli_root = here.parents[1]
-    return (eli_root / "artifacts").resolve()
-
-
 def resolve_db_paths() -> DBPaths:
     """The three databases: memory_db (memories and conversations, in user.sqlite3), user_db (the user's profile and
     state) and agent_db (proactive, agent and self-improvement). eli.core.paths decides where they are; this is for
     callers of resolve_db_paths().
     """
-    paths = core_paths.get_paths()
-
-    def _pick(name: str, fallback: Path) -> Path:
-        fn = getattr(core_paths, name, None)
-        if callable(fn):
-            try:
-                return Path(fn()).expanduser().resolve()
-            except Exception:
-                log.debug("[MEMORY] path resolver %s failed", name, exc_info=True)
-        if fallback is not None:
-            return Path(fallback).expanduser().resolve()
-        return _resolve_project_artifacts_dir() / "db" / "user.sqlite3"
-
     return DBPaths(
-        user_db=_pick("get_user_db_path", _path_value(paths, 'user_db')),
-        agent_db=_pick("get_agent_db_path", _path_value(paths, 'agent_db')),
-        memory_db=Path(_path_value(paths, 'memory_db') or _pick("get_user_db_path", None)).expanduser().resolve(),
+        user_db=Path(core_paths.user_db_path()).expanduser().resolve(),
+        agent_db=Path(core_paths.agent_db_path()).expanduser().resolve(),
+        memory_db=Path(core_paths.memory_db_path()).expanduser().resolve(),
     )
 
 

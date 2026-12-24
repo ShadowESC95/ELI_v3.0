@@ -23,8 +23,6 @@ def test_frozen_data_and_config_dirs_use_eli_v3(tmp_path, monkeypatch):
 
     from eli.core import paths
 
-    paths.data_dir.cache_clear()
-    paths.config_dir.cache_clear()
 
     root = paths.project_root()
     assert root.name == "ELI_v3"
@@ -45,7 +43,6 @@ def test_frozen_project_root_rejects_read_only_explicit_env(tmp_path, monkeypatc
 
     from eli.core import paths
 
-    paths.data_dir.cache_clear()
 
     resolved = paths.project_root()
     assert resolved.name == "ELI_v3"
@@ -59,7 +56,6 @@ def test_capability_sync_state_dir_is_writable_when_frozen(tmp_path, monkeypatch
     from eli.core import paths
     from eli.runtime.capability_sync import CapabilitySync
 
-    paths.data_dir.cache_clear()
     sync = CapabilitySync(repo_root=tmp_path / "bundle")
     state = sync._state_dir()
     assert state == tmp_path / "artifacts" / "runtime"

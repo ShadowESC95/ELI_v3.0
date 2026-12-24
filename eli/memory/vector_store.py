@@ -800,34 +800,18 @@ class VectorStore:
 
 def _get_index_paths(create: bool = True) -> tuple:
     """
-    Resolve FAISS artifacts into the vector dir (artifacts_dir(), or ELI_ARTIFACTS_DIR /
-    ELI_DATA_DIR). With `create` False (a reader asking where the index is), nothing is made
+    The FAISS index in the data folder's vectors/. With `create` False (a reader asking where the index is), nothing is made
     and no legacy index is carried over.
 
     Expected files:
     - <artifacts>/vectors/index.faiss
     - <artifacts>/vectors/meta.json   (canonical; legacy meta.pkl is migrated)
     """
-    from pathlib import Path
-    env = os.environ.get("ELI_ARTIFACTS_DIR") or os.environ.get("ELI_DATA_DIR")
-    if env:
-        base = Path(env).expanduser()
-        if not base.is_absolute():
-            base = _project_root() / base
-    else:
-        from eli.core.paths import artifacts_dir
-        base = artifacts_dir()
-
-    vdir = base / "vectors"
+    from eli.core.paths import data_dir
+    vdir = data_dir() / "vectors"
     if not create:
         return str((vdir / "index.faiss").resolve()), str((vdir / "meta.json").resolve())
-    try:
-        vdir.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        from eli.core.paths import artifacts_dir
-        vdir = artifacts_dir() / "vectors"
-        vdir.mkdir(parents=True, exist_ok=True)
-        log.warning("[VECTOR_STORE] %s unwritable — using %s", base / "vectors", vdir)
+    vdir.mkdir(parents=True, exist_ok=True)
 
     index_path = (vdir / "index.faiss").resolve()
     _migrate_legacy_index_location(index_path, vdir)

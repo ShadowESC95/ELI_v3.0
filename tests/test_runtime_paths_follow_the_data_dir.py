@@ -22,15 +22,7 @@ from eli.core import paths
 @pytest.fixture()
 def data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
-    for fn in ("data_dir", "artifacts_dir"):
-        f = getattr(paths, fn, None)
-        if hasattr(f, "cache_clear"):
-            f.cache_clear()
     yield tmp_path
-    for fn in ("data_dir", "artifacts_dir"):
-        f = getattr(paths, fn, None)
-        if hasattr(f, "cache_clear"):
-            f.cache_clear()
 
 
 def _reload(name):

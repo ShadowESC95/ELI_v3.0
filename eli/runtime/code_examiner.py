@@ -32,7 +32,7 @@ from eli.runtime.self_improvement import (
     _dotted_module_for_path,
     _patch_root,
 )
-from eli.core.paths import artifacts_dir
+from eli.core.paths import data_dir
 
 log = get_logger(__name__)
 
@@ -688,7 +688,7 @@ _PENDING_TTL_SECONDS = 600
 
 
 def _pending_file() -> Path:
-    path = artifacts_dir() / "pending_code_fix.json"
+    path = data_dir() / "pending_code_fix.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -755,7 +755,7 @@ def clear_pending_fix(*, asked_at: Optional[float] = None) -> None:
 
 
 def _last_audit_file() -> Path:
-    path = artifacts_dir() / "code_exam_last.json"
+    path = data_dir() / "code_exam_last.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 

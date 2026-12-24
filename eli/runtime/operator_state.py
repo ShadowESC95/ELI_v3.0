@@ -80,10 +80,10 @@ def safe_active_goals(limit: int = 20) -> Dict[str, Any]:
 
 
 def safe_self_model_status() -> Dict[str, Any]:
-    from eli.core.paths import artifacts_dir, persona_auto_path
+    from eli.core.paths import data_dir, persona_auto_path
     from eli.planning.goal_store import goal_store_path
     persona_auto = persona_auto_path()
-    runtime_snapshot = artifacts_dir() / "runtime_snapshot.json"
+    runtime_snapshot = data_dir() / "runtime_snapshot.json"
     goals = goal_store_path()
     return {
         "ok": True,

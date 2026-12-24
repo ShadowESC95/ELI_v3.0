@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Tuple
 
-from eli.core.paths import artifacts_dir as _artifacts_dir, project_root as _project_root
+from eli.core.paths import data_dir as _artifacts_dir, project_root as _project_root
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)

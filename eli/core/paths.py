@@ -1,21 +1,7 @@
-"""
-ELI Path Resolution — Single Source of Truth
-==============================================
-All modules MUST use this module for path resolution.
-Never construct data/config/cache paths elsewhere.
+"""Where ELI keeps everything: this module decides each folder and database, and nothing else builds those paths.
 
-Supports three modes:
-  1. Development: ELI_DATA_DIR env var or running from source tree
-  2. Installed package: the same per-user ELI_v3 root as the frozen app
-  3. Frozen app: sys._MEIPASS for PyInstaller bundles
-
-Usage:
-    from eli.core.paths import (
-        data_dir, config_dir, cache_dir, logs_dir,
-        models_dir, plugins_dir, voices_dir, db_dir,
-        user_db_path, agent_db_path, memory_db_path,
-        artifacts_dir, project_root,
-    )
+A source checkout keeps them in the checkout (artifacts/, config/), an installed or packaged ELI in this user's ELI_v3
+folder; ELI_DATA_DIR, ELI_CONFIG_DIR and ELI_CACHE_DIR move them.
 """
 
 import os
@@ -260,29 +246,41 @@ def adopt_legacy_file(own: Path, legacy: str) -> Path:
     return own
 
 
-def _user_dir(env: str, name: str) -> Path:
-    """`env` when set, else <project_root>/<name> in dev mode, else <v3 root>/<name>."""
-    override = os.environ.get(env)
-    if override:
-        return Path(override).expanduser().resolve()
+_STATE_ENV = ("ELI_DATA_DIR", "ELI_ARTIFACTS_DIR", "ELI_CONFIG_DIR", "ELI_CACHE_DIR", "ELI_PROJECT_ROOT",
+              "ELI_DEV_MODE", "ELI_FORCE_DEV_MODE")
+
+
+def _user_dir(name: str, *envs: str) -> Path:
+    """The first of `envs` that is set (a relative one taken from the install root, never the cwd), else
+    <project_root>/<name> in dev mode, else <v3 root>/<name>. Worked out again whenever a variable it depends on
+    changes, so a launcher or a test that sets one later is followed."""
+    return _user_dir_for(name, envs, (is_frozen(), *(os.environ.get(k, "") for k in _STATE_ENV)))
+
+
+@lru_cache(maxsize=64)
+def _user_dir_for(name: str, envs: tuple, _environment: tuple) -> Path:
+    for env in envs:
+        override = os.environ.get(env, "").strip()
+        if override:
+            return resolve_runtime_path(override)
     if is_frozen():
         return _frozen_user_root() / name
     if _is_dev_mode():
         return project_root() / name
     return _frozen_user_root() / name
 
-@lru_cache(maxsize=1)
+
 def data_dir() -> Path:
     """
     Persistent user data: databases, conversations, persona, notes.
-    Override: ELI_DATA_DIR env var.
+    Override: ELI_DATA_DIR, or its older name ELI_ARTIFACTS_DIR.
     Dev mode: <project_root>/artifacts
     Packaged or installed: <v3 root>/artifacts — ~/.local/share/ELI_v3 (Linux), %LOCALAPPDATA%/ELI_v3 (Win),
     ~/Library/Application Support/ELI_v3 (Mac)
     """
-    return _user_dir("ELI_DATA_DIR", "artifacts")
+    return _user_dir("artifacts", "ELI_DATA_DIR", "ELI_ARTIFACTS_DIR")
 
-@lru_cache(maxsize=1)
+
 def config_dir() -> Path:
     """
     Configuration files: config.yaml, user_id, settings.json.
@@ -290,9 +288,9 @@ def config_dir() -> Path:
     Dev mode: <project_root>/config
     Packaged or installed: <v3 root>/config (see data_dir)
     """
-    return _user_dir("ELI_CONFIG_DIR", "config")
+    return _user_dir("config", "ELI_CONFIG_DIR")
 
-@lru_cache(maxsize=1)
+
 def cache_dir() -> Path:
     """
     Temporary/cache data: model caches, compiled assets.
@@ -300,7 +298,7 @@ def cache_dir() -> Path:
     Dev mode: <project_root>/cache
     Packaged or installed: <v3 root>/cache (see data_dir)
     """
-    return _user_dir("ELI_CACHE_DIR", "cache")
+    return _user_dir("cache", "ELI_CACHE_DIR")
 
 
 def db_dir() -> Path:
@@ -339,10 +337,6 @@ def plugins_dir() -> Path:
     if _is_dev_mode():
         return project_root() / "plugins"
     return data_dir() / "plugins"
-
-def artifacts_dir() -> Path:
-    """Alias for data_dir() — backward compat with existing code."""
-    return data_dir()
 
 def conversations_dir() -> Path:
     """Conversation log directory."""

@@ -143,8 +143,6 @@ def test_tampered_download_is_refused(tmp_path, monkeypatch):
 def test_unsigned_is_allowed_but_reported_unverified(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_CONFIG_DIR", str(tmp_path))
     from eli.core import paths
-    if hasattr(paths.config_dir, "cache_clear"):
-        paths.config_dir.cache_clear()
     src = b"print('ok')\n"
     v = integrity.assess(src, {"sha256": integrity.sha256_of(src)})
     assert v["ok"] is True
@@ -156,8 +154,6 @@ def test_forged_signature_is_refused(tmp_path, monkeypatch):
     pytest.importorskip("cryptography")
     monkeypatch.setenv("ELI_CONFIG_DIR", str(tmp_path))
     from eli.core import paths
-    if hasattr(paths.config_dir, "cache_clear"):
-        paths.config_dir.cache_clear()
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
     real, attacker = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
@@ -174,8 +170,6 @@ def test_forged_signature_is_refused(tmp_path, monkeypatch):
 def test_unknown_publisher_is_unverified_not_trusted(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_CONFIG_DIR", str(tmp_path))
     from eli.core import paths
-    if hasattr(paths.config_dir, "cache_clear"):
-        paths.config_dir.cache_clear()
     src = b"x = 1\n"
     v = integrity.verify_signature(src, base64.b64encode(b"z" * 64).decode(), "nobody")
     assert v["ok"] is False and v["status"] == integrity.UNVERIFIED

@@ -20,10 +20,6 @@ from eli.learning import target_registry as tr
 def learning_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_LEARNING_DIR", str(tmp_path))
     from eli.core import paths
-    for fn in ("data_dir", "artifacts_dir"):
-        f = getattr(paths, fn, None)
-        if hasattr(f, "cache_clear"):
-            f.cache_clear()
     return tmp_path
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from eli.utils.log import get_logger
-from eli.execution.effectors._base import _artifacts_dir
+from eli.core.paths import documents_dir
 
 log = get_logger(__name__)
 
@@ -43,7 +43,7 @@ def _h_generate_document(a, args):
         ext = ".md" if fmt == "md" else f".{fmt}"
         fname = f"{safe_name}{ext}" if safe_name else f"document{ext}"
 
-        doc_dir = _artifacts_dir() / "documents"
+        doc_dir = documents_dir()
         doc_dir.mkdir(parents=True, exist_ok=True)
         doc_path = doc_dir / fname
 
@@ -236,7 +236,7 @@ def _h_generate_document(a, args):
                     ext = ".md" if fmt == "md" else f".{fmt}"
                     fname = f"{safe_name}{ext}" if safe_name else f"document{ext}"
 
-                    doc_dir = _artifacts_dir() / "documents"
+                    doc_dir = documents_dir()
                     doc_dir.mkdir(parents=True, exist_ok=True)
                     doc_path = doc_dir / fname
                     doc_path.write_text(content, encoding="utf-8")
@@ -295,7 +295,7 @@ def save_written_document(a, args, *, open_it: bool = False):
     else:
         title = str(args.get("title") or args.get("name") or args.get("topic") or args.get("query") or "document")
         stem = re.sub(r"[^A-Za-z0-9._-]+", "_", title.strip()).strip("._-")[:60] or "document"
-        path = _artifacts_dir() / "documents" / f"{stem}.{fmt}"
+        path = documents_dir() / f"{stem}.{fmt}"
         if path.exists() and not args.get("overwrite"):
             path = next(path.with_name(f"{path.stem}_{n}{path.suffix}") for n in range(2, 10 ** 6)
                         if not path.with_name(f"{path.stem}_{n}{path.suffix}").exists())

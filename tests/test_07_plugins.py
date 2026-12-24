@@ -50,6 +50,6 @@ def test_a_new_users_plugin_state_is_not_another_programs(tmp_path, monkeypatch)
     (other / "plugins_state.json").write_text(json.dumps({"enabled": ["someone_elses"], "disabled": [],
                                                           "installed": {}}), encoding="utf-8")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path / "v3_state"))
+    monkeypatch.setenv("ELI_CONFIG_DIR", str(tmp_path / "v3_state"))
     state = json.loads(manager._state_file().read_text(encoding="utf-8"))
     assert state["enabled"] == [] and state["installed"] == {}

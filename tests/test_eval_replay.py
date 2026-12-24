@@ -309,7 +309,7 @@ def test_the_replay_holds_the_figures_of_the_last_recorded_run():
     assert not regs, R.table(result, base) + "\n" + json.dumps(regs, indent=1)
     assert set(R.D.sandbox_parent().glob("run-*")) == leftovers
     from eli.core import paths
-    assert R.D.sandbox_parent().parent == Path(paths.artifacts_dir()).resolve(), "made in the checkout, not this run's sandbox"
+    assert R.D.sandbox_parent().parent == Path(paths.data_dir()).resolve(), "made in the checkout, not this run's sandbox"
     db = Path(paths.user_db_path())
     if db.exists():
         with sqlite3.connect(str(db)) as conn:

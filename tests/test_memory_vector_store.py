@@ -74,7 +74,7 @@ def test_a_closed_store_never_touches_its_model_again():
 
 @pytest.mark.skipif(not os.path.isfile(resolve_embedder_path() or ""), reason="no embedding model in models/embeddings")
 def test_the_real_model_finds_by_meaning_and_survives_close(tmp_path, monkeypatch):
-    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path))
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
     vs = VectorStore()
     assert vs._embedder is not None, vs._embedder_error
     assert vs.add("The cat slept on the warm windowsill all afternoon", metadata={"memory_id": 1})

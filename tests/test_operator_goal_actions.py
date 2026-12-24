@@ -1,5 +1,5 @@
 """operator_goal_actions — create / enable / update goals (writes to the goal store).
-Isolated via ELI_ARTIFACTS_DIR. The validation path is pure; the lifecycle hits the store.
+Isolated via ELI_DATA_DIR. The validation path is pure; the lifecycle hits the store.
 """
 from __future__ import annotations
 

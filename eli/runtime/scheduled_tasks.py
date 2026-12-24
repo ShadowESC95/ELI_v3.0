@@ -41,13 +41,8 @@ _RESTORED = False
 
 
 def _store_path() -> Path:
-    import os as _o
-    _env = _o.environ.get("ELI_ARTIFACTS_DIR")
-    if _env:
-        base = Path(_env).expanduser() / "runtime"
-    else:
-        from eli.core.paths import get_paths
-        base = get_paths().artifacts_dir / "runtime"
+    from eli.core.paths import data_dir
+    base = data_dir() / "runtime"
     base.mkdir(parents=True, exist_ok=True)
     return base / "scheduled_tasks.json"
 

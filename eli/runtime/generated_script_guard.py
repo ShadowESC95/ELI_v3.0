@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import re
 import time
-import os
 import json
 from pathlib import Path
 from typing import Any
@@ -28,9 +27,8 @@ def _artifact_event(kind: str, path: Path, **extra: Any) -> str:
 
 
 def _document_dir() -> Path:
-    env_dir = os.environ.get("ELI_ARTIFACTS_DIR")
-    root = Path(env_dir).expanduser() if env_dir else PROJECT_ROOT / "artifacts"
-    d = (root if root.is_absolute() else PROJECT_ROOT / root) / "documents"
+    from eli.core.paths import documents_dir
+    d = documents_dir()
     d.mkdir(parents=True, exist_ok=True)
     return d
 

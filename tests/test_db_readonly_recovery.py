@@ -212,7 +212,6 @@ def test_unwritable_directory_reports_actionable_message(tmp_path):
 
     try:
         os.environ["ELI_DATA_DIR"] = str(tmp_path)
-        paths.data_dir.cache_clear()
         msg = store_blocker()
         assert msg and "chown" in msg and str(db_dir) in msg
     finally:
@@ -221,4 +220,3 @@ def test_unwritable_directory_reports_actionable_message(tmp_path):
             os.environ.pop("ELI_DATA_DIR", None)
         else:
             os.environ["ELI_DATA_DIR"] = previous
-        paths.data_dir.cache_clear()

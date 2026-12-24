@@ -110,16 +110,8 @@ def test_installer_like_tree_without_git_is_not_dev_mode(monkeypatch, tmp_path):
     monkeypatch.delenv("ELI_FORCE_DEV_MODE", raising=False)
     monkeypatch.setattr(paths, "_find_project_root", lambda: root)
 
-    paths.data_dir.cache_clear()
-    paths.config_dir.cache_clear()
-    paths.cache_dir.cache_clear()
-    try:
-        assert paths._is_dev_mode() is False
-        assert paths.data_dir() != root / "artifacts"
-    finally:
-        paths.data_dir.cache_clear()
-        paths.config_dir.cache_clear()
-        paths.cache_dir.cache_clear()
+    assert paths._is_dev_mode() is False
+    assert paths.data_dir() != root / "artifacts"
 
 def test_explicit_project_root_keeps_dev_mode(monkeypatch, tmp_path):
     import eli.core.paths as paths

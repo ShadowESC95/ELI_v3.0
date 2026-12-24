@@ -333,7 +333,7 @@ def _mounted_model_authority_line() -> str:
     if not _mounted:
         try:
             import json as _j_mm
-            from eli.core.paths import artifacts_dir as _art_mm
+            from eli.core.paths import data_dir as _art_mm
             _snap = _art_mm() / "runtime_snapshot.json"
             if _snap.exists():
                 _s = _j_mm.loads(_snap.read_text(encoding="utf-8"))

@@ -33,11 +33,9 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def _art() -> Path:
-    """Artifacts root, honouring ELI_ARTIFACTS_DIR (so tests/users can redirect)."""
-    import os
-    env = os.environ.get("ELI_ARTIFACTS_DIR")
-    base = Path(env).expanduser() if env else (REPO / "artifacts")
-    return base
+    """The data folder, where the test reports are written."""
+    from eli.core.paths import data_dir
+    return data_dir()
 
 
 def _parse_junit(path: Path) -> Tuple[Dict[str, int], List[Dict[str, str]]]:

@@ -24,13 +24,9 @@ from eli.core.paths import path_get as _eli_path_get
 
 
 def _eli_generated_scripts_dir() -> Path:
-    """Where generated scripts go: ELI_ARTIFACTS_DIR or ELI_DATA_DIR when set, else <project_root>/artifacts/scripts."""
-    root = Path(__file__).resolve().parents[2] / "artifacts"
-    env = os.environ.get("ELI_ARTIFACTS_DIR") or os.environ.get("ELI_DATA_DIR")
-    if env:
-        base = Path(env).expanduser()
-        root = base if base.is_absolute() else (Path(__file__).resolve().parents[2] / base)
-    d = root / "scripts"
+    """Where generated scripts go: the data folder's scripts/."""
+    from eli.core.paths import scripts_dir
+    d = scripts_dir()
     d.mkdir(parents=True, exist_ok=True)
     return d
 

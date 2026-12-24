@@ -18,9 +18,7 @@ from eli.execution import operator_policy as op
 def _own_data_folder(tmp_path, monkeypatch):
     from eli.core import paths
     monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "data"))
-    paths.data_dir.cache_clear()
     yield
-    paths.data_dir.cache_clear()
 
 
 def test_the_level_is_kept_in_elis_data_folder_never_the_installs_tree(tmp_path):

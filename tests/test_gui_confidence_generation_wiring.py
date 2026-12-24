@@ -98,7 +98,7 @@ def test_create_document_test_mode_uses_document_artifacts(monkeypatch, tmp_path
     from eli.execution import executor_enhanced as ex
 
     monkeypatch.setenv("ELI_TEST_MODE", "1")
-    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path / "artifacts"))
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
 
     result = ex.execute("CREATE_DOCUMENT", {"topic": "runtime audit report", "format": "txt"})
 
@@ -119,7 +119,7 @@ def generator_only(monkeypatch, tmp_path):
     """The one script generator (effectors/coding.py) with its model call faked: no evidence
     gathering, no coding agent, no background job, no sandbox run, no model."""
     from eli.cognition import gguf_inference
-    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path / "artifacts"))
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
     for name in ("ELI_EVIDENCE_PLANNER", "ELI_GENERATE_SCRIPT_AGENT", "ELI_CODEGEN_BACKGROUND", "ELI_GENSCRIPT_VERIFY_RUN"):
         monkeypatch.setenv(name, "0")
     monkeypatch.setattr(gguf_inference, "load_model", lambda: None)
@@ -247,7 +247,7 @@ def test_generation_complaints_are_not_routed_as_new_scripts():
 def test_generate_document_normalizes_to_documents_dir(monkeypatch, tmp_path):
     from eli.runtime.generated_script_guard import _normalise_document_result
 
-    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path / "artifacts"))
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
     scripts_dir = tmp_path / "artifacts" / "scripts"
     scripts_dir.mkdir(parents=True)
     script_doc = scripts_dir / "regression_document_path_probe.md"
@@ -300,7 +300,7 @@ def test_generate_script_writes_the_language_the_request_names(monkeypatch, tmp_
         seen["language"] = kw.get("language")
         return {"code": "print('done')\n", "solved": True, "score": 1.0}
 
-    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path / "artifacts"))
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
     monkeypatch.setattr(coding, "solve", fake_solve)
     result = _h_generate_script("GENERATE_SCRIPT", {"description": asked, "_no_background": True,
                                                     "_evidence": "notes gathered by ELI's agents and its tests"})
@@ -313,7 +313,7 @@ def test_generate_script_never_saves_a_model_failure_as_a_script(monkeypatch, tm
     from eli.cognition import gguf_inference
     from eli.execution.effectors import coding as fx
 
-    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path / "artifacts"))
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
     monkeypatch.setattr(coding, "solve", lambda task, **kw: {"code": ""})
     monkeypatch.setattr(gguf_inference, "load_model", lambda *a, **k: None)
     monkeypatch.setattr(fx, "chat", lambda *a, **k: {"ok": False, "error": "model_not_loaded",
@@ -349,7 +349,7 @@ def test_text_given_is_saved_as_written_and_a_topic_is_drafted(monkeypatch, tmp_
     placeholder and said the document was saved and opened: a topic is drafted now, and nothing at all is refused."""
     from eli.execution import executor_enhanced as ex
     from eli.execution.effectors import document_creation as dc
-    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path / "artifacts"))
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
     monkeypatch.setattr("eli.utils.platform_compat.open_file", lambda _p: None)
     first = ex.execute("CREATE_DOCUMENT", {"title": "Trip notes", "content": "Day one: the harbour."})
     second = ex.execute("WRITE_DOCUMENT", {"title": "Trip notes", "text": "Day two: the hills."})
@@ -365,7 +365,7 @@ def test_text_given_is_saved_as_written_and_a_topic_is_drafted(monkeypatch, tmp_
 
 def test_the_reply_pointed_at_is_what_is_saved_titled_by_its_first_line(monkeypatch, tmp_path):
     from eli.execution import executor_enhanced as ex
-    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(tmp_path / "artifacts"))
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
     monkeypatch.setattr("eli.utils.platform_compat.open_file", lambda _p: None)
     monkeypatch.setattr("eli.runtime.session_continuity.elis_last_reply",
                         lambda mem=None: "# Harbour walk\n\nStart at the pier and follow the coast path.")

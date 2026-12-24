@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict
 
-from eli.core.paths import artifacts_dir as _artifacts_dir
+from eli.core.paths import data_dir as _artifacts_dir
 from eli.execution.operator_policy import load_policy
 from eli.runtime.operator_state import safe_proposal_summary, safe_goal_summary
 from eli.planning.attention_queue import append_attention, no_longer, recent_attention, summarize_attention

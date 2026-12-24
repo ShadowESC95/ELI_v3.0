@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
-from eli.core.paths import artifacts_dir as _artifacts_dir
+from eli.core.paths import data_dir as _artifacts_dir
 
 _SEVERITY_SCORE = {
     "critical": 100,

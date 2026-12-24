@@ -19,8 +19,8 @@ def _log_path() -> Path:
     override = os.environ.get("ELI_COMMAND_SEQUENCE_LOG", "").strip()
     if override:
         return Path(override).expanduser()
-    from eli.core.paths import artifacts_dir
-    return artifacts_dir() / "runtime" / "command_sequences.json"
+    from eli.core.paths import data_dir
+    return data_dir() / "runtime" / "command_sequences.json"
 
 
 def _normalize(text: str) -> str:
