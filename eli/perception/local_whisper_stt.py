@@ -572,12 +572,11 @@ def speech_recognition_samples(audio):
     """A speech_recognition AudioData as 16 kHz mono float32 samples, straight from memory. The
     utterance was written to a temporary WAV that was then reopened by name while still open, which
     Windows does not allow: every utterance came back empty there, and each one went to disk."""
-    import numpy as np
-    from eli.perception.audio_samples import SPEECH_RATE
+    from eli.perception.audio_samples import SPEECH_RATE, int16_to_float
     raw = audio.get_raw_data(convert_rate=SPEECH_RATE, convert_width=2)
     if not raw:
         return None
-    return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    return int16_to_float(raw)
 
 
 def transcribe_speech_recognition_audio(audio):

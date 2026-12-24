@@ -87,11 +87,7 @@ def _save_registry(reg: Dict[str, Any]) -> None:
     _registry_path().write_text(json.dumps(reg, indent=2), encoding="utf-8")
 
 
-def _to_float(audio_int16: np.ndarray) -> np.ndarray:
-    return np.asarray(audio_int16).ravel().astype(np.float32) / 32768.0
-
-
-from eli.perception.audio_samples import resample as _resample  # noqa: E402  (one resampler for ELI)
+from eli.perception.audio_samples import int16_to_float, resample as _resample  # noqa: E402
 
 
 def _spectral_bands(x: np.ndarray, sr: int, n_bands: int = 16) -> np.ndarray:
@@ -113,7 +109,7 @@ def _prosody_vector(audio_int16: np.ndarray, sr: int) -> Optional[np.ndarray]:
     pr = analyze_prosody(audio_int16, sr)
     if not pr.get("ok"):
         return None
-    x = _to_float(audio_int16)
+    x = int16_to_float(audio_int16)
     if sr != SR:
         x = _resample(x, sr, SR)
     spec = _spectral_bands(x, SR)
@@ -124,7 +120,7 @@ def _oww_embedding(audio_int16: np.ndarray, sr: int) -> Optional[np.ndarray]:
     """Optional openWakeWord flat embedding when the stack is installed."""
     try:
         from eli.perception.wakeword import CLIP_N, _embed
-        x = _to_float(audio_int16)
+        x = int16_to_float(audio_int16)
         if sr != SR:
             x = _resample(x, sr, SR)
         if len(x) < SR // 5:
@@ -209,7 +205,7 @@ def enroll_speaker(
         import soundfile as sf
         d = _user_voice_dir(uid) / "enrollment"
         d.mkdir(parents=True, exist_ok=True)
-        x = _to_float(audio_int16)
+        x = int16_to_float(audio_int16)
         if sr != SR:
             x = _resample(x, sr, SR)
         idx = len(list(d.glob("*.wav")))

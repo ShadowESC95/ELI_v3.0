@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import io
 from pathlib import Path
 from typing import Optional
 
@@ -27,17 +28,24 @@ def resample(x: np.ndarray, sr_in: int, sr_out: int = SPEECH_RATE) -> np.ndarray
                      np.arange(x.size, dtype=np.float32), x).astype(np.float32)
 
 
-def _read_pcm_wav(path):
-    """(samples, rate, channels) of an integer PCM WAV, read with the standard library: what ELI
-    records and what the voice engines write. Raises for anything else."""
+def int16_to_float(samples) -> np.ndarray:
+    """16-bit PCM samples, an array or little-endian bytes, as float32 in [-1, 1)."""
+    if isinstance(samples, (bytes, bytearray, memoryview)):
+        samples = np.frombuffer(samples[: len(samples) // 2 * 2], dtype="<i2")
+    return np.asarray(samples).ravel().astype(np.float32) / 32768.0
+
+
+def _read_pcm_wav(source):
+    """(samples, rate, channels) of an integer PCM WAV, a path or the file's bytes, read with the
+    standard library: what ELI records and what the voice engines write. Raises for anything else."""
     import wave
-    with wave.open(str(path), "rb") as w:
+    with wave.open(io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else str(source), "rb") as w:
         width, rate, channels = w.getsampwidth(), w.getframerate(), w.getnchannels()
         raw = w.readframes(w.getnframes())
     if width == 1:
         x = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
     elif width == 2:
-        x = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+        x = int16_to_float(raw)
     elif width == 3:
         b = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
         v = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
@@ -47,6 +55,14 @@ def _read_pcm_wav(path):
     else:
         raise ValueError(f"unsupported sample width {width}")
     return x, int(rate), int(channels)
+
+
+def pcm_wav_mono(source):
+    """(float32 samples, rate) of an integer PCM WAV, a path or the file's bytes, its channels averaged."""
+    x, rate, channels = _read_pcm_wav(source)
+    if channels > 1:
+        x = x[: x.size - x.size % channels].reshape(-1, channels).mean(axis=1)
+    return x, rate
 
 
 _FFMPEG_RATE = 48000
@@ -73,9 +89,7 @@ def read_mono(path, sr_out: Optional[int] = None):
     Opus, MP3) with soundfile; anything else (WebM, MP4) with the system's ffmpeg program when it has
     one. Raises, saying so, when none of them reads it."""
     try:
-        data, sr, channels = _read_pcm_wav(path)
-        if channels > 1:
-            data = data[: data.size - data.size % channels].reshape(-1, channels).mean(axis=1)
+        data, sr = pcm_wav_mono(path)
     except Exception:
         try:
             import soundfile as sf
@@ -94,4 +108,4 @@ def read_mono(path, sr_out: Optional[int] = None):
     return data, int(sr)
 
 
-__all__ = ["SPEECH_RATE", "resample", "read_mono"]
+__all__ = ["SPEECH_RATE", "resample", "read_mono", "pcm_wav_mono", "int16_to_float"]

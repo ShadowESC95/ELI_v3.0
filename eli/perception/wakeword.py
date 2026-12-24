@@ -75,7 +75,7 @@ def save_enrollment_clip(audio_int16: np.ndarray, sr: int = SR) -> Optional[Path
     to 16k mono and length-fixed. Returns the path, or None on failure."""
     try:
         import soundfile as sf
-        x = np.asarray(audio_int16).ravel().astype(np.float32) / 32768.0
+        x = int16_to_float(audio_int16)
         if sr != SR:
             x = _resample(x, sr, SR)
         x = _fix_len(x)
@@ -127,7 +127,7 @@ def is_trained() -> bool:
     return _head_path().exists() and _meta_path().exists()
 
 
-from eli.perception.audio_samples import resample as _resample  # noqa: E402  (one resampler for ELI)
+from eli.perception.audio_samples import int16_to_float, resample as _resample  # noqa: E402
 
 
 def _fix_len(x: np.ndarray, n: int = CLIP_N) -> np.ndarray:
@@ -407,7 +407,7 @@ class WakeDetector:
         """Max wake score over 1.5s windows sliding across the given int16 clip."""
         x = np.asarray(audio_int16, dtype=np.int16).ravel()
         if len(x) < CLIP_N:
-            x = _to_int16(_fix_len(x.astype(np.float32) / 32768.0))
+            x = _to_int16(_fix_len(int16_to_float(x)))
         wins = []
         step = SR // 2
         for s in range(0, max(1, len(x) - CLIP_N + 1), step):
@@ -446,7 +446,7 @@ def wake_segment(audio_int16: np.ndarray, sr: int = SR) -> Optional[np.ndarray]:
     the trainer's clips. A pause is near_speech's own shortest run (NEED_FRAMES frames of HOP_S)
     below the middle of the capture's own level range (in log terms). None when there is no speech."""
     from eli.perception.near_speech import HOP, NEED_FRAMES
-    x = np.asarray(audio_int16).ravel().astype(np.float32) / 32768.0
+    x = int16_to_float(audio_int16)
     if sr != SR:
         x = _resample(x, sr, SR)
     n = len(x) // HOP

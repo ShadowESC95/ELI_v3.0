@@ -1120,30 +1120,13 @@ def _render_piece(piece: str, voice: str, prosody: Dict[str, float]) -> Optional
     return _apply_tone_pitch(_gain_wav(wav)) if wav else None
 
 
-def _wav_samples(wav: bytes):
-    """(float32 mono samples, rate) of WAV bytes."""
-    import numpy as _np
-    import wave
-    with wave.open(io.BytesIO(wav), "rb") as w:
-        rate, width, ch = w.getframerate(), w.getsampwidth(), w.getnchannels()
-        raw = w.readframes(w.getnframes())
-    if width == 2:
-        x = _np.frombuffer(raw, dtype="<i2").astype(_np.float32) / 32768.0
-    elif width == 4:
-        x = _np.frombuffer(raw, dtype="<i4").astype(_np.float32) / 2147483648.0
-    else:
-        x = (_np.frombuffer(raw, dtype=_np.uint8).astype(_np.float32) - 128.0) / 128.0
-    if ch > 1:
-        x = x.reshape(-1, ch).mean(axis=1)
-    return x, int(rate)
-
-
 def _gain_wav(wav: Optional[bytes]) -> Optional[bytes]:
     """A voice's WAV at the saved level."""
     if not wav or abs(gain_db()) < 1e-6:
         return wav
+    from eli.perception.audio_samples import pcm_wav_mono
     try:
-        x, rate = _wav_samples(wav)
+        x, rate = pcm_wav_mono(wav)
         return _kokoro.to_wav(_with_gain(x), rate)
     except Exception:
         log.debug("[TTS] level not applied to the neural voice", exc_info=True)
@@ -1158,16 +1141,17 @@ def render_samples(text: str, voice_name: Optional[str] = None):
     active = voice_name or get_active_voice()
     if _is_system_voice(active) or _eli_tts_is_unspeakable(text):
         return None
+    from eli.perception.audio_samples import pcm_wav_mono
     if str(active).startswith(("char:", "clone:", "natural:")):
         wav = synthesize_wav(text, voice_name=active)
         if not wav:
             return None
-        x, rate = _wav_samples(wav)
+        x, rate = pcm_wav_mono(wav)
         return (x, rate) if x.size else None
     wav = _render_piece(str(text), kokoro_voice(active), _prosody())
     if not wav:
         return None
-    x, rate = _wav_samples(wav)
+    x, rate = pcm_wav_mono(wav)
     return (x, rate) if x.size else None
 
 

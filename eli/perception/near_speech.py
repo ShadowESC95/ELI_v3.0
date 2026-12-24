@@ -23,6 +23,7 @@ from typing import Callable, List, Optional
 import numpy as np
 
 from eli.utils.log import get_logger
+from eli.perception.audio_samples import int16_to_float
 from eli.utils.programs import find_program
 
 log = get_logger(__name__)
@@ -327,7 +328,7 @@ class OutputTap:
             if not data:
                 break
             t = time.monotonic()
-            pcm = np.frombuffer(data[: len(data) // 2 * 2], dtype="<i2").astype(np.float32) / 32768.0
+            pcm = int16_to_float(data)
             try:
                 self._sink(pcm, t)
             except Exception:

@@ -1826,9 +1826,9 @@ class ELIAudioSTT:
                        t_end, own_voice=own, samples=pcm.size)
         near = getattr(self, "_near", None)
         barge = getattr(self, "_on_barge_in", None)
-        x = pcm.astype(np.float32) / 32768.0
+        from eli.perception.audio_samples import int16_to_float, resample
+        x = int16_to_float(pcm)
         if rate and rate != 16000:
-            from eli.perception.audio_samples import resample
             x = resample(x, rate, 16000)
         if not own:
             self._keep_room(x, t_end)
@@ -1919,9 +1919,10 @@ class ELIAudioSTT:
             rate = int(getattr(audio, "sample_rate", 16000) or 16000)
             if int(getattr(audio, "sample_width", 2) or 2) != 2 or not raw:
                 return False
+            from eli.perception.audio_samples import int16_to_float
             pcm = np.frombuffer(raw, dtype=np.int16)
             if rate != _ww.SR and len(pcm) > 1:
-                pcm = (_ww._resample(pcm.astype("float32") / 32768.0, rate, _ww.SR) * 32767).astype("int16")
+                pcm = (_ww._resample(int16_to_float(pcm), rate, _ww.SR) * 32767).astype("int16")
             return bool(det.is_wake(pcm, self._voice_of(pcm, _ww.SR)))
         except Exception:
             log.debug("[WAKE] the acoustic wake check failed", exc_info=True)

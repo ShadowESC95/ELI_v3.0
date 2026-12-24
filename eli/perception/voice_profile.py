@@ -89,11 +89,7 @@ def _profile_path(user_id: str | None = None) -> Path:
     return _dir(user_id) / "profile.json"
 
 
-def _to_float(audio_int16: np.ndarray) -> np.ndarray:
-    return np.asarray(audio_int16).ravel().astype(np.float32) / 32768.0
-
-
-from eli.perception.audio_samples import resample as _resample  # noqa: E402  (one resampler for ELI)
+from eli.perception.audio_samples import int16_to_float, resample as _resample  # noqa: E402
 
 
 def _f0_autocorr(frame: np.ndarray, sr: int, fmin: float, fmax: float) -> float:
@@ -119,7 +115,7 @@ def analyze_prosody(audio_int16: np.ndarray, sr: int = SR,
                     fmin: float = 70.0, fmax: float = 350.0) -> Dict[str, Any]:
     """Per-clip prosodic features. Pure numpy, no model. Returns pitch/energy/rate
     stats + a terminal-pitch slope (semitones/sec over the voiced tail)."""
-    x = _to_float(audio_int16)
+    x = int16_to_float(audio_int16)
     if sr != SR:
         x = _resample(x, sr, SR)
         sr = SR
@@ -190,7 +186,7 @@ def add_labelled_sample(audio_int16: np.ndarray, sr: int, label: str, *, user_id
     label = str(label or "neutral").strip().lower()
     try:
         import soundfile as sf
-        x = _to_float(audio_int16)
+        x = int16_to_float(audio_int16)
         if sr != SR:
             x = _resample(x, sr, SR)
         d = _labelled_dir(uid) / label
@@ -375,7 +371,7 @@ def add_sample(audio_int16: np.ndarray, sr: int = SR, *, user_id: str | None = N
     uid = _resolve_user_id(user_id)
     try:
         import soundfile as sf
-        x = _to_float(audio_int16)
+        x = int16_to_float(audio_int16)
         if sr != SR:
             x = _resample(x, sr, SR)
         d = _samples_dir(uid)
