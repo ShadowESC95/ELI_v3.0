@@ -89,12 +89,19 @@ class _FakeProc:
 
 
 @pytest.fixture
-def _yt_env(monkeypatch):
-    """Pin the YouTube branch: tools present, no real network, no real browser."""
-    import shutil
+def _yt_env(monkeypatch, tmp_path):
+    """Pin the YouTube branch: an mpv and a yt-dlp of the test's own first on PATH (it named the machine's, and a
+    yt-dlp installed here is a Python script that the lookup runs, through the fake process below), no real
+    network, no real browser."""
+    import os
     from eli.integrations.media import youtube_playback as yp
-    monkeypatch.setattr(shutil, "which", lambda c: f"/usr/bin/{c}"
-                        if c in ("mpv", "yt-dlp") else None)
+    own = tmp_path / "bin"
+    own.mkdir()
+    for tool in ("mpv", "yt-dlp"):
+        stand_in = own / (tool + (".cmd" if os.name == "nt" else ""))
+        stand_in.write_text("@exit /b 0\n" if os.name == "nt" else "#!/bin/sh\nexit 0\n", encoding="utf-8")
+        stand_in.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{own}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setattr(media_impl, "_mpv_quit", lambda: None)
     monkeypatch.setattr(media_impl, "_set_now_playing", lambda *a, **k: None)
     monkeypatch.setattr(media_impl, "_mpv_ipc", lambda *a, **k: None)
