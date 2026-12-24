@@ -531,25 +531,29 @@ def note_turn_anomalies(facts: Dict[str, Any], action: str, outcome: str) -> Lis
         # a turn ELI started by itself is not the person's next message
         before = None if facts.get("autonomous") else _LAST_TURN.pop(conversation, None)
         if facts.get("reply_shown") and not facts.get("autonomous"):
-            _LAST_TURN[conversation] = {"turn": turn, "lessons": list(facts.get("reply_lessons") or []),
+            _LAST_TURN[conversation] = {"turn": turn, "action": action, "outcome": outcome,
+                                        "lessons": list(facts.get("reply_lessons") or []),
                                         "case": {**case, "said": [str(facts["reply_shown"])]}}
     rejected = rejects_reply(said)
     if before:
         observe_rejection(before["lessons"], rejected)
     if rejected:
-        try:
-            from eli.runtime import orchestrator_audit_ledger as oal
-            last = next((r for r in oal.recent_turns(4) if not r.get("parent_request_id")
-                         and r.get("request_id") != turn), None)
-        except Exception as e:
-            last, why = None, f"the turn before could not be read: {e}"
-        else:
-            why = "" if last else "no turn before it is on record"
+        # the turn before in this conversation, else (ELI restarted since) the last on the ledger
+        last, why = ({"request_id": before["turn"], "action": before["action"], "outcome": before["outcome"]}, "") \
+            if before else (None, "")
+        if last is None:
+            try:
+                from eli.runtime import orchestrator_audit_ledger as oal
+                last = next((r for r in oal.recent_turns(4) if not r.get("parent_request_id")
+                             and r.get("request_id") != turn), None)
+            except Exception as e:
+                why = f"the turn before could not be read: {e}"
+            else:
+                why = "" if last else "no turn before it is on record"
         if last:
-            kept = before["case"] if before and before["turn"] == last.get("request_id") else {}
             found.append(("rejected", f"the person rejected the reply to a {last.get('action') or 'CHAT'} turn",
                           {"about": last.get("request_id"), "outcome": str(last.get("outcome") or ""),
-                           **({"case": {**kept, "complaint": said}} if kept else {})}))
+                           **({"case": {**before["case"], "complaint": said}} if before else {})}))
         else:
             found.append(("rejected", "the person rejected the reply to the turn before", {"why": why}))
     if facts.get("downgraded_from"):
