@@ -22,11 +22,6 @@ from typing import Any, Iterable, Optional
 from eli.core.paths import project_root
 from eli.utils.sqlite_meta import table_columns
 PROJECT_ROOT = project_root()
-def _db_dir() -> Path:
-    from eli.core.paths import db_dir
-    return Path(db_dir())
-
-
 def _conversations_dir() -> Path:
     from eli.core.paths import conversations_dir
     return Path(conversations_dir())
@@ -429,7 +424,8 @@ def _normalise_db_paths(db_paths: Any) -> list[Path]:
     - list[Path | str]      -> explicit DB list
     """
     if db_paths is None:
-        return [_db_dir() / "user.sqlite3", _db_dir() / "agent.sqlite3"]
+        from eli.core.paths import agent_db_path, user_db_path
+        return [Path(user_db_path()), Path(agent_db_path())]
     if isinstance(db_paths, (str, Path)):
         return [Path(db_paths)]
     return [Path(x) for x in db_paths]

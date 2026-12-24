@@ -65,15 +65,7 @@ from eli.utils.programs import find_program
 log = get_logger(__name__)
 
 
-_BOOT_PROJECT_ROOT = Path(__file__).resolve().parents[3]
-
-
-if str(_BOOT_PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(_BOOT_PROJECT_ROOT))
-
-
 from eli.core.paths import project_root as _eli_canonical_root
-_BOOT_PROJECT_ROOT = Path(_eli_canonical_root())
 
 
 try:
@@ -109,7 +101,7 @@ from eli.runtime.version_record import current_version as _current_version  # no
 APP_VERSION = _current_version()
 
 
-PROJECT_ROOT = _BOOT_PROJECT_ROOT
+PROJECT_ROOT = Path(_eli_canonical_root())
 
 
 def gui_config_dir() -> Path:

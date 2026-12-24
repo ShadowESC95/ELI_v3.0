@@ -162,7 +162,7 @@ def test_every_memory_count_answer_reads_the_one_counter(tmp_path, monkeypatch):
     monkeypatch.setattr("eli.memory.get_memory", lambda *a, **k: mem)
     truth = memory_truth.memory_truth_report()
     have = truth["databases"]["user"]["counts"]
-    _path, counts = engine._eli_mc_counts_v4()
+    _path, counts = memory_truth.memory_counts()
     assert counts["long_term_memory_rows"] == have["memories"] and counts["conversation_turns"] == 2
     assert counts["conversation_records"] == 2, "conversations are the sessions the turns belong to"
     said = engine._eli_mc_payload_v5("how many memories do you have", "quick")["content"]

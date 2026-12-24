@@ -2581,185 +2581,13 @@ def _volume_fallback(direction: str, delta: int = 10, level: int | None = None) 
     return volume_fallback(direction, delta=delta, level=level)
 
 
-def _live_memory_audit() -> dict:
-    """What local memory holds: the SQLite databases, the conversation JSONL, the proactive files and the latest
-    context, summary and action files, as counts and health read from them."""
-    from datetime import datetime, timezone
-    now = datetime.now(timezone.utc).isoformat()
-
-    root = Path(__file__).resolve().parents[2]
-    candidates = {
-        "root_artifacts_db": root / "artifacts" / "user.sqlite3",
-        "src_artifacts_db": root / "src" / "eli" / "artifacts" / "user.sqlite3",
-        "conversations_dir": root / "src" / "eli" / "artifacts" / "conversations",
-        "proactive_dir": root / "artifacts" / "proactive",
-        "src_latest_context": root / "artifacts" / "latest_context.txt",
-        "src_latest_summary": root / "artifacts" / "latest_summary.txt",
-        "src_latest_action": root / "artifacts" / "latest_action.txt",
-    }
-
-    report = {
-        "ok": True,
-        "ts_utc": now,
-        "root": str(root),
-        "stores": {},
-        "errors": [],
-    }
-
-    def scan_sqlite(db_path: Path):
-        out = {"path": str(db_path), "exists": db_path.exists(), "size_bytes": 0, "tables": {}, "recent_rows": []}
-        if not db_path.exists():
-            return out
-        out["size_bytes"] = db_path.stat().st_size
-        try:
-            conn = sqlite3.connect(str(db_path))
-            cur = conn.cursor()
-
-            cur.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;")
-            tables = [r[0] for r in cur.fetchall()]
-            out["tables"]["__all__"] = len(tables)
-
-            for t in tables:
-                try:
-                    cur.execute(f'SELECT COUNT(*) FROM "{t}"')
-                    out["tables"][t] = int(cur.fetchone()[0] or 0)
-                except Exception as e:
-                    out["tables"][t] = f"count_error: {e}"
-
-            for t in ("events", "memory", "memories", "conversation", "conversations"):
-                if t in tables:
-                    try:
-                        cur.execute(f'SELECT * FROM "{t}" ORDER BY rowid DESC LIMIT 3')
-                        rows = cur.fetchall()
-                        out["recent_rows"].append({"table": t, "rows_found": len(rows)})
-                    except Exception as e:
-                        out["recent_rows"].append({"table": t, "error": str(e)})
-            conn.close()
-        except Exception as e:
-            out["error"] = str(e)
-        return out
-
-    for key in ("root_artifacts_db", "src_artifacts_db"):
-        report["stores"][key] = scan_sqlite(candidates[key])
-
-    conv_dir = candidates["conversations_dir"]
-    conv_out = {"path": str(conv_dir), "exists": conv_dir.exists(), "files": 0, "lines_total": 0, "latest_file": None}
-    try:
-        if conv_dir.exists():
-            files = sorted(conv_dir.glob("*.jsonl"))
-            conv_out["files"] = len(files)
-            if files:
-                conv_out["latest_file"] = str(files[-1])
-            total = 0
-            for f in files:
-                try:
-                    with f.open("r", encoding="utf-8", errors="ignore") as fh:
-                        for _ in fh:
-                            total += 1
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
-            conv_out["lines_total"] = total
-    except Exception as e:
-        conv_out["error"] = str(e)
-    report["stores"]["conversations"] = conv_out
-
-    pro_dir = candidates["proactive_dir"]
-    pro_out = {"path": str(pro_dir), "exists": pro_dir.exists(), "files": {}}
-    for name in ("latest_context.txt", "latest_summary.txt", "latest_action.txt", "latest_decision.txt", "latest.txt"):
-        fp = pro_dir / name
-        entry = {"exists": fp.exists(), "size_bytes": (fp.stat().st_size if fp.exists() else 0)}
-        if fp.exists():
-            try:
-                txt = fp.read_text(encoding="utf-8", errors="ignore").strip()
-                entry["preview"] = txt[:200]
-            except Exception as e:
-                entry["read_error"] = str(e)
-        pro_out["files"][name] = entry
-    report["stores"]["proactive"] = pro_out
-
-    for key in ("src_latest_context", "src_latest_summary", "src_latest_action"):
-        fp = candidates[key]
-        entry = {"path": str(fp), "exists": fp.exists(), "size_bytes": (fp.stat().st_size if fp.exists() else 0)}
-        if fp.exists():
-            try:
-                entry["preview"] = fp.read_text(encoding="utf-8", errors="ignore").strip()[:200]
-            except Exception as e:
-                entry["read_error"] = str(e)
-        report["stores"][key] = entry
-
-    return report
-
-
-def _format_memory_audit_for_chat(rep: dict) -> str:
-    try:
-        s = rep.get("stores", {})
-        db1 = s.get("root_artifacts_db", {})
-        db2 = s.get("src_artifacts_db", {})
-        conv = s.get("conversations", {})
-        pro = s.get("proactive", {})
-
-        def table_count(d):
-            t = d.get("tables", {})
-            return ", ".join([f"{k}:{v}" for k, v in t.items() if k != "__all__"][:6]) or "none"
-
-        lines = []
-        lines.append("Memory status data:")
-        lines.append(f"- Root DB exists: {db1.get('exists')} | size: {db1.get('size_bytes',0)} bytes | tables: {db1.get('tables',{}).get('__all__',0)}")
-        lines.append(f"  table counts: {table_count(db1)}")
-        lines.append(f"- Src DB exists: {db2.get('exists')} | size: {db2.get('size_bytes',0)} bytes | tables: {db2.get('tables',{}).get('__all__',0)}")
-        lines.append(f"  table counts: {table_count(db2)}")
-        lines.append(f"- Conversation logs: files={conv.get('files',0)} lines_total={conv.get('lines_total',0)} latest={conv.get('latest_file')}")
-        latest_ctx = pro.get("files", {}).get("latest_context.txt", {})
-        latest_sum = pro.get("files", {}).get("latest_summary.txt", {})
-        latest_act = pro.get("files", {}).get("latest_action.txt", {})
-        lines.append(f"- Proactive context exists={latest_ctx.get('exists')} size={latest_ctx.get('size_bytes',0)}")
-        lines.append(f"- Proactive summary exists={latest_sum.get('exists')} size={latest_sum.get('size_bytes',0)}")
-        lines.append(f"- Proactive action exists={latest_act.get('exists')} size={latest_act.get('size_bytes',0)}")
-        lines.append("")
-        lines.append("If you want retrieval proof for a specific topic, ask: \"memory audit for <topic>\" and I will query the DB rows directly.")
-        return "\n".join(lines)
-    except Exception as e:
-        return f"Live memory audit failed to format: {e}"
-
 def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False) -> Dict[str, Any]:
     """Send a chat message to the model; with skip_router, it is not read as a command first."""
     msg = (message or "").strip()
-    low_msg = msg.lower()
 
     _convlog_append('user', msg, {'fn':'chat','model': str(model or DEFAULT_CHAT_MODEL)})
     if not msg:
         return {"ok": False, "action": "CHAT", "error": "empty_message", "content": "", "response": ""}
-
-    if (
-        "how your memory" in low_msg or "how does your memory" in low_msg or
-        "persistent memory" in low_msg or "across sessions" in low_msg or
-        "continuous memory" in low_msg or "memory audit" in low_msg
-    ):
-        import json
-        from eli.memory import get_memory, get_memory_status
-        mem = get_memory()
-        rep = get_memory_status(mem.db_path)
-        rep["query"] = message
-        content = json.dumps(rep, indent=2)
-        _convlog_append('assistant', "[memory data]", {'fn':'chat','path':'live_memory_audit'})
-        return {"ok": True, "action": "CHAT", "content": content, "response": content, "memory_audit": rep}
-
-    if ("what did we discuss yesterday" in low_msg or ("what did" in low_msg and "yesterday" in low_msg and "discuss" in low_msg)):
-        try:
-            rec = memory_recall("", limit=8)
-            rows = rec.get("results") if isinstance(rec, dict) else []
-            if rows:
-                lines = []
-                for r in rows[:8]:
-                    t = str((r or {}).get("text", "")).strip()
-                    if t:
-                        lines.append("- " + " ".join(t.split())[:240])
-                ans = "I can only report what is in persistent memory. Recent stored notes:\n" + ("\n".join(lines) if lines else "(none)")
-            else:
-                ans = "I can’t verify yesterday from persistent memory right now (no matching stored notes found). I won’t guess."
-        except Exception:
-            ans = "I can’t verify yesterday from persistent memory right now. I won’t guess."
-        return {"ok": True, "action": "CHAT", "model": model or DEFAULT_CHAT_MODEL, "content": ans, "response": ans}
 
     if not skip_router:
         try:
@@ -2817,88 +2645,6 @@ def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False
         err = f"chat_failed: {e}"
         _convlog_append('assistant', err, {'fn':'chat','model': model, 'error': True})
         return {"ok": False, "action": "CHAT", "error": str(e), "content": err, "response": err}
-
-
-def chat_stream(message: str, *, model: Optional[str] = None):
-    """Stream a chat reply in pieces of text. Commands go through execute(), the persona lock is checked, and chat()
-    answers when streaming cannot."""
-    msg = (message or "").strip()
-
-    low_msg = msg.lower()
-    if (
-        "how your memory" in low_msg or "how does your memory" in low_msg or
-        "persistent memory" in low_msg or "across sessions" in low_msg or
-        "continuous memory" in low_msg or "memory audit" in low_msg
-    ):
-        rep = _live_memory_audit()
-        yield _format_memory_audit_for_chat(rep)
-        return
-    if not msg:
-        return
-
-    try:
-        from eli.execution.router_enhanced import route
-        intent = route(msg)
-        if intent.get("action") and intent["action"] != "CHAT":
-            r = execute(intent["action"], intent.get("args", {}))
-            out = str((r or {}).get("response") or (r or {}).get("content") or "")
-            if out:
-                yield out
-            return
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-
-    st = _load_state()
-    ok_lock, reason, details = _verify_persona_lock(st)
-    if LOCK_ENFORCED and not ok_lock and (st.get("persona_lock") is not None):
-        yield (
-            f"ELI LOCKDOWN: persona verification failed ({reason}).\n"
-            f"{details.get('msg','')}\n\n"
-            "Run PERSONA_LOCK_SET with the intended model/modelfile, or fix environment drift."
-        )
-        return
-
-    try:
-        from eli.integrations.ollama.client import ollama_chosen
-        if not ollama_chosen():
-            yield "The model is not loaded yet. ELI uses its GGUF model; load it in Settings > Model."
-            return
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-
-    model = (model or DEFAULT_CHAT_MODEL).strip()
-    full = []
-    try:
-        body = {"model": model, "messages": [{"role": "user", "content": msg}], "stream": True}
-        with requests.post(f"{_OLLAMA_HOST}/api/chat", json=body, stream=True, timeout=CHAT_TIMEOUT_S) as res:
-            res.raise_for_status()
-            for line in res.iter_lines(decode_unicode=True):
-                if not line:
-                    continue
-                try:
-                    j = json.loads(line)
-                except Exception:
-                    continue
-                delta = _strip_ollama_artifacts(((j.get("message") or {}).get("content") or ""))
-                if delta:
-                    full.append(delta)
-                    yield delta
-                if j.get("done"):
-                    break
-
-        content = "".join(full).strip()
-        if content:
-            _convlog_append('assistant', content, {'fn':'chat_stream','model': model})
-        else:
-            fallback = chat(msg, model=model)
-            text = str(fallback.get("response") or fallback.get("content") or "")
-            if text:
-                yield text
-    except Exception:
-        fallback = chat(msg, model=model)
-        text = str(fallback.get("response") or fallback.get("content") or "")
-        if text:
-            yield text
 
 
 def open_file_system(path: str = "~") -> Dict[str, Any]:
@@ -2997,8 +2743,8 @@ def _purge_conflicting_identity_patterns(new_name: str) -> int:
         from eli.memory.memory import get_memory as _gm
         _db = str(_gm().db_path)
     except Exception:
-        from eli.core.paths import get_paths as _gp
-        _db = str(_gp().artifacts_dir / "db" / "user.sqlite3")
+        from eli.core.paths import memory_db_path
+        _db = str(memory_db_path())
     conn = _sq.connect(_db)
     names = ("SELECT rowid, COALESCE(pattern_data,'') FROM user_patterns WHERE lower(COALESCE(pattern_type,'')) "
              "IN ('identity.preferred_name','identity.name','identity.nickname')")
@@ -5096,10 +4842,10 @@ try:
         try:
             import sqlite3
             from pathlib import Path
-            from eli.core.paths import get_paths
+            from eli.core.paths import user_db_path
 
             uid = _eli_profile_scope_active_user_id()
-            db = Path(get_paths().artifacts_dir) / "db" / "user.sqlite3"
+            db = Path(user_db_path())
             if not db.exists():
                 return None
 
@@ -5278,96 +5024,9 @@ except Exception as _eli_memory_runtime_sanitizer_err:
     log.debug(f"[EXECUTOR] memory-runtime report sanitizer failed: {_eli_memory_runtime_sanitizer_err}")
 
 try:
-    def _eli_memory_count_is_requested(args):
-        import re
-        if not isinstance(args, dict):
-            return False
-        if str(args.get("memory_scope") or "").strip().lower() == "count_only":
-            return True
-        q = str(args.get("question") or args.get("query") or "").lower()
-        return bool(re.search(r"\b(how many|number of|count)\b.{0,80}\b(memories|memory entries|stored memories|memory rows)\b", q))
-
-    def _eli_memory_count_path():
-        from pathlib import Path
-        from eli.core.paths import user_db_path
-        return Path(user_db_path())
-
-    def _eli_table_exists(conn, table):
-        try:
-            return bool(conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name=?",
-                (table,),
-            ).fetchone())
-        except Exception:
-            return False
-
-    def _eli_count(conn, table):
-        try:
-            if not _eli_table_exists(conn, table):
-                return 0
-            return int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] or 0)
-        except Exception:
-            return 0
-
-    def _eli_distinct_sessions(conn):
-        try:
-            if _eli_table_exists(conn, "conversation_turns"):
-                cols = [str(r[1]) for r in conn.execute("PRAGMA table_info(conversation_turns)").fetchall()]
-                if "session_id" in cols:
-                    n = int(conn.execute(
-                        "SELECT COUNT(DISTINCT session_id) FROM conversation_turns WHERE COALESCE(session_id,'') <> ''"
-                    ).fetchone()[0] or 0)
-                    if n:
-                        return n
-            if _eli_table_exists(conn, "conversations"):
-                return _eli_count(conn, "conversations")
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-        return 0
-
-    def _eli_faiss_count():
-        try:
-            import faiss
-            from pathlib import Path
-            from eli.core.paths import data_dir
-            idx = Path(data_dir()) / "vectors" / "index.faiss"
-            if not idx.exists():
-                return 0
-            return int(getattr(faiss.read_index(str(idx)), "ntotal", 0) or 0)
-        except Exception:
-            return 0
-
     def _eli_memory_count_evidence():
-        import sqlite3
-
-        db = _eli_memory_count_path()
-        counts = {
-            "long_term_memory_rows": 0,
-            "memory_fts_rows": 0,
-            "faiss_vector_entries": _eli_faiss_count(),
-            "conversation_turns": 0,
-            "conversation_records": 0,
-            "distinct_sessions": 0,
-            "learning_replay_rows": 0,
-            "observations": 0,
-            "user_patterns": 0,
-            "recall_log_rows": 0,
-        }
-
-        if db.exists():
-            con = sqlite3.connect(str(db))
-            try:
-                counts["long_term_memory_rows"] = _eli_count(con, "memories")
-                counts["memory_fts_rows"] = _eli_count(con, "memories_fts")
-                counts["conversation_turns"] = _eli_count(con, "conversation_turns")
-                counts["conversation_records"] = _eli_count(con, "conversations")
-                counts["distinct_sessions"] = _eli_distinct_sessions(con)
-                counts["learning_replay_rows"] = _eli_count(con, "learning_replay")
-                counts["observations"] = _eli_count(con, "observations")
-                counts["user_patterns"] = _eli_count(con, "user_patterns")
-                counts["recall_log_rows"] = _eli_count(con, "recall_log")
-            finally:
-                con.close()
+        from eli.memory.memory_truth import memory_counts
+        db, counts = memory_counts()
 
         evidence = (
             "MEMORY_COUNT_EVIDENCE\n"
@@ -5377,7 +5036,6 @@ try:
             f"faiss_vector_entries: {counts['faiss_vector_entries']}\n"
             f"conversation_turns: {counts['conversation_turns']}\n"
             f"conversation_records: {counts['conversation_records']}\n"
-            f"distinct_sessions: {counts['distinct_sessions']}\n"
             f"learning_replay_rows: {counts['learning_replay_rows']}\n"
             f"observations: {counts['observations']}\n"
             f"user_patterns: {counts['user_patterns']}\n"
@@ -5414,58 +5072,11 @@ try:
     import sqlite3 as _eli_recent_mem_sqlite
     from pathlib import Path as _eli_recent_mem_Path
 
-    def _eli_recent_mem_paths() -> dict:
-        out = {}
-        from eli.core.paths import get_paths
-        paths = get_paths()
-        root = _eli_recent_mem_Path(getattr(paths, "root", "") or _eli_recent_mem_Path.cwd())
-        artifacts = _eli_recent_mem_Path(getattr(paths, "artifacts_dir", "") or (root / "artifacts"))
-
-        out["root"] = root
-        out["user_db"] = artifacts / "db" / "user.sqlite3"
-        out["agent_db"] = artifacts / "db" / "agent.sqlite3"
-        out["faiss_index"] = artifacts / "vectors" / "index.faiss"
-        out["faiss_meta"] = artifacts / "vectors" / "meta.pkl"
-        return out
-
     def _eli_recent_mem_columns(conn, table: str) -> set[str]:
         try:
             return {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
         except Exception:
             return set()
-
-    def _eli_recent_mem_table_count(conn, table: str) -> int:
-        try:
-            return int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] or 0)
-        except Exception:
-            return 0
-
-    def _eli_recent_mem_vector_count(paths: dict) -> int:
-        try:
-            import pickle
-            meta = paths.get("faiss_meta")
-            if meta and _eli_recent_mem_Path(meta).exists():
-                with open(meta, "rb") as f:
-                    data = pickle.load(f)
-                if isinstance(data, dict):
-                    for k in ("rows", "items", "metadata", "ids"):
-                        v = data.get(k)
-                        if isinstance(v, (list, tuple, dict)):
-                            return len(v)
-                if isinstance(data, (list, tuple, dict)):
-                    return len(data)
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-
-        try:
-            import faiss
-            index = paths.get("faiss_index")
-            if index and _eli_recent_mem_Path(index).exists():
-                return int(faiss.read_index(str(index)).ntotal)
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-
-        return 0
 
     def _eli_recent_mem_clean_text(value: object, limit: int = 220) -> str:
         txt = str(value or "").replace("\x00", " ")
@@ -5585,20 +5196,9 @@ try:
         return out
 
     def _eli_recent_memory_processing_report(question: str = "") -> dict:
-        paths = _eli_recent_mem_paths()
-        user_db = paths["user_db"]
-
-        counts = {
-            "long_term_memories": 0,
-            "memory_fts_rows": 0,
-            "faiss_vectors": _eli_recent_mem_vector_count(paths),
-            "conversation_turns": 0,
-            "conversation_records": 0,
-            "learning_replay_rows": 0,
-            "observations": 0,
-            "runtime_events": 0,
-            "user_patterns": 0,
-        }
+        from eli.memory.memory_truth import memory_counts
+        db_path, counts = memory_counts()
+        user_db = _eli_recent_mem_Path(db_path)
 
         recent = {
             "memories": [],
@@ -5621,15 +5221,6 @@ try:
             conn = _eli_recent_mem_sqlite.connect(str(user_db))
             conn.row_factory = _eli_recent_mem_sqlite.Row
             try:
-                counts["long_term_memories"] = _eli_recent_mem_table_count(conn, "memories")
-                counts["memory_fts_rows"] = _eli_recent_mem_table_count(conn, "memories_fts")
-                counts["conversation_turns"] = _eli_recent_mem_table_count(conn, "conversation_turns")
-                counts["conversation_records"] = _eli_recent_mem_table_count(conn, "conversations")
-                counts["learning_replay_rows"] = _eli_recent_mem_table_count(conn, "learning_replay")
-                counts["observations"] = _eli_recent_mem_table_count(conn, "observations")
-                counts["runtime_events"] = _eli_recent_mem_table_count(conn, "runtime_events")
-                counts["user_patterns"] = _eli_recent_mem_table_count(conn, "user_patterns")
-
                 recent["memories"] = _eli_recent_mem_recent_rows(conn, "memories", limit=5)
                 recent["observations"] = _eli_recent_mem_recent_rows(conn, "observations", limit=5)
                 recent["learning_replay"] = _eli_recent_mem_recent_rows(conn, "learning_replay", limit=5)
@@ -5660,46 +5251,6 @@ try:
                 ],
             },
         }
-
-    def _eli_recent_memory_processing_content(report: dict) -> str:
-        counts = report.get("counts") or {}
-        recent = report.get("recent") or {}
-
-        lines = [
-            "Recent memory-processing evidence:",
-            f"- long_term_memories: {counts.get('long_term_memories', 0)}",
-            f"- memory_fts_rows: {counts.get('memory_fts_rows', 0)}",
-            f"- faiss_vectors: {counts.get('faiss_vectors', 0)}",
-            f"- conversation_turns: {counts.get('conversation_turns', 0)}",
-            f"- conversation_records: {counts.get('conversation_records', 0)}",
-            f"- learning_replay_rows: {counts.get('learning_replay_rows', 0)}",
-            f"- observations: {counts.get('observations', 0)}",
-            "",
-        ]
-
-        emitted = False
-        for label, key in [
-            ("Recent durable memories", "memories"),
-            ("Recent observations", "observations"),
-            ("Recent learning replay", "learning_replay"),
-            ("Recent runtime events", "runtime_events"),
-        ]:
-            rows = list(recent.get(key) or [])
-            if not rows:
-                continue
-            emitted = True
-            lines.append(f"{label}:")
-            for r in rows[:5]:
-                prefix = f"[{r.get('time')}] " if r.get("time") else ""
-                lines.append(f"- {prefix}{r.get('text')}")
-            lines.append("")
-
-        if not emitted:
-            lines.append("No clean recent memory rows were found after filtering runtime noise.")
-            lines.append("")
-
-        lines.append("Grounding rule: if a detail is not listed above, ELI must not claim it was recently processing it.")
-        return "\n".join(lines).rstrip()
 
     pass
 
@@ -5777,9 +5328,9 @@ try:
 
         lines = [
             "Grounded recent memory-processing answer:",
-            f"- long-term memory rows: {counts.get('long_term_memories', 0)}",
+            f"- long-term memory rows: {counts.get('long_term_memory_rows', 0)}",
             f"- FTS memory rows: {counts.get('memory_fts_rows', 0)}",
-            f"- FAISS vector entries: {counts.get('faiss_vectors', 0)}",
+            f"- FAISS vector entries: {counts.get('faiss_vector_entries', 0)}",
             f"- conversation turns: {counts.get('conversation_turns', 0)}",
             f"- learning replay rows: {counts.get('learning_replay_rows', 0)}",
             f"- observations: {counts.get('observations', 0)}",
@@ -6456,32 +6007,13 @@ try:
             if str(real_args.get("memory_scope") or "") != "recent_processing":
                 return nxt(ctx)
 
-            build_report = globals().get("_eli_recent_memory_processing_report")
-            clean_report = globals().get("_eli_recent_mem_v2_clean_report")
-            content_v2 = globals().get("_eli_recent_mem_v2_content")
-            content_v1 = globals().get("_eli_recent_memory_processing_content")
-
-            if not callable(build_report):
-                return nxt(ctx)
-
-            report = build_report(str(real_args.get("question") or ""))
-            if callable(clean_report):
-                report = clean_report(report or {})
-
-            if callable(content_v2):
-                content = content_v2(report or {})
-                source = "recent_memory_processing_sqlite_clean_v2"
-            elif callable(content_v1):
-                content = content_v1(report or {})
-                source = "recent_memory_processing_sqlite"
-            else:
-                content = str(report or "")
-                source = "recent_memory_processing_sqlite"
-
+            report = _eli_recent_mem_v2_clean_report(
+                _eli_recent_memory_processing_report(str(real_args.get("question") or "")))
+            content = _eli_recent_mem_v2_content(report)
             return {
-                "ok": bool((report or {}).get("ok")),
+                "ok": bool(report.get("ok")),
                 "action": "MEMORY_STATUS",
-                "evidence_source": source,
+                "evidence_source": "recent_memory_processing_sqlite_clean_v2",
                 "report": report,
                 "content": content,
                 "response": content,
@@ -6504,17 +6036,9 @@ try:
                     "content": content, "response": content}
 
         def _eli_exec_mw_memory_count(ctx, nxt):
-            if ctx["action"] != "MEMORY_STATUS":
-                return nxt(ctx)
-
-            is_requested = globals().get("_eli_memory_count_is_requested")
-            build_evidence = globals().get("_eli_memory_count_evidence")
-            if callable(is_requested) and callable(build_evidence):
-                try:
-                    if is_requested(ctx.get("args") or {}):
-                        return build_evidence()
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
+            if (ctx["action"] == "MEMORY_STATUS"
+                    and str((ctx.get("args") or {}).get("memory_scope") or "").strip().lower() == "count_only"):
+                return _eli_memory_count_evidence()
             return nxt(ctx)
 
         def _eli_exec_mw_memory_runtime_sanitizer(ctx, nxt):

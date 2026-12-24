@@ -25,8 +25,10 @@ import pytest
 @pytest.fixture()
 def two_users(tmp_path, monkeypatch):
     """One user.sqlite3 holding the owner's facts and messages and another API user's message."""
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
     from eli.kernel import request_context as rc, state
-    from eli.runtime import personal_memory_clean_response as clean, personal_memory_surface as surface
     owner = state.get_active_user_id()
     db = tmp_path / "db" / "user.sqlite3"
     db.parent.mkdir()
@@ -45,8 +47,6 @@ def two_users(tmp_path, monkeypatch):
     con.execute("INSERT INTO conversation_turns(role, content, ts, user_id) VALUES ('user', 'my name is Tamsin', 2, 'api-user-b')")
     con.commit()
     con.close()
-    monkeypatch.setattr(clean, "db_paths", lambda: (db, tmp_path / "db" / "agent.sqlite3"))
-    monkeypatch.setattr(surface, "_artifacts_dir", lambda: tmp_path)
     monkeypatch.setattr(state, "load_user_profile",
                         lambda user_id=None: {"name": "Rowan"} if user_id in (None, owner) else {})
 

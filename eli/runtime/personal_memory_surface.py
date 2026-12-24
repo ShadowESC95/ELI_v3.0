@@ -207,8 +207,9 @@ def _artifacts_dir() -> Path:
 
 
 def personal_memory_surface(question: Any = None) -> str:
+    from eli.core.paths import user_db_path
     artifacts = _artifacts_dir()
-    db = artifacts / "db" / "user.sqlite3"
+    db = Path(user_db_path())
     runtime_snapshot = artifacts / "runtime_snapshot.json"
 
     if not db.exists():

@@ -824,27 +824,6 @@ def _eli_recent_mem_v3_execute(user_input):
     return out
 
 
-def _eli_mc_counts_v4():
-    """The counts a memory-count answer gives, from the one count of what the stores hold
-    (eli/memory/memory_truth: the stores where they are, a table not made yet holding nothing)."""
-    from eli.memory.memory_truth import memory_truth_report
-    truth = memory_truth_report()
-    user = truth["databases"]["user"]
-    have = user.get("counts") or {}
-    counts = {
-        "long_term_memory_rows": int(have.get("memories") or 0),
-        "memory_fts_rows": int(have.get("memories_fts") or 0),
-        "faiss_vector_entries": int(truth["summary"].get("vector_ntotal") or 0),
-        "conversation_turns": int(have.get("conversation_turns") or 0),
-        "conversation_records": int(user.get("conversations") or 0),
-        "learning_replay_rows": int(have.get("learning_replay") or 0),
-        "observations": int(have.get("observations") or 0),
-        "user_patterns": int(have.get("user_patterns") or 0),
-        "recall_log_rows": int(have.get("recall_log") or 0),
-    }
-    return str(user["path"]), counts
-
-
 def _eli_mc_content_v5(counts, *, include_related):
     main = counts.get("long_term_memory_rows", 0)
     if not include_related:
@@ -864,7 +843,8 @@ def _eli_mc_content_v5(counts, *, include_related):
 
 
 def _eli_mc_payload_v5(question, mode):
-    db_path, counts = _eli_mc_counts_v4()
+    from eli.memory.memory_truth import memory_counts
+    db_path, counts = memory_counts()
     quick = mode == "quick"
     content = _eli_mc_content_v5(counts, include_related=not quick)
     if quick:

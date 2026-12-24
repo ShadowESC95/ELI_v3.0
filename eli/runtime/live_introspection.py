@@ -29,7 +29,8 @@ def _artifacts() -> Path:
 
 
 def _db_path() -> Path:
-    return _artifacts() / "db" / "user.sqlite3"
+    from eli.core.paths import user_db_path
+    return Path(user_db_path())
 
 
 from eli.utils.jsonio import read_json_dict as _read_json

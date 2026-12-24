@@ -896,13 +896,7 @@ def _path_from_args(db_path=None, db_type=None):
     suffix = p.suffix.lower()
 
     if suffix not in {".db", ".sqlite", ".sqlite3"}:
-        name = (db_type or "").strip().lower()
-        if name == "agent":
-            p = p / "agent.sqlite3"
-        elif name == "memory":
-            p = p / "user.sqlite3"
-        else:
-            p = p / "user.sqlite3"
+        p = p / ("agent.sqlite3" if (db_type or "").strip().lower() == "agent" else "user.sqlite3")
 
     p.parent.mkdir(parents=True, exist_ok=True)
     return p.resolve()

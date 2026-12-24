@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 
-def _store_paths() -> Dict[str, Path]:
+def store_paths() -> Dict[str, Path]:
     """Where the stores are, as the stores themselves resolve them (eli/core/paths with its ELI_USER_DB /
     ELI_MEMORY_DB / ELI_AGENT_DB overrides; the vector store's own path rule): the report read
     <data>/db/user.sqlite3 and <data>/vectors whatever the stores actually used."""
@@ -75,7 +75,7 @@ def inspect_sqlite(path: Path) -> Dict[str, Any]:
 
 
 def inspect_vector_store() -> Dict[str, Any]:
-    where = _store_paths()
+    where = store_paths()
     index_path = where["index"]
     meta_path = where["meta"]
     if not meta_path.exists():
@@ -128,7 +128,7 @@ def inspect_vector_store() -> Dict[str, Any]:
 def memory_truth_report() -> Dict[str, Any]:
     """The one count of what memory holds (memories, turns, conversations, vectors), read from the
     stores where they are. Every status path formats these numbers rather than counting again."""
-    where = _store_paths()
+    where = store_paths()
     user_db = where["user_db"]
     agent_db = where["agent_db"]
     user = inspect_sqlite(user_db)
@@ -160,6 +160,27 @@ def memory_truth_report() -> Dict[str, Any]:
         },
         "vectors": vectors,
     }
+
+
+def memory_counts(report: Dict[str, Any] | None = None) -> tuple[str, Dict[str, int]]:
+    """The user database's path and the counts a memory answer gives, from memory_truth_report: a table
+    not made yet holds nothing, and the conversations are the sessions the turns belong to."""
+    truth = report or memory_truth_report()
+    user = truth["databases"]["user"]
+    have = user.get("counts") or {}
+    counts = {
+        "long_term_memory_rows": int(have.get("memories") or 0),
+        "memory_fts_rows": int(have.get("memories_fts") or 0),
+        "faiss_vector_entries": int(truth["summary"].get("vector_ntotal") or 0),
+        "conversation_turns": int(have.get("conversation_turns") or 0),
+        "conversation_records": int(user.get("conversations") or 0),
+        "learning_replay_rows": int(have.get("learning_replay") or 0),
+        "observations": int(have.get("observations") or 0),
+        "runtime_events": int(have.get("runtime_events") or 0),
+        "user_patterns": int(have.get("user_patterns") or 0),
+        "recall_log_rows": int(have.get("recall_log") or 0),
+    }
+    return str(user["path"]), counts
 
 
 def format_memory_truth(report: Dict[str, Any] | None = None) -> str:

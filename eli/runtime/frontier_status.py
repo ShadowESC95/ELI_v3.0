@@ -65,9 +65,8 @@ def _runtime_status() -> Dict[str, Any]:
 
 
 def _memory_status() -> Dict[str, Any]:
-    artifacts = _artifacts_dir()
-    user_db = artifacts / "db" / "user.sqlite3"
-    agent_db = artifacts / "db" / "agent.sqlite3"
+    from eli.core.paths import agent_db_path, user_db_path
+    user_db, agent_db = Path(user_db_path()), Path(agent_db_path())
     counts = {
         "user_memories": _table_count(user_db, "memories"),
         "user_conversation_turns": _table_count(user_db, "conversation_turns"),
