@@ -106,7 +106,7 @@ def test_a_redirected_store_starts_empty_while_the_checkout_has_an_index(tmp_pat
     import eli.memory.vector_store as vs
     root = _checkout_with_an_index(tmp_path)
     target = tmp_path / "sandbox"
-    monkeypatch.setenv("ELI_ARTIFACTS_DIR", str(target))
+    monkeypatch.setenv("ELI_DATA_DIR", str(target))
     monkeypatch.setattr(vs, "_project_root", lambda: root)
     index_path, meta_path = vs._get_index_paths()
     assert Path(index_path).parent == (target / "vectors").resolve()
@@ -128,11 +128,11 @@ def test_asking_where_the_index_is_makes_nothing_and_copies_nothing(tmp_path, mo
     for env in ("ELI_ARTIFACTS_DIR", "ELI_DATA_DIR", "ELI_TEST_MODE"):
         monkeypatch.delenv(env, raising=False)
     monkeypatch.setattr(vs, "_project_root", lambda: root)
-    monkeypatch.setattr("eli.core.paths.artifacts_dir", lambda: own)
+    monkeypatch.setattr("eli.core.paths.data_dir", lambda: own)
     index_path, meta_path = vs._get_index_paths(create=False)
     assert Path(index_path) == (own / "vectors" / "index.faiss").resolve() and not own.exists()
     from eli.memory import memory_truth
-    assert memory_truth._store_paths()["index"] == Path(index_path) and not own.exists()
+    assert memory_truth.store_paths()["index"] == Path(index_path) and not own.exists()
     assert Path(vs._get_index_paths()[0]).read_bytes() == b"THE-DEVELOPERS-OWN-INDEX", "the store itself still does"
 
 
@@ -144,7 +144,7 @@ def test_the_installation_s_own_folder_still_takes_the_old_index(tmp_path, monke
     for env in ("ELI_ARTIFACTS_DIR", "ELI_DATA_DIR", "ELI_TEST_MODE"):
         monkeypatch.delenv(env, raising=False)
     monkeypatch.setattr(vs, "_project_root", lambda: root)
-    monkeypatch.setattr("eli.core.paths.artifacts_dir", lambda: own)
+    monkeypatch.setattr("eli.core.paths.data_dir", lambda: own)
     index_path, _ = vs._get_index_paths()
     assert Path(index_path).read_bytes() == b"THE-DEVELOPERS-OWN-INDEX"
 
@@ -156,7 +156,7 @@ def test_tests_never_take_the_checkout_s_index(tmp_path, monkeypatch):
         monkeypatch.delenv(env, raising=False)
     monkeypatch.setenv("ELI_TEST_MODE", "1")
     monkeypatch.setattr(vs, "_project_root", lambda: root)
-    monkeypatch.setattr("eli.core.paths.artifacts_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr("eli.core.paths.data_dir", lambda: tmp_path / "data")
     index_path, _ = vs._get_index_paths()
     assert not Path(index_path).exists()
 
