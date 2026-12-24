@@ -139,21 +139,34 @@ def topic_words(text: str) -> set:
     return out
 
 
-# Shared so the report header and the daemon's greeting cannot drift apart.
-def part_of_day(ts: Optional[float] = None) -> str:
-    """"night" / "morning" / "afternoon" / "evening" for a wall-clock time.
+# The hour each part of the day starts, in the day's order; the last runs past midnight to the first.
+_PARTS_OF_DAY = ((5, "morning"), (12, "afternoon"), (17, "evening"), (21, "night"))
 
-    Night wraps around midnight. The prose in context_synthesiser.py must be kept in step
-    with these boundaries.
-    """
+
+def part_of_day(ts: Optional[float] = None) -> str:
+    """"night" / "morning" / "afternoon" / "evening" for a wall-clock time: the report header, the daemon's greeting
+    and the clock every prompt carries (clock_line) all read it."""
     hour = time.localtime(ts if ts is not None else time.time()).tm_hour
-    if hour < 5 or hour >= 21:
-        return "night"
-    if hour < 12:
-        return "morning"
-    if hour < 17:
-        return "afternoon"
-    return "evening"
+    part = _PARTS_OF_DAY[-1][1]
+    for start, name in _PARTS_OF_DAY:
+        if hour >= start:
+            part = name
+    return part
+
+
+def clock_line(ts: Optional[float] = None) -> str:
+    """The time as every prompt states it, once: the date, the local time and zone, the part of the day and the
+    hours each part covers, from part_of_day's own table. Four prompts had a wording each, two of them in one prompt,
+    and only one was held to the real bands."""
+    import datetime as _dt
+    now = _dt.datetime.fromtimestamp(ts if ts is not None else time.time()).astimezone()
+    zone = now.tzname() or ""
+    bands = ", ".join(f"{name} {start:02d}:00-{_PARTS_OF_DAY[(i + 1) % len(_PARTS_OF_DAY)][0]:02d}:00"
+                      for i, (start, name) in enumerate(_PARTS_OF_DAY))
+    return (f"CURRENT TIME (authoritative — the user's local clock; trust it over any guess and over a timezone "
+            f"mentioned in passing): {now.strftime('%A %d %B %Y, %H:%M')}{(' ' + zone) if zone else ''} "
+            f"({part_of_day(now.timestamp())}; {bands}). You always know the weekday and the date from this: never "
+            "say you don't track dates or need to be told the day.")
 
 
 def report_label(ts: Optional[float] = None) -> str:

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 
 import re
-import datetime as _dt
 import textwrap
 from typing import Any, Dict
 
@@ -318,7 +317,8 @@ def build_persona_handoff(
         "'Stage 1:', 'Selected:', and any analogous self-narrating preamble. "
         "Answer the user's actual message in natural language only."
     )
-    parts.append(f"USER INPUT: {user_input}")
+    # The message is the prompt's last turn and the time is in its closing lines (reflection.clock_line): here they
+    # were the first things to change each turn, so nothing after them kept its saved model state.
 
     # User identity
     try:
@@ -338,24 +338,6 @@ def build_persona_handoff(
         log.debug("suppressed exception", exc_info=True)
 
     # One-line runtime status: empty when loaded as asked on GPU, otherwise CPU or clamped.
-    try:
-        from eli.runtime.reflection import part_of_day as _part_of_day
-        _now = _dt.datetime.now()
-        # Bands must match part_of_day() in runtime/reflection.py; the timezone is named so a mistyped one cannot override it.
-        _tz = _now.astimezone().tzname() or ""
-        parts.append(
-            "CURRENT TIME (authoritative — trust this over any assumption about "
-            "the time of day, and over any timezone mentioned in passing by the "
-            f"user): {_now.strftime('%A %d %B %Y, %H:%M')}"
-            f"{(' ' + _tz) if _tz else ''} ({_part_of_day()}). "
-            "Night is 21:00-05:00, morning 05:00-12:00, afternoon 12:00-17:00, "
-            "evening 17:00-21:00. Do not guess the time, the timezone, or the "
-            "part of day. You always know today's weekday and calendar date from "
-            "this value — never claim you don't track dates or don't know what day it is."
-        )
-    except Exception:
-        log.debug("current-time context unavailable", exc_info=True)
-
     try:
         _runtime_line = live_runtime_brief()
         if _runtime_line:

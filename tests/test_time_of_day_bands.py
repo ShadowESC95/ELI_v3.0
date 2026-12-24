@@ -4,14 +4,12 @@ At 00:21 ELI opened with "Morning, Alex." It was not hallucinating: part_of_day(
 had only three bands, so `hour < 12` returned "morning" for every hour after
 midnight, and context_synthesiser handed that to the model as authoritative fact
 under "Do not guess the time or the part of day". The prose said the same thing.
-Both had to be wrong together for the bug to exist, so both are checked together.
+The bands the prompt states are now read from part_of_day's own table, and checked against it.
 """
-import inspect
 import re
 import time
 
-import eli.cognition.context_synthesiser as cs
-from eli.runtime.reflection import part_of_day, report_label
+from eli.runtime.reflection import clock_line, part_of_day, report_label
 
 
 def _at(hour: int) -> float:
@@ -32,27 +30,23 @@ def test_bands_cover_every_hour_and_wrap():
     assert set(seen.values()) == {"night", "morning", "afternoon", "evening"}
 
 
-def test_prose_given_to_the_model_matches_the_real_bands():
-    """The instruction the model is told to trust must state the true boundaries."""
-    # Adjacent string literals are joined first: the sentence is built from
-    # several concatenated pieces, so a naive search sees it broken up.
-    src = re.sub(r'"\s*\n\s*"', "", inspect.getsource(cs))
-    m = re.search(r"Night is (\d{2}):00-(\d{2}):00, morning (\d{2}):00-(\d{2}):00, "
-                  r"afternoon (\d{2}):00-(\d{2}):00, evening (\d{2}):00-(\d{2}):00", src)
-    assert m, "the time-band prose is gone or reworded; it must stay checkable"
-    n_start, n_end, m_start, m_end, a_start, a_end, e_start, e_end = (int(g) for g in m.groups())
+def test_the_clock_every_prompt_carries_states_the_real_bands():
+    """The bands the model is told to trust, read from the line it is given, against part_of_day at every hour."""
+    line = clock_line(_at(1))
+    assert "(night;" in line and "Tuesday 25 August 2026, 01:30" in line
+    stated = {name: (int(a), int(b)) for name, a, b in re.findall(r"(night|morning|afternoon|evening) (\d{2}):00-(\d{2}):00", line)}
+    assert set(stated) == {"night", "morning", "afternoon", "evening"}, line
     for h in range(24):
-        actual = part_of_day(_at(h))
-        if n_start <= h or h < n_end:
-            stated = "night"
-        elif m_start <= h < m_end:
-            stated = "morning"
-        elif a_start <= h < a_end:
-            stated = "afternoon"
-        else:
-            stated = "evening"
-        assert actual == stated, (
-            f"{h:02d}:00 — prose says {stated}, part_of_day says {actual}")
+        said = next(name for name, (start, end) in stated.items()
+                    if (start <= h < end) or (start > end and (h >= start or h < end)))
+        assert said == part_of_day(_at(h)), f"{h:02d}:00: the line says {said}, part_of_day says {part_of_day(_at(h))}"
+
+
+def test_one_clock_in_a_reply_prompt():
+    """The brief and the closing lines each stated the time, in different words; a small model got both."""
+    from eli.cognition.context_synthesiser import build_persona_handoff
+    brief = build_persona_handoff("where does my sister work?")["assembled_context"]
+    assert "CURRENT TIME" not in brief and "where does my sister work?" not in brief
 
 
 def test_report_label_follows_the_clock():

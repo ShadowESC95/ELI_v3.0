@@ -184,7 +184,7 @@ def test_asked_why_it_said_something_it_is_told_no_reason_is_on_record(monkeypat
     _out, seen, _asked, _stored = _repair(monkeypatch, "I named the wrong day: it is the 30th, not the 31st.",
                                          turns=turns, said=said)
     assert ("No reason for it is on record" in seen["system"]) is told
-    assert "CURRENT TIME (authoritative)" in seen["system"]
+    assert seen["system"].count("CURRENT TIME (authoritative") == 1
 
 
 # ── a quote of ELI's own words is what is disputed ──────────────────────────────

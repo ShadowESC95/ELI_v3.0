@@ -324,32 +324,6 @@ def _correction_embeds_memory_question(text: str) -> bool:
                 or (refers_to_earlier_reply(low) and re.search(r"\?|\b(?:what|when|which|where|who|how)\b", low)))
 
 
-def _phatic_time_authority_block() -> str:
-    """Wall-clock anchor for greetings — prevents 'night here' timezone confabulation."""
-    try:
-        import datetime as _dt
-        from eli.runtime.reflection import part_of_day as _part_of_day
-        _now = _dt.datetime.now()
-        _tz = _now.astimezone().tzname() or ""
-        return (
-            "CURRENT TIME (authoritative — the USER's local clock, not ELI's server clock; "
-            "never invent a different timezone or say it is night/day elsewhere): "
-            f"{_now.strftime('%A %d %B %Y, %H:%M')}"
-            f"{(' ' + _tz) if _tz else ''} ({_part_of_day()}). "
-            "Morning 05:00-12:00, afternoon 12:00-17:00, evening 17:00-21:00, night 21:00-05:00. "
-            "You always know today's weekday and calendar date from this value — never claim "
-            "you don't track dates, don't know what day it is, or need the user to tell you."
-        )
-    except Exception:
-        return ""
-
-
-
-
-
-
-
-
 def _eli_is_fragment_output(text) -> bool:
     """True for a degenerate model fragment that must never be surfaced as an
     answer — e.g. '-', '-G', '-Auto', '-Auto/G 5/', '-PAS'. The small local
@@ -2584,9 +2558,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         tokens on CPU-only hosts. This path
         keeps voice + name + brief only."""
         parts: List[str] = []
-        _tb = _phatic_time_authority_block()
-        if _tb:
-            parts.append(_tb)
+        from eli.runtime.reflection import clock_line
+        parts.append(clock_line())
         parts.append(_phatic_rapport_style_rule().strip())
         try:
             from eli.kernel.state import get_user_name as _gun_ph
@@ -2607,9 +2580,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
     def _build_phatic_handoff_brief(self, user_input: str, working_memory=None) -> str:
         """Lightweight rapport brief: ELI voice + user name + recent thread — no memory dump."""
         parts = []
-        _time_block = _phatic_time_authority_block()
-        if _time_block:
-            parts.append(_time_block)
+        # the time is in the system prompt this brief goes into (_build_phatic_minimal_system)
         _mm = _mounted_model_authority_line()
         if _mm:
             parts.append(_mm)
@@ -2819,14 +2790,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             )
         )
 
-        import datetime as _dt_corr
-        _now_corr = _dt_corr.datetime.now().astimezone()
-        _tz_corr = _now_corr.tzname() or ""
-        _time_line = (
-            f"CURRENT TIME (authoritative): {_now_corr.strftime('%A %d %B %Y, %H:%M')}"
-            f"{(' ' + _tz_corr) if _tz_corr else ''}. "
-            "When the user corrects the clock, use this value — do not guess.\n\n"
-        )
+        from eli.runtime.reflection import clock_line
+        _time_line = clock_line() + " When the user corrects the clock, use this value — do not guess.\n\n"
 
         _corr_system = (
             "You are ELI. Current speech act: CORRECTION_REPAIR. "

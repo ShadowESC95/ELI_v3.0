@@ -163,7 +163,8 @@ class PromptAssemblyMixin:
         s = str(text)
         if len(s) <= budget_chars:
             return s
-        kept = s[:budget_chars].rstrip()
+        from eli.cognition.context_budget import head_within
+        kept = head_within(s, budget_chars)        # whole lines: a cut mid-line handed the model a stray fragment
         log.debug(
             f"[COGNITIVE] evidence truncated for ctx fit: label={label!r} "
             f"{len(s)} → {budget_chars} chars",
@@ -594,9 +595,7 @@ Answer:"""
                 "For casual openers, answer conversationally without status reporting. "
                 "Begin your reply with your OWN words."
             )
-            import time as _time
-            _now = _time.strftime("%H:%M:%S UTC%z", _time.localtime())
-            _date = _time.strftime("%A %d %B %Y", _time.localtime())
+            from eli.runtime.reflection import clock_line
             _compact_wants_depth = any(x in (said or "").lower() for x in (
                 "longer", "more detail", "in depth", "in-depth", "elaborate", "thorough",
                 "recall", "remember", "what have", "what did", "history", "expand",
@@ -618,8 +617,7 @@ Answer:"""
             _c_mode_display = _VALID_MODES_C.get(_c_mode_key, "Quick")
             _c_valid_names = ", ".join(_VALID_MODES_C.values())
             enhanced_system += (
-                f"\n\nCURRENT TIME: {_now} on {_date}."
-                " You always know today's weekday and date from this — never claim otherwise."
+                "\n\n" + clock_line()
                 + _date_facts_line(user_input)
                 + _follow_up_line() + _belief_line() + self._held_stance_line(user_input)
                 + "\nWhen the user says 'me' or 'my', they mean themselves (the user), not you (ELI)."
@@ -685,9 +683,7 @@ Answer:"""
             "- Your response must begin with ELI's own words."
         )
         # ── Response discipline rules (appended last so they override persona) ──
-        import time as _time
-        _now = _time.strftime("%H:%M:%S UTC%z", _time.localtime())
-        _date = _time.strftime("%A %d %B %Y", _time.localtime())
+        from eli.runtime.reflection import clock_line
         _user_wants_depth = any(x in (said or "").lower() for x in (
             "longer", "more detail", "in depth", "in-depth", "elaborate", "thorough",
             "comprehensive", "recall", "remember", "what have", "what did", "history",
@@ -698,7 +694,7 @@ Answer:"""
             "nothing left out", "be thorough",
         ))
         enhanced_system += (
-            f"\n\nCURRENT TIME (authoritative, do not approximate): {_now} on {_date}."
+            "\n\n" + clock_line()
             + _date_facts_line(user_input)
             + _follow_up_line() + _belief_line() + self._held_stance_line(user_input)
             + "\n\nRESPONSE DISCIPLINE — obey on every reply:"

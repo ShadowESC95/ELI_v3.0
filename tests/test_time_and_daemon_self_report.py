@@ -14,26 +14,25 @@ pattern analysis, and the identity audit reported `daemon_running=False pid=0`.
 as a thread inside its own process, so no pid file is ever written. Disowning a
 capability you are actively using is the same class of fault as claiming one you lack.
 """
-import json
 import re
 from datetime import datetime
 
 
 # ── the clock ─────────────────────────────────────────────────────────────────
 
-def _brief(text: str = "hello") -> str:
-    from eli.cognition.context_synthesiser import build_persona_handoff
-    return json.dumps(build_persona_handoff(text), default=str)
+def _reply_system(text: str = "what's on for this afternoon?") -> str:
+    """The system prompt a reply is written under, built by the engine as a turn builds it."""
+    from eli.kernel.engine import CognitiveEngine
+    return CognitiveEngine.__new__(CognitiveEngine)._build_enhanced_system(compact=True, user_input=text)
 
 
-def test_the_prompt_carries_the_current_time():
-    assert "CURRENT TIME" in _brief(), "the model has no idea what time it is"
+def test_the_prompt_carries_the_current_time_once():
+    assert _reply_system().count("CURRENT TIME (authoritative") == 1, "the model has no idea what time it is, or is told it twice"
 
 
 def test_the_time_in_the_prompt_is_actually_now():
-    blob = _brief()
-    m = re.search(r"CURRENT TIME[^\"]*?(\d{2}):(\d{2})", blob)
-    assert m, "no clock time found in the brief"
+    m = re.search(r"CURRENT TIME[^\n]*?(\d{2}):(\d{2})", _reply_system())
+    assert m, "no clock time found in the prompt"
     now = datetime.now()
     prompt_minutes = int(m.group(1)) * 60 + int(m.group(2))
     real_minutes = now.hour * 60 + now.minute
@@ -42,14 +41,16 @@ def test_the_time_in_the_prompt_is_actually_now():
 
 def test_the_part_of_day_matches_the_hour():
     from eli.runtime.reflection import part_of_day
-    blob = _brief()
-    expected = part_of_day()
-    assert expected in blob, f"brief does not say it is {expected}"
+    assert f"({part_of_day()};" in _reply_system(), f"the prompt does not say it is {part_of_day()}"
 
 
-def test_the_brief_tells_the_model_not_to_guess():
-    blob = _brief()
-    assert "Do not guess the time" in blob
+def test_a_greeting_is_told_the_time_once_too():
+    from eli.kernel.engine import CognitiveEngine
+    eng = CognitiveEngine.__new__(CognitiveEngine)
+    eng.session_id = "clock-check"
+    brief = eng._build_phatic_handoff_brief("morning!")
+    assert "CURRENT TIME (authoritative" not in brief, "the brief's rules name the clock; the time is stated once"
+    assert eng._build_phatic_minimal_system("morning!", situation_brief=brief).count("CURRENT TIME (authoritative") == 1
 
 
 # ── the daemon ────────────────────────────────────────────────────────────────
