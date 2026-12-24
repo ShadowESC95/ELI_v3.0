@@ -59,10 +59,10 @@ def test_linux_desktop_has_no_path_or_extract_folder(tmp_path, monkeypatch):
 def test_stale_path_line_detected():
     stale = (
         "[Desktop Entry]\nName=ELI v2.0\n"
-        'Exec=/home/jess/.local/bin/eli-run "/home/jess/Downloads/ELI_v2-2.4.29-linux-portable" gui\n'
-        "Path=/home/jess/Downloads/ELI_v2-2.4.29-linux-portable\n"
+        'Exec=/home/someone/.local/bin/eli-run "/home/someone/Downloads/ELI_v2-2.4.29-linux-portable" gui\n'
+        "Path=/home/someone/Downloads/ELI_v2-2.4.29-linux-portable\n"
     )
-    assert dl._desktop_is_stale(stale, Path("/home/jess/.local/bin/eli-run"), "2.4.34")
+    assert dl._desktop_is_stale(stale, Path("/home/someone/.local/bin/eli-run"), "2.4.34")
 
 
 def test_scrub_removes_gnome_dead_path_stub(tmp_path, monkeypatch):
@@ -80,8 +80,8 @@ def test_scrub_removes_gnome_dead_path_stub(tmp_path, monkeypatch):
     dead = desk / "ELI v2.0.desktop"
     dead.write_text(
         "[Desktop Entry]\nName=ELI v2.0\n"
-        "Path=/home/jess/Downloads/ELI_v2-2.4.29-linux-portable\n"
-        'Exec=/home/jess/.local/bin/eli-run "/home/jess/Downloads/ELI_v2-2.4.29-linux-portable" gui\n',
+        "Path=/home/someone/Downloads/ELI_v2-2.4.29-linux-portable\n"
+        'Exec=/home/someone/.local/bin/eli-run "/home/someone/Downloads/ELI_v2-2.4.29-linux-portable" gui\n',
         encoding="utf-8",
     )
     removed = dl.scrub_stale_eli_desktops()
@@ -107,8 +107,8 @@ def test_install_replaces_dead_desktop_stub(tmp_path, monkeypatch):
     )
     (desk / "eli-v2.desktop").write_text(
         "[Desktop Entry]\nName=ELI v2.0\n"
-        "Path=/home/jess/Downloads/ELI_v2-2.4.29-linux-portable\n"
-        'Exec=/old/eli-run "/home/jess/Downloads/ELI_v2-2.4.29-linux-portable" gui\n',
+        "Path=/home/someone/Downloads/ELI_v2-2.4.29-linux-portable\n"
+        'Exec=/old/eli-run "/home/someone/Downloads/ELI_v2-2.4.29-linux-portable" gui\n',
         encoding="utf-8",
     )
     dl.install_desktop_launchers(root, force=True)

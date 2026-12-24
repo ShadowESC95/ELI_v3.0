@@ -287,7 +287,7 @@ ok "Platform    ${B}${OS}${R} ($(uname -m 2>/dev/null || echo '?'))"
 # whole install (seen on Intel iGPU laptops stuck at 5% / "Scanning hardware").
 # MUST be defined before first use below.
 # Inner command failures must NOT abort the installer (`set -e` would otherwise
-# exit the function before pipefail is restored — Jess@blue: dual banner, no Plan).
+# exit the function before pipefail is restored: the banner showed twice and no plan was made).
 _gpu_pipeline() {
     set +o pipefail
     "$@" || true

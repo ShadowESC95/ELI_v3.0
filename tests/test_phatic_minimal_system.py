@@ -5,19 +5,19 @@ from eli.kernel.engine import CognitiveEngine, _load_persona_text
 
 
 def test_phatic_minimal_system_is_small(monkeypatch):
-    monkeypatch.setattr("eli.kernel.state.get_user_name", lambda *a, **k: "Jess")
+    monkeypatch.setattr("eli.kernel.state.get_user_name", lambda *a, **k: "Sam")
     ce = CognitiveEngine.__new__(CognitiveEngine)
     full_persona_len = len(_load_persona_text())
     sys_prompt = ce._build_phatic_minimal_system(
         "hi eli, how are you?",
-        situation_brief="USER (verified name): Jess",
+        situation_brief="USER (verified name): Sam",
     )
     assert len(sys_prompt) < 2500, f"phatic system too large: {len(sys_prompt)} chars"
     assert len(sys_prompt) < full_persona_len // 2
 
 
 def test_build_enhanced_system_routes_phatic_to_minimal(monkeypatch):
-    monkeypatch.setattr("eli.kernel.state.get_user_name", lambda *a, **k: "Jess")
+    monkeypatch.setattr("eli.kernel.state.get_user_name", lambda *a, **k: "Sam")
     ce = CognitiveEngine.__new__(CognitiveEngine)
     enhanced = ce._build_enhanced_system(
         memory_context="X" * 5000,

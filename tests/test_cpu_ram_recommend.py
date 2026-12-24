@@ -43,7 +43,7 @@ def test_effective_use_gpu_layers_false_without_backend(monkeypatch):
 
 
 def test_recommend_cpu_path_matches_ram_not_igpu_vram(monkeypatch):
-    """Field test jess@blue: tuner must not report gpu_layers=2 ctx=3996 when CPU-only."""
+    """On a CPU-only machine the tuner must not report gpu_layers=2 ctx=3996."""
     monkeypatch.setattr(
         "eli.core.hardware_profile._llama_gpu_offload_available",
         lambda: False,
