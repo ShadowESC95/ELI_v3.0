@@ -400,9 +400,7 @@ for _m in ("torchcodec", "torch", "torchaudio", "transformers", "numpy"):
         print(f"[ELI.spec] no metadata for {_m} (optional): {_e}")
 
 excludes = [
-    # PyQt is GPL — the shipped binary must stay PySide6-only (pyproject GUI
-    # binding policy). Excluding both prevents qt_compat picking up a stray
-    # local PyQt install and tainting the bundle.
+    # PyQt is GPL: a PyQt installed on the build machine must never reach the bundle.
     "PyQt5", "PyQt6", "PySide2",
     "tkinter", "IPython", "jupyter", "pytest",
     # Python's readline module links GNU Readline (GPL-3.0) on a Linux build machine, and PyInstaller

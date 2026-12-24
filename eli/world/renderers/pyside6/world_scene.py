@@ -2,18 +2,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Tuple
 
-from eli.gui.qt_compat import (
-    QBrush,
-    QColor,
-    QGraphicsEllipseItem,
-    QGraphicsItem,
-    QGraphicsLineItem,
-    QGraphicsRectItem,
-    QGraphicsScene,
-    QGraphicsTextItem,
-    QPen,
-    QRectF,
-    Qt,
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QPen
+from PySide6.QtWidgets import (
+    QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsRectItem, QGraphicsScene, QGraphicsTextItem,
 )
 from eli.world.avatar.locomotion import ROOM_COORDS
 from eli.world.core.ontology import get_default_rooms

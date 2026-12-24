@@ -6,7 +6,7 @@ from eli.gui.labs._common import *  # noqa: F401,F403
 
 class _BgWorker(QThread):
     """Run any callable off the UI thread; emit its result."""
-    done = pyqtSignal(object)
+    done = Signal(object)
 
     def __init__(self, fn):
         super().__init__()

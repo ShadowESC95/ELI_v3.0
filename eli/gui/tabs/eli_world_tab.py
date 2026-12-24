@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from eli.gui.qt_compat import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from eli.world.renderers.pyside6.world_panel import EliWorldPanel
 

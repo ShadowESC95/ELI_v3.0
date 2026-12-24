@@ -45,7 +45,7 @@ from eli.gui.panels._qt import (
     QAbstractItemView, QHeaderView, QMessageBox, QDialog, QFormLayout,
     QProgressBar, QInputDialog, QCheckBox, QSpinBox, QGroupBox, QScrollArea,
     QPlainTextEdit, QDialogButtonBox, QUrl, QDesktopServices, QColor,
-    Qt, QThread, QObject, pyqtSignal,
+    Qt, QThread, QObject, Signal,
 )
 from eli.utils.log import get_logger
 
@@ -173,8 +173,8 @@ def _scanner_summary() -> str:
 
 class _Worker(QObject):
     """Runs a blocking marketplace call off the GUI thread."""
-    done = pyqtSignal(object)
-    failed = pyqtSignal(str)
+    done = Signal(object)
+    failed = Signal(str)
 
     def __init__(self, fn):
         super().__init__()

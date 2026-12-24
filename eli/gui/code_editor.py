@@ -1,26 +1,8 @@
-"""Native code editor for the IDE — PySide6/PyQt, no QScintilla required.
+"""ELI's own code editor for the IDE, on QPlainTextEdit (QScintilla has no PySide6 binding)."""
 
-QScintilla ships PyQt bindings only, which cannot be mixed into the LGPL PySide6 stack, so the IDE
-editor is native: line-number margin, current-line highlight, Python syntax highlighting and
-auto-indent on QPlainTextEdit, with Qsci-style `text()` / `setText()` aliases.
-"""
-
-try:
-    from PySide6.QtWidgets import QPlainTextEdit, QWidget, QTextEdit
-    from PySide6.QtCore import Qt, QRect, QSize
-    from PySide6.QtGui import (QColor, QPainter, QTextFormat, QFont,
-                               QSyntaxHighlighter, QTextCharFormat)
-except ImportError:  # pragma: no cover - PyQt fallbacks mirror the main GUI
-    try:
-        from PyQt6.QtWidgets import QPlainTextEdit, QWidget, QTextEdit
-        from PyQt6.QtCore import Qt, QRect, QSize
-        from PyQt6.QtGui import (QColor, QPainter, QTextFormat, QFont,
-                                 QSyntaxHighlighter, QTextCharFormat)
-    except ImportError:
-        from PyQt5.QtWidgets import QPlainTextEdit, QWidget, QTextEdit
-        from PyQt5.QtCore import Qt, QRect, QSize
-        from PyQt5.QtGui import (QColor, QPainter, QTextFormat, QFont,
-                                 QSyntaxHighlighter, QTextCharFormat)
+from PySide6.QtWidgets import QPlainTextEdit, QWidget, QTextEdit
+from PySide6.QtCore import Qt, QRect, QSize
+from PySide6.QtGui import QColor, QPainter, QTextFormat, QFont, QSyntaxHighlighter, QTextCharFormat
 
 import re
 
@@ -116,9 +98,7 @@ class _LineNumberArea(QWidget):
 
 
 class PyCodeEditor(QPlainTextEdit):
-    """Drop-in IDE editor: line numbers, current-line highlight, Python
-    highlighting, auto-indent, 4-space tabs. API-compatible with both the old
-    QTextEdit fallback (setPlainText/toPlainText) and Qsci calls (text/setText)."""
+    """The IDE editor: line numbers, current-line highlight, Python highlighting, auto-indent, 4-space tabs."""
 
     def __init__(self, parent=None, highlight: bool = True):
         super().__init__(parent)
@@ -137,12 +117,6 @@ class PyCodeEditor(QPlainTextEdit):
 
         if highlight:
             self._highlighter = PythonHighlighter(self.document())
-
-    def text(self) -> str:
-        return self.toPlainText()
-
-    def setText(self, text: str) -> None:
-        self.setPlainText(text)
 
     def _line_number_width(self) -> int:
         digits = max(3, len(str(max(1, self.blockCount()))))

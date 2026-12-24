@@ -22,21 +22,10 @@ import logging
 import threading
 from typing import List, Optional
 
-from eli.gui.qt_compat import QObject, Qt, QTimer, pyqtSignal
-from eli.gui.qt_compat import (
-    QComboBox,
-    QDialog,
-    QDialogButtonBox,
-    QFormLayout,
-    QHBoxLayout,
-    QInputDialog,
-    QLabel,
-    QLineEdit,
-    QMessageBox,
-    QProgressDialog,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
+from PySide6.QtCore import QObject, QTimer, Qt, Signal
+from PySide6.QtWidgets import (
+    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
+    QProgressDialog, QPushButton, QVBoxLayout, QWidget,
 )
 
 
@@ -289,9 +278,9 @@ class OllamaSetupDialog(_PullsModels, QDialog):
 class _WorkerRelay(QObject):
     """Where worker threads report: the relay lives for the process, on the GUI thread, so a worker
     never holds a selector's last reference; each selector takes only the results tagged with its id."""
-    models_ready = pyqtSignal(object, bool, list, object)
-    pull_progress = pyqtSignal(object, str, int)
-    pull_done = pyqtSignal(object, dict)
+    models_ready = Signal(object, bool, list, object)
+    pull_progress = Signal(object, str, int)
+    pull_done = Signal(object, dict)
 
 
 _relay: Optional[_WorkerRelay] = None
@@ -337,7 +326,7 @@ class OllamaModelSelector(_PullsModels, QWidget):
     Emits model_changed(str) when selection changes.
     """
 
-    model_changed = pyqtSignal(str)
+    model_changed = Signal(str)
 
 
     def __init__(self, parent=None):

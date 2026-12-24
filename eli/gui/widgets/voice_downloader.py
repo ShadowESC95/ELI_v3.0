@@ -20,19 +20,10 @@ import logging
 import threading
 from typing import Any, Dict, List
 
-from eli.gui.qt_compat import pyqtSignal
-from eli.gui.qt_compat import (
-    QCheckBox,
-    QComboBox,
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QMessageBox,
-    QProgressBar,
-    QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
-    QVBoxLayout,
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QTableWidget,
+    QTableWidgetItem, QVBoxLayout,
 )
 
 log = logging.getLogger(__name__)
@@ -46,9 +37,9 @@ _RESTRICTED_NOTE = (
 class VoiceDownloadDialog(QDialog):
     """Browse ELI's voices and fetch one on demand."""
 
-    voices_changed = pyqtSignal()
-    _rows_ready = pyqtSignal(list)
-    _download_done = pyqtSignal(dict)
+    voices_changed = Signal()
+    _rows_ready = Signal(list)
+    _download_done = Signal(dict)
 
     def __init__(self, parent=None):
         super().__init__(parent)

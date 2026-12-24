@@ -232,8 +232,8 @@ class _ReportTab(QWidget):
 
     _MAX_PREVIEW_BYTES = 200_000
     _MAX_TOTAL_EVIDENCE = 600_000
-    _status_sig = pyqtSignal(str)
-    _editor_sig = pyqtSignal(str)
+    _status_sig = Signal(str)
+    _editor_sig = Signal(str)
 
     def __init__(self, eli_callback=None, parent=None):
         super().__init__(parent)
@@ -1013,7 +1013,7 @@ class _ReportTab(QWidget):
         """Copy the current preview text to clipboard."""
         try:
             body = self._prompt_preview.toPlainText()
-            from eli.gui.qt_compat import QApplication
+            from PySide6.QtWidgets import QApplication
             cb = QApplication.clipboard()
             cb.setText(body)
             self._status.setText(f"Copied preview to clipboard ({len(body):,} chars).")

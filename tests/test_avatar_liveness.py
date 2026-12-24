@@ -63,7 +63,7 @@ def test_apply_tone_pitch_is_noop_at_neutral():
 
 
 def _qt_mocked():
-    from eli.gui.qt_compat import QWidget
+    from PySide6.QtWidgets import QWidget
     return "mock" in type(QWidget).__name__.lower() or type(QWidget).__module__.startswith("unittest")
 
 
@@ -72,7 +72,7 @@ def test_face_shows_thinking_and_lipsync():
         pytest.skip("Qt mocked")
     import os
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from eli.gui.qt_compat import QApplication
+    from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
     from eli.gui.widgets.eli_face import EliFaceWidget
     from eli.cognition import expression_state as es

@@ -6,12 +6,13 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from eli.gui import design
-from eli.gui.qt_compat import QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, Qt, pyqtSignal
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton
 
 
 class CommandBar(QFrame):
-    run = pyqtSignal(str)
-    dismissed = pyqtSignal()
+    run = Signal(str)
+    dismissed = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)

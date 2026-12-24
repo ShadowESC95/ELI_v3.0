@@ -32,7 +32,7 @@ from eli.gui.panels._qt import (
     QObject,
     QThread,
     QApplication,
-    pyqtSignal,
+    Signal,
 )
 from eli.plugins.permissions import ALLOW_ALWAYS, ALLOW_ONCE, DENY_ONCE, DENY_ALWAYS
 
@@ -157,7 +157,7 @@ class ConsentBridge(QObject):
     keeps the fail-closed rule true even when the UI is the thing that failed.
     """
 
-    _ask = pyqtSignal(object)
+    _ask = Signal(object)
 
     def __init__(self, parent=None, *, timeout_s: float = 300.0):
         super().__init__(parent)

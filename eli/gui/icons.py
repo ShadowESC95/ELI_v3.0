@@ -13,19 +13,9 @@ import math
 from collections.abc import Callable
 from functools import lru_cache
 
-try:
-    from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-    from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
-    from PySide6.QtWidgets import QApplication
-except ImportError:  # pragma: no cover - a source run on another binding
-    try:
-        from PyQt6.QtCore import QPointF, QRectF, QSize, Qt  # type: ignore[no-redef]
-        from PyQt6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient  # type: ignore[no-redef]
-        from PyQt6.QtWidgets import QApplication  # type: ignore[no-redef]
-    except ImportError:
-        from PyQt5.QtCore import QPointF, QRectF, QSize, Qt  # type: ignore[no-redef]
-        from PyQt5.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient  # type: ignore[no-redef]
-        from PyQt5.QtWidgets import QApplication  # type: ignore[no-redef]
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PySide6.QtWidgets import QApplication
 
 
 class _Draw:

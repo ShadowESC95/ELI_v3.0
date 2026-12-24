@@ -131,25 +131,8 @@ class _SimIDETab(QWidget):
         ev = QVBoxLayout(editor_widget)
         ev.setContentsMargins(0, 0, 0, 0)
 
-        if _QSCI:
-            self._editor = QsciScintilla()
-            lexer = QsciLexerPython(self._editor)
-            lexer.setDefaultFont(QFont("Courier New", 10))
-            self._editor.setLexer(lexer)
-            self._editor.setMarginType(0, QsciScintilla.MarginType.NumberMargin)
-            self._editor.setMarginWidth(0, "00000")
-            self._editor.setTabWidth(4)
-            self._editor.setIndentationsUseTabs(False)
-            self._editor.setAutoIndent(True)
-            self._editor.setBraceMatching(QsciScintilla.BraceMatch.SloppyBraceMatch)
-            self._editor.setCaretLineVisible(True)
-            self._editor.setCaretLineBackgroundColor(QColor("#1e2a3a"))
-            self._editor.setAutoCompletionSource(QsciScintilla.AutoCompletionSource.AcsAll)
-            self._editor.setAutoCompletionThreshold(2)
-            self._editor.setFolding(QsciScintilla.FoldStyle.BoxedTreeFoldStyle)
-        else:
-            from eli.gui.code_editor import PyCodeEditor
-            self._editor = PyCodeEditor()
+        from eli.gui.code_editor import PyCodeEditor
+        self._editor = PyCodeEditor()
 
         ev.addWidget(self._editor)
         h_splitter.addWidget(editor_widget)
@@ -197,15 +180,10 @@ class _SimIDETab(QWidget):
             layout.addWidget(self._eli_panel)
 
     def _get_code(self) -> str:
-        if _QSCI:
-            return self._editor.text()
         return self._editor.toPlainText()
 
     def _set_code(self, text: str):
-        if _QSCI:
-            self._editor.setText(text)
-        else:
-            self._editor.setPlainText(text)
+        self._editor.setPlainText(text)
         if _MPL and getattr(self, "_canvas", None) and getattr(self, "_fig", None):
             try:
                 self._fig.clear()

@@ -18,11 +18,11 @@ from eli_gaze_core.face_gaze import FaceGazeExtractor, open_camera
 from eli_gaze_core.calibration import GazeMapper, OneEuroLikeFilter
 
 try:
-    from PyQt6.QtCore import Qt, QTimer, QPoint
-    from PyQt6.QtGui import QPainter, QPixmap, QColor, QPen, QFont
-    from PyQt6.QtWidgets import QApplication, QWidget
-except Exception as exc:
-    raise SystemExit("PyQt6 is required. Install with: python -m pip install PyQt6\n" + str(exc))
+    from PySide6.QtCore import Qt, QTimer, QPoint
+    from PySide6.QtGui import QPainter, QPixmap, QColor, QPen, QFont
+    from PySide6.QtWidgets import QApplication, QWidget
+except ImportError as exc:
+    raise SystemExit("PySide6 is required. Install with: python -m pip install PySide6\n" + str(exc))
 
 
 class AvatarOverlay(QWidget):

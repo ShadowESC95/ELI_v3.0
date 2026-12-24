@@ -1629,17 +1629,7 @@ class ChromeIoMixin:
             sim = getattr(labs, "_sim_ide_tab", None)
             if labs is None or sim is None:
                 return False
-            content = path.read_text(encoding='utf-8', errors='replace')
-            if hasattr(sim, "_set_code"):
-                sim._set_code(content)
-            elif hasattr(sim, "_editor"):
-                editor = sim._editor
-                if hasattr(editor, "setText"):
-                    editor.setText(content)
-                else:
-                    editor.setPlainText(content)
-            else:
-                return False
+            sim._set_code(path.read_text(encoding='utf-8', errors='replace'))
             try:
                 sim._current_file = path
                 sim._file_label.setText(str(path))

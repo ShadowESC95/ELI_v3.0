@@ -727,7 +727,7 @@ class SettingsModelMixin:
                         QMessageBox.warning(self, "Create voice",
                                              f"Not a recognised audio/video clip: {path}")
                         return
-                    from eli.gui.qt_compat import QInputDialog
+                    from PySide6.QtWidgets import QInputDialog
                     default_name = _os.path.splitext(_os.path.basename(path))[0]
                     name, ok = QInputDialog.getText(self, "Name this voice",
                                                     "Voice name:", text=default_name)

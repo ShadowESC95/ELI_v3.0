@@ -9,22 +9,10 @@ from __future__ import annotations
 
 from typing import Any
 
-try:
-    from PySide6.QtCore import QLineF, QPointF, QRectF, QSize, Qt
-    from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QRadialGradient
-    from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QSizePolicy, QTabWidget,
-                                   QVBoxLayout, QWidget)
-except ImportError:  # pragma: no cover - a source run on another binding
-    try:
-        from PyQt6.QtCore import QLineF, QPointF, QRectF, QSize, Qt  # type: ignore[no-redef]
-        from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QRadialGradient  # type: ignore[no-redef]
-        from PyQt6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel,  # type: ignore[no-redef]
-                                     QSizePolicy, QTabWidget, QVBoxLayout, QWidget)
-    except ImportError:
-        from PyQt5.QtCore import QLineF, QPointF, QRectF, QSize, Qt  # type: ignore[no-redef]
-        from PyQt5.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QRadialGradient  # type: ignore[no-redef]
-        from PyQt5.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel,  # type: ignore[no-redef]
-                                     QSizePolicy, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import QLineF, QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QRadialGradient
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QSizePolicy, QTabWidget,
+                               QVBoxLayout, QWidget)
 
 from eli.gui import design, icons
 

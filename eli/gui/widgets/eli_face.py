@@ -16,7 +16,9 @@ import logging
 import math
 import random
 
-from eli.gui.qt_compat import QTimer, QWidget, QPainter, QPen, QBrush, QColor
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen
+from PySide6.QtWidgets import QWidget
 
 log = logging.getLogger(__name__)
 

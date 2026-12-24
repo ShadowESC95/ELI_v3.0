@@ -36,96 +36,18 @@ _LABS_PLOT_FILES = {
 def _labs_plot_literal(name: str) -> str:
     return repr(str(_LABS_PLOT_FILES[name]))
 
-_QT = None
-_QT_ERRORS = []
-
-_eli_qt_pref = str(os.environ.get("ELI_QT_API") or "").strip()
-if "PySide6.QtWidgets" in sys.modules or "PySide6" in sys.modules:
-    _QT_IMPORT_ORDER = ["PySide6", "PyQt6", "PyQt5"]
-elif "PyQt6.QtWidgets" in sys.modules or "PyQt6" in sys.modules:
-    _QT_IMPORT_ORDER = ["PyQt6", "PySide6", "PyQt5"]
-elif "PyQt5.QtWidgets" in sys.modules or "PyQt5" in sys.modules:
-    _QT_IMPORT_ORDER = ["PyQt5", "PySide6", "PyQt6"]
-elif _eli_qt_pref in {"PySide6", "PyQt6", "PyQt5"}:
-    _QT_IMPORT_ORDER = [_eli_qt_pref] + [
-        x for x in ("PySide6", "PyQt6", "PyQt5") if x != _eli_qt_pref
-    ]
-else:
-    _QT_IMPORT_ORDER = ["PySide6", "PyQt6", "PyQt5"]
-
-for _eli_qt_candidate in _QT_IMPORT_ORDER:
-    try:
-        if _eli_qt_candidate == "PySide6":
-            from PySide6.QtWidgets import (
-                QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QTabWidget, QSplitter,
-                QLabel, QPushButton, QLineEdit, QTextEdit, QPlainTextEdit,
-                QListWidget, QListWidgetItem, QTableWidget, QTableWidgetItem,
-                QGroupBox, QFormLayout, QComboBox, QCheckBox, QTreeView,
-                QFileDialog, QMessageBox, QInputDialog, QScrollArea,
-                QFileSystemModel, QHeaderView, QSizePolicy, QFrame,
-                QApplication, QProgressBar, QSpinBox, QDoubleSpinBox,
-                QAbstractItemView, QStackedWidget,
-            )
-            from PySide6.QtCore import Qt, QTimer, QThread, QObject, Signal as pyqtSignal, QSize
-            from PySide6.QtGui import QFont, QColor, QSyntaxHighlighter, QTextCharFormat
-            _QT = "PySide6"
-            break
-
-        if _eli_qt_candidate == "PyQt6":
-            from PyQt6.QtWidgets import (
-                QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QTabWidget, QSplitter,
-                QLabel, QPushButton, QLineEdit, QTextEdit, QPlainTextEdit,
-                QListWidget, QListWidgetItem, QTableWidget, QTableWidgetItem,
-                QGroupBox, QFormLayout, QComboBox, QCheckBox, QTreeView,
-                QFileDialog, QMessageBox, QInputDialog, QScrollArea,
-                QHeaderView, QSizePolicy, QFrame,
-                QApplication, QProgressBar, QSpinBox, QDoubleSpinBox,
-                QAbstractItemView, QStackedWidget,
-            )
-            try:
-                from PyQt6.QtWidgets import QFileSystemModel
-            except ImportError:
-                from PyQt6.QtGui import QFileSystemModel
-            from PyQt6.QtCore import Qt, QTimer, QThread, QObject, pyqtSignal, QSize
-            from PyQt6.QtGui import QFont, QColor, QSyntaxHighlighter, QTextCharFormat
-            _QT = "PyQt6"
-            break
-
-        if _eli_qt_candidate == "PyQt5":
-            from PyQt5.QtWidgets import (
-                QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QTabWidget, QSplitter,
-                QLabel, QPushButton, QLineEdit, QTextEdit, QPlainTextEdit,
-                QListWidget, QListWidgetItem, QTableWidget, QTableWidgetItem,
-                QGroupBox, QFormLayout, QComboBox, QCheckBox, QTreeView,
-                QFileDialog, QMessageBox, QInputDialog, QScrollArea,
-                QFileSystemModel, QHeaderView, QSizePolicy, QFrame,
-                QApplication, QProgressBar, QSpinBox, QDoubleSpinBox,
-                QAbstractItemView, QStackedWidget,
-            )
-            from PyQt5.QtCore import Qt, QTimer, QThread, QObject, pyqtSignal, QSize
-            from PyQt5.QtGui import QFont, QColor, QSyntaxHighlighter, QTextCharFormat
-            _QT = "PyQt5"
-            break
-
-    except ImportError as _eli_qt_err:
-        _QT_ERRORS.append(f"{_eli_qt_candidate}: {_eli_qt_err}")
-
-if _QT is None:
-    raise ImportError(
-        "Labs tab could not load a compatible Qt binding. Attempts: "
-        + " | ".join(_QT_ERRORS)
-    )
-
-try:
-    if _QT == "PyQt6":
-        from PyQt6.Qsci import QsciScintilla, QsciLexerPython
-    elif _QT == "PyQt5":
-        from PyQt5.Qsci import QsciScintilla, QsciLexerPython
-    else:
-        raise ImportError
-    _QSCI = True
-except ImportError:
-    _QSCI = False
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QTabWidget, QSplitter,
+    QLabel, QPushButton, QLineEdit, QTextEdit, QPlainTextEdit,
+    QListWidget, QListWidgetItem, QTableWidget, QTableWidgetItem,
+    QGroupBox, QFormLayout, QComboBox, QCheckBox, QTreeView,
+    QFileDialog, QMessageBox, QInputDialog, QScrollArea,
+    QFileSystemModel, QHeaderView, QSizePolicy, QFrame,
+    QApplication, QProgressBar, QSpinBox, QDoubleSpinBox,
+    QAbstractItemView, QStackedWidget,
+)
+from PySide6.QtCore import Qt, QTimer, QThread, QObject, Signal, QSize
+from PySide6.QtGui import QFont, QColor, QSyntaxHighlighter, QTextCharFormat
 
 try:
     import matplotlib

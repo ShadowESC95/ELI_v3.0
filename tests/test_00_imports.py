@@ -46,7 +46,6 @@ ALL_MODULES = [
     "eli.execution.router_enhanced",
     "eli.gui",
     "eli.gui.app",
-    "eli.gui.qt_compat",
     "eli.gui.docks",
     "eli.gui.docks.operator_console_dock",
     "eli.gui.docks.proactive_dock",

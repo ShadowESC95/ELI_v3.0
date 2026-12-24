@@ -695,7 +695,7 @@ def clipboard_set(text: str) -> Dict[str, Any]:
             log.debug("suppressed exception", exc_info=True)
 
     try:
-        from eli.gui.qt_compat import QApplication
+        from PySide6.QtWidgets import QApplication
         app = QApplication.instance()
         if app:
             app.clipboard().setText(text)
@@ -735,7 +735,7 @@ def clipboard_get() -> Dict[str, Any]:
             return {"ok": True, "text": out, "content": out, "response": out}
 
     try:
-        from eli.gui.qt_compat import QApplication
+        from PySide6.QtWidgets import QApplication
         app = QApplication.instance()
         if app:
             text = app.clipboard().text()

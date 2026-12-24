@@ -29,8 +29,8 @@ def test_screen_capture_worker_threads_use_signals_not_singleshot():
 
 def test_window_declares_and_connects_the_new_signals():
     src = _WINDOW.read_text(encoding="utf-8")
-    assert "_sc_ocr_done_sig = pyqtSignal(str)" in src
-    assert "_sc_eli_done_sig = pyqtSignal(str)" in src
+    assert "_sc_ocr_done_sig = Signal(str)" in src
+    assert "_sc_eli_done_sig = Signal(str)" in src
     assert "self._sc_ocr_done_sig.connect(self._sc_ocr_done, Qt.ConnectionType.QueuedConnection)" in src
     assert "self._sc_eli_done_sig.connect(self._sc_eli_done, Qt.ConnectionType.QueuedConnection)" in src
 

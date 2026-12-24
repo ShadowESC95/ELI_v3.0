@@ -30,7 +30,7 @@ This version fixes the compressed-corner movement problem by replacing simple ey
 - polynomial ridge regression
 - output gain control
 - velocity-aware smoothing
-- transparent always-on-top PyQt6 avatar overlay
+- transparent always-on-top PySide6 avatar overlay
 - JSON gaze/event bridge for later ELI integration
 - a cleaner modern ELI avatar asset
 

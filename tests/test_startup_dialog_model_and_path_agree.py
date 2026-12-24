@@ -244,7 +244,7 @@ def test_a_process_ending_while_a_start_up_worker_runs_waits_for_it(tmp_path):
         "app = QApplication([])\n"
         "from eli.gui.panels import startup\n"
         "class Slow(startup.QThread):\n"
-        "    finished_result = startup.pyqtSignal(int, str)\n"
+        "    finished_result = startup.Signal(int, str)\n"
         "    def run(self):\n"
         "        time.sleep(1)\n"
         "        print('worker finished', flush=True)\n"

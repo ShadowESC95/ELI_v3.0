@@ -265,8 +265,8 @@ def test_output_is_shown_as_it_was_printed_and_a_long_one_by_its_ends(monkeypatc
 
 def test_the_bar_lists_what_waits_and_runs_only_what_it_shows(monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    qt = pytest.importorskip("eli.gui.qt_compat")
-    app = qt.QApplication.instance() or qt.QApplication([])
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
     assert app is not None
     from eli.gui.widgets.command_bar import CommandBar
     monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)

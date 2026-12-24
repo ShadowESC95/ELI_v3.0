@@ -18,7 +18,7 @@ from eli.gui.panels._qt import (
     QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QLabel, QLineEdit, QTimer,
     QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
     QTabWidget, QThread, QToolButton, QVBoxLayout, QHBoxLayout, QWidget, Qt,
-    QApplication, now_hms, pyqtSignal,
+    QApplication, now_hms, Signal,
 )
 
 from eli.utils.log import get_logger
@@ -79,7 +79,7 @@ def _dialog_gpus() -> List[Dict[str, Any]]:
 class _PlanPreviewThread(QThread):
     """The load plan for the window's current choices, worked out off the window's thread (llama.cpp
     simulates the load: a second or two). Gives the plan's text and each card's share of the layers."""
-    finished_result = pyqtSignal(int, str, object)
+    finished_result = Signal(int, str, object)
 
     def __init__(self, generation: int, model_path: str, overrides: Dict[str, Any], parent=None, *,
                  superseded=None):
@@ -173,7 +173,7 @@ def _wait_for_workers() -> None:
 
 class _HwSummaryThread(QThread):
     """The "This machine" line, read off the window's thread (_hw_summary_text)."""
-    finished_result = pyqtSignal(int, str)
+    finished_result = Signal(int, str)
 
     def __init__(self, generation: int, ram_pct: int, parent=None):
         super().__init__(parent)
@@ -190,8 +190,8 @@ class _HwSummaryThread(QThread):
 
 
 class _GpuPackInstallThread(QThread):
-    finished_result = pyqtSignal(int, str)
-    progress_text = pyqtSignal(str)
+    finished_result = Signal(int, str)
+    progress_text = Signal(str)
 
     def __init__(self, argv: Optional[List[str]] = None, parent=None):
         super().__init__(parent)
@@ -460,7 +460,7 @@ class HardwareTuningLogRelay(logging.Handler):
 
 
 class HardwareTuningDock(QDockWidget):
-    log_line = pyqtSignal(str)
+    log_line = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__("Hardware Tuning", parent)
@@ -1461,7 +1461,7 @@ class StartupModelSelectionDialog(QDialog):
 
 class _SupportAssetsThread(QThread):
     """Fetch required embedder + voice weights (idempotent) off the UI thread."""
-    finished_result = pyqtSignal(dict)
+    finished_result = Signal(dict)
 
     def __init__(self, parent=None, *, force_network: bool = False):
         super().__init__(parent)

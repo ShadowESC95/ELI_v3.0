@@ -17,22 +17,13 @@ log = logging.getLogger(__name__)
 
 
 def _qt():
-    """Qt widget names, or None when no binding is importable."""
+    """Qt widget names, or None where PySide6 does not load (no display libraries, a headless machine)."""
     try:
-        from eli.gui.qt_compat import (  # noqa: F401
-            QApplication,
-            QDialog,
-            QHBoxLayout,
-            QLabel,
-            QLineEdit,
-            QMessageBox,
-            QPushButton,
-            Qt,
-            QVBoxLayout,
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import (
+            QApplication, QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QVBoxLayout,
         )
-    except Exception:
-        return None
-    if QApplication is None or getattr(QApplication, "__name__", "") == "_Stub":
+    except ImportError:
         return None
     return {
         "QApplication": QApplication,
@@ -61,9 +52,7 @@ def _ensure_app(qt: dict):
 
 
 def _run(dialog) -> int:
-    """exec() across PySide6/PyQt6 (exec) and PyQt5 (exec_)."""
-    runner = getattr(dialog, "exec", None) or getattr(dialog, "exec_")
-    return int(runner())
+    return int(dialog.exec())
 
 
 def _open_purchase_page() -> None:

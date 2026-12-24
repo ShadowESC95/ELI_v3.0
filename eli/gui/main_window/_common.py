@@ -83,52 +83,14 @@ try:
     from PySide6.QtWidgets import *
     from PySide6.QtCore import *
     from PySide6.QtGui import *
-    pyqtSignal = Signal
-    pyqtSlot = Slot
-    QT_VERSION = 6
-    QT_API = "PySide6"
-except ImportError as _pyside_error:
-    _qt_load_error = _pyside_error
+except ImportError as _qt_load_error:
+    from eli.utils.platform_compat import window_cannot_start
+    _why = "ELI's window cannot start. " + window_cannot_start(_qt_load_error)
     try:
-        from PyQt6.QtWidgets import *
-        from PyQt6.QtCore import *
-        from PyQt6.QtGui import *
-        QT_VERSION = 6
-        QT_API = "PyQt6"
-    except ImportError:
-        try:
-            from PyQt5.QtWidgets import *
-            from PyQt5.QtCore import *
-            from PyQt5.QtGui import *
-            QT_VERSION = 5
-            QT_API = "PyQt5"
-        except ImportError:
-            from eli.utils.platform_compat import window_cannot_start
-            _why = "ELI's window cannot start. " + window_cannot_start(_qt_load_error)
-            try:
-                print("❌ " + _why)
-            except UnicodeEncodeError:
-                print(_why.encode("ascii", "replace").decode("ascii"))
-            sys.exit(1)
-
-
-try:
-    if QT_API == "PyQt6":
-        from PyQt6.Qsci import QsciScintilla, QsciLexerPython
-        QSCI_AVAILABLE = True
-    elif QT_API == "PyQt5":
-        from PyQt5.Qsci import QsciScintilla, QsciLexerPython
-        QSCI_AVAILABLE = True
-    else:
-        QSCI_AVAILABLE = False
-except ImportError:
-    QSCI_AVAILABLE = False
-
-
-if not QSCI_AVAILABLE:
-    print("ℹ️  IDE using ELI's native code editor (line numbers, Python "
-          "highlighting, auto-indent). QScintilla is used instead only when "
-          "ELI runs under PyQt6/PyQt5.")
+        print("❌ " + _why)
+    except UnicodeEncodeError:
+        print(_why.encode("ascii", "replace").decode("ascii"))
+    sys.exit(1)
 
 
 try:

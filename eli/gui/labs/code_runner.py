@@ -5,7 +5,7 @@ from eli.gui.labs._common import *  # noqa: F401,F403
 
 
 class _CodeRunnerThread(QThread):
-    finished = pyqtSignal(str, str)
+    finished = Signal(str, str)
 
     def __init__(self, code: str, cwd: str):
         super().__init__()

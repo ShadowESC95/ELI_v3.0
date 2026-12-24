@@ -782,7 +782,7 @@ class ConversationMixin:
         done = getattr(self, "_voice_test_done", None)
         if done is None:
             class _Done(QObject):
-                result = pyqtSignal(object)
+                result = Signal(object)
             done = self._voice_test_done = _Done()
             done.result.connect(self._show_voice_test)
 

@@ -3,7 +3,11 @@ Governed operator console for proposals, goals, autonomy policy, event feed, sch
 """
 from __future__ import annotations
 
-from eli.gui import qt_compat as QtCompat
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import (
+    QComboBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QTextEdit,
+    QVBoxLayout, QWidget,
+)
 from eli.runtime.operator_state import operator_snapshot
 from eli.execution.operator_actions import set_proposal_state
 from eli.planning.operator_goal_actions import create_goal, set_goal_enabled
@@ -11,10 +15,9 @@ from eli.execution.operator_policy import VALID_POLICY_MODES, load_policy, set_p
 from eli.runtime.operator_feed import safe_operator_feed
 from eli.planning.autonomy_scheduler import scheduler_snapshot, scheduler_tick
 
-Qt = QtCompat.Qt
 
 
-class OperatorConsoleDock(QtCompat.QDockWidget):
+class OperatorConsoleDock(QDockWidget):
     def __init__(self, parent=None):
         super().__init__("ELI Operator Console", parent)
         self.setAllowedAreas(
@@ -22,89 +25,89 @@ class OperatorConsoleDock(QtCompat.QDockWidget):
             Qt.DockWidgetArea.RightDockWidgetArea
         )
 
-        root = QtCompat.QWidget()
-        layout = QtCompat.QVBoxLayout(root)
+        root = QWidget()
+        layout = QVBoxLayout(root)
 
-        btn_row = QtCompat.QHBoxLayout()
-        self.refresh_btn = QtCompat.QPushButton("Refresh")
-        self.scheduler_btn = QtCompat.QPushButton("Scheduler Tick")
-        self.goal_tick_btn = QtCompat.QPushButton("Goal Tick")
-        self.drain_btn = QtCompat.QPushButton("Drain Proposals")
+        btn_row = QHBoxLayout()
+        self.refresh_btn = QPushButton("Refresh")
+        self.scheduler_btn = QPushButton("Scheduler Tick")
+        self.goal_tick_btn = QPushButton("Goal Tick")
+        self.drain_btn = QPushButton("Drain Proposals")
         btn_row.addWidget(self.refresh_btn)
         btn_row.addWidget(self.scheduler_btn)
         btn_row.addWidget(self.goal_tick_btn)
         btn_row.addWidget(self.drain_btn)
         layout.addLayout(btn_row)
 
-        self.badges = QtCompat.QLabel("attention=0 | confirm=0 | blocked=0")
+        self.badges = QLabel("attention=0 | confirm=0 | blocked=0")
         layout.addWidget(self.badges)
 
-        layout.addWidget(QtCompat.QLabel("Policy mode"))
-        pol_row = QtCompat.QHBoxLayout()
-        self.policy_mode = QtCompat.QComboBox()
+        layout.addWidget(QLabel("Policy mode"))
+        pol_row = QHBoxLayout()
+        self.policy_mode = QComboBox()
         self.policy_mode.addItems(sorted(VALID_POLICY_MODES))
-        self.policy_reason = QtCompat.QLineEdit()
+        self.policy_reason = QLineEdit()
         self.policy_reason.setPlaceholderText("Policy reason")
-        self.policy_apply_btn = QtCompat.QPushButton("Apply Policy")
+        self.policy_apply_btn = QPushButton("Apply Policy")
         pol_row.addWidget(self.policy_mode)
         pol_row.addWidget(self.policy_reason)
         pol_row.addWidget(self.policy_apply_btn)
         layout.addLayout(pol_row)
 
-        self.summary = QtCompat.QTextEdit()
+        self.summary = QTextEdit()
         self.summary.setReadOnly(True)
         layout.addWidget(self.summary)
 
-        layout.addWidget(QtCompat.QLabel("Recent proposals"))
-        self.proposals = QtCompat.QListWidget()
+        layout.addWidget(QLabel("Recent proposals"))
+        self.proposals = QListWidget()
         layout.addWidget(self.proposals)
 
-        proposal_row = QtCompat.QHBoxLayout()
-        self.note = QtCompat.QLineEdit()
+        proposal_row = QHBoxLayout()
+        self.note = QLineEdit()
         self.note.setPlaceholderText("Operator note / reason")
-        self.approve_btn = QtCompat.QPushButton("Approve")
-        self.reject_btn = QtCompat.QPushButton("Reject")
-        self.defer_btn = QtCompat.QPushButton("Defer")
+        self.approve_btn = QPushButton("Approve")
+        self.reject_btn = QPushButton("Reject")
+        self.defer_btn = QPushButton("Defer")
         proposal_row.addWidget(self.note)
         proposal_row.addWidget(self.approve_btn)
         proposal_row.addWidget(self.reject_btn)
         proposal_row.addWidget(self.defer_btn)
         layout.addLayout(proposal_row)
 
-        layout.addWidget(QtCompat.QLabel("Goal mission control"))
-        goal_create = QtCompat.QHBoxLayout()
-        self.goal_title = QtCompat.QLineEdit()
+        layout.addWidget(QLabel("Goal mission control"))
+        goal_create = QHBoxLayout()
+        self.goal_title = QLineEdit()
         self.goal_title.setPlaceholderText("Goal title")
-        self.goal_objective = QtCompat.QLineEdit()
+        self.goal_objective = QLineEdit()
         self.goal_objective.setPlaceholderText("Goal objective")
-        self.goal_create_btn = QtCompat.QPushButton("Create Goal")
+        self.goal_create_btn = QPushButton("Create Goal")
         goal_create.addWidget(self.goal_title)
         goal_create.addWidget(self.goal_objective)
         goal_create.addWidget(self.goal_create_btn)
         layout.addLayout(goal_create)
 
-        self.goals = QtCompat.QListWidget()
+        self.goals = QListWidget()
         layout.addWidget(self.goals)
 
-        goal_toggle = QtCompat.QHBoxLayout()
-        self.goal_enable_btn = QtCompat.QPushButton("Enable Goal")
-        self.goal_disable_btn = QtCompat.QPushButton("Disable Goal")
+        goal_toggle = QHBoxLayout()
+        self.goal_enable_btn = QPushButton("Enable Goal")
+        self.goal_disable_btn = QPushButton("Disable Goal")
         goal_toggle.addWidget(self.goal_enable_btn)
         goal_toggle.addWidget(self.goal_disable_btn)
         layout.addLayout(goal_toggle)
 
-        layout.addWidget(QtCompat.QLabel("Attention queue"))
-        self.attention = QtCompat.QTextEdit()
+        layout.addWidget(QLabel("Attention queue"))
+        self.attention = QTextEdit()
         self.attention.setReadOnly(True)
         layout.addWidget(self.attention)
 
-        layout.addWidget(QtCompat.QLabel("Operator event feed"))
-        self.feed = QtCompat.QTextEdit()
+        layout.addWidget(QLabel("Operator event feed"))
+        self.feed = QTextEdit()
         self.feed.setReadOnly(True)
         layout.addWidget(self.feed)
 
-        layout.addWidget(QtCompat.QLabel("Self model / autonomy"))
-        self.self_model = QtCompat.QTextEdit()
+        layout.addWidget(QLabel("Self model / autonomy"))
+        self.self_model = QTextEdit()
         self.self_model.setReadOnly(True)
         layout.addWidget(self.self_model)
 
@@ -124,7 +127,7 @@ class OperatorConsoleDock(QtCompat.QDockWidget):
         self.goal_enable_btn.clicked.connect(lambda: self._set_goal_enabled(True))
         self.goal_disable_btn.clicked.connect(lambda: self._set_goal_enabled(False))
 
-        self._timer = QtCompat.QTimer(self)
+        self._timer = QTimer(self)
         self._timer.setInterval(10000)
         self._timer.timeout.connect(self.refresh_all)
         self._timer.start()
@@ -251,7 +254,7 @@ class OperatorConsoleDock(QtCompat.QDockWidget):
             title = str(rec.get("title") or rec.get("summary") or rec.get("proposal_id") or "proposal")
             state = str(rec.get("approval_state") or "pending")
             pid = str(rec.get("proposal_id") or rec.get("id") or "")
-            item = QtCompat.QListWidgetItem(f"[{state}] {title}")
+            item = QListWidgetItem(f"[{state}] {title}")
             try:
                 item.setData(Qt.ItemDataRole.UserRole, pid)
             except Exception:
@@ -264,7 +267,7 @@ class OperatorConsoleDock(QtCompat.QDockWidget):
             priority = str(goal.get("priority") or "normal")
             state = str(goal.get("status") or "active")
             gid = str(goal.get("goal_id") or "")
-            item = QtCompat.QListWidgetItem(f"[{priority}/{state}] {title}")
+            item = QListWidgetItem(f"[{priority}/{state}] {title}")
             try:
                 item.setData(Qt.ItemDataRole.UserRole, gid)
             except Exception:

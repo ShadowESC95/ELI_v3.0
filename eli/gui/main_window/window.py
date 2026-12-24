@@ -159,51 +159,51 @@ from eli.gui.main_window._mixins.tabs import TabsMixin
 
 
 class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin, ImageMixin, QuickActionsMixin, ScreenCaptureMixin, SelfImproveMixin, SettingsModelMixin, TabsMixin):
-    stt_transcript = pyqtSignal(str)
-    mic_unavailable_signal = pyqtSignal(str)
+    stt_transcript = Signal(str)
+    mic_unavailable_signal = Signal(str)
 
-    log_signal = pyqtSignal(str)
+    log_signal = Signal(str)
 
-    status_signal = pyqtSignal(str)
+    status_signal = Signal(str)
 
-    chat_response_signal = pyqtSignal(str)
-    chat_stream_signal = pyqtSignal(str)
+    chat_response_signal = Signal(str)
+    chat_stream_signal = Signal(str)
 
-    self_improve_failures_signal = pyqtSignal(str)
+    self_improve_failures_signal = Signal(str)
 
-    self_improve_improvements_signal = pyqtSignal(str)
-    self_improve_candidates_signal = pyqtSignal(list)
+    self_improve_improvements_signal = Signal(str)
+    self_improve_candidates_signal = Signal(list)
 
-    proactive_suggestions_signal = pyqtSignal(str)
+    proactive_suggestions_signal = Signal(str)
 
-    proactive_summary_signal = pyqtSignal(str)
+    proactive_summary_signal = Signal(str)
 
-    proactive_insights_signal = pyqtSignal(str)
+    proactive_insights_signal = Signal(str)
 
-    chat_image_generation_done_signal = pyqtSignal(object, dict, str)
+    chat_image_generation_done_signal = Signal(object, dict, str)
 
-    chat_image_generation_failed_signal = pyqtSignal(str)
+    chat_image_generation_failed_signal = Signal(str)
 
-    wizard_say_signal = pyqtSignal(str)
+    wizard_say_signal = Signal(str)
 
-    _mem_refresh_sig = pyqtSignal()
+    _mem_refresh_sig = Signal()
 
-    _runtime_stats_sig = pyqtSignal(object)
+    _runtime_stats_sig = Signal(object)
 
-    _sc_capture_sig  = pyqtSignal(str)
+    _sc_capture_sig  = Signal(str)
 
-    _qa_result_sig   = pyqtSignal(str)
+    _qa_result_sig   = Signal(str)
 
-    _generated_artifact_open_sig = pyqtSignal(object)
+    _generated_artifact_open_sig = Signal(object)
 
-    _conf_meta_update_sig = pyqtSignal()
+    _conf_meta_update_sig = Signal()
 
-    _ran_now_sig = pyqtSignal(str, bool)
+    _ran_now_sig = Signal(str, bool)
 
-    conversation_state_signal = pyqtSignal(str)
+    conversation_state_signal = Signal(str)
 
-    _sc_ocr_done_sig = pyqtSignal(str)
-    _sc_eli_done_sig = pyqtSignal(str)
+    _sc_ocr_done_sig = Signal(str)
+    _sc_eli_done_sig = Signal(str)
 
     def __init__(self):
         super().__init__()

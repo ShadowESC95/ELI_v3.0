@@ -82,7 +82,7 @@ class _CapabilityList(QListWidget):
 
 class _QABoard(QWidget):
     """Drop target for quick-action cards: each has the action's label, a Run button and a remove button."""
-    changed = pyqtSignal()
+    changed = Signal()
 
     def __init__(self, execute_fn, parent=None):
         super().__init__(parent)

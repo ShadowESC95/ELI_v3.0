@@ -45,7 +45,7 @@ class ModelJobs(QWidget):
     """The choices, each in a section `card(layout, title)` makes and labelled by `label(text)`: the Models page passes
     its own cards, the start-up window its own. `load(settings)` shows what is set, `chosen()` is what to save."""
 
-    image_model_chosen = pyqtSignal(str)
+    image_model_chosen = Signal(str)
 
     def __init__(self, card: Callable[[Any, str], QFormLayout], label: Callable[[str], QWidget], parent=None):
         super().__init__(parent)

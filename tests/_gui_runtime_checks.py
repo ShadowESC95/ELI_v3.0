@@ -18,7 +18,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-GUARDED = {"QsciScintilla", "QsciLexerPython", "_eli_runtime_publish"}
+GUARDED = {"_eli_runtime_publish"}
 
 
 def _annotation_positions(tree: ast.AST) -> set:

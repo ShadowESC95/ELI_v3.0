@@ -9,7 +9,7 @@ from eli.gui.panels._qt import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFormLayout, QGridLayout,
     QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
     QPushButton, QScrollArea, QSpinBox, QTabWidget, QTableWidget,
-    QTableWidgetItem, QTextEdit, QTimer, QVBoxLayout, QWidget, Qt, pyqtSignal,
+    QTableWidgetItem, QTextEdit, QTimer, QVBoxLayout, QWidget, Qt, Signal,
 )
 from eli.gui.panels.agent_wizard import AgentCreateDialog, AgentEditDialog
 
@@ -19,7 +19,7 @@ class AdvancedSettingsDialog(QDialog):
     Settings dialog: Agents, Models, Cognition, Marketplace, Self-Upgrade. Plugins are installed,
     enabled and removed in the Extensions tab (eli/gui/tabs/extensions_tab.py).
     """
-    _upgrade_log_sig  = pyqtSignal(str)
+    _upgrade_log_sig  = Signal(str)
 
     def __init__(self, parent=None, start_tab=0):
         super().__init__(parent)

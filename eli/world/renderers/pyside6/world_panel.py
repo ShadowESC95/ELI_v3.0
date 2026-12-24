@@ -2,18 +2,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, Tuple
 
-from eli.gui.qt_compat import (
-    QFrame,
-    QGraphicsView,
-    QHBoxLayout,
-    QLabel,
-    QPainter,
-    QProgressBar,
-    QPushButton,
-    QScrollArea,
-    QTimer,
-    QVBoxLayout,
-    QWidget,
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import (
+    QFrame, QGraphicsView, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 from eli.gui.widgets.eli_face import EliFaceWidget
 from eli.world.local_world_bridge import append_event, get_world_state

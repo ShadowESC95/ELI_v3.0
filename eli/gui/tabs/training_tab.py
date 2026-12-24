@@ -23,7 +23,7 @@ from eli.gui.panels._qt import (
     QTableWidgetItem, QTextEdit, QPlainTextEdit, QAbstractItemView, QHeaderView,
     QComboBox, QLineEdit, QGroupBox, QFormLayout, QSpinBox, QDoubleSpinBox,
     QStackedWidget, QMessageBox, QProgressBar, QSplitter, QFileDialog, QCheckBox,
-    Qt, QThread, QObject, pyqtSignal,
+    Qt, QThread, QObject, Signal,
 )
 from eli.utils.log import get_logger
 
@@ -49,10 +49,10 @@ RECIPES = {
 
 class _TrainWorker(QObject):
     """Runs the LoRA DAG off the GUI thread."""
-    progress = pyqtSignal(str)
-    step = pyqtSignal(int, int, object)
-    done = pyqtSignal(object)
-    failed = pyqtSignal(str)
+    progress = Signal(str)
+    step = Signal(int, int, object)
+    done = Signal(object)
+    failed = Signal(str)
 
     def __init__(self, target: str, params: dict):
         super().__init__()

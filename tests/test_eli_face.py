@@ -3,28 +3,11 @@ from __future__ import annotations
 
 import pytest
 
-_qt = pytest.importorskip("eli.gui.qt_compat")
-
-
-def _qt_is_mocked() -> bool:
-    """The test harness mocks PySide6 (MagicMock); real widget rendering can't run then."""
-    try:
-        from eli.gui.qt_compat import QWidget
-        return "mock" in type(QWidget).__name__.lower() or type(QWidget).__module__.startswith("unittest")
-    except Exception:
-        return True
-
 
 @pytest.fixture(scope="module")
 def _app():
-    if _qt_is_mocked():
-        pytest.skip("Qt is mocked in this test env — real face rendering verified out-of-suite")
-    try:
-        from eli.gui.qt_compat import QApplication
-        app = QApplication.instance() or QApplication([])
-    except Exception as e:
-        pytest.skip(f"Qt unavailable: {e}")
-    return app
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
 
 
 def test_every_palette_expression_has_a_face():
@@ -42,7 +25,7 @@ def test_face_params_fallback_to_neutral():
 
 
 def test_face_widget_renders_all_expressions(_app):
-    from eli.gui.qt_compat import QPixmap
+    from PySide6.QtGui import QPixmap
     from eli.gui.widgets.eli_face import EliFaceWidget, _FACES
     f = EliFaceWidget(poll_tone=False, size=120)
     f.resize(120, 120)
@@ -65,13 +48,11 @@ def test_face_polls_tone_when_enabled(_app, monkeypatch):
 
 
 def test_face_render_offscreen_smoke():
-    """Real (un-mocked) render of a couple of expressions, when PySide6 is genuinely
-    importable — proves paintEvent runs. Skipped under the harness Qt mock."""
-    if _qt_is_mocked():
-        pytest.skip("Qt mocked")
+    """A couple of expressions drawn offscreen: paintEvent runs."""
     import os
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from eli.gui.qt_compat import QApplication, QPixmap
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
     from eli.gui.widgets.eli_face import EliFaceWidget
     f = EliFaceWidget(poll_tone=False, size=100)

@@ -115,8 +115,8 @@ def download(kind: str, key: str, progress: Optional[Callable[[int, int], None]]
 
 
 class _DownloadThread(QThread):
-    progress = pyqtSignal(int)
-    finished_result = pyqtSignal(dict)
+    progress = Signal(int)
+    finished_result = Signal(dict)
 
     def __init__(self, kind: str, key: str, parent=None):
         super().__init__(parent)
@@ -140,7 +140,7 @@ class ModelCatalogue(QWidget):
     it to list the new model. The lists are read when it is first shown: they read the hardware and the speech
     library, and a window that holds it opens as fast as before."""
 
-    downloaded = pyqtSignal(dict)
+    downloaded = Signal(dict)
 
     def __init__(self, parent=None):
         super().__init__(parent)

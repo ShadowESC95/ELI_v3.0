@@ -26,24 +26,6 @@ def qapp():
     yield app
 
 
-def test_qt_compat_binding_resolved():
-    import eli.gui.qt_compat as qc
-    assert qc.QT_API in {"PySide6", "PyQt6", "PyQt5", "headless"}
-    for name in ("Qt", "QTimer", "QWidget", "QVBoxLayout", "Signal", "QDialogButtonBox"):
-        assert hasattr(qc, name) or name == "Signal"
-    assert callable(qc.pyqtSlot) and callable(qc.pyqtSignal)
-    assert qc.real_qt_available() is (qc.QT_API in {"PySide6", "PyQt6", "PyQt5"})
-
-
-def test_labs_tabs_use_the_binding_labs_chose():
-    """Two Labs tabs imported PySide6 by name inside their methods, past the binding Labs chose."""
-    import pathlib
-    labs = pathlib.Path(__file__).resolve().parents[1] / "eli" / "gui" / "labs"
-    for path in labs.glob("*_tab.py"):
-        text = path.read_text(encoding="utf-8")
-        assert "from PySide6" not in text and "import PySide6" not in text, path.name
-
-
 def test_coding_tab_constructs(qapp):
     from eli.gui.coding_tab import CodingTab
     w = CodingTab(parent_window=None)
