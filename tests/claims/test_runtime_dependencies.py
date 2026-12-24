@@ -49,6 +49,7 @@ DISTRIBUTION = {
     "pycrfsuite": "python-crfsuite",
     "win32com": "pywin32",
     "yara": "yara-python",
+    "Xlib": "python-xlib",
 }
 
 # Imported, never declared anywhere, and why.
