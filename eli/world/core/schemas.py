@@ -107,8 +107,6 @@ class WorldAction:
 @dataclass
 class EliWorldState:
     world_name: str = "Eli's World"
-    identity: Dict[str, Any] = field(default_factory=dict)
-    constitution: Dict[str, Any] = field(default_factory=dict)
     awareness: AwarenessState = field(default_factory=AwarenessState)
     avatar: AvatarState = field(default_factory=AvatarState)
     rooms: Dict[str, Dict[str, Any]] = field(default_factory=dict)
@@ -117,8 +115,6 @@ class EliWorldState:
     objects: Dict[str, WorldObject] = field(default_factory=dict)
     events: List[WorldEvent] = field(default_factory=list)
     actions: List[WorldAction] = field(default_factory=list)
-    goals: List[Dict[str, Any]] = field(default_factory=list)
-    habits: List[Dict[str, Any]] = field(default_factory=list)
     timestamp: float = field(default_factory=time)
 
     def to_dict(self) -> Dict[str, Any]:

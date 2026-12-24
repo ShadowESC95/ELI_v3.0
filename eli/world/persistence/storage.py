@@ -7,7 +7,6 @@ import threading
 from pathlib import Path
 from time import time
 from typing import Any, Dict, Optional
-from eli.world.agency.world_constitution import get_world_constitution, get_world_identity
 from eli.world.core.ontology import get_default_rooms
 from eli.world.core.schemas import AwarenessState, AvatarState, EliWorldState, WorldAction, WorldEvent, WorldObject
 
@@ -129,8 +128,6 @@ def _fit_all(cls, items) -> list:
 def _state_from_dict(data: Dict[str, Any]) -> EliWorldState:
     state = EliWorldState()
     state.world_name = data.get("world_name", state.world_name)
-    state.identity = data.get("identity") or get_world_identity()
-    state.constitution = data.get("constitution") or get_world_constitution()
     state.awareness = _fit(AwarenessState, data.get("awareness", {})) or AwarenessState()
     state.avatar = _fit(AvatarState, data.get("avatar", {})) or AvatarState()
     state.rooms = data.get("rooms") or get_default_rooms()
@@ -140,8 +137,6 @@ def _state_from_dict(data: Dict[str, Any]) -> EliWorldState:
     state.objects = {k: v for k, v in objects.items() if v is not None}
     state.events = _fit_all(WorldEvent, data.get("events", [])[-300:])
     state.actions = _fit_all(WorldAction, data.get("actions", [])[-300:])
-    state.goals = data.get("goals", [])
-    state.habits = data.get("habits", [])
     state.timestamp = data.get("timestamp", time())
     return state
 
@@ -169,7 +164,7 @@ class EliWorldStorage:
 
     def load(self) -> EliWorldState:
         if not self.state_path.exists():
-            state = EliWorldState(identity=get_world_identity(), constitution=get_world_constitution(), rooms=get_default_rooms())
+            state = EliWorldState(rooms=get_default_rooms())
             self.save(state)
             return state
         try:
@@ -198,16 +193,15 @@ class EliWorldStorage:
         except Exception:
             log.debug("could not file the corrupt world state aside", exc_info=True)
         _prune_corrupt_backups(self.state_path)
-        state = EliWorldState(identity=get_world_identity(), constitution=get_world_constitution(), rooms=get_default_rooms())
+        state = EliWorldState(rooms=get_default_rooms())
         self.save(state)
         return state
 
     def _stand_in(self, why: str) -> EliWorldState:
         """A default world to work with in memory while the one on disk cannot be read. It carries
         where it stands in for, and save() never writes it over that file: the next save after a
-        failed read used to replace the user's rooms, objects, goals and habits with the default."""
-        state = EliWorldState(identity=get_world_identity(), constitution=get_world_constitution(),
-                              rooms=get_default_rooms())
+        failed read used to replace the user's rooms and objects with the default."""
+        state = EliWorldState(rooms=get_default_rooms())
         object.__setattr__(state, "_stands_in_for", (str(self.state_path), why))
         return state
 

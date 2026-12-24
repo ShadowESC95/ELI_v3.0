@@ -4,8 +4,6 @@ from hashlib import sha1
 from time import time
 from typing import List, Optional
 
-from eli.world.agency.goal_ecology import decay_goals
-from eli.world.agency.habit_engine import ensure_default_habits
 from eli.world.agency.policy import EliWorldPolicy
 from eli.world.avatar.behaviour_controller import AvatarBehaviourController
 from eli.world.avatar.persona_mapper import PersonaToAvatarMapper
@@ -60,15 +58,7 @@ class EliWorldAutonomyEngine:
         self.persona_mapper = PersonaToAvatarMapper()
 
     def load(self) -> EliWorldState:
-        state = self.storage.load()
-        # Snapshot first: ensure_default_habits appends in place.
-        before = (list(state.habits or []), list(state.goals or []))
-        state.habits = ensure_default_habits(state.habits)
-        state.goals = decay_goals(state.goals)
-        # Persist only a real change; the world is read on timers.
-        if (state.habits, state.goals) != before:
-            self.storage.save(state)
-        return state
+        return self.storage.load()
 
     def save(self, state: EliWorldState) -> None:
         self.storage.save(state)
@@ -79,7 +69,6 @@ class EliWorldAutonomyEngine:
 
     def _ingest_event(self, event: WorldEvent, persona_text: str = "") -> EliWorldState:
         state = self.storage.load()
-        state.habits = ensure_default_habits(state.habits)
         state.events.append(event)
         state.events = state.events[-300:]
         self._update_awareness_from_event(state, event)
@@ -112,7 +101,6 @@ class EliWorldAutonomyEngine:
                     self._apply_action(state, action)
 
         state.actions = state.actions[-300:]
-        state.goals = decay_goals(state.goals)
         self.storage.append_event(event)
         if not self.storage.save(state):
             # The world on disk was not read (a stand-in), so nothing was kept; the caller is told.

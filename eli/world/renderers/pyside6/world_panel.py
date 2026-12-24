@@ -221,16 +221,11 @@ class EliWorldPanel(QWidget):
             lines.append(f"- plus {len(active) - 8} older active objects not shown here.")
         return "\n".join(lines)
 
-    def _identity_summary(self, state: Dict[str, Any]) -> str:
-        identity = state.get("identity") or {}
-        constitution = state.get("constitution") or {}
-        principles = constitution.get("principles") or []
-        purpose = identity.get("purpose") or "No world identity purpose recorded."
-        local = "local-only" if identity.get("local_only") else "local flag not asserted"
-        rules = "; ".join(str(p) for p in principles[:3])
-        if len(principles) > 3:
-            rules += f"; plus {len(principles) - 3} more rules"
-        return f"{_sentence(purpose)}\nState boundary: {local}.\nRules: {rules or 'No constitution principles recorded.'}"
+    @staticmethod
+    def _identity_summary() -> str:
+        from eli.world.agency.world_constitution import PRINCIPLES, PURPOSE
+        rules = "; ".join(PRINCIPLES[:3]) + (f"; plus {len(PRINCIPLES) - 3} more rules" if len(PRINCIPLES) > 3 else "")
+        return f"{_sentence(PURPOSE)}\nRules: {rules}"
 
     def refresh(self) -> None:
         try:
@@ -257,7 +252,7 @@ class EliWorldPanel(QWidget):
                     bar.setFormat(f"{_percent(awareness.get(key))}%")
             self.objects.setText(self._object_summary(state))
             self.recent.setText(_recent_lines(state.get("events") or [], limit=6))
-            self.identity.setText(self._identity_summary(state))
+            self.identity.setText(self._identity_summary())
             try:
                 from eli.cognition import tone_adaptor as _ta
                 cur = _ta.current_tone()
