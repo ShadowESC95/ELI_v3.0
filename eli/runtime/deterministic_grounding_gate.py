@@ -12,11 +12,8 @@ from typing import Any
 
 from eli.core.hardware_profile import describe_gpus as _describe_gpus
 
-try:
-    from eli.core.paths import canonical_root
-    PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
-except Exception:
-    PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from eli.core.paths import canonical_root
+PROJECT_ROOT = canonical_root(Path(__file__).resolve().parents[2])
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -35,11 +32,8 @@ def _artifacts_dir() -> Path:
     `PROJECT_ROOT / "artifacts"` reads a tree that is not there: the snapshot
     comes back empty and the memory report declares every database missing.
     """
-    try:
-        from eli.core.paths import data_dir as _dd
-        return Path(_dd())
-    except Exception:
-        return PROJECT_ROOT / "artifacts"
+    from eli.core.paths import data_dir as _dd
+    return Path(_dd())
 
 
 def _runtime_snapshot() -> dict[str, Any]:
@@ -507,18 +501,6 @@ def _eli_last_response_confidence_v2(mode_label: str = "") -> str:
     )
 
 
-def _eli_failure_analysis_v2() -> str:
-    return (
-        "Recent failure analysis:\n\n"
-        "Actual root cause: response-surface contamination.\n\n"
-        "1. SELF_REPORT was too broad. Casual identity prompts were treated like runtime diagnostics.\n"
-        "2. Personal memory and memory internals were conflated. 'What do you know about me?' should summarise user memory, not print DB tables.\n"
-        "3. Non-quick grounded actions were delegated to the model without guaranteed deterministic evidence. That creates slow, truncated, sometimes invented audits.\n"
-        "4. The wrapper stack is too deep. router_enhanced.py and executor_enhanced.py have repeated late wrappers, so the last wrapper wins and earlier intent contracts become fragile.\n"
-        "5. Generated-script handling needed deterministic safe paths for common scripts. The SQLite table-count script and GPU memory script should bypass free-form GGUF generation.\n\n"
-        "So no: the core failure is not that the model cannot answer. The failure is that the runtime lets diagnostic actions, chat persona, memory reports, and script generation share the same dirty corridor."
-    )
-
 
 def _render_v2(action: str, args: _EliMapping[str, _EliAny] | None = None, user_input: str = "", mode_label: str = "") -> str:
     a = str(action or "").upper()
@@ -542,9 +524,6 @@ def _render_v2(action: str, args: _EliMapping[str, _EliAny] | None = None, user_
 
     if a == "EXPLAIN_LAST_RESPONSE":
         return _eli_last_response_confidence_v2(mode_label)
-
-    if a in {"SELF_ANALYZE", "SELF_IMPROVE"}:
-        return _eli_failure_analysis_v2()
 
     return json.dumps(
         {
@@ -2395,8 +2374,6 @@ _ELI_V14_SURFACE_ACTIONS = {
     "PERSONAL_MEMORY_DEEP_EXPLAIN",
     "EXPLAIN_COGNITION_RUNTIME",
     "EXPLAIN_LAST_RESPONSE",
-    "SELF_ANALYZE",
-    "SELF_IMPROVE",
 }
 
 

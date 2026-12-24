@@ -61,8 +61,15 @@ def test_unknown_action_is_safe():
     assert isinstance(out, str) and _SENTINEL in out
 
 
+@pytest.mark.parametrize("action", ["SELF_ANALYZE", "SELF_IMPROVE"])
+def test_self_analysis_is_left_to_the_failure_records(action):
+    from eli.runtime.deterministic_grounding_gate import _ELI_V14_SURFACE_ACTIONS
+    assert action not in _ELI_V14_SURFACE_ACTIONS
+    assert _SENTINEL in render_action(action, {}, "analyse your recent failures")
+
+
 _INTROSPECTION_ACTIONS = [
-    "SELF_REPORT", "SELF_IMPROVE", "SELF_ANALYZE", "RUNTIME_AUDIT",
+    "SELF_REPORT", "RUNTIME_AUDIT",
     "PERSONAL_MEMORY_DEEP_EXPLAIN", "EXPLAIN_MEMORY_RUNTIME", "EXPLAIN_LAST_RESPONSE",
     "EXPLAIN_COGNITION_RUNTIME", "RESOLVE_RUNTIME_PATHS", "IMPORT_AUDIT",
     "GUI_RUNTIME_AUDIT", "SYNTHESISE_FROM_DETERMINISTIC_EVIDENCE",
