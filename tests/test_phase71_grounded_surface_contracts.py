@@ -121,8 +121,9 @@ def test_phase71_nonquick_grounded_contracts(case, mode, phase71_engine):
 def test_phase71_executor_uses_canonical_middleware_table():
     from eli.execution import executor_enhanced as mod
 
-    assert getattr(mod, "_ELI_EXECUTOR_CANONICAL_MIDDLEWARE_TABLE_V1", False) is True
-    assert hasattr(mod, "_ELI_EXECUTOR_MIDDLEWARE_TABLE")
+    names = [name for name, _mw in mod._ELI_EXECUTOR_MIDDLEWARE_TABLE]
+    assert "memory_count" in names and "identity_only" in names
+    assert mod.execute_action is mod.execute
 
 
 def test_phase71_router_uses_explicit_priority_pipeline():

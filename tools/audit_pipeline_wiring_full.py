@@ -138,9 +138,7 @@ def main() -> int:
         failures.append("Router priority pipeline flag is not active")
     if not hasattr(router_mod, "_ELI_ROUTE_PRIORITY_STAGES"):
         failures.append("Router stage table missing")
-    if not getattr(exec_mod, "_ELI_EXECUTOR_CANONICAL_MIDDLEWARE_TABLE_V1", False):
-        failures.append("Executor canonical middleware table flag is not active")
-    if not hasattr(exec_mod, "_ELI_EXECUTOR_MIDDLEWARE_TABLE"):
+    if not getattr(exec_mod, "_ELI_EXECUTOR_MIDDLEWARE_TABLE", ()):
         failures.append("Executor middleware table missing")
     if getattr(exec_mod, "execute_action", None) is not getattr(exec_mod, "execute", None):
         failures.append("execute_action is not bound to execute")
@@ -167,7 +165,7 @@ def main() -> int:
 
     print("=== Runtime Flags ===")
     print(f"router._ELI_ROUTE_PRIORITY_PIPELINE_V1={getattr(router_mod, '_ELI_ROUTE_PRIORITY_PIPELINE_V1', None)}")
-    print(f"executor._ELI_EXECUTOR_CANONICAL_MIDDLEWARE_TABLE_V1={getattr(exec_mod, '_ELI_EXECUTOR_CANONICAL_MIDDLEWARE_TABLE_V1', None)}")
+    print(f"executor middleware={[name for name, _mw in getattr(exec_mod, '_ELI_EXECUTOR_MIDDLEWARE_TABLE', ())]}")
     print(f"grounding._ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1={getattr(gate_mod, '_ELI_DETERMINISTIC_GROUNDING_POLICY_ENGINE_V1', None)}")
     try:
         print(f"router.route bound to line {inspect.getsourcelines(router_mod.route)[1]}")

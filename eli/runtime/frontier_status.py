@@ -226,10 +226,8 @@ def _chatflow_wiring_status() -> Dict[str, Any]:
     try:
         from eli.execution import executor_enhanced as executor
 
-        result["executor_middleware_table"] = bool(
-            getattr(executor, "_ELI_EXECUTOR_CANONICAL_MIDDLEWARE_TABLE_V1", False)
-        )
         mws = getattr(executor, "_ELI_EXECUTOR_MIDDLEWARE_TABLE", ()) or ()
+        result["executor_middleware_table"] = bool(mws)
         result["executor_middleware_count"] = len(mws)
     except Exception:
         log.debug("suppressed exception", exc_info=True)

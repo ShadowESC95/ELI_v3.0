@@ -98,7 +98,7 @@ def _contract_counts() -> Dict[str, Any]:
         from eli.execution import executor_enhanced as executor
 
         table = getattr(executor, "_ELI_EXECUTOR_MIDDLEWARE_TABLE", ()) or ()
-        out["executor_middleware_table"] = bool(getattr(executor, "_ELI_EXECUTOR_CANONICAL_MIDDLEWARE_TABLE_V1", False))
+        out["executor_middleware_table"] = bool(table)
         out["executor_middleware_count"] = len(table)
     except Exception as exc:
         out["executor_middleware_error"] = f"{type(exc).__name__}: {exc}"

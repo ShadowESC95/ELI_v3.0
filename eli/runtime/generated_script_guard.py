@@ -176,30 +176,19 @@ _DOCUMENT_ACTIONS = frozenset({"GENERATE_DOCUMENT"})
 _SCRIPT_PATH_KEYS = ("script_path", "path", "file", "filepath", "saved_path", "output_path")
 
 
-def install(module_globals: dict[str, Any]) -> None:
-    """Wrap the executor's execute so a generated script is checked once it is written and a
-    generated document is saved and held as a document."""
-    orig = module_globals.get("execute")
-    if not callable(orig) or getattr(orig, "_eli_generated_script_guard", False):
-        return
-
-    def wrapped(action: Any = None, args: Any = None, *pargs: Any, **kwargs: Any):
-        act = str(action or kwargs.get("action") or "").upper()
-        data = args if isinstance(args, dict) else (kwargs.get("args") if isinstance(kwargs.get("args"), dict) else {})
-        result = orig(action, args, *pargs, **kwargs)
-        if act in _SCRIPT_ACTIONS and isinstance(result, dict):
-            for key in _SCRIPT_PATH_KEYS:
-                if not result.get(key):
-                    continue
-                bad, reason = _invalid_generated_script(result.get(key))
-                if bad:
-                    _quarantine(result.get(key), reason)
-                    msg = f"Generated script failed validation: {reason}. Artifact quarantined."
-                    return {"ok": False, "action": act, "error": msg, "content": msg, "response": msg}
-        if act in _DOCUMENT_ACTIONS:
-            return _normalise_document_result(result, data or {}, act)
-        return result
-
-    wrapped._eli_generated_script_guard = True
-    module_globals["execute"] = wrapped
-    module_globals["execute_action"] = wrapped
+def checked(action: str, args: dict[str, Any], result: Any) -> Any:
+    """What `action` returned, with a script it generated checked once written (one that fails validation is
+    quarantined and the run fails) and a generated document saved and held as a document."""
+    act = str(action or "").upper()
+    if act in _SCRIPT_ACTIONS and isinstance(result, dict):
+        for key in _SCRIPT_PATH_KEYS:
+            if not result.get(key):
+                continue
+            bad, reason = _invalid_generated_script(result.get(key))
+            if bad:
+                _quarantine(result.get(key), reason)
+                msg = f"Generated script failed validation: {reason}. Artifact quarantined."
+                return {"ok": False, "action": act, "error": msg, "content": msg, "response": msg}
+    if act in _DOCUMENT_ACTIONS:
+        return _normalise_document_result(result, args if isinstance(args, dict) else {}, act)
+    return result
