@@ -32,8 +32,10 @@ def draw_answer(answer: str, what: str, rows: Optional[List[Dict[str, Any]]] = N
     drawn = graphs.draw(lang, source)
     block = f"```{lang}\n{source.strip()}\n```"
     if not drawn.ok:
+        missing = ({"reason": "missing_tools", "missing_tools": ["dot"], "packages": {"dot": "graphviz"}}
+                   if drawn.error == graphs.missing_words() else {})
         return {"ok": False, "content": f"{drawn.error.splitlines()[0]}\n\n{block}", "error": drawn.error,
-                "source": source, "lang": lang}
+                "source": source, "lang": lang, **missing}
     from eli.tools.image_engine.image_engine.contracts import slug
     from eli.tools.image_engine.runtime_paths import image_outputs_dir
     stem = image_outputs_dir() / f"{slug(what, 'graph')}-{time.strftime('%Y%m%d-%H%M%S')}"
@@ -68,7 +70,7 @@ def _h_draw_graph(_a, args):
                                                 max_tokens=gguf_inference.available_generation_tokens(prompt, SYSTEM))
         done = draw_answer(answer, what, rows)
         error = done.get("error")
-        if done["ok"] or not error or error in tried or error == graphs.missing_words():
+        if done["ok"] or not error or error in tried or done.get("reason") == "missing_tools":
             return done
         tried.add(error)
         prompt = f"{what}\n\nThat was refused:\n{error}\n\nWrite it again, corrected."

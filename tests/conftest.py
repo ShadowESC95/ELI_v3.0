@@ -605,3 +605,15 @@ def pytest_sessionfinish(session, exitstatus):
               "written, made or deleted during the run:", *escaped, sep="\n  ")
         if os.environ.get("CI") or os.environ.get("ELI_TEST_STRICT_ISOLATION"):
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+@pytest.fixture()
+def nothing_found(tmp_path, monkeypatch):
+    """A PATH with nothing on it and no ELI install to look in."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    for key in ("ELI_INSTALL_ROOT", "ELI_PROJECT_ROOT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "nowhere" / "python"))
+    return tmp_path

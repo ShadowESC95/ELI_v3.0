@@ -821,7 +821,9 @@ def set_volume(level: Optional[int] = None, direction: Optional[str] = None, del
         except Exception as e:
             return {"ok": False, "error": str(e), "content": "Volume control failed", "response": "Volume control failed"}
 
-    return {"ok": False, "error": "No volume control tool found (install pulseaudio-utils: sudo apt install pulseaudio-utils)", "content": "Volume control failed", "response": "Volume control failed"}
+    return {"ok": False, "reason": "missing_tools", "missing_tools": ["pactl"], "packages": {"pactl": "pulseaudio-utils"},
+            "error": "No volume control program is installed (pactl or wpctl)",
+            "content": "Volume control failed", "response": "Volume control failed"}
 
 @entry_point("os_control", "press a key")
 def press_key(key: str) -> Dict[str, Any]:

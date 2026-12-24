@@ -567,8 +567,7 @@ def _winget_candidate(name: str) -> str:
         "tesseract": "UB-Mannheim.TesseractOCR",
         "tesseract-ocr": "UB-Mannheim.TesseractOCR",
         "yt-dlp": "yt-dlp.yt-dlp",
-        "playerctl": "playerctl.playerctl",
-        "scrot": "scrot.scrot",
+        "graphviz": "Graphviz.Graphviz",
     }
     return winget_ids.get(app, str(name or "").strip())
 
@@ -925,16 +924,17 @@ def diagnose_ide_generic() -> dict:
     return result
 
 
-def diagnose_program(name: str) -> dict:
+def diagnose_program(name: str, package: str = "") -> dict:
     """Whether an outside program an action needs (mpv, yt-dlp, tesseract, ...) is here, and how to install it
-    on this machine when it is not."""
+    on this machine when it is not: from `package` when its package is named otherwise (pactl comes in
+    pulseaudio-utils). The program, never the package, is what is looked for again after the install."""
     from eli.integrations.media.media_deps import media_tool_installed, normalize_media_tool_name
 
     tool = normalize_media_tool_name(name)
     if not tool:
         return _mk_result(
             False, "program", "", "status", "EMPTY_SUBJECT",
-            evidence=["No media tool name was provided."], repairable=False,
+            evidence=["No program name was provided."], repairable=False,
         )
     path = (find_program(tool) or "") if tool != "yt-dlp" else ""
     if media_tool_installed(tool):
@@ -945,10 +945,11 @@ def diagnose_program(name: str) -> dict:
             True, "program", tool, "status", "INSTALLED",
             evidence=ev, repairable=False,
         )
-    candidates = build_install_candidates(tool)
+    candidates = build_install_candidates(package or tool)
     return _mk_result(
         False, "program", tool, "install", "NOT_INSTALLED",
-        evidence=[f"{tool} -> not found on PATH or in ELI's Python environment"],
+        evidence=[f"{tool} -> not found on PATH or in ELI's Python environment"]
+                 + ([f"package -> {package}"] if package and package != tool else []),
         repairable=bool(candidates),
         repair_options=candidates,
     )
@@ -1138,10 +1139,7 @@ def render_failure_message(result: dict) -> str:
     if rc == "NOT_INSTALLED" and result.get("domain") == "program":
         subj = result.get("subject") or ""
         lead = f"Missing tool: {subj}."
-        reason = (
-            f"Verified reason: {subj} is required for direct media playback "
-            f"or desktop control and is not installed on this machine."
-        )
+        reason = f"Verified reason: what was asked needs {subj}, and it is not installed on this machine."
         if str(subj).lower() == "ydotool":
             reason += (
                 " On Wayland, ydotool also needs the ydotoold daemon running "
@@ -1508,8 +1506,9 @@ def capture_executor_failure(action: str, args: dict | None, result) -> str | No
         return None
 
     if str(result.get("reason") or "") == "missing_tools":
+        packages = result.get("packages") or {}
         for tool in list(result.get("missing_tools") or []):
-            diag = diagnose_program(tool)
+            diag = diagnose_program(tool, str(packages.get(tool) or ""))
             if not diag.get("ok"):
                 remember_failure(diag)
                 return offer_for_result(diag)

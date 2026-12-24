@@ -279,3 +279,22 @@ def test_a_package_that_exists_is_still_offered(monkeypatch):
                           repair_options=[{"source": "apt", "command": "sudo apt-get install -y gimp", "label": "Install gimp"}])
     assert gr.build_repair_plan(found)["commands"] == ["sudo apt-get install -y gimp"]
     assert gr.offer_for_result(found).rstrip().endswith("Would you like me to download/install it?")
+
+
+def test_a_failed_action_that_names_a_missing_program_gets_that_programs_diagnosis_and_install():
+    """Any action's failure, not only a media one: the program it names is looked for, the install comes from
+    the package that holds it through this machine's own package managers, and the program is what a yes
+    checks for afterwards."""
+    program, package = "eli-no-such-program", "eli-no-such-package"
+    offer = gr.capture_executor_failure("COPY_TO_CLIPBOARD", {}, {
+        "ok": False, "reason": "missing_tools", "missing_tools": [program], "packages": {program: package},
+        "response": "No clipboard program is installed."})
+    failure = gr.get_last_failure()
+    assert (failure["domain"], failure["subject"], failure["reason_code"]) == ("program", program, "NOT_INSTALLED")
+    assert f"package -> {package}" in failure["evidence"]
+    assert f"Missing tool: {program}." in offer and "media playback" not in offer
+    for option in failure.get("repair_options") or []:
+        assert package in option["command"] and program not in option["command"]
+    plan = gr.build_repair_plan(failure)
+    if plan:
+        assert plan["subject"] == program

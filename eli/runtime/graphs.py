@@ -6,7 +6,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 import tempfile
 import threading
 from dataclasses import dataclass
@@ -53,13 +52,7 @@ def forget() -> None:
 
 
 def missing_words() -> str:
-    if sys.platform == "darwin":
-        how = "brew install graphviz"
-    elif os.name == "nt":
-        how = "winget install Graphviz.Graphviz"
-    else:
-        how = "the system's package manager (the package is graphviz)"
-    return f"Graphviz is not installed here, so the graph cannot be drawn. Install it with {how}, then ask again."
+    return "Graphviz is not installed here, so the graph cannot be drawn."
 
 
 def _safe_env() -> Dict[str, str]:

@@ -20,18 +20,6 @@ def _program(folder, name):
     return str(path)
 
 
-@pytest.fixture()
-def nothing_found(tmp_path, monkeypatch):
-    """A PATH with nothing on it and no ELI install to look in."""
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    monkeypatch.setenv("PATH", str(empty))
-    for key in ("ELI_INSTALL_ROOT", "ELI_PROJECT_ROOT"):
-        monkeypatch.delenv(key, raising=False)
-    monkeypatch.setattr(sys, "executable", str(tmp_path / "nowhere" / "python"))
-    return tmp_path
-
-
 def test_a_program_beside_elis_python_is_found(nothing_found, monkeypatch):
     found = _program(nothing_found / "bin", "a-player")
     monkeypatch.setattr(sys, "executable", str(nothing_found / "bin" / "python"))

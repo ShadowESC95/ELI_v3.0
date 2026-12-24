@@ -12,9 +12,9 @@ Player priority (auto-select):
   configured/default player → active player → first available player
 
 Requirements:
-  - playerctl        (sudo apt install playerctl)
-  - pactl            (usually pre-installed with PulseAudio/PipeWire)
-  - amixer           (fallback, sudo apt install alsa-utils)
+  - playerctl
+  - pactl            (usually installed with PulseAudio/PipeWire)
+  - amixer           (fallback, from alsa-utils)
 """
 from __future__ import annotations
 
@@ -67,6 +67,16 @@ def _ok(msg: str) -> Dict[str, Any]:
 
 def _err(msg: str, **kw) -> Dict[str, Any]:
     return {"ok": False, "error": msg, "content": msg, "response": msg, **kw}
+
+
+def _no_playerctl() -> Dict[str, Any]:
+    return _err("playerctl, the program ELI controls media players with, is not installed.",
+                reason="missing_tools", missing_tools=["playerctl"])
+
+
+def _no_pactl(msg: str) -> Dict[str, Any]:
+    return _err(msg + ": pactl is not installed.", reason="missing_tools", missing_tools=["pactl"],
+                packages={"pactl": "pulseaudio-utils"})
 
 
 PLAYER_PRIORITY = [
@@ -351,7 +361,7 @@ def get_player_status(player: Optional[str] = None) -> Dict[str, Any]:
             return _err("No media player is currently running")
         if not platform.LINUX:
             return _err("No media player is currently running")
-        return _err("playerctl not installed — run: sudo apt install playerctl")
+        return _no_playerctl()
 
     if player:
         p = resolve_player_target(player, command="status")
@@ -384,10 +394,7 @@ def _playerctl(cmd: str, player: Optional[str] = None, extra: Optional[List[str]
     if not _has("playerctl"):
         if not platform.LINUX:
             return _portable_media_key(cmd)
-        return _err(
-            "playerctl not installed — run: sudo apt install playerctl",
-            install_hint="sudo apt install playerctl",
-        )
+        return _no_playerctl()
 
     if player:
         p = resolve_player_target(player, command=cmd)
@@ -539,7 +546,7 @@ def get_volume() -> Dict[str, Any]:
     if platform.WINDOWS:
         msg = _windows_volume_message(msg)
     elif platform.LINUX:
-        msg += ". Install pactl: sudo apt install pulseaudio-utils."
+        return _no_pactl(msg)
     return _err(msg)
 
 
@@ -581,8 +588,7 @@ def set_volume(level: int, player: Optional[str] = None) -> Dict[str, Any]:
         msg = _windows_volume_message(msg)
         hint = platform.volume_problem()["install"]
     elif platform.LINUX:
-        msg += ". Install pactl: sudo apt install pulseaudio-utils."
-        hint = "sudo apt install pulseaudio-utils"
+        return _no_pactl(msg)
     return _err(msg, install_hint=hint)
 
 
@@ -610,7 +616,7 @@ def mute(muted: bool = True) -> Dict[str, Any]:
     if platform.WINDOWS:
         msg = _windows_volume_message(msg)
     elif platform.LINUX:
-        msg += ". Install pactl: sudo apt install pulseaudio-utils."
+        return _no_pactl(msg)
     return _err(msg)
 
 
@@ -704,10 +710,10 @@ def clipboard_set(text: str) -> Dict[str, Any]:
         log.debug("suppressed exception", exc_info=True)
 
     if platform.LINUX:
-        return _err(
-            "No clipboard backend available. "
-            "Install xclip (sudo apt install xclip) or wl-clipboard (sudo apt install wl-clipboard)."
-        )
+        from eli.system.portable_app_control import display_server
+        program, package = ("wl-copy", "wl-clipboard") if display_server() == "wayland" else ("xclip", "xclip")
+        return _err(f"No clipboard program is installed: this desktop needs {program}.",
+                    reason="missing_tools", missing_tools=[program], packages={program: package})
     return _err("The system clipboard refused the text.")
 
 
