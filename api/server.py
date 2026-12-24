@@ -4,6 +4,7 @@ Provides REST endpoints for chat and command execution.
 """
 
 import os as _os, sys as _sys
+from eli.utils.programs import find_program
 _REPO_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _REPO_ROOT not in _sys.path:
     _sys.path.insert(0, _REPO_ROOT)
@@ -5128,7 +5129,6 @@ def _firewall_hint() -> dict:
     Windows a program refused at the system's first question stays blocked whatever port is opened."""
     import platform
     import shlex
-    import shutil
     from eli.runtime.server_util import effective_api_port, server_programs
     osname = platform.system().lower()
     port = str(effective_api_port())
@@ -5138,12 +5138,12 @@ def _firewall_hint() -> dict:
     executables = [p for p in programs if not p.endswith(".app")]
     cmds, tool, note = [], "", ""
     if osname == "linux":
-        if shutil.which("ufw"):
+        if find_program("ufw"):
             tool = "ufw"
             cmds = [f"sudo ufw allow from {subnet} to any port {port} proto tcp"]
             if hport:
                 cmds.append(f"sudo ufw allow from {subnet} to any port {hport} proto tcp")
-        elif shutil.which("firewall-cmd"):
+        elif find_program("firewall-cmd"):
             tool = "firewalld"
             cmds = [f"sudo firewall-cmd --add-port={port}/tcp",
                     f"sudo firewall-cmd --permanent --add-port={port}/tcp"]
@@ -5681,7 +5681,6 @@ def _open_browser_async(url: str, delay: float = 1.2) -> bool:
         return False
 
     def _launch():
-        import shutil
         import subprocess
         plat = _sys.platform
         try:
@@ -5693,7 +5692,7 @@ def _open_browser_async(url: str, delay: float = 1.2) -> bool:
         try:
             if plat.startswith("linux"):
                 for name in ("xdg-open", "gio", "sensible-browser", "gnome-open"):
-                    opener = shutil.which(name)
+                    opener = find_program(name)
                     if opener:
                         args = [opener, "open", url] if name == "gio" else [opener, url]
                         subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -16,6 +16,7 @@ import types
 import pytest
 
 import eli.core.hardware_profile as hp
+import shutil
 
 GIB = 1024 ** 3
 MIB = 1024 ** 2
@@ -153,7 +154,7 @@ def test_amd_cards_are_read_from_the_kernel_driver_without_rocm(tmp_path, monkey
 def test_rocm_smi_reads_every_card_when_the_driver_counters_are_absent(machine, monkeypatch):
     machine(_hw(has_gpu=True, gpu_vendor="amd", gpu_name="AMD GPU", total_vram_mb=49152, free_vram_mb=40000))
     monkeypatch.setattr(hp.sys, "platform", "linux")
-    monkeypatch.setattr(hp.shutil, "which", lambda name: "/usr/bin/rocm-smi" if name == "rocm-smi" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/rocm-smi" if name == "rocm-smi" else None)
     data = {f"card{i}": {"VRAM Total Memory (B)": str(24 * GIB), "VRAM Total Used Memory (B)": str(used * GIB)}
             for i, used in enumerate((4, 2))}
     _run_returns(monkeypatch, 0, json.dumps(data))
@@ -215,7 +216,7 @@ def test_dxgi_lists_this_machines_adapters():
 
 def test_macos_reads_apple_silicon_and_amd_cards(monkeypatch):
     monkeypatch.setattr(hp.sys, "platform", "darwin")
-    monkeypatch.setattr(hp.shutil, "which", lambda name: "/usr/sbin/ioreg" if name == "ioreg" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/sbin/ioreg" if name == "ioreg" else None)
     entries = [
         {"IOClass": "AGXAcceleratorG14X", "model": "Apple M2 Pro",
          "PerformanceStatistics": {"Device Utilization %": 12, "In use system memory": 2 * GIB}},

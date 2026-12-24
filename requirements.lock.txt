@@ -331,8 +331,6 @@ PyScreeze==1.0.1
 PySide6==6.11.1
 PySide6_Addons==6.11.1
 PySide6_Essentials==6.11.1
-pytesseract==0.3.13
-pytesseract==0.3.13
 pytest-cov==7.1.0
 pytest-timeout==2.4.0
 pytest==9.0.3

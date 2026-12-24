@@ -75,9 +75,9 @@ def _pending_media_install(monkeypatch):
     monkeypatch.setattr(gr, "render_repair_preview", lambda plan: ran.append("preview") or "Preview.")
     gr.clear_pending()
     gr.set_pending_for_test(
-        {"domain": "media_tool", "subject": "a player", "title": "Install a player",
+        {"domain": "program", "subject": "a player", "title": "Install a player",
          "commands": ["install a player"], "steps": [], "verification_steps": []},
-        {"ok": False, "domain": "media_tool", "subject": "a player"}, stage="offered")
+        {"ok": False, "domain": "program", "subject": "a player"}, stage="offered")
     return ran
 
 
@@ -195,12 +195,12 @@ def _confirmed_plan(monkeypatch, commands):
     ran = []
     monkeypatch.setattr(gr, "_run", lambda cmd, timeout=30: ran.append(cmd) or {"cmd": cmd, "rc": 0, "out": "", "err": ""})
     monkeypatch.setattr(gr, "_run_in_terminal", lambda cmd: ran.append(cmd) or {"cmd": cmd, "rc": 0, "out": "", "err": ""})
-    monkeypatch.setattr(gr, "diagnose_media_tool", lambda subject: {"ok": False, "evidence": ["still missing"]})
+    monkeypatch.setattr(gr, "diagnose_program", lambda subject: {"ok": False, "evidence": ["still missing"]})
     monkeypatch.setattr(gr, "write_incident", lambda *a, **k: None, raising=False)
     gr.set_pending_for_test(
-        {"domain": "media_tool", "subject": "a player", "title": "Install a player", "commands": commands,
+        {"domain": "program", "subject": "a player", "title": "Install a player", "commands": commands,
          "steps": [], "verification_steps": []},
-        {"ok": False, "domain": "media_tool", "subject": "a player"}, stage="previewed")
+        {"ok": False, "domain": "program", "subject": "a player"}, stage="previewed")
     return ran
 
 
@@ -244,7 +244,7 @@ def test_a_yes_never_stands_for_a_destructive_or_file_writing_step(monkeypatch):
 def test_an_offer_whose_yes_runs_it_shows_the_exact_commands_first(monkeypatch):
     """A media-tool install runs on the yes to its offer, so the offer itself shows what will run:
     the yes is to those commands, as it is to a previewed plan's."""
-    diag = {"ok": False, "domain": "media_tool", "subject": "a-player", "operation": "install",
+    diag = {"ok": False, "domain": "program", "subject": "a-player", "operation": "install",
             "reason_code": "NOT_INSTALLED", "repairable": True, "evidence": ["a-player -> not found"],
             "repair_options": [{"command": "sudo apt-get install -y a-player", "label": "Install a-player",
                                 "source": "apt"}]}

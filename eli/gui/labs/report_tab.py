@@ -4,6 +4,7 @@ from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
 from eli.gui.labs.bg_worker import _start_bg
+from eli.utils.programs import find_program
 
 
 class _ReportTab(QWidget):
@@ -3000,9 +3001,8 @@ class _ReportTab(QWidget):
 
     @staticmethod
     def _find_executable(names: List[str]) -> Optional[str]:
-        import shutil
         for n in names:
-            p = shutil.which(n)
+            p = find_program(n)
             if p:
                 return p
         return None
@@ -3047,8 +3047,8 @@ class _ReportTab(QWidget):
         """Convert Markdown → LuaLaTeX (article class). Pandoc-quality if pandoc
         is on PATH; otherwise lightweight regex conversion good enough for
         Overleaf import."""
-        import shutil, subprocess as _sp
-        if shutil.which("pandoc"):
+        import subprocess as _sp
+        if find_program("pandoc"):
             try:
                 proc = _sp.run(
                     ["pandoc", "-f", "markdown", "-t", "latex",

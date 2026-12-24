@@ -71,6 +71,5 @@ def test_ocr_never_reports_an_old_text_file_as_the_images_text(tmp_path, monkeyp
     failing.write_text("#!/bin/sh\nexit 1\n")
     failing.chmod(0o755)
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
-    monkeypatch.setitem(sys.modules, "pytesseract", None)
     rep = analyze_image_file(str(img), str(tmp_path / "out" / "report.md"), ocr=True)
     assert rep["ocr_text"] == ""

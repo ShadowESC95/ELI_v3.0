@@ -16,7 +16,6 @@ Usage:
 import os
 import re
 import sys
-import shutil
 import subprocess
 import threading
 import logging
@@ -25,6 +24,7 @@ import ctypes
 import ctypes.util
 from pathlib import Path
 from eli.plugins.sandbox import entry_point
+from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
 
@@ -348,7 +348,7 @@ _MACOS_APP_DIRS = (
 
 def _macos_app_exists(name: str) -> bool:
     """macOS apps are .app bundles, not PATH entries — which() never finds them."""
-    if shutil.which(name):
+    if find_program(name):
         return True
     dirs = (*_MACOS_APP_DIRS, str(Path.home() / "Applications"))
     return any((Path(d) / f"{name}.app").exists() for d in dirs)
@@ -372,10 +372,10 @@ def app_exists(name: str, platform_name: str | None = None) -> bool:
         if name.endswith(":") or name.startswith(("ms-", "shell:")):
             return True
         base = name[:-4] if name.lower().endswith(".exe") else name
-        return bool(shutil.which(name) or shutil.which(base))
+        return bool(find_program(name) or find_program(base))
     if platform == "android":
         return True
-    return bool(shutil.which(name.split()[0]))
+    return bool(find_program(name.split()[0]))
 
 
 def first_available(*candidates: str, platform_name: str | None = None) -> str | None:
@@ -403,7 +403,7 @@ def open_role(role: str, *paths: str) -> str | None:
             argv = ["open", "-a", cand, *paths]
         else:
             parts = [cand] if WINDOWS else cand.split()
-            argv = [shutil.which(parts[0]) or parts[0], *parts[1:], *paths]
+            argv = [find_program(parts[0]) or parts[0], *parts[1:], *paths]
         try:
             subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              **({} if WINDOWS else {"start_new_session": True}))
@@ -416,21 +416,21 @@ def open_role(role: str, *paths: str) -> str | None:
 def terminal_argv(argv: list[str]) -> list[str] | None:
     """Wrap ``argv`` so it runs in a visible terminal window on any OS; None when no terminal is found."""
     if WINDOWS:
-        if shutil.which("wt.exe"):
+        if find_program("wt.exe"):
             return ["wt.exe", *argv]
         for shell, flag in (("pwsh.exe", "-Command"), ("powershell.exe", "-Command")):
-            if shutil.which(shell):
+            if find_program(shell):
                 return [shell, "-NoExit", flag, subprocess.list2cmdline(argv)]
-        if shutil.which("cmd.exe"):
+        if find_program("cmd.exe"):
             return ["cmd.exe", "/k", subprocess.list2cmdline(argv)]
         return None
     if MACOS:
         term = first_available(*MACOS_APP_CANDIDATES["terminal"])
-        if term and shutil.which(term):
+        if term and find_program(term):
             return [term, *argv]
         return None
     for name, flags in TERMINAL_CANDIDATES:
-        if shutil.which(name):
+        if find_program(name):
             return [name, *flags, *argv]
     return None
 
@@ -559,7 +559,7 @@ def known_user_dir(name: str) -> str:
 def _executable_paths(name: str) -> list[str]:
     """Resolve an executable — PATH first, then common install locations."""
     found: list[str] = []
-    w = shutil.which(name)
+    w = find_program(name)
     if w:
         found.append(w)
     if LINUX and not ANDROID:
@@ -675,7 +675,7 @@ def open_app_uri(uri: str) -> bool:
         return False
 
     if LINUX and not ANDROID:
-        for argv in ([["xdg-open", u]] if shutil.which("xdg-open") else []):
+        for argv in ([["xdg-open", u]] if find_program("xdg-open") else []):
             try:
                 subprocess.Popen(
                     argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -684,7 +684,7 @@ def open_app_uri(uri: str) -> bool:
                 return True
             except Exception:
                 log.debug("suppressed open_app_uri exception", exc_info=True)
-        for argv in ([["gio", "open", u]] if shutil.which("gio") else []):
+        for argv in ([["gio", "open", u]] if find_program("gio") else []):
             try:
                 subprocess.Popen(
                     argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -695,7 +695,7 @@ def open_app_uri(uri: str) -> bool:
                 log.debug("suppressed open_app_uri exception", exc_info=True)
         return False
 
-    if ANDROID and shutil.which("termux-open-url"):
+    if ANDROID and find_program("termux-open-url"):
         try:
             subprocess.Popen(
                 ["termux-open-url", u],
@@ -738,7 +738,7 @@ def open_url(url: str) -> bool:
         if _linux_open_url(u):
             return True
 
-    if ANDROID and shutil.which("termux-open-url"):
+    if ANDROID and find_program("termux-open-url"):
         try:
             subprocess.Popen(
                 ["termux-open-url", u],
@@ -781,9 +781,9 @@ def _linux_open_url(url: str) -> bool:
                 return True
 
     argv_list: list[list[str]] = []
-    if shutil.which("xdg-open"):
+    if find_program("xdg-open"):
         argv_list.append(["xdg-open", url])
-    if shutil.which("gio"):
+    if find_program("gio"):
         argv_list.append(["gio", "open", url])
     for name in (
         "google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
@@ -829,13 +829,13 @@ def open_file(path: str | Path) -> bool:
     """Open a file with the system default application."""
     path = str(path)
     try:
-        if ANDROID and shutil.which("termux-open"):
+        if ANDROID and find_program("termux-open"):
             subprocess.Popen(["termux-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif WINDOWS:
             os.startfile(path)
         elif MACOS:
             subprocess.Popen(["open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif shutil.which("xdg-open"):
+        elif find_program("xdg-open"):
             subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
             return False
@@ -852,10 +852,10 @@ def open_app(app_name: str) -> bool:
         return False
     try:
         if ANDROID:
-            if shutil.which("monkey"):
+            if find_program("monkey"):
                 subprocess.Popen(["monkey", "-p", app, "1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return True
-            if shutil.which("am"):
+            if find_program("am"):
                 subprocess.Popen(
                     ["am", "start", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", app],
                     stdout=subprocess.DEVNULL,
@@ -867,13 +867,13 @@ def open_app(app_name: str) -> bool:
             if app.endswith(":") or app.startswith(("ms-", "shell:")):
                 os.startfile(app)
                 return True
-            exe = shutil.which(app) or shutil.which(f"{app}.exe")
+            exe = find_program(app) or find_program(f"{app}.exe")
             subprocess.Popen([exe or app], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return True
         if MACOS:
             subprocess.Popen(["open", "-a", app], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return True
-        executable = shutil.which(app)
+        executable = find_program(app)
         if executable:
             subprocess.Popen([executable], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return True
@@ -908,20 +908,20 @@ def notify(title: str, message: str) -> bool:
     Linux, Notification Center on macOS, plyer or a PowerShell toast on Windows."""
     try:
         if ANDROID:
-            if shutil.which("termux-notification"):
+            if find_program("termux-notification"):
                 subprocess.run(
                     ["termux-notification", "--title", title, "--content", message],
                     timeout=5, capture_output=True
                 )
                 return True
         elif LINUX:
-            if shutil.which("notify-send"):
+            if find_program("notify-send"):
                 subprocess.run(
                     ["notify-send", title, message],
                     timeout=5, capture_output=True
                 )
                 return True
-            if shutil.which("gdbus"):
+            if find_program("gdbus"):
                 return subprocess.run(
                     ["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
                      "--object-path", "/org/freedesktop/Notifications",
@@ -963,7 +963,7 @@ def powershell(script: str, *, timeout: float | None, winrt: bool = False,
     (a path with a $ or a quote in it was run as code). `stdin`: text sent as UTF-8, read by the script with
     POWERSHELL_STDIN, for values of any length. Return code 127 with no PowerShell, 1 when it ran past
     `timeout` seconds."""
-    exe = shutil.which("powershell") or (None if winrt else shutil.which("pwsh"))
+    exe = find_program("powershell") or (None if winrt else find_program("pwsh"))
     argv = [exe or "powershell", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_UTF8 + script]
     if not exe:
         return subprocess.CompletedProcess(argv, 127, "", "Windows PowerShell not found" if winrt else "PowerShell not found")
@@ -982,23 +982,23 @@ def copy_to_clipboard(text: str) -> bool:
     """Copy text to system clipboard."""
     try:
         if ANDROID:
-            if shutil.which("termux-clipboard-set"):
+            if find_program("termux-clipboard-set"):
                 p = subprocess.Popen(["termux-clipboard-set"], stdin=subprocess.PIPE, text=True)
                 p.communicate(text)
                 return p.returncode == 0
         elif LINUX:
-            if shutil.which("wl-copy"):
+            if find_program("wl-copy"):
                 p = subprocess.Popen(["wl-copy"], stdin=subprocess.PIPE, text=True)
                 p.communicate(text)
                 return p.returncode == 0
-            elif shutil.which("xclip"):
+            elif find_program("xclip"):
                 p = subprocess.Popen(
                     ["xclip", "-selection", "clipboard"],
                     stdin=subprocess.PIPE, text=True
                 )
                 p.communicate(text)
                 return p.returncode == 0
-            elif shutil.which("xsel"):
+            elif find_program("xsel"):
                 p = subprocess.Popen(
                     ["xsel", "--clipboard", "--input"],
                     stdin=subprocess.PIPE, text=True
@@ -1022,23 +1022,23 @@ def get_clipboard() -> str:
     """Get text from system clipboard."""
     try:
         if ANDROID:
-            if shutil.which("termux-clipboard-get"):
+            if find_program("termux-clipboard-get"):
                 return subprocess.check_output(
                     ["termux-clipboard-get"],
                     text=True, stderr=subprocess.DEVNULL
                 ).strip()
         elif LINUX:
-            if shutil.which("wl-paste"):
+            if find_program("wl-paste"):
                 return subprocess.check_output(
                     ["wl-paste", "--no-newline"],
                     text=True, stderr=subprocess.DEVNULL
                 ).strip()
-            elif shutil.which("xclip"):
+            elif find_program("xclip"):
                 return subprocess.check_output(
                     ["xclip", "-selection", "clipboard", "-o"],
                     text=True, stderr=subprocess.DEVNULL
                 ).strip()
-            elif shutil.which("xsel"):
+            elif find_program("xsel"):
                 return subprocess.check_output(
                     ["xsel", "--clipboard", "--output"],
                     text=True
@@ -1055,7 +1055,7 @@ def get_clipboard() -> str:
 
 def _linux_get_volume() -> int | None:
     import re
-    if shutil.which("wpctl"):
+    if find_program("wpctl"):
         try:
             out = subprocess.check_output(
                 ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
@@ -1066,7 +1066,7 @@ def _linux_get_volume() -> int | None:
                 return int(round(float(m.group(1)) * 100))
         except Exception:
             log.debug("wpctl get-volume failed", exc_info=True)
-    if shutil.which("pactl"):
+    if find_program("pactl"):
         try:
             out = subprocess.check_output(
                 ["pactl", "get-sink-volume", "@DEFAULT_SINK@"],
@@ -1076,7 +1076,7 @@ def _linux_get_volume() -> int | None:
             return int(m.group(1)) if m else None
         except Exception:
             log.debug("pactl get-sink-volume failed", exc_info=True)
-    if shutil.which("amixer"):
+    if find_program("amixer"):
         try:
             out = subprocess.check_output(
                 ["amixer", "get", "Master"],
@@ -1091,7 +1091,7 @@ def _linux_get_volume() -> int | None:
 
 def _linux_set_volume(level: int) -> bool:
     level = max(0, min(100, int(level)))
-    if shutil.which("wpctl"):
+    if find_program("wpctl"):
         try:
             subprocess.run(
                 ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{level}%"],
@@ -1100,7 +1100,7 @@ def _linux_set_volume(level: int) -> bool:
             return True
         except Exception:
             log.debug("wpctl set-volume failed", exc_info=True)
-    if shutil.which("pactl"):
+    if find_program("pactl"):
         try:
             subprocess.run(
                 ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{level}%"],
@@ -1109,7 +1109,7 @@ def _linux_set_volume(level: int) -> bool:
             return True
         except Exception:
             log.debug("pactl set-sink-volume failed", exc_info=True)
-    if shutil.which("amixer"):
+    if find_program("amixer"):
         try:
             subprocess.run(
                 ["amixer", "sset", "Master", f"{level}%"],
@@ -1124,7 +1124,7 @@ def _linux_set_volume(level: int) -> bool:
 def _linux_adjust_volume(delta: int) -> bool:
     sign = "+" if delta > 0 else "-"
     mag = abs(int(delta))
-    if shutil.which("wpctl"):
+    if find_program("wpctl"):
         try:
             subprocess.run(
                 ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{mag}%{sign}"],
@@ -1133,7 +1133,7 @@ def _linux_adjust_volume(delta: int) -> bool:
             return True
         except Exception:
             log.debug("wpctl adjust-volume failed", exc_info=True)
-    if shutil.which("pactl"):
+    if find_program("pactl"):
         try:
             subprocess.run(
                 ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{sign}{mag}%"],
@@ -1142,7 +1142,7 @@ def _linux_adjust_volume(delta: int) -> bool:
             return True
         except Exception:
             log.debug("pactl adjust-volume failed", exc_info=True)
-    if shutil.which("amixer"):
+    if find_program("amixer"):
         try:
             subprocess.run(
                 ["amixer", "sset", "Master", f"{mag}%{sign}"],
@@ -1156,7 +1156,7 @@ def _linux_adjust_volume(delta: int) -> bool:
 
 def _linux_set_muted(muted: bool) -> bool:
     flag = "1" if muted else "0"
-    if shutil.which("wpctl"):
+    if find_program("wpctl"):
         try:
             subprocess.run(
                 ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", flag],
@@ -1165,7 +1165,7 @@ def _linux_set_muted(muted: bool) -> bool:
             return True
         except Exception:
             log.debug("wpctl set-mute failed", exc_info=True)
-    if shutil.which("pactl"):
+    if find_program("pactl"):
         try:
             subprocess.run(
                 ["pactl", "set-sink-mute", "@DEFAULT_SINK@", flag],
@@ -1174,7 +1174,7 @@ def _linux_set_muted(muted: bool) -> bool:
             return True
         except Exception:
             log.debug("pactl set-sink-mute failed", exc_info=True)
-    if shutil.which("amixer"):
+    if find_program("amixer"):
         try:
             subprocess.run(
                 ["amixer", "sset", "Master", "mute" if muted else "unmute"],
@@ -1394,20 +1394,20 @@ def play_sound(path: str | Path) -> bool:
     path = str(path)
     try:
         if ANDROID:
-            if shutil.which("termux-media-player"):
+            if find_program("termux-media-player"):
                 subprocess.Popen(
                     ["termux-media-player", "play", path],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
                 )
                 return True
         elif LINUX:
-            if shutil.which("paplay"):
+            if find_program("paplay"):
                 subprocess.Popen(
                     ["paplay", path],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
                 )
                 return True
-            elif shutil.which("aplay"):
+            elif find_program("aplay"):
                 subprocess.Popen(
                     ["aplay", path],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
@@ -1508,19 +1508,19 @@ def wav_player_candidates() -> list[str]:
     Pulse layer), then aplay, whose ALSA "default" the server's plugin routes."""
     found: list[str] = []
     if ANDROID:
-        p = shutil.which("termux-media-player")
+        p = find_program("termux-media-player")
         if p:
             found.append(p)
         return found
     if WINDOWS:
         for name in ("powershell", "pwsh"):
-            p = shutil.which(name)
+            p = find_program(name)
             if p:
                 found.append(p)
                 break
         return found
     if MACOS:
-        p = shutil.which("afplay")
+        p = find_program("afplay")
         if p:
             found.append(p)
         return found
@@ -1528,7 +1528,7 @@ def wav_player_candidates() -> list[str]:
     order = {"pipewire": ("pw-play", "paplay", "aplay"),
              "pulseaudio": ("paplay", "aplay")}.get(server, ("aplay", "paplay"))
     for name in order:
-        p = shutil.which(name)
+        p = find_program(name)
         if p:
             found.append(p)
     return found
@@ -1715,14 +1715,14 @@ def native_input_tools() -> list:
         return []
     from eli.system.portable_app_control import display_server
     order = ("ydotool", "xdotool") if display_server() == "wayland" else ("xdotool", "ydotool")
-    return [tool for tool in order if shutil.which(tool) and (tool != "ydotool" or not old_ydotool())]
+    return [tool for tool in order if find_program(tool) and (tool != "ydotool" or not old_ydotool())]
 
 
 @functools.lru_cache(maxsize=1)
 def old_ydotool() -> bool:
     """Whether the ydotool installed is 0.1.x (Ubuntu 24.04, Debian 12): ELI sends ydotool 1.0's commands
     (key codes, button masks, the wheel), which 0.1.x does not take. 0.1.x still lists its recorder."""
-    path = shutil.which("ydotool")
+    path = find_program("ydotool")
     if not path:
         return False
     try:
@@ -1750,7 +1750,7 @@ def _keyboard_layout() -> dict:
     """This system's keyboard layout (model, layout, variant) as XKB names: XKB_DEFAULT_* when set, else
     what localectl reports, else the library's own defaults."""
     names = {k: os.environ.get(f"XKB_DEFAULT_{k.upper()}", "") for k in ("model", "layout", "variant")}
-    if not names["layout"] and shutil.which("localectl"):
+    if not names["layout"] and find_program("localectl"):
         try:
             out = subprocess.run(["localectl", "status"], capture_output=True, text=True, timeout=5).stdout
         except Exception:
@@ -2072,7 +2072,7 @@ def _debian_package(library: str) -> str | None:
         stem, _, version = library.partition(".so")
         stem = stem.lower().replace("_", "-")
         name = stem + ("-" if stem[-1:].isdigit() else "") + version.lstrip(".").split(".")[0]
-    if shutil.which("apt-cache"):
+    if find_program("apt-cache"):
         try:
             if subprocess.run(["apt-cache", "show", name], capture_output=True, timeout=30).returncode != 0:
                 return None
@@ -2093,18 +2093,18 @@ def install_command(libraries) -> tuple[str | None, list[str]]:
             wanted.append(package)
 
     libraries = list(dict.fromkeys(libraries))
-    if shutil.which("apt-get"):
+    if find_program("apt-get"):
         command = "sudo apt-get install -y"
         for library in libraries:
             add(_debian_package(library), library)
-    elif shutil.which("dnf") or shutil.which("zypper"):
-        command = "sudo dnf install -y" if shutil.which("dnf") else "sudo zypper install"
+    elif find_program("dnf") or find_program("zypper"):
+        command = "sudo dnf install -y" if find_program("dnf") else "sudo zypper install"
         wanted = ["'%s()(64bit)'" % library for library in libraries]
-    elif shutil.which("pacman"):
+    elif find_program("pacman"):
         command = "sudo pacman -S --needed"
         for library in libraries:
             add(next((package for start, package in _PACMAN if library.startswith(start)), None), library)
-    elif shutil.which("apk"):
+    elif find_program("apk"):
         command = "sudo apk add"
         wanted = ["so:" + library for library in libraries]
     else:
@@ -2142,7 +2142,7 @@ def missing_qt_libraries() -> list[str]:
     """Every system library the installed Qt asks for and this system does not have. An import
     stops at the first one; this lists them all, so they are installed in one go."""
     import re
-    if not LINUX or not shutil.which("ldd"):
+    if not LINUX or not find_program("ldd"):
         return []
     try:
         import importlib.util

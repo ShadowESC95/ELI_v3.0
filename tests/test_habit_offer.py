@@ -13,6 +13,7 @@ import pytest
 import eli.planning.habits as H
 from eli.planning.habits import _extract_hour_minute
 from eli.memory.memory import Memory
+import shutil
 
 
 @pytest.fixture
@@ -175,7 +176,7 @@ def test_a_use_whose_target_was_not_there_is_no_failure_of_the_action(tmp_path):
 def test_an_app_that_is_not_here_is_said_to_be_not_here(monkeypatch):
     from eli.system import portable_app_control as pac
     monkeypatch.setattr(pac, "_system", lambda: "linux")
-    monkeypatch.setattr(pac.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr(pac, "_app_running", lambda *a, **k: False)
     out = pac.open_app("commands yourself")
     assert out["ok"] is False and out["found"] is False and "No app called commands yourself is installed" in out["content"]

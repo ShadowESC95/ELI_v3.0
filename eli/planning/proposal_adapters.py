@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional, Sequence
+from eli.utils.programs import find_program
 
 
 @dataclass
@@ -95,13 +96,12 @@ _WRITING_OPTION_PREFIXES = ("--output", "-o", "--ext-diff", "--textconv", "-c", 
 
 def _run_read_only_git(argv: list, wd: Path, git_dir: Optional[Path], kwargs: dict) -> CompletedLike:
     import os
-    import shutil
     import subprocess
     if not git_dir:
         return CompletedLike(args=argv, returncode=128, stderr="not a git repo\n")
     if any(str(a).startswith(_WRITING_OPTION_PREFIXES) for a in argv[2:]):
         return CompletedLike(args=argv, returncode=1, stderr="not run: an option that writes or reconfigures\n")
-    git = shutil.which("git")
+    git = find_program("git")
     if not git:
         return CompletedLike(args=argv, returncode=127, stderr="git is not installed\n")
     try:

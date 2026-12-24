@@ -4,10 +4,10 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import shutil
 from typing import Any, Dict, List, Optional
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -44,7 +44,7 @@ def runnable(cmd: str) -> bool:
     if head.startswith(("/", "./", "../", "~", "$")) or "\\" in head or ":\\" in head:
         return True
     low = head.lower()
-    return bool(shutil.which(head)) or low in _POSIX_BUILTINS or low in _WINDOWS_CMD_BUILTINS
+    return bool(find_program(head)) or low in _POSIX_BUILTINS or low in _WINDOWS_CMD_BUILTINS
 
 
 def plain_line(cmd: str) -> str:
@@ -207,7 +207,7 @@ def _h_run_cmd(a, args):
                         else ["/bin/sh", "-c", cmd_str])
             else:
                 argv = [t.strip('"') for t in shlex.split(cmd_str, posix=not _pc_rc.WINDOWS)]
-                if (_pc_rc.WINDOWS and argv and not shutil.which(argv[0])
+                if (_pc_rc.WINDOWS and argv and not find_program(argv[0])
                         and argv[0].lower() in _WINDOWS_CMD_BUILTINS):
                     argv = ["cmd.exe", "/d", "/s", "/c", subprocess.list2cmdline(argv)]
             if not argv:

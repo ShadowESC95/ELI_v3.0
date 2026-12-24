@@ -1,7 +1,7 @@
 """Grounded remediation offers pip yt-dlp and OS packages for mpv."""
 from __future__ import annotations
 
-from eli.runtime.grounded_remediation import build_install_candidates, diagnose_media_tool
+from eli.runtime.grounded_remediation import build_install_candidates, diagnose_program
 
 
 def test_yt_dlp_install_candidate_includes_pip(monkeypatch):
@@ -27,7 +27,7 @@ def test_mpv_install_candidates_cross_platform(monkeypatch):
         lambda: "windows",
     )
     monkeypatch.setattr(
-        "eli.runtime.grounded_remediation.shutil.which",
+        "shutil.which",
         lambda cmd: "winget" if cmd == "winget" else None,
     )
     cands = build_install_candidates("mpv")
@@ -49,16 +49,16 @@ def test_diagnose_missing_mpv_offers_install(monkeypatch):
             "label": "Install mpv via apt",
         }],
     )
-    diag = diagnose_media_tool("mpv")
+    diag = diagnose_program("mpv")
     assert diag["ok"] is False
-    assert diag["domain"] == "media_tool"
+    assert diag["domain"] == "program"
     assert diag["repairable"] is True
     assert diag["repair_options"]
 
 
 def test_media_tool_yes_executes_on_first_affirmation(monkeypatch):
-    """Jess Iris Xe regression: 'yes' to mpv install must not stop at a preview
-    the LLM can narrate instead of running apt."""
+    """A yes to installing mpv runs the install; it does not stop at a preview the model could
+    narrate instead."""
     from eli.runtime import grounded_remediation as gr
 
     gr.clear_pending()
@@ -71,14 +71,14 @@ def test_media_tool_yes_executes_on_first_affirmation(monkeypatch):
     monkeypatch.setattr(gr, "execute_pending_plan", _fake_exec)
     gr.set_pending_for_test(
         {
-            "domain": "media_tool",
+            "domain": "program",
             "subject": "mpv",
             "title": "Install mpv",
             "commands": ["sudo apt-get install -y mpv"],
             "steps": [],
             "verification_steps": [],
         },
-        {"ok": False, "domain": "media_tool", "subject": "mpv"},
+        {"ok": False, "domain": "program", "subject": "mpv"},
         stage="offered",
     )
     out = gr.try_handle_query("yes")

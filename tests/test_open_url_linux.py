@@ -2,6 +2,7 @@
 import os
 
 from eli.utils import platform_compat as pc
+import shutil
 
 
 def _fake_paths(name):
@@ -19,7 +20,7 @@ def test_linux_open_url_uses_the_default_browser_first(monkeypatch):
     monkeypatch.delenv("ELI_BROWSER", raising=False)
     calls = []
     monkeypatch.setattr(pc, "_executable_paths", _fake_paths)
-    monkeypatch.setattr(pc.shutil, "which", lambda name: f"/usr/bin/{name}" if name in ("xdg-open", "gio") else None)
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}" if name in ("xdg-open", "gio") else None)
     monkeypatch.setattr(pc, "_linux_try_browser", lambda argv: calls.append(argv) or True)
     assert pc._linux_open_url("https://www.youtube.com/watch?v=test") is True
     assert calls == [["xdg-open", "https://www.youtube.com/watch?v=test"]]
@@ -39,7 +40,7 @@ def test_linux_open_url_skips_hung_firefox_when_there_is_no_default_handler(monk
         return base in {"chromium", "google-chrome"}
 
     monkeypatch.setattr(pc, "_executable_paths", _fake_paths)
-    monkeypatch.setattr(pc.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr(pc, "_linux_try_browser", _fake_try)
     assert pc._linux_open_url("https://www.youtube.com/watch?v=test") is True
     assert os.path.basename(calls[0][0]) == "google-chrome"

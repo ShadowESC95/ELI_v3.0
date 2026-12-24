@@ -13,6 +13,7 @@ import pytest
 
 from eli.planning import work_loop as wl
 from eli.planning.goal_models import GoalSpec
+import shutil
 
 
 _Goal = partial(GoalSpec, goal_id="g1", title="tidy the desk", objective="list my notes", priority=0.9)
@@ -588,9 +589,8 @@ def test_a_folder_where_the_program_goes_is_told_to_be_given_to_one(tmp_path):
 def test_a_file_the_system_will_not_start_is_told_what_runs_it(monkeypatch, tmp_path):
     """Told only to put "the program that runs files of its kind" in front of cost.py, the model made it executable, the
     shell read the Python as shell commands (status 2), and the task was given up."""
-    from eli.coding import sandbox
     from eli.execution.effectors.shell import _NO_PROGRAM, _READ_AS_SHELL, _not_started, _read_as_shell
-    monkeypatch.setattr(sandbox.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "python3" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}" if name == "python3" else None)
     cost, tool, plan = tmp_path / "cost.py", tmp_path / "tool.txt", tmp_path / "fix.sh"
     cost.write_text("price = 57\n")
     tool.write_text("#!/usr/bin/env ruby\nputs 1\n")

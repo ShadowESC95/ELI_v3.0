@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "scripts" / "eli_env.py"
@@ -395,7 +396,7 @@ def test_an_environment_is_made_with_pip_in_it(tmp_path):
 def test_without_venv_support_the_user_is_told_the_command_and_nothing_is_left_behind(tmp_path, monkeypatch):
     monkeypatch.setattr(eli_env, "_can_make_environments", lambda python: False)
     monkeypatch.setattr(eli_env, "_as_root", lambda command, quiet=False: False)
-    monkeypatch.setattr(eli_env.shutil, "which", lambda name: "/usr/bin/" + name if name == "apt-get" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/" + name if name == "apt-get" else None)
     got = eli_env.create(str(tmp_path))
     assert not got["ok"]
     assert "sudo apt-get install -y python%d.%d-venv" % HERE in got["fix"]
@@ -408,7 +409,7 @@ def test_venv_support_is_added_when_that_takes_no_password(tmp_path, monkeypatch
     monkeypatch.setattr(eli_env, "_can_make_environments", lambda python: bool(ran))
     monkeypatch.setattr(eli_env, "_as_root", lambda command, quiet=False: ran.append(command) or True)
     monkeypatch.setattr(eli_env, "_make", lambda python, target: made.append(target) or True)
-    monkeypatch.setattr(eli_env.shutil, "which", lambda name: "/usr/bin/" + name if name == "apt-get" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/" + name if name == "apt-get" else None)
     assert eli_env.create(str(tmp_path))["ok"]
     assert ran == [["apt-get", "install", "-y", "python%d.%d-venv" % HERE]]
     assert made == [eli_env.venv_dir(str(tmp_path))]
@@ -424,14 +425,14 @@ def test_a_system_with_no_package_lists_yet_refreshes_them_once(tmp_path, monkey
     monkeypatch.setattr(eli_env, "_can_make_environments", lambda python: ran[-2:] == ["update", "install"])
     monkeypatch.setattr(eli_env, "_as_root", as_root)
     monkeypatch.setattr(eli_env, "_make", lambda python, target: True)
-    monkeypatch.setattr(eli_env.shutil, "which", lambda name: "/usr/bin/" + name if name == "apt-get" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/" + name if name == "apt-get" else None)
     assert eli_env.create(str(tmp_path))["ok"]
     assert ran == ["install", "update", "install"]
 
 
 def test_a_system_whose_package_manager_is_unknown_is_still_told_what_is_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(eli_env, "_can_make_environments", lambda python: False)
-    monkeypatch.setattr(eli_env.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     got = eli_env.create(str(tmp_path))
     assert not got["ok"] and "venv" in got["fix"] and "installer again" in got["fix"]
 
@@ -812,7 +813,7 @@ def test_a_system_without_what_the_install_builds_with(tmp_path, root, can_add):
 
 def _only(monkeypatch, pc, *tools):
     """A system that has just these package tools."""
-    monkeypatch.setattr(pc.shutil, "which", lambda name: "/usr/bin/" + name if name in tools else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/" + name if name in tools else None)
 
 
 @pytest.mark.parametrize("tool,asks_for", [
@@ -886,7 +887,7 @@ def test_every_library_qt_lacks_is_found_at_once(monkeypatch, tmp_path):
     for name in ("libQt6Core.so.6", "libQt6Gui.so.6"):
         (qt / name).write_text("")
     monkeypatch.setattr(pc, "LINUX", True)
-    monkeypatch.setattr(pc.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/" + name)
 
     class Spec:
         submodule_search_locations = [str(tmp_path / "PySide6")]

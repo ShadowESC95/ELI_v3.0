@@ -21,6 +21,7 @@ import pytest
 from eli.perception import audio_stt
 from eli.perception.noise_floor import NoiseFloor
 from tests import _audio_fixtures as fx
+import shutil
 
 _CHUNK = 1024
 _CHUNK_S = _CHUNK / fx.SR
@@ -387,7 +388,7 @@ def _aec_world(monkeypatch, tmp_path, server):
 
     monkeypatch.setattr(platform_compat, "LINUX", True)
     monkeypatch.setattr(platform_compat, "sound_server", lambda: server)
-    monkeypatch.setattr(audio_stt.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(audio_stt.subprocess, "Popen", _Proc)
     monkeypatch.setattr(audio_stt.subprocess, "run", _run)
     monkeypatch.setattr(paths, "temp_path", lambda name: tmp_path / name)

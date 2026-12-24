@@ -387,7 +387,7 @@ def quiet_gpu_sources(monkeypatch):
     monkeypatch.setattr(hp, "_macos_accelerators", lambda: None)
     monkeypatch.setattr(hp, "_llama_cpp_cards", lambda: None)
     monkeypatch.setattr(hp, "_lspci_name_for_pci_addr", lambda addr: "")
-    monkeypatch.setattr(hp.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr(hp, "_DETECT_HW_CACHE", None)
     return hp
 

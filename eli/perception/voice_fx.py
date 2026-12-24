@@ -18,12 +18,12 @@ import io
 import json
 import logging
 import os
-import shutil
 import subprocess
 import tempfile
 import wave
 from pathlib import Path
 from typing import Any, Dict, Optional
+from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ _BUILTIN: Dict[str, Dict[str, Any]] = {
 
 
 def _has_ffmpeg() -> bool:
-    return shutil.which("ffmpeg") is not None
+    return find_program("ffmpeg") is not None
 
 
 def _presets_path() -> Path:

@@ -18,13 +18,13 @@ non-mqtt devices here; MQTT stays on its existing path.
 from __future__ import annotations
 
 import logging
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from eli.runtime.bt_platform import _sh as _run_tool
+from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
 
@@ -595,7 +595,7 @@ class BluetoothDriver(Driver):
         """Power on + pairable so outbound pairing to headphones works."""
         from eli.runtime import bt_platform as bp
         ok, _ = cls._bt_ensure_controller()
-        if not ok or bp.platform_kind() != "linux" or not shutil.which("bluetoothctl"):
+        if not ok or bp.platform_kind() != "linux" or not find_program("bluetoothctl"):
             return
         try:
             import subprocess
@@ -808,9 +808,9 @@ class BluetoothDriver(Driver):
         return res
 
     def _bt_action(self, addr, action, name: str = ""):
-        import shutil, sys
+        import sys
         if sys.platform == "darwin":
-            if not shutil.which("blueutil"):
+            if not find_program("blueutil"):
                 return {"ok": False, "error": "bluetooth on macOS needs blueutil (brew install blueutil)"}
             flag = {"connect": "--connect", "disconnect": "--disconnect",
                     "pair": "--pair", "trust": "--connect"}[action]
@@ -822,7 +822,7 @@ class BluetoothDriver(Driver):
             return res
         if sys.platform.startswith("win"):
             return self._windows_bt_action(addr, action, name=name)
-        if not shutil.which("bluetoothctl"):
+        if not find_program("bluetoothctl"):
             return {"ok": False, "error": "bluetooth: bluetoothctl not found (install bluez)"}
         import time as _time
         t0 = _time.time()
@@ -942,9 +942,9 @@ class BluetoothDriver(Driver):
 
     def _route_audio(self, addr, name: str = ""):
         """Make this Bluetooth device the system audio output."""
-        import shutil, sys, time
+        import sys, time
         if sys.platform == "darwin":
-            if shutil.which("SwitchAudioSource"):
+            if find_program("SwitchAudioSource"):
                 rc, out = self._sh(["SwitchAudioSource", "-t", "output", "-s", addr])
                 ok = rc == 0
                 res = {"ok": ok, "routed": ok, "output": out[:200]}
@@ -954,7 +954,7 @@ class BluetoothDriver(Driver):
             return {"ok": False, "error": "macOS audio routing needs switchaudio-osx (brew install switchaudio-osx)"}
         if sys.platform.startswith("win"):
             return self._windows_route_audio(addr)
-        if not shutil.which("pactl"):
+        if not find_program("pactl"):
             return {"ok": False, "error": "audio routing needs PulseAudio/PipeWire (pactl not found)"}
         info = self._bt_device_info(addr)
         dev_name = str(info.get("name") or info.get("alias") or name or "")
@@ -1053,4 +1053,4 @@ def install_driver(name: str, timeout: float = 600.0) -> Dict[str, Any]:
 def adb_available() -> bool:
     """Optional: the system `adb` binary makes Fire TV pairing more robust, but androidtv's
     pure-python adb works without it. Surfaced as a hint only."""
-    return shutil.which("adb") is not None
+    return find_program("adb") is not None

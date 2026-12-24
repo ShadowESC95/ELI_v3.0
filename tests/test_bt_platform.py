@@ -4,6 +4,7 @@ import sys
 import pytest
 
 import eli.runtime.bt_platform as bp
+import shutil
 
 
 def test_platform_kind_linux(monkeypatch):
@@ -29,7 +30,7 @@ def test_recovery_hint_linux_dynamic(monkeypatch):
 
 def test_recovery_hint_macos(monkeypatch):
     monkeypatch.setattr(bp, "platform_kind", lambda: "darwin")
-    monkeypatch.setattr(bp.shutil, "which", lambda t: None)
+    monkeypatch.setattr(shutil, "which", lambda t: None)
     assert "System Settings" in bp.recovery_hint([])
 
 
@@ -91,7 +92,7 @@ def test_an_adapter_with_no_address_file_is_read_without_a_traceback(monkeypatch
 
     (tmp_path / "hci0").mkdir()
     monkeypatch.setattr(bt.glob, "glob", lambda pattern: [str(tmp_path / "hci0")])
-    monkeypatch.setattr(bt.shutil, "which", lambda name: "/usr/bin/hciconfig" if name == "hciconfig" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/hciconfig" if name == "hciconfig" else None)
     monkeypatch.setattr(bt, "_sh", lambda cmd, timeout=4: (0, "hci0:\tType: Primary  Bus: USB\n"
                                                              "\tBD Address: AA:BB:CC:DD:EE:FF  ACL MTU: 1021:8\n\tUP RUNNING\n"))
     with caplog.at_level(logging.DEBUG):
@@ -122,7 +123,7 @@ def test_the_radio_snapshot_changes_nothing(monkeypatch):
     ran = []
     monkeypatch.setattr(bp, "platform_kind", lambda: "linux")
     monkeypatch.setattr(bp, "list_adapters", lambda: [bp.BtAdapter(id="hci0", state="down", source="kernel")])
-    monkeypatch.setattr(bp.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(bp, "_sh", lambda args, timeout=25.0, env=None: ran.append(args) or (0, "Powered: no"))
     status = bp.radio_status()
     assert status["powered"] is False

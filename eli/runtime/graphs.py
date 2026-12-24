@@ -33,8 +33,8 @@ def dot_program() -> str:
     with _lock:
         if "dot" in _found:
             return _found["dot"]
-    from eli.integrations.media.media_deps import resolve_binary
-    path = resolve_binary("dot")
+    from eli.utils.programs import find_program
+    path = find_program("dot") or ""
     if path:
         try:
             said = subprocess.run([path, "-V"], capture_output=True, text=True, stdin=subprocess.DEVNULL)

@@ -6,6 +6,7 @@ from enum import Enum
 import platform
 import sys
 from typing import Optional
+from eli.utils.programs import find_program
 
 
 class InstallProfile(str, Enum):
@@ -120,8 +121,7 @@ def install_script_for_profile(root, profile: Optional[InstallProfile] = None):
         script = root / "install.ps1"
         if not script.is_file():
             raise FileNotFoundError(f"install.ps1 not found under {root}")
-        import shutil
-        pwsh = shutil.which("pwsh") or shutil.which("powershell")
+        pwsh = find_program("pwsh") or find_program("powershell")
         if not pwsh:
             raise RuntimeError("PowerShell not found — cannot run install.ps1")
         argv = [

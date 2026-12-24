@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import shutil
 
 pytest.importorskip("dbus_fast")
 from dbus_fast import MessageType, Variant  # noqa: E402
@@ -88,7 +89,7 @@ def desktop(tmp_path, monkeypatch):
                         ("IS_X11", False), ("SESSION_TYPE", "wayland"), ("DESKTOP", "ubuntu:gnome")):
         monkeypatch.setattr(osc, name, value)
     monkeypatch.setattr(osc, "_check_tool", lambda _tool: False)
-    monkeypatch.setattr(osc.shutil, "which", lambda _tool: None)
+    monkeypatch.setattr(shutil, "which", lambda _tool: None)
     monkeypatch.setattr(osc.platform, "user_pictures_dir", lambda: pictures)
     monkeypatch.setattr(osc.platform, "user_dirs", lambda: {"pictures": str(pictures)})
     monkeypatch.setattr(osc, "_own_captures_dir", lambda: tmp_path / "screens")

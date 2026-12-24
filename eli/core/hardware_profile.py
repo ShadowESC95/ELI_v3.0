@@ -18,7 +18,6 @@ import os
 import re
 import sys
 import json
-import shutil
 import subprocess
 import multiprocessing
 import threading
@@ -29,6 +28,7 @@ from pathlib import Path
 from eli.utils.log import get_logger
 from eli.core import mem_units
 from eli.core.runtime_settings import ALL_GPU_LAYERS
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 from typing import Any, Dict, List, Optional, Tuple
@@ -327,7 +327,7 @@ def _external_tool_env() -> Dict[str, str]:
 def nvidia_smi_path() -> Optional[str]:
     """Absolute path to nvidia-smi, PATH or not (on Windows it is often only in System32 or the CUDA
     toolkit's folder)."""
-    found = shutil.which("nvidia-smi")
+    found = find_program("nvidia-smi")
     if found:
         return found
     if os.name == "nt":
@@ -356,7 +356,7 @@ def _macos_gpus() -> List[tuple]:
     """[(name, vram_mb)] on macOS. Apple Silicon reports unified memory."""
     if sys.platform != "darwin":
         return []
-    sp = shutil.which("system_profiler")
+    sp = find_program("system_profiler")
     if not sp:
         return []
     try:
@@ -488,7 +488,7 @@ def _macos_accelerators() -> Optional[List[Dict[str, Any]]]:
         return None
     import plistlib
     try:
-        raw = subprocess.run([shutil.which("ioreg") or "/usr/sbin/ioreg", "-r", "-d", "1", "-c", "IOAccelerator",
+        raw = subprocess.run([find_program("ioreg") or "/usr/sbin/ioreg", "-r", "-d", "1", "-c", "IOAccelerator",
                               "-a"], capture_output=True, timeout=10, check=False, env=_external_tool_env()).stdout
         entries = plistlib.loads(raw) if raw else []
     except Exception:
@@ -948,7 +948,7 @@ def _pci_addr_from_drm_device(dev: Path) -> str:
 
 @functools.lru_cache(maxsize=None)
 def _lspci_name_for_pci_addr(addr: str) -> str:
-    if not addr or not shutil.which("lspci"):
+    if not addr or not find_program("lspci"):
         return ""
     try:
         proc = subprocess.run(
@@ -1320,7 +1320,7 @@ def _amd_cards() -> Optional[List[Dict[str, Any]]]:
             cards.append(card)
         if cards:
             return cards
-    if not shutil.which("rocm-smi"):
+    if not find_program("rocm-smi"):
         return None
     try:
         proc = subprocess.run(["rocm-smi", "--showmeminfo", "vram", "--json"], timeout=6,
@@ -1453,7 +1453,7 @@ def get_live_gpu_telemetry() -> Dict[str, Any]:
         out["live_probe_failed"] = cards is None and nvidia_smi_path() is not None
     elif vendor == "amd" and sys.platform.startswith("linux") and not hw.gpu_integrated:
         cards = _cards_in_use(_amd_cards() or []) or None
-        out["live_probe_failed"] = cards is None and shutil.which("rocm-smi") is not None
+        out["live_probe_failed"] = cards is None and find_program("rocm-smi") is not None
     if not cards and os.name == "nt":
         cards = _cards_in_use(_windows_dxgi_adapters() or []) or None
     if not cards and sys.platform == "darwin":

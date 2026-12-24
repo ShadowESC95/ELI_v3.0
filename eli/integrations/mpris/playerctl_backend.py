@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -28,6 +27,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from eli.utils import platform_compat as platform
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -58,7 +58,7 @@ def _run(argv: List[str], timeout: int = 8, input_bytes: Optional[bytes] = None)
 
 def _has(cmd: str) -> bool:
     """Return True if command is on PATH."""
-    return shutil.which(cmd) is not None
+    return find_program(cmd) is not None
 
 
 def _ok(msg: str) -> Dict[str, Any]:

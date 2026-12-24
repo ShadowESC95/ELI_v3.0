@@ -59,6 +59,7 @@ from datetime import datetime
 
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 
 log = get_logger(__name__)
@@ -358,7 +359,7 @@ def detect_system_capabilities() -> Dict[str, Any]:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     try:
-        info['ollama_cli'] = shutil.which('ollama') is not None
+        info['ollama_cli'] = find_program('ollama') is not None
         from eli.core.hardware_profile import detect_hardware
         hw = detect_hardware()
         info['has_gpu'] = bool(hw.has_gpu)

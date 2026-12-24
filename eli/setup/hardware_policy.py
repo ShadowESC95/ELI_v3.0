@@ -14,10 +14,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 import re
-import shutil
 import subprocess
 import sys
 from typing import Optional
+from eli.utils.programs import find_program
 
 
 def _ps(script: str, timeout: float = 4.0) -> str:
@@ -111,7 +111,7 @@ def _ram_gb() -> Optional[int]:
 
 
 def _lspci_display_lines() -> list[str]:
-    if not shutil.which("lspci"):
+    if not find_program("lspci"):
         return []
     out = _run(["lspci"])
     return [
@@ -140,7 +140,7 @@ def _nvidia_smi_gpu_names() -> list[str]:
     the reliable signal — nvidia-smi returns nonzero on exactly this failure —
     so check that FIRST, before trusting any line of its stdout.
     """
-    if not shutil.which("nvidia-smi"):
+    if not find_program("nvidia-smi"):
         return []
     try:
         proc = subprocess.run(
@@ -167,13 +167,13 @@ def detect_accelerators() -> AcceleratorInventory:
     nvidia = amd = intel_igpu = intel_arc = qualcomm = False
     apple_metal = sys.platform == "darwin"
     smi_names = _nvidia_smi_gpu_names()
-    _nvidia_driver_broken = bool(shutil.which("nvidia-smi")) and not smi_names
+    _nvidia_driver_broken = bool(find_program("nvidia-smi")) and not smi_names
     if smi_names:
         nvidia = True
     elif _nvidia_driver_broken:
         notes.append("nvidia-smi present but driver unusable — not selecting CUDA")
 
-    if shutil.which("rocm-smi"):
+    if find_program("rocm-smi"):
         _rocm_out = _run(["rocm-smi", "--showproductname"], timeout=6.0)
         if re.search(r"(?i)card\s*\d|gpu\s*\[|series|radeon|instinct", _rocm_out) \
                 and not re.search(r"(?i)driver not initialized|not found|error", _rocm_out):

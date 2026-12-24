@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 
 import pytest
+import shutil
 
 
 def test_platform_capability_report_runs():
@@ -49,7 +50,7 @@ def test_windows_open_url_smoke(monkeypatch):
     import os
     opened = []
     monkeypatch.delenv("ELI_BROWSER", raising=False)
-    monkeypatch.setattr(pc.shutil, "which", lambda name: "chrome.exe" if name == "chrome" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "chrome.exe" if name == "chrome" else None)
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: opened.append(a[0]) or type("P", (), {"poll": lambda s: 0})())
     monkeypatch.setattr(os, "startfile", lambda target, *a: opened.append(target), raising=False)
     monkeypatch.setattr(pc, "WINDOWS", True)
@@ -97,7 +98,7 @@ def test_an_unreadable_volume_is_said(monkeypatch):
 def test_a_level_above_full_is_read_as_it_is(monkeypatch):
     """wpctl gives a factor (1.0 is 100%); "Volume: 1.05" was taken for a percentage and read as 1%."""
     from eli.utils import platform_compat as pc
-    monkeypatch.setattr(pc.shutil, "which", lambda c: "/usr/bin/wpctl" if c == "wpctl" else None)
+    monkeypatch.setattr(shutil, "which", lambda c: "/usr/bin/wpctl" if c == "wpctl" else None)
     for said, level in (("Volume: 0.65", 65), ("Volume: 1.05", 105), ("Volume: 0.40 [MUTED]", 40)):
         monkeypatch.setattr(pc.subprocess, "check_output", lambda *a, _said=said, **k: _said)
         assert pc._linux_get_volume() == level

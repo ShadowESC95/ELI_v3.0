@@ -6,12 +6,12 @@ Every branch degrades to a clear message; nothing here phones home.
 from __future__ import annotations
 
 import re
-import shutil
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 from eli.runtime.bt_platform import _sh
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -43,7 +43,7 @@ def _pactl_sink_descriptions() -> Dict[str, str]:
 
 def activate_bt_a2dp(addr: str) -> bool:
     """Switch a BlueZ card to high-quality A2DP playback — never HSP handsfree."""
-    if not shutil.which("pactl"):
+    if not find_program("pactl"):
         return False
     token = addr.replace(":", "_").upper()
     _, cards = _sh(["pactl", "list", "short", "cards"], timeout=10)
@@ -143,7 +143,7 @@ def wifi_status() -> Dict[str, Any]:
 
 
 def _wifi_status_linux() -> Dict[str, Any]:
-    if not shutil.which("nmcli"):
+    if not find_program("nmcli"):
         return {
             "available": False,
             "connected": False,
@@ -176,7 +176,7 @@ def _wifi_status_linux() -> Dict[str, Any]:
 
 
 def _wifi_status_win() -> Dict[str, Any]:
-    if not shutil.which("netsh"):
+    if not find_program("netsh"):
         return {"available": False, "connected": False, "ssid": "", "error": "netsh unavailable"}
     _, out = _sh(["netsh", "wlan", "show", "interfaces"], timeout=12)
     ssid_m = re.search(r"^\s*SSID\s*:\s*(.+)$", out, re.M | re.I)
@@ -196,7 +196,7 @@ def _wifi_status_win() -> Dict[str, Any]:
 
 
 def _wifi_status_mac() -> Dict[str, Any]:
-    tool = "networksetup" if shutil.which("networksetup") else None
+    tool = "networksetup" if find_program("networksetup") else None
     ssid = ""
     if tool:
         _, out = _sh(["networksetup", "-getairportnetwork", "en0"], timeout=8)
@@ -223,7 +223,7 @@ def wifi_scan() -> Dict[str, Any]:
 
 
 def _wifi_scan_linux() -> Dict[str, Any]:
-    if not shutil.which("nmcli"):
+    if not find_program("nmcli"):
         return {"ok": False, "error": "nmcli not found — install NetworkManager", "networks": []}
     _sh(["nmcli", "dev", "wifi", "rescan"], timeout=10)
     rc, out = _sh(["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY,IN-USE", "dev", "wifi", "list"], timeout=20)
@@ -251,7 +251,7 @@ def _wifi_scan_linux() -> Dict[str, Any]:
 
 
 def _wifi_scan_win() -> Dict[str, Any]:
-    if not shutil.which("netsh"):
+    if not find_program("netsh"):
         return {"ok": False, "error": "netsh unavailable", "networks": []}
     rc, out = _sh(["netsh", "wlan", "show", "networks", "mode=bssid"], timeout=20)
     if rc != 0:
@@ -284,7 +284,7 @@ def _wifi_scan_win() -> Dict[str, Any]:
 
 def _wifi_scan_mac() -> Dict[str, Any]:
     airport = "/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport"
-    if not shutil.which(airport) and not Path_exists(airport):
+    if not find_program(airport) and not Path_exists(airport):
         return {
             "ok": False,
             "error": "WiFi scan on macOS needs System Settings or airport CLI — ELI stays local; use the menu bar to join.",
@@ -326,7 +326,7 @@ def wifi_connect(ssid: str, password: str = "") -> Dict[str, Any]:
 
 
 def _wifi_connect_linux(ssid: str, password: str) -> Dict[str, Any]:
-    if not shutil.which("nmcli"):
+    if not find_program("nmcli"):
         return {"ok": False, "error": "nmcli not found — use your system WiFi settings"}
     args = ["nmcli", "dev", "wifi", "connect", ssid]
     if password:
@@ -381,7 +381,7 @@ def _add_wlan_profile(ssid: str, password: str) -> Tuple[bool, str]:
 
 
 def _wifi_connect_win(ssid: str, password: str) -> Dict[str, Any]:
-    if not shutil.which("netsh"):
+    if not find_program("netsh"):
         return {"ok": False, "error": "netsh unavailable"}
     if password:
         added, said = _add_wlan_profile(ssid, password)
@@ -397,7 +397,7 @@ def _wifi_connect_win(ssid: str, password: str) -> Dict[str, Any]:
 
 
 def _wifi_connect_mac(ssid: str, password: str) -> Dict[str, Any]:
-    if not shutil.which("networksetup"):
+    if not find_program("networksetup"):
         return {"ok": False, "error": "networksetup not found"}
     iface = _mac_wifi_iface()
     if not iface:
@@ -539,7 +539,7 @@ def route_audio_by_name(name: str) -> Dict[str, Any]:
 
 def refresh_bluetooth_audio() -> None:
     """Best-effort: wake A2DP profiles on connected BT devices so sinks appear in pactl."""
-    if not shutil.which("pactl") or not shutil.which("bluetoothctl"):
+    if not find_program("pactl") or not find_program("bluetoothctl"):
         return
     try:
         from eli.runtime import bt_platform as bp
@@ -575,11 +575,11 @@ def refresh_bluetooth_audio() -> None:
 def list_audio_outputs(*, refresh: bool = False) -> Dict[str, Any]:
     if refresh:
         refresh_bluetooth_audio()
-    if shutil.which("pactl"):
+    if find_program("pactl"):
         return _enrich_sinks_with_aliases(_list_sinks_pactl())
-    if shutil.which("wpctl"):
+    if find_program("wpctl"):
         return _enrich_sinks_with_aliases(_list_sinks_wpctl())
-    if sys.platform == "darwin" and shutil.which("SwitchAudioSource"):
+    if sys.platform == "darwin" and find_program("SwitchAudioSource"):
         return _enrich_sinks_with_aliases(_list_sinks_mac())
     if sys.platform.startswith("win"):
         return _enrich_sinks_with_aliases(_list_sinks_windows())
@@ -591,7 +591,7 @@ def list_audio_outputs(*, refresh: bool = False) -> Dict[str, Any]:
 
 
 def _list_sinks_pactl_raw() -> Dict[str, Any]:
-    if shutil.which("pactl"):
+    if find_program("pactl"):
         _, def_out = _sh(["pactl", "get-default-sink"], timeout=8)
         default = def_out.strip().splitlines()[0].strip() if def_out.strip() else ""
     else:
@@ -712,7 +712,7 @@ def set_default_audio(sink: str) -> Dict[str, Any]:
     if resolved:
         sink = str(resolved.get("id") or sink)
     label = str((resolved or {}).get("name") or sink)
-    if shutil.which("pactl"):
+    if find_program("pactl"):
         rc, out = _sh(["pactl", "set-default-sink", sink], timeout=10)
         moved = 0
         if rc == 0:
@@ -736,7 +736,7 @@ def set_default_audio(sink: str) -> Dict[str, Any]:
             "backend": "pactl",
             **({} if switched else {"error": f"default sink did not change (still {default_now or 'unknown'})"}),
         }
-    if shutil.which("wpctl"):
+    if find_program("wpctl"):
         target = sink if sink.isdigit() else None
         if not target:
             listed = _list_sinks_wpctl()
@@ -748,7 +748,7 @@ def set_default_audio(sink: str) -> Dict[str, Any]:
             return {"ok": False, "error": f"sink not found: {sink}"}
         rc, out = _sh(["wpctl", "set-default", target], timeout=10)
         return {"ok": rc == 0, "sink": sink, "output": out.strip()[:200], "backend": "wpctl"}
-    if sys.platform == "darwin" and shutil.which("SwitchAudioSource"):
+    if sys.platform == "darwin" and find_program("SwitchAudioSource"):
         rc, out = _sh(["SwitchAudioSource", "-s", sink, "-t", "output"], timeout=10)
         return {"ok": rc == 0, "sink": sink, "output": out.strip()[:200], "backend": "switchaudio-osx"}
     if resolved and resolved.get("is_default"):

@@ -228,7 +228,7 @@ def test_the_close_effector_signals_an_app_only_when_told_to_force_it(monkeypatc
     its "save your changes?". Without force it says the app needs force, and signals nothing."""
     from eli.execution.effectors import window_control as wc
     signalled = []
-    monkeypatch.setattr(wc.shutil, "which", lambda c, *a, **k: None)
+    monkeypatch.setattr(shutil, "which", lambda c, *a, **k: None)
     monkeypatch.setattr(pg, "check_kill_pattern", lambda pattern, full_cmdline=False: pg.KillPlan(
         allowed=True, reason="1 matching process(es), none protected", pattern=pattern,
         full_cmdline=full_cmdline, pids=[4242]))
@@ -250,7 +250,7 @@ def test_a_window_asked_to_close_is_reported_closed_only_once_the_app_is_gone(mo
     import eli.system.portable_app_control as pac
     from eli.utils import platform_compat
     monkeypatch.setattr(platform_compat, "LINUX", True)
-    monkeypatch.setattr(wc.shutil, "which", lambda c, *a, **k: "/usr/bin/wmctrl" if c == "wmctrl" else None)
+    monkeypatch.setattr(shutil, "which", lambda c, *a, **k: "/usr/bin/wmctrl" if c == "wmctrl" else None)
     monkeypatch.setattr(wc, "_run_ok", lambda argv, *a, **k: True)
     monkeypatch.setattr(pac, "wait_bound", lambda kind, key: 0.0)
     monkeypatch.setattr(pac, "_record_timing", lambda *a, **k: None)

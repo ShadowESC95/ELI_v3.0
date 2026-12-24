@@ -17,6 +17,7 @@ class of bug must be closed everywhere it appears, not just in new code.
 from __future__ import annotations
 
 from eli.system import portable_app_control as pac
+import shutil
 
 
 class _CP:
@@ -42,7 +43,7 @@ def test_osa_quote_handles_embedded_backslash_before_quote():
 
 def test_focus_app_darwin_uses_osa_quote(monkeypatch):
     monkeypatch.setattr(pac, "_system", lambda: "darwin")
-    monkeypatch.setattr(pac.shutil, "which", lambda c: "/usr/bin/osascript" if c == "osascript" else None)
+    monkeypatch.setattr(shutil, "which", lambda c: "/usr/bin/osascript" if c == "osascript" else None)
     calls = []
 
     def fake_run(args, timeout=8.0):
@@ -58,7 +59,7 @@ def test_focus_app_darwin_uses_osa_quote(monkeypatch):
 
 def test_window_exists_darwin_uses_osa_quote(monkeypatch):
     monkeypatch.setattr(pac, "_system", lambda: "darwin")
-    monkeypatch.setattr(pac.shutil, "which", lambda c: "/usr/bin/osascript" if c == "osascript" else None)
+    monkeypatch.setattr(shutil, "which", lambda c: "/usr/bin/osascript" if c == "osascript" else None)
     calls = []
 
     def fake_run(args, timeout=8.0):

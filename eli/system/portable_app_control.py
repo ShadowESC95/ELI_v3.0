@@ -5,13 +5,13 @@ import math
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import threading
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
+from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
 
@@ -205,7 +205,7 @@ def _iter_windows_apps() -> Iterable[AppCandidate]:
 
 
 def _iter_android_apps() -> Iterable[AppCandidate]:
-    pm = shutil.which("pm")
+    pm = find_program("pm")
     if not pm:
         return
     cp = _run([pm, "list", "packages"])
@@ -232,7 +232,7 @@ def iter_installed_apps() -> list[AppCandidate]:
 def terminal_program(name: str) -> bool:
     """Whether a name is a program on this machine that no installed app starts: one for a terminal ("nvidia-smi"),
     which opened as an app shows nothing."""
-    apps = iter_installed_apps() if "/" not in name and shutil.which(name) else []
+    apps = iter_installed_apps() if "/" not in name and find_program(name) else []
     return bool(apps) and not any(name.lower() in {str(app.name).lower(), *(os.path.basename(str(c)).lower() for c in app.command or ())}
                                   for app in apps)
 
@@ -430,15 +430,15 @@ def open_app(name: str) -> dict:
     if sysname == "linux":
         needles = _process_needles(target)
         was_running = _app_running(needles, loose=False)
-        found = bool(target.desktop_id or (target.command and shutil.which(target.command[0])) or shutil.which(target.name))
+        found = bool(target.desktop_id or (target.command and find_program(target.command[0])) or find_program(target.name))
         launched = False
-        launcher = shutil.which("gtk-launch")
+        launcher = find_program("gtk-launch")
         if launcher and target.desktop_id and _popen([launcher, target.desktop_id]):
             launched = True
-        elif target.command and shutil.which(target.command[0]) and _popen(target.command):
+        elif target.command and find_program(target.command[0]) and _popen(target.command):
             launched = True
         else:
-            exe = shutil.which(target.name)
+            exe = find_program(target.name)
             launched = bool(exe and _popen([exe]))
         if launched:
             up = _await_ready(target, needles, was_running)
@@ -455,7 +455,7 @@ def open_app(name: str) -> dict:
                            resolved=target.__dict__, ready=False)
 
     if sysname == "darwin":
-        opener = shutil.which("open")
+        opener = find_program("open")
         if opener and _popen([opener, "-a", target.name]):
             return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
 
@@ -467,7 +467,7 @@ def open_app(name: str) -> dict:
             return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
 
     if sysname == "android":
-        monkey = shutil.which("monkey")
+        monkey = find_program("monkey")
         if monkey and target.package:
             cp = _run([monkey, "-p", target.package, "1"])
             if cp.returncode == 0:
@@ -557,10 +557,10 @@ def _ask_linux_app_to_close(target: AppCandidate, needles: list[str]) -> str:
         return ""
     app_id = Path(str(target.desktop_id or "")).name
     app_id = app_id[:-len(".desktop")] if app_id.endswith(".desktop") else app_id
-    gapplication = shutil.which("gapplication")
+    gapplication = find_program("gapplication")
     if gapplication and app_id.count(".") >= 2 and _run([gapplication, "action", app_id, "quit"]).returncode == 0:
         return "the app to quit"
-    dbus_send = shutil.which("dbus-send")
+    dbus_send = find_program("dbus-send")
     if dbus_send:
         try:
             from eli.integrations.mpris.playerctl_backend import list_players
@@ -706,7 +706,7 @@ def close_app(name: str, force: bool = False) -> dict:
                            resolved=target.__dict__, kill_plan=res.get("plan"))
 
     if sysname == "darwin":
-        osascript = shutil.which("osascript")
+        osascript = find_program("osascript")
         if osascript:
             app = _osa_quote(target.name)
             cp = _run([osascript, "-e", f'if application "{app}" is running then tell application "{app}" to quit',
@@ -721,7 +721,7 @@ def close_app(name: str, force: bool = False) -> dict:
             return _closed_once_gone(target, [], "its window", pids=pids)
 
     if sysname == "android":
-        am = shutil.which("am")
+        am = find_program("am")
         if am and target.package:
             cp = _run([am, "force-stop", target.package])
             if cp.returncode == 0:
@@ -807,7 +807,7 @@ def minimize_app(name: str) -> dict:
         return _result(False, "MINIMIZE_APP", "No app name supplied.")
 
     if sysname == "linux":
-        for tool in [t for t in ("xdotool", *_wayland_window_tools()) if shutil.which(t)]:
+        for tool in [t for t in ("xdotool", *_wayland_window_tools()) if find_program(t)]:
             if tool == "wlrctl":
                 if _run([tool, "toplevel", "minimize", target.name]).returncode == 0:
                     return _result(True, "MINIMIZE_APP", f"Minimized app/window: {target.name}", resolved=target.__dict__)
@@ -821,7 +821,7 @@ def minimize_app(name: str) -> dict:
                            resolved=target.__dict__, display_server="wayland")
 
     if sysname == "darwin":
-        osascript = shutil.which("osascript")
+        osascript = find_program("osascript")
         if osascript:
             script = f'tell application "System Events" to set miniaturized of windows of process "{_osa_quote(target.name)}" to true'
             cp = _run([osascript, "-e", script])
@@ -832,7 +832,7 @@ def minimize_app(name: str) -> dict:
         return _result(True, "MINIMIZE_APP", f"Minimized app/window: {target.name}", resolved=target.__dict__)
 
     if sysname == "android":
-        input_bin = shutil.which("input")
+        input_bin = find_program("input")
         if input_bin and _run([input_bin, "keyevent", "KEYCODE_HOME"]).returncode == 0:
             return _result(True, "MINIMIZE_APP", "Sent current Android app to background/home.", resolved=target.__dict__)
 
@@ -862,7 +862,7 @@ def _found_windows(target: AppCandidate, name: str, tool: str = "wmctrl") -> lis
     title against the names. wmctrl's listing when installed, else `tool`'s own search (xdotool, kdotool)."""
     names = {str(n).strip().lower() for n in (target.name, name) if str(n or "").strip()}
     classes = names | set(_id_words(target))
-    wmctrl = shutil.which("wmctrl")
+    wmctrl = find_program("wmctrl")
     listing = _run([wmctrl, "-lx"]) if wmctrl and tool in ("wmctrl", "xdotool") else None
     if listing is not None and listing.returncode == 0:
         by_class, by_title = [], []
@@ -877,7 +877,7 @@ def _found_windows(target: AppCandidate, name: str, tool: str = "wmctrl") -> lis
                 by_title.append(parts[0])
         ids = by_class + by_title
         return [str(int(i, 16)) for i in ids] if tool == "xdotool" else ids
-    if tool in ("xdotool", "kdotool") and shutil.which(tool):
+    if tool in ("xdotool", "kdotool") and find_program(tool):
         ids: list[str] = []
         for flag, keys in (("--class", classes), ("--name", names)):
             for key in sorted(keys):
@@ -889,7 +889,7 @@ def _found_windows(target: AppCandidate, name: str, tool: str = "wmctrl") -> lis
 
 def _wayland_window_tools() -> list[str]:
     """Compositor-specific window tools that do work under Wayland."""
-    return [t for t in ("kdotool", "wlrctl") if shutil.which(t)]
+    return [t for t in ("kdotool", "wlrctl") if find_program(t)]
 
 
 def _wayland_window_advice(what: str) -> str:
@@ -934,7 +934,7 @@ def maximize_app(name: str) -> dict:
             if _run(["wmctrl", "-i", "-r", wid, "-b", "add,maximized_vert,maximized_horz"]).returncode == 0:
                 return _result(True, "MAXIMIZE_APP", f"Maximised app/window: {target.name}", resolved=target.__dict__)
 
-        for tool in [t for t in ("xdotool", *_wayland_window_tools()) if shutil.which(t)]:
+        for tool in [t for t in ("xdotool", *_wayland_window_tools()) if find_program(t)]:
             if tool == "wlrctl":
                 if _run([tool, "toplevel", "maximize", target.name]).returncode == 0:
                     return _result(True, "MAXIMIZE_APP", f"Maximised app/window: {target.name}", resolved=target.__dict__)
@@ -951,7 +951,7 @@ def maximize_app(name: str) -> dict:
                            resolved=target.__dict__, display_server="wayland")
 
     if sysname == "darwin":
-        osascript = shutil.which("osascript")
+        osascript = find_program("osascript")
         if osascript:
             script = (
                 f'tell application "System Events" to tell process "{_osa_quote(target.name)}" to '
@@ -981,7 +981,7 @@ def _linux_only(action: str, detail: str) -> dict:
 
 
 def _xdotool_key(keys: str) -> bool:
-    xdotool = shutil.which("xdotool")
+    xdotool = find_program("xdotool")
     return bool(xdotool and _run([xdotool, "key", keys]).returncode == 0)
 
 def _windows_shell(method: str) -> bool:
@@ -998,7 +998,7 @@ def _windows_send_keys(keys: str) -> bool:
 
 
 def _macos_keystroke(keys: str) -> bool:
-    osascript = shutil.which("osascript")
+    osascript = find_program("osascript")
     if not osascript:
         return False
     mapping = {
@@ -1040,7 +1040,7 @@ _MACOS_SCRIPTS = {
 
 
 def _macos_script(name: str) -> subprocess.CompletedProcess | None:
-    osascript = shutil.which("osascript")
+    osascript = find_program("osascript")
     return _run([osascript, "-e", _MACOS_SCRIPTS[name]]) if osascript else None
 
 
@@ -1053,11 +1053,11 @@ def focus_app(name: str) -> dict:
         for wid in _found_windows(target, name)[:1]:
             if _run(["wmctrl", "-i", "-a", wid]).returncode == 0:
                 return _result(True, "FOCUS_APP", f"Focused {target.name}.", resolved=target.__dict__)
-        ids = _found_windows(target, name, "xdotool") if shutil.which("xdotool") else []
+        ids = _found_windows(target, name, "xdotool") if find_program("xdotool") else []
         if ids and _run(["xdotool", "windowactivate", ids[0]]).returncode == 0:
             return _result(True, "FOCUS_APP", f"Focused {target.name}.", resolved=target.__dict__)
     if sysname == "darwin":
-        osascript = shutil.which("osascript")
+        osascript = find_program("osascript")
         if osascript and _run([osascript, "-e", f'tell application "{_osa_quote(target.name)}" to activate']).returncode == 0:
             return _result(True, "FOCUS_APP", f"Focused {target.name}.", resolved=target.__dict__)
     if sysname == "windows" and _windows_window(target, name, "focus").returncode == 0:
@@ -1099,7 +1099,7 @@ def active_window_matches(name: str) -> bool:
         active = _x11_active_window()
         if active is not None:
             return needle in active[0] or needle in active[1]
-        xdotool = shutil.which("xdotool")
+        xdotool = find_program("xdotool")
         if xdotool:
             cp = _run([xdotool, "getactivewindow", "getwindowclassname"])
             if cp.returncode == 0 and needle in cp.stdout.strip().lower():
@@ -1108,7 +1108,7 @@ def active_window_matches(name: str) -> bool:
             return cp.returncode == 0 and needle in cp.stdout.strip().lower()
         return False
     if sysname == "darwin":
-        osascript = shutil.which("osascript")
+        osascript = find_program("osascript")
         if osascript:
             cp = _run([osascript, "-e",
                        'tell application "System Events" to name of first '
@@ -1134,7 +1134,7 @@ def window_exists(name: str) -> bool:
     if sysname == "linux":
         return bool(_found_windows(target, str(name or ""), "xdotool"))
     if sysname == "darwin":
-        osascript = shutil.which("osascript")
+        osascript = find_program("osascript")
         if osascript:
             cp = _run([osascript, "-e",
                        f'tell application "System Events" to (exists process "{_osa_quote(target.name)}")'])
@@ -1162,9 +1162,9 @@ def tile_windows() -> dict:
                        "System Settings → Privacy & Security → Accessibility.")
     if sysname != "linux":
         return _linux_only("TILE_WINDOWS", "Window tiling")
-    if display_server() == "wayland" and not shutil.which("wmctrl"):
+    if display_server() == "wayland" and not find_program("wmctrl"):
         return _result(False, "TILE_WINDOWS", _wayland_window_advice("tile the windows"), display_server="wayland")
-    wmctrl = shutil.which("wmctrl")
+    wmctrl = find_program("wmctrl")
     if not wmctrl:
         return _result(False, "TILE_WINDOWS", "wmctrl not installed; cannot tile windows.")
     try:
@@ -1194,7 +1194,7 @@ def tile_windows() -> dict:
 def minimise_all() -> dict:
     sysname = _system()
     if sysname == "linux":
-        wmctrl = shutil.which("wmctrl")
+        wmctrl = find_program("wmctrl")
         if wmctrl and _run([wmctrl, "-k", "on"]).returncode == 0:
             return _result(True, "MINIMISE_ALL", "Showed desktop.")
         if _xdotool_key("super+d"):
@@ -1212,7 +1212,7 @@ def minimise_all() -> dict:
 def restore_windows() -> dict:
     sysname = _system()
     if sysname == "linux":
-        wmctrl = shutil.which("wmctrl")
+        wmctrl = find_program("wmctrl")
         if wmctrl and _run([wmctrl, "-k", "off"]).returncode == 0:
             return _result(True, "RESTORE_WINDOWS", "Restored windows.")
         return _result(False, "RESTORE_WINDOWS", "wmctrl required to restore windows.")
@@ -1228,7 +1228,7 @@ def restore_windows() -> dict:
 def maximise_active_window() -> dict:
     sysname = _system()
     if sysname == "linux":
-        wmctrl = shutil.which("wmctrl")
+        wmctrl = find_program("wmctrl")
         if wmctrl and _run([wmctrl, "-r", ":ACTIVE:", "-b", "add,maximized_vert,maximized_horz"]).returncode == 0:
             return _result(True, "MAXIMISE_WINDOW", "Maximised current window.")
         if _xdotool_key("super+Up"):

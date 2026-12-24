@@ -153,7 +153,7 @@ def _windows(monkeypatch):
     monkeypatch.setattr(cp.pc, "LINUX", False)
     monkeypatch.setattr(cp.pc, "MACOS", False)
     monkeypatch.setattr(cp.pc, "WINDOWS", True)
-    monkeypatch.setattr(cp.shutil, "which", lambda tool: None)
+    monkeypatch.setattr(shutil, "which", lambda tool: None)
 
 
 def test_windows_spotify_playback_is_confirmed_from_the_media_session(monkeypatch):

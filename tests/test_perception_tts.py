@@ -20,6 +20,7 @@ from eli.perception.tts_router import (
     _run_tts,
     speak_if_enabled,
 )
+import shutil
 
 
 def _wav(seconds=0.2, rate=tts_kokoro.SAMPLE_RATE):
@@ -662,7 +663,7 @@ def test_the_sound_server_is_the_socket_a_client_would_reach(tmp_path, monkeypat
         s.bind(str(tmp_path / "pipewire-0"))
         monkeypatch.delenv("PIPEWIRE_REMOTE")
         assert pc.sound_server() == "pipewire"
-        monkeypatch.setattr(pc.shutil, "which", lambda name: f"/usr/bin/{name}")
+        monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
         assert [p.rsplit("/", 1)[-1] for p in pc.wav_player_candidates()] == ["pw-play", "paplay", "aplay"]
     finally:
         s.close()
@@ -761,7 +762,7 @@ def test_the_systems_voices_are_read_by_language_from_speech_dispatcher_on_linux
                "                   German                       de                     none\n"
                "              Portuguese                    pt-BR                     none\n")
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(tr.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing))
     monkeypatch.setattr(tr, "_SYSTEM_BY_LANGUAGE", None)
     assert tr._system_voices_by_language() == {"af": ["sys:spd:af"], "de": ["sys:spd:de"], "pt": ["sys:spd:pt"]}

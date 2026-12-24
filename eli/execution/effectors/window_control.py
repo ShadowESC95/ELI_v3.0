@@ -2,10 +2,10 @@
 from __future__ import annotations
 import os
 
-import shutil
 from typing import Any, Dict
 
 from eli.execution.effectors._base import _run_ok
+from eli.utils.programs import find_program
 
 
 def _h_minimise_all(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -96,7 +96,7 @@ def _h_close_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": False, "action": a, "error": "missing app name", "content": "Specify app to close.", "response": "Specify app to close."}
 
     from eli.utils import platform_compat as _pc_close
-    if _pc_close.LINUX and shutil.which("wmctrl") and _run_ok(["wmctrl", "-c", name]):
+    if _pc_close.LINUX and find_program("wmctrl") and _run_ok(["wmctrl", "-c", name]):
         from eli.system.portable_app_control import _closed_once_gone, _process_needles, resolve_app
         target = resolve_app(name)
         return {**_closed_once_gone(target, _process_needles(target), "its window"), "action": a}

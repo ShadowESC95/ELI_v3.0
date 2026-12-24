@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import csv
 import re
-import shutil
 import subprocess
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -19,6 +18,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -92,49 +92,8 @@ def _score_text(query: str, candidate: str) -> float:
     return max(overlap * 0.84, ratio * 0.72)
 
 
-def _word_boxes_from_pytesseract(path: Path, lang: str = "eng", psm: int = 11) -> Tuple[List[Box], str]:
-    import pytesseract  # type: ignore
-    from PIL import Image  # type: ignore
-
-    img = Image.open(path)
-    data = pytesseract.image_to_data(
-        img,
-        lang=lang,
-        config=f"--psm {int(psm)}",
-        output_type=pytesseract.Output.DICT,
-    )
-    boxes: List[Box] = []
-    texts: List[str] = []
-    count = len(data.get("text", []))
-    for idx in range(count):
-        text = str(data["text"][idx] or "").strip()
-        if not text:
-            continue
-        conf = _float(data.get("conf", [0])[idx], -1.0)
-        if conf < 0:
-            continue
-        box = _make_box(
-            text,
-            data.get("left", [0])[idx],
-            data.get("top", [0])[idx],
-            data.get("width", [1])[idx],
-            data.get("height", [1])[idx],
-            conf=conf,
-            page=_int(data.get("page_num", [0])[idx]),
-            block=_int(data.get("block_num", [0])[idx]),
-            paragraph=_int(data.get("par_num", [0])[idx]),
-            line=_int(data.get("line_num", [0])[idx]),
-            word=_int(data.get("word_num", [0])[idx]),
-            source="pytesseract",
-            kind="word",
-        )
-        boxes.append(box)
-        texts.append(text)
-    return boxes, " ".join(texts).strip()
-
-
 def _word_boxes_from_tesseract_cli(path: Path, lang: str = "eng", psm: int = 11) -> Tuple[List[Box], str]:
-    tess = shutil.which("tesseract")
+    tess = find_program("tesseract")
     if not tess:
         return [], ""
     result = subprocess.run(
@@ -177,27 +136,23 @@ def _word_boxes_from_tesseract_cli(path: Path, lang: str = "eng", psm: int = 11)
 
 
 def ocr_text_from_image(path: str | Path, lang: str = "eng", psm: int = 11) -> str:
+    """The image's text as tesseract reads it, printed to stdout so nothing is written beside the image; ""
+    when there is none or tesseract is not installed (find_program("tesseract") says which)."""
     image_path = Path(path).expanduser().resolve()
-    tess = shutil.which("tesseract")
-    if tess:
-        try:
-            result = subprocess.run(
-                [tess, str(image_path), "stdout", "--psm", str(int(psm)), "-l", lang],
-                capture_output=True,
-                text=True,
-                timeout=35,
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                return result.stdout.strip()
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    try:
-        import pytesseract  # type: ignore
-        from PIL import Image  # type: ignore
-
-        return pytesseract.image_to_string(Image.open(image_path), config=f"--psm {int(psm)}").strip()
-    except Exception:
+    tess = find_program("tesseract")
+    if not tess:
         return ""
+    try:
+        result = subprocess.run(
+            [tess, str(image_path), "stdout", "--psm", str(int(psm)), "-l", lang],
+            capture_output=True,
+            text=True,
+            timeout=35,
+        )
+    except (OSError, subprocess.SubprocessError):
+        log.debug("tesseract did not run", exc_info=True)
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
 
 
 def ocr_image_with_boxes(path: str | Path, lang: str = "eng", psm: int = 11) -> Dict[str, Any]:
@@ -211,20 +166,11 @@ def ocr_image_with_boxes(path: str | Path, lang: str = "eng", psm: int = 11) -> 
             "path": str(image_path),
         }
 
-    boxes: List[Box] = []
-    text = ""
     try:
-        boxes, text = _word_boxes_from_pytesseract(image_path, lang=lang, psm=psm)
-    except Exception:
-        boxes = []
-        text = ""
-
-    if not boxes:
-        try:
-            boxes, text = _word_boxes_from_tesseract_cli(image_path, lang=lang, psm=psm)
-        except Exception:
-            boxes = []
-            text = ""
+        boxes, text = _word_boxes_from_tesseract_cli(image_path, lang=lang, psm=psm)
+    except (OSError, subprocess.SubprocessError):
+        log.debug("tesseract did not run", exc_info=True)
+        boxes, text = [], ""
 
     if not text:
         text = ocr_text_from_image(image_path, lang=lang, psm=psm)

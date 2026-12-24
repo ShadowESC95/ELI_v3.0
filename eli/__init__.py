@@ -55,3 +55,13 @@ def _gpus_in_bus_order() -> None:
 
 
 _gpus_in_bus_order()
+
+
+def _installed_programs_on_path() -> None:
+    """Programs installed with Homebrew, MacPorts or WinGet run by name, as they do from a terminal, when ELI is
+    opened from the Finder or the Start Menu."""
+    from eli.utils.programs import put_on_path
+    put_on_path()
+
+
+_installed_programs_on_path()

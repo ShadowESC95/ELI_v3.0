@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from eli.core.secure_io import secure_write_text
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -142,7 +143,7 @@ def check_runtime(entry: Dict[str, Any]) -> Dict[str, Any]:
                 "reason": "Remote server; nothing to install locally."}
 
     command = str(entry.get("command") or "")
-    found = shutil.which(command)
+    found = find_program(command)
     if found:
         version = ""
         try:

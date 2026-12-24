@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 log = get_logger(__name__)
 
 
@@ -50,7 +51,6 @@ def _eli_open_url_action(raw_url=None, *, query=None):
     - Uses xdg-open without shell=True.
     """
     from urllib.parse import urlparse, unquote_plus
-    import shutil
     import subprocess
     import webbrowser
 
@@ -113,7 +113,7 @@ def _eli_open_url_action(raw_url=None, *, query=None):
         }
 
     try:
-        opener = shutil.which("xdg-open")
+        opener = find_program("xdg-open")
         if opener:
             subprocess.Popen(
                 [opener, value],

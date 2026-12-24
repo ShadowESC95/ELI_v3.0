@@ -17,6 +17,7 @@ from eli.system.portable_app_control import display_server as _display_server
 
 from eli.utils.log import get_logger
 from eli.plugins.sandbox import entry_point
+from eli.utils.programs import find_program
 log = get_logger(__name__)
 
 SESSION_TYPE = _display_server()
@@ -27,7 +28,7 @@ IS_GNOME = 'gnome' in DESKTOP
 
 def _check_tool(tool: str) -> bool:
     """Return True if tool is installed and executable."""
-    return shutil.which(tool) is not None
+    return find_program(tool) is not None
 
 
 def _screenshot_path(prefix: str = "Screenshot", *, keep: bool = True) -> str:
@@ -465,7 +466,7 @@ def _capture_with_portal_gdbus(path: str, *, interactive: bool, limit: float) ->
     has left by then, so the picture is taken from where the portal saves it: the one it saved in the
     Pictures folder after the request."""
     way = "the desktop's screenshot portal"
-    gdbus = shutil.which("gdbus")
+    gdbus = find_program("gdbus")
     if not gdbus:
         return _outcome(way, "unavailable", 0.0, "no D-Bus library in this Python and no gdbus program")
     started, before = time.monotonic(), _portal_pictures()

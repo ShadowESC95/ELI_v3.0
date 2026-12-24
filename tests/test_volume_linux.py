@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+import shutil
 
 
 def test_linux_set_volume_tries_wpctl_first(monkeypatch):
@@ -17,7 +18,7 @@ def test_linux_set_volume_tries_wpctl_first(monkeypatch):
 
     monkeypatch.setattr(pc, "LINUX", True)
     monkeypatch.setattr(pc, "ANDROID", False)
-    monkeypatch.setattr(pc.shutil, "which", lambda name: name == "wpctl")
+    monkeypatch.setattr(shutil, "which", lambda name: name == "wpctl")
     monkeypatch.setattr(pc.subprocess, "run", fake_run)
     assert pc.set_volume(50) is True
     assert calls[0][0] == "wpctl"
@@ -35,7 +36,7 @@ def test_linux_set_volume_falls_back_to_amixer(monkeypatch):
 
     monkeypatch.setattr(pc, "LINUX", True)
     monkeypatch.setattr(pc, "ANDROID", False)
-    monkeypatch.setattr(pc.shutil, "which", lambda name: name == "amixer")
+    monkeypatch.setattr(shutil, "which", lambda name: name == "amixer")
     monkeypatch.setattr(pc.subprocess, "run", fake_run)
     assert pc.set_volume(40) is True
     assert calls[0][0] == "amixer"

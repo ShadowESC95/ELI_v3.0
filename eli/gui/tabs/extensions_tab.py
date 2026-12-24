@@ -48,6 +48,7 @@ from eli.gui.panels._qt import (
     Qt, QThread, QObject, Signal,
 )
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -149,9 +150,8 @@ def _scanner_summary() -> str:
     and a scan without them is reported as partial rather than clean — so the tab
     says up front which of the two this machine has.
     """
-    import shutil
     parts = [f"<span style='color:{_OK}'>9 built-in</span>"]
-    clam = shutil.which("clamdscan") or shutil.which("clamscan")
+    clam = find_program("clamdscan") or find_program("clamscan")
     parts.append(f"<span style='color:{_OK}'>ClamAV</span>" if clam
                  else f"<span style='color:{_DIM}'>ClamAV not installed</span>")
     import importlib.util

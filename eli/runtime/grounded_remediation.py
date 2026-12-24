@@ -5,7 +5,6 @@ import os
 import time
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import threading
@@ -13,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -401,7 +401,7 @@ def _macos_app_hits(name: str) -> list[str]:
         for p in root.glob("*.app"):
             if lowered in p.stem.lower():
                 hits.append(str(p))
-    if shutil.which("mdfind"):
+    if find_program("mdfind"):
         r = _run(f"mdfind {_q('kMDItemContentType==com.apple.application-bundle && kMDItemDisplayName==*' + name + '*c')} 2>/dev/null")
         for line in (r["out"] or "").splitlines():
             line = line.strip()
@@ -413,7 +413,7 @@ def _windows_app_hits(name: str) -> list[str]:
     import os as _os
     hits = []
     lowered = name.lower()
-    if shutil.which("where"):
+    if find_program("where"):
         r = _run(f"where {name}")
         if r["rc"] == 0:
             for line in (r["out"] or "").splitlines():
@@ -449,18 +449,18 @@ def _app_presence_hits(name: str) -> list[str]:
     return []
 
 def _flatpak_installed(name: str) -> bool:
-    if not shutil.which("flatpak"):
+    if not find_program("flatpak"):
         return False
     cmd = f"flatpak list --app --columns=application,name 2>/dev/null | grep -Eiq {_q(name)}"
     return _run(cmd)["rc"] == 0
 
 def _snap_installed(name: str) -> bool:
-    if not shutil.which("snap"):
+    if not find_program("snap"):
         return False
     return _run(f"snap list {_q(name)} >/dev/null 2>&1")["rc"] == 0
 
 def _apt_candidate(name: str) -> str:
-    if not shutil.which("apt-cache"):
+    if not find_program("apt-cache"):
         return ""
 
     app = str(name).strip().lower()
@@ -495,7 +495,7 @@ def _apt_candidate(name: str) -> str:
     return ""
 
 def _snap_candidate(name: str) -> str:
-    if not shutil.which("snap"):
+    if not find_program("snap"):
         return ""
     r = _run(f"snap info {_q(name)}")
     if r["rc"] == 0 and ("name:" in r["out"].lower() or "name:" in r["err"].lower()):
@@ -503,7 +503,7 @@ def _snap_candidate(name: str) -> str:
     return ""
 
 def _flatpak_candidate(name: str) -> str:
-    if not shutil.which("flatpak"):
+    if not find_program("flatpak"):
         return ""
     app = str(name).strip().lower()
     r = _run(f"flatpak search {_q(name)} 2>/dev/null | awk 'tolower($1)==tolower(app){{print $1; exit}} tolower($2)==tolower(app){{print $1; exit}}' app={_q(app)}")
@@ -519,7 +519,7 @@ def _norm_pkg_name(name: str) -> str:
 def _dnf_candidate(name: str) -> str:
     """Fedora/RHEL/openSUSE-via-dnf. Verifies the package is known to the repos so
     we never offer a bogus install."""
-    mgr = "dnf" if shutil.which("dnf") else ("yum" if shutil.which("yum") else "")
+    mgr = "dnf" if find_program("dnf") else ("yum" if find_program("yum") else "")
     if not mgr:
         return ""
     target = _norm_pkg_name(name)
@@ -530,7 +530,7 @@ def _dnf_candidate(name: str) -> str:
 
 def _pacman_candidate(name: str) -> str:
     """Arch/Manjaro. `pacman -Si` exits 0 only for a package present in the sync db."""
-    if not shutil.which("pacman"):
+    if not find_program("pacman"):
         return ""
     target = _norm_pkg_name(name)
     r = _run(f"pacman -Si {_q(target)} >/dev/null 2>&1")
@@ -538,7 +538,7 @@ def _pacman_candidate(name: str) -> str:
 
 def _zypper_candidate(name: str) -> str:
     """openSUSE/SLE."""
-    if not shutil.which("zypper"):
+    if not find_program("zypper"):
         return ""
     target = _norm_pkg_name(name)
     r = _run(f"zypper -q -n info {_q(target)} 2>/dev/null")
@@ -548,7 +548,7 @@ def _zypper_candidate(name: str) -> str:
 
 def _brew_candidate(name: str) -> str:
     """macOS Homebrew. `brew info` resolves both formulae and casks."""
-    if not shutil.which("brew"):
+    if not find_program("brew"):
         return ""
     target = _norm_pkg_name(name)
     r = _run(f"brew info {_q(target)} >/dev/null 2>&1")
@@ -558,7 +558,7 @@ def _winget_candidate(name: str) -> str:
     """Windows winget. No pre-verification: _run uses POSIX shell quoting that does
     not hold on cmd, so we gate on tool presence only and let the visible terminal
     surface winget's own resolution/failure. Known package IDs are preferred."""
-    if not shutil.which("winget"):
+    if not find_program("winget"):
         return ""
     app = str(name or "").strip().lower()
     winget_ids = {
@@ -574,7 +574,7 @@ def _winget_candidate(name: str) -> str:
 
 def _choco_candidate(name: str) -> str:
     """Windows Chocolatey. Tool-presence gated only (see _winget_candidate)."""
-    if not shutil.which("choco"):
+    if not find_program("choco"):
         return ""
     return _norm_pkg_name(name)
 
@@ -747,7 +747,7 @@ def build_install_candidates(name: str) -> list[dict]:
 
         dnf_pkg = _dnf_candidate(name)
         if dnf_pkg:
-            mgr = "dnf" if shutil.which("dnf") else "yum"
+            mgr = "dnf" if find_program("dnf") else "yum"
             candidates.append({
                 "source": "dnf",
                 "command": f"sudo {mgr} install -y {dnf_pkg}",
@@ -835,7 +835,7 @@ def diagnose_app(name: str) -> dict:
         return _mk_result(False, "application", "", "status", "EMPTY_SUBJECT",
                           evidence=["No application name was provided."], repairable=False)
 
-    which_path = shutil.which(app)
+    which_path = find_program(app)
     app_hits = _app_presence_hits(app)
     flatpak_ok = _flatpak_installed(app)
     snap_ok = _snap_installed(app)
@@ -888,7 +888,7 @@ def diagnose_path(path: str) -> dict:
 def diagnose_browser(target: str = "") -> dict:
     browsers = ["firefox", "chromium-browser", "chromium", "google-chrome",
                 "brave-browser", "epiphany", "falkon"]
-    found = [b for b in browsers if shutil.which(b)]
+    found = [b for b in browsers if find_program(b)]
     t = str(target or "").strip()
     evidence = [f"browser search -> {', '.join(found) if found else 'none found'}"]
     if t:
@@ -909,7 +909,7 @@ def diagnose_browser(target: str = "") -> dict:
 
 def diagnose_ide_generic() -> dict:
     editors = ["code", "codium", "subl", "gedit", "kate", "nano", "vim", "nvim"]
-    found = [e for e in editors if shutil.which(e)]
+    found = [e for e in editors if find_program(e)]
     evidence = [f"editor search -> {', '.join(found) if found else 'none found'}"]
     if found:
         return _mk_result(True, "ide", "editor", "open", "IDE_OK",
@@ -925,32 +925,29 @@ def diagnose_ide_generic() -> dict:
     return result
 
 
-def diagnose_media_tool(name: str) -> dict:
-    """Grounded check for mpv, yt-dlp, playerctl, etc."""
-    from eli.integrations.media.media_deps import (
-        media_tool_installed,
-        normalize_media_tool_name,
-        resolve_binary,
-    )
+def diagnose_program(name: str) -> dict:
+    """Whether an outside program an action needs (mpv, yt-dlp, tesseract, ...) is here, and how to install it
+    on this machine when it is not."""
+    from eli.integrations.media.media_deps import media_tool_installed, normalize_media_tool_name
 
     tool = normalize_media_tool_name(name)
     if not tool:
         return _mk_result(
-            False, "media_tool", "", "status", "EMPTY_SUBJECT",
+            False, "program", "", "status", "EMPTY_SUBJECT",
             evidence=["No media tool name was provided."], repairable=False,
         )
-    path = resolve_binary(tool) if tool != "yt-dlp" else ""
+    path = (find_program(tool) or "") if tool != "yt-dlp" else ""
     if media_tool_installed(tool):
         ev = [f"{tool} -> available"]
         if path:
             ev.append(f"path -> {path}")
         return _mk_result(
-            True, "media_tool", tool, "status", "INSTALLED",
+            True, "program", tool, "status", "INSTALLED",
             evidence=ev, repairable=False,
         )
     candidates = build_install_candidates(tool)
     return _mk_result(
-        False, "media_tool", tool, "install", "NOT_INSTALLED",
+        False, "program", tool, "install", "NOT_INSTALLED",
         evidence=[f"{tool} -> not found on PATH or in ELI's Python environment"],
         repairable=bool(candidates),
         repair_options=candidates,
@@ -1103,7 +1100,7 @@ done
             }
         return None
 
-    if result.get("domain") in ("browser", "ide", "media_tool") and result.get("repairable"):
+    if result.get("domain") in ("browser", "ide", "program") and result.get("repairable"):
         candidates = result.get("repair_options") or []
         if not candidates:
             return None
@@ -1123,7 +1120,7 @@ done
             "commands": [chosen["command"]],
             "verification_steps": [
                 f"verify {subj} via media_deps"
-                if result.get("domain") == "media_tool"
+                if result.get("domain") == "program"
                 else f"command -v {subj}"
             ],
             "source": chosen.get("source", "auto"),
@@ -1138,7 +1135,7 @@ def render_failure_message(result: dict) -> str:
 
     rc = result.get("reason_code")
 
-    if rc == "NOT_INSTALLED" and result.get("domain") == "media_tool":
+    if rc == "NOT_INSTALLED" and result.get("domain") == "program":
         subj = result.get("subject") or ""
         lead = f"Missing tool: {subj}."
         reason = (
@@ -1218,7 +1215,7 @@ def render_repair_preview(plan: dict) -> str:
 def _runs_on_first_yes(plan: dict | None) -> bool:
     """Whether the yes to this plan's offer runs it, with no preview between: a media-tool install,
     whose offer already asked to install it (a second preview was narrated instead of run)."""
-    return str((plan or {}).get("domain") or "").lower() == "media_tool"
+    return str((plan or {}).get("domain") or "").lower() == "program"
 
 
 def _command_lines(plan: dict) -> list[str]:
@@ -1366,8 +1363,8 @@ def execute_pending_plan() -> str:
             clear_pending()
             return render_failure_message(lock_result)
 
-    if plan.get("domain") == "media_tool" and plan.get("subject"):
-        verify = diagnose_media_tool(plan["subject"])
+    if plan.get("domain") == "program" and plan.get("subject"):
+        verify = diagnose_program(plan["subject"])
     elif plan.get("domain") in {"application", "package"} and plan.get("subject"):
         verify = diagnose_app(plan["subject"])
     else:
@@ -1510,14 +1507,9 @@ def capture_executor_failure(action: str, args: dict | None, result) -> str | No
             return offer_for_result(diag)
         return None
 
-    if a == "PLAY_MEDIA" and str(result.get("reason") or "") == "missing_tools":
-        missing = list(result.get("missing_tools") or [])
-        if not missing and "mpv" in message.lower():
-            missing = ["mpv"]
-        if not missing and "yt-dlp" in message.lower():
-            missing = ["yt-dlp"]
-        for tool in missing:
-            diag = diagnose_media_tool(tool)
+    if str(result.get("reason") or "") == "missing_tools":
+        for tool in list(result.get("missing_tools") or []):
+            diag = diagnose_program(tool)
             if not diag.get("ok"):
                 remember_failure(diag)
                 return offer_for_result(diag)

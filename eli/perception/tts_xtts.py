@@ -18,6 +18,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, Optional
+from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ def _save_registry(reg: Dict[str, Dict[str, Any]]) -> None:
 
 def _to_reference_wav(audio_path: str, dest: Path) -> bool:
     """Normalise any input audio to a mono 22.05kHz WAV reference via ffmpeg."""
-    if not shutil.which("ffmpeg"):
+    if not find_program("ffmpeg"):
         if str(audio_path).lower().endswith(".wav") and Path(audio_path).is_file():
             shutil.copy2(audio_path, dest)
             return True

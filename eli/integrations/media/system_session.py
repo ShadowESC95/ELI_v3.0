@@ -11,12 +11,12 @@ running anything starts it). Other players get the system media keys (macos_medi
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from typing import Any, Dict, Optional
 
 from eli.utils import platform_compat as pc
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -71,7 +71,7 @@ MACOS_PLAYERS = ("Spotify", "Music")
 
 
 def _osascript(script: str) -> Optional[str]:
-    osa = shutil.which("osascript")
+    osa = find_program("osascript")
     if not osa:
         return None
     try:
@@ -115,7 +115,7 @@ def macos_media_key_script(key: str) -> str:
 
 
 def macos_media_key(key: str) -> bool:
-    osa = shutil.which("osascript")
+    osa = find_program("osascript")
     if not osa or key not in _NX_KEY:
         return False
     try:

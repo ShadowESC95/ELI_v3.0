@@ -24,6 +24,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional
+from eli.utils.programs import find_program
 
 
 DEFAULT_PORT = 11434
@@ -226,8 +227,7 @@ def ensure_server_running(timeout: float = 8.0, *, user_choice: bool = False) ->
     if _autostart_tried:
         return is_running()
     _autostart_tried = True
-    import shutil as _sh
-    exe = _sh.which("ollama")
+    exe = find_program("ollama")
     if not exe:
         return False
     base = candidate_hosts()[0]

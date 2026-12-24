@@ -6,17 +6,17 @@ self-diagnostics. Safe to call on any OS; never raises.
 from __future__ import annotations
 
 import os
-import shutil
 from typing import Any
 
 from eli.utils import platform_compat as pc
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
 
 def _which(name: str) -> bool:
-    return bool(shutil.which(name))
+    return bool(find_program(name))
 
 
 def _browser_candidates() -> list[str]:

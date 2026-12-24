@@ -29,6 +29,7 @@ import pytest
 
 from eli.cognition.context_synthesiser import runtime_load_gap
 import eli.execution.executor_enhanced as ex
+import shutil
 
 
 AS_REQUESTED = {
@@ -107,7 +108,7 @@ def gpu_report(monkeypatch, tmp_path):
                                   total_vram_mb=int(total), free_vram_mb=int(free),
                                   vram_gb=int(free) / 1024.0)
         monkeypatch.setattr(hp, "detect_hardware", lambda **k: card)
-        monkeypatch.setattr(hp.shutil, "which",
+        monkeypatch.setattr(shutil, "which",
                             lambda prog, *a, **k: f"/usr/bin/{prog}" if prog == "nvidia-smi" else None)
         return ex._gpu_status_report()["content"]
     return _run

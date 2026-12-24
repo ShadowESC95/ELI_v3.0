@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from eli.integrations.media import cross_platform as cp
+import shutil
 
 
 @pytest.mark.parametrize("query,artist,title,ok", [
@@ -42,7 +43,7 @@ def _as_track(meta):
 def _linux_spotify(monkeypatch, metas, *, bus=True):
     opened = []
     monkeypatch.setattr(cp.pc, "LINUX", True)
-    monkeypatch.setattr(cp.shutil, "which", lambda c: f"/usr/bin/{c}")
+    monkeypatch.setattr(shutil, "which", lambda c: f"/usr/bin/{c}")
     monkeypatch.setattr(cp, "_session_bus_reachable", lambda: bus)
     monkeypatch.setattr(cp, "spotify_launch_if_needed", lambda: True)
     monkeypatch.setattr(cp, "spotify_wait_running", lambda timeout=8.0: True)
@@ -62,7 +63,7 @@ class _Spotify:
         self.now = dict(playing or {"status": "paused", "artist": "Copper Tides", "title": "Low Tide",
                                     "album": "Shorelines"})
         monkeypatch.setattr(cp.pc, "LINUX", True)
-        monkeypatch.setattr(cp.shutil, "which", lambda c: f"/usr/bin/{c}")
+        monkeypatch.setattr(shutil, "which", lambda c: f"/usr/bin/{c}")
         monkeypatch.setattr(cp, "_session_bus_reachable", lambda: True)
         for name in ("spotify_launch_if_needed", "spotify_running", "spotify_play"):
             monkeypatch.setattr(cp, name, lambda: True)

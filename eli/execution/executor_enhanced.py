@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -4531,7 +4532,6 @@ except NameError:
     def _eli_voice_contract_open_settings():
         import os
         import platform
-        import shutil
         import subprocess
 
         system = platform.system().lower()
@@ -4545,7 +4545,7 @@ except NameError:
                 "cinnamon-settings",
             )
             for cmd in candidates:
-                resolved = shutil.which(cmd)
+                resolved = find_program(cmd)
                 if resolved:
                     subprocess.Popen(
                         [resolved],

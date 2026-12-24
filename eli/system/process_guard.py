@@ -16,10 +16,10 @@ import logging
 import os
 import time
 import re
-import shutil
 import subprocess
 from dataclasses import dataclass, field
 from typing import Optional
+from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
 
@@ -139,7 +139,7 @@ def _process_name(pid: int) -> str:
             return name
     except Exception:
         log.debug("process_guard: name lookup failed", exc_info=True)
-    ps = shutil.which("ps")
+    ps = find_program("ps")
     if ps:
         try:
             cp = subprocess.run(
@@ -167,7 +167,7 @@ def is_protected_process(name: str) -> bool:
 
 def _pgrep(pattern: str, full_cmdline: bool) -> Optional[list[int]]:
     """PIDs a pkill with these arguments would signal. None if pgrep is absent."""
-    pgrep = shutil.which("pgrep")
+    pgrep = find_program("pgrep")
     if not pgrep:
         return None
     args = [pgrep, "-f", pattern] if full_cmdline else [pgrep, pattern]
@@ -192,7 +192,7 @@ def _windows_processes() -> Optional[list[tuple[int, str, str]]]:
 
     The checks applied to the result are the same as on the POSIX path.
     """
-    tasklist = shutil.which("tasklist")
+    tasklist = find_program("tasklist")
     if not tasklist:
         return None
     try:
@@ -405,7 +405,7 @@ def safe_pkill(pattern: str, *, full_cmdline: bool = False, timeout: float = 8.0
                 "cause": _refusal_cause(plan)}
 
     if os.name == "nt":
-        taskkill = shutil.which("taskkill")
+        taskkill = find_program("taskkill")
         if not taskkill:
             return {"ok": False, "killed": 0, "pids": [], "plan": plan.as_dict(),
                     "reason": "taskkill is not available on this system"}
@@ -423,7 +423,7 @@ def safe_pkill(pattern: str, *, full_cmdline: bool = False, timeout: float = 8.0
             time.sleep(0.2)
         return _closed_result(plan, killed, [int(p) for p in plan.pids if pid_alive(p)])
 
-    kill = shutil.which("kill")
+    kill = find_program("kill")
 
     def _term(pid: int) -> bool:
         try:

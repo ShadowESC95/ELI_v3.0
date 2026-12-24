@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 from pathlib import Path
 
 from eli.utils.log import get_logger
 from eli.execution.effectors._base import _full_control, _read_document_text, _save_artifact
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -46,7 +46,7 @@ def _h_convert_document(a, args):
         out_path = src_path.with_suffix(f".{fmt if fmt != 'markdown' else 'md'}")
         from eli.runtime.undo import keep
         keep(out_path)
-        if shutil.which("pandoc"):
+        if find_program("pandoc"):
             cmd = ["pandoc", str(src_path), "-o", str(out_path)]
             if engine:
                 cmd += ["--pdf-engine", engine]
@@ -57,7 +57,7 @@ def _h_convert_document(a, args):
                         "output_path": str(out_path)}
             else:
                 err = result.stderr.strip()
-                if shutil.which("libreoffice"):
+                if find_program("libreoffice"):
                     lo_cmd = ["libreoffice", "--headless", "--convert-to", fmt,
                               "--outdir", str(src_path.parent), str(src_path)]
                     lo = _sp.run(lo_cmd, capture_output=True, text=True, timeout=180)
@@ -67,7 +67,7 @@ def _h_convert_document(a, args):
                                 "output_path": str(out_path)}
                 return {"ok": False, "action": a, "error": f"pandoc failed: {err}",
                         "content": f"Conversion failed: {err}", "response": f"Conversion failed: {err}"}
-        elif shutil.which("libreoffice"):
+        elif find_program("libreoffice"):
             lo_cmd = ["libreoffice", "--headless", "--convert-to", fmt,
                       "--outdir", str(src_path.parent), str(src_path)]
             lo = _sp.run(lo_cmd, capture_output=True, text=True, timeout=180)

@@ -13,7 +13,6 @@ import atexit
 import json
 import os
 import queue
-import shutil
 import subprocess
 import threading
 import time
@@ -22,6 +21,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -183,7 +183,7 @@ class Session:
         if not command:
             self.stage, self.error = "config", "no command configured"
             return False
-        if not shutil.which(command) and not Path(command).is_file():
+        if not find_program(command) and not Path(command).is_file():
             self.stage, self.error = "runtime", f"'{command}' is not installed or not on PATH"
             return False
 

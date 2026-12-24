@@ -1,132 +1,22 @@
-"""Discover media CLI tools — bundled install root, then system PATH.
-
-yt-dlp is a Python package in ELI's requirements and installs into the bundled
-Python environment (AppImage / PyInstaller / one-click install). mpv,
-playerctl, tesseract, ffmpeg, xdotool/ydotool are OS packages — offered via
-grounded_remediation only after a play/control attempt fails.
-"""
+"""The media programs: yt-dlp (a Python package in ELI's own environment, or a program), mpv and the rest
+(the system's, offered by grounded_remediation when an action finds one missing)."""
 from __future__ import annotations
 
 import os
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program, program_dirs
 
 log = get_logger(__name__)
-
-
-def _search_dirs() -> list[str]:
-    dirs: list[str] = []
-    exe = Path(sys.executable).resolve()
-    exe_parent = exe.parent
-    if exe_parent.is_dir():
-        dirs.append(str(exe_parent))
-    if getattr(sys, "frozen", False):
-        dirs.append(str(exe_parent))
-    for root_key in ("ELI_INSTALL_ROOT", "ELI_PROJECT_ROOT"):
-        root = os.environ.get(root_key)
-        if not root:
-            continue
-        base = Path(root)
-        for sub in ("bin", "Scripts", ".venv/bin", "venv/bin"):
-            p = base / sub
-            if p.is_dir():
-                dirs.append(str(p))
-    dirs += _system_install_dirs()
-    seen: set[str] = set()
-    out: list[str] = []
-    for d in dirs:
-        if d not in seen:
-            seen.add(d)
-            out.append(d)
-    return out
-
-
-def _system_install_dirs() -> list[str]:
-    """Homebrew's, MacPorts' and Windows installers' folders: an app opened from the Finder has none on its PATH."""
-    if sys.platform == "darwin":
-        return [d for d in ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin") if os.path.isdir(d)]
-    if os.name != "nt":
-        return []
-    found: list[str] = []
-    links = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links"
-    if os.environ.get("LOCALAPPDATA") and links.is_dir():
-        found.append(str(links))
-    for key in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
-        root = os.environ.get(key)
-        if not root or not os.path.isdir(root):
-            continue
-        try:
-            programs = sorted(Path(root).iterdir())
-        except OSError:
-            continue
-        for program in programs:
-            for d in (program / "bin", program):
-                if d.is_dir():
-                    found.append(str(d))
-    return found
-
-
-_STARTS: dict = {}
-
-
-def _starts(path: str) -> bool:
-    """A script tool whose Python or package is gone still looks executable but cannot run: it is tried
-    once (per file version) and passed over when it fails; anything else is trusted as found."""
-    try:
-        with open(path, "rb") as f:
-            first = f.read(256).split(b"\n", 1)[0]
-        key = (path, os.stat(path).st_mtime_ns)
-    except OSError:
-        return True
-    if not (first.startswith(b"#!") and b"python" in first):
-        return True
-    if key not in _STARTS:
-        try:
-            _STARTS[key] = subprocess.run([path, "--version"], capture_output=True,
-                                          timeout=30).returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
-            _STARTS[key] = False
-        except Exception:
-            return True
-        if not _STARTS[key]:
-            log.debug("%s does not start; passed over", path)
-    return _STARTS[key]
-
-
-def resolve_binary(name: str) -> str:
-    """Return a path for `name` that starts, or '' if there is none: PATH first, then ELI's own
-    install. A broken copy earlier on PATH no longer hides a working one later."""
-    tool = str(name or "").strip()
-    if not tool:
-        return ""
-    cands: list[str] = []
-    first = shutil.which(tool)
-    if first:
-        if _starts(first):
-            return first
-        cands += [str(Path(d) / name) for d in os.environ.get("PATH", "").split(os.pathsep) if d
-                  for name in (tool, f"{tool}.exe")]
-    for d in _search_dirs():
-        cands += [str(Path(d) / tool), str(Path(d) / f"{tool}.exe")]
-    seen: set[str] = set()
-    for cand in cands:
-        if cand in seen:
-            continue
-        seen.add(cand)
-        if os.path.isfile(cand) and os.access(cand, os.X_OK) and _starts(cand):
-            return cand
-    return ""
 
 
 def yt_dlp_for_mpv() -> str:
     """An executable mpv can run as yt-dlp. mpv takes the first yt-dlp on PATH, working or not, so
     it is told which one: a working binary, or a small launcher for the yt-dlp package ELI carries
     (`<python or ELI> -m yt_dlp`; the frozen app accepts -m)."""
-    found = resolve_binary("yt-dlp")
+    found = find_program("yt-dlp") or ""
     if found or os.name == "nt" or not yt_dlp_module_available():
         return found
     try:
@@ -153,7 +43,7 @@ def yt_dlp_module_available() -> bool:
 
 def yt_dlp_argv() -> list[str]:
     """Argv to invoke yt-dlp (binary or `python -m yt_dlp`)."""
-    path = resolve_binary("yt-dlp")
+    path = find_program("yt-dlp")
     if path:
         return [path]
     if yt_dlp_module_available():
@@ -166,7 +56,7 @@ def yt_dlp_available() -> bool:
 
 
 def mpv_available() -> bool:
-    return bool(resolve_binary("mpv"))
+    return bool(find_program("mpv"))
 
 
 def youtube_mpv_ready() -> bool:
@@ -186,12 +76,12 @@ def path_env_for_subprocess() -> dict[str, str]:
     """Copy of os.environ with venv/AppImage bin dirs prepended for child processes."""
     env = dict(os.environ)
     prefix: list[str] = []
-    for d in _search_dirs():
+    for d in program_dirs():
         if d not in prefix:
             prefix.append(d)
     if prefix:
         env["PATH"] = os.pathsep.join(prefix + [env.get("PATH", "")])
-    yt = resolve_binary("yt-dlp")
+    yt = find_program("yt-dlp")
     if yt:
         env.setdefault("YTDLP_PATH", yt)
     return env
@@ -216,4 +106,4 @@ def media_tool_installed(name: str) -> bool:
     tool = normalize_media_tool_name(name)
     if tool == "yt-dlp":
         return yt_dlp_available()
-    return bool(resolve_binary(tool))
+    return bool(find_program(tool))

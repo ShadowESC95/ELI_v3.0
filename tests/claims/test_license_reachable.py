@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from . import _helpers as H
+import shutil
 
 REPO = H.REPO
 
@@ -392,7 +393,7 @@ def test_the_release_says_where_the_source_of_each_native_lgpl_library_it_carrie
                                                        "zlib1g:amd64: /usr/lib/x86_64-linux-gnu/libz.so.1\n", "")
         return subprocess.CompletedProcess(cmd, 0, {"libglib2.0-0t64:amd64": "glib2.0\t2.80.0-6ubuntu3\n",
                                                     "zlib1g:amd64": "zlib\t1:1.3\n"}[cmd[-1]], "")
-    monkeypatch.setattr(gs.shutil, "which", lambda name: "/usr/bin/dpkg")
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/dpkg")
     monkeypatch.setattr(gs, "_os_release", lambda: {"ID": "ubuntu"})
     texts = {"libglib2.0-0t64": "License: LGPL-2.1+\n", "zlib1g": "License: Zlib\n"}
     monkeypatch.setattr(gs, "_copyright_text", lambda package: texts.get(package, ""))
@@ -1256,7 +1257,7 @@ def test_every_component_a_build_carries_goes_with_its_own_notices(tmp_path, mon
                           f"libexampleaudio2:amd64: {usr / 'libexampleaudio.so.2'}"]
             return subprocess.CompletedProcess(cmd, 0, "\n".join(lines) + "\n", "")
         return subprocess.CompletedProcess(cmd, 0, f"{cmd[-1].split(':')[0]}-src\t1.0-1\n", "")
-    monkeypatch.setattr(gs.shutil, "which", lambda name: "/usr/bin/dpkg")
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/dpkg")
     monkeypatch.setattr(gs, "_copyright_text", lambda package: f"Files: *\nCopyright: Example {package}\nLicense: Expat\n"
                         if package.startswith("libexample") else "")
     monkeypatch.setattr(gs, "_runtime_notices", lambda: [("LICENSE.txt", b"PSF licence, invented\n")])

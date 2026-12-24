@@ -14,7 +14,6 @@ volume: OutputTap runs the system's own recorder (parec or pw-record) on the mon
 """
 from __future__ import annotations
 
-import shutil
 import subprocess
 import threading
 import time
@@ -24,6 +23,7 @@ from typing import Callable, List, Optional
 import numpy as np
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -283,10 +283,10 @@ class BargeIn:
 def _tap_commands() -> List[list]:
     """The system recorders that read the default sink's monitor as 16 kHz mono 16-bit samples."""
     cmds = []
-    if shutil.which("parec"):
+    if find_program("parec"):
         cmds.append(["parec", "--device=@DEFAULT_MONITOR@", f"--rate={SR}", "--channels=1",
                      "--format=s16le", "--latency-msec=20"])
-    if shutil.which("pw-record"):
+    if find_program("pw-record"):
         cmds.append(["pw-record", "-P", "{ stream.capture.sink = true }", "--rate", str(SR),
                      "--channels", "1", "--format", "s16", "--raw", "-"])
     return cmds

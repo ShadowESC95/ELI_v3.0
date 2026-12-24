@@ -10,6 +10,7 @@ NVIDIA only on purpose: ctranslate2 has no ROCm, Vulkan or Metal backend, so AMD
 Qualcomm machines keep whisper on the CPU whatever their memory.
 """
 import eli.perception.local_whisper_stt as stt
+import shutil
 
 
 def _cards(monkeypatch, *cards):
@@ -163,7 +164,7 @@ def test_the_hints_are_gathered_when_the_start_menu_cannot_be_listed_in_time(mon
     monkeypatch.setattr(audio_stt, "WAKE_WORDS", ["computer"])
     monkeypatch.setattr(apps, "_timings_file", lambda: tmp_path / "app_timings.json")
     monkeypatch.setattr(apps, "_system", lambda: "windows")
-    monkeypatch.setattr(apps.shutil, "which", lambda c, *a, **k: "powershell.exe" if c == "powershell" else None)
+    monkeypatch.setattr(shutil, "which", lambda c, *a, **k: "powershell.exe" if c == "powershell" else None)
     monkeypatch.setattr(apps, "subprocess", types.SimpleNamespace(
         run=run, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired,
         CompletedProcess=subprocess.CompletedProcess))

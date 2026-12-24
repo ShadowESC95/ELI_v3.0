@@ -60,44 +60,16 @@ class ScreenCaptureMixin:
         path = self._sc_screenshot_path
 
         def worker():
-            import subprocess, shutil
-            text = ""
-
-            tess = shutil.which("tesseract")
-            if tess:
-                try:
-                    r = subprocess.run(
-                        [tess, path, "stdout", "--psm", "11", "-l", "eng"],
-                        capture_output=True, text=True, timeout=25,
-                    )
-                    text = r.stdout.strip()
-                except subprocess.TimeoutExpired:
-                    text = "(tesseract timed out)"
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
-
-            if not text:
-                try:
-                    import pytesseract
-                    from PIL import Image
-                    img = Image.open(path)
-                    w, h = img.size
-                    if w * h > 2_000_000:
-                        scale = (2_000_000 / (w * h)) ** 0.5
-                        img = img.resize((int(w * scale), int(h * scale)))
-                    text = pytesseract.image_to_string(img, config="--psm 11").strip()
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
-
-            if not text:
-                text = (
-                    "⚠️  No OCR engine found.\n\n"
-                    "Install tesseract (fast, free, offline):\n"
-                    "  Ubuntu/Debian:  sudo apt install tesseract-ocr\n"
-                    "  macOS:          brew install tesseract\n"
-                    "  Windows:        choco install tesseract\n\n"
-                    "Then restart ELI and try again."
-                )
+            from eli.perception.screen_locator import ocr_text_from_image
+            from eli.utils.programs import find_program
+            if find_program("tesseract"):
+                text = ocr_text_from_image(path)
+            else:
+                from eli.runtime.grounded_remediation import build_install_candidates
+                how = build_install_candidates("tesseract")
+                text = ("⚠️  Reading text needs tesseract, which is not installed.\n\n"
+                        + (f"Install it with:\n  {how[0]['command']}" if how else
+                           "Install it with your system's package manager.") + "\n\nThen run OCR again.")
 
             self._sc_ocr_done_sig.emit(text)
 

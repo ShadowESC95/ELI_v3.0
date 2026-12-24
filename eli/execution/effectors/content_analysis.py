@@ -1,7 +1,6 @@
 """Content-analysis effector — OCR, image analysis, CSV analysis."""
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from typing import Any, Dict
 
@@ -21,28 +20,13 @@ def _h_ocr_image(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         if not p.exists():
             return {"ok": False, "action": a, "error": f"File not found: {p}",
                     "content": f"File not found: {p}", "response": f"File not found: {p}"}
-        text = None
-        try:
-            import subprocess as _sp
-            _tess = shutil.which("tesseract")
-            if _tess:
-                _r = _sp.run([_tess, str(p), "stdout", "--psm", "11", "-l", "eng"],
-                             capture_output=True, text=True, timeout=30)
-                if _r.returncode == 0:
-                    text = _r.stdout.strip()
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-        if not text:
-            try:
-                import pytesseract
-                from PIL import Image
-                text = pytesseract.image_to_string(Image.open(str(p)), config="--psm 11").strip()
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-        if text is None:
-            return {"ok": False, "action": a,
-                    "error": "tesseract not found. Install: sudo apt install tesseract-ocr",
-                    "content": "OCR engine not found.", "response": "OCR engine not found."}
+        from eli.perception.screen_locator import ocr_text_from_image
+        from eli.utils.programs import find_program
+        if not find_program("tesseract"):
+            msg = "I can't read text from images here: tesseract, the program that does it, isn't installed."
+            return {"ok": False, "action": a, "reason": "missing_tools", "missing_tools": ["tesseract"],
+                    "error": "tesseract is not installed", "content": msg, "response": msg}
+        text = ocr_text_from_image(p)
         msg = f"OCR result from {p.name}:\n\n{text}" if text else f"No text detected in {p.name}."
         return {"ok": True, "action": a, "content": msg, "response": msg, "text": text, "path": str(p)}
     except Exception as e:

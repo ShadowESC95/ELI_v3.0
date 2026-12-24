@@ -1,6 +1,7 @@
 """ConversationMixin — 25 EliMainWindow methods (v3 GUI mixin split)."""
 from __future__ import annotations
 from eli.gui.main_window._common import *  # noqa: F401,F403
+from eli.utils.programs import find_program
 
 
 class ConversationMixin:
@@ -305,8 +306,9 @@ class ConversationMixin:
 
         try:
             import subprocess as _sp
-            if shutil.which("pactl"):
-                _out = _sp.check_output(["pactl", "list", "sources", "short"],
+            _pactl = find_program("pactl")
+            if _pactl:
+                _out = _sp.check_output([_pactl, "list", "sources", "short"],
                                         text=True, timeout=3)
                 for line in _out.strip().splitlines():
                     parts = line.split("\t")

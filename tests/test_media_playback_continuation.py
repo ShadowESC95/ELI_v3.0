@@ -19,6 +19,7 @@ import pytest
 from eli.integrations.media import cross_platform as cp
 from eli.integrations.media.spotify_intent import playlist_name
 from eli.integrations.media.youtube_playback import yt_is_client_bound_failure
+import shutil
 
 
 def test_the_default_client_is_still_in_the_ladder(monkeypatch):
@@ -92,7 +93,7 @@ def _spotify_loop(monkeypatch):
 
     monkeypatch.setattr(cp.pc, "LINUX", True)
     monkeypatch.setattr(cp.pc, "MACOS", False)
-    monkeypatch.setattr(cp.shutil, "which", lambda tool: f"/usr/bin/{tool}")
+    monkeypatch.setattr(shutil, "which", lambda tool: f"/usr/bin/{tool}")
     monkeypatch.setattr(cp, "_run", run)
     return state, calls
 

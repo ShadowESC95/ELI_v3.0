@@ -209,7 +209,7 @@ def test_only_what_the_gtk_and_glib_io_plug_ins_needed_leaves_the_bundle(tmp_pat
         (folder / name).write_bytes(b"\x7fELF")
     (themes / "libqxdgdesktopportal.so").write_bytes(b"\x7fELF")
     monkeypatch.setattr(trim_bundle, "_needed", lambda path: needed.get(Path(path).name, []))
-    monkeypatch.setattr(trim_bundle.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/" + name)
 
     assert trim_bundle.main(["--check", str(tmp_path)]) == 1
     removed = {Path(name).name for name in trim_bundle.trim(str(tmp_path))}

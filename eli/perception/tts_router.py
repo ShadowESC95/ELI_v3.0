@@ -18,7 +18,6 @@ from __future__ import annotations
 import io
 import os
 import re
-import shutil
 import sys
 import tempfile
 import threading
@@ -33,6 +32,7 @@ from eli.cognition.emotion_palette import NEUTRAL_VOICE as _NEUTRAL_VOICE
 from eli.perception import tts_kokoro as _kokoro
 from eli.utils.log import get_logger
 from eli.plugins.sandbox import entry_point
+from eli.utils.programs import find_program
 log = get_logger(__name__)
 
 _DEFAULT_VOICE = _kokoro.DEFAULT_VOICE
@@ -652,7 +652,7 @@ def _system_voices_by_language() -> Dict[str, List[str]]:
     import subprocess
     try:
         if sys.platform.startswith("linux"):
-            if shutil.which("spd-say"):
+            if find_program("spd-say"):
                 listed = subprocess.run(["spd-say", "-L"], capture_output=True, text=True, timeout=20).stdout
                 for line in listed.splitlines()[1:]:
                     parts = line.split()
@@ -1423,7 +1423,7 @@ def _apply_tone_pitch(wav_bytes: Optional[bytes]) -> Optional[bytes]:
         semis = float((tone_adaptor.voice_prosody() or {}).get("pitch") or 0.0)
     except Exception:
         return wav_bytes
-    if abs(semis) < 0.1 or not shutil.which("ffmpeg"):
+    if abs(semis) < 0.1 or not find_program("ffmpeg"):
         return wav_bytes
     import subprocess as _sp
     import tempfile as _tf

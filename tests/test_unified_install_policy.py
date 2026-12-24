@@ -9,6 +9,7 @@ from eli.setup.hardware_policy import (
     summarize_for_ui,
 )
 from eli.setup.platform_profile import install_script_for_profile
+import shutil
 
 
 def test_recommend_cpu_only_respects_env(monkeypatch):
@@ -38,7 +39,7 @@ def _fake_smi_result(returncode: int, stdout: str):
 def test_nvidia_smi_error_text_is_not_a_gpu(monkeypatch):
     from eli.setup import hardware_policy as hp
 
-    monkeypatch.setattr(hp.shutil, "which", lambda name: "/usr/bin/nvidia-smi" if name == "nvidia-smi" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/nvidia-smi" if name == "nvidia-smi" else None)
     monkeypatch.setattr(
         hp.subprocess, "run",
         lambda *a, **k: _fake_smi_result(
@@ -63,7 +64,7 @@ def test_nvidia_smi_nvml_version_mismatch_is_not_a_gpu(monkeypatch):
     failure) is what must gate it, not text pattern-matching alone."""
     from eli.setup import hardware_policy as hp
 
-    monkeypatch.setattr(hp.shutil, "which", lambda name: "/usr/bin/nvidia-smi" if name == "nvidia-smi" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/nvidia-smi" if name == "nvidia-smi" else None)
     monkeypatch.setattr(
         hp.subprocess, "run",
         lambda *a, **k: _fake_smi_result(
@@ -85,7 +86,7 @@ def test_rocm_smi_present_but_no_amd_gpu_is_not_a_gpu(monkeypatch):
     it has to actually report a card."""
     from eli.setup import hardware_policy as hp
 
-    monkeypatch.setattr(hp.shutil, "which", lambda name: "/usr/bin/rocm-smi" if name == "rocm-smi" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/rocm-smi" if name == "rocm-smi" else None)
     monkeypatch.setattr(hp, "_run", lambda cmd, timeout=4.0: (
         "ERROR:root:Driver not initialized (amdgpu not found in modules)\n"
         if "rocm-smi" in cmd[0] else ""
@@ -101,7 +102,7 @@ def test_rocm_smi_present_but_no_amd_gpu_is_not_a_gpu(monkeypatch):
 def test_rocm_smi_working_still_selects_amd(monkeypatch):
     from eli.setup import hardware_policy as hp
 
-    monkeypatch.setattr(hp.shutil, "which", lambda name: "/usr/bin/rocm-smi" if name == "rocm-smi" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/rocm-smi" if name == "rocm-smi" else None)
     monkeypatch.setattr(hp, "_run", lambda cmd, timeout=4.0: (
         "GPU[0]\t\t\t\t: Card series: \t\tRadeon RX 7900 XTX\n" if "rocm-smi" in cmd[0] else ""
     ))

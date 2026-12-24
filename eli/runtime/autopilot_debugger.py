@@ -16,11 +16,11 @@ from __future__ import annotations
 import logging
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
 
@@ -163,7 +163,7 @@ def _python_with_pytest(root: Path) -> Optional[str]:
         candidates = [str(root / ".venv" / "bin" / "python"), str(root / ".venv" / "Scripts" / "python.exe")]
         if not getattr(sys, "frozen", False) and sys.executable:
             candidates.append(sys.executable)
-        candidates += [shutil.which("python3") or "", shutil.which("python") or ""]
+        candidates += [find_program("python3") or "", find_program("python") or ""]
         found = None
         for py in candidates:
             if not py or not Path(py).is_file():

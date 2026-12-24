@@ -15,6 +15,7 @@ SpeechRecognition / PyAudio is reported clearly.
 from __future__ import annotations
 
 import os
+from eli.utils.programs import find_program
 
 _ps = os.environ.get("ELI_MIC_PULSE_SOURCE", "").strip()
 if _ps and not os.environ.get("PULSE_SOURCE", "").strip():
@@ -23,7 +24,6 @@ if _ps and not os.environ.get("PULSE_SOURCE", "").strip():
 import atexit
 import queue
 import re
-import shutil
 import subprocess
 import threading
 import time
@@ -439,7 +439,7 @@ def ensure_echo_cancel() -> bool:
                           else "no sound server runs")
         log.info(f"[AUDIO_AEC] not started: {_AEC['reason']}")
         return False
-    if not shutil.which("pipewire"):
+    if not find_program("pipewire"):
         _AEC["reason"] = "the pipewire program is not installed"
         return False
     try:

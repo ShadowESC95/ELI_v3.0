@@ -10,13 +10,13 @@ import itertools
 import json
 import os
 import re
-import shutil
 import subprocess
 import time
 import urllib.parse
 from typing import Any
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -42,7 +42,7 @@ def is_process_running(name: str) -> bool:
 
 
 def _macos_osascript(script: str) -> tuple[bool, str]:
-    osascript = shutil.which("osascript")
+    osascript = find_program("osascript")
     if not osascript:
         return False, "osascript not available"
     ok, out, err = _run([osascript, "-e", script], timeout=8)
@@ -68,11 +68,11 @@ def _open_uri_fallback(uri: str) -> bool:
 
 
 def _android_open_uri(uri: str) -> bool:
-    if shutil.which("termux-open-url"):
+    if find_program("termux-open-url"):
         ok, _, _ = _run(["termux-open-url", uri], timeout=5)
         if ok:
             return True
-    if shutil.which("am"):
+    if find_program("am"):
         ok, _, _ = _run(
             ["am", "start", "-a", "android.intent.action.VIEW", "-d", uri],
             timeout=5,
@@ -140,7 +140,7 @@ def note_launch(app: str, seconds: float) -> None:
 def spotify_ready() -> bool:
     """Spotify can take commands: on Linux its MPRIS name is on the session bus (a process alone is not
     enough: commands sent before the name is there go nowhere); elsewhere its process runs."""
-    if pc.LINUX and shutil.which("playerctl"):
+    if pc.LINUX and find_program("playerctl"):
         ok, out, _ = _run(["playerctl", "--list-all"], timeout=3)
         return ok and any(line.strip().lower().startswith("spotify") for line in out.splitlines())
     return spotify_running()
@@ -224,7 +224,7 @@ def _session_bus_reachable() -> bool:
 def spotify_search_autoplays() -> bool:
     """Whether a search opened in Spotify plays its top result: on Linux, over MPRIS (a session bus to
     send OpenUri on). Elsewhere a search URI only opens the results."""
-    return bool(pc.LINUX and shutil.which("dbus-send") and _session_bus_reachable())
+    return bool(pc.LINUX and find_program("dbus-send") and _session_bus_reachable())
 
 
 SEARCH_ANSWER_POLLS = 2
@@ -282,7 +282,7 @@ def spotify_open_uri(uri: str) -> bool:
     if not u:
         return False
 
-    if pc.LINUX and shutil.which("dbus-send"):
+    if pc.LINUX and find_program("dbus-send"):
         ok, _, _ = _run([
             "dbus-send", "--print-reply",
             "--dest=org.mpris.MediaPlayer2.spotify",
@@ -348,7 +348,7 @@ def spotify_open_liked_songs() -> bool:
     for uri in uris:
         if spotify_open_uri(uri):
             return True
-    if pc.LINUX and shutil.which("playerctl"):
+    if pc.LINUX and find_program("playerctl"):
         ok, _, _ = _run(["playerctl", "-p", "spotify", "open", "spotify:collection:tracks"])
         if ok:
             return True
@@ -389,7 +389,7 @@ def spotify_shuffle(player: str | None = None, mode: Any = "Toggle") -> dict[str
     the state the player reports afterwards, read back, not the command that was sent."""
     p = (player or "spotify").strip() or "spotify"
     wanted = shuffle_wanted(mode)
-    if pc.LINUX and shutil.which("playerctl"):
+    if pc.LINUX and find_program("playerctl"):
         ok, out, err = _run(["playerctl", "-p", p, "shuffle",
                              "Toggle" if wanted is None else ("On" if wanted else "Off")], timeout=5)
         if ok:
@@ -429,7 +429,7 @@ def spotify_set_loop(player: str | None = None, mode: str | None = None) -> dict
     current = spotify_loop_status()
     if mode is None:
         mode = {"None": "Track", "Track": "Playlist", "Playlist": "None"}.get(current, "Track")
-    if pc.LINUX and shutil.which("playerctl"):
+    if pc.LINUX and find_program("playerctl"):
         ok, out, err = _run(["playerctl", "-p", p, "loop", mode], timeout=5)
         if ok:
             state = out or mode
@@ -456,9 +456,9 @@ def spotify_set_loop(player: str | None = None, mode: str | None = None) -> dict
 def spotify_play() -> bool:
     """Start/resume Spotify; return True only when playback is confirmed."""
     if pc.LINUX:
-        if shutil.which("playerctl"):
+        if find_program("playerctl"):
             _run(["playerctl", "-p", "spotify", "play"], timeout=5)
-        if shutil.which("dbus-send"):
+        if find_program("dbus-send"):
             _run([
                 "dbus-send", "--print-reply",
                 "--dest=org.mpris.MediaPlayer2.spotify",
@@ -502,7 +502,7 @@ def spotify_play() -> bool:
 
 
 def spotify_is_playing() -> bool:
-    if pc.LINUX and shutil.which("playerctl"):
+    if pc.LINUX and find_program("playerctl"):
         ok, out, _ = _run(["playerctl", "-p", "spotify", "status"], timeout=5)
         if ok and "playing" in out.lower():
             return True
@@ -616,7 +616,7 @@ def album_matches(album: str, artist: str, now: dict) -> bool:
 
 
 def spotify_loop_status() -> str:
-    if pc.LINUX and shutil.which("playerctl"):
+    if pc.LINUX and find_program("playerctl"):
         ok, out, _ = _run(["playerctl", "-p", "spotify", "loop"], timeout=5)
         if ok:
             return out
@@ -638,7 +638,7 @@ def spotify_loop_status() -> str:
 def spotify_clear_track_repeat() -> bool:
     if spotify_loop_status() != "Track":
         return False
-    if pc.LINUX and shutil.which("playerctl"):
+    if pc.LINUX and find_program("playerctl"):
         _run(["playerctl", "-p", "spotify", "loop", "None"], timeout=5)
         return spotify_loop_status() != "Track"
     if pc.MACOS:
@@ -698,7 +698,7 @@ def spotify_live_meta(player: str = "spotify") -> tuple[str, str, str]:
 
 def spotify_shuffle_state() -> bool | None:
     """Whether Spotify's shuffle is on; None when it cannot be read."""
-    if pc.LINUX and shutil.which("playerctl"):
+    if pc.LINUX and find_program("playerctl"):
         return _mpris_shuffle("spotify")
     if pc.MACOS:
         ok, out = _macos_osascript('tell application "Spotify" to return shuffling')
@@ -713,7 +713,7 @@ def spotify_shuffle_state() -> bool | None:
 
 def spotify_set_shuffle(on: bool) -> bool:
     """Set Spotify's shuffle on or off; True when it is now as asked."""
-    if pc.LINUX and shutil.which("playerctl"):
+    if pc.LINUX and find_program("playerctl"):
         _run(["playerctl", "-p", "spotify", "shuffle", "On" if on else "Off"], timeout=5)
     elif pc.MACOS:
         _macos_osascript(f'tell application "Spotify" to set shuffling to {"true" if on else "false"}')

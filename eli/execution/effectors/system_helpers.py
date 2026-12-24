@@ -5,12 +5,12 @@ Leaf module: no imports from executor_enhanced, to avoid circular dependencies.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 from typing import Any, Dict
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -184,11 +184,11 @@ def volume_fallback(direction: str, delta: int = 10, level: int | None = None) -
 
     try:
         if direction == "set" and level is not None:
-            if shutil.which("wpctl") and _run_ok(
+            if find_program("wpctl") and _run_ok(
                 ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{int(level)}%"]
             ):
                 return _volume_done(f"Volume set to {int(level)}%", int(level))
-            if shutil.which("pactl") and _run_ok(
+            if find_program("pactl") and _run_ok(
                 ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{int(level)}%"]
             ):
                 return _volume_done(f"Volume set to {int(level)}%", int(level))
@@ -198,7 +198,7 @@ def volume_fallback(direction: str, delta: int = 10, level: int | None = None) -
                 ("pactl", ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"+{int(delta)}%"]),
                 ("amixer", ["amixer", "-D", "pulse", "sset", "Master", f"{int(delta)}%+"]),
             ):
-                if shutil.which(tool) and _run_ok(argv):
+                if find_program(tool) and _run_ok(argv):
                     return _volume_done("Volume up")
         if direction in ("down", "lower"):
             for tool, argv in (
@@ -206,7 +206,7 @@ def volume_fallback(direction: str, delta: int = 10, level: int | None = None) -
                 ("pactl", ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"-{int(delta)}%"]),
                 ("amixer", ["amixer", "-D", "pulse", "sset", "Master", f"{int(delta)}%-"]),
             ):
-                if shutil.which(tool) and _run_ok(argv):
+                if find_program(tool) and _run_ok(argv):
                     return _volume_done("Volume down")
     except Exception as e:
         return {"ok": False, "action": "VOLUME", "error": str(e),

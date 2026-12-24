@@ -5,6 +5,7 @@ from eli.runtime import local_connectivity as lc
 
 
 import pytest
+import shutil
 
 _WRITES = ("power on", "system-alias", "rfkill", "hciconfig", "rescan", "connect", "select")
 
@@ -27,8 +28,8 @@ def machine(monkeypatch):
 
     for mod in (lc, bp):
         monkeypatch.setattr(mod, "_sh", fake_sh)
-    monkeypatch.setattr(bp.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(lc.shutil, "which", lambda name: f"/usr/bin/{name}", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}", raising=False)
     monkeypatch.setattr(subprocess, "run", fake_run)
     monkeypatch.setattr(bp, "list_adapters", lambda: [bp.BtAdapter(id="hci0", state="down", source="kernel")])
     return ran
@@ -154,7 +155,7 @@ def windows_netsh(monkeypatch):
     import os
     import types
     monkeypatch.setattr(lc, "sys", types.SimpleNamespace(platform="win32"))
-    monkeypatch.setattr(lc.shutil, "which", lambda name: "netsh.exe" if name == "netsh" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "netsh.exe" if name == "netsh" else None)
     ran, profiles = [], []
     said = {"add": (0, "Profile is added on interface Wi-Fi."),
             "connect": (0, "Connection request was completed successfully.")}
@@ -209,7 +210,7 @@ def windows_outputs(monkeypatch):
     import types
     from eli.utils import platform_compat as pc
     monkeypatch.setattr(lc, "sys", types.SimpleNamespace(platform="win32"))
-    monkeypatch.setattr(lc.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr(pc, "windows_output_devices", lambda: [
         {"endpoint": "{0.0.0.00000000}.{a}", "name": "Speakers (USB DAC)", "is_default": False},
         {"endpoint": "{0.0.0.00000000}.{b}", "name": "Headphones (Studio)", "is_default": True}], raising=False)
@@ -236,6 +237,6 @@ def test_windows_marks_its_default_output_and_never_claims_a_switch_it_cannot_ma
 def test_macos_without_switchaudiosource_says_where_to_switch(monkeypatch):
     import types
     monkeypatch.setattr(lc, "sys", types.SimpleNamespace(platform="darwin"))
-    monkeypatch.setattr(lc.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     r = lc.set_default_audio("desk speakers")
     assert r["ok"] is False and r["cannot_switch"] and "System Settings" in r["error"]

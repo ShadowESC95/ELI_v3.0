@@ -180,12 +180,12 @@ def build_mpv_youtube_argv(
     Default (headless=False): visible mpv window with video+audio.
     headless=True: audio-only background playback (legacy behaviour).
     """
-    from eli.integrations.media.media_deps import resolve_binary
+    from eli.utils.programs import find_program
 
     if headless is None:
         headless = yt_mpv_headless()
 
-    mpv_bin = resolve_binary("mpv") or "mpv"
+    mpv_bin = find_program("mpv") or "mpv"
 
     target = f"ytdl://ytsearch1:{yt_search}"
     if yt_autoplay_enabled():

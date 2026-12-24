@@ -23,6 +23,7 @@ import shutil
 import sys
 from pathlib import Path
 from typing import Dict, Iterable, Optional
+from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
 
@@ -543,7 +544,7 @@ def _write_linux_desktop(root: Path, *, force: bool = False) -> list[Path]:
     written.extend(_publish_desktop_copies(apps, entries))
 
     try:
-        subprocess_update = shutil.which("update-desktop-database")
+        subprocess_update = find_program("update-desktop-database")
         if subprocess_update:
             import subprocess
             subprocess.run([subprocess_update, str(apps)], capture_output=True, check=False)

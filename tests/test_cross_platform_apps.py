@@ -19,6 +19,7 @@ import sys
 import pytest
 
 from eli.utils import platform_compat as pc
+import shutil
 
 
 @pytest.fixture
@@ -61,19 +62,19 @@ def test_arch_package_names_are_known():
 def test_linux_resolves_to_an_installed_terminal(as_host, monkeypatch):
     """A KDE/Arch box with only konsole must still resolve a terminal."""
     as_host("linux")
-    monkeypatch.setattr(pc.shutil, "which", _only("konsole"))
+    monkeypatch.setattr(shutil, "which", _only("konsole"))
     assert pc.app_aliases()["terminal"] == "konsole"
 
 
 def test_linux_terminal_argv_uses_the_installed_terminal(as_host, monkeypatch):
     as_host("linux")
-    monkeypatch.setattr(pc.shutil, "which", _only("foot"))
+    monkeypatch.setattr(shutil, "which", _only("foot"))
     assert pc.terminal_argv(["bash", "-lc", "echo hi"]) == ["foot", "bash", "-lc", "echo hi"]
 
 
 def test_linux_terminal_argv_is_none_when_nothing_installed(as_host, monkeypatch):
     as_host("linux")
-    monkeypatch.setattr(pc.shutil, "which", lambda n: None)
+    monkeypatch.setattr(shutil, "which", lambda n: None)
     assert pc.terminal_argv(["bash"]) is None
 
 
@@ -98,7 +99,7 @@ def test_macos_music_falls_back_to_itunes(as_host, monkeypatch):
 
 def test_macos_apps_are_not_probed_on_path(monkeypatch):
     """which("Safari") is always None — a PATH probe would call every app missing."""
-    monkeypatch.setattr(pc.shutil, "which", lambda n: None)
+    monkeypatch.setattr(shutil, "which", lambda n: None)
     monkeypatch.setattr(pc, "_macos_app_exists", lambda n: n == "Safari")
     assert pc.app_exists("Safari", "macos") is True
     assert pc.app_exists("Nonexistent App", "macos") is False
@@ -110,13 +111,13 @@ def test_macos_terminal_covers_third_party():
 
 def test_windows_terminal_falls_back_without_windows_terminal(as_host, monkeypatch):
     as_host("windows")
-    monkeypatch.setattr(pc.shutil, "which", _only("powershell.exe"))
+    monkeypatch.setattr(shutil, "which", _only("powershell.exe"))
     assert pc.app_aliases()["terminal"] == "powershell.exe"
 
 
 def test_windows_terminal_prefers_wt_when_present(as_host, monkeypatch):
     as_host("windows")
-    monkeypatch.setattr(pc.shutil, "which", _only("wt.exe", "powershell.exe"))
+    monkeypatch.setattr(shutil, "which", _only("wt.exe", "powershell.exe"))
     assert pc.app_aliases()["terminal"] == "wt.exe"
 
 
@@ -127,13 +128,13 @@ def test_windows_uri_handlers_need_no_path_entry():
 
 
 def test_windows_exe_resolves_with_or_without_suffix(monkeypatch):
-    monkeypatch.setattr(pc.shutil, "which", _only("code"))
+    monkeypatch.setattr(shutil, "which", _only("code"))
     assert pc.app_exists("code.exe", "windows") is True
 
 
 def test_windows_terminal_argv_falls_back_to_cmd(as_host, monkeypatch):
     as_host("windows")
-    monkeypatch.setattr(pc.shutil, "which", _only("cmd.exe"))
+    monkeypatch.setattr(shutil, "which", _only("cmd.exe"))
     argv = pc.terminal_argv(["echo", "hi"])
     assert argv and argv[0] == "cmd.exe"
 
@@ -155,7 +156,7 @@ def test_known_aliases_still_resolve():
 
 
 def test_first_available_returns_none_when_nothing_exists(monkeypatch):
-    monkeypatch.setattr(pc.shutil, "which", lambda n: None)
+    monkeypatch.setattr(shutil, "which", lambda n: None)
     assert pc.first_available("nope-a", "nope-b", platform_name="linux") is None
 
 

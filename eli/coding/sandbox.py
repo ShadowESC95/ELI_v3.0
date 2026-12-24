@@ -23,7 +23,6 @@ from __future__ import annotations
 import ast
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -33,6 +32,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -68,7 +68,7 @@ def runner_for(path: str) -> tuple:
     for language, (suffix, build) in _RUNNERS.items():
         if ext and suffix == ext:
             if language == "python":
-                return language, [next((n for n in ("python3", "python") if shutil.which(n)), "python3")]
+                return language, [next((n for n in ("python3", "python") if find_program(n)), "python3")]
             return language, list(build(""))[:-1]
     return "", []
 

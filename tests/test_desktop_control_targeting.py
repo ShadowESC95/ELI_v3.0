@@ -25,6 +25,7 @@ from eli.execution import router_enhanced as router
 from eli.execution import executor_enhanced as ex
 from eli.system import portable_app_control as pac
 from eli.execution.router_enhanced import route
+import shutil
 
 
 def _route(text: str) -> dict:
@@ -396,7 +397,7 @@ def linux_spotify(monkeypatch, tmp_path):
     monkeypatch.setattr(pac, "_system", lambda: "linux")
     monkeypatch.setattr(pac, "resolve_app", lambda q: pac.AppCandidate(
         name="Spotify", command=["spotify"], desktop_id="spotify.desktop", source="desktop"))
-    monkeypatch.setattr(pac.shutil, "which", lambda c, *a, **k: f"/usr/bin/{c}")
+    monkeypatch.setattr(shutil, "which", lambda c, *a, **k: f"/usr/bin/{c}")
     monkeypatch.setattr(pac, "_popen", lambda args: True)
     monkeypatch.setattr(pac, "_ready_signal", lambda target, needles: "")
     import time
@@ -521,7 +522,7 @@ def gnome_text_editor(monkeypatch, tmp_path):
     monkeypatch.setattr(pac, "resolve_app", lambda q: pac.AppCandidate(
         name="Text Editor", command=["gnome-text-editor"], desktop_id="org.gnome.TextEditor.desktop",
         source="desktop"))
-    monkeypatch.setattr(pac.shutil, "which", lambda c, *a, **k: f"/usr/bin/{c}" if c in ("wmctrl", "gapplication") else None)
+    monkeypatch.setattr(shutil, "which", lambda c, *a, **k: f"/usr/bin/{c}" if c in ("wmctrl", "gapplication") else None)
     asked, signalled = [], []
 
     import subprocess

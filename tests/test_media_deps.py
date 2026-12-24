@@ -1,48 +1,73 @@
-"""Media CLI resolution — venv yt-dlp and PATH helpers."""
+"""Where ELI finds an outside program: PATH, beside its own Python, and (on Windows) a program's folder
+under Program Files, with real files on a real PATH."""
 from __future__ import annotations
 
+import os
 import sys
 
 import pytest
 
-
-def test_yt_dlp_module_fallback(monkeypatch):
-    import eli.integrations.media.media_deps as md
-
-    monkeypatch.setattr(md, "resolve_binary", lambda name: "")
-    monkeypatch.setattr(md, "yt_dlp_module_available", lambda: True)
-    assert md.yt_dlp_available()
-    assert md.yt_dlp_argv() == [md.sys.executable, "-m", "yt_dlp"]
+from eli.utils import programs
 
 
-def test_resolve_binary_from_venv_dir(monkeypatch, tmp_path):
-    import eli.integrations.media.media_deps as md
-
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    fake = bindir / "mpv"
-    fake.write_text("#!/bin/sh\necho mpv\n")
-    fake.chmod(0o755)
-
-    monkeypatch.setattr(md.shutil, "which", lambda name, *a, **k: None)
-    monkeypatch.setattr(md.sys, "executable", str(bindir / "python"))
-    assert md.resolve_binary("mpv") == str(fake)
+def _program(folder, name):
+    """An executable named `name` in `folder`, as this OS runs one."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (name + ".cmd" if os.name == "nt" else name)
+    path.write_text("@echo off\n" if os.name == "nt" else "#!/bin/sh\necho ok\n")
+    path.chmod(0o755)
+    return str(path)
 
 
-def test_build_mpv_argv_uses_resolved_mpv_binary(monkeypatch):
+@pytest.fixture()
+def nothing_found(tmp_path, monkeypatch):
+    """A PATH with nothing on it and no ELI install to look in."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    for key in ("ELI_INSTALL_ROOT", "ELI_PROJECT_ROOT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "nowhere" / "python"))
+    return tmp_path
+
+
+def test_a_program_beside_elis_python_is_found(nothing_found, monkeypatch):
+    found = _program(nothing_found / "bin", "a-player")
+    monkeypatch.setattr(sys, "executable", str(nothing_found / "bin" / "python"))
+    assert programs.find_program("a-player") == found
+
+
+def test_a_program_nowhere_is_none(nothing_found):
+    assert programs.find_program("a-player") is None
+
+
+def test_yt_dlp_runs_as_a_module_when_there_is_no_program(nothing_found):
+    from eli.integrations.media import media_deps as md
+    assert md.yt_dlp_module_available()
+    assert md.yt_dlp_argv() == [sys.executable, "-m", "yt_dlp"]
+
+
+def test_mpv_runs_as_the_program_found(nothing_found, monkeypatch):
+    mpv = _program(nothing_found / "tools", "mpv")
+    monkeypatch.setenv("PATH", str(nothing_found / "tools"))
     from eli.integrations.media.youtube_playback import build_mpv_youtube_argv
-
-    monkeypatch.setattr(
-        "eli.integrations.media.media_deps.resolve_binary",
-        lambda name: "/opt/bin/mpv" if name == "mpv" else "",
-    )
-    argv, _ = build_mpv_youtube_argv("test track", ipc_path="/tmp/s.sock", headless=True)
-    assert argv[0] == "/opt/bin/mpv"
+    argv, _ = build_mpv_youtube_argv("test track", ipc_path=str(nothing_found / "s.sock"), headless=True)
+    assert argv[0] == mpv
 
 
-def test_missing_youtube_tools_lists_both(monkeypatch):
-    monkeypatch.setattr("eli.integrations.media.media_deps.mpv_available", lambda: False)
-    monkeypatch.setattr("eli.integrations.media.media_deps.yt_dlp_available", lambda: False)
+@pytest.mark.skipif(os.name != "nt", reason="Program Files is Windows'")
+def test_a_program_off_path_under_program_files_is_found_and_so_is_one_installed_later(nothing_found, monkeypatch):
+    root = nothing_found / "Program Files"
+    monkeypatch.setenv("ProgramFiles", str(root))
+    for key in ("ProgramW6432", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        monkeypatch.delenv(key, raising=False)
+    first = _program(root / "Reader", "a-reader")
+    assert programs.find_program("a-reader") == first
+    later = _program(root / "Player" / "bin", "a-player")
+    assert programs.find_program("a-player") == later
+
+
+def test_missing_youtube_tools_lists_both(nothing_found, monkeypatch):
+    monkeypatch.setitem(sys.modules, "yt_dlp", None)
     from eli.integrations.media.media_deps import missing_youtube_tools
-
     assert set(missing_youtube_tools()) == {"mpv", "yt-dlp"}

@@ -6,12 +6,12 @@ attempt — never as a pre-install gate.
 """
 from __future__ import annotations
 
-import shutil
 import sys
 from typing import Any
 
 from eli.utils import platform_compat as pc
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -36,14 +36,6 @@ def _has(module: str) -> bool:
         return True
     except ImportError:
         return False
-
-
-def _which(name: str) -> str:
-    try:
-        from eli.integrations.media.media_deps import resolve_binary
-        return resolve_binary(name)
-    except Exception:
-        return shutil.which(name) or ""
 
 
 def input_backend() -> dict[str, Any]:
@@ -88,13 +80,13 @@ def screenshot_backend() -> dict[str, Any]:
     if pc.LINUX:
         ds = display_server()
         if ds == "wayland":
-            grim = _which("grim")
+            grim = find_program("grim")
             return {
                 "primary": "grim+slurp" if grim else "pyautogui",
                 "display": ds,
                 "note": "Wayland screenshots use grim (+ slurp for region); scrot is X11-only.",
             }
-        scrot = _which("scrot")
+        scrot = find_program("scrot")
         return {"primary": "scrot" if scrot else "pyautogui", "display": ds}
     if pc.ANDROID:
         return {"primary": "none", "note": "No desktop screenshot on Android/Termux."}
@@ -118,7 +110,7 @@ def locate_backend() -> dict[str, Any]:
         notes.append("macOS AX API bridge planned; OCR + optional VL-ground used today.")
     elif pc.WINDOWS:
         notes.append("Windows UI Automation bridge planned; OCR + optional VL-ground used today.")
-    tess = _which("tesseract") or (_has("pytesseract") and "pytesseract")
+    tess = find_program("tesseract")
     if tess:
         backends.append("ocr")
     try:

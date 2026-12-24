@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 import numpy as np
+from eli.utils.programs import find_program
 
 SPEECH_RATE = 16000
 
@@ -55,9 +56,8 @@ def _read_with_ffmpeg(path, rate: int):
     """(samples, rate) of a file the system's ffmpeg program reads, decoded to one channel at `rate`.
     ELI carries no FFmpeg of its own (PyAV's holds x264, under the GPL); an ffmpeg installed on the
     system is a program apart, run here."""
-    import shutil
     import subprocess
-    exe = shutil.which("ffmpeg")
+    exe = find_program("ffmpeg")
     if not exe:
         raise FileNotFoundError("no ffmpeg program is installed")
     ran = subprocess.run([exe, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(path),

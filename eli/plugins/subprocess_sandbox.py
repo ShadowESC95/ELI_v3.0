@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -85,10 +86,10 @@ def capabilities() -> Dict[str, Any]:
     it has been probed to work here, not merely found on PATH (a runner that forbids namespaces has
     `unshare` installed but cannot create one)."""
     system = platform.system()
-    bwrap = shutil.which("bwrap") if not (system == "Linux") else (
-        shutil.which("bwrap") if (shutil.which("bwrap") and _bwrap_contains(shutil.which("bwrap"))) else None)
-    unshare = shutil.which("unshare") if not (system == "Linux") else (
-        shutil.which("unshare") if (shutil.which("unshare") and _unshare_isolates_net(shutil.which("unshare"))) else None)
+    bwrap = find_program("bwrap") if not (system == "Linux") else (
+        find_program("bwrap") if (find_program("bwrap") and _bwrap_contains(find_program("bwrap"))) else None)
+    unshare = find_program("unshare") if not (system == "Linux") else (
+        find_program("unshare") if (find_program("unshare") and _unshare_isolates_net(find_program("unshare"))) else None)
     seatbelt = _SEATBELT if system == "Darwin" and _seatbelt_contains() else None
     caps = {
         "platform": system,
@@ -113,7 +114,7 @@ def capabilities() -> Dict[str, Any]:
             caps["notes"].append(
                 "bubblewrap is not installed, so only network isolation is available. "
                 "Install bubblewrap (bwrap) for filesystem isolation too.")
-        elif shutil.which("bwrap") or shutil.which("unshare"):
+        elif find_program("bwrap") or find_program("unshare"):
             caps["notes"].append(
                 "A sandbox tool is installed but cannot create a namespace here (this host or "
                 "container forbids unprivileged namespaces), so a child process cannot be contained. "
@@ -220,7 +221,7 @@ def _executable_paths(argv: Sequence[str]) -> List[str]:
             if target and target not in out and target not in ("/", os.sep):
                 out.append(target)
 
-    exe = shutil.which(argv[0]) if argv else None
+    exe = find_program(argv[0]) if argv else None
     if exe:
         add(os.path.dirname(os.path.realpath(exe)))
         parent = os.path.dirname(os.path.dirname(os.path.realpath(exe)))

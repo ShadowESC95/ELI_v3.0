@@ -11,11 +11,11 @@ This module deliberately does not own STT, wake words, routing, or GUI logic.
 """
 
 
-import shutil
 import subprocess
 from typing import Any, Callable, Mapping
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -110,7 +110,7 @@ def _launch_spotify() -> str:
             ["xdg-open", "spotify:"],
         ]
         for argv in candidates:
-            if not shutil.which(argv[0]):
+            if not find_program(argv[0]):
                 continue
             try:
                 subprocess.Popen(
@@ -328,7 +328,7 @@ def open_streaming_app(canon: str) -> bool:
             log.debug("suppressed streaming app open on Windows", exc_info=True)
 
     for argv in _STREAMING_APP_LAUNCHERS.get(key, [[key]]):
-        if not argv or not shutil.which(argv[0]):
+        if not argv or not find_program(argv[0]):
             continue
         try:
             subprocess.Popen(

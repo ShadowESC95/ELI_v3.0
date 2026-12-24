@@ -10,13 +10,13 @@ import glob
 import logging
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Set, Tuple
+from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
 
@@ -107,7 +107,7 @@ def _linux_kernel_adapters() -> List[BtAdapter]:
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
         state = "unknown"
-        if shutil.which("hciconfig"):
+        if find_program("hciconfig"):
             _, out = _sh(["hciconfig", name], timeout=4)
             state = "up" if re.search(r"\bUP\b", out or "") else "down"
             if not addr:
@@ -126,7 +126,7 @@ def _linux_kernel_adapters() -> List[BtAdapter]:
 
 
 def _linux_bluez_controllers() -> List[BtAdapter]:
-    if not shutil.which("bluetoothctl"):
+    if not find_program("bluetoothctl"):
         return []
     _, out = _sh(["bluetoothctl", "list"], timeout=8)
     adapters: List[BtAdapter] = []
@@ -172,7 +172,7 @@ def list_adapters() -> List[BtAdapter]:
     if kind == "darwin":
         adapters: List[BtAdapter] = []
         powered = False
-        if shutil.which("blueutil"):
+        if find_program("blueutil"):
             _, out = _sh(["blueutil", "-p"], timeout=5)
             powered = out.strip() == "1"
         name = "Bluetooth"
@@ -267,17 +267,17 @@ def recovery_hint(adapters: Optional[List[BtAdapter]] = None) -> str:
                     "replug the adapter or run: sudo systemctl restart bluetooth")
         if adapters and not any(a.powered or a.bluez for a in adapters):
             return "enable Bluetooth in system settings or replug your USB adapter"
-        if not shutil.which("bluetoothctl"):
+        if not find_program("bluetoothctl"):
             return "install BlueZ (bluetoothctl package) and enable Bluetooth"
         return "enable Bluetooth in system settings or replug your USB adapter"
 
     if kind == "darwin":
-        if not shutil.which("blueutil"):
+        if not find_program("blueutil"):
             return ("enable Bluetooth in System Settings, or install blueutil "
                     "(brew install blueutil) for ELI control")
         return "turn on Bluetooth in System Settings → Control Centre (or run: blueutil -p 1)"
 
-    if not shutil.which("powershell") and not shutil.which("pwsh"):
+    if not find_program("powershell") and not find_program("pwsh"):
         return "turn on Bluetooth in Settings → Bluetooth & devices"
     return "turn on Bluetooth in Settings → Bluetooth & devices"
 
@@ -302,9 +302,9 @@ def adapter_display_alias() -> str:
 
 
 def _linux_try_recover() -> None:
-    if shutil.which("rfkill"):
+    if find_program("rfkill"):
         _sh(["rfkill", "unblock", "bluetooth"], timeout=5)
-    if shutil.which("hciconfig"):
+    if find_program("hciconfig"):
         for adapter in _linux_kernel_adapters():
             if adapter.state != "up":
                 _sh(["hciconfig", adapter.id, "up"], timeout=5)
@@ -315,7 +315,7 @@ def try_recover_radio() -> None:
     kind = platform_kind()
     if kind == "linux":
         _linux_try_recover()
-    elif kind == "darwin" and shutil.which("blueutil"):
+    elif kind == "darwin" and find_program("blueutil"):
         _sh(["blueutil", "-p", "1"], timeout=5)
     elif kind == "windows":
         _windows_ensure_radio()
@@ -331,7 +331,7 @@ def _linux_pick_controller(addrs: List[str], adapters: List[BtAdapter]) -> str:
 
 
 def _linux_ensure_radio() -> Tuple[bool, str]:
-    if not shutil.which("bluetoothctl"):
+    if not find_program("bluetoothctl"):
         return False, recovery_hint()
 
     def _controllers() -> List[str]:
@@ -376,7 +376,7 @@ def _linux_ensure_radio() -> Tuple[bool, str]:
 
 
 def _darwin_ensure_radio() -> Tuple[bool, str]:
-    if not shutil.which("blueutil"):
+    if not find_program("blueutil"):
         adapters = list_adapters()
         if adapters and adapters[0].powered:
             return True, "default"
@@ -434,14 +434,14 @@ def _radio_on_now(adapters: List["BtAdapter"]) -> Tuple[bool, str]:
     """Whether a radio is on, read without changing anything (no power on, no rfkill unblock)."""
     kind = platform_kind()
     if kind == "linux":
-        if not shutil.which("bluetoothctl"):
+        if not find_program("bluetoothctl"):
             return False, recovery_hint(adapters)
         _, show = _sh(["bluetoothctl", "show"], timeout=8)
         if "powered: yes" in (show or "").lower():
             found = re.search(r"Controller\s+([0-9A-Fa-f:]{17})", show or "")
             return True, found.group(1) if found else ""
         return False, recovery_hint(adapters)
-    if kind == "darwin" and shutil.which("blueutil"):
+    if kind == "darwin" and find_program("blueutil"):
         _, out = _sh(["blueutil", "-p"], timeout=5)
         return out.strip() == "1", "default"
     on = [a for a in adapters if a.powered]
@@ -457,11 +457,11 @@ def radio_status(recover: bool = False) -> Dict[str, Any]:
     kind = platform_kind()
     tool = ""
     if kind == "linux":
-        tool = "bluetoothctl" if shutil.which("bluetoothctl") else ""
+        tool = "bluetoothctl" if find_program("bluetoothctl") else ""
     elif kind == "darwin":
-        tool = "blueutil" if shutil.which("blueutil") else "system_profiler"
+        tool = "blueutil" if find_program("blueutil") else "system_profiler"
     else:
-        tool = "powershell" if (shutil.which("powershell") or shutil.which("pwsh")) else ""
+        tool = "powershell" if (find_program("powershell") or find_program("pwsh")) else ""
 
     has_hardware = bool(adapters)
     radio_down = has_hardware and not ok
@@ -545,7 +545,7 @@ def _linux_classic_discover(
     *,
     scan: bool = True,
 ) -> None:
-    if not shutil.which("bluetoothctl"):
+    if not find_program("bluetoothctl"):
         errors.append("bluetooth: bluetoothctl not found (install bluez)")
         return
 
@@ -583,7 +583,7 @@ def _darwin_classic_discover(
     errors: List[str],
     entry_fn,
 ) -> None:
-    if shutil.which("blueutil"):
+    if find_program("blueutil"):
         _, paired = _sh(["blueutil", "--paired"], timeout=10)
         for line in (paired or "").splitlines():
             parts = line.strip().split(",")
@@ -653,7 +653,7 @@ def device_info(addr: str) -> Dict[str, Any]:
         return info
 
     kind = platform_kind()
-    if kind == "linux" and shutil.which("bluetoothctl"):
+    if kind == "linux" and find_program("bluetoothctl"):
         _, out = _sh(["bluetoothctl", "info", addr], timeout=10)
         for line in (out or "").splitlines():
             line = line.strip()
@@ -667,7 +667,7 @@ def device_info(addr: str) -> Dict[str, Any]:
                 info[key] = v.strip()
         return info
 
-    if kind == "darwin" and shutil.which("blueutil"):
+    if kind == "darwin" and find_program("blueutil"):
         _, out = _sh(["blueutil", "--info", addr], timeout=10)
         if out.strip():
             info["name"] = out.strip().splitlines()[0][:80]
@@ -700,7 +700,7 @@ def set_adapter_alias(name: str) -> Dict[str, Any]:
     if kind == "windows":
         return {"ok": False, "alias": name,
                 "note": "Windows uses Settings → Bluetooth & devices → Rename this PC"}
-    if not shutil.which("bluetoothctl"):
+    if not find_program("bluetoothctl"):
         return {"ok": False, "alias": name, "error": "bluetoothctl not found"}
     ensure_radio()
     _, show = _sh(["bluetoothctl", "show"], timeout=8)
@@ -739,7 +739,7 @@ def list_known_devices() -> List[Dict[str, Any]]:
             "source": "known",
         }
 
-    if kind == "linux" and shutil.which("bluetoothctl"):
+    if kind == "linux" and find_program("bluetoothctl"):
         _, listing = _sh(["bluetoothctl", "devices"], timeout=8)
         for line in _ANSI_COLOUR.sub("", listing or "").splitlines():
             m = re.search(r"Device\s+([0-9A-Fa-f:]{17})\s*(.*)", line.strip())
@@ -753,7 +753,7 @@ def list_known_devices() -> List[Dict[str, Any]]:
             rows.append(row)
         return rows
 
-    if kind == "darwin" and shutil.which("blueutil"):
+    if kind == "darwin" and find_program("blueutil"):
         _, paired = _sh(["blueutil", "--paired"], timeout=8)
         for line in (paired or "").splitlines():
             parts = line.strip().split(",")
@@ -802,10 +802,10 @@ def device_known(addr: str) -> bool:
     if not addr:
         return False
     kind = platform_kind()
-    if kind == "linux" and shutil.which("bluetoothctl"):
+    if kind == "linux" and find_program("bluetoothctl"):
         _, listing = _sh(["bluetoothctl", "devices"], timeout=8)
         return addr in (listing or "").upper()
-    if kind == "darwin" and shutil.which("blueutil"):
+    if kind == "darwin" and find_program("blueutil"):
         _, paired = _sh(["blueutil", "--paired"], timeout=8)
         return addr in (paired or "").upper()
     if kind == "windows":
@@ -831,7 +831,7 @@ def _norm_bt_name(name: str) -> str:
 def _linux_list_devices() -> List[Dict[str, str]]:
     """Return [{address, name}] from bluetoothctl's device cache."""
     rows: List[Dict[str, str]] = []
-    if not shutil.which("bluetoothctl"):
+    if not find_program("bluetoothctl"):
         return rows
     _, listing = _sh(["bluetoothctl", "devices"], timeout=8)
     for line in _ANSI_COLOUR.sub("", listing or "").splitlines():
@@ -861,7 +861,7 @@ def _name_matches(want: str, candidate: str) -> bool:
 def _linux_active_scan(secs: int) -> None:
     """Run a classic BR/EDR scan so pairing-mode devices enter the BlueZ cache."""
     secs = max(6, min(int(secs), 25))
-    if not shutil.which("bluetoothctl"):
+    if not find_program("bluetoothctl"):
         return
     try:
         subprocess.run(
@@ -926,7 +926,7 @@ def resolve_device(addr: str = "", name: str = "", timeout: float = 20.0) -> Dic
     addr_u = _prefer_address(addr, name)
     want_name = _norm_bt_name(name)
 
-    if want_name and platform_kind() == "linux" and shutil.which("bluetoothctl"):
+    if want_name and platform_kind() == "linux" and find_program("bluetoothctl"):
         best = _best_address_for_name(name)
         if best:
             return {
@@ -959,7 +959,7 @@ def resolve_device(addr: str = "", name: str = "", timeout: float = 20.0) -> Dic
     kind = platform_kind()
     secs = max(8, min(int(timeout), 25))
 
-    if kind == "linux" and shutil.which("bluetoothctl"):
+    if kind == "linux" and find_program("bluetoothctl"):
         _linux_active_scan(secs)
         devices = _linux_list_devices()
         if addr_u and any(d["address"] == addr_u for d in devices):
@@ -985,7 +985,7 @@ def resolve_device(addr: str = "", name: str = "", timeout: float = 20.0) -> Dic
             "duration_s": round(time.time() - start, 1),
         }
 
-    if kind == "darwin" and shutil.which("blueutil"):
+    if kind == "darwin" and find_program("blueutil"):
         _sh(["blueutil", "--inquiry", str(secs)], timeout=secs + 8)
         if addr_u and device_known(addr_u):
             return {"address": addr_u, "found": True, "phase": "scanned_mac",
@@ -1213,7 +1213,7 @@ def linux_pair_session(
     addr = (addr or "").strip().upper()
     if not addr and not (name or "").strip():
         return False, "no device address", "no_address"
-    if not shutil.which("bluetoothctl"):
+    if not find_program("bluetoothctl"):
         return False, "bluetoothctl not found", "no_tool"
 
     ok, radio_msg = ensure_radio()
@@ -1317,23 +1317,23 @@ def tools_for_platform() -> Dict[str, Any]:
     if kind == "linux":
         return {
             "platform": kind,
-            "control": bool(shutil.which("bluetoothctl")),
-            "audio": bool(shutil.which("pactl") or shutil.which("wpctl")),
+            "control": bool(find_program("bluetoothctl")),
+            "audio": bool(find_program("pactl") or find_program("wpctl")),
             "ble": True,
             "detail": "bluetoothctl + pactl/wpctl",
         }
     if kind == "darwin":
         return {
             "platform": kind,
-            "control": bool(shutil.which("blueutil")),
-            "audio": bool(shutil.which("SwitchAudioSource")),
+            "control": bool(find_program("blueutil")),
+            "audio": bool(find_program("SwitchAudioSource")),
             "ble": True,
             "detail": "blueutil + SwitchAudioSource (brew)",
         }
     return {
         "platform": kind,
-        "control": bool(shutil.which("powershell") or shutil.which("pwsh")),
-        "audio": bool(shutil.which("powershell") or shutil.which("pwsh")),
+        "control": bool(find_program("powershell") or find_program("pwsh")),
+        "audio": bool(find_program("powershell") or find_program("pwsh")),
         "ble": True,
         "detail": "PowerShell + bleak",
     }

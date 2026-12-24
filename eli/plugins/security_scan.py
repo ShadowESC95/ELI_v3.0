@@ -23,7 +23,6 @@ import ast
 import json
 import math
 import re
-import shutil
 import subprocess
 import tempfile
 import time
@@ -32,6 +31,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from eli.utils.log import get_logger
+from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -342,7 +342,7 @@ def _engine_blocklist(raw: bytes) -> Dict[str, Any]:
 
 
 def _engine_clamav(raw: bytes, timeout: float = 60) -> Dict[str, Any]:
-    exe = shutil.which("clamdscan") or shutil.which("clamscan")
+    exe = find_program("clamdscan") or find_program("clamscan")
     if not exe:
         return {"ran": False, "error": "ClamAV is not installed"}
     tmp = None
