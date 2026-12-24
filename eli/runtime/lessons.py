@@ -175,9 +175,8 @@ def propose(applies_to: str, trigger: str, evidence: List[str], proposed_change:
             scope: Optional[List[str]] = None, baseline: Optional[tuple] = None,
             siblings: Optional[List[str]] = None, kind: str = ACTION) -> Optional[int]:
     """Record a lesson. The same trigger again adds evidence instead of a second lesson. `baseline` is
-    (rate, runs) of the action before the lesson, what the lesson is judged against. A lesson is kept
-    whole: its texts were cut to a length, mid-word, and one kept cut short before is the same lesson
-    as the whole one it begins when it stops inside a word (taken over and made whole, not kept beside it)."""
+    (rate, runs) of the action before the lesson, what the lesson is judged against. A lesson is kept whole, and one
+    stored cut short inside a word is the same lesson as the whole one it begins (it is made whole)."""
     if not applies_to or not trigger or not proposed_change:
         return None
     conn, own = _own(conn)
@@ -259,7 +258,7 @@ _LISTED = ("id", "applies_to", "trigger_text", "evidence", "hypothesis", "propos
 
 
 def _evidence_as_read(item: Any) -> str:
-    """A piece of a lesson's evidence in words: one kept as raw figures before is read out as such."""
+    """A piece of a lesson's evidence in words; one stored as raw figures is read out as figures."""
     text = str(item)
     if text.startswith("{"):
         try:
@@ -1029,7 +1028,7 @@ def open_lever(kind: str, unit: str, lever_name: str, *, evidence: Dict[str, Any
 
 def _settled_in_words(before: Dict[str, float]) -> str:
     """What flagged a part, as it is read: how many of its settled figures came out right, and its
-    peers' rate. A lesson's evidence was kept as the raw figures and shown that way."""
+    peers' rate."""
     peers = before["peer_right"] / before["peer_n"] if before.get("peer_n") else None
     return (f"{int(before['right'])} of {int(before['n'])} settled right"
             + (f" against {peers:.0%} for the rest" if peers is not None else ""))

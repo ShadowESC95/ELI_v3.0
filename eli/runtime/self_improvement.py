@@ -32,7 +32,7 @@ _PROTECTED_PATCH_PATHS = {
     "eli/runtime/approval_engine.py",
     "eli/runtime/self_improvement.py",
     "eli/runtime/deterministic_grounding_gate.py",
-    "eli/execution/shell_gate.py",        # shell denylist (extracted from executor)
+    "eli/execution/shell_gate.py",        # the shell denylist
     "eli/runtime/authority_gate.py",      # action allow/check gate
     "eli/runtime/persistence_gate.py",    # upstream action/persistence gate
     "eli/runtime/evidence_ledger.py",     # the record calibration and reliability are judged from
@@ -51,11 +51,8 @@ _PROTECTED_PATCH_PREFIXES = ("tests/", "tools/eval/", "conftest.py", "pytest.ini
 
 
 def is_protected_patch_path(p: Path) -> bool:
-    """True when `p` is one of ELI's own safety guardrail files — must never
-    be auto-patched, by self-improvement's autonomous path or a user-triggered
-    fix/improve request (FIX_FILE). Only matches paths inside the project
-    source root; a user's own unrelated file is never "protected" by this.
-    Env-extensible via ELI_PROTECTED_PATCH_PATHS (comma-separated posix paths).
+    """Whether `p` is one of ELI's own guardrail files, which nothing patches: not self-improvement, not a FIX_FILE
+    request. Only paths inside the source root count; ELI_PROTECTED_PATCH_PATHS (comma-separated) adds more.
     """
     try:
         root = _patch_root()
@@ -70,9 +67,7 @@ def is_protected_patch_path(p: Path) -> bool:
 
 def _patch_root() -> Path:
     """Tree where self-improvement may read/write Python source, and where it imports and tests what it
-    changed: paths.source_root(), read at each use (ELI_SOURCE_ROOT, else the install's tree). The
-    import check and the targeted tests ran in a project root fixed when this module was imported, so
-    a tree named afterwards had its patches checked against another tree."""
+    changed: paths.source_root(), read at each use (ELI_SOURCE_ROOT, else the install's tree)."""
     from eli.core.paths import source_root
     return source_root()
 
@@ -102,7 +97,7 @@ def _env_float(name: str, default: float) -> float:
 
 
 def _reload_patched_module(dotted: Optional[str]) -> bool:
-    """Evict cached module(s) and re-import so disk patches affect this process."""
+    """Drop the cached modules and import them again, so a patch on disk takes effect here."""
     if not dotted:
         return False
     import importlib
@@ -120,8 +115,7 @@ def _reload_patched_module(dotted: Optional[str]) -> bool:
 
 
 def _dotted_module_for_path(p: Path) -> Optional[str]:
-    """Return the importable dotted module name for a project .py file, or None
-    if it isn't an importable module under the `eli` package."""
+    """The dotted module name of a .py file in the `eli` package, or None."""
     try:
         rel = p.resolve().relative_to(_patch_root())
     except Exception:
@@ -140,11 +134,8 @@ _NOT_RUN = "could not run: "
 
 
 def _smoke_import_module(dotted: str, timeout: float = 30.0) -> Tuple[bool, str]:
-    """Import a module in an isolated subprocess; return (ok, detail).
-
-    `ok=False` on any import exception or on timeout. Optional-dependency gaps are the caller's
-    differential check. A subprocess that cannot be launched at all returns ok=True with a detail
-    starting _NOT_RUN, so the caller reports the patch unverified rather than reverting it.
+    """Import a module in a subprocess of its own: (ok, detail). Not ok on an exception or a timeout. A subprocess
+    that cannot start at all is ok with a detail starting _NOT_RUN, so the patch is reported unverified, not reverted.
     """
     code = (
         "import importlib, sys\n"
@@ -172,15 +163,9 @@ def _smoke_import_module(dotted: str, timeout: float = 30.0) -> Tuple[bool, str]
 
 
 def _run_targeted_tests(module_path: Path, timeout: float = 120.0) -> Tuple[bool, bool, str]:
-    """CI-grade verification: run the tests most related to a just-patched module
-    (`pytest -k <module-stem>`). Returns (ran, passed, detail):
-
-      • ran=False  → no matching tests, a timeout, or an infra error. Never a false revert,
-                     but the patch is reported as unverified (ELI_SELFPATCH_REQUIRE_TESTS=1
-                     reverts it instead).
-      • ran=True, passed=False → a genuine regression: the caller reverts.
-
-    pytest exit codes: 0 all-pass, 1 failures, 5 no-tests-collected."""
+    """Run the tests for a module just patched (`pytest -k <module-stem>`): (ran, passed, detail). Not ran (no tests
+    match, a timeout, a broken run) leaves the patch unverified, or reverted with ELI_SELFPATCH_REQUIRE_TESTS=1. Ran
+    and failed is a regression, and the caller reverts. pytest exits 0 when all pass, 1 on failures, 5 with none."""
     try:
         stem = module_path.stem
         if not stem or stem in ("__init__",):
@@ -274,18 +259,15 @@ _WORKSPACE_FILES = ("pytest.ini", "pyproject.toml", "conftest.py")
 _REPLAYABLE_ACTIONS = frozenset({"DATE", "TIME", "GPU_STATUS", "RUNTIME_STATUS", "MEMORY_STATUS", "MEMORY_STATS",
                                  "SYSTEM_STATUS", "CPU_USAGE", "LIST_DIR", "EXPLAIN_MEMORY_RUNTIME", "IMAGE_STATUS"})
 
-# Staged deployment: invocations for a verdict, max reliability drop before a regression, and how long to watch.
+# Probation: the runs a verdict needs, the drop in reliability that is a regression, and how long to watch.
 _PROBATION_MIN_INVOCATIONS = 5
 _PROBATION_REGRESSION_DROP = 0.15
 _PROBATION_MAX_DAYS = 14.0
 
 
 def _actions_for_patch_file(file_path: str) -> List[str]:
-    """Actions worth watching after patching this file — only where the file->action
-    mapping is unambiguous (a plugin's own plugin.py). executor_enhanced.py/
-    router_enhanced.py each back hundreds of actions; a patch there can't be
-    attributed to any one of them, so those patches keep today's immediate-adopt
-    behaviour rather than a misleading probation.
+    """The actions to watch after a patch to this file, where the file stands for them alone (a plugin's plugin.py).
+    A file behind hundreds of actions (executor_enhanced.py, router_enhanced.py) gets no probation.
     """
     try:
         rel = Path(file_path).resolve().relative_to(_patch_root()).as_posix()
@@ -426,9 +408,8 @@ def _make_workspace(root: Path, dest: Path) -> Path:
 
 
 def _replace_exactly_once(text: str, old: str, new: str) -> Tuple[Optional[str], str]:
-    """``text`` with ``old`` replaced by ``new``, or (None, why) when ``old`` is not there exactly
-    once. A patch whose text occurs twice does not say which place it means, and replacing the
-    first one rewrote the wrong function."""
+    """``text`` with ``old`` replaced by ``new``, or (None, why) when ``old`` is not there exactly once (twice does
+    not say which place is meant)."""
     count = text.count(old) if old else 0
     if count == 1:
         return text.replace(old, new, 1), ""
@@ -448,7 +429,7 @@ def _change_in_workspace(path: Path, old: str, new: str) -> bool:
     return True
 
 
-# Colour codes hid "FAILED" lines from the parse below; stripped by autopilot_debugger._strip_ansi.
+# Colour codes are stripped (autopilot_debugger._strip_ansi), so the parse below sees "FAILED".
 
 
 def _run_cmd(cmd: List[str], cwd: Path, timeout: float) -> Dict[str, Any]:
@@ -604,15 +585,12 @@ def _by_rule(dropped: List[Dict[str, str]]) -> Dict[str, List[Dict[str, str]]]:
 
 
 class SelfImprovementEngine:
-    """
-    Self-improvement engine: analyzes failures, generates code patches, and applies them.
-    Runs on the AGENT DB by default.
-    """
+    """Self-improvement: reads the failures, writes code patches and applies them. Uses the agent database."""
 
     def __init__(self, memory: Optional[Memory] = None):
         self.memory: Memory = memory or get_agent_memory()
 
-    # Logging
+    # The failure record
 
     def log_failure(self, input_text: str, error: str = "", confidence: float = 0.0, context: dict = None):
         # Drop MagicMock reprs at the source.
@@ -642,7 +620,7 @@ class SelfImprovementEngine:
             conn.close()
         new_count = int((row or [1])[0] or 1)
 
-        # Escalation: >=5x notices next turn, >=10x also attempts self-resolution; fault=False is skipped.
+        # Five times gets a notice on the next turn, ten also a try at fixing it; fault=False is left out.
         if new_count in (5, 10) or (new_count > 10 and new_count % 5 == 0):
             if not (isinstance(ctx, dict) and ctx.get("fault") is False):
                 stage = "notice" if new_count < 10 else "act"
@@ -654,7 +632,7 @@ class SelfImprovementEngine:
                     "error_type": error_type[:140], "count": int(new_count),
                     "stage": stage, "message": f"{head} {tail}",
                 })
-        # Auto-trigger improvement analysis when an error pattern recurs 5× (and every 5× after)
+        # An error seen five times (and every five after) starts the analysis
         if new_count >= 5 and new_count % 5 == 0:
             log.debug(f"[SELF-IMPROVE] Recurring error pattern detected ({new_count}×) — auto-triggering capability analysis")
             threading.Thread(target=self._background_analyze, daemon=True,
@@ -757,10 +735,8 @@ class SelfImprovementEngine:
                 log.debug("suppressed exception", exc_info=True)
 
     def analyze_and_improve(self, propose: Optional[bool] = None, *, repair: bool = False) -> Dict[str, Any]:
-        """Diagnose open failures that have no open diagnosis; with `repair`, propose fixes too.
-
-        repair=True runs the coding agent (many model calls), so only call it from a bounded
-        background job. Returns {"diagnosed": [...], "proposals_made": n}.
+        """Diagnose the open failures that have no diagnosis yet, and with `repair` propose fixes too (the coding agent,
+        many model calls, so from a background job only). Returns {"diagnosed": [...], "proposals_made": n}.
         """
         try:
             self._check_probationary_patches()
@@ -796,7 +772,7 @@ class SelfImprovementEngine:
                 "description": _investigation(f),
             })
 
-        # Real defects before environmental noise; the order is stable within each group.
+        # Real defects before environment noise, in a fixed order within each.
         try:
             from eli.runtime.failure_taxonomy import is_actionable
             diagnosed.sort(key=lambda i: not is_actionable(i.get("category", "")))
@@ -814,7 +790,7 @@ class SelfImprovementEngine:
             except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
                 log.debug("diagnosis thought not kept", exc_info=True)
 
-        # Repair through the coding agent is opt-in, propose-only, and bounded by the caller's wall-clock budget.
+        # Repair through the coding agent only when asked for, only proposed, and within the caller's time.
         repair = bool(repair or propose)
         proposals_made = 0
         if diagnosed and repair:
@@ -836,9 +812,8 @@ class SelfImprovementEngine:
 
     def _generate_and_persist_fix_proposals(self, max_items: int = 2,
                                             budget_s: Optional[float] = None) -> int:
-        """Run the coding-agent self-repair proposer and persist each result as a
-        proposal-only goal (visible via GET_PROPOSALS). Returns the count persisted.
-        Best-effort; never raises into the caller."""
+        """Run the coding agent's repair proposer and keep each result as a proposal-only goal (GET_PROPOSALS). Returns
+        how many were kept. Never raises."""
         try:
             gen = self.propose_via_agent(max_items=max_items, budget_s=budget_s)
         except Exception as exc:
@@ -847,11 +822,11 @@ class SelfImprovementEngine:
         return persist_fix_proposals(gen.get("proposals") or [])
 
 
-    # Coding-agent route: decompose → solve → verify (propose-only)
+    # The coding agent: split, solve, verify, and only propose
     def _build_fix_task(self, failure: dict, evidence: Optional[dict] = None) -> str:
         """A coding task built from a reproducible failure: the action that failed, its arguments,
-        the error and the code location. Never from what the person said — a complaint or a
-        correction is evidence for calibration, not a description of a bug.
+        the error and the code location. Never from what the person said: a complaint is evidence for calibration, not a
+        description of a bug.
 
         The file the error points at is inlined whole when it fits the model's window, and the task
         then asks for that file back; otherwise the code around the failing line is shown and the
@@ -931,13 +906,9 @@ class SelfImprovementEngine:
 
     def propose_via_agent(self, max_items: int = 3, run_timeout: float = 20.0,
                           budget_s: Optional[float] = None) -> Dict[str, Any]:
-        """Route self-improvement through the coding agent: per recent failure that names a code
-        location in ELI's source, the agent decomposes → solves → verifies a fix. Propose-only: a
-        candidate is kept in the candidate archive (record_candidate), and approve_candidate is the
-        only way it reaches the source.
-
-        `run_timeout` is the sandbox subprocess timeout for executing candidate code.
-        `budget_s` is the wall-clock budget shared across every failure in this call.
+        """The coding agent writes a fix for each recent failure that points into ELI's source. It only proposes: a
+        candidate goes to the archive (record_candidate), and approve_candidate is the one way into the source.
+        `run_timeout` is the sandbox's timeout for running a candidate; `budget_s` is the time for every failure together.
         """
         picked = self._repairable_failures(max_items)
         if not picked:
@@ -976,7 +947,7 @@ class SelfImprovementEngine:
                     finished = self._finished_step(key)
                     if finished is not None:
                         return {**finished, "resumed": True}
-                    # Background calls (preemptible); the marker is restored, as run_graph may use the caller's thread.
+                    # Background calls, which a turn can take over; the mark is put back, as run_graph may use the caller's thread.
                     try:
                         from eli.cognition.gguf_inference import is_background_inference, set_background_inference
                     except Exception:
@@ -1023,7 +994,7 @@ class SelfImprovementEngine:
 
             tasks = [Task(id=f"fix_{i}", run=_mk(f, ev), critical=False)
                      for i, (f, ev) in enumerate(picked)]
-            # Serial on purpose: one model behind one call lock (gguf_inference._LLM_CALL_LOCK).
+            # One at a time: one model behind one lock (gguf_inference._LLM_CALL_LOCK).
             report = run_graph(tasks, max_workers=1)
             proposals = [o.result for _tid, o in report.outcomes.items() if o.ok and o.result]
             return {"ok": True, "proposals": proposals, "count": len(proposals),
@@ -1031,7 +1002,7 @@ class SelfImprovementEngine:
         except Exception as e:
             return {"ok": False, "error": str(e), "proposals": []}
 
-    # Code patching: generate → validate → apply
+    # Patching: write, check, apply
 
     def generate_code_patch(self, failure: dict) -> dict:
         """A targeted {file, old, new, description} patch for a recorded failure.
@@ -1096,8 +1067,7 @@ class SelfImprovementEngine:
         return out
 
     def apply_patch_set(self, patches: list, *, verify: bool = True) -> dict:
-        """The one path by which ELI's own source is changed: a SET of ``{file, old, new}``
-        patches, all or nothing.
+        """The one way ELI's own source is changed: a set of ``{file, old, new}`` patches, all or nothing.
 
           1. In memory, no writes: each target is inside the source tree, is not one of the
              protected guardrail files, is an existing .py file; each ``old`` occurs exactly once
@@ -1106,7 +1076,7 @@ class SelfImprovementEngine:
           2. Import baseline of every touched module (only a break this set causes is blamed on it).
           3. Back up every target (``.eli_bak``, what revert_patch restores), then write.
           4. Compile; when ``verify``: import every touched module and run each file's targeted
-             tests. ANY failure rolls back EVERY file. Tests that could not run leave the set
+             tests. Any failure rolls back every file. Tests that could not run leave the set
              reported unverified, or rolled back when ELI_SELFPATCH_REQUIRE_TESTS=1.
           5. Record each file's change (improvements + code_patches) and reload the modules.
 
@@ -1115,7 +1085,7 @@ class SelfImprovementEngine:
         if not patches or not isinstance(patches, list):
             return {"ok": False, "applied": False, "message": "no patches supplied"}
 
-        # 1: validate all in memory (zero writes)
+        # 1: check them all in memory, writing nothing
         _root = _patch_root()
         by_path: Dict[Path, str] = {}
         original: Dict[Path, str] = {}
@@ -1163,7 +1133,7 @@ class SelfImprovementEngine:
             by_path[p] = changed
             described.setdefault(p, []).append(patch)
 
-        # 2: import baselines; only blame a broken import on us if it was clean before
+        # 2: import each first; a broken import is the patch's only if it imported before
         dotted: Dict[Path, Optional[str]] = {}
         pre_ok: Dict[Path, bool] = {}
         if verify:
@@ -1196,7 +1166,7 @@ class SelfImprovementEngine:
             _rollback_all()
             return {"ok": False, "applied": False, "message": f"Write failed (all reverted): {exc}"}
 
-        # 4: verify; roll back all on any failure
+        # 4: check; any failure rolls back all
         import py_compile
         for p in order:
             try:
@@ -1531,9 +1501,8 @@ class SelfImprovementEngine:
             return {"ok": False, "message": f"Revert failed: {exc}"}
 
     def _test_verify_patch(self, patch: dict) -> dict:
-        """Run the affected file's tests after a patch — the TEST-verify gate that
-        import-verify alone can't give. Returns {verified: True|False|None, target}.
-        None = no test file to run (can't verify → kept but marked unverified)."""
+        """Run the patched file's tests: {verified: True, False or None, target}. None when there is no test file, and
+        the patch is kept marked unverified."""
         rel = str(patch.get("file") or "").strip()
         if not rel:
             return {"verified": None, "target": None}
@@ -1593,11 +1562,9 @@ class SelfImprovementEngine:
                 log.debug("the failure a fix was adopted for not resolved", exc_info=True)
 
     def _check_probationary_patches(self) -> None:
-        """Re-check every probationary patch's watched actions against its pre-adoption
-        baseline. A real regression auto-reverts via the existing revert_patch(); enough
-        clean invocations promotes it to permanent 'adopted'; too little real traffic to
-        ever judge it flips it to 'adopted' anyway once the time ceiling is hit — it
-        can't sit in limbo forever on a single-user desktop app with sparse usage.
+        """Check each patch on probation against how its watched actions did before it. A regression is reverted
+        (revert_patch); enough clean runs makes it 'adopted'; too few runs to judge also ends as 'adopted' once its time
+        is up.
         """
         conn = self.memory._get_connection()
         try:
@@ -1647,15 +1614,9 @@ class SelfImprovementEngine:
         days: int = DEFAULT_ANALYSIS_DAYS,
         min_cluster_size: int = PATCH_MIN_CLUSTER,
     ) -> dict:
-        """
-        Full automated patch cycle:
-        1. Analyze recurring failures (default at least 2 occurrences)
-        2. For each, try deterministic rules, then an LLM code fix
-        3. Validate syntax + apply the fix (import-verify + auto-revert)
-        4. Test-verify: run the affected file's tests; revert any patch that goes red
-        5. Report results
-
-        `verify_tests=False` verifies by import only. Returns a dict with per-patch outcomes.
+        """The patch cycle: the failures that came back (twice or more unless set), a fix for each from the fixed rules
+        and then the model, checked and applied (imported, reverted when it breaks), its file's tests run (reverted when
+        they fail), and the outcome of each. With `verify_tests=False`, the import is the only check.
         """
         failures = self.analyze_failures(limit=20, days=int(days), min_cluster_size=int(min_cluster_size))
 
@@ -1747,7 +1708,7 @@ class SelfImprovementEngine:
 
                 apply_result = self.apply_autonomously(patch, failure)
                 if apply_result.get("applied"):
-                    # Test-verify, not just import-verify: revert any patch whose tests do not stay green.
+                    # The tests too, not only the import: a patch whose tests fail is reverted.
                     _tv = self._test_verify_patch(patch) if verify_tests else {"verified": None}
                     if _tv.get("verified") is False:
                         self.revert_patch(patch.get("file"))
@@ -1809,7 +1770,7 @@ class SelfImprovementEngine:
         return results
 
     def list_applied_patches(self, limit: int = 20) -> List[Dict[str, Any]]:
-        """Return history of applied code patches from the agent DB."""
+        """The patches applied, from the agent database."""
         conn = self.memory._get_connection()
         try:
             _ensure_failure_tables(conn)
@@ -1828,11 +1789,11 @@ class SelfImprovementEngine:
         finally:
             conn.close()
 
-    # Background loop
+    # The background loop
 
     def start_self_improvement_loop(self, interval_hours: int = 24):
         def loop():
-            # Mark this daemon thread's model calls background, so they yield to a foreground turn.
+            # This thread's model calls are background ones, so a turn goes first.
             try:
                 from eli.cognition.gguf_inference import set_background_inference as _set_bg
                 _set_bg(True)
@@ -1857,7 +1818,7 @@ class SelfImprovementEngine:
         threading.Thread(target=loop, daemon=True).start()
 
 
-# Module-level singletons
+# The one instance
 
 # Self-heal notices: a recurring error queues a notice the engine raises at the start of a turn.
 def persist_fix_proposals(proposals: List[dict]) -> int:
@@ -1922,7 +1883,7 @@ def _read_notices() -> List[Dict[str, Any]]:
 
 
 def _push_self_heal_notice(notice: Dict[str, Any]) -> None:
-    """Queue a user-facing self-heal notice (deduped by error_type+stage). Never raises."""
+    """Queue a notice of a recurring error for the user, one per error type and stage. Never raises."""
     try:
         p = _self_heal_notices_path()
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -1937,8 +1898,8 @@ def _push_self_heal_notice(notice: Dict[str, Any]) -> None:
 
 
 def consume_self_heal_notice() -> Optional[Dict[str, Any]]:
-    """Pop the most pressing un-surfaced notice (highest count, then most recent). The
-    engine calls this once per conversational turn. Never raises."""
+    """Take the most pressing notice not yet said (the highest count, then the newest). The engine calls this once a
+    turn. Never raises."""
     try:
         data = _read_notices()
         if not data:

@@ -15,14 +15,12 @@ _broker_lock = threading.Lock()
 # Time of the last foreground inference; background work checks foreground_recently_active() and yields between a request's calls.
 _last_foreground_ts = 0.0
 _last_foreground_duration = 0.0   # seconds the most recent foreground turn took to generate
-_MAX_ADAPTIVE_DEFER = 900.0       # cap so a pathological 20-min turn can't defer chores forever
+_MAX_ADAPTIVE_DEFER = 900.0       # so one very long turn cannot hold chores off for ever
 
 
 def _is_think_only(response: str) -> bool:
-    """True if a non-empty response is ENTIRELY a reasoning block that strips to
-    empty (a thinking model that ran out of budget mid-<think>). Such a response
-    is non-empty here but useless to the caller, so it should trigger the
-    no-think retry just like a truly empty one. Best-effort; never raises."""
+    """Whether a response is all reasoning block and nothing else (a thinking model that ran out of budget inside
+    <think>), which is retried without thinking as an empty one is. Never raises."""
     if not response:
         return False
     try:
@@ -33,9 +31,8 @@ def _is_think_only(response: str) -> bool:
 
 
 def stamp_foreground_activity() -> None:
-    """The user is active: a turn started or a user-facing generation began. Background chores wait
-    (foreground_recently_active). A turn that never uses the model counts too: a 109 s news synthesis
-    started between two typed commands, because only model calls were counted."""
+    """The user is active: a turn started or a reply began, so background chores wait (foreground_recently_active).
+    A turn that never uses the model counts too."""
     global _last_foreground_ts
     _last_foreground_ts = _time.monotonic()
 
@@ -143,10 +140,8 @@ PACE_GAPS_KEPT = 20
 
 
 class OwnerPace:
-    """The owner's pace in this session, read off the model's foreground calls each daemon tick: the
-    quiet between one turn's end and the next turn's start. Chores waited a fixed 45 s (or the last
-    call's length), so self-repair's model calls started between the owner's commands every time
-    and were mid-call when the next one came."""
+    """The owner's pace this session, read off the model's foreground calls at each daemon tick: the quiet between
+    one turn's end and the next one's start."""
 
     def __init__(self) -> None:
         self.gaps: list = []
@@ -182,7 +177,7 @@ def owner_pace() -> OwnerPace:
 def background_defer_window() -> float:
     """How long background model work waits after the owner's last turn: ELI_BG_DEFER_WINDOW when it
     is set (0 turns the wait off), else the owner's usual pause between turns this session
-    (OwnerPace). Two copies of a fixed 30 s used to decide this."""
+    (OwnerPace)."""
     raw = os.environ.get("ELI_BG_DEFER_WINDOW", "").strip()
     if raw:
         try:
@@ -232,8 +227,7 @@ def _model_loaded_ago() -> Optional[float]:
 
 def quiet_for() -> float:
     """How long the owner's side has been quiet, on the activity clock: since their last turn, or since
-    the model they chose finished loading, whichever came later (a very large number before either).
-    A load counts: background work started the moment a model was up, before the owner had typed."""
+    the model they chose finished loading, whichever came later (a very large number before either)."""
     spans = []
     if _last_foreground_ts:
         spans.append(_time.monotonic() - _last_foreground_ts)
@@ -415,8 +409,7 @@ def run_idle_work(timeout: Optional[float] = None) -> bool:
 
 def discard_idle_work() -> int:
     """ELI is closing: what waits for the owner's pause is dropped, not run, so no model call starts once
-    shutdown has begun. Returns how many pieces were dropped. (Run at the end, each came back empty
-    anyway once the window's close had stopped the model, 22 of them in one session.)"""
+    shutdown has begun. Returns how many were dropped."""
     with _idle_cv:
         dropped = len(_idle_jobs or ())
         if _idle_jobs:
@@ -488,7 +481,7 @@ class InferenceBroker:
         try:
             if hasattr(self._gguf, "is_loaded"):
                 _probe = self._gguf.is_loaded
-                # is_loaded is a function here; bool() of it is always True.
+                # is_loaded is a function here, and bool() of it is always True.
                 return bool(_probe() if callable(_probe) else _probe)
             if hasattr(self._gguf, "model"):
                 return self._gguf.model is not None
@@ -535,7 +528,7 @@ class InferenceBroker:
             if _why:
                 _say_held_back(gi, _why)
                 return ""
-        # Background generations are capped (ELI_BG_MAX_TOKENS, default 256) and carry a cooperative abort; a job keeps its own budget.
+        # Background generations are capped (ELI_BG_MAX_TOKENS, 256 unless set) and can be stopped; a job keeps its own budget.
         if background and not job:
             try:
                 import os as _os
@@ -549,7 +542,7 @@ class InferenceBroker:
         if not background:
             _last_foreground_ts = _time.monotonic()
             _fg_start = _last_foreground_ts
-        # Arm the per-thread background flag so gguf_inference installs the abort hook on any thread.
+        # The thread's background flag, so gguf_inference sets the stop hook on any thread.
         _armed = False
         try:
             if background and not gi.is_background_inference():
@@ -561,7 +554,7 @@ class InferenceBroker:
             with self._lock:
                 response = self._call(prompt, system, max_tokens, temperature, top_p)
             if (not response or _is_think_only(response)) and retry and not _held_back(gi):
-                # A reasoning model can spend its budget inside <think>: force it closed on the retry (a no-op for others).
+                # A reasoning model can spend its budget inside <think>, so the retry has thinking off.
                 try:
                     _nt_ctx = gi.force_no_think()
                 except Exception:
@@ -578,7 +571,7 @@ class InferenceBroker:
             if not background:
                 _now = _time.monotonic()
                 if _fg_start:
-                    # Remember how long this turn took, so the deferral window adapts to it.
+                    # How long this turn took, which sets how long chores wait.
                     _last_foreground_duration = max(0.0, _now - _fg_start)
                 _last_foreground_ts = _now
         if not response:
@@ -605,7 +598,7 @@ class InferenceBroker:
                           temperature=temperature) or "").strip()
         raise RuntimeError("gguf_inference has neither generate() nor chat_completion()")
 
-# the short name eli/coding/agent.py and the command dependency graph import
+# the short name some callers import
 get_broker = get_inference_broker
 
 

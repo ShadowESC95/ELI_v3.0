@@ -32,7 +32,7 @@ class DBPaths:
 
 
 def _resolve_project_artifacts_dir() -> Path:
-    """Single source of truth: follow eli.core.paths first."""
+    """The paths eli.core.paths gives."""
     try:
         return core_paths.get_paths().artifacts_dir.resolve()
     except Exception:
@@ -48,15 +48,9 @@ def _resolve_project_artifacts_dir() -> Path:
 
 
 def resolve_db_paths() -> DBPaths:
-    """
-    Canonical three-DB resolution.
-
-    - memory_db: searchable memories + conversations (consolidated into user.sqlite3)
-    - user_db: user profile/state db
-    - agent_db: proactive/agent/self-improvement db
-
-    The actual path authority lives in eli.core.paths.
-    This compatibility helper preserves older imports that still call resolve_db_paths().
+    """The three databases: memory_db (memories and conversations, in user.sqlite3), user_db (the user's profile and
+    state) and agent_db (proactive, agent and self-improvement). eli.core.paths decides where they are; this is for
+    callers of resolve_db_paths().
     """
     paths = core_paths.get_paths()
 
@@ -78,7 +72,7 @@ def resolve_db_paths() -> DBPaths:
     )
 
 
-# Memory instances (per-db singletons)
+# One Memory per database
 
 _memory_singletons: Dict[str, "Memory"] = {}
 _memory_lock = threading.Lock()
@@ -89,7 +83,7 @@ _agent_memory_singleton = None
 _agent_memory = None
 
 def _clear_memory_singletons() -> None:
-    """Clear all cached Memory instances (call between tests)."""
+    """Clear every cached Memory."""
     with _memory_lock:
         _memory_singletons.clear()
     try:
@@ -123,14 +117,8 @@ _OVERFETCH = 3
 
 
 def get_memory(db_path: Union[str, Path, None] = None) -> "Memory":
-    """
-    Get or create a Memory instance for the USER DB by default.
-
-    Important contract:
-    - get_memory()         -> user.sqlite3 only
-    - get_agent_memory()   -> agent.sqlite3 only
-    - get_search_memory()  -> memory_db when configured, else user.sqlite3
-    """
+    """The Memory of user.sqlite3 (get_agent_memory is agent.sqlite3's; get_search_memory is memory_db's when set,
+    else user.sqlite3's)."""
     paths = resolve_db_paths()
     if db_path is None:
         db_path = _path_value(paths, 'user_db')
@@ -145,7 +133,7 @@ def get_memory(db_path: Union[str, Path, None] = None) -> "Memory":
 
 
 def get_agent_memory(db_path: Union[str, Path, None] = None) -> "Memory":
-    """Get or create Memory for the AGENT DB."""
+    """The Memory of agent.sqlite3."""
     paths = resolve_db_paths()
     if db_path is None:
         db_path = _path_value(paths, 'agent_db')
@@ -153,7 +141,7 @@ def get_agent_memory(db_path: Union[str, Path, None] = None) -> "Memory":
 
 
 def get_search_memory(db_path: Union[str, Path, None] = None) -> "Memory":
-    """Return the retrieval/search memory authority (memory_db when present, else user_db)."""
+    """The Memory that searches: memory_db's when there is one, else user_db's."""
     paths = resolve_db_paths()
     if db_path is None:
         db_path = _path_value(paths, 'memory_db') or _path_value(paths, 'user_db')
@@ -174,7 +162,7 @@ def get_memory_authority() -> Dict[str, str]:
 import re as _re_sql
 
 
-# Allowlist of known table names used in schema migrations.
+# The table names schema migrations may use.
 _KNOWN_TABLES: frozenset = frozenset({
     "memories", "conversation_turns", "conversations", "session_summaries",
     "kg_entities", "kg_relations", "recall_log",
@@ -190,11 +178,8 @@ _IDENTIFIER_RE = _re_sql.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 
 def _validate_identifier(name: str, context: str = "identifier") -> str:
-    """Validate a SQL identifier (table or column name) before f-string interpolation.
-
-    Only allows characters safe for SQL identifiers.  Raises ValueError on
-    anything that looks like an injection attempt.
-    """
+    """Check a table or column name before it goes into SQL text: only identifier characters pass, anything else raises
+    ValueError."""
     if not isinstance(name, str) or not _IDENTIFIER_RE.match(name):
         raise ValueError(
             f"Invalid SQL {context} '{name}': only [A-Za-z0-9_] allowed"
@@ -209,7 +194,7 @@ def _table_names(conn: sqlite3.Connection) -> set[str]:
 # Memory
 
 class _MemoryMeta(type):
-    """Metaclass that intercepts Memory._instance = None to clear singleton cache."""
+    """Setting Memory._instance = None clears the cached instances."""
 
     def __setattr__(cls, name, value):
         if name == "_instance" and value is None:
@@ -244,10 +229,8 @@ def _add_column_if_missing(conn, table, name, decl):
 
 
 def _migrate_memory_provenance(conn) -> None:
-    """One-time alignment: auto_extracted rows are hypothesis tier, not grounding.
-
-    Runs on every connection, so it reads first: the UPDATE took the write lock each time and failed
-    with "database is locked" whenever another writer held it."""
+    """auto_extracted rows are the hypothesis tier, not grounding. Runs on every connection, so it reads first and
+    writes only when a row needs it."""
     match = """WHERE LOWER(COALESCE(tags, '')) LIKE '%auto_extracted%'
               AND COALESCE(verification_status, 'verified') = 'verified'
               AND COALESCE(provenance_kind, 'user_verbatim') = 'user_verbatim'"""
@@ -362,10 +345,7 @@ def _owned_scope(conn, table: str, user_id=None) -> tuple:
 
 
 def _ensure_memory_indexes(conn) -> None:
-    """Create the recall indexes. Called LAST, after every table exists.
-
-    Each statement has its own try, so one failure cannot take the others, and failures are logged.
-    """
+    """Create the recall indexes, after every table exists. Each has its own try, and a failure is logged."""
     indexes = [
         # ORDER BY COALESCE(timestamp, ts) in every recall query
         ("idx_memories_ts", "CREATE INDEX IF NOT EXISTS idx_memories_ts ON memories(ts DESC)"),
@@ -796,9 +776,9 @@ def _ensure_full_memory_schema(conn):
         _add_column_if_missing(conn, "capability_proposals", n, d)
 
     conn.execute("DROP TABLE IF EXISTS error_tracking")     # the second failure store (see above)
-    # corrections log was never read (corrections are anomaly failures now)
+    # corrections are anomaly failures
     conn.execute("DROP TABLE IF EXISTS corrections")
-    # failures used to be copied into improvements
+    # failures are not copied into improvements
     conn.execute("DELETE FROM improvements WHERE description LIKE 'Investigate failure:%'")
     _ensure_owner_columns(conn)
     _ensure_conversation_search(conn)
@@ -806,8 +786,7 @@ def _ensure_full_memory_schema(conn):
 
 
 def _ensure_conversation_search(conn) -> None:
-    """A full-text index over what was said (conversation_turns), kept by triggers whoever writes the
-    turn: search_conversations ORed LIKE '%word%' over the whole table on every turn."""
+    """A full-text index over what was said (conversation_turns), kept by triggers whoever writes the turn."""
     try:
         have = _has_table(conn, "conversation_turns_fts")
         conn.executescript("""
@@ -837,11 +816,9 @@ def _is_readonly_error(exc: Exception) -> bool:
 
 
 def _repair_readonly_db(p: Path) -> str | None:
-    """Try to make *p* writable again. Returns a description of what was fixed.
-
-    Handles root-owned ``-wal`` / ``-shm`` sidecars left by a ``sudo`` run (SQLITE_READONLY on the
-    first write) and a read-only mode bit kept by an archive or copy. Sidecars are removed only when
-    unwritable AND the main database is intact, so committed-but-uncheckpointed data is never lost.
+    """Make *p* writable again, and say what was fixed: ``-wal`` and ``-shm`` files a ``sudo`` run left owned by root,
+    or a read-only bit kept by an archive or a copy. Those files are removed only when they cannot be written and the
+    database itself is whole, so nothing committed is lost.
     """
     fixed: list[str] = []
     try:
@@ -873,11 +850,8 @@ def _owned_by_us(p: Path) -> bool:
 
 
 def _open_memory_db(p: Path):
-    """Open *p* with WAL where the filesystem supports it, DELETE where it doesn't.
-
-    A WAL-hostile filesystem (NTFS/exFAT/FAT, network mounts) reports SQLITE_READONLY for WAL, and
-    ``apply_pragmas`` falls back to a rollback journal. A recoverable read-only file or sidecar is
-    fixed by ``_repair_readonly_db`` before a single retry.
+    """Open *p* with WAL where the filesystem takes it, else a rollback journal (NTFS, exFAT, FAT and network mounts
+    report SQLITE_READONLY for WAL). A read-only file that can be fixed is fixed (_repair_readonly_db) before one retry.
     """
     from eli.core.sqlite_util import apply_pragmas
     _repair_readonly_db(p)
@@ -895,10 +869,10 @@ def _open_memory_db(p: Path):
             if attempt or not _is_readonly_error(exc):
                 raise
             last = exc
-            # Best-effort repair, then retry anyway: opening can itself reset stale sidecars.
+            # Repair what can be, then try again anyway: opening can clear stale side files itself.
             what = _repair_readonly_db(p) or "no explicit repair needed"
             log.warning("[MEMORY] %s was not writable — %s; retrying", p, what)
-    raise last  # unreachable; keeps the contract explicit
+    raise last  # not reached
 
 
 # Schema version each database was last brought up to in this process; a connection still at it skips the migration.
@@ -931,7 +905,7 @@ def _ensure_schema_once(conn, p) -> None:
 def _memory_connection(self):
     p = _path_from_args(db_path=getattr(self, "db_path", None), db_type=getattr(self, "db_type", None))
     self.db_path = p
-    conn = _open_memory_db(p)  # sets journal mode (WAL or DELETE) + synchronous + cache
+    conn = _open_memory_db(p)  # the journal mode, synchronous and cache
     _ensure_schema_once(conn, p)
     return conn
 
@@ -1022,7 +996,7 @@ def _path_from_args(db_path=None, db_type=None):
         if name == "agent":
             p = p / "agent.sqlite3"
         elif name == "memory":
-            # memory_db is consolidated into the canonical user DB (single store).
+            # memory_db is in the user database.
             p = p / "user.sqlite3"
         else:
             p = p / "user.sqlite3"
@@ -1103,12 +1077,8 @@ def _ensure_profile_schema(conn):
 
 
 def _fts_delete(conn, rowid: int, text: str, tags: str) -> None:
-    """Remove one row from memories_fts.
-
-    External-content FTS5 cannot look the old terms up itself — the 'delete'
-    command has to be given the exact text and tags the row was indexed with, and
-    a mismatch corrupts the index rather than erroring. Callers therefore pass the
-    values read from the row BEFORE any update.
+    """Remove one row from memories_fts. An external-content FTS5 table needs the exact text and tags the row was
+    indexed with (a mismatch corrupts the index without an error), so callers pass what the row held before any update.
     """
     try:
         conn.execute(
@@ -1121,11 +1091,8 @@ def _fts_delete(conn, rowid: int, text: str, tags: str) -> None:
 
 
 def _fts_rebuild(conn) -> bool:
-    """Regenerate memories_fts from the `memories` table.
-
-    Called after a consolidation pass removes rows, to clear entries that point at missing rowids.
-    It rebuilds unconditionally: on an external-content FTS5 table a query without MATCH reads
-    through to the content table, so orphans cannot be detected.
+    """Rebuild memories_fts from `memories`, after a consolidation pass removed rows. Always rebuilt: an
+    external-content FTS5 table cannot show which of its entries point at nothing.
     """
     try:
         conn.execute("INSERT INTO memories_fts(memories_fts) VALUES('rebuild')")
@@ -1147,9 +1114,7 @@ def _fts_reindex(conn, rowid: int, text: str, tags: str) -> None:
 
 
 class Memory(metaclass=_MemoryMeta):
-    """
-    SQLite-backed memory store.
-    """
+    """ELI's memory, in SQLite."""
 
     def __init__(self, db_path=None, db_type=None, *args, **kwargs):
         dtype = db_type or kwargs.get("db_type")
@@ -1158,7 +1123,7 @@ class Memory(metaclass=_MemoryMeta):
             self.db_type = str(dtype)
         else:
             self.db_type = "agent" if self.db_path.name.lower() == "agent.sqlite3" else "user"
-        # Only the canonical store may use the process-global KG and vector singletons.
+        # Only the main store uses the process's knowledge graph and vector index.
         try:
             self._is_canonical = (self.db_path == _path_from_args(db_path=None, db_type=dtype))
         except Exception:
@@ -1175,9 +1140,7 @@ class Memory(metaclass=_MemoryMeta):
         return _memory_connection(self)
 
     def _ensure_tables(self):
-        """The schema, as every connection brings it up (_ensure_full_memory_schema): there was a second
-        builder for init_db with its own copies of the tables and FTS triggers, so a database made by it
-        indexed every memory twice."""
+        """The schema, as every connection brings it up (_ensure_full_memory_schema)."""
         self._get_connection().close()
 
     @property
@@ -1195,7 +1158,7 @@ class Memory(metaclass=_MemoryMeta):
                      provenance_kind: str = "user_verbatim",
                      event_ts: Optional[float] = None, origin: str = "",
                      text_key: str = "", user_key: str = "") -> int:
-        """Internal method to write a memory to a single DB connection."""
+        """Write a memory on one connection."""
         t = (text or "").strip()
         if not t:
             raise ValueError("empty_text")
@@ -1295,22 +1258,17 @@ class Memory(metaclass=_MemoryMeta):
         importance: Optional[float] = None,
         user_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Store memory in primary DB and all secondary DBs.
-
-        Parameters
-        ----------
-        importance : override the auto-computed salience score (0.0–1.0).
-            Pass None to have it read from the evidence for it (importance_of).
-        user_id : whose memory it is; None reads the turn's own (eli/memory/policy.owner_key).
+        """Store a memory. `importance` (0 to 1) is read from the evidence for it unless given (importance_of);
+        `user_id` is whose memory it is, the turn's user when None (eli/memory/policy.owner_key).
         """
         t = (text or "").strip()
         if not t:
             return {"ok": False, "error": "empty_text"}
 
-        # The persistence gate is part of the normal write path, in tests too (tests/conftest.py force_persistence_gate).
+        # Every write goes through the persistence gate.
         if callable(_eli_should_store_memory_text):
             if not _eli_should_store_memory_text(t, role=str(source or "user"), tags=tags):
-                # nothing was stored: every caller reading only ok counted it as kept
+                # nothing was stored, and ok says so
                 return {"ok": False, "skipped": True, "reason": "persistence_gate"}
 
         meta = metadata or {}
@@ -1381,7 +1339,7 @@ class Memory(metaclass=_MemoryMeta):
             conn_primary.commit()
         finally:
             conn_primary.close()
-        # Also index in FAISS: best effort (the SQL row is the record), but a failed write must be visible.
+        # Into FAISS too: the SQL row is the record, but a failed write is shown.
         vector_indexed = False
         try:
             from eli.memory.vector_store import get_vector_store
@@ -1428,7 +1386,7 @@ class Memory(metaclass=_MemoryMeta):
         except Exception:
             log.debug("claims not recorded", exc_info=True)
 
-        # Extract entity-relation triples into knowledge graph (fire-and-forget)
+        # The relations in it go to the knowledge graph, in the background
         try:
             from eli.memory.knowledge_graph import feeds_graph, get_knowledge_graph
             if feeds_graph(origin):
@@ -1448,8 +1406,7 @@ class Memory(metaclass=_MemoryMeta):
         return self.store_memory(text, tags=tags_list or [])
 
     def get_memories_by_tag(self, tag: str, limit: int = 50) -> List[Dict[str, Any]]:
-        """Project-scoped recall (Phase 2): durable facts carrying a given tag,
-        most-recent first. Returns [{id, text, tags, ts}]."""
+        """The facts carrying a project's tag, newest first: [{id, text, tags, ts}]."""
         tag = (tag or "").strip()
         if not tag:
             return []
@@ -1468,7 +1425,7 @@ class Memory(metaclass=_MemoryMeta):
             out = []
             for r in rows:
                 tags_s = str(r[2] or "")
-                # guard against substring false-positives (e.g. project.a vs project.alpha)
+                # project.a is not project.alpha
                 if tag not in [x.strip() for x in tags_s.replace(",", " ").split()]:
                     if tag not in tags_s:
                         continue
@@ -1620,7 +1577,7 @@ class Memory(metaclass=_MemoryMeta):
             except Exception:
                 _STOP = frozenset()
             _all_terms = [t for t in re.split(r"[^a-zA-Z0-9_]+", q) if len(t) > 1]
-            # Every token was noise (e.g. "what about that?"): search the raw tokens rather than nothing.
+            # Every word was noise ("what about that?"): the raw words are searched.
             _terms = [t for t in _all_terms if t.lower() not in _STOP] or _all_terms
             fts_rows = []
             if _terms and _has_table(conn, "memories_fts"):
@@ -1667,7 +1624,7 @@ class Memory(metaclass=_MemoryMeta):
                     log.debug("like recall failed", exc_info=True)
                     like_rows = []
 
-            # Convert DB rows to dicts — row format: (id, ts, text, tags, weight, importance, event_ts)
+            # rows to dicts: (id, ts, text, tags, weight, importance, event_ts)
             keyword_results = [
                 {"id": r[0], "ts": r[1], "timestamp": r[1], "text": r[2], "tags": r[3],
                  "weight": r[4], "importance": r[5], "event_ts": r[6],
@@ -1789,7 +1746,7 @@ class Memory(metaclass=_MemoryMeta):
                         })
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-            # Deep history fallback: conversation turns, for what the user said that was never extracted as a fact.
+            # Then the conversation itself, for what the user said that never became a fact.
             if len(out) < 2 and _has_table(conn, "conversation_turns"):
                 try:
                     _q_low2 = q.lower()
@@ -1970,7 +1927,7 @@ class Memory(metaclass=_MemoryMeta):
                     "session_id": row.get("session_id") or "",
                     "user_id": row.get("user_id") or "",
                 })
-        # Lexical filter and dedup: vector hits need a token overlap unless identity-shaped; greeting-only queries drop all hits.
+        # A vector hit needs a word in common unless it is about identity, each once; a greeting keeps none.
         _q_lower = str(query or "").lower()
         _q_terms = set(re.findall(r"[a-z0-9]+", _q_lower))
 
@@ -2020,7 +1977,7 @@ class Memory(metaclass=_MemoryMeta):
             _src = _hardening_source_of(_hit)
             if not _txt:
                 continue
-            # Never surface ELI's own recall-narration from any source.
+            # ELI's own accounts of what it recalled never come back.
             if _is_narr(_txt):
                 continue
             if _src == "vector":
@@ -2053,7 +2010,7 @@ class Memory(metaclass=_MemoryMeta):
     def search_memories(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
         return self.search_memory(query, limit=limit)
 
-    # Decay and consolidation
+    # Fading and merging
 
     # Smallest weight change worth a write, so decay does not rewrite every row each run (curve numbers: policy.py).
     DECAY_MIN_DELTA = 0.005
@@ -2152,9 +2109,8 @@ class Memory(metaclass=_MemoryMeta):
 
     @staticmethod
     def _repoint(conn, doomed_ids, keep_id: int) -> None:
-        """What pointed at a merged-away duplicate points at the row it was merged into: the claims read
-        from it (so forgetting the row still takes them back), its lineage, its recall log and its
-        links. They were left pointing at a deleted id."""
+        """What pointed at a merged duplicate points at the row it went into: the claims read from it (so forgetting the
+        row still takes them back), its lineage, its recall log and its links."""
         doomed = [int(i) for i in doomed_ids if int(i) != int(keep_id)]
         if not doomed:
             return
@@ -2472,10 +2428,8 @@ class Memory(metaclass=_MemoryMeta):
 
     def refile_documents(self, dry_run: bool = False) -> Dict[str, Any]:
         """Documents filed as memories go to the document index, where documents are searched; the
-        rows leave memory, and so do the graph relations made from tool text, which the extractor read
-        as the user's own words. One 349-PDF folder had made 2,399 of 2,929 memories and 969 relations
-        such as "User prefers screening". Not forget(): it matches words against the whole profile,
-        and book text shares words with everything."""
+        rows leave memory, and so do the graph relations made from tool text, which is not the user's own words. Not
+        forget(), which matches words against the whole profile, and book text shares words with everything."""
         conn = self._get_connection()
         try:
             rows = [{"id": r[0], "text": r[1], "tags": r[2]} for r in conn.execute(
@@ -3288,9 +3242,8 @@ class Memory(metaclass=_MemoryMeta):
 
     def tidy_learning_tables(self, dry_run: bool = False) -> Dict[str, Any]:
         """Drop repeated belief revisions; cap corroboration at the days the user has used ELI. The ledger
-        copies of replay rows an older version wrote stay where they are: runtime_events is the hash-chained
-        evidence ledger (eli/runtime/evidence_ledger), and deleting from it broke the chain for good, so its
-        check could no longer tell tampering from ELI's own upkeep."""
+        copies of replay rows stay: runtime_events is the hash-chained evidence ledger (eli/runtime/evidence_ledger),
+        and deleting from it would break the chain."""
         out: Dict[str, Any] = {"revisions_removed": 0, "corroboration_capped": 0}
         conn = self._get_connection()
         try:
@@ -3758,12 +3711,8 @@ class Memory(metaclass=_MemoryMeta):
         return rid
 
     def _capture_stance(self, reply, session_id=None, user_id=None) -> None:
-        """Record a position ELI just took, keyed on what the user asked.
-
-        The topic comes from the preceding USER turn because the user frames the
-        subject, and that framing is more stable across sessions than whatever
-        wording ELI happened to reach for.
-        """
+        """Record a position ELI just took, keyed on what the user asked: the user's framing of the subject stays steadier
+        across sessions than ELI's wording."""
         try:
             from eli.cognition.stance_capture import capture
         except Exception:
@@ -4015,7 +3964,7 @@ class Memory(metaclass=_MemoryMeta):
         words = _re.findall(r"[a-zA-Z0-9α-ωΐ-Ͽ₀-₉]+", q.lower())
         keywords = [w for w in words if len(w) > 2 and w not in _stopwords]
         if not keywords:
-            # Fallback: use all non-trivial words
+            # else every word that is not trivial
             keywords = [w for w in words if len(w) > 2]
         if not keywords:
             return []
@@ -4106,7 +4055,7 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
-    # Recent memories and statistics
+    # Recent memories and counts
 
     def memories_between(self, since: float, until: float, limit: int = 40,
                          verified_only: bool = True, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -4117,8 +4066,7 @@ class Memory(metaclass=_MemoryMeta):
     def memories_naming_days(self, days: Sequence[Any], limit: int = 40, verified_only: bool = True,
                              user_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Memories whose words name one of these calendar days, in any year ("ELI's birthday is the 3rd of May 2025"
-        names every 3 May), whenever they were made, strongest first. "What is special about today?" read only what was
-        kept today, and a day the owner had named a year before was not found."""
+        names every 3 May), whenever they were made, strongest first."""
         from datetime import datetime
         from eli.cognition.query_planner import _MONTHS, _explicit_dates
         wanted = {(d.month, d.day) for d in days}
@@ -4184,7 +4132,7 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
     def get_recent_memories(self, limit: int = 20) -> List[Dict[str, Any]]:
-        """Return the most recent memory entries, ordered by timestamp descending."""
+        """The newest memories, newest first."""
         conn = self._get_connection()
         try:
             mine, mine_params = _memory_scope(_table_columns(conn, "memories"))
@@ -4212,7 +4160,7 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
     def get_stats(self) -> Dict[str, Any]:
-        """Return memory statistics: total count and counts by kind."""
+        """How many memories there are, in all and by kind."""
         conn = self._get_connection()
         try:
             total = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0] or 0
@@ -4341,12 +4289,9 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
     def disable_invalid_habit_rules(self) -> int:
-        """Self-heal: disable ENABLED habit rules that can never validly fire —
-        a NULL hour/minute (un-schedulable) or command == name (a bare app/action
-        token, not a learned "Open X at HH:MM" routine). These are legacy
-        corruption that otherwise shows as "active habits at 00:00". Disabled
-        (not deleted) so the user can fix or remove them in the Habits tab.
-        Returns the number of rules disabled."""
+        """Turn off the habit rules that can never run: no hour or minute, or a command that is only the name (a bare app,
+        not "Open X at HH:MM"). Turned off, not deleted, so the user can fix or remove them in the Habits tab. Returns
+        how many."""
         conn = self._get_connection()
         try:
             cur = conn.execute(
@@ -4362,12 +4307,9 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
     def purge_invalid_habit_rules(self) -> int:
-        """Delete un-schedulable legacy habit rows — a NULL hour/minute AND a
-        command equal to the bare name (e.g. name='firefox', command='firefox',
-        no time). These were written by an old path, can never validly fire, and
-        otherwise clutter the Habits tab and surface as a bogus 00:00 offer. A
-        user-authored or detected rule always carries a concrete time, so it is
-        never matched here. Returns the number of rows deleted."""
+        """Delete the habit rows with no time and a command that is only the name (name='firefox', command='firefox'),
+        which can never run. A rule the user wrote or ELI detected always has a time, so it is never one. Returns how
+        many."""
         conn = self._get_connection()
         try:
             cur = conn.execute(
@@ -4384,8 +4326,7 @@ class Memory(metaclass=_MemoryMeta):
 
     def update_habit_rule(self, rule_id: int, *, name: str = None, command: str = None,
                           hour: int = None, minute: int = None, days: list = None) -> bool:
-        """Update fields of an existing habit rule (manual edit from the GUI).
-        Only provided fields are changed. Returns True if a row was updated."""
+        """Change the given fields of a habit rule (an edit in the window). True when a row changed."""
         sets, params = [], []
         if name is not None:
             sets.append("name = ?"); params.append(str(name))
@@ -4410,8 +4351,7 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
     def set_habit_rule_enabled(self, rule_id: int, enabled: bool) -> bool:
-        """Enable/disable a habit rule. Enabling a detected suggestion = the user
-        approving it (ELI's proactive 'add this habit?' offer)."""
+        """Turn a habit rule on or off. Turning on one ELI suggested is the user's yes to it."""
         conn = self._get_connection()
         try:
             cur = conn.execute("UPDATE habit_rules SET enabled = ? WHERE id = ?",
@@ -4442,9 +4382,8 @@ class Memory(metaclass=_MemoryMeta):
     )
 
     def get_detected_habits(self, min_count: int = 3, limit: int = 10):
-        """Meaningful detected *behavioural* habits (media, app launches, real user actions),
-        excluding ELI's own meta/introspection/system noise. Distinct from get_habit_rules()
-        (scheduled time automations).
+        """The habits ELI has seen in what the user does (media, apps, their actions), without its own introspection and
+        system actions. get_habit_rules() holds the scheduled ones.
 
         A habit is what the user did and what worked, lately: the non-failed uses of each action by
         this user (policy.owner_key) within one of their memory half-lives (adaptive_half_life). Each
@@ -4532,7 +4471,7 @@ class Memory(metaclass=_MemoryMeta):
             sql += ", COALESCE(enabled, 1)"
             sql += f", {time_expr}"
             sql += " FROM habit_rules"
-            # A rule without a time is no schedule: read as 00:00 it ran its command at midnight.
+            # A rule without a time is no schedule, not midnight.
             where = ["hour IS NOT NULL", "minute IS NOT NULL"] if {"hour", "minute"} <= cols else ["0"]
             if enabled_only and "enabled" in cols:
                 where.append("COALESCE(enabled, 1) = 1")
@@ -4576,7 +4515,7 @@ class Memory(metaclass=_MemoryMeta):
         metadata: Optional[Dict[str, Any]] = None,
         timestamp: Optional[float] = None,
     ) -> int:
-        """Append one row to the local replay buffer for continual-learning audits."""
+        """Add a row to the learning replay."""
         now = float(timestamp or _now_ts())
         payload = {
             "event_type": _norm_text(event_type),
@@ -4677,7 +4616,7 @@ class Memory(metaclass=_MemoryMeta):
         "cannot search the web", "path not found", "file not found",
         "no location match", "missing_location", "missing path", "missing folder",
         "is not installed", "could not open", "could not close",
-        # Empty/malformed user commands — validation outcomes, not code bugs.
+        # Empty or malformed commands: the input, not a code bug.
         "missing topic", "missing app name", "specify app", "unsupported executor action",
         "couldn't tell which voice", "give the voice a name", "missing required",
         "validation failed", "empty args", "no topic", "no app name",
@@ -4701,9 +4640,7 @@ class Memory(metaclass=_MemoryMeta):
 
     def log_failure(self, user_input, error="", confidence=0.0, context=None, details=None, source="manual", **kwargs):
         """One row per fault (failure_signature: the action and the error's template), counted each time
-        it recurs, with the last few requests that hit it as examples. It was keyed by the exact pair
-        (the user's sentence, the error text), so one code fault hit by differently worded requests
-        stayed a pile of single rows no detector ever saw recur."""
+        it recurs, with the last few requests that hit it as examples."""
         user_input = str(user_input or "").strip()
         error_text = str(error or kwargs.get("error") or "").strip()
         _low_err = error_text.lower()
@@ -4821,7 +4758,7 @@ class Memory(metaclass=_MemoryMeta):
         if not args and not kwargs:
             raise TypeError("add_observation requires at least one positional argument")
 
-        # Both positional (category, observation) and keyword-only calling conventions.
+        # called as (category, observation) or with keywords
         first = _norm_text(args[0]).strip() if args else ""
         second = _norm_text(args[1]).strip() if len(args) > 1 else _norm_text(kwargs.pop("observation", "")).strip()
 
@@ -4990,7 +4927,7 @@ class Memory(metaclass=_MemoryMeta):
             out = []
             for r in rows:
                 role, content = r[3], r[4]
-                # Never feed internal error/sentinel assistant turns into context (mirrors the storage gate for older rows).
+                # ELI's error and marker turns never go into the context (as the storage gate keeps them out now).
                 if role == "assistant" and (
                     (callable(_eli_should_store_conversation_turn)
                      and not _eli_should_store_conversation_turn("assistant", content or ""))
@@ -5059,9 +4996,8 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
     def mark_failure_resolved(self, *, error_like: str = None, id: int = None) -> int:
-        """Mark logged failures resolved (preserved for history, hidden from the
-        live Self-Improve panel). Match by exact id or by an error LIKE pattern.
-        Returns the number of rows updated."""
+        """Mark failures resolved, by id or by a LIKE pattern on the error: kept, but out of the Self-Improve panel.
+        Returns how many."""
         conn = self._get_connection()
         try:
             if not _has_table(conn, "failures"):
@@ -5201,9 +5137,7 @@ class Memory(metaclass=_MemoryMeta):
     def close_improvements(self, category: str, still_found, *, area: Optional[str] = None,
                            status: str = "obsolete") -> int:
         """A rescan of `category` (and `area`) found only `still_found` (descriptions): every open item of
-        it that was not found again is closed with `status`. Proposals were only ever written 'pending',
-        so the store held every suggestion ever made, fixed or not, and the prompt counted them all.
-        How many were closed."""
+        it that was not found again is closed with `status`. How many were closed."""
         keep = {str(d or "").strip() for d in (still_found or ())}
         conn = self._get_connection()
         try:
@@ -5261,7 +5195,7 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
 
-# Persistence-gate and world-model-sync helpers, imported lazily so the module loads without them.
+# The persistence gate and world model, imported late so the module loads without them.
 try:
     from eli.runtime.persistence_gate import (
         should_store_conversation_turn as _eli_should_store_conversation_turn,
