@@ -488,16 +488,11 @@ Write-Host "[..] Verifying installation..."
 if ($LASTEXITCODE -ne 0) {
     throw "'import eli' failed in the virtual environment - the package did not install."
 }
-& $PythonVenv -c "from eli.gui.qt_compat import QApplication" 2>$null
+& $PythonVenv -c "import PySide6.QtWidgets" 2>$null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[WARN] GUI bindings not importable - installing portable bootstrap into .venv..." -ForegroundColor Yellow
-    $Bootstrap = Join-Path $ScriptDir "requirements-portable-bootstrap.txt"
-    if (Test-Path $Bootstrap) {
-        Invoke-Pip (@("install") + $PipFindLinksArgs + @("-r", $Bootstrap))
-    } else {
-        Invoke-Pip (@("install") + $PipFindLinksArgs + @("PySide6>=6.6.0"))
-    }
-    & $PythonVenv -c "from eli.gui.qt_compat import QApplication" 2>$null
+    Invoke-Pip (@("install") + $PipFindLinksArgs + $Locked + @("-r", (Join-Path $ScriptDir "requirements-portable-bootstrap.txt")))
+    & $PythonVenv -c "import PySide6.QtWidgets" 2>$null
     if ($LASTEXITCODE -eq 0) {
         Write-Host "[OK] GUI bindings (PySide6) installed in .venv." -ForegroundColor Green
     } else {

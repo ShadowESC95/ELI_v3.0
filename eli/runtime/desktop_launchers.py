@@ -15,6 +15,7 @@ version. AppImage keeps its own ``--integrate`` path (``Exec`` = the AppImage fi
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -592,67 +593,62 @@ def _write_macos_commands(root: Path) -> list[Path]:
     return written
 
 
+def _start_menu() -> Path:
+    """This user's Start Menu programs folder: under %APPDATA%, which Windows keeps pointing at a redirected
+    profile too, else as Windows names it where no APPDATA is set (a service's account)."""
+    appdata = os.environ.get("APPDATA", "").strip()
+    if appdata:
+        return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+    from eli.utils.platform_compat import powershell
+    done = powershell("[Environment]::GetFolderPath('Programs')", timeout=None)
+    where = (done.stdout or "").strip()
+    if done.returncode != 0 or not where:
+        raise OSError(f"Windows named no Start Menu folder: {(done.stderr or '').strip()}")
+    return Path(where)
+
+
+_WRITE_LNKS = ("$w = New-Object -ComObject WScript.Shell; "
+               "foreach ($l in (ConvertFrom-Json (STDIN))) { $s = $w.CreateShortcut($l.path); "
+               "$s.TargetPath = $l.target; $s.Arguments = $l.args; $s.WorkingDirectory = $l.dir; "
+               "$s.Description = $l.what; if ($l.icon) { $s.IconLocation = $l.icon }; $s.Save() }")
+
+
 def _write_windows_shortcuts(root: Path) -> list[Path]:
+    from eli.utils.platform_compat import POWERSHELL_STDIN, powershell
     write_install_root(root)
     eli_run = _write_eli_run()
-    try:
-        import win32com.client  # type: ignore
-    except Exception:
-        return _write_windows_shortcuts_ps(root, eli_run)
-
-    programs = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+    programs = _start_menu()
     programs.mkdir(parents=True, exist_ok=True)
-    shell = win32com.client.Dispatch("WScript.Shell")
     for label in _LEGACY_LABELS.values():
         old = programs / f"{label}.lnk"
-        try:
-            if old.is_file() and Path(shell.CreateShortcut(str(old)).TargetPath) == Path(eli_run):
+        target = _lnk_target(old) if old.is_file() else ""
+        if target and Path(target) == eli_run:
+            try:
                 old.unlink()
-        except Exception:
-            log.debug("an old shared shortcut could not be checked or removed: %s", old, exc_info=True)
-    icon = None
-    for rel in ("packaging/desktop/Eli_Icon.ico", "packaging/desktop/Eli_Icon.png"):
-        cand = root / rel
-        if cand.is_file():
-            icon = str(cand)
-            break
-    written: list[Path] = []
-    for action, label in _shortcut_labels(("gui", "serve", "uninstall")).items():
-        path = programs / f"{label}.lnk"
-        sc = shell.CreateShortcut(str(path))
-        sc.TargetPath = str(eli_run)
-        sc.Arguments = action
-        sc.WorkingDirectory = str(stable_user_root())
-        sc.Description = f"ELI — {action}"
-        if icon:
-            sc.IconLocation = icon
-        sc.Save()
-        written.append(path)
-    return written
+            except OSError:
+                log.debug("an old shared shortcut could not be removed: %s", old, exc_info=True)
+    icon = root / "packaging" / "desktop" / "Eli_Icon.ico"
+    links = [{"path": str(programs / f"{label}.lnk"), "target": str(eli_run), "args": action,
+              "dir": str(stable_user_root()), "what": f"ELI — {action}", "icon": str(icon) if icon.is_file() else ""}
+             for action, label in _shortcut_labels(("gui", "serve", "uninstall")).items()]
+    done = powershell(_WRITE_LNKS.replace("STDIN", POWERSHELL_STDIN), timeout=None, stdin=json.dumps(links))
+    if done.returncode != 0:
+        log.warning("the Start Menu shortcuts were not all written: %s", (done.stderr or "").strip())
+    return [Path(link["path"]) for link in links if Path(link["path"]).is_file()]
 
 
-def _write_windows_shortcuts_ps(root: Path, eli_run: Path) -> list[Path]:
-    """Create Start Menu .lnk via PowerShell when pywin32 is unavailable."""
-    from eli.utils.platform_compat import powershell
-    programs = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
-    programs.mkdir(parents=True, exist_ok=True)
-    for label in _LEGACY_LABELS.values():
-        old = programs / f"{label}.lnk"
-        if old.is_file():
-            powershell("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ELI_PS_LNK); "
-                       "if ($s.TargetPath -eq $env:ELI_PS_TARGET) { Remove-Item -LiteralPath $env:ELI_PS_LNK }",
-                       timeout=None, env={"ELI_PS_LNK": str(old), "ELI_PS_TARGET": str(eli_run)})
-    written: list[Path] = []
-    for action, label in _shortcut_labels(("gui", "serve", "uninstall")).items():
-        path = programs / f"{label}.lnk"
-        powershell("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ELI_PS_LNK); "
-                   "$s.TargetPath = $env:ELI_PS_TARGET; $s.Arguments = $env:ELI_PS_ARGS; "
-                   "$s.WorkingDirectory = $env:ELI_PS_DIR; $s.Save()", timeout=None,
-                   env={"ELI_PS_LNK": str(path), "ELI_PS_TARGET": str(eli_run), "ELI_PS_ARGS": action,
-                        "ELI_PS_DIR": str(stable_user_root())})
-        if path.is_file():
-            written.append(path)
-    return written
+def has_launcher() -> bool:
+    """Whether this version's own launcher for its window is installed: the menu entry on Linux, the command
+    in ~/Applications on macOS, the Start Menu shortcut on Windows."""
+    label = _shortcut_labels(("gui",))["gui"]
+    if sys.platform == "darwin":
+        return (Path.home() / "Applications" / f"{label}.command").is_file()
+    if sys.platform == "win32":
+        try:
+            return (_start_menu() / f"{label}.lnk").is_file()
+        except OSError:
+            return False
+    return (_apps_dir() / f"{_desktop_stem()}.desktop").exists()
 
 
 def install_desktop_launchers(
@@ -684,20 +680,13 @@ def _runner_can_launch(root: Optional[Path]) -> bool:
 
 
 def _lnk_target(path: Path) -> str:
-    """Where a Windows shortcut leads ("" when it cannot be read): pywin32 when installed, else
-    PowerShell, as the shortcuts are written."""
-    try:
-        try:
-            import win32com.client  # type: ignore
-        except ImportError:
-            from eli.utils.platform_compat import powershell
-            done = powershell("(New-Object -ComObject WScript.Shell).CreateShortcut($env:ELI_PS_LNK).TargetPath",
-                              timeout=None, env={"ELI_PS_LNK": str(path)})
-            return (done.stdout or "").strip()
-        return str(win32com.client.Dispatch("WScript.Shell").CreateShortcut(str(path)).TargetPath or "")
-    except Exception:
-        log.debug("a shortcut's target could not be read: %s", path, exc_info=True)
-        return ""
+    """Where a Windows shortcut leads ("" when it cannot be read)."""
+    from eli.utils.platform_compat import powershell
+    done = powershell("(New-Object -ComObject WScript.Shell).CreateShortcut($env:ELI_PS_LNK).TargetPath",
+                      timeout=None, env={"ELI_PS_LNK": str(path)})
+    if done.returncode != 0:
+        log.debug("a shortcut's target could not be read: %s: %s", path, (done.stderr or "").strip())
+    return (done.stdout or "").strip() if done.returncode == 0 else ""
 
 
 def remove_broken_shortcuts() -> list[Path]:
@@ -720,7 +709,11 @@ def remove_broken_shortcuts() -> list[Path]:
             except OSError:
                 log.debug("a shortcut could not be checked or removed: %s", path, exc_info=True)
     else:
-        programs = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+        try:
+            programs = _start_menu()
+        except OSError:
+            log.debug("no Start Menu folder to look in", exc_info=True)
+            return removed
         for label in labels:
             path = programs / f"{label}.lnk"
             target = _lnk_target(path) if path.is_file() else ""

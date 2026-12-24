@@ -24,7 +24,7 @@ def test_windows_install_bootstraps_gui_in_venv():
     root = Path(__file__).resolve().parents[1]
     ps1 = (root / "install.ps1").read_text(encoding="utf-8")
     assert "requirements-portable-bootstrap.txt" in ps1
-    assert "qt_compat import QApplication" in ps1
+    assert "import PySide6.QtWidgets" in ps1
     assert 'pip install --user' not in ps1.lower()
 
 

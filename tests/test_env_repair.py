@@ -912,8 +912,6 @@ class Broken(importlib.abc.MetaPathFinder):
         top = name.split(".")[0]
         if top == "PySide6":
             raise %s
-        if top in ("PyQt6", "PyQt5"):
-            raise ModuleNotFoundError("No module named " + repr(top), name=top)
 sys.meta_path.insert(0, Broken())
 import %s
 """

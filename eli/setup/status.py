@@ -87,10 +87,9 @@ def has_voice_assets() -> bool:
 
 
 def has_desktop_launcher() -> bool:
-    """This version's own menu entry, by the name eli.runtime.desktop_launchers writes it under. ELI
-    v2's (eli-v2.desktop) and the old generic one counted, and v3's own did not."""
-    from eli.runtime.desktop_launchers import _apps_dir, _desktop_stem
-    return (_apps_dir() / f"{_desktop_stem()}.desktop").exists()
+    """This version's own launcher for its window, on this system (eli.runtime.desktop_launchers)."""
+    from eli.runtime.desktop_launchers import has_launcher
+    return has_launcher()
 
 
 def stage_checks() -> List[Tuple[str, str, bool]]:

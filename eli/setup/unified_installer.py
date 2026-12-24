@@ -2,40 +2,25 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import time
-from pathlib import Path
 from typing import Dict, List, Optional
 
 from eli.gui.branding import APP_NAME
-from eli.gui.qt_compat import (
-    Qt,
-    QTimer,
-    QThread,
-    pyqtSignal,
-    QApplication,
-    QDialog,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QMessageBox,
-    QPlainTextEdit,
-    QProgressBar,
-    QPushButton,
-    QVBoxLayout,
+from PySide6.QtCore import QThread, QTimer, Qt, Signal
+from PySide6.QtWidgets import (
+    QApplication, QDialog, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
+    QProgressBar, QPushButton, QVBoxLayout,
 )
 
 from eli.setup.install_backend import (
     InstallProgress,
     install_script_path,
-    python3_available,
     run_install_streaming,
 )
 from eli.setup.install_messages import messages_for_phase, phase_label
 from eli.setup.platform_profile import (
     InstallProfile,
-    detect_install_profile,
     get_platform_info,
 )
 from eli.setup.status import (
@@ -45,18 +30,45 @@ from eli.setup.status import (
     stage_checks,
     venv_python,
 )
-from eli.setup.wizard import _SetupWorker, _WIZARD_QSS
+from eli.setup.terminal_installer import core_install_complete, launch, launch_module, pending_stages, run_stages
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-try:
-    from PySide6.QtWidgets import QGraphicsOpacityEffect
-except Exception:
-    try:
-        from PyQt6.QtWidgets import QGraphicsOpacityEffect
-    except Exception:
-        QGraphicsOpacityEffect = None  # type: ignore
+_WIZARD_QSS = """
+QDialog { background: #16181d; }
+QWidget { color: #cdd6e4; font-size: 13px; }
+QLabel#title { font-size: 20px; font-weight: 700; color: #88c0d0; }
+QLabel#stageDone { color: #a3be8c; }
+QLabel#stageTodo { color: #ebcb8b; }
+QPushButton {
+    background: #262a32; color: #e5e9f0; border: 1px solid #363b47;
+    border-radius: 8px; padding: 8px 18px; font-weight: 600;
+}
+QPushButton:hover { background: #2f343d; }
+QPushButton#primary { background: #5e81ac; color: #eceff4; border: none; }
+QPushButton#primary:hover { background: #6a8fbd; }
+QProgressBar {
+    background: #21242b; border: 1px solid #333844; border-radius: 7px; height: 14px;
+}
+QProgressBar::chunk { background: #5e81ac; border-radius: 6px; }
+"""
+
+
+class _SetupWorker(QThread):
+    log = Signal(str)
+    stage_done = Signal(str)
+    finished_all = Signal(bool, str)
+
+    def __init__(self, stages: List[str]):
+        super().__init__()
+        self._stages = stages
+
+    def run(self) -> None:
+        try:
+            self.finished_all.emit(*run_stages(self._stages, said=self.log.emit, done=self.stage_done.emit))
+        except Exception as exc:
+            self.finished_all.emit(False, str(exc))
 
 
 class _FadeMessageLabel(QLabel):
@@ -132,9 +144,9 @@ class _FadeMessageLabel(QLabel):
 
 
 class _InstallShellWorker(QThread):
-    line = pyqtSignal(str)
-    progress = pyqtSignal(object)
-    finished_install = pyqtSignal(int, str)
+    line = Signal(str)
+    progress = Signal(object)
+    finished_install = Signal(int, str)
 
     def run(self) -> None:
         root = project_root()
@@ -292,15 +304,6 @@ class UnifiedInstallWizard(QDialog):
         self._fade_msg.set_phase(phase)
 
     def run_auto(self) -> None:
-        ok, ver = python3_available()
-        if not ok:
-            QMessageBox.critical(
-                self,
-                "Python required",
-                f"Python 3.10+ is required before ELI can install.\n\nDetected: {ver or 'none'}",
-            )
-            self.reject()
-            return
         try:
             install_script_path(self._root)
         except FileNotFoundError as exc:
@@ -312,7 +315,7 @@ class UnifiedInstallWizard(QDialog):
         self._clock.start()
         self._fade_msg.set_phase("welcome")
         self._fade_msg.start()
-        hw_msg = f"Python {ver} OK"
+        hw_msg = self._platform.label
         try:
             from eli.setup.hardware_policy import (
                 apply_cpu_only_env,
@@ -321,12 +324,12 @@ class UnifiedInstallWizard(QDialog):
             )
             inv = detect_accelerators()
             apply_cpu_only_env(inv)
-            hw_msg = f"Python {ver} OK — {summarize_for_ui(inv)}"
+            hw_msg = f"{self._platform.label} — {summarize_for_ui(inv)}"
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         self._set_phase("welcome", 2, hw_msg)
 
-        if has_venv() and _core_install_complete(self._root):
+        if has_venv() and core_install_complete(self._root):
             self._set_phase("core_install", 40, "Core install present — checking remaining stages")
             self._run_post_install_stages()
         else:
@@ -384,24 +387,8 @@ class UnifiedInstallWizard(QDialog):
         self._set_phase("assets_setup", 82, "Core install complete — finishing assets")
         self._run_post_install_stages()
 
-    def _pending_post_stages(self) -> List[str]:
-        order = ["database", "embedder", "voice", "chat_model", "desktop"]
-        pending: List[str] = []
-        if has_venv():
-            pending.append("database")
-        from eli.setup.status import has_embedder, has_voice_assets, has_desktop_launcher
-        if not has_embedder():
-            pending.append("embedder")
-        if not has_voice_assets() and not self._headless_only:
-            pending.append("voice")
-        if not has_chat_model():
-            pending.append("chat_model")
-        if not has_desktop_launcher() and not self._headless_only:
-            pending.append("desktop")
-        return [s for s in order if s in pending]
-
     def _run_post_install_stages(self) -> None:
-        stages = self._pending_post_stages()
+        stages = pending_stages()
         if not stages:
             self._on_all_finished(True, "Everything already set up.")
             return
@@ -439,246 +426,19 @@ class UnifiedInstallWizard(QDialog):
             QMessageBox.warning(self, "Setup incomplete", message)
 
     def _launch_eli(self) -> None:
-        py = venv_python()
-        if not py.exists():
+        if not venv_python().exists():
             QMessageBox.warning(self, "Not ready", "Python environment missing.")
             return
-        env = os.environ.copy()
-        env["ELI_PROJECT_ROOT"] = str(self._root)
-        env["PYTHONPATH"] = str(self._root)
-        env.pop("VIRTUAL_ENV", None)
-        env.pop("PYTHONHOME", None)
-        mod = self._platform.launch_command[-1] if self._headless_only else "eli"
-        log_dir = self._root / "artifacts" / "startup" / "logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        log_path = log_dir / "eli_setup_launch.log"
-        with open(log_path, "a", encoding="utf-8") as log_fh:
-            subprocess.Popen(
-                [str(py), "-m", mod],
-                cwd=str(self._root),
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=log_fh,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
+        launch(launch_module())
         self.accept()
 
 
-def _render_terminal_progress(prog: InstallProgress, *, width: int = 40) -> None:
-    pct = max(0, min(100, int(prog.percent or 0)))
-    filled = int(width * pct / 100)
-    bar = "#" * filled + "-" * (width - filled)
-    label = phase_label(prog.phase) if prog.phase else "Working"
-    detail = (prog.message or label).strip()
-    print(f"\r[{bar}] {pct:3d}%  {label}: {detail[:72]:<72}", end="", flush=True)
-
-
-def run_terminal_headless_installer(*, launch_after: bool = False) -> int:
-    """Android / no-display path — same backend as the GUI wizard, terminal UI."""
-    info = get_platform_info()
-    root = project_root()
-    ok, ver = python3_available()
-    if not ok:
-        print(f"[ERROR] Python 3.10+ required (detected: {ver or 'none'})")
-        return 1
-    try:
-        install_script_path(root)
-    except FileNotFoundError as exc:
-        print(f"[ERROR] {exc}")
-        return 1
-
-    print()
-    print("=" * 60)
-    print(f"  {APP_NAME} — {info.label}")
-    print("=" * 60)
-    print(f"  {info.gpu_note}")
-    print(f"  Python {ver}")
-    print()
-
-    last_phase = "welcome"
-    pool = messages_for_phase("android" if info.profile == InstallProfile.ANDROID_HEADLESS else "welcome")
-    if pool:
-        print(f"  “{pool[0]}”")
-        print()
-
-    def _on_progress(prog: InstallProgress) -> None:
-        nonlocal last_phase
-        if prog.phase:
-            last_phase = prog.phase
-        _render_terminal_progress(prog)
-
-    def _on_line(line: str) -> None:
-        clean = line.strip()
-        if not clean:
-            return
-        if sys.stdout.isatty():
-            print(clean, flush=True)
-        elif line.startswith("[ERROR]") or line.startswith("[WARN]"):
-            print()
-            print(line)
-
-    print("Starting install…")
-    try:
-        code, log_path = run_install_streaming(
-            root=root,
-            on_line=_on_line,
-            on_progress=_on_progress,
-        )
-    except Exception as exc:
-        print()
-        print(f"[ERROR] Install subprocess failed: {exc}")
-        return 1
-
-    print()
-    if code != 0:
-        print(f"[ERROR] Install failed (exit {code}). Log: {log_path}")
-        return code
-    if not has_venv():
-        print(f"[ERROR] Install reported success but .venv is missing. Log: {log_path}")
-        return 1
-
-    print("[OK] Core install complete.")
-    print(f"     Log: {log_path}")
-    if launch_after:
-        py = venv_python()
-        if py.exists():
-            print(f"     Launch: bash \"{root / 'RUN_ELI.sh'}\"")
-            env = os.environ.copy()
-            env["ELI_PROJECT_ROOT"] = str(root)
-            env["PYTHONPATH"] = str(root)
-            env.pop("VIRTUAL_ENV", None)
-            env.pop("PYTHONHOME", None)
-            log_dir = root / "artifacts" / "startup" / "logs"
-            log_dir.mkdir(parents=True, exist_ok=True)
-            with open(log_dir / "eli_setup_launch.log", "a", encoding="utf-8") as log_fh:
-                subprocess.Popen(
-                    [str(py), "-m", info.launch_command[-1]],
-                    cwd=str(root),
-                    env=env,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log_fh,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
-    else:
-        py = venv_python()
-        print(f"     Run headless: {py} -m eli.cli.headless")
-    return 0
-
-
-def _core_install_complete(root: Path) -> bool:
-    """True when THIS checkout's .venv has ELI + a working llama_cpp.
-
-    Import-only checks are not enough: a foreign portable on PYTHONPATH, or a
-    CUDA wheel that imports then SIGILLs, previously made the wizard claim
-    success while ``RUN_ELI.sh`` still failed.
-    """
-    if not has_venv():
-        return False
-    py = venv_python()
-    if not py.exists():
-        return False
-    root = Path(root).resolve()
-    probe = (
-        "import sys\n"
-        "from pathlib import Path\n"
-        f"root = Path({str(root)!r}).resolve()\n"
-        "venv = root / '.venv'\n"
-        "import eli, llama_cpp, requests\n"
-        "\n"
-        "def under(p, base):\n"
-        "    try:\n"
-        "        Path(p).resolve().relative_to(base.resolve())\n"
-        "        return True\n"
-        "    except Exception:\n"
-        "        return False\n"
-        "\n"
-        "eli_f = Path(eli.__file__).resolve()\n"
-        "llama_f = Path(llama_cpp.__file__).resolve()\n"
-        "if not under(eli_f, root):\n"
-        "    raise SystemExit('eli outside checkout: ' + str(eli_f))\n"
-        "if not under(llama_f, venv):\n"
-        "    raise SystemExit('llama_cpp outside .venv: ' + str(llama_f))\n"
-        "from llama_cpp import llama_cpp as _lc\n"
-        "_lc.llama_backend_init()\n"
-    )
-    try:
-        subprocess.run(
-            [str(py), "-c", probe],
-            cwd=str(root),
-            env={
-                **os.environ,
-                "ELI_PROJECT_ROOT": str(root),
-                "PYTHONPATH": str(root),
-                "VIRTUAL_ENV": str(root / ".venv"),
-            },
-            check=True,
-            capture_output=True,
-            timeout=120,
-        )
-        return True
-    except Exception:
-        return False
-
-
 def run_unified_installer(*, launch_after: bool = False) -> int:
-    profile = detect_install_profile()
-    if profile == InstallProfile.ANDROID_HEADLESS and not gui_install_available():
-        return run_terminal_headless_installer(launch_after=launch_after)
-
     os.environ["ELI_SETUP_WIZARD"] = "1"
-    app = QApplication.instance() or QApplication(sys.argv)
+    QApplication.instance() or QApplication(sys.argv)
     dlg = UnifiedInstallWizard(launch_after=launch_after)
     dlg.run_auto()
     dlg.exec()
     root = project_root()
-    ok = dlg._install_succeeded or _core_install_complete(root)
+    ok = dlg._install_succeeded or core_install_complete(root)
     return 0 if ok else 1
-
-
-def ensure_qt_for_installer() -> bool:
-    """Ensure PySide6 is importable in the project venv (not --user on system python)."""
-    try:
-        from eli.gui.qt_compat import real_qt_available
-
-        if real_qt_available():
-            return True
-    except Exception:
-        log.debug("Qt import unavailable before bootstrap install", exc_info=True)
-    py = venv_python()
-    if not py or not Path(py).is_file():
-        return False
-    root = project_root()
-    links: List[str] = []
-    for wh in (root / "wheelhouse", root / "dist" / "wheelhouse"):
-        if wh.is_dir() and any(wh.glob("*.whl")):
-            links = ["--find-links", str(wh), "--prefer-binary"]
-            break
-    bootstrap = root / "requirements-portable-bootstrap.txt"
-    cmd: List[str] = [str(py), "-m", "pip", "install", *links]
-    if bootstrap.is_file():
-        cmd.extend(["-r", str(bootstrap)])
-    else:
-        cmd.append("PySide6>=6.6.0")
-    try:
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except Exception:
-        return False
-    try:
-        from eli.gui.qt_compat import real_qt_available
-
-        return bool(real_qt_available())
-    except Exception:
-        return False
-
-
-def gui_install_available() -> bool:
-    """True when a graphical session and Qt import are plausible."""
-    if detect_install_profile() == InstallProfile.ANDROID_HEADLESS:
-        return False
-    if sys.platform == "win32":
-        return ensure_qt_for_installer()
-    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
-        return ensure_qt_for_installer()
-    return False

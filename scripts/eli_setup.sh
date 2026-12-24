@@ -84,7 +84,7 @@ _venv_python() {
 
 _real_qt_ok() {
   _venv_python || return 1
-  "$PY" -c "from eli.gui.qt_compat import real_qt_available; import sys; sys.exit(0 if real_qt_available() else 1)" 2>/dev/null
+  "$PY" -c "import PySide6.QtWidgets" 2>/dev/null
 }
 
 _install_complete() {
@@ -115,9 +115,9 @@ _ensure_gui_in_venv() {
   "$PY" -m pip install --upgrade pip wheel >/dev/null 2>&1 || true
   _qt_install_ok=0
   if [ -f "$ROOT/requirements-portable-bootstrap.txt" ]; then
-    if "$PY" -m pip install ${PIP_WH_ARGS[@]+"${PIP_WH_ARGS[@]}"} -r "$ROOT/requirements-portable-bootstrap.txt"; then
-      _qt_install_ok=1
-    elif "$PY" -m pip install ${PIP_WH_ARGS[@]+"${PIP_WH_ARGS[@]}"} 'PySide6>=6.6.0'; then
+    _lock=()
+    [ -f "$ROOT/requirements.lock.txt" ] && _lock=(-c "$ROOT/requirements.lock.txt")
+    if "$PY" -m pip install ${PIP_WH_ARGS[@]+"${PIP_WH_ARGS[@]}"} ${_lock[@]+"${_lock[@]}"} -r "$ROOT/requirements-portable-bootstrap.txt"; then
       _qt_install_ok=1
     fi
   elif "$PY" -m pip install ${PIP_WH_ARGS[@]+"${PIP_WH_ARGS[@]}"} 'PySide6>=6.6.0'; then

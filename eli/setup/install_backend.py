@@ -150,22 +150,3 @@ def run_install_streaming(
 
     log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return int(proc.returncode or 0), str(log_path)
-
-
-def python3_available() -> Tuple[bool, str]:
-    import shutil
-    py = shutil.which("python3") or shutil.which("python")
-    if not py:
-        return False, ""
-    try:
-        out = subprocess.check_output(
-            [py, "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"],
-            text=True,
-            timeout=15,
-        ).strip()
-        major, minor = (int(x) for x in out.split(".")[:2])
-        if (major, minor) < (3, 10):
-            return False, out
-        return True, out
-    except Exception as exc:
-        return False, str(exc)

@@ -1,41 +1,38 @@
-"""Entry: python -m eli.setup [--wizard] [--launch] [--status] [--full-install]"""
+"""Entry: python -m eli.setup [--launch] [--status] [--full-install]
+
+With a desktop session and a PySide6 that loads, the installer opens in a window; anywhere else (a server, a
+phone's terminal, a machine whose display libraries are missing) it runs in the terminal, the same steps."""
 from __future__ import annotations
 
 import argparse
+import subprocess
+import sys
+from pathlib import Path
 
 
 def main() -> int:
     from eli.gui.branding import APP_NAME
 
-    parser = argparse.ArgumentParser(description=f"{APP_NAME} setup wizard and status checks")
-    parser.add_argument("--wizard", action="store_true", help="Open the graphical setup wizard")
-    parser.add_argument("--launch", action="store_true", help="Launch ELI after wizard completes")
+    parser = argparse.ArgumentParser(description=f"{APP_NAME} installer and setup status")
+    parser.add_argument("--wizard", action="store_true", help="Open the installer (the default)")
+    parser.add_argument("--run-remaining", action="store_true", help="Finish the setup stages still to do (the default)")
+    parser.add_argument("--full-install", action="store_true", help="Install, set up and launch (the default)")
+    parser.add_argument("--launch", action="store_true", help="Launch ELI when setup completes")
     parser.add_argument("--status", action="store_true", help="Print setup stage status and exit")
-    parser.add_argument("--run-remaining", action="store_true", help="Run wizard for incomplete stages")
-    parser.add_argument(
-        "--full-install",
-        action="store_true",
-        help="One-click GUI installer (install.sh + assets + launch)",
-    )
     args = parser.parse_args()
 
     if args.status:
         from eli.setup.status import main as status_main
         return status_main()
 
-    if args.full_install:
-        from eli.setup.unified_installer import run_unified_installer
-        return run_unified_installer(launch_after=args.launch)
-
-    if args.wizard or args.run_remaining or not any((args.status, args.full_install)):
-        from eli.setup.unified_installer import gui_install_available, run_unified_installer
-        from eli.setup.wizard import run_wizard
-        if gui_install_available():
-            return run_unified_installer(launch_after=args.launch)
-        return run_wizard(auto_run=args.run_remaining, launch_after=args.launch)
-
-    parser.print_help()
-    return 0
+    from eli.setup.terminal_installer import qt_python, run_terminal_installer, window_possible
+    python = qt_python() if window_possible() else ""
+    if not python:
+        return run_terminal_installer(launch_after=args.launch)
+    if Path(python).resolve() != Path(sys.executable).resolve():
+        return subprocess.call([python, "-m", "eli.setup", *sys.argv[1:]])
+    from eli.setup.unified_installer import run_unified_installer
+    return run_unified_installer(launch_after=args.launch)
 
 
 if __name__ == "__main__":

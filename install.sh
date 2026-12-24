@@ -1096,9 +1096,8 @@ if "$PYTHON_VENV" -c "from eli.tools.registry.capability_updater import update_c
 # ── Verify the install actually imports and the entry point resolves ─────────
 echo "[..] Verifying installation..."
 VERIFY_OK=1
-# Checked from outside this folder: in here `import eli` works with nothing installed,
-# and the GUI module imports on its stand-ins without the toolkit.
-_REAL_QT='from eli.gui.qt_compat import real_qt_available; import sys; sys.exit(0 if real_qt_available() else 1)'
+# Checked from outside this folder: in here `import eli` works with nothing installed.
+_REAL_QT='import PySide6.QtWidgets'
 _from_elsewhere() { ( cd / && "$PYTHON_VENV" "$@" ); }
 if ! _VERIFY_SAYS="$("$PYTHON" "$SCRIPT_DIR/scripts/eli_env.py" verify "$SCRIPT_DIR" 2>&1)"; then
     echo "[ERROR] $_VERIFY_SAYS"
@@ -1109,12 +1108,7 @@ fi
 if ! _from_elsewhere -c "$_REAL_QT" 2>/dev/null; then
     echo "[WARN] The desktop app's toolkit (PySide6) is not usable yet — installing it…"
     _GUI_BOOT="$SCRIPT_DIR/requirements-portable-bootstrap.txt"
-    if [ -f "$_GUI_BOOT" ]; then
-        _pip install ${_PIP_LINKS[@]+${_PIP_LINKS[@]+"${_PIP_LINKS[@]}"}} -r "$_GUI_BOOT" \
-            || _pip install ${_PIP_LINKS[@]+${_PIP_LINKS[@]+"${_PIP_LINKS[@]}"}} 'PySide6>=6.6.0' || true
-    else
-        _pip install ${_PIP_LINKS[@]+${_PIP_LINKS[@]+"${_PIP_LINKS[@]}"}} 'PySide6>=6.6.0' || true
-    fi
+    _pip install ${_PIP_LINKS[@]+${_PIP_LINKS[@]+"${_PIP_LINKS[@]}"}} ${_LOCKED[@]+"${_LOCKED[@]}"} -r "$_GUI_BOOT" || true
     if ! _from_elsewhere -c "$_REAL_QT" 2>/dev/null; then
         # Qt names one missing system library per attempt. Ask for all of them at once and
         # add them when that takes no password.
