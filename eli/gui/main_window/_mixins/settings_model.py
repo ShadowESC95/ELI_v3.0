@@ -103,7 +103,6 @@ class SettingsModelMixin:
 
         state = self._agent_wizard_state
         state["answers"].append(user_text)
-        step = state["step"]
         state["step"] += 1
 
         if state["step"] < len(self._WIZARD_QUESTIONS):
@@ -2156,7 +2155,7 @@ class SettingsModelMixin:
             try:
                 from eli.core.hardware_profile import apply_recommendation as _hp_apply
                 _hp_apply(rec)
-            except Exception as _json_err:
+            except Exception:
                 log.debug("[SETTINGS] runtime_hardware_profile.json sync failed", exc_info=True)
 
             result.update({"ok": True, "recommendation": rec.to_dict() if hasattr(rec, "to_dict") else {}})

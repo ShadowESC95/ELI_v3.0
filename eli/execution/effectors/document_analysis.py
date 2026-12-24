@@ -108,10 +108,6 @@ def _h_analyze_pdf(a, args):
         _section_outputs = []
 
         if _llm_ready:
-            _avail = _pgi.available_generation_tokens(
-                _chunk_task + "\n\n" + full_text[:100],
-                system=_directive
-            )
             _n_ctx = int(_pgi.context_window() or 0)
             _chars_per_chunk = max(3000, (_n_ctx // 2 - 600) * 4)
 
@@ -150,10 +146,6 @@ def _h_analyze_pdf(a, args):
             if len(_section_outputs) > 1:
                 log.debug(f"[ANALYZE_PDF] Running synthesis pass over {len(_section_outputs)} sections...")
                 _synth_input = "\n\n".join(_section_outputs)
-                _synth_avail = _pgi.available_generation_tokens(
-                    _synth_task + "\n\n" + _synth_input[:200],
-                    system=_directive
-                )
                 if len(_synth_input) // 4 < (_n_ctx // 2):
                     try:
                         _synthesis = _run_gguf(

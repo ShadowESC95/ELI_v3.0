@@ -466,7 +466,7 @@ def stop(player: Optional[str] = None) -> Dict[str, Any]:
     if _is_pause_only(p):
         result = _playerctl("pause", p)
         if result.get("ok"):
-            result["content"] = f"⏸ Paused (Spotify doesn't support Stop — paused instead)"
+            result["content"] = "⏸ Paused (Spotify doesn't support Stop — paused instead)"
             result["response"] = result["content"]
             result["note"] = "Spotify does not implement MPRIS2 Stop; used Pause"
         return result

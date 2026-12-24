@@ -114,7 +114,6 @@ def _clean_text(value: Any) -> str:
 
 
 def _is_poison(text: str) -> bool:
-    low = text.lower()
     if not text or len(text) < 8:
         return True
     if len(text) > 900:

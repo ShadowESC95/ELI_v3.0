@@ -206,7 +206,6 @@ def _capability_matrix(frontier: Dict[str, Any], contracts: Dict[str, Any], worl
     pro = frontier.get("proactive") or {}
     img = frontier.get("image") or {}
     wl = frontier.get("world_labs") or {}
-    cf = frontier.get("chatflow") or {}
     modules = frontier.get("module_matrix") or []
     import_ok = sum(1 for m in modules if isinstance(m, dict) and m.get("import_ok"))
 

@@ -680,7 +680,6 @@ class ProactiveDaemon:
         if improvements:
             ctx_parts.append("Recent improvements (agent):\n" + "\n".join([f"[{c}] {d[:100]}" for c, d in improvements]))
 
-        news_digest = ""
         news_meta = {}
         try:
             from eli.tools.news.news_synthesis import build_morning_digest

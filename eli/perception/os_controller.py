@@ -796,7 +796,7 @@ def set_volume(level: Optional[int] = None, direction: Optional[str] = None, del
             elif direction == "unmute":
                 subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"], check=True, capture_output=True)
                 return {"ok": True, "content": "Unmuted", "response": "Unmuted"}
-        except Exception as e:
+        except Exception:
             pass
 
     if IS_WAYLAND and _check_tool("wpctl"):

@@ -728,7 +728,7 @@ def begin_speaker_enrollment(name: str = "", n: int = 4, *, include_emotions: bo
         ),
     )
     em_note = (
-        f", then neutral / happy / angry / excited / sad so I learn your tone"
+        ", then neutral / happy / angry / excited / sad so I learn your tone"
         if include_emotions else ""
     )
     return {
@@ -2415,7 +2415,7 @@ class ELIAudioSTT:
             return
 
         if action == "arm_incomplete":
-            print(f"🔄 [AUDIO] Waiting for command target...")
+            print("🔄 [AUDIO] Waiting for command target...")
             return
 
         if action == "guarded_without_wake":

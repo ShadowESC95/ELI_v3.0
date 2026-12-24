@@ -211,7 +211,6 @@ def probe_broker_connection(
             )
         return out
 
-    result: Dict[str, Any] = {"ok": False, "host": host, "port": port}
     done = {"finished": False, "rc": -1, "error": ""}
 
     def _on_connect(client, userdata, flags, rc, *args):

@@ -1452,8 +1452,6 @@ class _ReportTab(QWidget):
             }
 
         scales = [1.0, 0.78, 0.62, 0.50, 0.40, 0.30, 0.22, 0.16, 0.12]
-        best_prompt = raw
-        best_changes: List[str] = []
         best_available = approx_available
         best_prompt_tokens = approx_prompt
 
@@ -1472,8 +1470,6 @@ class _ReportTab(QWidget):
                 prompt_tokens = max(1, n_ctx - available - 128)
 
             if available > best_available:
-                best_prompt = candidate
-                best_changes = changes
                 best_available = available
                 best_prompt_tokens = prompt_tokens
 
@@ -2173,7 +2169,6 @@ class _ReportTab(QWidget):
             if continuation:
                 assembled = (assembled.rstrip() + "\n\n" + continuation.lstrip()).strip()
             else:
-                marker = "complete"
                 break
         return assembled.strip()
 

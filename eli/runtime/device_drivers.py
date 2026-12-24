@@ -106,7 +106,6 @@ class UpnpDriver(Driver):
         with urllib.request.urlopen(loc, timeout=4) as r:
             xml = r.read().decode(errors="ignore")
         base = loc
-        ns = {"u": "urn:schemas-upnp-org:device-1-0"}
         root = ET.fromstring(xml)
         for svc in root.iter():
             if not svc.tag.endswith("service"):

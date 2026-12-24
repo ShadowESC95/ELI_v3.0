@@ -796,10 +796,6 @@ class ReasoningModesMixin:
             )
             _contract = _eli_set_current_action(action or "CHAT")
             prompt = _eli_decorate_prompt(prompt, _contract)
-            _grounded_short = any(x in q for x in (
-                "runtime", "gpu layers", "context size", "model", "previous response",
-                "last response", "which agents contributed", "confidence in your last response",
-            ))
             _max_tokens = int(max_tokens_override) if (max_tokens_override is not None and max_tokens_override != 0) else -1
             if _nonquick_depth and _max_tokens == -1:
                 _max_tokens = 1800

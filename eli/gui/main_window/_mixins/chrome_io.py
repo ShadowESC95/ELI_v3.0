@@ -58,7 +58,7 @@ class ChromeIoMixin:
                     self.proactive_suggestions_signal.emit(f"<b>[reminder]</b> {note}")
                 elif kind == "morning_report":
                     report_text = data.get("suggestion", "")
-                    log.debug(f"[PROACTIVE] morning report ready")
+                    log.debug("[PROACTIVE] morning report ready")
                     self.proactive_summary_signal.emit(
                         f"<pre style='white-space:pre-wrap'>{report_text}</pre>")
                 else:
@@ -1382,7 +1382,7 @@ class ChromeIoMixin:
                 parts.append(action)
             label.setText("  " + "  |  ".join(parts) + "  " if parts else "")
             label.setToolTip(
-                f"Last response metadata:\n"
+                "Last response metadata:\n"
                 + "\n".join(f"  {k}: {v}" for k, v in sorted(meta.items()))
             )
         except Exception:

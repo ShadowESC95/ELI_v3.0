@@ -1383,8 +1383,8 @@ def _plan(req: Request) -> Optional[Plan]:
             p.notes.append(f"the manual split leaves room on {', '.join(idle)} while "
                            f"{experts_in_ram_words(p.experts_in_ram, p.expert_layers)} stay in RAM; Auto split fills each card")
     if p.experts_in_ram and moe_mode == "all":
-        p.notes.append(f"the experts of every layer are kept in RAM, as chosen (Expert offload: all experts in "
-                       f"RAM); Auto keeps only as many as the GPUs' free memory requires")
+        p.notes.append("the experts of every layer are kept in RAM, as chosen (Expert offload: all experts in "
+                       "RAM); Auto keeps only as many as the GPUs' free memory requires")
     elif p.experts_in_ram and ctx_typed and floor_ctx < p.n_ctx:
         least = s.fewest_experts(floor_ctx, p.n_batch, chosen["kv"])
         if least is not None and int(least["experts"]) < int(p.experts_in_ram):

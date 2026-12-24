@@ -146,38 +146,23 @@ def _h_memory_store(a, args):
     elif not isinstance(tags, list):
         tags = []
 
-    try:
-        result = memory_store(txt, tags=tags)
-        if isinstance(result, dict):
-            result.setdefault("action", a)
-            if result.get("ok"):
-                _idx = result.get("vector_indexed")
-                _where = Path(str(result.get("path") or "user.sqlite3")).name
-                _msg = (f'Stored in long-term memory ({_where}'
-                        + (f", row {result['id']}" if result.get("id") else "")
-                        + ("; semantic index: yes" if _idx else "; semantic index: no" if _idx is False else "")
-                        + f'): "{txt}"')
-            elif result.get("skipped"):
-                _msg = f"Not stored: the memory filter rejected it ({result.get('reason') or 'not durable knowledge'})."
-            else:
-                _msg = f"Not stored: {result.get('error') or result.get('reason') or 'the memory write failed'}."
-            result["content"] = _msg
-            result["response"] = _msg
-        return result
-    except Exception as e:
-        try:
-            from eli.memory.memory import get_memory
-            _mem = get_memory()
-            stored = _mem.store_memory(txt, tags=",".join(tags) if isinstance(tags, list) else str(tags)) or {}
-            if not stored.get("ok"):
-                why = stored.get("reason") or stored.get("error") or "the memory write failed"
-                msg = f"Not stored: {why}."
-                return {"ok": False, "action": a, "skipped": bool(stored.get("skipped")), "error": str(why),
-                        "content": msg, "response": msg}
-            msg = "memory stored"
-            return {"ok": True, "action": a, "content": msg, "response": msg}
-        except Exception as e2:
-            return {"ok": False, "action": a, "error": str(e2), "content": str(e2), "response": str(e2)}
+    result = memory_store(txt, tags=tags)
+    if isinstance(result, dict):
+        result.setdefault("action", a)
+        if result.get("ok"):
+            _idx = result.get("vector_indexed")
+            _where = Path(str(result.get("path") or "user.sqlite3")).name
+            _msg = (f'Stored in long-term memory ({_where}'
+                    + (f", row {result['id']}" if result.get("id") else "")
+                    + ("; semantic index: yes" if _idx else "; semantic index: no" if _idx is False else "")
+                    + f'): "{txt}"')
+        elif result.get("skipped"):
+            _msg = f"Not stored: the memory filter rejected it ({result.get('reason') or 'not durable knowledge'})."
+        else:
+            _msg = f"Not stored: {result.get('error') or result.get('reason') or 'the memory write failed'}."
+        result["content"] = _msg
+        result["response"] = _msg
+    return result
 
 
 def _h_set_user_name(a, args):
@@ -374,11 +359,6 @@ def _recall_in_words(q: str, lines: List[str]) -> str:
 
 def _h_memory_recall(a, args):
     q = str(args.get("query", "")).strip()
-    try:
-        lim = int(args.get("limit", 5))
-    except Exception:
-        lim = 5
-
     if not q and str(args.get("referent") or "") == "last_reply":
         from eli.memory.memory import get_memory as _get_mem_named
         names = _named_in_last_reply(_get_mem_named())
@@ -421,18 +401,8 @@ def _h_memory_recall(a, args):
         if not content.strip():
             content = _recall_in_words(q, [])
         return {"ok": True, "action": a, "hits": hits, "content": content, "response": content}
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-
-    try:
-        from eli.memory.memory import get_memory
-        _mem = get_memory()
-        hits = _mem.search_memory(q, limit=20) or []
-        content = "\n".join(_dated(h, h.get("text", "") or "") for h in hits) if isinstance(hits, list) else "Memory recall:\n(no matches)"
-        if not content.strip():
-            content = "Memory recall:\n(no matches)"
-        return {"ok": True, "action": a, "hits": hits, "content": content, "response": content}
     except Exception as e:
+        log.debug("memory recall failed", exc_info=True)
         return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
 
 

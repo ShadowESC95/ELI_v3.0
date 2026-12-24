@@ -518,12 +518,9 @@ def build_news_briefing(user_id=None, topic: str = "", top_n: int = 5,
         _online = bool(_net_allowed())
     except Exception:
         _online = True
-    _fetched_new = 0
     if refresh:
         try:
-            _fr = fetcher.fetch(sources=None, topic=topic)
-            if isinstance(_fr, dict):
-                _fetched_new = int(_fr.get("stored_new") or 0)
+            fetcher.fetch(sources=None, topic=topic)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 

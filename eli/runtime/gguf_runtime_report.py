@@ -164,7 +164,6 @@ def format_gguf_diagnostics_report(
             "PyPI's llama-cpp-python is not it)."
         )
 
-    snap_model = ""
     load_err = ""
     try:
         from eli.runtime.deterministic_grounding_gate import _inference_runtime_lines
@@ -175,9 +174,6 @@ def format_gguf_diagnostics_report(
 
     try:
         from eli.cognition import gguf_inference as gi
-        ov = gi.get_live_runtime_override() or gi.get_last_load_params() or {}
-        if ov.get("model_path"):
-            snap_model = str(ov.get("model_name") or ov.get("model_path"))
         load_err = str(getattr(gi, "_last_load_error", "") or "").strip()
     except Exception:
         log.debug("gguf_inference state unavailable", exc_info=True)

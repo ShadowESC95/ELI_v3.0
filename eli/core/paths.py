@@ -590,7 +590,7 @@ def patch_capability() -> dict:
             "apply (runtime overlay). Ship fixes to others via self upgrade / new release."
         )
     elif explicit_src:
-        hint = f"Patching explicit source root via ELI_SOURCE_ROOT."
+        hint = "Patching explicit source root via ELI_SOURCE_ROOT."
     return {
         "source_root": str(root),
         "install_kind": kind,

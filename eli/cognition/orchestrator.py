@@ -780,7 +780,6 @@ class AgentOrchestrator:
                 "NAME_SOURCE_AUDIT",
             }
             bus_result = None
-            bus_context = ""
 
             try:
                 from eli.cognition.agent_bus import get_bus
@@ -798,11 +797,6 @@ class AgentOrchestrator:
                     self.engine._last_bus_result = bus_result
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-                bus_context = (
-                    bus_result.to_context_block()
-                    if hasattr(bus_result, "to_context_block")
-                    else str(getattr(bus_result, "memory_context", "") or "")
-                ).strip()
                 wm.trace["agent_bus_nonchat"] = {
                     "agents_used": list(getattr(bus_result, "agents_used", []) or []),
                     "aggregated_confidence": float(

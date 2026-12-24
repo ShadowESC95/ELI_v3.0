@@ -295,7 +295,7 @@ def _run_in_terminal(cmd: str) -> dict:
                     "transport": "script_terminal_spawn"}
         if plat == "macos":
             argv = ["osascript", "-e",
-                    f'tell application "Terminal" to activate',
+                    'tell application "Terminal" to activate',
                     "-e",
                     f'tell application "Terminal" to do script "bash {_q(str(script_path))}"']
         else:
@@ -1086,7 +1086,6 @@ done
 
     if result.get("domain") == "filesystem" and result.get("reason_code") == "PATH_NOT_FOUND":
         md = result.get("metadata") or {}
-        parent = str(md.get("parent") or "").strip()
         expanded = str(md.get("expanded") or result.get("subject") or "").strip()
         parent_exists = md.get("parent_exists", False)
         if parent_exists and expanded:
@@ -1099,7 +1098,7 @@ done
                 "risk": "low",
                 "steps": [
                     f"Create the missing directory at {expanded}",
-                    f"Open it in the file manager",
+                    "Open it in the file manager",
                 ],
                 "commands": [f"mkdir -p {_q(expanded)} && xdg-open {_q(expanded)}"],
                 "verification_steps": [f"test -d {_q(expanded)}"],
@@ -1123,7 +1122,7 @@ done
             "risk": "low",
             "steps": [
                 chosen.get("label", f"Install {subj}"),
-                f"Verify that it becomes available after install",
+                "Verify that it becomes available after install",
             ],
             "commands": [chosen["command"]],
             "verification_steps": [

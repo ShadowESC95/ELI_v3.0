@@ -82,7 +82,7 @@ def _h_plugin_status(a, args):
         mgr = get_manager()
         installed = mgr.list_installed() or []
         available = mgr.list_available() or []
-        lines = [f"Plugin system status:"]
+        lines = ["Plugin system status:"]
         lines.append(f"  Installed: {len(installed)}  |  Available in registry: {len(available)}")
         if installed:
             lines.append("")

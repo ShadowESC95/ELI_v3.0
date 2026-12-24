@@ -5788,10 +5788,10 @@ def main():
         print(_bar, flush=True)
         print(f"  ELI web server on the LAN  ({host}:{port})", flush=True)
         local_url = f"http://127.0.0.1:{port}/#token={token}"
-        print(f"  Phone — open the Connect tab and scan, or visit:", flush=True)
+        print("  Phone — open the Connect tab and scan, or visit:", flush=True)
         print(f"      http://{ip}:{port}/#token={token}", flush=True)
         if https_port:
-            print(f"  Phone microphone (voice) needs HTTPS — same Connect tab, or visit:", flush=True)
+            print("  Phone microphone (voice) needs HTTPS — same Connect tab, or visit:", flush=True)
             print(f"      https://{ip}:{https_port}/#token={token}", flush=True)
             print("      (self-signed: accept the one-time 'not private' warning to use the mic)", flush=True)
         else:

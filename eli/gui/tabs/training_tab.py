@@ -23,7 +23,7 @@ from eli.gui.panels._qt import (
     QTableWidgetItem, QTextEdit, QPlainTextEdit, QAbstractItemView, QHeaderView,
     QComboBox, QLineEdit, QGroupBox, QFormLayout, QSpinBox, QDoubleSpinBox,
     QStackedWidget, QMessageBox, QProgressBar, QSplitter, QFileDialog, QCheckBox,
-    Qt, QThread, QObject, Signal,
+    Qt, QThread, QObject, Signal, QColor,
 )
 from eli.utils.log import get_logger
 
@@ -178,7 +178,7 @@ class TrainingTab(QWidget):
                 verdict_ok = False
                 lines.append(f"<span style='color:{_WARN}'>Training would run on the CPU — "
                              f"hours to days for a run that takes minutes on a GPU.</span>")
-            lines.append(f"<b>4-bit (QLoRA)</b><br>" + (
+            lines.append("<b>4-bit (QLoRA)</b><br>" + (
                 f"<span style='color:{_OK}'>available</span> — a card too small for the "
                 f"full-precision weights can still train the adapter"
                 if bitsandbytes_available() else
@@ -315,7 +315,7 @@ class TrainingTab(QWidget):
             for c, text in enumerate(cells):
                 item = QTableWidgetItem(text)
                 if c == 4:
-                    item.setForeground(Qt.GlobalColor.white)
+                    item.setForeground(QColor(colour))
                     item.setToolTip(status)
                 if c == 0 and t.get("builtin"):
                     item.setToolTip("Built-in target")

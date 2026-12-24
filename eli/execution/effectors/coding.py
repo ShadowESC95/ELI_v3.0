@@ -912,7 +912,6 @@ def _h_file_audit(a, args):
 
         _project_root = _Path(__file__).resolve().parents[3]
         _eli_root = _project_root / "eli"
-        _scope = (args or {}).get("scope", "eli")
 
         if not _eli_root.exists():
             _eli_root = _project_root

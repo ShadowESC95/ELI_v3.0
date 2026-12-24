@@ -251,8 +251,8 @@ def main():
         print(f"⏳  ELI  ·  {model_path.name}  "
               f"(ctx={params['n_ctx']} gpu={params['n_gpu_layers']} "
               f"threads={params['n_threads']} batch={params['batch_size']})")
-        print(f"    Settings: GUI ⚙ Settings → Runtime  |  "
-              f"New model: run with --setup")
+        print("    Settings: GUI ⚙ Settings → Runtime  |  "
+              "New model: run with --setup")
     else:
         _print_header()
         model_path = _pick_model(models)

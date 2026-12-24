@@ -568,7 +568,6 @@ def refresh_bluetooth_audio() -> None:
             parts = line.split()
             if len(parts) < 2:
                 continue
-            card_id = parts[1]
             activate_bt_a2dp(addr)
             break
 

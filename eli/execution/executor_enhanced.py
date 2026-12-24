@@ -620,7 +620,6 @@ def _gpu_status_report() -> Dict[str, Any]:
             _lazy = float(vram_reserve_mb())
         except Exception:
             model_cost, _lazy = None, 0.0
-        _spare = max(0.0, float(free) - _lazy)
         _reading.append(f"- {free:.0f} MiB of {total:.0f} MiB VRAM free"
                         + (f", {_lazy:.0f} MiB of it what llama.cpp was measured to add as it works" if _lazy else "")
                         + ".")
@@ -1503,10 +1502,10 @@ def _format_all_reasoning_modes(report: Dict[str, Any]) -> str:
         lines.append(f"  temperature_ceil: {d['temperature_ceil']}")
         lines.append(f"  token_floor: {d['min_tokens']}  token_cap: {d['max_tokens_cap']}")
         lines.append(f"  description: {d['description']}")
-        lines.append(f"  pipeline_stages:")
+        lines.append("  pipeline_stages:")
         for s in d["pipeline_stages"]:
             lines.append(f"    - {s}")
-        lines.append(f"  instructions:")
+        lines.append("  instructions:")
         for instr in d["instructions"]:
             lines.append(f"    - {instr}")
         lines.append("")
@@ -3186,7 +3185,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         from eli.execution.effectors.registry import get as _effector_get
         _load_effectors()
         _effector = _effector_get(a)
-    except Exception as _eff_err:
+    except Exception:
         log.debug("[EXECUTOR] effector lookup failed for %s", a, exc_info=True)
         _effector = None
     if _effector is not None:
@@ -4452,7 +4451,7 @@ def _eli_persona_refresh(reason="manual"):
     refreshed = bool(profile.get("refreshed", True))
     parts = []
     if purged:
-        parts.append(f"purged the stale persona overlay"
+        parts.append("purged the stale persona overlay"
                      + (f" ({sections} sections)" if sections else ""))
     else:
         parts.append("persona overlay was already clean")
@@ -4943,8 +4942,8 @@ try:
             from eli.cognition.user_info_builder import refresh_user_info
             res = refresh_user_info(force=True, reason=reason)
             return str(res.get("text") or "")
-        except Exception as exc:
-            return f""
+        except Exception:
+            return ""
 
     def _eli_profile_scope_sections(text):
         import re as _re
@@ -6061,7 +6060,7 @@ try:
 
         lines = []
         lines.append("Grounded ELI self-report / recent update evidence:")
-        lines.append(f"- identity: ELI / Enhanced Learning Interface")
+        lines.append("- identity: ELI / Enhanced Learning Interface")
         if report["branch"]:
             lines.append(f"- current_branch: {report['branch']}")
         if report["capabilities"]["manifest_total"] is not None:

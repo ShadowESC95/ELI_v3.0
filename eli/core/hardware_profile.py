@@ -2060,7 +2060,6 @@ def _clamp_fit_to_ram_budget(
         return ctx, layers, batch
 
     priority = normalize_fit_priority(priority)
-    step = max(1, total // 10)
     ceiling = _layer_ceiling(total, user_gpu_layers)
 
     for _ in range(128):

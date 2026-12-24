@@ -385,7 +385,6 @@ def recommend_optimal_settings(sysinfo: Dict[str, Any]) -> Dict[str, Any]:
 
     All values are derived from live hardware metrics — no step tables.
     """
-    ram_gb    = float(sysinfo.get('total_ram_gb', 8) or 8)
     vram_mb   = int(sysinfo.get('vram_mb', 0) or 0)
     cpu_count = int(sysinfo.get('cpu_count', 4) or 4)
     has_gpu   = bool(sysinfo.get('has_gpu', False))
