@@ -466,6 +466,15 @@ def test_a_lesson_goes_where_the_reply_lessons_go_in_the_prompt_it_is_replayed_w
         "- Check the date first.", "- Check the date first.\n- Say a file is there only when it is.")
 
 
+def test_a_lesson_that_gives_back_what_it_was_asked_is_not_kept():
+    """A small model, asked for a lesson from replies the person rejected, gave back the rule it was asked under and it
+    was kept in force. A lesson of its own is kept, one that borrows a phrase of the rule included."""
+    echo = "Do not use any file, figure, or name from these turns."
+    assert lessons._echoes(echo, lessons._LESSON_ASK)
+    for own in ("Answer the question asked before anything else.", "Keep replies to one or two sentences."):
+        assert not lessons._echoes(own, lessons._LESSON_ASK), own
+
+
 REJECTED_CHAT = "anomaly (rejected): the person rejected the reply to a CHAT turn"
 
 

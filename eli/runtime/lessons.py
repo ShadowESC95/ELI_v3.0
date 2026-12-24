@@ -677,9 +677,26 @@ def _rule_lesson(mistake: str) -> str:
     return f"{read[0].upper()}{read[1:]}. Say such a thing only when this turn's record shows it."
 
 
+_LESSON_ASK = ("You write one instruction to yourself, ELI, that would stop a mistake your replies keep making. It is an "
+               "order you give yourself, not a description of the mistake, and it is general: no file, figure or name "
+               "from these turns. One or two sentences, nothing else.")
+
+
+def _echoes(text: str, asked: str) -> bool:
+    """Whether more of `text` is `asked` than its own, by runs of three words: a small model gave the rule it was written
+    under back as its lesson ("Do not use any file, figure, or name from these turns") and it was kept. A lesson that
+    borrows a phrase ("Keep replies to one or two sentences") is its own."""
+    def runs(words: str) -> list:
+        w = re.findall(r"[a-z0-9']+", words.lower())
+        return list(zip(w, w[1:], w[2:]))
+    mine, theirs = runs(text), set(runs(asked))
+    borrowed = sum(r in theirs for r in mine)
+    return borrowed > len(mine) - borrowed
+
+
 def _written_lesson(mistake: str, cases: List[Dict[str, Any]], kind: str = "") -> str:
     """The model's own wording of what would stop the mistake, from the turns that made it; "" when it names
-    something of those turns (a lesson is general) or gives nothing."""
+    something of those turns (a lesson is general), repeats what it was asked (_echoes) or gives nothing."""
     asked = [str(c.get("user_input") or "") for c in cases]
     said = [str(x) for c in cases for x in (c.get("said") or []) if x]
     complaints = [str(c.get("complaint") or "") for c in cases]
@@ -691,14 +708,11 @@ def _written_lesson(mistake: str, cases: List[Dict[str, Any]], kind: str = "") -
         shown = ("The mistake: " + _readable(mistake) + ".\nWhat was asked in the turns that made it:\n"
                  + "\n".join(f"- {a}" for a in asked) + "\nThe sentences that made it, each cut from its reply:\n"
                  + "\n".join(f"- {x}" for x in said))
-    text = _ask(shown + "\n\nThe instruction:",
-                "You write one instruction to yourself, ELI, that would stop a mistake your replies keep making. It is an "
-                "order you give yourself, not a description of the mistake, and it is general: no file, figure or name "
-                "from these turns. One or two sentences, nothing else.")
+    text = _ask(shown + "\n\nThe instruction:", _LESSON_ASK)
     text = text.strip().split("\n\n")[0].strip().strip('"“”').lstrip("-•* ").strip()
     from eli.cognition.self_claims import _specifics
     named = {x.lower() for line in asked + said + complaints for x in _specifics(line)}
-    return "" if not text or any(x in text.lower() for x in named) else text
+    return "" if not text or any(x in text.lower() for x in named) or _echoes(text, _LESSON_ASK) else text
 
 
 def try_reply_lesson(error: str, kind: str, rule: str, mistake: str, cases: List[Dict[str, Any]], evidence: str,
