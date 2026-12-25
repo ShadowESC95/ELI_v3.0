@@ -3,20 +3,9 @@ from __future__ import annotations
 import re
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Optional
 
-
-from eli.core.paths import project_root
 from eli.utils.sqlite_meta import open_existing, table_columns, table_names
-PROJECT_ROOT = project_root()
-
-
-def _db_paths() -> List[Path]:
-    from eli.core.paths import user_db_path, agent_db_path
-    return [Path(user_db_path()), Path(agent_db_path())]
-
-
-
 
 
 def _best_text_column(con: sqlite3.Connection, table: str) -> Optional[str]:
@@ -91,43 +80,6 @@ def _best_text_column(con: sqlite3.Connection, table: str) -> Optional[str]:
     return best_col
 
 
-def _count_table(con: sqlite3.Connection, table: str) -> int:
-    try:
-        return int(con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
-    except Exception:
-        return 0
-
-
-def _memory_counts() -> Dict[str, Any]:
-    out: Dict[str, Any] = {"databases": [], "total_rows": 0}
-
-    for db in _db_paths():
-        db_info: Dict[str, Any] = {
-            "path": str(db),
-            "exists": db.exists(),
-            "tables": {},
-        }
-
-        con = open_existing(db)
-        if con is None:
-            out["databases"].append(db_info)
-            continue
-
-        try:
-            for table in table_names(con):
-                count = _count_table(con, table)
-                db_info["tables"][table] = count
-
-                if table in {"memories", "conversation_turns", "observations", "habits", "improvements"}:
-                    out["total_rows"] += count
-        finally:
-            con.close()
-
-        out["databases"].append(db_info)
-
-    return out
-
-
 def format_memory_inventory(limit: int = 16) -> str:
     """
     Structured memory inventory.
@@ -136,8 +88,15 @@ def format_memory_inventory(limit: int = 16) -> str:
     - Do not hardcode user facts.
     - Do not pretend recent chat turns are long-term memory.
     - Separate actual memory rows from volatile conversation history.
+
+    Counted by memory_truth_report and sampled through memory policy's rule (policy.rows_of): a member is
+    shown their own rows only. It sampled every row in the database, the owner's memories and messages
+    included, for whoever asked.
     """
-    counts = _memory_counts()
+    from eli.core.paths import user_db_path
+    from eli.memory.memory_truth import memory_truth_report
+    from eli.memory.policy import rows_of
+    truth = memory_truth_report()
 
     noise = (
         "the user's name is the",
@@ -162,7 +121,11 @@ def format_memory_inventory(limit: int = 16) -> str:
         return ((not low) or any(x in low for x in noise) or low.endswith("?")
                 or bool(re.search(r"\b\d[\d,]*\s+memories\b", low)))
 
-    user_db = _db_paths()[0]
+    user_db = Path(user_db_path())
+
+    def theirs(con, table: str):
+        """(condition, params) keeping the asker's rows of `table`, or None when none of it is theirs."""
+        return rows_of(table_columns(con, table), raw_ids=table == "conversation_turns")
 
     def collect_samples(table: str, max_rows: int) -> list[str]:
         db = user_db
@@ -176,7 +139,8 @@ def format_memory_inventory(limit: int = 16) -> str:
                 return []
 
             col = _best_text_column(con, table)
-            if not col:
+            mine = theirs(con, table)
+            if not col or mine is None:
                 return []
 
             q = f"""
@@ -184,11 +148,12 @@ def format_memory_inventory(limit: int = 16) -> str:
             FROM {table}
             WHERE {col} IS NOT NULL
               AND length(trim(cast({col} AS text))) > 0
+              AND {mine[0]}
             ORDER BY rowid DESC
             LIMIT ?
             """
 
-            for r in con.execute(q, (max_rows * 80,)).fetchall():
+            for r in con.execute(q, (*mine[1], max_rows * 80)).fetchall():
                 txt = clean(r["txt"])
                 if is_noise(txt):
                     continue
@@ -210,19 +175,21 @@ def format_memory_inventory(limit: int = 16) -> str:
         try:
             if table not in table_names(con):
                 return []
-            if column not in table_columns(con, table):
+            mine = theirs(con, table)
+            if column not in table_columns(con, table) or mine is None:
                 return []
 
             q = f"""
             SELECT COALESCE(NULLIF(trim(cast({column} AS text)), ''), '<empty>') AS item,
                    COUNT(*) AS n
             FROM {table}
+            WHERE {mine[0]}
             GROUP BY item
             ORDER BY n DESC
             LIMIT ?
             """
 
-            for r in con.execute(q, (max_rows,)).fetchall():
+            for r in con.execute(q, (*mine[1], max_rows)).fetchall():
                 out.append(f"- {r['item']}: {r['n']}")
         finally:
             con.close()
@@ -233,22 +200,21 @@ def format_memory_inventory(limit: int = 16) -> str:
     observation_samples = collect_samples("observations", min(6, limit))
     conversation_samples = collect_samples("conversation_turns", min(6, limit))
 
+    kept = ("memories", "observations", "habits", "improvements")
+    databases = [truth["databases"][name] for name in ("user", "agent")]
     lines = [
         "Grounded memory inventory:",
-        f"- counted_memory_rows: {counts.get('total_rows', 0)}",
+        f"- counted_memory_rows: {sum(int(db['counts'].get(k) or 0) for db in databases for k in kept)}",
         "",
         "Databases:",
     ]
 
-    for db in counts["databases"]:
+    for db in databases:
         lines.append(f"- {db['path']} exists={db['exists']}")
-        interesting = {
-            k: v for k, v in db.get("tables", {}).items()
-            if k in {"memories", "conversation_turns", "observations", "habits", "improvements", "recall_log"}
-        }
-        for k, v in interesting.items():
-            suffix = " [not counted as memory]" if k == "recall_log" else ""
-            lines.append(f"  - {k}: {v}{suffix}")
+        for k in ("memories", "conversation_turns", "observations", "habits", "improvements", "recall_log"):
+            if k in db["counts"]:
+                suffix = " [not counted as memory]" if k in ("conversation_turns", "recall_log") else ""
+                lines.append(f"  - {k}: {db['counts'][k]}{suffix}")
 
     lines.append("")
     lines.append("Memory table distribution:")

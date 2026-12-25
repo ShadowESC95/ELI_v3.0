@@ -201,6 +201,37 @@ def test_a_member_asking_how_much_is_remembered_is_told_their_own_counts(tmp_pat
     assert (everyone["long_term_memory_rows"], everyone["conversation_turns"], everyone["conversation_records"]) == (3, 3, 3)
 
 
+def test_a_member_asking_what_the_memory_holds_is_shown_only_their_own(tmp_path, monkeypatch):
+    """The memory inventory sampled the newest memories, observations and messages of everyone: a member asking
+    what ELI's memory contains was read the owner's."""
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_API_USERS_FILE", str(tmp_path / "api_users.json"))
+    from eli.execution.executor_enhanced import execute
+    from eli.kernel import request_context as rc
+    from eli.memory.memory import get_memory
+    from eli.runtime import api_users
+    assert api_users.add_user("member-7", role="member")["ok"]
+    mem = get_memory()
+    mem.store_memory("The allotment gate code changed to the one on the shed door.", source="user")
+    mem.add_conversation_turn("user", "The frost has gone from the bean rows.", session_id="owner-morning")
+    ask = {"memory_scope": "contents", "question": "What does your memory contain?"}
+    token = rc.user_id_var.set("member-7")
+    try:
+        mem.store_memory("The bike lock combination is written inside the shed.", source="user")
+        mem.add_conversation_turn("user", "The pump went back in the garage.", session_id="member-evening",
+                                  user_id="member-7")
+        said = execute("MEMORY_STATUS", ask)["content"]
+    finally:
+        rc.user_id_var.reset(token)
+    assert "bike lock combination" in said and "pump went back" in said, said
+    assert "gate code" not in said and "frost has gone" not in said, said
+    said = execute("MEMORY_STATUS", ask)["content"]
+    assert "gate code" in said and "frost has gone" in said, said
+    assert "bike lock" not in said and "pump went back" not in said, said
+
+
 def test_a_members_morning_report_holds_only_their_own_day(tmp_path, monkeypatch):
     """The report counted every user's app launches and repeated actions, and listed the files ELI made for anyone;
     the same launches also became the owner's habits."""
