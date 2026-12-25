@@ -19,7 +19,6 @@ log = get_logger(__name__)
 from .incident_log import write_incident
 
 _LOCK = threading.RLock()
-_PENDING = None
 _LAST_FAILURE = None
 
 YES_RE = re.compile(r"^\s*(yes|y|yeah|yep|confirm|go ahead|do it|proceed|install it|download it)\s*$", re.I)
@@ -76,52 +75,44 @@ def _root() -> Path:
 def _q(value: str) -> str:
     return shlex.quote(str(value))
 
-def _pending_file() -> Path:
-    from eli.core.paths import data_dir as _dd
-    base = Path(_dd())
-    path = base / "pending_remediation.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
+def offer_repair(plan: dict, result: dict, stage: str = "offered") -> None:
+    """Keep open the offer to run this repair (pending_proposal.offer): a yes, or naming what it installs
+    ("install vlc", "get vlc"), runs CONFIRM_PENDING_REMEDIATION with it; a no CANCEL_PENDING_REMEDIATION. A
+    plan shown before it runs is offered again at stage "previewed", where the next yes runs it."""
+    from eli.runtime.pending_proposal import offer
+    subject = str(plan.get("subject") or "").strip()
+    offer("CONFIRM_PENDING_REMEDIATION", {"plan": plan, "result": result, "stage": stage},
+          f"install {subject}" if subject else str(plan.get("title") or "run the repair"),
+          said=f"download or get {subject}" if subject else "", summary=str(plan.get("title") or ""),
+          decline="CANCEL_PENDING_REMEDIATION")
 
-def _load_pending_state() -> dict | None:
-    path = _pending_file()
-    if not path.exists():
-        return None
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-
-def _save_pending_state(payload: dict | None) -> None:
-    path = _pending_file()
-    if not payload:
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
-        return
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-
-_PENDING_TTL_SECONDS = 300
 
 def get_pending():
-    global _PENDING
-    with _LOCK:
-        if _PENDING is None:
-            _PENDING = _load_pending_state()
-        if _PENDING is not None:
-            created_raw = _PENDING.get("created_at")
-            if created_raw:
-                try:
-                    from datetime import timezone as _tz
-                    created_dt = datetime.fromisoformat(created_raw)
-                    age = (datetime.now(_tz.utc) - created_dt).total_seconds()
-                    if age > _PENDING_TTL_SECONDS:
-                        _PENDING = None
-                        _save_pending_state(None)
-                except Exception:
-                    pass
-        return _PENDING
+    """The repair whose offer is open ({plan, result, stage}), or None."""
+    from eli.runtime.pending_proposal import offered
+    return offered("CONFIRM_PENDING_REMEDIATION")
+
+
+def clear_pending() -> None:
+    from eli.runtime.pending_proposal import withdraw
+    withdraw("CONFIRM_PENDING_REMEDIATION")
+
+
+def answer_offer(args: dict | None, *, yes: bool) -> str | None:
+    """The owner's answer to the repair offered (`args` as it was offered, else the one open): a no withdraws
+    it; a yes runs it, or first shows a plan that is shown before it runs, and the next yes runs that."""
+    pending = args if isinstance(args, dict) and isinstance(args.get("plan"), dict) else get_pending()
+    if not pending:
+        return None
+    clear_pending()
+    if not yes:
+        return "Cancelled. I did not change anything."
+    plan, result = dict(pending.get("plan") or {}), dict(pending.get("result") or {})
+    if pending.get("stage") == "previewed" or _runs_on_first_yes(plan):
+        return execute_plan(plan, result)
+    offer_repair(plan, result, stage="previewed")
+    return render_repair_preview(plan)
+
 
 def names_the_offer(text: str) -> bool:
     """Whether "install X" / "download X" / "get X" names what the waiting offer is for: then it
@@ -132,12 +123,6 @@ def names_the_offer(text: str) -> bool:
     offered = str(((pending or {}).get("plan") or {}).get("subject") or "").strip().lower()
     return bool(offered) and extract_app_name(m.group(2)).lower() == offered
 
-
-def clear_pending() -> None:
-    global _PENDING
-    with _LOCK:
-        _PENDING = None
-        _save_pending_state(None)
 
 def get_last_failure():
     with _LOCK:
@@ -151,18 +136,6 @@ def remember_failure(result: dict) -> None:
         write_incident({"kind": "failure", "result": result})
     except Exception:
         pass
-
-def set_pending_for_test(plan: dict, result: dict, stage: str = "offered") -> None:
-    global _PENDING
-    with _LOCK:
-        _PENDING = {
-            "kind": "repair",
-            "stage": stage,
-            "plan": plan,
-            "result": result,
-            "created_at": _now(),
-        }
-        _save_pending_state(_PENDING)
 
 def _run(cmd: str, timeout: int = 30) -> dict:
     proc = subprocess.run(cmd, shell=True, text=True, capture_output=True, timeout=timeout)
@@ -1224,7 +1197,7 @@ def offer_for_result(result: dict) -> str:
     msg = render_failure_message(result)
     plan = build_repair_plan(result)
     if plan:
-        set_pending_for_test(plan, result, stage="offered")
+        offer_repair(plan, result)
         shown = ("\n\n" + "\n".join(_command_lines(plan))) if _runs_on_first_yes(plan) else ""
         return msg + shown + "\n\nWould you like me to download/install it?"
     subject = str(result.get("subject") or "").strip()
@@ -1254,13 +1227,9 @@ def _render_exec_outcome(plan: dict, runs: list[dict], verify: dict) -> str:
         lines.append("I did not invent a cause beyond the command output above.")
     return "\n".join(lines).strip()
 
-def execute_pending_plan() -> str:
-    pending = get_pending()
-    if not pending:
-        return "There is no pending repair to execute."
-
-    plan = pending["plan"]
-    prior_result = pending.get("result") or {}
+def execute_plan(plan: dict, prior_result: dict) -> str:
+    """Run the repair the owner said yes to, each command through the shell gate with his yes as its approval, and
+    check the result. A package manager that is locked or waiting on a prompt is offered as a repair of its own."""
 
     if plan.get("operation") == "retry_install":
         md = prior_result.get("metadata") or {}
@@ -1296,13 +1265,11 @@ def execute_pending_plan() -> str:
             prompt_plan = build_repair_plan(prompt_result)
 
             if prompt_plan:
-                set_pending_for_test(prompt_plan, prompt_result, stage="offered")
+                offer_repair(prompt_plan, prompt_result)
                 return (
                     render_failure_message(prompt_result)
                     + "\n\nWould you like me to terminate the blocked package configuration and retry noninteractively?"
                 )
-
-            clear_pending()
             return render_failure_message(prompt_result)
 
     runs = []
@@ -1351,13 +1318,11 @@ def execute_pending_plan() -> str:
             })
 
             if lock_plan:
-                set_pending_for_test(lock_plan, lock_result, stage="offered")
+                offer_repair(lock_plan, lock_result)
                 return (
                     render_failure_message(lock_result)
                     + "\n\nWould you like me to inspect the lock holder, wait for it to finish, and retry?"
                 )
-
-            clear_pending()
             return render_failure_message(lock_result)
 
     if plan.get("domain") == "program" and plan.get("subject"):
@@ -1380,34 +1345,7 @@ def execute_pending_plan() -> str:
         "runs": runs,
         "verify": verify,
     })
-
-    clear_pending()
     return _render_exec_outcome(plan, runs, verify)
-
-def handle_confirmation(text: str) -> str | None:
-    if not _remediation_supported():
-        return None
-    pending = get_pending()
-    if not pending:
-        return None
-
-    if NO_RE.match(text or ""):
-        clear_pending()
-        return "Cancelled. I did not change anything."
-
-    if YES_RE.match(text or ""):
-        if pending["stage"] == "offered":
-            plan = pending["plan"]
-            if _runs_on_first_yes(plan):
-                return execute_pending_plan()
-            with _LOCK:
-                pending["stage"] = "previewed"
-                _save_pending_state(pending)
-            return render_repair_preview(plan)
-        if pending["stage"] == "previewed":
-            return execute_pending_plan()
-        return "There is no executable pending stage right now."
-    return None
 
 def explain_last_failure(subject: str | None = None) -> str:
     last = get_last_failure()
@@ -1419,7 +1357,7 @@ def explain_last_failure(subject: str | None = None) -> str:
     msg = render_failure_message(last)
     plan = build_repair_plan(last)
     if plan:
-        set_pending_for_test(plan, last, stage="offered")
+        offer_repair(plan, last)
         msg += "\n\nWould you like me to download/install it?"
     return msg
 
@@ -1544,42 +1482,18 @@ def try_handle_query(text: str, *, chat: bool = False) -> str | None:
     if not raw:
         return None
 
-    pending = get_pending()
-    if pending:
+    if get_pending():
         from eli.runtime.pending_proposal import is_consent
-        stage = str(pending.get("stage") or "").strip().lower()
-        _is_yes = bool(YES_RE.match(raw)) or is_consent(raw)
-        _is_no = is_negation(raw)
-        if _is_no and stage in {"offered", "previewed", "pending", "proposed"}:
-            clear_pending()
-            return "Cancelled."
-        if _is_yes and stage in {"offered", "pending", "proposed"}:
-            plan = pending.get("plan") or {}
-            if _runs_on_first_yes(plan):
-                return execute_pending_plan()
-            with _LOCK:
-                pending["stage"] = "previewed"
-                globals()["_PENDING"] = pending
-                _save_pending_state(pending)
-            return render_repair_preview(plan)
-        if _is_yes and stage == "previewed":
-            return execute_pending_plan()
+        if is_negation(raw):
+            return answer_offer(None, yes=False)
+        if YES_RE.match(raw) or is_consent(raw):
+            return answer_offer(None, yes=True)
 
     _idm = _INSTALL_ASK.match(raw)
     if _idm:
         subject = extract_app_name(_idm.group(2).strip())
         if names_the_offer(raw):
-            _pending = get_pending() or {}
-            _plan = _pending.get("plan") or {}
-            _stage = str(_pending.get("stage") or "").strip().lower()
-            if _stage in {"offered", "pending", "proposed"}:
-                with _LOCK:
-                    _pending["stage"] = "previewed"
-                    globals()["_PENDING"] = _pending
-                    _save_pending_state(_pending)
-                return render_repair_preview(_plan)
-            if _stage == "previewed":
-                return execute_pending_plan()
+            return answer_offer(None, yes=True)
         if (chat and _idm.group(1).lower() == "get") or not _a_name(subject):
             return None
         diag = diagnose_app(subject)

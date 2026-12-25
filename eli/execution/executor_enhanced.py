@@ -3488,8 +3488,9 @@ def _action_pre_dispatch(
              "PREPARE_REMEDIATION", "CONFIRM_PENDING_REMEDIATION",
              "CANCEL_PENDING_REMEDIATION"}:
         from eli.runtime import grounded_remediation as _gr
-        _msg = args.get("message") or args.get("query") or a
-        _handled = _gr.try_handle_query(str(_msg))
+        _handled = _gr.answer_offer(args, yes=a == "CONFIRM_PENDING_REMEDIATION") if a in _REMEDIATION_ACTIONS else None
+        if not _handled:
+            _handled = _gr.try_handle_query(str(args.get("message") or args.get("query") or a))
         if _handled:
             return _gr.as_executor_result(
                 _handled, ok=not _handled.startswith("Could not"))

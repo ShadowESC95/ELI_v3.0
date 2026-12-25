@@ -4840,26 +4840,6 @@ def _eli_phase38_tiny_fragment_post(raw, result):
                         matched_by="remediation.install_download_fragment_bypass",
                     )
 
-                try:
-                    from eli.runtime import grounded_remediation as _gr_frag
-                    if _gr_frag.get_pending():
-                        if _re.search(r'\b(yes|confirm|confirmed|proceed|go ahead|do it)\b', low, _re.I):
-                            return _mk(
-                                "CONFIRM_PENDING_REMEDIATION",
-                                {"message": str(raw or "").strip()},
-                                0.95,
-                                matched_by="pending_remediation.yes_intercept",
-                            )
-                        if _re.search(r'\b(no|cancel|abort|stop|never mind)\b', low, _re.I):
-                            return _mk(
-                                "CONFIRM_PENDING_REMEDIATION",
-                                {"message": str(raw or "").strip()},
-                                0.95,
-                                matched_by="pending_remediation.no_intercept",
-                            )
-                except Exception:
-                    _SWLOG.debug("suppressed exception", exc_info=True)
-
                 grid_text = str(raw or "").strip().lower().replace("×", "x")
                 grid_text = _re.sub(r"\btree\b", "3", grid_text)
                 grid_text = _re.sub(r"\bthree\b", "3", grid_text)
@@ -5254,43 +5234,6 @@ def _eli_route_priority_stages():
     def _stage_core_router(text, *a, **k):
         return _eli_phase38_open_typo_or_core_route(text, *a, **k)
 
-    def _stage_pending_remediation_confirm(text, *_a, **_k):
-        """
-                Pre-pass: if a remediation offer is pending (e.g. 'install netflix?'),
-                intercept YES/NO and an install/download of the thing offered before anything
-                else can swallow them as CHAT or block them as fragments.
-                """
-        try:
-            import re as _re
-            from eli.runtime import grounded_remediation as _gr
-            if not _gr.get_pending():
-                return None
-            low = _re.sub(r"\s+", " ", str(text or "").strip().lower())
-            if _gr.YES_RE.match(low):
-                return {
-                    "action": "CONFIRM_PENDING_REMEDIATION",
-                    "args": {"message": low},
-                    "confidence": 0.99,
-                    "meta": {"matched_by": "pending_remediation.yes_intercept"},
-                }
-            if _gr.NO_RE.match(low):
-                return {
-                    "action": "CANCEL_PENDING_REMEDIATION",
-                    "args": {"message": low},
-                    "confidence": 0.99,
-                    "meta": {"matched_by": "pending_remediation.no_intercept"},
-                }
-            if _gr.names_the_offer(low):
-                return {
-                    "action": "CONFIRM_PENDING_REMEDIATION",
-                    "args": {"message": low},
-                    "confidence": 0.97,
-                    "meta": {"matched_by": "pending_remediation.install_download_intercept"},
-                }
-        except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
-        return None
-
     def _stage_timestamp_and_shell_followup(text, *_a, **_k):
         """Real timestamp diagnostics, and the commands ELI gave, before
                 pending-proposal 'yes' hijacks or OPEN_APP steals 'that command'."""
@@ -5392,7 +5335,6 @@ def _eli_route_priority_stages():
         return None
 
     return (
-        ("pending_remediation_confirm", _stage_pending_remediation_confirm),
         ("timestamp_and_shell_followup", _stage_timestamp_and_shell_followup),
         ("pending_proposal_confirm", _stage_pending_proposal_confirm),
         ("read_linked_page", lambda t, *a, **k: _eli_linked_page_prepass(str(t or ""))),
@@ -5433,8 +5375,7 @@ def _eli_route_priority_stages():
     )
 
 _ELI_ROUTE_PRIORITY_STAGES = _eli_route_priority_stages()
-_ELI_STATE_STAGES = frozenset(("pending_remediation_confirm",
-                               "timestamp_and_shell_followup", "pending_proposal_confirm", "read_linked_page"))
+_ELI_STATE_STAGES = frozenset(("timestamp_and_shell_followup", "pending_proposal_confirm", "read_linked_page"))
 
 def _eli_route_apply_post_contracts(raw, out):
     out = _eli_media_contract_post(raw, out)
@@ -5475,7 +5416,6 @@ def _eli_route_apply_post_contracts(raw, out):
 _ELI_WORD_RULE_STAGES = frozenset((
     "schedule_prepass", "portable_route", "voice_contract", "web_lookup", "core_router"))
 _ELI_REPLY_STAGES = frozenset((
-    "pending_remediation_confirm",
     "pending_proposal_confirm", "mcp_explicit", "computer_use_explicit", "multi_command_prepass"))
 
 def _eli_fits(text, candidate):

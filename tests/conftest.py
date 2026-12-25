@@ -150,7 +150,7 @@ def _tests_never_launch_apps(monkeypatch, request):
 def _no_repair_offer_from_an_earlier_test():
     """Each test starts with no install offer waiting and no failure on record. The launcher stub
     above makes OPEN_APP fail, and where the app is not installed (a CI runner) that failure left an
-    offer waiting for five minutes: a later test's "yes", "no" or "get the news at 7am" was read as
+    offer waiting: a later test's "yes", "no" or "get the news at 7am" was read as
     the answer to it, so those tests passed on a machine that has the apps and failed on the runner.
     Nor with what an earlier test's replies left open (pending_proposal's files: "yes" confirming the
     listed steps left them, and a briefing left its offer) or anyone in ELI's rooms (the world's
@@ -168,7 +168,6 @@ def _no_repair_offer_from_an_earlier_test():
     pp = sys.modules.get("eli.runtime.pending_proposal")
     body = sys.modules.get("eli.world.embodiment")
     if gr is not None:
-        gr.clear_pending()
         gr._LAST_FAILURE = None
     if pp is not None:
         pp._path_of(pp._DESKTOP).unlink(missing_ok=True)

@@ -668,10 +668,6 @@ class AgentOrchestrator:
         if user_input:
             try:
                 from eli.runtime import grounded_remediation as _gr
-                _conf = _gr.handle_confirmation(user_input)
-                if _conf is not None:
-                    log.debug(f"[GROUNDED_REMEDIATION] confirmation intercept consumed: {user_input!r}")
-                    return _conf
                 _handled = _gr.try_handle_query(user_input, chat=True)
                 if _handled:
                     return _handled

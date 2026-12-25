@@ -68,10 +68,11 @@ def test_self_heal_notices_are_writable(packaged):
     assert _under_packaged(_self_heal_notices_path())
 
 
-def test_grounded_remediation_is_writable(packaged, monkeypatch, tmp_path):
+def test_an_open_offer_is_kept_in_the_data_dir(packaged, monkeypatch, tmp_path):
+    """A repair, a fix or a habit ELI offers is kept by pending_proposal, beside the data, not in the install."""
     monkeypatch.setattr(P, "data_dir", lambda: tmp_path / "artifacts")
-    from eli.runtime.grounded_remediation import _pending_file
-    assert str(_pending_file()).startswith(str(tmp_path))
+    from eli.runtime import pending_proposal as pp
+    assert str(pp._path()).startswith(str(tmp_path))
 
 
 def test_no_module_reads_runtime_data_from_its_own_location():

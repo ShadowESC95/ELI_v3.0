@@ -64,12 +64,12 @@ def test_media_tool_yes_executes_on_first_affirmation(monkeypatch):
     gr.clear_pending()
     calls: list[str] = []
 
-    def _fake_exec():
+    def _fake_exec(plan, result):
         calls.append("exec")
         return "Repair completed."
 
-    monkeypatch.setattr(gr, "execute_pending_plan", _fake_exec)
-    gr.set_pending_for_test(
+    monkeypatch.setattr(gr, "execute_plan", _fake_exec)
+    gr.offer_repair(
         {
             "domain": "program",
             "subject": "mpv",
