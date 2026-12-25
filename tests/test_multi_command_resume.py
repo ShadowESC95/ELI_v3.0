@@ -1,14 +1,29 @@
 """MULTI_COMMAND must survive a crash mid-sequence and never re-run a step that already
-succeeded when the same phrase is resubmitted."""
+succeeded when the same phrase is resubmitted in the same conversation."""
 import pytest
 
 from eli.execution import command_sequence_log as log
 from eli.execution.executor_enhanced import execute
 
+SESSION = "evening-at-the-desk"
+
 
 @pytest.fixture(autouse=True)
-def isolated_log(tmp_path, monkeypatch):
+def in_a_conversation(tmp_path, monkeypatch):
+    from eli.kernel import request_context as rc
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
     monkeypatch.setenv("ELI_COMMAND_SEQUENCE_LOG", str(tmp_path / "seq.json"))
+    token = rc.session_id_var.set(SESSION)
+    yield
+    rc.session_id_var.reset(token)
+
+
+def _said(*turns, session=SESSION):
+    from eli.memory import get_memory
+    for role, text in turns:
+        get_memory().add_conversation_turn(role, text, session)
 
 
 def test_resumes_after_a_simulated_crash():
@@ -55,16 +70,41 @@ def test_a_fully_successful_run_does_not_resume():
     assert again["sequence_id"] != seq["sequence_id"]
 
 
-def test_resume_window_expires():
-    raw = "what time is it and what time is it"
-    cmds = ["what time is it", "what time is it"]
-    old = 1_000_000.0
-    seq = log.start_or_resume(raw, cmds, now=old)
-    log.mark_step(seq["sequence_id"], 0, True, "• what time is it →\nOK", now=old)
+def test_a_resend_right_after_its_reply_picks_up_where_it_stopped():
+    raw = "water the seedlings and close the greenhouse vents"
+    cmds = ["water the seedlings", "close the greenhouse vents"]
+    seq = log.start_or_resume(raw, cmds)
+    log.mark_step(seq["sequence_id"], 0, True, "• water the seedlings →\nOK")
+    _said(("user", raw), ("assistant", "The seedlings are watered; the vents did not answer."))
+    assert log.start_or_resume(raw, cmds)["resumed"] is True
 
-    later = log.start_or_resume(raw, cmds, now=old + 7200.0)
-    assert later["resumed"] is False
-    assert later["done_ok"] == {}
+
+def test_the_same_phrase_after_more_was_said_is_a_new_request():
+    """It resumed within an hour by the clock: steps done before a talk about something else were
+    skipped, and an hour and one minute later nothing was."""
+    raw = "water the seedlings and close the greenhouse vents"
+    cmds = ["water the seedlings", "close the greenhouse vents"]
+    seq = log.start_or_resume(raw, cmds)
+    log.mark_step(seq["sequence_id"], 0, True, "• water the seedlings →\nOK")
+    _said(("user", raw), ("assistant", "The seedlings are watered; the vents did not answer."),
+          ("user", "Will it frost tonight, do you think?"), ("assistant", "Not by the forecast I have."))
+    later = log.start_or_resume(raw, cmds)
+    assert later["resumed"] is False and later["done_ok"] == {}
+    assert [r["sequence_id"] for r in log._load()] == [later["sequence_id"]], "the spent record was kept"
+
+
+def test_another_conversation_does_not_resume():
+    from eli.kernel import request_context as rc
+    raw = "water the seedlings and close the greenhouse vents"
+    cmds = ["water the seedlings", "close the greenhouse vents"]
+    seq = log.start_or_resume(raw, cmds)
+    log.mark_step(seq["sequence_id"], 0, True, "• water the seedlings →\nOK")
+    token = rc.session_id_var.set("morning-on-the-phone")
+    try:
+        assert log.start_or_resume(raw, cmds)["resumed"] is False
+    finally:
+        rc.session_id_var.reset(token)
+    assert log.start_or_resume(raw, cmds)["resumed"] is True
 
 
 def test_execute_without_raw_key_does_not_crash():
