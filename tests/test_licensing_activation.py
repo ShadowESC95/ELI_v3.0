@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -55,25 +54,14 @@ def signing_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("ELI_RETAIL_BUILD", raising=False)
     monkeypatch.delenv("ELI_LICENSE_KEY", raising=False)
 
-    from eli.core import paths
     from eli.licensing import machine_id
 
-    for fn in (
-        paths.data_dir,
-        paths.config_dir,
-        machine_id.machine_fingerprint,
-        machine_id.legacy_machine_fingerprints,
-    ):
+    for fn in (machine_id.machine_fingerprint, machine_id.legacy_machine_fingerprints):
         fn.cache_clear()
 
     yield {"private": priv, "public": pub, "license_dir": lic_dir, "data_dir": data_dir}
 
-    for fn in (
-        paths.data_dir,
-        paths.config_dir,
-        machine_id.machine_fingerprint,
-        machine_id.legacy_machine_fingerprints,
-    ):
+    for fn in (machine_id.machine_fingerprint, machine_id.legacy_machine_fingerprints):
         fn.cache_clear()
 
 

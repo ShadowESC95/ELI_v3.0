@@ -65,11 +65,9 @@ def keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delitem(_SWITCHES, "ELI_LICENSE_BYPASS", raising=False)
 
-    from eli.core import paths
     from eli.licensing import machine_id
 
-    caches = (paths.data_dir, paths.config_dir, machine_id.machine_fingerprint,
-              machine_id.legacy_machine_fingerprints)
+    caches = (machine_id.machine_fingerprint, machine_id.legacy_machine_fingerprints)
     for fn in caches:
         fn.cache_clear()
     yield {"private": private_key, "pem": priv.read_bytes(), "dir": lic_dir}

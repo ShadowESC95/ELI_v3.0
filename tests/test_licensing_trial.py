@@ -22,21 +22,11 @@ from eli.licensing.types import LICENSE_VERSION, ActivationState, LicensePayload
 
 
 def _clear_caches() -> None:
-    """Path and fingerprint helpers are lru_cached; env changes need a reset."""
-    from eli.core import paths
+    """The fingerprint helpers are cached; the paths follow their variables."""
     from eli.licensing import machine_id
 
-    for fn in (
-        paths.data_dir,
-        paths.config_dir,
-        paths.cache_dir,
-        machine_id.machine_fingerprint,
-        machine_id.legacy_machine_fingerprints,
-    ):
-        try:
-            fn.cache_clear()
-        except AttributeError:
-            pass
+    for fn in (machine_id.machine_fingerprint, machine_id.legacy_machine_fingerprints):
+        fn.cache_clear()
 
 
 @pytest.fixture()
