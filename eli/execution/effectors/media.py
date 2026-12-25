@@ -1075,10 +1075,11 @@ from eli.execution.effectors.registry import register as _register
 
 
 def _h_play_media(action, args):
+    from eli.execution.media_runtime import is_streaming_platform
     query = (args.get("query") or args.get("song") or args.get("artist") or "").strip()
     target = _media_target(args)
     browser = bool(args.get("browser"))
-    if query:
+    if query or (target and is_streaming_platform(target)):
         return play_specific(query, target, browser=browser, kind=str(args.get("kind") or "") or None)
     return _start_named_player(target, "play") or play_media(target)
 

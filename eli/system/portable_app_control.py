@@ -355,9 +355,10 @@ def _ready_signal(target: "AppCandidate", needles: list[str]) -> str:
     return ""
 
 
-def _await_ready(target: "AppCandidate", needles: list[str], was_running: bool) -> dict:
+def _await_ready(target: "AppCandidate", needles: list[str], was_running: bool, *, sees_processes: bool = True) -> dict:
     """Wait for a launched app to be up, as long as wait_bound says for it: a launch that "worked"
-    can still end at once, and one still starting is not ready for what comes next."""
+    can still end at once, and one still starting is not ready for what comes next. Where its processes are
+    not told by name (`sees_processes` False: macOS, Windows), one never seen is not called closed."""
     import time as _time
     key = _timing_key(target)
     start = _time.monotonic()
@@ -379,68 +380,68 @@ def _await_ready(target: "AppCandidate", needles: list[str], was_running: bool) 
         if _time.monotonic() >= deadline:
             break
         _time.sleep(_POLL_S)
-    if not (seen or _app_running(needles)):
+    if sees_processes and not (seen or _app_running(needles)):
         return {"ok": False, "ready": False, "died": True}
     return {"ok": True, "ready": False}
 
 
-def open_app(name: str, target: Optional[AppCandidate] = None) -> dict:
-    """Open the installed app `name` resolves to (`target` when it is already resolved), waiting until it is up."""
-    target = target or resolve_app(name)
+def _launch(target: AppCandidate) -> tuple:
+    """Start the app on this OS: (whether it was started, whether it is installed here, None when the OS does
+    not say)."""
     sysname = _system()
-    if not target.name:
-        return _result(False, "OPEN_APP", "No app name supplied.")
-
-    found = None
     if sysname == "linux":
-        needles = _process_needles(target)
-        was_running = _app_running(needles, loose=False)
         found = bool(target.desktop_id or (target.command and find_program(target.command[0])) or find_program(target.name))
-        launched = False
         launcher = find_program("gtk-launch")
         if launcher and target.desktop_id and _pc.detach([launcher, target.desktop_id]):
-            launched = True
-        elif target.command and find_program(target.command[0]) and _pc.detach(target.command):
-            launched = True
-        else:
-            exe = find_program(target.name)
-            launched = bool(exe and _pc.detach([exe]))
-        if launched:
-            up = _await_ready(target, needles, was_running)
-            if up.get("died"):
-                return _result(False, "OPEN_APP",
-                               f"{target.name} started but closed straight away, so it isn't open.",
-                               resolved=target.__dict__, ready=False)
-            if up.get("ready"):
-                return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__,
-                               **{k: up[k] for k in ("ready", "ready_by", "ready_after_s")})
-            where = (" (on Wayland ELI cannot see a native window)" if display_server() == "wayland" else "")
-            return _result(True, "OPEN_APP",
-                           f"Started {target.name}; it is running but its window has not appeared yet{where}.",
-                           resolved=target.__dict__, ready=False)
-
+            return True, found
+        if target.command and find_program(target.command[0]) and _pc.detach(target.command):
+            return True, found
+        exe = find_program(target.name)
+        return bool(exe and _pc.detach([exe])), found
     if sysname == "darwin":
         opener = find_program("open")
-        if opener and _pc.detach([opener, "-a", target.name]):
-            return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
-
+        return bool(opener and _pc.detach([opener, "-a", target.name])), None
     if sysname == "windows":
         from eli.utils.platform_compat import powershell
         cmd = ('Start-Process ("shell:AppsFolder\\" + $env:ELI_PS_APP)' if target.app_id
                else "Start-Process -FilePath $env:ELI_PS_APP")
-        if powershell(cmd, timeout=_TOOL_WAIT_S, env={"ELI_PS_APP": target.app_id or target.name}).returncode == 0:
-            return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
-
+        return powershell(cmd, timeout=_TOOL_WAIT_S, env={"ELI_PS_APP": target.app_id or target.name}).returncode == 0, None
     if sysname == "android":
         monkey = find_program("monkey")
-        if monkey and target.package:
-            cp = _run([monkey, "-p", target.package, "1"])
-            if cp.returncode == 0:
-                return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
+        return bool(monkey and target.package and _run([monkey, "-p", target.package, "1"]).returncode == 0), None
+    return False, None
 
+
+def open_app(name: str, target: Optional[AppCandidate] = None) -> dict:
+    """Open the installed app `name` resolves to (`target` when it is already resolved), and say it is open once
+    it is up: its window shows, or its player is on the session bus. On Android nothing here can see it come up."""
+    target = target or resolve_app(name)
+    if not target.name:
+        return _result(False, "OPEN_APP", "No app name supplied.")
+    sysname = _system()
+    needles = _process_needles(target)
+    was_running = _app_running(needles, loose=False)
+    launched, found = _launch(target)
+    if launched and sysname == "android":
+        return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
+    if launched:
+        up = _await_ready(target, needles, was_running, sees_processes=sysname == "linux")
+        if up.get("died"):
+            return _result(False, "OPEN_APP", f"{target.name} started but closed straight away, so it isn't open.",
+                           resolved=target.__dict__, ready=False)
+        if up.get("ready"):
+            return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__,
+                           **{k: up[k] for k in ("ready", "ready_by", "ready_after_s")})
+        if sysname == "linux":
+            where = " (on Wayland ELI cannot see a native window)" if display_server() == "wayland" else ""
+            said = f"Started {target.name}; it is running but its window has not appeared yet{where}."
+        else:
+            said = f"Started {target.name}; its window has not appeared yet."
+        return _result(True, "OPEN_APP", said, resolved=target.__dict__, ready=False)
     if found is False:
         return _result(False, "OPEN_APP", f"No app called {name} is installed here.", resolved=target.__dict__, found=False)
     return _result(False, "OPEN_APP", f"Could not open app: {name}", resolved=target.__dict__)
+
 
 
 def app_program(target: AppCandidate) -> str:

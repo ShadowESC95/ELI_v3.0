@@ -36,11 +36,12 @@ def _dispatched(test):
 
 
 def _outer_execute():
-    """The function execute()'s table of steps ends in, before the registry (_ELI_EXECUTOR_CANONICAL_BASE)."""
+    """The function execute()'s table of steps ends in, before the registry (_ELI_EXECUTOR_CANONICAL_BASE): nothing
+    wraps it."""
     from eli.execution import executor_enhanced as ex
     tree = ast.parse(EXECUTOR.read_text(encoding="utf-8"))
     return next(n for n in tree.body if isinstance(n, ast.FunctionDef)
-                and n.name == ex._ELI_EXECUTOR_CANONICAL_BASE.__wrapped__.__name__)
+                and n.name == ex._ELI_EXECUTOR_CANONICAL_BASE.__name__)
 
 
 def _inline_actions(fn=None):

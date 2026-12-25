@@ -140,8 +140,6 @@ def _tests_never_launch_apps(monkeypatch, request):
     runs a harmless program, says so with the launches_apps marker."""
     if request.node.get_closest_marker("launches_apps"):
         return
-    monkeypatch.setattr("eli.execution.media_runtime.open_spotify",
-                        lambda: "Could not open Spotify: tests never launch it")
     monkeypatch.setattr("eli.utils.platform_compat.detach", lambda argv, **_k: None)
     monkeypatch.setattr("eli.utils.platform_compat.start_file", lambda target: False)
 

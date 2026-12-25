@@ -4652,9 +4652,7 @@ def _gui_runtime_audit_scan(question: Optional[str] = None) -> Dict[str, Any]:
 
 
 
-from eli.execution.media_runtime import install_media_executor as _install_media_executor
-
-_ELI_EXECUTOR_CANONICAL_BASE = _install_media_executor(_dispatch)
+_ELI_EXECUTOR_CANONICAL_BASE = _dispatch
 
 def _eli_schema_normalise_failure(action_name, result):
     if not isinstance(result, dict):

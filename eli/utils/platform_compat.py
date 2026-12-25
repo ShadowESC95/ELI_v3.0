@@ -793,32 +793,6 @@ def open_file(path: str | Path) -> bool:
     return bool(find_program("xdg-open") and detach(["xdg-open", path]))
 
 
-def open_app(app_name: str) -> bool:
-    """Open an application using the current OS launcher conventions."""
-    app = normalize_app_name(app_name)
-    if not app:
-        return False
-    if ANDROID:
-        if find_program("monkey"):
-            return bool(detach(["monkey", "-p", app, "1"]))
-        if find_program("am"):
-            return bool(detach(["am", "start", "-a", "android.intent.action.MAIN",
-                                "-c", "android.intent.category.LAUNCHER", app]))
-        return False
-    if WINDOWS:
-        if app.endswith(":") or app.startswith(("ms-", "shell:")):
-            return start_file(app)
-        return bool(detach([find_program(app) or find_program(f"{app}.exe") or app]))
-    if MACOS:
-        return bool(detach(["open", "-a", app]))
-    executable = find_program(app)
-    if executable:
-        return bool(detach([executable]))
-    if app == "xdg-open":
-        return open_file(Path.home())
-    return False
-
-
 def _applescript_text(text: str) -> str:
     """`text` as an AppleScript string literal's contents."""
     return str(text or "").replace("\\", "\\\\").replace('"', '\\"')

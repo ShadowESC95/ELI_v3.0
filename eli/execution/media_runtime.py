@@ -1,33 +1,19 @@
 """
 Media runtime control for ELI.
 
-Owns:
-- opening Spotify and saying so only once it takes commands
-- the streaming services ELI knows by name, their apps and their sites
-- handing a targeted youtube/mpv/spotify media action to the executor's media effector
-  (eli/execution/effectors/media.py, which owns playback and transport)
+Owns the streaming services ELI knows by name: what each is called, its search address, and playing or
+searching on it in its app or, when asked for the site, the browser. Playback and transport are the media
+effector's (eli/execution/effectors/media.py); opening an app is portable_app_control.open_app's.
 
 This module deliberately does not own STT, wake words, routing, or GUI logic.
 """
 
 
-import functools
-from typing import Any, Callable, Mapping
+from typing import Any
 
 from eli.utils.log import get_logger
-from eli.utils.programs import find_program
 
 log = get_logger(__name__)
-
-
-PLAY_ACTIONS = {"PLAY_MEDIA", "MEDIA_PLAY", "PLAY"}
-PAUSE_ACTIONS = {"PAUSE_MEDIA", "MEDIA_PAUSE", "PAUSE"}
-STOP_ACTIONS = {"STOP_MEDIA", "MEDIA_STOP", "STOP"}
-NEXT_ACTIONS = {"NEXT_MEDIA", "MEDIA_NEXT", "NEXT"}
-PREVIOUS_ACTIONS = {"PREVIOUS_MEDIA", "MEDIA_PREVIOUS", "PREVIOUS", "PREV"}
-
-YOUTUBE_TARGETS = {"youtube", "yt", "mpv"}
-SPOTIFY_TARGETS = {"spotify"}
 
 
 def _str(x: Any) -> str:
@@ -36,97 +22,6 @@ def _str(x: Any) -> str:
 
 def _lower(x: Any) -> str:
     return _str(x).lower()
-
-
-def _args_dict(args: Any) -> dict[str, Any]:
-    if isinstance(args, dict):
-        return dict(args)
-    return {}
-
-
-def _target(args: Mapping[str, Any]) -> str:
-    raw = (
-        args.get("target")
-        or args.get("service")
-        or args.get("provider")
-        or args.get("player")
-        or ""
-    )
-    t = _lower(raw)
-    aliases = {
-        "you tube": "youtube",
-        "yt": "youtube",
-        "youtube.com": "youtube website",
-        "youtube com": "youtube website",
-        "youtube website": "youtube website",
-        "youtube web": "youtube website",
-        "youtube web site": "youtube website",
-        "mpv": "mpv",
-        "spotify": "spotify",
-    }
-    mapped = aliases.get(t, t)
-    streaming = normalize_streaming_target(mapped)
-    return streaming or mapped
-
-
-def _query(args: Mapping[str, Any]) -> str:
-    return _str(
-        args.get("query")
-        or args.get("text")
-        or args.get("song")
-        or args.get("title")
-        or args.get("q")
-        or ""
-    )
-
-
-def open_spotify() -> str:
-    """Launch Spotify and say it opened only once it can take commands: "open spotify and play X" sent
-    the play the moment the launcher process started, to a player that was not there yet."""
-    import time as _time
-    from eli.integrations.media.cross_platform import launch_deadline, spotify_ready, spotify_wait_launched
-
-    if spotify_ready():
-        return "Opened app: spotify"
-    started = _time.monotonic()
-    said = _launch_spotify()
-    if said.startswith("Could not open"):
-        return said
-    if spotify_wait_launched(started):
-        return said
-    return f"Started spotify, but it has not come up after {launch_deadline('spotify'):.0f} s."
-
-
-def _launch_spotify() -> str:
-    from eli.utils import platform_compat as _pc
-
-    if _pc.LINUX:
-        candidates = [
-            ["spotify"],
-            ["flatpak", "run", "com.spotify.Client"],
-            ["snap", "run", "spotify"],
-            ["gtk-launch", "spotify"],
-            ["gtk-launch", "com.spotify.Client"],
-            ["xdg-open", "spotify:"],
-        ]
-        for argv in candidates:
-            if not find_program(argv[0]):
-                continue
-            if _pc.detach(argv):
-                return "Opened app: spotify"
-        try:
-            if _pc.open_app_uri("spotify:"):
-                return "Opened app: spotify"
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-        return "Could not open spotify. Tried: spotify, flatpak com.spotify.Client, snap spotify, gtk-launch, xdg-open spotify:"
-
-    try:
-        if _pc.open_app("spotify") or _pc.open_app_uri("spotify:"):
-            return "Opened app: spotify"
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    return "Could not open spotify."
 
 
 _STREAMING_CANONICAL_URLS: dict[str, str] = {
@@ -247,83 +142,13 @@ def _streaming_display_name(canon: str) -> str:
     return _STREAMING_DISPLAY_NAMES.get(canon, canon.replace("plus", "+").title())
 
 
-_STREAMING_APP_LAUNCHERS: dict[str, list[list[str]]] = {
-    "netflix": [
-        ["flatpak", "run", "com.netflix.Netflix"],
-        ["netflix"],
-        ["snap", "run", "netflix"],
-    ],
-    "disneyplus": [
-        ["flatpak", "run", "com.disney.disneyplus"],
-        ["flatpak", "run", "com.disneyplus"],
-    ],
-    "hulu": [
-        ["flatpak", "run", "com.hulu.plus"],
-        ["hulu"],
-    ],
-    "primevideo": [
-        ["flatpak", "run", "com.amazon.PrimeVideo"],
-        ["primevideo"],
-    ],
-    "max": [
-        ["flatpak", "run", "com.wbd.stream"],
-    ],
-    "paramountplus": [
-        ["flatpak", "run", "com.cbsinteractive.paramountplus"],
-    ],
-    "peacock": [
-        ["flatpak", "run", "com.peacocktv.peacocktv"],
-    ],
-    "appletv": [
-        ["flatpak", "run", "com.apple.AMSTV"],
-    ],
-    "plex": [
-        ["flatpak", "run", "tv.plex.PlexDesktop"],
-        ["plex"],
-    ],
-    "crunchyroll": [
-        ["flatpak", "run", "com.crunchyroll.Crunchyroll"],
-    ],
-    "twitch": [
-        ["flatpak", "run", "com.twitch.Twitch"],
-        ["twitch"],
-    ],
-}
-
-
 def open_streaming_app(canon: str) -> bool:
-    """Launch a native streaming app when installed. Never opens a browser tab."""
-    from eli.utils import platform_compat as _pc
-
+    """Open the service's own app where one is installed, as any app is opened. Never a browser tab."""
     key = normalize_streaming_target(canon) or _lower(canon)
     if not key:
         return False
-
-    if _pc.MACOS:
-        label = _streaming_display_name(key)
-        if _pc.detach(["open", "-a", label]):
-            return True
-
-    if _pc.WINDOWS:
-        try:
-            if _pc.open_app(key):
-                return True
-        except Exception:
-            log.debug("suppressed streaming app open on Windows", exc_info=True)
-
-    for argv in _STREAMING_APP_LAUNCHERS.get(key, [[key]]):
-        if argv and find_program(argv[0]) and _pc.detach(argv):
-            return True
-
-    try:
-        from eli.system.portable_app_control import open_app as _open_app
-        result = _open_app(key)
-        if isinstance(result, dict) and result.get("ok"):
-            return True
-    except Exception:
-        log.debug("suppressed portable_app_control streaming open", exc_info=True)
-
-    return False
+    from eli.system.portable_app_control import open_app
+    return bool(open_app(_streaming_display_name(key)).get("ok"))
 
 
 def _play_on_streaming_browser(target: str, query: str) -> str:
@@ -342,17 +167,8 @@ def _play_on_streaming_browser(target: str, query: str) -> str:
     else:
         url = _re.split(r"/search|/#!", tpl)[0] or tpl
         msg = f"Opened {label} in your browser."
-    try:
-        from eli.utils import platform_compat as _pc
-        if _pc.open_url(url):
-            return msg
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    try:
-        import webbrowser
-        return msg if webbrowser.open(url, new=2) else f"Couldn't open {label}."
-    except Exception:
-        return f"Couldn't open {label}."
+    from eli.utils import platform_compat as _pc
+    return msg if _pc.open_url(url) else f"Couldn't open {label}."
 
 
 def _play_on_streaming(target: str, query: str, *, browser: bool = False) -> str:
@@ -401,54 +217,3 @@ def _play_on_streaming(target: str, query: str, *, browser: bool = False) -> str
     )
 
 
-_MEDIA_DELEGATE_ACTIONS = (
-    PLAY_ACTIONS | PAUSE_ACTIONS | STOP_ACTIONS | NEXT_ACTIONS | PREVIOUS_ACTIONS
-)
-
-
-def install_media_executor(original_execute_action: Callable[..., Any]) -> Callable[..., Any]:
-    """
-    Return the execute_action wrapper preserving ELI's media behaviour: YouTube and Spotify
-    play/transport delegate to the executor's media effector (play_specific, pause_media, …).
-    """
-
-    @functools.wraps(original_execute_action)
-    def execute_action(action: Any, args: Any = None, *a: Any, **kw: Any) -> Any:
-        act = _str(action).upper()
-        data = _args_dict(args)
-        target = _target(data)
-        query = _query(data)
-
-        if act == "OPEN_APP" and _lower(data.get("name")) == "spotify":
-            return open_spotify()
-
-        if target in YOUTUBE_TARGETS | SPOTIFY_TARGETS and act in _MEDIA_DELEGATE_ACTIONS:
-            return original_execute_action(action, args, *a, **kw)
-
-        if target and act in PLAY_ACTIONS and is_streaming_platform(target):
-            browser = bool(data.get("browser"))
-            msg = _play_on_streaming(target, query, browser=browser)
-            if msg:
-                return {
-                    "ok": True,
-                    "action": act,
-                    "played": False,
-                    "search_only": True,
-                    "target": normalize_streaming_target(target),
-                    "content": msg,
-                    "response": msg,
-                }
-            label = _streaming_display_name(normalize_streaming_target(target) or _str(target))
-            fail = f"Couldn't open {label}."
-            return {
-                "ok": False,
-                "action": act,
-                "played": False,
-                "target": _lower(target),
-                "content": fail,
-                "response": fail,
-            }
-
-        return original_execute_action(action, args, *a, **kw)
-
-    return execute_action

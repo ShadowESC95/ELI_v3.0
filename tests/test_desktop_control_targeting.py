@@ -594,3 +594,14 @@ def test_an_app_left_open_after_being_asked_is_not_then_signalled_by_the_executo
     r = ex.execute("CLOSE_APP", {"name": "text editor"})
     assert r["ok"] is False and r.get("handled") and "still open" in r["content"], r
     assert signalled == []
+
+
+def test_where_processes_are_not_told_by_name_an_app_never_seen_is_not_called_closed():
+    """Only Linux waited for an opened app: macOS and Windows said "Opened app" as the launch returned, before
+    the app could take what came next. They wait the same way now, and as their processes are not told by name
+    there, one not seen yet is still starting, not closed."""
+    target = pac.AppCandidate(name="Zqxwvortle", command=["zqxwvortle"])
+    pac._record_timing("ready", pac._timing_key(target), 0.01)
+    needles = pac._process_needles(target)
+    assert pac._await_ready(target, needles, False, sees_processes=False) == {"ok": True, "ready": False}
+    assert pac._await_ready(target, needles, False)["died"] is True
