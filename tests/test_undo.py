@@ -146,6 +146,20 @@ def test_one_changed_again_since_is_said_and_nothing_of_it_is_lost(place):
     assert (place / "new.txt").read_text() == "the owner's own work"
 
 
+def test_a_file_with_no_name_changes_nothing(place):
+    """An opener's output caught in a temporary file while it runs (platform_compat.hand_on) was taken as a change
+    to the folder the file is made in: all of /tmp was to be kept first, its sockets could not be, and every link
+    ELI opened was refused."""
+    import tempfile
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(place / "a-pipe")
+    before = undo.entries()
+    with undo.recording("OPEN_URL"):
+        with tempfile.TemporaryFile(dir=place) as caught:
+            caught.write(b"opened")
+    assert undo.entries() == before
+
+
 def test_elis_own_state_is_not_the_last_thing_it_changed(place):
     from eli.core.paths import data_dir
     execute("CREATE_FILE", {"path": str(place / "new.txt"), "content": "new"})

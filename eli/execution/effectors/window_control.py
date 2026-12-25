@@ -4,8 +4,6 @@ import os
 
 from typing import Any, Dict
 
-from eli.execution.effectors._base import _run_ok
-from eli.utils.programs import find_program
 
 
 def _h_minimise_all(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -86,9 +84,9 @@ def _h_focus_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _h_close_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
-    """An app closed by name on every OS (portable_app_control.close_app: its window, its own quit, then its
-    processes gone); only when that finds nothing of the name, a window titled with the word said, then the
-    processes it names, under process_guard's rules."""
+    """An app closed by name on every OS (portable_app_control.close_app: its window, or one titled with the word
+    said, its own quit, then its processes gone); only when that finds nothing of the name, the processes the word
+    names, under process_guard's rules."""
     from eli.system.process_guard import safe_pkill
     from eli.system.portable_app_control import close_app, close_tab
 
@@ -100,12 +98,6 @@ def _h_close_app(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     closed = close_app(name, force=bool(args.get("force")))
     if closed.get("ok") or closed.get("handled"):
         return {**closed, "action": a}
-
-    from eli.utils import platform_compat as _pc_close
-    if _pc_close.LINUX and find_program("wmctrl") and _run_ok(["wmctrl", "-c", name]):
-        from eli.system.portable_app_control import _closed_once_gone, _process_needles, resolve_app
-        target = resolve_app(name)
-        return {**_closed_once_gone(target, _process_needles(target), "its window"), "action": a}
 
     from eli.system.process_guard import check_kill_pattern
     force = bool(args.get("force"))

@@ -1323,6 +1323,7 @@ def set_muted(muted: bool) -> bool:
     return False
 
 
+@entry_point("audio_playback", "play a sound")
 def play_sound(path: str | Path) -> bool:
     """Play an audio file. Best-effort cross-platform."""
     path = str(path)

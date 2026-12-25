@@ -36,14 +36,15 @@ from eli.memory import get_memory, get_agent_memory
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-from eli.cognition.inference_broker import owner_pace  # noqa: E402,F401
+from eli.cognition.inference_broker import owner_pace  # noqa: E402
 
 _PACE = owner_pace()
+_TICK = "proactive_pattern_tick"
 
 
 def _foreground_busy(window: Optional[float] = None) -> bool:
     """True when a user turn is running, or ran recently enough to defer chores: within the owner's
-    usual pause between turns this session (_OwnerPace), unless `window` says otherwise.
+    usual pause between turns this session (inference_broker.OwnerPace), unless `window` says otherwise.
 
     Re-queried at every guard: the blocks it gates each run multi-minute LLM work, so a reading
     taken at the top of the tick is stale by the later guards.
@@ -422,27 +423,30 @@ class ProactiveDaemon:
                 _SWLOG.debug("suppressed exception", exc_info=True)
 
         self._trend_patterns(patterns)
-
-        try:
-            _obs_payload = json.dumps({
-                "patterns": [{"type": p.get("type"), "topics": p.get("topics", [])} for p in patterns],
-                "ts": time.time(),
-            })
-            _obs_mem = self.agent_mem or self.user_mem
-            if _obs_mem:
-                _obs_mem.add_observation("proactive_pattern_tick", _obs_payload)
-        except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
+        self._keep_patterns(patterns)
 
         log.debug(f"[PROACTIVE] Pattern analysis: {len(patterns)} signals ({', '.join(p['type'] for p in patterns)})")
         return patterns
 
+    def _keep_patterns(self, patterns: List[Dict[str, Any]]) -> None:
+        """This tick's patterns, kept for the first tick after the next start to compare its focus with."""
+        store = self.agent_mem or self.user_mem
+        if not store:
+            return
+        try:
+            store.add_observation(_TICK, json.dumps({
+                "patterns": [{"type": p.get("type"), "topics": p.get("topics", [])} for p in patterns],
+                "ts": time.time()}))
+        except Exception:
+            _SWLOG.debug("this tick's patterns were not kept", exc_info=True)
+
     def _trend_patterns(self, patterns: List[Dict[str, Any]]) -> None:
-        """Topics that came into or left the user's focus since the previous tick, added to `patterns`."""
+        """Topics that came into or left the user's focus since the previous tick, added to `patterns`. The previous
+        tick is this daemon's own; the first tick after a start reads the last one kept (_keep_patterns)."""
         try:
             _prior = getattr(self, "_last_focus", None)
-            _last_obs = [] if _prior is not None else (
-                self.agent_mem.get_recent_observations(limit=5) if self.agent_mem else [])
+            store = self.agent_mem or self.user_mem
+            _last_obs = [] if _prior is not None or not store else store.get_recent_observations(limit=1, category=_TICK)
             _past_topics: set = set(_prior or ())
             for _obs in _last_obs:
                 _obs_content = str(_obs.get("content") or _obs.get("notes") or "")
@@ -454,8 +458,6 @@ class ProactiveDaemon:
                                 continue
                             for _t in (_p or {}).get("topics", []) or []:
                                 _past_topics.add(str(_t).lower())
-                        for _t in _obs_data.get("topics", []) or []:
-                            _past_topics.add(str(_t).lower())
                     except Exception:
                         _SWLOG.debug("suppressed exception", exc_info=True)
             try:
@@ -701,7 +703,6 @@ class ProactiveDaemon:
             log.debug(f"[PROACTIVE] Morning news digest error: {_nde}")
 
         try:
-            from eli.planning.habits import detect_habits
             _mem_h = self.user_mem or self.agent_mem
             if _mem_h and hasattr(_mem_h, 'get_habit_rules'):
                 _rules = _mem_h.get_habit_rules(enabled_only=True) or []

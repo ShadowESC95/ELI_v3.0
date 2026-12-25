@@ -20,6 +20,7 @@ import sqlite3
 import pytest
 
 from eli.runtime import profile_extractor as pe
+from eli.utils.sqlite_meta import table_exists
 
 
 @pytest.fixture
@@ -34,7 +35,7 @@ def db(tmp_path):
 def test_the_table_exists_from_first_boot(db):
     """A fresh profile must not have to wait for a write to have a schema."""
     _conn, cur = db
-    assert pe._table_exists(cur, "semantic")
+    assert table_exists(cur, "semantic")
 
 
 @pytest.mark.parametrize("ptype,fact", [

@@ -81,48 +81,6 @@ def test_a_real_message_still_yields_its_subjects():
     assert "doing" not in got
 
 
-def test_the_stored_pattern_shape_is_the_shape_that_is_read():
-    """The writer nests topics inside patterns[]; a top-level lookup found
-    nothing, so every topic was 'not seen in prior ticks' forever."""
-    payload = json.dumps({
-        "patterns": [
-            {"type": "time_habit", "topics": []},
-            {"type": "topic_focus", "topics": ["cork", "router"]},
-        ],
-        "ts": 0,
-    })
-    data = json.loads(payload)
-
-    assert data.get("topics", []) == [], "premise: a top-level key finds nothing"
-
-    past = set()
-    for p in data.get("patterns", []) or []:
-        if str((p or {}).get("type") or "") == "topic_focus":
-            for t in (p or {}).get("topics", []) or []:
-                past.add(str(t).lower())
-    assert past == {"cork", "router"}
-
-
-def test_the_daemon_reads_topics_out_of_patterns():
-    import inspect
-
-    from eli.planning import proactive_daemon
-
-    src = inspect.getsource(proactive_daemon)
-    i = src.index("Trend detection: compare against last stored observation")
-    window = src[i:i + 2200]
-    code = "\n".join(l for l in window.splitlines() if not l.lstrip().startswith("#"))
-    assert '_obs_data.get("patterns"' in code, \
-        "trend detection still reads a top-level topics key that is never present"
-
-
-def test_a_repeat_tick_reports_nothing_as_emerging():
-    """Identical topics two ticks running are not a new trend."""
-    cur = {"cork", "router"}
-    past = {"cork", "router"}
-    assert not (cur - past)
-
-
 PLUMBING = [
     {"category": "proactive_pattern_tick", "observation": '{"patterns": [], "ts": 1}'},
     {"category": "runtime", "observation": "pattern_summary"},
@@ -194,11 +152,12 @@ def test_a_substantive_afternoon_sentence_is_not_phatic():
     assert not phatic("the sun is not that cheerful and it is only afternoon for 30 minutes")
 
 
-def _daemon_reading(rows):
-    from types import SimpleNamespace
+def _daemon(tmp_path):
+    """A daemon on an observation store of its own, as one is after a start."""
+    from eli.memory.memory import Memory
     from eli.planning.proactive_daemon import ProactiveDaemon
     daemon = ProactiveDaemon.__new__(ProactiveDaemon)
-    daemon.agent_mem = SimpleNamespace(get_recent_observations=lambda limit=20: list(rows))
+    daemon.agent_mem, daemon.user_mem = Memory(db_path=str(tmp_path / "agent.sqlite3")), None
     return daemon
 
 
@@ -206,14 +165,27 @@ def _focus(*topics):
     return [{"type": "topic_focus", "topics": list(topics)}]
 
 
-def test_the_same_focus_tick_after_tick_is_not_emerging():
-    """The comparison read the five newest observations of any kind, and the same tick writes others
-    first: the previous tick dropped out and the same topics were 'emerging' at four ticks running."""
-    crowded = [{"category": "habit", "content": "{}"}] * 5
-    daemon = _daemon_reading(crowded)
+def test_the_first_tick_after_a_start_compares_with_the_last_one_kept(tmp_path):
+    """The writer nests topics inside patterns[] and the reader asked for a top-level key, so every topic was
+    'not seen in prior ticks' forever. Then the first tick after a start read the five newest observations of
+    any kind, and a tick writes others first: the last tick kept was not among them and nothing was compared."""
+    before = _daemon(tmp_path)
+    kept = _focus("router", "cork", "weather")
+    before._trend_patterns(kept)
+    before._keep_patterns(kept)
+    for n in range(5):
+        before.agent_mem.add_observation("proactive_patterns", f"pattern_summary {n}")
+    moved = _focus("router", "cork", "garden")
+    _daemon(tmp_path)._trend_patterns(moved)
+    kinds = {p["type"]: p["topics"] for p in moved}
+    assert kinds["trend_emerging"] == ["garden"] and kinds["trend_fading"] == ["weather"]
+
+
+def test_the_same_focus_tick_after_tick_is_not_emerging(tmp_path):
+    daemon = _daemon(tmp_path)
     first = _focus("router", "cork", "weather")
     daemon._trend_patterns(first)
-    assert [p["type"] for p in first] == ["topic_focus"], "with no prior tick found, nothing is new or gone"
+    assert [p["type"] for p in first] == ["topic_focus"], "with no tick kept, nothing is new or gone"
     again = _focus("router", "cork", "weather")
     daemon._trend_patterns(again)
     assert [p["type"] for p in again] == ["topic_focus"], "the same focus was called emerging"

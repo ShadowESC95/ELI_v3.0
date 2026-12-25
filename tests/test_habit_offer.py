@@ -102,6 +102,17 @@ def test_a_declined_habit_is_kept_disabled_and_not_offered_again(tmp_artifacts, 
     assert H.get_pending_habit() is None
 
 
+def test_a_routine_change_is_recorded_once_however_much_was_noted_since(tmp_memory):
+    """It looked for its own record among the 200 newest observations of every kind: past them, the same change was
+    recorded again."""
+    said = "Open spotify moved from 09:00 to 10:00."
+    H._note_routine_change(tmp_memory, "moved", "spotify", "spotify", said)
+    for n in range(201):
+        tmp_memory.add_observation("runtime", f"note {n}")
+    H._note_routine_change(tmp_memory, "moved", "spotify", "spotify", said)
+    assert len(tmp_memory.get_recent_observations(limit=None, category="routine_change")) == 1
+
+
 def test_confirm_with_no_pending_is_graceful(tmp_artifacts, tmp_memory):
     from eli.execution import executor_enhanced as EX
     res = EX.execute("CONFIRM_HABIT", {"message": "yes"})

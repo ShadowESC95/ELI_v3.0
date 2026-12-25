@@ -1,6 +1,5 @@
 """Routines are clock times on a circle, and a moved or stopped routine is noticed."""
-import time
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 
 from eli.planning import routine_stats as rs
 from eli.planning.habits import detect_habits
@@ -44,48 +43,30 @@ def test_a_routine_that_stopped_is_a_lapse_only_against_active_days():
     assert rs.detect_lapse(range(1, 16), list(range(1, 16))) is False
 
 
-class _Mem:
-    def __init__(self, events):
-        self.events, self.rules, self.notes = events, [], []
-
-    def purge_invalid_habit_rules(self):
-        pass
-
-    def get_habit_events(self, event_type=None, days=14):
-        return self.events
-
-    def get_habit_rules(self, enabled_only=False):
-        return self.rules
-
-    def add_habit_rule(self, name, command, hour, minute, days, enabled=False):
-        self.rules.append({"name": name, "command": command, "hour": hour, "minute": minute})
-
-    def get_recent_observations(self, limit=200):
-        return [{"content": n} for _c, n in self.notes]
-
-    def add_observation(self, kind, text, **kw):
-        self.notes.append((kind, text))
-
-
-def _events(hm_by_day):
-    out = []
-    base = datetime(2026, 9, 1).timestamp()
-    for day, (h, m) in hm_by_day:
-        out.append({"event_type": "app_launch", "timestamp": base + day * 86400 + h * 3600 + m * 60, "details": {"app": "code"}})
-    return out
-
-
-def test_detection_joins_08_58_and_09_02_and_offers_one_rule(monkeypatch):
-    mem = _Mem(_events([(1, (8, 58)), (2, (9, 2)), (3, (9, 0)), (4, (9, 3))]))
+def _launched(mem, monkeypatch, hm_by_day, back=40):
+    """Code opened at these local times, logged by the memory's own writer on days counted from `back` days ago."""
+    import eli.memory.memory as store
+    first = date.today() - timedelta(days=back)
+    with monkeypatch.context() as at:
+        for day, (h, m) in hm_by_day:
+            when = datetime.combine(first + timedelta(days=day), time(h, m)).timestamp()
+            at.setattr(store, "_now_ts", lambda when=when: when)
+            mem.log_habit_event("app_launch", {"app": "code"})
     monkeypatch.setattr("eli.planning.habits.get_memory", lambda: mem)
+
+
+def test_detection_joins_08_58_and_09_02_and_offers_one_rule(memory_instance, monkeypatch):
+    _launched(memory_instance, monkeypatch, [(1, (8, 58)), (2, (9, 2)), (3, (9, 0)), (4, (9, 3))])
     summary = detect_habits(days=60)
-    assert summary["suggested"] == 1 and mem.rules[0]["hour"] == 9 and mem.rules[0]["minute"] in (0, 5)
+    rules = memory_instance.get_habit_rules(enabled_only=False)
+    assert summary["suggested"] == 1 and len(rules) == 1, (summary, rules)
+    assert rules[0]["hour"] == 9 and rules[0]["minute"] in (0, 5) and not rules[0]["enabled"]
 
 
-def test_detection_reports_a_moved_routine_once(monkeypatch):
+def test_detection_reports_a_moved_routine_once(memory_instance, monkeypatch):
     days = [(d, (9, d % 3)) for d in range(1, 15)] + [(d, (14, d % 3)) for d in range(20, 28)]
-    mem = _Mem(_events(days))
-    monkeypatch.setattr("eli.planning.habits.get_memory", lambda: mem)
+    _launched(memory_instance, monkeypatch, days)
     first = detect_habits(days=90)
     detect_habits(days=90)
-    assert first["shifts"] and len([n for _k, n in mem.notes if "habit-shift" in n]) == 1
+    told = memory_instance.get_recent_observations(limit=None, category="routine_change")
+    assert first["shifts"] and len([r for r in told if "habit-shift" in str(r.get("content") or r.get("observation"))]) == 1

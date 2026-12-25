@@ -4823,7 +4823,7 @@ class Memory(metaclass=_MemoryMeta):
 
     def get_recent_observations(self, limit=20, category=None):
         """The turn's user's newest observations, or only those of `category` (one name or several):
-        a trend is compared like with like, not against the newest rows of any kind."""
+        a trend is compared like with like, not against the newest rows of any kind. `limit` None: all of them."""
         conn = self._get_connection()
         try:
             if not table_exists(conn, "observations"):
@@ -4845,7 +4845,7 @@ class Memory(metaclass=_MemoryMeta):
                 ORDER BY {time_expr} DESC
                 LIMIT ?
                 """,
-                (*kinds, *mine_params, int(limit)),
+                (*kinds, *mine_params, -1 if limit is None else int(limit)),
             ).fetchall()
             return [
                 {

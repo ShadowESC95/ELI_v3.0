@@ -195,7 +195,9 @@ class _Recording:
         elif event == "open":
             path, _mode, flags = args
             if not isinstance(path, int) and int(flags or 0) & (os.O_WRONLY | os.O_RDWR):
-                self.hold(os.path.realpath(os.fsdecode(path)))
+                path = os.path.realpath(os.fsdecode(path))
+                if not os.path.isdir(path):
+                    self.hold(path)
         elif event in ("os.rename", "os.link", "os.symlink"):
             if event == "os.rename":
                 self.hold(args[0], gone=True)

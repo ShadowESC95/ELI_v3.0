@@ -313,7 +313,8 @@ def _note_routine_change(mem, kind: str, app: str, command: str, text: str) -> N
     """Record that a routine moved or stopped, once. A rule the user enabled is never changed on its own."""
     digest = hashlib.sha1(f"{kind}|{app}|{command}|{text}".encode("utf-8", "ignore")).hexdigest()[:10]
     try:
-        recent = mem.get_recent_observations(limit=200) if hasattr(mem, "get_recent_observations") else []
+        recent = mem.get_recent_observations(limit=None, category="routine_change") \
+            if hasattr(mem, "get_recent_observations") else []
         if any(digest in str((r or {}).get("content") or (r or {}).get("observation") or "") for r in recent if isinstance(r, dict)):
             return
         mem.add_observation("habit", f"[habit-{kind}:{digest}] {text} Suggest reviewing the matching rule.",
@@ -324,7 +325,8 @@ def _note_routine_change(mem, kind: str, app: str, command: str, text: str) -> N
 
 def _write_behavior_observations(mem, counts: Counter, examples: dict, min_occurrences: int) -> None:
     try:
-        existing = mem.get_recent_observations(limit=200) if hasattr(mem, "get_recent_observations") else []
+        existing = mem.get_recent_observations(limit=None, category="behavior_pattern") \
+            if hasattr(mem, "get_recent_observations") else []
     except Exception:
         existing = []
     existing_text = "\n".join(str((r or {}).get("content") or (r or {}).get("observation") or "") for r in existing if isinstance(r, dict)).lower()

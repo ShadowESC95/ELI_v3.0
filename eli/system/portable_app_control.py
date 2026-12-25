@@ -504,27 +504,27 @@ def _close_by_program(target: AppCandidate) -> Optional[dict]:
                    resolved=target.__dict__, kill_plan=res.get("plan"))
 
 
-def _ask_linux_app_to_close(target: AppCandidate, needles: list[str]) -> str:
+def _ask_linux_app_to_close(target: AppCandidate, needles: list[str], said: str = "") -> tuple:
     """Ask the app to close as its own close button or Quit would, so it can ask about unsaved work: its window
-    (window manager, or a Wayland compositor's tool), its GApplication quit action, or its MPRIS Quit.
-    Returns what was asked, or "" when nothing reached it.
-    """
-    for wid in _found_windows(target, target.name):
+    (window manager, or a Wayland compositor's tool; by its class, else a title showing the app's name or the word
+    `said`), its GApplication quit action, or its MPRIS Quit. Returns (what was asked, the X window asked or ""),
+    or ("", "") when nothing reached it."""
+    for wid in _found_windows(target, said or target.name):
         if _run(["wmctrl", "-i", "-c", wid]).returncode == 0:
-            return "its window"
+            return "its window", wid
     for tool in _wayland_window_tools():
         if tool == "wlrctl" and _run([tool, "toplevel", "close", target.name]).returncode == 0:
-            return "its window"
-        ids = _found_windows(target, target.name, tool) if tool == "kdotool" else []
+            return "its window", ""
+        ids = _found_windows(target, said or target.name, tool) if tool == "kdotool" else []
         if ids and _run([tool, "windowclose", ids[0]]).returncode == 0:
-            return "its window"
+            return "its window", ""
     if not _app_running(needles, loose=False):
-        return ""
+        return "", ""
     app_id = Path(str(target.desktop_id or "")).name
     app_id = app_id[:-len(".desktop")] if app_id.endswith(".desktop") else app_id
     gapplication = find_program("gapplication")
     if gapplication and app_id.count(".") >= 2 and _run([gapplication, "action", app_id, "quit"]).returncode == 0:
-        return "the app to quit"
+        return "the app to quit", ""
     dbus_send = find_program("dbus-send")
     if dbus_send:
         try:
@@ -536,8 +536,8 @@ def _ask_linux_app_to_close(target: AppCandidate, needles: list[str]) -> str:
             if any(n in player.lower() for n in needles) and _run(
                     [dbus_send, "--session", "--type=method_call", f"--dest=org.mpris.MediaPlayer2.{player}",
                      "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Quit"]).returncode == 0:
-                return "its media player to quit"
-    return ""
+                return "its media player to quit", ""
+    return "", ""
 
 
 def _still_running(procs: list) -> list:
@@ -553,10 +553,11 @@ def _still_running(procs: list) -> list:
     return out
 
 
-def _closed_once_gone(target: AppCandidate, needles: list[str], how: str, *, pids: Optional[list] = None) -> dict:
-    """After the app was asked to close: Closed once its processes are gone, within wait_bound for
-    it; otherwise said as it is. It may be asking whether to save, so nothing else may end it then.
-    `pids`: the processes that were asked (Windows), followed by id rather than found by name."""
+def _closed_once_gone(target: AppCandidate, needles: list[str], how: str, *, pids: Optional[list] = None,
+                      window: str = "", said: str = "") -> dict:
+    """After the app was asked to close: Closed once its processes are gone, and the X `window` asked with them,
+    within wait_bound for it; otherwise said as it is. It may be asking whether to save, so nothing else may end it
+    then. `pids`: the processes that were asked (Windows), followed by id rather than found by name."""
     import time as _time
     procs = None
     if pids is not None:
@@ -567,8 +568,11 @@ def _closed_once_gone(target: AppCandidate, needles: list[str], how: str, *, pid
                 procs.append(psutil.Process(pid))
             except psutil.NoSuchProcess:
                 continue
-    open_now = ((lambda: _app_running(needles, loose=False)) if procs is None
-                else (lambda: bool(_still_running(procs))))
+    running = ((lambda: _app_running(needles, loose=False)) if procs is None
+               else (lambda: bool(_still_running(procs))))
+
+    def open_now() -> bool:
+        return running() or bool(window and window in _found_windows(target, said or target.name))
     key = _timing_key(target)
     start = _time.monotonic()
     deadline = start + wait_bound("close", key)
@@ -652,9 +656,9 @@ def close_app(name: str, force: bool = False) -> dict:
 
     if sysname == "linux":
         needles = _process_needles(target)
-        how = _ask_linux_app_to_close(target, needles)
+        how, window = _ask_linux_app_to_close(target, needles, name)
         if how:
-            return _closed_once_gone(target, needles, how)
+            return _closed_once_gone(target, needles, how, window=window, said=name)
         by_program = _close_by_program(target) if force else None
         if by_program is not None:
             return by_program

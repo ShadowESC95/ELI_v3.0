@@ -8,6 +8,7 @@ before the user typed. The in-flight abort can yield a generation already
 running; only a fresh reading stops the NEXT one starting.
 """
 
+import eli.cognition.inference_broker as ib
 from eli.planning import proactive_daemon as pd
 
 
@@ -62,9 +63,9 @@ def test_chores_wait_for_the_owners_usual_pause_not_a_fixed_45_s(monkeypatch):
     self-repair job start between commands every time."""
     state = {"busy": False, "since": 1e9}
     windows = _broker(monkeypatch, state)
-    pace = pd._OwnerPace()
+    pace = ib.OwnerPace()
     monkeypatch.setattr(pd, "_PACE", pace)
-    assert pace.usual() == pd.BASE_WINDOW_S, "nothing measured yet: the base wait"
+    assert pace.usual() == ib.BASE_WINDOW_S, "nothing measured yet: the base wait"
     _sitting(pace, state, [80.0, 95.0, 70.0, 110.0, 3600.0])
     assert pace.gaps == [80.0, 95.0, 70.0, 110.0, 3600.0]
     assert pace.usual() == 110.0 and pace.longest() == 3600.0
@@ -77,7 +78,7 @@ def test_chores_wait_for_the_owners_usual_pause_not_a_fixed_45_s(monkeypatch):
 def test_a_job_of_many_model_calls_waits_until_the_owner_is_away(monkeypatch):
     state = {"busy": False, "since": 1e9}
     _broker(monkeypatch, state)
-    pace = pd._OwnerPace()
+    pace = ib.OwnerPace()
     monkeypatch.setattr(pd, "_PACE", pace)
     _sitting(pace, state, [80.0, 300.0])
     state["since"] = 200.0
@@ -89,8 +90,7 @@ def test_a_job_of_many_model_calls_waits_until_the_owner_is_away(monkeypatch):
 def test_the_pace_is_the_brokers_and_every_background_wait_reads_it(monkeypatch):
     """The pace was the daemon's alone: the broker's default window and the model's background wait
     were each a fixed 30 s, so a chore the daemon held off still ran in the owner's pause."""
-    import eli.cognition.inference_broker as ib
-    assert pd._OwnerPace is ib.OwnerPace and pd._PACE is ib.owner_pace()
+    assert pd._PACE is ib.owner_pace()
     pace = ib.OwnerPace()
     pace.gaps = [80.0, 95.0, 110.0]
     monkeypatch.setattr(ib, "_PACE", pace)

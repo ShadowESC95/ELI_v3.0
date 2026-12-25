@@ -164,10 +164,33 @@ def test_closing_asks_the_named_window_to_close(x_desktop):
     notes = x_desktop.app_window("Quillpad Notes", "Quillpad")
     x_desktop.app_window("Ledgerly", "Ledgerly")
     target = pac.resolve_app("quillpad")
-    assert pac._ask_linux_app_to_close(target, pac._process_needles(target)) == "its window"
+    how, window = pac._ask_linux_app_to_close(target, pac._process_needles(target))
+    assert how == "its window" and int(window, 16) == notes.id
     got = []
     assert x_desktop.until(lambda: got.extend(x_desktop.presses()) or ("close", notes.id) in got)
     assert [e for e in got if e[0] == "close"] == [("close", notes.id)]
+
+
+def test_a_window_asked_to_close_is_closed_only_once_it_is_gone(x_desktop, monkeypatch):
+    """`wmctrl -c` exiting 0 was reported "Closed": it only asks the window, and the app may be asking whether to
+    save. A window still there when the wait is up is said to be open; one its app takes down is closed."""
+    import threading
+    monkeypatch.setattr(pac, "wait_bound", lambda kind, key: 2.0)
+    notes = x_desktop.app_window("Quillpad Notes", "Quillpad")
+    still = pac.close_app("quillpad")
+    assert still["ok"] is False and still["handled"] and "still open" in still["content"], still
+    assert ("close", notes.id) in x_desktop.presses()
+
+    def the_app_closes_its_window():
+        x_desktop.until(lambda: ("close", notes.id) in x_desktop.presses())
+        notes.destroy()
+        x_desktop.x.sync()
+
+    app = threading.Thread(target=the_app_closes_its_window)
+    app.start()
+    gone = pac.close_app("quillpad")
+    app.join()
+    assert gone["ok"] is True and gone["content"].startswith("Closed"), gone
 
 
 def test_tiling_puts_each_window_in_its_own_place_on_the_screen(x_desktop):
@@ -568,8 +591,6 @@ def test_an_app_left_open_after_being_asked_is_not_then_signalled_by_the_executo
     clock = itertools.count()
     mp.setattr("time.monotonic", lambda: next(clock))
     mp.setattr(pac, "_app_running", lambda needles, loose=True: True)
-    window_closes = []
-    mp.setattr("eli.execution.effectors.window_control._run_ok", lambda argv, timeout=5: window_closes.append(argv) or False)
     r = ex.execute("CLOSE_APP", {"name": "text editor"})
     assert r["ok"] is False and r.get("handled") and "still open" in r["content"], r
-    assert signalled == [] and window_closes == []
+    assert signalled == []
