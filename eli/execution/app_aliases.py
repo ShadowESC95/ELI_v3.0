@@ -54,8 +54,6 @@ APP_ALIASES: Dict[str, str] = {
     "text editor": "editor",
     "image viewer": "photos",
     "music player": "music",
-    "system monitor": "system monitor",
-    "disk usage": "disk usage",
     "terminal app": "terminal",
     "system settings": "settings",
     "gnome settings": "settings",
@@ -76,9 +74,5 @@ def normalize_app(spoken: str, *, platform_name: str | None = None) -> str:
     s = " ".join((spoken or "").strip().lower().split())
     if not s:
         return ""
-    role = APP_ALIASES.get(s, s)
-    try:
-        from eli.utils.platform_compat import normalize_app_name
-        return normalize_app_name(role, platform_name)
-    except Exception:
-        return role
+    from eli.utils.platform_compat import normalize_app_name
+    return normalize_app_name(APP_ALIASES.get(s, s), platform_name)
