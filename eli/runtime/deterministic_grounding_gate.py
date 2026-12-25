@@ -402,10 +402,10 @@ def _eli_last_response_confidence_v2(mode_label: str = "") -> str:
     the same real mechanism already used for "what was your last message"."""
     try:
         from eli.runtime.last_trace import load_last_trace
-        from eli.runtime.control_contracts import _trace_text
+        from eli.runtime.last_trace import trace_text
         trace = load_last_trace() or {}
         if trace:
-            return _trace_text(trace)
+            return trace_text(trace)
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     return (

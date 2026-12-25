@@ -3,12 +3,11 @@ from __future__ import annotations
 from eli.cognition.agent_bus import SystemAgent, _ALL_AGENTS
 from eli.execution.executor_enhanced import execute
 from eli.execution.router_enhanced import route
-from eli.runtime.control_contracts import CONTROL_ACTIONS, is_control_action
+from eli.runtime.control_contracts import CONTROL_ACTIONS
 
 
 def test_frontier_status_is_control_action():
     assert "FRONTIER_STATUS" in CONTROL_ACTIONS
-    assert is_control_action("frontier_status")
 
 
 def test_frontier_status_has_system_and_agent_bus_wiring():

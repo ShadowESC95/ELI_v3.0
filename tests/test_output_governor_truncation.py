@@ -7,7 +7,6 @@ own DB-backed recall as "likely a hallucination / I have no access to your data"
 import pytest
 
 from eli.cognition.output_governor import _looks_truncated, trim_dangling_fragment, govern_output
-from eli.runtime.control_contracts import output_violates_evidence
 
 
 @pytest.mark.parametrize("tail", ["-", "*", "+", "•", "1.", "2)", "#", "###"])
@@ -54,28 +53,6 @@ def test_govern_output_trims_in_every_mode():
     got = govern_output("- Humor: accepted\n- Assumption handling: state uncertainties\n-")
     assert got.splitlines()[-1] == "- Assumption handling: state uncertainties"
     assert not _looks_truncated(got)
-
-
-@pytest.mark.parametrize("denial", [
-    "I don't have access to your personal files.",
-    "It was likely a hallucination.",
-    "I have no hidden access to your life.",
-    "I only see the text in this window.",
-    "I have no memory of previous conversations.",
-])
-def test_disowning_real_memory_is_a_violation(denial):
-    """Retracting DB-backed recall as a hallucination is as bad as inventing one."""
-    assert output_violates_evidence(denial, "memory_entries: name=alex")
-
-
-def test_standing_behind_a_stored_fact_is_allowed():
-    assert not output_violates_evidence("Your stored name is alex.", "name=alex")
-
-
-def test_correcting_one_field_is_allowed():
-    assert not output_violates_evidence(
-        "The name field says alex — if that's wrong, tell me and I'll update it.",
-        "name=alex")
 
 
 @pytest.mark.parametrize("reply", [

@@ -317,6 +317,17 @@ def _h_name_source_audit(a, args):
     return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "local_identity_sources"}
 
 
+def _h_explain_last_response(a, args):
+    """Why the last reply was what it was: its trace (what was said and to what, the route, how sure ELI was, the
+    agents and the plan), then the recent dispatch and event telemetry."""
+    from eli.runtime.last_trace import load_last_trace, runtime_telemetry_text, trace_header_line, trace_text
+    trace = load_last_trace()
+    telemetry = runtime_telemetry_text()
+    msg = "\n\n".join(p for p in (trace_header_line(trace), trace_text(trace), telemetry) if p)
+    return {"ok": bool(trace) or bool(telemetry), "action": a, "content": msg, "response": msg, "report": trace,
+            "evidence_source": "last_trace+telemetry"}
+
+
 from eli.execution.effectors.registry import register as _register
 
 for _action, _fn in {
@@ -342,6 +353,7 @@ _register("GUI_RUNTIME_AUDIT", _h_gui_runtime_audit)
 _register("REASONING_MODE_STATUS", _h_reasoning_mode_status)
 _register("ROUTING_FAULT_EXPLAIN", _h_routing_fault_explain)
 _register("NAME_SOURCE_AUDIT", _h_name_source_audit)
+_register("EXPLAIN_LAST_RESPONSE", _h_explain_last_response)
 
 _register("ORCHESTRATION_STATUS", _h_orchestration_status)
 _register("ELI_IDENTITY_AUDIT", _h_eli_identity_audit)

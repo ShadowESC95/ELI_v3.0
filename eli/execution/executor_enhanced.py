@@ -2139,8 +2139,8 @@ def _maybe_background_file_analysis(action, args):
 
 from eli.execution.effectors.registry import SupportedActions as _SupportedActions
 SUPPORTED_ACTIONS = _SupportedActions([
-    'SET_COMMUNICATION_STYLE', 'SCHEDULE_TASK', 'CHAT', 'EXPLAIN_LAST_RESPONSE',
-    'HELP', 'LIST_CAPABILITIES', 'GET_PROPOSALS', 'SELF_REPAIR_PLAYBOOK', 'MULTI_COMMAND', 'SELF_UPDATE', 'SEQUENCE',
+    'SET_COMMUNICATION_STYLE', 'SCHEDULE_TASK', 'CHAT',
+    'HELP', 'LIST_CAPABILITIES', 'GET_PROPOSALS', 'SELF_REPAIR_PLAYBOOK', 'MULTI_COMMAND', 'SEQUENCE',
     'LIST_VOICES', 'DOWNLOAD_VOICE', 'SET_VOICE', 'CREATE_VOICE', 'DESIGN_VOICE', 'SET_TONE',
     'CLEAR_TONE',
 ])
@@ -3364,28 +3364,6 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
     return {"ok": False, "action": a, "error": f"Unsupported executor action: {a}", "content": f"Unsupported executor action: {a}", "response": f"Unsupported executor action: {a}"}
 
 
-def _action_pre_dispatch(
-    action: str,
-    args: "Optional[Dict[str, Any]]" = None,
-    **kwargs,
-) -> "Optional[Dict[str, Any]]":
-    """The actions answered before dispatch, SELF_UPDATE and EXPLAIN_LAST_RESPONSE: a result when one is
-    answered here, else None for execute()."""
-    a = str(action or "").upper().strip()
-    args = args or {}
-
-    if a in {"SELF_UPDATE", "EXPLAIN_LAST_RESPONSE"}:
-        try:
-            from eli.runtime.control_contracts import build_control_evidence
-            return build_control_evidence(None, a, args, str(args.get("query") or ""))
-        except Exception as _e:
-            _msg = f"Control evidence failed for {a}: {_e!r}"
-            return {"ok": False, "action": a, "error": repr(_e),
-                    "content": _msg, "response": _msg}
-
-    return None
-
-
 _INDEXED_AFTER = frozenset((
     "READ_FILE", "SUMMARIZE_FILE", "ANALYZE_PDF", "DOC_GENERATE", "GENERATE_DOCUMENT", "CREATE_DOCUMENT",
     "CONVERT_DOCUMENT", "WRITE_NOTE", "NEW_NOTE",
@@ -3662,9 +3640,6 @@ def _dispatch(action: str, args: Optional[Dict[str, Any]] = None, **kwargs) -> D
 
     token = _PRE_AUTHORIZED.set(a)
     try:
-        _override = _action_pre_dispatch(action, args, **kwargs)
-        if _override is not None:
-            return _override
         merged: Dict[str, Any] = {}
         if isinstance(args, dict):
             merged.update(args)

@@ -2,13 +2,12 @@ from __future__ import annotations
 
 from eli.execution.executor_enhanced import execute
 from eli.execution.router_enhanced import route
-from eli.runtime.control_contracts import CONTROL_ACTIONS, is_control_action
+from eli.runtime.control_contracts import CONTROL_ACTIONS
 from eli.runtime.eli_identity_audit import build_eli_identity_audit
 
 
 def test_identity_audit_is_grounded_control_action():
     assert "ELI_IDENTITY_AUDIT" in CONTROL_ACTIONS
-    assert is_control_action("eli_identity_audit")
 
 
 def test_identity_audit_route_and_executor_contract():

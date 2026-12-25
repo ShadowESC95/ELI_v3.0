@@ -1,29 +1,25 @@
-"""SELF_UPDATE must refresh live overlays + manifest, not narrate a generic plan."""
+"""SELF_UPDATE refreshes the live overlays and the manifest and says which it rewrote, not a plan."""
 from __future__ import annotations
 
-from unittest.mock import patch
-
-from eli.runtime import control_contracts as cc
+from tests._state_env import state_env
 
 
-def test_self_update_compact_answer_lists_refreshed_surfaces():
-    evidence = {
-        "ok": True,
-        "report": {
-            "ok": True,
-            "paths": {"project_root": "/eli", "user_db": "/eli/user.sqlite3"},
-            "changed": {
-                "overlays": {"ok": True},
-                "world_model_runtime": True,
-                "capability_manifest": {"total": 225},
-            },
-            "errors": [],
-        },
-    }
-    text = cc.compact_evidence_answer("SELF_UPDATE", evidence)
-    assert "Self-update result:" in text
-    assert "capability_manifest" in text
-    assert "world_model_runtime_refreshed: True" in text
+def test_a_self_update_says_what_it_refreshed(tmp_path, monkeypatch):
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    from eli.execution.executor_enhanced import execute
+    done = execute("SELF_UPDATE", {})
+    text = done["content"]
+    assert text.startswith("Self-update:")
+    for part in ("persona overlay", "user profile overlay", "user-info snapshot", "capability manifest",
+                 "world model runtime"):
+        assert f"- {part}: " in text, part
+    assert done["report"]["world_model_runtime"] is (": merged from the live runtime" in text)
+    from eli.execution.effectors.self_improve import _refresh_said
+    assert _refresh_said("x", {"ok": True, "skipped": True, "reason": "debounce"}) == "- x: already current (debounce)"
+    assert _refresh_said("x", {"ok": False, "error": "disk full"}) == "- x: failed (disk full)"
+    assert _refresh_said("x", {"total": 225, "changed": True}) == "- x: rewritten (225 capabilities)"
+    assert _refresh_said("x", None) == "- x: not refreshed"
 
 
 def test_refresh_all_overlays_updates_manifest(monkeypatch):

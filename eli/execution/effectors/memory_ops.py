@@ -444,6 +444,13 @@ def _h_personal_memory(a, args):
     return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "personal_memory_sqlite"}
 
 
+def _h_memory_audit(a, args):
+    """Why ELI believes something: the stored memories and the logged events that match it."""
+    from eli.runtime.memory_audit import explain_belief
+    msg = explain_belief(str((args or {}).get("query") or ""))
+    return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "memory_audit"}
+
+
 from eli.execution.effectors.registry import register as _register
 
 _register("MEMORY_FORGET", _h_memory_forget)
@@ -460,3 +467,4 @@ _register("PERSONAL_MEMORY_DEEP_EXPLAIN", _h_personal_memory)
 _register("MESSAGE_TIME_QUERY", _h_message_time_query)
 
 _register("MEMORY_RECALL", _h_memory_recall)
+_register("MEMORY_AUDIT", _h_memory_audit)

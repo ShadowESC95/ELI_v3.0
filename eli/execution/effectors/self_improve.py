@@ -462,6 +462,35 @@ def _h_self_improvement_log(a, args):
     return {'ok': bool(rep.get('ok', False)), 'action': a, 'report': rep, 'content': rep.get('content', ''), 'response': rep.get('response', rep.get('content', ''))}
 
 
+def _refresh_said(name, got):
+    """One line for a part a self-update refreshed, from what its refresher returned."""
+    if not isinstance(got, dict):
+        return f"- {name}: not refreshed"
+    if got.get("ok") is False or got.get("error"):
+        return f"- {name}: failed ({got.get('error') or 'no reason given'})"
+    total = f", {got['total']} capabilities" if got.get("total") is not None else ""
+    if got.get("skipped") or got.get("changed") is False or got.get("refreshed") is False or got.get("updated") == []:
+        return f"- {name}: already current" + (f" ({got['reason']}{total})" if got.get("reason") else
+                                                (f" ({total[2:]})" if total else ""))
+    return f"- {name}: rewritten" + (f" ({total[2:]})" if total else "")
+
+
+def _h_self_update(a, args):
+    """Refresh what ELI holds about itself and its owner from live state, and say which parts were rewritten: the
+    persona and user-profile overlays, the user-info snapshot, the capability manifest and the world model's runtime."""
+    from eli.runtime.self_model_refresh import refresh_all_overlays_nonfatal, refresh_world_model_runtime
+    done = refresh_all_overlays_nonfatal(reason="user_self_update")
+    world = bool(refresh_world_model_runtime())
+    lines = ["Self-update:"] + [_refresh_said(name, done.get(key)) for name, key in (
+        ("persona overlay", "persona_overlay"), ("user profile overlay", "user_profile_overlay"),
+        ("user-info snapshot", "user_info_snapshot"), ("capability manifest", "capability_manifest"))]
+    lines.append("- world model runtime: " + ("merged from the live runtime" if world else "could not be merged"))
+    lines += [f"- error: {e}" for e in done.get("errors") or []]
+    msg = "\n".join(lines)
+    return {"ok": bool(done.get("ok")) and world, "action": a, "content": msg, "response": msg,
+            "report": {**done, "world_model_runtime": world}, "evidence_source": "self_model_refresh"}
+
+
 from eli.execution.effectors.registry import register as _register
 
 for _action, _fn in {
@@ -476,3 +505,4 @@ for _action, _fn in {
 _register("SELF_UPGRADE", _h_self_upgrade)
 _register("SELF_IMPROVEMENT_LOG", _h_self_improvement_log)
 _register("APPROVE_CANDIDATE", _h_approve_candidate)
+_register("SELF_UPDATE", _h_self_update)

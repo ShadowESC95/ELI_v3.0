@@ -8,7 +8,6 @@ from eli.runtime.identity_validation import (
 )
 from eli.runtime.profile_extractor import extract_patterns_from_text
 from eli.execution.router_enhanced import route
-from eli.runtime.control_contracts import output_violates_evidence
 from eli.cognition.agent_bus import _eli_memory_should_run, _select_agents_for_intent
 from eli.kernel.engine import CognitiveEngine, _eli_bad_identity_self_report_output
 
@@ -82,16 +81,11 @@ def test_self_report_runs_memory_and_reflection_agents():
     assert {"memory", "reflection", "system", "introspection", "orchestrator"} <= runtime_selected
 
 
-def test_identity_control_output_rejects_question_and_pronoun_drift():
-    evidence = json.dumps({
-        "surface": "identity_evidence",
-        "identity": {
-            "name": "ELI",
-            "grounding_sources": ["persona", "memory"],
-        },
-    })
-    assert output_violates_evidence("Who are you based on persona, memory, runtime state?", evidence)
-    assert output_violates_evidence("Your persona is a blend of memory and runtime state.", evidence)
+def test_a_self_report_that_asks_back_or_calls_its_persona_yours_is_not_the_answer():
+    assert _eli_bad_identity_self_report_output("who are you?", "Who are you based on persona, memory, runtime state?")
+    assert _eli_bad_identity_self_report_output("who are you?", "Your persona is a blend of memory and runtime state.")
+    assert not _eli_bad_identity_self_report_output(
+        "who are you?", "I am ELI. My persona is built from what I remember of our talks and what I run on.")
 
 
 def test_identity_self_report_rejects_settings_only_answers():

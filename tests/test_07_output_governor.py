@@ -23,12 +23,7 @@ def test_validate_against_evidence_scaffolding():
     assert "scaffolding_leakage" in [v["kind"] for v in r["violations"]]
 
 def test_validate_against_evidence_fabricated_reliability_percentage():
-    """Live bug (2026-10-02): a META_DIAGNOSTIC answer stated '~51% success rate'
-    for MEDIA_CONTROL. Nothing in the evidence packet computed that number —
-    action_reliability() is never called from _meta_diagnostic_report. This is
-    the figure check this validator already has; it just was not wired into
-    the control-synthesis path that produced that answer (see engine.py's
-    comment at the _validate_ctrl_evidence call site for the fix)."""
+    """A diagnostic answer gave MEDIA_CONTROL a '~51% success rate' that nothing in its evidence worked out."""
     ev = "route current_action META_DIAGNOSTIC agents_used orchestrator knowledge_graph"
     out = "My MEDIA_CONTROL agent has been unreliable recently (~51% success rate across recent runs)."
     r = validate_against_evidence(out, ev)

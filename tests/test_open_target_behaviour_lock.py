@@ -256,7 +256,7 @@ def test_open_app_accepts_app_name_from_the_resolver():
 
 
 def test_plan_is_summarised_not_dumped():
-    from eli.runtime.control_contracts import _trace_text
+    from eli.runtime.last_trace import trace_text
     plan = {
         "type": "quick_direct", "primary_action": "TILE_WINDOWS",
         "reasoning_mode": "quick", "query_class": "GENERAL",
@@ -265,7 +265,7 @@ def test_plan_is_summarised_not_dumped():
         "stage_matrix": [{"stage": i, "skippable": False} for i in range(1, 13)],
         "mode_contract": {"runtime": {"degrade_path": [{"priority": p} for p in range(3)]}},
     }
-    text = _trace_text({"request_id": "req-1", "action": "TILE_WINDOWS",
+    text = trace_text({"request_id": "req-1", "action": "TILE_WINDOWS",
                         "aggregated_confidence": 0.3, "plan": plan})
     assert "stage_matrix" not in text and "degrade_path" not in text, text
     assert "quick_direct" in text and "TILE_WINDOWS" in text

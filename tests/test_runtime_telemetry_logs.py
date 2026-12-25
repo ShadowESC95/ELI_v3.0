@@ -16,7 +16,7 @@ import sqlite3
 import pytest
 
 from eli.execution.router_enhanced import route
-from eli.runtime import control_contracts as cc
+from tests._state_env import state_env
 
 
 @pytest.mark.parametrize("text", [
@@ -46,31 +46,38 @@ def test_a_complaint_that_mentions_the_logs_is_not_a_request_for_them(text):
     assert str(route(text).get("action")) != "EXPLAIN_LAST_RESPONSE"
 
 
-def test_last_response_evidence_includes_real_dispatch_telemetry(monkeypatch):
-    fake = [
-        {"ts": 1.0, "action": "CHAT",
-         "agents_used": ["memory", "orchestrator"], "confidence": 0.62,
-         "elapsed_ms": 809.0, "ok": True, "summary": "x"},
-    ]
-    monkeypatch.setattr("eli.cognition.agent_bus.recent_dispatches", lambda limit=8: fake)
-    monkeypatch.setattr(cc, "_last_trace", lambda engine=None: {"request_id": "req-1"})
-    ev = cc.build_control_evidence(engine=None, action="EXPLAIN_LAST_RESPONSE",
-                                   args={}, user_input="agent logs for that cycle")
+def _dispatched(tmp_path, monkeypatch, *rows):
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    from eli.core.paths import agent_db_path
+    db = agent_db_path()
+    db.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(db)
+    con.execute("""CREATE TABLE IF NOT EXISTS agent_dispatches (id INTEGER PRIMARY KEY, ts REAL, action TEXT,
+                   agents_used TEXT, confidence REAL, elapsed_ms REAL, ok INTEGER, summary TEXT)""")
+    con.executemany("INSERT INTO agent_dispatches (ts, action, agents_used, confidence, elapsed_ms, ok, summary) "
+                    "VALUES (?,?,?,?,?,?,?)", rows)
+    con.commit()
+    con.close()
+
+
+def test_last_response_evidence_includes_real_dispatch_telemetry(tmp_path, monkeypatch):
+    _dispatched(tmp_path, monkeypatch, (1.0, "CHAT", "memory,orchestrator", 0.62, 809.0, 1, "x"))
+    from eli.execution.executor_enhanced import execute
+    from eli.runtime.last_trace import save_last_trace
+    save_last_trace({"request_id": "req-1", "action": "CHAT"})
+    ev = execute("EXPLAIN_LAST_RESPONSE", {})
     text = ev["content"]
     assert "Recent agent-dispatch telemetry" in text
     assert "elapsed=809ms" in text and "memory, orchestrator" in text
     assert ev["evidence_source"] == "last_trace+telemetry"
 
 
-def test_evidence_ok_even_when_no_trace_but_telemetry_exists(monkeypatch):
-    """The confabulation was 'no logs' — telemetry alone makes the evidence usable."""
-    monkeypatch.setattr(cc, "_last_trace", lambda engine=None: {})
-    monkeypatch.setattr("eli.cognition.agent_bus.recent_dispatches",
-                        lambda limit=8: [{"ts": 1.0, "action": "CHAT", "agents_used": ["memory"],
-                                          "confidence": 0.9, "elapsed_ms": 100.0, "ok": True,
-                                          "summary": "x"}])
-    ev = cc.build_control_evidence(engine=None, action="EXPLAIN_LAST_RESPONSE",
-                                   args={}, user_input="metrics for that cycle")
+def test_evidence_ok_even_when_no_trace_but_telemetry_exists(tmp_path, monkeypatch):
+    """It said it had no logs: the telemetry alone is something to answer from."""
+    _dispatched(tmp_path, monkeypatch, (1.0, "CHAT", "memory", 0.9, 100.0, 1, "x"))
+    from eli.execution.executor_enhanced import execute
+    ev = execute("EXPLAIN_LAST_RESPONSE", {})
     assert ev["ok"] is True
     assert "Recent agent-dispatch telemetry" in ev["content"]
 

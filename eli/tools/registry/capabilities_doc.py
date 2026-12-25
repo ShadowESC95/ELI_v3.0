@@ -268,6 +268,9 @@ _add("Memory & profile", "MEMORY_STORE", "Store a durable fact", "“remember th
 _add("Memory & profile", "MEMORY_RECALL", "Recall stored facts", "“what do you remember about my car”", shown="quick",
      searches=("your memory", "your memories", "memory", "your records", "our conversations"), takes={"query": "what to recall"}, needs=("query",))
 _add("Memory & profile", "MEMORY_FORGET", "Delete matching memories and everything derived from them, after confirmation", "“forget that my locker is 212”", shown="always", explicit=True, takes={"query": "what to forget"}, needs=("query",))
+_add("Memory & profile", "MEMORY_AUDIT", "Why ELI believes something: the memories and logged events behind it",
+     "“memory audit for my car”", "“why did you think I moved house”", direct=True,
+     takes={"query": "the belief"}, needs=("query",))
 _add("Memory & profile", "PERSONAL_MEMORY_SUMMARY", "Summary of what ELI knows about you", "“what do you know about me”", shown="quick", direct=True, takes={})
 _add("Memory & profile", "PERSONAL_MEMORY_DEEP_EXPLAIN", "Deep, sourced profile explanation", "“explain everything you know about me and where it's stored”", shown="quick", direct=True)
 _add("Memory & profile", "USER_IDENTITY_SUMMARY", "Who the user is", "“who am I”", "“what's my nickname”", shown="quick", direct=True,
@@ -300,7 +303,7 @@ _add("Plugins", "MCP_DOCTOR", "Check MCP servers: launch preflight and handshake
      runs={w: {} for w in ("mcp doctor", "mcp check")}, takes={})
 _add("Self-maintenance", "SELF_IMPROVEMENT_LOG", "Show the self-improvement log", "“show your self-improvement log”", shown="always", direct=True, takes={})
 _add("Self-maintenance", "SELF_UPGRADE", "git pull → deps → rebuild indexes", "“upgrade yourself”", shown="always", direct=True, explicit=True, effect="self-modification", takes={})
-_add("Self-maintenance", "SELF_UPDATE", "Self-update (control-contract)", "“update yourself”", shown="always", direct=True, explicit=True, effect="self-modification", takes={})
+_add("Self-maintenance", "SELF_UPDATE", "Refresh what ELI holds about itself and you from live state", "“update yourself”", shown="always", direct=True, explicit=True, effect="self-modification", takes={})
 _add("Self-maintenance", "SELF_TEST", "Run internal self-tests", "“run a self test”", shown="always", direct=True,
      runs={w: {} for w in ("self test", "self-test", "self tests", "self-tests")}, takes={})
 _add("Self-maintenance", "RUN_TESTS", "Run the pytest suite and summarise the results document", "“run the test suite”", "“generate a test report”",

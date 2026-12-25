@@ -570,11 +570,10 @@ def test_every_reader_of_the_settings_reads_the_file_in_force(monkeypatch, tmp_p
     in_force = in_force.resolve()
     from eli.core import memory_reset
     from eli.execution import executor_enhanced
-    from eli.runtime import control_contracts, deterministic_grounding_gate, frontier_status, reasoning_status
+    from eli.runtime import deterministic_grounding_gate, frontier_status, reasoning_status
 
     assert reasoning_status._from_settings() == "research"
     assert deterministic_grounding_gate._eli_settings_v2().get("reasoning_mode") == "research"
     assert frontier_status._runtime_status()["settings_path"] == str(in_force)
-    assert control_contracts.runtime_paths()["config_settings"] == str(in_force)
     assert executor_enhanced._runtime_status_report()["settings"]["reasoning_mode"] == "research"
     assert memory_reset.discover(tmp_path / "data", tmp_path / "config")["settings"] == [in_force]

@@ -1,33 +1,12 @@
-"""Locks on "what was the last message you sent" answering about THIS session,
-with the message in it.
-
-Observed live at 2.1.96. Asked at 17:32, ELI reported route_action
-PERSONAL_MEMORY_DEEP_EXPLAIN with agents memory/system/orchestrator — a turn
-that never happened in that session. Its saved_at was 15:46:36: 106 minutes and
-one application restart earlier, from a session already closed.
-
-Three faults stacked:
-
-1. `last_trace.json` is one file that outlives the process, and nothing marked
-   which run wrote it.
-2. Request ids restart at req-000001 every session, so the stale payload was
-   indistinguishable from a live one by id — it even collided exactly.
-3. Every ordinary GUI turn is a STREAMED chat, and the streaming path never
-   persisted a trace at all. engine.py:13196 already says so in prose: "an
-   output guard in _finalize_chat_result (streaming never reaches it)". So the
-   newest trace on disk was whatever non-streamed action last ran, at any point
-   in history.
-
-And underneath all three: the trace recorded `response_chars` but never the
-response, so the question could not be answered even with a correct trace.
-"""
+""""What was the last message you sent" is answered from this run's trace, with the message in it. A trace from
+an earlier run was reported as the last reply: the file outlives the process and request ids restart every run."""
 import json
 import os
 
 import pytest
 
 from eli.runtime import last_trace as lt
-from eli.runtime.control_contracts import _trace_text, _trace_header_line, build_control_evidence
+from eli.runtime.last_trace import trace_header_line, trace_text
 
 
 @pytest.fixture(autouse=True)
@@ -93,29 +72,29 @@ def _trace(**over):
 
 
 def test_the_message_is_quoted():
-    out = _trace_text(_trace())
+    out = trace_text(_trace())
     assert "You're right—no need to correct you." in out
 
 
 def test_the_message_comes_before_the_telemetry():
     """It answered with request ids and confidence scores and never said what the
     message was. The answer leads; the trace supports it."""
-    out = _trace_text(_trace())
+    out = trace_text(_trace())
     assert out.index("You're right") < out.index("request_id")
 
 
 def test_what_it_was_replying_to_is_shown():
-    assert "I spelt it right" in _trace_text(_trace())
+    assert "I spelt it right" in trace_text(_trace())
 
 
 def test_truncation_is_marked_not_silent():
-    out = _trace_text(_trace(response_text="a" * 50, response_truncated=True))
+    out = trace_text(_trace(response_text="a" * 50, response_truncated=True))
     assert "…" in out
 
 
 def test_telemetry_is_still_present():
     """The trace block is still wanted — it just is not the whole answer."""
-    out = _trace_text(_trace())
+    out = trace_text(_trace())
     for field in ("request_id", "agents_used", "grounding_confidence"):
         assert field in out
 
@@ -123,36 +102,37 @@ def test_telemetry_is_still_present():
 def test_a_trace_without_text_still_renders():
     """Traces written by paths that do not carry the reply must not crash the
     report — they just cannot lead with a quote."""
-    out = _trace_text(_trace(response_text="", user_input=""))
+    out = trace_text(_trace(response_text="", user_input=""))
     assert "Previous-response trace evidence:" in out
     assert "Last message I sent:" not in out
 
 
 def test_no_trace_says_so_rather_than_inventing_one():
-    assert "trace_available: false" in _trace_text({})
+    assert "trace_available: false" in trace_text({})
 
 
 def test_header_line_states_action_confidence_agents_grounded():
-    out = _trace_header_line(_trace(route_action="NEWS_FETCH", confidence_label="very high",
+    out = trace_header_line(_trace(route_action="NEWS_FETCH", confidence_label="very high",
                                      agents_used=["system", "voice", "file_code"], grounded=True))
     assert out == "That was a NEWS_FETCH reply — very high confidence, 3 agents, grounded."
 
 
 def test_header_line_empty_for_no_trace():
-    assert _trace_header_line({}) == ""
+    assert trace_header_line({}) == ""
 
 
 def test_header_line_derives_only_from_fields_already_in_the_trace():
-    """No new data source — every word traces back to a field _trace_text already uses."""
+    """No new data source — every word traces back to a field trace_text already uses."""
     t = _trace(route_action="CHAT", confidence_label="low", agents_used=[], grounded=False)
-    out = _trace_header_line(t)
+    out = trace_header_line(t)
     assert "CHAT" in out and "low" in out
     assert "grounded" not in out
 
 
 def test_explain_last_response_leads_with_the_header_then_the_trace():
-    engine = type("E", (), {"_last_request_meta": _trace()})()
-    result = build_control_evidence(engine, "EXPLAIN_LAST_RESPONSE", {}, "what happened?")
+    from eli.execution.executor_enhanced import execute
+    lt.save_last_trace(_trace())
+    result = execute("EXPLAIN_LAST_RESPONSE", {})
     text = result["content"]
     assert text.startswith("That was a CHAT reply")
     assert text.index("That was a CHAT reply") < text.index("Previous-response trace evidence:")

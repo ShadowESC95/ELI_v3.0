@@ -81,9 +81,8 @@ def test_the_outer_execute_answers_no_action_itself():
     assert not inline, f"answered inline in execute(): {inline}"
     explain = {"EXPLAIN_GGUF_DIAGNOSTICS", "EXPLAIN_FAILURE_LOG", "EXPLAIN_LAST_FAILURE"}
     assert explain <= registered_actions()
-    pre = next(n for n in ast.parse(EXECUTOR.read_text(encoding="utf-8")).body
-               if isinstance(n, ast.FunctionDef) and n.name == "_action_pre_dispatch")
-    assert not explain & set(_inline_actions(pre)), "a registered action is answered again before the registry"
+    assert not any(isinstance(n, ast.FunctionDef) and n.name == "_action_pre_dispatch"
+                   for n in ast.parse(EXECUTOR.read_text(encoding="utf-8")).body), "an action is answered before the registry"
 
 
 def test_what_works_is_answered_by_the_failure_log_effector(monkeypatch):
@@ -166,11 +165,9 @@ def test_files_screenshots_and_the_user_info_are_their_effectors_on_the_recorded
     from eli.perception import os_controller
 
     load_all()
-    pre = next(n for n in ast.parse(EXECUTOR.read_text(encoding="utf-8")).body
-               if isinstance(n, ast.FunctionDef) and n.name == "_action_pre_dispatch")
-    theirs = {"READ_FILE", "SCREENSHOT", "REFRESH_USER_INFO", "PERSONA_REFRESH", "USER_INFO_REPORT", "MEMORY_RECALL"}
+    theirs = {"READ_FILE", "SCREENSHOT", "REFRESH_USER_INFO", "PERSONA_REFRESH", "USER_INFO_REPORT", "MEMORY_RECALL",
+              "SELF_UPDATE", "EXPLAIN_LAST_RESPONSE", "MEMORY_AUDIT"}
     assert theirs <= registry.registered_actions()
-    assert not theirs & set(_inline_actions(pre)), "answered again before the registry"
     for copy in ("_eli_safe_read_file", "_eli_safe_screenshot", "_eli_is_identity_memory_query"):
         assert not hasattr(ex, copy), copy
     captured, recorded = [], []

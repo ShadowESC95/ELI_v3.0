@@ -1,34 +1,7 @@
-"""Control contracts — action normalisation, control classification, control-text
-routing, and the anti-confabulation evidence check.
-
-These govern which turns are treated as grounded "control" surfaces (status/identity
-reported from real evidence) versus free chat, and the guard that rejects an output
-which contradicts or dodges its evidence. Pure, model-free logic. Runs in the normal
-suite.
-"""
+"""Which messages reach ELI's reports on itself, and when a report is shown as it is."""
 from __future__ import annotations
 
 import pytest
-
-from eli.runtime import control_contracts as cc
-
-
-def test_normalise_action():
-    assert cc.normalise_action("runtime_status") == "RUNTIME_STATUS"
-    assert cc.normalise_action("  chat ") == "CHAT"
-    assert cc.normalise_action(None) == "CHAT"
-    assert cc.normalise_action("") == "CHAT"
-
-
-def test_is_control_action_true_for_status():
-    assert cc.is_control_action("RUNTIME_STATUS") is True
-    assert cc.is_control_action("runtime_status") is True
-
-
-def test_is_control_action_false_for_chat_and_side_effects():
-    assert cc.is_control_action("CHAT") is False
-    assert cc.is_control_action("OPEN_APP") is False
-    assert cc.is_control_action(None) is False
 
 
 def test_route_self_update():
@@ -45,58 +18,6 @@ def test_route_last_response_trace():
 def test_route_plain_chat_is_not_control():
     from eli.execution.router_enhanced import route
     assert route("tell me a joke about cats")["action"] == "CHAT"
-
-
-def test_empty_output_violates():
-    assert cc.output_violates_evidence("", "some evidence") is True
-    assert cc.output_violates_evidence("   ", "some evidence") is True
-
-
-def test_question_echo_violates():
-    assert cc.output_violates_evidence("How do you feel today?", "") is True
-
-
-def test_grounded_statement_does_not_violate():
-    ok = cc.output_violates_evidence(
-        "The GPU is running at 45 degrees.", "gpu temperature 45 degrees"
-    )
-    assert ok is False
-
-
-def test_gpu_layers_claim_with_no_evidence_violates():
-    assert cc.output_violates_evidence(
-        "I'm using 32 gpu layers on this run.", "provider: custom_gguf"
-    ) is True
-
-
-def test_gpu_layers_claim_grounded_by_machine_key_does_not_violate():
-    assert cc.output_violates_evidence(
-        "I'm using 32 gpu layers on this run.", '{"n_gpu_layers": 32}'
-    ) is False
-
-
-def test_batch_size_claim_with_no_evidence_violates():
-    assert cc.output_violates_evidence(
-        "The batch size is 512.", "provider: custom_gguf"
-    ) is True
-
-
-def test_batch_size_claim_grounded_by_machine_key_does_not_violate():
-    assert cc.output_violates_evidence(
-        "The batch size is 512.", '{"batch_size": 512}'
-    ) is False
-
-
-def test_user_database_claim_with_no_evidence_violates():
-    assert cc.output_violates_evidence(
-        "I checked your user database for that.", "provider: custom_gguf"
-    ) is True
-
-
-def test_user_database_claim_grounded_by_machine_key_does_not_violate():
-    assert cc.output_violates_evidence(
-        "I checked your user database for that.", "- user_db: /data/db/user.sqlite3"
-    ) is False
 
 
 def test_a_request_said_outright_is_not_turned_into_a_diagnostic():

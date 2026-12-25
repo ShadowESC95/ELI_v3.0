@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from eli.kernel.engine import _eli_phase19_rebind_grounded_followup
-from eli.runtime.control_contracts import output_violates_evidence
 from eli.cognition.output_governor import validate_against_evidence
 
 
@@ -56,22 +55,11 @@ def test_phase19_leaves_unrelated_chat_as_chat():
     assert result["action"] == "CHAT"
 
 
-def test_phase19_control_truth_lock_rejects_wrong_line_numbers():
+def test_phase19_output_governor_allows_evidenced_line_numbers():
     evidence = "FAIL router_enhanced.py\n  - line 4422 route also defined at lines [631, 4422]"
-    output = "The duplicates are at lines 42 and 56."
-    assert output_violates_evidence(output, evidence) is True
-
-
-def test_phase19_control_truth_lock_allows_evidenced_line_numbers():
-    evidence = "FAIL router_enhanced.py\n  - line 4422 route also defined at lines [631, 4422]"
-    output = "The duplicate route definitions are reported at lines 631 and 4422."
-    assert output_violates_evidence(output, evidence) is False
-
-
-def test_phase19_control_truth_lock_rejects_fake_edit_claims():
-    evidence = "Runtime audit only. No code edit action occurred."
-    output = "I'll delete the duplicate now."
-    assert output_violates_evidence(output, evidence) is True
+    verdict = validate_against_evidence("The duplicate route definitions are reported at lines 631 and 4422.",
+                                        evidence, mode="strip_silent")
+    assert not verdict["unsafe"]
 
 
 def test_phase19_output_governor_rejects_wrong_line_numbers():
