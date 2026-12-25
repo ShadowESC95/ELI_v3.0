@@ -27,13 +27,6 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "").strip().lower())
 
 
-def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
-
-
 def _load() -> List[Dict[str, Any]]:
     path = _log_path()
     if not path.exists():
@@ -52,7 +45,8 @@ def _prune(records: List[Dict[str, Any]], now: float) -> List[Dict[str, Any]]:
 
 
 def _save(records: List[Dict[str, Any]]) -> None:
-    _atomic_write(_log_path(), json.dumps(records, indent=2))
+    from eli.core.secure_io import secure_write_text
+    secure_write_text(_log_path(), json.dumps(records, indent=2), mode=0o644)
 
 
 def start_or_resume(raw: str, commands: List[str], now: Optional[float] = None) -> Dict[str, Any]:

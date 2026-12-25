@@ -42,9 +42,6 @@ def _paths() -> Dict[str, Path]:
         "profile": profile_path,
     }
 
-def _atomic_write_json(path: Path, obj: Dict[str, Any]) -> None:
-    secure_write_text(path, json.dumps(obj, indent=2, ensure_ascii=False) + "\n")
-
 def _load_json(path: Path, default: Any) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -69,7 +66,7 @@ def _load_meta() -> Dict[str, Any]:
     return meta
 
 def _save_meta(meta: Dict[str, Any]) -> None:
-    _atomic_write_json(_paths()["meta"], meta)
+    secure_write_text(_paths()["meta"], json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
 
 
 def _active_user_id() -> str:

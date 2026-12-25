@@ -4,13 +4,13 @@ import json
 import re
 import os
 import shutil
-import tempfile
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Any, Optional
 
+from eli.core.secure_io import secure_write_text
 from eli.planning.goal_models import GoalSpec
 from eli.utils.log import get_logger
 
@@ -37,22 +37,6 @@ def goal_store_path() -> Path:
     path = _default_goal_store()
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    """A scratch file of its own for every write, then one rename: a shared goals.json.tmp let two
-    writers interleave on it and leave a partial file."""
-    fd, scratch = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        os.replace(scratch, path)
-    except BaseException:
-        try:
-            os.unlink(scratch)
-        except OSError:
-            pass
-        raise
 
 
 def _read(path: Path) -> List[GoalSpec]:
@@ -111,7 +95,7 @@ def editing() -> Iterator[List[GoalSpec]]:
         yield goals
         after = _dump(goals)
         if after != before:
-            _atomic_write(path, after)
+            secure_write_text(path, after)
 
 
 def save_goals(goals: List[GoalSpec]) -> Path:
@@ -123,7 +107,7 @@ def save_goals(goals: List[GoalSpec]) -> Path:
         except GoalStoreUnreadable as exc:
             _keep_aside(path, exc)
             raise
-        _atomic_write(path, _dump(goals))
+        secure_write_text(path, _dump(goals))
     return path
 
 
