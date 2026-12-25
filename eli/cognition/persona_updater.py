@@ -221,11 +221,8 @@ def _get_session_narrative(memory: Any, limit: int = 3) -> List[str]:
         try:
             out: List[str] = []
             try:
-                _has = con.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' "
-                    "AND name='session_summaries'"
-                ).fetchone()
-                if _has:
+                from eli.utils.sqlite_meta import table_exists
+                if table_exists(con, "session_summaries"):
                     rows = con.execute(
                         """
                         SELECT COALESCE(summary, content, '')

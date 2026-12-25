@@ -171,6 +171,24 @@ def test_every_memory_count_answer_reads_the_one_counter(tmp_path, monkeypatch):
     assert stats["memories"] == have["memories"]
 
 
+def test_the_memory_status_lists_every_table_that_holds_rows(tmp_path, monkeypatch):
+    """Its list of tables read both databases again through a LIKE filter whose wildcards also left out a table with
+    "fts" one letter in."""
+    import sqlite3
+    from eli.execution.executor_enhanced import execute
+    from eli.memory.memory import Memory
+    user = tmp_path / "user.sqlite3"
+    for name in ("ELI_USER_DB", "ELI_MEMORY_DB"):
+        monkeypatch.setenv(name, str(user))
+    monkeypatch.setenv("ELI_AGENT_DB", str(tmp_path / "agent.sqlite3"))
+    Memory(db_path=user)
+    with sqlite3.connect(user) as con:
+        con.execute("CREATE TABLE shifts_log (day TEXT)")
+        con.execute("INSERT INTO shifts_log VALUES ('monday')")
+    listed = execute("MEMORY_STATUS", {})["content"].split("DATABASE SCHEMA", 1)[1]
+    assert "shifts_log(1)" in listed and "_fts_" not in listed
+
+
 def test_what_the_memories_hold_is_read_from_the_store_in_use(tmp_path, monkeypatch):
     """It read a database under the program's own folder, which an installed ELI does not have, so it
     found nothing; and a question put to ELI, or ELI saying how many memories it has, is no memory."""

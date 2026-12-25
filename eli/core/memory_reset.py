@@ -269,8 +269,8 @@ def rebuild_after_reset(verbose: bool = False) -> Dict[str, Any]:
 
 
 def _table_counts(conn: sqlite3.Connection) -> Dict[str, int]:
-    names = [n for (n,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
-    return {n: conn.execute(f'SELECT COUNT(*) FROM "{n}"').fetchone()[0] for n in names}
+    from eli.utils.sqlite_meta import table_names
+    return {n: conn.execute(f'SELECT COUNT(*) FROM "{n}"').fetchone()[0] for n in table_names(conn)}
 
 
 def backup_db(src_path: Path, dest: Path) -> Dict[str, int]:

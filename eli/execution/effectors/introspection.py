@@ -138,7 +138,7 @@ def _h_memory_status(a, args):
                 'report': rep, 'content': txt, 'response': txt}
     rep = e._memory_status_report(); txt = e._format_memory_status(rep)
     try:
-        txt += '\n\n' + e._get_db_schema_evidence()
+        txt += '\n\n' + e._get_db_schema_evidence(rep)
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     return {'ok': bool(rep.get('ok', True)), 'action': a, 'report': rep, 'content': txt, 'response': txt}

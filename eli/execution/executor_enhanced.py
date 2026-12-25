@@ -1652,34 +1652,19 @@ def _format_runtime_status(report: Dict[str, Any]) -> str:
 
     return '\n'.join(lines)
 
-def _get_db_schema_evidence() -> str:
-    """The SQLite databases' real table names and row counts."""
-    import sqlite3
-    paths = get_paths()
-    db_files = {
-        "user.sqlite3": Path(paths.user_db),
-        "agent.sqlite3": Path(paths.agent_db),
-    }
+def _get_db_schema_evidence(report: Dict[str, Any]) -> str:
+    """The user and agent databases' tables that hold rows, with their counts, as the memory status report read them
+    (FTS index tables left out)."""
+    paths, schema = report.get("paths") or {}, report.get("schema") or {}
     lines = ["DATABASE SCHEMA (ground truth from live introspection):"]
-    for name, path in db_files.items():
-        if not path.exists():
-            lines.append(f"  {name}: NOT FOUND")
+    for key in ("user_db", "agent_db"):
+        where = Path(str(paths.get(key) or ""))
+        counts = {t: n for t, n in (schema.get(key) or {}).items() if "_fts_" not in t and n}
+        if not where.is_file():
+            lines.append(f"  {where.name or key}: NOT FOUND")
             continue
-        try:
-            conn = sqlite3.connect(str(path))
-            tables = [r[0] for r in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_fts_%' ORDER BY name"
-            ).fetchall()]
-            tbl_info = []
-            for t in tables:
-                _row = conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()
-                count = _row[0] if _row else 0
-                if count > 0:
-                    tbl_info.append(f"{t}({count})")
-            conn.close()
-            lines.append(f"  {name}: {', '.join(tbl_info) if tbl_info else 'all tables empty'}")
-        except Exception as e:
-            lines.append(f"  {name}: error reading — {e}")
+        held = [f"{t}({n})" if n > 0 else f"{t}(could not be counted)" for t, n in sorted(counts.items())]
+        lines.append(f"  {where.name}: {', '.join(held) if held else 'all tables empty'}")
     return "\n".join(lines)
 
 def _memory_status_report() -> Dict[str, Any]:

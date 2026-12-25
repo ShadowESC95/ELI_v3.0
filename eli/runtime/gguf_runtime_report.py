@@ -35,9 +35,8 @@ def query_executor_failures(*, limit: int = 50) -> List[Dict[str, Any]]:
         con = sqlite3.connect(str(db))
         con.row_factory = sqlite3.Row
         try:
-            if not con.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='failures'"
-            ).fetchone():
+            from eli.utils.sqlite_meta import table_exists
+            if not table_exists(con, "failures"):
                 return []
             rows = con.execute(
                 """

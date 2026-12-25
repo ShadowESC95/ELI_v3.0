@@ -811,10 +811,11 @@ def known_identifiers() -> frozenset:
     try:
         import sqlite3
         from eli.core.paths import agent_db_path, user_db_path
+        from eli.utils.sqlite_meta import table_names
         for db in (user_db_path(), agent_db_path()):
             con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1.0)
             try:
-                names.update(r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'"))
+                names.update(table_names(con))
             finally:
                 con.close()
     except Exception:

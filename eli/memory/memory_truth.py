@@ -55,12 +55,8 @@ def inspect_sqlite(path: Path) -> Dict[str, Any]:
     try:
         con = sqlite3.connect(str(path))
         cur = con.cursor()
-        tables = [
-            str(r[0])
-            for r in cur.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
-            ).fetchall()
-        ]
+        from eli.utils.sqlite_meta import table_names
+        tables = table_names(cur)
         out["tables"] = tables
         for table in tables:
             out["counts"][table] = _count_table(cur, table)
