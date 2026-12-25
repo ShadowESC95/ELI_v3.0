@@ -42,6 +42,16 @@ _STATES = re.compile(r"\b(?:is|are|was|were|am|isn'?t|aren'?t|wasn'?t|weren'?t|h
                      r"saying|seems?|needs?|needed|does|did|doesn'?t|didn'?t)\b", re.I)
 
 
+def _asks_about_what_is_kept_of_them(asked: str) -> bool:
+    """One sentence that asks how ELI's memory holds what it knows of the user ("what is in your memory about me?",
+    "how is my memory personalised?"), not their own memory. Read sentence by sentence: a long message holding a
+    question somewhere and "about me" somewhere else got the memory report in place of an answer."""
+    return (_pm_asks_something(asked) and not _pm_own_faculty(asked) and "memory" in asked
+            and (any(w in asked for w in ("personal", "personalised", "personalized", "about me", "my memory"))
+                 or (("internals" in asked or "internally" in asked)
+                     and re.search(r"\b(my|me|about me|stored about me)\b", asked) is not None)))
+
+
 def _sentences_that_ask(raw: str) -> list:
     """The sentences of a message that ask for something, lower case: a question or a request
     (`_pm_asks_something`), an instruction ("show me the logs"), or a bare phrase naming what is
@@ -129,31 +139,10 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
             },
         }
 
-    _pm_text = low
-    if (
-        not _eli_memory_runtime_route_lock_should_trigger(_pm_text)
-        and _pm_asks_something(_pm_text)
-        and not _pm_own_faculty(_pm_text)
-        and ("memory" in _pm_text)
-        and (
-            "personal" in _pm_text
-            or "personalised" in _pm_text
-            or "personalized" in _pm_text
-            or "about me" in _pm_text
-            or "my memory" in _pm_text
-            or (
-                ("internals" in _pm_text or "internally" in _pm_text)
-                and re.search(r"\b(my|me|about me|stored about me)\b", _pm_text)
-            )
-        )
-    ):
-        return {
-            "action": "PERSONAL_MEMORY_DEEP_EXPLAIN",
-            "confidence": 0.99,
-            "source": "router.personal_memory_precedence",
-            "reason": "personalised/internal memory explanation must not be captured by generic memory runtime route",
-            "query": text if 'text' in locals() else (_pm_text or ""),
-        }
+    if not _eli_memory_runtime_route_lock_should_trigger(low) and any(
+            _asks_about_what_is_kept_of_them(asked) for asked in _sentences_that_ask(raw)):
+        from eli.execution.route_contracts import personal_memory_deep_route
+        return personal_memory_deep_route(raw)
 
     if re.fullmatch(
         r"(?:(?:please|pls|can you|could you|now)\s+)*"

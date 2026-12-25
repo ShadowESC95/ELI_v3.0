@@ -39,3 +39,13 @@ def test_correction_after_data_dump_routes_to_chat():
     out = route("answer properly, i did not ask for a data dump")
     assert out["action"] == "CHAT"
     assert out.get("meta", {}).get("matched_by") == "router.correction_chat"
+
+
+def test_a_long_message_mentioning_memory_somewhere_is_not_a_memory_report():
+    """A question in one sentence and "about me" or "memory" in others got the personal-memory report."""
+    said = "Ha, my memory says the gig was in March. The posters are still on the wall. Which band was supporting?"
+    assert route(said)["action"] != "PERSONAL_MEMORY_DEEP_EXPLAIN"
+
+
+def test_a_question_about_what_is_kept_of_the_user_gets_the_personal_memory_report():
+    assert route("how is your memory personalised to me?")["action"] == "PERSONAL_MEMORY_DEEP_EXPLAIN"
