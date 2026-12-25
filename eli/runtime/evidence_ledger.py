@@ -11,9 +11,9 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 
 def _default_db_path() -> Path:
-    from eli.core.paths import get_user_db_path
+    from eli.core.paths import user_db_path
 
-    return Path(get_user_db_path()).expanduser().resolve()
+    return Path(user_db_path()).expanduser().resolve()
 
 
 def _json(value: Any) -> str:

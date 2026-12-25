@@ -13,7 +13,6 @@ import subprocess
 import sys
 from typing import Sequence
 
-from eli.core.paths import project_root as _project_root
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -58,22 +57,6 @@ def pip_install(*packages: str, quiet: bool = True, timeout_s: int = 600) -> boo
         return True
     except Exception:
         log.debug("package_bootstrap: pip install failed for %s", packages, exc_info=True)
-        return False
-
-
-def pip_install_requirements(filename: str, *, quiet: bool = True) -> bool:
-    path = _project_root() / filename
-    if not path.is_file():
-        log.warning("package_bootstrap: requirements file missing: %s", path)
-        return False
-    cmd = [sys.executable, "-m", "pip", "install", "-r", str(path)]
-    if quiet:
-        cmd.append("--quiet")
-    try:
-        subprocess.check_call(cmd, timeout=900)
-        return True
-    except Exception:
-        log.debug("package_bootstrap: requirements install failed for %s", path, exc_info=True)
         return False
 
 

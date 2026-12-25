@@ -482,14 +482,6 @@ def ensure_dirs():
     return PATHS
 
 
-def get_user_db_path() -> Path:
-    """Backward compat alias."""
-    return user_db_path()
-
-def get_agent_db_path() -> Path:
-    """Backward compat alias."""
-    return agent_db_path()
-
 def project_root() -> Path:
     env = os.environ.get("ELI_PROJECT_ROOT")
     if env:

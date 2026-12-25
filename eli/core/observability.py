@@ -1,8 +1,6 @@
 """Runtime observability — failure ring + operator-facing diagnostics."""
 from __future__ import annotations
 
-from typing import Any, Dict
-
 from eli.core.failure_ring import recent as _recent_failures, record_suppressed, stats as _failure_stats
 
 
@@ -29,9 +27,3 @@ def recent_failure_report(*, limit: int = 16) -> str:
     return "\n".join(lines)
 
 
-def observability_snapshot() -> Dict[str, Any]:
-    """Structured payload for META_DIAGNOSTIC / operator surfaces."""
-    return {
-        "failure_ring": _failure_stats(),
-        "recent_failures": _recent_failures(limit=8),
-    }
