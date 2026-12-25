@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import pickle
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict
@@ -17,29 +16,50 @@ def store_paths() -> Dict[str, Path]:
             "index": Path(index), "meta": Path(meta)}
 
 
-def _count_table(cur: sqlite3.Cursor, table: str) -> int | None:
+def _quoted(table: str) -> str:
+    return '"' + table.replace('"', '""') + '"'
+
+
+def _whose_rows(cur: sqlite3.Cursor, table: str, tables: list, key: str) -> tuple | None:
+    """(" WHERE ...", params) keeping a member's rows of `table` (key: policy.owner_key), "" for the owner, who is
+    counted every row. A member's rows are those under their id, and the rows of a table that indexes theirs: an
+    FTS table's by its rowid, a table's by its memory_id. None: the table keeps nothing of theirs."""
+    if not key:
+        return "", ()
+    from eli.utils.sqlite_meta import table_columns
+    cols = table_columns(cur, table)
+    if "user_id" in cols:
+        return " WHERE user_id = ?", (key,)
+    base, link = (table[:-4], "rowid") if table.endswith("_fts") else ("memories", "memory_id")
+    if link in ("rowid", *cols) and base in tables and "user_id" in table_columns(cur, base):
+        return f" WHERE {link} IN (SELECT id FROM {_quoted(base)} WHERE user_id = ?)", (key,)
+    return None
+
+
+def _count_table(cur: sqlite3.Cursor, table: str, where: tuple = ("", ())) -> int | None:
     try:
-        safe = '"' + table.replace('"', '""') + '"'
-        row = cur.execute(f"SELECT COUNT(*) FROM {safe}").fetchone()
+        row = cur.execute(f"SELECT COUNT(*) FROM {_quoted(table)}{where[0]}", where[1]).fetchone()
         return int(row[0]) if row else 0
     except sqlite3.Error:
         return None
 
 
-def _distinct_conversations(cur: sqlite3.Cursor) -> int | None:
+def _distinct_conversations(cur: sqlite3.Cursor, key: str = "") -> int | None:
     """How many conversations the turns belong to: the distinct sessions of conversation_turns (the legacy
-    `conversations` table nothing writes any more was counted, so this was always 0)."""
+    `conversations` table nothing writes any more was counted, so this was always 0); a member's, of theirs."""
     try:
         row = cur.execute("SELECT COUNT(DISTINCT session_id) FROM conversation_turns "
-                          "WHERE COALESCE(session_id, '') <> ''").fetchone()
+                          "WHERE COALESCE(session_id, '') <> ''" + (" AND user_id = ?" if key else ""),
+                          (key,) if key else ()).fetchone()
         return int(row[0]) if row else 0
     except sqlite3.Error:
         return None
 
 
-def inspect_sqlite(path: Path) -> Dict[str, Any]:
+def inspect_sqlite(path: Path, key: str = "") -> Dict[str, Any]:
     """Every table of one database with its row count, and the conversations its turns belong to. A
-    database that is not there, or a table that cannot be counted, is an error, never a 0."""
+    database that is not there, or a table that cannot be counted, is an error, never a 0. For a member
+    (key) only their own rows, and only the tables that hold any of theirs (_whose_rows)."""
     out: Dict[str, Any] = {
         "path": str(path),
         "exists": path.exists(),
@@ -57,20 +77,24 @@ def inspect_sqlite(path: Path) -> Dict[str, Any]:
         cur = con.cursor()
         from eli.utils.sqlite_meta import table_names
         tables = table_names(cur)
-        out["tables"] = tables
         for table in tables:
-            out["counts"][table] = _count_table(cur, table)
+            where = _whose_rows(cur, table, tables, key)
+            if where is None:
+                continue
+            out["tables"].append(table)
+            out["counts"][table] = _count_table(cur, table, where)
             if out["counts"][table] is None:
                 out["errors"].append(f"{path.name}: {table} could not be counted")
-        if "conversation_turns" in tables:
-            out["conversations"] = _distinct_conversations(cur)
+        if "conversation_turns" in out["tables"]:
+            out["conversations"] = _distinct_conversations(cur, key)
         con.close()
     except Exception as exc:
         out["errors"].append(type(exc).__name__ + ": " + str(exc))
     return out
 
 
-def inspect_vector_store() -> Dict[str, Any]:
+def inspect_vector_store(key: str = "") -> Dict[str, Any]:
+    """The vector index and its entries; for a member (key) the entries that are theirs."""
     where = store_paths()
     index_path = where["index"]
     meta_path = where["meta"]
@@ -103,18 +127,13 @@ def inspect_vector_store() -> Dict[str, Any]:
 
     if meta_path.exists():
         try:
-            if str(meta_path).endswith(".json"):
-                import json as _json
-                with meta_path.open("r", encoding="utf-8") as f:
-                    meta = _json.load(f)
-            else:
-                with meta_path.open("rb") as f:
-                    meta = pickle.load(f)
+            from eli.memory.vector_store import _load_meta
+            meta, _migrating = _load_meta(str(where["meta"]))
             out["meta_type"] = type(meta).__name__
-            try:
-                out["meta_len"] = len(meta)
-            except Exception:
-                out["meta_len"] = None
+            if key:
+                meta = [m for m in meta if isinstance(m, dict) and m.get("user_id") == key]
+                out["faiss_ntotal"] = len(meta)
+            out["meta_len"] = len(meta)
         except Exception as exc:
             out["errors"].append("meta: " + type(exc).__name__ + ": " + str(exc))
 
@@ -123,13 +142,16 @@ def inspect_vector_store() -> Dict[str, Any]:
 
 def memory_truth_report() -> Dict[str, Any]:
     """The one count of what memory holds (memories, turns, conversations, vectors), read from the
-    stores where they are. Every status path formats these numbers rather than counting again."""
+    stores where they are. Every status path formats these numbers rather than counting again. A member
+    asking is counted their own (policy.owner_key); ELI's own store is ELI's, the same for everyone."""
+    from eli.memory.policy import owner_key
+    key = owner_key()
     where = store_paths()
     user_db = where["user_db"]
     agent_db = where["agent_db"]
-    user = inspect_sqlite(user_db)
+    user = inspect_sqlite(user_db, key)
     agent = inspect_sqlite(agent_db)
-    vectors = inspect_vector_store()
+    vectors = inspect_vector_store(key)
 
     user_counts = user.get("counts", {}) if isinstance(user.get("counts"), dict) else {}
     agent_counts = agent.get("counts", {}) if isinstance(agent.get("counts"), dict) else {}

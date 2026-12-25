@@ -163,6 +163,44 @@ def test_a_member_asking_what_was_processed_lately_is_shown_only_their_own(tmp_p
         assert owners in said, said
 
 
+def test_a_member_asking_how_much_is_remembered_is_told_their_own_counts(tmp_path, monkeypatch):
+    """The memory counts were the whole install's: a member was told how many memories, turns and conversations
+    the owner had, and how many vectors theirs were among."""
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_API_USERS_FILE", str(tmp_path / "api_users.json"))
+    from eli.kernel import request_context as rc
+    from eli.memory import memory_truth
+    from eli.memory.memory import get_memory
+    from eli.memory.vector_store import _dump_meta
+    from eli.runtime import api_users
+    assert api_users.add_user("member-7", role="member")["ok"]
+    mem = get_memory()
+    mem.store_memory("The allotment gate code changed to the one on the shed door.", source="user")
+    mem.store_memory("The greenhouse thermometer reads two degrees low.", source="user")
+    mem.add_conversation_turn("user", "Morning, is the frost gone?", session_id="owner-morning")
+    mem.add_conversation_turn("user", "And the wind?", session_id="owner-noon")
+    token = rc.user_id_var.set("member-7")
+    try:
+        mem.store_memory("The bike lock combination is written inside the shed.", source="user")
+        mem.add_conversation_turn("user", "Evening, where did I leave the pump?", session_id="member-evening", user_id="member-7")
+        meta = memory_truth.store_paths()["meta"]
+        assert meta.resolve().is_relative_to(tmp_path.resolve()), meta
+        meta.parent.mkdir(parents=True, exist_ok=True)
+        _dump_meta(str(meta), [{"text": t, "memory_id": n, "user_id": who} for n, (t, who) in enumerate(
+            (("gate code", ""), ("thermometer", ""), ("bike lock", "member-7")), 1)])
+        _path, mine = memory_truth.memory_counts()
+    finally:
+        rc.user_id_var.reset(token)
+    _path, everyone = memory_truth.memory_counts()
+    assert (mine["long_term_memory_rows"], mine["memory_fts_rows"]) == (1, 1), mine
+    assert (mine["conversation_turns"], mine["conversation_records"]) == (1, 1), mine
+    assert mine["learning_replay_rows"] == 0, "learning replay keeps no owner: none of it is a member's"
+    assert mine["faiss_vector_entries"] == 1, mine
+    assert (everyone["long_term_memory_rows"], everyone["conversation_turns"], everyone["conversation_records"]) == (3, 3, 3)
+
+
 def test_a_members_morning_report_holds_only_their_own_day(tmp_path, monkeypatch):
     """The report counted every user's app launches and repeated actions, and listed the files ELI made for anyone;
     the same launches also became the owner's habits."""
