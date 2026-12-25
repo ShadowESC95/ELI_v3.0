@@ -25,23 +25,6 @@ def route_input_agents(text: str, raw: str, low: str, text_l: str):
         if re.search(r"\bclick\s+(?:it|that|this|here|there)\b", low):
             return _mk("GAZE_CLICK", {"button": "left"}, 0.94, matched_by="gaze.click.left")
 
-    if re.search(
-        r"\b(audit|examine|inspect|scan|inventory)\b.{0,40}\b(files?|codebase|source|modules?|scripts?|project\s+files?)\b"
-        r"|\b(list|inventory)\b.{0,40}\b(codebase|source|modules?|scripts?|project\s+files?)\b"
-        r"|\bfile\s+(audit|scan|inventory|check|examination)\b"
-        r"|\baudis?\s+(?:all\s+(?:of\s+)?(?:your|the)\s+)?files?\b"
-        r"|\b(do|perform|run)\s+(?:a\s+)?file\s+audit\b"
-        r"|\blist\s+(?:all\s+)?(?:your\s+)?files?\b",
-        low,
-    ):
-        return _mk(
-            "FILE_AUDIT",
-            {"scope": "eli", "message": raw},
-            0.95,
-            matched_by="router.file_audit",
-            need_grounding=True,
-            task_family="grounded_audit",
-        )
 
     if re.search(
         r"^\W*(?:(?:a|an|the|full|quick)\s+)*(?:runtime\s+audit|system\s+audit|health\s+check|diagnostics?)\W*$"

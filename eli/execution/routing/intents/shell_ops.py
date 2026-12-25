@@ -65,27 +65,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
         return _mk("CLOSE_APP", {"name": name}, 0.9,
                    matched_by="system.close_app")
 
-    m = re.match(r"^(?:list|ls)\s+(.+)$", raw, flags=re.I)
-    if m:
-        captured = m.group(1).strip()
-        if re.fullmatch(r"(?:my\s+|the\s+)?notes?\.?", captured, re.I):
-            return _mk("LIST_NOTES", {}, 0.95, matched_by="notes.list_from_list_verb")
-        path_match = re.search(r'([~/.][\w/._~-]+|/[\w/._~-]+)', captured)
-        if path_match:
-            path_value = path_match.group(1).strip().rstrip(".,;:")
-            return _mk("LIST_DIR", {"path": path_value}, 0.98,
-                       matched_by="fs.list_dir_bare", entities={"path": path_value})
-        from eli.execution.routing.command_parser import place_referred_to
-        _place = place_referred_to(captured)
-        if _place is not None:
-            if not _place:
-                return None
-            return _mk("LIST_DIR", {"path": _place}, 0.92, matched_by="fs.list_dir_referred",
-                       entities={"path": _place, "said": captured})
-        if len(captured.split()) == 1 and not any(w in captured.lower() for w in ("every", "all", "each", "the")):
-            return _mk("LIST_DIR", {"path": captured.rstrip(".,;:")}, 0.90,
-                       matched_by="fs.list_dir_bare", entities={"path": captured.rstrip(".,;:")})
-
     _du_match = re.search(
         r"(?:disk\s+usage|size|how\s+(?:big|large|much\s+space))\s+(?:of\s+|for\s+|in\s+)?([~/][\w/._~-]+)",
         raw, re.I

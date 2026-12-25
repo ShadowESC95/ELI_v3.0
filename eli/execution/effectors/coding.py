@@ -906,14 +906,14 @@ def _h_code_changes(a, args):
 
 
 def _h_file_audit(a, args):
-    """How many files, and how many of them Python, are in each folder under the one `scope` names: ELI's own
-    code when it names none (or "eli")."""
+    """How many files, and how many of them Python, are in each folder under the one `path` names: ELI's own
+    code when it names none."""
     import os as _os
     from pathlib import Path as _Path
+    from eli.core.paths import source_root
 
-    scope = str((args or {}).get("scope") or "").strip()
-    code = _Path(__file__).resolve().parents[2]
-    root = code if scope.lower() in ("", "eli") else _Path(scope).expanduser()
+    path = str((args or {}).get("path") or "").strip()
+    root = _Path(path).expanduser() if path else source_root() / "eli"
     if not root.is_dir():
         msg = f"There is no folder at {root} to audit."
         return {"ok": False, "action": a, "error": "no such folder", "content": msg, "response": msg}

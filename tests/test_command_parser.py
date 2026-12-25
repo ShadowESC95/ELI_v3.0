@@ -138,6 +138,7 @@ _READ_BETTER = {
     "open the file manager": "OPEN_FILE_SYSTEM",
     "start a new chat": "CLEAR_CHAT_HISTORY",
     "read the text in image.jpg": "OCR_IMAGE",
+    "audit your files": "FILE_AUDIT",
 }
 
 
@@ -185,6 +186,9 @@ def test_the_parser_only_adds_where_the_rules_had_nothing():
     ("set an alarm for half past six", "SET_ALARM", {"time": "06:30"}),
     ("could you turn it down a bit", "VOLUME", {"direction": "down"}),
     ("grab a screenshot of the screen", "SCREENSHOT", {"region": "full"}),
+    ("audit my files", "FILE_AUDIT", {"path": os.path.expanduser("~")}),
+    ("do a file audit of ~/Music", "FILE_AUDIT", {"path": os.path.expanduser("~/Music")}),
+    ("could you list the contents of ~/Music", "LIST_DIR", {"path": os.path.expanduser("~/Music")}),
 ])
 def test_a_command_said_another_way_is_the_same_command(said, action, args):
     got = route(said)
@@ -398,6 +402,21 @@ def test_it_and_that_folder_are_the_place_the_last_command_opened(tmp_path):
         assert (summed["action"], summed["args"].get("path")) == ("SUMMARIZE_FILE", str(tmp_path))
     finally:
         turn_facts_var.reset(token)
+
+
+def test_a_folder_is_what_a_list_or_a_file_audit_is_about():
+    """"audit my files" went to the code examiner, "do a file audit of my documents" counted ELI's code, and
+    "list groceries" listed a folder called groceries."""
+    from eli.core.paths import source_root
+    from eli.utils.platform_compat import known_user_dir
+    assert route("list my downloads")["args"] == {"path": known_user_dir("downloads")}
+    assert route("count the files in my documents")["args"] == {"path": known_user_dir("documents")}
+    assert route("do a file audit of my documents")["args"] == {"path": known_user_dir("documents")}
+    assert route("audit your code")["args"] == route("list your files")["args"] == {"path": str(source_root() / "eli")}
+    assert route("list every file in ~/Music recursively")["args"] == {"path": os.path.expanduser("~/Music")}
+    for said in ("list groceries", "list pros/cons of solar", "audit my spending", "list three ideas for dinner",
+                 "audit yourself"):
+        assert route(said)["action"] not in ("LIST_DIR", "FILE_AUDIT"), said
 
 
 def test_with_nothing_opened_it_is_not_a_path():

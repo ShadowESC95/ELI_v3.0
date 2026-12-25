@@ -54,7 +54,6 @@ _EXEMPT = {
     "PERSONA_LOCK_STATUS": "persona-control path / CHAT",
     "HABIT_STATUS": "habits surfaced via Proactive/CHAT",
     "DATA_FABRICATOR": "delegates to GENERATE_DOCUMENT",
-    "FILE_AUDIT": "overlaps EXAMINE_CODE on a path",
     "ANALYZE_IMAGE": "needs a concrete image path; bare phrase ambiguous",
     "ANALYZE_PDF_FOLDER": "needs a concrete folder; bare phrase ambiguous",
     "CODE_SOLVE": "composite coding task; phrasing variable",

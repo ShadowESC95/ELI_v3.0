@@ -259,6 +259,9 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "key": ("press", "hit", "press down", "push"),
     "draw": ("draw", "draw up", "draw me", "sketch", "make", "create", "generate", "build", "produce", "show me",
              "diagram", "graph", "chart", "plot", "visualise", "visualize", "map out"),
+    "list": ("list", "list out"),
+    "audit": ("audit", "inventory", "take an inventory of", "do a file audit of", "do a file audit on",
+              "run a file audit on", "run a file audit of", "count the files in", "count the files under"),
 }
 
 EXPLICIT_ONLY: Dict[str, Tuple[str, ...]] = {
@@ -323,6 +326,8 @@ FRAMES: Tuple[Frame, ...] = (
     Frame("volume_up", "turn up", "VOLUME", "volume", (), strict=True, confidence=0.9),
     Frame("volume_down", "turn down", "VOLUME", "volume", (), strict=True, confidence=0.9),
     Frame("draw", "draw", "DRAW_GRAPH", "drawing", (), strict=True, confidence=0.93),
+    Frame("list_dir", "list", "LIST_DIR", "folder", (), strict=True, confidence=0.93),
+    Frame("file_audit", "audit", "FILE_AUDIT", "folder", (), strict=True, confidence=0.93),
 )
 _DRAWING = re.compile(r"\b(?:graphs?|diagrams?|charts?|flow\s*charts?|plots?|histograms?|mind\s*maps?|"
                       r"state\s+machines?|family\s+trees?|decision\s+trees?)\b", re.I)
@@ -624,17 +629,65 @@ def _classify_open(obj: str, article: str = "") -> Tuple[str, Any]:
         web = pointed if pointed is not None and "refers_to" in pointed[1] else None
     if web is not None:
         return "web", web
+    place = _place(obj)
+    if place:
+        return "place", place
+    return "app", obj
+
+
+def _place(obj: str) -> str:
+    """The place a phrase names: "trash", "~" for the home folder ("my files"), a path, or a well-known folder
+    ("my downloads"); "" for anything else."""
+    low = re.sub(r"\s+app$", "", obj.lower().strip())
     if low in ("trash", "/trash"):
-        return "place", "trash"
+        return "trash"
     from eli.execution.effectors.system_open import HOME_NAMES
     if low in HOME_NAMES:
-        return "place", "~"
+        return "~"
     if obj.startswith(("/", "~", "./", "../")) or "/" in obj or "\\" in obj:
-        return "place", obj
-    known = _known_dir_path(low)
-    if known:
-        return "place", known
-    return "app", obj
+        return obj
+    return _known_dir_path(low)
+
+
+_FILES_OF = re.compile(r"^(?:(?:all|every|each)\s+(?:of\s+)?)?(?:the\s+)?(?:files?|contents?|folders?|everything)\s+"
+                       r"(?:in|inside|of|under|within)\s+(?:the\s+)?", re.I)
+_PATH_START = re.compile(r"^(?:[~/]|\.{1,2}[/\\]|[A-Za-z]:[/\\])")
+
+
+def _leading_path(said: str) -> str:
+    """The path a phrase starts with, the words after it being how ("/srv/logs recursively"): the longest run of
+    its leading words that is a folder, so a path with a space in it is kept whole, else its first word."""
+    words = said.split()
+    for n in range(len(words), 0, -1):
+        head = " ".join(words[:n]).rstrip(".,;:!?")
+        if os.path.isdir(os.path.expanduser(head)):
+            return head
+    return words[0].rstrip(".,;:!?") if words else ""
+
+
+_ELIS_OWN = re.compile(r"^(?:all\s+(?:of\s+)?)?(?:your|eli'?s)(?:\s+own)?\s+(?:files?|code(?:\s*base)?|source(?:\s+code)?|folders?|"
+                       r"project(?:\s+files?)?|modules?|scripts?)$", re.I)
+
+
+def folder_named(phrase: str) -> Optional[str]:
+    """The folder a command's object names, as an absolute path: ELI's own code for "your files" or "your code",
+    the place the last command acted on for "it" or "that folder", else a path that is one, the home folder
+    ("my files") or a well-known one ("my downloads"). None when it names no folder."""
+    said = _FILES_OF.sub("", str(phrase or "").strip().strip(".,;:!?\"'“”")).strip()
+    if _ELIS_OWN.match(said):
+        from eli.core.paths import source_root
+        return str(source_root() / "eli")
+    pointed = place_referred_to(said)
+    if pointed is not None:
+        return pointed or None
+    if _PATH_START.match(said):
+        said = _leading_path(said)
+    place = _place(said)
+    if not place or place == "trash":
+        return None
+    if place == said and not said.startswith(("/", "~", "./", "../")) and not os.path.isdir(os.path.expanduser(said)):
+        return None
+    return os.path.abspath(os.path.expanduser(place))
 
 
 def app_to_open(text: str) -> Optional[str]:
@@ -823,6 +876,12 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
                    matched_by=f"parser.{frame.name}", entities=entities) if named else None
     if frame.kind == "machine":
         return _mk(frame.action, {}, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
+    if frame.kind == "folder":
+        folder = folder_named(obj)
+        if folder is None:
+            return None
+        return _mk(frame.action, {"path": folder}, frame.confidence, matched_by=f"parser.{frame.name}",
+                   entities={**entities, "path": folder})
     if frame.kind == "screen":
         said_screenshot = cmd.said == "screenshot"
         if said_screenshot and obj and not _SCREEN_OF.match(obj):

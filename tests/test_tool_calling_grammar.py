@@ -256,8 +256,8 @@ def test_a_file_audit_counts_the_folder_it_is_given(tmp_path):
     (tmp_path / "notes").mkdir()
     (tmp_path / "notes" / "a.txt").write_text("a", encoding="utf-8")
     (tmp_path / "tool.py").write_text("", encoding="utf-8")
-    done = execute("FILE_AUDIT", {"scope": str(tmp_path)})
+    done = execute("FILE_AUDIT", {"path": str(tmp_path)})
     assert done["ok"] is True and done["root"] == str(tmp_path)
     assert "Total files: 2  (Python: 1  Other: 1)" in done["content"] and "  notes/  [1 files: 0 .py, 1 other]" in done["content"]
-    assert execute("FILE_AUDIT", {"scope": str(tmp_path / "none")})["ok"] is False
-    assert execute("FILE_AUDIT", {"scope": "eli"})["root"].endswith("eli")
+    assert execute("FILE_AUDIT", {"path": str(tmp_path / "none")})["ok"] is False
+    assert execute("FILE_AUDIT", {})["root"].endswith("eli")

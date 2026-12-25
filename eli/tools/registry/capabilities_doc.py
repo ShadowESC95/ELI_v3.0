@@ -172,7 +172,8 @@ _add("Files & notes", "READ_FILE", "Read a file's contents", "“read notes.txt�
 _add("Files & notes", "LIST_DIR", "List a directory", "“list the files in ~/Documents”", shown="quick", direct=True, takes={"path": "the folder"})
 _add("Files & notes", "FILE_AUDIT", "Count the files in each folder of ELI's code, or of a folder named",
      "“audit your files”", shown="quick", runs={w: {} for w in ("file audit",)},
-     takes={"scope": "the folder; ELI's own code when none is named"})
+     whole=("file audit", "do a file audit", "perform a file audit"),
+     takes={"path": "the folder; ELI's own code when none is named"})
 _add("Files & notes", "SUMMARIZE_FILE", "Summarise a document/file", "“summarise report.docx”", shown="quick", takes={"path": "the file", "instruction": "what to find out from it"}, needs=("path",))
 _add("Files & notes", "CONVERT_DOCUMENT", "Convert between document formats", "“convert report.md to pdf”", shown="quick", effect="local-file-write", takes={"source": "the file", "format": "the format it should have"}, needs=("source", "format"))
 _add("Files & notes", "WRITE_NOTE", "Write a quick note into ELI's own notes", "“write a note saying buy milk”", "“save that to my notes”", shown="quick", direct=True, effect="local-file-write", takes={"text": "the note"}, needs=("text",))
