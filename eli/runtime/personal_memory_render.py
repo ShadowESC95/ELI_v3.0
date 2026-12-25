@@ -1,29 +1,7 @@
-"""Unified personal-memory and belief-audit rendering — single voice for ELI.
-
-Callers should use this module instead of reaching into personal_memory_surface,
-personal_memory_clean_response, personal_memory_deep_response, or memory_audit
-directly.
-"""
+"""Whose rows a personal-memory report may show: the request's user's, and the owner's to the owner."""
 from __future__ import annotations
 
 from typing import Iterable, Optional, Tuple
-
-
-def render_profile_summary(question: str = "") -> str:
-    """What ELI knows about the user — clean, poison-filtered facts."""
-    from eli.runtime.personal_memory_clean_response import build_clean_personal_memory_response
-    return str(build_clean_personal_memory_response(question) or "").strip()
-
-
-def render_belief_audit(query: str = "") -> str:
-    """Why ELI believed something — memories + evidence ledger."""
-    from eli.runtime.memory_audit import explain_belief
-    return explain_belief(query)
-
-
-def is_personal_memory_query(text: str) -> bool:
-    from eli.runtime.personal_memory_surface import is_personal_memory_query as _is_pm
-    return bool(_is_pm(text))
 
 
 def request_user() -> Tuple[str, bool]:

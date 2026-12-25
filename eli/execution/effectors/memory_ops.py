@@ -407,16 +407,17 @@ def _h_user_identity_summary(a, args):
     """Who the active user is, as the question asked it (`identity_scope`): their name only, whether ELI holds
     anything of them, or who they are. Their preferences are the personal-memory report's."""
     from eli.kernel.state import get_active_user_id, get_user_name
+    from eli.memory.policy import owner_key
     args = args if isinstance(args, dict) else {}
     scope = str(args.get("identity_scope") or "identity_only").strip().lower()
     name = str(get_user_name("") or "").strip()
-    uid = str(get_active_user_id() or "").strip()
+    uid = owner_key() or str(get_active_user_id() or "").strip()
     if scope == "name_only":
         lines = [f"Confirmed active-user name: {name}" if name else "No confirmed name is stored for the active user."]
     elif scope == "memory_presence_only":
-        from eli.memory.memory_truth import memory_counts
-        counts = memory_counts()[1]
-        kept, turns = int(counts.get("long_term_memory_rows") or 0), int(counts.get("conversation_turns") or 0)
+        from eli.memory.memory import get_memory
+        held = get_memory().held_of()
+        kept, turns = held["memories"], held["conversation_turns"]
         lines = [f"Yes: I hold {kept} {'memory' if kept == 1 else 'memories'} and {turns} conversation "
                  f"{'turn' if turns == 1 else 'turns'} of yours." if kept or turns
                  else "No: I hold nothing of yours yet.",

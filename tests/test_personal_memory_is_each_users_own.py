@@ -1,21 +1,5 @@
-"""personal_memory_surface.is_personal_memory_query — routes "what do you know about
-me" style asks to the grounded personal-memory answer (not a web/chat guess). Pure.
-"""
+"""What ELI tells a person of themselves is theirs: the owner's facts, name and id never reach anyone else."""
 from __future__ import annotations
-
-from eli.runtime.personal_memory_surface import is_personal_memory_query
-
-
-def test_personal_queries_match():
-    assert is_personal_memory_query("what do you know about me?") is True
-    assert is_personal_memory_query("what do you remember about me") is True
-
-
-def test_non_personal_do_not_match():
-    assert is_personal_memory_query("what's the weather in Dublin") is False
-    assert is_personal_memory_query("") is False
-    assert is_personal_memory_query(None) is False
-
 
 import sqlite3
 
@@ -57,26 +41,44 @@ def two_users(tmp_path, monkeypatch):
 
 def test_another_user_is_not_shown_the_owners_facts_or_messages(two_users):
     from eli.runtime.personal_memory_clean_response import build_clean_personal_memory_response
-    from eli.runtime.personal_memory_surface import personal_memory_surface
     asked_by, var = two_users
     token = asked_by("api-user-b")
     try:
         clean = build_clean_personal_memory_response("what do you know about me in depth")
-        surface = personal_memory_surface("who am i")
     finally:
         var.reset(token)
-    for out in (clean, surface):
-        assert "green" not in out and "oolong" not in out and "Rowan" not in out
-    assert "Tamsin" in surface
+    assert "green" not in clean and "oolong" not in clean and "Rowan" not in clean
 
 
 def test_the_owner_still_sees_their_own(two_users):
     from eli.runtime.personal_memory_clean_response import build_clean_personal_memory_response
-    from eli.runtime.personal_memory_surface import personal_memory_surface
     clean = build_clean_personal_memory_response("what do you know about me")
-    surface = personal_memory_surface("who am i")
     assert "green" in clean and "Rowan" in clean
-    assert "Rowan" in surface and "oolong" in surface and "Tamsin" not in surface
+
+
+def test_a_member_asking_who_they_are_is_told_of_themselves(tmp_path, monkeypatch):
+    """Who-am-I gave the install owner's user ID to whoever asked, and counted every user's memories as theirs."""
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_API_USERS_FILE", str(tmp_path / "api_users.json"))
+    from eli.execution.executor_enhanced import execute
+    from eli.kernel import request_context as rc, state
+    from eli.memory.memory import get_memory
+    from eli.runtime import api_users
+    assert api_users.add_user("member-7", role="member")["ok"]
+    owner = state.get_active_user_id()
+    get_memory().store_memory("my bike is red")
+    ask = {"identity_scope": "memory_presence_only"}
+    token = rc.user_id_var.set("member-7")
+    try:
+        said = execute("USER_IDENTITY_SUMMARY", ask)["content"]
+    finally:
+        rc.user_id_var.reset(token)
+    assert "No: I hold nothing of yours yet." in said and "Active user ID: member-7" in said, said
+    assert owner not in said
+    said = execute("USER_IDENTITY_SUMMARY", ask)["content"]
+    assert "I hold 1 memory" in said and f"Active user ID: {owner}" in said, said
 
 
 def test_the_name_is_shown_as_it_is_kept(monkeypatch):

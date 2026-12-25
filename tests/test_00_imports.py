@@ -133,7 +133,6 @@ ALL_MODULES = [
     "eli.runtime.operator_feed",
     "eli.runtime.operator_state",
     "eli.runtime.persistence_gate",
-    "eli.runtime.personal_memory_surface",
     "eli.runtime.pipeline_models",
     "eli.runtime.profile_extractor",
     "eli.runtime.reflection",

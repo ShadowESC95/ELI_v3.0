@@ -44,11 +44,10 @@ def _under_packaged(p) -> bool:
 
 def test_who_am_i_does_not_point_inside_the_install_tree(packaged, monkeypatch):
     """The exact symptom: a /tmp/.mount_* path in a user-facing error."""
-    from eli.runtime.personal_memory_surface import personal_memory_surface
-    monkeypatch.delenv("ELI_USER_DB", raising=False)
-    monkeypatch.delenv("ELI_MEMORY_DB", raising=False)
-    said = personal_memory_surface("who am i?")
-    assert str(PACKAGED) in said and "/ro/mount" not in said
+    from eli.runtime.personal_memory_clean_response import db_paths
+    for name in ("ELI_USER_DB", "ELI_MEMORY_DB", "ELI_AGENT_DB"):
+        monkeypatch.delenv(name, raising=False)
+    assert all(_under_packaged(p) for p in db_paths())
 
 
 def test_the_runtime_snapshot_is_kept_in_the_data_dir(packaged):

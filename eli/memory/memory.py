@@ -3961,6 +3961,33 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
+    def held_of(self, user_id=None) -> Dict[str, int]:
+        """How many memories and conversation turns ELI holds of the turn's user (policy.owner_key): the owner's
+        for the owner and background work, a member's own for that member. ELI's own telemetry is not theirs."""
+        from eli.memory import policy as _policy
+        conn = self._get_connection()
+        try:
+            held = {"memories": 0, "conversation_turns": 0}
+            if table_exists(conn, "memories"):
+                scope, params = _owned_scope(conn, "memories", user_id)
+                cols = table_columns(conn, "memories")
+                if "origin" in cols:
+                    scope += " AND COALESCE(origin, '') <> ?"
+                    params = (*params, _policy.ORIGIN_TELEMETRY)
+                if "kind" in cols:
+                    scope += " AND COALESCE(kind, '') <> 'system'"
+                held["memories"] = int(conn.execute(f"SELECT COUNT(*) FROM memories WHERE 1=1{scope}",
+                                                    params).fetchone()[0] or 0)
+            if table_exists(conn, "conversation_turns"):
+                scope, params = ("", ())
+                if "user_id" in table_columns(conn, "conversation_turns"):
+                    scope, params = _policy.scope_sql("user_id", _policy.owner_key(user_id), raw_ids=True)
+                held["conversation_turns"] = int(conn.execute(
+                    f"SELECT COUNT(*) FROM conversation_turns WHERE role = 'user'{scope}", params).fetchone()[0] or 0)
+            return held
+        finally:
+            conn.close()
+
     def get_stats(self) -> Dict[str, Any]:
         """How many memories there are, in all and by kind."""
         conn = self._get_connection()

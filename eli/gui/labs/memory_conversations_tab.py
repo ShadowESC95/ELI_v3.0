@@ -224,8 +224,8 @@ class _MemoryAndConversationsTab(QWidget):
             QMessageBox.information(self, "Memory audit", "Selected entry has no text to audit.")
             return
         try:
-            from eli.runtime.personal_memory_render import render_belief_audit
-            report = render_belief_audit(query[:240])
+            from eli.runtime.memory_audit import explain_belief
+            report = explain_belief(query[:240])
         except Exception as ex:
             QMessageBox.warning(self, "Memory audit", str(ex))
             return

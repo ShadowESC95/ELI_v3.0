@@ -1853,6 +1853,15 @@ def test_a_reply_cannot_say_it_keeps_no_memory_of_the_person_when_it_does(denial
     assert "keeps no memory of the person" in check.why(denial)
     assert check.why("I have no record of you mentioning a dentist.") == ""
     assert check.why("I don't have anything to add.") == ""
+    monkeypatch.setenv("ELI_API_USERS_FILE", str(tmp_path / "api_users.json"))
+    from eli.kernel import request_context as rc
+    from eli.runtime import api_users
+    assert api_users.add_user("member-7", role="member")["ok"]
+    token = rc.user_id_var.set("member-7")
+    try:
+        assert sc._Check().why(denial) == "", "the owner's memories are not this member's"
+    finally:
+        rc.user_id_var.reset(token)
 
 
 def test_a_reply_cannot_call_what_it_recalled_made_up(tmp_path, monkeypatch, pipeline_turn):

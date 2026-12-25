@@ -645,14 +645,11 @@ _DISOWNS_A_RECALL = re.compile(
 
 
 def _holds_the_person() -> bool:
-    """Whether ELI's memory holds anything of the person: a memory that is not ELI's own telemetry, or a turn
-    they said before this one."""
+    """Whether ELI's memory holds anything of the person asking: a memory of theirs, or a turn they said before
+    this one."""
     from eli.memory.memory import get_memory
-    mem = get_memory()
-    kinds = dict((mem.get_stats() or {}).get("by_kind") or {})
-    if any(n for kind, n in kinds.items() if kind != "system"):
-        return True
-    return len(mem.get_recent_conversation(limit=2, role="user") or []) > 1
+    held = get_memory().held_of()
+    return bool(held["memories"]) or held["conversation_turns"] > 1
 
 
 def _last_reply_recalled() -> bool:

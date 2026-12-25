@@ -22,8 +22,7 @@ def db_paths() -> tuple[Path, Path]:
     checkout and different ones in a shipped build: the code lives on the
     read-only AppImage mount while the databases live under
     ~/.local/share/ELI_v3/artifacts. Deriving the DB path from the project root
-    therefore pointed at a tree that does not exist — see the identical failure
-    fixed in personal_memory_surface, where "who am I?" reported the user DB
+    therefore pointed at a tree that does not exist: "who am I?" reported the user DB
     missing at a /tmp/.mount_* path.
     """
     from eli.core.paths import get_paths as _gp
