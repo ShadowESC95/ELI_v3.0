@@ -153,17 +153,6 @@ class _MemoryMeta(type):
         super().__setattr__(name, value)
 
 
-def _eli_count_table(conn, table_name: str) -> int:
-    try:
-        _validate_identifier(table_name, "table")
-    except (ValueError, Exception):
-        return 0
-    if not table_exists(conn, table_name):
-        return 0
-    row = conn.execute(f'SELECT COUNT(*) FROM "{table_name}"').fetchone()
-    return int((row[0] if row else 0) or 0)
-
-
 def _add_column_if_missing(conn, table, name, decl):
     cols = table_columns(conn, table)
     if name not in cols:
@@ -2768,23 +2757,9 @@ class Memory(metaclass=_MemoryMeta):
         from eli.memory import claims as _c
         return self._claims_query(_c.open_conflicts, self._claim_subject())
 
-    def resolve_claim_conflict(self, relation: str, value: str) -> int:
-        from eli.memory import claims as _c
-        conn = self._claims_conn()
-        try:
-            n = _c.resolve_conflict(conn, relation, value, subject=self._claim_subject())
-            conn.commit()
-            return n
-        finally:
-            conn.close()
-
     def claims_during(self, start: float, end: float):
         from eli.memory import claims as _c
         return self._claims_query(_c.valid_during, start, end, self._claim_subject())
-
-    def claims_known_at(self, when: float):
-        from eli.memory import claims as _c
-        return self._claims_query(_c.known_at, when, self._claim_subject())
 
     def claim_history(self, relation: str):
         from eli.memory import claims as _c
@@ -3573,61 +3548,6 @@ class Memory(metaclass=_MemoryMeta):
             session_id=session_id,
             user_id=user_id,
         )
-
-    def get_conversation_history(self, session_id, limit=100):
-        conn = self._get_connection()
-        try:
-            rows = conn.execute(
-                """
-                SELECT COALESCE(timestamp, ts, 0), session_id, user_id, role, content
-                FROM conversation_turns
-                WHERE session_id = ?
-                ORDER BY COALESCE(timestamp, ts, 0) ASC
-                LIMIT ?
-                """,
-                (session_id, int(limit)),
-            ).fetchall()
-
-            if not rows:
-                ccols = set(table_columns(conn, "conversations"))
-                if {"session_id", "content"} <= ccols:
-                    role_expr = "role" if "role" in ccols else "'assistant'"
-                    user_expr = "user_id" if "user_id" in ccols else "''"
-                    time_expr = "COALESCE(timestamp, updated_at, created_at, ts, id)"
-                    rows = conn.execute(
-                        f"""
-                        SELECT {time_expr}, session_id, {user_expr}, {role_expr}, content
-                        FROM conversations
-                        WHERE session_id = ?
-                        ORDER BY {time_expr} ASC
-                        LIMIT ?
-                        """,
-                        (session_id, int(limit)),
-                    ).fetchall()
-
-            return [
-                {
-                    "timestamp": r[0],
-                    "session_id": r[1],
-                    "user_id": r[2],
-                    "role": r[3],
-                    "content": r[4],
-                }
-                for r in rows
-            ]
-        finally:
-            conn.close()
-
-    def adjust_weight(self, memory_id: int, delta: float) -> None:
-        conn = self._get_connection()
-        try:
-            conn.execute(
-                "UPDATE memories SET weight = COALESCE(weight, 1.0) + ? WHERE id = ?",
-                (float(delta), int(memory_id)),
-            )
-            conn.commit()
-        finally:
-            conn.close()
 
     def get_recent_turns_since(
         self,
@@ -4501,56 +4421,6 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
-
-    def get_dashboard_counts(self):
-        conn = self._get_connection()
-        try:
-            by_kind = {}
-            raw_memories = _eli_count_table(conn, "memories")
-            processed_memories = 0
-            if table_exists(conn, "memories"):
-                rows = conn.execute(
-                    """
-                    SELECT COALESCE(kind, 'note') AS kind, COUNT(*)
-                    FROM memories
-                    GROUP BY COALESCE(kind, 'note')
-                    ORDER BY COUNT(*) DESC, kind ASC
-                    """
-                ).fetchall()
-                by_kind = {str(r[0] or "note"): int(r[1]) for r in rows}
-                row = conn.execute(
-                    """
-                    SELECT COUNT(*)
-                    FROM memories
-                    WHERE TRIM(COALESCE(text, '')) <> ''
-                      AND LOWER(COALESCE(kind, 'note')) <> 'chat'
-                    """
-                ).fetchone()
-                processed_memories = int((row[0] if row else 0) or 0)
-            semantic_count = 0
-            if table_exists(conn, "semantic"):
-                try: semantic_count = conn.execute("SELECT COUNT(*) FROM semantic").fetchone()[0] or 0
-                except Exception: pass
-
-            return {
-                "processed_memories": processed_memories + semantic_count,
-                "semantic_facts": semantic_count,
-                "raw_memories": raw_memories,
-                "total_memories": raw_memories,
-                "conversation_turns": _eli_count_table(conn, "conversation_turns"),
-                "conversations": _eli_count_table(conn, "conversations"),
-                "habit_rules": _eli_count_table(conn, "habit_rules"),
-                "habit_events": _eli_count_table(conn, "habit_events"),
-                "observations": _eli_count_table(conn, "observations"),
-                "failures": _eli_count_table(conn, "failures"),
-                "improvements": _eli_count_table(conn, "improvements"),
-                "session_summaries": _eli_count_table(conn, "session_summaries"),
-                "by_kind": by_kind,
-                "by_type": by_kind,
-                "generated_at": time.time(),
-            }
-        finally:
-            conn.close()
 
     def get_pending_proposals(self, limit=25, **kwargs):
         limit = int(limit or kwargs.get("n") or 25)
