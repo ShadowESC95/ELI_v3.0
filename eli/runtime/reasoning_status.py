@@ -95,6 +95,11 @@ def current_reasoning_mode(engine: Any = None, override: Any = None) -> str:
     if n:
         return n
 
+    from eli.kernel.request_context import reasoning_mode_var
+    n = _norm(reasoning_mode_var.get())
+    if n:
+        return n
+
     n = _from_engine(engine)
     if n:
         return n

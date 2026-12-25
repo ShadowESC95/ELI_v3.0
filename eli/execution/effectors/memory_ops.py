@@ -187,80 +187,6 @@ def _h_user_info_report(a, args):
     )
 
 
-def _h_user_identity_summary(a, args):
-    _question = str((args or {}).get("question") or (args or {}).get("query") or "who am i")
-    try:
-        _snapshot = _eli_user_info_report(force=False, reason="user_identity_summary")
-        _raw = str(_snapshot.get("content") or _snapshot.get("response") or "")
-
-        def _section(_name):
-            _lines = []
-            _inside = False
-            _header = f"[{_name}]"
-            for _ln in _raw.splitlines():
-                _s = _ln.strip()
-                if _s == _header:
-                    _inside = True
-                    continue
-                if _inside and _s.startswith("[") and _s.endswith("]"):
-                    break
-                if _inside and _s.startswith("- "):
-                    _item = _s[2:].strip()
-                    if _item and _item.lower() != "none confirmed.":
-                        _lines.append(_item.rstrip("."))
-            return _lines
-
-        _identity = _section("Identity")
-        _prefs = _section("Communication Preferences")
-        _working = _section("Working Style")
-        _projects = _section("Active Projects")
-        _technical = _section("Technical Environment")
-
-        _lines = ["Current user identity summary:"]
-
-        if _identity:
-            _lines.append("")
-            _lines.append("Identity:")
-            for _x in _identity[:5]:
-                _lines.append(f"- {_x}.")
-        else:
-            _lines.append("")
-            _lines.append("- I do not have a confirmed name/identity row in the current user-info snapshot.")
-
-        _facts = []
-        for _bucket in (_prefs, _working, _projects, _technical):
-            for _x in _bucket:
-                if _x not in _facts:
-                    _facts.append(_x)
-
-        if _facts:
-            _lines.append("")
-            _lines.append("What I can say from current memory:")
-            for _x in _facts[:10]:
-                _lines.append(f"- {_x}.")
-
-        _msg = "\n".join(_lines).strip()
-        if not _msg:
-            _msg = "I have no clean user identity summary available right now."
-
-        return {
-            "ok": True,
-            "action": a,
-            "content": _msg,
-            "response": _msg,
-            "report": {
-                "source": "user_info_snapshot_summarized",
-                "raw_snapshot_suppressed": True,
-                "question": _question,
-            },
-            "evidence_source": "user_info_snapshot_summarized",
-            "generation_invoked": False,
-        }
-    except Exception as e:
-        _msg = f"User identity summary failed: {type(e).__name__}: {e}"
-        return {"ok": False, "action": a, "content": _msg, "response": _msg, "error": repr(e)}
-
-
 def _h_message_time_query(a, args):
     if (args or {}).get("topic") is not None:
         try:
@@ -477,6 +403,47 @@ def _h_memory_forget(a, args):
     return {"ok": True, "action": a, "matches": found, "documents": _docs, "content": msg, "response": msg}
 
 
+def _h_user_identity_summary(a, args):
+    """Who the active user is, as the question asked it (`identity_scope`): their name only, whether ELI holds
+    anything of them, or who they are. Their preferences are the personal-memory report's."""
+    from eli.kernel.state import get_active_user_id, get_user_name
+    args = args if isinstance(args, dict) else {}
+    scope = str(args.get("identity_scope") or "identity_only").strip().lower()
+    name = str(get_user_name("") or "").strip()
+    uid = str(get_active_user_id() or "").strip()
+    if scope == "name_only":
+        lines = [f"Confirmed active-user name: {name}" if name else "No confirmed name is stored for the active user."]
+    elif scope == "memory_presence_only":
+        from eli.memory.memory_truth import memory_counts
+        counts = memory_counts()[1]
+        kept, turns = int(counts.get("long_term_memory_rows") or 0), int(counts.get("conversation_turns") or 0)
+        lines = [f"Yes: I hold {kept} {'memory' if kept == 1 else 'memories'} and {turns} conversation "
+                 f"{'turn' if turns == 1 else 'turns'} of yours." if kept or turns
+                 else "No: I hold nothing of yours yet.",
+                 f"Confirmed active-user name: {name}" if name else "No confirmed name is stored for the active user."]
+    else:
+        lines = [f"Confirmed active-user identity: {name}" if name
+                 else "No confirmed name/identity label is stored for the active user."]
+    if uid:
+        lines.append(f"Active user ID: {uid}")
+    text = "\n".join(lines)
+    return {"ok": True, "action": a, "content": text, "response": text, "evidence_source": "active_user_identity_scope"}
+
+
+def _h_personal_memory(a, args):
+    """What ELI keeps of the user: the part of their profile asked for (what kinds of things it holds, their
+    preferences, the whole profile), else how its memory of them is made and what it holds now."""
+    from eli.execution.executor_enhanced import _eli_profile_scope_execute_answer
+    from eli.runtime.personal_memory_deep_response import build_personal_memory_deep_response
+    from eli.runtime.reasoning_status import current_reasoning_mode_label
+    args = args if isinstance(args, dict) else {}
+    scoped = _eli_profile_scope_execute_answer(a, args)
+    if scoped is not None:
+        return scoped
+    msg = build_personal_memory_deep_response(str(args.get("question") or ""), mode_label=current_reasoning_mode_label())
+    return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "personal_memory_sqlite"}
+
+
 from eli.execution.effectors.registry import register as _register
 
 _register("MEMORY_FORGET", _h_memory_forget)
@@ -487,6 +454,8 @@ _register("CLEAR_CHAT_HISTORY", _h_clear_chat_history)
 _register("REFRESH_USER_INFO", _h_refresh_user_info)
 _register("USER_INFO_REPORT", _h_user_info_report)
 _register("USER_IDENTITY_SUMMARY", _h_user_identity_summary)
+_register("PERSONAL_MEMORY_SUMMARY", _h_personal_memory)
+_register("PERSONAL_MEMORY_DEEP_EXPLAIN", _h_personal_memory)
 
 _register("MESSAGE_TIME_QUERY", _h_message_time_query)
 

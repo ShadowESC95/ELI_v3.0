@@ -118,7 +118,7 @@ def test_asking_who_i_am_never_stores_a_name(tmp_path, monkeypatch):
     monkeypatch.setattr(state, "get_user_name", lambda default="", **k: "")
     wrote = []
     monkeypatch.setattr(state, "set_user_name", lambda n, **k: wrote.append(n) or n)
-    text = ex._eli_identity_only_response({"identity_scope": "name_only"})
+    text = ex.execute("USER_IDENTITY_SUMMARY", {"identity_scope": "name_only"})["content"]
     assert wrote == [] and "Rex" not in text
     assert "No confirmed name is stored for the active user." in text
 
@@ -199,3 +199,14 @@ def test_a_name_is_kept_once_in_the_callers_profile_and_status_reads_it_there(ex
     monkeypatch.setattr(state, "get_user_name", lambda default="", user_id=None: "Jules")
     monkeypatch.setattr(ex, "_ollama_ps", lambda: {})
     assert ex.get_status()["user_name"] == "Jules"
+
+
+def test_asking_whether_eli_knows_you_is_answered_from_what_it_holds():
+    from eli.execution import executor_enhanced as ex
+    from eli.memory import get_memory
+    from eli.core.paths import user_db_path
+    said = ex.execute("USER_IDENTITY_SUMMARY", {"identity_scope": "memory_presence_only"})["content"]
+    assert said.startswith("No: I hold nothing of yours yet.")
+    get_memory(db_path=user_db_path()).store_conversation("talk", "user", "the spare key is under the blue pot")
+    said = ex.execute("USER_IDENTITY_SUMMARY", {"identity_scope": "memory_presence_only"})["content"]
+    assert said.startswith("Yes: I hold 0 memories and 1 conversation turn of yours.")

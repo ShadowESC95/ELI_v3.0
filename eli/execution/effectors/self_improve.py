@@ -329,6 +329,9 @@ def _h_self_test(a, args):
 
 
 def _h_self_report(a, args):
+    if str((args or {}).get("self_report_scope") or "").strip().lower() == "recent_updates":
+        from eli.execution.executor_enhanced import _eli_self_build_recent_updates_report
+        return _eli_self_build_recent_updates_report(str((args or {}).get("question") or ""))
     rep = _runtime_status_report()
     runtime_eff = rep.get('runtime') or {}
     settings_req = rep.get('settings') or {}

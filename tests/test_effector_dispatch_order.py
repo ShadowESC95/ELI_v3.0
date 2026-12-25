@@ -193,3 +193,20 @@ def test_files_screenshots_and_the_user_info_are_their_effectors_on_the_recorded
                         lambda path: {"ok": True, "content": "the document's own text"})
     out = ex.execute("READ_FILE", {"path": str(doc)})
     assert out["ok"] is True and out["content"] == "the document's own text" and recorded[-1] == "READ_FILE"
+
+
+def test_no_step_of_execute_s_table_answers_an_action():
+    """The table of steps execute() runs answered twelve reports itself (memory counts, personal memory, the
+    user's identity, the reasoning mode, ...) ahead of their effectors, with copies of their answers: a step
+    works on every action and names none."""
+    from eli.execution import executor_enhanced as ex
+    from eli.execution.effectors import load_all
+    from eli.execution.effectors.registry import registered_actions
+    load_all()
+    names = registered_actions() | set(ex.SUPPORTED_ACTIONS)
+    steps = {fn.__name__ for _name, fn in ex._ELI_EXECUTOR_MIDDLEWARE_TABLE}
+    tree = ast.parse(EXECUTOR.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in steps:
+            said = {k.value for k in ast.walk(node) if isinstance(k, ast.Constant) and k.value in names}
+            assert not said, (node.name, said)

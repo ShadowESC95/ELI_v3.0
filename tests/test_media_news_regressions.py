@@ -639,7 +639,7 @@ def test_memory_runtime_report_is_live_derived_not_hardcoded_prose():
         },
         "vector_status": {"faiss_available": True, "ntotal": 5,
                           "index_path": "/x/index.faiss", "embedding_model": "/x/nomic.gguf"},
-        "name_guess": "", "identity_hits": [], "recent_turn_count": 3,
+        "recent_turn_count": 3,
     }
     out = _format_memory_runtime(report)
     assert "the four physical databases" not in out

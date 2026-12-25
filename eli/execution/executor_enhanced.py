@@ -1103,7 +1103,6 @@ def _memory_health(mem: Any) -> Dict[str, Any]:
 
 
 def _explain_memory_runtime_report() -> Dict[str, Any]:
-    import sqlite3
     from eli.memory import (
         get_memory as _executor_get_memory,
         get_memory_status as _executor_get_memory_status,
@@ -1133,13 +1132,6 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
     else:
         status = _executor_get_memory_status(getattr(mem, 'db_path', None))
 
-    name_guess = None
-    try:
-        from eli.kernel.state import get_user_name as _gun_exec
-        name_guess = _gun_exec().strip() or None
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-
     try:
         recent = mem.get_recent_conversation(limit=6)
     except Exception:
@@ -1151,48 +1143,6 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
         from eli.memory.memory_truth import inspect_sqlite
         counts = inspect_sqlite(Path(path)).get("counts") or {}
         return {str(t): (-1 if n is None else int(n)) for t, n in counts.items() if not str(t).startswith("sqlite_")}
-
-    def _identity_hits_from_sqlite(*db_paths: Any, limit: int = 5) -> List[str]:
-        hits: List[str] = []
-        wanted_tables = ("memories", "memory", "semantic")
-        wanted_cols = ("text", "content", "fact", "value", "summary")
-        for raw_path in db_paths:
-            try:
-                p = Path(raw_path)
-                if not p.exists():
-                    continue
-                conn = sqlite3.connect(str(p))
-                tables = {
-                    row[0] for row in conn.execute(
-                        "SELECT name FROM sqlite_master WHERE type='table'"
-                    ).fetchall()
-                }
-                for table in wanted_tables:
-                    if table not in tables:
-                        continue
-                    cols = [row[1] for row in conn.execute(f'PRAGMA table_info("{table}")').fetchall()]
-                    text_col = next((c for c in wanted_cols if c in cols), None)
-                    if not text_col:
-                        continue
-                    _mine = " AND COALESCE(origin, 'user_said') = 'user_said'" if "origin" in cols else ""
-                    query = (
-                        f'SELECT "{text_col}" FROM "{table}" '
-                        f'WHERE (lower("{text_col}") LIKE "%name%" '
-                        f'OR lower("{text_col}") LIKE "%identity%" '
-                        f'OR lower("{text_col}") LIKE "%preference%"){_mine} '
-                        f'ORDER BY rowid DESC LIMIT ?'
-                    )
-                    for (value,) in conn.execute(query, (limit,)).fetchall():
-                        cleaned = " ".join(str(value or "").split())
-                        if cleaned:
-                            hits.append(cleaned[:160])
-                            if len(hits) >= limit:
-                                conn.close()
-                                return hits
-                conn.close()
-            except Exception:
-                continue
-        return hits
 
     vector_status: Dict[str, Any] = {}
     try:
@@ -1218,7 +1168,6 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
         "agent_db": _table_counts(paths.agent_db),
         "memory_db": _table_counts(_eli_path_get(paths, "memory_db")),
     }
-    identity_hits = _identity_hits_from_sqlite(_eli_path_get(paths, "memory_db"), paths.user_db)
 
     db_files: List[Dict[str, Any]] = []
     try:
@@ -1298,12 +1247,7 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
         'fts_tables': fts_tables,
         'kg': kg,
         'mechanisms': mechanisms,
-        'name_guess': name_guess,
         'health': _memory_health(mem),
-        'identity_hits': [
-            str((h.get('text') or h.get('content') or '') if isinstance(h, dict) else h).strip()[:160]
-            for h in identity_hits[:5]
-        ],
         'recent_turn_count': min(6, int(status.get("conversation_turns", 0) or len(recent or []))),
     }
 
@@ -1313,29 +1257,8 @@ def _format_memory_runtime(report: Dict[str, Any]) -> str:
 
     paths = report.get("paths", {}) or {}
     status = report.get("status", {}) or {}
-    name_guess = str(report.get("name_guess") or "").strip()
-    identity_hits = report.get("identity_hits") or []
     recent_turn_count = int(report.get("recent_turn_count") or 0)
-
-    def _clean_hit(value: Any) -> str:
-        return " ".join(str(value or "").split())
-
-    lines: List[str] = []
-
-    if name_guess:
-        lines.append(
-            f"Yes — I do have grounded memory evidence for you. "
-            f"The strongest current name signal in runtime memory is: {name_guess}."
-        )
-        lines.append("")
-    else:
-        lines.append(
-            "I do have grounded runtime memory state, but I do not currently have a strong "
-            "enough name signal to identify you by name with confidence."
-        )
-        lines.append("")
-
-    lines.append("Memory runtime:")
+    lines: List[str] = ["Memory runtime:"]
     lines.append(f"- active_db: {paths.get('active_db', 'unknown')}")
     lines.append(f"- user_db: {paths.get('user_db', 'unknown')}")
     lines.append(f"- agent_db: {paths.get('agent_db', 'unknown')}")
@@ -1429,23 +1352,6 @@ def _format_memory_runtime(report: Dict[str, Any]) -> str:
                        f"{k}={'present' if (mechanisms.get(k) or {}).get('present') else 'missing'}"
                        for k in ("hyde", "orchestrator", "agent_bus", "vector_store_faiss", "knowledge_graph", "plan_graph_dag")
                    ) + ".")
-
-    if identity_hits:
-        lines.append("- identity_evidence:")
-        _seen: set = set()
-        _printed = 0
-        for hit in identity_hits:
-            if _printed >= 3:
-                break
-            cleaned = _clean_hit(hit)
-            if not cleaned:
-                continue
-            key = cleaned[:220].strip().lower()
-            if key in _seen:
-                continue
-            _seen.add(key)
-            lines.append(f"  - {cleaned[:220]}")
-            _printed += 1
 
     lines.append("- Main functions/classes: eli.memory.memory.Memory, get_memory(), recall_memory(), store_memory(), get_recent_conversation(), eli.memory.vector_store.VectorStore.search().")
 
@@ -2233,9 +2139,7 @@ def _maybe_background_file_analysis(action, args):
 from eli.execution.effectors.registry import SupportedActions as _SupportedActions
 SUPPORTED_ACTIONS = _SupportedActions([
     'SET_COMMUNICATION_STYLE', 'SCHEDULE_TASK', 'CHAT', 'EXPLAIN_LAST_RESPONSE',
-    'HELP', 'LIST_CAPABILITIES', 'NAME_SOURCE_AUDIT',
-    'PERSONAL_MEMORY_DEEP_EXPLAIN', 'PERSONAL_MEMORY_SUMMARY', 'GET_PROPOSALS',
-    'REASONING_MODE_STATUS', 'SELF_REPAIR_PLAYBOOK', 'MULTI_COMMAND', 'SELF_UPDATE', 'SEQUENCE',
+    'HELP', 'LIST_CAPABILITIES', 'GET_PROPOSALS', 'SELF_REPAIR_PLAYBOOK', 'MULTI_COMMAND', 'SELF_UPDATE', 'SEQUENCE',
     'LIST_VOICES', 'DOWNLOAD_VOICE', 'SET_VOICE', 'CREATE_VOICE', 'DESIGN_VOICE', 'SET_TONE',
     'CLEAR_TONE',
 ])
@@ -3897,60 +3801,6 @@ def _eli_user_info_report(force=False, reason="query"):
 
 
 
-def _eli_identity_only_name():
-    try:
-        from eli.kernel.state import get_user_name
-        name = str(get_user_name("") or "").strip()
-        if name:
-            return name
-        return ""
-    except Exception:
-        return ""
-
-def _eli_identity_only_active_user_id():
-    try:
-        from eli.kernel.state import get_active_user_id
-        return str(get_active_user_id() or "").strip()
-    except Exception:
-        return ""
-
-def _eli_identity_only_response(args):
-    args = args or {}
-    scope = str(args.get("identity_scope") or "identity_only").strip().lower()
-    name = _eli_identity_only_name()
-    uid = _eli_identity_only_active_user_id()
-
-    lines = []
-
-    if scope == "name_only":
-        if name:
-            lines.append(f"Confirmed active-user name: {name}")
-        else:
-            lines.append("No confirmed name is stored for the active user.")
-        if uid:
-            lines.append(f"Active user ID: {uid}")
-        return "\n".join(lines)
-
-    if scope == "memory_presence_only":
-        lines.append("Yes, I have memory records associated with the active user profile.")
-        if name:
-            lines.append(f"Confirmed active-user name: {name}")
-        else:
-            lines.append("No confirmed name is stored for the active user.")
-        if uid:
-            lines.append(f"Active user ID: {uid}")
-        lines.append("I am not dumping preferences here because this is an identity/presence question, not a profile-summary request.")
-        return "\n".join(lines)
-
-    if name:
-        lines.append(f"Confirmed active-user identity: {name}")
-    else:
-        lines.append("No confirmed name/identity label is stored for the active user.")
-    if uid:
-        lines.append(f"Active user ID: {uid}")
-    lines.append("Profile preferences are intentionally excluded from this identity-only answer.")
-    return "\n".join(lines)
-
 def _eli_profile_scope_active_user_id():
     try:
         from eli.kernel.state import get_active_user_id
@@ -4119,186 +3969,9 @@ def _eli_profile_scope_execute_answer(action_name, args):
         "content": text,
         "response": text,
         "evidence_source": "active_user_profile_scope",
-            "report": {
-                "profile_scope": str(((locals().get("real_args") or locals().get("args") or {}) or {}).get("profile_scope") or "unknown"),
-                "active_user_scoped": True,
-            },
+        "report": {"profile_scope": scope, "active_user_scoped": True},
         "profile_scope": scope,
     }
-
-def _eli_profile_scope_distinct_sessions():
-    try:
-        import sqlite3
-        from pathlib import Path
-        from eli.core.paths import user_db_path
-
-        uid = _eli_profile_scope_active_user_id()
-        db = Path(user_db_path())
-        if not db.exists():
-            return None
-
-        con = sqlite3.connect(str(db))
-        try:
-            cols = {r[1] for r in con.execute("PRAGMA table_info(conversation_turns)").fetchall()}
-            if "session_id" not in cols:
-                return None
-
-            where = "WHERE COALESCE(session_id,'') <> ''"
-            params = []
-            if uid and "user_id" in cols:
-                where += " AND COALESCE(user_id,'') = ?"
-                params.append(uid)
-
-            row = con.execute(
-                f"SELECT COUNT(DISTINCT session_id) FROM conversation_turns {where}",
-                params,
-            ).fetchone()
-            return int(row[0] or 0)
-        finally:
-            con.close()
-    except Exception:
-        return None
-
-def _eli_profile_scope_clean_memory_runtime_text(text):
-    import re as _re
-    lines = []
-    for raw in str(text or "").splitlines():
-        low = raw.lower()
-        if "strong enough name signal" in low:
-            continue
-        if "identify you by name" in low:
-            continue
-        if "confirmed name" in low and "memory runtime" not in low:
-            continue
-        lines.append(raw)
-
-    cleaned = "\n".join(lines).lstrip()
-    n = _eli_profile_scope_distinct_sessions()
-    if n is not None:
-        cleaned = _re.sub(r"- distinct_sessions:\s*\d+", f"- distinct_sessions: {n}", cleaned)
-
-    return cleaned
-
-def _eli_memory_runtime_count_distinct_sessions(report):
-    try:
-        import sqlite3
-        from pathlib import Path
-
-        paths = report.get("paths") if isinstance(report, dict) else {}
-        status = report.get("status") if isinstance(report, dict) else {}
-
-        db_path = (
-            (status or {}).get("db_path")
-            or (paths or {}).get("memory_db")
-            or (paths or {}).get("user_db")
-            or (paths or {}).get("active_db")
-        )
-        if not db_path:
-            return None
-
-        db = Path(str(db_path)).expanduser()
-        if not db.exists():
-            return None
-
-        con = sqlite3.connect(str(db))
-        try:
-            cur = con.cursor()
-            tables = {
-                str(r[0])
-                for r in cur.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
-                ).fetchall()
-            }
-
-            if "conversation_turns" in tables:
-                row = cur.execute(
-                    """
-                        SELECT COUNT(DISTINCT session_id)
-                        FROM conversation_turns
-                        WHERE COALESCE(session_id,'') <> ''
-                        """
-                ).fetchone()
-                return int(row[0] or 0)
-
-            if "conversations" in tables:
-                row = cur.execute(
-                    """
-                        SELECT COUNT(DISTINCT session_id)
-                        FROM conversations
-                        WHERE COALESCE(session_id,'') <> ''
-                        """
-                ).fetchone()
-                return int(row[0] or 0)
-
-            return None
-        finally:
-            con.close()
-    except Exception:
-        return None
-
-
-def _eli_sanitize_memory_runtime_output(out):
-    if not isinstance(out, dict):
-        return out
-
-    report = out.get("report")
-    if not isinstance(report, dict):
-        return out
-
-    for key in (
-        "name_guess",
-        "identity_hits",
-        "identity",
-        "stored_name",
-        "fact_candidates",
-        "profile_scope",
-        "personal_memory_summary",
-    ):
-        report.pop(key, None)
-
-    status = report.get("status")
-    if isinstance(status, dict):
-        fixed_sessions = _eli_memory_runtime_count_distinct_sessions(report)
-        if fixed_sessions is not None:
-            status["distinct_sessions"] = fixed_sessions
-            report["status"] = status
-
-            text = str(out.get("content") or out.get("response") or "")
-            text = re.sub(
-                r"(?m)^- distinct_sessions:\s*\d+\s*$",
-                f"- distinct_sessions: {fixed_sessions}",
-                text,
-            )
-            out["content"] = text
-            out["response"] = text
-
-    text = str(out.get("content") or out.get("response") or "")
-    bad_fragments = (
-        "strong enough name signal",
-        "identity_hits",
-        "name_guess",
-        "Session context:",
-    )
-    if any(x.lower() in text.lower() for x in bad_fragments):
-        clean_lines = []
-        for line in text.splitlines():
-            low = line.lower()
-            if "strong enough name signal" in low:
-                continue
-            if "identity_hits" in low:
-                continue
-            if "name_guess" in low:
-                continue
-            if "session context:" in low:
-                continue
-            clean_lines.append(line)
-        text = "\n".join(clean_lines).strip()
-        out["content"] = text
-        out["response"] = text
-
-    out["report"] = report
-    out["evidence_source"] = "memory_runtime_sanitized"
-    return out
 
 def _eli_memory_count_evidence():
     from eli.memory.memory_truth import memory_counts
@@ -4979,69 +4652,6 @@ def _gui_runtime_audit_scan(question: Optional[str] = None) -> Dict[str, Any]:
 
 
 
-def _eli_phase11_clean_paths(paths):
-    if isinstance(paths, str):
-        raw = [p.strip() for p in paths.split(",")]
-    elif isinstance(paths, (list, tuple, set)):
-        raw = list(paths)
-    else:
-        raw = []
-
-    out = []
-    seen = set()
-    for p in raw:
-        s = str(p or "").strip()
-        if not s:
-            continue
-        if s not in seen:
-            seen.add(s)
-            out.append(s)
-    return out
-
-def _eli_phase11_format_multipdf_result(results, paths):
-    lines = [
-        f"Multi-PDF analysis completed for {len(paths)} file(s).",
-        "",
-    ]
-
-    ok_count = 0
-    fail_count = 0
-
-    for idx, (path, res) in enumerate(zip(paths, results), 1):
-        ok = bool(isinstance(res, dict) and res.get("ok"))
-        if ok:
-            ok_count += 1
-        else:
-            fail_count += 1
-
-        status = "OK" if ok else "FAILED"
-        lines.append(f"## {idx}. {Path(path).name} — {status}")
-        lines.append(f"Source: `{path}`")
-
-        if isinstance(res, dict):
-            saved_to = res.get("saved_to")
-            pages = res.get("pages")
-            chars = res.get("chars")
-            err = res.get("error")
-            response = res.get("response") or res.get("content") or ""
-
-            if pages is not None or chars is not None:
-                lines.append(f"Pages: {pages} | Characters: {chars}")
-            if saved_to:
-                lines.append(f"Saved to: `{saved_to}`")
-            if err:
-                lines.append(f"Error: {err}")
-            if response:
-                lines.append("")
-                lines.append(str(response))
-        else:
-            lines.append(f"Unexpected executor result type: {type(res).__name__}")
-
-        lines.append("")
-
-    lines.insert(1, f"Successful: {ok_count} | Failed: {fail_count}")
-    return "\n".join(lines).strip()
-
 from eli.execution.media_runtime import install_media_executor as _install_media_executor
 
 _ELI_EXECUTOR_CANONICAL_BASE = _install_media_executor(_dispatch)
@@ -5071,80 +4681,6 @@ def _eli_exec_mw_generated_checks(ctx, nxt):
     return checked(ctx["action"], ctx["args"], nxt(ctx))
 
 
-def _eli_exec_mw_personal_memory_direct(ctx, nxt):
-    action_name = ctx["action"]
-    args = ctx["args"]
-
-    if action_name in {"PERSONAL_MEMORY_DEEP_EXPLAIN", "PERSONAL_MEMORY_SUMMARY"}:
-        try:
-            from eli.runtime.personal_memory_deep_response import build_personal_memory_deep_response
-            try:
-                from eli.runtime.reasoning_status import current_reasoning_mode_label
-                mode_label = current_reasoning_mode_label()
-            except Exception:
-                mode_label = ""
-            msg = build_personal_memory_deep_response(str(args.get("question") or ""), mode_label=mode_label)
-        except Exception as e:
-            msg = f"Personal memory deep response failed: {type(e).__name__}: {e}"
-        return {
-            "ok": True,
-            "action": action_name,
-            "content": msg,
-            "response": msg,
-            "evidence_source": "personal_memory_sqlite",
-            "response_contract": "quick_direct_nonquick_persona_synthesis",
-            "generation_invoked": False,
-        }
-
-    if action_name == "ROUTING_FAULT_EXPLAIN":
-        try:
-            from eli.runtime.personal_memory_deep_response import build_routing_fault_explanation
-            msg = build_routing_fault_explanation(str(args.get("question") or ""))
-        except Exception as e:
-            msg = f"Routing fault explanation failed: {type(e).__name__}: {e}"
-        return {
-            "ok": True,
-            "action": "ROUTING_FAULT_EXPLAIN",
-            "content": msg,
-            "response": msg,
-            "evidence_source": "routing_trace",
-            "response_contract": "quick_direct_nonquick_persona_synthesis",
-            "generation_invoked": False,
-        }
-
-    if action_name == "NAME_SOURCE_AUDIT":
-        try:
-            from eli.runtime.user_visible_response_surface import format_name_source_audit
-            msg = format_name_source_audit(str(args.get("question") or ""))
-        except Exception as e:
-            msg = f"Name-source audit failed: {type(e).__name__}: {e}"
-        return {
-            "ok": True,
-            "action": "NAME_SOURCE_AUDIT",
-            "content": msg,
-            "response": msg,
-            "evidence_source": "local_identity_sources",
-            "response_contract": "quick_direct_nonquick_persona_synthesis",
-            "generation_invoked": False,
-        }
-
-    return nxt(ctx)
-
-
-def _eli_exec_mw_reasoning_mode_status(ctx, nxt):
-    action_name = ctx["action"]
-    if action_name == "REASONING_MODE_STATUS":
-        try:
-            from eli.runtime.reasoning_status import current_reasoning_mode_text
-            msg = current_reasoning_mode_text()
-        except Exception as _rm_err:
-            msg = "Couldn't read the current reasoning mode."
-            return {"ok": False, "action": "REASONING_MODE_STATUS", "error": str(_rm_err), "content": msg,
-                    "response": msg}
-        return {"ok": True, "action": "REASONING_MODE_STATUS", "content": msg, "response": msg}
-    return nxt(ctx)
-
-
 def _eli_exec_mw_failure_error(ctx, nxt):
     return _eli_schema_normalise_failure(ctx["action"].replace("-", "_"), nxt(ctx))
 
@@ -5167,203 +4703,8 @@ def _eli_exec_ctx_from_call(action, args, pargs, kwargs):
         "kwargs": dict(kwargs or {}),
     }
 
-def _eli_exec_mw_multipdf(ctx, nxt):
-    if ctx["action"] != "ANALYZE_PDF":
-        return nxt(ctx)
-
-    paths = _eli_phase11_clean_paths((ctx.get("args") or {}).get("paths"))
-    if len(paths) <= 1:
-        return nxt(ctx)
-
-    results = []
-    for p in paths:
-        one_ctx = {
-            "action": "ANALYZE_PDF",
-            "args": dict(ctx["args"]),
-            "pargs": tuple(ctx.get("pargs") or ()),
-            "kwargs": dict(ctx.get("kwargs") or {}),
-        }
-        one_ctx["args"]["path"] = p
-        one_ctx["args"].pop("paths", None)
-        results.append(nxt(one_ctx))
-
-    all_ok = all(isinstance(r, dict) and r.get("ok") for r in results)
-    content = _eli_phase11_format_multipdf_result(results, paths)
-    return {
-        "ok": bool(all_ok),
-        "action": "ANALYZE_PDF",
-        "paths": paths,
-        "results": results,
-        "content": content,
-        "response": content,
-        "response_mode": "canonical_middleware_multipdf",
-    }
-
-def _eli_exec_mw_runtime_status_metadata(ctx, nxt):
-    out = nxt(ctx)
-    if ctx["action"] != "RUNTIME_STATUS":
-        return out
-
-    if not isinstance(out, dict):
-        txt = str(out or "").strip()
-        out = {
-            "ok": bool(txt),
-            "action": "RUNTIME_STATUS",
-            "content": txt,
-            "response": txt,
-        }
-    else:
-        out = dict(out)
-
-    txt = str(out.get("content") or out.get("response") or "").strip()
-    out["ok"] = bool(out.get("ok", bool(txt)))
-    out["action"] = "RUNTIME_STATUS"
-    out["grounded"] = True
-    out["evidence_used"] = True
-
-    if not out.get("source"):
-        out["source"] = "runtime_status_executor_evidence_metadata_v1"
-    if not out.get("evidence_source"):
-        out["evidence_source"] = "runtime_status_live_runtime_telemetry"
-
-    report = dict(out.get("report") or {})
-    report.setdefault("repair_reason", "runtime_status_executor_evidence_metadata_v1")
-    report.setdefault("metadata_normalised", True)
-    report.setdefault("evidence_contract", "live_runtime_status_telemetry")
-    report.setdefault("runtime_status_content_preserved", True)
-    out["report"] = report
-
-    if txt:
-        out.setdefault("content", txt)
-        out.setdefault("response", txt)
-
-    return out
-
-def _eli_exec_mw_self_report_recent_updates(ctx, nxt):
-    real_args = dict(ctx.get("args") or {})
-    if ctx["action"] != "SELF_REPORT" or str(real_args.get("self_report_scope") or "").strip().lower() != "recent_updates":
-        return nxt(ctx)
-    try:
-        return _eli_self_build_recent_updates_report(str(real_args.get("question") or ""))
-    except Exception as e:
-        msg = f"Self-report recent-updates evidence failed: {e!r}"
-        return {
-            "ok": False,
-            "action": "SELF_REPORT",
-            "evidence_source": "self_report_recent_updates_error",
-            "error": repr(e),
-            "content": msg,
-            "response": msg,
-        }
-
-def _eli_exec_mw_recent_memory_processing(ctx, nxt):
-    if ctx["action"] != "MEMORY_STATUS":
-        return nxt(ctx)
-
-    real_args = dict(ctx.get("args") or {})
-    if str(real_args.get("memory_scope") or "") != "recent_processing":
-        return nxt(ctx)
-
-    report = _eli_recent_mem_v2_clean_report(
-        _eli_recent_memory_processing_report(str(real_args.get("question") or "")))
-    content = _eli_recent_mem_v2_content(report)
-    return {
-        "ok": bool(report.get("ok")),
-        "action": "MEMORY_STATUS",
-        "evidence_source": "recent_memory_processing_sqlite_clean_v2",
-        "report": report,
-        "content": content,
-        "response": content,
-    }
-
-def _eli_exec_mw_memory_health(ctx, nxt):
-    if ctx["action"] != "MEMORY_STATUS" or str((ctx.get("args") or {}).get("memory_scope") or "") != "health":
-        return nxt(ctx)
-    from eli.memory.memory_truth import memory_truth_report, format_memory_truth
-    content = format_memory_truth(memory_truth_report())
-    return {"ok": True, "action": "MEMORY_STATUS", "evidence_source": "memory_truth",
-            "content": content, "response": content}
-
-def _eli_exec_mw_memory_contents(ctx, nxt):
-    if ctx["action"] != "MEMORY_STATUS" or str((ctx.get("args") or {}).get("memory_scope") or "") != "contents":
-        return nxt(ctx)
-    from eli.cognition.grounded_status import format_memory_inventory
-    content = format_memory_inventory()
-    return {"ok": True, "action": "MEMORY_STATUS", "evidence_source": "memory_inventory",
-            "content": content, "response": content}
-
-def _eli_exec_mw_memory_count(ctx, nxt):
-    if (ctx["action"] == "MEMORY_STATUS"
-            and str((ctx.get("args") or {}).get("memory_scope") or "").strip().lower() == "count_only"):
-        return _eli_memory_count_evidence()
-    return nxt(ctx)
-
-def _eli_exec_mw_memory_runtime_sanitizer(ctx, nxt):
-    out = nxt(ctx)
-    if ctx["action"] != "EXPLAIN_MEMORY_RUNTIME":
-        return out
-    try:
-        return _eli_sanitize_memory_runtime_output(out)
-    except Exception:
-        log.debug("memory-runtime report left as it came", exc_info=True)
-        return out
-
-def _eli_exec_mw_profile_scope(ctx, nxt):
-    action_name = ctx["action"]
-    real_args = dict(ctx.get("args") or {})
-
-    if action_name in {"PERSONAL_MEMORY_SUMMARY", "PERSONAL_MEMORY_DEEP_EXPLAIN"}:
-        try:
-            scoped = _eli_profile_scope_execute_answer(action_name, real_args)
-            if scoped is not None:
-                return scoped
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-
-    out = nxt(ctx)
-
-    if action_name == "EXPLAIN_MEMORY_RUNTIME" and isinstance(out, dict):
-        try:
-            cleaned = _eli_profile_scope_clean_memory_runtime_text(str(out.get("content") or out.get("response") or ""))
-            out = dict(out)
-            out["content"] = cleaned
-            out["response"] = cleaned
-            out["evidence_source"] = out.get("evidence_source") or "memory_runtime_no_identity_preamble"
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-
-    return out
-
-def _eli_exec_mw_identity_only(ctx, nxt):
-    if ctx["action"] != "USER_IDENTITY_SUMMARY":
-        return nxt(ctx)
-
-    text = str(_eli_identity_only_response(dict(ctx.get("args") or {})) or "").strip()
-    if not text:
-        return nxt(ctx)
-    return {
-        "ok": True,
-        "action": "USER_IDENTITY_SUMMARY",
-        "content": text,
-        "response": text,
-        "evidence_source": "active_user_identity_scope",
-        "generation_invoked": False,
-    }
-
 _ELI_EXECUTOR_MIDDLEWARE_TABLE = (
-    ("multipdf", _eli_exec_mw_multipdf),
-    ("runtime_status_metadata", _eli_exec_mw_runtime_status_metadata),
-    ("self_report_recent_updates", _eli_exec_mw_self_report_recent_updates),
-    ("recent_memory_processing", _eli_exec_mw_recent_memory_processing),
-    ("memory_health", _eli_exec_mw_memory_health),
-    ("memory_contents", _eli_exec_mw_memory_contents),
-    ("memory_count", _eli_exec_mw_memory_count),
-    ("memory_runtime_sanitizer", _eli_exec_mw_memory_runtime_sanitizer),
-    ("profile_scope", _eli_exec_mw_profile_scope),
-    ("identity_only", _eli_exec_mw_identity_only),
     ("generated_checks", _eli_exec_mw_generated_checks),
-    ("personal_memory_direct", _eli_exec_mw_personal_memory_direct),
-    ("reasoning_mode_status", _eli_exec_mw_reasoning_mode_status),
     ("failure_error", _eli_exec_mw_failure_error),
 )
 

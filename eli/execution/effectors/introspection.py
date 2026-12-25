@@ -70,7 +70,9 @@ def _h_explain_cognition_runtime(a, args):
 
 def _h_runtime_status(a, args):
     e = _ex(); rep = e._runtime_status_report(); txt = e._format_runtime_status(rep)
-    return {'ok': bool(rep.get('ok', True)), 'action': a, 'report': rep, 'content': txt, 'response': txt}
+    ok = bool(rep.get('ok', True))
+    return {'ok': ok, 'action': a, 'report': rep, 'content': txt, 'response': txt, 'grounded': ok,
+            'evidence_used': ok, 'evidence_source': 'runtime_status_live_runtime_telemetry'}
 
 
 _READING_WORDS = frozenset(("show", "check", "give", "tell", "me", "my", "your", "the", "and", "of", "on", "in",
@@ -114,7 +116,27 @@ def _h_gpu_status(a, args):
 
 
 def _h_memory_status(a, args):
-    e = _ex(); rep = e._memory_status_report(); txt = e._format_memory_status(rep)
+    """What ELI's memory holds, by the part asked (`memory_scope`): how sound it is, what kinds of things are in
+    it, how many, what it worked on lately; with none asked, the whole status and the database's tables."""
+    args = args if isinstance(args, dict) else {}
+    scope = str(args.get("memory_scope") or "").strip().lower()
+    e = _ex()
+    if scope == "health":
+        from eli.memory.memory_truth import format_memory_truth, memory_truth_report
+        txt = format_memory_truth(memory_truth_report())
+        return {'ok': True, 'action': a, 'evidence_source': 'memory_truth', 'content': txt, 'response': txt}
+    if scope == "contents":
+        from eli.cognition.grounded_status import format_memory_inventory
+        txt = format_memory_inventory()
+        return {'ok': True, 'action': a, 'evidence_source': 'memory_inventory', 'content': txt, 'response': txt}
+    if scope == "count_only":
+        return e._eli_memory_count_evidence()
+    if scope == "recent_processing":
+        rep = e._eli_recent_mem_v2_clean_report(e._eli_recent_memory_processing_report(str(args.get("question") or "")))
+        txt = e._eli_recent_mem_v2_content(rep)
+        return {'ok': bool(rep.get('ok')), 'action': a, 'evidence_source': 'recent_memory_processing_sqlite_clean_v2',
+                'report': rep, 'content': txt, 'response': txt}
+    rep = e._memory_status_report(); txt = e._format_memory_status(rep)
     try:
         txt += '\n\n' + e._get_db_schema_evidence()
     except Exception:
@@ -274,6 +296,27 @@ def _h_explain_last_failure(a, args):
     return {'ok': True, 'action': a, 'content': txt, 'response': txt, 'grounded': True}
 
 
+def _h_reasoning_mode_status(a, args):
+    """The reasoning mode this turn runs in, and what it does."""
+    from eli.runtime.reasoning_status import current_reasoning_mode_text
+    msg = current_reasoning_mode_text()
+    return {"ok": True, "action": a, "content": msg, "response": msg}
+
+
+def _h_routing_fault_explain(a, args):
+    """Why a message was sent where it was, from the routing trace."""
+    from eli.runtime.personal_memory_deep_response import build_routing_fault_explanation
+    msg = build_routing_fault_explanation(str((args or {}).get("question") or ""))
+    return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "routing_trace"}
+
+
+def _h_name_source_audit(a, args):
+    """Where each name ELI holds for the user came from."""
+    from eli.runtime.user_visible_response_surface import format_name_source_audit
+    msg = format_name_source_audit(str((args or {}).get("question") or ""))
+    return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "local_identity_sources"}
+
+
 from eli.execution.effectors.registry import register as _register
 
 for _action, _fn in {
@@ -296,6 +339,9 @@ for _action, _fn in {
     _register(_action, _fn)
 
 _register("GUI_RUNTIME_AUDIT", _h_gui_runtime_audit)
+_register("REASONING_MODE_STATUS", _h_reasoning_mode_status)
+_register("ROUTING_FAULT_EXPLAIN", _h_routing_fault_explain)
+_register("NAME_SOURCE_AUDIT", _h_name_source_audit)
 
 _register("ORCHESTRATION_STATUS", _h_orchestration_status)
 _register("ELI_IDENTITY_AUDIT", _h_eli_identity_audit)

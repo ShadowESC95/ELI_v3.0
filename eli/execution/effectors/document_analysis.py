@@ -1,6 +1,7 @@
 """Document-analysis effector — ANALYZE_PDF, ANALYZE_PDF_FOLDER (chunked LLM analysis)."""
 from __future__ import annotations
 
+from pathlib import Path
 import os
 
 from eli.utils.log import get_logger
@@ -14,7 +15,78 @@ def _maybe_background_file_analysis(action, args):
     return _mb(action, args)
 
 
+def _pdf_paths(paths):
+    if isinstance(paths, str):
+        raw = [p.strip() for p in paths.split(",")]
+    elif isinstance(paths, (list, tuple, set)):
+        raw = list(paths)
+    else:
+        raw = []
+
+    out = []
+    seen = set()
+    for p in raw:
+        s = str(p or "").strip()
+        if not s:
+            continue
+        if s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
+def _several_pdfs_said(results, paths):
+    lines = [
+        f"Multi-PDF analysis completed for {len(paths)} file(s).",
+        "",
+    ]
+
+    ok_count = 0
+    fail_count = 0
+
+    for idx, (path, res) in enumerate(zip(paths, results), 1):
+        ok = bool(isinstance(res, dict) and res.get("ok"))
+        if ok:
+            ok_count += 1
+        else:
+            fail_count += 1
+
+        status = "OK" if ok else "FAILED"
+        lines.append(f"## {idx}. {Path(path).name} — {status}")
+        lines.append(f"Source: `{path}`")
+
+        if isinstance(res, dict):
+            saved_to = res.get("saved_to")
+            pages = res.get("pages")
+            chars = res.get("chars")
+            err = res.get("error")
+            response = res.get("response") or res.get("content") or ""
+
+            if pages is not None or chars is not None:
+                lines.append(f"Pages: {pages} | Characters: {chars}")
+            if saved_to:
+                lines.append(f"Saved to: `{saved_to}`")
+            if err:
+                lines.append(f"Error: {err}")
+            if response:
+                lines.append("")
+                lines.append(str(response))
+        else:
+            lines.append(f"Unexpected executor result type: {type(res).__name__}")
+
+        lines.append("")
+
+    lines.insert(1, f"Successful: {ok_count} | Failed: {fail_count}")
+    return "\n".join(lines).strip()
+
+
 def _h_analyze_pdf(a, args):
+    several = _pdf_paths((args or {}).get("paths"))
+    if len(several) > 1:
+        each = [_h_analyze_pdf(a, {**{k: v for k, v in args.items() if k != "paths"}, "path": p}) for p in several]
+        said = _several_pdfs_said(each, several)
+        return {"ok": all(isinstance(r, dict) and r.get("ok") for r in each), "action": a, "paths": several,
+                "results": each, "content": said, "response": said}
     try:
         import re as _re2
         import subprocess as _sp
