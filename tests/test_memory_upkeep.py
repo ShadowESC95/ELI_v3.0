@@ -336,3 +336,25 @@ def test_the_last_places_go_to_what_is_not_already_said(mem):
     other = mem.store_memory("The workshop kettle boils in ninety seconds")
     hits = mem.recall_memory("workshop kettle", limit=2)
     assert len(hits) == 2 and other["id"] in [h["id"] for h in hits], "three ways of saying one thing do not fill the places"
+
+
+def test_the_profile_table_is_the_same_whichever_store_builds_it(tmp_path):
+    """Memory built user_patterns without the claim and weighting columns, the profile without the weighting ones,
+    and the weighting added its two only when it ran first, so a store's reads failed on a file another had made."""
+    from eli.cognition.stance_store import ensure_tables
+    from eli.memory.memory import Memory
+    from eli.runtime.profile_extractor import ensure_profile_tables
+
+    def columns(db):
+        with sqlite3.connect(db) as c:
+            return {t: [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
+                    for t in ("user_patterns", "observations", "session_summaries")}
+
+    by_memory, by_profile, by_weighting = (tmp_path / "m.sqlite3", tmp_path / "p.sqlite3", tmp_path / "w.sqlite3")
+    Memory(db_path=by_memory)
+    ensure_profile_tables(by_profile)
+    with sqlite3.connect(by_weighting) as c:
+        c.execute("CREATE TABLE user_patterns (id INTEGER PRIMARY KEY AUTOINCREMENT, pattern_type TEXT, pattern_data TEXT)")
+        ensure_tables(c.cursor())
+    assert columns(by_memory) == columns(by_profile)
+    assert sorted(columns(by_weighting)["user_patterns"]) == sorted(columns(by_memory)["user_patterns"])

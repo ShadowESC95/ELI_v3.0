@@ -620,47 +620,7 @@ def _ensure_full_memory_schema(conn):
     ]:
         _add_column_if_missing(conn, "habits", n, d)
 
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS observations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            source TEXT,
-            category TEXT,
-            observation TEXT,
-            content TEXT,
-            text TEXT,
-            details TEXT,
-            timestamp REAL,
-            ts REAL
-        )
-    """)
-    for n, d in [
-        ("source", "TEXT"), ("category", "TEXT"), ("observation", "TEXT"),
-        ("content", "TEXT"), ("text", "TEXT"), ("details", "TEXT"),
-        ("timestamp", "REAL"), ("ts", "REAL")
-    ]:
-        _add_column_if_missing(conn, "observations", n, d)
-
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS session_summaries (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT,
-            user_id TEXT,
-            summary TEXT,
-            content TEXT,
-            turns_count INTEGER,
-            started_at REAL,
-            ended_at REAL,
-            source TEXT,
-            timestamp REAL,
-            ts REAL
-        )
-    """)
-    for n, d in [
-        ("session_id", "TEXT"), ("user_id", "TEXT"), ("summary", "TEXT"),
-        ("content", "TEXT"), ("turns_count", "INTEGER"), ("started_at", "REAL"),
-        ("ended_at", "REAL"), ("source", "TEXT"), ("timestamp", "REAL"), ("ts", "REAL")
-    ]:
-        _add_column_if_missing(conn, "session_summaries", n, d)
+    ensure_observation_tables(conn)
 
     _ensure_contract_schema(conn)
 
@@ -922,23 +882,45 @@ def _path_from_args(db_path=None, db_type=None):
     p.parent.mkdir(parents=True, exist_ok=True)
     return p.resolve()
 
+_USER_PATTERN_COLUMNS = (
+    ("pattern_type", "TEXT"), ("pattern_data", "TEXT"), ("timestamp", "REAL"), ("ts", "REAL"),
+    ("user_id", "TEXT DEFAULT ''"), ("claim_id", "INTEGER"),
+    ("corroboration", "INTEGER DEFAULT 1"), ("provenance", "TEXT DEFAULT 'user_passing'"),
+)
+_OBSERVATION_COLUMNS = (
+    ("source", "TEXT"), ("category", "TEXT"), ("observation", "TEXT"), ("content", "TEXT"), ("text", "TEXT"),
+    ("details", "TEXT"), ("timestamp", "REAL"), ("ts", "REAL"), ("user_id", "TEXT DEFAULT ''"),
+)
+_SESSION_SUMMARY_COLUMNS = (
+    ("session_id", "TEXT"), ("user_id", "TEXT"), ("summary", "TEXT"), ("content", "TEXT"), ("turns_count", "INTEGER"),
+    ("started_at", "REAL"), ("ended_at", "REAL"), ("source", "TEXT"), ("timestamp", "REAL"), ("ts", "REAL"),
+)
+
+
+def _ensure_table(conn, create: str, table: str, columns) -> None:
+    conn.execute(create + ", ".join(f"{n} {d}" for n, d in columns) + ")")
+    for n, d in columns:
+        _add_column_if_missing(conn, table, n, d)
+
+
+def ensure_user_patterns(conn) -> None:
+    """user_patterns, the profile's facts, with every column its readers use (whose fact, its claim, how often and how
+    it was said). The profile and the belief weighting build it here too, so it is the same whichever opens the file
+    first. `conn` is a connection or a cursor."""
+    _ensure_table(conn, "CREATE TABLE IF NOT EXISTS user_patterns (id INTEGER PRIMARY KEY AUTOINCREMENT, ",
+                  "user_patterns", _USER_PATTERN_COLUMNS)
+
+
+def ensure_observation_tables(conn) -> None:
+    """observations and session_summaries, built here for memory and for the profile store alike."""
+    _ensure_table(conn, "CREATE TABLE IF NOT EXISTS observations (id INTEGER PRIMARY KEY AUTOINCREMENT, ",
+                  "observations", _OBSERVATION_COLUMNS)
+    _ensure_table(conn, "CREATE TABLE IF NOT EXISTS session_summaries (id INTEGER PRIMARY KEY AUTOINCREMENT, ",
+                  "session_summaries", _SESSION_SUMMARY_COLUMNS)
+
+
 def _ensure_profile_schema(conn):
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS user_patterns (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            pattern_type TEXT,
-            pattern_data TEXT,
-            timestamp REAL,
-            ts REAL
-        )
-    """)
-    for n, d in [
-        ("pattern_type", "TEXT"),
-        ("pattern_data", "TEXT"),
-        ("timestamp", "REAL"),
-        ("ts", "REAL"),
-    ]:
-        _add_column_if_missing(conn, "user_patterns", n, d)
+    ensure_user_patterns(conn)
     _ensure_owner_columns(conn)
 
     conn.execute("""

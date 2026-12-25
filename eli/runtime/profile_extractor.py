@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from eli.memory.memory import ensure_observation_tables, ensure_user_patterns
 from eli.runtime.identity_validation import extract_explicit_identity_facts
 from eli.utils.log import get_logger
 from eli.utils.sqlite_meta import table_exists
@@ -44,18 +45,6 @@ def pattern_owner(user_id: Any = None) -> str:
         return ""
 
 
-def _ensure_user_column(cur: sqlite3.Cursor) -> None:
-    """Whose fact a row is: "" (NULL on rows written before it was kept) for the machine's owner, an
-    API member's id for theirs (kernel.state.member_user_id). One pooled table let a member's
-    "my name is ..." challenge the owner's name, and put the owner's profile in members' prompts.
-    Other stores create user_patterns too, so the writers check for it as well."""
-    try:
-        if "user_id" not in {r[1] for r in cur.execute("PRAGMA table_info(user_patterns)")}:
-            cur.execute("ALTER TABLE user_patterns ADD COLUMN user_id TEXT")
-    except sqlite3.OperationalError:
-        log.debug("user_patterns has no user column", exc_info=True)
-
-
 def _semantic_user(who: str) -> str:
     return who or "default"
 
@@ -67,22 +56,8 @@ def ensure_profile_tables(db_path: Path | None = None) -> None:
     con = sqlite3.connect(str(db))
     cur = con.cursor()
 
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS user_patterns (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            pattern_type TEXT,
-            pattern_data TEXT,
-            timestamp REAL,
-            ts REAL
-        )
-        """
-    )
-    try:
-        cur.execute("ALTER TABLE user_patterns ADD COLUMN claim_id INTEGER")
-    except sqlite3.OperationalError:
-        pass
-    _ensure_user_column(cur)
+    ensure_user_patterns(cur)
+    ensure_observation_tables(cur)
 
     cur.execute(
         """
@@ -104,40 +79,6 @@ def ensure_profile_tables(db_path: Path | None = None) -> None:
             cur.execute(f"ALTER TABLE semantic ADD COLUMN {_col} {_decl}")
         except sqlite3.OperationalError:
             pass
-
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS session_summaries (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT,
-            user_id TEXT,
-            summary TEXT,
-            content TEXT,
-            turns_count INTEGER,
-            started_at REAL,
-            ended_at REAL,
-            source TEXT,
-            timestamp REAL,
-            ts REAL
-        )
-        """
-    )
-
-    cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS observations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            source TEXT,
-            category TEXT,
-            observation TEXT,
-            content TEXT,
-            text TEXT,
-            details TEXT,
-            timestamp REAL,
-            ts REAL
-        )
-        """
-    )
 
     cur.execute(
         """
@@ -197,7 +138,7 @@ def retire_unfounded_readings(cur: sqlite3.Cursor, *, reweigh: bool = False) -> 
     except (ImportError, sqlite3.Error) as failure:
         log.debug("profile_extractor: readings not checked: %s", failure)
         return retired
-    _ensure_user_column(cur)
+    ensure_user_patterns(cur)
     now = time.time()
 
     def _retire(row_id: int, ptype: str, data: str, who: str, rested: str, standing: str, why: str) -> None:
@@ -309,7 +250,7 @@ def reconcile_single_valued_patterns(cur: sqlite3.Cursor) -> int:
     correction). Idempotent and a no-op on a clean database, so safe on every ensure_profile_tables().
     """
     removed = 0
-    _ensure_user_column(cur)
+    ensure_user_patterns(cur)
     try:
         owners = [str(r[0] or "") for r in cur.execute(
             "SELECT DISTINCT COALESCE(user_id, '') FROM user_patterns").fetchall()]
@@ -530,7 +471,7 @@ def settle_name(name: str, user_id: Any = None, db_path: Path | None = None) -> 
         if not table_exists(con, "user_patterns"):
             return 0
         cur = con.cursor()
-        _ensure_user_column(cur)
+        ensure_user_patterns(cur)
         rows = cur.execute(
             "SELECT id, lower(pattern_type), COALESCE(pattern_data, '') FROM user_patterns "
             f"WHERE lower(COALESCE(pattern_type, '')) IN ({','.join('?' * len(NAME_RELATIONS))}) "
@@ -605,7 +546,7 @@ def fold_restated_patterns(cur: sqlite3.Cursor) -> int:
         from eli.cognition.stance_store import ensure_tables, record_revision
         from eli.memory import claims as _claims
         ensure_tables(cur)
-        _ensure_user_column(cur)
+        ensure_user_patterns(cur)
         rows = cur.execute(
             "SELECT id, COALESCE(user_id, ''), pattern_type, pattern_data, COALESCE(corroboration, 1), "
             "COALESCE(provenance, ''), COALESCE(ts, timestamp, 0), claim_id FROM user_patterns ORDER BY id").fetchall()
@@ -676,7 +617,7 @@ def _insert_user_pattern(
     if not pattern_type or not pattern_data:
         return False
 
-    _ensure_user_column(cur)
+    ensure_user_patterns(cur)
     read_as = _weigh_reading(cur, pattern_data, who, now) if provenance == "inferred" else []
     if read_as is None:
         return False

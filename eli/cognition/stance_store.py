@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from eli.cognition.belief import Belief
 from eli.utils.log import get_logger
+from eli.utils.sqlite_meta import table_exists
 
 log = get_logger(__name__)
 
@@ -62,9 +63,10 @@ def ensure_tables(cur: sqlite3.Cursor) -> None:
         )""")
     cur.execute(
         "CREATE INDEX IF NOT EXISTS idx_revisions_topic ON belief_revisions(lower(topic))")
+    if table_exists(cur, "user_patterns"):
+        from eli.memory.memory import ensure_user_patterns
+        ensure_user_patterns(cur)
     for stmt in (
-        "ALTER TABLE user_patterns ADD COLUMN corroboration INTEGER DEFAULT 1",
-        "ALTER TABLE user_patterns ADD COLUMN provenance TEXT DEFAULT 'user_passing'",
         "ALTER TABLE eli_stances ADD COLUMN claim_id INTEGER",
         "ALTER TABLE eli_stances ADD COLUMN valence INTEGER",
         "ALTER TABLE belief_revisions ADD COLUMN user_id TEXT",
