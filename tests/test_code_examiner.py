@@ -24,7 +24,7 @@ def tmp_module(source_tree):
         return p
 
     yield _make
-    CE.clear_pending_fix()
+    CE.withdraw_fix()
 
 
 def test_is_fix_recall_request():
@@ -107,12 +107,12 @@ def test_format_report_offers_real_breakage_when_named(tmp_module):
 def test_pending_state_roundtrip(tmp_module):
     p = tmp_module("_ce_pending.py", "import os\n\nVALUE = 1\n")
     findings = CE.examine([p], run_tier3=False)
-    assert CE.get_pending_fix() is None
-    CE.set_pending_fix(findings, [p])
-    pending = CE.get_pending_fix()
+    assert CE.fix_offered() is None
+    CE.offer_fix(findings, [p])
+    pending = CE.fix_offered()
     assert pending and len(pending["findings"]) == len(findings)
-    CE.clear_pending_fix()
-    assert CE.get_pending_fix() is None
+    CE.withdraw_fix()
+    assert CE.fix_offered() is None
 
 
 def test_examine_confirm_patch_roundtrip(tmp_module, monkeypatch):
@@ -127,7 +127,7 @@ def test_examine_confirm_patch_roundtrip(tmp_module, monkeypatch):
 
     res = EX.execute("EXAMINE_CODE", {"request": f"examine eli/_ce_e2e.py for errors"})
     assert res["ok"]
-    assert CE.get_pending_fix() is not None
+    assert CE.fix_offered() is not None
 
     class _FakeBroker:
         def infer(self, prompt, system="", max_tokens=600, temperature=0.0):
@@ -138,9 +138,13 @@ def test_examine_confirm_patch_roundtrip(tmp_module, monkeypatch):
             })
 
     monkeypatch.setattr(IB, "get_broker", lambda: _FakeBroker())
-    res2 = EX.execute("CONFIRM_CODE_FIX", {"message": "yes"})
+    from eli.execution.router_enhanced import route
+    routed = route("yes")
+    assert routed["action"] == "CONFIRM_CODE_FIX" and routed["args"]["findings"]
+    res2 = EX.execute(routed["action"], routed["args"])
     assert res2["ok"]
     assert "Code-fix cycle complete" in res2["content"]
+    assert CE.fix_offered() is None
     after = p.read_text(encoding="utf-8")
     assert "undefined_xyz" not in after
     import ast
@@ -150,14 +154,13 @@ def test_examine_confirm_patch_roundtrip(tmp_module, monkeypatch):
 def test_sweep_audit_is_report_only(tmp_module, monkeypatch):
     """A broad audit (no file named) must NOT create a pending fix, even with real breakage."""
     from eli.execution import executor_enhanced as EX
-    CE.clear_pending_fix()
+    CE.withdraw_fix()
     p = tmp_module("_ce_sweep.py", "def g():\n    return undefined_xyz\n")
     monkeypatch.setattr(CE, "resolve_targets", lambda _req: [p])
     res = EX.execute("EXAMINE_CODE", {"request": "run a full audit of your files", "_no_background": True})
     assert res["ok"] and not res.get("background"), res.get("content")
-    assert CE.get_pending_fix() is None
+    assert CE.fix_offered() is None
     assert "Say 'yes'" not in res["content"]
-    assert CE.get_pending_fix() is None
 
 
 def test_an_offer_made_after_an_examination_was_asked_for_outlives_it(tmp_module, monkeypatch):
@@ -171,17 +174,17 @@ def test_an_offer_made_after_an_examination_was_asked_for_outlives_it(tmp_module
                          message="the offered one", line=1)
     asked = _time.time()
     _time.sleep(0.01)
-    CE.set_pending_fix([offered], [p])
+    CE.offer_fix([offered], [p])
     monkeypatch.setattr(CE, "resolve_targets", lambda _req: [p])
     res = EX.execute("EXAMINE_CODE", {"request": "run a full audit of your files", "_no_background": True,
                                       "_asked_at": asked})
     assert res["ok"]
-    kept = CE.get_pending_fix()
+    kept = CE.fix_offered()
     assert kept and kept["findings"][0]["message"] == "the offered one", "the older sweep cleared the offer"
-    CE.set_pending_fix([], [p], asked_at=asked)
-    assert CE.get_pending_fix()["findings"][0]["message"] == "the offered one", "nor replaced it"
+    CE.offer_fix([], [p], asked_at=asked)
+    assert CE.fix_offered()["findings"][0]["message"] == "the offered one", "nor replaced it"
     EX.execute("EXAMINE_CODE", {"request": "run a full audit of your files", "_no_background": True})
-    assert CE.get_pending_fix() is None, "an examination asked for since the offer does withdraw it"
+    assert CE.fix_offered() is None, "an examination asked for since the offer does withdraw it"
 
 
 def test_tier3_findings_gated_until_confirmed(tmp_module, monkeypatch):
@@ -193,27 +196,33 @@ def test_tier3_findings_gated_until_confirmed(tmp_module, monkeypatch):
     t3 = CE.Finding(file="eli/_ce_tier3.py", tier=3, confidence=CE.TIER_CONF[3],
                     kind="logic", message="suspected off-by-one", line=1,
                     needs_confirmation=True)
-    CE.set_pending_fix([t3], [p])
+    CE.offer_fix([t3], [p])
 
     res = EX.execute("CONFIRM_CODE_FIX", {"message": "yes"})
     assert res["ok"]
     assert "patches_applied: 0/0" in res["content"]
     assert "untouched" in res["content"]
+    from eli.execution.router_enhanced import route
+    routed = route("fix the logic ones too")
+    assert routed["action"] == "CONFIRM_CODE_FIX" and routed["args"]["logic"], "the answer it was told to give found nothing"
+    assert [f["message"] for f in routed["args"]["findings"]] == ["suspected off-by-one"]
 
 
-def test_pending_confirm_routing(tmp_module):
-    """With a pending fix, 'yes' routes to CONFIRM_CODE_FIX and 'no' to CANCEL."""
+@pytest.mark.parametrize("reply,action", [
+    ("yes", "CONFIRM_CODE_FIX"), ("fix it", "CONFIRM_CODE_FIX"), ("fix them", "CONFIRM_CODE_FIX"),
+    ("fix the logic ones too", "CONFIRM_CODE_FIX"), ("no", "CANCEL_CODE_FIX"), ("leave it", "CANCEL_CODE_FIX"),
+    ("not now", "CANCEL_CODE_FIX"),
+])
+def test_an_answer_to_the_fix_offer_runs_with_the_fix_offered(tmp_module, reply, action):
     from eli.execution.router_enhanced import route
 
     p = tmp_module("_ce_route.py", "import os\n\nVALUE = 1\n")
     findings = CE.examine([p], run_tier3=False)
-    CE.set_pending_fix(findings, [p])
-    try:
-        assert route("yes")["action"] == "CONFIRM_CODE_FIX"
-        assert route("fix it")["action"] == "CONFIRM_CODE_FIX"
-        assert route("no")["action"] == "CANCEL_CODE_FIX"
-    finally:
-        CE.clear_pending_fix()
+    CE.offer_fix(findings, [p])
+    routed = route(reply)
+    assert routed["action"] == action and len(routed["args"]["findings"]) == len(findings)
+    assert routed["args"]["message"] == reply, "the words go along: 'the logic ones too' widens the fix"
+    assert CE.fix_offered() is None
 
 
 def test_enclosing_scope_picks_smallest_def():

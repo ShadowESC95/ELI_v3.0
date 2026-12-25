@@ -1252,7 +1252,7 @@ def _something_open() -> bool:
     habit, code-fix or install offer, a game in its rooms, or someone in them ("I give up" is a move in a
     game there). A reply to one is read by its own readers (the router's pending stages, the game's), not
     as talk. A question a reply only closed on has no reader: answering it is talk."""
-    readers = (("eli.runtime.pending_proposal", "has_a_reader"), ("eli.runtime.code_examiner", "get_pending_fix"), ("eli.runtime.grounded_remediation", "get_pending"),
+    readers = (("eli.runtime.pending_proposal", "has_a_reader"), ("eli.runtime.grounded_remediation", "get_pending"),
                ("eli.world.games", "current"), ("eli.world.embodiment", "present"))
     import importlib
     for module, name in readers:

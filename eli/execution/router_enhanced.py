@@ -5254,41 +5254,6 @@ def _eli_route_priority_stages():
     def _stage_core_router(text, *a, **k):
         return _eli_phase38_open_typo_or_core_route(text, *a, **k)
 
-    def _stage_pending_code_fix_confirm(text, *_a, **_k):
-        """Pre-pass: when an EXAMINE_CODE fix offer is pending, intercept
-                YES/NO (and 'fix it' / 'fix the logic ones too') before anything
-                else swallows them. Separate pending-state from package repairs."""
-        try:
-            import re as _re
-            from eli.runtime import code_examiner as _ce
-            from eli.runtime import grounded_remediation as _gr
-            if not _ce.get_pending_fix():
-                return None
-            low = _re.sub(r"\s+", " ", str(text or "").strip().lower()).strip(" .!")
-            if len(low.split()) > 7:
-                return None
-            if _gr.NO_RE.match(low) or _re.fullmatch(
-                    r"(leave it|not now|skip( it)?|don'?t|do not|no thanks|nope)", low):
-                return {
-                    "action": "CANCEL_CODE_FIX",
-                    "args": {"message": low},
-                    "confidence": 0.98,
-                    "meta": {"matched_by": "pending_code_fix.no_intercept"},
-                }
-            if _gr.YES_RE.match(low) or _re.fullmatch(
-                    r"(fix it|fix them|fix it please|apply( it| them)?|patch it|"
-                    r"yes please|yes,? fix (it|them)|fix the logic ones( too)?|"
-                    r"yes,? includ(e|ing) the logic ones?)", low):
-                return {
-                    "action": "CONFIRM_CODE_FIX",
-                    "args": {"message": low},
-                    "confidence": 0.98,
-                    "meta": {"matched_by": "pending_code_fix.yes_intercept"},
-                }
-        except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
-        return None
-
     def _stage_pending_remediation_confirm(text, *_a, **_k):
         """
                 Pre-pass: if a remediation offer is pending (e.g. 'install netflix?'),
@@ -5427,7 +5392,6 @@ def _eli_route_priority_stages():
         return None
 
     return (
-        ("pending_code_fix_confirm", _stage_pending_code_fix_confirm),
         ("pending_remediation_confirm", _stage_pending_remediation_confirm),
         ("timestamp_and_shell_followup", _stage_timestamp_and_shell_followup),
         ("pending_proposal_confirm", _stage_pending_proposal_confirm),
@@ -5469,7 +5433,7 @@ def _eli_route_priority_stages():
     )
 
 _ELI_ROUTE_PRIORITY_STAGES = _eli_route_priority_stages()
-_ELI_STATE_STAGES = frozenset(("pending_code_fix_confirm", "pending_remediation_confirm",
+_ELI_STATE_STAGES = frozenset(("pending_remediation_confirm",
                                "timestamp_and_shell_followup", "pending_proposal_confirm", "read_linked_page"))
 
 def _eli_route_apply_post_contracts(raw, out):
@@ -5511,7 +5475,7 @@ def _eli_route_apply_post_contracts(raw, out):
 _ELI_WORD_RULE_STAGES = frozenset((
     "schedule_prepass", "portable_route", "voice_contract", "web_lookup", "core_router"))
 _ELI_REPLY_STAGES = frozenset((
-    "pending_code_fix_confirm", "pending_remediation_confirm",
+    "pending_remediation_confirm",
     "pending_proposal_confirm", "mcp_explicit", "computer_use_explicit", "multi_command_prepass"))
 
 def _eli_fits(text, candidate):

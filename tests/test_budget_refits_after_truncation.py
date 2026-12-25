@@ -92,31 +92,6 @@ def test_an_explicit_request_is_still_respected():
     assert "_req_pf1" in block, "the re-fit ignores what the caller requested"
 
 
-def test_clearing_an_absent_pending_fix_is_not_an_error():
-    """"Clear" on a file that is already gone is the success case. It logged a
-    full FileNotFoundError stack to the console on every normal EXAMINE_CODE."""
-    src = (REPO / "eli" / "runtime" / "code_examiner.py").read_text(encoding="utf-8")
-    fn = src[src.index("def clear_pending_fix"):]
-    fn = fn[:fn.index("\ndef ")] if "\ndef " in fn else fn
-    assert "missing_ok=True" in fn
-
-
-def test_clear_pending_fix_is_silent_when_nothing_is_pending(tmp_path, monkeypatch):
-    from eli.runtime import code_examiner as CE
-    monkeypatch.setattr(CE, "_pending_file", lambda: tmp_path / "absent.json")
-    CE.clear_pending_fix()
-    CE.clear_pending_fix()
-
-
-def test_clear_pending_fix_removes_a_real_one(tmp_path, monkeypatch):
-    from eli.runtime import code_examiner as CE
-    target = tmp_path / "pending_code_fix.json"
-    target.write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(CE, "_pending_file", lambda: target)
-    CE.clear_pending_fix()
-    assert not target.exists()
-
-
 def test_a_prompt_that_fits_the_window_is_never_cut_on_the_stream_path():
     """Live: 160k window, unlimited reply budget, a 12k-token prompt was cut whenever its length was
     not a multiple of 3, because the fit line was drawn from a budget derived from the same prompt."""

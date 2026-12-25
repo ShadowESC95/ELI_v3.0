@@ -658,9 +658,9 @@ def _h_examine_code(a, args):
         _named = bool(_named)
         _fixable = [f for f in findings if _ce.is_real_breakage(f)]
         if _named and _fixable:
-            _ce.set_pending_fix(_fixable, paths, asked_at=asked_at)
+            _ce.offer_fix(_fixable, paths, asked_at=asked_at)
         else:
-            _ce.clear_pending_fix(asked_at=asked_at)
+            _ce.withdraw_fix(asked_at=asked_at)
         report = _ce.format_report(paths, findings, allow_fix=(_named and bool(_fixable)))
         return {'ok': True, 'action': a, 'content': report, 'response': report,
                 'evidence_source': 'code_examiner'}
@@ -977,7 +977,7 @@ def _h_file_audit(a, args):
 def _h_cancel_code_fix(a, args):
     try:
         from eli.runtime import code_examiner as _ce
-        _ce.clear_pending_fix()
+        _ce.withdraw_fix()
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     msg = "Okay — I won't change any code. The examination findings are cleared."
@@ -992,14 +992,16 @@ def _h_confirm_code_fix(a, args):
         msg = f"Fix engine unavailable: {_imp_exc}"
         return {'ok': False, 'action': a, 'error': str(_imp_exc), 'content': msg, 'response': msg}
 
-    pending = _ce.get_pending_fix()
+    pending = dict(args) if isinstance(args, dict) and args.get('findings') is not None else _ce.fix_offered()
+    _ce.withdraw_fix()
     if not pending:
         msg = ("There's no pending examination to fix. Run 'examine <file> for "
                "errors' first.")
         return {'ok': True, 'action': a, 'content': msg, 'response': msg}
 
     _msg_low = str((args or {}).get('message') or '').lower()
-    include_tier3 = bool(re.search(r"\b(logic|tier ?3|all|everything|including)\b", _msg_low))
+    include_tier3 = bool(pending.get('logic')) or bool(
+        re.search(r"\b(logic|tier ?3|all|everything|including)\b", _msg_low))
 
     findings = pending.get('findings') or []
     confirmed = [f for f in findings
@@ -1020,8 +1022,8 @@ def _h_confirm_code_fix(a, args):
             'reverted' if 'revert' in str(applied.get('message', '')).lower() else 'skipped')
         steps.append({'file': target, 'status': status,
                       'message': applied.get('message', '')})
-
-    _ce.clear_pending_fix()
+    if skipped_tier3:
+        _ce.offer_fix(skipped_tier3, pending.get('paths') or [], logic=True)
 
     lines = ["Code-fix cycle complete."]
     n_applied = len([s for s in steps if s['status'] == 'applied'])

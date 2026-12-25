@@ -684,15 +684,6 @@ def generate_fix_patch(finding: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": False, "error": f"no valid patch after {attempts} attempts: {last_err}"}
 
 
-_PENDING_TTL_SECONDS = 600
-
-
-def _pending_file() -> Path:
-    path = data_dir() / "pending_code_fix.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
-
-
 def set_last_file(path: Any) -> None:
     from eli.kernel.request_context import keep_for_conversation
     keep_for_conversation("last_file", str(path or "").strip() or None)
@@ -703,55 +694,30 @@ def get_last_file() -> Optional[str]:
     return conversation_value("last_file")
 
 
-def _offer_made_since(asked_at: Optional[float]) -> bool:
-    """Whether the fix now waiting for the user's yes was offered after `asked_at`: then an examination
-    asked for before it is older news and neither replaces nor clears it (a sweep left running in the
-    background finishes after the user examined a file and was offered its fix)."""
-    if asked_at is None:
-        return False
-    try:
-        made = float(json.loads(_pending_file().read_text(encoding="utf-8")).get("created_at") or 0.0)
-    except (OSError, ValueError, TypeError, AttributeError):
-        return False
-    return made > float(asked_at)
+def offer_fix(findings: list, paths: list, *, logic: bool = False, asked_at: Optional[float] = None) -> None:
+    """Keep open the offer to apply these findings' fix (pending_proposal.offer): a yes, "fix them" or "apply
+    the patch" runs CONFIRM_CODE_FIX with them, "fix the logic ones too" takes the low-confidence ones as well
+    (`logic`: what is offered is those); a no runs CANCEL_CODE_FIX. `asked_at`, when the examination was asked
+    for: an offer made since then stands."""
+    from eli.runtime.pending_proposal import offer
+    offer("CONFIRM_CODE_FIX",
+          {"paths": [p if isinstance(p, str) else _rel(p) for p in paths],
+           "findings": [f if isinstance(f, dict) else f.to_dict() for f in findings], "logic": bool(logic)},
+          "fix the logic ones too" if logic else "fix them",
+          said="" if logic else "apply or patch them, include the logic ones too",
+          summary="apply the fix for what the examination found", decline="CANCEL_CODE_FIX", asked_at=asked_at)
 
 
-def set_pending_fix(findings: List[Finding], paths: List[Path], *, asked_at: Optional[float] = None) -> None:
-    """Offer these findings' fix, to be applied on the user's yes. `asked_at`, when the examination was
-    asked for: an offer made since then stands (see _offer_made_since)."""
-    if _offer_made_since(asked_at):
-        return
-    payload = {
-        "created_at": time.time(),
-        "paths": [_rel(p) for p in paths],
-        "findings": [f.to_dict() for f in findings],
-    }
-    _pending_file().write_text(json.dumps(payload, ensure_ascii=False, indent=2),
-                               encoding="utf-8")
+def fix_offered() -> Optional[Dict[str, Any]]:
+    """The fix whose offer is open ({paths, findings, logic}), or None."""
+    from eli.runtime.pending_proposal import offered
+    return offered("CONFIRM_CODE_FIX")
 
 
-def get_pending_fix() -> Optional[Dict[str, Any]]:
-    path = _pending_file()
-    if not path.exists():
-        return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-    if time.time() - float(payload.get("created_at", 0)) > _PENDING_TTL_SECONDS:
-        clear_pending_fix()
-        return None
-    return payload
-
-
-def clear_pending_fix(*, asked_at: Optional[float] = None) -> None:
-    """Withdraw the fix waiting for the user's yes; with `asked_at`, not one offered since then."""
-    if _offer_made_since(asked_at):
-        return
-    try:
-        _pending_file().unlink(missing_ok=True)
-    except OSError:
-        log.debug("could not clear the pending code fix", exc_info=True)
+def withdraw_fix(*, asked_at: Optional[float] = None) -> None:
+    """Close the offer to apply a fix; with `asked_at`, not one offered since then."""
+    from eli.runtime.pending_proposal import withdraw
+    withdraw("CONFIRM_CODE_FIX", asked_at=asked_at)
 
 
 def _last_audit_file() -> Path:

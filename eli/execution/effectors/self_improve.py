@@ -436,9 +436,9 @@ def _h_self_upgrade(a, args):
                     _named = bool(_ce._extract_named_paths(request))
                     _fixable = [f for f in _findings if _ce.is_real_breakage(f)]
                     if _named and _fixable:
-                        _ce.set_pending_fix(_fixable, _paths, asked_at=_asked_at)
+                        _ce.offer_fix(_fixable, _paths, asked_at=_asked_at)
                     else:
-                        _ce.clear_pending_fix(asked_at=_asked_at)
+                        _ce.withdraw_fix(asked_at=_asked_at)
                     result = result + "\n\n— Code examination —\n" + \
                         _ce.format_report(_paths, _findings,
                                           allow_fix=(_named and bool(_fixable)))
