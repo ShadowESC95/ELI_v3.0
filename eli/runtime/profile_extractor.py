@@ -386,6 +386,8 @@ def backfill_semantic_from_patterns(cur: sqlite3.Cursor) -> int:
     return promoted
 
 
+NAME_RELATIONS = ("identity.name", "identity.preferred_name", "identity.nickname")
+
 _SINGLE_VALUED_PATTERNS = frozenset({
     "identity.name",
     "identity.preferred_name",
@@ -510,6 +512,44 @@ def _link_pattern_to_claim(cur: sqlite3.Cursor, pattern_type: str, pattern_data:
             )
     except Exception:
         log.debug("could not link user_pattern to a claim", exc_info=True)
+
+
+def settle_name(name: str, user_id: Any = None, db_path: Path | None = None) -> int:
+    """The user's name is now `name`: their name rows that do not hold it go, and the claims those rows stood for
+    end with them, so the profile and the claims never name the person two ways. Returns how many rows went."""
+    held = str(name or "").strip().lower()
+    if not held:
+        return 0
+    from eli.memory import claims as _claims
+    who = pattern_owner(user_id)
+    db = Path(db_path or _user_db())
+    if not db.exists():
+        return 0
+    con = sqlite3.connect(str(db))
+    try:
+        if not table_exists(con, "user_patterns"):
+            return 0
+        cur = con.cursor()
+        _ensure_user_column(cur)
+        rows = cur.execute(
+            "SELECT id, lower(pattern_type), COALESCE(pattern_data, '') FROM user_patterns "
+            f"WHERE lower(COALESCE(pattern_type, '')) IN ({','.join('?' * len(NAME_RELATIONS))}) "
+            "AND COALESCE(user_id, '') = ?", (*NAME_RELATIONS, who)).fetchall()
+        holds = re.compile(rf"(?<!\w){re.escape(held)}(?!\w)")
+        stale = [(rid, ptype, data) for rid, ptype, data in rows if not holds.search(data.lower())]
+        if stale:
+            from eli.cognition.stance_store import ensure_tables, record_revision
+            ensure_tables(cur)
+        for rid, ptype, data in stale:
+            record_revision(cur, "user_pattern", ptype, data, str(name).strip(), reason="the name was set to another")
+            cur.execute("DELETE FROM user_patterns WHERE id = ?", (rid,))
+            _claims.retire(cur, ptype, subject=_claims.user_subject(who), value=data)
+        con.commit()
+        if stale:
+            log.info("profile: %d name row(s) that no longer hold the name cleared, with their claims", len(stale))
+        return len(stale)
+    finally:
+        con.close()
 
 
 def _durable(pattern_type: str) -> bool:

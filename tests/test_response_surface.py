@@ -1,14 +1,9 @@
 """User-visible response surface — coerce_user_visible / streaming coercer.
 
-Guarantees the GUI/voice never receive a raw envelope dict, a JSON surface packet,
-or a `<generator object …>` repr — everything collapses to clean display text.
+Guarantees the GUI/voice never receive a raw envelope dict or a `<generator object …>` repr — everything collapses to clean display text.
 Pure, model-free. Runs in the normal suite.
 """
 from __future__ import annotations
-
-import json
-
-import pytest
 
 from eli.runtime import user_visible_response_surface as rs
 
@@ -47,17 +42,5 @@ def test_generator_is_consumed_not_repr():
     assert isinstance(out, str)
     assert "generator object" not in out
     assert "alpha" in out and "beta" in out
-
-
-def test_identity_surface_packet_renders_readable():
-    packet = json.dumps({"surface": "identity_evidence"})
-    out = rs.coerce_user_visible(packet)
-    assert not out.strip().startswith("{")
-    assert "ELI" in out or "Identity" in out
-
-
-def test_generic_surface_packet_extracts_response():
-    packet = json.dumps({"surface": "runtime_evidence", "response": "grounded answer"})
-    assert rs.coerce_user_visible(packet) == "grounded answer"
 
 

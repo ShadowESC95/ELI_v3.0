@@ -78,6 +78,41 @@ def _asking_now() -> str:
     return " ".join(str(_this_turn().get("user_input") or "").lower().split())
 
 
+def name_sources() -> str:
+    """Where the name ELI holds for the asking user comes from, read from the stores: the profile file it is read
+    from, each claim in ELI's memory that names them (when, how and how often it was said, and the names it
+    replaced), a copy left in the settings, and what was said and stored that matches it."""
+    from eli.kernel.state import get_user_name, profile_path
+    from eli.memory import claims as _claims
+    from eli.memory.memory import get_memory
+    from eli.memory.policy import owner_key
+    from eli.runtime.profile_extractor import NAME_RELATIONS
+    name = str(get_user_name("") or "").strip()
+    whose = owner_key()
+    lines = [f"The name I hold for you: {name}." if name else "I hold no name for you.",
+             f"- Read from your profile: {profile_path()}" + ("" if name else " (it holds no name)")]
+    mem = get_memory()
+    conn = mem._get_connection()
+    try:
+        said = [c for rel in NAME_RELATIONS for c in _claims.history(conn, rel, subject=_claims.user_subject(whose))]
+    finally:
+        conn.close()
+    if said:
+        lines.append(f"- What my memory ({mem.db_path}) holds that names you, the oldest first:")
+        lines.extend(f"  - {_claims.describe(c)}" for c in sorted(
+            said, key=lambda c: (float(c.get("valid_from") or 0), int(c.get("id") or 0))))
+    else:
+        lines.append(f"- My memory ({mem.db_path}) holds nothing that names you.")
+    if not whose:
+        from eli.core.runtime_settings import load_settings_from_disk
+        copy = str(load_settings_from_disk().get("user_name") or "").strip()
+        if copy:
+            lines.append(f"- A copy left in settings.json: {copy}")
+    if name:
+        lines += ["", explain_belief(name)]
+    return "\n".join(lines)
+
+
 def explain_belief(query: str, *, limit: int = 5) -> str:
     """Why ELI might believe ``query``: the memories it stored that match, what the person said that matches, and
     the logged events that do."""

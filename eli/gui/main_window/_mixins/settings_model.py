@@ -2561,19 +2561,8 @@ class SettingsModelMixin:
             print(f"⚠️ Failed to apply GUI flags: {e}")
 
         try:
-            _gui_user_name = str(s.get("user_name", "") or "").strip()
-            try:
-                from eli.kernel.state import _clean_name as _cn_gui
-                _gui_user_name = _cn_gui(_gui_user_name)
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-            if not _gui_user_name:
-                try:
-                    from eli.kernel.state import get_user_name as _gun
-                    _gui_user_name = _gun() or ""
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
-            self.user_name_input.setText(_gui_user_name)
+            from eli.kernel.state import get_user_name as _gun
+            self.user_name_input.setText(_gun() or "")
             if hasattr(self, "communication_style_combo"):
                 _cs = str(s.get("communication_style", "") or "")
                 try:
@@ -2660,7 +2649,6 @@ class SettingsModelMixin:
             "first_run_complete": bool(getattr(self, "_first_run_complete", False)),
             "theme": self.current_theme,
             "user_text_color": getattr(self, "_user_text_color", "#34f5c5"),
-            "user_name": self.user_name_input.text().strip(),
             "communication_style": self.communication_style_combo.currentText().strip() if hasattr(self, "communication_style_combo") else "",
             "image_style_profile": self.image_style_profile_combo.currentText().strip(),
             "image_palette_profile": self.image_palette_profile_combo.currentText().strip(),
@@ -2722,7 +2710,7 @@ class SettingsModelMixin:
 
         try:
             from eli.kernel.state import set_user_name as _set_user_name, update_user_profile as _update_profile
-            _set_user_name(updates.get("user_name", ""))
+            _set_user_name(self.user_name_input.text().strip())
             _update_profile(
                 image_style=updates.get("image_style_profile", "auto"),
                 image_palette=updates.get("image_palette_profile", "auto"),

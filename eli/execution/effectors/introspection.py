@@ -311,9 +311,9 @@ def _h_routing_fault_explain(a, args):
 
 
 def _h_name_source_audit(a, args):
-    """Where each name ELI holds for the user came from."""
-    from eli.runtime.user_visible_response_surface import format_name_source_audit
-    msg = format_name_source_audit(str((args or {}).get("question") or ""))
+    """Where the name ELI holds for the user comes from (memory_audit.name_sources)."""
+    from eli.runtime.memory_audit import name_sources
+    msg = name_sources()
     return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "local_identity_sources"}
 
 

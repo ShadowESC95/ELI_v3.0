@@ -1,32 +1,11 @@
 from __future__ import annotations
 
 import inspect
-import json
 from typing import Any
 
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
-
-
-def format_name_source_audit(text: Any = "") -> str:
-    return json.dumps(
-        {
-            "surface": "name_source_evidence",
-            "allowed_sources": [
-                "SQLite memory rows",
-                "conversation rows",
-                "settings fields",
-                "profile artifacts",
-                "imported or quarantined memory",
-            ],
-            "question": str(text or ""),
-        },
-        ensure_ascii=False,
-        indent=2,
-    )
-
-
 
 
 def _consume_generator(gen: Any) -> str:
@@ -63,31 +42,6 @@ def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> st
         return _consume_generator(result)
 
     if isinstance(result, str):
-        _s = result.strip()
-        if (
-            (_s.startswith("{") or _s.startswith("["))
-            and (
-                '"surface":' in _s[:800]
-                or "memory_truth_evidence" in _s[:800]
-                or "missing_user_visible_text" in _s[:800]
-            )
-        ):
-            try:
-                _blob = json.loads(_s)
-                _surface = _blob.get("surface", "")
-                if _surface == "identity_evidence":
-                    return "Identity: ELI — runtime snapshot present, persona files loaded."
-                if _surface in ("runtime_evidence", "identity_runtime_evidence"):
-                    _resp = _blob.get("response") or _blob.get("content") or ""
-                    if _resp:
-                        return str(_resp).strip()
-                for _k in ("response", "content", "text", "message"):
-                    _v = _blob.get(_k)
-                    if isinstance(_v, str) and _v.strip():
-                        return _v.strip()
-            except Exception:
-                pass
-            return "A diagnostic evidence packet was produced, but it is not a user-facing answer."
         return result
 
     if isinstance(result, dict):

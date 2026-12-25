@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict
@@ -122,16 +123,17 @@ def _user_runtime_dir(user_id: str | None = None) -> Path:
     return p
 
 
-def _profile_path(user_id: str | None = None) -> Path:
+def profile_path(user_id: str | None = None) -> Path:
+    """The file a user's profile, their name with it, is kept in."""
     return _user_runtime_dir(user_id) / "user_profile.json"
 
 
 def load_user_profile(user_id: str | None = None) -> Dict[str, Any]:
-    return _read_json(_profile_path(user_id), {})
+    return _read_json(profile_path(user_id), {})
 
 
 def save_user_profile(profile: Dict[str, Any], user_id: str | None = None) -> Dict[str, Any]:
-    return _write_json(_profile_path(user_id), dict(profile or {}))
+    return _write_json(profile_path(user_id), dict(profile or {}))
 
 
 def _clean_name(name: str) -> str:
@@ -147,6 +149,7 @@ def get_user_name(default: str = "", user_id: str | None = None) -> str:
 def set_user_name(name: str, user_id: str | None = None) -> str:
     n = _clean_name(name)
     profile = load_user_profile(user_id)
+    before = _clean_name(str(profile.get("name", "") or ""))
 
     if n:
         profile["name"] = n
@@ -154,6 +157,12 @@ def set_user_name(name: str, user_id: str | None = None) -> str:
         profile.pop("name", None)
 
     save_user_profile(profile, user_id)
+    if n and n != before:
+        try:
+            from eli.runtime.profile_extractor import settle_name
+            settle_name(n, user_id)
+        except (OSError, sqlite3.Error, ImportError) as failure:
+            log.warning("the name rows were not settled to %s: %s", n, failure)
     if not _is_active_user(user_id):
         return n
     sync_identity_to_world_model(user_id=user_id)

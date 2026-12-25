@@ -25,24 +25,13 @@ QUERY_MAX_AGE_SECONDS = 300
 def _root() -> Path:
     return Path(__file__).resolve().parents[2]
 
-def _artifacts() -> Path:
-    from eli.core.paths import data_dir as _data_dir
-    p = _data_dir()
-    p.mkdir(parents=True, exist_ok=True)
-    return p
-
 def _paths() -> Dict[str, Path]:
-    a = _artifacts()
     from eli.core.paths import user_db_path
     db_path = Path(user_db_path())
 
-    try:
-        from eli.kernel.state import _profile_path as runtime_profile_path
-        profile_path = Path(runtime_profile_path())
-        user_runtime = profile_path.parent
-    except Exception:
-        user_runtime = a / "runtime" / "users" / "default-user"
-        profile_path = user_runtime / "user_profile.json"
+    from eli.kernel.state import profile_path as _profile_path
+    profile_path = Path(_profile_path())
+    user_runtime = profile_path.parent
 
     user_runtime.mkdir(parents=True, exist_ok=True)
     return {

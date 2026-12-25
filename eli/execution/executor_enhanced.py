@@ -2622,49 +2622,11 @@ def set_user_name(name: str, declared_by: str = "") -> Dict[str, Any]:
     try:
         from eli.kernel.state import set_user_name as _state_set_user_name
         _state_set_user_name(n)
-    except Exception as _sue:
-        log.debug(f"[EXECUTOR] set_user_name profile write failed: {_sue}")
-    try:
-        _purge_conflicting_identity_patterns(n)
-    except Exception as _pe:
-        log.debug(f"[EXECUTOR] identity-pattern purge failed (non-fatal): {_pe}")
+    except OSError as failure:
+        msg = f"Your name was not saved: {failure}"
+        return {"ok": False, "action": "SET_USER_NAME", "error": str(failure), "content": msg, "response": msg}
     msg = f"Got it. I'll call you {n}."
     return {"ok": True, "action": "SET_USER_NAME", "user_name": n, "content": msg, "response": msg}
-
-
-def _purge_conflicting_identity_patterns(new_name: str) -> int:
-    """Delete this user's identity.* user_patterns rows that disagree with new_name, keeping the name, preferred and
-    nickname rows that hold it (profile_extractor.pattern_owner says whose rows they are). Returns how many went.
-    """
-    import sqlite3 as _sq
-    nm = (new_name or "").strip().lower()
-    if not nm:
-        return 0
-    from eli.runtime.profile_extractor import pattern_owner
-    who = pattern_owner()
-    try:
-        from eli.memory.memory import get_memory as _gm
-        _db = str(_gm().db_path)
-    except Exception:
-        from eli.core.paths import memory_db_path
-        _db = str(memory_db_path())
-    conn = _sq.connect(_db)
-    names = ("SELECT rowid, COALESCE(pattern_data,'') FROM user_patterns WHERE lower(COALESCE(pattern_type,'')) "
-             "IN ('identity.preferred_name','identity.name','identity.nickname')")
-    try:
-        try:
-            rows = conn.execute(names + " AND COALESCE(user_id,'') = ?", (who,)).fetchall()
-        except _sq.OperationalError:
-            rows = [] if who else conn.execute(names).fetchall()
-        stale = [rid for (rid, data) in rows if nm not in str(data).lower()]
-        for rid in stale:
-            conn.execute("DELETE FROM user_patterns WHERE rowid=?", (rid,))
-        conn.commit()
-        if stale:
-            log.debug(f"[EXECUTOR] purged {len(stale)} stale identity pattern(s) conflicting with {new_name!r}")
-        return len(stale)
-    finally:
-        conn.close()
 
 
 def get_status() -> Dict[str, Any]:

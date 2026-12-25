@@ -70,7 +70,6 @@ _REPORT_DUMP_MARKERS = (
     "(grounded local matrix)",
     "long-term memory rows:",
     "fts memory rows:",
-    '"surface": "control_result_without_visible_synthesis"',
     "personal memory summary from active local db",
 )
 

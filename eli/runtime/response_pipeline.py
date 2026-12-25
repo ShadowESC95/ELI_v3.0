@@ -37,9 +37,6 @@ def finalize_response_text(
     if not text:
         return ""
     raw = str(text)
-    _probe = raw.strip()
-    if _probe.startswith("{") and '"surface":' in _probe[:800]:
-        return coerce_user_visible(_probe, user_input=user_input, mode=mode).strip()
     payload: dict[str, Any] = {"response": raw, "content": raw}
     if action:
         payload["action"] = action
