@@ -120,8 +120,8 @@ def build_routing_fault_explanation(user_input: str = "") -> str:
             lines.extend(f"- {r}" for r in recorded)
         if about_time:
             try:
-                from eli.runtime.deterministic_grounding_gate import _inference_runtime_lines
-                lines.append(_inference_runtime_lines())
+                from eli.runtime.runtime_snapshot import inference_runtime_lines
+                lines.append(inference_runtime_lines())
             except Exception:
                 log.debug("runtime lines unavailable", exc_info=True)
     else:

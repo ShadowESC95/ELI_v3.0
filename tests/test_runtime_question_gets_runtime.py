@@ -24,11 +24,9 @@ Requested and effective are both reported because their divergence is usually
 the real answer: that session asked for 99 GPU layers and got 8, which is why
 single replies took 136 seconds.
 """
-import json
-
 import pytest
 
-from eli.runtime import deterministic_grounding_gate as G
+from eli.runtime import runtime_snapshot as rs
 
 SNAPSHOT = {
     "provider": "gguf",
@@ -40,85 +38,62 @@ SNAPSHOT = {
 
 
 @pytest.fixture
-def live_snapshot(monkeypatch):
-    monkeypatch.setattr(G, "_runtime_snapshot", lambda: dict(SNAPSHOT))
+def saved(tmp_path, monkeypatch):
+    """The lines of a snapshot written where the load writes it."""
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
+
+    def _lines(snap):
+        rs.save_snapshot(snap)
+        return rs.inference_runtime_lines()
+    return _lines
+
+
+@pytest.fixture
+def live_snapshot(saved):
+    return saved(dict(SNAPSHOT))
 
 
 def test_the_context_window_is_in_the_evidence(live_snapshot):
-    assert "12192" in G._inference_runtime_lines()
+    assert "12192" in live_snapshot
 
 
 def test_the_model_is_named(live_snapshot):
-    assert "Nemotron" in G._inference_runtime_lines()
+    assert "Nemotron" in live_snapshot
 
 
 def test_requested_and_effective_gpu_layers_are_both_shown(live_snapshot):
     """8 of a requested 99 is the reason a reply took over two minutes. Showing
     only the effective number hides the cause; only the requested one lies."""
-    out = G._inference_runtime_lines()
-    assert "8" in out and "99" in out
+    assert "8" in live_snapshot and "99" in live_snapshot
 
 
 def test_a_divergence_is_explained_not_just_printed(live_snapshot):
-    out = G._inference_runtime_lines()
-    assert "CPU" in out, "the reason the missing layers cost time is not stated"
+    assert "CPU" in live_snapshot, "the reason the missing layers cost time is not stated"
 
 
-def test_no_divergence_means_no_noise(monkeypatch):
+def test_no_divergence_means_no_noise(saved):
     """When requested == effective there is nothing to explain."""
-    snap = dict(SNAPSHOT)
-    snap["requested"] = dict(snap["effective"])
-    monkeypatch.setattr(G, "_runtime_snapshot", lambda: snap)
-    assert "requested" not in G._inference_runtime_lines()
+    assert "requested" not in saved(dict(SNAPSHOT, requested=dict(SNAPSHOT["effective"])))
 
 
-def test_an_inference_question_leads_with_the_numbers(live_snapshot):
-    out = G._eli_cognition_pipeline_v2("inference_runtime")
-    assert out.index("12192") < out.index("Cognition pipeline"), \
-        "still leading with the architecture description"
-
-
-def test_the_architecture_description_is_not_lost(live_snapshot):
-    """Someone asking how ELI works still needs the pipeline text."""
-    out = G._eli_cognition_pipeline_v2("inference_runtime")
-    assert "Cognition pipeline" in out
-    assert "Router" in out
-
-
-def test_the_runtime_is_present_even_without_a_focus(live_snapshot):
-    """A report named for the runtime should carry it regardless."""
-    assert "12192" in G._eli_cognition_pipeline_v2("")
-
-
-def test_the_executor_report_also_leads_with_the_runtime(live_snapshot):
-    from eli.execution.executor_enhanced import _format_cognition_runtime
-    out = _format_cognition_runtime({
-        "ok": True, "path": "engine.py", "memory_path": "memory.py",
-        "router_path": "router.py", "executor_path": "executor.py", "checks": {},
-    })
+def test_the_executor_report_leads_with_the_runtime(live_snapshot):
+    from eli.execution.executor_enhanced import _explain_cognition_runtime_report, _format_cognition_runtime
+    out = _format_cognition_runtime(_explain_cognition_runtime_report())
     assert "12192" in out
     assert out.index("12192") < out.index("Cognition runtime:")
 
 
-def test_a_missing_snapshot_does_not_break_the_report(monkeypatch):
-    monkeypatch.setattr(G, "_runtime_snapshot", lambda: {})
-    out = G._eli_cognition_pipeline_v2("inference_runtime")
-    assert "Cognition pipeline" in out, "lost the whole report over a missing snapshot"
-    assert "unknown" in out
+def test_an_inference_question_is_answered_with_the_numbers(live_snapshot):
+    from eli.execution.executor_enhanced import _explain_cognition_runtime_report, _format_cognition_runtime
+    args = {"diagnostic_focus": "inference_runtime", "question": "what is your context window?"}
+    out = _format_cognition_runtime(_explain_cognition_runtime_report(args), args)
+    assert "12192" in out and "Nemotron" in out
 
 
-def test_a_raising_snapshot_does_not_break_the_report(monkeypatch):
-    def boom():
-        raise RuntimeError("snapshot unreadable")
-    monkeypatch.setattr(G, "_runtime_snapshot", boom)
-    out = G._eli_cognition_pipeline_v2("inference_runtime")
-    assert "Cognition pipeline" in out
-
-
-def test_the_pipeline_text_is_a_constant_not_rebuilt_per_call():
-    """It is static prose; only the runtime block is live."""
-    assert isinstance(G._COGNITION_PIPELINE_TEXT, str)
-    assert "Cognition pipeline" in G._COGNITION_PIPELINE_TEXT
+def test_a_missing_or_broken_snapshot_says_unknown(saved):
+    assert "- context window (n_ctx): unknown" in rs.inference_runtime_lines(), "nothing loaded yet"
+    rs.snapshot_path().write_text("{not json", encoding="utf-8")
+    assert "- context window (n_ctx): unknown" in rs.inference_runtime_lines()
 
 
 MOE_SNAPSHOT = dict(
@@ -128,27 +103,31 @@ MOE_SNAPSHOT = dict(
 )
 
 
-def test_moe_explanation_names_ram_and_cpu_not_the_rest_run_on_cpu(monkeypatch):
-    monkeypatch.setattr(G, "_runtime_snapshot", lambda: dict(MOE_SNAPSHOT))
-    out = G._inference_runtime_lines()
+def test_moe_explanation_names_ram_and_cpu_not_the_rest_run_on_cpu(saved):
+    out = saved(dict(MOE_SNAPSHOT))
     assert "the rest run on CPU" not in out, "there is no 'rest' — MoE raised the count, it did not reduce it"
     assert "mixture-of-experts" in out
     assert "21.54GB" in out and "system RAM" in out and "CPU" in out
 
 
-def test_every_reader_in_the_gate_reads_the_one_snapshot(live_snapshot):
-    """Two more readers looked for the snapshot under the install tree, which a shipped build does
-    not write to, and reported the configured values as the loaded ones."""
-    assert G._eli_v14_runtime_data()["effective"]["n_ctx"] == 12192
-    assert G._eli_v14_runtime_data()["effective"]["n_gpu_layers"] == 8
-    assert not hasattr(G, "_eli_runtime_snapshot_v2") and not hasattr(G, "_eli_v14_runtime_snapshot")
-
-
-def test_the_runtime_lines_say_why_the_load_is_what_it_is(monkeypatch):
+def test_the_runtime_lines_say_why_the_load_is_what_it_is(saved):
     """The plan's notes are the causes: a context past the trained length, nothing fitting the free memory."""
-    snap = {**SNAPSHOT, "loaded": True, "moe_expert_offload": True, "moe_experts_in_ram_layers": 25,
-            "load_plan": {"notes": ["asked ctx=43000 is past the 4096 tokens the model was trained on: it loads at 4096"]}}
-    monkeypatch.setattr(G, "_runtime_snapshot", lambda: snap)
-    out = G._inference_runtime_lines()
+    out = saved({**SNAPSHOT, "loaded": True, "moe_expert_offload": True, "moe_experts_in_ram_layers": 25,
+                 "load_plan": {"notes": ["asked ctx=43000 is past the 4096 tokens the model was trained on: "
+                                         "it loads at 4096"]}})
     assert "the expert weights of the first 25 layers" in out
     assert "asked ctx=43000 is past the 4096 tokens the model was trained on" in out
+
+
+def test_a_window_rounded_up_is_not_called_reduced(saved):
+    """Asked for 14000, llama.cpp gave 14080 and the report said "reduced to fit VRAM"."""
+    out = saved({"model_name": "m.gguf", "provider": "gguf",
+                 "requested": {"n_ctx": 14000}, "effective": {"n_ctx": 14080, "n_gpu_layers": 9}})
+    assert "14080" in out and "rounded up" in out and "reduced" not in out
+
+
+def test_the_model_in_the_snapshot_is_its_file_name_on_every_os(saved):
+    saved({"model_path": "C:\\Models\\m.gguf", "loaded": True})
+    assert rs.snapshot_model() == ("m.gguf", True)
+    saved({"model_path": "unknown"})
+    assert rs.snapshot_model() == ("", False)

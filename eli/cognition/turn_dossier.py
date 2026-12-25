@@ -157,19 +157,10 @@ def _build_machine_block(engine: Any) -> str:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    try:
-        from eli.runtime.live_introspection import _runtime_core
-        core = _runtime_core() or {}
-        model = core.get("model_name") or core.get("model_path")
-        if model:
-            from pathlib import Path
-            loaded = "loaded" if core.get("loaded") else "not loaded"
-            headline.append(f"model={Path(str(model)).name} ({loaded})")
-        plat = str(core.get("platform") or core.get("os") or "").strip()
-        if plat:
-            headline.append(f"host={plat[:80]}")
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
+    from eli.runtime.runtime_snapshot import snapshot_model
+    model, loaded = snapshot_model()
+    if model:
+        headline.append(f"model={model} ({'loaded' if loaded else 'not loaded'})")
 
     if headline:
         chunks.append("[MACHINE & ELI RUNTIME — verified]\n" + " | ".join(headline))

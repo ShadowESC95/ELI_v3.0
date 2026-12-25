@@ -111,15 +111,10 @@ class AwarenessState:
                 bits.append(f"{_ds['documents']} documents read and indexed ({_ds['passages']} passages)")
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        try:
-            from eli.runtime.live_introspection import _runtime_core
-            _c = _runtime_core() or {}
-            _m = _c.get("model_name") or _c.get("model_path")
-            if _m and _c.get("loaded"):
-                from pathlib import Path as _P
-                bits.append(f"running '{_P(str(_m)).name}'")
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
+        from eli.runtime.runtime_snapshot import snapshot_model
+        _m, _loaded = snapshot_model()
+        if _m and _loaded:
+            bits.append(f"running '{_m}'")
         ver = self._running_version()
         if ver:
             bits.append(f"version {ver}")

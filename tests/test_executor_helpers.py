@@ -159,17 +159,22 @@ def test_elis_own_core_files_audit_clean():
     assert found == []
 
 
-def test_the_live_audit_reads_markers_and_examples_as_the_executor_does(tmp_path, monkeypatch):
-    """The live audit counted every "# =======" banner as a merge conflict and docstring paths as defects."""
-    from eli.runtime import live_introspection as li
-    engine = tmp_path / "eli" / "kernel" / "engine.py"
-    engine.parent.mkdir(parents=True)
+def test_a_banner_line_is_no_merge_conflict(tmp_path):
+    """A second audit counted every "# =======" banner as a merge conflict and docstring paths as defects."""
+    engine = tmp_path / "engine.py"
     engine.write_text('# ============================================================\n'
                       'def f():\n    """Like \'/home/x/b.pdf\'."""\n    return 1\n')
-    monkeypatch.setattr(li, "_root", lambda: tmp_path)
-    entries = (li.build_report("RUNTIME_AUDIT").get("report") or {}).get("entries") or []
-    mine = [e for e in entries if e["path"] == "eli/kernel/engine.py"]
-    assert mine and mine[0]["issues"] == [] and mine[0]["status"] == "PASS"
+    entry = ex._audit_python_file(engine)
+    assert entry["issues"] == [] and entry["status"] == "PASS"
+
+
+def test_the_audit_says_what_a_pass_means_and_sums_up():
+    """A PASS was read out as "working": the audit runs nothing, and the report says so."""
+    text = ex._format_runtime_audit(ex._runtime_audit_report())
+    assert "a PASS means the file is sound as source, not that it works" in text
+    entries = ex._runtime_audit_entries()
+    failed = sum(1 for e in entries if e["status"] == "FAIL")
+    assert f"Summary: {len(entries) - failed} PASS / {failed} FAIL across {len(entries)} files." in text
 
 
 def test_the_command_allowlist_is_read_as_it_is_now(no_full_control, monkeypatch):

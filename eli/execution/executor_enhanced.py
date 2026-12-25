@@ -451,13 +451,21 @@ def _runtime_audit_report() -> Dict[str, Any]:
     return {'ok': True, 'entries': entries, 'health_probes': probes}
 
 def _format_runtime_audit(report: Dict[str, Any]) -> str:
+    entries = report.get('entries', [])
     lines = []
-    for entry in report.get('entries', []):
+    if entries:
+        lines += ["Each file is checked for being there, compiling, merge-conflict markers, paths into one user's home "
+                  "folder and a top-level name defined twice. Nothing in it is run: a PASS means the file is sound as "
+                  "source, not that it works.", ""]
+    for entry in entries:
         lines.append(f"{entry['status']} {entry['path']}")
         for issue in entry.get('issues', []):
             line_no = int(issue.get('line', 0) or 0)
             prefix = f"  - line {line_no}" if line_no else '  - line ?'
             lines.append(f"{prefix} [{issue.get('type')}] {issue.get('message')}")
+    if entries:
+        failed = sum(1 for e in entries if e.get('status') == 'FAIL')
+        lines.append(f"Summary: {len(entries) - failed} PASS / {failed} FAIL across {len(entries)} files.")
     probes = report.get('health_probes') or []
     if probes:
         lines.append("")
@@ -1275,6 +1283,28 @@ def _format_memory_runtime(report: Dict[str, Any]) -> str:
     lines.append(f"- db_path: {status.get('db_path', 'unknown')}")
     lines.append(f"- recent_turn_count: {recent_turn_count}")
 
+    from eli.memory import policy as _policy
+    from eli.memory.memory import AGENT_OWNED_TABLES
+    _user_tables = (report.get("schema") or {}).get("user_db") or {}
+    _agent_tables = (report.get("schema") or {}).get("agent_db") or {}
+    _origins = ", ".join((_policy.ORIGIN_USER, _policy.ORIGIN_ELI, _policy.ORIGIN_TELEMETRY, _policy.ORIGIN_NEWS,
+                          _policy.ORIGIN_TOOL))
+    lines += [
+        "",
+        "Two memory layers (live):",
+        f"1. Conversation history: {int(status.get('conversation_turns', 0) or 0)} turns kept in order in "
+        "conversation_turns; a question about a date or a period searches it.",
+        f"2. Distilled memory: {int(status.get('memory_entries', 0) or 0)} memories and "
+        f"{int(_user_tables.get('semantic', 0) or 0)} semantic facts. Only what the persistence gate keeps is written "
+        f"here, tagged by origin ({_origins}), deduplicated and faded by a forgetting curve; faded derived rows move "
+        f"to memories_archive ({int(_user_tables.get('memories_archive', 0) or 0)} rows), and nothing the user said "
+        "moves.",
+        "Recall reads both: a period the question names is applied first, then keyword, semantic and "
+        "knowledge-graph ranking.",
+        "- Self-improvement records are kept only in agent.sqlite3: "
+        + ", ".join(f"{t} {int(_agent_tables.get(t, 0) or 0)}" for t in AGENT_OWNED_TABLES) + ".",
+    ]
+
     schema = report.get("schema") or {}
     if schema:
         lines.append("")
@@ -1414,28 +1444,10 @@ def _format_all_reasoning_modes(report: Dict[str, Any]) -> str:
 
 
 def _explain_cognition_runtime_report(args: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Where the engine, memory, router and executor live; the stages come from the pipeline itself."""
     files = _canonical_runtime_file_map()
-    cog_path = files['cognitive_engine']
-    mem_path = files['memory']
-    router_path = files['router']
-    executor_path = files['executor']
-    if not cog_path.exists():
-        return {'ok': False, 'error': 'cognitive_engine.py not found'}
-    text = cog_path.read_text(encoding='utf-8', errors='replace')
-    checks = {
-        'process': 'def process(',
-        'memory_retrieval': 'def _retrieve_relevant_memories(',
-        'routing': 'route_intent(',
-        'executor_evidence': '_gather_executor_evidence',
-        'gguf': 'gguf_inference',
-        'streaming': 'def _stream_chat(',
-        'reasoning_loop': '_run_chat_reasoning_loop',
-        'confidence': '_score_response_confidence',
-    }
-    out = {}
-    for key, needle in checks.items():
-        out[key] = [i for i, line in enumerate(text.splitlines(), 1) if needle in line]
-    return {'ok': True, 'path': str(cog_path), 'memory_path': str(mem_path), 'router_path': str(router_path), 'executor_path': str(executor_path), 'checks': out}
+    return {'ok': True, 'path': str(files['cognitive_engine']), 'memory_path': str(files['memory']),
+            'router_path': str(files['router']), 'executor_path': str(files['executor'])}
 
 def _format_cognition_runtime(report: Dict[str, Any], args: Optional[Dict[str, Any]] = None) -> str:
     if not report.get('ok'):
@@ -1446,11 +1458,11 @@ def _format_cognition_runtime(report: Dict[str, Any], args: Optional[Dict[str, A
     if _focus in ("inference_ram", "inference_runtime"):
         try:
             from eli.runtime.inference_footprint import format_inference_footprint_report
-            from eli.runtime.deterministic_grounding_gate import _inference_runtime_lines
+            from eli.runtime.runtime_snapshot import inference_runtime_lines
             parts = []
             if _focus == "inference_runtime":
                 try:
-                    parts.append(_inference_runtime_lines())
+                    parts.append(inference_runtime_lines())
                 except Exception:
                     log.debug("[EXECUTOR] inference runtime block unavailable", exc_info=True)
             parts.append(
@@ -1468,8 +1480,8 @@ def _format_cognition_runtime(report: Dict[str, Any], args: Optional[Dict[str, A
         except Exception:
             log.debug("[EXECUTOR] inference footprint report unavailable", exc_info=True)
     try:
-        from eli.runtime.deterministic_grounding_gate import _inference_runtime_lines
-        lines.append(_inference_runtime_lines())
+        from eli.runtime.runtime_snapshot import inference_runtime_lines
+        lines.append(inference_runtime_lines())
         lines.append("")
     except Exception:
         log.debug("[EXECUTOR] inference runtime block unavailable", exc_info=True)
@@ -1487,8 +1499,6 @@ def _format_cognition_runtime(report: Dict[str, Any], args: Optional[Dict[str, A
         f"Router module: {report.get('router_path')}",
         f"Executor module: {report.get('executor_path')}",
     ]
-    for key, hits in (report.get('checks') or {}).items():
-        lines.append(f"- {key}: lines {hits if hits else 'missing'}")
     from eli.kernel.pipeline import get_pipeline_description
     lines.extend(get_pipeline_description())
 

@@ -57,7 +57,7 @@ def _contract_counts() -> Dict[str, Any]:
         "router_priority_stage_count": 0,
         "executor_middleware_table": False,
         "executor_middleware_count": 0,
-        "grounding_policy_engine": False,
+        "reply_checks": False,
     }
     try:
         from eli.runtime.control_contracts import CONTROL_ACTIONS
@@ -104,11 +104,10 @@ def _contract_counts() -> Dict[str, Any]:
         out["executor_middleware_error"] = f"{type(exc).__name__}: {exc}"
 
     try:
-        from eli.runtime import deterministic_grounding_gate as gate
-
-        out["grounding_policy_engine"] = bool(getattr(gate, "GROUNDED_ACTIONS", ()))
+        from eli.cognition import output_governor, self_claims
+        out["reply_checks"] = callable(output_governor.govern_output) and callable(self_claims.gate_stream)
     except Exception as exc:
-        out["grounding_error"] = f"{type(exc).__name__}: {exc}"
+        out["reply_checks_error"] = f"{type(exc).__name__}: {exc}"
 
     return out
 
@@ -223,10 +222,10 @@ def _capability_matrix(frontier: Dict[str, Any], contracts: Dict[str, Any], worl
             "runs tool/runtime actions and returns evidence packets",
         ),
         (
-            "Grounding gate",
-            bool(contracts.get("grounding_policy_engine")),
-            "immutable deterministic grounding policy engine present",
-            "decides when evidence is required and blocks unsupported fabrication",
+            "Reply checks",
+            bool(contracts.get("reply_checks")),
+            "output_governor.govern_output and self_claims.gate_stream present",
+            "hold each reply to the turn's evidence and ELI's real state, and cut what it cannot back",
         ),
         (
             "Persistent memory",
@@ -374,7 +373,7 @@ def format_eli_identity_audit(report: Dict[str, Any]) -> str:
         "Runtime/Contract Wiring:",
         f"- router priority pipeline: {_fmt_bool(contracts.get('router_priority_pipeline'))} ({contracts.get('router_priority_stage_count')} stages)",
         f"- executor middleware table: {_fmt_bool(contracts.get('executor_middleware_table'))} ({contracts.get('executor_middleware_count')} entries)",
-        f"- grounding policy engine: {_fmt_bool(contracts.get('grounding_policy_engine'))}",
+        f"- reply checks: {_fmt_bool(contracts.get('reply_checks'))}",
         f"- control actions: {contracts.get('control_action_count')}; supported executor actions: {contracts.get('supported_action_count')}",
         "",
         "World/Embodiment:",

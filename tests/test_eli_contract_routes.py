@@ -95,7 +95,7 @@ def test_gui_runtime_audit_executor_shape():
     assert_standard_result(result, "GUI_RUNTIME_AUDIT")
 
 
-def test_a_slow_reply_is_answered_from_its_record_and_ram_with_ram(monkeypatch):
+def test_a_slow_reply_is_answered_from_its_record_and_ram_with_ram(monkeypatch, tmp_path):
     """'that took over a minute??' got the inference-RAM report, twice. A remark that the last reply
     was slow goes to the last-turn rule (ROUTING_FAULT_EXPLAIN): the audit rows, with model time, and
     where the model runs. RAM questions keep the RAM report; how to speed up gets the runtime settings."""
@@ -106,12 +106,11 @@ def test_a_slow_reply_is_answered_from_its_record_and_ram_with_ram(monkeypatch):
         assert route(not_about_eli)["action"] != "ROUTING_FAULT_EXPLAIN", not_about_eli
 
     from eli.cognition import self_claims
-    from eli.runtime import deterministic_grounding_gate as g
     from eli.runtime.personal_memory_deep_response import build_routing_fault_explanation
     monkeypatch.setattr(self_claims, "turn_record_lines", lambda *a, **k: [
         "[today 20:42] “Hey Eli, how are you doing this evening?” -> CHAT (quick, 71 s): ok; model ran 1 time "
         "on 5,898 prompt characters, 69 s of model time"])
-    monkeypatch.setattr(g, "_inference_runtime_lines", lambda: "Inference runtime (live, from the loaded model):")
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
     out = build_routing_fault_explanation("that took over a minute??")
     assert "69 s of model time" in out and "Inference runtime" in out
     assert "inference RAM" not in out and "re-run through the live router" not in out

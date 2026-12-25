@@ -3,21 +3,24 @@ import sqlite3
 import time
 
 from eli.memory.memory import AGENT_OWNED_TABLES, Memory
-from eli.runtime import deterministic_grounding_gate as gate
-from eli.runtime.evidence_ledger import ensure_schema
 
 
 def test_report_names_both_layers_and_the_owner_of_self_improvement(tmp_path, monkeypatch):
-    user, agent = tmp_path / "user.sqlite3", tmp_path / "agent.sqlite3"
-    Memory(db_path=user), Memory(db_path=agent)
-    monkeypatch.setattr(gate, "_eli_db_paths_v2", lambda: {
-        "user_db": user, "agent_db": agent, "vector_index": tmp_path / "i", "vector_meta": tmp_path / "m"})
-    text = gate._eli_memory_internals_v2()
-    assert "not a dump of every interaction" in text
-    assert "Conversation history" in text and "Distilled memory" in text
-    user_part, agent_part = text.split("## agent.sqlite3")
-    assert not any(f"- {t}:" in user_part for t in AGENT_OWNED_TABLES)
-    assert all(f"- {t}:" in agent_part for t in ("improvements", "failures", "capability_proposals"))
+    from eli.execution import executor_enhanced as ex
+    from eli.memory.memory import get_agent_memory, get_memory
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    mem = get_memory()
+    mem.add_conversation_turn("user", "the shed roof leaks", session_id="s")
+    mem.store_memory("the shed roof leaks")
+    get_agent_memory()
+    text = ex._format_memory_runtime(ex._explain_memory_runtime_report())
+    layers = text[text.index("Two memory layers (live):"):]
+    assert "1. Conversation history: 1 turns" in layers and "2. Distilled memory: 1 memories" in layers
+    assert "user_said" in layers and "memories_archive" in layers
+    owned = next(line for line in layers.splitlines() if line.startswith("- Self-improvement records"))
+    assert all(f"{t} 0" in owned for t in AGENT_OWNED_TABLES)
 
 
 def test_a_learning_event_is_stored_once(tmp_path):

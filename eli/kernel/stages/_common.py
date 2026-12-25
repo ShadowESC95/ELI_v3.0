@@ -313,18 +313,10 @@ ELI_BUDGET_MEMORY_CHARS_PER_TOKEN = 0.25
 
 def _mounted_model_authority_line() -> str:
     """Authoritative mounted-model line — injected every turn so memory cannot lie."""
-    _mounted = ""
-    try:
-        from eli.runtime.live_introspection import _runtime_core as _rc
-        _core = _rc()
-        _mname = _core.get("model_name") or _core.get("model_path")
-        if _mname and str(_mname) not in ("", "unknown") and _core.get("loaded"):
-            from pathlib import Path as _P_mm
-            _mounted = _P_mm(str(_mname)).name
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
+    from eli.runtime.runtime_snapshot import saved_snapshot, snapshot_model
+    _model, _loaded = snapshot_model()
+    _mounted = _model if _loaded else ""
     if not _mounted:
-        from eli.runtime.runtime_snapshot import saved_snapshot
         _s = saved_snapshot()
         _mn = ((_s.get("effective") or {}).get("model_name") or "") or _s.get("model_name") or ""
         if _mn:

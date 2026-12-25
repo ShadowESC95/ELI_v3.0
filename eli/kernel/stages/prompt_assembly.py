@@ -412,12 +412,10 @@ Answer:"""
             log.debug("suppressed exception", exc_info=True)
 
         try:
-            from eli.runtime.live_introspection import _runtime_core as _rc_id
-            _core_id = _rc_id()
-            _mname_id = _core_id.get("model_name") or _core_id.get("model_path")
-            if _mname_id and str(_mname_id) not in ("", "unknown") and _core_id.get("loaded"):
-                from pathlib import Path as _P_id
-                _mounted = _P_id(str(_mname_id)).name
+            from eli.runtime.runtime_snapshot import snapshot_model
+            _model_id, _loaded_id = snapshot_model()
+            if _model_id and _loaded_id:
+                _mounted = _model_id
                 _rt_line = (
                     "[MOUNTED MODEL — authoritative] Currently loaded in this process: "
                     f"'{_mounted}'. When you state which model you run, use ONLY this name. "
@@ -432,7 +430,7 @@ Answer:"""
                 r"|\b\d{1,3}\s*\+?\s*b\b|\bbillion\b|\bparameters?\b|\bmodel.?agnostic\b",
                 _ui_low,
             ):
-                if _mname_id and str(_mname_id) not in ("", "unknown") and _core_id.get("loaded"):
+                if _model_id and _loaded_id:
                     _rt_line = (
                         "LIVE RUNTIME FACT (authoritative — if asked about your model, "
                         f"state this plainly): the model currently loaded in this process is "

@@ -43,7 +43,7 @@ def test_frontier_status_route_and_executor_contract():
     chatflow = report.get("chatflow") or {}
     assert "router_priority_pipeline" in chatflow
     assert "executor_middleware_table" in chatflow
-    assert "grounding_policy_engine" in chatflow
+    assert "reply_checks" in chatflow
 
     world_labs = report.get("world_labs") or {}
     assert world_labs.get("experimental_tab_exists") is True

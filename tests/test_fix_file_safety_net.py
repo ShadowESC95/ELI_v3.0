@@ -19,9 +19,12 @@ def test_security_py_is_protected():
     assert is_protected_patch_path(pathlib.Path("eli/runtime/security.py")) is True
 
 
-def test_grounding_gate_is_protected():
+def test_the_reply_checks_are_protected():
+    """A patch ELI writes to itself cannot loosen what holds its replies to the evidence."""
     from eli.runtime.self_improvement import is_protected_patch_path
-    assert is_protected_patch_path(pathlib.Path("eli/runtime/deterministic_grounding_gate.py")) is True
+    for checks in ("eli/cognition/output_governor.py", "eli/cognition/self_claims.py",
+                   "eli/contracts/grounded_control.py"):
+        assert is_protected_patch_path(pathlib.Path(checks)) is True, checks
 
 
 def test_an_ordinary_module_is_not_protected():

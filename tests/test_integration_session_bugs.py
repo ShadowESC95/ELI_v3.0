@@ -7,13 +7,12 @@ pass AFTER — they are the tests that would have caught the bugs early.
 Bugs covered (numbered as they were found; 3 has no test here):
   1. "what are you doing" → SELF_REPORT (router pattern over-triggers)
   2. CAI critique leaks into final response (bad_final guard)
-  4. RUNTIME_AUDIT returning PASS×N on file-existence check only
   5. World state: the nine rooms are defined
-  6. EXPLAIN_COGNITION_RUNTIME hardcoded True booleans
+  6. EXPLAIN_COGNITION_RUNTIME named code that was gone (the audit's own checks are in test_executor_helpers)
 """
 import pytest
 import re
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock
 
 
 class TestRouterSelfReportOverTrigger:
@@ -124,88 +123,6 @@ class TestCAICritiqueLeak:
         )
 
 
-class TestRuntimeAuditIsReal:
-    """RUNTIME_AUDIT must check syntax, merge conflicts, etc — not just existence."""
-
-    def _run_audit(self):
-        from eli.runtime.live_introspection import build_report
-        result = build_report("RUNTIME_AUDIT")
-        return result
-
-    def test_runtime_audit_runs_and_returns_report(self):
-        result = self._run_audit()
-        assert result.get("ok") is True
-        report = result.get("report", {})
-        assert "entries" in report, "RUNTIME_AUDIT report missing 'entries'"
-        assert len(report["entries"]) > 0
-
-    def test_runtime_audit_entries_have_real_status(self):
-        """Every entry must have a status field of PASS, WARN, or FAIL."""
-        result = self._run_audit()
-        entries = result.get("report", {}).get("entries", [])
-        valid_statuses = {"PASS", "WARN", "FAIL"}
-        for entry in entries:
-            assert entry.get("status") in valid_statuses, (
-                f"Entry {entry.get('path')} has invalid status {entry.get('status')!r}"
-            )
-
-    def test_runtime_audit_detects_syntax_error_in_synthetic_file(self, tmp_path):
-        """A file with a syntax error must get status=FAIL, not PASS."""
-
-        bad_file = tmp_path / "bad_syntax.py"
-        bad_file.write_text("def foo(\n    pass\n")
-
-        text = bad_file.read_text()
-        entry = {"path": str(bad_file), "status": "PASS", "issues": []}
-        try:
-            compile(text, str(bad_file), "exec")
-        except SyntaxError as exc:
-            entry["issues"].append({"type": "syntax_error", "line": getattr(exc, "lineno", 0),
-                                     "message": str(exc)})
-
-        if entry["issues"]:
-            severe = [x for x in entry["issues"] if x["type"] in
-                      ("syntax_error", "merge_conflict_marker", "missing_file", "read_error")]
-            entry["status"] = "FAIL" if severe else "WARN"
-
-        assert entry["status"] == "FAIL", (
-            "RUNTIME_AUDIT logic did not mark a file with a syntax error as FAIL"
-        )
-
-    def test_runtime_audit_detects_merge_conflict_marker(self, tmp_path):
-        """A file containing '<<<<<<< HEAD' must get status=FAIL."""
-        conflicted = tmp_path / "conflict.py"
-        conflicted.write_text("def foo():\n<<<<<<< HEAD\n    return 1\n=======\n    return 2\n>>>>>>> branch\n")
-
-        text = conflicted.read_text()
-        lines = text.splitlines()
-        issues = []
-        for i, ln in enumerate(lines, 1):
-            if any(m in ln for m in ("<<<<<<< ", "=======", ">>>>>>> ")):
-                issues.append({"type": "merge_conflict_marker", "line": i})
-
-        assert len(issues) > 0, "Merge conflict marker detection produced no issues"
-        severe = [x for x in issues if x["type"] == "merge_conflict_marker"]
-        assert len(severe) > 0
-
-    def test_runtime_audit_methodology_note_in_output(self):
-        """The audit output must include a note clarifying what PASS means."""
-        result = self._run_audit()
-        content = str(result.get("content", ""))
-        assert "PASS means" in content or "does NOT confirm" in content or "structurally clean" in content, (
-            "RUNTIME_AUDIT output is missing the methodology note that explains "
-            "what PASS/FAIL mean. Users will assume PASS = working correctly."
-        )
-
-    def test_runtime_audit_summary_line_in_output(self):
-        """Output must contain a 'Summary: X PASS / Y WARN / Z FAIL' line."""
-        result = self._run_audit()
-        content = str(result.get("content", ""))
-        assert re.search(r"Summary:.*PASS.*WARN.*FAIL", content), (
-            "RUNTIME_AUDIT output is missing the 'Summary: X PASS / Y WARN / Z FAIL' line"
-        )
-
-
 class TestWorldStateInPersonaHandoff:
     """The world ontology defines all 9 symbolic rooms."""
 
@@ -225,55 +142,12 @@ class TestWorldStateInPersonaHandoff:
         )
 
 
-class TestExplainCognitionRuntimeIsReal:
-    """The cognition runtime report must reflect actual introspection, not hardcoded True."""
+class TestTheCognitionReportIsThePipeline:
+    """The cognition report gave grep line numbers for names that were gone, and said "missing" for each."""
 
-    def test_cognitive_engine_class_check_is_real_not_hardcoded(self):
-        """cognitive_engine_class_in_engine_py must be a real AST check, not True literal."""
-        from eli.runtime.live_introspection import build_report
-        result = build_report("EXPLAIN_COGNITION_RUNTIME")
-        report = result.get("report", {})
-
-        assert "cognitive_engine_class_in_engine_py" in report, (
-            "EXPLAIN_COGNITION_RUNTIME report is missing 'cognitive_engine_class_in_engine_py'"
-        )
-        val = report["cognitive_engine_class_in_engine_py"]
-        assert isinstance(val, bool), (
-            f"cognitive_engine_class_in_engine_py should be bool, got {type(val)}"
-        )
-
-    def test_cognitive_engine_class_is_true_because_it_exists(self):
-        """Since CognitiveEngine IS in engine.py, the check must return True."""
-        from eli.runtime.live_introspection import build_report
-        result = build_report("EXPLAIN_COGNITION_RUNTIME")
-        report = result.get("report", {})
-        assert report.get("cognitive_engine_class_in_engine_py") is True, (
-            "CognitiveEngine class exists in engine.py but the introspection reports False. "
-            "The AST check is broken."
-        )
-
-    def test_process_method_check_is_true(self):
-        """process() method exists in engine.py — introspection must confirm it."""
-        from eli.runtime.live_introspection import build_report
-        result = build_report("EXPLAIN_COGNITION_RUNTIME")
-        report = result.get("report", {})
-        assert report.get("process_method_in_engine_py") is True, (
-            "process() method exists in engine.py but introspection reports False"
-        )
-
-    def test_internal_orchestrator_ref_check_is_true(self):
-        """engine.py references _orchestrator — introspection must confirm it."""
-        from eli.runtime.live_introspection import build_report
-        result = build_report("EXPLAIN_COGNITION_RUNTIME")
-        report = result.get("report", {})
-        assert report.get("internal_orchestrator_ref") is True, (
-            "engine.py contains _orchestrator refs but introspection reports False"
-        )
-
-    def test_pipeline_stage_count_is_12(self):
-        from eli.runtime.live_introspection import build_report
-        result = build_report("EXPLAIN_COGNITION_RUNTIME")
-        report = result.get("report", {})
-        assert report.get("pipeline_stage_count") == 12, (
-            f"pipeline_stage_count is {report.get('pipeline_stage_count')}, expected 12"
-        )
+    def test_every_stage_is_named_and_nothing_is_called_missing(self):
+        from eli.execution.executor_enhanced import _explain_cognition_runtime_report, _format_cognition_runtime
+        from eli.kernel.pipeline import STEPS
+        text = _format_cognition_runtime(_explain_cognition_runtime_report())
+        assert all(step["name"] in text for step in STEPS)
+        assert ": lines missing" not in text

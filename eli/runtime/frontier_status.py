@@ -208,7 +208,7 @@ def _chatflow_wiring_status() -> Dict[str, Any]:
         "router_priority_stage_count": 0,
         "executor_middleware_table": False,
         "executor_middleware_count": 0,
-        "grounding_policy_engine": False,
+        "reply_checks": False,
         "orchestrator_step_count": 0,
     }
 
@@ -231,11 +231,10 @@ def _chatflow_wiring_status() -> Dict[str, Any]:
         log.debug("suppressed exception", exc_info=True)
 
     try:
-        from eli.runtime import deterministic_grounding_gate as gate
-
-        result["grounding_policy_engine"] = bool(getattr(gate, "GROUNDED_ACTIONS", ()))
+        from eli.cognition import output_governor, self_claims
+        result["reply_checks"] = callable(output_governor.govern_output) and callable(self_claims.gate_stream)
     except Exception:
-        log.debug("suppressed exception", exc_info=True)
+        log.warning("the reply checks could not be imported", exc_info=True)
 
     try:
         from eli.kernel.pipeline import STEPS
@@ -292,7 +291,7 @@ def build_frontier_status_report(query: str = "") -> Dict[str, Any]:
     ok = (
         bool(chatflow.get("router_priority_pipeline"))
         and bool(chatflow.get("executor_middleware_table"))
-        and bool(chatflow.get("grounding_policy_engine"))
+        and bool(chatflow.get("reply_checks"))
     )
 
     report = {
@@ -345,7 +344,7 @@ def format_frontier_status_report(report: Dict[str, Any]) -> str:
         f"- router_priority_stage_count: {cf.get('router_priority_stage_count')}",
         f"- executor_middleware_table: {cf.get('executor_middleware_table')}",
         f"- executor_middleware_count: {cf.get('executor_middleware_count')}",
-        f"- grounding_policy_engine: {cf.get('grounding_policy_engine')}",
+        f"- reply_checks: {cf.get('reply_checks')}",
         f"- orchestrator_step_count: {cf.get('orchestrator_step_count')}",
         "",
         "Memory / Self:",

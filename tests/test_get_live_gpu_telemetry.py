@@ -267,8 +267,6 @@ def test_every_status_surface_shows_a_non_nvidia_gpu(monkeypatch):
     assert "- gpu: " in said and "AMD Radeon RX 7900 XTX" in said
     assert self_status._gpu()["vram_used_mb"] == 2576
     assert "AMD Radeon RX 7900 XTX" in hp.describe_gpus(dict(_AMD))
-    from eli.runtime import deterministic_grounding_gate
-    assert deterministic_grounding_gate._describe_gpus is hp.describe_gpus
 
 
 def test_the_gpu_line_lists_every_card():

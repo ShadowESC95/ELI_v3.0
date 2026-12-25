@@ -12,7 +12,6 @@ ROUTER = ROOT / "eli/execution/router_enhanced.py"
 EXECUTOR = ROOT / "eli/execution/executor_enhanced.py"
 ENGINE = ROOT / "eli/kernel/engine.py"
 ORCH = ROOT / "eli/cognition/orchestrator.py"
-GATE = ROOT / "eli/runtime/deterministic_grounding_gate.py"
 
 
 def _extract_router_stages(src: str) -> list[str]:
@@ -112,7 +111,6 @@ def main() -> int:
     exec_src = EXECUTOR.read_text(encoding="utf-8", errors="replace")
     engine_src = ENGINE.read_text(encoding="utf-8", errors="replace")
     orch_src = ORCH.read_text(encoding="utf-8", errors="replace")
-    gate_src = GATE.read_text(encoding="utf-8", errors="replace")
 
     router_stages = _extract_router_stages(router_src)
     executor_mw = _extract_executor_mw(exec_src)
@@ -120,7 +118,6 @@ def main() -> int:
     orch_stage_keys = _extract_orch_stage_keys(orch_src)
     execute_defs = _count_function_defs(exec_src, "execute")
     route_defs = _count_function_defs(router_src, "route")
-    render_action_defs = _count_function_defs(gate_src, "render_action")
     run_internal_calls = _self_method_calls_by_scope(engine_src, "_run_internal_orchestrator")
     dispatch_bus_calls = _self_method_calls_by_scope(engine_src, "_dispatch_agent_bus")
 
@@ -137,14 +134,12 @@ def main() -> int:
     print("legacy_or_duplicate_surfaces:")
     print(f"  router.route defs: {len(route_defs)} at {route_defs}")
     print(f"  executor.execute defs: {len(execute_defs)} at {execute_defs[:8]}{' ...' if len(execute_defs) > 8 else ''}")
-    print(f"  grounding.render_action defs: {len(render_action_defs)} at {render_action_defs[:8]}{' ...' if len(render_action_defs) > 8 else ''}")
     print(f"  engine calls self._run_internal_orchestrator: {run_internal_calls}")
     print(f"  engine calls self._dispatch_agent_bus: {dispatch_bus_calls}")
     print()
 
     router_mod = importlib.import_module("eli.execution.router_enhanced")
     exec_mod = importlib.import_module("eli.execution.executor_enhanced")
-    gate_mod = importlib.import_module("eli.runtime.deterministic_grounding_gate")
     engine_mod = importlib.import_module("eli.kernel.engine")
 
     if not getattr(router_mod, "_ELI_ROUTE_PRIORITY_STAGES", ()):
@@ -153,8 +148,6 @@ def main() -> int:
         failures.append("Executor middleware table missing")
     if getattr(exec_mod, "execute_action", None) is not getattr(exec_mod, "execute", None):
         failures.append("execute_action is not bound to execute")
-    if not getattr(gate_mod, "GROUNDED_ACTIONS", ()):
-        failures.append("Deterministic grounding has no grounded actions")
     if not run_internal_calls:
         failures.append("No calls to self._run_internal_orchestrator found")
     elif not _reached_from(engine_src, "_run_internal_orchestrator", "process"):
@@ -174,7 +167,6 @@ def main() -> int:
     print("=== Runtime Flags ===")
     print(f"router stages={[name for name, _st in getattr(router_mod, '_ELI_ROUTE_PRIORITY_STAGES', ())]}")
     print(f"executor middleware={[name for name, _mw in getattr(exec_mod, '_ELI_EXECUTOR_MIDDLEWARE_TABLE', ())]}")
-    print(f"grounding actions={sorted(getattr(gate_mod, 'GROUNDED_ACTIONS', ()))}")
     try:
         print(f"router.route bound to line {inspect.getsourcelines(router_mod.route)[1]}")
     except Exception:
@@ -183,10 +175,6 @@ def main() -> int:
         print(f"executor.execute bound to line {inspect.getsourcelines(exec_mod.execute)[1]}")
     except Exception:
         print("executor.execute bound line: unavailable")
-    try:
-        print(f"grounding.render_action bound to line {inspect.getsourcelines(gate_mod.render_action)[1]}")
-    except Exception:
-        print("grounding.render_action bound line: unavailable")
     try:
         print(f"engine.process bound to line {inspect.getsourcelines(engine_mod.CognitiveEngine.process)[1]}")
     except Exception:

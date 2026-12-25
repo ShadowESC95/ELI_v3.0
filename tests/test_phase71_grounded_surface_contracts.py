@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 
 import pytest
 
@@ -131,19 +130,3 @@ def test_phase71_router_uses_explicit_priority_pipeline():
 
     assert mod.route is mod._eli_priority_route and mod.classify is mod.route
     assert "parser" in dict(mod._ELI_ROUTE_PRIORITY_STAGES)
-
-
-def test_phase71_grounding_gate_uses_immutable_policy_engine():
-    from eli.runtime import deterministic_grounding_gate as gate
-
-    assert callable(gate.render_action) and "SELF_REPORT" in gate.GROUNDED_ACTIONS
-    assert not [n for n in dir(gate) if re.match(r"_render_v\d+$", n)]
-
-
-def test_render_action_is_one_ordered_pipeline_and_unknown_actions_say_so():
-    import json
-    from eli.runtime import deterministic_grounding_gate as gate
-
-    out = json.loads(gate.render_action("NO_SUCH_ACTION_XYZ", {}, "hi", mode_label="quick"))
-    assert out == {"surface": "missing_deterministic_renderer", "action": "NO_SUCH_ACTION_XYZ"}
-    assert not [n for n in dir(gate) if n.endswith("_PREVIOUS_RENDER_ACTION")]

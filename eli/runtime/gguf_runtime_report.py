@@ -166,9 +166,9 @@ def format_gguf_diagnostics_report(
 
     load_err = ""
     try:
-        from eli.runtime.deterministic_grounding_gate import _inference_runtime_lines
+        from eli.runtime.runtime_snapshot import inference_runtime_lines
         lines.append("")
-        lines.append(_inference_runtime_lines())
+        lines.append(inference_runtime_lines())
     except Exception:
         log.debug("inference runtime block unavailable", exc_info=True)
 
