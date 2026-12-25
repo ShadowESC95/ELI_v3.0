@@ -13,7 +13,6 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from eli.memory.policy import is_active_user as _policy_is_active_user
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -181,7 +180,6 @@ def assess_shown_claims(hits: Any) -> int:
 def _claim_hits(mem: Any, query: str, window: Optional[tuple]) -> List[Dict[str, Any]]:
     """Dated claims as evidence: what held during the period asked about, else the standing claims the question touches."""
     try:
-        from eli.memory import claims as _claims
         if window:
             rows = mem.claims_during(window[0], window[1])
         else:
@@ -337,7 +335,6 @@ def retrieve_for_turn(
         try:
             from eli.runtime.evidence_ledger import actions_between
             actions = actions_between(window[0], window[1], limit=_WINDOW_ROWS, user_id=user_id,
-                                      include_unattributed=_policy_is_active_user(user_id),
                                       db_path=getattr(mem, "db_path", None))
         except Exception:
             log.debug("action log unavailable", exc_info=True)

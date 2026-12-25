@@ -126,3 +126,34 @@ def test_what_a_play_was_about_comes_back_from_the_record_as_fields(ledger):
     by_action = {r["action"]: r for r in rows}
     assert by_action["PLAY_MEDIA"]["track"] == track
     assert "track" not in by_action["PAUSE_MEDIA"], "an action about no track has none"
+
+
+def test_a_turn_is_shown_only_the_runs_of_whoever_asks(ledger, tmp_path, monkeypatch):
+    """A member asking what ELI did, how it knows something or how a run went was shown the owner's runs as well,
+    and the action log, asked with no user, gave every user's."""
+    import time
+    from eli.kernel import request_context as rc
+    from eli.runtime import api_users
+    monkeypatch.setenv("ELI_API_USERS_FILE", str(tmp_path / "api_users.json"))
+    assert api_users.add_user("member-b", role="member")["ok"]
+
+    def as_(who, then):
+        token = rc.user_id_var.set(who)
+        try:
+            return then()
+        finally:
+            rc.user_id_var.reset(token)
+
+    for who, query in (("a-test-owner", "kestrel nests"), ("member-b", "lantern festival"), ("", "tide tables")):
+        as_(who, lambda q=query: EX._action_post_dispatch("WEB_SEARCH", {"query": q, "topic": q}, {"ok": True, "content": f"found {q}"}))
+
+    def seen(who):
+        return as_(who, lambda: (
+            sorted(e["subject"] for e in led.recent_events(limit=10, mine=True, db_path=ledger)),
+            sorted(e["subject"] for e in led.status_evidence("what did you do")["recent_runtime_events"]),
+            sorted(r["content"] for r in led.actions_between(0, time.time() + 1))))
+
+    assert seen("member-b") == (["lantern festival"], ["lantern festival"], ["found lantern festival"])
+    owner = (["kestrel nests", "tide tables"], ["kestrel nests", "tide tables"], ["found kestrel nests", "found tide tables"])
+    assert seen("a-test-owner") == owner and seen("") == owner
+    assert [e["subject"] for e in led.recent_events(limit=10, user_id="member-b", db_path=ledger)] == ["lantern festival"]

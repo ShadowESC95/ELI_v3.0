@@ -291,6 +291,13 @@ def redact(conn: sqlite3.Connection, ids, *, why: str = "forgotten at the user's
     return len(rows)
 
 
+def _whose(user_id=None) -> tuple:
+    """(condition, params) keeping the events to one person's by memory policy's rule (rows_of): a member's own, or
+    for the owner every event no member's turn wrote. The ledger keeps ids as they were given."""
+    from eli.memory.policy import rows_of
+    return rows_of(("user_id",), raw_ids=True, user_id=user_id)
+
+
 def recent_events(
     *,
     limit: int = 20,
@@ -299,8 +306,11 @@ def recent_events(
     action: str | None = None,
     reusable_only: bool = False,
     user_id: str | None = None,
+    mine: bool = False,
     db_path: Optional[str | Path] = None,
 ) -> List[Dict[str, Any]]:
+    """The newest events first. `user_id`: the events stamped with that id only (an admin looking at one user);
+    `mine`: those of the turn's user, by memory policy's rule (_whose)."""
     sql = (
         "SELECT id, ts, event_type, source, action, subject, content, payload_json, "
         "severity, outcome, confidence, reusable, session_id, user_id, request_id, signature "
@@ -320,6 +330,10 @@ def recent_events(
     if user_id is not None:
         where.append("user_id = ?")
         params.append(_norm(user_id, 200))
+    if mine:
+        cond, held = _whose()
+        where.append(cond)
+        params.extend(held)
     if reusable_only:
         where.append("COALESCE(reusable, 1) = 1")
     if where:
@@ -363,23 +377,18 @@ def recent_events(
     return out
 
 
-def actions_between(since: float, until: float, *, limit: int = 200, user_id: str = "",
-                    include_unattributed: bool = True,
+def actions_between(since: float, until: float, *, limit: int = 200, user_id: str | None = None,
                     db_path: Optional[str | Path] = None) -> List[Dict[str, Any]]:
-    """Every action ELI ran in [since, until), oldest first: what it was and what it reported.
+    """Every action ELI ran in [since, until) for `user_id` (the turn's user when not given), oldest first: what it
+    was and what it reported, kept to that person's by memory policy's rule (_whose).
 
     The ledger records each execution once as an executor_action; this is the log a
     "what did I play yesterday" or "what did you do today" question is answered from.
-    With `user_id`, only that user's rows, plus rows that name no user when
-    `include_unattributed` (rows written before executions carried one belong to the owner).
     A media action's row also gives `track`, the fields its result carried (source, query, title,
     artist, confirmed: effectors/media._track), so what was played is read as fields, not out of
     the reply's wording; rows written before results carried it have none."""
-    who, params = "", [float(since), float(until)]
-    if user_id:
-        who = (" AND (user_id = ? OR COALESCE(user_id, '') = '')" if include_unattributed
-               else " AND user_id = ?")
-        params.append(_norm(user_id, 200))
+    cond, held = _whose(user_id)
+    who, params = " AND " + cond, [float(since), float(until), *held]
     conn = _connect(db_path)
     try:
         rows = conn.execute(
@@ -545,21 +554,24 @@ def users_summary(db_path: Optional[str | Path] = None) -> List[Dict[str, Any]]:
              "last_seen": r[3]} for r in rows]
 
 
-def repeated_event_signals(*, limit: int = 8, days: int = 3, db_path: Optional[str | Path] = None) -> List[Dict[str, Any]]:
+def repeated_event_signals(*, limit: int = 8, days: int = 3, mine: bool = False,
+                           db_path: Optional[str | Path] = None) -> List[Dict[str, Any]]:
+    """Events that came more than once in the last `days`, the most often first; `mine`: the turn's user's (_whose)."""
     since = time.time() - float(days or 3) * 86400.0
+    cond, held = _whose() if mine else ("1=1", ())
     conn = _connect(db_path)
     try:
         rows = conn.execute(
-            """
+            f"""
             SELECT signature, event_type, action, subject, COUNT(*) AS n, MAX(ts) AS last_ts
             FROM runtime_events
-            WHERE COALESCE(ts, timestamp, 0) >= ?
+            WHERE COALESCE(ts, timestamp, 0) >= ? AND {cond}
             GROUP BY signature, event_type, action, subject
             HAVING COUNT(*) > 1
             ORDER BY n DESC, last_ts DESC
             LIMIT ?
             """,
-            (since, int(limit or 8)),
+            (since, *held, int(limit or 8)),
         ).fetchall()
     finally:
         conn.close()
@@ -690,8 +702,8 @@ def status_evidence(question: str = "", *, db_path: Optional[str | Path] = None)
 
     return {
         "question": str(question or ""),
-        "recent_runtime_events": recent_events(limit=12, db_path=db_path),
-        "repeated_event_signals": repeated_event_signals(limit=8, db_path=db_path),
+        "recent_runtime_events": recent_events(limit=12, mine=True, db_path=db_path),
+        "repeated_event_signals": repeated_event_signals(limit=8, mine=True, db_path=db_path),
         "recent_artifacts": artifact_snapshot(artifact_kind, limit=12),
         "runtime_events_db": str(Path(db_path).expanduser().resolve() if db_path else _default_db_path()),
     }

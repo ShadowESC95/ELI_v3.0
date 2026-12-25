@@ -193,7 +193,7 @@ def runtime_telemetry_text(limit: int = 8) -> str:
         log.debug("suppressed exception", exc_info=True)
     try:
         from eli.runtime.evidence_ledger import recent_events
-        evs = recent_events(limit=limit)
+        evs = recent_events(limit=limit, mine=True)
         if evs:
             lines.append("")
             lines.append(f"Recent runtime_events ({len(evs)}, newest first):")

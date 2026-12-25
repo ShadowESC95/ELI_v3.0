@@ -34,7 +34,7 @@ def _ledger_hits(query: str, *, limit: int = 8) -> List[Dict[str, Any]]:
         from eli.runtime.evidence_ledger import recent_events
         q = " ".join(str(query or "").lower().split())
         terms = [t for t in q.split() if len(t) > 3][:6]
-        events = recent_events(limit=80, reusable_only=False)
+        events = recent_events(limit=80, reusable_only=False, mine=True)
         now = str(_this_turn().get("request_id") or "")
         asking = _asking_now()
         hits: List[Dict[str, Any]] = []
