@@ -1,5 +1,5 @@
-"""Race-free writing of files that must never be world-readable (the audit HMAC key, the API token
-store, settings that may hold broker passwords).
+"""Race-free writing of files: whole or not at all, and never world-readable when the mode keeps them private
+(the audit HMAC key, the API token store, settings that may hold broker passwords).
 
 ``secure_write_text`` writes to a temp file in the same directory, born ``0600`` by
 ``tempfile.mkstemp``, fsyncs, sets the intended mode, then ``os.replace``s it: the destination is
@@ -62,7 +62,8 @@ def secure_write_bytes(path: Union[str, "os.PathLike[str]"], data: bytes,
         except OSError:
             log.debug("suppressed exception", exc_info=True)
         os.replace(tmp, dest)
-        _apply_private_acl(dest)
+        if not mode & 0o077:
+            _apply_private_acl(dest)
     except Exception:
         try:
             os.unlink(tmp)

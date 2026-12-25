@@ -1,36 +1,11 @@
 from __future__ import annotations
 
-import json
 import os
 import sys
-from pathlib import Path
-from typing import Any
 
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
-
-
-def _root() -> Path:
-    from eli.core.paths import project_root
-    return project_root()
-
-
-def _artifacts_dir() -> Path:
-    """The artifacts dir the loader actually writes to (honours the override)."""
-    from eli.core.paths import get_paths as _gp
-    return Path(_gp().artifacts_dir)
-
-
-def _snapshot() -> dict[str, Any]:
-    path = _artifacts_dir() / "runtime_snapshot.json"
-    try:
-        if path.exists():
-            data = json.loads(path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-    except Exception:
-        pass
-    return {}
 
 
 def context_size(default: int = 0) -> int:
@@ -50,7 +25,8 @@ def context_size(default: int = 0) -> int:
                 return value
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-    snap = _snapshot()
+    from eli.runtime.runtime_snapshot import saved_snapshot
+    snap = saved_snapshot()
     for key in ("n_ctx", "effective_context_size", "context_size"):
         try:
             value = int((snap.get("effective") or {}).get(key) or snap.get(key) or 0)

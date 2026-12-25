@@ -12,7 +12,6 @@ model/hardware-agnostic. Never raises into callers.
 """
 from __future__ import annotations
 
-import json
 import logging
 import time
 from pathlib import Path
@@ -97,16 +96,9 @@ def _uptime_str() -> str:
 
 
 def _model() -> dict[str, Any]:
-    try:
-        from eli.core.paths import get_paths
-        p = Path(get_paths().artifacts_dir) / "runtime_snapshot.json"
-        if not p.exists():
-            return {}
-        d = json.loads(p.read_text(encoding="utf-8"))
-        return {k: d.get(k) for k in ("model_path", "n_ctx", "n_gpu_layers", "n_batch")
-                if d.get(k) is not None}
-    except Exception:
-        return {}
+    from eli.runtime.runtime_snapshot import saved_snapshot
+    d = saved_snapshot()
+    return {k: d.get(k) for k in ("model_path", "n_ctx", "n_gpu_layers", "n_batch") if d.get(k) is not None}
 
 
 def get_self_status() -> dict[str, Any]:

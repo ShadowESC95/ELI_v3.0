@@ -462,18 +462,11 @@ class GenerationMixin:
                         if _lrp_ctx > 0:
                             _n_ctx_pf1 = _lrp_ctx
                         else:
-                            import json as _jsnap
-                            from eli.core.paths import project_root as _eli_root
-                            _snap_path = _eli_root() / "artifacts" / "runtime_snapshot.json"
-                            if _snap_path.exists():
-                                _snap = _jsnap.loads(_snap_path.read_text(encoding="utf-8"))
-                                _snap_ctx = int(
-                                    (_snap.get("effective") or {}).get("n_ctx")
-                                    or _snap.get("n_ctx")
-                                    or 0
-                                )
-                                if _snap_ctx > 0:
-                                    _n_ctx_pf1 = _snap_ctx
+                            from eli.runtime.runtime_snapshot import saved_snapshot
+                            _snap = saved_snapshot()
+                            _snap_ctx = int((_snap.get("effective") or {}).get("n_ctx") or _snap.get("n_ctx") or 0)
+                            if _snap_ctx > 0:
+                                _n_ctx_pf1 = _snap_ctx
                     except Exception:
                         log.debug("suppressed exception", exc_info=True)
                     _pt_pf1 = max(1, int((len(enhanced_system) + len(prompt)) / 3.5))

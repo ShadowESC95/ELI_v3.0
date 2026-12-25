@@ -24,20 +24,14 @@ def _artifacts_dir() -> Path:
     return Path(_gp().artifacts_dir)
 
 
-def _artifacts() -> Path:
-    return _artifacts_dir()
-
-
 def _db_path() -> Path:
     from eli.core.paths import user_db_path
     return Path(user_db_path())
 
 
-from eli.utils.jsonio import read_json_dict as _read_json
 
 
-def runtime_snapshot() -> Dict[str, Any]:
-    return _read_json(_artifacts() / "runtime_snapshot.json")
+from eli.runtime.runtime_snapshot import saved_snapshot
 
 
 def _active_user_id() -> str:
@@ -229,7 +223,7 @@ def mine_user_fact_candidates(limit: int = 12) -> List[str]:
 
 
 def _runtime_core() -> Dict[str, Any]:
-    snap = runtime_snapshot()
+    snap = saved_snapshot()
     runtime = dict(snap.get("runtime") or {})
     return {
         "provider": runtime.get("provider") or snap.get("provider") or "unknown",

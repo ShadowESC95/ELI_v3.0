@@ -107,16 +107,8 @@ def _runtime_snapshot() -> Dict[str, Any]:
             return snap
     except Exception:
         log.debug("[SYNTHESISER] live runtime params unavailable", exc_info=True)
-    try:
-        from eli.core.paths import get_paths as _gp
-        from pathlib import Path as _P
-        import json as _json
-        p = _P(_gp().artifacts_dir) / "runtime_snapshot.json"
-        if p.exists():
-            return _json.loads(p.read_text(encoding="utf-8")) or {}
-    except Exception:
-        log.debug("[SYNTHESISER] runtime snapshot read failed", exc_info=True)
-    return {}
+    from eli.runtime.runtime_snapshot import saved_snapshot
+    return saved_snapshot()
 
 
 _LOAD_PARAMS = ("n_ctx", "n_gpu_layers", "n_batch", "n_threads")

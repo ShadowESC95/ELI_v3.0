@@ -225,8 +225,9 @@ def get_model_path() -> Optional[Path]:
         if p.exists():
             return p
 
+    from eli.runtime.runtime_snapshot import saved_snapshot
     for _src in (globals().get("_live_runtime_override"),
-                 globals().get("_live_runtime_params")):
+                 globals().get("_live_runtime_params"), saved_snapshot()):
         try:
             _p = (_src or {}).get("model_path")
             if _p:
@@ -236,18 +237,6 @@ def get_model_path() -> Optional[Path]:
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
 
-    try:
-        import json as _json_rs
-        from eli.core.paths import get_paths as _gp_rs
-        _snap_path = _gp_rs().artifacts_dir / "runtime_snapshot.json"
-        if _snap_path.exists():
-            _p = (_json_rs.loads(_snap_path.read_text(encoding="utf-8")) or {}).get("model_path")
-            if _p:
-                p = resolve_runtime_path(str(_p))
-                if p.exists():
-                    return p
-    except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
 
     return None
 
@@ -2402,9 +2391,8 @@ def context_window() -> int:
     except Exception:
         _SWLOG.debug("published runtime unreadable", exc_info=True)
     try:
-        from eli.core.paths import get_paths
-        snap_path = Path(get_paths().artifacts_dir) / "runtime_snapshot.json"
-        snap = json.loads(snap_path.read_text(encoding="utf-8")) if snap_path.is_file() else {}
+        from eli.runtime.runtime_snapshot import saved_snapshot
+        snap = saved_snapshot()
         snap_ctx = int((snap.get("effective") or {}).get("n_ctx") or snap.get("n_ctx") or 0)
         snap_model = Path(str(snap.get("model_path") or "")).name
         configured = get_model_path()
@@ -3071,14 +3059,13 @@ def _sync_world_model_runtime(payload):
 
 
 def _write_shared_runtime_snapshot(payload: Dict[str, Any]) -> None:
+    from eli.runtime.runtime_snapshot import save_snapshot
     try:
-        from eli.core.paths import get_paths
-        snap_path = Path(get_paths().artifacts_dir) / "runtime_snapshot.json"
-        snap_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        _sync_world_model_runtime(payload)
-        log.debug(f"[GGUF] shared runtime snapshot -> {snap_path}")
-    except Exception as e:
-        log.debug(f"[GGUF] shared runtime snapshot write failed: {e}")
+        log.debug(f"[GGUF] shared runtime snapshot -> {save_snapshot(payload)}")
+    except OSError:
+        log.warning("the runtime snapshot could not be written: other ELI processes read the load before this one",
+                    exc_info=True)
+    _sync_world_model_runtime(payload)
 
 
 def get_effective_runtime_report() -> Dict[str, Any]:

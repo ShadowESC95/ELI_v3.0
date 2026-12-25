@@ -92,10 +92,7 @@ def test_an_empty_snapshot_claims_nothing():
 def gpu_report(monkeypatch, tmp_path):
     def _run(snapshot, smi_row):
         (tmp_path / "runtime_snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
-
-        class _Paths:
-            artifacts_dir = tmp_path
-        monkeypatch.setattr(ex, "get_paths", lambda: _Paths())
+        monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
 
         class _Proc:
             returncode = 0

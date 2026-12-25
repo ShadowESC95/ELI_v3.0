@@ -93,10 +93,9 @@ def _swap_is_expensive() -> bool:
     try:
         if bool(_cfg("vision_fast_no_swap", False)):
             return False
-        import json
         from pathlib import Path
-        from eli.core.paths import get_paths
-        snap = json.loads((Path(get_paths().artifacts_dir) / "runtime_snapshot.json").read_text(encoding="utf-8"))
+        from eli.runtime.runtime_snapshot import saved_snapshot
+        snap = saved_snapshot()
         from eli.core.mem_units import file_size_gib
         path = Path(str(snap.get("model_path") or ""))
         return path.is_file() and file_size_gib(path) > _LARGE_MODEL_GB

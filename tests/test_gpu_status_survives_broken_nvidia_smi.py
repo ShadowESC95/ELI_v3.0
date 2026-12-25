@@ -38,10 +38,7 @@ def _telem(**kw):
 def _setup(monkeypatch, tmp_path, *, snapshot=None, telemetry=None):
     if snapshot is not None:
         (tmp_path / "runtime_snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
-
-    class _Paths:
-        artifacts_dir = tmp_path
-    monkeypatch.setattr(ex, "get_paths", lambda: _Paths())
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
     if telemetry is not None:
         monkeypatch.setattr(
             "eli.core.hardware_profile.get_live_gpu_telemetry", lambda: telemetry,

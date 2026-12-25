@@ -360,13 +360,8 @@ def failure_capsule(action: str, args: Any, result: Any, *, request_id: str = ""
     err = ""
     if isinstance(result, dict):
         err = str(result.get("error") or result.get("content") or "")[:500]
-    model = ""
-    try:
-        from eli.core.paths import get_paths
-        snap = json.loads((Path(get_paths().artifacts_dir) / "runtime_snapshot.json").read_text(encoding="utf-8"))
-        model = str(snap.get("model_name") or "")
-    except Exception:
-        model = ""
+    from eli.runtime.runtime_snapshot import saved_snapshot
+    model = str(saved_snapshot().get("model_name") or "")
     from eli.runtime.self_facts import _version
     eli_version = _version()
     return {"action": str(action or "").upper(), "args": args if isinstance(args, dict) else {}, "error": err,

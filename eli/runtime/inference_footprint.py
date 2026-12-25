@@ -42,11 +42,8 @@ def is_inference_ram_question(text: str) -> bool:
 
 
 def _read_snapshot() -> dict:
-    try:
-        from eli.runtime.deterministic_grounding_gate import _runtime_snapshot
-        return _runtime_snapshot() or {}
-    except Exception:
-        return {}
+    from eli.runtime.runtime_snapshot import saved_snapshot
+    return saved_snapshot()
 
 
 def _get_live_llm():
@@ -238,22 +235,11 @@ def read_live_inference_memory(
 def refresh_live_inference_memory(*, llm=None, snap: Optional[dict] = None) -> Dict[str, Any]:
     """Refresh and optionally persist live inference memory into runtime_snapshot."""
     live = read_live_inference_memory(llm=llm, snap=snap)
+    from eli.runtime.runtime_snapshot import update_snapshot
     try:
-        from eli.core.paths import get_paths
-        snap_path = Path(get_paths().artifacts_dir) / "runtime_snapshot.json"
-        existing = {}
-        if snap_path.is_file():
-            import json
-            existing = json.loads(snap_path.read_text(encoding="utf-8"))
-        existing["live_inference_memory"] = {
-            k: v for k, v in live.items()
-            if k not in ("measured_at_load",)
-        }
-        if live.get("measured_at_load"):
-            existing["live_inference_memory"]["measured_at_load"] = live["measured_at_load"]
-        snap_path.write_text(__import__("json").dumps(existing, indent=2), encoding="utf-8")
-    except Exception:
-        log.debug("live inference memory snapshot write failed", exc_info=True)
+        update_snapshot(live_inference_memory={k: v for k, v in live.items() if k != "measured_at_load" or v})
+    except OSError:
+        log.warning("the live inference memory could not be saved to the runtime snapshot", exc_info=True)
     return live
 
 

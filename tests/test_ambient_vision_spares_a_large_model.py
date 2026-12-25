@@ -29,7 +29,7 @@ def test_the_size_check_reads_the_loaded_model(tmp_path, monkeypatch):
     big = tmp_path / "big.gguf"
     sparse_file(big, 9 * 1024 ** 3)
     (tmp_path / "runtime_snapshot.json").write_text(json.dumps({"model_path": str(big)}))
-    monkeypatch.setattr("eli.core.paths.get_paths", lambda: type("P", (), {"artifacts_dir": tmp_path})())
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(av, "_cfg", lambda k, d=None: False if k == "vision_fast_no_swap" else d)
     assert av._swap_is_expensive() is True
     monkeypatch.setattr(av, "_cfg", lambda k, d=None: True if k == "vision_fast_no_swap" else d)

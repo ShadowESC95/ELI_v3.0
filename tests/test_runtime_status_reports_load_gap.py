@@ -184,11 +184,11 @@ def test_the_runtime_report_reads_settings_and_snapshot_through_their_one_reader
     """A reader of its own read settings.json from guessed folders, so a settings-file override and the
     loader's own artifacts folder were not seen and the fields said "unknown"."""
     import eli.execution.executor_enhanced as ex
-    from eli.runtime.live_introspection import _artifacts
+    from eli.runtime.runtime_snapshot import snapshot_path
     settings = tmp_path / "settings.json"
     settings.write_text(json.dumps({"provider": "ollama", "max_tokens": 777, "temperature": 0.3}), encoding="utf-8")
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(settings))
-    snapshot = _artifacts() / "runtime_snapshot.json"
+    snapshot = snapshot_path()
     snapshot.parent.mkdir(parents=True, exist_ok=True)
     snapshot.write_text(json.dumps({"n_ctx": 4321, "n_batch": 64}), encoding="utf-8")
     text = ex._format_runtime_status(ex._runtime_status_report())

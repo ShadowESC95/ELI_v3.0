@@ -38,13 +38,13 @@ def _safe_getattr(obj: Any, name: str, default: Any = None) -> Any:
 
 
 def _runtime_status() -> Dict[str, Any]:
-    artifacts = _artifacts_dir()
-    snap = _read_json(artifacts / "runtime_snapshot.json")
     from eli.core.runtime_settings import _settings_file
+    from eli.runtime.runtime_snapshot import saved_snapshot, snapshot_path
+    snap = saved_snapshot()
     settings_path = _settings_file()
     settings = _read_json(settings_path)
     return {
-        "snapshot_path": str(artifacts / "runtime_snapshot.json"),
+        "snapshot_path": str(snapshot_path()),
         "settings_path": str(settings_path),
         "model_path": str(
             snap.get("model_path")

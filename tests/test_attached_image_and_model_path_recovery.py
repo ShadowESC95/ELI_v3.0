@@ -103,6 +103,7 @@ def no_configured_model(monkeypatch, tmp_path):
         artifacts_dir = tmp_path / "artifacts"
     monkeypatch.setattr(paths_mod, "PATHS", _NoModelPaths())
     monkeypatch.setattr(paths_mod, "get_paths", lambda: _NoModelPaths())
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
 
     gi.set_live_runtime_override(None)
     yield

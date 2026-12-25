@@ -91,8 +91,7 @@ def test_context_window_prefers_what_loaded_then_what_was_published(monkeypatch,
 def test_context_window_falls_back_to_the_setting_not_a_constant(monkeypatch, tmp_path):
     monkeypatch.setattr(G, "_llm", None, raising=False)
     monkeypatch.setattr(G, "_live_runtime_params", {}, raising=False)
-    from eli.core import paths
-    monkeypatch.setattr(paths, "get_paths", lambda: type("P", (), {"artifacts_dir": tmp_path})())
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
     from eli.core import config
     monkeypatch.setattr(config, "get_gguf_n_ctx", lambda: 24576)
     assert G.context_window() == 24576
@@ -105,8 +104,8 @@ def test_a_snapshot_for_another_model_is_not_this_models_window(monkeypatch, tmp
     monkeypatch.setattr(G, "_live_runtime_params", {}, raising=False)
     (tmp_path / "runtime_snapshot.json").write_text(
         json.dumps({"model_path": "/m/other.gguf", "effective": {"n_ctx": 32768}}), encoding="utf-8")
-    from eli.core import paths, config
-    monkeypatch.setattr(paths, "get_paths", lambda: type("P", (), {"artifacts_dir": tmp_path})())
+    from eli.core import config
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(G, "get_model_path", lambda: pathlib.Path("/m/this.gguf"))
     monkeypatch.setattr(config, "get_gguf_n_ctx", lambda: 8192)
     assert G.context_window() == 8192
@@ -180,16 +179,7 @@ def _headless(monkeypatch, tmp_path, settings, log_lines=()):
                             raising=False)
     monkeypatch.setattr(G, "_install_llama_abort_callback", lambda llm: None)
     monkeypatch.setattr(G, "_sync_world_model_runtime", lambda payload: None)
-    import eli.core.paths as paths
-    real = paths.get_paths()
-
-    class _Here:
-        artifacts_dir = tmp_path
-
-        def __getattr__(self, name):
-            return getattr(real, name)
-
-    monkeypatch.setattr(paths, "get_paths", lambda: _Here())
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(lcc, "preflight_runtime", lambda: None)
     monkeypatch.setattr(mld, "preflight_gguf_model", lambda p: None)
     said = list(log_lines)

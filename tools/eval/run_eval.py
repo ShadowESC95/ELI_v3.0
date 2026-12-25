@@ -469,15 +469,9 @@ def _replay_main(args) -> int:
 
 def _loaded_model_name() -> str:
     """The model the eval ran against, so runs are compared by model."""
-    try:
-        from eli.core.paths import get_paths
-        snap = Path(get_paths().artifacts_dir) / "runtime_snapshot.json"
-        if snap.exists():
-            d = json.loads(snap.read_text(encoding="utf-8"))
-            return str(d.get("model_name") or Path(str(d.get("model_path") or "")).name or "")
-    except Exception:
-        pass
-    return ""
+    from eli.runtime.runtime_snapshot import saved_snapshot
+    d = saved_snapshot()
+    return str(d.get("model_name") or Path(str(d.get("model_path") or "")).name or "")
 
 
 def eval_dir() -> Path:

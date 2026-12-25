@@ -42,25 +42,18 @@ def _under_packaged(p) -> bool:
     return str(p).startswith(str(PACKAGED))
 
 
-def test_personal_memory_surface_uses_the_data_dir(packaged):
-    from eli.runtime.personal_memory_surface import _artifacts_dir
-    assert _under_packaged(_artifacts_dir())
-
-
-def test_who_am_i_does_not_point_inside_the_install_tree(packaged):
+def test_who_am_i_does_not_point_inside_the_install_tree(packaged, monkeypatch):
     """The exact symptom: a /tmp/.mount_* path in a user-facing error."""
-    from eli.runtime.personal_memory_surface import _artifacts_dir
-    assert ".mount_" not in str(_artifacts_dir())
-    assert "_internal" not in str(_artifacts_dir())
+    from eli.runtime.personal_memory_surface import personal_memory_surface
+    monkeypatch.delenv("ELI_USER_DB", raising=False)
+    monkeypatch.delenv("ELI_MEMORY_DB", raising=False)
+    said = personal_memory_surface("who am i?")
+    assert str(PACKAGED) in said and "/ro/mount" not in said
 
 
-@pytest.mark.parametrize("module,attr", [
-    ("eli.runtime.deterministic_grounding_gate", "_artifacts_dir"),
-])
-def test_snapshot_readers_use_the_data_dir(packaged, module, attr):
-    import importlib
-    mod = importlib.import_module(module)
-    assert _under_packaged(getattr(mod, attr)())
+def test_the_runtime_snapshot_is_kept_in_the_data_dir(packaged):
+    from eli.runtime.runtime_snapshot import snapshot_path
+    assert _under_packaged(snapshot_path())
 
 
 def test_self_heal_notices_are_writable(packaged):

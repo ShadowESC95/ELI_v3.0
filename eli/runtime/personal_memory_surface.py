@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 import time
@@ -189,28 +188,9 @@ def _item(table: str, row_id: Any, text: Any, score: int, source_rank: int, ts_v
     }
 
 
-def _artifacts_dir() -> Path:
-    """The artifacts dir ELI actually writes to.
-
-    Resolving this from ``__file__`` is wrong in every shipped build. Inside the
-    AppImage the module lives on a read-only squashfs mount, so "who am I?"
-    answered:
-
-        active user DB does not exist at
-        /tmp/.mount_ELI_v2bIpcAe/usr/app/_internal/artifacts/db/user.sqlite3
-
-    while the daemon in the same process was correctly using
-    ~/.local/share/ELI_v3/artifacts/db/user.sqlite3.
-    """
-    from eli.core.paths import get_paths as _gp
-    return Path(_gp().artifacts_dir)
-
-
 def personal_memory_surface(question: Any = None) -> str:
     from eli.core.paths import user_db_path
-    artifacts = _artifacts_dir()
     db = Path(user_db_path())
-    runtime_snapshot = artifacts / "runtime_snapshot.json"
 
     if not db.exists():
         return f"Personal memory summary unavailable: active user DB does not exist at {db}"
@@ -384,15 +364,11 @@ def personal_memory_surface(question: Any = None) -> str:
 
     con.close()
 
-    runtime_bits: list[str] = []
-    if runtime_snapshot.exists():
-        try:
-            snap = json.loads(runtime_snapshot.read_text())
-            for key in ["model", "model_path", "provider", "n_ctx", "context_size", "gpu_layers", "n_gpu_layers", "batch", "threads"]:
-                if key in snap and snap[key] not in (None, ""):
-                    runtime_bits.append(f"{key}={snap[key]}")
-        except Exception:
-            pass
+    from eli.runtime.runtime_snapshot import saved_snapshot
+    snap = saved_snapshot()
+    runtime_bits = [f"{key}={snap[key]}" for key in ("model", "model_path", "provider", "n_ctx", "context_size",
+                                                     "gpu_layers", "n_gpu_layers", "batch", "threads")
+                    if snap.get(key) not in (None, "")]
 
     lines: list[str] = []
     lines.append("Personal memory summary from active local DB:")

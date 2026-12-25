@@ -486,13 +486,8 @@ def _content_from_line_spec(content: str) -> str:
 
 
 def _gpu_status_report() -> Dict[str, Any]:
-    runtime_snapshot: Dict[str, Any] = {}
-    try:
-        snap_path = get_paths().artifacts_dir / "runtime_snapshot.json"
-        if snap_path.exists():
-            runtime_snapshot = json.loads(snap_path.read_text(encoding="utf-8"))
-    except Exception:
-        runtime_snapshot = {}
+    from eli.runtime.runtime_snapshot import saved_snapshot
+    runtime_snapshot = saved_snapshot()
 
     def _runtime_snapshot_lines() -> list:
         if not runtime_snapshot:
@@ -1568,8 +1563,8 @@ def _runtime_status_report() -> Dict[str, Any]:
         report['settings_error'] = str(e)
     report['settings'] = settings
 
-    from eli.runtime.live_introspection import runtime_snapshot
-    runtime: Dict[str, Any] = dict(runtime_snapshot() or {})
+    from eli.runtime.runtime_snapshot import saved_snapshot
+    runtime: Dict[str, Any] = saved_snapshot()
 
     try:
         from eli.cognition import gguf_inference as _gg
@@ -2312,19 +2307,13 @@ def self_test() -> Dict[str, Any]:
                 model_label = str(config.get("ollama_model") or "").strip()
         except Exception:
             log.debug("self_test config read failed", exc_info=True)
-        try:
-            from eli.core.paths import get_paths
-            snap_path = Path(get_paths().artifacts_dir) / "runtime_snapshot.json"
-            if snap_path.exists():
-                snap = json.loads(snap_path.read_text(encoding="utf-8"))
-                if isinstance(snap, dict):
-                    if not provider:
-                        provider = str(snap.get("provider") or "").strip().lower()
-                    mp = str(snap.get("model_name") or snap.get("model_path") or "").strip()
-                    if mp and not model_label:
-                        model_label = Path(mp).name if "/" in mp or "\\" in mp else mp
-        except Exception:
-            log.debug("self_test snapshot read failed", exc_info=True)
+        from eli.runtime.runtime_snapshot import saved_snapshot
+        snap = saved_snapshot()
+        if not provider:
+            provider = str(snap.get("provider") or "").strip().lower()
+        mp = str(snap.get("model_name") or snap.get("model_path") or "").strip()
+        if mp and not model_label:
+            model_label = Path(mp).name if "/" in mp or "\\" in mp else mp
 
         gguf_providers = {"bundled_gguf", "custom_gguf", "gguf"}
         if provider in gguf_providers:
@@ -4378,14 +4367,8 @@ def _eli_self_build_recent_updates_report(question=""):
         branch = {"ok": False, "stdout": "", "stderr": "", "returncode": -1}
         tags = {"ok": False, "stdout": "", "stderr": "", "returncode": -1}
 
-    runtime_snapshot = {}
-    try:
-        runtime_snapshot = _eli_self_read_json(
-            get_paths().artifacts_dir / "runtime_snapshot.json")
-    except Exception:
-        runtime_snapshot = {}
-    if not runtime_snapshot:
-        runtime_snapshot = _eli_self_read_json(root / "artifacts" / "runtime_snapshot.json")
+    from eli.runtime.runtime_snapshot import saved_snapshot
+    runtime_snapshot = saved_snapshot()
 
     try:
         from eli.tools.registry.capability_updater import current_manifest_path as _cur_manifest

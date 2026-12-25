@@ -324,22 +324,12 @@ def _mounted_model_authority_line() -> str:
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     if not _mounted:
-        try:
-            import json as _j_mm
-            from eli.core.paths import data_dir as _art_mm
-            _snap = _art_mm() / "runtime_snapshot.json"
-            if _snap.exists():
-                _s = _j_mm.loads(_snap.read_text(encoding="utf-8"))
-                _mn = (
-                    ((_s.get("effective") or {}).get("model_name") or "")
-                    or _s.get("model_name")
-                    or ""
-                )
-                if _mn:
-                    from pathlib import Path as _P_mm2
-                    _mounted = _P_mm2(str(_mn)).name
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
+        from eli.runtime.runtime_snapshot import saved_snapshot
+        _s = saved_snapshot()
+        _mn = ((_s.get("effective") or {}).get("model_name") or "") or _s.get("model_name") or ""
+        if _mn:
+            from pathlib import Path as _P_mm2
+            _mounted = _P_mm2(str(_mn)).name
     if not _mounted:
         return ""
     return (

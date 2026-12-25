@@ -61,14 +61,15 @@ def test_the_operator_console_reads_the_files_their_owners_write(data_dir, monke
     assert operator_state.safe_recent_proposals()["queue_path"] == str(elsewhere)
 
 
-def test_the_snapshot_is_read_from_where_it_is_written():
-    """The loader writes runtime_snapshot.json to the artifacts dir; the budget
-    guard must read it from the same place, not from the installation."""
-    import inspect
-    from eli.cognition.gguf_inference import context_window
-    src = inspect.getsource(context_window)
-    code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
-    assert "artifacts_dir" in code, "the snapshot read still uses the project root"
-    assert "project_root" not in code
+def test_the_runtime_snapshot_is_written_whole_where_every_reader_reads_it(data_dir):
+    """Two readers looked under the install folder, which an installed copy keeps no data in, and the load wrote
+    the file in place, so a reader in another process could catch part of it."""
+    from eli.runtime import runtime_snapshot as rs
+    rs.save_snapshot({"model_name": "m.gguf", "n_ctx": 8192})
+    assert str(rs.snapshot_path()).startswith(str(data_dir))
+    assert rs.saved_snapshot() == {"model_name": "m.gguf", "n_ctx": 8192}
+    rs.update_snapshot(live_inference_memory={"rss_mb": 1})
+    assert rs.saved_snapshot() == {"model_name": "m.gguf", "n_ctx": 8192, "live_inference_memory": {"rss_mb": 1}}
+    assert [p.name for p in rs.snapshot_path().parent.iterdir()] == ["runtime_snapshot.json"], "no scratch file left"
 
 

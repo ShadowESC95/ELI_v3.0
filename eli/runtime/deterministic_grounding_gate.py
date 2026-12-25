@@ -38,8 +38,7 @@ def _artifacts_dir() -> Path:
     return Path(_dd())
 
 
-def _runtime_snapshot() -> dict[str, Any]:
-    return _read_json(_artifacts_dir() / "runtime_snapshot.json")
+from eli.runtime.runtime_snapshot import saved_snapshot as _runtime_snapshot
 
 
 def _is_quick_mode(label: str) -> bool:
