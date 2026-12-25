@@ -1837,6 +1837,36 @@ def test_a_time_worked_out_from_the_speed_is_arithmetic():
     assert sc.runtime_claim_fault("The last generation took 12 s.", facts)
 
 
+@pytest.mark.parametrize("denial", [
+    "I have no memory of previous conversations.", "I don't have any memory of you.",
+    "I don't keep any records of our conversations.", "I don't store personal information about users.",
+])
+def test_a_reply_cannot_say_it_keeps_no_memory_of_the_person_when_it_does(denial, tmp_path, monkeypatch, pipeline_turn):
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    pipeline_turn("do you remember me?")
+    assert sc._Check().why(denial) == "", "nothing is kept of them yet, so it is true"
+    from eli.memory.memory import get_memory
+    get_memory().store_memory("my car is a green van")
+    check = sc._Check()
+    assert "keeps no memory of the person" in check.why(denial)
+    assert check.why("I have no record of you mentioning a dentist.") == ""
+    assert check.why("I don't have anything to add.") == ""
+
+
+def test_a_reply_cannot_call_what_it_recalled_made_up(tmp_path, monkeypatch, pipeline_turn):
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    from eli.runtime.last_trace import save_last_trace
+    pipeline_turn("are you sure about that?")
+    save_last_trace({"grounded": False, "agents_used": ["orchestrator"]})
+    assert sc._Check().why("It was likely a hallucination.") == ""
+    save_last_trace({"grounded": True, "agents_used": ["memory", "orchestrator"]})
+    assert "recalled from memory made up" in sc._Check().why("It was likely a hallucination.")
+
+
 def test_nothing_kept_of_something_else_is_not_the_period_denied(pipeline_turn):
     pipeline_turn("why didn't you say so?", _period_found=True, _period_lines=["Fri 21:40 you: the room was dark"])
     check = sc._Check()

@@ -631,6 +631,37 @@ def _denies_the_record(sentence: str) -> bool:
     return bool(bare) and (bool(_OF_A_TIME.search(sentence)) or not re.search(r"\w", sentence[bare.end():]))
 
 
+_KEPT_OF_SOMEONE = r"(?:memor(?:y|ies)|records?|history|recollection|personal\s+(?:information|details|data))"
+_OF_THE_PERSON = (r"\s+(?:of|about|on)\s+(?:you(?!\s+\w+ing\b)|users?|people|(?:our|previous|past|earlier|prior|other)\s+"
+                  r"(?:conversations?|chats?|sessions?|talks?))"
+                  r"|\s+(?:between|across|from)\s+(?:one\s+)?(?:sessions?|conversations?|chats?)")
+_DENIES_ANY_MEMORY = re.compile(
+    r"\bi\s+(?:do\s+not|don['’]t|have\s+no|never|won['’]t|can['’]?t|cannot)\s+"
+    r"(?:(?:have|keep|store|hold|retain|remember|recall|save|carry)\s+)?(?:any\s+)?"
+    rf"(?:{_KEPT_OF_SOMEONE}(?:{_OF_THE_PERSON}|\s*(?=[.!?]|$))|anything(?:{_OF_THE_PERSON}))", re.I)
+_DISOWNS_A_RECALL = re.compile(
+    r"\b(?:it|that|this)\s+(?:was|is|['’]s)\s+(?:(?:likely|probably|just|possibly|most\s+likely|only)\s+)*"
+    r"(?:a\s+)?(?:hallucinat\w*|made[\s-]up|invented|a\s+(?:guess|fabrication))\b", re.I)
+
+
+def _holds_the_person() -> bool:
+    """Whether ELI's memory holds anything of the person: a memory that is not ELI's own telemetry, or a turn
+    they said before this one."""
+    from eli.memory.memory import get_memory
+    mem = get_memory()
+    kinds = dict((mem.get_stats() or {}).get("by_kind") or {})
+    if any(n for kind, n in kinds.items() if kind != "system"):
+        return True
+    return len(mem.get_recent_conversation(limit=2, role="user") or []) > 1
+
+
+def _last_reply_recalled() -> bool:
+    """Whether the reply before this one was drawn from ELI's memory."""
+    from eli.runtime.last_trace import load_last_trace
+    trace = load_last_trace()
+    return bool(trace.get("grounded")) and "memory" in [str(a).lower() for a in trace.get("agents_used") or []]
+
+
 _DENIES_A_READ = re.compile(
     r"\bi\s+(?:do\s+not|don['’]t|can\s*not|can['’]t|have\s+no)\b[^.!?\n]{0,40}"
     r"\b(?:(?:live\s+)?feed\s+of|live\s+feed|your\s+screen|file\s*system|your\s+files|"
@@ -1768,6 +1799,7 @@ class _Check:
         self._live = _live_facts()
         self.unrecorded_days: List[str] = []
         self.denied_record = False
+        self._store_facts: Dict[str, bool] = {}
         self._told_the_period = False
         self._period_stems = _stems("\n".join(str(x) for x in (facts.get("_period_lines") or []))) - _stems(asked)
         self._line_open = False
@@ -1784,6 +1816,16 @@ class _Check:
         self._presenting = False
         self._newlines = 0
         self._new_paragraph = False
+
+    def _held(self, what: str, read: Callable[[], bool]) -> bool:
+        """A fact of the store a claim is held to, read once a turn; a store that cannot be read holds nothing."""
+        if what not in self._store_facts:
+            try:
+                self._store_facts[what] = bool(read())
+            except Exception:
+                log.warning("what ELI's memory holds could not be read: a denial of it is let stand", exc_info=True)
+                self._store_facts[what] = False
+        return self._store_facts[what]
 
     def _load_record(self) -> None:
         """The pipeline's record of the last turns, read once a turn and kept on it, for the checks
@@ -2006,6 +2048,10 @@ class _Check:
         if self._facts.get("_period_found") and _denies_the_record(s):
             self.denied_record = True
             return "says it has no record of that period, and the record of it is in hand"
+        if _DENIES_ANY_MEMORY.search(s) and self._held("person", _holds_the_person):
+            return "says it keeps no memory of the person, and its memory holds them"
+        if _DISOWNS_A_RECALL.search(s) and self._held("recall", _last_reply_recalled):
+            return "calls what it recalled from memory made up"
         if self._period_window:
             named = days_named(s, self._period_window)
             missing = [d for d in named if d not in self._period_days]
