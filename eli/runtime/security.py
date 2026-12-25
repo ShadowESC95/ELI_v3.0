@@ -1,8 +1,7 @@
 import os
 import re
 from pathlib import Path
-from typing import Set, Optional, Tuple, List, Dict
-import subprocess
+from typing import Set, Optional, Tuple, List
 import logging
 
 logger = logging.getLogger(__name__)
@@ -127,62 +126,9 @@ class SecurityManager:
         normalized = os.path.normpath(command)
         return normalized in self.allowed_commands
     
-    def is_app_allowed(self, app_name: str) -> bool:
-        """Check if application is allowed to open"""
-        if _sec_full_control():
+    def is_app_allowed(self, *names: str) -> bool:
+        """Whether ELI may open an app said as any of `names` (its name, the role it stands for): every app, unless
+        ELI_ALLOWED_APPS names the ones it may; ELI Full Control lifts that list."""
+        if not self.allowed_apps or _sec_full_control():
             return True
-        
-        if not self.allowed_apps:
-            return self._is_default_safe_app(app_name)
-        
-        return app_name.lower() in self.allowed_apps
-    
-    def _is_default_safe_app(self, app_name: str) -> bool:
-        """Default safe applications — cross-platform (Linux/macOS/Windows)."""
-        safe_apps = {
-            "settings", "files", "file manager", "filemanager", "explorer",
-            "texteditor", "text editor", "editor", "calculator", "calc",
-            "terminal", "console", "browser", "mail", "email",
-            "gnome-control-center", "nautilus", "dolphin", "nemo", "thunar",
-            "gedit", "kate", "gnome-calculator", "kcalc", "gnome-terminal",
-            "konsole", "xterm", "firefox", "chrome", "chromium", "thunderbird",
-            "finder", "safari", "textedit", "terminal.app", "mail.app",
-            "system preferences", "system settings",
-            "explorer.exe", "notepad", "notepad.exe", "calc.exe", "cmd",
-            "cmd.exe", "powershell", "edge", "msedge", "wordpad", "control",
-            "control panel", "outlook",
-        }
-        return app_name.lower() in safe_apps
-    
-    def safe_subprocess(self, command: List[str], timeout: int = 30) -> Dict:
-        """Run subprocess with security checks"""
-        if not command:
-            return {"ok": False, "error": "Empty command"}
-        
-        if not self.is_command_allowed(command[0]):
-            return {
-                "ok": False, 
-                "error": f"Command not allowed: {command[0]}",
-                "suggestion": "Add to ELI_ALLOWED_CMDS env var"
-            }
-        
-        try:
-            proc = subprocess.run(
-                command,
-                timeout=timeout,
-                capture_output=True,
-                text=True,
-                check=False
-            )
-            
-            return {
-                "ok": proc.returncode == 0,
-                "returncode": proc.returncode,
-                "stdout": proc.stdout,
-                "stderr": proc.stderr,
-            }
-            
-        except subprocess.TimeoutExpired:
-            return {"ok": False, "error": f"Command timed out after {timeout}s"}
-        except Exception as e:
-            return {"ok": False, "error": str(e)}
+        return any(" ".join(str(n or "").lower().split()) in self.allowed_apps for n in names)

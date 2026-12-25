@@ -208,3 +208,26 @@ def test_windows_has_its_desktop_on_record():
     from pathlib import Path
     found = pc._windows_user_dir("desktop")
     assert found and Path(found).is_dir(), found
+
+
+def test_only_the_apps_named_in_eli_allowed_apps_are_opened(tmp_path, monkeypatch):
+    """ELI_ALLOWED_APPS was read and never checked: whoever set it to keep ELI to a few apps got every app opened."""
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_ALLOWED_APPS", "calculator, text editor")
+    from eli.core.full_control import set_full_control
+    from eli.execution.effectors._base import _get_security_manager
+    from eli.execution.executor_enhanced import execute
+    from eli.runtime import pending_proposal
+    refused = execute("OPEN_APP", {"name": "kstars"})
+    assert refused["ok"] is False and refused.get("blocked") and "ELI_ALLOWED_APPS" in refused["content"], refused
+    assert pending_proposal.get_pending_proposal() is None, "an app ELI may not open was offered for install"
+    sm = _get_security_manager()
+    assert sm.is_app_allowed("Text  Editor") and sm.is_app_allowed("calc", "calculator")
+    assert not sm.is_app_allowed("kstars", "kstars")
+    set_full_control(True)
+    assert sm.is_app_allowed("kstars")
+    set_full_control(False)
+    monkeypatch.delenv("ELI_ALLOWED_APPS")
+    assert _get_security_manager().is_app_allowed("kstars"), "with no list every app may be opened"

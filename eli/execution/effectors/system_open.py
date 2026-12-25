@@ -236,10 +236,15 @@ def _h_open_app(a, args):
     if not name:
         msg = "No app name was given."
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
+    role = APP_ALIASES.get(name.lower(), name.lower())
+    from eli.execution.effectors._base import _get_security_manager
+    sm = _get_security_manager()
+    if sm is not None and not sm.is_app_allowed(name, role):
+        msg = f"{name} is not one of the apps ELI may open here (ELI_ALLOWED_APPS)."
+        return {"ok": False, "action": a, "error": "security_blocked", "blocked": True, "content": msg, "response": msg}
     target = resolve_app(name)
     if target.source != "unknown":
         return open_app(name, target)
-    role = APP_ALIASES.get(name.lower(), name.lower())
     opened = open_role(role)
     if opened:
         msg = f"Opened {name}."
