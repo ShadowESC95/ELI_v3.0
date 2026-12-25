@@ -442,15 +442,30 @@ def hand_on(argv: list, wait_s: float) -> bool:
     return code == 0 and not ("already running" in text and "not responding" in text)
 
 
+def installed_for_role(role: str) -> list[str]:
+    """The candidates for `role` on this OS (APP_CANDIDATES_BY_PLATFORM) that are installed, in their order."""
+    table = APP_CANDIDATES_BY_PLATFORM.get(normalize_platform(), {})
+    return [c for c in table.get(str(role or "").strip().lower(), ()) if app_exists(c)]
+
+
+LINUX_BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser",
+                  "microsoft-edge", "opera", "vivaldi", "epiphany", "falkon", "firefox")
+"""The browsers a Linux desktop is looked over for when it has no default handler for a web page."""
+
+
+def browsers_installed() -> list[str]:
+    """The web browsers here: on Linux the installed ones of LINUX_BROWSERS, elsewhere this OS's browser role."""
+    if LINUX and not ANDROID:
+        return [b for b in LINUX_BROWSERS if _executable_paths(b)]
+    return installed_for_role("browser")
+
+
 def open_role(role: str, *paths: str) -> str | None:
     """Open the first installed app for `role` on this OS (APP_CANDIDATES_BY_PLATFORM: "mail", "music",
     "ide", "sound settings", ...), with `paths` when given (a file for an editor). Returns the candidate
     opened, or None when nothing for the role is installed. A URI candidate goes to the OS's handler;
     one with arguments ("gnome-control-center sound") runs as written; a macOS app opens with open -a."""
-    table = APP_CANDIDATES_BY_PLATFORM.get(normalize_platform(), {})
-    for cand in table.get(str(role or "").strip().lower(), ()):
-        if not app_exists(cand):
-            continue
+    for cand in installed_for_role(role):
         if _is_uri(cand):
             if not paths and open_app_uri(cand):
                 return cand
@@ -760,14 +775,9 @@ def _linux_open_url(url: str) -> bool:
         argv_list.append(["xdg-open", url])
     if find_program("gio"):
         argv_list.append(["gio", "open", url])
-    for name in (
-        "google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
-        "brave-browser", "microsoft-edge", "opera", "vivaldi",
-    ):
+    for name in LINUX_BROWSERS:
         for exe in _executable_paths(name):
-            argv_list.append([exe, "--new-tab", url])
-    for exe in _executable_paths("firefox"):
-        argv_list.append([exe, "-new-tab", url])
+            argv_list.append([exe, "-new-tab" if name == "firefox" else "--new-tab", url])
 
     for argv in argv_list:
         if _linux_try_browser(argv):

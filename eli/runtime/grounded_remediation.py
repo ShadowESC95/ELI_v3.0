@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from eli.utils.log import get_logger
+from eli.utils.platform_compat import normalize_platform
 from eli.utils.programs import find_program
 
 log = get_logger(__name__)
@@ -48,22 +49,11 @@ def is_negation(text: str) -> bool:
     return bool(NO_RE.match(raw) or _NO_WORD.search(raw))
 
 
-def _platform() -> str:
-    """Coarse OS family for remediation: 'linux' | 'macos' | 'windows' | 'other'."""
-    p = sys.platform
-    if p.startswith("linux"):
-        return "linux"
-    if p == "darwin":
-        return "macos"
-    if p.startswith("win") or p == "cygwin":
-        return "windows"
-    return "other"
-
 def _remediation_supported() -> bool:
     """Repair planner drives the native package manager + a visible terminal on
     Linux (apt/dnf/zypper/pacman + snap/flatpak), macOS (brew), and Windows
     (winget/choco)."""
-    return _platform() != "other"
+    return normalize_platform() in ("linux", "macos", "windows")
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -163,7 +153,7 @@ def _needs_privileged_terminal(cmd: str) -> bool:
     `sudo`. Windows: choco always needs admin and winget machine-scope does too,
     so both are elevated (UAC) to be safe."""
     c = str(cmd or "")
-    if _platform() == "windows":
+    if normalize_platform() == "windows":
         return bool(re.search(r"(^|\s)(choco|winget)\b", c, re.I))
     return bool(re.search(r"(^|\s)sudo(\s|$)", c))
 
@@ -249,7 +239,7 @@ def _run_in_terminal(cmd: str) -> dict:
     rc_path = run_dir / f"{run_id}.rc"
     meta_path = run_dir / f"{run_id}.json"
 
-    plat = _platform()
+    plat = normalize_platform()
     if plat == "windows":
         script_path, argv, err = _terminal_build_windows(
             cmd, log_path, rc_path, run_dir / f"{run_id}.ps1")
@@ -411,7 +401,7 @@ def _windows_app_hits(name: str) -> list[str]:
 
 def _app_presence_hits(name: str) -> list[str]:
     """Platform-correct 'is this GUI/CLI app installed?' evidence (beyond PATH)."""
-    plat = _platform()
+    plat = normalize_platform()
     if plat == "linux":
         return _desktop_hits(name)
     if plat == "macos":
@@ -467,12 +457,14 @@ def _apt_candidate(name: str) -> str:
     return ""
 
 def _snap_candidate(name: str) -> str:
+    """What `snap install` takes for `name`: the name, with --classic when the snap's channels are classic
+    (an editor such as code will not install without it); "" when the store has no such snap."""
     if not find_program("snap"):
         return ""
     r = _run(f"snap info {_q(name)}")
-    if r["rc"] == 0 and ("name:" in r["out"].lower() or "name:" in r["err"].lower()):
-        return name
-    return ""
+    if r["rc"] != 0 or "name:" not in (r["out"] + r["err"]).lower():
+        return ""
+    return f"{name} --classic" if re.search(r"\bclassic\b", r["out"]) else name
 
 def _flatpak_candidate(name: str) -> str:
     if not find_program("flatpak"):
@@ -540,6 +532,10 @@ def _winget_candidate(name: str) -> str:
         "tesseract-ocr": "UB-Mannheim.TesseractOCR",
         "yt-dlp": "yt-dlp.yt-dlp",
         "graphviz": "Graphviz.Graphviz",
+        "firefox": "Mozilla.Firefox",
+        "code": "Microsoft.VisualStudioCode",
+        "vscode": "Microsoft.VisualStudioCode",
+        "codium": "VSCodium.VSCodium",
     }
     return winget_ids.get(app, str(name or "").strip())
 
@@ -674,7 +670,7 @@ def build_install_candidates(name: str) -> list[dict]:
     (winget/choco). Each builder is gated on the manager being present, so the
     list only ever contains options that can actually run here."""
     candidates = []
-    plat = _platform()
+    plat = normalize_platform()
     norm = str(name or "").strip().lower()
     norm = {
         "ytdlp": "yt-dlp",
@@ -857,9 +853,10 @@ def diagnose_path(path: str) -> dict:
 
 
 def diagnose_browser(target: str = "") -> dict:
-    browsers = ["firefox", "chromium-browser", "chromium", "google-chrome",
-                "brave-browser", "epiphany", "falkon"]
-    found = [b for b in browsers if find_program(b)]
+    """Whether this machine has a web browser (platform_compat.browsers_installed), and how its own package
+    managers would install one when it has not."""
+    from eli.utils.platform_compat import browsers_installed
+    found = browsers_installed()
     t = str(target or "").strip()
     evidence = [f"browser search -> {', '.join(found) if found else 'none found'}"]
     if t:
@@ -867,31 +864,29 @@ def diagnose_browser(target: str = "") -> dict:
     if found:
         return _mk_result(True, "browser", t or "browser", "open", "BROWSER_OK",
                           evidence=evidence, repairable=False)
-    candidates = [
-        {"source": "apt", "label": "Install Firefox", "command": "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y firefox"},
-        {"source": "snap", "label": "Install Firefox (snap)", "command": "sudo snap install firefox"},
-        {"source": "flatpak", "label": "Install Firefox (flatpak)", "command": "flatpak install -y flathub org.mozilla.firefox"},
-    ]
+    candidates = build_install_candidates("firefox")
     result = _mk_result(False, "browser", t or "browser", "open", "NO_BROWSER_FOUND",
-                        evidence=evidence, repairable=True, repair_options=candidates)
+                        evidence=evidence, repairable=bool(candidates), repair_options=candidates)
     remember_failure(result)
     return result
 
 
 def diagnose_ide_generic() -> dict:
-    editors = ["code", "codium", "subl", "gedit", "kate", "nano", "vim", "nvim"]
-    found = [e for e in editors if find_program(e)]
+    """Whether this OS has a code editor of its editor role (the ones OPEN_IDE opens), and how this machine's
+    package managers would install the first of them they know when it has none."""
+    from eli.utils.platform_compat import APP_CANDIDATES_BY_PLATFORM, installed_for_role
+    found = installed_for_role("ide")
     evidence = [f"editor search -> {', '.join(found) if found else 'none found'}"]
     if found:
         return _mk_result(True, "ide", "editor", "open", "IDE_OK",
                           evidence=evidence, repairable=False)
-    candidates = [
-        {"source": "snap", "label": "Install VS Code", "command": "sudo snap install code --classic"},
-        {"source": "apt", "label": "Install gedit", "command": "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gedit"},
-        {"source": "flatpak", "label": "Install VS Codium (flatpak)", "command": "flatpak install -y flathub com.vscodium.codium"},
-    ]
+    candidates: list = []
+    for editor in APP_CANDIDATES_BY_PLATFORM.get(normalize_platform(), {}).get("ide", ()):
+        candidates = build_install_candidates(Path(editor).stem)
+        if candidates:
+            break
     result = _mk_result(False, "ide", "editor", "open", "NO_IDE_FOUND",
-                        evidence=evidence, repairable=True, repair_options=candidates)
+                        evidence=evidence, repairable=bool(candidates), repair_options=candidates)
     remember_failure(result)
     return result
 
@@ -1171,7 +1166,7 @@ def render_repair_preview(plan: dict) -> str:
         f"Requires privilege: {'yes' if needs_priv else 'no'}",
     ])
     if needs_priv:
-        elevation = "elevated (UAC)" if _platform() == "windows" else "privileged (sudo)"
+        elevation = "elevated (UAC)" if normalize_platform() == "windows" else "privileged (sudo)"
         lines.extend([
             "",
             f"On confirmation, ELI will open a visible {elevation} terminal and run the exact command there.",

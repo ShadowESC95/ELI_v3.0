@@ -7,8 +7,6 @@ in-flight repair offer. Pure/model-free logic. Runs in the normal suite.
 """
 from __future__ import annotations
 
-import sys
-
 import pytest
 
 from eli.runtime import grounded_remediation as gr
@@ -46,13 +44,6 @@ def test_empty_is_neither():
 def test_extract_app_name(text):
     name = gr.extract_app_name(text)
     assert isinstance(name, str) and name
-
-
-def test_platform_matches_host():
-    p = gr._platform()
-    assert p in {"linux", "macos", "windows", "other"}
-    if sys.platform.startswith("linux"):
-        assert p == "linux"
 
 
 def test_the_repair_offer_is_kept_open_with_what_it_offers():

@@ -282,6 +282,18 @@ class _Programs:
 
 
 @pytest.fixture
+def as_host(monkeypatch):
+    """as_host(name): platform_compat answers as on `name` ("windows", "macos", "linux", "android", "bsd")."""
+    from eli.utils import platform_compat as pc
+
+    def _set(name):
+        for attr, value in (("ANDROID", "android"), ("WINDOWS", "windows"),
+                            ("MACOS", "macos"), ("LINUX", "linux"), ("BSD", "bsd")):
+            monkeypatch.setattr(pc, attr, name == value, raising=False)
+    return _set
+
+
+@pytest.fixture
 def only_programs(tmp_path, monkeypatch):
     """only_programs(real=(...), kept=(...)): PATH holds the real programs named and stand-ins that keep the
     arguments they are run with, and nothing else; HOME and the XDG folders are the test's own, so no app,

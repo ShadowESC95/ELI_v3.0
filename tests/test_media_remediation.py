@@ -4,36 +4,19 @@ from __future__ import annotations
 from eli.runtime.grounded_remediation import build_install_candidates, diagnose_program
 
 
-def test_yt_dlp_install_candidate_includes_pip(monkeypatch):
-    monkeypatch.setattr(
-        "eli.runtime.grounded_remediation._platform",
-        lambda: "linux",
-    )
-    monkeypatch.setattr(
-        "eli.runtime.grounded_remediation._apt_candidate",
-        lambda name: "",
-    )
+def test_yt_dlp_install_candidate_includes_pip(as_host, only_programs):
+    as_host("windows")
+    only_programs(kept=("winget",))
     cands = build_install_candidates("yt-dlp")
-    sources = [c["source"] for c in cands]
-    assert "pip" in sources
-    pip = next(c for c in cands if c["source"] == "pip")
-    assert "pip install" in pip["command"]
-    assert "yt-dlp" in pip["command"]
+    assert [c["source"] for c in cands] == ["pip", "winget"], cands
+    assert "pip install" in cands[0]["command"] and "yt-dlp" in cands[0]["command"]
 
 
-def test_mpv_install_candidates_cross_platform(monkeypatch):
-    monkeypatch.setattr(
-        "eli.runtime.grounded_remediation._platform",
-        lambda: "windows",
-    )
-    monkeypatch.setattr(
-        "shutil.which",
-        lambda cmd: "winget" if cmd == "winget" else None,
-    )
-    cands = build_install_candidates("mpv")
-    assert any(c["source"] == "winget" for c in cands)
-    winget = next(c for c in cands if c["source"] == "winget")
-    assert "mpv.MPV" in winget["command"]
+def test_mpv_install_candidates_cross_platform(as_host, only_programs):
+    as_host("windows")
+    only_programs(kept=("winget",))
+    (winget,) = build_install_candidates("mpv")
+    assert winget["source"] == "winget" and "mpv.MPV" in winget["command"]
 
 
 def test_diagnose_missing_mpv_offers_install(monkeypatch):

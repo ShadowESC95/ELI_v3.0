@@ -22,16 +22,6 @@ from eli.utils import platform_compat as pc
 import shutil
 
 
-@pytest.fixture
-def as_host(monkeypatch):
-    """Pretend the host is `name` so app_aliases() probes that platform."""
-    def _set(name):
-        for attr, value in (("ANDROID", "android"), ("WINDOWS", "windows"),
-                            ("MACOS", "macos"), ("LINUX", "linux"), ("BSD", "bsd")):
-            monkeypatch.setattr(pc, attr, name == value, raising=False)
-    return _set
-
-
 def _only(*known):
     return lambda name: f"/usr/bin/{name}" if name in known else None
 
@@ -181,6 +171,26 @@ def test_linux_user_folders_still_come_from_xdg(as_host, monkeypatch):
     as_host("linux")
     monkeypatch.setenv("XDG_DESKTOP_DIR", "/srv/someone/Bureau")
     assert pc.user_dirs()["desktop"] == "/srv/someone/Bureau"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX stand-in programs")
+def test_a_browser_or_editor_is_looked_for_the_way_this_os_keeps_them(as_host, monkeypatch, tmp_path):
+    """The diagnosis of a page or an editor that would not open looked for Linux programs and offered apt whatever
+    the OS, so on Windows ELI said nothing was installed and offered a Linux install."""
+    from eli.runtime import grounded_remediation as gr
+    as_host("windows")
+    for name in ("msedge.exe", "notepad.exe", "winget"):
+        tool = tmp_path / name
+        tool.write_text("#!/bin/sh\nexit 0\n")
+        tool.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    browser, editor = gr.diagnose_browser("https://example.org"), gr.diagnose_ide_generic()
+    assert browser["ok"] and "msedge.exe" in " ".join(browser["evidence"]), browser
+    assert editor["ok"] and "notepad.exe" in " ".join(editor["evidence"]), editor
+    (tmp_path / "msedge.exe").unlink()
+    missing = gr.diagnose_browser()
+    assert not missing["ok"] and [o["source"] for o in missing["repair_options"]] == ["winget"], missing
+    assert "Mozilla.Firefox" in missing["repair_options"][0]["command"]
 
 
 def test_the_router_finds_a_folder_where_the_machine_keeps_it_now(as_host, monkeypatch):
