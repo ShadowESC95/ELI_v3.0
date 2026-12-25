@@ -37,33 +37,10 @@ DISCOVERY_PRESETS: List[Dict[str, str]] = [
 COMMON_BROKER_PORTS = (1883, 8883, 1884, 9001)
 
 
-def detect_platform() -> str:
-    try:
-        from eli.utils.platform_compat import ANDROID, LINUX, MACOS, WINDOWS
-        if ANDROID:
-            return "android"
-        if WINDOWS:
-            return "windows"
-        if MACOS:
-            return "macos"
-        if LINUX:
-            return "linux"
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    import sys
-    p = sys.platform.lower()
-    if p.startswith("win"):
-        return "windows"
-    if p == "darwin":
-        return "macos"
-    if p.startswith("linux"):
-        return "linux"
-    return "other"
-
-
 def broker_install_guide(platform: Optional[str] = None) -> Dict[str, Any]:
     """Return human-readable, platform-specific Mosquitto / MQTT broker steps."""
-    plat = (platform or detect_platform()).lower()
+    from eli.utils.platform_compat import normalize_platform
+    plat = (platform or normalize_platform()).lower()
     guides: Dict[str, Dict[str, Any]] = {
         "linux": {
             "title": "Linux — install Mosquitto locally or on a Pi/NAS",

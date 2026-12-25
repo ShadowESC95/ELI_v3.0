@@ -1,19 +1,12 @@
 """Tests for cross-platform MQTT onboarding helpers."""
 from __future__ import annotations
 
-import pytest
-
 from eli.runtime.mqtt_setup import (
     DISCOVERY_PRESETS,
     broker_install_guide,
-    detect_platform,
     probe_broker_connection,
     suggest_local_hosts,
 )
-
-
-def test_detect_platform_returns_known_label():
-    assert detect_platform() in {"linux", "windows", "macos", "android", "other"}
 
 
 def test_broker_install_guide_has_steps_for_each_platform():
