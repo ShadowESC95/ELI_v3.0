@@ -49,3 +49,21 @@ def test_the_question_gets_what_was_kept_in_every_mode(tmp_path, monkeypatch, mo
     assert out.get("action") == "MEMORY_STATUS" and out.get("ok") is True
     assert "gate code changed" in said and "keep bees" not in said
     assert "should not claim" not in said
+
+
+def test_rows_that_only_repeat_the_question_do_not_hide_older_ones(tmp_path, monkeypatch):
+    """The newest rows were taken first and the ones repeating the question dropped after, so a question asked
+    a few times left nothing of what was learned before it."""
+    from eli.core.paths import user_db_path
+    from eli.execution.executor_enhanced import execute
+    from eli.memory.memory import Memory
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    mem = Memory(db_path=user_db_path())
+    mem.log_learning_event("turn", input_text="Where is the allotment gate code kept?",
+                           output_text="On the shed door.", timestamp=1000.0)
+    for n, asked in enumerate(("this morning", "at lunch", "after tea", "this evening", "just now")):
+        mem.log_learning_event("turn", input_text=PROMPT, output_text=f"Asked {asked}.", timestamp=2000.0 + n)
+    said = execute("MEMORY_STATUS", {"memory_scope": "recent_processing", "question": PROMPT})["content"]
+    assert "On the shed door" in said and "Asked " not in said

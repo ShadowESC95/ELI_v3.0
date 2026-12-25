@@ -119,15 +119,14 @@ def write_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
             f.write(json.dumps(dict(row), ensure_ascii=False) + "\n")
 
 
-import re as _eli_learning_re
 
 _ELI_SCAFFOLD_LEAKAGE_RE = [
-    _eli_learning_re.compile(r"\bhighest[- ]scoring\s+approach\b", _eli_learning_re.I),
-    _eli_learning_re.compile(r"\bfeasibility\s+score\s+of\s+\d+(?:\.\d+)?(?:/\d+)?\b", _eli_learning_re.I),
-    _eli_learning_re.compile(r"\brated\s+\d+(?:\.\d+)?\b", _eli_learning_re.I),
-    _eli_learning_re.compile(r"\bscore(?:d)?\s+\d+(?:\.\d+)?(?:/\d+)?\b", _eli_learning_re.I),
-    _eli_learning_re.compile(r"\bUser[- ]Centric\s+Perspective\b", _eli_learning_re.I),
-    _eli_learning_re.compile(r"\bFocused\s+Memory\s+&\s+Execution\s+Breakdown\b", _eli_learning_re.I),
-    _eli_learning_re.compile(r"\bcritique\s+pass\b", _eli_learning_re.I),
-    _eli_learning_re.compile(r"\brevision\s+pass\b", _eli_learning_re.I),
+    re.compile(r"\bhighest[- ]scoring\s+approach\b", re.I),
+    re.compile(r"\bfeasibility\s+score\s+of\s+\d+(?:\.\d+)?(?:/\d+)?\b", re.I),
+    re.compile(r"\brated\s+\d+(?:\.\d+)?\b", re.I),
+    re.compile(r"\bscore(?:d)?\s+\d+(?:\.\d+)?(?:/\d+)?\b", re.I),
+    re.compile(r"\bUser[- ]Centric\s+Perspective\b", re.I),
+    re.compile(r"\bFocused\s+Memory\s+&\s+Execution\s+Breakdown\b", re.I),
+    re.compile(r"\bcritique\s+pass\b", re.I),
+    re.compile(r"\brevision\s+pass\b", re.I),
 ]

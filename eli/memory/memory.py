@@ -118,7 +118,6 @@ def get_memory_authority() -> Dict[str, str]:
     }
 
 
-import re as _re_sql
 
 
 _KNOWN_TABLES: frozenset = frozenset({
@@ -131,7 +130,7 @@ _KNOWN_TABLES: frozenset = frozenset({
 
 AGENT_OWNED_TABLES = ("improvements", "failures", "capability_proposals")
 
-_IDENTIFIER_RE = _re_sql.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+_IDENTIFIER_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 
 def _validate_identifier(name: str, context: str = "identifier") -> str:

@@ -133,3 +133,31 @@ def test_a_caller_who_is_no_member_is_the_owner(two_users):
     finally:
         var.reset(token)
     assert "green" in clean and "Rowan" in clean and "amber" not in clean, clean
+
+
+def test_a_member_asking_what_was_processed_lately_is_shown_only_their_own(tmp_path, monkeypatch):
+    """The recent-processing answer listed the owner's memories, observations and turns to whoever asked."""
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_API_USERS_FILE", str(tmp_path / "api_users.json"))
+    from eli.execution.executor_enhanced import execute
+    from eli.kernel import request_context as rc
+    from eli.memory.memory import get_memory
+    from eli.runtime import api_users
+    assert api_users.add_user("member-7", role="member")["ok"]
+    mem = get_memory()
+    mem.store_memory("The allotment gate code changed to the one on the shed door.", source="user")
+    mem.add_observation(category="behavior_pattern", observation="Waters the beans before work.", source="habit_detector")
+    mem.log_learning_event("turn", input_text="Where is the gate code kept?", output_text="On the shed door.")
+    ask = {"memory_scope": "recent_processing", "question": "What have you been processing lately?"}
+    token = rc.user_id_var.set("member-7")
+    try:
+        said = execute("MEMORY_STATUS", ask)["content"]
+    finally:
+        rc.user_id_var.reset(token)
+    for owners in ("gate code", "beans", "shed door"):
+        assert owners not in said, said
+    said = execute("MEMORY_STATUS", ask)["content"]
+    for owners in ("gate code changed", "Waters the beans", "On the shed door"):
+        assert owners in said, said

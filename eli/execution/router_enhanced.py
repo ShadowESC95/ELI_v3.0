@@ -3217,16 +3217,14 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     return _mk("CHAT", {"message": raw}, 0.6, matched_by="fallback.chat")
 
 
-import re as _eli_open_typo_re
 
 def _eli_open_typo_norm(v):
-    t = _eli_open_typo_re.sub(r"\s+", " ", str(v or "").lower()).strip(" .,!?:;")
-    t = _eli_open_typo_re.sub(r"^opens\s+", "open ", t)
-    t = _eli_open_typo_re.sub(r"\bspot\s*ify\b|\bspot\s+if\s+i\b|\bspotifyify\b|\bpotify\b", "spotify", t)
+    t = re.sub(r"\s+", " ", str(v or "").lower()).strip(" .,!?:;")
+    t = re.sub(r"^opens\s+", "open ", t)
+    t = re.sub(r"\bspot\s*ify\b|\bspot\s+if\s+i\b|\bspotifyify\b|\bpotify\b", "spotify", t)
     return t
 
 
-import re as _eli_mqc_re
 
 def _eli_mqc_clean_query(q: str) -> str:
     """
@@ -3234,27 +3232,26 @@ def _eli_mqc_clean_query(q: str) -> str:
     original casing of title/artist names. Apply known STT alias fixes
     case-insensitively without lowercasing the rest of the query.
     """
-    q = _eli_mqc_re.sub(r"\s+", " ", str(q or "")).strip(" .,!?:;")
-    q = _eli_mqc_re.sub(r"^(open|play|search|find)\s+", "", q, flags=_eli_mqc_re.I).strip()
-    q = _eli_mqc_re.sub(r"[\"“”]+|(?:[;!?,]+|\.{2,}|…)(?=\s|$)", " ", q)
-    q = _eli_mqc_re.sub(
+    q = re.sub(r"\s+", " ", str(q or "")).strip(" .,!?:;")
+    q = re.sub(r"^(open|play|search|find)\s+", "", q, flags=re.I).strip()
+    q = re.sub(r"[\"“”]+|(?:[;!?,]+|\.{2,}|…)(?=\s|$)", " ", q)
+    q = re.sub(
         r"\s+on\s+(spotify|youtube|yt|youtube\.com|mpv|soundcloud|apple\s+music|tidal|deezer|amazon\s+music)\s*$",
         "",
         q,
-        flags=_eli_mqc_re.I,
+        flags=re.I,
     ).strip()
-    q = _eli_mqc_re.sub(
+    q = re.sub(
         r"\b(?:alt\s*[- ]?\s*0|hours\s+of\s+zero|i'll\s+just\s+air|"
         r"and\s+i'll\s+just\s+air|algezera|algezira|algazear|algazare|"
         r"algiers\s+era)\b",
         "al jazeera",
         q,
-        flags=_eli_mqc_re.I,
+        flags=re.I,
     )
-    return _eli_mqc_re.sub(r"\s+", " ", q).strip()
+    return re.sub(r"\s+", " ", q).strip()
 
 
-import re as _eli_lrf_re
 
 
 def _eli_lrf_mk(action, args=None, confidence=0.99, matched_by="eli.live_route_second_fix"):
@@ -3328,28 +3325,28 @@ def _eli_lrf_pre_route(text):
             task_family="grounded_audit",
         )
 
-    _lrf_asking_all_modes = _eli_lrf_re.search(
+    _lrf_asking_all_modes = re.search(
         r"\b(all|every|each|how many|list|explain|full|describe|detail|difference|differ|compare|what are|tell me about|tell me all|tell me everything|what do|how do|modes?\s+you\s+have|modes?\s+does)\b",
         low,
     )
-    _is_mode_correction = bool(_eli_lrf_re.search(
+    _is_mode_correction = bool(re.search(
         r"\byou('?re| are| were)\s+not\b|\bnot\s+in\b|\bwhat\s+are\s+you\s+talking\s+about\b"
         r"|\bthat('?s| is| was)\s+not\b|\byou\s+said\b|\bnot\s+(?:quick|normal|advanced|research|expert)\b",
         low))
     if (_lrf_asking_all_modes and not _is_mode_correction
-            and _eli_lrf_re.search(r"\b(reasoning modes?|modes)\b", low)):
+            and re.search(r"\b(reasoning modes?|modes)\b", low)):
         return _eli_lrf_mk(
             "EXPLAIN_ALL_REASONING_MODES", {},
             0.99,
             "reasoning.all_modes_grounded.second_fix",
         )
-    if "reasoning mode" in low and not _lrf_asking_all_modes and not _eli_lrf_re.search(
+    if "reasoning mode" in low and not _lrf_asking_all_modes and not re.search(
         r"\b(cognition pipeline|input to output|every step|memory system|db tables|functions|files|runtime audit|diagnostic|diagnostics|full audit)\b",
         low,
     ):
         return _eli_lrf_mk("REASONING_MODE_STATUS", {}, 0.995, "reasoning.mode_status.second_fix")
 
-    if _eli_lrf_re.search(r"\b(memory system|memory internally|memory.*db tables|db tables|which files|which functions)\b", low) and _eli_lrf_re.search(r"\b(memory|db|sqlite|faiss|functions?|files?|internally|runtime)\b", low):
+    if re.search(r"\b(memory system|memory internally|memory.*db tables|db tables|which files|which functions)\b", low) and re.search(r"\b(memory|db|sqlite|faiss|functions?|files?|internally|runtime)\b", low):
         return _eli_lrf_mk(
             "EXPLAIN_MEMORY_RUNTIME",
             {"question": raw, "detail": "full"},
@@ -3357,7 +3354,7 @@ def _eli_lrf_pre_route(text):
             "memory.runtime_architecture.second_fix",
         )
 
-    m = _eli_lrf_re.fullmatch(
+    m = re.fullmatch(
         r"\s*(\d{1,2}|one|two|three|tree|four|five|six|seven|eight)\s*(?:x|by)\s*(\d{1,2}|one|two|three|tree|four|five|six|seven|eight)\s*(?:grid|layout|windows?)?\s*",
         low,
     )
@@ -3375,7 +3372,6 @@ def _eli_lrf_pre_route(text):
     return None
 
 
-import re as _eli_pm_re
 from eli.cognition.self_claims import WHAT_JUST_HAPPENED as _WHAT_JUST_HAPPENED
 
 
@@ -3397,7 +3393,7 @@ def _eli_pm_mk(action, args=None, confidence=0.99, matched_by="eli.personal_memo
     }
 
 def _eli_pm_wants_raw_memory_truth(low):
-    return bool(_eli_pm_re.search(
+    return bool(re.search(
         r"\b(memory truth report|memory count|how many memories|memory status|memory runtime status|raw counts?|db counts?|diagnostic counts?)\b",
         low,
     ))
@@ -3406,29 +3402,29 @@ def _eli_pm_wants_personal_memory(low):
     if _eli_pm_wants_raw_memory_truth(low):
         return False
 
-    has_memory = bool(_eli_pm_re.search(r"\b(memory|remember|stored memories|what do you know about me|what you know about me|actual(?:ly)? remember)\b", low))
-    has_depth = bool(_eli_pm_re.search(
+    has_memory = bool(re.search(r"\b(memory|remember|stored memories|what do you know about me|what you know about me|actual(?:ly)? remember)\b", low))
+    has_depth = bool(re.search(
         r"\b(full|in[- ]?depth|personalised|personalized|properly|not quick|not in quick mode|"
         r"stop giving me data dumps|data dumps|what you actually remember|about me|which files|db tables|functions|internally|cognition pipeline)\b",
         low,
     ))
     return has_memory and has_depth
 
-_ROUTING_FAULT_COMPLAINT_RE = _eli_pm_re.compile(
+_ROUTING_FAULT_COMPLAINT_RE = re.compile(
     r"\bwhy\b[^.?!]{0,40}?\b(?:did|do|does|are|were|would|have|has)\s+(?:you|eli|it)\b"
     r"[^.?!]{0,40}?\b(?:go|went|going|open|opened|opening|send|sent|sending|search|searched|"
     r"searching|use|used|using|launch|launched|pull|pulled|take|took|bring|brought|"
     r"redirect|redirected)\b[^.?!]{0,40}?\b(?:browser|web|online|internet|google)\b"
     r"|\bwhy\b[^.?!]{0,30}?\b(?:go|goes|went)\b[^.?!]{0,20}?\bbrowser\b",
-    _eli_pm_re.I,
+    re.I,
 )
 
-_WANTED_BETTER_SEARCH_RE = _eli_pm_re.compile(
+_WANTED_BETTER_SEARCH_RE = re.compile(
     r"\bwhy\b[^.?!]{0,40}?\b(?:did\s*n[o']?t|didn'?t|not|never|failed\s+to|couldn'?t|could\s+not)\b"
     r"[^.?!]{0,25}?\b(?:search|look|check|google|browse)\b"
     r"|\b(?:search|look|google|browse)\w*\b[^.?!]{0,20}?\b(?:properly|correctly|right|better|"
     r"thoroughly|harder|again)\b",
-    _eli_pm_re.I,
+    re.I,
 )
 
 
@@ -3466,14 +3462,14 @@ def _eli_pm_pre_route(text):
         )
 
     if (
-        _eli_pm_re.search(
+        re.search(
             r"\bwhy\b[^?]*\b(?:did|does|didn'?t|do)\b[^?]*"
             r"\b(?:that|this|it|those|the\s+(?:others?|first|last|previous|other\s+ones?))\b"
             r"[^?]*\b(?:work(?:ing|ed)?|fail(?:ed)?|open|run|route[ds]?)\b", low)
         or (_eli_dispatch_is_the_subject(raw, low) and (
-            _eli_pm_re.search(r"\bwhy\b[^?]*\b(?:fail(?:ed)?|not\s+work|didn'?t\s+work|did\s+not\s+work)\b", low)
-            or _eli_pm_re.search(r"\bwhy\b[^?]*\b(?:routed|routing|mis-?rout\w*)\b", low)))
-        or _eli_pm_re.search(r"\bwhy\b[^?]*\b(?:was|were|is|got)\b[^?]*\b(?:mis-?routed|routed)\b", low)
+            re.search(r"\bwhy\b[^?]*\b(?:fail(?:ed)?|not\s+work|didn'?t\s+work|did\s+not\s+work)\b", low)
+            or re.search(r"\bwhy\b[^?]*\b(?:routed|routing|mis-?rout\w*)\b", low)))
+        or re.search(r"\bwhy\b[^?]*\b(?:was|were|is|got)\b[^?]*\b(?:mis-?routed|routed)\b", low)
     ):
         return _eli_pm_mk(
             "ROUTING_FAULT_EXPLAIN",
@@ -3483,20 +3479,20 @@ def _eli_pm_pre_route(text):
         )
 
     if len(low.split()) <= 30 and (
-        _eli_pm_re.search(
+        re.search(
             r"\bwhy\s+(?:the\s+\w+\s+)?(?:did|does|is|was)\s+(?:(?:it|that|this)\s+tak\w+\s+(?:you\s+)?|you\s+tak\w+\s+)"
             r"(?:so|that)\s+long(?:\s+to\s+(?:answer|reply|respond|do|get|come|load|think|say|work)\b[^?,]*)?\s*(?:\?|$|,|\band\b)", low)
-        or _eli_pm_re.search(r"\bwhy\s+(?:are|were|was|is)\s+(?:you|that|it)\s+(?:so\s+|that\s+)?slow\b", low)
-        or _eli_pm_re.search(
+        or re.search(r"\bwhy\s+(?:are|were|was|is)\s+(?:you|that|it)\s+(?:so\s+|that\s+)?slow\b", low)
+        or re.search(
             r"\b(?:that|it|this|you)\s+took\s+(?:you\s+)?(?:(?:over|nearly|almost|more\s+than|about|just\s+under|like)\s+)?"
             r"(?:(?:a|an|one|\d+)\s*(?:minutes?|mins?|seconds?|secs?|hours?)|so\s+long|too\s+long|way\s+too\s+long|ages|forever)\b", low)
-        or _eli_pm_re.search(
+        or re.search(
             r"\b(?:you(?:'re|’re|\s+are|\s+were)|that(?:'s|’s|\s+was|\s+is)|it(?:'s|’s|\s+was|\s+is))\s+"
             r"(?:(?:so|too|really|very)\s+slow|taking\s+(?:so|too|way\s+too)\s+long)\b", low)
-        or _eli_pm_re.search(
+        or re.search(
             r"\bwhat\s+(?:exactly\s+)?did\s+you\s+(?:just\s+|actually\s+)?do\s*"
             r"(?:\?|$|there\b|to\s+(?:answer|get)\b|just\s+now\b|for\s+that\b|with\s+that\b)", low)
-        or _eli_pm_re.search(_WHAT_JUST_HAPPENED, low)
+        or re.search(_WHAT_JUST_HAPPENED, low)
     ):
         try:
             from eli.cognition.query_planner import parse_window as _pw_last
@@ -3511,7 +3507,7 @@ def _eli_pm_pre_route(text):
                 "routing_fault.last_turn_question",
             )
 
-    if _eli_pm_re.search(r"\bstop giving me data dumps\b|\bwe are not in quick mode\b|\bfull and personalised response\b|\bfull and personalized response\b", low):
+    if re.search(r"\bstop giving me data dumps\b|\bwe are not in quick mode\b|\bfull and personalised response\b|\bfull and personalized response\b", low):
         return _eli_pm_mk(
             "PERSONAL_MEMORY_DEEP_EXPLAIN",
             {"question": raw, "reason": "user_rejected_data_dump"},
@@ -3905,7 +3901,6 @@ def _eli_is_memory_count_question(text):
         or re.fullmatch(r"(memory count|count memories|count memory|memories count|memory rows)", low)
     )
 
-import re as _eli_recent_mem_re
 
 
 from eli.utils.log import get_logger
@@ -3917,20 +3912,20 @@ def _eli_recent_memory_processing_question(text: object) -> bool:
     if not low:
         return False
 
-    if _eli_recent_mem_re.search(r"\b(how many|count|number of)\b.{0,40}\b(memories|memory rows|memory entries)\b", low):
+    if re.search(r"\b(how many|count|number of)\b.{0,40}\b(memories|memory rows|memory entries)\b", low):
         return False
 
-    if (_eli_recent_mem_re.search(r"\b(?:check|search|look|dig|go|scan)\b.{0,24}\b(?:memor(?:y|ies)|records|logs|history|notes)\b"
+    if (re.search(r"\b(?:check|search|look|dig|go|scan)\b.{0,24}\b(?:memor(?:y|ies)|records|logs|history|notes)\b"
                                   r".{0,16}\b(?:for|and|to|about|what|when|which|if)\b", low)
-            or _eli_recent_mem_re.search(r"\bi(?:'ve|'m|\s+have|\s+am|\s+was|\s+had)?(?:\s+been)?\s+"
+            or re.search(r"\bi(?:'ve|'m|\s+have|\s+am|\s+was|\s+had)?(?:\s+been)?\s+"
                                          r"(?:watch|said|told|mention|ask|play|read|listen|work)\w*", low)):
         return False
 
-    memory_terms = _eli_recent_mem_re.search(
+    memory_terms = re.search(
         r"\b(memories|memory|remembered|remembering|learning|stored|recalled|recall)\b",
         low,
     )
-    recent_terms = _eli_recent_mem_re.search(
+    recent_terms = re.search(
         r"\b(lately|recently|latest|last|currently|been|processing|working on|what .* processing)\b",
         low,
     )
@@ -3947,7 +3942,7 @@ def _eli_recent_memory_processing_question(text: object) -> bool:
         r"\blatest\s+memory\s+(?:activity|processing|updates)\b",
         r"\brecent\s+memory\s+(?:activity|processing|updates)\b",
     ]
-    if any(_eli_recent_mem_re.search(p, low) for p in patterns):
+    if any(re.search(p, low) for p in patterns):
         return True
 
     return bool(memory_terms and recent_terms and "you" in low)

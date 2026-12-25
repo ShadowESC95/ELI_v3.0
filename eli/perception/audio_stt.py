@@ -36,20 +36,17 @@ except Exception:  # pragma: no cover
     np = None
 
 
-import os as _eli_os
-import re as _eli_re
-import subprocess as _eli_subprocess
-_ELI_ECHO_GATE_DEFAULT_S = float(_eli_os.environ.get("ELI_STT_POST_COMMAND_ECHO_GATE", "0.5"))
-_ELI_DUCK_LEVEL = _eli_os.environ.get("ELI_WAKE_DUCK_LEVEL", "18%")
-_ELI_DUCK_ENABLED = _eli_os.environ.get("ELI_WAKE_DUCK_ENABLED", "1") != "0"
+_ELI_ECHO_GATE_DEFAULT_S = float(os.environ.get("ELI_STT_POST_COMMAND_ECHO_GATE", "0.5"))
+_ELI_DUCK_LEVEL = os.environ.get("ELI_WAKE_DUCK_LEVEL", "18%")
+_ELI_DUCK_ENABLED = os.environ.get("ELI_WAKE_DUCK_ENABLED", "1") != "0"
 
 
 def _eli_run_quiet(argv, timeout=1.5):
     try:
-        cp = _eli_subprocess.run(
+        cp = subprocess.run(
             argv,
-            stdout=_eli_subprocess.PIPE,
-            stderr=_eli_subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             timeout=timeout,
             check=False,
@@ -82,7 +79,7 @@ def _eli_get_sink_volume_snapshot():
 def _eli_parse_wpctl_volume(snapshot):
     if not snapshot:
         return None
-    m = _eli_re.search(r"Volume:\s*([0-9.]+)", str(snapshot))
+    m = re.search(r"Volume:\s*([0-9.]+)", str(snapshot))
     if not m:
         return None
     try:
@@ -176,7 +173,7 @@ def _eli_put_back(snapshot):
         return
 
     if backend == "pactl":
-        m = _eli_re.search(r"(\d+)%", str(raw))
+        m = re.search(r"(\d+)%", str(raw))
         if m:
             _eli_run_quiet(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{m.group(1)}%"], timeout=1.0)
             log.debug(f"[AUDIO_DUCK] restored output volume to {m.group(1)}%")
@@ -237,7 +234,7 @@ def _eli_restore_duck(snapshot) -> None:
 
 
 def _eli_echo_like_assistant_output(text):
-    t = _eli_re.sub(r"\s+", " ", str(text or "").lower()).strip(" .,!?:;")
+    t = re.sub(r"\s+", " ", str(text or "").lower()).strip(" .,!?:;")
     if not t:
         return False
 

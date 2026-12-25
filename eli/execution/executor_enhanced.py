@@ -3838,26 +3838,16 @@ def _eli_memory_count_evidence():
         },
     }
 
-import json as _eli_recent_mem_json
-import re as _eli_recent_mem_re
-import sqlite3 as _eli_recent_mem_sqlite
-from pathlib import Path as _eli_recent_mem_Path
-
-def _eli_recent_mem_columns(conn, table: str) -> set[str]:
-    try:
-        return {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
-    except Exception:
-        return set()
 
 def _eli_recent_mem_clean_text(value: object, limit: int = 220) -> str:
     txt = str(value or "").replace("\x00", " ")
-    txt = _eli_recent_mem_re.sub(r"\s+", " ", txt).strip()
+    txt = re.sub(r"\s+", " ", txt).strip()
     if not txt:
         return ""
 
     if txt.startswith("{") and txt.endswith("}"):
         try:
-            obj = _eli_recent_mem_json.loads(txt)
+            obj = json.loads(txt)
             if isinstance(obj, dict):
                 for key in ("summary", "content", "text", "event", "action", "response", "message"):
                     if obj.get(key):
@@ -3866,19 +3856,24 @@ def _eli_recent_mem_clean_text(value: object, limit: int = 220) -> str:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-    txt = _eli_recent_mem_re.sub(r"\s+", " ", txt).strip()
+    txt = re.sub(r"\s+", " ", txt).strip()
     if len(txt) > limit:
         txt = txt[: limit - 1].rstrip() + "…"
     return txt
 
-def _eli_recent_mem_recent_rows(conn, table: str, *, limit: int = 6) -> list[dict]:
-    cols = _eli_recent_mem_columns(conn, table)
-    if not cols:
+def _eli_recent_mem_recent_rows(conn, table: str, *, limit: int, question: str = "") -> list[dict]:
+    """The newest `limit` rows of `table` the asking user may see, with text, leaving out bookkeeping and rows
+    that only repeat `question`."""
+    from eli.memory.policy import rows_of
+    from eli.utils.sqlite_meta import table_columns
+    cols = set(table_columns(conn, table))
+    scope = rows_of(cols) if cols else None
+    if scope is None:
         return []
 
     text_candidates = [
         "content", "summary", "text", "memory", "observation", "event",
-        "details", "message", "value", "response", "input", "output",
+        "details", "message", "value", "response", "input_text", "output_text",
     ]
     time_candidates = [
         "timestamp", "ts", "created_at", "updated_at", "last_seen_at", "ended_at", "started_at",
@@ -3897,12 +3892,13 @@ def _eli_recent_mem_recent_rows(conn, table: str, *, limit: int = 6) -> list[dic
     select_cols.extend(text_cols[:4])
 
     order = f"{time_col} DESC" if time_col else "rowid DESC"
-    where, params = "", []
+    where, params = f" AND {scope[0]} ", list(scope[1])
     if table == "memories":
         from eli.core.self_provenance import memory_exclusion_sql
         from eli.runtime.memory_provenance import verification_filter_sql
-        where, params = memory_exclusion_sql(cols)
-        where += verification_filter_sql(cols)[0]
+        excluded, excluded_params = memory_exclusion_sql(cols)
+        where += excluded + verification_filter_sql(cols)[0]
+        params += excluded_params
     elif table == "observations":
         select_cols.extend(c for c in ("category", "source") if c in cols and c not in select_cols)
     from eli.core.self_provenance import is_bookkeeping_observation
@@ -3926,7 +3922,7 @@ def _eli_recent_mem_recent_rows(conn, table: str, *, limit: int = 6) -> list[dic
 
         text = " | ".join(dict.fromkeys(parts))
         text = _eli_recent_mem_clean_text(text, limit=260)
-        if not text:
+        if _eli_recent_mem_echoes_question(text, question):
             continue
 
         item = {
@@ -3946,7 +3942,7 @@ def _eli_recent_mem_recent_rows(conn, table: str, *, limit: int = 6) -> list[dic
 def _eli_recent_memory_processing_report(question: str = "") -> dict:
     from eli.memory.memory_truth import memory_counts
     db_path, counts = memory_counts()
-    user_db = _eli_recent_mem_Path(db_path)
+    user_db = Path(db_path)
 
     recent = {
         "memories": [],
@@ -3966,13 +3962,11 @@ def _eli_recent_memory_processing_report(question: str = "") -> dict:
         }
 
     try:
-        conn = _eli_recent_mem_sqlite.connect(str(user_db))
-        conn.row_factory = _eli_recent_mem_sqlite.Row
+        conn = sqlite3.connect(str(user_db))
+        conn.row_factory = sqlite3.Row
         try:
-            recent["memories"] = _eli_recent_mem_recent_rows(conn, "memories", limit=5)
-            recent["observations"] = _eli_recent_mem_recent_rows(conn, "observations", limit=5)
-            recent["learning_replay"] = _eli_recent_mem_recent_rows(conn, "learning_replay", limit=5)
-            recent["runtime_events"] = _eli_recent_mem_recent_rows(conn, "runtime_events", limit=5)
+            for table, limit in (("memories", 5), ("observations", 5), ("learning_replay", 5), ("runtime_events", 2)):
+                recent[table] = _eli_recent_mem_recent_rows(conn, table, limit=limit, question=question)
         finally:
             conn.close()
     except Exception as e:
@@ -4000,27 +3994,6 @@ def _eli_recent_mem_echoes_question(text: object, question: object = "") -> bool
     if not low:
         return True
     return bool(qlow) and (low == qlow or qlow[:80] in low)
-
-def _eli_recent_mem_v2_clean_report(report: dict) -> dict:
-    report = dict(report or {})
-    recent = dict(report.get("recent") or {})
-    question = report.get("question") or ""
-
-    cleaned = {}
-    for key, rows in recent.items():
-        good_rows = []
-        for row in list(rows or []):
-            if not isinstance(row, dict):
-                continue
-            text = str(row.get("text") or "")
-            if _eli_recent_mem_echoes_question(text, question):
-                continue
-            good_rows.append(row)
-        cleaned[key] = good_rows[:5]
-
-    cleaned["runtime_events"] = cleaned.get("runtime_events", [])[:2]
-    report["recent"] = cleaned
-    return report
 
 def _eli_recent_mem_v2_content(report: dict) -> str:
     counts = report.get("counts") or {}
@@ -4081,27 +4054,25 @@ def _eli_recent_mem_v2_content(report: dict) -> str:
 
     return "\n".join(lines).rstrip()
 
-import subprocess as _eli_self_subprocess
-from pathlib import Path as _eli_self_Path
 
 
 def _eli_self_project_root():
     """The project root the environment gives, never this module's folder (read-only in a shipped build)."""
     try:
         from eli.core.paths import project_root as _canonical_project_root
-        root = _eli_self_Path(_canonical_project_root())
+        root = Path(_canonical_project_root())
         if str(root):
             return root
     except Exception:
         log.debug("self-report: canonical project_root unavailable", exc_info=True)
     try:
-        return _eli_self_Path(__file__).resolve().parents[2]
+        return Path(__file__).resolve().parents[2]
     except Exception:
-        return _eli_self_Path.cwd()
+        return Path.cwd()
 
 def _eli_self_run_git(root, git_args, timeout=4):
     try:
-        proc = _eli_self_subprocess.run(
+        proc = subprocess.run(
             ["git", "-C", str(root), *git_args],
             text=True,
             capture_output=True,
@@ -4126,7 +4097,7 @@ def _eli_self_run_git(root, git_args, timeout=4):
 
 def _eli_self_read_json(path):
     from eli.utils.jsonio import read_json_dict
-    return read_json_dict(_eli_self_Path(path))
+    return read_json_dict(Path(path))
 
 def _eli_self_split_lines(text, limit=12):
     lines = [x.rstrip() for x in str(text or "").splitlines() if x.strip()]
@@ -4224,7 +4195,7 @@ def _eli_self_build_recent_updates_report(question=""):
     if not manifest:
         try:
             manifest = _eli_self_read_json(
-                _eli_self_Path(__file__).resolve().parents[2] / "capability_manifest.json")
+                Path(__file__).resolve().parents[2] / "capability_manifest.json")
         except Exception:
             manifest = {}
 

@@ -132,7 +132,7 @@ def _h_memory_status(a, args):
     if scope == "count_only":
         return e._eli_memory_count_evidence()
     if scope == "recent_processing":
-        rep = e._eli_recent_mem_v2_clean_report(e._eli_recent_memory_processing_report(str(args.get("question") or "")))
+        rep = e._eli_recent_memory_processing_report(str(args.get("question") or ""))
         txt = e._eli_recent_mem_v2_content(rep)
         return {'ok': bool(rep.get('ok')), 'action': a, 'evidence_source': 'recent_memory_processing_sqlite_clean_v2',
                 'report': rep, 'content': txt, 'response': txt}
