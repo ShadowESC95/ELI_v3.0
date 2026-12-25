@@ -7,7 +7,6 @@ command is precisely the confabulation ELI is built to prevent. A GBNF grammar m
 invented capability unrepresentable rather than merely rejected after the fact.
 """
 from __future__ import annotations
-import pytest
 from eli.cognition import llm_intent as li
 
 
@@ -250,3 +249,15 @@ def test_an_answer_not_given_is_not_kept_for_the_same_words(monkeypatch):
     assert li.parse_cached("what day is it")["meta"]["matched_by"] == li.DEFERRED
     assert li.parse_cached("what day is it")["action"] == "DATE" and len(asked) == 2
     li._cache.clear()
+
+
+def test_a_file_audit_counts_the_folder_it_is_given(tmp_path):
+    from eli.execution.executor_enhanced import execute
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes" / "a.txt").write_text("a", encoding="utf-8")
+    (tmp_path / "tool.py").write_text("", encoding="utf-8")
+    done = execute("FILE_AUDIT", {"scope": str(tmp_path)})
+    assert done["ok"] is True and done["root"] == str(tmp_path)
+    assert "Total files: 2  (Python: 1  Other: 1)" in done["content"] and "  notes/  [1 files: 0 .py, 1 other]" in done["content"]
+    assert execute("FILE_AUDIT", {"scope": str(tmp_path / "none")})["ok"] is False
+    assert execute("FILE_AUDIT", {"scope": "eli"})["root"].endswith("eli")

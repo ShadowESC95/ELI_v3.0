@@ -292,22 +292,20 @@ def test_the_users_own_name_in_the_last_reply_is_not_who_him_means(monkeypatch):
     assert "Tomas" in memory_ops._named_in_last_reply(Mem()), "someone else's name is still offered"
 
 
-def test_the_last_resort_memory_write_says_when_nothing_was_stored(monkeypatch):
-    """When the store's own write raised, the handler fell back to a memory adapter that no longer
-    exists and then to Memory.store_memory, and said "memory stored" whatever that returned."""
+def test_a_memory_write_that_keeps_nothing_says_nothing_was_stored(monkeypatch, tmp_path):
+    """A store that cannot be opened, and a question the memory filter turns down, are each said not to be
+    stored; the handler said "memory stored" whatever its last-resort write returned."""
+    from eli.execution import executor_enhanced as ex
     from eli.execution.effectors import memory_ops
-
-    def broken(text, tags=None):
-        raise OSError("the store could not be opened")
-
-    class Refusing:
-        def store_memory(self, text, tags=""):
-            return {"ok": False, "skipped": True, "reason": "persistence_gate"}
-
-    monkeypatch.setattr(memory_ops, "memory_store", broken)
-    monkeypatch.setattr("eli.memory.memory.get_memory", lambda *a, **k: Refusing())
+    (tmp_path / "a_file").write_text("not a folder", encoding="utf-8")
+    monkeypatch.setattr(ex, "_get_memory_path", lambda: tmp_path / "a_file" / "user.sqlite3")
+    out = memory_ops._h_memory_store("MEMORY_STORE", {"text": "the spare key is under the blue pot"})
+    assert out["ok"] is False and out["content"].startswith("Not stored:")
+    monkeypatch.setattr(ex, "_get_memory_path", lambda: tmp_path / "user.sqlite3")
     out = memory_ops._h_memory_store("MEMORY_STORE", {"text": "where did I put the kettle?"})
     assert out["ok"] is False and out["skipped"] is True and "persistence_gate" in out["content"]
+    out = memory_ops._h_memory_store("MEMORY_STORE", {"text": "the spare key is under the blue pot"})
+    assert out["ok"] is True and out["content"].startswith("Stored in long-term memory (user.sqlite3")
 
 
 @pytest.mark.parametrize("args, before, kept", [

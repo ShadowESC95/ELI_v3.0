@@ -906,71 +906,35 @@ def _h_code_changes(a, args):
 
 
 def _h_file_audit(a, args):
-    try:
-        import os as _os
-        from pathlib import Path as _Path
+    """How many files, and how many of them Python, are in each folder under the one `scope` names: ELI's own
+    code when it names none (or "eli")."""
+    import os as _os
+    from pathlib import Path as _Path
 
-        _project_root = _Path(__file__).resolve().parents[3]
-        _eli_root = _project_root / "eli"
-
-        if not _eli_root.exists():
-            _eli_root = _project_root
-
-        _dir_stats: dict = {}
-        _total_files = 0
-        _total_py = 0
-        _skipped = {"__pycache__", ".git", ".venv", "venv", "node_modules"}
-
-        for _dirpath, _dirnames, _filenames in _os.walk(str(_eli_root)):
-            _dirnames[:] = [d for d in _dirnames if d not in _skipped]
-            _rel = str(_Path(_dirpath).relative_to(_project_root))
-            _py_files = [f for f in _filenames if f.endswith(".py")]
-            _non_py = [f for f in _filenames if not f.endswith(".py") and not f.endswith(".pyc")]
-            if _filenames:
-                _dir_stats[_rel] = {
-                    "py": len(_py_files),
-                    "other": len(_non_py),
-                    "total": len(_filenames),
-                }
-                _total_files += len(_filenames)
-                _total_py += len(_py_files)
-
-        _lines = [
-            f"File Audit: {_eli_root}",
-            f"Directories scanned: {len(_dir_stats)}",
-            f"Total files: {_total_files}  (Python: {_total_py}  Other: {_total_files - _total_py})",
-            "",
-            "Directory breakdown (non-empty dirs, sorted):",
-        ]
-        for _rel_dir in sorted(_dir_stats.keys()):
-            _ds = _dir_stats[_rel_dir]
-            _lines.append(
-                f"  {_rel_dir}/  "
-                f"[{_ds['total']} files: {_ds['py']} .py, {_ds['other']} other]"
-            )
-
-        _top_py = sorted(
-            f.name for f in _eli_root.iterdir()
-            if f.is_file() and f.suffix == ".py"
-        )
-        if _top_py:
-            _lines.append("")
-            _lines.append(f"eli/ root-level modules: {', '.join(_top_py)}")
-
-        _msg = "\n".join(_lines)
-        try:
-            from eli.world.world_event_bus import fire_world_event as _fwe_fa
-            _fwe_fa(
-                "task_completed",
-                "file_audit",
-                f"FILE_AUDIT completed: {_total_files} files in {len(_dir_stats)} dirs.",
-                {"total_files": _total_files, "total_py": _total_py},
-            )
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-        return {"ok": True, "action": a, "content": _msg, "response": _msg}
-    except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+    scope = str((args or {}).get("scope") or "").strip()
+    code = _Path(__file__).resolve().parents[2]
+    root = code if scope.lower() in ("", "eli") else _Path(scope).expanduser()
+    if not root.is_dir():
+        msg = f"There is no folder at {root} to audit."
+        return {"ok": False, "action": a, "error": "no such folder", "content": msg, "response": msg}
+    skipped = {"__pycache__", ".git", ".venv", "venv", "node_modules"}
+    per_dir: dict = {}
+    for dirpath, dirnames, filenames in _os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in skipped)
+        if filenames:
+            per_dir[_Path(dirpath).relative_to(root).as_posix()] = (
+                len(filenames), sum(1 for f in filenames if f.endswith(".py")))
+    total = sum(n for n, _py in per_dir.values())
+    python = sum(py for _n, py in per_dir.values())
+    lines = [f"File Audit: {root}", f"Directories scanned: {len(per_dir)}",
+             f"Total files: {total}  (Python: {python}  Other: {total - python})", "",
+             "Directory breakdown (non-empty dirs, sorted):"]
+    lines += [f"  {rel}/  [{n} files: {py} .py, {n - py} other]" for rel, (n, py) in sorted(per_dir.items())]
+    msg = "\n".join(lines)
+    from eli.world.world_event_bus import fire_world_event
+    fire_world_event("task_completed", "file_audit", f"FILE_AUDIT completed: {total} files in {len(per_dir)} dirs.",
+                     {"total_files": total, "total_py": python})
+    return {"ok": True, "action": a, "content": msg, "response": msg, "root": str(root)}
 
 
 

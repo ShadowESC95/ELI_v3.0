@@ -11,6 +11,7 @@ This module deliberately does not own STT, wake words, routing, or GUI logic.
 """
 
 
+import functools
 from typing import Any, Callable, Mapping
 
 from eli.utils.log import get_logger
@@ -411,6 +412,7 @@ def install_media_executor(original_execute_action: Callable[..., Any]) -> Calla
     play/transport delegate to the executor's media effector (play_specific, pause_media, …).
     """
 
+    @functools.wraps(original_execute_action)
     def execute_action(action: Any, args: Any = None, *a: Any, **kw: Any) -> Any:
         act = _str(action).upper()
         data = _args_dict(args)
