@@ -177,8 +177,6 @@ def test_mic_dropdown_enumerates_under_the_stderr_guard():
     ~28 lines of ALSA/JACK probe noise from C. This populates a Settings combo
     during GUI construction, so it was the first thing a user saw on a healthy
     launch — and it was the only remaining unguarded caller."""
-    from pathlib import Path
-
     text = live_gui_source()
 
     call = "_sr.Microphone.list_microphone_names()"
@@ -188,10 +186,10 @@ def test_mic_dropdown_enumerates_under_the_stderr_guard():
         "the mic dropdown enumerates devices without silencing PortAudio"
 
 
-def test_grounded_control_actions_have_one_owner():
-    """The engine's no-clarify rule and the contract must agree on the action set."""
+def test_grounded_control_actions_are_actions_eli_has():
+    """The list named three actions nothing routes to or runs."""
     from eli.contracts.grounded_control import GROUNDED_CONTROL_ACTIONS, is_grounded_control_action
-    for a in ("RUNTIME_STATUS", "MEMORY_COUNT", "RECENT_MEMORY_PROCESSING",
-              "SELF_REPORT_RECENT_UPDATES", "GUI_RUNTIME_AUDIT", "EXPLAIN_LAST_RESPONSE"):
-        assert a in GROUNDED_CONTROL_ACTIONS and is_grounded_control_action(a.lower())
+    from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
+    assert GROUNDED_CONTROL_ACTIONS <= set(SUPPORTED_ACTIONS), sorted(GROUNDED_CONTROL_ACTIONS - set(SUPPORTED_ACTIONS))
+    assert is_grounded_control_action("runtime_status") and is_grounded_control_action("READ_FILE")
     assert not is_grounded_control_action("CHAT") and not is_grounded_control_action(None)

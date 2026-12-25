@@ -15,13 +15,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 
-def _control_actions() -> frozenset:
-    try:
-        from eli.runtime.control_contracts import CONTROL_ACTIONS
-        return frozenset(CONTROL_ACTIONS)
-    except Exception:
-        return frozenset()
-
+from eli.runtime.control_contracts import CONTROL_ACTIONS
 
 FILE_EVIDENCE_ACTIONS = frozenset({
     "SUMMARIZE_FILE", "READ_FILE", "ANALYZE_PDF", "ANALYZE_PDF_FOLDER",
@@ -29,18 +23,7 @@ FILE_EVIDENCE_ACTIONS = frozenset({
     "FILE_AUDIT", "SCREEN_READ_ANALYZE",
 })
 
-GROUNDED_CONTROL_ACTIONS = _control_actions() | FILE_EVIDENCE_ACTIONS | {
-    "RUNTIME_STATUS",
-    "MEMORY_COUNT",
-    "MEMORY_STATUS",
-    "MEMORY_RECALL",
-    "GUI_RUNTIME_AUDIT",
-    "EXPLAIN_MEMORY_RUNTIME",
-    "EXPLAIN_LAST_RESPONSE",
-    "SELF_REPORT",
-    "RECENT_MEMORY_PROCESSING",
-    "SELF_REPORT_RECENT_UPDATES",
-}
+GROUNDED_CONTROL_ACTIONS = frozenset(CONTROL_ACTIONS) | FILE_EVIDENCE_ACTIONS
 
 
 def is_grounded_control_action(action: Any) -> bool:
@@ -149,7 +132,7 @@ def evidence_complete_for_action(action: str, local_vars: Mapping[str, Any]) -> 
     if action == "RUNTIME_STATUS":
         return _looks_like_runtime_status_complete(text)
 
-    if action in {"MEMORY_COUNT", "MEMORY_STATUS"}:
+    if action == "MEMORY_STATUS":
         return _looks_like_memory_count_complete(text)
 
     if action in FILE_EVIDENCE_ACTIONS:
