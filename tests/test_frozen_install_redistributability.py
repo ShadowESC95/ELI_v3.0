@@ -16,6 +16,7 @@ from pathlib import Path
 def test_frozen_data_and_config_dirs_use_eli_v3(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.delenv("ELI_DATA_DIR", raising=False)
+    monkeypatch.delenv("ELI_ARTIFACTS_DIR", raising=False)
     monkeypatch.delenv("ELI_CONFIG_DIR", raising=False)
     monkeypatch.delenv("ELI_PROJECT_ROOT", raising=False)
     monkeypatch.delenv("ELI_PERSONA_AUTO_PATH", raising=False)
@@ -39,6 +40,7 @@ def test_frozen_project_root_rejects_read_only_explicit_env(tmp_path, monkeypatc
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setenv("ELI_PROJECT_ROOT", str(read_only))
     monkeypatch.delenv("ELI_DATA_DIR", raising=False)
+    monkeypatch.delenv("ELI_ARTIFACTS_DIR", raising=False)
     os.chmod(read_only, 0o555)
 
     from eli.core import paths
@@ -53,7 +55,6 @@ def test_capability_sync_state_dir_is_writable_when_frozen(tmp_path, monkeypatch
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
 
-    from eli.core import paths
     from eli.runtime.capability_sync import CapabilitySync
 
     sync = CapabilitySync(repo_root=tmp_path / "bundle")
@@ -111,20 +112,18 @@ def test_installed_v3_uses_its_own_folders_not_generic_eli(tmp_path, monkeypatch
     other ELI versions use too."""
     from eli.core import paths
     monkeypatch.setattr(sys, "frozen", False, raising=False)
-    for k in ("ELI_DATA_DIR", "ELI_CONFIG_DIR", "ELI_CACHE_DIR", "ELI_PROJECT_ROOT"):
+    for k in ("ELI_DATA_DIR", "ELI_ARTIFACTS_DIR", "ELI_CONFIG_DIR", "ELI_CACHE_DIR", "ELI_PROJECT_ROOT"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
     monkeypatch.setattr(paths, "_is_dev_mode", lambda: False)
-    for f in (paths.data_dir, paths.config_dir, paths.cache_dir):
-        f.cache_clear()
+    paths._user_dir_for.cache_clear()
     try:
         root = tmp_path / "share" / "ELI_v3"
         assert paths.data_dir() == root / "artifacts"
         assert paths.config_dir() == root / "config"
         assert paths.cache_dir() == root / "cache"
     finally:
-        for f in (paths.data_dir, paths.config_dir, paths.cache_dir):
-            f.cache_clear()
+        paths._user_dir_for.cache_clear()
 
 
 def test_adopt_legacy_file_copies_once_and_leaves_the_old_one(tmp_path, monkeypatch):
