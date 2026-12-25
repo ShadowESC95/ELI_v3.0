@@ -404,27 +404,13 @@ class VectorStore:
         except Exception as e:
             log.debug(f"[VECTOR_STORE] tombstone persist failed: {e}")
 
-    def compact_tombstones(self, live_memory_ids: set[int] | None = None) -> int:
-        """Rebuild index excluding tombstoned rows; clears tombstones on success."""
-        live = live_memory_ids
-        if live is None:
-            live = set()
-            for entry in self._meta:
-                try:
-                    live.add(int(_entry_id(entry)))
-                except (TypeError, ValueError):
-                    log.debug("suppressed exception", exc_info=True)
-        keep = [
-            e for e in self._meta
-            if int(_entry_id(e) or -1) in live and int(_entry_id(e) or -1) not in self._tombstone_ids
-        ]
-        if len(keep) == len(self._meta) and not self._tombstone_ids:
-            return 0
-        self.rebuild_full(keep)
-        with self._lock:
-            self._tombstone_ids.clear()
+    def _drop_spent_tombstones(self) -> None:
+        """Forget the tombstones of entries the index no longer holds, after a prune or a rebuild: they hide nothing,
+        and kept they grew by every deleted memory for good. Call with the store lock held."""
+        held = {_as_int(_entry_id(e)) for e in self._meta}
+        if self._tombstone_ids - held:
+            self._tombstone_ids &= held
             self._persist_tombstones()
-        return len(self._meta) - len(keep)
 
     def _get_embedder(self):
         if self._embedder is None and not self._closed:
@@ -728,6 +714,7 @@ class VectorStore:
             new_index.add(np.ascontiguousarray(vectors, dtype="float32"))
         self._index = new_index
         self._meta = [self._meta[i] for i in keep]
+        self._drop_spent_tombstones()
         return True
 
     def remove_memories(self, memory_ids) -> int:
@@ -794,6 +781,7 @@ class VectorStore:
                 self._index = new_index
                 self._meta = new_meta
                 self._adds_since_save = 0
+                self._drop_spent_tombstones()
         finally:
             with self._lock:
                 self._rebuilding = max(0, self._rebuilding - 1)

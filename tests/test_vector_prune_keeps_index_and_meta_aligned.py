@@ -169,6 +169,18 @@ def test_a_forgotten_memory_leaves_the_index_and_its_saved_text(store, monkeypat
     assert embedded == [] and s.remove_memories([1]) == 0
 
 
+def test_a_tombstone_goes_once_its_entry_has_left_the_index(store):
+    """Nothing ever cleared a tombstone, so the list grew by every memory ever deleted."""
+    import json
+    s, _ = store
+    _fill(s, 5)
+    s.mark_memories_deleted([1, 3, 99])
+    assert s.remove_memories([1]) == 1
+    assert s._tombstone_ids == {3}, "a tombstone of an entry still in the index is still needed"
+    assert json.loads(open(s._tombstone_path(), encoding="utf-8").read()) == [3]
+    assert s.rebuild_full([e for e in s._meta if e["memory_id"] != 3]) and s._tombstone_ids == set()
+
+
 def _user_db(tmp_path, monkeypatch, texts):
     import sqlite3
     db = tmp_path / "user.sqlite3"

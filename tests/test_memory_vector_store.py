@@ -17,6 +17,7 @@ def _bare_store():
     vs._index = None
     vs._meta = []
     vs._adds_since_save = 0
+    vs._tombstone_ids = set()
     return vs
 
 
