@@ -33,11 +33,12 @@ def pin_singletons() -> bool:
 
 def none_refs_lost_per_qt_call(samples: int = 2000) -> float:
     """References to None one Qt call that returns nothing takes away; 0.0 for a sound binding and
-    on 3.12+. Needs a QApplication, which it creates when there is none (off-screen on a Linux
+    on 3.12+. Needs a QApplication, which it creates when there is none (off-screen on a freedesktop
     machine with no display; Windows and macOS always have their own platform)."""
     if not applies():
         return 0.0
-    if sys.platform.startswith("linux") and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+    from eli.utils.platform_compat import freedesktop
+    if freedesktop() and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication, QLabel
     app = QApplication.instance() or QApplication([])  # noqa: F841 - must exist for widgets

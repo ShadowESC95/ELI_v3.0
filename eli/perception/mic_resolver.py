@@ -26,6 +26,8 @@ import sys
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
+from eli.utils.platform_compat import freedesktop
+
 try:
     from eli.utils.log import get_logger  # type: ignore
 
@@ -351,10 +353,10 @@ def _portaudio_candidates(devices: Optional[List[Tuple[int, str]]] = None) -> Li
 
 def _chosen_input(default_idx: Optional[int], devices: List[Tuple[int, str]], pulse_idx: Optional[int],
                   default_source: Optional[str]) -> Optional[Tuple[Optional[int], Optional[str], str, Optional[str]]]:
-    """The input the system is set to, as a candidate. On Linux the Pulse/PipeWire default source, by its own
-    PortAudio device where PortAudio lists sources, else pinned through the 'pulse' device; unknown without
-    pactl, as the ALSA default may be a loopback. Elsewhere PortAudio's default input."""
-    if sys.platform.startswith("linux"):
+    """The input the system is set to, as a candidate. On a freedesktop desktop the Pulse/PipeWire default source,
+    by its own PortAudio device where PortAudio lists sources, else pinned through the 'pulse' device; unknown
+    without pactl, as the ALSA default may be a loopback. Elsewhere PortAudio's default input."""
+    if freedesktop():
         if not default_source or _is_loopback(default_source):
             return None
         idx = next((i for i, nm in devices if nm == default_source), None)
@@ -369,14 +371,14 @@ def _chosen_input(default_idx: Optional[int], devices: List[Tuple[int, str]], pu
 
 def _candidates() -> List[Tuple[Optional[int], Optional[str], str, Optional[str]]]:
     """Ordered (device_index, pulse_source, label, device_name) candidates to probe: the input the system is set
-    to, then the PortAudio inputs by name, then on Linux the Pulse/PipeWire sources.
+    to, then the PortAudio inputs by name, then on a freedesktop desktop the Pulse/PipeWire sources.
 
     device_name is captured alongside the index in the same enumeration, so the pair
     stays consistent even though the index alone would not be.
     """
     default_idx, devices = _enumerate_input_devices()
     pulse_idx, sources, default_source = None, [], None
-    if sys.platform.startswith("linux"):
+    if freedesktop():
         pulse_idx = _pulse_device_index(devices)
         sources, default_source = _pulse_sources()
     cands: List[Tuple[Optional[int], Optional[str], str, Optional[str]]] = []
@@ -507,7 +509,7 @@ def _run_probe(device_arg: str, source_arg: str) -> int:
                 idx: Optional[int] = int(device_arg)
             else:
                 idx = None
-                if not sys.platform.startswith("linux"):
+                if not freedesktop():
                     try:
                         idx = int(p.get_default_input_device_info().get("index"))
                     except Exception:

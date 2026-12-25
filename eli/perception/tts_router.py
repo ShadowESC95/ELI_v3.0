@@ -651,7 +651,8 @@ def _system_voices_by_language() -> Dict[str, List[str]]:
     found: Dict[str, List[str]] = {}
     import subprocess
     try:
-        if sys.platform.startswith("linux"):
+        from eli.utils.platform_compat import freedesktop
+        if freedesktop():
             if find_program("spd-say"):
                 listed = subprocess.run(["spd-say", "-L"], capture_output=True, text=True, timeout=20).stdout
                 for line in listed.splitlines()[1:]:

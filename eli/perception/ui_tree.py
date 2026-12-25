@@ -69,9 +69,9 @@ def _no_accessibility_bus() -> str:
     """Why AT-SPI cannot be reached in this session, or "" when it can. Asked before anything touches the
     accessibility bus: with no graphical session or session bus, Atspi.init() aborts the whole process
     (SIGABRT in _atspi_bus)."""
-    import sys
-    if not sys.platform.startswith("linux"):
-        return "AT-SPI is the Linux accessibility bus"
+    from eli.utils.platform_compat import freedesktop
+    if not freedesktop():
+        return "AT-SPI is the freedesktop accessibility bus, which this desktop has not"
     if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return "no graphical session here (DISPLAY and WAYLAND_DISPLAY are unset)"
     address = os.environ.get("AT_SPI_BUS_ADDRESS") or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
