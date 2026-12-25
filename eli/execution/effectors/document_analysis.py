@@ -89,7 +89,6 @@ def _h_analyze_pdf(a, args):
                 "results": each, "content": said, "response": said}
     try:
         import re as _re2
-        import subprocess as _sp
         from pathlib import Path as _PP
         from eli.perception.analyze_pdfs import analyze
 

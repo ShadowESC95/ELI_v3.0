@@ -629,7 +629,6 @@ class FeaturesMixin:
 
     def _gaze_calibrate_info(self):
         try:
-            import subprocess, sys as _sys
             from eli.perception.gaze_engine import get_calibration_path, needs_calibration
             cal_path = get_calibration_path()
             script = str(

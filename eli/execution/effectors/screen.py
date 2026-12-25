@@ -63,7 +63,6 @@ def _h_ambient_vision(a, args):
 
 def _h_screen_read_analyze(a, args):
     try:
-        import tempfile
         from eli.perception.screen_analysis import (
             analysis_depth_from_text,
             build_screen_analysis_prompt,

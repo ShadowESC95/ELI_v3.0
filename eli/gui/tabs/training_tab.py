@@ -478,7 +478,7 @@ class TrainingTab(QWidget):
             QMessageBox.warning(self, "Training", "Select a target first (step 2).")
             return
         try:
-            from eli.learning.review_queue import ReviewQueue, build_candidates, candidates_path
+            from eli.learning.review_queue import ReviewQueue, build_candidates
             self._queue = ReviewQueue.for_target(target)
         except Exception as exc:
             QMessageBox.warning(self, "Training", f"Could not load candidates:\n{exc}")

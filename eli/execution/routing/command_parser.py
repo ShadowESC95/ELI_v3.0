@@ -1178,7 +1178,6 @@ def literals() -> Dict[str, str]:
     by those too, and CHAT never."""
     from eli.tools.registry.capabilities_doc import _C
     from eli.cognition.llm_intent import _EXPLICIT_ONLY_ACTIONS, _INTERNAL_ACTIONS
-    from eli.execution.effectors import registry
     out: Dict[str, str] = {}
     out.update(_declared_sayings())
     for action, (category, _desc, phrases) in _C.items():
