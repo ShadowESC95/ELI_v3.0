@@ -1,7 +1,6 @@
 # Test-suite dependencies (cross-platform).
 # Keep in sync with pyproject.toml [project.optional-dependencies] test.
-# Installed automatically by install.sh, install.ps1, run_tests.sh, build_packages.sh,
-# and eli.runtime.package_bootstrap.ensure_test_packages().
+# Installed by run_tests.sh and build_packages.sh.
 fastapi>=0.110
 uvicorn[standard]>=0.27
 websockets>=14.0   # pinned explicitly — see requirements.txt for why

@@ -17,6 +17,10 @@ from eli.runtime import pending_proposal as pp
 from eli.runtime.grounded_remediation import is_affirmation, is_negation
 
 
+def _offers(reply: str) -> list:
+    return [i["command"] for i in pp.read_reply(reply)["items"]]
+
+
 @pytest.fixture(autouse=True)
 def _clear_pending():
     pp.clear_pending_proposal()
@@ -53,21 +57,20 @@ def test_yes_please_specifically_the_regression():
     assert is_affirmation("yes please")
 
 
-def test_extract_proposal_from_real_offer():
+def test_a_real_offer_is_read_from_the_reply():
     offer = ("Fair point. The persona text is intact but stale in spirit. "
              "Want me to purge the stale context and update the active profile?")
-    assert pp.extract_proposal(offer) == "purge the stale context and update the active profile"
+    assert _offers(offer) == ["purge the stale context and update the active profile"]
 
 
 def test_non_offer_yields_nothing():
-    assert pp.extract_proposal("Running clean today. How are you?") == ""
-    assert pp.extract_proposal("") == ""
+    assert _offers("Running clean today. How are you?") == []
+    assert _offers("") == []
 
 
 def test_full_round_trip_offer_then_affirm():
     offer = "Want me to update the active profile?"
-    prop = pp.extract_proposal(offer)
-    assert prop
+    [prop] = _offers(offer)
     pp.set_pending_proposal(prop)
     got = pp.get_pending_proposal()
     assert got and got["command"] == prop
@@ -129,7 +132,7 @@ def test_expired_proposal_not_returned(monkeypatch):
     "I can see the appeal, but what would you actually like?",
 ])
 def test_narrative_running_into_a_later_question_is_not_an_offer(reply):
-    assert pp.extract_proposal(reply) == ""
+    assert _offers(reply) == []
 
 
 @pytest.mark.parametrize("reply,expected", [
@@ -138,13 +141,13 @@ def test_narrative_running_into_a_later_question_is_not_an_offer(reply):
     ("Here is the summary. Want me to save it?", "save it"),
 ])
 def test_genuine_offers_are_still_captured(reply, expected):
-    assert pp.extract_proposal(reply) == expected
+    assert _offers(reply) == [expected]
 
 
 def test_a_declarative_offer_stem_is_still_ignored():
     """Interrogative form is what makes it answerable with "yes"."""
-    assert pp.extract_proposal("You want me to keep a deeper persona.") == ""
-    assert pp.extract_proposal("I can appreciate the absurdity of existence.") == ""
+    assert _offers("You want me to keep a deeper persona.") == []
+    assert _offers("I can appreciate the absurdity of existence.") == []
 
 
 def test_a_short_yes_reroutes_the_pending_offer():

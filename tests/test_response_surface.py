@@ -61,15 +61,3 @@ def test_generic_surface_packet_extracts_response():
     assert rs.coerce_user_visible(packet) == "grounded answer"
 
 
-def test_streaming_dict_collapses_to_string():
-    assert rs._coerce_streaming_result({"response": "done"}) == "done"
-
-
-def test_streaming_generator_yields_clean_chunks():
-    def gen():
-        yield {"delta": "one "}
-        yield "two"
-        yield {"no_text": True}
-    out = "".join(list(rs._coerce_streaming_result(gen())))
-    assert "one" in out and "two" in out
-    assert "no_text" not in out and "{" not in out

@@ -71,9 +71,4 @@ def restore_all(data: Dict[str, Any]) -> int:
     return n
 
 
-def provider_names() -> list:
-    with _LOCK:
-        return sorted(_PROVIDERS)
-
-
-__all__ = ["register", "unregister", "capture_all", "restore_all", "provider_names"]
+__all__ = ["register", "unregister", "capture_all", "restore_all"]

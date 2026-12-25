@@ -841,27 +841,23 @@ def executor_runs(*, since: float, action: str = "", session_id: Optional[str] =
     return out
 
 
-def calibration_report(*, days: float = 90.0, db_path: Optional[str | Path] = None) -> Dict[str, Any]:
-    """How good the success predictions were: Brier score and predicted-versus-observed by band."""
-    since = time.time() - float(days) * 86400.0
+def action_chances(*, since: float, db_path: Optional[str | Path] = None) -> List[Tuple[float, float, float]]:
+    """(when, the chance given beforehand that it would work (predict_success), 1.0 if it worked else 0.0) for
+    every run decided since `since` that had one: what epistemics.measured scores as RUN."""
     conn = _connect(db_path)
     try:
         rows = conn.execute(
-            "SELECT payload_json, outcome FROM runtime_events WHERE event_type = 'tool_execution' "
-            "AND COALESCE(ts, timestamp, 0) >= ? AND outcome IN (?, ?) AND payload_json LIKE '%\"predicted\"%'",
-            (since, *DECIDED_OUTCOMES)).fetchall()
+            "SELECT COALESCE(ts, timestamp, 0), payload_json, outcome FROM runtime_events "
+            "WHERE event_type = 'tool_execution' AND COALESCE(ts, timestamp, 0) >= ? AND outcome IN (?, ?) "
+            "AND payload_json LIKE '%\"predicted\"%'",
+            (float(since), *DECIDED_OUTCOMES)).fetchall()
     finally:
         conn.close()
-    pairs = []
-    for payload, outcome in rows:
+    out = []
+    for ts, payload, outcome in rows:
         try:
-            pairs.append((float(json.loads(payload)["predicted"]), 1.0 if outcome == "ok" else 0.0))
-        except Exception:
+            out.append((float(ts), float(json.loads(payload)["predicted"]), 1.0 if outcome == "ok" else 0.0))
+        except (ValueError, TypeError, KeyError):
             continue
-    if not pairs:
-        return {"n": 0, "brier": None, "ece": None, "bands": []}
-    from eli.cognition.epistemics import brier, ece, reliability
-    edges = (0.0, 0.5, 0.8, 0.95, 1.01)
-    return {"n": len(pairs), "brier": round(brier(pairs), 4), "ece": round(ece(pairs, edges), 4),
-            "bands": reliability(pairs, edges)}
+    return out
 

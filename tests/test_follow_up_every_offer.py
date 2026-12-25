@@ -43,9 +43,8 @@ def agenda(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_AGENDA_DB", str(tmp_path / "agenda.sqlite3"))
     monkeypatch.setenv("ELI_CALENDAR_FILE", str(tmp_path / "calendar.ics"))
     monkeypatch.setattr("eli.kernel.state.get_active_user_id", lambda *a, **k: "owner")
-    ag.set_delivery(lambda item, missed: None)
+    monkeypatch.setattr(ag, "_deliver", lambda item, missed: None)
     yield
-    ag.set_delivery(None)
 
 
 def _kinds(text, **kw):

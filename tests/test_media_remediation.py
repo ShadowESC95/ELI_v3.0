@@ -101,8 +101,8 @@ def test_remediation_confirm_is_phase45_direct():
 
 
 def test_download_install_offer_not_armed_as_proposal():
-    from eli.runtime.pending_proposal import extract_proposal
-    assert extract_proposal(
+    from eli.runtime.pending_proposal import read_reply
+    assert read_reply(
         "I can't play that on YouTube yet — mpv is not available on this machine.\n\n"
         "Would you like me to download/install it?"
-    ) == ""
+    )["items"] == []

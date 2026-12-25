@@ -296,8 +296,6 @@ _WEAK_OFFER_RE = _re.compile(
     _re.I,
 )
 
-_MAX_PROPOSAL_WORDS = 12
-
 _SENTENCES_RE = _re.compile(r"(?<=[.!?])\s+")
 
 _NON_ACTION = _re.compile(
@@ -307,33 +305,6 @@ _NON_ACTION = _re.compile(
     r"download/?install(?:\s+it)?|install it|download it)\b",
     _re.I,
 )
-
-
-def extract_proposal(response_text: str) -> str:
-    """Pull the first concrete actionable offer out of an ELI reply, if any.
-
-    Only genuine offers the user can affirm are returned: question-form "want me
-    to …" / "shall I …", or a declarative "I can/I'll …" clause that is itself a
-    question. Declarative narrative is never treated as a queued action."""
-    text = (response_text or "").strip()
-    if not text:
-        return ""
-    for sentence in _SENTENCES_RE.split(text):
-        sentence = sentence.strip()
-        if not sentence.endswith("?"):
-            continue
-        m = _STRONG_OFFER_RE.search(sentence) or _WEAK_OFFER_RE.search(sentence)
-        if not m:
-            continue
-        phrase = " ".join(m.group(1).split()).strip(" .,;:")
-        if not phrase or len(phrase) < 3:
-            continue
-        if len(phrase.split()) > _MAX_PROPOSAL_WORDS:
-            continue
-        if _NON_ACTION.match(phrase):
-            continue
-        return phrase
-    return ""
 
 
 _FENCED = _re.compile(r"```[^\n`]*\n(.*?)```", _re.S)
@@ -419,12 +390,6 @@ def _route_of(phrase: str) -> Dict[str, Any]:
     except Exception:
         log.debug("[PENDING_PROPOSAL] route probe failed", exc_info=True)
         return {}
-
-
-def _routed(phrase: str) -> Optional[Dict[str, Any]]:
-    """The action the router's own rules give this phrase, if it is one ELI may offer."""
-    got = _route_of(phrase)
-    return got if _offerable(got.get("action")) else None
 
 
 def _unlabel(text: str) -> tuple:
@@ -786,11 +751,6 @@ def goals_answered(reply: str) -> Tuple[bool, List[Dict[str, Any]]]:
 def selection(prop: Dict[str, Any], reply: str) -> List[Dict[str, Any]]:
     """A short reply that picks from what was offered without saying yes (see _pick)."""
     return _pick(_offered(prop), reply)
-
-
-def commands_for(prop: Dict[str, Any], reply: str) -> List[str]:
-    """The commands a consent runs through the executor (see chosen_items)."""
-    return [i["command"] for i in chosen_items(prop, reply) if i.get("kind", "action") == "action"]
 
 
 _GOES_TO = _re.compile(

@@ -106,9 +106,11 @@ def kokoro_voice_entry(vid: str) -> Optional[KokoroFile]:
     return KokoroFile(f"voices/{vid}.bin", f"{_KOKORO_REPO}voices/{vid}.bin", sha, _VOICE_BYTES)
 
 
-def kokoro_manifest() -> List[KokoroFile]:
-    """Every file the Kokoro voice uses: the engine's, then each voice (English and Mandarin)."""
-    return [*KOKORO_ENGINE_FILES.values(), *(kokoro_voice_entry(v) for v in sorted(_VOICE_SHA256))]
+def kokoro_manifest(voices: Optional[List[str]] = None) -> List[KokoroFile]:
+    """The files the Kokoro voice uses: the engine's, then each named voice (every voice, English and Mandarin,
+    when none are named; a name with no voice has no file)."""
+    names = sorted(_VOICE_SHA256) if voices is None else list(voices)
+    return [*KOKORO_ENGINE_FILES.values(), *(e for e in map(kokoro_voice_entry, names) if e is not None)]
 
 
 def kokoro_dir() -> Path:
@@ -236,13 +238,10 @@ def ensure_kokoro(voices: Optional[List[str]] = None, dest: Optional[Path] = Non
     """Fetch whichever Kokoro files are missing: the engine's and the named voices (every Kokoro
     voice when none are named), into ELI's models folder or `dest`. Offline-safe: files already
     present are not fetched again, and nothing touches the network when all are here."""
-    wanted = list(KOKORO_ENGINE_FILES.values())
-    names = list(voices) if voices is not None else sorted(_VOICE_SHA256)
-    for vid in names:
-        entry = kokoro_voice_entry(vid)
-        if entry is None:
-            return {"ok": False, "asset": "kokoro", "error": f"no Kokoro voice named {vid}"}
-        wanted.append(entry)
+    unknown = [v for v in (voices or []) if kokoro_voice_entry(v) is None]
+    if unknown:
+        return {"ok": False, "asset": "kokoro", "error": f"no Kokoro voice named {unknown[0]}"}
+    wanted = kokoro_manifest(voices)
     root = Path(dest) if dest else kokoro_dir()
     have = (lambda e: _present_in(root, e)) if dest else _locate
     missing = [e for e in wanted if have(e) is None]

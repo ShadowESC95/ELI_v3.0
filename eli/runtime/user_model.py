@@ -172,21 +172,6 @@ def render_brief(name: str, grouped: Dict[str, List[str]], dossier: str = "") ->
     return "\n".join(l for l in lines if l).strip()
 
 
-def ensure_user_model_row(user_id: Optional[str] = None, db_path: Optional[Path | str] = None) -> None:
-    uid = _resolve_user_id(user_id)
-    try:
-        from eli.runtime.profile_extractor import ensure_profile_tables
-        ensure_profile_tables(_db_path(db_path))
-        con = sqlite3.connect(str(_db_path(db_path)))
-        try:
-            con.execute("INSERT OR IGNORE INTO user_model(user_id, ts) VALUES(?,?)", (uid, time.time()))
-            con.commit()
-        finally:
-            con.close()
-    except Exception:
-        pass
-
-
 def _read_row(uid: str, db_path: Optional[Path | str] = None) -> Optional[Dict[str, Any]]:
     try:
         con = sqlite3.connect(str(_db_path(db_path)))

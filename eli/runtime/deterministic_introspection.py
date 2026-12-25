@@ -350,13 +350,6 @@ def handle_diagnostic_action(action: str, text: str, engine: Any = None) -> Opti
     return None
 
 
-def maybe_handle(text: str, engine: Any = None) -> Optional[str]:
-    action = _route_action(text)
-    if not action:
-        return None
-    return handle_diagnostic_action(action, text, engine=engine)
-
-
 def detect_action(text: str) -> Optional[str]:
     """Public alias for diagnostic-action classification (router-aware)."""
     return _route_action(text)

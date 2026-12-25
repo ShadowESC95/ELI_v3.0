@@ -213,14 +213,14 @@ def applicable(action: str, *, now: Optional[float] = None, limit: int = 3, args
                conn: Optional[sqlite3.Connection] = None, siblings: bool = False) -> List[Dict[str, Any]]:
     """Active lessons for this action. A lesson scoped to certain argument names applies only when they are present.
     With `siblings`, lessons learned on another action of the same kind that name this one as a sibling come too,
-    marked `transfer`."""
+    marked `transfer`, unless shown worse on the siblings (_carried)."""
     conn, own = _own(conn)
     try:
         now = float(now if now is not None else time.time())
         a = str(action).upper()
         rows = conn.execute(
-            "SELECT id, applies_to, trigger_text, proposed_change, predicted_outcome, checks, helped, expires_at, scope, siblings "
-            "FROM lessons WHERE status = 'active' AND lever IS NULL AND expires_at > ? AND (applies_to IN (?, '*')"
+            "SELECT id, applies_to, trigger_text, proposed_change, predicted_outcome, checks, helped, expires_at, scope, siblings, "
+            "transfer_checks, transfer_helped, baseline_rate, baseline_n FROM lessons WHERE status = 'active' AND lever IS NULL AND expires_at > ? AND (applies_to IN (?, '*')"
             + (" OR siblings LIKE ?" if siblings else "") + ") ORDER BY helped DESC, id DESC",
             (now, a, f'%"{a}"%') if siblings else (now, a)).fetchall()
         names = ("id", "applies_to", "trigger", "change", "predicted", "checks", "helped", "expires_at")
@@ -231,6 +231,8 @@ def applicable(action: str, *, now: Optional[float] = None, limit: int = 3, args
                 continue
             item = dict(zip(names, r[:8]))
             item["transfer"] = item["applies_to"] not in (a, "*")
+            if item["transfer"] and _carried(*r[10:14]) is False:
+                continue
             out.append(item)
         return out[:int(limit)]
     finally:
@@ -307,7 +309,10 @@ def lines(*, conn: Optional[sqlite3.Connection] = None) -> List[str]:
         if int(row.get("baseline_n") or 0):
             record.append(f"before it {float(row['baseline_rate']):.0%} of {int(row['baseline_n'])}")
         if int(row.get("transfer_checks") or 0):
-            record.append(f"on actions like it right {int(row['transfer_helped'] or 0)} of {int(row['transfer_checks'])}")
+            record.append(f"on actions like it right {int(row['transfer_helped'] or 0)} of {int(row['transfer_checks'])}"
+                          + ("; no longer carried to them" if _carried(row["transfer_checks"], row["transfer_helped"],
+                                                                    row.get("baseline_rate"), row.get("baseline_n")) is False
+                             else ""))
         record.append("in force" if _in_force(row) else f"retired: {row.get('retired_reason') or 'expired'}")
         out.append(f"{about(row)}: {row['proposed_change']} ({'; '.join(record)})")
     return out
@@ -392,17 +397,21 @@ def _record_transfer(lesson_ids: List[int], ok: bool, conn: Optional[sqlite3.Con
             conn.close()
 
 
+def _carried(checks: Any, helped: Any, base_rate: Any, base_n: Any) -> Optional[bool]:
+    """Whether a lesson held on the sibling actions it was carried to: True when their runs under it are shown no
+    worse than its own action's before it, False when shown worse (applicable carries it no further), None while
+    too little has been seen to say."""
+    verdict = _verdict((float(helped or 0), float(checks or 0)), _before(base_rate, base_n))
+    return None if verdict is None else verdict is False
+
+
 def transfers(lesson_id: int, *, conn: Optional[sqlite3.Connection] = None) -> Optional[bool]:
-    """True when the lesson held on sibling actions (their runs under it shown no worse than its own
-    action's before it), False when shown worse, None while too little has been seen to say."""
+    """_carried for one lesson."""
     conn, own = _own(conn)
     try:
         row = conn.execute("SELECT transfer_checks, transfer_helped, baseline_rate, baseline_n FROM lessons "
                            "WHERE id = ?", (int(lesson_id),)).fetchone()
-        if not row:
-            return None
-        verdict = _verdict((float(row[1]), float(row[0])), _before(row[2], row[3]))
-        return None if verdict is None else verdict is False
+        return _carried(*row) if row else None
     finally:
         if own:
             conn.close()

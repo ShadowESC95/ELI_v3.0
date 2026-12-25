@@ -654,12 +654,6 @@ def prompt_line(user_id: str = "", now: Optional[datetime] = None, *, hours: int
     return ("ON THE USER'S CALENDAR (ELI's own, kept locally; these are facts, use them): " + "; ".join(parts) + ".")
 
 
-def set_delivery(fn: Optional[Callable[[Dict[str, Any], bool], None]]) -> None:
-    """Replace how a due reminder reaches the user (tests; a headless server)."""
-    global _deliver
-    _deliver = fn
-
-
 def _default_delivery(item: Dict[str, Any], missed: bool) -> None:
     at = datetime.fromtimestamp(item["start_ts"]).strftime("%H:%M")
     body = f"{item['title']}" + (f" (was due at {at}; ELI was not running)" if missed else f" ({at})")

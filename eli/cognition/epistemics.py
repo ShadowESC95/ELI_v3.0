@@ -87,6 +87,7 @@ ROUTE = "route"
 ACT = "act"
 PROPOSAL = "proposal"
 LESSON = "lesson"
+RUN = "run"
 EVENTS = {ANSWER: (ASSESSED, OUTCOME), CLAIM: ("claim_assessed", "claim_outcome"),
           RECALL: ("recall_assessed", "recall_outcome"), ROUTE: ("route_assessed", "route_outcome"),
           ACT: ("act_assessed", "act_outcome"), PROPOSAL: ("proposal_assessed", "proposal_outcome"),
@@ -627,7 +628,8 @@ def report(kind: str = ANSWER, *, days: float = DAYS, db_path=None) -> Dict[str,
 _KIND_WORDS = {ANSWER: "replies to you", ROUTE: "readings of what a sentence asked for",
                RECALL: "memories shown to a reply", CLAIM: "claims about you a reply rested on",
                ACT: "things ELI did of its own accord", PROPOSAL: "fixes ELI proposed for itself",
-               LESSON: "changes ELI made to how its own parts work"}
+               LESSON: "changes ELI made to how its own parts work",
+               RUN: "actions run, each against the chance given that it would work"}
 
 
 def measured(*, days: float = DAYS, db_path=None) -> List[Dict[str, Any]]:
@@ -637,6 +639,11 @@ def measured(*, days: float = DAYS, db_path=None) -> List[Dict[str, Any]]:
     oldest first)}. measured_lines tells it; a body draws it (eli/world/shown.evidence)."""
     rows: List[Dict[str, Any]] = []
     for kind, words in _KIND_WORDS.items():
+        if kind == RUN:
+            row = _runs_measured(days=days, db_path=db_path)
+            if row:
+                rows.append(row)
+            continue
         try:
             rep = report(kind, days=days, db_path=db_path)
         except (OSError, ValueError, AttributeError) as failure:
@@ -648,6 +655,22 @@ def measured(*, days: float = DAYS, db_path=None) -> List[Dict[str, Any]]:
                      "ece": rep.get("ece"), "n_given": int(rep.get("n_given") or 0),
                      "weeks": list(rep.get("weeks") or [])})
     return rows
+
+
+def _runs_measured(*, days: float, db_path=None) -> Optional[Dict[str, Any]]:
+    """measured's row for RUN: the executor's chance that each run would work (evidence_ledger.action_chances),
+    against whether it did. None when no run had one."""
+    try:
+        runs = _ledger().action_chances(since=time.time() - float(days) * 86400.0, db_path=db_path)
+    except (OSError, ValueError, AttributeError) as failure:
+        log.debug("the chances given to actions are unreadable: %s", failure)
+        return None
+    if not runs:
+        return None
+    return {"kind": RUN, "words": _KIND_WORDS[RUN], "n": len(runs), "right": sum(y for _t, _p, y in runs) / len(runs),
+            "ece": ece([(p, y) for _t, p, y in runs]), "n_given": len(runs),
+            "weeks": [{"from": w["from"], "n": w["n"], "right": (w["sum"] / w["n"]) if w["n"] else None}
+                      for w in by_week([(t, y) for t, _p, y in runs], days=days)]}
 
 
 def measured_lines(*, days: float = DAYS, db_path=None) -> List[str]:

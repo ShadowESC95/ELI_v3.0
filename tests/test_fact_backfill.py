@@ -1,18 +1,6 @@
-"""Historical conversations get mined for durable facts, once, safely.
-
-Fact extraction only runs at session end, so everything said before it existed
-stays unmined. On a real install that is 64 sessions and 353 user turns producing
-**10** `user_patterns` — and since promotion fans out from that table, the
-semantic tier (6 rows) and the knowledge graph inherit the starvation.
-
-The 59 summaries already on disk cannot be re-routed instead: they were written
-by the older prompt and contain no USER FACTS section, so there is nothing in
-them to route. The sessions have to be re-read.
-
-The properties under test are the operational ones, not the extraction — that is
-the live path's, already covered. A 30-minute job that cold-loads a model, or
-restarts from zero when interrupted, is worse than no job at all.
-"""
+"""Conversations whose turns were never read for facts (from before the note had a USER FACTS section, or whose
+note never came) wait on the list of notes still to write, and are read once each, at the owner's pause, with the
+model the owner loaded."""
 from __future__ import annotations
 
 import sqlite3
@@ -21,54 +9,31 @@ import pytest
 
 from eli.runtime import profile_extractor as PE
 
-
-SUMMARY = (
-    "SUMMARY: worked on the electrolyser.\n"
-    "CURRENT WORK: stack assembly.\n"
-    "USER FACTS:\n"
-    "- User researches entropy and coherence fields\n"
-    "- User is building a solar-to-hydrogen electrolyser\n"
-)
-
-
-class _Broker:
-    """Stands in for the resident GGUF. Counts calls so we can assert the job
-    does not re-do work it has already done."""
-    gguf_ready = True
-
-    def __init__(self):
-        self.calls = 0
-
-    def infer(self, prompt, system="", max_tokens=0, temperature=0.0, background=False):
-        self.calls += 1
-        return SUMMARY
+NOTE = ("SUMMARY: worked on the electrolyser.\nCURRENT WORK: stack assembly.\nUSER FACTS:\n"
+        "- User is building a solar-to-hydrogen electrolyser\n")
 
 
 @pytest.fixture()
-def db(tmp_path):
+def db(tmp_path, monkeypatch):
+    """Four sessions: two never read (one with an older note that has no USER FACTS), one read, one running."""
     path = tmp_path / "user.sqlite3"
     PE.ensure_profile_tables(path)
     con = sqlite3.connect(str(path))
-    cur = con.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS conversation_turns (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT, user_id TEXT, role TEXT, content TEXT,
-            ts REAL, timestamp REAL
-        )""")
-    for s in range(3):
-        for t in range(6):
-            role = "user" if t % 2 == 0 else "assistant"
-            cur.execute(
-                "INSERT INTO conversation_turns (session_id, role, content, ts, timestamp) "
-                "VALUES (?,?,?,?,?)",
-                (f"s{s}", role, f"turn {t} of session {s}, about the electrolyser",
-                 1000 + s * 100 + t, 1000 + s * 100 + t),
-            )
-    cur.execute("INSERT INTO conversation_turns (session_id, role, content, ts, timestamp) "
-                "VALUES ('tiny','user','hi',9000,9000)")
+    con.execute("CREATE TABLE IF NOT EXISTS conversation_turns (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "session_id TEXT, user_id TEXT, role TEXT, content TEXT, ts REAL, timestamp REAL)")
+    for sid, start in (("old", 1000.0), ("older", 500.0), ("read", 2000.0), ("running", 3000.0)):
+        for t in range(4):
+            con.execute("INSERT INTO conversation_turns (session_id, user_id, role, content, ts, timestamp) "
+                        "VALUES (?,?,?,?,?,?)", (sid, "u1", "user" if t % 2 == 0 else "assistant",
+                                                 f"turn {t} of {sid}, about the electrolyser", start + t, start + t))
+    for sid, content in (("read", NOTE), ("old", "SUMMARY: an older note, with no facts section")):
+        con.execute("INSERT INTO session_summaries (session_id, user_id, summary, content, turns_count, started_at, "
+                    "ended_at, source, timestamp, ts) VALUES (?, 'u1', 's', ?, 4, 0, 0, 'session_end', 0, 0)",
+                    (sid, content))
     con.commit()
     con.close()
+    monkeypatch.setattr(PE, "_user_db", lambda: path)
+    monkeypatch.setattr(PE, "_pending_path", lambda: tmp_path / "pending.json")
     return path
 
 
@@ -80,95 +45,34 @@ def _patterns(path):
         con.close()
 
 
-def test_it_never_cold_loads_a_model(db, monkeypatch):
-    """Pulling gigabytes off disk to mine history is never worth it. With no
-    broker passed and nothing resident, it must decline rather than load."""
-    import eli.cognition.gguf_inference as gi
-    monkeypatch.setattr(gi, "is_loaded", lambda: False, raising=False)
-
-    out = PE.backfill_facts_from_sessions(db_path=db)
-    assert out["sessions_processed"] == 0
-    assert "no model resident" in out["reason"]
+def test_sessions_never_read_wait_for_a_note_oldest_first(db):
+    assert PE.queue_unread_sessions(running="running") == 2
+    assert [(p["session_id"], p["user_id"]) for p in PE.pending_session_summaries()] == [("older", "u1"), ("old", "u1")]
+    assert PE.queue_unread_sessions(running="running") == 0, "a session already waiting is not listed twice"
 
 
-def test_it_mines_historical_sessions(db):
+def test_with_no_model_loaded_nothing_is_read_and_nothing_is_lost(db):
+    PE.queue_unread_sessions(running="running")
+    assert PE.write_pending_session_summaries() == {"written": 0, "left": 2, "why": "no model is loaded"}
+    assert len(PE.pending_session_summaries()) == 2
+
+
+def test_each_session_is_read_once_and_its_facts_kept(db, monkeypatch):
+    from tests._standin_model import SlowModel, install
+    from eli.cognition import inference_broker as ib
+    model = install(monkeypatch, SlowModel(reply=NOTE, reply_tokens=10))
+    monkeypatch.setattr(PE, "_loaded_model_key", lambda: "standin.gguf|1")
+    monkeypatch.setattr(ib, "background_turn", lambda window=None: "")
     before = _patterns(db)
-    out = PE.backfill_facts_from_sessions(db_path=db, broker=_Broker())
-    assert out["sessions_processed"] == 3
-    assert _patterns(db) > before
-    assert out["patterns_added"] == _patterns(db) - before
+    PE.queue_unread_sessions(running="running")
+    assert PE.write_pending_session_summaries()["written"] == 2
+    assert model.calls and all(c["bg"] for c in model.calls), "read as ELI's own work"
+    assert _patterns(db) > before and PE.pending_session_summaries() == []
+    assert PE.queue_unread_sessions(running="running") == 0, "read once"
+    assert PE.queue_unread_sessions(running="") == 1, "the running session waits for its own close, then for this"
 
 
-def test_facts_reach_the_semantic_tier(db):
-    """The point of the exercise: promotion fans out from user_patterns, so a
-    fact that stops there has not actually widened anything."""
-    PE.backfill_facts_from_sessions(db_path=db, broker=_Broker())
-    con = sqlite3.connect(str(db))
-    try:
-        n = con.execute("SELECT COUNT(*) FROM semantic").fetchone()[0]
-    finally:
-        con.close()
-    assert n > 0
-
-
-def test_sessions_too_short_to_carry_a_fact_are_skipped(db):
-    out = PE.backfill_facts_from_sessions(db_path=db, broker=_Broker())
-    assert out["skipped_thin"] >= 1
-
-
-def test_a_second_run_does_not_redo_the_work(db):
-    """~25s per session means a full history is ~30 minutes. Restarting from
-    zero after an interruption would make the job unusable."""
-    b1 = _Broker()
-    PE.backfill_facts_from_sessions(db_path=db, broker=b1)
-    assert b1.calls > 0
-
-    b2 = _Broker()
-    out = PE.backfill_facts_from_sessions(db_path=db, broker=b2)
-    assert b2.calls == 0, "re-summarised sessions it had already mined"
-    assert out["skipped_done"] == 4
-
-
-def test_running_it_twice_does_not_duplicate_patterns(db):
-    PE.backfill_facts_from_sessions(db_path=db, broker=_Broker())
-    n1 = _patterns(db)
-    PE.backfill_facts_from_sessions(db_path=db, broker=_Broker())
-    assert _patterns(db) == n1
-
-
-def test_limit_allows_a_partial_run(db):
-    out = PE.backfill_facts_from_sessions(db_path=db, broker=_Broker(), limit=1)
-    assert out["sessions_processed"] == 1
-
-
-def test_oldest_sessions_are_mined_first(db):
-    """If it is stopped halfway, the history you would never otherwise revisit
-    is the part that got done."""
-    seen = []
-    PE.backfill_facts_from_sessions(
-        db_path=db, broker=_Broker(), limit=2,
-        progress=lambda done, total, sid: seen.append(sid))
-    assert seen == sorted(seen), seen
-    assert seen[0] == "s0"
-
-
-def test_progress_is_reported(db):
-    seen = []
-    PE.backfill_facts_from_sessions(
-        db_path=db, broker=_Broker(),
-        progress=lambda done, total, sid: seen.append((done, total)))
-    assert seen and seen[-1][0] == seen[-1][1]
-
-
-def test_a_broken_progress_callback_does_not_stop_the_job(db):
-    def boom(*a):
-        raise RuntimeError("ui exploded")
-    out = PE.backfill_facts_from_sessions(db_path=db, broker=_Broker(), progress=boom)
-    assert out["sessions_processed"] == 3
-
-
-def test_an_empty_database_is_handled(tmp_path):
-    path = tmp_path / "empty.sqlite3"
-    PE.ensure_profile_tables(path)
-    out = PE.backfill_facts_from_sessions(db_path=path, broker=_Broker())
-    assert out["sessions_processed"] == 0
+def test_a_store_with_no_conversations_lists_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(PE, "_pending_path", lambda: tmp_path / "pending.json")
+    assert PE.queue_unread_sessions(db_path=tmp_path / "user.sqlite3") == 0
+    assert PE.pending_session_summaries() == []

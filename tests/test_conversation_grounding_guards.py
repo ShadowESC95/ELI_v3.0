@@ -22,7 +22,7 @@ from eli.execution.routing.intents.self_report import _pm_asks_something
 from eli.kernel.engine import (
     _RepeatDetected, _opens_by_echoing, _stream_holding_back_repeats,
 )
-from eli.runtime.pending_proposal import extract_proposal
+from eli.runtime.pending_proposal import read_reply
 
 USER_TURN = "Still on the jigsaw, corner peices now. How is your memory after all the code changez?"
 
@@ -149,7 +149,7 @@ def test_declarative_about_the_user_is_not_an_offer():
     'yes' would have routed that fragment as a command."""
     said = ("You want me to keep a deeper, more characterful persona "
             "while staying technically grounded.")
-    assert extract_proposal(said) == ""
+    assert read_reply(said)["items"] == []
 
 
 @pytest.mark.parametrize("reply,expected", [
@@ -157,10 +157,10 @@ def test_declarative_about_the_user_is_not_an_offer():
     ("Here is the summary. Want me to save it?", "save it"),
     ("Do you want me to run the backup?", "run the backup"),
     ("Shall I restart the server?", "restart the server"),
-    ("I can run that for you?", "run that for you"),
+    ("I can run that for you?", "run that for me"),
 ])
 def test_real_offers_still_queue(reply, expected):
-    assert extract_proposal(reply) == expected
+    assert [i["command"] for i in read_reply(reply)["items"]] == [expected]
 
 
 @pytest.mark.parametrize("reply", [
@@ -169,7 +169,7 @@ def test_real_offers_still_queue(reply, expected):
     "I can appreciate the absurdity of it.",
 ])
 def test_narrative_never_queues(reply):
-    assert extract_proposal(reply) == ""
+    assert read_reply(reply)["items"] == []
 
 
 def test_mic_dropdown_enumerates_under_the_stderr_guard():

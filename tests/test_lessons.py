@@ -161,6 +161,18 @@ def test_a_lesson_is_checked_on_sibling_actions_too(conn):
     assert lessons.transfers(lid, conn=conn) is True
 
 
+def test_a_lesson_shown_worse_on_its_sibling_actions_is_carried_no_further(conn):
+    lid = lessons.propose("SCREENSHOT", "t6", ["e"], "check display", now=1000.0, conn=conn, siblings=["SCREEN_READ_ANALYZE"],
+                          baseline=(0.9, 20))
+    for _ in range(8):
+        lessons._record_transfer([lid], False, conn=conn)
+    assert lessons.transfers(lid, conn=conn) is False
+    assert lessons.applicable("SCREEN_READ_ANALYZE", now=1500.0, conn=conn, siblings=True) == []
+    assert [r["id"] for r in lessons.applicable("SCREENSHOT", now=1500.0, conn=conn, siblings=True)] == [lid], \
+        "its own action keeps it"
+    assert any("no longer carried to them" in line for line in lessons.lines(conn=conn))
+
+
 @pytest.fixture()
 def stores(tmp_path, monkeypatch):
     from eli.cognition import epistemics as ep

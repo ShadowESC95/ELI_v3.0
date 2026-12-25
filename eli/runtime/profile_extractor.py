@@ -1595,10 +1595,46 @@ def pending_session_summaries() -> list:
     return [r for r in rows if isinstance(r, dict) and r.get("session_id")] if isinstance(rows, list) else []
 
 
+def queue_unread_sessions(*, running: str = "", db_path: Path | None = None) -> int:
+    """Put every stored session whose turns were never read for facts on the list of notes still to write
+    (write_pending_session_summaries: at the owner's pause, with the model the owner loaded): one from before the
+    note had a USER FACTS section, or one whose note never came. Each is read once (fact_backfill_log); the
+    running session (`running`) waits for its own close. Oldest first; returns how many were added."""
+    ensure_profile_tables(db_path)
+    con = sqlite3.connect(str(db_path or _user_db()))
+    try:
+        if not table_exists(con.cursor(), "conversation_turns"):
+            return 0
+        rows = con.execute(
+            "SELECT session_id, MAX(COALESCE(user_id, '')) FROM conversation_turns "
+            "WHERE COALESCE(session_id, '') NOT IN ('', ?) "
+            "AND session_id NOT IN (SELECT session_id FROM fact_backfill_log) "
+            "AND session_id NOT IN (SELECT session_id FROM session_summaries "
+            "WHERE source IN ('session_end', 'session_checkpoint') AND content LIKE '%USER FACTS:%') "
+            "GROUP BY session_id ORDER BY MIN(COALESCE(ts, timestamp, 0))", (str(running or ""),)).fetchall()
+    except sqlite3.Error:
+        log.warning("profile_extractor: the sessions never read for facts were not found", exc_info=True)
+        return 0
+    finally:
+        con.close()
+    waiting = pending_session_summaries()
+    have = {r["session_id"] for r in waiting}
+    now = time.time()
+    added = [{"session_id": str(sid), "user_id": str(uid or ""), "why": "its turns were never read for facts",
+              "at": now, "model": ""} for sid, uid in rows if str(sid) not in have]
+    if added:
+        _write_pending(waiting + added)
+    return len(added)
+
+
 def _set_pending(session_id: str, entry: dict | None) -> None:
     rows = [r for r in pending_session_summaries() if r.get("session_id") != session_id]
     if entry is not None:
         rows.append(entry)
+    _write_pending(rows)
+
+
+def _write_pending(rows: list) -> None:
     path = _pending_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1731,6 +1767,7 @@ def write_llm_session_summary(
                     cur, llm_summary,
                     user_text="\n".join(str(r["content"] or "") for r in rows if str(r["role"]).lower() == "user"),
                     user_id=uid if uid != "unknown" else None)
+                cur.execute("INSERT OR REPLACE INTO fact_backfill_log (session_id, ts) VALUES (?, ?)", (sid, now))
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
         else:
@@ -1827,124 +1864,4 @@ def maybe_rolling_session_consolidation(
         checkpoint=True,
     )
 
-
-def _mark_backfilled(db: Path, session_id: str) -> None:
-    """Record that a session has been mined, so a resumed run skips it."""
-    try:
-        con = sqlite3.connect(str(db))
-        try:
-            con.execute(
-                "INSERT OR REPLACE INTO fact_backfill_log (session_id, ts) VALUES (?, ?)",
-                (str(session_id), time.time()),
-            )
-            con.commit()
-        finally:
-            con.close()
-    except Exception:
-        log.debug("could not mark session %s backfilled", session_id, exc_info=True)
-
-
-def backfill_facts_from_sessions(
-    db_path: Path | None = None,
-    limit: int | None = None,
-    broker: Any = None,
-    progress: Any = None,
-) -> dict[str, Any]:
-    """Mine durable user facts out of conversations that predate fact extraction, through the live
-    path (`write_llm_session_summary`).
-
-      * Never cold-loads: with no model resident it returns at once.
-      * Resumable: every session considered is written to `fact_backfill_log`.
-      * Idempotent: `_insert_user_pattern` dedupes and refreshes recency.
-      * Oldest first.
-
-    `progress` is an optional callable(done, total, session_id) for a UI.
-    Returns a summary; `reason` explains any early return.
-    """
-    ensure_profile_tables(db_path)
-    db = db_path or _user_db()
-    out: dict[str, Any] = {
-        "sessions_seen": 0, "sessions_processed": 0, "skipped_done": 0,
-        "skipped_thin": 0, "failed": 0, "patterns_before": 0,
-        "patterns_after": 0, "reason": "",
-    }
-
-    if broker is None:
-        try:
-            import eli.cognition.gguf_inference as _gi
-            if not getattr(_gi, "is_loaded", lambda: False)():
-                out["reason"] = "no model resident — load one, then run this again"
-                return out
-        except Exception:
-            out["reason"] = "inference unavailable"
-            return out
-
-    con = sqlite3.connect(str(db))
-    con.row_factory = sqlite3.Row
-    cur = con.cursor()
-    try:
-        if not table_exists(cur, "conversation_turns"):
-            out["reason"] = "conversation_turns missing"
-            return out
-        out["patterns_before"] = cur.execute(
-            "SELECT COUNT(*) FROM user_patterns").fetchone()[0]
-
-        rows = cur.execute(
-            """
-            SELECT session_id, COUNT(*) AS n, MIN(COALESCE(timestamp, ts, 0)) AS first_ts
-              FROM conversation_turns
-             WHERE COALESCE(session_id, '') <> ''
-             GROUP BY session_id
-             ORDER BY first_ts ASC
-            """
-        ).fetchall()
-
-        done: set = set()
-        try:
-            done = {str(r[0]) for r in
-                    cur.execute("SELECT session_id FROM fact_backfill_log").fetchall()
-                    if r[0]}
-        except Exception:
-            log.debug("could not read the backfill log", exc_info=True)
-    finally:
-        con.close()
-
-    out["sessions_seen"] = len(rows)
-    todo = [r for r in rows if str(r["session_id"]) not in done]
-    out["skipped_done"] = len(rows) - len(todo)
-    if limit:
-        todo = todo[: int(limit)]
-
-    for i, r in enumerate(todo, 1):
-        sid = str(r["session_id"])
-        thin = int(r["n"] or 0) < 4
-        if not thin:
-            try:
-                write_llm_session_summary(db_path=db, session_id=sid, broker=broker,
-                                          max_turns=60)
-                out["sessions_processed"] += 1
-            except Exception:
-                out["failed"] += 1
-                log.debug("backfill: session %s failed", sid, exc_info=True)
-        else:
-            out["skipped_thin"] += 1
-
-        _mark_backfilled(db, sid)
-
-        if callable(progress):
-            try:
-                progress(i, len(todo), sid)
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-
-    con = sqlite3.connect(str(db))
-    try:
-        out["patterns_after"] = con.execute(
-            "SELECT COUNT(*) FROM user_patterns").fetchone()[0]
-    finally:
-        con.close()
-    out["patterns_added"] = out["patterns_after"] - out["patterns_before"]
-    log.info("backfill: %d/%d sessions mined, %d new user_patterns",
-             out["sessions_processed"], out["sessions_seen"], out["patterns_added"])
-    return out
 

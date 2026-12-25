@@ -156,38 +156,3 @@ def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> st
     return str(result)
 
 
-def _coerce_streaming_result(result: Any, user_input: Any = "", mode: Any = "") -> Any:
-    """
-    Stream-aware coercer.
-    - Generators / async generators: pass through, but ensure each yielded chunk
-      is converted to a clean string (no dict reprs, no envelope leakage).
-    - Dicts / strings / None: collapse to the user-visible string via
-      coerce_user_visible() and return that string directly.
-    """
-    if inspect.isgenerator(result) or inspect.isasyncgen(result):
-        def _safe_chunks():
-            try:
-                for chunk in result:
-                    if chunk is None:
-                        continue
-                    if isinstance(chunk, str):
-                        if chunk:
-                            yield chunk
-                        continue
-                    if isinstance(chunk, dict):
-                        text = ""
-                        for key in ("response", "content", "message", "text", "delta"):
-                            val = chunk.get(key)
-                            if isinstance(val, str) and val.strip():
-                                text = val.strip()
-                                break
-                        if text:
-                            yield text
-                        continue
-                    yield str(chunk)
-            except Exception as e:
-                yield f"[stream failed: {type(e).__name__}: {e}]"
-        return _safe_chunks()
-    return coerce_user_visible(result, user_input=user_input, mode=mode)
-
-

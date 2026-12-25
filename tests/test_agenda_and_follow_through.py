@@ -28,9 +28,8 @@ def agenda(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_CALENDAR_FILE", str(tmp_path / "calendar.ics"))
     monkeypatch.setattr("eli.kernel.state.get_active_user_id", lambda *a, **k: "owner")
     delivered = []
-    ag.set_delivery(lambda item, missed: delivered.append((item["title"], missed)))
+    monkeypatch.setattr(ag, "_deliver", lambda item, missed: delivered.append((item["title"], missed)))
     yield SimpleNamespace(delivered=delivered, ics=tmp_path / "calendar.ics")
-    ag.set_delivery(None)
 
 
 class _HeldClock:
@@ -249,8 +248,8 @@ def test_consent_is_agreement_with_nothing_new_asked(text, consent):
 def test_only_steps_eli_has_an_action_for_are_kept_each_with_its_number():
     items = pp.actionable_items(REPLY_WITH_STEPS)
     assert [(i["n"], i["action"]) for i in items] == [(2, "LIST_EVENTS"), (3, "SET_ALARM"), (3, "SET_ALARM")]
-    assert pp.commands_for({"items": items}, "yes do 3") == [i["command"] for i in items[1:]]
-    assert len(pp.commands_for({"items": items}, "YES! DO 1-3")) == 3
+    assert pp.chosen_items({"items": items}, "yes do 3") == items[1:]
+    assert len(pp.chosen_items({"items": items}, "YES! DO 1-3")) == 3
     assert pp.actionable_items("I can appreciate the absurdity of existence. It is 9:05. Let me know if you need anything.") == []
     assert pp.actionable_items("Would you like me to proceed with these checks now?") == []
 

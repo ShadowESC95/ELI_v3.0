@@ -74,10 +74,12 @@ def test_calibration_scores_predictions_against_outcomes(db):
         _run(db, "A", True, now - 500 + i * 15, predicted=0.9)
     for i in range(10):
         _run(db, "B", i % 2 == 0, now - 300 + i * 15, predicted=0.9)
-    rep = led.calibration_report(db_path=db)
-    assert rep["n"] == 20 and 0.0 < rep["brier"] < 0.5
-    band = [b for b in rep["bands"] if b["range"].startswith("0.80")][0]
-    assert band["predicted"] == 0.9 and band["observed"] == 0.75
+    from eli.cognition import epistemics as ep
+    [row] = [r for r in ep.measured(db_path=db) if r["kind"] == ep.RUN]
+    assert row["n"] == row["n_given"] == 20 and row["right"] == 0.75
+    assert row["ece"] == pytest.approx(0.15), "every chance given was 0.9, and three runs in four worked"
+    told = [x for x in ep.measured_lines(db_path=db) if x.startswith("- actions run")]
+    assert told and "20 settled" in told[0] and "75% proved right" in told[0]
 
 
 def test_the_scope_of_a_search_is_stated_so_a_denial_covers_only_that(monkeypatch):

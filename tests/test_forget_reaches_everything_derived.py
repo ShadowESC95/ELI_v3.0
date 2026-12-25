@@ -32,9 +32,11 @@ def _seed(mem):
     mem.link_derivation(child, [rid], "summary")
     from eli.cognition.stance_store import ensure_tables
     from eli.runtime.profile_extractor import ensure_profile_tables
-    from eli.runtime.user_model import ensure_user_model_row
     ensure_profile_tables(mem.db_path)
-    ensure_user_model_row("u", mem.db_path)
+    seed = sqlite3.connect(mem.db_path)
+    seed.execute("insert into user_model (user_id, ts) values ('u', ?)", (time.time(),))
+    seed.commit()
+    seed.close()
     mem.save_session_summary("s", "u", summary="They shared the key code ORCHID-7319 and Priya", turns_count=2)
     mem.save_session_summary("s2", "u", summary="They talked about tea and gardening", turns_count=2)
     c = sqlite3.connect(mem.db_path)
@@ -96,9 +98,11 @@ def _derived_rows(mem):
     own statement that mentions the friend too."""
     from eli.cognition.stance_store import ensure_tables
     from eli.runtime.profile_extractor import ensure_profile_tables
-    from eli.runtime.user_model import ensure_user_model_row
     ensure_profile_tables(mem.db_path)
-    ensure_user_model_row("u", mem.db_path)
+    seed = sqlite3.connect(mem.db_path)
+    seed.execute("insert into user_model (user_id, ts) values ('u', ?)", (time.time(),))
+    seed.commit()
+    seed.close()
     mem.store_memory("Sam is coming over for dinner on Friday", source="user")
     mem.store_memory("Tomorrow is bin day on our street", source="user")
     c = sqlite3.connect(mem.db_path)

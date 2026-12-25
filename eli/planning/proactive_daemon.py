@@ -1166,11 +1166,17 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         return said
 
     def _queue_pending_notes(self, again: bool = True) -> None:
-        """Queue the hand-off notes still to write (profile_extractor.write_pending_session_summaries) on
-        ELI's idle worker, which runs them at the owner's pause. Cut short by a turn, they are queued
-        once more; the next model load queues them again after that."""
-        from eli.runtime.profile_extractor import pending_session_summaries, write_pending_session_summaries
-        if getattr(self, "_notes_queued", False) or not pending_session_summaries():
+        """Queue the hand-off notes still to write (profile_extractor.write_pending_session_summaries), with
+        every stored session never read for facts (queue_unread_sessions), on ELI's idle worker, which runs
+        them at the owner's pause. Cut short by a turn, they are queued once more; the next model load
+        queues them again after that."""
+        from eli.kernel import engine as _engine_mod
+        from eli.runtime.profile_extractor import (pending_session_summaries, queue_unread_sessions,
+                                                   write_pending_session_summaries)
+        if getattr(self, "_notes_queued", False):
+            return
+        queue_unread_sessions(running=str(getattr(getattr(_engine_mod, "_engine", None), "session_id", "") or ""))
+        if not pending_session_summaries():
             return
         self._notes_queued = True
 
