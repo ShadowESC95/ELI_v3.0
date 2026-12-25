@@ -749,16 +749,10 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
     _by_pair = (_by_m.group(1).strip(), _by_m.group(2).strip()) if _by_m else None
     yt_search = _yt_mpv_q(query, by_artist=_by_pair)
 
+    from eli.integrations.media.media_deps import missing_youtube_tools
     _yt_direct_err = ""
-    _yt_have_tools = False
-    _missing_yt: list[str] = []
-    try:
-        from eli.integrations.media.media_deps import youtube_mpv_ready, missing_youtube_tools
-        _yt_have_tools = youtube_mpv_ready()
-        _missing_yt = missing_youtube_tools()
-    except Exception:
-        _missing_yt = ["mpv", "yt-dlp"]
-    if _yt_have_tools:
+    _missing_yt: list[str] = missing_youtube_tools()
+    if not _missing_yt:
         try:
             from eli.integrations.media.youtube_playback import (
                 attempt_youtube_mpv,
@@ -831,7 +825,7 @@ def play_specific(query: str, target: str | None = None, *, browser: bool = Fals
         }
     _play_hint = (
         f" — direct playback failed ({_yt_direct_err})" if _yt_direct_err
-        else "" if _yt_have_tools
+        else "" if not _missing_yt
         else (" — say yes if I offer to install mpv or yt-dlp")
     )
     watch = _yp.yt_browser_play_url(yt_search)
