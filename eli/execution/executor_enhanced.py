@@ -1053,6 +1053,11 @@ def _summarize_long_text(content: str, instruction: str = "", *, _depth: int = 0
 
 
 def _memory_health(mem: Any) -> Dict[str, Any]:
+    """The store's upkeep (index sync, duplicates, coverage), read from every row: the owner's to read, so a member's
+    status has none (policy.owner_key)."""
+    from eli.memory.policy import owner_key
+    if owner_key():
+        return {}
     try:
         return mem.integrity_report()
     except Exception:
@@ -1095,10 +1100,12 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
         recent = []
 
     def _table_counts(path: Any) -> Dict[str, int]:
+        """A database's tables and counts as the asker is shown them; ELI's own store is the same for everyone."""
         if path in (None, ""):
             return {}
         from eli.memory.memory_truth import inspect_sqlite
-        counts = inspect_sqlite(Path(path)).get("counts") or {}
+        own = Path(path).resolve() == Path(paths.agent_db).resolve() if paths.agent_db else False
+        counts = inspect_sqlite(Path(path), "" if own else None).get("counts") or {}
         return {str(t): (-1 if n is None else int(n)) for t, n in counts.items() if not str(t).startswith("sqlite_")}
 
     vector_status: Dict[str, Any] = {}
@@ -1114,8 +1121,8 @@ def _explain_memory_runtime_report() -> Dict[str, Any]:
             "embedding_model": _vs.resolve_embedder_path(),
         }
         if vector_status["faiss_available"] and vector_status["index_exists"]:
-            import faiss
-            vector_status["ntotal"] = int(faiss.read_index(str(idx_path)).ntotal)
+            from eli.memory.memory_truth import inspect_vector_store
+            vector_status["ntotal"] = inspect_vector_store()["faiss_ntotal"]
     except Exception as e:
         vector_status = {"ok": False, "error": repr(e)}
 

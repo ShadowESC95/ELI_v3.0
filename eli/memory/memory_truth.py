@@ -56,10 +56,14 @@ def _distinct_conversations(cur: sqlite3.Cursor, key: str = "") -> int | None:
         return None
 
 
-def inspect_sqlite(path: Path, key: str = "") -> Dict[str, Any]:
+def inspect_sqlite(path: Path, key: str | None = None) -> Dict[str, Any]:
     """Every table of one database with its row count, and the conversations its turns belong to. A
     database that is not there, or a table that cannot be counted, is an error, never a 0. For a member
-    (key) only their own rows, and only the tables that hold any of theirs (_whose_rows)."""
+    only their own rows, and only the tables that hold any of theirs (_whose_rows). key: policy.owner_key,
+    the asker's when not given; "" counts every row (ELI's own store)."""
+    if key is None:
+        from eli.memory.policy import owner_key
+        key = owner_key()
     out: Dict[str, Any] = {
         "path": str(path),
         "exists": path.exists(),
@@ -93,8 +97,11 @@ def inspect_sqlite(path: Path, key: str = "") -> Dict[str, Any]:
     return out
 
 
-def inspect_vector_store(key: str = "") -> Dict[str, Any]:
-    """The vector index and its entries; for a member (key) the entries that are theirs."""
+def inspect_vector_store(key: str | None = None) -> Dict[str, Any]:
+    """The vector index and its entries; for a member the entries that are theirs (key as inspect_sqlite's)."""
+    if key is None:
+        from eli.memory.policy import owner_key
+        key = owner_key()
     where = store_paths()
     index_path = where["index"]
     meta_path = where["meta"]
@@ -120,7 +127,7 @@ def inspect_vector_store(key: str = "") -> Dict[str, Any]:
         try:
             import faiss  # type: ignore
             index = faiss.read_index(str(index_path))
-            out["faiss_ntotal"] = int(getattr(index, "ntotal", -1))
+            out["faiss_ntotal"] = None if key else int(getattr(index, "ntotal", -1))
             out["faiss_d"] = int(getattr(index, "d", -1))
         except Exception as exc:
             out["errors"].append("faiss: " + type(exc).__name__ + ": " + str(exc))
@@ -144,14 +151,12 @@ def memory_truth_report() -> Dict[str, Any]:
     """The one count of what memory holds (memories, turns, conversations, vectors), read from the
     stores where they are. Every status path formats these numbers rather than counting again. A member
     asking is counted their own (policy.owner_key); ELI's own store is ELI's, the same for everyone."""
-    from eli.memory.policy import owner_key
-    key = owner_key()
     where = store_paths()
     user_db = where["user_db"]
     agent_db = where["agent_db"]
-    user = inspect_sqlite(user_db, key)
-    agent = inspect_sqlite(agent_db)
-    vectors = inspect_vector_store(key)
+    user = inspect_sqlite(user_db)
+    agent = inspect_sqlite(agent_db, "")
+    vectors = inspect_vector_store()
 
     user_counts = user.get("counts", {}) if isinstance(user.get("counts"), dict) else {}
     agent_counts = agent.get("counts", {}) if isinstance(agent.get("counts"), dict) else {}
