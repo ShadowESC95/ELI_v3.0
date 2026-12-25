@@ -1,10 +1,10 @@
 """Durable per-step record for MULTI_COMMAND so a crash mid-sequence leaves a real trace,
 and a resubmit of the same phrase doesn't re-run steps that already succeeded.
 
-A resubmit picks a record up only in the conversation it began in, with nothing said since but
-the turn that started it and its reply: the same phrase sent later is a new request, whatever the
+A resubmit picks a record up only when the user has said nothing since it began but the turn that
+started it (and its reply): the same phrase sent after other talk is a new request, whatever the
 clock says. The turn is stored after MULTI_COMMAND runs (memory_commit), so a crash leaves it
-unstored and a finished turn leaves it and its reply."""
+unstored, and the restart after one is a new conversation."""
 from __future__ import annotations
 
 import json
@@ -38,25 +38,18 @@ def _load() -> List[Dict[str, Any]]:
     return raw if isinstance(raw, list) else []
 
 
-def _here() -> tuple:
-    """(whose turn this is, its conversation, the stored turn count of each of their conversations)."""
-    from eli.kernel.request_context import turn_session
+def _resumable(r: Dict[str, Any], who: str) -> bool:
+    """Unfinished, this user's, and of their turns, in any conversation, none stored since it began but the turn
+    that started it and its reply."""
     from eli.memory import get_memory
-    from eli.memory.policy import owner_key
-    counts = {s["session_id"]: s["turns"] for s in get_memory().conversation_sessions()}
-    return owner_key(), str(turn_session() or ""), counts
+    started = r.get("started_at")
+    return (not r.get("completed") and r.get("user") == who and isinstance(started, (int, float))
+            and len(get_memory().get_recent_conversation(limit=3, since=started) or []) <= 2)
 
 
-def _resumable(r: Dict[str, Any], who: str, counts: Dict[str, int]) -> bool:
-    """Unfinished, this user's, and its conversation has stored at most the turn that started it and its reply since."""
-    start = r.get("turns_at_start")
-    return (not r.get("completed") and r.get("user") == who and bool(r.get("session"))
-            and isinstance(start, int) and 0 <= counts.get(r["session"], 0) - start <= 2)
-
-
-def _prune(records: List[Dict[str, Any]], who: str, counts: Dict[str, int]) -> List[Dict[str, Any]]:
+def _prune(records: List[Dict[str, Any]], who: str) -> List[Dict[str, Any]]:
     """The records a resubmit could still pick up: this user's that cannot go; another user's wait for their next run."""
-    return [r for r in records if (r.get("user") != who and not r.get("completed")) or _resumable(r, who, counts)]
+    return [r for r in records if (r.get("user") != who and not r.get("completed")) or _resumable(r, who)]
 
 
 def _save(records: List[Dict[str, Any]]) -> None:
@@ -70,11 +63,12 @@ def start_or_resume(raw: str, commands: List[str], now: Optional[float] = None) 
     part text for steps that succeeded last time and must not be re-run."""
     now = time.time() if now is None else float(now)
     key = _normalize(raw)
-    who, session, counts = _here()
-    records = _prune(_load(), who, counts)
+    from eli.memory.policy import owner_key
+    who = owner_key()
+    records = _prune(_load(), who)
 
     for r in records:
-        if r.get("raw_key") == key and r.get("session") == session and _resumable(r, who, counts):
+        if r.get("raw_key") == key and _resumable(r, who):
             done_ok = {int(i): s["text"] for i, s in (r.get("steps") or {}).items() if s.get("ok")}
             _save(records)
             return {"sequence_id": r["sequence_id"], "resumed": bool(done_ok), "done_ok": done_ok}
@@ -84,7 +78,7 @@ def start_or_resume(raw: str, commands: List[str], now: Optional[float] = None) 
         "sequence_id": sequence_id, "raw_key": key, "raw": str(raw or ""),
         "commands": list(commands or []), "steps": {}, "started_at": now,
         "updated_at": now, "completed": False,
-        "user": who, "session": session, "turns_at_start": counts.get(session, 0),
+        "user": who,
     })
     _save(records)
     return {"sequence_id": sequence_id, "resumed": False, "done_ok": {}}

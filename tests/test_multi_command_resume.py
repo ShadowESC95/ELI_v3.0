@@ -93,18 +93,21 @@ def test_the_same_phrase_after_more_was_said_is_a_new_request():
     assert [r["sequence_id"] for r in log._load()] == [later["sequence_id"]], "the spent record was kept"
 
 
-def test_another_conversation_does_not_resume():
+def test_a_resend_after_a_crash_and_restart_picks_up_where_it_stopped():
+    """The crash leaves the turn unstored, and the window that opens again is a new conversation."""
     from eli.kernel import request_context as rc
     raw = "water the seedlings and close the greenhouse vents"
     cmds = ["water the seedlings", "close the greenhouse vents"]
     seq = log.start_or_resume(raw, cmds)
     log.mark_step(seq["sequence_id"], 0, True, "• water the seedlings →\nOK")
-    token = rc.session_id_var.set("morning-on-the-phone")
+    token = rc.session_id_var.set("after-the-restart")
     try:
+        assert log.start_or_resume(raw, cmds)["resumed"] is True
+        _said(("user", "Will it frost tonight, do you think?"), ("assistant", "Not by the forecast I have."),
+              ("user", "Then leave the vents open."), session="after-the-restart")
         assert log.start_or_resume(raw, cmds)["resumed"] is False
     finally:
         rc.session_id_var.reset(token)
-    assert log.start_or_resume(raw, cmds)["resumed"] is True
 
 
 def test_execute_without_raw_key_does_not_crash():
