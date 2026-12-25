@@ -193,7 +193,7 @@ def _iter_table_texts(con: sqlite3.Connection, table: str, limit: int = 80) -> I
     return out
 
 
-_VOLATILE_PREFIXES = ("project.", "interest.", "app_cmd")
+_VOLATILE_PREFIXES = ("project.", "interest.")
 _VOLATILE_STALE_SECONDS = 7 * 86400
 _TRAVEL_STALE_SECONDS = 3 * 86400
 

@@ -698,8 +698,29 @@ def _ensure_full_memory_schema(conn):
     conn.execute("DROP TABLE IF EXISTS corrections")
     conn.execute("DELETE FROM improvements WHERE description LIKE 'Investigate failure:%'")
     _ensure_owner_columns(conn)
+    _fold_doubled_app_launches(conn)
     _ensure_conversation_search(conn)
     _ensure_memory_indexes(conn)
+
+
+def _fold_doubled_app_launches(conn) -> None:
+    """Each app launch used to be filed twice: an app_cmd event and a user_patterns row beside its app_launch event,
+    and one more on the app's habit tally. Take each app's extra count back off its habit and drop the copies; with
+    none left this only reads."""
+    if not conn.execute("SELECT EXISTS(SELECT 1 FROM habit_events WHERE event_type = 'app_cmd')").fetchone()[0]:
+        if table_exists(conn, "user_patterns"):
+            conn.execute("DELETE FROM user_patterns WHERE pattern_type = 'app_cmd'")
+        return
+    conn.execute("""
+        UPDATE habits SET count = MAX(1, COALESCE(count, 0) - (
+            SELECT COUNT(*) FROM habit_events e WHERE e.event_type = 'app_cmd' AND e.name = habits.name))
+        WHERE COALESCE(user_id, '') = ''
+          AND name IN (SELECT name FROM habit_events WHERE event_type = 'app_cmd')
+    """)
+    conn.execute("DELETE FROM habit_events WHERE event_type = 'app_cmd'")
+    if table_exists(conn, "user_patterns"):
+        conn.execute("DELETE FROM user_patterns WHERE pattern_type = 'app_cmd'")
+    log.info("[MEMORY] app launches counted twice folded back to once")
 
 
 def _ensure_conversation_search(conn) -> None:
@@ -4056,43 +4077,8 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
     def get_habit_events(self, event_type=None, days=14):
-        out = _get_habit_events_window(self, event_type=event_type, days=days)
-        if out:
-            return out
-
-        conn = self._get_connection()
-        try:
-            if table_exists(conn, "user_patterns"):
-                window = _now_ts() - float(days) * 86400.0
-                mine, mine_params = _owned_scope(conn, "user_patterns")
-                rows = conn.execute(
-                    """
-                    SELECT id, pattern_data, COALESCE(timestamp, ts, 0)
-                    FROM user_patterns
-                    WHERE pattern_type = 'app_cmd' AND COALESCE(timestamp, ts, 0) >= ?""" + mine + """
-                    ORDER BY COALESCE(timestamp, ts, 0) ASC
-                    """,
-                    (window, *mine_params),
-                ).fetchall()
-                derived = []
-                for rid, pdata, ts in rows:
-                    parsed = pdata
-                    if isinstance(pdata, str):
-                        try:
-                            parsed = json.loads(pdata)
-                        except Exception:
-                            parsed = pdata
-                    derived.append({
-                        "id": rid,
-                        "event_type": "app_cmd",
-                        "details": parsed,
-                        "data": parsed,
-                        "timestamp": ts,
-                    })
-                return derived
-            return []
-        finally:
-            conn.close()
+        """The habit events of the last `days`, of one type when given."""
+        return _get_habit_events_window(self, event_type=event_type, days=days)
 
     def add_habit_rule(self, name: str, command: str, hour: int, minute: int,
                        days: list = None, enabled: bool = True) -> int:
@@ -4357,77 +4343,6 @@ class Memory(metaclass=_MemoryMeta):
             return int(rid or 0)
         finally:
             conn.close()
-
-
-    def store_app_cmd(self, name, cmd, method=None):
-        now = _now_ts()
-        name = _norm_text(name).strip()
-        if isinstance(cmd, (list, tuple)):
-            cmd_str = " ".join(_norm_text(x).strip() for x in cmd if _norm_text(x).strip())
-        else:
-            cmd_str = _norm_text(cmd).strip()
-
-        payload_json = _jsonify_profile_value({
-            "name": name,
-            "cmd": cmd_str,
-            "method": method,
-        })
-
-        conn = self._get_connection()
-        try:
-            _ensure_profile_schema(conn)
-
-            cur = conn.execute(
-                """
-                INSERT INTO user_patterns (pattern_type, pattern_data, timestamp, ts)
-                VALUES (?, ?, ?, ?)
-                """,
-                ("app_cmd", payload_json, now, now),
-            )
-
-            row = conn.execute(
-                "SELECT id, COALESCE(count, 0) FROM habits WHERE COALESCE(name, '') = ?",
-                (name,),
-            ).fetchone()
-            if row:
-                conn.execute(
-                    """
-                    UPDATE habits
-                    SET count = ?, timestamp = ?, ts = ?, command = ?, cmd = ?, method = ?, enabled = 1
-                    WHERE id = ?
-                    """,
-                    (int(row[1] or 0) + 1, now, now, cmd_str, cmd_str, _norm_text(method), int(row[0])),
-                )
-            else:
-                _insert_payload(conn, "habits", {
-                    "name": name,
-                    "cmd": cmd_str,
-                    "method": _norm_text(method),
-                    "count": 1,
-                    "timestamp": now,
-                    "ts": now,
-                    "command": cmd_str,
-                    "enabled": 1,
-                })
-
-            _insert_payload(conn, "habit_events", {
-                "event_type": "app_cmd",
-                "event": "app_cmd",
-                "details": payload_json,
-                "data": payload_json,
-                "timestamp": now,
-                "ts": now,
-                "name": name,
-                "command": cmd_str,
-                "cmd": cmd_str,
-                "method": _norm_text(method),
-            })
-
-            conn.commit()
-            return int(cur.lastrowid)
-        finally:
-            conn.close()
-
 
     _NON_ACTIONABLE_FAILURE_PATTERNS = (
         "no background job #", "no media player", "no player could handle",

@@ -360,7 +360,6 @@ class MemoryCommitMixin:
             cmd = (result or {}).get("cmd") or (result or {}).get("command") or args.get("cmd") or name
             method = (result or {}).get("method") or meta.get("matched_by") or "cognitive_engine"
             if name:
-                self.memory.store_app_cmd(name, cmd or name, method)
                 self.memory.log_habit_event(
                     "app_launch",
                     {"app": name, "cmd": cmd or name, "method": method, "success": True},
