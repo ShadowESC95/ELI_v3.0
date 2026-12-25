@@ -325,7 +325,7 @@ def test_an_action_that_asks_for_confirmation_keeps_its_own_offer(proposals):
     ("", "anything", "let's delve into the details", False),
 ])
 def test_follow_through_runs_reads_and_what_the_user_asked_for(action, user, clause, runs):
-    from eli.kernel.engine import _followthrough_may_run
+    from eli.kernel.stages.generation import _followthrough_may_run
     assert _followthrough_may_run(action, user, clause) is runs
 
 
@@ -448,7 +448,7 @@ def test_times_the_user_names_are_worked_out_against_the_clock():
                                      "It is now 09:06.")
     assert "8am = 08:00 today, 1 h 6 min ago" in time_facts("the call was at 8am", now)
     assert time_facts("how are you", now) == ""
-    from eli.kernel.engine import _date_facts_line
+    from eli.kernel.stages.prompt_assembly import _date_facts_line
     assert "TIME FACTS" in _date_facts_line("earlier turns\n\nUser: is 7.30pm too late for dinner")
 
 

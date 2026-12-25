@@ -136,6 +136,6 @@ def test_casual_notice_changes_recently_not_self_report():
 
 
 def test_phatic_generation_budget_allows_personality():
-    from eli.kernel.engine import _phatic_generation_budget
+    from eli.kernel.stages._common import _phatic_generation_budget
 
     assert _phatic_generation_budget() >= 128

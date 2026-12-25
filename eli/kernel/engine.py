@@ -39,7 +39,6 @@ from eli.cognition.evidence_format import this_conversation as _this_conversatio
 from eli.kernel.stages.lifecycle import LifecycleMixin
 from eli.kernel.stages.generation import GenerationMixin
 from eli.kernel.stages.prompt_assembly import PromptAssemblyMixin
-from eli.kernel.stages.prompt_assembly import _date_facts_line, _follow_up_line  # noqa: F401
 from eli.kernel.stages.reasoning_modes import ReasoningModesMixin
 from eli.kernel.stages.retrieval import RetrievalMixin
 from eli.kernel.stages.memory_commit import MemoryCommitMixin
@@ -55,23 +54,18 @@ from eli.kernel.stages.fast_actions import (  # noqa: F401
     _is_soft_informational_action, _held_to_requested_format, _told_to_do_it, _phase45_action_name,
     _phase45_force_direct_result, _shown_as_is, told_in_words,
 )
-from eli.kernel.stages.generation import _TRACE_TEXT_CHARS, _followthrough_may_run  # noqa: F401
-from eli.kernel.stages.guards import (  # noqa: F401
-    _ANTI_REPEAT_BLOCK_RE, _ECHO_MAX_SOURCES, _REPEAT_RETRY_TEMP_BUMP, _RepeatDetected, _deprimed_persona_brief,
-    _eli_bad_identity_self_report_output, _eli_identity_self_report_request, _failed_executor_is_failed,
-    _failed_executor_surface, _is_greeting_turn, _is_repeat_of_recent, _opening_stem, _opens_by_echoing,
+from eli.kernel.stages.generation import _TRACE_TEXT_CHARS
+from eli.kernel.stages.guards import (
+    _ANTI_REPEAT_BLOCK_RE, _REPEAT_RETRY_TEMP_BUMP, _RepeatDetected, _deprimed_persona_brief,
+    _eli_bad_identity_self_report_output, _eli_identity_self_report_request, _is_greeting_turn, _is_repeat_of_recent,
     _redact_prior_replies, _stream_holding_back_repeats, _instruction_sentences, _strip_reasoning_scaffold,
-    _strip_repeated_opening, _user_asked_for_a_repeat,
-)
-from eli.kernel.stages.lifecycle import (  # noqa: F401
-    _ELI_NATIVE_TEARDOWN_DONE,
+    _user_asked_for_a_repeat,
 )
 from eli.kernel.stages.memory_commit import (  # noqa: F401
     log,
 )
 from eli.kernel.stages.output_text import _normalize_assistant_text  # noqa: F401
 from eli.kernel.stages.persona_text import _load_persona_text  # noqa: F401
-from eli.kernel.stages._common import _phatic_generation_budget  # noqa: F401
 from eli.kernel.stages._common import _clarifier_norm  # noqa: F401
 from eli.kernel.stages._common import _mounted_model_authority_line  # noqa: F401
 from eli.kernel.stages._common import _phatic_rapport_style_rule  # noqa: F401

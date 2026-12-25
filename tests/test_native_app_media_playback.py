@@ -42,7 +42,7 @@ def test_spotify_play_launches_native_app_not_browser(monkeypatch):
         lambda u: app_uri_calls.append(u) or True,
     )
 
-    from eli.execution.executor_enhanced import play_specific
+    from eli.execution.effectors.media import play_specific
 
     result = play_specific("tupac all eyez", "spotify")
     assert result.get("target") == "spotify" or result.get("played")
@@ -73,7 +73,7 @@ def test_streaming_play_uses_native_app_not_browser(spoken, canonical, monkeypat
         lambda u: browser_calls.append(u) or True,
     )
 
-    from eli.execution.executor_enhanced import play_specific
+    from eli.execution.effectors.media import play_specific
 
     result = play_specific("Stranger Things", spoken)
     assert result.get("target") == canonical
@@ -91,7 +91,7 @@ def test_streaming_dot_com_uses_browser(monkeypatch):
         lambda u: browser_calls.append(u) or True,
     )
 
-    from eli.execution.executor_enhanced import play_specific
+    from eli.execution.effectors.media import play_specific
 
     result = play_specific("Coco", "netflix.com", browser=True)
     assert result.get("target") == "netflix"

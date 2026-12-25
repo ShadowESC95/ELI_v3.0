@@ -3,7 +3,6 @@ import contextvars
 import hashlib
 import sqlite3
 import subprocess
-import sys
 import time
 import json
 import requests
@@ -34,9 +33,7 @@ from eli.core.paths import resolve_user_repo_path
 from typing import Any, Dict, List, Optional, Tuple
 
 from eli.core.paths import get_paths
-import threading
 
-from eli.execution.effectors._base import _full_control, _get_security_manager, _run, _run_ok  # noqa: E402,F401
 
 def _get_canonical_memory():
     """Imported late, to keep out of an import cycle."""
@@ -2471,12 +2468,6 @@ def _state_user_name(st: Dict[str, Any] = None) -> str:
         return ""
 
 
-from eli.execution.effectors.media import (  # noqa: F401
-    _BROWSER_PLAYERS, _get_active_player, _mpv_alive, _mpv_ipc, _mpv_quit, _mpv_socket_path, _playerctl,
-    _resolve_media_target, _set_now_playing, _spotify_is_playing, _spotify_open_uri, _spotify_play,
-    _spotify_running, _spotify_search, _targets_mpv, next_media, now_playing, pause_media, play_media,
-    play_specific, previous_media, repeat_media, shuffle_media, stop_media,
-)
 
 
 def _volume_fallback(direction: str, delta: int = 10, level: int | None = None) -> Dict[str, Any]:
@@ -2669,7 +2660,6 @@ _OLLAMA_HOST = OLLAMA_HOST
 CHAT_TIMEOUT_S = (10, 3600)
 
 
-from eli.execution.app_aliases import APP_ALIASES as _APP_ALIASES
 
 
 def _notify(title: str, msg: str):

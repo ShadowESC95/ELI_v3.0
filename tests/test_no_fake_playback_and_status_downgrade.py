@@ -13,7 +13,6 @@ import subprocess
 
 import pytest
 
-from eli.execution import executor_enhanced as ex
 from eli.execution.effectors import media as media_impl
 from eli.kernel.engine import _is_soft_informational_action
 
@@ -119,7 +118,7 @@ def test_dead_mpv_is_not_reported_as_playing(monkeypatch, _yt_env):
     """The core regression: mpv exits immediately, so nothing is playing."""
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: _FakeProc(rc=2))
 
-    result = ex.play_specific("some track", target="youtube")
+    result = media_impl.play_specific("some track", target="youtube")
 
     assert result.get("played") is not True
     assert "Playing" not in (result.get("response") or "")
@@ -129,7 +128,7 @@ def test_dead_mpv_falls_back_honestly(monkeypatch, _yt_env):
     """A failed spawn degrades to the browser and says so — no silent success."""
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: _FakeProc(rc=2))
 
-    result = ex.play_specific("some track", target="youtube")
+    result = media_impl.play_specific("some track", target="youtube")
 
     assert _yt_env, "should have fallen back to opening the browser"
     assert "direct playback failed" in (result.get("response") or "")
@@ -140,7 +139,7 @@ def test_failure_message_stays_speakable(monkeypatch, _yt_env):
     """`response` is read aloud by TTS — raw mpv stderr must not leak into it."""
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: _FakeProc(rc=2))
 
-    response = ex.play_specific("some track", target="youtube").get("response") or ""
+    response = media_impl.play_specific("some track", target="youtube").get("response") or ""
 
     for noise in ("ytdl_hook", "Traceback", "protocol handler", "compile-time"):
         assert noise not in response
@@ -157,7 +156,7 @@ def test_confirmed_load_is_reported_as_playing(monkeypatch, _yt_env):
     from eli.integrations.media import youtube_playback as yp
     monkeypatch.setattr(yp, "mpv_load_confirmed", lambda _sock: True)
 
-    result = ex.play_specific("some track", target="youtube")
+    result = media_impl.play_specific("some track", target="youtube")
 
     assert result.get("played") is True
     assert "Playing" in (result.get("response") or "")
@@ -173,7 +172,7 @@ def test_alive_but_unloaded_mpv_is_not_claimed_as_playing(monkeypatch, _yt_env):
     from eli.integrations.media import youtube_playback as yp
     monkeypatch.setattr(yp, "mpv_load_confirmed", lambda _sock: False)
 
-    result = ex.play_specific("some track", target="youtube")
+    result = media_impl.play_specific("some track", target="youtube")
 
     assert result.get("played") is not True
     assert result.get("pending") is True
@@ -191,7 +190,7 @@ def test_mpv_stderr_is_not_discarded(monkeypatch, _yt_env):
         return _FakeProc(rc=2)
 
     monkeypatch.setattr(subprocess, "Popen", _spy)
-    ex.play_specific("some track", target="youtube")
+    media_impl.play_specific("some track", target="youtube")
 
     assert captured["stderr"] is not subprocess.DEVNULL
     assert hasattr(captured["stderr"], "write"), "stderr must go somewhere readable"

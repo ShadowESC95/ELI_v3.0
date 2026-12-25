@@ -31,10 +31,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 def test_router_and_executor_share_the_one_table():
     """Identity, not equality — a copy would drift again."""
     from eli.execution.router_enhanced import APP_ALIASES as router_tbl
-    from eli.execution.executor_enhanced import _APP_ALIASES as exec_tbl
 
     assert router_tbl is APP_ALIASES
-    assert exec_tbl is APP_ALIASES
 
 
 def test_no_second_literal_table_remains():

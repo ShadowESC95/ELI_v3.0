@@ -15,7 +15,7 @@ To the reader that is the same tic the guard exists to stop.
 import pytest
 
 try:
-    from eli.kernel.engine import _is_repeat_of_recent, _opening_stem
+    from eli.kernel.stages.guards import _is_repeat_of_recent, _opening_stem
 except ImportError:
     from eli.kernel.stages.guards import _is_repeat_of_recent, _opening_stem
 

@@ -65,7 +65,7 @@ def test_play_specific_streaming_never_youtube(spoken, canonical, query, monkeyp
         lambda u: browser_calls.append(u) or True,
     )
 
-    from eli.execution.executor_enhanced import play_specific
+    from eli.execution.effectors.media import play_specific
 
     result = play_specific(query, spoken)
     assert result.get("target") == canonical

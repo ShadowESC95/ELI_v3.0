@@ -223,7 +223,7 @@ def test_a_real_search_still_goes_to_the_web():
 
 def test_the_goal_of_a_promise_does_not_pick_what_runs():
     try:
-        from eli.kernel.engine import _followthrough_may_run as may_run
+        from eli.kernel.stages.generation import _followthrough_may_run as may_run
     except ImportError:
         from eli.kernel.stages.generation import _followthrough_may_run as may_run
     asked = "what was i listening to last week, check the dates"

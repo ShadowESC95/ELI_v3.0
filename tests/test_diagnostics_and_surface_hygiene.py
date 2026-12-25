@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from eli.execution import router_enhanced as router
-from eli.kernel import engine as eng
+from eli.kernel.stages import guards
 
 
 def test_voice_agent_probes_the_live_tts_layer():
@@ -61,18 +61,18 @@ def test_live_tts_probe_reports_a_real_engine(monkeypatch, tmp_path):
 
 
 def test_unknown_failed_action_does_not_print_the_placeholder():
-    line = eng._failed_executor_surface("ok=false something broke").splitlines()[0]
+    line = guards._failed_executor_surface("ok=false something broke").splitlines()[0]
     assert "ACTION" not in line, f"placeholder leaked: {line!r}"
     assert line.strip(), "failure surface went empty"
 
 
 def test_known_failed_action_is_still_named():
-    line = eng._failed_executor_surface("'action': 'CLOSE_APP' ok=false").splitlines()[0]
+    line = guards._failed_executor_surface("'action': 'CLOSE_APP' ok=false").splitlines()[0]
     assert "CLOSE_APP" in line
 
 
 def test_action_sentinel_is_never_interpolated():
-    src = inspect.getsource(eng._failed_executor_surface)
+    src = inspect.getsource(guards._failed_executor_surface)
     code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
     assert 'act != "ACTION"' in code, "the sentinel is no longer excluded"
 

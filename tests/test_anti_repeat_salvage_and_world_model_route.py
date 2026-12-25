@@ -29,7 +29,7 @@ sentence containing one pre-empted every conversational route below it.
 """
 import pytest
 
-from eli.kernel.engine import (
+from eli.kernel.stages.guards import (
     _RepeatDetected,
     _redact_prior_replies,
     _strip_repeated_opening,

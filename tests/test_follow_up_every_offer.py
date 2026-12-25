@@ -315,7 +315,7 @@ def test_the_task_turn_is_chat_without_routing_or_resolving_eli_s_words_again(mo
 
 
 def test_the_model_is_told_what_the_message_is_a_reply_to():
-    from eli.kernel.engine import _follow_up_line
+    from eli.kernel.stages.prompt_assembly import _follow_up_line
     assert _follow_up_line() == ""
     facts = rc.turn_facts_var.set({"user_input": "Write the abstract"})
     agreed = rc.agreed_task_var.set({"said": "do 2", "message": "Write the abstract", "done": "Reminder set for 16:00."})
@@ -350,7 +350,7 @@ def test_the_commands_in_a_message_run_and_the_rest_of_it_is_answered(monkeypatc
 
 
 def test_the_model_is_told_the_commands_ran_and_to_claim_nothing_else():
-    from eli.kernel.engine import _follow_up_line
+    from eli.kernel.stages.prompt_assembly import _follow_up_line
     facts = rc.turn_facts_var.set({"user_input": "see, you can do it!"})
     agreed = rc.agreed_task_var.set({"said": "see, you can do it! open spotify", "message": "see, you can do it!",
                                      "done": "Opened app: Spotify", "rest_of_message": True})

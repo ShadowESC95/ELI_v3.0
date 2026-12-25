@@ -222,7 +222,7 @@ def test_play_specific_streaming_target_never_falls_through_to_youtube(monkeypat
 
     monkeypatch.setattr("eli.execution.media_runtime._play_on_streaming", _fake_streaming)
 
-    from eli.execution.executor_enhanced import play_specific
+    from eli.execution.effectors.media import play_specific
 
     for target, query in (("netflix", "puffin cove"), ("primevideo", "severance")):
         result = play_specific(query, target)
