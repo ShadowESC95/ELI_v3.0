@@ -388,11 +388,8 @@ def _ollama_unreachable_message(host: str, err) -> str:
     """Accurate, OS-specific 'Ollama unreachable' guidance: never the Net toggle (loopback and
     configured hosts are always allowed), but how to start Ollama and, for a remote box, its
     localhost-only binding and the firewall."""
-    try:
-        from eli.integrations.ollama.client import install_hint, normalise_host
-        shown, hint = normalise_host(host), install_hint()
-    except Exception:
-        shown, hint = (host or "http://127.0.0.1:11434"), "Install Ollama from https://ollama.com"
+    from eli.integrations.ollama.client import install_hint, normalise_host
+    shown, hint = normalise_host(host), install_hint()
     h = shown.lower()
     is_loopback = any(x in h for x in ("localhost", "127.", "::1", "0.0.0.0"))
     if is_loopback:

@@ -2091,7 +2091,7 @@ def musl_libc_hint() -> str | None:
         if candidate.exists():
             return (
                 "musl/Alpine libc detected — the glibc-linked AppImage needs gcompat, "
-                "or run ELI from source in a glibc Python 3.11 environment."
+                "or run ELI from source with a glibc build of Python."
             )
     return None
 

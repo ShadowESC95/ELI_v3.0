@@ -76,10 +76,9 @@ def test_lan_host_is_registered_with_netguard():
     netguard.unregister_local_service(host)
 
 
-def test_install_hint_is_os_specific(monkeypatch):
-    import sys as _sys
-    for plat, needle in (("darwin", "brew"), ("win32", "Start menu"), ("linux", "systemctl")):
-        monkeypatch.setattr(_sys, "platform", plat)
+def test_install_hint_is_os_specific(as_host):
+    for plat, needle in (("macos", "brew"), ("windows", "Start menu"), ("linux", "systemctl")):
+        as_host(plat)
         assert needle in client.install_hint()
 
 

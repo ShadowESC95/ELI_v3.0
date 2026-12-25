@@ -188,13 +188,10 @@ class OllamaSetupDialog(_PullsModels, QDialog):
         pop_row = QHBoxLayout()
         self._popular = QComboBox()
         self._popular.setMinimumWidth(180)
-        try:
-            from eli.integrations.ollama.client import POPULAR_OLLAMA_MODELS
-            self._popular.addItem("— choose —", "")
-            for tag in POPULAR_OLLAMA_MODELS:
-                self._popular.addItem(tag, tag)
-        except Exception:
-            self._popular.addItem("llama3.2:3b", "llama3.2:3b")
+        from eli.integrations.ollama.client import POPULAR_OLLAMA_MODELS
+        self._popular.addItem("— choose —", "")
+        for tag in POPULAR_OLLAMA_MODELS:
+            self._popular.addItem(tag, tag)
         pop_row.addWidget(self._popular, 1)
         btn_pull_pop = QPushButton("Pull")
         btn_pull_pop.setStyleSheet(_BTN_STYLE)

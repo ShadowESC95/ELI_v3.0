@@ -113,18 +113,19 @@ def _allow_via_netguard(base: str) -> None:
 
 def install_hint() -> str:
     """Per-OS guidance for getting Ollama running (shown when it's unreachable)."""
-    import sys
-    if sys.platform == "darwin":
+    from eli.utils.platform_compat import normalize_platform
+    where = normalize_platform()
+    if where == "macos":
         return ("Install Ollama from https://ollama.com/download (or `brew install ollama`), "
                 "then open the Ollama app — it runs in the menu bar. "
-                "Pull a model with `ollama pull llama3.2`.")
-    if sys.platform.startswith("win"):
+                "Pull a model with `ollama pull <model>`.")
+    if where == "windows":
         return ("Install Ollama from https://ollama.com/download — it starts automatically "
                 "and lives in the system tray. If it isn't running, launch \"Ollama\" from "
-                "the Start menu. Pull a model with `ollama pull llama3.2`.")
+                "the Start menu. Pull a model with `ollama pull <model>`.")
     return ("Install Ollama with `curl -fsSL https://ollama.com/install.sh | sh`, then start it "
             "with `systemctl --user start ollama` (or run `ollama serve`). "
-            "Pull a model with `ollama pull llama3.2`.")
+            "Pull a model with `ollama pull <model>`.")
 
 
 def _get(path: str, timeout: int = 10) -> Dict[str, Any]:
@@ -506,7 +507,7 @@ def chat_completion(
     if not resolved_model:
         models = list_models()
         if not models:
-            return "[No Ollama models installed. Pull one with: ollama pull llama3.2]"
+            return "[No Ollama models installed. Pull one with: ollama pull <model>]"
         resolved_model = models[0]
 
     temperature = float(kwargs.get("temperature", 0.55))
