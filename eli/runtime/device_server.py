@@ -76,9 +76,8 @@ class DeviceServer:
 
     def _save(self) -> None:
         try:
-            tmp = _registry_path().with_suffix(".json.part")
-            tmp.write_text(json.dumps(self._devices, ensure_ascii=False, indent=2), encoding="utf-8")
-            tmp.replace(_registry_path())
+            from eli.core.secure_io import secure_write_text
+            secure_write_text(_registry_path(), json.dumps(self._devices, ensure_ascii=False, indent=2))
         except Exception:
             log.debug("device_server: registry save failed", exc_info=True)
 

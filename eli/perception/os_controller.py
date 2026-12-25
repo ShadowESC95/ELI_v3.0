@@ -169,7 +169,6 @@ def _ways_record(kind: str) -> Dict[str, Any]:
 def _note_outcome(kind: str, outcome: Dict[str, Any]) -> None:
     """Keep what a way did on this desktop: its time when it worked, and its last status."""
     import json
-    import tempfile
     if outcome.get("status") in ("unavailable", "skipped", "cancelled"):
         return
     with _RECORD_LOCK:
@@ -181,13 +180,9 @@ def _note_outcome(kind: str, outcome: Dict[str, Any]) -> None:
             way["times"] = (list(way.get("times") or []) + [round(float(outcome["seconds"]), 3)])[-TIMES_KEPT:]
         way["last"] = outcome["status"]
         way["at"] = time.time()
-        target = _record_file()
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            fd, scratch = tempfile.mkstemp(prefix=target.name + ".", suffix=".tmp", dir=str(target.parent))
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, indent=1)
-            os.replace(scratch, target)
+            from eli.core.secure_io import secure_write_text
+            secure_write_text(_record_file(), json.dumps(data, indent=1), mode=0o644)
         except OSError:
             log.debug("could not keep the screen-capture record", exc_info=True)
 

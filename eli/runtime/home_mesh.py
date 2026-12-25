@@ -147,9 +147,8 @@ def _load_state() -> Dict[str, Any]:
 
 def _save_state(state: Dict[str, Any]) -> None:
     try:
-        tmp = _state_path().with_suffix(".json.part")
-        tmp.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(_state_path())
+        from eli.core.secure_io import secure_write_text
+        secure_write_text(_state_path(), json.dumps(state, indent=2, ensure_ascii=False))
     except Exception:
         log.debug("home_mesh: save_state failed", exc_info=True)
 

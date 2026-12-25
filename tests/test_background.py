@@ -1,8 +1,11 @@
 """Tests for the background task manager, the cost/should-background heuristic,
 and the CHECK_JOB / BACKGROUND_JOBS executor actions. No model required."""
 
-import pytest
+import os
+import stat
 import time
+
+import pytest
 
 from eli.runtime.background_tasks import BackgroundTasks
 
@@ -216,6 +219,15 @@ def test_the_record_outlives_the_session_and_a_cut_off_job_reads_as_cut_off(tmp_
     assert again.get(done)["status"] == "done" and again.get(done)["note"] == "2 of 2 read"
     assert again.get(cut)["status"] == "interrupted" and again.get(cut)["meta"]["targets"] == ["/b"]
     assert again.submit("next", lambda: 1) > cut
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_the_job_record_is_the_owners_alone(tmp_path):
+    """The record holds what each job was asked to do, and it was written readable by every account on the machine."""
+    ledger = tmp_path / "runtime" / "jobs.json"
+    bt = BackgroundTasks(max_workers=1, ledger=str(ledger))
+    bt.wait(bt.submit("read the folder", lambda: {"ok": True, "content": "read"}), timeout=5)
+    assert ledger.is_file() and stat.S_IMODE(ledger.stat().st_mode) & 0o077 == 0
 
 
 def test_someone_is_told_when_their_job_ends():

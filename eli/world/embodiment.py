@@ -43,7 +43,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -184,10 +183,8 @@ def _read_open(path) -> Dict[str, Dict[str, Any]]:
 
 
 def _write_open(path, open_: Dict[str, Dict[str, Any]]) -> None:
-    fd, scratch = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump({"open": open_}, fh, ensure_ascii=False, default=str)
-    os.replace(scratch, path)
+    from eli.core.secure_io import secure_write_text
+    secure_write_text(path, json.dumps({"open": open_}, ensure_ascii=False, default=str), mode=0o644)
 
 
 Change = Callable[[Dict[str, Dict[str, Any]], float], Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]]

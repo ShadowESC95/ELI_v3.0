@@ -649,15 +649,23 @@ class VectorStore:
         """Both files written whole to a temporary name and moved into place, so an interrupted save
         never leaves a truncated index or metadata; the embedder that made them recorded beside them."""
         import json as _json
-        tmp = self._index_path + ".tmp"
-        faiss.write_index(index, tmp)
-        os.replace(tmp, self._index_path)
+        import tempfile
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(self._index_path) + ".", suffix=".tmp",
+                                   dir=os.path.dirname(self._index_path) or ".")
+        os.close(fd)
+        try:
+            faiss.write_index(index, tmp)
+            os.replace(tmp, self._index_path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                log.debug("the index's scratch file was not removed", exc_info=True)
+            raise
         _dump_meta(self._meta_path, meta)
         if getattr(self, "_embedder", None) is not None:
-            tmp = self._identity_path() + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                _json.dump(self._identity(), f)
-            os.replace(tmp, self._identity_path())
+            from eli.core.secure_io import secure_write_text
+            secure_write_text(self._identity_path(), _json.dumps(self._identity()), mode=0o644)
 
     def _save_async(self) -> None:
         if getattr(self, "_discarded", False):
@@ -874,10 +882,8 @@ def _load_meta(meta_path: str):
 def _dump_meta(meta_path: str, meta) -> None:
     """Persist vector metadata as JSON, then retire any legacy pickle."""
     import json as _json
-    tmp = meta_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        _json.dump(meta, f, ensure_ascii=False, default=str)
-    os.replace(tmp, meta_path)
+    from eli.core.secure_io import secure_write_text
+    secure_write_text(meta_path, _json.dumps(meta, ensure_ascii=False, default=str))
     legacy = _legacy_meta_path(meta_path)
     try:
         if os.path.exists(legacy):

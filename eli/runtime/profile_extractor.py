@@ -1614,12 +1614,9 @@ def _set_pending(session_id: str, entry: dict | None) -> None:
 
 
 def _write_pending(rows: list) -> None:
-    path = _pending_path()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(rows, indent=1), encoding="utf-8")
-        tmp.replace(path)
+        from eli.core.secure_io import secure_write_text
+        secure_write_text(_pending_path(), json.dumps(rows, indent=1))
     except OSError:
         log.warning("profile_extractor: the list of notes still to write was not saved", exc_info=True)
 

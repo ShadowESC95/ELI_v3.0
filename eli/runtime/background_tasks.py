@@ -154,11 +154,8 @@ class BackgroundTasks:
             rows = [{k: getattr(t, k) for k in _LEDGER_FIELDS} for t in self._tasks.values()
                     if t.status != "scheduled" and now - (t.finished or now) < _tunable("cog.jobs_kept_days") * 86400]
         try:
-            os.makedirs(os.path.dirname(self._ledger), exist_ok=True)
-            tmp = f"{self._ledger}.{os.getpid()}.tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(rows, fh, ensure_ascii=False, default=str)
-            os.replace(tmp, self._ledger)
+            from eli.core.secure_io import secure_write_text
+            secure_write_text(self._ledger, json.dumps(rows, ensure_ascii=False, default=str))
         except OSError:
             log.debug("job record not written", exc_info=True)
 

@@ -3,7 +3,9 @@ note never came) wait on the list of notes still to write, and are read once eac
 model the owner loaded."""
 from __future__ import annotations
 
+import os
 import sqlite3
+import stat
 
 import pytest
 
@@ -49,6 +51,14 @@ def test_sessions_never_read_wait_for_a_note_oldest_first(db):
     assert PE.queue_unread_sessions(running="running") == 2
     assert [(p["session_id"], p["user_id"]) for p in PE.pending_session_summaries()] == [("older", "u1"), ("old", "u1")]
     assert PE.queue_unread_sessions(running="running") == 0, "a session already waiting is not listed twice"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_the_list_of_notes_to_write_is_the_owners_alone(db, tmp_path):
+    """It names whose conversations wait to be read, and it was written readable by every account on the machine."""
+    PE.queue_unread_sessions(running="running")
+    listed = tmp_path / "pending.json"
+    assert listed.is_file() and stat.S_IMODE(listed.stat().st_mode) & 0o077 == 0
 
 
 def test_with_no_model_loaded_nothing_is_read_and_nothing_is_lost(db):
