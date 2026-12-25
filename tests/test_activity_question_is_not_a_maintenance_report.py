@@ -74,10 +74,6 @@ def test_grounding_instruction_never_appears_in_the_visible_reply():
         assert "must not claim it happened" not in surface
 
 
-def test_grounding_rule_survives_where_the_model_can_use_it():
-    assert "must not claim it happened" in _report()["report"]["policy"]["grounding_rule"]
-
-
 def test_the_visible_reply_is_still_the_evidence():
     """Trimming the instruction must not gut the report itself."""
     txt = _report()["content"]

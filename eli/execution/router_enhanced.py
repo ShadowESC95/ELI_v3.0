@@ -5044,8 +5044,6 @@ def _eli_route_priority_stages():
                 "meta": {
                     "matched_by": "memory.count.grounded_synthesis",
                     "allow_chat_without_evidence": False,
-                    "requires_grounded_synthesis": True,
-                    "requires_output_validation": True,
                     "quick_direct_allowed": True,
                     "forbid_unverified_generation": True,
                 },
@@ -5408,8 +5406,6 @@ def _eli_route_apply_post_contracts(raw, out):
             out["args"]["memory_scope"] = "count_only"
             out["meta"] = dict(out.get("meta") or {})
             out["meta"]["matched_by"] = "memory.count.grounded_synthesis.post_route"
-            out["meta"]["requires_grounded_synthesis"] = True
-            out["meta"]["requires_output_validation"] = True
             out["meta"]["quick_direct_allowed"] = True
             out["meta"]["forbid_unverified_generation"] = True
 

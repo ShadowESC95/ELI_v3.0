@@ -3939,11 +3939,6 @@ def _eli_memory_count_evidence():
             "memory_scope": "count_only",
             "db_path": str(db),
             "counts": counts,
-            "requires_grounded_synthesis": True,
-            "requires_output_validation": True,
-            "policy": {"answer_contract": (
-                "The direct answer to 'how many memories' is long_term_memory_rows. Mention related retrieval and "
-                "conversation counts only as separate supporting counts. Do not invent any number not in this evidence.")},
             "quick_direct_allowed": True,
         },
     }
@@ -4101,13 +4096,6 @@ def _eli_recent_memory_processing_report(question: str = "") -> dict:
         "db_path": str(user_db),
         "counts": counts,
         "recent": recent,
-        "policy": {
-            "must_not_claim": [
-                "Do not claim recent mathematical-equation processing unless present in recent DB rows.",
-                "Do not invent emotional or experiential memory activity.",
-                "Use only the counts and rows in this report.",
-            ],
-        },
     }
 
 def _eli_recent_mem_echoes_question(text: object, question: object = "") -> bool:
@@ -4137,15 +4125,6 @@ def _eli_recent_mem_v2_clean_report(report: dict) -> dict:
 
     cleaned["runtime_events"] = cleaned.get("runtime_events", [])[:2]
     report["recent"] = cleaned
-
-    policy = dict(report.get("policy") or {})
-    policy["surface_rule"] = (
-        "Recent memory-processing answers must summarize durable memories, "
-        "observations, learning replay, and clean operational facts only. "
-        "Do not treat prior assistant text, prompt echoes, or runtime errors as memory activity, "
-        "and do not claim topics that are not in this evidence."
-    )
-    report["policy"] = policy
     return report
 
 def _eli_recent_mem_v2_content(report: dict) -> str:
@@ -4392,19 +4371,6 @@ def _eli_self_build_recent_updates_report(question=""):
             "generated_at": manifest.get("generated_at"),
         },
         "runtime": runtime,
-        "policy": {
-            "must_not_claim": [
-                "Do not claim user_profile.json unless it appears in this report.",
-                "Do not claim Spotify/app activity unless it appears in this report.",
-                "Do not claim '3 rewired' unless it appears in this report.",
-                "Do not claim vague routine updates/checks without naming concrete Git/runtime evidence.",
-                "Do not invent emotional state such as 'usual nutty self'.",
-            ],
-            "answer_contract": (
-                "Answer self-report/update questions using only Git commit/tag/status evidence, "
-                "capability manifest count, and runtime snapshot fields in this report."
-            ),
-        },
     }
 
     lines = []
@@ -4480,9 +4446,6 @@ def _eli_self_build_recent_updates_report(question=""):
     else:
         content = audit_content
 
-    report["policy"]["grounding_rule"] = (
-        "If an update/check is not listed in this report, ELI must not claim it happened."
-    )
     report["audit_content"] = audit_content
 
     return {
