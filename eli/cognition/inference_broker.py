@@ -197,16 +197,10 @@ def _person_waiting() -> bool:
 
 def _model_load_in_progress() -> bool:
     """A model is being loaded or switched (gguf_inference holds its load lock, or a reload is under way)."""
-    try:
-        from eli.cognition import gguf_inference as gi
-    except ImportError:
-        return False
-    if (getattr(gi, "_reload_state", None) or {}).get("in_progress"):
+    from eli.cognition import gguf_inference as gi
+    if gi._reload_state.get("in_progress") or not gi._LOADING.acquire(blocking=False):
         return True
-    loading = getattr(gi, "_LOADING", None)
-    if loading is None or not loading.acquire(blocking=False):
-        return loading is not None
-    loading.release()
+    gi._LOADING.release()
     return False
 
 

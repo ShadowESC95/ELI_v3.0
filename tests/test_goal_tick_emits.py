@@ -21,22 +21,24 @@ def _no_rule_of_the_owners_is_left():
         gate.allow_own_work(this, False)
 
 
-def test_a_goal_tick_is_handed_to_the_queue_with_the_proposal_as_its_payload(monkeypatch):
+def test_a_goal_tick_is_handed_to_the_queue_with_the_proposal_as_its_payload(tmp_path, monkeypatch):
     from eli.planning import proposal_queue
-    taken = {}
-
-    def queue(kind, payload, source="unknown", priority=50, **rest):
-        taken.update(kind=kind, payload=payload, source=source, rest=rest)
-        return {"id": "p1", "kind": kind}
-
-    monkeypatch.setattr(proposal_queue, "append_governed_proposal", queue)
+    queue_and_goals(tmp_path, monkeypatch)
     proposal = {"title": "Goal tick: tidy", "summary": "tidy up", "kind": "mission_goal", "source": "goal_mission_layer",
-                "metadata": {"goal_id": "g1"}, "requested_action": {"type": "goal_tick", "goal_id": "g1"}}
+                "metadata": {"goal_id": "g1"}, "requested_action": {"type": "goal_tick", "goal_id": "g1"},
+                "emitter": goal_tick.EMITTER}
     out = goal_tick._emit_governed_proposal(proposal)
     assert out["ok"], out
-    assert taken["kind"] == "mission_goal" and taken["source"] == "goal_mission_layer"
-    assert taken["payload"]["requested_action"]["goal_id"] == "g1" and taken["payload"]["title"] == "Goal tick: tidy"
-    assert "metadata" not in taken["rest"], "only what the queue takes is passed by name"
+    (rec,) = proposal_queue.read_records()
+    assert (rec.kind, rec.source, rec.emitter) == ("mission_goal", "goal_mission_layer", goal_tick.EMITTER)
+    assert rec.payload["requested_action"]["goal_id"] == "g1" and rec.payload["title"] == "Goal tick: tidy"
+
+
+def test_a_proposal_with_no_kind_is_refused_not_queued(tmp_path, monkeypatch):
+    from eli.planning import proposal_queue
+    queue_and_goals(tmp_path, monkeypatch)
+    out = goal_tick._emit_governed_proposal({"title": "t", "reason": "r"})
+    assert not out["ok"] and "kind" in out["error"] and proposal_queue.read_records() == []
 
 
 def test_a_goal_tick_waits_for_the_user_and_is_asked_once(tmp_path, monkeypatch):

@@ -949,12 +949,8 @@ def _h_cancel_code_fix(a, args):
 
 
 def _h_confirm_code_fix(a, args):
-    try:
-        from eli.runtime import code_examiner as _ce
-        from eli.runtime.self_improvement import get_self_improvement
-    except Exception as _imp_exc:
-        msg = f"Fix engine unavailable: {_imp_exc}"
-        return {'ok': False, 'action': a, 'error': str(_imp_exc), 'content': msg, 'response': msg}
+    from eli.runtime import code_examiner as _ce
+    from eli.runtime.self_improvement import get_self_improvement
 
     pending = dict(args) if isinstance(args, dict) and args.get('findings') is not None else _ce.fix_offered()
     _ce.withdraw_fix()

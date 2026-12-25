@@ -5,14 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from eli.plugins.base import Plugin
-try:
-    from eli.core import config
-except Exception:
-    class _Cfg:
-        @staticmethod
-        def get(key, default=None):
-            return default
-    config = _Cfg()  # type: ignore
+from eli.core import config
 
 _playwright = None
 _browser = None

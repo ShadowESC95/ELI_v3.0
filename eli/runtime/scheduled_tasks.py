@@ -295,20 +295,13 @@ def _pause(seconds: float) -> bool:
     """Wait `seconds`; True (at once) when ELI starts closing meanwhile. A job waiting here holds a
     worker thread, and ELI's exit waits for those: with time.sleep a close waited out a job's whole
     15-minute wait for the model."""
-    try:
-        from eli.cognition.gguf_inference import _wait_or_shutdown
-    except ImportError:
-        time.sleep(seconds)
-        return False
+    from eli.cognition.gguf_inference import _wait_or_shutdown
     return _wait_or_shutdown(seconds)
 
 
 def _wait_foreground_idle() -> Optional[Dict[str, Any]]:
     """Block until no user-facing turn is active, or return a defer dict."""
-    try:
-        from eli.cognition.inference_broker import foreground_recently_active as _fra
-    except Exception:
-        return None
+    from eli.cognition.inference_broker import foreground_recently_active as _fra
     _waited = 0.0
     while _waited < _FOREGROUND_WAIT_TIMEOUT:
         try:
@@ -350,29 +343,25 @@ def _arm(pid: str, request: str, when_ts: float, when_spec: str, kind: str,
         meta["project"] = project
 
     def worker(req, *a, **k):
-        try:
-            from eli.cognition.gguf_inference import is_loaded as _model_loaded
-        except Exception:
-            _model_loaded = None
-        if _model_loaded is not None:
-            _waited = 0.0
-            while _waited < _MODEL_WAIT_TIMEOUT:
-                try:
-                    if _model_loaded():
-                        break
-                except Exception:
+        from eli.cognition.gguf_inference import is_loaded as _model_loaded
+        _waited = 0.0
+        while _waited < _MODEL_WAIT_TIMEOUT:
+            try:
+                if _model_loaded():
                     break
-                if _pause(_MODEL_WAIT_POLL):
-                    return dict(_CLOSING)
-                _waited += _MODEL_WAIT_POLL
-            else:
-                log.info(
-                    f"[SCHEDULED] skipped {kind}: main model not loaded within "
-                    f"{int(_MODEL_WAIT_TIMEOUT)}s — VRAM interlock (won't cold-load a second model)"
-                )
-                return {"ok": False, "skipped": True, "reason": "model_not_loaded_vram_interlock",
-                        "said": f"the model was not loaded within {int(_MODEL_WAIT_TIMEOUT // 60)} minutes; "
-                                f"it runs once the model is up"}
+            except Exception:
+                break
+            if _pause(_MODEL_WAIT_POLL):
+                return dict(_CLOSING)
+            _waited += _MODEL_WAIT_POLL
+        else:
+            log.info(
+                f"[SCHEDULED] skipped {kind}: main model not loaded within "
+                f"{int(_MODEL_WAIT_TIMEOUT)}s — VRAM interlock (won't cold-load a second model)"
+            )
+            return {"ok": False, "skipped": True, "reason": "model_not_loaded_vram_interlock",
+                    "said": f"the model was not loaded within {int(_MODEL_WAIT_TIMEOUT // 60)} minutes; "
+                            f"it runs once the model is up"}
         _fg = _wait_foreground_idle()
         if _fg is not None:
             return _fg

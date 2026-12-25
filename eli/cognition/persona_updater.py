@@ -321,10 +321,7 @@ def update_persona_overlay(memory: Any = None) -> Dict[str, Any]:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
-    try:
-        from eli.cognition.persona import update_auto_sections
-    except Exception as exc:
-        return {"ok": False, "error": f"persona.update_auto_sections unavailable: {exc}"}
+    from eli.cognition.persona import update_auto_sections
 
     agent_memory = None
     try:
@@ -584,10 +581,7 @@ def update_user_profile_overlay(memory: Any = None) -> Dict[str, Any]:
             return {"ok": True, "skipped": True, "reason": "debounce"}
         _USER_PROFILE_LAST_RUN = now
 
-    try:
-        from eli.kernel.state import load_user_profile, update_user_profile
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
+    from eli.kernel.state import load_user_profile, update_user_profile
 
     updates: Dict[str, Any] = {}
 

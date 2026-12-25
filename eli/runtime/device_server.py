@@ -1077,11 +1077,8 @@ def _dedupe_bluetooth_entries(found: List[dict]) -> List[dict]:
 
 def _enrich_bt_discover_results(found: List[dict]) -> None:
     """Resolve real names + device type (headphones vs printer vs adapter)."""
-    try:
-        from eli.runtime import bt_platform as bp
-        from eli.runtime.device_drivers import BluetoothDriver as BT
-    except Exception:
-        return
+    from eli.runtime import bt_platform as bp
+    from eli.runtime.device_drivers import BluetoothDriver as BT
     bp.ensure_radio()
     known_by_name: Dict[str, str] = {}
     try:

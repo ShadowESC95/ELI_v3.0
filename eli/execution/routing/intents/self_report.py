@@ -193,18 +193,12 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
                    matched_by="router.explain_last_response.metrics",
                    need_grounding=True, allow_chat_without_evidence=False)
 
-    try:
-        from eli.cognition.correction_patterns import (
-            is_correction_query as _is_corr_q,
-            is_model_identity_dispute as _is_model_dispute,
-            is_runtime_recheck_correction as _is_runtime_recheck,
-            is_codebase_health_query as _is_codebase_health,
-        )
-    except Exception:
-        _is_corr_q = lambda t: False  # noqa: E731
-        _is_model_dispute = lambda t: False  # noqa: E731
-        _is_runtime_recheck = lambda t: False  # noqa: E731
-        _is_codebase_health = lambda t: False  # noqa: E731
+    from eli.cognition.correction_patterns import (
+        is_correction_query as _is_corr_q,
+        is_model_identity_dispute as _is_model_dispute,
+        is_runtime_recheck_correction as _is_runtime_recheck,
+        is_codebase_health_query as _is_codebase_health,
+    )
     if _is_model_dispute(low):
         return _mk("RUNTIME_STATUS", {}, 0.98, matched_by="router.model_identity_dispute",
                    allow_chat_without_evidence=False, meta_extra={"spoken_as_remark": True})

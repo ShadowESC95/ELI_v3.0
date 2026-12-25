@@ -94,10 +94,7 @@ def contributes_topics(text: str) -> bool:
     text = str(text or "").strip()
     if not text:
         return False
-    try:
-        from eli.kernel.engine import _is_brief_phatic_prompt as _phatic
-    except Exception:
-        return True
+    from eli.kernel.engine import _is_brief_phatic_prompt as _phatic
     try:
         return not _phatic(text.lower())
     except Exception:

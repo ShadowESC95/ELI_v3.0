@@ -6,28 +6,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict
 
-try:
-    from eli.core.portable_paths import PROJECT_ROOT, make_portable_path_value, resolve_path_value
-except Exception:
-    PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
-    def resolve_path_value(value: Any, root: str | Path | None = None) -> Any:
-        if not isinstance(value, str) or not value.strip() or "://" in value:
-            return value
-        expanded = os.path.expandvars(os.path.expanduser(value.strip()))
-        p = Path(expanded)
-        if p.is_absolute():
-            return str(p)
-        return str((Path(root or PROJECT_ROOT).resolve() / p).resolve())
-
-    def make_portable_path_value(value: Any, root: str | Path | None = None) -> Any:
-        if not isinstance(value, str) or not value.strip() or "://" in value:
-            return value
-        root_path = Path(root or PROJECT_ROOT).resolve()
-        try:
-            return str(Path(value).expanduser().resolve().relative_to(root_path)).replace("\\", "/")
-        except Exception:
-            return value
+from eli.core.portable_paths import PROJECT_ROOT, make_portable_path_value, resolve_path_value
 
 from eli.core.paths import get_paths
 

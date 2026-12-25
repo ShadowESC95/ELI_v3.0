@@ -9,10 +9,7 @@ log = get_logger(__name__)
 
 
 def _consume_generator(gen: Any) -> str:
-    try:
-        from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as _done
-    except Exception:
-        _done = "__MAIN_REPLY_DONE__"
+    from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as _done
     parts: list[str] = []
     try:
         for chunk in gen:

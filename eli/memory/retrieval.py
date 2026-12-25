@@ -136,12 +136,9 @@ def assess_shown_claims(hits: Any) -> int:
     are rendered into the prompt (eli/memory/unified_retrieval.format_verified_memory_block): every
     claim retrieval gathered used to be assessed, so the claims' calibration was trained on claims no
     reply ever rested on. How many were assessed."""
-    try:
-        from eli.cognition.epistemics import CLAIM, assess, claim_request_id
-        from eli.kernel.request_context import request_id_var, turn_facts_var
-        from eli.memory import claims as _claims
-    except ImportError:
-        return 0
+    from eli.cognition.epistemics import CLAIM, assess, claim_request_id
+    from eli.kernel.request_context import request_id_var, turn_facts_var
+    from eli.memory import claims as _claims
     rid = str(request_id_var.get() or "")
     facts = turn_facts_var.get()
     if not rid or facts is None:

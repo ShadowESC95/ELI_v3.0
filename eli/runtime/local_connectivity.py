@@ -541,11 +541,8 @@ def refresh_bluetooth_audio() -> None:
     """Best-effort: wake A2DP profiles on connected BT devices so sinks appear in pactl."""
     if not find_program("pactl") or not find_program("bluetoothctl"):
         return
-    try:
-        from eli.runtime import bt_platform as bp
-        from eli.runtime.device_drivers import BluetoothDriver as BT
-    except Exception:
-        return
+    from eli.runtime import bt_platform as bp
+    from eli.runtime.device_drivers import BluetoothDriver as BT
     bp.ensure_radio()
     _, cards = _sh(["pactl", "list", "short", "cards"], timeout=10)
     for dev in bp.list_known_devices():

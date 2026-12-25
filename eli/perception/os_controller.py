@@ -871,11 +871,7 @@ def mouse_click(button: str = "left", x: Optional[int] = None, y: Optional[int] 
 @entry_point("os_control", "click where you look")
 def gaze_click(button: str = "left", double: bool = False) -> Dict[str, Any]:
     """Click where the user is looking (the gaze engine's live point). Needs gaze tracking running."""
-    try:
-        from eli.perception.gaze_engine import get_last_gaze, is_gaze_running
-    except Exception as e:
-        return {"ok": False, "error": f"gaze engine unavailable: {e}",
-                "content": "Gaze tracking isn't available.", "response": "Gaze tracking isn't available."}
+    from eli.perception.gaze_engine import get_last_gaze, is_gaze_running
     try:
         if not is_gaze_running():
             return {"ok": False, "error": "gaze engine not running",

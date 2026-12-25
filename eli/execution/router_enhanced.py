@@ -91,11 +91,7 @@ def _keep_last_used_path(path: str) -> None:
 def _eli_latest_screenshot() -> str | None:
     """The path to ELI's most recent screenshot, or None: eli.perception.os_controller.latest_screenshot
     is the one owner of where screenshots land and which is newest (this kept its own folder scan)."""
-    try:
-        from eli.perception.os_controller import latest_screenshot
-    except ImportError:
-        _SWLOG.debug("latest screenshot reader unavailable", exc_info=True)
-        return None
+    from eli.perception.os_controller import latest_screenshot
     try:
         return latest_screenshot()
     except (OSError, ValueError, TypeError):

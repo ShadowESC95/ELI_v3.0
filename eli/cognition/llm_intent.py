@@ -109,10 +109,7 @@ def _catalogue_prompt_lines(catalogue: List[str], with_args: bool = False) -> st
     """"NAME: description" for each action, from the map the capabilities doc is written from: with bare names the
     model could not tell near neighbours apart (ANALYZE_PDF and SUMMARIZE_FILE, FIX_FILE and CODE_SOLVE).
     `with_args`: what each takes too."""
-    try:
-        from eli.tools.registry.capabilities_doc import _C
-    except Exception:
-        _C = {}
+    from eli.tools.registry.capabilities_doc import _C
     lines = []
     for a in catalogue:
         desc = _C.get(a, (None, None, None))[1]
@@ -175,11 +172,8 @@ def normalize_args(args: Dict[str, Any]) -> Dict[str, Any]:
 @lru_cache(maxsize=1)
 def _catalogue_words() -> frozenset:
     """Every word in what ELI can do: the action names, what each does, how it is asked for."""
-    try:
-        from eli.execution.route_contracts import _GRAMMAR
-        from eli.tools.registry.capabilities_doc import _C, action_words
-    except Exception:
-        return frozenset()
+    from eli.execution.route_contracts import _GRAMMAR
+    from eli.tools.registry.capabilities_doc import _C, action_words
     words = set()
     for name in _C:
         words.update(re.findall(r"[a-z]{3,}", action_words(name)))

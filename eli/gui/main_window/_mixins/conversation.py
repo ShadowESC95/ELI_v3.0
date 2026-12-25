@@ -1111,10 +1111,7 @@ class ConversationMixin:
                 _response_streamed = False
                 _storage_handled = False
                 _was_cancelled = False
-                try:
-                    from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as _MAIN_REPLY_DONE
-                except Exception:
-                    _MAIN_REPLY_DONE = "__MAIN_REPLY_DONE__"
+                from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as _MAIN_REPLY_DONE
 
                 def _generation_cancelled() -> bool:
                     if getattr(self, "_cancel_stream_requested", False):

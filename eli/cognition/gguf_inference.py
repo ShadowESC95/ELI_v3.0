@@ -640,23 +640,9 @@ _live_runtime_override: Optional[Dict[str, Any]] = None
 _ELI_EFFECTIVE_RUNTIME_REPORT: Dict[str, Any] = {}
 _load_failed: bool = False
 _last_load_error: Optional[str] = None
-try:
-    from eli.runtime.native_locks import LLAMA_CPP_NATIVE_LOCK as _LLM_CALL_LOCK
-except Exception:
-    _LLM_CALL_LOCK = threading.RLock()
+from eli.runtime.native_locks import LLAMA_CPP_NATIVE_LOCK as _LLM_CALL_LOCK
 
-try:
-    from eli.runtime.native_locks import FOREGROUND_WAITING as _FG_PRIORITY, foreground_waiting
-except Exception:
-    _FG_PRIORITY = threading.Event()
-
-    @contextmanager
-    def foreground_waiting():
-        _FG_PRIORITY.set()
-        try:
-            yield
-        finally:
-            _FG_PRIORITY.clear()
+from eli.runtime.native_locks import FOREGROUND_WAITING as _FG_PRIORITY, foreground_waiting
 _LLAMA_ABORT_CB = None
 _SHUTDOWN = threading.Event()
 _USER_CANCEL = threading.Event()

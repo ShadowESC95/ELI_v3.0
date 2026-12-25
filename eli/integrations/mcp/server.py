@@ -27,11 +27,7 @@ _CLIENT = {"name": ""}
 
 
 def _exposed_actions() -> List[str]:
-    try:
-        from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
-    except Exception:
-        log.debug("mcp.server: action surface unavailable", exc_info=True)
-        return []
+    from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
     return [a for a in sorted(set(SUPPORTED_ACTIONS)) if gate.mcp_may(a)[0]]
 
 

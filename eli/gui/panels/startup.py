@@ -1790,10 +1790,7 @@ class FirstBootWizard(QDialog):
 
     def _models_for_hw_recommend(self) -> List[Dict[str, Any]]:
         """Prefer the wizard's selected/downloaded model over largest-on-disk."""
-        try:
-            from eli.core.hardware_profile import discover_models, _is_embedder_path
-        except Exception:
-            return []
+        from eli.core.hardware_profile import discover_models, _is_embedder_path
         sel = self._wiz_path.text().strip() or self._selected_path
         if sel:
             try:

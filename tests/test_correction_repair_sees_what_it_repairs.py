@@ -141,7 +141,6 @@ def _repair(monkeypatch, model_reply, *, turns=None, said=_CORRECTION, last_resp
     eng._store_assistant_turn = stored.append
     if last_response is not None:
         eng._last_response = last_response
-    monkeypatch.setattr(engine, "_get_inference_broker", None)
     monkeypatch.setattr(engine, "get_self_improvement", lambda: None)
     monkeypatch.setattr(engine.gguf_inference, "chat_completion", _chat)
     out = eng._correction_repair(said, {})

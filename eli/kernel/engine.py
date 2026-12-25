@@ -72,15 +72,9 @@ from eli.kernel.stages._common import _phatic_rapport_style_rule  # noqa: F401
 
 
 
-try:
-    from eli.cognition import gguf_inference
-except Exception:
-    gguf_inference = None
+from eli.cognition import gguf_inference
 
-try:
-    from eli.cognition.inference_broker import get_broker as _get_inference_broker
-except ImportError:
-    _get_inference_broker = None
+from eli.cognition.inference_broker import get_broker as _get_inference_broker
 
 
 _ELI_MAX_INPUT_LEN = int(__import__("os").environ.get("ELI_MAX_INPUT_LEN", "8192"))
@@ -1159,8 +1153,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         loader published, else the operator's setting, else auto for this model on this machine
         (gguf_inference.context_window). 0 when there is no model to size for, never a constant."""
         try:
-            if gguf_inference is not None:
-                return max(0, int(gguf_inference.context_window()))
+            return max(0, int(gguf_inference.context_window()))
         except Exception:
             logging.getLogger(__name__).debug("context window unreadable", exc_info=True)
         return 0
@@ -1192,11 +1185,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         gen = self._generation_settings()
         model_name = ""
         try:
-            if gguf_inference is not None and hasattr(
-                gguf_inference, "get_model_path"):
-                model_path = gguf_inference.get_model_path()
-                if model_path:
-                    model_name = Path(str(model_path)).name
+            model_path = gguf_inference.get_model_path()
+            if model_path:
+                model_name = Path(str(model_path)).name
         except Exception:
             model_name = ""
 
@@ -1440,14 +1431,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             snap["model_name"] = str(snap["model_path"] or "unknown")
 
-        llm = None
-        try:
-            if gguf_inference is not None:
-                llm = getattr(gguf_inference, "_llm", None)
-                if llm is None and hasattr(gguf_inference, "get_model"):
-                    llm = gguf_inference.get_model()
-        except Exception:
-            llm = None
+        llm = gguf_inference._llm
 
         if llm is not None:
             for attr_name, key in (
@@ -1989,27 +1973,19 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         """
         if not self._gguf_available:
             try:
-                if gguf_inference is not None and hasattr(gguf_inference, "is_loaded"):
-                    if gguf_inference.is_loaded():
-                        self._gguf_available = True
-                        mp = gguf_inference.get_model_path()
-                        if mp:
-                            self._model_path = str(mp)
-                        log.debug("[COGNITIVE] verify_persona_lock: synced _gguf_available=True from gguf_inference module")
-                elif gguf_inference is not None:
-                    if getattr(gguf_inference, "_llm", None) is not None:
-                        self._gguf_available = True
-                        mp = gguf_inference.get_model_path() if hasattr(gguf_inference, "get_model_path") else None
-                        if mp:
-                            self._model_path = str(mp)
-                        log.debug("[COGNITIVE] verify_persona_lock: synced _gguf_available=True from gguf_inference._llm")
+                if gguf_inference.is_loaded():
+                    self._gguf_available = True
+                    mp = gguf_inference.get_model_path()
+                    if mp:
+                        self._model_path = str(mp)
+                    log.debug("[COGNITIVE] verify_persona_lock: synced _gguf_available=True from gguf_inference module")
             except Exception as _sync_err:
                 log.debug(f"[COGNITIVE] verify_persona_lock: sync check failed ({_sync_err})")
             if not self._gguf_available:
                 return False
         try:
-            if gguf_inference is not None and getattr(gguf_inference, "is_loaded", lambda: False)():
-                loaded = str(getattr(gguf_inference, "_loaded_model_path_str", lambda: "")() or "")
+            if gguf_inference.is_loaded():
+                loaded = str(gguf_inference._loaded_model_path_str() or "")
                 if loaded and loaded != self._model_path:
                     log.debug(f"[COGNITIVE] verify_persona_lock: the loaded model is {loaded} (was recorded as "
                               f"{self._model_path})")
@@ -2018,15 +1994,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception as _vpl_loaded_err:
             log.debug(f"[COGNITIVE] verify_persona_lock: loaded-model check failed ({_vpl_loaded_err})")
         try:
-            if gguf_inference is not None and hasattr(gguf_inference, "get_model_path"):
-                expected = gguf_inference.get_model_path()
-                if expected is not None:
-                    if str(expected) != self._model_path:
-                        log.debug(
-                            f"[COGNITIVE] verify_persona_lock: path mismatch "
-                            f"expected={expected} loaded={self._model_path}"
-                        )
-                        return False
+            expected = gguf_inference.get_model_path()
+            if expected is not None and str(expected) != self._model_path:
+                log.debug(f"[COGNITIVE] verify_persona_lock: path mismatch expected={expected} "
+                          f"loaded={self._model_path}")
+                return False
         except Exception as _vpl_err:
             log.debug(f"[COGNITIVE] verify_persona_lock: path check failed ({_vpl_err}); treating as ok")
         return True
@@ -2274,20 +2246,20 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _corr_max = 512
 
         _corr_response = None
-        if not self._gguf_available and gguf_inference is not None:
+        if not self._gguf_available:
             _ovr3 = gguf_inference.get_live_runtime_override() or {}
             if _ovr3.get("loaded"):
                 self._gguf_available = True
                 self._gguf_load_error = None
         try:
-            if gguf_inference is not None and gguf_inference.is_cancel_requested():
+            if gguf_inference.is_cancel_requested():
                 return None
         except Exception:
             pass
-        if self._gguf_available and gguf_inference is not None:
+        if self._gguf_available:
             try:
                 from eli.cognition.gguf_inference import force_no_think as _fnt_corr
-                broker = _get_inference_broker() if _get_inference_broker else None
+                broker = _get_inference_broker()
                 with _fnt_corr():
                     if broker and broker.gguf_ready:
                         _corr_response = broker.infer(
@@ -3238,20 +3210,14 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         came of it is said in ELI's own words, the record's own line when the model can't."""
         from eli.runtime.pending_proposal import clear_pending_proposal, says_always
         always = says_always(said)
-        try:
-            from eli.planning.goal_tick import answer_goal_proposal, confirm_goal_proposal
-        except ImportError:
-            confirm_goal_proposal = None
+        from eli.planning.goal_tick import answer_goal_proposal, confirm_goal_proposal
         lines, all_ok = [], True
         for goal in goals:
-            if confirm_goal_proposal is None:
-                trace = {"ok": False, "outcome": "not run", "detail": "goal confirmation is not in this build"}
-            else:
-                try:
-                    trace = (confirm_goal_proposal(str(goal["proposal_id"]), always=always) if yes
-                             else answer_goal_proposal(str(goal["proposal_id"]), False))
-                except Exception as failure:  # noqa: BLE001 - the failure is the answer, with its cause
-                    trace = {"ok": False, "outcome": "failed", "detail": str(failure)}
+            try:
+                trace = (confirm_goal_proposal(str(goal["proposal_id"]), always=always) if yes
+                         else answer_goal_proposal(str(goal["proposal_id"]), False))
+            except Exception as failure:  # noqa: BLE001 - the failure is the answer, with its cause
+                trace = {"ok": False, "outcome": "failed", "detail": str(failure)}
             all_ok = all_ok and bool(trace.get("ok"))
             lines.append(f"The goal \"{goal.get('command')}\": {trace.get('outcome') or 'no outcome recorded'}"
                          + (f" ({trace.get('detail')})" if trace.get("detail") else "") + ".")

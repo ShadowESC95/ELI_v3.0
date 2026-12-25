@@ -35,11 +35,7 @@ def _broker_generate(prompt: str, *, system: str = "", max_tokens: int = 2000,
     except Exception as exc:
         log.debug(f"[CODE_AGENT] broker unavailable: {exc}")
         return ""
-    try:
-        from eli.cognition.gguf_inference import force_no_think as _answer_only
-    except Exception:
-        log.debug("[CODE_AGENT] no thinking switch to set", exc_info=True)
-        from contextlib import nullcontext as _answer_only
+    from eli.cognition.gguf_inference import force_no_think as _answer_only
     with _answer_only():
         for kwargs in ({"system": system, "max_tokens": max_tokens, "temperature": temperature},
                        {"max_tokens": max_tokens, "temperature": temperature},

@@ -1493,11 +1493,8 @@ def _summarise_at_close(transcript: str) -> tuple:
     `model_key` names a model that answered with no note, so it is not asked again."""
     if not transcript.strip():
         return "", "", ""
-    try:
-        import eli.cognition.gguf_inference as gi
-        from eli.cognition import inference_broker as ib
-    except ImportError as exc:
-        return "", f"the model runtime is not available ({exc})", ""
+    import eli.cognition.gguf_inference as gi
+    from eli.cognition import inference_broker as ib
     llm = getattr(gi, "_llm", None)
     if llm is None:
         return "", "no model was loaded", ""

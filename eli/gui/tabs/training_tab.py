@@ -279,12 +279,8 @@ class TrainingTab(QWidget):
         return w
 
     def _refresh_targets(self) -> None:
-        try:
-            from eli.learning.target_registry import list_targets
-            from eli.learning.base_model_resolver import discover_base_models
-        except Exception as exc:
-            log.debug(f"[Training] registry unavailable: {exc}")
-            return
+        from eli.learning.target_registry import list_targets
+        from eli.learning.base_model_resolver import discover_base_models
 
         self._bases = discover_base_models()
         current = self._new_base.currentText()

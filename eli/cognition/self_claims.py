@@ -1142,12 +1142,9 @@ _WRITES_TO_MEMORY = re.compile(
 def _memory_writing_actions() -> frozenset:
     """The actions that write to ELI's memory or notes: ones that change something and whose catalogue
     entry is about remembering, notes or memory."""
-    try:
-        from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
-        from eli.execution.route_contracts import changes_something
-        from eli.tools.registry.capabilities_doc import action_words
-    except Exception:
-        return frozenset()
+    from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
+    from eli.execution.route_contracts import changes_something
+    from eli.tools.registry.capabilities_doc import action_words
     return frozenset(a for a in SUPPORTED_ACTIONS if changes_something(str(a)) and re.search(
         r"\b(?:memor\w*|remember\w*|notes?|store)\b", action_words(str(a), with_phrases=False) + " " + str(a).lower().replace("_", " ")))
 
@@ -1187,11 +1184,8 @@ def _measured_figure_holds(sentence: str, number: str, unit: str) -> bool:
     success (runtime.evidence_ledger.action_reliability), as rounded where it is written."""
     if unit not in ("%", "percent", "per cent"):
         return False
-    try:
-        from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
-        from eli.runtime.evidence_ledger import action_reliability
-    except Exception:
-        return False
+    from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
+    from eli.runtime.evidence_ledger import action_reliability
     low = sentence.lower()
     named = [a for a in SUPPORTED_ACTIONS if re.search(r"\b" + re.escape(str(a).lower()) + r"\b", low)
              or re.search(r"\b" + re.escape(str(a).lower().replace("_", " ")) + r"\b", low)]
@@ -2431,12 +2425,9 @@ def _checked(chunks: Iterable[str], check: _Check):
     in_code = False
     skip_code = ""
     recent = ""
-    try:
-        from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as reply_done
-    except Exception:
-        reply_done = None
+    from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as reply_done
     for piece in chunks:
-        if reply_done is not None and piece == reply_done:
+        if piece == reply_done:
             if buf:
                 if in_code:
                     if not skip_code:
@@ -2620,10 +2611,7 @@ def gate_stream(chunks: Iterable[str], evidence: str = "", rewrite: Optional[Cal
     asks the model to go on from what it said, and that goes through the same check. All of it is done
     before the mark that the visible reply has ended passes on: the window turned "Ready" at the mark, and
     the reply's going on, rewriting and closing line came after it."""
-    try:
-        from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as reply_done
-    except Exception:
-        reply_done = None
+    from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as reply_done
     check = _Check(evidence, instructions, loaded)
     served: List[str] = []
 
@@ -2660,7 +2648,7 @@ def gate_stream(chunks: Iterable[str], evidence: str = "", rewrite: Optional[Cal
 
     finished = False
     for out in _checked(chunks, check):
-        if reply_done is not None and out == reply_done:
+        if out == reply_done:
             if not finished:
                 finished = True
                 yield from finish()

@@ -9,13 +9,9 @@ log = get_logger(__name__)
 
 
 def _h_confirm_habit(a, args):
-    try:
-        from eli.planning.habits import habit_offered
-        from eli.memory import get_memory as _get_mem
-        from eli.runtime.pending_proposal import withdraw
-    except Exception as _imp_exc:
-        msg = f"Habit confirm unavailable: {_imp_exc}"
-        return {'ok': False, 'action': a, 'error': str(_imp_exc), 'content': msg, 'response': msg}
+    from eli.planning.habits import habit_offered
+    from eli.memory import get_memory as _get_mem
+    from eli.runtime.pending_proposal import withdraw
     pending = dict(args) if isinstance(args, dict) and args.get('rule_id') is not None else habit_offered()
     withdraw('CONFIRM_HABIT')
     if not pending:

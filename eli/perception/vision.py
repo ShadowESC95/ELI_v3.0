@@ -554,13 +554,8 @@ def describe_image(
     max_tokens = int(max_tokens or settings["max_tokens"])
     _model_path = settings["fast_model_path"] if use_fast else settings["model_path"]
 
-    try:
-        from eli.cognition import gguf_inference as gi
-    except Exception as e:
-        return {"ok": False, "text": "", "error": f"Inference core unavailable: {e}",
-                "swapped": False}
+    from eli.cognition import gguf_inference as gi
 
-    lock = getattr(gi, "_LLM_CALL_LOCK", None)
     text_was_loaded = False
     vl = None
     swapped = False
@@ -620,10 +615,7 @@ def describe_image(
             if not use_resident:
                 _close_vl(vl)
 
-    if lock is not None:
-        with lock:
-            result = _run()
-    else:
+    with gi._LLM_CALL_LOCK:
         result = _run()
 
     if text_was_loaded and swapped:

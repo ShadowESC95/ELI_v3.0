@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 import time
 from typing import Any, Dict, List
 
@@ -53,30 +52,15 @@ def awaiting(goal_id: str) -> bool:
 
 
 def _emit_governed_proposal(proposal: Dict[str, Any]) -> Dict[str, Any]:
+    """Put the proposal on the governed queue as its payload, under its own kind, source and emitter."""
+    from eli.planning.proposal_queue import append_governed_proposal
     try:
-        from eli.planning import proposal_queue as pq
-    except Exception as exc:
-        return {"ok": False, "error": f"proposal_queue import failed: {exc}", "proposal": proposal}
-
-    fn = getattr(pq, "append_governed_proposal", None)
-    if fn is None:
-        return {"ok": False, "error": "append_governed_proposal missing", "proposal": proposal}
-
-    try:
-        sig = inspect.signature(fn)
-        kwargs = {k: v for k, v in proposal.items() if k in sig.parameters}
-        if "payload" in sig.parameters and "payload" not in kwargs:
-            kwargs["payload"] = dict(proposal)
-        if kwargs:
-            rec = fn(**kwargs)
-        else:
-            try:
-                rec = fn(proposal)
-            except TypeError:
-                rec = fn()
-        return {"ok": True, "record": rec.to_dict() if hasattr(rec, "to_dict") else rec, "proposal": proposal}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc), "proposal": proposal}
+        rec = append_governed_proposal(str(proposal["kind"]), dict(proposal),
+                                       source=str(proposal.get("source") or "unknown"),
+                                       emitter=str(proposal.get("emitter") or "unknown"))
+    except Exception as exc:  # noqa: BLE001 - the failure is the answer, with its cause
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "proposal": proposal}
+    return {"ok": True, "record": rec.to_dict(), "proposal": proposal}
 
 
 def _is_for_the_user(goal, mode: str) -> bool:
