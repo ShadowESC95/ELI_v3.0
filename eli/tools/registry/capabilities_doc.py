@@ -77,7 +77,7 @@ def catalogue() -> List[dict]:
 
 
 _add("Conversation & persona", "CHAT", "Open conversation / fallback; persona-bound reply", "anything not matching a command", "“how are you”", "“tell me a story”", offered=False)
-_add("Conversation & persona", "EXPLAIN_LAST_RESPONSE", "Explain why ELI gave its previous answer", "“why did you say that”", "“explain your last response”", shown="quick", direct=True)
+_add("Conversation & persona", "EXPLAIN_LAST_RESPONSE", "Explain why ELI gave its previous answer", "“why did you say that”", "“explain your last response”", shown="raw", direct=True)
 _add("Conversation & persona", "CLEAR_CHAT_HISTORY", "Clear the current chat history", "“clear chat history”", "“start a new chat”", shown="quick", explicit=True,
      runs={w: {} for w in ("new chat", "new conversation", "fresh chat")}, takes={})
 _add("Conversation & persona", "PERSONA_LOCK_SET", "Pin a persona/role for the session", "“lock your persona to X”", shown="quick", explicit=True, takes={"model": "the persona or role"}, needs=("model",))
@@ -223,7 +223,7 @@ _add("System status & info", "MESSAGE_TIME_QUERY", "Time-of-a-message query", "�
 _add("System status & info", "CHECK_CHRONAL_ALIGNMENT", "Playful date/time sanity check", "“check chronal alignment”", offered=False,
      whole=("check chronal alignment", "check the chronal alignment", "what is the chronal alignment", "what is chronal alignment"), takes={"question": "what is asked about it"})
 
-_add("Grounded introspection", "RUNTIME_STATUS", "Live runtime: model, ctx, GPU layers, batch", "“what are you running on”", "“runtime status — everything”", shown="quick", direct=True, open=True,
+_add("Grounded introspection", "RUNTIME_STATUS", "Live runtime: model, ctx, GPU layers, batch", "“what are you running on”", "“runtime status — everything”", shown="raw", direct=True, open=True,
      state_of={w: {} for w in ("settings", "parameters", "params", "config", "configuration", "cpu", "threads", "thread count",
                                "n_threads", "provider", "inference provider", "llm provider", "model provider", "backend",
                                "model name", "model path", "model file", "model size", "model weights", "quant",
@@ -231,12 +231,12 @@ _add("Grounded introspection", "RUNTIME_STATUS", "Live runtime: model, ctx, GPU 
 _add("Grounded introspection", "RUNTIME_AUDIT", "Full runtime audit (what's broken/missing)", "“run a full runtime audit”", shown="quick", direct=True,
      runs={w: {} for w in ("diagnostics", "diagnostic", "health check", "runtime audit", "system audit", "full audit",
                               "full runtime audit", "full system audit", "audit", "self check", "self-check")}, takes={})
-_add("Grounded introspection", "IMPORT_AUDIT", "Which imports are failing/missing", "“what imports are failing”", shown="quick", direct=True, takes={})
+_add("Grounded introspection", "IMPORT_AUDIT", "Which imports are failing/missing", "“what imports are failing”", shown="raw", direct=True, takes={})
 _add("Grounded introspection", "RESOLVE_RUNTIME_PATHS", "Resolved paths of critical files", "“show the resolved runtime paths”", shown="always", direct=True, takes={})
-_add("Grounded introspection", "GUI_RUNTIME_AUDIT", "Audit GUI wiring with file-read proof", "“audit your gui file”", "“scan the gui runtime wiring and prove every hook”", shown="quick", direct=True, takes={"question": "what is asked about it"})
+_add("Grounded introspection", "GUI_RUNTIME_AUDIT", "Audit GUI wiring with file-read proof", "“audit your gui file”", "“scan the gui runtime wiring and prove every hook”", shown="raw", direct=True, takes={"question": "what is asked about it"})
 _add("Grounded introspection", "DIAGNOSE_WRAPPERS", "Show the executor middleware/wrapper chain", "“show the executor wrapper chain”", shown="quick", offered=False, takes={})
 _add("Grounded introspection", "COGNITION_STATUS", "Cognition runtime status", "“cognition status”", shown="quick", direct=True, open=True, takes={})
-_add("Grounded introspection", "EXPLAIN_COGNITION_RUNTIME", "Explain the cognition runtime verbatim", "“explain your cognition runtime”", shown="quick", direct=True, open=True,
+_add("Grounded introspection", "EXPLAIN_COGNITION_RUNTIME", "Explain the cognition runtime verbatim", "“explain your cognition runtime”", shown="raw", direct=True, open=True,
      explains=("slow", "slower", "slowly", "fast", "faster", "speed", "response time", "reply time", "latency",
                "taking so long", "take so long", "takes so long", "taking long", "lag", "lagging",
                "tokens per second", "tokens a second", "tokens/s", "tok/s", "tk/s", "t/s", "token rate",
@@ -247,21 +247,21 @@ _add("Grounded introspection", "EXPLAIN_COGNITION_RUNTIME", "Explain the cogniti
 _add("Grounded introspection", "EXPLAIN_GGUF_DIAGNOSTICS", "Live GGUF load/inference compatibility report (runtime version, preflight, last load error)", "“gguf errors”", "“why won't nemotron load”", "“empty response from the model”", shown="quick", direct=True, takes={"question": "what is asked about it"})
 _add("Grounded introspection", "EXPLAIN_FAILURE_LOG", "Grounded executor failure log from agent.sqlite3 (not GGUF console lines)", "“what are the failures”", "“show the failure log”", "“what's tripping you up”", shown="quick", direct=True, takes={"question": "what is asked about it"})
 _add("Grounded introspection", "EXPLAIN_LAST_FAILURE", "Explain the most recent grounded or executor failure", "“what was the last failure”", shown="quick", direct=True, takes={"question": "what is asked about it"})
-_add("Grounded introspection", "MEMORY_STATUS", "Memory subsystem status / counts, and what the memories hold", "“how is your memory doing”", "“what do your memories contain”", shown="quick", direct=True,
+_add("Grounded introspection", "MEMORY_STATUS", "Memory subsystem status / counts, and what the memories hold", "“how is your memory doing”", "“what do your memories contain”", shown="raw", direct=True,
      reports={"your memories": {"memory_scope": "contents"}, "your memory": {"memory_scope": "contents"}},
      counts={"memories": {"memory_scope": "count_only"}, "memory rows": {"memory_scope": "count_only"},
              "conversation turns": {"memory_scope": "count_only"}},
      runs={w: {"memory_scope": "health"} for w in ("memory check", "memory health check")}, takes={})
 _add("Grounded introspection", "MEMORY_STATS", "Memory statistics", "“memory stats”", open=True, takes={})
-_add("Grounded introspection", "EXPLAIN_MEMORY_RUNTIME", "Explain the memory runtime verbatim (4 DBs)", "“how does your memory work”", "“explain exactly how your memory works internally”", shown="quick", direct=True, takes={})
+_add("Grounded introspection", "EXPLAIN_MEMORY_RUNTIME", "Explain the memory runtime verbatim (4 DBs)", "“how does your memory work”", "“explain exactly how your memory works internally”", shown="raw", direct=True, takes={})
 _add("Grounded introspection", "AWARENESS_STATUS", "What ELI is currently aware of", "“what are you aware of”", shown="quick", takes={})
 _add("Grounded introspection", "FRONTIER_STATUS", "Full system wiring matrix", "“run a full system wiring matrix”", shown="quick", takes={"question": "what is asked about it"})
 _add("Grounded introspection", "ELI_IDENTITY_AUDIT", "Audit ELI's identity provenance", "“audit your identity”", shown="quick", takes={"question": "what is asked about it"})
 _add("Grounded introspection", "CODE_CHANGES", "Recent code changes", "“what code has changed”", shown="quick", takes={})
 _add("Grounded introspection", "NAME_SOURCE_AUDIT", "Where ELI's knowledge of your name comes from", "“how do you know my name”", shown="quick", direct=True, takes={})
-_add("Grounded introspection", "REASONING_MODE_STATUS", "Current reasoning mode", "“what reasoning mode are you in”", shown="quick", direct=True, open=True, takes={})
+_add("Grounded introspection", "REASONING_MODE_STATUS", "Current reasoning mode", "“what reasoning mode are you in”", shown="always", direct=True, open=True, takes={})
 _add("Grounded introspection", "EXPLAIN_ALL_REASONING_MODES", "Describe all 5 reasoning modes", "“explain all your reasoning modes”", shown="quick", open=True, takes={})
-_add("Grounded introspection", "SELF_REPORT", "What ELI has recently done/worked on (code, commits, runtime)", "“what updates have you made recently”", shown="quick", direct=True, takes={})
+_add("Grounded introspection", "SELF_REPORT", "What ELI has recently done/worked on (code, commits, runtime)", "“what updates have you made recently”", shown="raw", direct=True, takes={})
 
 _add("Memory & profile", "MEMORY_STORE", "Store a durable fact", "“remember that my sister's name is Anna”", shown="quick", effect="memory-write", takes={"text": "what to remember"}, needs=("text",))
 _add("Memory & profile", "MEMORY_RECALL", "Recall stored facts", "“what do you remember about my car”", shown="quick",
@@ -364,7 +364,7 @@ _add("Plugins", "PLUGIN_DISABLE", "Disable a plugin", "“disable the X plugin�
 _add("Shell & advanced", "RUN_CMD", "Run one program with its arguments, no shell between (gated/confirmed)", explicit=True, takes={"cmd": "the program and its arguments", "cwd": "the folder to run it in"}, needs=("cmd",))
 _add("Shell & advanced", "SHELL_EXEC", "Run a line through the system's shell: pipes, redirects (gated/confirmed)", "“run the command: ls -la”", "“execute: df -h”", shown="quick", explicit=True, takes={"cmd": "the line as it is typed at a prompt, with no shell in front of it"}, needs=("cmd",))
 _add("Shell & advanced", "SEQUENCE", "Run a multi-step action sequence", "“do X then Y then Z”", shown="always", offered="asked", takes={"steps": "a list of {\"action\": ..., \"args\": {...}}"}, needs=("steps",))
-_add("Shell & advanced", "ROUTING_FAULT_EXPLAIN", "Explain why an input failed to route", "“why did that fail to route”", shown="quick", direct=True, takes={})
+_add("Shell & advanced", "ROUTING_FAULT_EXPLAIN", "Explain why an input failed to route", "“why did that fail to route”", shown="raw", direct=True, takes={})
 _add("Shell & advanced", "NOOP", "Internal no-op (ignored fragment guard)", "(internal — fragmentary input is dropped)", offered=False)
 
 

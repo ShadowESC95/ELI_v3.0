@@ -91,7 +91,6 @@ def is_control_action(action: Any) -> bool:
     return normalise_action(action) in CONTROL_ACTIONS
 
 
-EXPLAINED_IN_WORDS = {"META_DIAGNOSTIC", "ROUTING_FAULT_EXPLAIN"}
 _ASKS_FOR_RAW = re.compile(
     r"\b(?:show|give|paste|print|dump|send)\b[^.?!]{0,40}\b(?:trace|raw|json|packet|log|logs|plumbing|evidence|debug)\b"
     r"|\b(?:raw|full)\s+(?:trace|output|packet|json|logs?|data|numbers|figures|report|diagnostics?)\b"

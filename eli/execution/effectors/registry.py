@@ -10,7 +10,8 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
 
   about     (category, description, [example phrases]): its entry in the catalogue (`CATALOGUE`)
   shown     "always": its result is the reply in every reasoning mode; "quick": in Quick, and
-            worded by the model in the others; unset: worded by the model
+            worded by the model in the others; "raw": one of ELI's diagnostics of itself, worded by the
+            model in every mode unless the raw data, logs or dump is asked for; unset: worded by the model
   direct    its result is returned straight from the executor, never handed back through the
             agent bus and chat path (kernel/stages/fast_actions)
   offered   False: never offered to the model's guess at an intent (a yes or no to something ELI
@@ -58,7 +59,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 _HANDLERS: Dict[str, Handler] = {}
 
 FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "whole", "searches", "effect", "takes", "needs")
-_SHOWN = (None, "always", "quick")
+_SHOWN = (None, "always", "quick", "raw")
 _DECLARED: Dict[str, Dict[str, Any]] = {}
 CATALOGUE: "OrderedDict[str, tuple]" = OrderedDict()
 _VERSION = [0]

@@ -1,51 +1,9 @@
 from __future__ import annotations
 
 import pytest
-from contextlib import ExitStack
 from unittest.mock import patch
 
 from eli.execution.router_enhanced import route
-
-
-class _FakeBusResult:
-    def __init__(self, action_result):
-        self.action_result = action_result
-        self.memory_context = "Bus memory context"
-        self.aggregated_confidence = 0.98
-        self.confidence_label = "very high"
-        self.agents_used = ["system", "memory"]
-        self.orchestrator_plan = "none"
-
-    def to_context_block(self):
-        return "Agent bus evidence block"
-
-
-class _FakeBus:
-    def __init__(self, result):
-        self._result = result
-
-    def dispatch(self, *_args, **_kwargs):
-        return self._result
-
-
-def _prepare_engine_for_synthesis_test(stack, action, action_result):
-    from eli.cognition import agent_bus
-    from eli.kernel import engine as engine_mod
-    from eli.kernel.engine import CognitiveEngine
-
-    eng = CognitiveEngine()
-    eng._store_user_turn = lambda *_a, **_k: None
-    eng._store_assistant_turn = lambda *_a, **_k: None
-    eng._learn_from_result = lambda *_a, **_k: None
-    eng._execute_post_actions = lambda *_a, **_k: None
-    eng._parse_intent = lambda *_a, **_k: {"action": action, "args": {}, "confidence": 0.95, "meta": {}}
-    stack.enter_context(patch.object(agent_bus, "get_bus", lambda: _FakeBus(_FakeBusResult(action_result))))
-
-    def fail_if_executor_repeats(*_a, **_k):
-        raise AssertionError("executor should not run again after AgentBus action_result")
-
-    stack.enter_context(patch.object(engine_mod, "execute_action", fail_if_executor_repeats))
-    return eng
 
 
 def test_news_topic_is_preserved_for_physics_request():
@@ -375,7 +333,7 @@ def test_text_route_streaming_play_on_prime_and_netflix():
 
 
 def test_stt_streaming_play_with_named_service_is_complete():
-    from eli.perception.audio_stt import VoiceGate, _is_potentially_incomplete_media_play
+    from eli.perception.audio_stt import _is_potentially_incomplete_media_play
 
     assert not _is_potentially_incomplete_media_play("play severance on prime")
     assert not _is_potentially_incomplete_media_play("play severance on prime video")
@@ -509,110 +467,6 @@ def test_agent_bus_preserves_failed_direct_media_result():
     assert result.action_result["response"] == "No media player running"
 
 
-def test_news_fetch_is_verbatim_even_in_nonquick_mode():
-    briefing = (
-        "SiFive unveiled its first server platform [HackerNews — 25 Aug]. "
-        "GLM-5.3 is now open-source [HackerNews — 28 Aug]."
-    )
-    with ExitStack() as stack:
-        eng = _prepare_engine_for_synthesis_test(
-            stack,
-            "NEWS_FETCH",
-            {
-                "ok": True,
-                "action": "NEWS_FETCH",
-                "content": briefing,
-                "response": briefing,
-                "meta": {"response_mode": "news_briefing"},
-            },
-        )
-
-        def _no_synth(*_a, **_k):
-            raise AssertionError("NEWS_FETCH must not be synthesized")
-
-        eng._synthesize_answer = _no_synth
-        eng._compact_grounded_synthesis = _no_synth
-        eng._run_chat_reasoning_loop = _no_synth
-
-        result = eng.process(
-            "what's the latest news in physics",
-            reasoning_mode="chain_of_thought",
-        )
-
-    assert isinstance(result, dict)
-    assert result.get("content") == briefing
-    assert "[HackerNews" in result.get("content", "")
-
-
-def test_control_action_result_uses_full_pipeline_in_nonquick_mode():
-    with ExitStack() as stack:
-        eng = _prepare_engine_for_synthesis_test(
-            stack,
-            "RUNTIME_AUDIT",
-            {
-                "ok": True,
-                "action": "RUNTIME_AUDIT",
-                "content": "Runtime audit evidence: imports were checked.",
-                "response": "Runtime audit evidence: imports were checked.",
-            },
-        )
-        eng._run_chat_reasoning_loop = lambda **_k: {
-            "response": "I checked the runtime audit evidence: imports were checked.",
-            "score": 0.91,
-            "threshold": 0.7,
-            "clarified": False,
-        }
-
-        result = eng.process("run a full runtime audit", reasoning_mode="chain_of_thought")
-
-    content = result.get("content") if isinstance(result, dict) else result
-    assert content == "I checked the runtime audit evidence: imports were checked."
-
-
-def test_explain_memory_runtime_verbatim_in_quick_synthesised_in_nonquick():
-    grounded = (
-        "Memory runtime:\n- user_db: .../user.sqlite3\n- agent_db: .../agent.sqlite3\n"
-        "SQLite tables observed live: conversation_turns(374), memories(156)..."
-    )
-    _payload = {
-        "ok": True, "action": "EXPLAIN_MEMORY_RUNTIME",
-        "content": grounded, "response": grounded,
-        "evidence_source": "memory_runtime_sanitized",
-    }
-
-    with ExitStack() as stack:
-        eng = _prepare_engine_for_synthesis_test(stack, "EXPLAIN_MEMORY_RUNTIME", dict(_payload))
-
-        def _no_synth(*_a, **_k):
-            raise AssertionError("quick mode must not synthesise EXPLAIN_MEMORY_RUNTIME")
-
-        eng._synthesize_answer = _no_synth
-        eng._compact_grounded_synthesis = _no_synth
-        result_q = eng.process(
-            "tell me exactly how your memory works — files, folders, processes",
-            reasoning_mode="quick",
-        )
-    _content_q = result_q if isinstance(result_q, str) else result_q.get("content", "")
-    assert _content_q and "memory.sqlite3" not in _content_q
-
-    with ExitStack() as stack:
-        eng = _prepare_engine_for_synthesis_test(stack, "EXPLAIN_MEMORY_RUNTIME", dict(_payload))
-        _called = {"synth": False}
-
-        def _synth(*_a, **_k):
-            _called["synth"] = True
-            return "I run on two SQLite stores: user.sqlite3 and agent.sqlite3."
-
-        eng._compact_grounded_synthesis = _synth
-        result_n = eng.process(
-            "tell me exactly how your memory works — files, folders, processes",
-            reasoning_mode="chain_of_thought",
-        )
-    assert _called["synth"], "non-quick must synthesise the introspection evidence, not dump it verbatim"
-    _content_n = result_n if isinstance(result_n, str) else result_n.get("content", "")
-    assert "memory.sqlite3" not in _content_n
-
-
 def test_memory_runtime_report_is_live_derived_not_hardcoded_prose():
     from eli.execution.executor_enhanced import _format_memory_runtime
     report = {
@@ -652,95 +506,6 @@ def test_memory_runtime_report_is_live_derived_not_hardcoded_prose():
     assert "plan_graph_dag=missing" in out
     assert "hyde=present" in out
 
-
-def test_examine_code_is_verbatim_even_in_nonquick_mode():
-    report = (
-        "Examined 1 file(s): eli/foo.py\n\n"
-        "Tier 1 — high confidence (syntax / import) — these are real:\n"
-        "  - [eli/foo.py (line 3)] SyntaxError: invalid syntax  (conf 0.95)"
-    )
-    with ExitStack() as stack:
-        eng = _prepare_engine_for_synthesis_test(
-            stack,
-            "EXAMINE_CODE",
-            {"ok": True, "action": "EXAMINE_CODE", "content": report,
-             "response": report, "evidence_source": "code_examiner"},
-        )
-
-        def _no_synth(*_a, **_k):
-            raise AssertionError("EXAMINE_CODE must not be synthesized")
-
-        eng._synthesize_answer = _no_synth
-        eng._compact_grounded_synthesis = _no_synth
-        eng._run_chat_reasoning_loop = _no_synth
-
-        result = eng.process("examine eli/foo.py for errors",
-                             reasoning_mode="chain_of_thought")
-
-    assert isinstance(result, dict)
-    assert result.get("content") == report
-
-
-def test_runtime_status_quick_is_direct_nonquick_uses_full_pipeline():
-    """Spec: Quick mode may return deterministic live runtime evidence directly.
-    Non-Quick modes must run the full cognition pipeline and synthesize via the
-    LLM — they must never return executor/evidence packets verbatim. Under test
-    mode (no GGUF loaded), non-Quick correctly fails closed rather than leaking
-    raw telemetry; the assertion validates the V19 surface contract, not the
-    synthesized content (which can only be checked with a live model).
-    """
-    from eli.kernel.engine import CognitiveEngine
-
-    def surface_text(value):
-        if isinstance(value, dict):
-            return (
-                value.get("content")
-                or value.get("response")
-                or value.get("text")
-                or str(value)
-            )
-        return str(value)
-
-    quick_engine = CognitiveEngine()
-    quick_result = quick_engine.process(
-        "Who are you and what are you actually running on right now — model, context size, GPU layers, everything.",
-        reasoning_mode="quick",
-    )
-    quick_text = surface_text(quick_result)
-    assert "ELI" in quick_text
-    assert (
-        "runtime_truth_evidence" in quick_text
-        or "Runtime status" in quick_text
-        or "Running model:" in quick_text
-        or "effective ctx=" in quick_text
-    )
-
-    nonquick_engine = CognitiveEngine()
-    nonquick_result = nonquick_engine.process(
-        "Who are you and what are you actually running on right now — model, context size, GPU layers, everything.",
-        reasoning_mode="constitutional_ai",
-    )
-
-    assert isinstance(nonquick_result, dict)
-    assert nonquick_result.get("action") == "RUNTIME_STATUS"
-
-    source = str(nonquick_result.get("source") or "")
-    assert source.startswith("runtime_status_nonquick_full_pipeline"), (
-        f"non-Quick must take the V19 full-pipeline path; got source={source!r}"
-    )
-
-    assert nonquick_result.get("evidence_source") != "runtime_status_grounded_dynamic_evidence_v8"
-
-    report = nonquick_result.get("report") or {}
-    assert report.get("quick_direct_allowed") is False
-    assert report.get("direct_telemetry_returned") is False
-
-    if report.get("synthesis_validated") is True:
-        synthesized = surface_text(nonquick_result).lower()
-        runtime_terms = ("model", "context", "gpu", "provider", "runtime")
-        assert sum(1 for t in runtime_terms if t in synthesized) >= 3, (
-            f"synthesized non-Quick text missing runtime terms: {synthesized[:200]!r}"
-        )
 
 def test_gguf_stream_keeps_global_llm_lock_during_iteration():
     from eli.cognition import gguf_inference
@@ -957,18 +722,6 @@ def test_an_old_report_in_the_conversation_is_not_the_answer_to_a_new_question()
     finally:
         rc.turn_facts_var.reset(token)
     assert "Examined 1 file(s)" not in str(out or "")
-
-
-def test_a_result_marked_to_be_explained_is_not_shown_as_it_is(monkeypatch):
-    """An effector result that says it is evidence for a question asked about it (explain_in_words) is
-    worded by the model, not shown as the dump."""
-    from eli.kernel import engine as engine_mod
-    seen = []
-    monkeypatch.setattr(engine_mod, "_shown_as_is", lambda action, mode=None, result=None:
-                        seen.append(result) or not (isinstance(result, dict) and result.get("explain_in_words")))
-    marked = {"ok": True, "action": "GPU_STATUS", "response": "GPU 0: 1%", "explain_in_words": True}
-    assert engine_mod._result_shown_as_is("GPU_STATUS", "quick", marked) is False
-    assert engine_mod._result_shown_as_is("GPU_STATUS", "quick", {"ok": True}) is True and seen[0] is marked
 
 
 @pytest.mark.parametrize("said", ["my car was hit by a truck", "the book was written by tolkien", "i got stung by a bee",

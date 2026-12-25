@@ -433,9 +433,6 @@ _PASTE_LEAD_IN_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
-SHORTCUT_MAX_CHARS = 300
-
-
 def split_pasted(text: str) -> tuple[str, str]:
     """Split a message into (the user's own words, pasted text).
 
@@ -450,13 +447,6 @@ def split_pasted(text: str) -> tuple[str, str]:
     if m and len(s) - m.end() >= 200:
         return s[:m.end()].rstrip(": \n").strip(), s[m.end():].strip()
     return s.strip(), ""
-
-
-def shortcut_text(text: str) -> str:
-    """The words a deterministic shortcut (a status or memory report, introspection, a control
-    upgrade) may read: the user's own words, never pasted ones, and nothing from a long message."""
-    own, _pasted = split_pasted(text)
-    return own if len(own) <= SHORTCUT_MAX_CHARS else ""
 
 
 CORRECTION, COMPLAINT, REDO, ENDORSEMENT, NONE = "correction", "complaint", "redo", "endorsement", "none"

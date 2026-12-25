@@ -108,9 +108,9 @@ def test_a_request_said_outright_is_not_turned_into_a_diagnostic():
 
 
 def test_a_diagnostic_is_told_in_words_unless_the_raw_trace_is_asked_for():
-    from eli.runtime.control_contracts import EXPLAINED_IN_WORDS, asks_for_raw
+    from eli.kernel.stages.fast_actions import _shown_as_is, told_in_words
+    from eli.runtime.control_contracts import asks_for_raw
 
-    assert {"META_DIAGNOSTIC", "ROUTING_FAULT_EXPLAIN"} <= EXPLAINED_IN_WORDS
     for wanted in ("show me the raw trace", "give me the full trace of that", "paste the debug output",
                    "dump the json packet"):
         assert asks_for_raw(wanted), wanted
@@ -119,8 +119,13 @@ def test_a_diagnostic_is_told_in_words_unless_the_raw_trace_is_asked_for():
     for wanted in ("give me the raw data", "i want the data dump", "show me the raw logs", "full report please"):
         assert asks_for_raw(wanted), wanted
     assert not asks_for_raw("why are your replies so slow today?")
-    from eli.runtime.deterministic_introspection import DIAGNOSTIC_ACTIONS
-    assert {"EXPLAIN_COGNITION_RUNTIME", "EXPLAIN_LAST_RESPONSE", "RUNTIME_STATUS"} <= DIAGNOSTIC_ACTIONS
+    for diagnostic in ("EXPLAIN_COGNITION_RUNTIME", "EXPLAIN_LAST_RESPONSE", "RUNTIME_STATUS", "ROUTING_FAULT_EXPLAIN",
+                       "MEMORY_STATUS", "SELF_REPORT"):
+        assert told_in_words(diagnostic, {}, "why are your replies so slow today?"), diagnostic
+        for mode in ("quick", "chain_of_thought"):
+            assert not _shown_as_is(diagnostic, mode, {}, said="why are your replies so slow today?"), (diagnostic, mode)
+            assert _shown_as_is(diagnostic, mode, {}, said="give me the raw data"), (diagnostic, mode)
+    assert _shown_as_is("REASONING_MODE_STATUS", "chain_of_thought", {}, said="what reasoning mode are you in?")
 
 
 @pytest.mark.parametrize("said", [
@@ -128,6 +133,10 @@ def test_a_diagnostic_is_told_in_words_unless_the_raw_trace_is_asked_for():
     "explain the difference between sqlite and postgres", "why do people search for meaning",
     "what image processing library should I use",
     "my health check went fine", "i need diagnostics for my car",
+    "who is the governor of california?", "can you tell me who the governor of texas is", "eli who is the governor of texas",
+    "why did the movie cut off at the end", "why did you cut off the movie halfway", "why is my screen cut off",
+    "which model has the biggest context window", "how many memories can a human brain hold",
+    "what packages are missing from my react project", "tell me about the orchestrator in kubernetes",
 ])
 def test_a_question_about_the_world_is_not_turned_into_a_report_on_eli(said):
     """A control contract after routing put each in place of the router's choice as a report on ELI's
@@ -141,3 +150,8 @@ def test_a_question_about_eli_reaches_its_report():
     assert route("explain your cognition pipeline")["action"] == "EXPLAIN_COGNITION_RUNTIME"
     assert route("why did you search the web")["action"] == "ROUTING_FAULT_EXPLAIN"
     assert route("how do you know my name")["action"] == "NAME_SOURCE_AUDIT"
+    assert route("what are you running on")["action"] == "RUNTIME_STATUS"
+    assert route("how many memories do you have")["action"] == "MEMORY_STATUS"
+    assert route("what reasoning mode are you in")["action"] == "REASONING_MODE_STATUS"
+    assert route("which agents contributed to your last response")["action"] == "EXPLAIN_LAST_RESPONSE"
+    assert route("write a report about your agent bus")["action"] == "GENERATE_DOCUMENT"

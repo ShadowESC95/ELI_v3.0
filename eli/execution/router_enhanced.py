@@ -5658,6 +5658,28 @@ def _eli_priority_route(raw="", *args, **kwargs):
             raw = _repeated
     except Exception:
         _SWLOG.debug("correction lead not read", exc_info=True)
+    from eli.cognition.correction_patterns import split_pasted
+    own, pasted = split_pasted(str(raw or ""))
+    if pasted:
+        return _eli_route_own_words(str(raw or ""), own, *args, **kwargs)
+    return _eli_route_said(raw, *args, **kwargs)
+
+
+def _eli_route_own_words(raw, own, *args, **kwargs):
+    """A message holding pasted text (after an arrow or "here's what it said:"): what is carried out is what the
+    person's own words ask, and the paste only what it is about. A pasted critique that named ELI's memory got
+    the memory report. The whole message's route stands when it is the action the own words ask for, so the
+    paste can be what that action works on."""
+    mine = _eli_route_said(own, *args, **kwargs) if own else None
+    asked = str((mine or {}).get("action") or "").upper()
+    if asked in ("", "CHAT", "NOOP"):
+        return _mk("CHAT", {"message": raw}, 0.9, matched_by="router.own_words_of_a_paste",
+                   allow_chat_without_evidence=True)
+    whole = _eli_route_said(raw, *args, **kwargs)
+    return whole if str((whole or {}).get("action") or "").upper() == asked else mine
+
+
+def _eli_route_said(raw="", *args, **kwargs):
     whole = _eli_route_with_courtesy(raw, *args, **kwargs)
     said = str(raw or "")
     routed = _eli_instructions_and_talk(said, whole, *args, **kwargs)

@@ -260,12 +260,11 @@ _AMD = {"ok": True, "name": "AMD Radeon RX 7900 XTX", "vendor": "amd", "estimate
 
 
 def test_every_status_surface_shows_a_non_nvidia_gpu(monkeypatch):
-    from eli.contracts import runtime_status
-    from eli.runtime import self_status, truth_report
+    import eli.execution.executor_enhanced as ex
+    from eli.runtime import self_status
     monkeypatch.setattr(hp, "get_live_gpu_telemetry", lambda: dict(_AMD))
-    assert truth_report._gpu_info()["name"] == "AMD Radeon RX 7900 XTX"
-    assert truth_report._gpu_info()["memory_total_mib"] == 24576
-    assert runtime_status._gpu_probe()["total_mib"] == 24576
+    said = ex._format_runtime_status(ex._runtime_status_report())
+    assert "- gpu: " in said and "AMD Radeon RX 7900 XTX" in said
     assert self_status._gpu()["vram_used_mb"] == 2576
     assert "AMD Radeon RX 7900 XTX" in hp.describe_gpus(dict(_AMD))
     from eli.runtime import deterministic_grounding_gate
@@ -280,10 +279,9 @@ def test_the_gpu_line_lists_every_card():
 
 
 def test_every_status_surface_says_no_gpu_on_a_cpu_only_machine(monkeypatch):
-    from eli.contracts import runtime_status
-    from eli.runtime import self_status, truth_report
+    import eli.execution.executor_enhanced as ex
+    from eli.runtime import self_status
     monkeypatch.setattr(hp, "get_live_gpu_telemetry", lambda: {"ok": False})
-    assert truth_report._gpu_info() == {"available": False}
-    assert runtime_status._gpu_probe() == {}
+    assert "- gpu: unavailable" in ex._format_runtime_status(ex._runtime_status_report())
     assert self_status._gpu() is None
     assert hp.describe_gpus({"ok": False}) == "unavailable"

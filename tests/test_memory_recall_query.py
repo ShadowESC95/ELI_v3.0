@@ -146,7 +146,6 @@ def test_every_memory_count_answer_reads_the_one_counter(tmp_path, monkeypatch):
     failures in the user's store, one read the vector index from a fixed folder."""
     from eli.execution import executor_enhanced as ex
     from eli.execution.effectors import status_reports
-    from eli.kernel import engine
     from eli.memory import memory_truth
     from eli.memory.memory import Memory
     user, agent = tmp_path / "user.sqlite3", tmp_path / "agent.sqlite3"
@@ -165,8 +164,8 @@ def test_every_memory_count_answer_reads_the_one_counter(tmp_path, monkeypatch):
     _path, counts = memory_truth.memory_counts()
     assert counts["long_term_memory_rows"] == have["memories"] and counts["conversation_turns"] == 2
     assert counts["conversation_records"] == 2, "conversations are the sessions the turns belong to"
-    said = engine._eli_mc_payload_v5("how many memories do you have", "quick")["content"]
-    assert f"{have['memories']} long-term memory rows and 2 conversation turns" in said
+    said = ex.execute("MEMORY_STATUS", {"memory_scope": "count_only"})["content"]
+    assert f"long_term_memory_rows: {have['memories']}" in said and "conversation_turns: 2" in said
     stats = status_reports._h_memory_stats("MEMORY_STATS", {})["counts"]
     assert stats["conversations"] == 2 and stats["failures"] == truth["databases"]["agent"]["counts"]["failures"] == 1
     assert stats["memories"] == have["memories"]

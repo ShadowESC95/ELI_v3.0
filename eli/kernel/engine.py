@@ -52,9 +52,9 @@ from eli.kernel.stages._common import (  # noqa: F401
     _WEB_READS,
 )
 from eli.kernel.stages.fast_actions import (  # noqa: F401
-    _ALWAYS_AS_IS, _DIRECT_FINAL_ACTIONS, _DIRECT_RESULT_ACTIONS, _PHASE45_DIRECT_FAST_ACTIONS,
+    _DIRECT_FINAL_ACTIONS, _DIRECT_RESULT_ACTIONS, _PHASE45_DIRECT_FAST_ACTIONS,
     _is_soft_informational_action, _held_to_requested_format, _told_to_do_it, _phase45_action_name,
-    _phase45_force_direct_result, _shown_as_is,
+    _phase45_force_direct_result, _shown_as_is, told_in_words,
 )
 from eli.kernel.stages.generation import _TRACE_TEXT_CHARS, _followthrough_may_run  # noqa: F401
 from eli.kernel.stages.guards import (  # noqa: F401
@@ -544,13 +544,6 @@ def _classify_query(text: str, action: str) -> str:
     return "GENERAL"
 
 
-_RUNTIME_STATUS_GROUNDING = 0.95
-
-
-def _mw_rs_is_quick(mode) -> bool:
-    return str(mode or "").strip().lower() in {"quick", "fast", "direct"}
-
-
 def _asks_the_user(result: Any) -> bool:
     """The action did not fail: it needs something from the user ("When is it?", "Which one?",
     "Where?") and its text is that question. Not a failure to log, re-plan or reword. A handler
@@ -580,306 +573,6 @@ def _route_once(text: Any) -> Dict[str, Any]:
     if key not in routes:
         routes[key] = route_intent(text)
     return copy.deepcopy(routes[key])
-
-
-def _mw_rs_extract_text(out) -> str:
-    if isinstance(out, dict):
-        return str(out.get("content") or out.get("response") or out.get("message") or "").strip()
-    return str(out or "").strip()
-
-
-def _mw_rs_call_runtime_status(question) -> dict:
-    try:
-        from eli.execution.executor_enhanced import execute as _exec
-        out = _exec("RUNTIME_STATUS", {"question": str(question or ""), "detail": "full"})
-        if not isinstance(out, dict):
-            txt = str(out or "").strip()
-            out = {
-                "ok": bool(txt),
-                "action": "RUNTIME_STATUS",
-                "content": txt,
-                "response": txt,
-                "source": "runtime_status_executor_text",
-                "evidence_source": "runtime_status_live_runtime_telemetry",
-            }
-        return dict(out)
-    except Exception as e:
-        return {
-            "ok": False,
-            "action": "RUNTIME_STATUS",
-            "content": "",
-            "response": "",
-            "error": repr(e),
-            "source": "runtime_status_nonquick_full_pipeline_v1_evidence_error",
-            "evidence_source": "runtime_status_live_runtime_telemetry_failed",
-        }
-
-
-def _mw_rs_generate(prompt, system, mode) -> str:
-    """Local GGUF synthesis for runtime-status. Not a raw telemetry return."""
-    try:
-        from eli.cognition import gguf_inference as _gguf
-        for name in ("chat_completion", "complete", "generate_text", "_chat_completion_impl"):
-            fn = getattr(_gguf, name, None)
-            if not callable(fn):
-                continue
-            try:
-                txt = fn(
-                    prompt=prompt,
-                    system=system,
-                    max_tokens=900,
-                    temperature=0.35 if mode == "constitutional_ai" else 0.45,
-                    top_p=0.9,
-                )
-                if isinstance(txt, dict):
-                    txt = txt.get("response") or txt.get("content") or txt.get("text") or ""
-                txt = str(txt or "").strip()
-                if txt:
-                    return txt
-            except Exception:
-                continue
-        gen_fn = getattr(_gguf, "_generate_impl", None)
-        if callable(gen_fn):
-            chunks = []
-            try:
-                result = gen_fn(
-                    prompt=prompt,
-                    system=system,
-                    stream=False,
-                    max_tokens=900,
-                    temperature=0.35 if mode == "constitutional_ai" else 0.45,
-                    top_p=0.9,
-                )
-                for chunk in result:
-                    if isinstance(chunk, dict):
-                        chunks.append(str(chunk.get("response") or chunk.get("content") or ""))
-                    else:
-                        chunks.append(str(chunk or ""))
-                txt = "".join(chunks).strip()
-                if txt:
-                    return txt
-            except Exception:
-                logging.getLogger(__name__).debug("suppressed exception", exc_info=True)
-        raise RuntimeError("No usable GGUF synthesis surface produced text")
-    except Exception as e:
-        raise RuntimeError(f"runtime-status non-Quick synthesis failed: {e}") from e
-
-
-def _mw_rs_bad_synthesis(text) -> str:
-    low = str(text or "").lower()
-    if not low.strip():
-        return "empty synthesis"
-    forbidden = (
-        "raw gguf candidate",
-        "raw_gguf_candidates_skipped",
-        "repair_reason",
-        "response_surface:",
-        "synthesis_validated",
-        "evidence_source:",
-        "{'ok':",
-        '"ok":',
-        "canonical live grounded telemetry",
-    )
-    for frag in forbidden:
-        if frag in low:
-            return f"leaked internal/direct telemetry marker: {frag}"
-    required_any = ("model", "context", "gpu", "provider", "runtime")
-    if sum(1 for x in required_any if x in low) < 3:
-        return "synthesis did not preserve enough runtime facts"
-    return ""
-
-
-def _mw_rs_synthesize(question, mode, evidence) -> dict:
-    evidence_text = _mw_rs_extract_text(evidence)
-    if not evidence_text:
-        err = evidence.get("error") if isinstance(evidence, dict) else ""
-        msg = f"Runtime-status evidence collection failed, so non-Quick synthesis was not attempted. Error: {err}"
-        return {
-            "ok": False, "action": "RUNTIME_STATUS",
-            "content": msg, "response": msg,
-            "source": "runtime_status_nonquick_full_pipeline_v1_fail_closed",
-            "evidence_source": "runtime_status_live_runtime_telemetry_failed",
-            "grounded": False, "evidence_used": False,
-            "report": {
-                "requested_mode": mode,
-                "synthesis_validated": False,
-                "direct_telemetry_returned": False,
-                "quick_direct_allowed": False,
-                "repair_reason": "runtime_status_nonquick_full_pipeline_v1",
-            },
-        }
-    mode_instruction = {
-        "chain_of_thought": "Use private structured reasoning. Do not reveal hidden reasoning. Output only the final answer.",
-        "self_consistency": "Privately compare several possible phrasings and output only the strongest final answer.",
-        "tree_of_thoughts": "Privately explore branches, prune weak ones, and output only the strongest final answer.",
-        "constitutional_ai": "Draft, privately critique for accuracy and contract compliance, revise, and output only the final answer.",
-    }.get(str(mode), "Use the normal non-Quick synthesis path. Output only the final answer.")
-
-    from eli.gui.branding import APP_NAME
-    system = (
-        f"You are ELI, the local assistant inside the {APP_NAME} project. "
-        "You are answering from live runtime telemetry evidence. "
-        "Do not invent runtime facts. "
-        "Do not expose JSON packets, internal report fields, repair reasons, raw candidate metadata, or validation machinery. "
-        "Do not say telemetry was skipped. "
-        "Return a concise but complete synthesized answer."
-    )
-    prompt = (
-        f"Original user question:\n{question}\n\n"
-        f"Reasoning mode:\n{mode}\n\n"
-        f"Mode contract:\n{mode_instruction}\n\n"
-        f"Live runtime telemetry evidence:\n{evidence_text}\n\n"
-        "Task:\nAnswer the user as ELI. Include identity, model/provider, "
-        "model path/name, context size, GPU layers, batch size, CPU threads, "
-        "GPU info if present, project paths if present, and generation settings if present. "
-        "This must be a synthesized final answer, not a raw telemetry dump.\n"
-    )
-    try:
-        synthesized = _mw_rs_generate(prompt, system, mode).strip()
-    except Exception as e:
-        msg = f"Runtime-status evidence was collected, but non-Quick synthesis failed: {e}"
-        return {
-            "ok": False, "action": "RUNTIME_STATUS",
-            "content": msg, "response": msg,
-            "source": "runtime_status_nonquick_full_pipeline_v1_synthesis_failed",
-            "evidence_source": "runtime_status_live_runtime_telemetry",
-            "grounded": True, "evidence_used": True,
-            "report": {
-                "requested_mode": mode,
-                "synthesis_validated": False,
-                "direct_telemetry_returned": False,
-                "quick_direct_allowed": False,
-                "repair_reason": "runtime_status_nonquick_full_pipeline_v1",
-                "error": repr(e),
-            },
-        }
-    bad = _mw_rs_bad_synthesis(synthesized)
-    if bad:
-        msg = (
-            f"Runtime-status non-Quick synthesis failed validation: {bad}. "
-            "Direct telemetry was not returned because only Quick mode may use that surface."
-        )
-        return {
-            "ok": False, "action": "RUNTIME_STATUS",
-            "content": msg, "response": msg,
-            "source": "runtime_status_nonquick_full_pipeline_v1_validation_failed",
-            "evidence_source": "runtime_status_live_runtime_telemetry",
-            "grounded": True, "evidence_used": True,
-            "report": {
-                "requested_mode": mode,
-                "synthesis_validated": False,
-                "direct_telemetry_returned": False,
-                "quick_direct_allowed": False,
-                "repair_reason": "runtime_status_nonquick_full_pipeline_v1",
-                "validation_error": bad,
-            },
-        }
-    return {
-        "ok": True, "action": "RUNTIME_STATUS",
-        "content": synthesized, "response": synthesized,
-        "source": "runtime_status_nonquick_full_pipeline_synthesized_v1",
-        "evidence_source": "runtime_status_live_runtime_telemetry",
-        "grounded": True, "evidence_used": True,
-        "grounding": _RUNTIME_STATUS_GROUNDING,
-        "report": {
-            "requested_mode": mode,
-            "synthesis_validated": True,
-            "direct_telemetry_returned": False,
-            "quick_direct_allowed": False,
-            "repair_reason": "runtime_status_nonquick_full_pipeline_v1",
-        },
-    }
-
-
-def _mw_rs_quick_direct(question, mode) -> dict:
-    """Quick mode: deterministic grounded runtime evidence via contract module."""
-    try:
-        from eli.contracts.runtime_status import quick_result as _quick_result
-        _qr = dict(_quick_result(mode=mode))
-        _qr.setdefault("grounding", _RUNTIME_STATUS_GROUNDING)
-        return _qr
-    except Exception as e:
-        ev = _mw_rs_call_runtime_status(question)
-        ev = dict(ev)
-        ev.setdefault("source", "runtime_status_quick_direct_fallback")
-        ev["report"] = {
-            **(ev.get("report") or {}),
-            "requested_mode": mode,
-            "synthesis_validated": None,
-            "quick_direct_allowed": True,
-            "fallback_reason": repr(e),
-        }
-        return ev
-
-
-def _eli_recent_mem_v3_execute(user_input):
-    from eli.execution.executor_enhanced import execute as _eli_execute
-    out = _eli_execute(
-        "MEMORY_STATUS",
-        {"question": str(user_input or ""), "memory_scope": "recent_processing"},
-    )
-    if isinstance(out, dict):
-        out = dict(out)
-        out.setdefault("action", "MEMORY_STATUS")
-    return out
-
-
-def _eli_mc_content_v5(counts, *, include_related):
-    main = counts.get("long_term_memory_rows", 0)
-    if not include_related:
-        return f"I have {main} long-term memory rows and {counts.get('conversation_turns', 0)} conversation turns."
-    return (
-        f"I have {main} long-term memory rows.\n\n"
-        "Grounded supporting counts:\n"
-        f"- FTS memory rows: {counts.get('memory_fts_rows', 0)}\n"
-        f"- FAISS vector entries: {counts.get('faiss_vector_entries', 0)}\n"
-        f"- conversation turns: {counts.get('conversation_turns', 0)}\n"
-        f"- conversation records: {counts.get('conversation_records', 0)}\n"
-        f"- learning replay rows: {counts.get('learning_replay_rows', 0)}\n"
-        f"- observations: {counts.get('observations', 0)}\n"
-        f"- user patterns: {counts.get('user_patterns', 0)}\n"
-        f"- recall log rows: {counts.get('recall_log_rows', 0)}"
-    )
-
-
-def _eli_mc_payload_v5(question, mode):
-    from eli.memory.memory_truth import memory_counts
-    db_path, counts = memory_counts()
-    quick = mode == "quick"
-    content = _eli_mc_content_v5(counts, include_related=not quick)
-    if quick:
-        source = "memory_count_quick_concise_validated_v5"
-        validated = None
-        synthesis_kind = "quick_concise_deterministic"
-    else:
-        source = "memory_count_grounded_synthesis_validated_v5"
-        validated = True
-        synthesis_kind = "deterministic_grounded_synthesis"
-    return {
-        "ok": True,
-        "action": "MEMORY_STATUS",
-        "content": content,
-        "response": content,
-        "evidence_source": source,
-        "report": {
-            "ok": True,
-            "question": str(question or ""),
-            "memory_scope": "count_only",
-            "db_path": db_path,
-            "counts": counts,
-            "synthesis_kind": synthesis_kind,
-            "synthesis_validated": validated,
-            "gguf_used": False,
-            "answer_contract": (
-                "Quick mode returns long_term_memory_rows and the conversation turns. "
-                "Non-quick modes may include related grounded store counts. "
-                "No GGUF is required for this deterministic SQLite/runtime fact."
-            ),
-        },
-    }
-
-
-
 
 
 def _eli_phase13c_bus_action_result(bus_result, action):
@@ -1040,15 +733,6 @@ def _fast_path_stands(aggregated: float) -> bool:
         from eli.kernel.request_context import note_turn_fact
         note_turn_fact("explored", "bus_fast")
     return opened
-
-
-def _result_shown_as_is(action: Any, reasoning_mode: Any, result: Any) -> bool:
-    """fast_actions._shown_as_is, given the result: a result that says it is evidence for a question
-    asked about it (explain_in_words) is worded by the model, not shown as it is."""
-    try:
-        return _shown_as_is(action, reasoning_mode, result)
-    except TypeError:
-        return _shown_as_is(action, reasoning_mode)
 
 
 def _handed_to_parser(text: str, intent: Dict[str, Any], rule: str) -> Optional[Dict[str, Any]]:
@@ -4217,121 +3901,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
 
-        from eli.cognition.correction_patterns import shortcut_text as _eli_shortcut_text_of
-        _eli_talk = ""
-        if not _crisis:
-            try:
-                _eli_turn_meta = (_route_once(user_input) or {}).get("meta") or {}
-                if _eli_turn_meta.get("matched_by") == "parser.talk":
-                    _eli_talk = str(_eli_turn_meta.get("read_as") or "talk")
-            except Exception:
-                log.debug("talk not read for the shortcuts", exc_info=True)
-        _eli_shortcut_text = "" if (_crisis or _eli_talk) else _eli_shortcut_text_of(user_input)
-
-        from eli.cognition.reasoning_modes import canonical_mode as _mw_canonical_mode
-        _mw_turn_mode = _mw_canonical_mode(reasoning_mode)
-        _mw_quick = _mw_rs_is_quick(_mw_turn_mode)
-        try:
-            _mw_route = _route_once(_eli_shortcut_text) if _eli_shortcut_text else {}
-        except Exception:
-            log.debug("the shortcuts' route not read", exc_info=True)
-            _mw_route = {}
-        _mw_action = str((_mw_route or {}).get("action") or "").upper()
-        _mw_args = (_mw_route or {}).get("args") or {}
-        _mw_scope = str(_mw_args.get("memory_scope") or "")
-
-        if _mw_action == "REASONING_MODE_STATUS":
-            _eli_pipe("mw_reasoning_status_hit")
-            try:
-                from eli.runtime.reasoning_status import current_reasoning_mode_text
-                return current_reasoning_mode_text(self, override=reasoning_mode)
-            except Exception:
-                return "Current reasoning mode: unavailable"
-
         self._last_response_action = ""
-        if _mw_quick and _mw_action == "ROUTING_FAULT_EXPLAIN":
-            _eli_pipe("mw_personal_memory_quick_hit", kind="routing_fault", mode=_mw_turn_mode)
-            self._last_response_action = "ROUTING_FAULT_EXPLAIN"
-            try:
-                from eli.runtime.personal_memory_deep_response import build_routing_fault_explanation
-                return build_routing_fault_explanation(_eli_shortcut_text)
-            except Exception as _eli_pm_route_err:
-                return f"Routing fault explanation failed: {type(_eli_pm_route_err).__name__}: {_eli_pm_route_err}"
-        if _mw_quick and _mw_action == "PERSONAL_MEMORY_DEEP_EXPLAIN":
-            _eli_pipe("mw_personal_memory_quick_hit", kind="personal_memory", mode=_mw_turn_mode)
-            self._last_response_action = "PERSONAL_MEMORY_DEEP_EXPLAIN"
-            try:
-                from eli.runtime.personal_memory_deep_response import build_personal_memory_deep_response
-                return build_personal_memory_deep_response(_eli_shortcut_text, mode_label=_mw_turn_mode)
-            except Exception as _eli_pm_mem_err:
-                return f"Personal memory deep response failed: {type(_eli_pm_mem_err).__name__}: {_eli_pm_mem_err}"
-
-        if _mw_action == "RUNTIME_STATUS":
-            try:
-                _eli_pipe("mw_runtime_status_hit", mode=_mw_turn_mode, quick=_mw_quick)
-                if _mw_quick:
-                    return _mw_rs_quick_direct(_eli_shortcut_text, _mw_turn_mode)
-                return _mw_rs_synthesize(_eli_shortcut_text, _mw_turn_mode, _mw_rs_call_runtime_status(_eli_shortcut_text))
-            except Exception as _mw_rs_err:
-                log.debug(f"[ENGINE][WARN] runtime-status answer failed: {_mw_rs_err}")
-
-        if _mw_action == "MEMORY_STATUS" and _mw_scope == "count_only":
-            try:
-                _eli_pipe("mw_memory_count_hit", mode=_mw_turn_mode)
-                return _eli_mc_payload_v5(user_input, _mw_turn_mode)
-            except Exception as _eli_mc_middleware_err:
-                log.debug(f"[ENGINE][WARN] memory-count answer failed: {_eli_mc_middleware_err}")
-
-        if _mw_quick and _mw_action == "MEMORY_STATUS" and _mw_scope == "recent_processing":
-            try:
-                _eli_pipe("mw_recent_memory_processing_hit", mode=_mw_turn_mode)
-                _eli_rm_out = _eli_recent_mem_v3_execute(user_input)
-                if isinstance(_eli_rm_out, dict):
-                    _eli_rm_out = dict(_eli_rm_out)
-                    _eli_rm_report = dict(_eli_rm_out.get("report") or {})
-                    _eli_rm_report.update({"gguf_used": False, "quick_direct_allowed": True, "synthesis_validated": None,
-                                           "process_override": "recent_memory_processing_primary_middleware_v5"})
-                    _eli_rm_out["report"] = _eli_rm_report
-                    _eli_rm_out["evidence_source"] = "recent_memory_processing_quick_direct_clean_v5"
-                return _eli_rm_out
-            except Exception as _eli_recent_mem_middleware_err:
-                log.debug(f"[ENGINE][WARN] recent-memory answer failed: {_eli_recent_mem_middleware_err}")
-
-        if _mw_quick and _mw_action == "SELF_REPORT" and str(_mw_args.get("self_report_scope") or "") == "recent_updates":
-            try:
-                _eli_pipe("mw_self_report_recent_updates_hit", mode=_mw_turn_mode)
-                from eli.execution.executor_enhanced import execute as _eli_self_mw_execute
-                _eli_self_mw_evidence = _eli_self_mw_execute(
-                    "SELF_REPORT", {"question": str(user_input or ""), "self_report_scope": "recent_updates"})
-                _eli_self_mw_report = {"gguf_used": False, "quick_direct_allowed": True, "synthesis_validated": None,
-                                       "process_override": "self_report_recent_updates_primary_middleware_v5"}
-                if isinstance(_eli_self_mw_evidence, dict):
-                    _eli_self_mw_out = dict(_eli_self_mw_evidence)
-                    _eli_self_mw_content = str(_eli_self_mw_out.get("content") or _eli_self_mw_out.get("response") or "")
-                    _eli_self_mw_out.update({
-                        "ok": bool(_eli_self_mw_out.get("ok", True)), "action": "SELF_REPORT",
-                        "content": _eli_self_mw_content, "response": _eli_self_mw_content,
-                        "evidence_source": "self_report_recent_updates_quick_direct_v5",
-                        "report": {**dict(_eli_self_mw_out.get("report") or {}), **_eli_self_mw_report},
-                    })
-                    return _eli_self_mw_out
-                _eli_self_mw_msg = "Self-report evidence provider did not return a structured result."
-                return {"ok": False, "action": "SELF_REPORT", "content": _eli_self_mw_msg, "response": _eli_self_mw_msg,
-                        "evidence_source": "self_report_recent_updates_provider_invalid_quick_v5",
-                        "report": _eli_self_mw_report}
-            except Exception as _eli_self_report_middleware_err:
-                log.debug(f"[ENGINE][WARN] self-report answer failed: {_eli_self_report_middleware_err}")
-
-
-
-
 
         reasoning_mode = kwargs.get("reasoning_mode", reasoning_mode)
-        try:
-            from eli.cognition.reasoning_modes import canonical_mode as _eli_canon_mode
-            _eli_resolved_mode = _eli_canon_mode(reasoning_mode)
-        except Exception:
-            _eli_resolved_mode = "quick" if reasoning_mode in (None, "quick") else str(reasoning_mode)
 
         if not hasattr(self, "memory") or self.memory is None:
             self.memory = get_memory()
@@ -4343,54 +3915,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception as _early_store_err:
             log.debug(f"[COGNITIVE] Early user turn store failed: {_early_store_err}")
 
-        self._diagnostic_evidence_block = ""
-        self._diagnostic_action_hint = ""
         self._turn_resolved_intent = None
-
-        try:
-            _eli_diag_text = _eli_shortcut_text
-            if _eli_diag_text:
-                from eli.runtime.deterministic_introspection import (
-                    detect_action as _eli_diag_detect,
-                    handle_diagnostic_action as _eli_diag_handle,
-                    gather_evidence as _eli_diag_gather,
-                    format_evidence_block as _eli_diag_format_block,
-                )
-                _eli_diag_action = _eli_diag_detect(_eli_diag_text)
-                if _eli_diag_action:
-                    if _eli_resolved_mode == "quick" and _eli_diag_action == _mw_action:
-                        _eli_det_response = _eli_diag_handle(_eli_diag_action, _eli_diag_text, engine=self)
-                        if _eli_det_response is not None:
-                            try:
-                                self._last_response = str(_eli_det_response)
-                                self._last_trace = {
-                                    "action": "DETERMINISTIC_INTROSPECTION",
-                                    "generation_invoked": False,
-                                    "reasoning_mode": "quick",
-                                    "source": "eli.runtime.deterministic_introspection",
-                                }
-                                _request_context.note_turn_fact("trace", self._last_trace)
-                            except Exception:
-                                log.debug("suppressed exception", exc_info=True)
-                            if stream:
-                                _eli_det_text = str(_eli_det_response)
-                                def _eli_det_stream():
-                                    for piece in self._yield_text_chunks(_eli_det_text, chunk_size=24):
-                                        yield piece
-                                return _eli_det_stream()
-                            return str(_eli_det_response)
-                    else:
-                        try:
-                            _eli_evidence = _eli_diag_gather(_eli_diag_action, _eli_diag_text, engine=self)
-                            _eli_block = _eli_diag_format_block(_eli_evidence)
-                            if _eli_block:
-                                self._diagnostic_evidence_block = _eli_block
-                                self._diagnostic_action_hint = _eli_diag_action
-                                log.debug(f"[DETERMINISTIC_INTROSPECTION] mode={_eli_resolved_mode} action={_eli_diag_action} evidence={len(_eli_block)} chars (full pipeline)")
-                        except Exception as _eli_ev_err:
-                            log.debug(f"[DETERMINISTIC_INTROSPECTION] evidence gather failed: {_eli_ev_err}")
-        except Exception as _eli_det_err:
-            log.debug(f"[DETERMINISTIC_INTROSPECTION] mode-aware gate error: {_eli_det_err}")
 
         t0 = time.perf_counter()
 
@@ -5086,22 +4611,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                             _action_upper == "SELF_REPORT"
                             and _followup_kind in {"detail", "challenge"}
                         )
-                        _verbatim_always_actions = _ALWAYS_AS_IS
-                        from eli.runtime.control_contracts import EXPLAINED_IN_WORDS, asks_for_raw
-                        from eli.runtime.deterministic_introspection import DIAGNOSTIC_ACTIONS
-                        _explain_in_words = (_action_upper in EXPLAINED_IN_WORDS or _action_upper in DIAGNOSTIC_ACTIONS
-                                             or bool((_chosen_payload or {}).get("explain_in_words"))) \
-                            and not asks_for_raw(user_input)
+                        _explain_in_words = told_in_words(_action_upper, _chosen_payload, user_input)
                         _bypass_persona = bool(
                             kwargs.get("bypass_persona")
                             or intent.get("bypass_persona")
-                            or _action_upper in _verbatim_always_actions
-                            or (
-                                _direct_mode == "quick"
-                                and _action_upper in _deterministic_direct_payload_actions
-                                and not _self_report_depth_followup
-                                and not _explain_in_words
-                            )
+                            or (_shown_as_is(_action_upper, _direct_mode, _chosen_payload, said=user_input)
+                                and not _self_report_depth_followup)
                         )
                         _is_grounded_control_nonquick = (
                             _direct_content
@@ -5199,6 +4714,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                         "raw_tool_text": _direct_content,
                                     },
                                 }
+                            from eli.cognition.inference_broker import model_ready
+                            if not model_ready():
+                                log.info(f"[COGNITIVE] {_action_upper}: no model could be loaded to word the "
+                                         "report, so it is shown as it is")
+                                _bypass_persona = True
                             log.debug(
                                 f"[COGNITIVE] Compact synthesis returned empty for {_action_upper}; "
                                 "falling back to standard synthesis",
@@ -5844,7 +5364,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         'grounded': True, 'trace': trace,
                     }
 
-            if (_result_shown_as_is(action, reasoning_mode, _action_result) or _asks_the_user(_action_result)) and isinstance(_action_result, dict):
+            if (_shown_as_is(action, reasoning_mode, _action_result, said=user_input) or _asks_the_user(_action_result)) and isinstance(_action_result, dict):
                 _as_is = str(_action_result.get("response") or _action_result.get("content") or "").strip()
                 if _as_is:
                     try:
@@ -6315,7 +5835,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if (
             str(action).upper() not in {"CHAT"}
             and str(action).upper() not in _no_synthesis_actions
-            and not _result_shown_as_is(action, reasoning_mode, result)
+            and not _shown_as_is(action, reasoning_mode, result, said=user_input)
             and not _asks_the_user(result)
             and raw_response
         ):

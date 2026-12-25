@@ -554,8 +554,10 @@ def test_a_compound_time_question_is_not_answered_with_the_clock_alone():
 
 @pytest.mark.parametrize("action,mode,as_is", [
     ("ADD_EVENT", "quick", True), ("ADD_EVENT", "chain_of_thought", True), ("SET_TIMER", "research", True),
-    ("LIST_EVENTS", "expert", True), ("MEMORY_STATUS", "quick", True), ("MEMORY_STATUS", "chain_of_thought", False),
-    ("WEB_SEARCH", "quick", False), ("CHAT", "quick", False),
+    ("LIST_EVENTS", "expert", True), ("GPU_STATUS", "quick", True), ("GPU_STATUS", "chain_of_thought", False), ("MEMORY_STATUS", "quick", False),
+    ("WEB_SEARCH", "quick", False), ("CHAT", "quick", False), ("NEWS_FETCH", "chain_of_thought", True),
+    ("EXAMINE_CODE", "chain_of_thought", True), ("RUNTIME_AUDIT", "chain_of_thought", False),
+    ("EXPLAIN_MEMORY_RUNTIME", "quick", False),
 ])
 def test_one_rule_decides_whether_a_result_is_shown_as_it_is(action, mode, as_is):
     from eli.kernel.engine import _shown_as_is

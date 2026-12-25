@@ -1568,22 +1568,15 @@ def _runtime_status_report() -> Dict[str, Any]:
         report['settings_error'] = str(e)
     report['settings'] = settings
 
-    runtime: Dict[str, Any] = {}
-    try:
-        snap_path = Path(report.get('paths', {}).get('artifacts_dir', 'artifacts')) / "runtime_snapshot.json"
-        report['runtime_snapshot_path'] = str(snap_path)
-        if snap_path.exists():
-            import json
-            file_runtime = json.loads(snap_path.read_text(encoding='utf-8'))
-            if isinstance(file_runtime, dict):
-                runtime.update(file_runtime)
-    except Exception as e:
-        report['runtime_snapshot_error'] = str(e)
+    from eli.runtime.live_introspection import runtime_snapshot
+    runtime: Dict[str, Any] = dict(runtime_snapshot() or {})
 
     try:
         from eli.cognition import gguf_inference as _gg
         if hasattr(_gg, 'get_runtime_snapshot'):
             live = dict(_gg.get_runtime_snapshot() or {})
+            if not _gg.is_loaded():
+                live.pop('provider', None)
             for k, v in live.items():
                 if k in ('n_ctx', 'n_gpu_layers', 'n_threads', 'n_batch'):
                     if runtime.get(k) in (None, '', 0) and v not in (None, '', 0):
@@ -1595,6 +1588,11 @@ def _runtime_status_report() -> Dict[str, Any]:
         report['gguf_runtime_error'] = str(e)
 
     report['runtime'] = runtime
+    try:
+        from eli.core.hardware_profile import get_live_gpu_telemetry
+        report['gpu'] = get_live_gpu_telemetry()
+    except Exception as e:
+        report['gpu_error'] = str(e)
 
     try:
         model_path = (
@@ -1655,6 +1653,9 @@ def _format_runtime_status(report: Dict[str, Any]) -> str:
             lines.append(f"- system: {_sys}")
     except Exception:
         log.debug("system memory line unavailable", exc_info=True)
+    if isinstance(report.get('gpu'), dict):
+        from eli.core.hardware_profile import describe_gpus
+        lines.append(f"- gpu: {describe_gpus(report['gpu'])}")
 
     try:
         from eli.runtime.truth_report import runtime_load_facts
@@ -3988,10 +3989,7 @@ def _eli_memory_count_evidence():
         f"learning_replay_rows: {counts['learning_replay_rows']}\n"
         f"observations: {counts['observations']}\n"
         f"user_patterns: {counts['user_patterns']}\n"
-        f"recall_log_rows: {counts['recall_log_rows']}\n"
-        "answer_contract: The direct answer to 'how many memories' is long_term_memory_rows. "
-        "Mention related retrieval/conversation counts only as separate supporting counts. "
-        "Do not invent any number not present in this evidence."
+        f"recall_log_rows: {counts['recall_log_rows']}"
     )
 
     return {
@@ -4007,6 +4005,9 @@ def _eli_memory_count_evidence():
             "counts": counts,
             "requires_grounded_synthesis": True,
             "requires_output_validation": True,
+            "policy": {"answer_contract": (
+                "The direct answer to 'how many memories' is long_term_memory_rows. Mention related retrieval and "
+                "conversation counts only as separate supporting counts. Do not invent any number not in this evidence.")},
             "quick_direct_allowed": True,
         },
     }
@@ -4205,7 +4206,8 @@ def _eli_recent_mem_v2_clean_report(report: dict) -> dict:
     policy["surface_rule"] = (
         "Recent memory-processing answers must summarize durable memories, "
         "observations, learning replay, and clean operational facts only. "
-        "Do not treat prior assistant text, prompt echoes, or runtime errors as memory activity."
+        "Do not treat prior assistant text, prompt echoes, or runtime errors as memory activity, "
+        "and do not claim topics that are not in this evidence."
     )
     report["policy"] = policy
     return report
@@ -4267,9 +4269,6 @@ def _eli_recent_mem_v2_content(report: dict) -> str:
         )
         lines.append("")
 
-    lines.append(
-        "I should not claim I was processing topics that are not present in this evidence."
-    )
     return "\n".join(lines).rstrip()
 
 import subprocess as _eli_self_subprocess

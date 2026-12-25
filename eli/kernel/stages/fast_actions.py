@@ -82,19 +82,32 @@ _PHASE45_SILENT_FAST_ACTIONS = frozenset({'NOOP'})
 _DIRECT_FINAL_ACTIONS = _Declared("direct")
 
 
-_DIRECT_RESULT_ACTIONS = _Declared("shown", "quick", "always")
+_DIRECT_RESULT_ACTIONS = _Declared("shown", "quick", "always", "raw")
 
 
 _ALWAYS_AS_IS = _Declared("shown", "always")
 
 
-def _shown_as_is(action, reasoning_mode=None, result=None) -> bool:
-    """Whether an action's own result is the reply, with no model call to reword it. A result that is
-    evidence for a question asked about it (`explain_in_words`) is worded by the model in every mode."""
-    act = str(action or "").upper()
-    if isinstance(result, dict) and result.get("explain_in_words"):
+_TOLD_IN_WORDS = _Declared("shown", "raw")
+
+
+def told_in_words(action, result=None, said=None) -> bool:
+    """Whether the model words an action's result in every reasoning mode: one of ELI's diagnostics of
+    itself (shown "raw"), or a result that says it is evidence for a question asked about it
+    (`explain_in_words`), unless what was said asks for the raw data, logs or dump."""
+    from eli.runtime.control_contracts import asks_for_raw
+    if asks_for_raw(said):
         return False
-    if act in _ALWAYS_AS_IS:
+    return str(action or "").upper() in _TOLD_IN_WORDS or bool(isinstance(result, dict) and result.get("explain_in_words"))
+
+
+def _shown_as_is(action, reasoning_mode=None, result=None, said=None) -> bool:
+    """Whether an action's own result is the reply, with no model call to reword it (told_in_words says
+    when the model words it in every mode)."""
+    act = str(action or "").upper()
+    if told_in_words(act, result, said):
+        return False
+    if act in _ALWAYS_AS_IS or act in _TOLD_IN_WORDS:
         return True
     if act not in _DIRECT_RESULT_ACTIONS:
         return False

@@ -26,10 +26,10 @@ def test_quick_routing_fault_still_returns_direct_visible_text():
         reasoning_mode="quick",
     )
 
-    assert isinstance(out, str)
-    assert out.strip()
-    assert "{'ok'" not in out[:120]
-    assert any(term in out.lower() for term in ("browser", "route", "routing", "memory"))
+    text = str(out.get("content") or "")
+    assert out.get("action") == "ROUTING_FAULT_EXPLAIN"
+    assert "{'ok'" not in text[:120]
+    assert any(term in text.lower() for term in ("browser", "route", "routing", "memory"))
 
 
 def test_no_live_engine_process_assignment_remains():

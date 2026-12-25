@@ -43,9 +43,7 @@ def test_unrelated_requests_do_not_hijack_the_metrics_route(text):
 def test_a_complaint_that_mentions_the_logs_is_not_a_request_for_them(text):
     """Live: a complaint that the voice stays silent while the logs say it speaks got "My last
     response: text: … agents that contributed: none recorded …". It asks for no record."""
-    from eli.runtime.deterministic_introspection import detect_action
     assert str(route(text).get("action")) != "EXPLAIN_LAST_RESPONSE"
-    assert detect_action(text) is None
 
 
 def test_last_response_evidence_includes_real_dispatch_telemetry(monkeypatch):

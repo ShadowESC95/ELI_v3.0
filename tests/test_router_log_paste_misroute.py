@@ -68,25 +68,22 @@ CHATGPT_CRITIQUE = (
 
 
 def test_the_users_own_words_are_split_from_what_they_pasted():
-    from eli.cognition.correction_patterns import shortcut_text, split_pasted
+    from eli.cognition.correction_patterns import split_pasted
     own, pasted = split_pasted("here is the other assistant's reply, let's see what you make of it ---> " + CHATGPT_CRITIQUE)
     assert own == "here is the other assistant's reply, let's see what you make of it"
     assert pasted.startswith("Alright, tell ELI")
     own, pasted = split_pasted("here's what it said:\n" + CHATGPT_CRITIQUE)
     assert own == "here's what it said" and pasted.startswith("Alright")
     assert split_pasted("a -> b is an arrow in code") == ("a -> b is an arrow in code", "")
-    assert shortcut_text(CHATGPT_CRITIQUE) == ""
-    assert shortcut_text("what is your runtime status?") == "what is your runtime status?"
 
 
 def test_a_paste_mentioning_elis_runtime_and_memory_is_no_report_request():
     """Four runtime and personal-memory dumps answered a pasted ChatGPT critique in one evening."""
-    from eli.cognition.correction_patterns import shortcut_text
     from eli.execution.router_enhanced import route
-    for message in (CHATGPT_CRITIQUE, "Right, go all out on this know-it-all, here's its response --> " + CHATGPT_CRITIQUE):
-        said = shortcut_text(message)
-        assert not said or route(said)["action"] not in ("RUNTIME_STATUS", "SELF_REPORT", "PERSONAL_MEMORY_SUMMARY",
-                                                        "PERSONAL_MEMORY_DEEP_EXPLAIN", "MEMORY_STATUS")
+    for message in ("Right, go all out on this know-it-all, here's its response --> " + CHATGPT_CRITIQUE,
+                    "here's what it said:\n" + CHATGPT_CRITIQUE):
+        assert route(message)["action"] == "CHAT", message[:40]
+    assert route("save this as a note --> the plan is fine and the review is on friday")["action"] != "CHAT"
 
 
 def test_a_recap_of_the_last_few_messages_is_read_from_the_conversation():

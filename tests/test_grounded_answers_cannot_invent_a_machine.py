@@ -99,6 +99,3 @@ def test_runtime_status_evidence_carries_ram_and_cpu(monkeypatch):
     import eli.execution.executor_enhanced as ex
     text = ex._format_runtime_status({"settings": {}, "runtime": {}})
     assert "ram_available_gb: 25.6" in text
-    from eli.contracts import runtime_status as rs
-    ev = rs.build_live_evidence(runtime_snapshot={}, settings={})
-    assert "ram_total_gb: 33.5" in rs.build_content(ev, requested_mode="quick", surface="t")

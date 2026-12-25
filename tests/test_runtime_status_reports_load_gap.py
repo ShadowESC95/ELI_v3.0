@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from eli.runtime.truth_report import format_runtime_truth, runtime_load_facts
+from eli.runtime.truth_report import runtime_load_facts
 
 CLAMPED_SNAPSHOT = {
     "provider": "gguf",
@@ -77,14 +77,10 @@ def test_a_context_rounded_up_is_not_reported_as_below_the_request():
     facts = runtime_load_facts(snap, {"n_ctx": 16000, "n_gpu_layers": 26, "batch_size": 192})
     assert facts["differences"] == [] and facts["consistent"] is True
     assert any("saved setting 16000, loaded 16128" in d for d in facts["above_request"])
-    from eli.contracts import runtime_status as rs
     import eli.execution.executor_enhanced as ex
-    cfg = {"n_ctx": 16000, "n_gpu_layers": 26, "batch_size": 192}
-    for text in (rs.build_content(rs.build_live_evidence(runtime_snapshot=snap, settings=cfg),
-                                  requested_mode="quick", surface="test"),
-                 ex._format_runtime_status({"settings": cfg, "runtime": snap})):
-        assert "loaded_above_request: context (n_ctx): saved setting 16000, loaded 16128" in text
-        assert "loaded_below_request" not in text and "requested_vs_loaded: match" not in text
+    text = ex._format_runtime_status({"settings": {"n_ctx": 16000, "n_gpu_layers": 26, "batch_size": 192}, "runtime": snap})
+    assert "loaded_above_request: context (n_ctx): saved setting 16000, loaded 16128" in text
+    assert "loaded_below_request" not in text and "requested_vs_loaded: match" not in text
 
 
 def test_no_data_does_not_raise_and_claims_nothing_is_wrong():
@@ -93,41 +89,13 @@ def test_no_data_does_not_raise_and_claims_nothing_is_wrong():
         assert facts["differences"] == [] and facts["clamped"] is False
 
 
-def _report():
-    return {"runtime_snapshot": CLAMPED_SNAPSHOT, "settings": SETTINGS,
-            "gguf": {}, "gpu": {}, "git": {}, "import_health": {}, "platform": {}}
-
-
-def test_truth_report_carries_the_comparison_and_a_real_clamped_flag():
-    payload = json.loads(format_runtime_truth(_report()))
-    assert payload["effective"]["clamped"] is True, (
-        "the snapshot never sets `clamped`; it must be derived, not read")
-    assert payload["load_facts"]["differences"]
-
-
-def test_the_compact_user_visible_card_states_the_difference():
-    from eli.runtime.user_visible_response_surface import coerce_user_visible
-    text = coerce_user_visible(format_runtime_truth(_report()))
-    assert "Loaded differently from what was requested" in text
-    assert "GPU layers: requested 7, loaded 6" in text
-    assert "Tuner suggestion" in text and "not what loaded" in text
-
-
-def test_the_compact_card_says_so_when_nothing_differs():
-    from eli.runtime.user_visible_response_surface import coerce_user_visible
-    rep = _report()
-    rep["runtime_snapshot"] = CLEAN_SNAPSHOT
-    text = coerce_user_visible(format_runtime_truth(rep))
-    assert "Requested and loaded values match." in text
-    assert "Loaded differently" not in text
-
-
 def test_the_executor_runtime_status_states_the_difference():
     import eli.execution.executor_enhanced as ex
     text = ex._format_runtime_status({"settings": SETTINGS, "runtime": CLAMPED_SNAPSHOT})
     assert "loaded_below_request: GPU layers: requested 7, loaded 6" in text
     assert "- max_tokens: 6100" in text, "the required max_tokens field must survive"
-    assert "not a per-call limit" in text
+    assert "not a per-call limit" in text and "NOT what loaded" in text
+    assert _has_every_required_field(text), "adding the comparison must not drop a required field"
 
 
 def _has_every_required_field(text):
@@ -135,38 +103,6 @@ def _has_every_required_field(text):
     from eli.contracts.grounded_control import RUNTIME_STATUS_REQUIRED_TERMS
     low = text.lower()
     return all(f"{term}:" in low for term in RUNTIME_STATUS_REQUIRED_TERMS)
-
-
-def test_the_engine_contract_states_the_difference_and_keeps_its_required_fields():
-    from eli.contracts import runtime_status as rs
-    ev = rs.build_live_evidence(runtime_snapshot=CLAMPED_SNAPSHOT, settings=SETTINGS)
-    text = rs.build_content(ev, requested_mode="quick", surface="test")
-    assert "loaded_below_request: GPU layers: requested 7, loaded 6" in text
-    assert "NOT what loaded" in text
-    assert _has_every_required_field(text), "adding the comparison must not drop a required field"
-    assert "not a per-call limit" in text
-
-
-def test_the_engine_contract_still_builds_without_any_comparison_data():
-    from eli.contracts import runtime_status as rs
-    ev = rs.build_live_evidence(runtime_snapshot={}, settings={})
-    text = rs.build_content(ev, requested_mode="quick", surface="test")
-    assert _has_every_required_field(text)
-
-
-def test_the_engine_contract_reads_settings_and_snapshot_through_their_one_reader(monkeypatch):
-    """It read settings.json from three guessed folders, so a settings-file override and the
-    loader's own artifacts folder were not seen and the fields said "unknown"; it also called
-    every provider a GGUF one."""
-    from eli.contracts import runtime_status as rs
-    import eli.core.runtime_settings as settings_owner
-    import eli.runtime.live_introspection as snapshot_owner
-    monkeypatch.setattr(settings_owner, "load_settings",
-                        lambda *a, **k: {"provider": "ollama", "max_tokens": 777, "temperature": 0.3})
-    monkeypatch.setattr(snapshot_owner, "runtime_snapshot", lambda: {"n_ctx": 4321, "n_batch": 64})
-    ev = rs.build_live_evidence()
-    assert (ev.provider, ev.max_tokens, ev.context_size, ev.batch_size) == ("ollama", 777, 4321, 64)
-    assert "gguf" not in ev.role.lower()
 
 
 CPU_PLAN_SNAPSHOT = {
@@ -227,3 +163,34 @@ def test_nothing_loaded_is_said_so():
     from eli.runtime.truth_report import load_record_lines
     assert load_record_lines({"loaded": False, "model_path": ""}) == ["No model is loaded now."]
     assert load_record_lines({}) == []
+
+
+def test_a_clamped_load_is_derived_and_a_clean_one_said_to_match():
+    """The snapshot never sets `clamped`; it is derived from what was asked for and what loaded."""
+    facts = runtime_load_facts(CLAMPED_SNAPSHOT, SETTINGS)
+    assert facts["clamped"] is True and facts["differences"]
+    import eli.execution.executor_enhanced as ex
+    clean = ex._format_runtime_status({"settings": SETTINGS, "runtime": CLEAN_SNAPSHOT})
+    assert "requested_vs_loaded: match" in clean and "loaded_below_request" not in clean
+
+
+def test_the_runtime_report_holds_its_evidence_without_any_comparison_data():
+    from eli.contracts.grounded_control import _looks_like_runtime_status_complete
+    import eli.execution.executor_enhanced as ex
+    assert _looks_like_runtime_status_complete(ex._format_runtime_status({"settings": {}, "runtime": {}}))
+
+
+def test_the_runtime_report_reads_settings_and_snapshot_through_their_one_reader(tmp_path, monkeypatch):
+    """A reader of its own read settings.json from guessed folders, so a settings-file override and the
+    loader's own artifacts folder were not seen and the fields said "unknown"."""
+    import eli.execution.executor_enhanced as ex
+    from eli.runtime.live_introspection import _artifacts
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"provider": "ollama", "max_tokens": 777, "temperature": 0.3}), encoding="utf-8")
+    monkeypatch.setenv("ELI_SETTINGS_FILE", str(settings))
+    snapshot = _artifacts() / "runtime_snapshot.json"
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    snapshot.write_text(json.dumps({"n_ctx": 4321, "n_batch": 64}), encoding="utf-8")
+    text = ex._format_runtime_status(ex._runtime_status_report())
+    assert "- provider: ollama" in text and "- max_tokens: 777" in text
+    assert "- context_size: 4321" in text and "- batch_size: 64" in text

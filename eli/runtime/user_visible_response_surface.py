@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import inspect
 import json
-from pathlib import Path
 from typing import Any
 
 from eli.utils.log import get_logger
@@ -70,59 +69,12 @@ def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> st
             and (
                 '"surface":' in _s[:800]
                 or "memory_truth_evidence" in _s[:800]
-                or "runtime_truth_evidence" in _s[:800]
                 or "missing_user_visible_text" in _s[:800]
             )
         ):
             try:
                 _blob = json.loads(_s)
                 _surface = _blob.get("surface", "")
-                if _surface == "runtime_truth_evidence":
-                    _eff = _blob.get("effective", {}) or {}
-                    _cfg = _blob.get("configured", {}) or {}
-                    _gpu = _blob.get("gpu", {}) or {}
-                    _live = (_blob.get("gguf", {}) or {}).get("live_override", {}) or {}
-                    _provider = _live.get("provider") or _cfg.get("provider")
-                    _model = (_live.get("model_path") or _live.get("model_name")
-                              or _cfg.get("model_path"))
-                    _gpu_name = _gpu.get("name") or _eff.get("gpu")
-                    try:
-                        from eli.runtime.live_introspection import _runtime_core as _rc
-                        _core = _rc()
-                        if (not _provider) or _provider == "unknown":
-                            _provider = _core.get("provider")
-                        if (not _model) or _model == "unknown":
-                            _model = _core.get("model_path") or _core.get("model_name")
-                    except Exception:
-                        pass
-                    _mb = str(_model or "").strip()
-                    _model_disp = (Path(_mb).name if _mb and _mb != "unknown" else "unknown")
-                    _lines = [
-                        f"Provider: {_provider or 'unknown'}",
-                        f"Model: {_model_disp}",
-                        (
-                            f"Effective — ctx: {_eff.get('n_ctx', '?')}, "
-                            f"gpu_layers: {_eff.get('n_gpu_layers', '?')}, "
-                            f"threads: {_eff.get('n_threads', '?')}, "
-                            f"batch: {_eff.get('n_batch', '?')}"
-                        ),
-                        f"GPU: {_gpu_name or 'unavailable'}",
-                    ]
-                    _facts = _blob.get("load_facts") or {}
-                    if _facts.get("differences"):
-                        _lines.append("Loaded differently from what was requested:")
-                        _lines += [f"  - {d}" for d in _facts["differences"]]
-                    elif _facts and not _facts.get("above_request"):
-                        _lines.append("Requested and loaded values match.")
-                    if _facts.get("above_request"):
-                        _lines.append("Loaded more than the saved setting:")
-                        _lines += [f"  - {d}" for d in _facts["above_request"]]
-                    _tun = _facts.get("tuner_recommendation") or {}
-                    if _tun:
-                        _lines.append(
-                            "Tuner suggestion (a stored fallback, not what loaded): "
-                            + ", ".join(f"{k}={v}" for k, v in _tun.items()))
-                    return "\n".join(_lines)
                 if _surface == "identity_evidence":
                     return "Identity: ELI — runtime snapshot present, persona files loaded."
                 if _surface in ("runtime_evidence", "identity_runtime_evidence"):
