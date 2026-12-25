@@ -139,7 +139,8 @@ def test_ollama_never_starts_or_answers_unless_it_is_the_chosen_backend(monkeypa
     monkeypatch.setattr(client, "candidate_hosts", lambda *a, **k: ["http://127.0.0.1:11434"])
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: spawned.append(a))
     assert client.ensure_server_running(timeout=0.1) is False
-    assert "not ELI's selected backend" in client.chat_completion("hi")
+    with pytest.raises(RuntimeError, match="not ELI's selected backend"):
+        client.ask("any-model", [{"role": "user", "content": "hi"}], timeout=1)
     assert not spawned
     client.ensure_server_running(timeout=0.1, user_choice=True)
     assert spawned

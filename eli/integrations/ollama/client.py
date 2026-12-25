@@ -3,7 +3,7 @@ Ollama client for ELI.
 
 Features:
   - list_models()       → sorted list of installed models (for GUI dropdown)
-  - chat_completion()   → matches GGUF's chat_completion() signature
+  - ask()               → one /api/chat call, its reply as JSON
   - pull_model()        → pull from Ollama registry (runs in thread for large models)
   - delete_model()      → remove a model
   - is_running()        → health check
@@ -23,7 +23,7 @@ import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Dict, Generator, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from eli.utils.programs import find_program
 
 
@@ -437,7 +437,7 @@ def loaded() -> Dict[str, Any]:
 
 
 def ask(model: str, messages: List[Dict[str, str]], *, options: Optional[Dict[str, Any]] = None,
-        timeout: int = 180) -> Dict[str, Any]:
+        timeout: float) -> Dict[str, Any]:
     """One /api/chat call to the chosen Ollama, its reply as JSON. Without `options` the model's own settings, its
     Modelfile's, apply. Raises RuntimeError when Ollama is not ELI's backend, ConnectionError when it does not answer."""
     if not ollama_chosen():
@@ -448,101 +448,3 @@ def ask(model: str, messages: List[Dict[str, str]], *, options: Optional[Dict[st
     if options:
         payload["options"] = options
     return _post("/api/chat", payload, timeout=timeout)
-
-
-def chat(
-    model: str,
-    messages: List[Dict[str, str]],
-    system: Optional[str] = None,
-    temperature: float = 0.55,
-    max_tokens: int = 2048,
-    top_p: float = 0.9,
-    top_k: int = 40,
-    repeat_penalty: float = 1.15,
-) -> str:
-    """
-    Low-level chat call. Returns the assistant response string.
-    Raises RuntimeError / ConnectionError on failure.
-    """
-    if system:
-        if not messages or messages[0].get("role") != "system":
-            messages = [{"role": "system", "content": system}] + list(messages)
-    data = ask(model, messages, options={
-        "temperature": temperature,
-        "num_predict": max_tokens,
-        "top_p": top_p,
-        "top_k": top_k,
-        "repeat_penalty": repeat_penalty,
-    })
-    msg = data.get("message", {})
-    return (msg.get("content") or "").strip()
-
-
-def chat_completion(
-    prompt: str,
-    system: Optional[str] = None,
-    model: Optional[str] = None,
-    **kwargs,
-) -> str:
-    """
-    High-level wrapper matching GGUF's chat_completion() signature.
-    Falls back gracefully with an informative message if Ollama is not running.
-
-    Accepted kwargs: temperature, max_tokens, num_predict, top_p, top_k, repeat_penalty
-    """
-    if not ollama_chosen():
-        return ("[Ollama is not ELI's selected backend. To use an Ollama model, choose it in "
-                "Settings > Model or at start-up; ELI is using its GGUF model.]")
-    if not is_running():
-        ensure_server_running()
-    if not is_running():
-        return (
-            f"[Ollama is not reachable at {candidate_hosts()[0]}]\n"
-            f"{install_hint()}\n"
-            "If the host or port is different, set it in Settings > Model > Ollama. "
-            "To use a local GGUF model instead, switch Backend there."
-        )
-
-    resolved_model = model or get_active_model()
-    if not resolved_model:
-        models = list_models()
-        if not models:
-            return "[No Ollama models installed. Pull one with: ollama pull <model>]"
-        resolved_model = models[0]
-
-    temperature = float(kwargs.get("temperature", 0.55))
-    max_tokens = int(kwargs.get("max_tokens", kwargs.get("num_predict", 2048)))
-    top_p = float(kwargs.get("top_p", 0.9))
-    top_k = int(kwargs.get("top_k", 40))
-    repeat_penalty = float(kwargs.get("repeat_penalty", 1.15))
-
-    messages = [{"role": "user", "content": prompt}]
-
-    try:
-        return chat(
-            model=resolved_model,
-            messages=messages,
-            system=system,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            top_p=top_p,
-            top_k=top_k,
-            repeat_penalty=repeat_penalty,
-        )
-    except ConnectionError:
-        return "[Ollama connection lost during generation. Is 'ollama serve' still running?]"
-    except RuntimeError as e:
-        return f"[Ollama error: {e}]"
-    except Exception as e:
-        return f"[Unexpected Ollama error: {e}]"
-
-
-def generate(
-    prompt: str,
-    system: Optional[str] = None,
-    stream: bool = False,
-    **kwargs,
-) -> Generator[Dict[str, str], None, None]:
-    """Yield {"response": chunk} dicts — matches GGUF generate() signature."""
-    response = chat_completion(prompt=prompt, system=system, **kwargs)
-    yield {"response": response}
