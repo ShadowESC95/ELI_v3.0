@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -60,16 +59,16 @@ def _load_registry() -> Dict[str, Dict[str, Any]]:
 
 
 def _save_registry(reg: Dict[str, Dict[str, Any]]) -> None:
-    p = _registry_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(reg, indent=2) + "\n", encoding="utf-8")
+    from eli.core.secure_io import secure_write_text
+    secure_write_text(_registry_path(), json.dumps(reg, indent=2) + "\n")
 
 
 def _to_reference_wav(audio_path: str, dest: Path) -> bool:
-    """Normalise any input audio to a mono 22.05kHz WAV reference via ffmpeg."""
+    """Normalise any input audio to a mono 22.05kHz WAV reference via ffmpeg, kept the owner's alone."""
+    from eli.core.secure_io import secure_write_bytes
     if not find_program("ffmpeg"):
         if str(audio_path).lower().endswith(".wav") and Path(audio_path).is_file():
-            shutil.copy2(audio_path, dest)
+            secure_write_bytes(dest, Path(audio_path).read_bytes())
             return True
         return False
     try:
@@ -78,17 +77,25 @@ def _to_reference_wav(audio_path: str, dest: Path) -> bool:
              "-i", str(audio_path), "-ac", "1", "-ar", "22050", str(dest)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
         )
-        return proc.returncode == 0 and dest.is_file() and dest.stat().st_size > 0
+        if proc.returncode != 0 or not dest.is_file() or not dest.stat().st_size:
+            return False
+        secure_write_bytes(dest, dest.read_bytes())
+        return True
     except Exception:
         log.debug("tts_xtts: reference conversion failed", exc_info=True)
         return False
+
+
+def _clone_key(name: str) -> str:
+    """A made voice's key, from its name or its id: lower case, no prefix, spaces as underscores."""
+    return str(name or "").strip().lower().replace(CLONE_PREFIX, "", 1).strip().replace(" ", "_")
 
 
 def add_clone(name: str, audio_path: str, language: str = "en",
               desc: str = "", ref_text: str = "") -> Dict[str, Any]:
     """Register a cloned voice from a reference audio clip (offline; no engine needed). `ref_text`,
     what the clip says, lets Qwen3-TTS clone it more closely."""
-    key = str(name or "").lower().replace(CLONE_PREFIX, "", 1).strip().replace(" ", "_")
+    key = _clone_key(name)
     if not key:
         return {"ok": False, "error": "empty name"}
     if not Path(audio_path).is_file():
@@ -115,21 +122,25 @@ def _clone_synth_available() -> bool:
 
 
 def delete_clone(name: str) -> Dict[str, Any]:
-    key = str(name or "").lower().replace(CLONE_PREFIX, "", 1).strip()
+    """Remove a made voice and its reference clip; when it was the voice speaking, ELI's default speaks again."""
+    key = _clone_key(name)
     reg = _load_registry()
-    if key in reg:
-        try:
-            Path(reg[key].get("ref_wav", "")).unlink(missing_ok=True)
-        except Exception:
-            log.debug('tts_xtts: reference clip cleanup failed', exc_info=True)
-        reg.pop(key, None)
-        _save_registry(reg)
-        return {"ok": True, "name": key}
-    return {"ok": False, "error": f"no clone '{key}'"}
+    if key not in reg:
+        return {"ok": False, "error": f"no clone '{key}'"}
+    try:
+        Path(reg[key].get("ref_wav", "")).unlink(missing_ok=True)
+    except OSError as exc:
+        return {"ok": False, "error": f"its recording could not be deleted: {exc}"}
+    reg.pop(key)
+    _save_registry(reg)
+    from eli.perception.tts_router import get_active_voice, set_active_voice
+    if get_active_voice() == CLONE_PREFIX + key:
+        set_active_voice("")
+    return {"ok": True, "name": key}
 
 
 def get_clone(name: str) -> Optional[Dict[str, Any]]:
-    return _load_registry().get(str(name or "").lower().replace(CLONE_PREFIX, "", 1))
+    return _load_registry().get(_clone_key(name))
 
 
 def list_clones() -> "list[Dict[str, Any]]":

@@ -159,3 +159,44 @@ def test_create_voice_registered_capability():
     from tests.claims import _helpers as H
     by = {c["action"]: c for c in H.capabilities()}
     assert "CREATE_VOICE" in by and by["CREATE_VOICE"]["routable"]
+
+
+def test_a_made_voice_is_kept_privately_and_removed_by_the_name_it_was_given(tmp_path, monkeypatch):
+    """Nothing removed a made voice, its name was looked up without the underscores it was saved under, and
+    the recording of a person's voice was left readable by everyone on the machine."""
+    import os
+    import stat
+    import wave
+    from pathlib import Path
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_TTS_VOICE", "")
+    from eli.perception import tts_router, tts_xtts
+    clip = tmp_path / "clip.wav"
+    with wave.open(str(clip), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(22050)
+        w.writeframes(b"\0\0" * 22050)
+    made = tts_xtts.add_clone("Garden Voice", str(clip))
+    assert made["ok"] and tts_xtts.get_clone("Garden Voice"), made
+    ref = Path(made["ref_wav"])
+    if os.name == "posix":
+        assert stat.S_IMODE(ref.stat().st_mode) == 0o600
+        assert stat.S_IMODE(tts_xtts._registry_path().stat().st_mode) == 0o600
+    tts_router.set_active_voice(made["id"])
+    assert tts_router.get_active_voice() == "clone:garden_voice"
+    assert tts_xtts.delete_clone("Garden Voice") == {"ok": True, "name": "garden_voice"}
+    assert not ref.exists() and not tts_xtts.list_clones()
+    assert tts_router.get_active_voice() != "clone:garden_voice"
+    assert tts_xtts.delete_clone("Garden Voice")["ok"] is False
+
+
+def test_settings_removes_a_made_voice_after_asking(tmp_path):
+    """Settings could make a voice from a recording and never remove one."""
+    from tests.test_gui_names_resolve import _run
+    seen = _run("remove_voice", tmp_path)["seen"]
+    assert seen["listed"] and seen["enabled_on_it"], seen
+    assert "Garden Voice" in seen["asked"] or "garden" in seen["asked"].lower(), seen
+    assert not seen["listed_after"] and not seen["clones"] and not seen["enabled_after"], seen

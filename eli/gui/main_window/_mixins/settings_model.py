@@ -704,6 +704,40 @@ class SettingsModelMixin:
             _test_btn.clicked.connect(_test_voice)
             tts_form.addRow(_test_btn)
 
+            _remove_btn = QPushButton("✕ Remove this voice")
+            _remove_btn.setStyleSheet(
+                "QPushButton { background:#3a1e22; color:#d07a7a; border:1px solid #6a2a30;"
+                " border-radius:4px; padding:4px 10px; }"
+                "QPushButton:hover { background:#4a252a; }"
+                "QPushButton:disabled { color:#6a5050; border-color:#3a2a2c; }"
+            )
+            _remove_btn.setToolTip("Delete a voice made from a recording, with the recording ELI kept of it.")
+
+            def _sync_remove_btn(*_args):
+                _remove_btn.setEnabled(str(self._voice_selector.currentData() or "").startswith("clone:"))
+
+            def _remove_voice():
+                vid = str(self._voice_selector.currentData() or "")
+                if not vid.startswith("clone:"):
+                    return
+                shown = self._voice_selector.currentText()
+                if QMessageBox.question(self, "Remove voice",
+                                        f"Delete the voice '{shown}' and the recording it was made from?",
+                                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                                        ) != QMessageBox.StandardButton.Yes:
+                    return
+                from eli.perception import tts_xtts
+                res = tts_xtts.delete_clone(vid)
+                if not res.get("ok"):
+                    QMessageBox.warning(self, "Couldn't remove voice", str(res.get("error") or "unknown error"))
+                self._reload_voice_selectors()
+                _sync_remove_btn()
+
+            _remove_btn.clicked.connect(_remove_voice)
+            self._voice_selector.currentIndexChanged.connect(_sync_remove_btn)
+            _sync_remove_btn()
+            tts_form.addRow(_remove_btn)
+
             _get_btn = QPushButton("＋ Voice library…")
             _get_btn.setStyleSheet(
                 "QPushButton { background:#1e2a3a; color:#7aa7d0; border:1px solid #2a4a6a;"

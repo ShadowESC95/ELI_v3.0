@@ -191,6 +191,46 @@ def learned(window_module: str) -> dict:
     return {"said": said, "failed": built["failed"]}
 
 
+def remove_voice(window_module: str) -> dict:
+    """Make a voice from a recording, build the window, pick the voice in Settings and remove it with its button,
+    answering the real question the button asks; report what the dropdown and the button showed. The person here
+    loads models themselves: the question's own event loop would otherwise open the start-up model picker."""
+    import wave
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+    from eli.core.runtime_settings import save_settings
+    from eli.perception import tts_xtts
+    save_settings({"show_startup_model_picker": False, "auto_load": False})
+    clip = pathlib.Path(os.environ["ELI_DATA_DIR"]) / "clip.wav"
+    clip.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(clip), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(22050)
+        out.writeframes(b"\0\0" * 22050)
+    made = tts_xtts.add_clone("Garden Voice", str(clip))
+    built = build_window(window_module)
+    w = built.pop("window")
+    combo = w._voice_selector
+    remove = next(b for b in combo.window().findChildren(QPushButton) if b.text() == "✕ Remove this voice")
+    seen = {"listed": combo.findData(made["id"]) >= 0, "enabled_on_another": remove.isEnabled()}
+    combo.setCurrentIndex(combo.findData(made["id"]))
+    seen["enabled_on_it"] = remove.isEnabled()
+
+    def answer():
+        box = QApplication.activeModalWidget()
+        if isinstance(box, QMessageBox):
+            seen["asked"] = box.text()
+            box.button(QMessageBox.StandardButton.Yes).click()
+        else:
+            QTimer.singleShot(10, answer)
+    QTimer.singleShot(0, answer)
+    remove.click()
+    seen.update(listed_after=combo.findData(made["id"]) >= 0, enabled_after=remove.isEnabled(),
+                clones=[c["id"] for c in tts_xtts.list_clones()])
+    return {"seen": seen, "failed": built["failed"]}
+
+
 def main(argv: list) -> None:
     what, window_module = argv[0], (argv[1] if len(argv) > 1 else "")
     if os.environ.get("ELI_GUI_CHECK_SECONDS"):
@@ -209,6 +249,8 @@ def main(argv: list) -> None:
             result = converse(window_module)
         elif what == "learned":
             result = learned(window_module)
+        elif what == "remove_voice":
+            result = remove_voice(window_module)
         else:
             result = build_window(window_module)
             result.pop("window", None)
