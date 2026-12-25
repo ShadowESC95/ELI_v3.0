@@ -6,12 +6,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Iterable
 
-from eli.runtime.personal_memory_render import request_user, rows_for_this_user
-
-
-from eli.core.paths import project_root
+from eli.memory.policy import rows_of
 from eli.utils.sqlite_meta import open_existing, table_columns, table_exists
-ROOT = project_root()
 
 
 def db_paths() -> tuple[Path, Path]:
@@ -178,7 +174,7 @@ def _iter_table_texts(con: sqlite3.Connection, table: str, limit: int = 80) -> I
     if not usable:
         return []
 
-    scope = rows_for_this_user(cols)
+    scope = rows_of(cols)
     if scope is None:
         return []
     select_cols = ", ".join(f'"{c}"' for c in usable)
@@ -213,7 +209,7 @@ def _iter_user_patterns_fresh(con: sqlite3.Connection, limit: int = 200) -> list
     cutoff = now - _VOLATILE_STALE_SECONDS
     travel_cutoff = now - _TRAVEL_STALE_SECONDS
     from eli.cognition.personal_context_gate import looks_like_travel_or_schedule as _is_travel
-    scope = rows_for_this_user(table_columns(con, "user_patterns"))
+    scope = rows_of(table_columns(con, "user_patterns"))
     if scope is None:
         return []
     try:
@@ -260,7 +256,7 @@ def _collect_facts() -> tuple[list[str], dict[str, int]]:
                 counts[f"{db_label}.{table}"] = 0
                 continue
 
-            scope = rows_for_this_user(table_columns(con, table))
+            scope = rows_of(table_columns(con, table))
             try:
                 n = (con.execute(f'SELECT COUNT(*) FROM "{table}" WHERE {scope[0]}', scope[1]).fetchone()[0]
                      if scope is not None else 0)
@@ -314,15 +310,13 @@ def build_clean_personal_memory_response(user_input: str = "", mode_label: str =
     lines.append("")
 
     if not facts:
-        lines.append("I do not currently have clean durable personal-memory facts to report from the active memory tables.")
-        lines.append("")
-        lines.append("That is expected after a fresh reset. If I still answer with old claims about you after this patch, the source is not clean SQLite memory; it is coming from static runtime/profile files, archived conversation JSON, persona overlays, or hard-coded response surfaces.")
+        lines.append("My memory tables hold no facts about you yet.")
         return "\n".join(lines)
 
     lines.append("Clean facts found:")
     try:
         from eli.kernel.state import get_user_name as _gun
-        _name = (_gun(user_id=request_user()[0] or None) or "").strip()
+        _name = (_gun() or "").strip()
         if _name and _name.lower() not in {"unknown", "user", "none"}:
             lines.append(f"- The active user's name is {_name} (from your runtime profile).")
     except Exception:

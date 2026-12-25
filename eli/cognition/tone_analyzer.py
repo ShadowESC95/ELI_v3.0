@@ -224,23 +224,16 @@ def _get_db_path(memory: Any) -> Optional[str]:
     return str(user_db_path())
 
 
-def _fetch_recent_user_turns(db_path: str, limit: int = ANALYSIS_WINDOW) -> List[str]:
-    import sqlite3 as _sq
+def _fetch_recent_user_turns(memory: Any, limit: int = ANALYSIS_WINDOW) -> List[str]:
+    """The owner's last turns, newest first: memory's reader keeps a background job to the owner's own, so an API
+    member's messages never set the tone ELI keeps for the owner."""
     try:
-        con = _sq.connect(db_path)
-        try:
-            rows = con.execute(
-                "SELECT content FROM conversation_turns "
-                "WHERE lower(role) = 'user' AND length(COALESCE(content,'')) > 3 "
-                "ORDER BY ROWID DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-        finally:
-            con.close()
-        return [r[0] for r in rows if r[0]]
+        turns = memory.get_recent_conversation(limit=limit, role="user")
     except Exception as e:
         log.debug("tone_analyzer: turn fetch failed: %s", e)
         return []
+    said = (str(t.get("content") or "") for t in reversed(turns))
+    return [s for s in said if len(s) > 3]
 
 
 def _last_write_ts(db_path: str) -> float:
@@ -303,7 +296,7 @@ def run_tone_analysis(memory: Any) -> Dict[str, Any]:
     if time.time() - last_ts < WRITE_INTERVAL:
         return {"ok": True, "reason": "throttled", "next_in_s": int(WRITE_INTERVAL - (time.time() - last_ts))}
 
-    turns = _fetch_recent_user_turns(db_path)
+    turns = _fetch_recent_user_turns(memory)
     if len(turns) < MIN_TURNS:
         return {"ok": True, "reason": "insufficient_turns", "have": len(turns), "need": MIN_TURNS}
 

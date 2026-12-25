@@ -112,25 +112,8 @@ def member_user_id(user_id: str | None = None) -> str:
     this, so the owner's existing rows (written before they carried a user) stay the owner's. The
     rule is the memory policy's (eli.memory.policy.owner_key: only an RBAC member other than the
     active user is kept apart; "default", "anon" and the like are the owner)."""
-    try:
-        from eli.memory.policy import owner_key
-    except ImportError:
-        owner_key = None
-    if owner_key is not None:
-        return owner_key(user_id if str(user_id or "").strip() else None)
-    from eli.kernel.request_context import user_scope
-    uid = user_scope(user_id)
-    if not uid:
-        return ""
-    owners = {_safe_user_id(None)}
-    try:
-        from eli.core.paths import adopt_legacy_file
-        uid_file = adopt_legacy_file(Path(get_paths().config_dir) / "user_id", "~/.eli_user_id")
-        if uid_file.exists():
-            owners.add(_safe_user_id(uid_file.read_text(encoding="utf-8", errors="replace").strip() or None))
-    except Exception:
-        log.debug("install id unavailable", exc_info=True)
-    return "" if _safe_user_id(uid) in owners else uid
+    from eli.memory.policy import owner_key
+    return owner_key(user_id if str(user_id or "").strip() else None)
 
 
 def _user_runtime_dir(user_id: str | None = None) -> Path:

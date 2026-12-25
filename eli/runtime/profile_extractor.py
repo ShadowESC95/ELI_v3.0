@@ -700,11 +700,8 @@ def _insert_user_pattern(
         log.debug("insert with provenance failed; using the legacy shape",
                   exc_info=True)
         cur.execute(
-            """
-            INSERT INTO user_patterns(pattern_type, pattern_data, timestamp, ts)
-            VALUES (?, ?, ?, ?)
-            """,
-            (pattern_type, pattern_data, now, now),
+            "INSERT INTO user_patterns(pattern_type, pattern_data, timestamp, ts, user_id) VALUES (?, ?, ?, ?, ?)",
+            (pattern_type, pattern_data, now, now, who or None),
         )
 
     _promote_to_semantic(cur, pattern_type, pattern_data, now, who=who)

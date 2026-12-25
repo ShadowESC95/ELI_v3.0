@@ -141,6 +141,16 @@ def scope_sql(column: str, key: str, *, raw_ids: bool = False) -> tuple:
     return f" AND COALESCE({column}, '') NOT IN ({','.join('?' * len(members))})", tuple(members)
 
 
+def rows_of(columns, *, raw_ids: bool = False, user_id=None):
+    """(condition, params) for a WHERE keeping a table's rows to the turn's user's (owner_key, scope_sql), or None
+    when the table keeps no owner: then every row is the owner's, and nobody else sees any of it."""
+    key = owner_key(user_id)
+    if "user_id" not in {str(c) for c in columns}:
+        return None if key else ("1=1", ())
+    scope, params = scope_sql("user_id", key, raw_ids=raw_ids)
+    return "1=1" + scope, params
+
+
 def is_active_user(user_id) -> bool:
     """No id, or the install's active user id: the rule the document index and the action log keep
     for a supplied id (executions recorded without a user are the owner's)."""

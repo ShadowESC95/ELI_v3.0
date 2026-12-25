@@ -1,44 +1,22 @@
 from __future__ import annotations
 
 import re
-import sqlite3
 from typing import List, Tuple
 
-from eli.runtime.personal_memory_clean_response import build_clean_personal_memory_response
 from eli.utils.log import get_logger
-from eli.utils.sqlite_meta import table_columns, table_exists
 log = get_logger(__name__)
 
 
-
-def build_personal_memory_deep_response(user_input: str = "", mode_label: str = "") -> str:
-    """What ELI keeps about the user, in full: the clean personal-memory report."""
-    return build_clean_personal_memory_response(user_input=user_input, mode_label=mode_label)
-
-
 def _recent_user_inputs(limit: int = 6) -> List[str]:
-    """The last few things the user actually typed, newest first. [] on any error."""
+    """The last few things the asking user typed, newest first. [] on any error."""
     try:
-        from eli.core.paths import user_db_path
-        db = user_db_path()
-        if not db.exists():
-            return []
-        with sqlite3.connect(str(db), timeout=3.0) as conn:
-            if not table_exists(conn, "conversation_turns"):
-                return []
-            from eli.runtime.personal_memory_render import rows_for_this_user
-            scope = rows_for_this_user(table_columns(conn, "conversation_turns"))
-            if scope is None:
-                return []
-            rows = conn.execute(
-                f"SELECT content FROM conversation_turns WHERE role = 'user' AND {scope[0]} "
-                "ORDER BY COALESCE(timestamp, ts, 0) DESC LIMIT ?",
-                (*scope[1], int(limit)),
-            ).fetchall()
-        return [str(r[0]).strip() for r in rows if r and str(r[0] or "").strip()]
+        from eli.memory.memory import get_memory
+        turns = get_memory().get_recent_conversation(limit=limit, role="user")
     except Exception:
         log.debug("recent user inputs unavailable", exc_info=True)
         return []
+    said = (str(t.get("content") or "").strip() for t in reversed(turns))
+    return [s for s in said if s]
 
 
 def _route_probe(phrase: str) -> Tuple[str, str]:
@@ -164,7 +142,4 @@ def build_routing_fault_explanation(user_input: str = "") -> str:
             log.debug("suppressed exception", exc_info=True)
     return "\n".join(lines)
 
-__all__ = [
-    "build_personal_memory_deep_response",
-    "build_routing_fault_explanation",
-]
+__all__ = ["build_routing_fault_explanation"]

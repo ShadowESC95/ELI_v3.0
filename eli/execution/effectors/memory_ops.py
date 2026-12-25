@@ -435,13 +435,13 @@ def _h_personal_memory(a, args):
     """What ELI keeps of the user: the part of their profile asked for (what kinds of things it holds, their
     preferences, the whole profile), else how its memory of them is made and what it holds now."""
     from eli.execution.executor_enhanced import _eli_profile_scope_execute_answer
-    from eli.runtime.personal_memory_deep_response import build_personal_memory_deep_response
+    from eli.runtime.personal_memory_clean_response import build_clean_personal_memory_response
     from eli.runtime.reasoning_status import current_reasoning_mode_label
     args = args if isinstance(args, dict) else {}
     scoped = _eli_profile_scope_execute_answer(a, args)
     if scoped is not None:
         return scoped
-    msg = build_personal_memory_deep_response(str(args.get("question") or ""), mode_label=current_reasoning_mode_label())
+    msg = build_clean_personal_memory_response(str(args.get("question") or ""), mode_label=current_reasoning_mode_label())
     return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "personal_memory_sqlite"}
 
 

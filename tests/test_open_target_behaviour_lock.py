@@ -280,7 +280,7 @@ def test_routing_fault_questions_reach_the_explainer():
 
 def test_routing_fault_explanation_is_derived_not_canned():
     """It used to return a fixed paragraph about a browser regardless of input."""
-    from eli.runtime.personal_memory_deep_response import build_routing_fault_explanation
+    from eli.runtime.routing_explanation import build_routing_fault_explanation
     text = build_routing_fault_explanation(
         'why did that work? i typed "open downloads" and "open spotify"')
     assert "open downloads" in text and "open spotify" in text, text

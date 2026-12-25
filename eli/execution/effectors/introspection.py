@@ -305,7 +305,7 @@ def _h_reasoning_mode_status(a, args):
 
 def _h_routing_fault_explain(a, args):
     """Why a message was sent where it was, from the routing trace."""
-    from eli.runtime.personal_memory_deep_response import build_routing_fault_explanation
+    from eli.runtime.routing_explanation import build_routing_fault_explanation
     msg = build_routing_fault_explanation(str((args or {}).get("question") or ""))
     return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "routing_trace"}
 

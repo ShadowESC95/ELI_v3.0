@@ -1,38 +1,41 @@
 """What ELI tells a person of themselves is theirs: the owner's facts, name and id never reach anyone else."""
 from __future__ import annotations
 
-import sqlite3
-
 import pytest
 
 
 @pytest.fixture()
 def two_users(tmp_path, monkeypatch):
-    """One user.sqlite3 holding the owner's facts and messages and another API user's message."""
+    """The owner and an API member, each with a fact, a preference and a turn, written the way ELI writes them."""
     from tests._state_env import state_env
     for name, value in state_env(tmp_path).items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_API_USERS_FILE", str(tmp_path / "api_users.json"))
     from eli.kernel import request_context as rc, state
-    owner = state.get_active_user_id()
-    db = tmp_path / "db" / "user.sqlite3"
-    db.parent.mkdir()
-    con = sqlite3.connect(db)
-    con.executescript("""
-        CREATE TABLE memories (id INTEGER PRIMARY KEY, text TEXT, value TEXT, content TEXT, tags TEXT, kind TEXT,
-                               source TEXT, ts REAL, timestamp REAL);
-        CREATE TABLE user_patterns (id INTEGER PRIMARY KEY, pattern_type TEXT, pattern_data TEXT, ts REAL,
-                                    timestamp REAL);
-        CREATE TABLE conversation_turns (id INTEGER PRIMARY KEY, role TEXT, content TEXT, ts REAL, timestamp REAL,
-                                         user_id TEXT);
-    """)
-    con.execute("INSERT INTO memories(text, kind, source, ts) VALUES ('My favourite colour is green.', 'fact', 'user', 1)")
-    con.execute("INSERT INTO user_patterns(pattern_type, pattern_data, ts) VALUES ('preference.drink', 'User prefers oolong tea', 1)")
-    con.execute("INSERT INTO conversation_turns(role, content, ts, user_id) VALUES ('user', 'my name is Rowan', 1, ?)", (owner,))
-    con.execute("INSERT INTO conversation_turns(role, content, ts, user_id) VALUES ('user', 'my name is Tamsin', 2, 'api-user-b')")
-    con.commit()
-    con.close()
-    monkeypatch.setattr(state, "load_user_profile",
-                        lambda user_id=None: {"name": "Rowan"} if user_id in (None, owner) else {})
+    from eli.memory.memory import get_memory
+    from eli.runtime import api_users
+    from eli.runtime.profile_extractor import _insert_user_pattern, ensure_profile_tables
+    assert api_users.add_user("api-user-b", role="member")["ok"]
+    state.set_user_name("Rowan")
+    mem = get_memory()
+    ensure_profile_tables(mem.db_path)
+
+    def write(fact, drink, said):
+        mem.store_memory(fact)
+        con = mem._get_connection()
+        try:
+            _insert_user_pattern(con.cursor(), "preference.drink", drink, provenance="user_explicit")
+            con.commit()
+        finally:
+            con.close()
+        mem.add_conversation_turn("user", said, session_id="s", user_id=rc.user_id_var.get() or None)
+
+    write("My favourite colour is green.", "User prefers oolong tea", "my name is Rowan")
+    token = rc.user_id_var.set("api-user-b")
+    try:
+        write("My favourite colour is amber.", "User prefers rooibos tea", "my name is Tamsin")
+    finally:
+        rc.user_id_var.reset(token)
 
     def asked_by(uid):
         return rc.user_id_var.set(uid)
@@ -47,13 +50,44 @@ def test_another_user_is_not_shown_the_owners_facts_or_messages(two_users):
         clean = build_clean_personal_memory_response("what do you know about me in depth")
     finally:
         var.reset(token)
-    assert "green" not in clean and "oolong" not in clean and "Rowan" not in clean
+    assert "green" not in clean and "oolong" not in clean and "Rowan" not in clean, clean
+    assert "amber" in clean and "rooibos" in clean, clean
 
 
 def test_the_owner_still_sees_their_own(two_users):
     from eli.runtime.personal_memory_clean_response import build_clean_personal_memory_response
     clean = build_clean_personal_memory_response("what do you know about me")
-    assert "green" in clean and "Rowan" in clean
+    assert "green" in clean and "oolong" in clean and "Rowan" in clean, clean
+    assert "amber" not in clean and "rooibos" not in clean, clean
+
+
+def test_the_routing_explanation_reads_the_askers_turns_only(two_users):
+    from eli.runtime.routing_explanation import _recent_user_inputs
+    asked_by, var = two_users
+    token = asked_by("api-user-b")
+    try:
+        assert _recent_user_inputs() == ["my name is Tamsin"]
+    finally:
+        var.reset(token)
+    assert _recent_user_inputs() == ["my name is Rowan"]
+
+
+def test_the_owners_tone_is_learned_from_the_owners_turns_only(two_users):
+    from eli.cognition.tone_analyzer import _fetch_recent_user_turns
+    from eli.memory.memory import get_memory
+    assert _fetch_recent_user_turns(get_memory()) == ["my name is Rowan"]
+
+
+def test_a_table_that_keeps_no_owner_is_the_owners_alone(two_users):
+    from eli.memory.policy import rows_of
+    asked_by, var = two_users
+    assert rows_of(["id", "text"]) == ("1=1", ())
+    token = asked_by("api-user-b")
+    try:
+        assert rows_of(["id", "text"]) is None
+        assert rows_of(["id", "user_id"]) == ("1=1 AND user_id = ?", ("api-user-b",))
+    finally:
+        var.reset(token)
 
 
 def test_a_member_asking_who_they_are_is_told_of_themselves(tmp_path, monkeypatch):
@@ -87,3 +121,15 @@ def test_the_name_is_shown_as_it_is_kept(monkeypatch):
     monkeypatch.setattr(clean, "_collect_facts", lambda *a, **k: (["Drinks oolong tea"], {}))
     monkeypatch.setattr("eli.kernel.state.get_user_name", lambda user_id=None: "McKenna van der Berg")
     assert "name is McKenna van der Berg " in clean.build_clean_personal_memory_response("what do you know about me")
+
+
+def test_a_caller_who_is_no_member_is_the_owner(two_users):
+    """With no per-user tokens the API's caller is the owner: its "anon" label hid the owner's own facts from them."""
+    from eli.runtime.personal_memory_clean_response import build_clean_personal_memory_response
+    asked_by, var = two_users
+    token = asked_by("anon")
+    try:
+        clean = build_clean_personal_memory_response("what do you know about me")
+    finally:
+        var.reset(token)
+    assert "green" in clean and "Rowan" in clean and "amber" not in clean, clean

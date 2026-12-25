@@ -197,7 +197,7 @@ def test_a_reply_that_lost_its_explanations_stands_by_what_is_left(fault_turn):
 
 
 def test_the_ledger_answer_reworded_by_the_model_is_held_to_its_rows(monkeypatch):
-    from eli.runtime import personal_memory_deep_response as pm
+    from eli.runtime import routing_explanation as pm
     monkeypatch.setattr("eli.cognition.self_claims.turn_record_lines", lambda *a, **k: list(RECORD))
     facts = {"user_input": "why did you search the web for that?"}
     token = rc.turn_facts_var.set(facts)
@@ -315,7 +315,7 @@ def test_other_questions_are_not_taken_for_one(text):
 
 
 def test_the_ledger_answer_gives_the_recorded_rows_and_no_more(monkeypatch):
-    from eli.runtime import personal_memory_deep_response as pm
+    from eli.runtime import routing_explanation as pm
     monkeypatch.setattr("eli.cognition.self_claims.turn_record_lines", lambda *a, **k: list(RECORD))
     out = pm.build_routing_fault_explanation("why did you search the web for that?")
     assert "What the last turns did (from the audit ledger):" in out
