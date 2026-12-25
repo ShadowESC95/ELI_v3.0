@@ -238,7 +238,6 @@ def test_a_name_is_kept_once_in_the_callers_profile_and_status_reads_it_there(ex
     from eli.runtime import api_users
     ex, named = executor_name_store
     assert api_users.add_user("member-b", role="member")["ok"]
-    monkeypatch.setattr(ex, "_ollama_ps", lambda: {})
     token = rc.user_id_var.set("member-b")
     try:
         assert ex.set_user_name("Jules")["ok"] is True and named() == "Jules"

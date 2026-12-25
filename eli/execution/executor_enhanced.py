@@ -5,7 +5,6 @@ import sqlite3
 import subprocess
 import time
 import json
-import requests
 from datetime import datetime
 
 import os
@@ -146,48 +145,6 @@ def memory_recall(query, limit=20):
     except Exception as e:
         return {"ok": False, "error": repr(e), "results": [], "path": str(_get_memory_path())}
 
-
-def _ollama_http_post_json(url: str, payload: Dict[str, Any], timeout_s: int = 30):
-    """POST JSON to an Ollama endpoint. Returns (ok, status_code, json or None, error or None), so a caller can tell a
-    connection failure from an HTTP one."""
-    try:
-        resp = requests.post(url, json=payload, timeout=timeout_s)
-        try:
-            data = resp.json()
-        except Exception:
-            data = None
-        return (200 <= resp.status_code < 300, resp.status_code, data, None)
-    except Exception as e:
-        return (False, 0, None, repr(e))
-
-
-def _ollama_warm_load(model: str, ollama_host: str) -> bool:
-    """Ask Ollama a tiny /api/chat question so the model loads and /api/ps reports its digest for the lock check. True
-    when the model answered, so it is loaded or can be."""
-    try:
-        model = (model or "").strip()
-        if not model:
-            return False
-        host = (ollama_host or "http://localhost:11434").rstrip("/")
-        url = host + "/api/chat"
-
-        payload = {
-            "model": model,
-            "stream": False,
-            "messages": [{"role": "user", "content": "ping"}],
-            "options": {"num_predict": 1},
-        }
-
-        ok, status, data, err = _ollama_http_post_json(url, payload, timeout_s=30)
-        if not ok:
-            return False
-
-        if isinstance(data, dict):
-            if "message" in data or "done" in data or "created_at" in data:
-                return True
-        return True
-    except Exception:
-        return False
 
 def _normalize_result(res: object) -> Dict[str, Any]:
     """Give the window and voice a result with res['ok'] (bool), res['content'] (str) and res['response'] (str)."""
@@ -2174,13 +2131,6 @@ def _save_state(st: Dict[str, Any]) -> None:
         log.debug("suppressed exception", exc_info=True)
 
 
-def _ollama_ps() -> Dict[str, Any]:
-    try:
-        return requests.get(f"{OLLAMA_HOST}/api/ps", timeout=10).json()
-    except Exception:
-        return {"models": []}
-
-
 def _ollama_model_digest_from_ps(ps: Dict[str, Any], model_name: str) -> Optional[str]:
     for m in ps.get("models", []) or []:
         if (m.get("name") == model_name) or (m.get("model") == model_name):
@@ -2212,13 +2162,8 @@ def _verify_persona_lock(st: Dict[str, Any]) -> Tuple[bool, str, Dict[str, Any]]
         if sha != expected_modelfile_sha:
             return (False, "modelfile_sha256_mismatch", {**details, "msg": "Modelfile checksum changed."})
 
-    ollama_host = (
-        os.environ.get('ELI_OLLAMA_HOST')
-        or os.environ.get('OLLAMA_HOST')
-        or 'http://localhost:11434'
-    )
-    ps = _ollama_ps()
-    dig = _ollama_model_digest_from_ps(ps, current_model)
+    from eli.integrations.ollama import client as ollama
+    dig = _ollama_model_digest_from_ps(ollama.loaded(), current_model)
     details["current_ollama_digest"] = dig
     details["expected_ollama_digest"] = expected_digest
     if expected_digest and dig and dig != expected_digest:
@@ -2226,13 +2171,13 @@ def _verify_persona_lock(st: Dict[str, Any]) -> Tuple[bool, str, Dict[str, Any]]
     if expected_digest and dig is None:
         warmed = False
         try:
-            warmed = _ollama_warm_load(current_model, ollama_host)
-        except Exception as e:
+            ollama.ask(current_model, [{"role": "user", "content": "ping"}], options={"num_predict": 1}, timeout=30)
+            warmed = True
+        except (OSError, RuntimeError, ValueError) as e:
             details["warm_load_error"] = repr(e)
 
         if warmed:
-            ps2 = _ollama_ps()
-            dig2 = _ollama_model_digest_from_ps(ps2, current_model)
+            dig2 = _ollama_model_digest_from_ps(ollama.loaded(), current_model)
             details["current_ollama_digest"] = dig2
             if dig2 and dig2 != expected_digest:
                 return (False, "ollama_digest_mismatch", {**details, "msg": "Loaded model digest differs after warm-load."})
@@ -2258,8 +2203,8 @@ def persona_lock_set(model: Optional[str] = None, modelfile_path: Optional[str] 
             return {"ok": False, "action": "PERSONA_LOCK_SET", "error": msg, "content": msg, "response": msg}
         lock["modelfile_path"] = str(p)
         lock["modelfile_sha256"] = _sha256_file(p)
-    ps = _ollama_ps()
-    dig = _ollama_model_digest_from_ps(ps, model)
+    from eli.integrations.ollama import client as ollama
+    dig = _ollama_model_digest_from_ps(ollama.loaded(), model)
     if dig:
         lock["ollama_digest"] = dig
 
@@ -2293,15 +2238,7 @@ def self_test() -> Dict[str, Any]:
       - minimal chat handshake (GGUF when that is the active provider, else Ollama)
       - consistency probe (temperature=0 twice) and compare — Ollama only
     """
-    import socket
-
-    def _ollama_reachable() -> bool:
-        try:
-            s = socket.create_connection(("127.0.0.1", 11434), timeout=1)
-            s.close()
-            return True
-        except OSError:
-            return False
+    from eli.integrations.ollama import client as ollama
 
     def _resolve_backend() -> tuple[str, str]:
         """Return (backend, model_label) — 'gguf' or 'ollama'."""
@@ -2336,9 +2273,6 @@ def self_test() -> Dict[str, Any]:
                 return "gguf", label
         except Exception:
             log.debug("self_test gguf probe failed", exc_info=True)
-
-        if _ollama_reachable():
-            return "ollama", model_label or "ollama"
         return "gguf", model_label or "gguf"
 
     def _self_test_gguf(model_label: str) -> Dict[str, Any]:
@@ -2405,12 +2339,7 @@ def self_test() -> Dict[str, Any]:
         return {"ok": overall_ok, "action": "SELF_TEST", "results": results,
                 "content": msg, "response": msg, "evidence_source": "self_test"}
 
-    try:
-        from eli.integrations.ollama.client import ollama_chosen as _ollama_chosen
-        _use_ollama = _ollama_chosen()
-    except Exception:
-        _use_ollama = False
-    if not _use_ollama or not _ollama_reachable():
+    if not ollama.ollama_chosen() or not ollama.is_running():
         gguf_run = _self_test_gguf(model_label)
         results["tests"] = gguf_run["tests"]
         results["active_backend"] = "gguf"
@@ -2439,17 +2368,11 @@ def self_test() -> Dict[str, Any]:
 
 
 def _ollama_chat_raw(user_text: str, temperature: float = 0.7, num_predict: int = 80) -> Dict[str, Any]:
+    from eli.integrations.ollama import client as ollama
     model = DEFAULT_CHAT_MODEL
-    payload = {
-        "model": model,
-        "stream": False,
-        "messages": [{"role": "user", "content": user_text}],
-        "options": {"temperature": float(temperature), "num_predict": int(num_predict)},
-    }
     try:
-        r = requests.post(f"{OLLAMA_HOST}/api/chat", json=payload, timeout=(10, 3600))
-        r.raise_for_status()
-        j = r.json()
+        j = ollama.ask(model, [{"role": "user", "content": user_text}], timeout=CHAT_TIMEOUT_S,
+                       options={"temperature": float(temperature), "num_predict": int(num_predict)})
         content = _strip_ollama_artifacts(((j.get("message") or {}).get("content") or "").strip())
         return {"ok": True, "model": model, "content": content, "response": content}
     except Exception as e:
@@ -2526,10 +2449,8 @@ def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     try:
-        body = {"model": model, "messages": [{"role": "user", "content": msg}], "stream": False}
-        res = requests.post(f"{_OLLAMA_HOST}/api/chat", json=body, timeout=CHAT_TIMEOUT_S)
-        res.raise_for_status()
-        j = res.json() if res.content else {}
+        from eli.integrations.ollama import client as ollama
+        j = ollama.ask(model, [{"role": "user", "content": msg}], timeout=CHAT_TIMEOUT_S)
         content = _strip_ollama_artifacts(((j.get("message") or {}).get("content") or "").strip())
         if not content:
             content = "(empty model response)"
@@ -2621,8 +2542,9 @@ def set_user_name(name: str, declared_by: str = "") -> Dict[str, Any]:
 
 
 def get_status() -> Dict[str, Any]:
+    from eli.integrations.ollama import client as ollama
     st = _load_state()
-    ps = _ollama_ps()
+    ps = ollama.loaded()
     msg = "Status OK."
     return {
         "ok": True,
@@ -2655,9 +2577,7 @@ def _env_int(name: str, default: int) -> int:
 
 from eli.utils.platform_compat import notify
 
-OLLAMA_HOST = (os.environ.get("ELI_OLLAMA_HOST") or os.environ.get("OLLAMA_HOST") or "http://127.0.0.1:11434").rstrip("/")
-_OLLAMA_HOST = OLLAMA_HOST
-CHAT_TIMEOUT_S = (10, 3600)
+CHAT_TIMEOUT_S = 3600
 
 
 

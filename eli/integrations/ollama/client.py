@@ -424,6 +424,31 @@ def delete_model(model: str) -> Dict[str, Any]:
     return {"ok": ok, "model": model}
 
 
+def loaded() -> Dict[str, Any]:
+    """What the chosen Ollama has loaded now (/api/ps): {"models": [...]}, none when Ollama is not ELI's backend or
+    does not answer."""
+    if not ollama_chosen():
+        return {"models": []}
+    try:
+        return _get("/api/ps")
+    except (OSError, RuntimeError):
+        return {"models": []}
+
+
+def ask(model: str, messages: List[Dict[str, str]], *, options: Optional[Dict[str, Any]] = None,
+        timeout: int = 180) -> Dict[str, Any]:
+    """One /api/chat call to the chosen Ollama, its reply as JSON. Without `options` the model's own settings, its
+    Modelfile's, apply. Raises RuntimeError when Ollama is not ELI's backend, ConnectionError when it does not answer."""
+    if not ollama_chosen():
+        raise RuntimeError("Ollama is not ELI's selected backend; choose an Ollama model in Settings or at start-up")
+    if not ensure_server_running():
+        raise ConnectionError(f"Ollama unreachable at {candidate_hosts()[0]}")
+    payload: Dict[str, Any] = {"model": model, "messages": messages, "stream": False}
+    if options:
+        payload["options"] = options
+    return _post("/api/chat", payload, timeout=timeout)
+
+
 def chat(
     model: str,
     messages: List[Dict[str, str]],
@@ -441,24 +466,13 @@ def chat(
     if system:
         if not messages or messages[0].get("role") != "system":
             messages = [{"role": "system", "content": system}] + list(messages)
-
-    payload: Dict[str, Any] = {
-        "model": model,
-        "messages": messages,
-        "stream": False,
-        "options": {
-            "temperature": temperature,
-            "num_predict": max_tokens,
-            "top_p": top_p,
-            "top_k": top_k,
-            "repeat_penalty": repeat_penalty,
-        },
-    }
-
-    if not ollama_chosen():
-        raise RuntimeError("Ollama is not ELI's selected backend; choose an Ollama model in Settings or at start-up")
-    ensure_server_running()
-    data = _post("/api/chat", payload, timeout=180)
+    data = ask(model, messages, options={
+        "temperature": temperature,
+        "num_predict": max_tokens,
+        "top_p": top_p,
+        "top_k": top_k,
+        "repeat_penalty": repeat_penalty,
+    })
     msg = data.get("message", {})
     return (msg.get("content") or "").strip()
 
