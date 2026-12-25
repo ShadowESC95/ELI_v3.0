@@ -964,12 +964,16 @@ def test_a_yes_to_a_goal_proposal_confirms_it(monkeypatch):
     confirmed = []
     monkeypatch.setattr(gt, "confirm_goal_proposal",
                         lambda pid, **k: confirmed.append(pid) or {"ok": True, "outcome": "done"}, raising=False)
-    _as(None, None, pp.offer_goal_proposals, [{"proposal_id": "p-1", "title": "tidy the seed catalogue"}])
+    pp.offer_goal_proposals([{"proposal_id": "p-1", "title": "tidy the seed catalogue"}])
     eng = CognitiveEngine()
     monkeypatch.setattr(eng, "_say_in_own_words", lambda *a, **k: "")
     out = eng.process("yes please", stream=False)
     assert confirmed == ["p-1"] and out["action"] == "CONFIRM_GOAL_PROPOSAL" and out["ok"] is True
-    assert "tidy the seed catalogue" in out["response"] and _as(None, None, pp.get_follow_up) is None
+    token = rc.turn_facts_var.set({"request_id": "req-x", "session_id": eng.session_id})
+    try:
+        assert "tidy the seed catalogue" in out["response"] and pp.get_follow_up() is None
+    finally:
+        rc.turn_facts_var.reset(token)
     assert eng.process("yes please", stream=False) is not None and confirmed == ["p-1"], "confirmed once"
 
 

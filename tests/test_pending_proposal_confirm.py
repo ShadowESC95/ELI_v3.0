@@ -116,13 +116,43 @@ def test_persona_refresh_executes_for_real():
     assert isinstance(res.get("content"), str) and res["content"]
 
 
-def test_expired_proposal_not_returned(monkeypatch):
-    import time as _t
-    real_now = _t.time()
-    pp.set_pending_proposal("do the thing")
-    assert pp.get_pending_proposal() is not None
-    monkeypatch.setattr(pp.time, "time", lambda: real_now + pp._TTL_SECONDS + 10.0)
-    assert pp.get_pending_proposal() is None
+def _in_window(session, fn):
+    """`fn` inside a desktop turn of the window whose conversation is `session` (the engine's session)."""
+    from eli.kernel import request_context as rc
+    token = rc.turn_facts_var.set({"user_input": "x", "session_id": session})
+    try:
+        return fn()
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
+def test_an_offer_waits_for_its_answer_however_long_it_takes_and_not_into_the_next_window():
+    """It lapsed half an hour after it was made: a yes after a long think ran nothing."""
+    import json
+    _in_window("first-window", lambda: pp.set_pending_proposal("book the boiler service for Friday"))
+    path = _in_window("first-window", pp._path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["ts"] -= 3 * 3600
+    record["turn"] -= 3 * 3600
+    path.write_text(json.dumps(record), encoding="utf-8")
+    assert _in_window("first-window", pp.get_pending_proposal)["command"] == "book the boiler service for Friday"
+    assert _in_window("window-opened-again", pp.get_pending_proposal) is None
+
+
+def test_elis_own_offer_goes_with_the_run_that_made_it():
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    pp.set_pending_proposal("sort the downloads folder by type")
+    assert _in_window("first-window", pp.get_pending_proposal)["command"] == "sort the downloads folder by type"
+    read = ("from eli.kernel import request_context as rc\n"
+            "from eli.runtime import pending_proposal as pp\n"
+            "rc.turn_facts_var.set({'user_input': 'x', 'session_id': 'first-window'})\n"
+            "print('OPEN', pp.get_pending_proposal())\n")
+    proc = subprocess.run([sys.executable, "-c", read], cwd=Path(__file__).resolve().parents[1],
+                          env=dict(os.environ, ELI_OFFLINE="1"), capture_output=True, text=True, timeout=120)
+    assert "OPEN None" in proc.stdout, proc.stdout[-2000:] + proc.stderr[-2000:]
 
 
 @pytest.mark.parametrize("reply", [

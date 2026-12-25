@@ -379,16 +379,6 @@ def test_without_a_last_command_a_pronoun_is_left_to_the_rules():
         turn_facts_var.reset(token)
 
 
-def test_a_last_command_too_old_to_mean_it_is_not_used():
-    from eli.kernel.request_context import turn_facts_var
-    token = turn_facts_var.set({"request_id": "t", "last_command": {
-        "action": "OPEN_APP", "args": {"name": "firefox"}, "ts": time.time() - 7 * 86400}})
-    try:
-        assert cp.last_object() == ""
-    finally:
-        turn_facts_var.reset(token)
-
-
 def test_it_and_that_folder_are_the_place_the_last_command_opened(tmp_path):
     """"list it" after a folder was opened listed <working directory>/it, and "summarise what that folder
     contains" dumped old messages from memory."""

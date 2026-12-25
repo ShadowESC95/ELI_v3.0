@@ -76,12 +76,19 @@ def test_a_listing_and_an_offer_sit_side_by_side(proposals):
     assert left["items"] and left["listed"]["items"]
 
 
-def test_a_lapsed_listing_is_gone(proposals):
+def test_a_listing_is_kept_for_its_conversation_only(proposals):
+    """It went half an hour after it was listed, and "the second one" an hour on opened nothing."""
     _reply("Here is the news.", listed=_news("Hubble images a newborn star"))
-    data = pp._stored()
-    data["listed"]["ts"] = time.time() - pp._TTL_SECONDS - 5
+    data = pp._read(pp._path())
+    data["ts"] -= 3 * 3600
+    data["listed"]["ts"] -= 3 * 3600
     pp._path().write_text(__import__("json").dumps(data), encoding="utf-8")
-    assert pp.get_follow_up() is None
+    assert pp.get_follow_up()["listed"]["items"][0]["title"] == "Hubble images a newborn star"
+    token = rc.turn_facts_var.set({"user_input": "x", "session_id": "window-opened-again"})
+    try:
+        assert pp.get_follow_up() is None
+    finally:
+        rc.turn_facts_var.reset(token)
 
 
 def test_closing_an_offer_keeps_the_listing(proposals):

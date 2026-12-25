@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import os
 import re
-import time
 from dataclasses import dataclass, field
 from contextvars import ContextVar
 from functools import lru_cache
@@ -164,18 +163,10 @@ def _bare(phrase: str) -> str:
 
 
 def _last_command() -> Dict[str, Any]:
-    """What the turn's facts say the last command was (the engine puts it there), when recent."""
+    """What the turn's facts say this conversation's last command was (the engine puts it there)."""
     from eli.kernel.request_context import turn_facts_var
     last = (turn_facts_var.get() or {}).get("last_command") or {}
-    if not isinstance(last, dict) or not last.get("action"):
-        return {}
-    from eli.runtime.pending_proposal import _TTL_SECONDS
-    try:
-        if time.time() - float(last.get("ts") or 0.0) > _TTL_SECONDS:
-            return {}
-    except (TypeError, ValueError):
-        return {}
-    return last
+    return last if isinstance(last, dict) and last.get("action") else {}
 
 
 def what_was_played(query: str) -> str:

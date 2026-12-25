@@ -19,14 +19,17 @@ Five things can be open:
 Distinct from runtime.grounded_remediation (which handles "install X?" repair offers).
 
 State is one JSON file per conversation (the user and session of the turn, _conversation()),
-replaced by every reply except for its listing, with a time limit. What ELI offers outside any
-turn is kept in a slot of its own, which only the desktop conversation reads.
+replaced by every reply except for its listing. It stays open while that conversation goes on, however
+long the user takes to answer: the next reply answers it, passes it by or closes it. A desktop window
+opened again is a new conversation (_still_open). What ELI offers outside any turn is kept in a slot of
+its own, which only the desktop conversation reads, while this run of ELI lasts.
 """
 
 from __future__ import annotations
 
 import json
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -34,11 +37,9 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-_TTL_SECONDS = 1800.0
-
-
 _DESKTOP = "\x1f"
 _ELIS_OWN = "proactive"
+_RUN = uuid.uuid4().hex
 
 
 def _conversation() -> str:
@@ -127,7 +128,7 @@ def set_pending_proposal(command: str, summary: str = "", *, items: Optional[Lis
         request, began = _turn()
         _path().write_text(
             json.dumps({"command": command, "summary": summary or command, "ts": time.time(),
-                        "turn": began, "request": request,
+                        "turn": began, "request": request, **_where(),
                         "items": items, "question": question, "awaiting": awaiting,
                         "listed": listed,
                         "written": written if any(destination(i["command"]) for i in items) else ""}),
@@ -153,13 +154,32 @@ def _read(p: Path) -> Optional[Dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
+def _where() -> Dict[str, str]:
+    """Where a record is left: the conversation of the turn running (turn_session) and this run of ELI."""
+    from eli.kernel.request_context import turn_session
+    return {"conversation": str(turn_session() or ""), "run": _RUN}
+
+
+def _still_open(data: Optional[Dict[str, Any]], key: str) -> bool:
+    """Whether a record is open where it is read: ELI's own while the run that offered it lasts, a conversation's
+    while that conversation goes on. The desktop's slot outlives the window; the window opened again is a new
+    conversation (the engine's session), and what the last one left open was said to nobody there."""
+    if not data:
+        return False
+    if key == _ELIS_OWN:
+        return data.get("run") == _RUN
+    return data.get("conversation") == _where()["conversation"]
+
+
 def _stored() -> Optional[Dict[str, Any]]:
     """This conversation's open state. The desktop conversation also sees what ELI offered outside a
     turn, when that is the newer: it was the last thing ELI said there."""
+    key = _conversation()
     data = _read(_path())
-    if _conversation() == _DESKTOP:
+    data = data if _still_open(data, key) else None
+    if key == _DESKTOP:
         own = _read(_path_of(_ELIS_OWN))
-        if own and not _lapsed(own.get("ts")) and float(own.get("ts") or 0) > float((data or {}).get("ts") or 0):
+        if _still_open(own, _ELIS_OWN) and float(own.get("ts") or 0) > float((data or {}).get("ts") or 0):
             return dict(own, listed=(data or {}).get("listed"))
     return data
 
@@ -207,16 +227,10 @@ def _retire_elis_own() -> None:
             log.debug("could not retire ELI's own offer", exc_info=True)
 
 
-def _lapsed(ts: Any) -> bool:
-    return time.time() - float(ts or 0) > _TTL_SECONDS
-
-
 def _current_listing() -> Optional[Dict[str, Any]]:
     """The listing still open, or None. It keeps the time it was listed, not the last reply's."""
     listed = (_stored() or {}).get("listed")
-    if not isinstance(listed, dict) or _lapsed(listed.get("ts")):
-        return None
-    return listed
+    return listed if isinstance(listed, dict) else None
 
 
 def get_follow_up() -> Optional[Dict[str, Any]]:
@@ -225,12 +239,6 @@ def get_follow_up() -> Optional[Dict[str, Any]]:
     if data is None:
         return None
     listed = _current_listing()
-    if _lapsed(data.get("ts")):
-        if not listed:
-            clear_pending_proposal()
-            return None
-        data = {"command": "", "summary": "", "ts": data.get("ts"), "items": [],
-                "question": "", "awaiting": None}
     data["listed"] = listed
     if not (data.get("command") or data.get("items") or data.get("question") or data.get("awaiting")
             or listed):
@@ -268,7 +276,7 @@ def clear_pending_proposal(*, from_reply: bool = False, asked_at: Optional[float
         if listed:
             request, began = _turn()
             p.write_text(json.dumps({"command": "", "summary": "", "ts": time.time(), "turn": began,
-                                     "request": request, "items": [],
+                                     "request": request, **_where(), "items": [],
                                      "question": "", "awaiting": None, "listed": listed}),
                          encoding="utf-8")
         elif p.exists():
