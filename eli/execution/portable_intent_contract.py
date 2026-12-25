@@ -496,7 +496,7 @@ def try_route(text: str) -> Optional[dict]:
     if re.fullmatch(r"(?:start\s+pomodoro|begin\s+pomodoro|pomodoro\s+start)(?:\s+timer)?", norm):
         return None
 
-    from eli.execution.routing.command_parser import shell_line
+    from eli.execution.routing.command_parser import app_to_open, shell_line
     if shell_line(raw):
         return None
 
@@ -561,7 +561,7 @@ def try_route(text: str) -> Optional[dict]:
             }
         elif _catalogue_literal(norm) is not None:
             return _catalogue_literal(norm)
-        elif _looks_like_app_target(target):
+        elif _looks_like_app_target(target) and app_to_open(_norm_cmd) is not None:
             return {
                 "action": "OPEN_APP",
                 "args": {"name": target, "target": target},

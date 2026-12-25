@@ -90,7 +90,7 @@ def test_every_frame_names_a_real_action_and_its_verb_is_the_catalogue_s():
         assert frame.action in SUPPORTED_ACTIONS, frame
         first_words = {p.strip("“”\"' ").lower().split()[0] for p in _C[frame.action][2]
                        if p.strip("“”\"' ") and not p.strip("“”\"' ").startswith("(")}
-        catalogue_verb = cp.SAID_FOR[frame.verb][0].split()[0]
+        catalogue_verb = {**cp.SAID_FOR, **cp.EXPLICIT_ONLY}[frame.verb][0].split()[0]
         assert any(_same_word(catalogue_verb, w) for w in first_words) or frame.verb in ("wake", "turn up", "turn down"), \
             (frame.name, catalogue_verb, first_words)
 
@@ -237,6 +237,34 @@ def test_the_app_a_sentence_names_is_the_one_opened(said, name):
     assert cp.app_to_open(said) == name
     r = route(said)
     assert r.get("action") == "OPEN_APP" and str(r["args"].get("name")).lower() in {name, "steam"}, r
+
+
+@pytest.mark.parametrize("said, app", [
+    ("run the backup", None), ("start my build", None), ("run the nightly report", None),
+    ("start the calculator", "calculator"), ("run the terminal", "terminal"), ("run firefox", "firefox"),
+])
+def test_run_or_start_the_thing_is_an_app_only_when_one_is_known_by_that_name(said, app):
+    """"run the backup" opened an app called "backup": any short name after run or start was one."""
+    assert cp.app_to_open(said) == app
+    assert (route(said).get("action") == "OPEN_APP") == (app is not None), said
+
+
+@pytest.mark.parametrize("said", [
+    "shut down", "shut down now", "reboot now", "restart", "restart my pc", "could you shut down the pc",
+    "turn off the computer", "power off the laptop", "log out",
+])
+def test_the_machine_s_power_is_read_by_the_parser(said):
+    r = route(said)
+    assert r.get("action") == "OPEN_POWER_SETTINGS" and r["meta"]["matched_by"] == "parser.power", (said, r)
+
+
+@pytest.mark.parametrize("said", [
+    "restart the server", "restart the song", "restart it", "turn off the lights",
+    "how do i restart my computer?", "should i reboot?",
+])
+def test_power_words_about_anything_but_the_machine_leave_it_alone(said):
+    """"restart the server" opened the power settings: the rule's list of machines had "server" in it."""
+    assert route(said).get("action") != "OPEN_POWER_SETTINGS", said
 
 
 def test_a_command_is_run_when_one_is_named(monkeypatch):

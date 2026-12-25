@@ -98,7 +98,8 @@ _add("App & window control", "OPEN_IDE", "Open the code IDE", "“open the IDE�
 _add("App & window control", "OPEN_FILE_SYSTEM", "Open the file manager", "“open files”", "“open the file manager”", shown="quick", direct=True, takes={"path": "the folder"})
 _add("App & window control", "OPEN_SYSTEM_SETTINGS", "Open OS settings", "“open system settings”", shown="quick", direct=True, takes={})
 _add("App & window control", "OPEN_AUDIO_SETTINGS", "Open sound settings", "“open audio settings”", shown="quick", direct=True, takes={})
-_add("App & window control", "OPEN_POWER_SETTINGS", "Open power settings", "“open power settings”", shown="quick", direct=True, takes={})
+_add("App & window control", "OPEN_POWER_SETTINGS", "Open power settings", "“open power settings”", "“shut down the computer”",
+     "“restart my pc”", shown="quick", direct=True, takes={})
 _add("App & window control", "OPEN_NETWORK_BROWSER", "Open network settings", "“open network settings”", shown="quick", direct=True, takes={})
 _add("App & window control", "OPEN_COMMUNICATION_HUB", "Open the comms hub (mail/chat apps)", "“open communication hub”", shown="quick", direct=True, takes={})
 _add("App & window control", "OPEN_MEDIA_HUB", "Open the media hub", "“open media hub”", shown="quick", direct=True, takes={})

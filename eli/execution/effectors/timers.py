@@ -20,9 +20,8 @@ def play_sound(*a, **k):
 def _h_set_alarm(a, args):
     if a == "SET_ALARM" and str(args.get("text") or "").strip():
         try:
-            from eli.execution.effectors.datetime_calendar import agenda_turn_context
             from eli.runtime import agenda as _agenda
-            _who, _earlier = agenda_turn_context(args)
+            _who, _earlier = _agenda.turn_context(args)
             return _agenda.do_remind(args, user_id=_who, earlier=_earlier)
         except Exception as e:
             log.debug("reminder failed", exc_info=True)
@@ -82,10 +81,9 @@ def _h_set_alarm(a, args):
                     target = target + _td(days=1)
                 alarm_time = f"{target_h:02d}:{target_m:02d}"
                 secs = int((target - now).total_seconds())
-                from eli.execution.effectors.datetime_calendar import agenda_turn_context
                 from eli.runtime import agenda as _agenda
                 _agenda.add_reminder(args.get("label") or f"Alarm ({alarm_time})", target.timestamp(),
-                                     user_id=agenda_turn_context(args)[0], source="SET_ALARM")
+                                     user_id=_agenda.turn_context(args)[0], source="SET_ALARM")
                 msg = f"Alarm set for {alarm_time} ({secs}s from now)."
                 return {"ok": True, "action": a, "content": msg, "response": msg}
             except Exception as e:

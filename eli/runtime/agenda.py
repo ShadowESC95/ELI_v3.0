@@ -890,6 +890,33 @@ def _reply(action: str, ok: bool, text: str, **extra: Any) -> Dict[str, Any]:
     return {k: v for k, v in out.items() if v is not None}
 
 
+def turn_context(args: Optional[Dict[str, Any]] = None) -> Tuple[str, List[str]]:
+    """(user id, the user's own recent messages newest first) for a calendar request: "add it" names nothing itself,
+    so the event is looked for in what they said in the last half hour."""
+    who, earlier = "", []
+    from eli.kernel import request_context
+    who = str(request_context.user_id_var.get() or "")
+    try:
+        from eli.core.paths import user_db_path
+        from eli.memory import get_memory
+        current = " ".join(str((args or {}).get("text") or "").split()).lower()
+        turns = get_memory(db_path=user_db_path()).get_recent_conversation(
+            limit=12, user_id=who or None, since=time.time() - 1800, role="user") or []
+        for t in reversed(turns):
+            said = str((t or {}).get("content") or "").strip()
+            if said and " ".join(said.split()).lower() != current:
+                earlier.append(said)
+    except Exception:
+        log.debug("recent turns unavailable for the agenda", exc_info=True)
+    return who, earlier
+
+
+def an_event_said_lately(text: str) -> bool:
+    """Whether "add it" with no calendar named points at an event: one from_text finds in what the user said lately,
+    where ADD_EVENT will look for it. "save it" after ELI wrote something points at what it wrote."""
+    return from_text(text, earlier=turn_context({"text": text})[1]) is not None
+
+
 def do_add_event(args: Dict[str, Any], *, user_id: str = "", earlier: Sequence[str] = (),
                  now: Optional[datetime] = None) -> Dict[str, Any]:
     """ADD_EVENT: put what the request describes on the calendar and say exactly what was added."""

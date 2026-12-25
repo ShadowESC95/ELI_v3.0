@@ -112,18 +112,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     ):
         return _mk("HABIT_STATUS", {}, 0.95, matched_by="habits.detected_query")
 
-    _power_cmd = (
-        re.match(r"^\s*(?:please\s+|can\s+you\s+|could\s+you\s+|pls\s+)?"
-                 r"(?:shut\s*down|power\s*off|poweroff|restart|reboot)"
-                 r"(?:\s+(?:now|please|pls|it|immediately|right\s+now))*\s*[.!]?\s*$", low)
-        or re.search(r"\b(?:shut\s*down|power\s*off|poweroff|restart|reboot)\s+"
-                     r"(?:the\s+|my\s+|this\s+)?"
-                     r"(?:computer|system|pc|machine|laptop|device|server|box)\b", low)
-    )
-    _power_question = re.match(r"^\s*(?:how|what|why|when|where|do i|should i|is it|does)\b", low)
-    if _power_cmd and not _power_question:
-        return _mk("OPEN_POWER_SETTINGS", {}, 0.95, matched_by="system.power")
-
     if low.strip() in ("system settings", "settings", "preferences"):
         return _mk("OPEN_SYSTEM_SETTINGS", {}, 0.98,
                    matched_by="system.settings")

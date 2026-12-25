@@ -444,7 +444,9 @@ def _eli_agenda_prepass(user_text: str):
             r"pictures?|emails?|messages?|apps?|contacts?|songs?|playlists?|tabs?|windows?|recordings?|minutes)\b", low):
         return _mk("REMOVE_EVENT", {"text": t}, 0.96, matched_by="agenda.remove", meta_extra=_own_form)
     if _AG_ADD_IT_RX.search(t):
-        return _mk("ADD_EVENT", {"text": t, "from_context": True}, 0.96, matched_by="agenda.add_it", meta_extra=_own_form)
+        from eli.runtime.agenda import an_event_said_lately
+        if re.search(rf"\b{_AG_CAL}\b", low) or an_event_said_lately(t):
+            return _mk("ADD_EVENT", {"text": t}, 0.96, matched_by="agenda.add_it", meta_extra=_own_form)
     if not _AG_REMIND_QUESTION_RX.search(t):
         _anchored_remind = _AG_REMIND_RX.match(t) and not _AG_REMIND_RX.match(t).group(0).lower().startswith("remind")
         if _anchored_remind or any(_AG_REMIND_RX.match(told) for told in _ag_told):

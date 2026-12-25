@@ -122,8 +122,22 @@ def test_an_empty_calendar_says_so_and_nothing_is_ever_not_configured(agenda, mo
 
 
 def test_add_it_takes_the_event_from_what_the_user_just_said(agenda, monday):
-    out = ag.do_add_event({"text": "You add it!", "from_context": True}, earlier=["YES! DO 1-3", "yes please", SAID], now=NOW)
+    out = ag.do_add_event({"text": "You add it!"}, earlier=["YES! DO 1-3", "yes please", SAID], now=NOW)
     assert out["ok"] and "ORBIT presentation, today (Mon 5 Oct) at 19:30" in out["content"]
+
+
+def test_add_it_is_an_event_only_when_one_was_talked_about(agenda, tmp_path, monkeypatch):
+    """"save it" after ELI wrote a summary went on the calendar: "add/save/log it" with no calendar named was taken
+    for an event whatever "it" was. It is one when the calendar's reader finds the event in what was said."""
+    from eli.execution.router_enhanced import route
+    from eli.memory import get_memory
+    said_here = tmp_path / "user.sqlite3"
+    monkeypatch.setattr("eli.core.paths.user_db_path", lambda: said_here)
+    assert route("save it")["action"] != "ADD_EVENT"
+    assert route("You add it!")["action"] != "ADD_EVENT"
+    assert route("add it to my calendar")["action"] == "ADD_EVENT", "the calendar named: it asks when"
+    get_memory(db_path=said_here).store_conversation("talk", "user", SAID)
+    assert route("You add it!")["action"] == "ADD_EVENT"
 
 
 def test_with_nothing_to_go_on_it_asks_when_and_does_not_invent(agenda, monday):
@@ -184,7 +198,6 @@ def test_cancelling_an_event_takes_its_reminders_with_it(agenda):
     ("add the ORBIT presentation at 7.30pm today to my calendar", "ADD_EVENT"),
     ("put dentist on friday at 2pm in my calendar", "ADD_EVENT"),
     ("schedule a call with Tom tomorrow at 10am", "ADD_EVENT"),
-    ("You add it!", "ADD_EVENT"),
     ("add it to my calendar", "ADD_EVENT"),
     ("remind me at 4pm to prepare for the presentation", "SET_ALARM"),
     ("remind me in 20 minutes to check the oven", "SET_ALARM"),

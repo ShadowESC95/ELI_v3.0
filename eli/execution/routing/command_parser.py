@@ -272,8 +272,9 @@ EXPLICIT_ONLY: Dict[str, Tuple[str, ...]] = {
               "sign out", "turn off", "switch off"),
 }
 _THE_MACHINE = re.compile(r"^(?:computer|pc|laptop|machine|system|workstation)(?:\s+(?:now|please))*$", re.I)
-_POWER_ALONE = frozenset(("shut down", "shutdown", "power off", "power down", "reboot", "log out", "log off",
-                          "sign out"))
+_POWER_ALONE = frozenset(("shut down", "shutdown", "power off", "power down", "reboot", "restart", "log out",
+                          "log off", "sign out"))
+_WHEN_ONLY = re.compile(r"^(?:(?:right\s+)?now|please|immediately)(?:\s+(?:(?:right\s+)?now|please|immediately))*$", re.I)
 
 
 @dataclass(frozen=True)
@@ -314,6 +315,7 @@ FRAMES: Tuple[Frame, ...] = (
     Frame("save_reply", "save", "DOC_GENERATE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
     Frame("save_reply_note", "save", "WRITE_NOTE", "reply", ("as", "into", "in", "to"), strict=True, confidence=0.93),
     Frame("undo_goal", "undo", "UNDO", "goal", (), strict=True, confidence=0.95),
+    Frame("power", "power", "OPEN_POWER_SETTINGS", "machine", (), strict=True, confidence=0.95),
     Frame("speaker", "enroll", "SPEAKER_ENROLL", "person", (), strict=True, confidence=0.95),
     Frame("say", "say", "SPEAK", "words", (), strict=True, confidence=0.95),
     Frame("key", "key", "KEYBOARD", "key", (), strict=True, confidence=0.95),
@@ -398,6 +400,16 @@ def names_an_app(obj: str) -> bool:
 _NOT_AN_OBJECT = re.compile(r"^(?:with|by|from|on|at|in|to|through|over|again|now|off|out|as|for|into|away|around|"
                             r"ahead|here|there|up|down)\b", re.I)
 _ADDRESS_ONLY = frozenset(("go to",))
+_A_THING_OF_THEIRS = re.compile(r"^(?:the|my|this|that|our|your)\s+", re.I)
+
+
+def _runs_a_thing(cmd: "Command") -> bool:
+    """"run the backup", "start my build": after "run" or "start", a thing said with "the" or "my" is a task or one
+    of the user's things, not an app, unless ELI knows an app by that name ("start the calculator", "run the
+    terminal"). "open the backup" and "run firefox" are read as before."""
+    if cmd.said not in ("run", "start"):
+        return False
+    return bool(_A_THING_OF_THEIRS.match(cmd.text[len(cmd.said):].strip())) and not _known_by_name(cmd.object)
 
 
 def _known_by_name(obj: str) -> bool:
@@ -466,14 +478,15 @@ def read(text: str) -> Optional[Command]:
     for form, verbs in _FORMS:
         if low == form or low.startswith(form + " "):
             rest = said[len(form):].strip()
-            if rest and _NOT_AN_OBJECT.match(rest) and set(verbs) & ({"open", "close", "focus", "play", "set"}
-                                                                      | set(EXPLICIT_ONLY) - {"power"}):
+            powers_off = "power" in verbs and form in _POWER_ALONE and bool(_WHEN_ONLY.match(rest))
+            if rest and _NOT_AN_OBJECT.match(rest) and not powers_off and set(verbs) & (
+                    {"open", "close", "focus", "play", "set"} | set(EXPLICIT_ONLY) - {"power"}):
                 continue
             if form in _ANOTHER_VERB and _ANOTHER_VERB[form].search(rest):
                 return None
             obj = _ARTICLE.sub("", rest) if rest else ""
             if "power" in verbs:
-                machine = bool(_THE_MACHINE.match(obj)) or (not obj and form in _POWER_ALONE)
+                machine = bool(_THE_MACHINE.match(obj)) or (form in _POWER_ALONE and (not obj or bool(_WHEN_ONLY.match(obj))))
                 verbs = ("power",) if machine else tuple(v for v in verbs if v != "power")
                 if not verbs:
                     continue
@@ -632,6 +645,8 @@ def app_to_open(text: str) -> Optional[str]:
     window" firefox. The rules that open an app by any name ask this."""
     cmd = read(text)
     if cmd is None or "open" not in cmd.verbs or (cmd.said in _ADDRESS_ONLY and not _known_by_name(cmd.object)):
+        return None
+    if _runs_a_thing(cmd):
         return None
     obj = _split_modifiers(cmd.object, ("in",))[0]
     joined = re.match(r"^(.+?)\s+(?:and\s+then|and|then)\s+(.+)$", obj, re.I)
@@ -806,6 +821,8 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         named = re.match(r"^(?:(?:the|a)\s+)?(?:new\s+)?(?:speaker|voice\s+of)\s+(?:called\s+|named\s+)?(\S.*)$", obj, re.I)
         return _mk(frame.action, {"name": named.group(1).strip(" \"'“”.!")}, frame.confidence,
                    matched_by=f"parser.{frame.name}", entities=entities) if named else None
+    if frame.kind == "machine":
+        return _mk(frame.action, {}, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
     if frame.kind == "screen":
         said_screenshot = cmd.said == "screenshot"
         if said_screenshot and obj and not _SCREEN_OF.match(obj):
@@ -839,7 +856,7 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         if kind == "app":
             if _NOT_AN_APP.match(obj) or (strict and not pronoun) or (cmd.said in _ADDRESS_ONLY and not _known_by_name(obj)):
                 return None
-            if not pronoun and not names_an_app(obj):
+            if not pronoun and (not names_an_app(obj) or _runs_a_thing(cmd)):
                 return None
             by_rule = _by_the_rules(frame, cmd, obj, entities)
             if by_rule is not None and by_rule.get("action") != frame.action:
