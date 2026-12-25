@@ -737,13 +737,29 @@ _FILENAME_RX = re.compile(
     r"(?![\w])"
 )
 
-_RUNTIME_NUM_RX = re.compile(
-    r"\b(n_ctx|context\s*size|gpu[_\s]?layers|n_gpu_layers|"
-    r"batch[_\s]?size|n_batch|cpu[_\s]?threads|n_threads|max[_\s]?tokens)"
-    r"\s*[:=]\s*"
-    r"(\d{2,7})\b",
-    re.IGNORECASE,
+_RUNTIME_KEY = (r"(n_ctx|context\s*size|gpu[_\s]?layers|n_gpu_layers|"
+                r"batch[_\s]?size|n_batch|cpu[_\s]?threads|n_threads|max[_\s]?tokens)")
+_RUNTIME_NUM = r"(?<![\d.,])(\d{2,7})(?![\d.,]\d)"
+_RUNTIME_NUM_RXS = (
+    (re.compile(r"\b" + _RUNTIME_KEY + r"\s*[:=]\s*" + _RUNTIME_NUM, re.IGNORECASE), 1, 2),
+    (re.compile(r"\b" + _RUNTIME_KEY + r"\s+(?:is|was|are|of|at|set\s+to|now)\s+(?:about\s+|around\s+)?"
+                + _RUNTIME_NUM, re.IGNORECASE), 1, 2),
+    (re.compile(_RUNTIME_NUM + r"\s+" + _RUNTIME_KEY + r"\b", re.IGNORECASE), 2, 1),
 )
+
+
+def _runtime_values(out: str) -> List[tuple]:
+    """(key, value, the words said) for each runtime setting a reply gives a figure to, in any of the orders it is
+    said in: "gpu layers: 32", "the batch size is 512", "32 gpu layers". Only "key: value" was read, so a figure
+    said any other way went unchecked."""
+    found, spans = [], []
+    for rx, key_at, num_at in _RUNTIME_NUM_RXS:
+        for m in rx.finditer(out):
+            if any(m.start() < end and start < m.end() for start, end in spans):
+                continue
+            spans.append(m.span())
+            found.append((m.group(key_at), m.group(num_at), m.group(0)))
+    return found
 
 _FIG_RX = re.compile(
     r"(?<![\w./-])(\d[\d,]*(?:\.\d+)?)\s*"
@@ -1153,15 +1169,15 @@ def validate_against_evidence(
             "reason": "path not in evidence and not on filesystem",
         })
 
-    for key, val in _RUNTIME_NUM_RX.findall(out):
+    for key, val, said in _runtime_values(out):
         claims_total += 1
-        val_str = str(val)
-        if val_str in ev:
+        if re.search(rf"(?<!\d){val}(?!\d)", ev):
             continue
         claims_unverified += 1
         violations.append({
             "kind": "fabricated_runtime_value",
-            "value": f"{key.strip()}={val_str}",
+            "value": f"{key.strip()}={val}",
+            "said": said,
             "reason": "runtime parameter value not present in evidence",
         })
 
@@ -1261,7 +1277,7 @@ def validate_against_evidence(
             if kind in ("fabricated_path", "fabricated_signature", "fabricated_audit_line", "fabricated_line_reference", "unsupported_mutation_claim", "fabricated_figure"):
                 sanitized = sanitized.replace(v["value"], f"<unverified: {v['value']}>")
             elif kind == "fabricated_runtime_value":
-                sanitized = sanitized.replace(v["value"], f"<unverified: {v['value']}>")
+                sanitized = sanitized.replace(v["said"], f"<unverified: {v['said']}>")
 
     ratio = (claims_unverified / claims_total) if claims_total else 0.0
     unsafe = bool(

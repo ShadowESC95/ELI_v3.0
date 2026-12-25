@@ -17,6 +17,20 @@ def test_validate_against_evidence_fabricated_runtime():
     assert r["ok"] is False
     assert "fabricated_runtime_value" in [v["kind"] for v in r["violations"]]
 
+@pytest.mark.parametrize("said", ["I'm running 32 gpu layers right now.", "The batch size is 512 at the moment.",
+                                  "It holds 19 gpu layers."])
+def test_a_runtime_figure_is_checked_in_whatever_order_it_is_said(said):
+    """Only "gpu layers: 32" was read: "32 gpu layers" or "the batch size is 512" against a load of 20 layers and a
+    batch of 256 went out unchecked, and a made-up 19 passed because the evidence's 8192 held it."""
+    ev = "runtime: n_gpu_layers=20 n_batch=256 n_ctx=8192"
+    r = validate_against_evidence(said, ev)
+    assert [v["kind"] for v in r["violations"]] == ["fabricated_runtime_value"]
+    assert r["sanitized"] == ""
+    marked = validate_against_evidence(said, ev, mode="mark_inline")["sanitized"]
+    assert "<unverified: " in marked and marked.replace("<unverified: ", "").replace(">", "") == said
+    assert validate_against_evidence("I'm running 20 gpu layers with a batch size of 256.", ev)["ok"] is True
+
+
 def test_validate_against_evidence_scaffolding():
     r = validate_against_evidence("1. Approach A\nCore Idea: ...\nFeasibility: 8/10", "")
     assert r["ok"] is False
