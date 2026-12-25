@@ -231,7 +231,7 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
     try:
         from eli.runtime.evidence_ledger import recent_generated_artifacts, recent_events, repeated_event_signals
 
-        repeated = repeated_event_signals(limit=12, days=max(1, int((hours + 23) // 24)))
+        repeated = repeated_event_signals(limit=12, days=max(1, int((hours + 23) // 24)), mine=True)
         if repeated:
             from eli.core.self_provenance import is_meta_action
             parts = []
@@ -252,7 +252,7 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
             if parts:
                 insights.append("Repeated actions: " + ", ".join(parts))
 
-        challenges = recent_events(limit=8, event_type="user_challenge")
+        challenges = recent_events(limit=8, event_type="user_challenge", mine=True)
         if challenges:
             insights.append(f"User correction/challenge signals: {len(challenges)} recent events")
 

@@ -621,13 +621,14 @@ _GENERATION_ACTIONS = (
 
 def recent_generated_artifacts(*, hours: float = 24, limit: int = 6,
                                db_path: Optional[str | Path] = None) -> List[Dict[str, Any]]:
-    """Artifacts ELI ACTUALLY generated, from recorded generation events within
+    """Artifacts ELI ACTUALLY generated for the turn's user (_whose), from recorded generation events within
     the window — NOT filesystem mtime (which any touch/copy/regen bumps, so a
     week-old script can look 'just generated'). Returns newest-first, deduped by
     name: [{"name", "action", "ts"}].
     """
     since = time.time() - float(hours or 24) * 3600.0
     placeholders = ",".join("?" * len(_GENERATION_ACTIONS))
+    cond, held = _whose()
     conn = _connect(db_path)
     try:
         rows = conn.execute(
@@ -637,10 +638,10 @@ def recent_generated_artifacts(*, hours: float = 24, limit: int = 6,
             WHERE event_type = 'executor_action'
               AND action IN ({placeholders})
               AND COALESCE(ts, timestamp, 0) >= ?
+              AND {cond}
             ORDER BY COALESCE(ts, timestamp, 0) DESC
-            LIMIT 200
             """,
-            (*_GENERATION_ACTIONS, since),
+            (*_GENERATION_ACTIONS, since, *held),
         ).fetchall()
     except Exception:
         return []

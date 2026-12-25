@@ -161,3 +161,66 @@ def test_a_member_asking_what_was_processed_lately_is_shown_only_their_own(tmp_p
     said = execute("MEMORY_STATUS", ask)["content"]
     for owners in ("gate code changed", "Waters the beans", "On the shed door"):
         assert owners in said, said
+
+
+def test_a_members_morning_report_holds_only_their_own_day(tmp_path, monkeypatch):
+    """The report counted every user's app launches and repeated actions, and listed the files ELI made for anyone;
+    the same launches also became the owner's habits."""
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_API_USERS_FILE", str(tmp_path / "api_users.json"))
+    monkeypatch.setenv("ELI_OFFLINE", "1")
+    from eli.execution import executor_enhanced as EX
+    from eli.kernel import request_context as rc
+    from eli.memory.memory import get_memory
+    from eli.runtime import api_users
+    assert api_users.add_user("member-7", role="member")["ok"]
+
+    def as_(who, then):
+        token = rc.user_id_var.set(who)
+        try:
+            return then()
+        finally:
+            rc.user_id_var.reset(token)
+
+    for who, app, made in (("", "inkscape", "seed_rota.md"), ("member-7", "kstars", "telescope_log.md")):
+        def day(app=app, made=made):
+            for _ in range(2):
+                get_memory().log_habit_event("app_launch", {"app": app})
+            EX._action_post_dispatch("CREATE_FILE", {"path": made}, {"ok": True, "path": str(tmp_path / made)})
+        as_(who, day)
+
+    member = as_("member-7", lambda: EX.execute("MORNING_REPORT", {})["content"])
+    owner = EX.execute("MORNING_REPORT", {})["content"]
+    assert "kstars" in member and "telescope_log.md" in member, member
+    assert "inkscape" not in member and "seed_rota.md" not in member, member
+    assert "inkscape" in owner and "seed_rota.md" in owner, owner
+    assert "kstars" not in owner and "telescope_log.md" not in owner, owner
+    assert [e["details"]["app"] for e in get_memory().get_habit_events(event_type="app_launch")] == ["inkscape"] * 2
+
+
+def test_a_member_asking_when_they_first_wrote_is_not_told_the_owners_time(tmp_path, monkeypatch):
+    """"When was my first message?" read every user's turns, so a member who had written nothing got the owner's."""
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_API_USERS_FILE", str(tmp_path / "api_users.json"))
+    from eli.execution.executor_enhanced import execute
+    from eli.kernel import request_context as rc
+    from eli.memory.memory import get_memory
+    from eli.runtime import api_users
+    assert api_users.add_user("member-7", role="member")["ok"]
+    get_memory().add_conversation_turn("user", "Remind me to sow the broad beans on Sunday.")
+
+    def ask():
+        token = rc.user_id_var.set("member-7")
+        try:
+            return execute("MESSAGE_TIME_QUERY", {"which": "first"})["content"]
+        finally:
+            rc.user_id_var.reset(token)
+
+    assert ask().startswith("I have no record of a message from you"), ask()
+    assert execute("MESSAGE_TIME_QUERY", {"which": "first"})["content"].startswith("Your first message was at ")
+    get_memory().add_conversation_turn("user", "Which night is the meteor shower?", user_id="member-7")
+    assert ask().startswith("Your first message was at "), ask()

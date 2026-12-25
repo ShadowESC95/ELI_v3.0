@@ -814,17 +814,15 @@ def _habit_key(event_type, details) -> Tuple[str, str]:
     return key_name, key_cmd
 
 
-def _get_habit_events_window(self, event_type=None, days=14, user_key=None):
-    """Habit events of the last `days`; with user_key (eli/memory/policy.owner_key) one user's only."""
+def _get_habit_events_window(self, event_type=None, days=14):
+    """The turn's user's habit events of the last `days` (_owned_scope): a background job's are the owner's."""
     window = _now_ts() - float(days) * 86400.0
     conn = self._get_connection()
     try:
         sql = "SELECT id, COALESCE(event_type, event, name, ''), COALESCE(details, data, ''), COALESCE(timestamp, ts, 0) FROM habit_events WHERE COALESCE(timestamp, ts, 0) >= ?"
-        params = [window]
-        if user_key is not None:
-            frag, frag_params = _owned_scope(conn, "habit_events", user_key)
-            sql += frag
-            params.extend(frag_params)
+        frag, frag_params = _owned_scope(conn, "habit_events")
+        sql += frag
+        params = [window, *frag_params]
         if event_type:
             sql += " AND COALESCE(event_type, event, name, '') = ?"
             params.append(event_type)
@@ -4059,7 +4057,7 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
     def get_habit_events(self, event_type=None, days=14):
-        """The habit events of the last `days`, of one type when given."""
+        """The turn's user's habit events of the last `days`, of one type when given."""
         return _get_habit_events_window(self, event_type=event_type, days=days)
 
     def add_habit_rule(self, name: str, command: str, hour: int, minute: int,
@@ -4187,8 +4185,7 @@ class Memory(metaclass=_MemoryMeta):
             failed: Dict[str, int] = {}
             command: Dict[str, str] = {}
             order: List[str] = []
-            from eli.memory import policy as _policy
-            for ev in _get_habit_events_window(self, days=days, user_key=_policy.owner_key()):
+            for ev in _get_habit_events_window(self, days=days):
                 details = ev.get("details")
                 name, cmd = _habit_key(ev.get("event_type"), details)
                 name = str(name or "").strip()

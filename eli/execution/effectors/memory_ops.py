@@ -196,6 +196,8 @@ def _h_message_time_query(a, args):
     import sqlite3 as _sq3
     from datetime import datetime as _dt
     from eli.memory import get_memory as _mt_get_memory
+    from eli.memory.policy import rows_of
+    from eli.utils.sqlite_meta import table_columns
     which = str((args or {}).get("which", "first")).lower()
     scope = str((args or {}).get("scope", "all")).lower()
     try:
@@ -213,10 +215,11 @@ def _h_message_time_query(a, args):
         agg = "MAX" if which in ("last", "latest") else "MIN"
         conn = _sq3.connect(str(dbp))
         try:
+            mine = rows_of(table_columns(conn, "conversation_turns"), raw_ids=True)
             row = conn.execute(
-                f"SELECT {agg}(timestamp) FROM conversation_turns WHERE {where}",
-                params,
-            ).fetchone()
+                f"SELECT {agg}(timestamp) FROM conversation_turns WHERE {where} AND {mine[0]}",
+                [*params, *mine[1]],
+            ).fetchone() if mine else None
         finally:
             conn.close()
         ts = (row or [None])[0]
