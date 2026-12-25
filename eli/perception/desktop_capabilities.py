@@ -24,7 +24,7 @@ def display_server() -> str:
         return "macos"
     if pc.ANDROID:
         return "android"
-    if pc.LINUX:
+    if pc.freedesktop():
         from eli.system.portable_app_control import display_server as _session_type
         return _session_type() or "linux-headless"
     return "other"
@@ -60,7 +60,7 @@ def input_backend() -> dict[str, Any]:
             "fallback": "osascript",
             "note": "macOS needs Accessibility permission for synthetic input (System Settings ▸ Privacy).",
         }
-    if pc.LINUX:
+    if pc.freedesktop():
         ds = display_server()
         tools = pc.native_input_tools()
         out = {"primary": tools[0] if tools else "pyautogui", "fallback": "pyautogui", "display": ds,
@@ -77,7 +77,7 @@ def screenshot_backend() -> dict[str, Any]:
         return {"primary": "pillow_imagegrab", "fallback": "pyautogui"}
     if pc.MACOS:
         return {"primary": "screencapture", "fallback": "pyautogui"}
-    if pc.LINUX:
+    if pc.freedesktop():
         ds = display_server()
         if ds == "wayland":
             grim = find_program("grim")
@@ -97,7 +97,7 @@ def locate_backend() -> dict[str, Any]:
     """Widget/text locate strategies available on this host."""
     backends: list[str] = []
     notes: list[str] = []
-    if pc.LINUX:
+    if pc.freedesktop():
         try:
             from eli.perception import ui_tree as _ui
             if _ui.available():

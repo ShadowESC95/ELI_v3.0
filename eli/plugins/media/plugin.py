@@ -139,10 +139,16 @@ class MediaPlugin(Plugin):
         return {"ok": True, "players": players, "content": msg, "response": msg}
 
     def clipboard_set(self, text: str) -> Dict[str, Any]:
-        return _b().clipboard_set(text)
+        from eli.perception.os_controller import set_clipboard
+        return set_clipboard(text)
 
     def clipboard_get(self) -> Dict[str, Any]:
-        return _b().clipboard_get()
+        from eli.perception.os_controller import get_clipboard
+        text = get_clipboard()
+        if text is None:
+            return {"ok": False, "text": "", "content": "", "response": "",
+                    "error": "No clipboard program here could read the clipboard."}
+        return {"ok": True, "text": text, "content": text, "response": text}
 
 
 _plugin: Optional[MediaPlugin] = None

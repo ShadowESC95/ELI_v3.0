@@ -11,7 +11,7 @@ import subprocess
 import shutil
 from typing import Optional, Dict, Any
 from eli.utils import platform_compat as platform
-from eli.utils.platform_compat import LINUX, WINDOWS, MACOS
+from eli.utils.platform_compat import WINDOWS, MACOS
 from eli.system.portable_app_control import display_server as _display_server
 
 
@@ -630,7 +630,7 @@ def _missing_advice(attempts: list, installed: list) -> str:
         tips.append(f"the desktop's portal has no screenshot service; installing {backend} would give it one"
                     if backend else "the desktop's portal has no screenshot service; its backend for this "
                                     "desktop is not installed")
-    if LINUX and not IS_WAYLAND and not installed:
+    if platform.freedesktop() and not IS_WAYLAND and not installed:
         tips.append("no capture program is installed (scrot or maim would do)")
     return "; ".join(tips)
 
@@ -724,27 +724,10 @@ def _collect_late_portal_picture(before: Optional[Dict[str, tuple]], path: str, 
 
 def get_volume() -> Optional[int]:
     """Get current volume percentage (0-100)."""
-    portable = platform.get_volume()
-    if portable is not None:
-        return portable
-
-    if LINUX and IS_WAYLAND and _check_tool("wpctl"):
-        result = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True)
-        if result.returncode == 0:
-            parts = result.stdout.strip().split()
-            for part in parts:
-                try:
-                    vol_float = float(part)
-                    return int(vol_float * 100)
-                except:
-                    continue
-    return None
+    return platform.get_volume()
 
 def set_volume(level: Optional[int] = None, direction: Optional[str] = None, delta: int = 5) -> Dict[str, Any]:
-    """Set or change the volume: `level` (0-100), or `direction` up/down by `delta` percent.
-
-    pactl first on Wayland and X11; wpctl only without it, since WirePlumber can revert the change at once.
-    """
+    """Set or change the volume: `level` (0-100), or `direction` up/down by `delta` percent, mute or unmute."""
     if level is not None:
         lvl = max(0, min(100, int(level)))
         if platform.set_volume(lvl):
@@ -762,63 +745,20 @@ def set_volume(level: Optional[int] = None, direction: Optional[str] = None, del
         if platform.set_muted(False):
             return {"ok": True, "content": "Unmuted", "response": "Unmuted"}
 
-    if not LINUX:
-        problem = platform.volume_problem()
-        why = problem["reason"] or "no volume control answered on this system"
-        if problem["install"]:
-            why += f"; install them with: {problem['install']}"
-        return {
-            "ok": False,
-            "error": f"Volume control unavailable: {why}.",
-            "content": "Volume control unavailable",
-            "response": "Volume control unavailable",
-        }
-
-    if _check_tool("pactl"):
-        try:
-            if level is not None:
-                lvl = max(0, min(100, level))
-                subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{lvl}%"], check=True, capture_output=True)
-                return {"ok": True, "content": f"Volume set to {lvl}%", "response": f"Volume set to {lvl}%"}
-            elif direction == "up":
-                subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"+{delta}%"], check=True, capture_output=True)
-                return {"ok": True, "content": f"Volume raised by {delta}%", "response": f"Volume raised by {delta}%"}
-            elif direction == "down":
-                subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"-{delta}%"], check=True, capture_output=True)
-                return {"ok": True, "content": f"Volume lowered by {delta}%", "response": f"Volume lowered by {delta}%"}
-            elif direction == "mute":
-                subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "1"], check=True, capture_output=True)
-                return {"ok": True, "content": "Muted", "response": "Muted"}
-            elif direction == "unmute":
-                subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"], check=True, capture_output=True)
-                return {"ok": True, "content": "Unmuted", "response": "Unmuted"}
-        except Exception:
-            pass
-
-    if IS_WAYLAND and _check_tool("wpctl"):
-        try:
-            if level is not None:
-                float_level = max(0, min(100, level)) / 100.0
-                subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{float_level}"], check=True, capture_output=True)
-                return {"ok": True, "content": f"Volume set to {level}%", "response": f"Volume set to {level}%"}
-            elif direction == "up":
-                subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{delta}%+"], check=True, capture_output=True)
-                return {"ok": True, "content": f"Volume raised by {delta}%", "response": f"Volume raised by {delta}%"}
-            elif direction == "down":
-                subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{delta}%-"], check=True, capture_output=True)
-                return {"ok": True, "content": f"Volume lowered by {delta}%", "response": f"Volume lowered by {delta}%"}
-            elif direction == "mute":
-                subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1"], check=True, capture_output=True)
-                return {"ok": True, "content": "Muted", "response": "Muted"}
-            elif direction == "unmute":
-                subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"], check=True, capture_output=True)
-                return {"ok": True, "content": "Unmuted", "response": "Unmuted"}
-        except Exception as e:
-            return {"ok": False, "error": str(e), "content": "Volume control failed", "response": "Volume control failed"}
-
-    return {"ok": False, "reason": "missing_tools", "missing_tools": ["pactl"], "packages": {"pactl": "pulseaudio-utils"},
-            "error": "No volume control program is installed (pactl or wpctl)",
-            "content": "Volume control failed", "response": "Volume control failed"}
+    if platform.freedesktop() and not any(_check_tool(tool) for tool in ("wpctl", "pactl", "amixer")):
+        return {"ok": False, "reason": "missing_tools", "missing_tools": ["pactl"], "packages": {"pactl": "pulseaudio-utils"},
+                "error": "No volume control program is installed (wpctl, pactl or amixer)",
+                "content": "Volume control failed", "response": "Volume control failed"}
+    problem = platform.volume_problem()
+    why = problem["reason"] or "no volume control answered on this system"
+    if problem["install"]:
+        why += f"; install them with: {problem['install']}"
+    return {
+        "ok": False,
+        "error": f"Volume control unavailable: {why}.",
+        "content": "Volume control unavailable",
+        "response": "Volume control unavailable",
+    }
 
 @entry_point("os_control", "press a key")
 def press_key(key: str) -> Dict[str, Any]:
@@ -902,81 +842,18 @@ def type_text(text: str) -> Dict[str, Any]:
             "content": "Failed to type", "response": "Failed to type"}
 
 def set_clipboard(text: str) -> Dict[str, Any]:
-    """Set clipboard content with platform-native fallbacks."""
+    """Set the clipboard (platform_compat.copy_to_clipboard). A freedesktop desktop with no clipboard program
+    installed is told the one its session needs, so ELI can offer to install it."""
     if platform.copy_to_clipboard(text):
         return {"ok": True, "content": "Clipboard set", "response": "Clipboard set"}
-    if not LINUX:
-        return {
-            "ok": False,
-            "error": "No clipboard backend works on this platform.",
-            "content": "Failed to set clipboard",
-            "response": "Failed to set clipboard",
-        }
-
-    if _check_tool("wl-copy"):
-        try:
-            proc = subprocess.run(
-                ["wl-copy", "-f"],
-                input=text,
-                text=True,
-                capture_output=True
-            )
-            if proc.returncode == 0:
-                return {"ok": True, "content": "Clipboard set", "response": "Clipboard set"}
-            else:
-                log.debug(f"[CLIPBOARD] wl-copy failed: {proc.stderr}")
-        except Exception as e:
-            log.debug(f"[CLIPBOARD] wl-copy exception: {e}")
-
-    if _check_tool("xclip"):
-        try:
-            proc = subprocess.run(
-                ["xclip", "-selection", "clipboard"],
-                input=text,
-                text=True,
-                capture_output=True
-            )
-            if proc.returncode == 0:
-                return {"ok": True, "content": "Clipboard set", "response": "Clipboard set"}
-            else:
-                log.debug(f"[CLIPBOARD] xclip failed: {proc.stderr}")
-        except Exception as e:
-            log.debug(f"[CLIPBOARD] xclip exception: {e}")
-
-    return {"ok": False, "error": "No clipboard tool works",
+    if platform.freedesktop() and not platform.clipboard_tools(write=True):
+        program, package = ("wl-copy", "wl-clipboard") if _display_server() == "wayland" else ("xclip", "xclip")
+        msg = f"No clipboard program is installed: this desktop needs {program}."
+        return {"ok": False, "error": msg, "reason": "missing_tools", "missing_tools": [program],
+                "packages": {program: package}, "content": msg, "response": msg}
+    return {"ok": False, "error": "No clipboard program here could set the clipboard.",
             "content": "Failed to set clipboard", "response": "Failed to set clipboard"}
 
 def get_clipboard() -> Optional[str]:
     """Get clipboard content. Returns None if unavailable."""
-    portable = platform.get_clipboard()
-    if portable:
-        return portable
-    if not LINUX:
-        return None
-
-    if _check_tool("wl-paste"):
-        try:
-            proc = subprocess.run(
-                ["wl-paste"],
-                capture_output=True,
-                text=True
-            )
-            if proc.returncode == 0:
-                return proc.stdout.strip()
-            else:
-                log.debug(f"[CLIPBOARD] wl-paste failed: {proc.stderr}")
-        except Exception as e:
-            log.debug(f"[CLIPBOARD] wl-paste exception: {e}")
-
-    if _check_tool("xclip"):
-        try:
-            proc = subprocess.run(
-                ["xclip", "-o", "-selection", "clipboard"],
-                capture_output=True,
-                text=True
-            )
-            if proc.returncode == 0:
-                return proc.stdout.strip()
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    return None
+    return platform.get_clipboard() or None

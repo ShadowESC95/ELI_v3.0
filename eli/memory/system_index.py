@@ -61,9 +61,9 @@ class SystemIndex:
         self.conn.commit()
     
     def scan_desktop_files(self):
-        """Scan all .desktop files in standard locations (Linux only)."""
-        from eli.utils.platform_compat import LINUX
-        if not LINUX:
+        """Scan the .desktop files in the standard places of a freedesktop desktop."""
+        from eli.utils.platform_compat import freedesktop
+        if not freedesktop():
             return
         paths = [
             "/usr/share/applications",

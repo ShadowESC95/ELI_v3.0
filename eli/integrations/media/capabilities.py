@@ -19,29 +19,6 @@ def _which(name: str) -> bool:
     return bool(find_program(name))
 
 
-def _browser_candidates() -> list[str]:
-    found: list[str] = []
-    if pc.LINUX and not pc.ANDROID:
-        for name in (
-            "google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
-            "brave-browser", "microsoft-edge", "firefox", "opera", "vivaldi",
-        ):
-            if _which(name):
-                found.append(name)
-        for path in ("/snap/bin/chromium", "/snap/bin/firefox"):
-            if os.path.isfile(path) and os.access(path, os.X_OK):
-                base = os.path.basename(path)
-                if base not in found:
-                    found.append(base)
-    elif pc.MACOS:
-        found = list(pc.MACOS_APP_CANDIDATES.get("browser", ()))
-    elif pc.WINDOWS:
-        for name in ("chrome", "msedge", "firefox", "brave"):
-            if _which(name):
-                found.append(name)
-    return found
-
-
 def detect_media_capabilities() -> dict[str, Any]:
     """Return a snapshot of media-related tools on the host."""
     from eli.integrations.media.media_deps import (
@@ -50,7 +27,7 @@ def detect_media_capabilities() -> dict[str, Any]:
         yt_dlp_available,
     )
 
-    browsers = _browser_candidates()
+    browsers = pc.browsers_installed()
     override = (os.environ.get("ELI_BROWSER") or "").strip()
     vol_backend = None
     for tool in ("wpctl", "pactl", "amixer"):

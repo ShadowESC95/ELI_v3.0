@@ -81,11 +81,12 @@ class _Portal:
 
 
 @pytest.fixture
-def desktop(tmp_path, monkeypatch):
+def desktop(tmp_path, monkeypatch, as_host):
     """GNOME on Wayland with no capture program installed; ELI's folders and record in tmp_path."""
     pictures = tmp_path / "Pictures"
     pictures.mkdir()
-    for name, value in (("LINUX", True), ("WINDOWS", False), ("MACOS", False), ("IS_WAYLAND", True),
+    as_host("linux")
+    for name, value in (("WINDOWS", False), ("MACOS", False), ("IS_WAYLAND", True),
                         ("IS_X11", False), ("SESSION_TYPE", "wayland"), ("DESKTOP", "ubuntu:gnome")):
         monkeypatch.setattr(osc, name, value)
     monkeypatch.setattr(osc, "_check_tool", lambda _tool: False)
@@ -222,13 +223,13 @@ def test_captures_from_an_earlier_run_are_removed(desktop):
     assert not old.exists() and new.exists()
 
 
-def test_a_mac_capture_without_screen_recording_says_what_to_do(desktop, monkeypatch):
+def test_a_mac_capture_without_screen_recording_says_what_to_do(desktop, monkeypatch, as_host):
     """macOS without screen recording allowed gives a picture of the desktop without its windows. The
     reason went into a "note" nobody showed: the screen's analysis described the desktop picture as the
     screen, and the Screen tab showed it as a good capture. A capture ELI takes to read the screen now
     fails with the reason; one the user asked for is kept and the reply says why and what to do."""
+    as_host("macos")
     monkeypatch.setattr(osc, "MACOS", True)
-    monkeypatch.setattr(osc, "LINUX", False)
     monkeypatch.setattr(osc, "_macos_screen_recording_allowed", lambda: False)
 
     def screencapture(path):

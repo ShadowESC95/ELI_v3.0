@@ -400,15 +400,16 @@ def _unload_echo_cancel() -> None:
         log.debug("[AUDIO_AEC] echo cancellation stopped")
 
 
-_NO_CANCELLER_HERE = "none runs on Windows or macOS: ELI's voice and music are not taken out of what the microphone hears"
+_NO_CANCELLER_HERE = ("none runs on this system (the one ELI runs is PipeWire's, on Linux and the BSDs): ELI's voice "
+                      "and music are not taken out of what the microphone hears")
 
 
 def echo_cancel_state() -> dict:
     """{active, possible, reason} for the settings page and the diagnostics: `possible` is whether ELI
-    can run a canceller on this system at all (Linux, PipeWire's)."""
+    can run a canceller on this system at all (PipeWire's, on a freedesktop desktop)."""
     from eli.utils import platform_compat as _pc
     proc = _AEC["proc"]
-    possible = bool(_pc.LINUX)
+    possible = bool(_pc.freedesktop())
     return {"active": bool(proc is not None and proc.poll() is None), "possible": possible,
             "reason": _AEC["reason"] or ("" if possible else _NO_CANCELLER_HERE)}
 
@@ -421,7 +422,7 @@ def ensure_echo_cancel() -> bool:
 
     On with Settings ▸ Audio (stt_echo_cancel) or ELI_STT_ECHO_CANCEL=1. True when it runs."""
     from eli.utils import platform_compat as _pc
-    if not _pc.LINUX:
+    if not _pc.freedesktop():
         _AEC["reason"] = _NO_CANCELLER_HERE
         return False
     if not _echo_cancel_wanted():
@@ -2813,7 +2814,6 @@ def start_audio_listening(callback=None):
 
 
 def stop_audio_listening():
-    global _AUDIO_STT
     if _AUDIO_STT is not None:
         _AUDIO_STT.stop_listening()
     return True

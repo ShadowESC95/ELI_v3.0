@@ -53,6 +53,14 @@ NETBSD = RAW_PLATFORM.startswith("netbsd")
 BSD = FREEBSD or OPENBSD or NETBSD
 UNIX = (LINUX or MACOS or ANDROID or BSD) and not WINDOWS
 POSIX = os.name == "posix"
+_OTHER_UNIX = POSIX and not (LINUX or MACOS or ANDROID or BSD or WINDOWS)
+
+
+def freedesktop() -> bool:
+    """Whether the desktop here follows freedesktop.org, as Linux's, the BSDs' and other Unix desktops do: xdg-open,
+    D-Bus notifications and MPRIS, .desktop entries, XDG folders, PipeWire or PulseAudio, X11 and Wayland tools.
+    LINUX is the Linux kernel's own (/proc, /sys, musl). Read from the flags at each call."""
+    return bool((LINUX or BSD or _OTHER_UNIX) and not (ANDROID or MACOS or WINDOWS))
 
 PLATFORM_CANONICAL = {
     "win": "windows",
@@ -454,8 +462,9 @@ LINUX_BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium
 
 
 def browsers_installed() -> list[str]:
-    """The web browsers here: on Linux the installed ones of LINUX_BROWSERS, elsewhere this OS's browser role."""
-    if LINUX and not ANDROID:
+    """The web browsers here: on a freedesktop desktop the installed ones of LINUX_BROWSERS, elsewhere this OS's
+    browser role."""
+    if freedesktop():
         return [b for b in LINUX_BROWSERS if _executable_paths(b)]
     return installed_for_role("browser")
 
@@ -712,7 +721,7 @@ def open_app_uri(uri: str) -> bool:
     u = str(uri or "").strip()
     if not u:
         return False
-    if LINUX and not ANDROID:
+    if freedesktop():
         return any(find_program(opener[0]) and detach(opener) for opener in (["xdg-open", u], ["gio", "open", u]))
     if ANDROID and find_program("termux-open-url"):
         return bool(detach(["termux-open-url", u]))
@@ -732,7 +741,7 @@ def open_url(url: str) -> bool:
     if _is_app_handled_uri(u):
         return open_app_uri(u)
 
-    if LINUX and not ANDROID:
+    if freedesktop():
         if _linux_open_url(u):
             return True
 
@@ -833,12 +842,9 @@ def notify(title: str, message: str) -> bool:
                     timeout=5, capture_output=True
                 )
                 return True
-        elif LINUX:
-            if find_program("notify-send"):
-                subprocess.run(
-                    ["notify-send", title, message],
-                    timeout=5, capture_output=True
-                )
+        elif freedesktop():
+            if find_program("notify-send") and subprocess.run(
+                    ["notify-send", title, message], timeout=5, capture_output=True).returncode == 0:
                 return True
             if find_program("gdbus"):
                 return subprocess.run(
@@ -905,25 +911,16 @@ def copy_to_clipboard(text: str) -> bool:
                 p = subprocess.Popen(["termux-clipboard-set"], stdin=subprocess.PIPE, text=True)
                 p.communicate(text)
                 return p.returncode == 0
-        elif LINUX:
-            if find_program("wl-copy"):
-                p = subprocess.Popen(["wl-copy"], stdin=subprocess.PIPE, text=True)
-                p.communicate(text)
-                return p.returncode == 0
-            elif find_program("xclip"):
-                p = subprocess.Popen(
-                    ["xclip", "-selection", "clipboard"],
-                    stdin=subprocess.PIPE, text=True
-                )
-                p.communicate(text)
-                return p.returncode == 0
-            elif find_program("xsel"):
-                p = subprocess.Popen(
-                    ["xsel", "--clipboard", "--input"],
-                    stdin=subprocess.PIPE, text=True
-                )
-                p.communicate(text)
-                return p.returncode == 0
+        elif freedesktop():
+            for argv in clipboard_tools(write=True):
+                try:
+                    p = subprocess.Popen(argv, stdin=subprocess.PIPE, text=True)
+                    p.communicate(text)
+                    if p.returncode == 0:
+                        return True
+                except OSError:
+                    log.debug("%s could not set the clipboard", argv[0], exc_info=True)
+            return False
         elif MACOS:
             p = subprocess.Popen(["pbcopy"], stdin=subprocess.PIPE, text=True)
             p.communicate(text)
@@ -946,22 +943,12 @@ def get_clipboard() -> str:
                     ["termux-clipboard-get"],
                     text=True, stderr=subprocess.DEVNULL
                 ).strip()
-        elif LINUX:
-            if find_program("wl-paste"):
-                return subprocess.check_output(
-                    ["wl-paste", "--no-newline"],
-                    text=True, stderr=subprocess.DEVNULL
-                ).strip()
-            elif find_program("xclip"):
-                return subprocess.check_output(
-                    ["xclip", "-selection", "clipboard", "-o"],
-                    text=True, stderr=subprocess.DEVNULL
-                ).strip()
-            elif find_program("xsel"):
-                return subprocess.check_output(
-                    ["xsel", "--clipboard", "--output"],
-                    text=True
-                ).strip()
+        elif freedesktop():
+            for argv in clipboard_tools(write=False):
+                try:
+                    return subprocess.check_output(argv, text=True, stderr=subprocess.DEVNULL).strip()
+                except (OSError, subprocess.CalledProcessError):
+                    log.debug("%s could not read the clipboard", argv[0], exc_info=True)
         elif MACOS:
             return subprocess.check_output(["pbpaste"], text=True).strip()
         elif WINDOWS:
@@ -970,6 +957,18 @@ def get_clipboard() -> str:
     except Exception as e:
         log.warning(f"Clipboard read failed: {e}")
     return ""
+
+
+def clipboard_tools(*, write: bool) -> list[list[str]]:
+    """The clipboard programs installed here, each tried until one works: the Wayland one first in a Wayland
+    session, the X11 ones first otherwise (XWayland serves them under Wayland too). The first installed is
+    not always one that works: wl-copy fails in an X11 session."""
+    from eli.system.portable_app_control import display_server
+    wayland = [["wl-copy"]] if write else [["wl-paste", "--no-newline"]]
+    x11 = ([["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]] if write
+           else [["xclip", "-selection", "clipboard", "-o"], ["xsel", "--clipboard", "--output"]])
+    order = wayland + x11 if display_server() == "wayland" else x11 + wayland
+    return [argv for argv in order if find_program(argv[0])]
 
 
 def _linux_get_volume() -> int | None:
@@ -992,7 +991,8 @@ def _linux_get_volume() -> int | None:
                 text=True, stderr=subprocess.DEVNULL,
             )
             m = re.search(r"(\d+)%", out)
-            return int(m.group(1)) if m else None
+            if m:
+                return int(m.group(1))
         except Exception:
             log.debug("pactl get-sink-volume failed", exc_info=True)
     if find_program("amixer"):
@@ -1002,7 +1002,8 @@ def _linux_get_volume() -> int | None:
                 text=True, stderr=subprocess.DEVNULL,
             )
             m = re.search(r"(\d+)%", out)
-            return int(m.group(1)) if m else None
+            if m:
+                return int(m.group(1))
         except Exception:
             log.debug("amixer get Master failed", exc_info=True)
     return None
@@ -1110,7 +1111,7 @@ def get_volume() -> int | None:
     try:
         if ANDROID:
             return None
-        if LINUX:
+        if freedesktop():
             return _linux_get_volume()
         elif MACOS:
             out = subprocess.check_output(
@@ -1131,7 +1132,7 @@ def set_volume(level: int) -> bool:
     try:
         if ANDROID:
             return False
-        if LINUX:
+        if freedesktop():
             return _linux_set_volume(level)
         elif MACOS:
             subprocess.run(
@@ -1151,7 +1152,7 @@ def adjust_volume(delta: int) -> bool:
     try:
         if ANDROID:
             return False
-        if LINUX:
+        if freedesktop():
             return _linux_adjust_volume(delta)
         elif MACOS:
             current = get_volume()
@@ -1285,7 +1286,7 @@ def set_muted(muted: bool) -> bool:
     try:
         if ANDROID:
             return False
-        if LINUX:
+        if freedesktop():
             return _linux_set_muted(muted)
         elif MACOS:
             subprocess.run(
@@ -1313,7 +1314,7 @@ def play_sound(path: str | Path) -> bool:
     path = str(path)
     if ANDROID:
         return bool(find_program("termux-media-player") and detach(["termux-media-player", "play", path]))
-    if LINUX:
+    if freedesktop():
         player = next((p for p in ("paplay", "aplay") if find_program(p)), "")
         return bool(player and detach([player, path]))
     if MACOS:
@@ -1376,13 +1377,13 @@ def _socket_at(path: str) -> bool:
 
 def sound_server() -> str:
     """The desktop sound server that owns the sound cards ("pipewire", "pulseaudio", "windows",
-    "macos"), or "" when none runs. On Linux it is the socket a client would connect to; whenever
-    this is not "", playback must go through the server (a raw ALSA device it holds refuses to open)."""
+    "macos"), or "" when none runs. On a freedesktop desktop it is the socket a client would connect to; whenever
+    this is not "", playback must go through the server (a raw sound device it holds refuses to open)."""
     if WINDOWS:
         return "windows"
     if MACOS:
         return "macos"
-    if not LINUX:
+    if not freedesktop():
         return ""
     runtime = os.environ.get("XDG_RUNTIME_DIR", "").strip()
     remote = os.environ.get("PIPEWIRE_REMOTE", "").strip()
@@ -1608,10 +1609,10 @@ def key_combo(key: str, *, macos: bool = MACOS) -> list[str]:
 
 
 def native_input_tools() -> list:
-    """The native input tools installed here, in the order to try them. Linux only: ydotool (uinput,
-    reaches native Wayland windows) first in a Wayland session, xdotool (X11) first otherwise. As
+    """The native input tools installed here, in the order to try them, on a freedesktop desktop: ydotool (Linux's
+    uinput, reaches native Wayland windows) first in a Wayland session, xdotool (X11) first otherwise. As
     subprocesses they leak no display handles."""
-    if not LINUX:
+    if not freedesktop():
         return []
     from eli.system.portable_app_control import display_server
     order = ("ydotool", "xdotool") if display_server() == "wayland" else ("xdotool", "ydotool")

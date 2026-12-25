@@ -359,7 +359,7 @@ def get_player_status(player: Optional[str] = None) -> Dict[str, Any]:
                     "response": f"{artist} — {title}" if artist else title,
                 }
             return _err("No media player is currently running")
-        if not platform.LINUX:
+        if not platform.freedesktop():
             return _err("No media player is currently running")
         return _no_playerctl()
 
@@ -392,7 +392,7 @@ def get_player_status(player: Optional[str] = None) -> Dict[str, Any]:
 def _playerctl(cmd: str, player: Optional[str] = None, extra: Optional[List[str]] = None) -> Dict[str, Any]:
     """Run a playerctl command. Returns normalized result dict."""
     if not _has("playerctl"):
-        if not platform.LINUX:
+        if not platform.freedesktop():
             return _portable_media_key(cmd)
         return _no_playerctl()
 
@@ -401,7 +401,7 @@ def _playerctl(cmd: str, player: Optional[str] = None, extra: Optional[List[str]
     else:
         p = get_active_player(command=cmd)
     if not p:
-        if not platform.LINUX:
+        if not platform.freedesktop():
             return _portable_media_key(cmd)
         suffix = f" matching '{player}'" if player else ""
         return _err(f"No media player{suffix} is currently running")
@@ -466,7 +466,7 @@ def stop(player: Optional[str] = None) -> Dict[str, Any]:
     """
     p = player or get_active_player()
     if not p:
-        if not platform.LINUX:
+        if not platform.freedesktop():
             return _portable_media_key("stop")
         return _err("No media player is currently running")
 
@@ -545,7 +545,7 @@ def get_volume() -> Dict[str, Any]:
     msg = "No volume control available"
     if platform.WINDOWS:
         msg = _windows_volume_message(msg)
-    elif platform.LINUX:
+    elif platform.freedesktop():
         return _no_pactl(msg)
     return _err(msg)
 
@@ -587,7 +587,7 @@ def set_volume(level: int, player: Optional[str] = None) -> Dict[str, Any]:
     if platform.WINDOWS:
         msg = _windows_volume_message(msg)
         hint = platform.volume_problem()["install"]
-    elif platform.LINUX:
+    elif platform.freedesktop():
         return _no_pactl(msg)
     return _err(msg, install_hint=hint)
 
@@ -615,7 +615,7 @@ def mute(muted: bool = True) -> Dict[str, Any]:
     msg = "Mute control unavailable"
     if platform.WINDOWS:
         msg = _windows_volume_message(msg)
-    elif platform.LINUX:
+    elif platform.freedesktop():
         return _no_pactl(msg)
     return _err(msg)
 
@@ -640,113 +640,3 @@ def toggle_mute() -> Dict[str, Any]:
             return mute(not currently_muted)
 
     return _err("Toggle mute unavailable")
-
-
-def _clipboard_backend() -> str:
-    """Detect best available clipboard backend."""
-    from eli.system.portable_app_control import display_server
-
-    if display_server() == "wayland":
-        if _has("wl-copy"):
-            return "wayland"
-
-    if _has("xclip"):
-        return "xclip"
-    if _has("xsel"):
-        return "xsel"
-    return "qt"
-
-
-def clipboard_set(text: str) -> Dict[str, Any]:
-    """Write text to clipboard, auto-detecting X11 vs Wayland."""
-    if platform.copy_to_clipboard(text):
-        return _ok("📋 Clipboard set")
-
-    backend = _clipboard_backend()
-
-    if backend == "wayland":
-        try:
-            p = subprocess.run(
-                ["wl-copy"], input=text.encode("utf-8"),
-                capture_output=True, timeout=5, check=False,
-            )
-            if p.returncode == 0:
-                return _ok("📋 Clipboard set")
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-
-    if backend in ("xclip", "qt"):
-        if _has("xclip"):
-            try:
-                p = subprocess.run(
-                    ["xclip", "-selection", "clipboard"],
-                    input=text.encode("utf-8"),
-                    capture_output=True, timeout=5, check=False,
-                )
-                if p.returncode == 0:
-                    return _ok("📋 Clipboard set (xclip)")
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-
-    if _has("xsel"):
-        try:
-            p = subprocess.run(
-                ["xsel", "--clipboard", "--input"],
-                input=text.encode("utf-8"),
-                capture_output=True, timeout=5, check=False,
-            )
-            if p.returncode == 0:
-                return _ok("📋 Clipboard set (xsel)")
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-
-    try:
-        from PySide6.QtWidgets import QApplication
-        app = QApplication.instance()
-        if app:
-            app.clipboard().setText(text)
-            return _ok("📋 Clipboard set (Qt)")
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-
-    if platform.LINUX:
-        from eli.system.portable_app_control import display_server
-        program, package = ("wl-copy", "wl-clipboard") if display_server() == "wayland" else ("xclip", "xclip")
-        return _err(f"No clipboard program is installed: this desktop needs {program}.",
-                    reason="missing_tools", missing_tools=[program], packages={program: package})
-    return _err("The system clipboard refused the text.")
-
-
-def clipboard_get() -> Dict[str, Any]:
-    """Read text from clipboard."""
-    text = platform.get_clipboard()
-    if text:
-        return {"ok": True, "text": text, "content": text, "response": text}
-
-    backend = _clipboard_backend()
-
-    if backend == "wayland":
-        ok, out, _ = _run(["wl-paste", "--no-newline"])
-        if ok:
-            return {"ok": True, "text": out, "content": out, "response": out}
-
-    if _has("xclip"):
-        ok, out, _ = _run(["xclip", "-selection", "clipboard", "-o"])
-        if ok:
-            return {"ok": True, "text": out, "content": out, "response": out}
-
-    if _has("xsel"):
-        ok, out, _ = _run(["xsel", "--clipboard", "--output"])
-        if ok:
-            return {"ok": True, "text": out, "content": out, "response": out}
-
-    try:
-        from PySide6.QtWidgets import QApplication
-        app = QApplication.instance()
-        if app:
-            text = app.clipboard().text()
-            return {"ok": True, "text": text, "content": text, "response": text}
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-
-    return {"ok": False, "text": "", "content": "", "response": "", "error": "No clipboard backend"}

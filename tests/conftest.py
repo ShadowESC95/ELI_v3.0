@@ -290,6 +290,7 @@ def as_host(monkeypatch):
         for attr, value in (("ANDROID", "android"), ("WINDOWS", "windows"),
                             ("MACOS", "macos"), ("LINUX", "linux"), ("BSD", "bsd")):
             monkeypatch.setattr(pc, attr, name == value, raising=False)
+        monkeypatch.setattr(pc, "_OTHER_UNIX", False)
     return _set
 
 

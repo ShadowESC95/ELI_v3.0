@@ -231,3 +231,63 @@ def test_only_the_apps_named_in_eli_allowed_apps_are_opened(tmp_path, monkeypatc
     set_full_control(False)
     monkeypatch.delenv("ELI_ALLOWED_APPS")
     assert _get_security_manager().is_app_allowed("kstars"), "with no list every app may be opened"
+
+
+def _program(progs, name: str, body: str) -> None:
+    """A stand-in `name` on the only_programs PATH that runs `body` (sh)."""
+    path = progs.bin / name
+    path.write_text(f"#!/bin/sh\n{body}\n")
+    path.chmod(0o755)
+
+
+@pytest.mark.parametrize("host, expected", [("linux", True), ("bsd", True), ("macos", False),
+                                            ("windows", False), ("android", False)])
+def test_a_bsd_desktop_is_the_freedesktop_one_linux_is(as_host, host, expected):
+    """Notifications, the clipboard, xdg-open, MPRIS, menu entries and the sound server were Linux's alone: a
+    FreeBSD desktop, which has the same programs, got none of them."""
+    as_host(host)
+    assert pc.freedesktop() is expected
+
+
+def test_a_notification_that_notify_send_cannot_show_goes_over_d_bus(as_host, only_programs):
+    """notify-send with no notification daemon failed and the notification was said to be shown."""
+    as_host("bsd")
+    progs = only_programs(kept=("gdbus",))
+    _program(progs, "notify-send", "exit 1")
+    assert pc.notify("Seedlings", "Water the seedlings") is True
+    assert [r[0] for r in progs.ran()] == ["gdbus"]
+
+
+@pytest.mark.parametrize("session, first", [("x11", "xclip"), ("wayland", "wl-copy")])
+def test_the_clipboard_goes_on_to_the_next_program_when_one_fails(as_host, only_programs, monkeypatch, session, first):
+    """The first clipboard program installed was the only one tried: wl-copy in an X11 session failed and
+    xclip, installed beside it, was never run."""
+    as_host("linux")
+    for name in ("XDG_SESSION_TYPE", "WAYLAND_DISPLAY", "DISPLAY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_SESSION_TYPE", session)
+    progs = only_programs(kept=("xsel",))
+    _program(progs, "wl-copy", "exit 1")
+    _program(progs, "xclip", "exit 1")
+    assert [argv[0] for argv in pc.clipboard_tools(write=True)][0] == first
+    assert pc.copy_to_clipboard("the greenhouse code") is True
+    assert [r[0] for r in progs.ran()] == ["xsel"]
+
+
+def test_a_desktop_with_no_clipboard_program_is_told_which_one_to_install(as_host, only_programs, monkeypatch):
+    from eli.perception import os_controller as oc
+    as_host("linux")
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    only_programs()
+    r = oc.set_clipboard("the greenhouse code")
+    assert r["ok"] is False and r["reason"] == "missing_tools"
+    assert r["missing_tools"] == ["wl-copy"] and r["packages"] == {"wl-copy": "wl-clipboard"}
+
+
+def test_a_volume_reader_with_no_figure_goes_on_to_the_next(as_host, only_programs):
+    """pactl that printed no volume ended the reading, and amixer was never asked."""
+    as_host("linux")
+    progs = only_programs()
+    _program(progs, "pactl", "echo 'Connection failure: Connection refused'")
+    _program(progs, "amixer", "echo \"  Front Left: Playback 41 [64%] [on]\"")
+    assert pc.get_volume() == 64

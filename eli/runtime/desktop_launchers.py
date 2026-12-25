@@ -639,8 +639,8 @@ def _write_windows_shortcuts(root: Path) -> list[Path]:
 
 
 def has_launcher() -> bool:
-    """Whether this version's own launcher for its window is installed: the menu entry on Linux, the command
-    in ~/Applications on macOS, the Start Menu shortcut on Windows."""
+    """Whether this version's own launcher for its window is installed: the menu entry on a freedesktop desktop,
+    the command in ~/Applications on macOS, the Start Menu shortcut on Windows."""
     label = _shortcut_labels(("gui",))["gui"]
     if sys.platform == "darwin":
         return (Path.home() / "Applications" / f"{label}.command").is_file()
@@ -665,9 +665,7 @@ def install_desktop_launchers(
         return _write_macos_commands(r)
     if sys.platform == "win32":
         return _write_windows_shortcuts(r)
-    if sys.platform.startswith("linux"):
-        return _write_linux_desktop(r, force=force)
-    return []
+    return _write_linux_desktop(r, force=force)
 
 
 def _runner_can_launch(root: Optional[Path]) -> bool:
@@ -743,12 +741,11 @@ def ensure_desktop_launchers(root: Optional[Path | str] = None) -> bool:
     if os.environ.get("APPIMAGE") or os.environ.get("ELI_SKIP_DESKTOP_REFRESH") == "1":
         return False
     if getattr(sys, "frozen", False):
-        if not sys.platform.startswith("linux"):
-            try:
-                for path in remove_broken_shortcuts():
-                    log.info("removed a shortcut an earlier version left that could not start ELI: %s", path)
-            except Exception:
-                log.debug("old shortcuts could not be checked", exc_info=True)
+        try:
+            for path in remove_broken_shortcuts():
+                log.info("removed a shortcut an earlier version left that could not start ELI: %s", path)
+        except Exception:
+            log.debug("old shortcuts could not be checked", exc_info=True)
         return False
     try:
         scrub_stale_eli_desktops()
