@@ -10,12 +10,14 @@ log = get_logger(__name__)
 
 def _h_confirm_habit(a, args):
     try:
-        from eli.planning.habits import get_pending_habit, clear_pending_habit
+        from eli.planning.habits import habit_offered
         from eli.memory import get_memory as _get_mem
+        from eli.runtime.pending_proposal import withdraw
     except Exception as _imp_exc:
         msg = f"Habit confirm unavailable: {_imp_exc}"
         return {'ok': False, 'action': a, 'error': str(_imp_exc), 'content': msg, 'response': msg}
-    pending = get_pending_habit()
+    pending = dict(args) if isinstance(args, dict) and args.get('rule_id') is not None else habit_offered()
+    withdraw('CONFIRM_HABIT')
     if not pending:
         msg = "There's no habit offer waiting for a yes/no right now."
         return {'ok': True, 'action': a, 'content': msg, 'response': msg}
@@ -26,7 +28,6 @@ def _h_confirm_habit(a, args):
     try:
         if a == 'CONFIRM_HABIT':
             ok = mem.set_habit_rule_enabled(rid, True) if hasattr(mem, 'set_habit_rule_enabled') else False
-            clear_pending_habit()
             if not ok:
                 msg = "I couldn't enable that habit (it may have been removed). Nothing activated."
                 return {'ok': False, 'action': a, 'content': msg, 'response': msg,
@@ -56,12 +57,10 @@ def _h_confirm_habit(a, args):
             return {'ok': True, 'action': a, 'content': msg, 'response': msg,
                     'evidence_source': 'habit_confirm'}
         else:
-            clear_pending_habit()
             msg = f"No problem — I won't add “{name}”. I'll stop suggesting it."
             return {'ok': True, 'action': a, 'content': msg, 'response': msg,
                     'evidence_source': 'habit_decline'}
     except Exception as _hx:
-        clear_pending_habit()
         msg = f"Habit update failed: {_hx}"
         return {'ok': False, 'action': a, 'error': str(_hx), 'content': msg, 'response': msg}
 

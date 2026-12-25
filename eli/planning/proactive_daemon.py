@@ -884,12 +884,10 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                         detect_habits(days=14, min_occurrences=3)
 
                         try:
-                            from eli.planning.habits import (
-                                get_pending_habit, set_pending_habit,
-                                was_offered, mark_offered,
-                            )
+                            from eli.planning.habits import mark_offered, offer_habit, was_offered
+                            from eli.runtime.pending_proposal import get_follow_up
                             _hmem = self.user_mem or self.agent_mem
-                            if _hmem and hasattr(_hmem, "get_habit_rules") and not get_pending_habit():
+                            if _hmem and hasattr(_hmem, "get_habit_rules") and get_follow_up() is None:
                                 for _r in (_hmem.get_habit_rules(enabled_only=False) or []):
                                     if not isinstance(_r, dict):
                                         try:
@@ -916,7 +914,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                                         continue
                                     offer = (f"I've noticed a pattern — “{_nm}”. Want me to add it "
                                              f"as a habit and run it around {_hh:02d}:{_mm:02d}? (yes/no)")
-                                    set_pending_habit(_rid, _nm, _hh, _mm, _cmd)
+                                    offer_habit(_rid, _nm, _hh, _mm, _cmd)
                                     mark_offered(_rid)
                                     self.suggestion_queue.put(("habit_suggestion", {
                                         "rule_id": _rid, "name": _nm,

@@ -5254,39 +5254,6 @@ def _eli_route_priority_stages():
     def _stage_core_router(text, *a, **k):
         return _eli_phase38_open_typo_or_core_route(text, *a, **k)
 
-    def _stage_pending_habit_confirm(text, *_a, **_k):
-        """Pre-pass: when ELI has offered to add a detected habit, intercept
-                YES/NO so a plain 'yes' approves it (enables the rule) and 'no'
-                dismisses it — before anything else swallows the reply."""
-        try:
-            import re as _re
-            from eli.planning.habits import get_pending_habit
-            from eli.runtime import grounded_remediation as _gr
-            if not get_pending_habit():
-                return None
-            low = _re.sub(r"\s+", " ", str(text or "").strip().lower()).strip(" .!")
-            if len(low.split()) > 6:
-                return None
-            if _gr.NO_RE.match(low) or _re.fullmatch(
-                    r"(no thanks|not now|dismiss|skip( it)?|nope)", low):
-                return {
-                    "action": "DECLINE_HABIT",
-                    "args": {"message": low},
-                    "confidence": 0.98,
-                    "meta": {"matched_by": "pending_habit.no_intercept"},
-                }
-            if _gr.YES_RE.match(low) or _re.fullmatch(
-                    r"(add it|add the habit|sure(,? add it)?|please do|sounds good|yes please)", low):
-                return {
-                    "action": "CONFIRM_HABIT",
-                    "args": {"message": low},
-                    "confidence": 0.98,
-                    "meta": {"matched_by": "pending_habit.yes_intercept"},
-                }
-        except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
-        return None
-
     def _stage_pending_code_fix_confirm(text, *_a, **_k):
         """Pre-pass: when an EXAMINE_CODE fix offer is pending, intercept
                 YES/NO (and 'fix it' / 'fix the logic ones too') before anything
@@ -5391,8 +5358,13 @@ def _eli_route_priority_stages():
                 return next((i for i in range(1, len(_said) + 1) if reader(" ".join(_said[:i]))), None)
 
             _no_at, _yes_at = _first(is_negation), _first(is_affirmation)
-            if _no_at is not None and (_yes_at is None or _no_at < _yes_at):
+            _declined = _pp.declines(low)
+            if _declined or (_no_at is not None and (_yes_at is None or _no_at < _yes_at)):
+                turned_down = next((i for i in prop.get("items") or [] if i.get("decline")), None) if _declined else None
                 _pp.clear_pending_proposal()
+                if turned_down:
+                    return _mk(turned_down["decline"], {**dict(turned_down.get("args") or {}), "message": text}, 0.97,
+                               matched_by="pending_proposal.decline")
                 return None
             offered = bool(prop.get("command") or prop.get("items"))
             chosen = []
@@ -5402,6 +5374,10 @@ def _eli_route_priority_stages():
                 chosen = _pp.selection(prop, low)
             if chosen:
                 _pp.clear_pending_proposal()
+                as_offered = next((i for i in chosen if isinstance(i.get("args"), dict)), None)
+                if as_offered:
+                    return _mk(as_offered["action"], {**as_offered["args"], "message": text}, 0.97,
+                               matched_by="pending_proposal.confirm")
                 got = _pp.agreed(chosen, offer=prop.get("question") or prop.get("summary") or "",
                                  written=prop.get("written") or "")
                 cmds = got["commands"]
@@ -5442,7 +5418,7 @@ def _eli_route_priority_stages():
                            matched_by="pending_proposal.follow_up",
                            meta_extra={"follow_up_of": follow["listed_by"],
                                        "follow_up_item": (follow.get("item") or {}).get("n")})
-            if offered and is_affirmation(low):
+            if offered and _pp.is_consent(low):
                 _pp.clear_pending_proposal()
                 return None
         except Exception:
@@ -5451,7 +5427,6 @@ def _eli_route_priority_stages():
         return None
 
     return (
-        ("pending_habit_confirm", _stage_pending_habit_confirm),
         ("pending_code_fix_confirm", _stage_pending_code_fix_confirm),
         ("pending_remediation_confirm", _stage_pending_remediation_confirm),
         ("timestamp_and_shell_followup", _stage_timestamp_and_shell_followup),
@@ -5494,7 +5469,7 @@ def _eli_route_priority_stages():
     )
 
 _ELI_ROUTE_PRIORITY_STAGES = _eli_route_priority_stages()
-_ELI_STATE_STAGES = frozenset(("pending_habit_confirm", "pending_code_fix_confirm", "pending_remediation_confirm",
+_ELI_STATE_STAGES = frozenset(("pending_code_fix_confirm", "pending_remediation_confirm",
                                "timestamp_and_shell_followup", "pending_proposal_confirm", "read_linked_page"))
 
 def _eli_route_apply_post_contracts(raw, out):
@@ -5536,7 +5511,7 @@ def _eli_route_apply_post_contracts(raw, out):
 _ELI_WORD_RULE_STAGES = frozenset((
     "schedule_prepass", "portable_route", "voice_contract", "web_lookup", "core_router"))
 _ELI_REPLY_STAGES = frozenset((
-    "pending_habit_confirm", "pending_code_fix_confirm", "pending_remediation_confirm",
+    "pending_code_fix_confirm", "pending_remediation_confirm",
     "pending_proposal_confirm", "mcp_explicit", "computer_use_explicit", "multi_command_prepass"))
 
 def _eli_fits(text, candidate):

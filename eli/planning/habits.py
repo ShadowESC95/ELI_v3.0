@@ -4,7 +4,6 @@ Uses unified user memory.
 """
 
 import json
-import time
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -24,43 +23,23 @@ def _artifacts_dir() -> Path:
     return d
 
 
-_PENDING_HABIT_TTL = 1800
+def offer_habit(rule_id: int, name: str, hour: int, minute: int, command: str = "") -> None:
+    """Keep open the offer to switch this detected habit on (pending_proposal.offer): a yes runs CONFIRM_HABIT
+    with it, a no DECLINE_HABIT."""
+    from eli.runtime.pending_proposal import offer
+    offer("CONFIRM_HABIT", {"rule_id": int(rule_id), "name": name, "hour": int(hour), "minute": int(minute),
+                            "command": command or ""},
+          "add it as a habit", summary=f"add “{name}” as a habit", decline="DECLINE_HABIT")
 
 
-def _pending_habit_file() -> Path:
-    return _artifacts_dir() / "pending_habit.json"
+def habit_offered():
+    """The habit whose offer is open ({rule_id, name, hour, minute, command}), or None."""
+    from eli.runtime.pending_proposal import offered
+    return offered("CONFIRM_HABIT")
 
 
 def _offered_file() -> Path:
     return _artifacts_dir() / "offered_habits.json"
-
-
-def set_pending_habit(rule_id: int, name: str, hour: int, minute: int, command: str = "") -> None:
-    _pending_habit_file().write_text(json.dumps({
-        "created_at": time.time(), "rule_id": int(rule_id), "name": name,
-        "hour": int(hour), "minute": int(minute), "command": command or "",
-    }, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-def get_pending_habit():
-    p = _pending_habit_file()
-    if not p.exists():
-        return None
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-    if time.time() - float(d.get("created_at", 0)) > _PENDING_HABIT_TTL:
-        clear_pending_habit()
-        return None
-    return d
-
-
-def clear_pending_habit() -> None:
-    try:
-        _pending_habit_file().unlink()
-    except FileNotFoundError:
-        log.debug("suppressed exception", exc_info=True)
 
 
 def _offered_ids() -> set:
@@ -95,7 +74,7 @@ def offer_answers(mem) -> tuple:
     offered = _offered_ids()
     if not offered or mem is None or not hasattr(mem, "get_habit_rules"):
         return 0, 0
-    waiting = (get_pending_habit() or {}).get("rule_id")
+    waiting = (habit_offered() or {}).get("rule_id")
     yes = no = 0
     for rule in mem.get_habit_rules(enabled_only=False) or []:
         try:

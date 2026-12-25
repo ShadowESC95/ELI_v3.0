@@ -19,9 +19,7 @@ import shutil
 @pytest.fixture
 def tmp_artifacts(monkeypatch, tmp_path):
     monkeypatch.setattr(H, "_artifacts_dir", lambda: tmp_path)
-    H.clear_pending_habit()
     yield tmp_path
-    H.clear_pending_habit()
 
 
 @pytest.fixture
@@ -47,13 +45,14 @@ def test_real_unix_timestamp_parses():
     assert hm is not None and 0 <= hm[0] <= 23 and 0 <= hm[1] <= 59
 
 
-def test_pending_habit_state_roundtrip(tmp_artifacts):
-    assert H.get_pending_habit() is None
-    H.set_pending_habit(7, "Open spotify at 09:00", 9, 0, "spotify")
-    p = H.get_pending_habit()
-    assert p and p["rule_id"] == 7 and p["hour"] == 9
-    H.clear_pending_habit()
-    assert H.get_pending_habit() is None
+def test_the_habit_offer_is_kept_open_with_what_it_offers(tmp_artifacts):
+    from eli.runtime import pending_proposal as pp
+    assert H.habit_offered() is None
+    H.offer_habit(7, "Open spotify at 09:00", 9, 0, "spotify")
+    p = H.habit_offered()
+    assert p and p["rule_id"] == 7 and p["hour"] == 9 and p["command"] == "spotify"
+    pp.withdraw("CONFIRM_HABIT")
+    assert H.habit_offered() is None
 
 
 def test_offered_tracking(tmp_artifacts):
@@ -62,44 +61,62 @@ def test_offered_tracking(tmp_artifacts):
     assert H.was_offered(42)
 
 
-def test_router_intercepts_yes_no_only_when_pending(tmp_artifacts):
+@pytest.mark.parametrize("reply,action", [
+    ("yes", "CONFIRM_HABIT"), ("sure, add it", "CONFIRM_HABIT"), ("add the habit", "CONFIRM_HABIT"),
+    ("sounds good", "CONFIRM_HABIT"), ("no thanks", "DECLINE_HABIT"), ("not now", "DECLINE_HABIT"),
+    ("dismiss", "DECLINE_HABIT"),
+])
+def test_an_answer_to_the_habit_offer_runs_with_the_habit_offered(tmp_artifacts, reply, action):
     from eli.execution.router_enhanced import route
-    assert route("yes")["action"] != "CONFIRM_HABIT"
-    H.set_pending_habit(1, "Open spotify at 09:00", 9, 0, "spotify")
-    assert route("yes")["action"] == "CONFIRM_HABIT"
-    assert route("sure, add it")["action"] == "CONFIRM_HABIT"
-    assert route("no thanks")["action"] == "DECLINE_HABIT"
-    for sentence in (
-        "you do not know my name?",
-        "what do you do with the data you collect?",
-        "sure but first tell me what habits you have detected so far",
-    ):
-        assert route(sentence)["action"] not in ("CONFIRM_HABIT", "DECLINE_HABIT")
+    assert route(reply)["action"] not in ("CONFIRM_HABIT", "DECLINE_HABIT"), "nothing offered: not an answer"
+    H.offer_habit(1, "Open spotify at 09:00", 9, 0, "spotify")
+    routed = route(reply)
+    assert routed["action"] == action and routed["args"]["rule_id"] == 1 and routed["args"]["command"] == "spotify"
+    assert H.habit_offered() is None, "answered, the offer is closed"
+
+
+@pytest.mark.parametrize("sentence", [
+    "you do not know my name?",
+    "what do you do with the data you collect?",
+    "sure but first tell me what habits you have detected so far",
+])
+def test_a_message_that_is_not_an_answer_leaves_the_habit_offer_open(tmp_artifacts, sentence):
+    """A yes put off until a question is answered first ("sure but first ...") left nothing open: the stage closed
+    the offer on any message that began with a yes word, so the "ok, add it" after the answer had nothing to add."""
+    from eli.execution.router_enhanced import route
+    H.offer_habit(1, "Open spotify at 09:00", 9, 0, "spotify")
+    assert route(sentence)["action"] not in ("CONFIRM_HABIT", "DECLINE_HABIT")
+    assert H.habit_offered() is not None
+    assert route("ok, add it")["action"] == "CONFIRM_HABIT"
 
 
 def test_confirm_habit_enables_rule(tmp_artifacts, tmp_memory):
     from eli.execution import executor_enhanced as EX
+    from eli.execution.router_enhanced import route
     rid = tmp_memory.add_habit_rule("Open spotify at 09:00", "spotify", 9, 0, None, enabled=False)
-    H.set_pending_habit(rid, "Open spotify at 09:00", 9, 0, "spotify")
-    res = EX.execute("CONFIRM_HABIT", {"message": "yes"})
+    H.offer_habit(rid, "Open spotify at 09:00", 9, 0, "spotify")
+    routed = route("yes")
+    res = EX.execute(routed["action"], routed["args"])
     assert res["ok"]
     rule = {r["id"]: r for r in tmp_memory.get_habit_rules(enabled_only=False)}[rid]
     assert rule["enabled"]
-    assert H.get_pending_habit() is None
+    assert H.habit_offered() is None
 
 
 def test_a_declined_habit_is_kept_disabled_and_not_offered_again(tmp_artifacts, tmp_memory):
     """Live: "no" deleted the suggestion, the next detection made the same rule under a new id that had
     never been offered, and ELI asked again the next session."""
     from eli.execution import executor_enhanced as EX
+    from eli.execution.router_enhanced import route
     rid = tmp_memory.add_habit_rule("Open spotify at 09:00", "spotify", 9, 0, None, enabled=False)
-    H.set_pending_habit(rid, "Open spotify at 09:00", 9, 0, "spotify")
+    H.offer_habit(rid, "Open spotify at 09:00", 9, 0, "spotify")
     H.mark_offered(rid)
-    res = EX.execute("DECLINE_HABIT", {"message": "no"})
-    assert res["ok"]
+    routed = route("no")
+    res = EX.execute(routed["action"], routed["args"])
+    assert res["ok"] and routed["action"] == "DECLINE_HABIT"
     rules = {r["id"]: r for r in tmp_memory.get_habit_rules(enabled_only=False)}
     assert rid in rules and not rules[rid]["enabled"] and H.was_offered(rid)
-    assert H.get_pending_habit() is None
+    assert H.habit_offered() is None
 
 
 def test_a_routine_change_is_recorded_once_however_much_was_noted_since(tmp_memory):
@@ -220,7 +237,7 @@ def test_the_offer_bar_follows_how_he_answered_earlier_offers(tmp_artifacts, ans
 def test_the_offer_still_waiting_is_not_counted_as_an_answer(tmp_artifacts):
     for rid in (1, 2):
         H.mark_offered(rid)
-    H.set_pending_habit(2, "Open the news at 08:00", 8, 0, "open the news")
+    H.offer_habit(2, "Open the news at 08:00", 8, 0, "open the news")
     assert H.offer_answers(_Rules({1: True, 2: False})) == (1, 0)
 
 

@@ -93,7 +93,8 @@ def _left_by_a_later_turn() -> bool:
 def set_pending_proposal(command: str, summary: str = "", *, items: Optional[List[Dict[str, Any]]] = None,
                          from_reply: bool = False, question: str = "",
                          awaiting: Optional[Dict[str, Any]] = None,
-                         listed: Optional[Dict[str, Any]] = None, written: str = "") -> None:
+                         listed: Optional[Dict[str, Any]] = None, written: str = "",
+                         asked_at: Optional[float] = None) -> None:
     """Record what ELI's reply left open. `command` is the phrase to re-route if the user
     affirms (e.g. "set a reminder for the puffin cove premiere"); `items` is every step it
     offered, each with the number it was listed under; `question` is the question the reply
@@ -104,7 +105,10 @@ def set_pending_proposal(command: str, summary: str = "", *, items: Optional[Lis
     An action that asks for confirmation (forgetting memories) sets its own proposal; that one
     is marked on the turn so the capture of the reply text does not wipe it. What a reply leaves open
     (`from_reply`) never replaces what a turn that began after it left open (_left_by_a_later_turn);
-    an action's own question is always kept: it is the last thing asked."""
+    an action's own question is always kept: it is the last thing asked. `asked_at`, when the request behind it
+    was made: an offer left open since then stands (_offered_since)."""
+    if asked_at is not None and _offered_since(asked_at):
+        return
     if from_reply and _left_by_a_later_turn():
         log.debug("[PENDING_PROPOSAL] kept what a later turn left open; this reply came after it")
         return
@@ -158,6 +162,40 @@ def _stored() -> Optional[Dict[str, Any]]:
         if own and not _lapsed(own.get("ts")) and float(own.get("ts") or 0) > float((data or {}).get("ts") or 0):
             return dict(own, listed=(data or {}).get("listed"))
     return data
+
+
+def _offered_since(asked_at: float) -> bool:
+    """Whether what is open was offered after `asked_at`: a request asked before it (a sweep that ran on in the
+    background) then neither replaces nor closes it."""
+    return float((_read(_path()) or {}).get("ts") or 0.0) > float(asked_at)
+
+
+def offer(action: str, args: Dict[str, Any], says: str, *, said: str = "", summary: str = "", decline: str = "",
+          asked_at: Optional[float] = None) -> None:
+    """Keep open the one thing an action offers (a habit to switch on, a fix to apply, a repair to run): a yes,
+    or a reply in the offer's own words (`says`: "fix them", "install vlc"; `said`: the other words it told the
+    user to say), runs `action` with `args` as they were offered; a no runs `decline` with them, when the
+    offer names one."""
+    item = {"n": 1, "command": says, "action": action, "args": dict(args), "kind": "action"}
+    if said:
+        item["said"] = said
+    if decline:
+        item["decline"] = decline
+    set_pending_proposal(says, summary or says, items=[item], asked_at=asked_at)
+
+
+def offered(action: str) -> Optional[Dict[str, Any]]:
+    """The args of the open offer to run `action` (offer), or None."""
+    for item in (get_follow_up() or {}).get("items") or []:
+        if item.get("action") == action and isinstance(item.get("args"), dict):
+            return dict(item["args"])
+    return None
+
+
+def withdraw(action: str, *, asked_at: Optional[float] = None) -> None:
+    """Close the open offer to run `action`, when that is what is open; with `asked_at`, not one offered since."""
+    if offered(action) is not None:
+        clear_pending_proposal(asked_at=asked_at)
 
 
 def _retire_elis_own() -> None:
@@ -214,9 +252,12 @@ def get_pending_proposal() -> Optional[Dict[str, Any]]:
     return data if data and data.get("command") else None
 
 
-def clear_pending_proposal(*, from_reply: bool = False) -> None:
+def clear_pending_proposal(*, from_reply: bool = False, asked_at: Optional[float] = None) -> None:
     """Close what the last reply offered or asked. A listing stays until the next replaces it. A reply
-    that offers nothing (`from_reply`) closes nothing a turn that began after it left open."""
+    that offers nothing (`from_reply`) closes nothing a turn that began after it left open, nor does a
+    request asked before what is open was offered (`asked_at`)."""
+    if asked_at is not None and _offered_since(asked_at):
+        return
     if from_reply and _left_by_a_later_turn():
         log.debug("[PENDING_PROPOSAL] kept what a later turn left open; this reply came after it")
         return
@@ -611,7 +652,8 @@ _ASKING = _re.compile(
     r"^(?:what|why|how|when|where|who|which|whose|is|are|was|were|can|could|do|does|did|will|would|should|shall)\b", _re.I)
 _PICK_FILLER = _re.compile(
     r"\b(?:the|a|an|one|ones|option|options|number|numbers|item|items|step|steps|first|second|third|fourth|fifth|"
-    r"sixth|and|just|only|go|with|for|me|let'?s|i'?ll|take|pick|choose|have|do|please|then|that|this)\b", _re.I)
+    r"sixth|and|just|only|go|with|for|me|let'?s|i'?ll|take|pick|choose|have|do|please|then|that|this|it|them|those|"
+    r"these)\b", _re.I)
 
 
 _ALWAYS = _re.compile(r"\b(?:always|from now on|every time|(?:and )?do(?:n'?t| not) ask(?: me)?(?: about (?:it|that|this))?"
@@ -638,19 +680,20 @@ def is_consent(text: str) -> bool:
 
 
 _DECLINE_CUE = _re.compile(
-    r"\b(?:no|nope|nah|never\s*mind|no\s+need|not\s+now|don'?t\s+bother|pass|"
+    r"\b(?:no|nope|nah|never\s*mind|no\s+need|not\s+now|don'?t|pass|dismiss|cancel|abort|skip\s+it|leave\s+it|"
+    r"forget\s+(?:about\s+)?it|"
     r"i'?m\s+(?:good|fine|ok|okay|alright|all\s+set))\b", _re.I)
 _DECLINE_WORDS = _re.compile(
     r"\b(?:no|nope|nah|not|now|never|mind|nevermind|need|thanks|thank|you|ta|cheers|i|am|good|fine|ok|okay|alright|"
     r"all|set|that|it|is|maybe|later|another|time|today|for|leave|forget|skip|don't|dont|bother|pass|worries|problem|"
-    r"cool|really|just|anyway|though|eli|mate|man|dude|bro|buddy|bud|pal|sir)\b", _re.I)
+    r"cool|really|just|anyway|though|eli|mate|man|dude|bro|buddy|bud|pal|sir|dismiss|cancel|abort|about)\b", _re.I)
 
 
 def declines(text: str) -> bool:
     """The message turns down what was offered and asks for nothing new: "no thank you", "no, I'm good",
     "nah, maybe later", "never mind", "no need". "no, firefox" or "no dude, ORBIT and Northwind" names
     something else: a correction, not a refusal."""
-    low = _re.sub(r"\s+", " ", str(text or "").strip().lower())
+    low = _re.sub(r"\bdo not\b", "don't", _re.sub(r"\s+", " ", str(text or "").strip().lower()))
     if not low or "?" in low or len(low.split()) > 12 or not _DECLINE_CUE.search(low):
         return False
     rest = _re.sub(r"[\d\-–,.!&/+]+", " ", _DECLINE_WORDS.sub(" ", low))
@@ -749,8 +792,9 @@ def goals_answered(reply: str) -> Tuple[bool, List[Dict[str, Any]]]:
 
 
 def selection(prop: Dict[str, Any], reply: str) -> List[Dict[str, Any]]:
-    """A short reply that picks from what was offered without saying yes (see _pick)."""
-    return _pick(_offered(prop), reply)
+    """A short reply that picks from what was offered without saying yes (see _pick), the one thing offered
+    included ("install vlc" to "install vlc?", "fix them")."""
+    return _pick(_offered(prop), reply, least=1)
 
 
 _GOES_TO = _re.compile(

@@ -261,23 +261,24 @@ class MemoryCommitMixin:
             )
             _facts = _request_context.turn_facts_var.get() or {}
             _listed = listing(_facts.get("listed"))
-            if _reply_is_a_report(self):
+            if _facts.get("proposal_set_by_action"):
+                if _listed:
+                    _kept = get_follow_up() or {}
+                    set_pending_proposal(str(_kept.get("command") or ""), str(_kept.get("summary") or ""),
+                                         items=_kept.get("items"), question=str(_kept.get("question") or ""),
+                                         awaiting=_kept.get("awaiting"), listed=_listed, from_reply=True)
+            elif _reply_is_a_report(self):
                 if _listed:
                     set_pending_proposal("", listed=_listed, from_reply=True)
                 else:
                     clear_pending_proposal(from_reply=True)
-            elif not _facts.get("proposal_set_by_action"):
+            else:
                 _open = read_reply(_shown, offers_only=bool(_facts.get("executed_actions")))
                 if _open["items"] or _open["question"] or _listed:
                     set_pending_proposal("", items=_open["items"], question=_open["question"],
                                          listed=_listed, from_reply=True, written=_shown)
                 else:
                     clear_pending_proposal(from_reply=True)
-            elif _listed:
-                _kept = get_follow_up() or {}
-                set_pending_proposal(str(_kept.get("command") or ""), str(_kept.get("summary") or ""),
-                                     items=_kept.get("items"), question=str(_kept.get("question") or ""),
-                                     awaiting=_kept.get("awaiting"), listed=_listed, from_reply=True)
         except Exception as _prop_err:
             log.debug(f"[COGNITIVE] offer-capture skipped: {_prop_err}")
         try:

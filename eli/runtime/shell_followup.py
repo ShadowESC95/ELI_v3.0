@@ -245,11 +245,12 @@ def waiting_line(commands: Sequence[Dict[str, Any]]) -> str:
 
 
 def _offer(commands: Sequence[Dict[str, Any]]) -> None:
-    """These are the commands that wait now, beside whatever else the last reply left open."""
+    """These are the commands that wait now, beside whatever else the last reply left open; an action's own offer
+    (pending_proposal.offer) is replaced, as any later offer replaces it."""
     from eli.kernel.request_context import note_turn_fact
     from eli.runtime.pending_proposal import clear_pending_proposal, get_follow_up, set_pending_proposal
     open_now = get_follow_up() or {}
-    items = [*(i for i in (open_now.get("items") or []) if i.get("kind") != "shell"), *commands]
+    items = [*(i for i in (open_now.get("items") or []) if i.get("kind") != "shell" and "args" not in i), *commands]
     clear_pending_proposal()
     set_pending_proposal("", items=items, question=str(open_now.get("question") or ""),
                          awaiting=open_now.get("awaiting"), written=str(open_now.get("written") or ""))
