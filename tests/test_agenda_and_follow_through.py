@@ -464,6 +464,65 @@ def test_i_meant_8pm_moves_the_event_just_added_and_its_reminders(agenda, monday
     assert times == ["19:30", "20:00"]
 
 
+def _in_own_stores(tmp_path, monkeypatch):
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path / "state").items():
+        monkeypatch.setenv(name, value)
+
+
+_SMALL_TALK = [f"the {thing} needs doing before the weekend" for thing in (
+    "gutter", "hedge", "shed roof", "fence post", "bike chain", "pond pump", "gate hinge", "compost bin",
+    "porch light", "drain cover", "window seal", "garage door")]
+
+
+def _date_events(created):
+    con = ag._connect()
+    try:
+        con.execute("UPDATE agenda SET created_ts = ?", (created,))
+        con.commit()
+    finally:
+        con.close()
+
+
+def test_i_meant_8pm_after_a_long_quiet_still_moves_the_event_just_added(agenda, monday, tmp_path, monkeypatch):
+    """"It" reached back half an hour by the clock: two hours on the phone after adding an event, "i meant 8pm"
+    found nothing to move. What the user said since is what decides."""
+    from eli.memory.document_index import SAID_LATELY
+    from tests._state_env import said_at
+    _in_own_stores(tmp_path, monkeypatch)
+    added = NOW.timestamp() - 7200
+    said_at([("user", t) for t in _SMALL_TALK[:SAID_LATELY - 1]] + [("user", "add the ORBIT presentation at 7.30pm today")],
+            added)
+    ag.do_add_event({"text": "add the ORBIT presentation at 7.30pm today to my calendar"}, now=NOW)
+    _date_events(added + 1)
+    out = ag.do_add_event({"text": "cancel that, i meant 8pm", "move": True}, now=NOW)
+    assert out["content"].startswith("Moved ORBIT presentation to today (Mon 5 Oct) at 20:00."), out["content"]
+
+
+def test_an_event_the_talk_has_moved_on_from_is_not_what_it_means(agenda, monday, tmp_path, monkeypatch):
+    """A quarter of an hour and a dozen other things said after an event was added, "i meant 8pm" is not about it."""
+    from eli.memory.document_index import SAID_LATELY
+    from tests._state_env import said_at
+    _in_own_stores(tmp_path, monkeypatch)
+    ag.do_add_event({"text": "add the ORBIT presentation at 7.30pm today to my calendar"}, now=NOW)
+    _date_events(NOW.timestamp() - 900)
+    said_at([("user", t) for t in _SMALL_TALK[:SAID_LATELY]], NOW.timestamp() - 30)
+    assert 60 * (SAID_LATELY - 1) + 30 < 900, "every message after the event"
+    ag.do_add_event({"text": "cancel that, i meant 8pm", "move": True}, now=NOW)
+    day_end = NOW.replace(hour=23, minute=59).timestamp()
+    kept = [(e["title"], datetime.fromtimestamp(e["start_ts"]).strftime("%H:%M"))
+            for e in ag.between(NOW.timestamp(), day_end, kinds=("event",)) if e["title"] == "ORBIT presentation"]
+    assert kept == [("ORBIT presentation", "19:30")]
+
+
+def test_add_it_after_a_restart_finds_the_event_said_before_it(agenda, tmp_path, monkeypatch):
+    """An event described, then ELI restarted and an hour went by: "add it" looked back half an hour and found nothing."""
+    from tests._state_env import said_at
+    _in_own_stores(tmp_path, monkeypatch)
+    said_at([("user", SAID), ("assistant", "Seven thirty, then.")], time.time() - 3600, session_id="the-launch-before")
+    assert ag.turn_context({"text": "add it"})[1] == [SAID]
+
+
 def test_an_event_can_be_moved_by_name_to_another_day_keeping_its_time(agenda, monday):
     ag.do_add_event({"text": "add dentist appointment on friday at 2:30pm to my calendar"}, now=NOW)
     ag.do_add_event({"text": "add the ORBIT presentation at 7.30pm today to my calendar"}, now=NOW)

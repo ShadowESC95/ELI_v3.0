@@ -52,6 +52,22 @@ def test_that_website_is_the_first_address_of_the_last_turn_that_gave_one():
     assert sa.referred_to(9, _TURNS) == "" and sa.referred_to(1, []) == ""
 
 
+def test_that_website_after_a_restart_and_a_long_pause_is_the_one_named_before(tmp_path, monkeypatch):
+    """"That website" looked back half an hour: named before a restart and a lunch break, it was not found. How far back
+    is the talk: once a dozen other things are said, it is out of reach."""
+    import time
+    from eli.memory.document_index import SAID_LATELY
+    from eli.runtime import site_address as sa
+    from tests._state_env import said_at, state_env
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    said_at([("user", "the allotment society's page is https://allotments.example.org/plots"),
+             ("assistant", "Their plot list is on that page.")], time.time() - 3 * 3600, session_id="the-launch-before")
+    assert sa.referred_to() == "https://allotments.example.org/plots"
+    said_at([("user", f"the {n}th seed tray needs watering") for n in range(4, 4 + SAID_LATELY)], time.time())
+    assert sa.referred_to() == ""
+
+
 def test_a_named_site_is_found_in_the_conversation_then_on_the_web():
     from eli.runtime import site_address as sa
 

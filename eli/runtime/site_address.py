@@ -9,7 +9,6 @@ name, and when neither has it the caller is told so.
 from __future__ import annotations
 
 import re
-import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -18,7 +17,6 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _ADDRESS = re.compile(r"https?://[^\s<>\"'`\]\[)(}{|\\^]+", re.I)
-_RECENT_S = 1800.0
 _SMALL_WORDS = frozenset(("the", "a", "an", "of", "and", "for", "official", "my", "our"))
 
 
@@ -36,8 +34,9 @@ def _recent_turns() -> List[Dict[str, Any]]:
     try:
         from eli.kernel import request_context
         from eli.memory import get_memory
+        from eli.memory.document_index import SAID_LATELY
         who = str(request_context.user_id_var.get() or "") or None
-        return list(get_memory().get_recent_conversation(limit=12, user_id=who, since=time.time() - _RECENT_S) or [])
+        return list(get_memory().get_recent_conversation(limit=SAID_LATELY, user_id=who) or [])
     except Exception:
         log.debug("recent conversation unavailable for an address", exc_info=True)
         return []

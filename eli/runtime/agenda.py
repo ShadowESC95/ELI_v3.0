@@ -482,15 +482,25 @@ def cancel(ids: Sequence[int], *, user_id: str = "") -> List[Dict[str, Any]]:
     return gone
 
 
-def latest_event(*, user_id: str = "", within_s: float = 1800.0) -> Optional[Dict[str, Any]]:
-    """The event most recently put on the calendar, if that was in the last half hour: what
-    "it" means in "move it to 8pm"."""
+def latest_event(*, user_id: str = "") -> Optional[Dict[str, Any]]:
+    """The event most recently put on the calendar, if that was within what the user said lately
+    (document_index.recent_user_messages' reach): what "it" means in "move it to 8pm"."""
+    from eli.memory.document_index import SAID_LATELY
+    try:
+        from eli.core.paths import user_db_path
+        from eli.memory import get_memory
+        said = get_memory(db_path=user_db_path()).get_recent_conversation(
+            limit=SAID_LATELY, user_id=user_id or None, role="user") or []
+    except Exception:
+        log.debug("recent turns unavailable for the agenda", exc_info=True)
+        said = []
+    since = min(float(t.get("timestamp") or 0) for t in said) if len(said) >= SAID_LATELY else 0.0
     where, args = _scope(user_id)
     con = _connect()
     try:
         r = con.execute(
             f"SELECT * FROM agenda WHERE kind='event' AND cancelled_ts IS NULL AND created_ts >= ? AND {where} "
-            "ORDER BY created_ts DESC, id DESC LIMIT 1", (time.time() - within_s, *args)).fetchone()
+            "ORDER BY created_ts DESC, id DESC LIMIT 1", (since, *args)).fetchone()
         return dict(r) if r else None
     finally:
         con.close()
@@ -892,23 +902,15 @@ def _reply(action: str, ok: bool, text: str, **extra: Any) -> Dict[str, Any]:
 
 def turn_context(args: Optional[Dict[str, Any]] = None) -> Tuple[str, List[str]]:
     """(user id, the user's own recent messages newest first) for a calendar request: "add it" names nothing itself,
-    so the event is looked for in what they said in the last half hour."""
-    who, earlier = "", []
+    so the event is looked for in what they said lately (document_index.recent_user_messages)."""
+    from eli.core.paths import user_db_path
     from eli.kernel import request_context
+    from eli.memory import get_memory
+    from eli.memory.document_index import recent_user_messages
     who = str(request_context.user_id_var.get() or "")
-    try:
-        from eli.core.paths import user_db_path
-        from eli.memory import get_memory
-        current = " ".join(str((args or {}).get("text") or "").split()).lower()
-        turns = get_memory(db_path=user_db_path()).get_recent_conversation(
-            limit=12, user_id=who or None, since=time.time() - 1800, role="user") or []
-        for t in reversed(turns):
-            said = str((t or {}).get("content") or "").strip()
-            if said and " ".join(said.split()).lower() != current:
-                earlier.append(said)
-    except Exception:
-        log.debug("recent turns unavailable for the agenda", exc_info=True)
-    return who, earlier
+    current = " ".join(str((args or {}).get("text") or "").split()).lower()
+    said = recent_user_messages(get_memory(db_path=user_db_path()), who)
+    return who, [s.strip() for s in said if s.strip() and " ".join(s.split()).lower() != current]
 
 
 def an_event_said_lately(text: str) -> bool:

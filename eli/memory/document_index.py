@@ -209,12 +209,15 @@ def with_what_it_refers_to(text: Any, earlier: Sequence[Any] = ()) -> str:
     return "\n".join([said] + [str(e) for e in earlier if _TYPED.search(str(e))])
 
 
-def recent_user_messages(memory: Any, user_id: str = "", within_s: float = 1800.0) -> List[str]:
-    """What the user said in the last half hour, newest first: where a path named a turn or two
-    ago is looked for."""
+SAID_LATELY = 12
+
+
+def recent_user_messages(memory: Any, user_id: str = "") -> List[str]:
+    """The user's last SAID_LATELY messages, newest first: where a path named a turn or two ago is
+    looked for, and the reach of "it", "that site" and "add it" everywhere. The reach is the talk,
+    not the clock, so a restart or a long pause leaves it as it was."""
     try:
-        turns = memory.get_recent_conversation(limit=12, user_id=user_id or None, since=time.time() - within_s,
-                                               role="user") or []
+        turns = memory.get_recent_conversation(limit=SAID_LATELY, user_id=user_id or None, role="user") or []
     except Exception:
         log.debug("recent user messages unavailable", exc_info=True)
         return []

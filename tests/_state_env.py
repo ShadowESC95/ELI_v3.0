@@ -53,6 +53,21 @@ def state_env(root: Path) -> Dict[str, str]:
 TEST_OWNER_ID = "a-test-owner"
 
 
+def said_at(lines, at: float, *, session_id: str = "an-earlier-launch", user_id=None) -> None:
+    """(role, text) lines stored as the memory stores a conversation, then dated a minute apart, the last at `at`."""
+    from eli.memory.memory import get_memory
+    mem = get_memory()
+    ids = [mem.add_conversation_turn(role, text, session_id=session_id, user_id=user_id) for role, text in lines]
+    assert all(ids), "every line was stored"
+    con = mem._get_connection()
+    try:
+        for back, row in enumerate(reversed(ids)):
+            con.execute("UPDATE conversation_turns SET timestamp = ?, ts = ? WHERE id = ?", (at - 60 * back,) * 2 + (row,))
+        con.commit()
+    finally:
+        con.close()
+
+
 def seed_identity(config_dir: Path) -> None:
     folder = Path(config_dir)
     folder.mkdir(parents=True, exist_ok=True)
