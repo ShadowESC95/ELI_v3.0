@@ -3459,19 +3459,13 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
     return {"ok": False, "action": a, "error": f"Unsupported executor action: {a}", "content": f"Unsupported executor action: {a}", "response": f"Unsupported executor action: {a}"}
 
 
-from eli.execution.effectors.registry import declare as _declare_action
-_declare_action("CHECK_TARGET_STATUS", direct=True)
-_declare_action("PREPARE_REMEDIATION", direct=True, offered=False)
-
-
 def _action_pre_dispatch(
     action: str,
     args: "Optional[Dict[str, Any]]" = None,
     **kwargs,
 ) -> "Optional[Dict[str, Any]]":
-    """The actions answered before dispatch: CHECK_TARGET_STATUS and its kin,
-    SELF_UPDATE and EXPLAIN_LAST_RESPONSE. A result when one is answered here, else None for execute().
-    """
+    """The actions answered before dispatch, SELF_UPDATE and EXPLAIN_LAST_RESPONSE: a result when one is
+    answered here, else None for execute()."""
     a = str(action or "").upper().strip()
     args = args or {}
 
@@ -3483,17 +3477,6 @@ def _action_pre_dispatch(
             _msg = f"Control evidence failed for {a}: {_e!r}"
             return {"ok": False, "action": a, "error": repr(_e),
                     "content": _msg, "response": _msg}
-
-    if a in {"CHECK_TARGET_STATUS",
-             "PREPARE_REMEDIATION", "CONFIRM_PENDING_REMEDIATION",
-             "CANCEL_PENDING_REMEDIATION"}:
-        from eli.runtime import grounded_remediation as _gr
-        _handled = _gr.answer_offer(args, yes=a == "CONFIRM_PENDING_REMEDIATION") if a in _REMEDIATION_ACTIONS else None
-        if not _handled:
-            _handled = _gr.try_handle_query(str(args.get("message") or args.get("query") or a))
-        if _handled:
-            return _gr.as_executor_result(
-                _handled, ok=not _handled.startswith("Could not"))
 
     return None
 
@@ -3648,7 +3631,6 @@ def _action_post_dispatch(
         from eli.world.world_event_bus import fire_tool_result_event
         fire_tool_result_event(str(action), True, said=what_came_of(str(action), dict(args or {}), result))
 
-    _remediation_actions = _REMEDIATION_ACTIONS
     _SI_NOISE_ERRORS = frozenset((
         "empty_query",
         "empty",
@@ -3662,7 +3644,7 @@ def _action_post_dispatch(
     ))
     try:
         if isinstance(result, dict) and not bool(result.get("ok", True)):
-            if str(action or "").upper() in _remediation_actions or result.get("ran") or result.get("needs_input"):
+            if str(action or "").upper() in _REMEDIATION_ACTIONS or result.get("ran") or result.get("needs_input"):
                 return result
 
             raw_error = result.get("error")
@@ -3697,7 +3679,7 @@ def _action_post_dispatch(
         log.debug("failure not recorded", exc_info=True)
 
     advice_words = ""
-    if (isinstance(result, dict) and not bool(result.get("ok", True)) and str(action or "").upper() not in _remediation_actions
+    if (isinstance(result, dict) and not bool(result.get("ok", True)) and str(action or "").upper() not in _REMEDIATION_ACTIONS
             and not result.get("of_steps")):
         try:
             from eli.runtime import action_outcomes as _ao

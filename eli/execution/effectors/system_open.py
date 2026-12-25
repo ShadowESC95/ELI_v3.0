@@ -256,6 +256,19 @@ def _h_open_app(a, args):
     return tried if diagnosis.get("ok", False) else gr.as_executor_result(gr.offer_for_result(diagnosis), ok=False)
 
 
+def _h_answer_repair(a, args):
+    """The owner's yes or no to the repair ELI offered: the offer as it was made comes in `args`, or what they
+    said to it ("install vlc") in `message`."""
+    from eli.runtime import grounded_remediation as gr
+    args = args if isinstance(args, dict) else {}
+    said = (gr.answer_offer(args, yes=a == "CONFIRM_PENDING_REMEDIATION")
+            or gr.try_handle_query(str(args.get("message") or args.get("query") or "")))
+    if not said:
+        msg = "There's no repair waiting on an answer."
+        return {"ok": False, "action": a, "error": "nothing offered", "content": msg, "response": msg}
+    return {**gr.as_executor_result(said, ok=not said.startswith("Could not")), "action": a, "content": said}
+
+
 _EDITOR_WORDS = frozenset(("", "ide", "the ide", "editor", "the editor", "code editor", "built in ide",
                            "built-in ide", "gui ide", "eli ide", "internal ide", "ide tab", "the ide tab"))
 
@@ -288,5 +301,7 @@ for _action, _fn in {
     "OPEN_POWER_SETTINGS": _h_open_power_settings,
     "OPEN_FILE_SYSTEM": _h_open_file_system,
     "OPEN_MEDIA_HUB": _h_open_media_hub,
+    "CONFIRM_PENDING_REMEDIATION": _h_answer_repair,
+    "CANCEL_PENDING_REMEDIATION": _h_answer_repair,
 }.items():
     _register(_action, _fn)

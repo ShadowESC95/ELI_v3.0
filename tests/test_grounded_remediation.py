@@ -79,6 +79,24 @@ def test_an_answer_to_the_repair_offer_is_routed_with_the_repair_offered(reply, 
     assert not gr.get_pending()
 
 
+def test_a_no_to_the_repair_offered_withdraws_it_through_the_executor():
+    from eli.execution.executor_enhanced import SUPPORTED_ACTIONS, execute
+    assert {"CONFIRM_PENDING_REMEDIATION", "CANCEL_PENDING_REMEDIATION"} <= set(SUPPORTED_ACTIONS)
+    plan = {"domain": "program", "subject": "a player", "title": "Install a player", "commands": ["install a player"],
+            "steps": [], "verification_steps": []}
+    gr.offer_repair(plan, {"ok": False, "domain": "program", "subject": "a player"})
+    done = execute("CANCEL_PENDING_REMEDIATION", gr.get_pending())
+    assert done["ok"] is True and done["response"] == "Cancelled. I did not change anything."
+    assert not gr.get_pending()
+
+
+@pytest.mark.parametrize("action", ["CONFIRM_PENDING_REMEDIATION", "CANCEL_PENDING_REMEDIATION"])
+def test_an_answer_with_no_repair_offered_says_so(action):
+    from eli.execution.executor_enhanced import execute
+    done = execute(action, {})
+    assert done["ok"] is False and done["response"] == "There's no repair waiting on an answer."
+
+
 def test_a_repair_shown_first_is_offered_again_and_the_next_yes_runs_it(monkeypatch):
     ran = []
     monkeypatch.setattr(gr, "execute_plan", lambda plan, result: ran.append(plan["subject"]) or "Repair completed.")
