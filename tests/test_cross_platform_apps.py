@@ -183,6 +183,16 @@ def test_linux_user_folders_still_come_from_xdg(as_host, monkeypatch):
     assert pc.user_dirs()["desktop"] == "/srv/someone/Bureau"
 
 
+def test_the_router_finds_a_folder_where_the_machine_keeps_it_now(as_host, monkeypatch):
+    """The router read the folders once, when it was imported, and in place of a failure used English names under
+    the home folder: a folder moved, or named in another language, afterwards was looked for where it was not."""
+    from eli.execution import router_enhanced as router
+    as_host("linux")
+    monkeypatch.setenv("XDG_MUSIC_DIR", "/srv/someone/Musik")
+    assert router._expand_common_dir("my music folder") == "/srv/someone/Musik"
+    assert router._expand_common_dir("music/live sets") == "/srv/someone/Musik/live sets"
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only: its known folders")
 def test_windows_has_its_desktop_on_record():
     from pathlib import Path

@@ -4,10 +4,8 @@ from __future__ import annotations
 import re
 
 from eli.execution.app_aliases import WEBSITE_ALIASES
-from eli.execution.routing._helpers import (
-    _known_dir_path,
-    _mk,
-)
+from eli.execution.routing._helpers import _mk
+from eli.utils.platform_compat import known_user_dir
 
 
 def route_app_launch(text: str, raw: str, low: str, text_l: str):
@@ -38,7 +36,7 @@ def route_app_launch(text: str, raw: str, low: str, text_l: str):
                 return tok
             if tok.lower() in {"trash", "/trash"}:
                 return "trash"
-            return _known_dir_path(tok)
+            return known_user_dir(tok)
 
         _parts = [p for p in re.split(r"\s+and\s+(?:then\s+)?", target, flags=re.I) if p.strip()]
         if len(_parts) > 1:

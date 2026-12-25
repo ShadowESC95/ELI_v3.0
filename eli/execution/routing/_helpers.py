@@ -6,47 +6,12 @@ back-references; imported back so the dispatch is unchanged.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from eli.utils.log import get_logger
+from eli.utils.platform_compat import USER_DIR_NAMES, user_dirs
 
 log = get_logger(__name__)
-
-
-try:
-    from eli.utils.platform_compat import user_dirs as _user_dirs
-    COMMON_DIRS = _user_dirs()
-except Exception:
-    COMMON_DIRS = {
-        "home": "~",
-        "desktop": str(Path.home() / "Desktop"),
-        "downloads": str(Path.home() / "Downloads"),
-        "documents": str(Path.home() / "Documents"),
-        "music": str(Path.home() / "Music"),
-        "pictures": str(Path.home() / "Pictures"),
-        "videos": str(Path.home() / "Videos"),
-    }
-
-
-def _known_dir_path(s: str) -> str:
-    """Expanded path when *s* NAMES a well-known user folder, else "".
-
-    The decision counterpart to _expand_common_dir, which always returns
-    something (falling back to the raw token) and therefore cannot be used to
-    decide whether a phrase IS a folder. Without a predicate, "open downloads"
-    was indistinguishable from "open spotify" and got launched as an app —
-    answered with "downloads is not installed, shall I install it?".
-
-    Singular/plural tolerant: people say "download directory", the map is keyed
-    on "downloads".
-    """
-    try:
-        from eli.utils.platform_compat import known_user_dir as _kud
-        return _kud(s)
-    except Exception:
-        log.debug("known_user_dir unavailable", exc_info=True)
-        return ""
 
 
 def _mk(
@@ -148,7 +113,7 @@ def _is_likely_path(s: str) -> bool:
     if "/" in s or "\\" in s:
         return True
 
-    if s.lower() in COMMON_DIRS:
+    if s.lower() in user_dirs():
         return True
 
     if "." in s:
@@ -156,10 +121,7 @@ def _is_likely_path(s: str) -> bool:
         if ext.isalpha() and 1 <= len(ext) <= 8:
             return True
 
-    keywords = {
-        "directory", "folder", "file", "path", "location",
-        "desktop", "documents", "downloads", "music", "pictures", "videos"
-    }
+    keywords = {"directory", "folder", "file", "path", "location", *USER_DIR_NAMES} - {"home"}
     toks = set(re.findall(r"[a-zA-Z]+", s.lower()))
     if toks & keywords:
         return True
@@ -336,4 +298,4 @@ def _tone_is_negated(low: str, tone: str) -> bool:
     return False
 
 
-__all__ = ['COMMON_DIRS', '_known_dir_path', '_mk', '_normalize_text', '_is_likely_url', '_normalize_url', '_is_likely_path', '_extract_path_from_text', '_extract_pdf_paths', '_extract_pdf_path']
+__all__ = ['_mk', '_normalize_text', '_is_likely_url', '_normalize_url', '_is_likely_path', '_extract_path_from_text', '_extract_pdf_paths', '_extract_pdf_path']

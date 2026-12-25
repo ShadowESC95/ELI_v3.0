@@ -109,9 +109,8 @@ from eli.execution.routing.intents import (
     ROUTE_NONE,
 )
 from eli.execution.app_aliases import WEBSITE_ALIASES  # noqa: E402
+from eli.utils.platform_compat import known_user_dir, user_dirs
 from eli.execution.routing._helpers import (
-    COMMON_DIRS,
-    _known_dir_path,
     _extract_path_from_text,
     _extract_pdf_path,
     _extract_pdf_paths,
@@ -598,7 +597,8 @@ def _expand_common_dir(s: str) -> str:
 
     low = re.sub(r'^(?:the|my|a|an)\s+', '', key.lower()).strip()
 
-    for dirname, path in COMMON_DIRS.items():
+    dirs = user_dirs()
+    for dirname, path in dirs.items():
         if re.search(rf"\b{re.escape(dirname)}\b", low):
             rest = re.sub(rf"\b{re.escape(dirname)}\b", "", low).strip()
             rest = re.sub(r"\b(?:folder|directory|dir|files?|contents?)\b", "", rest).strip()
@@ -607,11 +607,11 @@ def _expand_common_dir(s: str) -> str:
                 return str(Path(path).expanduser() / rest)
             return str(Path(path).expanduser())
 
-    _known = _known_dir_path(key)
+    _known = known_user_dir(key)
     if _known:
         return str(Path(_known).expanduser())
 
-    return COMMON_DIRS.get(low, str(Path(key).expanduser()))
+    return dirs.get(low, str(Path(key).expanduser()))
 
 
 def _media_words_beyond(low: str, app: str) -> List[str]:

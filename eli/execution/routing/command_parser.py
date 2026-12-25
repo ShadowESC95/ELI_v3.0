@@ -46,7 +46,8 @@ from contextvars import ContextVar
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
-from eli.execution.routing._helpers import _is_likely_url, _known_dir_path, _mk, _normalize_url
+from eli.execution.routing._helpers import _is_likely_url, _mk, _normalize_url
+from eli.utils.platform_compat import known_user_dir
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -217,8 +218,7 @@ def place_referred_to(phrase: str) -> Optional[str]:
     if not was:
         return ""
     import os
-    from eli.execution.routing._helpers import _known_dir_path
-    for candidate in (was, _known_dir_path(was.lower()) or ""):
+    for candidate in (was, known_user_dir(was.lower()) or ""):
         if candidate and os.path.exists(os.path.expanduser(candidate)):
             return os.path.abspath(os.path.expanduser(candidate))
     return ""
@@ -646,7 +646,7 @@ def _place(obj: str) -> str:
         return "~"
     if obj.startswith(("/", "~", "./", "../")) or "/" in obj or "\\" in obj:
         return obj
-    return _known_dir_path(low)
+    return known_user_dir(low)
 
 
 _FILES_OF = re.compile(r"^(?:(?:all|every|each)\s+(?:of\s+)?)?(?:the\s+)?(?:files?|contents?|folders?|everything)\s+"
