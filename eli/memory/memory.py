@@ -3114,8 +3114,9 @@ class Memory(metaclass=_MemoryMeta):
                 else:
                     out["stance_claims_moved"] = _claims.move_stance_claims(conn)
             if table_exists(conn, "belief_revisions"):
-                dup = conn.execute("SELECT COUNT(*) - COUNT(DISTINCT kind || '|' || topic || '|' || old_value || '|' || new_value) "
-                                   "FROM belief_revisions").fetchone()[0]
+                whose = " || '|' || COALESCE(user_id, '')" if "user_id" in table_columns(conn, "belief_revisions") else ""
+                dup = conn.execute("SELECT COUNT(*) - COUNT(DISTINCT kind || '|' || topic || '|' || old_value || '|' || new_value"
+                                   + whose + ") FROM belief_revisions").fetchone()[0]
                 out["revisions_removed"] = int(dup or 0)
                 if not dry_run and dup:
                     compact_revisions(conn.cursor())

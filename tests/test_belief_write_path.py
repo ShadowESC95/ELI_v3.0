@@ -17,9 +17,7 @@ twenty times, and there was nothing to weigh a claim WITH.
 from __future__ import annotations
 
 import sqlite3
-import tempfile
 import time
-from pathlib import Path
 
 import pytest
 
@@ -398,3 +396,12 @@ def test_the_backfill_reads_only_the_users_own_words_as_facts_about_them(tmp_pat
     kinds = {r[0] for r in con.execute("SELECT pattern_type FROM user_patterns")}
     assert "identity.role" in kinds and "preference.challenge" not in kinds
     con.close()
+
+
+def test_a_revision_is_read_back_for_the_person_whose_fact_it_was(cur):
+    """The revision record kept no owner, so a member's old facts were read back with the owner's."""
+    SS.ensure_tables(cur)
+    SS.record_revision(cur, "user_pattern", "identity.role", "User is a baker", "User is a pilot")
+    SS.record_revision(cur, "user_pattern", "identity.role", "User is a tailor", "User is a nurse", user_id="member-b")
+    assert [r["old"] for r in SS.revisions_for(cur, "identity.role")] == ["User is a baker"]
+    assert [r["old"] for r in SS.revisions_for(cur, "identity.role", user_id="member-b")] == ["User is a tailor"]

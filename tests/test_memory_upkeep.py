@@ -177,6 +177,20 @@ def test_repeated_revisions_and_inflated_corroboration_are_tidied(mem):
     assert _rows(mem, "select corroboration from user_patterns")[0][0] == 3
 
 
+def test_revisions_kept_before_they_had_an_owner_are_tidied_too(mem):
+    """A revision table from before it kept whose fact each was: the tidy read a column it did not have."""
+    c = sqlite3.connect(mem.db_path)
+    c.execute("CREATE TABLE belief_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, topic TEXT, "
+              "old_value TEXT, new_value TEXT, reason TEXT, standing_weight REAL, challenger_weight REAL, ts REAL)")
+    c.executemany("INSERT INTO belief_revisions (kind, topic, old_value, new_value, ts) VALUES (?,?,?,?,1.0)",
+                  [("user_pattern", "preference.style", "A", "B")] * 3)
+    c.commit()
+    c.close()
+    assert mem.tidy_learning_tables(dry_run=True)["revisions_removed"] == 2
+    assert mem.tidy_learning_tables()["revisions_removed"] == 2
+    assert _rows(mem, "select count(*) from belief_revisions")[0][0] == 1
+
+
 def test_a_fact_is_corroborated_once_per_day_not_once_per_pass(mem):
     from eli.cognition.stance_store import ensure_tables
     from eli.runtime.profile_extractor import _insert_user_pattern

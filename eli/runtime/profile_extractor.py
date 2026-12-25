@@ -201,7 +201,7 @@ def retire_unfounded_readings(cur: sqlite3.Cursor, *, reweigh: bool = False) -> 
     now = time.time()
 
     def _retire(row_id: int, ptype: str, data: str, who: str, rested: str, standing: str, why: str) -> None:
-        record_revision(cur, "user_pattern", ptype, data, standing, reason=why, now=now)
+        record_revision(cur, "user_pattern", ptype, data, standing, reason=why, now=now, user_id=who)
         cur.execute("DELETE FROM user_patterns WHERE id = ?", (row_id,))
         cur.execute("DELETE FROM semantic WHERE lower(COALESCE(fact, '')) = lower(?) "
                     "AND COALESCE(NULLIF(user_id, ''), 'default') = ? "
@@ -454,7 +454,7 @@ def _supersede_single_valued(cur: sqlite3.Cursor, pattern_type: str,
             record_revision(cur, "user_pattern", pattern_type, row[0], pattern_data,
                             reason="; ".join(verdict.reasons),
                             standing_weight=verdict.standing_weight,
-                            challenger_weight=verdict.challenger_weight, now=now)
+                            challenger_weight=verdict.challenger_weight, now=now, user_id=who)
     except Exception:
         log.debug("belief assessment unavailable; superseding unweighed",
                   exc_info=True)
@@ -541,7 +541,8 @@ def settle_name(name: str, user_id: Any = None, db_path: Path | None = None) -> 
             from eli.cognition.stance_store import ensure_tables, record_revision
             ensure_tables(cur)
         for rid, ptype, data in stale:
-            record_revision(cur, "user_pattern", ptype, data, str(name).strip(), reason="the name was set to another")
+            record_revision(cur, "user_pattern", ptype, data, str(name).strip(), reason="the name was set to another",
+                            user_id=who)
             cur.execute("DELETE FROM user_patterns WHERE id = ?", (rid,))
             _claims.retire(cur, ptype, subject=_claims.user_subject(who), value=data)
         con.commit()
@@ -639,7 +640,7 @@ def fold_restated_patterns(cur: sqlite3.Cursor) -> int:
                          max(float(r[6] or 0.0) for r in [kept, *others]), kept[0]))
             for row_id, _who, ptype, data, _n, _prov, _ts, _claim in others:
                 record_revision(cur, "user_pattern", str(ptype or ""), str(data or ""), str(kept[3] or ""),
-                                reason=f"the same fact as {kept[2]}, kept once", now=now)
+                                reason=f"the same fact as {kept[2]}, kept once", now=now, user_id=who)
                 _claims.retire(cur, str(ptype or ""), subject=_claims.user_subject(who), value=str(data or ""), now=now)
                 cur.execute("DELETE FROM user_patterns WHERE id = ?", (row_id,))
                 if (table_exists(cur, "semantic")

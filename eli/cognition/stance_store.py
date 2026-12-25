@@ -57,7 +57,8 @@ def ensure_tables(cur: sqlite3.Cursor) -> None:
             reason TEXT,
             standing_weight REAL,
             challenger_weight REAL,
-            ts REAL
+            ts REAL,
+            user_id TEXT
         )""")
     cur.execute(
         "CREATE INDEX IF NOT EXISTS idx_revisions_topic ON belief_revisions(lower(topic))")
@@ -66,6 +67,7 @@ def ensure_tables(cur: sqlite3.Cursor) -> None:
         "ALTER TABLE user_patterns ADD COLUMN provenance TEXT DEFAULT 'user_passing'",
         "ALTER TABLE eli_stances ADD COLUMN claim_id INTEGER",
         "ALTER TABLE eli_stances ADD COLUMN valence INTEGER",
+        "ALTER TABLE belief_revisions ADD COLUMN user_id TEXT",
     ):
         try:
             cur.execute(stmt)
@@ -302,39 +304,44 @@ def set_valence(cur: sqlite3.Cursor, stance_id: int, valence: int) -> bool:
 
 def compact_revisions(cur: sqlite3.Cursor) -> int:
     """Drop repeats of an identical revision, keeping the first. Returns rows removed."""
+    ensure_tables(cur)
     cur.execute("DELETE FROM belief_revisions WHERE id NOT IN "
-                "(SELECT MIN(id) FROM belief_revisions GROUP BY kind, topic, old_value, new_value)")
+                "(SELECT MIN(id) FROM belief_revisions GROUP BY kind, topic, old_value, new_value, COALESCE(user_id, ''))")
     return cur.rowcount
 
 
 def record_revision(cur: sqlite3.Cursor, kind: str, topic: str, old_value: str,
                     new_value: str, reason: str = "",
                     standing_weight: float = 0.0, challenger_weight: float = 0.0,
-                    now: Optional[float] = None) -> None:
-    """Append what changed. A revision already on record (same topic, old and new value) is not repeated."""
+                    now: Optional[float] = None, user_id: str = "") -> None:
+    """Append what changed, for whose fact it was (`user_id`, the profile's owner key: '' for the owner and for
+    ELI's own stances). A revision already on record (same person, topic, old and new value) is not repeated."""
+    who = str(user_id or "")
     try:
         if cur.execute(
-            "SELECT 1 FROM belief_revisions WHERE kind = ? AND topic = ? AND old_value = ? AND new_value = ? LIMIT 1",
-            (kind, _norm(topic), str(old_value or "")[:900], str(new_value or "")[:900]),
+            "SELECT 1 FROM belief_revisions WHERE kind = ? AND topic = ? AND old_value = ? AND new_value = ? "
+            "AND COALESCE(user_id, '') = ? LIMIT 1",
+            (kind, _norm(topic), str(old_value or "")[:900], str(new_value or "")[:900], who),
         ).fetchone():
             return
         cur.execute(
             "INSERT INTO belief_revisions (kind, topic, old_value, new_value, "
-            "  reason, standing_weight, challenger_weight, ts) "
-            "VALUES (?,?,?,?,?,?,?,?)",
+            "  reason, standing_weight, challenger_weight, ts, user_id) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
             (kind, _norm(topic), str(old_value or "")[:900], str(new_value or "")[:900],
              str(reason or "")[:500], float(standing_weight), float(challenger_weight),
-             float(now or time.time())),
+             float(now or time.time()), who or None),
         )
     except Exception:
         log.debug("could not record belief revision", exc_info=True)
 
 
-def revisions_for(cur: sqlite3.Cursor, topic: str, limit: int = 10) -> List[Dict[str, Any]]:
+def revisions_for(cur: sqlite3.Cursor, topic: str, limit: int = 10, user_id: str = "") -> List[Dict[str, Any]]:
+    """The revisions on `topic` of one person's facts (`user_id`, as record_revision keeps it), the newest first."""
     rows = cur.execute(
         "SELECT kind, old_value, new_value, reason, ts FROM belief_revisions "
-        " WHERE lower(topic) = ? ORDER BY COALESCE(ts, 0) DESC LIMIT ?",
-        (_norm(topic), int(limit)),
+        " WHERE lower(topic) = ? AND COALESCE(user_id, '') = ? ORDER BY COALESCE(ts, 0) DESC LIMIT ?",
+        (_norm(topic), str(user_id or ""), int(limit)),
     ).fetchall()
     return [{"kind": r[0], "old": r[1], "new": r[2], "reason": r[3], "ts": r[4]}
             for r in rows]
