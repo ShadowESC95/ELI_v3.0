@@ -1768,7 +1768,11 @@ class Memory(metaclass=_MemoryMeta):
                     session_id=session_id)
             except Exception:
                 conv_hits = []
+            _held = {(str(h.get("text") or "").strip().lower(), float(h.get("timestamp") or h.get("ts") or 0))
+                     for h in out}
             for row in conv_hits:
+                if (str(row.get("content") or "").strip().lower(), float(row.get("timestamp") or 0)) in _held:
+                    continue
                 out.append({
                     "id": f"conv:{row.get('session_id','')}:{row.get('timestamp','')}",
                     "ts": row.get("timestamp") or 0,

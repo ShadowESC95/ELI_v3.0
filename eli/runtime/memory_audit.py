@@ -35,8 +35,13 @@ def _ledger_hits(query: str, *, limit: int = 8) -> List[Dict[str, Any]]:
         q = " ".join(str(query or "").lower().split())
         terms = [t for t in q.split() if len(t) > 3][:6]
         events = recent_events(limit=80, reusable_only=False)
+        now = str(_this_turn().get("request_id") or "")
+        asking = _asking_now()
         hits: List[Dict[str, Any]] = []
         for ev in events:
+            if (now and str(ev.get("request_id") or "") == now) or (
+                    asking and " ".join(str(ev.get("content") or "").lower().split()) == asking):
+                continue
             blob = " ".join([
                 str(ev.get("event_type") or ""),
                 str(ev.get("source") or ""),
@@ -55,27 +60,55 @@ def _ledger_hits(query: str, *, limit: int = 8) -> List[Dict[str, Any]]:
         return []
 
 
+def _said_in_a_turn(hit: Dict[str, Any]) -> bool:
+    store = str(hit.get("_source") or hit.get("source") or hit.get("kind") or "").lower()
+    return store.startswith("conversation")
+
+
+def _this_turn() -> Dict[str, Any]:
+    try:
+        from eli.kernel.request_context import turn_facts_var
+        return dict(turn_facts_var.get() or {})
+    except Exception:
+        return {}
+
+
+def _asking_now() -> str:
+    """This turn's own message, which the search finds too and is no evidence of anything."""
+    return " ".join(str(_this_turn().get("user_input") or "").lower().split())
+
+
 def explain_belief(query: str, *, limit: int = 5) -> str:
-    """Return a user-facing explanation of why ELI might believe ``query``."""
+    """Why ELI might believe ``query``: the memories it stored that match, what the person said that matches, and
+    the logged events that do."""
     q = str(query or "").strip()
     if not q:
         return "No query provided — ask what ELI remembered or why it answered a certain way."
 
-    memories = _search_memories(q, limit=limit)
+    asking = _asking_now()
+    found = [m for m in _search_memories(q, limit=limit)
+             if " ".join(str(m.get("text") or m.get("content") or "").lower().split()) != asking]
+    stored = [m for m in found if not _said_in_a_turn(m)]
+    said = [m for m in found if _said_in_a_turn(m)]
     events = _ledger_hits(q, limit=limit)
 
     lines = [f"Memory audit for: {q}", ""]
 
-    if memories:
+    if stored:
         lines.append("Stored memories that matched:")
-        for i, m in enumerate(memories, 1):
+        for i, m in enumerate(stored, 1):
             text = str(m.get("text") or m.get("content") or m)
             imp = m.get("importance")
-            src = m.get("source") or m.get("kind") or "memory"
+            src = m.get("_source") or m.get("source") or m.get("kind") or "memory"
             suffix = f" (importance={imp:.2f})" if isinstance(imp, (int, float)) else ""
             lines.append(f"  {i}. [{src}]{suffix} {text[:240]}")
     else:
         lines.append("No stored memories matched this query.")
+    if said:
+        lines.append("")
+        lines.append("What you said that matched:")
+        for i, m in enumerate(said, 1):
+            lines.append(f"  {i}. {str(m.get('text') or m.get('content') or '')[:240]}")
 
     lines.append("")
     if events:

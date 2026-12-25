@@ -36,6 +36,16 @@ def test_search_memory(memory_instance):
     assert len(results) >= 1
     assert "Python" in results[0]["text"]
 
+def test_a_turn_found_by_both_searches_is_one_hit(memory_instance):
+    """recall_memory falls back to the turns when it finds too few memories, and search_memory added the
+    turns again: one message filled two of the five places."""
+    mem = memory_instance
+    mem.init_db()
+    mem.add_conversation_turn("user", "the boat trailer has a flat tyre", session_id="s")
+    texts = [h["text"] for h in mem.search_memory("trailer tyre", limit=5)]
+    assert texts.count("the boat trailer has a flat tyre") == 1, texts
+
+
 def test_weight_decay(memory_instance):
     """An old memory loses weight; a fresh one keeps more of it."""
     mem = memory_instance
