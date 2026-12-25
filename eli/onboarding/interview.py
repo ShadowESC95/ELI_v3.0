@@ -47,15 +47,9 @@ _FOCUS_OPTIONS = {
 NONCOMMITTAL_FOCUS = _FOCUS_OPTIONS["d"]
 
 
-def _artifacts_dir() -> Path:
-    from eli.core.paths import get_paths
-    d = Path(get_paths().artifacts_dir)
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
 def _state_file() -> Path:
-    return _artifacts_dir() / "onboarding_state.json"
+    from eli.core.paths import data_dir
+    return data_dir() / "onboarding_state.json"
 
 
 def get_onboarding_state() -> Optional[Dict[str, Any]]:
@@ -78,7 +72,8 @@ def _set_onboarding_state(step: str, data: Optional[Dict[str, Any]] = None) -> N
     cur["status"] = "active"
     if data:
         cur.setdefault("answers", {}).update(data)
-    _state_file().write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
+    from eli.core.secure_io import secure_write_text
+    secure_write_text(_state_file(), json.dumps(cur, ensure_ascii=False, indent=2))
 
 
 def _offered_file() -> Path:

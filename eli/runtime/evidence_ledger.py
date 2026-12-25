@@ -16,17 +16,6 @@ def _default_db_path() -> Path:
     return Path(get_user_db_path()).expanduser().resolve()
 
 
-def _project_root() -> Path:
-    from eli.core.paths import project_root
-    return project_root()
-
-
-def _artifacts_dir() -> Path:
-    """The data folder the loader writes to."""
-    from eli.core.paths import get_paths as _gp
-    return Path(_gp().artifacts_dir)
-
-
 def _json(value: Any) -> str:
     try:
         return json.dumps(value, ensure_ascii=False, default=str)
@@ -589,7 +578,8 @@ def repeated_event_signals(*, limit: int = 8, days: int = 3, mine: bool = False,
 
 
 def artifact_snapshot(kind: str = "all", limit: int = 12) -> List[Dict[str, Any]]:
-    root = _artifacts_dir()
+    from eli.core.paths import data_dir
+    root = data_dir()
     kind = str(kind or "all").lower()
     dirs: List[Path] = []
     if kind in {"all", "image", "images"}:

@@ -18,7 +18,7 @@ import shutil
 
 @pytest.fixture
 def tmp_artifacts(monkeypatch, tmp_path):
-    monkeypatch.setattr(H, "_artifacts_dir", lambda: tmp_path)
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
     yield tmp_path
 
 

@@ -6,7 +6,7 @@ from eli.planning.habits_scheduler import HabitScheduler
 
 
 def _scheduler(monkeypatch, tmp_path):
-    monkeypatch.setattr("eli.planning.habits._artifacts_dir", lambda: tmp_path)
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path))
     monkeypatch.setattr("eli.planning.habits_scheduler.get_memory", lambda: SimpleNamespace(), raising=False)
     s = HabitScheduler.__new__(HabitScheduler)
     s._fired_keys = set()

@@ -16,13 +16,6 @@ from eli.planning import routine_stats as _rs
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-def _artifacts_dir() -> Path:
-    from eli.core.paths import get_paths
-    d = Path(get_paths().artifacts_dir)
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
 def offer_habit(rule_id: int, name: str, hour: int, minute: int, command: str = "") -> None:
     """Keep open the offer to switch this detected habit on (pending_proposal.offer): a yes runs CONFIRM_HABIT
     with it, a no DECLINE_HABIT."""
@@ -39,7 +32,8 @@ def habit_offered():
 
 
 def _offered_file() -> Path:
-    return _artifacts_dir() / "offered_habits.json"
+    from eli.core.paths import data_dir
+    return data_dir() / "offered_habits.json"
 
 
 def _offered_ids() -> set:
@@ -60,9 +54,10 @@ def mark_offered(rule_id: int) -> None:
     ids = _offered_ids()
     ids.add(int(rule_id))
     try:
-        _offered_file().write_text(json.dumps(sorted(ids)), encoding="utf-8")
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
+        from eli.core.secure_io import secure_write_text
+        secure_write_text(_offered_file(), json.dumps(sorted(ids)), mode=0o644)
+    except OSError:
+        log.warning("the habits offered were not saved: the offer may be made again", exc_info=True)
 
 OFFER_PRIOR_USES = 8
 

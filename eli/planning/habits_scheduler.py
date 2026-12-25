@@ -35,6 +35,8 @@ class HabitScheduler:
             now = datetime.now()
             current_hour = now.hour
             current_minute = now.minute
+            stamp = now.strftime("%Y%m%d%H%M")
+            self._fired_keys = {k for k in self._fired_keys if k[1] == stamp}
 
             try:
                 rules = self.memory.get_habit_rules(enabled_only=True)
@@ -56,23 +58,19 @@ class HabitScheduler:
                     if days is not None:
                         if now.weekday() not in days:
                             continue
-                    _key = (rule.get('id'), now.strftime("%Y%m%d%H%M"))
+                    _key = (rule.get('id'), stamp)
                     if _key in self._fired_keys:
                         continue
                     self._fired_keys.add(_key)
                     self._save_fired()
                     self._execute_rule(rule)
 
-            if len(self._fired_keys) > 256:
-                _stamp = now.strftime("%Y%m%d%H%M")
-                self._fired_keys = {k for k in self._fired_keys if k[1] == _stamp}
-
             time.sleep(30)
 
     @staticmethod
     def _fired_path():
-        from eli.planning.habits import _artifacts_dir
-        return _artifacts_dir() / "habit_fired.json"
+        from eli.core.paths import data_dir
+        return data_dir() / "habit_fired.json"
 
     def _load_fired(self) -> set:
         try:
@@ -84,8 +82,8 @@ class HabitScheduler:
     def _save_fired(self) -> None:
         try:
             import json
-            latest = sorted(self._fired_keys, key=lambda k: k[1])[-32:]
-            self._fired_path().write_text(json.dumps(latest), encoding="utf-8")
+            from eli.core.secure_io import secure_write_text
+            secure_write_text(self._fired_path(), json.dumps(sorted(self._fired_keys, key=str)), mode=0o644)
         except Exception:
             log.debug("habit run keys not saved", exc_info=True)
 
