@@ -144,8 +144,8 @@ def target_class(action: str, args: Optional[Dict[str, Any]]) -> str:
         return f"service:{name.lower()}"
     if name and (str(action or "").upper() in _APPS or "app" in args):
         try:
-            from eli.execution.app_aliases import APP_ALIASES
-            name = APP_ALIASES.get(name.lower(), name)
+            from eli.execution.app_aliases import repaired_name
+            name = repaired_name(name)
         except ImportError as failure:
             log.debug("app aliases unavailable: %s", failure)
         return f"app:{name.lower()}"

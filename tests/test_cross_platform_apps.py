@@ -53,7 +53,7 @@ def test_linux_resolves_to_an_installed_terminal(as_host, monkeypatch):
     """A KDE/Arch box with only konsole must still resolve a terminal."""
     as_host("linux")
     monkeypatch.setattr(shutil, "which", _only("konsole"))
-    assert pc.app_aliases()["terminal"] == "konsole"
+    assert pc.installed_for_role("terminal") == ["konsole"]
 
 
 def test_linux_terminal_argv_uses_the_installed_terminal(as_host, monkeypatch):
@@ -72,19 +72,19 @@ def test_macos_settings_falls_back_on_older_releases(as_host, monkeypatch):
     """Monterey and older: `open -a "System Settings"` fails; use Preferences."""
     as_host("macos")
     monkeypatch.setattr(pc, "_macos_app_exists", lambda n: n == "System Preferences")
-    assert pc.app_aliases()["settings"] == "System Preferences"
+    assert pc.installed_for_role("settings") == ["System Preferences"]
 
 
 def test_macos_settings_prefers_modern_name_when_present(as_host, monkeypatch):
     as_host("macos")
     monkeypatch.setattr(pc, "_macos_app_exists", lambda n: n == "System Settings")
-    assert pc.app_aliases()["settings"] == "System Settings"
+    assert pc.installed_for_role("settings") == ["System Settings"]
 
 
 def test_macos_music_falls_back_to_itunes(as_host, monkeypatch):
     as_host("macos")
     monkeypatch.setattr(pc, "_macos_app_exists", lambda n: n == "iTunes")
-    assert pc.app_aliases()["music"] == "iTunes"
+    assert pc.installed_for_role("music") == ["iTunes"]
 
 
 def test_macos_apps_are_not_probed_on_path(monkeypatch):
@@ -102,13 +102,13 @@ def test_macos_terminal_covers_third_party():
 def test_windows_terminal_falls_back_without_windows_terminal(as_host, monkeypatch):
     as_host("windows")
     monkeypatch.setattr(shutil, "which", _only("powershell.exe"))
-    assert pc.app_aliases()["terminal"] == "powershell.exe"
+    assert pc.installed_for_role("terminal") == ["powershell.exe"]
 
 
 def test_windows_terminal_prefers_wt_when_present(as_host, monkeypatch):
     as_host("windows")
     monkeypatch.setattr(shutil, "which", _only("wt.exe", "powershell.exe"))
-    assert pc.app_aliases()["terminal"] == "wt.exe"
+    assert pc.installed_for_role("terminal")[0] == "wt.exe"
 
 
 def test_windows_uri_handlers_need_no_path_entry():
@@ -130,17 +130,17 @@ def test_windows_terminal_argv_falls_back_to_cmd(as_host, monkeypatch):
 
 
 @pytest.mark.parametrize("platform", ["linux", "macos", "windows", "android", "bsd"])
-def test_every_platform_has_candidates_and_a_canonical_table(platform):
+def test_every_platform_has_candidates_for_each_role(platform):
     table = pc.APP_CANDIDATES_BY_PLATFORM[platform]
     assert table, f"{platform} has no app candidates"
     for role, names in table.items():
         assert isinstance(names, tuple) and names, f"{platform}.{role} empty"
-        assert pc.APP_ALIASES_BY_PLATFORM[platform][role] == names[0]
 
 
 def test_known_aliases_still_resolve():
-    assert pc.app_aliases("android")["terminal"] == "com.termux"
-    assert pc.normalize_app_name("vs code", "windows") == "code.cmd"
+    from eli.execution.app_aliases import role_of
+    assert pc.ANDROID_APP_CANDIDATES["terminal"][0] == "com.termux"
+    assert pc.WINDOWS_APP_CANDIDATES[role_of("vs code")][0] == "code.cmd"
     assert pc.normalize_platform("arch") == "linux"
     assert pc.normalize_platform("manjaro") == "manjaro"
 
@@ -231,6 +231,24 @@ def test_only_the_apps_named_in_eli_allowed_apps_are_opened(tmp_path, monkeypatc
     set_full_control(False)
     monkeypatch.delenv("ELI_ALLOWED_APPS")
     assert _get_security_manager().is_app_allowed("kstars"), "with no list every app may be opened"
+
+
+@pytest.mark.launches_apps
+def test_an_app_said_by_the_name_every_os_shares_opens_this_os_app_for_it(tmp_path, monkeypatch, as_host, only_programs):
+    """"open task manager" on a Linux desktop: no installed app has that name, and the role it stands for was looked up
+    as "task manager", which no OS's app table has, so the system monitor that is installed stayed shut and an install
+    was offered."""
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path / "state").items():
+        monkeypatch.setenv(name, value)
+    as_host("linux")
+    progs = only_programs(kept=("gnome-system-monitor",))
+    from eli.execution.executor_enhanced import execute
+    out = execute("OPEN_APP", {"name": "task manager"})
+    for child in list(pc._DETACHED):
+        child.wait(timeout=60)
+    assert out["ok"] and out.get("opened") == "gnome-system-monitor", out
+    assert [r[0] for r in progs.ran()] == ["gnome-system-monitor"]
 
 
 def _program(progs, name: str, body: str) -> None:

@@ -411,10 +411,8 @@ def _runs_a_thing(cmd: "Command") -> bool:
 def _known_by_name(obj: str) -> bool:
     """Whether what is named is an app ELI knows by that name: an alias, or a role any OS's app table has ("settings",
     "sound settings", "terminal"). "go to" opens no other app: "go to sleep", "go to work"."""
-    from eli.execution.app_aliases import APP_ALIASES
-    from eli.utils.platform_compat import APP_CANDIDATES_BY_PLATFORM
-    name = re.sub(r"^(?:the|my)\s+", "", str(obj or "").strip().lower())
-    return name in APP_ALIASES or any(name in roles for roles in APP_CANDIDATES_BY_PLATFORM.values())
+    from eli.execution.app_aliases import is_app_name
+    return is_app_name(obj)
 _PHRASAL = re.compile(r"^turn\s+(.+?)\s+(up|down)(?:\s+(.*))?$", re.I)
 _ANOTHER_VERB = {"shut": re.compile(r"\bup\b", re.I), "hold": re.compile(r"\b(?:on|up)\b", re.I),
                  "back": re.compile(r"\bup\b", re.I), "end": re.compile(r"\bup\b", re.I)}
@@ -916,9 +914,9 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
                 return None
             if by_rule is not None:
                 return by_rule
-            from eli.execution.app_aliases import APP_ALIASES
+            from eli.execution.app_aliases import repaired_name
             obj = re.sub(r"\s+app$", "", obj, flags=re.I).strip() or obj
-            name = APP_ALIASES.get(obj.lower(), obj)
+            name = repaired_name(obj)
             args = {"name": name, "target": name} if frame.action in ("OPEN_APP", "MAXIMISE_WINDOW", "MINIMIZE_APP") \
                 else {"name": name}
         elif kind == "url":
@@ -1197,11 +1195,10 @@ def _action_vocabulary() -> frozenset:
 def _only_elis_own_words(obj: str) -> bool:
     """Whether a phrase is made only of words of ELI's own action names and names no known app: "upgrade",
     "the audit", "the test suite" are ELI's functions, not apps to open."""
-    from eli.execution.app_aliases import APP_ALIASES
     from eli.execution.route_contracts import _same_word
     words = [w for w in re.findall(r"[a-z]+", obj.lower()) if w not in _FUNCTION_WORDS]
     vocab = _action_vocabulary()
-    return (bool(words) and obj.lower().strip() not in APP_ALIASES and not _known_by_name(obj)
+    return (bool(words) and not _known_by_name(obj)
             and all(w in vocab or any(_same_word(w, v) for v in vocab) for w in words))
 
 

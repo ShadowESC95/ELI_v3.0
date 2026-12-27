@@ -204,9 +204,9 @@ def site_named(target: str) -> str:
     """The web address a close or open target names when it is a site and not an installed app:
     a domain ("example.com"), a site ELI knows by name (app_aliases.WEBSITE_ALIASES), or a streaming
     service (media_runtime). "" for anything else."""
-    from eli.execution.app_aliases import APP_ALIASES, WEBSITE_ALIASES
+    from eli.execution.app_aliases import WEBSITE_ALIASES, is_app_name
     key = re.sub(r"\s+", " ", _clean_target(target).lower()).strip()
-    if not key or key in APP_ALIASES:
+    if not key or is_app_name(key):
         return ""
     if re.fullmatch(r"(?:https?://)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:/\S*)?", key):
         return key if key.startswith("http") else f"https://{key}"

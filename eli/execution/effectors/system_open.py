@@ -228,7 +228,7 @@ def _h_open_app(a, args):
     """An app by the name said: the installed app of that name; else this OS's app for that role ("settings",
     "calculator", "files", ...); else the site of that name; else a program of that name; and when none of them
     is here, what installs it."""
-    from eli.execution.app_aliases import APP_ALIASES, WEBSITE_ALIASES
+    from eli.execution.app_aliases import WEBSITE_ALIASES, role_of
     from eli.system.portable_app_control import open_app, resolve_app
     from eli.utils.platform_compat import open_role, open_url
     args = args if isinstance(args, dict) else {}
@@ -236,7 +236,7 @@ def _h_open_app(a, args):
     if not name:
         msg = "No app name was given."
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
-    role = APP_ALIASES.get(name.lower(), name.lower())
+    role = role_of(name)
     from eli.execution.effectors._base import _get_security_manager
     sm = _get_security_manager()
     if sm is not None and not sm.is_app_allowed(name, role):

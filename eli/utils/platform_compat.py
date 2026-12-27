@@ -303,12 +303,6 @@ APP_CANDIDATES_BY_PLATFORM: dict[str, dict[str, tuple[str, ...]]] = {
     "bsd": BSD_APP_CANDIDATES,
 }
 
-APP_ALIASES_BY_PLATFORM = {
-    platform: {role: names[0] for role, names in table.items()}
-    for platform, table in APP_CANDIDATES_BY_PLATFORM.items()
-}
-
-
 def hard_exit(code: int = 0) -> None:
     """End this process now, without destructors or atexit handlers (the caller runs and flushes what it needs
     first). On Windows os._exit is ExitProcess, which ends every other thread and then runs each DLL's detach
@@ -509,29 +503,6 @@ def terminal_argv(argv: list[str]) -> list[str] | None:
         if find_program(name):
             return [name, *flags, *argv]
     return None
-
-
-
-def app_aliases(name: str | None = None) -> dict[str, str]:
-    """App aliases for the current or requested platform: each role resolves to the first installed
-    candidate on the host; another platform's table comes back unresolved."""
-    platform = normalize_platform(name)
-    aliases = dict(COMMON_APP_ALIASES)
-    table = APP_CANDIDATES_BY_PLATFORM.get(platform, {})
-    if table and platform == normalize_platform():
-        aliases.update({role: (first_available(*names) or names[0])
-                        for role, names in table.items()})
-    else:
-        aliases.update(APP_ALIASES_BY_PLATFORM.get(platform, {}))
-    return aliases
-
-
-def normalize_app_name(name: str, platform_name: str | None = None) -> str:
-    """Normalize a spoken app name to a platform-appropriate launcher name."""
-    raw = " ".join(str(name or "").strip().lower().split())
-    if not raw:
-        return ""
-    return app_aliases(platform_name).get(raw, raw)
 
 
 USER_DIR_NAMES = ("home", "desktop", "downloads", "documents", "music", "pictures", "videos")

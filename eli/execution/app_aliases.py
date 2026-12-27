@@ -1,12 +1,14 @@
 """Speech-damage layer for app names, on top of the cross-platform resolver.
 
-Spoken forms map to roles (and sites to addresses) here, in the one alias table the router, the
-portable contract and the executor share; ``eli.utils.platform_compat`` resolves a role to whatever
-is installed on the host. What is local to this module is the speech-recognition damage ("tundra
-bird", "calander", "virtual studio code"), the same on every OS.
+Spoken forms map to roles (and sites to addresses) here; ``eli.utils.platform_compat`` resolves a
+role to whatever is installed on the host. What is local to this module is the speech-recognition
+damage ("tundra bird", "calander", "virtual studio code"), the same on every OS. The parser, the
+portable contract and the executor read app names through repaired_name, role_of and is_app_name;
+the last two hold this table and the role names every OS shares (platform_compat.COMMON_APP_ALIASES).
 """
 from __future__ import annotations
 
+import re
 from typing import Dict
 
 WEBSITE_ALIASES: Dict[str, str] = {
@@ -51,11 +53,9 @@ APP_ALIASES: Dict[str, str] = {
     "vs code": "vscode",
     "visual studio code": "vscode",
     "code-oss": "vscode",
-    "text editor": "editor",
     "image viewer": "photos",
     "music player": "music",
     "terminal app": "terminal",
-    "system settings": "settings",
     "gnome settings": "settings",
     "mozilla": "firefox",
     "chrome browser": "chrome",
@@ -64,15 +64,28 @@ APP_ALIASES: Dict[str, str] = {
 }
 
 
-def normalize_app(spoken: str, *, platform_name: str | None = None) -> str:
-    """Resolve a spoken/misheard app name to a launcher name for the host OS.
+def _said(spoken) -> str:
+    return " ".join(re.sub(r"^(?:the|my)\s+", "", str(spoken or "").strip().lower()).split())
 
-    Applies the speech-damage aliases above, then platform_compat resolves it against what is installed.
-    Pass ``platform_name`` to resolve for another OS (that platform's canonical names, unprobed).
-    Unknown names pass through unchanged: this is not an allow-list.
-    """
-    s = " ".join((spoken or "").strip().lower().split())
-    if not s:
-        return ""
-    from eli.utils.platform_compat import normalize_app_name
-    return normalize_app_name(APP_ALIASES.get(s, s), platform_name)
+
+def repaired_name(spoken: str) -> str:
+    """A spoken app name with its speech damage undone ("tundra bird" is mail), else as said: the name an
+    installed app is looked for by, so "notepad" stays Notepad and is not made the notes role."""
+    return APP_ALIASES.get(_said(spoken)) or str(spoken or "").strip()
+
+
+def role_of(spoken: str) -> str:
+    """The role a spoken app name stands for, the key of this OS's app table: its speech damage undone,
+    then the role every OS knows it by ("file manager" is files, "task manager" the system monitor)."""
+    from eli.utils.platform_compat import COMMON_APP_ALIASES
+    s = _said(repaired_name(spoken))
+    return COMMON_APP_ALIASES.get(s, s)
+
+
+def is_app_name(spoken: str) -> bool:
+    """Whether a name is one ELI knows as an app: an alias in either table, or a role any OS's app table
+    has ("settings", "sound settings", "terminal")."""
+    from eli.utils.platform_compat import APP_CANDIDATES_BY_PLATFORM, COMMON_APP_ALIASES
+    s = _said(spoken)
+    return bool(s) and (s in APP_ALIASES or s in COMMON_APP_ALIASES
+                        or any(s in roles for roles in APP_CANDIDATES_BY_PLATFORM.values()))

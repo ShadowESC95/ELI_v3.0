@@ -18,14 +18,24 @@ The second is fixed by deferring to ``platform_compat``, which already resolves
 an app *role* against what is installed on the host. This module keeps only the
 speech-recognition damage ("tundra bird", "calander"), which is OS-independent
 and belongs nowhere near a platform table.
+
+What a name opens on an OS is read here as the opener reads it: the role it stands
+for (app_aliases.role_of), then that OS's app table, tried in order
+(platform_compat.open_role).
 """
 from pathlib import Path
 
 import pytest
 
-from eli.execution.app_aliases import APP_ALIASES, normalize_app
+from eli.execution.app_aliases import APP_ALIASES, repaired_name, role_of
+from eli.utils import platform_compat as pc
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _first(spoken, plat):
+    """The app `spoken` opens first on `plat` where it is installed."""
+    return pc.APP_CANDIDATES_BY_PLATFORM[plat][role_of(spoken)][0]
 
 
 def test_router_and_executor_share_the_one_table():
@@ -55,19 +65,17 @@ def test_no_gnome_executables_hardcoded_in_the_alias_layer():
     "tundra bird", "thunder birds", "tundrabird", "thunderbirds",
 ])
 def test_mishearings_of_thunderbird_reach_mail(spoken):
-    assert normalize_app(spoken, platform_name="linux") in {
-        "thunderbird", "evolution", "kmail", "geary", "mail"}
+    assert _first(spoken, "linux") in {"thunderbird", "evolution", "kmail", "geary"}
 
 
 @pytest.mark.parametrize("spoken", ["calander", "calender", "calandar"])
 def test_mishearings_of_calendar_reach_calendar(spoken):
-    assert "calendar" in normalize_app(spoken, platform_name="linux").lower()
+    assert "calendar" in _first(spoken, "linux").lower()
 
 
 def test_virtual_studio_code_is_vscode():
     """STT reliably hears "virtual" for "visual"."""
-    assert normalize_app("virtual studio code", platform_name="linux") in {
-        "code", "code-oss", "codium"}
+    assert _first("virtual studio code", "linux") in {"code", "code-oss", "codium"}
 
 
 @pytest.mark.parametrize("spoken,plat,expected", [
@@ -85,7 +93,7 @@ def test_virtual_studio_code_is_vscode():
     ("tundra bird", "windows", "outlook.exe"),
 ])
 def test_resolves_per_platform(spoken, plat, expected):
-    assert normalize_app(spoken, platform_name=plat) == expected
+    assert _first(spoken, plat) == expected
 
 
 @pytest.mark.parametrize("spoken", [
@@ -95,37 +103,42 @@ def test_resolves_per_platform(spoken, plat, expected):
 def test_roles_added_for_the_gnome_only_entries(spoken, plat):
     """These four had no cross-OS role, so folding the GNOME table in would have
     dropped them on macOS and Windows."""
-    got = normalize_app(spoken, platform_name=plat)
-    assert got and got != spoken, f"{spoken!r} unresolved on {plat}"
+    assert pc.APP_CANDIDATES_BY_PLATFORM[plat].get(role_of(spoken)), f"{spoken!r} unresolved on {plat}"
 
 
-def test_chrome_is_not_chromium_on_macos_or_windows():
-    assert normalize_app("chrome", platform_name="macos") == "Google Chrome"
-    assert normalize_app("chrome", platform_name="windows") == "chrome.exe"
+def test_chrome_is_not_chromium_on_any_os():
+    """"chrome" mapped to chromium, so on a machine with both "open chrome" launched the wrong browser."""
+    assert _first("chrome", "macos") == "Google Chrome" and _first("chrome", "windows") == "chrome.exe"
+    for plat, table in pc.APP_CANDIDATES_BY_PLATFORM.items():
+        assert not any("chromium" in c for c in table.get("chrome", ())), plat
 
 
-def test_chrome_resolves_against_what_is_installed_on_the_host():
-    """A fixed mapping cannot be right for everyone: `chrome` fails where only
-    Chromium exists, `chromium` is wrong where real Chrome does."""
+def test_chrome_opens_what_is_installed_on_this_host(as_host, monkeypatch):
+    """A fixed mapping cannot be right for everyone: `google-chrome` fails where only
+    the -stable binary exists."""
     import shutil
-    resolved = normalize_app("chrome")
-    if shutil.which("google-chrome") or shutil.which("google-chrome-stable"):
-        assert "chrome" in resolved and "chromium" not in resolved
-    else:
-        assert resolved
+    as_host("linux")
+    monkeypatch.setattr(shutil, "which", lambda n: "/usr/bin/" + n if n == "google-chrome-stable" else None)
+    assert pc.installed_for_role(role_of("chrome")) == ["google-chrome-stable"]
 
 
 def test_unknown_names_pass_through():
-    assert normalize_app("some-private-tool", platform_name="linux") == "some-private-tool"
+    assert role_of("some-private-tool") == repaired_name("some-private-tool") == "some-private-tool"
 
 
 def test_empty_input_is_safe():
-    assert normalize_app("") == ""
-    assert normalize_app(None) == ""
+    assert role_of("") == repaired_name(None) == ""
 
 
 def test_lookup_is_case_and_whitespace_insensitive():
-    assert normalize_app("  TUNDRA   Bird ", platform_name="macos") == "Mail"
+    assert _first("  TUNDRA   Bird ", "macos") == "Mail"
+
+
+def test_a_name_every_os_shares_is_kept_as_said_until_its_role_is_needed():
+    """Notepad is an installed app's own name on Windows: made the "notes" role before the installed apps were
+    looked over, it matched Sticky Notes."""
+    assert repaired_name("Notepad") == "Notepad" and role_of("notepad") == "notes"
+    assert repaired_name("tundra bird") == "mail" and role_of("the task manager") == "system monitor"
 
 
 def test_keys_are_normalised():

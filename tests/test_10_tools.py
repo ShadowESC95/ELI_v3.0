@@ -12,9 +12,3 @@ def test_platform_compat_os_aliases():
     assert mod.normalize_platform("osx") == "macos"
     assert mod.normalize_platform("termux") == "android"
     assert mod.normalize_platform("freebsd") == "bsd"
-
-
-def test_platform_compat_app_aliases_include_android():
-    mod = importlib.import_module("eli.utils.platform_compat")
-    assert mod.app_aliases("android")["terminal"] == "com.termux"
-    assert mod.normalize_app_name("vs code", "windows")

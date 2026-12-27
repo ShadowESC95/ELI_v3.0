@@ -25,7 +25,7 @@ def route_app_launch(text: str, raw: str, low: str, text_l: str):
             "internal ide", "ide tab", "the ide tab",
         }
 
-        from eli.execution.app_aliases import APP_ALIASES as app_aliases
+        from eli.execution.app_aliases import repaired_name
 
         def _fs_target(tok: str) -> str:
             """Path for one open-target when it denotes a location, else ""."""
@@ -84,7 +84,7 @@ def route_app_launch(text: str, raw: str, low: str, text_l: str):
         named = app_to_open(raw)
         if not named:
             return None
-        canonical = app_aliases.get(named.lower(), named)
+        canonical = repaired_name(named)
         return _mk("OPEN_APP", {"name": canonical, "target": canonical}, 0.99,
                    matched_by="open.app.literal_preempt")
     return None
