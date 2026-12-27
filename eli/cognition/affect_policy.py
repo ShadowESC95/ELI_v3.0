@@ -1,13 +1,6 @@
-"""Affect policy: where how the user feels changes what ELI does, not just how it sounds.
-
-Turns the existing affect read (voice_profile, tone_adaptor, emotion_timeline, affect_state) into a
-small number of explicit behavioural decisions, with three constraints:
-
-* **Narrow and named.** Four booleans, not a mood that silently rewrites behaviour: anything acting
-  on affect does so through this one surface, so the influence is auditable.
-* **Never invents a read.** Below the confidence bar it returns the neutral policy and says so.
-* **Stays out of crisis.** Genuine distress belongs to the crisis guard; this module does not act on it.
-"""
+"""Where how the user feels changes what ELI does, not only how it sounds: four named switches, set from the
+mood the reads add up to (affect_state) and the last read's word for it. Nothing below the significance point
+changes anything, and crisis is the crisis guard's."""
 from __future__ import annotations
 
 import math
@@ -59,50 +52,24 @@ def _read() -> tuple[str, float]:
         return "neutral", 0.0
 
 
-def _recent_failures(user_id: str = "") -> int:
-    """How many of ELI's own recent turns the user reacted negatively to. Used only to
-    decide whether offering to take over is warranted — a single bad turn is not a
-    pattern, and offering too eagerly is its own kind of annoying."""
-    try:
-        from eli.cognition import emotion_timeline as et
-        rows = et.recent(limit=6, user_id=user_id) or []
-    except Exception:
-        log.debug("affect_policy: timeline unavailable", exc_info=True)
-        return 0
-    n = 0
-    for row in rows:
-        detected = str((row or {}).get("detected") or "").lower()
-        try:
-            from eli.cognition.emotion_timeline import valence_of
-            if valence_of(detected) == "negative":
-                n += 1
-            else:
-                break
-        except Exception:
-            break
-    return n
-
-
-def _state(user_id: str = "") -> tuple[str, float]:
-    """The user's affect as a state (eli/cognition/affect_state), not the last read alone: the
-    label of its valence and the chance that label is meant. ("", 0.0) when nothing is read."""
+def _state(user_id: str = "") -> tuple[str, float, int]:
+    """The mood's label, the chance it is meant and how many reads it has held over; ("", 0.0, 0) unread."""
     try:
         from eli.cognition.affect_state import estimate
         affect = estimate(user_id)
-        return str(affect.label or ""), float(affect.confidence or 0.0)
+        return str(affect.label or ""), float(affect.confidence or 0.0), int(affect.run_length)
     except (ImportError, OSError, ValueError) as failure:
         log.debug("affect_policy: state unavailable: %s", failure)
-        return "", 0.0
+        return "", 0.0, 0
 
 
 def current_policy(user_id: str = "") -> AffectPolicy:
-    """The behavioural policy implied by the user's affect: the state behind the reads, with the
-    last read's own word for which feeling it is."""
+    """The switches the user's mood sets: the state behind the reads, named by the last read's word."""
     detected, confidence = _read()
     if detected in _CRISIS:
         return AffectPolicy(detected=detected, confidence=confidence,
                             reason="crisis handling owns this state")
-    label, state_confidence = _state(user_id)
+    label, state_confidence, run = _state(user_id)
     if label == "neutral" and state_confidence < _MIN_CONFIDENCE:
         label = ""
     if label:
@@ -113,7 +80,6 @@ def current_policy(user_id: str = "") -> AffectPolicy:
     if confidence < _MIN_CONFIDENCE or detected in ("neutral", "") or label == "neutral":
         return _NEUTRAL
     if detected in _FRUSTRATED:
-        run = _recent_failures(user_id)
         return AffectPolicy(
             prefer_brevity=True,
             defer_proactive=True,
@@ -121,7 +87,7 @@ def current_policy(user_id: str = "") -> AffectPolicy:
             offer_to_take_over=run >= 2,
             detected=detected, confidence=confidence,
             reason=(f"{detected} at {confidence:.2f}"
-                    + (f"; {run} negative turns in a row" if run >= 2 else "")),
+                    + (f"; held over {run} reads" if run >= 2 else "")),
         )
 
     if detected in _LOW:
@@ -137,14 +103,13 @@ def current_policy(user_id: str = "") -> AffectPolicy:
 
 
 def should_defer_proactive(user_id: str = "") -> tuple[bool, str]:
-    """Convenience for the proactive path: hold initiative, and why."""
+    """Whether to hold ELI's own initiative now, and why."""
     p = current_policy(user_id)
     return p.defer_proactive, p.reason
 
 
 def directive() -> str:
-    """A short instruction for the prompt, so the *behaviour* change is stated rather
-    than left for the model to infer from tone shading alone. Empty when inactive."""
+    """The switches as an instruction for the prompt; empty when none is on."""
     p = current_policy()
     if not p.active:
         return ""

@@ -1,21 +1,6 @@
-"""Emotion timeline — the durable record of how the USER has been feeling.
-
-`tone_adaptor` reacts to the current turn and forgets it. Here every fused read is appended to
-`emotion_events` in user.sqlite3 with the utterance that produced it and the action ELI took just
-before, so three questions are answerable:
-
-  • **What is the trend?**      — sustained states, not single spikes.
-  • **Is it unusual for THEM?** — measured against that user's own baseline, so a
-                                  naturally reserved person is never read as upset.
-  • **What preceded it?**       — the ELI action on the turn the mood turned, which
-                                  is what lets ELI ask whether it was something *it* did.
-
-`assess()` returns EVIDENCE, never a phrase. Deciding what to say about a mood is
-the model's job — this module's job is to be sure the model is looking at
-something real. See `eli/planning/proactive_daemon.py` for the surfacing path.
-
-Governed by ``ELI_EMOTION_MEMORY`` (default on).
-"""
+"""How the user has been feeling: every read kept with what they said and what ELI did just before, and the
+mood those reads add up to (eli/cognition/affect_state). Evidence only; the model words anything said of it.
+ELI_EMOTION_MEMORY=0 or Settings ▸ Cognition ▸ Emotional awareness turns it off."""
 from __future__ import annotations
 
 import json
@@ -23,74 +8,44 @@ import os
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-SUSTAINED_MIN_READS = 3
-SUSTAINED_WINDOW = 8
-SUSTAINED_WINDOW_HOURS = 6.0
-BASELINE_DAYS = 30
-BASELINE_MIN_READS = 20
-CHECKIN_COOLDOWN_S = 45 * 60.0
-
 _NEGATIVE = {"sad", "angry", "irritated", "confused", "frustrated"}
 _POSITIVE = {"happy", "joyful", "ecstatic", "comedic", "playful"}
-_NEUTRAL = {"neutral", "calm", "curious", "professional", "street_smart", "deadpan"}
 STATE_AS_EMOTION = {"negative": "irritated", "positive": "happy"}
 
 
-def _knob(key: str, fallback):
-    """Live value of a user-tunable (Settings ▸ Cognition ▸ Emotional awareness).
-
-    Read at call time, not import time, so moving a slider takes effect on the next
-    turn without a restart. Any failure falls back to the shipped constant, so the
-    settings layer can never break emotional awareness.
-    """
+def enabled() -> bool:
+    if os.environ.get("ELI_EMOTION_MEMORY", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return False
     try:
         from eli.core.cognition_tunables import get_tunable
-        v = get_tunable(key)
-        if v is not None:
-            return v
-    except Exception:
-        log.debug("emotion_timeline: tunable %s unavailable", key, exc_info=True)
-    return fallback
-
-
-def enabled() -> bool:
-    """Off via the env kill-switch OR the Settings master toggle."""
-    if os.environ.get("ELI_EMOTION_MEMORY", "1").strip().lower() in {
-            "0", "false", "no", "off"}:
-        return False
-    return bool(int(_knob("cog.emotion_enabled", 1)))
+        on = get_tunable("cog.emotion_enabled")
+    except (ImportError, OSError, ValueError, TypeError):
+        log.debug("emotional awareness setting unreadable", exc_info=True)
+        on = None
+    return bool(int(1 if on is None else on))
 
 
 def valence_of(emotion: str) -> str:
-    """'negative' | 'positive' | 'neutral' for an emotion name."""
     e = str(emotion or "").strip().lower()
-    if e in _NEGATIVE:
-        return "negative"
-    if e in _POSITIVE:
-        return "positive"
-    return "neutral"
-
-
-def _db_path() -> Path:
-    from eli.core.paths import user_db_path
-    return Path(user_db_path())
+    return "negative" if e in _NEGATIVE else "positive" if e in _POSITIVE else "neutral"
 
 
 def _connect() -> sqlite3.Connection:
-    path = _db_path()
+    from eli.core.paths import user_db_path
+    path = Path(user_db_path())
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=30.0)
     conn.row_factory = sqlite3.Row
     try:
         from eli.core.sqlite_util import apply_pragmas
         apply_pragmas(conn, db_path=str(path))
-    except Exception:
+    except (ImportError, sqlite3.Error):
         log.debug("emotion_timeline: pragma setup skipped", exc_info=True)
     return conn
 
@@ -101,14 +56,14 @@ CREATE TABLE IF NOT EXISTS emotion_events (
     ts REAL NOT NULL,
     user_id TEXT DEFAULT '',
     session_id TEXT DEFAULT '',
-    detected TEXT NOT NULL,           -- what the USER seemed to feel
-    expressed TEXT DEFAULT '',        -- the register ELI answered in
+    detected TEXT NOT NULL,
+    expressed TEXT DEFAULT '',
     valence TEXT DEFAULT 'neutral',
     confidence REAL DEFAULT 0.0,
-    source TEXT DEFAULT '',           -- voice | text | fused | override
+    source TEXT DEFAULT '',
     arousal REAL,
-    user_text TEXT DEFAULT '',        -- the utterance that produced the read
-    eli_prior_action TEXT DEFAULT ''  -- what ELI did on the PRECEDING turn
+    user_text TEXT DEFAULT '',
+    eli_prior_action TEXT DEFAULT ''
 )
 """
 
@@ -116,296 +71,169 @@ CREATE TABLE IF NOT EXISTS emotion_events (
 def _ensure(conn: sqlite3.Connection) -> None:
     conn.execute(_SCHEMA)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_emotion_events_ts ON emotion_events(ts)")
-    conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_emotion_events_user_ts ON emotion_events(user_id, ts)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_emotion_events_user_ts ON emotion_events(user_id, ts)")
 
 
-_last_key: str = ""
-_last_key_ts: float = 0.0
-_DEDUPE_WINDOW_S = 20.0
+_last_turn = ""
 
 
-def record(detected: str,
-           expressed: str = "",
-           confidence: float = 0.0,
-           source: str = "",
-           *,
-           user_text: str = "",
-           user_id: str = "",
-           session_id: str = "",
-           arousal: Optional[float] = None,
-           eli_prior_action: str = "") -> bool:
-    """Append one emotional read. Returns True if a row was written.
+def _turn() -> str:
+    try:
+        from eli.kernel import request_context
+        return str(request_context.request_id_var.get() or "")
+    except (ImportError, LookupError, AttributeError):
+        return ""
 
-    Neutral and low-confidence reads are stored too — a baseline built only from
-    the turns someone was upset would make everyone look upset.
-    """
-    global _last_key, _last_key_ts
-    if not enabled():
-        return False
+
+def record(detected: str, expressed: str = "", confidence: float = 0.0, source: str = "", *, user_text: str = "",
+           user_id: str = "", session_id: str = "", arousal=None, eli_prior_action: str = "") -> bool:
+    """Keep one read, neutral and unsure ones too (a record of only the upset turns makes everyone look upset);
+    one per turn. True when a row was written."""
+    global _last_turn
     detected = str(detected or "").strip().lower()
-    if not detected:
+    turn = _turn()
+    if not enabled() or not detected or (turn and turn == _last_turn):
         return False
     try:
-        key = f"{detected}|{(user_text or '')[:160]}"
-        now = time.time()
-        if key == _last_key and (now - _last_key_ts) < _DEDUPE_WINDOW_S:
-            return False
         conn = _connect()
         try:
             _ensure(conn)
             conn.execute(
-                "INSERT INTO emotion_events (ts, user_id, session_id, detected, expressed, "
-                "valence, confidence, source, arousal, user_text, eli_prior_action) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                (now, str(user_id or ""), str(session_id or ""), detected,
-                 str(expressed or ""), valence_of(detected), float(confidence or 0.0),
-                 str(source or ""), (float(arousal) if arousal is not None else None),
-                 str(user_text or "")[:500], str(eli_prior_action or "")[:200]),
-            )
+                "INSERT INTO emotion_events (ts, user_id, session_id, detected, expressed, valence, confidence, source, "
+                "arousal, user_text, eli_prior_action) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (time.time(), str(user_id or ""), str(session_id or ""), detected, str(expressed or ""),
+                 valence_of(detected), float(confidence or 0.0), str(source or ""),
+                 float(arousal) if arousal is not None else None, str(user_text or "")[:500],
+                 str(eli_prior_action or "")[:200]))
             conn.commit()
         finally:
             conn.close()
-        _last_key, _last_key_ts = key, now
-        return True
-    except Exception:
+    except (sqlite3.Error, OSError, ValueError, TypeError):
         log.debug("emotion_timeline: record failed", exc_info=True)
         return False
+    _last_turn = turn
+    return True
 
 
-def recent(limit: int = 40, user_id: str = "",
-           within_hours: Optional[float] = None) -> List[Dict[str, Any]]:
-    """Most-recent-first reads, optionally scoped to a user and a time window."""
+def recent(limit: int = 40, user_id: str = "", session_id: str = "") -> List[Dict[str, Any]]:
+    """The newest reads first, of one user and one conversation when named."""
     if not enabled():
         return []
+    sql, params = "SELECT * FROM emotion_events WHERE 1=1", []
+    for column, value in (("user_id", user_id), ("session_id", session_id)):
+        if value:
+            sql += f" AND {column} = ?"
+            params.append(str(value))
     try:
         conn = _connect()
         try:
             _ensure(conn)
-            sql = "SELECT * FROM emotion_events WHERE 1=1"
-            params: List[Any] = []
-            if user_id:
-                sql += " AND user_id = ?"
-                params.append(str(user_id))
-            if within_hours:
-                sql += " AND ts >= ?"
-                params.append(time.time() - float(within_hours) * 3600.0)
-            sql += " ORDER BY ts DESC, id DESC LIMIT ?"
-            params.append(int(limit))
-            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+            return [dict(r) for r in conn.execute(sql + " ORDER BY ts DESC, id DESC LIMIT ?",
+                                                   params + [int(limit)]).fetchall()]
         finally:
             conn.close()
-    except Exception:
+    except (sqlite3.Error, OSError):
         log.debug("emotion_timeline: recent failed", exc_info=True)
         return []
 
 
-def baseline(user_id: str = "", days: Optional[int] = None) -> Dict[str, Any]:
-    """This user's own emotional norm, so deviation means something.
-
-    Returns {reads, dominant, negative_share, positive_share, credible}. `credible`
-    is False until there is enough history — callers must not treat an absent
-    baseline as "everything is normal".
-    """
-    days = int(days if days is not None else _knob("cog.emotion_baseline_days", BASELINE_DAYS))
-    empty = {"reads": 0, "dominant": "", "negative_share": 0.0,
-             "positive_share": 0.0, "credible": False}
-    if not enabled():
-        return empty
-    try:
-        conn = _connect()
-        try:
-            _ensure(conn)
-            since = time.time() - float(days) * 86400.0
-            sql = "SELECT valence, detected FROM emotion_events WHERE ts >= ?"
-            params: List[Any] = [since]
-            if user_id:
-                sql += " AND user_id = ?"
-                params.append(str(user_id))
-            rows = conn.execute(sql, params).fetchall()
-        finally:
-            conn.close()
-        total = len(rows)
-        if not total:
-            return empty
-        neg = sum(1 for r in rows if r["valence"] == "negative")
-        pos = sum(1 for r in rows if r["valence"] == "positive")
-        counts: Dict[str, int] = {}
-        for r in rows:
-            counts[r["detected"]] = counts.get(r["detected"], 0) + 1
-        dominant = max(counts.items(), key=lambda kv: kv[1])[0] if counts else ""
-        return {
-            "reads": total,
-            "dominant": dominant,
-            "negative_share": round(neg / total, 3),
-            "positive_share": round(pos / total, 3),
-            "credible": total >= BASELINE_MIN_READS,
-        }
-    except Exception:
-        log.debug("emotion_timeline: baseline failed", exc_info=True)
-        return empty
-
-
-def _cooldown_path() -> Path:
+def _raised_path() -> Path:
     from eli.core.paths import get_paths
     base = Path(get_paths().artifacts_dir) / "runtime"
     base.mkdir(parents=True, exist_ok=True)
     return base / "emotion_checkin.json"
 
 
-def last_checkin() -> Dict[str, Any]:
+def _raised() -> Dict[str, Any]:
     try:
-        p = _cooldown_path()
-        if p.exists():
-            return dict(json.loads(p.read_text(encoding="utf-8")) or {})
-    except Exception:
-        log.debug("emotion_timeline: cooldown read failed", exc_info=True)
-    return {}
+        return dict(json.loads(_raised_path().read_text(encoding="utf-8")) or {})
+    except (OSError, ValueError, TypeError):
+        return {}
 
 
-def note_checkin(valence: str, detected: str = "") -> None:
-    """Record that ELI just raised the user's mood — starts the cooldown."""
+def note_checkin(assessment: Dict[str, Any]) -> None:
+    """The mood in `assessment` was raised: it is not raised again until it changes."""
     try:
-        _cooldown_path().write_text(
-            json.dumps({"ts": time.time(), "valence": valence, "detected": detected}),
-            encoding="utf-8")
-    except Exception:
-        log.debug("emotion_timeline: cooldown write failed", exc_info=True)
-
-
-def checkin_allowed(valence: str) -> bool:
-    """False while inside the cooldown for this valence — ELI must not nag."""
-    prev = last_checkin()
-    if not prev:
-        return True
-    cooldown = float(_knob("cog.emotion_cooldown_min", CHECKIN_COOLDOWN_S / 60.0)) * 60.0
-    if (time.time() - float(prev.get("ts") or 0.0)) < cooldown:
-        return False
-    return True
+        _raised_path().write_text(json.dumps({"ts": time.time(), "state": assessment.get("state", ""),
+                                              "since": assessment.get("since", 0.0)}), encoding="utf-8")
+    except OSError:
+        log.debug("emotion_timeline: raised mood not kept", exc_info=True)
 
 
 def assess(user_id: str = "", session_id: str = "") -> Dict[str, Any]:
-    """Measure the user's current emotional state and whether it is worth raising.
-
-    Returns evidence only — no phrasing. Keys:
-      state            'negative' | 'positive' | 'neutral' | '' — the sign of the latent valence
-                       (eli/cognition/affect_state) when it stands clear of neutral and of its doubt
-      affect           the state itself: valence, arousal, their spread, reads, time constant
-      dominant         the most common emotion in the sustained run
-      run_length       how many consecutive reads share the state
-      confidence       the chance the state's sign is meant
-      transition       {from, to} when the state just changed, else {}
-      trigger_action   ELI's action on the turn the state turned (may be '')
-      trigger_text     the utterance where it turned (may be '')
-      baseline         this user's norm (see baseline())
-      unusual          True when the run departs from that norm
-      should_checkin   True when a proactive check-in is warranted RIGHT NOW
-      reason           why should_checkin is what it is (for logs/telemetry)
-    """
-    out: Dict[str, Any] = {
-        "state": "", "dominant": "", "run_length": 0, "confidence": 0.0,
-        "transition": {}, "trigger_action": "", "trigger_text": "",
-        "baseline": baseline(user_id), "unusual": False,
-        "should_checkin": False, "reason": "",
-    }
+    """The mood the reads add up to and whether to raise it now: state (negative, positive, neutral), the chance
+    it is meant, the reads it has held over, when it set in and what ELI had just done and the user said then,
+    whether it lies beyond their own usual range, and should_checkin with its reason. A mood is raised once."""
+    out: Dict[str, Any] = {"state": "", "dominant": "", "run_length": 0, "confidence": 0.0, "since": 0.0,
+                           "transition": {}, "trigger_action": "", "trigger_text": "", "unusual": False,
+                           "should_checkin": False, "reason": ""}
     if not enabled():
-        out["reason"] = "disabled"
-        return out
-
-    window_h = float(_knob("cog.emotion_window_hours", SUSTAINED_WINDOW_HOURS))
-    min_reads = int(_knob("cog.emotion_run_length", SUSTAINED_MIN_READS))
-    rows = recent(limit=SUSTAINED_WINDOW * 2, user_id=user_id, within_hours=window_h)
+        return {**out, "reason": "disabled"}
+    from eli.cognition.affect_state import HOW_MANY_READS, estimate
+    rows = recent(limit=HOW_MANY_READS, user_id=user_id)
     if not rows:
-        out["reason"] = "no reads in window"
-        return out
-    from eli.cognition.affect_state import estimate as _affect
-    affect = _affect(user_id, rows=rows, now=time.time())
-    head_valence = affect.label or "neutral"
-    out["state"] = head_valence
-    out["affect"] = affect.as_dict()
-    out["confidence"] = round(float(affect.confidence), 3)
-    run: List[Dict[str, Any]] = []
-    for r in rows[:SUSTAINED_WINDOW]:
-        if head_valence == "neutral" or r["valence"] != head_valence:
-            break
-        run.append(r)
-    out["run_length"] = len(run)
+        return {**out, "reason": "no reads"}
+    affect = estimate(user_id, rows=rows)
+    run = [r for r in rows if float(r.get("confidence") or 0.0) > 0.0][:affect.run_length]
     counts: Dict[str, int] = {}
     for r in run:
         counts[r["detected"]] = counts.get(r["detected"], 0) + 1
-    out["dominant"] = max(counts.items(), key=lambda kv: kv[1])[0] if counts else ""
-    if run and len(rows) > len(run):
-        prior = rows[len(run)]
-        if prior["valence"] != head_valence:
-            out["transition"] = {"from": prior["valence"], "to": head_valence}
-            edge = run[-1]
-            out["trigger_action"] = str(edge["eli_prior_action"] or "")
-            out["trigger_text"] = str(edge["user_text"] or "")[:200]
-    base = out["baseline"]
-    if base.get("credible"):
-        if head_valence == "negative" and base["negative_share"] < 0.5:
-            out["unusual"] = True
-        elif head_valence == "positive" and base["positive_share"] < 0.5:
-            out["unusual"] = True
-    if head_valence == "neutral":
-        out["reason"] = ("neutral state — nothing to raise" if abs(affect.valence) < 1e-9
-                         else f"valence {affect.valence:+.2f} ± {affect.var_valence ** 0.5:.2f}, confidence "
-                              f"{affect.confidence:.2f} — a spike or a doubt, not a state")
-    elif len(run) < min_reads:
-        out["reason"] = f"run of {len(run)} < {min_reads} — a spike, not a state"
-    elif not checkin_allowed(head_valence):
-        out["reason"] = "inside check-in cooldown"
+    out.update(state=affect.label or "neutral", affect=affect.as_dict(), confidence=round(affect.confidence, 3),
+               run_length=affect.run_length, dominant=max(counts, key=counts.get) if counts else "",
+               unusual=affect.unusual, since=float(run[-1]["ts"]) if run else 0.0)
+    if affect.transition and run:
+        out.update(transition=dict(affect.transition), trigger_action=str(run[-1]["eli_prior_action"] or ""),
+                   trigger_text=str(run[-1]["user_text"] or "")[:200])
+    raised = _raised()
+    if out["state"] == "neutral":
+        out["reason"] = f"valence {affect.valence:+.2f} ± {affect.var_valence ** 0.5:.2f}: no mood stands out"
+    elif raised.get("state") == out["state"] and float(raised.get("since") or -1.0) == out["since"]:
+        out["reason"] = "already raised"
     else:
         out["should_checkin"] = True
-        out["reason"] = (f"sustained {head_valence} across {len(run)} reads, valence "
-                         f"{affect.valence:+.2f} ± {affect.var_valence ** 0.5:.2f} (dominant: {out['dominant']})")
+        out["reason"] = (f"{out['state']} across {affect.run_length} reads, valence {affect.valence:+.2f} "
+                         f"± {affect.var_valence ** 0.5:.2f}")
+    return out
+
+
+def facts(assessment: Dict[str, Any]) -> List[str]:
+    """What the assessment shows, as sentences about the user for the model to reason from."""
+    a = assessment
+    out = [f"They have read as {a['dominant'] or a['state']} across the last {a['run_length']} exchanges."]
+    if a.get("unusual"):
+        out.append("That is beyond their own usual range.")
+    if a.get("transition"):
+        out.append(f"The shift was {a['transition']['from']} → {a['transition']['to']}.")
+    if a.get("trigger_action"):
+        out.append(f"It turned right after you ran {a['trigger_action']}.")
+    if a.get("trigger_text"):
+        out.append(f"They said: \"{a['trigger_text']}\"")
     return out
 
 
 def evidence_block(user_id: str = "", session_id: str = "") -> str:
-    """The assessment as a compact block for the model to reason over.
-
-    Deliberately states the measurement and hands the decision to the model: it
-    chooses whether and how to raise it, so the wording is ELI's, never a
-    template. Empty when there is nothing worth saying.
-    """
+    """The mood for the prompt when it is worth raising, noted as raised; empty otherwise."""
     a = assess(user_id=user_id, session_id=session_id)
     if not a.get("should_checkin"):
         return ""
-    bits = [f"The user has read as {a['dominant']} across the last {a['run_length']} "
-            f"exchanges (mean confidence {a['confidence']:.2f})"]
-    if a.get("unusual"):
-        b = a["baseline"]
-        bits.append(f"which is unusual for them — normally they read "
-                    f"{b['dominant']} over {b['reads']} prior reads")
-    if a.get("transition"):
-        bits.append(f"the shift was {a['transition']['from']} → {a['transition']['to']}")
-    if a.get("trigger_action"):
-        bits.append(f"immediately after you ran {a['trigger_action']}")
-    measurement = "; ".join(bits) + "."
-    return (
-        "[Emotional state — measured, not inferred from this message alone: "
-        f"{measurement} If it fits naturally, acknowledge it in your own words and "
-        "offer something useful — checking whether something you did landed badly if "
-        "they seem negative, or building on it if they seem positive. Judge for "
-        "yourself whether raising it helps right now; if it would interrupt or feel "
-        "intrusive, say nothing about it and just answer. Never quote these numbers "
-        "or mention that you measured anything.]"
-    )
+    note_checkin(a)
+    return ("[Emotional state — measured, not inferred from this message alone: " + " ".join(facts(a))
+            + " If it fits naturally, acknowledge it in your own words and offer something useful — checking whether "
+              "something you did landed badly if they seem negative, or building on it if they seem positive. Judge for "
+              "yourself whether raising it helps right now; if it would interrupt or feel intrusive, say nothing about "
+              "it and just answer. Never quote these numbers or mention that you measured anything.]")
 
 
-def trend_line(user_id: str = "", limit: int = 6) -> str:
-    """One-line recent trend for the system prompt — context, not a prompt to act.
-
-    This runs on every turn (unlike `evidence_block`, which only fires when a
-    check-in is warranted) so ELI always has continuity on how the conversation
-    has been feeling.
-    """
-    rows = recent(limit=limit, user_id=user_id,
-                  within_hours=float(_knob("cog.emotion_window_hours", SUSTAINED_WINDOW_HOURS)))
-    if len(rows) < 2:
-        return ""
+def trend_line(user_id: str = "", limit: int = 6, session_id: str = "") -> str:
+    """This conversation's reads, oldest first, when they are not all neutral."""
+    if not session_id:
+        try:
+            from eli.kernel.request_context import turn_session
+            session_id = turn_session() or ""
+        except (ImportError, LookupError):
+            session_id = ""
+    rows = recent(limit=limit, user_id=user_id, session_id=session_id)
     seq = [str(r["detected"]) for r in reversed(rows)]
-    if len(set(seq)) == 1 and seq[0] == "neutral":
+    if len(seq) < 2 or set(seq) == {"neutral"}:
         return ""
     return f"[Recent emotional read of the user, oldest→newest: {' → '.join(seq)}.]"

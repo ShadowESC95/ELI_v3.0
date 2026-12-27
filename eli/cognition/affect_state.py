@@ -60,6 +60,7 @@ class AffectState:
     confidence: float = 0.0
     run_length: int = 0
     transition: Dict[str, str] = field(default_factory=dict)
+    unusual: bool = False
     at: float = 0.0
 
     @property
@@ -74,7 +75,7 @@ class AffectState:
                 "sd_arousal": round(math.sqrt(max(self.var_arousal, 0.0)), 3),
                 "reads": self.reads, "tau_minutes": self.tau_minutes, "q_scale": self.q_scale, "label": self.label,
                 "confidence": round(self.confidence, 3), "run_length": self.run_length,
-                "transition": dict(self.transition)}
+                "transition": dict(self.transition), "unusual": self.unusual}
 
 
 def _phi(z: float) -> float:
@@ -223,6 +224,16 @@ def trajectory(rows: Sequence[Dict[str, Any]], tau_minutes: Optional[float] = No
              "arousal": s[2], "sd_arousal": math.sqrt(max(s[3], 0.0))} for o, s in zip(obs, states)]
 
 
+def _beyond_usual(valence: float, var: float, before: Sequence[float]) -> bool:
+    """Whether the state lies beyond where this user's state sat before this mood set in: its mean, by Z_SIG of
+    that spread with the state's own doubt added. Under two states before it, nothing is known to be usual."""
+    if len(before) < 2:
+        return False
+    mean = sum(before) / len(before)
+    spread = sum((v - mean) ** 2 for v in before) / len(before)
+    return abs(valence - mean) >= Z_SIG * math.sqrt(spread + var)
+
+
 def _label_of(valence: float, var: float) -> str:
     if abs(valence) < STATE_MIN:
         return "neutral"
@@ -262,14 +273,13 @@ def estimate(user_id: str = "", *, rows: Optional[Sequence[Dict[str, Any]]] = No
         if sgn != head:
             break
         run += 1
-    transition: Dict[str, str] = {}
-    if len(signs) >= 2 and signs[-1] != signs[-2]:
-        names = {1: "positive", -1: "negative", 0: "neutral"}
-        transition = {"from": names[signs[-2]], "to": names[signs[-1]]}
+    names = {1: "positive", -1: "negative", 0: "neutral"}
+    transition = {"from": names[signs[-run - 1]], "to": label} if 0 < run < len(signs) else {}
     confidence = 2.0 * _phi(abs(x_v) / math.sqrt(p_v)) - 1.0 if p_v > 0 else (1.0 if x_v else 0.0)
     return AffectState(valence=x_v, arousal=x_a, var_valence=p_v, var_arousal=p_a, reads=len(obs),
                        tau_minutes=tau, q_scale=q, label=label, confidence=max(0.0, min(1.0, confidence)),
-                       run_length=run, transition=transition, at=at)
+                       run_length=run, transition=transition, unusual=bool(head) and _beyond_usual(
+                           x_v, p_v, [s[0] for s in states[:len(states) - run]]), at=at)
 
 
 __all__ = ["AffectState", "SURPRISE_95", "SURPRISE_WINDOW", "FLOOR_PRIOR", "FLOOR_MEASURED_AT", "IDENTIFY_MIN_READS", "Q_GRID", "STATE_MIN", "TAU_GRID_MINUTES", "Z_SIG",

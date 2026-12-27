@@ -1018,20 +1018,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                         from eli.cognition import emotion_timeline as _et
                         _ea = _et.assess()
                         if _ea.get("should_checkin") and not _foreground_busy():
-                            _facts = [f"They have read as {_ea['dominant']} across the last "
-                                      f"{_ea['run_length']} exchanges."]
-                            if _ea.get("unusual"):
-                                _facts.append(
-                                    f"That is unusual for them — they normally read "
-                                    f"{_ea['baseline'].get('dominant', 'neutral')}.")
-                            if _ea.get("transition"):
-                                _facts.append(f"The shift was "
-                                              f"{_ea['transition']['from']} → {_ea['transition']['to']}.")
-                            if _ea.get("trigger_action"):
-                                _facts.append(f"It turned right after you ran "
-                                              f"{_ea['trigger_action']}.")
-                            if _ea.get("trigger_text"):
-                                _facts.append(f"They said: \"{_ea['trigger_text']}\"")
+                            _facts = _et.facts(_ea)
 
                             from eli.cognition.inference_broker import get_broker as _eb
                             from eli.cognition.gguf_inference import (
@@ -1070,7 +1057,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                                     set_pending_proposal(_line, summary="emotional check-in")
                                 except Exception:
                                     log.debug("[PROACTIVE] check-in proposal store skipped")
-                                _et.note_checkin(_ea.get("state", ""), _ea.get("dominant", ""))
+                                _et.note_checkin(_ea)
                                 log.debug(f"[PROACTIVE] emotional check-in raised: "
                                           f"{_ea.get('reason', '')}")
                     except Exception as _ece:

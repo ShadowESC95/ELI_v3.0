@@ -1,129 +1,98 @@
-"""Affect must change what ELI DOES, not only how it sounds.
-
-The stack already detected emotion well; it just never reached a decision. These tests
-pin the behavioural half: frustration shortens and stops hedging, low mood holds
-non-urgent initiative, a weak read changes nothing, and crisis states stay with the
-crisis path rather than being answered with a tone tweak.
-"""
+"""How the user feels changes what ELI does: frustration shortens and stops hedging, a low mood holds ELI's own
+initiative, one read changes nothing, and crisis stays with the crisis path. Real reads through the real stores."""
 from __future__ import annotations
 
+import time
 
-from eli.cognition import affect_policy as ap
+import pytest
 
-
-def _tone(monkeypatch, detected, confidence=0.9):
-    monkeypatch.setattr("eli.cognition.tone_adaptor.current_tone",
-                        lambda: {"tone": detected, "detected": detected,
-                                 "source": "auto", "confidence": confidence})
+from eli.cognition import affect_policy as ap, emotion_timeline as et, tone_adaptor
 
 
-def _runs(monkeypatch, n):
-    """n angry reads in a row, minutes apart, as the timeline keeps them."""
-    import time as _t
-    now = _t.time()
-    monkeypatch.setattr("eli.cognition.emotion_timeline.recent",
-                        lambda **k: [{"detected": "angry", "valence": "negative", "confidence": 0.9,
-                                      "ts": now - 300.0 * (i + 1), "arousal": None} for i in range(n)])
+@pytest.fixture(autouse=True)
+def fresh_reads():
+    def clear():
+        conn = et._connect()
+        try:
+            et._ensure(conn)
+            conn.execute("DELETE FROM emotion_events")
+            conn.commit()
+        finally:
+            conn.close()
+    clear()
+    tone_adaptor.note_user_text("")
+    yield
+    clear()
+    tone_adaptor.note_user_text("")
 
 
-def test_neutral_changes_nothing(monkeypatch):
-    _tone(monkeypatch, "neutral")
-    p = ap.current_policy()
-    assert not p.active
+def _said(words: str) -> None:
+    tone_adaptor.note_user_text(words)
 
 
-def test_a_weak_read_changes_nothing(monkeypatch):
-    """Below the confidence bar the detectors are guessing, and a guess must not
-    silently alter behaviour."""
-    _tone(monkeypatch, "angry", confidence=0.2)
+def _reads(emotion: str, n: int, *, confidence: float = 0.9) -> None:
+    """n reads of `emotion`, five minutes apart, the last a minute ago."""
+    for i in range(n):
+        assert et.record(emotion, confidence=confidence, source="text", user_text=f"read {i}")
+    conn = et._connect()
+    try:
+        ids = [r[0] for r in conn.execute("SELECT id FROM emotion_events ORDER BY id").fetchall()]
+        now = time.time()
+        for back, rid in enumerate(reversed(ids)):
+            conn.execute("UPDATE emotion_events SET ts = ? WHERE id = ?", (now - 60.0 - 300.0 * back, rid))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_neutral_changes_nothing():
+    _said("what time is the train tomorrow")
+    assert not ap.current_policy().active
+
+
+def test_one_read_changes_nothing():
+    _said("this is so annoying")
     p = ap.current_policy()
     assert not p.active and p.reason == "no confident read"
 
 
-def test_frustration_shortens_and_stops_hedging(monkeypatch):
-    _tone(monkeypatch, "irritated")
-    _runs(monkeypatch, 0)
+def test_frustration_held_over_reads_shortens_stops_hedging_and_holds_initiative():
+    _reads("angry", 4)
+    _said("this is infuriating")
     p = ap.current_policy()
     assert p.prefer_brevity and p.prefer_certainty and p.defer_proactive
-    assert "irritated" in p.reason
+    assert p.offer_to_take_over, "a mood held over several reads is a pattern"
+    assert ap.should_defer_proactive() == (True, p.reason)
+    directive = ap.directive()
+    assert "briefly" in directive.lower() and "angry" not in directive.lower()
 
 
-def test_repeated_failure_makes_eli_offer_to_take_over(monkeypatch):
-    _tone(monkeypatch, "angry")
-    _runs(monkeypatch, 3)
-    assert ap.current_policy().offer_to_take_over is True
-
-
-def test_a_single_bad_turn_is_not_a_pattern(monkeypatch):
-    _tone(monkeypatch, "angry")
-    _runs(monkeypatch, 1)
-    assert ap.current_policy().offer_to_take_over is False
-
-
-def test_low_mood_holds_non_urgent_initiative(monkeypatch):
-    _tone(monkeypatch, "sad")
+def test_a_low_mood_holds_initiative_without_offering_to_take_over():
+    _reads("sad", 4)
+    _said("i'm heartbroken")
     p = ap.current_policy()
-    assert p.defer_proactive is True
+    assert p.defer_proactive and p.prefer_brevity and not p.offer_to_take_over
 
 
-def test_crisis_states_are_left_to_the_crisis_path(monkeypatch):
-    """Softening behaviour is not a substitute for the crisis guard."""
-    _tone(monkeypatch, "hopeless")
-    p = ap.current_policy()
-    assert not p.active
-    assert "crisis" in p.reason
-
-
-def test_positive_mood_does_not_suppress_anything(monkeypatch):
-    _tone(monkeypatch, "joyful")
+def test_a_good_mood_holds_nothing_back():
+    _reads("joyful", 4)
+    _said("this made my day")
     assert ap.current_policy().defer_proactive is False
-
-
-def test_unavailable_detectors_degrade_to_neutral(monkeypatch):
-    def boom():
-        raise RuntimeError("detector down")
-    monkeypatch.setattr("eli.cognition.tone_adaptor.current_tone", boom)
-    assert not ap.current_policy().active
-
-
-def test_directive_states_the_behaviour_not_the_mood(monkeypatch):
-    _tone(monkeypatch, "irritated")
-    _runs(monkeypatch, 0)
-    d = ap.directive()
-    assert d and "briefly" in d.lower()
-    assert "irritated" not in d.lower()
-
-
-def test_directive_is_empty_when_inactive(monkeypatch):
-    _tone(monkeypatch, "neutral")
     assert ap.directive() == ""
 
 
-def test_proactive_suggestions_are_held_when_the_user_is_frustrated(monkeypatch):
-    """The whole point — emotion reaching a decision, not just the wording."""
-    monkeypatch.setattr(ap, "current_policy",
-                        lambda user_id="": ap.AffectPolicy(defer_proactive=True,
-                                                           reason="frustrated"))
-    defer, why = ap.should_defer_proactive()
-    assert defer is True and why == "frustrated"
+def test_a_voice_read_as_hopeless_is_the_crisis_paths():
+    from eli.perception import voice_profile
+    voice_profile.set_last_tone({"ok": True, "emotion": "hopeless", "emotion_confidence": 0.9})
+    try:
+        p = ap.current_policy()
+    finally:
+        voice_profile.set_last_tone({})
+    assert not p.active and "crisis" in p.reason
 
 
-def test_emotional_checkin_is_not_gated_by_the_same_path():
-    """A low mood is the reason to ask how someone is — it must not suppress that."""
-    import inspect
-    from eli.planning import proactive_daemon
-    src = inspect.getsource(proactive_daemon)
-    idx = src.index("emotion_checkin")
-    window = src[max(0, idx - 2000):idx]
-    assert "_should_emit(\"emotion_checkin\"" not in window
-
-
-def test_a_standing_state_is_named_by_one_table_for_the_tone_and_the_policy():
-    """The policy called a standing negative state 'frustrated' and the tone called it 'irritated',
-    each from its own table. One table (emotion_timeline) names it for both, in words both know."""
-    from eli.cognition import affect_policy, emotion_timeline, tone_adaptor
-    assert tone_adaptor._STATE_AS_EMOTION is emotion_timeline.STATE_AS_EMOTION
-    for sign, emotion in emotion_timeline.STATE_AS_EMOTION.items():
-        assert emotion_timeline.valence_of(emotion) == sign
+def test_a_standing_mood_is_named_by_one_table_for_the_tone_and_the_policy():
+    for sign, emotion in et.STATE_AS_EMOTION.items():
+        assert et.valence_of(emotion) == sign
         assert emotion in tone_adaptor._RESPONSE_POLICY
-    assert emotion_timeline.STATE_AS_EMOTION["negative"] in affect_policy._FRUSTRATED, "met as frustration is"
+    assert et.STATE_AS_EMOTION["negative"] in ap._FRUSTRATED

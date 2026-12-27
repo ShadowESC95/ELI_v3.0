@@ -1,15 +1,11 @@
-"""Emotion timeline — persistence, baseline, and the proactive check-in gates.
-
-Isolation: the test sandbox points ELI_DATA_DIR at the run's own folder, so these write to a throwaway
-user.sqlite3 and never touch the live store.
-Each test clears the table first — run-length and baseline maths are counts, so
-leftover rows from a sibling test would silently change the answer.
-"""
+"""How the user has been feeling: reads kept in the real store (the sandbox's user.sqlite3), dated as written, and
+the mood they add up to, raised once."""
 import time
 
 import pytest
 
 from eli.cognition import emotion_timeline as et
+from eli.perception import voice_profile
 
 
 def _clear():
@@ -20,82 +16,66 @@ def _clear():
         conn.commit()
     finally:
         conn.close()
-    et._last_key = ""
-    et._last_key_ts = 0.0
-    p = et._cooldown_path()
-    if p.exists():
-        p.unlink()
-
-
-_CLOCK = {"t": 0.0, "last_text": None}
-_READ_GAP_S = 300.0
-
-
-def _clock_now() -> float:
-    return _CLOCK["t"]
+    et._last_turn = ""
+    et._raised_path().unlink(missing_ok=True)
 
 
 @pytest.fixture(autouse=True)
-def clean_slate(monkeypatch):
+def clean_slate():
     _clear()
-    _CLOCK["t"] = time.time() - _READ_GAP_S * 64
-    _CLOCK["last_text"] = None
-    real_record = et.record
-
-    def spaced(detected, *args, **kwargs):
-        text = kwargs.get("user_text", "")
-        if text != _CLOCK["last_text"]:
-            _CLOCK["t"] += _READ_GAP_S
-            _CLOCK["last_text"] = text
-        return real_record(detected, *args, **kwargs)
-
-    monkeypatch.setattr(et.time, "time", _clock_now)
-    monkeypatch.setattr(et, "record", spaced)
+    voice_profile.set_last_tone({})
     yield
     _clear()
 
 
+def _date_reads(gap_s=300.0):
+    """Every read five minutes after the one before, the last a minute ago, in the order written."""
+    conn = et._connect()
+    try:
+        ids = [r[0] for r in conn.execute("SELECT id FROM emotion_events ORDER BY id").fetchall()]
+        now = time.time()
+        for back, rid in enumerate(reversed(ids)):
+            conn.execute("UPDATE emotion_events SET ts = ? WHERE id = ?", (now - 60.0 - gap_s * back, rid))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def _seed(emotion, n, *, user_id="u1", confidence=0.8, action="", prefix="turn"):
-    """Write n reads, each with distinct text so the dedupe guard lets them through."""
     for i in range(n):
-        assert et.record(emotion, expressed="calm", confidence=confidence,
-                         source="fused", user_text=f"{prefix}-{emotion}-{i}",
-                         user_id=user_id, eli_prior_action=action)
+        assert et.record(emotion, expressed="calm", confidence=confidence, source="text",
+                         user_text=f"{prefix}-{emotion}-{i}", user_id=user_id, eli_prior_action=action)
+    _date_reads()
 
 
 def test_record_and_read_back():
     assert et.record("irritated", expressed="calm", confidence=0.7, source="text",
-                     user_text="ugh this again", user_id="u1")
+                     user_text="the printer jammed again", user_id="u1")
     rows = et.recent(limit=5, user_id="u1")
-    assert len(rows) == 1
-    assert rows[0]["detected"] == "irritated"
-    assert rows[0]["valence"] == "negative"
-    assert rows[0]["user_text"] == "ugh this again"
+    assert [(r["detected"], r["valence"], r["user_text"]) for r in rows] == [
+        ("irritated", "negative", "the printer jammed again")]
 
 
-def test_dedupe_blocks_double_write_for_one_turn():
-    """_build_enhanced_system can run twice per turn; the read must count once."""
-    assert et.record("sad", user_text="same utterance", user_id="u1", confidence=0.8)
-    assert not et.record("sad", user_text="same utterance", user_id="u1", confidence=0.8)
+def test_one_read_is_kept_per_turn():
+    from eli.kernel import request_context
+    token = request_context.request_id_var.set("turn-1")
+    try:
+        assert et.record("sad", user_text="the same words", user_id="u1", confidence=0.8)
+        assert not et.record("sad", user_text="the same words", user_id="u1", confidence=0.8)
+    finally:
+        request_context.request_id_var.reset(token)
     assert len(et.recent(user_id="u1")) == 1
 
 
-def test_empty_emotion_is_not_recorded():
+def test_an_empty_read_is_not_kept():
     assert not et.record("", user_text="x", user_id="u1")
     assert et.recent(user_id="u1") == []
 
 
-def test_reads_come_back_newest_first_within_one_second():
-    for i, emo in enumerate(["calm", "happy", "sad"]):
-        et.record(emo, user_text=f"t{i}", user_id="u1", confidence=0.8)
-    rows = et.recent(user_id="u1")
-    assert [r["detected"] for r in rows] == ["sad", "happy", "calm"]
-
-
-def test_user_scoping():
+def test_reads_come_back_newest_first_and_each_users_own():
     _seed("happy", 2, user_id="alice")
     _seed("sad", 3, user_id="bob")
-    assert len(et.recent(user_id="alice")) == 2
+    assert [r["detected"] for r in et.recent(user_id="alice")] == ["happy", "happy"]
     assert len(et.recent(user_id="bob")) == 3
 
 
@@ -109,147 +89,96 @@ def test_valence_classification(emotion, expected):
     assert et.valence_of(emotion) == expected
 
 
-def test_single_spike_does_not_trigger_checkin():
-    """One bad sentence is not a mood — this is the guard against nagging. The state behind the
-    reads stays neutral: one read moves it a little, not clear of neutral."""
+def test_one_bad_sentence_is_not_a_mood():
     _seed("calm", 4)
-    _seed("irritated", 1)
+    _seed("irritated", 1, prefix="later")
     a = et.assess(user_id="u1")
-    assert a["state"] == "neutral"
-    assert a["affect"]["valence"] < 0 and a["run_length"] == 0
-    assert not a["should_checkin"]
-    assert "spike" in a["reason"]
+    assert a["state"] == "neutral" and a["affect"]["valence"] < 0
+    assert not a["should_checkin"] and "no mood" in a["reason"]
 
 
-def test_sustained_negative_run_triggers_checkin():
-    _seed("irritated", et.SUSTAINED_MIN_READS)
+@pytest.mark.parametrize("emotion,state", [("irritated", "negative"), ("joyful", "positive")])
+def test_a_mood_held_over_reads_is_raised(emotion, state):
+    _seed(emotion, 3)
     a = et.assess(user_id="u1")
-    assert a["state"] == "negative"
-    assert a["run_length"] >= et.SUSTAINED_MIN_READS
-    assert a["dominant"] == "irritated"
-    assert a["should_checkin"]
+    assert a["state"] == state and a["run_length"] == 3 and a["dominant"] == emotion
+    assert a["should_checkin"] and "±" in a["reason"]
+    assert a["affect"]["reads"] == 3 and 0 < a["confidence"] <= 1
 
 
-def test_sustained_positive_run_triggers_checkin():
-    _seed("joyful", et.SUSTAINED_MIN_READS)
-    a = et.assess(user_id="u1")
-    assert a["state"] == "positive"
-    assert a["should_checkin"]
+def test_reads_the_reader_was_unsure_of_raise_nothing():
+    _seed("irritated", 3, confidence=0.3)
+    assert not et.assess(user_id="u1")["should_checkin"]
 
 
-def test_low_confidence_run_does_not_trigger():
-    _seed("sad", et.SUSTAINED_MIN_READS + 1, confidence=0.1)
-    a = et.assess(user_id="u1")
-    assert not a["should_checkin"]
-    assert "confidence" in a["reason"]
+def test_calm_reads_raise_nothing():
+    _seed("calm", 5)
+    assert not et.assess(user_id="u1")["should_checkin"]
 
 
-def test_neutral_state_never_triggers():
-    _seed("neutral", 6)
-    a = et.assess(user_id="u1")
-    assert a["state"] == "neutral"
-    assert not a["should_checkin"]
-
-
-def test_cooldown_blocks_a_second_checkin():
-    _seed("angry", et.SUSTAINED_MIN_READS + 1)
-    assert et.assess(user_id="u1")["should_checkin"]
-    et.note_checkin("negative", "angry")
-    a = et.assess(user_id="u1")
-    assert not a["should_checkin"]
-    assert "cooldown" in a["reason"]
-
-
-def test_no_reads_is_reported_not_guessed():
-    a = et.assess(user_id="nobody")
-    assert not a["should_checkin"]
-    assert a["state"] == ""
-    assert "no reads" in a["reason"]
-
-
-def test_transition_and_trigger_action_are_captured():
-    """The whole point of 'was it something I did' — the action at the turn it turned."""
-    _seed("calm", 3, action="CHAT")
-    _seed("irritated", et.SUSTAINED_MIN_READS, action="OPEN_APP")
-    a = et.assess(user_id="u1")
-    assert a["transition"] == {"from": "neutral", "to": "negative"}
-    assert a["trigger_action"] == "OPEN_APP"
-    assert a["trigger_text"]
-
-
-def test_baseline_is_not_credible_without_enough_history():
-    _seed("happy", 3)
-    b = et.baseline("u1")
-    assert b["reads"] == 3
-    assert not b["credible"]
-
-
-def test_baseline_credible_and_dominant():
-    _seed("calm", et.BASELINE_MIN_READS + 2)
-    b = et.baseline("u1")
-    assert b["credible"]
-    assert b["dominant"] == "calm"
-    assert b["negative_share"] == 0.0
-
-
-def test_negative_run_is_unusual_for_a_normally_calm_user():
-    _seed("calm", et.BASELINE_MIN_READS + 2, prefix="base")
-    _seed("irritated", et.SUSTAINED_MIN_READS, prefix="now")
-    a = et.assess(user_id="u1")
-    assert a["baseline"]["credible"]
-    assert a["unusual"]
-    assert a["should_checkin"]
-
-
-def test_negative_run_is_not_unusual_for_a_habitually_negative_user():
-    """Someone whose baseline IS negative must not be flagged as a change."""
-    _seed("irritated", et.BASELINE_MIN_READS + 2, prefix="base")
-    a = et.assess(user_id="u1")
-    assert a["baseline"]["credible"]
-    assert not a["unusual"]
-
-
-def test_evidence_block_empty_when_no_checkin_warranted():
-    _seed("calm", 2)
-    assert et.evidence_block(user_id="u1") == ""
-
-
-def test_evidence_block_states_measurement_and_delegates_wording():
-    _seed("irritated", et.SUSTAINED_MIN_READS + 1, action="RUN_CMD")
+def test_a_mood_is_raised_once_and_a_new_one_is_raised_again():
+    _seed("irritated", 3)
     block = et.evidence_block(user_id="u1")
-    assert block
-    assert "irritated" in block
-    assert "your own words" in block
-    assert "Never quote these numbers" in block
-    assert "You seem" not in block
+    assert block and "measured" in block
+    again = et.assess(user_id="u1")
+    assert not again["should_checkin"] and again["reason"] == "already raised"
+    assert et.evidence_block(user_id="u1") == ""
+    _seed("joyful", 6, prefix="later")
+    turned = et.assess(user_id="u1")
+    assert turned["state"] == "positive" and turned["should_checkin"]
 
 
-def test_trend_line_reports_sequence_oldest_to_newest():
-    for i, emo in enumerate(["calm", "irritated", "angry"]):
-        et.record(emo, user_text=f"s{i}", user_id="u1", confidence=0.8)
-        time.sleep(0.002)
-    line = et.trend_line(user_id="u1")
-    assert "calm → irritated → angry" in line
+def test_no_reads_is_said_not_guessed():
+    a = et.assess(user_id="u1")
+    assert not a["should_checkin"] and a["reason"] == "no reads"
 
 
-def test_trend_line_silent_on_all_neutral():
-    _seed("neutral", 4)
-    assert et.trend_line(user_id="u1") == ""
+def test_when_the_mood_turned_and_what_eli_had_just_done_are_kept():
+    _seed("calm", 4, action="TIME")
+    assert et.record("angry", confidence=0.8, user_text="that is the wrong song", user_id="u1",
+                     eli_prior_action="PLAY_MEDIA")
+    _seed("angry", 2, prefix="after")
+    a = et.assess(user_id="u1")
+    assert a["state"] == "negative" and a["transition"] == {"from": "neutral", "to": "negative"}
+    assert a["trigger_action"] == "PLAY_MEDIA" and a["trigger_text"] == "that is the wrong song"
+    facts = et.facts(a)
+    assert any("PLAY_MEDIA" in f for f in facts) and any("wrong song" in f for f in facts)
 
 
-def test_trend_line_needs_more_than_one_read():
-    _seed("sad", 1)
-    assert et.trend_line(user_id="u1") == ""
+def test_a_low_mood_is_unusual_for_someone_usually_calm_and_not_for_someone_usually_low():
+    _seed("calm", 12, user_id="calm-one")
+    _seed("angry", 3, user_id="calm-one", prefix="later")
+    assert et.assess(user_id="calm-one")["unusual"]
+    _clear()
+    _seed("sad", 12, user_id="low-one")
+    _seed("angry", 3, user_id="low-one", prefix="later")
+    low = et.assess(user_id="low-one")
+    assert low["state"] == "negative" and not low["unusual"]
 
 
-def test_disabled_records_nothing_and_asserts_nothing(monkeypatch):
+def test_the_trend_is_this_conversations_reads_oldest_first():
+    for i, emotion in enumerate(["calm", "irritated", "angry"]):
+        et.record(emotion, user_text=f"t{i}", user_id="u1", session_id="talk-a", confidence=0.8)
+    et.record("joyful", user_text="elsewhere", user_id="u1", session_id="talk-b", confidence=0.8)
+    _date_reads()
+    assert et.trend_line(user_id="u1", session_id="talk-a") == \
+        "[Recent emotional read of the user, oldest→newest: calm → irritated → angry.]"
+
+
+def test_the_trend_says_nothing_for_calm_or_a_single_read():
+    _seed("neutral", 3)
+    assert et.trend_line(user_id="u1", session_id="") == ""
+    _clear()
+    et.record("angry", user_text="one", user_id="u1", session_id="talk-a", confidence=0.8)
+    assert et.trend_line(user_id="u1", session_id="talk-a") == ""
+
+
+def test_turned_off_it_keeps_and_raises_nothing(monkeypatch):
     monkeypatch.setenv("ELI_EMOTION_MEMORY", "0")
     assert not et.enabled()
     assert not et.record("angry", user_text="off", user_id="u1")
     assert et.recent(user_id="u1") == []
-    a = et.assess(user_id="u1")
-    assert not a["should_checkin"]
-    assert a["reason"] == "disabled"
+    assert et.assess(user_id="u1")["reason"] == "disabled"
 
 
 def _reads(labels, *, confidence=0.8, gap_s=60.0, now=None, arousal=None):
@@ -388,11 +317,10 @@ def test_reads_with_no_noise_left_are_weighed_without_dividing_by_nothing():
     assert state.label == "negative" and state.reads == 4
 
 
-def test_a_turn_with_no_sign_is_kept_as_nothing_read_not_as_the_standing_mood(monkeypatch):
+def test_a_turn_with_no_sign_is_kept_as_nothing_read_not_as_the_standing_mood():
     """With nothing read the tone falls back to the affect state; recorded as a read, the state was
     fed its own output and stayed negative for every calm turn after."""
     from eli.cognition import tone_adaptor as ta
-    monkeypatch.setattr(ta, "detect_voice_emotion", lambda: (None, 0.0))
     _seed("angry", 3, confidence=0.7)
     assert et.assess(user_id="u1")["state"] == "negative"
     for i in range(10):

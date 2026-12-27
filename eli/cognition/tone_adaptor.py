@@ -375,16 +375,12 @@ def build_situation_brief(
                 arousal=_arousal,
                 eli_prior_action=prior_action or "",
             )
-            _trend = _et.trend_line(user_id=user_id or "")
+            _trend = _et.trend_line(user_id=user_id or "", session_id=session_id or "")
             if _trend:
                 brief = _prepend_block(brief, _trend)
             _ev = _et.evidence_block(user_id=user_id or "", session_id=session_id or "")
             if _ev:
                 brief = _prepend_block(brief, _ev)
-                _et.note_checkin(
-                    _et.assess(user_id=user_id or "").get("state", ""),
-                    _cur.get("detected") or "",
-                )
         except Exception:
             log.debug("emotion_timeline inject skipped", exc_info=True)
 
