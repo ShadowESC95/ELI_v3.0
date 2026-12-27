@@ -834,7 +834,7 @@ def from_failure_clusters(*, days: float = 14.0, min_count: int = 3, now: Option
     for error, context, count in rows:
         action = _failure_action(context)
         text = str(error or "").strip()
-        if action and text and "mock" not in text.lower():
+        if action and text:
             grouped[(action, text)] = grouped.get((action, text), 0) + int(count or 1)
     rows = [(t, a, n, 0) for (a, t), n in sorted(grouped.items(), key=lambda kv: -kv[1])[:10] if n >= int(min_count)]
     for text, action, count, _unused in rows:

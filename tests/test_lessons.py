@@ -115,6 +115,22 @@ def test_failure_clusters_become_lessons(tmp_path, monkeypatch):
     assert rows[0][1].endswith("check the cause of: no display")
 
 
+def test_a_failure_whose_words_say_mock_is_learned_from_like_any_other(tmp_path, monkeypatch):
+    """Failures whose error said "mock" were left out of the lessons, a filter for test runs that wrote to the real
+    record: a file named a mock-up that kept failing to open never became a lesson."""
+    from eli.memory import Memory
+    db = tmp_path / "agent.sqlite3"
+    mem = Memory(db_path=str(db), db_type="agent")
+    for n in range(3):
+        mem.log_failure(f'OPEN_FILE {{"n": {n}}}', error="kitchen-mockup.png: no such file",
+                        context={"action": "OPEN_FILE", "args": {"path": "~/designs/kitchen-mockup.png"}},
+                        source="executor_post_dispatch")
+    monkeypatch.setattr("eli.core.paths.agent_db_path", lambda: db)
+    assert len(lessons.from_failure_clusters()) == 1
+    applies, change = sqlite3.connect(db).execute("select applies_to, proposed_change from lessons").fetchone()
+    assert applies == "OPEN_FILE" and "kitchen-mockup.png: no such file" in change
+
+
 def test_a_lesson_worse_than_the_baseline_is_retired_and_one_not_shown_worse_is_not(conn):
     lid = lessons.propose("SCREENSHOT", "t2", ["e"], "check", now=1000.0, conn=conn, baseline=(0.9, 20))
     for i, ok in enumerate([True, True, False, True]):
