@@ -301,6 +301,25 @@ _MQS_QUESTION_START = re.compile(
     r"tell|give|show|explain|list|describe|find|check)\b"
 )
 
+
+def _separate_questions(said: str) -> list:
+    """The questions of a message to answer one by one, at most four: more than one of six words or more,
+    each starting as a question and none following on from the one before ("or", "and", "but", "so"), in
+    a message of over 25 words that is not one talk about ELI itself, its own doing or a complaint about
+    it ("did you even open it? have you been making this up?"), which is answered whole
+    (self_claims.asks_about_own_behaviour, correction_patterns.complains_about_eli). [] otherwise."""
+    if said.count("?") < 2 or len(said.split()) <= 25:
+        return []
+    segs = [p.strip() for p in said.split("?") if len(p.strip().split()) >= 6]
+    if (len(segs) < 2 or any(re.match(r"(?i)(?:or|and|but|so)\b", seg) for seg in segs[1:])
+            or not all(_MQS_QUESTION_START.match(seg) for seg in segs)):
+        return []
+    from eli.cognition.correction_patterns import complains_about_eli
+    from eli.cognition.self_claims import asks_about_own_behaviour
+    if asks_about_own_behaviour(said) or complains_about_eli(said):
+        return []
+    return segs[:4]
+
 _ELI_PHASE19_DETAIL_FOLLOWUP_RX = re.compile(
     r"(?:"
     r"^\s*please\s+do\b"
@@ -3684,115 +3703,93 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
         try:
             _mqs_raw = str(user_input or "").strip()
-            _mqs_q_count = _mqs_raw.count("?")
-            _mqs_total_words = len(_mqs_raw.split())
-            _mqs_low = _mqs_raw.lower()
-            _CONVERSATIONAL_MARKERS = (
-                "you are ", "you're ", "you keep ", "you said ", "you were ",
-                "you've ", "you have been", "why are you", "why did you",
-                "why do you", "have you actually", "have you really",
-                "i am grand", "i don't need", "i dont need",
-                "what the fuck", "what the hell", "wtf", "happened to your",
-                "did you actually", "did you really", "did you even",
-                "are you actually", "are you really", "are you even", "are you just",
-                "made up", "making it up", "making things up", "nonsense",
-            )
-            _mqs_conversational = any(m in _mqs_low for m in _CONVERSATIONAL_MARKERS)
-            if _mqs_q_count > 1 and _mqs_total_words > 25 and not _mqs_conversational and not _crisis:
-                _mqs_parts = _mqs_raw.split("?")
-                _mqs_segs = [p.strip() for p in _mqs_parts
-                             if len(p.strip().split()) >= 6]
-                if any(re.match(r"(?i)(?:or|and|but|so)\b", seg) for seg in _mqs_segs[1:]):
-                    _mqs_segs = []
-                if not all(_MQS_QUESTION_START.match(seg) for seg in _mqs_segs):
-                    _mqs_segs = []
-                if len(_mqs_segs) >= 2:
-                    _mqs_segs = _mqs_segs[:4]
-                    log.debug(
-                        "[ENGINE] multi-question split: %d sub-questions from %r",
-                        len(_mqs_segs), _mqs_raw[:80],
-                    )
-                    _mqs_kwargs = {k: v for k, v in kwargs.items()}
-                    _mqs_responses = []
-                    for _mqs_seg in _mqs_segs:
-                        _mqs_q = _mqs_seg.rstrip("?").strip() + "?"
-                        try:
-                            _mqs_meta_before = str((self._last_request_meta or {}).get("request_id") or "")
-                            _mqs_r = self.process(
-                                _mqs_q, source=source, stream=False,
-                                reasoning_mode=reasoning_mode, **_mqs_kwargs,
-                            )
-                            _mqs_conf = None
-                            _mqs_acted = isinstance(_mqs_r, dict) and (
-                                str(_mqs_r.get("action") or "").upper() not in ("", "CHAT", "UNKNOWN")
-                                or bool(_mqs_r.get("executed_actions")))
-                            _mqs_failed = isinstance(_mqs_r, dict) and _mqs_r.get("ok") is False and not _mqs_acted
-                            if isinstance(_mqs_r, dict):
-                                _mqs_meta = self._last_request_meta or {}
-                                _mqs_p = (_mqs_meta.get("probability")
-                                          if str(_mqs_meta.get("request_id") or "") not in ("", _mqs_meta_before)
-                                          else None)
-                                _mqs_conf = None if _mqs_acted else (_mqs_p if _mqs_p is not None
-                                                                      else _mqs_r.get("confidence"))
-                                _mqs_r = (
-                                    _mqs_r.get("response") or _mqs_r.get("content")
-                                    or _mqs_r.get("text") or ""
-                                ).strip()
-                            elif not isinstance(_mqs_r, str):
-                                try:
-                                    _mqs_parts = []
-                                    for _mqs_chunk in _mqs_r:
-                                        if isinstance(_mqs_chunk, dict):
-                                            _mqs_parts.append(
-                                                _mqs_chunk.get("response") or _mqs_chunk.get("content")
-                                                or _mqs_chunk.get("token") or ""
-                                            )
-                                        elif isinstance(_mqs_chunk, str):
-                                            _mqs_parts.append(_mqs_chunk)
-                                    _mqs_r = "".join(_mqs_parts).strip()
-                                except Exception:
-                                    _mqs_r = str(_mqs_r or "").strip()
-                            else:
-                                _mqs_r = (_mqs_r or "").strip()
+            _mqs_segs = [] if _crisis else _separate_questions(_mqs_raw)
+            if _mqs_segs:
+                log.debug(
+                    "[ENGINE] multi-question split: %d sub-questions from %r",
+                    len(_mqs_segs), _mqs_raw[:80],
+                )
+                _mqs_kwargs = {k: v for k, v in kwargs.items()}
+                _mqs_responses = []
+                for _mqs_seg in _mqs_segs:
+                    _mqs_q = _mqs_seg.rstrip("?").strip() + "?"
+                    try:
+                        _mqs_meta_before = str((self._last_request_meta or {}).get("request_id") or "")
+                        _mqs_r = self.process(
+                            _mqs_q, source=source, stream=False,
+                            reasoning_mode=reasoning_mode, **_mqs_kwargs,
+                        )
+                        _mqs_conf = None
+                        _mqs_acted = isinstance(_mqs_r, dict) and (
+                            str(_mqs_r.get("action") or "").upper() not in ("", "CHAT", "UNKNOWN")
+                            or bool(_mqs_r.get("executed_actions")))
+                        _mqs_failed = isinstance(_mqs_r, dict) and _mqs_r.get("ok") is False and not _mqs_acted
+                        if isinstance(_mqs_r, dict):
+                            _mqs_meta = self._last_request_meta or {}
+                            _mqs_p = (_mqs_meta.get("probability")
+                                      if str(_mqs_meta.get("request_id") or "") not in ("", _mqs_meta_before)
+                                      else None)
+                            _mqs_conf = None if _mqs_acted else (_mqs_p if _mqs_p is not None
+                                                                  else _mqs_r.get("confidence"))
+                            _mqs_r = (
+                                _mqs_r.get("response") or _mqs_r.get("content")
+                                or _mqs_r.get("text") or ""
+                            ).strip()
+                        elif not isinstance(_mqs_r, str):
                             try:
-                                _mqs_low_conf = _mqs_conf is not None and float(_mqs_conf) < 0.5
-                            except (TypeError, ValueError):
-                                _mqs_low_conf = False
-                            if _mqs_r and not _mqs_low_conf and not _mqs_failed:
-                                _mqs_responses.append(_mqs_r)
-                            elif _mqs_r:
-                                _dropped = list((_request_context.turn_facts_var.get() or {}).get("dropped_segments") or [])
-                                _request_context.note_turn_fact(
-                                    "dropped_segments", _dropped + [{"question": _mqs_q, "chance": _mqs_conf}])
-                                log.debug(
-                                    "[ENGINE] multi-question: dropped low-confidence segment "
-                                    "%r (confidence=%s)", _mqs_q[:60], _mqs_conf,
-                                )
-                        except Exception as _mqs_sub_err:
-                            log.debug("[ENGINE] multi-question sub-call failed: %s", _mqs_sub_err)
-                    if len(_mqs_responses) >= 2:
-                        def _mqs_word_overlap(a: str, b: str) -> float:
-                            wa = set(a.lower().split())
-                            wb = set(b.lower().split())
-                            if not wa or not wb:
-                                return 0.0
-                            return len(wa & wb) / max(len(wa), len(wb))
+                                _mqs_parts = []
+                                for _mqs_chunk in _mqs_r:
+                                    if isinstance(_mqs_chunk, dict):
+                                        _mqs_parts.append(
+                                            _mqs_chunk.get("response") or _mqs_chunk.get("content")
+                                            or _mqs_chunk.get("token") or ""
+                                        )
+                                    elif isinstance(_mqs_chunk, str):
+                                        _mqs_parts.append(_mqs_chunk)
+                                _mqs_r = "".join(_mqs_parts).strip()
+                            except Exception:
+                                _mqs_r = str(_mqs_r or "").strip()
+                        else:
+                            _mqs_r = (_mqs_r or "").strip()
+                        try:
+                            _mqs_low_conf = _mqs_conf is not None and float(_mqs_conf) < 0.5
+                        except (TypeError, ValueError):
+                            _mqs_low_conf = False
+                        if _mqs_r and not _mqs_low_conf and not _mqs_failed:
+                            _mqs_responses.append(_mqs_r)
+                        elif _mqs_r:
+                            _dropped = list((_request_context.turn_facts_var.get() or {}).get("dropped_segments") or [])
+                            _request_context.note_turn_fact(
+                                "dropped_segments", _dropped + [{"question": _mqs_q, "chance": _mqs_conf}])
+                            log.debug(
+                                "[ENGINE] multi-question: dropped low-confidence segment "
+                                "%r (confidence=%s)", _mqs_q[:60], _mqs_conf,
+                            )
+                    except Exception as _mqs_sub_err:
+                        log.debug("[ENGINE] multi-question sub-call failed: %s", _mqs_sub_err)
+                if len(_mqs_responses) >= 2:
+                    def _mqs_word_overlap(a: str, b: str) -> float:
+                        wa = set(a.lower().split())
+                        wb = set(b.lower().split())
+                        if not wa or not wb:
+                            return 0.0
+                        return len(wa & wb) / max(len(wa), len(wb))
 
-                        _mqs_deduped: list[str] = []
-                        for _mqs_cand in _mqs_responses:
-                            if not any(
-                                _mqs_word_overlap(_mqs_cand, _kept) > 0.60
-                                for _kept in _mqs_deduped
-                            ):
-                                _mqs_deduped.append(_mqs_cand)
-                        _mqs_responses = _mqs_deduped
+                    _mqs_deduped: list[str] = []
+                    for _mqs_cand in _mqs_responses:
+                        if not any(
+                            _mqs_word_overlap(_mqs_cand, _kept) > 0.60
+                            for _kept in _mqs_deduped
+                        ):
+                            _mqs_deduped.append(_mqs_cand)
+                    _mqs_responses = _mqs_deduped
 
-                    if _mqs_responses:
-                        _request_context.note_turn_fact("claims_checked", True)
-                    if len(_mqs_responses) >= 2:
-                        return "\n\n".join(_mqs_responses)
-                    elif len(_mqs_responses) == 1:
-                        return _mqs_responses[0]
+                if _mqs_responses:
+                    _request_context.note_turn_fact("claims_checked", True)
+                if len(_mqs_responses) >= 2:
+                    return "\n\n".join(_mqs_responses)
+                elif len(_mqs_responses) == 1:
+                    return _mqs_responses[0]
         except Exception as _mqs_err:
             log.debug("[ENGINE] multi-question splitter failed: %s", _mqs_err)
 

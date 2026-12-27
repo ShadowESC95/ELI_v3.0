@@ -102,3 +102,18 @@ def test_an_action_that_failed_says_so_and_is_kept():
     ])
     out = eng.process(COMPOUND, stream=False)
     assert "not installed" in out and "The comet passed" in out
+
+
+def test_questions_about_elis_own_doing_are_answered_together_and_others_one_by_one():
+    """Which messages are split was a list of phrases: "did you even" held a message whole and "did you check"
+    did not, and "what the hell" held two questions about heat pumps together. A message is answered whole when
+    it is one talk about ELI itself, by the readers every other check about ELI uses."""
+    from eli.kernel.engine import _separate_questions
+    about_eli = ("Did you check the spreadsheet with the allotment rota I sent over this morning before you answered? "
+                 "Have you been telling me the rota was saved when nothing was written anywhere at all?")
+    complaint = ("Why did you put the wrong album on again when I asked for the live recording from the festival? "
+                 "Are you even listening to the names of the records I say to you every evening?")
+    two_topics = ("What the hell is an air source heat pump and how much does one cost to run in a small terraced house? "
+                  "What is the best time of year to have one fitted before the weather turns cold?")
+    assert _separate_questions(about_eli) == [] and _separate_questions(complaint) == []
+    assert [s.split()[:2] for s in _separate_questions(two_topics)] == [["What", "the"], ["What", "is"]]
