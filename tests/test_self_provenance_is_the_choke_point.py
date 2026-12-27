@@ -57,6 +57,11 @@ def test_a_genuine_observation_is_not_bookkeeping():
     {"source": "orchestrator", "text": "..."},
     {"tags": "reflection,auto", "text": "..."},
     {"tags": "session_summary", "text": "..."},
+    {"tags": "continuity", "text": "..."},
+    {"tags": "capability_change", "text": "..."},
+    {"tags": "self_awareness", "text": "..."},
+    {"text": "Session context: we talked about the shed roof"},
+    {"text": "Capability inventory updated: 3 actions added"},
 ])
 def test_bookkeeping_memories_are_recognised(row):
     assert sp.is_bookkeeping_memory(row)
@@ -66,6 +71,25 @@ def test_a_user_fact_is_not_bookkeeping():
     assert not sp.is_bookkeeping_memory(
         {"kind": "memory", "source": "user", "tags": "user_fact",
          "text": "my dog is called Biscuit"})
+
+
+def test_recall_and_recent_memories_leave_out_elis_own_notes_by_the_one_rule():
+    """Recall kept its own copy of these markers after the SQL ran, and the recent-memories reader another; both
+    now go by memory_exclusion_sql, so a note ELI wrote about itself never comes back as something about the user."""
+    from eli.memory.memory import get_memory
+    mem = get_memory()
+    mem.store_memory("the greenhouse heater runs off the garage socket", tags=["user_fact"], source="user")
+    for text, tags in (("greenhouse heater check scheduled for the continuity log", ["continuity"]),
+                       ("greenhouse heater action learned by the capability scan", ["capability_change"]),
+                       ("Session context: greenhouse heater and the garage socket", ["note"])):
+        mem.store_memory(text, tags=tags, source="user")
+    recalled = [h["text"] for h in mem.recall_memory("greenhouse heater", limit=10)]
+    assert "the greenhouse heater runs off the garage socket" in recalled
+    assert not [t for t in recalled if "continuity" in t or "capability scan" in t or t.startswith("Session context")]
+    recent = [m["text"] for m in mem.get_recent_semantic_memories(limit=10)]
+    assert recent == ["the greenhouse heater runs off the garage socket"]
+    found = [h["text"] for h in mem.search_memory("greenhouse heater", limit=10)]
+    assert found[0] == "the greenhouse heater runs off the garage socket"
 
 
 def test_world_autonomy_notes_stay_recallable_as_memories():

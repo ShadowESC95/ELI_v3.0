@@ -22,7 +22,11 @@ MEMORY_SOURCES: frozenset = frozenset({
 })
 
 MEMORY_TAG_MARKERS: Tuple[str, ...] = (
-    "reflection", "assistant_insight", "session_summary",
+    "reflection", "assistant_insight", "session_summary", "continuity", "capability_change", "self_awareness",
+)
+
+MEMORY_TEXT_PREFIXES: Tuple[str, ...] = (
+    "reflection (", "session context:", "capability inventory updated:",
 )
 
 MEMORY_MAX_CHARS = 1500
@@ -98,9 +102,8 @@ def is_bookkeeping_memory(row: Any) -> bool:
     if _field(row, "source") in MEMORY_SOURCES:
         return True
     tags = _field(row, "tags")
-    if any(m in tags for m in MEMORY_TAG_MARKERS):
-        return True
-    return False
+    return any(m in tags for m in MEMORY_TAG_MARKERS) or _text_of(row, "text", "content").lower().startswith(
+        MEMORY_TEXT_PREFIXES)
 
 
 def has_auto_tag(tags: Any) -> bool:
@@ -135,6 +138,8 @@ def memory_exclusion_sql(
     ]
     for marker in MEMORY_TAG_MARKERS:
         parts.append(f"AND {tags_col} NOT LIKE '%{marker}%' ")
+    for prefix in MEMORY_TEXT_PREFIXES:
+        parts.append(f"AND LOWER(COALESCE({a}text, {a}content, '')) NOT LIKE '{prefix}%' ")
     parts.append(
         f"AND LENGTH(COALESCE({a}text, {a}content, '')) <= {int(MEMORY_MAX_CHARS)}"
     )

@@ -16,7 +16,7 @@ def _search_memories(query: str, *, limit: int = 5) -> List[Dict[str, Any]]:
     try:
         from eli.memory.memory import get_memory
         mem = get_memory()
-        hits = mem.search_memories(query, limit=limit) or []
+        hits = mem.search_memory(query, limit=limit) or []
         out: List[Dict[str, Any]] = []
         for h in hits:
             if isinstance(h, dict):

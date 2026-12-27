@@ -77,10 +77,7 @@ def _prior_screen_memories(query: str, limit: int = 6) -> list[str]:
         from eli.memory.memory import get_memory
         mem = get_memory()
         for q in (query, "screen glance ambient vision", "screen_awareness"):
-            try:
-                rows = mem.search_memories(q, limit=limit) or []
-            except Exception:
-                rows = mem.recall_memory(q, limit=limit) or []
+            rows = mem.search_memory(q, limit=limit)
             for row in rows:
                 if isinstance(row, dict):
                     body = str(row.get("content") or row.get("text") or row.get("memory") or "")
@@ -106,10 +103,7 @@ def _research_context(query: str, limit: int = 5) -> list[str]:
         from eli.memory.memory import get_memory
         mem = get_memory()
         for q in (query, "research project topic"):
-            try:
-                rows = mem.search_memories(q, limit=limit) or []
-            except Exception:
-                rows = mem.recall_memory(q, limit=limit) or []
+            rows = mem.search_memory(q, limit=limit)
             for row in rows:
                 body = str(
                     (row.get("content") if isinstance(row, dict) else row) or ""

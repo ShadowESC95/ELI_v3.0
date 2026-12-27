@@ -136,7 +136,7 @@ def test_add_it_is_an_event_only_when_one_was_talked_about(agenda, tmp_path, mon
     assert route("save it")["action"] != "ADD_EVENT"
     assert route("You add it!")["action"] != "ADD_EVENT"
     assert route("add it to my calendar")["action"] == "ADD_EVENT", "the calendar named: it asks when"
-    get_memory(db_path=said_here).store_conversation("talk", "user", SAID)
+    get_memory(db_path=said_here).add_conversation_turn(session_id="talk", role="user", content=SAID)
     assert route("You add it!")["action"] == "ADD_EVENT"
 
 

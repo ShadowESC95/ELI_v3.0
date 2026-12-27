@@ -72,26 +72,19 @@ SESSION = [
 
 
 def _topics(messages):
-    """Drive the shipped reflection over a fixed message set."""
+    """The shipped reflection over a fixed set of the user's turns, said today in the sandbox store."""
+    from eli.memory import get_memory
     from eli.runtime import reflection as R
-    import time as _t
-
-    now = _t.time()
-    turns = [{"role": "user", "content": m, "timestamp": now} for m in messages]
-
-    class _Mem:
-        def get_recent_conversation(self, limit=500, **kw):
-            return turns
-        def get_habit_events(self, **kw):
-            return []
-        def search_memories(self, *a, **kw):
-            return []
-        def get_all_memories(self, *a, **kw):
-            return []
-
-    import unittest.mock as _mock
-    with _mock.patch.object(R, "get_memory", lambda *a, **k: _Mem()):
-        insights = R.reflect_on_period(hours=24).get("insights", [])
+    mem = get_memory()
+    conn = mem._get_connection()
+    try:
+        conn.execute("DELETE FROM conversation_turns")
+        conn.commit()
+    finally:
+        conn.close()
+    for m in messages:
+        mem.add_conversation_turn(role="user", content=m, session_id="talk")
+    insights = R.reflect_on_period(hours=24).get("insights", [])
     for line in insights:
         if line.startswith("Top topics: "):
             return [w.strip() for w in line[len("Top topics: "):].split(",")]

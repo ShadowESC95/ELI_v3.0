@@ -1317,31 +1317,17 @@ class Memory(metaclass=_MemoryMeta):
         try:
             if not table_exists(conn, "memories"):
                 return []
-            mine, mine_params = _memory_scope(table_columns(conn, "memories"))
-            rows = conn.execute("""
-                SELECT id, COALESCE(timestamp, ts, id), COALESCE(kind,''), COALESCE(text,''), COALESCE(tags,''), COALESCE(source,'')
-                FROM memories WHERE 1=1""" + mine + """
-                ORDER BY COALESCE(timestamp, ts, id) DESC
-                LIMIT ?
-            """, (*mine_params, max(int(limit) * 8, 160))).fetchall()
-            out = []
-            for r in rows:
-                kind = str(r[2] or '').lower()
-                tags = str(r[4] or '').lower()
-                source = str(r[5] or '').lower()
-                text = str(r[3] or '').strip()
-                if not text:
-                    continue
-                if kind in {*_OWN_REFLECTION_KINDS, 'conversation', 'session_summary'}:
-                    continue
-                if 'reflection' in tags or 'session_summary' in tags or 'continuity' in tags:
-                    continue
-                if source == 'session_end':
-                    continue
-                out.append({'id': r[0], 'timestamp': r[1], 'kind': r[2], 'text': text, 'tags': r[4], 'source': r[5]})
-                if len(out) >= int(limit):
-                    break
-            return out
+            from eli.core.self_provenance import memory_exclusion_sql
+            cols = table_columns(conn, "memories")
+            mine, mine_params = _memory_scope(cols)
+            own, own_params = memory_exclusion_sql(cols)
+            rows = conn.execute(
+                "SELECT id, COALESCE(timestamp, ts, id), COALESCE(kind,''), TRIM(COALESCE(text,'')), COALESCE(tags,''), "
+                "COALESCE(source,'') FROM memories WHERE TRIM(COALESCE(text,'')) != '' AND COALESCE(kind,'') NOT IN "
+                "('conversation', 'session_summary') AND COALESCE(source,'') != 'session_end' " + mine + " " + own
+                + " ORDER BY COALESCE(timestamp, ts, id) DESC LIMIT ?", (*mine_params, *own_params, int(limit))).fetchall()
+            return [{'id': r[0], 'timestamp': r[1], 'kind': r[2], 'text': r[3], 'tags': r[4], 'source': r[5]}
+                    for r in rows]
         finally:
             conn.close()
 
@@ -1524,29 +1510,9 @@ class Memory(metaclass=_MemoryMeta):
                     if str(_row.get("id")) == str(_mid):
                         _row["chance"] = _chance
 
-            def _postmerge_noise(hit):
-                _tags = str(hit.get('tags', '') or '').lower()
-                _kind = str(hit.get('kind', '') or '').lower()
-                _source = str(hit.get('source', '') or hit.get('_source', '') or '').lower()
-                _text = str(hit.get('text', '') or '').lower()
-
-                if 'reflection' in _tags or _kind == 'reflection' or _source == 'reflection' or _text.startswith('reflection ('):
-                    return True
-                if 'session_summary' in _tags or 'continuity' in _tags or _text.startswith('session context:'):
-                    return True
-                if 'capability_change' in _tags or 'self_awareness' in _tags or _text.startswith('capability inventory updated:'):
-                    return True
-                if _tags.strip() == 'test' or _kind == 'test' or _source == 'test':
-                    return True
-                if 'e2e_test_' in _tags or _text.startswith('e2e test:') or 'test_enterprise_v2:' in _text:
-                    return True
-                return False
-
             _filtered = []
             _seen_filtered = set()
             for _r in out:
-                if _postmerge_noise(_r):
-                    continue
                 _txt = str(_r.get('text', '') or '').strip()
                 _key = _txt[:160].lower() if _txt else f"__id__:{_r.get('id')}"
                 if _key in _seen_filtered:
@@ -1600,22 +1566,8 @@ class Memory(metaclass=_MemoryMeta):
             if len(out) < 2 and table_exists(conn, "conversation_turns"):
                 try:
                     _q_low2 = q.lower()
-                    _fb_stop = {
-                        "what", "whats", "which", "who", "whom", "when", "where",
-                        "why", "how", "is", "are", "was", "were", "the", "an",
-                        "my", "your", "our", "you", "we", "do", "does", "did",
-                        "tell", "know", "knew", "remember", "recall", "again",
-                        "please", "name", "named", "call", "called", "about",
-                        "and", "for", "its", "that", "this", "eli", "have",
-                    }
-                    _kw: list = []
-                    for _tok in re.split(r"[^a-z0-9]+", _q_low2):
-                        if len(_tok) < 3 or _tok in _fb_stop:
-                            continue
-                        _kw.append(_tok)
-                        if _tok.endswith("s") and len(_tok) > 3:
-                            _kw.append(_tok[:-1])
-                    _kw = list(dict.fromkeys(_kw))
+                    _kw = [t.lower() for t in _terms if len(t) > 2 and t.lower() not in _STOP]
+                    _kw = list(dict.fromkeys(_kw + [k[:-1] for k in _kw if k.endswith("s") and len(k) > 3]))
                     _likes = [f"%{_q_low2}%"] + [f"%{_k}%" for _k in _kw]
                     _where = " OR ".join("LOWER(content) LIKE ?" for _ in _likes)
                     _turn_scope, _turn_params = _scope_policy.scope_sql("user_id", _scope_key, raw_ids=True)
@@ -1746,109 +1698,21 @@ class Memory(metaclass=_MemoryMeta):
         return {mid: round(float(c), 4) for mid, c in zip(order, chances)}
 
     @entry_point("memory_read", "search memories and conversations")
-    def search_memory(self, query, limit=10, include_conversations=True, user_id=None, session_id=None):
-        _q_lower = query.lower() if query else ""
-        _q_lower = str(query or "").lower()
-        out = list(self.recall_memory(query, limit=limit))
-        if include_conversations and len(out) < int(limit):
-            try:
-                conv_hits = self.search_conversations(
-                    query, user_id=user_id, limit=max(1, int(limit) - len(out)),
-                    session_id=session_id)
-            except Exception:
-                conv_hits = []
-            _held = {(str(h.get("text") or "").strip().lower(), float(h.get("timestamp") or h.get("ts") or 0))
-                     for h in out}
-            for row in conv_hits:
-                if (str(row.get("content") or "").strip().lower(), float(row.get("timestamp") or 0)) in _held:
-                    continue
-                out.append({
-                    "id": f"conv:{row.get('session_id','')}:{row.get('timestamp','')}",
-                    "ts": row.get("timestamp") or 0,
-                    "timestamp": row.get("timestamp") or 0,
-                    "text": row.get("content") or "",
-                    "tags": "conversation",
-                    "weight": 0.5,
-                    "kind": "conversation",
-                    "role": row.get("role") or "",
-                    "source": "conversations",
-                    "session_id": row.get("session_id") or "",
-                    "user_id": row.get("user_id") or "",
-                })
-        _q_lower = str(query or "").lower()
-        _q_terms = set(re.findall(r"[a-z0-9]+", _q_lower))
-
-        _STOPWORDS = {
-            "i", "me", "my", "you", "your", "we", "it", "the", "a", "an",
-            "is", "are", "was", "were", "be", "been", "am",
-            "and", "or", "but", "not", "in", "on", "at", "to", "for",
-            "of", "with", "by", "as", "do", "does", "did", "have", "has",
-            "had", "will", "would", "could", "should", "can", "may", "might",
-            "that", "this", "there", "here", "what", "when", "where", "which",
-            "who", "how", "why", "so", "if", "then", "than", "very", "just",
-            "up", "down", "out", "about", "now", "today", "pal", "hey",
-        }
-        _content_terms = _q_terms - _STOPWORDS
-        _is_social_query = len(_content_terms) == 0
-
-        def _hardening_text_of(hit):
-            if not isinstance(hit, dict):
-                return ""
-            return str(hit.get("text") or hit.get("fact") or hit.get("value") or "").strip()
-
-        def _hardening_source_of(hit):
-            if not isinstance(hit, dict):
-                return ""
-            return str(hit.get("_source") or hit.get("source") or "").strip().lower()
-
-        def _hardening_looks_identity_query(s):
-            return any(p in s for p in (
-                "who am i",
-                "about me",
-                "what do you know about me",
-                "user info",
-                "profile",
-                "memory about me",
-            ))
-
-        from eli.runtime.persistence_gate import is_recall_narration as _is_narr
-
-        _filtered = []
-        for _hit in out:
-            _txt = _hardening_text_of(_hit)
-            _src = _hardening_source_of(_hit)
-            if not _txt:
+    def search_memory(self, query, limit=10, user_id=None, session_id=None):
+        """What recall finds for `query`, filled up to `limit` with the conversation turns that hold its words."""
+        out = list(self.recall_memory(query, limit=limit, user_id=user_id))
+        if len(out) >= int(limit):
+            return out[:int(limit)]
+        held = {(str(h.get("text") or "").strip().lower(), float(h.get("timestamp") or h.get("ts") or 0)) for h in out}
+        for row in self.search_conversations(query, user_id=user_id, limit=int(limit) - len(out), session_id=session_id):
+            if (str(row.get("content") or "").strip().lower(), float(row.get("timestamp") or 0)) in held:
                 continue
-            if _is_narr(_txt):
-                continue
-            if _src == "vector":
-                _hit_terms = set(re.findall(r"[a-z0-9]+", _txt.lower()))
-                _overlap = len(_q_terms & _hit_terms)
-                if not _q_terms:
-                    continue
-                if _overlap == 0 and not _hardening_looks_identity_query(_q_lower):
-                    continue
-                if _overlap == 0 and len(_q_terms) >= 2:
-                    continue
-            elif _is_social_query and not _hardening_looks_identity_query(_q_lower):
-                continue
-            _filtered.append(_hit)
-
-        _dedup = []
-        _seen_keys = set()
-        for _hit in _filtered:
-            _k_txt = _hardening_text_of(_hit).lower()
-            _k_id = str(_hit.get("id", "")) if isinstance(_hit, dict) else ""
-            _key = (_k_id, _k_txt[:500])
-            if _key in _seen_keys:
-                continue
-            _seen_keys.add(_key)
-            _dedup.append(_hit)
-
-        return _dedup[: int(limit)]
-
-    def search_memories(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
-        return self.search_memory(query, limit=limit)
+            out.append({"id": f"conv:{row.get('session_id', '')}:{row.get('timestamp', '')}",
+                        "ts": row.get("timestamp") or 0, "timestamp": row.get("timestamp") or 0,
+                        "text": row.get("content") or "", "tags": "conversation", "kind": "conversation",
+                        "role": row.get("role") or "", "source": "conversations",
+                        "session_id": row.get("session_id") or "", "user_id": row.get("user_id") or ""})
+        return out[:int(limit)]
 
     DECAY_MIN_DELTA = 0.005
 
@@ -3540,42 +3404,6 @@ class Memory(metaclass=_MemoryMeta):
                     conn.close()
                 except Exception:
                     log.debug("suppressed exception", exc_info=True)
-
-    def store_conversation(self, session_id, role, content, user_id=None):
-        return self.add_conversation_turn(
-            role=role,
-            content=content,
-            session_id=session_id,
-            user_id=user_id,
-        )
-
-    def get_recent_turns_since(
-        self,
-        seconds: int = 900,
-        user_id: Optional[str] = None,
-        session_id: Optional[str] = None,
-        limit: int = 50,
-    ) -> List[Dict[str, Any]]:
-        cutoff = time.time() - max(1, int(seconds))
-        conn = self._get_connection()
-        try:
-            q = "SELECT role, content, timestamp, user_id, session_id FROM conversations WHERE COALESCE(timestamp, ts, 0) >= ?"
-            params: List[Any] = [cutoff]
-            if user_id:
-                q += " AND user_id = ?"
-                params.append(user_id)
-            if session_id:
-                q += " AND session_id = ?"
-                params.append(session_id)
-            q += " ORDER BY COALESCE(timestamp, ts, 0) DESC LIMIT ?"
-            params.append(int(limit))
-            rows = conn.execute(q, params).fetchall()
-            return [
-                {"role": r[0], "content": r[1], "timestamp": r[2], "user_id": r[3], "session_id": r[4]}
-                for r in rows
-            ]
-        finally:
-            conn.close()
 
     def get_session_summaries(self, user_id=None, limit=20):
         conn = self._get_connection()

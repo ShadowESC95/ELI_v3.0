@@ -255,7 +255,7 @@ def test_asking_whether_eli_knows_you_is_answered_from_what_it_holds():
     from eli.core.paths import user_db_path
     said = ex.execute("USER_IDENTITY_SUMMARY", {"identity_scope": "memory_presence_only"})["content"]
     assert said.startswith("No: I hold nothing of yours yet.")
-    get_memory(db_path=user_db_path()).store_conversation("talk", "user", "the spare key is under the blue pot")
+    get_memory(db_path=user_db_path()).add_conversation_turn(session_id="talk", role="user", content="the spare key is under the blue pot")
     said = ex.execute("USER_IDENTITY_SUMMARY", {"identity_scope": "memory_presence_only"})["content"]
     assert said.startswith("Yes: I hold 0 memories and 1 conversation turn of yours.")
 
