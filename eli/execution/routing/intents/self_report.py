@@ -66,7 +66,7 @@ def _sentences_that_ask(raw: str) -> list:
     return out
 
 
-from eli.execution.routing._helpers import _mk, _is_wallclock_question
+from eli.execution.routing._helpers import _mk
 
 
 def route_self_report(text: str, raw: str, low: str, text_l: str):
@@ -82,7 +82,7 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
         return _mk("RUNTIME_STATUS", {"question": raw}, 0.96,
                    matched_by="router.runtime_recheck_correction",
                    allow_chat_without_evidence=False)
-    if _is_corr_q(low) and not _is_wallclock_question(low):
+    if _is_corr_q(low):
         return _mk("CHAT", {"message": raw}, 0.92, matched_by="router.correction_chat", allow_chat_without_evidence=True)
 
     return None

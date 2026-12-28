@@ -22,15 +22,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
                 return _mk("SHELL_EXEC", {
                            "cmd": cmd}, 0.95, matched_by="shell.prefix", entities={"cmd": cmd})
 
-    m = re.match(r'^(grep\s+.+)$', raw, re.I)
-    if m:
-        return _mk("SHELL_EXEC", {"cmd": m.group(
-            1)}, 0.95, matched_by="shell.grep", entities={"cmd": m.group(1)})
-
-    if re.match(r'^(ls|cat|head|tail|find|diff|wc)\s+[~/\.]', raw, re.I):
-        return _mk("SHELL_EXEC", {
-                   "cmd": raw}, 0.92, matched_by="shell.safeish_builtin", entities={"cmd": raw})
-
     m = re.match(r'^`([^`]+)`$', raw)
     if m:
         return _mk("SHELL_EXEC", {"cmd": m.group(
@@ -96,43 +87,10 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     if low.strip() in ("self analyze", "self analyse", "self-analyze", "self-analyse"):
         return _mk("SELF_ANALYZE", {}, 0.95, matched_by="self.analyze")
 
-    if re.match(r"^google\s+(.+)$", raw, re.I):
-        query = re.match(r"^google\s+(.+)$", raw, re.I).group(1).strip()
-        return _mk("OPEN_BROWSER", {"query": query}, 0.95, matched_by="web.search",
-                   entities={"query": query})
-
-    if re.match(r"^look\s+up\s+(.+)$", raw, re.I):
-        query = re.match(r"^look\s+up\s+(.+)$", raw, re.I).group(1).strip()
-        return _mk("OPEN_BROWSER", {"query": query}, 0.93, matched_by="web.search",
-                   entities={"query": query})
-
-    _find_m = re.match(
-        r"^find\s+(?:me\s+)?(?:a\s+|the\s+)?(.{10,})$",
-        raw,
-        re.I)
-    if _find_m:
-        query = _find_m.group(1).strip()
-        if query:
-            return _mk("OPEN_BROWSER", {"query": query}, 0.90, matched_by="web.search",
-                       entities={"query": query})
-
     if re.search(r"\binstalled\s+plugins\b",
                  low) or low.strip() == "plugin status":
         return _mk("PLUGIN_LIST", {"scope": "installed"},
                    0.95, matched_by="plugin.list_installed")
-
-    _BARE_UNIX = {
-        "whoami",
-        "uptime",
-        "hostname",
-        "uname",
-        "date",
-        "pwd",
-        "df",
-        "free"}
-    if low.strip() in _BARE_UNIX:
-        return _mk("SHELL_EXEC", {"cmd": raw.strip()}, 0.92, matched_by="shell.safeish_builtin",
-                   entities={"cmd": raw.strip()})
 
     if low.strip() in ("disk usage", "disk space", "storage space"):
         return _mk("SHELL_EXEC", {"cmd": "df -h"}, 0.95, matched_by="shell.disk_usage",

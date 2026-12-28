@@ -143,12 +143,6 @@ _VOLUME_NOUNS = frozenset(("", "volume", "sound", "music", "audio", "level"))
 _A_BIT = re.compile(r"\s+(?:a\s+(?:bit|little|touch|notch|tad|lot|bit\s+more|little\s+more)|slightly|somewhat|"
                     r"a\s+little\s+bit|more|less)$", re.I)
 _BY_PERCENT = re.compile(r"\bby\s+(\d{1,3})\s*%?$", re.I)
-_SEARCH_LEAD = re.compile(r"^(?:(?:through\s+|in\s+|on\s+|across\s+)?(?:the\s+)?(?:web|internet|net|online)\s+for\s+"
-                          r"|for\s+|up\s+|me\s+|about\s+)", re.I)
-_SEARCH_TAIL = re.compile(r"\s+(?:online|on\s+the\s+(?:web|internet|net)|on\s+google)$", re.I)
-_OWN_PAST = re.compile(r"\b(?:your|our|my)\s+(?:memory|memories|records|notes?|history|logs?|conversations?|chats?|"
-                       r"messages?|files?|documents?|emails?)\b|\b(?:i|we)\s+(?:said|told|mentioned|asked|wrote|talked)\b"
-                       r"|^(?:through|in|inside|within)\b", re.I)
 _NOTE_LEAD = re.compile(r"^(?:that\s+|saying\s+|saying\s+that\s+|of\s+|this:?\s+|:\s*)", re.I)
 _SCREEN = re.compile(r"^(?:screenshot|screen\s*shot|screen\s*grab|screen\s*capture|capture\s+of\s+(?:the|my)\s+screen|"
                      r"screen)$", re.I)
@@ -230,7 +224,8 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "previous": ("previous", "go back", "back", "go back to the previous", "go back to the last", "replay the last",
                  "rewind to the previous", "back to the previous"),
     "search": ("search", "search for", "search the web for", "google", "look up", "look for", "find", "find me",
-               "web search", "web search for", "do a web search for", "do a search for", "search online for"),
+               "web search", "web search for", "search online for", "find out", "learn about", "read up on", "read about",
+               *(f"{look} {where} for" for look in ("look", "check") for where in ("online", "on the web", "on the internet", "the web", "the internet"))),
     "screenshot": ("take", "grab", "capture", "snap", "get", "make", "screenshot"),
     "note": ("write", "jot down", "note down", "write down", "take down", "note", "make a note", "take a note",
              "write a note", "add a note", "save a note", "note that"),
@@ -342,7 +337,6 @@ _ON_SCREEN = re.compile(r"\b(?:on|in)\s+(?:the\s+|this\s+|my\s+)?(?:screen|page|
 _UNFINISHED = re.compile(r"\b(?:by|on|at|to|from|with|for|in|of|and)$", re.I)
 _FOLDER = re.compile(r"\b(?:folder|directory|dir)$", re.I)
 _SCRIPT = re.compile(r"^(?:bash|sh|zsh|python3?|node|perl|ruby)\b|\.(?:sh|py|js|rb|pl|ps1|bat|exe)$", re.I)
-_ON_THE_WEB = re.compile(r"\b(?:online|on\s+(?:the\s+)?(?:web|internet)|on\s+google)\b", re.I)
 _CONTROL = re.compile(r"^(?P<words>.+?)\s+(?:button|link|tab|icon|menu|item|option|check\s*box|box|toggle|switch|field|label)"
                       r"(?:\s+(?P<at>on|in|at)\s+(?P<where>.+))?$", re.I)
 _AT_POINT = re.compile(r"^(?:at\s+)?(?P<x>\d+)(?:\s*[,x]\s*|\s+)(?P<y>\d+)$", re.I)
@@ -411,6 +405,8 @@ def _known_by_name(obj: str) -> bool:
     "sound settings", "terminal"). "go to" opens no other app: "go to sleep", "go to work"."""
     from eli.execution.app_aliases import is_app_name
     return is_app_name(obj)
+_LOOK_UP = re.compile(r"^(?:look|google)\s+(it|that|this|them|(?!at\b|for\b|up\b|on\b|in\b)\S.*?)(?:\s+up|(?<=\bit)|(?<=\bthat))(?:\s+(?:online|on\s+the\s+web|for\s+me|again|please))*$", re.I)
+_DO_A_SEARCH = re.compile(r"^(?:do|run|make|try)\s+(?:an?|another|one\s+more)\s+(?:\w+\s+)?search(?:\s+(?:for|on|about|and\s+(?:get|find|see|bring|show|give|tell)(?:\s+me)?)\s+(.+)|\s*[.!?]*)$", re.I)
 _PHRASAL = re.compile(r"^turn\s+(.+?)\s+(up|down)(?:\s+(.*))?$", re.I)
 _ANOTHER_VERB = {"shut": re.compile(r"\bup\b", re.I), "hold": re.compile(r"\b(?:on|up)\b", re.I),
                  "back": re.compile(r"\bup\b", re.I), "end": re.compile(r"\bup\b", re.I)}
@@ -461,6 +457,10 @@ def read(text: str) -> Optional[Command]:
     if not said:
         return None
     low = said.lower()
+    looked = _LOOK_UP.match(said) or _DO_A_SEARCH.match(said)
+    if looked:
+        return Command(verb="search", said="web search" if looked.re is _DO_A_SEARCH else "look up",
+                       object=_ARTICLE.sub("", looked.group(1) or ""), text=said, verbs=("search",))
     phrasal = _PHRASAL.match(said)
     if phrasal:
         verb = f"turn {phrasal.group(2).lower()}"
@@ -490,6 +490,8 @@ _PROGRAMS = frozenset("""ls cd pwd cat head tail grep find wc date df du free to
 touch echo which whoami uname uptime hostname ip ifconfig ping curl wget tar zip unzip apt pip pip3 npm git docker podman
 systemctl python python3 bash sh env export source less more htop nano vim vi ssh scp rsync nc netstat ss lsblk lsusb lspci
 dmesg journalctl lsof strace make cmake gcc g++ cargo go java node ruby pytest ruff mypy sudo""".split())
+_TYPED_FOR_THE_SHELL = re.compile(r"^(?:ls\s+-\w|(?:cat|head|tail|find|diff|wc|du|df|stat|tree)\s+(?:[~/.]|-\w)|grep\s+\S|(?:whoami|uptime|hostname|uname|pwd|df|free)$)", re.I)
+_IN_SENTENCES = re.compile(r"(?:\s[a-z']+){4}|\b(?:is|was|are|were|should|did|does)\b", re.I)  # "ls /tmp was blocked by the gate" is about it
 _RUN_IT = re.compile(r"^(?:run|execute)\b\s*(.*)$", re.I | re.S)
 _ENDS_THE_SENTENCE = re.compile(r"(?<=[\w\"')])[.!,;?]+$")
 _CALLED_A_COMMAND = re.compile(r"^(?:(?:the|this|that)\s+)?(?:(?:shell|terminal)\s+)?(?:(?P<program>[\w.-]+)\s+)?(?:command|cmd)\b\s*:?\s*(?P<rest>.*)$", re.I | re.S)
@@ -504,7 +506,10 @@ def shell_line(text: str, *, any_program: bool = False) -> str:
     from eli.execution.shell_gate import read_line, written_for_the_shell
     from eli.runtime.command_splitter import instruction, up_to_the_next
     from eli.system.portable_app_control import terminal_program
-    told = _RUN_IT.match(instruction(str(text or "")).strip())
+    typed = str(text or "").strip()
+    if _TYPED_FOR_THE_SHELL.match(typed) and not _IN_SENTENCES.search(typed):
+        return typed
+    told = _RUN_IT.match(instruction(typed).strip())
     if not told:
         return ""
     said = told.group(1).strip()
@@ -1019,15 +1024,8 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         if strict:
             return None
         if frame.name == "search":
-            query = _SEARCH_TAIL.sub("", _SEARCH_LEAD.sub("", cmd.object).strip()).strip(" ?.!")
-            if not query or query.lower() in ("it", "that", "this") or _OWN_PAST.search(query):
-                return None
-            if _ON_SCREEN.search(query) or (cmd.said in ("find", "find me", "look for") and not _ON_THE_WEB.search(cmd.object)):
-                return None
-            on_the_web = "web" in cmd.said or "online" in cmd.said or bool(_ON_THE_WEB.search(cmd.object))
-            action = "WEB_SEARCH" if on_the_web else "OPEN_BROWSER"
-            return _mk(action, {"query": query}, frame.confidence, matched_by=f"parser.{frame.name}",
-                       entities={**entities, "query": query})
+            from eli.execution.routing.lookups import web_search
+            return None if _ON_SCREEN.search(cmd.object) else web_search(cmd, frame.confidence)
         if frame.name == "note":
             body = cmd.object
             if cmd.said in ("write", "note", "take down"):
@@ -1542,6 +1540,14 @@ def searched_in(cmd: "Command") -> Optional[Dict[str, Any]]:
     return _mk(action, {"query": query}, 0.92, matched_by="parser.search_store", entities={"store": m.group(1), "query": query})
 
 
+def web_search_told(text: str) -> Optional[Dict[str, Any]]:
+    """The web search a sentence asks for, when it searches none of ELI's own stores."""
+    cmd = read(text)
+    if cmd is None or "search" not in cmd.verbs or searched_in(cmd) is not None:
+        return None
+    return _realise(next(f for f in FRAMES if f.name == "search"), cmd, strict=False)
+
+
 def task_named(said: str) -> Optional[Dict[str, Any]]:
     """The action an instruction to run, start or do something carries out when that is one of ELI's own tasks ("run
     diagnostics", "do a mic check"); None when it names something else (an app, for the frames). A task that is a
@@ -1581,8 +1587,9 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     if said_last and _known_by_name(said_last.group("name")):
         raw = f"open {said_last.group('name')}"
     from eli.execution.routing.apps import window_said
+    from eli.execution.routing.lookups import looked_up
     from eli.execution.routing.media import media_said
-    named = volume_said(raw) or grid_said(raw) or clock_said(raw) or media_said(raw) or window_said(raw)
+    named = volume_said(raw) or grid_said(raw) or clock_said(raw) or media_said(raw) or window_said(raw) or looked_up(raw)
     if named:
         return named
     shell = _SHELL_PREFIX.match(str(raw or "").strip())

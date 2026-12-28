@@ -208,65 +208,6 @@ def _extract_pdf_path(raw: str) -> Optional[str]:
 
 
 
-_WALLCLOCK_TIME_PATTERNS = (
-    r"\bwhat(?:'?s|\s+is)?\s+(?:the\s+)?time\b",
-    r"\bcurrent time\b", r"^(?:the\s+)?clock[?!.\s]*$", r"\b(?:what|check|read|see|look\s+at|show)\b[^.?!]*\bclock\b", r"^(?:(?:i\s+(?:need|want)\s+)?the\s+)?time(?:\s+please)?[?!.\s]*$", r"\btell me the time\b",
-    r"\bwhat\s+time\s+is\s+it\b",
-    r"\b(?:day|date)\s*(?:,)?\s*(?:and|&|\+)\s*(?:the\s+)?time\b",
-    r"\btime\s*(?:,)?\s*(?:and|&|\+)\s*(?:the\s+)?(?:day|date)\b",
-    r"\bwhat(?:'?s|\s+is)?\s+(?:the\s+)?(?:\w+\s+){0,2}time\s+(?:is|it\s+is|was)\b",
-)
-
-
-_WALLCLOCK_DATE_PATTERNS = (
-    r"\bwhat(?:'?s|\s+is)?\s+(?:the\s+)?date\b",
-    r"\bcurrent date\b",
-    r"\btoday'?s?\s+(?:is\s+the\s+|the\s+)?date\b",
-    r"^(?:(?:i\s+(?:need|want)\s+)?the\s+)?date(?:\s+please)?[?!.\s]*$",
-    r"\bwhat(?:'s| is) today\b",
-    r"\bwhat day is it\b", r"\bwhat day is this\b",
-    r"\bwhat'?s?\s+the\s+day\b", r"\bwhat'?s?\s+the\s+days\b",
-    r"\bwhat days\b", r"\bwhat is the day\b", r"\bday is it\b",
-    r"\bwhat(?:'?s|\s+is)?\s+(?:the\s+)?(?:\w+\s+){0,2}(?:date|day)\s+(?:is|it\s+is|was)\b",
-)
-
-
-_WALLCLOCK_META_RE = re.compile(
-    r"(?i)\b(?:"
-    r"care to explain|explain how|explain why|"
-    r"why (?:didn'?t|did not|weren'?t|were not|couldn'?t|wouldn'?t) you|"
-    r"not smart enough|making a plan|execut(?:e|ing|uing)|incorporat\w+|"
-    r"calling that function|by calling (?:that |the )?function|"
-    r"how (?:can|do|did) you (?:tell|know|get)|"
-    r"should (?:have|'ve) (?:known|checked|called|used)|"
-    r"without (?:showing|calling|checking|verifying|making)"
-    r")\b"
-)
-
-
-def _has_wallclock_pattern(low: str) -> bool:
-    return any(re.search(p, low) for p in _WALLCLOCK_TIME_PATTERNS + _WALLCLOCK_DATE_PATTERNS)
-
-
-def _is_wallclock_meta_question(low: str) -> bool:
-    """True when the user is criticising DATE/TIME behaviour, not asking the clock."""
-    if not low or not _has_wallclock_pattern(low):
-        return False
-    if _WALLCLOCK_META_RE.search(low):
-        return True
-    if len(low.split()) >= 18 and re.search(
-        r"\b(explain|why|how come|instead of|plan(?:ning)?|function|incorporat)\b",
-        low,
-    ):
-        return True
-    return False
-
-
-def _is_wallclock_question(low: str) -> bool:
-    """Genuine clock/date ask — excludes meta-critique that merely embeds 'what day'."""
-    return _has_wallclock_pattern(low) and not _is_wallclock_meta_question(low)
-
-
 _NEGATORS = ("not", "n't", "never", "aint", "ain't", "isnt", "isn't", "wasnt", "wasn't",
              "dont", "don't", "stop", "no")
 

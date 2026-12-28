@@ -1,11 +1,7 @@
 """DATE/TIME must not hijack meta-critique that merely embeds 'what day'."""
 from __future__ import annotations
 
-from eli.execution.router_enhanced import (
-    _is_wallclock_meta_question,
-    _is_wallclock_question,
-    route,
-)
+from eli.execution.router_enhanced import route
 from eli.kernel.engine import _is_brief_phatic_prompt
 from eli.cognition.personal_context_gate import continuity_guard_block
 
@@ -24,8 +20,6 @@ def _action(text: str) -> str:
 
 
 def test_live_meta_date_critique_routes_to_chat():
-    assert _is_wallclock_meta_question(LIVE_META.lower())
-    assert not _is_wallclock_question(LIVE_META.lower())
     assert _action(LIVE_META) == "CHAT"
 
 

@@ -280,13 +280,16 @@ def announces_doing(text: str) -> bool:
     return bool(re.search(_COMMIT_LEAD + r"\w", asks, re.I))
 
 
-def detect_action_commitment(text: str) -> Optional[Dict[str, str]]:
-    """Return {clause, matched} if `text` promises/fakes an action, else None.
+_WHO_WILL = re.compile(r"^.*?\b(?:let\s+me|let'?s|i'?ll|i\s+will|i(?:'?m|\s+am)\s+going\s+to|allow\s+me\s+to)\s+(?:(?:just|quickly|now|go\s+and|have\s+to)\s+)*", re.I)
 
-    `clause` is the sentence holding the commitment — re-route it through the
-    real pipeline so the router resolves the concrete task (e.g. "let me check
-    the latest news" → NEWS_FETCH).
-    """
+
+def what_was_promised(clause: str) -> str:
+    """The instruction in a promise: "Sure, I'll check the news for you" is "check the news for you"; the clause itself when it has none."""
+    return _WHO_WILL.sub("", str(clause or "").replace("\u2019", "'"), count=1).strip() or str(clause or "")
+
+
+def detect_action_commitment(text: str) -> Optional[Dict[str, str]]:
+    """{clause, matched} when `text` promises or makes up an action, else None. `clause` is the sentence that holds it."""
     s = str(text or "").strip()
     if not s:
         return None

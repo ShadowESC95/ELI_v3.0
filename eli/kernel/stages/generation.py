@@ -1841,7 +1841,13 @@ class GenerationMixin:
                 log.debug("[FOLLOWTHROUGH] follow-up probe failed", exc_info=True)
             _ft_action = ""
             try:
+                from eli.runtime.action_commitment import what_was_promised
                 _ft_action = str((route_intent(_query) or {}).get("action") or "").upper()
+                if _ft_action in ("", "CHAT") and _query == commit["clause"]:
+                    _told = what_was_promised(_query)
+                    _read = str((route_intent(_told) or {}).get("action") or "").upper()
+                    if _read in _FOLLOWTHROUGH_READS:
+                        _query, _ft_action = _told, _read
             except Exception:
                 log.debug("[FOLLOWTHROUGH] route probe failed", exc_info=True)
             if not _followthrough_may_run(_ft_action, user_input, _query):

@@ -25,7 +25,9 @@ def test_a_request_said_outright_is_not_turned_into_a_diagnostic():
     and its raw evidence packet was shown as the answer. The router's route is what is carried out."""
     from eli.execution.router_enhanced import route
     said = "what is wrong with you, do I have to spell it out?? search for the harbour festival dates!"
-    assert route(said)["action"] in ("WEB_SEARCH", "OPEN_BROWSER")
+    told = route(said)
+    assert told["args"]["agreed"]["commands"] == ["search for the harbour festival dates"]
+    assert route(told["args"]["agreed"]["commands"][0])["action"] in ("WEB_SEARCH", "OPEN_BROWSER")
 
 
 def test_a_diagnostic_is_told_in_words_unless_the_raw_trace_is_asked_for():

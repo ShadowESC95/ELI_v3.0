@@ -243,8 +243,9 @@ def _h_web_search(a, args):
     try:
         query = (args.get("query") or args.get("text") or args.get("message") or "").strip()
         if not query:
-            return {"ok": False, "action": a, "error": "No query provided",
-                    "content": "Provide a search query.", "response": "Provide a search query."}
+            _msg = "What should I search for?"
+            return {"ok": False, "action": a, "error": "missing_query", "content": _msg, "response": _msg, "asks_user": True,
+                    "awaiting": {"command": "search the web for {answer}", "action": a, "needs": "what to search for"}}
 
         try:
             from eli.core.config import network_allowed

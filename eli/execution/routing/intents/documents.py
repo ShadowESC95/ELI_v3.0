@@ -1,4 +1,4 @@
-"""Document creation, clipboard, weather and calendar lookups (GENERATE_DOCUMENT / DATA_FABRICATOR and the guards beside them)."""
+"""Document creation, clipboard and calendar lookups (GENERATE_DOCUMENT / DATA_FABRICATOR and the guards beside them)."""
 from __future__ import annotations
 
 import re
@@ -38,27 +38,5 @@ def route_documents(text: str, raw: str, low: str, text_l: str):
                 r"|(?:show|read|get|print|paste)\s+(?:me\s+)?(?:the\s+|my\s+)?clipboard(?:\s+contents?)?"
                 r"|paste\s+(?:it|that|the\s+clipboard)(?:\s+here)?)\s*[?.!]*$", low):
         return _mk("GET_CLIPBOARD", {}, 0.9, matched_by="clipboard.get")
-
-    if any(w in low for w in ["weather", "forecast", "temperature"]):
-        _wx_request = re.search(
-            r"\b(?:what(?:'s|s|\s+is|\s+will)?\s+(?:the\s+)?(?:weather|forecast|temperature)|"
-            r"how(?:'s|\s+is)\s+(?:the\s+)?weather|"
-            r"(?:check|get|tell\s+me|show(?:\s+me)?|give\s+me)\s+(?:the\s+)?(?:weather|forecast|temperature)|"
-            r"(?:will\s+it|is\s+it|going\s+to)\s+(?:rain|snow|be\s+(?:hot|cold|warm|sunny|cloudy)))\b",
-            low, re.I)
-        _wx_topic = re.search(
-            r"\b(?:script|code|program|file|function|task|fix|issue|error|this|that)\s+"
-            r"(?:is|was|are|were|for|about)\s+(?:a\s+)?(?:weather|forecast)|"
-            r"\b(?:stop|don'?t|cease|quit)\b.{0,30}\bweather\b",
-            low, re.I)
-        if _wx_request and not _wx_topic:
-            location_match = re.search(
-                r'\b(?:in|at|for)\b\s+([\w\s\-]+?)(?:\s*[,?!.]|\s+and\s+|\s+(?:provide|tell|show|give|also|then|next|tomorrow|today|forecast)|$)',
-                raw,
-                re.I)
-            from eli.plugins.weather.plugin import clean_place
-            location = (clean_place(location_match.group(1)) or None) if location_match else None
-            return _mk("GET_WEATHER", {"location": location, "_raw_user_text": raw}, 0.95, matched_by="info.weather", entities={
-                       "location": location} if location else None)
 
     return None

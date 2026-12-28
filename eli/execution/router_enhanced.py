@@ -25,12 +25,6 @@ import logging as _swlog_logging
 _SWLOG = _swlog_logging.getLogger(__name__)
 
 
-from eli.execution.routing._helpers import (
-    _WALLCLOCK_DATE_PATTERNS,
-    _WALLCLOCK_TIME_PATTERNS,
-    _is_wallclock_meta_question,
-    _is_wallclock_question,
-)
 
 
 def _last_used_path() -> str | None:
@@ -98,45 +92,10 @@ def _without_courtesy(text: str) -> str:
     """`text` without the please / thanks / for me / now / mate after it, or the "good." / "ok," before
     it, when what is left still names something (a bare "play" is kept as said: "play thank you" is a song)."""
     stripped = _COURTESY_TAIL.sub("", _COURTESY_HEAD.sub("", str(text or ""))).strip()
-    if stripped == str(text or "").strip() or len(stripped.split()) < 2:
+    if (stripped == str(text or "").strip() or len(stripped.split()) < 2
+            or re.search(r"\b(?:and|or|about|on|for|to|of|with|by|called|named|look\s+up)$", stripped, re.I)):  # "a search on kites and ELI"
         return str(text or "")
     return stripped
-
-
-def _eli_weather_prepass(user_text: str):
-    low = user_text.lower().strip()
-    _REQUEST_SIGNALS = re.compile(
-        r"\b(?:what(?:'s|s|\s+is|\s+will)?\s+(?:the\s+)?(?:weather|forecast|temperature|temp)|"
-        r"how(?:'s|\s+is)\s+(?:the\s+)?weather|"
-        r"(?:check|get|tell\s+me|show(?:\s+me)?|give\s+me)\s+(?:the\s+)?(?:weather|forecast|temperature)|"
-        r"(?:will\s+it|is\s+it|going\s+to)\s+(?:rain|snow|be\s+(?:hot|cold|warm|sunny|cloudy)))\b",
-        re.I)
-    _BARE_WEATHER_REQUEST = re.compile(
-        r"^(?:weather|forecast|temperature)\b[^.!?]{0,60}\b(?:in|at|for)\s+[A-Za-z]",
-        re.I)
-    _TOPIC_PHRASES = re.compile(
-        r"\b(?:script|code|program|file|function|task|fix|issue|error|this|that|the\s+\w+)\s+"
-        r"(?:is|was|are|were|for|about|regarding|related\s+to)\s+(?:a\s+)?(?:weather|forecast|temperature)\b|"
-        r"\b(?:stop|don'?t|cease|quit)\b.{0,30}\bweather\b",
-        re.I)
-    if _TOPIC_PHRASES.search(low):
-        return None
-    if not _REQUEST_SIGNALS.search(low) and not _BARE_WEATHER_REQUEST.search(low):
-        return None
-    m = re.search(
-        r"(?:weather|forecast|temperature).{0,40}?(?:in|at|for) ([A-Za-z][A-Za-z ,]+?)(?:\?|$|[,;]|\band\b)",
-        user_text,
-        re.I)
-    if m:
-        from eli.plugins.weather.plugin import clean_place
-        loc = clean_place(m.group(1)) or None
-        return {
-            "action": "GET_WEATHER",
-            "args": {"location": loc, "_raw_user_text": user_text},
-            "confidence": 0.97,
-            "meta": {"matched_by": "weather.prepass", "entities": {"location": loc} if loc else {}},
-        }
-    return None
 
 
 def _run_the_commands_given(text: str):
@@ -810,17 +769,6 @@ def _route_plugin_bridge_prepass(raw: str, low: str):
     "system stats" otherwise get stolen by generic status/identity rules. Words
     to say aloud ("say system check complete") are the parser's (frame "say").
     """
-    _web_m = re.match(
-        r"^(?:web\s+search|search\s+the\s+web\s+for|search\s+online\s+for|online\s+search\s+for|internet\s+search\s+for)\s+(.+)$",
-        raw,
-        re.I,
-    )
-    if _web_m:
-        query = _web_m.group(1).strip()
-        if query:
-            return _mk("WEB_SEARCH", {"query": query}, 0.98, matched_by="plugin.prepass.web_search",
-                       entities={"query": query})
-
     if re.match(r"^(?:system\s+stats|system\s+statistics|resource\s+usage|show\s+system\s+stats)$", low):
         return _mk("SYSTEM_STATS", {}, 0.98, matched_by="plugin.prepass.system_stats")
 
@@ -986,132 +934,6 @@ def _eli_linked_page_prepass(raw: str):
     return _mk("WEB_FETCH", {"url": url}, 0.95, matched_by="web.read_linked_page", entities={"url": url})
 
 
-def _eli_web_lookup_prepass(raw: str, low: str):
-    """Route real-time factual lookups and explicit web searches to WEB_SEARCH
-    when networking is enabled.
-
-    Without this, 'search for X', 'when is X out', 'release date of X',
-    'latest news on X' fell through to CHAT and were answered from the model's
-    stale training weights — and ELI would then argue with the user about
-    current facts it cannot actually know. Gated on network_allowed(): offline
-    mode returns None (stays CHAT) so the persona can say it cannot check live
-    rather than confabulate.
-    """
-    if not low:
-        return None
-    if re.search(r"\b(my|your|you)\b.{0,30}\b(memory|memories|remember|stored|profile|runtime|cognition|capabilit|status|identity|persona)", low):
-        return None
-    if re.match(r"^(play|pause|resume|stop|next|previous|open|close|volume|mute|unmute)\b", low):
-        return None
-    if re.search(r"\b(search|find|list|show|read|open)\s+(?:my\s+|the\s+)?notes?\b", low):
-        return None
-    if re.search(r"\bnews\b", low):
-        return None
-    if re.match(
-        r"^\s*(?:how (?:do|would|can|could) (?:you|u) know"
-        r"|what do you mean|what'?s that supposed to mean"
-        r"|why (?:did|do|would) you (?:say|think|claim|tell|state)"
-        r"|that(?:'?s| is) (?:not right|wrong|incorrect|nonsense)"
-        r"|you(?:'?re| are) (?:wrong|lying|making|confus))",
-        low,
-    ):
-        return None
-
-    explicit_search = re.search(
-        r"\b(search\s+(?:the\s+)?(?:web|internet|online)|search\s+(?:for|on|about)|search\b|"
-        r"(?:do|run|try|make)\s+(?:a|another|one\s+more)\s+(?:quick\s+|web\s+|proper\s+)?search(?:\s+(?:on|for|about))?|"
-        r"look\s+(?:it|this|that)?\s*up|google\b|"
-        r"check\s+the\s+(?:internet|web|online)|find\s+out)\b",
-        low,
-    )
-    realtime_fact = re.search(
-        r"\b(when\b.{0,45}\b(out|air|airs|airing|aired|release|released|releasing|"
-        r"premier|premiere|coming\s+out|due|drop|drops)"
-        r"|(?:season|episode|movie|film|game|album|series)\b.{0,30}\b(out|air|airing|"
-        r"release|released|coming|drop|when)"
-        r"|release\s+date|what'?s\s+the\s+latest|current\s+(?:price|score)"
-        r"|who\s+won|how\s+much\s+is|is\s+.+\s+out\s+yet)\b",
-        low,
-    )
-    if not (explicit_search or realtime_fact):
-        return None
-
-    try:
-        from eli.core.config import network_allowed
-        if not network_allowed():
-            return None
-    except Exception:
-        return None
-
-    try:
-        from eli.runtime.conversation_thread import (
-            build_thread_aware_query,
-            web_query_has_substance,
-        )
-        _points_back = bool(re.search(r"\b(?:again|once more|one more time|it|that|this|those|them)\b", low))
-        query = build_thread_aware_query(raw, _recent_turns_for_search() if _points_back else [])
-    except Exception:
-        query = raw.strip()
-    if realtime_fact and realtime_fact.start() > 0 and query == raw:
-        query = raw[realtime_fact.start():].strip()
-    query = re.sub(r"\b(for me|please|now|on the internet|online)\b\.?$", "", query, flags=re.I).strip(" .?!")
-    if not query:
-        query = raw.strip()
-    if re.search(r"\byour\s+(?:own\s+)?(?:code|codebase|agents?|cognition|"
-                 r"pipeline|architecture|internals?|memory\s+system)\b", raw, re.I):
-        return None
-    from eli.cognition.self_claims import asks_about_own_behaviour
-    from eli.runtime.command_splitter import tells_eli_to_do
-    if asks_about_own_behaviour(raw) and not tells_eli_to_do(raw):
-        return None
-    if not web_query_has_substance(query):
-        return None
-    return _mk("WEB_SEARCH", {"query": query}, 0.92,
-               matched_by="web.realtime_lookup", entities={"query": query})
-
-
-_NEWS_TOPIC_NOISE = frozenset({
-    "the", "a", "an", "any", "some", "today", "todays", "world", "current",
-    "latest", "recent", "news", "what", "whats", "is", "are", "was", "were",
-    "it", "me", "you", "us", "them", "that", "this", "please", "now", "thanks",
-    "thank", "for", "about", "on", "in", "of", "more", "story", "stories",
-})
-
-_NEWS_TOPIC_CARRIER = frozenset({
-    "can", "could", "would", "should", "will", "shall", "do", "does", "did",
-    "have", "has", "had", "tell", "give", "show", "get", "find", "fetch",
-    "let", "know", "want", "ask", "say", "bring", "pull",
-    "your", "my", "our", "i", "we", "they", "he", "she", "him", "her",
-})
-
-
-def _sanitise_news_topic(topic: str) -> str:
-    """Normalise a raw regex-captured news topic into a clean subject, or "".
-
-    Strips politeness/filler tails ("for you", "please", "right now"), leading
-    and trailing stop-words, and rejects topics that reduce to pure noise. This
-    is what stops "...the latest news for you" extracting topic="you" and
-    "...on Hubble for you" extracting topic="hubble for you".
-    """
-    t = (topic or "").strip().lower()
-    t = re.sub(r"[?.!,;:]+$", "", t).strip()
-    t = re.sub(r"\s+(?:for\s+(?:you|me|us)|right\s+now|please|thanks?|"
-               r"today|now|for\s+a\s+\w+)\s*$", "", t).strip()
-    toks = [w for w in re.split(r"\s+", t) if w]
-    while toks and toks[0] in _NEWS_TOPIC_NOISE:
-        toks.pop(0)
-    while toks and toks[-1] in _NEWS_TOPIC_NOISE:
-        toks.pop()
-    cleaned = " ".join(toks).strip()
-    if not cleaned or all(w in _NEWS_TOPIC_NOISE for w in toks):
-        return ""
-    if any(w in _NEWS_TOPIC_CARRIER for w in toks):
-        return ""
-    if len(cleaned) < 2:
-        return ""
-    return cleaned
-
-
 def _trailing_request_clause(raw: str) -> str:
     """The final sentence of a multi-sentence utterance, if it is a short request.
 
@@ -1164,19 +986,6 @@ _TIMESTAMPS_OF_RE = re.compile(
     r"(?:full\s+|raw\s+|exact\s+|complete\s+|actual\s+)?(?:logs?|transcripts?|records?|time\s?stamps?)\s+"
     r"(?:of|from|for|on)\s+(?:that|this|it|those|(?:that|this|the|our|my)\s+"
     r"(?:comment|message|conversation|chat|exchange|interaction|session|turn|remark|statement|thing\s+i\s+said))\b", re.I)
-
-
-def _recent_turns_for_search(limit: int = 8) -> List[Dict[str, str]]:
-    """The last few messages, for a search that points back at them ("search again", "look it up").
-    Read only; nothing when memory cannot be read."""
-    try:
-        from eli.kernel.request_context import turn_session
-        from eli.memory import get_memory
-        turns = get_memory().get_recent_conversation(limit=limit, session_id=turn_session()) or []
-        return [{"role": str(t.get("role") or ""), "content": str(t.get("content") or "")} for t in turns
-                if isinstance(t, dict)]
-    except Exception:
-        return []
 
 
 def when_said_topic(text: str) -> Optional[str]:
@@ -1308,7 +1117,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                    matched_by="memory.remember_that_one", allow_chat_without_evidence=False)
 
     if (("?" in raw or "!" in raw) and len(low.split()) >= 12
-            and not _is_wallclock_question(low)
             and not _asks_what_is_on_screen(low)
             and not re.match(
             r"^(open|access|initiate|fabricate|check|run|execute|type|press|pause|resume|play|next|previous|stop|mute|unmute|read|list|show|write|add|analyse|analyze|improve|look\s+at\s+(?:my|the)\s+screen)\b", low)):
@@ -1328,107 +1136,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
 
     if not raw:
         return _mk("CHAT", {"message": ""}, 0.2, matched_by="empty_input")
-
-    if (re.search(r"\b(time-?stamps?|dates?|times?|when)\b", low)
-            and re.search(r"\b(articles?|stories|story|headlines?|news)\b", low)
-            and not re.search(r"\b(calendar|event|appointment|meeting|schedule|"
-                              r"alarm|reminder|timer|set\s+a)\b", low)):
-        return _mk("CHAT", {"message": raw}, 0.9, matched_by="news.timestamps_followup",
-                   allow_chat_without_evidence=True)
-
-    if re.search(r"\b(fetch|get|pull|download|update)\b.{0,25}\bnews\b"
-                 r"|\bnews\b.{0,20}(fetch|get|update|refresh)\b", low):
-        _tm = re.search(r"(?:about|on|for|topic[:\s]+)\s*([a-z][a-z ]{2,30})", low)
-        _topic = _sanitise_news_topic(_tm.group(1)) if _tm else ""
-        return _mk("NEWS_FETCH",
-                   {"mode": "fetch_and_show", "topic": _topic, "sources": ["all"]},
-                   0.96, matched_by="news.fetch")
-
-    _news_explicit = re.search(
-        r"\bwhat(?:'?s?|\s+is)\s+the\s+news\b"
-        r"|\bcurrent\s+events?\b|\blatest\s+news\b"
-        r"|\btoday'?s?\s+news\b|\bworld\s+news\b|\bnews\s+today\b"
-        r"|\bany\s+news\b"
-        r"|\bthe\s+news\b|\bheadlines?\b|\bnews[,\s]*eli\b|\beli[,\s]*news\b", low)
-    _amb = re.search(r"\bwhat(?:'?s?|\s+is)\s+(?:happening|going\s+on)\b", low)
-    _world_scope = re.search(
-        r"\b(?:in|around|out)\s+(?:the\s+)?world\b|\bout\s+there\b|\bin\s+the\s+news\b"
-        r"|\btoday\b|\blately\b|\brecently\b|\bglobally\b|\bworldwide\b|\banywhere\b"
-        r"|\baround\s+the\s+globe\b", low)
-    _relational = re.search(
-        r"\b(?:you|your|yourself|me|my|here|us|this|that|blaming|wrong|"
-        r"with\s+you)\b", low)
-    _news_ambiguous = bool(_amb and _world_scope and not _relational)
-    _whats_new = re.search(r"\bwhat(?:'?s?|\s+is)\s+new\b", low)
-    if _whats_new and not _news_explicit and (
-            _relational or re.search(
-                r"\b(?:that|this|it|here|there|which)(?:'?s|\s+is|\s+was|\s+are)\s+what(?:'?s?|\s+is)\s+new\b"
-                r"|\b(?:guess|know|see|show|tell)\s+(?:you\s+|me\s+)?what(?:'?s?|\s+is)\s+new\b", low)):
-        _whats_new = None
-    _news_explicit = _news_explicit or _whats_new
-    if (_news_explicit or _news_ambiguous) \
-            and not re.search(r"\b(dude|bro|man|wtf|omg|lol|hey|seriously|really)\b", low):
-        _topic = ""
-        _tm = re.search(r"\bnews\s+(?:in|about|on|for|regarding|covering)\s+([a-z][a-z0-9 \-]{2,40})\b", low)
-        if not _tm:
-            _tm = re.search(r"\b(?:in|about|on|for|regarding|covering)\s+([a-z][a-z0-9 \-]{2,40})\s+news\b", low)
-        if not _tm:
-            _tm = re.search(r"\b([a-z][a-z0-9 \-]{2,40})\s+news\b", low)
-        if _tm:
-            _topic = _sanitise_news_topic(_tm.group(1))
-        args_news = {"mode": "fetch_and_show", "sources": ["all"]}
-        if _topic:
-            args_news["topic"] = _topic
-        return _mk("NEWS_FETCH", args_news, 0.95, matched_by="news.current_events")
-
-    if re.search(r"\b(search|find)\b.{0,20}\bnews\b|\bnews\b.{0,20}(search|find)\b", low):
-        _qm = re.search(r"(?:about|for|on)\s+(.+)$", low)
-        return _mk("NEWS_FETCH",
-                   {"mode": "search", "query": _qm.group(1).strip() if _qm else raw.strip()},
-                   0.94, matched_by="news.search")
-
-    if re.search(r"\b(show|list|give\s+me)\b.{0,30}\b(headlines?|recent\s+news|news\s+articles?)\b", low):
-        return _mk("NEWS_FETCH", {"mode": "recent"}, 0.94, matched_by="news.recent")
-
-    _topic_news = re.search(
-        r"\b(?:show|list|give|tell|fetch|pull|get|bring)\s+(?:me\s+|us\s+)?"
-        r"(?:some\s+|the\s+|any\s+)?"
-        r"([a-z][a-z0-9 \-]{2,40}?)\s+news\b",
-        low,
-    )
-    if _topic_news:
-        topic = _topic_news.group(1).strip().rstrip("?.!,;:")
-        if topic and topic not in {"the", "any", "today", "world", "current", "latest", "some"}:
-            return _mk("NEWS_FETCH",
-                       {"mode": "fetch_and_show", "topic": topic, "sources": ["all"]},
-                       0.93, matched_by="news.show_topic")
-    _topic_news_about = re.search(
-        r"\b(?:show|list|give|tell|fetch|pull|get|bring)\s+(?:me\s+|us\s+)?"
-        r"(?:some\s+|the\s+|any\s+)?news\s+(?:about|on|for|in|regarding|covering)\s+"
-        r"([a-z][a-z0-9 \-]{2,40})",
-        low,
-    )
-    if _topic_news_about:
-        topic = _topic_news_about.group(1).strip().rstrip("?.!,;:")
-        if topic:
-            return _mk("NEWS_FETCH",
-                       {"mode": "fetch_and_show", "topic": topic, "sources": ["all"]},
-                       0.93, matched_by="news.show_about_topic")
-
-    if re.search(r"\b(where|what)\b.{0,15}\bmy\s+news\b"
-                 r"|\bshow\s+(?:me\s+)?(?:the\s+)?news\b"
-                 r"|\bwhere(?:'?s?\s+|\s+is\s+)(?:the\s+)?news\b", low):
-        return _mk("NEWS_FETCH", {"mode": "recent"}, 0.93, matched_by="news.show_cached")
-
-    if re.search(r"\bnews\s+(stats?|status|count|database)\b", low):
-        return _mk("NEWS_FETCH", {"mode": "stats"}, 0.91, matched_by="news.stats")
-
-    if re.search(r"\b(learn|teach\s+yourself|update\s+yourself)\b.{0,30}"
-                 r"\b(web|internet|online|news|current)\b", low):
-        _tm = re.search(r"about\s+([a-z][a-z ]{2,30})", low)
-        return _mk("NEWS_FETCH",
-                   {"mode": "fetch_and_show", "topic": _tm.group(1).strip() if _tm else "", "sources": ["all"]},
-                   0.93, matched_by="news.learn")
 
     _cand = re.match(r"^(?:please\s+|yes,?\s+|ok(?:ay)?,?\s+)?(approve|apply|accept|decline|reject|discard)\s+"
                      r"(?:the\s+)?(?:fix\s+)?candidates?\s+(\d+(?:\s*(?:,|and|&)?\s*\d+)*)\s*[.!]?$", low)
@@ -1898,35 +1605,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         _mt_scope = "today" if re.search(r"\btoday\b", low) else "all"
         return _mk("MESSAGE_TIME_QUERY", {"which": _mt_which, "scope": _mt_scope},
                    0.96, matched_by="memory.message_time", allow_chat_without_evidence=False)
-    _date_conv_starters = frozenset({
-        "yeah", "yes", "yep", "yup", "no", "nope", "ok", "okay",
-        "so", "well", "fair", "right", "sure", "true", "exactly",
-        "indeed", "agreed", "alright", "fine", "cool",
-    })
-    _date_anti_signals = (
-        "i have asked", "i've asked",
-        "i keep asking", "i've been asking", "i was asking",
-        "asked you what", "asked about the date",
-    )
-    _first_word_low = low.split()[0] if low.split() else ""
-    _is_date_conv = (
-        _first_word_low in _date_conv_starters
-        or any(s in low for s in _date_anti_signals)
-    )
-    _file_command = bool(
-        re.search(r"\b(?:create|write|make|save|append|generate|put)\b[^.?!]*\bfile\b", low)
-        or re.search(r"\bread it back\b", low)
-        or re.search(r"/\S*\.(?:txt|py|md|json|csv|sh|log|ini|cfg|yaml|yml)\b", low)
-    )
-
-    _wallclock_meta = _is_wallclock_meta_question(low)
-
-    from eli.cognition.query_planner import asks_date_arithmetic as _asks_time_sum
-    if (not _is_date_conv and not _file_command and not _wallclock_meta
-            and not _asks_time_sum(low)
-            and any(re.search(p, low) for p in _WALLCLOCK_TIME_PATTERNS)):
-        return _mk("TIME", {"original_query": text}, 1.0, matched_by="system.time")
-
     if re.search(r"\b(?:create|make|write|save|generate|overwrite|replace)\s+(?:a\s+|an\s+|the\s+|new\s+)*[a-z]*\s*file\b", low):
         _cf_path_m = (
             re.search(r"(?:called|named|at|to|in)\s+[\"']?([~/]?[\w./\-]+\.[A-Za-z0-9]{1,8})", raw)
@@ -1955,12 +1633,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                 if re.search(r"\b(?:overwrite|overwriting|replace|replacing)\b", low):
                     _cf_args["overwrite"] = True
                 return _mk("CREATE_FILE", _cf_args, 0.96, matched_by="fs.create_file")
-
-    from eli.cognition.query_planner import asks_date_arithmetic
-    _date_and_more = asks_date_arithmetic(low)
-    if (not _is_date_conv and not _file_command and not _wallclock_meta and not _date_and_more
-            and any(re.search(p, low) for p in _WALLCLOCK_DATE_PATTERNS)):
-        return _mk("DATE", {"original_query": text}, 1.0, matched_by="system.date")
 
     if (
         re.search(r"\b(?:list|show)\s+(?:me\s+)?(?:all\s+(?:of\s+)?)?(?:your\s+)?capabilities\b", low)
@@ -2028,15 +1700,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("OPEN_FILE_SYSTEM", {"path": "~"},
                    1.0, matched_by="alias.storage_matrix")
 
-
-    m = re.match(r"^(?:search\s+(?:for\s+)?)(.+)$", raw, re.I)
-    if m:
-        query = m.group(1).strip()
-        if query and not re.match(r"(?:(?:through|in|into)\s+)?(?:(?:your|my|the)\s+)?(?:\w+\s+){0,2}?"
-                                  r"(?:memor(?:y|ies)|records|logs|history|notes|database|conversations?|chats?)\b",
-                                  query, re.I):
-            return _mk("OPEN_BROWSER", {"query": query}, 0.95,
-                       matched_by="web.search", entities={"query": query})
 
     if re.search(r"\bmax(?:imum)?\s+volume\b|\bfull\s+volume\b", low):
         return _mk("VOLUME", {"level": 100, "percent": 100, "mode": "absolute", "direction": "set"},
@@ -2710,11 +2373,14 @@ def _eli_route_priority_stages():
                 _SWLOG.debug("suppressed exception", exc_info=True)
         return None
 
+    def _stage_lookups(text, *_a, **_k):
+        from eli.execution.routing.command_parser import web_search_told
+        from eli.execution.routing.lookups import changes_out_there, looked_up
+        said = str(text or "")
+        return looked_up(said, alone=False) or web_search_told(said) or changes_out_there(said)
+
     def _stage_portable_route(text, *_a, **_k):
-        try:
-            return _eli_phase38_portable_try_route(text)
-        except Exception:
-            return None
+        return _eli_phase38_portable_try_route(text)
 
     def _stage_followup_passthrough(text, *_a, **_k):
         from eli.execution.routing.command_parser import asks_to_go_on
@@ -2731,29 +2397,15 @@ def _eli_route_priority_stages():
         low = _re.sub(r"\s+", " ", str(text or "").lower()).strip()
         return _route_set_communication_style(str(text or ""), low)
 
-    def _stage_web_lookup(text, *_a, **_k):
-        """Real-time factual lookups / explicit web search → WEB_SEARCH
-                when network is on. Runs late (just before the core router) so
-                every specific grounded/memory/identity/media stage wins first;
-                this only catches what would otherwise be a stale-weights CHAT."""
-        try:
-            _raw, _low = _normalize_text(text)
-            return _eli_web_lookup_prepass(_raw, _low)
-        except Exception:
-            return None
-
     def _stage_core_router(text, *a, **k):
         return _route_core(text, *a, **k)
 
     def _stage_timestamp_and_shell_followup(text, *_a, **_k):
         """Real timestamp diagnostics, and the commands ELI gave, before
                 pending-proposal 'yes' hijacks or OPEN_APP steals 'that command'."""
-        try:
-            routed = _run_the_commands_given(str(text or "")) or _eli_shell_prepass(str(text or ""))
-            if isinstance(routed, dict) and routed.get("action"):
-                return routed
-        except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
+        routed = _run_the_commands_given(str(text or "")) or _eli_shell_prepass(str(text or ""))
+        if isinstance(routed, dict) and routed.get("action"):
+            return routed
         return None
 
     def _stage_pending_proposal_confirm(text, *_a, **_k):
@@ -2762,86 +2414,82 @@ def _eli_route_priority_stages():
                 ("the second one", "do 1-3") runs those steps, an answer to a detail an
                 action asked for completes that request. A decline clears it and falls
                 through to chat."""
-        try:
-            from eli.runtime import pending_proposal as _pp
-            prop = _pp.get_follow_up()
-            if not prop:
-                return None
-            low = re.sub(r"\s+", " ", str(text or "").strip().lower())
-            from eli.runtime.grounded_remediation import (
-                is_affirmation, is_negation,
-            )
-            _said = low.split()
+        from eli.runtime import pending_proposal as _pp
+        prop = _pp.get_follow_up()
+        if not prop:
+            return None
+        low = re.sub(r"\s+", " ", str(text or "").strip().lower())
+        from eli.runtime.grounded_remediation import (
+            is_affirmation, is_negation,
+        )
+        _said = low.split()
 
-            def _first(reader):
-                return next((i for i in range(1, len(_said) + 1) if reader(" ".join(_said[:i]))), None)
+        def _first(reader):
+            return next((i for i in range(1, len(_said) + 1) if reader(" ".join(_said[:i]))), None)
 
-            _no_at, _yes_at = _first(is_negation), _first(is_affirmation)
-            _declined = _pp.declines(low)
-            if _declined or (_no_at is not None and (_yes_at is None or _no_at < _yes_at)):
-                turned_down = next((i for i in prop.get("items") or [] if i.get("decline")), None) if _declined else None
-                _pp.clear_pending_proposal()
-                if turned_down:
-                    return _mk(turned_down["decline"], {**dict(turned_down.get("args") or {}), "message": text}, 0.97,
-                               matched_by="pending_proposal.decline")
-                return None
-            offered = bool(prop.get("command") or prop.get("items"))
-            chosen = []
-            if offered and _pp.is_consent(low):
-                chosen = _pp.chosen_items(prop, low)
-            elif offered:
-                chosen = _pp.selection(prop, low)
-            if chosen:
-                _pp.clear_pending_proposal()
-                as_offered = next((i for i in chosen if isinstance(i.get("args"), dict)), None)
-                if as_offered:
-                    return _mk(as_offered["action"], {**as_offered["args"], "message": text}, 0.97,
-                               matched_by="pending_proposal.confirm")
-                got = _pp.agreed(chosen, offer=prop.get("question") or prop.get("summary") or "",
-                                 written=prop.get("written") or "")
-                cmds = got["commands"]
-                if got["tasks"] or got["explicit"] or got["saves"] or got.get("shell"):
-                    return _mk("CHAT", {"message": text, "agreed": got}, 0.95,
-                               matched_by="pending_proposal.confirm")
-                if len(cmds) == 1:
-                    routed = route(cmds[0])
-                    if isinstance(routed, dict):
-                        routed.setdefault("meta", {})
-                        routed["meta"]["matched_by"] = "pending_proposal.confirm"
-                        routed["meta"]["rerouted_from_proposal"] = cmds[0]
-                        return routed
-                elif cmds:
-                    return _mk("MULTI_COMMAND", {"commands": cmds, "raw": " and ".join(cmds),
-                                                 "results_only": True}, 0.95,
-                               matched_by="pending_proposal.confirm")
-                return None
-            waiting = prop.get("awaiting") if isinstance(prop.get("awaiting"), dict) else None
-            if waiting and _pp.is_the_detail(text, waiting.get("needs")):
-                _pp.clear_pending_proposal()
-                _asked_cmd = str(waiting.get("command") or "")
-                _detail = _pp.detail_of(text, waiting.get("needs"))
-                if waiting.get("arg") and waiting.get("action"):
-                    return _mk(str(waiting["action"]).upper(),
-                               {**dict(waiting.get("args") or {}), str(waiting["arg"]): _detail}, 0.95,
-                               matched_by="pending_proposal.answer")
-                whole = route(_asked_cmd.replace("{answer}", _detail) if "{answer}" in _asked_cmd
-                              else f"{_asked_cmd} {_detail}".strip())
-                if str(whole.get("action") or "").upper() == str(waiting.get("action") or "").upper():
-                    whole.setdefault("meta", {})
-                    whole["meta"]["matched_by"] = "pending_proposal.answer"
-                    return whole
-                return None
-            follow = _pp.follow_up_on(prop, text)
-            if follow:
-                return _mk(follow["action"], follow["args"], 0.9,
-                           matched_by="pending_proposal.follow_up",
-                           meta_extra={"follow_up_of": follow["listed_by"],
-                                       "follow_up_item": (follow.get("item") or {}).get("n")})
-            if offered and _pp.is_consent(low):
-                _pp.clear_pending_proposal()
-                return None
-        except Exception:
-            _SWLOG.debug("pending proposal stage failed", exc_info=True)
+        _no_at, _yes_at = _first(is_negation), _first(is_affirmation)
+        _declined = _pp.declines(low)
+        if _declined or (_no_at is not None and (_yes_at is None or _no_at < _yes_at)):
+            turned_down = next((i for i in prop.get("items") or [] if i.get("decline")), None) if _declined else None
+            _pp.clear_pending_proposal()
+            if turned_down:
+                return _mk(turned_down["decline"], {**dict(turned_down.get("args") or {}), "message": text}, 0.97,
+                           matched_by="pending_proposal.decline")
+            return None
+        offered = bool(prop.get("command") or prop.get("items"))
+        chosen = []
+        if offered and _pp.is_consent(low):
+            chosen = _pp.chosen_items(prop, low)
+        elif offered:
+            chosen = _pp.selection(prop, low)
+        if chosen:
+            _pp.clear_pending_proposal()
+            as_offered = next((i for i in chosen if isinstance(i.get("args"), dict)), None)
+            if as_offered:
+                return _mk(as_offered["action"], {**as_offered["args"], "message": text}, 0.97,
+                           matched_by="pending_proposal.confirm")
+            got = _pp.agreed(chosen, offer=prop.get("question") or prop.get("summary") or "",
+                             written=prop.get("written") or "")
+            cmds = got["commands"]
+            if got["tasks"] or got["explicit"] or got["saves"] or got.get("shell"):
+                return _mk("CHAT", {"message": text, "agreed": got}, 0.95,
+                           matched_by="pending_proposal.confirm")
+            if len(cmds) == 1:
+                routed = route(cmds[0])
+                if isinstance(routed, dict):
+                    routed.setdefault("meta", {})
+                    routed["meta"]["matched_by"] = "pending_proposal.confirm"
+                    routed["meta"]["rerouted_from_proposal"] = cmds[0]
+                    return routed
+            elif cmds:
+                return _mk("MULTI_COMMAND", {"commands": cmds, "raw": " and ".join(cmds),
+                                             "results_only": True}, 0.95,
+                           matched_by="pending_proposal.confirm")
+            return None
+        waiting = prop.get("awaiting") if isinstance(prop.get("awaiting"), dict) else None
+        if waiting and _pp.is_the_detail(text, waiting.get("needs")):
+            _pp.clear_pending_proposal()
+            _asked_cmd = str(waiting.get("command") or "")
+            _detail = _pp.detail_of(text, waiting.get("needs"))
+            if waiting.get("arg") and waiting.get("action"):
+                return _mk(str(waiting["action"]).upper(),
+                           {**dict(waiting.get("args") or {}), str(waiting["arg"]): _detail}, 0.95,
+                           matched_by="pending_proposal.answer")
+            whole = route(_asked_cmd.replace("{answer}", _detail) if "{answer}" in _asked_cmd
+                          else f"{_asked_cmd} {_detail}".strip())
+            if str(whole.get("action") or "").upper() == str(waiting.get("action") or "").upper():
+                whole.setdefault("meta", {})
+                whole["meta"]["matched_by"] = "pending_proposal.answer"
+                return whole
+            return None
+        follow = _pp.follow_up_on(prop, text)
+        if follow:
+            return _mk(follow["action"], follow["args"], 0.9,
+                       matched_by="pending_proposal.follow_up",
+                       meta_extra={"follow_up_of": follow["listed_by"],
+                                   "follow_up_item": (follow.get("item") or {}).get("n")})
+        if offered and _pp.is_consent(low):
+            _pp.clear_pending_proposal()
             return None
         return None
 
@@ -2863,9 +2511,8 @@ def _eli_route_priority_stages():
         ("set_user_name", _stage_set_user_name),
         ("set_communication_style", _stage_set_communication_style),
         ("portable_route", _stage_portable_route),
-        ("weather_prepass", lambda t, *a, **k: _eli_weather_prepass(t)),
         ("followup_passthrough", _stage_followup_passthrough),
-        ("web_lookup", _stage_web_lookup),
+        ("lookups", _stage_lookups),
         ("core_router", _stage_core_router),
     )
 
@@ -2884,7 +2531,7 @@ def _eli_route_apply_post_contracts(raw, out):
     return out
 
 _ELI_WORD_RULE_STAGES = frozenset((
-    "schedule_prepass", "portable_route", "voice_contract", "web_lookup", "core_router"))
+    "schedule_prepass", "portable_route", "voice_contract", "lookups", "core_router"))
 _ELI_REPLY_STAGES = frozenset((
     "pending_proposal_confirm", "mcp_explicit", "computer_use_explicit", "multi_command_prepass"))
 
@@ -3005,7 +2652,7 @@ def _eli_instructions_and_talk(text, whole, *args, **kwargs):
             never opened anything."""
     try:
         from eli.execution.route_contracts import goes_by_what_was_found, is_command
-        from eli.runtime.command_splitter import read_message
+        from eli.runtime.command_splitter import _A_BARE_SEARCH, read_message
         from eli.cognition.supplied_in_message import supplied_as_data, without_supplied_text
         if supplied_as_data(text):
             return None
@@ -3027,7 +2674,7 @@ def _eli_instructions_and_talk(text, whole, *args, **kwargs):
             if tells and is_command(told):
                 steps.append(tells.rstrip(" .!"))
                 told_parts.append((tells, told))
-            else:
+            elif not _A_BARE_SEARCH.match(part["said"].strip(" .,!")):
                 talk.append(part["said"])
         from eli.execution.effectors.registry import facets_of
         from eli.execution.route_contracts import changes_something
@@ -3188,6 +2835,7 @@ def _eli_priority_route_core(raw="", *args, **kwargs):
         try:
             candidate = stage_fn(text, *args, **kwargs)
         except Exception:
+            _SWLOG.warning("[ROUTER] stage %s failed on this message, the next ones read it", stage_name, exc_info=True)
             candidate = None
         if _trace:
             _dt = (_perf() - _stage_t0) * 1000.0

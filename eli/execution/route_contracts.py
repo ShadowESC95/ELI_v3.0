@@ -158,10 +158,14 @@ def _reading_verbs() -> frozenset:
     return frozenset(verb for verb, changes in said.items() if changes.count(False) >= changes.count(True))
 
 
+_BRINGS_SOME = re.compile(r"(?:get|bring|fetch|grab)\s+(?:me\s+|us\s+)?(?:some|any|more|a\s+few)\b", re.I)
+
+
 def _reads(said: str) -> bool:
-    """Whether an instruction asks for something to be read or reported, by its verb."""
+    """Whether an instruction asks for something to be read or reported, by its verb, or for some of a thing ("get some reviews")."""
     from eli.runtime.command_splitter import instruction
-    return bool(set(re.findall(r"[a-z]+", instruction(said).lower())[:1]) & _reading_verbs())
+    told = instruction(said)
+    return bool(_BRINGS_SOME.match(told) or set(re.findall(r"[a-z]+", told.lower())[:1]) & _reading_verbs())
 
 
 _STANDS_FOR_IT = re.compile(r"\b(?:this|that|these|those|it|them|what|which)\b", re.I)
@@ -190,18 +194,22 @@ def goes_by_what_was_found(told: List[Tuple[str, Any]]) -> bool:
     return False
 
 
+_INTO_A_FILE = re.compile(r"\b(?:to|into|in|as)\s+[\"'`]?[\w-]+\.[A-Za-z][A-Za-z0-9]{0,4}\b(?!\.\w)")
+
+
 def asks_for_work_here(text: str) -> bool:
     """Whether a message no command of ELI's takes as it stands tells it to do something to files on this machine
     ("delete every .tmp file in ~/kite"): a task to work out, not talk. The instruction may come after a sentence that
     sets it up ("the codes in ~/kite follow one rule. Work it out and write ...") or after a phrase that says what to
     use ("using ~/kite/gate.txt, write a notice ..."): both were answered in the chat, and nothing was written."""
     from eli.memory.document_index import paths_said
-    from eli.runtime.command_splitter import after_phrase_in_front, asks_to_be_told, is_request, sentences, starts_with_command
-    if not paths_said(text):
+    from eli.runtime.command_splitter import (after_phrase_in_front, asks_to_be_told, instructions_in, is_request, sentences,
+                                              starts_with_command)
+    if not paths_said(text) and not any(_INTO_A_FILE.search(part) for s in sentences(text) for part in instructions_in(s)[1:]):
         return False
     return any((starts_with_command(said, after_lead=True) or is_request(said)) and not asks_to_be_told(said)
                and not _reads(said)
-               for sentence in sentences(text) for said in filter(None, (sentence, after_phrase_in_front(sentence))))
+               for sentence in sentences(text) for said in filter(None, (*instructions_in(sentence), after_phrase_in_front(sentence))))
 
 
 _WORKS_START = ("EXAMINE_", "ANALYZE_", "ANALYSE_", "DIAGNOSE_", "AUTOPILOT_", "SUMMARIZE_", "SUMMARISE_", "OCR_",

@@ -62,19 +62,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("HARDWARE_PROFILE", {}, 0.90, matched_by="hardware.optimize",
                    need_grounding=True, task_family="grounded_audit")
 
-    if re.search(r"\b(?:umbrella|rain(?:ing)?|snow(?:ing)?|storm)\b", low):
-        location_match = re.search(
-            r'\b(?:in|at|for)\b\s+([\w\s\-]+?)(?:\s*[,?!.]|\s+and\s+|\s+(?:provide|tell|show|give|also|then|next|tomorrow|today|forecast)|$)',
-            raw,
-            re.I)
-        from eli.plugins.weather.plugin import clean_place
-        location = (clean_place(location_match.group(1)) or None) if location_match else None
-        return _mk("GET_WEATHER", {"location": location, "_raw_user_text": raw}, 0.90, matched_by="info.weather",
-                   entities={"location": location} if location else None)
-
-    if re.search(r"\bwhat\s+is\s+the\s+time\b",
-                 low) or re.search(r"\bwhat's\s+the\s+time\b", low):
-        return _mk("TIME", {}, 1.0, matched_by="system.time")
     if re.match(r"^write note:", low):
         return _mk("WRITE_NOTE", {"text": re.sub(
             r"^write note:\s*", "", raw, flags=re.I).strip()}, 0.97, matched_by="notes.write_colon")

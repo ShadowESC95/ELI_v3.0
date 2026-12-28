@@ -145,8 +145,9 @@ _ROUTE_WORDS = {
     "identity.set_user_name": "the name-setting rule",
     "identity.final_user_summary": "the who-am-I rule",
     "memory.temporal_recall_as_chat": "a question about a period, sent to chat",
-    "system.date": "the date rule",
-    "system.time": "the time rule",
+    "parser.clock": "read by the parser as a question about the time or the date",
+    "parser.weather": "read by the parser as a question about the weather",
+    "parser.news": "read by the parser as a question about the news",
 }
 
 

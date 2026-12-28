@@ -261,3 +261,13 @@ def test_a_promise_in_quotation_marks_is_reported_not_made():
     made = d('"Fine," I said. Let me check the news now.')
     assert made and made["clause"].startswith("Let me check the news")
 
+
+@pytest.mark.parametrize("clause,told", [
+    ("Let me check the news for you", "check the news for you"),
+    ("Sure, I'll check the weather in Cork", "check the weather in Cork"),
+    ("I\u2019m going to just search the web for kites", "search the web for kites"),
+    ("Checking the service now", "Checking the service now"),
+])
+def test_a_promise_holds_the_instruction_it_makes(clause, told):
+    from eli.runtime.action_commitment import what_was_promised
+    assert what_was_promised(clause) == told

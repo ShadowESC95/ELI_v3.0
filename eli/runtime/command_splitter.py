@@ -80,12 +80,19 @@ def _trim_trailing_chatter(seg: str) -> str:
     return seg
 
 
+def _asks_a_lookup(part: str) -> str:
+    """The action of a part that is a request of its own though no command verb starts it ("what's the weather in Cork"), or ""."""
+    from eli.execution.routing.lookups import looked_up
+    return str((looked_up(part) or {}).get("action") or "")
+
+
+_A_BARE_SEARCH = re.compile(r"^(?:\w+\s+)?(?:do|run|make|try)\s+(?:an?|another)\s+(?:\w+\s+)?search$", re.I)  # what comes after says for what
+
+
 def split_commands(text: str, *, max_parts: int = 5) -> Optional[List[str]]:
-    """Return the imperative command segments if `text` chains ≥2 of them, else None."""
+    """The commands and lookups a message chains, when it chains two or more of them and nothing else, else None."""
     t = (text or "").strip()
-    if not t or "?" in t:
-        return None
-    if not _IMP_START.search(t):
+    if not t:
         return None
     parts, start = [], 0
     for brk in _CONJ_RX.finditer(t):
@@ -93,10 +100,15 @@ def split_commands(text: str, *, max_parts: int = 5) -> Optional[List[str]]:
             parts.append(t[start:brk.start()])
             start = brk.end()
     parts = [p.strip(" ,.") for p in parts + [t[start:]] if p.strip(" ,.")]
+    listed = [(p, re.split(r"\s*,\s*", p)) for p in parts]
+    parts = [q for p, held in listed for q in (held if len(held) > 1 and all(map(_asks_a_lookup, held)) else [p])]
+    parts = [p for n, p in enumerate(parts) if n + 1 == len(parts) or not _A_BARE_SEARCH.match(p)]
     if not (2 <= len(parts) <= max_parts):
         return None
-    if not all(_IMP_START.search(p) for p in parts):
-        return None
+    asks = [_asks_a_lookup(p) for p in parts]
+    tells = [_IMP_START.search(_REQUEST.sub("", p, count=1) if any(asks) else p) for p in parts]
+    if "?" in t and not any(asks) or not all(a or b for a, b in zip(asks, tells)) or all(asks) and len(set(asks)) == 1:
+        return None  # "what is the weather and should I take a coat?" asks one thing
     if all(_FILE_ENGAGE_VERBS.search(p) for p in parts):
         return None
     return [_trim_trailing_chatter(p) for p in parts]
@@ -110,7 +122,7 @@ _LEAD = re.compile(
     re.I)
 _REQUEST = re.compile(
     r"^(?:(?:can|could|would|will|won'?t) ?(?:you|u)(?: (?:please|kindly|just|now|also|quickly))*"
-    r"|i(?:'d| would) (?:like|love)(?: (?:you|for you))? to|i (?:want|need)(?: you)? to|i wanna"
+    r"|i(?:'d| would) (?:like|love)(?: (?:you|for you))? to|i (?:want|need)(?: you)? to|(?:i |do you |you )?wanna"
     r"|you (?:can|could|may)(?: (?:now|just|also))?|go ahead and|let'?s|time to"
     r"|why (?:don'?t|not) (?:you|u|we)(?: just)?|how about (?:you|u|we)(?: just)?)\s+", re.I)
 _ABOUT = re.compile(

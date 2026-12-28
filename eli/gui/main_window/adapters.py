@@ -187,31 +187,6 @@ class ExecutorBridge:
                     return self.router_module.route_command(text)
             except Exception as e:
                 print(f"⚠️  Router error: {e}")
-        return self._simple_route(text)
-    def _simple_route(self, text: str) -> Dict[str, Any]:
-        text_lower = text.lower().strip()
-        if 'time' in text_lower or 'what time' in text_lower:
-            return {'action': 'TIME', 'args': {}}
-        if (
-            text_lower == 'date'
-            or 'what date' in text_lower
-            or 'current date' in text_lower
-            or 'what is the date' in text_lower
-            or "what's the date" in text_lower
-            or text_lower == 'today'
-            or 'what day' in text_lower
-        ):
-            try:
-                from eli.execution.router_enhanced import _is_wallclock_meta_question
-                if _is_wallclock_meta_question(text_lower):
-                    return {'action': 'CHAT', 'args': {'message': text}}
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-            return {'action': 'DATE', 'args': {}}
-        if 'remember' in text_lower or 'store memory' in text_lower:
-            return {'action': 'MEMORY_STORE', 'args': {'text': text}}
-        if 'recall' in text_lower or 'search memory' in text_lower:
-            return {'action': 'MEMORY_RECALL', 'args': {'query': text, 'limit': 10}}
         return {'action': 'CHAT', 'args': {'message': text}}
     def execute_action(self, action: str, args: Dict[str, Any]) -> str:
         if self.executor_module:
