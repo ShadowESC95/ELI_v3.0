@@ -134,6 +134,31 @@ def normalize_streaming_target(raw: str) -> str:
     return _STREAMING_ALIASES.get(t, "")
 
 
+_PLAYERS: dict[str, str] = {
+    "spotify": "spotify", "spotifyify": "spotify", "spot ify": "spotify", "youtube": "youtube", "you tube": "youtube", "yt": "youtube",
+    "vlc": "vlc", "mpv": "mpv", "tv": "mpv", "and tv": "mpv", "television": "mpv", "rhythmbox": "rhythmbox", "audacious": "audacious",
+    "browser": "browser", "web browser": "browser", "chrome": "chrome", "chromium": "chromium", "firefox": "firefox",
+}
+_ALSO_WORDS = frozenset(("prime", "disney", "max", "discovery", "amazon", "pluto", "twitch", "peacock", "paramount", "tidal", "plex", "tv",
+                         "television", "chrome", "browser", "web browser"))
+
+
+def player_named(raw: str) -> str:
+    """The player or service a phrase is the name of, or one letter off it ("spotfy"); "" when it names none ELI knows."""
+    from eli.runtime.command_splitter import _one_edit_apart
+    name = " ".join(_lower(raw).split())
+    known = normalize_streaming_target(name) or _PLAYERS.get(name, "")
+    if known or len(name) < 5:
+        return known
+    near = next((n for n in (*_PLAYERS, *_STREAMING_ALIASES) if len(n) > 5 and n not in _ALSO_WORDS and _one_edit_apart(name, n)), "")
+    return normalize_streaming_target(near) or _PLAYERS.get(near, "")
+
+
+def also_a_word(raw: str) -> bool:
+    """Whether a player's name is an ordinary word too: "play mad max" names no player."""
+    return " ".join(_lower(raw).split()) in _ALSO_WORDS
+
+
 def is_streaming_platform(raw: str) -> bool:
     return bool(normalize_streaming_target(raw))
 

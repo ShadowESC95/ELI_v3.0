@@ -48,17 +48,19 @@ $i = $s.GetPlaybackInfo()
 @{ ok = (Await ($s.TryChangeShuffleActiveAsync($on)) ([bool])); shuffle = $on } | ConvertTo-Json -Compress""",
     "repeat": r"""$next = switch ([string]$s.GetPlaybackInfo().AutoRepeatMode) { 'None' { 'Track' } 'Track' { 'List' } default { 'None' } }
 @{ ok = (Await ($s.TryChangeAutoRepeatModeAsync([Windows.Media.MediaPlaybackAutoRepeatMode]::$next)) ([bool])); repeat = $next } | ConvertTo-Json -Compress""",
+    "seek": r"""$to = [Math]::Max([int64]0, $s.GetTimelineProperties().Position.Ticks + [int64](SECONDS * 10000000))
+@{ ok = (Await ($s.TryChangePlaybackPositionAsync($to)) ([bool])) } | ConvertTo-Json -Compress""",
 }
 
 
-def windows_script(what: str) -> str:
-    """The PowerShell for `what` (info, a playback command, shuffle, repeat). Public for the CI check
+def windows_script(what: str, seconds: float = 0) -> str:
+    """The PowerShell for `what` (info, a playback command, shuffle, repeat, seek by `seconds`). Public for the CI check
     that parses it on Windows."""
-    return _WIN_PRELUDE + _WIN_BODY[what]
+    return _WIN_PRELUDE + _WIN_BODY[what].replace("SECONDS", f"{seconds:g}")
 
 
-def _windows(what: str) -> Optional[Dict[str, Any]]:
-    cp = pc.powershell(windows_script(what), timeout=20, winrt=True)
+def _windows(what: str, seconds: float = 0) -> Optional[Dict[str, Any]]:
+    cp = pc.powershell(windows_script(what, seconds), timeout=20, winrt=True)
     out = (cp.stdout or "").strip().splitlines()
     try:
         return json.loads(out[-1]) if cp.returncode == 0 and out else None
@@ -166,6 +168,17 @@ def command(cmd: str) -> Optional[str]:
         if app and cmd in _MACOS_COMMAND:
             if _osascript(f'tell application "{app}" to {_MACOS_COMMAND[cmd]}') is not None:
                 return app
+    return None
+
+
+def seek(seconds: float) -> Optional[str]:
+    """Move along in what plays, back when `seconds` is negative. The player's name, or None when there was none to tell."""
+    if pc.WINDOWS:
+        d = _windows("seek", seconds)
+        return "the playing app" if d and d.get("ok") else None
+    app = macos_running_player() if pc.MACOS else ""
+    if app and _osascript(f'tell application "{app}" to set player position to (player position + ({seconds:g}))') is not None:
+        return app
     return None
 
 

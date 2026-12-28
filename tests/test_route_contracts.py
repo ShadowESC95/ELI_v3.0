@@ -186,9 +186,9 @@ def test_every_stage_that_changes_something_is_held_to_the_fit_test():
 
 
 def test_a_final_contract_that_changes_the_action_is_held_to_it_too(monkeypatch):
-    """The media contract ran after the fit test and turned a statement into a song request."""
+    """A contract ran after the fit test and turned a statement into a song request."""
     from eli.execution import router_enhanced as r
-    monkeypatch.setattr(r, "_eli_media_contract_post", lambda raw, result: {
+    monkeypatch.setattr(r, "_eli_known_app_post", lambda raw, result: {
         "action": "PLAY_MEDIA", "args": {"query": raw, "target": "spotify"}, "confidence": 0.97,
         "meta": {"matched_by": "media.test_rewrite"}})
     assert r.route("you did not open the folder i asked for")["action"] != "PLAY_MEDIA"

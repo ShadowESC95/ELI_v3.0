@@ -76,6 +76,22 @@ class _Transport(ServiceInterface):
         self.player.asked.append("Previous")
 
     @method()
+    def Seek(self, offset: "x"):
+        self.player.position += offset / 1_000_000
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Position(self) -> "x":
+        return int(self.player.position * 1_000_000)
+
+    @dbus_property()
+    def Volume(self) -> "d":
+        return self.player.volume
+
+    @Volume.setter
+    def Volume(self, value: "d"):
+        self.player.volume = value
+
+    @method()
     def OpenUri(self, uri: "s"):
         self.player.asked.append(("OpenUri", uri))
 
@@ -132,7 +148,7 @@ class _Transport(ServiceInterface):
 
     @dbus_property(access=PropertyAccess.READ)
     def CanSeek(self) -> "b":
-        return False
+        return True
 
 
 class Player:
@@ -142,6 +158,7 @@ class Player:
         self.name, self.identity = name, identity
         self.status, self.track, self.shuffle, self.loop = status, dict(track or {}), shuffle, loop
         self.takes_shuffle = takes_shuffle
+        self.position, self.volume = 60.0, 0.7
         self.asked = []
 
 

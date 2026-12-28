@@ -44,10 +44,6 @@ def route_session_ops(text: str, raw: str, low: str, text_l: str):
             _model_arg["model"] = _m_model.group(1)
         return _mk("PERSONA_LOCK_SET", _model_arg, 0.92, matched_by="persona.lock_set")
 
-    if re.search(r"\bskip\s+(?:the\s+)?(?:youtube\s+)?ad\b|\bskip\s+this\s+ad\b|"
-                 r"\bbypass\s+(?:the\s+)?ad\b|\bskip\s+advertisement\b", low):
-        return _mk("SKIP_YOUTUBE_AD", {}, 0.95, matched_by="media.skip_ad")
-
     if re.search(r"\bclear\s+(?:chat|conversation|history|our\s+conversation)\b|"
                  r"\breset\s+(?:chat|conversation|history)\b|\berase\s+(?:chat|history)\b|"
                  r"\bwipe\s+(?:chat|conversation|history)\b", low):

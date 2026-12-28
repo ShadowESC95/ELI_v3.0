@@ -249,6 +249,50 @@ def test_the_shuffle_action_passes_the_state_it_was_asked_for(session_bus):
     assert player.shuffle is True and player.asked[-1] == ("Shuffle", True)
 
 
+def test_moving_along_goes_on_or_back_by_what_was_said(session_bus):
+    """The offset was sent as "+30", which a player takes as its thirtieth second, and nothing said in words reached it."""
+    from eli.execution.effectors import media
+    from eli.execution.router_enhanced import route
+    player = session_bus.player("vlc", "VLC", status="Playing", track=_FERRY)
+    for said, at in (("skip forward 30 seconds", 90), ("rewind 10 seconds", 80), ("go back a minute on vlc", 20)):
+        routed = route(said)
+        assert media._h_media_control(routed["action"], routed["args"])["ok"] and player.position == at, said
+
+
+def test_one_player_is_muted_and_given_back_its_own_volume(session_bus):
+    """"mute vlc" was routed to a command no player had: "unsupported media command"."""
+    from eli.execution.effectors import media
+    player = session_bus.player("vlc", "VLC", status="Playing", track=_FERRY)
+    assert media._h_media_control("MEDIA_CONTROL", {"command": "mute", "target": "vlc"})["ok"] and player.volume == 0
+    assert media._h_media_control("MEDIA_CONTROL", {"command": "unmute", "target": "vlc"})["ok"] and player.volume == 0.7
+
+
+def test_repeat_is_set_to_what_was_named(session_bus):
+    """"repeat off" moved repeat on by one, so with repeat already off it was turned on."""
+    from eli.execution.effectors import media
+    from eli.execution.router_enhanced import route
+    player = session_bus.player("spotify", "Spotify", status="Playing", track=_FERRY)
+    for said, loop in (("repeat off", "None"), ("repeat this song", "Track"), ("loop the playlist", "Playlist"),
+                       ("turn repeat off", "None")):
+        media._h_repeat_media("REPEAT_MEDIA", route(said)["args"])
+        assert player.loop == loop, said
+
+
+def test_a_repeat_the_os_session_only_steps_through_is_stepped_to_the_one_named(monkeypatch):
+    from eli.integrations.media import system_session
+    monkeypatch.setattr(cp.pc, "LINUX", False)
+    monkeypatch.setattr(cp.pc, "MACOS", False)
+    monkeypatch.setattr(cp.pc, "WINDOWS", True)
+    states = ["none", "track", "list"]
+
+    def step():
+        states.append(states.pop(0))
+        return {"player": "Spotify", "repeat": states[0]}
+    monkeypatch.setattr(system_session, "cycle_repeat", step)
+    for mode, state in (("Playlist", "list"), ("None", "none"), ("None", "none"), ("Track", "track")):
+        assert cp.spotify_set_loop(None, mode)["ok"] and states[0] == state
+
+
 def test_a_transport_command_on_a_named_player_that_is_not_running_starts_it_first(monkeypatch):
     """"next on spotify" with Spotify closed went to whatever player was there, or to none. The named
     app is started (and its player waited for) before the command; a pause or stop has nothing to do

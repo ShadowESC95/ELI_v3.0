@@ -36,11 +36,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("WRITE_NOTE", {"text": m.group(
             1).strip()}, 0.95, matched_by="notes.write")
 
-    if re.search(r"\bset\s+(?:a\s+)?timer\b",
-                 low) and not re.search(r"\d", raw):
-        return _mk("SET_TIMER", {"duration": None}, 0.7,
-                   matched_by="timer.set_duration_loose")
-
     m = re.match(r"^(?:analyze|analyse)\s+(.+\.csv)\s*$", raw, re.I)
     if m:
         return _mk("ANALYZE_CSV", {"path": os.path.abspath(os.path.expanduser(m.group(1).strip()))},

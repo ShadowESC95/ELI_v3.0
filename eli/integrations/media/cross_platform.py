@@ -356,9 +356,13 @@ def spotify_shuffle(player: str | None = None, mode: Any = "Toggle") -> dict[str
 def spotify_set_loop(player: str | None = None, mode: str | None = None) -> dict[str, Any]:
     """Set or cycle repeat/loop mode (None, Track, Playlist)."""
     p = (player or "spotify").strip() or "spotify"
-    if (pc.MACOS or pc.WINDOWS) and mode is None:
+    if pc.MACOS or pc.WINDOWS:
         from eli.integrations.media import system_session
-        done = system_session.cycle_repeat()
+        wanted = {"None": "none", "Track": "track", "Playlist": "list"}.get(mode or "")
+        done, seen = system_session.cycle_repeat(), set()
+        while done and wanted and done["repeat"] != wanted and done["repeat"] not in seen:
+            seen.add(done["repeat"])
+            done = system_session.cycle_repeat()
         if done:
             msg = f"🔁 Repeat {done['repeat']} — {done['player']}"
             return {"ok": True, "player": done["player"], "content": msg, "response": msg}
@@ -377,16 +381,6 @@ def spotify_set_loop(player: str | None = None, mode: str | None = None) -> dict
         return {"ok": False, "player": p, "error": err or "loop failed",
                 "content": f"Couldn't set repeat on {p}.",
                 "response": f"Couldn't set repeat on {p}."}
-    if pc.MACOS:
-        script = {
-            "None": 'set repeating to false',
-            "Track": 'set repeating to true',
-            "Playlist": 'set repeating to true',
-        }.get(mode, 'set repeating to false')
-        ok, _ = _macos_osascript(f'tell application "Spotify" to {script}')
-        if ok:
-            msg = f"🔁 Repeat {mode.lower()} — Spotify"
-            return {"ok": True, "player": "spotify", "content": msg, "response": msg}
     return {"ok": False, "error": "repeat unavailable",
             "content": "Repeat control isn't available on this system.",
             "response": "Repeat control isn't available on this system."}

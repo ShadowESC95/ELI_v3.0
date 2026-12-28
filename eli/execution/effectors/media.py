@@ -927,11 +927,14 @@ def shuffle_media(target: str | None = None, state: Any = None) -> Dict[str, Any
     return result
 
 
-def repeat_media(target: str | None = None) -> Dict[str, Any]:
-    """Cycle repeat mode (None → Track → Playlist) via playerctl."""
+_REPEATS = {"off": "None", "track": "Track", "playlist": "Playlist"}
+
+
+def repeat_media(target: str | None = None, state: Any = None) -> Dict[str, Any]:
+    """Repeat: set to the `state` named (off, track, playlist), else moved on one (off → track → playlist)."""
     from eli.integrations.media.cross_platform import spotify_set_loop
     p = _resolve_media_target(target, "loop") or _get_active_player("loop") or "spotify"
-    result = spotify_set_loop(p)
+    result = spotify_set_loop(p, _REPEATS.get(str(state or "").lower()))
     result["action"] = "REPEAT_MEDIA"
     return result
 
@@ -1000,9 +1003,25 @@ TRANSPORT = {
 }
 
 
+def _along_or_mute(cmd: str, target: Optional[str], seconds: float) -> Dict[str, Any]:
+    """Move along in what plays, or mute one player."""
+    from eli.integrations.mpris import playerctl_backend as pb
+    if _targets_mpv(target):
+        done = _mpv_ipc(["seek", seconds, "relative"] if cmd == "seek" else ["set_property", "mute", cmd == "mute"])
+        said = f"Moved {'on' if seconds >= 0 else 'back'} {abs(seconds):g} seconds" if cmd == "seek" else f"{cmd.capitalize()}d"
+        said = f"{said} — YouTube" if done else "The YouTube player did not answer."
+        return {"ok": bool(done), "content": said, "response": said}
+    player = _resolve_media_target(target, cmd) or _get_active_player(cmd)
+    if cmd == "seek":
+        return _with_cause(pb.seek(seconds, player))
+    return _with_cause(pb.mute_player(player, cmd == "mute") if player else pb.mute(cmd == "mute"))
+
+
 def _h_media_control(a, args):
     cmd = (args.get("command") or "play-pause").strip().lower()
     target = (args.get("target") or args.get("app") or args.get("player") or "").strip().lower() or None
+    if cmd in ("seek", "mute", "unmute"):
+        return {**_along_or_mute(cmd, target, float(args.get("seconds") or 0)), "action": a}
     mapped = TRANSPORT.get(cmd)
     if mapped:
         _not_started = _start_named_player(target, {"PLAY_MEDIA": "play", "NEXT_MEDIA": "next",
@@ -1025,7 +1044,7 @@ def _h_media_control(a, args):
         if mapped == "SHUFFLE_MEDIA":
             return shuffle_media(target=target, state=args.get("state"))
         if mapped == "REPEAT_MEDIA":
-            return repeat_media(target=target)
+            return repeat_media(target=target, state=args.get("state"))
         return _execute_impl(mapped, forwarded)
     res = _playerctl({"toggle": "play-pause", "playpause": "play-pause"}.get(cmd, cmd), target)
     res["action"] = a
@@ -1085,7 +1104,7 @@ def _h_shuffle_media(action, args):
 
 def _h_repeat_media(action, args):
     target = (args.get("target") or args.get("app") or args.get("player") or "").strip() or None
-    return _start_named_player(target, "loop") or repeat_media(target=target)
+    return _start_named_player(target, "loop") or repeat_media(target=target, state=args.get("state"))
 
 
 for _action, _fn in {

@@ -86,90 +86,6 @@ def window_target(text: str) -> dict:
     return {"name": name, "tab": True} if (tab and name) else {"name": name}
 
 
-_MEDIA_SERVICE_ALIASES = {
-    "spotify": "spotify",
-    "youtube": "youtube",
-    "yt": "youtube",
-    "you tube": "youtube",
-    "soundcloud": "soundcloud",
-    "netflix": "netflix",
-    "net flix": "netflix",
-    "prime": "primevideo",
-    "prime video": "primevideo",
-    "primevideo": "primevideo",
-    "amazon prime": "primevideo",
-    "amazon": "primevideo",
-    "disney": "disneyplus",
-    "disney+": "disneyplus",
-    "disney plus": "disneyplus",
-    "disneyplus": "disneyplus",
-    "hulu": "hulu",
-    "hbo": "max",
-    "hbo max": "max",
-    "hbomax": "max",
-    "max": "max",
-    "paramount": "paramountplus",
-    "paramount+": "paramountplus",
-    "paramount plus": "paramountplus",
-    "paramountplus": "paramountplus",
-    "peacock": "peacock",
-    "peacock tv": "peacock",
-    "apple tv": "appletv",
-    "apple tv+": "appletv",
-    "appletv": "appletv",
-    "plex": "plex",
-    "crunchyroll": "crunchyroll",
-    "discovery": "discoveryplus",
-    "discovery+": "discoveryplus",
-    "discovery plus": "discoveryplus",
-    "discoveryplus": "discoveryplus",
-    "tubi": "tubi",
-    "tubi tv": "tubi",
-    "pluto": "pluto",
-    "pluto tv": "pluto",
-    "twitch": "twitch",
-}
-
-
-def _normalise_media_service(target: str) -> str:
-    key = _clean_target(target).lower()
-    key = re.sub(r"\s+", " ", key)
-    return _MEDIA_SERVICE_ALIASES.get(key, key)
-
-
-def _known_media_service(target: str) -> bool:
-    """Whether a phrase names a place to play from: a media service ELI knows (Spotify, YouTube, a
-    streaming site) or a site ("example.ch", a site ELI knows by name)."""
-    key = re.sub(r"\s+", " ", _clean_target(target).lower()).strip()
-    if key in _MEDIA_SERVICE_ALIASES:
-        return True
-    try:
-        from eli.execution.media_runtime import normalize_streaming_target
-        if normalize_streaming_target(key):
-            return True
-    except Exception:
-        pass
-    return bool(site_named(key))
-
-
-_MEDIA_KIND = re.compile(
-    r"^(?:the\s+|an?\s+|some\s+)?(?P<kind>album|track|song|artist|episode|film|movie|genre)\b"
-    r"|\b(?P<similar>similar\s+to|(?:songs?|music|tracks?|stuff)\s+like)\b", re.I)
-_MEDIA_KINDS = {"song": "track", "movie": "film"}
-
-
-def media_kind(query: str) -> Optional[str]:
-    """The kind of thing a play's query asks for (track, album, artist, episode, film, genre,
-    similar), or None."""
-    m = _MEDIA_KIND.search(str(query or ""))
-    if not m:
-        return None
-    if m.group("similar"):
-        return "similar"
-    kind = m.group("kind").lower()
-    return _MEDIA_KINDS.get(kind, kind)
-
-
 _BROWSER_HEAD_RE = re.compile(r"^(?:(?:a|an|the)\s+)?(?:(?:web|internet)\s+)?browsers?\b", re.I)
 _BROWSER_JOINER_RE = re.compile(r"^(?:on|for|about|to|at|with|and|then|showing)\s+", re.I)
 _BROWSER_VERB_RE = re.compile(r"^(?:search(?:\s+for)?|look\s*up|lookup|find|google|browse)\s+", re.I)
@@ -445,46 +361,6 @@ def _looks_like_generation_complaint(norm: str) -> bool:
     return norm.startswith(complaint_starts) or any(p in norm for p in complaint_phrases)
 
 
-_NOT_AN_ARTIST = re.compile(
-    r"(?:the\s+(?:way|time|end)|now|then|far|default|chance|accident|mistake|hand)\b.*"
-    r"|(?:me|you|him|her|it|us|them|that|this|these|those|myself|yourself|himself|herself|itself"
-    r"|ourselves|yourselves|themselves)"
-    r"|(?:today|tonight|tomorrow|noon|midnight|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next\s+\w+"
-    r"|this\s+(?:morning|afternoon|evening|week|weekend|month|year)|(?:the\s+)?(?:end|start)\s+of\b.*"
-    r"|\d{1,2}(?::\d{2})?\s*(?:am|pm|o'?clock)?)\b.*", re.I)
-_NOT_A_TITLE_WORD = frozenset((
-    "will", "would", "could", "should", "can", "please", "did", "does", "done", "been", "got", "get", "go", "run",
-    "come", "take", "give", "send", "also", "then", "just", "not", "never", "no", "yes", "ok", "okay", "now", "is",
-    "are", "was", "were", "be", "am"))
-_NOT_A_TITLE_START = re.compile(
-    r"^(?:search|find|look|show|get|tell|what|how|why|when|where|which|who|is|are|was|were|will|can|could|should"
-    r"|would|do|does|did|make|create|run|start|stop|open|close|pause|explain|describe|define|read|write|list|audit"
-    r"|check|scan|review|analyse|analyze|created?|written?|made|designed?|built|developed?|then|so|but|and)\b", re.I)
-_BY_AN_AGENT = re.compile(r"\b(?:am|is|are|was|were|be|been|being|get|gets|got|gotten|getting)\s+(?:\w+ly\s+)?\w+$", re.I)
-
-def implied_song_by_artist(raw: str, norm: str = "") -> str:
-    """The query when a message is "<title> by <artist>" said with no "play" ("bohemian rhapsody by
-    queen"), or "" when it is a sentence with "by" in it. The one test of that shape: a copy of it
-    ran on every message after routing, so "my car was hit by a truck" played Spotify."""
-    raw = str(raw or "").strip()
-    from eli.runtime.command_splitter import after_lead
-    told = after_lead(raw)
-    if told != raw and re.match(r"play\s", told, re.I):
-        raw, norm = told, ""
-    norm = norm or normalise_voice_text(raw)
-    m = re.fullmatch(r"(.+?)\s+by\s+(.+)", norm)
-    if not m or len(norm.split()) < 4:
-        return ""
-    before, artist = m.group(1).strip(), m.group(2).strip()
-    if ("?" in raw or re.search(r"[.!?]", raw.strip().rstrip(".!? "))
-            or set(before.lower().split()) & _NOT_A_TITLE_WORD or _NOT_A_TITLE_START.match(before)
-            or _BY_AN_AGENT.search(before) or _NOT_AN_ARTIST.fullmatch(artist)
-            or re.search(r"\b(?:what|why|how|who|when|where)\b[^.?!]{0,25}\byou\s+(?:mean|meant|said|say|think|thought)\b",
-                         before)):
-        return ""
-    return re.sub(r"(?i)^\s*play\s+", "", _clean_target(raw)).strip()
-
-
 def try_route(text: str) -> Optional[dict]:
     if _eli_phase10_blocks_media_intent(text):
         return None
@@ -629,34 +505,6 @@ def try_route(text: str) -> Optional[dict]:
     if volume is not None:
         return volume
 
-    from eli.runtime.command_splitter import without_correction_lead
-    _play_norm = normalise_voice_text(without_correction_lead(norm))
-    _play_raw = without_correction_lead(raw)
-    m = re.fullmatch(r"play\s+(.+?)\s+(?:on|using|with)\s+(.+)", _play_norm)
-    if not m:
-        m = re.fullmatch(r"play\s+(.+?)\s+(?:in|at|from)\s+(.+)", _play_norm)
-        if m and not _known_media_service(m.group(2)):
-            m = None
-    if m:
-        query = _clean_target(m.group(1))
-        try:
-            raw_m = re.fullmatch(r"play\s+(.+?)[\s,]+(?:on|using|with|in|at|from)\s+(.+)", _play_raw, re.I)
-            if raw_m and _normalise_media_service(raw_m.group(2)) == _normalise_media_service(m.group(2)):
-                query = _clean_target(raw_m.group(1))
-        except Exception:
-            pass
-        target = _normalise_media_service(m.group(2))
-        from eli.execution.routing.command_parser import what_was_played
-        query = what_was_played(query)
-    if m and query:
-        _kind = media_kind(query)
-        return {
-            "action": "PLAY_MEDIA",
-            "args": {"query": query, "target": target, "service": target, **({"kind": _kind} if _kind else {})},
-            "confidence": 0.995,
-            "meta": {"matched_by": "portable_intent_contract.play_query_on_target"},
-        }
-
     if re.search(
         r"\b(?:move|nudge|shift|scroll|click|tap|press)\b.*\b(?:mouse|cursor|pointer)\b"
         r"|\b(?:mouse|cursor|pointer)\b.*\b(?:move|nudge|shift|click|scroll)\b"
@@ -665,15 +513,6 @@ def try_route(text: str) -> Optional[dict]:
         norm,
     ):
         return None
-
-    implied = implied_song_by_artist(raw, norm)
-    if implied:
-        return {
-            "action": "PLAY_MEDIA",
-            "args": {"query": implied, "target": "spotify", "service": "spotify"},
-            "confidence": 0.96,
-            "meta": {"matched_by": "portable_intent_contract.implied_song_by_artist"},
-        }
 
     wants_generation = re.search(r"\b(?:generate|write|create|build|make)\b", norm)
     wants_code = re.search(r"\b(?:script|code|program|module|tool|app)\b", norm)

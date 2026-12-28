@@ -134,10 +134,10 @@ _add("Media", "STOP_MEDIA", "Stop playback", "“stop the music”", shown="quic
 _add("Media", "NOW_PLAYING", "Report the current track and where it's playing (Spotify or headless-mpv YouTube audio)", "“what's playing”", "“what song is this”", shown="quick", direct=True, takes={})
 _add("Media", "NEXT_MEDIA", "Next track", "“next song”", "“skip”", shown="quick", direct=True, takes={})
 _add("Media", "PREVIOUS_MEDIA", "Previous track", "“previous track”", "“go back a song”", shown="quick", direct=True, takes={})
-_add("Media", "REPEAT_MEDIA", "Repeat current track", "“repeat this song”", shown="quick", takes={"target": "the player"})
+_add("Media", "REPEAT_MEDIA", "Repeat current track", "“repeat this song”", shown="quick", takes={"target": "the player", "state": "track, playlist or off"})
 _add("Media", "SHUFFLE_MEDIA", "Toggle shuffle", "“shuffle”", shown="quick", takes={"target": "the player", "state": "on or off"})
 _add("Media", "MEDIA_CONTROL", "Generic transport control (MPRIS)", "“play/pause”", shown="quick", direct=True,
-     whole=("play/pause", "play pause", "toggle playback"), takes={"command": "play, pause, next, previous or stop", "target": "the player"})
+     whole=("play/pause", "play pause", "toggle playback"), takes={"command": "play, pause, next, previous, stop, seek, mute or unmute", "target": "the player", "seconds": "how far to move for seek, less than 0 for back"})
 _add("Media", "SKIP_YOUTUBE_AD", "Skip a YouTube ad when skippable", "“skip the ad”", shown="quick", takes={})
 
 _add("Vision & screen", "SCREEN_READ_ANALYZE", "Screenshot → vision model + OCR; answers questions about on-screen content", "“what's on my screen”", "“can you see this”", "“what season is on the screen”", shown="quick", direct=True, takes={"query": "what to find out from the screen", "region": "the part of the screen"})

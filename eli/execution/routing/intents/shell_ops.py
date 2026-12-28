@@ -95,9 +95,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
         return _mk("OPEN_SYSTEM_SETTINGS", {}, 0.98,
                    matched_by="system.settings")
 
-    if low.strip() in ("skip", "skip it", "next"):
-        return _mk("NEXT_MEDIA", {}, 0.88, matched_by="media.next_legacy")
-
     if re.search(r"\bself[\s_-]*test\b",
                  low) or low.strip() in ("run self test", "self test"):
         return _mk("SELF_TEST", {}, 0.95, matched_by="self.self_test")

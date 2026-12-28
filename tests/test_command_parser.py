@@ -141,6 +141,7 @@ _READ_BETTER = {
     "audit your files": "FILE_AUDIT",
     "4x2": "TILE_WINDOWS",
     "2x2 grid": "TILE_WINDOWS",
+    "skip": "NEXT_MEDIA",
 }
 
 
@@ -944,6 +945,30 @@ def test_the_same_words_about_the_world_ask_for_none_of_them(said):
 def test_a_sum_is_not_a_grid_of_windows():
     assert route("3 x 4 =")["action"] == "CALCULATE"
     assert route("2x tree")["args"]["grid"] == [2, 3]
+
+
+@pytest.mark.parametrize("said, action, args", [
+    ("timer for 10 minutes", "SET_TIMER", {"duration": 600}),
+    ("10 minute timer", "SET_TIMER", {"duration": 600}),
+    ("i need a timer for 3 minutes", "SET_TIMER", {"duration": 180}),
+    ("set the oven timer for 10 minutes", "SET_TIMER", {"duration": 600, "label": "oven"}),
+    ("alarm 7am", "SET_ALARM", {"time": "07:00"}),
+    ("set alarm 6.45", "SET_ALARM", {"time": "06:45"}),
+    ("set an alarm in 20 minutes", "SET_TIMER", {"duration": 1200}),
+    ("make a 2 by 3 grid", "TILE_WINDOWS", {"cols": 2, "rows": 3, "grid": [2, 3]}),
+    ("arrange the windows in a 2x2 grid", "TILE_WINDOWS", {"cols": 2, "rows": 2, "grid": [2, 2]}),
+])
+def test_a_timer_an_alarm_and_a_grid_are_read_however_short(said, action, args):
+    """"make a 2 by 3 grid" set an alarm for three o'clock."""
+    got = route(said)
+    assert (got["action"], got["args"]) == (action, args)
+
+
+@pytest.mark.parametrize("said", [
+    "my neighbour set a timer for 10 minutes and still burnt the pie", "the timer for 10 minutes was too short",
+    "Sure, I've set a timer for ten minutes.", "the alarm at 7:30 woke the dog", "Alarm (23:59)", "one by one", "set a timer"])
+def test_what_is_said_about_a_timer_sets_none(said):
+    assert route(said)["action"] == "CHAT"
 
 
 @pytest.mark.parametrize("said", ["plan the garden party", "clone the repo", "None are queued.", "Stone mat", "love your persona mate"])

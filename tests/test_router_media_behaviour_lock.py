@@ -1,6 +1,6 @@
 from eli.execution import router_enhanced as router
 import pytest
-from eli.execution.router_enhanced import _eli_mqc_clean_query as clean
+from eli.execution.routing.media import clean_query as clean
 
 
 def _route(text: str) -> dict:
@@ -221,3 +221,35 @@ def test_what_kind_of_thing_a_play_asks_for_is_passed_on(said, kind):
 
 def test_a_play_that_names_no_kind_says_none():
     assert "kind" not in _route("play golden hour on spotify")["args"]
+
+
+@pytest.mark.parametrize("said,action,args", [
+    ("turn the music off", "STOP_MEDIA", {}), ("shut the music off", "STOP_MEDIA", {}), ("stop all music", "STOP_MEDIA", {}),
+    ("start the music", "PLAY_MEDIA", {}), ("put the music back on", "PLAY_MEDIA", {}), ("keep playing", "PLAY_MEDIA", {}),
+    ("pause for a second", "PAUSE_MEDIA", {}), ("play the next episode", "NEXT_MEDIA", {}), ("next one please", "NEXT_MEDIA", {}),
+    ("resume the browser", "PLAY_MEDIA", {"target": "browser"}), ("could you stop spotify please", "STOP_MEDIA", {"target": "spotify"}),
+    ("shuffle my playlist", "SHUFFLE_MEDIA", {"state": "on"}), ("stop repeating", "REPEAT_MEDIA", {"state": "off"}),
+    ("make spotify pause", "MEDIA_CONTROL", {"command": "pause", "target": "spotify", "type": "app"}),
+    ("get spotify to play some jazz", "PLAY_MEDIA", {"query": "jazz", "target": "spotify"}),
+    ("play it", "PLAY_MEDIA", {}), ("play something", "PLAY_MEDIA", {}), ("put on a film", "PLAY_MEDIA", {}),
+    ("play all eyez on me", "PLAY_MEDIA", {"query": "all eyez on me"}), ("play mad max", "PLAY_MEDIA", {"query": "mad max"}),
+    ("play man on the moon", "PLAY_MEDIA", {"query": "man on the moon"}),
+    ("play lofi on spotfy", "PLAY_MEDIA", {"query": "lofi", "target": "spotify"}),
+    ("play my playlist on shuffle", "MULTI_COMMAND", {"commands": ["play my playlist", "shuffle on"], "raw": "play my playlist on shuffle"}),
+    ("who sings this?", "NOW_PLAYING", {}), ("is anything playing", "NOW_PLAYING", {}),
+])
+def test_what_is_said_to_the_player_is_read_whole(said, action, args):
+    """The rules read "all eyez" on a player called "me", closed an app for "shut the music off", opened the Music folder for "start
+    the music" and searched for a song called "it"."""
+    out = _route(said)
+    assert (out["action"], out["args"]) == (action, args), out
+
+
+@pytest.mark.parametrize("said", [
+    "sort the downloads folder by type", "held by the call, not by this thread", "every piece judged by the policy", "A lamp, by the window.",
+    "Shuffle is now confirmed off.", "let's stop", "play it by ear", "play devil's advocate", "play a game of chess", "play is important for children",
+    "put on the kettle", "pause the download", "resume work", "repeat after me", "what's playing on tv tonight", "you can see what i'm watching",
+    "he pressed play on netflix", "Playing “Harbour Bells” by Orlo on Spotify."])
+def test_what_only_sounds_like_the_player_starts_nothing(said):
+    """The first three played Spotify, the fifth switched shuffle."""
+    assert _route(said)["action"] == "CHAT"

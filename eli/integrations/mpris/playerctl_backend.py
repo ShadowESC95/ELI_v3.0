@@ -492,19 +492,31 @@ def previous_track(player: Optional[str] = None) -> Dict[str, Any]:
 
 
 def seek(seconds: float, player: Optional[str] = None) -> Dict[str, Any]:
-    """
-    Seek forward (positive) or backward (negative) by seconds.
-    Uses playerctl position offset (microseconds).
-    """
+    """Move along in what plays: on by `seconds`, back when they are negative."""
+    moved = f"{'on' if seconds >= 0 else 'back'} {abs(seconds):g} seconds"
+    if platform.WINDOWS or platform.MACOS:
+        from eli.integrations.media import system_session
+        p = system_session.seek(seconds)
+        return _ok(f"Moved {moved} in {p}") if p else _err("No media player is currently running")
     p = player or get_active_player()
     if not p:
         return _err("No media player is currently running")
+    ok, _, err = _run(["playerctl", "-p", p, "position", f"{abs(seconds):g}{'+' if seconds >= 0 else '-'}"])
+    return _ok(f"Moved {moved} in {p}") if ok else _err(f"Could not move {moved} in {p}: {err}", player=p)
 
-    sign = "+" if seconds >= 0 else ""
-    ok, _, err = _run(["playerctl", "-p", p, "position", f"{sign}{seconds}"])
+
+_volume_before_mute: Dict[str, str] = {}
+
+
+def mute_player(player: str, muted: bool = True) -> Dict[str, Any]:
+    """One player muted, or given back the volume it had; the system's sound stays as it is."""
+    ok, now, err = _run(["playerctl", "-p", player, "volume"]) if _has("playerctl") else (False, "", "playerctl is not installed")
+    if ok and muted and float(now or 0) > 0:
+        _volume_before_mute[player] = now.strip()
+    to = "0.0" if muted else _volume_before_mute.pop(player, "") or (now.strip() if ok and float(now or 0) > 0 else "1.0")
     if ok:
-        return _ok(f"Seeked {seconds:+.0f}s in {p}")
-    return _err(f"Seek failed: {err}", player=p)
+        ok, _, err = _run(["playerctl", "-p", player, "volume", to])
+    return _ok(f"{'Muted' if muted else 'Unmuted'} {player}") if ok else _err(f"{player} has no volume of its own to change here: {err}", player=player)
 
 
 def _windows_volume_message(msg: str) -> str:

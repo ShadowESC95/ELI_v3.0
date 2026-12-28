@@ -22,4 +22,4 @@ def test_needs_and_descriptions_are_not_steps():
 
 def test_steps_still_are():
     items = read_reply("The plan:\n1. Check the calendar for Friday.\n2. Pause the music.\nShall I go ahead?")["items"]
-    assert [i["action"] for i in items] == ["LIST_EVENTS", "MEDIA_CONTROL"]
+    assert [i["action"] for i in items] == ["LIST_EVENTS", "PAUSE_MEDIA"]

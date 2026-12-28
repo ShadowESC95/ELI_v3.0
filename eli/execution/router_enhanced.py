@@ -110,26 +110,6 @@ DESKTOP_APP_PRIORITY = {
 
 from eli.execution.app_aliases import APP_ALIASES
 
-MEDIA_APPS = [
-    "spotify",
-    "vlc",
-    "chrome",
-    "firefox",
-    "mpv",
-    "rhythmbox",
-    "audacious",
-    "youtube",
-    "netflix",
-    "soundcloud",
-    "primevideo",
-    "prime",
-    "disneyplus",
-    "disney",
-    "hulu",
-    "twitch",
-]
-
-
 _COURTESY_TAIL = re.compile(
     r"(?:[\s,.!]+(?:please|pls|plz|thanks|thank\s+you|thx|cheers|mate|pal|bud|buddy|for\s+me|"
     r"right\s+now|now|eli))+[\s,.!?]*$", re.I)
@@ -560,44 +540,6 @@ def _expand_common_dir(s: str) -> str:
         return str(Path(_known).expanduser())
 
     return dirs.get(low, str(Path(key).expanduser()))
-
-
-def _media_words_beyond(low: str, app: str) -> List[str]:
-    """The words a media command to `app` says beyond the command itself: its verbs, the app, what
-    a command is made of ("the", "on", "please", "music", "it"). "pause spotify please" says nothing
-    more; "play the long road playlist spotify" names the long road playlist."""
-    from eli.execution.route_contracts import _GRAMMAR
-    from eli.execution.routing.command_parser import _MEDIA_NOUNS
-    verbs = ("unmute", "mute", "pause", "stop", "resume", "play", "next", "skip", "previous", "prev", "back",
-             "shuffle", "repeat", "loop", "continue", "start")
-    app_words = set(app.lower().split()) | {"app", "website", "site", "player", "using", "via", "through"}
-    out = []
-    for w in re.findall(r"[a-z0-9']+", low.lower()):
-        if (w in _GRAMMAR or w in app_words or w in _MEDIA_NOUNS or w in ("thanks", "cheers", "mate", "now")
-                or any(w == v or (w.startswith(v) and len(w) - len(v) <= 3) for v in verbs)):
-            continue
-        out.append(w)
-    return out
-
-
-def _canonical_media_command(low: str) -> Optional[str]:
-    if re.search(r"\bunmute\b", low):
-        return "unmute"
-    if re.search(r"\bmute\b", low):
-        return "mute"
-    if re.search(r"\b(?:pause|stop)\b", low):
-        return "pause"
-    if re.search(r"\b(?:resume|play)\b", low):
-        return "play"
-    if re.search(r"\b(?:next|skip)\b", low):
-        return "next"
-    if re.search(r"\b(?:previous|prev|back)\b", low):
-        return "previous"
-    if re.search(r"\bshuffle\b", low):
-        return "shuffle"
-    if re.search(r"\b(?:repeat|loop)\b", low):
-        return "repeat"
-    return None
 
 
 def _is_time_recall_query(raw: str, low: str) -> bool:
@@ -1248,30 +1190,6 @@ def _asks_what_is_on_screen(low: str) -> bool:
     return bool(_ON_SCREEN_RE.search(low) and _SEE_CUE_RE.search(low))
 
 
-def _asks_now_playing(low: str) -> bool:
-    """A question about the LIVE media session — what is currently playing or being watched —
-    including wrapped request forms ('do you know what I'm watching', 'can you check what I'm
-    watching now'). Routes to NOW_PLAYING so ELI reads the active session instead of guessing from
-    memory/history. Declarative remarks ('you can see what I'm watching') carry no request lead, so
-    they deliberately fall through to chat. 'what's on' is left out — too ambiguous with the
-    calendar/agenda ('what's on today')."""
-    if re.search(r"\bnow\s+playing\b", low):
-        return True
-    if re.search(r"\bwhat(?:'?s| is| are\s+you)\s+playing\b", low):
-        return True
-    if re.search(r"\bwhat\s+(?:song|track|music|movie|film|show|episode|series)\s+is\s+"
-                 r"(?:this|that|playing)\b", low):
-        return True
-    if re.search(r"\bwhat\s+am\s+i\s+(?:currently\s+)?(?:watching|playing|listening(?:\s+to)?)\b", low):
-        return True
-    if re.search(r"\b(?:do\s+you\s+know|can\s+you|could\s+you|tell\s+me|show\s+me)\b[^?.!\n]{0,40}"
-                 r"\bwhat\s+i(?:'m|\s+am)\s+(?:watching|playing|listening(?:\s+to)?)\b", low):
-        return True
-    if re.search(r"^(?:\w+[,!\s]+){0,2}?(?:look\s+at|check)\s+what\s+i(?:'m|\s+am)\s+(?:watching|playing|listening(?:\s+to)?)\b", low):
-        return True
-    return False
-
-
 _WHEN_SAID_RE = re.compile(
     r"\b(?:when|what\s+(?:day|date|time))\s+did\s+(?:i|we)\s+(?:first\s+|last\s+|ever\s+)?"
     r"(?:tell|told|mention|say|said|talk|speak|bring|ask|go|went|drive|travel|visit|fly|head)\w*\s+"
@@ -1436,9 +1354,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                 r"[\s,]*(?:eli|bud|mate|pal|man)?\W*$", low):
         return _mk("MEMORY_RECALL", {"query": "", "referent": "last_reply"}, 0.92,
                    matched_by="memory.remember_that_one", allow_chat_without_evidence=False)
-
-    if _asks_now_playing(low):
-        return _mk("NOW_PLAYING", {}, 0.95, matched_by="media.now_playing")
 
     if (("?" in raw or "!" in raw) and len(low.split()) >= 12
             and not _is_wallclock_question(low)
@@ -1755,31 +1670,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         except Exception:
             log.debug("inference RAM guard unavailable", exc_info=True)
         return _mk("MEMORY_STATUS", {}, 0.97, matched_by="memory.status")
-    if re.search(r"\bwhat(?:'?s| is| are you)\s+playing\b|\bwhat\s+(?:song|track|music)\s+is\s+"
-                 r"(?:this|playing|that)\b|\bnow\s+playing\b|\bwhat\s+am\s+i\s+listening\s+to\b", low):
-        return _mk("NOW_PLAYING", {}, 0.96, matched_by="media.now_playing")
-
-    if re.search(r"\bstop\s+(?:the\s+)?(?:media|music|spotify|youtube)\b", low):
-        return {"action": "STOP_MEDIA", "args": {}, "confidence": 0.96}
-
-    if re.search(r"\bpause\s+(?:the\s+)?(?:media|music|spotify)\b", low):
-        return {"action": "PAUSE_MEDIA", "args": {}, "confidence": 0.96}
-
-    if re.search(
-            r"\b(play|resume|start)\s+(?:the\s+)?(?:media|music|spotify)\b", low):
-        return {"action": "PLAY_MEDIA", "args": {}, "confidence": 0.96}
-
-    if re.search(r"\b(next|skip)\s+(?:the\s+)?(?:song|track|media)\b", low):
-        return {"action": "NEXT_MEDIA", "args": {}, "confidence": 0.96}
-
-    if re.search(
-            r"\b(previous|prev|back)\s+(?:the\s+)?(?:song|track|media)\b", low):
-        return {"action": "PREVIOUS_MEDIA", "args": {}, "confidence": 0.96}
-
-    if low.strip() == "stop media":
-        return _mk("STOP_MEDIA", {}, 0.99,
-                   matched_by="compat.stop_media_exact")
-
     if _is_likely_url(raw):
         return _mk(
             "OPEN_URL",
@@ -2046,41 +1936,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("MEMORY_STORE", {"text": raw},
                    0.8, matched_by="memory.store_generic")
 
-    if re.search(r"\b(next|skip)\s+(?:the\s+)?(?:song|track)\b", low):
-        return _mk("NEXT_MEDIA", {}, 0.95,
-                   matched_by="media.next_track_specific")
-    if re.search(r"\b(previous|back)\s+(?:the\s+)?(?:song|track)\b", low):
-        return _mk("PREVIOUS_MEDIA", {}, 0.95,
-                   matched_by="media.prev_track_specific")
-
-    from eli.runtime.command_splitter import without_correction_lead as _wcl
-    _told_low = _wcl(low).lower()
-    for app in MEDIA_APPS:
-        if re.search(rf"\b{re.escape(app)}\b", _told_low):
-            cmd = _canonical_media_command(_told_low)
-            _own = _media_words_beyond(_told_low, app)
-            if cmd == "play" and _own:
-                _q = re.sub(r"^.*?\b(?:play|resume)\b\s*", "", _told_low, count=1)
-                _q = re.sub(rf"(?:[\s,]+(?:on|in|at|from|using|with|via|through))?[\s,]+(?:the\s+)?"
-                            rf"{re.escape(app)}(?:\s+(?:app|website|site|player))?\b", " ", f" {_q}")
-                _q = re.sub(r"\s+", " ", _without_courtesy(_q)).strip(" ,.!?")
-                if not _q:
-                    break
-                return _mk("PLAY_MEDIA", {"query": _q, "target": app}, 0.93,
-                           matched_by="media.app_targeted_query", entities={"query": _q, "target": app})
-            if cmd:
-                if cmd == "pause" and re.search(r"\bstop\b", low) and app in {
-                        "spotify"}:
-                    return _mk("STOP_MEDIA", {
-                    }, 0.93, matched_by="media.legacy_stop_specific_app", entities={"target": app})
-                return _mk(
-                    "MEDIA_CONTROL",
-                    {"command": cmd, "target": app, "type": "app"},
-                    0.95,
-                    matched_by="media.app_targeted",
-                    entities={"target": app, "command": cmd},
-                )
-
     if re.search(r"\b(?:go\s+to\s+|switch\s+to\s+|move\s+to\s+|next)\s*next\s+tab\b|\bnext\s+(?:browser\s+)?tab\b", low):
         return _mk("KEYBOARD", {"key": "ctrl+tab"}, 0.94,
                    matched_by="browser.tab_next.early")
@@ -2144,138 +1999,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             return _mk("FOCUS_APP", _to, 0.9,
                        matched_by="window.focus_app",
                        entities={"name": app_name})
-
-    m = re.search(
-        r"\b(?:next|skip)\s+(?:song|track|video|episode|item|clip|chapter)\s+on\s+"
-        r"(spotify|youtube|soundcloud|netflix|prime(?:\s+video)?|primevideo|"
-        r"disney(?:\+|\s*plus)?|disneyplus|hulu|twitch|mpv|local|system)\b",
-        low,
-    )
-    if m:
-        target = m.group(1).strip().lower().replace(" ", "")
-        target = {"prime": "primevideo", "primevideo": "primevideo",
-                  "disney": "disneyplus", "disney+": "disneyplus",
-                  "disneyplus": "disneyplus"}.get(target, target)
-        return _mk("MEDIA_CONTROL", {"command": "next", "target": target,
-                                     "type": "service"}, 0.94,
-                   matched_by="media.next_on_service",
-                   entities={"target": target, "command": "next"})
-    m = re.search(
-        r"\b(?:previous|prev|back)\s+(?:song|track|video|episode|item|clip|chapter)\s+on\s+"
-        r"(spotify|youtube|soundcloud|netflix|prime(?:\s+video)?|primevideo|"
-        r"disney(?:\+|\s*plus)?|disneyplus|hulu|twitch|mpv|local|system)\b",
-        low,
-    )
-    if m:
-        target = m.group(1).strip().lower().replace(" ", "")
-        target = {"prime": "primevideo", "disney": "disneyplus",
-                  "disney+": "disneyplus"}.get(target, target)
-        return _mk("MEDIA_CONTROL", {"command": "previous", "target": target,
-                                     "type": "service"}, 0.94,
-                   matched_by="media.prev_on_service",
-                   entities={"target": target, "command": "previous"})
-
-    if (len(low.split()) <= 9
-            and re.search(r"\b(?:netflix|youtube|browser|tab|video|prime|disney|twitch|hulu)\b", low)):
-        cmd = _canonical_media_command(low)
-        if cmd:
-            if "forward" in low:
-                cmd = "seek_forward"
-            elif "rewind" in low:
-                cmd = "seek_backward"
-            return _mk(
-                "MEDIA_CONTROL",
-                {"command": cmd, "type": "browser", "target": "browser"},
-                0.9,
-                matched_by="media.browser",
-                entities={"command": cmd},
-            )
-
-    media_keywords = [
-        "media",
-        "music",
-        "audio",
-        "song",
-        "track",
-        "player",
-        "spotify"]
-    exact_bare_media = {
-        "pause": ("PAUSE_MEDIA", 0.88),
-        "play": ("PLAY_MEDIA", 0.88),
-        "resume": ("PLAY_MEDIA", 0.88),
-        "stop": ("STOP_MEDIA", 0.85),
-        "top": ("STOP_MEDIA", 0.82),
-        "next": ("NEXT_MEDIA", 0.88),
-        "next song": ("NEXT_MEDIA", 0.88),
-        "next track": ("NEXT_MEDIA", 0.88),
-        "previous": ("PREVIOUS_MEDIA", 0.88),
-        "prev": ("PREVIOUS_MEDIA", 0.88),
-        "previous song": ("PREVIOUS_MEDIA", 0.88),
-        "previous track": ("PREVIOUS_MEDIA", 0.88),
-        "shuffle": ("SHUFFLE_MEDIA", 0.9),
-        "repeat": ("REPEAT_MEDIA", 0.9),
-    }
-    if low in exact_bare_media:
-        action, conf = exact_bare_media[low]
-        return _mk(action, {}, conf, matched_by="media.bare_command",
-                   entities={"command": low})
-
-    if any(k in low for k in media_keywords):
-        if re.search(r"\bstop\s+(?:the\s+)?(?:media|music|spotify)\b", low):
-            return _mk("STOP_MEDIA", {}, 0.95, matched_by="media.stop_legacy")
-        if re.search(r"\bpause\s+(?:the\s+)?(?:media|music|spotify)\b", low):
-            return _mk("PAUSE_MEDIA", {}, 0.9, matched_by="media.pause_legacy")
-        if re.search(
-                r"\b(play|resume|start)\s+(?:the\s+)?(?:media|music|spotify)\b", low):
-            return _mk("PLAY_MEDIA", {}, 0.9, matched_by="media.play_legacy")
-
-    _play_specific_m = re.match(
-        r"^play\s+(?:me\s+|my\s+|some\s+|the\s+)?(.+?)(?:\s+on\s+(.+))?$", raw, re.I
-    )
-    _play_from_m = re.match(r"^play\s+(?:me\s+|my\s+|some\s+|the\s+)?(.+?)\s+(?:in|at|from)\s+(.+)$", raw, re.I)
-    if _play_from_m and not (_play_specific_m and _play_specific_m.group(2)):
-        from eli.execution.portable_intent_contract import _known_media_service
-        if _known_media_service(_play_from_m.group(2)):
-            _play_specific_m = _play_from_m
-    if _play_specific_m:
-        query = _play_specific_m.group(1).strip()
-        target = (_play_specific_m.group(2) or "").strip() or None
-        browser = False
-        if target:
-            browser = bool(re.search(
-                r"\.com|\s+com\b|\bwebsite\b|\bweb(?:site)?\b", target, re.I
-            ))
-            if re.search(r"youtube\s*(?:\.com|\s+com|website|web)\b", target, re.I):
-                target = "youtube website"
-                browser = True
-            else:
-                try:
-                    from eli.execution.media_runtime import normalize_streaming_target
-                    _canon = normalize_streaming_target(target)
-                    if _canon:
-                        target = _canon
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
-        if query and query.lower() not in ("media", "music", "audio", ""):
-            _args = {"query": query, "target": target}
-            if browser:
-                _args["browser"] = True
-            from eli.execution.portable_intent_contract import media_kind
-            if media_kind(query):
-                _args["kind"] = media_kind(query)
-            return _mk("PLAY_MEDIA", _args, 0.92,
-                       matched_by="media.play_specific",
-                       entities={"query": query, "target": target})
-
-    _shuffle = (re.match(r"^shuffle(?:\s+(on|off|music))?\b", low)
-                or re.match(r"^turn\s+(?:the\s+)?shuffle\s+(on|off)\b|^turn\s+(on|off)\s+(?:the\s+)?shuffle\b", low))
-    if _shuffle:
-        _state = next((g for g in _shuffle.groups() if g in ("on", "off")), None)
-        return _mk("SHUFFLE_MEDIA", {"state": _state} if _state else {}, 0.95, matched_by="media.shuffle",
-                   entities={"state": _state} if _state else None)
-
-    if re.match(r"^(?:repeat|loop)(?:\s+(?:this|that|the|it))?(?:\s+(?:one|track|song|all|playlist|on|off))?[\s.!]*$", low):
-        return _mk("REPEAT_MEDIA", {}, 0.95, matched_by="media.repeat")
 
     if (
         re.search(r"\b(what time|when)\b", low)
@@ -2360,65 +2083,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     ):
         return _mk("LIST_CAPABILITIES", {}, 1.0,
                    matched_by="system.capabilities")
-
-
-    _ampm_m = re.search(
-        r"\balarm\s+(?:for\s+|at\s+)?(\d{1,2})\s*([ap]m)\b", low)
-    if _ampm_m:
-        _hour = int(_ampm_m.group(1))
-        _ampm = _ampm_m.group(2)
-        if _ampm == "pm" and _hour != 12:
-            _hour += 12
-        elif _ampm == "am" and _hour == 12:
-            _hour = 0
-        _alarm_time = f"{_hour:02d}:00"
-        return _mk("SET_ALARM", {"time": _alarm_time}, 0.95, matched_by="timer.set_alarm_loose",
-                   entities={"time": _alarm_time})
-
-    m = re.search(
-        r"\b(?:(?:set|start|create)\s+(?:a\s+)?)?(?:timer|countdown)\s+(?:for\s+)?(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b",
-        low)
-    if m:
-        val = int(m.group(1))
-        unit = m.group(2).lower()
-        if unit.startswith("min"):
-            val *= 60
-        elif unit.startswith("hour") or unit.startswith("hr"):
-            val *= 3600
-        return _mk("SET_TIMER", {"duration": val}, 0.98,
-                   matched_by="timer.set_duration", entities={"seconds": val})
-
-    m = re.search(
-        r"\b(?:(?:set|create)\s+(?:an?\s+)?)?(?:alarm|reminder)\s+(?:for\s+)?(\d{1,2}[:.]\d{2})\b",
-        low)
-    if m:
-        from eli.execution.routing.command_parser import clock_time
-        alarm_time = clock_time(low) or m.group(1).replace(".", ":")
-        return _mk("SET_ALARM", {"time": alarm_time}, 0.98,
-                   matched_by="timer.set_alarm", entities={"time": alarm_time})
-
-    m = re.search(
-        r"\b(?:set|create)\s+(?:an?\s+)?(?:alarm|timer|reminder)\b",
-        low)
-    if m:
-        time_m = re.search(r"(\d{1,2}[:.]\d{2})", raw)
-        dur_m = re.search(
-            r"(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)", low)
-        if time_m:
-            alarm_time = time_m.group(1).replace(".", ":")
-            return _mk("SET_ALARM", {"time": alarm_time}, 0.95,
-                       matched_by="timer.set_alarm_loose", entities={"time": alarm_time})
-        elif dur_m:
-            val = int(dur_m.group(1))
-            unit = dur_m.group(2).lower()
-            if unit.startswith("min"):
-                val *= 60
-            elif unit.startswith("hour") or unit.startswith("hr"):
-                val *= 3600
-            return _mk("SET_TIMER", {
-                       "duration": val}, 0.95, matched_by="timer.set_duration_loose", entities={"seconds": val})
-        return _mk("CHAT", {"message": raw}, 0.6,
-                   matched_by="timer.no_time_found")
 
     m = re.match(
         r"^(?:list|show|read)\s+(?:me\s+)?(?:my\s+|the\s+)?"
@@ -2607,11 +2271,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         if query:
             return _mk("SCREEN_LOCATE", {"query": query}, 0.93,
                        matched_by="screen.locate", entities={"query": query})
-    if re.search(r"\b(?:click|tap|press)\s+play\b", low):
-        return _mk("MEDIA_CONTROL", {"command": "play", "target": "browser", "type": "browser"},
-                   0.92, matched_by="media.click_play_mpris",
-                   entities={"command": "play", "target": "browser"})
-
     m = re.match(r"^type\s+(.+)$", raw, re.I)
     if m:
         typed = m.group(1).strip()
@@ -2888,34 +2547,6 @@ def _eli_open_typo_norm(v):
 
 
 
-def _eli_mqc_clean_query(q: str) -> str:
-    """
-    Normalize whitespace and strip leading verb tokens, but preserve the
-    original casing of title/artist names. Apply known STT alias fixes
-    case-insensitively without lowercasing the rest of the query.
-    """
-    q = re.sub(r"\s+", " ", str(q or "")).strip(" .,!?:;")
-    q = re.sub(r"^(open|play|search|find)\s+", "", q, flags=re.I).strip()
-    q = re.sub(r"[\"“”]+|(?:[;!?,]+|\.{2,}|…)(?=\s|$)", " ", q)
-    q = re.sub(
-        r"\s+on\s+(spotify|youtube|yt|youtube\.com|mpv|soundcloud|apple\s+music|tidal|deezer|amazon\s+music)\s*$",
-        "",
-        q,
-        flags=re.I,
-    ).strip()
-    q = re.sub(
-        r"\b(?:alt\s*[- ]?\s*0|hours\s+of\s+zero|i'll\s+just\s+air|"
-        r"and\s+i'll\s+just\s+air|algezera|algezira|algazear|algazare|"
-        r"algiers\s+era)\b",
-        "al jazeera",
-        q,
-        flags=re.I,
-    )
-    return re.sub(r"\s+", " ", q).strip()
-
-
-
-
 _RESUME_TASK_RX = re.compile(
     r"\b(?:continue|resume|pick\s+(?:back\s+)?up|go\s+back\s+to|get\s+back\s+to)\s+"
     r"(?:working\s+on\s+)?(?:the\s+|my\s+|that\s+|our\s+)?"
@@ -3037,146 +2668,21 @@ def _eli_phase38_open_typo_or_core_route(raw, *args, **kwargs):
     return _route_core(raw, *args, **kwargs)
 
 
-def _eli_media_contract_post(raw, result):
-    """Final media-routing contract for legacy GUI/STT command shapes."""
+def _eli_known_app_post(raw, result):
+    """"open steam", "close youtube": an app, a site or a player ELI knows by name, whatever stage read the sentence."""
+    from eli.execution.media_runtime import player_named
     try:
-        if isinstance(result, dict) and str(result.get("action") or "").upper() == "MULTI_COMMAND":
+        if isinstance(result, dict) and str(result.get("action") or "").upper() in ("MULTI_COMMAND", "RESUME_TASK"):
             return result
-        if isinstance(result, dict) and str(result.get("action") or "").upper() == "RESUME_TASK":
-            return result
-        original = str(raw or "")
-        low = re.sub(r"\s+", " ", original.lower()).strip(" .,!?:;")
-        if not low:
-            return result
+        low = re.sub(r"\s+", " ", str(raw or "").lower()).strip(" .,!?:;")
         text = re.sub(r"^(?:eli|vera|computer|assistant|buddy)\s+", "", low).strip()
-
-        def _target(value: str) -> str:
-            target = re.sub(r"^(?:.*?\s)?(?:on|in|at)\s+(?=\S)", "", str(value or "").strip(" .,!?:;"), count=1, flags=re.I)
-            target = re.sub(r"^(?:the|a|an)\s+", "", target)
-            target = re.sub(r"(?:\s+com|\.com)\s*$", "", target, flags=re.I).strip()
-            target = target.replace("prime video", "primevideo")
-            target = target.replace("disney plus", "disneyplus")
-            if re.search(r"youtube\s*(?:\.com|\s+com|website|web)\b", target, re.I):
-                return "youtube website"
-            if target in {"tv", "and tv", "television", "the tv"}:
-                return "mpv"
-            try:
-                from eli.execution.media_runtime import normalize_streaming_target
-                canon = normalize_streaming_target(target)
-                if canon:
-                    return canon
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-            return target
-
-        def _wants_browser_target(value: str) -> bool:
-            return bool(re.search(
-                r"\.com|\s+com\b|\bwebsite\b|\bweb(?:site)?\b", str(value or ""), re.I
-            ))
-
-        def _play(target: str, query: str, matched_by: str):
-            from eli.execution.routing.command_parser import what_was_played
-            args = {"target": _target(target), "query": what_was_played(query)}
-            if _wants_browser_target(target):
-                args["browser"] = True
-            from eli.execution.portable_intent_contract import media_kind
-            if media_kind(args["query"]):
-                args["kind"] = media_kind(args["query"])
-            return _mk(
-                "PLAY_MEDIA",
-                args,
-                0.97,
-                matched_by=matched_by,
-                entities=dict(args),
-            )
-
-        if (
-            re.match(r"^play\b", text)
-            and "situation brief" in text
-            and "conversation history" in text
-        ):
-            return _mk("CHAT", {"message": original}, 0.99, matched_by="media.internal_prompt_echo_guard")
-
-        if re.fullmatch(r"play(?:\s+the)?", text) or re.fullmatch(r"play\s+.+\s+(?:by|on)", text):
-            return _mk(
-                "NOOP",
-                {"message": "Incomplete command: tell me what to play and the artist name or service."},
-                0.99,
-                matched_by="media.incomplete_play_guard",
-            )
-
-        _ytw = r"youtube\s+web(?:site)?"
-        m = re.match(rf"^play\s+(.+?)\s+on\s+({_ytw})\s*$", text)
-        if m:
-            return _play(m.group(2), m.group(1), "media.play_on_youtube_web_contract")
-
-        m = re.match(rf"^play\s+({_ytw})\s+(.+)$", text)
-        if m:
-            return _play(m.group(1), m.group(2), "media.play_youtube_web_prefix_contract")
-
-        m = re.match(rf"^(.+?)\s+(?:by\s+.+?\s+)?on\s+({_ytw})\s*$", text)
-        if m:
-            return _play(m.group(2), m.group(1), "media.query_on_youtube_web_contract")
-
-        m = re.match(r"^play\s+(youtube|spotify|soundcloud)\s+(.+)$", text)
-        if m:
-            return _play(m.group(1), m.group(2), "media.play_target_prefix_contract")
-
-        m = re.match(r"^(youtube|spotify|soundcloud)\s+play\s+(.+)$", text)
-        if m:
-            return _play(m.group(1), m.group(2), "media.target_play_prefix_contract")
-
-        m = re.match(r"^on\s+(youtube|spotify|soundcloud)\s+play\s+(.+)$", text)
-        if m:
-            return _play(m.group(1), m.group(2), "media.on_target_play_contract")
-
-        m = re.match(r"^play\s+(.+?)\s+on\s+(youtube|spotify|soundcloud|mpv)\s*$", text)
-        if m:
-            return _play(m.group(2), m.group(1), "media.play_query_on_target_contract")
-
-        m = re.match(r"^play\s+(.+?)\s+on\s+youtube\.com\s*$", text)
-        if m:
-            return _play("youtube website", m.group(1), "media.play_on_youtube_dot_com_contract")
-
-        _yt_com = r"youtube(?:\s+com|\.com|website|web(?:site)?)?"
-        m = re.match(rf"^play\s+(.+?)\s+by\s+(.+?)\s+on\s+({_yt_com})\s*$", text)
-        if m:
-            return _play("youtube website", f"{m.group(1).strip()} by {m.group(2).strip()}",
-                          "media.play_by_artist_on_youtube_com_contract")
-
-        m = re.match(rf"^play\s+(.+?)\s+on\s+({_yt_com})\s*$", text)
-        if m:
-            tgt = m.group(2).strip()
-            if re.search(r"youtube\s*(?:\.com|\s+com|website|web)", tgt, re.I):
-                return _play("youtube website", m.group(1).strip(),
-                            "media.play_on_youtube_com_contract")
-            return _play(m.group(2), m.group(1).strip(), "media.play_query_on_target_contract")
-
-        _streaming = (
-            r"netflix(?:\.com|\s+com)?|prime(?:\s+video)?(?:\.com|\s+com)?|primevideo|amazon\s+prime|"
-            r"disney(?:\+|\s*plus)?(?:\.com|\s+com)?|disneyplus|hulu(?:\.com|\s+com)?|"
-            r"max(?:\.com|\s+com)?|paramount(?:\+|\s*plus)?(?:\.com|\s+com)?|"
-            r"peacock(?:\.com|\s+com)?|appletv|apple\s+tv|plex(?:\.com|\s+com)?|"
-            r"crunchyroll(?:\.com|\s+com)?|discovery(?:\+|\s*plus)?(?:\.com|\s+com)?|"
-            r"tubi(?:\.com|\s+com)?|pluto(?:\.com|\s+com)?|twitch(?:\.com|\s+com)?|"
-            r"sound\s*cloud(?:\.com|\s+com)?|apple\s+music|tidal(?:\.com|\s+com)?|"
-            r"deezer(?:\.com|\s+com)?|amazon\s+music"
-        )
-        m = re.match(rf"^play\s+(.+?)\s+on\s+({_streaming})\s*$", text)
-        if m:
-            return _play(m.group(2), m.group(1), "media.play_on_streaming_contract")
-
-        m = re.match(r"^play\s+(.+\s+by\s+.+)$", text)
-        if m and not re.search(r"\bon\s+(?:youtube|spotify|soundcloud|mpv)\b", text):
-            return _play("spotify", m.group(1), "media.play_song_by_artist_contract")
-
         m = re.match(r"^(open|launch|start|close|quit|kill|exit)\s+(.+?)$", text)
         if m:
             verb = m.group(1)
             name = _clean_app_name(m.group(2)).lower()
             known = (
                 name in WEBSITE_ALIASES
-                or name in MEDIA_APPS
+                or player_named(name)
                 or name in DESKTOP_APP_PRIORITY
                 or name in APP_ALIASES
                 or name in {"browser", "youtube"}
@@ -3202,72 +2708,8 @@ def _eli_media_contract_post(raw, result):
                         return _mk(action, {"name": name, "target": name, "site": _site, "tab": True}, 0.98,
                                    matched_by="app.wake_prefix_contract.site")
                 return _mk(action, {"name": name}, 0.98, matched_by="app.wake_prefix_contract")
-
-        controls = {
-            "pause": ("PAUSE_MEDIA", "pause"),
-            "resume": ("PLAY_MEDIA", "play"),
-            "play": ("PLAY_MEDIA", "play"),
-            "stop": ("STOP_MEDIA", "stop"),
-            "next": ("NEXT_MEDIA", "next"),
-            "skip": ("NEXT_MEDIA", "next"),
-            "previous": ("PREVIOUS_MEDIA", "previous"),
-            "prev": ("PREVIOUS_MEDIA", "previous"),
-            "back": ("PREVIOUS_MEDIA", "previous"),
-        }
-        target_words = "|".join(sorted(map(re.escape, MEDIA_APPS + ["and tv", "tv"]), key=len, reverse=True))
-
-        m = re.match(rf"^({'|'.join(controls)})\s+({target_words})$", text)
-        if m:
-            action, command = controls[m.group(1)]
-            target = _target(m.group(2))
-            return _mk(
-                action,
-                {"target": target},
-                0.97,
-                matched_by="media.targeted_control_contract",
-                entities={"target": target, "command": command},
-            )
-
-        m = re.match(rf"^({target_words})\s+({'|'.join(controls)})$", text)
-        if m:
-            action, command = controls[m.group(2)]
-            target = _target(m.group(1))
-            return _mk(
-                action,
-                {"target": target},
-                0.97,
-                matched_by="media.reverse_targeted_control_contract",
-                entities={"target": target, "command": command},
-            )
-
-        m = re.match(r"^(pause|resume)\s+(.+)$", text)
-        if m:
-            command = "play" if m.group(1) == "resume" else "pause"
-            target = _target(m.group(2))
-            if target and len(target.split()) <= 5:
-                return _mk(
-                    "MEDIA_CONTROL",
-                    {"command": command, "target": target, "type": "dynamic"},
-                    0.91,
-                    matched_by="media.dynamic_control_contract",
-                    entities={"target": target, "command": command},
-                )
     except Exception:
         return result
-    return result
-
-
-def _eli_phase38_media_query_cleaner_post(result):
-    try:
-        if isinstance(result, dict) and str(result.get("action") or "").upper() == "PLAY_MEDIA":
-            args = result.setdefault("args", {})
-            query = str(args.get("query") or "")
-            cleaned = _eli_mqc_clean_query(query)
-            if cleaned:
-                args["query"] = cleaned
-                result.setdefault("meta", {})["query_cleaned_by"] = "eli.final_media_query_cleaner"
-    except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
     return result
 
 
@@ -3701,11 +3143,10 @@ _ELI_ROUTE_PRIORITY_STAGES = _eli_route_priority_stages()
 _ELI_STATE_STAGES = frozenset(("timestamp_and_shell_followup", "pending_proposal_confirm", "read_linked_page"))
 
 def _eli_route_apply_post_contracts(raw, out):
-    """What every route gets before it is carried out: a media name cleaned, a fragment settled, and for a question about
+    """What every route gets before it is carried out: an app known by name, a fragment settled, and for a question about
     the user the question itself, with what of them it asks."""
     from eli.execution.route_contracts import identity_scope
-    out = _eli_media_contract_post(raw, out)
-    out = _eli_phase38_media_query_cleaner_post(out)
+    out = _eli_known_app_post(raw, out)
     out = _eli_phase38_tiny_fragment_post(raw, out)
     action = str((out or {}).get("action") or "").upper() if isinstance(out, dict) else ""
     if action in ("PERSONAL_MEMORY_SUMMARY", "USER_IDENTITY_SUMMARY"):

@@ -210,7 +210,7 @@ def test_a_status_dump_offers_nothing():
 
 def test_a_list_of_steps_still_does():
     steps = "Here's what I can do:\n1. Check your calendar for tomorrow\n2. Pause the music\n"
-    assert [i.get("action") for i in pp.actionable_items(steps)] == ["LIST_EVENTS", "MEDIA_CONTROL"]
+    assert [i.get("action") for i in pp.actionable_items(steps)] == ["LIST_EVENTS", "PAUSE_MEDIA"]
 
 
 def test_dated_records_in_a_dump_offer_nothing():

@@ -296,11 +296,6 @@ FRAMES: Tuple[Frame, ...] = (
     Frame("focus_app", "focus", "FOCUS_APP", "app", (), confidence=0.88),
     Frame("maximise_app", "maximise", "MAXIMISE_WINDOW", "app", (), confidence=0.9),
     Frame("minimise_app", "minimise", "MINIMIZE_APP", "app", (), confidence=0.9),
-    Frame("next", "next", "NEXT_MEDIA", "media", (), confidence=0.9),
-    Frame("previous", "previous", "PREVIOUS_MEDIA", "media", (), confidence=0.9),
-    Frame("pause", "pause", "PAUSE_MEDIA", "media", (), confidence=0.9),
-    Frame("stop", "stop", "STOP_MEDIA", "media", (), confidence=0.9),
-    Frame("play", "play", "PLAY_MEDIA", "text", ("on",), confidence=0.88),
     Frame("search", "search", "WEB_SEARCH", "text", (), confidence=0.88),
     Frame("note", "note", "WRITE_NOTE", "text", (), confidence=0.9),
     Frame("describe_image", "describe", "ANALYZE_IMAGE", "image", (), strict=True, confidence=0.93),
@@ -777,9 +772,6 @@ def saves_a_thing(text: str) -> bool:
 _IMAGE_FILE = re.compile(r"\.(?:png|jpe?g|gif|bmp|webp|tiff?|heic)[\"'”]?$", re.I)
 _A_PATH = re.compile(r"^(?:~|\.{1,2})?/?[\w./-]*[\w-]\.[A-Za-z][A-Za-z0-9]{0,7}$")
 _TWO_FILES = re.compile(r"^(?P<a>\S+)\s+(?:(?:and|&|with|to|against)\s+)?(?P<b>\S+)(?:\s+(?:and|then)\s+(?P<rest>\S.*))?$", re.I)
-_BARE_TRANSPORT = frozenset(("next", "skip", "previous", "pause", "stop"))
-
-
 _GIVEN_WORDS = re.compile(r"^[\"“'‘](?P<quoted>.+)[\"”'’]$", re.S)
 _NOT_THE_WORDS = re.compile(r"^(?:it|that|this|them|something|anything|nothing|more|what|why|how|who|whatever|"
                             r"in|to|with|like|about|up|out|for|at|on|from|into|back)\b", re.I)
@@ -848,7 +840,7 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         return _mk(frame.action, {"duration": seconds}, frame.confidence, matched_by=f"parser.{frame.name}",
                    entities={**entities, "seconds": seconds})
     if frame.kind == "clock":
-        if cmd.verb == "set" and not _ALARM_HEAD.match(obj):
+        if frame.verb == "set" and not _ALARM_HEAD.match(obj):
             return None
         when = clock_time(" ".join([obj, *mods.values()]))
         if when is None:
@@ -954,13 +946,6 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             return None
         return _mk(frame.action, {"paths": names}, frame.confidence, matched_by=f"parser.{frame.name}",
                    entities={**entities, "paths": names})
-    if frame.kind == "media":
-        if not obj and cmd.said.lower() in _BARE_TRANSPORT and " ".join(cmd.text.lower().split()) == cmd.said.lower():
-            return _mk(frame.action, {}, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
-        bare = _bare(obj)
-        if not obj or (bare and bare not in _MEDIA_NOUNS) or (not bare and not pronoun):
-            return None
-        return _mk(frame.action, {}, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
     if frame.kind == "volume":
         direction = "up" if frame.verb == "turn up" else "down"
         delta = None
@@ -994,21 +979,6 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
     if frame.kind == "text":
         if strict:
             return None
-        if frame.name == "play":
-            if not obj or _bare(obj) in _MEDIA_NOUNS or not _bare(obj) or _UNFINISHED.search(obj):
-                return None
-            inner = read(obj)
-            if inner is not None and frame.verb not in inner.verbs:
-                return None
-            by_rule = _by_the_rules(frame, cmd, cmd.object, entities)
-            if by_rule is not None:
-                return by_rule
-            target = None
-            if mods.get("on"):
-                from eli.execution.media_runtime import normalize_streaming_target
-                target = normalize_streaming_target(mods["on"]) or mods["on"].lower()
-            return _mk(frame.action, {"query": obj, "target": target}, frame.confidence,
-                       matched_by=f"parser.{frame.name}", entities={**entities, "query": obj, "target": target})
         if frame.name == "search":
             query = _SEARCH_TAIL.sub("", _SEARCH_LEAD.sub("", cmd.object).strip()).strip(" ?.!")
             if not query or query.lower() in ("it", "that", "this") or _OWN_PAST.search(query):
@@ -1035,7 +1005,7 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
 
 
 _APPS_AND_WINDOWS = "App & window control"
-_WHOLE_ALONE = frozenset(("media", "screen", "volume"))
+_WHOLE_ALONE = frozenset(("screen", "volume"))
 _READ_ALONE = frozenset(("duration", "clock", "screen", "image", "volume"))
 _NEW_ON_DISK = re.compile(r"^(?:new\s+)?(?:folder|directory|dir|file)s?\b", re.I)
 
@@ -1072,7 +1042,7 @@ def waits_for_an_object(text: str) -> bool:
     if any(v in EXPLICIT_ONLY for v in cmd.verbs):
         return True
     frames = _frames_of(cmd)
-    return bool(frames) and not any(f.kind in _WHOLE_ALONE or f.name == "play" for f in frames)
+    return bool(frames) and not any(f.kind in _WHOLE_ALONE for f in frames)
 
 
 _VOLUME_NOUN = r"(?:vol(?:ume)?|sound|audio)"
@@ -1095,16 +1065,53 @@ _VOLUME_ASKED = re.compile(
     re.I)
 
 
-_GRID = re.compile(r"^\W*(\d{1,2})\s*(?:x|×|by)\s*(\d{1,2})(?:\s*(?:grid|layout|windows?))?[\s.!?]*$", re.I)
+_GRID = re.compile(r"^\W*(?:(?:make|set\s+up|give\s+me|arrange|tile)\s+(?:(?:the|my|all)\s+)*(?:windows\s+)?(?:in(?:to)?\s+)?(?:an?\s+)?)?(\d{1,2})\s*(?:x|×|by)\s*(\d{1,2})(?:\s*(?:grid|layout|windows?))?[\s.!?]*$", re.I)
 
 
 def grid_said(text: str) -> Optional[Dict[str, Any]]:
     """The window grid a message is and nothing else ("2x2 grid", "four by two"); "tree" is how a three is heard."""
     found = _GRID.match(in_digits(re.sub(r"\btree\b", "three", str(text or ""), flags=re.I)))
     cols, rows = (int(n) for n in found.groups()) if found else (0, 0)
-    if not (1 <= cols <= 8 and 1 <= rows <= 8):
+    if not (1 <= cols <= 8 and 1 <= rows <= 8) or cols * rows == 1:
         return None
     return _mk("TILE_WINDOWS", {"cols": cols, "rows": rows, "grid": [cols, rows]}, 0.97, matched_by="parser.grid")
+
+
+_CLOCK_SET = re.compile(r"^(?P<does>(?:set|start|create|make|put\s+on|add|give\s+me|i\s+(?:need|want))\s+)?(?:an?\s+|(?P<the>the)\s+|another\s+)?(?:(?P<long>\S.*?)\s+)?"
+                        r"(?P<what>timer|countdown|alarm)(?:\s+(?P<rest>\S.*))?$", re.I)
+_TIME_WORDS = re.compile(r"\b(?:for|at|in|of|and|to|on|a|an|the|please|now|today|tomorrow|tonight|morning|evening|night|this|half|long|o'?clock)\b|[\W_]", re.I)
+
+
+def clock_said(text: str) -> Optional[Dict[str, Any]]:
+    """The route for a message that is a timer or an alarm and when it goes off, however short ("timer for 10 minutes", "10 minute timer",
+    "alarm 7am"). One with no time in it is asked about; one that says anything else ("my neighbour set a timer for 10 minutes and still
+    burnt the pie") is left alone."""
+    said = in_digits(_instruction(text) or str(text or "").strip()).strip(" .,!?")
+    m = _CLOCK_SET.match(said) if "(" not in said else None
+    if not m or (m.group("the") and not m.group("does")):
+        return None
+    called = " ".join(_TIME_WORDS.sub(" ", _DURATION.sub(" ", m.group("long") or "")).split())
+    if called and (not m.group("does") or len(called.split()) > 2):
+        return None
+    when = " ".join(p for p in (re.sub(re.escape(called) + r"$", " ", m.group("long") or "").strip(), f"at {m.group('rest')}" if m.group("rest") else "") if p)
+    alarm = m.group("what").lower() == "alarm"
+    if not when:
+        return _mk("CHAT", {"message": text}, 0.6, matched_by="parser.clock_no_time") if said.lower() != m.group("what").lower() else None
+    seconds, at = duration_seconds(when), clock_time(when)
+    from eli.runtime.agenda import _clock_candidates
+    left = _DURATION.sub(" ", when)
+    if alarm and seconds is None:
+        for start, end, *_ in sorted(_clock_candidates(when), reverse=True):
+            when = when[:start] + " " + when[end:]
+        left = when
+    if _TIME_WORDS.sub("", left) or (at is None if alarm and seconds is None else seconds is None):
+        return None
+    if seconds is not None:
+        action, args, by = "SET_TIMER", {"duration": seconds}, "parser.timer"
+    else:
+        action, args, by = "SET_ALARM", {"time": at}, "parser.alarm"
+    return _mk(action, {**args, **({"label": called} if called else {})}, 0.95, matched_by=by, entities=dict(args),
+               meta_extra={"spoken_as_remark": True})
 
 
 def volume_said(text: str) -> Optional[Dict[str, Any]]:
@@ -1526,7 +1533,8 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     `literals=False` reads frames only. None leaves the sentence to the rules."""
     if echoes_elis_prompt(raw):
         return None
-    named = volume_said(raw) or grid_said(raw)
+    from eli.execution.routing.media import media_said
+    named = volume_said(raw) or grid_said(raw) or clock_said(raw) or media_said(raw)
     if named:
         return named
     shell = _SHELL_PREFIX.match(str(raw or "").strip())
