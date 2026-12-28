@@ -55,7 +55,8 @@ diffusers==0.38.0
 dill==0.4.1
 diskcache==5.6.3
 docopt==0.6.2
-faiss-cpu==1.13.2
+faiss-cpu==1.13.2 ; sys_platform != "darwin" or platform_machine != "x86_64"
+faiss-cpu==1.12.0 ; sys_platform == "darwin" and platform_machine == "x86_64"
 fake-useragent==2.2.0
 fastapi==0.136.3
 # faster-whisper declares PyAV (av), which no release carries and no installer keeps: its wheels' FFmpeg
@@ -109,7 +110,8 @@ networkx==3.6.1
 ninja==1.13.0
 num2words==0.5.14
 numpy==2.4.4
-onnxruntime==1.26.0
+onnxruntime==1.26.0 ; sys_platform != "darwin" or platform_machine != "x86_64"
+onnxruntime==1.23.2 ; sys_platform == "darwin" and platform_machine == "x86_64"
 opencv-contrib-python==4.13.0.92
 opencv-python==4.13.0.92
 opencv-python==4.13.0.92
@@ -334,7 +336,8 @@ PySide6_Essentials==6.11.1
 pytest-cov==7.1.0
 pytest-timeout==2.4.0
 pytest==9.0.3
-python-crfsuite==0.9.12
+python-crfsuite==0.9.12 ; sys_platform != "darwin" or platform_machine != "x86_64"
+python-crfsuite==0.9.10 ; sys_platform == "darwin" and platform_machine == "x86_64"
 python-dateutil==2.9.0.post0
 python-docx==1.2.0
 python-dotenv==1.2.2
@@ -408,7 +411,8 @@ winrt-windows-foundation-collections==4!10.0.28000.2957 ; sys_platform == "win32
 winrt-windows-storage-streams==4!10.0.28000.2957 ; sys_platform == "win32"
 wrapt==2.5.2
 xxhash==3.7.0
-yara-python==4.5.4 ; python_version < "3.14"
+yara-python==4.5.4 ; (sys_platform != "darwin" or platform_machine != "x86_64") and python_version < "3.14"
+yara-python==4.5.2 ; sys_platform == "darwin" and platform_machine == "x86_64" and python_version < "3.14"
 yarl==1.23.0
 yt-dlp==2026.8.19
 zeroconf==0.131.0

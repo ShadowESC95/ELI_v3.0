@@ -211,13 +211,68 @@ def test_the_mac_app_leaves_out_yaras_own_openssl():
     assert spec.index('excludes.append("yara")') < spec.index("a = Analysis("), "added after the list is used"
 
 
-def _mac_plist():
+def _packaging(folder, name):
     import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        "macos_info_plist", ROOT / "packaging" / "pyinstaller" / "macos_info_plist.py")
+    spec = importlib.util.spec_from_file_location(name, ROOT / "packaging" / folder / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _mac_plist():
+    return _packaging("pyinstaller", "macos_info_plist")
+
+
+def _mac_program(cpu, macos):
+    """The first bytes of a macOS library: its header and the load command that names the macOS it was built for."""
+    import struct
+    build = struct.pack("<IIIIII", 0x32, 24, 1, macos[0] << 16 | macos[1] << 8, 26 << 16, 0)
+    return struct.pack("<IiiIIIII", 0xFEEDFACF, {"x86_64": 0x01000007, "arm64": 0x0100000C}[cpu], 0, 6, 1, len(build), 0, 0) + build
+
+
+def test_a_mac_app_is_published_only_for_the_macs_it_opens_on(tmp_path, monkeypatch):
+    """3.0.199's .dmg: "not supported on this Mac" at the first double-click on an Intel Mac. All 549 programs in it
+    were for Apple chips, its engine was built for macOS 26, and it said it ran on macOS 12."""
+    import plistlib
+    import struct
+    check = _packaging("macos", "app_check")
+    app = tmp_path / "ELI.app"
+    libs = app / "Contents" / "Frameworks"
+    (libs / "faiss" / "__dot__dylibs").mkdir(parents=True)
+    says = app / "Contents" / "Info.plist"
+    monkeypatch.setenv("MACOSX_DEPLOYMENT_TARGET", "15.0")
+    says.write_bytes(plistlib.dumps(_mac_plist().info_plist("ELI", "1.2.3")))
+    (libs / "faiss" / "__dot__dylibs" / "libomp.dylib").write_bytes(_mac_program("arm64", (15, 0)))
+    both = [_mac_program("x86_64", (11, 0)), _mac_program("arm64", (11, 0))]
+    (libs / "both.so").write_bytes(struct.pack(">II", 0xCAFEBABE, 2) + b"".join(
+        struct.pack(">iiIII", c, 0, 4096 * (i + 1), len(both[i]), 12) for i, c in enumerate((0x01000007, 0x0100000C)))
+        .ljust(4088, b"\0") + both[0].ljust(4096, b"\0") + both[1])
+    (libs / "Readme.class").write_bytes(b"\xca\xfe\xba\xbe\x00\x00\x00\x41" + b"\0" * 64)
+    assert dict(check.programs(app)) == {"Contents/Frameworks/both.so": {"x86_64": (11, 0), "arm64": (11, 0)},
+                                         "Contents/Frameworks/faiss/__dot__dylibs/libomp.dylib": {"arm64": (15, 0)}}
+    assert "arm64 only, not x86_64" in check.refused(app, "x86_64", (14, 0), {})[0]
+    assert "macOS 15.0, newer than 14.0" in check.refused(app, "arm64", (14, 0), {})[0]
+    assert check.refused(app, "arm64", (14, 0), {"faiss/.dylibs/libomp.dylib": (14, 0)}) == ["it says it needs macOS 15.0, not 14.0"]
+    assert check.main([str(app), "--arch", "x86_64", "--macos", "14.0"]) == 1
+    assert check.main([str(app), "--arch", "arm64", "--macos", "15.0"]) == 0
+    assert check.refused(tmp_path / "nothing", "arm64", (14, 0), {})
+
+
+def test_each_kind_of_mac_has_its_app_and_opens_it_before_the_release():
+    """No Mac check ran on an Intel Mac, and none had macOS open the .dmg's app."""
+    import yaml
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
+    kinds = {job: {m["kind"]: m["runner"] for m in wf["jobs"][job]["strategy"]["matrix"]["include"]} for job in ("build-macos", "open-macos")}
+    assert set(kinds["build-macos"]) == set(kinds["open-macos"]) == {"arm64", "intel"}
+    assert all(k["intel"].endswith("-intel") and not k["arm64"].endswith("-intel") for k in kinds.values())
+    assert {"build-macos", "open-macos"} <= set(wf["jobs"]["release"]["needs"])
+    assert "app_check.py" in (ROOT / "packaging" / "macos" / "build-dmg.sh").read_text(encoding="utf-8")
+    assert "open -W" in (ROOT / "packaging" / "macos" / "open_check.sh").read_text(encoding="utf-8")
+    from packaging.requirements import Requirement
+    intel = {"sys_platform": "darwin", "platform_system": "Darwin", "platform_machine": "x86_64", "python_version": "3.12"}
+    pins = [Requirement(ln) for ln in (ROOT / "requirements.lock.txt").read_text(encoding="utf-8").splitlines() if "==" in ln and not ln.startswith("#")]
+    held = {p.name: str(p.specifier) for p in pins if p.marker is None or p.marker.evaluate(intel)}
+    assert (held["onnxruntime"], held["faiss-cpu"]) == ("==1.23.2", "==1.12.0"), "the last ones with an Intel Mac build"
 
 
 def test_the_mac_app_gives_a_reason_for_every_protected_resource_its_code_reaches(tmp_path):

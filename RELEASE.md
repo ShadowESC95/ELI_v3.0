@@ -27,7 +27,7 @@ bash scripts/package_desktop_app.sh --with-assets
 | `ELI-Setup-<v>.exe` | Windows installer (frozen app): installs the Microsoft C++ runtime if missing; one ELI window at a time |
 | `ELI_v3-<v>-windows-x64.zip` | Windows, no installer: unzip and run `ELI\ELI.exe` |
 | `ELI_v3-<v>-windows-portable.zip` · `-windows-portable-full.zip` · `-windows-arm64-portable.zip` | Windows from the source: the lean zip (source and ELI's wheel) fetches its packages when installed, the `-full` one carries every package for an offline install, and the Arm64 one is for Windows on Arm (experimental) |
-| `ELI_v3-<v>-macos-arm64.dmg` | macOS on Apple silicon (not notarized: Open Anyway in Privacy & Security) |
+| `ELI_v3-<v>-macos-arm64.dmg`, `-macos-intel.dmg` | macOS 14 or later on an Apple chip (M1 or later); macOS 13.5 or later on an Intel processor (ad-hoc signed) |
 | `ELI_v3-<v>-x86_64.AppImage` | Linux, double-click (frozen app) |
 | `eli-v3_<v>_amd64.deb` | Debian / Ubuntu package |
 | `ELI_v3.0-<v>-linux-portable.tar.gz` | Linux from the source: `./ELI_Setup.sh` runs the hardware-aware wizard |

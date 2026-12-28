@@ -42,7 +42,8 @@ Every release ships the platform assets below plus `SHA256SUMS.txt`.
 |---|---|---|---|---|---|
 | `ELI-Setup-<v>.exe` | ~1.2 GB | Windows | Frozen Inno Setup → `%LOCALAPPDATA%\Programs\ELI` | chat model | Most Windows users |
 | `ELI_v3-<v>-windows-x64.zip` | ~1.3 GB | Windows | `ELI\ELI.exe` (no Setup.bat / install.ps1) | chat model | Unzip-and-run |
-| `ELI_v3-<v>-macos-arm64.dmg` | ~1.4 GB | macOS (Apple Silicon) | App bundle | chat model | Mac users |
+| `ELI_v3-<v>-macos-arm64.dmg` | ~1.4 GB | macOS 14+, Apple chip | App bundle | chat model | Macs with an M1 or later |
+| `ELI_v3-<v>-macos-intel.dmg` | ~1.4 GB | macOS 13.5+, Intel | App bundle | chat model | Intel Macs |
 | `ELI_v3-<v>-x86_64.AppImage` | ~1.2 GB | Linux, glibc 2.39 or newer | Double-click app | chat model | Most Linux users |
 | `ELI_v3-<v>-linux-portable.tar.gz` | ~1.2 GB | Linux, any glibc | Source + `ELI_Setup.sh` (venv) | Python deps + chat model | Older systems / editable / CPU laptops |
 | `eli-v3_<v>_amd64.deb` | as the portable | Debian / Ubuntu | The portable package in `/opt/eli-v3`, the `eli-v3` command and menu entry | Python deps + chat model | Installing with `apt` |

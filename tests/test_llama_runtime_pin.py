@@ -265,16 +265,17 @@ def test_the_packaged_apps_carry_cpu_code_for_the_processor_they_run_on():
 
     def engine_install(job):
         runs = "\n".join(str(step.get("run") or "") for step in wf["jobs"][job]["steps"])
-        (line,) = [ln for ln in runs.splitlines() if 'pip install "$llama_src"' in ln]
+        (line,) = [ln for ln in runs.splitlines() if ln.rstrip().endswith('"$llama_src"')]
         return line
 
+    assert "-DGGML_NATIVE=OFF ${{ matrix.engine }}" in engine_install("build-macos")
     for job in ("build-linux", "build-windows"):
         line = engine_install(job)
         assert all(flag in line for flag in ("-DGGML_BACKEND_DL=ON", "-DGGML_CPU_ALL_VARIANTS=ON",
                                              "-DGGML_NATIVE=OFF")), (job, line)
-    line = engine_install("build-macos")
-    assert "-DCMAKE_C_FLAGS=-mcpu=apple-m1" in line and "-DCMAKE_CXX_FLAGS=-mcpu=apple-m1" in line
-    assert "GGML_BACKEND_DL" not in line and "GGML_METAL" not in line
+    macs = {m["kind"]: m["engine"] for m in wf["jobs"]["build-macos"]["strategy"]["matrix"]["include"]}
+    assert all(f"-DCMAKE_{c}_FLAGS=-mcpu=apple-m1" in macs["arm64"] and f"-DCMAKE_{c}_FLAGS=-march=x86-64-v3" in macs["intel"]
+               for c in ("C", "CXX")) and "GGML_METAL" not in macs["arm64"]
     assert "GGML_BACKEND_DL" not in (ROOT / ".github/workflows/gpu-packs.yml").read_text(encoding="utf-8")
 
 

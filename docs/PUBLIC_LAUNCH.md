@@ -40,9 +40,10 @@ thin client; inference stays on this PC.
    Control; on some versions of Windows it can only be switched back on by resetting Windows)
 3. Set your headset **Chat** mic as the default recording device if voice input is silent
 
-## Easiest install — macOS (Apple Silicon)
+## Easiest install — macOS
 
-1. Download `ELI_v3-3.0.199-macos-arm64.dmg`
+1. Download `ELI_v3-3.0.199-macos-arm64.dmg` for a Mac with an Apple chip, or the `-macos-intel.dmg` for an Intel one
+   (Apple menu → About This Mac says "Chip" or "Processor")
 2. Drag to Applications and open it; macOS says it cannot verify ELI (not notarized): click Done, then
    System Settings → Privacy & Security → Open Anyway
 3. Grant mic access when prompted; AirPods work when set as system input

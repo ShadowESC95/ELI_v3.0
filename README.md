@@ -283,7 +283,8 @@ ready-to-run builds; you don't need Python or a source checkout for these.
 |---|---|---|
 | **Windows** (x64) | `ELI-Setup-<version>.exe` | Run it. It installs the Microsoft C++ runtime if it is missing, and ELI offers the models for your hardware on first launch |
 | Windows, no installer | `ELI_v3-<version>-windows-x64.zip` (also a portable and an Arm64 portable zip) | Unzip and run `ELI\ELI.exe` |
-| **macOS** (Apple silicon) | `ELI_v3-<version>-macos-arm64.dmg` | Drag ELI to Applications and open it |
+| **macOS 14+** (Apple chip: M1 or later) | `ELI_v3-<version>-macos-arm64.dmg` | Drag ELI to Applications and open it |
+| **macOS 13.5+** (Intel) | `ELI_v3-<version>-macos-intel.dmg` | The same, for a Mac whose Apple menu → About This Mac names an Intel processor. Models run on the processor, and image generation isn't in it: PyTorch has no Intel Mac build. |
 | **Linux** (x86_64) | `ELI_v3-<version>-x86_64.AppImage` | `chmod +x` it and run it. Needs glibc 2.39 or newer (`ldd --version`): Ubuntu 24.04+, Debian 13+, Fedora 40+, Linux Mint 22+; on an older system use the portable package below |
 | Linux (Debian/Ubuntu) | `eli-v3_<version>_amd64.deb` | `sudo apt install ./eli-v3_<version>_amd64.deb` |
 | Linux, hardware-aware setup | `ELI_v3.0-<version>-linux-portable.tar.gz` | Unpack it and run `./ELI_Setup.sh` |
