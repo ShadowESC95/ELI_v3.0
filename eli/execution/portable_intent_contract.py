@@ -1,9 +1,7 @@
-"""Which web address, site or browser search an open command names, and the rule for a script asked for in plain words."""
+"""Which web address, site or browser search an open command names, and the language a program is asked for in."""
 from __future__ import annotations
 
 import re
-from typing import Optional
-
 
 def normalise_voice_text(text: str) -> str:
     text = str(text or "").strip().lower()
@@ -286,77 +284,3 @@ def infer_script_language(text: str) -> str:
         return "python"
 
     return "auto"
-
-
-def _looks_like_generation_complaint(norm: str) -> bool:
-    if not norm:
-        return False
-    complaint_starts = (
-        "you did not", "you didn't", "you just", "that script", "this script",
-        "why did you", "why didn't you", "where is", "where did", "it did not",
-        "it didn't", "your code", "your script",
-    )
-    complaint_phrases = (
-        "did not generate", "didn't generate", "never ran", "not generated",
-        "nothing to do with", "less in content", "no ide opened",
-        "did not open", "didn't open", "dump it into chat", "not provide any path",
-        "where is it",
-    )
-    return norm.startswith(complaint_starts) or any(p in norm for p in complaint_phrases)
-
-
-def try_route(text: str) -> Optional[dict]:
-    """The route for a script asked for ("write a python tool that renames photos"), or None."""
-    raw = str(text or "").strip()
-    norm = normalise_voice_text(raw)
-    if not norm:
-        return None
-
-    wants_generation = re.search(r"\b(?:generate|write|create|build|make)\b", norm)
-    wants_code = re.search(r"\b(?:script|code|program|module|tool|app)\b", norm)
-    _is_question = "?" in raw
-    _negated_generation = bool(wants_generation and re.search(
-        r"\b(?:not|don'?t|didn'?t|doesn'?t|won'?t|never|no|stop|without|"
-        r"cannot|can'?t|rather\s+than|instead\s+of)\b[^.?!]*?\b"
-        r"(?:generate|write|create|build|make)\b", norm))
-    _subordinate_generation = bool(wants_generation and re.search(
-        r"\b(?:ability|able|want|wanted|need|needed|ask|asked|tell|told|"
-        r"trying|try|going|supposed|meant|ought|refuse|refused|capable)\b"
-        r"[^.?!]*?\bto\s+(?:generate|write|create|build|make)\b", norm))
-    _make_idiom_only = bool(
-        wants_generation
-        and not re.search(r"\b(?:generate|write|create|build)\b", norm)
-        and re.search(r"\bmake\s+(?:sure|sense|it|this|that|certain|use|note|do|up|mention)\b", norm)
-    )
-    _code_is_reference = bool(
-        wants_code
-        and re.search(r"\b(?:script|code|program)\b", norm)
-        and re.search(r"\b(?:noticed|seen|the|your|their|my|our|its|this|that|"
-                      r"existing|current|latest)\s+(?:own\s+)?(?:code|script|program)\b", norm)
-    )
-    from eli.execution.routing.command_parser import says_a_note
-    if (wants_generation and wants_code
-            and not _is_question
-            and not says_a_note(raw)
-            and not _looks_like_generation_complaint(norm)
-            and not _negated_generation
-            and not _subordinate_generation
-            and not _make_idiom_only
-            and not _code_is_reference):
-        language = infer_script_language(raw)
-        return {
-            "action": "GENERATE_SCRIPT",
-            "args": {
-                "description": raw,
-                "prompt": raw,
-                "language": language,
-                "destination": "labs_sim_ide",
-                "open_in_labs": True,
-                "open_in_ide": True,
-            },
-            "confidence": 0.995,
-            "meta": {"matched_by": "portable_intent_contract.generate_script"},
-        }
-
-    return None
-

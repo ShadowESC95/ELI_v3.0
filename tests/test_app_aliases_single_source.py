@@ -38,15 +38,8 @@ def _first(spoken, plat):
     return pc.APP_CANDIDATES_BY_PLATFORM[plat][role_of(spoken)][0]
 
 
-def test_router_and_executor_share_the_one_table():
-    """Identity, not equality — a copy would drift again."""
-    from eli.execution.router_enhanced import APP_ALIASES as router_tbl
-
-    assert router_tbl is APP_ALIASES
-
-
 def test_no_second_literal_table_remains():
-    for rel in ("eli/execution/router_enhanced.py", "eli/execution/executor_enhanced.py"):
+    for rel in ("eli/execution/router_enhanced.py", "eli/execution/routing/command_parser.py", "eli/execution/executor_enhanced.py"):
         src = (REPO_ROOT / rel).read_text(encoding="utf-8")
         for marker in ("APP_ALIASES = {", "app_aliases = {", "_APP_ALIASES = {"):
             assert marker not in src, f"{rel} reintroduced a literal alias table ({marker})"

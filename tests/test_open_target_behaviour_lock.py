@@ -26,10 +26,6 @@ def _route(text: str) -> dict:
     return out
 
 
-def _matched_by(out: dict) -> str:
-    return str((out.get("meta") or {}).get("matched_by") or "")
-
-
 @pytest.mark.parametrize("phrase", [
     "open downloads",
     "open the downloads folder",
@@ -249,8 +245,8 @@ def test_two_folders_open_both():
 ])
 def test_real_audio_routing_still_works(phrase):
     out = _route(phrase)
-    assert out["action"] == "SMART_HOME", f"{phrase!r} -> {out!r}"
-    assert _matched_by(out) in {"audio.output", "bluetooth.audio"}
+    assert out["action"] == "SMART_HOME" and out["args"]["command"] == "use_for_audio", f"{phrase!r} -> {out!r}"
+    assert out["args"]["device"] in phrase
 
 
 @pytest.mark.parametrize("phrase", [

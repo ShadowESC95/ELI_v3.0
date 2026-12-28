@@ -3,24 +3,15 @@ from __future__ import annotations
 import pytest
 
 
-def test_stage_order_is_the_legacy_order():
-    """The stages are a first-match-wins chain lifted out of route() in place.
-    Reordering them silently changes which guard shadows which, so the order is
-    part of the contract, not an implementation detail."""
+def test_the_order_of_the_stages():
+    """The first stage with an answer wins, so the order is part of what they do."""
     from eli.execution.routing.intents import INTENT_STAGES
 
     assert [name for name, _ in INTENT_STAGES] == [
         "world_held",
         "self_report",
-        "runtime_voice",
-        "input_agents",
         "world_games",
-        "documents",
-        "system_settings",
-        "shell_ops",
         "world_models",
-        "capture_input",
-        "session_ops",
         "command_parser_tail",
     ]
 
@@ -46,15 +37,8 @@ def test_stages_pass_by_returning_none():
 
 @pytest.mark.parametrize("stage_name,text,action", [
     ("self_report", "you are not running mistral", "RUNTIME_STATUS"),
-    ("runtime_voice", "list voices", "LIST_VOICES"),
-    ("input_agents", "double click", "GAZE_CLICK"),
-    ("documents", "what is on my clipboard", "GET_CLIPBOARD"),
-    ("system_settings", "stop the proactive daemon", "PROACTIVE_STOP"),
-    ("shell_ops", "bash script.sh", "SHELL_EXEC"),
     ("world_games", "set up a catch game in your room", "PLAY_GAME"),
     ("world_models", "fetch a model of a pine tree", "FETCH_MODEL"),
-    ("capture_input", "note: buy milk", "WRITE_NOTE"),
-    ("session_ops", "help", "HELP"),
 ])
 def test_each_stage_is_reachable_and_owns_its_intent(stage_name, text, action):
     """Every stage is actually reached through route() — an unreachable stage
@@ -91,25 +75,21 @@ def test_intents_do_not_import_the_router_back():
                 pytest.fail(f"{path.name} imports the router back: {mod}")
 
 
-def test_route_none_sentinel_is_distinct_from_passing():
-    """A stage returning None means "not mine, try the next one". A stage
-    returning ROUTE_NONE means "routing ends here and route() returns None" —
-    which is what a bare `return None` did while these guards were inline.
-    Collapsing the two silently upgraded unrouted turns into a confident CHAT."""
-    from eli.execution.routing.intents import ROUTE_NONE
-
-    assert ROUTE_NONE is not None
-    assert not ROUTE_NONE
-
-
-def test_topic_without_a_verb_stays_unrouted():
-    """Regression: 'voice' names a subject but asks for nothing. route() must
-    return None so the priority pipeline applies its own fallback, rather than
-    claiming the turn with route()'s higher-confidence CHAT."""
-    import eli.execution.router_enhanced as R
+def test_a_subject_without_a_verb_asks_for_nothing():
+    from eli.execution.router_enhanced import route
 
     for text in ("voice", "please accent", "voice now"):
-        assert R._route_core(text) is None, text
+        assert route(text)["action"] in ("CHAT", "NOOP"), text
+
+
+def test_the_clipboard_and_the_shell_are_read_before_the_stages():
+    from eli.execution.router_enhanced import route
+
+    assert route("copy buy milk to the clipboard")["args"]["text"] == "buy milk"
+    assert route("copy your last reply to the clipboard")["args"] == {"referent": "last_reply"}
+    for said, cmd in (("bash script.sh", "bash script.sh"), ("$ git status", "git status"), ("`make test`", "make test")):
+        got = route(said)
+        assert (got["action"], got["args"]["cmd"]) == ("SHELL_EXEC", cmd), said
 
 
 def test_execute_runs_only_a_command():

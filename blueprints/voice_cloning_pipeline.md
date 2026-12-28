@@ -78,7 +78,7 @@ extra install; cloning is the accurate path once you have real audio.
 
 | File | Role |
 |---|---|
-| `eli/execution/routing/intents/runtime_voice.py` | the `voice.create` rule → `CREATE_VOICE` |
+| `eli/execution/routing/voices.py` | "make a voice from my recording …" → `CREATE_VOICE` |
 | `eli/execution/executor_enhanced.py` | the `CREATE_VOICE` handler → `add_clone` → sets the active voice |
 | `eli/perception/tts_xtts.py` | the clone registry only (`add_clone`/`get_clone`/`list_clones`/`delete_clone`); the name is the engine it once held, and v3 carries no XTTS-v2 code |
 | `eli/perception/tts_qwen3.py` | Qwen3-TTS: natural voices (`synthesize_natural_wav`, `list_natural_voices`) and cloned ones (`synthesize_clone_wav`), with `usable()`/`needs()` saying whether this machine runs it |

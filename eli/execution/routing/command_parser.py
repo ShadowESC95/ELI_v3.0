@@ -143,13 +143,16 @@ _VOLUME_NOUNS = frozenset(("", "volume", "sound", "music", "audio", "level"))
 _A_BIT = re.compile(r"\s+(?:a\s+(?:bit|little|touch|notch|tad|lot|bit\s+more|little\s+more)|slightly|somewhat|"
                     r"a\s+little\s+bit|more|less)$", re.I)
 _BY_PERCENT = re.compile(r"\bby\s+(\d{1,3})\s*%?$", re.I)
+_SAYS_NOTE = re.compile(r"\bnotes?\b", re.I)
 _NOTE_LEAD = re.compile(r"^(?:that\s+|saying\s+|saying\s+that\s+|of\s+|this:?\s+|:\s*)", re.I)
+_PICTURE = re.compile(r"^(?:picture|pic|photo|image|snapshot)$", re.I)
 _SCREEN = re.compile(r"^(?:screenshot|screen\s*shot|screen\s*grab|screen\s*capture|capture\s+of\s+(?:the|my)\s+screen|"
                      r"screen)$", re.I)
 _SCREEN_OF = re.compile(r"^(?:the|my)\s+(?:screen|desktop|display)$|^(?:this|it|everything)$", re.I)
+_PART_OF_IT = re.compile(r"^(?:(?:the|an?|this|that|my|selected|one)\s+)*(?:(?:left|right|top|bottom|upper|lower)\s+)*(?:area|region|selection|part|bit|corner|section|half|side)\b", re.I)
 _BROWSER = re.compile(r"^(?:(?:(?:web|internet|network)\s+)?browser|web|internet)$", re.I)
 _ADDRESS_SAID = re.compile(r"^(?:url|address|link|web\s*page|page|file|document)\s+(?=\S+\.\S)", re.I)
-_IDE = re.compile(r"^(?:ide|editor|built[- ]in\s+ide|eli\s+ide|internal\s+ide|ide\s+tab)$", re.I)
+_IDE = re.compile(r"^(?:ide|(?:code\s+)?editor|built[- ]in\s+ide|eli\s+ide|internal\s+ide|ide\s+tab)$", re.I)
 
 
 def _bare(phrase: str) -> str:
@@ -228,7 +231,8 @@ SAID_FOR: Dict[str, Tuple[str, ...]] = {
                *(f"{look} {where} for" for look in ("look", "check") for where in ("online", "on the web", "on the internet", "the web", "the internet"))),
     "screenshot": ("take", "grab", "capture", "snap", "get", "make", "screenshot"),
     "note": ("write", "jot down", "note down", "write down", "take down", "note", "make a note", "take a note",
-             "write a note", "add a note", "save a note", "note that"),
+             "write a note", "add a note", "save a note", "create a note", "note that", "new note", "a new note", "make note", "take notes",
+             "write note", "add note", "create note", "take note", "save note"),
     "set": ("set", "create", "start", "make", "set up", "give me"),
     "wake": ("wake me", "wake me up", "get me up"),
     "turn up": ("turn up", "raise", "increase", "crank up", "bump up", "turn the volume up"),
@@ -293,7 +297,7 @@ FRAMES: Tuple[Frame, ...] = (
     Frame("maximise_app", "maximise", "MAXIMISE_WINDOW", "window"),
     Frame("minimise_app", "minimise", "MINIMIZE_APP", "window"),
     Frame("search", "search", "WEB_SEARCH", "text", (), confidence=0.88),
-    Frame("note", "note", "WRITE_NOTE", "text", (), confidence=0.9),
+    Frame("note", "note", "WRITE_NOTE", "text", (), strict=True, confidence=0.9),
     Frame("describe_image", "describe", "ANALYZE_IMAGE", "image", (), strict=True, confidence=0.93),
     Frame("ocr_image", "ocr", "OCR_IMAGE", "image", (), strict=True, confidence=0.93),
     Frame("compare", "compare", "SHOW_DIFF", "files", (), strict=True, confidence=0.93),
@@ -412,6 +416,10 @@ _ANOTHER_VERB = {"shut": re.compile(r"\bup\b", re.I), "hold": re.compile(r"\b(?:
                  "back": re.compile(r"\bup\b", re.I), "end": re.compile(r"\bup\b", re.I)}
 
 
+_LET_ME_SEE = re.compile(r"^(?:(?:can|could|may)\s+(?:i|we)\s+(?:please\s+|just\s+)?|let\s+me\s+(?:just\s+)?)(?:see|have\s+a\s+look\s+at|take\s+a\s+look\s+at|look\s+at|view)\s+", re.I)
+_LET_ME_HAVE = re.compile(r"^(?:can|could|may)\s+(?:i|we)\s+(?:please\s+|just\s+)?have\s+(?=(?:the|my|your|today)\b)", re.I)
+
+
 def _instruction(text: str) -> str:
     """The instruction in a sentence without what stands in front of it or the courtesy after it;
     "" when the sentence tells ELI nothing to do."""
@@ -420,7 +428,8 @@ def _instruction(text: str) -> str:
     if not said:
         return ""
     from eli.execution.router_enhanced import _without_courtesy
-    return _without_courtesy(said).strip(" .,!;:")
+    asked = _without_courtesy(said).strip(" .,!;:")
+    return _LET_ME_HAVE.sub("give me ", _LET_ME_SEE.sub("show me ", asked, count=1), count=1)
 
 
 def _verb_forms() -> List[Tuple[str, Tuple[str, ...]]]:
@@ -468,8 +477,8 @@ def read(text: str) -> Optional[Command]:
         return Command(verb=verb, said=f"turn … {phrasal.group(2).lower()}", object=_ARTICLE.sub("", obj), text=said,
                        verbs=(verb,))
     for form, verbs in _FORMS:
-        if low == form or low.startswith(form + " "):
-            rest = said[len(form):].strip()
+        if low == form or low.startswith((form + " ", form + ":")):
+            rest = said[len(form):].lstrip(" :").strip()
             powers_off = "power" in verbs and form in _POWER_ALONE and bool(_WHEN_ONLY.match(rest))
             if rest and _NOT_AN_OBJECT.match(rest) and not powers_off and set(verbs) & (
                     {"open", "close", "focus", "play", "set"} | set(EXPLICIT_ONLY) - {"power"}):
@@ -492,7 +501,7 @@ systemctl python python3 bash sh env export source less more htop nano vim vi ss
 dmesg journalctl lsof strace make cmake gcc g++ cargo go java node ruby pytest ruff mypy sudo""".split())
 _TYPED_FOR_THE_SHELL = re.compile(r"^(?:ls\s+-\w|(?:cat|head|tail|find|diff|wc|du|df|stat|tree)\s+(?:[~/.]|-\w)|grep\s+\S|(?:whoami|uptime|hostname|uname|pwd|df|free)$)", re.I)
 _IN_SENTENCES = re.compile(r"(?:\s[a-z']+){4}|\b(?:is|was|are|were|should|did|does)\b", re.I)  # "ls /tmp was blocked by the gate" is about it
-_RUN_IT = re.compile(r"^(?:run|execute)\b\s*(.*)$", re.I | re.S)
+_RUN_IT = re.compile(r"^(?:run|execute)\b\s*:?\s*(.*)$", re.I | re.S)
 _ENDS_THE_SENTENCE = re.compile(r"(?<=[\w\"')])[.!,;?]+$")
 _CALLED_A_COMMAND = re.compile(r"^(?:(?:the|this|that)\s+)?(?:(?:shell|terminal)\s+)?(?:(?P<program>[\w.-]+)\s+)?(?:command|cmd)\b\s*:?\s*(?P<rest>.*)$", re.I | re.S)
 _ON_WHAT = re.compile(r"^\S+(?:\s+(?:on|to|with|against|for|at|in|from|over))?\s+(?:it|this|that|them|these|those|here|there)$", re.I)
@@ -767,7 +776,9 @@ def _by_the_rules(frame: Frame, cmd: Command, obj: str, entities: Dict[str, Any]
 
 _POINTS_AT_A_REPLY = re.compile(r"^(?:that|this|it|that\s+one|(?:(?:your|last|latest)\s+)*(?:answer|reply|response|message)"
                                 r"|what\s+you\s+(?:just\s+)?(?:wrote|said|gave\s+me))$", re.I)
-_A_DOCUMENT = re.compile(r"^(?:(?:a|an|the|new)\s+)*(?:(?:text|word|markdown)\s+)?(?:document|doc|file)$", re.I)
+_A_DOCUMENT = re.compile(r"^(?:(?:a|an|the|new)\s+)*(?:(?:(?P<of>text|word|markdown|pdf|docx|md|txt)\s+)?(?:document|doc|file)|(?P<format>pdf|docx))"
+                         r"(?:\s+(?:called|named|titled)\s+(?P<title>\S[^:]*?))?$", re.I)
+_WRITTEN_AS = {"word": "docx", "markdown": "md", "text": "txt"}
 _A_FILE_NAME = re.compile(r"^(?P<stem>[\w-][\w.-]*)\.(?P<ext>[A-Za-z][A-Za-z0-9]{0,4})$")
 _THE_NOTES = re.compile(r"^(?:(?:a|the|my|your|new)\s+)*notes?$", re.I)
 _A_THAT_CLAUSE = re.compile(r"^that\s+(?!(?:as|to|into|in|on|onto|for)\b)\S", re.I)
@@ -776,13 +787,6 @@ _GIVEN_A_VALUE = re.compile(r"^(?P<what>.+?)(?:\s*:\s*|\s+(?:as|is|are|was|were)
 
 def _where_a_reply_goes(where: str) -> bool:
     return bool(_A_DOCUMENT.match(where) or _A_FILE_NAME.match(where) or _THE_NOTES.match(where))
-
-
-def says_a_note(text: str) -> bool:
-    """Whether a sentence asks for a note by the way it starts ("write down that the boiler code is 4471", "jot down
-    ..."): the rules that hear "write" and "code" anywhere took it for a script to generate. A plain "write" is not."""
-    said = read(text)
-    return said is not None and "note" in said.verbs and said.said != "write"
 
 
 def saves_a_thing(text: str) -> bool:
@@ -897,11 +901,12 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         said_screenshot = cmd.said == "screenshot"
         if said_screenshot and obj and not _SCREEN_OF.match(obj):
             return None
-        if not said_screenshot and not _SCREEN.match(obj):
+        if not said_screenshot and not _SCREEN.match(obj) and not (_PICTURE.match(obj) and _SCREEN_OF.match(mods.get("of", ""))):
             return None
-        if mods and not _SCREEN_OF.match(mods.get("of", "")):
+        part = bool(_PART_OF_IT.match(mods.get("of", "") or mods.get("for", "")))
+        if mods and not part and not _SCREEN_OF.match(mods.get("of", "")):
             return None
-        return _mk(frame.action, {"region": "full"}, frame.confidence, matched_by=f"parser.{frame.name}",
+        return _mk(frame.action, {"region": "area" if part else "full"}, frame.confidence, matched_by=f"parser.{frame.name}",
                    entities=entities)
     if frame.kind in ("url", "place", "browser", "ide", "app"):
         if mods:
@@ -966,11 +971,16 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         return _mk(frame.action, args, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
     if frame.kind == "reply":
         where = next(iter(mods.values()), "")
+        where, _, words = (part.strip() for part in where.partition(":"))
         if not _POINTS_AT_A_REPLY.match(obj) or not _where_a_reply_goes(where):
             return None
         if bool(_THE_NOTES.match(where)) != (frame.action == "WRITE_NOTE"):
             return None
-        args: Dict[str, Any] = {"referent": "last_reply"}
+        args: Dict[str, Any] = {"text": words} if words else {"referent": "last_reply"}
+        said_as = _A_DOCUMENT.match(where)
+        if said_as:
+            kind = (said_as.group("of") or said_as.group("format") or "").lower()
+            args.update({k: v for k, v in (("title", said_as.group("title")), ("format", _WRITTEN_AS.get(kind, kind))) if v})
         named = _A_FILE_NAME.match(where)
         if named:
             args.update(title=named.group("stem"), format=named.group("ext").lower())
@@ -1021,13 +1031,13 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         return _mk(frame.action, {"key": key}, frame.confidence, matched_by=f"parser.{frame.name}",
                    entities={**entities, "key": key}) if key else None
     if frame.kind == "text":
-        if strict:
+        if strict and not (frame.name == "note" and not cmd.said.startswith("note") and (_SAYS_NOTE.search(cmd.said) or _SAYS_NOTE.match(cmd.object))):   # "note that i prefer tea" is for the memory
             return None
         if frame.name == "search":
             from eli.execution.routing.lookups import web_search
             return None if _ON_SCREEN.search(cmd.object) else web_search(cmd, frame.confidence)
         if frame.name == "note":
-            body = cmd.object
+            body = cmd.text[len(cmd.said):].lstrip(" :") if cmd.text.lower().startswith(cmd.said) else cmd.object   # its own words, "the" and all
             if cmd.said in ("write", "note", "take down"):
                 m = re.match(r"^(?:(?:a|the|down)\s+)*notes?(?:\s+down)?\s*[:\s]\s*(.+)$", body, re.I | re.S)
                 if not m and cmd.said != "note":
@@ -1036,6 +1046,8 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             body = _NOTE_LEAD.sub("", body).strip()
             if not body:
                 return None
+            if cmd.said in ("new note", "a new note", "create note"):   # a note of its own, not a line in today's
+                return _mk("NEW_NOTE", {"text": body, "content": body}, frame.confidence, matched_by="parser.new_note", entities={**entities, "text": body})
             return _mk(frame.action, {"text": body}, frame.confidence, matched_by=f"parser.{frame.name}",
                        entities={**entities, "text": body})
     return None
@@ -1151,6 +1163,10 @@ def clock_said(text: str) -> Optional[Dict[str, Any]]:
                meta_extra={"spoken_as_remark": True})
 
 
+_SILENCED = re.compile(r"^(?P<what>mute|unmute)(?:\s+(?:it|this|that|everything|(?:(?:the|my|your|all)\s+)*(?:sound|audio|volume|speakers?|music|computer|system|pc|laptop|headphones|headset|video|output)))?[\s.!]*$", re.I)
+_ALL_THE_WAY = re.compile(r"^(?:(?:go|set|put|turn)\s+(?:it\s+|the\s+(?:volume|sound)\s+)?(?:to|at|up\s+to)\s+)?(?:max(?:imum)?|full)\s+(?:volume|sound)[\s.!]*$", re.I)
+
+
 def volume_said(text: str) -> Optional[Dict[str, Any]]:
     """The VOLUME route for a message that names the volume and what to do with it, or None.
     Absolute when a level is named without a direction ({"level", "percent", "mode": "absolute"}),
@@ -1160,6 +1176,11 @@ def volume_said(text: str) -> Optional[Dict[str, Any]]:
     if _VOLUME_ASKED.match(said) and not re.search(r"\d", said):
         return _mk("VOLUME", {"direction": "get"}, 0.95, matched_by="parser.volume_get", entities={"said": said},
                    meta_extra={"spoken_as_remark": True})
+    silenced = _SILENCED.match(said)
+    if silenced:
+        return _mk("VOLUME", {"direction": silenced.group("what").lower()}, 0.95, matched_by="parser.volume_mute", entities={"said": said})
+    if _ALL_THE_WAY.match(said):
+        return _mk("VOLUME", {"level": 100, "percent": 100, "mode": "absolute", "direction": "set"}, 0.95, matched_by="parser.volume_max", entities={"said": said, "level": 100})
     louder = _LOUDER.match(said)
     if louder:
         return _mk("VOLUME", {"direction": "up" if louder.group(1).lower() == "louder" else "down"}, 0.95,
@@ -1499,12 +1520,12 @@ def _tasks() -> Dict[str, Tuple[str, Dict[str, Any]]]:
 
 
 _GOAL = re.compile(r"^(?:execute|run)\s+(?:the\s+)?goal\b[\s:]*(.*)$", re.I | re.S)
-_SHELL_PREFIX = re.compile(r"^(?:execute|shell|terminal|run\s+in\s+(?:the\s+)?(?:shell|terminal))\s*:\s*(.+)$", re.I | re.S)
+_SHELL_PREFIX = re.compile(r"^(?:(?:execute|shell|terminal|run\s+in\s+(?:the\s+)?(?:shell|terminal))\s*:|\$\s|shell\s+cmd\s|(?=bash\s+[\w./~-]+\.sh\b)|bash\s)\s*(.+)$|^`([^`]+)`$", re.I | re.S)
 
 
 def _plain_saying(said: str) -> str:
     """A saying without what does not tell it from another: capitals, "the", "your", the marks around it."""
-    return " ".join(re.sub(r"\b(?:the|an?|your)\s+", "", " ".join(re.sub(r"['’]", "", str(said or "").lower()).replace("_", " ").split()).strip(" .!?`")).split())
+    return " ".join(re.sub(r"\b(?:the|an?|your|please)\s+|\s+please$", "", " ".join(re.sub(r"['’]", "", str(said or "").lower()).replace("_", " ").split()).strip(" .!?`")).split())
 
 
 @lru_cache(maxsize=1)
@@ -1588,14 +1609,17 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
         raw = f"open {said_last.group('name')}"
     from eli.execution.routing.apps import window_said
     from eli.execution.routing.lookups import looked_up
+    from eli.execution.routing.making import made_in_code
     from eli.execution.routing.media import media_said
-    named = volume_said(raw) or grid_said(raw) or clock_said(raw) or media_said(raw) or window_said(raw) or looked_up(raw)
+    from eli.execution.routing.own_things import device_told, own_thing
+    from eli.execution.routing.screen import on_the_screen
+    from eli.execution.routing.voices import voice_told
+    named = own_thing(raw) or voice_told(raw) or made_in_code(raw) or volume_said(raw) or grid_said(raw) or clock_said(raw) or media_said(raw) or window_said(raw) or looked_up(raw) or device_told(raw) or on_the_screen(raw)
     if named:
         return named
     shell = _SHELL_PREFIX.match(str(raw or "").strip())
-    if shell and shell.group(1).strip():
-        return _mk("SHELL_EXEC", {"cmd": shell.group(1).strip()}, 0.95, matched_by="parser.shell_prefix",
-                   entities={"cmd": shell.group(1).strip()})
+    if shell and (typed := str(shell.group(1) or shell.group(2)).strip().strip("`")):
+        return _mk("SHELL_EXEC", {"cmd": typed}, 0.95, matched_by="parser.shell_prefix", entities={"cmd": typed})
     line = shell_line(raw)
     if line:
         return _mk("SHELL_EXEC", {"cmd": line}, 0.95, matched_by="parser.shell_line", entities={"cmd": line})
@@ -1642,6 +1666,9 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
 
 def route_command_tail(text: str, raw: str, low: str, text_l: str) -> Optional[Dict[str, Any]]:
     """The verb frames after the rules: what they left. A catalogue phrase said whole is router_enhanced's last word."""
+    line = shell_line(raw, any_program=True)
+    if line and not re.search(r"\b(?:script|function|program|code)\b", line, re.I):
+        return _mk("SHELL_EXEC", {"cmd": line}, 0.95, matched_by="parser.shell_line", entities={"cmd": line})
     return route_command(text, raw, low, text_l, literals=False)
 
 

@@ -107,6 +107,9 @@ def _h_set_clipboard(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     try:
         from eli.perception.os_controller import set_clipboard
         txt = str(args.get("text") or "").strip()
+        if not txt and args.get("referent") == "last_reply":
+            from eli.runtime.session_continuity import elis_last_reply
+            txt = elis_last_reply().strip()
         return set_clipboard(txt)
     except Exception as e:
         return _raised(a, e)

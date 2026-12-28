@@ -215,9 +215,9 @@ def test_script_language_inference_ignores_in_an_ide_tail():
 
 
 def test_generation_complaints_are_not_routed_as_new_scripts():
-    from eli.execution.portable_intent_contract import try_route
+    from eli.execution.router_enhanced import route
 
-    assert try_route("You did not generate that script, your code generation agent never ran.") is None
+    assert route("You did not generate that script, your code generation agent never ran.")["action"] == "CHAT"
 
 
 @pytest.mark.parametrize("asked, language, ending", [

@@ -310,7 +310,7 @@ def test_with_no_pointer_tool_the_advice_fits_the_platform(platform):
 
 
 @pytest.mark.parametrize("phrase,direction,amount", [
-    ("move cursor right", "right", 100),
+    ("move cursor right", "right", 0),
     ("move the mouse left 50 pixels", "left", 50),
     ("nudge pointer down by 25 px", "down", 25),
     ("move mouse up 200", "up", 200),
@@ -321,7 +321,7 @@ def test_relative_mouse_movement_routes(phrase, direction, amount):
     args = out.get("args") or {}
     assert args.get("action") == "move"
     assert args.get("direction") == direction
-    assert int(args.get("amount") or args.get("pixels") or 0) == amount
+    assert int(args.get("amount") or 0) == amount   # 0: no distance said, so the action's own step
 
 
 @pytest.mark.parametrize("phrase,query", [

@@ -40,6 +40,8 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             memory work internally?", "is the vector index healthy?", execution/routing/own_parts)
   whole     ("catch me up", ...) or {"memory count": {args}}: sayings that name this action when they are the
             whole message, though their words are not the action's own (the parser's literals)
+  ways      {"on pomodoro": {args}, "list notes": {}, "find note about {rest}": {}}: a way ("on", "off", "list", "find", "add",
+            "remove", "change", ... or a verb of its own) and the thing it is done to; routing/own_things.py knows how each way is said
   searches  ("plugins", "notes", ...): what this action searches, as the object of a search verb ("search
             plugins for weather" is the plugin search, not the web)
   effect    what carrying it out by itself does, for the approval engine (runtime/approval_engine.ACTION_CLASSES),
@@ -64,7 +66,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "changed", "parts", "whole", "searches", "effect", "takes", "needs")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "changed", "parts", "whole", "ways", "searches", "effect", "takes", "needs")
 _SHOWN = (None, "always", "quick", "raw")
 _DECLARED: Dict[str, Dict[str, Any]] = {}
 CATALOGUE: "OrderedDict[str, tuple]" = OrderedDict()

@@ -37,7 +37,7 @@ def isolated(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("phrase,expected", [
     ("mcp status", "MCP_STATUS"),
-    ("what mcp servers do you have", "MCP_STATUS"),
+    ("what mcp servers do you have", "MCP_LIST"),
     ("list my mcp tools", "MCP_TOOLS"),
     ("run the mcp tool read_file", "MCP_CALL"),
     ("list my mcp servers", "MCP_LIST"),

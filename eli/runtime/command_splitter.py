@@ -42,7 +42,7 @@ _SPLIT_VERBS = (
     r"|remove|rename|repeat|resolve|restore|resume|say|shuffle|skip|speak"
     r"|summarise|summarize|switch|test|tile|train|transcribe"
     r"|click|press|type|copy|paste|scroll|move|select|record|toggle"
-    r"|install|uninstall|connect|disconnect|increase|decrease|lower|raise"
+    r"|install|uninstall|connect|disconnect|increase|decrease|lower|raise|purge|prune|rebuild|reset|wipe|erase"
 )
 _IMP_START = re.compile(r"^\s*(" + _SPLIT_VERBS + r")\b", re.I)
 _ALSO_STARTS = ("call|delete|describe|forget|give|improve|look|remember|repair|save|store|tell|volume|go to|navigate|browse|visit"

@@ -1,8 +1,4 @@
-"""A typed one-word message is not a misheard fragment.
-
-Typing "thanks" got "I only caught 'thanks' — could you say that again?": the guard for speech
-fragments ("ply", "find your mo") ran on typed text too. The window marks what was typed.
-"""
+"""A scrap of speech ("ply") is asked for again; a typed word, or a spoken one that says it all ("thanks"), is not a scrap."""
 import contextvars
 import os
 import pathlib
@@ -29,7 +25,13 @@ def test_typed_thanks_is_conversation():
 
 
 def test_speech_fragments_are_still_asked_about():
-    assert route("thanks")["action"] == "NOOP"
+    for heard in ("ply", "here i wi-", "th"):
+        assert route(heard)["action"] == "NOOP" and _route_as("typed", heard)["action"] == "CHAT", heard
+
+
+def test_a_word_that_says_it_all_is_no_fragment():
+    for heard in ("thanks", "cheers", "why", "okay", "goodbye"):
+        assert route(heard)["action"] == "CHAT", heard
 
 
 _API_DRIVER = textwrap.dedent("""

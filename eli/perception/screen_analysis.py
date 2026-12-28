@@ -13,6 +13,10 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _DEPTH_PROMPTS = {
+    "question": (
+        "You are ELI looking at the user's screen right now. Answer the question using ONLY what is actually visible. "
+        "Be specific about what you can see. If the answer is not visible, say you cannot tell from the screen; never guess or invent."
+    ),
     "quick": (
         "You are ELI looking at the user's screen. In 2-4 sentences, say what app "
         "is focused, what the user appears to be doing, and any obvious errors or "
@@ -41,6 +45,18 @@ def _cfg(key: str, default: Any = None) -> Any:
         return load_settings().get(key, default)
     except Exception:
         return default
+
+
+_ALL_OF_IT = re.compile(
+    r"\b(?:read|analy[sz]e|describe|interpret|scan|summari[sz]e|explain|look\s+at|see)\s+(?:(?:out|all|everything|on|of|exactly)\s+)*(?:the|my|this)\s+(?:\w+\s+)?(?:screen|display|monitor|desktop)\b"
+    r"|\bwhat(?:'?s|\s+is|\s+(?:do|can)\s+you\s+see|\s+am\s+i\s+looking\s+at)(?:\s+(?:currently|shown|visible))?(?:\s+on)?(?:\s+(?:(?:the|my|this)\s+)?(?:screen|display|monitor|desktop|it))?(?:\s+(?:right\s+)?now)?\s*[?.!]*$"
+    r"|\b(?:see|at)\s+(?:this|that|it|what\s+i\b.*)\s*[?.!]*$", re.I)
+
+
+def asks_one_thing(text: str) -> bool:
+    """Whether what was asked is one thing about the screen ("which app is on my display?"), not what the whole of it shows."""
+    said = " ".join(str(text or "").split())
+    return bool(said) and not _ALL_OF_IT.search(said) and analysis_depth_from_text(said) is None
 
 
 def analysis_depth_from_text(text: str) -> str | None:
@@ -140,7 +156,7 @@ def build_screen_analysis_prompt(
         d = depth or analysis_depth_from_text(user_text) or str(
             _cfg("screen_analysis_depth", "standard") or "standard"
         )
-        base = _DEPTH_PROMPTS.get(d, _DEPTH_PROMPTS["standard"])
+        base = _DEPTH_PROMPTS["question"] if asks_one_thing(user_text) else _DEPTH_PROMPTS.get(d, _DEPTH_PROMPTS["standard"])
 
     parts = [base]
     ut = str(user_text or "").strip()

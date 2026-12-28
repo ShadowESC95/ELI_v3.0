@@ -536,7 +536,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `cognition/affect_state.py` | 288 | The user's affect as a latent state: a Kalman filter over the turns' emotion reads (valence from the label at the reader's sureness, arousal from the voice), its time constant and wander identified from this user's own reads, a change caught by the innovation test; what the emotion timeline, the affect policy and the world read instead of raw per-turn reads (see `epistemic_dynamics.md` §7). |
 | `core/model_folders.py` | 267 | Where ELI looks for models, in one list every scanner reads: its own folders, the folders of the models the settings name, the loaded model's, and the folders the user names; add, remove, remember the folder of a model chosen by file; `chat_models()` across all of them (see `architecture.md` §4). |
 | `command_splitter.py` | 493 | Split one utterance that chains several commands into its parts; read a message as sentences and tell an instruction from a statement or a question. Holds the one list of verbs a command starts with. |
-| `execution/routing/command_parser.py` | 1878 | The command language: a sentence read by its form (verb, object, modifiers, a pronoun for what the last command was about) and carried to the action its frame names, with the catalogue's activation phrases as the vocabulary; a strict pass ahead of the rules for atoms, a lenient pass after them for what no rule took (see `architecture.md` §4). |
+| `execution/routing/command_parser.py` | 1948 | The command language: a sentence read by its form (verb, object, modifiers, a pronoun for what the last command was about) and carried to the action its frame names, with the catalogue's activation phrases as the vocabulary; a strict pass ahead of the rules for atoms, a lenient pass after them for what no rule took (see `architecture.md` §4). |
 | `conversation_thread.py` | 324 | Conversation thread awareness — topic carryover, proactive grounding, web queries. |
 | `desktop_launchers.py` | 818 | Redistribution-safe desktop / Start Menu launchers. |
 | `device_drivers.py` | 1074 | Pluggable LOCAL-control drivers for ELI's device server — control devices that don't |
@@ -677,20 +677,23 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `effectors/window_control.py` | 191 | Minimise/maximise/focus/close/cycle/workspace. |
 | `effectors/world_games.py` | 38 | Games ELI makes up for its rooms, asked for from the desktop. |
 | `effectors/world_models.py` | 50 | Models for ELI's rooms: imported from a file, or fetched by what they are. |
-| `routing/intents/_sentinel.py` | 28 | The sentinel that tells an intent module's "pass" from a `None` route. |
-| `routing/intents/app_launch.py` | 114 | `open`/`run`/`launch`/`start <thing>`: apps, sites and folders. |
-| `routing/intents/capture_input.py` | 343 | Notes, timers, file analysis, screen reading, dictation and pointer input. |
-| `routing/intents/documents.py` | 84 | Document creation, clipboard, weather and calendar lookups. |
-| `routing/intents/input_agents.py` | 121 | Pointer/keyboard control and agent-attribution questions. |
-| `routing/intents/runtime_voice.py` | 252 | Resolved runtime paths, voice/clone management and voice downloads. |
-| `routing/intents/self_report.py` | 430 | Self-report and grounded-diagnostics contracts. |
-| `routing/intents/session_ops.py` | 88 | Continuity contract, persona lock, history, help. |
-| `routing/intents/shell_ops.py` | 262 | Shell and UNIX commands, disk usage, habits and plugins. |
-| `routing/intents/system_settings.py` | 80 | Power controls, system settings, direct URL opens. |
-| `routing/intents/world_games.py` | 33 | `PLAY_GAME` and `STOP_GAME` for ELI's rooms. |
-| `routing/intents/world_held.py` | 30 | Questions about a record of ELI's the user is holding in its rooms. |
+| `routing/about_user.py` | 55 | Questions about the user that their own record answers. |
+| `routing/apps.py` | 114 | Apps, windows, folders and sites opened, closed, moved and brought back. |
+| `routing/files.py` | 497 | What is said to a file, a folder or a document: read, list, summarise, find, make, mend, convert. |
+| `routing/last_turn.py` | 117 | Questions about ELI's last reply: why, how sure, from what. |
+| `routing/lookups.py` | 243 | What is looked up now: the time, the weather, the news, a search, what changes from week to week. |
+| `routing/making.py` | 117 | Code asked for: a script, a project, made-up data, a program tested, ELI's own source patched, the changes shown. |
+| `routing/media.py` | 302 | What is played, where, and what is done to what is playing. |
+| `routing/own_things.py` | 143 | The things ELI has, by the ways its catalogue entries declare (`ways`): on, off, list, find, add, remove, change. |
+| `routing/remembering.py` | 145 | Something to keep, call back or forget, and when it was said. |
+| `routing/screen.py` | 101 | The screen, the pointer, the keyboard, the browser's tabs and the clipboard. |
+| `routing/talk.py` | 36 | Talk known to be talk, so no action is guessed for it. |
+| `routing/voices.py` | 117 | A voice made, fetched or put on, and the tone ELI speaks in. |
+| `routing/intents/self_report.py` | 88 | A correction of what ELI said of itself, answered from the live state. |
+| `routing/intents/world_games.py` | 31 | `PLAY_GAME` and `STOP_GAME` for ELI's rooms. |
+| `routing/intents/world_held.py` | 29 | Questions about a record of ELI's the user is holding in its rooms. |
 | `routing/intents/world_models.py` | 36 | `IMPORT_MODEL` and `FETCH_MODEL` for ELI's rooms. |
-| `routing/memory_runtime.py` | 148 | When a question about what ELI has been doing is about development work or about memory's machinery, and when the memory-runtime route lock applies. |
+| `routing/memory_runtime.py` | 36 | When a question about what ELI has been doing is about development work or about memory's machinery, and when the memory-runtime route lock applies. |
 
 ## `core/`
 | Module | Lines | Role |

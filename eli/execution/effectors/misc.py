@@ -50,7 +50,7 @@ def _h_data_fabricator(a, args):
     try:
         topic = str((args or {}).get("topic") or (args or {}).get("query") or (args or {}).get("text") or (args or {}).get("message") or "").strip()
         if topic:
-            r = _execute_impl(action="GENERATE_DOCUMENT", args={"topic": topic, "format": (args or {}).get("format") or "md"})
+            r = _execute_impl(action="GENERATE_DOCUMENT", args={"topic": f"a table of made-up but realistic sample data: {topic}", "format": (args or {}).get("format") or "md"})
             if r.get("ok") and r.get("path"):
                 from eli.utils.platform_compat import open_role
                 open_role("editor", str(r.get("path"))) or open_file(str(r.get("path")))

@@ -39,6 +39,7 @@ _THERE = rf"(?:\s+(?:{_WHEN}|like|looking(?:\s+like)?|doing|be(?:\s+like)?|(?:go
 _WEATHER = tuple(re.compile(rf"^{_ASKED}{said}{_THEN_WHAT}{_ENDS}$", re.I) for said in (
     rf"(?:{_WHAT}|will\s+)?(?:(?:{_MORE}|a|this\s+\w+(?:'s)?|weekend|weekly|hourly)\s+)*(?:weather(?:\s+(?:forecast|report|outlook))?|forecast){_THERE}",
     rf"{_WHAT}the\s+temp(?:erature)?",
+    rf"(?:what\s+temp(?:erature)?|how\s+many\s+degrees)\s+is\s+it{_THERE}",
     rf"(?:{_WHAT})?(?:{_MORE}\s+)*(?:outside\s+)?temp(?:erature)?(?=\s+(?:{_WHEN}|like|(?:in|at|for|near)\s)){_THERE}",
     rf"(?:is\s+it|will\s+it|does\s+it|is\s+there|will\s+there\s+be|any|(?:is\s+it\s+)?(?:going\s+to|gonna))\s+(?:be\s+|look(?:s|ing)?\s+like\s+|a\s+|any\s+)*"
     rf"{_SKY}{_THERE}",

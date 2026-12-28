@@ -1,45 +1,15 @@
-"""Locks on the long-question guard measuring the wrong unit, and on the schedule
-prepass not recognising yes/no questions.
-
-**1. A request in the final clause was thrown away.** From a live session:
-
-    "No, i don't want to go round in circles either, the old one is broken now
-     anyway. What's the morning report?"
-
-20 words, so ``chat.long_question_guard`` fired and returned CHAT at 0.85 — the user
-asked for a report and got small-talk. The guard sits above ~300 deterministic keyword
-routes and shadows all of them, so its exemption list had been growing one bug at a
-time: wallclock questions were carved out earlier for exactly this reason, and the
-comment there states the principle generally ("asking completely must not be answered
-worse than asking tersely") while the code applied it to one case.
-
-Deferring the guard until after the keyword routes was tried and rejected — the length
-heuristic genuinely earns its keep against loose routes. The real error is the unit of
-measurement: the guard measures the utterance, but the request lives in a clause. A
-long preamble followed by a crisp question now routes on the crisp question, and only
-when that clause is short AND yields a confident non-CHAT action.
-
-**2. Yes/no questions were being scheduled.** `_QUESTION_RX` guarded the schedule
-prepass against wh-questions only, so "Do you ever get tired of me asking you the same
-kinds of questions over and over again every day?" had no wh-word, "every day"
-satisfied the future-time pattern, and it became SCHEDULE_TASK at 0.9. The prepass
-docstring claimed questions were excluded; for yes/no questions it was not true.
-"""
+"""A question at the end of a longer message is the thing asked for ("the old one is broken now anyway. What's the morning
+report?"), and a question about ELI is not a thing to schedule."""
 import pytest
 
 from eli.execution.router_enhanced import (
     _QUESTION_RX,
-    _trailing_request_clause,
     route,
 )
 
 
 def _action(text):
     return str((route(text) or {}).get("action") or "").upper()
-
-
-def _via(text):
-    return str(((route(text) or {}).get("meta") or {}).get("matched_by") or "")
 
 
 LIVE_CASE = ("No, i don't want to go round in circles either, "
@@ -51,8 +21,7 @@ def test_the_live_case_reaches_the_report_route():
 
 
 def test_the_clause_route_is_labelled_so_it_is_traceable_in_logs():
-    """A silent rewrite is how the original bug stayed invisible."""
-    assert "long_question_clause" in _via(LIVE_CASE)
+    assert route(LIVE_CASE)["meta"]["read_as"] == "message.asked_last"
 
 
 def test_a_trailing_news_request_also_survives():
@@ -88,28 +57,16 @@ def test_wallclock_exemption_still_works():
     assert _action("Eli, what is the date, the day, and what is the time right now please?") == "TIME"
 
 
-def test_single_sentence_has_no_trailing_clause():
-    """Nothing to narrow to — the guard must handle it as before."""
-    assert _trailing_request_clause("why do you keep doing that to me every single day") == ""
-
-
-def test_a_rambling_final_clause_is_not_treated_as_a_request():
-    text = ("I gave up on it. I really do not understand why any of this keeps "
-            "happening to me over and over again?")
-    assert _trailing_request_clause(text) == ""
-
-
-def test_a_short_final_clause_is_extracted():
-    assert _trailing_request_clause("Long preamble here. What's the news?") == "What's the news?"
-
-
-@pytest.mark.parametrize("bad", ["", "   ", None])
-def test_clause_extraction_never_raises(bad):
-    assert _trailing_request_clause(bad) == ""
+@pytest.mark.parametrize("text", [
+    "I gave up on it. I really do not understand why any of this keeps happening to me over and over again?",
+    "My brother bought a new laptop. How much ram does it have?",
+    "we were talking about kites. is there one in the shed?",
+])
+def test_a_last_question_that_points_back_is_answered_with_the_rest(text):
+    assert _action(text) == "CHAT"
 
 
 def test_clause_routing_does_not_recurse_indefinitely():
-    """The guard re-enters route() on the clause; depth must be capped."""
     assert _action("A. " * 30 + "What's the morning report?") in ("MORNING_REPORT", "CHAT")
 
 

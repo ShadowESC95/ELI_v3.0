@@ -85,7 +85,7 @@ def test_mcp_call_without_a_tool_asks_rather_than_guessing():
 
 def test_router_reaches_the_mcp_actions():
     from eli.execution.router_enhanced import route
-    assert route("what mcp servers do i have")["action"] == "MCP_STATUS"
+    assert route("what mcp servers do i have")["action"] == "MCP_LIST"
     assert route("list my mcp tools")["action"] == "MCP_TOOLS"
     r = route("run mcp tool files.read_file")
     assert r["action"] == "MCP_CALL" and r["args"]["tool"] == "files.read_file"

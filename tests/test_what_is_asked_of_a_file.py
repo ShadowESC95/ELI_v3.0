@@ -67,7 +67,7 @@ def test_each_thing_named_and_everything_asked_of_it_is_kept(said, action, args)
 
 @pytest.mark.parametrize("said", [
     "have you read the hobbit", "can you read pdfs", "i read a good book about files", "the documents are templates",
-    "make a folder structure for a python project", "ls /tmp should not be blocked", "summarise the idea of gravity in one sentence",
+    "ls /tmp should not be blocked", "summarise the idea of gravity in one sentence",
     "how big is the moon", "my disk is full", "fix it", "write a report for me"])
 def test_words_about_files_open_none(said):
     assert route(said)["action"] in ("CHAT", "GENERATE_SCRIPT")

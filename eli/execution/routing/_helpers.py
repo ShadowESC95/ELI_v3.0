@@ -98,35 +98,6 @@ def _normalize_url(s: str) -> str:
     return s
 
 
-_NEGATORS = ("not", "n't", "never", "aint", "ain't", "isnt", "isn't", "wasnt", "wasn't",
-             "dont", "don't", "stop", "no")
-
-
-def _tone_is_negated(low: str, tone: str) -> bool:
-    """True when the emotion word is being DENIED rather than requested.
-
-    "i am not sad" must never set the tone to sad. Without this, ELI's own
-    proactive check-in ("you've been reading more sad lately") provoked a reply
-    containing the word, that reply was parsed as an order to BE sad, the sad
-    reading was recorded, and the check-in fired again — a loop that escalated
-    sad×3 to sad×7 in one session, each round telling the user they seemed sad
-    because they had just said they were not.
-
-    Scans a short window before the tone word rather than the whole sentence, so
-    "not really working, sound cheerful" still sets cheerful.
-    """
-    from eli.cognition.emotion_palette import resolve_tone as _rt
-    words = re.findall(r"[a-z']+", low)
-    for i, w in enumerate(words):
-        try:
-            if _rt(w) != tone:
-                continue
-        except Exception:
-            continue
-        window = words[max(0, i - 4):i]
-        if any(n in window or any(x.endswith("n't") for x in window) for n in _NEGATORS):
-            return True
-    return False
 
 
 __all__ = ['_mk', '_normalize_text', '_is_likely_url', '_normalize_url']

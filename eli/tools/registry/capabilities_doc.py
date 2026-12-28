@@ -85,12 +85,12 @@ _add("Conversation & persona", "CLEAR_CHAT_HISTORY", "Clear the current chat his
      runs={w: {} for w in ("new chat", "new conversation", "fresh chat")}, takes={})
 _add("Conversation & persona", "PERSONA_LOCK_SET", "Pin a persona/role for the session", "“lock your persona to X”", shown="quick", explicit=True, takes={"model": "the persona or role"}, needs=("model",))
 _add("Conversation & persona", "PERSONA_LOCK_CLEAR", "Release a pinned persona", "“clear persona lock”", shown="quick", explicit=True, takes={})
-_add("Conversation & persona", "PERSONA_LOCK_STATUS", "Show the current persona lock", "“what persona are you locked to”", shown="quick", open=True, takes={})
+_add("Conversation & persona", "PERSONA_LOCK_STATUS", "Show the current persona lock", "“what persona are you locked to”", shown="quick", open=True, takes={}, whole=("is your persona locked", "is the persona locked", "is persona locked", "what is your persona locked to"))
 _add("Conversation & persona", "PERSONA_REFRESH", "Refresh/reload ELI's persona from the latest profile", "“refresh your persona”", "“reload your persona”", shown="quick", explicit=True,
      whole=("reload your persona",), takes={})
 _add("Conversation & persona", "SET_COMMUNICATION_STYLE", "Persist how you want ELI to speak to you (empty or a reset phrase clears it)", "“speak concisely from now on”", shown="quick", explicit=True, takes={"style": "how to speak"})
-_add("Conversation & persona", "HELP", "List what ELI can do", "“help”", "“what commands do you have”", shown="quick", open=True, takes={})
-_add("Conversation & persona", "LIST_CAPABILITIES", "Enumerate ELI's capabilities", "“what can you do”", "“list your capabilities”", shown="quick", direct=True, open=True, takes={})
+_add("Conversation & persona", "HELP", "List what ELI can do", "“help”", "“what commands do you have”", shown="quick", open=True, takes={}, whole=("help", "help me", "i need help", "need help", "i need help using you", "help me with commands", "commands", "show help", "show me the help", "show commands", "show me your commands", "list commands", "what commands are there", "what can i say", "what can i ask you", "what can i ask you to do"))
+_add("Conversation & persona", "LIST_CAPABILITIES", "Enumerate ELI's capabilities", "“what can you do”", "“list your capabilities”", shown="quick", direct=True, open=True, takes={}, whole=("what can you do", "what are you capable of", "what are you able to do", "what else can you do", "full list of your capabilities"))
 
 _add("App & window control", "OPEN_APP", "Launch an application (installs it if missing)", "“open spotify”", "“launch firefox”", shown="quick", direct=True, takes={"name": "the app"}, needs=("name",))
 _add("App & window control", "CLOSE_APP", "Close an application", "“close spotify”", "“quit chrome”", shown="quick", takes={"name": "the app", "tab": "only this browser tab", "force": "true to end it without asking it to close"}, needs=("name",))
@@ -98,9 +98,10 @@ _add("App & window control", "FOCUS_APP", "Bring an app's window to the front", 
 _add("App & window control", "OPEN_BROWSER", "Open the default web browser", "“open the browser”", shown="quick", direct=True, whole=("browser", "the browser"), takes={"url": "the address", "query": "what to search for"})
 _add("App & window control", "OPEN_URL", "Open a URL in the browser", "“open github.com”", "“go to youtube.com”", shown="quick", direct=True, takes={"url": "the address", "query": "words to look for on that site"}, needs=("url",))
 _add("App & window control", "OPEN_IDE", "Open the code IDE", "“open the IDE”", shown="quick", direct=True, takes={"name": "the editor"})
-_add("App & window control", "OPEN_FILE_SYSTEM", "Open the file manager", "“open files”", "“open the file manager”", shown="quick", direct=True, takes={"path": "the folder"})
+_add("App & window control", "OPEN_FILE_SYSTEM", "Open the file manager", "“open files”", "“open the file manager”", shown="quick", direct=True, takes={"path": "the folder"},
+     whole={f"{do} storage matrix": {"path": "~"} for do in ("access", "open", "launch")})
 _add("App & window control", "OPEN_SYSTEM_SETTINGS", "Open OS settings", "“open system settings”", shown="quick", direct=True, takes={},
-     whole=("settings", "system settings", "open settings", "open the settings", "show settings", "show system settings", "launch settings"))
+     whole=("settings", "system settings", "open settings", "open the settings", "show settings", "show system settings", "launch settings", "preferences", "open preferences", "open the preferences", "open my preferences", "show preferences"))
 _add("App & window control", "OPEN_AUDIO_SETTINGS", "Open sound settings", "“open audio settings”", shown="quick", direct=True, takes={},
      whole=("audio settings", "sound settings", "open the audio settings", "open audio interface", "launch audio interface", "initiate audio interface"))
 _add("App & window control", "OPEN_POWER_SETTINGS", "Open power settings", "“open power settings”", "“shut down the computer”",
@@ -145,13 +146,13 @@ _add("Media", "SKIP_YOUTUBE_AD", "Skip a YouTube ad when skippable", "“skip th
 
 _add("Vision & screen", "SCREEN_READ_ANALYZE", "Screenshot → vision model + OCR; answers questions about on-screen content", "“what's on my screen”", "“can you see this”", "“what season is on the screen”", shown="quick", direct=True, takes={"query": "what to find out from the screen", "region": "the part of the screen"})
 _add("Vision & screen", "SCREEN_LOCATE", "Find on-screen UI text/element", "“find the submit button on screen”", "“click the submit button”", shown="quick", direct=True, takes={"query": "the text or element", "click": "true to click it"}, needs=("query",))
-_add("Vision & screen", "SCREENSHOT", "Capture a screenshot", "“take a screenshot”", shown="quick", direct=True, takes={"region": "the part of the screen"})
+_add("Vision & screen", "SCREENSHOT", "Capture a screenshot", "“take a screenshot”", shown="quick", direct=True, takes={"region": "the part of the screen"}, whole=("screen capture", "screen grab", "screen shot"))
 _add("Vision & screen", "OCR_IMAGE", "Extract text from an image file", "“ocr photo.png”", "“read the text in image.jpg”", shown="quick", takes={"path": "the image file"}, needs=("path",))
 _add("Vision & screen", "ANALYZE_IMAGE", "Describe/analyse an image file (VLM)", "“describe cat.jpg”", "“analyse this image”", shown="quick", takes={"path": "the image file", "prompt": "what to find out from it"}, needs=("path",))
 _add("Vision & screen", "ANALYZE_PDF", "Read/summarise a PDF", "“summarise report.pdf”", "“analyse this pdf”", shown="quick", takes={"path": "the PDF file", "instruction": "what to find out from it"}, needs=("path",))
 _add("Vision & screen", "ANALYZE_PDF_FOLDER", "Analyse all PDFs in a folder", "“analyse the pdfs in that directory”", shown="quick", takes={"folder": "the folder", "instruction": "what to find out", "recursive": "true for its subfolders too", "per_file": "true for an answer for each file"}, needs=("folder",))
 _add("Vision & screen", "ANALYZE_CSV", "Analyse a CSV/spreadsheet", "“analyse data.csv”", shown="quick", takes={"path": "the table's file"}, needs=("path",))
-_add("Vision & screen", "AMBIENT_VISION", "Toggle continuous screen-watching", "“watch my screen”", "“stop watching”", shown="quick", takes={"enabled": "true or false"})
+_add("Vision & screen", "AMBIENT_VISION", "Toggle continuous screen-watching", "“watch my screen”", "“stop watching”", shown="quick", takes={"enabled": "true or false"}, whole={**{w: {"enabled": True} for w in ("keep an eye on my screen", "keep an eye on the screen", "keep watching my screen", "watch what i'm doing", "keep watching what i'm doing")}, "stop watching": {"enabled": False}, "stop keeping an eye on my screen": {"enabled": False}})
 
 _add("Gaze (eye-tracking)", "GAZE_ENABLE", "Enable webcam gaze control", "“enable gaze control”", shown="quick", explicit=True, takes={"dwell": "true to click by resting the eyes"})
 _add("Gaze (eye-tracking)", "GAZE_DISABLE", "Disable gaze control", "“disable gaze control”", shown="quick", explicit=True, takes={})
@@ -159,7 +160,7 @@ _add("Gaze (eye-tracking)", "GAZE_CALIBRATE", "Calibrate gaze tracking", "“cal
 _add("Gaze (eye-tracking)", "GAZE_STATUS", "Show gaze tracker status", "“gaze status”", shown="quick", takes={})
 _add("Gaze (eye-tracking)", "GAZE_CLICK", "Click where the eyes rest", "“open” / “left click” / “hit enter” (while gaze is on)", shown="quick", explicit=True, takes={"button": "left or right", "double": "true for a double click"})
 
-_add("Voice", "DICTATE", "Start/stop dictation into the active field", "“start dictation”", "“stop dictating”", shown="quick", direct=True, takes={"action": "start or stop"})
+_add("Voice", "DICTATE", "Start/stop dictation into the active field", "“start dictation”", "“stop dictating”", shown="quick", direct=True, takes={"action": "start or stop"}, whole={"dictate": {"action": "start"}, "take dictation": {"action": "start"}})
 _add("Voice", "TRANSCRIBE", "Transcribe an audio file", "“transcribe audio.wav”", shown="quick", direct=True, takes={"source": "the audio file"}, needs=("source",))
 _add("Voice", "SPEAK", "Speak text aloud (TTS)", "“say good morning”", shown="quick", direct=True, takes={"text": "what to say"}, needs=("text",))
 _add("Voice", "LIST_VOICES", "List ELI's voices (36 Kokoro voices, American and British English and Mandarin) and which are on this machine", "“what voices do you have”", "“list voices”", "“which accents can I get”", shown="quick", takes={})
@@ -187,7 +188,7 @@ _add("Files & notes", "NEW_NOTE", "Create a new note", "“new note”", shown="
 _add("Files & notes", "LIST_NOTES", "List saved notes", "“list my notes”", shown="quick", takes={})
 _add("Files & notes", "SEARCH_NOTES", "Search notes", "“search notes for budget”", shown="quick",
      searches=("notes", "my notes", "the notes"), takes={"query": "what to look for"}, needs=("query",))
-_add("Files & notes", "GET_CLIPBOARD", "Read the clipboard", "“what's in my clipboard”", shown="quick", direct=True, takes={})
+_add("Files & notes", "GET_CLIPBOARD", "Read the clipboard", "“what's in my clipboard”", shown="quick", direct=True, takes={}, whole=("paste the clipboard", "clipboard"))
 _add("Files & notes", "SET_CLIPBOARD", "Write to the clipboard", "“copy this to the clipboard”", shown="quick", direct=True, takes={"text": "the text"}, needs=("text",))
 
 _add("Generation (docs/code)", "GENERATE_DOCUMENT", "Grounded document via the multi-stage pipeline (evidence → plan/outline → sections → review→revise)", "“generate a document about X”", "“write a report on Y”", shown="quick", effect="local-file-write", takes={"topic": "what it is about", "format": "md, docx, pdf or txt"}, needs=("topic",))
@@ -203,8 +204,8 @@ _add("Generation (docs/code)", "CANCEL_CODE_FIX", "Decline the offered code fixe
 _add("Generation (docs/code)", "SHOW_DIFF", "Show a code diff", "“show the diff”", "“compare a.csv and b.csv”", takes={"paths": "two files; nothing for ELI's own last changes"})
 _add("Generation (docs/code)", "OPEN_IN_IDE", "Open a generated artifact in the IDE", "(post-action; auto after generate)", shown="quick", direct=True, takes={"path": "the file or folder"}, needs=("path",))
 
-_add("System status & info", "CPU_USAGE", "Current CPU usage", "“cpu usage”", shown="quick", direct=True, open=True, takes={})
-_add("System status & info", "RAM_USAGE", "Current memory usage", "“how much ram is free”", shown="quick", direct=True, open=True, takes={})
+_add("System status & info", "CPU_USAGE", "Current CPU usage", "“cpu usage”", shown="quick", direct=True, open=True, takes={}, whole=("how busy is the cpu", "how hard is the cpu working", "how hot is the cpu", "how hot is my cpu", "what's using my cpu", "what is using my cpu"))
+_add("System status & info", "RAM_USAGE", "Current memory usage", "“how much ram is free”", shown="quick", direct=True, open=True, takes={}, whole=("how much ram is used", "how much ram am i using", "how much ram is in use", "how much memory is in use", "what's using my ram", "what is using my ram"))
 _add("System status & info", "GPU_STATUS", "GPU/VRAM status", "“gpu status”", "“nvidia-smi”", shown="quick", direct=True, open=True,
      state_of={w: {"explain": True} for w in ("gpu", "gpus", "vram", "cuda", "nvidia", "nvidia-smi", "graphics card", "graphics cards",
                                               "layers", "gpu layers", "n_gpu_layers", "offload", "offloaded", "offloading", "gpu temperature")}, takes={"question": "what is asked about it"})
@@ -212,7 +213,7 @@ _add("System status & info", "SYSTEM_STATS", "Combined system stats", "“system
 _add("System status & info", "HARDWARE_PROFILE", "Detected hardware profile", "“show hardware profile”", shown="quick", runs={f"hardware {what}": {} for what in ("profile", "benchmark", "scan")},
      whole={**{f"{of} {what}": {} for of in ("hardware", "system") for what in ("profile", "benchmark", "scan")},
             **{f"{which} model should i {how}": {} for which in ("what", "which") for how in ("use", "run")}, "which model do you recommend": {},
-            **{f"{how} {of}{what}": {} for how in ("optimise", "optimize") for of in ("", "my ") for what in ("model", "settings", "parameters", "config")},
+            **{f"{how} {of}{what}": {} for how in ("optimise", "optimize") for of in ("", "my ", "the ", "for my ", "for the ", "for this ") for what in ("model", "settings", "parameters", "config", "hardware", "hardware settings", "machine")},
             "apply hardware recommendation": {"apply": True}}, takes={"apply": "true to use its settings"})
 _add("System status & info", "GET_STATUS", "General status", "“status”", takes={})
 _add("System status & info", "CALCULATE", "Work out a sum exactly", "“what is 17.5 * 240 + 12”", shown="quick", direct=True, open=True, takes={"sum": "the sum in figures, with + - * / ( )"}, needs=("sum",))
@@ -281,7 +282,7 @@ _add("Grounded introspection", "MEMORY_STATUS", "Memory subsystem status / count
               "your recent memories": {"memory_scope": "recent_processing"}, "your latest memories": {"memory_scope": "recent_processing"}},
      counts={w: {"memory_scope": "count_only"} for w in ("memories", "memory rows", "memory entries", "conversation turns")},
      changed={w: {"memory_scope": "recent_processing"} for w in ("been learning", "been remembering", "been processing", "remembered lately", "remembered recently")},
-     whole={**{w: {"memory_scope": "count_only"} for w in ("memory count", "memories count", "memory rows", "count memory")},
+     whole={**{w: {"memory_scope": "count_only"} for w in ("memory count", "memories count", "memory rows", "count memory", "how big is your memory", "how big is your memory now")},
             **{f"{when} {what}": {"memory_scope": "recent_processing"} for when in ("recent", "latest")
                for what in ("memories", "memory activity", "memory processing", "memory updates")}},
      runs={w: {"memory_scope": "health"} for w in ("memory check", "memory health check")}, takes={})
@@ -311,7 +312,8 @@ _add("Grounded introspection", "SELF_REPORT", "What ELI has recently done/worked
 
 _add("Memory & profile", "MEMORY_STORE", "Store a durable fact", "“remember that my sister's name is Anna”", shown="quick", effect="memory-write", takes={"text": "what to remember"}, needs=("text",))
 _add("Memory & profile", "MEMORY_RECALL", "Recall stored facts", "“what do you remember about my car”", shown="quick",
-     searches=("your memory", "your memories", "memory", "your records", "our conversations"), takes={"query": "what to recall"}, needs=("query",))
+     searches=("your memory", "your memories", "memory", "your records", "our conversations"), takes={"query": "what to recall"}, needs=("query",),
+     whole={f"{do} neural archive": {"query": "recent memories"} for do in ("access", "query")})
 _add("Memory & profile", "MEMORY_FORGET", "Delete matching memories and everything derived from them, after confirmation", "“forget that my locker is 212”", shown="always", explicit=True, takes={"query": "what to forget"}, needs=("query",))
 _add("Memory & profile", "MEMORY_AUDIT", "Why ELI believes something: the memories and logged events behind it",
      "“memory audit for my car”", "“why did you think I moved house”", direct=True,
@@ -326,11 +328,12 @@ _add("Memory & profile", "SET_USER_NAME", "Set/correct the user's name", "“my 
 _add("Self-maintenance", "SELF_ANALYZE", "Analyse own failures/metrics", "“analyse your failures”", shown="always", direct=True,
      reports={**{f"your {w}": {} for w in ("failures", "recent failures", "own failures")}, "own errors": {}},
      whole={**{f"{how} {own}{what}": {} for how in ("analyse", "analyze") for own in ("", "own ") for what in ("performance", "metrics")},
-            **{w: {} for w in ("analyse yourself", "analyze yourself", "self analysis", "check yourself")},
-            **{f"suggest {what}": {"suggest": True} for what in ("improvements", "optimisations", "optimizations")}}, takes={})
+            **{w: {} for w in ("analyse yourself", "analyze yourself", "self analysis", "self-analysis", "self analyse", "self analyze", "self-analyse", "self-analyze", "check yourself")},
+            **{f"suggest {what}": {"suggest": True} for what in ("improvements", "optimisations", "optimizations")}}, takes={},
+     runs={w: {} for w in ("self analysis", "self-analysis")})
 _add("Self-maintenance", "SELF_IMPROVE", "Run a self-improvement patch cycle", "“improve yourself”", shown="always", direct=True, effect="self-modification",
      runs={w: {} for w in ("self-improvement", "self improvement", "improvement", "improvement cycle", "self-improvement cycle", "self improvement cycle")},
-     whole={**{w: {} for w in ("improve yourself", "self improve", "self-improve")},
+     whole={**{w: {} for w in ("improve yourself", "self improve", "self-improve", "make yourself better", "better yourself", "upgrade yourself")},
             **{f"{do} patch{of}": {"mode": "propose"} for do in ("generate", "create") for of in ("", " for eli")}, "patch eli": {"mode": "propose"},
             "patch system": {"mode": "propose"}}, takes={"mode": "propose, or nothing to apply"})
 _add("Self-maintenance", "SELF_PATCH", "Propose fixes to ELI's own code, applied on your yes, or by itself once you said always", "“patch yourself”", shown="always", direct=True, explicit=True, effect="self-modification",
@@ -395,7 +398,8 @@ _add("Voice", "WAKE_ENROLL", "Record your voice saying the wake word and retrain
 _add("Voice", "TRAIN_VOICE", "Learn your voice + tone — pitch/energy/rate, happy/angry/excited, and question-vs-statement; ELI then adapts its delivery to how you sound", "“train my voice”", "“learn how I speak”", shown="quick", explicit=True,
      whole=("learn how i speak", "learn my voice"), takes={"samples": "how many recordings"})
 _add("Voice", "STT_DIAGNOSTICS", "Mic/STT/TTS diagnostics (Whisper, wake word, ducking, the voice engine)", "“run voice diagnostics”", "“voice diagnostics”", "“check the microphone”", "“stt diagnostics”", shown="quick",
-     runs={w: {} for w in ("voice diagnostics", "mic check", "microphone check", "stt diagnostics", "audio diagnostics")}, takes={})
+     runs={w: {} for w in ("voice diagnostics", "mic check", "microphone check", "stt diagnostics", "audio diagnostics")}, takes={},
+     whole=("why can't you hear me", "why can you not hear me", "why aren't you hearing me", "why don't you hear me", "can't you hear me", "you can't hear me"))
 _add("Conversation & persona", "MULTI_COMMAND", "Run several chained commands from one utterance, in order", "“close steam and set an alarm for 7am”", "“open spotify then play X”", shown="always", offered="asked", takes={"commands": "a list of commands, each as it would be said"}, needs=("commands",))
 
 _add("Tasks, time & planning", "SCHEDULE_TASK", "Schedule overnight/timed work (code/research/etc.)", "“research X overnight”", "“build Y at 2am”", shown="quick", offered="asked", takes={"request": "what to do", "when": "the time"}, needs=("request",))
@@ -417,7 +421,7 @@ _add("Tasks, time & planning", "DECLINE_HABIT", "Decline a proposed habit", "“
 _add("Tasks, time & planning", "EXECUTE_GOAL", "Carry out a stored goal, or a new one in your words: its first step now, the rest by itself", "“execute goal X”", offered="asked", takes={"goal": "the task"}, needs=("goal",))
 _add("Tasks, time & planning", "GOAL_PROGRESS", "How far ELI is with the tasks it works through by itself, step by step", "“how is the task going?”", "“how are your tasks going?”",
      "“how far are you with the task?”", "“show your progress”", reports={"your goals": {}, "your tasks": {}, "your progress": {}}, takes={})
-_add("Tasks, time & planning", "LIST_TASKS", "What is scheduled for later", "“list my scheduled tasks”", "“what is scheduled?”", shown="always", takes={})
+_add("Tasks, time & planning", "LIST_TASKS", "What is scheduled for later", "“list my scheduled tasks”", "“what is scheduled?”", shown="always", takes={}, whole=("what is scheduled", "what's scheduled", "what is queued", "what's queued", "what is pending", "what's pending", "what have you got scheduled", "what have you got planned", "what do you have scheduled"))
 _add("Tasks, time & planning", "CANCEL_TASK", "Take a scheduled task off the list", "“cancel task 12”", shown="always", takes={"job_id": "the job's number"}, needs=("job_id",))
 _add("Tasks, time & planning", "RESCHEDULE_TASK", "Move a scheduled task to another time", "“move task 12 to 14:00”", shown="always", takes={"job_id": "the job's number", "when": "the new time"}, needs=("job_id", "when"))
 _add("Tasks, time & planning", "RESUME_TASK", "Recover a saved task record and state its real staleness", "“continue the ORBIT project”", "“resume the migration task”", shown="quick", takes={"topic": "the task"})
@@ -447,6 +451,66 @@ _add("Shell & advanced", "SHELL_EXEC", "Run a line through the system's shell: p
 _add("Shell & advanced", "SEQUENCE", "Run a multi-step action sequence", "“do X then Y then Z”", shown="always", offered="asked", takes={"steps": "a list of {\"action\": ..., \"args\": {...}}"}, needs=("steps",))
 _add("Shell & advanced", "ROUTING_FAULT_EXPLAIN", "Explain why an input failed to route", "“why did that fail to route”", shown="raw", direct=True, takes={})
 _add("Shell & advanced", "NOOP", "Internal no-op (ignored fragment guard)", "(internal — fragmentary input is dropped)", offered=False)
+
+
+def _ways(way: str, things: str, **args) -> dict:
+    """{"on gaze": {}, "on eye tracking": {}, ...}: one way of acting on a thing by each name it has (separated by commas)."""
+    return {f"{way} {thing.strip()}": dict(args) for thing in things.split(",")}
+
+
+_POMODORO, _PROACTIVE = "pomodoro, pomodoro timer", "proactive, proactive mode, proactive daemon, proactive loop, proactivity"
+_GAZE, _DWELL = "gaze, gaze engine, gaze tracking, gaze tracker, gaze control, eye tracking, eye tracker, eye control", "dwell, dwell click, dwell clicking, gaze click, gaze clicking, eye click, eye clicking"
+_SAID, _NAME, _TO, _NUMBER = "{said}", "{name}", "{to}", "{number}"
+
+# What ELI has, and what can be done with each (routing/own_things.py reads every way of saying it).
+for _action, _said in {
+    "POMODORO_START": _ways("on", _POMODORO), "POMODORO_STOP": _ways("off", _POMODORO), "POMODORO_STATUS": _ways("state", _POMODORO),
+    "PROACTIVE_START": _ways("on", _PROACTIVE), "PROACTIVE_STOP": _ways("off", _PROACTIVE), "PROACTIVE_STATUS": _ways("state", _PROACTIVE),
+    "GAZE_ENABLE": {**_ways("on", _GAZE), **_ways("on", _DWELL, dwell=True)}, "GAZE_DISABLE": _ways("off", _GAZE),
+    "GAZE_STATUS": {**_ways("state", _GAZE), **_ways("check", _GAZE)}, "GAZE_CALIBRATE": {**_ways("calibrate", _GAZE + ", eyes"), **_ways("recalibrate", _GAZE + ", eyes")},
+    "AMBIENT_VISION": {**_ways("on", "ambient vision", enabled=True), **_ways("off", "ambient vision", enabled=False), **_ways("watch", "screen", enabled=True), **_ways("monitor", "screen", enabled=True), **_ways("off", "watching, watching screen, watching my screen, looking at my screen", enabled=False)},
+    "DICTATE": {**_ways("on", "dictation, dictating", action="start"), **_ways("take", "dictation", action="start"), **_ways("off", "dictation, dictating", action="stop")},
+    "PERSONA_LOCK_STATUS": {**_ways("state", "persona lock"), **_ways("check", "persona lock")},
+    "PERSONA_LOCK_SET": {**_ways("lock", "persona"), **_ways("set", "persona lock"), **_ways("on", "persona lock")},
+    "PERSONA_LOCK_CLEAR": {**_ways("remove", "persona lock"), **_ways("off", "persona lock"), **_ways("unlock", "persona")},
+    "CLEAR_CHAT_HISTORY": _ways("remove", "chat, chat history, chat log, conversation, conversation history"),
+    "PLUGIN_LIST": {**_ways("list", "plugins, available plugins", scope="all"), **_ways("state", "plugins", scope="installed"), **_ways("list", "installed plugins", scope="installed")},
+    "PLUGIN_SEARCH": _ways("find", "plugins", query=_NAME),
+    "PLUGIN_INSTALL": {**_ways("add", "plugins for {name}", query=_NAME), **_ways("add", "{name} plugin, plugin {name}", plugin=_NAME)},
+    "PLUGIN_UNINSTALL": {**_ways("remove", "{name} plugin, plugin {name}", plugin=_NAME), **_ways("uninstall", "{name}", plugin=_NAME)},
+    "PLUGIN_ENABLE": _ways("on", "{name} plugin, plugin {name}", plugin=_NAME), "PLUGIN_DISABLE": _ways("off", "{name} plugin, plugin {name}", plugin=_NAME),
+    "MCP_LIST": _ways("list", "mcp servers"), "MCP_TOOLS": _ways("list", "mcp tools"), "MCP_STATUS": _ways("state", "mcp, mcp server, external tool"),
+    "MCP_ADD": {**_ways("add", "mcp, mcp server"), **_ways("add", "mcp server {name}, mcp {name}", server=_NAME)},
+    "MCP_REMOVE": _ways("remove", "mcp server {name}, mcp {name}", server=_NAME), "MCP_DOCTOR": _ways("check", "mcp, mcp servers"),
+    "MCP_CALL": {k: v for way in ("call", "run", "use", "invoke") for k, v in _ways(way, "mcp tool {name}", tool=_NAME).items()},
+    "LIST_NOTES": _ways("list", "notes, saved notes"), "SEARCH_NOTES": _ways("find", "notes", query=_NAME),
+    "LIST_TASKS": _ways("list", "tasks, scheduled tasks, pending tasks, upcoming tasks, queued tasks, background tasks, scheduled jobs"),
+    "CANCEL_TASK": {**_ways("remove", "task {number}, {name} task", job_id=_NUMBER, text=_SAID), **_ways("off", "task {number}, {name} task", job_id=_NUMBER, text=_SAID),
+                    **_ways("remove", "task, scheduled task", text=_SAID),
+                    **{f"{way} {kind}task {of} {{rest}}": {"text": _SAID} for way in ("remove", "off") for kind in ("", "background ", "scheduled ") for of in ("for", "at", "to", "about", "that", "called")}},
+    "RESCHEDULE_TASK": _ways("change", "task {number}, {name} task", job_id=_NUMBER, when=_TO, text=_SAID),
+    "BACKGROUND_JOBS": _ways("list", "jobs, background jobs, running jobs"),
+    "CHECK_JOB": {**_ways("state", "job {number}", job_id=_NUMBER, text=_SAID), **_ways("notify", "job {number}", job_id=_NUMBER, notify=True, text=_SAID)},
+    "HABIT_STATUS": {**_ways("list", "habits, learned habits, detected habits"), **_ways("state", "habits")},
+    "LIST_VOICES": _ways("list", "voices, accents"),
+    "DOWNLOAD_VOICE": {k: v for way in ("download", "get", "fetch", "install") for k, v in _ways(way, "voice, {name} voice, voice {name}, {name} accent", query=_SAID).items()},
+    "WAKE_SET": _ways("change", "wake word", phrase=_TO), "WAKE_TRAIN": {**_ways("train", "wake word, wake word model"), **_ways("retrain", "wake word")},
+    "WAKE_ENROLL": {k: v for way in ("enroll", "enrol", "record", "personalise") for k, v in _ways(way, "wake word, wake word samples").items()},
+    "TRAIN_VOICE": {k: v for way in ("train", "learn", "study", "profile", "analyse", "analyze") for k, v in _ways(way, "voice, voice profile").items()},
+    "STT_DIAGNOSTICS": {**_ways("check", "microphone, mic, voice, voice input, stt, speech recognition, whisper, hearing"), **_ways("state", "microphone, mic, stt, speech recognition, voice input")},
+    "GET_CLIPBOARD": {**_ways("list", "clipboard, clipboard contents, paste board, paste board contents"), **_ways("holds", "clipboard")},
+    "LIST_CAPABILITIES": _ways("list", "capabilities, skills, tools, actions"),
+    "SYSTEM_STATS": _ways("list", "system stats, system statistics, resource usage"),
+    "GPU_STATUS": {**_ways("state", "gpu, graphics card, vram", explain=True), **_ways("state", "hardware")},
+    "LIST_EVENTS": _ways("list", "calendar, events, calendar events, appointments"),
+    "CPU_USAGE": {**_ways("state", "cpu, processor"), **_ways("list", "cpu usage, processor usage, cpu temperature, cpu temp, processor temperature")}, "RAM_USAGE": _ways("list", "ram usage, memory usage"),
+    "HARDWARE_PROFILE": _ways("list", "hardware, hardware profile, hardware specs, pc specs, computer specs, system specs, machine specs"),
+    "STOP_GAME": _ways("off", "game"),
+    "MORNING_REPORT": {k: v for way in ("list", "on", "run", "do", "prepare", "generate", "create", "make") for k, v in _ways(way, "morning report, daily report, intelligence report").items()},
+    "PERSONA_REFRESH": {k: v for way in ("refresh", "rebuild", "update", "clean", "prune", "purge") for k, v in _ways(way, "persona, active persona, profile, active profile, overlay, persona overlay, auto persona, stale persona, stale overlay, stale context, stale persona context", reason="user_request").items()},
+    "REFRESH_USER_INFO": {k: v for way in ("refresh", "rebuild", "update") for k, v in _ways(way, "user info, profile report", force=True).items()},
+}.items():
+    _registry.declare(_action, ways=_said)
 
 
 _CAT_ORDER = list(OrderedDict((c, None) for (c, _, _) in _C.values()))

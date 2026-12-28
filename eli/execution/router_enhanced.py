@@ -15,35 +15,20 @@ def _eli_pipeline_trace(stage: str, **data):
     except Exception as _e:
         _SWLOG.debug(f"[PIPELINE_TRACE_ERR] {stage}: {_e}")
 
-import os
 import json
 import re
-from pathlib import Path
 from typing import Dict, Any, Optional, List
 
 import logging as _swlog_logging
 _SWLOG = _swlog_logging.getLogger(__name__)
 
-
-
-
-from eli.execution.routing.intents import (
-    INTENT_STAGES_EARLY,
-    INTENT_STAGES_TAIL,
-    ROUTE_NONE,
-)
+from eli.execution.routing.intents import INTENT_STAGES
 from eli.execution.routing._helpers import (
     _is_likely_url,
     _mk,
     _normalize_text,
     _normalize_url,
 )
-from eli.execution.route_contracts import names_eli as _names_eli  # noqa: E402
-
-
-from eli.execution.route_contracts import asks_about_eli as _eli_about_eli  # noqa: E402
-
-from eli.execution.app_aliases import APP_ALIASES
 
 _COURTESY_TAIL = re.compile(
     r"(?:[\s,.!]+(?:please|pls|plz|thanks|thank\s+you|thx|cheers|mate|pal|bud|buddy|for\s+me|"
@@ -344,12 +329,8 @@ def _eli_schedule_prepass(user_text: str):
 
 
 def _eli_multi_command_prepass(user_text: str):
-    """Detect one utterance chaining MULTIPLE imperative commands → MULTI_COMMAND.
-
-    'close steam and set an alarm for 7am' → MULTI_COMMAND{commands:[...]} which the
-    executor runs in order. Strongly guarded (see command_splitter) so single commands
-    and chatter are never split. Runs before schedule_prepass/portable_route so each
-    segment is routed individually (a chained 'morning report for 7am' still schedules)."""
+    """Several commands in one sentence ("close steam and set an alarm for 7am"), run in order; one command said two ways
+    ("purge the stale context and update the active profile") is that command. Before the schedule is read, so each part has its own time."""
     try:
         from eli.runtime.command_splitter import split_commands
         segs = split_commands(user_text or "")
@@ -359,8 +340,11 @@ def _eli_multi_command_prepass(user_text: str):
         return None
     try:
         from eli.execution.route_contracts import is_command
-        if not any(is_command(route(seg)) for seg in segs):
+        routes = [route(seg) for seg in segs]
+        if not any(map(is_command, routes)):
             return None
+        if all((r.get("action"), r.get("args")) == (routes[0].get("action"), routes[0].get("args")) for r in routes):
+            return routes[0]
     except Exception:
         log.debug("multi_command: part check failed", exc_info=True)
         return None
@@ -397,343 +381,11 @@ _OUR_TALK_RE = re.compile(
     r"|\b(?:conversation|chat|session)s?\s+(?:history|logs?|records?)\b", re.I)
 
 
-def _looks_like_conversation_summary(low: str) -> bool:
-    return any(re.search(p, low) for p in [
-        r"^summari[sz]e\s+(?:the\s+)?(?:conversation|chat|discussion|what we talked about)",
-        r"^summari[sz]e\s+(?:the\s+)?last\s+\d+\s+(?:messages|conversations|turns)",
-    ])
-
-
-def _eli_asked_for_the_name() -> bool:
-    """ELI's last message asked the user what they are called."""
-    try:
-        from eli.runtime.pending_proposal import get_follow_up
-        asked = str((get_follow_up() or {}).get("question") or "").lower()
-    except Exception:
-        return False
-    return bool(re.search(r"\b(?:your name|call you|who (?:am i|i'?m|i am) (?:talking|speaking|working) (?:to|with))\b", asked))
-
-
-def _route_set_user_name(raw: str, low: str) -> Optional[Dict[str, Any]]:
-    """Detect explicit name-setting statements and route to SET_USER_NAME."""
-    import re as _re
-
-    _negation_patterns = (
-        r"\bmy name is(?:n't| not)\b",
-        r"\bmy name isn't\b",
-        r"\bnot my name\b",
-        r"\bthat(?:'s| is) not my name\b",
-        r"\bdon't call me\b",
-        r"\bdo not call me\b",
-        r"\bi am not\b",
-        r"\bi'm not\b",
-        r"\bmy name is not\b",
-        r"\bis not my name\b",
-        r"\bthat(?:'?s?|\s+is)\s+not\s+my\b",
-        r"\bstop calling me\b",
-        r"\byou\s+call(?:ed)?\s+me\b",
-        r"\b(?:why|what|when|who|how|did|do|does)\b[^.?!]*\bcall(?:ed)?\s+me\b",
-    )
-    for _npat in _negation_patterns:
-        if _re.search(_npat, low, _re.IGNORECASE):
-            return None
-
-    from eli.runtime.identity_validation import (
-        _DECLARATION_RE, _drop_hypothetical_clauses, extract_explicit_identity_facts)
-    _said = _drop_hypothetical_clauses(_re.sub(r"(?i)\bmy name's\b", "my name is", raw))
-    _decls = list(_DECLARATION_RE.finditer(_said))
-    _facts = extract_explicit_identity_facts(_said[_decls[-1].start():]) if _decls else {}
-    _declared = _facts.get("name") or _facts.get("preferred_name") or _facts.get("nickname") or ""
-    if _declared and _declared.lower() not in {"you", "eli"}:
-        return _mk("SET_USER_NAME", {"name": _declared}, 0.97, matched_by="identity.set_user_name",
-                   meta_extra={"spoken_as_remark": True, "declared_by": "my_name_is"})
-    if _re.search(r"\b(?:my name is|my name's|call me)\b", low):
-        return None
-
-    _asked = _eli_asked_for_the_name()
-    _patterns = (
-        r"^(?i:i'?m|i am|im)\s+([A-Za-z][a-z]{2,24})\s*[.,!?]?\s*$" if _asked
-        else r"^(?i:i'?m|i am|im)\s+([A-Z][a-z]{2,24})\s*[.,!?]?\s*$",
-        r"^([A-Z][a-z]{3,24})\s*[.,!?]?\s*$",
-    )
-    _bad = {"you", "eli", "okay", "ok", "sure", "fine", "good", "here",
-            "yes", "no", "hi", "hey", "hello", "there", "done", "ready",
-            "sorry", "thanks", "thank", "great", "right", "wrong", "not",
-            "play", "pause", "resume", "stop", "next", "skip", "back",
-            "previous", "mute", "unmute", "louder", "quieter", "volume",
-            "shuffle", "repeat", "rewind", "forward", "restart",
-            "start", "go", "cancel", "abort", "quit", "exit", "close",
-            "open", "search", "find", "show", "hide", "run", "launch",
-            "help", "commands", "command", "list", "check", "status",
-            "info", "about", "what", "when", "where", "who", "why", "how",
-            "port", "read", "write", "note", "chat", "call", "ping", "send",
-            "move", "copy", "load", "save", "take", "make", "time", "date",
-            "week", "test", "demo", "data", "text", "file", "code", "mode",
-            "this", "that", "with", "from", "into", "just", "also", "only",
-            "more", "less", "most", "very", "some", "none", "both", "each",
-            "then", "than", "when", "well", "will", "been", "have", "does",
-            "done", "used", "like", "want", "need", "make", "knew", "know",
-            "told", "tell", "said", "says", "came", "come", "goes", "went",
-            "seem", "seen", "been", "gave", "give", "took", "take", "keep",
-            "eta", "ata", "ota", "asap", "fyi", "btw", "tbd", "tba",
-            "aka", "tldr", "diy", "imo", "imho", "afk", "brb", "wtf",
-            "omg", "lol", "idk", "nvm", "tbh", "irl", "gg", "rn",
-            "api", "gui", "cli", "url", "cpu", "gpu", "ram", "ssd",}
-
-    for i, pat in enumerate(_patterns):
-        _matches = list(_re.finditer(pat, raw.strip()))
-        m = _matches[-1] if _matches else None
-        if m:
-            candidate = m.group(1).strip().rstrip(".,!?")
-            _clow = candidate.lower()
-            _has_vowel = any(c in "aeiou" for c in _clow)
-            if i == 1 and (not raw or not raw[0].isupper()):
-                continue
-            if i == 1 and not _asked:
-                continue
-            from eli.runtime.identity_validation import normalize_identity_candidate
-            if not normalize_identity_candidate(candidate, max_words=1):
-                continue
-            if _clow not in _bad and len(candidate) >= 3 and _has_vowel:
-                _how = "answer_to_name_question" if _asked else "i_am_word"
-                return _mk(
-                    "SET_USER_NAME",
-                    {"name": candidate, "declared_by": _how},
-                    0.97,
-                    matched_by="identity.set_user_name",
-                    meta_extra={"spoken_as_remark": True, "declared_by": _how},
-                )
-    return None
-
-
-_STYLE_FOR_ELI = re.compile(
-    r"\s*(?:(?:with|for|to)\s+(?:me|us)|when\s+(?:you\s+)?(?:talk|speak|answer|reply|respond)(?:\s+to\s+(?:me|us))?"
-    r"|in\s+(?:your\s+)?(?:answers|replies|responses)|from\s+now\s+on|for\s+now|please|thanks|again|instead"
-    r"|[\s,.!?])*$", re.I)
-_FOR_A_MOMENT = re.compile(r"\bfor\s+(?:a|one)\s+(?:sec(?:ond)?|moment|minute|bit|while|tick)\b", re.I)
-
-
-def _route_set_communication_style(raw: str, low: str) -> Optional[Dict[str, Any]]:
-    """Detect explicit 'speak to me like X' / 'change your tone to X' requests and route to
-    SET_COMMUNICATION_STYLE so the tone preference persists into the persona brief.
-
-    A standing change to how ELI speaks is made only when the user tells ELI so: each pattern is
-    read at the start of an instruction (command_splitter.instruction), not anywhere in a sentence.
-    "answer as soon as you can" asks for speed ("as ... as" compares, it names no manner), "use the
-    apa style for citations" is about the citations, and "let's be serious for a second" is a moment
-    the user shares, not an instruction for ELI's persona. All three were stored as ELI's style."""
-    import re as _re
-    from eli.runtime.command_splitter import instruction, sentences
-    _manner = r"(?:as(?!\s+(?:\w+\s+)?as\b)(?!\s+(?:well|much|many|long|soon|far|if\s+i)\b)|like)"
-    _pats = (
-        r"(?:speak|talk)\s+to\s+me\s+(?:like|as|more|in a way that'?s?|in)\s+(.{2,80})",
-        r"(?:respond|reply|answer|talk)\s+(?:to me\s+)?" + _manner + r"\s+(.{2,80})",
-        r"(?:change|set|update|make)\s+your\s+(?:tone|persona|voice|style|character|way you (?:speak|talk))\s+(?:to|into)?\s*(.{2,80})",
-        r"(?:be|talk|speak)\s+(?:more\s+|less\s+)?((?:funny|funnier|blunt|blunter|formal|casual|serious|sarcastic|playful|concise|verbose|warm|friendly|professional|direct|witty|humorous|relaxed)(?:\s+and\s+[\w ]+)?)",
-        r"(?:use|with)\s+(?:a\s+)?(.{2,60}?)\s+(?:tone|voice|humou?r|style)\b",
-    )
-    told = []
-    for _sentence in sentences(raw):
-        if _re.match(r"\s*let'?s\b", _sentence, _re.I) or _FOR_A_MOMENT.search(_sentence):
-            continue
-        _said = instruction(_sentence)
-        if _said:
-            told.append(_said)
-    found = None
-    for pat in _pats:
-        for _said in told:
-            m = _re.match(pat, _said, _re.IGNORECASE)
-            if m and (pat is not _pats[4] or _STYLE_FOR_ELI.match(_said[m.end():])):
-                found = m
-                break
-        if found:
-            break
-    if found is None and not _FOR_A_MOMENT.search(raw):
-        found = _re.search(r"\bi want you to (?:speak|talk|respond|be)\s+(.{2,80})", raw, _re.IGNORECASE)
-    for m in ((found,) if found else ()):
-        if m:
-            style = m.group(1).strip().strip('."\'!?,').strip()
-            if len(style) >= 2:
-                if _re.search(r"\bvoice\b", low):
-                    try:
-                        from eli.runtime.voice_assets import resolve_voice_query
-                        if resolve_voice_query(raw).get("voice"):
-                            return _mk("SET_VOICE", {"query": raw}, 0.95,
-                                       matched_by="voice.set.persona_disambig")
-                    except Exception:
-                        log.debug("voice disambig in persona route failed", exc_info=True)
-                try:
-                    from eli.cognition.emotion_palette import resolve_tone as _rt
-                    if _rt(style) or _rt(raw):
-                        return _mk("SET_TONE", {"tone": (_rt(style) or _rt(raw))}, 0.94,
-                                   matched_by="tone.set.persona_disambig")
-                except Exception:
-                    log.debug("tone disambig in persona route failed", exc_info=True)
-                return _mk(
-                    "SET_COMMUNICATION_STYLE",
-                    {"style": style},
-                    0.95,
-                    matched_by="persona.set_communication_style",
-                )
-    return None
-
-
-
-
 _JOB_PROGRESS = re.compile(
     r"\b(?:eta(?!\s+(?:on|for|of)\s+(?!(?:it|that|this|the\s+job)\b))|how\s+much\s+longer|how\s+far\s+along|time\s+(?:left|remaining)|any\s+progress|"
     r"how\s+long\s+(?:left|to\s+go|(?:will|does|is|should)\s+(?:it|that|this)(?:\s+(?:take|be))?)|"
     r"(?:is\s+(?:it|that)|it'?s)\s+(?:done|finished|ready)(?:\s+yet)?|"
     r"how'?s\s+(?:it|that)\s+(?:going|coming\s+along))\b")
-
-
-def _route_plugin_bridge_prepass(raw: str, low: str):
-    """
-    High-priority plugin routing prepass.
-
-    This must run before broad runtime/status routing because phrases like
-    "system stats" otherwise get stolen by generic status/identity rules. Words
-    to say aloud ("say system check complete") are the parser's (frame "say").
-    """
-    if re.match(r"^(?:system\s+stats|system\s+statistics|resource\s+usage|show\s+system\s+stats)$", low):
-        return _mk("SYSTEM_STATS", {}, 0.98, matched_by="plugin.prepass.system_stats")
-
-    if re.match(r"^(?:cpu\s+usage|processor\s+usage|show\s+cpu\s+usage|how\s+busy\s+is\s+the\s+cpu)$", low):
-        return _mk("CPU_USAGE", {}, 0.98, matched_by="plugin.prepass.cpu_usage")
-
-    try:
-        from eli.runtime.inference_footprint import is_inference_ram_question
-        if is_inference_ram_question(raw):
-            return _mk(
-                "EXPLAIN_COGNITION_RUNTIME",
-                {"question": raw, "diagnostic_focus": "inference_ram"},
-                0.995,
-                matched_by="plugin.prepass.inference_ram",
-                need_grounding=True,
-                allow_chat_without_evidence=False,
-                task_family="grounded_audit",
-            )
-    except Exception:
-        log.debug("inference RAM prepass unavailable", exc_info=True)
-
-    if re.match(r"^(?:ram\s+usage|memory\s+usage|show\s+ram\s+usage|show\s+memory\s+usage|how\s+much\s+ram\s+is\s+used)$", low):
-        return _mk("RAM_USAGE", {}, 0.98, matched_by="plugin.prepass.ram_usage")
-
-    if (re.search(r"\b(?:temperatures?|temps?|thermal|how\s+hot|degrees|°c)\b", low)
-            and re.search(r"\b(?:gpu|cpu|card|chip|core|vram|system|your|hardware|"
-                          r"sensor|readings?|head)\b", low)
-            and not re.search(r"\b(?:weather|forecast|outside|outdoors|humid|rain|"
-                              r"snow|sunny|tomorrow|in\s+[a-z]+land)\b", low)):
-        if re.search(r"\bcpu\b", low) and not re.search(r"\bgpu\b", low):
-            return _mk("CPU_USAGE", {}, 0.95, matched_by="system.hw_temperature")
-        return _mk("GPU_STATUS", {}, 0.95, matched_by="system.hw_temperature")
-
-    if re.match(r"^(?:start\s+pomodoro|begin\s+pomodoro|pomodoro\s+start)(?:\s+timer)?$", low):
-        return _mk("POMODORO_START", {}, 0.98, matched_by="plugin.prepass.pomodoro_start")
-
-    if re.match(r"^(?:stop\s+pomodoro|end\s+pomodoro|cancel\s+pomodoro|pomodoro\s+stop)$", low):
-        return _mk("POMODORO_STOP", {}, 0.98, matched_by="plugin.prepass.pomodoro_stop")
-
-    if re.match(r"^(?:pomodoro\s+status|show\s+pomodoro|pomodoro)$", low):
-        return _mk("POMODORO_STATUS", {}, 0.96, matched_by="plugin.prepass.pomodoro_status")
-
-    _new_note_m = re.match(
-        r"^(?:new\s+note|create\s+note|write\s+note)\s+(.+)$",
-        raw,
-        re.I,
-    )
-    if _new_note_m:
-        note_text = _new_note_m.group(1).strip()
-        if note_text:
-            return _mk("NEW_NOTE", {"text": note_text, "content": note_text}, 0.98,
-                       matched_by="plugin.prepass.notes_new", entities={"text": note_text})
-
-    _search_notes_m = re.match(
-        r"^(?:search\s+notes\s+for|find\s+note\s+about|find\s+notes\s+about|search\s+my\s+notes\s+for)\s+(.+)$",
-        raw,
-        re.I,
-    )
-    if _search_notes_m:
-        query = _search_notes_m.group(1).strip()
-        if query:
-            return _mk("SEARCH_NOTES", {"query": query}, 0.98, matched_by="plugin.prepass.notes_search",
-                       entities={"query": query})
-
-    if re.match(r"^(?:list\s+notes|show\s+notes|show\s+my\s+notes|notes\s+list)$", low):
-        return _mk("LIST_NOTES", {}, 0.98, matched_by="plugin.prepass.notes_list")
-
-    _BT_WORDS = (r"headphones?|headset|earbuds?|earphones?|buds|airpods|speakers?|soundbar|"
-                 r"bluetooth|smart\s*watch|earpiece|dongle")
-    if not re.search(r"\b(wi-?fi|internet|network|vpn|server|hotspot|ethernet|the\s+call)\b", low):
-        _bt_audio = re.search(
-            r"\b(?:play|route|send|switch|output|put)\s+(?:the\s+)?"
-            r"(?:audio|sound|music|it|everything)?\s*(?:through|to|on|via|out\s+of)\s+"
-            r"(?:my\s+|the\s+)?(.+)$", low)
-        _bt_audio2 = re.search(
-            r"\buse\s+(?:my\s+|the\s+)?(.+?)\s+(?:for|as)\s+(?:the\s+)?"
-            r"(?:audio|sound|output|speaker|playback)\b", low)
-        _excl_media = re.search(r"\b(spotify|youtube|netflix|playlist|song|track|video|album|podcast|radio)\b", low)
-        _audio_out = re.search(
-            r"^(?:\s*(?:eli|hey\s+eli|ok\s+eli|please|can\s+you|could\s+you)[,\s]+)?"
-            r"(?:change|switch|move|play|route|send|put|output)\s+(?:the\s+)?"
-            r"(?P<noun>music|media|audio|sound|playback|it|everything)?\s*"
-            r"(?:to|on|through|via|out\s+(?:of|to))\s+(?:the\s+|my\s+)?"
-            r"(?P<dev>[a-z0-9][a-z0-9 '’\-]*?)\s*[.!]?\s*$",
-            low,
-        )
-        if not _excl_media and _audio_out:
-            _dev = (_audio_out.group("dev") or "").strip(" .!?")
-            _dev_named = bool(_audio_out.group("noun")) or bool(re.search(_BT_WORDS, _dev))
-            if (_dev and _dev_named and len(_dev.split()) <= 5
-                    and not re.search(r"\b(wi-?fi|internet|network|vpn|server|hotspot)\b", _dev)):
-                return _mk("SMART_HOME", {"device": _dev, "command": "use_for_audio", "bt": True},
-                           0.95, matched_by="audio.output", entities={"device": _dev})
-        if not _excl_media and _bt_audio and re.search(_BT_WORDS, _bt_audio.group(1)):
-            _dev = _bt_audio.group(1).strip(" .!?")
-            return _mk("SMART_HOME", {"device": _dev, "command": "use_for_audio", "bt": True},
-                       0.95, matched_by="bluetooth.audio", entities={"device": _dev})
-        if not _excl_media and _bt_audio2:
-            _dev = _bt_audio2.group(1).strip(" .!?")
-            if _dev:
-                return _mk("SMART_HOME", {"device": _dev, "command": "use_for_audio", "bt": True},
-                           0.95, matched_by="bluetooth.audio", entities={"device": _dev})
-        _bt_conn = re.search(r"\b(connect|pair|reconnect)\s+(?:to\s+)?(?:my\s+|the\s+)?(.+)$", low)
-        if _bt_conn and (re.search(_BT_WORDS, _bt_conn.group(2)) or "bluetooth" in low):
-            _dev = re.sub(r"\b(over|via|by|using|through)\s+bluetooth\b", "", _bt_conn.group(2)).strip(" .!?")
-            _cmd = "pair" if _bt_conn.group(1).startswith("pair") else "connect"
-            if _dev:
-                return _mk("SMART_HOME", {"device": _dev, "command": _cmd, "bt": True},
-                           0.95, matched_by="bluetooth.connect", entities={"device": _dev})
-        _bt_disc = re.search(r"\bdisconnect\s+(?:from\s+)?(?:my\s+|the\s+)?(.+)$", low)
-        if _bt_disc and (re.search(_BT_WORDS, _bt_disc.group(1)) or "bluetooth" in low):
-            _dev = re.sub(r"\b(over|via|by|using|from)\s+bluetooth\b", "", _bt_disc.group(1)).strip(" .!?")
-            if _dev:
-                return _mk("SMART_HOME", {"device": _dev, "command": "disconnect", "bt": True},
-                           0.95, matched_by="bluetooth.disconnect", entities={"device": _dev})
-
-    _smart_m = re.match(
-        r"^(?:smart\s+home|home\s+automation)\s+(.+)$",
-        raw,
-        re.I,
-    )
-    if _smart_m:
-        command = _smart_m.group(1).strip()
-        if command:
-            return _mk("SMART_HOME", {"command": command, "text": command}, 0.97,
-                       matched_by="plugin.prepass.smart_home", entities={"command": command})
-
-    _dev_cmd = re.search(
-        r"\b(turn|switch|toggle|dim|brighten|set)\b[^.?!]{0,40}?\b"
-        r"(lights?|lamps?|bulbs?|thermostat|heating|radiator|plugs?|sockets?|"
-        r"outlets?|fans?|blinds|curtains|shades|dimmer)\b",
-        low,
-    )
-    if _dev_cmd:
-        _cmd = raw.strip()
-        return _mk("SMART_HOME", {"command": _cmd, "text": _cmd}, 0.94,
-                   matched_by="smart_home.device_command", entities={"command": _cmd})
-
-    return None
 
 
 _LINK_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
@@ -758,36 +410,6 @@ def _eli_linked_page_prepass(raw: str):
     if not (asks or starts_with_command(rest, after_lead=True) or is_request(rest)):
         return None
     return _mk("WEB_FETCH", {"url": url}, 0.95, matched_by="web.read_linked_page", entities={"url": url})
-
-
-def _trailing_request_clause(raw: str) -> str:
-    """The final sentence of a multi-sentence utterance, if it is a short request.
-
-    The long-question guard measures the whole utterance, but the request often
-    lives in the last clause: "No, i don't want to go round in circles either, the old one
-    is broken now anyway. What's the morning report?" is 21 words, while
-    the thing being asked for is 5. Returns "" when there is no distinct trailing
-    clause, or when it is not short enough to be an unambiguous request — the
-    caller then falls back to CHAT exactly as before.
-    """
-    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", str(raw or "").strip()) if p.strip()]
-    if len(parts) < 2:
-        return ""
-    tail = parts[-1]
-    if len(tail.split()) > 8:
-        return ""
-    return tail
-
-
-_ON_SCREEN_RE = re.compile(
-    r"\b(?:on|in)\s+(?:my|the|this)\s+(?:screen|display|monitor)\b|\bwhat\s+(?:do\s+you\s+)?see\s+on\s+(?:my|the)\b"
-    r"|\blook(?:ing)?\s+at\s+(?:my|the)\s+screen\b", re.I)
-_SEE_CUE_RE = re.compile(r"\b(?:see|visible|showing|shown|displayed|open|appears?|looking|look|there\s+(?:a|an|any)|is\s+there|are\s+there|what(?:'s| is| are))\b", re.I)
-
-
-def _asks_what_is_on_screen(low: str) -> bool:
-    """A question about what the screen currently shows. It needs the screen read, not a chat answer."""
-    return bool(_ON_SCREEN_RE.search(low) and _SEE_CUE_RE.search(low))
 
 
 _WHEN_SAID_RE = re.compile(
@@ -828,683 +450,35 @@ def when_said_topic(text: str) -> Optional[str]:
     return "" if _TIMESTAMPS_OF_RE.search(t) else None
 
 
-def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
-    """`_clause_depth` is internal: the long-question guard re-routes a trailing
-    clause through this same function, and must not recurse further than once."""
-
+def _route_core(text: str) -> Dict[str, Any]:
+    """What the readers before it left: ELI's rooms, an address on its own, the job in hand, a command said loosely, and talk."""
     raw, low = _normalize_text(text)
-    text_l = low
-    _plugin_prepass = _route_plugin_bridge_prepass(raw, low)
-    if _plugin_prepass is not None:
-        return _plugin_prepass
-
-
-    from eli.execution.routing.command_parser import saves_a_thing
-
-    for _stage_name, _stage in INTENT_STAGES_EARLY:
-        _hit = _stage(text, raw, low, text_l)
-        if _hit is ROUTE_NONE:
-            return None
-        if _hit is not None:
-            return _hit
-
-    if re.search(
-        r"\b(?:"
-        r"purge\b[\w\s'-]*\b(?:stale|persona|overlay|context)\b|"
-        r"(?:refresh|rebuild|update|clean|prune)\s+(?:the\s+)?(?:my\s+|your\s+)?(?:active\s+|auto[\s-]?)?(?:persona|profile|overlay)(?!\s+report\b)|"
-        r"refresh\s+(?:the\s+)?persona\b"
-        r")",
-        text_l,
-    ):
-        return _mk(
-            "PERSONA_REFRESH",
-            {"reason": "user_request"},
-            0.97,
-            matched_by="identity.persona.refresh",
-            allow_chat_without_evidence=False,
-        )
-
-    if re.search(
-        r"\b(refresh|rebuild|update)\s+(?:the\s+)?(?:user\s+info|profile\s+report)\b",
-        text_l,
-    ):
-        return _mk(
-            "REFRESH_USER_INFO",
-            {"force": True},
-            0.99,
-            matched_by="identity.user_info.refresh",
-            allow_chat_without_evidence=False,
-        )
-    if raw.strip().lower() == "screenshot":
-        return _mk("SCREENSHOT", {"region": "full"},
-                   1.0, matched_by="io.screenshot_exact")
-    if re.search(
-            r"\b(take|capture|grab)\s+(a\s+)?(screenshot|screen\s*shot|screen\s*capture|screen|picture of screen)\b", raw, re.I):
-        region = "area" if re.search(
-            r"\b(area|region|selection|part)\b", raw, re.I) else "full"
-        return _mk("SCREENSHOT", {"region": region}, 0.99,
-                   matched_by="io.screenshot_direct", entities={"region": region})
-    if re.match(r"^write note:\s*(.+)", raw, re.I):
-        note_text = re.match(
-            r"^write note:\s*(.+)",
-            raw,
-            re.I).group(1).strip()
-        return _mk("WRITE_NOTE", {"text": note_text},
-                   0.99, matched_by="notes.write_colon_direct")
-
-
-    if re.search(
-        r"\bhow\s+(?:did|do)\s+you\s+fix\b"
-        r"|\b(?:which|what)\s+(?:line|loc|lines?)\s+(?:did\s+you|was|were)\s+(?:fix|change|patch|edit)"
-        r"|\bhow\s+did\s+you\s+(?:change|patch|edit)\s+(?:that|the|this)\s+file\b"
-        r"|\b(?:show|explain|tell\s+me)\s+(?:how|what)\s+you\s+(?:fix|change|patch)\b"
-        r"|\b(?:is|was)\s+(?:that|it|the)\s+fix\s+(?:still\s+)?(?:there|gone|applied|in\s+place)\b",
-        low,
-    ):
-        return _mk("EXAMINE_CODE", {"request": raw}, 0.95,
-                   matched_by="router.code_fix_recall",
-                   allow_chat_without_evidence=False)
-
-    if re.search(
-        r"\bare\s+you\s+(?:ok|okay|alright|all\s+right|good|fine|well)\b"
-        r"|\bis\s+everything\s+(?:ok|okay|alright|all\s+right|fine)\b"
-        r"|\beverything\s+(?:ok|okay|alright|all\s+right)\s*\??$"
-        r"|\bwhat'?s?\s+wrong(?:\s+with\s+you)?\b"
-        r"|\bwhat(?:'?s?|\s+is)\s+(?:happening|going\s+on|up)\s+with\s+you\b"
-        r"|\beli[,\s]+what(?:'?s?|\s+is)\s+(?:happening|going\s+on|wrong)\b"
-        r"|\bwhat(?:'?s?|\s+is)\s+(?:happening|going\s+on)\b(?=.*\byou\b)"
-        r"|\bwhat(?:'?s?|\s+is)\s+(?:happening|going\s+on)\b(?=.*\beli\b)",
-        low,
-    ):
-        return _mk("CHAT", {"message": raw}, 0.9, matched_by="chat.relational_concern")
-
-    _said = when_said_topic(raw)
-    if _said is not None:
-        return _mk("MESSAGE_TIME_QUERY", {"topic": _said, "question": raw}, 0.95,
-                   matched_by="memory.when_said", allow_chat_without_evidence=False)
-    if re.match(r"^\W*(?:eli[,!]?\s+)?(?:do\s+you\s+|d'?you\s+|you\s+|can\s+you\s+|still\s+)?"
-                r"(?:remember|recall|recognise|recognize|know|heard\s+of|know\s+of)\s+"
-                r"(?:him|her|them|it|that\s+(?:one|guy|band|song|place|name|person|artist)|this\s+one|that)"
-                r"[\s,]*(?:eli|bud|mate|pal|man)?\W*$", low):
-        return _mk("MEMORY_RECALL", {"query": "", "referent": "last_reply"}, 0.92,
-                   matched_by="memory.remember_that_one", allow_chat_without_evidence=False)
-
-    if (("?" in raw or "!" in raw) and len(low.split()) >= 12
-            and not _asks_what_is_on_screen(low)
-            and not re.match(
-            r"^(open|access|initiate|fabricate|check|run|execute|type|press|pause|resume|play|next|previous|stop|mute|unmute|read|list|show|write|add|analyse|analyze|improve|look\s+at\s+(?:my|the)\s+screen)\b", low)):
-        _tail = _trailing_request_clause(raw) if _clause_depth == 0 else ""
-        if _tail:
-            _tail_route = route(_tail, _clause_depth=_clause_depth + 1)
-            _tail_action = str((_tail_route or {}).get("action") or "").upper()
-            _tail_conf = float((_tail_route or {}).get("confidence") or 0.0)
-            if _tail_action not in ("CHAT", "", "NOOP", "UNKNOWN") and _tail_conf >= 0.9:
-                _tail_meta = dict((_tail_route or {}).get("meta") or {})
-                _tail_meta["matched_by"] = (
-                    f"{_tail_meta.get('matched_by', '?')}+long_question_clause")
-                _tail_route["meta"] = _tail_meta
-                return _tail_route
-        return _mk("CHAT", {"message": raw}, 0.85,
-                   matched_by="chat.long_question_guard")
-
     if not raw:
         return _mk("CHAT", {"message": ""}, 0.2, matched_by="empty_input")
-
-    _cand = re.match(r"^(?:please\s+|yes,?\s+|ok(?:ay)?,?\s+)?(approve|apply|accept|decline|reject|discard)\s+"
-                     r"(?:the\s+)?(?:fix\s+)?candidates?\s+(\d+(?:\s*(?:,|and|&)?\s*\d+)*)\s*[.!]?$", low)
-    if _cand:
-        _decline = _cand.group(1) in ("decline", "reject", "discard")
-        return _mk("APPROVE_CANDIDATE", {"candidate_ids": [int(x) for x in re.findall(r"\d+", _cand.group(2))],
-                                         "decision": "decline" if _decline else "approve"},
-                   0.97, matched_by="self.candidate_by_number")
-    _cand = re.match(r"^(?:please\s+|yes,?\s+|ok(?:ay)?,?\s+)?(approve|apply|accept|decline|reject|discard)\s+"
-                     r"(?:(?:the|that|this|those|these|your|its)\s+)?(?:self[- ]?improvement\s+|own\s+|proposed\s+)?"
-                     r"(?:fix(?:es)?|patch(?:es)?|candidates?)\s*[.!]?$", low)
-    if _cand:
-        _decline = _cand.group(1) in ("decline", "reject", "discard")
-        return _mk("APPROVE_CANDIDATE", {"decision": "decline" if _decline else "approve"},
-                   0.95, matched_by="self.candidate_in_hand")
-
-    if re.search(r"\bself[- ]?fix\w*\b|\bfix\s+yourself\b", low):
-        return _mk("SELF_PATCH", {}, 0.96, matched_by="self.fix")
-
-    if re.search(
-        r"\bfix\s+(?:all\s+)?(?:those|the|these|them)\s+(?:errors?|issues?|bugs?|findings?|problems?)"
-        r"\s*(?:(?:for me|please|now|then|too|as well|again)\s*)*[.!?]*$"
-        r"|\bfix\s+(?:your|eli'?s)\s+(?:own\s+)?(?:code|errors?|issues?|bugs?|source)\b",
-        low,
-    ) or (_names_eli(raw) and re.search(
-            r"\b(?:can you|could you|please)\s+fix\b.{0,50}\b(?:code|errors?|issues?|bugs?)\b", low)):
-        return _mk("SELF_PATCH", {}, 0.97, matched_by="self.fix_errors_or_code")
-
-    _bare_mem = re.match(
-        r'^(?:search|check|look\s+in|query)\s+(?:your\s+)?memor(?:y|ies)$', low
-    )
-    if _bare_mem:
-        return _mk('MEMORY_RECALL', {'query': 'recent conversations'},
-                   0.95, matched_by='memory.search_bare')
-    try:
-        from eli.cognition.correction_patterns import refers_to_earlier_reply as _rter
-        if _rter(text) and re.search(
-                r"\b(?:summar\w*|recap\w*|break\s*down|go\s+over|run\s+through|"
-                r"what\s+(?:has|have|had|was|were)?\s*(?:been\s+)?(?:said|happening|going\s+on|discussed))\b", low):
-            return _mk("CHAT", {"message": text}, 0.95, matched_by="conversation.recap")
-    except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
-
-    if re.search(
-        r"\b(?:do you|can you|did you)\s+remember\b",
-        low,
-    ) or re.search(
-        r"\bwhat\s+(?:were|was)\s+we\s+(?:talking|discussing|chatting)\s+about\b",
-        low,
-    ) or re.search(
-        r"\bremember\s+what\s+we\s+(?:were\s+)?(?:talking|discussing)\b",
-        low,
-    ):
-        try:
-            from eli.cognition.query_planner import parse_window as _pw_rc
-            if _pw_rc(text):
-                return _mk("CHAT", {"message": text}, 0.98, matched_by="memory.temporal_recall_as_chat")
-        except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
-        return _mk(
-            "MEMORY_RECALL",
-            {"query": text.strip()},
-            0.93,
-            matched_by="memory.recall_conversation",
-        )
-    _mem_search_patterns = (
-        r'^search\s+(?:your\s+)?memor(?:y|ies)\s+(?:for\s+)?(.+)$',
-        r'^(?:look|check)\s+(?:in\s+)?(?:your\s+)?memor(?:y|ies)\s+(?:for\s+)?(.+)$',
-        r'^(?:do\s+you\s+(?:have|know)\s+anything\s+(?:in\s+memor(?:y|ies)\s+)?(?:about|related\s+to))\s+(.+)$',
-        r'^(?:recall|retrieve)\s+(?:from\s+memor(?:y|ies)\s+)?(?:anything\s+(?:about|related\s+to)\s+)?(.+)$',
-    )
-    for _mp in _mem_search_patterns:
-        _mm = re.match(_mp, low, re.I)
-        if _mm:
-            _mq = _mm.group(1).strip(
-            ) if _mm.lastindex and _mm.lastindex >= 1 else ''
-            return _mk('MEMORY_RECALL', {'query': _mq}, 0.95, matched_by='memory.search_explicit',
-                       entities={'query': _mq})
-
-    if re.search(r"\b(?:mcp|external\s+tool)\s+(?:server\s+)?status\b", low) or \
-       re.search(r"\bwhat\s+mcp\s+servers?\b", low):
-        return _mk("MCP_STATUS", {}, 0.95, matched_by="mcp.status")
-    _mcpm = re.search(r"\b(?:run|call|use|invoke)\s+(?:the\s+)?mcp\s+tool\s+(?P<t>[\w.\-]+)", low)
-    if _mcpm:
-        return _mk("MCP_CALL", {"tool": _mcpm.group("t")}, 0.94, matched_by="mcp.call")
-    if re.search(r"\b(?:list|show|what)\s+(?:are\s+)?(?:my\s+|the\s+)?mcp\s+tools?\b", low) or \
-       re.search(r"\bmcp\s+tools?\b", low):
-        return _mk("MCP_TOOLS", {}, 0.94, matched_by="mcp.tools")
-
-    _mcp_rm = re.search(r"\b(?:remove|uninstall|delete|drop)\s+(?:the\s+)?"
-                        r"mcp(?:\s+server)?\s+['\"]?([a-z0-9._@/-]+)", low)
-    if _mcp_rm:
-        sid = _mcp_rm.group(1)
-        return _mk("MCP_REMOVE", {"server": sid}, 0.96, matched_by="mcp.remove",
-                   entities={"server": sid}, task_family="plugin")
-    _mcp_add = re.search(r"\b(?:add|install|set\s*up|connect)\s+(?:an?\s+|the\s+)?"
-                         r"mcp(?:\s+server)?(?:\s+['\"]?([a-z0-9._@/-]+))?", low)
-    if _mcp_add:
-        name = (_mcp_add.group(1) or "").strip()
-        return _mk("MCP_ADD", {"server": name}, 0.96, matched_by="mcp.add",
-                   entities={"server": name}, task_family="plugin")
-    if re.search(r"\bmcp\b", low) and re.search(
-            r"\b(?:doctor|diagnos\w*|not\s+work\w*|broken|failing|check|test|"
-            r"trouble\w*|debug)\b", low):
-        return _mk("MCP_DOCTOR", {}, 0.96, matched_by="mcp.doctor", task_family="plugin")
-    if re.search(r"\b(?:list|show|what)\b.*\bmcp\b", low) \
-            or re.search(r"\bmcp\s+(?:status|servers?)\b", low):
-        return _mk("MCP_LIST", {}, 0.95, matched_by="mcp.list", task_family="plugin")
-    if re.search(
-            r"\b(?:install|download|get)\s+(?:a\s+|the\s+)?plugin\s+(?:for\s+)?(.+)", low):
-        m = re.search(
-            r"\b(?:install|download|get)\s+(?:a\s+|the\s+)?plugin\s+(?:for\s+)?(.+)",
-            low)
-        query = m.group(1).strip() if m else raw
-        return _mk("PLUGIN_INSTALL", {"query": query}, 0.95, matched_by="plugin.install_for",
-                   entities={"query": query}, task_family="plugin")
-    if re.search(
-            r"\b(?:install|download|get)\s+(?:the\s+)?(?:plugin\s+)?([a-z_]+)\s+plugin\b", low):
-        m = re.search(
-            r"\b(?:install|download|get)\s+(?:the\s+)?(?:plugin\s+)?([a-z_]+)\s+plugin\b",
-            low)
-        pid = m.group(1).strip() if m else ""
-        return _mk("PLUGIN_INSTALL", {"plugin": pid}, 0.97, matched_by="plugin.install_named",
-                   entities={"plugin": pid}, task_family="plugin")
-    if re.search(r"\buninstall\s+(?:the\s+)?(?:plugin\s+)?([a-z_]+)", low):
-        m = re.search(r"\buninstall\s+(?:the\s+)?(?:plugin\s+)?([a-z_]+)", low)
-        pid = m.group(1).strip() if m else ""
-        return _mk("PLUGIN_UNINSTALL", {"plugin": pid}, 0.95, matched_by="plugin.uninstall",
-                   entities={"plugin": pid}, task_family="plugin")
-    if re.search(
-            r"\b(?:list|show)\s+(?:all\s+)?(?:available\s+)?plugins\b", low):
-        return _mk("PLUGIN_LIST", {"scope": "all"}, 0.95,
-                   matched_by="plugin.list_all", task_family="plugin")
-    if re.search(r"\b(?:list|show)\s+(?:my\s+)?installed\s+plugins\b", low):
-        return _mk("PLUGIN_LIST", {"scope": "installed"}, 0.95,
-                   matched_by="plugin.list_installed", task_family="plugin")
-    if re.search(
-            r"\b(?:search|find)\s+(?:a\s+)?plugin(?:s)?\s+(?:for\s+)?(.+)", low):
-        m = re.search(
-            r"\b(?:search|find)\s+(?:a\s+)?plugin(?:s)?\s+(?:for\s+)?(.+)", low)
-        query = m.group(1).strip() if m else raw
-        return _mk("PLUGIN_SEARCH", {"query": query}, 0.95, matched_by="plugin.search",
-                   entities={"query": query}, task_family="plugin")
-    if re.search(r"\bambient\s+vision\b", low):
-        _av_off = bool(re.search(r"\b(?:disable|turn\s+off|stop|deactivate)\b", low))
-        return _mk("AMBIENT_VISION", {"enabled": not _av_off, "text": raw}, 0.96,
-                   matched_by="vision.ambient_off" if _av_off else "vision.ambient_on")
-    if re.search(
-            r"\benable\s+(?:the\s+)?(?:plugin\s+)?([a-z_]+)\s*(?:plugin)?\b", low):
-        m = re.search(
-            r"\benable\s+(?:the\s+)?(?:plugin\s+)?([a-z_]+)\s*(?:plugin)?\b", low)
-        pid = m.group(1).strip() if m else ""
-        return _mk("PLUGIN_ENABLE", {"plugin": pid}, 0.95, matched_by="plugin.enable",
-                   entities={"plugin": pid}, task_family="plugin")
-    if re.search(
-            r"\bdisable\s+(?:the\s+)?(?:plugin\s+)?([a-z_]+)\s*(?:plugin)?\b", low):
-        m = re.search(
-            r"\bdisable\s+(?:the\s+)?(?:plugin\s+)?([a-z_]+)\s*(?:plugin)?\b", low)
-        pid = m.group(1).strip() if m else ""
-        return _mk("PLUGIN_DISABLE", {"plugin": pid}, 0.95, matched_by="plugin.disable",
-                   entities={"plugin": pid}, task_family="plugin")
-
-    if re.search(r"\bhow(?:'s|\s+is|\s+are)\s+(?:your|the|ur)\s+memor(?:y|ies)\b(?!\s+(?:of|about|for|on)\b)"
-                 r"|\bmemor(?:y|ies)\W{0,4}how(?:'s|\s+is|\s+are)\s+(?:that|it|they)\s+(?:doing|holding|working|going|getting|coming)\b"
-                 r"|\bis\s+(?:your|the)\s+memory\s+(?:ok|okay|fine|good|working|back|alright|holding)\b", low):
-        return _mk("MEMORY_STATUS", {"memory_scope": "health", "question": raw}, 0.97, matched_by="memory.health")
-    if (re.search(r"memory\s*(status|stats|report|info|summary|check|usage|count|size|total)|memories (do you have|count|total)", low)
-            or (re.search(r"how many memories", low) and _eli_about_eli(raw))):
-        try:
-            from eli.runtime.inference_footprint import is_inference_ram_question
-            if is_inference_ram_question(raw):
-                return _mk(
-                    "EXPLAIN_COGNITION_RUNTIME",
-                    {"question": raw, "diagnostic_focus": "inference_ram"},
-                    0.995,
-                    matched_by="router.inference_ram_not_memory_status",
-                    need_grounding=True,
-                    allow_chat_without_evidence=False,
-                    task_family="grounded_audit",
-                )
-        except Exception:
-            log.debug("inference RAM guard unavailable", exc_info=True)
-        return _mk("MEMORY_STATUS", {}, 0.97, matched_by="memory.status")
-    if _is_likely_url(raw):
-        return _mk(
-            "OPEN_URL",
-            {"url": _normalize_url(raw)},
-            0.99,
-            matched_by="url.bare",
-            entities={"url": _normalize_url(raw)},
-        )
-
-    if re.fullmatch(
-        r"(?:hi+|hey+|hello+|yo|sup|howdy|hiya|heya|hai|gm|gn|greetings|"
-        r"good\s+(?:morning|afternoon|evening|day|night)|morning|afternoon|evening)"
-        r"[\s,.!]*(?:eli|there|everyone|all|mate|buddy|bud|pal|man)?[\s,.!]*",
-        low.strip(),
-    ):
-        return _mk("CHAT", {"message": raw}, 0.9, matched_by="chat.greeting")
-
-    if any(p in low for p in ["morning report",
-           "daily report", "intelligence report"]):
-        if not re.search(
-            r"\b(?:not|no|never|stop|cancel|don'?t|didn'?t|isn'?t|wasn'?t|"
-            r"without|skip|instead\s+of|rather\s+than)\b", low
-        ):
-            return _mk("MORNING_REPORT", {}, 0.95,
-                       matched_by="self.morning_report")
-
-    if "improve" in low and (
-            "yourself" in low or "self" in low or "code" in low):
-        return _mk("SELF_IMPROVE", {"_raw_user_text": raw}, 0.9, matched_by="self.improve")
-
-    if any(p in low for p in [
-        "create project", "build project", "generate project", "make project",
-        "new project", "start project"
-    ]):
-        return _mk("GENERATE_PROJECT", {"description": raw, "use_gguf_only": True,
-                   "forbid_ollama": True}, 0.95, matched_by="dev.generate_project")
-
-    from eli.execution.routing.command_parser import shell_line
-    _line = shell_line(raw, any_program=True)
-    if _line and not re.search(r"\b(script|function|program|code)\b", _line, re.I):
-        return _mk("SHELL_EXEC", {"cmd": _line}, 0.95, matched_by="parser.shell_line", entities={"cmd": _line})
-
-    _NON_CODE_SCRIPT = re.compile(
-        r"\b(?:for|about|on|regarding)\s+(?:[\w]+\s+)*?"
-        r"(?:presentation|slides?|talk|speech|podcast|film|movie|play|show|actors?|"
-        r"onboarding|marketing|campaign|video|youtube|event|ceremony|wedding|performance|"
-        r"audience|interview|screenplay)\b", re.I)
-    _CREATIVE_SCRIPT = re.compile(
-        r"\b(?:film\s+script|movie\s+script|play\s+script|podcast\s+script|write\s+a\s+(?:podcast|film|stage|theatre|movie)\s+script|"
-        r"theatre\s+script|stage\s+script|script\s+for\s+(?:a\s+)?(?:film|movie|play|"
-        r"podcast|show|talk|video|event|presentation|slides?|actors?|onboarding|ceremony|"
-        r"wedding|performance|audience|interview|marketing|campaign|youtube))\b", re.I)
-    _CREATION_VERB = re.compile(
-        r"\b(?:write|create|generate|make|build|prepare|draft|produce|develop|design)\b",
-        re.I)
-    if (_CREATION_VERB.search(raw) and _NON_CODE_SCRIPT.search(raw)) or _CREATIVE_SCRIPT.search(raw):
-        return _mk("CHAT", {"message": raw}, 0.75,
-                   matched_by="dev.non_code_script")
-
-    code_triggers = [
-        "create a script", "write a script", "generate a script",
-        "create a python", "write a python", "make a python",
-        "create a function", "write a function", "generate a function",
-        "write code", "generate code", "write me code",
-        "create code", "build a script", "make a script",
-        "create me a script", "write me a script"
-    ]
-    _CODE_SCRIPT_RE = re.compile(
-        r"\b(?:write|create|generate|make|build)\s+(?:a\s+)?(?:bash|python|shell|sh|"
-        r"js|javascript|ruby|perl|powershell|zsh|fish|lua|go|rust)\s+(?:script|function|"
-        r"program|module|class|code)\b", re.I)
-    _GENERATION_COMPLAINT = (
-        low.startswith((
-            "you did not", "you didn't", "you just", "that script", "this script",
-            "why did you", "why didn't you", "where is", "where did",
-        ))
-        or any(p in low for p in (
-            "did not generate", "didn't generate", "never ran", "not generated",
-            "nothing to do with", "less in content", "no ide opened",
-            "did not open", "didn't open", "dump it into chat", "not provide any path",
-        ))
-    )
-    _JOB_REF = r"\bj?ob\s*#?\s*(?:no\.?\s*|number\s*)?(\d+)\b"
-    if re.search(_JOB_REF, low):
-        _starts_other = re.match(
-            r"^\s*(?:please\s+|could\s+you\s+|can\s+you\s+|hey[, ]+|eli[, ]+)*"
-            r"(?:list|ls|open|launch|start|play|pause|close|quit|kill|create|make|write|"
-            r"save|read|delete|move|rename|copy|set|search|find|analyse|analyze|"
-            r"summari[sz]e|email|message|screenshot|take)\b", low)
-        _job_intent = bool(re.search(
-            r"\b(?:check|status|how'?s|view|ping|tell|notify|let\s+me\s+know|done|complete|"
-            r"completed|ready|finished|finish|running|results?|summary)\b", low))
-        _short = len(low.split()) <= 6
-        if (_job_intent or _short) and not _starts_other:
-            _jm = re.search(_JOB_REF, low)
-            _notify = bool(
-                re.search(r"\b(?:ping|tell|notify|let\s+me\s+know|message|alert)\b", low)
-                or re.search(r"\bwhen\b.*\b(?:done|complete|completed|ready|finished|finish)\b", low))
-            return _mk("CHECK_JOB", {"job_id": _jm.group(1) if _jm else None,
-                                     "notify": _notify, "text": raw},
-                       0.95, matched_by="dev.check_job")
-    if re.search(r"\b(?:background\s+jobs|(?:list|check)\s+(?:the\s+|my\s+|on\s+)?(?:background\s+|running\s+)?jobs|"
-                 r"running\s+jobs|what\s+jobs)\b", low):
-        return _mk("BACKGROUND_JOBS", {}, 0.9, matched_by="dev.background_jobs")
-    if _JOB_PROGRESS.search(low):
-        from eli.runtime.background_tasks import get_background_tasks as _bt_running
-        if _bt_running().list(limit=1, status="running"):
-            return _mk("CHECK_JOB", {"job_id": None, "text": raw}, 0.9, matched_by="dev.running_job_progress")
-    if re.fullmatch(r"\W*(?:(?:and|so|any|the|my)\s+)*results?\W*", low):
-        from eli.runtime.background_tasks import job_in_hand
-        _in_hand = job_in_hand()
-        if _in_hand:
-            return _mk("CHECK_JOB", {"job_id": _in_hand["id"], "text": raw}, 0.9, matched_by="dev.job_results_in_hand")
-
-    _TASK_WORD = r"(?:task|tasks|scheduled\s+task|background\s+task|scheduled\s+job)"
-    _ITS_TASK = r"(?:\s+(?!(?:to|me|you|u|i|we|and|or|but|is|are|was|were|it|that)\b)[\w#:'.-]+){0,5}?\s+"
-
-    if re.search(r"\b(?:cancel|delete|remove|kill|drop|clear|stop)\b" + _ITS_TASK + _TASK_WORD + r"\b", low):
-        _m_id = re.search(r"\b(?:task|job)\s*#?\s*(\d{1,6})\b", low)
-        return _mk("CANCEL_TASK",
-                   {"job_id": _m_id.group(1) if _m_id else None, "text": raw},
-                   0.95, matched_by="tasks.cancel")
-
-    if re.search(r"\b(?:reschedule|re-schedule|move|push|shift|change)\b" + _ITS_TASK + _TASK_WORD + r"\b", low):
-        _m_id = re.search(r"\b(?:task|job)\s*#?\s*(\d{1,6})\b", low)
-        _m_when = re.search(r"\b(?:to|for|until|till|at)\s+(.{2,40})$", low)
-        return _mk("RESCHEDULE_TASK",
-                   {"job_id": _m_id.group(1) if _m_id else None,
-                    "when": (_m_when.group(1).strip() if _m_when else ""), "text": raw},
-                   0.95, matched_by="tasks.reschedule")
-
-    if re.search(r"\b(?:list|show|what(?:'s| is| are)?|which|any)\b[^.?!]{0,30}\b"
-                 r"(?:scheduled|background|pending|upcoming|queued)\b[^.?!]{0,20}\b" + _TASK_WORD + r"\b", low) \
-            or re.search(r"\b" + _TASK_WORD + r"\b[^.?!]{0,20}\b(?:scheduled|pending|queued|upcoming)\b", low) \
-            or re.search(r"\b(?:my|the)\s+(?:scheduled\s+)?tasks\b", low) \
-            or re.search(r"\bwhat(?:'s| is| have you got)\s+(?:scheduled|queued|pending|planned)\b", low):
-        return _mk("LIST_TASKS", {}, 0.9, matched_by="tasks.list")
-
-    _CODE_SOLVE_RE = re.compile(
-        r"\b(?:code[\s_-]?solve"
-        r"|solve\s+(?:this\s+|the\s+)?(?:coding|programming|algorithm|leetcode|kata)"
-        r"|(?:implement|write|build|create|fix|code)\b[^.?!]*\b(?:and|with|then|that)\b[^.?!]*"
-        r"\b(?:tested|test|tests|verify|verified|unit\s+tests?|passes?\s+tests?|make\s+sure\s+it\s+(?:works|passes|runs))\b"
-        r"|verified\s+(?:code|solution|implementation)"
-        r"|use\s+the\s+coding\s+agent)\b", re.I)
-    if not _GENERATION_COMPLAINT and _CODE_SOLVE_RE.search(raw):
-        from eli.execution.portable_intent_contract import infer_script_language
-        _cs_lang = infer_script_language(raw)
-        _cs_lang = "python" if _cs_lang in ("", "auto") else _cs_lang
-        return _mk("CODE_SOLVE", {"description": raw, "language": _cs_lang}, 0.95,
-                   matched_by="dev.code_solve")
-
-    if not _GENERATION_COMPLAINT and (any(p in low for p in code_triggers) or _CODE_SCRIPT_RE.search(raw)):
-        return _mk("GENERATE_SCRIPT", {"description": raw, "use_gguf_only": True,
-                   "forbid_ollama": True}, 0.95, matched_by="dev.generate_script")
-
-    if re.search(
-            r"(show|open|view|display)\s+.{0,20}?(diff|changes?|what.{0,10}fixed)", low):
-        _diff_paths = [m.group(0) for m in re.finditer(r"(?<![\w:/])(?:~|\.{1,2})?/?[\w./-]*[\w-]\.[A-Za-z0-9]{1,8}\b", raw)
-                       if not m.group(0).lower().startswith("www.")]
-        return _mk("SHOW_DIFF", {"paths": _diff_paths[:2]} if len(_diff_paths) >= 2 else {}, 0.9,
-                   matched_by="dev.show_diff")
-
-    if re.search(
-            r"(open|show|view)\s+.{0,20}?(?:in\s+)?(?:code|editor|ide)\b", low):
-        pm = re.search(r"([~/\w.\- /]+\.py)\b", raw)
-        path = pm.group(1).strip() if pm else ""
-        return _mk("OPEN_IN_IDE", {"path": path}, 0.88, matched_by="dev.open_in_ide", entities={
-                   "path": path} if path else None)
-
-    if re.search(r"(?:open|launch|start|run)\s+(?:my\s+)?(?:ide|code\s+editor|vscode|visual\s+studio\s+code|pycharm|intellij|sublime|atom|gedit|notepad\+\+|nano|vim)", low):
-        return _mk("OPEN_IDE", {}, 0.97, matched_by="dev.open_ide")
-
-    if _is_time_recall_query(raw, low):
-        return _mk("CHAT", {"message": raw}, 0.98,
-                   matched_by="memory.temporal_recall_as_chat")
-
-    if re.search(r"\bwhat(?:'s| is) my name\b", low) or re.search(
-            r"\bwhat should you call me\b", low):
-        return _mk("MEMORY_RECALL", {"query": "name"},
-                   0.95, matched_by="memory.name_recall")
-
-    m = re.match(r"^(?:recall|memory recall)\s+(.+)$", raw, re.I)
-    if m:
-        return _mk("MEMORY_RECALL", {"query": m.group(
-            1).strip()}, 1.0, matched_by="memory.recall_explicit")
-
-    if re.search(
-            r"(what (is|was) (my|our) favourite colour|what (is|was) (my|our) favorite color|tell me (my|our) favorite color)", raw, re.I):
-        return _mk("MEMORY_RECALL", {
-                   "query": "favorite color"}, 0.95, matched_by="memory.favorite_color")
-
-
-    if re.search(r"\b(?:access|query)\s+neural\s+archive\b", raw, re.I):
-        return _mk("MEMORY_RECALL", {
-                   "query": "recent memories"}, 1.0, matched_by="memory.neural_archive_alias")
-
-    if _looks_like_conversation_summary(low):
-        m_num = re.search(r"last\s+(\d+)", low)
-        limit = int(m_num.group(1)) if m_num else 10
-        return _mk("MEMORY_RECALL", {
-                   "query": "recent", "limit": limit}, 0.95, matched_by="memory.conversation_summary")
-
-    _note_m = re.match(
-        r'^(?:write|save|create|make|add|take|jot)\s+(?:(?:a|the|down)\s+)*notes?(?:\s+down)?[:\s]+(?:saying\s+|that\s+)?(.+)$',
-        raw,
-        re.I)
-    if _note_m:
-        return _mk("WRITE_NOTE", {"text": _note_m.group(
-            1).strip()}, 0.97, matched_by="notes.write_early")
-    _note_m2 = re.match(r'^(?:write|add|take|jot)\s+note\s+(.+)$', raw, re.I)
-    if _note_m2:
-        return _mk("WRITE_NOTE", {"text": _note_m2.group(
-            1).strip()}, 0.95, matched_by="notes.add_early")
-
-    m = re.match(r"^confirm\s+forget\s+documents?\s+([\d\s,]+)$", raw.strip(), re.I)
-    if m:
-        return _mk("MEMORY_FORGET", {"document_ids": [int(x) for x in re.findall(r"\d+", m.group(1))], "confirm": True},
-                   1.0, matched_by="memory.forget_document_confirm")
-    m = re.match(r"^confirm\s+forget\s+memor(?:y|ies)\s+([\d\s,]+)$", raw.strip(), re.I)
-    if m:
-        ids = [int(x) for x in re.findall(r"\d+", m.group(1))]
-        return _mk("MEMORY_FORGET", {"ids": ids, "confirm": True}, 1.0, matched_by="memory.forget_confirm")
-    m = re.match(
-        r"^(?:please\s+)?(?:forget\s+(?:about\s+|that\s+|what\s+i\s+(?:said|told\s+you)\s+about\s+|everything\s+about\s+)?"
-        r"|(?:delete|erase|remove)\s+(?:the\s+)?(?:memory|memories)\s+(?:about|of|that)\s+"
-        r"|erase\s+what\s+you\s+know\s+about\s+)(.{4,200}?)[.!]?$", raw.strip(), re.I)
-    if m and not re.match(r"^(?:(?:it|this|that|me)(?:$|\s*[,;:.!?—–-])|(?:everything|all)\b)", m.group(1).strip(), re.I):
-        return _mk("MEMORY_FORGET", {"query": m.group(1).strip()}, 0.97, matched_by="memory.forget_request")
-
-    m = re.match(
-        r"^(?:please\s+)?(?:store|save|record|remember|keep)\s+(?:this|the following|that)?\s*(?:fact|information|detail|note)?\s*"
-        r"(?:in|to|into|inside)\s+(?:your\s+)?(?:long[- ]term\s+)?memory\s*[:\-]\s*(.+?)"
-        r"(?:\.\s+(?:then|and|also)\s+(?:confirm|tell|say|report|let|reply|answer)\b.*)?$",
-        raw, re.I | re.S)
-    if m and m.group(1).strip():
-        text_to_store = m.group(1).strip().rstrip(".")
-        return _mk("MEMORY_STORE", {"text": text_to_store, "tags": ["user_memory", "remembered"]}, 1.0,
-                   matched_by="memory.store_in_memory_phrase", entities={"text": text_to_store})
-
-    m = re.match(
-        r"^(?:remember|store|save|note)\s+(?:that\s+)?(.+)$",
-        raw,
-        re.I)
-    if m and not saves_a_thing(raw):
-        text_to_store = m.group(1).strip()
-        return _mk(
-            "MEMORY_STORE",
-            {"text": text_to_store, "tags": ["user_memory", "remembered"]},
-            1.0,
-            matched_by="memory.store_explicit",
-            entities={"text": text_to_store},
-        )
-
-    if re.search(r"\b(store|remember|save)\s+(?:this\s+)?memory\b", low):
-        return _mk("MEMORY_STORE", {"text": raw},
-                   0.8, matched_by="memory.store_generic")
-
-    if (
-        re.search(r"\b(what time|when)\b", low)
-        and re.search(r"\b(i|we|my)\b", low)
-        and re.search(r"\b(first|last|latest|most recent|start|started|began|begin)\b", low)
-        and re.search(r"\b(messag\w+|sent|send|talk\w*|spoke|speak|chat\w*|contact\w*|said|say)\b", low)
-    ):
-        _mt_which = "last" if re.search(r"\b(last|latest|most recent|recently)\b", low) else "first"
-        _mt_scope = "today" if re.search(r"\btoday\b", low) else "all"
-        return _mk("MESSAGE_TIME_QUERY", {"which": _mt_which, "scope": _mt_scope},
-                   0.96, matched_by="memory.message_time", allow_chat_without_evidence=False)
-    if (
-        re.search(r"\b(?:list|show)\s+(?:me\s+)?(?:all\s+(?:of\s+)?)?(?:your\s+)?capabilities\b", low)
-        or re.search(r"\bfull\s+list\s+of\s+(?:your\s+)?capabilities\b", low)
-        or low in ("capabilities", "what can you do", "what can you do?")
-        or re.search(r"\b(what|which|list|show)\b.{0,25}\b(capabilities|skills|actions|tools)\b", low)
-        or re.search(r"\bwhat can you do\b|\bwhat are you capable\b|\byour capabilities\b|\byour skills\b", low)
-    ):
-        return _mk("LIST_CAPABILITIES", {}, 1.0,
-                   matched_by="system.capabilities")
-
-    if re.search(r"\b(?:access|open|launch)\s+storage\s+matrix\b", raw, re.I):
-        return _mk("OPEN_FILE_SYSTEM", {"path": "~"},
-                   1.0, matched_by="alias.storage_matrix")
-
-
-    if re.search(r"\bmax(?:imum)?\s+volume\b|\bfull\s+volume\b", low):
-        return _mk("VOLUME", {"level": 100, "percent": 100, "mode": "absolute", "direction": "set"},
-                   0.99, matched_by="audio.volume_max")
-    from eli.execution.routing.command_parser import volume_said
-    _volume = volume_said(raw)
-    if _volume is not None:
-        return _volume
-
-    if re.search(r"\bunmute\b", low):
-        return _mk("VOLUME", {"direction": "unmute"},
-                   0.98, matched_by="audio.unmute")
-
-    if re.search(r"\bmute\b", low):
-        return _mk("VOLUME", {"direction": "mute"},
-                   0.98, matched_by="audio.mute")
-
-
-    if re.search(r"\b(?:go\s+to\s+|switch\s+to\s+|move\s+to\s+|next)\s*(?:next\s+)?tab\b|\bnext\s+(?:browser\s+)?tab\b", low):
-        return _mk("KEYBOARD", {"key": "ctrl+tab"}, 0.93,
-                   matched_by="browser.tab_next")
-    if re.search(r"\b(?:previous|prev|back\s+to)\s+tab\b|\bgo\s+back\s+(?:a\s+|one\s+)?tab\b", low):
-        return _mk("KEYBOARD", {"key": "ctrl+shift+tab"}, 0.93,
-                   matched_by="browser.tab_prev")
-    if re.search(r"\b(?:close|exit|kill)\s+(?:current\s+|the\s+)?(?:browser\s+)?tab\b", low):
-        return _mk("KEYBOARD", {"key": "cmdorctrl+w"}, 0.93,
-                   matched_by="browser.tab_close")
-    if re.search(r"\bnew\s+(?:browser\s+)?tab\b|\bopen\s+(?:a\s+)?(?:new\s+)?tab\b", low):
-        return _mk("KEYBOARD", {"key": "cmdorctrl+t"}, 0.92,
-                   matched_by="browser.tab_new")
-
-    m = (re.search(r"\b(?:find|locate|where\s+is)\s+(?:the\s+)?(.+?)\s+on\s+(?:the\s+)?(?:screen|page)\b", low)
-         or re.match(r"^(?:please\s+|can\s+you\s+)?(?:find|locate|highlight|show\s+me|where\s+is)\s+(?:the\s+)?"
-                     r"(?:word|words|text|button|link|label)\s+(.{1,40}?)[\s.!?]*$", low))
-    if m:
-        query = re.sub(r"^(?:word|words|text|label)\s+", "", m.group(1).strip(" \"'"))
-        if query:
-            return _mk("SCREEN_LOCATE", {"query": query}, 0.93,
-                       matched_by="screen.locate", entities={"query": query})
-    m = re.match(r"^type\s+(.+)$", raw, re.I)
-    if m:
-        typed = m.group(1).strip()
-        if typed:
-            return _mk("KEYBOARD", {
-                       "type": typed}, 0.95, matched_by="io.keyboard_type", entities={"text": typed})
-
-    if re.match(r"^(?:show|list)\s+(?:my\s+)?calendar$", low, re.I):
-        return _mk("LIST_EVENTS", {}, 0.97, matched_by="calendar.show_exact")
-
-    if "clipboard" in low and "show" in low:
-        return _mk("GET_CLIPBOARD", {}, 0.9, matched_by="clipboard.show")
-
-    if re.match(r"^(?:show|list|read)\s+habits?$", low):
-        return _mk("HABIT_STATUS", {}, 0.95, matched_by="habits.show")
-    _from_talk = re.match(r"^(?:please\s+)?(?:can\s+you\s+)?(?:read\s+(about\s+.+)|summari[sz]e\s+(?:the\s+)?(.+\b(?:we|i|you)\s+(?:\w+\s+)?(?:talked|discussed|said|mentioned|spoke|told|decided|agreed|planned)\b.*))$", raw, re.I)
-    if _from_talk:
-        return _mk("MEMORY_RECALL", {"query": (_from_talk.group(1) or _from_talk.group(2)).strip(" ?.!")}, 0.8, matched_by="memory.summarize_topic")
-
-    note_m = re.match(
-        r'^(?:write|save|create|make|add)\s+(?:a\s+)?notes?[:\s]+(?:saying\s+)?(.+)$',
-        raw,
-        re.I)
-    if note_m:
-        note_text = note_m.group(1).strip()
-        return _mk("WRITE_NOTE", {"text": note_text}, 0.97,
-                   matched_by="notes.write", entities={"text": note_text})
-
-    note_m2 = re.match(r'^(?:write|add)\s+note\s+(.+)$', raw, re.I)
-    if note_m2:
-        note_text = note_m2.group(1).strip()
-        return _mk("WRITE_NOTE", {"text": note_text}, 0.95,
-                   matched_by="notes.add", entities={"text": note_text})
-
-
-    for _stage_name, _stage in INTENT_STAGES_TAIL:
-        _hit = _stage(text, raw, low, text_l)
-        if _hit is ROUTE_NONE:
-            return None
+    from eli.execution.routing.talk import known_talk
+    for _stage_name, _stage in INTENT_STAGES:
+        _hit = _stage(text, raw, low, low)
         if _hit is not None:
             return _hit
-
-    if re.search(r"\b(?:what|which)(?:'?s|\s+is|\s+are|\s+would\s+be)?\s+(?:your|ur)\s+(?:favou?rite|fav|preferred)\b"
-                 r"|\bdo\s+(?:you|u)\s+(?:like|love|enjoy|prefer|hate|dislike)\b"
-                 r"|\bhow\s+do\s+(?:you|u)\s+feel\s+about\b"
-                 r"|\bwhat\s+(?:kind|sort|type)s?\s+of\s+\w+(?:\s+\w+)?\s+do\s+(?:you|u)\s+"
-                 r"(?:like|enjoy|prefer|listen\s+to|watch|read)\b", low):
-        return _mk("CHAT", {"message": raw}, 0.9, matched_by="chat.opinion_of_eli")
-
+    if _is_likely_url(raw):
+        return _mk("OPEN_URL", {"url": _normalize_url(raw)}, 0.99, matched_by="url.bare", entities={"url": _normalize_url(raw)})
+    _known = _about_the_job_in_hand(raw, low) or known_talk(raw)
+    if _known is not None:
+        return _known
     _eli_pipeline_trace("router.fallback_chat_selected", text=str(raw)[:160])
     return _mk("CHAT", {"message": raw}, 0.6, matched_by="fallback.chat")
 
+
+def _about_the_job_in_hand(raw: str, low: str) -> Optional[Dict[str, Any]]:
+    """"how much longer", "results?": a question only a background job answers, while there is one."""
+    from eli.runtime.background_tasks import get_background_tasks, job_in_hand
+    if _JOB_PROGRESS.search(low) and get_background_tasks().list(limit=1, status="running"):
+        return _mk("CHECK_JOB", {"job_id": None, "text": raw}, 0.9, matched_by="dev.running_job_progress")
+    if re.fullmatch(r"\W*(?:(?:and|so|any|the|my)\s+)*results?\W*", low):
+        in_hand = job_in_hand()
+        if in_hand:
+            return _mk("CHECK_JOB", {"job_id": in_hand["id"], "text": raw}, 0.9, matched_by="dev.job_results_in_hand")
+    return None
 
 
 _RESUME_TASK_RX = re.compile(
@@ -1538,7 +512,6 @@ log = get_logger(__name__)
 
 
 
-from eli.execution.portable_intent_contract import try_route as _eli_phase38_portable_try_route
 
 
 def _eli_phase38_route_precedence_contract(raw):
@@ -1549,128 +522,25 @@ def _eli_phase38_route_precedence_contract(raw):
         return None
 
 
-def _eli_phase38_tiny_fragment_post(raw, result):
-    import re as _re
+_A_WORD_THAT_SAYS_IT_ALL = re.compile(
+    r"^(?:elaborate|continue|expand|explain|why|how|what|where|when|who|okay|ok|yes|no|nope|yep|yeah|sure|agreed|correct|exactly|right|fair|nice|cool|great|perfect|"
+    r"good|understood|alright|indeed|true|false|hi|hello|hey|howya|hiya|yo|sup|afternoon|morning|evening|night|fucksake|jesus|jaysus|seriously|thanks|ta|cheers|bye|goodbye|sorry|please|wow|lol|haha|hmm+)$", re.I)
 
-    try:
-        from eli.kernel.request_context import input_channel_var
-        if input_channel_var.get() == "typed":
-            return result
-    except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
-    try:
-        if isinstance(result, dict) and str(result.get("action") or "").upper() == "CHAT":
-            low = _re.sub(r"\s+", " ", str(raw or "").lower()).strip(" .,!?:;")
-            words = _re.findall(r"[a-z0-9']+", low)
 
-            allowed_short = _re.search(
-                r"\b("
-                r"who are you|who am i|who made you|who built you|"
-                r"what are you|what is this|what is it|"
-                r"are you (?:sentient|alive|conscious|real|there|ok|okay)|"
-                r"describe yourself|describe your|introduce yourself|tell me about yourself|"
-                r"how many memories|"
-                r"elaborate more|elaborate|continue|go on|more detail|expand|explain more|tell me more|"
-                r"remember this|save this|help me|explain|why|how|what|where|when|who|"
-                r"okay|ok|yes|no|nope|yep|yeah|sure|agreed|correct|exactly|right|fair|"
-                r"nice|cool|great|perfect|good|got it|understood|alright|indeed|true|false|"
-                r"hi|hello|hey|howya|hiya|yo|sup|afternoon|morning|evening|night|"
-                r"for fucksake|fucksake|for fuck sake|jesus|jaysus|seriously|what the|"
-                r"fuck off|piss off|cop on|come on|wise up"
-                r")\b",
-                low,
-            )
-
-            ends_in_terminator = bool(_re.search(r"[.?!]\s*$", str(raw or "").strip()))
-
-            looks_fragmentary = (
-                not ends_in_terminator
-                and (
-                    len(words) <= 1
-                    or str(raw or "").strip().endswith("-")
-                    or low in {"preview", "resil", "i u", "here i will", "find your mo"}
-                )
-            )
-
-            if looks_fragmentary and not allowed_short:
-                if str((result.get("meta") or {}).get("matched_by") or "").startswith("pending_proposal."):
-                    return result
-                try:
-                    from eli.runtime.pending_proposal import get_follow_up as _open_follow_up
-                    if _open_follow_up():
-                        return result
-                except Exception:
-                    _SWLOG.debug("suppressed exception", exc_info=True)
-
-            if looks_fragmentary and _re.fullmatch(
-                r"(?:date|the\s+date|is\s+the\s+date|what\s+date|what\s+is\s+the\s+date|what's\s+the\s+date|today|what\s+day|what\s+days|their\s+date|tell\s+me\s+their\s+days)",
-                low,
-            ):
-                return _mk("DATE", {}, 0.999, matched_by="system.date.fragment")
-
-            if looks_fragmentary and _re.fullmatch(
-                r"(?:time|the\s+time|what\s+time|what\s+is\s+the\s+time|what's\s+the\s+time)",
-                low,
-            ):
-                return _mk("TIME", {}, 0.999, matched_by="system.time.fragment")
-
-            if looks_fragmentary and low in {
-                "date",
-                "the date",
-                "is the date",
-                "what date",
-                "what days",
-                "what's the day",
-                "what's the days",
-                "what day",
-                "what day is it",
-                "what day is this",
-                "their date",
-                "tell me their days",
-            }:
-                return _mk("DATE", {}, 0.999, matched_by="system.date.fragment")
-
-            if looks_fragmentary and low in {
-                "time",
-                "the time",
-                "what time",
-                "what is the time",
-                "what's the time",
-            }:
-                return _mk("TIME", {}, 0.999, matched_by="system.time.fragment")
-
-            if looks_fragmentary and not allowed_short:
-                _idm = _re.match(r"^(install|download|get|setup)\s+(\S+)", low)
-                if _idm:
-                    return _mk(
-                        "CONFIRM_PENDING_REMEDIATION",
-                        {"message": str(raw or "").strip()},
-                        0.97,
-                        matched_by="remediation.install_download_fragment_bypass",
-                    )
-
-                _heard = str(raw or "").strip()
-                _diag = {
-                    "event": "input_fragment_guard",
-                    "heard": _heard,
-                    "routed_to_cognition": False,
-                    "reason": "fragmentary_input",
-                }
-                msg = (f"I only caught \u201c{_heard}\u201d \u2014 could you say that again?"
-                       if _heard else "I didn't catch that \u2014 could you say it again?")
-
-                return _mk(
-                    "NOOP",
-                    {"message": msg, "response": msg, "content": msg,
-                     "diagnostic": _diag},
-                    0.999,
-                    matched_by="eli.tiny_chat_fragment_guard",
-                )
-
-    except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
-
-    return result
+def _eli_half_heard(raw, result):
+    """A scrap of speech that is no command ("ply", "here i wi-") is asked for again, unless it answers what ELI asked. Typed words are what was meant."""
+    from eli.kernel.request_context import input_channel_var
+    from eli.runtime.pending_proposal import get_follow_up
+    heard = str(raw or "").strip()
+    if (input_channel_var.get() == "typed" or not isinstance(result, dict) or str(result.get("action") or "").upper() != "CHAT"
+            or re.search(r"[.?!]\s*$", heard) or (len(re.findall(r"[\w']+", heard)) > 1 and not heard.endswith("-"))
+            or _A_WORD_THAT_SAYS_IT_ALL.match(heard.strip(" ,:;-"))
+            or str((result.get("meta") or {}).get("matched_by") or "").startswith("pending_proposal.") or get_follow_up()):
+        return result
+    msg = f"I only caught \u201c{heard}\u201d \u2014 could you say that again?" if heard else "I didn't catch that \u2014 could you say it again?"
+    return _mk("NOOP", {"message": msg, "response": msg, "content": msg,
+                        "diagnostic": {"event": "input_fragment_guard", "heard": heard, "routed_to_cognition": False, "reason": "fragmentary_input"}},
+               0.999, matched_by="eli.tiny_chat_fragment_guard")
 
 
 log.debug("[ROUTER] router_enhanced module loaded — canonical dispatch pipeline active")
@@ -1739,72 +609,6 @@ def _eli_route_priority_stages():
         return {"action": "COMPUTER_USE", "args": {"goal": goal},
                 "confidence": 0.97, "matched_by": "computer_use.explicit"}
 
-    def _stage_generate_script_prepass(text, *_a, **_k):
-        """Fire BEFORE GPU/runtime guards so 'write a bash script that monitors GPU...'
-                always routes to GENERATE_SCRIPT, not GPU_STATUS."""
-        import re as _rgs
-        raw2 = str(text or "").strip()
-        low2 = raw2.lower()
-        _complaint_starts = (
-            "you did not", "you didn't", "you just", "that script", "this script",
-            "why did you", "why didn't you", "where is", "where did",
-        )
-        _complaint_frags = (
-            "did not generate", "didn't generate", "never ran", "not generated",
-            "no ide opened", "did not open", "didn't open",
-        )
-        if low2.startswith(_complaint_starts) or any(f in low2 for f in _complaint_frags):
-            return None
-        if _rgs.search(r"\b(generate|write|create)\b", low2) and \
-           _rgs.search(r"\b(behaviou?ral\s+|unit\s+)?tests?\b", low2):
-            return None
-        if raw2.rstrip().endswith("?"):
-            return None
-        _CREATION_VERBS = {
-            "write", "writ", "writes", "wrtie", "wright",
-            "create", "creat", "craete", "cretae", "creaet", "crete", "crate",
-            "generate", "generat", "genrate", "genarate", "gnerate", "generete",
-            "make", "mak", "makes",
-            "build", "buil", "builds",
-            "code", "cod", "codes",
-        }
-        _first_tok = low2.split()[0] if low2.split() else ""
-        if _first_tok not in _CREATION_VERBS:
-            return None
-        from eli.execution.routing.command_parser import says_a_note
-        if says_a_note(raw2):
-            return None
-        if _rgs.search(
-            r"\b(?:not|don'?t|never|no|stop|without|rather\s+than|instead\s+of)\b\s+\w*\s*"
-            r"(?:generate|write|create|build|make)\b", low2):
-            return None
-        _NON_CODE_SCRIPT2 = _rgs.compile(
-            r"\b(?:for|about|on|regarding)\s+(?:[\w]+\s+)*?"
-            r"(?:presentation|slides?|talk|speech|podcast|film|movie|play|show|actors?|"
-            r"onboarding|marketing|campaign|video|youtube|event|ceremony|wedding|"
-            r"performance|audience|interview|screenplay)\b", _rgs.I)
-        _CREATIVE_SCRIPT2 = _rgs.compile(
-            r"\b(?:film\s+script|movie\s+script|play\s+script|podcast\s+script|"
-            r"write\s+a\s+(?:podcast|film|stage|theatre|movie)\s+script|"
-            r"theatre\s+script|stage\s+script|script\s+for\s+(?:a\s+)?(?:film|movie|"
-            r"play|podcast|show|talk|video|event|presentation|slides?|actors?|"
-            r"onboarding|ceremony|wedding|performance|audience|interview|"
-            r"marketing|campaign|youtube))\b", _rgs.I)
-        if _NON_CODE_SCRIPT2.search(raw2) or _CREATIVE_SCRIPT2.search(raw2):
-            return None
-        _LANG_RE = _rgs.compile(
-            r"\b(?:bash|python|shell|sh|javascript|js|typescript|ts|ruby|perl|"
-            r"powershell|zsh|fish|lua|go|golang|rust|c\+\+|cpp|java|"
-            r"script|function|program|module|code)\b", _rgs.I)
-        if _LANG_RE.search(raw2):
-            return _eli_schedule_prepass(raw2) or {
-                "action": "GENERATE_SCRIPT",
-                "args": {"description": raw2, "use_gguf_only": True, "forbid_ollama": True},
-                "confidence": 0.97,
-                "meta": {"matched_by": "eli.generate_script_prepass"},
-            }
-        return None
-
     def _stage_resume_task_pre_route(text, *_a, **_k):
         resume_pre = globals().get("_eli_resume_task_pre_route")
         if callable(resume_pre):
@@ -1826,8 +630,9 @@ def _eli_route_priority_stages():
         said = str(text or "")
         return looked_up(said, alone=False) or web_search_told(said) or changes_out_there(said)
 
-    def _stage_portable_route(text, *_a, **_k):
-        return _eli_phase38_portable_try_route(text)
+    def _stage_remembered(text, *_a, **_k):
+        from eli.execution.routing.remembering import remembered
+        return remembered(text)
 
     def _stage_followup_passthrough(text, *_a, **_k):
         from eli.execution.routing.command_parser import asks_to_go_on
@@ -1835,14 +640,12 @@ def _eli_route_priority_stages():
                    allow_chat_without_evidence=True) if asks_to_go_on(text) else None
 
     def _stage_set_user_name(text, *_a, **_k):
-        import re as _re
-        low = _re.sub(r"\s+", " ", str(text or "").lower()).strip()
-        return _route_set_user_name(str(text or ""), low)
+        from eli.execution.routing.named import gives_a_name
+        return gives_a_name(str(text or ""))
 
     def _stage_set_communication_style(text, *_a, **_k):
-        import re as _re
-        low = _re.sub(r"\s+", " ", str(text or "").lower()).strip()
-        return _route_set_communication_style(str(text or ""), low)
+        from eli.execution.routing.voices import way_of_speaking
+        return way_of_speaking(str(text or ""))
 
     def _stage_core_router(text, *a, **k):
         return _route_core(text, *a, **k)
@@ -1951,16 +754,15 @@ def _eli_route_priority_stages():
         ("computer_use_explicit", _stage_computer_use_explicit),
         ("precedence", _stage_precedence),
         ("agenda", lambda t, *a, **k: _eli_agenda_prepass(t)),
-        ("generate_script_prepass", _stage_generate_script_prepass),
         ("resume_task_pre_route", _stage_resume_task_pre_route),
         ("multi_command_prepass", lambda t, *a, **k: _eli_multi_command_prepass(t)),
         ("schedule_prepass", lambda t, *a, **k: _eli_schedule_prepass(t)),
         ("set_user_name", _stage_set_user_name),
         ("set_communication_style", _stage_set_communication_style),
-        ("portable_route", _stage_portable_route),
         ("followup_passthrough", _stage_followup_passthrough),
         ("files", _stage_files),
         ("lookups", _stage_lookups),
+        ("remembered", _stage_remembered),
         ("core_router", _stage_core_router),
     )
 
@@ -1971,7 +773,7 @@ def _eli_route_apply_post_contracts(raw, out):
     """What every route gets before it is carried out: a fragment settled, and for a question about the user the question
     itself, with what of them it asks. Neither names an action the stages did not."""
     from eli.execution.route_contracts import identity_scope
-    out = _eli_phase38_tiny_fragment_post(raw, out)
+    out = _eli_half_heard(raw, out)
     action = str((out or {}).get("action") or "").upper() if isinstance(out, dict) else ""
     if action in ("PERSONAL_MEMORY_SUMMARY", "USER_IDENTITY_SUMMARY"):
         asked = {"question": str(raw or ""), **({"identity_scope": identity_scope(raw)} if action == "USER_IDENTITY_SUMMARY" else {})}
@@ -1979,7 +781,7 @@ def _eli_route_apply_post_contracts(raw, out):
     return out
 
 _ELI_WORD_RULE_STAGES = frozenset((
-    "schedule_prepass", "portable_route", "voice_contract", "files", "lookups", "core_router"))
+    "schedule_prepass", "voice_contract", "files", "lookups", "remembered", "core_router"))
 _ELI_REPLY_STAGES = frozenset((
     "pending_proposal_confirm", "mcp_explicit", "computer_use_explicit", "multi_command_prepass"))
 
@@ -2091,6 +893,20 @@ def _eli_said_to_eli(parts, routed):
         out.append((tells, None) if said is not None and not said.object and not said.modifiers else (tells, told))
     return out
 
+def _eli_asked_last(said, *args, **kwargs):
+    """The route of the question a message ends on, when ELI looks its answer up: "the old one is broken now anyway. What's the
+    morning report?" asks for the report. One that points back at the rest ("how much does it weigh?") is answered with it."""
+    from eli.execution.route_contracts import changes_something, is_command
+    from eli.memory.salience import is_question
+    if not is_question(said) or re.search(r"\b(?:this|that|these|those|it|its|them|they|he|she|him|her|one)\b", said, re.I):
+        return None
+    asked = _eli_route_with_courtesy(said, *args, **kwargs)
+    if not is_command(asked) or changes_something(asked.get("action")) or float(asked.get("confidence") or 0) <= .5:
+        return None
+    asked["meta"] = dict(asked.get("meta") or {}, read_as="message.asked_last")
+    return asked
+
+
 def _eli_instructions_and_talk(text, whole, *args, **kwargs):
     """A message of several sentences or instructions that is not one command: the ones that
             tell ELI to do something are carried out, and the rest is talk to be answered.
@@ -2139,6 +955,8 @@ def _eli_instructions_and_talk(text, whole, *args, **kwargs):
                 return _mk("CHAT", {"message": text, "agreed": {"commands": asked, "tasks": [rest], "offer": "",
                                                                  "rest_of_message": True}},
                            0.95, matched_by="message.instructions_and_talk")
+        if not steps and not is_command(whole):
+            return _eli_asked_last(parts[-1]["said"], *args, **kwargs)
         if not steps or len(steps) > 5:
             return None
         if (is_command(whole) and not _eli_target_took_the_rest(whole)
@@ -2192,7 +1010,7 @@ def _eli_misspelt_command(text, whole, *args, **kwargs):
     try:
         from eli.execution.route_contracts import TARGET_ARGS, is_command
         from eli.runtime.command_splitter import COMPLETERS, misspelt_commands
-        if is_command(whole):
+        if is_command(whole) or str(((whole or {}).get("meta") or {}).get("matched_by") or "") == "chat.greeting":
             return None
         found = []
         for reading, corrected in misspelt_commands(text):

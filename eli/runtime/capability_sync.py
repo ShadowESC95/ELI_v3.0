@@ -333,7 +333,7 @@ class CapabilitySync:
             src = router_path.read_text(encoding="utf-8", errors="replace")
             for _rp in sorted((router_path.parent / "routing").rglob("*.py")):
                 src += "\n" + _rp.read_text(encoding="utf-8", errors="replace")
-            intents = _extract_router_intents(src)
+            intents = set(_extract_router_intents(src)) | self._said_in_the_catalogue()
             for intent in intents:
                 if intent in caps:
                     caps[intent]["routable"] = True
@@ -364,6 +364,13 @@ class CapabilitySync:
                     }
 
         return dict(sorted(caps.items()))
+
+    def _said_in_the_catalogue(self) -> Set[str]:
+        """The actions whose catalogue entries say how they are asked for (`ways`, `whole`, `runs`): the parser reads those, so no source line names the action."""
+        if self._registered_here() is None:
+            return set()
+        from eli.execution.effectors.registry import facet_values
+        return {action for facet in ("ways", "whole", "runs") for action, said in facet_values(facet).items() if said}
 
     def _registered_here(self) -> Optional[Set[str]]:
         """The actions the action registry holds, when the code running is this tree's (it is for

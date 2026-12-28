@@ -31,33 +31,10 @@ def test_named_parameters_win_over_meta_extra():
     assert out["meta"]["matched_by"] == "real.source"
 
 
-@pytest.mark.parametrize("text", [
-    "can you continuity",
-    "can you chain of thought",
-    "why are you giving me short answers",
-])
-def test_meta_continuity_diagnostic_guard_actually_fires(text):
-    """Regression: this guard called _mk(meta_extra=...) while _mk had no such
-    parameter, so it raised TypeError on every match. The priority pipeline
-    swallowed it, silently downgrading these to bare CHAT with no contract."""
-    import eli.execution.router_enhanced as R
+@pytest.mark.parametrize("text", ["why are you giving me short answers", "why do you talk like that", "so why did you say that"])
+def test_why_eli_does_something_is_talk(text):
+    """No model is asked to guess an action for it."""
+    from eli.execution.router_enhanced import route
 
-    out = R._route_core(text)
-
-    assert out["action"] == "CHAT"
-    meta = out.get("meta") or {}
-    assert meta.get("matched_by") == "chat.meta_continuity_diagnostic"
-    assert meta.get("response_contract") == "nonquick_continuity_diagnostic"
-    assert meta.get("requires_plan") is True
-    assert meta.get("quick_direct_allowed") is False
-
-
-def test_core_route_does_not_raise_on_continuity_vocabulary():
-    """The whole trigger vocabulary must route, not raise."""
-    import eli.execution.router_enhanced as R
-
-    for token in ("one answer", "short answer", "lobotom", "continuity",
-                  "awareness", "reasoning mode", "constitutional",
-                  "chain of thought", "pipeline", "fallback",
-                  "runtime audit", "what is with", "why are you"):
-        R._route_core(f"can you {token}")
+    out = route(text)
+    assert out["action"] == "CHAT" and out["confidence"] > 0.8, out

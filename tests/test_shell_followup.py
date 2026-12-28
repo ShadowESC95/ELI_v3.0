@@ -302,9 +302,8 @@ def test_dig_into_timestamps_routes_to_diag():
     assert (route("yes please dig into the timestamps") or {}).get("action") == "TIMESTAMP_DIAG"
 
 
-def test_portable_does_not_open_that_command():
-    from eli.execution.portable_intent_contract import try_route
-    assert try_route("run that command") is None
+def test_that_command_is_not_opened_as_an_app():
+    assert (route("run that command") or {}).get("action") != "OPEN_APP"
 
 
 def test_that_command_is_from_this_conversation_not_another(monkeypatch):

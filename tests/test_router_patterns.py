@@ -100,7 +100,8 @@ def test_screen_content_questions_route_to_vision(text):
 def test_screen_content_question_passes_user_question_to_vision():
     r = route("what season or episode is on the screen?")
     assert r.get("action") == "SCREEN_READ_ANALYZE"
-    prompt = (r.get("args") or {}).get("prompt", "")
+    from eli.perception.screen_analysis import build_screen_analysis_prompt
+    prompt = build_screen_analysis_prompt((r.get("args") or {}).get("text", ""), depth="standard")
     assert "season or episode" in prompt.lower()
     assert "never guess" in prompt.lower() or "cannot tell" in prompt.lower()
 

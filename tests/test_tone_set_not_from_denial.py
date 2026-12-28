@@ -71,8 +71,9 @@ def test_real_tone_directives_still_fire(text, expected):
     assert _tone(text) == expected
 
 
-def test_sound_less_formal_still_fires():
-    assert _action("sound less formal") == "SET_TONE"
+def test_less_of_a_tone_drops_it():
+    """"sound less formal" put the formal tone on."""
+    assert _action("sound less formal") == "CLEAR_TONE" and _action("sound more formal") == "SET_TONE"
 
 
 def test_clearing_the_tone_still_works():
