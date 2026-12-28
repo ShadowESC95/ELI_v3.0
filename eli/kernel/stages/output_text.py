@@ -25,7 +25,7 @@ _SYS_DIAG_RE = re.compile(
 )
 
 
-from eli.cognition.model_output_tokens import strip_special_tokens as _strip_special_tokens
+from eli.cognition.model_output_tokens import outside_code, strip_special_tokens as _strip_special_tokens, tidy_spaces
 
 
 def _sanitize_identity_drift(text: str) -> str:
@@ -89,9 +89,14 @@ def _strip_system_diag_lines(text: str) -> str:
     return "\n".join(kept).strip()
 
 def _normalize_assistant_text(user_text: str, text: str) -> str:
-    t = _strip_special_tokens(text)
-    t = _strip_reasoning_scaffold(t)
-    t = _sanitize_identity_drift(t)
+    t = _strip_reasoning_scaffold(_strip_special_tokens(text))
+    t = outside_code(t, lambda prose: _without_artefacts(user_text, prose))
+    return outside_code(_without_the_question(user_text, t), _without_openers).strip()
+
+
+def _without_artefacts(user_text: str, prose: str) -> str:
+    """The notes, labels and markers a model puts round what it says."""
+    t = _sanitize_identity_drift(prose)
     t = _policy_identity_memory_response(user_text, t)
     if any(k in (user_text or "").lower() for k in (
         "what do you know about me", "tell me about me", "my memory",
@@ -117,10 +122,13 @@ def _normalize_assistant_text(user_text: str, text: str) -> str:
         r'|recalled\s+(?:past\s+)?topics|recalled\s+research|eli\s+internal\s+state'
         r'|internal\s+state|world\s+state)\b[^\]\n]*\]\s*$',
         '', t).strip()
-    t = re.sub(
+    return re.sub(
         r'\s*\(Note:.*$', '', t, flags=re.I | re.DOTALL
     ).strip()
 
+
+def _without_the_question(user_text: str, t: str) -> str:
+    """A reply that opens or closes by saying the user's message back, without it."""
     if user_text and len(user_text.strip()) >= 8:
         _user_stripped = user_text.strip()
         _user_low = _user_stripped.lower()
@@ -146,7 +154,12 @@ def _normalize_assistant_text(user_text: str, text: str) -> str:
             else:
                 break
         t = '\n'.join(_t_lines).strip()
+    return t
 
+
+def _without_openers(prose: str) -> str:
+    """The stock openings, and a placeholder left where a name belongs, taken out."""
+    t = prose
     low = t.lower().strip()
     canned_prefixes = (
         "hello, i am eli", "how may i assist you today",
@@ -164,12 +177,8 @@ def _normalize_assistant_text(user_text: str, text: str) -> str:
     "",
     t,
      flags=re.I).strip()
-    t = re.sub(r'(?i)\[(?:user|username|name)\]', '', t)
-    t = re.sub(r'(?i)<(?:local_user|username|name)>', '', t)
-    t = re.sub(r'\s+,', ',', t)
-    t = re.sub(r',\s*\.', '.', t)
-    t = re.sub(r'\(\s*\)', '', t)
-    t = re.sub(r' {2,}', ' ', t)
-    t = re.sub(r'\n{3,}', '\n\n', t)
-    t = t.strip()
-    return t or ""
+    nobody = r'(?:\[(?:user|username|name)\]|<(?:local_user|username|name)>)'
+    t = re.sub(rf'(?i)\(\s*{nobody}\s*\)|{nobody}', '', t)
+    t = re.sub(r'(?<=\S)[ \t]+,', ',', t)
+    t = re.sub(r',[ \t]*\.(?!\.)', '.', t)
+    return tidy_spaces(t).strip()

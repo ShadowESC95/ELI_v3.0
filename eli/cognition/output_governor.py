@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from eli.cognition.reasoning_modes import apply_final_reasoning_contract
+from eli.cognition.model_output_tokens import outside_code, tidy_spaces
 
 _ROLE_PREFIX_RE = re.compile(
     r"^\s*[\"“‘']?\s*(?:"
@@ -34,23 +35,22 @@ _PLACEHOLDER_IDENTITY_RE = re.compile(
 
 
 def _strip_placeholder_identity(text: str) -> str:
-    result = (text or "").strip()
-    if not result:
-        return ""
-
-    result = _PLACEHOLDER_IDENTITY_RE.sub("unknown", result)
+    said = (text or "").strip()
+    result = _PLACEHOLDER_IDENTITY_RE.sub("unknown", said)
     result = re.sub(r"(?i)<REDACTED_NAME>", "unknown", result)
     result = re.sub(r"(?i)<REDACTED>", "unknown", result)
     result = re.sub(r"(?i)User\s*--\s*\[has_name\]\s*-->\s*unknown", "unknown", result)
     result = re.sub(r"(?i)\bunknown(?:\s+unknown)+\b", "unknown", result)
-    result = re.sub(r"\s{2,}", " ", result).strip(" ,:-")
-    return result
+    return said if result == said else tidy_spaces(result).strip(" ,:")
 
 def normalize_assistant_text(user_input: str, text: str) -> str:
-    result = (text or "").strip()
+    return outside_code(apply_final_reasoning_contract((text or "").strip()), lambda prose: _normalized(user_input, prose))
+
+
+def _normalized(user_input: str, prose: str) -> str:
+    result = prose.strip()
     if not result:
         return ""
-    result = apply_final_reasoning_contract(result).strip()
     result = _ROLE_PREFIX_RE.sub("", result).strip()
     result = _strip_placeholder_identity(result).strip()
     if user_input:
@@ -213,8 +213,7 @@ def drop_repeated_clarification(text: str, history=None) -> str:
     if not body.strip() or not _user_answered_since_last_ask(history):
         return body
     kept = [s for s in _SENTENCE_RE.findall(body) if not _CLARIFY_PHRASES.search(s)]
-    stripped = re.sub(r"\s{2,}", " ", "".join(kept))
-    stripped = re.sub(r"\n{3,}", "\n\n", stripped).strip()
+    stripped = tidy_spaces("".join(kept)).strip()
     if len(stripped.split()) < 3:
         return body
     return stripped
@@ -385,8 +384,7 @@ def drop_unverified_self_status(text: str, *, is_grounded: bool = False, cards: 
                     or _SELF_RUNTIME_CLAIM.search(s) or _SELF_MECHANISM_CLAIM.search(s) or _SELF_CHANGE_CLAIM.search(s)
                     or _hardware_state_claim(s, cards))
         ]
-    stripped = re.sub(r"\s{2,}", " ", "".join(kept))
-    stripped = re.sub(r"\n{3,}", "\n\n", stripped).strip()
+    stripped = tidy_spaces("".join(kept)).strip()
     if len(stripped.split()) < 3:
         return body
     return stripped
@@ -428,8 +426,7 @@ def repair_embodied_self_claims(text: str) -> str:
         s for s in _SENTENCE_PARTS.findall(body)
         if not (_EMBODIED_PLAN.search(s) or _EMBODIED_STATE.search(s))
     ]
-    stripped = re.sub(r"\s{2,}", " ", "".join(kept))
-    stripped = re.sub(r"\n{3,}", "\n\n", stripped).strip()
+    stripped = tidy_spaces("".join(kept)).strip()
     if len(stripped.split()) < 3:
         return body
     return stripped
@@ -456,8 +453,7 @@ def drop_questions_for_facts_already_held(text: str) -> str:
     if not body.strip() or not _ASKS_FOR_CLOCK.search(body):
         return body
     kept = [s for s in _SENTENCE_PARTS.findall(body) if not _ASKS_FOR_CLOCK.search(s)]
-    stripped = re.sub(r"\s{2,}", " ", "".join(kept))
-    stripped = re.sub(r"\n{3,}", "\n\n", stripped).strip()
+    stripped = tidy_spaces("".join(kept)).strip()
     if len(stripped.split()) < 3:
         return body
     return stripped
@@ -465,8 +461,21 @@ def drop_questions_for_facts_already_held(text: str) -> str:
 
 def govern_output(text: str, is_grounded: bool = False,
                   evidence: Optional[str] = None, history=None, memory_diag=None) -> str:
-    result = apply_final_reasoning_contract(text).strip()
-    result = _memory_diag.drop_false_diagnosis(result, memory_diag).strip()
+    result = outside_code(apply_final_reasoning_contract(text).strip(),
+                          lambda prose: _governed(prose, is_grounded, evidence, history, memory_diag))
+    result = strip_fabricated_diagnostic_shell(result).strip()
+    result = trim_dangling_fragment(result).strip()
+    m = _OUTER_FENCE_RE.match(result)
+    if m:
+        body = m.group("body")
+        if "```" not in body:
+            result = body.strip()
+    return result
+
+
+def _governed(prose: str, is_grounded: bool, evidence: Optional[str], history, memory_diag) -> str:
+    """What a reply says, held to what ELI knows and to how it speaks; its code is not in `prose` (outside_code)."""
+    result = _memory_diag.drop_false_diagnosis(prose, memory_diag).strip()
     result = drop_repeated_clarification(result, history).strip()
     result = drop_unverified_self_status(result, is_grounded=is_grounded).strip()
     try:
@@ -489,15 +498,7 @@ def govern_output(text: str, is_grounded: bool = False,
     result = strip_generic_ai_identity_drift(result).strip()
     result = repair_self_user_confusion(result).strip()
     result = clean_response_style(result).strip()
-    result = strip_fabricated_action_claims(result).strip()
-    result = strip_fabricated_diagnostic_shell(result).strip()
-    result = trim_dangling_fragment(result).strip()
-    m = _OUTER_FENCE_RE.match(result)
-    if m:
-        body = m.group("body")
-        if "```" not in body:
-            result = body.strip()
-    return result
+    return strip_fabricated_action_claims(result).strip()
 
 
 _GENERIC_AI_IDENTITY_RE = re.compile(
@@ -1327,15 +1328,15 @@ _FILLER_OPENER_RE = re.compile(
 )
 
 def sanitize_assistant_text(text: Any) -> str:
-    out = apply_final_reasoning_contract(text)
-    out = _STAGE_PREFIX_RE.sub("", out)
+    return outside_code(apply_final_reasoning_contract(text), _sanitized).strip() or "..."
+
+
+def _sanitized(prose: str) -> str:
+    out = _STAGE_PREFIX_RE.sub("", prose)
     out = _FILLER_OPENER_RE.sub("", out)
     out = _PLACEHOLDER_RE.sub("", out)
     out = re.sub(r"^[\s\"']+|[\s\"']+$", "", out)
-    out = re.sub(r'\s{2,}', ' ', out)
-    out = re.sub(r'\s+([,.:;!?])', r'\1', out)
-    out = out.strip()
-    return out or "..."
+    return re.sub(r"(?<=\S)[ \t]+([,.:;!?])", r"\1", tidy_spaces(out))
 
 _ERROR_LEAKAGE_PATTERNS = [
     re.compile(r"(?:Traceback|File \"|ModuleNotFoundError|ImportError|NameError|KeyError|TypeError|ValueError)", re.I),

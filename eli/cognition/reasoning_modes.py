@@ -522,9 +522,8 @@ def strip_reasoning_leaks(text: object, mode: object = None) -> str:
     for pat in (phrases[:-4] if quick else phrases):
         s = re.sub(pat, "", s)
 
-    s = re.sub(r"\n{3,}", "\n\n", s)
-    s = re.sub(r"[ \t]{2,}", " ", s)
-    return s.strip()
+    from eli.cognition.model_output_tokens import outside_code, tidy_spaces
+    return outside_code(s, tidy_spaces).strip()
 
 
 def apply_final_reasoning_contract(text: object, mode: object = None) -> str:

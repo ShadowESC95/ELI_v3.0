@@ -212,9 +212,7 @@ def test_multiple_placeholders():
     assert "<username>" not in result
 
 def test_newline_in_text_preserved():
-    result = sanitize_assistant_text("Line one\nLine two")
-    assert "Line one" in result
-    assert "Line two" in result
+    assert sanitize_assistant_text("Line one\nLine two") == "Line one\nLine two"
 
 def test_unicode_text():
     result = sanitize_assistant_text("Héllo wörld — this is fine")
@@ -227,8 +225,51 @@ def test_very_long_text():
 
 def test_code_block_preserved():
     text = "```python\nprint('hello')\n```"
-    result = sanitize_assistant_text(text)
-    assert "print" in result
+    assert sanitize_assistant_text(text) == text
+
+
+_CODE_REPLY = """Here it is:
+
+```python
+def words_back(said: str) -> str:
+    parts = said.split()
+
+    if not parts:
+        return ""
+    return " ".join(parts[::-1])  # User: <name>, [user]
+```
+
+It splits on blanks , then joins:
+
+1. `said.split()` gives the words
+   - an empty text gives none
+2. `[::-1]` turns them round
+
+- call words_back() with a sentence
+- or with nothing"""
+
+
+def test_a_reply_keeps_its_code_and_its_lines_through_every_clean_up():
+    """Every reply lost its paragraphs, its lists and the layout of its code, and "()" wherever it stood."""
+    from eli.cognition.output_governor import govern_output, normalize_assistant_text
+    from eli.kernel.stages.output_text import _normalize_assistant_text
+    from eli.runtime.visible_output import visible_text
+    code = _CODE_REPLY[_CODE_REPLY.index("```"):_CODE_REPLY.rindex("```") + 3]
+    asked = "write a function that turns the words of a sentence round"
+    for cleaned in (govern_output(_CODE_REPLY), normalize_assistant_text(asked, _CODE_REPLY), sanitize_assistant_text(_CODE_REPLY),
+                    _normalize_assistant_text(asked, _CODE_REPLY), visible_text(_CODE_REPLY, user_input=asked)):
+        assert code in cleaned
+        assert cleaned.replace(" ,", ",") == _CODE_REPLY.replace(" ,", ",")
+
+
+def test_a_clean_up_still_cleans_the_words_round_the_code():
+    from eli.cognition.output_governor import govern_output
+    from eli.kernel.stages.output_text import _normalize_assistant_text
+    said = "Of course! Hello [user] (<name>),  run `ls  -a ()` first.\n\n```sh\nls  -a\n```"
+    assert _normalize_assistant_text("how do I list files", said) == "Of course! Hello, run `ls  -a ()` first.\n\n```sh\nls  -a\n```"
+    assert "`ls  -a ()`" in govern_output(said) and "[user]" not in govern_output(said)
+    unfinished = "Like this:\n\n```python\nfor x in xs():\n    if x:"
+    assert govern_output(unfinished) == unfinished, "a block the model did not get to close"
 
 def test_markdown_preserved():
     text = "**Bold** and _italic_ text"

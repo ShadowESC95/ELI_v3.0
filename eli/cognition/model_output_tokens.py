@@ -9,7 +9,7 @@ they load.
 from __future__ import annotations
 
 import re
-from typing import Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 SPECIAL_OUTPUT_TOKENS: Tuple[str, ...] = (
     "<|im_start|>",
@@ -195,6 +195,25 @@ def learn_control_tokens(llm) -> None:
             if len(text) > 2 and not text[0].isalnum():
                 found.add(text)
     _LOADED_MODEL_TOKENS = tuple(sorted(found, key=len, reverse=True))
+
+
+CODE = re.compile(r"```.*?(?:```|\Z)|`[^`\n]+`", re.S)
+
+
+def outside_code(text: str, clean: Callable[[str], str]) -> str:
+    """`clean` done to a reply's words, with its code (blocks, one still open, and `spans`) taken out first and put back
+    as the model wrote it: a rule for prose took the "()" out of a function call and the indentation out of its body."""
+    held: List[str] = []
+
+    def hold(m: "re.Match[str]") -> str:
+        held.append(m.group(0))
+        return f"\ue000{len(held) - 1}\ue001"
+    return re.sub("\ue000(\\d+)\ue001", lambda m: held[int(m.group(1))], clean(CODE.sub(hold, str(text or ""))))
+
+
+def tidy_spaces(text: str) -> str:
+    """Runs of blanks between words to one, and of empty lines to one. Lines, and what a line is indented by, stay."""
+    return re.sub(r"\n{3,}", "\n\n", re.sub(r"(?<=\S)[ \t]{2,}(?=\S)", " ", str(text or "")))
 
 
 def strip_special_tokens(text: str, *, strip_edges: bool = True) -> str:
