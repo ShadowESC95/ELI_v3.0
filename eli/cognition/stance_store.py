@@ -264,21 +264,6 @@ def revise_stance(cur: sqlite3.Cursor, topic: str, new_position: str,
     return True
 
 
-def stance_history(cur: sqlite3.Cursor, topic: str, limit: int = 10) -> List[Dict[str, Any]]:
-    """Every position ELI has held on a topic, newest first."""
-    rows = cur.execute(
-        "SELECT position, first_held, last_held, superseded_by, revised_at, "
-        "       revision_reason FROM eli_stances "
-        " WHERE lower(topic) = ? ORDER BY COALESCE(first_held, 0) DESC LIMIT ?",
-        (_norm(topic), int(limit)),
-    ).fetchall()
-    return [{
-        "position": r[0], "first_held": r[1], "last_held": r[2],
-        "superseded_by": r[3], "revised_at": r[4], "revision_reason": r[5] or "",
-        "current": r[3] is None,
-    } for r in rows]
-
-
 VALENCES = (-1, 0, 1)
 NOT_A_POSITION = "judged IS NOT NULL AND valence IS NULL"
 
@@ -367,5 +352,5 @@ def revisions_for(cur: sqlite3.Cursor, topic: str, limit: int = 10, user_id: str
 
 __all__ = [
     "NOT_A_POSITION", "VALENCES", "activation", "ensure_tables", "get_stance", "listed", "record_stance", "revise_stance", "set_valence",
-    "stance_history", "record_revision", "revisions_for",
+    "record_revision", "revisions_for",
 ]

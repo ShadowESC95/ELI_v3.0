@@ -174,11 +174,15 @@ def assess_shown_claims(hits: Any) -> int:
     return n
 
 
+_KNEW_THEN = re.compile(r"\bdid you\s+(?:\w+\s+)?(?:know|think|believe|have)\b|\byou\s+(?:\w+\s+)?(?:knew|thought|believed)\b", re.I)
+
+
 def _claim_hits(mem: Any, query: str, window: Optional[tuple]) -> List[Dict[str, Any]]:
-    """Dated claims as evidence: what held during the period asked about, else the standing claims the question touches."""
+    """Dated claims as evidence: what held during the period asked about, or what ELI had on record by its end when that
+    is asked ("what did you think my job was in March?"), else the standing claims the question touches."""
     try:
         if window:
-            rows = mem.claims_during(window[0], window[1])
+            rows = mem.claims_known_at(window[1]) if _KNEW_THEN.search(query or "") else mem.claims_during(window[0], window[1])
         else:
             from eli.cognition.scoring import tokenize
             words = set(tokenize(query))

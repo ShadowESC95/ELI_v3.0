@@ -3,14 +3,13 @@ from __future__ import annotations
 import json
 import re
 import os
-import shutil
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Any, Optional
 
-from eli.core.secure_io import secure_write_text
+from eli.core.secure_io import keep_aside, secure_write_text
 from eli.planning.goal_models import GoalSpec
 from eli.utils.log import get_logger
 
@@ -53,15 +52,8 @@ def _read(path: Path) -> List[GoalSpec]:
 
 
 def _keep_aside(path: Path, why: GoalStoreUnreadable) -> None:
-    """A copy of the unreadable store beside it, once per version of the file."""
-    try:
-        copy = path.with_name(f"{path.name}.unreadable-{int(path.stat().st_mtime)}")
-        if not copy.exists():
-            shutil.copy2(path, copy)
-            log.warning("the goal store could not be read; it is left in place, a copy is at %s, and no goal is "
-                        "written until it is fixed (%s)", copy, why)
-    except OSError:
-        log.warning("the goal store could not be read, nor copied aside (%s)", why, exc_info=True)
+    log.warning("the goal store could not be read; it is left in place, a copy is at %s, and no goal is written until it is "
+                "fixed (%s)", keep_aside(path) or "no other place", why)
 
 
 def load_goals() -> List[GoalSpec]:
@@ -96,19 +88,6 @@ def editing() -> Iterator[List[GoalSpec]]:
         after = _dump(goals)
         if after != before:
             secure_write_text(path, after)
-
-
-def save_goals(goals: List[GoalSpec]) -> Path:
-    """Write the whole list. Refuses (GoalStoreUnreadable) to replace a store that cannot be read."""
-    with _STORE_LOCK:
-        path = goal_store_path()
-        try:
-            _read(path)
-        except GoalStoreUnreadable as exc:
-            _keep_aside(path, exc)
-            raise
-        secure_write_text(path, _dump(goals))
-    return path
 
 
 def update_goal(goal_id: str, change: Callable[[GoalSpec], Any]) -> Optional[GoalSpec]:
@@ -320,11 +299,20 @@ _CUES = (
 _START = re.compile(r"\b(?:let'?s\s+(?:work\s+on|start|begin)|i(?:'m|\s+am)\s+(?:working\s+on|building|starting)|the\s+task\s+is|our\s+project\s+is)\s+(?:the\s+|a\s+|an\s+|my\s+)?([^.?!,;]{4,80})", re.I)
 
 
+_OVER = re.compile(r"\b(?:i|we)(?:'ve|\s+have)?\s+(?:finally\s+|just\s+)?(?:finished|completed)\s+(?:with\s+)?([^.?!,;]+)"
+                   r"|\b(?:the|my|our)\s+([^.?!,;]+?)\s+is\s+(?:finally\s+|now\s+)?(?:finished|completed?|done)\b", re.I)
+
+
 def capture_task_events(user_text: str) -> int:
-    """Notes what a user message adds to the task in hand, or starts one. Only clear phrasings count."""
+    """Notes what a user message adds to the task in hand, starts one, or closes the one it says is finished. Only clear
+    phrasings count."""
     text = str(user_text or "").strip()
     if len(text.split()) < 4 or text.endswith("?"):
         return 0
+    over = _OVER.search(text)
+    finished = find_task(over.group(1) or over.group(2)) if over else None
+    if finished is not None and _names_it_whole(over.group(1) or over.group(2), finished.title):
+        return int(close_task(finished.goal_id))
     task = current_task()
     m = _START.search(text)
     if m and (task is None or m.group(1).strip().lower() not in task.title.lower()):
@@ -337,3 +325,12 @@ def capture_task_events(user_text: str) -> int:
         if hit and record_task_event(task.goal_id, kind, hit.group(0)):
             n += 1
     return n
+
+
+def _names_it_whole(said: str, title: str) -> bool:
+    """"I've finished the orbit project" is the whole of it; "I've finished the design for the orbit project" is a step."""
+    from eli.cognition.scoring import tokenize
+    rest = set(tokenize(title))
+    kind = {"whole", "project", "task", "work"}
+    told = set(tokenize(said)) - kind
+    return bool(told) and told == rest - kind

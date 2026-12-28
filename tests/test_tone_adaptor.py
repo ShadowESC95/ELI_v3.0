@@ -4,6 +4,7 @@ ELI's delivery WITHOUT replacing its core personality.
 """
 from __future__ import annotations
 
+import json
 import pytest
 
 from eli.cognition import emotion_palette as ep
@@ -37,10 +38,10 @@ def test_resolve_tone(phrase, tone):
 
 def test_user_can_add_a_tone(tmp_path, monkeypatch):
     monkeypatch.setattr(ep, "_tones_path", lambda: tmp_path / "tones.json")
+    (tmp_path / "tones.json").write_text(json.dumps({"noir": {"desc": "shadowy", "text": "clipped, shadowy",
+                                                              "voice": {"pitch": -2}, "expression": "brooding", "aliases": ["noir"]}}))
     ep.all_tones(refresh=True)
-    r = ep.add_tone("noir", {"desc": "shadowy", "text": "clipped, shadowy",
-                             "voice": {"pitch": -2}, "expression": "brooding", "aliases": ["noir"]})
-    assert r["ok"] and "noir" in ep.list_tones()
+    assert "noir" in ep.list_tones() and ep.resolve_tone("noir") == "noir"
 
 
 @pytest.mark.parametrize("text,emo", [

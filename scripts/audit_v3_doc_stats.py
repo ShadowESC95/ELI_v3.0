@@ -2,7 +2,6 @@
 """Print measured v3 stats for blueprint/doc authors. Run from repo root."""
 from __future__ import annotations
 
-import glob
 import json
 from collections import defaultdict
 from pathlib import Path

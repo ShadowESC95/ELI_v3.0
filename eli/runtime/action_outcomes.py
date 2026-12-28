@@ -626,19 +626,19 @@ def said(advice_: Dict[str, Any], tried: Any = None) -> str:
     return ("; ".join(parts) + ".").strip() if parts else ""
 
 
-def report(days: float = DAYS, action: str = "", *, limit: Optional[int] = 12, db_path=None,
+def report(days: float = DAYS, action: Any = "", *, limit: Optional[int] = 12, db_path=None,
            now: Optional[float] = None) -> Dict[str, Any]:
     """What worked and did not: by action (and within it by target class), with the causes of its
     failures, what worked instead, and how it went week by week ("weeks": every calendar week of the
     window, oldest first, {"from", "n", "ok"}: epistemics.by_week), as data and in words. Actions with
-    failures first, then by how often they ran. `action` keeps it to one; `limit` None keeps every action."""
+    failures first, then by how often they ran. `action` keeps it to one, or to those of a list; `limit` None keeps every action."""
     now = time.time() if now is None else now
     owner = _current_owner()
     every = _asked(days=days, db_path=db_path, owner=owner)
-    want = str(action or "").upper()
+    want = {str(a).upper() for a in ([action] if isinstance(action, str) else action) if a}
     by_action: Dict[str, Dict[str, Any]] = {}
     for run in every:
-        if want and run["action"] != want:
+        if want and run["action"] not in want:
             continue
         slot = by_action.setdefault(run["action"], {"action": run["action"], "n": 0, "ok": 0, "causes": {},
                                                     "targets": {}, "last": 0.0})

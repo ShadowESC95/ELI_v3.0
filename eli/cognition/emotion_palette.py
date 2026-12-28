@@ -224,22 +224,3 @@ def get_tone(name: str) -> Dict[str, Any]:
     spec["voice"] = voice
     spec["name"] = str(name or "neutral")
     return spec
-
-
-def add_tone(name: str, spec: Dict[str, Any]) -> Dict[str, Any]:
-    """Persist a user tone to tones.json (originality: anyone can extend the palette)."""
-    key = str(name or "").lower().strip().replace(" ", "_")
-    if not key:
-        return {"ok": False, "error": "empty tone name"}
-    p = _tones_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    existing = {}
-    try:
-        if p.is_file():
-            existing = json.loads(p.read_text(encoding="utf-8")) or {}
-    except Exception:
-        existing = {}
-    existing[key] = spec
-    p.write_text(json.dumps(existing, indent=2) + "\n", encoding="utf-8")
-    all_tones(refresh=True)
-    return {"ok": True, "name": key}

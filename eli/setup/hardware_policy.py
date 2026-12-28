@@ -65,10 +65,6 @@ class AcceleratorInventory:
     notes: tuple[str, ...] = ()
 
     @property
-    def has_discrete_gpu(self) -> bool:
-        return bool(self.nvidia or self.amd or self.intel_arc)
-
-    @property
     def label(self) -> str:
         if self.apple_metal:
             return "Apple Metal"

@@ -482,23 +482,6 @@ class NewsFetcher:
             }, topic)
         ][:limit]
 
-    def get_relevant(self, topic: str, limit: int = 20) -> List[Dict]:
-        """Return stored articles relevant to a topic, newest first."""
-        if not (topic or "").strip():
-            return self.get_recent(limit=limit)
-        hits = self.search(topic, limit=limit)
-        if len(hits) >= min(3, limit):
-            return hits[:limit]
-        seen = {h.get("url") or h.get("title") for h in hits}
-        for article in self.get_recent(limit=limit * 2, topic=topic):
-            key = article.get("url") or article.get("title")
-            if key not in seen:
-                hits.append(article)
-                seen.add(key)
-            if len(hits) >= limit:
-                break
-        return hits[:limit]
-
     def stats(self) -> Dict[str, Any]:
         """Return DB stats."""
         with sqlite3.connect(str(self.db_path)) as conn:

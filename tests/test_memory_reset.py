@@ -78,12 +78,12 @@ def test_scrub_json_names(tmp_path):
     assert d["user_name"] == "" and d["nested"]["name"] == "" and d["nested"]["keep"] == "ok"
 
 
-def test_clear_settings_name(tmp_path):
+def test_the_name_goes_from_the_settings_and_the_rest_stays(tmp_path):
     p = tmp_path / "s.json"
     p.write_text(json.dumps({"user_name": "Alex", "theme": "dark"}), encoding="utf-8")
-    assert mr.clear_settings_name(p) is True
-    assert json.loads(p.read_text())["user_name"] == ""
-    assert mr.clear_settings_name(p) is False
+    assert mr.clear_settings_identity(p) is True
+    assert json.loads(p.read_text()) == {"user_name": "", "theme": "dark"}
+    assert mr.clear_settings_identity(p) is False
 
 
 def test_clear_settings_identity_clears_device_labels(tmp_path):

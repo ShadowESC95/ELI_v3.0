@@ -61,11 +61,10 @@ def test_a_task_stays_in_mind_the_longer_the_more_was_done_in_it():
 def test_find_task_recovers_what_the_passive_brief_drops():
     t = gs.open_task("ORBIT project", "build the ORBIT ingestion pipeline")
     gs.record_task_event(t.goal_id, "decision", "use SQLite for the staging store")
-    goals = gs.load_goals()
-    for g in goals:
-        if g.goal_id == t.goal_id:
-            g.updated_at = g.created_at = g.created_at - 30 * 86400
-    gs.save_goals(goals)
+    with gs.editing() as goals:
+        for g in goals:
+            if g.goal_id == t.goal_id:
+                g.updated_at = g.created_at = g.created_at - 30 * 86400
 
     assert gs.current_task() is None
     assert gs.task_brief() == ""
@@ -95,6 +94,24 @@ def test_open_task_notifies_world_close_task_notifies_world(monkeypatch):
     assert calls[-1][0][3]["goal_id"] == t.goal_id
     goals = gs.load_goals()
     assert any(g.goal_id == t.goal_id and g.status == "done" for g in goals)
+
+
+@pytest.mark.parametrize("said, closed", [
+    ("I've finished the harbour survey project", True),
+    ("the harbour survey is finally done", True),
+    ("we have completed the whole harbour survey", True),
+    ("I finished the drawings for the harbour survey", False),
+    ("the harbour survey drawings are done", False),
+    ("the dishwasher is finally done", False),
+    ("is the harbour survey project finished?", False),
+])
+def test_a_task_said_to_be_finished_is_closed_and_a_step_of_it_is_not(said, closed):
+    task = gs.open_task("harbour survey project")
+    gs.open_task("Kitchen shelves")
+    gs.capture_task_events(said)
+    assert {g.goal_id: g.status for g in gs.load_goals()}[task.goal_id] == ("done" if closed else "active")
+    assert (gs.find_task("harbour survey") is None) == closed
+    assert gs.find_task("kitchen shelves") is not None
 
 
 def test_close_task_is_a_no_op_for_unknown_or_already_closed(monkeypatch):

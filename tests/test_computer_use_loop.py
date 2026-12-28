@@ -1,170 +1,178 @@
-"""Computer-use closed loop: bounded, verified, and honest about what it did.
-
-The value of this loop is not that it can click things — SCREEN_LOCATE already could.
-It is that every step is confirmed by re-observing the screen, so ELI reports what
-actually happened rather than what it intended. These tests pin that property, the
-budget/stuck limits that keep an agent driving a real mouse from thrashing, and the
-closed step vocabulary.
-"""
-from __future__ import annotations
+"""ELI works an app as a person does: a real mail program (tests/_mail_app.py) on a display of the test's own, with only the
+model's answers given. A step counts by what it changed on the screen, what cannot be taken back is the owner's to say, and
+what worked is done that way again without asking the model."""
+import json
 
 import pytest
 
+from eli.cognition import gguf_inference
 from eli.execution.effectors import computer_use as cu
+from eli.runtime import ways
+
+INBOX = [{"from": "Dana Whitfield", "subject": "Lunch on thursday?", "body": "Does thursday at one work for you?"},
+         {"from": "Sam Okoye", "subject": "The boiler", "body": "It is booked for the 4th."}]
 
 
-@pytest.fixture(autouse=True)
-def _no_real_screen(monkeypatch):
-    """Never touch a real screen from the test suite."""
-    monkeypatch.setattr(cu, "_gate", lambda *a, **k: None)
-    monkeypatch.setattr(cu.time, "sleep", lambda *_a, **_k: None)
+def _step(step, target="", text="", undone="yes", reason="next"):
+    return json.dumps({"reason": reason, "step": step, "target": target, "text": text, "can_be_undone": undone})
 
 
-def _observations(*texts):
-    """Yield a scripted sequence of screens, repeating the last forever."""
-    seq = list(texts)
-    def _obs():
-        t = seq.pop(0) if len(seq) > 1 else seq[0]
-        import hashlib
-        return {"ok": True, "text": t, "ocr": "",
-                "digest": hashlib.sha1(t.encode()).hexdigest(), "screenshot_path": ""}
-    return _obs
+@pytest.fixture
+def model(monkeypatch):
+    """The model's answers in turn; `.asked` is what it was asked. Asked once more than that, it fails the test."""
+    def says(*answers):
+        left = list(answers)
+        says.asked = []
+
+        def answer(prompt, **_k):
+            says.asked.append(prompt)
+            assert left, f"the model was asked once more than it should be: {prompt[-600:]}"
+            return left.pop(0)
+        monkeypatch.setattr(gguf_inference, "chat_completion", answer)
+    return says
+
+
+REPLY = [_step("LOCATE_AND_CLICK", "Dana Whitfield: Lunch on thursday?"), _step("LOCATE_AND_CLICK", "Reply"),
+         _step("TYPE_TEXT", "Text", "thursday works for me"), _step("LOCATE_AND_CLICK", "Send", undone="no"), _step("DONE", reason="it is sent")]
+
+
+def _do(goal, **args):
+    return cu._h_computer_use("COMPUTER_USE", {"goal": goal, **args})
+
+
+def test_a_reply_in_the_owners_words_is_sent(post, model):
+    app = post(INBOX)
+    model(*REPLY)
+    out = _do("reply to Dana saying thursday works for me")
+    assert out["ok"], out["content"]
+    assert app.sent() == [{"to": "Dana Whitfield", "subject": "Re: Lunch on thursday?", "body": "thursday works for me"}]
+    assert "Does thursday at one work for you?" in model.asked[1], "what a step showed is there for the next"
+
+
+def test_the_like_is_done_that_way_again_without_asking_the_model_for_the_steps(post, model):
+    app = post(INBOX)
+    model(*REPLY)
+    _do("reply to Dana saying thursday works for me")
+    model(_step("DONE", reason="it is sent"))
+    out = _do("Reply to Sam saying the 4th is fine, thanks")
+    assert out["ok"], out["content"]
+    assert app.sent()[1] == {"to": "Sam Okoye", "subject": "Re: The boiler", "body": "the 4th is fine, thanks"}
+    assert len(model.asked) == 1
+
+
+def test_a_way_that_stops_working_gives_way_to_the_one_that_does(post, model):
+    app = post(INBOX)
+    model(*REPLY)
+    _do("reply to Dana saying thursday works for me")
+    app.terminate(), app.wait()
+    app = post(INBOX, "--reply-is", "Answer")
+    model(_step("LOCATE_AND_CLICK", "Answer"), *REPLY[2:])
+    assert _do("reply to Dana saying thursday works for me")["ok"]
+    app.terminate(), app.wait()
+    app = post(INBOX, "--reply-is", "Answer")
+    model(REPLY[-1])
+    assert _do("reply to Sam saying all good")["ok"], "the new way is the one that is kept"
+    assert len(app.sent()) == 3
+
+
+def test_what_eli_worded_itself_is_shown_before_it_goes_out(post, model):
+    from eli.runtime.pending_proposal import offered
+    app = post(INBOX)
+    model(*REPLY[:2], _step("TYPE_TEXT", "Text", "Hello Dana, one o'clock is lovely."), REPLY[3])
+    out = _do("answer the message from Dana")
+    assert app.sent() == [] and out["needs_input"] and "Hello Dana, one o'clock is lovely." in out["content"]
+    model(REPLY[3], REPLY[4])
+    assert cu._h_computer_use("COMPUTER_USE", offered("COMPUTER_USE"))["ok"]
+    assert app.sent()[0]["body"] == "Hello Dana, one o'clock is lovely."
+    known = ways.known("screen _mail_app.py", "answer the message from Sam")["steps"]
+    assert [s["target"] for s in known] == ["Sam", "Reply", "Text", "Send"] and known[2]["text"] is None
+
+
+def test_a_click_that_changes_nothing_is_not_reported_as_success(post, model):
+    post(INBOX)
+    model(*[_step("LOCATE_AND_CLICK", "Attach")] * cu._NO_PROGRESS_LIMIT)
+    out = _do("attach the tide tables")
+    assert out["outcome"] == "stuck" and not any(s["ok"] for s in out["steps"])
+    assert "Could not" in out["content"] and ways.known("screen _mail_app.py", "attach the tide tables") == {}
+
+
+def test_a_limit_on_the_steps_is_kept(post, model):
+    post(INBOX)
+    model(*[_step("LOCATE_AND_CLICK", who) for who in ("Dana", "Sam", "Dana")])
+    out = _do("read them all", max_steps=3)
+    assert out["outcome"] == "budget" and len(out["steps"]) == 3
+
+
+def test_giving_up_says_why(post, model):
+    post(INBOX)
+    model(_step("ABORT", reason="there is no message from Priya"))
+    out = _do("reply to Priya saying hello")
+    assert not out["ok"] and "no message from Priya" in out["content"]
+
+
+def test_what_the_goal_asked_to_know_is_in_the_reply_and_what_the_screen_shows_goes_with_it(post, model):
+    post(INBOX)
+    model(_step("LOCATE_AND_CLICK", "Sam Okoye: The boiler"), _step("DONE", text="It is booked for the 4th."))
+    out = _do("find out when the boiler is booked for")
+    assert "It is booked for the 4th." in out["content"] and "It is booked for the 4th." in out["screen"]
+    assert out["changed"] == [], "opening a message changes nothing"
+
+
+def test_with_no_screen_nothing_is_touched(monkeypatch):
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    out = _do("open settings")
+    assert not out["ok"] and out["steps"] == [] and "can't see the screen" in out["content"]
 
 
 def test_missing_goal_asks_rather_than_acting():
     out = cu._h_computer_use("COMPUTER_USE", {})
-    assert out["ok"] is False
-    assert "what you want done" in out["content"]
+    assert not out["ok"] and "what you want done" in out["content"]
 
 
 def test_kill_switch_refuses_to_touch_the_screen(monkeypatch):
     monkeypatch.setenv("ELI_COMPUTER_USE", "0")
-    out = cu._h_computer_use("COMPUTER_USE", {"goal": "click something"})
-    assert out["ok"] is False
-    assert "switched off" in out["content"]
+    assert "switched off" in _do("click something")["content"]
 
 
-def test_blind_loop_refuses_rather_than_pretending(monkeypatch):
-    """If the screen can't be seen, the loop must not drive the mouse anyway."""
-    monkeypatch.setattr(cu, "_observe", lambda: {"ok": False, "text": "", "ocr": "",
-                                                 "digest": "x", "screenshot_path": ""})
-    acted = []
-    monkeypatch.setattr(cu, "_act", lambda s: acted.append(s))
-    out = cu._h_computer_use("COMPUTER_USE", {"goal": "open settings"})
-    assert out["ok"] is False
-    assert acted == [], "must not act while blind"
-    assert "can't see the screen" in out["content"]
+@pytest.mark.parametrize("said", ['{"step":"FORMAT_HARD_DRIVE","target":"","text":"","reason":"no"}', "I would click it", "", "[1]"])
+def test_a_step_there_is_not_is_never_taken(said):
+    assert cu._read_step(said)["step"] == "ABORT"
 
 
-def test_completes_when_the_screen_shows_the_goal_is_done(monkeypatch):
-    monkeypatch.setattr(cu, "_observe", _observations("settings closed", "dark mode is ON"))
-    steps = iter([
-        {"step": "LOCATE_AND_CLICK", "target": "dark mode toggle", "text": "", "reason": "flip it"},
-        {"step": "DONE", "target": "", "text": "", "reason": "dark mode is on"},
-    ])
-    monkeypatch.setattr(cu, "_decide", lambda *a: next(steps))
-    monkeypatch.setattr(cu, "_act", lambda s: {"ok": True, "detail": "clicked it"})
-    out = cu._h_computer_use("COMPUTER_USE", {"goal": "turn on dark mode"})
-    assert out["ok"] is True and out["outcome"] == "done"
-    assert "Done" in out["content"]
-
-
-def test_a_click_that_did_not_land_is_never_reported_as_success(monkeypatch):
-    """The whole point: no fake actions, including physical ones."""
-    monkeypatch.setattr(cu, "_observe", _observations("a screen that never changes"))
-    monkeypatch.setattr(cu, "_decide", lambda *a: {
-        "step": "LOCATE_AND_CLICK", "target": "submit", "text": "", "reason": "submit it"})
-    monkeypatch.setattr(cu, "_act", lambda s: {"ok": False, "detail": "could not find 'submit'"})
-    out = cu._h_computer_use("COMPUTER_USE", {"goal": "submit the form"})
-    assert out["ok"] is False
-    assert all(not s["ok"] for s in out["steps"])
-    assert "could not find" in out["content"]
-
-
-def test_stops_when_stuck_instead_of_burning_the_budget(monkeypatch):
-    monkeypatch.setattr(cu, "_observe", _observations("frozen screen"))
-    monkeypatch.setattr(cu, "_decide", lambda *a: {
-        "step": "LOCATE_AND_CLICK", "target": "next", "text": "", "reason": "advance"})
-    monkeypatch.setattr(cu, "_act", lambda s: {"ok": True, "detail": "clicked"})
-    out = cu._h_computer_use("COMPUTER_USE", {"goal": "advance the wizard", "max_steps": 30})
-    assert out["outcome"] == "stuck"
-    assert len(out["steps"]) == cu._NO_PROGRESS_LIMIT, "should stop at the no-progress limit"
-
-
-def test_step_budget_is_bounded(monkeypatch):
-    seen = {"n": 0}
-    def obs():
-        seen["n"] += 1
-        import hashlib
-        t = f"screen {seen['n']}"
-        return {"ok": True, "text": t, "ocr": "",
-                "digest": hashlib.sha1(t.encode()).hexdigest(), "screenshot_path": ""}
-    monkeypatch.setattr(cu, "_observe", obs)
-    monkeypatch.setattr(cu, "_decide", lambda *a: {
-        "step": "PRESS_KEY", "target": "Tab", "text": "", "reason": "cycle"})
-    monkeypatch.setattr(cu, "_act", lambda s: {"ok": True, "detail": "pressed Tab"})
-    out = cu._h_computer_use("COMPUTER_USE", {"goal": "cycle forever", "max_steps": 4})
-    assert out["outcome"] == "budget"
-    assert len(out["steps"]) == 4
-
-
-def test_abort_is_surfaced_with_its_reason(monkeypatch):
-    monkeypatch.setattr(cu, "_observe", _observations("a login screen"))
-    monkeypatch.setattr(cu, "_decide", lambda *a: {
-        "step": "ABORT", "target": "", "text": "", "reason": "I don't have the password"})
-    out = cu._h_computer_use("COMPUTER_USE", {"goal": "log in"})
-    assert out["ok"] is False and out["outcome"] == "abort"
-    assert "password" in out["content"]
-
-
-def test_step_vocabulary_is_closed(monkeypatch):
-    """An invented step must degrade to ABORT, not be dispatched."""
-    from eli.cognition import gguf_inference
-    monkeypatch.setattr(gguf_inference, "chat_completion",
-                        lambda *a, **k: '{"step":"FORMAT_HARD_DRIVE","target":"","text":"","reason":"no"}')
-    monkeypatch.setattr(cu, "_step_grammar", lambda: None)
+def test_with_no_model_it_says_so():
     decision = cu._decide("do something", "a screen", [])
-    assert decision["step"] == "ABORT"
+    assert decision["step"] == "ABORT" and decision["reason"]
 
 
-def test_unreachable_model_aborts_rather_than_guessing(monkeypatch):
-    from eli.cognition import gguf_inference
-    def boom(*a, **k):
-        raise RuntimeError("model not loaded")
-    monkeypatch.setattr(gguf_inference, "chat_completion", boom)
-    monkeypatch.setattr(cu, "_step_grammar", lambda: None)
-    decision = cu._decide("do something", "a screen", [])
-    assert decision["step"] == "ABORT"
-    assert "could not reach the model" in decision["reason"]
+def test_a_step_the_caller_may_not_take_is_not_taken():
+    from eli.runtime import authority_gate as gate
+    with gate.acting_for(gate.MCP, "a stranger"):
+        res = cu._act({"step": "TYPE_TEXT", "target": "", "text": "hello"})
+    assert not res["ok"] and "typed" not in res["detail"]
 
 
-def test_authority_gate_refusal_blocks_the_step(monkeypatch):
-    monkeypatch.setattr(cu, "_gate", lambda action, args: "not permitted")
-    res = cu._act({"step": "TYPE_TEXT", "target": "", "text": "hello", "reason": ""})
-    assert res["ok"] is False and res["detail"] == "not permitted"
+@pytest.mark.parametrize("goal, written, target, waits", [
+    ("reply to Dana saying thursday works", ["Thursday works."], "Send", False),
+    ("reply to Dana", ["Thursday works."], "Send", True),
+    ("delete the message from Dana", [], "Delete", False),
+    ("tidy my inbox", [], "Delete all", True),
+])
+def test_what_cannot_be_taken_back_is_the_owners_to_say(goal, written, target, waits):
+    step = {"step": "LOCATE_AND_CLICK", "target": target, "text": "", "undone": False}
+    assert cu._theirs_to_say(goal, step, written, "") is waits
+    assert not cu._theirs_to_say(goal, step, written, "Thursday works.")
 
 
 def test_grammar_admits_only_the_step_verbs():
-    from llama_cpp import LlamaGrammar
-    calls = {}
-    real = LlamaGrammar.from_string
-    def spy(gbnf, *a, **k):
-        calls["gbnf"] = gbnf
-        return real(gbnf, *a, **k)
-    LlamaGrammar.from_string = spy
-    try:
-        cu._GRAMMAR_CACHE.clear()
-        assert cu._step_grammar() is not None
-    finally:
-        LlamaGrammar.from_string = real
-        cu._GRAMMAR_CACHE.clear()
-    for verb in cu._STEPS:
-        assert '\\"%s\\"' % verb in calls["gbnf"]
-    assert "FORMAT_HARD_DRIVE" not in calls["gbnf"]
+    import llama_cpp
+    cu._GRAMMAR_CACHE.clear()
+    grammar = cu._step_grammar()
+    assert isinstance(grammar, llama_cpp.LlamaGrammar)
+    assert all('\\"%s\\"' % verb in grammar._grammar for verb in cu._STEPS)
 
 
 def test_action_is_registered_and_reachable():
-    from eli.execution.effectors.registry import registered_actions
     import eli.execution.executor_enhanced as ex
-    assert "COMPUTER_USE" in registered_actions()
-    assert "COMPUTER_USE" in ex.SUPPORTED_ACTIONS
+    from eli.execution.effectors.registry import registered_actions
+    assert "COMPUTER_USE" in registered_actions() and "COMPUTER_USE" in ex.SUPPORTED_ACTIONS

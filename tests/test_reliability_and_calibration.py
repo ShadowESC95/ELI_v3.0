@@ -224,10 +224,10 @@ def test_a_plain_no_denies_what_it_speaks_of_and_agreement_is_no_denial():
 
 
 def test_with_no_features_the_fit_is_the_score_alone():
-    weights, shift = ep.fit_rows([])
-    assert weights == [1.0] + [0.0] * len(ep.FEATURES) and shift == 0.0
-    assert ep.apply_rows(0.7, None, weights, shift) == pytest.approx(0.7)
-    assert ep.apply_rows(0.7, {"mean_logprob": -2.0}, weights, shift) == pytest.approx(0.7)
+    fit = ep.fit_model([], ep.FEATURES)
+    assert fit["weights"] == [1.0] + [0.0] * len(ep.FEATURES) and fit["shift"] == 0.0
+    assert ep.apply_fit(fit, 0.7, None) == pytest.approx(0.7)
+    assert ep.apply_fit(fit, 0.7, {"mean_logprob": -2.0}) == pytest.approx(0.7)
 
 
 def test_a_token_figure_that_tells_right_from_wrong_gains_weight(db):

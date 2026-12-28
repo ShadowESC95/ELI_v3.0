@@ -68,9 +68,10 @@ def own_goal_kind(goal) -> str:
     return next((t for t in _OWN_GOAL_TAGS if t in tags), "")
 
 
-def plan_goal(goal, so_far: str = "", towards: str = "", without: str = "") -> Dict[str, Any]:
+def plan_goal(goal, so_far: str = "", towards: str = "", without: str = "", only: str = "") -> Dict[str, Any]:
     """Resolve a goal's objective to a concrete action: its next one, when `so_far` tells what its steps gave and
-    `towards` which of the things it asks for is next, `without` an action that has got it nowhere.
+    `towards` which of the things it asks for is next, `without` an action that has got it nowhere, `only` the action
+    that did this before, whose arguments are to be worked out.
 
     The owner's goals go through the grammar-constrained intent resolver, so the planned action is
     always a capability that exists, so a goal cannot talk ELI into inventing one. ELI's own goals are
@@ -91,7 +92,7 @@ def plan_goal(goal, so_far: str = "", towards: str = "", without: str = "") -> D
                 "objective": objective, "own_kind": kind}
     try:
         from eli.cognition.llm_intent import DEFERRED, next_step
-        parsed = next_step(towards or objective, so_far, without) or {}
+        parsed = next_step(towards or objective, so_far, without, only) or {}
     except Exception as e:
         log.debug("goal_execution: planning failed", exc_info=True)
         return {"ok": False, "reason": f"could not plan this goal ({e})"}
@@ -210,8 +211,13 @@ def execute_goal(goal, *, dry_run: bool = False, user_confirmed: bool = False,
     trace["executed"] = True
     trace["outcome"] = {"ok": "done", "started": "started"}.get(execution_outcome(result), "failed")
     trace["job"] = result.get("job_id")
-    trace["detail"] = head_and_tail(str(result.get("response") or result.get("content") or result.get("error") or "").strip())
+    trace["detail"] = head_and_tail(str(result.get("response") or result.get("content") or result.get("error") or "").strip()
+                                    + (f"\n\nON THE SCREEN AFTER IT:\n{result['screen']}" if result.get("screen") and not result.get("carry_on") else ""))
     trace["action"] = action
+    trace["changed"] = list(result.get("changed") or [])
+    if result.get("carry_on"):
+        trace.update(outcome="needs_approval", go_on={**plan, "args": result["carry_on"]})
+        return trace
     from eli.execution.route_contracts import changes_something
     if trace["outcome"] != "failed" and changes_something(action):
         from eli.cognition.epistemics import ACT, assess

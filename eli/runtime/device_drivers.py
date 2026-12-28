@@ -671,15 +671,15 @@ class BluetoothDriver(Driver):
 
     @staticmethod
     def _bt_error_hint(out: str, action: str) -> str:
+        from eli.runtime import bt_platform as bp
         low = (out or "").lower()
         if "adapter is down" in low or "hciconfig" in low or "cannot allocate memory" in low:
-            return (out or "").strip()[:300] or "Bluetooth stuck — run: sudo bash scripts/eli_bt_reset.sh"
+            return (out or "").strip()[:300] or f"Bluetooth stuck — run: {bp.LINUX_RESET}"
         if "no resources" in low or "error.failed" in low:
-            return "Bluetooth dongle stuck (No Resources) — unplug USB dongle, wait 5s, replug, then: sudo bash scripts/eli_bt_reset.sh"
+            return f"Bluetooth dongle stuck (No Resources) — unplug it, wait 5s, plug it in again, then: {bp.LINUX_RESET}"
         if "page timeout" in low or "connectionattemptfailed" in low:
             return "Device not in pairing mode — open the case / hold power until the LED flashes, then tap Pair"
-        if "failed to set power on" in low or "org.bluez.error.failed" in low:
-            from eli.runtime import bt_platform as bp
+        if "failed to set power on" in low:
             return "Bluetooth adapter is off — " + bp.recovery_hint()
         if "authentication failed" in low or "rejected" in low:
             return "Pairing rejected — accept the prompt on the device, then tap Pair again"

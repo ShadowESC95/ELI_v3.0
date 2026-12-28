@@ -76,7 +76,10 @@ def test_the_archive_keeps_every_candidate_and_only_a_verified_fix_is_adopted(pr
     assert e.adopt_candidate(bad["candidate_id"])["applied"] is False
     res = e.adopt_candidate(good["candidate_id"])
     assert res["applied"] and "a + b" in (project / "eli" / "calc.py").read_text()
-    archive = {c["id"]: c for c in e.candidate_archive()}
+    conn = e.memory._get_connection()
+    archive = {r[0]: dict(zip(("status", "verdict", "hypothesis"), r[1:]))
+               for r in conn.execute("SELECT id, status, verdict, hypothesis FROM code_patches").fetchall()}
+    conn.close()
     assert archive[good["candidate_id"]]["status"] == "probationary" and archive[bad["candidate_id"]]["verdict"] == "regression"
     assert archive[good["candidate_id"]]["hypothesis"] == "add subtracts"
 

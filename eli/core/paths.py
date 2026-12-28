@@ -617,11 +617,6 @@ def models_root() -> Path:
 def gguf_models_dir() -> Path:
     return models_root() / "gguf" / "base"
 
-def embedding_models_dir() -> Path:
-    return models_root() / "embeddings"
-
-
-
 def training_path(value: str | os.PathLike) -> Path:
     """A path the LoRA targets and the dataset tools name ("training/datasets/…", "training/runs/…"),
     where ELI keeps its training state: learning_dir() (the checkout's training/ in a source tree, the
@@ -700,8 +695,6 @@ class EliPaths:
     def agent_db(self): return agent_db_path()
     @property
     def memory_db(self): return memory_db_path()
-    @property
-    def knowledge_graph_db(self): return knowledge_graph_db_path()
     @property
     def db(self): return memory_db_path()
     @property

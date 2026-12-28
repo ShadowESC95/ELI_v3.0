@@ -57,8 +57,6 @@ ROOM_OF = {
 SHARED_KINDS = ("proposal", "diagnosis", "lesson", "act", "note")
 DECISIONS = ("shown", "held", "kept", "raised", "dropped", "taken", "declined", "tried", "advised", "told",
              "proposed", "adopted", "pinned")
-OUTCOMES = ("right", "wrong", "done", "undone", "dropped", "stood", "rejected")
-
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS thoughts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -384,5 +382,5 @@ def for_feed(limit: int = 40, *, user_id: Optional[str] = None, db_path=None) ->
     return out
 
 
-__all__ = ["DAYS", "DECISIONS", "OUTCOMES", "ROOM_OF", "SHARED_KINDS", "about", "by_id", "for_feed", "recent", "record",
+__all__ = ["DAYS", "DECISIONS", "ROOM_OF", "SHARED_KINDS", "about", "by_id", "for_feed", "recent", "record",
            "room_of", "settle", "settle_prefix", "words"]

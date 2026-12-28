@@ -19,9 +19,8 @@ def test_system_agent_includes_now_playing():
 
 
 def test_liked_songs_request_detection():
-    assert em._spotify_is_liked_songs_request("liked songs")
-    assert em._spotify_is_liked_songs_request("my liked songs")
-    assert not em._spotify_is_liked_songs_request("workout")
+    from eli.integrations.media.spotify_intent import is_liked_songs
+    assert is_liked_songs("liked songs") and is_liked_songs("my liked songs") and not is_liked_songs("workout")
 
 
 def test_now_playing_empty_state(monkeypatch):

@@ -1,36 +1,27 @@
-"""Tests for P3 voice intent — barge-in and TTS cancel hooks."""
+"""What is said over ELI's voice (perception/voice_intent), on the one voice itself."""
 from __future__ import annotations
 
-from eli.perception.voice_intent import (
-    cancel_tts_if_speaking,
-    classify_partial_transcript,
-    on_partial_transcript,
-    register_tts_cancel_hook,
-    set_tts_speaking,
-)
+import pytest
+
+from eli.perception.tts_router import one_voice
+from eli.perception.voice_intent import classify_partial_transcript, on_partial_transcript
+
+
+@pytest.mark.parametrize("said, silenced", [("stop talking please", True), ("wait", True), ("what is the weather today", False)])
+def test_telling_eli_to_stop_silences_it(said, silenced):
+    stopped = []
+    turn = one_voice().take(stop=lambda: stopped.append(True))
+    waiting = one_voice().take()
+    try:
+        intent = on_partial_transcript(said, is_final=True)
+        assert intent.should_barge_in is silenced
+        assert bool(stopped) is silenced and turn.cut.is_set() is silenced and waiting.cut.is_set() is silenced
+        assert one_voice().pending() == (0 if silenced else 2)
+    finally:
+        one_voice().done(turn)
+        one_voice().done(waiting)
 
 
 def test_barge_in_detected_on_partial():
     intent = classify_partial_transcript("stop wait", is_final=False)
-    assert intent.should_barge_in is True
-    assert intent.intent in ("barge_in", "cancel_tts", "interrupt")
-
-
-def test_cancel_tts_hook_invoked():
-    called = {"n": 0}
-
-    def _cancel():
-        called["n"] += 1
-
-    register_tts_cancel_hook(_cancel)
-    set_tts_speaking(True)
-    intent = on_partial_transcript("stop talking please", is_final=True)
-    assert intent.should_cancel_tts is True
-    assert called["n"] >= 1
-    set_tts_speaking(False)
-
-
-def test_normal_speech_not_barge_in():
-    intent = classify_partial_transcript("what is the weather today", is_final=True)
-    assert intent.should_barge_in is False
-    assert intent.intent == "continue"
+    assert intent.should_barge_in is True and intent.intent == "barge_in"

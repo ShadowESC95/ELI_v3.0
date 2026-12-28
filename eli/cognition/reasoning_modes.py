@@ -636,16 +636,6 @@ def orchestrator_planner_mode(mode: object) -> str:
     }.get(key, "balanced")
 
 
-def mode_orchestrator_depth(mode: object) -> str:
-    """Gradient depth for CHAT orchestrator: light → standard → full (not a binary cliff)."""
-    key = canonical_mode(mode)
-    if key == "quick":
-        return "light"
-    if key in {"chain_of_thought", "self_consistency"}:
-        return "standard"
-    return "full"
-
-
 def mode_chat_agent_profile(mode: object, *, code_query: bool = False) -> Optional[Set[str]]:
     """Return agent names for CHAT fan-out, or None for broad (all enabled).
 
@@ -663,4 +653,3 @@ def mode_chat_agent_profile(mode: object, *, code_query: bool = False) -> Option
     if key == "self_consistency":
         return None
     return None
-

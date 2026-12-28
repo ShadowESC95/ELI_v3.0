@@ -12,14 +12,11 @@ def test_linear_chain_layers():
     g = build_dag({"A": [], "B": ["A"], "C": ["B"]})
     assert g.topological_order() == ["A", "B", "C"]
     assert g.topological_layers() == [["A"], ["B"], ["C"]]
-    assert g.critical_path_length() == 3
 
 
-def test_diamond_layers_and_closure():
+def test_diamond_layers():
     g = build_dag({"A": [], "B": ["A"], "C": ["A"], "D": ["B", "C"]})
     assert g.topological_layers() == [["A"], ["B", "C"], ["D"]]
-    assert g.ancestors("D") == {"A", "B", "C"}
-    assert g.descendants("A") == {"B", "C", "D"}
 
 
 def test_independent_nodes_single_layer():

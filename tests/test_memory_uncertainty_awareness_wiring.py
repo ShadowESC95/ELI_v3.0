@@ -23,7 +23,6 @@ from eli.world import world_event_bus
 @pytest.fixture()
 def mem(tmp_path):
     m = Memory(db_path=tmp_path / "test_memory.sqlite3")
-    m.init_db()
     return m
 
 

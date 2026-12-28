@@ -270,13 +270,6 @@ _STEP_TOPIC = {
     "style": "how they like to be worked with — the answer style and back-and-forth they prefer",
     "focus": "what they most want you (ELI) around for",
 }
-_STEP_SCAFFOLD = {
-    "role": (_ROLE_OPTIONS, "Pick a letter, or just tell me in your own words."),
-    "style": (_STYLE_OPTIONS, "Pick a number, or describe the kind of back-and-forth you enjoy."),
-    "focus": (_FOCUS_OPTIONS, "A–D, or tell me what you're hoping I'll take off your plate."),
-}
-
-
 def _known_facts(answers: Dict[str, Any]) -> str:
     bits = []
     if answers.get("name"):  bits.append(f"they're called {answers['name']}")

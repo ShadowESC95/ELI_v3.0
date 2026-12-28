@@ -84,8 +84,7 @@ def test_a_summary_of_a_fact_is_not_independent_evidence(mem):
     c = mem.store_memory("A second separate note says the lease starts in March", source="user")["id"]
     mem.link_derivation(b, [a], "summary")
     assert mem.lineage_root(b) == a
-    assert mem.independent_sources([a, b]) == 1
-    assert mem.independent_sources([a, b, c]) == 2
+    assert {mem.lineage_root(i) for i in (a, b, c)} == {a, c}
 
 
 def test_forget_candidates_lists_what_would_go(mem):

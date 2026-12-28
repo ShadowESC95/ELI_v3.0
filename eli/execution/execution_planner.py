@@ -6,27 +6,6 @@ from eli.runtime.pipeline_models import RouteDecision, ExecutionPlan, PlanStep
 from eli.runtime.response_contracts import contract_for_action
 
 
-def build_route_decision(user_input: str, routed: Dict[str, Any] | Any) -> RouteDecision:
-    if isinstance(routed, dict):
-        action = str(routed.get("action") or "CHAT")
-        args = routed.get("args") if isinstance(routed.get("args"), dict) else {}
-        conf = float(routed.get("confidence") or 0.0)
-        meta = routed.get("meta") if isinstance(routed.get("meta"), dict) else {}
-    else:
-        action = str(getattr(routed, "action", "CHAT"))
-        args = getattr(routed, "args", {}) if isinstance(getattr(routed, "args", {}), dict) else {}
-        conf = float(getattr(routed, "confidence", 0.0) or 0.0)
-        meta = getattr(routed, "meta", {}) if isinstance(getattr(routed, "meta", {}), dict) else {}
-
-    return RouteDecision(
-        user_input=str(user_input or ""),
-        action=action,
-        args=args,
-        confidence=conf,
-        meta=meta,
-    )
-
-
 def _steps(*items: tuple[str, str, Dict[str, Any] | None]) -> List[PlanStep]:
     out: List[PlanStep] = []
     for name, kind, cfg in items:
@@ -104,4 +83,3 @@ def build_execution_plan(rd: RouteDecision, agent_profile: List[str] | None = No
         steps=steps,
         response_provider=c.provider,
     )
-

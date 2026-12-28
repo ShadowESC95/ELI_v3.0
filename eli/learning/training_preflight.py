@@ -33,16 +33,6 @@ def module_report() -> dict[str, dict[str, bool]]:
     return {name: {"available": module_available(name)} for name in REQUIRED_MODULES}
 
 
-def _guard_plan_for_target(target: str) -> dict[str, Any]:
-    if hasattr(guard, "build_training_plan"):
-        return guard.build_training_plan(target)
-
-    if hasattr(guard, "_build_training_plan"):
-        return guard._build_training_plan(target)
-
-    raise RuntimeError("No compatible LoRA guard plan builder found.")
-
-
 def preflight_target(
     target: str,
     base_model_path=None,
@@ -52,7 +42,7 @@ def preflight_target(
     modules = module_report()
     missing_modules = [k for k, v in modules.items() if not v["available"]]
 
-    guard_plan = _guard_plan_for_target(target)
+    guard_plan = guard.build_training_plan(target)
     requested_base = (
         base_model_path
         or guard_plan.get("config", {}).get("base_model_path")

@@ -46,7 +46,6 @@ DEFAULTS: Dict[str, Any] = {
     "custom_model_path": "",
     "ollama_host": "http://localhost:11434",
     "ollama_model": "",
-    "persona_file": "",
     "user_name": "",
     "user_text_color": "#4DA3FF",
     "image_style_profile": "auto",
@@ -138,10 +137,6 @@ DEFAULTS: Dict[str, Any] = {
 
     "ui_ground_backend": "none",
     "ui_ground_model_path": "",
-    "computer_use_backend": "none",
-    "computer_use_model_path": "",
-    "allow_remote_grounding": False,
-    "screen_locate_backends": ["atspi", "vl_ground", "ocr"],
     "screen_analysis_depth": "standard",
     "screen_analysis_use_memory": True,
     "screen_analysis_use_research": True,
@@ -205,7 +200,6 @@ ENV_TO_KEY = {
     "ELI_CUSTOM_MODEL_PATH": "custom_model_path",
     "ELI_OLLAMA_HOST": "ollama_host",
     "ELI_OLLAMA_MODEL": "ollama_model",
-    "ELI_PERSONA_FILE": "persona_file",
     "ELI_USER_NAME": "user_name",
     "ELI_USER_TEXT_COLOR": "user_text_color",
     "ELI_N_CTX": "n_ctx",
@@ -258,11 +252,23 @@ BOOL_KEYS = {"use_mmap", "use_mlock", "auto_speak", "mic_enabled",
 
 _MIGRATION_LOGGED = False
 _HEAL_LOGGED = False
-_LAST_LOAD_SETTINGS_FILE_CORRUPT = False
+_SETTINGS_KEPT_ASIDE = ""
 
 
-def settings_file_was_corrupt_on_last_load() -> bool:
-    return _LAST_LOAD_SETTINGS_FILE_CORRUPT
+def settings_kept_aside() -> str:
+    """Where the settings file of this session is that could not be read, "" when it could: ELI runs on the built-in settings,
+    and what is saved from then on is a new file."""
+    return _SETTINGS_KEPT_ASIDE
+
+
+def _not_readable(settings_file: Path, why: Any) -> None:
+    global _SETTINGS_KEPT_ASIDE
+    from eli.core.secure_io import keep_aside
+    copy = keep_aside(settings_file)
+    if copy != _SETTINGS_KEPT_ASIDE:
+        log.warning("[SETTINGS] %s could not be read (%s): the built-in settings are used, and a copy of it is at %s",
+                    settings_file, why, copy or "no other place")
+    _SETTINGS_KEPT_ASIDE = copy or str(settings_file)
 
 
 def _coerce_value(key: str, value: Any) -> Any:
@@ -462,13 +468,12 @@ def _heal_model_paths(settings: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
 
 
 def _load_settings_unsanitized(*, apply_env_overlay: bool = True) -> Dict[str, Any]:
-    global _MIGRATION_LOGGED, _LAST_LOAD_SETTINGS_FILE_CORRUPT
+    global _MIGRATION_LOGGED
     settings = dict(DEFAULTS)
     settings_file = _settings_file()
 
     raw: Dict[str, Any] = {}
     read_text = ""
-    _LAST_LOAD_SETTINGS_FILE_CORRUPT = False
     if settings_file.exists():
         try:
             read_text = settings_file.read_text(encoding="utf-8")
@@ -476,14 +481,9 @@ def _load_settings_unsanitized(*, apply_env_overlay: bool = True) -> Dict[str, A
             if isinstance(parsed, dict):
                 raw = parsed
             else:
-                _LAST_LOAD_SETTINGS_FILE_CORRUPT = True
-        except Exception as exc:
-            _LAST_LOAD_SETTINGS_FILE_CORRUPT = True
-            log.warning(
-                "[SETTINGS] %s exists but could not be parsed (%s) — falling back "
-                "to built-in defaults, NOT your saved configuration",
-                settings_file, exc,
-            )
+                _not_readable(settings_file, "it does not hold settings by name")
+        except (OSError, ValueError) as exc:
+            _not_readable(settings_file, exc)
 
     migrated_data, migrated_keys = _bring_up_to_date(raw)
     if migrated_keys and raw:
@@ -582,8 +582,10 @@ def _save_settings_locked(settings: Dict[str, Any]) -> None:
             parsed = json.loads(settings_file.read_text(encoding="utf-8"))
             if isinstance(parsed, dict):
                 existing = parsed
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
+            else:
+                _not_readable(settings_file, "it does not hold settings by name")
+        except (OSError, ValueError) as exc:
+            _not_readable(settings_file, exc)
 
     existing, _ = _bring_up_to_date(existing)
 

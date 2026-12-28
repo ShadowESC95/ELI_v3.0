@@ -259,18 +259,6 @@ def save_world_model(model: Optional[WorldModel] = None) -> Path:
         return p
 
 
-def set_preferred_name(name: str, confidence: float = 1.0) -> None:
-    name = str(name or "").strip()
-    if not name:
-        return
-    with _LOCK:
-        wm = get_world_model()
-        wm.identity.preferred_name = name
-        wm.identity.confidence = float(confidence)
-        wm.identity.updated_at = time.time()
-        save_world_model(wm)
-
-
 def merge_runtime_snapshot(snapshot: Dict[str, Any]) -> None:
     snap = _portable_dict(dict(snapshot or {}))
     with _LOCK:

@@ -13,7 +13,6 @@
   "provider": "custom_gguf",
   "ollama_host": "http://localhost:11434",
   "ollama_model": "",
-  "persona_file": "",
   "user_name": "",
   "user_text_color": "#4DA3FF",
   "top_p": 0.95,

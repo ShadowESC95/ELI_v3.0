@@ -166,11 +166,5 @@ def speed_passes(n: int) -> int:
     return max(1, min(n, int(round(1 + frac * (n - 1)))))
 
 
-def clear_cache() -> None:
-    global _speed_ema
-    _CACHE.clear()
-    _speed_ema = 0.0
-
-
-__all__ = ["detect_tier", "tier_scale", "clear_cache",
+__all__ = ["detect_tier", "tier_scale", 
            "record_speed", "measured_tok_s", "speed_passes"]

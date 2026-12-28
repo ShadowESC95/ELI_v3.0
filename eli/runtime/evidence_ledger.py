@@ -36,13 +36,6 @@ def _signature(parts: Iterable[Any]) -> str:
 _GENESIS = "ELI-AUDIT-GENESIS"
 _SEP = "\x1f"
 
-_CHAIN_FIELDS = (
-    "ts", "event_type", "source", "action", "subject", "content", "payload_json",
-    "severity", "outcome", "confidence", "reusable", "session_id", "user_id",
-    "request_id", "signature",
-)
-
-
 def _audit_key() -> Optional[bytes]:
     """The HMAC key for the audit chain: $ELI_AUDIT_HMAC_KEY, else a 0600 file beside the
     config (NOT beside the DB). Created on first use. None only if it can't be read/made."""
@@ -863,4 +856,3 @@ def action_chances(*, since: float, db_path: Optional[str | Path] = None) -> Lis
         except (ValueError, TypeError, KeyError):
             continue
     return out
-

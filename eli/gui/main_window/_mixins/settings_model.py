@@ -2457,8 +2457,12 @@ class SettingsModelMixin:
         """Load settings via runtime_settings (single canonical source)."""
         self._first_run_complete = False
         try:
-            from eli.core.runtime_settings import load_settings as _rs_load
+            from eli.core.runtime_settings import load_settings as _rs_load, settings_kept_aside
             s = _rs_load() or {}
+            if settings_kept_aside():
+                told = f"Your settings file could not be read, so ELI started with its own settings. Yours is kept at {settings_kept_aside()}."
+                self.system_recommendation_label.setText(told)
+                self.status_signal.emit(told)
         except Exception as e:
             print(f"⚠️ Failed to load runtime settings: {e}")
             s = {}
@@ -2718,7 +2722,6 @@ class SettingsModelMixin:
                 "screen_analysis_use_memory": bool(self._sc_use_memory_cb.isChecked()),
                 "screen_analysis_use_research": bool(self._sc_use_research_cb.isChecked()),
                 "ui_ground_backend": self._sc_ground_combo.currentData() or "none",
-                "computer_use_backend": self._sc_agent_combo.currentData() or "none",
                 "ambient_vision_enabled": bool(self._sc_ambient_cb.isChecked()),
                 "ambient_vision_interval": int(self._sc_interval_spin.value()),
             })

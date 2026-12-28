@@ -214,11 +214,6 @@ def clear_settings_identity(path: Path) -> bool:
     return changed
 
 
-def clear_settings_name(path: Path) -> bool:
-    """Backward-compatible alias — clears full identity block in settings."""
-    return clear_settings_identity(path)
-
-
 def reset_persona_overlay() -> bool:
     """Empty persona.auto.txt: what ELI likes, dislikes and holds goes with the memory it came from."""
     try:

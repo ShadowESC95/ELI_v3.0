@@ -312,7 +312,7 @@ def test_the_embedder_is_found_where_it_is_downloaded(tmp_path, monkeypatch, own
         monkeypatch.setattr(P, "data_dir", lambda: tmp_path / "data")
     else:
         monkeypatch.setenv("ELI_MODELS_DIR", str(tmp_path / "llm"))
-    entry = next(e for e in model_download.AUX_MODELS if e["key"] == "embedder")
+    entry = model_download.get_aux("embedder")
     downloaded = P.models_dir() / entry["subdir"] / entry["filename"]
     downloaded.parent.mkdir(parents=True)
     downloaded.write_bytes(b"GGUF")

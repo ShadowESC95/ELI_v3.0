@@ -13,7 +13,7 @@ requires_linux = pytest.mark.skipif(sys.platform != "linux", reason="Linux sysfs
 
 def test_intel_integrated_profile_fields():
     hw = hp.HardwareProfile(ram_gb=16.0, available_ram_gb=10.0)
-    hp._apply_intel_integrated_profile(hw, "Intel Iris Xe Graphics")
+    hp._apply_integrated_gpu_profile(hw, "Intel Iris Xe Graphics", "intel")
     assert hw.has_gpu is True
     assert hw.gpu_vendor == "intel"
     assert hw.gpu_integrated is True
@@ -130,7 +130,7 @@ def test_detect_hardware_is_cached(monkeypatch):
     def _fake_impl():
         calls["n"] += 1
         hw = hp.HardwareProfile()
-        hp._apply_intel_integrated_profile(hw, "Intel Iris Xe Graphics")
+        hp._apply_integrated_gpu_profile(hw, "Intel Iris Xe Graphics", "intel")
         return hw
 
     monkeypatch.setattr(hp, "_detect_hardware_impl", _fake_impl)

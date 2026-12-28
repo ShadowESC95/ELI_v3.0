@@ -430,7 +430,7 @@ def test_news_relevance_filter_does_not_return_unrelated_hackernews(tmp_path):
             },
         ])
 
-        hits = fetcher.get_relevant("physics", limit=5)
+        hits = fetcher.get_recent(limit=5, topic="physics")
     assert hits
     assert all("HackerNews" not in h["source"] for h in hits)
     assert any("Quantum sensor" in h["title"] for h in hits)

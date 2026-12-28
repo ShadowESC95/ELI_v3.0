@@ -368,10 +368,14 @@ def locate_on_screen(
                         _res["clicked"] = True
                         _res["click_method"] = f"atspi:{_inv.get('action_used')}"
                     else:
-                        from eli.perception.os_controller import mouse_click as _mc
-                        _c = _mc(x=int(_top["cx"]), y=int(_top["cy"]))
+                        from eli.perception import os_controller as _os
+                        if _ui.places_are_on_the_screen():
+                            _c, _res["click_method"] = _os.mouse_click(x=int(_top["cx"]), y=int(_top["cy"])), "coordinate"
+                        elif _inv.get("focused"):
+                            _c, _res["click_method"] = _os.press_key("enter"), "cursor and Enter"
+                        else:
+                            _c = {"ok": False, "error": f"{_inv.get('error')}, and where it is on the screen is not known"}
                         _res["clicked"] = bool(_c.get("ok"))
-                        _res["click_method"] = "coordinate"
                         if not _res["clicked"]:
                             _res["click_error"] = str(_c.get("error") or "click failed")
                 _desc = _ui.describe(_top)

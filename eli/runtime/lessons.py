@@ -284,12 +284,12 @@ def _in_force(row: Dict[str, Any]) -> bool:
 
 
 def about(row: Dict[str, Any]) -> str:
-    """What a lesson is about, in words: "replies" ("rejected replies" for one learned from those), "tasks", an action's
-    name as words, else what it names (a file)."""
+    """What a lesson is about, in words: "replies" ("rejected replies" for one learned from those), "tasks", how something was
+    done (runtime/ways), an action's name as words, else what it names (a file)."""
     from eli.runtime.action_outcomes import plain
     named = str(row.get("applies_to") or "")
     replies = "rejected replies" if row.get("category") == REJECTED else "replies"
-    return {REPLY: replies, TASK: "tasks"}.get(str(row.get("kind"))) or (
+    return {REPLY: replies, TASK: "tasks", "WAY": f"how to do it ({row.get('unit')})"}.get(str(row.get("kind"))) or (
         plain(named) if re.fullmatch(r"[A-Z][A-Z0-9_]*", named) else named)
 
 
@@ -402,18 +402,6 @@ def _carried(checks: Any, helped: Any, base_rate: Any, base_n: Any) -> Optional[
     too little has been seen to say."""
     verdict = _verdict((float(helped or 0), float(checks or 0)), _before(base_rate, base_n))
     return None if verdict is None else verdict is False
-
-
-def transfers(lesson_id: int, *, conn: Optional[sqlite3.Connection] = None) -> Optional[bool]:
-    """_carried for one lesson."""
-    conn, own = _own(conn)
-    try:
-        row = conn.execute("SELECT transfer_checks, transfer_helped, baseline_rate, baseline_n FROM lessons "
-                           "WHERE id = ?", (int(lesson_id),)).fetchone()
-        return _carried(*row) if row else None
-    finally:
-        if own:
-            conn.close()
 
 
 def for_choosing(actions: List[str], *, limit: int = 3) -> Tuple[str, Dict[str, Dict[str, List[int]]]]:
@@ -1192,4 +1180,4 @@ def report(*, conn: Optional[sqlite3.Connection] = None) -> List[Dict[str, Any]]
 
 __all__ = ["ACTION", "HOLD", "LEVERS", "PARSER_FIRST", "PROVEN_FIRST", "REPAIR", "REPLY", "applicable", "for_choosing",
            "from_failure_clusters", "held", "judge", "lever", "levers", "listed", "observe_reply", "observe_step", "open_lever",
-           "propose", "record_outcome", "about", "reply_brief", "observe_rejection", "REPLY_HEADING", "try_reply_lesson", "TASK", "for_task", "from_finished_task", "lines", "showing", "report", "review", "scope_from_history", "transfers"]
+           "propose", "record_outcome", "about", "reply_brief", "observe_rejection", "REPLY_HEADING", "try_reply_lesson", "TASK", "for_task", "from_finished_task", "lines", "showing", "report", "review", "scope_from_history", ]

@@ -949,7 +949,7 @@ def render_poster(ctx: RenderContext) -> Image.Image:
 
 
 def render_emblem(ctx: RenderContext) -> Image.Image:
-    w, h, p, py = ctx.w, ctx.h, ctx.palette, ctx.random
+    w, h, p = ctx.w, ctx.h, ctx.palette
     img = vertical_gradient(w, h, darken(p.dark, 0.08), p.mid, p.dark, 0.5).convert("RGBA")
     draw = ImageDraw.Draw(img, "RGBA")
     cx, cy = w // 2, h // 2

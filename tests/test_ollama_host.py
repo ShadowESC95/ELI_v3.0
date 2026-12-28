@@ -63,17 +63,16 @@ def test_custom_port_is_preserved_in_fallback():
         "http://localhost:9999", "http://127.0.0.1:9999"]
 
 
-def test_lan_host_is_registered_with_netguard():
+def test_lan_host_is_registered_with_netguard(monkeypatch):
     """Ollama on another machine is a deliberate local service, not internet access;
     offline-by-default previously blocked it with no explanation."""
     from eli.core import netguard
     host = "192.168.77.88"
-    netguard.unregister_local_service(host)
+    monkeypatch.setattr(netguard, "_LOCAL_SERVICES", set())
     client._registered_hosts.discard(f"http://{host}:11434")
     assert not netguard._is_local_host(host)
     client._allow_via_netguard(f"http://{host}:11434")
     assert netguard._is_local_host(host)
-    netguard.unregister_local_service(host)
 
 
 def test_install_hint_is_os_specific(as_host):

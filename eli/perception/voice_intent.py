@@ -1,4 +1,4 @@
-"""Voice intent layer — partial STT, barge-in, and TTS cancel hooks.
+"""Voice intent layer — partial STT, and what is said over ELI's voice.
 
 Productizes streaming voice behavior cross-platform: works wherever STT/TTS
 backends are available; degrades gracefully when they are not.
@@ -26,7 +26,6 @@ _CANCEL_TTS_RE = re.compile(
 
 _lock = threading.Lock()
 _tts_speaking = False
-_tts_cancel_hook: Optional[Callable[[], None]] = None
 
 
 @dataclass
@@ -38,13 +37,6 @@ class PartialIntent:
     should_cancel_tts: bool = False
     intent: str = "continue"
     ts: float = field(default_factory=time.time)
-
-
-def register_tts_cancel_hook(fn: Callable[[], None]) -> None:
-    """Register a callback invoked when the user barges in during TTS."""
-    global _tts_cancel_hook
-    with _lock:
-        _tts_cancel_hook = fn
 
 
 def set_tts_speaking(active: bool) -> None:
@@ -59,18 +51,9 @@ def is_tts_speaking() -> bool:
 
 
 def cancel_tts_if_speaking() -> bool:
-    """Request TTS cancellation if speech is active. Returns True if cancelled."""
-    with _lock:
-        if not _tts_speaking or _tts_cancel_hook is None:
-            return False
-        hook = _tts_cancel_hook
-    try:
-        hook()
-        set_tts_speaking(False)
-        return True
-    except Exception:
-        log.debug("TTS cancel hook failed", exc_info=True)
-        return False
+    """Silence ELI if it is speaking, with whatever voice (tts_router.stop_speaking). Whether it was."""
+    from eli.perception.tts_router import stop_speaking
+    return stop_speaking() > 0
 
 
 def classify_partial_transcript(
@@ -92,7 +75,7 @@ def classify_partial_transcript(
     elif is_final and should_barge:
         intent = "interrupt"
 
-    if should_barge and is_tts_speaking():
+    if should_barge:
         cancel_tts_if_speaking()
 
     return PartialIntent(

@@ -1,6 +1,5 @@
 """'Continue the X project' must reach a real, evidence-backed task lookup — the router's
 RESUME_TASK pre-route plus its executor handler, end to end."""
-import time
 
 import pytest
 
@@ -32,11 +31,10 @@ def test_full_round_trip_finds_a_stale_task_and_states_staleness():
     g = gs.open_task("ORBIT project", "build the ORBIT ingestion pipeline", ["must stay offline-first"])
     gs.record_task_event(g.goal_id, "decision", "use SQLite for the staging store")
     gs.record_task_event(g.goal_id, "question", "still need to figure out retry backoff")
-    goals = gs.load_goals()
-    for gg in goals:
-        if gg.goal_id == g.goal_id:
-            gg.updated_at -= 40 * 86400
-    gs.save_goals(goals)
+    with gs.editing() as goals:
+        for gg in goals:
+            if gg.goal_id == g.goal_id:
+                gg.updated_at -= 40 * 86400
 
     routed = route("continue the ORBIT project")
     assert routed["action"] == "RESUME_TASK"

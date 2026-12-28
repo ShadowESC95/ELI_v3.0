@@ -720,18 +720,6 @@ class TabsMixin:
         )
         cfg_form.addRow("Precision UI click", self._sc_ground_combo)
 
-        self._sc_agent_combo = QComboBox()
-        for label, val in [
-            ("Off", "none"),
-            ("Auto — UI-TARS-style GGUF if present", "auto"),
-            ("Local GGUF (UI-TARS / computer-use)", "local_gguf"),
-        ]:
-            self._sc_agent_combo.addItem(label, val)
-        self._sc_agent_combo.setToolTip(
-            "Multi-step desktop agent (local only). Requires a computer-use GGUF in models/."
-        )
-        cfg_form.addRow("Computer-use agent", self._sc_agent_combo)
-
         self._sc_ambient_cb = QCheckBox("Ambient screen watch (periodic local glances → memory)")
         self._sc_ambient_cb.setStyleSheet("color:#dbeafe;")
         cfg_form.addRow("", self._sc_ambient_cb)
@@ -827,9 +815,6 @@ class TabsMixin:
         gidx = self._sc_ground_combo.findData(str(s.get("ui_ground_backend", "none") or "none"))
         if gidx >= 0:
             self._sc_ground_combo.setCurrentIndex(gidx)
-        aidx = self._sc_agent_combo.findData(str(s.get("computer_use_backend", "none") or "none"))
-        if aidx >= 0:
-            self._sc_agent_combo.setCurrentIndex(aidx)
         self._sc_ambient_cb.setChecked(bool(s.get("ambient_vision_enabled", False)))
         try:
             self._sc_interval_spin.setValue(int(s.get("ambient_vision_interval", 300) or 300))
@@ -844,7 +829,6 @@ class TabsMixin:
                 "screen_analysis_use_memory": bool(self._sc_use_memory_cb.isChecked()),
                 "screen_analysis_use_research": bool(self._sc_use_research_cb.isChecked()),
                 "ui_ground_backend": self._sc_ground_combo.currentData() or "none",
-                "computer_use_backend": self._sc_agent_combo.currentData() or "none",
                 "ambient_vision_enabled": bool(self._sc_ambient_cb.isChecked()),
                 "ambient_vision_interval": int(self._sc_interval_spin.value()),
             })

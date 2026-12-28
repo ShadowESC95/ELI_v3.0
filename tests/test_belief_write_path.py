@@ -188,11 +188,9 @@ def test_revising_a_stance_keeps_the_one_it_replaced(cur):
     now_held = SS.get_stance(cur, "machine consciousness")
     assert "question is open" in now_held.statement
 
-    history = SS.stance_history(cur, "machine consciousness")
-    assert len(history) == 2
-    old = [h for h in history if not h["current"]][0]
-    assert old["position"] == "I am not conscious"
-    assert "explanatory gap" in old["revision_reason"]
+    history = cur.execute("SELECT position, superseded_by IS NULL, revision_reason FROM eli_stances ORDER BY id").fetchall()
+    assert [bool(h[1]) for h in history] == [False, True]
+    assert history[0][0] == "I am not conscious" and "explanatory gap" in history[0][2]
 
 
 def test_topics_are_matched_case_and_space_insensitively(cur):

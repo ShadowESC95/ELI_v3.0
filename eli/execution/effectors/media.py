@@ -17,7 +17,6 @@ def _execute_impl(*a, **k):
     from eli.execution.executor_enhanced import _execute_impl as _f
     return _f(*a, **k)
 
-_BROWSER_PLAYERS = {"firefox", "Firefox", "chromium", "Chromium", "chrome"}
 _MEDIA_STATE: Dict[str, Any] = {
     "source": None, "title": None, "mpv_sock": None, "mpv_headless": False,
 }
@@ -204,12 +203,6 @@ def _spotify_running() -> bool:
 def _spotify_open_liked_songs() -> bool:
     from eli.integrations.media.cross_platform import spotify_open_liked_songs as _cp
     return _cp()
-
-
-def _spotify_is_liked_songs_request(name: str) -> bool:
-    """True when the user means Spotify's Liked Songs collection, not a search (spotify_intent.is_liked_songs)."""
-    from eli.integrations.media.spotify_intent import is_liked_songs as _si_is_liked
-    return _si_is_liked(name)
 
 
 def _spotify_live_meta(player: str = "spotify") -> tuple[str, str, str]:
@@ -985,7 +978,7 @@ def now_playing() -> Dict[str, Any]:
     msg = "Nothing is playing right now."
     return {"ok": True, "action": "NOW_PLAYING", "content": msg, "response": msg}
 
-__all__ = ['_BROWSER_PLAYERS', '_get_active_player', '_playerctl', '_resolve_media_target', '_targets_mpv', 'play_media', '_spotify_open_uri', '_spotify_search', '_spotify_play', '_spotify_is_playing', '_spotify_running', '_mpv_socket_path', '_mpv_alive', '_mpv_ipc', '_mpv_quit', '_set_now_playing', 'play_specific', 'stop_media', 'pause_media', 'next_media', 'previous_media', 'shuffle_media', 'repeat_media', 'now_playing']
+__all__ = ['_get_active_player', '_playerctl', '_resolve_media_target', '_targets_mpv', 'play_media', '_spotify_open_uri', '_spotify_search', '_spotify_play', '_spotify_is_playing', '_spotify_running', '_mpv_socket_path', '_mpv_alive', '_mpv_ipc', '_mpv_quit', '_set_now_playing', 'play_specific', 'stop_media', 'pause_media', 'next_media', 'previous_media', 'shuffle_media', 'repeat_media', 'now_playing']
 
 
 def _ensure_spotify_running() -> bool:

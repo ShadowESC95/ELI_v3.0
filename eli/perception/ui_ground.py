@@ -1,11 +1,7 @@
 """Optional UI grounding backends — 100% local by default.
 
-Precision click and computer-use agents run in-process against local GGUF
-models discovered under models/. No HTTP URLs, no cloud.
-
-Architecture:
-  A) Precision: screenshot + query → local grounding model → (x,y) box → click
-  B) Agent: screenshot + instruction → local UI-TARS-style model → action loop
+Precision click runs in-process against a local GGUF model found under models/:
+screenshot + query → grounding model → (x,y) box → click. No HTTP URLs, no cloud.
 
 Moondream/Qwen-VL in vision.py remain describe-only unless a dedicated
 grounding model path is configured.
@@ -23,7 +19,6 @@ from eli.utils.log import get_logger
 log = get_logger(__name__)
 
 _PRECISION_BACKENDS = frozenset({"none", "local_gguf", "auto", "phi_ground", "os_atlas", "uground"})
-_AGENT_BACKENDS = frozenset({"none", "local_gguf", "auto", "ui_tars_2", "ui_tars"})
 _ALIASES = {
     "phi_ground": "local_gguf",
     "os_atlas": "local_gguf",
@@ -64,16 +59,6 @@ def configured_precision_backend() -> str:
     return resolved if resolved in _PRECISION_BACKENDS else ""
 
 
-def configured_agent_backend() -> str:
-    raw = _setting("computer_use_backend", "none").lower()
-    if raw in ("none", "", "off"):
-        return ""
-    resolved = _ALIASES.get(raw, raw)
-    if resolved == "auto":
-        return "local_gguf" if _discover_agent_model_path() else ""
-    return resolved if resolved in _AGENT_BACKENDS else ""
-
-
 def _discover_model_path(setting: str, hints: tuple, what: str) -> str:
     """The file the setting names, else the first GGUF under models_dir() whose name holds a hint."""
     explicit = _setting(setting)
@@ -94,11 +79,6 @@ def _discover_model_path(setting: str, hints: tuple, what: str) -> str:
 def _discover_ground_model_path() -> str:
     return _discover_model_path("ui_ground_model_path",
                                 ("ground", "phi-ground", "os-atlas", "uground", "ui-ground"), "ground")
-
-
-def _discover_agent_model_path() -> str:
-    return _discover_model_path("computer_use_model_path",
-                                ("ui-tars", "uitars", "tars-2", "computer-use", "computer_use"), "agent")
 
 
 def _parse_boxes(payload: Any) -> list[dict[str, Any]]:
@@ -242,61 +222,9 @@ def locate_with_precision_backend(
     }
 
 
-def run_computer_use_step(instruction: str, image_path: str) -> dict[str, Any]:
-    """Single local agent step — in-process, no HTTP."""
-    backend = configured_agent_backend()
-    if not backend:
-        return {
-            "ok": False,
-            "error": (
-                "Computer-use agent is off. Enable it in Screen settings and add a "
-                "UI-TARS-style GGUF to models/, or set computer_use_model_path."
-            ),
-        }
-    model_path = _discover_agent_model_path()
-    if not model_path:
-        return {
-            "ok": False,
-            "error": (
-                "No local computer-use model found. Add a UI-TARS GGUF to models/ "
-                "or set computer_use_model_path in Screen settings."
-            ),
-        }
-    from eli.perception import vision as _vision
-
-    prompt = (
-        f'You are a desktop agent. Instruction: "{instruction}". '
-        "Reply with ONLY JSON: "
-        '{"action":"click|type|scroll|wait|done","x":0,"y":0,"text":"","reasoning":"..."} '
-        "Use pixel coordinates for click. Only propose actions justified by the screenshot."
-    )
-    res = _vision.describe_image(
-        image_path, prompt=prompt, prefer_fast=False,
-    )
-    if not res.get("ok"):
-        return {"ok": False, "error": str(res.get("error") or "local agent model failed")}
-    raw_text = str(res.get("text") or "")
-    try:
-        m = re.search(r"\{[^{}]+\}", raw_text)
-        raw = json.loads(m.group(0) if m else raw_text)
-    except Exception:
-        return {"ok": False, "error": "local agent model returned unparseable JSON"}
-    action = str(raw.get("action") or raw.get("type") or "").lower()
-    return {
-        "ok": bool(action),
-        "backend": "local_gguf",
-        "action": action,
-        "x": raw.get("x"),
-        "y": raw.get("y"),
-        "text": raw.get("text"),
-        "reasoning": raw.get("reasoning") or raw.get("thought"),
-        "raw": raw,
-    }
-
-
 __all__ = [
-    "configured_agent_backend",
+    
     "configured_precision_backend",
     "locate_with_precision_backend",
-    "run_computer_use_step",
+    
 ]

@@ -10,6 +10,7 @@ mode bits are advisory and mkstemp restricts via the user's default ACL.
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Union
@@ -77,3 +78,16 @@ def secure_write_text(path: Union[str, "os.PathLike[str]"], text: str,
                       *, mode: int = 0o600, encoding: str = "utf-8") -> Path:
     """Text convenience wrapper around :func:`secure_write_bytes`."""
     return secure_write_bytes(path, text.encode(encoding), mode=mode)
+
+
+def keep_aside(path: Union[str, "os.PathLike[str]"]) -> str:
+    """A copy of a file that cannot be read, beside it, once per version of the file: where it is, "" when it could not be made."""
+    path = Path(path)
+    try:
+        copy = path.with_name(f"{path.name}.unreadable-{int(path.stat().st_mtime)}")
+        if not copy.exists():
+            shutil.copy2(path, copy)
+        return str(copy)
+    except OSError:
+        log.warning("%s could not be read, nor copied aside", path, exc_info=True)
+        return ""

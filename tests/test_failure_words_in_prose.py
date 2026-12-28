@@ -38,7 +38,7 @@ all, whose evidence is a failure by definition.
 import pytest
 
 from eli.kernel.stages.guards import (
-    _MUTATING_SELF_ACTIONS, _REPORTS_ABOUT_STATE, _failed_executor_in_text, _failed_executor_is_failed,
+    _REPORTS_ABOUT_STATE, _failed_executor_in_text, _failed_executor_is_failed,
     _failed_executor_is_failed_block,
 )
 
@@ -111,7 +111,7 @@ def test_a_normal_action_is_not_exempt():
     assert "OPEN_APP" not in _REPORTS_ABOUT_STATE
 
 
-@pytest.mark.parametrize("action", sorted(_MUTATING_SELF_ACTIONS))
+@pytest.mark.parametrize("action", ["SELF_IMPROVE", "SELF_PATCH", "SELF_UPDATE", "SELF_UPGRADE"])
 def test_mutating_self_actions_are_never_exempt(action):
     """A failed self-patch narrated as success is exactly the fabrication this
     guard exists to stop. Their names look report-like; membership follows what
@@ -119,10 +119,6 @@ def test_mutating_self_actions_are_never_exempt(action):
     assert action not in _REPORTS_ABOUT_STATE
     assert _failed_executor_is_failed(
         "execute result: {'ok': False}", action=action)
-
-
-def test_the_two_sets_never_overlap():
-    assert not (_REPORTS_ABOUT_STATE & _MUTATING_SELF_ACTIONS)
 
 
 def test_telemetry_rows_do_not_flip_an_unnamed_action():

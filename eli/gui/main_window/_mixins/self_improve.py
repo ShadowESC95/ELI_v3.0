@@ -1,7 +1,6 @@
 """The Self-Improve tab: fix candidates, the failure record, lessons and how tasks went."""
 from __future__ import annotations
 
-import time
 from eli.gui.main_window._common import *  # noqa: F401,F403
 
 

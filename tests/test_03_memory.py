@@ -1,9 +1,7 @@
 import pytest, time, sqlite3
-from eli.memory import Memory
 
 def test_memory_store_and_recall(memory_instance):
     mem = memory_instance
-    mem.init_db()
     result = mem.store_memory("The spare key is under the blue flowerpot", tags=["pytest"], source="test")
     assert result["ok"] is True
     assert result.get("id", 0) > 0
@@ -14,14 +12,12 @@ def test_memory_store_and_recall(memory_instance):
 
 def test_memory_store_with_importance(memory_instance):
     mem = memory_instance
-    mem.init_db()
     mem.store_memory("The boiler service is due in March", importance=0.95)
     hits = mem.recall_memory("boiler", limit=5)
     assert len(hits) >= 1, "Should find at least one memory"
 
 def test_conversation_turns(memory_instance):
     mem = memory_instance
-    mem.init_db()
     rid = mem.add_conversation_turn("user", "Hello", session_id="test-session")
     assert rid > 0
     turns = mem.get_recent_conversation(limit=10)
@@ -29,7 +25,6 @@ def test_conversation_turns(memory_instance):
 
 def test_search_memory(memory_instance):
     mem = memory_instance
-    mem.init_db()
     mem.store_memory("Python is the language I use most at work", tags=["programming"])
     mem.store_memory("I am learning to write tests in Python", tags=["python"])
     results = mem.search_memory("python", limit=5)
@@ -40,7 +35,6 @@ def test_a_turn_found_by_both_searches_is_one_hit(memory_instance):
     """recall_memory falls back to the turns when it finds too few memories, and search_memory added the
     turns again: one message filled two of the five places."""
     mem = memory_instance
-    mem.init_db()
     mem.add_conversation_turn("user", "the boat trailer has a flat tyre", session_id="s")
     texts = [h["text"] for h in mem.search_memory("trailer tyre", limit=5)]
     assert texts.count("the boat trailer has a flat tyre") == 1, texts
@@ -49,7 +43,6 @@ def test_a_turn_found_by_both_searches_is_one_hit(memory_instance):
 def test_weight_decay(memory_instance):
     """An old memory loses weight; a fresh one keeps more of it."""
     mem = memory_instance
-    mem.init_db()
     conn = sqlite3.connect(str(mem.db_path))
     conn.execute("INSERT INTO memories (ts, text, weight) VALUES (?,?,1.0)", (time.time() - 60 * 86400, "Old"))
     conn.execute("INSERT INTO memories (ts, text, weight) VALUES (?,?,1.0)", (time.time() - 2 * 86400, "Recent"))

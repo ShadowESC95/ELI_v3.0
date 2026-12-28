@@ -1525,10 +1525,7 @@ def user_pictures_dir() -> Path:
         return sdcard if sdcard.exists() else Path.home() / "Pictures"
     if WINDOWS:
         return Path(_windows_user_dir("pictures") or Path(os.environ.get("USERPROFILE", Path.home())) / "Pictures")
-    elif MACOS:
-        return Path.home() / "Pictures"
-    else:
-        return Path.home() / "Pictures"
+    return Path(_xdg_user_dir("PICTURES") or Path.home() / "Pictures")
 
 
 _XKEY_MAP = {

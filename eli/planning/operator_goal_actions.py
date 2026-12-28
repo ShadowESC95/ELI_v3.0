@@ -101,32 +101,3 @@ def set_goal_enabled(goal_id: str, enabled: bool) -> Dict[str, Any]:
         return {"ok": False, "error": "goal not found", "goal_id": goal_id}
     keep_working()
     return {"ok": True, "goal": out.to_dict() if hasattr(out, "to_dict") else dict(out.__dict__)}
-
-
-def update_goal_fields(goal_id: str, **fields: Any) -> Dict[str, Any]:
-    normalized = dict(fields)
-    if "priority" in normalized and normalized["priority"] is not None:
-        normalized["priority"] = _coerce_priority(normalized["priority"])
-    if "cadence_sec" in normalized and normalized["cadence_sec"] is not None:
-        normalized["cadence_sec"] = _coerce_cadence(normalized["cadence_sec"])
-    if "autonomy_mode" in normalized and normalized["autonomy_mode"] is not None:
-        normalized["autonomy_mode"] = _coerce_autonomy_mode(normalized["autonomy_mode"])
-    changed = False
-
-    def _set(g) -> None:
-        nonlocal changed
-        for key, val in normalized.items():
-            if val is None or not hasattr(g, key):
-                continue
-            setattr(g, key, val)
-            changed = True
-
-    out = update_goal(goal_id, _set)
-    if out is None:
-        return {"ok": False, "error": "goal not found", "goal_id": goal_id}
-
-    return {
-        "ok": True,
-        "changed": changed,
-        "goal": out.to_dict() if hasattr(out, "to_dict") else dict(out.__dict__),
-    }

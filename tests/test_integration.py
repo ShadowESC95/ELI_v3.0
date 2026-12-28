@@ -87,10 +87,12 @@ def test_memory_recall_route_leads_to_memory_agent():
 
 def test_chat_route_includes_memory_in_plan():
     from eli.execution.router_enhanced import route
-    from eli.execution.execution_planner import build_route_decision, build_execution_plan
+    from eli.execution.execution_planner import build_execution_plan
+    from eli.runtime.pipeline_models import RouteDecision
 
     result = route("Tell me about Python")
-    rd = build_route_decision("Tell me about Python", result)
+    rd = RouteDecision(user_input="Tell me about Python", action=result["action"], args=result.get("args") or {},
+                       confidence=result.get("confidence") or 0.0, meta=result.get("meta") or {})
     plan = build_execution_plan(rd)
     assert plan is not None
     assert len(plan.steps) > 0

@@ -9,11 +9,12 @@ These tests pin the replacement: specs that refuse to be vague, triggers that
 actually gate, success criteria that run, and approvals that are per-path, scanned,
 provenance-carrying and revocable.
 """
+import json
 import pytest
 
 from eli.cognition import agent_trust as T
 from eli.cognition.agent_spec import (
-    AgentSpec, Example, SuccessCheck, Trigger, list_specs, save_spec, validate,
+    AgentSpec, SuccessCheck, Trigger, list_specs, save_spec, validate,
 )
 
 
@@ -201,7 +202,7 @@ def test_force_records_that_it_was_forced(isolated):
                   "os.dup2(s.fileno(), 0)\n"
                   "subprocess.call(['/bin/sh', '-i'])\n")
     assert T.grant(evil, force=True)["ok"] is True
-    grant = [g for g in T.list_grants() if g["basename"] == "evil.py"][0]
+    grant = [g for g in json.loads(T.registry_path().read_text())["agents"].values() if g["basename"] == "evil.py"][0]
     assert grant["forced"] is True
     assert grant["scan_verdict"] in ("malicious", "suspicious")
 

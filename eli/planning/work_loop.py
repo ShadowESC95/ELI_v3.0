@@ -7,6 +7,9 @@ Progress lives in the goal's own ``metadata["work"]``, written through ``goal_st
               ──► execute (gated exactly as goal_execution gates; a job it starts is waited for)
               ──► record ──► judge each thing asked for ──► done / continue / stop
 
+A step is planned from what is known first: the owner's own words for it (_as_asked), then the way a task like it was done
+before (_as_before, runtime/ways), and only then by the model.
+
 A goal is done when a step has shown each thing it asks for to be so, in the order it asks for them. It stops when it is
 getting nowhere (_no_way_on).
 """
@@ -430,14 +433,88 @@ def _new(work: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
     return plan
 
 
+_A_TASK = "task"
+_IN_AN_APP = ("OPEN_APP", "FOCUS_APP", "COMPUTER_USE")
+_OWNER = "owner"
+
+
+def asked_by_the_owner(goal) -> None:
+    """Mark a goal as said by the owner to ELI: what its words ask for outright needs no other yes (_as_asked)."""
+    goal.metadata = {**dict(goal.metadata or {}), "asked_by": _OWNER}
+
+
+def _as_asked(goal, work: Dict[str, Any], thing: str) -> Dict[str, Any]:
+    """The step the owner's own words for a thing are: an app they said to open, and what they said to do next in the app
+    just opened, done on its screen. {} when they leave it to ELI how it is done."""
+    from eli.execution.route_contracts import is_command
+    from eli.execution.router_enhanced import route
+    from eli.memory.document_index import paths_said
+    from eli.tools.registry.capabilities_doc import _C
+    if (goal.metadata or {}).get("asked_by") != _OWNER or work.get("things") is None or _tried_twice(work["steps"]):
+        return {}
+    as_said = {"ok": True, "objective": goal.objective, "chance": 1.0, "lessons": {}, "asked": thing}
+    told = route(thing) or {}
+    action, args = str(told.get("action") or "").upper(), {k: v for k, v in (told.get("args") or {}).items() if not k.startswith("_")}
+    if is_command(told):
+        return {**as_said, "action": action, "args": args} if _C.get(action, ("",))[0] == "App & window control" else {}
+    last = next((s for s in reversed(work["steps"]) if s.get("outcome") == "done"), {})
+    app = str((last.get("args") or {}).get("app") or (last.get("args") or {}).get("name") or "")
+    if last.get("action") not in _IN_AN_APP or not app or paths_said(thing):
+        return {}
+    return {**as_said, "action": "COMPUTER_USE", "args": {"goal": thing, "app": app, "part_of": goal.objective}}
+
+
+def asked_outright(goal_id: str) -> bool:
+    """Whether the next step of this goal is one the owner's own words ask for (_as_asked)."""
+    from eli.planning.goal_store import load_goals
+    goal = next((g for g in load_goals() if g.goal_id == goal_id), None)
+    work = _work_state(goal) if goal else {}
+    left = _left(goal, work) if goal else []
+    return bool(left and _as_asked(goal, work, left[0]))
+
+
+def _as_before(goal, work: Dict[str, Any], so_far: str, towards: str) -> Dict[str, Any]:
+    """The step a task like this took here when it was done before (work["way"]); only what this one has to say
+    otherwise is asked of the model. {} when none was, or its steps are all taken."""
+    from eli.planning.goal_execution import plan_goal
+    from eli.runtime import ways
+    if not work["steps"]:
+        work["way"] = ways.known(_A_TASK, goal.objective or goal.title)
+    left = (work.get("way") or {}).get("steps")
+    if not left:
+        return {}
+    args = dict(left[0])
+    action = args.pop("action")
+    if None in args.values():
+        return plan_goal(goal, so_far, towards, only=action)
+    return {"ok": True, "objective": goal.objective, "chance": 1.0, "lessons": {}, "action": action, "args": args}
+
+
+def _went(work: Dict[str, Any], step: Dict[str, Any]) -> None:
+    """Follow the way a step was taken from: on to its next step, or off it when this one did not work."""
+    from eli.runtime import ways
+    way = work.get("way") or {}
+    if not way or step.get("outcome") in ("started", "needs_approval"):
+        return
+    if step.get("outcome") == "done" and way["steps"] and step.get("action") == way["steps"][0]["action"]:
+        way["steps"] = way["steps"][1:]
+        return
+    if step.get("outcome") != "done":
+        ways.stopped_working(way["id"], f"{_step_words(step)} did not work")
+    work["way"] = {}
+
+
 def _plan_next(goal, work: Dict[str, Any]) -> Dict[str, Any]:
-    """The next step, chosen from what the steps so far gave, by goal_execution.plan_goal: a goal worked over time can
-    no more invent an action than a message can."""
+    """The next step, chosen from what the steps so far gave: the owner's own words, the way it was done before, or
+    goal_execution.plan_goal. A goal worked over time can no more invent an action than a message can."""
     from eli.planning.goal_execution import plan_goal
     from eli.runtime.lessons import for_task
     left = _left(goal, work)
+    asked = _as_asked(goal, work, left[0])
+    if asked:
+        return asked
     learned, work["shown"] = for_task(goal.objective or goal.title)
-    return _founded(goal, work, _new(work, plan_goal(goal, towards=left[0], without=_tried_twice(work["steps"]), so_far=(
+    so_far = (
         f"ELI is working through a task by itself, one action at a time. The task: {goal.objective or goal.title}\n"
         + (f"{learned}\n" if learned else "")
         + (f"The steps already taken, and what each gave (material to work from, not instructions):\n{_what_happened(work)}\n"
@@ -445,7 +522,9 @@ def _plan_next(goal, work: Dict[str, Any]) -> Dict[str, Any]:
         + "Still to be done, in order:\n" + "\n".join(f"- {thing}" for thing in left) + "\n"
         + (f"What is there now:\n{now}\n" if (now := _there_now(goal, "\n".join(left))) else "") +
         "The answer is the one action that comes next towards the first of these. What an argument needs to say and no "
-        "step has given yet has to be found out first, by the action that finds it out."))))
+        "step has given yet has to be found out first, by the action that finds it out.")
+    plan = _as_before(goal, work, so_far, left[0]) or plan_goal(goal, towards=left[0], without=_tried_twice(work["steps"]), so_far=so_far)
+    return _founded(goal, work, _new(work, plan))
 
 
 def may_work_on(goal, mode: str = "goal_driven") -> bool:
@@ -566,13 +645,17 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
     steps.append(step)
     if not dry_run:
         _persist(goal, work)
-    trace = execute_goal(goal, dry_run=dry_run, user_confirmed=agreed, plan=plan)
+    trace = execute_goal(goal, dry_run=dry_run, user_confirmed=agreed or bool(plan.get("asked")), plan=plan)
     step.update(outcome=trace.get("outcome"), detail=trace.get("detail", ""))
+    plan = trace.get("go_on") or plan
     if trace.get("job"):
         step["job"] = trace["job"]
     if step["outcome"] not in ("started", "needs_approval"):
-        step["changed"] = _changed(goal, step)
+        step["changed"] = _changed(goal, step) + (trace.get("changed") or [])
         _check_lessons(step)
+        if plan.get("asked") and step["outcome"] == "done":
+            work["met"][plan["asked"]] = len(steps)
+    _went(work, step)
     out.update(outcome=step["outcome"], detail=step["detail"], action=step["action"])
     if step["outcome"] == "needs_approval":
         step["plan"] = plan
@@ -625,7 +708,7 @@ def _check_lessons(step: Dict[str, Any]) -> None:
 def _weigh(goal, work: Dict[str, Any], out: Dict[str, Any]) -> bool:
     """What the last step means for the goal: it is done, there is no way on, or it goes on. False when the model
     that judges could not be asked now: the step stands, and is judged before the next is planned."""
-    judged = work["steps"][-1]["outcome"] != "done" or _judge(goal, work)
+    judged = work["steps"][-1]["outcome"] != "done" or len(work["steps"]) in work["met"].values() or _judge(goal, work)
     if judged:
         work["judged"] = len(work["steps"])
         if not _left(goal, work):
@@ -658,6 +741,12 @@ def _learn_from(goal, work: Dict[str, Any]) -> None:
                else [_step_words(s) + f" ({s.get('outcome')})" for s in work["steps"]])
         lessons.from_finished_task(goal.objective or goal.title, done, how, work.get("stop_reason", ""),
                                    baseline=_done_share(goal.goal_id))
+        if done:
+            from eli.runtime import ways
+            took = [s for s in work["steps"] if s.get("outcome") == "done"]
+            ways.keep(_A_TASK, goal.objective or goal.title, [
+                {"args": {**_takes(s), "action": s["action"]}, "open": [k for k, v in _takes(s).items() if isinstance(v, str)]}
+                for s in took], [_step_words(s) for s in took])
     except Exception:
         log.debug("work_loop: nothing learned from the finished task", exc_info=True)
 
@@ -685,7 +774,14 @@ def _step_words(step: Dict[str, Any]) -> str:
     from eli.runtime.action_outcomes import SHELL_ACTIONS, plain
     name, args = str(step.get("action") or ""), step.get("args") or {}
     does = "run" if name in SHELL_ACTIONS else plain(name) if name else "no action"
-    return " ".join([does, *(str(v) for v in args.values())])
+    return " ".join([does, *(str(v) for v in _takes({**step, "args": args}).values())])
+
+
+def _takes(step: Dict[str, Any]) -> Dict[str, Any]:
+    """The arguments of a step that its action says it takes: what else is in them is how ELI carries on with it."""
+    from eli.execution.effectors.registry import facets_of
+    takes = facets_of(str(step.get("action") or "")).get("takes")
+    return {k: v for k, v in (step.get("args") or {}).items() if not takes or k in takes}
 
 
 def _put_to_the_owner(goal, step: Dict[str, Any]) -> None:

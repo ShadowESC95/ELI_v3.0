@@ -1207,7 +1207,7 @@ class ExtensionsTab(QWidget):
         sid = self._selected_mcp()
         if not sid:
             return
-        from eli.plugins.mcp import allow_uncontained, containment_needed, network_caveat, set_enabled
+        from eli.plugins.mcp import allow_uncontained, containment_needed, network_caveat, revoke_uncontained, set_enabled
         if enabled and QMessageBox.question(
                 self, "Enable MCP server",
                 f"Enable '{sid}'?\n\n{network_caveat()}") \
@@ -1219,6 +1219,8 @@ class ExtensionsTab(QWidget):
                 if not self._confirm_uncontained(sid, why):
                     return
                 allow_uncontained(sid)
+        else:
+            revoke_uncontained(sid)
         set_enabled(sid, enabled)
         self._refresh_mcp()
 
@@ -1291,7 +1293,55 @@ class ExtensionsTab(QWidget):
         rm.clicked.connect(self._remove_registry)
         form.addWidget(rm)
         v.addLayout(form)
+
+        v.addWidget(QLabel("Publishers you trust: a plugin signed with one of these keys installs as signed. ELI's own "
+                           "marketplace key ships with it."))
+        self._pub_table = QTableWidget(0, 3)
+        self._pub_table.setHorizontalHeaderLabels(["Publisher", "Label", "Fingerprint"])
+        self._pub_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._pub_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._pub_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        v.addWidget(self._pub_table, 1)
+        keys = QHBoxLayout()
+        self._pub_id = QLineEdit()
+        self._pub_id.setPlaceholderText("publisher id")
+        self._pub_key = QLineEdit()
+        self._pub_key.setPlaceholderText("their public key (base64)")
+        keys.addWidget(self._pub_id)
+        keys.addWidget(self._pub_key, 1)
+        trust = QPushButton("Trust publisher")
+        trust.clicked.connect(self._trust_publisher)
+        keys.addWidget(trust)
+        untrust = QPushButton("Stop trusting")
+        untrust.clicked.connect(self._untrust_publisher)
+        keys.addWidget(untrust)
+        v.addLayout(keys)
         return w
+
+    def _trust_publisher(self) -> None:
+        from eli.plugins.integrity import trust_publisher
+        who = self._pub_id.text().strip()
+        if QMessageBox.question(self, "Trust publisher",
+                                f"Trust '{who}'?\n\nAny plugin signed with this key will show as signed by a publisher you trust. "
+                                "Check the key with them first.") != QMessageBox.StandardButton.Yes:
+            return
+        res = trust_publisher(who, self._pub_key.text().strip())
+        if not res["ok"]:
+            QMessageBox.warning(self, "Trust publisher", "\n".join(res["problems"]))
+            return
+        self._pub_id.clear()
+        self._pub_key.clear()
+        self._refresh_registries()
+
+    def _untrust_publisher(self) -> None:
+        r = self._pub_table.currentRow()
+        if r < 0:
+            return
+        from eli.plugins.integrity import untrust_publisher
+        res = untrust_publisher(self._pub_table.item(r, 0).text())
+        if not res["ok"]:
+            QMessageBox.warning(self, "Trusted publishers", "\n".join(res["problems"]))
+        self._refresh_registries()
 
     def _save_home(self) -> None:
         from eli.plugins.marketplace import set_marketplace_home
@@ -1326,6 +1376,12 @@ class ExtensionsTab(QWidget):
             for c, text in enumerate([reg["id"], reg.get("label", ""), reg.get("url", "—"),
                                       "yes" if reg.get("enabled", True) else "no"]):
                 self._reg_table.setItem(r, c, QTableWidgetItem(str(text)))
+        from eli.plugins.integrity import trusted_publishers
+        publishers = sorted(trusted_publishers().items())
+        self._pub_table.setRowCount(len(publishers))
+        for r, (who, p) in enumerate(publishers):
+            for c, text in enumerate([who, p.get("label", ""), p.get("fingerprint", "")]):
+                self._pub_table.setItem(r, c, QTableWidgetItem(str(text)))
 
     def _add_registry(self) -> None:
         from eli.plugins.marketplace import add_registry

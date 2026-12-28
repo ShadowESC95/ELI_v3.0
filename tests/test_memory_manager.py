@@ -1,8 +1,5 @@
 import pytest
-from eli.memory import get_memory, get_agent_memory, resolve_db_paths
 from eli.memory.memory import Memory
-import sqlite3
-import os
 
 class TestMemoryManager:
     @pytest.fixture(autouse=True)
@@ -10,7 +7,6 @@ class TestMemoryManager:
         """Create a temporary memory instance for each test."""
         db_path = tmp_path / "test_memory.sqlite3"
         self.memory = Memory(db_path=db_path)
-        self.memory.init_db()
         yield
         if db_path.exists():
             db_path.unlink()

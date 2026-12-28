@@ -14,7 +14,6 @@ from eli.core.paths import (
     memory_db_path,
     knowledge_graph_db_path,
     gguf_models_dir,
-    embedding_models_dir,
     models_root,
     get_paths,
     get_gguf_model_path,
@@ -191,9 +190,6 @@ def test_plugins_dir_env_override(monkeypatch, tmp_path):
 
 def test_gguf_models_dir_inside_models_root():
     assert str(models_root()) in str(gguf_models_dir())
-
-def test_embedding_models_dir_inside_models_root():
-    assert str(models_root()) in str(embedding_models_dir())
 
 def test_models_root_inside_project_root():
     assert str(project_root()) in str(models_root())

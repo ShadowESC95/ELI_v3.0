@@ -23,9 +23,6 @@ log = get_logger(__name__)
 SESSION_TYPE = _display_server()
 DESKTOP = os.environ.get('XDG_CURRENT_DESKTOP', '').lower()
 IS_WAYLAND = SESSION_TYPE == 'wayland'
-IS_X11 = SESSION_TYPE == 'x11'
-IS_GNOME = 'gnome' in DESKTOP
-
 def _check_tool(tool: str) -> bool:
     """Return True if tool is installed and executable."""
     return find_program(tool) is not None
@@ -595,6 +592,8 @@ def _capture_ways(path: str, area: bool) -> list:
 
     spectacle = tool("spectacle", ["spectacle", "-b", "-n", "-r" if area else "-f", "-o", path])
     gnome = tool("gnome-screenshot", ["gnome-screenshot"] + (["-a"] if area else []) + ["-f", path])
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return [portal]   # the others draw on a display, and waited for one that is not there
     if IS_WAYLAND:
         return [portal, ("grim", "grim", grim), spectacle, gnome]
     ways = []

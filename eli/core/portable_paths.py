@@ -1,12 +1,8 @@
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 from typing import Any
-
-PATH_KEY_RE = re.compile(r"(path|dir|file|folder|home|root|model)", re.I)
-
 
 def project_root(start: str | Path | None = None) -> Path:
     """
@@ -125,25 +121,3 @@ def make_portable_path_value(value: Any, root: str | Path | None = None) -> Any:
         return norm[len(root_s) + 1:]
 
     return value
-
-
-def normalize_settings_obj(obj: Any, root: str | Path | None = None) -> Any:
-    """
-    Recursively normalize settings dictionaries.
-
-    Path-like keys are made portable.
-    Nested dict/list structures are supported.
-    """
-    if isinstance(obj, dict):
-        out = {}
-        for k, v in obj.items():
-            if isinstance(k, str) and PATH_KEY_RE.search(k) and isinstance(v, str):
-                out[k] = make_portable_path_value(v, root)
-            else:
-                out[k] = normalize_settings_obj(v, root)
-        return out
-
-    if isinstance(obj, list):
-        return [normalize_settings_obj(x, root) for x in obj]
-
-    return obj

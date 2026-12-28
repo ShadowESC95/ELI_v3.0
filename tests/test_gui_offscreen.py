@@ -252,6 +252,28 @@ def test_extensions_settings_load_and_save(qapp, tmp_path, monkeypatch):
     assert w2._grant_boxes[category].isChecked() and "OPEN_APP" in w2._grant_names.text()
 
 
+def test_a_publisher_is_trusted_and_let_go_on_the_sources_page(qapp, tmp_path, monkeypatch):
+    import base64
+    from eli.gui.tabs import extensions_tab
+    from eli.plugins import integrity
+    monkeypatch.setattr(integrity, "_publishers_path", lambda: tmp_path / "publishers.json")
+    monkeypatch.setattr(extensions_tab.QMessageBox, "question", lambda *a, **k: extensions_tab.QMessageBox.StandardButton.Yes)
+    said = []
+    monkeypatch.setattr(extensions_tab.QMessageBox, "warning", lambda *a, **k: said.append(a[-1]))
+    w = extensions_tab.ExtensionsTab(parent_window=None)
+    w._pub_id.setText("harbour-tools")
+    w._pub_key.setText("not a key")
+    w._trust_publisher()
+    assert said and "harbour-tools" not in integrity.trusted_publishers()
+    w._pub_key.setText(base64.b64encode(bytes(range(32))).decode())
+    w._trust_publisher()
+    shown = [w._pub_table.item(r, 0).text() for r in range(w._pub_table.rowCount())]
+    assert "harbour-tools" in shown and "harbour-tools" in integrity.trusted_publishers()
+    w._pub_table.setCurrentCell(shown.index("harbour-tools"), 0)
+    w._untrust_publisher()
+    assert "harbour-tools" not in integrity.trusted_publishers()
+
+
 def test_extensions_env_override_disables_the_grants(qapp, monkeypatch):
     """A machine that sets ELI_MCP_ALLOW_CONTROL=0 must not be shown grants that look in charge of it."""
     monkeypatch.setenv("ELI_MCP_ALLOW_CONTROL", "0")

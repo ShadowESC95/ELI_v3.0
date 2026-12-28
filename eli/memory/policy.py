@@ -21,7 +21,6 @@ ORIGIN_TOOL = "tool"
 
 _NEWS = {"news_synthesis", "news", "briefing", "news_reflection", "news_digest"}
 _TOOL = {"tool", "executor", "observation", "document_reader", "document", "embodiment", "games"}
-_ELI = {"assistant", "eli"}
 _USER_TAGS = {"user_confirmed", "user_explicit"}
 _USER = {"user", "chat", "conversation", "voice_direct", "user_correction", "user_explicit",
          "onboarding_interview", "identity", "identity_extract", "session_context", "relation",

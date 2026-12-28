@@ -33,10 +33,6 @@ def test_album_without_artist():
     assert artist is None
 
 
-def test_artist_songs_request():
-    assert si.artist_songs_request("songs by veridian") == "veridian"
-
-
 def test_mpv_load_confirmed_rejects_bool_duration(monkeypatch):
     monkeypatch.setattr(
         "eli.integrations.media.cross_platform.mpv_ipc_send",
@@ -60,10 +56,6 @@ def test_youtube_mpv_query_album_by_artist():
     assert "veridian" in q.lower()
     assert "salt" in q.lower()
     assert "album" in q.lower()
-
-
-def test_prefers_spotify_for_album_phrasing():
-    assert si.prefers_spotify_music_context("the harbour lights lp album")
 
 
 def test_album_mid_string_artist_album_name():

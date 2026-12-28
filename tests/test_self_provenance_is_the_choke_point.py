@@ -108,12 +108,6 @@ def test_meta_actions_are_recognised():
     assert not sp.is_meta_action("ANALYZE_PDF")
 
 
-def test_auto_tags_are_recognised():
-    assert sp.has_auto_tag("eli_insight,auto")
-    assert sp.has_auto_tag("news")
-    assert not sp.has_auto_tag("user_fact")
-
-
 def test_sql_fragment_binds_one_parameter_per_placeholder():
     sql, params = sp.memory_exclusion_sql(
         {"kind", "source", "tags", "text", "content"}, alias="m.")
@@ -151,14 +145,6 @@ def test_missing_columns_degrade_to_a_valid_fragment():
     sql, params = sp.memory_exclusion_sql(set(), alias="")
     assert sql.count("?") == len(params)
     assert "COALESCE(kind" not in sql
-
-
-CALL_SITES = [
-    ("eli.memory.memory", "memory_exclusion_sql"),
-    ("eli.planning.insight_synthesis", "observation_text"),
-    ("eli.planning.proactive_daemon", "has_auto_tag"),
-    ("eli.runtime.reflection", "is_meta_action"),
-]
 
 
 def test_bookkeeping_is_capped_far_below_genuine_observations():

@@ -16,7 +16,6 @@ from eli.core.runtime_settings import (
     load_settings,
     save_settings,
     update_settings,
-    load_runtime_settings,
     INT_KEYS,
     FLOAT_KEYS,
     BOOL_KEYS,
@@ -45,15 +44,9 @@ def test_defaults_has_temperature():
 def test_defaults_has_n_gpu_layers():
     assert "n_gpu_layers" in DEFAULTS
 
-def test_defaults_has_n_threads(monkeypatch):
+def test_defaults_has_n_threads():
     """0 is auto: one thread per physical core, worked out on the machine at every load."""
-    from eli.core import config
-    from eli.core.hardware_profile import recommend_cpu_threads
     assert DEFAULTS["n_threads"] == 0
-    for var in ("ELI_GGUF_THREADS", "ELI_N_THREADS", "ELI_CPU_THREADS"):
-        monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(config, "get", lambda key, default=None: 0 if key == "n_threads" else default)
-    assert config.get_n_threads() == recommend_cpu_threads()
 
 def test_defaults_has_batch_size():
     assert "batch_size" in DEFAULTS
@@ -421,43 +414,45 @@ def test_legacy_migrations_map_to_canonical():
     assert LEGACY_KEY_MIGRATIONS["cpu_threads"] == "n_threads"
 
 
-def test_corrupt_settings_file_is_flagged(tmp_path, monkeypatch):
+def test_settings_that_cannot_be_read_are_kept_when_new_ones_are_saved(tmp_path, monkeypatch):
     from eli.core import runtime_settings as rs
+    monkeypatch.setattr(rs, "_SETTINGS_KEPT_ASIDE", "")
 
     bad = tmp_path / "settings.json"
     bad.write_text("{not valid json", encoding="utf-8")
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(bad))
 
     settings = rs._load_settings_unsanitized(apply_env_overlay=False)
-    assert settings["n_gpu_layers"] == rs.DEFAULTS["n_gpu_layers"], (
-        "still falls back to defaults -- that part was already correct"
-    )
-    assert rs.settings_file_was_corrupt_on_last_load() is True, (
-        "corrupt-but-present settings file must be distinguishable from no file at all"
-    )
+    assert settings["n_gpu_layers"] == rs.DEFAULTS["n_gpu_layers"]
+    rs.save_settings({"theme": "dark"})
+    assert json.loads(bad.read_text(encoding="utf-8"))["theme"] == "dark"
+    kept = rs.settings_kept_aside()
+    assert kept != str(bad) and open(kept, encoding="utf-8").read() == "{not valid json"
+    rs._load_settings_unsanitized(apply_env_overlay=False)
+    assert rs.settings_kept_aside() == kept, "the owner is told in this session, also after a save has made a new file"
 
 
 def test_missing_settings_file_is_not_flagged_as_corrupt(tmp_path, monkeypatch):
     from eli.core import runtime_settings as rs
 
+    monkeypatch.setattr(rs, "_SETTINGS_KEPT_ASIDE", "")
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "does_not_exist.json"))
 
     rs._load_settings_unsanitized(apply_env_overlay=False)
-    assert rs.settings_file_was_corrupt_on_last_load() is False, (
-        "a normal first run (no settings file yet) is not an error"
-    )
+    assert rs.settings_kept_aside() == "", "a first run has no settings file yet, which is no fault"
 
 
 def test_valid_settings_file_is_not_flagged_as_corrupt(tmp_path, monkeypatch):
     from eli.core import runtime_settings as rs
 
+    monkeypatch.setattr(rs, "_SETTINGS_KEPT_ASIDE", "")
     good = tmp_path / "settings.json"
     good.write_text(json.dumps({"n_gpu_layers": 17}), encoding="utf-8")
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(good))
 
     settings = rs._load_settings_unsanitized(apply_env_overlay=False)
     assert settings["n_gpu_layers"] == 17
-    assert rs.settings_file_was_corrupt_on_last_load() is False
+    assert rs.settings_kept_aside() == "" and [f.name for f in tmp_path.iterdir()] == ["settings.json"]
 
 
 def test_the_session_log_eli_reads_back_is_on_by_default_and_can_be_switched_off(tmp_settings_file, monkeypatch):

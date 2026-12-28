@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from eli.execution.execution_planner import build_execution_plan, build_route_decision, ExecutionPlan
+from eli.execution.execution_planner import build_execution_plan, ExecutionPlan
 from eli.runtime.pipeline_models import RouteDecision
 
 
@@ -90,35 +90,6 @@ def test_chat_profile_includes_memory():
 def test_runtime_status_profile_not_empty():
     result = plan_for("RUNTIME_STATUS")
     assert len(result.agent_profile) > 0
-
-
-def test_build_route_decision_from_dict():
-    rd = build_route_decision("hello", {"action": "CHAT", "confidence": 0.9})
-    assert isinstance(rd, RouteDecision)
-    assert rd.action == "CHAT"
-    assert rd.user_input == "hello"
-
-def test_build_route_decision_confidence():
-    rd = build_route_decision("test", {"action": "MEMORY_RECALL", "confidence": 0.95})
-    assert abs(rd.confidence - 0.95) < 1e-9
-
-def test_build_route_decision_default_chat():
-    rd = build_route_decision("test", {"confidence": 0.5})
-    assert rd.action == "CHAT"
-
-def test_build_route_decision_from_object():
-    class MockRoute:
-        action = "RUNTIME_STATUS"
-        confidence = 0.8
-        args = {}
-        meta = {}
-
-    rd = build_route_decision("test", MockRoute())
-    assert rd.action == "RUNTIME_STATUS"
-
-def test_build_route_decision_args():
-    rd = build_route_decision("test", {"action": "CHAT", "args": {"query": "test"}})
-    assert rd.args == {"query": "test"}
 
 
 def test_route_decision_is_dataclass():

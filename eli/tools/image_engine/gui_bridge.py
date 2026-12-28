@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from eli.core.paths import get_paths
-from eli.kernel.state import get_user_name, get_user_profile_text, load_user_profile
+from eli.kernel.state import get_user_name, get_user_profile_text
 
 from .image_engine.visual_core import (
     PALETTES,
@@ -273,7 +273,6 @@ def build_personalized_prompt(
         notes.append(f"Palette bias: {palette_profile}")
         additions.append(f"Preferred palette family: {palette_profile}.")
 
-    profile = load_user_profile()
     profile_text = get_user_profile_text().strip()
     if profile_text:
         compact = _visual_profile_lines(profile_text)

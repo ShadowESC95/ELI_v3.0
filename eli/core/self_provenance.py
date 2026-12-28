@@ -31,10 +31,6 @@ MEMORY_TEXT_PREFIXES: Tuple[str, ...] = (
 
 MEMORY_MAX_CHARS = 1500
 
-AUTO_TAG_MARKERS: Tuple[str, ...] = (
-    "auto", "insight", "reflection", "proactive", "news", "briefing",
-)
-
 OBSERVATION_CATEGORIES: frozenset = frozenset({
     "proactive_pattern_tick", "runtime", "world_autonomy", "system",
 })
@@ -104,12 +100,6 @@ def is_bookkeeping_memory(row: Any) -> bool:
     tags = _field(row, "tags")
     return any(m in tags for m in MEMORY_TAG_MARKERS) or _text_of(row, "text", "content").lower().startswith(
         MEMORY_TEXT_PREFIXES)
-
-
-def has_auto_tag(tags: Any) -> bool:
-    """True for any auto-generated row, when counting rather than recalling."""
-    low = str(tags or "").lower()
-    return any(m in low for m in AUTO_TAG_MARKERS)
 
 
 def is_meta_action(label: Any) -> bool:

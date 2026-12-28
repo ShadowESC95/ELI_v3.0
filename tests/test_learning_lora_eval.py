@@ -124,32 +124,3 @@ def test_unsupported_target_rejected(tmp_path):
     )
     assert job["ok"] is False
     assert any("unsupported target" in p for p in job["problems"])
-
-def test_dynamic_cache_seen_tokens_compat_patch_is_safe():
-    from eli.learning import lora_eval
-
-    lora_eval._patch_dynamic_cache_seen_tokens()
-
-    try:
-        from transformers.cache_utils import DynamicCache
-    except Exception:
-        return
-
-    assert hasattr(DynamicCache, "seen_tokens")
-
-def test_dynamic_cache_compat_v2_has_legacy_phi3_methods():
-    from eli.learning import lora_eval
-
-    lora_eval._patch_transformers_cache_compat_v2()
-
-    try:
-        from transformers.cache_utils import DynamicCache
-    except Exception:
-        return
-
-    assert hasattr(DynamicCache, "seen_tokens")
-    assert hasattr(DynamicCache, "get_max_length")
-    assert hasattr(DynamicCache, "get_usable_length")
-    cache = DynamicCache()
-    assert cache.get_max_length() is None
-    assert cache.get_usable_length(5) == 0

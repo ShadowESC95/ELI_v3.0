@@ -40,4 +40,3 @@ def test_ui_ground_local_only_by_default(monkeypatch):
     import eli.perception.ui_ground as ug
     monkeypatch.setattr(ug, "_setting", lambda k, d="": d)
     assert ug.configured_precision_backend() == ""
-    assert ug.configured_agent_backend() == ""

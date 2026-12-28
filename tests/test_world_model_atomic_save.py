@@ -22,7 +22,9 @@ def _isolate(monkeypatch, tmp_path):
 
 def test_save_and_load_round_trips(monkeypatch, tmp_path):
     path = _isolate(monkeypatch, tmp_path)
-    wm.set_preferred_name("Alex", confidence=0.9)
+    model = wm.get_world_model()
+    model.identity.preferred_name, model.identity.confidence = "Alex", 0.9
+    wm.save_world_model(model)
     monkeypatch.setattr(wm, "_WORLD", None, raising=False)
     loaded = wm.load_world_model(force_reload=True)
     assert loaded.identity.preferred_name == "Alex"

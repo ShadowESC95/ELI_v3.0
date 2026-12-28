@@ -120,13 +120,11 @@ def test_context_assembly_shows_the_tunable_number_of_reranked_hits_and_turns():
     assert quick.count("User: turn") == 8
 
 
-def test_orchestrator_verified_block_uses_the_semantic_shown_tunable():
+def test_orchestrator_recent_turns_use_the_tunable():
     from eli.cognition import orchestrator as O
     with patch("eli.core.model_tier.tier_scale", return_value=1.0):
         snap = T.snapshot()
-        assert O._verified_shown_limit("research") == snap["cog.mem_semantic_shown"]
         assert O._recent_turns_limit("research") == snap["cog.mem_recent_turns"]
-        assert O._verified_shown_limit("quick") == 12
         assert O._recent_turns_limit("quick") == 8
 
 

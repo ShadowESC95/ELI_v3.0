@@ -176,6 +176,26 @@ def test_the_memories_settled_with_a_reply_are_the_ones_it_was_shown():
     assert [h["id"] for h in orchestrator.shown_memories(wm)] == [6, 2]
 
 
+def test_a_faded_memory_that_helped_an_answer_comes_back(mem):
+    rid = mem.store_memory("The old warehouse gate opens with the brass key", source="assistant", kind="fact", importance=0.2)["id"]
+    c = sqlite3.connect(mem.db_path)
+    c.execute("update memories set " + ", ".join(f"{k} = {k} - 4000 * 86400" for k in ("timestamp", "ts", "last_seen", "event_ts")))
+    c.commit()
+    c.close()
+    mem.apply_weight_decay()
+    assert mem.archive_faded()["archived"] == 1
+
+    def live():
+        c = sqlite3.connect(mem.db_path)
+        try:
+            return c.execute("select weight, recall_count from memories where id = ?", (rid,)).fetchall()
+        finally:
+            c.close()
+    assert mem.record_recall_outcome([f"archive:{rid}"], helped=False) == 0 and live() == []
+    assert mem.record_recall_outcome([f"archive:{rid}"], helped=True) == 1 and live() == [(1.0, 1)]
+    assert mem.search_archive("warehouse gate brass key") == []
+
+
 def test_a_recall_is_logged_at_once_without_the_question_and_old_logs_leave(mem):
     """Recall writes were queued and applied only at the fiftieth, so up to 49 were lost at every exit
     (nothing flushed the queue); each row kept the user's question, which forgetting a memory left

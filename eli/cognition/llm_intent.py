@@ -32,13 +32,15 @@ _ASKED_FOR_ACTIONS = _Declared("offered", "asked")
 
 
 def _catalogue(own_step: bool = False) -> List[str]:
-    """The live action catalogue without the internal, confirm-only and explicit-only actions. `own_step`: what a
+    """The live action catalogue without the internal, confirm-only and explicit-only actions, and without the second
+    names of one it has (LAUNCH_APP): those are not described. `own_step`: what a
     step of ELI's own work can be, commands included (the authority gate decides on those). Imported late to keep
     out of an import cycle."""
     try:
         from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
+        from eli.tools.registry.capabilities_doc import _C
         acts = [a for a in SUPPORTED_ACTIONS
-                if a not in _INTERNAL_ACTIONS and not (own_step and a in _ASKED_FOR_ACTIONS)
+                if a in _C and a not in _INTERNAL_ACTIONS and not (own_step and a in _ASKED_FOR_ACTIONS)
                 and (a not in _EXPLICIT_ONLY_ACTIONS or (own_step and a == "SHELL_EXEC"))]
         seen, out = set(), []
         for a in acts:
@@ -264,15 +266,16 @@ def _decide(prompt: str, system: str, grammar: Any, room: int) -> tuple:
     return (json.loads(found.group(), strict=False) if found else None), held
 
 
-def next_step(towards: str, so_far: str, without: str = "") -> Dict[str, Any]:
+def next_step(towards: str, so_far: str, without: str = "", only: str = "") -> Dict[str, Any]:
     """The one action that brings `towards`, a thing ELI works towards by itself, further: {"action", "args",
     "confidence", "lessons"} (those shown for it when it was chosen), CHAT, with "why" in the model's words, when
     nothing ELI can do would. `without`: an action that has got it nowhere. First the area is chosen, then the action
-    among that area's: every action with its arguments would fill a small context window."""
+    among that area's: every action with its arguments would fill a small context window. `only`: the action that does
+    it is known already, and only its arguments are asked for."""
     from eli.tools.registry.capabilities_doc import _C
     areas: Dict[str, List[str]] = {}
     for a in _catalogue(own_step=True):
-        if a in _C and a != without:
+        if a != without:
             areas.setdefault(_C[a][0], []).append(a)
     nothing = {"action": "CHAT", "args": {}, "confidence": 0.5}
     if _in_background():
@@ -280,44 +283,66 @@ def next_step(towards: str, so_far: str, without: str = "") -> Dict[str, Any]:
         why = background_turn()
         if why:
             return _deferred(towards, why)
-    asked = f"{so_far}\n\nTHE THING IT WORKS TOWARDS NOW: {towards}\nJSON:".lstrip()
-    frame = "You choose the next action in a task ELI works through by itself. "
+    asked = f"{so_far}\n\nTHE THING IT WORKS TOWARDS NOW: {towards}\n".lstrip()
     try:
+        if only:
+            found = _action_among([only], asked, towards, so_far)
+            return found or nothing
         for _ in ("first", "second"):
-            system = (frame + "Read what its steps gave so far, say in a few words what has to happen next, and then name the area "
-                      "of what ELI can do that it belongs to. A thing that takes several actions is begun with the first of them. "
-                      f"\"{_NOTHING_FITS}\" only when nothing in any area could ever bring it further. Output "
-                      'ONE JSON object: {"next": "<what has to happen next>", "area": "<an area>", "confidence": <0..1>}.\n\nAREAS:\n'
-                      + "\n".join(f"{area}: {', '.join(names)}" for area, names in areas.items()))
-            labels = [*areas, _NOTHING_FITS]
-            said, held = _decide(asked, system, gguf_inference.label_grammar("area", labels, quoting="next"),
-                                 gguf_inference.label_budget("area", labels) + len(towards))
+            said, held = _area_among(areas, asked, towards)
             if held is None:
                 return _deferred(towards, said)
             names = areas.pop(str((said or {}).get("area")), None)
             nothing["why"] = str((said or {}).get("next") or "")
             if not names:
                 return nothing
-            from eli.runtime.lessons import for_choosing
-            learned, shown = for_choosing(names)
-            system = (frame + "Name the one action that does what has to happen next, its arguments complete and taken from the "
-                      f"task or from what the steps gave. {_NOTHING_FITS} when none of these does. Output ONE JSON object: "
-                      '{"action": <NAME>, "args": {...}, "confidence": <0..1>}.\n\nACTIONS:\n'
-                      + _catalogue_prompt_lines(names, with_args=True) + (f"\n\n{learned}" if learned else ""))
-            said, held = _decide(asked.removesuffix("JSON:") + f"WHAT HAS TO HAPPEN NEXT: {said.get('next') or towards}\nJSON:", system, _action_grammar(names, own_step=True), _answer_room(names, towards, so_far, own_step=True))
-            if held is None:
-                return _deferred(towards, said)
-            asked = asked.removesuffix("JSON:") + f"None of these does it: {', '.join(names)}.\nJSON:"
-            if (said or {}).get("action") in names:
-                args = said.get("args") if isinstance(said.get("args"), dict) else {}
-                return {"action": said["action"], "args": args if held else normalize_args(args),
-                        "confidence": max(0.0, min(1.0, float(said.get("confidence") or 0.0))),
-                        "lessons": shown.get(str(said["action"]).upper(), {})}
+            found = _action_among(names, asked + f"WHAT HAS TO HAPPEN NEXT: {said.get('next') or towards}\n", towards, so_far)
+            if found:
+                return found
+            asked += f"None of these does it: {', '.join(names)}.\n"
     except Exception as e:
         if _was_stopped(e):
             return _deferred(towards, _held_back() or "the model was stopped")
         log.debug("[LLM_INTENT] next step failed: %s", e)
     return nothing
+
+
+_FRAME = "You choose the next action in a task ELI works through by itself. "
+
+
+def _area_among(areas: Dict[str, List[str]], asked: str, towards: str) -> tuple:
+    """What has to happen next and the area of what ELI can do that it belongs to (_decide)."""
+    system = (_FRAME + "Read what its steps gave so far, say in a few words what has to happen next, and then name the area "
+              "of what ELI can do that it belongs to. A thing that takes several actions is begun with the first of them. "
+              f"\"{_NOTHING_FITS}\" only when nothing in any area could ever bring it further. Output "
+              'ONE JSON object: {"next": "<what has to happen next>", "area": "<an area>", "confidence": <0..1>}.\n\nAREAS:\n'
+              + "\n".join(f"{area}: {', '.join(names)}" for area, names in areas.items()))
+    labels = [*areas, _NOTHING_FITS]
+    return _decide(asked + "JSON:", system, gguf_inference.label_grammar("area", labels, quoting="next"),
+                   gguf_inference.label_budget("area", labels) + len(towards))
+
+
+def _action_among(names: List[str], asked: str, towards: str, so_far: str) -> Dict[str, Any]:
+    """The action among `names` that does what has to happen next, with its arguments; {} when none does. It is chosen
+    knowing how often each has worked here and what was learned from it."""
+    from eli.runtime.action_outcomes import report
+    from eli.runtime.lessons import for_choosing
+    learned, shown = for_choosing(names)
+    fared = report(action=names, limit=None)
+    fared = [line for row, line in zip(fared["actions"], fared["lines"]) if row["ok"] < row["n"]]
+    known = ("\n\nHOW THESE HAVE WORKED HERE:\n" + "\n".join(fared) if fared else "") + (f"\n\n{learned}" if learned else "")
+    system = (_FRAME + "Name the one action that does what has to happen next, its arguments complete and taken from the "
+              f"task or from what the steps gave. {_NOTHING_FITS} when none of these does. Output ONE JSON object: "
+              '{"action": <NAME>, "args": {...}, "confidence": <0..1>}.\n\nACTIONS:\n'
+              + _catalogue_prompt_lines(names, with_args=True) + known)
+    said, held = _decide(asked + "JSON:", system, _action_grammar(names, own_step=True), _answer_room(names, towards, so_far, own_step=True))
+    if held is None:
+        return _deferred(towards, said)
+    if (said or {}).get("action") not in names:
+        return {}
+    args = said.get("args") if isinstance(said.get("args"), dict) else {}
+    return {"action": said["action"], "args": args if held else normalize_args(args),
+            "confidence": max(0.0, min(1.0, float(said.get("confidence") or 0.0))), "lessons": shown.get(str(said["action"]).upper(), {})}
 
 
 def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:

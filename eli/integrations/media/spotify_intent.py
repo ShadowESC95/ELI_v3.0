@@ -10,21 +10,6 @@ _LIKED_SONGS_RE = re.compile(
     r"^(?:my\s+)?(?:liked(?:\s+(?:songs?|playlist|play\s*list))?|likes|favou?rites?)$",
     re.I,
 )
-_ALBUM_RE = re.compile(
-    r"^\s*(?:the\s+)?(?P<name>.+?)\s+album\s*$", re.I
-)
-_ALBUM_MID_RE = re.compile(
-    r"^\s*(?:the\s+)?(?P<artist>.+?)\s+album\s+(?P<name>.+?)\s*$", re.I
-)
-_LP_RE = re.compile(
-    r"^\s*(?:the\s+)?(?P<name>.+?)\s+lp\s*$", re.I
-)
-_ALBUM_CMD_RE = re.compile(
-    r"^(?:the\s+)?album\s+(.+)$", re.I
-)
-_ARTIST_SONGS_RE = re.compile(
-    r"^(?:songs?|tracks?|music)\s+by\s+(?P<artist>.+)$", re.I
-)
 _CHAT_LOG_RE = re.compile(
     r"^(?:🧑\s*)?(?:You|ELI)\s*\[\d{1,2}:\d{2}(?::\d{2})?\]\s*:\s*",
     re.I,
@@ -198,14 +183,6 @@ def album_request(query: str) -> tuple[str, str | None]:
     return asked["title"], (asked["artist"] or None)
 
 
-def artist_songs_request(query: str) -> str:
-    m = _ARTIST_SONGS_RE.match(str(query or "").strip())
-    if not m:
-        return ""
-    artist = (m.group("artist") or "").strip(" .,:;-")
-    return artist if len(artist) >= 2 else ""
-
-
 def normalize_play_query(query: str) -> str:
     """Strip chat noise and leading 'the album' filler from a play request."""
     q = sanitize_media_query(query)
@@ -240,17 +217,3 @@ def youtube_mpv_query(query: str, *, by_artist: tuple[str, str] | None = None) -
     if by_artist:
         return f"{by_artist[0]} {by_artist[1]} official audio"
     return q
-
-
-def prefers_spotify_music_context(query: str) -> bool:
-    """True when phrasing is album/playlist/artist — not a bare song title."""
-    q = str(query or "").strip().lower()
-    if not q:
-        return False
-    if playlist_name(query) or is_liked_songs(playlist_name(query)):
-        return True
-    if album_request(query)[0]:
-        return True
-    if artist_songs_request(query):
-        return True
-    return bool(re.search(r"\b(?:album|playlist|play\s*list|liked\s+songs?)\b", q))

@@ -68,10 +68,18 @@ class XDisplay:
 
     def start_window_manager(self):
         """openbox on this display, once it has started: it runs its --startup command then. A window
-        mapped before that is lost (openbox has taken the screen but drops the request)."""
+        mapped before that is lost (openbox has taken the screen but drops the request). metacity where there is no
+        openbox: it has started once it says so on the root window."""
+        env = {**os.environ, "DISPLAY": self.name}
+        if not shutil.which("openbox"):
+            self.wm = subprocess.Popen([shutil.which("metacity"), "--sm-disable", "--no-composite"], env=env,
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            said = self.x.intern_atom("_NET_SUPPORTING_WM_CHECK")
+            if self.until(lambda: self.x.screen().root.get_full_property(said, 0)):
+                return
+            raise RuntimeError("metacity did not start")
         ready = "x-display-wm-ready"
-        self.wm = subprocess.Popen([shutil.which("openbox"), "--startup", f"echo {ready}"],
-                                   env={**os.environ, "DISPLAY": self.name}, stdin=subprocess.DEVNULL,
+        self.wm = subprocess.Popen([shutil.which("openbox"), "--startup", f"echo {ready}"], env=env, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         for line in self.wm.stdout:
             if line.strip() == ready:

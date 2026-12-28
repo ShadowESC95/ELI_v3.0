@@ -210,8 +210,8 @@ def test_a_contrary_reply_that_outweighs_a_stale_stance_revises_it_with_the_reco
                 "I will grant the point about decisions.")
     assert capture(cur, ASKED, contrary) == t
     assert "functional sense" in SS.get_stance(cur, t).statement
-    old = [h for h in SS.stance_history(cur, t) if not h["current"]]
-    assert old and old[0]["position"] == "I am not conscious in that sense." and old[0]["revision_reason"]
+    old = cur.execute("SELECT position, revision_reason FROM eli_stances WHERE superseded_by IS NOT NULL").fetchall()
+    assert old and old[0][0] == "I am not conscious in that sense." and old[0][1]
 
 
 def test_finding_a_topic_reads_only_the_topics_that_share_a_word(cur):

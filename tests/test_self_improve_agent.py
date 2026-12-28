@@ -170,11 +170,11 @@ def test_a_whole_file_fix_is_kept_for_approval_with_its_failure_and_the_file_is_
     assert target.read_text() == before and not list(workspace.glob("*.eli_bak*"))
     conn = eng.memory._get_connection()
     try:
-        kept = conn.execute("SELECT failure_id FROM code_patches WHERE id = ?", (cid,)).fetchone()[0]
+        kept, verdict = conn.execute("SELECT failure_id, verdict FROM code_patches WHERE id = ?", (cid,)).fetchone()
     finally:
         conn.close()
     assert kept == failure["id"], "the candidate names the failure it was made for"
-    assert {c["id"]: c for c in eng.candidate_archive(limit=200)}.get(cid) is None, "no verdict until checked"
+    assert verdict is None, "no verdict until checked"
 
 
 def test_nothing_runs_where_model_written_code_cannot_be_contained(monkeypatch):

@@ -36,6 +36,24 @@ def test_what_eli_knew_at_a_date(conn):
     assert [c["value"] for c in claims.known_at(conn, _d("2026-07-01"))] == ["nights"]
 
 
+def test_what_eli_thought_then_is_answered_from_what_it_had_on_record_then(tmp_path, monkeypatch):
+    """A change of March told in June held in April, and ELI did not know it in April."""
+    monkeypatch.setattr("eli.memory.vector_store.get_vector_store", lambda: None)
+    mem = Memory(db_path=tmp_path / "user.sqlite3")
+    c = mem._get_connection()
+    who = mem._claim_subject()
+    claims.record(c, "work_schedule", "days", subject=who, valid_from=_d("2026-01-01"), now=_d("2026-01-02"))
+    claims.record(c, "work_schedule", "nights", subject=who, valid_from=_d("2026-03-01"), now=_d("2026-06-03"))
+    c.commit()
+    c.close()
+
+    def said(question):
+        return " ".join(h["text"] for h in _claim_hits(mem, question, (_d("2026-04-01"), _d("2026-05-01"))))
+    held, thought = said("what were my hours in April?"), said("what did you think my hours were in April?")
+    assert "nights" in held and "days" not in held
+    assert "days" in thought and "nights" not in thought
+
+
 def test_the_same_value_confirms_instead_of_duplicating(conn):
     """The first statement is one (it was not counted when it had no root), a summary of it (the same
     root) is none, another source is another."""

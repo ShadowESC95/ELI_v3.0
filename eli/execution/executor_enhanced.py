@@ -5,7 +5,6 @@ import sqlite3
 import subprocess
 import time
 import json
-from datetime import datetime
 
 import os
 import re
@@ -924,7 +923,8 @@ def _gui_runtime_audit_report(question: Optional[str] = None) -> Dict[str, Any]:
 
 def _format_gui_runtime_audit(report: Dict[str, Any]) -> str:
     entry = report.get('entry', {})
-    out = [f"{entry.get('status', 'FAIL')} {entry.get('path', '')}"]
+    out = [f"{entry.get('status', 'FAIL')} {entry.get('path', '')}",
+           "This says which lines mention each part, not that the code works: a PASS does not mean there is nothing wrong."]
     evidence = entry.get('evidence') or {}
     snippets = entry.get('snippets') or {}
     for key, hits in evidence.items():
@@ -4275,93 +4275,6 @@ def _eli_self_build_recent_updates_report(question=""):
         "content": content,
         "response": content,
     }
-
-def _eli_gui_runtime_audit_entry_to_text(entry):
-    entry = entry if isinstance(entry, dict) else {}
-    path = entry.get("path") or "<unknown>"
-    status = entry.get("status") or ("PASS" if entry.get("ok", True) else "FAIL")
-    issues = entry.get("issues") or []
-    evidence = entry.get("evidence") or {}
-
-    lines = [
-        f"{status} — GUI wiring scan (SHALLOW line-hit check): {path}",
-        "",
-        "SCOPE (read this first): this only confirms that wiring references appear "
-        "on the lines below. It does NOT verify behaviour, correctness, or full-file "
-        "semantics. A 'PASS' here is NOT a clean bill of health — do not claim 'no issues'.",
-        "",
-        "Visible contract:",
-        "- GUI_RUNTIME_AUDIT returned structured evidence from executor.",
-        "- This response is generated from the executor entry, not a hallucinated chat answer.",
-        "",
-        "Core wiring evidence:",
-    ]
-
-    for key in ("router", "executor", "cognition", "proactive_import", "send_worker"):
-        val = evidence.get(key, [])
-        lines.append(f"- {key}: lines {val}")
-
-    extra_keys = [k for k in evidence.keys() if k not in {"router", "executor", "cognition", "proactive_import", "send_worker"}]
-    if extra_keys:
-        lines.append("")
-        lines.append("Additional evidence keys:")
-        for key in extra_keys[:30]:
-            val = evidence.get(key)
-            if isinstance(val, list):
-                lines.append(f"- {key}: lines {val[:40]}{' ...' if len(val) > 40 else ''}")
-            else:
-                lines.append(f"- {key}: {val}")
-
-    lines.append("")
-    lines.append("Issues:")
-    if issues:
-        for issue in issues:
-            lines.append(f"- {issue}")
-    else:
-        lines.append("- This shallow line-hit scan flagged nothing — but it CANNOT detect "
-                     "logic, runtime, or correctness bugs, so this is not evidence the file "
-                     "is bug-free.")
-
-    lines.append("")
-    lines.append("Important limitation:")
-    lines.append("- The current baseline GUI audit reports line-hit wiring evidence. It does not yet perform a deep semantic full-file audit.")
-
-    return "\n".join(lines).strip()
-
-def _gui_runtime_audit_scan(question: Optional[str] = None) -> Dict[str, Any]:
-    """The audit of ELI's own files, with a visible answer whatever the scan returned."""
-    result = _gui_runtime_audit_scan(question)
-
-    if not isinstance(result, dict):
-        return result
-
-    if str(result.get("content") or result.get("response") or "").strip():
-        return result
-
-    entry = result.get("entry")
-    if not isinstance(entry, dict):
-        return result
-
-    content = _eli_gui_runtime_audit_entry_to_text(entry)
-
-    fixed = dict(result)
-    fixed["ok"] = bool(result.get("ok", True))
-    fixed["action"] = "GUI_RUNTIME_AUDIT"
-    fixed["content"] = content
-    fixed["response"] = content
-
-    meta = dict(fixed.get("meta") or {})
-    meta.update({
-        "response_mode": "executor_visible_audit_contract",
-        "raw_executor_return": False,
-        "suppress_gui_response": False,
-        "visible_contract_repaired": True,
-    })
-    fixed["meta"] = meta
-
-    return fixed
-
-
 
 _ELI_EXECUTOR_CANONICAL_BASE = _dispatch
 

@@ -146,8 +146,6 @@ def _identity_dispute() -> "re.Pattern":
     return _DISPUTE_RES[names]
 
 
-MODEL_IDENTITY_DISPUTE_RE = _identity_dispute_re(_model_names())
-
 _BIOGRAPHICAL_DISPUTES = (
     r"that's not true|that is not true|i didn't say|"
     r"i did not say|where did you get|why do you say|what are you talking about|"

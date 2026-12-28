@@ -2,7 +2,7 @@
 from __future__ import annotations
 from eli.gui.main_window._common import *  # noqa: F401,F403
 
-from eli.gui.main_window.adapters import CentralMemoryAdapter, ExecutorBridge
+from eli.gui.main_window.adapters import CentralMemoryAdapter
 from eli.gui.main_window.models import LocalModelManager, OllamaModelManager
 from eli.gui.widgets.command_bar import CommandBar
 from eli.gui.main_window.widgets import _FlowLayout, _GlobalScrollZoom
@@ -12,9 +12,6 @@ memory_system = CentralMemoryAdapter(get_memory())
 
 
 model_manager = LocalModelManager()
-
-
-executor_bridge = ExecutorBridge(memory_system)
 
 
 from eli.gui.main_window._mixins.chrome_io import ChromeIoMixin

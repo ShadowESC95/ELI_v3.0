@@ -34,9 +34,6 @@ _REPORTS_ABOUT_STATE = frozenset({
     "USER_IDENTITY_SUMMARY", "USER_INFO_REPORT",
 })
 
-_MUTATING_SELF_ACTIONS = frozenset({"SELF_PATCH", "SELF_IMPROVE", "SELF_UPDATE", "SELF_UPGRADE"})
-
-
 def _failed_executor_is_failed(evidence: str, action: str = "") -> bool:
     """Return True if evidence indicates an executor action failed."""
     import re as _re

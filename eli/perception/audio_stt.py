@@ -36,7 +36,6 @@ except Exception:  # pragma: no cover
     np = None
 
 
-_ELI_ECHO_GATE_DEFAULT_S = float(os.environ.get("ELI_STT_POST_COMMAND_ECHO_GATE", "0.5"))
 _ELI_DUCK_LEVEL = os.environ.get("ELI_WAKE_DUCK_LEVEL", "18%")
 _ELI_DUCK_ENABLED = os.environ.get("ELI_WAKE_DUCK_ENABLED", "1") != "0"
 
@@ -2896,4 +2895,3 @@ def _eli_media_voice_alias(text: str) -> str:
             return raw
 
     return raw
-

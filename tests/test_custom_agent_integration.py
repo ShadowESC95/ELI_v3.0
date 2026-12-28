@@ -6,8 +6,7 @@ the global agent list afterwards.
 """
 from __future__ import annotations
 
-import os
-from pathlib import Path
+import json
 
 import pytest
 
@@ -93,9 +92,8 @@ def test_trust_round_trip(tmp_path, monkeypatch):
     assert verdict["status"] == agent_trust.TRUSTED
     assert verdict["granted_at"]
 
-    grants = agent_trust.list_grants()
-    assert [g["basename"] for g in grants] == ["myagent.py"]
-    assert grants[0]["identity"] == str(f.resolve())
+    grants = json.loads(agent_trust.registry_path().read_text())["agents"]
+    assert {k: g["basename"] for k, g in grants.items()} == {str(f.resolve()): "myagent.py"}
 
     f.write_text("# agent\nimport os\n", encoding="utf-8")
     assert agent_trust.inspect(f)["status"] == agent_trust.MODIFIED

@@ -5,10 +5,10 @@ Leaf module: no imports from executor_enhanced, to avoid circular dependencies.
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 from typing import Any, Dict
 
+from eli.execution.effectors._base import _run_ok
 from eli.execution.effectors.registry import raised as _raised
 from eli.utils.log import get_logger
 from eli.utils.programs import find_program
@@ -58,14 +58,6 @@ def open_browser(url: str = "https://duckduckgo.com", urls: list | None = None) 
     except Exception as e:
         msg = f"Failed to open browser: {e}"
         return _raised("OPEN_BROWSER", e, msg)
-
-
-def _run_ok(argv, timeout: int = 5) -> bool:
-    try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
-        return r.returncode == 0
-    except Exception:
-        return False
 
 
 def _volume_done(said: str, asked: int | None = None) -> Dict[str, Any]:

@@ -1003,10 +1003,6 @@ def _apply_integrated_gpu_profile(hw: HardwareProfile, name: str, vendor: str) -
     hw.vram_gb = hw.free_vram_mb / 1024.0
 
 
-def _apply_intel_integrated_profile(hw: HardwareProfile, name: str) -> None:
-    _apply_integrated_gpu_profile(hw, name, "intel")
-
-
 def _llama_gpu_offload_available() -> bool:
     try:
         import llama_cpp

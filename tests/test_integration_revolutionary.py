@@ -8,13 +8,3 @@ def test_router_memory_audit_belief_question():
     r = route("why did you think I am a developer")
     assert str(r.get("action") or "").upper() == "MEMORY_AUDIT"
     assert r.get("args", {}).get("query")
-
-
-def test_observability_failure_report():
-    from eli.core.observability import observe, recent_failure_report
-    try:
-        raise ValueError("integration probe")
-    except ValueError as e:
-        observe(__name__, "integration test", exc=e)
-    report = recent_failure_report(limit=4)
-    assert "integration probe" in report

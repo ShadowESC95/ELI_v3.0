@@ -120,14 +120,6 @@ def get_memory_authority() -> Dict[str, str]:
 
 
 
-_KNOWN_TABLES: frozenset = frozenset({
-    "memories", "conversation_turns", "conversations", "session_summaries",
-    "kg_entities", "kg_relations", "recall_log",
-    "improvements", "failures", "habit_rules", "habit_events",
-    "memories_fts", "self_improvements", "capabilities",
-    "agent_dispatches", "proactive_insights",
-})
-
 AGENT_OWNED_TABLES = ("improvements", "failures", "capability_proposals")
 
 _IDENTIFIER_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
@@ -391,9 +383,6 @@ def _jsonify_value(v):
         return json.dumps(v, ensure_ascii=False, sort_keys=True)
     except Exception:
         return str(v)
-
-
-_jsonify_contract_value = _jsonify_profile_value = _jsonify_value
 
 
 _OBS_PRUNE_EVERY = 50
@@ -1016,15 +1005,8 @@ class Memory(metaclass=_MemoryMeta):
         conn = self._get_connection()
         conn.close()
 
-    def init_db(self) -> None:
-        self._ensure_tables()
-
     def _get_connection(self):
         return _memory_connection(self)
-
-    def _ensure_tables(self):
-        """The schema, as every connection brings it up (_ensure_full_memory_schema)."""
-        self._get_connection().close()
 
     @property
     def vector_store(self):
@@ -2112,10 +2094,6 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
-    def independent_sources(self, memory_ids) -> int:
-        """How many separate originals a set of memories rests on: a fact and its summaries are one."""
-        return len({self.lineage_root(i) for i in (memory_ids or [])})
-
     def forget_candidates(self, query: str, limit: int = 8) -> List[Dict[str, Any]]:
         """Live memories that match a request to forget something, for the user to confirm."""
         hits = self.recall_memory(str(query or ""), limit=int(limit), verified_only=False) or []
@@ -2300,7 +2278,7 @@ class Memory(metaclass=_MemoryMeta):
                                         else (type(v)() if isinstance(v, (str, list, dict)) else None)
                                         if holds(k, v) else v) for k, v in ctx.items()}
                             if kept != ctx:
-                                sets[name] = _jsonify_contract_value(kept)
+                                sets[name] = _jsonify_value(kept)
                         elif hit(value):
                             sets[name] = "" if name == "user_input" else error
                     if sets:
@@ -2625,6 +2603,10 @@ class Memory(metaclass=_MemoryMeta):
         from eli.memory import claims as _c
         return self._claims_query(_c.valid_during, start, end, self._claim_subject())
 
+    def claims_known_at(self, when: float):
+        from eli.memory import claims as _c
+        return self._claims_query(_c.known_at, when, self._claim_subject())
+
     def claim_history(self, relation: str):
         from eli.memory import claims as _c
         return self._claims_query(_c.history, relation, self._claim_subject())
@@ -2664,12 +2646,15 @@ class Memory(metaclass=_MemoryMeta):
 
     def record_recall_outcome(self, ids, helped: bool) -> int:
         """What the next turn said of the answer these memories went into: endorsed (helped) reinforces
-        them and counts a use; corrected weakens them. The engine settles them only on an endorsement
+        them and counts a use, and brings back from the archive a faded one ("archive:<id>"); corrected weakens them. The engine settles them only on an endorsement
         or a correction (eli/kernel/engine._settle_recall_outcome): a change of subject is no verdict.
 
         Retrieval alone never strengthens a memory, so a wrong memory that keeps coming back cannot
         make itself more prominent.
         """
+        faded = [int(str(i)[8:]) for i in (ids or []) if str(i).startswith("archive:") and str(i)[8:].isdigit()]
+        if helped and faded and self.restore_from_archive(faded):
+            ids = [*(ids or []), *faded]
         ids = sorted({int(i) for i in (ids or []) if str(i).lstrip("-").isdigit() and int(i) > 0})
         if not ids:
             return 0
@@ -4112,8 +4097,8 @@ class Memory(metaclass=_MemoryMeta):
             ctx = dict(ctx)
             case = ctx.pop("case")
             ctx["cases"] = [case] if case else []
-        ctx_text = _jsonify_contract_value(ctx)
-        details_text = _jsonify_contract_value(details if details not in (None, "") else ctx)
+        ctx_text = _jsonify_value(ctx)
+        details_text = _jsonify_value(details if details not in (None, "") else ctx)
         source = str(source or kwargs.get("source") or "manual").strip() or "manual"
         now = _now_ts()
         action = str(kwargs.get("action") or (ctx.get("action") if isinstance(ctx, dict) else "") or "").strip()
@@ -4145,8 +4130,8 @@ class Memory(metaclass=_MemoryMeta):
                     except (ValueError, AttributeError):
                         before = []
                     ctx["cases"] = (list(before) + ctx["cases"])[-self.FAILURE_EXAMPLES:]
-                    ctx_text = _jsonify_contract_value(ctx)
-                    details_text = _jsonify_contract_value(details if details not in (None, "") else ctx)
+                    ctx_text = _jsonify_value(ctx)
+                    details_text = _jsonify_value(details if details not in (None, "") else ctx)
                 conn.execute(
                     """
                     UPDATE failures
@@ -4489,7 +4474,7 @@ class Memory(metaclass=_MemoryMeta):
         category = str(category or "").strip()
         description = str(description or "").strip()
         area = str(area or "runtime").strip() or "runtime"
-        details_text = _jsonify_contract_value(details) if details not in (None, "") else ""
+        details_text = _jsonify_value(details) if details not in (None, "") else ""
         body = description or details_text or category or "improvement"
         now = _now_ts()
 

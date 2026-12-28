@@ -32,12 +32,10 @@ def test_every_stage_label_is_one_of_the_twelve():
 
 
 def test_orchestrator_planner_mode_maps_quick_to_fast():
-    from eli.cognition.reasoning_modes import orchestrator_planner_mode, mode_orchestrator_depth
+    from eli.cognition.reasoning_modes import orchestrator_planner_mode
     assert orchestrator_planner_mode("quick") == "fast"
     assert orchestrator_planner_mode("Normal") == "balanced"
     assert orchestrator_planner_mode("Expert") == "deep"
-    assert mode_orchestrator_depth("quick") == "light"
-    assert mode_orchestrator_depth("research") == "full"
 
 
 def test_mode_chat_agent_profile_quick_is_lean():
@@ -48,7 +46,7 @@ def test_mode_chat_agent_profile_quick_is_lean():
     assert "file_code" in quick_code
 
 
-def test_sequential_retrieve_alias():
+def test_a_plan_that_needs_nothing_retrieves_nothing():
     from eli.cognition.orchestrator import OrchestratorMemoryAgent
 
     class _Eng:
@@ -59,7 +57,6 @@ def test_sequential_retrieve_alias():
     from eli.cognition.orchestrator import LongTermMemoryRefs
     ltm = LongTermMemoryRefs(sqlite_ready=True, vector_ready=False, rag_ready=False)
     assert agent.sequential_retrieve("hi", "hi", plan, ltm) == ([], [], [], [])
-    assert agent.parallel_retrieve("hi", "hi", plan, ltm) == ([], [], [], [])
 
 
 def test_vector_store_tombstone_skips_search(monkeypatch):

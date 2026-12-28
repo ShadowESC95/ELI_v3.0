@@ -35,8 +35,6 @@ _BAD = "#ff5d73"
 _DIM = "#8aa4c8"
 
 _VERDICT_COLOR = {"ok": _OK, "flag": _WARN, "reject": _BAD}
-_DECISION_COLOR = {"approved": _OK, "pending": _WARN, "rejected": _DIM}
-
 RECIPES = {
     "Light — a quick pass (minutes)": dict(
         max_steps=60, seq_len=256, batch_size=1, grad_accum=4, learning_rate=2e-4),

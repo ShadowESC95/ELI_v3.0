@@ -1514,18 +1514,6 @@ class SelfImprovementEngine:
                 "message": f"Candidate not applied: {cand.get('verdict')}"
                            + (f" ({cand.get('reason')})" if cand.get("reason") else " (no evidence it fixes anything)")}
 
-    def candidate_archive(self, limit: int = 20) -> List[dict]:
-        """Every candidate evaluated, with its verdict and cost, newest first."""
-        conn = self.memory._get_connection()
-        try:
-            _ensure_failure_tables(conn)
-            rows = conn.execute("SELECT id, file_path, description, status, verdict, hypothesis, cost_s, parent_id, timestamp FROM code_patches "
-                                "WHERE verdict IS NOT NULL ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
-        finally:
-            conn.close()
-        names = ("id", "file", "description", "status", "verdict", "hypothesis", "cost_s", "parent_id", "timestamp")
-        return [dict(zip(names, r)) for r in rows]
-
     def revert_patch(self, file_path: str) -> dict:
         """Restore the most recent .eli_bak backup for a file."""
         p = Path(file_path)

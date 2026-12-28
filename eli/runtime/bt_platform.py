@@ -20,6 +20,7 @@ from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
 
+LINUX_RESET = "sudo modprobe -r btusb && sudo modprobe btusb && sudo systemctl restart bluetooth"
 _ZERO_MAC = "00:00:00:00:00:00"
 _MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
@@ -255,13 +256,11 @@ def recovery_hint(adapters: Optional[List[BtAdapter]] = None) -> str:
                 and (not getattr(a, "address", "") or _valid_mac(a.address))]
         if down:
             names = " ".join(down)
-            return (f"Bluetooth adapter is down ({names}) — run: "
-                    f"sudo bash scripts/eli_bt_reset.sh  (or: sudo hciconfig {names} up)")
+            return f"Bluetooth adapter is down ({names}) — run: {LINUX_RESET}"
         down_legacy = [a.id for a in adapters if a.state == "down" and a.source == "kernel"]
         if down_legacy:
             names = " ".join(down_legacy)
-            return (f"replug your USB Bluetooth adapter, then run: "
-                    f"sudo hciconfig {names} up && sudo systemctl restart bluetooth")
+            return f"replug your USB Bluetooth adapter ({names}), then run: {LINUX_RESET}"
         if adapters and not any(a.bluez for a in adapters):
             return ("Bluetooth hardware detected but BlueZ has no controller — "
                     "replug the adapter or run: sudo systemctl restart bluetooth")
@@ -352,8 +351,7 @@ def _linux_ensure_radio() -> Tuple[bool, str]:
         down_hci = _linux_hci_down()
         if down_hci:
             names = " ".join(down_hci)
-            return False, (f"Bluetooth adapter is down ({names}) — run: "
-                           f"sudo bash scripts/eli_bt_reset.sh")
+            return False, f"Bluetooth adapter is down ({names}) — run: {LINUX_RESET}"
 
     addrs = _controllers()
     if not addrs and adapters:

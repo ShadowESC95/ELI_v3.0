@@ -164,6 +164,11 @@ def test_the_scope_is_the_argument_only_the_failures_share(tmp_path, monkeypatch
     assert lessons.scope_from_history("OPEN_APP", days=10 ** 6) == ["path"]
 
 
+def _held_elsewhere(conn, lesson_id):
+    return lessons._carried(*conn.execute("select transfer_checks, transfer_helped, baseline_rate, baseline_n from lessons where id = ?",
+                                          (lesson_id,)).fetchone())
+
+
 def test_a_lesson_is_checked_on_sibling_actions_too(conn):
     lid = lessons.propose("SCREENSHOT", "t5", ["e"], "check display", now=1000.0, conn=conn, siblings=["SCREEN_READ_ANALYZE"],
                           baseline=(0.5, 10))
@@ -171,10 +176,10 @@ def test_a_lesson_is_checked_on_sibling_actions_too(conn):
     assert [r["id"] for r in shown] == [lid] and shown[0]["transfer"] is True
     for ok in (True, True, True):
         lessons._record_transfer([lid], ok, conn=conn)
-    assert lessons.transfers(lid, conn=conn) is None, "three runs show nothing yet"
+    assert _held_elsewhere(conn, lid) is None, "three runs show nothing yet"
     for ok in (True, True, True):
         lessons._record_transfer([lid], ok, conn=conn)
-    assert lessons.transfers(lid, conn=conn) is True
+    assert _held_elsewhere(conn, lid) is True
 
 
 def test_a_lesson_shown_worse_on_its_sibling_actions_is_carried_no_further(conn):
@@ -182,7 +187,7 @@ def test_a_lesson_shown_worse_on_its_sibling_actions_is_carried_no_further(conn)
                           baseline=(0.9, 20))
     for _ in range(8):
         lessons._record_transfer([lid], False, conn=conn)
-    assert lessons.transfers(lid, conn=conn) is False
+    assert _held_elsewhere(conn, lid) is False
     assert lessons.applicable("SCREEN_READ_ANALYZE", now=1500.0, conn=conn, siblings=True) == []
     assert [r["id"] for r in lessons.applicable("SCREENSHOT", now=1500.0, conn=conn, siblings=True)] == [lid], \
         "its own action keeps it"
@@ -309,17 +314,6 @@ def test_an_action_with_a_proven_alternative_runs_it_first_under_its_lever(store
     first = ao.first_choice("OPEN_APP", {"name": "spotify"})
     assert first == {"action": "OPEN_URL", "args": {"url": "https://open.spotify.com", "_proven_first": "OPEN_APP"}}
     assert ao.first_choice("OPEN_APP", {"name": "spotify", "_proven_first": "OPEN_APP"}) is None
-
-
-def test_a_gate_with_nothing_shown_explores_by_thompson_sampling_and_stops_once_shown():
-    """A gate judged only by its own path could never open: it never took the path. Thompson
-    sampling over the two records takes it as often as the uncertainty deserves."""
-    import random
-    from eli.cognition import epistemics as ep
-    rng = random.Random(7)
-    opened = [ep.thompson([(0, 0), (0, 0)], rng=rng) for _ in range(400)]
-    assert 0.35 < sum(opened) / len(opened) < 0.65
-    assert ep.thompson([(1, 30), (29, 30)], rng=rng) == 1
 
 
 def test_the_proactive_daemon_a_test_starts_works_only_in_that_test():
@@ -611,7 +605,8 @@ def test_a_finished_task_is_learned_shown_to_the_planner_of_a_task_like_it_and_c
         wl._learn_from(done, {"status": "done", "met": {"count the drafts in my notes folder": 1},
                               "steps": [{"action": "LIST_NOTES", "args": {"folder": "notes"}, "outcome": "done"}]})
         rows = sqlite3.connect(records).execute(
-            "select id, kind, trigger_text, proposed_change, baseline_rate, baseline_n from lessons order by id").fetchall()
+            "select id, kind, trigger_text, proposed_change, baseline_rate, baseline_n from lessons where kind = ? order by id",
+            (lessons.TASK,)).fetchall()
         assert [r[1:] for r in rows] == [
             (lessons.TASK, "open quillpad and count my drafts",
              "A task like this was given up (quillpad is not installed) after: open app quillpad (failed); "
@@ -629,7 +624,7 @@ def test_a_finished_task_is_learned_shown_to_the_planner_of_a_task_like_it_and_c
                                "steps": [{"action": "LIST_NOTES", "args": {}, "outcome": "done"}]})
     finally:
         rc.turn_facts_var.reset(token)
-    checked = sqlite3.connect(records).execute("select checks, helped from lessons order by id").fetchall()
+    checked = sqlite3.connect(records).execute("select checks, helped from lessons where kind = ? order by id", (lessons.TASK,)).fetchall()
     assert checked == [(1, 1), (1, 1), (0, 0)]
 
 

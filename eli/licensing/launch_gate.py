@@ -22,8 +22,6 @@ import sys
 # Where to buy: the store website, opened in the browser when the person asks; ELI never goes online for its licence.
 STORE_URL = "https://geteli.tech"
 PURCHASE_URL = STORE_URL
-PURCHASE_EMAIL = ""
-
 log = logging.getLogger(__name__)
 
 

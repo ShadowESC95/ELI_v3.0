@@ -87,7 +87,7 @@ def desktop(tmp_path, monkeypatch, as_host):
     pictures.mkdir()
     as_host("linux")
     for name, value in (("WINDOWS", False), ("MACOS", False), ("IS_WAYLAND", True),
-                        ("IS_X11", False), ("SESSION_TYPE", "wayland"), ("DESKTOP", "ubuntu:gnome")):
+                        ("SESSION_TYPE", "wayland"), ("DESKTOP", "ubuntu:gnome")):
         monkeypatch.setattr(osc, name, value)
     monkeypatch.setattr(osc, "_check_tool", lambda _tool: False)
     monkeypatch.setattr(shutil, "which", lambda _tool: None)

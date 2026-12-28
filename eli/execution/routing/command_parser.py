@@ -1715,7 +1715,7 @@ _OF_ITSELF = (r"(?:\s+(?:(?:at\s+)?(?:all|anything)|about\s+yourself|from\s+(?:(
 def _own_changes() -> Tuple[Tuple["re.Pattern", str, Dict[str, Any]], ...]:
     """(what ELI has done to itself as a question says it, the action that reports it, its arguments), from `changed`."""
     from eli.execution.effectors import registry
-    return tuple((re.compile(rf"^\W*(?:(?:so|and|ok|okay|well|hey|eli)\W+)*(?:(?:what|how)\s+(?:\w+\s+)?)?(?:have|are|did|were)\s+you\s+"
+    return tuple((re.compile(r"^\W*(?:(?:so|and|ok|okay|well|hey|eli)\W+)*(?:(?:what|how)\s+(?:\w+\s+)?)?(?:have|are|did|were)\s+you\s+"
                              r"(?:(?:been|just|actually|really|even|ever)\s+)*" + r"\s+".join(verb.split()) + _OF_ITSELF, re.I),
                   action, dict(args)) for action, verbs in registry.facet_values("changed").items() for verb, args in verbs.items())
 

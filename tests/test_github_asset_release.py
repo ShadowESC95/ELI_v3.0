@@ -24,7 +24,7 @@ import github_asset_manifest as manifest  # noqa: E402
 from eli.core import model_download  # noqa: E402
 
 _CATALOG_MODEL = model_download.CATALOG[0]["filename"]
-_EMBEDDER = model_download.AUX_MODELS[0]["filename"]
+_EMBEDDER = model_download.get_aux("embedder")["filename"]
 
 
 @pytest.mark.parametrize("rel", [

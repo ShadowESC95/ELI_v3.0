@@ -189,24 +189,6 @@ def get_num_predict() -> int:
     return _setting_or_env("max_tokens", ("ELI_NUM_PREDICT", "ELI_MAX_TOKENS"), int)
 
 
-def get_n_threads() -> int:
-    env = os.getenv("ELI_GGUF_THREADS") or os.getenv("ELI_N_THREADS") or os.getenv("ELI_CPU_THREADS")
-    if env:
-        try:
-            return int(env)
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    cur = get("n_threads", None)
-    if cur is not None:
-        try:
-            if int(cur) > 0:
-                return int(cur)
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    from eli.core.hardware_profile import recommend_cpu_threads
-    return int(recommend_cpu_threads())
-
-
 def network_allowed() -> bool:
     """Return True only if networked features are explicitly enabled.
 

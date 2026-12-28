@@ -154,38 +154,6 @@ class DAG:
             raise DAGCycleError(f"cycle detected; unresolved nodes: {sorted(remaining)}")
         return layers
 
-    def ancestors(self, node_id: str) -> Set[str]:
-        """All nodes that must complete before `node_id` (transitive deps)."""
-        node_id = str(node_id)
-        seen: Set[str] = set()
-        stack = list(self._nodes[node_id].depends_on) if node_id in self._nodes else []
-        while stack:
-            d = stack.pop()
-            if d in seen or d not in self._nodes:
-                continue
-            seen.add(d)
-            stack.extend(self._nodes[d].depends_on)
-        return seen
-
-    def descendants(self, node_id: str) -> Set[str]:
-        """All nodes that (transitively) depend on `node_id`."""
-        node_id = str(node_id)
-        dependents = self._dependents()
-        seen: Set[str] = set()
-        stack = list(dependents.get(node_id, []))
-        while stack:
-            d = stack.pop()
-            if d in seen:
-                continue
-            seen.add(d)
-            stack.extend(dependents.get(d, []))
-        return seen
-
-    def critical_path_length(self) -> int:
-        """Longest dependency chain (number of nodes) — the minimum number of
-        sequential layers; a parallelism/scheduling metric."""
-        return len(self.topological_layers())
-
     def to_dict(self) -> Dict[str, Any]:
         try:
             layers = self.topological_layers()

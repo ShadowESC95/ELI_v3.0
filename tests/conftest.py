@@ -241,6 +241,41 @@ def session_bus(monkeypatch):
 
 
 @pytest.fixture
+def post(x_display, session_bus, tmp_path, monkeypatch):
+    """A real mail program (tests/_mail_app.py) on the test's own display, with its widgets on an accessibility bus of
+    its own: `post(messages, *args)` starts it and gives it back once its window is listed; `.sent()` is what was sent
+    with it. Skipped where the system's Python has no GTK or no accessibility bus is installed."""
+    import json
+    from eli.perception import ui_tree
+    if subprocess.run([ui_tree._SYSTEM_PYTHON, "-c", "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('Atspi', '2.0'); "
+                       "from gi.repository import Gtk, Atspi"], capture_output=True).returncode:
+        pytest.skip("needs the system's GTK 3 and AT-SPI for Python")
+    if not (shutil.which("openbox") or shutil.which("metacity")):
+        pytest.skip("needs a window manager")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("AT_SPI_BUS_ADDRESS", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("GDK_BACKEND", "x11")
+    monkeypatch.setattr(ui_tree, "_system_probe", None)
+    x_display.start_window_manager()
+    started = []
+
+    def run(messages, *args):
+        inbox, sent = tmp_path / "inbox.json", tmp_path / "sent.jsonl"
+        inbox.write_text(json.dumps(messages))
+        started.append(subprocess.Popen([ui_tree._SYSTEM_PYTHON, str(Path(__file__).with_name("_mail_app.py")), str(inbox), str(sent), *args]))
+        app = started[-1]
+        app.sent = lambda: [json.loads(line) for line in sent.read_text().splitlines()] if sent.exists() else []
+        assert x_display.until(lambda: ui_tree.outline().get("widgets"), 20), "the mail program did not show its window"
+        return app
+
+    yield run
+    for app in started:
+        app.terminate()
+        app.wait()
+
+
+@pytest.fixture
 def running_program(tmp_path):
     """Start a real program under a given name, as an app's process shows to ps and psutil: a Python script
     of that name (a copy of sleep is not sleep where coreutils is one program for every tool). Returned once

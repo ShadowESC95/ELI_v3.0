@@ -63,12 +63,6 @@ class AffectState:
     unusual: bool = False
     at: float = 0.0
 
-    @property
-    def z_valence(self) -> float:
-        if self.var_valence > 0:
-            return self.valence / math.sqrt(self.var_valence)
-        return math.copysign(math.inf, self.valence) if self.valence else 0.0
-
     def as_dict(self) -> Dict[str, Any]:
         return {"valence": round(self.valence, 3), "arousal": round(self.arousal, 3),
                 "sd_valence": round(math.sqrt(max(self.var_valence, 0.0)), 3),

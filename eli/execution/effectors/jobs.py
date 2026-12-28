@@ -122,19 +122,25 @@ _register_goal_progress("GOAL_PROGRESS", _h_goal_progress)
 
 
 def _h_execute_goal(a, args):
-    """Carry out a goal on the owner's word: the stored one it names, else a new one in their words. The first
-    step is taken now; ELI goes on with the rest by itself (planning/work_loop)."""
+    """Carry out a goal on the owner's word: the stored one it names, else a new one in their words. The first step is
+    taken now, and with it every one after that their words ask for outright; ELI goes on with the rest by itself
+    (planning/work_loop)."""
     from eli.planning.goal_models import GoalSpec
     from eli.planning.goal_store import goal_named, list_active_goals, load_goals, upsert_goal
-    from eli.planning.work_loop import advance_goal, answer, keep_working, report
+    from eli.planning.work_loop import advance_goal, answer, asked_by_the_owner, asked_outright, keep_working, report
+    from eli.runtime import authority_gate as gate
     words = str((args or {}).get("goal") or "").strip()
     if not words:
         msg = "Which goal?"
         return {"ok": True, "action": a, "needs_input": True, "content": msg, "response": msg,
                 "awaiting": {"command": "execute the goal {answer}", "action": a, "needs": "goal"}}
     goal = goal_named(words, list_active_goals()) or GoalSpec(title=words, objective=words)
+    if gate.caller()[0] == gate.OWNER:
+        asked_by_the_owner(goal)
     answer(goal, True)
     out = advance_goal(upsert_goal(goal))
+    while out.get("outcome") == "done" and out.get("status") == "active" and asked_outright(goal.goal_id):
+        out = advance_goal(goal)
     keep_working()
     msg = report(next(g for g in load_goals() if g.goal_id == goal.goal_id))
     return {"ok": out.get("outcome") in ("done", "started", "deferred", "needs_approval"), "action": a, "goal": out,

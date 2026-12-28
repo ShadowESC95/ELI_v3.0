@@ -140,12 +140,6 @@ def register_local_service(*hosts: str) -> None:
                 _LOCAL_SERVICES.add(nh)
 
 
-def unregister_local_service(*hosts: str) -> None:
-    with _local_services_lock:
-        for h in hosts:
-            _LOCAL_SERVICES.discard(_norm_host(h))
-
-
 def local_services() -> list:
     with _local_services_lock:
         return sorted(_LOCAL_SERVICES)

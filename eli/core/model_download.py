@@ -661,9 +661,6 @@ _VISION: List[Dict[str, Any]] = [{'key': 'qwen3.5-0.8b-vision',
                 'sha256': 'cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e'}}]
 
 ROLES: Dict[str, str] = {"fast": "Fast", "normal": "Normal", "large": "Large"}
-ROLE_WORDS: Dict[str, str] = {"fast": "quick replies", "normal": "the everyday choice",
-                              "large": "a bigger model, or a mixture of experts"}
-
 HARDWARE_TIERS: List[Dict[str, Any]] = [
     {"key": "t0", "label": "no graphics card of its own (the processor, integrated graphics, a Mac)",
      "own_gpu": False, "up_to_gb": None,
@@ -767,9 +764,6 @@ def embedder_prompts(path: Any) -> Optional[tuple]:
 
 def _aux_embedder() -> Dict[str, Any]:
     return {**chosen_embedder(), "key": "embedder", "required": True}
-
-
-AUX_MODELS: List[Dict[str, Any]] = [{**_find(EMBEDDERS, EMBEDDER_DEFAULT), "key": "embedder", "required": True}]
 
 
 def list_aux(required_only: bool = False) -> List[Dict[str, Any]]:

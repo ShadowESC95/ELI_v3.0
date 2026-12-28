@@ -267,7 +267,7 @@ def _the_work_in_hand(it: str, text: str) -> Optional[Dict[str, Any]]:
     return _mk("CHAT", {"message": text}, 0.85, matched_by="parser.nothing_remaining") if remaining and work_targets() else None
 
 
-def _pointed_at(told: str, text: str, names: List[str]) -> Optional[Dict[str, Any]]:
+def _pointed_at(told: str, text: str) -> Optional[Dict[str, Any]]:
     """What is asked of a thing pointed at: "read this folder", "analyse the pdfs in that directory", "summarise it"."""
     from eli.execution.routing.command_parser import place_referred_to
     from eli.perception.os_controller import latest_screenshot
@@ -484,7 +484,7 @@ def _said_in(sentence: str, text: str, names: List[str], spoken_of: Optional[int
         of = str(transcribed.group("of") or "")
         source = next(iter(in_full(of)), "") or place_referred_to(of) or ""
         return _mk("TRANSCRIBE", {"source": source} if source else {}, 0.95, matched_by="parser.transcribe") if source or not of or place_referred_to(of) is not None else None
-    return _of_each_file(told, names) or _pointed_at(told, text, names)
+    return _of_each_file(told, names) or _pointed_at(told, text)
 
 
 def file_work(text: str) -> Optional[Dict[str, Any]]:

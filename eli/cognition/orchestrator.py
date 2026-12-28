@@ -112,14 +112,6 @@ def _period_log_chars(reasoning_mode: object = None) -> int:
         return 0
 
 
-def _verified_shown_limit(reasoning_mode: object = None) -> int:
-    try:
-        from eli.core.cognition_tunables import prompt_count
-        return max(1, prompt_count("cog.mem_semantic_shown", reasoning_mode))
-    except Exception:
-        return 12
-
-
 def _gap_rag_limit() -> int:
     """RAG width for the evidence-gap fallback, when the mode planned none."""
     try:
@@ -390,11 +382,6 @@ class OrchestratorMemoryAgent:
                              _total_hits, len(kg_hits))
 
         return keyword_hits, semantic_hits, rag_hits, kg_hits
-
-    def parallel_retrieve(self, user_input: str, hyde_query: str,
-                          retrieval_plan: Dict[str, Any], ltm: LongTermMemoryRefs):
-        """Backward-compatible alias — retrieval is sequential (see sequential_retrieve)."""
-        return self.sequential_retrieve(user_input, hyde_query, retrieval_plan, ltm)
 
     def kg_search(self, query: str, limit: int) -> List[Dict[str, Any]]:
         """Query the knowledge graph directly (context_for_prompt): a SQLite-only lookup with no
@@ -1070,7 +1057,8 @@ class AgentOrchestrator:
             log.debug(f"[ORCHESTRATOR] specialist bus failed (non-fatal): {_spec_err}")
 
         try:
-            self.engine._pending_recall_ids = [int(h["id"]) for h in shown_memories(wm)]
+            self.engine._pending_recall_ids = [int(h["id"]) for h in shown_memories(wm)] + [
+                h["id"] for h in (wm.reranked_hits or []) if isinstance(h, dict) and str(h.get("id", "")).startswith("archive:")]
         except Exception:
             log.debug("recalled ids not recorded", exc_info=True)
         _recall_ps: list = []

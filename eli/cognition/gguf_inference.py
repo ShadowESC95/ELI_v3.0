@@ -3027,14 +3027,6 @@ def get_last_error() -> Optional[str]:
     return _last_error or _last_load_error
 
 
-def get_last_load_params() -> Dict[str, Any]:
-    """Parameters the model was last loaded with: `_last_params`, else `_live_runtime_params`."""
-    if _last_params:
-        return dict(_last_params)
-    live = globals().get("_live_runtime_params") or {}
-    return dict(live)
-
-
 import atexit as _atexit
 
 from eli.utils.log import get_logger
@@ -3042,7 +3034,6 @@ log = get_logger(__name__)
 
 _atexit.register(unload_model)
 
-_get_model = load_model
 get_model = load_model
 is_available = lambda: load_model() is not None
 

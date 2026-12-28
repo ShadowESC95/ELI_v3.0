@@ -357,19 +357,6 @@ def weight_names(fit: Dict[str, Any]) -> Tuple[str, ...]:
     return ("score",) + tuple(fit.get("names") or ()) + tuple(f"{k}{MISSING}" for k in scale.get("missing") or [])
 
 
-def fit_rows(rows: Sequence[Tuple[float, float, Optional[Dict[str, Any]]]], *, prior_sd: float = PRIOR_SD,
-             steps: int = 25, names: Sequence[str] = FEATURES) -> Tuple[List[float], float]:
-    """fit_model's weights and shift alone; with no rows ([1, 0, ...], 0): the score itself."""
-    model = fit_model(rows, names, prior_sd=prior_sd, steps=steps)
-    return model["weights"], model["shift"]
-
-
-def apply_rows(score: float, features: Optional[Dict[str, Any]], weights: Sequence[float], shift: float,
-               names: Sequence[str] = FEATURES, scale: Optional[Dict[str, Any]] = None) -> float:
-    """The chance for these weights and shift (fit_rows), the features read by `scale` when given."""
-    return apply_fit({"weights": list(weights), "shift": shift, "names": tuple(names), "scale": scale}, score, features)
-
-
 def features_of(kind: str) -> Tuple[str, ...]:
     """The features a kind's fit reads (FEATURES_BY_KIND; a kind not listed reads the reply's tokens)."""
     return tuple(FEATURES_BY_KIND.get(kind, FEATURES))
@@ -814,18 +801,6 @@ def worse_than(kind: str, where: Dict[str, Any], than: Dict[str, Any], *, min_ea
                    min_each=min_each, margin=margin)
 
 
-def thompson(arms: Sequence[Tuple[float, float]], *, rng: Optional[random.Random] = None) -> int:
-    """Thompson sampling: which arm, of (right, settled) counts, has the highest draw from its Beta(1, 1)
-    posterior. An arm nothing is known of is drawn as often as its uncertainty deserves."""
-    draw = rng or random
-    best, best_value = 0, -1.0
-    for i, (ok, n) in enumerate(arms):
-        v = draw.betavariate(float(ok) + 1.0, max(0.0, float(n) - float(ok)) + 1.0)
-        if v > best_value:
-            best, best_value = i, v
-    return best
-
-
 def gate_open(kind: str, feature: str, value: float, *, class_: str = "", where: Optional[Dict[str, Any]] = None,
               margin: float = NON_INFERIORITY_MARGIN, days: float = DAYS, db_path=None,
               rng: Optional[random.Random] = None) -> Tuple[bool, str]:
@@ -906,9 +881,9 @@ def rank(kind: str, *, days: float = DAYS, min_each: int = MIN_EACH_SIDE, db_pat
 
 __all__ = ["ACT", "ANSWER", "ANSWER_FEATURES", "ASSESSED", "CLAIM", "EVENTS", "FEATURES", "FEATURES_BY_KIND",
            "HALF_LIFE_DAYS", "LESSON", "MIN_EACH_SIDE", "MISSING", "NON_INFERIORITY_MARGIN", "OUTCOME",
-           "PROPOSAL", "Probability", "RECALL", "ROUTE", "UNIT_KEY", "Z_SIG", "apply_fit", "apply_rows", "assess",
+           "PROPOSAL", "Probability", "RECALL", "ROUTE", "UNIT_KEY", "Z_SIG", "apply_fit", "assess",
            "assess_many", "base_rate", "brier", "calibrate", "claim_request_id", "compare", "ece", "entropy",
-           "experience", "features_of", "fit_model", "fit_rows", "forget_fits", "gate_open", "logit", "measured_lines", "outcomes",
+           "experience", "features_of", "fit_model", "forget_fits", "gate_open", "logit", "measured_lines", "outcomes",
            "phi", "prior_strength", "rank", "recency_weight", "reliability", "report", "scale_of", "settle",
-           "settle_open", "settled", "shrunk_rate", "sigmoid", "standing", "thompson", "unit_of", "weight_names",
+           "settle_open", "settled", "shrunk_rate", "sigmoid", "standing", "unit_of", "weight_names",
            "weights_for", "worse_below", "worse_than"]

@@ -18,7 +18,7 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from eli.core.secure_io import secure_write_text
 from eli.utils.log import get_logger
@@ -83,12 +83,6 @@ def _save(data: Dict[str, Any]) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     data["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     secure_write_text(p, json.dumps(data, indent=2, ensure_ascii=False))
-
-
-def list_grants() -> List[Dict[str, Any]]:
-    with _lock:
-        data = _load()
-    return [{"identity": k, **v} for k, v in sorted(data["agents"].items())]
 
 
 def _lookup(data: Dict[str, Any], path: Path) -> Optional[Dict[str, Any]]:
@@ -240,6 +234,6 @@ def forget(path: Any) -> Dict[str, Any]:
             if removed else [f"No entry for {p.name}."]}
 
 
-__all__ = ["inspect", "grant", "revoke", "forget", "scan", "list_grants",
+__all__ = ["inspect", "grant", "revoke", "forget", "scan", 
            "file_hash", "registry_path",
            "TRUSTED", "UNTRUSTED", "MODIFIED", "REVOKED", "REFUSED"]

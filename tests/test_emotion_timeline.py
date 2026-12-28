@@ -195,7 +195,7 @@ def test_one_read_is_a_spike_three_are_a_state_and_the_filter_says_how_sure():
     one = af.estimate(rows=_reads(["negative"], now=now), now=now)
     three = af.estimate(rows=_reads(["negative"] * 3, now=now), now=now)
     assert one.label == "neutral" and abs(one.valence) < af.STATE_MIN
-    assert three.label == "negative" and three.valence < -af.STATE_MIN and three.z_valence <= -af.Z_SIG
+    assert three.label == "negative" and three.valence < -af.STATE_MIN and three.valence / three.var_valence ** 0.5 <= -af.Z_SIG
     assert three.var_valence < one.var_valence, "more reads, less doubt"
     assert 0.9 < three.confidence <= 1.0 and three.run_length == 3
 
@@ -298,7 +298,7 @@ def test_one_sure_read_after_many_barely_sure_ones_is_still_a_spike():
             alone = af.estimate(rows=_mixed([("negative", sure)], gap_s=gap, now=now), now=now)
             after = af.estimate(rows=_mixed(weak + [("negative", sure)], gap_s=gap, now=now), now=now)
             assert alone.label == "neutral"
-            assert after.label == "neutral", (sure, gap, after.valence, after.z_valence)
+            assert after.label == "neutral", (sure, gap, after.valence, after.var_valence)
     assert af.estimate(rows=_mixed(weak + [("negative", 0.8)] * 2, now=now), now=now).label == "negative"
     obs = af.observations(_mixed(weak, now=now))
     assert af._spreads(obs)["floor_v"] > af.FLOOR_PRIOR / 2, "reads that barely see the state measure little"

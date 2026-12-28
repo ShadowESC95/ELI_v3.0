@@ -26,6 +26,8 @@ import threading
 import time
 from typing import Any, Dict
 
+from eli.perception.vision import _cfg
+
 try:
     from eli.utils.log import get_logger  # type: ignore
     log = get_logger("eli.ambient_vision")
@@ -47,15 +49,6 @@ _state: Dict[str, Any] = {
 }
 
 _MIN_INTERVAL = 60
-
-
-def _cfg(key: str, default: Any = None) -> Any:
-    try:
-        from eli.core import config
-        v = config.get(key, default)
-        return default if v is None else v
-    except Exception:
-        return default
 
 
 def _enabled() -> bool:

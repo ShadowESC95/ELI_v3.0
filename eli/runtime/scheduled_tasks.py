@@ -29,8 +29,6 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-_OVERNIGHT_HOUR = 2
-
 _MODEL_WAIT_TIMEOUT = 900.0
 _MODEL_WAIT_POLL = 15.0
 _FOREGROUND_WAIT_TIMEOUT = 600.0

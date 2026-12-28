@@ -853,6 +853,12 @@ Answer:"""
                     _log_lines.append(f"  [{_its}] [{_i['category']}:{_i['area']}] {_suggestion[:100]}")
 
                 _aconn.close()
+                from eli.utils.log import read_own_log
+                _own = read_own_log()
+                if _own["ok"]:
+                    _log_lines.append(f"- console log {_own['path']}: {_own['errors']} errors, {_own['warnings']} warnings")
+                    _log_lines += [f"  {_l[:300]}" for _l in _own["lines"]
+                                   if _l[24:].startswith(("ERROR", "CRITICAL"))][-5:]
                 lines.extend(_log_lines)
             except Exception as _log_err:
                 lines.append(f"(could not read agent log db: {_log_err})")

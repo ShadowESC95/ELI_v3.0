@@ -407,9 +407,6 @@ def _image_data_uri(path: str, max_px: int = 0) -> str:
     return f"data:image/{mime};base64,{b64}"
 
 
-_vl_llm = None
-
-
 _mtmd_cpu_patched = False
 
 

@@ -144,7 +144,7 @@ if OS_NAME != "linux":
     pc.WINDOWS = OS_NAME == "windows"
     pc.MACOS = OS_NAME == "macos"
     pc.RAW_PLATFORM = "win32" if pc.WINDOWS else "darwin"
-    for k in ("IS_WAYLAND", "IS_X11", "IS_GNOME", "IS_KDE"):
+    for k in ("IS_WAYLAND", "IS_KDE"):
         if hasattr(pc, k):
             setattr(pc, k, False)
 
@@ -156,7 +156,7 @@ if OS_NAME != "linux":
         if not name.startswith("eli"):
             continue
         for k, v in (("LINUX", False), ("WINDOWS", OS_NAME == "windows"), ("MACOS", OS_NAME == "macos"),
-                     ("ANDROID", False), ("IS_WAYLAND", False), ("IS_GNOME", False), ("IS_KDE", False)):
+                     ("ANDROID", False), ("IS_WAYLAND", False), ("IS_KDE", False)):
             if hasattr(mod, k) and isinstance(getattr(mod, k), bool):
                 setattr(mod, k, v)
     sys.platform = "win32" if OS_NAME == "windows" else "darwin"

@@ -177,8 +177,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import eli
-from eli.gui.main_window.adapters import ExecutorBridge
-ExecutorBridge(None)
+import eli.gui.main_window
 inside = Path(eli.__file__).resolve().parent
 print("INSIDE", [p for p in sys.path if p and (Path(p).resolve() == inside or inside in Path(p).resolve().parents)])
 import tools.eval.run_eval as run_eval

@@ -662,12 +662,6 @@ def _runtime_user_facts() -> Dict[str, str]:
     return facts
 
 
-_PRONOUN_OWNER_RE = re.compile(
-    r"\b(?:I\s+(?:have|use|am|work\s+on)|my)\b",
-    re.IGNORECASE,
-)
-
-
 def repair_self_user_confusion(text: str) -> str:
     """Catch first-person framings of facts that belong to the user.
 
@@ -730,12 +724,6 @@ _FAB_PATH_PREFIXES_RX = re.compile(
     r"|/var/" + _PATH_BODY +
     r"|/tmp/" + _PATH_BODY +
     r"|/opt/" + _PATH_BODY + r")"
-)
-
-_FILENAME_RX = re.compile(
-    r"(?<![\w/.\-])"
-    r"([A-Za-z_][\w\-]*\.(?:py|json|sqlite3|gguf|md|yaml|yml|so|sh|toml|cfg|ini))"
-    r"(?![\w])"
 )
 
 _RUNTIME_KEY = (r"(n_ctx|context\s*size|gpu[_\s]?layers|n_gpu_layers|"
