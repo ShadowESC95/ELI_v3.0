@@ -53,7 +53,7 @@ def test_web_search_no_query_refuses():
 
 def test_get_weather_no_location_refuses():
     r = _contract(get("GET_WEATHER")("GET_WEATHER", {}), "GET_WEATHER")
-    assert r["ok"] is False and r.get("error") == "missing_location"
+    assert r["ok"] is False and r.get("error") == "missing_place"
 
 
 def test_the_place_last_asked_about_is_kept_for_that_conversation(monkeypatch):
@@ -74,7 +74,7 @@ def test_the_place_last_asked_about_is_kept_for_that_conversation(monkeypatch):
 
     assert asked("engine:ann:desk", {"location": "Porto"})["ok"] is True
     assert asked("engine:ann:desk", {})["content"] == "Mild in Porto."
-    assert asked("engine:bo:desk", {}).get("error") == "missing_location"
+    assert asked("engine:bo:desk", {}).get("error") == "missing_place"
 
 
 def test_pomodoro_status_when_idle():

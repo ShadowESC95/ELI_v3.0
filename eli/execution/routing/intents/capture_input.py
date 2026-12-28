@@ -1,15 +1,10 @@
 """Notes, timers, file analysis, screen reading, dictation and pointer input: anything that records something, reads the screen, or drives the mouse/keyboard."""
 from __future__ import annotations
 
-import os
 import re
 
 from eli.execution.routing.intents._sentinel import ROUTE_NONE
-from eli.execution.routing._helpers import (
-    _extract_path_from_text,
-    _is_likely_path,
-    _mk,
-)
+from eli.execution.routing._helpers import _mk
 
 
 
@@ -22,30 +17,10 @@ _SCREEN_CAPABILITY_QUESTION_RX = re.compile(
 )
 
 def route_capture_input(text: str, raw: str, low: str, text_l: str):
-    m = re.match(r"^mkdir\s+(.+)$", raw, re.I)
-    if m:
-        folder_name = m.group(1).strip()
-        full_path = os.path.expanduser(
-            f"~/{folder_name}") if not folder_name.startswith(
-            ("/", "~")) else os.path.expanduser(folder_name)
-        return _mk("CREATE_FOLDER", {"name": full_path}, 0.95, matched_by="fs.create_folder",
-                   entities={"name": full_path})
-
     m = re.match(r"^note:\s*(.+)$", raw, re.I)
     if m:
         return _mk("WRITE_NOTE", {"text": m.group(
             1).strip()}, 0.95, matched_by="notes.write")
-
-    m = re.match(r"^(?:analyze|analyse)\s+(.+\.csv)\s*$", raw, re.I)
-    if m:
-        return _mk("ANALYZE_CSV", {"path": os.path.abspath(os.path.expanduser(m.group(1).strip()))},
-                   0.95, matched_by="analyze.csv")
-
-    m = re.match(r"^(?:analyze|analyse)\s+(.+\.pdf)\s*$", raw, re.I)
-    if m:
-        return _mk("ANALYZE_PDF", {"path": os.path.abspath(os.path.expanduser(m.group(1).strip())),
-                                   "instruction": raw},
-                   0.95, matched_by="analyze.pdf")
 
     if re.search(
             r"\bgenerate\s+(?:a\s+)?(?:new\s+)?(?:python\s+)?project\b", low):
@@ -74,25 +49,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
 
     if low.strip() == "screenshot":
         return _mk("SCREENSHOT", {}, 0.95, matched_by="io.screenshot_bare")
-
-    _doc_m = re.match(
-        r"^(?:write|create|generate|draft|produce)\s+(?:a\s+|an\s+)?"
-        r"(report|guide|tutorial|essay|article|blog\s*post|document|manual|handbook|specification|proposal|plan|summary|brief)\s+"
-        r"(?:about|on|for|regarding)\s+(.+)$", raw, re.I
-    )
-    if _doc_m:
-        doc_type = _doc_m.group(1).strip()
-        topic = _doc_m.group(2).strip()
-        return _mk("GENERATE_DOCUMENT", {"topic": topic, "doc_type": doc_type, "format": "md"},
-                   0.95, matched_by="doc.generate_typed", entities={"type": doc_type, "topic": topic})
-
-    m = re.match(
-        r"^(?:ocr|read\s+(?:text\s+(?:from|in|on)|image)|extract\s+text\s+(?:from|in))\s+(.+)$",
-        raw, re.I)
-    if m:
-        path = m.group(1).strip()
-        return _mk("OCR_IMAGE", {"path": os.path.abspath(os.path.expanduser(path))},
-                   0.95, matched_by="ocr.extract", entities={"path": path})
 
     if re.search(r"\b(?:stop|quit|disable|turn\s+off|cease)\b.{0,30}\b(?:watch|watching|"
                  r"look(?:ing)?\s+at|ambient\s+vision|keep\s+an\s+eye)\b", raw, re.I) or \
@@ -155,31 +111,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
         return _mk("SCREEN_READ_ANALYZE", {"prompt": _vp}, 0.87,
                    matched_by="screen.content_question")
 
-    m = re.search(
-        r"convert\s+(.+?)\s+to\s+(pdf|docx?|html?|markdown|md|txt|tex|latex|lualatex|odt|rtf|epub)",
-        raw, re.I)
-    if m:
-        src = m.group(1).strip()
-        fmt = m.group(2).strip().lower()
-        src_path = os.path.abspath(os.path.expanduser(src)) if _is_likely_path(src) or "." in src else src
-        return _mk("CONVERT_DOCUMENT", {"source": src_path, "format": fmt},
-                   0.95, matched_by="doc.convert", entities={"source": src_path, "format": fmt})
-
-    m = re.search(
-        r"export\s+(?:as|to)\s+(pdf|docx?|html?|markdown|md|txt|tex|latex|lualatex|odt|rtf|epub)",
-        raw, re.I)
-    if m:
-        fmt = m.group(1).strip().lower()
-        path_m = re.search(r'(?:from|file|document)\s+([\w./~\- ]+\.\w+)', raw, re.I)
-        src_path = os.path.abspath(os.path.expanduser(path_m.group(1).strip())) if path_m else ""
-        return _mk("CONVERT_DOCUMENT", {"source": src_path, "format": fmt},
-                   0.90, matched_by="doc.export", entities={"source": src_path, "format": fmt})
-
-    if re.search(r'\blualatex\b', raw, re.I):
-        src_path = _extract_path_from_text(raw) or ""
-        return _mk("CONVERT_DOCUMENT", {"source": src_path, "format": "lualatex"},
-                   0.90, matched_by="doc.lualatex")
-
     if re.search(r"\b(?:start|begin|enable)\s+dictati(?:on|ng)\b", raw, re.I):
         return _mk("DICTATE", {"action": "start"}, 0.97, matched_by="voice.dictate_start")
 
@@ -188,17 +119,6 @@ def route_capture_input(text: str, raw: str, low: str, text_l: str):
 
     if re.match(r"^dictate\b", raw, re.I):
         return _mk("DICTATE", {"action": "start"}, 0.95, matched_by="voice.dictate_bare")
-
-    m = re.search(
-        r"\btranscribe\s+(.+)$|\btranscript\s+(?:of|for|from)\s+(.+)$", raw, re.I)
-    if m:
-        src = (m.group(1) or m.group(2)).strip()
-        src_path = os.path.abspath(os.path.expanduser(src)) if _is_likely_path(src) or "." in src else src
-        return _mk("TRANSCRIBE", {"source": src_path},
-                   0.95, matched_by="voice.transcribe", entities={"source": src_path})
-
-    if re.search(r"\btranscribe\b|^(?:(?:a|the|my)\s+)?transcript[\s.!]*$", raw.strip(), re.I):
-        return _mk("TRANSCRIBE", {}, 0.90, matched_by="voice.transcribe_bare")
 
     m = re.search(
         r"\b(?:mouse\s+)?(?:click|left.click|right.click|double.click)\s+"

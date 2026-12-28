@@ -168,12 +168,12 @@ def test_the_folder_a_conversation_named_is_that_conversations_alone(tmp_path, m
 
 
 def test_a_path_with_nothing_asked_of_it_is_left_alone(tmp_path):
-    from eli.execution.router_enhanced import paths_named
+    from eli.execution.routing.files import _named, file_work
     a, b = tmp_path / "a b", tmp_path / "c"
     a.mkdir()
     b.mkdir()
-    assert [p for _, p in paths_named(f"{a} and also {b}, ok")] == [str(a), str(b)]
-    assert paths_named("this and/or that / other") == []
+    assert _named(f"{a} and also {b}, ok")[1] == [str(a), str(b)] and file_work(f"{a} and also {b}, ok") is None
+    assert _named("this and/or that / other")[1] == []
 
 
 def test_analyse_them_is_the_job_in_hand_and_never_the_current_folder(tmp_path, monkeypatch):

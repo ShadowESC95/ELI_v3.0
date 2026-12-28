@@ -8,7 +8,7 @@ import re
 import time
 
 from eli.utils.log import get_logger
-from eli.execution.effectors._base import _save_artifact
+from eli.execution.effectors._base import _save_artifact, asked_for
 
 log = get_logger(__name__)
 
@@ -683,9 +683,7 @@ def _h_fix_file(a, args):
         except Exception:
             path = ""
     if not path:
-        msg = ("I don't have a file to fix yet — tell me which one "
-               "(e.g. 'fix eli/memory/memory.py').")
-        return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
+        return asked_for(a, "Which file should I fix?", "fix {answer}", "path")
     pp = _resolve_existing_user_or_artifact_path(path)
     if pp.exists():
         try:
@@ -707,7 +705,8 @@ def _h_fix_file(a, args):
     original = pp.read_text(encoding='utf-8', errors='replace')
     extra_error = str(args.get("error") or args.get("stderr") or "").strip()
     lang = _EXTENSION_LANGUAGE.get(pp.suffix.lower(), "the same language")
-    err_block = f"\n\nReported error / stderr:\n{extra_error}" if extra_error else ""
+    asked = str(args.get("instruction") or "").strip()
+    err_block = (f"\n\nWhat was asked: {asked}" if asked else "") + (f"\n\nReported error / stderr:\n{extra_error}" if extra_error else "")
     _improve = str(args.get("mode") or "").strip().lower() == "improve"
     _verb = "Improve" if _improve else "Fix"
     base_fix_prompt = (
@@ -764,7 +763,7 @@ def _h_fix_file(a, args):
                     "only real library APIs that exist."
                 )
             _fix_task += (
-                (f" Reported error: {extra_error}." if extra_error else "")
+                (f" What was asked: {asked}" if asked else "") + (f" Reported error: {extra_error}." if extra_error else "")
                 + f"\n\n--- FILE: {pp.name} ---\n{original}"
             )
             _cr = _code_solve(_fix_task, language="python", use_tests=False,

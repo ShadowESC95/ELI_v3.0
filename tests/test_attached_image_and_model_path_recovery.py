@@ -28,7 +28,8 @@ import os
 
 import pytest
 
-from eli.execution.router_enhanced import route, _attachment_marker_path
+from eli.execution.router_enhanced import route
+from eli.execution.routing.files import attached_path
 import eli.cognition.gguf_inference as gi
 
 
@@ -41,7 +42,7 @@ def image(tmp_path):
 
 def test_marker_path_excludes_the_closing_bracket(image):
     msg = f"analyse [Attached image: {image.name} — path: {image}]"
-    assert _attachment_marker_path(msg) == str(image)
+    assert attached_path(msg) == str(image)
 
 
 def test_attached_image_routes_to_analyze_image_with_a_clean_path(image):
@@ -61,8 +62,8 @@ def test_marker_survives_a_path_containing_spaces_and_dashes(tmp_path):
 
 
 def test_no_marker_is_not_invented():
-    assert _attachment_marker_path("analyse the latest screenshot") is None
-    assert _attachment_marker_path("") is None
+    assert attached_path("analyse the latest screenshot") is None
+    assert attached_path("") is None
 
 
 def test_a_real_path_ending_in_a_bracket_char_is_left_alone(tmp_path):
@@ -238,7 +239,7 @@ def test_a_pdf_named_alone_is_found_in_the_users_own_folders_and_nowhere_else(tm
     runs, in the working folder, home, the user's Desktop, Documents and Downloads (with their subfolders)
     and ELI's documents folder, and no deeper elsewhere; the words before it ("summarise ...") are not
     part of its name unless a file is named by them."""
-    from eli.execution.routing._helpers import _extract_pdf_paths
+    from eli.execution.routing.files import file_work
     from eli.memory.document_index import find_named_document
     home = tmp_path / "home"
     nested = home / "Desktop" / "Projects" / "Reading"
@@ -251,7 +252,7 @@ def test_a_pdf_named_alone_is_found_in_the_users_own_folders_and_nowhere_else(tm
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_DESKTOP_DIR", str(home / "Desktop"))
     monkeypatch.chdir(tmp_path)
-    assert _extract_pdf_paths("summarise orbit_paper.pdf") == ["orbit_paper.pdf"], "the words, not the disk"
+    assert file_work("summarise orbit_paper.pdf")["args"]["path"] == "orbit_paper.pdf", "the words, not the disk"
     assert find_named_document("orbit_paper.pdf", "summarise orbit_paper.pdf") == str((nested / "orbit_paper.pdf").resolve())
     assert find_named_document("notes.pdf", "summarise orbit notes.pdf please") == str((nested / "orbit notes.pdf").resolve())
     assert find_named_document("harbour_notes.pdf", "summarise harbour_notes.pdf") is None

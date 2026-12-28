@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import Any, Dict
 
 from eli.core.paths import get_paths
+from eli.execution.effectors._base import asked_for
+from eli.memory.document_index import file_meant
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -16,7 +18,7 @@ def _h_ocr_image(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         if not path:
             return {"ok": False, "action": a, "error": "No image path provided",
                     "content": "No image path provided", "response": "No image path provided"}
-        p = Path(path).expanduser().resolve()
+        p = Path(file_meant(path))
         if not p.exists():
             return {"ok": False, "action": a, "error": f"File not found: {p}",
                     "content": f"File not found: {p}", "response": f"File not found: {p}"}
@@ -38,9 +40,8 @@ def _h_analyze_image(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     from pathlib import Path as _AIPP
     path = str(args.get("path") or args.get("file") or "").strip()
     if not path:
-        msg = "Specify an image file to analyze."
-        return {"ok": False, "action": a, "error": "missing path", "content": msg, "response": msg}
-    expanded = _ai_os.path.expanduser(path)
+        return asked_for(a, "Which picture should I look at?", "describe {answer}", "path")
+    expanded = file_meant(path, args.get("prompt"))
     if not _ai_os.path.exists(expanded):
         msg = f"Image not found: {expanded}"
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
@@ -149,7 +150,7 @@ def _h_analyze_csv(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         if not path:
             return {"ok": False, "action": a, "error": "Missing path", "content": "Missing path", "response": "Missing path"}
         out_md = str(__import__("eli.core.paths", fromlist=["temp_path"]).temp_path("csv_report.md"))
-        result = analyze_csv_file(path, out_md)
+        result = analyze_csv_file(file_meant(path), out_md)
         if isinstance(result, dict):
             result.setdefault("action", a)
             if result.get("ok"):

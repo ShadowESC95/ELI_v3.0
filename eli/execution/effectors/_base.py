@@ -35,6 +35,12 @@ def _open_in_browser(url: str) -> bool:
     return False
 
 
+def asked_for(action: str, question: str, command: str, needs: str) -> Dict[str, Any]:
+    """The one thing a command lacks, asked for: the answer completes `command` where {answer} stands."""
+    return {"ok": False, "action": action, "error": f"missing_{needs}", "content": question, "response": question, "asks_user": True,
+            "awaiting": {"command": command, "action": action, "needs": needs}}
+
+
 _security_manager = None
 
 

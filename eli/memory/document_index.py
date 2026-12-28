@@ -243,6 +243,18 @@ def describe_named(text: Any, max_chars: int) -> str:
     return "\n".join(parts)[:max_chars]
 
 
+def file_meant(path: Any, said: Any = "") -> str:
+    """The file an action was given: where it was said to be, else found by its name. Every action that opens one asks this, so "read
+    notes.txt" finds the notes.txt in Documents as "summarise report.pdf" always found its report."""
+    from eli.core.paths import resolve_user_repo_path
+    given = str(path or "").strip()
+    whole = resolve_user_repo_path(given) if given else None
+    bare = bool(given) and not re.search(r"[\\/]", given)
+    if whole is None or not bare or (whole.exists() and not said):
+        return str(whole or "")
+    return find_named_document(given, said) or str(whole)
+
+
 def find_named_document(name: Any, said: Any = "") -> Optional[str]:
     """The file a message names by its bare name ("orbit_paper.pdf"), looked for when the action runs:
     in the working folder, home and ELI's documents folder, and in the user's own folders with their

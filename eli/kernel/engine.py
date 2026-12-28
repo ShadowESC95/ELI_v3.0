@@ -5361,13 +5361,13 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         try:
-            from eli.execution.router_enhanced import _ATTACHMENT_MARKER_RE, _attachment_marker_path
             from eli.execution.router_enhanced import route as _route_path
-            _attached = _attachment_marker_path(text)
+            from eli.execution.routing.files import _ATTACHED, attached_path
+            _attached = attached_path(text)
             if _attached:
                 _looked = _route_path(f"analyse {_attached}") or {}
                 if str(_looked.get("action") or "").upper() not in ("", "CHAT", "UNKNOWN"):
-                    _instruction = " ".join(_ATTACHMENT_MARKER_RE.sub(" ", text).split())
+                    _instruction = " ".join(_ATTACHED.sub(" ", text).split())
                     _looked = dict(_looked, args=dict(_looked.get("args") or {}, path=_attached,
                                                       **({"instruction": _instruction} if _instruction else {})))
                     _looked["meta"] = dict(_looked.get("meta") or {}, matched_by="engine.attachment")

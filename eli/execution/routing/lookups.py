@@ -53,7 +53,7 @@ _OF_LATE = r"(?:\s+(?:today|now|lately|recently|this\s+(?:morning|afternoon|even
 _THE_NEWS = (r"(?:(?:the|any|some|more|all|today'?s|this\s+(?:morning|week)'?s|current|latest|recent|newest|breaking|top|main|world)\s+)*"
              rf"(?:(?P<kind>{_NOT_THE_NEWS}[a-z][\w-]*(?:\s+(?!news\b)[\w-]+){{0,3}})\s+)?(?:news(?:\s+(?:articles?|stories|headlines?|updates?|digest|briefing))?|headlines?|current\s+events)")
 _THE_WORLD = r"(?:\s+(?:today|lately|recently|globally|worldwide|anywhere|out\s+there|in\s+the\s+(?:world|news)|around\s+the\s+(?:world|globe)))"
-_NEWS = re.compile(rf"^(?P<asked>(?:(?:play|watch)\s+)?{_ASKED})(?P<what>{_WHAT}(?:in\s+)?|is\s+there\s+)?{_THE_NEWS}{_OF_LATE}(?:\s+{_TOPIC})?{_OF_LATE}{_ENDS}$", re.I)
+_NEWS = re.compile(rf"^(?P<asked>(?:(?:play|watch|summari[sz]e|sum\s+up|recap)\s+(?!.*\barticle\b))?{_ASKED})(?P<what>{_WHAT}(?:in\s+)?|is\s+there\s+)?{_THE_NEWS}{_OF_LATE}(?:\s+{_TOPIC})?{_OF_LATE}{_ENDS}$", re.I)
 _WHATS_NEW = re.compile(rf"^{_ASKED}(?:what(?:'?s|\s+is)\s+new(?:{_THE_WORLD})*|what(?:'?s|\s+is)\s+(?:happening|going\s+on){_THE_WORLD}+){_ENDS}$", re.I)
 _NEWS_KEPT = re.compile(rf"^{_ASKED}(?:(?:where(?:'?s|\s+is)|what(?:'?s|\s+is))\s+)?my\s+(?:saved\s+|stored\s+)?(?:news|headlines?){_ENDS}$", re.I)
 _NEWS_COUNT = re.compile(rf"^{_ASKED}(?:{_WHAT}(?:the\s+)?)?news\s+(?:stats|statistics|status|count|database){_ENDS}$", re.I)

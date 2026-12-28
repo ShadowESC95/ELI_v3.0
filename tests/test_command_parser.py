@@ -142,6 +142,7 @@ _READ_BETTER = {
     "4x2": "TILE_WINDOWS",
     "2x2 grid": "TILE_WINDOWS",
     "skip": "NEXT_MEDIA",
+    "open files": "OPEN_FILE_SYSTEM",
 }
 
 
@@ -168,9 +169,10 @@ def test_the_parser_only_adds_where_the_rules_had_nothing():
               "refresh my user info", "explain your cognition runtime"):
         assert p in gained, p
     from eli.execution.effectors.registry import get as handler
-    assert all(handler(_routed(p)["action"]) is handler(a) for a, p in _catalogue_phrases() if p in gained), \
-        [(a, p, _routed(p)["action"]) for a, p in _catalogue_phrases()
-         if p in gained and handler(_routed(p)["action"]) is not handler(a)]
+    from eli.tools.registry.capabilities_doc import _C
+    other = [(a, p, got) for a, p in _catalogue_phrases() if p in gained
+             and handler(got := _routed(p)["action"]) is not handler(a) and f"Alias of {got}" not in _C[a][1]]
+    assert not other, other
 
 
 @pytest.mark.parametrize("said, action, args", [
@@ -354,7 +356,7 @@ def test_what_only_names_a_folder_is_no_task(said):
     ("summarise our talks of last week. dates too. then tell me what you found most interesting", "CHAT"),
     ("i want you to read the files and tell me what this is! stop guessing and read them", "CHAT"),
     ("do not delete anything in ~/kite", "CHAT"),
-    ("what is in ~/kite?", "CHAT"),
+    ("what is in ~/kite?", "LIST_DIR"),
 ])
 def test_what_needs_nothing_found_first_stays_what_it_was(said, action):
     assert route(said)["action"] == action

@@ -705,7 +705,7 @@ def test_where_is_asked_once_and_the_answer_completes_the_request(monkeypatch, p
     in_conversation = rc.turn_facts_var.set({"conversation": "engine:user:weather-test-session"})
     try:
         asked = ex.execute("GET_WEATHER", {"location": None, "_raw_user_text": "check the weather for tomorrow"})
-        assert asked["response"] == "Where? Give me a town or city." and asked["error"] == "missing_location"
+        assert asked["response"] == "Where? Give me a town or city." and asked["error"] == "missing_place"
         got = route("Dublin")
         assert got["action"] == "GET_WEATHER" and got["args"]["location"] == "Dublin"
         assert got["meta"]["matched_by"] == "pending_proposal.answer"

@@ -9,15 +9,6 @@ from eli.execution.routing._helpers import (
 
 
 def route_documents(text: str, raw: str, low: str, text_l: str):
-    m = re.search(
-        r"\b(create|write|generate|draft|make|place|raise)\s+(?:a\s+)?(?:doc|document|report|notes?)\s+(?:about|on|for)\s+(.+)$",
-        raw,
-        re.I)
-    if m:
-        topic = m.group(2).strip()
-        return _mk("GENERATE_DOCUMENT", {"topic": topic, "format": "md", "use_advanced_generator": True, "use_gguf_only": True,
-                   "forbid_ollama": True}, 0.9, matched_by="doc.generate_structured", entities={"topic": topic})
-
     if re.search(
             r"\b(?:fabricate|create|make)\s+data\s+(?:construct|fabricator)\b", raw, re.I):
         topic_match = re.search(

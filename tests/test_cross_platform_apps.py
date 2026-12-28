@@ -196,11 +196,11 @@ def test_a_browser_or_editor_is_looked_for_the_way_this_os_keeps_them(as_host, m
 def test_the_router_finds_a_folder_where_the_machine_keeps_it_now(as_host, monkeypatch):
     """The router read the folders once, when it was imported, and in place of a failure used English names under
     the home folder: a folder moved, or named in another language, afterwards was looked for where it was not."""
-    from eli.execution import router_enhanced as router
+    from eli.execution.router_enhanced import route
     as_host("linux")
     monkeypatch.setenv("XDG_MUSIC_DIR", "/srv/someone/Musik")
-    assert router._expand_common_dir("my music folder") == "/srv/someone/Musik"
-    assert router._expand_common_dir("music/live sets") == "/srv/someone/Musik/live sets"
+    assert route("list the files in my music folder")["args"]["path"] == "/srv/someone/Musik"
+    assert route("list the files in music/live")["args"]["path"] == "/srv/someone/Musik/live"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only: its known folders")

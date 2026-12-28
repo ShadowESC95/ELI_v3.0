@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from eli.execution.effectors._base import asked_for
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -67,10 +68,7 @@ def _h_get_weather(a, args):
         if not location:
             location = str(_rc_weather.conversation_value("weather_place") or "")
         if not location:
-            _msg = "Where? Give me a town or city."
-            return {"ok": False, "action": a, "error": "missing_location", "content": _msg, "response": _msg,
-                    "asks_user": True,
-                    "awaiting": {"command": f"{_raw or 'weather'} in {{answer}}", "action": a, "needs": "place"}}
+            return asked_for(a, "Where? Give me a town or city.", f"{_raw or 'weather'} in {{answer}}", "place")
 
         from eli.core.netguard import should_block_network, offline_response, OfflineError
         if should_block_network():
@@ -243,9 +241,7 @@ def _h_web_search(a, args):
     try:
         query = (args.get("query") or args.get("text") or args.get("message") or "").strip()
         if not query:
-            _msg = "What should I search for?"
-            return {"ok": False, "action": a, "error": "missing_query", "content": _msg, "response": _msg, "asks_user": True,
-                    "awaiting": {"command": "search the web for {answer}", "action": a, "needs": "what to search for"}}
+            return asked_for(a, "What should I search for?", "search the web for {answer}", "query")
 
         try:
             from eli.core.config import network_allowed

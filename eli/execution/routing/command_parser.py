@@ -978,8 +978,8 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
     if frame.kind == "image":
         if not _IMAGE_FILE.search(obj):
             return None
-        import os
-        path = os.path.abspath(os.path.expanduser(obj.strip("\"'“”")))
+        from eli.execution.routing.files import _whole
+        path = _whole(obj.strip("\"'“”"))
         return _mk(frame.action, {"path": path}, frame.confidence, matched_by=f"parser.{frame.name}",
                    entities={**entities, "path": path})
     if frame.kind == "files":

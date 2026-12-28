@@ -337,11 +337,8 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
     _tag_m = re.search(r"\[(?:Image|File|PDF):\s*(.+?)\]", text)
     _marker_path = _tag_m.group(1).strip() if _tag_m else None
     if not _marker_path:
-        try:
-            from eli.execution.router_enhanced import _attachment_marker_path
-            _marker_path = _attachment_marker_path(text)
-        except Exception:
-            _marker_path = None
+        from eli.execution.routing.files import attached_path
+        _marker_path = attached_path(text)
     if _marker_path:
         return {"action": "SUMMARIZE_FILE", "args": {"path": _marker_path},
                 "confidence": 0.9, "meta": {"matched_by": "llm_intent.file_marker"}}

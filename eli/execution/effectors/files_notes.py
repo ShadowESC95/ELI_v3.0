@@ -1,7 +1,9 @@
 """Files effector: file open/read and safe screenshot (notes live in notes.py)."""
 from __future__ import annotations
 
-from eli.core.paths import resolve_user_repo_path
+from pathlib import Path
+
+from eli.memory.document_index import file_meant
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
@@ -11,7 +13,7 @@ def _eli_safe_read_file(args=None):
     path = str(_args.get("path") or "").strip()
     if not path:
         return {"ok": False, "action": "READ_FILE", "content": "Missing file path."}
-    p = resolve_user_repo_path(path)
+    p = Path(file_meant(path, _args.get("said")))
     if not p.exists():
         return {"ok": False, "action": "READ_FILE", "content": f"File not found: {p}"}
     if p.is_dir():

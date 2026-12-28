@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from eli.utils.log import get_logger
-from eli.execution.effectors._base import _full_control, _read_document_text, _save_artifact
+from eli.execution.effectors._base import _full_control, _read_document_text, _save_artifact, asked_for
 from eli.utils.programs import find_program
 
 log = get_logger(__name__)
@@ -37,9 +37,9 @@ def _h_convert_document(a, args):
         else:
             engine = None
         if not source:
-            return {"ok": False, "action": a, "error": "No source file specified",
-                    "content": "No source file specified.", "response": "No source file specified."}
-        src_path = Path(source).expanduser().resolve()
+            return asked_for(a, "Which file should I convert?", f"convert {{answer}} to {args.get('format') or 'pdf'}", "path")
+        from eli.memory.document_index import file_meant
+        src_path = Path(file_meant(source))
         if not src_path.exists():
             return {"ok": False, "action": a, "error": f"Source file not found: {src_path}",
                     "content": f"Source not found: {src_path}", "response": f"Source not found: {src_path}"}
@@ -121,8 +121,7 @@ def _h_create_file(a, args):
         content = args.get("text") or args.get("body") or ""
     content = str(content)
     if not path:
-        msg = "Specify a file path to create (e.g. /tmp/note.txt)."
-        return {"ok": False, "action": a, "error": "missing path", "content": msg, "response": msg}
+        return asked_for(a, "What should I call the file?", "create a file called {answer}", "name")
     _verbatim = bool(args.get("verbatim"))
     if not _verbatim:
         content = _content_from_line_spec(content)
@@ -191,7 +190,7 @@ def _h_create_folder(a, args):
     import re as _re
     raw = (args.get("name") or args.get("path") or "").strip()
     if not raw:
-        return {"ok": False, "error": "Missing folder name"}
+        return asked_for(a, "What should I call the folder?", "create a folder called {answer}", "name")
     path_match = _re.search(r"(/(?:home|tmp|var|opt|srv)[^ ]+)", raw)
     if path_match:
         path = str(resolve_user_repo_path(path_match.group(1)))
@@ -213,9 +212,9 @@ def _h_summarize_file(a, args):
     path = str(args.get("path") or args.get("file") or "").strip()
     _sf_instruction = str(args.get("instruction") or "").strip()
     if not path:
-        return {"ok": False, "action": a, "error": "missing path",
-                "content": "Specify file to summarize.", "response": "Specify file to summarize."}
-    expanded = _os2.path.expanduser(path)
+        return asked_for(a, "Which file should I read?", "summarise {answer}", "path")
+    from eli.memory.document_index import file_meant
+    expanded = file_meant(path, _sf_instruction)
     if not _os2.path.exists(expanded):
         return {"ok": False, "action": a, "error": f"Path not found: {expanded}",
                 "content": f"Path not found: {expanded}", "response": f"Path not found: {expanded}"}

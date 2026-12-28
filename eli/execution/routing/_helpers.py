@@ -9,7 +9,6 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from eli.utils.log import get_logger
-from eli.utils.platform_compat import USER_DIR_NAMES, user_dirs
 
 log = get_logger(__name__)
 
@@ -99,115 +98,6 @@ def _normalize_url(s: str) -> str:
     return s
 
 
-def _is_likely_path(s: str) -> bool:
-    s = s.strip()
-    if not s:
-        return False
-
-    if _is_likely_url(s):
-        return False
-
-    if s.startswith(("./", "../", "~", "/")):
-        return True
-
-    if "/" in s or "\\" in s:
-        return True
-
-    if s.lower() in user_dirs():
-        return True
-
-    if "." in s:
-        ext = s.rsplit(".", 1)[-1]
-        if ext.isalpha() and 1 <= len(ext) <= 8:
-            return True
-
-    keywords = {"directory", "folder", "file", "path", "location", *USER_DIR_NAMES} - {"home"}
-    toks = set(re.findall(r"[a-zA-Z]+", s.lower()))
-    if toks & keywords:
-        return True
-
-    return False
-
-
-def _extract_path_from_text(raw: str) -> Optional[str]:
-    raw = re.sub(
-        r'^(?:fix|read|show|open|list)\s+(?:file|directory)?\s*',
-        '',
-        raw,
-        flags=re.IGNORECASE)
-    raw = re.sub(r'\s+in\s+', ' ', raw)
-    patterns = [
-        r'([~/][\w.\- /]+(?:\.\w+)?)',
-        r'(\./[\w.\- /]+(?:\.\w+)?)',
-        r'(\.\./[\w.\- /]+(?:\.\w+)?)',
-        r'([\w.\-]+/\S+)',
-        r'([A-Za-z0-9_.-]+\.(?:py|txt|md|json|yaml|yml|csv|pdf|log|ini|cfg|toml|sh))',
-    ]
-    for p in patterns:
-        m = re.search(p, raw)
-        if m:
-            return m.group(1).strip()
-    return None
-
-
-def _extract_pdf_paths(raw: str) -> list[str]:
-    """
-    The PDFs a message names, from its words alone: typed paths (absolute, ~/, ./ and ../), several
-    in one message, and a bare file name ("[PDF content — orbit_paper.pdf]", "summarise
-    orbit_paper.pdf") as it was said. The disk is never read here: the action finds a bare name when
-    it runs (document_index.find_named_document). Routing looked for it in the user's folders and
-    their subfolders on every call, and the router is called several times a message.
-
-    Fixes the old bug where:
-        <path-to-pdf-file>
-    became:
-        /File.pdf
-    """
-    import os
-    import re
-
-    text = str(raw or "")
-    if 'taste' in text and ('today' in text or 'now' in text):
-        text = text.replace('taste','date')
-    found: list[str] = []
-    typed: list[tuple] = []
-
-    full_path_re = re.compile(
-        r'(?P<path>(?:~|/|\.{1,2}/)[^\n\r\t"\'<>]*?\.pdf)\b',
-        re.IGNORECASE,
-    )
-
-    for m in full_path_re.finditer(text):
-        p = m.group("path").strip()
-        p = p.strip(" ,.;:)]}>")
-        p = os.path.abspath(os.path.expanduser(p))
-        found.append(p)
-        typed.append(m.span())
-
-    for m in re.finditer(r'(?<![\w/~.-])(?P<name>[\w.-]+\.pdf)\b', text, re.IGNORECASE):
-        if not any(a <= m.start() < b for a, b in typed):
-            found.append(m.group("name"))
-
-    deduped: list[str] = []
-    seen: set[str] = set()
-    for p in found:
-        if p not in seen:
-            seen.add(p)
-            deduped.append(p)
-
-    return deduped
-
-
-def _extract_pdf_path(raw: str) -> Optional[str]:
-    """
-    Backward-compatible single-PDF wrapper.
-    Prefer _extract_pdf_paths() for new routing.
-    """
-    paths = _extract_pdf_paths(raw)
-    return paths[0] if paths else None
-
-
-
 _NEGATORS = ("not", "n't", "never", "aint", "ain't", "isnt", "isn't", "wasnt", "wasn't",
              "dont", "don't", "stop", "no")
 
@@ -239,4 +129,4 @@ def _tone_is_negated(low: str, tone: str) -> bool:
     return False
 
 
-__all__ = ['_mk', '_normalize_text', '_is_likely_url', '_normalize_url', '_is_likely_path', '_extract_path_from_text', '_extract_pdf_paths', '_extract_pdf_path']
+__all__ = ['_mk', '_normalize_text', '_is_likely_url', '_normalize_url']

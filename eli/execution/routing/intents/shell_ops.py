@@ -1,7 +1,6 @@
 """Shell and UNIX command routing, disk usage, habits and plugins: real command shapes and bare UNIX verbs run as commands."""
 from __future__ import annotations
 
-import os
 import re
 
 from eli.execution.routing._helpers import (
@@ -26,44 +25,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
     if m:
         return _mk("SHELL_EXEC", {"cmd": m.group(
             1)}, 0.93, matched_by="shell.backticks", entities={"cmd": m.group(1)})
-
-    m = re.match(
-        r"^(?:create|make|mkdir)\s+(?:a\s+)?(?:new\s+)?(?:folder|directory|dir)(?:\s+called|\s+named)?\s+(.+)$",
-        raw,
-        re.I)
-    if m:
-        raw_name = m.group(1).strip()
-        path_m = re.search(r"((?:~|/[^\s]+(?:/[^\s]+)*)/[^\s]+)", raw_name)
-        if path_m:
-            folder_path = path_m.group(1)
-            name_m = re.match(r"(\S+)\s+(?:in|at|inside|under)", raw_name)
-            folder_name = name_m.group(
-                1) if name_m else os.path.basename(folder_path)
-            full_path = os.path.join(
-                os.path.expanduser(folder_path),
-                folder_name) if not folder_path.endswith(folder_name) else os.path.expanduser(folder_path)
-        else:
-            folder_name = re.split(
-                r"\s+(?:in|at|inside|under|on)\s",
-                raw_name)[0].strip()
-            full_path = os.path.expanduser(f"~/{folder_name}")
-        return _mk("CREATE_FOLDER", {"name": full_path}, 0.95,
-                   matched_by="fs.create_folder", entities={"name": full_path})
-
-    _du_match = re.search(
-        r"(?:disk\s+usage|size|how\s+(?:big|large|much\s+space))\s+(?:of\s+|for\s+|in\s+)?([~/][\w/._~-]+)",
-        raw, re.I
-    )
-    if _du_match or re.search(r"\bdu\s+[-shH]", raw):
-        _du_path = _du_match.group(1).strip() if _du_match else ""
-        if _du_path:
-            import os as _os
-            _du_path_exp = _os.path.expanduser(_du_path)
-            _du_cmd = f"du -sh {_du_path_exp!r}"
-        else:
-            _du_cmd = raw
-        return _mk("SHELL_EXEC", {"cmd": _du_cmd}, 0.95, matched_by="shell.disk_usage",
-                   entities={"cmd": _du_cmd})
 
     if re.match(r"^(?:show\s+)?habits?(?:\s+status)?$",
                 low) or re.match(r"^(?:my\s+)?habits?$", low):
@@ -92,7 +53,4 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
         return _mk("PLUGIN_LIST", {"scope": "installed"},
                    0.95, matched_by="plugin.list_installed")
 
-    if low.strip() in ("disk usage", "disk space", "storage space"):
-        return _mk("SHELL_EXEC", {"cmd": "df -h"}, 0.95, matched_by="shell.disk_usage",
-                   entities={"cmd": "df -h"})
     return None

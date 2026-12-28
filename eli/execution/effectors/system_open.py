@@ -100,7 +100,7 @@ def _h_open_power_settings(a, args):
     return open_settings_panel(a, "power settings", "power settings")
 
 
-HOME_NAMES = frozenset(("home", "/home", "home directory", "home folder", "home dir", "my home", "my files", "files",
+HOME_NAMES = frozenset(("home", "/home", "home directory", "home folder", "home dir", "my home", "my files", "files", "file",
                         "~", "~/", "file manager", "file explorer"))
 
 

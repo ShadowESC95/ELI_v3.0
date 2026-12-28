@@ -27,41 +27,12 @@ _SWLOG = _swlog_logging.getLogger(__name__)
 
 
 
-def _last_used_path() -> str | None:
-    """The file or folder this conversation last named ("summarise the pdfs in that folder"). Kept
-    for the conversation (request_context.conversation_value), not in a module global: one value for
-    the whole process gave one API user's folder to the next user's "that folder"."""
-    from eli.kernel.request_context import conversation_value
-    value = conversation_value("last_used_path")
-    return str(value) if value else None
-
-
-def _keep_last_used_path(path: str) -> None:
-    from eli.kernel.request_context import keep_for_conversation
-    keep_for_conversation("last_used_path", str(path))
-
-
-def _eli_latest_screenshot() -> str | None:
-    """The path to ELI's most recent screenshot, or None: eli.perception.os_controller.latest_screenshot
-    is the one owner of where screenshots land and which is newest (this kept its own folder scan)."""
-    from eli.perception.os_controller import latest_screenshot
-    try:
-        return latest_screenshot()
-    except (OSError, ValueError, TypeError):
-        _SWLOG.debug("latest screenshot not read", exc_info=True)
-        return None
-
-
 from eli.execution.routing.intents import (
     INTENT_STAGES_EARLY,
     INTENT_STAGES_TAIL,
     ROUTE_NONE,
 )
-from eli.utils.platform_compat import known_user_dir, user_dirs
 from eli.execution.routing._helpers import (
-    _extract_path_from_text,
-    _extract_pdf_path,
-    _extract_pdf_paths,
     _is_likely_url,
     _mk,
     _normalize_text,
@@ -401,58 +372,6 @@ def _eli_multi_command_prepass(user_text: str):
     }
 
 
-def _eli_resolve_known_eli_file(low: str):
-    """Map a reference to a well-known ELI file (by name, no full path) to its
-    real absolute path, or None. Only returns files that actually exist, so a
-    rename/removal is reflected immediately (no stale hardcoded claim). Lets
-    "read your persona.auto.txt" / "is your settings file up to date" resolve to
-    the real file instead of confabulating."""
-    try:
-        from eli.core.paths import persona_auto_path, persona_path
-        candidates = []
-        if re.search(r"persona\.?\s*auto|auto\.txt|persona overlay|auto[- ]persona", low):
-            return str(persona_auto_path())
-        if "persona" in low and "auto" not in low:
-            candidates.append(persona_path())
-        if "settings.json" in low or re.search(r"\bsettings\s+(file|json)\b", low):
-            from eli.core.runtime_settings import _settings_file
-            candidates.append(_settings_file())
-        if re.search(r"capability[\s_]manifest", low):
-            from eli.tools.registry.capability_updater import current_manifest_path
-            candidates.append(current_manifest_path())
-        for p in candidates:
-            if p.exists():
-                return str(p)
-    except Exception:
-        return None
-    return None
-
-
-def _expand_common_dir(s: str) -> str:
-    key = s.strip()
-
-    if key.startswith(("~", "/", "./")):
-        return str(Path(key).expanduser())
-
-    low = re.sub(r'^(?:the|my|a|an)\s+', '', key.lower()).strip()
-
-    dirs = user_dirs()
-    for dirname, path in dirs.items():
-        if re.search(rf"\b{re.escape(dirname)}\b", low):
-            rest = re.sub(rf"\b{re.escape(dirname)}\b", "", low).strip()
-            rest = re.sub(r"\b(?:folder|directory|dir|files?|contents?)\b", "", rest).strip()
-            rest = rest.strip("/. ")
-            if rest:
-                return str(Path(path).expanduser() / rest)
-            return str(Path(path).expanduser())
-
-    _known = known_user_dir(key)
-    if _known:
-        return str(Path(_known).expanduser())
-
-    return dirs.get(low, str(Path(key).expanduser()))
-
-
 def _is_time_recall_query(raw: str, low: str) -> bool:
     patterns = [
         r"\bwhat did (?:we|i|you) (?:discuss|talk|say|mention)\b",
@@ -661,104 +580,11 @@ def _route_set_communication_style(raw: str, low: str) -> Optional[Dict[str, Any
 
 
 
-_ATTACHMENT_MARKER_RE = re.compile(
-    r"\[\s*Attached\s+(?:image|file)\s*:[^\]]*?\bpath\s*:\s*(?P<path>[^\]]+?)\s*\]",
-    re.I,
-)
-
-
-def _attachment_marker_path(raw: str) -> Optional[str]:
-    """Path out of the GUI's attachment marker, without its closing bracket."""
-    m = _ATTACHMENT_MARKER_RE.search(str(raw or ""))
-    if not m:
-        return None
-    return (m.group("path") or "").strip() or None
-
-
 _JOB_PROGRESS = re.compile(
     r"\b(?:eta(?!\s+(?:on|for|of)\s+(?!(?:it|that|this|the\s+job)\b))|how\s+much\s+longer|how\s+far\s+along|time\s+(?:left|remaining)|any\s+progress|"
     r"how\s+long\s+(?:left|to\s+go|(?:will|does|is|should)\s+(?:it|that|this)(?:\s+(?:take|be))?)|"
     r"(?:is\s+(?:it|that)|it'?s)\s+(?:done|finished|ready)(?:\s+yet)?|"
     r"how'?s\s+(?:it|that)\s+(?:going|coming\s+along))\b")
-
-
-_PATH_START = re.compile(r"(?<![\w/~.])(?:~/|[A-Za-z]:[\\/]|/(?=\S))")
-_DOC_ASK = re.compile(r"\b(?:summari[sz]e|analy[sz]e|read|look\s+(?:at|through)|evaluate|go\s+through|process|index)\b", re.I)
-_REMAINING = re.compile(r"\b(?:remaining|the\s+rest|the\s+others?|other\s+\d*\s*(?:pdf|file|folder|document|paper))", re.I)
-_REFERS_TO_WORK = re.compile(r"\b(?:them|those|these)\b|" + _REMAINING.pattern, re.I)
-
-
-def paths_named(text: str) -> list:
-    """Every file or folder a message names that exists, as (as written, absolute). Paths hold spaces
-    and brackets, so each is the longest stretch that exists; what follows it is searched too. The
-    rule that read one path took the first of four folders and dropped the others without a word."""
-    found = []
-    for line in str(text or "").splitlines():
-        pos = 0
-        while True:
-            m = _PATH_START.search(line, pos)
-            if not m:
-                break
-            words = line[m.start():].split(" ")
-            hit = next((c for c in (" ".join(words[:k]).rstrip(" ,;:") for k in range(len(words), 0, -1))
-                        if os.path.exists(os.path.expanduser(c))), None)
-            if hit is None:
-                pos = m.end()
-                continue
-            whole = os.path.abspath(os.path.expanduser(hit))
-            if whole not in (p for _, p in found):
-                found.append((hit, whole))
-            pos = m.start() + len(hit)
-    return found
-
-
-def _holds_a_pdf(path: str) -> bool:
-    if os.path.isfile(path):
-        return path.lower().endswith(".pdf")
-    return any(n.lower().endswith(".pdf") for _, _, names in os.walk(path) for n in names)
-
-
-def _route_several_paths(text: str, low: str):
-    """Several files or folders and a word asking to read them: all of them, as one piece of work."""
-    if "/" not in text and "\\" not in text:
-        return None
-    named = paths_named(text)
-    if len(named) < 2:
-        return None
-    rest = text
-    for spelt, _ in named:
-        rest = rest.replace(spelt, " ")
-    if not _DOC_ASK.search(rest):
-        return None
-    paths = [p for _, p in named]
-    _keep_last_used_path(paths[-1])
-    if all(_holds_a_pdf(p) for p in paths):
-        return _mk("ANALYZE_PDF_FOLDER", {"folders": paths, "recursive": True, "instruction": text},
-                   0.95, matched_by="analyze.several_paths")
-    return _mk("MULTI_COMMAND", {"commands": [f"summarise {p}" for p in paths], "raw": text},
-               0.92, matched_by="analyze.several_paths")
-
-
-def _route_work_in_hand(raw: str, low: str):
-    """"Them", "those", "the 3 remaining folders": the files or folders of the job in hand, not a
-    topic to look up in memory and not the current folder ("Not a PDF: /home/x"). None with nothing
-    in hand. "The rest" of a job that finished has nothing to run: that one is talked through."""
-    if not _REFERS_TO_WORK.search(low):
-        return None
-    from eli.runtime.background_tasks import work_targets
-    remaining = bool(_REMAINING.search(low))
-    targets = work_targets(unfinished_only=remaining)
-    if not targets and remaining and work_targets():
-        return _mk("CHAT", {"message": raw}, 0.85, matched_by="chat.nothing_remaining")
-    _last = _last_used_path()
-    if not targets and _last and not remaining:
-        targets = [_last]
-    targets = [t for t in targets if os.path.exists(os.path.expanduser(str(t)))]
-    if not targets:
-        return None
-    return _mk("ANALYZE_PDF_FOLDER",
-               {"folders": targets, "recursive": True, "instruction": raw, "_force_background": True},
-               0.9, matched_by="analyze.work_in_hand")
 
 
 def _route_plugin_bridge_prepass(raw: str, low: str):
@@ -1008,9 +834,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
 
     raw, low = _normalize_text(text)
     text_l = low
-    _several = _route_several_paths(str(text or ""), low)
-    if _several is not None:
-        return _several
     _plugin_prepass = _route_plugin_bridge_prepass(raw, low)
     if _plugin_prepass is not None:
         return _plugin_prepass
@@ -1069,16 +892,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("WRITE_NOTE", {"text": note_text},
                    0.99, matched_by="notes.write_colon_direct")
 
-
-    _known_file = _eli_resolve_known_eli_file(low)
-    if _known_file and re.search(
-        r"\b(read|summari[sz]e|summarise|what'?s?\s+(?:in|inside)|what\s+is\s+in|"
-        r"contents?\s+of|show\s+me|tell\s+me\s+what|up[\s-]?to[\s-]?date|"
-        r"look\s+at|inspect|check|open)\b",
-        low,
-    ):
-        return _mk("SUMMARIZE_FILE", {"path": _known_file, "instruction": raw},
-                   0.9, matched_by="analyze.known_eli_file")
 
     if re.search(
         r"\bhow\s+(?:did|do)\s+you\s+fix\b"
@@ -1151,16 +964,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         _decline = _cand.group(1) in ("decline", "reject", "discard")
         return _mk("APPROVE_CANDIDATE", {"decision": "decline" if _decline else "approve"},
                    0.95, matched_by="self.candidate_in_hand")
-
-    m = re.search(
-        r"\b(fix|debug|repair|correct|patch)\s+(?:the\s+)?(?:bugs?|errors?|issues?)\s+(?:in\s+)?([\w./~-]+\.py)\b",
-        raw,
-        re.I,
-    )
-    if m:
-        path = m.group(2).strip()
-        return _mk("FIX_FILE", {"path": path}, 0.98,
-                   matched_by="file.fix_python_early", entities={"path": path})
 
     if re.search(r"\bself[- ]?fix\w*\b|\bfix\s+yourself\b", low):
         return _mk("SELF_PATCH", {}, 0.96, matched_by="self.fix")
@@ -1354,14 +1157,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         ):
             return _mk("MORNING_REPORT", {}, 0.95,
                        matched_by="self.morning_report")
-
-    _imp_file = re.search(
-        r"\b(?:improve|enhance|refactor|optimi[sz]e|clean\s*up|tidy(?:\s*up)?|make\s+better)\b"
-        r".{0,40}?([\w./~ -]+\.py)\b", raw, re.I)
-    if _imp_file:
-        _imp_path = _imp_file.group(1).strip()
-        return _mk("FIX_FILE", {"path": _imp_path, "mode": "improve"}, 0.92,
-                   matched_by="file.improve_python", entities={"path": _imp_path})
 
     if "improve" in low and (
             "yourself" in low or "self" in low or "code" in low):
@@ -1605,35 +1400,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         _mt_scope = "today" if re.search(r"\btoday\b", low) else "all"
         return _mk("MESSAGE_TIME_QUERY", {"which": _mt_which, "scope": _mt_scope},
                    0.96, matched_by="memory.message_time", allow_chat_without_evidence=False)
-    if re.search(r"\b(?:create|make|write|save|generate|overwrite|replace)\s+(?:a\s+|an\s+|the\s+|new\s+)*[a-z]*\s*file\b", low):
-        _cf_path_m = (
-            re.search(r"(?:called|named|at|to|in)\s+[\"']?([~/]?[\w./\-]+\.[A-Za-z0-9]{1,8})", raw)
-            or re.search(r"([~/][\w./\-]*\.[A-Za-z0-9]{1,8})", raw)
-            or re.search(r"\b([\w.\-]+\.[A-Za-z0-9]{1,6})\b", raw)
-        )
-        if _cf_path_m:
-            _cf_path = _cf_path_m.group(1)
-            if "/" not in _cf_path.strip("~/"):
-                _cf_dir_m = (
-                    re.search(r"\b(?:in|inside|into|under)\s+(?:the\s+)?"
-                              r"([~/][\w./\-]+|[A-Za-z][\w \-]*?)\s*(?:dir(?:ectory)?|folder)\b",
-                              raw, re.IGNORECASE)
-                    or re.search(r"\b(?:in|inside|into|under)\s+(?:the\s+)?([~/][\w./\-]+)\b",
-                                 raw, re.IGNORECASE))
-                if _cf_dir_m:
-                    _cf_dir = _expand_common_dir(_cf_dir_m.group(1).strip())
-                    _cf_path = _cf_dir.rstrip("/") + "/" + _cf_path
-            _cf_content_m = re.search(
-                r"(?:containing|with\s+(?:the\s+)?(?:content|contents|text)|that\s+says|with)\s+(.+?)"
-                r"(?:,?\s*(?:then|and\s+(?:then\s+)?read|and\s+read\s+it\s+back)\b|[.!?]?\s*$)",
-                raw, re.IGNORECASE)
-            _cf_content = (_cf_content_m.group(1).strip() if _cf_content_m else "")
-            if _cf_content or not saves_a_thing(raw):
-                _cf_args = {"path": _cf_path, "content": _cf_content}
-                if re.search(r"\b(?:overwrite|overwriting|replace|replacing)\b", low):
-                    _cf_args["overwrite"] = True
-                return _mk("CREATE_FILE", _cf_args, 0.96, matched_by="fs.create_file")
-
     if (
         re.search(r"\b(?:list|show)\s+(?:me\s+)?(?:all\s+(?:of\s+)?)?(?:your\s+)?capabilities\b", low)
         or re.search(r"\bfull\s+list\s+of\s+(?:your\s+)?capabilities\b", low)
@@ -1643,58 +1409,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     ):
         return _mk("LIST_CAPABILITIES", {}, 1.0,
                    matched_by="system.capabilities")
-
-    m = re.match(
-        r"^(?:list|show|read)\s+(?:me\s+)?(?:my\s+|the\s+)?"
-        r"(?:files?|contents?|directory|folder)\s+"
-        r"(?:(?:in|inside|of)\s+)?(?:my\s+|the\s+)?(.+)$",
-        raw,
-        re.I)
-    if m:
-        _raw_path = m.group(1).strip()
-        _raw_path = re.split(r"\s*[.?!]\s+|,?\s+(?:also|and then|then)\b",
-                             _raw_path, maxsplit=1)[0].strip().rstrip(".,;:")
-        path = _expand_common_dir(_raw_path)
-        return _mk("LIST_DIR", {
-                   "path": path}, 0.95, matched_by="fs.list_dir_explicit", entities={"path": path})
-
-    m_bare = re.search(
-        r"\b(?:list|ls|show|read)\b(?:\s+(?:or|and)\s+\w+)?\s+(?:me\s+|out\s+)?(?:the\s+)?"
-        r"((?:/|~/|\./|\.\./)[^\s,?!]+)",
-        raw, re.I)
-    if m_bare:
-        path = _expand_common_dir(m_bare.group(1).strip())
-        try:
-            _pb = Path(path).expanduser()
-            _looks_file = (bool(_pb.suffix) and not path.rstrip().endswith(("/", "\\"))) \
-                or (_pb.exists() and _pb.is_file())
-        except Exception:
-            _looks_file = False
-        if _looks_file:
-            return _mk("READ_FILE", {"path": path}, 0.93,
-                       matched_by="fs.read_file_bare_path", entities={"path": path})
-        return _mk("LIST_DIR", {"path": path}, 0.93,
-                   matched_by="fs.list_bare_path", entities={"path": path})
-
-    if re.search(
-            r"\b(?:list|show)\s+(?:my\s+|the\s+)?project\s+files?\b", raw, re.I):
-        return _mk("LIST_DIR", {"path": "."}, 0.9,
-                   matched_by="fs.list_project_files")
-
-    if re.search(
-            r"\b(list|show)\s+(?:the\s+)?(?:files?|contents?|directory)\s+(?:in\s+)?(?:the\s+)?(?:project|current)\b", raw, re.I):
-        return _mk("LIST_DIR", {"path": "."}, 0.9,
-                   matched_by="fs.list_project")
-
-    if re.match(r"^(?:list|show)\s+directory\s*$", raw, re.I):
-        return _mk("LIST_DIR", {"path": "."}, 0.9,
-                   matched_by="fs.list_dir_default")
-
-    if (re.match(
-            r"^(?:open|launch|start|show)\s+(?:the\s+)?(?:home|home\s+(?:folder|directory)|file\s+manager|files?)\b", low)
-            and not re.search(r"\band\b", low)):
-        return _mk("OPEN_FILE_SYSTEM", {
-                   "path": "~"}, 0.98, matched_by="fs.open_home")
 
     if re.search(r"\b(?:access|open|launch)\s+storage\s+matrix\b", raw, re.I):
         return _mk("OPEN_FILE_SYSTEM", {"path": "~"},
@@ -1754,213 +1468,9 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
 
     if re.match(r"^(?:show|list|read)\s+habits?$", low):
         return _mk("HABIT_STATUS", {}, 0.95, matched_by="habits.show")
-    m = re.match(r"^(read|show)\s+(~?/?[\w./\-]+(?:\.[\w]+)?)", raw, re.I)
-    if m:
-        path = m.group(2).strip()
-        looks_like_path = (
-            "/" in path or "." in path or path.startswith("~")
-        )
-        if looks_like_path:
-            return _mk("READ_FILE", {"path": path}, 0.9,
-                       matched_by="file.read_show", entities={"path": path})
-
-    m = re.search(
-        r"(fix|debug|repair|correct|patch)\s+.{0,30}?([\w./~ -]+\.py)\b",
-        raw,
-        re.I)
-    if m:
-        path = m.group(2).strip()
-        return _mk("FIX_FILE", {"path": path}, 0.92,
-                   matched_by="file.fix_python", entities={"path": path})
-
-    m = re.search(
-        r"(fix|debug|repair|correct|patch)\s+(?:the\s+)?(?:script|file|code)(?:\s+(?:in|at|located\s+at))?\s+(.+)$",
-        raw,
-        re.I)
-    if m:
-        path = (m.group(2) or "").strip()
-        extracted = _extract_path_from_text(path) or path
-        return _mk("FIX_FILE", {"path": extracted}, 0.9,
-                   matched_by="file.fix_generic", entities={"path": extracted})
-
-    if re.match(r"^(?:fix|debug|repair|correct|patch)\b", low):
-        guessed = _extract_path_from_text(raw)
-        if guessed:
-            return _mk("FIX_FILE", {
-                       "path": guessed}, 0.86, matched_by="file.fix_fallback", entities={"path": guessed})
-
-    if raw.strip().startswith(("/", "~/")):
-        if ".pdf" in raw.lower():
-            _pdf_p = _extract_pdf_path(raw)
-            if _pdf_p:
-                return _mk("ANALYZE_PDF", {"path": _pdf_p, "instruction": raw},
-                           0.95, matched_by="analyze.path_first_pdf")
-
-    _last = _last_used_path()
-    if _last and os.path.isdir(os.path.expanduser(_last)):
-        _per_file_intent = bool(
-            re.search(r"\b(?:each|every|per[\s-]?|individual|one[\s-]by[\s-]one)\b", low)
-            and re.search(r"(?:file|files|document|documents|doc|docs|pdf|pdfs|summar)", low)
-        ) or bool(re.search(r"summar\w+\s+(?:for\s+|of\s+)?(?:each|every|all)\b", low))
-        _has_path_token = bool(re.search(r"[~/]", raw))
-        _fresh_topic = bool(re.search(r"\b(?:about|regarding|explaining|describing|on\s+the\s+(?:topic|subject)|on\s+\w)", low))
-        _referential = bool(re.search(r"\b(?:it|them|these|those|the\s+summar\w+|each|per[\s-]?file|the\s+results?|the\s+docs?|the\s+files?)\b", low))
-        _short_reply = len(low.split()) <= 7
-        _put_in_doc = bool(re.search(
-            r"\b(?:put|save|export|turn|compile|write)\b[^.]{0,30}\b(?:in|into|to|as)\s+a?\s*(?:document|docx|doc|word|pdf|file)\b", low))
-        _bare_fmt = bool(re.search(r"\b(?:document|docx|word\s+doc)\b", low))
-        _multi_fmt = len(set(re.findall(r"\b(?:docx|pdf|word|markdown|md|odt|rtf)\b", low))) >= 2
-        _doc_output_intent = (
-            (not _has_path_token) and (not _fresh_topic)
-            and (_put_in_doc or _multi_fmt or (_bare_fmt and (_referential or _short_reply)))
-        )
-        if _per_file_intent or _doc_output_intent:
-            _fmt = "docx"
-            if re.search(r"\bmark ?down\b|\bmd\b", low):
-                _fmt = "md"
-            return _mk("ANALYZE_PDF_FOLDER",
-                       {"folder": _last, "recursive": True,
-                        "per_file": True, "_force_background": True, "format": _fmt},
-                       0.9, matched_by="analyze.pdf_per_file_followup")
-
-    _DOC_VERBS = r"summari[sz]e|analyse|analyze|read|look\s+at|evaluate"
-    m = re.match(
-        rf"^(?:please\s+)?(?:can\s+you\s+)?(?:{_DOC_VERBS})"
-        rf"(?:[,\s]+(?:and\s+)?(?:{_DOC_VERBS}))*"
-        r"[,\s]+(?:this\s+)?(.+)$",
-        raw, re.I,
-    ) or re.match(rf"^(?:please\s+)?(?:{_DOC_VERBS})\s+(.+)$", raw, re.I)
-    if m:
-        from eli.cognition.supplied_in_message import supplied_as_data
-        if supplied_as_data(raw):
-            return _mk("CHAT", {"message": raw}, 0.97, matched_by="chat.supplied_text")
-
-        target = m.group(1).strip()
-        _attached = _attachment_marker_path(raw)
-        _path_hit = None if _attached else re.search(r'[~/].*$', target)
-        if _attached:
-            target = _attached
-        elif _path_hit:
-            _cand = _path_hit.group(0).strip()
-            if not os.path.exists(os.path.expanduser(_cand)):
-                _untrimmed = _cand
-                _cand = _cand.rstrip("]})>\"'`,;")
-                if _cand != _untrimmed and not os.path.exists(os.path.expanduser(_cand)):
-                    _cand = _untrimmed
-            if not os.path.exists(os.path.expanduser(_cand)):
-                _toks = _cand.split()
-                for _k in range(len(_toks), 0, -1):
-                    _sub = " ".join(_toks[:_k])
-                    if os.path.exists(os.path.expanduser(_sub)):
-                        _cand = _sub
-                        break
-            target = _cand
-        else:
-            target = re.sub(
-                rf"^(?:and\s+)?(?:{_DOC_VERBS}|summaise|the|this|file|directory|folder)\s+",
-                "", target, flags=re.I,
-            ).strip()
-        if ".pdf" in target.lower():
-            _pdf_path = _extract_pdf_path(raw)
-            if _pdf_path:
-                return _mk("ANALYZE_PDF", {"path": _pdf_path, "instruction": raw},
-                           0.95, matched_by="analyze.summarize_pdf")
-        expanded = os.path.expanduser(target)
-        _has_file_ext = bool(re.search(r'\.[a-zA-Z0-9]{1,5}$', target.strip()))
-        _has_path_prefix = target.strip().startswith(("/", "~", "./", "../"))
-        _path_exists = os.path.exists(expanded)
-        if (_has_path_prefix or _path_exists or _has_file_ext):
-            abs_path = os.path.abspath(expanded)
-            if _path_exists:
-                _keep_last_used_path(abs_path)
-            if abs_path.lower().endswith(".pdf"):
-                return _mk("ANALYZE_PDF", {"path": abs_path, "instruction": raw},
-                           0.95, matched_by="analyze.summarize_pdf")
-            if abs_path.lower().endswith(".csv"):
-                return _mk("ANALYZE_CSV", {"path": abs_path},
-                           0.95, matched_by="analyze.summarize_csv")
-            if abs_path.lower().endswith(
-                    (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tiff", ".tif")):
-                return _mk("ANALYZE_IMAGE", {"path": abs_path},
-                           0.95, matched_by="analyze.image")
-            return _mk("SUMMARIZE_FILE", {
-                       "path": abs_path, "instruction": raw},
-                       0.92, matched_by="analyze.summarize_file")
-        if any(w in low for w in ["pdf", "pdfs"]) and any(
-                w in low for w in ["that", "there", "those", "the folder", "the directory"]):
-            _last = _last_used_path()
-            if _last and os.path.isdir(_last):
-                return _mk("ANALYZE_PDF_FOLDER", {"folder": _last, "recursive": True},
-                           0.90, matched_by="analyze.pdf_referential")
-        if "screenshot" in low:
-            _shot = _eli_latest_screenshot()
-            if _shot:
-                return _mk("ANALYZE_IMAGE", {"path": _shot},
-                           0.93, matched_by="analyze.recent_screenshot")
-        if re.search(r"\b(?:my|the)\s+(?:screen|display|monitor)\b", low):
-            return _mk("SCREEN_READ_ANALYZE", {}, 0.92,
-                       matched_by="screen.analyze_referential")
-        from eli.execution.routing.command_parser import place_referred_to
-        _place = place_referred_to(target)
-        if _place is None:
-            _place = place_referred_to(re.sub(rf"^.*?\b(?:{_DOC_VERBS})\b[,\s]+(?:(?:and\s+)?(?:{_DOC_VERBS})[,\s]+)*",
-                                              "", raw, count=1, flags=re.I))
-        if _place:
-            try:
-                _names = [n for n in os.listdir(_place) if not n.startswith(".")] if os.path.isdir(_place) else []
-            except OSError:
-                _names = []
-            if _names and all(n.lower().endswith(".pdf") for n in _names if os.path.isfile(os.path.join(_place, n))) \
-                    and any(n.lower().endswith(".pdf") for n in _names):
-                return _mk("ANALYZE_PDF_FOLDER", {"folder": _place, "recursive": True, "instruction": raw}, 0.9,
-                           matched_by="analyze.pdf_folder_referred", entities={"folder": _place, "said": target})
-            return _mk("SUMMARIZE_FILE", {"path": _place, "instruction": raw}, 0.9,
-                       matched_by="analyze.summarize_referred", entities={"path": _place, "said": target})
-        if _place == "":
-            return _mk("CHAT", {"message": raw}, 0.6, matched_by="chat.vague_file_ref")
-        if target.strip().lower() in {
-            "document", "documents", "doc", "docs", "file", "files",
-            "it", "this", "that",
-        }:
-            return _mk("CHAT", {"message": raw}, 0.6, matched_by="chat.vague_file_ref")
-        if (re.search(r"\b(?:previous|last|that|my|the)\s+(?:reply|message|response|answer|comment)\b", low)
-                or re.search(r"\bwhat\s+(?:did\s+)?i\s+(?:just\s+)?(?:say|said|wrote|ask|asked)\b", low)
-                or re.search(r"\bread\s+(?:the|my)\s+(?:response|reply|message|answer)\b", low)
-                or re.search(r"\bthe\s+(?:last\s+)?thing\s+i\s+(?:just\s+)?said\b", low)):
-            return _mk("CHAT", {"message": raw}, 0.6, matched_by="chat.conversation_self_ref")
-        _in_hand = _route_work_in_hand(raw, low)
-        if _in_hand is not None:
-            return _in_hand
-        if re.match(r"^(?:please\s+)?(?:can\s+you\s+)?(?:summari[sz]e\b|read\s+about\b)", raw, re.I):
-            return _mk("MEMORY_RECALL", {"query": target},
-                       0.8, matched_by="memory.summarize_topic")
-
-    if any(w in low for w in ["pdf", "pdfs"]) and (any(w in low for w in [
-            "analyze", "analyse", "summarize", "summarise", "read", "extract"])
-            or re.match(r"^(?:\w+[,!\s]+){0,2}do\s+(?:the|those|these|them|my)\b", low)):
-        path_match = _extract_pdf_path(raw)
-        if path_match:
-            return _mk("ANALYZE_PDF", {"path": path_match, "instruction": raw}, 0.95,
-                       matched_by="analyze.pdf", entities={"path": path_match})
-        _is_referential = any(w in low for w in ["that", "there", "those", "the folder", "the directory"])
-        _last = _last_used_path()
-        if _is_referential and _last and os.path.isdir(_last):
-            return _mk("ANALYZE_PDF_FOLDER", {"folder": _last, "recursive": True},
-                       0.90, matched_by="analyze.pdf_referential")
-        _in_hand = _route_work_in_hand(raw, low)
-        if _in_hand is not None:
-            return _in_hand
-        return _mk("ANALYZE_PDF", {"path": "", "instruction": raw},
-                   0.85, matched_by="analyze.pdf_default")
-
-    if any(w in low for w in ["csv", "spreadsheet"]) or (
-            any(w in low for w in ["read", "show"]) and ".csv" in low):
-        if any(w in low for w in [
-               "analyze", "analyse", "summarize", "summarise", "read", "parse", "show"]):
-            m = re.search(r'([~/\w.\-/ ]+\.csv)\b', raw, re.I)
-            if m:
-                return _mk("ANALYZE_CSV", {"path": m.group(1).strip(
-                )}, 0.95, matched_by="analyze.csv", entities={"path": m.group(1).strip()})
+    _from_talk = re.match(r"^(?:please\s+)?(?:can\s+you\s+)?(?:read\s+(about\s+.+)|summari[sz]e\s+(?:the\s+)?(.+\b(?:we|i|you)\s+(?:\w+\s+)?(?:talked|discussed|said|mentioned|spoke|told|decided|agreed|planned)\b.*))$", raw, re.I)
+    if _from_talk:
+        return _mk("MEMORY_RECALL", {"query": (_from_talk.group(1) or _from_talk.group(2)).strip(" ?.!")}, 0.8, matched_by="memory.summarize_topic")
 
     note_m = re.match(
         r'^(?:write|save|create|make|add)\s+(?:a\s+)?notes?[:\s]+(?:saying\s+)?(.+)$',
@@ -1977,16 +1487,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("WRITE_NOTE", {"text": note_text}, 0.95,
                    matched_by="notes.add", entities={"text": note_text})
 
-    if "generate" in low and "document" in low and not _GENERATION_COMPLAINT:
-        topic = re.sub(r'\b(generate|create|write|make|draft|produce|prepare)\b', ' ', low)
-        topic = re.sub(r'\bdocuments?\b', ' ', topic)
-        topic = re.sub(r'\s+', ' ', topic).strip()
-        topic = re.sub(
-            r'^(?:(?:a|an|the|with|about|on|of|for|regarding|covering|containing|'
-            r'detailing|outlining|me|please)\s+)+', '', topic).strip()
-        return _mk("GENERATE_DOCUMENT", {"topic": topic or raw, "_raw_user_text": raw,
-                   "use_advanced_generator": True, "use_gguf_only": True,
-                   "forbid_ollama": True}, 0.95, matched_by="doc.generate_generic", entities={"topic": topic or raw})
 
     for _stage_name, _stage in INTENT_STAGES_TAIL:
         _hit = _stage(text, raw, low, text_l)
@@ -2038,64 +1538,7 @@ log = get_logger(__name__)
 
 
 
-def _eli_phase11_enrich_pdf_route(raw, result):
-    try:
-        if not isinstance(result, dict):
-            return result
-
-        action = str(result.get("action") or "").upper().strip()
-        if action != "ANALYZE_PDF":
-            return result
-
-        args = result.setdefault("args", {})
-        if not isinstance(args, dict):
-            return result
-
-        text = str(raw or "")
-        if ".pdf" not in text.lower():
-            return result
-
-        paths = []
-        try:
-            paths = list(_extract_pdf_paths(text))
-        except Exception:
-            paths = []
-
-        if not paths:
-            return result
-
-        args["path"] = str(args.get("path") or paths[0])
-        args["paths"] = paths
-
-        meta = result.setdefault("meta", {})
-        if isinstance(meta, dict):
-            entities = meta.setdefault("entities", {})
-            if isinstance(entities, dict):
-                entities["path"] = args["path"]
-                entities["paths"] = paths
-            meta["multipdf_count"] = len(paths)
-            _phase11_matched_by = str(meta.get("matched_by") or "analyze.pdf")
-            if "+phase11_multipdf" not in _phase11_matched_by:
-                meta["matched_by"] = _phase11_matched_by + "+phase11_multipdf"
-            else:
-                meta["matched_by"] = _phase11_matched_by
-
-        return result
-    except Exception:
-        return result
-
-
 from eli.execution.portable_intent_contract import try_route as _eli_phase38_portable_try_route
-
-
-def _eli_phase38_enrich_pdf_if_needed(raw, result):
-    enricher = globals().get("_eli_phase11_enrich_pdf_route")
-    if callable(enricher):
-        try:
-            return enricher(raw, result)
-        except Exception:
-            return result
-    return result
 
 
 def _eli_phase38_route_precedence_contract(raw):
@@ -2373,6 +1816,10 @@ def _eli_route_priority_stages():
                 _SWLOG.debug("suppressed exception", exc_info=True)
         return None
 
+    def _stage_files(text, *_a, **_k):
+        from eli.execution.routing.files import file_work
+        return file_work(text)
+
     def _stage_lookups(text, *_a, **_k):
         from eli.execution.routing.command_parser import web_search_told
         from eli.execution.routing.lookups import changes_out_there, looked_up
@@ -2512,6 +1959,7 @@ def _eli_route_priority_stages():
         ("set_communication_style", _stage_set_communication_style),
         ("portable_route", _stage_portable_route),
         ("followup_passthrough", _stage_followup_passthrough),
+        ("files", _stage_files),
         ("lookups", _stage_lookups),
         ("core_router", _stage_core_router),
     )
@@ -2531,7 +1979,7 @@ def _eli_route_apply_post_contracts(raw, out):
     return out
 
 _ELI_WORD_RULE_STAGES = frozenset((
-    "schedule_prepass", "portable_route", "voice_contract", "lookups", "core_router"))
+    "schedule_prepass", "portable_route", "voice_contract", "files", "lookups", "core_router"))
 _ELI_REPLY_STAGES = frozenset((
     "pending_proposal_confirm", "mcp_explicit", "computer_use_explicit", "multi_command_prepass"))
 
@@ -2887,7 +2335,7 @@ def _eli_priority_route_core(raw="", *args, **kwargs):
                 f"[PIPELINE][ROUTER] final action={result.get('action')} "
                 f"confidence={result.get('confidence')} stage={matched_by} total_ms={_total:.2f}",
             )
-    return _eli_phase38_enrich_pdf_if_needed(text, result)
+    return result
 
 route = _eli_priority_route  # type: ignore[assignment]
 route_intent = route

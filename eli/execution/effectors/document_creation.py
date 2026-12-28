@@ -28,8 +28,8 @@ def _h_generate_document(a, args):
         return save_written_document(a, args)
     topic = next((str(args[k]).strip() for k in _TOPIC_KEYS if str(args.get(k) or "").strip()), "")
     if not topic:
-        msg = "No topic was given for the document, so none was written."
-        return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
+        from eli.execution.effectors._base import asked_for
+        return asked_for(a, "What should the document be about?", "write a document about {answer}", "topic")
     from eli.cognition import gguf_inference as _gguf
     try:
         model = _gguf.load_model()

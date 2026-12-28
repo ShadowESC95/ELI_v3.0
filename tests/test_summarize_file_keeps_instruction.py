@@ -23,10 +23,9 @@ def test_evaluate_request_on_a_docx_keeps_the_real_instruction(tmp_path):
     )
 
 
-def test_known_eli_file_lookup_also_keeps_the_instruction(monkeypatch):
-    import eli.execution.router_enhanced as rr
-    monkeypatch.setattr(rr, "_eli_resolve_known_eli_file", lambda low: "/fake/persona.auto.txt")
-
+def test_known_eli_file_lookup_also_keeps_the_instruction():
+    from eli.core.paths import persona_auto_path
+    persona_auto_path().write_text("likes gardening\n", encoding="utf-8")
     text = "is your persona.auto.txt up to date? read it"
     result = route(text)
 

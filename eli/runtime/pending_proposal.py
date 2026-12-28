@@ -901,8 +901,9 @@ _PATH_LEAD = _re.compile(r"^(?:(?:it'?s|its|it\s+is|that'?s|in|at|from|under|use
 
 def detail_of(reply: str, needs: str) -> str:
     """The detail a reply gives, as the action takes it. For a path, the file or folder itself, in
-    full ("it's ~/papers" -> /home/<user>/papers), or "" when the reply names none: written as a path,
-    a name with a file extension, one that is there, or a folder everyone has."""
+    full ("it's ~/papers" -> /home/<user>/papers), a bare file name as it was said (the action finds it), or
+    "" when the reply names none: written as a path, a name with a file extension, one that is there, or a
+    folder everyone has."""
     import os
     said = str(reply or "").strip()
     if str(needs or "") not in ("path", "file"):
@@ -917,7 +918,7 @@ def detail_of(reply: str, needs: str) -> str:
     from eli.execution.portable_intent_contract import _FILE_EXTENSIONS
     last = said.split()[-1]
     if "." in last and last.rsplit(".", 1)[1].lower() in _FILE_EXTENSIONS:
-        return whole
+        return said
     try:
         from eli.utils.platform_compat import known_user_dir
         known = known_user_dir(said)
