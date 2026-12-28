@@ -347,6 +347,32 @@ def test_a_reply_with_no_token_figures_is_not_read_as_the_surest_reply(db):
     assert fit["scale"]["sd"]["mean_logprob"] == pytest.approx(0.95), "each feature is standardised"
 
 
+@pytest.mark.parametrize("entropy", [0.05, 0.4, 5.0, 500.0])
+def test_one_right_and_one_wrong_reply_make_no_later_reply_certain(db, entropy):
+    """In a live session one thanks and one correction took the next replies' chance to 1.00: their entropy lay
+    twenty-five spreads outside the two replies the fit had seen, and its weight was taken there as if it were known."""
+    ep.assess("answer", 0.5, request_id="r", features={"mean_entropy": 0.031, "mean_logprob": -0.02, "min_logprob": -0.1,
+                                                       "low_share": 0.0, "route_p": 0.85}, db_path=db)
+    ep.settle("r", True, db_path=db)
+    ep.assess("answer", 0.83, request_id="w", features={"mean_entropy": 0.012, "mean_logprob": -0.01, "min_logprob": -0.04,
+                                                        "low_share": 0.0, "route_p": 0.9}, db_path=db)
+    ep.settle("w", False, db_path=db)
+    then = ep.calibrate("answer", 0.5, features={"mean_entropy": entropy, "mean_logprob": -entropy / 2, "min_logprob": -4.0,
+                                                 "low_share": 0.2, "route_p": 0.85}, db_path=db)
+    assert then.n == 2 and 0.25 < then.p < 0.75
+
+
+def test_saying_one_thing_in_more_features_makes_a_fit_no_surer():
+    """Each feature had a prior as wide as the score's, so what fourteen of them said together counted fourteen times."""
+    rows = [(0.5, y, x) for y, x in ((1.0, 1.0), (0.0, -1.0), (1.0, 2.0))]
+    chances = []
+    for count in (1, 14):
+        names = tuple(f"f{i}" for i in range(count))
+        fit = ep.fit_model([(s, y, dict.fromkeys(names, x)) for s, y, x in rows], names)
+        chances.append(ep.apply_fit(fit, 0.5, dict.fromkeys(names, 1.5)))
+    assert chances[0] == pytest.approx(chances[1]) and 0.5 < chances[0] < 0.9
+
+
 def test_a_reply_is_no_surer_than_the_claims_it_rested_on_once_the_outcomes_say_so(db):
     """The claims a reply rested on, how far its samples agreed and the path it took were recorded
     with every reply and read by nothing."""

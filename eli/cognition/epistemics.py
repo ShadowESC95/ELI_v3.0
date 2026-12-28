@@ -291,15 +291,17 @@ def _row(score: float, features: Optional[Dict[str, Any]], names: Sequence[str] 
     return out
 
 
-def _newton(X, Y, mu, *, prior_sd: float, steps: int):
-    """The penalised maximum-likelihood weights (a normal prior about `mu`), by Newton's method."""
+def _newton(X, Y, mu, *, prior_sd, steps: int):
+    """The penalised maximum-likelihood weights (a normal prior about `mu`, `prior_sd` wide for each), by Newton's method,
+    and how unsure they are (their covariance)."""
     import numpy as np
     theta = mu.copy()
-    tau = 1.0 / (prior_sd * prior_sd)
+    tau = 1.0 / np.square(prior_sd)
+    hessian = np.diag(tau)
     for _ in range(steps):
         p = 1.0 / (1.0 + np.exp(-(X @ theta)))
         gradient = X.T @ (p - Y) + tau * (theta - mu)
-        hessian = (X * (p * (1.0 - p))[:, None]).T @ X + tau * np.eye(len(theta))
+        hessian = (X * (p * (1.0 - p))[:, None]).T @ X + np.diag(tau)
         try:
             step = np.linalg.solve(hessian, gradient)
         except np.linalg.LinAlgError:
@@ -307,7 +309,7 @@ def _newton(X, Y, mu, *, prior_sd: float, steps: int):
         theta = theta - step
         if float(np.max(np.abs(step))) < 1e-9:
             break
-    return theta
+    return theta, np.linalg.inv(hessian)
 
 
 def fit_model(rows: Sequence[Tuple[float, float, Optional[Dict[str, Any]]]], names: Sequence[str] = FEATURES, *,
@@ -315,10 +317,11 @@ def fit_model(rows: Sequence[Tuple[float, float, Optional[Dict[str, Any]]]], nam
               prior_sd: float = PRIOR_SD, steps: int = 25) -> Dict[str, Any]:
     """The fit that most probably gave these (score, outcome, features) rows, where the chance is
     sigmoid(weights · [logit(score), standardised features, missing signs] + shift): Newton's method
-    on the penalised log-loss. The prior is standard normal about 1 for the score's weight and about
-    0 for the rest, or about `prior`'s own weights (a kind's fit, for its class: partial pooling).
+    on the penalised log-loss. The prior is normal about 1 for the score's weight and about 0 for the
+    rest, or about `prior`'s own weights (a kind's fit, for its class: partial pooling), and as wide for
+    all the features together as for the score: each of fourteen as wide made two outcomes near certainty.
     `scale` (scale_of) is read from the rows unless given. With no rows the score itself:
-    {"weights", "shift", "names", "scale"}."""
+    {"weights", "shift", "names", "scale"}, and "unsure" with rows: the covariance of the features' weights."""
     names = tuple(names)
     scale = scale if scale is not None else scale_of(rows, names)
     width = 1 + len(names) + len(scale.get("missing") or [])
@@ -331,14 +334,21 @@ def fit_model(rows: Sequence[Tuple[float, float, Optional[Dict[str, Any]]]], nam
     import numpy as np
     X = np.array([_row(s, f, names, scale) + [1.0] for s, _y, f in rows], dtype=float)
     Y = np.array([1.0 if float(y) >= 0.5 else 0.0 for _s, y, _f in rows], dtype=float)
-    theta = _newton(X, Y, np.array(mu_w + [mu_b], dtype=float), prior_sd=prior_sd, steps=steps)
-    return {"weights": [float(v) for v in theta[:-1]], "shift": float(theta[-1]), "names": names, "scale": scale}
+    spread = np.full(width + 1, float(prior_sd))
+    spread[1:-1] /= math.sqrt(max(1, int(np.any(X[:, 1:-1] != 0.0, axis=0).sum())))
+    theta, unsure = _newton(X, Y, np.array(mu_w + [mu_b], dtype=float), prior_sd=spread, steps=steps)
+    return {"weights": [float(v) for v in theta[:-1]], "shift": float(theta[-1]), "names": names, "scale": scale,
+            "unsure": unsure[1:-1, 1:-1].tolist()}
 
 
 def apply_fit(fit: Dict[str, Any], score: float, features: Optional[Dict[str, Any]] = None) -> float:
-    """The chance a fit (weights_for, fit_model) gives a score with these features."""
+    """The chance a fit (weights_for, fit_model) gives a score with these features, averaged over how unsure the features'
+    weights are (MacKay's approximation): features far from any outcome's say little, where the weights alone would
+    make them certain."""
     x = _row(score, features, fit.get("names") or FEATURES, fit.get("scale"))
-    return sigmoid(sum(float(w) * v for w, v in zip(fit.get("weights") or [1.0], x)) + float(fit.get("shift") or 0.0))
+    z = sum(float(w) * v for w, v in zip(fit.get("weights") or [1.0], x)) + float(fit.get("shift") or 0.0)
+    spread = sum(a * b * c for a, row in zip(x[1:], fit.get("unsure") or ()) for b, c in zip(x[1:], row))
+    return sigmoid(z / math.sqrt(1.0 + math.pi / 8.0 * max(0.0, spread)))
 
 
 def weight_names(fit: Dict[str, Any]) -> Tuple[str, ...]:
