@@ -60,7 +60,7 @@ def embedder_footprint_gib() -> float:
         pass
     return 0.0
 
-from eli.runtime.native_locks import FAISS_IO_LOCK, hold_llama_lock
+from eli.runtime.native_locks import FAISS_IO_LOCK, LLAMA_CPP_NATIVE_LOCK, hold_llama_lock
 
 try:
     import numpy as np
@@ -239,6 +239,7 @@ class VectorStore:
         self._prefixes = ("", "")
         self._rebuilding = 0
         self._added_during: List[tuple] = []
+        self._waiting: List[tuple] = []
         self._tombstone_ids: set[int] = set()
         self._index_path, self._meta_path = _get_index_paths()
         self._load()
@@ -291,14 +292,42 @@ class VectorStore:
     def add(self, text: str, metadata: Optional[Dict[str, Any]] = None) -> bool:
         """Index `text` as a stored passage. Its entry carries whose it is (user_id:
         eli/memory/policy.owner_key, the turn's user when the metadata does not say), so search only
-        ever returns a user's own."""
-        vec = self._embed(text, role="document")
-        if vec is None:
-            return False
+        ever returns a user's own. On the user's turn with the model busy it is indexed once the model is
+        free: "resume" sent while a reply was being written was read 27 s later, when this had its vector."""
         meta = dict(metadata or {})
         if "user_id" not in meta:
             from eli.memory.policy import owner_key
             meta["user_id"] = owner_key()
+        from eli.kernel.request_context import in_user_turn
+        if getattr(self, "_embedder", None) is not None and in_user_turn() and LLAMA_CPP_NATIVE_LOCK.held_elsewhere():
+            with self._lock:
+                waiting = getattr(self, "_waiting", None)
+                if waiting is None:
+                    waiting = self._waiting = []
+                waiting.append((text, meta))
+                if len(waiting) == 1:
+                    threading.Thread(target=self.index_waiting, daemon=True, name="eli-vs-waiting").start()
+            return True
+        return self._index_now(text, meta)
+
+    def index_waiting(self) -> None:
+        """What came in while the model was busy, indexed in the order it came."""
+        while True:
+            with self._lock:
+                if not getattr(self, "_waiting", None):
+                    return
+                text, meta = self._waiting[0]
+            try:
+                self._index_now(text, meta)
+            finally:
+                with self._lock:
+                    if self._waiting and self._waiting[0] == (text, meta):
+                        self._waiting.pop(0)
+
+    def _index_now(self, text: str, meta: Dict[str, Any]) -> bool:
+        vec = self._embed(text, role="document")
+        if vec is None:
+            return False
         with self._lock:
             self._index.add(vec)
             self._meta.append({"text": text, **meta})
@@ -430,6 +459,7 @@ class VectorStore:
         store and leave it in place: the next embed (a late memory, a search, the document indexer)
         read freed native memory and the process died with a segmentation fault. Keyword search
         still works without it."""
+        self.index_waiting()
         with hold_llama_lock(foreground=False), self._embed_lock:
             embedder, self._embedder, self._closed = self._embedder, None, True
             close = getattr(getattr(embedder, "_llm", None), "close", None)

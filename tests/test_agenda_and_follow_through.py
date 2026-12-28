@@ -395,10 +395,8 @@ def test_calendar_and_timer_results_are_never_handed_to_the_model_to_reword():
         assert action in E._DIRECT_RESULT_ACTIONS
 
 
-def test_agreed_steps_report_their_outcomes_not_elis_sentences_back(agenda, monkeypatch):
+def test_agreed_steps_report_their_outcomes_not_elis_sentences_back(agenda):
     from eli.execution import executor_enhanced as ex
-    monkeypatch.setattr("eli.execution.command_dependency_graph.infer_dependencies",
-                        lambda *a, **k: pytest.fail("no model call to order steps the user agreed to"))
     out = ex.execute("MULTI_COMMAND", {"commands": ["check my calendar", "remind me in 30 minutes to stretch"],
                                        "raw": "x", "results_only": True})
     assert out["ok"] and out["content"].startswith("Nothing on your calendar in the next 7 days.\nReminder set for")

@@ -123,3 +123,22 @@ def test_a_timer_is_corrected_listed_and_cancelled(monkeypatch):
 ])
 def test_timers_are_asked_about_and_stopped(said, action):
     assert route(said)["action"] == action
+
+
+def test_the_rest_is_what_was_left_of_the_message_before():
+    """"Where is the rest?!", after only the weather of a message with two commands was given, was searched for on the web."""
+    from eli.kernel.request_context import turn_facts_var
+    before = "it starts when you do, no? what is the weather in Oslo? open firefox, and set a timer for 5 minutes"
+
+    def after(said, **last):
+        turn_facts_var.set({"last_message": {"said": before, **last}})
+        return route(said)
+    ask = lambda said, **last: contextvars.copy_context().run(after, said, **last)   # noqa: E731
+    left = ask("What?! Where is the rest ?!", ran=["GET_WEATHER"], answered=True)
+    assert (left["action"], left["args"]["commands"]) == ("MULTI_COMMAND", ["open firefox", "set a timer for 5 minutes"])
+    assert ask("and the rest?", ran=["GET_WEATHER", "OPEN_APP"], answered=True)["action"] == "SET_TIMER"
+    unanswered = ask("you missed the other half", ran=["GET_WEATHER"], answered=False)["args"]["agreed"]
+    assert unanswered["commands"] == ["open firefox", "set a timer for 5 minutes"] and "it starts when you do" in unanswered["tasks"][0]
+    done = ask("where is the rest?", ran=["GET_WEATHER", "OPEN_APP", "SET_TIMER"], answered=True)
+    assert done["action"] == "CHAT" and "agreed" not in done["args"]
+    assert "agreed" not in ask("where is the rest of the film set?", ran=[], answered=True)["args"]

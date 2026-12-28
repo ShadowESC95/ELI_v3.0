@@ -563,6 +563,28 @@ def _strip_think_stream(chunks):
         yield {"response": buf}
 
 
+def _until(chunks, ends: List[str]):
+    """The answer up to the first of `ends`, the marks that could not be stops while the model reasoned
+    (chat_template.held_by_reasoning). What may be the start of one waits for the next piece."""
+    if not ends:
+        yield from chunks
+        return
+    kept = ""
+    for chunk in chunks:
+        kept += chunk.get("response", "") if isinstance(chunk, dict) else str(chunk or "")
+        at = min((i for i in (kept.find(e) for e in ends) if i >= 0), default=-1)
+        if at >= 0:
+            if kept[:at]:
+                yield {"response": kept[:at]}
+            return
+        tail = max((n for e in ends for n in range(1, len(e)) if kept.endswith(e[:n])), default=0)
+        said, kept = kept[:len(kept) - tail], kept[len(kept) - tail:]
+        if said:
+            yield {"response": said}
+    if kept:
+        yield {"response": kept}
+
+
 def _stream_clean_chunks(chunks):
     """True streaming cleaner; hold only obvious role prefixes.
 
@@ -2574,11 +2596,10 @@ def _generate_legacy(
             stop += ["<|end|>", "<|eot_id|>"]
         if _is_chatml_model(_mp):
             stop += ["<|im_end|>"]
-    from eli.cognition.chat_template import stop_markers
-    stop += stop_markers()
-
-    seen = set()
-    stop = [s for s in stop if s not in seen and not seen.add(s)]
+    from eli.cognition.chat_template import held_by_reasoning, stop_markers
+    stop = list(dict.fromkeys(stop + stop_markers()))
+    _ends = held_by_reasoning(stop, full_prompt)
+    stop = [s for s in stop if s not in _ends]
 
     _timed = not is_background_inference() and not _stopped_by_shutdown()
     if stream:
@@ -2604,8 +2625,8 @@ def _generate_legacy(
         _pieces = ({"response": c["choices"][0]["text"]}
                    for c in (timing.pieces_of(response) if timing is not None else response))
         try:
-            for chunk in _stream_clean_chunks(_strip_think_stream(
-                    itertools.chain([{"response": _opened}], _pieces) if _opened else _pieces)):
+            for chunk in _stream_clean_chunks(_until(_strip_think_stream(
+                    itertools.chain([{"response": _opened}], _pieces) if _opened else _pieces), _ends)):
                 cleaned = chunk.get("response", "")
                 if cleaned:
                     _streamed_any = True
@@ -2666,7 +2687,10 @@ def _generate_legacy(
                 _rec_speed(_gen / _elapsed)
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
-        yield {"response": _clean_eli_output(_opened_by_prompt(full_prompt) + _raw_text)}
+        _said = _opened_by_prompt(full_prompt) + _raw_text
+        if _ends:
+            _said = "".join(c["response"] for c in _until([_strip_think_text(_said)], _ends))
+        yield {"response": _clean_eli_output(_said)}
 
 
 _json_grammar = None if LlamaGrammar is None else LlamaGrammar.from_string(

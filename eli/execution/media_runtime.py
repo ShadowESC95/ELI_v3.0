@@ -145,12 +145,12 @@ _ALSO_WORDS = frozenset(("prime", "disney", "max", "discovery", "amazon", "pluto
 
 def player_named(raw: str) -> str:
     """The player or service a phrase is the name of, or one letter off it ("spotfy"); "" when it names none ELI knows."""
-    from eli.runtime.command_splitter import _one_edit_apart
+    from eli.runtime.command_splitter import one_edit_apart
     name = " ".join(_lower(raw).split())
     known = normalize_streaming_target(name) or _PLAYERS.get(name, "")
     if known or len(name) < 5:
         return known
-    near = next((n for n in (*_PLAYERS, *_STREAMING_ALIASES) if len(n) > 5 and n not in _ALSO_WORDS and _one_edit_apart(name, n)), "")
+    near = next((n for n in (*_PLAYERS, *_STREAMING_ALIASES) if len(n) > 5 and n not in _ALSO_WORDS and one_edit_apart(name, n)), "")
     return normalize_streaming_target(near) or _PLAYERS.get(near, "")
 
 

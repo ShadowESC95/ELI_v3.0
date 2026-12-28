@@ -283,6 +283,8 @@ def _pointed_at(told: str, text: str, names: List[str]) -> Optional[Dict[str, An
     if not re.search(r"\bfiles?\b.*\b(?:remaining|rest)|\bremaining|\bthe\s+(?:rest|others?)", it, re.I):
         place = place_referred_to(inside.group(0) if inside else it) or (_last_place() if inside or re.search(r"\b(?:that|this|the)\s+(?:folder|directory)\b|\bthose\b|\bthere\b", it + rest, re.I) else "")
         if place and os.path.exists(place):
+            if verb in ("read", "show", "display") and os.path.isfile(place):
+                return _read_out([place], text)
             return _looked_at([place], text, pdfs=pdfs, by="parser.look_at_that")
     if re.search(r"\bscreenshot\b", text, re.I) and (shot := latest_screenshot()):
         return _looked_at([shot], text, by="parser.look_at_that")

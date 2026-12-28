@@ -566,16 +566,16 @@ _VAGUE = frozenset(("get", "help", "show", "message", "import", "test", "resolve
 def looking_verbs() -> frozenset:
     """The verbs of looking something up or over: read_verbs() less the vague ones and the verbs of
     saying. What a promise to look ("let me read the key files") is made with."""
-    return frozenset(read_verbs() - _VAGUE - _SAYING)
+    return frozenset(read_verbs() - _VAGUE - SAYING_VERBS)
 
 
-_SAYING = frozenset("""answer describe dictate explain give help message say show speak summarise summarize tell
+SAYING_VERBS = frozenset("""answer compare describe dictate explain give help message say show speak summarise summarize tell
 transcribe write""".split())
 
 
 def _acts_on_the_machine(sentence: str) -> bool:
     from eli.execution.route_contracts import _same_word
-    verbs = (read_verbs() | (act_verbs() & _DONE_IN_WORDS)) - _SAYING
+    verbs = (read_verbs() | (act_verbs() & _DONE_IN_WORDS)) - SAYING_VERBS
     things = machine_things()
     for m in _DOING_IT_NOW.finditer(sentence):
         verb = m.group("verb").lower()
@@ -901,11 +901,45 @@ def _code_in(path, code: str) -> bool:
     return re.sub(r"\s+", "", code) in re.sub(r"\s+", "", text)
 
 
+_QUOTED_PATH = re.compile(r"`((?:~|\.{0,2})?/[\w.-]+(?:/[\w.-]+)+|[\w-]+\.d/[\w./-]+)`")
+
+
 def _invented_path(sentence: str, evidence_low: str) -> Optional[str]:
-    for path in _PATH.findall(sentence):
+    for path in _PATH.findall(sentence) + _QUOTED_PATH.findall(sentence):
         if path.lower() in evidence_low or _path_exists(path):
             continue
         return path
+    return None
+
+
+def _an_app_that_is_not_so(sentence: str) -> Optional[tuple]:
+    """(app, state) for an app a sentence says is open or closed when what runs now says otherwise. "Spotify is still
+    running" was told to a person who had just closed it."""
+    for m in _AN_APP_IS.finditer(sentence):
+        if _SUPPOSED.search(sentence[:m.start()]):
+            continue
+        from eli.execution.app_aliases import is_app_name
+        from eli.system.portable_app_control import app_state, installed_by_name
+        name, state = m.group("name"), m.group("state").lower()
+        if not (is_app_name(name) or installed_by_name(name)):
+            continue
+        running = app_state(name)["running"]
+        if running is not None and running != (state in ("running", "open")):
+            return name, state
+    return None
+
+
+def _command_not_here(sentence: str, evidence_low: str, about_eli_itself: bool) -> Optional[str]:
+    """The program of a command a sentence gives that this machine does not have and nothing in hand names: in a reply about
+    ELI, or one named after an app that is here ("spotify-cli"). How a thing is done on another machine is not this one's to judge."""
+    from eli.execution.app_aliases import is_app_name
+    from eli.execution.effectors.shell import runnable
+    from eli.system.portable_app_control import installed_by_name
+    for program in (m.group("program") for m in _A_COMMAND.finditer(sentence)):
+        app = re.split(r"[-_.]", program)[0]
+        if not runnable(program) and program.lower() not in evidence_low and (
+                about_eli_itself or (app != program and (is_app_name(app) or installed_by_name(app)))):
+            return program
     return None
 
 
@@ -957,12 +991,26 @@ _PUT_AT = re.compile(
     r"(?:now\s+)?(?:(?:written|saved|put|placed|stored|created|exported|located|sitting|ready)\s+)?(?:to|in|at|into|under)\s+"
     r"[`\"'“*_]*(?:~|\.{0,2})?/"
     r"|^\W*(?:saved|written|exported|created)\b" + _INTO
-    + r"|\b(?:lives?|living|kept|stored|held|sits?|resides?|found|located|written)\s+(?:in|at|under|inside)\s+"
+    + r"|\b(?:lives?|living|kept|stored|held|sits?|resides?|remains?|stays?|found|located|written)\s+(?:(?:on\s+disk|there|still)\s+)*(?:in|at|under|inside)\s+"
     r"[`\"'“*_]*(?:~|\.{0,2}|…)?/"
     + r"|^\W*(?:[\w-]+\s+){0,3}(?:ledger|log|logs|audit|record|records|history|database|db|store|journal|trail|"
     r"memory|memories|events)\W*:\W*(?:~|\.{0,2}|…)?/", re.I)
 _LOCATING_LEAD = re.compile(
     r"\b(?:lives?|kept|stored|held|sits?|resides?|found|located|written|saved)\s+(?:in|at|under)\b[^.!?\n]{0,40}:\s*$", re.I)
+_LOG_LINE = re.compile(r"^\W*(?P<at>\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d)?|\d\d:\d\d:\d\d)\S*\s+\S")
+_OF_A_RECORD = re.compile(r"\b(?:logs?|logged|ledger|journal|records?|recorded|history|trace|entr(?:y|ies)|output)\b", re.I)
+_WHERE_IT_IS_IN = re.compile(r"\b(?:playback|position|elapsed|remaining|left|so\s+far)\b", re.I)
+_TO_THE_SECOND = re.compile(r"(?<![\d:])\d{1,2}:\d\d:\d\d(?![\d:])")
+_DID_ON_ITS_OWN = re.compile(
+    r"\bi(?:['’]ve|\s+have)?\s+(?:(?:also|just|already|\w+ly)\s+)*(?!am\b|was\b|have\b|know\b|think\b)[a-z]+(?:ed|t|n|d)\b[^.!?\n]*"
+    r"\b(?:last\s+night|overnight|during\s+the\s+night|yesterday|this\s+(?:morning|week|afternoon|evening)|earlier\s+today|automatically|"
+    r"in\s+the\s+background|on\s+my\s+own|while\s+you\s+were)\b"
+    r"|\bi(?:['’]ve|\s+have)\s+been\s+\w+ing\b", re.I)
+_AN_APP_IS = re.compile(
+    r"\b(?P<name>[A-Z][\w+.-]*(?:\s+[A-Z][\w+.-]*){0,2})\s+(?:is|remains|stays)\s+(?:(?:still|now|currently|already|actually|indeed)\s+)*"
+    r"(?P<state>running|open|closed|shut)\b(?!\s+(?:source|to|for|on|in|-))")
+_SUPPOSED = re.compile(r"\b(?:if|when|whenever|once|whether|unless|until|while|that\s+way)\b", re.I)
+_A_COMMAND = re.compile(r"`(?P<program>[a-z][\w.+-]*)(?:\s+[^`\s]+)*\s--?[\w-]+[^`]*`")
 _TO_COME = re.compile(r"\b(?:i['’]ll|i\s+will|i\s+can|i\s+could|i['’]d|let\s+me|want\s+me\s+to|shall\s+i|should\s+i)\b", re.I)
 _FROM_A_LOOKUP = re.compile(
     r"\b(?:from|per|according\s+to|based\s+on)\s+(?:a|my|the|this|that)\s+"
@@ -1015,7 +1063,7 @@ def asks_to_wait(unit: str, *, followed_through: bool = True) -> bool:
     follow-through carries out (when it runs: `followed_through`). "Allow me a moment to explain" is not
     one: the explaining is the reply."""
     m = _ASKS_TO_WAIT.match(str(unit or "").strip())
-    if not m or (m.group("purpose") or "").lower() in _SAYING:
+    if not m or (m.group("purpose") or "").lower() in SAYING_VERBS:
         return False
     return not (followed_through and _promises_work(unit))
 
@@ -2078,6 +2126,12 @@ class _Check:
         if not ran and _STANDING_PROMISE.search(s) and _COMMITS.search(s) and (
                 self.about_self or _names_one_of_its_acts(s)):
             return "promises a standing change a reply cannot make"
+        reading = "" if self._writing else self._a_reading_nothing_took(s)
+        if reading:
+            return reading
+        wrong = _an_app_that_is_not_so(s)
+        if wrong:
+            return Reason("says {thing} is {state}, and what runs now says otherwise", thing=wrong[0], state=wrong[1])
         left = _states_a_thing_left(s)
         if left and not self._state_on_record(left):
             return Reason("says {thing} is {state}, and nothing read that", thing=left[0], state=left[1])
@@ -2106,6 +2160,9 @@ class _Check:
         if runtime:
             return runtime
         own = self.about_self or speaks_of_its_own_workings(s)
+        program = _command_not_here(s, self._evidence, own)
+        if program:
+            return Reason("gives a command of {program}, which is not on this machine", program=program)
         if not own:
             return ""
         name = _invented_identifier(s, self._evidence)
@@ -2139,6 +2196,33 @@ class _Check:
         if self._last_dropped and len(s.split()) <= 30 and _FOLLOWS.search(s):
             return "rests on a claim that was dropped"
         return ""
+
+    def _a_reading_nothing_took(self, sentence: str) -> str:
+        """Why a sentence that reads something out is not let stand, or "": a line of a log, or where in a film it is to the
+        second, with none of its times in what this turn was given; or what ELI did by itself, with no record of it."""
+        line = _LOG_LINE.match(sentence)
+        if line and (self.about_self or _OF_A_RECORD.search(sentence)) and not self._has_the_time(line.group("at")):
+            return "gives a line of a log that nothing read"
+        times = _TO_THE_SECOND.findall(sentence)
+        if times and _WHERE_IT_IS_IN.search(sentence) and not any(self._has_the_time(t) for t in times):
+            return "gives a reading nothing took"
+        if _DID_ON_ITS_OWN.search(sentence) and not _asks(sentence) and (
+                _NAMES_A_PART.search(sentence) or _REFERS_BACK.search(sentence)):
+            if not self._record:
+                self._load_record()
+            if _supported(sentence, self._record_stems | _stems(self._raw_evidence)) < _SUPPORT_NEEDED:
+                return "says what it did by itself, and no record shows it"
+        return ""
+
+    def _has_the_time(self, at: str) -> bool:
+        return at.lower() in self._evidence or at.lower().replace("t", " ") in self._evidence
+
+    def lines_nothing_gave(self, lead: str, block: str) -> bool:
+        """Whether a code block sets out a record's lines that nothing gave: times of a log none of which is in hand, under words
+        that call it a record or in a reply about ELI."""
+        times = [m.group("at") for m in map(_LOG_LINE.match, block.splitlines()) if m]
+        return bool(times) and not self._writing and (self.about_self or bool(_OF_A_RECORD.search(lead))) and not any(
+            self._has_the_time(t) for t in times)
 
     def _state_on_record(self, left: tuple) -> bool:
         """Whether what was read or recorded says the thing was left in that state: the result of an
@@ -2421,27 +2505,53 @@ def _checked(chunks: Iterable[str], check: _Check):
     """Each sentence held until it ends, then served or dropped. Text inside ``` fences passes
     straight through, unless the words before it presented a patch to ELI's own code that nothing
     made, or a block falls under a label of output nothing produced ("Tool output:" with nothing
-    run): then the block goes with them."""
+    run): then the block goes with them. A block is held until its first line of text is there: one of a log's
+    lines that nothing gave (lines_nothing_gave) goes too, and the "The logs show:" held in front of it."""
     buf = ""
     in_code = False
     skip_code = ""
     recent = ""
+    held = ""
     from eli.kernel.engine import MAIN_REPLY_DONE_SENTINEL as reply_done
+
+    def opened(block: str) -> List[str]:
+        """The words and the fence held in front of a block, now that its first line of text is known."""
+        nonlocal held, skip_code
+        lead, held = held.removesuffix("```"), ""
+        if check.lines_nothing_gave(recent, block):
+            check.drop(lead + block)
+            skip_code = "output"
+            return []
+        out = (check.feed(lead) if lead else []) + check.close()
+        if check._presenting:
+            skip_code = "output"
+            return out
+        check.code_served = True
+        return [*out, "```"]
+
+    def ended() -> List[str]:
+        nonlocal buf, held
+        out = [] if not in_code else opened(buf) if held else []
+        if in_code:
+            out += [] if skip_code or not buf else [buf]
+        else:
+            out += (check.feed(held) if held else []) + check.feed(buf)
+        buf, held = "", ""
+        return out + check.close()
+
     for piece in chunks:
         if piece == reply_done:
-            if buf:
-                if in_code:
-                    if not skip_code:
-                        yield buf
-                else:
-                    yield from check.feed(buf)
-                buf = ""
-            yield from check.close()
+            yield from ended()
             yield piece
             continue
         buf += str(piece or "")
         while buf:
             if in_code:
+                if held:
+                    first = re.match(r"[^\n]*\n\s*\S[^\n]*(?:\n|(?=```))|[^`]*(?=```)", buf)
+                    if first is None:
+                        break
+                    yield from opened(first.group(0).partition("\n")[2])
                 end = buf.find("```")
                 if end < 0:
                     if len(buf) > 2:
@@ -2461,33 +2571,38 @@ def _checked(chunks: Iterable[str], check: _Check):
                 before = buf[:fence]
                 recent = (recent + before)[-600:]
                 if _INVENTED_PATCH.search(recent) and not _patch_backed(check):
-                    check.drop(before)
-                    skip_code = "patch"
+                    check.drop(held + before)
+                    held, skip_code = "", "patch"
                     yield from check.close()
                 else:
+                    if held and before.strip():
+                        yield from check.feed(held)
+                        held = ""
+                    if before.rstrip().endswith(":"):
+                        held, before = before, ""
                     yield from check.feed(before) + check.close()
                     if check._presenting:
                         skip_code = "output"
                     else:
-                        yield "```"
-                        check.code_served = True
+                        held += "```"
                 buf, in_code = buf[fence + 3:], True
                 continue
             if unit is None:
                 break
             buf = rest
+            if held and unit.strip():
+                yield from check.feed(held)
+                held = ""
+            if held or (unit.rstrip().endswith(":") and not _INVENTED_PATCH.search(unit)):
+                held += unit
+                recent = (recent + unit)[-600:]
+                continue
             recent = (recent + unit)[-600:]
             if _INVENTED_PATCH.search(unit) and not _patch_backed(check):
                 check.drop(unit)
                 continue
             yield from check.feed(unit)
-    if buf:
-        if in_code:
-            if not skip_code:
-                yield buf
-        else:
-            yield from check.feed(buf)
-    yield from check.close()
+    yield from ended()
 
 
 def not_said_yet(again: str, served: str) -> str:

@@ -316,6 +316,8 @@ def test_what_needs_no_model_is_the_engines_direct_set():
     from eli.gui.main_window._mixins.conversation import ConversationMixin
     assert ConversationMixin._needs_no_model("pause")
     assert ConversationMixin._needs_no_model("volume 40%")
+    assert ConversationMixin._needs_no_model("open spotify and pause the film")
+    assert not ConversationMixin._needs_no_model("pause the film and tell me about bridges")
     assert not ConversationMixin._needs_no_model("what is a river")
 
 

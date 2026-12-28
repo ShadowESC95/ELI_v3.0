@@ -268,8 +268,11 @@ def test_agreed_actions_run_first_and_their_results_lead_the_reply(monkeypatch):
     assert seen.ran == [("MULTI_COMMAND", ["check my calendar", "remind me at 4pm"], True)]
     assert out["response"] == "On your calendar today:\n- nothing\n\nChecklist: slides, notes, clicker."
     assert seen.agreed[0]["done"] == "On your calendar today:\n- nothing"
-    streamed = "".join(str(p) for p in carry(me, "YES! DO 1-3", agreed, stream=True))
-    assert streamed == "On your calendar today:\n- nothing\n\nChecklist: slides, notes, clicker."
+    talked = len(seen.messages)
+    stream = carry(me, "YES! DO 1-3", agreed, stream=True)
+    first = next(stream)
+    assert first == "On your calendar today:\n- nothing\n\n" and len(seen.messages) == talked, "shown before the reply is prepared"
+    assert "".join(str(p) for p in stream) == "Checklist: slides, notes, clicker."
 
 
 @pytest.mark.parametrize("runs", [True, False])

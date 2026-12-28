@@ -49,7 +49,7 @@ from eli.kernel.stages._common import (  # noqa: F401
     _WEB_READS,
 )
 from eli.kernel.stages.fast_actions import (  # noqa: F401
-    _DIRECT_FINAL_ACTIONS, _DIRECT_RESULT_ACTIONS, _PHASE45_DIRECT_FAST_ACTIONS,
+    _DIRECT_FINAL_ACTIONS, _DIRECT_RESULT_ACTIONS, runs_with_no_model,
     _is_soft_informational_action, _held_to_requested_format, _told_to_do_it, _phase45_action_name,
     _phase45_force_direct_result, _shown_as_is, told_in_words,
 )
@@ -2743,6 +2743,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "user_input": user_input,
             "autonomous": _is_autonomous_source(source),
             "stream": bool(stream),
+            "ran_in_message": parent["ran_in_message"] if parent.get("ran_in_message") is not None else [],
         }
         if not facts["autonomous"]:
             try:
@@ -2762,6 +2763,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             facts["conversation"] = self._sticky_key()
             facts["session_id"] = self.session_id
             facts["last_command"] = dict(getattr(self, "_last_command_action", None) or {})
+            facts["last_message"] = dict(self._sticky_get("last_message") or {})
             seen = self._last_request_meta
             facts["last_report"] = dict(seen) if seen.get("evidence_used") and seen.get("grounded") and seen.get("request_id") == self._sticky_get("last_turn") else {}
             _request_context.turn_facts_var.set(facts)
@@ -2873,6 +2875,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         try:
             if not (facts.get("autonomous") or facts.get("parent_request_id")):
                 self._sticky_set("last_turn", str(facts.get("request_id") or ""))
+                self._sticky_set("last_message", {"said": str(facts.get("user_input") or ""), "ran": list(facts.get("ran_in_message") or []),
+                                                  "answered": bool(facts.get("streamed")) or self._turn_action(facts) in self._CHAT_LIKE_ACTIONS})
             acted = facts.get("acted_on")
             last = dict(getattr(self, "_last_command_action", None) or {})
             if last and str(last.get("request_id") or "") != str(facts.get("request_id") or ""):
@@ -3016,17 +3020,26 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             return _only()
 
         message = _pp.task_message(tasks)
-        token = _request_context.agreed_task_var.set(
-            {"said": said, "offer": str(agreed.get("offer") or ""), "message": message, "done": done,
-             "rest_of_message": _typed, "ran": list(ran_actions)})
-        try:
-            inner = self.process(message, source=source, stream=stream, reasoning_mode=reasoning_mode, **kwargs)
-        finally:
-            _request_context.agreed_task_var.reset(token)
-        if inspect.isgenerator(inner):
+
+        def _the_rest() -> Any:
+            token = _request_context.agreed_task_var.set(
+                {"said": said, "offer": str(agreed.get("offer") or ""), "message": message, "done": done,
+                 "rest_of_message": _typed, "ran": list(ran_actions)})
+            try:
+                return self.process(message, source=source, stream=stream, reasoning_mode=reasoning_mode, **kwargs)
+            finally:
+                _request_context.agreed_task_var.reset(token)
+
+        inner = None if stream and done else _the_rest()
+        if inner is None or inspect.isgenerator(inner):
             def _both() -> Generator[Any, None, None]:
+                nonlocal inner
                 if done:
                     yield done + "\n\n"
+                if inner is None:
+                    inner = _the_rest()
+                if not inspect.isgenerator(inner):
+                    inner = iter((_visible_reply_text(inner), MAIN_REPLY_DONE_SENTINEL))
                 said_so_far: List[str] = []
                 saved_line = ""
                 for chunk in inner:
@@ -3876,7 +3889,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
         try:
             _p45_action = _phase45_action_name(action)
-            if _p45_action in _PHASE45_DIRECT_FAST_ACTIONS:
+            if runs_with_no_model(_p45_action, args):
                 _p45_started = time.perf_counter()
                 _p45_raw = execute_action(_p45_action, args or {})
                 _p45_result = _phase45_force_direct_result(_p45_action, _p45_raw)

@@ -425,7 +425,6 @@ def get_inference_broker() -> Optional["InferenceBroker"]:
 
 class InferenceBroker:
     def __init__(self) -> None:
-        self._lock = threading.Lock()
         self._gguf: Any = None
         self._load_error: Optional[str] = None
         self._init_gguf()
@@ -503,10 +502,9 @@ class InferenceBroker:
         from contextlib import nullcontext
         try:
             with gi.as_background() if background else nullcontext():
-                with self._lock:
-                    response = self._call(prompt, system, max_tokens, temperature, top_p)
+                response = self._call(prompt, system, max_tokens, temperature, top_p)
                 if (not response or _is_think_only(response)) and retry and not _held_back(gi):
-                    with gi.force_no_think(), self._lock:
+                    with gi.force_no_think():
                         response = self._call(prompt, system, max_tokens, temperature, top_p)
         finally:
             if not background:

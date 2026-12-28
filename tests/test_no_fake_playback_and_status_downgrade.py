@@ -61,7 +61,7 @@ def test_every_control_in_the_catalogue_goes_straight_to_the_executor(action):
     """Live: "maximise browser" ran, was then reclassed as chat for low grounding, and the user
     was shown nothing. MINIMISE_APP was on the direct list; MAXIMISE_WINDOW, FOCUS_APP and
     SWITCH_WORKSPACE had been left off it. The list is now read from the catalogue's grouping."""
-    from eli.kernel.engine import _PHASE45_DIRECT_FAST_ACTIONS
+    from eli.kernel.stages.fast_actions import _PHASE45_DIRECT_FAST_ACTIONS
     assert action in _PHASE45_DIRECT_FAST_ACTIONS
     assert _is_soft_informational_action(action) is False
 

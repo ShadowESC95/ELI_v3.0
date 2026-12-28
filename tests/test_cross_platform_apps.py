@@ -309,3 +309,66 @@ def test_a_volume_reader_with_no_figure_goes_on_to_the_next(as_host, only_progra
     _program(progs, "pactl", "echo 'Connection failure: Connection refused'")
     _program(progs, "amixer", "echo \"  Front Left: Playback 41 [64%] [on]\"")
     assert pc.get_volume() == 64
+
+
+@pytest.fixture
+def harbour(tmp_path, monkeypatch):
+    """Two installed apps started by one program and one with a program of its own, and that program running or not."""
+    import os
+    import subprocess
+    if not sys.platform.startswith("linux"):
+        pytest.skip("the apps are set up the way a freedesktop desktop lists them")
+    apps, programs = tmp_path / "share" / "applications", tmp_path / "bin"
+    apps.mkdir(parents=True), programs.mkdir()
+    for program in ("zz-harbour", "zzsuite"):
+        (programs / program).write_text("#!/bin/sh\nread wait\n")
+        (programs / program).chmod(0o755)
+    for name, run in (("Zz Harbour", "zz-harbour"), ("Zzsuite Letters", "zzsuite --letters"), ("Zzsuite Sums", "zzsuite --sums")):
+        (apps / f"{name.lower().replace(' ', '-')}.desktop").write_text(f"[Desktop Entry]\nName={name}\nExec={programs / run}\n")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "share"))
+    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
+    started = []
+
+    def start(program):
+        started.append(subprocess.Popen([str(programs / program)], stdin=subprocess.PIPE))
+        return started[-1]
+    yield start
+    for process in started:
+        process.stdin.close()
+        process.wait()
+
+
+def test_whether_an_app_is_open_is_read_from_what_runs(harbour):
+    """"Is it open or closed at this moment?" was answered from the talk, wrongly, four times running."""
+    from eli.execution.executor_enhanced import execute
+    from eli.execution.router_enhanced import route
+    from eli.execution.routing.apps import apps_line
+    from eli.system.portable_app_control import app_state, apps_running
+    asked = route("is Zz Harbour open or closed at this moment?")
+    assert (asked["action"], asked["args"]) == ("APP_STATUS", {"name": "Zz Harbour"})
+    assert app_state("zz harbour") == {"name": "Zz Harbour", "running": False, "installed": True}
+    assert execute("APP_STATUS", {"name": "zz harbour"})["response"] == "Zz Harbour isn't running."
+    process = harbour("zz-harbour")
+    assert app_state("Zz Harbour")["running"] and "Zz Harbour" in apps_running()
+    assert execute("APP_STATUS", {"name": "zz harbour"})["response"] == "Zz Harbour is running."
+    assert "Zz Harbour is running" in apps_line("NO! Zz Harbour is CLOSED!!!")
+    process.stdin.close(), process.wait()
+    assert not app_state("Zz Harbour")["running"] and "Zz Harbour" not in apps_running()
+
+
+def test_an_app_that_shares_its_program_is_not_said_to_run_on_the_strength_of_it(harbour):
+    from eli.system.portable_app_control import app_state
+    harbour("zzsuite")
+    assert app_state("Zzsuite Letters")["running"] is None and app_state("Zzsuite Sums")["running"] is None
+
+
+@pytest.mark.parametrize("said, action", [
+    ("what apps are running", "APP_STATUS"), ("can you check if firefox is running", "APP_STATUS"),
+    ("did firefox close?", "APP_STATUS"), ("are firefox and steam open?", "APP_STATUS"),
+    ("is the door open", "CHAT"), ("is the shop open now?", "CHAT"), ("is my file open", "CHAT"), ("is chrome up to date", "CHAT"),
+    ("is the test still running", "CHAT"), ("is the case closed", "CHAT"), ("launch the app", "CHAT"),
+])
+def test_only_a_question_about_an_app_asks_what_runs(said, action):
+    from eli.execution.router_enhanced import route
+    assert route(said)["action"] == action

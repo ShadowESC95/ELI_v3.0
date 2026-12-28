@@ -598,7 +598,8 @@ def _population(action: str, cls: str) -> str:
 def said(advice_: Dict[str, Any], tried: Any = None) -> str:
     """The advice in words: how runs like this have fared here (and over which runs), why this one
     failed when that is known, and what has worked instead, with what ELI did about it: `tried` is
-    what came of the alternative it tried. "" with nothing to say."""
+    what came of the alternative it tried. "" with nothing to say, the cause alone included: the result
+    has told its own ("No media player is currently running")."""
     if not advice_:
         return ""
     parts: List[str] = []
@@ -607,10 +608,10 @@ def said(advice_: Dict[str, Any], tried: Any = None) -> str:
         about = _population(advice_.get("action", ""), str(advice_.get("class") or ""))
         parts.append(f"{about} has {_rate_words(n - failed, n)} here lately")
     cause = str(advice_.get("cause_words") or "")
-    if cause and str(advice_.get("cause") or "") != UNKNOWN_CAUSE:
-        parts.append(("this time " if n > 1 else "") + cause)
     others = [o for o in (advice_.get("alternatives") or []) if o.get("p", 0) > 0.5]
     attempt = advice_.get("attempt")
+    if cause and str(advice_.get("cause") or "") != UNKNOWN_CAUSE and (n > 1 or others or attempt):
+        parts.append(("this time " if n > 1 else "") + cause)
     if attempt:
         what = f"{_plain(attempt['action'])} worked instead before, so I "
         if not isinstance(tried, dict):

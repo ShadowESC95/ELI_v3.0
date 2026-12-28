@@ -568,6 +568,7 @@ Answer:"""
                 "For casual openers, answer conversationally without status reporting. "
                 "Begin your reply with your OWN words."
             )
+            from eli.execution.routing.apps import apps_line
             from eli.runtime.reflection import clock_line
             _compact_wants_depth = any(x in (said or "").lower() for x in (
                 "longer", "more detail", "in depth", "in-depth", "elaborate", "thorough",
@@ -589,7 +590,7 @@ Answer:"""
             _c_valid_names = ", ".join(_VALID_MODES_C.values())
             enhanced_system += (
                 "\n\n" + clock_line()
-                + _date_facts_line(user_input)
+                + _date_facts_line(user_input) + apps_line(said)
                 + _follow_up_line() + _belief_line() + self._held_stance_line(user_input)
                 + "\nWhen the user says 'me' or 'my', they mean themselves (the user), not you (ELI)."
                 + ("\nThe user wants depth — provide a full, detailed answer." if _compact_wants_depth
@@ -652,6 +653,7 @@ Answer:"""
             "- For casual dialogue, jokes, callbacks, short fragments, and conversational continuity: use RECENT DIALOGUE plus ordinary conversational/common cultural knowledge. Do not treat banter as a support ticket.\n"
             "- Your response must begin with ELI's own words."
         )
+        from eli.execution.routing.apps import apps_line
         from eli.runtime.reflection import clock_line
         _user_wants_depth = any(x in (said or "").lower() for x in (
             "longer", "more detail", "in depth", "in-depth", "elaborate", "thorough",
@@ -664,7 +666,7 @@ Answer:"""
         ))
         enhanced_system += (
             "\n\n" + clock_line()
-            + _date_facts_line(user_input)
+            + _date_facts_line(user_input) + apps_line(said)
             + _follow_up_line() + _belief_line() + self._held_stance_line(user_input)
             + "\n\nRESPONSE DISCIPLINE — obey on every reply:"
             "\n- Answer what the user actually asked. For opinion, banter, callbacks, and cultural references, respond in ELI persona rather than treating the message as a support ticket."

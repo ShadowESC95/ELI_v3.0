@@ -593,8 +593,9 @@ def _eli_route_priority_stages():
         from eli.execution.routing.own_code import route_code_question
         from eli.execution.routing.own_faults import route_own_faults_question
         from eli.execution.routing.who import route_who_question
+        from eli.execution.routing.apps import app_state_asked
         said = str(text or "")
-        return (route_last_turn_question(said) or route_own_part_question(said) or route_about_user_question(said)
+        return (route_last_turn_question(said) or app_state_asked(said) or route_own_part_question(said) or route_about_user_question(said)
                 or route_own_changes_question(said) or route_own_faults_question(said) or route_code_question(said)
                 or route_who_question(said)
                 or route_report_question(said, raw, low, low))
@@ -631,8 +632,8 @@ def _eli_route_priority_stages():
         return looked_up(said, alone=False) or web_search_told(said) or changes_out_there(said)
 
     def _stage_of_a_command(text, *_a, **_k):
-        from eli.execution.routing.referring import of_a_command
-        return of_a_command(text)
+        from eli.execution.routing.referring import of_a_command, the_rest
+        return the_rest(text) or of_a_command(text)
 
     def _stage_of_a_report(text, *_a, **_k):
         from eli.execution.routing.referring import of_a_report
@@ -941,8 +942,7 @@ def _eli_instructions_and_talk(text, whole, *args, **kwargs):
         if ((whole or {}).get("meta") or {}).get("matched_by") == "parser.saying":
             return None
         own_words = without_supplied_text(text)
-        chained = is_command(whole) or bool(((whole or {}).get("meta") or {}).get("not_told"))
-        parts = read_message(own_words, chains=chained)
+        parts = read_message(own_words, chains=True)
         if not (2 <= len(parts) <= 12):
             return None
         steps, talk, told_parts = [], [], []

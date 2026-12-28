@@ -63,6 +63,10 @@ class CallLock:
     def locked(self) -> bool:
         return self._owner is not None
 
+    def held_elsewhere(self) -> bool:
+        """Whether taking it now would wait: another thread's call has it."""
+        return self._owner not in (None, threading.get_ident())
+
     def __enter__(self) -> bool:
         return self.acquire()
 

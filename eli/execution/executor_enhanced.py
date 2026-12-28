@@ -2840,60 +2840,53 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                     "content": msg, "response": msg}
         from eli.execution.router_enhanced import route as _mc_route
         from eli.execution.command_sequence_log import start_or_resume, mark_step, finish
-        from eli.execution.command_dependency_graph import infer_dependencies
+        from eli.execution.command_dependency_graph import dependencies
         raw = str((args or {}).get("raw") or " | ".join(cmds))
         seq = start_or_resume(raw, cmds)
         seq_id, done_ok = seq["sequence_id"], seq["done_ok"]
 
         n = len(cmds)
-        deps = {} if (args or {}).get("results_only") else infer_dependencies(cmds)
-        try:
-            from eli.core.dag import build_dag
-            g = build_dag({str(i): [str(d) for d in deps.get(i, [])] for i in range(n)})
-            layers = [[int(nid) for nid in layer] for layer in g.topological_layers()]
-        except Exception:
-            layers = [list(range(n))]
-
+        deps = {} if (args or {}).get("results_only") else dependencies(cmds)
         parts = [None] * n
         ok_flags = [i in done_ok for i in range(n)]
         all_ok = True
-        for layer in layers:
-            for i in sorted(layer):
-                c = cmds[i]
-                if i in done_ok:
-                    parts[i] = done_ok[i] + "  (already done)"
-                    continue
-                blockers = [d for d in deps.get(i, []) if not ok_flags[d]]
-                if blockers:
-                    reason = ", ".join(str(d) for d in blockers)
-                    parts[i] = f"• {c.strip()} →\nskipped — depends on step {reason} which failed"
-                    all_ok = False
-                    mark_step(seq_id, i, False, parts[i])
-                    continue
-                try:
-                    sub = _mc_route(c)
-                    sa = (sub.get("action") or "CHAT")
-                    sargs = dict(sub.get("args") or {})
-                    from eli.kernel import request_context as _rc_step
-                    _step_facts = _rc_step.turn_facts_var.get()
-                    if _step_facts is not None:
-                        _step_facts.setdefault("steps", []).append(
-                            {"words": c, "action": sa, "via": str((sub.get("meta") or {}).get("matched_by") or "")})
-                    sargs.setdefault("_raw_user_text", c)
-                    if sa == "MULTI_COMMAND":
-                        sa, sargs = "CHAT", {"message": c}
-                    r = execute(sa, sargs)
-                    txt = (r.get("response") or r.get("content") or "") if isinstance(r, dict) else str(r)
-                    from eli.runtime.evidence_ledger import execution_outcome as _step_outcome
-                    ok = not (isinstance(r, dict) and (r.get("ok") is False or _step_outcome(r) in ("failed", "no_effect")))
-                    if not ok:
-                        all_ok = False
-                except Exception as e:
-                    txt, ok, all_ok = f"failed: {e}", False, False
-                ok_flags[i] = ok
-                parts[i] = ((txt or "Done.").strip() if (args or {}).get("results_only")
-                            else f"• {c.strip()} →\n{(txt or '(done)').strip()}")
-                mark_step(seq_id, i, ok, parts[i])
+        from eli.kernel import request_context as _rc_step
+        from eli.runtime.evidence_ledger import execution_outcome as _step_outcome
+        for i, c in enumerate(cmds):
+            if i in done_ok:
+                parts[i] = done_ok[i] + "  (already done)"
+                continue
+            needs = next((cmds[d].strip() for d in deps.get(i, []) if not ok_flags[d]), "")
+            if needs:
+                parts[i] = f"• {c.strip()} →\nNot done: it needed \"{needs}\", which did not work."
+                all_ok = False
+                mark_step(seq_id, i, False, parts[i])
+                continue
+            try:
+                sub = _mc_route(c)
+                sa = (sub.get("action") or "CHAT")
+                sargs = dict(sub.get("args") or {})
+                _step_facts = _rc_step.turn_facts_var.get()
+                if _step_facts is not None:
+                    _step_facts.setdefault("steps", []).append(
+                        {"words": c, "action": sa, "via": str((sub.get("meta") or {}).get("matched_by") or "")})
+                sargs.setdefault("_raw_user_text", c)
+                if sa == "MULTI_COMMAND":
+                    sa, sargs = "CHAT", {"message": c}
+                r = execute(sa, sargs)
+                if _step_facts is not None:
+                    acted = _step_facts.get("acted_on") or {}
+                    _step_facts["last_command"] = {"action": sa, "args": sargs,
+                                                   **({"acted_on": acted.get("args")} if acted.get("action") == sa else {})}
+                txt = (r.get("response") or r.get("content") or "") if isinstance(r, dict) else str(r)
+                ok = not (isinstance(r, dict) and (r.get("ok") is False or _step_outcome(r) in ("failed", "no_effect")))
+                all_ok = all_ok and ok
+            except Exception as e:
+                txt, ok, all_ok = f"failed: {e}", False, False
+            ok_flags[i] = ok
+            parts[i] = ((txt or "Done.").strip() if (args or {}).get("results_only")
+                        else f"• {c.strip()} →\n{(txt or '(done)').strip()}")
+            mark_step(seq_id, i, ok, parts[i])
         finish(seq_id, all_ok)
         msg = ("\n" if (args or {}).get("results_only") else "\n\n").join(parts)
         return {"ok": all_ok, "action": a, "content": msg, "response": msg, "of_steps": True,
@@ -3315,6 +3308,8 @@ def _action_post_dispatch(
         _turn = _rc_exec.turn_facts_var.get()
         if _turn is not None:
             _turn.setdefault("executed_actions", []).append(str(action or "").upper())
+            if isinstance(_turn.get("ran_in_message"), list):
+                _turn["ran_in_message"].append(str(action or "").upper())
             from eli.runtime.evidence_ledger import execution_outcome as _outcome_of
             _res = result if isinstance(result, dict) else {}
             _turn.setdefault("action_results", []).append({

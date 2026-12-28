@@ -341,3 +341,71 @@ def test_a_background_call_a_turn_stops_is_one_quiet_line_and_no_flag_is_left_be
         assert not getattr(gi._bg_tls, "cut_short", False)
     finally:
         gi.set_background_inference(False)
+
+
+def test_a_background_job_waiting_for_the_owner_holds_nothing_the_owner_needs(monkeypatch):
+    """Hand-off notes were waiting for the owner to pause with the broker's own lock taken, so every turn that asked
+    the model through the broker waited out that pause: 58 to 81 s before "pause the film" ran."""
+    import threading
+    import time
+    monkeypatch.setattr(gi, "_llm", _Llm())
+    monkeypatch.setattr(gi, "is_loaded", lambda: True)
+    monkeypatch.setenv("ELI_BG_DEFER_WINDOW", "600")
+    broker = ib.InferenceBroker()
+    ib.stamp_foreground_activity()
+    waiting = threading.Event()
+    monkeypatch.setattr(gi, "_wait_or_shutdown", lambda seconds: waiting.set() or gi._SHUTDOWN.wait(min(seconds, 0.05)))
+
+    def note_writer():
+        gi.set_job_inference(True)
+        broker.infer("write the note", background=True)
+
+    threading.Thread(target=note_writer, daemon=True).start()
+    assert waiting.wait(10), "the job is waiting for the owner's pause"
+    answers = []
+    turn = threading.Thread(target=lambda: answers.append(broker.infer("the owner's question")), daemon=True)
+    turn.start()
+    turn.join(10)
+    gi._SHUTDOWN.set()
+    try:
+        assert answers == ["generated"]
+    finally:
+        gi._SHUTDOWN.clear()
+
+
+def test_a_message_kept_while_a_reply_is_written_is_indexed_after_it(monkeypatch):
+    """"resume", sent while ELI was writing, waited 27 s to be read: what to remember of it was embedded first, and
+    the embedder waits for the model."""
+    import threading
+    import time
+    from types import SimpleNamespace
+    import faiss
+    from eli.kernel import request_context
+    from eli.memory.vector_store import VectorStore
+    from eli.runtime.native_locks import LLAMA_CPP_NATIVE_LOCK
+    store = object.__new__(VectorStore)
+    store._lock, store._embed_lock = threading.RLock(), threading.RLock()
+    store._embedder = SimpleNamespace(embed=lambda text, role="query": [1.0, 0.0, 0.0])
+    store._index, store._meta, store._entry_cap, store._adds_since_save = faiss.IndexFlatIP(3), [], 0, 0
+    writing, written = threading.Event(), threading.Event()
+
+    def reply():
+        with LLAMA_CPP_NATIVE_LOCK:
+            writing.set()
+            written.wait(20)
+
+    threading.Thread(target=reply, daemon=True).start()
+    assert writing.wait(5)
+    token = request_context.turn_facts_var.set({"request_id": "req-test", "autonomous": False})
+    try:
+        started = time.monotonic()
+        assert store.add("the lamp is in the hall", {"user_id": "a"}) and store.add("the shed is green", {"user_id": "a"})
+        assert time.monotonic() - started < 2 and store.ntotal == 0
+    finally:
+        request_context.turn_facts_var.reset(token)
+        written.set()
+    deadline = time.monotonic() + 10
+    while store.ntotal < 2 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert [m["text"] for m in store._meta] == ["the lamp is in the hall", "the shed is green"] and not store._waiting
+    assert store.add("indexed at once when the model is free", {"user_id": "a"}) and store.ntotal == 3

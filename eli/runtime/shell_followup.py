@@ -77,11 +77,23 @@ def proposed(reply: Any, *, labelled: bool = False) -> List[Dict[str, Any]]:
         found = [(span.strip(), "", False) for span in _INLINE.findall(_FENCE.sub("", text))
                  if " " in span.strip() and runnable(span) and not _HOLE.search(span)]
     out: List[Dict[str, Any]] = []
-    for line, where, block in found:
+    for at, (line, where, block) in enumerate(found):
+        if not _can_start(line, [before for before, _w, _b in found[:at]]):
+            continue
         if not any(o["command"] == line and o["folder"] == where for o in out):
             kind, why = classify(line)
             out.append({"command": line, "class": kind, "why": why, "folder": where, "block": block})
     return out
+
+
+def _can_start(line: str, before: Sequence[str]) -> bool:
+    """Whether a command starts something here, or something a command given before it puts here ("install jq", "jq ."). A
+    reply gave "spotify-cli --close" and "Eli close spotify" as commands, and ELI asked to be told to run them."""
+    from eli.execution.effectors.shell import runnable
+    if _ONE_PIECE.search(line) or runnable(line):
+        return True
+    head = (line.split() or [""])[0]
+    return any(re.search(rf"(?<![\w-]){re.escape(head)}(?![\w-])", said) for said in before)
 
 
 def gives_commands(reply: Any) -> bool:

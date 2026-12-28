@@ -149,6 +149,42 @@ def of_a_command(text: str) -> Optional[Dict[str, Any]]:
     return again(args, "and_this") if args else None
 
 
+_THE_REST = re.compile(
+    r"^\W*(?:(?:so|and|but|ok(?:ay)?|eli|now|then|well)\W+)*(?:(?:where|what|how)(?:\s+(?:is|are|about)|['’]?s)\s+)?(?:(?:can|could|will)\s+you\s+)?"
+    r"(?:(?:do|finish|answer|carry\s+out|go\s+on\s+with)\s+)?(?:the\s+)?(?:rest|others?|other\s+(?:parts?|things?|bits?|half))"
+    r"(?:\s+(?:of\s+(?:it|them|that|my\s+message|what\s+i\s+(?:asked|said))|then|please|now))*\W*$"
+    r"|\byou\s+(?:only\s+(?:did|answered|read)|missed|left\s+out|forgot|skipped|ignored)\s+(?:(?:\w+\s+){0,2}(?:rest|half|part|parts|one|others?|bits?)|some)\b", re.I)
+
+
+def the_rest(text: str) -> Optional[Dict[str, Any]]:
+    """The route of a message that asks for what was left of the one before it ("where is the rest?"): the commands in that one
+    that did not run, and what it asked when no reply was written. It was looked up on the web."""
+    from eli.execution.route_contracts import is_command
+    from eli.execution.router_enhanced import route
+    from eli.kernel.request_context import turn_facts_var
+    from eli.runtime.command_splitter import read_message, sentences
+    last = (turn_facts_var.get() or {}).get("last_message") or {}
+    if not last.get("said") or not any(_THE_REST.search(s) for s in sentences(str(text or ""))):
+        return None
+    ran, commands, talk = [str(a).upper() for a in last.get("ran") or []], [], []
+    for part in read_message(str(last["said"]), chains=True):
+        told = route(part["tells"]) if part["tells"] else None
+        action = str((told or {}).get("action") or "").upper()
+        if told and is_command(told) and action in ran:
+            ran.remove(action)
+        elif told and is_command(told):
+            commands.append(part["tells"].rstrip(" .!"))
+        elif not last.get("answered"):
+            talk.append(part["said"])
+    by = {"matched_by": "parser.the_rest", "meta_extra": {"spoken_as_remark": True}}
+    if talk:
+        return _mk("CHAT", {"message": str(last["said"]), "agreed": {"commands": commands, "tasks": [" ".join(talk)], "offer": "",
+                                                                    "rest_of_message": True}}, 0.95, matched_by="message.instructions_and_talk")
+    if len(commands) > 1:
+        return _mk("MULTI_COMMAND", {"commands": commands, "raw": str(last["said"])}, 0.93, **by)
+    return dict(route(commands[0])) if commands else None
+
+
 def not_done(text: str) -> Optional[Dict[str, Any]]:
     """The route of a message that says the last command was not carried out ("you didn't open it", "did you actually check?"), or was carried out on the
     wrong thing ("no, the kite shop"): that command again (eli.runtime.action_commitment)."""

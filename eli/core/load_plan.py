@@ -1166,7 +1166,9 @@ def plan(req: Request) -> Optional[Plan]:
         with _plans_lock:
             made = _plans.get(key)
         if made is not None and _still_planned(made):
-            log.debug("[LOAD_PLAN] the plan made for this request still fits the memory free now: used again")
+            if not getattr(made, "_said_again", False):
+                made._said_again = True
+                log.debug("[LOAD_PLAN] the plan made for this request still fits the memory free now: used again")
             return replace(made, notes=list(made.notes))
     if key is not None:
         log.info("[LOAD_PLAN] planning %s: context %s, batch %s, GPU layers %s, %s", Path(req.model_path).name,

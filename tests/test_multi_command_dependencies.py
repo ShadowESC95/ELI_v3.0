@@ -1,11 +1,12 @@
-"""MULTI_COMMAND must skip a step whose dependency failed, rather than blindly running it —
-and must never call the model when there's nothing to reason about."""
-from unittest.mock import MagicMock, patch
+"""A step that needs an earlier one is left out when that one did not work, what needs what is read from the commands'
+words, and no model is asked."""
+import time
 
 import pytest
 
-from eli.execution import command_dependency_graph as depgraph
+from eli.execution.command_dependency_graph import dependencies
 from eli.execution.executor_enhanced import execute
+from eli.kernel import request_context as rc
 
 
 @pytest.fixture(autouse=True)
@@ -13,96 +14,53 @@ def isolated_log(tmp_path, monkeypatch):
     monkeypatch.setenv("ELI_COMMAND_SEQUENCE_LOG", str(tmp_path / "seq.json"))
 
 
-def test_single_command_never_calls_the_broker():
-    with patch("eli.cognition.inference_broker.get_broker") as gb:
-        gb.side_effect = AssertionError("should not be called for a single command")
-        assert depgraph.infer_dependencies(["do one thing"]) == {}
+@pytest.mark.parametrize("commands, needs", [
+    (["open the report", "print it"], {1: [0]}),
+    (["find my lease", "send that to Sam", "set a timer for 5 minutes"], {1: [0]}),
+    (["make a folder called plans", "go there", "save the file in that folder"], {1: [0], 2: [1]}),
+    (["open spotify", "pause the film"], {}),
+    (["close steam", "open steam"], {}),
+    (["turn off the lamp", "what time is it"], {}),
+    (["turn off the lamp", "check if it is raining"], {}),
+    (["play some jazz", "what is on this week"], {}),
+    (["open the browser", "write a note saying water it on friday"], {}),
+    (["what is the weather"], {}),
+])
+def test_only_a_command_that_points_back_needs_another(commands, needs):
+    assert dependencies(commands) == needs
 
 
-def test_env_var_disables_inference():
-    with patch.dict("os.environ", {"ELI_MULTI_COMMAND_DAG": "0"}):
-        with patch("eli.cognition.inference_broker.get_broker") as gb:
-            gb.side_effect = AssertionError("should not be called when disabled")
-            assert depgraph.infer_dependencies(["a", "b"]) == {}
+def test_commands_do_not_wait_for_the_model(monkeypatch):
+    """Two commands took 85 s: a model call decided whether they depended on each other, behind ELI's own background call."""
+    from eli.cognition import gguf_inference
+    monkeypatch.setattr(gguf_inference, "_safe_invoke_llm", lambda *a, **k: pytest.fail("a model call to order commands"))
+    monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
+    started = time.monotonic()
+    out = execute("MULTI_COMMAND", {"commands": ["what time is it", "what day is it"], "raw": "the time and the day"})
+    assert out["ok"] and out["content"].count("•") == 2
+    assert out["meta"]["dependencies"] == {} and time.monotonic() - started < 20
 
 
-def test_broker_unavailable_returns_independent():
-    with patch("eli.cognition.inference_broker.get_broker", return_value=None):
-        assert depgraph.infer_dependencies(["a", "b"]) == {}
-
-
-def test_broker_not_ready_returns_independent():
-    brk = MagicMock(gguf_ready=False)
-    with patch("eli.cognition.inference_broker.get_broker", return_value=brk):
-        assert depgraph.infer_dependencies(["a", "b"]) == {}
-
-
-def test_valid_edges_are_parsed():
-    brk = MagicMock(gguf_ready=True)
-    brk.infer.return_value = '{"edges": [[1, 0]]}'
-    with patch("eli.cognition.inference_broker.get_broker", return_value=brk):
-        assert depgraph.infer_dependencies(["open file", "edit file", "unrelated"]) == {1: [0]}
-
-
-def test_a_cycle_is_rejected_safely():
-    brk = MagicMock(gguf_ready=True)
-    brk.infer.return_value = '{"edges": [[0, 1], [1, 0]]}'
-    with patch("eli.cognition.inference_broker.get_broker", return_value=brk):
-        assert depgraph.infer_dependencies(["a", "b"]) == {}
-
-
-def test_out_of_range_and_self_loop_edges_are_dropped():
-    brk = MagicMock(gguf_ready=True)
-    brk.infer.return_value = '{"edges": [[5, 0], [0, 0], [1, 0]]}'
-    with patch("eli.cognition.inference_broker.get_broker", return_value=brk):
-        assert depgraph.infer_dependencies(["a", "b"]) == {1: [0]}
-
-
-def test_malformed_json_returns_independent():
-    brk = MagicMock(gguf_ready=True)
-    brk.infer.return_value = "not json at all"
-    with patch("eli.cognition.inference_broker.get_broker", return_value=brk):
-        assert depgraph.infer_dependencies(["a", "b"]) == {}
-
-
-def test_a_failed_step_blocks_only_its_dependent():
-    cmds = ["this will definitely fail", "depends on the first", "an independent third thing"]
-    with patch("eli.execution.command_dependency_graph.infer_dependencies",
-              return_value={1: [0]}):
-        r = execute("MULTI_COMMAND", {"commands": cmds, "raw": "three chained commands"})
-
-    assert r["meta"]["dependencies"] == {1: [0]}
-    assert "skipped — depends on step 0 which failed" in r["content"]
-    assert r["content"].count("•") == 3
-    assert r["ok"] is False
-
-
-def test_skipped_step_is_marked_not_done_and_retried_on_resume():
-    cmds = ["this will definitely fail", "depends on the first"]
-    with patch("eli.execution.command_dependency_graph.infer_dependencies",
-              return_value={1: [0]}):
-        execute("MULTI_COMMAND", {"commands": cmds, "raw": "two chained commands"})
-
+def test_a_step_that_failed_holds_back_only_what_points_at_it(tmp_path):
+    missing = tmp_path / "gone.txt"
+    cmds = [f"read {missing}", "summarise it", "what time is it"]
+    out = execute("MULTI_COMMAND", {"commands": cmds, "raw": "three chained commands"})
+    read, summary, clock = out["content"].split("\n\n• ")
+    assert out["ok"] is False and f'Not done: it needed "{cmds[0]}", which did not work.' in summary
+    assert "Not done" not in clock
     from eli.execution.command_sequence_log import start_or_resume
-    resumed = start_or_resume("two chained commands", cmds)
-    assert resumed["done_ok"] == {}
+    assert 1 not in start_or_resume("three chained commands", cmds)["done_ok"]
 
 
-def test_a_step_that_did_nothing_is_not_there_for_its_dependent(monkeypatch):
-    from eli.execution import router_enhanced
-    from eli.execution.effectors import load_all, registry
-
-    load_all()
-    ran = []
-    monkeypatch.setitem(registry._HANDLERS, "NEWS_FETCH", lambda a, args: ran.append(a) or {
-        "ok": True, "action": a, "effect": False, "response": "Nothing came back for that."})
-    monkeypatch.setitem(registry._HANDLERS, "WEB_SEARCH", lambda a, args: ran.append(a) or {
-        "ok": True, "action": a, "response": "Searched."})
-    routes = {"find the first thing": "NEWS_FETCH", "go on from what it found": "WEB_SEARCH"}
-    monkeypatch.setattr(router_enhanced, "route", lambda text, *a, **k: {"action": routes[text], "args": {"query": text}})
-    monkeypatch.setenv("ELI_EVIDENCE_PLANNER", "0")
-    cmds = list(routes)
-    with patch("eli.execution.command_dependency_graph.infer_dependencies", return_value={1: [0]}):
-        r = execute("MULTI_COMMAND", {"commands": cmds, "raw": "two steps where the second needs the first"})
-    assert ran == ["NEWS_FETCH"]
-    assert "skipped — depends on step 0 which failed" in r["content"] and r["ok"] is False
+def test_it_in_a_later_command_is_what_the_one_before_it_was_about(tmp_path):
+    plan = tmp_path / "plan.txt"
+    plan.write_text("Paint the shed on Saturday.")
+    token = rc.turn_facts_var.set({"last_command": {"action": "OPEN_APP", "args": {"name": "calculator"}}})
+    try:
+        execute("MULTI_COMMAND", {"commands": [f"read {plan}", "what time is it"], "raw": "read it and the time"})
+        steps = rc.turn_facts_var.get()
+        assert steps["last_command"]["action"] != "OPEN_APP" and [s["words"] for s in steps["steps"]][0] == f"read {plan}"
+        out = execute("MULTI_COMMAND", {"commands": [f"read {plan}", "read it again"], "raw": "read it twice"})
+    finally:
+        rc.turn_facts_var.reset(token)
+    assert out["content"].count("Paint the shed on Saturday.") == 2

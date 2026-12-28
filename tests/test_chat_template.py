@@ -208,6 +208,25 @@ def test_a_turn_end_that_also_closes_the_reasoning_is_no_stop():
     assert CT.stop_markers() == ["<|im_end|>"]
 
 
+def test_a_stop_that_is_part_of_the_reasonings_close_does_not_end_the_reply():
+    """gpt-oss with thinking on: "<|end|>" closes its reasoning and ends other models' turns. As a stop it ended every
+    reply where the answer began, and each was written a second time (137 to 1,004 tokens thrown away a turn)."""
+    from eli.cognition.model_output_tokens import stop_tokens_for_family
+    t = _tpl(GPT_OSS)
+    stops = stop_tokens_for_family(None) + CT.stop_markers()
+    on, off = (CT.render_prompt(t, "S", "hi", think=think) for think in (True, False))
+    assert "<|end|>" in stops and CT.held_by_reasoning(stops, on) == ["<|end|>"]
+    assert CT.held_by_reasoning(stops, off) == []   # the answer is already open: the mark ends it
+    reply = ["<|channel|>", "analysis<|message|>", "They greet me.", "<|end|>", "<|start|>", "assistant<|channel|>",
+             "final<|message|>", "Morn", "ing.", "<|e", "nd|>", "<|start|>user"]
+    said = "".join(c["response"] for c in GI._stream_clean_chunks(GI._until(
+        GI._strip_think_stream({"response": p} for p in reply), ["<|end|>"])))
+    assert said == "Morning."
+    assert "".join(c["response"] for c in GI._until([{"response": "a <|"}, {"response": "x"}], ["<|end|>"])) == "a <|x"
+    _tpl(QWEN3)
+    assert CT.held_by_reasoning(stops, "") == []
+
+
 def test_reasoning_markers_made_of_control_tokens_are_kept_in_the_reply():
     """llama-cpp-python reads a reply without its control tokens: Inkling's reasoning and answer came
     back as one run of words. A model whose markers are control tokens is read with them in."""

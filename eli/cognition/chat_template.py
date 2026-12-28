@@ -414,6 +414,16 @@ def stop_markers() -> List[str]:
     return [tpl.turn_end]
 
 
+def held_by_reasoning(stops: List[str], prompt: str) -> List[str]:
+    """Those of `stops` the active model also writes around its reasoning (gpt-oss closes it with
+    `<|end|><|start|>assistant<|channel|>final<|message|>`), while its reply can still begin with some: as a stop, one
+    ends the call where the answer starts. None once the prompt itself opened the answer."""
+    tpl = _active
+    if tpl is None or not tpl.reasoning or (tpl.answer_opener and str(prompt or "").endswith(tpl.answer_opener)):
+        return []
+    return [s for s in stops if s.strip() and any(s.strip() in marker for marker in tpl.reasoning)]
+
+
 def scaffold_markers() -> List[str]:
     """Every marker of the active template that must never reach the user as text."""
     tpl = _active

@@ -261,6 +261,22 @@ def _h_open_app(a, args):
     return tried if diagnosis.get("ok", False) else gr.as_executor_result(gr.offer_for_result(diagnosis), ok=False)
 
 
+def _h_app_status(a, args):
+    """Whether the app named is running now, or which apps are when none is: read from the processes, never from the talk."""
+    from eli.system.portable_app_control import app_state, apps_running
+    name = next((str(args[k]).strip() for k in _APP_NAME_KEYS if str((args or {}).get(k) or "").strip()), "")
+    if not name:
+        up = apps_running()
+        msg = ("This system doesn't let me see which apps are running." if up is None
+               else "Running now: " + ", ".join(up) + "." if up else "None of the installed apps is running.")
+        return {"ok": up is not None, "action": a, "running": up, "content": msg, "response": msg}
+    seen = [app_state(said) for said in re.split(r"\s*(?:,|&|\band\b|\bor\b)\s*", name) if said]
+    said = {True: "{} is running.", False: "{} isn't running.", None: "I can't tell from here whether {} is running."}
+    msg = " ".join(said[s["running"]].format(s["name"]) if s["running"] is not False or s["installed"]
+                   else f"Nothing called {s['name']} is installed or running here." for s in seen)
+    return {"ok": True, "action": a, "apps": seen, "content": msg, "response": msg}
+
+
 def _h_answer_repair(a, args):
     """The owner's yes or no to the repair ELI offered: the offer as it was made comes in `args`, or what they
     said to it ("install vlc") in `message`."""
@@ -300,6 +316,7 @@ for _action, _fn in {
     "LAUNCH_APP": _h_open_app,
     "OPEN_APPLICATION": _h_open_app,
     "OPEN_IDE": _h_open_ide,
+    "APP_STATUS": _h_app_status,
     "OPEN_AUDIO_SETTINGS": _h_open_audio_settings,
     "OPEN_BROWSER": _h_open_browser,
     "OPEN_SYSTEM_SETTINGS": _h_open_system_settings,

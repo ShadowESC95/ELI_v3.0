@@ -190,12 +190,17 @@ def iter_installed_apps() -> list[AppCandidate]:
     return _LISTED
 
 
-def installed_by_name(name: str) -> bool:
-    """Whether an app installed here has this name, or one that starts with it ("blender" for "Blender 4.2"). Where listing
-    the apps starts another program (Windows, Android) only a list already read is asked: this is asked while a message is routed."""
-    said = str(name or "").strip().lower()
+def installed_names() -> frozenset:
+    """The names of the apps installed here, lower case. Where listing them starts another program (Windows, Android) only a
+    list already read is asked: this is asked while a message is routed."""
     apps = iter_installed_apps() if _system() in ("linux", "darwin") else _LISTED
-    return bool(said) and any(app.name.lower() == said or app.name.lower().startswith(f"{said} ") for app in apps)
+    return frozenset(app.name.lower() for app in apps if app.name.strip())
+
+
+def installed_by_name(name: str) -> bool:
+    """Whether an app installed here has this name, or one that starts with it ("blender" for "Blender 4.2")."""
+    said = str(name or "").strip().lower()
+    return bool(said) and any(n == said or n.startswith(f"{said} ") for n in installed_names())
 
 
 def terminal_program(name: str) -> bool:
@@ -273,29 +278,120 @@ def _app_running(needles: list[str], *, loose: bool = True) -> bool:
     run by an interpreter (java -jar app.jar) is not reported closed."""
     if not needles:
         return False
+    for name, argv in _processes():
+        if loose:
+            if any(n in " ".join([name] + argv) for n in needles):
+                return True
+        elif not _program_parts(name, argv).isdisjoint(needles):
+            return True
+    return False
+
+
+def _processes() -> Iterable[tuple]:
+    """(name, command line) of every process but ELI's own and the helpers that only start or ask an app, lower case."""
     try:
         import psutil
-    except Exception:
-        return False
+    except ImportError:
+        return
     me = os.getpid()
     for proc in psutil.process_iter(["pid", "name", "cmdline"]):
-        try:
-            info = proc.info
-            name = str(info.get("name") or "").lower()
-            if info["pid"] == me or name in _NOT_AN_APP:
-                continue
-            argv = [str(a).lower() for a in (info.get("cmdline") or [])]
-            if loose:
-                found = any(n in " ".join([name] + argv) for n in needles)
-            else:
-                parts = set(re.split(r"[\\/]+", argv[0] if argv else name)) | {name}
-                parts |= {part[:-len(".exe")] for part in parts if part.endswith(".exe")}
-                found = any(n in parts for n in needles)
-            if found:
-                return True
-        except Exception:
-            continue
-    return False
+        info = proc.info
+        name = str(info.get("name") or "").lower()
+        argv = [str(a).lower() for a in (info.get("cmdline") or [])]
+        if info["pid"] != me and name not in _NOT_AN_APP and (argv or _system() != "linux"):
+            yield name, argv
+
+
+def _program_parts(name: str, argv: list) -> set:
+    """What a process is called: its name and each part of its program's path, without .exe or .app."""
+    parts = set(re.split(r"[\\/]+", argv[0] if argv else name)) | {name}
+    return parts | {part[:-len(end)] for part in parts for end in (".exe", ".app") if part.endswith(end)}
+
+
+def _called(target: "AppCandidate") -> set:
+    """What a process of this app is called: its program, its id and the id's last word, its whole name. Linux keeps
+    the first 15 letters of a script's name."""
+    name, app_id = str(target.name or "").lower(), Path(str(target.desktop_id or "")).name.lower()
+    last = next((w for w in reversed(re.split(r"[._\-]+", app_id)) if w and w not in _NOT_THE_APP), "")
+    program = app_program(target).lower()
+    words = {program, app_id, last if program.startswith(last) or last in name else "", name, re.sub(r"\s+", "", name), re.sub(r"\s+", "-", name)}
+    words = {w for w in words if w and w not in _NOT_AN_APP}
+    return words | {w[:15] for w in words if len(w) > 15}
+
+
+def _is_up(target: "AppCandidate", processes: list, apps: list) -> Optional[bool]:
+    """Whether a process here is this app's. One started by handing a file to another program (python3 its.py) is up when a
+    command line holds that file. One whose program starts other apps too (a game's launcher, a part of an office suite) is
+    up when a command line holds what only its own holds, or its name; None when only the program is seen."""
+    files = {str(a).lower() for a in (target.command or [])[1:] if re.search(r"[\\/]", str(a)) and os.path.exists(str(a))}
+    if files:
+        return any(files & set(argv) for _name, argv in processes)
+    words = _called(target)
+    seen = [argv for name, argv in processes if words & _program_parts(name, argv)]
+    if not seen:
+        return False
+    program = app_program(target).lower()
+    shared = [a for a in apps if a.name != target.name and program and app_program(a).lower() == program]
+    if not shared or program in re.split(r"\W+", str(target.name).lower()) and not (target.command or [])[1:]:
+        return True
+    own = {str(a).lower() for a in (target.command or [])[1:]} - {str(b).lower() for a in shared for b in (a.command or [])[1:]}
+    if any(own & set(argv[1:]) for _name, argv in processes) or any(str(target.name).lower() in " ".join(argv) for _name, argv in processes):
+        return True
+    return None
+
+
+def _apps_meant(name: str) -> list:
+    """The installed apps a said name can mean: the one of that name, else those of that role ("the browser")."""
+    from eli.execution.app_aliases import role_of
+    from eli.utils.platform_compat import browsers_installed, installed_for_role
+    role = role_of(name)
+    programs = browsers_installed() if role == "browser" else installed_for_role(role)
+    apps = iter_installed_apps()
+    wanted = {os.path.basename(p.split()[0]).lower() for p in programs if p.split()} | {p.lower() for p in programs}
+    wanted -= _NOT_AN_APP
+    of_the_role = [a for a in apps if app_program(a).lower() in wanted]
+    listed = {app_program(a).lower() for a in of_the_role}
+    of_the_role += [AppCandidate(name=p, command=p.split()) for p in programs if p.split() and p.split()[0].lower() in wanted - listed]
+    found = resolve_app(name)
+    if found.source != "unknown" and (found.name.lower() == str(name).strip().lower() or not of_the_role):
+        return [found]
+    return of_the_role or [resolve_app(role)]
+
+
+_ALWAYS_UP = frozenset({"explorer.exe", "finder"})
+"""The programs that are the desktop itself: running whether or not a window of theirs is open."""
+
+
+def app_state(name: str) -> dict:
+    """Whether an app is running now, read from the processes: {name, running, installed}. `running` is None where that
+    can't be told: the system hides other apps (Android), or only a program it shares with other apps is seen."""
+    said = str(name or "").strip()
+    if _system() == "android":
+        return {"name": said, "running": None, "installed": bool(_apps_meant(said))}
+    processes = list(_processes())
+    if not processes:
+        return {"name": said, "running": None, "installed": False}
+    apps, listed = _apps_meant(said), list(_LISTED)
+    state = {id(a): _is_up(a, processes, listed) for a in apps}
+    if {app_program(a).lower() or a.name.lower() for a in apps} & _ALWAYS_UP:
+        state = {id(a): None for a in apps}
+    if _system() == "windows" and not any(state.values()):
+        state.update({id(a): True for a in apps if _windows_window(a, said, "exists").returncode == 0})
+    of_note = next((a for a in apps if state[id(a)]), next((a for a in apps if state[id(a)] is None), apps[0]))
+    return {"name": of_note.name, "running": state[id(of_note)], "installed": of_note.source != "unknown" or bool(of_note.command)}
+
+
+def apps_running() -> Optional[list]:
+    """The names of the installed apps running now, one for each program, or None where they can't be seen."""
+    processes = [] if _system() == "android" else list(_processes())
+    if not processes:
+        return None
+    apps = iter_installed_apps()
+    names: dict = {}
+    for app in sorted(apps, key=lambda a: len(a.name)):
+        if _is_up(app, processes, apps):
+            names.setdefault((app_program(app).lower() or app.name, *(app.command or [])[1:]), app.name)
+    return sorted(names.values(), key=str.lower)
 
 
 _WAIT_FACTOR = 2.0

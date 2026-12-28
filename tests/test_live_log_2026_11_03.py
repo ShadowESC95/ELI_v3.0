@@ -114,3 +114,57 @@ def test_a_reply_denying_what_the_search_found_gives_way_to_the_results():
         "results that do not carry the question are not forced on the reply"
     told = from_the_results(query, results)
     assert told.startswith("What the web has on “the lantern keeper 2026 movie” just now:") and "(imdb.com)" in told
+
+
+def _served(reply: str, asked: str, ran=(), evidence: str = "") -> str:
+    from eli.cognition.self_claims import gate_stream
+    from eli.kernel import request_context as rc
+    token = rc.turn_facts_var.set({"request_id": "r", "user_input": asked, "executed_actions": list(ran), "action": "CHAT"})
+    try:
+        return "".join(gate_stream([reply[i:i + 7] for i in range(0, len(reply), 7)], evidence=evidence))
+    finally:
+        rc.turn_facts_var.reset(token)
+
+
+def test_log_lines_nothing_read_are_not_served_in_a_code_block_either():
+    """A reply set out two timestamped lines of a rebuild that never ran, and code blocks passed unchecked."""
+    asked = "you said it runs at night, why are you pretending that did not happen?"
+    reply = ("It runs when I start. The logs show:\n\n```\n2026-11-03T02:03:07Z  INFO  index rebuild started\n"
+             "2026-11-03T02:03:08Z  INFO  index rebuild finished\n```\n\nTell me if you want it at night.")
+    out = _served(reply, asked)
+    assert "02:03:07" not in out and "The logs show" not in out and "```" not in out
+    assert out.startswith("It runs when I start.") and out.rstrip().endswith("Tell me if you want it at night.")
+    assert "02:03:07" in _served(reply, asked, evidence="2026-11-03 02:03:07 index rebuild started"), "it was read"
+    listing = "Try this:\n\n```python\nprint('hi')\n```\n\nThat is all."
+    assert _served(listing, "how do I print in python?") == listing
+
+
+def test_where_a_film_is_and_what_eli_did_by_night_are_not_made_up():
+    out = _served("It is paused. The current playback position is 00:07:32 out of 00:15:44. Say when to go on.",
+                  "about time, half the film is gone!", ran=["PAUSE_MEDIA"])
+    assert "00:07:32" not in out and out.startswith("It is paused.")
+    assert "00:07:32" in _served("The current playback position is 00:07:32.", "where are we?", evidence="position 00:07:32")
+    assert "last night" not in _served("They are small tables. I refreshed them last night.", "what minor indexes?")
+
+
+def test_an_app_is_said_to_be_open_only_when_it_is_running():
+    """"Spotify is still running" was told to a person who had just closed it."""
+    import psutil
+    from eli.system.portable_app_control import app_state
+    here = psutil.Process().name()
+    assert app_state(here)["running"] is not None
+    gone = "Firefox is still running. Shall I close it?"
+    running = app_state("Firefox")["running"]
+    assert ("still running" in _served(gone, "is it closed?")) is bool(running)
+    assert "if Firefox is open" in _served("It fails if Firefox is open.", "why did that fail?")
+
+
+def test_a_command_whose_program_is_not_here_is_neither_told_nor_offered():
+    from eli.runtime.shell_followup import proposed
+    given = "Send only this:\n```bash\nfirefox-ctl --close\n```\nor:\n```bash\nEli close firefox\n```\n"
+    assert proposed(given) == []
+    assert [c["command"] for c in proposed("```bash\nls -la\n```")] == ["ls -la"]
+    installs = "```bash\npip install zz-notes\nzz-notes --list\n```"
+    assert len(proposed(installs)) == 2, "the first line puts it here"
+    assert "firefox-ctl" not in _served("The pause ran first, before the reply. Send only the verb: `firefox-ctl --close`", "I waited two minutes")
+    assert "zz-notes --all" in _served("On the server, run `zz-notes --all`.", "how do I list the notes on my server?")

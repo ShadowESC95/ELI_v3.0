@@ -47,7 +47,7 @@ _SPLIT_VERBS = (
 _IMP_START = re.compile(r"^\s*(" + _SPLIT_VERBS + r")\b", re.I)
 _ALSO_STARTS = ("call|delete|describe|forget|give|improve|look|remember|repair|save|store|tell|volume|go to|navigate|browse|visit"
                 "|work out|work it out|figure out|figure it out|calculate|compute|draft")
-_COMMAND_START = re.compile(r"^\s*(" + _SPLIT_VERBS + "|" + _ALSO_STARTS + r")\b", re.I)
+_COMMAND_START = re.compile(r"^\s*(" + _SPLIT_VERBS + "|" + _ALSO_STARTS + r")\b(?!-\w)", re.I)
 COMMAND_VERBS = tuple(sorted({v for v in (_SPLIT_VERBS + "|" + _ALSO_STARTS).split("|") if " " not in v}))
 
 _INSIDE_A_PHRASE = r"\b(?:with|that|which|to|can|could|using|supporting|implementing|including)\s+(?:[\w-]+,\s*)*"
@@ -402,7 +402,7 @@ def _command_words() -> frozenset:
 _COMMAND_WORDS: Optional[frozenset] = None
 
 
-def _one_edit_apart(a: str, b: str) -> bool:
+def one_edit_apart(a: str, b: str) -> bool:
     """One letter added, dropped, changed, or two neighbours swapped."""
     if a == b or abs(len(a) - len(b)) > 1:
         return False
@@ -435,7 +435,7 @@ def misspelt_commands(text: str, *, max_words: int = 4) -> List[tuple]:
         low = word.lower().strip(".,!?")
         if len(low) < 3 or low in vocab or low in _GRAMMAR or not low.isalpha():
             continue
-        near_ones = sorted(w for w in vocab if w[0] == low[0] and _one_edit_apart(low, w))
+        near_ones = sorted(w for w in vocab if w[0] == low[0] and one_edit_apart(low, w))
         if near_ones and is_an_english_word(low) and (i == 0 or (opening not in vocab and is_an_english_word(opening))):
             near_ones = [w for w in near_ones if sorted(w) == sorted(low)]
         for near in near_ones:

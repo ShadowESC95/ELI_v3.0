@@ -850,15 +850,15 @@ class ConversationMixin:
     @staticmethod
     def _needs_no_model(text: str) -> bool:
         """The router reads `text` as an action whose executor result is the answer: the engine
-        runs those with no model (eli/kernel/stages/fast_actions.py, _PHASE45_DIRECT_FAST_ACTIONS)."""
+        runs those with no model (eli/kernel/stages/fast_actions.py, runs_with_no_model)."""
         try:
             from eli.execution.router_enhanced import route
-            from eli.kernel.stages.fast_actions import _PHASE45_DIRECT_FAST_ACTIONS
-            action = str((route(text) or {}).get("action") or "").strip().upper()
+            from eli.kernel.stages.fast_actions import runs_with_no_model
+            routed = route(text) or {}
+            return runs_with_no_model(routed.get("action"), routed.get("args"))
         except Exception:
             log.debug("[GUI] message not read for a command that needs no model", exc_info=True)
             return False
-        return action in _PHASE45_DIRECT_FAST_ACTIONS
 
     def _waiting(self) -> list:
         if getattr(self, "_waiting_messages", None) is None:

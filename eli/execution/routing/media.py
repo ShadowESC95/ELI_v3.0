@@ -6,7 +6,7 @@ import re
 from typing import Any, Dict, Optional, Tuple
 
 from eli.execution.routing._helpers import _mk
-from eli.execution.routing.command_parser import (SAID_FOR, _FILLER, _MEDIA_NOUNS, _instruction, _starts_a_command, duration_seconds,
+from eli.execution.routing.command_parser import (SAID_FOR, _FILLER, _MEDIA_NOUNS, _NOT_AN_OBJECT, _NOT_IN_A_NAME, _instruction, _starts_a_command, duration_seconds,
                                                   what_was_played)
 
 _THING = r"(?:song|track|music|tune|album|band|artist|movie|film|show|episode|series|video|podcast)"
@@ -153,11 +153,34 @@ def _about_what_plays(obj: str) -> Optional[bool]:
     return bool(words)
 
 
-def _held_by_a_player(name: str) -> bool:
-    """Whether a player that is open holds what is named ("resume dune" with it paused in a browser)."""
+_A_THING_THEY_HAVE = re.compile(r"^(?:the|my|this|that|our|your|a|an)\s+", re.I)
+
+
+_IN_A_TITLE = frozenset(("the", "in", "on", "to", "for", "with", "from", "about", "into", "and", "or", "who", "how", "what", "when", "where", "this", "that"))
+
+
+def _held_by_a_player(name: str, command: str, players: Optional[list] = None) -> str:
+    """What is named, when a player that is open holds it ("resume dune" with it paused in a browser), or "". A word that is
+    none of the language and one letter out from a word of what is held is that word ("srtange" for "strange"). A name no
+    title has is still the thing in the player the command fits, playing for a pause and paused for a resume: a site may
+    show another title than the one said. "the server" and "the meeting" are not names of what plays."""
     from eli.integrations.media.cross_platform import query_matches_track
     from eli.integrations.mpris.playerctl_backend import list_player_infos
-    return any(query_matches_track(name, str(i.get("artist") or ""), str(i.get("title") or "")) for i in list_player_infos())
+    from eli.perception.reply_language import is_an_english_word
+    from eli.runtime.command_splitter import one_edit_apart
+    players = list_player_infos() if players is None else players
+    for held in players:
+        artist, title = str(held.get("artist") or ""), str(held.get("title") or "")
+        there = re.findall(r"\w+", f"{artist} {title}".lower())
+        said = " ".join(w if w.lower() in there or is_an_english_word(w.lower()) else
+                        next((t for t in there if len(t) > 3 and one_edit_apart(w.lower(), t)), w) for w in name.split())
+        if query_matches_track(said, artist, title):
+            return said
+    fits = "playing" if command == "pause" else "paused"
+    words = re.findall(r"[a-z']+", name.lower())
+    named = not _NOT_AN_OBJECT.match(name) and not set(words) & (_NOT_IN_A_NAME - _IN_A_TITLE) and words[:1] not in (["and"], ["or"]) and not (
+        _A_THING_THEY_HAVE.match(name) and all(is_an_english_word(w) for w in words))
+    return name if named and any(str(p.get("status")) == fits for p in players) else ""
 
 
 def _control(told: str, player: str, placed: bool, raw: str) -> Optional[Dict[str, Any]]:
@@ -209,8 +232,9 @@ def _control(told: str, player: str, placed: bool, raw: str) -> Optional[Dict[st
             continue
         if about or (about is False and not names_it):
             return go(action, command, command)
-        if command in ("pause", "play") and not names_it and not player and (_THAT_PLAYS.search(obj) or _held_by_a_player(obj)):
-            what = re.sub(r"^(?:the|my|this|that)\s+", "", obj, flags=re.I).lower()
+        held = _held_by_a_player(obj, command) if command in ("pause", "play") and not names_it and not player else ""
+        if held or (command in ("pause", "play") and not names_it and not player and _THAT_PLAYS.search(obj)):
+            what = re.sub(r"^(?:the|my|this|that)\s+", "", held or obj, flags=re.I).lower()
             return _mk("MEDIA_CONTROL", {"command": command, "target": what, "type": "dynamic"}, 0.9, matched_by=f"parser.{command}_named",
                        entities={"target": what, "command": command})
     return None

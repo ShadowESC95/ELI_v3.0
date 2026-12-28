@@ -79,6 +79,17 @@ _PHASE45_DIRECT_FAST_ACTIONS = frozenset(_PHASE45_DIRECT_FAST_ACTIONS | _catalog
 _PHASE45_SILENT_FAST_ACTIONS = frozenset({'NOOP'})
 
 
+def runs_with_no_model(action, args=None) -> bool:
+    """Whether what the executor returns is the whole answer. Several commands are when each of them is."""
+    name = str(action or "").strip().upper()
+    if name != "MULTI_COMMAND":
+        return name in _PHASE45_DIRECT_FAST_ACTIONS
+    from eli.execution.router_enhanced import route
+    commands = [str(c) for c in ((args or {}).get("commands") or []) if str(c or "").strip()]
+    return bool(commands) and all(
+        str((route(c) or {}).get("action") or "").upper() in _PHASE45_DIRECT_FAST_ACTIONS for c in commands)
+
+
 _DIRECT_FINAL_ACTIONS = _Declared("direct")
 
 

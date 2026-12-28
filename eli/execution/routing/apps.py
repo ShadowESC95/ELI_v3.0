@@ -4,7 +4,7 @@ only when it can be one: "raise the roof", "switch to research mode", "exit stat
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from eli.execution.routing._helpers import _mk
 from eli.execution.routing.command_parser import (_in_ordinary_words, _instruction, _known_by_name, _names_another_action, last_object,
@@ -63,6 +63,93 @@ def _an_app(said: str) -> Tuple[str, bool]:
     if _in_ordinary_words(name) and not _SAID_AS_AN_APP.search(phrase):
         return "", False
     return name, False
+
+
+_UP_OR_NOT = r"(?:open(?:ed)?|running|up\s+and\s+running|closed|shut(?:\s+down)?|not\s+(?:open|running))"
+_WHEN_NOW = r"(?:\s+(?:right\s+now|now|at\s+(?:the|this)\s+moment|currently|yet|still|already|again|here|or\s+not|on\s+(?:my|this|the)\s+(?:\w+\s+)?(?:computer|laptop|pc|mac|machine|desktop)))*"
+_ASKED_OF_AN_APP = re.compile(
+    rf"^(?:(?:is|are|isn't|aren't|was)\s+(?P<is>\S.*?)\s+(?:(?:still|currently|already|even|actually|now)\s+)*{_UP_OR_NOT}(?:\s+or\s+(?:is\s+it\s+)?{_UP_OR_NOT})?"
+    rf"|(?:do\s+i\s+(?:still\s+)?have|have\s+i\s+(?:still\s+)?got)\s+(?P<have>\S.*?)\s+(?:open|running)"
+    rf"|(?:did|has|have)\s+(?P<did>\S.*?)\s+(?:actually\s+)?(?:open(?:ed)?|close[d]?|start(?:ed)?|launch(?:ed)?|shut(?:\s+down)?))"
+    rf"{_WHEN_NOW}$", re.I)
+_KEPT_IN_AN_APP = re.compile(r"^(?:the|my|your|a|an|any|these|those)\s+(?:files?|music|e?mails?|photos?|pictures?|videos?|documents?|notes?|songs?)$", re.I)
+_LEADS = re.compile(r"^(?:(?:so|and|but|ok(?:ay)?|hey|wait|well|no|eli|please|hold\s+on)\b[\s,!.]*|(?:can|could)\s+you\s+(?:tell\s+me|check|see)\s+(?:if|whether)\s+|(?:check|tell\s+me|do\s+you\s+know)\s+(?:if|whether)\s+)+", re.I)
+_PUT_FIRST = re.compile(r"^(?P<name>\S.*?)\s+(?P<is>is|are)\s+(?P<how>.+)$", re.I)
+
+
+def app_state_asked(text: str) -> Optional[Dict[str, Any]]:
+    """The route for a question whether an app is open or running ("is spotify open or closed at this moment?"), or None. The
+    answer is what runs now, so it is never left to the talk."""
+    from eli.execution.media_runtime import player_named
+    from eli.runtime.command_splitter import sentences
+    said = " ".join(str(text or "").split())
+    if len(sentences(said)) != 1:
+        return None
+    bare = said.strip(" .,!?:;")
+    asked = _LEADS.sub("", bare)
+    indirect = re.search(r"\b(?:if|whether)\s+$", bare[:len(bare) - len(asked)], re.I)
+    first = _PUT_FIRST.match(asked) if indirect else None
+    m = _ASKED_OF_AN_APP.match(f"{first['is']} {first['name']} {first['how']}" if first else asked)
+    if not m:
+        return None
+    names = [n for n in re.split(r"\s*(?:,|&|\band\b|\bor\b)\s*", next(g for g in m.groupdict().values() if g)) if n]
+    if any(_KEPT_IN_AN_APP.match(n) for n in names):
+        return None
+    if any(re.fullmatch(r"it|that|this(?:\s+one)?", n, re.I) for n in names):
+        names = [last_object() if re.fullmatch(r"it|that|this(?:\s+one)?", n, re.I) else n for n in names]
+    known = [found for n in names if (found := _an_app(n)[0]) and (player_named(found) or _here(found))]
+    if not known or len(known) != len(names):
+        return None
+    return _mk("APP_STATUS", {"name": " and ".join(known)}, 0.96, matched_by="parser.app_status")
+
+
+_OPEN_OR_SHUT = re.compile(r"\b(?:open|clos|shut|quit|run|launch|start)\w*", re.I)
+
+
+def apps_spoken_of(text: str) -> List[str]:
+    """The apps a message about something opening, closing or running names, by the names they are known by here."""
+    from eli.perception.reply_language import is_an_english_word
+    from eli.system.portable_app_control import installed_names
+    said = str(text or "")
+    if not _OPEN_OR_SHUT.search(said):
+        return []
+    here = installed_names()
+    first_words = {n.split()[0] for n in here}
+
+    def an_app(some: List[str]) -> bool:
+        name = " ".join(some).lower()
+        if all(is_an_english_word(w.lower()) for w in some):
+            return (len(some) > 1 and name in here) or (
+                _known_by_name(name) and re.search(rf"\b{re.escape(name)}\s+(?:is|isn|was|wasn|has|hasn)\b", said, re.I) is not None)
+        return name in here or _known_by_name(name) or (len(some) == 1 and name in first_words)
+
+    longest = max((len(n.split()) for n in here), default=1)
+    words, found, at = re.findall(r"[\w+.-]*\w", said), [], 0
+    while at < len(words):
+        name = next((" ".join(words[at:at + n]) for n in range(min(longest, len(words) - at), 0, -1) if an_app(words[at:at + n])), "")
+        if name and name.lower() not in (f.lower() for f in found):
+            found.append(name)
+        at += len(name.split()) or 1
+    return found
+
+
+def apps_line(text: str) -> str:
+    """What runs now of the apps a message speaks of, for the reply to go by, or ""."""
+    from eli.system.portable_app_control import app_state
+    states = [app_state(name) for name in apps_spoken_of(text)]
+    known = [f"{s['name']} is {'running' if s['running'] else 'not running (it is closed)'}" for s in states if s["running"] is not None]
+    return "\nRIGHT NOW, read from this computer: " + "; ".join(known) + "." if known else ""
+
+
+def _app_by_name(name: str) -> bool:
+    from eli.system.portable_app_control import installed_by_name
+    return _known_by_name(name) or installed_by_name(name)
+
+
+def _here(name: str) -> bool:
+    """Whether an app or a program of this name is on this computer."""
+    from eli.utils.programs import find_program
+    return _app_by_name(name) or bool(" " not in name and find_program(name))
 
 
 def window_said(text: str) -> Optional[Dict[str, Any]]:

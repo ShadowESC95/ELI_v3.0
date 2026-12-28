@@ -168,6 +168,7 @@ def _reads(said: str) -> bool:
     return bool(_BRINGS_SOME.match(told) or set(re.findall(r"[a-z]+", told.lower())[:1]) & _reading_verbs())
 
 
+_POINTS_AT_FOUND = re.compile(r"\b(?:this|that|these|those|it|them|ones?|results?|both|each|all)\b", re.I)
 _STANDS_FOR_IT = re.compile(r"\b(?:this|that|these|those|it|them|what|which)\b", re.I)
 
 
@@ -175,10 +176,13 @@ def goes_by_what_was_found(told: List[Tuple[str, Any]]) -> bool:
     """Whether one of the instructions of a message (each with its route) can only be carried out on what one before it
     finds out: ELI has no command for it as it stands ("list the files in ~/kite and delete the empty ones"), or it is
     to be done to what was found ("find my notes about the garden and open them"). The second was left out, or done to
-    the word itself. A reply ("and tell me what it says") is not such a one."""
+    the word itself. A reply ("and tell me what it says") is not such a one, nor is what ELI can say from what it knows
+    ("explain recursion and write an example"): nothing was looked up."""
     from eli.cognition.correction_patterns import complains_about_eli
+    from eli.cognition.self_claims import SAYING_VERBS
+    from eli.memory.document_index import paths_said
     from eli.runtime.command_splitter import asks_to_be_told, instruction, is_request, starts_with_command
-    found = False
+    found = looked_up = False
     for said, route in told:
         if not said or asks_to_be_told(said) or complains_about_eli(said) or not (
                 is_command(route) or starts_with_command(said, after_lead=True) or is_request(said)):
@@ -188,9 +192,11 @@ def goes_by_what_was_found(told: List[Tuple[str, Any]]) -> bool:
             given = [v for k, v in ((route or {}).get("args") or {}).items() if isinstance(v, str) and not k.startswith("_")]
             if changes and any(_STANDS_FOR_IT.search(v) for v in [" ".join(instruction(said).split()[1:2]), *given]):
                 return True
-        elif found and not _reads(said):
+        elif found and not _reads(said) and (looked_up or _POINTS_AT_FOUND.search(instruction(said))):
             return True
         found = found or _reads(said) or (is_command(route) and not changes)
+        verb = (re.findall(r"[a-z]+", instruction(said).lower()) or [""])[0]
+        looked_up = looked_up or (is_command(route) and not changes) or bool(paths_said(said)) or (_reads(said) and verb not in SAYING_VERBS)
     return False
 
 
