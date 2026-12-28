@@ -44,8 +44,7 @@ from eli.execution.router_enhanced import route
     "are you feeling alright?",
     "you doing alright?",
     "how do you feel",
-    pytest.param("love your persona mate", marks=pytest.mark.xfail(
-        strict=True, reason="router audio.mute reads 'mate' as a mute (found with the contract's removal)")),
+    "love your persona mate",
     "your persona is class",
     "your identity is safe with me",
 ])

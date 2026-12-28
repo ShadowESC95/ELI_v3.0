@@ -178,6 +178,16 @@ def test_where_the_name_comes_from_is_asked_of_the_users_own_name():
         assert not asks(asked), asked
 
 
+def test_two_forms_of_a_word_are_one_and_two_words_that_begin_alike_are_not():
+    from eli.execution.route_contracts import _same_word
+    for pair in ("bake bakery", "play playing", "memory memories", "copied copy", "stopped stop", "learns learning", "creator create",
+                 "clear clearly", "confident confidence", "latest later", "read readable", "activity active", "minimise minimize"):
+        assert _same_word(*pair.split()), pair
+    for pair in ("move movie", "app apply", "may mayor", "spot spotify", "list listen", "import important", "feed feet",
+                 "chart chat", "ever event", "memo memory", "press present", "lead leak", "star start"):
+        assert not _same_word(*pair.split()), pair
+
+
 def test_every_stage_that_changes_something_is_held_to_the_fit_test():
     """Only six stages were: "you remind me of my brother" set an alarm from the agenda stage."""
     from eli.execution.router_enhanced import route
@@ -185,14 +195,14 @@ def test_every_stage_that_changes_something_is_held_to_the_fit_test():
     assert route("remind me to call the dentist at 5")["action"] == "SET_ALARM"
 
 
-def test_a_final_contract_that_changes_the_action_is_held_to_it_too(monkeypatch):
-    """A contract ran after the fit test and turned a statement into a song request."""
-    from eli.execution import router_enhanced as r
-    monkeypatch.setattr(r, "_eli_known_app_post", lambda raw, result: {
-        "action": "PLAY_MEDIA", "args": {"query": raw, "target": "spotify"}, "confidence": 0.97,
-        "meta": {"matched_by": "media.test_rewrite"}})
-    assert r.route("you did not open the folder i asked for")["action"] != "PLAY_MEDIA"
-    assert r.route("play golden hour by jvke")["action"] == "PLAY_MEDIA"
+def test_a_final_contract_never_turns_talk_into_an_action():
+    """One ran after the fit test and turned a statement into a song request."""
+    from eli.execution.router_enhanced import _eli_route_apply_post_contracts, route
+    for said in ("you did not open the folder i asked for", "firefox", "spotify", "play", "hmm"):
+        talk = {"action": "CHAT", "args": {"message": said}, "confidence": 0.25, "meta": {}}
+        assert _eli_route_apply_post_contracts(said, talk)["action"] in ("CHAT", "NOOP"), said
+    assert route("you did not open the folder i asked for")["action"] == "CHAT"
+    assert route("play golden hour by jvke")["action"] == "PLAY_MEDIA"
 
 
 def test_who_the_user_is_is_decided_in_one_place_with_the_scope_it_asks_for():

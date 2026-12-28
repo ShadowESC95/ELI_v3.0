@@ -9,11 +9,11 @@
   },
   {
     "input": "resume playback",
-    "expected_action": "MEDIA_CONTROL"
+    "expected_action": "PLAY_MEDIA"
   },
   {
     "input": "pause music",
-    "expected_action": "MEDIA_CONTROL"
+    "expected_action": "PAUSE_MEDIA"
   },
   {
     "input": "stop the music",

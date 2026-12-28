@@ -22,7 +22,6 @@ _WHAT_IS_ON = re.compile(
     r"|now\s+playing\s*(?:[?.!]|$))"
     rf"|(?:^|[\s,;]){_ASKS}what\s+i(?:'?m|\s+am)\s+(?:currently\s+)?(?:watching|playing|listening(?:\s+to)?)\b", re.I)
 
-_NAMED_FIRST = re.compile(r"^(?:computer|assistant|vera)[\s,]+(?=\w)", re.I)
 _HAVE_IT = re.compile(r"^(?:make|get|tell|ask|force|have|let)\s+(?P<who>\S+(?:\s+\S+)?)\s+(?:to\s+)?(?P<do>(?:play|pause|stop|resume|skip|shuffle|repeat|go|mute|unmute)\b.*)$", re.I)
 _BUTTON = re.compile(r"^(?:click|tap|press|hit)\s+(?:on\s+)?(?:the\s+)?(?P<does>[a-z]+)(?:\s+button)?(?=\s|$)", re.I)
 _PLACED = re.compile(r"(?:^|[\s,]+)(?P<how>on|in|at|from|using|with|via|through)\s+", re.I)
@@ -283,7 +282,7 @@ def media_said(text: str) -> Optional[Dict[str, Any]]:
         return _mk("NOW_PLAYING", {}, 0.95, matched_by="parser.now_playing", meta_extra={"spoken_as_remark": True})
     if len(sentences(raw)) != 1:
         return None
-    told = " ".join(_NAMED_FIRST.sub("", _instruction(raw) or _instruction(without_correction_lead(raw))).split()).strip(" .,!?")
+    told = " ".join((_instruction(raw) or _instruction(without_correction_lead(raw))).split()).strip(" .,!?")
     if not told:
         return None
     has = _HAVE_IT.match(told)

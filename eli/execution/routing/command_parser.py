@@ -153,7 +153,8 @@ _NOTE_LEAD = re.compile(r"^(?:that\s+|saying\s+|saying\s+that\s+|of\s+|this:?\s+
 _SCREEN = re.compile(r"^(?:screenshot|screen\s*shot|screen\s*grab|screen\s*capture|capture\s+of\s+(?:the|my)\s+screen|"
                      r"screen)$", re.I)
 _SCREEN_OF = re.compile(r"^(?:the|my)\s+(?:screen|desktop|display)$|^(?:this|it|everything)$", re.I)
-_BROWSER = re.compile(r"^(?:(?:web\s+)?browser|web|internet)$", re.I)
+_BROWSER = re.compile(r"^(?:(?:(?:web|internet|network)\s+)?browser|web|internet)$", re.I)
+_ADDRESS_SAID = re.compile(r"^(?:url|address|link|web\s*page|page|file|document)\s+(?=\S+\.\S)", re.I)
 _IDE = re.compile(r"^(?:ide|editor|built[- ]in\s+ide|eli\s+ide|internal\s+ide|ide\s+tab)$", re.I)
 
 
@@ -217,7 +218,7 @@ def place_referred_to(phrase: str) -> Optional[str]:
 
 SAID_FOR: Dict[str, Tuple[str, ...]] = {
     "open": ("open", "launch", "start", "run", "fire up", "bring up", "pull up", "boot up", "start up", "open up",
-             "go to", "browse"),
+             "go to", "browse", "browse to", "navigate to", "visit"),
     "close": ("close", "quit", "exit", "kill", "shut", "shut down", "close down", "terminate"),
     "focus": ("focus", "focus on", "switch to", "jump to", "go over to"),
     "maximise": ("maximise", "maximize", "fullscreen", "full screen", "make fullscreen"),
@@ -292,10 +293,10 @@ FRAMES: Tuple[Frame, ...] = (
     Frame("open_browser", "open", "OPEN_BROWSER", "browser", (), strict=True, confidence=0.95),
     Frame("open_ide", "open", "OPEN_IDE", "ide", (), strict=True, confidence=0.95),
     Frame("open_app", "open", "OPEN_APP", "app", ("in",), confidence=0.9),
-    Frame("close_app", "close", "CLOSE_APP", "app", (), confidence=0.9),
-    Frame("focus_app", "focus", "FOCUS_APP", "app", (), confidence=0.88),
-    Frame("maximise_app", "maximise", "MAXIMISE_WINDOW", "app", (), confidence=0.9),
-    Frame("minimise_app", "minimise", "MINIMIZE_APP", "app", (), confidence=0.9),
+    Frame("close_app", "close", "CLOSE_APP", "window"),
+    Frame("focus_app", "focus", "FOCUS_APP", "window"),
+    Frame("maximise_app", "maximise", "MAXIMISE_WINDOW", "window"),
+    Frame("minimise_app", "minimise", "MINIMIZE_APP", "window"),
     Frame("search", "search", "WEB_SEARCH", "text", (), confidence=0.88),
     Frame("note", "note", "WRITE_NOTE", "text", (), confidence=0.9),
     Frame("describe_image", "describe", "ANALYZE_IMAGE", "image", (), strict=True, confidence=0.93),
@@ -390,7 +391,9 @@ def names_an_app(obj: str) -> bool:
             and not any(w.lower() in _NOT_IN_A_NAME for w in words))
 _NOT_AN_OBJECT = re.compile(r"^(?:with|by|from|on|at|in|to|through|over|again|now|off|out|as|for|into|away|around|"
                             r"ahead|here|there|up|down)\b", re.I)
-_ADDRESS_ONLY = frozenset(("go to",))
+_ADDRESS_ONLY = frozenset(("go to", "browse to", "navigate to", "visit"))
+_IN_A_WINDOW = re.compile(r"^(?:an?\s+|the\s+)?(?:(?:new|private|incognito|separate|different|another|own)\s+)*(?:window|tab|background|foreground)$", re.I)
+_SOMEONES = re.compile(r"^(?:my|our|your|his|her|their|the\s+(?:doctor|dentist|shop|office))\b", re.I)
 _A_THING_OF_THEIRS = re.compile(r"^(?:the|my|this|that|our|your)\s+", re.I)
 
 
@@ -594,10 +597,22 @@ def points_at_commands(text: str) -> Optional[Tuple[str, bool]]:
 
 def _classify_open(obj: str, article: str = "") -> Tuple[str, Any]:
     """What an open-verb's object is: ("url", address) | ("web", (action, args)) | ("place", path) |
-    ("browser", None) | ("ide", None) | ("app", name)."""
+    ("browser", None) | ("ide", None) | ("app", name). "web" is any whole route: a search, a page pointed at, several at once."""
     from eli.execution.app_aliases import WEBSITE_ALIASES
+    from eli.execution.portable_intent_contract import _browser_open_target
+    obj = _ADDRESS_SAID.sub("", obj)
     low = obj.lower().strip()
     low = re.sub(r"\s+app$", "", low)
+    looked_for = None if _BROWSER.match(low) else _browser_open_target(obj)
+    if looked_for:
+        return "web", ("OPEN_BROWSER", {"query": looked_for})
+    several = [re.sub(r"^(?:the|my)\s+", "", p.strip(), flags=re.I) for p in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+(?:then\s+)?", obj) if p.strip()]
+    if len(several) > 1:
+        read_as = [_classify_open(p) for p in several]
+        if all(kind == "place" for kind, _ in read_as):
+            return "web", ("SEQUENCE", {"steps": [{"action": "OPEN_FILE_SYSTEM", "args": {"path": path}} for _, path in read_as]})
+        if all(kind == "url" for kind, _ in read_as):
+            return "web", ("OPEN_BROWSER", {"url": read_as[0][1], "urls": [url for _, url in read_as]})
     if _BROWSER.match(low):
         return "browser", None
     if _IDE.match(low):
@@ -613,10 +628,20 @@ def _classify_open(obj: str, article: str = "") -> Tuple[str, Any]:
         web = pointed if pointed is not None and "refers_to" in pointed[1] else None
     if web is not None:
         return "web", web
-    place = _place(obj)
+    from eli.execution.portable_intent_contract import _FILE_EXTENSIONS
+    a_file = _A_FILE_NAME.match(obj)
+    place = _place(obj) or (obj if _FOLDER.search(obj) or (a_file and a_file.group("ext").lower() in _FILE_EXTENSIONS) else "")
     if place:
         return "place", place
     return "app", obj
+
+
+def _in_ordinary_words(obj: str) -> bool:
+    """Whether a name is only words of the language and no app ELI knows or finds installed has it: "a bank account", "a business"."""
+    from eli.perception.reply_language import is_an_english_word
+    from eli.system.portable_app_control import installed_by_name
+    return (not _known_by_name(obj) and all(is_an_english_word(w) or is_an_english_word(w.rstrip("s")) for w in re.findall(r"[a-z]+", obj.lower()))
+            and not installed_by_name(obj))
 
 
 def _place(obj: str) -> str:
@@ -875,7 +900,10 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
                    entities=entities)
     if frame.kind in ("url", "place", "browser", "ide", "app"):
         if mods:
-            return None
+            if frame.verb == "open" and _IN_A_WINDOW.match(mods.get("in", "")):
+                mods = {}
+            else:
+                obj, pronoun = cmd.object, False
         if not obj:
             return None
         if pronoun:
@@ -886,22 +914,33 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             entities["object"] = was
         said_the = re.search(r"\bthe\s+" + re.escape(obj.lower()) + r"\b", cmd.text.lower())
         kind, value = _classify_open(obj, "the" if said_the else "") if cmd.verb == "open" else ("app", obj)
+        if mods and kind != "web":
+            return None
         if kind == "web":
-            if strict or frame.name != "open_url":
+            if frame.name != "open_url":
                 return None
             action, args = value
             return _mk(action, dict(args), frame.confidence, matched_by="parser.open_site", entities=entities)
         if kind != frame.kind:
             return None
         if kind == "app":
-            if _NOT_AN_APP.match(obj) or (strict and not pronoun) or (cmd.said in _ADDRESS_ONLY and not _known_by_name(obj)):
+            if _NOT_AN_APP.match(obj) or (strict and not pronoun and not _known_by_name(obj)):
                 return None
-            if not pronoun and (not names_an_app(obj) or _runs_a_thing(cmd)):
+            if cmd.said in _ADDRESS_ONLY and not _known_by_name(obj):
+                if cmd.said == "go to" or _SOMEONES.match(cmd.text[len(cmd.said):].strip()) or not names_an_app(obj):
+                    return None
+                return _mk("OPEN_URL", {"site": obj}, frame.confidence, matched_by="parser.visit", entities=entities)
+            if not pronoun and not names_an_app(obj):
+                obj = app_to_open(cmd.text) or ""
+            if not pronoun and (not obj or _runs_a_thing(cmd)):
                 return None
             by_rule = _by_the_rules(frame, cmd, obj, entities)
             if by_rule is not None and by_rule.get("action") != frame.action:
                 return by_rule
-            if not pronoun and (_UNFINISHED.search(obj) or _FOLDER.search(obj) or _SCRIPT.search(obj)
+            an_app = bool(re.search(r"\sapp$", obj, re.I))
+            if not pronoun and not an_app and re.match(r"^an?\s", cmd.text[len(cmd.said):].strip(), re.I) and _in_ordinary_words(obj):
+                return None
+            if not pronoun and not an_app and (_UNFINISHED.search(obj) or _FOLDER.search(obj) or _SCRIPT.search(obj)
                                 or clock_time(obj) or duration_seconds(obj) or _only_elis_own_words(obj)):
                 return None
             if by_rule is not None:
@@ -1219,7 +1258,7 @@ def _only_elis_own_words(obj: str) -> bool:
     from eli.execution.route_contracts import _same_word
     words = [w for w in re.findall(r"[a-z]+", obj.lower()) if w not in _FUNCTION_WORDS]
     vocab = _action_vocabulary()
-    return (bool(words) and not _known_by_name(obj)
+    return (bool(words) and not _known_by_name(obj) and not re.search(r"\w-\w", obj)
             and all(w in vocab or any(_same_word(w, v) for v in vocab) for w in words))
 
 
@@ -1524,6 +1563,10 @@ def task_named(said: str) -> Optional[Dict[str, Any]]:
     return _mk(action, dict(args), 0.92, matched_by="parser.run_task", entities={"task": thing})
 
 
+_OPEN_SAID_LAST = re.compile(r"^\W*(?P<name>[\w .+-]{2,40}?)\s+open[\s.!]*$", re.I)
+_ADDRESSED = re.compile(r"^\W*(?:computer|assistant|vera|buddy)[\s,]+(?=\w)", re.I)
+
+
 def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = False,
                   literals: bool = True) -> Optional[Dict[str, Any]]:
     """A route for the command a sentence is, under the first frame that fits its parts. With
@@ -1533,8 +1576,13 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     `literals=False` reads frames only. None leaves the sentence to the rules."""
     if echoes_elis_prompt(raw):
         return None
+    raw = _ADDRESSED.sub("", raw)
+    said_last = _OPEN_SAID_LAST.match(raw)
+    if said_last and _known_by_name(said_last.group("name")):
+        raw = f"open {said_last.group('name')}"
+    from eli.execution.routing.apps import window_said
     from eli.execution.routing.media import media_said
-    named = volume_said(raw) or grid_said(raw) or clock_said(raw) or media_said(raw)
+    named = volume_said(raw) or grid_said(raw) or clock_said(raw) or media_said(raw) or window_said(raw)
     if named:
         return named
     shell = _SHELL_PREFIX.match(str(raw or "").strip())
@@ -1572,7 +1620,8 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
         return stored
     pronoun = bool(_PRONOUN.match(_AGAIN.sub("", cmd.object).strip()))
     for frame in FRAMES:
-        if frame.verb not in cmd.verbs or (strict and not frame.strict and not pronoun):
+        known = frame.name == "open_app" and _known_by_name(cmd.object)
+        if frame.verb not in cmd.verbs or (strict and not (frame.strict or pronoun or known)):
             continue
         if not frame.strict and _names_another_action(cmd, frame.action):
             continue

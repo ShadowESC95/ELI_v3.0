@@ -236,11 +236,27 @@ def _words(value: Any) -> Iterable[str]:
         yield from _WORD.findall(str(value).lower())
 
 
+_AN_ENDING = re.compile(r"[ey]|e?s|ies|ied|iers?|e?[dr]s?|(?:ing|ed|er)s?|(?:at|it|s|t)?ions?|e?ments?|al|s?is|tics?|"
+                        r"er(?:y|ies)|est|ful|ness")
+_AN_ENDING_OF_A_LONGER_WORD = re.compile(r"ly|ors?|[ai]ble|nce|nts?|it(?:y|ies)|ives?")  # "apply" is not app, nor "mayor" may
+
+
+@lru_cache(maxsize=1 << 14)
+def _stems(word: str) -> frozenset:
+    """What is left of a word when an ending is taken off, for every ending it may have: "stopped" is stopp and stop."""
+    word = word.replace("z", "s")
+    found = {word}
+    for cut in range(3, len(word)):
+        if _AN_ENDING.fullmatch(word[cut:]) or cut > 3 and _AN_ENDING_OF_A_LONGER_WORD.fullmatch(word[cut:]):
+            found.add(word[:cut])
+            if word[cut - 1] == word[cut - 2] and cut > 3:
+                found.add(word[:cut - 1])
+    return frozenset(found)
+
+
 def _same_word(a: str, b: str) -> bool:
-    """One word in two forms: play/playing, stop/stopped, minimise/minimize."""
-    a, b = a.replace("z", "s"), b.replace("z", "s")
-    short, long_ = (a, b) if len(a) <= len(b) else (b, a)
-    return len(short) >= 3 and long_.startswith(short[:max(3, len(short) - 1)]) and len(long_) - len(short) <= 4
+    """One word in two forms: play/playing, stop/stopped, minimise/minimize, learns/learning."""
+    return min(len(a), len(b)) >= 3 and not _stems(a).isdisjoint(_stems(b))
 
 
 _NEEDS_A_TIME = frozenset(("SET_ALARM", "SET_TIMER", "START_TIMER", "POMODORO"))

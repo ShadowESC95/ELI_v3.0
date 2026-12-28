@@ -204,7 +204,6 @@ def test_a_command_said_another_way_is_the_same_command(said, action, args):
 
 @pytest.mark.parametrize("said", [
     "take a screenshot of the left half",
-    "open github.com in firefox",
     "go to sleep",
     "shut up",
     "shut the fuck up eli..",

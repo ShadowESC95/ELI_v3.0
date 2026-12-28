@@ -180,17 +180,22 @@ def _iter_android_apps() -> Iterable[AppCandidate]:
             yield AppCandidate(name=label, package=package, source="android-package")
 
 
+_LISTED: list[AppCandidate] = []
+
+
 def iter_installed_apps() -> list[AppCandidate]:
-    sysname = _system()
-    if sysname == "linux":
-        return list(_iter_linux_apps())
-    if sysname == "darwin":
-        return list(_iter_macos_apps())
-    if sysname == "windows":
-        return list(_iter_windows_apps())
-    if sysname == "android":
-        return list(_iter_android_apps())
-    return []
+    global _LISTED
+    listed = {"linux": _iter_linux_apps, "darwin": _iter_macos_apps, "windows": _iter_windows_apps, "android": _iter_android_apps}.get(_system())
+    _LISTED = list(listed()) if listed else []
+    return _LISTED
+
+
+def installed_by_name(name: str) -> bool:
+    """Whether an app installed here has this name, or one that starts with it ("blender" for "Blender 4.2"). Where listing
+    the apps starts another program (Windows, Android) only a list already read is asked: this is asked while a message is routed."""
+    said = str(name or "").strip().lower()
+    apps = iter_installed_apps() if _system() in ("linux", "darwin") else _LISTED
+    return bool(said) and any(app.name.lower() == said or app.name.lower().startswith(f"{said} ") for app in apps)
 
 
 def terminal_program(name: str) -> bool:
@@ -978,7 +983,8 @@ def _macos_keystroke(keys: str) -> bool:
         "^{Right}": 'tell application "System Events" to key code 124 using {control down}',
         "^w": 'tell application "System Events" to keystroke "w" using {command down}',
     }
-    script = mapping.get(keys)
+    numbered = re.fullmatch(r"\^(\d)", keys)
+    script = f'tell application "System Events" to keystroke "{numbered.group(1)}" using {{control down}}' if numbered else mapping.get(keys)
     if not script:
         return False
     return _run([osascript, "-e", script]).returncode == 0
@@ -1235,8 +1241,24 @@ def previous_window() -> dict:
                           "Cycle windows backward")
 
 
-def switch_workspace(direction: str = "right") -> dict:
+def _go_to_workspace(number: int, sysname: str) -> dict:
+    """The workspace with this number, counted from 1. Windows has no key for a numbered desktop."""
+    if sysname == "linux" and (xdotool := find_program("xdotool")):
+        there = _run([xdotool, "get_num_desktops"]).stdout.strip()
+        if there.isdigit() and number > int(there):
+            return _result(False, "SWITCH_WORKSPACE", f"There is no workspace {number}: there are {there}.")
+        if _run([xdotool, "set_desktop", str(number - 1)]).returncode == 0 \
+                and _run([xdotool, "get_desktop"]).stdout.strip() == str(number - 1):
+            return _result(True, "SWITCH_WORKSPACE", f"Switched to workspace {number}.")
+    if sysname == "darwin" and _macos_keystroke(f"^{number}"):
+        return _result(True, "SWITCH_WORKSPACE", f"Asked for desktop {number} with Control+{number}; that shortcut has to be on in Mission Control's settings.")
+    return _result(False, "SWITCH_WORKSPACE", f"I could not go straight to workspace {number} here; “next workspace” and “previous workspace” step through them.")
+
+
+def switch_workspace(direction: str = "right", number: int = 0) -> dict:
     sysname = _system()
+    if number:
+        return _go_to_workspace(int(number), sysname)
     if sysname == "linux":
         key = "ctrl+alt+Right" if str(direction).lower() == "right" else "ctrl+alt+Left"
         if _xdotool_key(key):

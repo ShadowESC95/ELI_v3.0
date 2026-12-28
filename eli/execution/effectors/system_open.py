@@ -177,7 +177,7 @@ def _h_open_file_system(a, args):
 
         from eli.utils.platform_compat import open_file as _open_file
         if _open_file(resolved):
-            msg = f"Opened folder: {resolved}"
+            msg = f"Opened {'folder: ' if os.path.isdir(resolved) else ''}{resolved}"
             return {"ok": True, "action": a, "content": msg, "response": msg}
 
         return {

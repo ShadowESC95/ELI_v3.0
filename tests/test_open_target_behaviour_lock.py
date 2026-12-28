@@ -129,6 +129,44 @@ def test_a_window_command_keeps_the_window_it_names(phrase, action, name):
     assert out["action"] == action and out["args"]["name"] == name
 
 
+@pytest.mark.parametrize("phrase,action,args", [
+    ("next tab", "KEYBOARD", {"key": "ctrl+tab"}),
+    ("go back a tab", "KEYBOARD", {"key": "ctrl+shift+tab"}),
+    ("close the current tab", "KEYBOARD", {"key": "cmdorctrl+w"}),
+    ("open a new tab", "KEYBOARD", {"key": "cmdorctrl+t"}),
+    ("open the tab about kites", "FOCUS_APP", {"name": "kites", "tab": True}),
+    ("switch to workspace 2", "SWITCH_WORKSPACE", {"number": 2}),
+    ("previous desktop", "SWITCH_WORKSPACE", {"direction": "left"}),
+    ("tile all my windows", "TILE_WINDOWS", {}),
+    ("show me the desktop", "MINIMISE_ALL", {}),
+    ("bring back my windows", "RESTORE_WINDOWS", {}),
+    ("make it full screen", "MAXIMISE_WINDOW", {}),
+    ("minimise this window", "MINIMISE_WINDOW", {}),
+    ("run firefox", "OPEN_APP", {"name": "firefox", "target": "firefox"}),
+    ("spotify open", "OPEN_APP", {"name": "spotify", "target": "spotify"}),
+    ("open the drawing app", "OPEN_APP", {"name": "drawing", "target": "drawing"}),
+    ("open firefox in a new window", "OPEN_APP", {"name": "firefox", "target": "firefox"}),
+    ("open report.pdf", "OPEN_FILE_SYSTEM", {"path": "report.pdf"}),
+    ("open url example.com", "OPEN_URL", {"url": "https://example.com"}),
+    ("open youtube and reddit", "OPEN_BROWSER", {"url": "https://youtube.com", "urls": ["https://youtube.com", "https://reddit.com"]}),
+    ("shut down the pc", "OPEN_POWER_SETTINGS", {}),
+    ("force close firefox", "CLOSE_APP", {"name": "firefox", "target": "firefox", "force": True}),
+    ("kill firefox", "CLOSE_APP", {"name": "firefox", "target": "firefox"}),
+])
+def test_what_is_said_to_windows_tabs_and_apps(phrase, action, args):
+    """"kill" asks the app to close, as "close" does; only "force" skips its own "save your changes?"."""
+    out = _route(phrase)
+    assert (out["action"], out.get("args") or {}) == (action, args)
+
+
+@pytest.mark.parametrize("phrase", [
+    "kill myself", "kill time", "kill the lights", "close enough", "close the door", "close the deal", "quit smoking", "quit my job",
+    "exit status 1", "raise the roof", "hide the body", "switch to research mode", "focus on the main point", "end of story",
+    "start a business", "open a bank account", "launch a rocket", "visit my grandmother", "terminate the contract"])
+def test_words_that_open_and_close_other_things_touch_no_app(phrase):
+    assert _route(phrase)["action"] == "CHAT"
+
+
 @pytest.mark.parametrize("phrase", ["maximise this window", "maximise the window", "fullscreen"])
 def test_the_window_in_front_is_meant_only_when_none_is_named(phrase):
     out = _route(phrase)
@@ -176,13 +214,21 @@ def test_go_to_an_app_known_by_that_name_opens_it_as_open_does(phrase):
     """"go to settings" was talked to: "go to" opened only addresses and folders. "go to task manager" was too:
     the names every OS shares for an app (platform_compat.COMMON_APP_ALIASES) were not known as app names."""
     out, opened = _route(phrase), _route(phrase.replace("go to", "open", 1))
-    assert (out["action"], out["args"]) == (opened["action"], opened["args"]) and out["action"] == "OPEN_APP", out
+    assert (out["action"], out["args"]) == (opened["action"], opened["args"]) and out["action"] in ("OPEN_APP", "OPEN_SYSTEM_SETTINGS"), out
     assert _route("go to work")["action"] == "CHAT"
 
 
 def test_one_table_of_site_names():
     from eli.execution import app_aliases, portable_intent_contract
-    assert router.WEBSITE_ALIASES is app_aliases.WEBSITE_ALIASES is portable_intent_contract.WEBSITE_ALIASES
+    assert app_aliases.WEBSITE_ALIASES is portable_intent_contract.WEBSITE_ALIASES
+
+
+def test_a_workspace_that_cannot_be_reached_by_number_is_said_to_be(monkeypatch):
+    from eli.execution.effectors import registry
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.setenv("PATH", "")
+    out = registry.get("SWITCH_WORKSPACE")("SWITCH_WORKSPACE", {"number": 3})
+    assert not out["ok"] and "workspace 3" in out["response"]
 
 
 def test_two_folders_open_both():

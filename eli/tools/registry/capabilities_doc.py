@@ -95,16 +95,19 @@ _add("Conversation & persona", "LIST_CAPABILITIES", "Enumerate ELI's capabilitie
 _add("App & window control", "OPEN_APP", "Launch an application (installs it if missing)", "“open spotify”", "“launch firefox”", shown="quick", direct=True, takes={"name": "the app"}, needs=("name",))
 _add("App & window control", "CLOSE_APP", "Close an application", "“close spotify”", "“quit chrome”", shown="quick", takes={"name": "the app", "tab": "only this browser tab", "force": "true to end it without asking it to close"}, needs=("name",))
 _add("App & window control", "FOCUS_APP", "Bring an app's window to the front", "“focus firefox”", "“switch to the browser”", shown="quick", takes={"name": "the app"}, needs=("name",))
-_add("App & window control", "OPEN_BROWSER", "Open the default web browser", "“open the browser”", shown="quick", direct=True, takes={"url": "the address", "query": "what to search for"})
+_add("App & window control", "OPEN_BROWSER", "Open the default web browser", "“open the browser”", shown="quick", direct=True, whole=("browser", "the browser"), takes={"url": "the address", "query": "what to search for"})
 _add("App & window control", "OPEN_URL", "Open a URL in the browser", "“open github.com”", "“go to youtube.com”", shown="quick", direct=True, takes={"url": "the address", "query": "words to look for on that site"}, needs=("url",))
 _add("App & window control", "OPEN_IDE", "Open the code IDE", "“open the IDE”", shown="quick", direct=True, takes={"name": "the editor"})
 _add("App & window control", "OPEN_FILE_SYSTEM", "Open the file manager", "“open files”", "“open the file manager”", shown="quick", direct=True, takes={"path": "the folder"})
-_add("App & window control", "OPEN_SYSTEM_SETTINGS", "Open OS settings", "“open system settings”", shown="quick", direct=True, takes={})
-_add("App & window control", "OPEN_AUDIO_SETTINGS", "Open sound settings", "“open audio settings”", shown="quick", direct=True, takes={})
+_add("App & window control", "OPEN_SYSTEM_SETTINGS", "Open OS settings", "“open system settings”", shown="quick", direct=True, takes={},
+     whole=("settings", "system settings", "open settings", "open the settings", "show settings", "show system settings", "launch settings"))
+_add("App & window control", "OPEN_AUDIO_SETTINGS", "Open sound settings", "“open audio settings”", shown="quick", direct=True, takes={},
+     whole=("audio settings", "sound settings", "open the audio settings", "open audio interface", "launch audio interface", "initiate audio interface"))
 _add("App & window control", "OPEN_POWER_SETTINGS", "Open power settings", "“open power settings”", "“shut down the computer”",
      "“restart my pc”", shown="quick", direct=True, takes={})
 _add("App & window control", "OPEN_NETWORK_BROWSER", "Open network settings", "“open network settings”", shown="quick", direct=True, takes={})
-_add("App & window control", "OPEN_COMMUNICATION_HUB", "Open the comms hub (mail/chat apps)", "“open communication hub”", shown="quick", direct=True, takes={})
+_add("App & window control", "OPEN_COMMUNICATION_HUB", "Open the comms hub (mail/chat apps)", "“open communication hub”", shown="quick", direct=True, takes={},
+     whole=("communication hub", "open the communication hub", "access communication hub", "launch communication hub"))
 _add("App & window control", "OPEN_MEDIA_HUB", "Open the media hub", "“open media hub”", shown="quick", direct=True, takes={})
 _add("App & window control", "TILE_WINDOWS", "Tile windows in a grid", "“tile windows”", "“2x2 grid”", "“4x2”", shown="quick", direct=True, takes={})
 _add("App & window control", "MAXIMISE_WINDOW", "Maximise a named app's window (args: name), or the focused one when none is named", "“maximise firefox”", "“maximise the window”", shown="quick", takes={"name": "the app"})
@@ -118,7 +121,7 @@ _add("App & window control", "HIDE_APP", "Hide an application's window", "“hid
 _add("App & window control", "NEXT_WINDOW", "Switch to the next window", "“next window”", shown="quick", takes={})
 _add("App & window control", "PREVIOUS_WINDOW", "Switch to the previous window", "“previous window”", shown="quick", takes={})
 _add("App & window control", "RESTORE_WINDOWS", "Restore minimised windows", "“restore windows”", shown="quick", takes={})
-_add("App & window control", "SWITCH_WORKSPACE", "Switch virtual desktop/workspace", "“next workspace”", "“workspace left”", shown="quick", takes={"direction": "left or right"})
+_add("App & window control", "SWITCH_WORKSPACE", "Switch virtual desktop/workspace", "“next workspace”", "“workspace left”", shown="quick", takes={"direction": "left or right", "number": "its number, for one named by number"})
 _add("App & window control", "SMART_HOME", "Control smart-home devices", "“turn off the lights”", shown="quick", takes={"device": "the device", "command": "what it should do"}, needs=("device", "command"))
 _add("App & window control", "CONFIRM_PENDING_REMEDIATION", "Approve a pending fix/install offer", "“yes” (to an “install X?” offer)", shown="quick", direct=True, offered=False)
 _add("App & window control", "CANCEL_PENDING_REMEDIATION", "Decline a pending fix/install offer", "“no” (to an “install X?” offer)", shown="quick", direct=True, offered=False)

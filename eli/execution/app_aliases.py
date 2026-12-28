@@ -64,6 +64,20 @@ APP_ALIASES: Dict[str, str] = {
 }
 
 
+KNOWN_APPS = frozenset((
+    "spotify", "steam", "discord", "slack", "code", "vscode", "codium", "thunderbird", "paraview", "powerview", "rhythmbox", "vlc", "mpv", "totem",
+    "gimp", "inkscape", "blender", "krita", "libreoffice", "onlyoffice", "wps", "zoom", "skype", "teams", "telegram", "signal", "element", "minecraft",
+    "lutris", "heroic", "retroarch", "obs", "obs-studio", "audacity", "shotcut", "kdenlive", "openshot", "handbrake", "makemkv", "calibre", "evince",
+    "okular", "qbittorrent", "transmission", "deluge", "filezilla", "thunar", "nautilus", "dolphin", "pcmanfm", "kitty", "alacritty", "konsole",
+    "gnome-terminal", "xfce4-terminal", "terminator", "guake", "yakuake", "dropbox", "nextcloud", "owncloud", "syncthing", "kodi", "plex", "jellyfin",
+    "emby", "stremio", "anki", "obsidian", "joplin", "typora", "marktext", "zotero", "mendeley", "pycharm", "intellij", "webstorm", "phpstorm",
+    "android-studio", "eclipse", "netbeans", "sublime", "sublime-text", "atom", "emacs", "vim", "nvim", "neovim", "gitk", "gitg", "gitkraken",
+    "github-desktop", "postman", "insomnia", "docker", "kubectl", "lens", "virtualbox", "vmware", "vagrant", "ansible", "terraform", "packer", "qgis",
+    "grass", "rstudio", "jupyter", "jupyter-lab", "spyder", "matlab", "octave", "gnuplot", "fritzing", "kicad", "eagle", "freecad", "openscad",
+    "solvespace", "celestia", "stellarium", "geogebra", "code-oss", "firefox", "chrome", "chromium", "terminal",
+))
+
+
 def _said(spoken) -> str:
     return " ".join(re.sub(r"^(?:the|my)\s+", "", str(spoken or "").strip().lower()).split())
 
@@ -83,9 +97,9 @@ def role_of(spoken: str) -> str:
 
 
 def is_app_name(spoken: str) -> bool:
-    """Whether a name is one ELI knows as an app: an alias in either table, or a role any OS's app table
-    has ("settings", "sound settings", "terminal")."""
+    """Whether a name is one ELI knows as an app: an alias in either table, a known app, or a role any OS's
+    app table has ("settings", "sound settings", "terminal")."""
     from eli.utils.platform_compat import APP_CANDIDATES_BY_PLATFORM, COMMON_APP_ALIASES
     s = _said(spoken)
-    return bool(s) and (s in APP_ALIASES or s in COMMON_APP_ALIASES
+    return bool(s) and (s in APP_ALIASES or s in KNOWN_APPS or s in COMMON_APP_ALIASES
                         or any(s in roles for roles in APP_CANDIDATES_BY_PLATFORM.values()))

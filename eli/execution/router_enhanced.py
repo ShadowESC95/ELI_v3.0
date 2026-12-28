@@ -63,7 +63,6 @@ from eli.execution.routing.intents import (
     INTENT_STAGES_TAIL,
     ROUTE_NONE,
 )
-from eli.execution.app_aliases import WEBSITE_ALIASES  # noqa: E402
 from eli.utils.platform_compat import known_user_dir, user_dirs
 from eli.execution.routing._helpers import (
     _extract_path_from_text,
@@ -78,35 +77,6 @@ from eli.execution.route_contracts import names_eli as _names_eli  # noqa: E402
 
 
 from eli.execution.route_contracts import asks_about_eli as _eli_about_eli  # noqa: E402
-
-
-
-DESKTOP_APP_PRIORITY = {
-    "spotify", "steam", "discord", "slack", "code", "vscode", "codium",
-    "thunderbird", "paraview", "powerview", "rhythmbox", "vlc", "mpv",
-    "totem", "gimp", "inkscape", "blender", "krita", "libreoffice",
-    "onlyoffice", "wps", "zoom", "skype", "teams", "telegram", "signal",
-    "element", "minecraft", "lutris", "heroic", "retroarch", "obs",
-    "obs-studio", "audacity", "shotcut", "kdenlive", "openshot",
-    "handbrake", "makemkv", "calibre", "evince", "okular", "qbittorrent",
-    "transmission", "deluge", "filezilla", "thunar", "nautilus",
-    "dolphin", "pcmanfm", "kitty", "alacritty", "konsole", "gnome-terminal",
-    "xfce4-terminal", "terminator", "guake", "yakuake", "dropbox",
-    "nextcloud", "owncloud", "syncthing", "kodi", "plex", "jellyfin",
-    "emby", "stremio", "anki", "obsidian", "joplin", "typora", "marktext",
-    "zotero", "mendeley", "pycharm", "intellij", "webstorm", "phpstorm",
-    "android-studio", "eclipse", "netbeans", "sublime", "sublime-text",
-    "atom", "emacs", "vim", "nvim", "neovim", "gitk", "gitg", "gitkraken",
-    "github-desktop", "postman", "insomnia", "docker", "kubectl", "lens",
-    "virtualbox", "vmware", "vagrant", "ansible", "terraform", "packer",
-    "qgis", "grass", "rstudio", "jupyter", "jupyter-lab", "spyder",
-    "matlab", "octave", "gnuplot", "fritzing", "kicad", "eagle", "freecad",
-    "openscad", "solvespace", "celestia", "stellarium", "geogebra",
-    "code-oss",
-    "firefox", "chrome", "chromium",
-    "terminal",
-}
-
 
 from eli.execution.app_aliases import APP_ALIASES
 
@@ -458,15 +428,6 @@ def _eli_multi_command_prepass(user_text: str):
     if not segs:
         return None
     try:
-        from eli.execution.portable_intent_contract import try_route as _pic_route
-        _whole = _pic_route(user_text or "")
-        if (isinstance(_whole, dict)
-                and _whole.get("action") == "OPEN_BROWSER"
-                and (_whole.get("args") or {}).get("query")):
-            return None
-    except Exception:
-        log.debug("multi_command: browser-request probe failed", exc_info=True)
-    try:
         from eli.execution.route_contracts import is_command
         if not any(is_command(route(seg)) for seg in segs):
             return None
@@ -506,15 +467,6 @@ def _eli_resolve_known_eli_file(low: str):
     except Exception:
         return None
     return None
-
-
-def _clean_app_name(s: str) -> str:
-    s = s.strip()
-    s = re.sub(r'^(?:the|my|a|an)\s+', '', s, flags=re.I)
-    s = re.sub(r'^(?:application|app)\s+', '', s, flags=re.I)
-    s = re.sub(r'\s+located.*$', '', s, flags=re.I).strip()
-    s = APP_ALIASES.get(s.lower(), s)
-    return s
 
 
 def _expand_common_dir(s: str) -> str:
@@ -1936,70 +1888,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("MEMORY_STORE", {"text": raw},
                    0.8, matched_by="memory.store_generic")
 
-    if re.search(r"\b(?:go\s+to\s+|switch\s+to\s+|move\s+to\s+|next)\s*next\s+tab\b|\bnext\s+(?:browser\s+)?tab\b", low):
-        return _mk("KEYBOARD", {"key": "ctrl+tab"}, 0.94,
-                   matched_by="browser.tab_next.early")
-    if re.search(r"\b(?:previous|prev|back\s+to)\s+tab\b|\bgo\s+back\s+(?:a\s+|one\s+)?tab\b", low):
-        return _mk("KEYBOARD", {"key": "ctrl+shift+tab"}, 0.94,
-                   matched_by="browser.tab_prev.early")
-    if re.search(r"\b(?:close|exit|kill)\s+(?:current\s+|the\s+)?(?:browser\s+)?tab\b", low):
-        return _mk("KEYBOARD", {"key": "cmdorctrl+w"}, 0.94,
-                   matched_by="browser.tab_close.early")
-    if re.search(r"\bnew\s+(?:browser\s+)?tab\b|\bopen\s+(?:a\s+)?(?:new\s+)?tab\b", low):
-        return _mk("KEYBOARD", {"key": "cmdorctrl+t"}, 0.93,
-                   matched_by="browser.tab_new.early")
-
-    _window_ops = (
-        (r"\boptimi[sz]e\s+(?:my\s+)?screen\b|\btile\s+(?:all\s+)?windows?\b|"
-         r"\barrange\s+(?:my\s+)?windows?\b|\borganis[ez]e\s+(?:my\s+)?windows?\b|"
-         r"\bfit\s+(?:all\s+)?windows?\b",
-         "TILE_WINDOWS"),
-        (r"\bminimi[sz]e\s+(?:all|everything)\b|\bshow\s+(?:my\s+)?desktop\b|"
-         r"\bclear\s+(?:my\s+)?screen\b|\bhide\s+all\s+windows?\b",
-         "MINIMISE_ALL"),
-        (r"\bminimi[sz]e\s+(?:this|the|current)\s+window\b|"
-         r"\bminimi[sz]e\s+this\b|\bminimi[sz]e\s+the\s+window\b",
-         "MINIMIZE_APP"),
-        (r"\bmaximi[sz]e\s+(?:current|this|the\s+window|window)\b|"
-         r"\bfullscreen(?:\s+(?:current|this|the\s+window|window))?\s*$|"
-         r"\bmake\s+(?:this|current|window)\s+fullscreen\b",
-         "MAXIMISE_WINDOW"),
-        (r"\brestore\s+(?:windows?|all|everything)\b|\bunminimi[sz]e\s+all\b|"
-         r"\bbring\s+back\s+(?:windows?|everything)\b",
-         "RESTORE_WINDOWS"),
-        (r"\bnext\s+window\b|\bswitch\s+window\b|\bcycle\s+windows?\b",
-         "NEXT_WINDOW"),
-        (r"\bprevious\s+window\b|\bprior\s+window\b",
-         "PREVIOUS_WINDOW"),
-        (r"\bworkspace\s+left\b|\bnext\s+workspace\b|\bworkspace\s+right\b|"
-         r"\bswitch\s+workspace\b|\bnext\s+desktop\b|\bprevious\s+desktop\b",
-         "SWITCH_WORKSPACE"),
-    )
-    for _wre, _waction in _window_ops:
-        if re.search(_wre, low):
-            args_w: Dict[str, Any] = {}
-            if _waction == "SWITCH_WORKSPACE":
-                if re.search(r"\b(?:left|previous|prior)\b", low):
-                    args_w["direction"] = "left"
-                else:
-                    args_w["direction"] = "right"
-            return _mk(_waction, args_w, 0.93,
-                       matched_by=f"window.{_waction.lower()}")
-
-    m = re.match(
-        r"^(?:focus|switch\s+to|bring\s+up|jump\s+to|raise|activate)\s+(.+?)\s*$",
-        low,
-    )
-    m = m or re.match(r"^(?:go|change|move)\s+to\s+(.+?\s+tab(?:\s+(?:in|on|of)\s+.+?)?)\s*$", low)
-    if m:
-        from eli.execution.portable_intent_contract import window_target
-        _to = window_target(m.group(1).strip().rstrip("?.!,;:"))
-        app_name = _to["name"]
-        if app_name and len(app_name.split()) <= 3:
-            return _mk("FOCUS_APP", _to, 0.9,
-                       matched_by="window.focus_app",
-                       entities={"name": app_name})
-
     if (
         re.search(r"\b(what time|when)\b", low)
         and re.search(r"\b(i|we|my)\b", low)
@@ -2140,89 +2028,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("OPEN_FILE_SYSTEM", {"path": "~"},
                    1.0, matched_by="alias.storage_matrix")
 
-
-    if re.match(r"^(?:open|launch)\s+url\s+(.+)$", raw, re.I):
-        url = re.match(
-            r"^(?:open|launch)\s+url\s+(.+)$",
-            raw,
-            re.I).group(1).strip()
-        return _mk("OPEN_URL", {"url": _normalize_url(url)},
-                   0.98, matched_by="web.open_url_explicit")
-
-    m = re.match(r"^(?:open|launch)\s+(https?://\S+)\s*$", raw, re.I)
-    if m:
-        return _mk("OPEN_URL", {"url": m.group(1)}, 0.98,
-                   matched_by="web.open_url_with_scheme")
-
-    if re.search(r"\b(?:open|launch|access|start)\s+network\s+browser\b", low):
-        return _mk("OPEN_BROWSER", {}, 0.98,
-                   matched_by="web.browser_alias_network")
-
-    if re.match(
-            r"^(?:open|launch|start)\s+(?:the\s+)?(?:browser|web browser|internet browser|browse the web)\s*$", low):
-        return _mk("OPEN_BROWSER", {}, 0.98, matched_by="web.browser_explicit")
-
-    if re.match(r"^(?:open|launch|start)\s+(?:the\s+)?(?:internet|web)\b", low):
-        return _mk("OPEN_BROWSER", {}, 0.98,
-                   matched_by="web.browser_internet_alias")
-
-    _BROWSER_SITES = WEBSITE_ALIASES
-    _site_m = re.match(
-        r"^(?:open|launch|go\s+to|navigate\s+to)\s+(\w+)(?:\s+and\s+search\s+(?:for\s+)?(.+))?$",
-        raw, re.I)
-    if _site_m:
-        site_key = _site_m.group(1).lower()
-        search_q = (_site_m.group(2) or "").strip()
-        if site_key in _BROWSER_SITES:
-            base = _BROWSER_SITES[site_key]
-            import urllib.parse as _up
-            if search_q:
-                if "youtube" in base:
-                    url = "https://www.youtube.com/results?search_query=" + \
-                        _up.quote_plus(search_q)
-                else:
-                    url = "https://www.google.com/search?q=" + \
-                        _up.quote_plus(search_q)
-            else:
-                url = base
-            return _mk("OPEN_URL", {"url": url, "query": search_q},
-                       0.97, matched_by="web.site_open", entities={"url": url})
-
-    _multi_m = re.match(
-        r"^(?:open|launch)\s+(?:multiple\s+tabs?\s*(?:in\s+\w+)?\s*[:,]?\s*)?(.+)$",
-        raw,
-        re.I)
-    if _multi_m:
-        raw_sites = _multi_m.group(1).lower()
-        parts = re.split(r"\s+and\s+|\s*,\s*|\s+one\s+for\s+|;", raw_sites)
-        urls = []
-        from eli.execution.portable_intent_contract import web_open_target as _web_target
-        for p in parts:
-            key = p.strip().split()[0] if p.strip() else ""
-            _addr = _web_target(p.strip()) if p.strip() else None
-            if _addr is not None and _addr[0] == "OPEN_URL" and _addr[1].get("url") and not _addr[1].get("query"):
-                urls.append(_addr[1]["url"])
-            elif key in _BROWSER_SITES:
-                urls.append(_BROWSER_SITES[key])
-        if len(urls) > 1:
-            return _mk("OPEN_BROWSER", {"url": urls[0], "urls": urls},
-                       0.97, matched_by="web.multi_tab", entities={"urls": urls})
-
-    m_browse = re.match(
-        r"^(?:browse\s+to|go\s+to|navigate\s+to|visit)\s+(.+)$",
-        raw,
-        re.I)
-    if m_browse:
-        target = m_browse.group(1).strip().rstrip("?.!,;:")
-        from eli.execution.portable_intent_contract import web_open_target
-        _web = web_open_target(target)
-        if _web is None and target.lower() in WEBSITE_ALIASES:
-            _web = ("OPEN_URL", {"url": WEBSITE_ALIASES[target.lower()]})
-        _site = re.sub(r"^(?:the|my|a|an)\s+", "", target, flags=re.I)
-        if _web is None and not raw.lower().startswith("go ") and 0 < len(_site.split()) <= 4:
-            _web = ("OPEN_URL", {"site": _site})
-        if _web is not None:
-            return _mk(_web[0], _web[1], 0.97, matched_by="web.browse_to", entities=dict(_web[1]))
 
     m = re.match(r"^(?:search\s+(?:for\s+)?)(.+)$", raw, re.I)
     if m:
@@ -2539,14 +2344,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
 
 
 
-def _eli_open_typo_norm(v):
-    t = re.sub(r"\s+", " ", str(v or "").lower()).strip(" .,!?:;")
-    t = re.sub(r"^opens\s+", "open ", t)
-    t = re.sub(r"\bspot\s*ify\b|\bspot\s+if\s+i\b|\bspotifyify\b|\bpotify\b", "spotify", t)
-    return t
-
-
-
 _RESUME_TASK_RX = re.compile(
     r"\b(?:continue|resume|pick\s+(?:back\s+)?up|go\s+back\s+to|get\s+back\s+to)\s+"
     r"(?:working\s+on\s+)?(?:the\s+|my\s+|that\s+|our\s+)?"
@@ -2644,73 +2441,6 @@ def _eli_phase38_route_precedence_contract(raw):
         return classify_precedence_route(raw)
     except Exception:
         return None
-
-
-def _eli_phase38_open_typo_or_core_route(raw, *args, **kwargs):
-    t = _eli_open_typo_norm(raw)
-
-    if t in {"open spotify", "launch spotify", "start spotify", "spotify open"}:
-        return {
-            "action": "OPEN_APP",
-            "args": {"name": "spotify"},
-            "confidence": 0.999,
-            "meta": {"matched_by": "eli.open_typo.spotify", "normalized": t},
-        }
-
-    if t in {"open browser", "open web browser", "browser", "launch browser", "start browser"}:
-        return {
-            "action": "OPEN_APP",
-            "args": {"name": "browser"},
-            "confidence": 0.999,
-            "meta": {"matched_by": "eli.open_typo.browser", "normalized": t},
-        }
-
-    return _route_core(raw, *args, **kwargs)
-
-
-def _eli_known_app_post(raw, result):
-    """"open steam", "close youtube": an app, a site or a player ELI knows by name, whatever stage read the sentence."""
-    from eli.execution.media_runtime import player_named
-    try:
-        if isinstance(result, dict) and str(result.get("action") or "").upper() in ("MULTI_COMMAND", "RESUME_TASK"):
-            return result
-        low = re.sub(r"\s+", " ", str(raw or "").lower()).strip(" .,!?:;")
-        text = re.sub(r"^(?:eli|vera|computer|assistant|buddy)\s+", "", low).strip()
-        m = re.match(r"^(open|launch|start|close|quit|kill|exit)\s+(.+?)$", text)
-        if m:
-            verb = m.group(1)
-            name = _clean_app_name(m.group(2)).lower()
-            known = (
-                name in WEBSITE_ALIASES
-                or player_named(name)
-                or name in DESKTOP_APP_PRIORITY
-                or name in APP_ALIASES
-                or name in {"browser", "youtube"}
-            )
-            if known:
-                if verb in {"open", "launch", "start"} and name in {
-                    "browser", "web browser", "internet browser",
-                }:
-                    return _mk("OPEN_BROWSER", {}, 0.98,
-                               matched_by="app.wake_prefix_contract.browser")
-                if verb in {"open", "launch", "start"} and name in WEBSITE_ALIASES:
-                    return _mk(
-                        "OPEN_URL",
-                        {"url": WEBSITE_ALIASES[name]},
-                        0.98,
-                        matched_by="app.wake_prefix_contract.web_alias",
-                    )
-                action = "CLOSE_APP" if verb in {"close", "quit", "kill", "exit"} else "OPEN_APP"
-                if action == "CLOSE_APP":
-                    from eli.execution.portable_intent_contract import site_named
-                    _site = site_named(name)
-                    if _site:
-                        return _mk(action, {"name": name, "target": name, "site": _site, "tab": True}, 0.98,
-                                   matched_by="app.wake_prefix_contract.site")
-                return _mk(action, {"name": name}, 0.98, matched_by="app.wake_prefix_contract")
-    except Exception:
-        return result
-    return result
 
 
 def _eli_phase38_tiny_fragment_post(raw, result):
@@ -3013,7 +2743,7 @@ def _eli_route_priority_stages():
             return None
 
     def _stage_core_router(text, *a, **k):
-        return _eli_phase38_open_typo_or_core_route(text, *a, **k)
+        return _route_core(text, *a, **k)
 
     def _stage_timestamp_and_shell_followup(text, *_a, **_k):
         """Real timestamp diagnostics, and the commands ELI gave, before
@@ -3143,10 +2873,9 @@ _ELI_ROUTE_PRIORITY_STAGES = _eli_route_priority_stages()
 _ELI_STATE_STAGES = frozenset(("timestamp_and_shell_followup", "pending_proposal_confirm", "read_linked_page"))
 
 def _eli_route_apply_post_contracts(raw, out):
-    """What every route gets before it is carried out: an app known by name, a fragment settled, and for a question about
-    the user the question itself, with what of them it asks."""
+    """What every route gets before it is carried out: a fragment settled, and for a question about the user the question
+    itself, with what of them it asks. Neither names an action the stages did not."""
     from eli.execution.route_contracts import identity_scope
-    out = _eli_known_app_post(raw, out)
     out = _eli_phase38_tiny_fragment_post(raw, out)
     action = str((out or {}).get("action") or "").upper() if isinstance(out, dict) else ""
     if action in ("PERSONAL_MEMORY_SUMMARY", "USER_IDENTITY_SUMMARY"):
@@ -3499,12 +3228,7 @@ def _eli_priority_route_core(raw="", *args, **kwargs):
                 and _eli_told("catalogue_phrase", text, named)):
             result, matched_by = named, "catalogue_phrase"
 
-    contracted = _eli_route_apply_post_contracts(text, result)
-    if (isinstance(contracted, dict) and isinstance(result, dict)
-            and str(contracted.get("action") or "").upper() != str(result.get("action") or "").upper()
-            and not _eli_told("post_contract", text, contracted)):
-        contracted = result
-    result = contracted
+    result = _eli_route_apply_post_contracts(text, result)
     if isinstance(result, dict):
         meta = dict(result.get("meta") or {})
         meta.setdefault("priority_pipeline_stage", matched_by)

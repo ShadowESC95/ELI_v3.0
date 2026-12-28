@@ -59,12 +59,6 @@ def route_shell_ops(text: str, raw: str, low: str, text_l: str):
         return _mk("CREATE_FOLDER", {"name": full_path}, 0.95,
                    matched_by="fs.create_folder", entities={"name": full_path})
 
-    m = re.match(r"^(?:close|quit|kill|exit)\s+(.+)$", raw, re.I)
-    if m:
-        name = m.group(1).strip()
-        return _mk("CLOSE_APP", {"name": name}, 0.9,
-                   matched_by="system.close_app")
-
     _du_match = re.search(
         r"(?:disk\s+usage|size|how\s+(?:big|large|much\s+space))\s+(?:of\s+|for\s+|in\s+)?([~/][\w/._~-]+)",
         raw, re.I

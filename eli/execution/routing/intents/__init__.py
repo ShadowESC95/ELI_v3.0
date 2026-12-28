@@ -13,7 +13,6 @@ from eli.execution.routing.intents.runtime_voice import route_runtime_voice
 from eli.execution.routing.intents.input_agents import route_input_agents
 from eli.execution.routing.intents.documents import route_documents
 from eli.execution.routing.intents.system_settings import route_system_settings
-from eli.execution.routing.intents.app_launch import route_app_launch
 from eli.execution.routing.intents.shell_ops import route_shell_ops
 from eli.execution.routing.intents.capture_input import route_capture_input
 from eli.execution.routing.intents.session_ops import route_session_ops
@@ -33,7 +32,6 @@ INTENT_STAGES_EARLY = (
 INTENT_STAGES_TAIL = (
     ("documents", route_documents),
     ("system_settings", route_system_settings),
-    ("app_launch", route_app_launch),
     ("shell_ops", route_shell_ops),
     ("world_models", route_world_models),
     ("capture_input", route_capture_input),

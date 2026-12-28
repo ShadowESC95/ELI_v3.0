@@ -63,7 +63,8 @@ def _h_previous_window(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
 def _h_switch_workspace(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     from eli.system.portable_app_control import switch_workspace
     direction = str(args.get("direction") or "right").lower()
-    out = switch_workspace(direction)
+    number = str(args.get("number") or "")
+    out = switch_workspace(direction, int(number) if number.isdigit() else 0)
     out.setdefault("action", a)
     return out
 

@@ -1,57 +1,8 @@
+"""Which web address, site or browser search an open command names, and the rule for a script asked for in plain words."""
 from __future__ import annotations
-
-def _catalogue_literal(text: str):
-    """The route for a sentence that is, word for word, a catalogue phrase naming an action with nothing
-    variable in it (routing/command_parser.literals), or None."""
-    try:
-        from eli.execution.routing.command_parser import _literal
-        return _literal(str(text or ""))
-    except Exception:
-        return None
-
-def _eli_phase10_blocks_media_intent(text: str) -> bool:
-    """
-    Hard block document/code/analysis prompts from PLAY_MEDIA.
-    This prevents long academic PDF prompts being interpreted as songs.
-    """
-    s = str(text or "").lower().strip()
-
-    import re as _re10
-    if _re10.match(
-        r"^(?:please\s+|pls\s+|kindly\s+)?"
-        r"(?:(?:could|can|would|will)\s+you(?:\s+please)?\s+)?"
-        r"(?:open|opens|launch|close|closed|quit|exit|"
-        r"minimi[sz]e|maximi[sz]e|hide|focus)\b",
-        s,
-    ):
-        return False
-
-    if len(s) > 260:
-        return True
-
-    blockers = (
-        ".pdf", "[pdf content", "pdf content", "analyse", "analyze",
-        "summarise", "summarize", "read and summarise", "read and summarize",
-        "abstract", "research", "experiment", "hypothesis", "dataset",
-        "simulation", "scientific", "framework", "theory",
-        "audit", "router", "executor", "gguf_inference", "orchestrator",
-        "python files", "codebase",
-    )
-    return any(b in s for b in blockers)
-
 
 import re
 from typing import Optional
-
-
-def _known_user_dir(target: str) -> str:
-    """Path when *target* names a well-known user folder, else "". Lazy import
-    keeps this module free of a hard dependency at import time."""
-    try:
-        from eli.utils.platform_compat import known_user_dir
-        return known_user_dir(target)
-    except Exception:
-        return ""
 
 
 def normalise_voice_text(text: str) -> str:
@@ -134,13 +85,6 @@ def site_named(target: str) -> str:
         return str(_STREAMING_CANONICAL_URLS.get(canon) or "") if canon else ""
     except Exception:
         return ""
-
-
-def _looks_like_app_target(target: str) -> bool:
-    """A real OPEN/CLOSE/RUN target is an app's name, by the command language's one test
-    (routing/command_parser.names_an_app): not a sentence, not a word pointing at something."""
-    from eli.execution.routing.command_parser import names_an_app
-    return names_an_app(target)
 
 
 _URL_TLDS = frozenset({
@@ -362,156 +306,10 @@ def _looks_like_generation_complaint(norm: str) -> bool:
 
 
 def try_route(text: str) -> Optional[dict]:
-    if _eli_phase10_blocks_media_intent(text):
-        return None
+    """The route for a script asked for ("write a python tool that renames photos"), or None."""
     raw = str(text or "").strip()
     norm = normalise_voice_text(raw)
     if not norm:
-        return None
-
-    if re.fullmatch(r"(?:start\s+pomodoro|begin\s+pomodoro|pomodoro\s+start)(?:\s+timer)?", norm):
-        return None
-
-    from eli.execution.routing.command_parser import app_to_open, shell_line
-    if shell_line(raw):
-        return None
-
-    if re.search(
-        r"\b(voice|stt|speech|whisper|microphone|mic)\s+diagnostics?\b"
-        r"|\bdiagnostics?\s+(voice|stt|speech|whisper|microphone|mic)\b"
-        r"|\brun\s+voice\s+diagnostics?\b"
-        r"|\bcheck\s+(the\s+)?(microphone|mic)\b",
-        norm,
-    ):
-        return None
-
-    _norm_cmd = re.sub(r"^(?:please|pls|kindly|(?:could|can|would|will)\s+you(?:\s+please)?)\s+",
-                       "", norm, flags=re.I).strip() or norm
-    m = re.fullmatch(r"(?:open|opens|launch|start|run)\s+(.+)", _norm_cmd)
-    if m:
-        target = _clean_target(m.group(1))
-        if target.lower().strip() in {
-            "it", "that", "this", "these", "those", "here", "there", "them",
-        } or re.fullmatch(r"(?:that|this|the|it)\s+command", target.lower().strip()):
-            pass
-        elif (
-            target.lower().strip() in {
-                "home", "home folder", "home directory", "home dir", "my home",
-                "my files", "files", "file manager", "file explorer", "explorer",
-                "the home folder", "the home directory", "trash",
-            }
-            or re.search(r"\b(folder|directory)$", target.strip(), re.I)
-            or target.strip().startswith(("/", "~"))
-            or _known_user_dir(target)
-        ):
-            pass
-        elif (web := web_open_target(target)) is not None and web[0] == "OPEN_URL" and web[1].get("url"):
-            return {
-                "action": "OPEN_URL",
-                "args": dict(web[1]),
-                "confidence": 0.97,
-                "meta": {"matched_by": "portable_intent_contract.open_url"},
-            }
-        elif target.lower().strip() in WEBSITE_ALIASES:
-            return {
-                "action": "OPEN_URL",
-                "args": {"url": WEBSITE_ALIASES[target.lower().strip()]},
-                "confidence": 0.97,
-                "meta": {"matched_by": "portable_intent_contract.open_named_site"},
-            }
-        elif web_open_target(target) is not None:
-            _web = web_open_target(target)
-            return {
-                "action": _web[0],
-                "args": _web[1],
-                "confidence": 0.95,
-                "meta": {"matched_by": "portable_intent_contract.open_in_web"},
-            }
-        elif _browser_open_target(target) is not None:
-            _bq = _browser_open_target(target)
-            return {
-                "action": "OPEN_BROWSER",
-                "args": ({"query": _bq} if _bq else {}),
-                "confidence": 0.98,
-                "meta": {"matched_by": "portable_intent_contract.open_browser"},
-            }
-        elif _catalogue_literal(norm) is not None:
-            return _catalogue_literal(norm)
-        elif _looks_like_app_target(target) and app_to_open(_norm_cmd) is not None:
-            return {
-                "action": "OPEN_APP",
-                "args": {"name": target, "target": target},
-                "confidence": 0.995,
-                "meta": {"matched_by": "portable_intent_contract.open_app"},
-            }
-
-    if re.fullmatch(r"(?:close|closed|exit|quit)\s+(?:current\s+|the\s+)?(?:browser\s+)?tab", norm):
-        return {
-            "action": "KEYBOARD",
-            "args": {"key": "cmdorctrl+w"},
-            "confidence": 0.995,
-            "meta": {"matched_by": "portable_intent_contract.close_current_tab"},
-        }
-
-    m = re.fullmatch(r"(?:close|closed|exit|quit)\s+(.+)", norm)
-    if m:
-        target = _clean_target(m.group(1))
-        if _looks_like_app_target(target):
-            site = site_named(target)
-            return {
-                "action": "CLOSE_APP",
-                "args": {"name": target, "target": target, **({"site": site, "tab": True} if site else {})},
-                "confidence": 0.995,
-                "meta": {"matched_by": "portable_intent_contract.close_site" if site
-                         else "portable_intent_contract.close_app"},
-            }
-
-    m = re.fullmatch(r"(?:kill|force close|force quit)\s+(.+)", norm)
-    if m:
-        target = _clean_target(m.group(1))
-        if _looks_like_app_target(target):
-            return {
-                "action": "CLOSE_APP",
-                "args": {"name": target, "target": target, "force": True},
-                "confidence": 0.995,
-                "meta": {"matched_by": "portable_intent_contract.force_close_app"},
-            }
-
-    m = re.fullmatch(r"(?:minimize|minimise|hide)\s+(.+)", norm)
-    if m:
-        target = window_target(m.group(1))["name"]
-        if _looks_like_app_target(target):
-            return {
-                "action": "MINIMIZE_APP",
-                "args": {"name": target, "target": target},
-                "confidence": 0.995,
-                "meta": {"matched_by": "portable_intent_contract.minimize_app"},
-            }
-
-    m = (re.fullmatch(r"(?:maximize|maximise|full\s?screen)\s+(.+)", norm)
-         or re.fullmatch(r"make\s+(.+?)\s+(?:full\s?screen|maximi[sz]ed|as big as (?:possible|it goes))", norm))
-    if m:
-        target = window_target(m.group(1))["name"]
-        if _looks_like_app_target(target):
-            return {
-                "action": "MAXIMISE_WINDOW",
-                "args": {"name": target, "target": target},
-                "confidence": 0.995,
-                "meta": {"matched_by": "portable_intent_contract.maximise_app"},
-            }
-
-    from eli.execution.routing.command_parser import volume_said
-    volume = volume_said(raw)
-    if volume is not None:
-        return volume
-
-    if re.search(
-        r"\b(?:move|nudge|shift|scroll|click|tap|press)\b.*\b(?:mouse|cursor|pointer)\b"
-        r"|\b(?:mouse|cursor|pointer)\b.*\b(?:move|nudge|shift|click|scroll)\b"
-        r"|\bscroll\s+(?:up|down)\b"
-        r"|\b(?:click|tap|press)\s+(?:the\s+)?\w+\s+button\b",
-        norm,
-    ):
         return None
 
     wants_generation = re.search(r"\b(?:generate|write|create|build|make)\b", norm)
