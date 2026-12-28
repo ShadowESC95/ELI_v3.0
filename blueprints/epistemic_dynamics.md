@@ -18,7 +18,7 @@ The spine, as the thoughts put it:
 
 | Was | Is |
 |---|---|
-| The reply's figure (`engine._score_response_confidence`, an index from length, grounding, evidence and intent) labelled "high"/"low" by fixed bands | The figure stays what it is, an index. The **chance the reply is right** is that figure calibrated on what earlier turns said of such figures: Platt scaling on the figure's logit, `p = σ(slope·logit(score) + shift)`, fitted by Newton's method on the penalised log-loss with a standard-normal prior on the shift and on the slope's departure from one. With nothing recorded, `p == score`; it moves only as outcomes say it should. |
+| The reply's figure, a hand-made index from length, grounding, evidence and intent, held to a fixed threshold for each reasoning mode | The **chance the reply is right** (`engine._reply_figure`) starts from ELI's own record (`epistemics.experience`): the share of its settled replies that proved right, its class's leaned on that by the strength the classes show, then moved by the settled replies about the same things, each by the words in common. What this reply rests on moves it from there, each feature as far as outcomes have shown it to matter: Platt scaling on the logit, fitted by Newton's method on the penalised log-loss with a standard-normal prior. With nothing recorded it is an even chance. The reasoning loop has no threshold: it goes over an answer again, or asks, on a fault it can name (`_reply_fault`) or a chance under even. |
 | No record of whether figures proved right | Every CHAT reply's figure is put in the evidence ledger (`answer_assessed`, with its class and features: grounded, mode, agents, length, the self-consistency share and entropy, and the model's own confidence in the tokens of the reply). The next turn settles it: a correction (`correction_patterns.is_answer_correction`) → wrong, an endorsement ("thanks", "spot on", `is_endorsement`) → right; anything else leaves it open (`engine._settle_recall_outcome`, the same place the memories behind the answer are settled). |
 | The model's own uncertainty, token by token, never read | A user-facing generation carries a logits processor (`gguf_inference._TokenConfidence`) that reads, at each step, the model's distribution over the vocabulary before sampling (a log-softmax, well under a millisecond beside a decode step) and, one step later, which token was chosen: the chosen token's log-probability and the entropy of the distribution it came from. The reply's summary (mean and least log-probability, the share of tokens chosen at under an even chance, the mean entropy and the first step's) goes onto the turn's facts and into the assessment's features (`epistemics.FEATURES`). A grammar-held call is the grammar's choice, not the model's, and background work is nobody's reply: neither carries the recorder. |
 | Platt scaling on the figure alone | The fit is a logistic regression on the figure's logit **and** the token figures, `p = σ(w·[logit(score), mean_logprob, min_logprob, mean_entropy, low_share] + shift)`, Newton's method on the penalised log-loss with a standard-normal prior about 1 for the score's weight and about 0 for every other weight and the shift. A figure the outcomes have not shown to tell right from wrong keeps no weight; one that has (replies the model was unsure of token by token proving wrong) gains it, and `report(kind)` states every weight. With nothing recorded `p == score`, as before. |
@@ -132,15 +132,17 @@ is kept 90 days, as outcomes are.
 
 ## 12. Gates that ask the evidence (`epistemics.worse_below`)
 
-Three lines decided replies and none had been checked: a bus answer was taken at an aggregate of 0.7,
-memory context under 0.5 was dropped, and a reply grounded under 0.35 was replaced by a hedge. Each
+Lines decided replies and none had been checked: a bus answer was taken at an aggregate of 0.7,
+memory context under 0.5 was dropped, a reply grounded under 0.35 was replaced by a hedge, and a question
+of fact was looked up, or declined, under a line for each reasoning mode (`grounding_escalation`). Each
 line stands, but it is now **asked of the outcomes** before it is applied: whether the settled replies
 whose figure fell below the line proved right less often than those at or above it, a one-sided
 two-proportion test at `z ≥ 1.282` with at least five settled replies on each side. Shown nothing
 (too few on a side), the line holds as it did; shown that replies below it did as well, it opens;
 shown that they did worse, it holds. The figures the gates read ride on every reply's assessment
 (`aggregated`, `memory_conf`, `grounding`, with the path it took and whether memory context was used),
-which is what makes the test possible. A tool result that reports success is trusted by the action's
+which is what makes the test possible. A reply a gate held back is marked with the path it took instead, so
+it never speaks for the replies the gate would have let out. A tool result that reports success is trusted by the action's
 measured reliability once there is history (`evidence_arbitration._score_tool_result`), the fixed 0.86
 only until then.
 
@@ -150,7 +152,7 @@ only until then.
 |---|---|---|---|
 | `route` (`engine._assess_route`, where the sentence's route is decided) | the route's own confidence, calibrated per stage (a rule, the parser, the resolver, the chat fallback) | how far down the stages it was read; whether the command parser read it the same way | the next user turn: a correction, a complaint about ELI or a redo settles it wrong; moving on settles it right (a misroute draws a complaint, a right route the next request). An autonomous turn settles nothing. |
 | `act` (`urges.act`, something made of a moment of ELI's own; `goal_execution.execute_goal`, a change a goal made by itself) | the base rate of acts of that kind standing; for a goal's step, the chance its plan was given | how long the user had been quiet | taken back by the user (`building.apply` undo, `urges.undone`, "undo that") → wrong; nobody took it back for a day (`urges._settle_stood`) → right. ELI asks before a goal's step of a kind that was put back more often than it stood (`authority_gate.doubted`). A kind whose rate falls under that of acts as a whole is let go of, and the thought says so. |
-| `proposal` (`self_improvement.propose_candidate`) | an even chance, calibrated per verdict (fixed, unchanged, inconclusive) | how often the failure it answers recurred | rejected or regressing → wrong at once; adopted and through probation → right; rolled back → wrong (`_settle_proposal`). Each diagnosed failure is a thought in the Upgrade Bay. |
+| `proposal` (`self_improvement.propose_candidate`) | the share of proposals with that verdict (fixed, unchanged, inconclusive) that proved right, calibrated | how often the failure it answers recurred | rejected or regressing → wrong at once; adopted and through probation → right; rolled back → wrong (`_settle_proposal`). Each diagnosed failure is a thought in the Upgrade Bay. |
 | `recall` (§4) | the ranking score | accessibility, importance, overlap, agreement | the reply it was shown to |
 
 The awareness bars the rooms show are measured where they can be: evidence confidence and uncertainty
