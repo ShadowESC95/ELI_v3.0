@@ -49,7 +49,8 @@ def test_provenance_questions_route_to_the_last_response_trace(text):
 
 
 def test_the_live_question_is_labelled_traceably():
-    assert "provenance" in _via("where are you getting this information?")
+    got = route("where are you getting this information?")
+    assert _via("where are you getting this information?") == "parser.last_turn" and got["args"]["about"] == "source"
 
 
 def test_provenance_route_demands_grounding():

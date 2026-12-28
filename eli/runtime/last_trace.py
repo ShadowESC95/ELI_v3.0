@@ -96,6 +96,16 @@ def sureness(trace: Dict[str, Any]) -> str:
     return f"an action that has worked {float(c):.0%} of the time here" if isinstance(c, (int, float)) else ""
 
 
+def how_sure(trace: Dict[str, Any]) -> str:
+    """The answer to "how sure are you about that?": what is on record for the last reply, never a fresh guess."""
+    if not trace:
+        return "I have no reply on record before this one, so there is nothing to say how sure I was of."
+    sure = sureness(trace)
+    if not sure:
+        return "No chance was recorded for my last reply."
+    return f"My last reply was {'given ' if trace.get('probability') is not None else ''}{sure}."
+
+
 def trace_header_line(trace: Dict[str, Any]) -> str:
     """One plain line ahead of the trace, made from the trace's own fields."""
     if not trace:

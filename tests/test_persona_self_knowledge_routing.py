@@ -16,10 +16,7 @@ from eli.execution.routing.command_parser import is_identity_depth_followup
 def test_persona_self_knowledge_stays_chat(question):
     r = route(question)
     assert r["action"] == "CHAT"
-    assert r["meta"]["matched_by"] in {
-        "identity.persona_chat",
-        "eli.followup.identity_depth",
-    }
+    assert r["meta"]["matched_by"] == "parser.who"
 
 
 @pytest.mark.parametrize("question", [

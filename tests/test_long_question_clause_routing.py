@@ -153,7 +153,7 @@ def test_question_rx_distinguishes_asking_from_requesting():
 
 def test_a_report_is_not_a_repo():
     """'repo' matched inside 'report', so 'broken ... morning report' was routed as a codebase audit."""
-    from eli.execution.router_enhanced import _eli_phase10_is_codebase_audit_request as audit
+    from eli.execution.routing.own_code import route_code_question as audit
     assert not audit("the old one is broken now anyway. What's the morning report?")
     assert not audit("is the engineer around, status please")
     assert audit("audit the repo for missing imports")
@@ -164,11 +164,12 @@ def test_a_report_is_not_a_repo():
                                   "how is the engine in my car running", "what's the status of the oil pipeline"])
 def test_a_router_or_engine_of_the_world_is_not_elis_codebase(said):
     """Each of these ran a codebase RUNTIME_AUDIT of ELI's own code at 0.99."""
-    from eli.execution.router_enhanced import _eli_phase10_is_codebase_audit_request as audit, route
+    from eli.execution.router_enhanced import route
+    from eli.execution.routing.own_code import route_code_question as audit
     assert not audit(said)
     assert route(said)["action"] != "RUNTIME_AUDIT"
 
 
 def test_elis_own_parts_still_get_the_codebase_audit():
-    from eli.execution.router_enhanced import _eli_phase10_is_codebase_audit_request as audit
+    from eli.execution.routing.own_code import route_code_question as audit
     assert audit("how is your router doing") and audit("audit router_enhanced") and audit("check the executor_enhanced.py")

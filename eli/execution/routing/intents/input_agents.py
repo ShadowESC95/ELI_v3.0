@@ -1,4 +1,4 @@
-"""Pointer/keyboard input control and agent-attribution questions ('which agents contributed')."""
+"""Pointer control: clicks where the pointer or the gaze is."""
 from __future__ import annotations
 
 import re
@@ -25,54 +25,5 @@ def route_input_agents(text: str, raw: str, low: str, text_l: str):
         if re.search(r"\bclick\s+(?:it|that|this|here|there)\b", low):
             return _mk("GAZE_CLICK", {"button": "left"}, 0.94, matched_by="gaze.click.left")
 
-
-    if re.search(
-        r"^\W*(?:(?:a|an|the|full|quick)\s+)*(?:runtime\s+audit|system\s+audit|health\s+check|diagnostics?)\W*$"
-        r"|\b(run a full runtime audit|run full runtime audit|what'?s actually broken|what is actually broken)\b"
-        r"|\b(perform|do|run|wanna run|want to run|let'?s run)\b.{0,30}\b(full.?time\s+audit|full\s+audit|runtime audit|system audit|audit)\b"
-        r"|\b(fulltime|full.time)\s+audit\b"
-        r"|\bdo an? audit\b"
-        r"|\b(?:run|do|perform|start|execute)\s+(?:a\s+)?full\s+(?:runtime|system)\b"
-        r"|\bcheck (the\s+)?(runtime|system|modules?|pipeline)\b",
-        low,
-    ):
-        return _mk("RUNTIME_AUDIT", {}, 0.95, matched_by="audit.runtime.preempt",
-                   need_grounding=True, task_family="grounded_audit")
-
-    if re.search(r"\b(confidence in your last response|which agents contributed|agents contributed|grounded trace|trace metadata)\b", low):
-        return _mk("CHAT", {"message": raw}, 0.98,
-                   matched_by="cognition.trace.chat_handoff",
-                   allow_chat_without_evidence=False)
-
-    if re.search(r"\b(memory system|memory runtime|how does your memory work internally|which files|which db tables|which functions)\b", low):
-        return _mk("EXPLAIN_MEMORY_RUNTIME", {}, 0.99, matched_by="router.memory_status_to_grounded", allow_chat_without_evidence=False)
-
-    _asking_about_all_modes = re.search(
-        r"\b(all|every|each|how many|list|explain|full|describe|detail|difference|differ|compare|what are|tell me about|tell me all|tell me everything|what do|how do|modes?\s+you\s+have|modes?\s+does|all.*mode|every.*mode)\b",
-        low,
-    )
-    if not _asking_about_all_modes and (
-        re.fullmatch(r"(?:what(?:'s| is)|which is|tell me|show me)?\s*(?:your|eli'?s|the|my)?\s*(?:current|active)?\s*reasoning mode(?:\s*,?\s*eli)?\??", low)
-        or re.search(r"\b(?:what(?:'s| is)|which|current|active)\b.{0,40}\breasoning mode\b", low)
-    ):
-        return _mk("REASONING_MODE_STATUS", {}, 0.995, matched_by="reasoning.mode_status", allow_chat_without_evidence=False)
-
-    _is_mode_correction = bool(re.search(
-        r"\byou('?re| are| were)\s+not\b|\bnot\s+in\b|\bwhat\s+are\s+you\s+talking\s+about\b"
-        r"|\bthat('?s| is| was)\s+not\b|\byou\s+said\b|\bnot\s+(?:quick|normal|advanced|research|expert)\b",
-        low))
-    if (_asking_about_all_modes and not _is_mode_correction
-            and re.search(r"\b(reasoning modes?|modes)\b", low)):
-        return _mk(
-            "EXPLAIN_ALL_REASONING_MODES", {},
-            0.99,
-            matched_by="reasoning.all_modes_grounded",
-            allow_chat_without_evidence=False,
-            need_grounding=True,
-            task_family="grounded_audit",
-        )
-
-    if re.search(r"\b(cognition pipeline|input to output|every step|no vague descriptions)\b", low):
-        return _mk("CHAT", {"message": raw}, 0.95, matched_by="router.cognition_status_to_chat")
 
     return None

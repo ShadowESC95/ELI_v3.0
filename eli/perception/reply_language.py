@@ -14,9 +14,8 @@ from __future__ import annotations
 import importlib.resources
 import json
 import re
-import threading
 import unicodedata
-from typing import Optional
+from functools import lru_cache
 
 from eli.utils.log import get_logger
 
@@ -26,25 +25,29 @@ _SCRIPTS = {"CJK": "zh", "HIRAGANA": "ja", "KATAKANA": "ja", "HANGUL": "ko", "CY
             "ARABIC": "ar", "HEBREW": "he", "DEVANAGARI": "hi", "THAI": "th"}
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?", re.UNICODE)
 
-_ENGLISH: Optional[set] = None
-_LOCK = threading.Lock()
+_EVERYDAY = "us_gold.json"
 
 
-def _english_words() -> set:
-    global _ENGLISH
-    with _LOCK:
-        if _ENGLISH is None:
-            words: set = set()
-            try:
-                import misaki.data as data
-                for name in ("us_gold.json", "us_silver.json"):
-                    with importlib.resources.open_text(data, name) as fh:
-                        words |= {k.lower() for k in json.load(fh)}
-            except Exception:
-                log.debug("[TTS] misaki's English dictionaries unavailable; every Latin-script reply is English",
-                          exc_info=True)
-            _ENGLISH = words
-    return _ENGLISH
+@lru_cache(maxsize=None)
+def _dictionary(name: str) -> frozenset:
+    """The words of one of misaki's English dictionaries, lower case; none when it is not installed."""
+    try:
+        import misaki.data as data
+        with importlib.resources.open_text(data, name) as fh:
+            return frozenset(k.lower() for k in json.load(fh))
+    except Exception:
+        log.debug("[TTS] misaki's English dictionary %s is unavailable; every Latin-script reply is English", name, exc_info=True)
+        return frozenset()
+
+
+def is_an_english_word(word: str) -> bool:
+    """Whether a word is one as written, by the checked dictionary (the larger one lists slips and rare names too)."""
+    return str(word or "").lower() in _dictionary(_EVERYDAY)
+
+
+@lru_cache(maxsize=1)
+def _english_words() -> frozenset:
+    return _dictionary(_EVERYDAY) | _dictionary("us_silver.json")
 
 
 def _script(ch: str) -> str:

@@ -1095,6 +1095,18 @@ _VOLUME_ASKED = re.compile(
     re.I)
 
 
+_GRID = re.compile(r"^\W*(\d{1,2})\s*(?:x|×|by)\s*(\d{1,2})(?:\s*(?:grid|layout|windows?))?[\s.!?]*$", re.I)
+
+
+def grid_said(text: str) -> Optional[Dict[str, Any]]:
+    """The window grid a message is and nothing else ("2x2 grid", "four by two"); "tree" is how a three is heard."""
+    found = _GRID.match(in_digits(re.sub(r"\btree\b", "three", str(text or ""), flags=re.I)))
+    cols, rows = (int(n) for n in found.groups()) if found else (0, 0)
+    if not (1 <= cols <= 8 and 1 <= rows <= 8):
+        return None
+    return _mk("TILE_WINDOWS", {"cols": cols, "rows": rows, "grid": [cols, rows]}, 0.97, matched_by="parser.grid")
+
+
 def volume_said(text: str) -> Optional[Dict[str, Any]]:
     """The VOLUME route for a message that names the volume and what to do with it, or None.
     Absolute when a level is named without a direction ({"level", "percent", "mode": "absolute"}),
@@ -1167,8 +1179,10 @@ def literals() -> Dict[str, str]:
     by those too, and CHAT never."""
     from eli.tools.registry.capabilities_doc import _C
     from eli.cognition.llm_intent import _EXPLICIT_ONLY_ACTIONS, _INTERNAL_ACTIONS
+    from eli.execution.effectors import registry
     out: Dict[str, str] = {}
-    out.update(_declared_sayings())
+    out.update({" ".join(said.lower().split()).strip(" .!?"): action
+                for action, sayings in registry.facet_values("whole").items() for said in sayings})
     for action, (category, _desc, phrases) in _C.items():
         if action in _INTERNAL_ACTIONS or action in _EXPLICIT_ONLY_ACTIONS or category == "ELI's world":
             continue
@@ -1310,6 +1324,15 @@ def is_identity_depth_followup(user_input: Any) -> bool:
         r"|tell me more|what else|go on|elaborate|expand)\b", low))
 
 
+_GO_ON = re.compile(r"(?:(?:yeah|yes|sure|ok|okay|please)\s+)?(?:continue|go\s+on|go\s+ahead|go|more|proceed|keep\s+going|carry\s+on|expand|"
+                    r"(?:elaborate|explain)(?:\s+more)?|be\s+more\s+detailed)(?:\s+please)?", re.I)
+
+
+def asks_to_go_on(text: Any) -> bool:
+    """Whether a message only asks for more of what was just said ("go on", "tell me more", "go deeper")."""
+    return bool(_GO_ON.fullmatch(" ".join(str(text or "").split()).strip(" .,!?:;"))) or is_identity_depth_followup(text)
+
+
 def _something_open() -> bool:
     """ELI has left something a reply may answer: an offer, a detail asked for or a listing (pending_proposal), a
     habit, code-fix or install offer, a game in its rooms, or someone in them ("I give up" is a move in a
@@ -1411,8 +1434,13 @@ def echoes_elis_prompt(text: str) -> bool:
     return sum(h.strip("- ").lower() in low for h in _EVIDENCE_BLOCK_STARTS) >= 2
 
 
-_TASK_FORMS = frozenset(("run", "start", "launch", "start up"))
-_TASK_TAIL = re.compile(r"[\s,.!?]*(?:now|please|for me|again|real quick|quickly)?[\s,.!?]*$", re.I)
+_SHOW_ME = re.compile(r"^(?:show|give|get|see|check)\s+(?:me\s+)?", re.I)
+_WHAT_IS_YOUR = re.compile(r"^(?:what|how)(?:'?s|\s+is|\s+are)\s+your\s+", re.I)
+_OF_ELIS = re.compile(r"\s+(?:for|of|on|in|to)\s+(?:your\b|yourself\b|eli\b).*$", re.I | re.S)
+_DOES_A_TASK = re.compile(r"^(?:run|start(?:\s+up)?|launch|do|perform|carry\s+out)\s+(?P<task>.+)$", re.I | re.S)
+_ELIS_SCOPE = re.compile(r"\b(?:your|yours|yourself|eli|everything|all|every|modules?|runtime|system|pipeline|memory|world|labs)\b(?!.*\b(?:my|our|files?|code|codebase)\b)", re.I)
+_TASK_SCOPE = re.compile(r"\s+(?:for|of|on|across|covering|over)\s+.*$", re.I | re.S)
+_TASK_TAIL = re.compile(r"[\s,.!?]*(?:(?:now|please|for me|again|real quick|quickly)[\s,.!?]*|and\s+(?:tell|show)\s+me\b[^.!]*[\s,.!?]*)*$", re.I)
 
 
 @lru_cache(maxsize=1)
@@ -1426,15 +1454,21 @@ def _tasks() -> Dict[str, Tuple[str, Dict[str, Any]]]:
     return out
 
 
+_GOAL = re.compile(r"^(?:execute|run)\s+(?:the\s+)?goal\b[\s:]*(.*)$", re.I | re.S)
 _SHELL_PREFIX = re.compile(r"^(?:execute|shell|terminal|run\s+in\s+(?:the\s+)?(?:shell|terminal))\s*:\s*(.+)$", re.I | re.S)
 
 
+def _plain_saying(said: str) -> str:
+    """A saying without what does not tell it from another: capitals, "the", "your", the marks around it."""
+    return " ".join(re.sub(r"\b(?:the|an?|your)\s+", "", " ".join(re.sub(r"['’]", "", str(said or "").lower()).replace("_", " ").split()).strip(" .!?`")).split())
+
+
 @lru_cache(maxsize=1)
-def _declared_sayings() -> Dict[str, str]:
-    """{a saying as said: its action}: the `whole` sayings the catalogue declares. A declared saying is the
-    explicit way to ask, so it names an internal or explicit-only action too."""
+def _declared_sayings() -> Dict[str, Tuple[str, Dict[str, Any]]]:
+    """{a saying as said: (its action, its arguments)}: the `whole` sayings the catalogue declares. A declared saying is
+    the explicit way to ask, so it names an internal or explicit-only action too."""
     from eli.execution.effectors import registry
-    return {" ".join(said.lower().split()).strip(" .!?"): action
+    return {_plain_saying(said): (action, dict(sayings[said]) if isinstance(sayings, dict) else {})
             for action, sayings in registry.facet_values("whole").items() for said in sayings}
 
 
@@ -1462,13 +1496,21 @@ def searched_in(cmd: "Command") -> Optional[Dict[str, Any]]:
     return _mk(action, {"query": query}, 0.92, matched_by="parser.search_store", entities={"store": m.group(1), "query": query})
 
 
-def task_named(cmd: "Command") -> Optional[Dict[str, Any]]:
-    """The action a "run / start / launch" command carries out when its object is one of ELI's own tasks
-    ("run diagnostics", "start a pomodoro"); None when it names something else (an app, for the frames)."""
-    if cmd.said.lower() not in _TASK_FORMS:
+def task_named(said: str) -> Optional[Dict[str, Any]]:
+    """The action an instruction to run, start or do something carries out when that is one of ELI's own tasks ("run
+    diagnostics", "do a mic check"); None when it names something else (an app, for the frames). A task that is a
+    declared saying means ELI's own by itself, so it may be given a scope ("a full system audit of your memory"),
+    unless its action takes one (a file audit of a folder)."""
+    from eli.execution.effectors import registry
+    told = _DOES_A_TASK.match(str(said or "").strip())
+    if not told:
         return None
-    thing = " ".join(_ARTICLE.sub("", _TASK_TAIL.sub("", cmd.object)).lower().split())
+    thing = " ".join(_ARTICLE.sub("", _TASK_TAIL.sub("", told.group("task"))).lower().split())
+    scoped = _TASK_SCOPE.sub("", thing)
     hit = _tasks().get(thing)
+    if hit is None and _ELIS_SCOPE.search(thing[len(scoped):]) and _plain_saying(scoped) in _declared_sayings() and scoped in _tasks():
+        if not set(registry.facets_of(_tasks()[scoped][0]).get("takes") or ()) - {"question"}:
+            hit = _tasks()[scoped]
     if hit is None:
         return None
     action, args = hit
@@ -1484,9 +1526,9 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     `literals=False` reads frames only. None leaves the sentence to the rules."""
     if echoes_elis_prompt(raw):
         return None
-    volume = volume_said(raw)
-    if volume is not None:
-        return volume
+    named = volume_said(raw) or grid_said(raw)
+    if named:
+        return named
     shell = _SHELL_PREFIX.match(str(raw or "").strip())
     if shell and shell.group(1).strip():
         return _mk("SHELL_EXEC", {"cmd": shell.group(1).strip()}, 0.95, matched_by="parser.shell_prefix",
@@ -1497,17 +1539,29 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     here = searched_here(raw)
     if here:
         return here
-    declared = _declared_sayings().get(" ".join(str(_instruction(raw) or raw).lower().split()).strip(" .!?"))
+    told = str(_instruction(raw) or raw)
+    goal = _GOAL.match(told.strip())
+    if goal:
+        return _mk("EXECUTE_GOAL", {"goal": goal.group(1).strip()}, 0.95, matched_by="parser.goal")
+    declared = next((found for words in (raw, told, _SHOW_ME.sub("", told), _OF_ELIS.sub("", told), _WHAT_IS_YOUR.sub("", told))
+                     if (found := _declared_sayings().get(_plain_saying(words)))), None)
     if declared:
-        return _mk(declared, {}, 0.92, matched_by="parser.saying", entities={"said": raw})
+        from eli.execution.effectors import registry
+        action, args = declared
+        if "question" in (registry.facets_of(action).get("takes") or ()):
+            args = {**args, "question": raw}
+        return _mk(action, args, 0.92, matched_by="parser.saying", entities={"said": raw})
+    task = task_named(_instruction(raw) or "")
+    if task is not None:
+        return task
     cmd = read(raw)
     if cmd is None:
         return None if strict or not literals else _literal(_instruction(raw) or raw)
     phrase = None if strict else _literal(cmd.text)
     named = phrase if literals else None
-    task = task_named(cmd) or searched_in(cmd)
-    if task is not None:
-        return task
+    stored = searched_in(cmd)
+    if stored is not None:
+        return stored
     pronoun = bool(_PRONOUN.match(_AGAIN.sub("", cmd.object).strip()))
     for frame in FRAMES:
         if frame.verb not in cmd.verbs or (strict and not frame.strict and not pronoun):
@@ -1527,12 +1581,13 @@ def route_command_tail(text: str, raw: str, low: str, text_l: str) -> Optional[D
     return route_command(text, raw, low, text_l, literals=False)
 
 
-_ASKS_FOR_IT = re.compile(r"^\W*(?:what|which|where|who|how\s+(?:many|much)|show|list|print|tell\s+me|give\s+me|analy[sz]e)\b",
-                          re.I)
-_WHOSE = {"your": r"(?:your|the|in)", "my": r"my"}
+_ASKS_FOR_IT = re.compile(r"^\W*(?:what|which|where|who|how\s+(?:many|much)|show|list|print|tell\s+me|give\s+me|analy[sz]e|"
+                          r"count|(?:the\s+)?(?:total\s+)?number\s+of)\b", re.I)
+_TOLD_TO_REPORT = re.compile(r"\byou\s+(?:(?:need|have|ought)\s+to|should|must)\s+(?:show|list|print|tell\s+me|give\s+me|analy[sz]e|count)\b[^.?!]*", re.I)
+_WHOSE = {"your": r"(?:your|the|in)", "my": r"my", "own": r"your(?:\s+own)?"}
 
 
-_HOW_MANY = r"(?:how\s+many|(?:the\s+)?(?:total\s+)?(?:number|count)\s+of)\s+(?:(?:your|the)\s+)?"
+_HOW_MANY = r"(?:how\s+many(?:\s+of)?|(?:the\s+)?(?:total\s+)?(?:number|count)\s+of|^\W*count)\s+(?:(?:your|the|my)\s+)?(?:stored\s+)?"
 _SOMEONE_ELSE = re.compile(r"\b(?:a|an|someone|somebody|people|person|persons|human|humans|brains?|he|she|they|"
                            r"his|her|their|its)\b", re.I)
 
@@ -1547,12 +1602,28 @@ def _reported_things() -> Tuple[Tuple["re.Pattern", str, Dict[str, Any]], ...]:
         for thing, args in reports.items():
             whose, _, noun = thing.partition(" ")
             said = r"\s+".join(re.escape(w) for w in noun.split())
-            things.append((len(noun), re.compile(rf"\b{_WHOSE[whose]}\s+{said}\b", re.I), action, dict(args)))
+            asked = rf"\b{_WHOSE[whose]}\s+{said}\b"
+            if whose == "your" and noun.endswith("s"):
+                asked += rf"|^\W*(?:what|which)\s+{said}\s+(?:have|do|did)\s+you\b"
+            things.append((len(noun), re.compile(asked, re.I), action, dict(args)))
     for action, counts in registry.facet_values("counts").items():
         for noun, args in counts.items():
             said = r"\s+".join(re.escape(w) for w in noun.split())
             things.append((len(noun) + 1, re.compile(rf"\b{_HOW_MANY}{said}\b", re.I), action, {**args, "_counted": True}))
     return tuple((p, a, args) for _n, p, a, args in sorted(things, key=lambda t: -t[0]))
+
+
+_OF_ITSELF = (r"(?:\s+(?:(?:at\s+)?(?:all|anything)|about\s+yourself|from\s+(?:(?:your|the|any)\s+)?(?:\w+\s+)?(?:mistakes?|failures?|"
+              r"errors?|experience|it|them|that)|lately|recently|so\s+far|over\s+time|today|yet|(?:this|last|the\s+last)\s+[\w\s]+))*\s*[?.!]*$")
+
+
+@lru_cache(maxsize=1)
+def _own_changes() -> Tuple[Tuple["re.Pattern", str, Dict[str, Any]], ...]:
+    """(what ELI has done to itself as a question says it, the action that reports it, its arguments), from `changed`."""
+    from eli.execution.effectors import registry
+    return tuple((re.compile(rf"^\W*(?:(?:so|and|ok|okay|well|hey|eli)\W+)*(?:(?:what|how)\s+(?:\w+\s+)?)?(?:have|are|did|were)\s+you\s+"
+                             rf"(?:(?:been|just|actually|really|even|ever)\s+)*{r'\s+'.join(verb.split())}{_OF_ITSELF}", re.I),
+                  action, dict(args)) for action, verbs in registry.facet_values("changed").items() for verb, args in verbs.items())
 
 
 _HOW_IT_WORKS = re.compile(r"\bhow\s+(?!many\b|much\b)[^.?!]*?\b(?:works?|working|functions?|operates?|"
@@ -1584,15 +1655,20 @@ def route_report_question(text: str, raw: str, low: str, text_l: str) -> Optiona
     whole = " ".join(str(raw or text or "").split())
     if asked := sum_asked(whole):
         return _mk("CALCULATE", {"sum": asked}, 0.97, matched_by="parser.sum", entities={"said": whole})
-    if not _ASKS_FOR_IT.match(whole):
-        return None
     said = (sentences(whole) or [whole])[0]
+    for asked, action, args in _own_changes():
+        if asked.match(said):
+            return _mk(action, {**args, "question": whole}, 0.9, matched_by="parser.own_change", entities={"said": said})
+    if not _ASKS_FOR_IT.match(whole):
+        told = _TOLD_TO_REPORT.search(whole)
+        if not told:
+            return None
+        said = told.group(0)
     if _WHERE_KEPT.search(said) or _HOW_IT_WORKS.search(said) or _WHAT_YOU_KNOW.match(said):
         return None
-    someone_else = bool(_SOMEONE_ELSE.search(said))
     found = [(m, action, {k: v for k, v in args.items() if k != "_counted"})
              for pattern, action, args in _reported_things()
-             for m in [pattern.search(said)] if m and not (args.get("_counted") and someone_else)
+             for m in [pattern.search(said)] if m and not (args.get("_counted") and _SOMEONE_ELSE.search(said, m.start()))
              and not re.match(r"\s+(?:of|for)\b", said[m.end():], re.I)]
     if len({a for _, a, _ in found}) > 1:
         found = [f for f in found if not re.search(r"\b(?:in|from|inside)\s*$", said[:f[0].start()], re.I)
@@ -1678,7 +1754,7 @@ def this_one(term: str, low: str) -> bool:
     """Whether a thing is named as the one in front of us ("the context window", "my batch size"): ELI's own.
     "a context window", "the biggest context window" and "the context window of llama 3" are anyone's or the
     named one's. `term` is a pattern."""
-    for m in re.finditer(rf"\b(?:the|my|our|your|this)\s+(?:{term})\b", low, re.I):
+    for m in re.finditer(rf"\b(?:the|my|our|your|this)\s+(?:current\s+)?(?:{term})\b", low, re.I):
         if not re.match(r"\s+(?:of|for)\b", low[m.end():], re.I):
             return True
     return False
@@ -1775,7 +1851,7 @@ def route_runtime_question(text: str, raw: str, low: str, text_l: str) -> Option
 
 
 __all__ = ["Command", "searched_in", "task_named", "asks_what_eli_meant", "this_one", "outside_quotes", "FRAMES", "Frame", "SAID_FOR", "clock_time", "duration_seconds", "in_digits", "last_object",
-           "talk", "read_as_talk", "reacts_to_supplied", "is_identity_depth_followup",
+           "talk", "read_as_talk", "reacts_to_supplied", "is_identity_depth_followup", "asks_to_go_on",
            "place_referred_to", "volume_said", "what_was_played", "literals", "read", "route_command",
            "catalogue_phrase", "echoes_elis_prompt", "asking_the_rules", "route_command_tail",
            "route_report_question", "route_runtime_question"]

@@ -46,7 +46,7 @@ def test_stages_pass_by_returning_none():
 
 
 @pytest.mark.parametrize("stage_name,text,action", [
-    ("self_report", "what did you update recently", "SELF_REPORT"),
+    ("self_report", "you are not running mistral", "RUNTIME_STATUS"),
     ("runtime_voice", "list voices", "LIST_VOICES"),
     ("input_agents", "double click", "GAZE_CLICK"),
     ("documents", "what is the weather", "GET_WEATHER"),

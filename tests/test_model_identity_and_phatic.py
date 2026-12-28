@@ -36,7 +36,7 @@ def test_why_did_you_lie_is_correction():
 def test_codebase_health_routes_runtime_audit():
     r = route("How is the codebase?")
     assert r["action"] == "RUNTIME_AUDIT"
-    assert "codebase" in r["meta"]["matched_by"]
+    assert r["args"]["audit_depth"] == "codebase"
 
 
 def test_codebase_health_long_preamble_routes_via_trailing_clause():
@@ -46,7 +46,7 @@ def test_codebase_health_long_preamble_routes_via_trailing_clause():
     )
     r = route(msg)
     assert r["action"] == "RUNTIME_AUDIT"
-    assert "codebase" in r["meta"]["matched_by"]
+    assert r["args"]["audit_depth"] == "codebase"
 
 
 def test_runtime_recheck_correction_routes_runtime_status():

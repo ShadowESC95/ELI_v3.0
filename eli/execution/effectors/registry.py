@@ -23,7 +23,8 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             the user's own (integrations/mcp/server)
   reports   {"your memories": {args}, "my nickname": {args}}: the things of ELI's or the user's that
             the action reports, and the arguments for each; a question asking for one of them is
-            that report (execution/routing/command_parser.route_report_question)
+            that report (execution/routing/command_parser.route_report_question); "own errors" is ELI's only
+            when "your" says so, where "your memories" may be "the memories"
   counts    {"memories": {args}}: the things of ELI's the action counts, and the arguments for each; a
             question asking how many of one there are is that count, unless it names someone else's
   state_of  {"gpu": {args}, "ram": {args}}: what a question about this machine or ELI asks the state of,
@@ -32,9 +33,13 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
   explains  ("slow", "response time", ...): what a question asking why ELI is as it is names, for the
             action that explains it from the runtime ("why are you so slow?")
   runs      {"health check": {args}, ...}: the tasks this action carries out, as the object of "run",
-            "start" or "launch" ("run a health check" is the audit, not an app called that)
-  whole     ("catch me up", ...): sayings that name this action when they are the whole message, though
-            their words are not the action's own (the parser's literals)
+            "start" or "do" ("run a health check" is the audit, not an app called that)
+  changed   {"improved": {args}, ...}: what ELI has done to itself that this action reports, as said after "have you" or
+            "are you" ("are you getting better at anything?", "what have you learned lately?"), not of a subject named
+  parts     ("memory", "knowledge graph", ...): the parts of ELI whose workings this action explains ("how does your
+            memory work internally?", "is the vector index healthy?", execution/routing/own_parts)
+  whole     ("catch me up", ...) or {"memory count": {args}}: sayings that name this action when they are the
+            whole message, though their words are not the action's own (the parser's literals)
   searches  ("plugins", "notes", ...): what this action searches, as the object of a search verb ("search
             plugins for weather" is the plugin search, not the web)
   effect    what carrying it out by itself does, for the approval engine (runtime/approval_engine.ACTION_CLASSES),
@@ -59,7 +64,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "whole", "searches", "effect", "takes", "needs")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "changed", "parts", "whole", "searches", "effect", "takes", "needs")
 _SHOWN = (None, "always", "quick", "raw")
 _DECLARED: Dict[str, Dict[str, Any]] = {}
 CATALOGUE: "OrderedDict[str, tuple]" = OrderedDict()

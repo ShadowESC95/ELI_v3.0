@@ -166,7 +166,7 @@ def test_narrative_running_into_a_later_question_is_not_an_offer(reply):
 
 
 @pytest.mark.parametrize("reply,expected", [
-    ("I can run the test suite for you?", "run the test suite for you"),
+    ("I can run the test suite for you?", "run the test suite for me"),
     ("I'll open the report?", "open the report"),
     ("Here is the summary. Want me to save it?", "save it"),
 ])

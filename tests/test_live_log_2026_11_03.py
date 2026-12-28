@@ -25,9 +25,9 @@ def test_a_remark_joined_to_an_instruction_by_a_slash_is_split():
 
 
 def test_starting_the_audit_is_the_audit_however_it_is_said():
-    for said in ("yes start the audit please", "run_audit", "run the audit", "ok do a full audit", "audit yourself",
-                 "so why did you tell me to type run_audit in order to run the audit?! that is what you said!"):
+    for said in ("yes start the audit please", "run_audit", "run the audit", "ok do a full audit", "audit yourself"):
         assert _action(said) == "RUNTIME_AUDIT", said
+    assert _action("so why did you tell me to type run_audit in order to run the audit?! that is what you said!") == "CHAT", "asks why"
     assert _action("the audit of the accounts is due") != "RUNTIME_AUDIT"
 
 

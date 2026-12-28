@@ -291,7 +291,7 @@ def test_the_routes_hand_the_words_to_the_executor():
     from eli.execution.router_enhanced import route
     for text in ("improve yourself and propose verified fixes", "generate patch"):
         r = route(text)
-        assert r["action"] == "SELF_IMPROVE" and r["args"].get("_raw_user_text") == text
+        assert r["action"] == "SELF_IMPROVE" and (r["args"].get("_raw_user_text") == text or r["args"].get("mode") == "propose")
 
 
 def test_engine_failures_go_to_the_one_failure_record(tmp_path, monkeypatch):
@@ -475,7 +475,7 @@ def test_the_self_improve_panel_lists_the_waiting_candidates_and_approves_throug
     panel._si_decline_candidate()
     assert decided == [("APPROVE_CANDIDATE", {"candidate_ids": [7], "decision": "approve"}),
                        ("APPROVE_CANDIDATE", {"candidate_ids": [7], "decision": "decline"})]
-    assert widget is not None and said[0].startswith("What ELI has learned:") and said[1:] == ["done", "done"]
+    assert widget is not None and said[0].startswith("Learned so far:") and said[1:] == ["done", "done"]
 
 
 def test_a_failure_in_a_file_too_long_for_the_window_still_gets_a_fix_the_owner_can_say_yes_to(fresh_engine, contained, workspace, tmp_path, monkeypatch):

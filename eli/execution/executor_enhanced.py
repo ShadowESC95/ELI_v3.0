@@ -611,51 +611,6 @@ def _gpu_status_report() -> Dict[str, Any]:
     msg = "\n".join(lines)
     return {"ok": True, "gpu": telem, "runtime_snapshot": runtime_snapshot, "content": msg, "response": msg}
 
-def _self_improvement_log_report(limit: int = 5, days: int = 30) -> Dict[str, Any]:
-    try:
-        from eli.runtime.self_improvement import get_self_improvement
-        engine = get_self_improvement()
-        rows = engine.analyze_failures(limit=max(1, int(limit)), days=max(1, int(days)), min_cluster_size=1)
-    except Exception as exc:
-        msg = f"Self-improvement log unavailable: {exc}"
-        return {"ok": False, "error": str(exc), "content": msg, "response": msg}
-
-    rows = sorted(rows or [], key=lambda r: float(r.get("timestamp") or 0.0), reverse=True)
-    if not rows:
-        msg = "No failures are recorded in the self-improvement log for the selected window."
-        return {"ok": True, "failures": [], "content": msg, "response": msg}
-
-    last = rows[0]
-    ts = float(last.get("timestamp") or 0.0)
-    when = datetime.fromtimestamp(ts).isoformat(timespec="seconds") if ts else "unknown"
-    err = str(last.get("error") or "").strip() or "(empty error field)"
-    user_input = str(last.get("user_input") or "").strip()
-    count = int(last.get("occurrence_count") or 1)
-
-    lines = [
-        "Last self-improvement failure:",
-        f"- when: {when}",
-        f"- occurrences: {count}",
-        f"- exact_error: {err}",
-    ]
-    if user_input:
-        preview = user_input.replace("\n", "\\n")
-        if len(preview) > 500:
-            preview = preview[:500] + "..."
-        lines.append(f"- triggering_input_preview: {preview}")
-
-    if len(rows) > 1:
-        lines.append("")
-        lines.append("Recent failures:")
-        for idx, row in enumerate(rows[:limit], 1):
-            row_ts = float(row.get("timestamp") or 0.0)
-            row_when = datetime.fromtimestamp(row_ts).isoformat(timespec="seconds") if row_ts else "unknown"
-            row_err = str(row.get("error") or "").strip() or "(empty error field)"
-            lines.append(f"{idx}. {row_when} | x{int(row.get('occurrence_count') or 1)} | {row_err[:240]}")
-
-    msg = "\n".join(lines)
-    return {"ok": True, "failures": rows[:limit], "content": msg, "response": msg}
-
 def _import_audit_report() -> Dict[str, Any]:
     import importlib
     modules = [
@@ -3770,10 +3725,11 @@ def _eli_profile_scope_infer(question, explicit_scope=""):
     if _re.search(r"\b(show|list|summari[sz]e|tell me|what are|display|read)\b.{0,80}\b(my|stored|profile)?\s*preferences\b", low):
         return "preferences_detail"
 
-    if _re.search(r"\b(dump|show|print|read|display)\b.{0,80}\b(full|complete|entire|all)\b.{0,80}\b(profile|personal memory|memory profile)\b", low):
+    if _re.search(r"\b(dump|show|print|read|display)\b.{0,80}\b(full|complete|entire|all)\b.{0,80}\b(profile|personal memory|memory profile)\b", low) \
+            or _re.search(r"\b(?:give me everything|everything you know|(?:do not|don'?t|without|no|not) summar\w+)\b", low):
         return "full_profile"
 
-    if low in {
+    if low.strip(" .?!") in {
         "what do you know about me",
         "what do you remember about me",
         "what do you remember of me",

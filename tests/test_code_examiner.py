@@ -285,7 +285,7 @@ def test_recalling_the_last_audit_routes_to_examine_not_chat(monkeypatch):
     assert route("pull up each of those 59 findings once more")["action"] == "CHAT"
     monkeypatch.setattr(CE, "get_last_audit", lambda: {"findings": [], "paths": []})
     r = route("pull up each of those 59 findings once more")
-    assert r["action"] == "EXAMINE_CODE" and r["meta"]["matched_by"] == "eli.examine_code_recall"
+    assert r["action"] == "EXAMINE_CODE" and r["meta"]["matched_by"] == "parser.examined_before"
     assert route("pull up that song")["action"] != "EXAMINE_CODE"
 
 

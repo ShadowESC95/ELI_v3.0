@@ -80,34 +80,14 @@ class SelfImproveMixin:
         """Diagnose open failures (unless diagnose is off), then list what ELI has learned, how it went about its tasks
         and the improvements logged in the analysis window."""
         def worker():
-            from eli.runtime import lessons
-            from eli.runtime.self_improvement import DEFAULT_ANALYSIS_DAYS, analysis_lines, get_self_improvement
+            from eli.runtime.self_improvement import analysis_lines, get_self_improvement, learned_lines
             said = []
             if diagnose:
                 try:
                     said += analysis_lines(get_self_improvement().analyze_and_improve()) + [""]
                 except Exception as e:
                     said += [f"The diagnosis could not run: {e}", ""]
-            try:
-                said += ["What ELI has learned:"] + (lessons.lines() or ["nothing yet"])
-            except Exception as e:
-                said.append(f"The lessons could not be read: {e}")
-            try:
-                from eli.planning.work_loop import approach_lines
-                tasks = approach_lines(since=time.time() - DEFAULT_ANALYSIS_DAYS * 86400)
-            except Exception as e:
-                tasks = [f"The tasks could not be read: {e}"]
-            if tasks:
-                said += ["", f"How ELI went about its tasks in the last {DEFAULT_ANALYSIS_DAYS} days:"] + tasks
-            try:
-                rows = get_self_improvement().memory._get_connection().execute(
-                    "SELECT category, description, status FROM improvements WHERE timestamp >= ? ORDER BY timestamp DESC",
-                    (time.time() - DEFAULT_ANALYSIS_DAYS * 86400,)).fetchall()
-            except Exception as e:
-                rows, said = [], said + [f"The improvements could not be read: {e}"]
-            if rows:
-                said += ["", f"Improvements logged in the last {DEFAULT_ANALYSIS_DAYS} days:"]
-                said += [f"[{status or 'pending'}] {category}: {description or ''}" for category, description, status in rows]
+            said += learned_lines()
             self.self_improve_improvements_signal.emit("\n".join(said))
         import threading
         threading.Thread(target=worker, daemon=True).start()

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 
 def queue_and_goals(tmp_path, monkeypatch):
-    """The goal store and the queue in `tmp_path`, holding one task, "g1"."""
+    """The goal store and the queue in `tmp_path`, holding one task, "g1". ELI goes on with it in the owner's pauses only
+    where the test turns that on: that work outlives the test and took a step of the next one's task."""
     from eli.planning import goal_store
     monkeypatch.setenv("ELI_GOAL_STORE", str(tmp_path / "goals.json"))
     monkeypatch.setenv("ELI_PROPOSAL_QUEUE_PATH", str(tmp_path / "queue.jsonl"))
     monkeypatch.setenv("ELI_PROPOSAL_ARCHIVE_PATH", str(tmp_path / "archive.jsonl"))
+    monkeypatch.setenv("ELI_AUTONOMY_TICK", "0")
     monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
     goal_store.upsert_goal({"goal_id": "g1", "title": "Tidy the notes folder", "objective": "move old notes",
                             "cadence_sec": 60})

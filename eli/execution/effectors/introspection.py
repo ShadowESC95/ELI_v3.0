@@ -319,9 +319,12 @@ def _h_name_source_audit(a, args):
 
 def _h_explain_last_response(a, args):
     """Why the last reply was what it was: its trace (what was said and to what, the route, how sure ELI was, the
-    agents and the plan), then the recent dispatch and event telemetry."""
-    from eli.runtime.last_trace import load_last_trace, runtime_telemetry_text, trace_header_line, trace_text
+    agents and the plan), then the recent dispatch and event telemetry; how sure ELI was alone, when that is asked."""
+    from eli.runtime.last_trace import how_sure, load_last_trace, runtime_telemetry_text, trace_header_line, trace_text
     trace = load_last_trace()
+    if (args or {}).get("about") == "sureness":
+        msg = how_sure(trace)
+        return {"ok": bool(trace), "action": a, "content": msg, "response": msg, "report": trace, "evidence_source": "last_trace"}
     telemetry = runtime_telemetry_text()
     msg = "\n\n".join(p for p in (trace_header_line(trace), trace_text(trace), telemetry) if p)
     return {"ok": bool(trace) or bool(telemetry), "action": a, "content": msg, "response": msg, "report": trace,

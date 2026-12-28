@@ -76,6 +76,9 @@ def catalogue() -> List[dict]:
     return [{"category": c, "actions": acts} for c, acts in by_cat.items()]
 
 
+_WHOLE_SYSTEM = tuple(f"{of} {what}" for of in ("full system", "cross-system", "cross system", "full project", "full eli")
+                      for what in ("audit", "wiring", "wiring matrix", "matrix", "status")) + ("frontier status",)
+
 _add("Conversation & persona", "CHAT", "Open conversation / fallback; persona-bound reply", "anything not matching a command", "“how are you”", "“tell me a story”", offered=False)
 _add("Conversation & persona", "EXPLAIN_LAST_RESPONSE", "Explain why ELI gave its previous answer", "“why did you say that”", "“explain your last response”", shown="raw", direct=True)
 _add("Conversation & persona", "CLEAR_CHAT_HISTORY", "Clear the current chat history", "“clear chat history”", "“start a new chat”", shown="quick", explicit=True,
@@ -202,8 +205,12 @@ _add("System status & info", "RAM_USAGE", "Current memory usage", "“how much r
 _add("System status & info", "GPU_STATUS", "GPU/VRAM status", "“gpu status”", "“nvidia-smi”", shown="quick", direct=True, open=True,
      state_of={w: {"explain": True} for w in ("gpu", "gpus", "vram", "cuda", "nvidia", "nvidia-smi", "graphics card", "graphics cards",
                                               "layers", "gpu layers", "n_gpu_layers", "offload", "offloaded", "offloading", "gpu temperature")}, takes={"question": "what is asked about it"})
-_add("System status & info", "SYSTEM_STATS", "Combined system stats", "“system stats”", shown="quick", direct=True, open=True, takes={})
-_add("System status & info", "HARDWARE_PROFILE", "Detected hardware profile", "“show hardware profile”", shown="quick", takes={"apply": "true to use its settings"})
+_add("System status & info", "SYSTEM_STATS", "Combined system stats", "“system stats”", shown="quick", direct=True, open=True, whole=("system stats",), takes={})
+_add("System status & info", "HARDWARE_PROFILE", "Detected hardware profile", "“show hardware profile”", shown="quick", runs={f"hardware {what}": {} for what in ("profile", "benchmark", "scan")},
+     whole={**{f"{of} {what}": {} for of in ("hardware", "system") for what in ("profile", "benchmark", "scan")},
+            **{f"{which} model should i {how}": {} for which in ("what", "which") for how in ("use", "run")}, "which model do you recommend": {},
+            **{f"{how} {of}{what}": {} for how in ("optimise", "optimize") for of in ("", "my ") for what in ("model", "settings", "parameters", "config")},
+            "apply hardware recommendation": {"apply": True}}, takes={"apply": "true to use its settings"})
 _add("System status & info", "GET_STATUS", "General status", "“status”", takes={})
 _add("System status & info", "CALCULATE", "Work out a sum exactly", "“what is 17.5 * 240 + 12”", shown="quick", direct=True, open=True, takes={"sum": "the sum in figures, with + - * / ( )"}, needs=("sum",))
 _add("System status & info", "TIME", "Current time", "“what time is it”", shown="quick", direct=True, open=True, takes={})
@@ -228,40 +235,75 @@ _add("Grounded introspection", "RUNTIME_STATUS", "Live runtime: model, ctx, GPU 
      state_of={w: {} for w in ("settings", "parameters", "params", "config", "configuration", "cpu", "threads", "thread count",
                                "n_threads", "provider", "inference provider", "llm provider", "model provider", "backend",
                                "model name", "model path", "model file", "model size", "model weights", "quant",
-                               "quantization", "quantisation")}, takes={})
+                               "quantization", "quantisation", "inference temperature", "inference temp", "generation temperature", "generation temp",
+                               "sampling temperature")},
+     whole=tuple(f"{of} {what}" for of in ("runtime", "system") for what in ("status", "report", "health", "check")) + ("runtime stats", "what are your system stats", "runtime status — everything", "check model", "look at model", "what's your temperature", "what temperature are you running at", "what temp are you running at",
+            "what temperature are you using", "what temperature are you set to"), takes={})
 _add("Grounded introspection", "RUNTIME_AUDIT", "Full runtime audit (what's broken/missing)", "“run a full runtime audit”", shown="quick", direct=True,
      runs={w: {} for w in ("diagnostics", "diagnostic", "health check", "runtime audit", "system audit", "full audit",
-                              "full runtime audit", "full system audit", "audit", "self check", "self-check")}, takes={})
-_add("Grounded introspection", "IMPORT_AUDIT", "Which imports are failing/missing", "“what imports are failing”", shown="raw", direct=True, takes={})
-_add("Grounded introspection", "RESOLVE_RUNTIME_PATHS", "Resolved paths of critical files", "“show the resolved runtime paths”", shown="always", direct=True, takes={})
-_add("Grounded introspection", "GUI_RUNTIME_AUDIT", "Audit GUI wiring with file-read proof", "“audit your gui file”", "“scan the gui runtime wiring and prove every hook”", shown="raw", direct=True, takes={"question": "what is asked about it"})
-_add("Grounded introspection", "DIAGNOSE_WRAPPERS", "Show the executor middleware/wrapper chain", "“show the executor wrapper chain”", shown="quick", offered=False, takes={})
-_add("Grounded introspection", "COGNITION_STATUS", "Cognition runtime status", "“cognition status”", shown="quick", direct=True, open=True, takes={})
+                              "full runtime audit", "full system audit", "audit", "self check", "self-check")},
+     whole=("diagnostics", "health check", "runtime audit", "system audit", "full audit", "full runtime audit", "run audit", "audit now", "self audit",
+            "what's actually broken", "what is actually broken", "check runtime", "check system", "check modules", "check pipeline")
+           + tuple(f"audit {what}" for what in ("yourself", "your self", "runtime", "system", "pipeline", "agents", "own code", "own codebase"))
+           + tuple(f"{look} {which}{what}" for look in ("audit", "test", "check", "verify") for which in ("", "all ", "every ")
+                   for what in ("agents", "agent", "systems", "system", "modules", "module", "components", "component", "pipeline")), takes={})
+_add("Grounded introspection", "IMPORT_AUDIT", "Which imports are failing/missing", "“what imports are failing”", shown="raw", direct=True,
+     whole=tuple(f"{which} imports are {how}{now}" for which in ("what", "which") for how in ("failing", "missing", "broken", "failing or missing") for now in ("", " right now")), takes={})
+_add("Grounded introspection", "RESOLVE_RUNTIME_PATHS", "Resolved paths of critical files", "“show the resolved runtime paths”", shown="always", direct=True,
+     whole=tuple(f"{how}runtime paths{of}" for how in ("", "resolved ") for of in ("", " for every critical file", " for every critical file you depend on")), takes={})
+_add("Grounded introspection", "GUI_RUNTIME_AUDIT", "Audit GUI wiring with file-read proof", "“audit your gui file”", "“scan the gui runtime wiring and prove every hook”", shown="raw", direct=True,
+     runs={w: {} for w in ("gui audit", "gui runtime audit", "gui file audit")}, whole=("gui runtime audit", "gui audit", "audit the gui") + tuple(f"{how} {of}gui file{full}" for how in ("audit", "read")
+                                                                       for of in ("", "audio ", "whole ", "entire ") for full in ("", " in full")), takes={"question": "what is asked about it"})
+_add("Grounded introspection", "DIAGNOSE_WRAPPERS", "Show the executor middleware/wrapper chain", "“show the executor wrapper chain”", shown="quick", offered=False,
+     whole=tuple(f"{of}{what} {how}" for of in ("", "executor ") for what in ("wrapper", "middleware") for how in ("chain", "stack", "table"))
+           + ("diagnose wrappers", "list executor wrappers", "list wrappers", "what wraps the executor"), takes={})
+_add("Grounded introspection", "COGNITION_STATUS", "Cognition runtime status", "“cognition status”", shown="quick", direct=True, open=True,
+     whole=("cognition status", "cognition runtime status", "cognition stats", "cognition report", "cognition check", "cognition health"), takes={})
 _add("Grounded introspection", "EXPLAIN_COGNITION_RUNTIME", "Explain the cognition runtime verbatim", "“explain your cognition runtime”", shown="raw", direct=True, open=True,
+     parts=("your cognition", "cognition pipeline", "cognitive pipeline", "cognition runtime", "reasoning pipeline", "input to output", "memory input to output",
+            "your agents", "the agents", "agent bus"),
      explains=("slow", "slower", "slowly", "fast", "faster", "speed", "response time", "reply time", "latency",
                "taking so long", "take so long", "takes so long", "taking long", "lag", "lagging",
                "tokens per second", "tokens a second", "tokens/s", "tok/s", "tk/s", "t/s", "token rate",
                "generation speed", "eval speed", "prompt eval", "eval rate", "throughput"),
      state_of={**{w: {"diagnostic_focus": "inference_ram"} for w in ("ram", "inference ram")},
                **{w: {"diagnostic_focus": "inference_runtime"} for w in ("context", "context window", "context size", "context length",
-                                                                        "ctx", "n_ctx", "batch", "batch size", "n_batch")}}, takes={"question": "what is asked about it"})
+                                                                        "ctx", "n_ctx", "batch", "batch size", "n_batch", "max_tokens", "max tokens",
+                                                                        "inference runtime")}}, takes={"question": "what is asked about it"})
 _add("Grounded introspection", "EXPLAIN_GGUF_DIAGNOSTICS", "Live GGUF load/inference compatibility report (runtime version, preflight, last load error)", "“gguf errors”", "“why won't nemotron load”", "“empty response from the model”", shown="quick", direct=True, takes={"question": "what is asked about it"})
 _add("Grounded introspection", "EXPLAIN_FAILURE_LOG", "Grounded executor failure log from agent.sqlite3 (not GGUF console lines)", "“what are the failures”", "“show the failure log”", "“what's tripping you up”", shown="quick", direct=True, takes={"question": "what is asked about it"})
 _add("Grounded introspection", "EXPLAIN_LAST_FAILURE", "Explain the most recent grounded or executor failure", "“what was the last failure”", shown="quick", direct=True, takes={"question": "what is asked about it"})
 _add("Grounded introspection", "MEMORY_STATUS", "Memory subsystem status / counts, and what the memories hold", "“how is your memory doing”", "“what do your memories contain”", shown="raw", direct=True,
-     reports={"your memories": {"memory_scope": "contents"}, "your memory": {"memory_scope": "contents"}},
-     counts={"memories": {"memory_scope": "count_only"}, "memory rows": {"memory_scope": "count_only"},
-             "conversation turns": {"memory_scope": "count_only"}},
+     reports={"your memories": {"memory_scope": "contents"}, "your memory": {"memory_scope": "contents"},
+              "your recent memories": {"memory_scope": "recent_processing"}, "your latest memories": {"memory_scope": "recent_processing"}},
+     counts={w: {"memory_scope": "count_only"} for w in ("memories", "memory rows", "memory entries", "conversation turns")},
+     changed={w: {"memory_scope": "recent_processing"} for w in ("been learning", "been remembering", "been processing", "remembered lately", "remembered recently")},
+     whole={**{w: {"memory_scope": "count_only"} for w in ("memory count", "memories count", "memory rows", "count memory")},
+            **{f"{when} {what}": {"memory_scope": "recent_processing"} for when in ("recent", "latest")
+               for what in ("memories", "memory activity", "memory processing", "memory updates")}},
      runs={w: {"memory_scope": "health"} for w in ("memory check", "memory health check")}, takes={})
 _add("Grounded introspection", "MEMORY_STATS", "Memory statistics", "“memory stats”", open=True, takes={})
-_add("Grounded introspection", "EXPLAIN_MEMORY_RUNTIME", "Explain the memory runtime verbatim (4 DBs)", "“how does your memory work”", "“explain exactly how your memory works internally”", shown="raw", direct=True, takes={})
-_add("Grounded introspection", "AWARENESS_STATUS", "What ELI is currently aware of", "“what are you aware of”", shown="quick", takes={})
-_add("Grounded introspection", "FRONTIER_STATUS", "Full system wiring matrix", "“run a full system wiring matrix”", shown="quick", takes={"question": "what is asked about it"})
-_add("Grounded introspection", "ELI_IDENTITY_AUDIT", "Audit ELI's identity provenance", "“audit your identity”", shown="quick", takes={"question": "what is asked about it"})
-_add("Grounded introspection", "CODE_CHANGES", "Recent code changes", "“what code has changed”", shown="quick", takes={})
+_add("Grounded introspection", "EXPLAIN_MEMORY_RUNTIME", "Explain the memory runtime verbatim (4 DBs)", "“how does your memory work”", "“explain exactly how your memory works internally”", shown="raw", direct=True, takes={},
+     parts=("your memory", "your memories", "memory system", "memory pipeline", "memory runtime", "memory internals", "memory architecture", "memory recall",
+            "recall and storage", "storage and recall", "retrieval pipeline", "rag pipeline", "knowledge graph", "faiss", "fts5", "fts", "hyde",
+            "vector index", "vector store", "embedder", "your databases", "db tables"),
+     whole=("explain memory runtime", "memory system", "memory internals", "memory architecture", "memory runtime"))
+_add("Grounded introspection", "AWARENESS_STATUS", "What ELI is currently aware of", "“what are you aware of”", shown="quick",
+     whole=tuple(f"{of} {what}" for of in ("awareness", "self awareness", "self-awareness") for what in ("status", "report", "check"))
+           + tuple(f"{of} {what}" for of in ("capability", "capabilities") for what in ("changes", "updates", "diff")), takes={})
+_add("Grounded introspection", "FRONTIER_STATUS", "Full system wiring matrix", "“run a full system wiring matrix”", shown="quick", takes={"question": "what is asked about it"},
+     whole=_WHOLE_SYSTEM, reports={f"your {w}": {} for w in _WHOLE_SYSTEM}, runs={w: {} for w in _WHOLE_SYSTEM})
+_add("Grounded introspection", "ELI_IDENTITY_AUDIT", "Audit ELI's identity provenance", "“audit your identity”", shown="quick",
+     runs={f"{of}identity audit": {} for of in ("", "eli ", "full ", "verified ")}, whole=("identity audit", "eli identity audit", "classification audit"), takes={"question": "what is asked about it"})
+_add("Grounded introspection", "CODE_CHANGES", "Recent code changes", "“what code has changed”", shown="quick",
+     whole=tuple(f"{of} {what}" for of in ("code", "source") for what in ("changes", "diff", "modifications"))
+           + tuple(f"what {how}" for how in ("code changed", "code has changed"))
+           + tuple(f"what {how} in {of}" for how in ("changed", "has changed") for of in ("code", "source", "source code", "codebase", "repo")), takes={})
 _add("Grounded introspection", "NAME_SOURCE_AUDIT", "Where ELI's knowledge of your name comes from", "“how do you know my name”", shown="quick", direct=True, takes={})
-_add("Grounded introspection", "REASONING_MODE_STATUS", "Current reasoning mode", "“what reasoning mode are you in”", shown="always", direct=True, open=True, takes={})
-_add("Grounded introspection", "EXPLAIN_ALL_REASONING_MODES", "Describe all 5 reasoning modes", "“explain all your reasoning modes”", shown="quick", open=True, takes={})
+_add("Grounded introspection", "REASONING_MODE_STATUS", "Current reasoning mode", "“what reasoning mode are you in”", shown="always", direct=True, open=True,
+     state_of={"reasoning mode": {}}, whole=("reasoning mode", "current reasoning mode"), takes={})
+_add("Grounded introspection", "EXPLAIN_ALL_REASONING_MODES", "Describe all 5 reasoning modes", "“explain all your reasoning modes”", shown="quick", open=True,
+     state_of={"reasoning modes": {}}, parts=("reasoning modes",), whole=("reasoning modes", "all reasoning modes"), takes={})
 _add("Grounded introspection", "SELF_REPORT", "What ELI has recently done/worked on (code, commits, runtime)", "“what updates have you made recently”", shown="raw", direct=True, takes={})
 
 _add("Memory & profile", "MEMORY_STORE", "Store a durable fact", "“remember that my sister's name is Anna”", shown="quick", effect="memory-write", takes={"text": "what to remember"}, needs=("text",))
@@ -278,14 +320,26 @@ _add("Memory & profile", "USER_IDENTITY_SUMMARY", "Who the user is", "“who am 
 _add("Memory & profile", "REFRESH_USER_INFO", "Re-extract the user profile", "“refresh my user info”", shown="quick", effect="memory-write", takes={})
 _add("Memory & profile", "SET_USER_NAME", "Set/correct the user's name", "“my name is Alex”", "“call me Alex”", shown="quick", explicit=True, takes={"name": "the name"}, needs=("name",))
 
-_add("Self-maintenance", "SELF_ANALYZE", "Analyse own failures/metrics", "“analyse your failures”", shown="always", direct=True, takes={})
-_add("Self-maintenance", "SELF_IMPROVE", "Run a self-improvement patch cycle", "“improve yourself”", shown="always", direct=True, effect="self-modification", takes={"mode": "propose, or nothing to apply"})
-_add("Self-maintenance", "SELF_PATCH", "Propose fixes to ELI's own code, applied on your yes, or by itself once you said always", "“patch yourself”", shown="always", direct=True, explicit=True, effect="self-modification", takes={})
+_add("Self-maintenance", "SELF_ANALYZE", "Analyse own failures/metrics", "“analyse your failures”", shown="always", direct=True,
+     reports={**{f"your {w}": {} for w in ("failures", "recent failures", "own failures")}, "own errors": {}},
+     whole={**{f"{how} {own}{what}": {} for how in ("analyse", "analyze") for own in ("", "own ") for what in ("performance", "metrics")},
+            **{w: {} for w in ("analyse yourself", "analyze yourself", "self analysis", "check yourself")},
+            **{f"suggest {what}": {"suggest": True} for what in ("improvements", "optimisations", "optimizations")}}, takes={})
+_add("Self-maintenance", "SELF_IMPROVE", "Run a self-improvement patch cycle", "“improve yourself”", shown="always", direct=True, effect="self-modification",
+     runs={w: {} for w in ("self-improvement", "self improvement", "improvement", "improvement cycle", "self-improvement cycle", "self improvement cycle")},
+     whole={**{w: {} for w in ("improve yourself", "self improve", "self-improve")},
+            **{f"{do} patch{of}": {"mode": "propose"} for do in ("generate", "create") for of in ("", " for eli")}, "patch eli": {"mode": "propose"},
+            "patch system": {"mode": "propose"}}, takes={"mode": "propose, or nothing to apply"})
+_add("Self-maintenance", "SELF_PATCH", "Propose fixes to ELI's own code, applied on your yes, or by itself once you said always", "“patch yourself”", shown="always", direct=True, explicit=True, effect="self-modification",
+     runs={"patch cycle": {}}, whole=("self fix", "self-fix", "fix yourself", "patch yourself", "self patch", "self-patch", "fix your own code"), takes={})
 _add("Self-maintenance", "APPROVE_CANDIDATE", "Approve or decline a proposed fix to ELI's own code", "“approve candidate 3”",
      "“decline candidate 3”", shown="always", direct=True, offered=False, effect="self-modification")
-_add("Self-maintenance", "SELF_REPAIR_PLAYBOOK", "Grounded repair decision guide (self help)", "“self help”", "“repair playbook”", "“maintenance playbook”", shown="quick", direct=True)
+_add("Self-maintenance", "SELF_REPAIR_PLAYBOOK", "Grounded repair decision guide (self help)", "“self help”", "“repair playbook”", "“maintenance playbook”", shown="quick", direct=True,
+     whole=("self help", "self-help", "repair playbook", "maintenance playbook", "fix playbook", "self maintenance help", "how do i fix eli", "how should i fix eli", "which self command", "what self command"))
 _add("Self-maintenance", "AUTOPILOT_DEBUG", "Turn a failure into a plan: root cause, affected files from git history, rollback, patch and validation", "“debug this error: ValueError x in eli/core/paths.py”", "“autopilot debug this traceback”", shown="quick", effect="self-modification", takes={})
-_add("Self-maintenance", "CODEBASE_GRAPH", "Import graph of ELI's own source: what depends on what", "“show the codebase graph”", shown="quick", takes={"question": "the module or what to find out"})
+_add("Self-maintenance", "CODEBASE_GRAPH", "Import graph of ELI's own source: what depends on what", "“show the codebase graph”", shown="quick",
+     whole=tuple(f"{of} {what}" for of in ("codebase", "code base", "component", "module", "dependency") for what in ("graph", "map", "diagram")),
+     parts=("your codebase", "your code base", "your code"), takes={"question": "the module or what to find out"})
 _add("Self-maintenance", "TIMESTAMP_DIAG", "Run real clock and timestamp diagnostics instead of guessing", "“check the timestamps”", "“investigate the timestamp problem”", shown="quick", takes={})
 _add("Voice", "DESIGN_VOICE", "Build a custom style voice from a base voice with pitch, speed and effects", "“design a voice called Nova, deep and slow”", "“make a custom voice named Nova”", shown="quick", takes={"description": "how it should sound", "base": "the voice to start from", "name": "the voice's name"}, needs=("description",))
 _add("Conversation & persona", "SET_AI_MODE", "Set the reasoning mode (Quick, Normal, Advanced, Research, Expert); reached through the intent resolver or the mode selector", "(no dedicated phrase)", explicit=True, takes={"mode": "quick, normal, advanced, research or expert"}, needs=("mode",))
@@ -301,20 +355,34 @@ _add("Plugins", "MCP_ADD", "Add an MCP server (installed switched off until you 
 _add("Plugins", "MCP_REMOVE", "Remove an MCP server", "“remove the mcp server github”", shown="quick", explicit=True, takes={"server": "the server"}, needs=("server",))
 _add("Plugins", "MCP_DOCTOR", "Check MCP servers: launch preflight and handshake", "“mcp doctor”", "“check my mcp servers”", shown="quick",
      runs={w: {} for w in ("mcp doctor", "mcp check")}, takes={})
-_add("Self-maintenance", "SELF_IMPROVEMENT_LOG", "Show the self-improvement log", "“show your self-improvement log”", shown="always", direct=True, takes={})
-_add("Self-maintenance", "SELF_UPGRADE", "git pull → deps → rebuild indexes", "“upgrade yourself”", shown="always", direct=True, explicit=True, effect="self-modification", takes={})
-_add("Self-maintenance", "SELF_UPDATE", "Refresh what ELI holds about itself and you from live state", "“update yourself”", shown="always", direct=True, explicit=True, effect="self-modification", takes={})
+_add("Self-maintenance", "SELF_IMPROVEMENT_LOG", "Show the self-improvement log", "“show your self-improvement log”", shown="always", direct=True,
+     reports={f"your {w}": {"about": "learned"} for w in ("mistakes", "lessons", "improvements")},
+     whole=("self-improvement log", "self improvement log", "improvement log"),
+     changed={w: {"about": "learned"} for w in ("learned", "learnt", "improved", "improving", "getting better", "gotten better", "got better")},
+     takes={"about": "learned, for what ELI has learned from it"})
+_add("Self-maintenance", "SELF_UPGRADE", "git pull → deps → rebuild indexes", "“upgrade yourself”", shown="always", direct=True, explicit=True, effect="self-modification",
+     runs={w: {} for w in ("upgrade", "self-upgrade", "self upgrade")}, whole=("self upgrade", "self-upgrade", "upgrade yourself", "upgrade eli", "upgrade system", "upgrade code", "upgrade own code", "update eli", "update the system"), takes={})
+_add("Self-maintenance", "SELF_UPDATE", "Refresh what ELI holds about itself and you from live state", "“update yourself”", shown="always", direct=True, explicit=True, effect="self-modification",
+     runs={"self update": {}, "self-update": {}}, whole=("self update", "self-update", "update yourself", "refresh yourself", "refresh all overlays"), takes={})
 _add("Self-maintenance", "SELF_TEST", "Run internal self-tests", "“run a self test”", shown="always", direct=True,
-     runs={w: {} for w in ("self test", "self-test", "self tests", "self-tests")}, takes={})
+     runs={w: {} for w in ("self test", "self-test", "self tests", "self-tests")}, whole=("self test", "self-test", "test yourself"), takes={})
 _add("Self-maintenance", "RUN_TESTS", "Run the pytest suite and summarise the results document", "“run the test suite”", "“generate a test report”",
-     runs={w: {} for w in ("tests", "test suite", "unit tests", "pytest")}, effect="self-modification", takes={"target": "the test file or folder"})
-_add("Self-maintenance", "GENERATE_TESTS", "ELI writes + sandbox-verifies behavioural tests for its own functions (Phase 4)", "“generate tests for your code”", "“grow your test coverage”", shown="quick", effect="self-modification", takes={"limit": "how many functions"})
-_add("Self-maintenance", "LORA_STATUS", "Report LoRA fine-tune readiness (preflight: modules, base model, reviewed data)", "“lora status”", "“is lora ready”", shown="quick", open=True, takes={})
+     runs={w: {} for w in ("tests", "test suite", "unit tests", "pytest", "claims suite")},
+     whole=("test report", "generate test report", "how is test suite", "hows test suite", "how's test suite"), effect="self-modification", takes={"target": "the test file or folder"})
+_add("Self-maintenance", "GENERATE_TESTS", "ELI writes + sandbox-verifies behavioural tests for its own functions (Phase 4)", "“generate tests for your code”", "“grow your test coverage”", shown="quick", effect="self-modification",
+     whole=tuple(f"{make} {kind}tests" for make in ("generate", "write", "create") for kind in ("", "unit ", "behavioural ", "behavioral "))
+           + ("grow test coverage", "grow coverage", "test generation"), takes={"limit": "how many functions"})
+_add("Self-maintenance", "LORA_STATUS", "Report LoRA fine-tune readiness (preflight: modules, base model, reviewed data)", "“lora status”", "“is lora ready”", shown="quick", open=True,
+     whole=("lora status", "lora readiness", "training status", "training readiness", "check lora", "is lora ready", "can you fine-tune yourself", "can you train yourself"), takes={})
 _add("Self-maintenance", "LORA_TRAIN", "Run the LoRA training pipeline DAG (preflight→build→train→eval); dry-run from chat, real training via the overnight task", "“train a lora”", "“fine-tune yourself”", shown="quick", explicit=True,
-     runs={w: {} for w in ("training", "lora training", "fine-tune", "fine-tuning", "fine tuning", "lora")}, effect="self-modification", takes={"target": "the model to train"})
-_add("Self-maintenance", "ORCHESTRATION_STATUS", "Explain the agent DAG orchestrator: execution layers, dependencies, critical path, and last run", "“orchestration status”", "“show your agent dag”", shown="quick", open=True, takes={})
+     runs={w: {} for w in ("training", "lora training", "fine-tune", "fine-tuning", "fine tuning", "lora")}, effect="self-modification",
+     whole=tuple(f"{how} {what}" for how in ("train", "fine-tune", "fine tune") for what in ("lora", "yourself", "model", "llm", "weights", "adapter", "own model")), takes={"target": "the model to train"})
+_add("Self-maintenance", "ORCHESTRATION_STATUS", "Explain the agent DAG orchestrator: execution layers, dependencies, critical path, and last run", "“orchestration status”", "“show your agent dag”", shown="quick", open=True,
+     parts=("agent dag", "orchestration", "orchestrator", "execution layers", "agent layers"), whole=("agent dag", "orchestration status", "orchestrator status"), takes={})
 _add("Self-maintenance", "TEST_REVIEW", "Run the suite, back up the report + write an errors file, summarise results, and offer result-driven fix options", "“test review”", "“run the tests and tell me what to fix”", shown="quick",
-     whole=("run the tests and tell me what to fix", "run the tests and tell me what failed"), effect="self-modification", takes={"target": "the test file or folder"})
+     runs={w: {} for w in ("test review", "test summary", "project review", "project summary")},
+     whole=("run tests and tell me what to fix", "run tests and tell me what failed", "test review", "review tests", "review test results", "review test suite",
+            "run tests and review them", "run tests and summarise them", "run tests and tell me what's wrong"), effect="self-modification", takes={"target": "the test file or folder"})
 _add("Voice", "SPEAKER_ENROLL", "Learn a person's voice, so ELI knows who is speaking on a shared machine", "“enroll speaker Robin”", shown="quick", offered="asked", takes={"name": "whose voice"}, needs=("name",))
 _add("Voice", "LIST_SPEAKERS", "The people whose voices ELI knows, and who is speaking", "“list the speakers”", "“whose voices do you know?”", shown="quick", takes={})
 _add("Voice", "WAKE_SET", "Set your own wake word (any phrase); ELI persists it and trains the detector on it", "“change the wake word to athena”", "“set my wake word to atlas”", shown="quick", explicit=True, takes={"phrase": "the wake word"}, needs=("phrase",))
@@ -351,10 +419,16 @@ _add("Tasks, time & planning", "CANCEL_TASK", "Take a scheduled task off the lis
 _add("Tasks, time & planning", "RESCHEDULE_TASK", "Move a scheduled task to another time", "“move task 12 to 14:00”", shown="always", takes={"job_id": "the job's number", "when": "the new time"}, needs=("job_id", "when"))
 _add("Tasks, time & planning", "RESUME_TASK", "Recover a saved task record and state its real staleness", "“continue the ORBIT project”", "“resume the migration task”", shown="quick", takes={"topic": "the task"})
 
-_add("Proactive", "PROACTIVE_START", "Start the proactive daemon", "“start proactive mode”", shown="quick", explicit=True, takes={})
-_add("Proactive", "PROACTIVE_STOP", "Stop the proactive daemon", "“stop proactive mode”", shown="quick", explicit=True, takes={})
-_add("Proactive", "PROACTIVE_STATUS", "Proactive daemon status", "“proactive status”", shown="quick", direct=True, takes={})
-_add("Proactive", "GET_PROPOSALS", "ELI's self-generated proposals/goals from observed signals", "“do you have any proposals for me”", "“what's on your agenda”", shown="quick", takes={})
+_add("Proactive", "PROACTIVE_START", "Start the proactive daemon", "“start proactive mode”", shown="quick", explicit=True,
+     whole=tuple(f"{on} proactive{what}" for on in ("start", "launch", "enable", "turn on") for what in ("", " mode", " daemon")), takes={})
+_add("Proactive", "PROACTIVE_STOP", "Stop the proactive daemon", "“stop proactive mode”", shown="quick", explicit=True,
+     whole=tuple(f"{off} proactive{what}" for off in ("stop", "kill", "disable", "turn off", "shut down") for what in ("", " mode", " daemon")), takes={})
+_add("Proactive", "PROACTIVE_STATUS", "Proactive daemon status", "“proactive status”", shown="quick", direct=True,
+     whole=("proactive status", "status of proactive mode"), takes={})
+_add("Proactive", "GET_PROPOSALS", "ELI's self-generated proposals/goals from observed signals", "“do you have any proposals for me”", "“what's on your agenda”", shown="quick",
+     reports={f"your {w}": {} for w in ("proposals", "agenda", "suggestions", "own proposals")},
+     whole=tuple(f"{ask}{what}{who}" for ask in ("", "any ", "got any ", "do you have any ", "have you got any ") for what in ("proposals", "suggestions", "recommendations", "ideas for me")
+                 for who in ("", " for me", " for us") if ask or who) + ("what do you propose", "what are you proposing", "what's on agenda", "whats on agenda"), takes={})
 _add("Proactive", "MORNING_REPORT", "Daily briefing (news/weather/agenda)", "“morning report”", "“give me my briefing”", shown="always", direct=True, takes={})
 
 _add("Plugins", "PLUGIN_LIST", "List installed plugins", "“list plugins”", shown="quick", open=True, takes={"scope": "installed or available"})

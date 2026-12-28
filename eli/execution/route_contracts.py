@@ -452,7 +452,7 @@ _ASKS_MY_NAME = re.compile(r"\b(?:what is my name|what'?s my name|do you know my
 _ASKS_MY_NAME_ALONE = re.compile(r"\s*(?:and|but|so|ok|okay|well|hmm?)?[,\s]*(?:what(?:'s| is| about)?\s+)?my name\s*\??\s*")
 _ASKS_WHO_I_AM = re.compile(
     r"\b(?:who am i|do you know who i am|you do not know who i am|you don'?t know who i am|don'?t you know who i am"
-    r"|you have no idea who i am|what do you remember of me|my persona|my ethos)\b")
+    r"|you have no idea who i am|what do you remember of me)\b|^(?:(?:show|tell) me |what(?:'s| is) )?my (?:persona|ethos)$")
 _ASKS_IF_KNOWN = re.compile(r"\b(?:do you know me|do you remember me|don'?t you know me|you don'?t know me)\b")
 _ASKS_FOR_THE_REPORT = re.compile(
     r"\b(?:show user info|user info report|profile report|dump (?:my )?(?:user )?(?:profile|info|memory)"

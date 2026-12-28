@@ -15,47 +15,6 @@ def _eli_pipeline_trace(stage: str, **data):
     except Exception as _e:
         _SWLOG.debug(f"[PIPELINE_TRACE_ERR] {stage}: {_e}")
 
-def _eli_phase10_is_codebase_audit_request(text: str) -> bool:
-    """
-    Prevent broad memory-runtime regexes from hijacking codebase audits.
-
-    A codebase audit is asked of ELI's code: a source file or module of it ("router_enhanced",
-    "executor_enhanced.py", "/runtime"), the code as such ("the repo", "the codebase", "python
-    files"), or one of its parts in a common word ("router", "engine", "pipeline") when ELI is named
-    ("your router"). "my wifi router is broken", "how is the engine in my car running" and "what's
-    the status of the oil pipeline" ran a codebase audit.
-    """
-    s = str(text or "").lower()
-
-    audit_words = (
-        "audit", "inspect", "scan", "check", "verify", "examine",
-        "what is wrong", "what's wrong", "broken", "missing",
-        "how is", "how's", "how are", "status", "health", "state",
-    )
-    code_words = (
-        "agent_bus", "world_model",
-        "gguf_inference", "output_governor",
-        "output_governer", "response_governance", "response_governence",
-        "vector_store", "working_memory", "introspection_agent",
-        "llm_intent", "hardware_profile", "runtime_settings",
-        "self_upgrade", "habits_memory_db", "knowledge_graph",
-        "memory_adapter", "memory_truth", "memory_service", "sqlite_memory",
-        "os_controller", "screen_locator", "log_rotation", "/runtime",
-        "python files", ".py", "eli_pro_audio_gui", "router_enhanced",
-        "executor_enhanced", "codebase", "code base", "repo", "repository",
-    )
-    part_words = ("router", "executor", "engine", "orchestrator", "pipeline", "hyde", "reranker")
-
-    def _has(word: str) -> bool:
-        if re.fullmatch(r"[a-z0-9_ ]+", word):
-            return re.search(rf"\b{re.escape(word)}\b", s) is not None
-        return word in s
-
-    if not any(_has(a) for a in audit_words):
-        return False
-    return any(_has(c) for c in code_words) or (any(_has(c) for c in part_words) and _names_eli(text))
-
-
 import os
 import json
 import re
@@ -542,13 +501,6 @@ def _eli_multi_command_prepass(user_text: str):
     }
 
 
-_PM_PERSON_ATTR = (
-    r"(?:interest|interests|habit|habits|personality|character|background|"
-    r"academ\w+|research|work|studies|field|life|preference|preferences|"
-    r"trait|traits|history|project|projects)"
-)
-
-
 def _eli_resolve_known_eli_file(low: str):
     """Map a reference to a well-known ELI file (by name, no full path) to its
     real absolute path, or None. Only returns files that actually exist, so a
@@ -868,70 +820,6 @@ def _attachment_marker_path(raw: str) -> Optional[str]:
     if not m:
         return None
     return (m.group("path") or "").strip() or None
-
-
-def _route_grounded_runtime_intent(
-        raw: str, low: str) -> Optional[Dict[str, Any]]:
-    if not raw:
-        return None
-
-    _identity_phrases = (
-        "who are you", "what are you", "tell me about yourself",
-        "who do you think you are", "what is your purpose", "what do you want",
-        "what is your name", "what's your name"
-    )
-
-    _memory_system_keywords = (
-        "db", "database", "sqlite", "memory system",
-        "cognition", "pipeline", "runtime"
-    )
-
-    _is_identity = any(p in low for p in _identity_phrases)
-    _has_system_kw = any(k in low for k in _memory_system_keywords)
-
-    if (re.search(r"\bwho\s+(?:i\s+am|am\s+i)\b", raw, re.I)
-            and re.search(r"\bwho\s+(?:you\s+are|are\s+you)\b", raw, re.I)):
-        return _mk("CHAT", {"message": raw}, 0.96,
-                   matched_by="identity.relational_both", allow_chat_without_evidence=True)
-
-    if re.search(
-        r"\b(?:who are you|what are you(?!\s+\w)|what is your name|what's your name|"
-        r"tell me about yourself|what do you know about yourself|"
-        r"what do you know of yourself|what else can you tell me about yourself|"
-        r"describe yourself)\b",
-        raw, re.I
-    ):
-        return _mk("CHAT", {"message": raw}, 0.99, matched_by="identity.persona_chat", allow_chat_without_evidence=True)
-
-    if re.search(r"\b(confidence in (?:your|my) last response|which agents contributed|what agents contributed|agents contributed|grounded trace|trace metadata|last turn trace|previous response trace)\b", raw, re.I):
-        return _mk("EXPLAIN_LAST_RESPONSE", {}, 0.99,
-                   matched_by="router.explain_last_response",
-                   allow_chat_without_evidence=False)
-
-    if re.search(
-        r"\bwhy\s+did\s+you\s+(?:think|believe|assume|remember|say)\b"
-        r"|\bwhy\s+do\s+you\s+think\s+(?:that|this|i)\b"
-        r"|\bmemory\s+audit\s+for\b"
-        r"|\bexplain\s+(?:your|the)\s+(?:belief|memory|assumption)\b",
-        raw, re.I,
-    ):
-        q = raw
-        m = re.search(
-            r"\bwhy\s+did\s+you\s+(?:think|believe|assume|remember|say)\s+(.+?)[?.!]*$",
-            raw, re.I,
-        )
-        if m:
-            q = m.group(1).strip(" ?.")
-        m2 = re.search(r"\bmemory\s+audit\s+for\s+(.+?)[?.!]*$", raw, re.I)
-        if m2:
-            q = m2.group(1).strip(" ?.")
-        return _mk("MEMORY_AUDIT", {"query": q or raw}, 0.96,
-                   matched_by="router.memory_audit.belief", need_grounding=True,
-                   allow_chat_without_evidence=False)
-
-
-    if _is_identity and not _has_system_kw:
-        return _mk("CHAT", {"message": raw}, 0.95, matched_by="identity.chat_classified")
 
 
 _JOB_PROGRESS = re.compile(
@@ -1330,47 +1218,6 @@ def _sanitise_news_topic(topic: str) -> str:
     return cleaned
 
 
-def _eli_proof_of_reading_challenge(low: str) -> bool:
-    """True when the user is challenging ELI to prove it actually read/scanned a
-    file or its own code — skepticism about ELI's *own action*.
-
-    This reads the whole utterance for the challenge frame rather than matching
-    isolated keywords, so it separates two superficially-similar shapes that a
-    bare keyword pair cannot:
-
-      • CHALLENGE  → audit:  "prove that you actually scanned the file",
-        "timestamps as proof that you read the file", "did you even open it?"
-      • IMPERATIVE → not audit: "read the data in that file and prove it's right"
-        — here "prove" is about the *data's* correctness and "read" is a request,
-        not a claim that ELI already read anything.
-
-    The discriminator is whether the proof is aimed at ELI's reading action: a
-    second-person past/perfect claim ("you read/scanned/opened…"), a "proof that
-    you …" / "prove (that) you …" frame, or a "did/have you (actually) read…"
-    frame — OR an explicit reference to ELI's own runtime/source surface.
-    """
-    if not re.search(
-        r"\b(prove|proof|timestamps?|don'?t believe|do not believe|"
-        r"are you lying|you'?re lying|convince me)\b",
-        low,
-    ):
-        return False
-    runtime_ref = re.search(
-        r"\b(gui|audit|runtime|your (?:code|source|files?)|source code|the codebase)\b",
-        low,
-    )
-    eli_read_claim = (
-        re.search(r"\bproof that you\b", low)
-        or re.search(r"\bprove (?:to me )?(?:that )?(?:you|u)\b", low)
-        or re.search(r"\b(?:did|have|haven'?t|didn'?t) (?:you|u) "
-                     r"(?:actually |even |really )?(?:read|scan|open|look)", low)
-        or re.search(r"\b(?:you|u) (?:actually|really|even|genuinely|truly) "
-                     r"(?:read|scann?ed|looked at|opened|examined|checked)\b", low)
-        or re.search(r"\b(?:you|u) (?:scann?ed|looked at|opened|examined)\b", low)
-    )
-    return bool(runtime_ref or eli_read_claim)
-
-
 def _trailing_request_clause(raw: str) -> str:
     """The final sentence of a multi-sentence utterance, if it is a short request.
 
@@ -1490,90 +1337,7 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _plugin_prepass
 
 
-    from eli.execution.routing.command_parser import asks_what_eli_meant, saves_a_thing
-    _explain_prior_claim = asks_what_eli_meant(low)
-
-    if _eli_proof_of_reading_challenge(low):
-        return _mk(
-            "GUI_RUNTIME_AUDIT",
-            {
-                "question": raw,
-                "proof_requested": True,
-                "audit_depth": "proof",
-            },
-            0.995,
-            matched_by="router.primary_contract_diagnostics.gui_audit_proof",
-            need_grounding=True,
-            allow_chat_without_evidence=False,
-            task_family="grounded_audit",
-        )
-
-
-    if not _explain_prior_claim and re.search(
-        r"\b(gguf\s+(?:error|issue|fail|problem)|empty response|returned empty|"
-        r"nemotron.*(?:not|fail|error|work|load)|model not (?:load|work)|"
-        r"unknown model architecture|why.*nemotron|analyse?.*gguf)\b",
-        low,
-    ):
-        return _mk(
-            "EXPLAIN_GGUF_DIAGNOSTICS",
-            {"question": raw},
-            0.995,
-            matched_by="router.primary_contract_diagnostics.gguf_runtime",
-            need_grounding=True,
-            allow_chat_without_evidence=False,
-            task_family="grounded_audit",
-        )
-
-    if not _explain_prior_claim and re.search(
-        r"\b(?:(?:what was|show|explain)\s+(?:the\s+)?(?:last|most recent|latest)\s+failure|"
-        r"why did (?:that|it) fail)\b",
-        low,
-    ):
-        return _mk(
-            "EXPLAIN_LAST_FAILURE",
-            {"question": raw},
-            0.995,
-            matched_by="router.primary_contract_diagnostics.last_failure",
-            need_grounding=True,
-            allow_chat_without_evidence=False,
-            task_family="grounded_audit",
-        )
-
-    if not _explain_prior_claim and (
-        re.search(r"\b(?:what (?:are|have been|were)|show|list|get)\s+(?:me\s+)?"
-                  r"(?:(?:the|all|any|recent|latest|last|most|\d+)\s+)*failures?\s*(?:(?:so far|today|lately|recently|"
-                  r"again|please|now)\s*)*[?.!]*$", low)
-        or re.search(r"^\s*what(?:'s|\s+has|\s+have)?\s+failed\b", low)
-        or re.search(r"\b(?:failure log|executor failures?)\b", low)
-        or (_names_eli(raw) and re.search(r"\b(?:failures?|failed|tripping (?:you )?up)\b", low))
-    ):
-        return _mk(
-            "EXPLAIN_FAILURE_LOG",
-            {"question": raw, "limit": 50},
-            0.995,
-            matched_by="router.primary_contract_diagnostics.failure_log",
-            need_grounding=True,
-            allow_chat_without_evidence=False,
-            task_family="grounded_audit",
-        )
-
-    if not _explain_prior_claim and re.search(
-            r"\b(current inference|inference issues|gguf issues|prompt overflow|context overflow|sacrificing reasoning|"
-            r"sacrifice reasoning|llama slow|gpu_layers|max_tokens|n_ctx|llama_context)\b", low):
-        return _mk(
-            "EXPLAIN_COGNITION_RUNTIME",
-            {
-                "question": raw,
-                "diagnostic_focus": "inference_runtime",
-            },
-            0.995,
-            matched_by="router.primary_contract_diagnostics.inference_runtime",
-            need_grounding=True,
-            allow_chat_without_evidence=False,
-            task_family="grounded_audit",
-        )
-
+    from eli.execution.routing.command_parser import saves_a_thing
 
     for _stage_name, _stage in INTENT_STAGES_EARLY:
         _hit = _stage(text, raw, low, text_l)
@@ -1626,9 +1390,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("WRITE_NOTE", {"text": note_text},
                    0.99, matched_by="notes.write_colon_direct")
 
-    grounded = _route_grounded_runtime_intent(raw, low)
-    if grounded is not None:
-        return grounded
 
     _known_file = _eli_resolve_known_eli_file(low)
     if _known_file and re.search(
@@ -1639,16 +1400,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     ):
         return _mk("SUMMARIZE_FILE", {"path": _known_file, "instruction": raw},
                    0.9, matched_by="analyze.known_eli_file")
-
-    if re.search(
-        r"\b(?:is|was|are|were)\s+(?:that|this|it|those|the\s+(?:answer|response|reply)|you)\b"
-        r"[^?.!]*\b(?:hard[\s-]?coded|deterministic|scripted|canned|pre[\s-]?written|"
-        r"a\s+canned\s+response|templated|generated\s+(?:live|on\s+the\s+fly))\b",
-        low,
-    ):
-        return _mk("EXPLAIN_LAST_RESPONSE", {}, 0.95,
-                   matched_by="router.explain_last_response.provenance_style",
-                   need_grounding=True, allow_chat_without_evidence=False)
 
     if re.search(
         r"\bhow\s+(?:did|do)\s+you\s+fix\b"
@@ -1812,21 +1563,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
                    {"mode": "fetch_and_show", "topic": _tm.group(1).strip() if _tm else "", "sources": ["all"]},
                    0.93, matched_by="news.learn")
 
-    if re.search(r"\b(upgrade|update)\s+(yourself|eli|the\s+system)\b"
-                 r"|\bself.?upgrade\b|\brun\s+upgrade\b", low):
-        return _mk("SELF_UPGRADE", {"request": raw}, 0.96, matched_by="self.upgrade")
-
-    if re.search(
-        r"\b(self help|repair playbook|maintenance playbook|fix playbook|"
-        r"how do i fix eli|which self command|self maintenance help|"
-        r"how should i fix|what self command)\b",
-        low,
-    ):
-        return _mk("SELF_REPAIR_PLAYBOOK", {"question": raw}, 0.99, matched_by="self.repair_playbook")
-
-    if re.search(r"\b(generate|create)\s+patch\b|\bpatch\s+(eli|system)\b", low):
-        return _mk("SELF_IMPROVE", {"mode": "propose", "_raw_user_text": raw}, 0.93, matched_by="self.patch_propose")
-
     _cand = re.match(r"^(?:please\s+|yes,?\s+|ok(?:ay)?,?\s+)?(approve|apply|accept|decline|reject|discard)\s+"
                      r"(?:the\s+)?(?:fix\s+)?candidates?\s+(\d+(?:\s*(?:,|and|&)?\s*\d+)*)\s*[.!]?$", low)
     if _cand:
@@ -1841,9 +1577,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         _decline = _cand.group(1) in ("decline", "reject", "discard")
         return _mk("APPROVE_CANDIDATE", {"decision": "decline" if _decline else "approve"},
                    0.95, matched_by="self.candidate_in_hand")
-
-    if re.search(r"\bpatch\s+yourself\b|\bself.?patch\b|\bfix\s+your\s+own\s+code\b", low):
-        return _mk("SELF_PATCH", {}, 0.95, matched_by="self.patch_cycle")
 
     m = re.search(
         r"\b(fix|debug|repair|correct|patch)\s+(?:the\s+)?(?:bugs?|errors?|issues?)\s+(?:in\s+)?([\w./~-]+\.py)\b",
@@ -1866,9 +1599,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     ) or (_names_eli(raw) and re.search(
             r"\b(?:can you|could you|please)\s+fix\b.{0,50}\b(?:code|errors?|issues?|bugs?)\b", low)):
         return _mk("SELF_PATCH", {}, 0.97, matched_by="self.fix_errors_or_code")
-
-    if re.search(r"\b(run\s+)?self.?test\b|\btest\s+yourself\b|\brun\s+tests?\b", low):
-        return _mk("SELF_TEST", {}, 0.94, matched_by="self.test")
 
     _bare_mem = re.match(
         r'^(?:search|check|look\s+in|query)\s+(?:your\s+)?memor(?:y|ies)$', low
@@ -2004,44 +1734,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         return _mk("PLUGIN_DISABLE", {"plugin": pid}, 0.95, matched_by="plugin.disable",
                    entities={"plugin": pid}, task_family="plugin")
 
-    if re.search(
-            r"\b(?:run|do|perform|execute|start|begin|launch|kick\s+off|go\s+ahead\s+with|carry\s+out)"
-            r"(?:\s+(?:a|an|the|your|that|this|my|full|quick|minimal|same|another|proper|real))*\s+"
-            r"(?:runtime\s+audit|system\s+audit|health\s+check|diagnostic|diagnostics|audit|self[- ]?check|self[- ]?audit)\b"
-            r"|^\W*(?:please\s+)?(?:run_audit|runtime_audit|self_audit|audit_now|audit)\W*$"
-            r"|\baudit\s+(?:yourself|your\s*self|your\s+(?:own\s+)?(?:code|codebase|runtime|system|pipeline|agents?))\b", low):
-        return _mk("RUNTIME_AUDIT", {}, 0.95, matched_by="audit.runtime",
-                   need_grounding=True, task_family="grounded_audit")
-    if re.search(
-            r"\bwhat(?:'s|\s+is)\s+(?:actually\s+)?broken\b", low):
-        return _mk("RUNTIME_AUDIT", {}, 0.90, matched_by="audit.broken",
-                   need_grounding=True, task_family="grounded_audit")
-    if re.search(
-            r"\b(?:audit|check|test|verify)\s+(?:all|every|the)\s+"
-            r"(?:agents?|systems?|modules?|components?|pipeline)\b", low):
-        return _mk("RUNTIME_AUDIT", {}, 0.90, matched_by="audit.all_agents",
-                   need_grounding=True, task_family="grounded_audit")
-
-    if re.search(
-            r"\b(?:hardware|system)\s+(?:profile|benchmark|scan|detect)\b", low):
-        return _mk("HARDWARE_PROFILE", {}, 0.95, matched_by="hardware.profile",
-                   need_grounding=True, task_family="grounded_audit")
-    if re.search(r"\bapply\s+(?:the\s+)?hardware\s+recommendation\b", low):
-        return _mk("HARDWARE_PROFILE", {"apply": True}, 0.97, matched_by="hardware.apply",
-                   need_grounding=True, task_family="grounded_audit")
-    if re.search(
-            r"\b(?:what|which)\s+model\s+(?:should|would|do)\s+(?:i|you|we)\s+(?:use|recommend)\b", low):
-        return _mk("HARDWARE_PROFILE", {}, 0.90, matched_by="hardware.recommend",
-                   need_grounding=True, task_family="grounded_audit")
-    if re.search(
-            r"\boptim(?:ize|ise)\s+(?:my\s+)?(?:model|settings|parameters|config)\b", low):
-        return _mk("HARDWARE_PROFILE", {}, 0.90, matched_by="hardware.optimize",
-                   need_grounding=True, task_family="grounded_audit")
-
-    if re.search(
-            r"\b(?:awareness|self[- ]?awareness)\s+(?:status|report|check)\b", low):
-        return _mk("AWARENESS_STATUS", {"query": raw}, 0.95, matched_by="awareness.status",
-                   entities={"query": raw}, need_grounding=True, task_family="grounded_audit")
     if re.search(r"\bhow(?:'s|\s+is|\s+are)\s+(?:your|the|ur)\s+memor(?:y|ies)\b(?!\s+(?:of|about|for|on)\b)"
                  r"|\bmemor(?:y|ies)\W{0,4}how(?:'s|\s+is|\s+are)\s+(?:that|it|they)\s+(?:doing|holding|working|going|getting|coming)\b"
                  r"|\bis\s+(?:your|the)\s+memory\s+(?:ok|okay|fine|good|working|back|alright|holding)\b", low):
@@ -2063,25 +1755,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
         except Exception:
             log.debug("inference RAM guard unavailable", exc_info=True)
         return _mk("MEMORY_STATUS", {}, 0.97, matched_by="memory.status")
-    if re.search(r"\bcognition\s*(runtime\s+)?status\b|\bcognition\s*(stats|report|check|health)\b", low):
-        return _mk("COGNITION_STATUS", {}, 0.99, matched_by="cognition.status")
-    if re.search(r"\bruntime\s+status\b|\b(runtime|system)\s*(stats|report|health|check)\b", low):
-        return _mk("RUNTIME_STATUS", {}, 0.99, matched_by="runtime.status")
-    if re.search(r"\bwhat\s+code\s+(changed|has changed)\b|\bcode\s+changes?\b", low):
-        return _mk("CODE_CHANGES", {"query": raw}, 0.95, matched_by="router.code_changes")
-    if re.search(
-            r"\b(?:code|source)\s+(?:changes?|diff|modifications?)\b", low):
-        return _mk("CODE_CHANGES", {"query": raw}, 0.95, matched_by="awareness.code_changes",
-                   entities={"query": raw}, need_grounding=True, task_family="grounded_audit")
-    if re.search(
-            r"\bwhat\s+(?:changed|has changed|was changed)\s+(?:in\s+)?(?:your|the|my)?\s*(?:code|source|codebase|repo)\b", low):
-        return _mk("CODE_CHANGES", {"query": raw}, 0.93, matched_by="awareness.what_changed",
-                   entities={"query": raw}, need_grounding=True, task_family="grounded_audit")
-    if re.search(
-            r"\b(?:capability|capabilities)\s+(?:changes?|updates?|diff)\b", low):
-        return _mk("AWARENESS_STATUS", {"query": raw}, 0.93, matched_by="awareness.cap_changes",
-                   entities={"query": raw}, need_grounding=True, task_family="grounded_audit")
-
     if re.search(r"\bwhat(?:'?s| is| are you)\s+playing\b|\bwhat\s+(?:song|track|music)\s+is\s+"
                  r"(?:this|playing|that)\b|\bnow\s+playing\b|\bwhat\s+am\s+i\s+listening\s+to\b", low):
         return _mk("NOW_PLAYING", {}, 0.96, matched_by="media.now_playing")
@@ -2116,9 +1789,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             entities={"url": _normalize_url(raw)},
         )
 
-    if any(p in low for p in ["analyze yourself", "analyse yourself", "self analysis", "check yourself"]):
-        return _mk("SELF_ANALYZE", {}, 0.95, matched_by="self.analyze")
-
     if re.fullmatch(
         r"(?:hi+|hey+|hello+|yo|sup|howdy|hiya|heya|hai|gm|gn|greetings|"
         r"good\s+(?:morning|afternoon|evening|day|night)|morning|afternoon|evening)"
@@ -2136,9 +1806,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
             return _mk("MORNING_REPORT", {}, 0.95,
                        matched_by="self.morning_report")
 
-    if any(p in low for p in ["run patch cycle", "patch yourself", "fix your own code", "self-patch", "self fix"]):
-        return _mk("SELF_PATCH", {}, 0.95, matched_by="self.patch")
-
     _imp_file = re.search(
         r"\b(?:improve|enhance|refactor|optimi[sz]e|clean\s*up|tidy(?:\s*up)?|make\s+better)\b"
         r".{0,40}?([\w./~ -]+\.py)\b", raw, re.I)
@@ -2150,11 +1817,6 @@ def _route_core(text: str, _clause_depth: int = 0) -> Dict[str, Any]:
     if "improve" in low and (
             "yourself" in low or "self" in low or "code" in low):
         return _mk("SELF_IMPROVE", {"_raw_user_text": raw}, 0.9, matched_by="self.improve")
-
-    if "suggest" in low and (
-            "improvement" in low or "optimization" in low or "optimisation" in low):
-        return _mk("SELF_ANALYZE", {"suggest": True},
-                   0.9, matched_by="self.suggest_improvements")
 
     if any(p in low for p in [
         "create project", "build project", "generate project", "make project",
@@ -3254,35 +2916,6 @@ def _eli_mqc_clean_query(q: str) -> str:
 
 
 
-def _eli_lrf_mk(action, args=None, confidence=0.99, matched_by="eli.live_route_second_fix"):
-    mk = globals().get("_mk")
-    if callable(mk):
-        try:
-            return mk(action, args or {}, confidence, matched_by=matched_by, allow_chat_without_evidence=False)
-        except TypeError:
-            try:
-                return mk(action, args or {}, confidence, matched_by=matched_by)
-            except TypeError:
-                _SWLOG.debug("suppressed exception", exc_info=True)
-    return {
-        "action": action,
-        "args": args or {},
-        "confidence": confidence,
-        "meta": {"matched_by": matched_by, "allow_chat_without_evidence": False},
-    }
-
-def _eli_lrf_word_to_int(s):
-    s = str(s or "").strip().lower()
-    table = {
-        "one": 1, "two": 2, "to": 2, "too": 2,
-        "three": 3, "tree": 3, "free": 3,
-        "four": 4, "for": 4, "fore": 4,
-        "five": 5, "six": 6, "seven": 7, "eight": 8,
-    }
-    if s.isdigit():
-        return int(s)
-    return table.get(s)
-
 _RESUME_TASK_RX = re.compile(
     r"\b(?:continue|resume|pick\s+(?:back\s+)?up|go\s+back\s+to|get\s+back\s+to)\s+"
     r"(?:working\s+on\s+)?(?:the\s+|my\s+|that\s+|our\s+)?"
@@ -3309,726 +2942,9 @@ def _eli_resume_task_pre_route(text):
     )
 
 
-def _eli_lrf_pre_route(text):
-    raw = str(text or "").strip()
-    low = raw.lower().strip()
-    low = low.replace("×", "x")
-
-    if _eli_phase10_is_codebase_audit_request(raw):
-        return _mk(
-            "RUNTIME_AUDIT",
-            {"query": raw, "audit_depth": "codebase"},
-            0.99,
-            matched_by="phase10.codebase_audit_guard",
-            allow_chat_without_evidence=False,
-            need_grounding=True,
-            task_family="grounded_audit",
-        )
-
-    _lrf_asking_all_modes = re.search(
-        r"\b(all|every|each|how many|list|explain|full|describe|detail|difference|differ|compare|what are|tell me about|tell me all|tell me everything|what do|how do|modes?\s+you\s+have|modes?\s+does)\b",
-        low,
-    )
-    _is_mode_correction = bool(re.search(
-        r"\byou('?re| are| were)\s+not\b|\bnot\s+in\b|\bwhat\s+are\s+you\s+talking\s+about\b"
-        r"|\bthat('?s| is| was)\s+not\b|\byou\s+said\b|\bnot\s+(?:quick|normal|advanced|research|expert)\b",
-        low))
-    if (_lrf_asking_all_modes and not _is_mode_correction
-            and re.search(r"\b(reasoning modes?|modes)\b", low)):
-        return _eli_lrf_mk(
-            "EXPLAIN_ALL_REASONING_MODES", {},
-            0.99,
-            "reasoning.all_modes_grounded.second_fix",
-        )
-    if "reasoning mode" in low and not _lrf_asking_all_modes and not re.search(
-        r"\b(cognition pipeline|input to output|every step|memory system|db tables|functions|files|runtime audit|diagnostic|diagnostics|full audit)\b",
-        low,
-    ):
-        return _eli_lrf_mk("REASONING_MODE_STATUS", {}, 0.995, "reasoning.mode_status.second_fix")
-
-    if re.search(r"\b(memory system|memory internally|memory.*db tables|db tables|which files|which functions)\b", low) and re.search(r"\b(memory|db|sqlite|faiss|functions?|files?|internally|runtime)\b", low):
-        return _eli_lrf_mk(
-            "EXPLAIN_MEMORY_RUNTIME",
-            {"question": raw, "detail": "full"},
-            0.985,
-            "memory.runtime_architecture.second_fix",
-        )
-
-    m = re.fullmatch(
-        r"\s*(\d{1,2}|one|two|three|tree|four|five|six|seven|eight)\s*(?:x|by)\s*(\d{1,2}|one|two|three|tree|four|five|six|seven|eight)\s*(?:grid|layout|windows?)?\s*",
-        low,
-    )
-    if m:
-        cols = _eli_lrf_word_to_int(m.group(1))
-        rows = _eli_lrf_word_to_int(m.group(2))
-        if cols and rows and 1 <= cols <= 8 and 1 <= rows <= 8:
-            return _eli_lrf_mk(
-                "TILE_WINDOWS",
-                {"cols": cols, "rows": rows, "grid": [cols, rows]},
-                0.995,
-                "window.grid_followup.second_fix",
-            )
-
-    return None
-
-
-from eli.cognition.self_claims import WHAT_JUST_HAPPENED as _WHAT_JUST_HAPPENED
-
-
-def _eli_pm_mk(action, args=None, confidence=0.99, matched_by="eli.personal_memory_mode_aware"):
-    mk = globals().get("_mk")
-    if callable(mk):
-        try:
-            return mk(action, args or {}, confidence, matched_by=matched_by, allow_chat_without_evidence=False)
-        except TypeError:
-            try:
-                return mk(action, args or {}, confidence, matched_by=matched_by)
-            except TypeError:
-                _SWLOG.debug("suppressed exception", exc_info=True)
-    return {
-        "action": action,
-        "args": args or {},
-        "confidence": confidence,
-        "meta": {"matched_by": matched_by, "allow_chat_without_evidence": False},
-    }
-
-def _eli_pm_wants_raw_memory_truth(low):
-    return bool(re.search(
-        r"\b(memory truth report|memory count|how many memories|memory status|memory runtime status|raw counts?|db counts?|diagnostic counts?)\b",
-        low,
-    ))
-
-def _eli_pm_wants_personal_memory(low):
-    if _eli_pm_wants_raw_memory_truth(low):
-        return False
-
-    has_memory = bool(re.search(r"\b(memory|remember|stored memories|what do you know about me|what you know about me|actual(?:ly)? remember)\b", low))
-    has_depth = bool(re.search(
-        r"\b(full|in[- ]?depth|personalised|personalized|properly|not quick|not in quick mode|"
-        r"stop giving me data dumps|data dumps|what you actually remember|about me|which files|db tables|functions|internally|cognition pipeline)\b",
-        low,
-    ))
-    return has_memory and has_depth
-
-_ROUTING_FAULT_COMPLAINT_RE = re.compile(
-    r"\bwhy\b[^.?!]{0,40}?\b(?:did|do|does|are|were|would|have|has)\s+(?:you|eli|it)\b"
-    r"[^.?!]{0,40}?\b(?:go|went|going|open|opened|opening|send|sent|sending|search|searched|"
-    r"searching|use|used|using|launch|launched|pull|pulled|take|took|bring|brought|"
-    r"redirect|redirected)\b[^.?!]{0,40}?\b(?:browser|web|online|internet|google)\b"
-    r"|\bwhy\b[^.?!]{0,30}?\b(?:go|goes|went)\b[^.?!]{0,20}?\bbrowser\b",
-    re.I,
-)
-
-_WANTED_BETTER_SEARCH_RE = re.compile(
-    r"\bwhy\b[^.?!]{0,40}?\b(?:did\s*n[o']?t|didn'?t|not|never|failed\s+to|couldn'?t|could\s+not)\b"
-    r"[^.?!]{0,25}?\b(?:search|look|check|google|browse)\b"
-    r"|\b(?:search|look|google|browse)\w*\b[^.?!]{0,20}?\b(?:properly|correctly|right|better|"
-    r"thoroughly|harder|again)\b",
-    re.I,
-)
-
-
-def wants_routing_fault_explain(text: str) -> bool:
-    s = str(text or "")
-    if _WANTED_BETTER_SEARCH_RE.search(s):
-        return False
-    return bool(_ROUTING_FAULT_COMPLAINT_RE.search(s))
-
-
-def _eli_dispatch_is_the_subject(raw: str, low: str) -> bool:
-    """Whether a "why ... fail / not work / route" question is about what ELI dispatched: ELI is
-    named ("you", "your", "ELI"), or the thing that failed is one of ELI's own commands ("the
-    search", "the timer", "that command"), not a thing of the world ("the roman empire", "my wifi")."""
-    if _names_eli(raw):
-        return True
-    m = re.search(r"\bwhy\s+(?:did|does|do|didn'?t|doesn'?t|is|was|isn'?t|wasn'?t|has|hasn'?t)\s+"
-                  r"(?:the|that|this)\s+([a-z]+)\b", low)
-    if not m:
-        return False
-    from eli.runtime.command_splitter import _command_words
-    return m.group(1) in _command_words()
-
-
-def _eli_pm_pre_route(text):
-    raw = str(text or "").strip()
-    low = raw.lower()
-
-    if wants_routing_fault_explain(low):
-        return _eli_pm_mk(
-            "ROUTING_FAULT_EXPLAIN",
-            {"question": raw},
-            0.995,
-            "routing_fault.browser_complaint",
-        )
-
-    if (
-        re.search(
-            r"\bwhy\b[^?]*\b(?:did|does|didn'?t|do)\b[^?]*"
-            r"\b(?:that|this|it|those|the\s+(?:others?|first|last|previous|other\s+ones?))\b"
-            r"[^?]*\b(?:work(?:ing|ed)?|fail(?:ed)?|open|run|route[ds]?)\b", low)
-        or (_eli_dispatch_is_the_subject(raw, low) and (
-            re.search(r"\bwhy\b[^?]*\b(?:fail(?:ed)?|not\s+work|didn'?t\s+work|did\s+not\s+work)\b", low)
-            or re.search(r"\bwhy\b[^?]*\b(?:routed|routing|mis-?rout\w*)\b", low)))
-        or re.search(r"\bwhy\b[^?]*\b(?:was|were|is|got)\b[^?]*\b(?:mis-?routed|routed)\b", low)
-    ):
-        return _eli_pm_mk(
-            "ROUTING_FAULT_EXPLAIN",
-            {"question": raw},
-            0.98,
-            "routing_fault.dispatch_question",
-        )
-
-    if len(low.split()) <= 30 and (
-        re.search(
-            r"\bwhy\s+(?:the\s+\w+\s+)?(?:did|does|is|was)\s+(?:(?:it|that|this)\s+tak\w+\s+(?:you\s+)?|you\s+tak\w+\s+)"
-            r"(?:so|that)\s+long(?:\s+to\s+(?:answer|reply|respond|do|get|come|load|think|say|work)\b[^?,]*)?\s*(?:\?|$|,|\band\b)", low)
-        or re.search(r"\bwhy\s+(?:are|were|was|is)\s+(?:you|that|it)\s+(?:so\s+|that\s+)?slow\b", low)
-        or re.search(
-            r"\b(?:that|it|this|you)\s+took\s+(?:you\s+)?(?:(?:over|nearly|almost|more\s+than|about|just\s+under|like)\s+)?"
-            r"(?:(?:a|an|one|\d+)\s*(?:minutes?|mins?|seconds?|secs?|hours?)|so\s+long|too\s+long|way\s+too\s+long|ages|forever)\b", low)
-        or re.search(
-            r"\b(?:you(?:'re|’re|\s+are|\s+were)|that(?:'s|’s|\s+was|\s+is)|it(?:'s|’s|\s+was|\s+is))\s+"
-            r"(?:(?:so|too|really|very)\s+slow|taking\s+(?:so|too|way\s+too)\s+long)\b", low)
-        or re.search(
-            r"\bwhat\s+(?:exactly\s+)?did\s+you\s+(?:just\s+|actually\s+)?do\s*"
-            r"(?:\?|$|there\b|to\s+(?:answer|get)\b|just\s+now\b|for\s+that\b|with\s+that\b)", low)
-        or re.search(_WHAT_JUST_HAPPENED, low)
-    ):
-        try:
-            from eli.cognition.query_planner import parse_window as _pw_last
-            _asks_period = bool(_pw_last(raw))
-        except Exception:
-            _asks_period = False
-        if not _asks_period:
-            return _eli_pm_mk(
-                "ROUTING_FAULT_EXPLAIN",
-                {"question": raw},
-                0.98,
-                "routing_fault.last_turn_question",
-            )
-
-    if re.search(r"\bstop giving me data dumps\b|\bwe are not in quick mode\b|\bfull and personalised response\b|\bfull and personalized response\b", low):
-        return _eli_pm_mk(
-            "PERSONAL_MEMORY_DEEP_EXPLAIN",
-            {"question": raw, "reason": "user_rejected_data_dump"},
-            0.995,
-            "memory.personalized_no_data_dump",
-        )
-
-    if _eli_pm_wants_personal_memory(low):
-        return _eli_pm_mk(
-            "PERSONAL_MEMORY_DEEP_EXPLAIN",
-            {"question": raw},
-            0.99,
-            "memory.personalized_deep_explain",
-        )
-
-    return None
-
-
-_CODE_FAILURE_EVIDENCE = re.compile(
-    r"\b[A-Z]\w*(?:Error|Exception|Warning)\b|\.py\b|\bline\s+\d+\b|File \"|\beli/|\bpytest\b|\btests?/\w"
-    r"|\bstack\s*trace\b|\btraceback\b")
-
-
-def _eli_self_improvement_phrase_guard(text):
-    raw = str(text or "")
-    low = raw.lower().strip()
-
-    _gen_tests = re.search(r"\b(generate|write|create)\s+(behaviou?ral\s+|unit\s+)?tests?\b|"
-                           r"\btest\s+generation\b|\bgrow\s+(your\s+)?(test\s+)?coverage\b|"
-                           r"\bwrite\s+tests?\s+for\s+(your|the)\b", low)
-    if _gen_tests and "report" not in low and (
-            _names_eli(raw) or not re.search(r"\b(?:for|of|in|on)\s+(?:my|our|his|her|their|a|an|this|these|those)\b"
-                                             r"|\bmy\b", low[_gen_tests.start():])):
-        return _eli_schedule_prepass(raw) or _mk("GENERATE_TESTS", {}, 0.95, matched_by="tests.generate.guard")
-    if re.search(r"\btest\s+review\b|\breview\s+(the\s+)?test(s| results| suite)\b|"
-                 r"\brun\s+(the\s+)?(full\s+)?(tests?|test\s+suite|project)\b.*\b(review|summari[sz]e|"
-                 r"what('?s| is)?\s+(wrong|to\s+fix)|options|tell\s+me)\b|"
-                 r"\b(run|do)\s+(a\s+)?(full\s+)?(test|project)\s+(run\s+and\s+)?(review|summary)\b", low):
-        return _mk("TEST_REVIEW", {}, 0.96, matched_by="tests.review.guard")
-    if re.search(r"\b(run\s+(the\s+|your\s+)?(test\s+suite|tests|pytest|claims\s+suite)|"
-                 r"test\s+report|generate\s+(a\s+)?test\s+report|how('?s| is)\s+the\s+test\s+suite)\b", low):
-        return _eli_schedule_prepass(raw) or _mk("RUN_TESTS", {}, 0.96, matched_by="tests.run.guard")
-    if re.search(r"\bself[\s_-]?test\b|\brun\s+(a\s+)?self[\s_-]?test\b", low):
-        return _mk("SELF_TEST", {}, 0.96, matched_by="self.test.guard")
-    if re.search(r"\borchestrat(ion|or)\s+status\b|\b(show|explain)\s+(me\s+)?(your\s+)?(the\s+)?"
-                 r"(agent\s+)?(dag|orchestration)\b|\bagent\s+dag\b|\bhow\s+are\s+your\s+agents\s+wired\b|"
-                 r"\b(execution|agent)\s+layers\b", low):
-        return _mk("ORCHESTRATION_STATUS", {}, 0.95, matched_by="orchestration.status.guard")
-    _comp = (r"(router|executor|engine|agent\s*bus|orchestrat(?:or|ion)|gguf|inference|"
-             r"memory|vector\s*store|plugins?|perception|planning|world|netguard|"
-             r"components?|modules?|subsystems?|internals?)")
-    if (re.search(r"\b(codebase|code\s*base|component|module|dependency)\s+(graph|map|diagram)\b", low)
-            or re.search(r"\b(show|explain|draw|describe|map)\s+(me\s+)?(your\s+)?"
-                         r"(codebase|code\s*base|how\s+your\s+code\s+(is\s+)?(built|organi[sz]ed|connects|fits))\b", low)
-            or re.search(r"\bhow\s+(are|do)\s+your\s+" + _comp + r"\s+(connect|wired|linked|relate)", low)
-            or ((_names_eli(raw) or len(re.findall(r"\b" + _comp + r"\b", low)) >= 2)
-                and re.search(r"\bhow\s+does\s+(the\s+|your\s+)?" + _comp +
-                              r"\b.{0,40}\b(connect|talk|link|relate|reach|wire|depend|feed|work\s+with)\b", low))
-            or (_names_eli(raw)
-                and re.search(r"\bwhat\s+does\s+(the\s+|your\s+)?" + _comp + r"\b.{0,20}\bdepend\s+on\b", low))):
-        return _mk("CODEBASE_GRAPH", {"question": low}, 0.9, matched_by="codebase.graph.guard")
-    if ("traceback (most recent call last)" in low
-            or re.search(r"^failed\s+\S+\.py|^\s*failed\s+tests?/", low, re.M)
-            or (re.search(r"\b(debug|diagnose|root[\s-]?cause|troubleshoot|"
-                          r"what('?s| is)\s+(causing|wrong\s+with)|why\s+(is|does|did)\b[^.?!]{0,40}\b"
-                          r"(fail|crash|break|error|except))\b", low)
-                and re.search(r"\b(error|traceback|exception|failure|failing|crash(ed)?|"
-                              r"stack\s*trace|pytest|assert(ion)?|bug)\b", low)
-                and (_names_eli(raw) or _CODE_FAILURE_EVIDENCE.search(raw)))):
-        _dbg_args = {"error_text": raw}
-        if re.search(r"\b(reproduce|verify|confirm)\b", low):
-            _dbg_args["verify"] = True
-        return _mk("AUTOPILOT_DEBUG", _dbg_args, 0.93, matched_by="autopilot.debug.guard")
-    _own_model = r"(?:yourself|your\s+(?:own\s+)?(?:model|weights|llm|brain|voice|persona)|eli|the\s+(?:model|llm)|a\s+lora|an?\s+adapter)"
-    if re.search(r"\blora\s+status\b|\b(lora|training)\s+(status|readiness|ready)\b|"
-                 r"\bis\s+lora\s+ready\b|\bcheck\s+(the\s+)?lora\b|"
-                 r"\bcan\s+you\s+(?:fine[- ]?tune|train)(?:\s+" + _own_model + r")?\s*[?.!]*$", low):
-        return _mk("LORA_STATUS", {}, 0.95, matched_by="lora.status.guard")
-    if re.search(r"\b(train|run|start)\s+(a\s+|the\s+)?lora\b|\blora\s+train(ing)?\b|"
-                 r"\bfine[- ]?tune\s+" + _own_model + r"\b|^\s*fine[- ]?tune\s*[.!]*$|\btrain\s+(an?\s+)?adapter\b", low):
-        return _mk("LORA_TRAIN", {}, 0.95, matched_by="lora.train.guard")
-    if re.search(r"\banaly[sz]e\s+(your(self)?|its?\s+own)\s+"
-                 r"(failures?|errors?|mistakes|performance|metrics)\b", low):
-        return _mk("SELF_ANALYZE", {}, 0.96, matched_by="self.analyze.guard")
-    if re.search(r"\bproactive\s+status\b|\bstatus\s+of\s+(the\s+)?proactive\b", low):
-        return _mk("PROACTIVE_STATUS", {}, 0.96, matched_by="proactive.status.guard")
-    _ask_proposals = re.search(
-        r"\b(?:do you have|have you got|got|any|you have)\b[^?]*\b(?:proposals?|suggestions?|ideas?|"
-        r"recommendations?)\b[^?]*\b(?:for me|to make)\b(?P<rest>.*)$", low)
-    if ((_ask_proposals and (re.fullmatch(r"[\s?.!,]*(?:(?:please|then|now|today|at all|yet)[\s?.!,]*)*",
-                                         _ask_proposals.group("rest"))
-                             or _names_eli(_ask_proposals.group("rest"))))
-            or re.search(r"\bwhat\s+(?:are\s+you|do\s+you)\s+propos", low)
-            or re.fullmatch(r"\s*(?:(?:so|ok|okay|well|and|eli)[,\s]+)*(?:got\s+)?(?:any|some)\s+(?:proposals?|"
-                            r"suggestions?|recommendations?)(?:\s+for\s+(?:me|us))?\s*[?.!]*", low)
-            or re.search(r"\bwhat'?s?\s+on\s+your\s+agenda\b|\byour\s+(?:own\s+)?(?:proposals?|agenda)\b", low)):
-        return _mk("GET_PROPOSALS", {}, 0.95, matched_by="proactive.get_proposals")
-    if re.search(r"\b(start|launch|enable|turn\s+on)\s+(the\s+)?proactive(\s+(mode|daemon))?\b", low):
-        return _mk("PROACTIVE_START", {}, 0.96, matched_by="proactive.start.guard")
-    if re.search(r"\b(stop|kill|disable|turn\s+off|shut\s+down)\s+(the\s+)?proactive(\s+(mode|daemon))?\b", low):
-        return _mk("PROACTIVE_STOP", {}, 0.96, matched_by="proactive.stop.guard")
-    if re.search(r"\b(execute|run)\s+(the\s+)?goal\b", low):
-        _g = re.sub(r"\b(execute|run)\s+(the\s+)?goal\b:?", "", raw, flags=re.I).strip()
-        return _mk("EXECUTE_GOAL", {"goal": _g}, 0.95, matched_by="goal.execute.guard")
-
-    if re.search(r"\b(self[- ]?improvement|improvement)\s+log\b", low) or (
-        re.search(r"\bexact\s+error\s+message\b", low)
-        and re.search(r"\blast\s+failure\b", low)
-    ):
-        return {
-            "action": "SELF_IMPROVEMENT_LOG",
-            "args": {"question": raw, "limit": 5},
-            "confidence": 0.99,
-            "meta": {
-                "matched_by": "eli.self_improvement_log_guard",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "self_improvement",
-            },
-        }
-
-    if re.search(
-        r"\b(run|start|perform|execute)\s+(?:an?\s+)?(?:self[- ]?)?improvement(?:\s+cycle)?\b"
-        r"|\bimprove\s+yourself\b"
-        r"|\bself[- ]?improve\b",
-        low,
-    ):
-        return {
-            "action": "SELF_IMPROVE",
-            "args": {"_raw_user_text": raw},
-            "confidence": 0.99,
-            "meta": {
-                "matched_by": "eli.self_improvement_cycle_guard",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "self_improvement",
-            },
-        }
-
-    if re.search(
-        r"\b(self help|repair playbook|maintenance playbook|fix playbook|"
-        r"how do i fix|which self command|self maintenance help)\b",
-        low,
-    ):
-        return {
-            "action": "SELF_REPAIR_PLAYBOOK",
-            "args": {"question": raw},
-            "confidence": 0.99,
-            "meta": {
-                "matched_by": "eli.self_repair_playbook_guard",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "self_improvement",
-            },
-        }
-
-    if re.search(r"\bself[- ]?fix\b|\bfix\s+yourself\b", low):
-        return {
-            "action": "SELF_PATCH",
-            "args": {},
-            "confidence": 0.96,
-            "meta": {
-                "matched_by": "eli.self_fix_guard",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "self_improvement",
-            },
-        }
-
-    if re.search(r"\bwhat\s+have\s+you\s+improved\b|\bself[- ]?improvement\s+status\b", low):
-        return {
-            "action": "SELF_ANALYZE",
-            "args": {},
-            "confidence": 0.98,
-            "meta": {
-                "matched_by": "eli.self_improvement_status_guard",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "self_improvement",
-            },
-        }
-
-    if re.search(
-        r"\b(?:run|start|perform|execute|do|go)\s+(?:an?\s+|the\s+)?(?:self[- ]?)?upgrade\b"
-        r"|\bself[- ]?upgrade\b"
-        r"|\bupgrade\s+(?:yourself|eli|the\s+system)\b"
-        r"|\bupgrade\s+your\s+(?:own\s+)?(?:code|self)\b",
-        low,
-    ):
-        return {
-            "action": "SELF_UPGRADE",
-            "args": {"request": raw},
-            "confidence": 0.99,
-            "meta": {
-                "matched_by": "eli.self_upgrade_guard",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "self_improvement",
-            },
-        }
-
-    try:
-        from eli.runtime import code_examiner as _ce_recall
-        if _ce_recall.is_recall_request(raw) and _ce_recall.get_last_audit():
-            return {
-                "action": "EXAMINE_CODE",
-                "args": {"request": raw},
-                "confidence": 0.97,
-                "meta": {
-                    "matched_by": "eli.examine_code_recall",
-                    "need_grounding": True,
-                    "allow_chat_without_evidence": False,
-                    "task_family": "grounded_audit",
-                },
-            }
-    except Exception:
-        pass
-
-    _runtime_audit_proof = bool(
-        re.search(r"\b(prove|proof|evidence|timestamps?|wiring|hooks?)\b", low)
-        and re.search(r"\b(gui|runtime|wiring|pipeline|hooks?)\b", low)
-    )
-    _asks_a_diff = bool(re.search(r"\b(?:diff|differences?\s+between|changes\s+between|compare)\b", low))
-    if (
-        not _runtime_audit_proof
-        and not _asks_a_diff
-        and (
-        re.search(
-            r"\b(examine|review|inspect|scan|audit)\b[^.?!]*"
-            r"\b(code|codebase|repo|repository|file|files|module|modules|script|scripts|"
-            r"function|functions|class|classes|for\s+errors|for\s+bugs|for\s+issues|"
-            r"for\s+mistakes)\b",
-            low,
-        )
-        or re.search(r"\b(examine|review|inspect|scan|audit|check)\b[^.?!]*\.py\b", low)
-        or re.search(r"\b(examine|review|inspect|scan|audit|check)\b[^.?!]*\beli(?:\.\w+)+\b", low)
-        or (
-            not re.search(r"\b(fix|repair|correct|patch|solve|resolve|debug|rewrite)\b", low)
-            and re.search(
-                r"\b(issues?|errors?|bugs?|problems?|mistakes?|faults?)\b\s+"
-                r"(?:\w+\s+){0,3}?(?:with|in|inside|across|throughout|within)\s+"
-                r"(?:the\s+|my\s+|your\s+|our\s+|any\s+|these\s+|those\s+|that\s+|this\s+)?"
-                r"(?:file|files|code|codebase|module|modules|script|scripts|"
-                r"function|functions|class|classes)\b(?!\s+of\s+conduct)"
-                r"|\b(?:file|files|code|codebase|module|modules|script|scripts|"
-                r"function|functions|class|classes)\b\s+"
-                r"(?:\w+\s+){0,2}?\b(issues?|errors?|bugs?|problems?|mistakes?|faults?)\b"
-                r"|\.py\b",
-                low,
-            )
-        )
-        or re.search(r"\b(check|look\s+(?:at|over|through)|go\s+through)\b[^.?!]*"
-                     r"\b(file|files|code|codebase|module|modules|script|scripts)\b[^.?!]*"
-                     r"\b(error|errors|bug|bugs|issue|issues|problem|problems|wrong|broken)\b", low)
-        )
-    ):
-        return {
-            "action": "EXAMINE_CODE",
-            "args": {"request": raw},
-            "confidence": 0.96,
-            "meta": {
-                "matched_by": "eli.examine_code_guard",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "grounded_audit",
-            },
-        }
-
-    return None
-
-
-def _eli_runtime_cognition_failure_guard(text):
-    raw = str(text or "")
-    low = raw.lower().strip()
-    if re.search(r"\b(full\s+)?runtime\s+audit\b", low) or re.search(r"\bwhat'?s?\s+actually\s+(broken|missing)\b", low):
-        return {
-            "action": "RUNTIME_AUDIT",
-            "args": {},
-            "confidence": 0.99,
-            "meta": {
-                "matched_by": "eli.runtime_audit_guard",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "grounded_audit",
-            },
-        }
-
-    if re.search(r"\bcognition\s+pipeline\b", low) or re.search(r"\binput\s+to\s+output\b", low):
-        return {
-            "action": "EXPLAIN_COGNITION_RUNTIME",
-            "args": {},
-            "confidence": 0.99,
-            "meta": {
-                "matched_by": "eli.cognition_pipeline_guard",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "grounded_audit",
-            },
-        }
-
-    if (re.search(r"\b(your|you'?ve had|eli'?s)\s+(?:recent\s+)?failures?\b", low)
-            or re.search(r"\bactual root cause of (?:your|eli'?s|the last)\b", low)
-            or re.search(r"\banalyse?\s+(?:your|eli'?s)\s+(?:own\s+)?(?:recent\s+)?failures?\b", low)):
-        return {
-            "action": "SELF_ANALYZE",
-            "args": {},
-            "confidence": 0.98,
-            "meta": {
-                "matched_by": "eli.failure_analysis_guard",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "self_improvement",
-            },
-        }
-
-    return None
-
-
-def _eli_identity_scope_for_text(text):
-    from eli.execution.route_contracts import identity_scope
-    return identity_scope(text)
-
-def _eli_profile_scope_low(text):
-    import re as _re
-    return _re.sub(r"\s+", " ", str(text or "").strip().lower())
-
-def _eli_profile_scope_result(action, question, scope, confidence=0.995, matched_by="profile.scope_contract"):
-    return {
-        "action": action,
-        "args": {
-            "question": str(question or ""),
-            "profile_scope": scope,
-        },
-        "confidence": confidence,
-        "meta": {
-            "matched_by": matched_by,
-            "profile_scope_contract": scope,
-            "active_user_scoped": True,
-            "forbid_schema_dump": True,
-            "forbid_reflection_spam": True,
-            "forbid_news_rows": True,
-        },
-    }
-
-def _eli_is_explicit_preference_request(low):
-    import re as _re
-    if _re.search(r"\b(show|list|summari[sz]e|tell me|what are|display|read)\b.{0,80}\b(my|stored|profile)?\s*preferences\b", low):
-        return True
-    if _re.search(r"\bmy stored preferences\b", low):
-        return True
-    if low in {"my preferences", "show preferences", "show my preferences"}:
-        return True
-    return False
-
-def _eli_is_generic_profile_inventory(low):
-    return low in {
-        "what do you know about me",
-        "what do you remember about me",
-        "what do you remember of me",
-        "do you know me",
-    }
-
-def _eli_is_full_profile_dump(low):
-    import re as _re
-    if _re.search(
-        r"\b(dump|show|print|read|display)\b.{0,80}\b(full|complete|entire|all)\b.{0,80}\b(profile|personal memory|memory profile)\b",
-        low,
-    ):
-        return True
-    if _re.search(
-        r"\b(give me everything|everything you know|don'?t summarise|don'?t summarize|"
-        r"do not summarise|do not summarize|without summar(?:y|ies|izing|ising)|"
-        r"no summary|not summarise|not summarize)\b",
-        low,
-    ) and _re.search(
-        r"\b(about me|from memory|what you know|what you remember|my memory|personal memory|who am i)\b",
-        low,
-    ):
-        return True
-    return False
-
-def _eli_is_memory_count_question(text):
-    """A count of ELI's own memories: its store's words ("memory rows", "stored memories"), or
-    "memories" asked of ELI ("how many memories do you have"). "how many memories can a human brain
-    hold" is not one."""
-    import re
-    low = str(text or "").strip().lower()
-    return bool(
-        re.search(r"\b(how many|number of|count)\b.{0,80}\b(memory entries|stored memories|memory rows)\b", low)
-        or (re.search(r"\b(how many|number of|count)\b.{0,80}\bmemories\b", low) and _eli_about_eli(text))
-        or re.fullmatch(r"(memory count|count memories|count memory|memories count|memory rows)", low)
-    )
-
-
-
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
-def _eli_recent_memory_processing_question(text: object) -> bool:
-    from eli.runtime.command_splitter import without_statements
-    low = without_statements(str(text or "").strip()).lower()
-    if not low:
-        return False
-
-    if re.search(r"\b(how many|count|number of)\b.{0,40}\b(memories|memory rows|memory entries)\b", low):
-        return False
-
-    if (re.search(r"\b(?:check|search|look|dig|go|scan)\b.{0,24}\b(?:memor(?:y|ies)|records|logs|history|notes)\b"
-                                  r".{0,16}\b(?:for|and|to|about|what|when|which|if)\b", low)
-            or re.search(r"\bi(?:'ve|'m|\s+have|\s+am|\s+was|\s+had)?(?:\s+been)?\s+"
-                                         r"(?:watch|said|told|mention|ask|play|read|listen|work)\w*", low)):
-        return False
-
-    memory_terms = re.search(
-        r"\b(memories|memory|remembered|remembering|learning|stored|recalled|recall)\b",
-        low,
-    )
-    recent_terms = re.search(
-        r"\b(lately|recently|latest|last|currently|been|processing|working on|what .* processing)\b",
-        low,
-    )
-
-    patterns = [
-        r"\bwhat\s+memories\s+have\s+you\s+been\s+processing\b",
-        r"\bwhat\s+memory\s+have\s+you\s+been\s+processing\b",
-        r"\bwhat\s+have\s+you\s+been\s+remembering\b",
-        r"\bwhat\s+have\s+you\s+remembered\s+(?:recently|lately)\b",
-        r"\bwhat\s+have\s+you\s+been\s+learning\s+(?:recently|lately)\b",
-        r"\bwhat\s+memories\s+(?:did|do)\s+you\s+(?:process|have)\s+(?:recently|lately)\b",
-        r"\bwhat\s+recent\s+memories\b",
-        r"\bshow\s+(?:me\s+)?recent\s+memories\b",
-        r"\blatest\s+memory\s+(?:activity|processing|updates)\b",
-        r"\brecent\s+memory\s+(?:activity|processing|updates)\b",
-    ]
-    if any(re.search(p, low) for p in patterns):
-        return True
-
-    return bool(memory_terms and recent_terms and "you" in low)
-
-
-from eli.execution.routing.memory_runtime import (
-    _BARE_ACTIVITY_PHRASES,
-    _asks_for_remembered_content,
-    _eli_activity_question_is_about_dev_work,
-    _eli_memory_runtime_route_lock_should_trigger,
-)
-
-
-def _eli_self_report_recent_updates_question(text):
-    low = str(text or "").strip().lower()
-    if not low:
-        return False
-
-    self_ref = any(x in low for x in (
-        "eli",
-        "yourself",
-        "about yourself",
-        "your runtime",
-        "your system",
-    ))
-
-    update_ref = any(x in low for x in (
-        "what updates",
-        "which updates",
-        "updates and checks",
-        "checks have been",
-        "checks were",
-        "performed as of late",
-        "recent checks",
-        "routine updates",
-        "recent updates",
-    )) or any(p in low for p in _BARE_ACTIVITY_PHRASES)
-
-    if not _eli_activity_question_is_about_dev_work(low):
-        return False
-
-    return bool(update_ref and (self_ref or " you " in f" {low} " or " your " in f" {low} "))
-
-
-def _eli_gui_audit_actual_scan_v2(text):
-    q = " ".join(str(text or "").lower().split())
-    if not q:
-        return False
-
-    file_hit = any(x in q for x in (
-        "eli/gui/main_window",
-        "gui_eli_original",
-        "gui file",
-        "audio gui",
-    ))
-
-    scan_hit = any(x in q for x in (
-        "actually scan",
-        "actually scanned",
-        "actually read",
-        "did you scan",
-        "did you read",
-        "scan the file",
-        "read the file",
-        "in full",
-        "full file",
-        "whole file",
-        "entire file",
-    ))
-
-    return bool(file_hit and scan_hit)
-
-
-def _eli_memory_runtime_route_lock_result(raw):
-    return {
-        "action": "EXPLAIN_MEMORY_RUNTIME",
-        "args": {"question": str(raw or ""), "detail": "full"},
-        "confidence": 0.995,
-        "meta": {
-            "matched_by": "eli.memory_runtime_route_lock_v1",
-            "need_grounding": True,
-            "allow_chat_without_evidence": False,
-            "task_family": "memory_runtime",
-            "response_contract": "canonical_grounded_memory_runtime_no_raw_gguf",
-        },
-    }
 
 
 def _eli_phase11_enrich_pdf_route(raw, result):
@@ -4097,384 +3013,6 @@ def _eli_phase38_route_precedence_contract(raw):
         return classify_precedence_route(raw)
     except Exception:
         return None
-
-
-def _eli_phase38_frontier_status_contract(raw):
-    import re as _re
-
-    low = _re.sub(r"\s+", " ", str(raw or "").lower()).strip()
-    if not low:
-        return None
-
-    if _re.search(
-        r"\b("
-        r"frontier status"
-        r"|full system (?:status|audit|wiring|matrix)"
-        r"|cross[- ]system (?:status|audit|wiring|matrix)"
-        r"|full (?:project|eli) (?:audit|wiring|matrix)"
-        r"|memory.*self[- ]aware.*proactive.*image.*world.*labs"
-        r"|chat flow.*memory.*self.*proactive.*image.*world.*labs"
-        r")\b",
-        low,
-    ):
-        return {
-            "action": "FRONTIER_STATUS",
-            "args": {"question": str(raw or "")},
-            "confidence": 0.997,
-            "meta": {
-                "matched_by": "eli.frontier_status_route_contract",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "grounded_audit",
-                "response_contract": "quick_direct_nonquick_persona_synthesis",
-            },
-        }
-    return None
-
-
-def _eli_phase39_identity_audit_contract(raw):
-    import re as _re
-
-    low = _re.sub(r"\s+", " ", str(raw or "").lower()).strip()
-    if not low:
-        return None
-
-    if _re.search(
-        r"\b("
-        r"eli identity audit"
-        r"|classif(?:y|ication) (?:eli|yourself|you)"
-        r"|what (?:exactly )?is eli"
-        r"|what should eli be classified as"
-        r"|what are you classified as"
-        r"|verified (?:eli )?(?:identity|classification) audit"
-        r"|full (?:verified )?(?:eli )?(?:identity|classification) audit"
-        r")\b",
-        low,
-    ):
-        return {
-            "action": "ELI_IDENTITY_AUDIT",
-            "args": {"question": str(raw or "")},
-            "confidence": 0.997,
-            "meta": {
-                "matched_by": "eli.identity_audit_route_contract",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "grounded_identity_audit",
-                "response_contract": "verified_local_classification_matrix",
-            },
-        }
-    return None
-
-
-def _eli_phase38_runtime_status_or_name_source_contract(raw):
-    from eli.execution.route_contracts import asks_where_the_name_comes_from
-    if asks_where_the_name_comes_from(raw):
-        return {
-            "action": "NAME_SOURCE_AUDIT",
-            "args": {"question": str(raw or "")},
-            "confidence": 0.99,
-            "meta": {
-                "matched_by": "eli.final_name_source_audit_route_contract",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "grounded_audit",
-            },
-        }
-
-    return None
-
-
-def _eli_phase38_final_memory_question_contract(raw):
-    import re as _re
-
-    low = _re.sub(r"\s+", " ", str(raw or "").lower()).strip()
-
-    _mem_kw = ("memory" in low or "memori" in low)
-    _memory_compliment = bool(
-        _re.search(
-            r"\b(how well|scary how well|pretty well|so well|working well|works well|"
-            r"working great|memory is working|remembering well)\b",
-            low,
-        )
-        or _re.search(r"\b(good job|well done|impressive|scary)\b.{0,40}\b(memory|remembering)\b", low)
-        or _re.search(r"\bhow\s+well\b.{0,40}\b(memory|remembering)\b", low)
-    )
-    _about_eli = bool(_re.search(r"\b(?:you|your|yours|yourself|eli|eli's)\b", low))
-    _other_subject = (not _about_eli) and bool(_re.search(
-        r"\b(?:in the brain|the brain|brains|human|humans|people|person's|children|elderly|animals?|goldfish|"
-        r"muscle memory|computer memory|in (?:python|linux|windows|java|rust|c\+\+|general)|psycholog\w*|neuro\w*)\b", low))
-    _mechanism = (r"(?:faiss|fts5?|knowledge graphs?|hyde|rag pipelines?|vector stores?|embedders?|"
-                  r"vector index(?:es)?|dag pipelines?)")
-    _general_definition = (not _about_eli) and bool(_re.search(
-        r"\b(?:what(?:'s| is| are)|whats|define|explain what|tell me what)\s+(?:(?:a|an|the)\s+)?" + _mechanism +
-        r"(?:\s+(?:is|are|used for|for|in general|exactly|actually|anyway|mean|means))*\s*[?.!]*$"
-        r"|\b(?:a|an)\s+" + _mechanism + r"\b", low))
-    from eli.execution.routing.memory_runtime import _not_about_the_machinery
-    asks_memory_internals = (
-        not _memory_compliment
-        and not _other_subject
-        and not _general_definition
-        and not _asks_for_remembered_content(low)
-        and not _not_about_the_machinery(raw)
-        and (
-        "memory system" in low
-        or "memory internals" in low
-        or "memory pipeline" in low
-        or "memory architecture" in low
-        or ("which files" in low and ("db tables" in low or "database" in low or "tables" in low))
-        or ("which db tables" in low)
-        or ("which functions" in low and _mem_kw)
-        or (
-            _mem_kw
-            and _re.search(r"\b(how|explain|describe|walk me through|break ?down|outline|detail)\b", low)
-            and not _re.search(r"\bhow\s+well\b", low)
-            and _re.search(
-                r"\b(work|works|working|function|functions|operate|store|storage|stored|"
-                r"recall|retriev|pipeline|architecture|internal|internally|flow|mechanism|"
-                r"start to finish|end to finish|end to end)\b", low)
-        )
-        or _re.search(r"\bmechanism(s)?\s+of\s+(recall|storage|retrieval|memory)", low)
-        or _re.search(r"\b(recall and storage|storage and recall|store and recall|recall and store)\b", low)
-        or ("all paths" in low and ("database" in low or "db" in low or "sqlite" in low))
-        or "all the databases" in low
-        or "all databases" in low
-        or _re.search(r"\b(faiss|fts5?|knowledge graph|hyde|rag pipeline|"
-                      r"vector store|embedder|vector index|dag pipeline)\b", low)
-        )
-    )
-
-    asks_personal_memory = (
-        "what do you know about me" in low
-        or "what you know about me" in low
-        or "what have you stored about me" in low
-        or "what you actually remember" in low
-        or "remember about me" in low
-        or ("most recent things" in low and "stored" in low and "me" in low)
-        or "patterns have you detected" in low
-        or "how i interact with you" in low
-        or bool(_re.search(
-            r"\b(?:what (?:do|can) you know|what do you (?:remember|recall)|"
-            r"do you (?:know|remember) (?:anything|much|something)|"
-            r"what have you (?:learned|gathered|got))\b"
-            r".{0,40}\babout (?:me\b|my " + _PM_PERSON_ATTR + r")",
-            low,
-        ))
-        or bool(_re.search(
-            r"\btell me (?:more )?(?:about|what you know about)\s+(?:me\b|my "
-            + _PM_PERSON_ATTR + r")",
-            low,
-        ))
-    )
-
-    if asks_memory_internals and asks_personal_memory:
-        return {
-            "action": "PERSONAL_MEMORY_DEEP_EXPLAIN",
-            "args": {"question": str(raw or "")},
-            "confidence": 0.995,
-            "meta": {
-                "matched_by": "eli.final_memory_hybrid_route_contract",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "personal_memory",
-                "forbid_schema_dump": True,
-                "forbid_reflection_spam": True,
-                "forbid_news_rows": True,
-                "response_contract": "quick_direct_nonquick_persona_synthesis",
-            },
-        }
-
-    if asks_memory_internals:
-        return {
-            "action": "EXPLAIN_MEMORY_RUNTIME",
-            "args": {"question": str(raw or "")},
-            "confidence": 0.995,
-            "meta": {
-                "matched_by": "eli.final_memory_internals_route_contract",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "grounded_audit",
-            },
-        }
-
-    if asks_personal_memory:
-        return {
-            "action": "PERSONAL_MEMORY_SUMMARY",
-            "args": {"question": str(raw or "")},
-            "confidence": 0.995,
-            "meta": {
-                "matched_by": "eli.final_personal_memory_summary_route_contract",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "personal_memory",
-                "forbid_schema_dump": True,
-                "forbid_reflection_spam": True,
-                "forbid_news_rows": True,
-            },
-        }
-
-    return None
-
-
-def _eli_phase38_persona_override_contract(raw):
-    import re as _re
-
-    low = _re.sub(r"\s+", " ", str(raw or "").lower()).strip(" .,!?:;")
-
-    if low in {
-        "elaborate more",
-        "elaborate",
-        "continue",
-        "go on",
-        "more detail",
-        "explain more",
-        "tell me more",
-    }:
-        return _mk(
-            "CHAT",
-            {
-                "message": (
-                    "Continue the immediately previous answer. "
-                    "No role prefix. No HR filler. Stay in ELI's direct voice."
-                )
-            },
-            0.95,
-            matched_by="eli.final_followup_override",
-            allow_chat_without_evidence=False,
-        )
-
-    if low in {
-        "what's the story here we go",
-        "whats the story here we go",
-        "what's the story",
-        "whats the story",
-    }:
-        return _mk(
-            "CHAT",
-            {
-                "message": (
-                    "Brief operational status in ELI's direct, dry voice. "
-                    "One or two sentences max. Say what's running, call out anything broken or "
-                    "degraded if relevant, say what's next if there is something. "
-                    "No bullet points. No corporate framing. No \"I am happy to report\" filler. "
-                    "Just the facts, ELI's way."
-                )
-            },
-            0.95,
-            matched_by="eli.final_story_status_override",
-            allow_chat_without_evidence=False,
-        )
-
-    return None
-
-
-def _eli_phase38_followup_passthrough_contract(raw):
-    import re as _re
-
-    low = _re.sub(r"\s+", " ", str(raw or "").lower()).strip(" .,!?:;")
-
-    if low in {
-        "elaborate more",
-        "elaborate",
-        "continue",
-        "go on",
-        "more",
-        "more detail",
-        "expand",
-        "explain more",
-        "tell me more",
-        "go ahead",
-        "go ahead please",
-        "yeah go ahead",
-        "please go ahead",
-        "yes go ahead",
-        "sure go ahead",
-        "go",
-        "proceed",
-        "keep going",
-        "be more in depth",
-        "more in depth",
-        "go deeper",
-        "be more detailed",
-    }:
-        return _mk(
-            "CHAT",
-            {"message": str(raw or "")},
-            0.90,
-            matched_by="eli.followup.short_contextual",
-            allow_chat_without_evidence=False,
-        )
-
-    from eli.execution.routing.command_parser import is_identity_depth_followup
-    if is_identity_depth_followup(low):
-        return _mk(
-            "CHAT",
-            {"message": str(raw or "")},
-            0.92,
-            matched_by="eli.followup.identity_depth",
-            allow_chat_without_evidence=True,
-        )
-
-    return None
-
-
-def _eli_phase38_identity_contract(raw):
-    import re as _re
-
-    low = _re.sub(r"\s+", " ", str(raw or "").lower()).strip(" .,!?:;")
-
-    if _re.search(
-        r"\b(?:what|which)\s+room\s+(?:are\s+you|you'?re|is\s+eli)\b"
-        r"|\bwhere\s+are\s+you\s+(?:right\s+now|currently|at|in\s+your\s+world)\b"
-        r"|\b(?:are\s+you\s+(?:still\s+)?(?:stuck\s+)?in|been\s+in)\s+(?:the\s+)?\w+(?:\s+\w+)?\s+room\b"
-        r"|\byour\s+(?:favou?rite|other\s+favou?rite|other)\s+room\b"
-        r"|\bwhich\s+room\b",
-        low,
-    ):
-        return _mk(
-            "CHAT",
-            {"message": raw},
-            0.97,
-            matched_by="world.room_query",
-            allow_chat_without_evidence=True,
-        )
-
-    if _re.search(
-        r"\b(?:who are you|what are you(?!\s+\w)|what is your name|what's your name|"
-        r"tell me about yourself|what do you know about yourself|"
-        r"what do you know of yourself|what else can you tell me about yourself|"
-        r"describe yourself)\b",
-        low,
-    ):
-        if not _re.search(r"\b(model|running on|provider|context|gpu|llm|specs?|technical|runtime|layers|threads|batch)\b", low):
-            return _mk(
-                "CHAT",
-                {"message": raw},
-                0.99,
-                matched_by="identity.persona_chat",
-                allow_chat_without_evidence=True,
-            )
-        return _mk(
-            "SELF_REPORT",
-            {},
-            0.99,
-            matched_by="identity.final_self_report",
-            allow_chat_without_evidence=False,
-        )
-
-    if (_re.search(r"\bwho\s+(?:i\s+am|am\s+i)\b", low)
-            and _re.search(r"\bwho\s+(?:you\s+are|are\s+you)\b", low)):
-        return _mk(
-            "CHAT", {"message": raw}, 0.96,
-            matched_by="identity.relational_both", allow_chat_without_evidence=True,
-        )
-
-    from eli.execution.route_contracts import identity_question
-    asked = identity_question(raw)
-    if asked is not None:
-        return _mk(asked["action"], asked["args"], 0.99, matched_by=asked["matched_by"],
-                   allow_chat_without_evidence=False)
-
-    return None
 
 
 def _eli_phase38_open_typo_or_core_route(raw, *args, **kwargs):
@@ -4833,23 +3371,6 @@ def _eli_phase38_tiny_fragment_post(raw, result):
                         matched_by="remediation.install_download_fragment_bypass",
                     )
 
-                grid_text = str(raw or "").strip().lower().replace("×", "x")
-                grid_text = _re.sub(r"\btree\b", "3", grid_text)
-                grid_text = _re.sub(r"\bthree\b", "3", grid_text)
-                grid_text = _re.sub(r"\btwo\b", "2", grid_text)
-                grid_text = _re.sub(r"\bfour\b", "4", grid_text)
-
-                grid_m = _re.fullmatch(r"(\d{1,2})\s*(?:x|by)\s*(\d{1,2})", grid_text)
-                if grid_m:
-                    cols, rows = int(grid_m.group(1)), int(grid_m.group(2))
-                    if 1 <= cols <= 8 and 1 <= rows <= 8:
-                        return _mk(
-                            "TILE_WINDOWS",
-                            {"cols": cols, "rows": rows, "grid": [cols, rows]},
-                            0.985,
-                            matched_by="window.grid_followup",
-                        )
-
                 _heard = str(raw or "").strip()
                 _diag = {
                     "event": "input_fragment_guard",
@@ -4874,44 +3395,11 @@ def _eli_phase38_tiny_fragment_post(raw, result):
     return result
 
 
-def _eli_phase38_personal_memory_summary_compat_post(out):
-    if isinstance(out, dict) and out.get("action") == "PERSONAL_MEMORY_SUMMARY":
-        out = dict(out)
-        meta = dict(out.get("meta") or {})
-        meta["matched_by"] = "eli.personal_memory_summary_first_class"
-        meta["forbid_schema_dump"] = True
-        meta["forbid_reflection_spam"] = True
-        meta["forbid_news_rows"] = True
-        out["meta"] = meta
-    return out
-
-
-def _eli_phase38_identity_scope_post(raw, out):
-    if isinstance(out, dict) and str(out.get("action") or "").upper() == "USER_IDENTITY_SUMMARY":
-        out = dict(out)
-
-        route_args = dict(out.get("args") or {})
-        route_args["question"] = str(raw or "")
-        route_args["identity_scope"] = _eli_identity_scope_for_text(raw)
-        out["args"] = route_args
-
-        meta = dict(out.get("meta") or {})
-        meta["identity_scope_contract"] = route_args["identity_scope"]
-        meta["forbid_profile_memory_dump"] = True
-        meta["forbid_preferences"] = True
-        out["meta"] = meta
-
-    return out
-
-
 log.debug("[ROUTER] router_enhanced module loaded — canonical dispatch pipeline active")
 
 def _eli_route_priority_stages():
     def _stage_precedence(text, *_a, **_k):
         return _eli_phase38_route_precedence_contract(text)
-
-    def _stage_frontier_status(text, *_a, **_k):
-        return _eli_phase38_frontier_status_contract(text)
 
     def _stage_mcp_explicit(text, *_a, **_k):
         m = re.search(r"\b(?:run|call|use|invoke)\s+(?:the\s+)?mcp\s+tool\s+"
@@ -4949,8 +3437,19 @@ def _eli_route_priority_stages():
         from eli.execution.routing.command_parser import asking_the_rules, route_report_question
         if asking_the_rules():
             return None
+        from eli.execution.routing.last_turn import route_last_turn_question
         raw, low = _normalize_text(text)
-        return route_report_question(str(text or ""), raw, low, low)
+        from eli.execution.routing.own_parts import route_own_part_question
+        from eli.execution.routing.about_user import route_about_user_question
+        from eli.execution.routing.own_changes import route_own_changes_question
+        from eli.execution.routing.own_code import route_code_question
+        from eli.execution.routing.own_faults import route_own_faults_question
+        from eli.execution.routing.who import route_who_question
+        said = str(text or "")
+        return (route_last_turn_question(said) or route_own_part_question(said) or route_about_user_question(said)
+                or route_own_changes_question(said) or route_own_faults_question(said) or route_code_question(said)
+                or route_who_question(said)
+                or route_report_question(said, raw, low, low))
 
     def _stage_computer_use_explicit(text, *_a, **_k):
         m = re.match(r"^\s*computer[\s_-]?use\b[:,]?\s*(.+)$", str(text or ""), re.I)
@@ -4961,109 +3460,6 @@ def _eli_route_priority_stages():
             return None
         return {"action": "COMPUTER_USE", "args": {"goal": goal},
                 "confidence": 0.97, "matched_by": "computer_use.explicit"}
-
-    def _stage_identity_audit(text, *_a, **_k):
-        return _eli_phase39_identity_audit_contract(text)
-
-    def _stage_memory_runtime_lock(text, *_a, **_k):
-        if _eli_memory_runtime_route_lock_should_trigger(text):
-            return _eli_memory_runtime_route_lock_result(text)
-        return None
-
-    def _stage_gui_actual_scan(text, *_a, **_k):
-        if _eli_gui_audit_actual_scan_v2(text):
-            return {
-                "action": "GUI_RUNTIME_AUDIT",
-                "args": {
-                    "question": str(text or ""),
-                    "proof_requested": True,
-                    "audit_depth": "proof",
-                    "require_timestamps": True,
-                    "require_full_file_read_evidence": True,
-                },
-                "confidence": 0.995,
-                "meta": {
-                    "matched_by": "router.gui_audit_actual_scan_proof_v2",
-                    "need_grounding": True,
-                    "allow_chat_without_evidence": False,
-                    "task_family": "grounded_audit",
-                    "forbid_chat_fallback": True,
-                },
-            }
-        return None
-
-    def _stage_self_report_recent_updates(text, *_a, **_k):
-        if _eli_self_report_recent_updates_question(text):
-            return {
-                "action": "SELF_REPORT",
-                "args": {"question": str(text or ""), "self_report_scope": "recent_updates"},
-                "confidence": 0.995,
-                "meta": {
-                    "matched_by": "self_report.recent_updates_grounded",
-                    "task_family": "self_report_runtime",
-                    "grounded_required": True,
-                    "forbid_chat_fallback": True,
-                    "forbid_fake_update_claims": True,
-                    "allow_chat_without_evidence": False,
-                },
-            }
-        return None
-
-    def _stage_recent_memory(text, *_a, **_k):
-        if _eli_recent_memory_processing_question(text):
-            return {
-                "action": "MEMORY_STATUS",
-                "args": {"question": str(text or ""), "memory_scope": "recent_processing"},
-                "confidence": 0.995,
-                "meta": {
-                    "matched_by": "memory.recent_processing_grounded",
-                    "task_family": "memory_runtime",
-                    "grounded_required": True,
-                    "forbid_chat_fallback": True,
-                    "forbid_fake_memory_activity": True,
-                    "allow_chat_without_evidence": False,
-                },
-            }
-        return None
-
-    def _stage_memory_count(text, *_a, **_k):
-        if _eli_is_memory_count_question(text):
-            return {
-                "action": "MEMORY_STATUS",
-                "args": {"question": str(text or ""), "memory_scope": "count_only"},
-                "confidence": 0.995,
-                "meta": {
-                    "matched_by": "memory.count.grounded_synthesis",
-                    "allow_chat_without_evidence": False,
-                    "quick_direct_allowed": True,
-                    "forbid_unverified_generation": True,
-                },
-            }
-        return None
-
-    def _stage_profile_scope_explicit(text, *_a, **_k):
-        low = _eli_profile_scope_low(text)
-        if _eli_is_explicit_preference_request(low):
-            return _eli_profile_scope_result(
-                "PERSONAL_MEMORY_SUMMARY",
-                text,
-                "preferences_detail",
-                matched_by="profile.scope_contract.preferences_detail",
-            )
-        if _eli_is_full_profile_dump(low):
-            return _eli_profile_scope_result(
-                "PERSONAL_MEMORY_SUMMARY",
-                text,
-                "full_profile",
-                matched_by="profile.scope_contract.full_profile",
-            )
-        return None
-
-    def _stage_final_memory_contract(text, *_a, **_k):
-        return _eli_phase38_final_memory_question_contract(text)
-
-    def _stage_runtime_or_name_contract(text, *_a, **_k):
-        return _eli_phase38_runtime_status_or_name_source_contract(text)
 
     def _stage_generate_script_prepass(text, *_a, **_k):
         """Fire BEFORE GPU/runtime guards so 'write a bash script that monitors GPU...'
@@ -5131,50 +3527,6 @@ def _eli_route_priority_stages():
             }
         return None
 
-    def _stage_runtime_cognition_failure_guard(text, *_a, **_k):
-        rcfg = globals().get("_eli_runtime_cognition_failure_guard")
-        if callable(rcfg):
-            try:
-                out = rcfg(text)
-                if out:
-                    return out
-            except Exception:
-                _SWLOG.debug("suppressed exception", exc_info=True)
-        return None
-
-    def _stage_self_improvement_guard(text, *_a, **_k):
-        sig = globals().get("_eli_self_improvement_phrase_guard")
-        if callable(sig):
-            try:
-                out = sig(text)
-                if out:
-                    return out
-            except Exception:
-                _SWLOG.debug("suppressed exception", exc_info=True)
-        return None
-
-    def _stage_personal_memory_pre_route(text, *_a, **_k):
-        pm_pre = globals().get("_eli_pm_pre_route")
-        if callable(pm_pre):
-            try:
-                out = pm_pre(text)
-                if out is not None:
-                    return out
-            except Exception:
-                _SWLOG.debug("suppressed exception", exc_info=True)
-        return None
-
-    def _stage_lrf_pre_route(text, *_a, **_k):
-        lrf_pre = globals().get("_eli_lrf_pre_route")
-        if callable(lrf_pre):
-            try:
-                out = lrf_pre(text)
-                if out is not None:
-                    return out
-            except Exception:
-                _SWLOG.debug("suppressed exception", exc_info=True)
-        return None
-
     def _stage_resume_task_pre_route(text, *_a, **_k):
         resume_pre = globals().get("_eli_resume_task_pre_route")
         if callable(resume_pre):
@@ -5192,14 +3544,10 @@ def _eli_route_priority_stages():
         except Exception:
             return None
 
-    def _stage_persona_override(text, *_a, **_k):
-        return _eli_phase38_persona_override_contract(text)
-
     def _stage_followup_passthrough(text, *_a, **_k):
-        return _eli_phase38_followup_passthrough_contract(text)
-
-    def _stage_identity_contract(text, *_a, **_k):
-        return _eli_phase38_identity_contract(text)
+        from eli.execution.routing.command_parser import asks_to_go_on
+        return _mk("CHAT", {"message": str(text or "")}, 0.92, matched_by="eli.followup.go_on",
+                   allow_chat_without_evidence=True) if asks_to_go_on(text) else None
 
     def _stage_set_user_name(text, *_a, **_k):
         import re as _re
@@ -5335,22 +3683,8 @@ def _eli_route_priority_stages():
         ("mcp_explicit", _stage_mcp_explicit),
         ("computer_use_explicit", _stage_computer_use_explicit),
         ("precedence", _stage_precedence),
-        ("identity_audit", _stage_identity_audit),
-        ("frontier_status", _stage_frontier_status),
-        ("memory_runtime_lock", _stage_memory_runtime_lock),
-        ("gui_actual_scan", _stage_gui_actual_scan),
         ("agenda", lambda t, *a, **k: _eli_agenda_prepass(t)),
-        ("self_report_recent_updates", _stage_self_report_recent_updates),
-        ("recent_memory", _stage_recent_memory),
-        ("memory_count", _stage_memory_count),
-        ("profile_scope_explicit", _stage_profile_scope_explicit),
-        ("final_memory_contract", _stage_final_memory_contract),
-        ("runtime_or_name_contract", _stage_runtime_or_name_contract),
         ("generate_script_prepass", _stage_generate_script_prepass),
-        ("runtime_cognition_failure_guard", _stage_runtime_cognition_failure_guard),
-        ("self_improvement_guard", _stage_self_improvement_guard),
-        ("personal_memory_pre_route", _stage_personal_memory_pre_route),
-        ("lrf_pre_route", _stage_lrf_pre_route),
         ("resume_task_pre_route", _stage_resume_task_pre_route),
         ("multi_command_prepass", lambda t, *a, **k: _eli_multi_command_prepass(t)),
         ("schedule_prepass", lambda t, *a, **k: _eli_schedule_prepass(t)),
@@ -5358,9 +3692,7 @@ def _eli_route_priority_stages():
         ("set_communication_style", _stage_set_communication_style),
         ("portable_route", _stage_portable_route),
         ("weather_prepass", lambda t, *a, **k: _eli_weather_prepass(t)),
-        ("persona_override", _stage_persona_override),
         ("followup_passthrough", _stage_followup_passthrough),
-        ("identity_contract", _stage_identity_contract),
         ("web_lookup", _stage_web_lookup),
         ("core_router", _stage_core_router),
     )
@@ -5369,37 +3701,16 @@ _ELI_ROUTE_PRIORITY_STAGES = _eli_route_priority_stages()
 _ELI_STATE_STAGES = frozenset(("timestamp_and_shell_followup", "pending_proposal_confirm", "read_linked_page"))
 
 def _eli_route_apply_post_contracts(raw, out):
+    """What every route gets before it is carried out: a media name cleaned, a fragment settled, and for a question about
+    the user the question itself, with what of them it asks."""
+    from eli.execution.route_contracts import identity_scope
     out = _eli_media_contract_post(raw, out)
     out = _eli_phase38_media_query_cleaner_post(out)
     out = _eli_phase38_tiny_fragment_post(raw, out)
-    out = _eli_phase38_personal_memory_summary_compat_post(out)
-    out = _eli_phase38_identity_scope_post(raw, out)
-
-    if isinstance(out, dict):
-        low = _eli_profile_scope_low(raw)
-        action = str(out.get("action") or "").upper()
-
-        if action == "PERSONAL_MEMORY_SUMMARY" and _eli_is_generic_profile_inventory(low):
-            out = dict(out)
-            out["args"] = dict(out.get("args") or {})
-            out["args"]["question"] = str(raw or "")
-            out["args"]["profile_scope"] = "inventory_only"
-            out["meta"] = dict(out.get("meta") or {})
-            out["meta"]["profile_scope_contract"] = "inventory_only"
-            out["meta"]["forbid_preference_detail"] = True
-            out["meta"]["forbid_project_detail"] = True
-            out["meta"]["active_user_scoped"] = True
-
-        if action == "MEMORY_STATUS" and _eli_is_memory_count_question(raw):
-            out = dict(out)
-            out["args"] = dict(out.get("args") or {})
-            out["args"]["question"] = str(raw or "")
-            out["args"]["memory_scope"] = "count_only"
-            out["meta"] = dict(out.get("meta") or {})
-            out["meta"]["matched_by"] = "memory.count.grounded_synthesis.post_route"
-            out["meta"]["quick_direct_allowed"] = True
-            out["meta"]["forbid_unverified_generation"] = True
-
+    action = str((out or {}).get("action") or "").upper() if isinstance(out, dict) else ""
+    if action in ("PERSONAL_MEMORY_SUMMARY", "USER_IDENTITY_SUMMARY"):
+        asked = {"question": str(raw or ""), **({"identity_scope": identity_scope(raw)} if action == "USER_IDENTITY_SUMMARY" else {})}
+        out = dict(out, args={**dict(out.get("args") or {}), **asked})
     return out
 
 _ELI_WORD_RULE_STAGES = frozenset((
@@ -5768,5 +4079,4 @@ def _eli_priority_route_core(raw="", *args, **kwargs):
 route = _eli_priority_route  # type: ignore[assignment]
 route_intent = route
 route_command = route
-parse_command = route
 classify = route

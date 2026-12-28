@@ -35,7 +35,7 @@ def test_fresh_questions_do_not_match_the_depth_followup_helpers():
 def test_fresh_questions_are_not_routed_as_the_identity_depth_followup():
     for msg in FRESH_QUESTIONS:
         r = route(msg)
-        assert r.get("meta", {}).get("matched_by") != "eli.followup.identity_depth", msg
+        assert r.get("meta", {}).get("matched_by") != "eli.followup.go_on", msg
 
 
 def test_short_nudges_still_match():

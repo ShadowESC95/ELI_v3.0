@@ -4,44 +4,6 @@ from __future__ import annotations
 import re
 
 
-_BARE_ACTIVITY_PHRASES = (
-    "what have you been doing",
-    "what have you been processing",
-    "what have you been working on",
-    "what have you been up to",
-    "what you been doing",
-    "what you been up to",
-)
-
-_DEV_UPDATE_SUBJECT_RE = re.compile(
-    r"\b(code|codebase|repo|repositor\w*|git|commit\w*|version|build|patch\w*|"
-    r"capabilit\w*|module|tests?\b|upgrade\w*|"
-    r"checks?\b|checked\b|updates?\b|updated\b|"
-    r"maintenance|deploy\w*|repair\w*|refactor\w*|"
-    r"fix(?:es|ed|ing)?|"
-    r"runtime|pipeline|system)\b",
-    re.I,
-)
-
-
-def _eli_activity_question_is_about_dev_work(low: str) -> bool:
-    """True when an activity question names development work as its subject.
-
-    Shared by both routes that can reach the recent-updates report, so the two
-    cannot drift apart and answer the same sentence differently.
-    """
-    text = str(low or "")
-    if not any(p in text for p in _BARE_ACTIVITY_PHRASES):
-        return True
-    scrubbed = re.sub(
-        r"\bcheck(?:ing|ed)?\s+(?:in|up)\b(?:\s+on\b)?(?:\s+you\b)?",
-        " ",
-        text,
-        flags=re.I,
-    )
-    return bool(_DEV_UPDATE_SUBJECT_RE.search(scrubbed))
-
-
 def _not_about_the_machinery(text) -> bool:
     """"how does it feel to have a working memory, haha?" is said to someone, and a block of pasted
     text that mentions memory is not asking how it works. Both got the database dump."""
@@ -58,65 +20,6 @@ def _not_asking_about_the_memory_machinery(text) -> bool:
     raw = str(text or "")
     return bool(_asks_for_remembered_content(raw.lower()) or _not_about_the_machinery(raw)
                 or is_answer_correction(raw))
-
-
-def _eli_memory_runtime_route_lock_should_trigger(text):
-    import re as _re
-    from eli.runtime.command_splitter import without_statements
-
-    if _not_asking_about_the_memory_machinery(str(text or "").strip()):
-        return False
-    raw = without_statements(str(text or "").strip())
-    low = raw.lower()
-
-    if not low:
-        return False
-    if _re.search(r"\b(?:gpu|vram|cuda|nvidia|graphics|thermal|temperature|temp)\b", low) and not _re.search(
-            r"\b(?:sqlite|databases?|db|tables?|faiss|fts5?|schema|explain_memory_runtime|memory (?:system|internals|architecture))\b", low):
-        return False
-
-    if _re.search(r"\b(?:run|execute|call|invoke)?\s*`?explain_memory_runtime`?\b", low):
-        return True
-
-    if _re.search(
-        r"\b("
-        r"explain exactly how your memory system works internally|"
-        r"memory system works internally|"
-        r"how (?:does|do) your memory system work|"
-        r"how does your memory work internally|"
-        r"which files.*which db tables.*which functions|"
-        r"memory runtime(?: surface)?|"
-        r"memory architecture|"
-        r"memory internals"
-        r")\b",
-        low,
-    ):
-        return True
-
-    if _re.search(r"\bmemor(?:y|ies)\b", low) and _re.search(
-        r"\b("
-        r"database files?|db files?|databases?|sqlite|tables?|schema|"
-        r"functions?|internally|architecture|runtime|"
-        r"faiss|fts5|vectors?|vectoring|recall_log|conversation_turns|"
-        r"user\.sqlite3|agent\.sqlite3|memory\.sqlite3"
-        r")\b",
-        low,
-    ):
-        asks_profile = _re.search(
-            r"\b(what do you know about me|what do you remember about me|"
-            r"my preferences|my profile|who am i|what is my name)\b",
-            low,
-        )
-        asks_arch = _re.search(
-            r"\b(files?|db|database|sqlite|tables?|functions?|schema|"
-            r"internally|runtime|architecture)\b",
-            low,
-        )
-        if asks_profile and not asks_arch:
-            return False
-        return True
-
-    return False
 
 
 _RECALL_CONTENT_RE = re.compile(

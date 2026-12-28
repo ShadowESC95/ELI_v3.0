@@ -138,3 +138,46 @@ def test_explain_last_response_leads_with_the_header_then_the_trace():
     text = result["content"]
     assert text.startswith("That was a CHAT reply")
     assert text.index("That was a CHAT reply") < text.index("Previous-response trace evidence:")
+
+
+def _asked(text):
+    from eli.execution.router_enhanced import route
+    routed = route(text)
+    return routed["action"], (routed.get("args") or {}).get("about")
+
+
+@pytest.mark.parametrize("text", [
+    "how sure are you about that?", "how sure are you?", "hmm, how certain are you of that", "how confident were you in your last answer?",
+    "how confident are you that you're right?", "what's your confidence in that?", "what are the odds that's right?",
+    "what percentage sure are you?"])
+def test_how_sure_eli_was_is_answered_from_the_record(text):
+    """Asked this, the model made up "100%"; the chance the reply was given is on record."""
+    assert _asked(text) == ("EXPLAIN_LAST_RESPONSE", "sureness")
+
+
+@pytest.mark.parametrize("text", [
+    "It was Sydney. how sure are you about that?", "how sure are you about the date of the battle of Hastings?",
+    "how sure are you that it will rain tomorrow", "how confident are you feeling today", "are you sure about that?",
+    "how long does it take to boil an egg", "how do you know it's raining", "clear the logs of the last run"])
+def test_a_question_about_something_else_is_not_about_the_last_reply(text):
+    assert _asked(text)[0] != "EXPLAIN_LAST_RESPONSE"
+
+
+@pytest.mark.parametrize("text, about", [
+    ("how long did that take?", "timing"), ("your last response was so slow", "timing"), ("how do you know that?", "source"),
+    ("what is that based on?", "source"), ("is that hardcoded?", "written"), ("which agents contributed to that?", "agents"),
+    ("show me the agent logs for the last response", "trace")])
+def test_what_is_asked_of_the_last_reply_is_read(text, about):
+    assert _asked(text) == ("EXPLAIN_LAST_RESPONSE", about)
+
+
+def test_the_recorded_chance_is_said_alone():
+    from eli.execution.effectors.introspection import _h_explain_last_response
+    asked = lambda: _h_explain_last_response("EXPLAIN_LAST_RESPONSE", {"about": "sureness"})  # noqa: E731
+    assert asked()["ok"] is False and "no reply on record" in asked()["content"]
+    lt.save_last_trace({"route_action": "CHAT", "response_text": "Canberra.", "probability": 0.68, "calibration": {"n": 40}})
+    assert asked()["content"] == "My last reply was given a 68% chance of being right, from 40 settled replies."
+    lt.save_last_trace({"route_action": "OPEN_APP", "confidence": 0.92})
+    assert asked()["content"] == "My last reply was an action that has worked 92% of the time here."
+    lt.save_last_trace({"route_action": "CHAT", "response_text": "Hello."})
+    assert asked()["content"] == "No chance was recorded for my last reply."

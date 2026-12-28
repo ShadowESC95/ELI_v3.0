@@ -182,7 +182,6 @@ def test_a_self_repair_is_suggested_until_the_owner_says_always_for_its_fix_then
     from eli.runtime.self_improvement import persist_fix_proposals
     goal_store = queue_and_goals(tmp_path, monkeypatch)
     monkeypatch.setattr(evidence_ledger, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
-    monkeypatch.setenv("ELI_AUTONOMY_TICK", "0")
     epistemics.forget_fits()
 
     def repair(n, error):
@@ -246,6 +245,7 @@ def test_a_task_is_worked_through_in_the_owners_pauses_and_its_question_comes_wh
     goal_store.upsert_goal({"goal_id": "g1", "title": "Four things", "objective": "x", "autonomy_mode": "goal_driven",
                             "success_criteria": [a for a, _ in steps]})
     from eli.planning.work_loop import keep_working
+    monkeypatch.setenv("ELI_AUTONOMY_TICK", "1")
     keep_working()
     assert run_idle_work(20) and ran == ["LIST_NOTES", "SEARCH_NOTES"], "it goes on by itself until something is asked"
     ((name, record, exactly),) = told
@@ -261,6 +261,7 @@ def test_eli_paused_or_switched_off_works_on_nothing(tmp_path, monkeypatch):
     from eli.planning import proactive_daemon, work_loop
     queue_and_goals(tmp_path, monkeypatch)
     ticks = []
+    monkeypatch.setenv("ELI_AUTONOMY_TICK", "1")
     monkeypatch.setattr(work_loop, "work_tick", lambda **k: ticks.append(k) or {"advanced": 0})
     daemon = proactive_daemon.get_daemon()
     daemon.pause()

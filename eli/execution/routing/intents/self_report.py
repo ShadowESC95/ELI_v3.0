@@ -16,6 +16,8 @@ _ASKING_RE = re.compile(
 )
 
 
+_YES_OR_NO = re.compile(r"^(?:is|are|was|were|do|does|did|has|have|can|could|will|would)\s+(?:there|any|you|your|the|my|it|that|this|these|those|"
+                        r"i|we|they|he|she|eli)\b", re.I)
 _OWN_FACULTY_RE = re.compile(
     r"\b(?:improve|train|boost|sharpen|strengthen|exercise|protect|test|help(?: with)?|fix)\b.{0,24}\bmy memory\b"
     r"|\bmy memory\s+(?:is|has|was|'s|seems|feels|keeps)\s+(?:been\s+)?(?:so\s+|really\s+|very\s+|getting\s+)?"
@@ -34,9 +36,7 @@ def _pm_asks_something(low: str) -> bool:
     t = (low or "").strip()
     if not t:
         return False
-    if "?" in t:
-        return True
-    return bool(_ASKING_RE.search(t))
+    return "?" in t or bool(_ASKING_RE.search(t) or _YES_OR_NO.match(t))
 
 _STATES = re.compile(r"\b(?:is|are|was|were|am|isn'?t|aren'?t|wasn'?t|weren'?t|has|have|had|keeps?|kept|says?|said|"
                      r"saying|seems?|needs?|needed|does|did|doesn'?t|didn'?t)\b", re.I)
@@ -67,137 +67,13 @@ def _sentences_that_ask(raw: str) -> list:
 
 
 from eli.execution.routing._helpers import _mk, _is_wallclock_question
-from eli.execution.routing.memory_runtime import (
-    _eli_activity_question_is_about_dev_work,
-    _eli_memory_runtime_route_lock_should_trigger,
-    _not_asking_about_the_memory_machinery,
-)
 
 
 def route_self_report(text: str, raw: str, low: str, text_l: str):
-    if re.search(
-            r"\b(?:notice|noticed|see|seen|aware\s+of|know\s+of|spot|spotted|any|been)\s+(?:any\s+|some\s+|new\s+|recent\s+)?"
-            r"(?:updates?|changes?|upgrades?|new\s+code|modifications?|patches?)\s+(?:to|in|of|on)\s+"
-            r"(?:your|the|eli'?s|ur)\s+(?:own\s+)?(?:code|codebase|version|self|runtime|install|installation|software|build|"
-            r"files|source|release|vr|legal)\b"
-            r"|\bcheck\s+(?:the\s+|your\s+)?(?:diff|status\s+logs?|install\s+logs?|changelog|change\s+log)\b"
-            r"|\b(?:pre|post)[- ]?(?:install|update|upgrade)\b"
-            r"|\bwhat\s+(?:changed|is\s+new|'?s\s+new)\s+in\s+(?:your|this|the\s+(?:new|latest))\s+(?:code|version|build|release|install)\b"
-            r"|\b(?:which|what)\s+version\s+(?:are\s+you|is\s+this|of\s+(?:you|eli)\s+is\s+this|are\s+you\s+running|is\s+running)\b"
-            r"|\bwere\s+you\s+(?:updated|upgraded)\b|\bhave\s+you\s+been\s+(?:updated|upgraded)\b", low):
-        return _mk("VERSION_CHANGES", {}, 0.94, matched_by="self.version_changes",
-                   allow_chat_without_evidence=False)
-
-    _introspective_subject = re.search(
-        r"\b(memory continuity|how you feel|how you'?re feeling|your feelings?|your mood|"
-        r"your awareness|your (?:consciousness|experience|thoughts|continuity|wellbeing|"
-        r"head|mind|state of mind))\b",
-        low,
-    )
-    _dev_update_subject = re.search(
-        r"\b(code|git|commit|version|build|patch|capabilit|module|test|upgrade|"
-        r"checks?|updates?|maintenance|deploy)\b",
-        low,
-    )
-    if _introspective_subject and not _dev_update_subject:
-        pass
-    elif re.search(
-        r"\b(?:notice|sense|feel)\b.{0,60}\b(?:any\s+)?changes?\b.{0,60}\b(?:in|to)\s+your\s+code\b",
-        low,
-    ) and not re.search(r"\b(?:git|commit|changelog|diff|show me|list|which)\b", low):
-        pass
-    elif re.search(
-        r"\b(?:notice|sense|feel)\b.{0,40}\b(?:any\s+)?changes?\b.{0,40}\b(?:recently|lately|as of late)\b",
-        low,
-    ) and not re.search(r"\b(?:git|commit|changelog|diff|show me|list|which|updates?\s+and\s+checks?)\b", low):
-        pass
-    elif re.search(
-        r"\b(what|which|any|show|tell|list)\b.{0,80}\b(updates?|checks?|repairs?|changes?|maintenance|work)\b.{0,80}\b(as of late|recently|lately|performed|done|happened|made)\b",
-        low,
-    ) or (
-        re.search(
-            r"\b(what have you been doing|what have you been working on"
-            r"|what have you checked|what have you updated)\b",
-            low,
-        )
-        and _eli_activity_question_is_about_dev_work(low)
-    ):
-        return {
-            "action": "SELF_REPORT",
-            "args": {
-                "question": raw,
-                "self_report_scope": "recent_updates",
-            },
-            "confidence": 0.995,
-            "meta": {
-                "matched_by": "router.primary_contract_diagnostics.self_report_recent_updates",
-                "need_grounding": True,
-                "allow_chat_without_evidence": False,
-                "task_family": "self_report_runtime",
-                "forbid_chat_fallback": True,
-                "forbid_fake_update_claims": True,
-            },
-        }
-
-    if not _eli_memory_runtime_route_lock_should_trigger(low) and any(
-            _asks_about_what_is_kept_of_them(asked) for asked in _sentences_that_ask(raw)):
-        from eli.execution.route_contracts import personal_memory_deep_route
-        return personal_memory_deep_route(raw)
-
-    if re.fullmatch(
-        r"(?:(?:please|pls|can you|could you|now)\s+)*"
-        r"(?:(?:do|run|perform|execute|go)\s+(?:a|an|the)?\s*)?"
-        r"(?:self[- ]?update|update yourself|refresh yourself|refresh all overlays)"
-        r"(?:\s+now)?[.!\s]*",
-        low):
-        return _mk("SELF_UPDATE", {}, 0.99, matched_by="router.self_update", allow_chat_without_evidence=False)
-
-
-    if any(_pm_asks_something(asked)
-            and re.search(r"\b(?:work(?:ed|s|ing)?|fail(?:ed|s|ing)?|failures?|unreliable|reliable|reliability|succeed(?:ed|s)?|"
-                          r"broken|go(?:es|ing)?\s+wrong|went\s+wrong)\b", asked)
-            and re.search(r"\b(?:your|you|eli'?s?)\b.{0,40}\b(?:actions?|commands?|tools?|abilit(?:y|ies)|capabilit(?:y|ies)|"
-                          r"skills?|functions?|features?)\b|\b(?:actions?|commands?|tools?|capabilit(?:y|ies))\b.{0,30}\b(?:of\s+yours|you\s+(?:have|run|ran|use|tried))\b", asked)
-            and not re.search(r"\b(?:last|previous|that|this)\s+(?:response|reply|answer|turn)\b|\bhow\s+do\s+(?:you|your)\b", asked)
-            for asked in _sentences_that_ask(raw)):
-        return _mk("EXPLAIN_FAILURE_LOG", {"scope": "outcomes", "question": raw}, 0.96,
-                   matched_by="router.what_has_worked", need_grounding=True, allow_chat_without_evidence=False)
-
-    if re.search(r"\b(confidence in (?:your|my) last response|which agents contributed|what agents contributed|last response trace|previous response trace|last turn trace)\b", low):
-        return _mk("EXPLAIN_LAST_RESPONSE", {}, 0.99, matched_by="router.explain_last_response", allow_chat_without_evidence=False)
-
-    if re.search(r"how\s+long\s+(?:did|does|will)\s+(?:that|this|it|your(?:\s+last)?\s+(?:response|reply|answer))\s+take|(?:took|take|taking)\s+(?:you\s+)?(?:about\s+|roughly\s+|like\s+)?(?:\d|a|an|half|couple|few|several|ages|forever|too\s+long|so\s+long)\b[^?.!\n]{0,45}\bfor\s+(?:that|this|your|the)\s+(?:last\s+)?(?:response|reply|answer|one)\b|(?:that|this|your)\s+(?:last\s+)?(?:response|reply|answer)\s+(?:took|was)\s+[^?.!\n]{0,20}\b(?:slow|forever|ages|too\s+long|so\s+long)\b", low):
-        return _mk("EXPLAIN_LAST_RESPONSE", {}, 0.96, matched_by="router.explain_last_response.timing",
-                   need_grounding=True, allow_chat_without_evidence=False)
-
-    if re.search(
-        r"\bwhere\s+(?:are|did)\s+you\s+get(?:ting)?\s+(?:that|this|it|the\s+\w+)\b"
-        r"|\bwhere\s+(?:is|did)\s+(?:that|this|it)\s+(?:com(?:e|ing)\s+)?from\b"
-        r"|\bhow\s+do\s+you\s+know\s+(?:that|this|any\s+of\s+(?:that|this))\b"
-        r"|\bwhat\s+are\s+you\s+basing\s+(?:that|this|it)\s+on\b"
-        r"|\bwhat(?:'s|\s+is)\s+(?:that|this)\s+based\s+on\b"
-        r"|\bsays\s+who\b",
-        low,
-    ):
-        return _mk("EXPLAIN_LAST_RESPONSE", {}, 0.95,
-                   matched_by="router.explain_last_response.provenance",
-                   need_grounding=True, allow_chat_without_evidence=False)
-
-    if any(re.search(r"\b(metric|metrics|telemetry|agent log|agent logs|raw log|raw logs|"
-                     r"dispatch log|breakdown|trace|logs?)\b", asked)
-           and re.search(r"\b(that|this|last|previous|prior|the)\s+"
-                         r"(cycle|response|turn|request|run|answer|reply)\b", asked)
-           and not re.search(r"\b(delete|clear|disable|turn off|stop)\b", asked)
-           for asked in _sentences_that_ask(raw)):
-        return _mk("EXPLAIN_LAST_RESPONSE", {}, 0.98,
-                   matched_by="router.explain_last_response.metrics",
-                   need_grounding=True, allow_chat_without_evidence=False)
-
     from eli.cognition.correction_patterns import (
         is_correction_query as _is_corr_q,
         is_model_identity_dispute as _is_model_dispute,
         is_runtime_recheck_correction as _is_runtime_recheck,
-        is_codebase_health_query as _is_codebase_health,
     )
     if _is_model_dispute(low):
         return _mk("RUNTIME_STATUS", {}, 0.98, matched_by="router.model_identity_dispute",
@@ -206,98 +82,7 @@ def route_self_report(text: str, raw: str, low: str, text_l: str):
         return _mk("RUNTIME_STATUS", {"question": raw}, 0.96,
                    matched_by="router.runtime_recheck_correction",
                    allow_chat_without_evidence=False)
-    if _is_codebase_health(low):
-        return _mk(
-            "RUNTIME_AUDIT",
-            {"query": raw, "audit_depth": "codebase"},
-            0.98,
-            matched_by="router.codebase_health",
-            allow_chat_without_evidence=False,
-            need_grounding=True,
-            task_family="grounded_audit",
-        )
     if _is_corr_q(low) and not _is_wallclock_question(low):
         return _mk("CHAT", {"message": raw}, 0.92, matched_by="router.correction_chat", allow_chat_without_evidence=True)
 
-    if re.search(r"\bcheck(?:\s+the|\s+your)?\s+model\b|\blook at (?:the|your) model\b", low):
-        return _mk("RUNTIME_STATUS", {"question": raw}, 0.98,
-                   matched_by="router.runtime_status_model_check", allow_chat_without_evidence=False)
-
-    if re.search(
-        r"\b(?:your|eli(?:'s)?|its)\s+(?:inference\s+)?temp(?:erature)?\b"
-        r"|\binference\s+temp(?:erature)?\b"
-        r"|\bgeneration\s+temp(?:erature)?\b"
-        r"|\btemp(?:erature)?\s+(?:(?:are\s+)?you(?:'re|\s+are)?\s+(?:running|at|set|using|on)|out\s+now|setting|parameter|value|right\s+now|currently)\b",
-        low,
-    ):
-        return _mk("RUNTIME_STATUS", {}, 0.97, matched_by="router.self_temp_runtime_status", allow_chat_without_evidence=False)
-
-    if re.search(r"\b(explain exactly how your memory system works internally|memory system works internally|which files.*which db tables.*which functions|memory runtime surface|memory runtime)\b", low):
-        return _mk("EXPLAIN_MEMORY_RUNTIME", {}, 0.99, matched_by="router.memory_runtime", allow_chat_without_evidence=False)
-
-    if "memory" in low and re.search(
-        r"\b(db paths?|database|sqlite|tables?|functions?|internally|semantic|rag|faiss|fts5|vector(?:ing|s)?|index(?:ing|es)?|hyde|short[- ]?term|long[- ]?term)\b",
-        low,
-    ) and not _not_asking_about_the_memory_machinery(raw):
-        return _mk("EXPLAIN_MEMORY_RUNTIME", {}, 0.99, matched_by="router.memory_runtime_architecture", allow_chat_without_evidence=False)
-
-    if re.search(r"\b(explain your cognition pipeline|cognition pipeline from input to output|input to output.*every step|cognitive pipeline)\b", low):
-        return _mk("EXPLAIN_COGNITION_RUNTIME", {}, 0.99, matched_by="router.cognition_runtime", allow_chat_without_evidence=False)
-
-    _doc_gen_intent = bool(re.search(
-        r"\b(generate|create|write|make|draft|produce|compose|prepare|build)\b"
-        r".{0,30}\b(document|doc|report|essay|article|paper|write-?up|brief|memo|"
-        r"guide|overview|summary|story|blog|post|readme)\b", low))
-    if not _doc_gen_intent and (
-        re.search(r"\b(?:how|what|explain|describe|tell me|show me)\b.{0,40}\b(?:your|the|eli'?s)\s+agents?\b", low)
-        or re.search(r"\b(?:your|the|eli'?s)\s+agents?\b.{0,40}\b(work|works|function|functions|operate|operates|run|runs|behave|coordinate|interact|process)\b", low)
-        or re.search(r"\bagent\s+bus\b", low)
-        or re.search(r"\bhow\s+(?:do|does|the\s+(?:fuck|hell|heck)\s+do)\b.{0,30}\bagents?\b", low)
-        or (re.search(r"\bsearch\s+(?:your|the|my)\s+(?:own\s+)?code", low)
-            and re.search(r"\b(agents?|cognition|memory|pipeline|reasoning)\b", low))
-    ):
-        return _mk("EXPLAIN_COGNITION_RUNTIME", {"question": raw}, 0.99,
-                   matched_by="router.agents_architecture", allow_chat_without_evidence=False)
-
-    if re.search(r"\b(who are you|what are you(?!\s+\w)|what is your name|what's your name|tell me about yourself|what is your purpose)\b", low) and not re.search(r"\b(model|running on|provider|context|gpu|llm|specs?|technical|runtime|layers|threads|batch)\b", low):
-        return _mk("CHAT", {"message": raw}, 0.99, matched_by="router.identity_persona_chat", allow_chat_without_evidence=True)
-    if re.search(r"\b(who are you.*running on right now|model.*context size.*gpu layers|what are you actually running on right now|you know who you are)\b", low):
-        return _mk("CHAT", {"message": raw}, 0.95, matched_by="router.runtime_status_to_chat", allow_chat_without_evidence=False)
-
-    if re.search(r"\b(explain exactly how your memory system works internally|memory system works internally|which files.*which db tables.*which functions)\b", low):
-        return _mk("EXPLAIN_MEMORY_RUNTIME", {}, 0.99, matched_by="router.memory_runtime_to_grounded", allow_chat_without_evidence=False)
-
-    if re.search(r"\b(run a full runtime audit|runtime audit.*broken or missing)\b", low):
-        return _mk("RUNTIME_AUDIT", {}, 0.99, matched_by="router.runtime_audit", allow_chat_without_evidence=False, need_grounding=True, task_family="grounded_audit")
-
-    if re.search(r"\b(what imports are failing|what imports are missing|imports are failing or missing)\b", low):
-        return _mk("IMPORT_AUDIT", {}, 0.99, matched_by="router.import_audit", allow_chat_without_evidence=False, need_grounding=True, task_family="grounded_audit")
-
-    if re.search(
-        r"\b(diagnose\s+wrappers?|show\s+(?:the\s+)?(?:executor\s+)?(?:wrapper|middleware)\s+(?:chain|stack|table)|"
-        r"what\s+wraps?\s+(?:the\s+)?executor|executor\s+middleware\s+(?:chain|stack|table)|"
-        r"list\s+(?:the\s+)?executor\s+wrappers?)\b",
-        low,
-    ):
-        return _mk(
-            "DIAGNOSE_WRAPPERS", {}, 0.99,
-            matched_by="router.diagnose_wrappers",
-            allow_chat_without_evidence=False,
-            need_grounding=True,
-            task_family="grounded_audit",
-        )
-
-    if re.search(r"\b(show me the resolved runtime paths|resolved runtime paths|runtime paths for every critical file|critical file you depend on)\b", low):
-        return _mk("RESOLVE_RUNTIME_PATHS", {}, 0.99, matched_by="runtime.paths.preempt", allow_chat_without_evidence=False)
-
-    if re.search(r"\b(audit your gui file|gui runtime audit|gui file.*wired incorrectly)\b", low):
-        return _mk(
-            "GUI_RUNTIME_AUDIT",
-            {},
-            0.99,
-            matched_by="router.gui_runtime_audit",
-            allow_chat_without_evidence=False,
-            need_grounding=True,
-            task_family="grounded_audit",
-        )
     return None

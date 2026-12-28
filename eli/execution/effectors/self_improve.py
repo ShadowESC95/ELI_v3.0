@@ -12,10 +12,6 @@ def _runtime_status_report(*a, **k):
     from eli.execution.executor_enhanced import _runtime_status_report as _f
     return _f(*a, **k)
 
-def _self_improvement_log_report(*a, **k):
-    from eli.execution.executor_enhanced import _self_improvement_log_report as _f
-    return _f(*a, **k)
-
 def self_test(*a, **k):
     from eli.execution.executor_enhanced import self_test as _f
     return _f(*a, **k)
@@ -456,10 +452,26 @@ def _h_self_upgrade(a, args):
 
 
 def _h_self_improvement_log(a, args):
-    limit = int((args or {}).get('limit') or 5) if isinstance(args, dict) else 5
-    days = int((args or {}).get('days') or 30) if isinstance(args, dict) else 30
-    rep = _self_improvement_log_report(limit=limit, days=days)
-    return {'ok': bool(rep.get('ok', False)), 'action': a, 'report': rep, 'content': rep.get('content', ''), 'response': rep.get('response', rep.get('content', ''))}
+    """ELI's record of how it has gone wrong, the newest failure in full; or what it has learned from that
+    ({"about": "learned"})."""
+    from eli.runtime.self_improvement import DEFAULT_ANALYSIS_DAYS, failure_lines, get_self_improvement, learned_lines
+    args = args or {}
+    days = int(args.get("days") or DEFAULT_ANALYSIS_DAYS)
+    try:
+        if args.get("about") == "learned":
+            msg = "\n".join(learned_lines(days))
+            return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "lessons"}
+        rows = get_self_improvement().analyze_failures(days=days, min_cluster_size=1,
+                                                       **({"limit": int(args["limit"])} if args.get("limit") else {}))
+    except Exception as e:
+        return _raised(a, e, f"The self-improvement record could not be read: {e}")
+    rows = sorted(rows or [], key=lambda r: float(r.get("timestamp") or 0.0), reverse=True)
+    said = failure_lines(rows) or [f"No failure is on record for the last {days} days."]
+    whole = str(rows[0].get("error") or "").strip() if rows else ""
+    if "\n" in whole:
+        said += ["", "The newest in full:", whole]
+    msg = "\n".join(said)
+    return {"ok": True, "action": a, "failures": rows, "content": msg, "response": msg}
 
 
 def _refresh_said(name, got):

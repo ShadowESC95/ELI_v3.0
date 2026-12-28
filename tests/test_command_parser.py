@@ -102,7 +102,7 @@ def test_a_literal_names_its_action_in_the_action_s_own_words():
     assert lits["give me my briefing"] == "MORNING_REPORT"
     assert "more on the transformer story" not in lits
     assert "go deeper into hubble" not in lits
-    assert "clear chat history" not in lits and "patch yourself" not in lits
+    assert "clear chat history" not in lits and lits["patch yourself"] == "SELF_PATCH", "only a declared saying names it"
     assert lits["learn how i speak"] == "TRAIN_VOICE" and lits["catch me up"] == "NEWS_FETCH"
     assert all(a != "CHAT" for a in lits.values())
 
@@ -139,6 +139,8 @@ _READ_BETTER = {
     "start a new chat": "CLEAR_CHAT_HISTORY",
     "read the text in image.jpg": "OCR_IMAGE",
     "audit your files": "FILE_AUDIT",
+    "4x2": "TILE_WINDOWS",
+    "2x2 grid": "TILE_WINDOWS",
 }
 
 
@@ -153,7 +155,8 @@ def test_the_rules_route_the_catalogue_s_phrases_as_before(monkeypatch):
         if p in _READ_BETTER:
             assert after["action"] == _READ_BETTER[p]
             continue
-        assert (after["action"], after.get("args")) == (before["action"], before.get("args")), p
+        told = [(r["action"], {k: v for k, v in (r.get("args") or {}).items() if v != p}) for r in (after, before)]
+        assert told[0] == told[1], f"{p}: beyond the phrase itself, which either may pass along"
 
 
 def test_the_parser_only_adds_where_the_rules_had_nothing():
@@ -625,7 +628,8 @@ def test_a_question_for_a_report_names_the_thing_it_wants_and_a_yes_no_question_
         held = route(text) or {}
         assert held.get("action") == "MEMORY_STATUS" and held["args"]["memory_scope"] == "contents", text
     assert (route("do your memories ever fade?") or {}).get("action") != "MEMORY_STATUS"
-    for text in ("how many conversation turns are stored", "what is the total number of memories"):
+    for text in ("how many conversation turns are stored", "what is the total number of memories", "count your memories", "memory rows",
+                 "give me a count of your memories", "how many of your memories are about me"):
         counted = route(text) or {}
         assert counted.get("action") == "MEMORY_STATUS" and counted["args"]["memory_scope"] == "count_only", text
     assert (route("how many memories can a human brain hold") or {}).get("action") != "MEMORY_STATUS"
@@ -638,6 +642,82 @@ def test_a_question_for_a_report_names_the_thing_it_wants_and_a_yes_no_question_
 
 
 @pytest.mark.parametrize("said, action", [
+    ("what have you learned from your mistakes lately?", "SELF_IMPROVEMENT_LOG"), ("are you getting better at anything?", "SELF_IMPROVEMENT_LOG"),
+    ("what have you improved?", "SELF_IMPROVEMENT_LOG"), ("what mistakes have you made", "SELF_IMPROVEMENT_LOG"),
+    ("show me your lessons", "SELF_IMPROVEMENT_LOG"), ("what have you learned about me", "PERSONAL_MEMORY_SUMMARY"),
+    ("what memories have you been processing lately", "MEMORY_STATUS"), ("show me recent memories", "MEMORY_STATUS"),
+    ("what have you learned about quantum physics", "CHAT"), ("are you getting better at chess", "CHAT")])
+def test_what_eli_has_learned_is_answered_from_its_record(said, action):
+    """Asked this, ELI had lessons on record and apologised for a mistake it had not made."""
+    from eli.execution.router_enhanced import route
+    got = route(said)
+    assert got["action"] == action, got
+    assert (got["args"].get("about") == "learned") == (action == "SELF_IMPROVEMENT_LOG")
+
+
+@pytest.mark.parametrize("said, action", [
+    ("explain exactly how your memory works internally", "EXPLAIN_MEMORY_RUNTIME"), ("how do you use faiss", "EXPLAIN_MEMORY_RUNTIME"),
+    ("where are your memories stored?", "EXPLAIN_MEMORY_RUNTIME"), ("is the vector index healthy", "EXPLAIN_MEMORY_RUNTIME"),
+    ("can you walk me through your retrieval pipeline?", "EXPLAIN_MEMORY_RUNTIME"), ("explain your reasoning pipeline", "EXPLAIN_COGNITION_RUNTIME"),
+    ("explain your personalised memory", "PERSONAL_MEMORY_DEEP_EXPLAIN"), ("which file is my name in", "NAME_SOURCE_AUDIT")])
+def test_how_a_part_of_eli_works_is_read_from_the_parts_the_catalogue_names(said, action):
+    from eli.execution.router_enhanced import route
+    assert route(said)["action"] == action
+
+
+@pytest.mark.parametrize("said", [
+    "how does human memory work", "explain dynamic memory allocation in c", "explain what a vector store is", "your memory is working great",
+    "The vector index conflates the two artists.", "My memory has 3 layers: episodic, semantic and procedural.", "describe the memories in this photo",
+    "which files changed in memory.py", "how do I use faiss in python"])
+def test_a_word_for_a_part_of_eli_in_a_remark_or_of_someone_elses_is_not_a_report(said):
+    """Any sentence with "vector index" or "memory" and "how" in it got the database report."""
+    from eli.execution.router_enhanced import route
+    assert route(said)["action"] not in ("EXPLAIN_MEMORY_RUNTIME", "EXPLAIN_COGNITION_RUNTIME")
+
+
+@pytest.mark.parametrize("said, action", [
+    ("what do you know about me?", "PERSONAL_MEMORY_SUMMARY"), ("what do you have on me", "PERSONAL_MEMORY_SUMMARY"),
+    ("list my stored preferences", "PERSONAL_MEMORY_SUMMARY"), ("Recall my preferences", "PERSONAL_MEMORY_SUMMARY"),
+    ("explain everything you know about me and where it's stored", "PERSONAL_MEMORY_DEEP_EXPLAIN"),
+    ("you don't know anything about me", "CHAT"), ("stop giving me data dumps", "CHAT"), ("tell me about my day", "CHAT"),
+    ("why did you open the browser", "ROUTING_FAULT_EXPLAIN"), ("why did the search fail", "ROUTING_FAULT_EXPLAIN"),
+    ("what just happened", "ROUTING_FAULT_EXPLAIN"), ("it took you 20 minutes to generate that answer?", "ROUTING_FAULT_EXPLAIN"),
+    ("what just happened in the match?", "CHAT"), ("it took one hour to get to work", "CHAT"), ("why did the roman empire fail", "CHAT"), ("what did you do yesterday", "CHAT")])
+def test_what_eli_holds_of_the_user_and_why_the_last_turn_went_so_are_read_as_asked(said, action):
+    from eli.execution.router_enhanced import route
+    assert route(said)["action"] == action
+
+
+@pytest.mark.parametrize("said, action", [
+    ("who are you", "CHAT"), ("do you know who you are?", "CHAT"), ("what are you up to", "CHAT"), ("who am i", "USER_IDENTITY_SUMMARY"),
+    ("What are your system stats?", "RUNTIME_STATUS"), ("Who are you based on persona, memory, runtime state?", "SELF_REPORT"),
+    ("what exactly is ELI and what should ELI be classified as", "ELI_IDENTITY_AUDIT"), ("what is elixir", "CHAT"),
+    ("I am ELI. My persona is built from what I remember of our talks.", "CHAT"), ("set up a catch game in your room", "PLAY_GAME"),
+    ("what version are you", "VERSION_CHANGES"), ("notice any updates to your code?", "VERSION_CHANGES"), ("what's new in this version", "VERSION_CHANGES"),
+    ("what updates were made recently to your code?", "SELF_REPORT"), ("what have you been working on in the repo since the last commit?", "SELF_REPORT"),
+    ("what changes happened recently in tax law", "CHAT"), ("any updates on the weather recently?", "CHAT"),
+    ("check your calendar for any recent updates", "LIST_EVENTS"), ("how's the project going", "CHAT"), ("how is your codebase doing", "RUNTIME_AUDIT"),
+    ("why did you think I am a developer", "MEMORY_AUDIT"), ("explain the memory leak in my code", "CHAT"), ("why do you think the sky is blue", "CHAT"),
+    ("suggest improvements to your code", "SELF_ANALYZE"), ("suggest improvements to my essay", "CHAT"), ("how do i fix eli", "SELF_REPAIR_PLAYBOOK"),
+    ("how should i fix my bike", "CHAT"), ("generate a patch", "SELF_IMPROVE"), ("patch yourself", "SELF_PATCH"), ("update eli", "SELF_UPGRADE"),
+    ("update yourself", "SELF_UPDATE"), ("what imports are missing right now", "IMPORT_AUDIT"), ("show the executor wrapper chain", "DIAGNOSE_WRAPPERS"),
+    ("how do the agents work", "EXPLAIN_COGNITION_RUNTIME"), ("how do estate agents work", "CHAT"), ("any suggestions for dinner?", "CHAT"),
+    ("what are you proposing", "GET_PROPOSALS"), ("turn off the proactive daemon", "PROACTIVE_STOP"), ("is lora ready", "LORA_STATUS"),
+    ("show me your dependency graph", "CODEBASE_GRAPH"), ("run the tests and tell me what to fix", "TEST_REVIEW")])
+def test_what_is_asked_of_eli_itself_is_not_what_is_asked_of_the_world(said, action):
+    from eli.execution.router_enhanced import route
+    assert route(said)["action"] == action
+
+
+def test_a_nudge_to_go_on_is_passed_on_as_said():
+    """"tell me more" reached the model as an instruction written in advance, in place of the words."""
+    from eli.execution.router_enhanced import route
+    for said in ("go on", "tell me more", "elaborate", "go deeper", "ok go ahead"):
+        out = route(said)
+        assert (out["action"], out["args"]["message"]) == ("CHAT", said) and out["meta"]["matched_by"] == "eli.followup.go_on"
+
+
+@pytest.mark.parametrize("said, action", [
     ("run diagnostics", "RUNTIME_AUDIT"),
     ("can you run a health check", "RUNTIME_AUDIT"),
     ("run a self test", "SELF_TEST"),
@@ -646,6 +726,9 @@ def test_a_question_for_a_report_names_the_thing_it_wants_and_a_yes_no_question_
     ("start training", "LORA_TRAIN"),
     ("run voice diagnostics please", "STT_DIAGNOSTICS"),
     ("run a memory check", "MEMORY_STATUS"),
+    ("do a mic check", "STT_DIAGNOSTICS"),
+    ("do the tests", "RUN_TESTS"),
+    ("can you do a full system audit of your memory and voice", "FRONTIER_STATUS"),
 ])
 def test_one_of_elis_own_tasks_after_run_or_start_is_that_task_not_an_app(said, action):
     """"run diagnostics" opened an app called diagnostics and offered to install it. "run", "start" and
@@ -653,6 +736,15 @@ def test_one_of_elis_own_tasks_after_run_or_start_is_that_task_not_an_app(said, 
     got = route(said)
     assert got["action"] == action, got
     assert got["meta"]["matched_by"] == "parser.run_task"
+
+
+@pytest.mark.parametrize("said", ["do you do a health check every day?", "do tests help students learn?", "do a full audit of my taxes"])
+def test_a_task_of_someone_elses_is_not_elis(said):
+    assert (route(said).get("meta") or {}).get("matched_by") != "parser.run_task"
+
+
+def test_a_file_audit_keeps_the_folder_it_is_given():
+    assert route("do a file audit of ~/Music")["args"]["path"].endswith("/Music")
 
 
 @pytest.mark.parametrize("said", ["run spotify", "run firefox", "launch steam"])
@@ -820,3 +912,46 @@ def test_how_to_speak_is_not_words_to_say(said):
     """After a one-word answer "speak in full" spoke the words "in full": anything after "say" or "speak" was read as
     the words."""
     assert route(said)["action"] != "SPEAK"
+
+
+@pytest.mark.parametrize("said,action", [
+    ("what failed?", "EXPLAIN_FAILURE_LOG"), ("which of your tools have failed lately", "EXPLAIN_FAILURE_LOG"),
+    ("explain the last failure", "EXPLAIN_LAST_FAILURE"), ("why won't the model load", "EXPLAIN_GGUF_DIAGNOSTICS"),
+    ("what are the current inference issues?", "EXPLAIN_COGNITION_RUNTIME"), ("what is your max_tokens", "EXPLAIN_COGNITION_RUNTIME"),
+    ("prove to me that you actually scanned the file", "GUI_RUNTIME_AUDIT"), ("how is your router doing", "RUNTIME_AUDIT"),
+    ("check router_enhanced", "RUNTIME_AUDIT"), ("whats actually broken?", "RUNTIME_AUDIT"), ("run diagnostics on all modules", "RUNTIME_AUDIT"),
+    ("run a full audit of your files", "EXAMINE_CODE"), ("the code has problems", "EXAMINE_CODE"), ("review the router for bugs", "EXAMINE_CODE"),
+    ("how does the router reach the executor", "CODEBASE_GRAPH"), ("draw the module map", "CODEBASE_GRAPH"),
+    ("what reasoning modes do you have", "EXPLAIN_ALL_REASONING_MODES"), ("compare your reasoning modes", "EXPLAIN_ALL_REASONING_MODES"),
+    ("reasoning mode", "REASONING_MODE_STATUS"), ("run the goal: tidy the Notes folder", "EXECUTE_GOAL"), ("four by two", "TILE_WINDOWS"),
+])
+def test_a_question_about_eli_s_faults_code_and_modes_gets_its_report(said, action):
+    got = route(said)
+    assert got["action"] == action and got["meta"]["matched_by"].startswith("parser."), got
+
+
+@pytest.mark.parametrize("said", [
+    "what failed in the 1929 crash", "why won't my car start", "why won't the command run", "prove that root two is irrational",
+    "do a system audit of my website", "do a health check of the server", "run diagnostics on my car", "what are the modes of the major scale",
+    "Current reasoning mode: quick.", "what's the status of the kernel repo", "how does memory relate to world knowledge",
+    "which files did you change", "review my essay for mistakes", "review the class notes", "how do i run main.py",
+    "Let me scan the critical source files.", "there are more happy paths than error paths in this function",
+])
+def test_the_same_words_about_the_world_ask_for_none_of_them(said):
+    assert route(said)["action"] == "CHAT"
+
+
+def test_a_sum_is_not_a_grid_of_windows():
+    assert route("3 x 4 =")["action"] == "CALCULATE"
+    assert route("2x tree")["args"]["grid"] == [2, 3]
+
+
+@pytest.mark.parametrize("said", ["plan the garden party", "clone the repo", "None are queued.", "Stone mat", "love your persona mate"])
+def test_a_word_as_written_is_not_a_misspelt_command(said):
+    """Each ran the command one letter away: play, close, note, store, mute."""
+    assert route(said)["action"] == "CHAT"
+
+
+@pytest.mark.parametrize("said,action", [("paly some jazz", "PLAY_MEDIA"), ("oepn firefox", "OPEN_APP"), ("closs firefox", "CLOSE_APP")])
+def test_a_slip_in_a_command_is_still_read(said, action):
+    assert route(said)["action"] == action

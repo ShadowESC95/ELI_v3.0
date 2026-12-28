@@ -29,7 +29,7 @@ def test_self_report_recent_updates_route():
     assert r["args"]["self_report_scope"] == "recent_updates"
     assert r["meta"]["allow_chat_without_evidence"] is False
     assert r["meta"]["forbid_chat_fallback"] is True
-    assert r["meta"]["forbid_fake_update_claims"] is True
+    assert r["meta"]["need_grounding"] is True
 
 
 def test_gui_audit_proof_route():

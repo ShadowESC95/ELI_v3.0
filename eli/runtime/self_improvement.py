@@ -486,6 +486,33 @@ def failure_lines(rows: List[Dict[str, Any]]) -> List[str]:
     return out
 
 
+def learned_lines(days: int = DEFAULT_ANALYSIS_DAYS) -> List[str]:
+    """What ELI has learned from how things went, as the owner reads it: its lessons with how each has done, how it went
+    about its tasks and the improvements logged, both over the last `days`. A part that cannot be read says so."""
+    from eli.planning.work_loop import approach_lines
+    from eli.runtime import lessons
+    since = time.time() - days * 86400
+
+    def improvements() -> List[str]:
+        rows = get_self_improvement().memory._get_connection().execute(
+            "SELECT category, description, status FROM improvements WHERE timestamp >= ? ORDER BY timestamp DESC",
+            (since,)).fetchall()
+        return [f"[{status or 'pending'}] {category}: {description or ''}" for category, description, status in rows]
+
+    said: List[str] = []
+    for heading, read, empty in (("Learned so far:", lessons.lines, ["nothing yet"]),
+                                 (f"How the tasks of the last {days} days went:", lambda: approach_lines(since=since), []),
+                                 (f"Improvements logged in the last {days} days:", improvements, [])):
+        try:
+            found = read() or empty
+        except Exception as e:
+            log.warning("%s could not be read", heading, exc_info=True)
+            found = [f"could not be read: {e}"]
+        if found:
+            said += ([""] if said else []) + [heading] + found
+    return said
+
+
 _MISTAKE = re.compile(r"(anomaly \((\w+)\): (.+?))(?:: .*)?", re.S)
 
 

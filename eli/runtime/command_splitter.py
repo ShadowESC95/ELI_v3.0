@@ -109,7 +109,7 @@ _LEAD = re.compile(
     r"|(?:see|look|listen)\s*[,.!:;-]+\s*)*",
     re.I)
 _REQUEST = re.compile(
-    r"^(?:(?:can|could|would|will|won'?t) (?:you|u)(?: (?:please|kindly|just|now|also|quickly))*"
+    r"^(?:(?:can|could|would|will|won'?t) ?(?:you|u)(?: (?:please|kindly|just|now|also|quickly))*"
     r"|i(?:'d| would) (?:like|love)(?: (?:you|for you))? to|i (?:want|need)(?: you)? to|i wanna"
     r"|you (?:can|could|may)(?: (?:now|just|also))?|go ahead and|let'?s|time to"
     r"|why (?:don'?t|not) (?:you|u|we)(?: just)?|how about (?:you|u|we)(?: just)?)\s+", re.I)
@@ -409,18 +409,24 @@ def misspelt_commands(text: str, *, max_words: int = 4) -> List[tuple]:
     command acts on ("my name is listed" is not "my name is listen"). Empty for longer messages and
     for words that are command words already. A word of the language's own grammar ("not", "now",
     "the": route_contracts._GRAMMAR) is a word as written and is never read as a misspelt command
-    word: "yes, not no" became a note ("not" read as "note")."""
+    word: "yes, not no" became a note ("not" read as "note"). Nor is any other word of the language, unless two of
+    its letters are swapped ("paly") or the message opens with no ordinary word ("vol don"): "plan the garden party" played it,
+    "clone the repo" closed an app, "none are queued" was stored as a note and "love your persona mate" muted the sound."""
     from eli.execution.route_contracts import _GRAMMAR
+    from eli.perception.reply_language import is_an_english_word
     words = str(text or "").split()
     if not words or len(words) > max_words:
         return []
-    vocab = _command_words()
+    vocab, opening = _command_words(), words[0].lower().strip(".,!?")
     readings: List[str] = []
     for i, word in enumerate(words):
         low = word.lower().strip(".,!?")
         if len(low) < 3 or low in vocab or low in _GRAMMAR or not low.isalpha():
             continue
-        for near in sorted(w for w in vocab if w[0] == low[0] and _one_edit_apart(low, w)):
+        near_ones = sorted(w for w in vocab if w[0] == low[0] and _one_edit_apart(low, w))
+        if near_ones and is_an_english_word(low) and (i == 0 or (opening not in vocab and is_an_english_word(opening))):
+            near_ones = [w for w in near_ones if sorted(w) == sorted(low)]
+        for near in near_ones:
             readings.append((" ".join(words[:i] + [near] + words[i + 1:]), near))
     return readings
 

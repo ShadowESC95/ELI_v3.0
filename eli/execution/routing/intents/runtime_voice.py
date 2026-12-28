@@ -45,12 +45,6 @@ def _voice_clip_args(raw: str) -> dict:
 
 
 def route_runtime_voice(text: str, raw: str, low: str, text_l: str):
-    if re.search(r"\b(show me the resolved runtime paths|resolved runtime paths|runtime paths for every critical file|critical file you depend on)\b", low):
-        return _mk("CHAT", {"message": raw}, 0.95, matched_by="router.runtime_paths_to_chat")
-
-    if re.search(r"\b(audit your gui file|gui runtime audit|gui file.*wired incorrectly)\b", low):
-        return _mk("GUI_RUNTIME_AUDIT", {}, 0.99, matched_by="gui.runtime.preempt")
-
     if re.search(r"\b(voice|stt|speech[- ]to[- ]text|whisper|microphone|mic)\s+"
                  r"(diagnostic|diagnostics|status|test|check|health)\b"
                  r"|\b(diagnostic|diagnostics|status|test|check|health)\s+(voice|stt|speech|whisper|mic)\b"
