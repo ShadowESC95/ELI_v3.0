@@ -1,6 +1,7 @@
 """SELF_IMPROVE routed through the coding agent (decompose→solve→verify, propose-only)."""
 from __future__ import annotations
 
+import json
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -308,14 +309,16 @@ def test_a_closed_self_repair_goal_is_not_reopened(contained):
     gid = "selfrepair_" + hashlib.sha1(closed_label.encode()).hexdigest()[:12]
     upsert_goal({"goal_id": gid, "title": "Self-repair: done already", "status": "done", "enabled": True,
                  "autonomy_mode": "proposal_only"})
-    proposals = [{"failure": closed_label, "verified": False, "approach": "a"},
-                 {"failure": new_label, "verified": False, "approach": "b"}]
+    proposals = [{"failure": closed_label, "verified": False, "approach": "a", "candidate_id": 1, "file": "eli/x.py"},
+                 {"failure": new_label, "verified": False, "approach": "b", "candidate_id": 2, "file": "eli/y.py"},
+                 {"failure": "THIRD_ACTION: KeyError: 'none'", "verified": False, "approach": "c", "not_a_patch": "no change"}]
     with patch.object(eng, "propose_via_agent", return_value={"ok": True, "proposals": proposals}):
         made = eng._generate_and_persist_fix_proposals(max_items=2)
     goals = {g.goal_id: g for g in load_goals()}
     assert goals[gid].status == "done" and goals[gid].title == "Self-repair: done already"
     new_gid = "selfrepair_" + hashlib.sha1(new_label.encode()).hexdigest()[:12]
-    assert goals[new_gid].status == "active" and made == 1
+    assert goals[new_gid].status == "active" and made == 1, "a try that made no fix is no goal"
+    assert not [g for g in goals.values() if "THIRD_ACTION" in g.title]
 
 
 def test_an_action_that_fails_is_recorded_once_by_its_component_never_by_my_words(monkeypatch):
@@ -442,3 +445,35 @@ def test_the_self_improve_panel_lists_the_waiting_candidates_and_approves_throug
     assert decided == [("APPROVE_CANDIDATE", {"candidate_ids": [7], "decision": "approve"}),
                        ("APPROVE_CANDIDATE", {"candidate_ids": [7], "decision": "decline"})]
     assert widget is not None and said[0].startswith("What ELI has learned:") and said[1:] == ["done", "done"]
+
+
+def test_a_failure_in_a_file_too_long_for_the_window_still_gets_a_fix_the_owner_can_say_yes_to(fresh_engine, contained, workspace, tmp_path, monkeypatch):
+    """The agent was asked for a corrected implementation of the code around the line, which is no change to a file: a
+    failure in the executor, the router or the engine never had a fix to approve, and the same two were tried each time."""
+    from pathlib import Path
+    from eli.cognition import gguf_inference as gi, inference_broker as ib
+    from eli.core.paths import source_root
+    from eli.runtime import code_examiner as CE
+    target = workspace / "long.py"
+    target.write_text("def pick(d):\n    return d['k']\n\n\n" + "# kite\n" * 200, encoding="utf-8")
+    rel, before = target.relative_to(Path(source_root())).as_posix(), target.read_text()
+    cut_short = [True]
+
+    def model(prompt, **_):
+        gi._bg_tls.held_back = "a person's turn took the model" if cut_short[0] else ""
+        return "" if cut_short[0] else json.dumps({"old": "    return d['k']", "new": "    return d.get('k')", "description": "no fault"})
+    monkeypatch.setenv("ELI_GOAL_STORE", str(tmp_path / "goals.json"))
+    monkeypatch.setattr(CE, "_max_file_chars", lambda: 100)
+    monkeypatch.setattr(ib, "model_ready", lambda: True)
+    monkeypatch.setattr(ib.get_broker(), "infer", model)
+    eng = fresh_engine
+    eng.log_failure("pick a kite", error=_tb(rel), context={"action": "PICK_KITE"})
+    (failure, ev), = eng._repairable_failures(5, unfinished=True)
+    assert not ev["whole_file"] and eng._build_fix_task(failure, ev) == ""
+    assert eng._generate_and_persist_fix_proposals() == 0 and eng._repairable_failures(5, unfinished=True), "cut short: tried again"
+    cut_short[0] = False
+    assert eng._generate_and_persist_fix_proposals() == 1
+    (candidate,) = eng.waiting_candidates()
+    assert (candidate["file"], candidate["old"], candidate["new"]) == (rel, "    return d['k']", "    return d.get('k')")
+    assert target.read_text() == before, "nothing is changed before a yes"
+    assert eng._repairable_failures(5, unfinished=True) == [], "it is finished with until it happens again"

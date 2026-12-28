@@ -659,3 +659,60 @@ def test_lessons_held_back_are_still_learned_and_judged_but_shown_nowhere(record
     assert sqlite3.connect(records).execute("select checks from lessons where id = ?", (step,)).fetchone() == (1,)
     monkeypatch.setenv("ELI_LESSONS", "1")
     assert lessons.for_choosing(["GET_TIME"])[1] == {"GET_TIME": {"direct": [step], "transfer": []}}
+
+
+def test_a_mistake_kept_a_row_for_each_sentence_is_one_and_closed_once_the_turns_show_it_stopped(records, stores, tmp_path):
+    """A version before put the turn's words in the error, so each was a row seen once: no mistake was ever made three
+    times, and none was closed when it stopped. Only what a check can still find gives a lesson."""
+    import time
+    from eli.cognition import thoughts as th
+    from eli.runtime import orchestrator_audit_ledger as oal, self_improvement as SI
+    si = SI.get_self_improvement()
+    conn, start = si.memory._get_connection(), time.time() - 5000.0
+
+    def turn(at):
+        rid = _turn("x")["request_id"]
+        oal.record_turn(request_id=rid, action="CHAT", outcome="ok")
+        with sqlite3.connect(tmp_path / "ledger.sqlite3") as ledger:
+            ledger.execute("UPDATE orchestrator_audit SET ts = ? WHERE request_id = ?", (start + at, rid))
+    for n in range(20):
+        if n % 4 == 0:
+            rid = si.memory.log_failure(f"question {n}", source="anomaly", context={"action": "CHAT", "outcome": "ok"},
+                                        error=f"anomaly (claim): the reply said what the record does not back: kite {'abcde'[n // 4]}")
+            conn.execute("UPDATE failures SET first_seen = ?, last_seen = ? WHERE id = ?", (start + n, start + n, rid))
+            conn.commit()
+            th.record("diagnosis", f"kite {n}", ref=SI._diagnosis_ref(rid))
+        turn(n + 0.5)
+    (mistake,) = SI.open_failures(conn)
+    assert (mistake["count"], mistake["kind"], len(mistake["ids"])) == (5, "claim", 5)
+    assert mistake["error"] == "anomaly (claim): the reply said what the record does not back"
+    assert lessons.from_failure_clusters(days=1.0, min_count=3) == [] and run_idle_work(60)
+    assert lessons.listed() == [], "no turn of it was kept to learn from"
+    assert si.close_stopped() == [], "a few clean turns show nothing"
+    for n in range(20, 40):
+        turn(n + 0.5)
+    assert si.close_stopped() == [mistake["error"]] and SI.open_failures(conn) == []
+    left = th.recent(20, kinds=["diagnosis"])
+    assert {(t["status"], t["outcome"]) for t in left} == {("settled", "dropped")}
+    assert "not once in the 23 turns since" in left[0]["how"]
+
+
+def test_a_self_repair_with_no_fix_waiting_is_given_up_and_counts_against_no_task(records, stores):
+    """Goals were made for tries that gave no fix: nothing could be done about them, and they stayed active for good."""
+    from eli.planning import goal_store, work_loop
+    from eli.planning.goal_models import GoalSpec
+    from eli.runtime import self_improvement as SI
+    si = SI.get_self_improvement()
+    fix = si.record_candidate({"file": "eli/x.py", "old": "a", "new": "b", "description": "use get"})
+    answered = si.record_candidate({"file": "eli/y.py", "old": "a", "new": "b", "description": "wait"})
+    assert si.decline_candidate(answered)["ok"]
+    for name, route in (("empty", {}), ("waits", {"candidate_ids": [fix]}), ("answered", {"candidate_ids": [answered]})):
+        goal_store.upsert_goal(GoalSpec(title=f"Self-repair: {name}", goal_id=f"selfrepair_{name}", metadata={
+            "route": {"action": "APPROVE_CANDIDATE", "args": route}} if route else {}))
+    goal_store.upsert_goal(GoalSpec(title="sort the kites", goal_id="mine", status="done", metadata={"work": {"status": "done"}}))
+    si.analyze_and_improve()
+    goals = {g.goal_id: g for g in goal_store.load_goals()}
+    assert {n: goals[f"selfrepair_{n}"].status for n in ("empty", "waits", "answered")} == {
+        "empty": "stopped", "waits": "active", "answered": "stopped"}
+    assert "given up: no fix was made that could be applied" in work_loop.report(goals["selfrepair_empty"])
+    assert work_loop._done_share("") == (1.0, 1), "how the owner's tasks end is not measured on ELI's own"

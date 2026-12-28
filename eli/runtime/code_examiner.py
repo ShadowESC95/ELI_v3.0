@@ -641,6 +641,7 @@ def generate_fix_patch(finding: Dict[str, Any]) -> Dict[str, Any]:
     )
     try:
         from eli.cognition.inference_broker import get_broker
+        from eli.core.config import get_num_predict
         _broker = get_broker()
     except Exception as e:
         return {"ok": False, "error": f"inference unavailable: {e}"}
@@ -652,7 +653,7 @@ def generate_fix_patch(finding: Dict[str, Any]) -> Dict[str, Any]:
             base_prompt + f"\n\nYour previous attempt FAILED: {last_err}. Return corrected JSON — "
             "'old' must be copied EXACTLY (character-for-character) from the code above.")
         try:
-            raw = _broker.infer(prompt, system=_FIX_SYS, max_tokens=700, temperature=0.05)
+            raw = _broker.infer(prompt, system=_FIX_SYS, max_tokens=get_num_predict(), temperature=0.05)
         except Exception as e:
             last_err = f"inference failed: {e}"
             continue

@@ -107,21 +107,36 @@ def test_the_pace_is_the_brokers_and_every_background_wait_reads_it(monkeypatch)
     assert ib.background_defer_window() == 0.0, "the setting still turns the wait off"
 
 
-def test_the_daemons_tick_never_starts_the_coding_agent(monkeypatch, tmp_path):
-    """With a model loaded the analysis tick ran analyze_and_improve(repair=True): the coding agent's
-    tens of model calls, on its own. The tick analyses only."""
+def test_eli_learns_from_what_is_new_once_the_owner_is_away_not_on_a_clock(monkeypatch, tmp_path):
+    """The pass ran at the start and every 24 hours after; the daemon's own was tried on the tick after the owner spoke,
+    when they are never away, and not again. What is new waits for the owner to be away, and is learned from once."""
+    import time
     import eli.runtime.self_improvement as si
-    from eli.cognition import gguf_inference as gi
-    asked = []
-    monkeypatch.setattr(si, "get_self_improvement", lambda: type("S", (), {
-        "analyze_and_improve": lambda self, propose=None, repair=False: asked.append(repair) or {}})())
-    monkeypatch.setattr(gi, "is_loaded", lambda: True, raising=False)
-    monkeypatch.setattr(pd, "_owner_away", lambda: True)
+    from eli.cognition import inference_broker as ib, thoughts as th
+    from eli.memory import Memory
+    from eli.runtime import evidence_ledger as led
+    monkeypatch.setattr(led, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
+    monkeypatch.setattr(th, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
+    monkeypatch.setenv("ELI_GOAL_STORE", str(tmp_path / "goals.json"))
+    agent, user = (Memory(db_path=str(tmp_path / f"{kind}.sqlite3"), db_type=kind) for kind in ("agent", "user"))
+    monkeypatch.setattr(si, "_self_engine", si.SelfImprovementEngine(memory=agent))
     daemon = pd.ProactiveDaemon.__new__(pd.ProactiveDaemon)
-    daemon.package_root = tmp_path
-    daemon.agent_mem = type("M", (), {"log_improvement": lambda self, *a, **k: None})()
-    daemon.analyze_code_quality()
-    assert asked == [False]
+    daemon.user_mem, daemon.db_path = user, agent.db_path
+
+    def tick(quiet_for):
+        monkeypatch.setattr(ib, "_last_foreground_ts", time.monotonic() - quiet_for)
+        daemon._learn_when_away()
+        assert ib.run_idle_work(60)
+        return len(th.recent(50, kinds=["diagnosis"]))
+
+    agent.log_failure("open the notes", error="KeyError: 'name'", context={"action": "OPEN_NOTES"})
+    user.add_conversation_turn("user", "open the notes", session_id="s1")
+    assert tick(1.0) == 0, "the owner is here"
+    assert tick(100_000.0) == 1, "it was not dropped: they are away now"
+    agent.log_failure("list the kites", error="TypeError: bad", context={"action": "LIST_KITES"})
+    assert tick(100_000.0) == 1, "a failure seen once, with nothing said since, is nothing new"
+    user.add_conversation_turn("user", "list the kites", session_id="s1")
+    assert tick(100_000.0) == 2
 
 
 def test_the_analysis_runs_when_there_is_something_new_not_on_a_clock(tmp_path):

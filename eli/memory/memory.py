@@ -4100,7 +4100,7 @@ class Memory(metaclass=_MemoryMeta):
 
     def log_failure(self, user_input, error="", confidence=0.0, context=None, details=None, source="manual", **kwargs):
         """One row per fault (failure_signature: the action and the error's template), counted each time
-        it recurs, with the last few requests that hit it as examples."""
+        it recurs, with the last few requests that hit it as examples. One that was closed and comes back is open again."""
         user_input = str(user_input or "").strip()
         error_text = str(error or kwargs.get("error") or "").strip()
         _low_err = error_text.lower()
@@ -4153,7 +4153,7 @@ class Memory(metaclass=_MemoryMeta):
                     SET timestamp = ?, ts = ?, last_seen = ?, occurrence_count = ?, count = ?,
                         confidence = ?, low_confidence = ?, context = ?, context_json = ?,
                         details = ?, description = ?, source = ?, user_input = ?, examples = ?,
-                        status = COALESCE(status, 'open')
+                        status = 'open'
                     WHERE id = ?
                     """,
                     (

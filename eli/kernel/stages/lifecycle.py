@@ -147,7 +147,7 @@ class LifecycleMixin:
         try:
             from eli.runtime.self_improvement import get_self_improvement
             si = get_self_improvement()
-            si.analyze_and_improve(propose=False)
+            si.analyze_and_improve()
         except Exception:
             logging.getLogger(__name__).debug("suppressed exception", exc_info=True)
 
@@ -393,16 +393,6 @@ class LifecycleMixin:
             log.debug("[COGNITIVE] Habit scheduler started")
         except Exception as e:
             log.debug(f"[COGNITIVE] Habit scheduler failed to start: {e}")
-
-    def _start_self_improvement_loop(self) -> None:
-        """Start the background self-improvement analysis loop (24h interval)."""
-        try:
-            from eli.runtime.self_improvement import get_self_improvement
-            get_self_improvement().start_self_improvement_loop(interval_hours=24)
-            log.debug("[COGNITIVE] Self-improvement loop scheduled (analyses now; proposes fixes once a "
-                      "model is loaded and the owner is away; then every 24h)")
-        except Exception as e:
-            log.debug(f"[COGNITIVE] Self-improvement loop failed to start: {e}")
 
     def _start_proactive_listener(self) -> None:
         proactive_flag = str(

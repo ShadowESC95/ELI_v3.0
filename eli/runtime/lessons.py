@@ -534,28 +534,17 @@ def _reply_lessons(src: sqlite3.Connection, since: float, min_count: int, days: 
     returned); one with no lesson gets one written and tried on a replay of its turns in ELI's idle time
     (try_reply_lesson). The baseline is the share of turns that did not make it, from the window's start or the first
     time it was made if that was earlier."""
-    have = {r[1] for r in src.execute("PRAGMA table_info(failures)")}
-    if not {"error", "context", "source", "occurrence_count", "first_seen", "last_seen"} <= have:
-        return []
-    rows = src.execute(
-        "SELECT error, context, occurrence_count, first_seen FROM failures WHERE source = 'anomaly' "
-        "AND last_seen >= ? AND occurrence_count >= ? AND COALESCE(status, 'open') NOT IN ('resolved', 'closed') "
-        "ORDER BY occurrence_count DESC", (since, int(min_count))).fetchall()
+    from eli.runtime.self_improvement import open_failures
     kept: List[int] = []
-    for error, context, count, first in rows:
-        try:
-            ctx = json.loads(context or "{}")
-        except ValueError:
-            continue
-        kind = str(ctx.get("kind") or "") if isinstance(ctx, dict) else ""
-        mistake = str(error or "").partition(": ")[2].strip()
-        if kind not in _REPLY_MISTAKES or not mistake:
+    for made in open_failures(src, since):
+        error, kind, count = made["error"], made["kind"], made["count"]
+        if kind not in _REPLY_MISTAKES or count < int(min_count) or not made["cases"]:
             continue
         evidence = f"{count} replies in the last {int(days)} days"
         conn = _connect()
         try:
             row = conn.execute("SELECT id, evidence, status FROM lessons WHERE lesson_key = ?",
-                               (_key(REPLY, str(error)),)).fetchone()
+                               (_key(REPLY, error),)).fetchone()
             if row and row[2] == "active":
                 _add_evidence(conn, int(row[0]), row[1], [evidence])
                 kept.append(int(row[0]))
@@ -566,18 +555,18 @@ def _reply_lessons(src: sqlite3.Connection, since: float, min_count: int, days: 
         base = None
         try:
             from eli.runtime.orchestrator_audit_ledger import turns_since
-            turns = turns_since(min(since, float(first or since)))
-            if turns >= int(count):
-                base = (round((turns - int(count)) / turns, 4), turns)
+            turns = turns_since(min(since, made["first"]))
+            if turns >= count:
+                base = (round((turns - count) / turns, 4), turns)
         except Exception:
             log.debug("turns since the mistake not counted", exc_info=True)
         with _TRYING_LOCK:
-            if str(error) in _TRYING or _NOTHING_CAME.get(str(error)) == int(count):
+            if error in _TRYING or _NOTHING_CAME.get(error) == count:
                 continue
-            _TRYING.add(str(error))
+            _TRYING.add(error)
         from eli.cognition.inference_broker import when_idle
-        when_idle(functools.partial(try_reply_lesson, str(error), kind, str(ctx.get("rule") or mistake), mistake,
-                                    list(ctx.get("cases") or []), evidence, base, count=int(count)))
+        when_idle(functools.partial(try_reply_lesson, error, kind, made["rule"], made["mistake"], made["cases"],
+                                    evidence, base, count=count))
     return kept
 
 
@@ -803,22 +792,12 @@ def _failure_rows(src: sqlite3.Connection, since: float) -> List[tuple]:
                        (since,)).fetchall()
 
 
-def _failure_action(context: Any) -> str:
-    try:
-        ctx = json.loads(context) if isinstance(context, str) else (context or {})
-    except (ValueError, TypeError):
-        return ""
-    if not isinstance(ctx, dict):
-        return ""
-    intent = ctx.get("intent") if isinstance(ctx.get("intent"), dict) else {}
-    return str(ctx.get("action") or intent.get("action") or "").upper()
-
-
 def from_failure_clusters(*, days: float = 14.0, min_count: int = 3, now: Optional[float] = None) -> List[int]:
     """Lessons from failures that keep happening: same action and error, at least min_count times, and
     the same mistake in ELI's replies at least min_count times (reply lessons)."""
     made: List[int] = []
     now = float(now if now is not None else time.time())
+    from eli.runtime.self_improvement import failure_action
     try:
         from eli.core.paths import agent_db_path
         src = sqlite3.connect(str(agent_db_path()), timeout=10)
@@ -832,7 +811,7 @@ def from_failure_clusters(*, days: float = 14.0, min_count: int = 3, now: Option
         return made
     grouped: Dict[tuple, int] = {}
     for error, context, count in rows:
-        action = _failure_action(context)
+        action = failure_action({"context": context})
         text = str(error or "").strip()
         if action and text:
             grouped[(action, text)] = grouped.get((action, text), 0) + int(count or 1)

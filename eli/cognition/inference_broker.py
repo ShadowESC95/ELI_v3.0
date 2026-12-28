@@ -291,25 +291,6 @@ def background_turn(window: Optional[float] = None) -> str:
     return held_back_for(window)[0]
 
 
-def wait_for_background_turn(window=None) -> bool:
-    """Wait until ELI's own work may use the model (background_turn), for as long as the activity clock
-    says is left each time (one window when no model is loaded yet). False once ELI is shutting down.
-    `window` is a number or a function giving one, read at every check (the owner's pace moves)."""
-    from eli.cognition import gguf_inference as gi
-    while True:
-        win = window() if callable(window) else window
-        why = background_turn(win)
-        if not why:
-            return True
-        if why == "ELI is shutting down":
-            return False
-        left = held_back_for(win)[1]
-        if not left:
-            left = float(win) if win else (background_defer_window() or BASE_WINDOW_S)
-        if gi._wait_or_shutdown(left):
-            return False
-
-
 _idle_jobs: Any = None
 _idle_lock = threading.Lock()
 _idle_cv = threading.Condition(_idle_lock)

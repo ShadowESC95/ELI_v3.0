@@ -490,10 +490,13 @@ recent conversation, merged and reranked (§7).
 
 - **Proactive daemon** (`planning/proactive_daemon.py`): pattern signals (time habit, topic
   focus, recurring errors, active project); runs an autonomy tick after the owner's turns and when a goal falls due.
-- **Self-improvement loop** (`runtime/self_improvement.py`): started at boot, analyses
-  failures immediately and then every 24 hours. Repair by the coding agent is opt-in and
-  bounded, and starts only with a model the owner loaded, once they are away (quiet for longer than
-  any pause of theirs this session). A failure is stored with a capsule (input, versions, model, error class), and a
+- **Self-improvement pass** (`runtime/self_improvement.py::analyze_and_improve`): run by the proactive daemon once
+  the owner is away (quiet for longer than any pause of theirs this session) and something is new: a turn of
+  theirs, a failure that started to come back, or a model that came up. It judges the fixes on probation, closes a
+  failure once the turns (or its action's runs) since show it stopped, by the one test
+  (`epistemics.compare`), gives up a repair with no fix to apply, and has the coding agent write a fix for each
+  failure of ELI's own code it has not finished with: the whole file where it fits the model's window, else the
+  function at fault. A closed failure that comes back is open again. A failure is stored with a capsule (input, versions, model, error class), and a
   candidate patch is tried on a hard-linked copy of the tree and compared with the same tests on
   the untouched tree: only a candidate that fixes something and breaks nothing is applied, every
   candidate stays in the archive (`code_patches`) with its verdict and cost, and the tests, the

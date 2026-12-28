@@ -663,9 +663,11 @@ def _learn_from(goal, work: Dict[str, Any]) -> None:
 
 
 def _done_share(but: str):
-    """(share, tasks) of the tasks ELI finished by itself that were done, this one left out; None before any."""
+    """(share, tasks) of the owner's tasks ELI finished by itself that were done, this one left out; None before any."""
+    from eli.planning.goal_execution import own_goal_kind
     from eli.planning.goal_store import load_goals
-    ended = [str(((g.metadata or {}).get("work") or {}).get("status")) for g in load_goals() if g.goal_id != but]
+    ended = [str(((g.metadata or {}).get("work") or {}).get("status")) for g in load_goals()
+             if g.goal_id != but and not own_goal_kind(g)]
     ended = [e for e in ended if e in _FINISHED]
     return (round(ended.count("done") / len(ended), 4), len(ended)) if ended else None
 

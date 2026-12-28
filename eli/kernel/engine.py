@@ -1007,7 +1007,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             self._start_reflection_loop()
             self._start_habit_loop()
             self._start_habit_scheduler()
-            self._start_self_improvement_loop()
             try:
                 from eli.runtime.scheduled_tasks import restore_scheduled_tasks
                 restore_scheduled_tasks()

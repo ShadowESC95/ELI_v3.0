@@ -126,3 +126,11 @@ def test_the_daemons_rescan_closes_what_it_no_longer_finds_and_the_prompt_counts
     told = Engine()._build_grounded_evidence_context("show me your improvement log")
     assert "- improvements table: 1 open proposals" in told and "Split the longest function" in told
 
+
+def test_a_failure_that_comes_back_after_it_was_closed_is_open_again(tmp_path):
+    """It stayed closed: an adopted fix that did not hold was never seen again."""
+    m = Memory(db_path=str(tmp_path / "agent.sqlite3"), db_type="agent")
+    rid = m.log_failure("open the notes", error="KeyError: 'name'", context={"action": "OPEN_NOTES"})
+    assert m.mark_failure_resolved(id=rid) == 1 and m.get_recent_failures() == []
+    assert m.log_failure("open the notes", error="KeyError: 'name'", context={"action": "OPEN_NOTES"}) == rid
+    assert [f["error"] for f in m.get_recent_failures()] == ["KeyError: 'name'"]

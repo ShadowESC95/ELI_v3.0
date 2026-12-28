@@ -286,6 +286,13 @@ def _failure_context(failure: Dict[str, Any]) -> Dict[str, Any]:
     return ctx if isinstance(ctx, dict) else {}
 
 
+def failure_action(failure: Dict[str, Any]) -> str:
+    """The action a recorded failure was in, '' when it names none."""
+    ctx = _failure_context(failure)
+    return next((str(part["action"]).upper() for part in (ctx, ctx.get("intent"), ctx.get("capsule"))
+                 if isinstance(part, dict) and part.get("action")), "")
+
+
 def _traceback_location(error: str) -> Optional[Tuple[Path, int]]:
     """The deepest traceback frame that is a file in ELI's source tree: where the error happened."""
     root = _patch_root()
@@ -326,7 +333,7 @@ def repair_evidence(failure: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     ctx = _failure_context(failure)
     intent = ctx.get("intent") if isinstance(ctx.get("intent"), dict) else {}
     capsule = ctx.get("capsule") if isinstance(ctx.get("capsule"), dict) else {}
-    action = str(ctx.get("action") or intent.get("action") or capsule.get("action") or "").upper()
+    action = failure_action(failure)
     args = next((a for a in (ctx.get("args"), intent.get("args"), capsule.get("args")) if isinstance(a, dict)), {})
     try:
         from eli.runtime.failure_taxonomy import classify, is_actionable
@@ -455,10 +462,10 @@ def compare_runs(baseline: Dict[str, Any], candidate: Dict[str, Any]) -> str:
 def analysis_lines(result: Dict[str, Any], *, limit: Optional[int] = None) -> List[str]:
     """Text lines for an analyze_and_improve result."""
     diagnosed = list((result or {}).get("diagnosed") or [])
-    made = int((result or {}).get("proposals_made") or 0)
-    if not diagnosed and not made:
+    made, closed = int((result or {}).get("proposals_made") or 0), list((result or {}).get("closed") or [])
+    if not diagnosed and not made and not closed:
         return ["No failure needed a new diagnosis, and no fix was proposed."]
-    lines = []
+    lines = [f"Stopped going wrong, so closed: {error.strip().splitlines()[0]}" for error in closed[:limit]]
     if diagnosed:
         lines.append(f"Diagnosed {len(diagnosed)} failure(s); a diagnosis is not a fix:")
         lines += [f"  - [{d.get('category', '?')}] {d.get('description', '')}" for d in diagnosed[:limit]]
@@ -471,17 +478,41 @@ def failure_lines(rows: List[Dict[str, Any]]) -> List[str]:
     and when it last happened, and the action it was in. A mistake in a reply is the rule it broke."""
     out = []
     for row in rows or []:
-        try:
-            ctx = json.loads(row.get("context") or "{}")
-        except (TypeError, ValueError):
-            ctx = {}
-        ctx = ctx if isinstance(ctx, dict) else {}
-        action = str(ctx.get("action") or (ctx.get("intent") if isinstance(ctx.get("intent"), dict) else {}).get("action") or "")
+        action = failure_action(row)
         error = next((line.strip() for line in str(row.get("error") or "").splitlines() if line.strip()), "no error text")
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(row.get("timestamp") or 0)))
         out.append(f"{int(row.get('occurrence_count') or 1)}x {error}" + (f" ({action})" if action not in ("", "CHAT") else "")
                    + f", last {when}")
     return out
+
+
+_MISTAKE = re.compile(r"(anomaly \((\w+)\): (.+?))(?:: .*)?", re.S)
+
+
+def open_failures(conn: sqlite3.Connection, since: float = 0.0) -> List[Dict[str, Any]]:
+    """What still goes wrong and last did after `since`, each once, the most frequent first: a mistake in replies by the
+    rule it broke, whatever the action and the words (a version before kept a row for each sentence), anything else by
+    its row."""
+    held = {r[1] for r in conn.execute("PRAGMA table_info(failures)")}
+    if not {"error", "context", "source", "occurrence_count", "first_seen", "last_seen", "status"} <= held:
+        return []
+    found: Dict[Any, Dict[str, Any]] = {}
+    for rid, error, context, source, count, first, last in conn.execute(
+            "SELECT id, COALESCE(error, ''), context, source, COALESCE(occurrence_count, 1), COALESCE(first_seen, timestamp, 0), "
+            "COALESCE(last_seen, timestamp, 0) AS seen FROM failures "
+            "WHERE COALESCE(status, 'open') NOT IN ('resolved', 'closed') ORDER BY seen"):
+        ctx = _failure_context({"context": context})
+        broke = _MISTAKE.fullmatch(error) if source == "anomaly" else None
+        f = found.setdefault(broke.group(1) if broke else rid, {
+            "error": broke.group(1) if broke else error, "kind": broke.group(2) if broke else "",
+            "mistake": broke.group(3) if broke else "", "ids": [], "count": 0, "first": first, "cases": []})
+        f["ids"].append(int(rid))
+        f["count"] += int(count)
+        f["first"], f["last"] = min(f["first"], first), last
+        f["action"] = failure_action({"context": ctx})
+        f["rule"] = str(ctx.get("rule") or f["mistake"])
+        f["cases"] = (f["cases"] + list(ctx.get("cases") or []))[-Memory.FAILURE_EXAMPLES:]
+    return sorted((f for f in found.values() if f["last"] >= since), key=lambda f: -f["count"])
 
 
 _LAST_TURN: Dict[str, Dict[str, Any]] = {}
@@ -701,22 +732,80 @@ class SelfImprovementEngine:
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
 
-    def analyze_and_improve(self, propose: Optional[bool] = None, *, repair: bool = False) -> Dict[str, Any]:
-        """Diagnose the open failures that have no diagnosis yet, and with `repair` propose fixes too (the coding agent,
-        many model calls, so from a background job only). Returns {"diagnosed": [...], "proposals_made": n}.
-        """
+    def close_stopped(self) -> List[str]:
+        """Close what no longer goes wrong: since it last did, more went right than its rate up to then allows, by the one
+        test (epistemics.compare). A mistake in replies is counted over the turns, any other failure over its action's
+        runs that worked. It opens again if it comes back (Memory.log_failure). Returns what was closed."""
+        from eli.cognition import thoughts as _th
+        from eli.cognition.epistemics import compare
+        from eli.runtime.action_outcomes import counts_between
+        from eli.runtime.orchestrator_audit_ledger import turns_since
+        conn = self.memory._get_connection()
         try:
-            self._check_probationary_patches()
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
+            _ensure_failure_tables(conn)
+            failures = open_failures(conn)
+        finally:
+            conn.close()
+        closed = []
+        for f in failures:
+            if f["kind"]:
+                after = max(0, turns_since(f["last"]) - 1)
+                before = max(0, turns_since(f["first"]) - after - f["count"])
+            elif f["action"]:
+                before = counts_between([f["action"]], f["first"], f["last"])[0]
+                after = counts_between([f["action"]], f["last"], time.time())[0]
+            else:
+                continue
+            if compare((before, before + f["count"]), (after, after)) is not True:
+                continue
+            for rid in f["ids"]:
+                self.memory.mark_failure_resolved(id=rid)
+                _th.settle(_diagnosis_ref(rid), "dropped", how=f"it stopped: not once in the {int(after)} "
+                                                               f"{'turns' if f['kind'] else 'runs that worked'} since")
+            closed.append(f["error"])
+        return closed
+
+    def _retire_empty_repairs(self) -> None:
+        """A self-repair goal with no fix waiting for a yes (none was ever made, or it was answered) has nothing to do: it
+        is given up, and says so."""
+        from eli.planning.goal_store import list_active_goals, update_goal
+        waiting = {int(c["id"]) for c in self.waiting_candidates()}
+        for goal in list_active_goals():
+            if not goal.goal_id.startswith("selfrepair_"):
+                continue
+            named = ((goal.metadata.get("route") or {}).get("args") or {}).get("candidate_ids") or []
+            if waiting & {int(n) for n in named}:
+                continue
+            why = "its fix is no longer waiting for a yes" if named else "no fix was made that could be applied"
+
+            def give_up(g, why=why):
+                g.status = "stopped"
+                g.metadata = {**g.metadata, "work": {**(g.metadata.get("work") or {}), "status": "stopped", "stop_reason": why}}
+            update_goal(goal.goal_id, give_up)
+
+    def analyze_and_improve(self, *, repair: bool = False) -> Dict[str, Any]:
+        """Take in what happened since the last pass: judge the fixes on probation, close what stopped going wrong, give up
+        repairs with nothing to apply, and diagnose the open failures of ELI's own code that have no diagnosis yet (a
+        mistake in replies is cured by a lesson: lessons.from_failure_clusters). With `repair` propose fixes too (the
+        coding agent, many model calls, so from a background job only). Returns {"diagnosed": [...], "closed": [...],
+        "proposals_made": n}.
+        """
+        closed: List[str] = []
+        for step in (self._check_probationary_patches, lambda: closed.extend(self.close_stopped()), self._retire_empty_repairs):
+            try:
+                step()
+            except Exception:
+                log.debug("a step of the self-improvement pass failed", exc_info=True)
 
         from eli.cognition import thoughts as _th
-        _th.settle_prefix("diagnosis:Investigate failure:", "dropped", how="kept again under its failure's row")
-        failures = [f for f in self.analyze_failures(limit=25, min_cluster_size=1) if f.get("id") is not None]
-        under_way = {t.get("ref") for t in _th.recent(len(failures), kinds=["diagnosis"], open_only=True,
-                                                     refs=[_diagnosis_ref(f["id"]) for f in failures])}
+        failures = [f for f in self.analyze_failures(limit=-1, min_cluster_size=1)
+                    if f.get("id") is not None and f.get("source") != "anomaly"]
+        open_now = {_diagnosis_ref(f["id"]) for f in failures}
+        under_way = {t.get("ref") for t in _th.recent(-1, kinds=["diagnosis"], open_only=True)}
+        for ref in under_way - open_now:
+            _th.settle(ref, "dropped", how="no failure of ELI's own code is open for it")
         diagnosed: List[Dict[str, Any]] = []
-        for f in failures[:10]:
+        for f in failures:
             ui = _safe_str(f.get("user_input"))
             err = _safe_str(f.get("error"))
             if (not ui and not err) or _diagnosis_ref(f["id"]) in under_way:
@@ -754,9 +843,8 @@ class SelfImprovementEngine:
             except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
                 log.debug("diagnosis thought not kept", exc_info=True)
 
-        repair = bool(repair or propose)
         proposals_made = 0
-        if diagnosed and repair:
+        if repair:
             try:
                 from eli.cognition import gguf_inference as _gi
                 _model_ready = bool(getattr(_gi, "is_loaded", lambda: False)())
@@ -771,14 +859,14 @@ class SelfImprovementEngine:
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-        return {"diagnosed": diagnosed, "proposals_made": proposals_made}
+        return {"diagnosed": diagnosed, "closed": closed, "proposals_made": proposals_made}
 
     def _generate_and_persist_fix_proposals(self, max_items: int = 2,
                                             budget_s: Optional[float] = None) -> int:
-        """Run the coding agent's repair proposer and keep each result as a proposal-only goal (GET_PROPOSALS). Returns
-        how many were kept. Never raises."""
+        """Run the coding agent's repair proposer on the failures it has not finished with and keep each fix as a
+        proposal-only goal (GET_PROPOSALS). Returns how many were kept. Never raises."""
         try:
-            gen = self.propose_via_agent(max_items=max_items, budget_s=budget_s)
+            gen = self.propose_via_agent(max_items=max_items, budget_s=budget_s, unfinished=True)
         except Exception as exc:
             log.debug("[SELF_IMPROVEMENT] proposals not made: %s", exc)
             return 0
@@ -790,11 +878,10 @@ class SelfImprovementEngine:
         the error and the code location. Never from what the person said: a complaint is evidence for calibration, not a
         description of a bug.
 
-        The file the error points at is inlined whole when it fits the model's window, and the task
-        then asks for that file back; otherwise the code around the failing line is shown and the
-        task asks for the corrected code only (it is then not a whole-file candidate)."""
+        The file the error points at is inlined whole and asked for back, so only one that fits the model's window is a
+        task; the function at fault in a longer one is mended by generate_code_patch."""
         ev = evidence if evidence is not None else repair_evidence(failure)
-        if not ev:
+        if not ev or not ev["whole_file"]:
             return ""
         parts = [f"Fix the bug that causes this failure: {ev['error'][:500]}"]
         if ev.get("action"):
@@ -808,12 +895,8 @@ class SelfImprovementEngine:
                     parts.append("What ELI's own record says of this action: " + " ".join(told))
             except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
                 log.debug("action record unavailable to the fix task", exc_info=True)
-        if ev.get("whole_file"):
-            parts.append(f"Correct this file ({ev['file']}) and return the complete fixed version:\n"
-                         f"```python\n{ev['source']}\n```")
-        else:
-            parts.append(f"The code around line {ev.get('line') or '?'} of {ev['file']}:\n"
-                         f"```python\n{ev['context']}\n```\nPropose a minimal corrected implementation.")
+        parts.append(f"Correct this file ({ev['file']}) and return the complete fixed version:\n"
+                     f"```python\n{ev['source']}\n```")
         return "\n".join(parts)
 
     @staticmethod
@@ -854,24 +937,26 @@ class SelfImprovementEngine:
         except (sqlite3.Error, ValueError, TypeError, AttributeError):
             log.debug("self-repair checkpoint not written", exc_info=True)
 
-    def _repairable_failures(self, max_items: int) -> List[Tuple[dict, dict]]:
-        """(failure, evidence) for the newest failures a code change could fix, most frequent first."""
+    def _repairable_failures(self, max_items: int, unfinished: bool = False) -> List[Tuple[dict, dict]]:
+        """(failure, evidence) for the newest failures a code change could fix, most frequent first; with `unfinished`,
+        only those whose step as they stand is not finished, or the same few would be taken every time."""
         out: List[Tuple[dict, dict]] = []
-        for f in self.analyze_failures(limit=25, min_cluster_size=1):
+        for f in self.analyze_failures(limit=-1, min_cluster_size=1):
             ev = repair_evidence(f)
-            if ev:
+            if ev and not (unfinished and self._finished_step(self._step_key(f, ev))):
                 out.append((f, ev))
             if len(out) >= max_items:
                 break
         return out
 
     def propose_via_agent(self, max_items: int = 3, run_timeout: float = 20.0,
-                          budget_s: Optional[float] = None) -> Dict[str, Any]:
+                          budget_s: Optional[float] = None, unfinished: bool = False) -> Dict[str, Any]:
         """The coding agent writes a fix for each recent failure that points into ELI's source. It only proposes: a
         candidate goes to the archive (record_candidate), and approve_candidate is the one way into the source.
-        `run_timeout` is the sandbox's timeout for running a candidate; `budget_s` is the time for every failure together.
+        `run_timeout` is the sandbox's timeout for running a candidate; `budget_s` is the time for every failure together;
+        `unfinished` leaves out the failures it has already finished with.
         """
-        picked = self._repairable_failures(max_items)
+        picked = self._repairable_failures(max_items, unfinished)
         if not picked:
             return {"ok": True, "proposals": [],
                     "reason": "no recent failure names a code location in ELI's source"}
@@ -906,21 +991,19 @@ class SelfImprovementEngine:
                     finished = self._finished_step(key)
                     if finished is not None:
                         return {**finished, "resumed": True}
-                    from eli.cognition.gguf_inference import as_background
-                    with as_background():
-                        cr = agent.solve(self._build_fix_task(failure, ev), run_timeout=run_timeout, deadline=deadline,
-                                         target_file=(_patch_root() / ev["file"]) if ev.get("whole_file") else None)
+                    from eli.cognition.gguf_inference import as_background, last_call_held_back
                     label = f"{ev.get('action') or ev['file']}: {_error_summary(ev['error'])}"[:140]
-                    proposal = {
-                        "failure": label,
-                        "file": ev["file"],
-                        "verified": bool(getattr(cr, "solved", False)),
-                        "score": round(float(getattr(cr, "score", 0.0) or 0.0), 2),
-                        "approach": (getattr(cr, "plan", {}) or {}).get("approach"),
-                        "message": getattr(cr, "message", ""),
-                        "code": (getattr(cr, "code", "") or "")[:1500],
-                    }
-                    patch = getattr(cr, "patch", None)
+                    proposal = {"failure": label, "file": ev["file"], "verified": False, "score": 0.0}
+                    with as_background():
+                        if ev["whole_file"]:
+                            cr = agent.solve(self._build_fix_task(failure, ev), run_timeout=run_timeout, deadline=deadline,
+                                             target_file=_patch_root() / ev["file"])
+                            patch = cr.patch
+                            proposal.update(verified=bool(cr.solved), score=round(float(cr.score or 0.0), 2),
+                                            approach=(cr.plan or {}).get("approach"), message=cr.message)
+                        else:
+                            patch = self.generate_code_patch(failure)
+                            proposal["approach"] = patch.get("description")
                     if isinstance(patch, dict) and patch.get("ok"):
                         proposal["candidate_id"] = self.record_candidate(
                             {"file": patch["file"], "old": patch["old"], "new": patch["new"],
@@ -929,8 +1012,8 @@ class SelfImprovementEngine:
                             hypothesis=str(proposal["approach"] or "")[:400])
                         proposal["hunks"] = len(patch.get("hunks") or [])
                     elif isinstance(patch, dict):
-                        proposal["not_a_patch"] = "; ".join(patch.get("problems") or [])
-                    if not deadline.expired():
+                        proposal["not_a_patch"] = "; ".join(patch.get("problems") or [str(patch.get("error") or "")])
+                    if not deadline.expired() and not last_call_held_back():
                         self._finish_step(key, proposal)
                     try:
                         from eli.runtime.background_tasks import report as _report
@@ -1370,8 +1453,7 @@ class SelfImprovementEngine:
                 "SELECT p.file_path, p.description, p.old_code, p.new_code, p.status, p.verdict, f.context FROM code_patches p "
                 "LEFT JOIN failures f ON f.id = p.failure_id WHERE p.id = ?", (int(candidate_id),)).fetchone()
             if row:
-                from eli.runtime.lessons import _failure_action
-                row = (*row[:6], _failure_action(row[6]))
+                row = (*row[:6], failure_action({"context": row[6]}))
         finally:
             conn.close()
         if not row or row[4] != "verified" or row[5] != "fixed":
@@ -1703,40 +1785,17 @@ class SelfImprovementEngine:
         finally:
             conn.close()
 
-    def start_self_improvement_loop(self, interval_hours: int = 24):
-        def loop():
-            try:
-                from eli.cognition.gguf_inference import set_background_inference as _set_bg
-                _set_bg(True)
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-            from eli.cognition.inference_broker import owner_pace, wait_for_background_turn
-            while True:
-                try:
-                    self.analyze_and_improve()
-                except Exception as _exc:
-                    log.warning("[SELF_IMPROVEMENT] analyze_and_improve error: %s", _exc)
-                if not wait_for_background_turn(lambda: owner_pace().longest()):
-                    return
-                try:
-                    self.analyze_and_improve(repair=True)
-                except Exception as _exc:
-                    log.warning("[SELF_IMPROVEMENT] analyze_and_improve error: %s", _exc)
-                time.sleep(interval_hours * 3600)
-
-        threading.Thread(target=loop, daemon=True).start()
-
 
 def persist_fix_proposals(proposals: List[dict]) -> int:
-    """Each self-repair proposal as a proposal-only goal (GET_PROPOSALS lists them); a goal the work loop or the owner
-    closed stays closed. Returns how many were kept."""
+    """Each fix waiting for a yes as a proposal-only goal (GET_PROPOSALS lists them); a try that made no fix is no goal,
+    and a goal the work loop or the owner closed stays closed. Returns how many were kept."""
     import hashlib
     from eli.planning.goal_models import GoalSpec
     from eli.planning.goal_store import list_active_goals, load_goals, upsert_goal
     made = 0
     for pr in proposals:
         fail = _safe_str(pr.get("failure")).strip() if isinstance(pr, dict) else ""
-        if not fail:
+        if not fail or not pr.get("candidate_id"):
             continue
         verified = bool(pr.get("verified"))
         approach = _safe_str(pr.get("approach")).strip()
@@ -1752,18 +1811,16 @@ def persist_fix_proposals(proposals: List[dict]) -> int:
                 "objective": (
                     f"A {vtag} for the recurring failure '{fail[:120]}' is ready"
                     + (f" — approach: {approach[:120]}" if approach else "")
-                    + (f" (candidate {pr['candidate_id']} for {pr.get('file')}, applied only when approved "
-                       "and a copy of the tree shows it fixes the failure)." if pr.get("candidate_id")
-                       else " (not a new version of the failing file: nothing to apply).")
+                    + f" (candidate {pr['candidate_id']} for {pr.get('file')}, applied only when approved "
+                      "and a copy of the tree shows it fixes the failure)."
                 ),
                 "priority": 0.6 if verified else 0.45,
                 "autonomy_mode": "proposal_only",
                 "tags": ["self_improve", "verified_fix" if verified else "candidate_fix"],
                 "enabled": True,
                 "status": "active",
-                "metadata": ({"route": {"action": "APPROVE_CANDIDATE",
-                                        "args": {"candidate_ids": [int(pr["candidate_id"])]}}}
-                             if pr.get("candidate_id") else {}),
+                "metadata": {"route": {"action": "APPROVE_CANDIDATE",
+                                       "args": {"candidate_ids": [int(pr["candidate_id"])]}}},
             }))
             made += 1
         except (OSError, ValueError, TypeError, KeyError) as exc:

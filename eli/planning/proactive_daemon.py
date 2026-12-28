@@ -8,6 +8,7 @@ Option B (TWO DBs):
 - Writes proactive observations/improvements/errors to AGENT DB
 """
 
+import functools
 import hashlib
 import os
 import re
@@ -68,6 +69,8 @@ class ProactiveDaemon:
     - READS: user DB
     - WRITES: agent DB
     """
+
+    _learned: Any = None
 
     def __init__(self):
         self.paths = get_paths()
@@ -571,16 +574,18 @@ class ProactiveDaemon:
             except (sqlite3.Error, AttributeError, TypeError, ValueError):
                 _SWLOG.debug("code-quality items not closed", exc_info=True)
 
-        if not _owner_away():
-            log.debug("[PROACTIVE] self-maintenance held: the owner is within their own pause between turns")
-            return improvements
-        try:
-            from eli.runtime.self_improvement import get_self_improvement
-            get_self_improvement().analyze_and_improve(repair=False)
-        except Exception as _si_err:
-            log.debug(f"[PROACTIVE] unified self-maintenance tick skipped: {_si_err}")
-
         return improvements
+
+    def _learn_when_away(self) -> None:
+        """Once the owner is away, one self-improvement pass on what happened since the last one: their turns, a failure that
+        started to come back, or a model that came up and can now write fixes."""
+        new = self._material() if _owner_away() else self._learned
+        if new == self._learned:
+            return
+        self._learned = new
+        from eli.cognition.inference_broker import when_idle
+        from eli.runtime.self_improvement import get_self_improvement
+        when_idle(functools.partial(get_self_improvement().analyze_and_improve, repair=True))
 
     def _note_tick_failures(self, ticks: dict) -> None:
         """A tick that failed says why, at warning: the daemon logged only its ok flag, and the
@@ -805,6 +810,7 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                     from eli.cognition import gguf_inference as _gi_up
                     _up = id(_gi_up._llm) if _gi_up.is_loaded() else None
                     if _up is not None and _up != last_model_seen:
+                        self._learned = None
                         self._queue_pending_notes()
                         keep_working()
                     last_model_seen = _up
@@ -827,6 +833,8 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                         self._note_tick_failures({"goal tick": _gt, "scheduler tick": _st})
                     except Exception as _auto_err:
                         log.debug(f"[PROACTIVE] autonomy tick skipped: {_auto_err}")
+
+                self._learn_when_away()
 
                 material = None if _foreground_busy() else self._material()
                 if material is not None and material != analysed:
