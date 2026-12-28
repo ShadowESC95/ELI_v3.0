@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from functools import lru_cache
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 
 def _low(text: Any) -> str:
@@ -172,21 +172,61 @@ _POINTS_AT_FOUND = re.compile(r"\b(?:this|that|these|those|it|them|ones?|results
 _STANDS_FOR_IT = re.compile(r"\b(?:this|that|these|those|it|them|what|which)\b", re.I)
 
 
+BY_HAND = frozenset(("EXECUTE_GOAL", "COMPUTER_USE"))
+_WRITES_IT = re.compile(r"^(?:write|draft|compose|dictate|make|create|generate|prepare|think|come\s+up|work\s+(?:it\s+)?out|"
+                        r"figure\s+(?:it\s+)?out|calculate|compute|tell|say|explain|describe|give|help|imagine|pretend)\b", re.I)
+_TYPED_OR_TOLD = re.compile(r"^(?:(?:write|draft|compose|dictate|type|enter)\s+(?!me\b|us\b)|(?:tell|ask)\s+(?!me\b|us\b|you\b|yourself\b))\S", re.I)
+_HOLDS_BACK = re.compile(r"^(?:stop|quit|don'?t|do\s+not|never|avoid|leave|wait|forget)\b", re.I)
+_SAID_THERE = re.compile(r"^(?:say|tell|ask|let|thank|wish)\s+(?!me\b|us\b)\S", re.I)
+_MAKES_FILES = frozenset(("Vision & screen", "Generation (docs/code)"))
+_ITS_OBJECT_POINTS = re.compile(r"^(?P<verb>[a-z]+)(?:\s+(?!that\b|this\b)[a-z]+)?\s+(?:it|them|this|that|these|those|(?:the\s+)?(?:first|last|best|newest|latest)"
+                                r"(?:\s+one)?)(?=[\s.!,]*$|\s+(?:down|out|up|through|over|to|in|into|on|onto|as|with|from|for|by|off|away|back)\b)", re.I)
+
+
+def points_at_the_reply(route: Any) -> bool:
+    """Whether a command is to be done to what ELI said or wrote last ("save it as a pdf", "copy that to the clipboard", "store it")."""
+    args = (route or {}).get("args") or {}
+    return is_command(route) and (args.get("referent") == "last_reply" or bool(re.fullmatch(r"\W*(?:it|this|that|them)\W*", str(args.get("text") or ""), re.I)))
+
+
 def goes_by_what_was_found(told: List[Tuple[str, Any]]) -> bool:
     """Whether one of the instructions of a message (each with its route) can only be carried out on what one before it
     finds out: ELI has no command for it as it stands ("list the files in ~/kite and delete the empty ones"), or it is
     to be done to what was found ("find my notes about the garden and open them"). The second was left out, or done to
-    the word itself. A reply ("and tell me what it says") is not such a one, nor is what ELI can say from what it knows
+    the word itself. Nor is one to be done in what was just opened ("open my email and reply to Dana"), or to what one
+    ELI has no command for gives ("download the report and summarise it"), or to a file one made. A reply ("and tell me what it says") is not such a one, nor is what ELI can say from what it knows
     ("explain recursion and write an example"): nothing was looked up."""
     from eli.cognition.correction_patterns import complains_about_eli
     from eli.cognition.self_claims import SAYING_VERBS
     from eli.memory.document_index import paths_said
     from eli.runtime.command_splitter import asks_to_be_told, instruction, is_request, starts_with_command
-    found = looked_up = False
+    from eli.tools.registry.capabilities_doc import _C
+    found = looked_up = opened = undone = by_hand = wrote = made = False
+    verbs: Set[str] = set()
     for said, route in told:
         if not said or asks_to_be_told(said) or complains_about_eli(said) or not (
                 is_command(route) or starts_with_command(said, after_lead=True) or is_request(said)):
             continue
+        action = str((route or {}).get("action") or "").upper()
+        told_to = instruction(said)
+        points = _ITS_OBJECT_POINTS.match(told_to)
+        if by_hand and (_SAID_THERE.match(told_to) or points and not is_command(route)):
+            return True
+        if made and (action in BY_HAND or points_at_the_reply(route)):
+            return True
+        if opened and (action in BY_HAND or not is_command(route) and (
+                _TYPED_OR_TOLD.match(told_to) or not _reads(said) and not _WRITES_IT.match(told_to))):
+            return True
+        if points and (action in BY_HAND and (undone or found or wrote) or not is_command(route) and (
+                undone or found and points.group("verb").lower() not in verbs)):
+            return True
+        verbs.add((re.findall(r"[a-z]+", told_to.lower()) or [""])[0])
+        opened = opened or action.startswith("OPEN_") or action == "FOCUS_APP"
+        by_hand = by_hand or action in BY_HAND
+        wrote = wrote or not is_command(route) and bool(_WRITES_IT.match(told_to))
+        made = is_command(route) and _C.get(action, ("",))[0] in _MAKES_FILES and not points_at_the_reply(route)
+        undone = undone or not is_command(route) and " " in told_to.strip() and not (
+            _reads(said) or _WRITES_IT.match(told_to) or _HOLDS_BACK.match(told_to))
         changes = changes_something((route or {}).get("action"))
         if found and is_command(route):
             given = [v for k, v in ((route or {}).get("args") or {}).items() if isinstance(v, str) and not k.startswith("_")]

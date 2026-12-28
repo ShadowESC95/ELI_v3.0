@@ -91,15 +91,21 @@ def mcp_grants() -> Dict[str, list]:
             "actions": sorted({str(a).strip().upper() for a in (raw.get("actions") or []) if str(a).strip()})}
 
 
+def _by_name_only(held: Dict[str, Any]) -> str:
+    """Why an action comes with no category, "" when it does."""
+    return ("ELI takes it from the owner's own words" if held.get("explicit")
+            else "it can work any app there is" if held.get("by_name") else "")
+
+
 def mcp_grant_categories() -> Dict[str, list]:
     """Each catalogue category and the actions a grant of it gives MCP clients: not the read-only ones
-    (always given) and not those only the owner's own words may ask for (granted by name)."""
+    (always given) and not those granted by name only (_by_name_only)."""
     from eli.execution.effectors.registry import facets_of
     from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
     out: Dict[str, list] = {}
     for action in sorted(set(SUPPORTED_ACTIONS)):
         held = facets_of(action)
-        if held.get("about") and not held.get("open") and not held.get("explicit"):
+        if held.get("about") and not held.get("open") and not _by_name_only(held):
             out.setdefault(str(held["about"][0]), []).append(action)
     return dict(sorted(out.items()))
 
@@ -112,10 +118,10 @@ def mcp_may(action: str) -> Tuple[bool, str]:
     grants = mcp_grants()
     if name in grants["actions"]:
         return True, "granted to MCP clients by name"
-    category = _category(name)
-    if category and category in grants["categories"] and not facets_of(name).get("explicit"):
+    category, alone = _category(name), _by_name_only(facets_of(name))
+    if category and category in grants["categories"] and not alone:
         return True, f"granted to MCP clients with the '{category}' category"
-    how = ("only by name: ELI takes it from the owner's own words" if facets_of(name).get("explicit")
+    how = (f"only by name: {alone}" if alone
            else f"with the '{category}' category or by name" if category else "by name")
     return False, (f"{name} is not granted to MCP clients; the owner grants it {how} under "
                    f"Extensions ▸ Settings ▸ What MCP clients may do")

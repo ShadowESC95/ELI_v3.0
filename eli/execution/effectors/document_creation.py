@@ -229,7 +229,7 @@ def _where(args, title) -> Path:
     fmt = str(args.get("format") or args.get("ext") or "md").lower().lstrip(".")
     fmt = fmt if fmt in _TEXT_FORMATS | _LAID_OUT_FORMATS else "md"
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", str(title).strip()).strip("._-")[:60] or "document"
-    path = documents_dir() / f"{stem}.{fmt}"
+    path = Path(str(args.get("folder") or documents_dir())).expanduser() / f"{stem}.{fmt}"
     if path.exists() and not args.get("overwrite"):
         path = next(path.with_name(f"{path.stem}_{n}{path.suffix}") for n in range(2, 10 ** 6)
                     if not path.with_name(f"{path.stem}_{n}{path.suffix}").exists())
@@ -255,12 +255,11 @@ def save_written_document(a, args, *, open_it: bool = False):
     if not body and args.get("referent") == "last_reply":
         from eli.runtime.session_continuity import elis_last_reply
         body = elis_last_reply()
-        if body and not (args.get("title") or args.get("name")):
-            args = {**args, "title": re.sub(r"^[#*\s]+", "", body.strip().splitlines()[0])[:60] or "reply"}
     if not body:
         msg = "No text was given to save as a document, so nothing was saved."
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
-    title = str(args.get("title") or args.get("name") or args.get("topic") or args.get("query") or "document")
+    title = str(args.get("title") or args.get("name") or args.get("topic") or args.get("query")
+                or re.sub(r"^[#*\s]+", "", body.strip().splitlines()[0])[:60] or "document")
     path = _where(args, title)
     try:
         path = _write(body, path, title)

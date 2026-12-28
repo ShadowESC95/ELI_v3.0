@@ -843,7 +843,7 @@ def _eli_target_took_the_rest(whole) -> bool:
     args = (whole or {}).get("args") or {}
     return any(isinstance(args.get(k), str) and holds_more_than_one(args[k]) for k in TARGET_ARGS)
 
-def _eli_carried_by(tells, told, whole, told_parts=()) -> bool:
+def _eli_carried_by(tells, told, whole, told_parts=(), text="") -> bool:
     """Whether the command the whole message routed to carries this instruction: it is that
             command with what the instructions name ("write a note saying buy milk", "open the
             browser and search kite"), or the instruction is inside what it was given ("call mom" in
@@ -852,12 +852,20 @@ def _eli_carried_by(tells, told, whole, told_parts=()) -> bool:
             played a search for the complaint and the song together, because the whole message had
             also routed to a play. What the whole command was given has to be said by the
             instructions that are that command (`told_parts`, with this one), unless this one left it to the
-            conversation ("do a web search" of "do a web search and get some reviews")."""
-    from eli.execution.route_contracts import TARGET_ARGS
+            conversation ("do a web search" of "do a web search and get some reviews"). An argument that is the whole
+            message carries only what is looked at and told for it, unless it is the work itself ("write a function
+            that sorts a list and test it"), and one the whole command was not given is another act
+            ("type hello and press enter", "read the screen and click the send button")."""
+    from eli.execution.route_contracts import TARGET_ARGS, changes_something
+    from eli.runtime.command_splitter import asks_to_be_told
     words = lambda t: re.findall(r"[a-z0-9']+", str(t).lower())   # noqa: E731
     whole_args = (whole or {}).get("args") or {}
     action = str((whole or {}).get("action") or "").upper()
+    if action == "EXECUTE_GOAL" and ((whole or {}).get("meta") or {}).get("matched_by") != "parser.done_by_hand":
+        return True
     if str((told or {}).get("action") or "").upper() == action:
+        if set((told or {}).get("args") or {}) - set(whole_args) and not set(whole_args) & set((told or {}).get("args") or {}):
+            return False
         if not set(words(((told or {}).get("args") or {}).get("query") or "")) <= set(words(tells)):
             return True
         said = set()
@@ -869,8 +877,15 @@ def _eli_carried_by(tells, told, whole, told_parts=()) -> bool:
                                               for w in words(part_args[k])}
         return all(w in said for k in TARGET_ARGS if isinstance(whole_args.get(k), str)
                    for w in words(whole_args[k]))
-    given = " ".join(str(v) for v in whole_args.values() if isinstance(v, str))
-    return bool(words(tells)) and " ".join(words(tells)) in " ".join(words(given))
+    all_of_it = " ".join(words(text))
+    held = [v for arg in whole_args.values() for v in (arg if isinstance(arg, list) else [arg]) if isinstance(v, str)]
+    given = " ".join(v for v in held if " ".join(words(v)) != all_of_it)
+    told_action = str((told or {}).get("action") or "").upper()
+    clicks = ((told or {}).get("args") or {}).get("click")
+    looks = (asks_to_be_told(tells) or told_action == "SCREENSHOT" or not (changes_something(told_action) or clicks)
+             or action != "EXECUTE_GOAL" and changes_something(action))
+    return bool(words(tells)) and (" ".join(words(tells)) in " ".join(words(given))
+                                   or looks and any(" ".join(words(v)) == all_of_it for v in held))
 
 def _eli_what_it_points_back_at(parts, routed, *args, **kwargs):
     """"..., and yes - keep March 3rd as the boiler service day, remember that": an instruction whose object only
@@ -926,6 +941,9 @@ def _eli_asked_last(said, *args, **kwargs):
     return asked
 
 
+_THEN_OPENED = re.compile(r"^\W*(?:then\s+)?(?:open|show)\s+(?:me\s+)?(?:it|that|this)(?:\s+(?:up|for\s+me))?[\s.!]*$", re.I)
+
+
 def _eli_instructions_and_talk(text, whole, *args, **kwargs):
     """A message of several sentences or instructions that is not one command: the ones that
             tell ELI to do something are carried out, and the rest is talk to be answered.
@@ -934,8 +952,8 @@ def _eli_instructions_and_talk(text, whole, *args, **kwargs):
             it had opened Spotify. A complaint ending in "open nasa website" stopped the film and
             never opened anything."""
     try:
-        from eli.execution.route_contracts import goes_by_what_was_found, is_command
-        from eli.runtime.command_splitter import _A_BARE_SEARCH, read_message
+        from eli.execution.route_contracts import goes_by_what_was_found, is_command, points_at_the_reply
+        from eli.runtime.command_splitter import _A_BARE_SEARCH, is_request, read_message, starts_with_command
         from eli.cognition.supplied_in_message import supplied_as_data, without_supplied_text
         if supplied_as_data(text):
             return None
@@ -952,8 +970,14 @@ def _eli_instructions_and_talk(text, whole, *args, **kwargs):
         routed = _eli_said_to_eli(parts, routed)
         if goes_by_what_was_found(routed):
             return _mk("EXECUTE_GOAL", {"goal": own_words}, 0.92, matched_by="message.task")
+        after, writes = [], False
         for part, (tells, told) in zip(parts, routed):
-            if tells and is_command(told):
+            writes = writes or bool(tells) and not is_command(told) and (starts_with_command(tells, after_lead=True) or is_request(tells))
+            if writes and points_at_the_reply(told):
+                after.append(tells.rstrip(" .!"))
+            elif after and _THEN_OPENED.match(tells or ""):
+                continue
+            elif tells and is_command(told):
                 steps.append(tells.rstrip(" .!"))
                 told_parts.append((tells, told))
             elif not _A_BARE_SEARCH.match(part["said"].strip(" .,!")):
@@ -973,17 +997,17 @@ def _eli_instructions_and_talk(text, whole, *args, **kwargs):
                 return _mk("CHAT", {"message": text, "agreed": {"commands": asked, "tasks": [rest], "offer": "",
                                                                  "rest_of_message": True}},
                            0.95, matched_by="message.instructions_and_talk")
-        if not steps and not is_command(whole):
+        if not steps and not after and not is_command(whole):
             return _eli_asked_last(parts[-1]["said"], *args, **kwargs)
-        if not steps or len(steps) > 5:
+        if not (steps or after) or len(steps) > 5:
             return None
-        if (is_command(whole) and not _eli_target_took_the_rest(whole)
-                and all(_eli_carried_by(tells, told, whole, told_parts) for tells, told in told_parts)):
+        if (is_command(whole) and not after and not _eli_target_took_the_rest(whole)
+                and all(_eli_carried_by(tells, told, whole, told_parts, text) for tells, told in told_parts)):
             return None
         rest = " ".join(talk).strip()
-        if len(re.findall(r"[A-Za-z0-9']+", _without_courtesy(rest) if rest else "")) < 3:
+        if not after and len(re.findall(r"[A-Za-z0-9']+", _without_courtesy(rest) if rest else "")) < 3:
             rest = ""
-        if (rest and len(told_parts) == 1 and not changes_something(told_parts[0][1].get("action"))
+        if (rest and not after and len(told_parts) == 1 and not changes_something(told_parts[0][1].get("action"))
                 and not re.search(r"\b(?:this|that|these|those|it|them)\b", told_parts[0][0], re.I)):
             out = dict(told_parts[0][1])
             out["meta"] = dict(out.get("meta") or {}, read_as="message.read_and_answer")
@@ -997,7 +1021,7 @@ def _eli_instructions_and_talk(text, whole, *args, **kwargs):
                        matched_by="message.instructions")
         return _mk("CHAT", {"message": text,
                             "agreed": {"commands": steps, "tasks": [rest], "offer": "",
-                                       "rest_of_message": True}},
+                                       **({"after": after} if after else {}), "rest_of_message": True}},
                    0.95, matched_by="message.instructions_and_talk")
     except Exception:
         _SWLOG.debug("sentence reading failed", exc_info=True)

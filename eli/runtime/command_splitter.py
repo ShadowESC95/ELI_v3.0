@@ -46,7 +46,8 @@ _SPLIT_VERBS = (
 )
 _IMP_START = re.compile(r"^\s*(" + _SPLIT_VERBS + r")\b", re.I)
 _ALSO_STARTS = ("call|delete|describe|forget|give|improve|look|remember|repair|save|store|tell|volume|go to|navigate|browse|visit"
-                "|work out|work it out|figure out|figure it out|calculate|compute|draft")
+                "|work out|work it out|figure out|figure it out|calculate|compute|draft"
+                "|reply|respond|forward|attach|upload|submit|fill in|fill out|sign in|log in|put|dim|brighten")
 _COMMAND_START = re.compile(r"^\s*(" + _SPLIT_VERBS + "|" + _ALSO_STARTS + r")\b(?!-\w)", re.I)
 COMMAND_VERBS = tuple(sorted({v for v in (_SPLIT_VERBS + "|" + _ALSO_STARTS).split("|") if " " not in v}))
 

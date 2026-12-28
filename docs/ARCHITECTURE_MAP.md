@@ -15,10 +15,10 @@
 |---|---|
 | `eli/` Python | **241,101 lines** · **642 modules** |
 | `api/server.py` | **5,889 lines** (FastAPI web app + dashboard) |
-| `capability_manifest.json` | **240** total actions |
-| Doc-routable (`routable` ∨ `in_supported_list`) | **240** |
-| Executor `SUPPORTED_ACTIONS` | **239** |
-| Router-routable (`routable` flag) | **210** |
+| `capability_manifest.json` | **241** total actions |
+| Doc-routable (`routable` ∨ `in_supported_list`) | **241** |
+| Executor `SUPPORTED_ACTIONS` | **240** |
+| Router-routable (`routable` flag) | **211** |
 | User data dir (installed or packaged) | `~/.local/share/ELI_v3` (Linux) · `%LOCALAPPDATA%/ELI_v3` · `~/Library/Application Support/ELI_v3` |
 
 v2 and v3 share cognition **policy** but not layout: v2 keeps larger monolith

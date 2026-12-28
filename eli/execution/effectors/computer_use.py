@@ -16,7 +16,7 @@ import json
 import os
 import re
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from eli.utils.log import get_logger
 
@@ -239,6 +239,18 @@ def _theirs_to_say(goal: str, step: Dict[str, Any], written: List[str], agreed: 
     return not (written or agreed or set(_plain(step["target"]).split()) & set(asked.split()))
 
 
+def _done_already(step: Dict[str, Any], trace: List[Dict[str, Any]]) -> bool:
+    """Whether a step would send the same thing a second time: all that was done since the last step that cannot be taken
+    back is, text included, what was done for one before it."""
+    sent: List[List[Tuple[str, str, str]]] = [[]]
+    for t in (t for t in trace if t["ok"]):
+        sent[-1].append((t["step"], _plain(t["target"]), t["text"]))
+        if t["final"]:
+            sent.append([])
+    now = [*sent.pop(), (step["step"], _plain(step["target"]), step["text"])]
+    return any(text for _, _, text in now) and now in sent
+
+
 _ANY_APP = "screen"
 _ROWS = {"list item", "table cell", "table row", "tree item", "link", "icon"}
 
@@ -333,8 +345,9 @@ def _h_computer_use(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
             trace.append({"n": n, "step": step["step"], "target": "", "reason": step["reason"], "ok": outcome == "done",
                           "detail": step["text"] or step["reason"]})
             break
-        if _theirs_to_say(f"{goal} {whole}", step, written, agreed):
-            outcome, asks = "asks", step
+        again = _is_final(step) and _done_already(step, trace)
+        if again or _theirs_to_say(f"{goal} {whole}", step, written, agreed):
+            outcome, asks = "asks", {**step, "again": again}
             break
         held = _widget(step["target"], seen["widgets"]) if step["step"] == "LOCATE_AND_CLICK" else {}
         result = _act(step, app)
@@ -349,6 +362,8 @@ def _h_computer_use(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
                       "final": _is_final(step)})
         if step["step"] == "TYPE_TEXT" and result["ok"]:
             written.append(step["text"])
+        elif trace[-1]["final"] and result["ok"]:
+            written = []
         history.append(f"{n}. {step['step']} {step['target']}{': ' + step['text'] if step['text'] else ''} -> "
                        f"{'ok' if result['ok'] else 'failed: ' + result['detail']}{'' if changed else ' (screen did not change)'}")
         idle = 0 if result["ok"] and changed else idle + 1
@@ -383,7 +398,8 @@ def _told(a: str, goal: str, app: str, outcome: str, asks: Dict[str, Any], so_fa
         from eli.runtime import authority_gate as gate
         from eli.runtime.pending_proposal import offer
         what = "\n\n".join(so_far["written"])
-        head = (f"This is ready, and nothing has gone out yet:\n\n{what}\n\nShall I {_in_words(asks)}?" if what
+        head = (f"That has been done once already. Shall I {_in_words(asks)} again?" if asks["again"]
+                else f"This is ready, and it has not gone out yet:\n\n{what}\n\nShall I {_in_words(asks)}?" if what
                 else f"The next step cannot be taken back. Shall I {_in_words(asks)}?")
         carry_on = {"goal": goal, "app": out["app"], "agreed": what or _in_words(asks), "did": so_far["did"],
                     "part_of": so_far["part_of"]}

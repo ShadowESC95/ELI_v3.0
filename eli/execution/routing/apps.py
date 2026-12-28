@@ -152,6 +152,33 @@ def _here(name: str) -> bool:
     return _app_by_name(name) or bool(" " not in name and find_program(name))
 
 
+_SOMEBODY = r"(?!(?:me|us|you|yourself|it|this|that|them|these|those|what|how|in|with|to|about|by|as|from)\b)[\w'@.+-]+"
+_SENT = r"e-?mails?|mails?|messages?|texts?|dms?|letters?|invit(?:e|ation)s?|repl(?:y|ies)|links?|photos?|pictures?|files?|documents?|reports?|notes?|pdfs?|[\w-]+\.\w{2,4}"
+_BY_HAND = re.compile(
+    rf"^(?:(?:reply|respond|write\s+back|get\s+back)\s+to\s+(?:{_SOMEBODY}|(?:this|that)\s+\w+)\b"
+    rf"|(?:e-?mail|text|message|dm)\s+(?:my\s+|the\s+)?{_SOMEBODY}(?:\s+{_SOMEBODY})?(?:\s+(?:that|saying|about|to|asking|and|with|the|my|a|an)\b|$)"
+    rf"|(?:send|forward|e-?mail|text|message|dm)\s+(?:\S+\s+){{0,6}}?(?:{_SENT}|it|this|that|them)\s+(?:\S+\s+){{0,4}}?(?:on\s+)?to\s+{_SOMEBODY}"
+    rf"|send\s+(?:my\s+|the\s+)?{_SOMEBODY}(?:\s+{_SOMEBODY})?\s+(?:an?|the|my|this|that)\s+(?:\S+\s+){{0,3}}?(?:{_SENT})\b"
+    r"|(?:attach|upload|submit)\s+(?:(?:the|my|a|an|this|that|these|those)\s+\S|(?:it|them)\s+to\b)"
+    r"|fill\s+(?:in|out)\s+(?:the|my|a|an|this|that|these|those|it)\b"
+    r"|(?:sign|log)\s+(?:me\s+)?in(?:\s+to|to)\s+\S)", re.I)
+_ON_THE_SCREEN = re.compile(r"\bon\s+(?:the|my|this)\s+(?:screen|page)\b|\b(?:that|which)\s+is\s+open\b|\bin\s+(?:the|this)\s+(?:open|current)\s+\w+", re.I)
+
+
+def done_by_hand(text: str) -> Optional[Dict[str, Any]]:
+    """The route for what a person does inside an app and ELI has no command for: write to somebody, send or attach
+    something, fill in a form, sign in ("text editor" is a thing). A task to work out, or work on the screen when that is where it is said to be.
+    Text given with it after a colon is to be answered in the chat ("reply to this message: ...")."""
+    told = str(_instruction(" ".join(str(text or "").split())) or "")
+    from eli.perception.reply_language import is_an_english_word
+    noun = re.fullmatch(r"(?:e-?mail|text|message|dm)\s+(\w+)[.!?]*", told, re.I)
+    if not _BY_HAND.match(told) or noun and is_an_english_word(noun.group(1).lower()) or re.match(r"[^:]{0,60}\b(?:this|that|following)\b[^:]{0,30}:", told):
+        return None
+    if _ON_THE_SCREEN.search(told):
+        return _mk("COMPUTER_USE", {"goal": told}, 0.9, matched_by="parser.done_by_hand", entities={"goal": told})
+    return _mk("EXECUTE_GOAL", {"goal": told}, 0.9, matched_by="parser.done_by_hand", entities={"goal": told})
+
+
 def window_said(text: str) -> Optional[Dict[str, Any]]:
     """The route for a message that does something to a window, a tab or an app that is open, or None."""
     from eli.execution.portable_intent_contract import site_named

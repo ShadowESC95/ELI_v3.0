@@ -52,7 +52,7 @@ Flow inside `AgentOrchestrator.run()`:
   observation loop**: run the executor, ask the loaded model for `ANSWER` or
   `TOOL:<action> <args>`, chain to the next tool and accumulate observations. One iteration in
   fast mode, up to three otherwise. The proposed tool is validated against the executor's
-  `SUPPORTED_ACTIONS` (239 actions) and the loop stops on an unknown action; `intent["args"]`
+  `SUPPORTED_ACTIONS` (240 actions) and the loop stops on an unknown action; `intent["args"]`
   are merged rather than overwritten. For "grounded synthesis" actions the observations are
   assembled into context and passed to the model; for direct actions the executor result is
   returned as is.

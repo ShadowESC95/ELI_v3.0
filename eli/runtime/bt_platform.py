@@ -20,7 +20,7 @@ from eli.utils.programs import find_program
 
 log = logging.getLogger(__name__)
 
-LINUX_RESET = "sudo modprobe -r btusb && sudo modprobe btusb && sudo systemctl restart bluetooth"
+LINUX_RESET = "sudo modprobe -r btusb && sudo modprobe btusb && sudo systemctl restart bluetooth && bluetoothctl power on"
 _ZERO_MAC = "00:00:00:00:00:00"
 _MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 

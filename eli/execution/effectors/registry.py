@@ -19,6 +19,7 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             "asked": only for what a person says, not as a step of ELI's own work: it sets other actions going
   explicit  only from the user's own words, never from a model's guess: it renames the user,
             changes ELI's setup or code, or erases data (cognition/llm_intent)
+  by_name   given to an MCP client only by its name, never with its category: it reaches further than the rest of it.
   open      offered to an MCP client without the control opt-in: it only reads, and nothing of
             the user's own (integrations/mcp/server)
   reports   {"your memories": {args}, "my nickname": {args}}: the things of ELI's or the user's that
@@ -66,7 +67,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "open", "reports", "counts", "state_of", "explains", "runs", "changed", "parts", "whole", "ways", "searches", "effect", "takes", "needs")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "by_name", "open", "reports", "counts", "state_of", "explains", "runs", "changed", "parts", "whole", "ways", "searches", "effect", "takes", "needs")
 _SHOWN = (None, "always", "quick", "raw")
 _DECLARED: Dict[str, Dict[str, Any]] = {}
 CATALOGUE: "OrderedDict[str, tuple]" = OrderedDict()

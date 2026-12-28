@@ -792,6 +792,17 @@ def _where_a_reply_goes(where: str) -> bool:
     return bool(_A_DOCUMENT.match(where) or _A_FILE_NAME.match(where) or _THE_NOTES.match(where))
 
 
+def _in_a_folder(said: str) -> Tuple[str, str]:
+    """("letter.pdf", the folder) for "letter.pdf in my documents", ("a file", its path) for "~/notes/letter.pdf"; (said, "")
+    when no place is named."""
+    m = re.match(r"^(?P<what>\S.*?)\s+(?:in|into|on|onto|to)\s+(?P<place>\S.*)$", said, re.I)
+    place = m.group("place") if m else said
+    if _PATH_START.match(place) and _A_FILE_NAME.match(re.split(r"[/\\]", place)[-1]) and not os.path.isdir(os.path.expanduser(place)):
+        return (m.group("what") if m else "a file"), os.path.expanduser(place)
+    folder = folder_named(place) if m else ""
+    return (m.group("what"), folder) if folder else (said, "")
+
+
 def saves_a_thing(text: str) -> bool:
     """Whether a "save …" names a thing to save, or somewhere to save it, and no statement to keep: "save the
     page", "save my progress", "save the file as report.md". The memory rule keeps the rest."""
@@ -975,7 +986,14 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
     if frame.kind == "reply":
         where = next(iter(mods.values()), "")
         where, _, words = (part.strip() for part in where.partition(":"))
-        if not _POINTS_AT_A_REPLY.match(obj) or not _where_a_reply_goes(where):
+        folder = ""
+        if cmd.said != "put" and not _POINTS_AT_A_REPLY.match(obj):
+            obj, folder = _in_a_folder(obj)
+        elif cmd.said != "put" and not _where_a_reply_goes(where):
+            where, folder = _in_a_folder(where)
+            if not folder and (folder := folder_named(where) or ""):
+                where = "a document"
+        if not _POINTS_AT_A_REPLY.match(obj) or not (folder or _where_a_reply_goes(where)):
             return None
         if bool(_THE_NOTES.match(where)) != (frame.action == "WRITE_NOTE"):
             return None
@@ -987,6 +1005,8 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
         named = _A_FILE_NAME.match(where)
         if named:
             args.update(title=named.group("stem"), format=named.group("ext").lower())
+        if folder:
+            args["path" if _A_FILE_NAME.match(os.path.basename(folder)) and not os.path.isdir(folder) else "folder"] = folder
         return _mk(frame.action, args, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
     if frame.kind == "image":
         if not _IMAGE_FILE.search(obj):
@@ -1672,7 +1692,8 @@ def route_command_tail(text: str, raw: str, low: str, text_l: str) -> Optional[D
     line = shell_line(raw, any_program=True)
     if line and not re.search(r"\b(?:script|function|program|code)\b", line, re.I):
         return _mk("SHELL_EXEC", {"cmd": line}, 0.95, matched_by="parser.shell_line", entities={"cmd": line})
-    return route_command(text, raw, low, text_l, literals=False)
+    from eli.execution.routing.apps import done_by_hand
+    return route_command(text, raw, low, text_l, literals=False) or done_by_hand(raw)
 
 
 _ASKS_FOR_IT = re.compile(r"^\W*(?:what|which|where|who|how\s+(?:many|much)|show|list|print|tell\s+me|give\s+me|analy[sz]e|"

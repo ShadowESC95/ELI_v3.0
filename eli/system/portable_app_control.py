@@ -441,10 +441,18 @@ def _timing_key(target: "AppCandidate") -> str:
     return (app_program(target) or str(target.name or "")).strip().lower()
 
 
-def _ready_signal(target: "AppCandidate", needles: list[str]) -> str:
-    """What shows the app is up: "window" when a window of it is mapped, "media player" when it has
-    its name on the session bus (MPRIS), "" when neither shows yet."""
+def _lives(started) -> bool:
+    """Whether the process ELI started is still running itself (a launcher that hands the app on ends)."""
+    return hasattr(started, "poll") and started.poll() is None
+
+
+def _ready_signal(target: "AppCandidate", needles: list[str], started=None) -> str:
+    """What shows the app is up: "window" when a window of it, or of the process ELI started for it, is mapped, "media
+    player" when it has its name on the session bus (MPRIS), "" when neither shows yet."""
     if window_exists(target.name):
+        return "window"
+    finder = find_program("xdotool") if _lives(started) else None
+    if finder and _run([finder, "search", "--onlyvisible", "--pid", str(started.pid)]).stdout.strip():
         return "window"
     try:
         from eli.integrations.mpris.playerctl_backend import list_players
@@ -456,49 +464,50 @@ def _ready_signal(target: "AppCandidate", needles: list[str]) -> str:
     return ""
 
 
-def _await_ready(target: "AppCandidate", needles: list[str], was_running: bool, *, sees_processes: bool = True) -> dict:
+def _await_ready(target: "AppCandidate", needles: list[str], was_running: bool, *, sees_processes: bool = True, started=None) -> dict:
     """Wait for a launched app to be up, as long as wait_bound says for it: a launch that "worked"
-    can still end at once, and one still starting is not ready for what comes next. Where its processes are
+    can still end at once, and one still starting is not ready for what comes next. The process `started` for it counts
+    under whatever name it runs (a script run by an interpreter names itself and not the app). Where its processes are
     not told by name (`sees_processes` False: macOS, Windows), one never seen is not called closed."""
     import time as _time
     key = _timing_key(target)
     start = _time.monotonic()
     deadline = start + wait_bound("ready", key)
     seen = was_running
+    running = lambda: _lives(started) or _app_running(needles)   # noqa: E731
     while True:
-        signal = _ready_signal(target, needles)
+        signal = _ready_signal(target, needles, started)
         if signal:
             waited = _time.monotonic() - start
             if not was_running:
                 _record_timing("ready", key, waited)
             return {"ok": True, "ready": True, "ready_by": signal, "ready_after_s": round(waited, 3)}
-        if _app_running(needles):
+        if running():
             seen = True
         elif seen and not was_running:
             _time.sleep(1.0)
-            if not _app_running(needles):
+            if not running():
                 return {"ok": False, "ready": False, "died": True}
         if _time.monotonic() >= deadline:
             break
         _time.sleep(_POLL_S)
-    if sees_processes and not (seen or _app_running(needles)):
+    if sees_processes and not (seen or running()):
         return {"ok": False, "ready": False, "died": True}
     return {"ok": True, "ready": False}
 
 
 def _launch(target: AppCandidate) -> tuple:
-    """Start the app on this OS: (whether it was started, whether it is installed here, None when the OS does
-    not say)."""
+    """Start the app on this OS: (whether it was started, as its process where ELI holds one, whether it is installed
+    here, None when the OS does not say)."""
     sysname = _system()
     if sysname == "linux":
         found = bool(target.desktop_id or (target.command and find_program(target.command[0])) or find_program(target.name))
         launcher = find_program("gtk-launch")
-        if launcher and target.desktop_id and _pc.detach([launcher, target.desktop_id]):
-            return True, found
-        if target.command and find_program(target.command[0]) and _pc.detach(target.command):
-            return True, found
-        exe = find_program(target.name)
-        return bool(exe and _pc.detach([exe])), found
+        started = launcher and target.desktop_id and _pc.detach([launcher, target.desktop_id])
+        if not started and target.command and find_program(target.command[0]):
+            started = _pc.detach(target.command)
+        exe = "" if started else find_program(target.name)
+        return started or (exe and _pc.detach([exe])) or False, found
     if sysname == "darwin":
         opener = find_program("open")
         return bool(opener and _pc.detach([opener, "-a", target.name])), None
@@ -526,7 +535,7 @@ def open_app(name: str, target: Optional[AppCandidate] = None) -> dict:
     if launched and sysname == "android":
         return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
     if launched:
-        up = _await_ready(target, needles, was_running, sees_processes=sysname == "linux")
+        up = _await_ready(target, needles, was_running, sees_processes=sysname == "linux", started=launched)
         if up.get("died"):
             return _result(False, "OPEN_APP", f"{target.name} started but closed straight away, so it isn't open.",
                            resolved=target.__dict__, ready=False)

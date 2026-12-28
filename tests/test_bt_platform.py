@@ -25,7 +25,7 @@ def test_recovery_hint_linux_dynamic(monkeypatch):
     ])
     hint = bp.recovery_hint()
     assert "hci0" in hint and "hci2" in hint
-    assert "hciconfig" in hint
+    assert bp.LINUX_RESET in hint
 
 
 def test_recovery_hint_macos(monkeypatch):

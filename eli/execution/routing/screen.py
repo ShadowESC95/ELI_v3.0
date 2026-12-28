@@ -29,7 +29,8 @@ _MOVES = re.compile(rf"^(?:move|nudge|shift|push|put|drag|bring)\s+(?:the\s+|my\
 _SCROLLS = re.compile(rf"^(?:keep\s+)?(?:scroll(?:ing)?|page)\s+(?:the\s+(?:page|screen|window)\s+)?{_WAY_ROUND}{_HOW_FAR}[\s.!]*$", re.I)
 _CLICKS = re.compile(r"^(?P<how>(?:gaze|eye|left|right|double)[\s-]?)?(?:click|tap)(?:\s+(?:the\s+)?mouse)?(?P<there>\s+(?:where\s+i(?:'?m|\s+am)\s+looking|what\s+i(?:'?m|\s+am)\s+looking\s+at))?[\s.!]*$", re.I)
 _ON_THAT = re.compile(r"^(?P<does>open|click|tap|double[\s-]?click)\s+(?:on\s+)?(?:it|that|this|here|there)[\s.!]*$", re.I)
-_TYPES = re.compile(r"^type(?:\s+(?:in|out))?[\s:]+(?P<words>\S.*)$", re.I | re.S)
+_TYPES = re.compile(r"^type(?:\s+(?:in|out))?[\s:]+(?P<words>\S.*?)(?:\s+(?:in|into)\s+(?:(?:the|this|that|my)\s+)?(?:(?:open|current|active|focused)\s+)"
+                    r"(?:window|app|document|box|field|page|tab|file)[\s.!]*)?$", re.I | re.S)
 _TO_CLIPBOARD = re.compile(r"^(?:copy|put)\s+(?P<text>\S.*?)\s+(?:to|into|on|onto|in)\s+(?:the\s+|my\s+)?clip\s?board[\s.!]*$|^set\s+(?:the\s+|my\s+)?clip\s?board\s+to\s+(?P<set>\S.*?)[\s.!]*$", re.I | re.S)
 _WHAT_WAS_SAID = re.compile(r"^(?:it|that|this|your\s+(?:last\s+)?(?:reply|answer|message)|what\s+you\s+(?:just\s+)?said)$", re.I)
 _TAB = r"(?:(?:the|this|a|my|current|browser|last)\s+)*tabs?"

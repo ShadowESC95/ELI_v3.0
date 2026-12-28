@@ -90,6 +90,7 @@ def test_a_granted_category_is_offered_but_not_its_owner_only_actions(monkeypatc
     """The opt-in handed a client every action at once; the owner now grants categories, and an action ELI
     takes only from the owner's own words comes with no category, only by name."""
     from eli.execution.effectors.registry import facets_of
+    from eli.runtime import authority_gate as gate
     category = facets_of("OPEN_APP")["about"][0]
     _grant(monkeypatch, categories=[category])
     exposed = set(srv._exposed_actions())
@@ -97,7 +98,9 @@ def test_a_granted_category_is_offered_but_not_its_owner_only_actions(monkeypatc
     for action in exposed - _open():
         held = facets_of(action)
         assert held["about"][0] == category and not held.get("explicit"), action
-    assert not facets_of("COMPUTER_USE").get("about") and "COMPUTER_USE" not in exposed
+    assert facets_of("COMPUTER_USE")["about"][0] == category and "COMPUTER_USE" not in exposed, "working any app there is comes by name"
+    assert "COMPUTER_USE" not in gate.mcp_grant_categories()[category], "nor does the settings page say it comes with it"
+    assert "only by name" in gate.mcp_may("COMPUTER_USE")[1]
     assert facets_of("MEMORY_FORGET").get("explicit"), "an action only the owner's own words may ask for"
     _grant(monkeypatch, categories=[facets_of("MEMORY_FORGET")["about"][0]])
     assert "MEMORY_FORGET" not in set(srv._exposed_actions())

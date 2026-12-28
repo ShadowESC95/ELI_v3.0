@@ -2968,7 +2968,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             from eli.cognition.supplied_in_message import supplied_as_data
             if supplied_as_data(said):
                 log.warning("[COGNITIVE] ignored embedded commands inside text supplied as data")
-                commands = []
+                commands, agreed = [], {**agreed, "after": []}
         ran_actions: List[str] = []
         if commands:
             try:
@@ -2997,15 +2997,19 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if ran_lines and not tasks:
             from eli.runtime.shell_followup import read_back
             tasks = [read_back(agreed["shell"])]
-        saves = [s for s in (agreed.get("saves") or []) if str(s or "").strip()]
+        saves = [("CREATE_FILE", {"path": s, "verbatim": True}, "content") for s in (agreed.get("saves") or []) if str(s or "").strip()]
+        for command in agreed.get("after") or []:
+            from eli.execution.router_enhanced import route
+            told = route(command) or {}
+            saves.append((told["action"], {k: v for k, v in told["args"].items() if k != "referent"}, "text"))
 
         def _saved(written: str) -> str:
+            """What the reply wrote, put where the message said it goes."""
             lines = []
-            for path in saves:
-                ran = execute_action("CREATE_FILE", {"path": path, "content": _pp.what_was_written(written),
-                                                      "verbatim": True}) or {}
+            for action, args, holds in saves:
+                ran = execute_action(action, {**args, holds: _pp.what_was_written(written)}) or {}
                 said = str(ran.get("response") or ran.get("content") or ran.get("error") or "").strip()
-                lines.append(said or f"{'written' if ran.get('ok') else 'not written'}: {ran.get('path') or path}")
+                lines.append(said or f"{'written' if ran.get('ok') else 'not written'}: {ran.get('path') or args.get('path') or action}")
             return "\n".join(lines)
 
         if not tasks:
@@ -3024,7 +3028,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         def _the_rest() -> Any:
             token = _request_context.agreed_task_var.set(
                 {"said": said, "offer": str(agreed.get("offer") or ""), "message": message, "done": done,
-                 "rest_of_message": _typed, "ran": list(ran_actions)})
+                 "rest_of_message": _typed, "ran": list(ran_actions), "after": list(agreed.get("after") or [])})
             try:
                 return self.process(message, source=source, stream=stream, reasoning_mode=reasoning_mode, **kwargs)
             finally:

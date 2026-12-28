@@ -285,3 +285,63 @@ def test_a_statement_among_other_sentences_is_not_carried_out(text, never):
 def test_the_command_forms_beside_them_still_run(text, action):
     from eli.execution.router_enhanced import route
     assert route(text)["action"] == action
+
+
+@pytest.mark.parametrize("text", [
+    "open my email and reply to Dana saying I will be there at noon",
+    "open an email and respond to it",
+    "open discord and tell Sam I will be late",
+    "open gmail, write a message to Dana and send it",
+    "open notepad and write a shopping list with eggs and milk",
+    "open the settings and turn on dark mode",
+    "reply to the last email from Dana and say I will be late",
+    "write a poem about the sea and email it to Dana",
+    "download the latest report and summarise it",
+    "find my cv and attach it to an email to Priya",
+    "find the invoice in my downloads, read it and tell me the total",
+    "take a screenshot, read the text in it and put it in a note",
+    "take a screenshot and save it in my documents",
+])
+def test_steps_that_go_by_one_another_are_one_task(text):
+    """Only the app was opened, or nothing was done at all and the message was answered in the chat."""
+    got = route(text)
+    assert (got["action"], got["args"].get("goal")) == ("EXECUTE_GOAL", text)
+
+
+@pytest.mark.parametrize("text, commands", [
+    ("play some jazz and dim the lights", ["play some jazz", "dim the lights"]),
+    ("read the screen and click the send button", ["read the screen", "click the send button"]),
+    ("type hello there and press enter", ["type hello there", "press enter"]),
+    ("play some jazz and email Dana that I will be late", ["play some jazz", "email Dana that I will be late"]),
+    ("open spotify and play harbour lights", ["open spotify", "play harbour lights"]),
+    ("remind me at 5 to call Sam and add milk to my shopping list", ["remind me at 5 to call Sam", "add milk to my shopping list"]),
+])
+def test_steps_that_stand_on_their_own_are_each_carried_out_at_once(text, commands):
+    got = route(text)
+    assert (got["action"], got["args"].get("commands")) == ("MULTI_COMMAND", commands)
+
+
+@pytest.mark.parametrize("text, writes, after", [
+    ("write a letter to the council and save it as a pdf", "write a letter to the council", ["save it as a pdf"]),
+    ("write a letter to the council, save it as a pdf and open it", "write a letter to the council", ["save it as a pdf"]),
+    ("tell me a joke and save it in a note", "tell me a joke", ["save it in a note"]),
+    ("write a poem about the sea and copy it to the clipboard", "write a poem about the sea", ["copy it to the clipboard"]),
+    ("write a haiku and store it", "write a haiku", ["store it"]),
+])
+def test_what_is_done_with_a_thing_waits_until_it_is_written(text, writes, after):
+    """It was done first, to ELI's reply before: the letter that was saved was something else."""
+    plan = route(text)["args"]["agreed"]
+    assert (plan["commands"], plan["tasks"], plan["after"]) == ([], [writes], after)
+
+
+@pytest.mark.parametrize("text, action", [
+    ("nice one. save it as a pdf", "DOC_GENERATE"),
+    ("look at my screen and tell me what is wrong", "SCREEN_READ_ANALYZE"),
+    ("take a screenshot and tell me what is on it", "SCREEN_READ_ANALYZE"),
+    ("write a poem about the sea and read it to me", "CHAT"),
+    ("reply in French", "CHAT"), ("reply with one word", "CHAT"), ("fill me in on the news", "CHAT"),
+    ("respond to this message: are you free on friday?", "CHAT"),
+    ("forward planning is hard", "CHAT"), ("text me when you know", "CHAT"),
+])
+def test_what_is_no_task_does_not_become_one(text, action):
+    assert route(text)["action"] == action

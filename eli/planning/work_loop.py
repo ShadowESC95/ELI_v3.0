@@ -446,7 +446,7 @@ def asked_by_the_owner(goal) -> None:
 def _as_asked(goal, work: Dict[str, Any], thing: str) -> Dict[str, Any]:
     """The step the owner's own words for a thing are: an app they said to open, and what they said to do next in the app
     just opened, done on its screen. {} when they leave it to ELI how it is done."""
-    from eli.execution.route_contracts import is_command
+    from eli.execution.route_contracts import BY_HAND, is_command
     from eli.execution.router_enhanced import route
     from eli.memory.document_index import paths_said
     from eli.tools.registry.capabilities_doc import _C
@@ -455,7 +455,7 @@ def _as_asked(goal, work: Dict[str, Any], thing: str) -> Dict[str, Any]:
     as_said = {"ok": True, "objective": goal.objective, "chance": 1.0, "lessons": {}, "asked": thing}
     told = route(thing) or {}
     action, args = str(told.get("action") or "").upper(), {k: v for k, v in (told.get("args") or {}).items() if not k.startswith("_")}
-    if is_command(told):
+    if is_command(told) and action not in BY_HAND:
         return {**as_said, "action": action, "args": args} if _C.get(action, ("",))[0] == "App & window control" else {}
     last = next((s for s in reversed(work["steps"]) if s.get("outcome") == "done"), {})
     app = str((last.get("args") or {}).get("app") or (last.get("args") or {}).get("name") or "")
@@ -814,6 +814,9 @@ def report(goal) -> str:
         n = work["met"].get(thing)
         lines.append(f"- {thing}: " + (f"done by {_step_words(work['steps'][n - 1])}" + (f"\n{gave[n]}" if gave[n] else "")
                                        if n else "not done yet" if work["status"] == "active" else "not done"))
+    last = work["steps"][-1] if work["steps"] else {}
+    if last.get("outcome") == "failed" and work["status"] == "active":
+        lines.append(f"The last step did not work, {_step_words(last)}: {last.get('detail') or 'it gave no reason'}. Another way is tried next.")
     changed = dict.fromkeys(c["path"] for e in entries() if e["goal"] == goal.goal_id for c in e["changes"])
     if changed:
         lines.append(f"It changed {', '.join(changed)}. \"undo {goal.title}\" puts that back.")

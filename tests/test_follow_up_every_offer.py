@@ -352,6 +352,29 @@ def test_the_commands_in_a_message_run_and_the_rest_of_it_is_answered(monkeypatc
     assert out["response"] == "On your calendar today:\n- nothing\n\nTold you it would come back."
 
 
+def test_what_is_done_with_the_writing_gets_the_writing(monkeypatch):
+    """"write a letter ... and save it as a pdf" saved the reply before it: the save ran first."""
+    from eli.execution.router_enhanced import route
+    said, ran = "write a letter to the council and save it as a pdf", []
+    for stream in (False, True):
+        carry, me, seen = _engine(monkeypatch, reply="# The lamp on Quay Street\n\nIt has been out since Monday.")
+        monkeypatch.setattr("eli.kernel.engine.execute_action", lambda action, args=None, *a, **k: ran.append((action, args))
+                            or {"ok": True, "response": "Document saved."})
+        out = carry(me, said, route(said)["args"]["agreed"], stream=stream)
+        text = "".join(str(p) for p in out) if stream else out["response"]
+        assert seen.messages == ["write a letter to the council"] and seen.agreed[0]["after"] == ["save it as a pdf"]
+        assert ran.pop() == ("DOC_GENERATE", {"format": "pdf", "text": "# The lamp on Quay Street\n\nIt has been out since Monday.\n"})
+        assert ran == [] and text.endswith("Document saved.")
+    from eli.kernel.stages.prompt_assembly import _follow_up_line
+    facts = rc.turn_facts_var.set({"user_input": "write a letter to the council"})
+    agreed = rc.agreed_task_var.set(seen.agreed[0])
+    try:
+        assert "save it as a pdf" in _follow_up_line() and "only the thing asked for" in _follow_up_line()
+    finally:
+        rc.agreed_task_var.reset(agreed)
+        rc.turn_facts_var.reset(facts)
+
+
 def test_the_model_is_told_the_commands_ran_and_to_claim_nothing_else():
     from eli.kernel.stages.prompt_assembly import _follow_up_line
     facts = rc.turn_facts_var.set({"user_input": "see, you can do it!"})

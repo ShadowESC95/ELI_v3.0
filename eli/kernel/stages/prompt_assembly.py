@@ -80,6 +80,10 @@ def _follow_up_line() -> str:
         facts = _request_context.turn_facts_var.get() or {}
         if isinstance(agreed, dict) and agreed.get("message") == facts.get("user_input") and agreed.get("rest_of_message"):
             done = str(agreed.get("done") or "").strip()
+            if agreed.get("after"):
+                return ((f"\nALREADY DONE THIS TURN (the user has been shown this): {done[:600]}" if done else "")
+                        + f"\nWHAT YOU WRITE NOW IS THEN USED WORD FOR WORD, BY ELI ITSELF: {'; '.join(agreed['after'])}. "
+                        "So write only the thing asked for, with nothing said before or after it.")
             return ("\nTHE USER'S MESSAGE ALSO HELD COMMANDS. THEY HAVE BEEN CARRIED OUT, AND THE USER HAS BEEN SHOWN "
                     f"THIS RESULT: {done[:600] or '(nothing came back)'}\nWhat is below is the rest of what they "
                     "said. Reply to that. Do not repeat the result. Nothing else was carried out this turn: do not "

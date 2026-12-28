@@ -10,8 +10,8 @@
 > conversational summaries of a 233,520-line project (`eli/`, 638 Python files, measured at 3.0.167) keep undershooting; this is the
 > persisted, exhaustive map.
 >
-> **Method.** Action list comes from the live `capability_manifest.json` (**240**
-> entries; 210 routable, 239 in the executor's supported list, 240 in either),
+> **Method.** Action list comes from the live `capability_manifest.json` (**241**
+> entries; 211 routable, 240 in the executor's supported list, 241 in either),
 > verified against the `executor_enhanced.py` dispatch. **The always-current,
 > auto-generated action list with activation phrases is
 > `capabilities_and_actions.md`** — this catalogue is the deeper module-level read.
@@ -23,9 +23,9 @@
 
 ---
 
-## Headline finding: 239 is real but aliased
+## Headline finding: 240 is real but aliased
 
-The manifest's 240 entries are honest (*measured* by `capability_sync`, not asserted)
+The manifest's 241 entries are honest (*measured* by `capability_sync`, not asserted)
 but inflated by **alias families** — multiple action names routing to one
 behaviour. Collapsed, there are roughly **~110 distinct capabilities**. Alias
 families are grouped below so the real surface is visible.

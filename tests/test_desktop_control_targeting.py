@@ -422,7 +422,7 @@ def linux_spotify(monkeypatch, tmp_path):
         name="Spotify", command=["spotify"], desktop_id="spotify.desktop", source="desktop"))
     monkeypatch.setattr(shutil, "which", lambda c, *a, **k: f"/usr/bin/{c}")
     monkeypatch.setattr(pac._pc, "detach", lambda argv, **_k: True)
-    monkeypatch.setattr(pac, "_ready_signal", lambda target, needles: "")
+    monkeypatch.setattr(pac, "_ready_signal", lambda target, needles, _s=None: "")
     import time
     monkeypatch.setattr(time, "sleep", lambda *_: None)
     return monkeypatch
@@ -438,7 +438,7 @@ def test_an_app_that_dies_at_once_is_not_reported_open(linux_spotify):
 
 def test_an_app_that_stays_up_is_open(linux_spotify):
     linux_spotify.setattr(pac, "_app_running", lambda needles, loose=True: loose and "spotify" in needles)
-    linux_spotify.setattr(pac, "_ready_signal", lambda target, needles: "window")
+    linux_spotify.setattr(pac, "_ready_signal", lambda target, needles, _s=None: "window")
     r = pac.open_app("spotify")
     assert r["ok"] is True and r["ready"] is True and r["ready_by"] == "window"
 
@@ -450,7 +450,7 @@ def test_an_app_is_ready_when_its_window_or_player_is_up_and_that_time_is_kept(l
     linux_spotify.setattr("time.monotonic", lambda: next(clock))
     linux_spotify.setattr(pac, "_app_running", lambda needles, loose=True: loose)
     checks = iter(["", "", "", "media player"])
-    linux_spotify.setattr(pac, "_ready_signal", lambda target, needles: next(checks))
+    linux_spotify.setattr(pac, "_ready_signal", lambda target, needles, _s=None: next(checks))
     r = pac.open_app("spotify")
     assert r["ready"] is True and r["ready_by"] == "media player" and r["ready_after_s"] > 0
     assert pac._timings()["ready"]["spotify"] == [r["ready_after_s"]]

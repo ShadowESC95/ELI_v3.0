@@ -62,7 +62,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
         │              └────────────────────────────┬─────────────────────────────────────┘
         ▼                                           ▼
 ┌─ EXECUTION ───────────────────────────────────────────────────────────────────────┐
-│  execution/executor_enhanced.py  239 supported actions · 240 capabilities (210 routable)  │
+│  execution/executor_enhanced.py  240 supported actions · 241 capabilities (211 routable)  │
 │  effectors/ (200 registered actions) · media_runtime · operator_actions             │
 │  PLUGINS(10): calendar document_reader media notes pomodoro weather                 │
 │              system_stats tts web web_automation        eli/coding :: CodeAgent     │
@@ -143,7 +143,7 @@ eli/  (241,101 LOC, 642 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── pipeline.py · state.py · world_model.py · self_upgrade.py
 │
 ├── execution/         31.3k ─── route → act
-│   ├── executor_enhanced.py    7.6k   239 supported / 240 manifest
+│   ├── executor_enhanced.py    7.6k   240 supported / 241 manifest
 │   ├── router_enhanced.py      7.2k   priority pipeline
 │   ├── effectors/ (one module per action family + registry.py: 200 registered actions)
 │   ├── routing/ (command_parser.py · intents/)

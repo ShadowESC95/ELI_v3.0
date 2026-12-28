@@ -612,7 +612,7 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
             again = _route_of(request) if request and request != text else {}
             if _offerable(again.get("action")):
                 text, route, act = request, again, str(again["action"]).upper()
-        if act in _NOT_AN_ACTION:
+        if act in _NOT_AN_ACTION or destination(text):
             if asked and not c.get("points_back"):
                 _task(c)
             elif c["src"] in ("list", "label") and points_back and not offers_only:

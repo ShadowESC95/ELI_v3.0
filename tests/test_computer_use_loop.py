@@ -60,6 +60,38 @@ def test_the_like_is_done_that_way_again_without_asking_the_model_for_the_steps(
     assert len(model.asked) == 1
 
 
+@pytest.mark.launches_apps
+def test_one_sentence_opens_the_app_and_does_what_it_asks_there(post, tmp_path, monkeypatch):
+    """The whole way: the message, its route, the task, the app started by its name, the reply written and sent."""
+    import os
+    from pathlib import Path
+    from eli.execution.executor_enhanced import execute
+    from eli.execution.router_enhanced import route
+    from eli.perception import ui_tree
+    from eli.planning import work_loop as wl
+    program = tmp_path / "bin" / "harbourmail"
+    program.parent.mkdir()
+    program.write_text(f"#!/bin/sh\nexec {ui_tree._SYSTEM_PYTHON} {Path(__file__).with_name('_mail_app.py')} {tmp_path}/in.json {tmp_path}/out.jsonl\n")
+    program.chmod(0o755)
+    (tmp_path / "in.json").write_text(json.dumps(INBOX))
+    monkeypatch.setenv("PATH", f"{program.parent}:{os.environ['PATH']}")
+    steps = list(REPLY)
+    monkeypatch.setattr(gguf_inference, "chat_completion", lambda prompt, **_k: steps.pop(0) if "WHAT IS ON SCREEN NOW" in prompt
+                        else json.dumps({"proof": "it is sent", "it_is": wl._DONE, "it": wl._MAKES, "confidence": 0.9}))
+    told = route("open harbourmail and reply to Dana saying thursday works for me")
+    out = execute(told["action"], told["args"])
+    assert out["ok"], out["content"]
+    sent = [json.loads(line) for line in (tmp_path / "out.jsonl").read_text().splitlines()]
+    assert sent == [{"to": "Dana Whitfield", "subject": "Re: Lunch on thursday?", "body": "thursday works for me"}]
+
+
+def test_the_same_message_is_not_sent_twice_when_the_model_starts_over(post, model):
+    app = post(INBOX)
+    model(*REPLY[:4], *REPLY[:4])
+    out = _do("reply to Dana saying thursday works for me")
+    assert len(app.sent()) == 1 and out["needs_input"] and "again?" in out["content"], out["content"]
+
+
 def test_a_way_that_stops_working_gives_way_to_the_one_that_does(post, model):
     app = post(INBOX)
     model(*REPLY)

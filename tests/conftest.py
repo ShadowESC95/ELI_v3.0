@@ -253,6 +253,7 @@ def post(x_display, session_bus, tmp_path, monkeypatch):
     if not (shutil.which("openbox") or shutil.which("metacity")):
         pytest.skip("needs a window manager")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("ELI_AGENT_DB", str(tmp_path / "agent.sqlite3"))
     monkeypatch.delenv("AT_SPI_BUS_ADDRESS", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     monkeypatch.setenv("GDK_BACKEND", "x11")

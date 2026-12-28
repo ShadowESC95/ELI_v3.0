@@ -85,10 +85,11 @@ def _h_write_note(a, args):
     `referent: last_reply`: ELI's last reply is the note, its lines kept under the one entry."""
     from datetime import datetime
     args = args or {}
-    txt = str(args.get("text") or "").rstrip()
-    if not txt and args.get("referent") == "last_reply":
+    txt = str(args.get("text") or "")
+    if not txt.strip() and args.get("referent") == "last_reply":
         from eli.runtime.session_continuity import elis_last_reply
-        txt = "\n  ".join(elis_last_reply().strip().splitlines())
+        txt = elis_last_reply()
+    txt = "\n  ".join(txt.strip().splitlines())
     if not txt:
         return {"ok": False, "action": "WRITE_NOTE", "content": "Missing note text."}
     folder = notes_folder()
