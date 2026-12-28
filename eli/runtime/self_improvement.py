@@ -245,7 +245,7 @@ def _ensure_failure_tables(conn: sqlite3.Connection) -> None:
     )
     _ensure_columns(conn, "code_patches", {
         "hypothesis": "TEXT", "verdict": "TEXT", "results": "TEXT", "cost_s": "REAL", "parent_id": "INTEGER",
-        "probation_actions": "TEXT", "probation_baseline": "TEXT", "probation_started": "REAL",
+        "probation_actions": "TEXT", "probation_started": "REAL",
         "failure_id": "INTEGER",
     })
     conn.commit()
@@ -257,15 +257,9 @@ _WORKSPACE_FILES = ("pytest.ini", "pyproject.toml", "conftest.py")
 _REPLAYABLE_ACTIONS = frozenset({"DATE", "TIME", "GPU_STATUS", "RUNTIME_STATUS", "MEMORY_STATUS", "MEMORY_STATS",
                                  "SYSTEM_STATUS", "CPU_USAGE", "LIST_DIR", "EXPLAIN_MEMORY_RUNTIME", "IMAGE_STATUS"})
 
-_PROBATION_MIN_INVOCATIONS = 5
-_PROBATION_REGRESSION_DROP = 0.15
-_PROBATION_MAX_DAYS = 14.0
-
 
 def _actions_for_patch_file(file_path: str) -> List[str]:
-    """The actions to watch after a patch to this file, where the file stands for them alone (a plugin's plugin.py).
-    A file behind hundreds of actions (executor_enhanced.py, router_enhanced.py) gets no probation.
-    """
+    """The actions a file stands for alone (a plugin's plugin.py); none for a file behind many actions."""
     try:
         rel = Path(file_path).resolve().relative_to(_patch_root()).as_posix()
     except Exception:
@@ -1315,7 +1309,8 @@ class SelfImprovementEngine:
                 recurrence = int(str(patch.get("failure_ref") or "").count("×"))
             except (TypeError, ValueError):
                 recurrence = 0
-            prob = _ep.assess(_ep.PROPOSAL, 0.5, request_id=f"proposal:{result['candidate_id']}", class_=verdict,
+            prob = _ep.assess(_ep.PROPOSAL, _ep.base_rate(_ep.PROPOSAL, class_=verdict)[0],
+                              request_id=f"proposal:{result['candidate_id']}", class_=verdict,
                               features={"recurrence": recurrence})
             _thought("proposal", f"a fix for {str(patch.get('file') or '?')}: {str(patch.get('description') or hypothesis or '')[:120]}",
                      why=[f"tried on a copy of the tree: {verdict}", f"hypothesis: {hypothesis[:120]}" if hypothesis else "no hypothesis given"],
@@ -1371,30 +1366,24 @@ class SelfImprovementEngine:
         conn = self.memory._get_connection()
         try:
             _ensure_failure_tables(conn)
-            row = conn.execute("SELECT file_path, description, old_code, new_code, status, verdict FROM code_patches WHERE id = ?",
-                               (int(candidate_id),)).fetchone()
+            row = conn.execute(
+                "SELECT p.file_path, p.description, p.old_code, p.new_code, p.status, p.verdict, f.context FROM code_patches p "
+                "LEFT JOIN failures f ON f.id = p.failure_id WHERE p.id = ?", (int(candidate_id),)).fetchone()
+            if row:
+                from eli.runtime.lessons import _failure_action
+                row = (*row[:6], _failure_action(row[6]))
         finally:
             conn.close()
         if not row or row[4] != "verified" or row[5] != "fixed":
             return {"ok": False, "applied": False, "message": "only a candidate that fixed its reproducer with no regression can be adopted"}
-        watched = _actions_for_patch_file(row[0])
-        baseline: Dict[str, float] = {}
-        if watched:
-            from eli.runtime.evidence_ledger import action_reliability
-            baseline = {a: action_reliability(a)["p"] for a in watched}
+        watched = sorted(set(_actions_for_patch_file(row[0])) | ({row[6]} if row[6] else set()))
         res = self.apply_code_patch({"file": row[0], "old": row[2], "new": row[3], "description": row[1]}, verify=True)
-        if res.get("applied") and watched:
-            status = "probationary"
-        else:
-            status = "adopted" if res.get("applied") else "rolled_back"
+        status = "probationary" if res.get("applied") else "rolled_back"
         self._settle_proposal(candidate_id, status)
         conn = self.memory._get_connection()
         try:
-            conn.execute(
-                "UPDATE code_patches SET status = ?, probation_actions = ?, probation_baseline = ?, "
-                "probation_started = ? WHERE id = ?",
-                (status, json.dumps(watched) if watched else None, json.dumps(baseline) if watched else None,
-                 time.time() if status == "probationary" else None, int(candidate_id)))
+            conn.execute("UPDATE code_patches SET status = ?, probation_actions = ?, probation_started = ? WHERE id = ?",
+                         (status, json.dumps(watched), time.time() if res.get("applied") else None, int(candidate_id)))
             conn.commit()
         finally:
             conn.close()
@@ -1506,47 +1495,33 @@ class SelfImprovementEngine:
                 log.debug("the failure a fix was adopted for not resolved", exc_info=True)
 
     def _check_probationary_patches(self) -> None:
-        """Check each patch on probation against how its watched actions did before it. A regression is reverted
-        (revert_patch); enough clean runs makes it 'adopted'; too few runs to judge also ends as 'adopted' once its time
-        is up.
-        """
+        """Each patch on probation judged by the one test (eli/cognition/epistemics.compare): the runs of the actions
+        it watches (every action when it watches none) since it went in, against the runs before. Shown worse is
+        undone (its own edit reversed through apply_patch_set, or its backup restored when its text is gone), shown no
+        worse is adopted, and until one is shown it stays on probation."""
         conn = self.memory._get_connection()
         try:
             _ensure_failure_tables(conn)
-            rows = conn.execute(
-                "SELECT id, file_path, probation_actions, probation_baseline, probation_started "
-                "FROM code_patches WHERE status = 'probationary'").fetchall()
+            rows = conn.execute("SELECT id, file_path, probation_actions, probation_started, old_code, new_code "
+                                "FROM code_patches WHERE status = 'probationary'").fetchall()
         finally:
             conn.close()
-        if not rows:
-            return
-        from eli.runtime.evidence_ledger import action_reliability
+        from eli.cognition.epistemics import compare
+        from eli.runtime.action_outcomes import DAYS, counts_between
         now = time.time()
-        for pid, file_path, actions_json, baseline_json, started in rows:
+        for pid, file_path, actions_json, started, old_code, new_code in rows:
             try:
                 watched = json.loads(actions_json or "[]")
-                baseline = json.loads(baseline_json or "{}")
-            except Exception:
-                watched, baseline = [], {}
-            if not watched:
-                self._resolve_probation(pid, "adopted")
-                continue
-            regressed = False
-            all_clean = True
-            for a in watched:
-                r = action_reliability(a, since=float(started) if started else None)
-                if r["n"] < _PROBATION_MIN_INVOCATIONS:
-                    all_clean = False
-                    continue
-                base_p = baseline.get(a)
-                if base_p is not None and r["p"] < base_p - _PROBATION_REGRESSION_DROP:
-                    regressed = True
-            if regressed:
-                self.revert_patch(file_path)
+            except ValueError:
+                watched = []
+            start = float(started or now)
+            worse = compare(counts_between(watched, start, now), counts_between(watched, start - DAYS * 86400.0, start))
+            if worse:
+                undo = {"file": file_path, "old": new_code, "new": old_code, "description": f"undo patch {pid}: its actions did worse"}
+                if not (new_code and self.apply_code_patch(undo, verify=False).get("applied")):
+                    self.revert_patch(file_path)
                 self._resolve_probation(pid, "rolled_back")
-            elif all_clean:
-                self._resolve_probation(pid, "adopted")
-            elif started and now - float(started) > _PROBATION_MAX_DAYS * 86400.0:
+            elif worse is False:
                 self._resolve_probation(pid, "adopted")
 
     def run_patch_cycle(

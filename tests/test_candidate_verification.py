@@ -1,5 +1,6 @@
 """A candidate repair is tried on a copy of the tree and compared with the untouched tree; only a verified fix can be adopted."""
 import sqlite3
+import time
 import textwrap
 
 import pytest
@@ -76,7 +77,7 @@ def test_the_archive_keeps_every_candidate_and_only_a_verified_fix_is_adopted(pr
     res = e.adopt_candidate(good["candidate_id"])
     assert res["applied"] and "a + b" in (project / "eli" / "calc.py").read_text()
     archive = {c["id"]: c for c in e.candidate_archive()}
-    assert archive[good["candidate_id"]]["status"] == "adopted" and archive[bad["candidate_id"]]["verdict"] == "regression"
+    assert archive[good["candidate_id"]]["status"] == "probationary" and archive[bad["candidate_id"]]["verdict"] == "regression"
     assert archive[good["candidate_id"]]["hypothesis"] == "add subtracts"
 
 
@@ -114,3 +115,73 @@ def test_failures_are_read_when_the_shell_forces_colour(tmp_path, monkeypatch):
     res = si._run_cmd([sys.executable, "-c", shows], tmp_path, 30)
     assert res["failed"] == ["tests/a.py::t"]
     assert "plain" in res["tail"] and "\x1b" not in res["tail"]
+
+
+@pytest.fixture()
+def ledger(tmp_path, monkeypatch):
+    from eli.runtime import action_outcomes, evidence_ledger
+    monkeypatch.setattr(evidence_ledger, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
+    action_outcomes.forget()
+    yield evidence_ledger
+    action_outcomes.forget()
+
+
+def _on_probation(e, tmp_path, *, failed_action=""):
+    if failed_action:
+        conn = e.memory._get_connection()
+        si._ensure_failure_tables(conn)
+        fid = conn.execute("INSERT INTO failures (user_input, context) VALUES ('add it up', ?)",
+                           ('{"action": "%s"}' % failed_action,)).lastrowid
+        conn.commit()
+        conn.close()
+    patch = {"file": "eli/calc.py", "old": "a - b", "new": "a + b", "description": "fix add", **({"failure_id": fid} if failed_action else {})}
+    pid = e.propose_candidate(patch, hypothesis="add subtracts")["candidate_id"]
+    assert e.adopt_candidate(pid)["applied"]
+    started = time.time() - 86400.0
+    conn = sqlite3.connect(tmp_path / "agent.sqlite3")
+    conn.execute("UPDATE code_patches SET probation_started = ? WHERE id = ?", (started, pid))
+    conn.commit()
+    conn.close()
+    return pid, started
+
+
+def _ran(ledger, action, ok, ts):
+    ledger.record_event("executor_action", source="executor.post_dispatch", action=action, content="done",
+                        payload={"args": {}, "result": {"ok": ok}}, outcome="ok" if ok else "failed", timestamp=ts)
+
+
+def _status(tmp_path, pid):
+    return sqlite3.connect(tmp_path / "agent.sqlite3").execute("SELECT status FROM code_patches WHERE id = ?", (pid,)).fetchone()[0]
+
+
+def test_a_patch_whose_actions_do_worse_after_it_is_undone_and_a_later_edit_kept(project, tmp_path, ledger):
+    e = _engine(tmp_path)
+    pid, started = _on_probation(e, tmp_path, failed_action="SUM")
+    assert _status(tmp_path, pid) == "probationary"
+    assert e.apply_code_patch({"file": "eli/calc.py", "old": "return -a", "new": "return 0 - a", "description": "later"}, verify=False)["applied"]
+    for i in range(8):
+        _ran(ledger, "SUM", True, started - 3600.0 * (i + 1))
+        _ran(ledger, "SUM", False, started + 3600.0 * (i + 1))
+        _ran(ledger, "OTHER", True, started + 3600.0 * (i + 1))
+    e._check_probationary_patches()
+    assert _status(tmp_path, pid) == "rolled_back"
+    text = (project / "eli" / "calc.py").read_text()
+    assert "a - b" in text and "0 - a" in text
+
+
+def test_a_patch_shown_no_worse_is_adopted_and_one_not_yet_shown_either_way_stays_on_probation(project, tmp_path, ledger):
+    e = _engine(tmp_path)
+    pid, started = _on_probation(e, tmp_path)
+    for i in range(3):
+        _ran(ledger, "SUM", True, started - 3600.0 * (i + 1))
+        _ran(ledger, "SUM", True, started + 3600.0 * (i + 1))
+    e._check_probationary_patches()
+    assert _status(tmp_path, pid) == "probationary", "three runs a side settle nothing, however long it has been"
+    for i in range(3, 30):
+        _ran(ledger, "SUM", True, started - 3600.0 * (i + 1))
+        _ran(ledger, "SUM", True, started + 1800.0 * (i + 1))
+    from eli.runtime import action_outcomes
+    action_outcomes.forget()
+    e._check_probationary_patches()
+    assert _status(tmp_path, pid) == "adopted"
+    assert "a + b" in (project / "eli" / "calc.py").read_text()

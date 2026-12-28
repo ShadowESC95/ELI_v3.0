@@ -45,7 +45,7 @@ import json
 import os
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from eli.utils.log import get_logger
@@ -371,6 +371,16 @@ def reliability(action: str, *, days: float = DAYS, since: Optional[float] = Non
     p_all, _n, _w = _rate(every, now, 0.5, 2.0)
     p, n, _w = _rate([r for r in every if r["action"] == name], now, p_all, SHRINK_RUNS)
     return {"action": name, "n": n, "p": p}
+
+
+def counts_between(actions: Optional[Iterable[str]], start: float, end: float, *, db_path=None) -> Tuple[float, float]:
+    """The (worked, ran) counts, unweighted, of the runs the user asked for of these actions (every action when
+    none are named) from `start` to before `end`: what a change that went in at `start` is judged on."""
+    names = {str(a).upper() for a in actions} if actions else None
+    days = max(DAYS, (time.time() - float(start)) / 86400.0)
+    runs = [r for r in _asked(days=days, db_path=db_path)
+            if float(start) <= r["ts"] < float(end) and (names is None or r["action"] in names)]
+    return float(sum(1 for r in runs if r["worked"])), float(len(runs))
 
 
 def unreliable(*, limit: int = 5, days: float = DAYS, db_path=None, now: Optional[float] = None) -> List[Dict[str, Any]]:

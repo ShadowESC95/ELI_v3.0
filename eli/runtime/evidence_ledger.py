@@ -209,8 +209,8 @@ def record_event(
         conn.execute("BEGIN IMMEDIATE")
         if _DEDUP_WINDOW_SECONDS > 0:
             existing = conn.execute(
-                "SELECT id FROM runtime_events WHERE signature = ? AND ts >= ? LIMIT 1",
-                (sig, now - _DEDUP_WINDOW_SECONDS),
+                "SELECT id FROM runtime_events WHERE signature = ? AND ts BETWEEN ? AND ? LIMIT 1",
+                (sig, now - _DEDUP_WINDOW_SECONDS, now + _DEDUP_WINDOW_SECONDS),
             ).fetchone()
             if existing:
                 conn.commit()
