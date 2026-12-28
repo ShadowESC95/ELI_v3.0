@@ -14,7 +14,9 @@ tools/eval/
 ├── promptfoo/           # ③ optional Node UI front-end
 ├── replay.py            # ④ multi-session replay: what ELI keeps, recalls and learns (figures)
 ├── replay.yaml          #    its invented conversations and what should come of each turn
-└── replay_baseline.json #    the last run accepted for the repository
+├── replay_baseline.json #    the last run accepted for the repository
+├── replay_followups.yaml          # a second script: turns that mean something only after the ones before
+└── replay_followups_baseline.json #    its own accepted run
 ```
 
 | Tool | Answers | Needs a model? | Speed |
@@ -166,6 +168,8 @@ them against what the script says should have come of each turn:
 | `memory_settlement` | what became of the memories shown to that reply (helped, corrected, left alone) |
 | `conflict_handling` | a changed value applied when the user said it changed, raised when nothing says which is right |
 | `importance_order` | the importance ELI gave the kept facts, ordered as the script orders them (a tie counts half) |
+| `acts_in_context` | the turns the script says act (`does: ACTION`, with arguments when it names them) that carried out that and nothing else |
+| `talk_left_alone` | the turns the script calls talk (`does: talk`) that carried out nothing |
 | `interest_focus` | what the user keeps coming back to (the script's `interests`), against what ELI reads as their focus |
 | `prompt_reuse` | how much of each turn's reply prompt the previous turn's in the same sitting began with: what a model state kept where they part saves reading again |
 
@@ -174,7 +178,12 @@ python tools/eval/run_eval.py --target replay                    # figures besid
 python tools/eval/run_eval.py --target replay --history          # ...and record this run
 python tools/eval/run_eval.py --target replay --record-baseline  # accept it for the repository
 python tools/eval/run_eval.py --target replay --model models/small.gguf
+python tools/eval/run_eval.py --target replay --script followups # the second script, against its own baseline
 ```
+
+`replay_followups.yaml` holds what a sentence alone cannot say: "no, 20 minutes" after a timer, "yes" to an
+offer, "the second one" after a list, and talk that uses the same words. A turn is scored by what the engine
+carried out, not by how it was routed.
 
 Each measurement is `replay.RUNS` replays side by side, each under its own fixed hash seed: the same
 code gives the same figures, and what ELI leaves to the order of a set or a dict (a tie broken by

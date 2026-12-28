@@ -203,6 +203,9 @@ def main(argv=None) -> int:
                          "and write artifacts/eval/regressions.json on any failure")
     ap.add_argument("--runs", type=int, default=0,
                     help="replay: replays per measurement (default replay.RUNS), their spread is the noise")
+    ap.add_argument("--script", default="",
+                    help="replay: which conversations to type in (followups: replay_followups.yaml, turns that mean something "
+                         "only after what came before them), or a path; default replay.yaml")
     ap.add_argument("--model", default="",
                     help="replay: a local GGUF to replay with instead of the stand-in model; "
                          "task: the GGUF to work with instead of the configured one")
@@ -449,8 +452,9 @@ def commit() -> str:
 def _replay_main(args) -> int:
     """The replay's figures beside the last recorded run; non-zero when one regressed."""
     from tools.eval import replay as R
-    result = R.run(runs=args.runs or R.RUNS, model=args.model or D.STUB)
-    ref = R.reference_for(result)
+    script = R.script_named(args.script)
+    result = R.run(runs=args.runs or R.RUNS, model=args.model or D.STUB, script_path=script)
+    ref = R.reference_for(result, script)
     regs = R.regressions(result, ref) if ref else []
     print("\n" + R.table(result, ref))
     if ref is None:
@@ -462,7 +466,7 @@ def _replay_main(args) -> int:
     if args.history:
         print(f"  history -> {R.record(result, regs)}")
     if args.record_baseline:
-        print(f"  baseline -> {R.record_baseline(result)}")
+        print(f"  baseline -> {R.record_baseline(result, script)}")
     print()
     return 1 if regs else 0
 

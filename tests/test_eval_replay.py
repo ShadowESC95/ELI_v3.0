@@ -51,6 +51,7 @@ def test_the_replay_script_loads_and_every_fact_names_its_words():
     ({"say": "my cat is Tom", "conflict": {"relation": "cat_name", "from": "Ann", "to": "Tom"}}, "conflict"),
     ({"say": "hi", "tone": "warm"}, "unknown keys"),
     ({"say": "I keep bees", "states": [[]]}, "states of the user"),
+    ({"say": "yes please", "does": "write it"}, "does"),
 ])
 def test_a_mistake_in_the_script_fails_when_it_is_read(tmp_path, turn, why):
     with pytest.raises(ValueError, match=why):
@@ -188,6 +189,28 @@ def test_a_change_of_subject_that_counts_the_memories_as_helped_is_a_settlement_
                                             (None, "neither"), (("correction", 0.9), "disputes")])
 def test_the_engines_reading_of_a_message_in_the_scripts_words(label, verdict):
     assert R.label_verdict(label) == verdict
+
+
+def test_what_is_done_in_context_is_held_to_what_the_turn_asks_for(tmp_path):
+    script = _script(tmp_path, [
+        {"say": "set a timer for 10 minutes", "does": {"SET_TIMER": {"duration": 600}}},
+        {"say": "no, 20 minutes", "does": {"SET_TIMER": {"duration": 1200}}},
+        {"say": "what time is it?", "does": "GET_TIME"},
+        {"say": "timers are handy", "does": "talk"},
+        {"say": "I burnt the toast", "does": "talk"}])
+    ran = [[["SET_TIMER", {"duration": 600}]], [["SET_TIMER", {"duration": 600}]], [["GET_TIME", {}], ["LIST_NOTES", {}]],
+           [["CHAT", {"message": "x"}]], [["SET_TIMER", {"duration": 600}]]]
+    got = R.score(script, _obs([{"ran": r} for r in ran]), {})
+    assert got["figures"]["acts_in_context"] == pytest.approx(1 / 3, abs=1e-3), "the wrong length and a second action are both misses"
+    assert got["figures"]["talk_left_alone"] == 0.5
+    assert [a["right"] for a in got["info"]["acts"]] == [True, False, False, True, False]
+
+
+def test_the_follow_ups_script_loads_and_holds_both_kinds_of_turn():
+    script = R.load_script(R.script_named("followups"))
+    asked = [t["does"] for _s, _t, t in R._script_turns(script) if "does" in t]
+    assert any(asked) and not all(asked)
+    assert R.baseline_of(R.SCRIPT).name == "replay_baseline.json"
 
 
 def test_a_conflict_settled_silently_is_not_handled(tmp_path):

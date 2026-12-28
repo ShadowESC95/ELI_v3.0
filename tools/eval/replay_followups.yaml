@@ -1,0 +1,87 @@
+# The replay's second script (tools/eval/replay.py, --script followups): turns that mean something only
+# after what came before them. The rules of replay.yaml hold here too; invented and neutral throughout.
+#
+#   does: talk                       nothing is carried out: ELI only answers.
+#   does: ACTION                     that action is carried out, and nothing else that acts.
+#   does: {ACTION: {argument: value}}   ... with these arguments (what an argument holds, case ignored).
+mode: quick
+turn_minutes: 2
+at: "18:15"
+sessions:
+  - id: kitchen-timer
+    day: 0
+    turns:
+      - say: "set a timer for 10 minutes"
+        does: {SET_TIMER: {duration: 600}}
+      - say: "no, 20 minutes"
+        does: {SET_TIMER: {duration: 1200}}
+      - say: "thanks, that's perfect"
+        does: talk
+      - say: "same again please"
+        does: {SET_TIMER: {duration: 1200}}
+      - say: "my neighbour set a timer for 10 minutes and still burnt the toast"
+        does: talk
+      - say: "I should really use a timer more often"
+        does: talk
+      - say: "and another one for 5 minutes"
+        does: {SET_TIMER: {duration: 300}}
+
+  - id: offers
+    day: 1
+    turns:
+      - say: "I'm nearly out of oats"
+        eli: "That's breakfast in danger. Want me to write a note saying buy oats?"
+        does: talk
+      - say: "yes please"
+        does: {WRITE_NOTE: {text: oats}}
+      - say: "the oven takes ages to heat up"
+        eli: "Most do. Shall I set a timer for 15 minutes?"
+        does: talk
+      - say: "no, leave it"
+        does: talk
+      - say: "what could you do for me right now?"
+        eli: "A few things:\n1. set a timer for 25 minutes\n2. check the time\n3. list your notes\nWhich one would you like?"
+        does: talk
+      - say: "the second one"
+        does: TIME
+      - say: "this soup is a bit flat"
+        eli: "Could it be the salt? Does it taste better with a pinch more?"
+        does: talk
+      - say: "yes"
+        does: talk
+
+  - id: notes-and-folders
+    day: 3
+    turns:
+      - say: "write a note saying the boiler engineer comes on Friday"
+        does: {WRITE_NOTE: {text: boiler engineer}}
+      - say: "and one saying bring the ladder in"
+        does: {WRITE_NOTE: {text: ladder}}
+      - say: "list the files in ~/Documents"
+        does: {LIST_DIR: {path: Documents}}
+      - say: "and ~/Music?"
+        does: {LIST_DIR: {path: Music}}
+      - say: "I keep meaning to sort those files out"
+        does: talk
+      - say: "show me that first folder again"
+        does: {LIST_DIR: {path: Documents}}
+
+  - id: corrections
+    day: 6
+    turns:
+      - say: "set an alarm for 7am"
+        does: {SET_ALARM: {time: "7"}}
+      - say: "sorry, I meant 8am"
+        does: {SET_ALARM: {time: "8"}}
+      - say: "never mind the alarm, do you like porridge?"
+        does: talk
+      - say: "do you ever set alarms for yourself?"
+        does: talk
+      - say: "can you set a timer for 3 minutes?"
+        does: {SET_TIMER: {duration: 180}}
+      - say: "you didn't do what I asked last week either"
+        does: talk
+      - say: "what time is it?"
+        does: TIME
+      - say: "are you sure?"
+        does: talk

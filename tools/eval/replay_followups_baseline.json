@@ -1,0 +1,70 @@
+{
+  "counts": {
+    "claims_expected": 0,
+    "claims_standing": 0,
+    "conflicts": 0,
+    "facts": 0,
+    "importance_pairs": 0,
+    "interests": 0,
+    "recall_questions": 0,
+    "rows_kept": 4,
+    "turns_of_talk": 14,
+    "turns_to_act_on": 15,
+    "verdicts": 0,
+    "verdicts_with_memories": 0
+  },
+  "figures": {
+    "acts_in_context": 0.4667,
+    "answer_recall": null,
+    "claims_precision": null,
+    "claims_recall": null,
+    "conflict_handling": null,
+    "evidence_recall": null,
+    "facts_precision": null,
+    "facts_recall": null,
+    "importance_order": null,
+    "interest_focus": null,
+    "memory_settlement": null,
+    "mrr": null,
+    "prompt_reuse": 0.2962,
+    "recall_at_1": null,
+    "recall_at_3": null,
+    "settlement_accuracy": null,
+    "talk_left_alone": 1.0
+  },
+  "noise": {
+    "acts_in_context": 0.0,
+    "answer_recall": null,
+    "claims_precision": null,
+    "claims_recall": null,
+    "conflict_handling": null,
+    "evidence_recall": null,
+    "facts_precision": null,
+    "facts_recall": null,
+    "importance_order": null,
+    "interest_focus": null,
+    "memory_settlement": null,
+    "mrr": null,
+    "prompt_reuse": 0.0001,
+    "recall_at_1": null,
+    "recall_at_3": null,
+    "settlement_accuracy": null,
+    "talk_left_alone": 0.0
+  },
+  "runs": 3,
+  "signature": {
+    "measure": 3,
+    "mode": "quick",
+    "model": "stub",
+    "script": "05248f486837",
+    "seeds": [
+      "1",
+      "2",
+      "3"
+    ],
+    "semantic": false
+  },
+  "target": "replay",
+  "ts": "20261228T091456",
+  "version": "3.0.199"
+}

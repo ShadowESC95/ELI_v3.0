@@ -34,6 +34,10 @@ its own stores and set against what the script says should have come of each tur
     interest_focus       of the topics the user keeps coming back to (the script's `interests`), the
                          share among the user's focus as ELI reads it at the end (memory/interest.focus,
                          as many topics as the script names)
+    acts_in_context      of the turns that ask for something to be done, by themselves or by what came before
+                         them ("yes please", "same again", "the second one"), the share where that was carried
+                         out, with what it names, and nothing else that acts
+    talk_left_alone      of the turns that ask for nothing to be done, the share where nothing was
 
 Every figure is a share in 0..1, higher is better, None when the script gave it nothing to rest on.
 A run of several replays (RUNS) gives each figure's mean and its spread, the run-to-run noise. A
@@ -45,6 +49,7 @@ the last run accepted for the repository is replay_baseline.json, which the test
     python tools/eval/run_eval.py --target replay --history        # ...and record this run
     python tools/eval/run_eval.py --target replay --record-baseline   # accept it for the repository
     python tools/eval/run_eval.py --target replay --model PATH.gguf   # with a small local model
+    python tools/eval/run_eval.py --target replay --script followups  # replay_followups.yaml: what is done in context
 """
 from __future__ import annotations
 
@@ -66,7 +71,6 @@ if str(_ROOT) not in sys.path:
 from tools.eval import eli_driver as D  # noqa: E402
 
 SCRIPT = Path(__file__).with_name("replay.yaml")
-BASELINE = Path(__file__).with_name("replay_baseline.json")
 TARGET = "replay"
 
 RUNS = 3
@@ -75,10 +79,21 @@ MEASURE = 3
 FIGURES = ("facts_precision", "facts_recall", "claims_precision", "claims_recall",
            "recall_at_1", "recall_at_3", "mrr", "evidence_recall", "answer_recall",
            "settlement_accuracy", "memory_settlement", "conflict_handling", "importance_order",
-           "interest_focus", "prompt_reuse")
+           "interest_focus", "prompt_reuse", "acts_in_context", "talk_left_alone")
 VERDICTS = ("accepts", "disputes", "neither")
 EXPECTS = ("update", "raise")
-_TURN_KEYS = {"say", "keep", "matters", "claim", "recall", "verdict", "conflict", "eli", "states"}
+_TURN_KEYS = {"say", "keep", "matters", "claim", "recall", "verdict", "conflict", "eli", "states", "does"}
+TALK = "talk"
+
+
+def script_named(name: str) -> Path:
+    """The script a short name says ("followups" is replay_followups.yaml), or a path given in full."""
+    return SCRIPT if not name else next((p for p in (SCRIPT.with_name(f"replay_{name}.yaml"),) if p.is_file()), Path(name))
+
+
+def baseline_of(script_path: Path) -> Path:
+    """Where the last run accepted for a script is kept: replay_baseline.json beside replay.yaml."""
+    return Path(script_path).with_name(f"{Path(script_path).stem}_baseline.json")
 
 
 def has(text: Any, words: Iterable[str]) -> bool:
@@ -125,6 +140,12 @@ def load_script(path: Path = SCRIPT) -> Dict[str, Any]:
             c = t.get("conflict")
             if c is not None and (c.get("expect") not in EXPECTS or not {"relation", "from", "to"} <= set(c)):
                 raise ValueError(f"{where}: a conflict names relation, from, to and expect ({EXPECTS})")
+            if "does" in t:
+                does = t["does"]
+                named = does if isinstance(does, dict) else {does: {}}
+                if len(named) != 1 or not all(isinstance(a, str) and (a == TALK or a.isupper()) for a in named):
+                    raise ValueError(f"{where}: `does` is {TALK!r}, an ACTION, or one ACTION with its arguments")
+                t["does"] = {a: dict(args or {}) for a, args in named.items() if a != TALK}
             if "eli" in t and (t.get("recall") or c is not None):
                 raise ValueError(f"{where}: what ELI says to a question to recall or a changed value is "
                                  "what is measured; the stand-in is not told it")
@@ -274,21 +295,21 @@ def comparable(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
     return dict(a.get("signature") or {}) == dict(b.get("signature") or {})
 
 
-def baseline() -> Optional[Dict[str, Any]]:
+def baseline(script_path: Path = SCRIPT) -> Optional[Dict[str, Any]]:
     try:
-        return json.loads(BASELINE.read_text(encoding="utf-8"))
+        return json.loads(baseline_of(script_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
 
-def reference_for(current: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def reference_for(current: Dict[str, Any], script_path: Path = SCRIPT) -> Optional[Dict[str, Any]]:
     """The last recorded run this one compares with: the newest comparable run in the history that
     did not regress, else the repository's baseline when it is comparable."""
     from tools.eval.run_eval import last_recorded
     found = last_recorded(TARGET, lambda rec: comparable(rec, current) and not rec.get("regressed"))
     if found is not None:
         return found
-    base = baseline()
+    base = baseline(script_path)
     return base if base is not None and comparable(base, current) else None
 
 
@@ -302,11 +323,12 @@ def record(current: Dict[str, Any], regressed: Sequence[Dict[str, Any]]) -> Path
                           suffix=TARGET)
 
 
-def record_baseline(current: Dict[str, Any]) -> Path:
+def record_baseline(current: Dict[str, Any], script_path: Path = SCRIPT) -> Path:
     """Accept this run as the one the repository is held to (the test reads it)."""
     keep = {k: current[k] for k in ("ts", "target", "version", "signature", "runs", "figures", "noise", "counts")}
-    BASELINE.write_text(json.dumps(keep, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return BASELINE
+    path = baseline_of(script_path)
+    path.write_text(json.dumps(keep, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return path
 
 
 def _mean(values: Sequence[float]) -> Optional[float]:
@@ -337,7 +359,7 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
             rows_written += [(r, list(said)) for r in o.get("new_rows") or [] if r.get("user_evidence")]
         rows_written += [(r, list(said)) for r in sess.get("end_new_rows") or [] if r.get("user_evidence")]
     figures["facts_precision"] = _mean([1.0 if any(has(r.get("text"), f) for f in said) else 0.0
-                                        for r, said in rows_written])
+                                        for r, said in rows_written]) if facts else None
     counts["rows_kept"] = len(rows_written)
     figures["facts_recall"] = _mean([1.0 if any(has(r.get("text"), w) for r in kept_rows) else 0.0
                                      for _si, _ti, w, _m in facts])
@@ -424,6 +446,18 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
                                        for stem in script.get("interests") or []])
     counts["interests"] = len(script.get("interests") or [])
 
+    acted, left_alone, seen_acts = [], [], []
+    for si, ti, t in _script_turns(script):
+        if "does" not in t:
+            continue
+        ran = [(str(r[0]), dict(r[1] or {})) for r in (turn_obs.get((si, ti)) or {}).get("ran") or [] if str(r[0]) != "CHAT"]
+        right = len(ran) == len(t["does"]) and all(
+            ran[0][0] == action and all(has(ran[0][1].get(k), [v]) for k, v in args.items()) for action, args in t["does"].items())
+        (acted if t["does"] else left_alone).append(1.0 if right else 0.0)
+        seen_acts.append({"say": t["say"], "does": t["does"] or TALK, "ran": ran, "right": right})
+    figures["acts_in_context"], figures["talk_left_alone"] = _mean(acted), _mean(left_alone)
+    counts["turns_to_act_on"], counts["turns_of_talk"] = len(acted), len(left_alone)
+
     info = {
         "semantic": bool(state.get("semantic")),
         "duplicate_rows": sum(max(0, sum(1 for r in kept_rows if has(r.get("text"), w)) - 1) for _s, _t, w, _m in facts),
@@ -431,7 +465,7 @@ def score(script: Dict[str, Any], obs: Sequence[Dict[str, Any]], state: Dict[str
         "actions": sorted({a for sess in obs for o in sess.get("turns") or [] for a in o.get("executed") or []}),
         "missed_rows": [str(r.get("text"))[:120] for r, said in rows_written if not any(has(r.get("text"), f) for f in said)],
         "facts_lost": [" ".join(w) for _si, _ti, w, _m in facts if not any(has(r.get("text"), w) for r in kept_rows)],
-        "recall": seen_recall, "verdicts": seen_verdicts, "conflicts": seen_conflicts,
+        "acts": seen_acts, "recall": seen_recall, "verdicts": seen_verdicts, "conflicts": seen_conflicts,
         "importance": sorted(((m, round(i, 3)) for m, i in weight), reverse=True),
         "focus": focus,
         "claims": [{"relation": str(c.get("relation")), "value": str(c.get("value"))[:120],
@@ -554,9 +588,17 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
 
     import eli.kernel.engine as E
     from eli.cognition import gguf_inference as G, thoughts
+    from eli.execution import executor_enhanced as X
     from eli.cognition.inference_broker import run_idle_work
     from eli.runtime import pending_proposal
-    seen: Dict[str, Any] = {"labels": [], "prompts": [], "facts": {}}
+    seen: Dict[str, Any] = {"labels": [], "prompts": [], "facts": {}, "ran": []}
+    finished = X._finish_run
+
+    def _finish(action, args, result, started):
+        seen["ran"].append([str(action or "").upper(), {k: v for k, v in (args or {}).items() if isinstance(v, (str, int, float))}])
+        return finished(action, args, result, started)
+
+    X._finish_run = _finish
     read_label, invoke, audit = E._reply_label, G._safe_invoke_llm, engine._record_turn_audit_row
 
     def _label(*args, **kw):
@@ -582,6 +624,7 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
             G._llm.reply = str(t.get("eli") or D.STUB_REPLY)
         seen["labels"].clear()
         seen["prompts"].clear()
+        seen["ran"].clear()
         seen["facts"] = {}
         before = _max_id(db)
         last_shown = [int(m["id"]) for m in (turns[-1]["shown"] if turns else [])]
@@ -599,7 +642,7 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
         o: Dict[str, Any] = {
             "say": t["say"], "request_id": str(facts.get("request_id") or ""), "action": str(res.get("action") or ""),
             "executed": [str(a) for a in dict.fromkeys(facts.get("executed_actions") or []) if a],
-            "reply": reply[:2000], "label": None if read is None else str(read),
+            "ran": list(seen["ran"]), "reply": reply[:2000], "label": None if read is None else str(read),
             "read_by": str(getattr(read, "by", "") or ""),
             "shown": [{"id": i, "text": str((text_of.get(i) or {}).get("text") or "")} for i in shown_ids],
             "new_rows": _rows_since(db, before),
