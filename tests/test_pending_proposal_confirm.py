@@ -112,7 +112,7 @@ def test_persona_refresh_executes_for_real():
     res = ex.execute(action="PERSONA_REFRESH", args={"reason": "test"})
     assert res.get("ok") is True
     assert res.get("action") == "PERSONA_REFRESH"
-    assert "artifacts" in res and "hygiene" in res["artifacts"]
+    assert res["artifacts"]["persona"]["ok"] is True and "profile" in res["artifacts"]
     assert isinstance(res.get("content"), str) and res["content"]
 
 

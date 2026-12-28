@@ -73,25 +73,38 @@ def test_the_persona_and_the_live_lines_give_one_stance_on_elis_world():
     assert "on record" in persona, "the visits the memory holds are the ones to answer from"
 
 
-def test_hygiene_dedups_prunes_and_writes_the_overlay_the_way_a_refresh_does(tmp_path, monkeypatch):
-    from eli.cognition import persona, persona_hygiene
-    from eli.cognition.persona_updater import _dedup_lines
-    overlay = tmp_path / "persona.auto.txt"
-    monkeypatch.setenv("ELI_PERSONA_AUTO_PATH", str(overlay))
-    overlay.write_text(
-        "# Auto-updated persona overlay\n\n"
-        "## Habits (Auto-Updated)\n- Opens the editor first\n- opens the editor first\n- Checks the weather\n\n"
-        "## Runtime Patterns (Auto-Updated)\n- proactive daemon started\n- this: pipe_12\n",
-        encoding="utf-8")
-    assert persona.auto_path() == overlay
-    result = persona_hygiene.clean_auto_persona()
-    assert result["changed"] is True and result["sections"] == 2
-    text = overlay.read_text(encoding="utf-8")
-    habits, patterns = text.split("## Runtime Patterns (Auto-Updated)")
-    assert [l for l in habits.splitlines() if l.startswith("- ")] == ["- opens the editor first", "- Checks the weather"]
-    assert patterns.strip() == "- none" and "(none)" not in text
-    persona.update_auto_sections({"Habits (Auto-Updated)": ["opens the editor first", "Checks the weather"],
-                                  "Runtime Patterns (Auto-Updated)": []})
-    assert overlay.read_text(encoding="utf-8") == text, "hygiene and a refresh write the same file"
-    assert _dedup_lines(["a", "B", "b ", "A"]) == ["b ", "A"]
-    assert persona_hygiene.clean_auto_persona()["changed"] is False, "a clean overlay is left alone"
+def test_the_overlay_is_what_eli_likes_dislikes_and_holds_strongest_first(tmp_path):
+    """The overlay held usage counts, daemon notes and ELI's own telemetry, read into every prompt as its persona."""
+    import sqlite3
+    import time
+    from eli.cognition import persona, stance_store
+    from eli.cognition.persona_updater import write_positions
+    from eli.memory import get_memory
+    mem = get_memory()
+    now = time.time()
+    conn = sqlite3.connect(mem.db_path)
+    cur = conn.cursor()
+    stance_store.ensure_tables(cur)
+    said = {"tide tables": ("I like a tide table more than any forecast.", 1, 6),
+            "fog horns": ("I cannot stand a fog horn at night.", -1, 4),
+            "lighthouse keepers": ("A lighthouse keeper's log is history worth keeping.", 0, 3),
+            "harbour wall": ("I could not read the harbour wall camera this turn.", None, 5),
+            "sea shanties": ("I like a sea shanty sung badly.", 1, 1)}
+    for topic, (position, valence, times) in said.items():
+        for k in range(times):
+            stance_store.record_stance(cur, topic, position, now=now - 86400 * (times - k))
+        sid = cur.execute("SELECT id FROM eli_stances WHERE position = ?", (position,)).fetchone()[0]
+        stance_store.set_valence(cur, sid, valence)
+    stance_store.record_stance(cur, "rope knots", "I hold that a bowline beats every other knot.", now=now)
+    conn.commit()
+    conn.close()
+
+    assert write_positions(mem) is True
+    text = persona.read_auto_persona()
+    assert text.splitlines() == ["## What you like", "- I like a tide table more than any forecast.", "",
+                                 "## What you dislike", "- I cannot stand a fog horn at night.", "",
+                                 "## What you hold", "- A lighthouse keeper's log is history worth keeping."]
+    assert "sea shanty" not in text, "argued once, a week ago: below the retrieval threshold"
+    assert "harbour wall" not in text and "bowline" not in text, "no position, and not yet judged"
+    assert write_positions(mem) is False, "unchanged, not written again"
+    assert persona.get_persona().endswith(text)

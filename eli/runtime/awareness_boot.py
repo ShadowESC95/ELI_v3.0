@@ -27,7 +27,6 @@ class AwarenessState:
         self.code_report_summary: str = ""
         self.code_report_has_changes: bool = False
         self.code_report_briefing: str = ""
-        self.persona_cleaned: bool = False
         self.boot_time: float = 0.0
         self.platform_report: str = ""
         self.media_capabilities: Dict[str, Any] = {}
@@ -173,8 +172,6 @@ class AwarenessState:
             lines.append(self.code_report_briefing)
         else:
             lines.append("No code changes detected since last check.")
-        if self.persona_cleaned:
-            lines.append("\nPersona auto-overlay was cleaned (duplicates/noise pruned).")
         if self.platform_report:
             lines.append("\nPlatform capabilities:")
             lines.append(self.platform_report)
@@ -245,13 +242,6 @@ def boot_awareness(
         state.code_report_briefing = report.cognitive_briefing()
     except Exception as exc:
         log.warning("awareness: code monitor failed: %s", exc)
-
-    try:
-        from eli.cognition.persona_hygiene import clean_auto_persona
-        result = clean_auto_persona()
-        state.persona_cleaned = bool(result.get("changed"))
-    except Exception as exc:
-        log.warning("awareness: persona hygiene failed: %s", exc)
 
     try:
         from eli.runtime.profile_extractor import backfill_user_patterns
@@ -332,13 +322,4 @@ def _store_to_memory(memory: Any, state: AwarenessState) -> None:
         except Exception as exc:
             log.debug("awareness: observation store (code) failed: %s", exc)
 
-    if state.persona_cleaned:
-        try:
-            memory.add_observation(
-                category="persona_hygiene",
-                observation="Persona auto-overlay cleaned: duplicates and noise pruned.",
-                source="awareness",
-            )
-        except Exception as exc:
-            log.debug("awareness: observation store (persona) failed: %s", exc)
 

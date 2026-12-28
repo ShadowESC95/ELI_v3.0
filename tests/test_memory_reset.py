@@ -100,19 +100,12 @@ def test_clear_settings_identity_clears_device_labels(tmp_path):
     assert d["audio_output_aliases"] == {} and d["bluetooth_display_name"] == ""
 
 
-def test_reset_persona_overlay_writes_template(tmp_path, monkeypatch):
-    tpl = tmp_path / "persona.auto.template.txt"
-    tpl.write_text("# blank overlay\n", encoding="utf-8")
-    dest = tmp_path / "persona.auto.txt"
-    monkeypatch.setattr(mr, "_BLANK_PERSONA_TEMPLATE", tpl)
-
-    def _write(text):
-        dest.write_text(text, encoding="utf-8")
-        return text
-
-    monkeypatch.setattr("eli.cognition.persona.write_auto_persona", _write)
-    assert mr.reset_persona_overlay(tpl) is True
-    assert "blank overlay" in dest.read_text(encoding="utf-8")
+def test_a_reset_empties_the_persona_overlay():
+    from eli.cognition import persona
+    persona.update_auto_sections({"What you like": ["a quiet harbour at dawn"]})
+    assert "quiet harbour" in persona.get_persona()
+    assert mr.reset_persona_overlay() is True
+    assert persona.read_auto_persona() == "" and "quiet harbour" not in persona.get_persona()
 
 
 def _wal_db_with_an_open_writer(path):
@@ -151,7 +144,6 @@ def _sandbox(tmp_path, monkeypatch):
     config.mkdir()
     monkeypatch.setattr(mr, "bases", lambda: (base, config))
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(config / "settings.json"))
-    monkeypatch.setattr(mr, "reset_persona_overlay", lambda template=None: True)
     return base, config
 
 

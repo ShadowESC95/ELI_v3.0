@@ -62,15 +62,31 @@ def test_an_answer_that_is_not_a_story_is_not_kept_and_one_cut_short_keeps_its_w
 def test_whether_a_held_position_is_a_liking_is_elis_models_answer(records):
     liked = records.stance("rain sounds", "I am fond of the sound of rain on a roof.", T0)
     other = records.stance("machine minds", "I am not a person, and I do not pretend to be.", T0 + 10)
+    report = records.stance("garden folder", "I cannot list the garden folder by size from this listing.", T0 + 20)
     asked = []
-    assert stories.judge_stance(lambda prompt: asked.append(prompt) or "neither, it is a claim") == 0
-    assert stories.judge_stance(lambda prompt: asked.append(prompt) or "Like.") == 1
+    assert stories.judge_stance(lambda prompt: asked.append(prompt) or "None, it reports what I can do.") == "none"
+    assert stories.judge_stance(lambda prompt: asked.append(prompt) or "neither, it is a claim") == "neither"
+    assert stories.judge_stance(lambda prompt: asked.append(prompt) or "Like.") == "like"
     assert stories.judge_stance(lambda prompt: asked.append(prompt) or "like") is None, "every position judged"
-    valences = {s["id"]: s["valence"] for s in records.memory.stances()}
-    assert valences == {other: 0, liked: 1}
-    assert "I am not a person" in asked[0] and len(asked) == 2
-    [like] = [b for b in books.listed() if b["of"] == "likes"]
-    assert like["title"] == "I am fond of the sound of rain on a roof."
+    held = {s["id"]: (s["valence"], s["judged"] is not None) for s in records.memory.stances()}
+    assert held == {other: (0, True), liked: (1, True), report: (None, True)}, "a report is kept, judged no position"
+    assert "garden folder" in asked[0] and len(asked) == 3
+    shelved = {b["title"]: b["of"] for b in books.listed() if b["of"] in ("likes", "dislikes", "beliefs")}
+    assert shelved == {"I am not a person, and I do not pretend to be.": "beliefs",
+                       "I am fond of the sound of rain on a roof.": "likes"}
+
+
+def test_a_label_judged_before_none_was_an_answer_is_asked_again_and_kept_until_then(records):
+    """Positions judged when the only answers were like, dislike or neither keep that label, and their book, until
+    ELI's model answers again with none among the answers."""
+    old = records.stance("own version", "I am ELI, version 3.0.150.", T0, valence=-1)
+    conn = __import__("sqlite3").connect(records.db)
+    conn.execute("UPDATE eli_stances SET judged = NULL WHERE id = ?", (old,))
+    conn.commit()
+    conn.close()
+    assert [b["of"] for b in books.listed() if b["title"] == "I am ELI, version 3.0.150."] == ["dislikes"]
+    assert stories.judge_stance(lambda prompt: "none") == "none"
+    assert not [b for b in books.listed() if b["title"] == "I am ELI, version 3.0.150."]
 
 
 def test_elis_shelves_get_its_own_names_for_the_kinds_that_have_books(records):

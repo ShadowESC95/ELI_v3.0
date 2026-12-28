@@ -52,9 +52,6 @@ KEEP_RUNTIME = frozenset({
     "capability_inventory.generated.json", "versions_seen.json",
 })
 _BACKUP_PREFIX = "_memory_backup_"
-_BLANK_PERSONA_TEMPLATE = Path(__file__).resolve().parents[2] / "config" / "templates" / "persona.auto.template.txt"
-
-
 def bases():
     """(data_dir, config_dir) resolved via eli.core.paths (dev + platformdirs)."""
     from eli.core.paths import get_paths, data_dir
@@ -222,30 +219,15 @@ def clear_settings_name(path: Path) -> bool:
     return clear_settings_identity(path)
 
 
-def reset_persona_overlay(template: Optional[Path] = None) -> bool:
-    """Replace persona.auto.txt with the blank shipped template."""
-    tpl = template or _BLANK_PERSONA_TEMPLATE
-    text = ""
-    if tpl.exists():
-        text = tpl.read_text(encoding="utf-8")
-    else:
-        text = (
-            "# Auto-updated persona overlay\n"
-            "# Generated from habits, reflection, self-improvement, memory, and runtime signals.\n"
-        )
+def reset_persona_overlay() -> bool:
+    """Empty persona.auto.txt: what ELI likes, dislikes and holds goes with the memory it came from."""
     try:
         from eli.cognition.persona import write_auto_persona
-        write_auto_persona(text)
+        write_auto_persona("")
         return True
     except Exception:
-        try:
-            from eli.core.paths import persona_auto_path
-            dest = persona_auto_path()
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(text.rstrip() + "\n", encoding="utf-8")
-            return True
-        except Exception:
-            return False
+        log.warning("the persona overlay was not emptied", exc_info=True)
+        return False
 
 
 def rebuild_after_reset(verbose: bool = False) -> Dict[str, Any]:

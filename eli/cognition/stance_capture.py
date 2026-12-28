@@ -142,15 +142,15 @@ def capture(cur: sqlite3.Cursor, user_text: str, reply: str) -> Optional[str]:
 def held_line(cur: sqlite3.Cursor, user_text: str) -> str:
     """What ELI has held on the subject of this message in earlier conversations, as a line for the
     reply's prompt (eli/kernel/stages/prompt_assembly): the stance, how often it was argued and since
-    when. "" when ELI holds nothing on it. Only the record: the reply decides whether to keep the
-    position or say why it has changed."""
+    when. "" when ELI holds nothing on it, or what it holds its model found is no position. Only the record:
+    the reply decides whether to keep the position or say why it has changed."""
     topic = topic_of(user_text)
     if not topic:
         return ""
     try:
         from eli.cognition.stance_store import ensure_tables, get_stance
         ensure_tables(cur)
-        held = get_stance(cur, topic)
+        held = get_stance(cur, topic, judged=True)
     except Exception:
         log.debug("held stance unreadable", exc_info=True)
         return ""

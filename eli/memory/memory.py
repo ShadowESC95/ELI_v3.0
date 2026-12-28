@@ -3495,12 +3495,13 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
-    def set_stance_valence(self, stance_id: int, valence: int) -> bool:
-        """Whether a held position is a liking (1), a disliking (-1) or neither (0): stance_store.set_valence."""
+    def set_stance_valence(self, stance_id: int, valence: Optional[int]) -> bool:
+        """Whether a held position is a liking (1), a disliking (-1), neither (0) or no position (None):
+        stance_store.set_valence."""
         from eli.cognition import stance_store
         conn = self._get_connection()
         try:
-            done = stance_store.set_valence(conn.cursor(), int(stance_id), int(valence))
+            done = stance_store.set_valence(conn.cursor(), int(stance_id), valence)
             conn.commit()
             return done
         finally:

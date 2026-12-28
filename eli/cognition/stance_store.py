@@ -75,6 +75,10 @@ def ensure_tables(cur: sqlite3.Cursor) -> None:
             cur.execute(stmt)
         except Exception:
             pass
+    try:
+        cur.execute("ALTER TABLE eli_stances ADD COLUMN judged REAL")
+    except Exception:
+        pass
     _ensure_words(cur)
 
 
@@ -170,15 +174,14 @@ def _find_topic(cur: sqlite3.Cursor, topic: str) -> Optional[str]:
     return best if score >= TOPIC_MATCH else None
 
 
-def get_stance(cur: sqlite3.Cursor, topic: str) -> Optional[Belief]:
-    """The position ELI currently holds on a topic, if any."""
+def get_stance(cur: sqlite3.Cursor, topic: str, *, judged: bool = False) -> Optional[Belief]:
+    """The position ELI currently holds on a topic, if any; with `judged`, not one its model found is no position
+    (set_valence None)."""
     key = _find_topic(cur, topic) or _norm(topic)
     row = cur.execute(
-        "SELECT position, provenance, corroboration, confidence, first_held, "
-        "       last_held, superseded_by, revised_at, revision_reason "
-        "  FROM eli_stances "
-        " WHERE lower(topic) = ? AND superseded_by IS NULL "
-        " ORDER BY COALESCE(last_held, 0) DESC LIMIT 1",
+        "SELECT position, provenance, corroboration, confidence, first_held, last_held, superseded_by, revised_at, "
+        "revision_reason FROM eli_stances WHERE lower(topic) = ? AND superseded_by IS NULL"
+        + (f" AND NOT ({NOT_A_POSITION})" if judged else "") + " ORDER BY COALESCE(last_held, 0) DESC LIMIT 1",
         (key,),
     ).fetchone()
     if not row:
@@ -277,31 +280,44 @@ def stance_history(cur: sqlite3.Cursor, topic: str, limit: int = 10) -> List[Dic
 
 
 VALENCES = (-1, 0, 1)
+NOT_A_POSITION = "judged IS NOT NULL AND valence IS NULL"
 
 
 def listed(cur: sqlite3.Cursor) -> List[Dict[str, Any]]:
     """Every position ELI has held, newest first: id, topic, position, how it came (provenance), how
-    often it was argued (corroboration), confidence, first and last held, its valence (None until
-    judged), and, for one given up, what replaced it, when and why. The revisions of each topic are
-    revisions_for's."""
+    often it was argued (corroboration), confidence, first and last held, its valence and when its model
+    judged it (None until then), and, for one given up, what replaced it, when and why. The revisions of
+    each topic are revisions_for's."""
     ensure_tables(cur)
     rows = cur.execute(
         "SELECT id, topic, position, provenance, corroboration, confidence, first_held, last_held, "
-        "       superseded_by, revised_at, revision_reason, valence FROM eli_stances "
+        "       superseded_by, revised_at, revision_reason, valence, judged FROM eli_stances "
         " ORDER BY COALESCE(last_held, first_held, 0) DESC, id DESC").fetchall()
     names = ("id", "topic", "position", "provenance", "corroboration", "confidence", "first_held", "last_held",
-             "superseded_by", "revised_at", "revision_reason", "valence")
+             "superseded_by", "revised_at", "revision_reason", "valence", "judged")
     return [dict(zip(names, r), current=r[8] is None) for r in rows]
 
 
-def set_valence(cur: sqlite3.Cursor, stance_id: int, valence: int) -> bool:
-    """Record whether a held position is a liking (1), a disliking (-1) or neither (0). False for a
-    valence that is none of those or a stance that is not there."""
-    if valence not in VALENCES:
+def set_valence(cur: sqlite3.Cursor, stance_id: int, valence: Optional[int]) -> bool:
+    """ELI's model judged a held position a liking (1), a disliking (-1) or neither (0), or found it is no position
+    at all (None: it reports what ELI did, can or cannot do, or sees), which keeps the row and hides it from replies,
+    the persona and the books. False for any other valence or a stance that is not there."""
+    if valence is not None and valence not in VALENCES:
         return False
     ensure_tables(cur)
-    cur.execute("UPDATE eli_stances SET valence = ? WHERE id = ?", (int(valence), int(stance_id)))
+    cur.execute("UPDATE eli_stances SET valence = ?, judged = ? WHERE id = ?",
+                (None if valence is None else int(valence), time.time(), int(stance_id)))
     return cur.rowcount > 0
+
+
+def activation(row: Dict[str, Any], now: Optional[float] = None) -> float:
+    """How readily a held position comes to mind: the ACT-R base-level activation of its arguings, as many as
+    its corroboration, from first_held to last_held (eli/memory/policy.base_activation)."""
+    from eli.memory.policy import DAY, base_activation
+    now = float(now or time.time())
+    first = float(row.get("first_held") or now)
+    last = float(row.get("last_held") or first)
+    return base_activation(int(row.get("corroboration") or 1), (now - first) / DAY, [(now - last) / DAY])
 
 
 def compact_revisions(cur: sqlite3.Cursor) -> int:
@@ -350,6 +366,6 @@ def revisions_for(cur: sqlite3.Cursor, topic: str, limit: int = 10, user_id: str
 
 
 __all__ = [
-    "VALENCES", "ensure_tables", "get_stance", "listed", "record_stance", "revise_stance", "set_valence",
+    "NOT_A_POSITION", "VALENCES", "activation", "ensure_tables", "get_stance", "listed", "record_stance", "revise_stance", "set_valence",
     "stance_history", "record_revision", "revisions_for",
 ]

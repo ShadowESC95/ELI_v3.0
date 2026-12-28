@@ -1,15 +1,6 @@
 """
-Canonical persona authority for ELI.
-
-Base persona:
-    eli/cognition/persona.txt
-
-Dynamic overlay:
-    eli/cognition/persona.auto.txt
-
-The dynamic overlay is intended to be regenerated from habits,
-reflection, self-improvement, memory summaries, or other local runtime
-signals. No user-specific hardcoded names belong in this module.
+ELI's persona: the base (eli/cognition/persona.txt) and what ELI has come to like, dislike and hold
+(the overlay, persona.auto.txt, rewritten by eli/cognition/persona_updater from its judged stances).
 """
 from __future__ import annotations
 
@@ -22,63 +13,20 @@ _PERSONA_DIR = Path(__file__).resolve().parent
 _PERSONA_FILE = Path(
     os.environ.get("ELI_PERSONA_FILE", str(_PERSONA_DIR / "persona.txt"))
 ).expanduser().resolve()
+
+
 def _default_persona_auto_file() -> Path:
     from eli.core.paths import persona_auto_path
     return persona_auto_path()
 
 
+_LOCAL = ((re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"), "<LOCAL_EMAIL>"),
+          (re.compile(r"(?<![A-Za-z0-9_])/(?:home|Users|mnt)/\S+"), "<LOCAL_PATH>"),
+          (re.compile(r"\b[A-Za-z]:\\\S+"), "<LOCAL_PATH>"))
+
+
 _cached_persona: Optional[str] = None
 _cached_signature: Optional[tuple] = None
-
-
-def _clean_persona(raw: str) -> str:
-    clean_lines = []
-    in_template_block = False
-    for line in (raw or "").splitlines():
-        stripped = line.strip()
-        if stripped.upper().startswith(("PARAMETER ", "FROM ")):
-            continue
-        if stripped.upper().startswith("TEMPLATE "):
-            in_template_block = True
-            continue
-        if in_template_block:
-            if '"""' in stripped:
-                in_template_block = False
-            continue
-        if stripped.startswith("# Model parameters") or stripped.startswith("# Template for conversation"):
-            continue
-        clean_lines.append(line)
-    return "\n".join(clean_lines).strip()
-
-
-def _sanitize_auto_persona_text(text: str) -> str:
-    text = text or ""
-
-    line_rules = [
-        (r'(?m)^- Runtime status:.*$', '- Runtime status: sanitized'),
-        (r'(?m)^- Cognition runtime:.*$', '- Cognition runtime: sanitized'),
-        (r'(?m)^- Memory recall:.*$', '- Memory recall: sanitized'),
-    ]
-    for patt, repl in line_rules:
-        text = re.sub(patt, repl, text)
-
-    inline_rules = [
-        (r'(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b', '<LOCAL_EMAIL>'),
-        (r'(?<![A-Za-z0-9_])/(?:home|Users|mnt)/\S+', '<LOCAL_PATH>'),
-        (r'\b[A-Za-z]:\\\S+', '<LOCAL_PATH>'),
-    ]
-    for patt, repl in inline_rules:
-        text = re.sub(patt, repl, text)
-
-    cleaned_lines = []
-    for line in text.splitlines():
-        low = line.lower()
-        if any(tok in low for tok in ("script_exec_proposal", "proposal_id")):
-            continue
-        cleaned_lines.append(line)
-    text = "\n".join(cleaned_lines)
-
-    return text
 
 
 def base_path() -> Path:
@@ -115,32 +63,15 @@ def _read_raw(path: Path) -> str:
 
 
 def read_base_persona() -> str:
-    return _clean_persona(_read_raw(_PERSONA_FILE))
+    return _read_raw(_PERSONA_FILE).strip()
 
 
 def read_auto_persona() -> str:
-    return _clean_persona(_read_raw(auto_path()))
+    return _read_raw(auto_path()).strip()
 
 
 def _compose_persona() -> str:
-    base = read_base_persona()
-    auto = read_auto_persona()
-
-    if base and auto:
-        return (
-            f"{base}\n\n"
-            "# Auto-updating runtime persona overlay\n"
-            "# Generated from habits, reflection, self-improvement, and runtime signals.\n\n"
-            f"{auto}"
-        ).strip()
-
-    if base:
-        return base.strip()
-
-    if auto:
-        return auto.strip()
-
-    return _fallback_persona()
+    return "\n\n".join(p for p in (read_base_persona(), read_auto_persona()) if p) or _fallback_persona()
 
 
 def get_persona() -> str:
@@ -159,50 +90,29 @@ def reload() -> str:
     return get_persona()
 
 
-def write_auto_persona(text: str) -> str:
+def write_auto_persona(text: str) -> bool:
+    """Write the overlay, addresses and home paths masked; True when it changed."""
+    clean = (text or "").strip()
+    for pattern, mask in _LOCAL:
+        clean = pattern.sub(mask, clean)
+    clean = clean + "\n" if clean else ""
+    if _read_raw(auto_path()) == clean:
+        return False
     auto_path().parent.mkdir(parents=True, exist_ok=True)
-    clean = _sanitize_auto_persona_text((text or "").rstrip() + "\n")
     auto_path().write_text(clean, encoding="utf-8")
-    return reload()
+    reload()
+    return True
 
 
-def update_auto_sections(sections: Mapping[str, Any]) -> str:
-    lines = [
-        "# Auto-updated persona overlay",
-        "# Generated from habits, reflection, self-improvement, memory, and runtime signals.",
-        "",
-    ]
-
-    for key, value in sections.items():
-        if value is None:
-            continue
-
-        title = str(key).strip()
-        if not title:
-            continue
-
-        lines.append(f"## {title}")
-
-        if isinstance(value, str):
-            val = value.strip()
-            if val:
-                lines.append(val)
-        elif isinstance(value, (list, tuple, set)):
-            added = False
-            for item in value:
-                item_s = str(item).strip()
-                if item_s:
-                    lines.append(f"- {item_s}")
-                    added = True
-            if not added:
-                lines.append("- none")
-        else:
-            val = str(value).strip()
-            lines.append(val if val else "- none")
-
-        lines.append("")
-
-    return write_auto_persona("\n".join(lines).rstrip() + "\n")
+def update_auto_sections(sections: Mapping[str, Any]) -> bool:
+    """Write the overlay from {heading: line or lines}, headings with nothing under them left out; True when it
+    changed."""
+    out = []
+    for title, value in sections.items():
+        items = [str(i).strip() for i in ([value] if isinstance(value, str) else value or ()) if str(i).strip()]
+        if str(title).strip() and items:
+            out += [f"## {str(title).strip()}", *(f"- {i}" for i in items), ""]
+    return write_auto_persona("\n".join(out))
 
 
 __all__ = [

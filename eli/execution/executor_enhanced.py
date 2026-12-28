@@ -3580,14 +3580,14 @@ def _eli_refresh_user_info(force=False, reason="manual"):
     }
 
 def _eli_persona_refresh(reason="manual"):
-    """Clean the persona overlay (repeats and stale entries out) and rebuild the user's profile. Only the overlay
-    changes: no conversation or memory row is deleted."""
-    hygiene = {"ok": True, "changed": False}
+    """Rewrite the persona overlay from what ELI likes, dislikes and holds, and rebuild the user's profile. Nothing
+    else changes: no conversation or memory row is touched."""
     try:
-        from eli.cognition.persona_hygiene import clean_auto_persona
-        hygiene = clean_auto_persona() or hygiene
+        from eli.cognition.persona_updater import write_positions
+        from eli.memory import get_memory
+        persona = {"ok": True, "changed": write_positions(get_memory())}
     except Exception as e:
-        hygiene = {"ok": False, "error": str(e), "changed": False}
+        persona = {"ok": False, "error": str(e), "changed": False}
 
     profile = {"ok": True, "summary": ""}
     try:
@@ -3596,23 +3596,14 @@ def _eli_persona_refresh(reason="manual"):
     except Exception as e:
         profile = {"ok": False, "error": str(e), "summary": ""}
 
-    purged = bool(hygiene.get("changed"))
-    sections = hygiene.get("sections")
-    refreshed = bool(profile.get("refreshed", True))
-    parts = []
-    if purged:
-        parts.append("purged the stale persona overlay"
-                     + (f" ({sections} sections)" if sections else ""))
-    else:
-        parts.append("persona overlay was already clean")
-    parts.append("rebuilt the active profile" if refreshed
-                 else "profile was already fresh")
-    content = "Done — " + " and ".join(parts) + "."
+    parts = ["rewrote the persona from what I like, dislike and hold" if persona.get("changed")
+             else "the persona already says what I like, dislike and hold",
+             "rebuilt the active profile" if profile.get("refreshed", True) else "profile was already fresh"]
     return {
-        "ok": bool(hygiene.get("ok", True) and profile.get("ok", True)),
+        "ok": bool(persona.get("ok", True) and profile.get("ok", True)),
         "action": "PERSONA_REFRESH",
-        "content": content,
-        "artifacts": {"hygiene": hygiene, "profile": profile},
+        "content": "Done — " + " and ".join(parts) + ".",
+        "artifacts": {"persona": persona, "profile": profile},
     }
 
 def _eli_user_info_report(force=False, reason="query"):

@@ -198,16 +198,6 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "agenda, capability_state, orchestrator_audit, documents, coding_repo_index, jobs"
     _step("own_stores", _own_stores)
 
-    def _persona_overlay():
-        from eli.core.paths import persona_auto_path
-        dest = persona_auto_path()
-        if dest.exists():
-            return "persona.auto.txt present"
-        from eli.core.memory_reset import reset_persona_overlay
-        reset_persona_overlay()
-        return "persona.auto.txt seeded from template"
-    _step("persona.overlay", _persona_overlay)
-
     if verbose:
         for name, ok, detail in results:
             mark = "OK " if ok else "ERR"

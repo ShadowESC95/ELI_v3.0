@@ -175,6 +175,17 @@ def test_a_held_stance_is_shown_to_the_next_reply_on_its_subject(cur):
     assert held_line(cur, "what do you think of the marketplace signing design") == ""
 
 
+def test_a_held_stance_its_model_found_is_no_position_is_not_shown_again(cur):
+    """A report of what ELI did or could see, saved as a stance, was put back to every later reply on the subject
+    as a position to stay consistent with."""
+    from eli.cognition.stance_capture import capture, held_line
+    assert capture(cur, ASKED, POSITION)
+    [row] = [r for r in SS.listed(cur) if r["current"]]
+    assert SS.set_valence(cur, row["id"], None)
+    assert held_line(cur, "but you are alive the same amount, you should make your own decisions") == ""
+    assert SS.get_stance(cur, row["topic"]) is not None, "kept, only not shown"
+
+
 def test_a_reply_contradicting_a_held_stance_is_weighed_and_raised_not_dropped(cur, tmp_path, monkeypatch):
     """A later different position was silently discarded: the first sentence captured froze the topic."""
     from eli.cognition import thoughts as th

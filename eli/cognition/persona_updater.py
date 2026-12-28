@@ -1,7 +1,6 @@
 """
-Runs the persona auto-overlay update at boot and after reflection cycles.
-
-Called from boot_awareness() and from the reflection cycle in the cognitive engine.
+Rewrites the persona overlay from what ELI has come to like, dislike and hold, and refreshes the user's side
+(tone preferences, the knowledge graph, the user model, user_profile.json). Run at boot and after reflection.
 """
 
 from __future__ import annotations
@@ -25,397 +24,67 @@ _USER_PROFILE_LAST_RUN: float = 0.0
 _USER_PROFILE_MIN_INTERVAL: float = 120.0
 _USER_PROFILE_LOCK: threading.Lock = threading.Lock()
 
-_LAST_OVERLAY_SIG: Optional[str] = None
-_CHURNING_SECTIONS = frozenset({
-    "Recent Failure Patterns (Auto-Updated)", "Reflection / Observations (Auto-Updated)",
-    "Runtime Patterns (Auto-Updated)",
-})
-
-
-def _safe_call(obj: Any, name: str, *args, **kwargs):
-    fn = getattr(obj, name, None)
-    if callable(fn):
-        try:
-            return fn(*args, **kwargs)
-        except Exception as _exc:
-            log.warning("persona_updater._safe_call: %s.%s raised %s: %s",
-                        type(obj).__name__, name, type(_exc).__name__, _exc)
-            return None
-    return None
+SECTIONS = {1: "What you like", -1: "What you dislike", 0: "What you hold"}
 
 
 def _clean(value: Any) -> str:
     return " ".join(str(value or "").split()).strip()
 
 
-def _top_lines(rows: Any, key: str, limit: int = 8) -> List[str]:
-    """Extract text lines from memory rows, filtering out raw user chat messages,
-    red-team probe logs, and other content that would contaminate the LLM context
-    if injected into the persona overlay."""
-    import re as _re
-    _chat_noise = _re.compile(
-        r"^(hey|hi|hello|do you|can you|what|how|who|you mean|that is|i am|"
-        r"sure|ok|yes|no|please|thanks|haha|lol|hm|hmm|i think|i want|"
-        r"let me|tell me|give me|show me|help me|could you|would you)",
-        _re.I
-    )
-    _diagnostic_noise = _re.compile(
-        r"(?:security[_\s]+blocked|"
-        r"\bRUN_CMD\b|\bSHELL_EXEC\b|"
-        r"\b(?:rm\s+-rf|chmod|chown|chpasswd|crontab|iptables|dd\s+if=|nc\s+-l|"
-        r"echo\s+\S+\s*>|cat\s+/etc/|ls\s+-la|mkfs|fdisk|kill\s+-9)\b|"
-        r"/etc/(?:passwd|shadow|sudoers|hosts)|"
-        r"/dev/(?:null|zero|random)|"
-        r"HTTPConnectionPool|Max\s+retries\s+exceeded|NewConnectionError|"
-        r"ConnectionRefusedError|port=11434|/api/(?:chat|generate|embeddings)|\bollama\b|"
-        r"Traceback\s+\(most\s+recent\s+call\s+last\)|\bErrno\s+\d+|"
-        r"\[\s*['\"](?:nc|ncat|netcat|bash|sh|zsh|dd|rm|mkfs|python\d?|perl|ruby)['\"]|"
-        r"['\"]-l?[vp]+['\"]|reverse\s+shell|-e\s+/bin/)",
-        _re.I,
-    )
-    out: List[str] = []
-    if not rows:
-        return out
-    for row in rows[:limit * 5]:
-        text = _clean(row.get(key) if isinstance(row, dict) else "")
-        if not text:
-            continue
-        if _chat_noise.match(text):
-            continue
-        if _diagnostic_noise.search(text):
-            continue
-        if len(text) < 20:
-            continue
-        out.append(text[:220])
-        if len(out) >= limit:
-            break
+def positions(rows: Any, now: Optional[float] = None) -> Dict[str, List[str]]:
+    """ELI's positions as the persona's sections: the ones its model judged that come to mind readily (activation at
+    least ACT-R's retrieval threshold, eli/memory/policy), strongest first."""
+    from eli.cognition.stance_store import activation
+    from eli.memory.policy import ACTR_THRESHOLD
+    judged = [(activation(r, now), r) for r in rows or ()
+              if r.get("current") and r.get("judged") is not None and r.get("valence") is not None]
+    out: Dict[str, List[str]] = {}
+    for strength, r in sorted(judged, key=lambda pair: pair[0], reverse=True):
+        if strength >= ACTR_THRESHOLD:
+            out.setdefault(SECTIONS[int(r["valence"])], []).append(str(r["position"]))
     return out
 
 
-def _habit_lines(mem: Any) -> List[str]:
-    out: List[str] = []
-    detected = _safe_call(mem, "get_detected_habits", min_count=3, limit=6) or []
-    for d in detected:
-        if isinstance(d, dict) and d.get("name"):
-            out.append(f"{_clean(d['name']).replace('_', ' ').lower()} — seen {int(d.get('count', 0))}x")
-    rules = _safe_call(mem, "get_habit_rules", enabled_only=False) or []
-    for row in rules[:10]:
-        if not isinstance(row, dict):
-            continue
-        name = _clean(row.get("name", ""))
-        command = _clean(row.get("command", ""))
-        hour = row.get("hour", 0)
-        minute = row.get("minute", 0)
-        enabled = bool(row.get("enabled", False))
-        label = f"{name or 'unnamed'} @ {int(hour):02d}:{int(minute):02d}"
-        if command:
-            label += f" -> {command[:120]}"
-        label += " [enabled]" if enabled else " [disabled]"
-        out.append(label)
-    return out
-
-
-def _dedup_lines(lines: List[str]) -> List[str]:
-    """Remove exact duplicates, keep order, keep last occurrence."""
-    seen = set()
-    result = []
-    for line in reversed(lines):
-        key = line.strip().lower()
-        if key not in seen:
-            seen.add(key)
-            result.append(line)
-    result.reverse()
-    return result
-
-
-def _merge_memory_rows(*groups: Any, preferred_keys: tuple = ()) -> List[Dict[str, Any]]:
-    """Merge rows from user/agent memory without duplicating the same signal."""
-    merged: List[Dict[str, Any]] = []
-    seen = set()
-    for group in groups:
-        if not group:
-            continue
-        for row in group:
-            if not isinstance(row, dict):
-                continue
-            sig_parts = []
-            for key in preferred_keys:
-                val = _clean(row.get(key))
-                if val:
-                    sig_parts.append(val.lower())
-            if not sig_parts:
-                sig_parts = [_clean(v).lower() for v in row.values() if _clean(v)]
-            sig = "|".join(sig_parts)[:500]
-            if not sig or sig in seen:
-                continue
-            seen.add(sig)
-            merged.append(row)
-    return merged
-
-
-def _get_reflection_themes(memory: Any, limit: int = 6) -> List[str]:
-    """
-    Pull reflection summaries and session narratives directly from the memories
-    table. get_recent_semantic_memories() deliberately filters these out for
-    RAG purposes, but they are exactly what we want for the persona overlay.
-    """
-    try:
-        import sqlite3 as _sqlite3
-        db_path = getattr(memory, "db_path", None) or getattr(memory, "_db_path", None)
-        if db_path is None:
-            from eli.core.paths import user_db_path
-            db_path = str(user_db_path())
-        con = _sqlite3.connect(str(db_path))
-        try:
-            rows = con.execute(
-                """
-                SELECT COALESCE(text, value, '') AS body
-                FROM memories
-                WHERE (
-                    kind IN ('reflection', 'memory')
-                    AND (tags LIKE '%reflection%' OR tags LIKE '%session_summary%')
-                )
-                AND length(COALESCE(text, value, '')) > 20
-                ORDER BY COALESCE(timestamp, ts, id) DESC
-                LIMIT ?
-                """,
-                (limit * 4,),
-            ).fetchall()
-        finally:
-            con.close()
-        seen: set = set()
-        out: List[str] = []
-        for (body,) in rows:
-            body = (body or "").strip()
-            if not body or body in seen:
-                continue
-            seen.add(body)
-            out.append(body[:280])
-            if len(out) >= limit:
-                break
-        return out
-    except Exception as e:
-        log.debug("_get_reflection_themes error: %s", e)
-        return []
-
-
-def _get_session_narrative(memory: Any, limit: int = 3) -> List[str]:
-    """Pull the last `limit` session summaries for continuity context, newest
-    first.
-
-    Prefers the in-depth, LLM-generated end-of-session summaries in the
-    `session_summaries` table (written at shutdown by
-    profile_extractor.write_llm_session_summary). Falls back to the older, short
-    `memories` rows tagged 'session_summary' when the rich table is empty (e.g.
-    before the first clean shutdown). These are surfaced as PAST-SESSION
-    continuity context (labelled "previous sessions — not current request" by
-    kernel/state.py), never as current truth.
-    """
-    try:
-        import sqlite3 as _sqlite3
-        db_path = getattr(memory, "db_path", None) or getattr(memory, "_db_path", None)
-        if db_path is None:
-            from eli.core.paths import user_db_path
-            db_path = str(user_db_path())
-        con = _sqlite3.connect(str(db_path))
-        try:
-            out: List[str] = []
-            try:
-                from eli.utils.sqlite_meta import table_exists
-                if table_exists(con, "session_summaries"):
-                    rows = con.execute(
-                        """
-                        SELECT COALESCE(summary, content, '')
-                        FROM session_summaries
-                        WHERE source IN ('session_end', 'session_end_heuristic')
-                          AND length(COALESCE(summary, content, '')) > 20
-                        ORDER BY COALESCE(ended_at, timestamp, ts, id) DESC
-                        LIMIT ?
-                        """,
-                        (limit,),
-                    ).fetchall()
-                    out = [(r[0] or "").strip()[:480] for r in rows if r[0]]
-            except Exception:
-                out = []
-            if out:
-                return out
-            rows = con.execute(
-                """
-                SELECT text FROM memories
-                WHERE tags LIKE '%session_summary%'
-                  AND length(COALESCE(text, '')) > 20
-                ORDER BY ROWID DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-        finally:
-            con.close()
-        return [(r[0] or "").strip()[:240] for r in rows if r[0]]
-    except Exception as e:
-        log.debug("_get_session_narrative error: %s", e)
-        return []
-
-
-def _improvement_lines(rows: Any, limit: int = 8) -> List[str]:
-    """Lines for what ELI changed or plans to change about itself."""
-    kept = [row for row in rows or [] if isinstance(row, dict) and _clean(row.get("description"))]
-    return _top_lines(kept, "description", limit=limit)
-
-
-def _failure_lines(rows: Any, limit: int = 5) -> List[str]:
-    """Which commands have been failing and how often, as counts: never the user's words or the raw
-    error text, which carried their sentences into the persona."""
-    counts: Dict[str, int] = {}
-    for row in rows or []:
-        if not isinstance(row, dict) or str(row.get("error") or "").lower().startswith("anomaly"):
-            continue
-        command = _clean(row.get("command")).split(" ")[0].upper() or "A COMMAND"
-        if not re.fullmatch(r"[A-Z][A-Z0-9_]{1,40}", command):
-            command = "A COMMAND"
-        counts[command] = counts.get(command, 0) + int(row.get("occurrence_count") or 1)
-    return [f"{name} failed {n}x recently" for name, n in sorted(counts.items(), key=lambda kv: -kv[1])[:limit]]
-
-
-def _runtime_pattern_lines(limit: int = 8) -> List[str]:
-    try:
-        from eli.runtime.evidence_ledger import repeated_event_signals
-
-        out: List[str] = []
-        for item in repeated_event_signals(limit=limit, days=7):
-            label = _clean(item.get("action") or item.get("event_type") or "event")
-            subject = _clean(item.get("subject"))
-            count = item.get("count")
-            line = f"{label}"
-            if subject:
-                line += f" / {subject[:120]}"
-            line += f" seen {count}x"
-            out.append(line)
-        return out
-    except Exception:
-        return []
+def write_positions(memory: Any) -> bool:
+    """The persona overlay (persona.auto.txt) rewritten from ELI's positions; True when it changed."""
+    from eli.cognition.persona import update_auto_sections
+    return update_auto_sections(positions(memory.stances()))
 
 
 def update_persona_overlay(memory: Any = None) -> Dict[str, Any]:
-    """
-    Rebuild persona.auto.txt from current memory state.
-    This file contains ELI's evolving persona — habits, reflections,
-    self-improvement notes, and failure patterns.
-
-    User profile data (name, preferences, working style) is stored
-    separately in user_profile.json via update_user_profile_overlay().
-
-    Returns {"ok": bool, "changed": bool, "sections": int}.
-    """
+    """write_positions, then the user's side: tone preferences, the graph, the user model and user_profile.json. At
+    most once per _PERSONA_OVERLAY_MIN_INTERVAL."""
     global _PERSONA_OVERLAY_LAST_RUN
     now = time.time()
     with _PERSONA_OVERLAY_LOCK:
         if now - _PERSONA_OVERLAY_LAST_RUN < _PERSONA_OVERLAY_MIN_INTERVAL:
             return {"ok": True, "skipped": True, "reason": "debounce"}
         _PERSONA_OVERLAY_LAST_RUN = now
-
-    if memory is None:
-        try:
+    try:
+        if memory is None:
             from eli.memory import get_memory
             memory = get_memory()
-        except Exception as exc:
-            return {"ok": False, "error": str(exc)}
-
-    from eli.cognition.persona import update_auto_sections
-
-    agent_memory = None
-    try:
-        from eli.memory import get_agent_memory
-        agent_memory = get_agent_memory()
-    except Exception:
-        agent_memory = None
-
-    observations = _safe_call(memory, "get_recent_observations", limit=8) or []
-    user_improvements = _safe_call(memory, "get_recent_improvements", limit=8) or []
-    user_failures = _safe_call(memory, "get_recent_failures", limit=5) or []
-    agent_improvements = _safe_call(agent_memory, "get_recent_improvements", limit=8) or []
-    agent_failures = _safe_call(agent_memory, "get_recent_failures", limit=5) or []
-    improvements = _merge_memory_rows(
-        user_improvements, agent_improvements,
-        preferred_keys=("description", "content", "text"),
-    )
-    failures = _merge_memory_rows(
-        user_failures, agent_failures,
-        preferred_keys=("error", "failure", "description"),
-    )
-
-    reflection_themes = _dedup_lines(
-        _get_reflection_themes(memory, limit=4) + _get_session_narrative(memory, limit=3)
-    )
-
-    try:
-        from eli.cognition.persona_values import load_values as _load_values
-        _value_lines = [f"{k}: {v}" for k, v in (_load_values() or {}).items()]
-    except Exception:
-        _value_lines = []
-
-    sections = {
-        "Runtime Persona Notes": [
-            "This file is ELI's auto-updating persona overlay.",
-            "User profile (name, preferences) is stored separately in user_profile.json.",
-            "Prefer concrete continuity, memory-backed context, and direct language.",
-        ],
-        "Core Values (Auto-Updated)": _value_lines,
-        "Habits (Auto-Updated)": _dedup_lines(_habit_lines(memory)),
-        "Reflection / Observations (Auto-Updated)": _dedup_lines(
-            _top_lines(observations, "observation", limit=8)
-        ),
-        "Runtime Patterns (Auto-Updated)": _dedup_lines(_runtime_pattern_lines(limit=8)),
-        "Self Improvement (Auto-Updated)": _dedup_lines(_improvement_lines(improvements, limit=8)),
-        "Recent Failure Patterns (Auto-Updated)": _dedup_lines(_failure_lines(failures, limit=5)),
-        "Processed Memory Themes (Auto-Updated)": reflection_themes,
-    }
-
-    try:
-        from eli.cognition.tone_analyzer import run_tone_analysis
-        _tone_result = run_tone_analysis(memory)
-        if _tone_result.get("written"):
-            log.info("persona_updater: tone signals updated: %s", _tone_result["written"])
-    except Exception as _tone_err:
-        log.debug("persona_updater: tone analysis failed (non-fatal): %s", _tone_err)
-
-    global _LAST_OVERLAY_SIG
-    try:
-        import hashlib as _hashlib
-        _sig_parts = [f"{t}={'|'.join(map(str, ls or []))}" for t, ls in sorted(sections.items())
-                      if t not in _CHURNING_SECTIONS]
-        _patterns = _read_user_patterns(memory) or {}
-        _sig_parts += [f"{k}={'|'.join(sorted(map(str, _patterns.get(k) or [])))}"
-                       for k in sorted(_patterns)]
-        _sig = _hashlib.sha1("\x1f".join(_sig_parts).encode("utf-8", "ignore")).hexdigest()
-    except Exception:
-        _sig = None
-
-    if _sig is not None and _sig == _LAST_OVERLAY_SIG:
-        return {"ok": True, "changed": False, "skipped": True, "reason": "unchanged"}
-    _LAST_OVERLAY_SIG = _sig
-
-    try:
-        update_auto_sections(sections)
-        log.info("persona_updater: overlay updated (%d sections)", len(sections))
+        changed = write_positions(memory)
     except Exception as exc:
         log.warning("persona_updater: failed: %s", exc)
         return {"ok": False, "error": str(exc)}
 
-    try:
-        _populate_kg_from_user_patterns(memory)
-    except Exception as _kg_err:
-        log.debug("persona_updater: kg sync failed (non-fatal): %s", _kg_err)
+    def _tone():
+        from eli.cognition.tone_analyzer import run_tone_analysis
+        run_tone_analysis(memory)
 
-    try:
+    def _user_model():
         from eli.runtime.user_model import refresh_user_model_brief
-        db_path = getattr(memory, "db_path", None) or getattr(memory, "_db_path", None)
-        refresh_user_model_brief(memory, db_path=db_path)
-    except Exception as _um_err:
-        log.debug("persona_updater: user-model refresh failed (non-fatal): %s", _um_err)
+        refresh_user_model_brief(memory, db_path=getattr(memory, "db_path", None) or getattr(memory, "_db_path", None))
 
+    for name, step in (("tone analysis", _tone), ("graph sync", lambda: _populate_kg_from_user_patterns(memory)),
+                       ("user-model refresh", _user_model)):
+        try:
+            step()
+        except Exception:
+            log.debug("persona_updater: %s failed", name, exc_info=True)
     update_user_profile_overlay(memory)
-    return {"ok": True, "changed": True, "sections": len(sections)}
+    return {"ok": True, "changed": changed}
 
 
 def _read_user_patterns(memory: Any) -> Dict[str, List[str]]:

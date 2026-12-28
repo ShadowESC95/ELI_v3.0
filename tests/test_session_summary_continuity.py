@@ -5,7 +5,6 @@ import time
 from pathlib import Path
 
 from eli.runtime import profile_extractor as pe
-from eli.cognition import persona_updater as pu
 
 
 def _seed_turns(db: Path):
@@ -108,43 +107,6 @@ def test_session_summary_is_idempotent(tmp_path):
         "AND source IN ('session_end','session_end_heuristic')").fetchone()[0]
     con.close()
     assert n == 1
-
-
-def test_digest_prefers_session_summaries(tmp_path):
-    db = tmp_path / "user.sqlite3"
-    pe.ensure_profile_tables(db)
-    con = sqlite3.connect(str(db))
-    con.execute("CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY, text TEXT, tags TEXT)")
-    now = time.time()
-    con.execute("INSERT INTO session_summaries(session_id,summary,content,source,ended_at,timestamp,ts)"
-                " VALUES('s1','Atlas build 06 progress','full',?,?,?,?)", ("session_end", now - 10, now - 10, now - 10))
-    con.execute("INSERT INTO session_summaries(session_id,summary,content,source,ended_at,timestamp,ts)"
-                " VALUES('s2','Beacon module iteration 3','full',?,?,?,?)", ("session_end", now, now, now))
-    con.execute("INSERT INTO memories(text,tags) VALUES('an old short session narrative line','session_summary')")
-    con.commit()
-    con.close()
-
-    class M:
-        db_path = str(db)
-    out = pu._get_session_narrative(M(), limit=3)
-    assert any("Beacon module" in o for o in out) and any("Atlas" in o for o in out)
-    assert out[0].startswith("Beacon")
-    assert not any("old short session" in o for o in out)
-
-
-def test_digest_falls_back_to_memories_when_table_empty(tmp_path):
-    db = tmp_path / "user.sqlite3"
-    pe.ensure_profile_tables(db)
-    con = sqlite3.connect(str(db))
-    con.execute("CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY, text TEXT, tags TEXT)")
-    con.execute("INSERT INTO memories(text,tags) VALUES('a sufficiently long old session narrative for continuity','session_summary,continuity')")
-    con.commit()
-    con.close()
-
-    class M:
-        db_path = str(db)
-    out = pu._get_session_narrative(M(), limit=3)
-    assert out and "old session narrative" in out[0]
 
 
 _NOTE = ("SUMMARY: The user is building the Atlas rig and wants the report filed.\n"

@@ -37,7 +37,7 @@ def test_a_persona_auto_txt_rebuild_does_not_touch_it(db, tmp_path, monkeypatch)
     db.commit()
 
     from eli.cognition.persona import update_auto_sections
-    update_auto_sections({"Runtime Persona Notes": "some other content"})
+    update_auto_sections({"What you hold": "some other content"})
 
     rows = db.execute(
         "SELECT pattern_data FROM user_patterns WHERE lower(pattern_type)=lower(?)",
@@ -60,19 +60,6 @@ def test_correcting_the_name_supersedes_not_accumulates(db):
     ).fetchall()
     assert len(rows) == 1
     assert "James" in rows[0][0]
-
-
-def test_the_overlay_never_carries_the_owners_complaints_word_for_word():
-    """Raw failure errors never reach the persona overlay."""
-    from eli.cognition import persona_updater as pu
-    said = "why do you keep opening the wrong tide chart"
-    improvements = [{"description": "Cache the station list instead of fetching it each time", "category": "runtime"}]
-    failures = [{"user_input": said, "error": f"anomaly (rejected): {said}", "command": "", "occurrence_count": 1},
-                {"user_input": said, "error": "no player for that site", "command": "MEDIA_CONTROL pause",
-                 "occurrence_count": 3}]
-    shown = "\n".join(pu._improvement_lines(improvements) + pu._failure_lines(failures))
-    assert said not in shown and "anomaly" not in shown.lower()
-    assert "Cache the station list" in shown and "MEDIA_CONTROL failed 3x" in shown
 
 
 def test_the_profile_is_written_only_when_something_in_it_changed(tmp_path, monkeypatch):

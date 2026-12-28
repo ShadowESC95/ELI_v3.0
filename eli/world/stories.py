@@ -42,7 +42,7 @@ log = get_logger(__name__)
 _TITLE = re.compile(r"^\s*TITLE:\s*(.+?)\s*$", re.I | re.M)
 _TOLD = re.compile(r"^\s*TOLD:\s*(as it happened|fiction)\s*$", re.I | re.M)
 _SENTENCE_END = re.compile(r"[.!?…][\"'”’)\]]*(?=\s|$)")
-_LABEL = re.compile(r"^\s*(like|dislike|neither)\b", re.I)
+_LABEL = re.compile(r"^\s*(like|dislike|neither|none)\b", re.I)
 _NOTHING = re.compile(r"^\s*NOTHING\W*$")
 _tried: set = set()
 
@@ -244,19 +244,21 @@ def write_story(generate: Optional[Callable[[str], str]] = None, *, now: Optiona
 
 
 def stance_prompt(stance: Dict[str, Any]) -> str:
-    return (f"A position you hold, on {stance['topic']}: \"{stance['position']}\"\n"
-            "Is this something you like, something you dislike, or neither? Answer with one word: like, dislike "
-            "or neither.")
+    return (f"Something you said: \"{stance['position']}\"\n"
+            "Is it a liking of yours, a dislike, a view you hold that is neither, or none of these, only a report "
+            "of what you did, can or cannot do, or what you see? Answer with one word: like, dislike, neither "
+            "or none.")
 
 
-def judge_stance(generate: Optional[Callable[[str], str]] = None) -> Optional[int]:
-    """Judge one held position not yet judged: like (1), dislike (-1) or neither (0), as ELI's model
-    answers, kept on the stance. None when there was none to judge or no answer in those words."""
+def judge_stance(generate: Optional[Callable[[str], str]] = None) -> Optional[str]:
+    """Judge one held position not yet judged this way, as ELI's model answers: like, dislike or neither is kept
+    on the stance (its valence), none hides it (stance_store.set_valence). The answer, or None when there was
+    none to judge or no answer in those words."""
     from eli.memory.memory import get_memory
     memory = get_memory()
     for stance in memory.stances() or []:
         key = f"stance:{stance['id']}"
-        if not stance.get("current") or stance.get("valence") is not None or key in _tried:
+        if not stance.get("current") or stance.get("judged") is not None or key in _tried:
             continue
         answer = (generate or _ask)(stance_prompt(stance)) or ""
         if not answer.strip():
@@ -265,8 +267,9 @@ def judge_stance(generate: Optional[Callable[[str], str]] = None) -> Optional[in
         if not said:
             _tried.add(key)
             return None
-        valence = {"like": 1, "dislike": -1, "neither": 0}[said.group(1).lower()]
-        return valence if memory.set_stance_valence(int(stance["id"]), valence) else None
+        label = said.group(1).lower()
+        valence = {"like": 1, "dislike": -1, "neither": 0}.get(label)
+        return label if memory.set_stance_valence(int(stance["id"]), valence) else None
     return None
 
 

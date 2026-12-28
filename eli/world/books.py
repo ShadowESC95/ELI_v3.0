@@ -328,10 +328,11 @@ def _shelf(of: str) -> str:
 
 def _stances() -> List[Dict[str, Any]]:
     """A book for each position ELI holds now: a liking, a disliking (as its model judged the position,
-    stance_store's valence) or a belief, with what it held before and why it changed."""
+    stance_store's valence) or a belief, with what it held before and why it changed; none its model found is no
+    position."""
     out = []
     for row in _memory().stances() or []:
-        if not row.get("current"):
+        if not row.get("current") or (row.get("judged") is not None and row.get("valence") is None):
             continue
         of = {1: "likes", -1: "dislikes"}.get(row.get("valence"), "beliefs")
         sections = [_section(f"{WORDS['held']} {_day(row.get('first_held'))}", row.get("first_held"), row["position"])]
