@@ -149,6 +149,10 @@ def test_the_store_is_made_once_and_a_settle_by_prefix_uses_the_ref_index(store,
         "EXPLAIN QUERY PLAN UPDATE thoughts SET status = 'x' WHERE status = 'open' AND ref >= ? AND ref < ?", (lo, hi)))
     assert "idx_thoughts_ref" in plan
     assert th.settle_prefix("recall:R9:", "right") == 0, "a prefix is exact, as refs are"
+    for n in range(3):
+        th.record("diagnosis", f"kite {n}", ref=f"diagnosis:{n}")
+    assert th.settle({"diagnosis:0", "diagnosis:2", "diagnosis:7"}, "dropped") == 2 and th.settle([], "dropped") == 0
+    assert th.settle("diagnosis:1", "right") == 1 and th.settle("", "right") == 0
 
 
 def test_a_surprise_is_kept_under_the_turn_it_was_had_in_and_settled_by_the_next_message(store, monkeypatch):

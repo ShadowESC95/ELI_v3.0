@@ -208,16 +208,14 @@ def _trim(conn: sqlite3.Connection, now: float) -> None:
     conn.execute("DELETE FROM thoughts WHERE ts < ?", (now - DAYS * 86400.0,))
 
 
-def settle(ref: str, outcome: str, *, how: str = "", now: Optional[float] = None, db_path=None) -> int:
-    """What became of the open thought(s) with this ref. How many were settled."""
-    if not ref:
-        return 0
-    return settle_prefix(ref, outcome, how=how, now=now, db_path=db_path, exact=True)
+def settle(ref: Any, outcome: str, *, how: str = "", now: Optional[float] = None, db_path=None) -> int:
+    """What became of the open thought(s) with this ref, or with any of several, in one write. How many were settled."""
+    return settle_prefix([ref] if isinstance(ref, str) else list(ref or ()), outcome, how=how, now=now, db_path=db_path, exact=True)
 
 
-def settle_prefix(prefix: str, outcome: str, *, how: str = "", now: Optional[float] = None, db_path=None,
+def settle_prefix(prefix: Any, outcome: str, *, how: str = "", now: Optional[float] = None, db_path=None,
                   exact: bool = False, kinds: Optional[Sequence[str]] = None, before: Optional[float] = None) -> int:
-    """Every open thought whose ref starts with `prefix` (or equals it, with `exact`) is settled with
+    """Every open thought whose ref starts with `prefix` (with `exact`, is one of a list) is settled with
     this outcome; with `before`, only thoughts had before that time. How many were."""
     if not prefix:
         return 0
@@ -231,8 +229,8 @@ def settle_prefix(prefix: str, outcome: str, *, how: str = "", now: Optional[flo
         sql = "UPDATE thoughts SET status = 'settled', outcome = ?, how = ?, settled_at = ? WHERE status = 'open' AND "
         params: List[Any] = [str(outcome or "")[:40], str(how or "")[:120], now]
         if exact:
-            sql += "ref = ?"
-            params.append(prefix)
+            sql += "ref IN (SELECT value FROM json_each(?))"
+            params.append(json.dumps(prefix))
         else:
             sql += "ref >= ? AND ref < ?"
             params.extend(_prefix_range(prefix))

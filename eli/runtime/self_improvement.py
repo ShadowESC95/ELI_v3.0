@@ -758,10 +758,9 @@ class SelfImprovementEngine:
                 continue
             if compare((before, before + f["count"]), (after, after)) is not True:
                 continue
-            for rid in f["ids"]:
-                self.memory.mark_failure_resolved(id=rid)
-                _th.settle(_diagnosis_ref(rid), "dropped", how=f"it stopped: not once in the {int(after)} "
-                                                               f"{'turns' if f['kind'] else 'runs that worked'} since")
+            self.memory.mark_failure_resolved(id=f["ids"])
+            _th.settle([_diagnosis_ref(rid) for rid in f["ids"]], "dropped",
+                       how=f"it stopped: not once in the {int(after)} {'turns' if f['kind'] else 'runs that worked'} since")
             closed.append(f["error"])
         return closed
 
@@ -803,8 +802,7 @@ class SelfImprovementEngine:
                     if f.get("id") is not None and f.get("source") != "anomaly"]
         open_now = {_diagnosis_ref(f["id"]) for f in failures}
         under_way = {t.get("ref") for t in _th.recent(-1, kinds=["diagnosis"], open_only=True)}
-        for ref in under_way - open_now:
-            _th.settle(ref, "dropped", how="no failure of ELI's own code is open for it")
+        _th.settle(under_way - open_now, "dropped", how="no failure of ELI's own code is open for it")
         diagnosed: List[Dict[str, Any]] = []
         for f in failures:
             ui = _safe_str(f.get("user_input"))

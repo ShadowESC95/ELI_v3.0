@@ -4396,15 +4396,16 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
-    def mark_failure_resolved(self, *, error_like: str = None, id: int = None) -> int:
-        """Mark failures resolved, by id or by a LIKE pattern on the error: kept, but out of the Self-Improve panel.
+    def mark_failure_resolved(self, *, error_like: str = None, id: Any = None) -> int:
+        """Mark failures resolved, by id (one or several) or by a LIKE pattern on the error: kept, but out of the Self-Improve panel.
         Returns how many."""
         conn = self._get_connection()
         try:
             if not table_exists(conn, "failures"):
                 return 0
             if id is not None:
-                cur = conn.execute("UPDATE failures SET status='resolved' WHERE id=?", (int(id),))
+                cur = conn.execute("UPDATE failures SET status='resolved' WHERE id IN (SELECT value FROM json_each(?))",
+                                   (json.dumps([id] if isinstance(id, int) else list(id)),))
             elif error_like:
                 cur = conn.execute(
                     "UPDATE failures SET status='resolved' "
