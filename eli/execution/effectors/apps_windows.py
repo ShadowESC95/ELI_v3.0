@@ -139,7 +139,7 @@ def _eli_open_url_action(raw_url=None, *, query=None):
 __all__ = ['open_browser', '_eli_open_url_action']
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 
 def _h_open_url(a, args):
@@ -168,7 +168,7 @@ def _h_open_communication_hub(a, args):
         msg = "No mail app is installed, and nothing on this system opens mail links."
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_open_network_browser(a, args):
@@ -178,7 +178,7 @@ def _h_open_network_browser(a, args):
         msg = f"Opened Network Browser: {url}"
         return {"ok": True, "action": a, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 for _action, _fn in {

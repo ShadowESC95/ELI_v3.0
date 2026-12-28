@@ -86,7 +86,7 @@ def _h_check_job(a, args):
     return {"ok": True, "action": a, "job": t, "content": msg, "response": msg, "will_tell": _told}
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "CHECK_JOB": _h_check_job,
@@ -103,7 +103,7 @@ def _h_goal_progress(a, args):
         rep = progress_report()
     except Exception as e:
         msg = f"Couldn't read goal progress: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
     if not rep.get("ok"):
         msg = f"Couldn't read goal progress: {rep.get('error', 'unknown')}"

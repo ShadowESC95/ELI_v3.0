@@ -179,7 +179,7 @@ def _h_self_analyze(a, args):
             log.debug("suppressed exception", exc_info=True)
         return {"ok": True, "action": a, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -227,7 +227,7 @@ def _h_self_improve(a, args):
             _si_result["evidence_source"] = "coding_agent"
         return _si_result
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -253,7 +253,7 @@ def _h_self_patch(a, args):
                if d.get("candidate_id")]
         return {**offer_candidates(a, ids, str(cycle.get("summary") or "Patch cycle complete.")), "result": cycle}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def offer_candidates(a, ids, summary: str) -> dict:
@@ -452,7 +452,7 @@ def _h_self_upgrade(a, args):
                 'upgrade_state': _state, 'upgraded': bool(getattr(inst, 'upgraded', False)),
                 'content': result, 'response': result}
     except Exception as _exc:
-        return {'ok': False, 'action': a, 'error': str(_exc), 'content': str(_exc), 'response': str(_exc)}
+        return _raised(a, _exc)
 
 
 def _h_self_improvement_log(a, args):
@@ -491,7 +491,7 @@ def _h_self_update(a, args):
             "report": {**done, "world_model_runtime": world}, "evidence_source": "self_model_refresh"}
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "SELF_ANALYZE": _h_self_analyze,

@@ -18,6 +18,7 @@ log = get_logger(__name__)
 DEBUG = os.environ.get("ELI_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
 
 from eli.core.paths import path_get as _eli_path_get
+from eli.execution.effectors.registry import raised as _raised
 
 
 def _eli_generated_scripts_dir() -> Path:
@@ -540,15 +541,15 @@ def _gpu_status_report() -> Dict[str, Any]:
 
     if _gap.get("ok"):
         _reduced = _gap.get("reduced") or {}
-        _raised = _gap.get("raised") or {}
+        _higher = _gap.get("raised") or {}
         if _reduced:
             _detail = "; ".join(
                 f"{k} {v['requested']} → {v['effective']}" for k, v in sorted(_reduced.items())
             )
             _reading.append(f"- Loaded BELOW request ({_detail}): the load plan's choice; its notes say why.")
-        elif _raised and _gap.get("moe_expert_offload"):
+        elif _higher and _gap.get("moe_expert_offload"):
             _detail = "; ".join(
-                f"{k} {v['requested']} → {v['effective']}" for k, v in sorted(_raised.items())
+                f"{k} {v['requested']} → {v['effective']}" for k, v in sorted(_higher.items())
             )
             _experts_gb = _gap.get("moe_experts_gb")
             _resident_gb = _gap.get("moe_resident_gb")
@@ -2451,7 +2452,7 @@ def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False
     except Exception as e:
         err = f"chat_failed: {e}"
         _convlog_append('assistant', err, {'fn':'chat','model': model, 'error': True})
-        return {"ok": False, "action": "CHAT", "error": str(e), "content": err, "response": err}
+        return _raised("CHAT", e, err)
 
 
 def open_file_system(path: str = "~") -> Dict[str, Any]:
@@ -2486,7 +2487,7 @@ def set_communication_style_action(style: str) -> Dict[str, Any]:
         _set(s)
     except Exception as e:
         msg = f"Couldn't save that tone preference: {e}"
-        return {"ok": False, "action": "SET_COMMUNICATION_STYLE", "error": repr(e), "content": msg, "response": msg}
+        return _raised("SET_COMMUNICATION_STYLE", e, msg)
     msg = f"Got it — I'll speak to you {s} from now on. Say 'reset your tone' to clear it."
     return {"ok": True, "action": "SET_COMMUNICATION_STYLE", "communication_style": s, "content": msg, "response": msg}
 
@@ -2707,7 +2708,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             return _eff_out
         except Exception as _eff_err:
             log.debug("[EXECUTOR] effector dispatch failed for %s", a, exc_info=True)
-            return {"ok": False, "action": a, "error": str(_eff_err), "content": str(_eff_err), "response": str(_eff_err)}
+            return _raised(a, _eff_err)
 
     if a == "CHAT":
         msg = args.get("message") or args.get("prompt") or args.get("text") or ""
@@ -2843,7 +2844,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                     "proposal_count": len(lines), "waiting_goal_proposals": waiting,
                     "evidence_source": "proposals_runtime"}
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
 
     if a == "SCHEDULE_TASK":
         req = str((args or {}).get("request") or (args or {}).get("text")
@@ -2861,7 +2862,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             r = schedule_request(req, when_spec=when, kind=kind, recurring=recurring)
         except Exception as e:
             msg = f"Couldn't schedule that: {e}"
-            return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+            return _raised(a, e, msg)
         if not r.get("ok"):
             msg = f"Couldn't schedule that: {r.get('error')}"
             return {"ok": False, "action": a, "content": msg, "response": msg}
@@ -2961,7 +2962,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             }
         except Exception as e:
             msg = f"Repair playbook unavailable: {e}"
-            return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+            return _raised(a, e, msg)
 
     if a == "SEQUENCE":
         steps = args.get("steps") or []
@@ -3039,7 +3040,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             msg = "\n".join(lines)
             return {"ok": True, "action": a, "content": msg, "response": msg}
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
 
     if a == "DOWNLOAD_VOICE":
         try:
@@ -3085,7 +3086,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             msg = f"Couldn't download {vid}: {res.get('error') or 'download failed'}."
             return {"ok": False, "action": a, "voice": vid, "content": msg, "response": msg}
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
 
     if a == "SET_VOICE":
         try:
@@ -3113,7 +3114,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             msg = f"Voice set to {label}."
             return {"ok": True, "action": a, "voice": vid, "content": msg, "response": msg}
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
 
     if a == "DESIGN_VOICE":
         try:
@@ -3152,7 +3153,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             return {"ok": True, "action": a, "content": msg, "response": msg, "result": res}
         except Exception as e:
             msg = f"DESIGN_VOICE failed: {e}"
-            return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+            return _raised(a, e, msg)
 
     if a == "CREATE_VOICE":
         try:
@@ -3189,7 +3190,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             msg = f"Created the voice '{name}' from your recording and set it active.{extra}"
             return {"ok": True, "action": a, "voice": vid, "content": msg, "response": msg}
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
 
     if a == "SET_TONE":
         try:
@@ -3205,7 +3206,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                    f"(or \"be comedic\", \"talk street\", \"go professional\").")
             return {"ok": False, "action": a, "content": msg, "response": msg}
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
 
     if a == "CLEAR_TONE":
         try:
@@ -3214,7 +3215,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             msg = "Back to my normal, adaptive tone — I'll read the room again."
             return {"ok": True, "action": a, "content": msg, "response": msg}
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
 
     try:
         from eli.plugins.manager import get_manager
@@ -3287,20 +3288,23 @@ def _finish_run(action: str, args: "Optional[Dict[str, Any]]", result: Any, star
     against the world where that can be seen, recorded in the evidence ledger, and post-dispatched
     (its executor_action row, the turn's record of what ran, and what is learned of a failure)."""
     result = _normalize_result(result) if not isinstance(result, dict) else result
+    where = result.pop("traceback", "")
     result = _checked_result(action, args, result, started)
     try:
         _record_tool_execution(action, args, result)
     except Exception:
         log.debug("tool execution not recorded", exc_info=True)
-    return _action_post_dispatch(action, args, result)
+    return _action_post_dispatch(action, args, result, where)
 
 
 def _action_post_dispatch(
     action: str,
     args: "Optional[Dict[str, Any]]",
     result: "Dict[str, Any]",
+    where: str = "",
 ) -> "Dict[str, Any]":
     """After a failure, grounded_remediation may offer a fix: its result when it does, else the result as it was.
+    `where` is the traceback of an action that raised, kept with the failure.
     """
     try:
         from eli.runtime.evidence_ledger import execution_outcome, record_event as _eli_record_event
@@ -3416,7 +3420,7 @@ def _action_post_dispatch(
                     _record_key,
                     error=err_text,
                     confidence=0.0,
-                    context={"action": action, "args": args or {}, "result": result},
+                    context={"action": action, "args": args or {}, "result": result, **({"traceback": where} if where else {})},
                     source="executor_post_dispatch",
                 )
             except Exception:

@@ -618,7 +618,7 @@ def _h_generate_tests(a, args):
         return {"ok": True, "action": a, "content": msg, "response": msg, "result": res}
     except Exception as e:
         msg = f"GENERATE_TESTS failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 
@@ -666,7 +666,7 @@ def _h_examine_code(a, args):
                 'evidence_source': 'code_examiner'}
     except Exception as _exc:
         msg = f"Code examination failed: {_exc}"
-        return {'ok': False, 'action': a, 'error': str(_exc), 'content': msg, 'response': msg}
+        return _raised(a, _exc, msg)
 
 
 def _h_fix_file(a, args):
@@ -901,7 +901,7 @@ def _h_code_changes(a, args):
             msg = "No code changes detected since last check."
         return {"ok": True, "action": a, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -1025,7 +1025,7 @@ def _h_run_tests(a, args):
                 "report_path": str(rep), "evidence_source": "pytest_test_report"}
     except Exception as e:
         msg = f"RUN_TESTS failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 def _h_test_review(a, args):
@@ -1064,7 +1064,7 @@ def _h_test_review(a, args):
                 "evidence_source": "test_review", "result": res}
     except Exception as e:
         msg = f"TEST_REVIEW failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 def _h_lora_train(a, args):
@@ -1082,10 +1082,10 @@ def _h_lora_train(a, args):
                 "response": msg, "evidence_source": "lora_pipeline", "result": res}
     except Exception as e:
         msg = f"LORA_TRAIN failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "CODE_SOLVE": _h_code_solve,

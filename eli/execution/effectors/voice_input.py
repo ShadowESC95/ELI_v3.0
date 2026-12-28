@@ -21,7 +21,7 @@ def _h_dictate(a, args):
         return {"ok": False, "action": a, "error": f"Unknown dictate action: {action}",
                 "content": f"Unsupported executor action: {action}", "response": f"Unsupported executor action: {action}"}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -35,7 +35,7 @@ def _h_listen_for_command(a, args):
             return {"ok": True, "action": a, "content": msg, "response": msg, "text": text}
         return {"ok": False, "action": a, "content": "No speech detected.", "response": "No speech detected.", "text": ""}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -75,7 +75,7 @@ def _h_stt_diagnostics(a, args):
         msg = "\n".join(lines)
         return {"ok": True, "action": a, "content": msg, "response": msg, "diagnostics": combined}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -129,10 +129,10 @@ def _h_transcribe(a, args):
             msg = f"Transcribed: {text}" if text else "No speech detected."
             return {"ok": True, "action": a, "content": msg, "response": msg, "text": text}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "DICTATE": _h_dictate,

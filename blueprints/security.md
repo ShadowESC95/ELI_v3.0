@@ -128,7 +128,8 @@ matching safeguards:
      tolerated (never reject legit heavy scientific scripts). Disable with
      `ELI_GENSCRIPT_VERIFY_RUN=0`.
 2. **Self-patching** (`runtime/self_improvement.py` `SelfImprovementEngine`) —
-   ELI changes its *own* source for failures that keep recurring with a traceback into it. The coding agent
+   ELI changes its *own* source for failures that keep recurring with a traceback into it (an action that raises
+   keeps its own on the failure record: `effectors/registry.raised`). The coding agent
    writes the fix, which is kept as a candidate with a self-repair goal; it reaches the source only through
    `APPROVE_CANDIDATE`, which first checks it on a copy of the tree (the failure's reproducer, else the module's
    tests: it must fix what failed and break nothing), then applies it through the gated applier: verbatim-`old`

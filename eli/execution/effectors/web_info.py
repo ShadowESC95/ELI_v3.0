@@ -36,7 +36,7 @@ def _h_morning_report(a, args):
             log.debug("suppressed exception", exc_info=True)
         return {"ok": True, "action": a, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_get_weather(a, args):
@@ -89,7 +89,7 @@ def _h_get_weather(a, args):
         return {"ok": True, "action": a, "content": str(result), "response": str(result)}
 
     except Exception as _e:
-        return {"ok": False, "action": a, "error": str(_e), "content": str(_e), "response": str(_e)}
+        return _raised(a, _e)
 
 
 _NEWS_FOLLOW_UP = {"action": "NEWS_FETCH", "arg": "topic",
@@ -236,7 +236,7 @@ def _h_news_fetch(a, args):
                                  shown, _NEWS_FOLLOW_UP)
 
     except Exception as _exc:
-        return {'ok': False, 'action': a, 'error': str(_exc), 'content': str(_exc), 'response': str(_exc)}
+        return _raised(a, _exc)
 
 
 def _h_web_search(a, args):
@@ -315,7 +315,7 @@ def _h_web_search(a, args):
                            for r in results if isinstance(r, dict)],
                 "follow_up": dict(_WEB_FOLLOW_UP)}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_web_fetch(a, args):
@@ -338,7 +338,7 @@ def _h_web_fetch(a, args):
         page = read_page(url)
     except Exception as e:
         msg = f"I couldn't read {url}: {e}. I won't guess at what it says."
-        return {"ok": False, "action": a, "url": url, "error": str(e), "content": msg, "response": msg}
+        return {**_raised(a, e, msg), "url": url}
     if not page["text"].strip():
         msg = f"{url} came back with no readable text (it may need a browser to run its scripts)."
         return {"ok": False, "action": a, "url": url, "content": msg, "response": msg}
@@ -350,7 +350,7 @@ def _h_web_fetch(a, args):
             "content": msg, "response": msg, "web_grounded": True}
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "MORNING_REPORT": _h_morning_report,

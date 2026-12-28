@@ -21,7 +21,7 @@ def _h_wake_enroll(a, args):
                 "evidence_source": "wakeword_enroll", "result": res}
     except Exception as e:
         msg = f"WAKE_ENROLL failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 
@@ -57,7 +57,7 @@ def _h_wake_set(a, args):
                 "evidence_source": "wakeword_set", "result": {"phrases": phrases}}
     except Exception as e:
         msg = f"WAKE_SET failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 
@@ -78,7 +78,7 @@ def _h_wake_train(a, args):
                 "evidence_source": "wakeword_train", "result": res}
     except Exception as e:
         msg = f"WAKE_TRAIN failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 
@@ -95,7 +95,7 @@ def _h_train_voice(a, args):
                 "evidence_source": "voice_training", "result": res}
     except Exception as e:
         msg = f"TRAIN_VOICE failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 def _h_speaker_enroll(a, args):
@@ -113,7 +113,7 @@ def _h_speaker_enroll(a, args):
         return {"ok": True, "action": a, "content": msg, "response": msg, "result": res}
     except Exception as e:
         msg = f"SPEAKER_ENROLL failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 def _h_list_speakers(a, args):
@@ -133,10 +133,10 @@ def _h_list_speakers(a, args):
         return {"ok": True, "action": a, "content": msg, "response": msg, "speakers": speakers}
     except Exception as e:
         msg = f"LIST_SPEAKERS failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "WAKE_ENROLL": _h_wake_enroll,

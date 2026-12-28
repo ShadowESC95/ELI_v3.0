@@ -149,10 +149,10 @@ def _h_resume_task(a, args):
         return {"ok": True, "action": a, "content": msg, "response": msg, "found": True,
                 "goal_id": g.goal_id, "days_stale": round(days, 1)}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 _register("RESUME_TASK", _h_resume_task)
 for _action, _fn in (("LIST_TASKS", _h_list_tasks), ("CANCEL_TASK", _h_cancel_task), ("RESCHEDULE_TASK", _h_reschedule_task)):

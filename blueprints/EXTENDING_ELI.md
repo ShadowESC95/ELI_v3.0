@@ -74,10 +74,10 @@ def _h_set_brightness(a, args):
         msg = f"Brightness set to {level}%."
         return {"ok": True, "action": a, "level": level, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)   # or _raised(a, e, "what to say instead"): keeps where it happened, for self-repair
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 _register("SET_BRIGHTNESS", _h_set_brightness)
 ```

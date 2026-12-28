@@ -50,6 +50,7 @@ Every list of actions sharing one of these is read from here (`Declared`).
 """
 from __future__ import annotations
 
+import traceback
 from collections import OrderedDict
 from collections.abc import Sequence, Set
 from typing import Any, Callable, Dict, Iterator
@@ -106,6 +107,15 @@ def handler(action: str, **facets: Any) -> Callable[[Handler], Handler]:
         register(action, fn, **facets)
         return fn
     return deco
+
+
+def raised(action: str, error: Exception, said: str | None = None) -> Dict[str, Any]:
+    """The result of an action that raised: the error in its own words, or `said`, and where in the code it happened, which
+    the failure record keeps for the repair (executor_enhanced._finish_run takes it off the result)."""
+    words = str(error) or type(error).__name__
+    said = words if said is None else said
+    return {"ok": False, "action": action, "error": words, "content": said, "response": said,
+            "traceback": "".join(traceback.format_exception(error))}
 
 
 def get(action: str) -> Handler | None:

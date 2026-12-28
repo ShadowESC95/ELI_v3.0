@@ -9,6 +9,7 @@ import subprocess
 import sys
 from typing import Any, Dict
 
+from eli.execution.effectors.registry import raised as _raised
 from eli.utils.log import get_logger
 from eli.utils.programs import find_program
 
@@ -28,8 +29,7 @@ def open_file_system(path: str = "~") -> Dict[str, Any]:
                 **({} if os.path.exists(target) else {"found": False})}
     except Exception as e:
         msg = "Failed to open file system."
-        return {"ok": False, "action": "OPEN_FILE_SYSTEM", "error": repr(e),
-                "content": msg, "response": msg}
+        return _raised("OPEN_FILE_SYSTEM", e, msg)
 
 
 def open_browser(url: str = "https://duckduckgo.com", urls: list | None = None) -> Dict[str, Any]:
@@ -57,8 +57,7 @@ def open_browser(url: str = "https://duckduckgo.com", urls: list | None = None) 
                 "content": msg, "response": msg}
     except Exception as e:
         msg = f"Failed to open browser: {e}"
-        return {"ok": False, "action": "OPEN_BROWSER", "error": repr(e),
-                "content": msg, "response": msg}
+        return _raised("OPEN_BROWSER", e, msg)
 
 
 def _run_ok(argv, timeout: int = 5) -> bool:
@@ -156,8 +155,7 @@ def volume_fallback(direction: str, delta: int = 10, level: int | None = None) -
             msg = f"I couldn't read the volume: {volume_problem()['reason'] or 'no audio tool on this system answered'}."
             return {"ok": False, "action": "VOLUME", "error": "volume_unreadable", "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": "VOLUME", "error": str(e),
-                "content": str(e), "response": str(e)}
+        return _raised("VOLUME", e)
 
     try:
         if direction == "set" and level is not None:
@@ -186,8 +184,7 @@ def volume_fallback(direction: str, delta: int = 10, level: int | None = None) -
                 if find_program(tool) and _run_ok(argv):
                     return _volume_done("Volume down")
     except Exception as e:
-        return {"ok": False, "action": "VOLUME", "error": str(e),
-                "content": str(e), "response": str(e)}
+        return _raised("VOLUME", e)
 
     from eli.utils import platform_compat as _pc_vol
     if _pc_vol.WINDOWS:

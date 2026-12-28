@@ -51,7 +51,7 @@ def _h_habit_status(a, args):
         msg = "\n".join(lines)
         return {"ok": True, "action": a, "content": msg, "response": msg, "rules": rules, "detected": detected, "usage": usage}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_lora_status(a, args):
@@ -69,7 +69,7 @@ def _h_lora_status(a, args):
                     "evidence_source": "lora_preflight", "result": pf}
         except Exception as e:
             msg = f"LORA_STATUS failed: {e}"
-            return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+            return _raised(a, e, msg)
 
 
 def _h_awareness_status(a, args):
@@ -82,7 +82,7 @@ def _h_awareness_status(a, args):
             return {"ok": True, "action": a, "content": msg, "response": msg,
                     "capability_count": state.capability_count}
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
 
 
 def _h_frontier_status(a, args):
@@ -104,7 +104,7 @@ def _h_frontier_status(a, args):
             }
         except Exception as e:
             msg = f"Frontier status failed: {type(e).__name__}: {e}"
-            return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+            return _raised(a, e, msg)
 
 
 def _h_cpu_usage(a, args):
@@ -151,7 +151,7 @@ def _h_cpu_usage(a, args):
                 return {"ok": False, "action": a, "error": "psutil missing", "content": msg, "response": msg}
             return {"ok": True, "action": a, "content": msg, "response": msg}
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
 
 
 def _h_memory_stats(a, args):
@@ -178,7 +178,7 @@ def _h_memory_stats(a, args):
                 log.debug("suppressed exception", exc_info=True)
             return {"ok": True, "action": a, "content": msg, "response": msg, "counts": counts}
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
 
 
 
@@ -217,7 +217,7 @@ def _h_hardware_profile(a, args):
             return {"ok": True, "action": a, "content": msg, "response": msg,
                     "hardware": hw, "recommendation": rec}
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
 
 
 def _h_ram_usage(a, args):
@@ -235,7 +235,7 @@ def _h_ram_usage(a, args):
         msg = "RAM info unavailable: psutil, which ELI needs, isn't installed (pip install psutil)."
         return {"ok": False, "action": a, "error": "psutil missing", "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_system_stats(a, args):
@@ -268,10 +268,10 @@ def _h_system_stats(a, args):
         msg = "System stats unavailable: psutil, which ELI needs, isn't installed (pip install psutil)."
         return {"ok": False, "action": a, "error": "psutil missing", "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "HABIT_STATUS": _h_habit_status,

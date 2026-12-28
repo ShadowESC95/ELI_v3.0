@@ -72,7 +72,7 @@ def _h_data_fabricator(a, args):
         msg = f"Opened file: {out_path}"
         return {"ok": True, "action": a, "path": str(out_path), "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 GIT_TIMEOUT_S = 30.0
@@ -181,7 +181,7 @@ def _h_show_diff(a, args):
             "content": msg, "response": msg}
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 
 def _h_say(a, args):

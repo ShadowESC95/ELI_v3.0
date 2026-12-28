@@ -30,7 +30,7 @@ def _h_ocr_image(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         msg = f"OCR result from {p.name}:\n\n{text}" if text else f"No text detected in {p.name}."
         return {"ok": True, "action": a, "content": msg, "response": msg, "text": text, "path": str(p)}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_analyze_image(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -166,10 +166,10 @@ def _h_analyze_csv(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
             result.setdefault("response", result.get("content"))
         return result
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "OCR_IMAGE": _h_ocr_image,

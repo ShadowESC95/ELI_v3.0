@@ -29,7 +29,7 @@ def _h_image_status(a, args):
         return {'ok': True, 'action': a, 'report': rep, 'content': txt, 'response': txt}
     except Exception as _e:
         msg = f"Image/status evidence failed: {_e!r}"
-        return {'ok': False, 'action': a, 'error': repr(_e), 'content': msg, 'response': msg}
+        return _raised(a, _e, msg)
 
 
 def _h_runtime_audit(a, args):
@@ -181,7 +181,7 @@ def _h_orchestration_status(a, args):
                 "evidence_source": "agent_orchestrator", "result": snap}
     except Exception as e:
         msg = f"ORCHESTRATION_STATUS failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 def _h_eli_identity_audit(a, args):
@@ -203,7 +203,7 @@ def _h_eli_identity_audit(a, args):
         }
     except Exception as e:
         msg = f"ELI identity audit failed: {type(e).__name__}: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 def _h_codebase_graph(a, args):
@@ -219,7 +219,7 @@ def _h_codebase_graph(a, args):
                 "result": {"graph": _cg.build_graph(), "question": question}}
     except Exception as e:
         msg = f"CODEBASE_GRAPH failed: {type(e).__name__}: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 def _h_autopilot_debug(a, args):
@@ -248,7 +248,7 @@ def _h_autopilot_debug(a, args):
                 "evidence_source": "autopilot_debugger", "result": verdict}
     except Exception as e:
         msg = f"AUTOPILOT_DEBUG failed: {type(e).__name__}: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 def _h_explain_gguf_diagnostics(a, args):
@@ -328,7 +328,7 @@ def _h_explain_last_response(a, args):
             "evidence_source": "last_trace+telemetry"}
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "IMAGE_STATUS": _h_image_status,

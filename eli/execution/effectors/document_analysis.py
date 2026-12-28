@@ -287,8 +287,7 @@ def _h_analyze_pdf(a, args):
     except Exception as e:
         import traceback as _tb
         log.debug(f"[ANALYZE_PDF] Fatal: {_tb.format_exc()}")
-        return {"ok": False, "action": a, "error": str(e),
-                "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_analyze_pdf_folder(a, args):
@@ -323,11 +322,11 @@ def _h_analyze_pdf_folder(a, args):
                       user_id=str(args.get("_user_id") or _rc_fa.user_id_var.get() or ""))
     except Exception as e:
         log.warning("[ANALYZE_PDF_FOLDER] failed", exc_info=True)
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
     return {"action": a, **out, "response": out["content"]}
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "ANALYZE_PDF": _h_analyze_pdf,

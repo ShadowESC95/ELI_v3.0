@@ -24,10 +24,10 @@ def _h_set_ai_mode(a, args):
         return {"ok": True, "action": a, "content": msg, "response": msg,
                 "mode": canonical, "mode_display": _md(canonical)}
     except Exception as _sme:
-        return {"ok": False, "action": a, "error": str(_sme), "content": str(_sme), "response": str(_sme)}
+        return _raised(a, _sme)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "SET_AI_MODE": _h_set_ai_mode,

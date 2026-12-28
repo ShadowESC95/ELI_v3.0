@@ -58,10 +58,10 @@ def _h_confirm_habit(a, args):
                     'evidence_source': 'habit_decline'}
     except Exception as _hx:
         msg = f"Habit update failed: {_hx}"
-        return {'ok': False, 'action': a, 'error': str(_hx), 'content': msg, 'response': msg}
+        return _raised(a, _hx, msg)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "CONFIRM_HABIT": _h_confirm_habit,

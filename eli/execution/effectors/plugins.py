@@ -103,7 +103,7 @@ def _h_plugin_status(a, args):
                 "installed": len(installed), "available": len(available)}
     except Exception as e:
         msg = f"Plugin status error: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 
@@ -154,7 +154,7 @@ def _h_plugin_install(a, args):
         msg = "\n".join(lines)
         return {"ok": True, "action": a, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -172,7 +172,7 @@ def _h_plugin_uninstall(a, args):
                 "content": result.get("content", str(result)),
                 "response": result.get("response", str(result))}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -204,7 +204,7 @@ def _h_plugin_list(a, args):
         return {"ok": True, "action": a, "count": len(plugins),
                 "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -228,7 +228,7 @@ def _h_plugin_search(a, args):
         return {"ok": True, "action": a, "count": len(matches),
                 "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -244,7 +244,7 @@ def _h_plugin_enable(a, args):
                 "content": result.get("content", str(result)),
                 "response": result.get("response", str(result))}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -260,7 +260,7 @@ def _h_plugin_disable(a, args):
                 "content": result.get("content", str(result)),
                 "response": result.get("response", str(result))}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 
@@ -280,7 +280,7 @@ def _h_mcp_list(a, args):
         msg = "\n".join(lines)
         return {"ok": True, "action": a, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_mcp_doctor(a, args):
@@ -294,7 +294,7 @@ def _h_mcp_doctor(a, args):
         msg = "\n".join(lines)
         return {"ok": report.get("ok", False), "action": a, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_mcp_remove(a, args):
@@ -310,7 +310,7 @@ def _h_mcp_remove(a, args):
                else "; ".join(result["problems"]))
         return {"ok": result["ok"], "action": a, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_mcp_add(a, args):
@@ -324,10 +324,10 @@ def _h_mcp_add(a, args):
                + (f" and search for '{name}'." if name else " to add one."))
         return {"ok": True, "action": a, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "MCP_ADD": _h_mcp_add,

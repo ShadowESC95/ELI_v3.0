@@ -84,7 +84,7 @@ def _h_convert_document(a, args):
             return {"ok": False, "action": a, "reason": "missing_tools", "missing_tools": ["pandoc"],
                     "error": "neither pandoc nor LibreOffice is installed", "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_list_dir(a, args):
@@ -109,7 +109,7 @@ def _h_list_dir(a, args):
                 "listed": [{"title": name, "ref": str(p / name.rstrip("/"))} for name in items[:50]],
                 "follow_up": {"action": "LIST_DIR", "arg": "path", "field": "ref"}}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_create_file(a, args):
@@ -176,7 +176,7 @@ def _h_create_file(a, args):
         _readback = p.read_text(encoding="utf-8")
     except Exception as _cf_e:
         msg = f"Could not create {p}: {_cf_e}"
-        return {"ok": False, "action": a, "error": str(_cf_e), "content": msg, "response": msg}
+        return _raised(a, _cf_e, msg)
     _rb_show = _readback if len(_readback) <= 2000 else _readback[:2000] + "…"
     _lines_written = len(_readback.splitlines())
     _matches = _readback.replace("\r\n", "\n") == content.replace("\r\n", "\n")
@@ -267,7 +267,7 @@ def _h_summarize_file(a, args):
         return {"ok": True, "action": a, "content": _sf_chat, "response": _sf_chat,
                 "saved_to": _sf_saved}
     except Exception as _se:
-        return {"ok": False, "action": a, "error": str(_se), "content": str(_se), "response": str(_se)}
+        return _raised(a, _se)
 
 
 def _h_undo(a, args):
@@ -300,7 +300,7 @@ def _h_undo(a, args):
     return {"ok": bool(done["back"]) and not done["failed"], "action": a, "content": msg, "response": msg}
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "UNDO": _h_undo,

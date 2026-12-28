@@ -18,7 +18,7 @@ def _h_keyboard(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
             return press_key(str(args["key"]))
         return {"ok": False, "action": a, "error": "No key or text specified", "content": "No key or text specified", "response": "No key or text specified"}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 @entry_point("os_control", "move and click the mouse")
@@ -109,7 +109,7 @@ def _h_set_clipboard(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         txt = str(args.get("text") or "").strip()
         return set_clipboard(txt)
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_get_clipboard(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -119,10 +119,10 @@ def _h_get_clipboard(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         msg = f"Clipboard: {txt[:200]}" if txt else "Clipboard is empty"
         return {"ok": True, "action": a, "content": msg, "response": msg, "text": txt}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "KEYBOARD": _h_keyboard,

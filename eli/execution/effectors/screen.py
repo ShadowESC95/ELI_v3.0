@@ -107,7 +107,7 @@ def _h_screen_read_analyze(a, args):
                 "ocr_text": _sra.get("ocr_text", ""),
                 "screenshot_path": ss_path, "depth": depth}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_screen_locate(a, args):
@@ -146,9 +146,7 @@ def _h_screen_locate(a, args):
         payload.update({"ok": ok, "action": a, "content": msg, "response": msg})
         return payload
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e),
-                "content": f"Screen locator failed: {e}",
-                "response": f"Screen locator failed: {e}"}
+        return _raised(a, e, f"Screen locator failed: {e}")
 
 
 def _h_screenshot(a, args):
@@ -162,10 +160,10 @@ def _h_screenshot(a, args):
             return {**result, "action": a, "error": why, "attempts": attempts, "content": msg, "response": msg}
         return result
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "AMBIENT_VISION": _h_ambient_vision,

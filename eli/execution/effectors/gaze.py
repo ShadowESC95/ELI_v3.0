@@ -32,7 +32,7 @@ def _h_gaze_status(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         msg = "\n".join(lines)
         return {"ok": True, "action": a, "content": msg, "response": msg, "status": st}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_gaze_enable(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -61,7 +61,7 @@ def _h_gaze_enable(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         result["action"] = a
         return result
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_gaze_disable(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -74,7 +74,7 @@ def _h_gaze_disable(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         result["action"] = a
         return result
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_gaze_calibrate(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -98,7 +98,7 @@ def _h_gaze_calibrate(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": True, "action": a, "content": msg, "response": msg,
                 "calibration_path": str(cal_path), "needs_calibration": needs_calibration()}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_gaze_click(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -110,10 +110,10 @@ def _h_gaze_click(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         _res.setdefault("action", a)
         return _res
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "GAZE_STATUS": _h_gaze_status,

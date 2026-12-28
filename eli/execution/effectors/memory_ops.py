@@ -192,7 +192,7 @@ def _h_message_time_query(a, args):
         try:
             return _when_said_answer(a, str((args or {}).get("topic") or "").strip(), args or {})
         except Exception as e:
-            return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+            return _raised(a, e)
     import sqlite3 as _sq3
     from datetime import datetime as _dt
     from eli.memory import get_memory as _mt_get_memory
@@ -234,8 +234,7 @@ def _h_message_time_query(a, args):
         return {"ok": True, "action": a, "content": msg, "response": msg,
                 "evidence_source": "conversation_turns"}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e),
-                "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 _GRAPH_LINE = re.compile(
@@ -332,7 +331,7 @@ def _h_memory_recall(a, args):
         return {"ok": True, "action": a, "hits": hits, "content": content, "response": content}
     except Exception as e:
         log.debug("memory recall failed", exc_info=True)
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_memory_forget(a, args):
@@ -455,7 +454,7 @@ def _h_memory_audit(a, args):
     return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "memory_audit"}
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 _register("MEMORY_FORGET", _h_memory_forget)
 _register("MEMORY_STORE", _h_memory_store)

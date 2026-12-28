@@ -6,7 +6,7 @@ REMOVE_EVENT, which answer from ELI's own calendar (eli.runtime.agenda).
 from __future__ import annotations
 
 from eli.core.worldclock import describe
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -34,7 +34,7 @@ def _h_calendar(a, args):
     except Exception as e:
         log.debug("agenda action failed", exc_info=True)
         msg = f"The calendar could not be read or written: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
 
 def _h_time(a, args):

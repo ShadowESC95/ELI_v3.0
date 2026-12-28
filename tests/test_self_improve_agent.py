@@ -72,6 +72,37 @@ def test_only_failures_with_a_traceback_into_eli_become_repair_steps_and_never_t
     assert "SOME_ACTION" in task and "KeyError" in task
 
 
+@pytest.mark.parametrize("caught", [False, True])
+def test_an_action_that_crashes_is_a_repair_step_at_the_line_that_crashed(caught):
+    """The crash was recorded by its message alone ("too many values to unpack"), so no fault in an action was ever a
+    repair step; the tests above write the traceback themselves. A real crash in ELI's code, through execute()."""
+    from eli.execution import executor_enhanced as EX
+    from eli.execution.effectors import registry
+    from eli.runtime.evidence_ledger import recent_events
+    name = f"A_TEST_ONLY_CRASH_{caught}".upper()
+
+    def handler(a, args):
+        try:
+            return {"ok": True, "content": EX._format_cognition_status(None)}
+        except Exception as e:
+            if not caught:
+                raise
+            return registry.raised(a, e, "I couldn't read that.")
+
+    registry.register(name, handler, offered=False)
+    try:
+        result = EX.execute(name, {"n": 1})
+    finally:
+        registry._HANDLERS.pop(name), registry._DECLARED.pop(name)
+        registry._VERSION[0] += 1
+    assert not result["ok"] and "traceback" not in result and "File " not in str(result)
+    assert not any('File "' in str(e) for e in recent_events(limit=5))
+    (failure, ev), = [(f, ev) for f, ev in SI.get_self_improvement()._repairable_failures(50) if ev["action"] == name]
+    assert "NoneType" in failure["error"] and "Traceback" not in failure["error"], "the message people see stays short"
+    assert ev["file"] == "eli/execution/executor_enhanced.py" and ev["args"] == {"n": 1}
+    assert "report.get(" in (EX.Path(EX.__file__).read_text(encoding="utf-8").splitlines()[ev["line"] - 1])
+
+
 def test_with_no_model_loaded_self_repair_proposes_nothing_and_keeps_no_step_finished(fresh_engine):
     """Every step ran with nothing behind it and was kept as finished, so a later run with a model skipped it."""
     eng = fresh_engine

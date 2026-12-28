@@ -20,9 +20,9 @@ def _h_speak(a, args):
         msg = f"Not said aloud: {why}."
         return {"ok": False, "action": a, "error": why, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 _register("SPEAK", _h_speak)

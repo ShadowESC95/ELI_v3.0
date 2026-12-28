@@ -189,7 +189,7 @@ def _h_open_file_system(a, args):
         }
 
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_open_media_hub(a, args):
@@ -218,7 +218,7 @@ def _h_open_media_hub(a, args):
         music_dir = known_user_dir("music") or os.path.expanduser("~/Music")
         return open_file_system(music_dir)
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 _APP_NAME_KEYS = ("name", "app", "app_name", "application", "target", "program")
@@ -293,7 +293,7 @@ def _h_open_ide(a, args):
     return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "OPEN_APP": _h_open_app,

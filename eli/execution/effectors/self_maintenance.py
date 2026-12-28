@@ -31,7 +31,7 @@ def proactive_start() -> Dict[str, Any]:
     except Exception as e:
         log.warning("[PROACTIVE] the daemon did not start", exc_info=True)
         msg = f"The proactive daemon did not start: {e}"
-        return {"ok": False, "action": "PROACTIVE_START", "error": repr(e), "content": msg, "response": msg}
+        return _raised("PROACTIVE_START", e, msg)
     st = daemon_status()
     msg = "Proactive daemon started." if st["running"] else f"The proactive daemon did not start. {_said(st)}"
     return {"ok": bool(st["running"]), "action": "PROACTIVE_START", "running": st["running"],
@@ -53,7 +53,7 @@ def proactive_stop() -> Dict[str, Any]:
 __all__ = ['proactive_status', 'proactive_start', 'proactive_stop']
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 
 def _h_proactive_status(a, args):
@@ -61,21 +61,21 @@ def _h_proactive_status(a, args):
         st = proactive_status()
         return {"ok": True, "action": a, **st}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_proactive_start(a, args):
     try:
         return {**proactive_start(), "action": a}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_proactive_stop(a, args):
     try:
         return {**proactive_stop(), "action": a}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 _register("PROACTIVE_STATUS", _h_proactive_status)

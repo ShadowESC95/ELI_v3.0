@@ -26,7 +26,7 @@ def _h_set_alarm(a, args):
         except Exception as e:
             log.debug("reminder failed", exc_info=True)
             msg = f"The reminder could not be saved: {e}"
-            return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+            return _raised(a, e, msg)
     try:
         duration = args.get("duration") or args.get("seconds")
         alarm_time = args.get("time") or args.get("alarm_time")
@@ -91,10 +91,10 @@ def _h_set_alarm(a, args):
         else:
             return {"ok": False, "action": a, "error": "No duration or time specified", "content": "No duration or time specified", "response": "No duration or time specified"}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "SET_ALARM": _h_set_alarm,

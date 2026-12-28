@@ -22,7 +22,7 @@ def _h_mcp_status(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         st = _client().status()
     except Exception as e:
         msg = f"Couldn't read the MCP configuration: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
     if not st["configured"]:
         msg = ("No MCP servers are configured yet, so I have no external tools beyond my own. "
@@ -47,7 +47,7 @@ def _h_mcp_tools(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         tools = _client().list_tools(refresh=bool(args.get("refresh")))
     except Exception as e:
         msg = f"Couldn't list MCP tools: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
     if not tools:
         msg = ("I can't see any MCP tools right now — either nothing is configured, "
@@ -76,7 +76,7 @@ def _h_mcp_call(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
         res = _client().call_tool(tool, arguments)
     except Exception as e:
         msg = f"MCP call failed: {e}"
-        return {"ok": False, "action": a, "error": str(e), "content": msg, "response": msg}
+        return _raised(a, e, msg)
 
     if not res.get("ok"):
         reason = str(res.get("error") or "the tool call failed")
@@ -88,7 +88,7 @@ def _h_mcp_call(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "action": a, "tool": tool, "content": body, "response": body}
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "MCP_STATUS": _h_mcp_status,

@@ -324,13 +324,13 @@ def repair_evidence(failure: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """
     if str(failure.get("source") or "").strip().lower() == "anomaly":
         return None
-    error = _safe_str(failure.get("error")).strip()
+    ctx = _failure_context(failure)
+    error = _safe_str(ctx.get("traceback") or failure.get("error")).strip()
     if not error:
         return None
     where = _traceback_location(error)
     if where is None:
         return None
-    ctx = _failure_context(failure)
     intent = ctx.get("intent") if isinstance(ctx.get("intent"), dict) else {}
     capsule = ctx.get("capsule") if isinstance(ctx.get("capsule"), dict) else {}
     action = failure_action(failure)

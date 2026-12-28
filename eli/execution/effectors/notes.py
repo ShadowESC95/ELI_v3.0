@@ -75,7 +75,7 @@ def _h_list_notes(a, args):
                 msg = f"Found {len(hits)} note(s) matching '{query}':\n" + "\n".join(f"  {h}" for h in hits[:20])
             return {"ok": True, "action": a, "hits": hits, "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
 def _h_write_note(a, args):
@@ -100,7 +100,7 @@ def _h_write_note(a, args):
     return {"ok": True, "action": "WRITE_NOTE", "path": str(daily), "content": f"Wrote note to {daily}"}
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "LIST_NOTES": _h_list_notes,

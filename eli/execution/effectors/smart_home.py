@@ -84,10 +84,10 @@ def _h_smart_home(a, args):
         msg = f"I don't have a device, room, or scene called '{device}'."
         return {"ok": False, "action": a, "error": "not_found", "content": msg, "response": msg}
     except Exception as e:
-        return {"ok": False, "action": a, "error": str(e), "content": str(e), "response": str(e)}
+        return _raised(a, e)
 
 
-from eli.execution.effectors.registry import register as _register
+from eli.execution.effectors.registry import raised as _raised, register as _register
 
 for _action, _fn in {
     "SMART_HOME": _h_smart_home,
