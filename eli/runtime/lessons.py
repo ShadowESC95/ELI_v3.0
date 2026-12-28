@@ -109,7 +109,6 @@ CREATE TABLE IF NOT EXISTS lessons (
     before_json TEXT,
     after_json TEXT,
     state TEXT,
-    goal_id TEXT,
     judged_at REAL
 );
 """
@@ -117,7 +116,7 @@ _ADDED = (("category", "TEXT"), ("scope", "TEXT"), ("baseline_rate", "REAL"), ("
           ("siblings", "TEXT"), ("transfer_checks", "INTEGER NOT NULL DEFAULT 0"),
           ("transfer_helped", "INTEGER NOT NULL DEFAULT 0"), ("kind", "TEXT"), ("unit", "TEXT"), ("lever", "TEXT"),
           ("lever_args", "TEXT"), ("evidence_z", "REAL"), ("before_json", "TEXT"), ("after_json", "TEXT"),
-          ("state", "TEXT"), ("goal_id", "TEXT"), ("judged_at", "REAL"))
+          ("state", "TEXT"), ("judged_at", "REAL"))
 _OPEN_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS idx_lessons_open ON lessons(kind, unit) WHERE state = 'open'"
 
 _LEVERS: Dict[str, Any] = {"at": 0.0, "where": "", "map": {}}
@@ -885,7 +884,7 @@ def scope_from_history(action: str, *, days: float = 14.0, min_runs: int = 4) ->
 
 def _lever_rows(conn: sqlite3.Connection, where: str, args: Tuple[Any, ...] = ()) -> List[Dict[str, Any]]:
     names = ("id", "kind", "unit", "lever", "lever_args", "evidence_z", "before_json", "after_json", "state",
-             "goal_id", "created_at", "expires_at", "judged_at", "trigger_text")
+             "created_at", "expires_at", "judged_at", "trigger_text")
     rows = conn.execute(f"SELECT {', '.join(names)} FROM lessons WHERE lever IS NOT NULL AND {where}", args).fetchall()
     out = []
     for r in rows:
@@ -996,10 +995,6 @@ def open_lever(kind: str, unit: str, lever_name: str, *, evidence: Dict[str, Any
         except sqlite3.IntegrityError:
             return None
         lid = int(cur.lastrowid)
-        if lever_name == REPAIR:
-            goal_id = _open_repair_goal(lid, kind, unit, before)
-            if goal_id:
-                conn.execute("UPDATE lessons SET goal_id = ? WHERE id = ?", (goal_id, lid))
         conn.commit()
     finally:
         if own:
@@ -1015,35 +1010,6 @@ def _settled_in_words(before: Dict[str, float]) -> str:
     peers = before["peer_right"] / before["peer_n"] if before.get("peer_n") else None
     return (f"{int(before['right'])} of {int(before['n'])} settled right"
             + (f" against {peers:.0%} for the rest" if peers is not None else ""))
-
-
-def _open_repair_goal(lesson_id: int, kind: str, unit: str, before: Dict[str, float]) -> str:
-    """One goal for a failing part, with its evidence, waiting for the owner's yes (proposal only)."""
-    try:
-        from eli.planning.goal_store import upsert_goal
-        evidence = _settled_in_words(before)
-        goal = upsert_goal({"title": f"Repair {kind} {unit}", "objective": f"{kind} {unit}: {evidence}",
-                            "enabled": False, "autonomy_mode": "proposal_only", "status": "proposed",
-                            "tags": ["repair", "lesson"], "success_criteria": ["no longer shown worse than its peers"],
-                            "metadata": {"lesson_id": int(lesson_id), "kind": kind, "unit": unit, "evidence": before}})
-        return str(goal.goal_id)
-    except (ImportError, OSError, ValueError, TypeError, AttributeError) as failure:
-        log.debug("repair goal not opened: %s", failure)
-        return ""
-
-
-def _close_repair_goal(goal_id: str) -> None:
-    if not goal_id:
-        return
-    try:
-        from eli.planning.goal_store import update_goal
-
-        def _done(goal):
-            goal.status = "done"
-            goal.enabled = False
-        update_goal(goal_id, _done)
-    except (ImportError, OSError, ValueError, TypeError, AttributeError) as failure:
-        log.debug("repair goal not closed: %s", failure)
 
 
 def _part_counts(kind: str, unit: str, since: float = 0.0, *, under: str = "") -> Tuple[Tuple[float, float], Tuple[float, float]]:
@@ -1147,8 +1113,6 @@ def _review_levers(conn: sqlite3.Connection, now: float, out: Dict[str, int]) ->
         conn.execute("UPDATE lessons SET state = ?, judged_at = ?, status = ?, retired_reason = ? WHERE id = ?",
                      (state, now, "active" if state == KEPT else "retired", state, int(lesson["id"])))
         out[state] = out.get(state, 0) + 1
-        if lesson["lever"] == REPAIR:
-            _close_repair_goal(str(lesson.get("goal_id") or ""))
         _settle_figure(int(lesson["id"]), state in (KEPT, RELEASED, CLOSED), state)
     for lesson in _lever_rows(conn, "state = ?", (KEPT,)):
         try:
@@ -1164,15 +1128,25 @@ def _review_levers(conn: sqlite3.Connection, now: float, out: Dict[str, int]) ->
 
 
 def _open_one(conn: sqlite3.Connection, now: float, out: Dict[str, int]) -> None:
-    """At most one new lesson per review: for the most strongly flagged part with no lever in force."""
+    """At most one new lesson per review: for the most strongly flagged part with no lever in force. A part judged
+    before is taken on what it did since: what it did before then was that lesson's evidence."""
     from eli.cognition import epistemics as _ep
     in_force = levers(conn=conn)
+    judged = {(r["kind"], r["unit"]): float(r["judged_at"])
+              for r in _lever_rows(conn, "judged_at IS NOT NULL ORDER BY judged_at")}
     candidates: List[Tuple[float, str, Dict[str, Any]]] = []
     for kind in (_ep.ROUTE, _ep.ANSWER, ACTION):
         try:
             for f in _flagged(kind):
-                if (kind, f["unit"]) not in in_force:
-                    candidates.append((float(f.get("z") or 0.0), kind, f))
+                part = (kind, f["unit"])
+                if part in in_force:
+                    continue
+                if part in judged:
+                    mine, peers = _part_counts(*part, judged[part])
+                    if _verdict(mine, peers) is not True:
+                        continue
+                    f = {**f, "right": mine[0], "n": mine[1], "peer_right": peers[0], "peer_n": peers[1]}
+                candidates.append((float(f.get("z") or 0.0), kind, f))
         except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, sqlite3.Error):
             log.debug("parts of %s not ranked", kind, exc_info=True)
     if not candidates:

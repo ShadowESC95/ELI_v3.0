@@ -767,11 +767,12 @@ class SelfImprovementEngine:
 
     def _retire_empty_repairs(self) -> None:
         """A self-repair goal with no fix waiting for a yes (none was ever made, or it was answered) has nothing to do: it
-        is given up, and says so."""
-        from eli.planning.goal_store import list_active_goals, update_goal
+        is given up, and says so. So is one a version before made beside a lesson, which is that work's record."""
+        from eli.planning.goal_execution import own_goal_kind
+        from eli.planning.goal_store import load_goals, update_goal
         waiting = {int(c["id"]) for c in self.waiting_candidates()}
-        for goal in list_active_goals():
-            if not goal.goal_id.startswith("selfrepair_"):
+        for goal in load_goals():
+            if own_goal_kind(goal) not in ("self_repair", "lesson") or goal.status not in ("active", "queued", "running", "proposed"):
                 continue
             named = ((goal.metadata.get("route") or {}).get("args") or {}).get("candidate_ids") or []
             if waiting & {int(n) for n in named}:

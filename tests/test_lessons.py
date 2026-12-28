@@ -273,14 +273,21 @@ def test_a_held_path_is_held_whatever_its_figure_and_released_after_a_half_life(
     assert not lessons.held("answer", "bus_fast") and _fast_path_stands(_FAST_PATH_LINE + 0.1)
 
 
-def test_a_part_with_no_lever_of_its_own_gets_one_repair_goal_closed_when_it_recovers(stores):
+def test_a_part_with_no_lever_of_its_own_is_one_open_repair_closed_when_it_recovers(stores):
+    """It also made a goal that was switched off, was never listed, and that a yes to would have done nothing."""
     from eli.planning.goal_store import load_goals
-    lid = lessons.open_lever("claim", "inferred", lessons.REPAIR,
-                             evidence={"right": 2, "n": 20, "peer_right": 60, "peer_n": 80, "z": 3.1})
-    [goal] = [g for g in load_goals() if "repair" in g.tags]
-    assert goal.status == "proposed" and not goal.enabled and "2 of 20" in goal.objective
-    assert goal.metadata["lesson_id"] == lid
-    assert lessons.open_lever("claim", "inferred", lessons.REPAIR, evidence={}) is None, "one per part"
+    _routes("bad", 20, 2, via="fallback.chat")
+    _routes("rest", 80, 76, via="parser.frame")
+    assert lessons.open_lever("route", "fallback.chat", lessons.REPAIR,
+                              evidence={"right": 2, "n": 20, "peer_right": 76, "peer_n": 80, "z": 3.1})
+    assert load_goals() == []
+    assert lessons.open_lever("route", "fallback.chat", lessons.REPAIR, evidence={}) is None, "one per part"
+    assert lessons.review().get(lessons.CLOSED) is None and lessons.lever("route", "fallback.chat") == lessons.REPAIR
+    _routes("mended", 40, 38, via="fallback.chat")
+    assert lessons.review().get(lessons.CLOSED) == 1 and lessons.lever("route", "fallback.chat") == ""
+    assert lessons.review().get("opened") is None, "it was opened again at once on the figures from before it recovered"
+    _routes("again", 20, 2, via="fallback.chat")
+    assert lessons.review().get("opened") == 1 and lessons.report()[0]["evidence"]["n"] == 20, "on what it did since"
 
 
 def test_an_action_with_a_proven_alternative_runs_it_first_under_its_lever(stores):
@@ -709,10 +716,13 @@ def test_a_self_repair_with_no_fix_waiting_is_given_up_and_counts_against_no_tas
     for name, route in (("empty", {}), ("waits", {"candidate_ids": [fix]}), ("answered", {"candidate_ids": [answered]})):
         goal_store.upsert_goal(GoalSpec(title=f"Self-repair: {name}", goal_id=f"selfrepair_{name}", metadata={
             "route": {"action": "APPROVE_CANDIDATE", "args": route}} if route else {}))
+    goal_store.upsert_goal(GoalSpec(title="Repair action PLAY_KITE", goal_id="goal_old", enabled=False, status="proposed",
+                                    tags=["repair", "lesson"], metadata={"lesson_id": 3}))
     goal_store.upsert_goal(GoalSpec(title="sort the kites", goal_id="mine", status="done", metadata={"work": {"status": "done"}}))
     si.analyze_and_improve()
     goals = {g.goal_id: g for g in goal_store.load_goals()}
     assert {n: goals[f"selfrepair_{n}"].status for n in ("empty", "waits", "answered")} == {
         "empty": "stopped", "waits": "active", "answered": "stopped"}
+    assert goals["goal_old"].status == "stopped", "one made beside a lesson, which nobody could act on"
     assert "given up: no fix was made that could be applied" in work_loop.report(goals["selfrepair_empty"])
     assert work_loop._done_share("") == (1.0, 1), "how the owner's tasks end is not measured on ELI's own"
