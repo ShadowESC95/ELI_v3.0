@@ -361,7 +361,7 @@ def cannot_take(text: Any, intent: Any) -> str:
     from eli.execution.shell_gate import written_for_the_shell
     for key in ("name", "app", "target", "path"):
         value = given.get(key, "")
-        if value and " " in value and written_for_the_shell(value) and not _is_here(value):
+        if value and " " in value and written_for_the_shell(value) and not _is_here(value) and not _place_with_spaces(value):
             return f"{value!r} is a line for the shell, not a {'place' if key == 'path' else 'name'}"
     if action.endswith("_APP") and _is_folder(given.get("name", "")):
         return f"{given['name']!r} is a folder, not an app"
@@ -369,6 +369,17 @@ def cannot_take(text: Any, intent: Any) -> str:
     if query and _looks_online(action) and on_this_machine(query) and not _WEB_SAID.search(str(text or "")):
         return f"{query!r} is on this machine, not on the web"
     return ""
+
+
+def _place_with_spaces(value: str) -> bool:
+    """A path not there yet whose name holds spaces ("make a folder called blue boat"): its first word is no program on this
+    machine, and without its slashes nothing in it is the shell's."""
+    import os
+    import shutil
+    from eli.execution.shell_gate import written_for_the_shell
+    from eli.runtime.command_splitter import holds_more_than_one
+    return not holds_more_than_one(value) and bool(re.match(r"~|\.{0,2}[\\/]|[A-Za-z]:[\\/]", value)) and not shutil.which(os.path.expanduser(value.split()[0])) \
+        and not written_for_the_shell(re.sub(r"[\\/]+", " ", value))
 
 
 def _looks_online(action: str) -> bool:

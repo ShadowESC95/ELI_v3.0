@@ -159,11 +159,12 @@ _A_THING_THEY_HAVE = re.compile(r"^(?:the|my|this|that|our|your|a|an)\s+", re.I)
 _IN_A_TITLE = frozenset(("the", "in", "on", "to", "for", "with", "from", "about", "into", "and", "or", "who", "how", "what", "when", "where", "this", "that"))
 
 
-def _held_by_a_player(name: str, command: str, players: Optional[list] = None) -> str:
-    """What is named, when a player that is open holds it ("resume dune" with it paused in a browser), or "". A word that is
-    none of the language and one letter out from a word of what is held is that word ("srtange" for "strange"). A name no
-    title has is still the thing in the player the command fits, playing for a pause and paused for a resume: a site may
-    show another title than the one said. "the server" and "the meeting" are not names of what plays."""
+def _named_to_a_player(name: str, command: str, players: Optional[list] = None) -> str:
+    """What is named to be paused or resumed, or "". A word that is none of the language and one letter out from a word of
+    what an open player holds is that word ("srtange" for "strange"). A name no title has is still a name: a site may show
+    another title, and only Linux lists its players here, so a pause is tried and says itself when nothing plays. A resume in
+    ordinary words needs something paused ("resume dune"), or it may be the user's own work. "the server" and "the meeting"
+    are not names of what plays."""
     from eli.integrations.media.cross_platform import query_matches_track
     from eli.integrations.mpris.playerctl_backend import list_player_infos
     from eli.perception.reply_language import is_an_english_word
@@ -176,11 +177,12 @@ def _held_by_a_player(name: str, command: str, players: Optional[list] = None) -
                         next((t for t in there if len(t) > 3 and one_edit_apart(w.lower(), t)), w) for w in name.split())
         if query_matches_track(said, artist, title):
             return said
-    fits = "playing" if command == "pause" else "paused"
     words = re.findall(r"[a-z']+", name.lower())
     named = not _NOT_AN_OBJECT.match(name) and not set(words) & (_NOT_IN_A_NAME - _IN_A_TITLE) and words[:1] not in (["and"], ["or"]) and not (
         _A_THING_THEY_HAVE.match(name) and all(is_an_english_word(w) for w in words))
-    return name if named and any(str(p.get("status")) == fits for p in players) else ""
+    if named and command != "pause" and all(is_an_english_word(w) for w in words):
+        named = any(str(p.get("status")) == "paused" for p in players)
+    return name if named else ""
 
 
 def _control(told: str, player: str, placed: bool, raw: str) -> Optional[Dict[str, Any]]:
@@ -232,7 +234,7 @@ def _control(told: str, player: str, placed: bool, raw: str) -> Optional[Dict[st
             continue
         if about or (about is False and not names_it):
             return go(action, command, command)
-        held = _held_by_a_player(obj, command) if command in ("pause", "play") and not names_it and not player else ""
+        held = _named_to_a_player(obj, command) if command in ("pause", "play") and not names_it and not player else ""
         if held or (command in ("pause", "play") and not names_it and not player and _THAT_PLAYS.search(obj)):
             what = re.sub(r"^(?:the|my|this|that)\s+", "", held or obj, flags=re.I).lower()
             return _mk("MEDIA_CONTROL", {"command": command, "target": what, "type": "dynamic"}, 0.9, matched_by=f"parser.{command}_named",

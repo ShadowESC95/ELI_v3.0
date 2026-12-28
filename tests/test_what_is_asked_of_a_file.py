@@ -65,6 +65,34 @@ def test_each_thing_named_and_everything_asked_of_it_is_kept(said, action, args)
     assert _asked(said) == (action, args)
 
 
+@pytest.mark.parametrize("said,action,key,at", [
+    ("create a folder called blue boat", "CREATE_FOLDER", "name", "~/blue boat"),
+    ("make a folder called made in japan", "CREATE_FOLDER", "name", "~/made in japan"),
+    ("create a folder in documents called blue boat", "CREATE_FOLDER", "name", "~/Documents/blue boat"),
+    ("create a folder called blue boat in documents", "CREATE_FOLDER", "name", "~/Documents/blue boat"),
+    ("create a file called tide tables.txt containing high at noon", "CREATE_FILE", "path", "tide tables.txt"),
+    ("write a file called plan.md in documents", "CREATE_FILE", "path", "~/Documents/plan.md"),
+    ("read the file tide tables.txt", "READ_FILE", "path", "tide tables.txt"),
+    ("open the file tide tables.txt", "OPEN_FILE_SYSTEM", "path", "tide tables.txt"),
+    ("open tide tables.pdf", "OPEN_FILE_SYSTEM", "path", "tide tables.pdf"),
+    ("make a folder called blue boat and a file called tides.txt", "EXECUTE_GOAL", "goal", "make a folder called blue boat and a file called tides.txt"),
+    ("create a folder called salt and pepper", "CREATE_FOLDER", "name", "~/salt and pepper"),
+    ("open your summary.md", "OPEN_FILE_SYSTEM", "path", "summary.md"),
+    ("open ~/kite/tide tables.txt and read it", "MULTI_COMMAND", "commands", ["open ~/kite/tide tables.txt", "read it"]),
+])
+def test_a_name_with_spaces_is_the_whole_name(home, said, action, key, at):
+    """Any path with a space was taken for a line of the shell, so "make a folder called blue boat" made none and was
+    answered as talk, and "tide tables.txt" was written to "tables.txt"."""
+    out = route(said)
+    assert (out["action"], out["args"][key]) == (action, str(home / at[2:]) if str(at).startswith("~/") else at), out
+
+
+def test_a_line_of_the_shell_is_still_no_name(home):
+    from eli.execution.route_contracts import cannot_take
+    for line in ("ls ~/kite | wc -l", "~/kite; rm -rf ~/notes", "/kite --force", f"{os.path.realpath(os.sys.executable)} gate.py"):
+        assert cannot_take("make a folder", {"action": "CREATE_FOLDER", "args": {"name": line}}), line
+
+
 @pytest.mark.parametrize("said", [
     "have you read the hobbit", "can you read pdfs", "i read a good book about files", "the documents are templates",
     "ls /tmp should not be blocked", "summarise the idea of gravity in one sentence",

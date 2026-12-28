@@ -643,7 +643,10 @@ def _classify_open(obj: str, article: str = "") -> Tuple[str, Any]:
     if web is not None:
         return "web", web
     from eli.execution.portable_intent_contract import _FILE_EXTENSIONS
-    a_file = _A_FILE_NAME.match(obj)
+    named = re.sub(r"^(?:(?:my|your|our)\s+)?(?:(?:file|document)\s+)?(?:(?:called|named)\s+)?", "", obj, flags=re.I)
+    a_file = _A_FILE_NAME.match(obj) or _A_FILE_NAME.match(re.sub(r"\s+(?!(?:and|then|with|in|on|to|for|from|as)\s)", "_", named))
+    if a_file and a_file.group("ext").lower() in _FILE_EXTENSIONS:
+        obj = named  # "open the file harbour plans.txt"
     place = _place(obj) or (obj if _FOLDER.search(obj) or (a_file and a_file.group("ext").lower() in _FILE_EXTENSIONS) else "")
     if place:
         return "place", place

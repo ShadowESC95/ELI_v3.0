@@ -3887,25 +3887,26 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                       f"{action!r} — degrading open (non-fatal): {_gate_err}")
 
 
-        try:
-            _p45_action = _phase45_action_name(action)
-            if runs_with_no_model(_p45_action, args):
-                _p45_started = time.perf_counter()
+        _p45_action = _phase45_action_name(action)
+        if runs_with_no_model(_p45_action, args):
+            _p45_started = time.perf_counter()
+            try:
                 _p45_raw = execute_action(_p45_action, args or {})
-                _p45_result = _phase45_force_direct_result(_p45_action, _p45_raw)
-                try:
-                    self._learn_from_result(intent, _p45_result, source=source)
-                except Exception as _p45_learn_err:
-                    log.debug(f"[PHASE45] learn skipped: {_p45_learn_err}")
-                try:
-                    if _p45_result.get("response"):
-                        self._store_assistant_turn(str(_p45_result.get("response") or ""))
-                except Exception as _p45_store_err:
-                    log.debug(f"[PHASE45] store skipped: {_p45_store_err}")
-                log.debug(f"[PHASE45] direct command {_p45_action} completed in {time.perf_counter() - _p45_started:.3f}s")
-                return _p45_result
-        except Exception as _p45_err:
-            log.debug(f"[PHASE45] direct command fastpath failed: {_p45_err}")
+            except Exception as _p45_err:  # said as it is: carried on, the turn ran the command a second time
+                log.warning(f"[PHASE45] {_p45_action} raised", exc_info=True)
+                _p45_raw = {"ok": False, "action": _p45_action, "error": f"{_p45_action.replace('_', ' ').capitalize()} did not finish: {_p45_err}"}
+            _p45_result = _phase45_force_direct_result(_p45_action, _p45_raw)
+            try:
+                self._learn_from_result(intent, _p45_result, source=source)
+            except Exception as _p45_learn_err:
+                log.debug(f"[PHASE45] learn skipped: {_p45_learn_err}")
+            try:
+                if _p45_result.get("response"):
+                    self._store_assistant_turn(str(_p45_result.get("response") or ""))
+            except Exception as _p45_store_err:
+                log.debug(f"[PHASE45] store skipped: {_p45_store_err}")
+            log.debug(f"[PHASE45] direct command {_p45_action} completed in {time.perf_counter() - _p45_started:.3f}s")
+            return _p45_result
 
         bus_result = None
         bus_memory_context = ""
@@ -3923,75 +3924,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 if _corr_result is not None:
                     return _corr_result
             _qclass = 'GENERAL'
-        _quick_silent_actions = {"VOLUME", "KEYBOARD"
-}
-        _action_upper_fast = str(action or "").upper().strip()
-        if _action_upper_fast in _quick_silent_actions:
-            try:
-                _quick_result = execute_action(action, args)
-            except Exception as _quick_err:
-                _quick_msg = str(_quick_err)
-                return {
-                    "ok": False,
-                    "action": _action_upper_fast,
-                    "content": _quick_msg,
-                    "response": _quick_msg,
-                    "trace": trace,
-                    "meta": {
-                        "response_mode": "error",
-                        "suppress_gui_response": False,
-                        "quick_control": True,
-                    },
-                }
-
-            if not isinstance(_quick_result, dict):
-                _quick_result = {
-                    "ok": bool(_quick_result),
-                    "content": "" if _quick_result is None else str(_quick_result),
-                    "response": "" if _quick_result is None else str(_quick_result),
-                }
-
-            _quick_ok = bool(_quick_result.get("ok", False))
-            _quick_visible = str(
-                _quick_result.get("content")
-                or _quick_result.get("response")
-                or _quick_result.get("error")
-                or ""
-            ).strip()
-
-            if _quick_ok:
-                return {
-                    "ok": True,
-                    "action": _action_upper_fast,
-                    "content": "",
-                    "response": "",
-                    "silent": True,
-                    "handled": True,
-                    "trace": trace,
-                    "evidence_used": True,
-                    "meta": {
-                        "response_mode": "silent",
-                        "suppress_gui_response": True,
-                        "quick_control": True,
-                        "executor_content": _quick_visible,
-                    },
-                }
-
-            _quick_err_text = _quick_visible or f"{_action_upper_fast} failed"
-            return {
-                "ok": False,
-                "action": _action_upper_fast,
-                "content": _quick_err_text,
-                "response": _quick_err_text,
-                "trace": trace,
-                "meta": {
-                    "response_mode": "error",
-                    "suppress_gui_response": False,
-                    "quick_control": True,
-                    "executor_content": _quick_visible,
-                },
-            }
-
         try:
             from eli.cognition.reasoning_modes import canonical_mode as _eli_mode_key
             _eli_proc_mode = _eli_mode_key(reasoning_mode)

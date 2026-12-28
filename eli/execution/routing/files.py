@@ -19,6 +19,8 @@ _PATH_START = re.compile(r"(?<![\w/~.§])(?:~/|~(?=\s|$)|\.{1,2}/|[A-Za-z]:[\\/]
 _AN_EXTENSION = rf"\.(?:{'|'.join(sorted(_FILE_EXTENSIONS, key=len, reverse=True))})"
 _TO_AN_EXTENSION = re.compile(rf"[^\n\"'<>,;|*?]*?{_AN_EXTENSION}(?![\w/]|\.\w)", re.I)
 _A_NAME = re.compile(rf"[\"“'‘](?P<quoted>[^\"”'’\n]{{1,120}}{_AN_EXTENSION})[\"”'’]|(?<![\w@/\\.~§-])(?P<bare>\w[\w()&+-]*(?:\.[\w-]+)*{_AN_EXTENSION})(?![\w/]|\.\w)", re.I)
+_NOT_OF_A_NAME = r"(?!(?:called|named|titled|and|with|containing|to|as|in|into|inside|is|was|that|then|for|from|or|of|on|at)\s)"
+_A_SPACED_NAME = re.compile(rf"(?P<led>\b(?:called|named|titled|file|document|spreadsheet)\s+)(?P<name>{_NOT_OF_A_NAME}\w[\w()&+'-]*(?:\s{_NOT_OF_A_NAME}[\w()&+'-]+){{1,5}}{_AN_EXTENSION})(?![\w/]|\.\w)", re.I)
 _GOES_ON = re.compile(r"\s(?:called|named|and|with|containing|to|as|in|into|is|was|that|then|for|from)\s|(?:\S+\s+){6}", re.I)
 _MARK = re.compile(r"§(\d+)§")
 
@@ -61,7 +63,8 @@ def _named(text: str) -> Tuple[str, List[str]]:
             out += line[at:start.start() - quoted] + _mark(path)
             at = start.start() + len(path) + (1 if quoted and line[start.start() + len(path):][:1] in ('"', "'", "`", "”", "’") else 0)
         lines.append(out + line[at:])
-    return _A_NAME.sub(lambda m: _mark(m.group("quoted") or m.group("bare")), "\n".join(lines)), names
+    text = _A_SPACED_NAME.sub(lambda m: m.group("led") + _mark(m.group("name")), "\n".join(lines))  # "a file called harbour plans.txt"
+    return _A_NAME.sub(lambda m: _mark(m.group("quoted") or m.group("bare")), text), names
 
 
 def own_file(phrase: str) -> Optional[str]:
@@ -134,7 +137,9 @@ _TO_BE_WRITTEN = re.compile(r"^(?:an?|some|your|the)\s+(?:[\w-]+\s+){0,3}(?:poem
                             r"script|program|song|outline|overview|table|schedule|speech)\b", re.I)
 
 _MAKES_A_FOLDER = re.compile(r"^(?:(?:create|make|add|start|set\s+up)\s+(?:me\s+)?(?:(?:a|an|the|another)\s+)?(?:(?:new|empty)\s+)*(?:folder|directory|dir)\b(?!\s+(?:structure|tree|layout|system)\b)|new\s+(?:folder|directory)\b|mkdir\b(?:\s+-p\b)?)(?P<rest>.*)$", re.I)
-_WHERE_IT_GOES = re.compile(r"\s*\b(?:in|inside|under|on|at|within)\s+(?P<place>(?:my|the|a)\s+[\w ]+?|§\d+§)(?=\s+(?:called|named)\b|[\s.!]*$)", re.I)
+_WHERE_IT_GOES = re.compile(r"\s*\b(?:in|inside|under|on|at|within)\s+(?P<place>(?P<said>(?:my|the|a)\s+)?[\w ]+?|§\d+§)(?=\s+(?:called|named)\b|[\s.!]*$)", re.I)
+
+_AND_ANOTHER = re.compile(r"(?:\band|,)\s+(?:a|an|another|one|two|three|some)\s+(?:[\w-]+\s+){0,2}?(?:files?|folders?|director(?:y|ies)|documents?|notes?)\b", re.I)
 
 _BUGS = r"(?:(?:(?:the|any|all|some|every|its|my|this|that)\s+)*(?:bugs?|errors?|issues?|problems?|typos?|mistakes?|crash(?:es)?)\s+(?:in|with|of|from)\s+)?"
 _FIX = r"(?:fix|debug|repair|correct|patch|mend)"
@@ -307,7 +312,11 @@ def _made(told: str, text: str, names: List[str]) -> Optional[Dict[str, Any]]:
     folder = _MAKES_A_FOLDER.match(told)
     if folder:
         rest = folder.group("rest")
+        if _AND_ANOTHER.search(rest):  # "a folder called blue boat and a file called tide tables.txt": two things to make
+            return _mk("EXECUTE_GOAL", {"goal": text}, 0.92, matched_by="parser.make_several")
         at = _WHERE_IT_GOES.search(rest)
+        while at and not (at.group("said") or _MARK.fullmatch(at.group("place"))) and not _folder(at.group("place"), names):
+            at = _WHERE_IT_GOES.search(rest, at.start("place"))  # "a folder called made in japan": no folder of that name
         place = _folder(at.group("place"), names) if at else None
         name = re.sub(r"^\s*(?:called|named|:)\s+", "", (rest[:at.start()] + rest[at.end():]) if place else rest).strip(" .!\"'“”")
         name = re.sub(r"^(?:called|named)\s+", "", name, flags=re.I)
@@ -333,7 +342,7 @@ def _made(told: str, text: str, names: List[str]) -> Optional[Dict[str, Any]]:
     name = names[int(is_file[0].group(1))]
     if "/" not in name and "\\" not in name:
         other = next((names[int(m.group(1))] for m in marks if m is not is_file[0] and _PATH_START.match(names[int(m.group(1))])), None)
-        at = re.search(r"\b(?:in|inside|into|under|on)\s+(?P<place>(?:my|the)\s+[\w -]+?)(?=\s+(?:called|named|with|containing|that)\b|[\s.!]*$)", rest, re.I)
+        at = re.search(r"\b(?:in|inside|into|under|on)\s+(?P<place>(?:(?:my|the)\s+)?[\w -]+?)(?=\s+(?:called|named|with|containing|that)\b|[\s.!]*$)", rest, re.I)
         place = _whole(other) if other else _folder(at.group("place"), names) if at else None
         name = os.path.join(place, name) if place else name
     content = _MARK.sub(lambda m: names[int(m.group(1))], words.group("words")).strip() if words else ""

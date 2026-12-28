@@ -101,12 +101,12 @@ def test_streaming_dot_com_uses_browser(monkeypatch):
 
 def test_a_named_pause_reaches_what_plays_even_when_the_name_is_misspelt_or_the_title_is_another():
     """"open spotify, and pause doctor srtange": the pause was dropped as talk because no title held the word as typed."""
-    from eli.execution.routing.media import _held_by_a_player
+    from eli.execution.routing.media import _named_to_a_player
     playing = [{"player": "browser.one", "status": "playing", "title": "The Long Harbour in the Mist", "artist": ""}]
-    held = lambda said, command="pause", players=playing: _held_by_a_player(said, command, players)
+    held = lambda said, command="pause", players=playing: _named_to_a_player(said, command, players)
     assert held("long harbour") == "long harbour" and held("long habrour") == "long harbour"
     assert held("quiet harbour film night") and held("zvezda"), "the site shows another title than the one said"
-    assert held("zvezda", "resume") == "" and held("zvezda", "resume", [dict(playing[0], status="paused")]) == "zvezda"
-    assert held("zvezda", players=[]) == "", "nothing is open to pause"
+    assert held("quiet habrour", players=[]) == "quiet habrour", "Windows and macOS list no players here: the pause is still tried"
+    assert held("quiet habrour", "play", []) and held("work", "play") == "" and held("harbour night", "play", [dict(playing[0], status="paused")])
     for talk in ("the server", "my subscription", "for a moment", "and think", "it because you are tired"):
         assert held(talk) == "", talk
