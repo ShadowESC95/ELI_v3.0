@@ -85,3 +85,25 @@ sessions:
         does: TIME
       - say: "are you sure?"
         does: talk
+
+  - id: reports
+    day: 8
+    turns:
+      - say: "what timers are running?"
+        does: TIMER_STATUS
+      - say: "are you sure about that?"
+        does: TIMER_STATUS
+      - say: "alright, my sister is making a lasagne tonight"
+        does: talk
+      - say: "are you sure that's enough food for six?"
+        does: talk
+      - say: "how much graphics memory is in use?"
+        does: GPU_STATUS
+      - say: "you made that up"
+        does: GPU_STATUS
+      - say: "set a timer for 45 minutes"
+        does: {SET_TIMER: {duration: 2700}}
+      - say: "how long is left on the timer?"
+        does: TIMER_STATUS
+      - say: "right, cancel the timer"
+        does: REMOVE_EVENT

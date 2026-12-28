@@ -159,10 +159,13 @@ def corrected_action(text: str, last_cmd: Optional[Dict[str, Any]],
     if not [w for w in re.findall(r"[a-z0-9']+", named.lower()) if w not in _POINTS_BACK]:
         return None
     args = dict(last_cmd.get("args") or {})
-    key = next((k for k in TARGET_ARGS if isinstance(args.get(k), str) and args[k].strip()), None)
+    from eli.execution.effectors.registry import facets_of
+    needs = facets_of(str(last_cmd.get("action") or "")).get("needs") or ()
+    key = next((k for k in (*needs, *TARGET_ARGS) if k in TARGET_ARGS and isinstance(args.get(k), str) and args[k].strip()), None)
     if key is None:
         return None
-    args[key] = named
+    version = re.match(r"the\s+(?P<which>\S.*\s(?:version|remix|cover|mix|edit|one))$", named, re.I) if key == "query" else None
+    args[key] = f"{args[key]} {version.group('which')}".removesuffix(" one") if version else named
     if key == "name" and isinstance(args.get("target"), str):
         args["target"] = named
     return {"action": str(last_cmd.get("action") or ""), "args": args}

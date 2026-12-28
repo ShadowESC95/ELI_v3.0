@@ -23,6 +23,7 @@ _KEEPS = re.compile(r"^(?P<verb>remember|store|save|note(?=\s+that\b)|(?:keep|be
 
 _HIM = (r"(?:him|her|them|it|that\s+(?:one|guy|band|song|place|name|person|artist)|this\s+one|that)")
 _REMEMBER_THAT = re.compile(rf"^\W*(?:eli[,!]?\s+)?(?:do\s+you\s+|d'?you\s+|you\s+|can\s+you\s+|still\s+)*(?:remember|recall|recogni[sz]e|know|heard\s+of|know\s+of)\s+{_HIM}[\s,]*(?:eli|bud|mate|pal|man)?\W*$", re.I)
+_AND_TELL = re.compile(r"^and\s+(?:tell|show|find|give|see)\s+(?:(?:me|us)\s+)?", re.I)
 _LOOKS_IN_IT = re.compile(rf"^(?:search|check|look\s+(?:in|through)|query|go\s+through)\s+(?:in\s+)?{_MEMORY}(?:\s+(?:for\s+)?(?P<for>\S.*))?$", re.I)
 _CALLS_BACK = re.compile(
     r"^(?:do\s+you\s+(?:have|know|remember)\s+anything\s+(?:in\s+(?:your\s+)?memor(?:y|ies)\s+)?(?:about|related\s+to|on)"
@@ -118,7 +119,7 @@ def remembered(text: str) -> Optional[Dict[str, Any]]:
         return _mk("MEMORY_FORGET", {"query": forgets.group("what").strip()}, 0.95, matched_by="parser.forget")
     looks = _LOOKS_IN_IT.match(told)
     if looks:
-        return _recalled((looks.group("for") or "recent conversations").strip(" ?."), "look_in_memory")
+        return _recalled(_AND_TELL.sub("", looks.group("for") or "").strip(" ?.") or "recent conversations", "look_in_memory")
     kept = _kept(raw, told)
     if kept:
         return kept

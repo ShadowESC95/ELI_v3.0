@@ -573,7 +573,7 @@ def test_cancel_and_move_requests_are_routed(text, action, move):
     assert got["action"] == action and bool(got["args"].get("move")) is move
 
 
-@pytest.mark.parametrize("text", ["cancel that", "cancel my netflix subscription", "cancel the timer",
+@pytest.mark.parametrize("text", ["cancel that", "cancel my netflix subscription",
                                   "remove the meeting notes file", "i meant the other one", "delete the file report.txt"])
 def test_other_things_to_cancel_are_left_alone(text):
     from eli.execution.router_enhanced import route

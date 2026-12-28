@@ -207,7 +207,7 @@ _add("Generation (docs/code)", "OPEN_IN_IDE", "Open a generated artifact in the 
 _add("System status & info", "CPU_USAGE", "Current CPU usage", "“cpu usage”", shown="quick", direct=True, open=True, takes={}, whole=("how busy is the cpu", "how hard is the cpu working", "how hot is the cpu", "how hot is my cpu", "what's using my cpu", "what is using my cpu"))
 _add("System status & info", "RAM_USAGE", "Current memory usage", "“how much ram is free”", shown="quick", direct=True, open=True, takes={}, whole=("how much ram is used", "how much ram am i using", "how much ram is in use", "how much memory is in use", "what's using my ram", "what is using my ram"))
 _add("System status & info", "GPU_STATUS", "GPU/VRAM status", "“gpu status”", "“nvidia-smi”", shown="quick", direct=True, open=True,
-     state_of={w: {"explain": True} for w in ("gpu", "gpus", "vram", "cuda", "nvidia", "nvidia-smi", "graphics card", "graphics cards",
+     state_of={w: {"explain": True} for w in ("gpu", "gpus", "vram", "cuda", "nvidia", "nvidia-smi", "graphics card", "graphics cards", "graphics memory", "video memory",
                                               "layers", "gpu layers", "n_gpu_layers", "offload", "offloaded", "offloading", "gpu temperature")}, takes={"question": "what is asked about it"})
 _add("System status & info", "SYSTEM_STATS", "Combined system stats", "“system stats”", shown="quick", direct=True, open=True, whole=("system stats",), takes={})
 _add("System status & info", "HARDWARE_PROFILE", "Detected hardware profile", "“show hardware profile”", shown="quick", runs={f"hardware {what}": {} for what in ("profile", "benchmark", "scan")},
@@ -349,7 +349,7 @@ _add("Self-maintenance", "CODEBASE_GRAPH", "Import graph of ELI's own source: wh
 _add("Self-maintenance", "TIMESTAMP_DIAG", "Run real clock and timestamp diagnostics instead of guessing", "“check the timestamps”", "“investigate the timestamp problem”", shown="quick", takes={})
 _add("Voice", "DESIGN_VOICE", "Build a custom style voice from a base voice with pitch, speed and effects", "“design a voice called Nova, deep and slow”", "“make a custom voice named Nova”", shown="quick", takes={"description": "how it should sound", "base": "the voice to start from", "name": "the voice's name"}, needs=("description",))
 _add("Conversation & persona", "SET_AI_MODE", "Set the reasoning mode (Quick, Normal, Advanced, Research, Expert); reached through the intent resolver or the mode selector", "(no dedicated phrase)", explicit=True, takes={"mode": "quick, normal, advanced, research or expert"}, needs=("mode",))
-_add("Memory & profile", "USER_INFO_REPORT", "Full report of the living user profile; reached through the intent resolver", "(no dedicated phrase)", takes={})
+_add("Memory & profile", "USER_INFO_REPORT", "Full report of the living user profile", "“show user info”", "“dump my profile”", shown="quick", takes={})
 _add("Vision & screen", "IMAGE_STATUS", "Status of the latest image job", "“what is the latest image status”", takes={"question": "what is asked about it"})
 _add("Generation (docs/code)", "DOC_GENERATE", "Alias of GENERATE_DOCUMENT", "“generate a document about tides”", "“save this as a document: …”", shown="quick", effect="local-file-write", takes={"text": "the text to save", "topic": "what it is about", "title": "its title", "format": "md, docx, pdf or txt", "path": "the file", "overwrite": "true to replace the file that is there"})
 _add("Plugins", "PLUGIN_STATUS", "Status of one plugin; reached through the intent resolver (“list plugins” lists them all)", "(no dedicated phrase)", shown="quick", takes={})
@@ -403,8 +403,9 @@ _add("Voice", "STT_DIAGNOSTICS", "Mic/STT/TTS diagnostics (Whisper, wake word, d
 _add("Conversation & persona", "MULTI_COMMAND", "Run several chained commands from one utterance, in order", "“close steam and set an alarm for 7am”", "“open spotify then play X”", shown="always", offered="asked", takes={"commands": "a list of commands, each as it would be said"}, needs=("commands",))
 
 _add("Tasks, time & planning", "SCHEDULE_TASK", "Schedule overnight/timed work (code/research/etc.)", "“research X overnight”", "“build Y at 2am”", shown="quick", offered="asked", takes={"request": "what to do", "when": "the time"}, needs=("request",))
-_add("Tasks, time & planning", "SET_ALARM", "Set an alarm", "“set an alarm for 7am”", shown="always", direct=True, takes={"time": "the time", "label": "what it is for"}, needs=("time",))
-_add("Tasks, time & planning", "SET_TIMER", "Set a timer", "“set a timer for 10 minutes”", shown="always", direct=True, takes={"duration": "how long", "label": "what it is for"}, needs=("duration",))
+_add("Tasks, time & planning", "SET_ALARM", "Set an alarm", "“set an alarm for 7am”", shown="always", direct=True, takes={"time": "the time", "label": "what it is for", "instead": "true when it replaces the one just set"}, needs=("time",))
+_add("Tasks, time & planning", "SET_TIMER", "Set a timer", "“set a timer for 10 minutes”", shown="always", direct=True, takes={"duration": "how long", "label": "what it is for", "instead": "true when it replaces the one just set"}, needs=("duration",))
+_add("Tasks, time & planning", "TIMER_STATUS", "How long the timers that are running have left", "“how long is left on the timer”", "“what timers are running”", shown="quick", direct=True, takes={})
 _add("Tasks, time & planning", "ADD_EVENT", "Add a calendar event", "“add an event tomorrow at 3pm”", shown="always", takes={"text": "the event and its time"}, needs=("text",))
 _add("Tasks, time & planning", "LIST_EVENTS", "List events", "“list my events”", shown="always", takes={"text": "the day or period"})
 _add("Tasks, time & planning", "REMOVE_EVENT", "Remove a calendar event or reminder", "“cancel the dentist appointment”", shown="always", explicit=True, takes={"text": "the event"}, needs=("text",))
@@ -501,11 +502,12 @@ for _action, _said in {
     "GET_CLIPBOARD": {**_ways("list", "clipboard, clipboard contents, paste board, paste board contents"), **_ways("holds", "clipboard")},
     "LIST_CAPABILITIES": _ways("list", "capabilities, skills, tools, actions"),
     "SYSTEM_STATS": _ways("list", "system stats, system statistics, resource usage"),
-    "GPU_STATUS": {**_ways("state", "gpu, graphics card, vram", explain=True), **_ways("state", "hardware")},
+    "GPU_STATUS": {**_ways("state", "gpu, graphics card, vram, graphics memory, video memory", explain=True), **_ways("state", "hardware")},
     "LIST_EVENTS": _ways("list", "calendar, events, calendar events, appointments"),
     "CPU_USAGE": {**_ways("state", "cpu, processor"), **_ways("list", "cpu usage, processor usage, cpu temperature, cpu temp, processor temperature")}, "RAM_USAGE": _ways("list", "ram usage, memory usage"),
     "HARDWARE_PROFILE": _ways("list", "hardware, hardware profile, hardware specs, pc specs, computer specs, system specs, machine specs"),
     "STOP_GAME": _ways("off", "game"),
+    "TIMER_STATUS": {**_ways("state", "timer, timers"), **_ways("list", "timers")},
     "MORNING_REPORT": {k: v for way in ("list", "on", "run", "do", "prepare", "generate", "create", "make") for k, v in _ways(way, "morning report, daily report, intelligence report").items()},
     "PERSONA_REFRESH": {k: v for way in ("refresh", "rebuild", "update", "clean", "prune", "purge") for k, v in _ways(way, "persona, active persona, profile, active profile, overlay, persona overlay, auto persona, stale persona, stale overlay, stale context, stale persona context", reason="user_request").items()},
     "REFRESH_USER_INFO": {k: v for way in ("refresh", "rebuild", "update") for k, v in _ways(way, "user info, profile report", force=True).items()},

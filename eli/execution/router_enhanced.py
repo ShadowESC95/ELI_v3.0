@@ -179,7 +179,7 @@ def _eli_final_clause(text: str) -> str:
 
 
 _AG_CAL = r"(?:calendar|calender|calander|diary|agenda|schedule)"
-_AG_ITEM = r"(?:events?|appointments?|meetings?|reminders?|alarms?)"
+_AG_ITEM = r"(?:events?|appointments?|meetings?|reminders?|alarms?|timers?)"
 _AG_WHOSE = r"(?:my|your|our|the)"
 _AG_POLITE = r"(?:(?:please|pls|eli|hey|ok(?:ay)?|so|now|then|just|you|can you|could you|would you|will you|let'?s|let me)[\s,]+)*"
 _AG_DAY = r"(?:today|tonight|tomorrow|this (?:morning|afternoon|evening|week)|next week|(?:on\s+)?(?:mon|tues|wednes|thurs|fri|satur|sun)day)"
@@ -210,11 +210,11 @@ _AG_ADD_IT_RX = re.compile(
     rf"(?:\s+(?:in|into|to|on|onto)(?:\s+{_AG_WHOSE})?\s+{_AG_CAL})?(?:\s+(?:then|please|now|for me|in))*[\s.!]*$", re.I)
 
 
-_AG_NOUN = (r"(?:event|reminder|appointment|meeting|alarm|presentation|interview|exam|class|lecture|call|session|dinner|"
+_AG_NOUN = (r"(?:event|reminder|appointment|meeting|alarm|timer|presentation|interview|exam|class|lecture|call|session|dinner|"
             r"lunch|breakfast|brunch|party|flight|gig|concert|match|seminar|workshop|check-?up|review|demo|stand-?up|"
             r"webinar|tutorial|haircut|dentist|doctor|gp|physio|vet|drinks|trip|rehearsal|training)s?")
 _AG_REMOVE_RX = re.compile(
-    rf"^{_AG_POLITE}(?:cancel|delete|remove|drop|scrap|clear|wipe)\b[^?!\n]{{0,120}}?"
+    rf"^{_AG_POLITE}(?:cancel|delete|remove|drop|scrap|clear|wipe|(?:stop|turn\s+off|end|kill)(?=[^?!\n]*\b(?:timers?|alarms?)\b))\b[^?!\n]{{0,120}}?"
     rf"(?:\b{_AG_NOUN}\b|\b(?:from|in|on|off)\s+{_AG_WHOSE}\s+{_AG_CAL}\b|\b{_AG_WHOSE}\s+{_AG_CAL}\b)", re.I)
 _AG_MOVE_RX = re.compile(
     rf"^{_AG_POLITE}(?:no[,.!\s]+|sorry[,.!\s]+|actually[,.!\s]+|wait[,.!\s]+|cancel that[,.!\s]+)*"
@@ -259,7 +259,7 @@ def _eli_agenda_prepass(user_text: str):
         except Exception:
             log.debug("agenda prepass: time probe failed", exc_info=True)
     if _AG_REMOVE_RX.search(t) and not re.search(
-            r"\b(?:timer|pomodoro|download|upload|job|task|order|subscription|files?|folders?|notes?|documents?|photos?|"
+            r"\b(?:pomodoro|download|upload|job|task|order|subscription|files?|folders?|notes?|documents?|photos?|"
             r"pictures?|emails?|messages?|apps?|contacts?|songs?|playlists?|tabs?|windows?|recordings?|minutes)\b", low):
         return _mk("REMOVE_EVENT", {"text": t}, 0.96, matched_by="agenda.remove", meta_extra=_own_form)
     if _AG_ADD_IT_RX.search(t):
@@ -630,6 +630,18 @@ def _eli_route_priority_stages():
         said = str(text or "")
         return looked_up(said, alone=False) or web_search_told(said) or changes_out_there(said)
 
+    def _stage_of_a_command(text, *_a, **_k):
+        from eli.execution.routing.referring import of_a_command
+        return of_a_command(text)
+
+    def _stage_of_a_report(text, *_a, **_k):
+        from eli.execution.routing.referring import of_a_report
+        return of_a_report(text)
+
+    def _stage_not_done(text, *_a, **_k):
+        from eli.execution.routing.referring import not_done
+        return not_done(text)
+
     def _stage_remembered(text, *_a, **_k):
         from eli.execution.routing.remembering import remembered
         return remembered(text)
@@ -747,6 +759,7 @@ def _eli_route_priority_stages():
         ("timestamp_and_shell_followup", _stage_timestamp_and_shell_followup),
         ("pending_proposal_confirm", _stage_pending_proposal_confirm),
         ("read_linked_page", lambda t, *a, **k: _eli_linked_page_prepass(str(t or ""))),
+        ("of_a_command", _stage_of_a_command),
         ("parser", _stage_parser),
         ("runtime_question", _stage_runtime_question),
         ("report_question", _stage_report_question),
@@ -759,10 +772,12 @@ def _eli_route_priority_stages():
         ("schedule_prepass", lambda t, *a, **k: _eli_schedule_prepass(t)),
         ("set_user_name", _stage_set_user_name),
         ("set_communication_style", _stage_set_communication_style),
+        ("of_a_report", _stage_of_a_report),
         ("followup_passthrough", _stage_followup_passthrough),
         ("files", _stage_files),
         ("lookups", _stage_lookups),
         ("remembered", _stage_remembered),
+        ("not_done", _stage_not_done),
         ("core_router", _stage_core_router),
     )
 
@@ -781,9 +796,9 @@ def _eli_route_apply_post_contracts(raw, out):
     return out
 
 _ELI_WORD_RULE_STAGES = frozenset((
-    "schedule_prepass", "voice_contract", "files", "lookups", "remembered", "core_router"))
+    "schedule_prepass", "files", "lookups", "remembered", "core_router"))
 _ELI_REPLY_STAGES = frozenset((
-    "pending_proposal_confirm", "mcp_explicit", "computer_use_explicit", "multi_command_prepass"))
+    "pending_proposal_confirm", "of_a_command", "of_a_report", "not_done", "mcp_explicit", "computer_use_explicit", "multi_command_prepass"))
 
 def _eli_fits(text, candidate):
     try:
@@ -835,12 +850,15 @@ def _eli_carried_by(tells, told, whole, told_parts=()) -> bool:
             steam" out. The same command is not enough: "<a complaint> man.. play <song> by <artist>"
             played a search for the complaint and the song together, because the whole message had
             also routed to a play. What the whole command was given has to be said by the
-            instructions that are that command (`told_parts`, with this one)."""
+            instructions that are that command (`told_parts`, with this one), unless this one left it to the
+            conversation ("do a web search" of "do a web search and get some reviews")."""
     from eli.execution.route_contracts import TARGET_ARGS
     words = lambda t: re.findall(r"[a-z0-9']+", str(t).lower())   # noqa: E731
     whole_args = (whole or {}).get("args") or {}
     action = str((whole or {}).get("action") or "").upper()
     if str((told or {}).get("action") or "").upper() == action:
+        if not set(words(((told or {}).get("args") or {}).get("query") or "")) <= set(words(tells)):
+            return True
         said = set()
         for part_tells, part_told in [(tells, told), *told_parts]:
             if str((part_told or {}).get("action") or "").upper() != action:

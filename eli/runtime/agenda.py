@@ -482,6 +482,18 @@ def cancel(ids: Sequence[int], *, user_id: str = "") -> List[Dict[str, Any]]:
     return gone
 
 
+def latest_reminder(sources: Sequence[str], *, user_id: str = "") -> Optional[Dict[str, Any]]:
+    """The reminder most recently set by one of these actions that is still to ring."""
+    where, args = _scope(user_id)
+    con = _connect()
+    try:
+        r = con.execute(f"SELECT * FROM agenda WHERE kind='reminder' AND cancelled_ts IS NULL AND fired_ts IS NULL AND source IN ({','.join('?' * len(sources))}) "
+                        f"AND {where} ORDER BY id DESC LIMIT 1", (*sources, *args)).fetchone()
+        return dict(r) if r else None
+    finally:
+        con.close()
+
+
 def latest_event(*, user_id: str = "") -> Optional[Dict[str, Any]]:
     """The event most recently put on the calendar, if that was within what the user said lately
     (document_index.recent_user_messages' reach): what "it" means in "move it to 8pm"."""
@@ -992,7 +1004,7 @@ def _do_move(text: str, *, user_id: str, now: datetime) -> Optional[Dict[str, An
     return _reply("ADD_EVENT", True, msg, event=ev)
 
 
-_CLEAR_ALL = re.compile(r"\b(?:clear|delete|remove|cancel|wipe)\s+(?:all\s+)?(?:of\s+)?(?:my|the)\s+(?P<what>reminders|alarms|events|calendar|appointments)\b", re.I)
+_CLEAR_ALL = re.compile(r"\b(?:clear|delete|remove|cancel|wipe)\s+(?:all\s+)?(?:of\s+)?(?:my|the)\s+(?P<what>reminders|alarms|timers|events|calendar|appointments)\b", re.I)
 
 
 def do_remove(args: Dict[str, Any], *, user_id: str = "", now: Optional[datetime] = None) -> Dict[str, Any]:
@@ -1002,8 +1014,9 @@ def do_remove(args: Dict[str, Any], *, user_id: str = "", now: Optional[datetime
     everything = _CLEAR_ALL.search(text)
     if everything:
         what = everything.group("what").lower()
-        kinds = ("reminder",) if what in ("reminders", "alarms") else ("event",)
+        kinds = ("reminder",) if what in ("reminders", "alarms", "timers") else ("event",)
         rows = between(now.timestamp(), now.timestamp() + 5 * 366 * 86400, user_id=user_id, kinds=kinds)
+        rows = [r for r in rows if what != "timers" or r["source"] == "SET_TIMER"]
         gone = cancel([r["id"] for r in rows], user_id=user_id)
         if not gone:
             return _reply("REMOVE_EVENT", True, f"There are no {what if what != 'calendar' else 'events'} to clear.")

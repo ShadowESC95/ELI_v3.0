@@ -8,13 +8,13 @@
     "interests": 0,
     "recall_questions": 0,
     "rows_kept": 4,
-    "turns_of_talk": 14,
-    "turns_to_act_on": 15,
+    "turns_of_talk": 16,
+    "turns_to_act_on": 22,
     "verdicts": 0,
     "verdicts_with_memories": 0
   },
   "figures": {
-    "acts_in_context": 0.4667,
+    "acts_in_context": 1.0,
     "answer_recall": null,
     "claims_precision": null,
     "claims_recall": null,
@@ -26,7 +26,7 @@
     "interest_focus": null,
     "memory_settlement": null,
     "mrr": null,
-    "prompt_reuse": 0.2962,
+    "prompt_reuse": 0.2737,
     "recall_at_1": null,
     "recall_at_3": null,
     "settlement_accuracy": null,
@@ -45,7 +45,7 @@
     "interest_focus": null,
     "memory_settlement": null,
     "mrr": null,
-    "prompt_reuse": 0.0001,
+    "prompt_reuse": 0.0108,
     "recall_at_1": null,
     "recall_at_3": null,
     "settlement_accuracy": null,
@@ -56,7 +56,7 @@
     "measure": 3,
     "mode": "quick",
     "model": "stub",
-    "script": "05248f486837",
+    "script": "55d2c2963046",
     "seeds": [
       "1",
       "2",
@@ -65,6 +65,6 @@
     "semantic": false
   },
   "target": "replay",
-  "ts": "20261228T091456",
+  "ts": "20261228T131723",
   "version": "3.0.199"
 }

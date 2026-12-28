@@ -1019,3 +1019,11 @@ def test_how_or_where_i_am_typed_with_a_capital_is_not_my_name(proposals, said):
     assert normalize_identity_candidate(said.split()[-1]) == ""
     for name in ("Joy", "Will", "May", "Sam Early"):
         assert normalize_identity_candidate(name) == name
+
+
+def test_every_step_eli_numbered_and_asked_about_can_be_picked():
+    """"2. check the time" was left out of the offer, so "the second one" picked nothing."""
+    from eli.runtime.pending_proposal import actionable_items
+    steps = "\n1. set a timer for 25 minutes\n2. check the time\n3. list your notes\n"
+    assert [i["action"] for i in actionable_items(f"A few things:{steps}Which one would you like?")] == ["SET_TIMER", "TIME", "LIST_NOTES"]
+    assert "TIME" not in [i["action"] for i in actionable_items(f"This morning was:{steps}It was a quiet one.")]

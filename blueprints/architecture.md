@@ -12,7 +12,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
 > **241,101 lines across 642 Python files in `eli/`**, plus `api/server.py` (5,889 lines).
-> 239 capabilities in `capability_manifest.json`, 193 of them routable and 238 in the
+> 240 capabilities in `capability_manifest.json`, 210 of them routable and 239 in the
 > executor's supported list.
 
 ---
@@ -38,7 +38,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | Package | Lines | Files | Role |
 |---|---:|---:|---|
 | `eli/runtime` | 41,701 | 104 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
-| `eli/execution` | 31,311 | 76 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (193 of the 238 supported); `routing/` the intent stages `route()` delegates to |
+| `eli/execution` | 31,311 | 76 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (223 of the 239 supported); `routing/` the intent stages `route()` delegates to |
 | `eli/gui` | 28,226 | 59 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, startup and first-boot wizard |
 | `eli/cognition` | 27,289 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
 | `eli/kernel` | 19,604 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
@@ -390,8 +390,8 @@ The known weak seam is internal state leaking into spoken output on the plain CH
 
 ## 10. Execution layer (`eli/execution/executor_enhanced.py`)
 
-- `execute(action, args) -> dict`. The executor's supported list holds **238 actions**; the
-  manifest declares **239 capabilities**, of which **193 are routable** and 238 are in the
+- `execute(action, args) -> dict`. The executor's supported list holds **239 actions**; the
+  manifest declares **240 capabilities**, of which **210 are routable** and 239 are in the
   supported list.
 - **Effectors** (`eli/execution/effectors/`): 200 of the supported actions are registered by an
   effector module and run there; the executor looks an action up in the registry

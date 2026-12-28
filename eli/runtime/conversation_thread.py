@@ -1,14 +1,10 @@
-"""Conversation thread awareness — topic carryover, proactive grounding, web queries.
-
-Keeps ELI from confabulating on underspecified follow-ups ("season 3 reviews")
-and from answering entertainment/plot threads without retrieval when the user
-expects grounded facts.
-"""
+"""What a conversation is about, for a search that leaves it unsaid ("season 3 reviews", "look it up") and for the rule that keeps talk of
+a film or a show to what is known of it."""
 from __future__ import annotations
 
 import contextvars
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from eli.utils.log import get_logger
 
@@ -109,6 +105,11 @@ def extract_thread_topic(turns: List[Dict[str, str]]) -> str:
     return ""
 
 
+_ASKED_ABOUT = re.compile(r"^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:(?:tell|show|teach|remind)\s+(?:me|us)\s+(?:(?:more|all|something|a\s+bit|everything)\s+)?about|"
+                          r"what\s+(?:do\s+you\s+(?:know|think)\s+)?(?:about|of)|do\s+you\s+know\s+(?:anything\s+)?about|have\s+you\s+heard\s+of|"
+                          r"(?:i'?m|we'?re|i\s+am|we\s+are)\s+(?:watching|reading|playing|on|into|listening\s+to|(?:talking|asking)\s+about))\s+", re.I)
+
+
 def last_subject(turns: List[Dict[str, str]]) -> str:
     """What the user last asked about: the subject of their most recent earlier message that has
     one ("look up ORBIT", "no dude, ORBIT and Northwind" -> "ORBIT and Northwind"). What "look it up"
@@ -118,10 +119,13 @@ def last_subject(turns: List[Dict[str, str]]) -> str:
         if str(turn.get("role") or "").lower() != "user":
             continue
         text = without_correction_lead(str(turn.get("content") or ""))
-        subject = extract_search_subject(text)
+        subject = _ASKED_ABOUT.sub("", extract_search_subject(text))
         if subject and web_query_has_substance(subject) and not is_grounding_demand(subject):
             return subject
     return ""
+
+
+_ITS_PART = re.compile(r"\b(?:season|episode)\s+\w+", re.I)
 
 
 def expand_web_query(user_input: str, thread_topic: str = "") -> str:
@@ -130,9 +134,11 @@ def expand_web_query(user_input: str, thread_topic: str = "") -> str:
     topic = str(thread_topic or get_route_thread_topic() or "").strip()
     if not raw:
         return raw
-    q = extract_search_subject(raw) or raw
+    q = (extract_search_subject(raw) if _SEARCH_VERB_RE.search(raw) else _clean_query_tail(raw)) or raw
     low = q.lower()
     if topic and _UNDERSPECIFIED_RE.search(low):
+        if _ITS_PART.search(low):
+            topic = _ITS_PART.sub("", topic).strip()
         if topic.lower() not in low:
             q = f"{topic} {q}"
     elif topic and _SEARCH_VERB_RE.search(raw) and not web_query_has_substance(q):
@@ -227,64 +233,6 @@ def build_thread_aware_query(user_input: str, turns: Optional[List[Dict[str, str
 
 def is_grounding_demand(text: str) -> bool:
     return bool(_GROUNDING_DEMAND_RE.search(str(text or "")))
-
-
-def should_proactive_web_search(
-    user_input: str,
-    turns: Optional[List[Dict[str, str]]] = None,
-) -> Tuple[bool, str, str]:
-    """Return (should_search, query, reason)."""
-    raw = str(user_input or "").strip()
-    if not raw:
-        return False, "", ""
-    turns = list(turns or [])
-    topic = extract_thread_topic(turns)
-
-    try:
-        from eli.cognition.correction_patterns import explicit_web_search_request
-        explicit = explicit_web_search_request(raw)
-    except Exception:
-        explicit = bool(_SEARCH_VERB_RE.search(raw))
-
-    if explicit or is_grounding_demand(raw):
-        q = build_thread_aware_query(raw, turns)
-        if len(q.split()) >= 2:
-            reason = "grounding_demand" if is_grounding_demand(raw) else "explicit_web"
-            return True, q, reason
-
-    if topic and _UNDERSPECIFIED_RE.search(raw.lower()):
-        if _SEARCH_VERB_RE.search(raw) or re.search(r"\breviews?\b|\bfacts?\b|\binfo\b", raw, re.I):
-            q = expand_web_query(raw, topic)
-            return True, q, "thread_underspecified"
-
-    return False, "", ""
-
-
-def proactive_web_intent(
-    user_input: str,
-    turns: Optional[List[Dict[str, str]]] = None,
-) -> Optional[Dict[str, Any]]:
-    """Build a WEB_SEARCH intent when conversation context requires retrieval."""
-    ok, query, reason = should_proactive_web_search(user_input, turns)
-    if not ok or not query:
-        return None
-    try:
-        from eli.core.config import network_allowed
-        if not network_allowed():
-            return None
-    except Exception:
-        return None
-    return {
-        "action": "WEB_SEARCH",
-        "args": {"query": query},
-        "confidence": 0.94,
-        "meta": {
-            "matched_by": f"conversation_thread.{reason}",
-            "thread_topic": extract_thread_topic(turns or []),
-            "need_grounding": True,
-            "allow_chat_without_evidence": False,
-        },
-    }
 
 
 def ambient_vision_context_block() -> str:

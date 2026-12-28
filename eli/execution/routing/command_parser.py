@@ -1779,7 +1779,7 @@ _HOW_TO = re.compile(r"^\W*how\s+(?:can|could|do|would|should|might)\s+(?:we|i|y
 _A_REQUEST = re.compile(r"^\W*(?:(?:can|could|would|will)\s+you|please)\b(?!\s+(?:be|tell|explain|say))", re.I)
 _OTHER_LAYERS = re.compile(r"\b(?:image|photo|photoshop|after\s?effects|composit\w*|design|canvas|css|z-index|onion\s?skin)\b",
                            re.I)
-_A_GPU_WORD = re.compile(r"\b(?:gpus?|vram|cuda|nvidia|graphics\s+cards?)\b", re.I)
+_A_GPU_WORD = re.compile(r"\b(?:gpus?|vram|cuda|nvidia|(?:graphics|video)\s+(?:cards?|memory|ram))\b", re.I)
 _BRUSHED_OFF = re.compile(r"\b(?:i\s+don'?t\s+care|don'?t\s+care\s+about|not\s+asking\s+about|forget\s+(?:that|it)|"
                           r"never\s?mind|i\s+know\s+that|not\s+what\s+i\s+(?:asked|meant|said))\b", re.I)
 _WHICH_MODEL = re.compile(r"\b(?:what|which)(?:'s|\s+is|\s+are)?\s+(?:(?:the|your|this|that|current|new)\s+)*models?\b"

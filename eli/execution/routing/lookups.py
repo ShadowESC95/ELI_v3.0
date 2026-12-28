@@ -188,7 +188,8 @@ def changes_out_there(text: str) -> Optional[Dict[str, Any]]:
 
 
 _POINTS_BACK = re.compile(r"^(?:(?:for|on|about)\s+)?(?:it|that|this|them|those|these|again|once\s+more|one\s+more\s+time|what\s+(?:you|u)\s+(?:find|get|see|think))?(?:\s+(?:again|online|out))*$", re.I)
-_SEARCH_LEAD = re.compile(r"^(?:(?:(?:through|in|on|across)\s+)?(?:the\s+)?(?:web|internet|net|online)(?:\s+(?:for|about|on)\s+|\s+(?=and\s+(?:tell|show)\s)|$)|and\s+(?:tell|show|find|get)\s+(?:me|us)\s+|(?:for|up|me|about|on)\s+)", re.I)
+_SEARCH_LEAD = re.compile(r"^(?:(?:(?:through|in|on|across)\s+)?(?:the\s+)?(?:web|internet|net|online)(?:\s+(?:for|about|on)\s+|\s+(?=and\s)|$)|and\s+(?:tell|show|find|get|bring|come(?:\s+back)?)\s+(?:(?:me|us)\s+|with\s+)?|(?:for|up|me|about|on)\s+|(?:for|about|on)$)", re.I)
+_NOTHING_NAMED = re.compile(r"^(?:(?:some|the|any|more|actual|real)\s+)*(?:facts?|info(?:rmation)?|context|answers?|results?|sources?)$|^$", re.I)
 _SEARCH_TAIL = re.compile(r"\s+(?:online|(?:on|from|off)\s+the\s+(?:web|internet|net)|on\s+google|for\s+me|please|now)[\s.!?]*$", re.I)
 _ON_THE_WEB = re.compile(r"\b(?:online|(?:on|from|off)\s+(?:the\s+)?(?:web|internet|net)|on\s+google)\b", re.I)
 _OWN_PAST = re.compile(r"\b(?:your|our|my)\s+(?:memory|memories|records|notes?|history|logs?|conversations?|chats?|messages?|files?|documents?|emails?)\b"
@@ -199,11 +200,12 @@ _NEEDS_THE_WEB_NAMED = frozenset(("learn about", "read up on", "read about"))
 
 
 def _recent_turns(limit: int = 8) -> List[Dict[str, str]]:
-    """The last few messages, for a search that points back at them ("search again", "look it up")."""
+    """The last few messages of this conversation, for a search that points back at them ("search again", "look it up")."""
     try:
         from eli.kernel.request_context import turn_session
         from eli.memory import get_memory
-        turns = get_memory().get_recent_conversation(limit=limit, session_id=turn_session()) or []
+        session = turn_session()
+        turns = get_memory().get_recent_conversation(limit=limit, session_id=session) or [] if session else []
         return [{"role": str(t.get("role") or ""), "content": str(t.get("content") or "")} for t in turns if isinstance(t, dict)]
     except Exception:
         log.debug("recent turns not read", exc_info=True)
@@ -227,11 +229,11 @@ def web_search(cmd: Any, confidence: float) -> Optional[Dict[str, Any]]:
         return None
     if cmd.said == "find out" and _NOT_OUT_THERE.search(query) or cmd.said == "google" and is_app_name(cmd.text):
         return None
-    if _POINTS_BACK.match(query):
+    if _POINTS_BACK.match(query) or _NOTHING_NAMED.match(query):
         if cmd.said in ("find", "find me", "look for", "find out"):
             return None
         again = "again" in cmd.text.lower()
-        query = build_thread_aware_query("search again", _recent_turns()) if query or again else ""
+        query = build_thread_aware_query("search again", _recent_turns()) if query or again or named else ""
         if not query or query.lower() == "search again":  # one repeated with nothing before it: the action asks what for
             return _mk("WEB_SEARCH", {"query": ""}, confidence, matched_by="parser.search") if again else None
     elif re.search(r"\b(?:by|on|at|to|from|with|for|in|of|and)$", query, re.I):

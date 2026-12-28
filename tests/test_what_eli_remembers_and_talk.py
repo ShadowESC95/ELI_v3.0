@@ -121,3 +121,8 @@ def test_mute_as_a_word_mutes_nothing(said):
 def test_one_command_said_two_ways_is_one_command():
     assert _routed("purge the stale context and update the active profile") == _routed("refresh your persona")
     assert _routed("mute it and pause the film")[1]["commands"] == ["mute it", "pause the film"]
+
+
+def test_a_look_in_memory_is_for_what_it_goes_on_to_ask():
+    got = route("search your memories and tell me the newest series that i am watching")
+    assert got["action"] == "MEMORY_RECALL" and got["args"]["query"] == "the newest series that i am watching"

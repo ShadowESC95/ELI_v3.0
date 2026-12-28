@@ -330,3 +330,12 @@ def test_a_turn_with_no_sign_is_kept_as_nothing_read_not_as_the_standing_mood():
     assert all(r["detected"] == "neutral" and float(r["confidence"]) == 0.0 for r in newest)
     from eli.cognition import affect_state as af
     assert af.estimate(user_id="u1").reads == 3, "the three reads are all the state rests on"
+
+
+def test_looking_makes_no_store(tmp_path, monkeypatch):
+    """The world's thread reads the mood from the first event on: the empty file that left stood where ELI's memory was about to be made."""
+    from eli.core.paths import user_db_path
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path / "new").items():
+        monkeypatch.setenv(name, value)
+    assert et.recent() == [] and not user_db_path().exists()

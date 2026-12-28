@@ -249,50 +249,6 @@ def _eli_is_placeholder_output(text) -> bool:
     return bool(_ELI_PLACEHOLDER_RX.search(t) or _ELI_PLACEHOLDER_TOKEN_RX.search(t))
 
 
-_ELI_PHASE19_GROUNDED_FOLLOWUP_ACTIONS = {
-    "RUNTIME_AUDIT",
-    "IMPORT_AUDIT",
-    "GUI_RUNTIME_AUDIT",
-    "RESOLVE_RUNTIME_PATHS",
-    "RUNTIME_STATUS",
-    "EXPLAIN_MEMORY_RUNTIME",
-    "EXPLAIN_COGNITION_RUNTIME",
-    "EXPLAIN_FAILURE_LOG",
-    "EXPLAIN_GGUF_DIAGNOSTICS",
-    "EXPLAIN_LAST_FAILURE",
-    "EXPLAIN_LAST_RESPONSE",
-    "SELF_REPORT",
-    "USER_IDENTITY_SUMMARY",
-    "PERSONAL_MEMORY_SUMMARY",
-    "PERSONAL_MEMORY_DEEP_EXPLAIN",
-    "ROUTING_FAULT_EXPLAIN",
-    "NAME_SOURCE_AUDIT",
-    "GPU_STATUS",
-    "CPU_USAGE",
-    "RAM_USAGE",
-    "SYSTEM_STATS",
-    "MEMORY_STATUS",
-    "COGNITION_STATUS",
-    "REASONING_MODE_STATUS",
-    "HARDWARE_PROFILE",
-    "AWARENESS_STATUS",
-    "FRONTIER_STATUS",
-    "ORCHESTRATION_STATUS",
-    "LORA_STATUS",
-    "PROACTIVE_STATUS",
-    "PERSONA_LOCK_STATUS",
-    "POMODORO_STATUS",
-    "HABIT_STATUS",
-    "GAZE_STATUS",
-    "TIMESTAMP_DIAG",
-    "ELI_IDENTITY_AUDIT",
-    "FILE_AUDIT",
-    "CODEBASE_GRAPH",
-    "AUTOPILOT_DEBUG",
-    "MCP_STATUS",
-    "STT_DIAGNOSTICS",
-}
-
 _MQS_QUESTION_START = re.compile(
     r"(?i)^(?:(?:hey|ok|okay|so|also|and|eli|pal|mate)[,\s]+)*"
     r"(?:what|what's|whats|who|who's|whose|whom|when|where|why|how|which|"
@@ -318,157 +274,6 @@ def _separate_questions(said: str) -> list:
     if asks_about_own_behaviour(said) or complains_about_eli(said):
         return []
     return segs[:4]
-
-_ELI_PHASE19_DETAIL_FOLLOWUP_RX = re.compile(
-    r"(?:"
-    r"^\s*please\s+do\b"
-    r"|\b(?:finish|complete|continue)\s+(?:it|that|this|the\s+(?:list|answer|response))\b"
-    r"|\bplease\s+(?:finish|complete|continue)\b"
-    r"|\b(?:be (?:more )?(?:in depth|detailed|specific)|"
-    r"(?:go |be )?(?:more )?(?:in depth|deeper)|"
-    r"what else(?:\s+can you tell me)?|tell me more|elaborate|expand)\b"
-    r"|\b(?:exact|where|which|what|show|tell|give|can\s+you|could\s+you)\b.{0,100}"
-    r"\b(?:line|lines|file|files|path|paths|issue|issues|duplicate|duplicates|finding|findings|report|result|results|fix|repair|remove|delete)\b"
-    r"|\b(?:issue|issues|duplicate|duplicates|finding|findings)\b.{0,100}"
-    r"\b(?:where|line|lines|file|files|fix|repair|remove|delete)\b"
-    r"|\byou\s+did\s?n'?t\s+(?:really|actually)?\s*\w+"
-    r"|\bthat'?s\s+not\s+(?:what\s+i\s+(?:asked|wanted)|really\s+\w+)"
-    r"|\bmore\s+of\s+(?:a|an)?\s*\w+\s+than\b"
-    r")",
-    re.IGNORECASE | re.DOTALL,
-)
-
-_ELI_PHASE19_CHALLENGE_FOLLOWUP_RX = re.compile(
-    r"\b(?:"
-    r"are\s+you\s+(?:lying|lieing)\s+to\s+me"
-    r"|you\s*(?:'?re|\s+are)\s+(?:lying|lieing)(?:\s+to\s+me)?"
-    r"|you\s+(?:lied|made\s+that\s+up|invented\s+that|fabricated\s+that)"
-    r"|(?:making|make)\s+(?:shit|stuff|things?)\s+up"
-    r"|that(?:'s|\s+is)\s+(?:wrong|false|not\s+correct|incorrect)"
-    r"|thats\s+funny\s+because"
-    r"|that(?:'s|\s+is)\s+funny\s+because"
-    r"|verify\s+that"
-    r"|check\s+that\s+again"
-    r"|double[-\s]?check\s+that"
-    r"|look\s+again"
-    r"|you\s+(?:really\s+)?think\s+(?:that|this|the)\b[^.?!]{0,60}\b(?:checks?\s+out|"
-    r"(?:is\s+)?(?:right|correct|true|makes?\s+sense|adds?\s+up)\b)"
-    r"|are\s+you\s+sure(?:\s+about\s+that)?\b"
-    r"|you\s+sure\s+about\s+that\b"
-    r"|does\s+that\s+(?:actually\s+)?make\s+sense\b"
-    r")\b",
-    re.IGNORECASE,
-)
-
-def _eli_phase19_followup_task_family(action: str) -> str:
-    act = str(action or "").upper()
-    if act in {"RUNTIME_AUDIT", "IMPORT_AUDIT", "GUI_RUNTIME_AUDIT", "RESOLVE_RUNTIME_PATHS"}:
-        return "grounded_audit"
-    if act in {"RUNTIME_STATUS", "SELF_REPORT", "USER_IDENTITY_SUMMARY"}:
-        return "grounded_status"
-    return "grounded_diagnostic"
-
-def _eli_phase19_rebind_grounded_followup(engine, user_input: str, intent: Dict[str, Any]) -> Dict[str, Any]:
-    current = dict(intent or {})
-    current_action = str(current.get("action") or "CHAT").upper()
-
-    try:
-        prior = dict(getattr(engine, "_last_request_meta", {}) or {})
-    except Exception:
-        prior = {}
-    if not prior:
-        return current
-    if not bool(prior.get("grounded")) or not bool(prior.get("evidence_used")):
-        return current
-
-    prior_action = str(
-        prior.get("route_action")
-        or prior.get("result_action")
-        or prior.get("action")
-        or ""
-    ).strip().upper()
-    if prior_action not in _ELI_PHASE19_GROUNDED_FOLLOWUP_ACTIONS:
-        return current
-
-    raw = str(user_input or "")
-    low = re.sub(r"\s+", " ", raw.lower()).strip()
-    if not low:
-        return current
-
-    if re.search(
-        r"\b(?:self[- ]?fix|fix\s+yourself|fix\s+your\s+code|"
-        r"fix\s+(?:those|the|these)\s+(?:errors?|issues?|bugs?))\b",
-        low,
-    ):
-        return current
-
-    contextual_detail = bool(_ELI_PHASE19_DETAIL_FOLLOWUP_RX.search(low))
-    challenge = bool(_ELI_PHASE19_CHALLENGE_FOLLOWUP_RX.search(low))
-    if not contextual_detail and not challenge:
-        return current
-
-    try:
-        from eli.execution.routing.command_parser import is_identity_depth_followup as _id_depth
-        if _id_depth(raw) and prior_action in {"SELF_REPORT", "USER_IDENTITY_SUMMARY"}:
-            meta = dict(current.get("meta") or {})
-            meta.update({
-                "matched_by": "eli.phase19.identity_depth_followup_chat",
-                "upgraded_from": current_action,
-                "upgraded_reason": "prior_identity_depth_followup",
-                "prior_grounded_action": prior_action,
-                "prior_request_id": str(prior.get("request_id") or ""),
-                "grounded_followup": True,
-                "grounded_followup_kind": "detail",
-                "allow_chat_without_evidence": True,
-            })
-            current["meta"] = meta
-            current["action"] = "CHAT"
-            current["args"] = {"message": raw}
-            current["confidence"] = 0.98
-            return current
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-
-    if current_action != "CHAT":
-        return current
-
-    meta = dict(current.get("meta") or {})
-    meta.update({
-        "matched_by": "eli.phase19.grounded_followup_rebind",
-        "upgraded_from": "CHAT",
-        "upgraded_reason": "prior_grounded_action_context",
-        "prior_grounded_action": prior_action,
-        "prior_request_id": str(prior.get("request_id") or ""),
-        "grounded_followup": True,
-        "grounded_followup_kind": "challenge" if challenge else "detail",
-        "need_grounding": True,
-        "allow_chat_without_evidence": False,
-        "task_family": _eli_phase19_followup_task_family(prior_action),
-    })
-    current["meta"] = meta
-    current["action"] = prior_action
-    current["args"] = {
-        "question": raw,
-        "followup_to_action": prior_action,
-        "followup_to_request_id": str(prior.get("request_id") or ""),
-        "followup_kind": "challenge" if challenge else "detail",
-    }
-    try:
-        from eli.contracts.grounded_control import FILE_EVIDENCE_ACTIONS as _rebind_file_actions
-        if prior_action in _rebind_file_actions:
-            _prior_file_args = dict(prior.get("args") or {})
-            for _k in ("path", "file", "folder", "url"):
-                if _prior_file_args.get(_k):
-                    current["args"][_k] = _prior_file_args[_k]
-            current["args"]["instruction"] = raw
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    try:
-        current["confidence"] = max(float(current.get("confidence") or 0.0), 0.985)
-    except Exception:
-        current["confidence"] = 0.985
-    return current
-
 
 def _classify_query(text: str, action: str) -> str:
     """
@@ -2957,6 +2762,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             facts["conversation"] = self._sticky_key()
             facts["session_id"] = self.session_id
             facts["last_command"] = dict(getattr(self, "_last_command_action", None) or {})
+            seen = self._last_request_meta
+            facts["last_report"] = dict(seen) if seen.get("evidence_used") and seen.get("grounded") and seen.get("request_id") == self._sticky_get("last_turn") else {}
             _request_context.turn_facts_var.set(facts)
             return self._process_impl(
                 user_input, source=source, stream=stream,
@@ -3060,14 +2867,23 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
     def _remember_what_it_acted_on(self, facts: Dict[str, Any]) -> None:
         """The last command keeps what the executor resolved its target to (`acted_on`, noted by the
         executor: the folder found for "my project folder", the app it opened), so a pronoun in the
-        next command ("list it", "open that") means that place and not the words it was asked with.
+        next command ("list it", "open that") means that place and not the words it was asked with. A turn
+        with no command is counted on it, with whether it asked for something else (routing/referring.py).
         Runs as the turn (ctx.run), when the turn ends. Never raises."""
         try:
+            if not (facts.get("autonomous") or facts.get("parent_request_id")):
+                self._sticky_set("last_turn", str(facts.get("request_id") or ""))
             acted = facts.get("acted_on")
-            if not isinstance(acted, dict) or not acted.get("args"):
-                return
             last = dict(getattr(self, "_last_command_action", None) or {})
-            if (not last or str(last.get("request_id") or "") != str(facts.get("request_id") or "")
+            if last and str(last.get("request_id") or "") != str(facts.get("request_id") or ""):
+                if not (facts.get("autonomous") or facts.get("parent_request_id")):
+                    from eli.memory.salience import is_question
+                    from eli.runtime.command_splitter import starts_with_command
+                    said = str(facts.get("user_input") or "")
+                    self._last_command_action = {**last, "turns_since": int(last.get("turns_since") or 0) + 1,
+                                                 "asked_since": bool(last.get("asked_since") or is_question(said) or starts_with_command(said, after_lead=True))}
+                return
+            if (not last or not isinstance(acted, dict) or not acted.get("args")
                     or str(last.get("action") or "").upper() != str(acted.get("action") or "").upper()):
                 return
             last["acted_on"] = dict(acted["args"])
@@ -3930,44 +3746,19 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             self._last_turn_dossier = None
 
         try:
-            from eli.runtime.conversation_thread import (
-                extract_thread_topic,
-                proactive_web_intent,
-                recent_turns_from_context,
-                set_route_context,
-            )
-            _thread_turns = recent_turns_from_context(context)
-            set_route_context(thread_topic=extract_thread_topic(_thread_turns))
-            from eli.cognition.correction_patterns import split_pasted as _eli_split_pasted
-            _proactive_intent = proactive_web_intent(_eli_split_pasted(user_input)[0], _thread_turns)
-        except Exception as _thread_err:
-            log.debug(f"[COGNITIVE] conversation thread context skipped: {_thread_err}")
-            _proactive_intent = None
-            _thread_turns = []
+            from eli.runtime.conversation_thread import extract_thread_topic, recent_turns_from_context, set_route_context
+            set_route_context(thread_topic=extract_thread_topic(recent_turns_from_context(context)))
+        except Exception:
+            log.debug("[COGNITIVE] conversation thread context skipped", exc_info=True)
 
         t_route = time.perf_counter()
-        if _proactive_intent:
-            intent = _proactive_intent
-            log.debug(
-                "[COGNITIVE] proactive conversation grounding → WEB_SEARCH "
-                f"(query={(intent.get('args') or {}).get('query', '')!r})"
-            )
-        else:
-            intent = self._parse_intent(user_input, context)
+        intent = self._parse_intent(user_input, context)
         _eli_pipe(
             "intent_routed",
             action=str((intent or {}).get("action") or "CHAT"),
             confidence=float((intent or {}).get("confidence", 0.0) or 0.0),
             mode=(reasoning_mode or "quick"),
         )
-        _eli_p19_before_action = str((intent or {}).get("action") or "CHAT").upper()
-        intent = _eli_phase19_rebind_grounded_followup(self, user_input, intent)
-        _eli_p19_after_action = str((intent or {}).get("action") or "CHAT").upper()
-        if _eli_p19_after_action != _eli_p19_before_action:
-            log.debug(
-                f"[COGNITIVE] Phase 19 grounded follow-up rebound "
-                f"{_eli_p19_before_action} -> {_eli_p19_after_action}",
-            )
         log.debug(f"[COGNITIVE][TIMING] route={time.perf_counter() -t_route:.3f}s total_since_start={time.perf_counter() -t0:.3f}s")
         _pipe_action = str(intent.get("action") or "CHAT").upper()
         _pipe_conf = float(intent.get("confidence") or 0.0)
@@ -4030,36 +3821,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     _wm["downgraded_from"] = "offline_web"
                     intent["meta"] = _wm
                 self._last_response_action = "CHAT"
-
-        try:
-            if str(action).upper() == "CHAT":
-                from eli.runtime.action_commitment import redo_applies as _redo_applies
-                _last_cmd = getattr(self, "_last_command_action", None)
-                if _redo_applies(user_input, _last_cmd):
-                    action = str(_last_cmd.get("action") or "CHAT")
-                    args = dict(_last_cmd.get("args") or {})
-                    intent = dict(intent or {})
-                    intent["action"] = action
-                    intent["args"] = args
-                    _rmeta = dict(intent.get("meta") or {})
-                    _rmeta["redo_of_last_action"] = action
-                    intent["meta"] = _rmeta
-                    log.debug(f"[REDO] user directive → re-running last action {action}")
-        except Exception as _redo_err:
-            log.debug(f"[REDO] skipped: {_redo_err}")
-
-        try:
-            if str(action).upper() == "CHAT" and not ((intent or {}).get("meta") or {}).get("redo_of_last_action"):
-                from eli.runtime.action_commitment import corrected_action as _corrected
-                _fix = _corrected(user_input, getattr(self, "_last_command_action", None))
-                if _fix and _fix.get("action"):
-                    action, args = _fix["action"], _fix["args"]
-                    intent = dict(intent or {}, action=action, args=args)
-                    intent["meta"] = dict(intent.get("meta") or {}, redo_of_last_action=action,
-                                          matched_by="correction.redo_on_named")
-                    log.debug(f"[REDO] correction names a new subject → {action} {args}")
-        except Exception:
-            log.debug("[REDO] correction check skipped", exc_info=True)
 
         try:
             if not _crisis and self._kept_as_last_command(action):

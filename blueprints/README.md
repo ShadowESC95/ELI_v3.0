@@ -8,7 +8,7 @@ inspected.
 
 > Cognition unified with the v2 line (gradient orchestrator, shared
 > retrieval, S01–S12 tracing, memory storage policy). **241,101 lines across 641 `.py` files** in `eli/`,
-> **239** capabilities (**193** routable, **238** in `SUPPORTED_ACTIONS`, **239** in either). See
+> **240** capabilities (**210** routable, **239** in `SUPPORTED_ACTIONS`, **240** in either). See
 > **[docs/ARCHITECTURE_MAP.md](../docs/ARCHITECTURE_MAP.md)**.
 >
 > **Also:** two-front local-first system — PySide6 desktop **and** FastAPI web app
@@ -46,7 +46,7 @@ inspected.
   verified subsystem facts, the fixes shipped this session, and the honest limits.
   Unbiased, just facts.
 - **[capability_catalogue.md](capability_catalogue.md)** — exhaustive, ground-truth
-  catalogue of all actions (239) + every package's modules.
+  catalogue of all actions (240) + every package's modules.
 - **[project_overview.md](project_overview.md)** — start here for the engineering
   view. What ELI is, scale (~240k LOC / 642 files + web app), architecture by layer, the
   honest verdict on "frontier", and the highest-leverage work.

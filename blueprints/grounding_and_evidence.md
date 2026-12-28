@@ -443,24 +443,20 @@ A complaint that ELI guessed is recognised by `correction_patterns.is_news_fetch
 
 ## Challenging a grounded answer must re-check it, not confabulate a new one
 
-After a grounded action (`RUNTIME_AUDIT`, `RUNTIME_STATUS`, `GPU_STATUS`, `MEMORY_STATUS`, and
-~20 other status/diagnostic actions), a detail or challenge follow-up must rebind to the *same*
-action for a fresh evidence pull, not fall through to open `CHAT` — that lets the model
-free-associate over whatever it remembers saying, and a skeptical push ("you sure about that?")
-can make it retract a correct answer and invent a wrong one instead
-(`_eli_phase19_rebind_grounded_followup` in `engine.py`). Two ways this can silently not fire:
+After an action that reports (`RUNTIME_AUDIT`, `GPU_STATUS`, `BACKGROUND_JOBS`: any that the catalogue
+says changes nothing and takes nothing but the question), a message that comes back to the report runs
+the *same* action for a fresh evidence pull and does not fall through to open `CHAT`: that lets the model
+free-associate over whatever it remembers saying, and a skeptical push ("you sure about that?") can make
+it retract a correct answer and invent a wrong one. The router stage `of_a_report`
+(`eli/execution/routing/referring.py`) reads such a message when
 
-- the follow-up's wording doesn't match `_ELI_PHASE19_CHALLENGE_FOLLOWUP_RX` / `..._DETAIL_...RX`
-  ("and you think the maths checks out??" wasn't covered until it was reproduced live — GPU_STATUS
-  correctly explained requested-vs-effective GPU layers, then confabulated a different, wrong
-  breakdown when challenged in exactly this phrasing);
-- the prior action isn't in `_ELI_PHASE19_GROUNDED_FOLLOWUP_ACTIONS` — `GPU_STATUS` and most of its
-  sibling status/diagnostic actions were missing from this set entirely, despite publishing
-  `grounded=True, evidence_used=True` through the identical `_publish_last_response_meta` call site
-  as the actions that were already covered.
+- the turn just before was that report, grounded and with its evidence used (the turn fact `last_report`;
+  a command or talk in between ends it);
+- the message doubts it ("and you think the maths checks out??"), asks for more of it where the action
+  takes a question, or asks about a thing the report names ("where are the duplicates?").
 
-`tests/test_phase19_grounded_followup_truth_lock.py` pins both the regex and the action set
-against the live failure.
+`tests/test_a_report_is_read_again.py` holds it, and the `reports` conversation of
+`tools/eval/replay_followups.yaml` runs it through the engine.
 
 ## History is not discarded before the budgeter sees it
 

@@ -1,20 +1,39 @@
-"""Timers effector — SET_ALARM, SET_TIMER (background thread + notify/sound)."""
+"""Timers effector: SET_ALARM, SET_TIMER, TIMER_STATUS. A timer and an alarm are reminders of the agenda (eli/runtime/agenda.py): they ring on
+the second, outlive a restart, and are listed and cancelled like any other."""
 from __future__ import annotations
 
-import threading
 import time
 
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-def notify(*a, **k):
-    from eli.execution.executor_enhanced import notify as _f
-    return _f(*a, **k)
 
-def play_sound(*a, **k):
-    from eli.utils.platform_compat import play_alarm_sound as _f
-    return _f(*a, **k)
+def _length(seconds: int) -> str:
+    """600 is "10 minutes", 5400 is "1 hour 30 minutes"."""
+    parts = [(seconds // 3600, "hour"), (seconds % 3600 // 60, "minute"), (seconds % 60, "second")]
+    return " ".join(f"{n} {unit}{'s' if n != 1 else ''}" for n, unit in parts if n) or "0 seconds"
+
+
+def _set(a, args, title: str, at_ts: float, said: str):
+    """The reminder kept, in place of the one just set when the user corrects it."""
+    from eli.runtime import agenda
+    who = agenda.turn_context(args)[0]
+    was = agenda.latest_reminder((a,), user_id=who) if args.get("instead") else None
+    item = agenda.add_reminder(title, at_ts, user_id=who, source=a)
+    if was:
+        agenda.cancel([was["id"]], user_id=who)
+        said = f"{said.rstrip('.')}, instead of the {was['title'][:1].lower()}{was['title'][1:]}."
+    return {"ok": True, "action": a, "content": said, "response": said, "reminder": item}
+
+
+def _h_timer_status(a, args):
+    from eli.runtime import agenda
+    now = time.time()
+    rows = [r for r in agenda.between(now, float("inf"), user_id=agenda.turn_context(args)[0], kinds=("reminder",)) if r["source"] == "SET_TIMER"]
+    msg = "\n".join(f"{r['title']}: {_length(int(round(r['start_ts'] - now)))} left, it rings at {time.strftime('%H:%M', time.localtime(r['start_ts']))}." for r in rows)
+    msg = msg or "No timer is running."
+    return {"ok": True, "action": a, "content": msg, "response": msg, "timers": rows}
 
 
 def _h_set_alarm(a, args):
@@ -30,24 +49,11 @@ def _h_set_alarm(a, args):
     try:
         duration = args.get("duration") or args.get("seconds")
         alarm_time = args.get("time") or args.get("alarm_time")
-        label = args.get("label") or "ELI Timer"
 
         if duration:
             secs = int(duration)
-            def _timer_fire():
-                time.sleep(secs)
-                try:
-                    notify("ELI Timer", f"Timer complete! ({secs}s) - {label}")
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
-                try:
-                    play_sound()
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
-            t = threading.Thread(target=_timer_fire, daemon=True)
-            t.start()
-            msg = f"Timer set for {secs} seconds."
-            return {"ok": True, "action": a, "content": msg, "response": msg}
+            label = str(args.get("label") or "").strip()
+            return _set(a, args, f"{label[:1].upper()}{label[1:]} timer ({_length(secs)})" if label else f"Timer ({_length(secs)})", time.time() + secs, f"Timer set for {_length(secs)}.")
 
         elif alarm_time:
             from datetime import datetime as _dt, timedelta as _td
@@ -81,11 +87,8 @@ def _h_set_alarm(a, args):
                     target = target + _td(days=1)
                 alarm_time = f"{target_h:02d}:{target_m:02d}"
                 secs = int((target - now).total_seconds())
-                from eli.runtime import agenda as _agenda
-                _agenda.add_reminder(args.get("label") or f"Alarm ({alarm_time})", target.timestamp(),
-                                     user_id=_agenda.turn_context(args)[0], source="SET_ALARM")
-                msg = f"Alarm set for {alarm_time} ({secs}s from now)."
-                return {"ok": True, "action": a, "content": msg, "response": msg}
+                return _set("SET_ALARM", args, args.get("label") or f"Alarm ({alarm_time})", target.timestamp(),
+                            f"Alarm set for {alarm_time}, {_length(max(60, secs // 60 * 60))} from now.")
             except Exception as e:
                 return {"ok": False, "action": a, "error": f"Bad time format: {e}", "content": f"Bad time format: {alarm_time}", "response": f"Bad time format: {alarm_time}"}
         else:
@@ -99,5 +102,6 @@ from eli.execution.effectors.registry import raised as _raised, register as _reg
 for _action, _fn in {
     "SET_ALARM": _h_set_alarm,
     "SET_TIMER": _h_set_alarm,
+    "TIMER_STATUS": _h_timer_status,
 }.items():
     _register(_action, _fn)

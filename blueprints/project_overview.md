@@ -68,8 +68,8 @@ an embedded dashboard) and **649 test files** under `tests/`.
   calculation is shared by the loader and the startup dialog; the fit priority
   (balanced, max GPU, max context) is a setting.
 - **Routing**: `execution/router_enhanced.py` is regex-first with an LLM-intent fallback
-  and an explicit priority pipeline, resolving to one of **239 manifest capabilities**
-  (193 routable, 238 in the executor's supported list, 239 in either). The full reference
+  and an explicit priority pipeline, resolving to one of **240 manifest capabilities**
+  (210 routable, 239 in the executor's supported list, 240 in either). The full reference
   with activation phrases is `capabilities_and_actions.md`.
 - **Orchestration**: `kernel/engine.py` runs the gradient orchestrator for all CHAT modes
   (Quick is light, Expert is deep); `dispatch_specialists()` composes the 15-agent

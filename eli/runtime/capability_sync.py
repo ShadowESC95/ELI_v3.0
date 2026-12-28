@@ -333,7 +333,10 @@ class CapabilitySync:
             src = router_path.read_text(encoding="utf-8", errors="replace")
             for _rp in sorted((router_path.parent / "routing").rglob("*.py")):
                 src += "\n" + _rp.read_text(encoding="utf-8", errors="replace")
-            intents = set(_extract_router_intents(src)) | self._said_in_the_catalogue()
+            named = set(re.findall(r'"([A-Z][A-Z_]{2,})"', src))   # the parser holds them in frames and tables
+            for _rp in router_path.parent.glob("route_contracts.py"):
+                src += "\n" + _rp.read_text(encoding="utf-8", errors="replace")
+            intents = set(_extract_router_intents(src)) | self._said_in_the_catalogue() | (named & set(caps))
             for intent in intents:
                 if intent in caps:
                     caps[intent]["routable"] = True

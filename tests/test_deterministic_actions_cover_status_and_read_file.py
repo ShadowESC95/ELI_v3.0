@@ -102,6 +102,7 @@ AUDITED_2026_09_18_PASS4 = {
 }
 
 AUDITED_2026_09_18_EXCLUDED = {
+    "CHECK_CHRONAL_ALIGNMENT",  # the clock's facts, told in the model's own words (explain_in_words)
     "FIX_FILE", "RUN_TESTS", "CODE_SOLVE", "GENERATE_SCRIPT", "CHAT",
     "SHOW_DIFF", "WEB_SEARCH", "WEB_FETCH", "EXECUTE_GOAL", "NOOP", "MEMORY_AUDIT",
 }

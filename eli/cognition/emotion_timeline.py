@@ -116,8 +116,10 @@ def record(detected: str, expressed: str = "", confidence: float = 0.0, source: 
 
 
 def recent(limit: int = 40, user_id: str = "", session_id: str = "") -> List[Dict[str, Any]]:
-    """The newest reads first, of one user and one conversation when named."""
-    if not enabled():
+    """The newest reads first, of one user and one conversation when named. Looking makes no store: the world's thread asks this from the first event,
+    and an empty file it left stood where ELI's memory was about to be made."""
+    from eli.core.paths import user_db_path
+    if not enabled() or not Path(user_db_path()).exists():
         return []
     sql, params = "SELECT * FROM emotion_events WHERE 1=1", []
     for column, value in (("user_id", user_id), ("session_id", session_id)):

@@ -626,8 +626,8 @@ def read_reply(response_text: str, *, offers_only: bool = False) -> Dict[str, An
             if asked and key not in seen:
                 seen.add(key)
                 items.append({"n": c["n"], "command": _as_request(text), "action": act, "kind": "explicit"})
-        elif (asked and act not in _NOT_FROM_A_QUESTION) or (
-                act not in _NOT_OFFERABLE and (c["src"] not in ("list", "label") or points_back)):
+        elif act not in (_NOT_FROM_A_QUESTION if asked or (points_back and c["src"] in ("list", "label")) else _NOT_OFFERABLE) and (
+                asked or points_back or c["src"] not in ("list", "label")):
             key = (act, _re.sub(r"\W+", " ", text.lower()).strip()[:60])
             same_read = (act, "") if act in ("LIST_EVENTS", "NEWS_FETCH") else key
             if key in seen or same_read in seen:
