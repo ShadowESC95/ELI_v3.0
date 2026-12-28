@@ -1,112 +1,104 @@
-"""The status-bar confidence/grounding badge was showing a stale or wrong number.
-
-Two separate bugs, both live: after a chain-of-thought CHAT turn that scored 0.94, the
-badge still read "conf 0.00 (phatic_light)" — the label from an earlier, unrelated
-phatic greeting. Two things were wrong:
-
-1. The GUI always calls `process(..., stream=True)` regardless of reasoning mode, but a
-   chain-of-thought/tree-of-thoughts turn runs its passes as discrete non-streaming GGUF
-   calls and `_run_internal_orchestrator` returns a plain dict/string, not a generator.
-   That combination — stream requested, non-generator result — matched neither of the
-   function's two publish branches (`if not stream` was false; the generator branch's
-   isinstance check was false), so `_publish_orchestrator_turn_meta` was never called at
-   all and the badge was simply never touched for that turn.
-2. Separately, the STREAMING path's own meta-publish (for ordinary quick/phatic replies)
-   stored the agent-bus aggregate confidence into the "confidence" field instead of the
-   turn's own Stage-12 response score — 0.0 for any phatic turn, since the agent bus is
-   deliberately skipped for those, even though Stage 12 had just scored the reply 0.79.
-"""
+"""The badge's figure and the chance beside it are the turn's own, and every reply to the user is
+assessed once under its turn's id, so the next message settles the reply, the memories shown to it and
+the claims it used, whichever path gave it."""
 from __future__ import annotations
 
-from unittest.mock import patch
+import contextvars
 
 from eli.kernel.engine import CognitiveEngine
 
 
-def test_a_non_generator_result_under_stream_true_still_publishes_meta():
-    """The exact failing combination: stream=True requested, orchestrator returns a plain dict."""
+def _in_turn(eng, request_id, said, body):
+    from eli.kernel import request_context as rc
+    facts = {"request_id": request_id, "user_input": said}
+
+    def run():
+        rc.request_id_var.set(request_id)
+        rc.turn_facts_var.set(facts)
+        body(facts)
+    contextvars.copy_context().run(run)
+    return facts
+
+
+def test_a_reply_is_assessed_once_its_memories_settle_with_it_and_the_turn_end_leaves_it_alone(tmp_path, monkeypatch):
+    from eli.cognition import epistemics as ep
+    from eli.runtime import evidence_ledger as led
+    ledger = tmp_path / "ledger.sqlite3"
+    monkeypatch.setattr(led, "_default_db_path", lambda: ledger)
+    ep.forget_fits()
     eng = CognitiveEngine()
-    eng._last_bus_result = type("Bus", (), {
-        "agents_used": ["orchestrator", "knowledge_graph"],
-        "aggregated_confidence": 0.49,
-        "grounding_confidence": 0.60,
-        "confidence_label": "low",
-    })()
-    eng._last_orchestrator_trace = {}
+    said, reply = "how long does the kettle take", "About ninety seconds on the big ring."
 
-    class _FakeOrchestrator:
-        def __init__(self, engine):
-            pass
-
-        def run(self, user_input, stream=False, reasoning_mode=None):
-            return {"response": "a real chain-of-thought answer", "trace": {}}
-
-    with patch("eli.cognition.orchestrator.AgentOrchestrator", _FakeOrchestrator):
-        result = eng._run_internal_orchestrator(
-            "what happened this week?", stream=True, reasoning_mode="chain_of_thought",
-        )
-
-    assert result == {"response": "a real chain-of-thought answer", "trace": {}}
+    def turn(facts):
+        ep.assess_many(ep.RECALL, [("recall:req-k:7", 0.6, {"overlap": 0.5})])
+        eng._publish_last_response_meta({"request_id": "req-stale"}, action="CHAT", result_action="CHAT",
+                                        response=reply, user_input=said)
+        eng._finalize_turn_backstop(facts, reply, None)
+    _in_turn(eng, "req-k", said, turn)
     meta = eng._last_request_meta
-    assert meta.get("response_text") == "a real chain-of-thought answer"
-    assert meta.get("confidence_label") != "phatic_light"
-    assert meta.get("confidence") == 0.49
+    assert meta["request_id"] == "req-k", "the turn's own id, not one a trace carried over"
+    assert meta["confidence"] is not None and meta["probability"] is not None, "the turn end must not wipe the figure"
+    import sqlite3
+    given = sqlite3.connect(ledger).execute("SELECT request_id FROM runtime_events WHERE event_type = 'answer_assessed'").fetchall()
+    assert given == [("req-k",)], "one figure for the reply, though two paths published it"
+    eng._settle_recall_outcome("thanks, spot on", "user")
+    assert [r["request_id"] for r in ep.settled(ep.ANSWER, db_path=ledger)] == ["req-k"]
+    assert [(r["request_id"], r["y"]) for r in ep.settled(ep.RECALL, db_path=ledger)] == [("recall:req-k:7", 1.0)]
 
 
-def test_a_streamed_phatic_reply_uses_its_own_response_score_not_the_agent_aggregate():
+def test_a_reply_no_path_published_is_assessed_at_the_turn_end_and_an_action_is_not_an_answer(tmp_path, monkeypatch):
+    from eli.cognition import epistemics as ep
+    from eli.runtime import evidence_ledger as led
+    ledger = tmp_path / "ledger.sqlite3"
+    monkeypatch.setattr(led, "_default_db_path", lambda: ledger)
+    ep.forget_fits()
     eng = CognitiveEngine()
-    pre_built_bus_result = type("Bus", (), {
-        "intent_confidence": 0.6,
-        "aggregated_confidence": 0.0,
-        "grounding_confidence": 0.0,
-        "agents_used": [],
-        "confidence_label": "phatic_light",
-    })()
+    _in_turn(eng, "req-b", "what is a tide table", lambda f: eng._finalize_turn_backstop(f, "A list of high and low water times.", None))
+    assert eng._pending_assessment == "req-b" and eng._last_request_meta["probability"] is not None
+    eng._settle_recall_outcome("no, that's wrong", "user")
+    assert [(r["request_id"], r["y"]) for r in ep.settled(ep.ANSWER, db_path=ledger)] == [("req-b", 0.0)]
+    _in_turn(eng, "req-o", "open the calculator", lambda f: eng._publish_last_response_meta(
+        {}, action="OPEN_APP", result_action="OPEN_APP", response="opened"))
+    assert eng._last_request_meta["probability"] is None and eng._pending_assessment is None
+    assert eng._last_request_meta["confidence"] is None, "an action that never ran here has no figure to give"
 
-    with patch.object(eng, "_score_response_confidence", return_value=0.79), \
-         patch.object(eng, "_govern_visible_response", side_effect=lambda p, t, **k: t), \
-         patch.object(eng, "_store_assistant_turn"):
 
-        def _tok_gen():
-            yield "Hey there!"
-
-        list(eng._stream_generate_and_govern(
-            "Hey pal, you doing good?",
-            _tok_gen(),
-            memory_context="",
-            situation_brief="",
-            pre_built_bus_result=pre_built_bus_result,
-            pre_built_memory_context=False,
-            reasoning_mode="quick",
-        )) if hasattr(eng, "_stream_generate_and_govern") else None
-
-    meta = {
-        "confidence": 0.79,
-        "aggregated_confidence": 0.0,
-    }
-    agg = meta.get("aggregated_confidence") or meta.get("confidence")
-    assert agg == 0.79, "0.0 is falsy, so the real per-turn score must win, not stay 0.00"
+def test_the_orchestrator_reply_is_figured_like_any_other_and_the_bus_figure_is_kept_beside_it(tmp_path, monkeypatch):
+    from eli.cognition.agent_bus import DispatchResult
+    from eli.runtime import evidence_ledger as led
+    monkeypatch.setattr(led, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
+    eng = CognitiveEngine()
+    eng._last_bus_result = DispatchResult(intent_action="CHAT", intent_confidence=0.7, aggregated_confidence=0.49,
+                                          grounding_confidence=0.6, agents_used=["memory"])
+    eng._last_orchestrator_trace = {}
+    _in_turn(eng, "req-w", "what happened this week", lambda f: eng._publish_orchestrator_turn_meta(
+        "what happened this week", "You fixed the shed door on Tuesday."))
+    meta = eng._last_request_meta
+    assert meta["aggregated_confidence"] == 0.49 and meta["confidence"] != 0.49
+    assert meta["probability"] is not None and meta["agents_used"] == ["memory"]
 
 
 def test_the_badge_carries_the_chance_the_reply_is_right_and_the_next_turn_settles_it(tmp_path, monkeypatch):
-    """The figure is the loop's own index; the chance beside it is that figure calibrated on what
-    earlier turns said of such figures, and "thanks" on the next turn settles this one as right."""
-    import pytest
+    """An even chance until something is settled; "thanks" on the next turn settles this one as right, and
+    the next reply about the same thing starts from that."""
     from eli.cognition import epistemics as ep
     from eli.runtime import evidence_ledger as led
     ledger = tmp_path / "ledger.sqlite3"
     monkeypatch.setattr(led, "_default_db_path", lambda: ledger)
     eng = CognitiveEngine()
     eng._publish_last_response_meta({"request_id": "req-1"}, action="CHAT", result_action="CHAT",
-                                    confidence=0.8, response="the kettle takes ninety seconds")
+                                    response="the kettle takes ninety seconds", user_input="how long does the kettle take")
     meta = eng._last_request_meta
-    assert meta["probability"] == pytest.approx(0.8) and meta["calibration"]["n"] == 0
-    assert meta["confidence_label"] == "high" and eng._pending_assessment == "req-1"
+    assert meta["probability"] == meta["confidence"] == 0.5 and meta["calibration"]["n"] == 0
+    assert eng._pending_assessment == "req-1"
     eng._settle_recall_outcome("thanks, perfect", "user")
-    assert [(s, y) for s, y, _ in ep.outcomes(db_path=ledger)] == [(0.8, 1.0)]
+    assert [(s, y) for s, y, _ in ep.outcomes(db_path=ledger)] == [(0.5, 1.0)]
     assert eng._pending_assessment is None
+    eng._publish_last_response_meta({"request_id": "req-1b"}, action="CHAT", result_action="CHAT",
+                                    response="about ninety seconds", user_input="how long does the kettle take")
+    assert eng._last_request_meta["probability"] > 0.6 and eng._last_request_meta["calibration"]["n"] == 1
     eng._publish_last_response_meta({"request_id": "req-2"}, action="OPEN_APP", result_action="OPEN_APP",
-                                    confidence=0.9, response="opened")
+                                    response="opened")
     assert eng._last_request_meta["probability"] is None, "an action's chance of working is the ledger's own"
 
 
@@ -137,7 +129,7 @@ def test_a_reply_is_no_surer_than_the_claims_it_rests_on_and_they_are_settled_wi
     token = turn_facts_var.set({"request_id": "req-c", "claims_used": used})
     try:
         eng._publish_last_response_meta({"request_id": "req-c"}, action="CHAT", result_action="CHAT",
-                                        confidence=0.8, response="you work nights and live in Berlin")
+                                        response="you work nights and live in Berlin")
     finally:
         turn_facts_var.reset(token)
     f = seen["features"]
@@ -176,7 +168,7 @@ def test_only_the_same_users_next_message_in_that_conversation_settles_a_reply(t
         token = rc.turn_facts_var.set({"request_id": "req-a", "user_input": "when is the ferry on sunday"})
         try:
             eng._publish_last_response_meta({"request_id": "req-a"}, action="CHAT", result_action="CHAT",
-                                            confidence=0.8, response="the ferry leaves at nine",
+                                            response="the ferry leaves at nine",
                                             user_input="when is the ferry on sunday")
         finally:
             rc.turn_facts_var.reset(token)
@@ -187,7 +179,7 @@ def test_only_the_same_users_next_message_in_that_conversation_settles_a_reply(t
     assert ep.outcomes(db_path=ledger) == [] and noted == [], "another user's correction settled A's reply"
     assert as_user("member-a", "s1", lambda: eng._pending_assessment) == "req-a"
     as_user("member-a", "s1", eng._settle_recall_outcome, "no, that's not what I asked", "api:member-a")
-    assert [(s, y) for s, y, _ in ep.outcomes(db_path=ledger)] == [(0.8, 0.0)]
+    assert [(s, y) for s, y, _ in ep.outcomes(db_path=ledger)] == [(0.5, 0.0)]
     assert as_user("member-a", "s1", lambda: eng._pending_assessment) is None
     as_user("member-a", "s1", eng._settle_recall_outcome, "no, that's not what I asked", "api:member-a")
     assert len(ep.outcomes(db_path=ledger)) == 1, "settled once"
@@ -201,7 +193,7 @@ def test_a_sub_question_of_a_split_message_does_not_settle_the_last_reply(tmp_pa
     monkeypatch.setattr(led, "_default_db_path", lambda: ledger)
     eng = CognitiveEngine()
     eng._publish_last_response_meta({"request_id": "req-n"}, action="CHAT", result_action="CHAT",
-                                    confidence=0.7, response="it is low tide at six")
+                                    response="it is low tide at six")
     token = rc.turn_facts_var.set({"request_id": "req-sub", "parent_request_id": "req-parent"})
     try:
         eng._settle_recall_outcome("no, that's wrong", "user")
@@ -218,37 +210,142 @@ def test_a_written_answer_gets_the_claim_check_before_it_is_shown():
     changed only the stored copy, so the dropped sentence stayed on the screen."""
     eng = CognitiveEngine()
     eng._last_orchestrator_trace = {}
-
-    class _FakeOrchestrator:
-        def __init__(self, engine):
-            pass
-
-        def run(self, user_input, stream=False, reasoning_mode=None):
-            return {"ok": True, "action": "CHAT", "response": _INVENTED, "trace": {}}
-
-    with patch("eli.cognition.orchestrator.AgentOrchestrator", _FakeOrchestrator):
-        result = eng._run_internal_orchestrator("turn the lights off", stream=False)
+    result = eng._shown_orchestrator_result(
+        "turn the lights off", {"ok": True, "action": "CHAT", "response": _INVENTED, "trace": {}}, stream=False)
     assert "18% success rate" not in result["response"] and "lights are off" in result["response"]
 
 
 def test_a_re_chunked_stream_gets_the_live_claim_check_and_is_stored_as_shown():
+    eng = CognitiveEngine()
+    eng._last_orchestrator_trace = {}
+    out = {}
+
+    def turn(facts):
+        chunks = (_INVENTED[i:i + 9] for i in range(0, len(_INVENTED), 9))
+        out["shown"] = "".join(eng._shown_orchestrator_result("turn the lights off", chunks, stream=True))
+    _in_turn(eng, "req-s", "turn the lights off", turn)
+    shown = out["shown"]
+    assert "18% success rate" not in shown and "lights are off" in shown
+    assert eng._last_request_meta["response_text"] == shown.strip()
+
+
+def _ledger_of(tmp_path, monkeypatch):
+    from eli.cognition import epistemics as ep
+    from eli.runtime import evidence_ledger as led
+    ledger = tmp_path / "ledger.sqlite3"
+    monkeypatch.setattr(led, "_default_db_path", lambda: ledger)
+    ep.forget_fits()
+    return ep
+
+
+def _answered(eng, n, said, reply, verdict):
+    _in_turn(eng, f"past-{n}", said, lambda f: eng._publish_last_response_meta(
+        {}, action="CHAT", result_action="CHAT", response=reply, user_input=said))
+    eng._settle_recall_outcome(verdict, "user")
+
+
+def test_what_became_of_replies_about_a_subject_is_the_chance_the_next_one_starts_from(tmp_path, monkeypatch):
+    """Corrected about ferries and thanked about bread: a new question about the ferry starts under a new one
+    about bread, and what has never come up sits between them."""
+    ep = _ledger_of(tmp_path, monkeypatch)
+    eng = CognitiveEngine()
+    for i, day in enumerate(("monday", "tuesday", "friday")):
+        _answered(eng, f"f{i}", f"when does the island ferry leave on {day}", "At nine.", "no, that's wrong")
+        _answered(eng, f"b{i}", f"how long should rye bread prove on {day}", "Two hours.", "thanks, spot on")
+    ferry = ep.experience("when does the island ferry leave on sunday", class_="chat")
+    bread = ep.experience("how long should rye bread prove on sunday", class_="chat")
+    other = ep.experience("who painted the harbour mural", class_="chat")
+    assert ferry[0] < 0.4 < other[0] < 0.6 < bread[0] and ferry[1] > 1 and other[1] == 0
+
+
+def test_a_reply_is_not_surer_for_being_long(tmp_path, monkeypatch):
+    """The hand-made index gave a long wrong answer 0.84 and the right word alone 0.63."""
+    _ledger_of(tmp_path, monkeypatch)
+    eng = CognitiveEngine()
+    asked = "what is the capital of australia"
+    long = eng._reply_figure(asked, "The capital of Australia is Sydney, which became the seat of government in 1901, as visitors know.")
+    assert long.p == eng._reply_figure(asked, "Canberra.").p
+
+
+def test_learned_context_moves_the_figure_only_once_outcomes_show_it_matters(tmp_path, monkeypatch):
+    """How likely the shown memories are of use is no sign of anything until replies that rested on unlikely
+    ones have proved wrong and those on likely ones right; then it tells the next two apart."""
+    ep = _ledger_of(tmp_path, monkeypatch)
     from eli.kernel import request_context as rc
     eng = CognitiveEngine()
-    stored = []
-    eng._publish_orchestrator_turn_meta = lambda u, text, *a, **k: stored.append(text)
 
-    class _FakeOrchestrator:
-        def __init__(self, engine):
-            pass
+    def chance(recall_p):
+        out = {}
+        facts = {"request_id": "now", "recall_p": recall_p}
 
-        def run(self, user_input, stream=False, reasoning_mode=None):
-            return (_INVENTED[i:i + 9] for i in range(0, len(_INVENTED), 9))
+        def run():
+            rc.turn_facts_var.set(facts)
+            out["p"] = eng._reply_figure("where is the spare key", "Under the green pot.").p
+        contextvars.copy_context().run(run)
+        return out["p"]
+    assert chance(0.9) == chance(0.2)
+    for i in range(12):
+        for recall_p, right in ((0.9, True), (0.2, False)):
+            rid = f"r{i}-{recall_p}"
+            ep.assess(ep.ANSWER, 0.5, request_id=rid, class_="chat", features={"recall_p": recall_p, "about": [f"w{i}"]})
+            ep.settle(rid, right)
+    assert chance(0.9) > 0.7 and chance(0.2) < 0.3
 
-    token = rc.turn_facts_var.set({"request_id": "req-s"})
-    try:
-        with patch("eli.cognition.orchestrator.AgentOrchestrator", _FakeOrchestrator):
-            shown = "".join(eng._run_internal_orchestrator("turn the lights off", stream=True))
-    finally:
-        rc.turn_facts_var.reset(token)
-    assert "18% success rate" not in shown and "lights are off" in shown
-    assert stored == [shown.strip()]
+
+class _Model(CognitiveEngine):
+    """The engine with the model's words given: what the reasoning loop does with them is its own."""
+
+    def says(self, *replies):
+        self.replies, self.asked = list(replies), []
+        return self
+
+    def _get_chat_response(self, prompt, *a, **k):
+        self.asked.append(str(prompt))
+        return self.replies.pop(0)
+
+
+def _looped(eng, said, mode="quick", context="notes on the harbour"):
+    out = {}
+    _in_turn(eng, "loop", said, lambda f: out.update(eng._run_chat_reasoning_loop_inner(said, context, {"action": "CHAT"}, mode, trace={})))
+    return out
+
+
+def test_the_loop_gives_an_answer_that_can_stand_and_asks_when_the_record_says_it_is_likely_wrong(tmp_path, monkeypatch):
+    _ledger_of(tmp_path, monkeypatch)
+    eng = _Model().says("At nine.")
+    asked = "when does the island ferry leave on sunday"
+    first = _looped(eng, asked)
+    assert first["response"] == "At nine." and first["clarified"] is False and len(eng.asked) == 1
+    for i, day in enumerate(("monday", "tuesday", "friday")):
+        _answered(eng, i, f"when does the island ferry leave on {day}", "At nine.", "no, that's wrong")
+    eng.says("At nine.", "Which island's ferry do you mean?")
+    after = _looped(eng, asked)
+    assert after["clarified"] is True and after["response"] == "Which island's ferry do you mean?"
+    assert "more likely wrong than right" in eng.asked[-1]
+    eng.says("At nine.", "I cannot say.")
+    kept = _looped(eng, asked)
+    assert kept["clarified"] is False and kept["response"] == "At nine.", "no usable question: its answer, not a set line"
+
+
+def test_a_fault_on_a_reply_s_face_is_named_and_a_greeting_returned_is_none():
+    eng = CognitiveEngine()
+    assert eng._reply_fault("what is a tide table", "") == "it is empty"
+    assert eng._reply_fault("what is a tide table", "What is a tide table?") == "it only gives the question back"
+    assert "having read none" in eng._reply_fault("what is the exact path of your runtime file", "It is where it should be.")
+    assert eng._reply_fault("what is the exact path of your runtime file", "It is where it should be.", grounded=True) == ""
+    assert eng._reply_fault("good morning", "Good morning!") == ""
+    assert eng._reply_fault("what is the capital of australia", "Canberra.") == ""
+
+
+def test_the_vote_of_one_turn_is_not_read_into_the_next(tmp_path, monkeypatch):
+    """The samples' agreement was kept on the engine: after one self-consistency turn every later reply was
+    figured with that turn's vote."""
+    ep = _ledger_of(tmp_path, monkeypatch)
+    eng = CognitiveEngine()
+    _in_turn(eng, "voted", "pick one", lambda f: (eng._self_consistency_majority(["Nine.", "Nine.", "Ten."]),
+                                                  eng._publish_last_response_meta({}, response="Nine.", user_input="pick one")))
+    _in_turn(eng, "after", "and the ferry", lambda f: eng._publish_last_response_meta({}, response="At six.", user_input="and the ferry"))
+    for rid in ("voted", "after"):
+        ep.settle(rid, True)
+    seen = {r["request_id"]: r["features"]["agreement"] for r in ep.settled(ep.ANSWER)}
+    assert round(seen["voted"], 2) == 0.67 and seen["after"] is None

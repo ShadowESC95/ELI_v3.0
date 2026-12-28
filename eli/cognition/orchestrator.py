@@ -1073,17 +1073,18 @@ class AgentOrchestrator:
             self.engine._pending_recall_ids = [int(h["id"]) for h in shown_memories(wm)]
         except Exception:
             log.debug("recalled ids not recorded", exc_info=True)
+        _recall_ps: list = []
         try:
-            _assess_recalls(user_input, shown_memories(wm))
+            _recall_ps = [float(p.p) for p in _assess_recalls(user_input, shown_memories(wm))]
+            if _recall_ps:
+                from eli.kernel.request_context import note_turn_fact
+                note_turn_fact("recall_p", round(max(_recall_ps), 4))
         except (OSError, ValueError, TypeError, ImportError, LookupError, AttributeError):
             log.debug("recalls not assessed", exc_info=True)
         try:
-            _agg = getattr(wm.bus_result, "aggregated_confidence", None)
-            if not list(getattr(wm.bus_result, "agents_used", None) or []):
-                _agg = None
             self.engine._memory_diag = _memory_diag.retrieval_record(
                 len(keyword_hits), len(semantic_hits), len(kg_hits), len(wm.merged_hits),
-                float(_agg) if _agg is not None else None,
+                max(_recall_ps) if _recall_ps else None,
                 window=getattr(getattr(self.memory_agent, "_last_turn_retrieval", None), "window_stats", None),
                 searched=getattr(getattr(self.memory_agent, "_last_turn_retrieval", None), "searched", None))
         except Exception:
@@ -1290,22 +1291,22 @@ def shown_memories(wm: Any, limit: int = RECALLS_SETTLED) -> List[Dict[str, Any]
             if isinstance(h, dict) and str(h.get("id", "")).isdigit() and int(h["id"]) > 0][:limit]
 
 
-def _assess_recalls(user_input: str, hits: Any, limit: int = RECALLS_SETTLED) -> None:
+def _assess_recalls(user_input: str, hits: Any, limit: int = RECALLS_SETTLED) -> list:
     """The memories a reply is shown, each assessed: its ranking score calibrated on what became of
     memories shown before, with how readily it came to mind, its importance, how much of the question it
     holds and whether more than one retriever found it (eli/cognition/epistemics, kind recall), under
     `recall:<turn>:<memory>`, so the next turn settles them with the reply; and a thought of each, in
-    the Memory Archive, saying why it came to mind."""
+    the Memory Archive, saying why it came to mind. The chances, one per memory assessed."""
     from eli.cognition import epistemics as _ep
     from eli.cognition.scoring import term_overlap
     from eli.cognition.thoughts import record as _thought
     from eli.kernel.request_context import request_id_var, session_id_var, user_id_var
     rid = str(request_id_var.get() or "")
     if not rid:
-        return
+        return []
     shown = [h for h in (hits or []) if isinstance(h, dict) and str(h.get("id", "")).isdigit() and int(h["id"]) > 0][:limit]
     if not shown:
-        return
+        return []
     items, notes = [], []
     for h in shown:
         text = " ".join(str(h.get("text") or h.get("content") or "").split())
@@ -1331,3 +1332,4 @@ def _assess_recalls(user_input: str, hits: Any, limit: int = RECALLS_SETTLED) ->
         _thought("recall", text[:140], why=why, chance=float(prob.p), decision="shown",
                  reason="among the readiest to mind for this question", subject=str(user_input or "")[:120],
                  request_id=rid, ref=ref, user_id=str(user_id_var.get() or ""))
+    return probs

@@ -1080,8 +1080,8 @@ class GenerationMixin:
                                                     already_said=short["served"], reasoning_mode=reasoning_mode) or "", short["served"])
         return f"{short['served'].strip()}\n\n{again}".strip() if again else response
 
-    def _finalize_chat_result(self, user_input: str, response: str, trace: Dict[str, Any], score: Optional[float] = None, threshold: Optional[
-                              float] = None, clarified: bool = False, evidence_used: bool = False, reasoning_mode: Optional[str] = None) -> Dict[str, Any]:
+    def _finalize_chat_result(self, user_input: str, response: str, trace: Dict[str, Any], clarified: bool = False,
+                              evidence_used: bool = False, reasoning_mode: Optional[str] = None, passes: int = 1) -> Dict[str, Any]:
         _gov_hist = None
         try:
             from eli.memory.memory import get_memory as _gm
@@ -1218,52 +1218,32 @@ class GenerationMixin:
 
         response = _held_to_requested_format(user_input, response, trace)
 
-        if threshold is None or float(threshold) <= 0.0:
-            threshold = self._required_confidence_threshold(
-                reasoning_mode, grounded=grounded)
-        if score is None:
-            score = threshold
-
-        score = float(score)
-        threshold = float(threshold)
-
-        log.debug(
-            f"[COGNITIVE][FINAL] final score={score:.2f} "
-            f"threshold={threshold:.2f} clarified={bool(clarified)} "
-            f"evidence_used={grounded}"
-        )
-
-        trace["final"] = {
-            "response_chars": len(response),
-            "score": score,
-            "threshold": threshold,
-            "clarified": bool(clarified),
-            "evidence_used": grounded,
-        }
-
+        figure = None
         try:
-            self._publish_last_response_meta(
+            figure = self._publish_last_response_meta(
                 trace,
                 action=str(((trace or {}).get("intent") or {}).get("action") or "CHAT"),
                 result_action="CHAT",
-                confidence=score,
                 agents_used=list((trace or {}).get("agents_used") or []),
                 evidence_used=grounded,
                 grounded=grounded,
                 response=response,
+                user_input=user_input,
+                passes=passes,
             )
         except Exception:
             log.debug("suppressed exception", exc_info=True)
+        chance = None if figure is None else float(figure.p)
+        log.debug(f"[COGNITIVE][FINAL] chance={chance} clarified={bool(clarified)} evidence_used={grounded}")
+        trace["final"] = {"response_chars": len(response), "chance": chance, "clarified": bool(clarified),
+                          "evidence_used": grounded}
 
         self._store_assistant_turn(response)
         self._maybe_store_memory(user_input, role="user")
         self._maybe_store_memory(response, role="assistant")
 
-        try:
-            if self._engagement:
-                self._engagement.update_confidence(score)
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
+        if self._engagement and chance is not None:
+            self._engagement.update_confidence(chance)
 
         try:
             if self._engagement:
@@ -1291,8 +1271,7 @@ class GenerationMixin:
             log.debug("suppressed exception", exc_info=True)
 
         reasoning_meta = {
-            "confidence": score,
-            "threshold": threshold,
+            "confidence": chance,
             "grounded": grounded,
             "clarified": bool(clarified),
             "evidence_used": grounded,
@@ -1309,15 +1288,14 @@ class GenerationMixin:
                 subject=str((trace or {}).get("request_id") or ""),
                 content=response,
                 payload={
-                    "score": score,
-                    "threshold": threshold,
+                    "chance": chance,
                     "grounded": grounded,
                     "clarified": bool(clarified),
                     "evidence_used": grounded,
                     "excluded_from_prompt": _eli_exclude_turn("assistant", response),
                 },
                 outcome="ok",
-                confidence=score,
+                confidence=chance,
                 reusable=not _eli_exclude_turn("assistant", response),
                 session_id=str(getattr(self, "session_id", "") or ""),
                 user_id=str(getattr(self, "user_id", "") or ""),
@@ -1332,9 +1310,7 @@ class GenerationMixin:
             "action": "CHAT",
             "content": response,
             "response": response,
-            "confidence": score,
-            "confidence_score": score,
-            "confidence_threshold": threshold,
+            "confidence": chance,
             "evidence_used": grounded,
             "meta": {"reasoning": reasoning_meta, "trace": trace},
             "trace": trace,
@@ -2165,67 +2141,17 @@ class GenerationMixin:
                         self._store_assistant_turn(final_text)
                     except Exception as _store_err:
                         log.debug(f"[COGNITIVE] Stream assistant-turn store failed: {_store_err}")
-                    try:
-                        _s10_intent_conf = float(
-                            (getattr(pre_built_bus_result, "intent_confidence", None)
-                             or 0.6) if pre_built_bus_result else 0.6
-                        )
-                        _s10_score = self._score_response_confidence(
-                            prompt, final_text, memory_context, _s10_intent_conf, None)
-                        _s10_agent_conf = float(
-                            getattr(pre_built_bus_result, "aggregated_confidence", 0.0) or 0.0
-                        ) if pre_built_bus_result else 0.0
-                        _s10_label = str(
-                            getattr(pre_built_bus_result, "confidence_label", "?") or "?"
-                        ) if pre_built_bus_result else "?"
-                        _s10_threshold = 0.54 if (reasoning_mode or "quick") == "quick" else 0.66
-                        _s10_pass = "PASS" if _s10_score >= _s10_threshold else "LOW"
-                        log_pipeline_stage(
-                            10, component="stream",
-                            detail=(f"confidence response={_s10_score:.2f} agent={_s10_agent_conf:.2f} "
-                                    f"({_s10_label}) threshold={_s10_threshold:.2f} [{_s10_pass}]"))
-                        if _s10_score < _s10_threshold:
-                            log.debug(f"[COGNITIVE] low stream confidence score={_s10_score:.2f} "
-                                      f"(agent={_s10_agent_conf:.2f}, mode={reasoning_mode or 'quick'})")
-                    except Exception as _s10_err:
-                        log_pipeline_stage(10, component="stream", detail=f"confidence scoring failed: {_s10_err}")
+                _bus = pre_built_bus_result
                 try:
-                    _s_grounding = float(
-                        getattr(pre_built_bus_result, "grounding_confidence", 0.0) or 0.0
-                    ) if pre_built_bus_result else 0.0
-                    _s_agg = float(
-                        getattr(pre_built_bus_result, "aggregated_confidence", 0.0) or 0.0
-                    ) if pre_built_bus_result else 0.0
-                    _s_agents = list(
-                        getattr(pre_built_bus_result, "agents_used", []) or []
-                    ) if pre_built_bus_result else []
-                    _s_label = str(
-                        getattr(pre_built_bus_result, "confidence_label", "") or ""
-                    ) if pre_built_bus_result else ""
-                    try:
-                        _s_confidence = float(_s10_score)
-                    except Exception:
-                        _s_confidence = _s_agg
-                    self._last_request_meta = {
-                        "action": "CHAT",
-                        "result_action": "CHAT",
-                        "route_action": "CHAT",
-                        "request_id": str(_eli_pipeline_req or ""),
-                        "reasoning_mode": str(reasoning_mode or "quick"),
-                        "agents_used": _s_agents,
-                        "aggregated_confidence": _s_agg,
-                        "confidence": _s_confidence,
-                        "grounding_confidence": _s_grounding,
-                        "confidence_label": _s_label,
-                        "evidence_used": bool(pre_built_memory_context),
-                        "grounded": bool(pre_built_memory_context),
-                        "response_chars": len(final_text),
-                        "response_text": final_text[:_TRACE_TEXT_CHARS],
-                        "response_truncated": len(final_text) > _TRACE_TEXT_CHARS,
-                        "user_input": str(user_input or "")[:400],
-                    }
-                    from eli.runtime.last_trace import save_last_trace as _save_lt
-                    _save_lt(dict(self._last_request_meta))
+                    self._publish_last_response_meta(
+                        {"request_id": str(_request_context.request_id_var.get() or ""),
+                         "reasoning_mode": str(reasoning_mode or "quick"),
+                         **({"agent_confidence": float(getattr(_bus, "aggregated_confidence", 0.0) or 0.0)} if _bus else {})},
+                        action="CHAT", result_action="CHAT",
+                        agents_used=list(getattr(_bus, "agents_used", []) or []) if _bus else [],
+                        evidence_used=bool(pre_built_memory_context), grounded=bool(pre_built_memory_context),
+                        response=final_text, user_input=user_input,
+                        grounding_confidence=float(getattr(_bus, "grounding_confidence", 0.0) or 0.0) if _bus else None)
                 except Exception as _smeta_err:
                     log.debug(f"[PIPELINE] Stream meta publish failed: {_smeta_err}")
                 log.debug(f"[COGNITIVE][TIMING] stream_total={_time.perf_counter() - started:.3f}s")

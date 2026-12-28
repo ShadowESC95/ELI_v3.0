@@ -109,7 +109,7 @@ def test_the_reply_s_assessment_carries_the_token_figures(monkeypatch):
         "mean_entropy": 1.1, "first_entropy": 2.0}})
     try:
         eng._publish_last_response_meta({"request_id": "req-9"}, action="CHAT", result_action="CHAT",
-                                        confidence=0.8, response="the kettle takes ninety seconds")
+                                        response="the kettle takes ninety seconds")
     finally:
         turn_facts_var.reset(token)
     feats = seen.get("features") or {}

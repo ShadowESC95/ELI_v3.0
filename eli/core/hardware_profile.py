@@ -246,7 +246,6 @@ def _derive_mode_presets(_base_n_ctx: int, base_max_tokens: int,
             "temperature": float(base_temperature),
             "top_p": 0.90,
             "top_k": 40,
-            "threshold": 0.54,
             "voice": (
                 "Direct, single-pass. Answer the question. No staged "
                 "reasoning. No self-narration about your process."
@@ -259,7 +258,6 @@ def _derive_mode_presets(_base_n_ctx: int, base_max_tokens: int,
             "temperature": max(0.3, float(base_temperature) - 0.2),
             "top_p": 0.85,
             "top_k": 40,
-            "threshold": 0.60,
             "voice": (
                 "Use structured hidden reasoning. Output final answer only. "
                 "State assumptions only when useful for the visible answer. End with the "
@@ -273,7 +271,6 @@ def _derive_mode_presets(_base_n_ctx: int, base_max_tokens: int,
             "temperature": max(0.6, float(base_temperature)),
             "top_p": 0.85,
             "top_k": 50,
-            "threshold": 0.65,
             "voice": (
                 "Reason independently each time. Don't anchor on prior "
                 "phrasings. The selection stage will pick the most "
@@ -289,7 +286,6 @@ def _derive_mode_presets(_base_n_ctx: int, base_max_tokens: int,
             "temperature_develop": max(0.3, float(base_temperature) - 0.3),
             "top_p": 0.80,
             "top_k": 30,
-            "threshold": 0.70,
             "voice": (
                 "Branch first, commit second. Each candidate approach is "
                 "named, evaluated on feasibility, then the strongest is "
@@ -305,7 +301,6 @@ def _derive_mode_presets(_base_n_ctx: int, base_max_tokens: int,
             "temperature": max(0.2, float(base_temperature) - 0.4),
             "top_p": 0.85,
             "top_k": 30,
-            "threshold": 0.68,
             "voice": (
                 "Generate carefully, then critique your own draft against "
                 "the principles, then revise. The critique pass is "

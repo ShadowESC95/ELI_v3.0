@@ -22,6 +22,9 @@ what happened. This is where that check lives, so a figure ELI gives for an answ
     assess_many(kind, items, request_id)   the same for several figures of one turn, fitted once
     settle_open(kind, prefix, right)   settle every open figure under an id prefix
     base_rate(kind, class_)   the share of figures of a kind that proved right (Beta(1,1))
+    experience(text, kind, class_)   what the record says of a figure about these words before anything
+                         of its own is looked at: its class's rate leaned on its kind's, then moved by
+                         the settled figures about the same things, each by how alike they are
     worse_below(kind, feature, value)   whether figures below a level of one of their features
                          proved right less often than those at or above it: what a gate asks
                          before it holds a reply to a line nothing has checked
@@ -53,7 +56,9 @@ what happened. This is where that check lives, so a figure ELI gives for an answ
                          and the agent bus read them here)
 
 Kinds, each with its own ledger events and the features its fit reads (FEATURES_BY_KIND):
-    answer    a reply (the token figures, what it rested on)   settled by the next turn
+    answer    a reply (its record: experience; the token figures, the claims, memories and reading it
+              rested on, past surprises about its subject, sentences cut from it)
+                                                     settled by the next turn
     claim     a claim about the user a reply used    settled with the reply, or by the user
     recall    a memory shown to a reply              settled with the reply: used, or corrected
     route     the action a sentence was read as      settled by what ran and what the next turn said
@@ -97,7 +102,8 @@ EDGE = 1e-3
 BANDS = 10
 PRIOR_SD = 1.0
 FEATURES = ("mean_logprob", "min_logprob", "mean_entropy", "low_share")
-ANSWER_FEATURES = FEATURES + ("claims_min_p", "agreement", "entropy", "grounded", "memory_ctx", "bus_fast")
+ANSWER_FEATURES = FEATURES + ("claims_min_p", "agreement", "entropy", "grounded", "memory_ctx", "bus_fast",
+                              "recall_p", "route_p", "surprise", "cut")
 FEATURES_BY_KIND = {
     ANSWER: ANSWER_FEATURES,
     CLAIM: ("confirmations", "contested"),
@@ -702,6 +708,29 @@ def base_rate(kind: str = ANSWER, *, class_: str = "", where: Optional[Dict[str,
     return ((sum(r["y"] for r in rows) + 1.0) / (n + 2.0), n)
 
 
+def experience(text: str, kind: str = ANSWER, *, class_: str = "", days: float = DAYS,
+               db_path=None) -> Tuple[float, float]:
+    """The chance ELI's own record gives a figure of this kind about `text`, before anything of its own is
+    looked at, and how many settled figures about the same things it rests on (each counted by its likeness).
+    The kind's rate (base_rate); its class's, leaned on that by the strength the classes themselves show
+    (prior_strength); then the figures whose "about" words are like these, each by the share of words in
+    common (scoring.jaccard), against that rate at the weight of a Beta(1, 1). With nothing settled an even
+    chance."""
+    from eli.cognition.scoring import jaccard, tokenize
+    rows = settled(kind, days=days, db_path=db_path)
+    rate = (sum(r["y"] for r in rows) + 1.0) / (len(rows) + 2.0)
+    by_class: Dict[str, List[float]] = {}
+    for r in rows:
+        by_class.setdefault(r["class"], []).append(r["y"])
+    mine = by_class.get(class_, []) if class_ else []
+    if mine:
+        rate = shrunk_rate(sum(mine), len(mine), rate, prior_strength([(sum(v), len(v)) for v in by_class.values()]))
+    words = set(tokenize(text))
+    alike = [(jaccard(words, (r["features"] or {}).get("about")), r["y"]) for r in rows] if words else []
+    n = sum(w for w, _y in alike)
+    return shrunk_rate(sum(w * y for w, y in alike), n, rate, 2.0), n
+
+
 def compare(a: Tuple[float, float], b: Tuple[float, float], *, min_each: int = MIN_EACH_SIDE,
             margin: float = NON_INFERIORITY_MARGIN) -> Optional[bool]:
     """Whether the figures counted in `a` (right, settled) proved right less often than those in `b`.
@@ -869,7 +898,7 @@ __all__ = ["ACT", "ANSWER", "ANSWER_FEATURES", "ASSESSED", "CLAIM", "EVENTS", "F
            "HALF_LIFE_DAYS", "LESSON", "MIN_EACH_SIDE", "MISSING", "NON_INFERIORITY_MARGIN", "OUTCOME",
            "PROPOSAL", "Probability", "RECALL", "ROUTE", "UNIT_KEY", "Z_SIG", "apply_fit", "apply_rows", "assess",
            "assess_many", "base_rate", "brier", "calibrate", "claim_request_id", "compare", "ece", "entropy",
-           "features_of", "fit_model", "fit_rows", "forget_fits", "gate_open", "logit", "measured_lines", "outcomes",
+           "experience", "features_of", "fit_model", "fit_rows", "forget_fits", "gate_open", "logit", "measured_lines", "outcomes",
            "phi", "prior_strength", "rank", "recency_weight", "reliability", "report", "scale_of", "settle",
            "settle_open", "settled", "shrunk_rate", "sigmoid", "standing", "thompson", "unit_of", "weight_names",
            "weights_for", "worse_below", "worse_than"]

@@ -706,14 +706,13 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
     )
 
     _REASONING_KEY_ORDER = ("max_tokens", "temperature", "top_p", "top_k",
-                            "threshold", "passes", "samples", "branches", "stages")
+                            "passes", "samples", "branches", "stages")
 
     _REASONING_KEY_HELP = {
         "max_tokens": "Token budget for the visible answer (per sample where the mode runs several)",
         "temperature": "0 = deterministic · higher = more varied",
         "top_p": "Nucleus sampling cutoff",
         "top_k": "Top-k sampling cutoff",
-        "threshold": "Confidence the result must reach before it's accepted",
         "passes": "Sequential refinement passes",
         "samples": "Independent samples drawn (self-consistency)",
         "branches": "Parallel branches proposed (tree of thoughts)",

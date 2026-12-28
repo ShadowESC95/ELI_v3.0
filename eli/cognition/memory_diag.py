@@ -5,7 +5,6 @@ import re
 import time
 from typing import Any, Dict, Optional
 
-from eli.core.confidence import confidence_label
 
 _FALSE_DIAGNOSIS = re.compile(
     r"(?i)\b(?:i (?:failed|did(?:n'?t| not)|never|neglected) to (?:query|search|check|look)\b"
@@ -53,7 +52,7 @@ def block(diag: Optional[Dict[str, Any]]) -> str:
     if not (diag or {}).get("retrieval_ran"):
         return ""
     c = diag.get("confidence")
-    conf = f", retrieval confidence {c:.2f} ({confidence_label(c)})" if c is not None else ""
+    conf = f", the likeliest of use at {c:.0%} (calibrated on memories shown before)" if c is not None else ""
     return (f"Retrieval diagnostics (authoritative): searched keyword={diag['keyword']} "
             f"semantic={diag['semantic']} kg={diag['kg']}, merged {diag['merged']} items{conf}."
             + (f" Search was {_window_text(diag['window'])}." if diag.get("window") else "")
@@ -66,7 +65,7 @@ def explanation(diag: Dict[str, Any]) -> str:
     if diag.get("window"):
         said += f", {_window_text(diag['window'])}"
     c = diag.get("confidence")
-    said += f", confidence {confidence_label(c)})" if c is not None else ")"
+    said += f", the likeliest of use at {c:.0%})" if c is not None else ")"
     before, after = diag.get("context_before"), diag.get("context_after")
     if before and after and after < before:
         said += f"; {before - after} of {before} characters of that context were cut to fit the window"

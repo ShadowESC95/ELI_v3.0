@@ -22,17 +22,17 @@ def _loop_source():
         f = root / rel
         if f.is_file():
             t = f.read_text(encoding="utf-8")
-            if "_score_response_confidence" in t and "chat_pass_" in t:
+            if "judged(response, pass_no)" in t and "chat_pass_" in t:
                 return t
     raise AssertionError("reasoning loop not found under %s" % root)
 
 
-def test_the_loop_governs_before_scoring():
+def test_the_loop_governs_before_judging():
     src = _loop_source()
     i_gov = src.index("response = govern_output(")
-    i_score = src.index("score = self._score_response_confidence(", i_gov)
+    i_score = src.index("judged(response, pass_no)", i_gov)
     assert i_score - i_gov < 1200, (
-        "the response is scored before it is governed; confidence would "
+        "the response is judged before it is governed; its chance would "
         "describe text the user never receives")
 
 

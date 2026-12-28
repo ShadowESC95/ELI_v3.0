@@ -84,6 +84,18 @@ def plan_summary(plan: Any) -> str:
     return " ".join(bits)[:300] if bits else "none"
 
 
+def sureness(trace: Dict[str, Any]) -> str:
+    """How sure the reply was, in words, from the trace: its chance of being right and the settled replies that
+    chance rests on (eli/cognition/epistemics); for an action, how often it has worked here."""
+    p = trace.get("probability")
+    if isinstance(p, (int, float)):
+        n = int((trace.get("calibration") or {}).get("n") or 0)
+        return f"a {float(p):.0%} chance of being right" + (
+            f", from {n} settled replies" if n else ", an even chance until you say of a reply whether it was right")
+    c = trace.get("confidence")
+    return f"an action that has worked {float(c):.0%} of the time here" if isinstance(c, (int, float)) else ""
+
+
 def trace_header_line(trace: Dict[str, Any]) -> str:
     """One plain line ahead of the trace, made from the trace's own fields."""
     if not trace:
@@ -91,25 +103,12 @@ def trace_header_line(trace: Dict[str, Any]) -> str:
     action = str(trace.get("route_action") or trace.get("action") or "").strip()
     if not action:
         return ""
-    agg = trace.get("aggregated_confidence")
-    if agg is None:
-        agg = trace.get("confidence")
-    try:
-        agg_val = float(agg) if agg is not None else None
-    except (TypeError, ValueError):
-        agg_val = None
-    label = trace.get("confidence_label") or ""
-    if agg_val is not None and not label:
-        try:
-            from eli.cognition.agent_bus import _confidence_label as _lbl
-            label = _lbl(agg_val)
-        except Exception:
-            pass
+    sure = sureness(trace)
     agents = trace.get("agents_used") or trace.get("agents") or []
     n_agents = len(agents) if isinstance(agents, (list, tuple)) else 0
     bits = [f"That was a {action} reply"]
-    if label:
-        bits.append(f"{label} confidence")
+    if sure:
+        bits.append(sure)
     if n_agents:
         bits.append(f"{n_agents} agent{'s' if n_agents != 1 else ''}")
     if trace.get("grounded"):
@@ -124,25 +123,7 @@ def trace_text(trace: Dict[str, Any]) -> str:
 
     agents = trace.get("agents_used") or trace.get("agents") or []
 
-    agg = trace.get("aggregated_confidence")
-    if agg is None:
-        agg = trace.get("confidence")
-    try:
-        agg_val = float(agg) if agg is not None else None
-    except (TypeError, ValueError):
-        agg_val = None
-
-    if agg_val is None:
-        label = trace.get("confidence_label") or ""
-    else:
-        try:
-            from eli.cognition.agent_bus import _confidence_label as _lbl
-            label = _lbl(agg_val)
-        except Exception:
-            label = trace.get("confidence_label") or ""
-
     grounding = trace.get("grounding_confidence")
-    conf_str = "" if agg_val is None else f"{agg_val:.2f}"
 
     head: list[str] = []
     _said = str(trace.get("response_text") or "").strip()
@@ -160,8 +141,8 @@ def trace_text(trace: Dict[str, Any]) -> str:
         f"- request_id: {trace.get('request_id') or ''}",
         f"- route_action: {trace.get('route_action') or trace.get('intent') or trace.get('action') or ''}",
         f"- result_action: {trace.get('result_action') or trace.get('action') or ''}",
-        f"- confidence: {conf_str} (aggregated)",
-        f"- confidence_label: {label}",
+        f"- sureness: {sureness(trace) or 'n/a'}",
+        f"- agents_confidence: {_figure(trace.get('aggregated_confidence'))}",
         f"- grounding_confidence: "
         f"{format(grounding, '.2f') if isinstance(grounding, (int, float)) else (grounding if grounding is not None else 'n/a')}",
         f"- agents_used: {', '.join(map(str, agents)) if agents else 'none recorded'}",
@@ -169,6 +150,10 @@ def trace_text(trace: Dict[str, Any]) -> str:
         f"- evidence_used: {trace.get('evidence_used')}",
         f"- grounded: {trace.get('grounded')}",
     ])
+
+
+def _figure(value: Any) -> str:
+    return format(float(value), ".2f") if isinstance(value, (int, float)) else "n/a"
 
 
 def runtime_telemetry_text(limit: int = 8) -> str:

@@ -184,7 +184,7 @@ def test_action_confidence_and_agents_come_from_the_turns_own_meta(audit_db):
     r1, r2 = _rows(audit_db)
     assert (r1["action"], r1["confidence"], r1["agents_used"]) == ("NEWS_FETCH", 0.81, "web,critic")
     assert r2["action"] == "UNKNOWN"
-    assert r2["confidence"] is None
+    assert r2["confidence"] == 0.5, "its own chance, with nothing settled yet, not the turn before's"
     assert r2["agents_used"] == ""
 
 

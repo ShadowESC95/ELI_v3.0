@@ -60,7 +60,7 @@ def test_saving_stamps_the_session():
 def _trace(**over):
     base = {
         "request_id": "req-000003", "route_action": "CHAT", "result_action": "CHAT",
-        "confidence": 0.84, "confidence_label": "high", "grounding_confidence": 0.59,
+        "confidence": 0.84, "probability": 0.84, "calibration": {"n": 0}, "grounding_confidence": 0.59,
         "agents_used": ["memory", "orchestrator"], "plan": "none",
         "evidence_used": True, "grounded": True,
         "response_text": "You're right—no need to correct you.",
@@ -111,10 +111,14 @@ def test_no_trace_says_so_rather_than_inventing_one():
     assert "trace_available: false" in trace_text({})
 
 
-def test_header_line_states_action_confidence_agents_grounded():
-    out = trace_header_line(_trace(route_action="NEWS_FETCH", confidence_label="very high",
+def test_header_line_states_action_its_chance_and_what_that_rests_on_agents_grounded():
+    out = trace_header_line(_trace(route_action="NEWS_FETCH", probability=0.72, calibration={"n": 14},
                                      agents_used=["system", "voice", "file_code"], grounded=True))
-    assert out == "That was a NEWS_FETCH reply — very high confidence, 3 agents, grounded."
+    assert out == ("That was a NEWS_FETCH reply — a 72% chance of being right, from 14 settled replies, "
+                   "3 agents, grounded.")
+    unsettled = trace_header_line(_trace(probability=0.84, calibration={"n": 0}, agents_used=[], grounded=False))
+    assert "an even chance until you say of a reply whether it was right" in unsettled
+    assert "chance" not in trace_header_line(_trace(probability=None, confidence=None, agents_used=[]))
 
 
 def test_header_line_empty_for_no_trace():
@@ -123,10 +127,8 @@ def test_header_line_empty_for_no_trace():
 
 def test_header_line_derives_only_from_fields_already_in_the_trace():
     """No new data source — every word traces back to a field trace_text already uses."""
-    t = _trace(route_action="CHAT", confidence_label="low", agents_used=[], grounded=False)
-    out = trace_header_line(t)
-    assert "CHAT" in out and "low" in out
-    assert "grounded" not in out
+    out = trace_header_line(_trace(route_action="NEWS_FETCH", probability=None, agents_used=[], grounded=False))
+    assert out == "That was a NEWS_FETCH reply — an action that has worked 84% of the time here."
 
 
 def test_explain_last_response_leads_with_the_header_then_the_trace():

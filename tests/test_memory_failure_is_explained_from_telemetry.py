@@ -7,7 +7,7 @@ DIAG = D.retrieval_record(5, 14, 1, 18, 0.55) | {"context_before": 5199, "contex
 
 def test_the_diagnostics_block_states_what_ran():
     b = D.block(DIAG)
-    assert "keyword=5" in b and "semantic=14" in b and "merged 18" in b and "0.55" in b
+    assert "keyword=5" in b and "semantic=14" in b and "merged 18" in b and "55%" in b
 
 
 def test_no_block_when_nothing_was_retrieved():
@@ -20,7 +20,7 @@ def test_the_live_false_confession_is_replaced_by_the_real_account():
             "Here is what is stored: the Veridian films.")
     out = D.drop_false_diagnosis(said, DIAG)
     assert "was a lie" not in out and "failed to query" not in out
-    assert "I searched my stored memories (18 items found, confidence medium)" in out
+    assert "I searched my stored memories (18 items found, the likeliest of use at 55%)" in out
     assert "4799 of 5199 characters" in out
     assert "Veridian films" in out
 

@@ -2,7 +2,7 @@ from pathlib import Path
 import pytest
 
 
-def test_quick_mode_clarifies_when_below_confidence_threshold():
+def test_quick_mode_asks_when_its_answer_cannot_stand():
     from eli.kernel.engine import CognitiveEngine
 
     engine = object.__new__(CognitiveEngine)
@@ -19,8 +19,7 @@ def test_dynamic_clarifier_returns_question_from_model_path():
 
     text = engine._clarifying_response(
         "audit the broken GUI wiring",
-        0.31,
-        0.64,
+        "it is empty",
         memory_context="GUI context missing exact callback target",
     )
 

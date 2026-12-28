@@ -432,17 +432,12 @@ class ChromeIoMixin:
             _settings = _ls() or {}
         except Exception:
             _settings = {}
-        presets = dict(_settings.get("mode_presets") or {})
-        if not presets:
-            try:
-                from eli.core.hardware_profile import _derive_mode_presets
-                presets = _derive_mode_presets(
-                    int(_settings.get("n_ctx") or 8192),
-                    int(_settings.get("max_tokens") or 2048),
-                    float(_settings.get("temperature") or 0.7))
-            except Exception:
-                presets = {}
-        return presets
+        saved = dict(_settings.get("mode_presets") or {})
+        from eli.core.hardware_profile import _derive_mode_presets
+        derived = _derive_mode_presets(int(_settings.get("n_ctx") or 8192), int(_settings.get("max_tokens") or 2048),
+                                       float(_settings.get("temperature") or 0.7))
+        return {mode: {k: v for k, v in dict(saved.get(mode) or preset).items() if k in preset}
+                for mode, preset in derived.items()}
 
     def _eli_server_lan_ip(self) -> str:
         """Best-effort LAN IP the phone can actually reach (cross-platform)."""
@@ -1347,26 +1342,18 @@ class ChromeIoMixin:
             if not meta:
                 label.setText("")
                 return
-            agg = meta.get("aggregated_confidence") or meta.get("confidence")
+            p = meta.get("probability")
+            own = meta.get("confidence")
             grnd = meta.get("grounding_confidence")
-            lbl = meta.get("confidence_label", "")
             action = meta.get("result_action") or meta.get("action") or ""
             parts = []
-            if lbl == "phatic_skip":
-                parts.append("phatic (no retrieval)")
-            if agg is not None and lbl != "phatic_skip":
-                try:
-                    _a = float(agg)
-                    parts.append(f"conf {_a:.2f}" + (f" ({lbl})" if lbl else ""))
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
-            if grnd is not None:
-                try:
-                    _g = float(grnd)
-                    grnd_tag = "✓" if _g >= 0.40 else ("~" if _g >= 0.10 else "⚠")
-                    parts.append(f"grounding {grnd_tag}{_g:.2f}")
-                except Exception:
-                    log.debug("suppressed exception", exc_info=True)
+            if isinstance(p, (int, float)):
+                n = int((meta.get("calibration") or {}).get("n") or 0)
+                parts.append(f"right {float(p):.0%}" + (f" ({n} settled)" if n else " (nothing settled yet)"))
+            elif isinstance(own, (int, float)):
+                parts.append(f"works {float(own):.0%} here")
+            if isinstance(grnd, (int, float)):
+                parts.append(f"grounding {float(grnd):.2f}")
             if action:
                 parts.append(action)
             label.setText("  " + "  |  ".join(parts) + "  " if parts else "")

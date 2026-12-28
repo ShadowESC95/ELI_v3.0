@@ -31,7 +31,6 @@ import weakref
 from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional
 from eli.kernel import request_context as _request_context
-from eli.core.confidence import confidence_label as _confidence_label
 from eli.cognition.evidence_format import this_conversation as _this_conversation
 
 
@@ -807,21 +806,22 @@ def _settle_pending(memory: Any, user_id: str, pending: Dict[str, Any], user_inp
         how += f" (judged {float(getattr(verdict, 'confidence', 0.0) or 0.0):.2f})"
     counted_before = str(revising or "") in (ACCEPTS, DISPUTES)
     ids, request_id, route, claims = pending.get("ids"), pending.get("request_id"), pending.get("route"), pending.get("claims")
-    asked, asked_p = str(pending.get("asked") or ""), float(pending.get("asked_p") or 0.5)
+    asked, asked_p = str(pending.get("asked") or ""), pending.get("asked_p")
     if ids and how and memory is not None and not counted_before:
         try:
             memory.record_recall_outcome(ids, helped=endorsed)
         except Exception:
             log.debug("recall outcome not settled", exc_info=True)
     if request_id and how:
-        epistemics.settle(request_id, endorsed, how=how)
+        if asked_p is not None:
+            epistemics.settle(request_id, endorsed, how=how)
         epistemics.settle_open(epistemics.RECALL, f"recall:{request_id}:", endorsed, how=how)
         thoughts.settle_prefix(f"recall:{request_id}:", "right" if endorsed else "wrong", how=how)
-        if corrected and not counted_before:
+        if corrected and not counted_before and asked_p is not None:
             try:
                 from eli.cognition.scoring import tokenize as _tok
                 from eli.memory.salience import note_surprise
-                note_surprise("answer", asked_p, subjects=_tok(asked)[:3],
+                note_surprise("answer", float(asked_p), subjects=_tok(asked)[:3],
                               why=f"you corrected the reply to: {asked[:80]}", user_id=user_id)
             except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
                 log.debug("correction surprise not noted", exc_info=True)
@@ -1284,7 +1284,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
         Reads `settings.mode_presets[mode]` produced by
         `hardware_profile.recommend()` at first-run / re-tune. Each
-        preset carries `passes`, `threshold`, `max_tokens`,
+        preset carries `passes`, `max_tokens`,
         `temperature`, `top_p`, plus mode-specific extras
         (`samples`, `branches`, `stages`, per-stage max_tokens,
         per-stage temperatures). Falls back to safe defaults if the
@@ -1320,7 +1320,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             }
             preset = {
                 "passes": 1,
-                "threshold": 0.54 if mode == "quick" else 0.65,
                 "max_tokens": -1 if mode == "quick" else _default_max.get(mode, 1536),
                 "temperature": 0.7,
                 "top_p": 0.9,
@@ -1329,7 +1328,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         profile = {
             "mode": mode,
             "passes": int(preset.get("passes", 1)),
-            "threshold": float(preset.get("threshold", 0.6)),
             "max_tokens": int(preset.get("max_tokens", -1)),
             "temperature": float(preset.get("temperature", 0.7)),
             "top_p": float(preset.get("top_p", 0.9)),
@@ -1583,152 +1581,91 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 {"semantic_chat": True, "recent_chat": True, "stored_memories": True})
         return profile
 
-    def _score_response_confidence(self, user_input: str, response: str, memory_context: str,
-                                   intent_conf: float, evidence: Optional[Dict[str, Any]] = None) -> float:
-        text = (response or '').strip()
-        low = text.lower()
-        user_low = (user_input or '').strip().lower()
-        requires_grounding = self._intent_requires_grounding(
-            {'action': ''}, user_input)
-
-        score = 0.36 + min(0.22, float(intent_conf or 0.0) * 0.28)
-
-        if len(text) >= 16:
-            score += 0.08
-        if len(text) >= 48:
-            score += 0.08
-        if len(text) >= 140:
-            score += 0.05
-
-        if memory_context:
-            score += 0.05 if not requires_grounding else 0.08
-
+    def _reply_fault(self, user_input: str, response: str, *, grounded: bool = False) -> str:
+        """What is wrong with a reply on its face, in words, or "": it is empty, shows its own prompt, gives the
+        question back, misreports what ELI is, or answers a question about ELI's own files or records having read
+        nothing and naming nothing."""
+        text = str(response or "").strip()
+        if not text:
+            return "it is empty"
         if _looks_like_prompt_scaffold(text):
-            score -= 0.45
+            return "it shows its own instructions"
+        if _clarifier_norm(text) == _clarifier_norm(user_input) and not _is_brief_phatic_prompt(user_input):
+            return "it only gives the question back"
+        if _eli_bad_identity_self_report_output(user_input, text) or (
+                _eli_identity_self_report_request(user_input) and re.search(r"\byour (?:identity|persona)\b", text, re.I)):
+            return "it misreports what ELI is"
+        if (not grounded and self._intent_requires_grounding({"action": ""}, user_input)
+                and not re.search(r"/|\.py\b|\bdb_path\b|\bmemory_entries\b|\blines?\s+\d+", text, re.I)):
+            return "it speaks of ELI's own files or records, having read none and naming none"
+        return ""
 
-        question_only = bool(
-            text.endswith("?")
-            and re.match(r"(?is)^\s*(who|what|when|where|why|how|do|does|did|is|are|can|could|should|would)\b", text)
-        )
-        if question_only:
-            score -= 0.42
-        if _eli_bad_identity_self_report_output(user_input, text):
-            score -= 0.50
+    def _reply_figure(self, user_input: str, response: str, *, grounded: bool = False, evidence_used: bool = False,
+                      agents: Any = (), grounding: Optional[float] = None, mode: str = "",
+                      passes: int = 1, request_id: str = "") -> Any:
+        """The chance this reply is right (epistemics.Probability). It starts from what ELI's own record says of
+        replies like it (epistemics.experience: the ones the person accepted or corrected, the nearest questions
+        counting most) and is moved by what this one rests on, each as far as outcomes have shown it to matter: the
+        model's certainty token by token, the samples' agreement, the chances of the claims, the memories and
+        the reading of the sentence behind it, ELI's past surprises about the subject, and the sentences its
+        checks cut. With `request_id` it is kept for the person's next message to settle."""
+        from eli.cognition import curiosity, epistemics as _ep
+        from eli.cognition.chat_grounding_gate import UNHEDGED_PATH
+        from eli.cognition.scoring import tokenize
+        facts = _request_context.turn_facts_var.get() or {}
+        generation = dict(facts.get("generation") or {})
+        claim_ps = [float(v.get("p") or 0.0) for v in dict(facts.get("claims_used") or {}).values() if isinstance(v, dict)]
+        class_ = "grounded" if grounded else "chat"
+        score, alike = _ep.experience(user_input, class_=class_)
+        features = {
+            "about": sorted(set(tokenize(user_input))), "alike": round(alike, 3), "passes": int(passes),
+            "grounded": bool(grounded), "evidence_used": bool(evidence_used), "mode": str(mode or ""),
+            "agents": len(agents or ()), "agent_names": [str(a) for a in (agents or ())], "chars": len(str(response or "")),
+            "agreement": facts.get("agreement"), "entropy": facts.get("entropy"),
+            "grounding": grounding, "reply_path": str(facts.get("reply_path") or UNHEDGED_PATH),
+            "bus_fast": str(facts.get("reply_path") or "") == "bus_fast", "aggregated": facts.get("bus_aggregated"),
+            "memory_ctx": bool(facts.get("memory_ctx")), "memory_conf": facts.get("memory_conf"),
+            "via": str(facts.get("via") or ""), "recall_p": facts.get("recall_p"), "route_p": facts.get("route_p"),
+            "surprise": curiosity.about(user_input), "cut": len(facts.get("claims_dropped") or []),
+            **({"claims_used": len(claim_ps), "claims_min_p": min(claim_ps),
+                "claims_mean_p": sum(claim_ps) / len(claim_ps)} if claim_ps else {}),
+            **{k: generation.get(k) for k in (*_ep.FEATURES, "tokens", "first_entropy") if generation.get(k) is not None}}
+        if request_id:
+            return _ep.assess(_ep.ANSWER, score, request_id=request_id, class_=class_, features=features)
+        return _ep.calibrate(_ep.ANSWER, score, class_=class_, features=features)
 
-        norm_user = re.sub(r"\W+", " ", user_low).strip()
-        norm_text = re.sub(r"\W+", " ", low).strip()
-        if norm_user and norm_text and norm_user == norm_text:
-            score -= 0.45
-
-        identity_request = _eli_identity_self_report_request(user_input)
-        if identity_request and re.search(r"\byour (?:identity|persona)\b", low):
-            score -= 0.35
-
-        if any(h in low for h in [
-            "personal ai assistant",
-            "how can i make your day easier",
-            "how can i help you today",
-            "generic cloud assistant",
-        ]):
-            score -= 0.18
-
-        if evidence and evidence.get('used'):
-            score += 0.22 if evidence.get('ok') else -0.18
-            if evidence.get('has_paths'):
-                score += 0.08
-            if evidence.get('has_lines'):
-                score += 0.08
-
-        if requires_grounding:
-            if '/' not in text and '.py' not in text and 'db_path' not in low:
-                score -= 0.14
-            if not re.search(
-                r'\bline(?:s)?\s+\d+', low) and 'db_path' not in low and 'memory_entries' not in low:
-                score -= 0.10
-        else:
-            if text:
-                score += 0.10
-            if user_low in {"hi", "hello", "hey", "yo",
-                "sup", "hello eli", "hi eli", "hey eli"}:
-                score += 0.14
-            if any(x in user_low for x in ("remember me", "memory",
-                   "cognition", "who are you", "purpose")):
-                score += 0.10
-
-        return max(0.0, min(0.99, score))
-
-    def _clarifying_response(self, user_input: str,
-                             score: float, threshold: float,
-                             memory_context: str = "",
+    def _clarifying_response(self, user_input: str, why: str, memory_context: str = "",
                              evidence: Optional[Dict[str, Any]] = None,
                              reasoning_mode: Optional[str] = None) -> str:
-        low = (user_input or "").lower()
+        """The question ELI asks when its answer cannot stand (`why`, in words), written by the model from what
+        the turn has in hand; "" when it writes no usable one."""
         evidence = evidence or {}
-        evidence_bits: List[str] = []
-        if memory_context:
-            evidence_bits.append(str(memory_context)[:1200])
-        ev_content = str(evidence.get("content") or evidence.get("summary") or "").strip()
-        if ev_content:
-            evidence_bits.append(ev_content[:1200])
-        evidence_block = "\n\n".join(evidence_bits).strip()
-
+        known = [str(memory_context or ""), str(evidence.get("content") or evidence.get("summary") or "").strip()]
+        evidence_block = "\n\n".join(k[:1200] for k in known if k).strip()
         ask_prompt = (
-            "ELI needs to ask a follow-up before answering because the current "
-            "answer candidate scored below the required confidence threshold.\n\n"
+            f"ELI's answer to the request below cannot stand: {why}.\n\n"
             f"User request:\n{user_input}\n\n"
-            f"Confidence score: {float(score):.2f}\n"
-            f"Required threshold: {float(threshold):.2f}\n\n"
-            "Available grounded context:\n"
-            f"{evidence_block or '(none)'}\n\n"
+            f"What ELI has in hand:\n{evidence_block or '(nothing)'}\n\n"
             "Write only the follow-up question ELI should ask next. "
             "Make it specific to the missing information in the user request. "
             "Do not answer the original request yet."
         )
-
         try:
             generated = self._get_chat_response(
-                ask_prompt,
-                "",
-                reasoning_mode=reasoning_mode or "quick",
-                gen_overrides={"max_tokens": 160, "temperature": 0.35, "top_p": 0.9},
-                situation_brief=evidence_block,
-            )
+                ask_prompt, "", reasoning_mode=reasoning_mode or "quick",
+                gen_overrides={"max_tokens": 160, "temperature": 0.35, "top_p": 0.9}, situation_brief=evidence_block)
             generated = _normalize_assistant_text(ask_prompt, str(generated or ""))
-            generated = govern_output(
-                generated,
-                is_grounded=bool(evidence_block),
-                evidence=evidence_block,
-            )
-            generated = str(generated or "").strip()
-            if generated and len(generated.split()) <= 90 and _clarifier_is_usable(
-                generated, user_input=user_input, context=evidence_block,
-            ):
-                return generated
-            if generated:
-                log.debug(
-                    "[COGNITIVE][FINAL] dynamic clarifier rejected (not a question, or "
-                    f"replayed the conversation): {generated[:120]!r}"
-                )
-        except Exception as clarifier_err:
-            log.debug(f"[COGNITIVE][FINAL] dynamic clarifier failed: {clarifier_err}")
-
-        if any(k in low for k in [
-               "runtime files", "canonical gui file", "runtime paths", "canonical runtime modules"]):
-            return (
-                "Which exact runtime module, GUI file, or path should I inspect first "
-                f"so I can answer above the confidence threshold ({float(score):.2f}/{float(threshold):.2f})?"
-            )
-
-        if any(k in low for k in ("document", "report", "script", "generate", "write", "create")):
-            return (
-                "What target format, audience, and source material should I ground this on "
-                f"before generating it confidently ({float(score):.2f}/{float(threshold):.2f})?"
-            )
-
-        return (
-            "What missing detail should I use to ground the answer "
-            f"before I continue ({float(score):.2f}/{float(threshold):.2f})?"
-        )
+            generated = str(govern_output(generated, is_grounded=bool(evidence_block), evidence=evidence_block) or "").strip()
+        except Exception as clarifier_err:  # noqa: BLE001 - no question then: the answer in hand is given
+            log.debug(f"[COGNITIVE][FINAL] clarifier failed: {clarifier_err}")
+            return ""
+        if generated and len(generated.split()) <= 90 and _clarifier_is_usable(
+                generated, user_input=user_input, context=evidence_block):
+            return generated
+        if generated:
+            log.debug("[COGNITIVE][FINAL] clarifier rejected (not a question, or replayed the conversation): "
+                      f"{generated[:120]!r}")
+        return ""
 
     def _note_memory_trim(self, before: int, after: int) -> None:
         diag = getattr(self, "_memory_diag", None)
@@ -1771,24 +1708,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if mode == "quick" and words <= 8 and ctx_len <= 800:
             return True
         return False
-
-    def _required_confidence_threshold(
-        self, reasoning_mode: Optional[str] = None, grounded: bool = False) -> float:
-        mode = str(reasoning_mode or "quick").strip().lower() or "quick"
-        if grounded:
-            if mode == "constitutional_ai":
-                return 0.74
-            if mode in {"tree_of_thoughts",
-                "self_consistency", "chain_of_thought"}:
-                return 0.70
-            return 0.64
-        else:
-            if mode == "constitutional_ai":
-                return 0.66
-            if mode in {"tree_of_thoughts",
-                "self_consistency", "chain_of_thought"}:
-                return 0.62
-            return 0.52
 
     def _execute_post_actions(self, trace, primary_result):
         plan = trace.get("orchestrator_plan")
@@ -2336,8 +2255,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     "action": "CHAT",
                     "content": _corr_response,
                     "response": _corr_response,
-                    "confidence": 0.88,
-                    "confidence_score": 0.88,
                     "evidence_used": False,
                     "grounded": False,
                     "meta": {
@@ -2400,8 +2317,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         *,
         action: Optional[str] = None,
         result_action: Optional[str] = None,
-        confidence: Optional[float] = None,
-        confidence_label: Optional[str] = None,
         agents_used: Optional[List[str]] = None,
         evidence_used: bool = False,
         grounded: bool = False,
@@ -2409,63 +2324,45 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         grounding_confidence: Optional[float] = None,
         user_input: str = "",
         args: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        try:
-            score = None if confidence is None else float(confidence)
-        except Exception:
-            score = None
-
-        probability = None
-        request_id = str((trace or {}).get("request_id") or "")
-        if score is not None and request_id and str(result_action or "CHAT") == "CHAT":
+        passes: int = 1,
+    ) -> Any:
+        """Publish what a turn's reply rested on. A reply to the person carries the chance it is right (_reply_figure),
+        kept for their next message to settle, and that is returned; an action's figure is how often it has worked
+        here (evidence_ledger.predict_success), None when it never ran."""
+        score = probability = None
+        turn = _request_context.turn_facts_var.get()
+        request_id = str((turn or {}).get("request_id") or (trace or {}).get("request_id") or "")
+        if turn is not None and request_id:
+            turn["meta"] = request_id
+        _facts = turn or {}
+        _claims_used = dict(_facts.get("claims_used") or {})
+        reply_action = str(result_action or "CHAT")
+        answering = bool(request_id and (reply_action in self._CHAT_LIKE_ACTIONS or reply_action.startswith("MW_"))
+                         and not _facts.get("parent_request_id") and not _facts.get("autonomous"))
+        if answering:
+            self._pending_assessment = request_id
+            self._pending_assessment_p = None
+            self._pending_user_input = str(user_input or "")
+            self._pending_reply = str(response or "")
+            self._pending_claims = [dict(v, id=k) for k, v in _claims_used.items() if isinstance(v, dict)]
+        if answering and str(response or "").strip():
             try:
-                from eli.cognition import epistemics as _epistemics
-                from eli.cognition.chat_grounding_gate import UNHEDGED_PATH as _UNHEDGED_PATH
-                from eli.kernel.request_context import turn_facts_var as _turn_facts
-                _facts = _turn_facts.get() or {}
-                _generation = dict((_facts.get("generation") or {}))
-                _claims_used = dict(_facts.get("claims_used") or {})
-                _claim_ps = [float(v.get("p") or 0.0) for v in _claims_used.values() if isinstance(v, dict)]
-                probability = _epistemics.assess(
-                    _epistemics.ANSWER, score, request_id=request_id, class_="grounded" if grounded else "chat",
-                    features={"grounded": bool(grounded), "evidence_used": bool(evidence_used),
-                              "mode": str((trace or {}).get("reasoning_mode") or ""),
-                              "agents": len(agents_used or []), "agent_names": [str(a) for a in (agents_used or [])],
-                              "chars": len(str(response or "")),
-                              "agreement": getattr(self, "_last_sc_agreement_ratio", None),
-                              "entropy": getattr(self, "_last_sc_entropy", None),
-                              "grounding": grounding_confidence,
-                              "reply_path": str(_facts.get("reply_path") or _UNHEDGED_PATH),
-                              "bus_fast": str(_facts.get("reply_path") or "") == "bus_fast",
-                              "aggregated": _facts.get("bus_aggregated"),
-                              "memory_ctx": bool(_facts.get("memory_ctx")),
-                              "memory_conf": _facts.get("memory_conf"),
-                              "via": str(_facts.get("via") or ""),
-                              **({"claims_used": len(_claim_ps), "claims_min_p": min(_claim_ps),
-                                  "claims_mean_p": sum(_claim_ps) / len(_claim_ps)} if _claim_ps else {}),
-                              **{k: _generation.get(k) for k in (*_epistemics.FEATURES, "tokens", "first_entropy")
-                                 if _generation.get(k) is not None}})
-                self._pending_assessment = request_id
-                self._pending_assessment_p = float(probability.p)
-                self._pending_user_input = str(user_input or "")
-                self._pending_reply = str(response or "")
-                self._pending_claims = [dict(v, id=k) for k, v in _claims_used.items() if isinstance(v, dict)]
+                probability = self._reply_figure(
+                    user_input, str(response), grounded=grounded, evidence_used=evidence_used, agents=agents_used or (),
+                    grounding=grounding_confidence, mode=str((trace or {}).get("reasoning_mode") or ""), passes=passes,
+                    request_id=request_id)
+                score = self._pending_assessment_p = float(probability.p)
                 from eli.world.world_event_bus import fire_world_event as _fire_world_event
                 _fire_world_event(
                     "answer_assessed", "epistemics",
                     f"Reply assessed: {probability.p:.2f} chance of being right"
-                    + (f" ({probability.n} outcomes behind it)" if probability.n else " (no outcomes yet: the figure itself)"),
+                    + (f" ({probability.n} outcomes behind it)" if probability.n else " (no outcomes yet)"),
                     {"p": round(float(probability.p), 4), "n": int(probability.n), "class": probability.class_})
-            except Exception as failure:  # noqa: BLE001 - the figure stands unassessed, and the trace says so
+            except Exception as failure:  # noqa: BLE001 - the reply stands unassessed, and the trace says so
                 (trace or {})["probability_error"] = str(failure)
-
-        if not confidence_label:
-            if probability is not None:
-                confidence_label = _confidence_label(probability.p)
-            elif score is None:
-                confidence_label = "unmeasured"
-            else:
-                confidence_label = _confidence_label(score)
+        elif not answering and reply_action not in self._CHAT_LIKE_ACTIONS:
+            from eli.runtime.evidence_ledger import predict_success
+            score = predict_success(reply_action)
 
         try:
             intent_action = action or str(((trace or {}).get("intent") or {}).get("action") or "")
@@ -2485,12 +2382,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 _grounding_score = 0.0
 
         meta = {
-            "request_id": str((trace or {}).get("request_id") or ""),
+            "request_id": request_id,
+            "reasoning_mode": str((trace or {}).get("reasoning_mode") or ""),
             "route_action": intent_action,
             "result_action": result_action or intent_action or "CHAT",
             "action": intent_action or result_action or "CHAT",
             "confidence": score,
-            "confidence_label": confidence_label,
             "probability": None if probability is None else round(float(probability.p), 4),
             "calibration": None if probability is None else {
                 "n": int(probability.n), "ece": probability.ece, "class": probability.class_,
@@ -2525,11 +2422,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
     def _publish_orchestrator_turn_meta(self, user_input: str, final: str,
                                         trace: Optional[Dict[str, Any]] = None) -> None:
-        """Publish this turn's confidence/grounding/agents for both orchestrator exits.
-
-        Confidence is the reasoning loop's final score when recorded, else the bus
-        aggregate; a value the turn did not measure stays None, not 0.
-        """
+        """Publish this turn's figure, grounding and agents for both orchestrator exits, the bus's own aggregate
+        kept beside the figure; a value the turn did not measure stays None, not 0."""
         try:
             _bus = getattr(self, "_last_bus_result", None)
             _trace = dict(getattr(self, "_last_orchestrator_trace", {}) or {})
@@ -2538,18 +2432,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _agents = list(getattr(_bus, "agents_used", []) or []) if _bus else []
             _agg = float(getattr(_bus, "aggregated_confidence", 0.0) or 0.0) if _bus else None
             _grnd = float(getattr(_bus, "grounding_confidence", 0.0) or 0.0) if _bus else None
-            _score = None
-            try:
-                _passes = [c for c in (_trace.get("confidence") or []) if isinstance(c, dict)]
-                if _passes:
-                    _score = float(_passes[-1].get("score"))
-            except Exception:
-                _score = None
             if _bus is not None:
-                if _score is None:
-                    _trace["agent_confidence"] = _agg
-                else:
-                    _trace.pop("agent_confidence", None)
+                _trace["agent_confidence"] = _agg
                 _trace["grounding_confidence"] = _grnd
                 _trace["agents_used"] = _agents
             _ctx = str(getattr(self, "_last_orchestrator_memory_context", "") or "")
@@ -2559,10 +2443,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 result_action="CHAT",
                 response=final,
                 agents_used=_agents,
-                confidence=_score if _score is not None else _agg,
                 grounding_confidence=_grnd,
-                confidence_label=(str(getattr(_bus, "confidence_label", "") or "")
-                                  if (_bus and _score is None) else ""),
                 user_input=user_input,
                 evidence_used=bool(_ctx),
                 grounded=bool(_ctx),
@@ -2587,7 +2468,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             )
         finally:
             self._orchestrator_active = False
+        return self._shown_orchestrator_result(user_input, result, stream=stream, reasoning_mode=reasoning_mode)
 
+    def _shown_orchestrator_result(self, user_input: str, result: Any, *, stream: bool = False,
+                                   reasoning_mode: Optional[str] = None):
+        """The orchestrator's answer as it is shown: held to the format asked for and claim-checked, a stream
+        checked as it goes, and the turn's figure published from the text shown."""
         import types as _types
         _result_is_generator = isinstance(result, (_types.GeneratorType,)) or hasattr(result, '__next__')
 
@@ -2955,7 +2841,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 "ids": getattr(self, "_pending_recall_ids", None),
                 "request_id": getattr(self, "_pending_assessment", None),
                 "asked": str(getattr(self, "_pending_user_input", "") or ""),
-                "asked_p": float(getattr(self, "_pending_assessment_p", 0.5) or 0.5),
+                "asked_p": getattr(self, "_pending_assessment_p", None),
                 "route": getattr(self, "_pending_route", None),
                 "claims": getattr(self, "_pending_claims", None),
                 "reply": str(getattr(self, "_pending_reply", "") or ""),
@@ -3011,6 +2897,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                               session_id=str(_request_context.session_id_var.get() or ""),
                               user_id=str(_request_context.user_id_var.get() or ""))
             self._pending_route = (rid, action)
+            _request_context.note_turn_fact("route_p", round(float(prob.p), 4))
             _thought("route", f"read as {action.replace('_', ' ').lower()}",
                      why=[f"matched by {via}", f"figure {score:.2f}",
                           "the parser agrees" if agrees else ("the parser read it otherwise" if agrees is False
@@ -4636,13 +4523,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                     self._store_assistant_turn(_final_text)
                                 except Exception:
                                     log.debug("suppressed exception", exc_info=True)
-                                _direct_conf = max(float(getattr(bus_result, "aggregated_confidence", 0.0) or 0.0), 0.85)
                                 try:
                                     self._publish_last_response_meta(
                                         trace,
                                         action=_action_upper,
                                         result_action=_action_upper,
-                                        confidence=_direct_conf,
                                         agents_used=list(getattr(bus_result, "agents_used", []) or []),
                                         evidence_used=True,
                                         grounded=True,
@@ -4668,7 +4553,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                     "evidence_used": True,
                                     "grounded": True,
                                     "tool_result": _chosen_payload,
-                                    "confidence": _direct_conf,
                                     "meta": {
                                         "response_mode": ("compact_synthesis_rejected"
                                                           if _synth_rejected else "compact_grounded_synthesis"),
@@ -4719,13 +4603,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 self._store_assistant_turn(_direct_content)
                             except Exception:
                                 log.debug("suppressed exception", exc_info=True)
-                            _direct_conf = max(float(getattr(bus_result, "aggregated_confidence", 0.0) or 0.0), 0.90)
                             try:
                                 self._publish_last_response_meta(
                                     trace,
                                     action=_action_upper,
                                     result_action=_action_upper,
-                                    confidence=_direct_conf,
                                     agents_used=list(getattr(bus_result, "agents_used", []) or []),
                                     evidence_used=True,
                                     grounded=True,
@@ -4751,7 +4633,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 "evidence_used": True,
                                 "grounded": True,
                                 "tool_result": _chosen_payload,
-                                "confidence": _direct_conf,
                                 "meta": {"response_mode": "direct_tool_result", "bypassed_gguf": True},
                             }
                     if not isinstance(_chosen_payload, dict):
@@ -4806,13 +4687,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 self._store_assistant_turn(_final_text)
                             except Exception:
                                 log.debug("suppressed exception", exc_info=True)
-                            _direct_conf = max(float(getattr(bus_result, "aggregated_confidence", 0.0) or 0.0), 0.90)
                             try:
                                 self._publish_last_response_meta(
                                     trace,
                                     action=_action_upper,
                                     result_action=_action_upper,
-                                    confidence=_direct_conf,
                                     agents_used=list(getattr(bus_result, "agents_used", []) or []),
                                     evidence_used=True,
                                     grounded=True,
@@ -4843,7 +4722,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                                 "evidence_used": True,
                                 "grounded": True,
                                 "tool_result": _chosen_payload,
-                                "confidence": _direct_conf,
                                 "evidence_source": _cfm.get("evidence_source") or _chosen_payload.get("evidence_source"),
                                 "source": _cfm.get("source") or _chosen_payload.get("source"),
                                 "report": _merged_report,
@@ -5029,17 +4907,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                             final_result["action"] = action
                             final_result["response"] = text
                             final_result["content"] = text
-                            final_result["confidence"] = max(
-                                float(final_result.get("confidence") or 0.0),
-                                float(getattr(bus_result, "aggregated_confidence", 0.0) or 0.0),
-                                0.92,
-                            )
-                            final_result["confidence_score"] = final_result["confidence"]
                             final_result["evidence_used"] = True
                             final_result["grounded"] = True
                             final_result["meta"] = {
                                 "reasoning": {
-                                    "confidence": final_result["confidence"],
                                     "grounded": True,
                                     "evidence_used": True,
                                 },
@@ -5189,10 +5060,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 user_input=user_input,
                 response=response,
                 trace=trace,
-                score=loop_result.get("score"),
-                threshold=loop_result.get("threshold"),
                 clarified=loop_result.get("clarified"),
                 evidence_used=True,
+                passes=loop_result.get("passes") or 1,
                 reasoning_mode=reasoning_mode,
             )
 
@@ -5317,16 +5187,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     ).strip()
                     log.debug(f"[COGNITIVE][TIMING] direct_chat={time.perf_counter() -t_chat:.3f}s")
                     response = _normalize_assistant_text(user_input, response)
-                    bypass_score = self._score_response_confidence(
-    user_input, response, memory_context, intent.get(
-        "confidence", 0.6), None)
                     return self._finalize_chat_result(
                         user_input=user_input,
                         response=response,
                         trace=trace,
-                        score=bypass_score,
-                        threshold=None,
-                        clarified=False,
                         evidence_used=bool(evidence_context),
                         reasoning_mode=reasoning_mode,
                     )
@@ -5345,9 +5209,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     user_input=user_input,
                     response=response,
                     trace=trace,
-                    score=loop_result.get("score"),
-                    threshold=loop_result.get("threshold"),
                     clarified=bool(loop_result.get("clarified")),
+                    passes=loop_result.get("passes") or 1,
                     evidence_used=bool(
     (loop_result.get("evidence") or {}).get("used")) or bool(evidence_context),
                     reasoning_mode=reasoning_mode,
@@ -5472,7 +5335,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 intent=intent,
                 result=result,
                 trace=trace,
-                confidence=float(trace.get("agent_confidence") or 0.0),
                 grounding_confidence=float(trace.get("grounding_confidence") or 0.0),
                 agents_used=list(trace.get("agents_used") or []),
                 req_id=str(trace.get("request_id") or ""),

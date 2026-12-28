@@ -5,7 +5,6 @@ was answered "NVIDIA H100, 2x EPYC 9654 (128 cores), 32K ctx, 512 GB DDR5" --
 none of it in the evidence -- and stamped grounded=True. The badge also stayed at
 conf 0.00 because the non-streamed orchestrator exit never published its meta.
 """
-from types import SimpleNamespace
 
 from eli.cognition.output_governor import validate_against_evidence
 
@@ -59,37 +58,6 @@ def test_router_keeps_pure_gpu_questions_on_gpu_status():
     for q in ("how much vram is free", "is the gpu being used?",
               "how many gpu layers are you running"):
         assert route(q)["action"] == "GPU_STATUS", q
-
-
-def _engine_stub(bus, trace):
-    from eli.kernel.engine import CognitiveEngine as CE
-    stub = SimpleNamespace(
-        _last_bus_result=bus, _last_orchestrator_trace=trace,
-        _last_orchestrator_memory_context="ctx", _last_request_meta={})
-    stub._publish_last_response_meta = lambda *a, **k: CE._publish_last_response_meta(stub, *a, **k)
-    return stub, CE
-
-
-def test_the_non_streamed_orchestrator_turn_publishes_real_confidence(monkeypatch):
-    monkeypatch.setattr("eli.runtime.last_trace.save_last_trace", lambda m: None)
-    bus = SimpleNamespace(aggregated_confidence=0.54, grounding_confidence=0.41,
-                          agents_used=["orchestrator", "knowledge_graph"], confidence_label="low")
-    stub, CE = _engine_stub(bus, {"confidence": [{"pass_no": 1, "score": 0.94}]})
-    CE._publish_orchestrator_turn_meta(stub, "hello", "an answer")
-    m = stub._last_request_meta
-    assert m["confidence"] == 0.94 and m["grounding_confidence"] == 0.41
-    assert m["agents_used"] == ["orchestrator", "knowledge_graph"]
-    assert m["response_text"] == "an answer"
-
-
-def test_without_a_reasoning_score_the_bus_figures_are_used(monkeypatch):
-    monkeypatch.setattr("eli.runtime.last_trace.save_last_trace", lambda m: None)
-    bus = SimpleNamespace(aggregated_confidence=0.54, grounding_confidence=0.41,
-                          agents_used=["orchestrator"], confidence_label="low")
-    stub, CE = _engine_stub(bus, {})
-    CE._publish_orchestrator_turn_meta(stub, "hello", "an answer")
-    m = stub._last_request_meta
-    assert m["aggregated_confidence"] == 0.54 and m["confidence_label"] == "low"
 
 
 def test_runtime_status_evidence_carries_ram_and_cpu(monkeypatch):

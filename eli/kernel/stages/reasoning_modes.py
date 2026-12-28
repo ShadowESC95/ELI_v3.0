@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 import time
 
+from eli.kernel import request_context as _request_context
 from eli.kernel.stages._common import _WEB_READS, _clarifier_norm
 from eli.kernel.stages.guards import (
     _REPEAT_MIN_SENTENCE_CHARS,
@@ -175,8 +176,6 @@ class ReasoningModesMixin:
             log.debug(f"[REASONING][SelfConsistency] sample {i+1}/{n} ({len(s)} chars, "
                   f"max_tok={sample_max_tok}, temp={sample_temp:.2f})")
 
-        self._last_sc_agreement_ratio = None
-        self._last_sc_entropy = None
         if len(samples) <= 1:
             return _strip_reasoning_scaffold(samples[0]) if samples else ""
 
@@ -514,11 +513,9 @@ class ReasoningModesMixin:
         smalltalk = self._quick_smalltalk_response(user_input) if _loop_mode == "quick" else None
         if smalltalk:
 
-            return {'response': smalltalk, 'score': 0.92, 'threshold': 0.35,
-                'evidence': {'used': False}, 'clarified': False}
+            return {'response': smalltalk, 'evidence': {'used': False}, 'clarified': False}
         profile = self._mode_profile(reasoning_mode)
         passes = int(profile['passes'])
-        threshold = float(profile['threshold'])
         gen_overrides = {
             'max_tokens': int(profile['max_tokens']),
             'temperature': float(profile.get('temperature', 0.7)),
@@ -557,17 +554,8 @@ class ReasoningModesMixin:
             except Exception:
                 log.debug("suppressed exception", exc_info=True)
         intent_conf = float((intent or {}).get('confidence') or 0.6)
-        requires_grounding = self._intent_requires_grounding(
-            intent, user_input)
-        words = len((user_input or '').split())
-        if not requires_grounding:
-            if words <= 3 and not memory_context:
-                threshold = min(threshold, 0.35)
-                passes = 1
-            else:
-                threshold = min(
-    threshold, 0.56 if str(
-        reasoning_mode or 'quick').strip().lower() == 'quick' else 0.66)
+        if len((user_input or '').split()) <= 3 and not memory_context and not self._intent_requires_grounding(intent, user_input):
+            passes = 1
         evidence = self._gather_executor_evidence(
             user_input, intent, trace=trace)
         mode_label = str(reasoning_mode or "quick")
@@ -586,27 +574,34 @@ class ReasoningModesMixin:
                 user_input=user_input,
                 response=evidence['content'],
                 trace=trace,
-                score=1.0,
-                threshold=None,
                 clarified=False,
                 evidence_used=True,
                 reasoning_mode=reasoning_mode,
             )
         if trace is not None:
-            self._trace_phase(
-    trace,
-    'loop_start',
-    mode=profile['mode'],
-    passes=passes,
-     threshold=threshold)
-        best_answer = ''
-        best_score = 0.0
+            self._trace_phase(trace, 'loop_start', mode=profile['mode'], passes=passes)
+        best_answer, best_p, why = '', -1.0, ''
 
         _mode_str = str(profile.get('mode') or reasoning_mode or '').strip().lower()
         try:
             self._current_grounding_confidence = float((trace or {}).get('grounding_confidence') or 0.0)
         except Exception:
             self._current_grounding_confidence = 0.0
+
+        def judged(answer: str, pass_no: int) -> Tuple[float, str]:
+            """(chance, why it cannot stand or "") of a candidate: a fault on its face, or a chance under even."""
+            fault = self._reply_fault(user_input, answer, grounded=bool(evidence.get('used') or memory_context))
+            p = 0.0 if fault else float(self._reply_figure(
+                user_input, answer, grounded=bool(evidence.get('used')), evidence_used=bool(evidence.get('used')),
+                agents=(trace or {}).get('agents_used') or (), grounding=self._current_grounding_confidence,
+                mode=_mode_str, passes=pass_no).p)
+            if not fault and p < 0.5:
+                fault = f"by how replies like it have turned out it is more likely wrong than right ({p:.0%})"
+            log.debug(f'[COGNITIVE][FINAL] pass_no={pass_no} chance={p:.2f} fault={fault or "none"}')
+            if trace is not None:
+                trace.setdefault('candidates', []).append({'pass_no': pass_no, 'chance': round(p, 4), 'fault': fault})
+            return p, fault
+
         if self._supports_mode_algorithm(_mode_str):
             try:
                 algo_resp = self._run_mode_algorithm(
@@ -616,22 +611,10 @@ class ReasoningModesMixin:
                 log.debug(f"[REASONING][{_mode_str}] algorithm failed: {exc} — falling through to pass-loop")
                 algo_resp = None
             if algo_resp:
-                algo_score = self._score_response_confidence(
-                    user_input, algo_resp, working_context, intent_conf, evidence
-                )
-                if _mode_str == "self_consistency":
-                    _sc_ratio = getattr(self, "_last_sc_agreement_ratio", None)
-                    if _sc_ratio is not None:
-                        algo_score = max(0.0, algo_score - (1.0 - _sc_ratio) * 0.35)
-                log.debug(f"[REASONING][{_mode_str}] final score={algo_score:.2f} threshold={threshold:.2f}")
-                if trace is not None:
-                    trace.setdefault('confidence', []).append(
-                        {'pass_no': 'algorithm', 'score': algo_score, 'threshold': threshold})
-                if algo_score >= threshold:
-                    return {'response': algo_resp, 'score': algo_score,
-                            'threshold': threshold, 'evidence': evidence, 'clarified': False}
+                best_p, why = judged(algo_resp, 1)
                 best_answer = algo_resp
-                best_score = algo_score
+                if not why:
+                    return {'response': algo_resp, 'evidence': evidence, 'clarified': False, 'passes': 1}
 
         for pass_no in range(1, passes + 1):
             if trace is not None:
@@ -659,33 +642,23 @@ class ReasoningModesMixin:
                 )
             except Exception:
                 log.debug("[COGNITIVE] output governor skipped", exc_info=True)
-            score = self._score_response_confidence(
-    user_input, response, working_context, intent_conf, evidence)
-            log.debug(
-                f'[COGNITIVE][FINAL] confidence pass_no={pass_no} score={score:.2f} threshold={threshold:.2f}')
-            if trace is not None:
-                trace.setdefault('confidence', []).append(
-                    {'pass_no': pass_no, 'score': score, 'threshold': threshold})
-            if score > best_score:
-                best_answer = response
-                best_score = score
-            if score >= threshold:
-
-                return {'response': response, 'score': score,
-                    'threshold': threshold, 'evidence': evidence, 'clarified': False}
+            p, fault = judged(response, pass_no)
+            if p > best_p:
+                best_answer, best_p, why = response, p, fault
+            if not fault and (pass_no == passes or self._one_more_pass_adds_nothing(pass_no)):
+                return {'response': best_answer, 'evidence': evidence, 'clarified': False, 'passes': pass_no}
             if pass_no < passes:
                 working_context = (
     working_context +
-     "\n\nRevision directive:\n- Previous candidate was below confidence threshold.\n"
+     "\n\nRevision directive:\n- The previous candidate " + (f"cannot stand: {fault}" if fault else "can be bettered") + ".\n"
      "- If you are genuinely uncertain, say so plainly rather than guessing — do not "
      "remove honest hedging just to sound more certain; that is worse than the "
      "original answer, not better.\n"
      "- Use only grounded facts from context and executor evidence.\n"
      "- If exact file paths or line numbers are required, include them explicitly.\n").strip()
                 log.debug(
-                    f'[COGNITIVE][FINAL] retry next_pass={pass_no + 1} reason=below_threshold')
-        if best_score < threshold and profile.get(
-            'clarify', True):
+                    f'[COGNITIVE][FINAL] retry next_pass={pass_no + 1} reason={fault or "another pass has done better"}')
+        if why and profile.get('clarify', True):
             _eli_gc_action = ""
             try:
                 if isinstance(intent, dict):
@@ -702,12 +675,10 @@ class ReasoningModesMixin:
                     _eli_gc_action, {"evidence": evidence, "best_answer": best_answer})):
                 log.debug(
                     f"[COGNITIVE][FINAL] grounded-control no-clarify v2 suppressed "
-                    f"action={_eli_gc_action} score={best_score:.2f} threshold={threshold:.2f}",
+                    f"action={_eli_gc_action}: {why}",
                 )
                 return {
                     'response': best_answer,
-                    'score': best_score,
-                    'threshold': threshold,
                     'evidence': evidence,
                     'clarified': False,
                     'clarify_suppressed': True,
@@ -719,21 +690,19 @@ class ReasoningModesMixin:
                     f"action={_eli_gc_action} gap={evidence_gap_reason(_eli_gc_action, {'evidence': evidence, 'best_answer': best_answer})}",
                 )
 
-            log.debug(
-                f'[COGNITIVE][FINAL] clarify score={best_score:.2f} threshold={threshold:.2f}'
-            )
+            log.debug(f'[COGNITIVE][FINAL] clarify: {why}')
+            question = self._clarifying_response(user_input, why, memory_context=working_context, evidence=evidence,
+                                                 reasoning_mode=reasoning_mode)
+            if question:
+                return {'response': question, 'evidence': evidence, 'clarified': True, 'passes': passes}
 
-            return {'response': self._clarifying_response(
-                user_input,
-                best_score,
-                threshold,
-                memory_context=working_context,
-                evidence=evidence,
-                reasoning_mode=reasoning_mode,
-            ), 'score': best_score, 'threshold': threshold, 'evidence': evidence, 'clarified': True}
+        return {'response': best_answer, 'evidence': evidence, 'clarified': False, 'passes': passes}
 
-        return {'response': best_answer, 'score': best_score,
-            'threshold': threshold, 'evidence': evidence, 'clarified': False}
+    def _one_more_pass_adds_nothing(self, pass_no: int) -> bool:
+        """Whether replies given after this many passes have proved no worse than those given after more
+        (epistemics.gate_open): a mode set to several passes takes the next only while that pays."""
+        from eli.cognition.epistemics import ANSWER, gate_open
+        return gate_open(ANSWER, "passes", pass_no + 1)[0]
 
     def _synthesize_answer(self, evidence: str, query: str,
                            reasoning_mode=None,
@@ -813,8 +782,8 @@ class ReasoningModesMixin:
     def _self_consistency_majority(self, samples: list) -> Optional[str]:
         """True self-consistency vote: when a STRICT majority of the samples normalise to the same
         answer, the fullest original sample in that group, else None (the caller synthesises a
-        consensus). Records the agreement ratio (``self._last_sc_agreement_ratio``) for the caller's
-        confidence."""
+        consensus). The winner's share and the vote's entropy are the turn's own facts: kept on the engine
+        they were read into every later reply's figure."""
         import re as _re
         from collections import Counter
 
@@ -825,18 +794,16 @@ class ReasoningModesMixin:
 
         valid = [s for s in samples if s and len(str(s).strip()) >= 2]
         if len(valid) < 3:
-            self._last_sc_agreement_ratio = None
-            self._last_sc_entropy = None
             return None
         norms = [_norm(s) for s in valid]
         counts = Counter(n for n in norms if n)
         if not counts:
-            self._last_sc_agreement_ratio = 0.0
+            _request_context.note_turn_fact("agreement", 0.0)
             return None
         top_norm, top_count = counts.most_common(1)[0]
-        self._last_sc_agreement_ratio = top_count / len(valid)
-        from eli.cognition.epistemics import entropy as _entropy
-        self._last_sc_entropy = _entropy(counts.values())
+        from eli.cognition.epistemics import entropy
+        _request_context.note_turn_fact("agreement", top_count / len(valid))
+        _request_context.note_turn_fact("entropy", entropy(counts.values()))
         if top_count > len(valid) / 2 and len(top_norm) <= 400:
             winners = [s for s, nm in zip(valid, norms) if nm == top_norm]
             return max(winners, key=lambda s: len(str(s).strip()))
