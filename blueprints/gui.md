@@ -1,9 +1,6 @@
 # ELI GUI
 
-> Ollama model selector fixed on packaged builds
-> (`QDialogButtonBox` exported via `eli/gui/qt_compat.py`).
-
-`eli/gui/` — 28.2k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6/PyQt desktop app (with a
+`eli/gui/` — 28.2k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6 desktop app (with a
 Qt-binding compat shim), plus a first-boot launcher and a large scientific
 "Labs" workspace.
 
@@ -95,8 +92,6 @@ live beside it and are application logic, not just UI:
 - UI widgets: `_QABoard` (quick-action card board), `_MiniTelemetryGraph` (live
   telemetry), `_ZoomableSettingsView`, `_ZoomableImagePreview`, `_FlowLayout`,
   `_CapabilityList`.
-- `pyqtSignal`/`Slot` aliased through `qt_compat.py` so it runs on PyQt **or**
-  PySide.
 
 Threading: every long-running worker in this file marshals results back to
 the GUI thread via a class-level `pyqtSignal` connected with an explicit

@@ -394,7 +394,7 @@ def generate_capabilities_doc(manifest=None, to=None) -> Dict:
     caps, routable, plugin = _load_manifest(manifest)
     all_actions = {c["action"] for c in caps}
 
-    needs_phrase = sorted(a for a in routable if a not in _C)
+    needs_phrase = sorted(c["action"] for c in caps if c.get("routable") and c["action"] not in _C)
 
     cats: "OrderedDict[str, list]" = OrderedDict((c, []) for c in _CAT_ORDER)
     for action, (cat, desc, phrases) in _C.items():
@@ -429,7 +429,7 @@ def generate_capabilities_doc(manifest=None, to=None) -> Dict:
             src = "Plugin" if action in plugin else "Core"
             out.append(f"| `{action}` | {desc} | {' · '.join(phrases)} | {src} |")
 
-    aliases = sorted(all_actions - routable - set(_C))
+    aliases = sorted(all_actions - set(needs_phrase) - set(_C))
     if aliases:
         out.append("\n## Aliases & internal actions (not directly user-triggered)\n")
         out.append("Synonyms normalised to a routable action, post-actions, or "

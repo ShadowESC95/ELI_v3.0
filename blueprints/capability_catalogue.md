@@ -10,8 +10,8 @@
 > conversational summaries of a 233,520-line project (`eli/`, 638 Python files, measured at 3.0.167) keep undershooting; this is the
 > persisted, exhaustive map.
 >
-> **Method.** Action list comes from the live `capability_manifest.json` (**242**
-> entries; 199 routable, 224 in the executor's supported list, 230 in either),
+> **Method.** Action list comes from the live `capability_manifest.json` (**239**
+> entries; 193 routable, 238 in the executor's supported list, 239 in either),
 > verified against the `executor_enhanced.py` dispatch. **The always-current,
 > auto-generated action list with activation phrases is
 > `capabilities_and_actions.md`** — this catalogue is the deeper module-level read.
@@ -23,9 +23,9 @@
 
 ---
 
-## Headline finding: 242 is real but aliased
+## Headline finding: 239 is real but aliased
 
-The manifest's 242 entries are honest (*measured* by `capability_sync`, not asserted)
+The manifest's 239 entries are honest (*measured* by `capability_sync`, not asserted)
 but inflated by **alias families** — multiple action names routing to one
 behaviour. Collapsed, there are roughly **~110 distinct capabilities**. Alias
 families are grouped below so the real surface is visible.
@@ -504,7 +504,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `panels/startup.py` | 2186 | StartupModelSelectionDialog, FirstBootWizard, HardwareTuningDock. |
 | `panels/settings.py` | 652 | Advanced Settings (Agents/Models/**Cognition**/Plugins/Self-Upgrade). |
 | `docks/operator_console_dock.py` | 294 | Governed operator console (proposals/goals/policy/attention). |
-| `widgets/`, `tabs/`, `panels/agent_wizard.py`, `docks/proactive_dock.py`, `qt_compat.py` | ~1k | Ollama selector, experimental/world tabs, agent wizard, proactive dock, Qt shim. |
+| `widgets/`, `tabs/`, `panels/agent_wizard.py`, `docks/proactive_dock.py` | ~1k | Ollama selector, experimental/world tabs, agent wizard, proactive dock. |
 
 ## `plugins/` — 10 built-ins + manager
 | Module | Role |

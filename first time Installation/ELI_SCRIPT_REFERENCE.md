@@ -770,7 +770,6 @@ The `eli/` package contains **452 Python modules** across **26 subpackages** (ex
 - `gui/panels/permission_dialog.py` — The consent dialog — the moment the operator actually decides.
 - `gui/panels/settings.py` — ELI v3.0 — Advanced Settings dialog panel.
 - `gui/panels/startup.py` — ELI v3.0 — Startup panel components.
-- `gui/qt_compat.py` — Qt binding compatibility shim.
 - `gui/tabs/__init__.py` — Module in the ELI v2 runtime.
 - `gui/tabs/eli_world_tab.py` — Module in the ELI v2 runtime.
 - `gui/tabs/experimental_tab.py` — Safe GUI surface for repo-root experimental prototypes.
