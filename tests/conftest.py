@@ -158,7 +158,7 @@ def _no_repair_offer_from_an_earlier_test():
     later test's stores and opened the one that test was about to open. The daemon itself keeps its
     state; start_daemon gives it a new thread."""
     pd = sys.modules.get("eli.planning.proactive_daemon")
-    if pd is not None and pd._daemon_thread is not None and pd._daemon_thread.is_alive():
+    if (started := getattr(pd, "_daemon_thread", None)) is not None and started.is_alive():
         pd._daemon.stop()
         pd._daemon_thread.join()
         pd._daemon_thread = None
