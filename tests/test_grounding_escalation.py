@@ -461,3 +461,36 @@ def test_the_hedge_about_its_own_action_is_said_in_its_own_words_too(monkeypatch
 
     r = G.escalate(_Speaks(), "did you save the report to my desktop?", {"action": "CHAT"}, _FakeBus(0.0))
     assert r is not None and r["content"].startswith("I've got nothing that shows I saved it")
+
+
+def test_what_a_reply_is_held_to_gives_way_once_replies_under_it_do_as_well(monkeypatch, tmp_path):
+    """The lines were fixed numbers: however often replies under them proved right, each was looked up or declined. The
+    escalation's own replies are marked, or they would speak for the replies it held back."""
+    from eli.cognition import chat_grounding_gate as cgg, epistemics as ep
+    from eli.kernel import request_context as rc
+    from eli.runtime import evidence_ledger as led
+    monkeypatch.setattr(led, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
+    monkeypatch.setattr(C, "network_allowed", lambda: False)
+    ep.forget_fits()
+
+    def settled(prefix, right, grounding, path):
+        for i in range(150):
+            ep.assess(ep.ANSWER, 0.8, request_id=f"{prefix}{i}", features={"grounding": grounding, "reply_path": path})
+            ep.settle(f"{prefix}{i}", i < right)
+
+    def asked(question):
+        facts = {}
+        token = rc.turn_facts_var.set(facts)
+        try:
+            return G.escalate(_FakeEngine(), question, {"action": "CHAT"}, _FakeBus(0.1), reasoning_mode="quick"), facts
+        finally:
+            rc.turn_facts_var.reset(token)
+    held, facts = asked("did you save the report to my desktop?")
+    assert held["grounded"] is False and "confidence" not in held
+    assert facts["reply_path"] == held["meta"]["response_mode"] != cgg.UNHEDGED_PATH
+    settled("above", 135, 0.9, cgg.UNHEDGED_PATH)
+    settled("declined", 138, 0.1, facts["reply_path"])
+    assert asked("did you save the report to my desktop?")[0], "what became of declining says nothing of replying"
+    settled("under", 138, 0.1, cgg.UNHEDGED_PATH)
+    assert asked("did you save the report to my desktop?")[0] is None
+    ep.forget_fits()

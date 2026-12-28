@@ -10,7 +10,8 @@ Tiers are domain-routed:
   • external-world fact ("who is X", "X's real name")  → web tier  → hedge
   • self / project / file fact ("do you remember…", code) → local tier → hedge
 
-Disable with ELI_GROUNDING_ESCALATION=0. Thresholds via env (see _cfg).
+Each line it holds the grounding to stands until the settled replies show that replies under it do as
+well (chat_grounding_gate.line_stands). Disable with ELI_GROUNDING_ESCALATION=0.
 """
 from __future__ import annotations
 
@@ -28,13 +29,6 @@ log = get_logger(__name__)
 def _enabled() -> bool:
     return os.environ.get("ELI_GROUNDING_ESCALATION", "1").strip().lower() not in (
         "0", "false", "no", "off")
-
-
-def _grounding_threshold() -> float:
-    try:
-        return float(os.environ.get("ELI_GROUNDING_ESCALATION_THRESHOLD", "0.55"))
-    except Exception:
-        return 0.55
 
 
 _MODE_TARGET = {
@@ -58,11 +52,17 @@ def _canon_mode(mode) -> str:
 
 
 def _mode_target(mode) -> float:
-    return float(_MODE_TARGET.get(_canon_mode(mode), _grounding_threshold()))
+    return _MODE_TARGET[_canon_mode(mode)]
+
+
+def falls_short(grounding: float, line: float) -> bool:
+    """Whether a reply grounded like this is not to go out as it is: it is under the line, and the line stands."""
+    from eli.cognition.chat_grounding_gate import line_stands
+    return grounding < line and line_stands(line)
 
 
 def _mode_max_iters(mode) -> int:
-    return int(_MODE_MAX_ITERS.get(_canon_mode(mode), 1))
+    return _MODE_MAX_ITERS[_canon_mode(mode)]
 
 
 def _next_mode(mode) -> str:
@@ -194,20 +194,7 @@ _SELF_ACTION_STATE_RE = re.compile(
     re.I)
 
 
-def _self_claim_floor() -> float:
-    """Grounding below this on a self-action/state question → hedge, don't confabulate."""
-    try:
-        return float(os.environ.get("ELI_SELF_CLAIM_FLOOR", "0.25"))
-    except Exception:
-        return 0.25
-
-
-def _very_low_grounding_floor() -> float:
-    """Below this, external/web-candidate turns MUST try web before LLM guessing."""
-    try:
-        return float(os.environ.get("ELI_VERY_LOW_GROUNDING", "0.35"))
-    except Exception:
-        return 0.35
+_SELF_CLAIM_FLOOR = 0.25
 
 
 def effective_grounding_score(bus_result: Any) -> float:
@@ -516,14 +503,15 @@ def escalate(
         return None
     grounding = effective_grounding_score(bus_result)
     target = _mode_target(reasoning_mode)
-    very_low = grounding < _very_low_grounding_floor()
+    from eli.cognition.chat_grounding_gate import _GROUNDING_FLOOR
+    very_low = falls_short(grounding, _GROUNDING_FLOOR)
+    unbacked_claim = bool(_SELF_ACTION_STATE_RE.search((user_input or "").lower())) and falls_short(grounding, _SELF_CLAIM_FLOOR)
 
     try:
         from eli.cognition.self_claims import about_eli as _about_eli, turn_record_lines
         _memory = getattr(engine, "memory", None)
-        _unsure = bool(_SELF_ACTION_STATE_RE.search((user_input or "").lower())) and grounding < _self_claim_floor()
         if _about_eli(user_input, mem=_memory, user_id=str(getattr(engine, "user_id", "") or "")) and (
-                not _unsure or (_memory is not None and turn_record_lines(_memory, limit=1))):
+                not unbacked_claim or (_memory is not None and turn_record_lines(_memory, limit=1))):
             log.debug("[ESCALATION] question about ELI's own behaviour: answered from the turn record")
             return None
         from eli.cognition.llm_intent import is_plain_statement
@@ -543,7 +531,7 @@ def escalate(
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    if _SELF_ACTION_STATE_RE.search((user_input or "").lower()) and grounding < _self_claim_floor():
+    if unbacked_claim:
         try:
             from eli.core.config import network_allowed as _na
             _online = bool(_na())
@@ -616,7 +604,7 @@ def escalate(
         log.debug("[ESCALATION] offline, knowledge that does not change: answered by the model")
         return None
 
-    if grounding >= target and not (domain == "external" and not online):
+    if not falls_short(grounding, target) and not (domain == "external" and not online):
         if not (domain == "external" and web_candidate and very_low and online):
             return None
 
@@ -761,6 +749,8 @@ def _note_escalation(what: str, *, looked_up: bool = False) -> None:
 
 
 def _result(text: str, grounded: bool, mode: str, trace: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    from eli.kernel.request_context import note_turn_fact
+    note_turn_fact("reply_path", mode)
     text = str(text).strip()
     return {
         "ok": True,
@@ -769,7 +759,6 @@ def _result(text: str, grounded: bool, mode: str, trace: Optional[Dict[str, Any]
         "response": text,
         "grounded": bool(grounded),
         "evidence_used": bool(grounded),
-        "confidence": 0.9 if grounded else 0.5,
         "trace": trace or {},
         "meta": {"response_mode": mode, "grounding_escalated": True},
     }

@@ -4343,9 +4343,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     and _is_soft_informational_action(action)
                     and not _told_to_do_it(user_input)):
                 try:
-                    from eli.runtime.grounding_escalation import _mode_target as _gt
+                    from eli.runtime.grounding_escalation import _mode_target, falls_short
                     _gconf = float((trace or {}).get("grounding_confidence") or 0.0)
-                    if _gconf < _gt(reasoning_mode):
+                    if falls_short(_gconf, _mode_target(reasoning_mode)):
                         log.debug(f"[COGNITIVE] low-grounding downgrade: {action}→CHAT "
                                   f"(grounding={_gconf:.2f} < target, via=llm_intent.resolver)")
                         _meta = dict(intent.get("meta") or {})

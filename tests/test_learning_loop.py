@@ -106,7 +106,7 @@ def test_the_fast_path_and_the_grounding_floor_are_judged_by_the_replies_that_to
     _settle_answers(db, "said-hi", 150, 135, grounding=min(1.0, floor * 2), reply_path=cgg.UNHEDGED_PATH)
     _settle_answers(db, "said-lo", 150, 138, grounding=floor / 2, reply_path=cgg.UNHEDGED_PATH)
     _settle_answers(db, "hedged-lo", 150, 20, grounding=floor / 2, reply_path=cgg.HEDGED_PATH)
-    assert cgg._floor_stands() is False, "the replies that went out under the floor did as well"
+    assert cgg.line_stands(floor) is False, "the replies that went out under the floor did as well"
 
 
 def test_a_reply_the_grounding_gate_hedged_is_marked_so(monkeypatch):
