@@ -13,7 +13,8 @@ code and in the order a session mixes them:
   3. speech input (faster-whisper) transcribes them, with the model the job fetched;
   4. the wake word's feature models (eli/perception/wake_features) run on a second of them;
   5. the memory index takes a few passages and finds the one a question is about;
-  6. PyTorch is imported after all of that and runs one operation;
+  6. PyTorch is imported after all of that and runs one operation (an Intel Mac's app has none: PyTorch
+     makes no build for one);
   7. the embedder and speech input run once more.
 
 An exception, a step that hears or finds nothing it should, or a native crash ends the process with a
@@ -208,6 +209,11 @@ def search(store) -> None:
 
 
 def torch_op() -> None:
+    import platform
+    from importlib.util import find_spec
+    if sys.platform == "darwin" and platform.machine() == "x86_64" and find_spec("torch") is None:
+        say("no PyTorch in this app: it has no build for Intel Macs")
+        return
     import numpy as np
     import torch
     side = MATRIX_SIDE

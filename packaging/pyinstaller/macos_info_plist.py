@@ -23,6 +23,8 @@ network reason covers), so there is no NSBonjourServices list.
 from __future__ import annotations
 
 import ast
+import os
+import platform
 from pathlib import Path
 from typing import Dict, Iterable, List
 
@@ -115,7 +117,9 @@ def unneeded_usage_keys(root: Path, packages: Iterable[str] = SHIPPED_CODE) -> L
 
 def info_plist(bundle_name: str, version: str) -> dict:
     """The Info.plist entries ELI.spec gives the app bundle. The name Finder and the Dock show is the
-    product's own (eli.gui.branding.APP_NAME, the window's title too): it was typed here as "ELI v2.0"."""
+    product's own (eli.gui.branding.APP_NAME, the window's title too): it was typed here as "ELI v2.0".
+    The oldest macOS it opens on is the one it was built for, which packaging/macos/app_check.py holds every
+    file in it to: it was typed here as 12.0, and the parts inside needed 14 and 26."""
     from eli.gui.branding import APP_NAME as shown_name
 
     return {
@@ -123,6 +127,6 @@ def info_plist(bundle_name: str, version: str) -> dict:
         "CFBundleDisplayName": shown_name,
         "CFBundleShortVersionString": version,
         "NSHighResolutionCapable": True,
-        "LSMinimumSystemVersion": "12.0",
+        "LSMinimumSystemVersion": os.environ.get("MACOSX_DEPLOYMENT_TARGET") or ".".join(platform.mac_ver()[0].split(".")[:2]),
         **USAGE,
     }

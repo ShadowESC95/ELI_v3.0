@@ -3,7 +3,7 @@
 > Release **v3.0.199** on GitHub; cognition
 > pipeline unified (gradient orchestrator, shared retrieval, S01–S12 tracing).
 > Primary install: **prebuilt installers on GitHub Releases** — `ELI-Setup-<v>.exe`
-> (Windows), the `.dmg` (macOS, Apple Silicon), the `.AppImage` (Linux). The Linux
+> (Windows), the `.dmg` (macOS, one for Apple chips and one for Intel), the `.AppImage` (Linux). The Linux
 > AppImage and Windows installer are CI-launch-tested. Data lives in a per-user
 > `ELI_v3` folder and survives upgrades; `--fresh-start` resets it.
 

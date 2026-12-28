@@ -146,7 +146,8 @@ Windows, macOS and Linux** before it can publish.
   off (the pack is not code-signed), and ELI says so, that models run on the processor, and where the
   setting is. If Setup finds an older ELI it offers a **fresh install** (resets settings & memory;
   keeps downloaded models). You get three shortcuts: **ELI**, **ELI Server**, **Uninstall ELI**.
-- **macOS (Apple Silicon):** open the `.dmg`, drag **ELI** into Applications. First launch is
+- **macOS:** take the `-macos-arm64.dmg` for a Mac with an Apple chip (macOS 14 or later) or the
+  `-macos-intel.dmg` for an Intel one (macOS 13.5 or later); Apple menu → About This Mac says which. Open it, drag **ELI** into Applications. First launch is
   right-click → **Open** (the app is unsigned). Apple-GPU acceleration is built in — nothing to
   set up.
 - **Linux:** `chmod +x ELI_v3-<version>-x86_64.AppImage` and run it. On first launch it offers
