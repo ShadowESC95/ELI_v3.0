@@ -26,7 +26,7 @@ _WHERE_KEPT = re.compile(r"\b(?:internals?|internally|databases?|db|tables?|whic
                          r"cognition\s+pipeline)\b", re.I)
 
 
-_BELIEVED = re.compile(r"\bwhy\s+did\s+you\s+(?:think|believe|assume|remember|say)\s+(?!(?:that|this|it|so)\b\W*(?:$|[?.!,]|by\b))(?P<what>.+?)[?.!]*$"
+_BELIEVED = re.compile(r"\bwhy\s+did\s+you\s+(?:think|believe|assume|remember|say(?=\s+(?:that\s+)?(?:i|my|i'?m)\b))\s+(?!(?:that|this|it|so)\b\W*(?:$|[?.!,]|by\b))(?P<what>.+?)[?.!]*$"
                        r"|\bwhy\s+do\s+you\s+(?:think|believe|assume)\s+(?:that\s+)?(?P<of_me>(?:i|my|i'?m)\b.+?)[?.!]*$"
                        r"|\bmemory\s+audit\s+(?:for|of|on)\s+(?P<audit>.+?)[?.!]*$"
                        r"|\bexplain\s+(?:your|the)\s+(?:belief|assumption)\s+(?:that\s+|about\s+)?(?P<belief>.+?)[?.!]*$", re.I)

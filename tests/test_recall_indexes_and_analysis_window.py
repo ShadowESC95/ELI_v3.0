@@ -314,6 +314,8 @@ def test_a_memory_write_that_keeps_nothing_says_nothing_was_stored(monkeypatch, 
     ({}, [("user", "the spare key is under the blue pot"), ("assistant", "Got it.")], "the spare key is under the blue pot"),
     ({"text": "that properly in the database"}, [("user", "when is the bin day?"), ("assistant", "Bin day is Tuesday.")],
      "Bin day is Tuesday."),
+    ({"text": "it properly in the database?"}, [("user", "I told you already, your name day is the 3rd of May 2025, pal"), ("assistant", "Rows: 356."),
+                                                ("user", "what?!"), ("assistant", "That was a status report.")], "ELI's name day is the 3rd of May 2025."),
 ])
 def test_a_store_that_only_points_back_keeps_what_was_said_before(monkeypatch, args, before, kept):
     """"well then store it properly in the database?" was read as a store with nothing in it and answered "empty_text";

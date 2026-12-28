@@ -189,7 +189,7 @@ def changes_out_there(text: str) -> Optional[Dict[str, Any]]:
 
 _POINTS_BACK = re.compile(r"^(?:(?:for|on|about)\s+)?(?:it|that|this|them|those|these|again|once\s+more|one\s+more\s+time|what\s+(?:you|u)\s+(?:find|get|see|think))?(?:\s+(?:again|online|out))*$", re.I)
 _SEARCH_LEAD = re.compile(r"^(?:(?:(?:through|in|on|across)\s+)?(?:the\s+)?(?:web|internet|net|online)(?:\s+(?:for|about|on)\s+|\s+(?=and\s)|$)|and\s+(?:tell|show|find|get|bring|come(?:\s+back)?)\s+(?:(?:me|us)\s+|with\s+)?|(?:for|up|me|about|on)\s+|(?:for|about|on)$)", re.I)
-_NOTHING_NAMED = re.compile(r"^(?:(?:some|the|any|more|actual|real)\s+)*(?:facts?|info(?:rmation)?|context|answers?|results?|sources?)$|^$", re.I)
+_NOTHING_NAMED = re.compile(r"^(?:(?:some|the|any|more|actual|real)\s+)*(?:facts?|info(?:rmation)?|context|answers?|results?|sources?|(?:any|some|every)thing)$|^$", re.I)
 _SEARCH_TAIL = re.compile(r"\s+(?:online|(?:on|from|off)\s+the\s+(?:web|internet|net)|on\s+google|for\s+me|please|now)[\s.!?]*$", re.I)
 _ON_THE_WEB = re.compile(r"\b(?:online|(?:on|from|off)\s+(?:the\s+)?(?:web|internet|net)|on\s+google)\b", re.I)
 _OWN_PAST = re.compile(r"\b(?:your|our|my)\s+(?:memory|memories|records|notes?|history|logs?|conversations?|chats?|messages?|files?|documents?|emails?)\b"

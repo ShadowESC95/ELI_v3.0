@@ -41,3 +41,12 @@ def test_friendly_name_still_resolves(monkeypatch):
     _patch(monkeypatch)
     assert mp.resolve_player_target("spotify") == "spotify"
     assert mp.resolve_player_target("netflix", command="pause") == "firefox.instance_1_125"
+
+
+def test_a_title_a_player_holds_is_resumed_and_one_it_does_not_is_talk(monkeypatch):
+    """"resume dune!" with that film paused in the browser was left to the model's guess."""
+    from eli.execution.router_enhanced import route
+    _patch(monkeypatch)
+    held = route("resume a song by band!")
+    assert (held["action"], held["args"]["command"], held["args"]["target"]) == ("MEDIA_CONTROL", "play", "a song by band")
+    assert route("resume the garden wall")["action"] == "CHAT"

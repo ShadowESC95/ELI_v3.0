@@ -116,6 +116,9 @@ def test_chitchat_and_questions_not_promoted(mem):
 @pytest.mark.parametrize("text, kept", [
     ("COME ON, YOU SHOULD HAVE KEPT THAT. Sorry for the caps. your name day is the 3rd of May 2025, happy name day pal",
      ["ELI's name day is the 3rd of May 2025"]),
+    ("Sorry, thought i had told you. Your name day/party day is in 3 days. You will be a year old on the 21st!",
+     ["ELI's name day/party day is in 3 days", "ELI will be a year old on the 21st"]),
+    ("I have told you this already, your name day is the 3rd of May 2025, and to many more!", ["ELI's name day is the 3rd of May 2025"]),
     ("your name is Orbit", ["ELI's name is Orbit"]), ("you were set up in 2025", ["ELI was set up in 2025"]),
     ("you're 1 year old today!", ["ELI is 1 year old today"]),
     ("your answer is wrong", []), ("you are useless", []), ("your memory is a mess", []),

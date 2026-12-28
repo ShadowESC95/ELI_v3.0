@@ -88,14 +88,15 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
                     follows = f"( {one_of} )" + ("" if i + 1 < needed else "?") if one_of else '""'
                     rules += (f'args{n}x ::= "{{" ws {follows} "}}"\n' if i < 0 else f"args{n}x{i} ::= {follows}\n")
         gbnf = (
-            'root    ::= "{" ws "\\"action\\":" ws call ws "," ws "\\"confidence\\":" ws number ws "}"\n'
+            'root    ::= "{" ws "\\"action\\":" ws call ws "," ws "\\"confidence\\":" ws sure ws "}"\n'
             'call    ::= ' + " | ".join(calls) + '\n' + rules +
             'object  ::= "{" ws ( string ":" ws value ("," ws string ":" ws value)* )? "}"\n'
             'value   ::= object | array | string | number | "true" | "false" | "null"\n'
             'array   ::= "[" ws ( value ("," ws value)* )? "]"\n'
             'string  ::= "\\"" ([^"\\\\] | "\\\\" ["\\\\/bfnrt])* "\\""\n'
             'number  ::= "-"? [0-9]+ ("." [0-9]+)?\n'
-            'ws      ::= [ \\t\\n]*\n'
+            'sure    ::= "0" ("." [0-9] [0-9]?)? | "1" (".0")?\n'
+            'ws      ::= " "?\n'   # with no end to it, a small model wrote blanks until its room ran out
         )
         grammar = LlamaGrammar.from_string(gbnf, verbose=False)
     except Exception:

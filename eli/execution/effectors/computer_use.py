@@ -48,7 +48,7 @@ def _step_grammar():
             ' ws "," ws "\\"text\\":" ws string ws "," ws "\\"reason\\":" ws string ws "}"\n'
             'step   ::= ' + alts + '\n'
             'string ::= "\\"" ([^"\\\\] | "\\\\" ["\\\\/bfnrt])* "\\""\n'
-            'ws     ::= [ \\t\\n]*\n'
+            'ws     ::= " "?\n'
         )
         grammar = LlamaGrammar.from_string(gbnf, verbose=False)
     except Exception:

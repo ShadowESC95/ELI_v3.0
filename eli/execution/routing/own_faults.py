@@ -14,10 +14,12 @@ _LOG = re.compile(r"\b(?:what\s+(?:are|have\s+been|were)|show|list|get|give\s+me
                   r"|^\W*what(?:'?s|\s+has|\s+have)?\s+failed\b(?!\s+(?:in|at|on|during|with)\b)|\bfailure\s+log\b", re.I)
 _FAILED = re.compile(r"\b(?:failures?|failed|tripping\s+(?:you\s+)?up)\b", re.I)
 _RELIED_ON = re.compile(r"\b(?:work(?:ed|s|ing)?|fail(?:ed|s|ing)?|failures?|unreliable|reliable|reliability|succeed(?:ed|s)?|broken|"
-                        r"go(?:es|ing)?\s+wrong|went\s+wrong)\b", re.I)
+                        r"prove[dn]|successful(?:ly)?|go(?:es|ing)?\s+wrong|went\s+wrong)\b", re.I)
 _COMMANDS = r"(?:actions?|commands?|tools?|abilit(?:y|ies)|capabilit(?:y|ies)|skills?|functions?|features?)"
 _ELIS_COMMANDS = re.compile(rf"\b(?:your|you|eli'?s?)\b.{{0,40}}\b{_COMMANDS}\b"
-                            rf"|\b{_COMMANDS}\b.{{0,30}}\b(?:of\s+yours|you\s+(?:have|run|ran|use|tried))\b", re.I)
+                            rf"|\b{_COMMANDS}\b.{{0,30}}\b(?:of\s+yours|you\s+(?:have|run|ran|use|tried))\b"
+                            rf"|\b(?:what|which)\b.{{0,20}}\b{_COMMANDS}\s+(?:have|has)\s+(?:been\s+)?(?:performed|prove[dn]|run|ran|used|tested|worked|succeeded)\b"
+                            r"(?!\s+(?:to\s+(?!be\b|succe|work\b|run\b)|for|in|by|at)\b)", re.I)
 _HOW_ONE_WORKS = re.compile(r"\b(?:last|previous|that|this)\s+(?:response|reply|answer|turn)\b|\bhow\s+do\s+(?:you|your)\b", re.I)
 _MODEL_FAULT = re.compile(r"\bgguf\s+(?:errors?|fail\w*)\b|\bempty\s+response\b|\breturned\s+empty\b|\bunknown\s+model\s+architecture\b"
                           r"|\banaly[sz]e\b[^?.!]*\bgguf\b", re.I)

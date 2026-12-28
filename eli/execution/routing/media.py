@@ -153,6 +153,13 @@ def _about_what_plays(obj: str) -> Optional[bool]:
     return bool(words)
 
 
+def _held_by_a_player(name: str) -> bool:
+    """Whether a player that is open holds what is named ("resume dune" with it paused in a browser)."""
+    from eli.integrations.media.cross_platform import query_matches_track
+    from eli.integrations.mpris.playerctl_backend import list_player_infos
+    return any(query_matches_track(name, str(i.get("artist") or ""), str(i.get("title") or "")) for i in list_player_infos())
+
+
 def _control(told: str, player: str, placed: bool, raw: str) -> Optional[Dict[str, Any]]:
     """The route for a sentence that does something to what plays."""
     turned = _OFF_OR_ON.match(told)
@@ -202,7 +209,7 @@ def _control(told: str, player: str, placed: bool, raw: str) -> Optional[Dict[st
             continue
         if about or (about is False and not names_it):
             return go(action, command, command)
-        if command in ("pause", "play") and not names_it and not player and _THAT_PLAYS.search(obj):
+        if command in ("pause", "play") and not names_it and not player and (_THAT_PLAYS.search(obj) or _held_by_a_player(obj)):
             what = re.sub(r"^(?:the|my|this|that)\s+", "", obj, flags=re.I).lower()
             return _mk("MEDIA_CONTROL", {"command": command, "target": what, "type": "dynamic"}, 0.9, matched_by=f"parser.{command}_named",
                        entities={"target": what, "command": command})

@@ -130,8 +130,8 @@ def states_about_user(text: str) -> bool:
     return False
 
 
-_OF_ELI = re.compile(r"^(?:(?:your|eli['’]s)\s+(?P<what>[a-z][\w'’ -]{0,40}?)\s+(?P<be>is|was|are|were)"
-                     r"|(?:you|eli)\s+(?P<be2>are|is|were|was)|you['’](?P<re>re))\s+(?P<value>[^,;]+)", re.I)
+_OF_ELI = re.compile(r"^(?:(?:your|eli['’]s)\s+(?P<what>[a-z][\w'’/ -]{0,40}?)\s+(?P<be>is|was|are|were)"
+                     r"|(?:you|eli)\s+(?P<be2>are|is|were|was|will\s+be)|you['’](?P<re>re))\s+(?P<value>[^,;]+)", re.I)
 
 
 def said_of_eli(text: str) -> List[str]:
@@ -141,7 +141,7 @@ def said_of_eli(text: str) -> List[str]:
     kept: a fact was a memory only when the user said it of themselves (states_about_user)."""
     t = str(text or "").strip()
     out: List[str] = []
-    for clause in _clauses(t):
+    for clause in (part for said in _clauses(t) for part in re.split(r",\s+(?=(?:your|you|eli)\b)", said, flags=re.I)):
         body = _OPENER.sub("", clause).strip()
         m = _OF_ELI.match(body)
         if not m or is_question(body) or _hedged(body):
@@ -154,7 +154,7 @@ def said_of_eli(text: str) -> List[str]:
             out.append(f"ELI's {m.group('what').strip()} {be} {value}")
         else:
             be = (m.group("be2") or "are").lower()
-            out.append(f"ELI {'is' if be in ('are', 'is') else 'was'} {value}")
+            out.append(f"ELI {'is' if be in ('are', 'is') else 'will be' if be.startswith('will') else 'was'} {value}")
     return out
 
 

@@ -63,8 +63,10 @@ def elis_last_reply(mem: Any = None) -> str:
 
 def said_before(mem: Any = None) -> str:
     """What "it" or "that" in this message points back at when it names nothing ("store it"): the user's message before
-    this one when it stated something, otherwise ELI's last reply; "" when there is neither."""
+    this one when it stated something, otherwise ELI's last reply; "" when there is neither. One with no word of
+    content ("what?!") is passed over: "store it" after one kept that."""
     from eli.kernel.request_context import turn_facts_var, turn_session
+    from eli.cognition.scoring import tokenize
     from eli.memory.salience import is_question
     try:
         if mem is None:
@@ -75,7 +77,7 @@ def said_before(mem: Any = None) -> str:
         return ""
     now_said = str((turn_facts_var.get() or {}).get("user_input") or "")
     turns = prior_turns_excluding_current(rows, now_said)
-    told = next((t["content"] for t in reversed(turns) if t["role"] == "user"), "")
+    told = next((t["content"] for t in reversed(turns) if t["role"] == "user" and tokenize(t["content"])), "")
     if told and not is_question(told):
         return told
     return next((t["content"] for t in reversed(turns) if t["role"] in ("assistant", "eli")), "")
