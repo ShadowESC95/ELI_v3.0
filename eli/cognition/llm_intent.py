@@ -55,18 +55,20 @@ _NOTHING_FITS = "NO_ACTION_CAN"
 
 # Grammar-constrained decoding: only a well-formed object with a catalogue action; free text where unsupported.
 _GRAMMAR_CACHE: Dict[str, Any] = {}
+_ONE_VALUE = {"type": ["string", "number", "boolean", "null"]}
+_PLACES = ("path", "file", "folder", "to", "source", "paths")   # the arguments that are a file or folder
 
 
 def _action_grammar(catalogue: List[str], own_step: bool = False):
     """A GBNF grammar admitting only {"action": <one of catalogue>, "args": {...},
-    "confidence": <number>}, with the arguments that action takes and no others, and in a step of ELI's
-    own work those it needs (a person is asked for what they left out). Cached per catalogue signature; None if
+    "confidence": <number>}, with the arguments that action takes and no others, each one value unless it holds many, and
+    in a step of ELI's own work those it needs (a person is asked for what they left out). Cached per catalogue signature; None if
     unavailable."""
     if not catalogue:
         return None
     names = sorted(set(catalogue) | {_NOTHING_FITS if own_step else "CHAT"})
     said = {a: facets_of(a) for a in names}
-    takes = {a: None if f.get("takes") is None else (tuple(f["takes"]), tuple(f.get("needs") or ()) if own_step else ())
+    takes = {a: None if f.get("takes") is None else (tuple(f["takes"]), tuple(f.get("needs") or ()) if own_step else (), tuple(f.get("many") or ()))
              for a, f in said.items()}
     key = hashlib.sha1(json.dumps(takes).encode()).hexdigest()
     if key in _GRAMMAR_CACHE:
@@ -86,14 +88,15 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
                 for i in range(-1, len(keys)):
                     then = range(i + 1, i + 2) if i + 1 < needed else range(i + 1, len(keys))
                     comma = '"," ws ' if i >= 0 else ""
-                    one_of = " | ".join(f'{comma}"\\"{keys[j]}\\":" ws value ws args{n}x{j}' for j in then)
+                    one_of = " | ".join(f'{comma}"\\"{keys[j]}\\":" ws {"value" if keys[j] in given[2] else "one"} ws args{n}x{j}' for j in then)
                     follows = f"( {one_of} )" + ("" if i + 1 < needed else "?") if one_of else '""'
                     rules += (f'args{n}x ::= "{{" ws {follows} "}}"\n' if i < 0 else f"args{n}x{i} ::= {follows}\n")
         gbnf = (
             'root    ::= "{" ws "\\"action\\":" ws call ws "," ws "\\"confidence\\":" ws sure ws "}"\n'
             'call    ::= ' + " | ".join(calls) + '\n' + rules +
             'object  ::= "{" ws ( string ":" ws value ("," ws string ":" ws value)* )? "}"\n'
-            'value   ::= object | array | string | number | "true" | "false" | "null"\n'
+            'value   ::= object | array | one\n'
+            'one     ::= string | number | "true" | "false" | "null"\n'
             'array   ::= "[" ws ( value ("," ws value)* )? "]"\n'
             'string  ::= "\\"" ([^"\\\\] | "\\\\" ["\\\\/bfnrt])* "\\""\n'
             'number  ::= "-"? [0-9]+ ("." [0-9]+)?\n'
@@ -103,7 +106,7 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
         grammar = LlamaGrammar.from_string(gbnf, verbose=False)
         grammar.json_schema = {"anyOf": [gguf_inference.json_object(
             action={"enum": these}, confidence=gguf_inference.SHARE,
-            args={"type": "object"} if given is None else gguf_inference.json_object(given[1], **{k: {} for k in given[0]}))
+            args={"type": "object"} if given is None else gguf_inference.json_object(given[1], **{k: {} if k in given[2] else _ONE_VALUE for k in given[0]}))
             for given, these in alike.items()]}
     except Exception:
         log.debug("llm_intent: grammar unavailable — using free-text JSON", exc_info=True)
@@ -417,6 +420,7 @@ def parse_with_llm(text: str, context: str = "", like: str = "") -> Dict[str, An
             args = {}
         if not held or facets_of(action).get("takes") is None:
             args = normalize_args(args)
+        args = _places_as_said(action, args, f"{text}\n{_open}")
         try:
             conf = float(parsed.get("confidence", 0.6))
         except Exception:
@@ -448,6 +452,21 @@ def parse_with_llm(text: str, context: str = "", like: str = "") -> Dict[str, An
         log.debug(f"[LLM_INTENT] resolve failed: {e}")
         return {"action": "CHAT", "args": {"message": text}, "confidence": 0.5,
                 "meta": {"matched_by": "llm_intent.failed"}}
+
+
+def _places_as_said(action: str, args: Dict[str, Any], said: str) -> Dict[str, Any]:
+    """The arguments with each file and folder as the user said it, and those they did not say left out: the action asks."""
+    from eli.system.named_files import as_said
+    makes = facets_of(action).get("makes") or ()
+    out = {}
+    for key, value in args.items():
+        if key in _PLACES and isinstance(value, (str, list)):
+            held = [as_said(str(v), said, new=key in makes) for v in ([value] if isinstance(value, str) else value)]
+            value = held[0] if isinstance(value, str) else [v for v in held if v]
+            if not value:
+                continue
+        out[key] = value
+    return out
 
 
 def _in_background() -> bool:

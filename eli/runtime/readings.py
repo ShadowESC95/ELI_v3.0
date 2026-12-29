@@ -48,6 +48,11 @@ def _of(memory: Any) -> Tuple[Any, str, Dict[str, Any]]:
     return memory, who, _state.setdefault((str(getattr(memory, "db_path", "")), who), {})
 
 
+def read_afresh() -> None:
+    """Hold nothing read before: the user had something forgotten (Memory.forget)."""
+    _state.clear()
+
+
 def keep(facts: Dict[str, Any], memory: Any) -> None:
     """The row of a request, once its turn is over (engine._record_turn_audit_row), and a review when ELI is next idle."""
     reading, said = facts.get("reading"), str(facts.get("user_input") or "").strip()

@@ -6,7 +6,7 @@ from typing import Any, Dict
 
 from eli.core.paths import get_paths
 from eli.execution.effectors._base import asked_for
-from eli.memory.document_index import file_meant
+from eli.system.named_files import file_meant
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)

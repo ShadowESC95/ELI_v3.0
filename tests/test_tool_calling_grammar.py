@@ -58,13 +58,13 @@ def _admits(monkeypatch, **how):
     seen = []
     monkeypatch.setattr(li, "_GRAMMAR_CACHE", {})
     monkeypatch.setattr(LlamaGrammar, "from_string", lambda gbnf, *a, **k: seen.append(gbnf) or object())
-    li._action_grammar(["CREATE_FILE", "NEXT_MEDIA", "READ_FILE"], **how)
+    li._action_grammar(["CREATE_FILE", "NEXT_MEDIA", "READ_FILE", "SHOW_DIFF"], **how)
     rules = {name.strip(): body for name, body in (line.split("::=", 1) for line in seen[0].splitlines())}
-    rules.update(ws=r"", value="", object="")
+    rules.update(ws=r"", value="", one="", object="")
 
     def pattern(name):
-        if name in ("ws", "value", "object"):
-            return {"ws": r"\s*", "value": r'(?:"[^"]*"|true|false)', "object": r"(?!)"}[name]
+        if name in ("ws", "value", "one", "object"):
+            return {"ws": r"\s*", "value": r'(?:"[^"]*"|true|false|\[.*\]|\{.*\})', "one": r'(?:"[^"]*"|true|false)', "object": r"(?!)"}[name]
         return "(?:" + "".join(
             re.escape(json.loads(token)) if token[0] == '"' else pattern(token) if token[0].isalpha() else token
             for token in re.findall(r'"(?:[^"\\]|\\.)*"|\w+|[()|?]', rules[name])) + ")"
@@ -82,6 +82,15 @@ def test_an_action_can_only_be_given_arguments_it_takes_each_once(monkeypatch):
     assert admits("CREATE_FILE", [("path", "x"), ("content", "y"), ("overwrite", True)])
     assert admits("CREATE_FILE", [("path", "x")]) and admits("CREATE_FILE", []), "a person is asked for the rest"
     assert not admits("CREATE_FILE", [("path", "x"), ("path", "x")]) and not admits("CREATE_FILE", [("text", "x")])
+
+
+def test_an_argument_is_one_value_unless_the_action_takes_many(monkeypatch):
+    """A 0.6B model wrote the file of "delete the harbour plans" as {"harbor": "plans"}: the answer's form let it."""
+    admits = _admits(monkeypatch)
+    assert not admits("READ_FILE", [("path", {"harbour": "plans"})]) and not admits("READ_FILE", [("path", ["a.txt"])])
+    assert admits("SHOW_DIFF", [("paths", ["a.csv", "b.csv"])])
+    from eli.execution.effectors import registry
+    assert all(set(many) <= set(registry.facets_of(action)["takes"]) for action, many in registry.facet_values("many").items())
 
 
 def test_a_step_of_its_own_work_has_what_the_action_needs(monkeypatch):

@@ -85,7 +85,7 @@ class LocalModelManager:
                 from eli.memory.vector_store import get_vector_store as _pre_vs
                 _pre_vs()
             except Exception as _vs_err:
-                print(f"   [PRELOAD] nomic embedder preload skipped: {_vs_err}")
+                print(f"   [PRELOAD] memory's embedder preload skipped: {_vs_err}")
             path_obj = resolve_model_path(model_path)
             self.model_path = str(path_obj)
             if not path_obj.exists():

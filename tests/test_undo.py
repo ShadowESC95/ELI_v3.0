@@ -23,7 +23,7 @@ def _no_rule_of_the_owners_is_left():
 @pytest.fixture
 def place(tmp_path, monkeypatch):
     monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)
-    monkeypatch.setattr("eli.execution.effectors.file_ops._full_control", lambda: True)
+    monkeypatch.setattr("eli.execution.effectors._base._full_control", lambda: True)
     monkeypatch.setattr(undo, "_home", lambda: tmp_path / "kept")
     at = tmp_path / "kite"
     (at / "sub" / "empty").mkdir(parents=True)

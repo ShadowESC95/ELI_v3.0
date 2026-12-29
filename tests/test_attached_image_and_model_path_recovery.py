@@ -240,7 +240,7 @@ def test_a_pdf_named_alone_is_found_in_the_users_own_folders_and_nowhere_else(tm
     and ELI's documents folder, and no deeper elsewhere; the words before it ("summarise ...") are not
     part of its name unless a file is named by them."""
     from eli.execution.routing.files import file_work
-    from eli.memory.document_index import find_named_document
+    from eli.system.named_files import files_named
     home = tmp_path / "home"
     nested = home / "Desktop" / "Projects" / "Reading"
     nested.mkdir(parents=True)
@@ -253,9 +253,9 @@ def test_a_pdf_named_alone_is_found_in_the_users_own_folders_and_nowhere_else(tm
     monkeypatch.setenv("XDG_DESKTOP_DIR", str(home / "Desktop"))
     monkeypatch.chdir(tmp_path)
     assert file_work("summarise orbit_paper.pdf")["args"]["path"] == "orbit_paper.pdf", "the words, not the disk"
-    assert find_named_document("orbit_paper.pdf", "summarise orbit_paper.pdf") == str((nested / "orbit_paper.pdf").resolve())
-    assert find_named_document("notes.pdf", "summarise orbit notes.pdf please") == str((nested / "orbit notes.pdf").resolve())
-    assert find_named_document("harbour_notes.pdf", "summarise harbour_notes.pdf") is None
+    assert next(files_named("orbit_paper.pdf", "summarise orbit_paper.pdf")) == str((nested / "orbit_paper.pdf").resolve())
+    assert next(files_named("notes.pdf", "summarise orbit notes.pdf please")) == str((nested / "orbit notes.pdf").resolve())
+    assert not list(files_named("harbour_notes.pdf", "summarise harbour_notes.pdf"))
 
 
 def test_routing_a_bare_document_name_reads_no_folder():

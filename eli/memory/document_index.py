@@ -245,59 +245,6 @@ def describe_named(text: Any, max_chars: int) -> str:
     return "\n".join(parts)[:max_chars]
 
 
-def file_meant(path: Any, said: Any = "") -> str:
-    """The file an action was given: where it was said to be, else found by its name. Every action that opens one asks this, so "read
-    notes.txt" finds the notes.txt in Documents as "summarise report.pdf" always found its report."""
-    from eli.core.paths import resolve_user_repo_path
-    given = str(path or "").strip()
-    whole = resolve_user_repo_path(given) if given else None
-    bare = bool(given) and not re.search(r"[\\/]", given)
-    if whole is None or not bare or (whole.exists() and not said):
-        return str(whole or "")
-    return find_named_document(given, said) or str(whole)
-
-
-def find_named_document(name: Any, said: Any = "") -> Optional[str]:
-    """The file a message names by its bare name ("orbit_paper.pdf"), looked for when the action runs:
-    in the working folder, home and ELI's documents folder, and in the user's own folders with their
-    subfolders (Desktop, Documents and Downloads, where this machine has them: platform_compat.user_dirs).
-    The name may have spaces, so the words said before it come with it ("summarise my orbit notes.pdf"):
-    the longest run of them that names a file is the name. The router looked here on every call."""
-    from eli.utils.platform_compat import user_dirs
-    name = str(name or "").strip()
-    if not name:
-        return None
-    folders = user_dirs()
-    user_folders = [Path(folders[k]).expanduser() for k in ("desktop", "documents", "downloads") if folders.get(k)]
-    roots = [Path.cwd(), Path.home(), *user_folders]
-    from eli.core.paths import documents_dir
-    roots.append(Path(documents_dir()))
-
-    def _look_for(candidate: str) -> Optional[str]:
-        for root in roots:
-            try:
-                if not root.is_dir():
-                    continue
-                if (root / candidate).is_file():
-                    return str((root / candidate).resolve())
-                if root in user_folders:
-                    hit = next(iter(root.rglob(candidate)), None)
-                    if hit is not None:
-                        return str(hit.resolve())
-            except (OSError, ValueError) as e:
-                log.debug("%s not looked through for %s: %s", root, candidate, e)
-        return None
-
-    words = str(said or "").split(" ")
-    ends = [i + 1 for i, w in enumerate(words) if w.strip(" ,.;:)]}>").endswith(name)]
-    runs = [" ".join(words[start:ends[-1]]).strip(" ,.;:)]}>([{<") for start in range(ends[-1])] if ends else []
-    for candidate in dict.fromkeys([r for r in runs if r.endswith(name)] + [name]):
-        hit = _look_for(candidate)
-        if hit:
-            return hit
-    return None
-
-
 def attached_paths(text: Any) -> List[str]:
     """Files handed over with the message: dropped on it (the GUI writes "[File: path]"), named
     in it by path, or lying in a folder it names (the newest first)."""

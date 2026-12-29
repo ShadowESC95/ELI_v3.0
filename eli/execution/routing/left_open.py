@@ -5,6 +5,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from eli.execution.routing._helpers import _mk
+from eli.runtime.pending_proposal import ORDINALS
 
 _JOB_PROGRESS = re.compile(
     r"\b(?:eta(?!\s+(?:on|for|of)\s+(?!(?:it|that|this|the\s+job)\b))|how\s+much\s+longer|how\s+far\s+along|time\s+(?:left|remaining)|any\s+progress|"
@@ -83,6 +84,26 @@ def _the_detail(text: str, waiting: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {**read, "meta": {**(read.get("meta") or {}), "matched_by": by}} if str(read.get("action") or "").upper() == action else None
 
 
+_A_PICK = re.compile(rf"\b(?:the\s+)?(?:(?:{'|'.join(ORDINALS)}|\d{{1,2}}(?:st|nd|rd|th))(?:\s+(?:one|file|folder|note|result|link|page|item|song|story))?|(?:number|item|file|result)\s+\d{{1,2}})"
+                     r"(?=\s+(?:to|in|into|on|with|from|as|for|and|please)\b|[\s.!?]*$)", re.I)
+
+
+def _done_to_the_pick(text: str, prop: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """"Delete the second one", "open number 3 in firefox": what is told, read with the thing listed in the place of its number."""
+    from eli.execution.routing.whole_message import route
+    from eli.runtime.pending_proposal import chosen_numbers
+    said = _A_PICK.search(text)
+    wanted = chosen_numbers(re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", said[0])) if said and text[:said.start()].strip() else None
+    item = next((i for i in (prop.get("listed") or {}).get("items") or [] if i.get("n") in (wanted or ())), None)
+    named = str((item or {}).get("ref") or (item or {}).get("title") or "")
+    if not named or _A_PICK.search(named):
+        return None
+    read = route(f"{text[:said.start()]}{named}{text[said.end():]}")
+    if read.get("action") == "CHAT":
+        return None
+    return {**read, "meta": {**(read.get("meta") or {}), "follow_up_of": prop["listed"].get("action"), "follow_up_item": item.get("n")}}
+
+
 def answer_to_the_last_reply(text: str) -> Optional[Dict[str, Any]]:
     """The message read against what ELI's last reply left open (eli.runtime.pending_proposal): a "yes" runs what was offered, a
     pick ("the second one", "do 1-3") runs those steps, an answer to a detail an action asked for completes that request. A
@@ -113,7 +134,7 @@ def answer_to_the_last_reply(text: str) -> Optional[Dict[str, Any]]:
                    meta_extra={"follow_up_of": follow["listed_by"], "follow_up_item": (follow.get("item") or {}).get("n")})
     if agrees:
         pending_proposal.clear_pending_proposal()
-    return None
+    return _done_to_the_pick(text, prop)
 
 
 def job_in_hand_asked(raw: str, low: str) -> Optional[Dict[str, Any]]:

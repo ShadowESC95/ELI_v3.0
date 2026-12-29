@@ -108,11 +108,13 @@ def _names(tool: str) -> list[str]:
 
 
 _STARTS: dict = {}
+_ANSWERS_IN_S = 30
 
 
 def _starts(path: str) -> bool:
     """A script tool whose Python or package is gone still looks executable but cannot run: it is tried
-    once (per file version) and passed over when it fails; anything else is trusted as found."""
+    once (per file version) and passed over when it fails, not when a busy machine is slow to answer; anything else
+    is trusted as found."""
     try:
         with open(path, "rb") as f:
             first = f.read(256).split(b"\n", 1)[0]
@@ -123,8 +125,10 @@ def _starts(path: str) -> bool:
         return True
     if key not in _STARTS:
         try:
-            _STARTS[key] = subprocess.run([path, "--version"], capture_output=True, timeout=30).returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
+            _STARTS[key] = subprocess.run([path, "--version"], capture_output=True, timeout=_ANSWERS_IN_S).returncode == 0
+        except subprocess.TimeoutExpired:
+            _STARTS[key] = True
+        except OSError:
             _STARTS[key] = False
         if not _STARTS[key]:
             log.debug("%s does not start; passed over", path)

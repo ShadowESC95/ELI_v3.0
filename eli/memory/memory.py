@@ -2152,14 +2152,14 @@ class Memory(metaclass=_MemoryMeta):
 
     def forget(self, ids, *, include_turns: bool = True) -> Dict[str, int]:
         """Delete memories and everything made from them: index entries, claims, summaries, profile
-        items, stances, patterns, graph relations, turns, the learning replay, the latest-turn copy,
-        ELI's thoughts that quoted them, what the failure record kept of them. What could not be removed is counted
+        items, stances, patterns, graph relations, turns, the learning replay, the latest-turn copy, ELI's thoughts that
+        quoted them, what the failure record kept of them, what was learned from them. What could not be removed is counted
         under a *_kept key
         (the audit chain cannot be edited without breaking it)."""
         report: Dict[str, int] = {k: 0 for k in (
             "memories", "derived", "claims", "recall_log", "semantic", "summaries", "profile", "stances", "graph",
             "turns", "patterns", "replay", "conversations", "thoughts", "vectors", "audit_log", "audit_log_kept",
-            "failures")}
+            "failures", "learned")}
         wanted = sorted({int(i) for i in (ids or []) if str(i).isdigit()})
         if not wanted:
             return report
@@ -2206,6 +2206,8 @@ class Memory(metaclass=_MemoryMeta):
         except Exception:
             log.debug("forgotten memories not taken out of the vector index", exc_info=True)
         self._drop_turn_cache()
+        from eli.runtime import readings
+        readings.read_afresh()
         return report
 
     @staticmethod
@@ -2258,6 +2260,13 @@ class Memory(metaclass=_MemoryMeta):
         conn = self._get_connection()
         try:
             Memory._erasing(conn)
+            if table_exists(conn, "lessons"):
+                for rid, evidence, *learned in conn.execute("SELECT id, COALESCE(evidence, ''), trigger_text, proposed_change, COALESCE(lever_args, '') "
+                                                            "FROM lessons").fetchall():
+                    if quotes(learned[0]) or hit(learned[1]) or learned[2] and hit(learned[2]):
+                        report["learned"] += conn.execute("DELETE FROM lessons WHERE id = ?", (rid,)).rowcount
+                    elif quotes(evidence):
+                        conn.execute("UPDATE lessons SET evidence = '[]' WHERE id = ?", (rid,))
             if table_exists(conn, "failures"):
                 cols = {r[1] for r in conn.execute("PRAGMA table_info(failures)")}
                 copies = [c for c in self._FAILURE_CONTEXT_COPIES + self._FAILURE_REQUEST_COPIES if c in cols]

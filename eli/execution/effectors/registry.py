@@ -51,6 +51,10 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
   takes     {"path": "the file", ...}: the arguments its handler reads, each in a person's words, the main one
             first; {} when it takes none. The model can name no other (cognition/llm_intent) and an MCP client is told
             them
+  many      ("steps",): those of them that hold more than one value, a list or a table; every other is one value, and the
+            model can write nothing else for it (cognition/llm_intent)
+  makes     ("path",): those of them that name what it makes, which ELI may name itself; any other file or folder is one
+            the user named (system/named_files.as_said)
   needs     ("path", "content"): those of them it can do nothing without: a step ELI plans for itself has them, and
             the window asks for them
 
@@ -67,7 +71,7 @@ Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
 _HANDLERS: Dict[str, Handler] = {}
 
-FACETS = ("about", "shown", "direct", "offered", "explicit", "by_name", "open", "reports", "counts", "state_of", "explains", "runs", "changed", "parts", "whole", "ways", "searches", "effect", "takes", "needs")
+FACETS = ("about", "shown", "direct", "offered", "explicit", "by_name", "open", "reports", "counts", "state_of", "explains", "runs", "changed", "parts", "whole", "ways", "searches", "effect", "takes", "needs", "many", "makes")
 _SHOWN = (None, "always", "quick", "raw")
 _DECLARED: Dict[str, Dict[str, Any]] = {}
 CATALOGUE: "OrderedDict[str, tuple]" = OrderedDict()

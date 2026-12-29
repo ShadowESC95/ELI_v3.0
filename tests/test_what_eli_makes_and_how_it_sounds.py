@@ -34,7 +34,8 @@ def test_a_script_says_its_language_and_two_files_are_compared():
     assert _act("write a bash script that prints the date")[1]["language"] == "bash"
     assert _act("show me the changes between a.py and b.py") == ("SHOW_DIFF", {"paths": ["a.py", "b.py"]})
     assert _act("reject candidates 2 and 5") == ("APPROVE_CANDIDATE", {"candidate_ids": [2, 5], "decision": "decline"})
-    assert _act("open ~/kite/gate.py in vs code") == ("OPEN_IN_IDE", {"path": "~/kite/gate.py"})
+    assert _act("open ~/kite/gate.py in vs code") == ("OPEN_APP", {"name": "vs code", "file": "~/kite/gate.py"})
+    assert _act("open ~/kite/gate.py in the editor") == ("OPEN_IN_IDE", {"path": "~/kite/gate.py"})
 
 
 @pytest.mark.parametrize("said, tone", [

@@ -36,12 +36,14 @@ def _h_list_notes(a, args):
             fname = (title[:40].replace(" ", "_").replace("/", "_") or
                      _nt.strftime("note_%Y%m%d_%H%M%S")) + ".md"
             note_path = notes_dir / fname
-            if note_path.exists():
+            if note_path.exists() and not content:
+                msg = f"The note {note_path} is already there, and I left it as it is."
+            elif note_path.exists():
                 with note_path.open("a", encoding="utf-8") as fh:
                     fh.write(f"\n{content}\n")
                 msg = f"Added to the note {note_path}"
             else:
-                note_path.write_text(f"# {title or fname}\n\n{content}\n", encoding="utf-8")
+                note_path.write_text(f"# {title or fname}\n" + (f"\n{content}\n" if content else ""), encoding="utf-8")
                 msg = f"Note saved: {note_path}"
             return {"ok": True, "action": a, "path": str(note_path), "content": msg, "response": msg}
 

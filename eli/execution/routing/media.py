@@ -167,7 +167,7 @@ def _named_to_a_player(name: str, command: str, players: Optional[list] = None) 
     are not names of what plays."""
     from eli.integrations.media.cross_platform import query_matches_track
     from eli.integrations.mpris.playerctl_backend import list_player_infos
-    from eli.perception.reply_language import is_an_english_word
+    from eli.perception.reply_language import is_an_english_word, is_an_ordinary_word
     from eli.runtime.command_splitter import one_edit_apart
     players = list_player_infos() if players is None else players
     for held in players:
@@ -179,7 +179,9 @@ def _named_to_a_player(name: str, command: str, players: Optional[list] = None) 
             return said
     words = re.findall(r"[a-z']+", name.lower())
     named = not _NOT_AN_OBJECT.match(name) and not set(words) & (_NOT_IN_A_NAME - _IN_A_TITLE) and words[:1] not in (["and"], ["or"]) and not (
-        _A_THING_THEY_HAVE.match(name) and all(is_an_english_word(w) for w in words))
+        _A_THING_THEY_HAVE.match(name) and all(is_an_ordinary_word(w) for w in words))
+    if command == "stop":   # "stop golden hour" while something else plays is not told to the player
+        return ""
     if named and command != "pause" and all(is_an_english_word(w) for w in words):
         named = any(str(p.get("status")) == "paused" for p in players)
     return name if named else ""
@@ -234,8 +236,9 @@ def _control(told: str, player: str, placed: bool, raw: str) -> Optional[Dict[st
             continue
         if about or (about is False and not names_it):
             return go(action, command, command)
-        held = _named_to_a_player(obj, command) if command in ("pause", "play") and not names_it and not player else ""
-        if held or (command in ("pause", "play") and not names_it and not player and _THAT_PLAYS.search(obj)):
+        by_title = not names_it and not player and command in ("pause", "play", "stop")
+        held = _named_to_a_player(obj, command) if by_title else ""
+        if held or by_title and _THAT_PLAYS.search(obj) and (command != "stop" or not re.search(r"\brecording$", obj, re.I)):   # "stop the recording" may be ELI's own
             what = re.sub(r"^(?:the|my|this|that)\s+", "", held or obj, flags=re.I).lower()
             return _mk("MEDIA_CONTROL", {"command": command, "target": what, "type": "dynamic"}, 0.9, matched_by=f"parser.{command}_named",
                        entities={"target": what, "command": command})

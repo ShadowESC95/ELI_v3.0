@@ -6,7 +6,9 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional
 
+from eli.execution.app_aliases import role_of
 from eli.execution.routing._helpers import _mk
+from eli.execution.routing.command_parser import file_named
 
 _VERBS = ("write", "create", "generate", "make", "build", "code", "develop", "produce", "draft", "implement", "scaffold", "program", "fabricate", "design", "prepare")
 _ONE = r"(?:(?:me|us)\s+)?(?:(?:up|out)\s+)?(?:(?:a|an|some|another|one|my\s+own)\s+)?(?:(?:new|small|simple|little|quick|short|basic|tiny|complete|full|working|robust|proper|nice|good|single|multi-?file|reusable|clean|fast)[\s,]+)*"
@@ -27,7 +29,7 @@ _VERIFIED = re.compile(r"^(?:verified|tested|working)\s+(?:code|solution|impleme
 _TESTS_FOR_IT = re.compile(r"^(?:[\w-]+\s+){0,3}?tests?\b", re.I)
 
 _AN_EDITOR = r"(?:(?:code\s+|text\s+)?editor|ide|vs\s?code|visual\s+studio(?:\s+code)?|pycharm|intellij|sublime(?:\s+text)?|codium|vscodium|kate|gedit|notepad\+\+|nano|n?vim|emacs)"
-_IN_AN_EDITOR = re.compile(rf"^(?:open|show|view|display|see|edit|load|put|bring\s+up)\s+(?:me\s+)?(?P<what>\S.*?)\s+(?:up\s+)?(?:in|with|using|inside)\s+(?:(?:the|my|an?|your|eli'?s)\s+)?{_AN_EDITOR}[\s.!]*$", re.I)
+_IN_AN_EDITOR = re.compile(rf"^(?:open|show|view|display|see|edit|load|put|bring\s+up)\s+(?:me\s+)?(?P<what>\S.*?)\s+(?:up\s+)?(?:in|with|using|inside)\s+(?:(?:the|my|an?|your|eli'?s)\s+)?(?P<editor>{_AN_EDITOR})[\s.!]*$", re.I)
 _CHANGES = r"(?:diffs?|(?:code\s+|last\s+|latest\s+|recent\s+)*changes|what(?:\s+(?:you|was|has|have|you'?ve|been))+\s+(?:just\s+)?(?:changed|fixed|patched|edited|altered))"
 _SHOW_CHANGES = re.compile(rf"^(?:show|open|view|display|see|give|print)\s+(?:me\s+)?(?:(?:the|your|a|its|those|these)\s+)?{_CHANGES}\b(?P<between>.*)$", re.I | re.S)
 _A_PATH = re.compile(r"(?<![\w:/])(?:~|\.{1,2})?/?[\w./-]*[\w-]\.[A-Za-z0-9]{1,8}\b")
@@ -112,6 +114,9 @@ def made_in_code(text: str) -> Optional[Dict[str, Any]]:
         return _mk("SHOW_DIFF", {"paths": two[:2]} if len(two) >= 2 else {}, 0.93, matched_by="parser.show_changes")
     opened = _IN_AN_EDITOR.match(told)
     if opened:
-        path = next(iter(_A_PATH.findall(opened.group("what"))), "") or (opened.group("what") if re.search(r"[/~]", opened.group("what")) else "")
-        return _mk("OPEN_IN_IDE", {"path": path.strip(" \"'")}, 0.93, matched_by="parser.open_in_editor", entities={"path": path})
+        what, editor = opened.group("what"), opened.group("editor").lower()
+        path = (file_named(what) or next(iter(_A_PATH.findall(what)), "") or (what if re.search(r"[/~]", what) else "")).strip(" \"'")
+        if path and not re.search(r"editor$", editor) and role_of(editor) != "ide":
+            return _mk("OPEN_APP", {"name": editor, "file": path}, 0.93, matched_by="parser.open_in_editor", entities={"path": path})
+        return _mk("OPEN_IN_IDE", {"path": path}, 0.93, matched_by="parser.open_in_editor", entities={"path": path})
     return _the_program(raw, told)

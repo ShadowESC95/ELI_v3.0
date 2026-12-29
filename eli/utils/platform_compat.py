@@ -416,10 +416,10 @@ def detach(argv: list, *, output=None) -> "subprocess.Popen | None":
     return proc
 
 
-def start_file(target: str) -> bool:
-    """Hand a file, folder or address to Windows' own handler for it."""
+def start_file(target: str, do: str = "open") -> bool:
+    """Hand a file, folder or address to Windows' own handler for it; `do` "print" has that program print it."""
     try:
-        os.startfile(str(target))
+        os.startfile(str(target), do)
         return True
     except OSError:
         log.debug("Windows has nothing that opens %s", target, exc_info=True)

@@ -174,7 +174,7 @@ def test_a_constrained_answer_is_asked_for_in_ollamas_words(an_ollama):
     assert held_to["properties"]["area"] == {"enum": ["music", "files"]} and held_to["required"] == ["area", "confidence"]
     g.chat_completion("which?", grammar=_action_grammar(["OPEN_APP", "CHAT"]))
     calls = {tuple(c["properties"]["action"]["enum"]): c["properties"]["args"] for c in an_ollama.asked[-1][1]["format"]["anyOf"]}
-    assert list(next(args for names, args in calls.items() if "OPEN_APP" in names)["properties"]) == ["name"]
+    assert list(next(args for names, args in calls.items() if "OPEN_APP" in names)["properties"]) == ["name", "file"]
 
 
 def test_stop_ends_it_in_ollama_too(an_ollama):

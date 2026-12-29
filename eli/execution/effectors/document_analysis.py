@@ -101,8 +101,8 @@ def _h_analyze_pdf(a, args):
             return {**_h_analyze_pdf_folder("ANALYZE_PDF_FOLDER", _given), "action": a}
 
         if not os.path.isabs(os.path.expanduser(path)) and not os.path.isfile(path):
-            from eli.memory.document_index import find_named_document
-            found = find_named_document(path, _instruction)
+            from eli.system.named_files import files_named
+            found = next(files_named(path, _instruction), "")
             if not found:
                 msg = f"I can't find {path}."
                 return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}

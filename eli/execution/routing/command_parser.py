@@ -145,6 +145,7 @@ _A_BIT = re.compile(r"\s+(?:a\s+(?:bit|little|touch|notch|tad|lot|bit\s+more|lit
 _BY_PERCENT = re.compile(r"\bby\s+(\d{1,3})\s*%?$", re.I)
 _SAYS_NOTE = re.compile(r"\bnotes?\b", re.I)
 _NOTE_LEAD = re.compile(r"^(?:that\s+|saying\s+|saying\s+that\s+|of\s+|this:?\s+|:\s*)", re.I)
+_NOTE_CALLED = re.compile(r"^(?:called|named|titled)\s+(?P<title>[\"“'][^\"”']+[\"”']|\S.*?)(?:(?:\s*:\s*|\s+(?:saying|that\s+says|with|containing)\s+(?:that\s+|the\s+(?:text|words?)\s+)?)(?P<words>\S.*))?$", re.I | re.S)
 _PICTURE = re.compile(r"^(?:picture|pic|photo|image|snapshot)$", re.I)
 _SCREEN = re.compile(r"^(?:screenshot|screen\s*shot|screen\s*grab|screen\s*capture|capture\s+of\s+(?:the|my)\s+screen|"
                      r"screen)$", re.I)
@@ -340,6 +341,8 @@ _ON_SCREEN = re.compile(r"\b(?:on|in)\s+(?:the\s+|this\s+|my\s+)?(?:screen|page|
                         r"|^(?:the\s+)?(?:word|text|button|label|icon|field)\b", re.I)
 _UNFINISHED = re.compile(r"\b(?:by|on|at|to|from|with|for|in|of|and)$", re.I)
 _FOLDER = re.compile(r"\b(?:folder|directory|dir)$", re.I)
+_FOLDER_CALLED = re.compile(r"^(?:folder|directory)\s+(?!(?:in|on|with|for|of|to|from|manager|explorer|browser|viewer)\b)\S", re.I)
+_OPENED_IN = re.compile(r"^(?P<what>\S.*?)\s+(?:with|in|using)\s+(?:the\s+)?(?P<app>\S.*?)(?:\s+app)?$", re.I)
 _SCRIPT = re.compile(r"^(?:bash|sh|zsh|python3?|node|perl|ruby)\b|\.(?:sh|py|js|rb|pl|ps1|bat|exe)$", re.I)
 _CONTROL = re.compile(r"^(?P<words>.+?)\s+(?:button|link|tab|icon|menu|item|option|check\s*box|box|toggle|switch|field|label)"
                       r"(?:\s+(?P<at>on|in|at)\s+(?P<where>.+))?$", re.I)
@@ -609,6 +612,14 @@ def points_at_commands(text: str) -> Optional[Tuple[str, bool]]:
     return " ".join(words[:end]), False
 
 
+def file_named(obj: str) -> str:
+    """The file an open-verb's object names, by its ending: "harbour plans.txt" for "the file harbour plans.txt"; "" when it names none."""
+    from eli.execution.portable_intent_contract import _FILE_EXTENSIONS
+    named = re.sub(r"^(?:(?:my|your|our)\s+)?(?:(?:file|document)\s+)?(?:(?:called|named)\s+)?", "", obj, flags=re.I)
+    of = _A_FILE_NAME.match(obj) or _A_FILE_NAME.match(re.sub(r"\s+(?!(?:and|then|with|in|on|to|for|from|as)\s)", "_", named))
+    return named if of and of.group("ext").lower() in _FILE_EXTENSIONS else ""
+
+
 def _classify_open(obj: str, article: str = "") -> Tuple[str, Any]:
     """What an open-verb's object is: ("url", address) | ("web", (action, args)) | ("place", path) |
     ("browser", None) | ("ide", None) | ("app", name). "web" is any whole route: a search, a page pointed at, several at once."""
@@ -617,6 +628,10 @@ def _classify_open(obj: str, article: str = "") -> Tuple[str, Any]:
     obj = _ADDRESS_SAID.sub("", obj)
     low = obj.lower().strip()
     low = re.sub(r"\s+app$", "", low)
+    opened_in = _OPENED_IN.match(obj)
+    file = opened_in and (opened_in["what"] if _PATH_START.match(opened_in["what"]) else place_referred_to(opened_in["what"]) or file_named(opened_in["what"]))
+    if file and names_an_app(opened_in["app"]):
+        return "web", ("OPEN_APP", {"name": opened_in["app"], "file": file})
     looked_for = None if _BROWSER.match(low) else _browser_open_target(obj)
     if looked_for:
         return "web", ("OPEN_BROWSER", {"query": looked_for})
@@ -642,12 +657,8 @@ def _classify_open(obj: str, article: str = "") -> Tuple[str, Any]:
         web = pointed if pointed is not None and "refers_to" in pointed[1] else None
     if web is not None:
         return "web", web
-    from eli.execution.portable_intent_contract import _FILE_EXTENSIONS
-    named = re.sub(r"^(?:(?:my|your|our)\s+)?(?:(?:file|document)\s+)?(?:(?:called|named)\s+)?", "", obj, flags=re.I)
-    a_file = _A_FILE_NAME.match(obj) or _A_FILE_NAME.match(re.sub(r"\s+(?!(?:and|then|with|in|on|to|for|from|as)\s)", "_", named))
-    if a_file and a_file.group("ext").lower() in _FILE_EXTENSIONS:
-        obj = named  # "open the file harbour plans.txt"
-    place = _place(obj) or (obj if _FOLDER.search(obj) or (a_file and a_file.group("ext").lower() in _FILE_EXTENSIONS) else "")
+    file = file_named(obj)
+    place = _place(file or obj) or file or (obj if _FOLDER.search(obj) or _FOLDER_CALLED.match(obj) else "")
     if place:
         return "place", place
     return "app", obj
@@ -655,9 +666,9 @@ def _classify_open(obj: str, article: str = "") -> Tuple[str, Any]:
 
 def _in_ordinary_words(obj: str) -> bool:
     """Whether a name is only words of the language and no app ELI knows or finds installed has it: "a bank account", "a business"."""
-    from eli.perception.reply_language import is_an_english_word
+    from eli.perception.reply_language import is_an_ordinary_word
     from eli.system.portable_app_control import installed_by_name
-    return (not _known_by_name(obj) and all(is_an_english_word(w) or is_an_english_word(w.rstrip("s")) for w in re.findall(r"[a-z]+", obj.lower()))
+    return (not _known_by_name(obj) and all(is_an_ordinary_word(w) for w in re.findall(r"[a-z]+", obj.lower()))
             and not installed_by_name(obj))
 
 
@@ -680,15 +691,26 @@ _FILES_OF = re.compile(r"^(?:(?:all|every|each)\s+(?:of\s+)?)?(?:the\s+)?(?:file
 _PATH_START = re.compile(r"^(?:[~/]|\.{1,2}[/\\]|[A-Za-z]:[/\\])")
 
 
+_NO_PART_OF_IT = r"(?:and|or|then|to|into|in|on|as|with|for|from|please|now|using|recursively|again|called|named|containing)\b"
+_TO_THE_END = re.compile(rf"[~/\w.][^\s\"'<>,;|*?]*(?:\s(?!{_NO_PART_OF_IT})[\w()&+'-]+)+(?=\s+{_NO_PART_OF_IT}|[\s.!?]*$)", re.I)
+_A_PLACE_IS_NEXT = re.compile(r"(?:^|\b(?:in|inside|under|within|at|folder|directory|called|named|list|ls)\s+)$", re.I)
+
+
+def missing_place(line: str, at: int = 0) -> str:
+    """A path that is not there, as far as it was said: all of it in "the files in ~/Documents/blue boat", where a place is said, else its first word."""
+    whole = _TO_THE_END.match(line, at) if _A_PLACE_IS_NEXT.search(line[:at]) else None
+    return whole[0].strip() if whole else line[at:].split(" ")[0]
+
+
 def _leading_path(said: str) -> str:
     """The path a phrase starts with, the words after it being how ("/srv/logs recursively"): the longest run of
-    its leading words that is a folder, so a path with a space in it is kept whole, else its first word."""
+    its leading words that is a folder, so a path with a space in it is kept whole."""
     words = said.split()
     for n in range(len(words), 0, -1):
         head = " ".join(words[:n]).rstrip(".,;:!?")
         if os.path.isdir(os.path.expanduser(head)):
             return head
-    return words[0].rstrip(".,;:!?") if words else ""
+    return missing_place(said).rstrip(".,;:!?")
 
 
 _ELIS_OWN = re.compile(r"^(?:all\s+(?:of\s+)?)?(?:your|eli'?s)(?:\s+own)?\s+(?:files?|code(?:\s*base)?|source(?:\s+code)?|folders?|"
@@ -1069,8 +1091,10 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             body = _NOTE_LEAD.sub("", body).strip()
             if not body:
                 return None
-            if cmd.said in ("new note", "a new note", "create note"):   # a note of its own, not a line in today's
-                return _mk("NEW_NOTE", {"text": body, "content": body}, frame.confidence, matched_by="parser.new_note", entities={**entities, "text": body})
+            titled = _NOTE_CALLED.match(body)
+            if titled or cmd.said in ("new note", "a new note", "create note"):   # a note of its own, not a line in today's
+                args = {"title": titled["title"].strip(" \"'“”"), "content": (titled["words"] or "").strip()} if titled else {"text": body, "content": body}
+                return _mk("NEW_NOTE", args, frame.confidence, matched_by="parser.new_note", entities={**entities, "text": body})
             return _mk(frame.action, {"text": body}, frame.confidence, matched_by=f"parser.{frame.name}",
                        entities={**entities, "text": body})
     return None

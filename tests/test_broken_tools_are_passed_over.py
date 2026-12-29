@@ -35,3 +35,10 @@ def test_mpv_is_told_which_yt_dlp_to_use(tmp_path, monkeypatch):
     from eli.integrations.media.youtube_playback import build_mpv_youtube_argv
     argv, _ = build_mpv_youtube_argv("song", ipc_path=str(tmp_path / "s"), headless=True)
     assert f"--script-opts=ytdl_hook-ytdl_path={good}" in argv
+
+
+def test_one_slow_to_answer_on_a_busy_machine_is_not_a_broken_one(tmp_path, monkeypatch):
+    slow = _script(tmp_path / "new" / "yt-dlp", f"#!{sys.executable}", "import time; time.sleep(9)")
+    monkeypatch.setattr("eli.utils.programs._ANSWERS_IN_S", 0.2)
+    monkeypatch.setenv("PATH", str(tmp_path / "new"))
+    assert find_program("yt-dlp") == slow

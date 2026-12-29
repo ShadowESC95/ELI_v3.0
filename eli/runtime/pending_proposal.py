@@ -655,7 +655,7 @@ _CONSENT_CUE = _re.compile(
     r"\b(?:yes|yeah|yep|yup|aye|sure|ok|okay|alright|do|go|proceed|please|definitely|absolutely|agreed|deal|both|confirm|"
     r"confirmed|sounds (?:good|great|fine|perfect|lovely)|that works|works for me|perfect|brilliant|"
     r"i'?d (?:like|love) that|that would be (?:good|great|lovely|perfect)|let'?s do (?:it|that|them|this))\b", _re.I)
-_ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6}
+ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6}
 _ASKING = _re.compile(
     r"^(?:what|why|how|when|where|who|which|whose|is|are|was|were|can|could|do|does|did|will|would|should|shall)\b", _re.I)
 _PICK_FILLER = _re.compile(
@@ -719,7 +719,7 @@ def chosen_numbers(text: str) -> Optional[set]:
             picked.update(range(lo, hi + 1))
     for n in _re.findall(r"(?<![\d:.])\b(\d{1,2})\b(?![\d:.]|\s*(?:am|pm))", low):
         picked.add(int(n))
-    for word, n in _ORDINALS.items():
+    for word, n in ORDINALS.items():
         if _re.search(rf"\b{word}\b", low):
             picked.add(n)
     return picked or None

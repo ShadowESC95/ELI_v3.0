@@ -1380,6 +1380,9 @@ _MB = {"mib": 1.0, "mb": 1.0, "gib": 1024.0, "gb": 1024.0, "tib": 1024.0 ** 2, "
 _TIME_SPENT = re.compile(
     r"\b(?:took|take[sn]?|taking|spent|spend\w*|last(?:s|ed)?|ran\s+for|cost\w*|eats?|ate|slow\w*|fast\w*|latenc\w*|"
     r"bottleneck\w*|wait\w*|is\s+(?:your|my|the)\s+\w+\s+time)\b", re.I)
+_WAIT_PUT_ON = re.compile(
+    r"\b(?:lag|delay|wait|hold-?up|slowness|slow-?down|time)\b[^.!?\n]{0,60}?\b(?:(?:is|was|came|comes)\s+(?:the\s+time|(?:mostly\s+)?from|down\s+to|because(?:\s+of)?)|"
+    r"due\s+to|caused\s+by)\s+(?P<cause>[^,;:.!?\n]+)", re.I)
 _PHASES = (
     ("retrieval", re.compile(r"\b(?:retriev\w*|search\w*|recall\w*|look-?ups?|fts|vectors?|embedd\w*|rerank\w*)\b", re.I)),
     ("prompt", re.compile(r"\b(?:prompt\w*|prefill\w*|(?:read|process|evaluat|ingest)\w*\s+(?:the\s+|your\s+|my\s+|its\s+)?"
@@ -1695,6 +1698,10 @@ def runtime_claim_fault(sentence: str, facts: RuntimeFacts, *, asked: str = "", 
             elif _UNMEASURED.search(s):
                 return (f"puts {raw} {m.group(3) or 's'} on {_UNMEASURED.search(s).group(0).lower()}, "
                         f"which nothing measured")
+
+    put_on = _WAIT_PUT_ON.search(s)
+    if put_on and not _phases_named(put_on["cause"]) and _supported(put_on["cause"], _stems(f"{known_text} {said_by_user}")) < 0.5:
+        return Reason("puts the wait on {what}, which nothing measured", what=" ".join(put_on["cause"].split()[:6]))
 
     choke = _BOTTLENECK.search(s)
     if choke and not _NOT_ADVISED.search(s[max(0, choke.start() - 30):choke.start()]):

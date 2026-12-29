@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from eli.utils.log import get_logger
-from eli.execution.effectors._base import _full_control, _read_document_text, _save_artifact, asked_for
+from eli.execution.effectors._base import _read_document_text, _save_artifact, asked_for, outside_allowed
 from eli.utils.programs import find_program
 
 log = get_logger(__name__)
@@ -38,7 +38,7 @@ def _h_convert_document(a, args):
             engine = None
         if not source:
             return asked_for(a, "Which file should I convert?", f"convert {{answer}} to {args.get('format') or 'pdf'}", "path")
-        from eli.memory.document_index import file_meant
+        from eli.system.named_files import file_meant
         src_path = Path(file_meant(source))
         if not src_path.exists():
             return {"ok": False, "action": a, "error": f"Source file not found: {src_path}",
@@ -113,7 +113,7 @@ def _h_list_dir(a, args):
 
 
 def _h_create_file(a, args):
-    import os as _os_cf, tempfile as _tf_cf, datetime as _dt_cf
+    import os as _os_cf, datetime as _dt_cf
     from pathlib import Path as _P_cf
     path = str(args.get("path") or args.get("file") or args.get("filename") or "").strip()
     content = args.get("content")
@@ -148,22 +148,9 @@ def _h_create_file(a, args):
         p = p.resolve()
     except Exception:
         log.debug("suppressed exception", exc_info=True)
-    _allowed = False
-    try:
-        from eli.runtime.security import SecurityManager as _SM_cf
-        _allowed, _ = _SM_cf().is_path_allowed(str(p))
-    except Exception:
-        _allowed = False
-    if not _allowed:
-        try:
-            p.relative_to(_P_cf(_tf_cf.gettempdir()).resolve())
-            _allowed = True
-        except Exception:
-            _allowed = False
-    if not _allowed and not _full_control():
-        msg = (f"Refused: {p} is outside allowed roots (home, project, or temp). "
-               "Enable ELI Full Control to override.")
-        return {"ok": False, "action": a, "error": "path_not_allowed", "content": msg, "response": msg}
+    refused = outside_allowed(a, p)
+    if refused:
+        return refused
     if p.exists() and not bool(args.get("overwrite") or args.get("replace")):
         _what = "a folder" if p.is_dir() else f"a file ({p.stat().st_size:,} bytes)"
         msg = f"Did not create {p}: {_what} is already there, and I left it as it is."
@@ -213,7 +200,7 @@ def _h_summarize_file(a, args):
     _sf_instruction = str(args.get("instruction") or "").strip()
     if not path:
         return asked_for(a, "Which file should I read?", "summarise {answer}", "path")
-    from eli.memory.document_index import file_meant
+    from eli.system.named_files import file_meant
     expanded = file_meant(path, _sf_instruction)
     if not _os2.path.exists(expanded):
         return {"ok": False, "action": a, "error": f"Path not found: {expanded}",

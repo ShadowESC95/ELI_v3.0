@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from eli.execution.portable_intent_contract import _FILE_EXTENSIONS
 from eli.execution.routing._helpers import _mk
+from eli.execution.routing.command_parser import missing_place
 
 _PDF, _TABLE = (".pdf",), (".csv", ".tsv")
 _IMAGE = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tiff", ".tif")
@@ -42,7 +43,7 @@ def _a_path_at(line: str, at: int) -> str:
     named = _TO_AN_EXTENSION.match(line, at)
     if named and not _PATH_START.search(line, at + 1, named.end()) and not _GOES_ON.search(named.group(0)):
         return named.group(0)
-    return words[0].rstrip(",;:!?.)]}\"'`>")
+    return missing_place(line, at).rstrip(" ,;:!?.)]}\"'`>")
 
 
 def _named(text: str) -> Tuple[str, List[str]]:
@@ -150,7 +151,8 @@ _FORMATS = r"(?P<format>pdf|docx?|word|html?|markdown|md|txt|plain\s+text|tex|la
 _CONVERTS = tuple(re.compile(rf"^{said}(?:\s+(?:file|document|doc|format))?(?:\s+please)?[\s.!?]*$", re.I) for said in (
     rf"(?:convert|turn|export|change|save|make)\s+(?P<source>.+?)\s+(?:in)?to\s+(?:an?\s+)?{_FORMATS}", rf"(?:export|convert|save)\s+(?P<source>.+?)\s+as\s+(?:an?\s+)?{_FORMATS}",
     rf"(?:make|create)\s+(?:me\s+)?(?:an?\s+)?{_FORMATS}(?:\s+version)?\s+(?:of|from|out\s+of)\s+(?P<source>.+?)", rf"(?:export|convert)(?P<source>)\s+(?:to|as)\s+(?:an?\s+)?{_FORMATS}",
-    rf"(?:run|compile|build)\s+(?P<source>.+?)\s+(?:with|using)\s+{_FORMATS}"))
+    rf"(?:run|compile|build)\s+(?P<source>.+?)\s+(?:with|using)\s+{_FORMATS}",
+    rf"(?:make|turn)\s+(?P<source>it|this|that)\s+(?:into\s+)?(?:an?\s+)?{_FORMATS}"))
 
 _WRITTEN = r"(?P<kind>report|guide|tutorial|essay|article|blog\s*post|document|doc|manual|handbook|specification|spec|proposal|white\s*paper|brief)"
 _WRITES = re.compile(rf"^(?:(?:write|create|generate|draft|make|produce|prepare|raise|compose|compile|put\s+together)\s+(?:me\s+|us\s+)?)(?:(?:a|an|another|the)\s+)?(?:(?!(?:about|on|for)\b)[\w-]+\s+){{0,3}}?{_WRITTEN}(?:\s+for\s+[^.?!]+?(?=\s+(?:about|on)\s))?"
@@ -166,6 +168,9 @@ _FINDS = re.compile(rf"^(?:(?:find|locate|look\s+for|search\s+for)\s+(?:me\s+)?|
 _TRANSCRIBES = re.compile(r"^(?:transcribe|(?:get|make|give\s+me|write)\s+(?:me\s+)?(?:a|the)\s+transcript\s+(?:of|for|from))(?:\s+(?P<of>.+?))?[\s.!?]*$", re.I)
 
 
+_ITS_NAME = re.compile(r"^((?:(?!(?:it|that|this|them)\b)\w+\s+){1,3})(?:it|that|this)(?:\s+(?:file|document))?(?=\s|$)", re.I)
+
+
 def _last_place() -> str:
     """The file or folder this conversation last named, kept for the conversation: another person's "that folder" is another folder."""
     from eli.kernel.request_context import conversation_value
@@ -179,7 +184,7 @@ def _keep_place(path: str) -> None:
 
 
 def _whole(name: str) -> str:
-    """A path in full; a bare file name as it was said, for the action to find (document_index.find_named_document)."""
+    """A path in full; a bare file name as it was said, for the action to find (system/named_files)."""
     from eli.utils.platform_compat import known_user_dir
     if _PATH_START.match(name) or "/" in name or "\\" in name:
         first, _, rest = name.replace("\\", "/").partition("/")
@@ -323,6 +328,8 @@ def _made(told: str, text: str, names: List[str]) -> Optional[Dict[str, Any]]:
         if re.match(r"(?:for|to|of|with|that|where|please|structure)\b", name, re.I) or not name and at and _MARK.fullmatch(at.group("place")) is None and not place:
             name, place = "", place
         said = _MARK.sub(lambda m: names[int(m.group(1))], name)
+        if place and not said and _MARK.fullmatch(at.group("place")):   # "at ~/boats/blue boat": that is the folder
+            place, said = os.path.split(place)
         if said and not (_PATH_START.match(said) or place):
             place = os.path.expanduser("~")
         whole = os.path.join(place, said) if place and said and not _PATH_START.match(said) else os.path.expanduser(said) if said else ""
@@ -364,10 +371,12 @@ def _converted(told: str, names: List[str]) -> Optional[Dict[str, Any]]:
     pointed = place_referred_to(said) if said and not marked else None
     if said and not marked and pointed is None:
         return None
-    if pointed is not None and not re.match(r"(?:convert|export)\b", told, re.I) and not pointed:
+    kind = {"word": "docx", "plain text": "txt"}.get(" ".join(asked.group("format").lower().split()), asked.group("format").lower())
+    if pointed == "" and not re.match(r"(?:convert|export)\b", told, re.I):   # no file was spoken of: what ELI last wrote
+        return _mk("DOC_GENERATE", {"referent": "last_reply", "format": kind}, 0.93, matched_by="parser.save_reply")
+    if pointed and os.path.isdir(pointed):
         return None
     source = _whole(names[int(marked.group(1))]) if marked else pointed or ""
-    kind = {"word": "docx", "plain text": "txt"}.get(" ".join(asked.group("format").lower().split()), asked.group("format").lower())
     return _mk("CONVERT_DOCUMENT", {"source": source, "format": kind}, 0.95, matched_by="parser.convert", entities={"source": source, "format": kind})
 
 
@@ -443,7 +452,8 @@ def _said_in(sentence: str, text: str, names: List[str], spoken_of: Optional[int
             return found
     if not told:
         return None
-    if made := _made(told, text, names) or _converted(told, names):
+    from eli.execution.routing.files_moved import moved
+    if made := _made(told, text, names) or _converted(told, names) or moved(told if spoken_of is None else _ITS_NAME.sub(rf"\g<1>§{spoken_of}§", told), names):
         return made
     if spoken_of is not None:
         told = re.sub(rf"^((?:{_LOOK}|{_READ}|{_FIX})\s+)(?:(?:it|that|this)(?:\s+(?:file|script|program|code))?|the\s+file)\b",

@@ -1252,7 +1252,8 @@ def _format_memory_runtime(report: Dict[str, Any]) -> str:
     lines.append("1. A turn/fact enters via Memory.store_memory()/log_* (a persistence gate decides what to keep).")
     lines.append(f"2. Row written to SQLite and mirrored into FTS5 for keyword search "
                  f"— live FTS5 mirrors: {', '.join(fts_tables) if fts_tables else 'none detected'}.")
-    lines.append(f"3. Text embedded with the local nomic embedder; vector added to FAISS "
+    from eli.memory.vector_store import resolve_embedder_path
+    lines.append(f"3. Text embedded on this computer by {Path(resolve_embedder_path()).stem}; vector added to FAISS "
                  f"— live: FAISS {_faiss}, {_nvec} vectors; embedder module {_present('vector_store_faiss')}.")
     lines.append(f"4. Entities/relations extracted into the knowledge graph "
                  f"— live: kg_entities={kg.get('entities', 'n/a')}, kg_relations={kg.get('relations', 'n/a')}; "

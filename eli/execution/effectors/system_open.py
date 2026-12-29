@@ -8,6 +8,7 @@ from typing import Any, Dict
 
 from eli.utils.log import get_logger
 from eli.execution.effectors._base import _open_in_browser
+from eli.system.named_files import file_meant
 from eli.execution.effectors.system_helpers import (
     open_browser,
     open_file_system,
@@ -132,46 +133,11 @@ def _h_open_file_system(a, args):
         if low_target in HOME_NAMES or not low_target:
             resolved = str(Path.home())
         else:
-            cleaned = re.sub(r"\b(folder|directory|path)\b", "", raw_target, flags=re.I).strip()
-            cleaned = cleaned.rstrip("/")
+            resolved = file_meant(raw_target, folders=True)
+            if not os.path.exists(resolved):   # "/Desktop/plans" is the one in their home folder
+                resolved = file_meant(f"~/{raw_target.strip('/')}", folders=True) if raw_target.startswith("/") else ""
 
-            candidates = []
-
-            if raw_target.startswith("~/"):
-                candidates.append(Path(raw_target).expanduser())
-
-            if raw_target.startswith("/Desktop/") or raw_target.startswith("/desktop/"):
-                suffix = raw_target.split("/", 2)[-1] if raw_target.count("/") >= 2 else ""
-                candidates.append(Path.home() / "Desktop" / suffix)
-
-            if raw_target.startswith("/Documents/") or raw_target.startswith("/documents/"):
-                suffix = raw_target.split("/", 2)[-1] if raw_target.count("/") >= 2 else ""
-                candidates.append(Path.home() / "Documents" / suffix)
-
-            if raw_target.startswith("/"):
-                candidates.append(Path(raw_target))
-
-            if cleaned:
-                candidates.append(Path.home() / cleaned)
-                candidates.append(Path.home() / "Desktop" / cleaned)
-                candidates.append(Path.home() / "Documents" / cleaned)
-
-            resolved = ""
-            seen = set()
-            for cand in candidates:
-                try:
-                    p = cand.expanduser().resolve()
-                except Exception:
-                    p = cand.expanduser()
-                sp = str(p)
-                if sp in seen:
-                    continue
-                seen.add(sp)
-                if p.exists():
-                    resolved = sp
-                    break
-
-            if not resolved:
+            if not resolved or not os.path.exists(resolved):
                 msg = f"Could not open folder: {raw_target}"
                 return {"ok": False, "action": a, "error": "path_not_found", "found": False, "content": msg, "response": msg}
 
@@ -242,18 +208,23 @@ def _h_open_app(a, args):
     if sm is not None and not sm.is_app_allowed(name, role):
         msg = f"{name} is not one of the apps ELI may open here (ELI_ALLOWED_APPS)."
         return {"ok": False, "action": a, "error": "security_blocked", "blocked": True, "content": msg, "response": msg}
-    target = resolve_app(name)
+    target, file = resolve_app(name), str(args.get("file") or "").strip()
+    if file:
+        file, given = file_meant(file, folders=True), file
+        if not os.path.exists(file):
+            msg = f"I found no file called {given} to open in {name}."
+            return {"ok": False, "action": a, "error": msg, "found": False, "content": msg, "response": msg}
     if target.source != "unknown":
-        return open_app(name, target)
-    opened = open_role(role)
+        return open_app(name, target, file)
+    opened = None if file else open_role(role)
     if opened:
         msg = f"Opened {name}."
         return {"ok": True, "action": a, "opened": opened, "content": msg, "response": msg}
-    site = WEBSITE_ALIASES.get(role, "")
+    site = "" if file else WEBSITE_ALIASES.get(role, "")
     if site.startswith(("http://", "https://")) and open_url(site):
         msg = f"Opened {name} in the browser."
         return {"ok": True, "action": a, "url": site, "content": msg, "response": msg}
-    tried = open_app(name, target)
+    tried = open_app(name, target, file)
     if tried.get("ok") or tried.get("found") is not False:
         return tried
     from eli.runtime import grounded_remediation as gr

@@ -62,6 +62,17 @@ def _get_security_manager():
     return _security_manager
 
 
+def outside_allowed(action: str, path: Any) -> Dict[str, Any]:
+    """The refusal of an action that would change `path` where ELI may not (home, the project and temp are allowed, and all of
+    it with Full Control on); {} where it may."""
+    import tempfile
+    path, manager = Path(path).resolve(), _get_security_manager()
+    if _full_control() or manager and manager.is_path_allowed(str(path))[0] or path.is_relative_to(Path(tempfile.gettempdir()).resolve()):
+        return {}
+    msg = f"Refused: {path} is outside allowed roots (home, project, or temp). Enable ELI Full Control to override."
+    return {"ok": False, "action": action, "error": "path_not_allowed", "content": msg, "response": msg}
+
+
 def _shell_command_allowed_fallback(cmd: str) -> bool:
     """Fail-closed allowlist check used when the SecurityManager can't load: with neither Full Control nor ELI_ALLOWED_CMDS set, nothing runs."""
     if _full_control():

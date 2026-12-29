@@ -152,6 +152,11 @@ def test_forget_takes_the_words_out_of_every_store_that_copied_them(mem, monkeyp
     monkeypatch.setattr("eli.memory.vector_store.get_vector_store", lambda: VS())
     said = "I work nights at the ZETA-4242 depot these days"
     mem.add_conversation_turn("user", said, session_id="s1")
+    from eli.runtime import readings, ways
+    readings.keep({"user_input": said, "request_id": "r1", "conversation": "s1", "reading": {"action": "CHAT", "args": {}, "via": "model"}}, mem)
+    assert [r["said"] for r in readings.past(mem)] == [said]
+    way = ways.keep("ZETA-4242 depot", "clock in at the depot", [{"action": "OPEN_APP", "args": {"name": "ZETA-4242 depot"}}], ["open ZETA-4242 depot"])
+    assert way
     rid = mem.store_memory(said, source="user")["id"]
     mem.record_claims_from(said, rid)
     c = sqlite3.connect(mem.db_path)
@@ -163,6 +168,7 @@ def test_forget_takes_the_words_out_of_every_store_that_copied_them(mem, monkeyp
     report = mem.forget([rid])
     assert removed == [[rid]] and report["vectors"] == 1
     assert report["replay"] >= 1 and report["conversations"] == 1 and report["thoughts"] == 1
+    assert report["learned"] == 1 and readings.past(mem) == [], "nor held by what learns from requests"
     c = sqlite3.connect(mem.db_path)
     try:
         holding = []

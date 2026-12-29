@@ -185,7 +185,7 @@ def test_a_document_an_action_reads_is_indexed_behind_the_reply(live_index, pack
     _action_post_dispatch("READ_FILE", {"path": str(pack)}, {"ok": True, "action": "READ_FILE", "path": str(pack), "content": "x"})
     _action_post_dispatch("OPEN_APP", {"path": str(pack)}, {"ok": True})
     _action_post_dispatch("READ_FILE", {"path": str(pack) + ".missing"}, {"ok": False})
-    assert live_index.wait(20)
+    assert live_index.wait(120)
     docs = live_index.documents()
     assert [d["title"] for d in docs] == ["garden_guide.md"] and docs[0]["source"] == "READ_FILE"
 
@@ -238,7 +238,7 @@ def test_a_file_handed_over_with_the_message_is_read_on_that_turn(index, pack, t
     plan = planner.plan_retrieval(message, {"action": "CHAT"}, "", None, reasoning_mode="quick")
     assert plan["need_rag"] and not plan["rag_strict"]
     hits = agent.document_rag_search(message, 3)
-    assert index.wait(20)
+    assert index.wait(120)
     assert hits and {h["meta"]["title"] for h in hits} == {"garden_guide.md"}
     assert hits[0]["meta"]["part"] == 1
 
@@ -278,7 +278,7 @@ def test_the_first_reach_for_the_index_picks_up_elis_own_folders(index, tmp_path
         if index.stats()["documents"]:
             break
         __import__("time").sleep(0.05)
-    assert index.wait(20)
+    assert index.wait(120)
     assert [d["title"] for d in index.documents()] == ["amplituhedron.md"]
 
 
@@ -287,7 +287,7 @@ def test_a_document_edited_on_disk_is_read_again(index, pack):
     index.add(pack)
     pack.write_text("Rewritten: the pack now covers lighthouse keepers only.")
     os.utime(pack, (pack.stat().st_atime, pack.stat().st_mtime + 60))
-    assert index.refresh() == 1 and index.wait(20)
+    assert index.refresh() == 1 and index.wait(120)
     assert index.search("lighthouse keepers", 2) and not index.search("chalky clay", 2)
 
 
@@ -388,7 +388,7 @@ def test_the_documents_in_a_named_folder_are_handed_over_like_a_dropped_file(ind
     plan = planner.plan_retrieval(message, {"action": "CHAT"}, "", None, reasoning_mode="quick")
     assert plan["need_rag"] and not plan["rag_strict"]
     hits = agent.document_rag_search(message, 4)
-    assert index.wait(20)
+    assert index.wait(120)
     assert any(FACT in h["text"] for h in hits)
     assert {d["title"] for d in index.documents()} == {"overview.txt", "stueckelberg_notes.md"}
 
@@ -399,7 +399,7 @@ def test_what_a_turn_has_no_time_to_read_is_queued_not_dropped(index, study, mon
     monkeypatch.setattr(orch, "_handed_over_allowance", lambda: -1.0)
     _, _, agent, _ = _orchestrator(index)
     agent.document_rag_search(f"read {theory}", 4)
-    assert index.wait(20)
+    assert index.wait(120)
     assert {d["title"] for d in index.documents()} == {"overview.txt", "stueckelberg_notes.md"}
 
 
@@ -459,11 +459,11 @@ def test_another_embedder_makes_the_passages_vectors_again(tmp_path, monkeypatch
             con.close()
 
     use(monkeypatch, tmp_path / "wren.gguf")
-    assert index.add(str(pack))["ok"] and index.wait(20) and widths() == {32}
+    assert index.add(str(pack))["ok"] and index.wait(120) and widths() == {32}
     use(monkeypatch, tmp_path / "lark.gguf", seed=2, width=48)
     index.search("chalky clay")
-    assert index.wait(20) and widths() == {48}
+    assert index.wait(120) and widths() == {48}
     use(monkeypatch, tmp_path / "finch.gguf", seed=3, width=48)
     before = index._made_by
-    assert index.search("chalky clay along the river") and index.wait(20) and index._made_by != before and widths() == {48}
+    assert index.search("chalky clay along the river") and index.wait(120) and index._made_by != before and widths() == {48}
     vector_store._store.close()

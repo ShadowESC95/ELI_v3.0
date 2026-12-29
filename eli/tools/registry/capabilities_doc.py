@@ -92,7 +92,7 @@ _add("Conversation & persona", "SET_COMMUNICATION_STYLE", "Persist how you want 
 _add("Conversation & persona", "HELP", "List what ELI can do", "“help”", "“what commands do you have”", shown="quick", open=True, takes={}, whole=("help", "help me", "i need help", "need help", "i need help using you", "help me with commands", "commands", "show help", "show me the help", "show commands", "show me your commands", "list commands", "what commands are there", "what can i say", "what can i ask you", "what can i ask you to do"))
 _add("Conversation & persona", "LIST_CAPABILITIES", "Enumerate ELI's capabilities", "“what can you do”", "“list your capabilities”", shown="quick", direct=True, open=True, takes={}, whole=("what can you do", "what are you capable of", "what are you able to do", "what else can you do", "full list of your capabilities"))
 
-_add("App & window control", "OPEN_APP", "Launch an application (installs it if missing)", "“open spotify”", "“launch firefox”", shown="quick", direct=True, takes={"name": "the app"}, needs=("name",))
+_add("App & window control", "OPEN_APP", "Launch an application (installs it if missing)", "“open spotify”", "“launch firefox”", shown="quick", direct=True, takes={"name": "the app", "file": "a file to open in it"}, needs=("name",))
 _add("App & window control", "CLOSE_APP", "Close an application", "“close spotify”", "“quit chrome”", shown="quick", takes={"name": "the app", "tab": "only this browser tab", "force": "true to end it without asking it to close"}, needs=("name",))
 _add("App & window control", "APP_STATUS", "Whether an app is running now, or which apps are", "“is spotify open”", "“what apps are running”", shown="quick", direct=True, open=True, takes={"name": "the app; nothing for all of them"},
      whole=("what apps are open", "what apps are running", "which apps are open", "which apps are running", "what programs are running", "which programs are running", "what is open", "what have i got open", "what do i have open", "list running apps", "list open apps", "show running apps", "show open apps", "running apps"))
@@ -174,8 +174,14 @@ _add("Conversation & persona", "SET_TONE", "Shade ELI's expressed tone/emotion (
 _add("Conversation & persona", "CLEAR_TONE", "Drop a pinned tone — back to autonomous, situation-adaptive delivery", "“go back to normal”", "“be yourself”", "“drop the tone”", shown="quick", explicit=True, takes={})
 _add("Voice", "LISTEN_FOR_COMMAND", "Start listening for a voice command", "“listen” / the wake word “computer”", shown="quick", takes={"timeout": "seconds"})
 
-_add("Files & notes", "CREATE_FILE", "Create a file with the text it is given", "“create a file notes.txt”", shown="quick", effect="local-file-write", takes={"path": "the file", "content": "all of its text", "overwrite": "true to replace the file that is there"}, needs=("path", "content"))
-_add("Files & notes", "CREATE_FOLDER", "Create a folder", "“make a folder called projects”", shown="quick", direct=True, effect="local-file-write", takes={"path": "the folder"}, needs=("path",))
+_add("Files & notes", "CREATE_FILE", "Create a file with the text it is given", "“create a file notes.txt”", shown="quick", effect="local-file-write", takes={"path": "the file", "content": "all of its text", "overwrite": "true to replace the file that is there"}, needs=("path", "content"), makes=("path",))
+_add("Files & notes", "CREATE_FOLDER", "Create a folder", "“make a folder called projects”", shown="quick", direct=True, effect="local-file-write", takes={"path": "the folder"}, needs=("path",), makes=("path",))
+_add("Files & notes", "MOVE_FILE", "Move a file or folder to another folder, or rename it", "“move report.pdf to my documents”", "“rename notes.txt to plan.txt”", shown="quick", direct=True, effect="local-file-write",
+     takes={"path": "the file or folder", "to": "the folder it goes to", "name": "its new name", "overwrite": "true to replace the file that is there"}, needs=("path",))
+_add("Files & notes", "COPY_FILE", "Copy a file or folder to another folder", "“copy report.pdf to my desktop”", shown="quick", direct=True, effect="local-file-write",
+     takes={"path": "the file or folder", "to": "the folder the copy goes to", "name": "the copy's name", "overwrite": "true to replace the file that is there"}, needs=("path",))
+_add("Files & notes", "DELETE_FILE", "Put a file or folder in the trash", "“delete the file old plan.txt”", shown="quick", direct=True, by_name=True, takes={"path": "the file or folder"}, needs=("path",))
+_add("Files & notes", "PRINT_FILE", "Print a document or picture on the printer", "“print report.pdf”", shown="quick", direct=True, takes={"path": "the file"}, needs=("path",))
 _add("Files & notes", "UNDO", "Put back what ELI last changed on disk: a file it wrote, moved or deleted, or all that one of its goals did", "“undo that”", "“put it back the way it was”", "“undo everything you did for the goal tidy my notes”", shown="quick", direct=True, effect="local-file-write",
      whole=("undo", "undo it", "undo this", "undo that", "undo the last change", "put it back", "put that back", "put it back the way it was", "take that back", "revert that", "revert it", "roll that back"), takes={"goal": "the task to undo; nothing for the last change"})
 _add("Files & notes", "READ_FILE", "Read a file's contents", "“read notes.txt”", shown="quick", direct=True, takes={"path": "the file"}, needs=("path",))
@@ -204,7 +210,7 @@ _add("Generation (docs/code)", "FIX_FILE", "Find and fix bugs in a file", "“fi
 _add("Generation (docs/code)", "EXAMINE_CODE", "Tiered error scan of named files/codebase", "“examine eli/memory/memory.py for errors”", "“review the codebase for bugs”", shown="always", direct=True, takes={"request": "the files and what to look for"}, needs=("request",))
 _add("Generation (docs/code)", "CONFIRM_CODE_FIX", "Apply the offered code fixes (pending-confirm)", "“yes, fix it”", "“fix the logic ones too”", shown="always", direct=True, offered=False)
 _add("Generation (docs/code)", "CANCEL_CODE_FIX", "Decline the offered code fixes", "“no, leave it”", shown="always", direct=True, offered=False, takes={})
-_add("Generation (docs/code)", "SHOW_DIFF", "Show a code diff", "“show the diff”", "“compare a.csv and b.csv”", takes={"paths": "two files; nothing for ELI's own last changes"})
+_add("Generation (docs/code)", "SHOW_DIFF", "Show a code diff", "“show the diff”", "“compare a.csv and b.csv”", takes={"paths": "two files; nothing for ELI's own last changes"}, many=("paths",))
 _add("Generation (docs/code)", "OPEN_IN_IDE", "Open a generated artifact in the IDE", "(post-action; auto after generate)", shown="quick", direct=True, takes={"path": "the file or folder"}, needs=("path",))
 
 _add("System status & info", "CPU_USAGE", "Current CPU usage", "“cpu usage”", shown="quick", direct=True, open=True, takes={}, whole=("how busy is the cpu", "how hard is the cpu working", "how hot is the cpu", "how hot is my cpu", "what's using my cpu", "what is using my cpu"))
@@ -354,12 +360,12 @@ _add("Voice", "DESIGN_VOICE", "Build a custom style voice from a base voice with
 _add("Conversation & persona", "SET_AI_MODE", "Set the reasoning mode (Quick, Normal, Advanced, Research, Expert); reached through the intent resolver or the mode selector", "(no dedicated phrase)", explicit=True, takes={"mode": "quick, normal, advanced, research or expert"}, needs=("mode",))
 _add("Memory & profile", "USER_INFO_REPORT", "Full report of the living user profile", "“show user info”", "“dump my profile”", shown="quick", takes={})
 _add("Vision & screen", "IMAGE_STATUS", "Status of the latest image job", "“what is the latest image status”", takes={"question": "what is asked about it"})
-_add("Generation (docs/code)", "DOC_GENERATE", "Alias of GENERATE_DOCUMENT", "“generate a document about tides”", "“save this as a document: …”", shown="quick", effect="local-file-write", takes={"text": "the text to save", "topic": "what it is about", "title": "its title", "format": "md, docx, pdf or txt", "path": "the file", "overwrite": "true to replace the file that is there"})
+_add("Generation (docs/code)", "DOC_GENERATE", "Alias of GENERATE_DOCUMENT", "“generate a document about tides”", "“save this as a document: …”", shown="quick", effect="local-file-write", takes={"text": "the text to save", "topic": "what it is about", "title": "its title", "format": "md, docx, pdf or txt", "path": "the file", "overwrite": "true to replace the file that is there"}, makes=("path",))
 _add("Plugins", "PLUGIN_STATUS", "Status of one plugin; reached through the intent resolver (“list plugins” lists them all)", "(no dedicated phrase)", shown="quick", takes={})
 _add("Plugins", "MCP_LIST", "List configured MCP servers", "“list mcp servers”", shown="quick", takes={})
 _add("Plugins", "MCP_STATUS", "Status of MCP servers and their tools", "“mcp status”", shown="quick", takes={})
 _add("Plugins", "MCP_TOOLS", "List the tools MCP servers expose", "“list mcp tools”", shown="quick", takes={"refresh": "true to ask the servers again"})
-_add("Plugins", "MCP_CALL", "Call a tool on an MCP server (the server runs outside ELI's network guard)", "“call the mcp tool read_file”", shown="quick", explicit=True, takes={"tool": "server and tool", "arguments": "the tool's own arguments"}, needs=("tool",))
+_add("Plugins", "MCP_CALL", "Call a tool on an MCP server (the server runs outside ELI's network guard)", "“call the mcp tool read_file”", shown="quick", explicit=True, takes={"tool": "server and tool", "arguments": "the tool's own arguments"}, many=("arguments",), needs=("tool",))
 _add("Plugins", "MCP_ADD", "Add an MCP server (installed switched off until you enable it)", "“add an mcp server”", shown="quick", explicit=True, takes={"server": "the server"}, needs=("server",))
 _add("Plugins", "MCP_REMOVE", "Remove an MCP server", "“remove the mcp server github”", shown="quick", explicit=True, takes={"server": "the server"}, needs=("server",))
 _add("Plugins", "MCP_DOCTOR", "Check MCP servers: launch preflight and handshake", "“mcp doctor”", "“check my mcp servers”", shown="quick",
@@ -403,7 +409,7 @@ _add("Voice", "TRAIN_VOICE", "Learn your voice + tone — pitch/energy/rate, hap
 _add("Voice", "STT_DIAGNOSTICS", "Mic/STT/TTS diagnostics (Whisper, wake word, ducking, the voice engine)", "“run voice diagnostics”", "“voice diagnostics”", "“check the microphone”", "“stt diagnostics”", shown="quick",
      runs={w: {} for w in ("voice diagnostics", "mic check", "microphone check", "stt diagnostics", "audio diagnostics")}, takes={},
      whole=("why can't you hear me", "why can you not hear me", "why aren't you hearing me", "why don't you hear me", "can't you hear me", "you can't hear me"))
-_add("Conversation & persona", "MULTI_COMMAND", "Run several chained commands from one utterance, in order", "“close steam and set an alarm for 7am”", "“open spotify then play X”", shown="always", offered="asked", takes={"commands": "a list of commands, each as it would be said"}, needs=("commands",))
+_add("Conversation & persona", "MULTI_COMMAND", "Run several chained commands from one utterance, in order", "“close steam and set an alarm for 7am”", "“open spotify then play X”", shown="always", offered="asked", takes={"commands": "a list of commands, each as it would be said"}, many=("commands",), needs=("commands",))
 
 _add("Tasks, time & planning", "SCHEDULE_TASK", "Schedule overnight/timed work (code/research/etc.)", "“research X overnight”", "“build Y at 2am”", shown="quick", offered="asked", takes={"request": "what to do", "when": "the time"}, needs=("request",))
 _add("Tasks, time & planning", "SET_ALARM", "Set an alarm", "“set an alarm for 7am”", shown="always", direct=True, takes={"time": "the time", "label": "what it is for", "instead": "true when it replaces the one just set"}, needs=("time",))
@@ -452,7 +458,7 @@ _add("Plugins", "PLUGIN_DISABLE", "Disable a plugin", "“disable the X plugin�
 
 _add("Shell & advanced", "RUN_CMD", "Run one program with its arguments, no shell between (gated/confirmed)", explicit=True, takes={"cmd": "the program and its arguments", "cwd": "the folder to run it in"}, needs=("cmd",))
 _add("Shell & advanced", "SHELL_EXEC", "Run a line through the system's shell: pipes, redirects (gated/confirmed)", "“run the command: ls -la”", "“execute: df -h”", shown="quick", explicit=True, takes={"cmd": "the line as it is typed at a prompt, with no shell in front of it"}, needs=("cmd",))
-_add("Shell & advanced", "SEQUENCE", "Run a multi-step action sequence", "“do X then Y then Z”", shown="always", offered="asked", takes={"steps": "a list of {\"action\": ..., \"args\": {...}}"}, needs=("steps",))
+_add("Shell & advanced", "SEQUENCE", "Run a multi-step action sequence", "“do X then Y then Z”", shown="always", offered="asked", takes={"steps": "a list of {\"action\": ..., \"args\": {...}}"}, many=("steps",), needs=("steps",))
 _add("Shell & advanced", "ROUTING_FAULT_EXPLAIN", "Explain why an input failed to route", "“why did that fail to route”", shown="raw", direct=True, takes={})
 _add("Shell & advanced", "NOOP", "Internal no-op (ignored fragment guard)", "(internal — fragmentary input is dropped)", offered=False)
 

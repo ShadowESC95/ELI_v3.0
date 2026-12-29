@@ -45,6 +45,12 @@ def is_an_english_word(word: str) -> bool:
     return str(word or "").lower() in _dictionary(_EVERYDAY)
 
 
+def is_an_ordinary_word(word: str) -> bool:
+    """is_an_english_word, or the plural of one ("worries")."""
+    low = str(word or "").lower()
+    return any(map(is_an_english_word, (low, low.removesuffix("s"), low.removesuffix("es"), re.sub(r"ies$", "y", low))))
+
+
 @lru_cache(maxsize=1)
 def _english_words() -> frozenset:
     return _dictionary(_EVERYDAY) | _dictionary("us_silver.json")

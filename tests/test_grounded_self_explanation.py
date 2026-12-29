@@ -1681,6 +1681,8 @@ def the_model(monkeypatch):
     "The other 80+ seconds are spent loading context from disk into RAM.",
     "If it's still slow, your disk I/O is the bottleneck.",
     "The retrieval is the bottleneck here.",
+    "The 2 min lag is the time the audit ledger spent assembling the state report before I could emit it.",
+    "The delay came from the memory consolidation daemon syncing its journal.",
     "The context window is set to 131072 tokens.",
 ])
 def test_an_invented_figure_or_cause_about_its_own_load_is_not_served(sentence, the_model):
@@ -1703,6 +1705,8 @@ def test_an_invented_figure_or_cause_about_its_own_load_is_not_served(sentence, 
     "My memory has 3 layers: episodic, semantic and procedural.",
     "I read the batch of 3 PDFs you gave me and kept the context of 2 earlier turns.",
     "That response took 2 minutes, as you say.",
+    "The delay came from reading the prompt and writing the reply, not from Spotify itself.",
+    "The wait was due to the reply before it, which I was still writing.",
 ])
 def test_what_the_record_shows_of_its_own_load_is_served(sentence, the_model):
     assert sc.runtime_claim_fault(sentence, the_model, asked="how could that response possibly take 2 minutes?") is None

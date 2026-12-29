@@ -308,13 +308,13 @@ def recording(action: str, args: Any = None) -> Iterator[_Recording]:
             log.warning("[UNDO] what %s changed cannot be put back: it could not be recorded", run.action, exc_info=True)
 
 
-def keep(path: Any) -> None:
-    """For a run about to have a program write over `path` that this cannot see: keep what is there first."""
+def keep(path: Any, gone: bool = False) -> None:
+    """For a run about to have a program change `path` that this cannot see: keep what is there first (`gone`: it is taken away)."""
     recording = _UNDER_WAY.get()
     if recording is not None:
         token = _UNDER_WAY.set(None)
         try:
-            recording.hold(path)
+            recording.hold(path, gone)
         finally:
             _UNDER_WAY.reset(token)
 

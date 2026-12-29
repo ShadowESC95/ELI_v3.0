@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Refresh the line counts the living docs quote for eli/.
+"""Refresh the line counts the living docs quote for eli/, and the script reference's list of its modules.
 
 Run from the repo root after a release: python tools/refresh_doc_metrics.py
 Updates eli/ totals, per-file size tables and sizes written next to a file's name.
 """
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -79,6 +80,50 @@ def _refresh_named_sizes(text: str) -> str:
     return _NAMED.sub(_named, text)
 
 
+_MODULE_LIST = re.compile(r"(?<=\n## 8\. `eli/` Package Map\n).*?(?=\n---\n)", re.S)
+
+
+def _purpose(path: Path) -> str:
+    """The first sentence of a module's docstring, else what it defines."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    said = " ".join(re.sub(r"[─=]{3,}|^eli[\w./]+\.py\b", " ", (ast.get_docstring(tree) or "").strip()).strip().split("\n\n")[0].split())
+    if said and not re.fullmatch(r"[\w./]+", said):
+        return re.split(r"(?<=[^.]\.)\s+(?=[A-Z`])", said)[0]
+    names = [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and not n.name.startswith("_")]
+    return ", ".join(f"`{n}`" for n in names[:4]) + (", …" if len(names) > 4 else "") or "Package marker." if path.name == "__init__.py" or names else "Settings and tables."
+
+
+def _module_list() -> str:
+    folders: dict = {}
+    for path in sorted((ROOT / "eli").rglob("*.py")):
+        inside = path.relative_to(ROOT / "eli")
+        folders.setdefault(inside.parts[0] if len(inside.parts) > 1 else "", []).append((inside.as_posix(), _purpose(path)))
+    total = sum(map(len, folders.values()))
+    out = [f"\nThe `eli/` package: **{total} Python modules** in **{len([f for f in folders if f])} packages**, each with what its file says it is for."]
+    for folder, modules in folders.items():
+        out.append(f"\n### `{folder}/` ({len(modules)})\n" if folder else "\n### `eli/` itself\n")
+        out += [f"- `{name}`: {purpose}" for name, purpose in modules]
+    return "\n".join(out) + "\n"
+
+
+_TABLE = re.compile(r"(?<=\n)(## `(?P<package>\w+)/`\n\| Module \| Lines \| Role \|\n\|[-:|]+\n)(?P<rows>(?:\|.*\n)+)")
+_ROW_NAME = re.compile(r"\| `([\w/]+\.py)`")
+
+
+def _fill_module_tables(text: str) -> str:
+    """A package's table in the catalogue names every module the catalogue does not already: one with no row gets one from what
+    its file says it is for, and the row of one that is gone goes."""
+    def _table(m: "re.Match[str]") -> str:
+        package = ROOT / "eli" / m["package"]
+        rows = [r for r in m["rows"].splitlines() if not (n := _ROW_NAME.match(r)) or (package / n[1]).exists()]
+        for path in sorted(package.rglob("*.py")):
+            name = path.relative_to(package).as_posix()
+            if path.name != "__init__.py" and not re.search(rf"`(?:{m['package']}/|eli/{m['package']}/)?{re.escape(name)}`", text):
+                rows.append(f"| `{name}` | {len(path.read_text(encoding='utf-8').splitlines())} | {_purpose(path).replace('|', '/')} |")
+        return m[1] + "\n".join(rows) + "\n"
+    return _TABLE.sub(_table, text)
+
+
 def refresh_file(path: Path) -> bool:
     parts = path.resolve().relative_to(ROOT).parts[:-1] if path.resolve().is_relative_to(ROOT) else ()
     if any(d.startswith(".") or d in SKIP_DIRS for d in parts):
@@ -89,6 +134,10 @@ def refresh_file(path: Path) -> bool:
         return False
     orig = text
     if path.suffix == ".md":
+        if path.name == "ELI_SCRIPT_REFERENCE.md":
+            text = _MODULE_LIST.sub(lambda _: _module_list(), text)
+        if path.name == "capability_catalogue.md":
+            text = _fill_module_tables(text)
         if path.name in _LIVING:
             text = _refresh_named_sizes(_refresh_totals(text, _loc_stats()))
         if "SILENT_EXCEPTION" not in path.name and path.name in _LIVING | {"capability_catalogue.md", "learning.md", "memory.md", "perception.md", "gui.md"}:

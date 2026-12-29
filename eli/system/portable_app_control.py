@@ -496,34 +496,37 @@ def _await_ready(target: "AppCandidate", needles: list[str], was_running: bool, 
     return {"ok": True, "ready": False}
 
 
-def _launch(target: AppCandidate) -> tuple:
-    """Start the app on this OS: (whether it was started, as its process where ELI holds one, whether it is installed
+def _launch(target: AppCandidate, file: str = "") -> tuple:
+    """Start the app on this OS, with `file` opened in it: (whether it was started, as its process where ELI holds one, whether it is installed
     here, None when the OS does not say)."""
     sysname = _system()
     if sysname == "linux":
         found = bool(target.desktop_id or (target.command and find_program(target.command[0])) or find_program(target.name))
         launcher = find_program("gtk-launch")
-        started = launcher and target.desktop_id and _pc.detach([launcher, target.desktop_id])
+        with_it = [file] if file else []
+        started = launcher and target.desktop_id and _pc.detach([launcher, target.desktop_id, *with_it])
         if not started and target.command and find_program(target.command[0]):
-            started = _pc.detach(target.command)
+            started = _pc.detach([*target.command, *with_it])
         exe = "" if started else find_program(target.name)
-        return started or (exe and _pc.detach([exe])) or False, found
+        return started or (exe and _pc.detach([exe, *with_it])) or False, found
     if sysname == "darwin":
         opener = find_program("open")
-        return bool(opener and _pc.detach([opener, "-a", target.name])), None
+        return bool(opener and _pc.detach([opener, "-a", target.name, *([file] if file else [])])), None
     if sysname == "windows":
         from eli.utils.platform_compat import powershell
         cmd = ('Start-Process ("shell:AppsFolder\\" + $env:ELI_PS_APP)' if target.app_id
                else "Start-Process -FilePath $env:ELI_PS_APP")
-        return powershell(cmd, timeout=_TOOL_WAIT_S, env={"ELI_PS_APP": target.app_id or target.name}).returncode == 0, None
+        if file:
+            cmd += " -ArgumentList ('\"' + $env:ELI_PS_FILE + '\"')"
+        return powershell(cmd, timeout=_TOOL_WAIT_S, env={"ELI_PS_APP": target.app_id or target.name, "ELI_PS_FILE": file}).returncode == 0, None
     if sysname == "android":
         monkey = find_program("monkey")
         return bool(monkey and target.package and _run([monkey, "-p", target.package, "1"]).returncode == 0), None
     return False, None
 
 
-def open_app(name: str, target: Optional[AppCandidate] = None) -> dict:
-    """Open the installed app `name` resolves to (`target` when it is already resolved), and say it is open once
+def open_app(name: str, target: Optional[AppCandidate] = None, file: str = "") -> dict:
+    """Open the installed app `name` resolves to (`target` when it is already resolved), with `file` in it, and say it is open once
     it is up: its window shows, or its player is on the session bus. On Android nothing here can see it come up."""
     target = target or resolve_app(name)
     if not target.name:
@@ -531,7 +534,7 @@ def open_app(name: str, target: Optional[AppCandidate] = None) -> dict:
     sysname = _system()
     needles = _process_needles(target)
     was_running = _app_running(needles, loose=False)
-    launched, found = _launch(target)
+    launched, found = _launch(target, file)
     if launched and sysname == "android":
         return _result(True, "OPEN_APP", f"Opened app: {target.name}", resolved=target.__dict__)
     if launched:

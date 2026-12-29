@@ -83,7 +83,7 @@ def _h_transcribe(a, args):
     try:
         source = str(args.get("source") or "").strip()
         if source:
-            from eli.memory.document_index import file_meant
+            from eli.system.named_files import file_meant
             src_path = Path(file_meant(source))
             if not src_path.exists():
                 return {"ok": False, "action": a, "error": f"File not found: {src_path}",
