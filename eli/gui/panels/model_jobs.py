@@ -19,6 +19,7 @@ _NO_JOB = {
     "speech": "ELI speaks with its own voices and hears with its speech-to-text models",
     "image": "image generation reads diffusers models, not GGUF image models",
     "vector": "memory's embedder reads text, and this has no tokenizer",
+    "decision": "it scores options, it does not turn text into vectors for memory",
     "media": "no job of ELI's reads it",
     "projector": "no vision model beside it to pair it with",
 }

@@ -124,10 +124,13 @@ def test_a_file_that_is_not_a_language_model_is_named_by_its_own_metadata_before
                                          "newtalk.sample_rate": 24000})
     classifier = _gguf(tmp_path / "c.gguf", {"general.architecture": "newbert", "tokenizer.ggml.model": "gpt2",
                                              "newbert.classifier.pooling_type": 1})
+    decider = _gguf(tmp_path / "d.gguf", {"general.architecture": "newbert", "tokenizer.ggml.model": "gpt2",
+                                          "newbert.classifier.pooling_type": 1, "newbert.decision.type": "newkind"})
+    assert mld.model_kind(classifier) == "embedding" and mld.model_kind(decider) == "decision", "a decision model is no embedder"
     assert mld.not_a_chat_model(video).startswith("a video model")
     assert mld.not_a_chat_model(speech).startswith("a speech or audio model")
     assert "pools its output" in mld.not_a_chat_model(classifier)
-    for f in (video, speech, classifier):
+    for f in (video, speech, classifier, decider):
         said = mld.preflight_gguf_model(f)
         assert said and f.name in said and "newer llama.cpp" not in said
         assert mld.cannot_run(f) == said

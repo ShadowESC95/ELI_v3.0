@@ -88,6 +88,59 @@ def test_the_real_model_finds_by_meaning_and_survives_close(tmp_path, monkeypatc
     assert vs.add("after close", metadata={"memory_id": 3}) is False
 
 
+@pytest.fixture
+def switch(tmp_path, monkeypatch):
+    """switch(name, **made): start with another embedding model, a real one of a few kilobytes (tests/_tiny_embedder.py)."""
+    pytest.importorskip("llama_cpp")
+    pytest.importorskip("faiss")
+    from eli.memory import vector_store
+    from tests._tiny_embedder import use
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(vector_store, "_store", None)
+    yield lambda name, **made: use(monkeypatch, tmp_path / f"{name}.gguf", **made)
+    if vector_store._store is not None:
+        vector_store._store.close()
+
+
+def test_another_embedder_makes_the_index_its_own(switch):
+    """Its vectors were compared with the last one's when both were as wide, and refused one by one when they were not."""
+    wren = switch("wren")
+    assert wren.add("the ferry leaves at noon", metadata={"memory_id": 1}) and wren.flush() is not False
+    again = switch("wren")
+    assert again.same_embedder and again.ntotal == 1
+    for name, made in (("lark", {"seed": 2, "width": 48}), ("finch", {"seed": 3, "width": 48})):
+        other = switch(name, **made)
+        assert not other.same_embedder and other.ntotal == 0 and other._dim == 48
+        assert other.add("the ferry leaves at noon", metadata={"memory_id": 1}) and other.flush() is not False
+        assert other.search("the ferry leaves at noon", top_k=1)[0]["memory_id"] == 1
+
+
+def test_a_reranker_is_refused_as_the_embedder(switch):
+    ranks = switch("ranks", pooling=4)
+    assert ranks._embedder is None and "ranks.gguf" in ranks._embedder_error and "not an embedding model" in ranks._embedder_error
+
+
+@pytest.mark.parametrize("pooling", [1, 0], ids=["one vector", "a vector for each token"])
+def test_a_long_text_is_read_to_its_end(switch, pooling):
+    """Past the embedder's batch only the beginning was read."""
+    import numpy as np
+    store = switch("wren", pooling=pooling)
+    start = "the tide tables of the harbour. " * 60
+    one, other = (np.array(store.embed_text(start + end * 60, role="document")) for end in ("aaaa ", "zzzz "))
+    assert one.shape == other.shape == (32,) and not np.allclose(one, other, atol=1e-3)
+
+
+def test_what_unrelated_text_scores_is_measured_for_each_embedder_and_kept(switch):
+    """The cosines that meant "close" were one embedder's: others found nothing, or everything."""
+    wren = switch("wren")
+    level = wren.unrelated()
+    assert level and -1 <= level[0] <= 1 and level[1] > 0
+    assert wren.add("the ferry leaves at noon", metadata={"memory_id": 1}) and wren.flush() is not False
+    wren.unrelated()
+    assert switch("wren")._unrelated == pytest.approx(level)
+    assert switch("lark", seed=2).unrelated() != pytest.approx(level, abs=1e-4)
+
+
 def _store_on_disk(tmp_path, saved_texts):
     """A bare store with a real saved index of `saved_texts`, and an embedder that can be cut off."""
     faiss = pytest.importorskip("faiss")

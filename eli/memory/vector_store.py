@@ -158,6 +158,48 @@ SIM_RELATIVE_FLOOR = 0.94
 SIM_MIN_KEEP = 3
 
 
+def _vector_width(llm: Any) -> int:
+    """How many numbers the model gives for a text: some give more than their inner width (EmbeddingGemma 2: 768 of
+    512). ValueError for a model that scores texts instead of placing them."""
+    import llama_cpp
+    width = int(llm.n_embd())
+    gives = getattr(llama_cpp, "llama_model_n_embd_out", None)
+    out = int(gives(llm._model.model)) if gives else width
+    if out < width or llm.pooling_type() == llama_cpp.LLAMA_POOLING_TYPE_RANK:
+        raise ValueError("scores a text and gives no vector for it")
+    return out
+
+
+def unrelated_level(embed: Any) -> Optional[tuple]:
+    """(mean, spread) of the cosine an embedder gives a question and a passage that have nothing to do with each
+    other: what ELI's abilities are asked with, against what they do in every other category of its catalogue. Each
+    embedder has its own (0.47 and 0.59 for two of them), so "close" is said in spreads above it, never as a cosine."""
+    from eli.tools.registry.capabilities_doc import _C
+    from eli.runtime.research_corpus import _chunk
+    kinds: Dict[str, tuple] = {}
+    for kind, what, asked in _C.values():
+        does, said = kinds.setdefault(kind, ([], []))
+        does.append(what)
+        said.extend(a.strip("“”\"' ") for a in asked)
+    passages = [(k, p) for k, (does, _) in kinds.items() for p in _chunk(" ".join(does), 900, 0)[:3]]
+    questions = [(k, said[i * len(said) // 3]) for k, (_, said) in kinds.items() if said for i in range(3)]
+    made = [[(k, embed(text, role=role)) for k, text in texts] for texts, role in ((questions, "query"), (passages, "document"))]
+    if any(v is None for side in made for _, v in side):
+        return None
+    unit = [[(k, np.asarray(v, dtype="float32") / (np.linalg.norm(v) or 1.0)) for k, v in side] for side in made]
+    apart = [float(q @ p) for kq, q in unit[0] for kp, p in unit[1] if kq != kp]
+    return (float(np.mean(apart)), float(np.std(apart))) if apart else None
+
+
+def _in_parts(llm: Any, before: str, text: str) -> List[str]:
+    """A text in parts the embedder reads whole: past its batch it read only the beginning."""
+    tokens = llm.tokenize(text.encode("utf-8"), add_bos=False)
+    room = llm.n_batch - len(llm.tokenize(before.encode("utf-8")))
+    if len(tokens) <= room:
+        return [text]
+    return [llm.detokenize(tokens[i:i + room]).decode("utf-8", "ignore") for i in range(0, len(tokens), room)]
+
+
 def _entry_id(entry: Dict[str, Any]) -> Any:
     """The memory row an index entry belongs to. add() stores it as memory_id and the rebuild
     stored it as id; tombstones only ever read id, so 483 deleted memories kept being found."""
@@ -240,6 +282,8 @@ class VectorStore:
         self._rebuilding = 0
         self._added_during: List[tuple] = []
         self._waiting: List[tuple] = []
+        self._unrelated: Optional[tuple] = None
+        self.same_embedder = True
         self._tombstone_ids: set[int] = set()
         self._index_path, self._meta_path = _get_index_paths()
         self._load()
@@ -247,7 +291,7 @@ class VectorStore:
         self._init_embedder()
         self._check_embedder_identity()
         if self._embedder is not None:
-            threading.Thread(target=self._auto_rebuild, daemon=True, name="eli-vs-rebuild").start()
+            threading.Thread(target=self._at_start, daemon=True, name="eli-vs-rebuild").start()
 
     def _new_index(self):
         return faiss.IndexFlatL2(int(getattr(self, "_dim", EMBED_DIM) or EMBED_DIM))
@@ -262,14 +306,34 @@ class VectorStore:
         return {"model": os.path.basename(path), "size": int(size), "dim": int(getattr(self, "_dim", EMBED_DIM)),
                 "prefixes": list(getattr(self, "_prefixes", ("", "")))}
 
+    def made_by(self) -> str:
+        """The embedder whose vectors these are, for what else keeps vectors of it; "" with none loaded."""
+        import json as _json
+        return _json.dumps(self._identity(), sort_keys=True) if self._embedder is not None else ""
+
+    def unrelated(self) -> Optional[tuple]:
+        """unrelated_level() of this embedder, measured once, off the user's turn, and kept beside the index. None
+        until then."""
+        from eli.kernel.request_context import in_user_turn
+        if self._unrelated is None and self._embedder is not None and not in_user_turn():
+            self._unrelated = unrelated_level(self.embed_text)
+            if self._unrelated and self._meta:
+                self.flush()
+        return self._unrelated
+
+    def _at_start(self) -> None:
+        self._auto_rebuild()
+        self.unrelated()
+
     def _identity_path(self) -> str:
         return self._index_path + ".embedder.json"
 
     def _check_embedder_identity(self) -> None:
         """An index made by another embedder (another file, width or prefixes, or one from before the
         embedder was recorded, whose stored memories were embedded as questions) is rebuilt from the
-        database. Of another width it cannot take a single new vector, so it is replaced by an empty
-        one at once; of the same width it is searched until the rebuilt one takes its place."""
+        database. Another model's vectors cannot be compared with this one's, so they are dropped at once
+        and words find memories meanwhile; the same model's are searched until the rebuilt index takes
+        their place."""
         if self._embedder is None:
             return
         import json as _json
@@ -278,14 +342,21 @@ class VectorStore:
                 saved = _json.load(f)
         except (OSError, ValueError):
             saved = None
+        saved = saved if isinstance(saved, dict) else {}
+        level = saved.pop("unrelated", None)
+        self.same_embedder = saved == self._identity()
+        if self.same_embedder and level:
+            self._unrelated = (float(level[0]), float(level[1]))
         index_dim = int(getattr(self._index, "d", self._dim) or self._dim)
-        if index_dim != int(self._dim):
-            log.warning("[VECTOR_STORE] the saved index holds %d-wide vectors and the embedder makes %d-wide ones: "
-                        "rebuilt from the memory database", index_dim, self._dim)
+        if index_dim != int(self._dim) or saved.get("model", self._identity()["model"]) != self._identity()["model"]:
+            if int(getattr(self._index, "ntotal", 0) or 0):
+                log.warning("[VECTOR_STORE] the saved index (%s, %d-wide vectors) was made by another embedder than %s (%d-wide): "
+                            "rebuilt from the memory database", saved.get("model") or "not recorded", index_dim,
+                            self._identity()["model"], self._dim)
             with self._lock:
                 self._index, self._meta = self._new_index(), []
             self._needs_rebuild = True
-        elif int(getattr(self._index, "ntotal", 0) or 0) and saved != self._identity():
+        elif int(getattr(self._index, "ntotal", 0) or 0) and not self.same_embedder:
             log.debug("[VECTOR_STORE] the index was made by another embedder or prefixes (%s): rebuilt", saved)
             self._needs_rebuild = True
 
@@ -482,9 +553,11 @@ class VectorStore:
                 _embed_threads = int(recommend_cpu_threads())
             except Exception:
                 _embed_threads = max(1, (os.cpu_count() or 1) - 1)
-            _common = dict(model_path=_model_path, embedding=True,
-                           n_ctx=_embed_ctx,
-                           verbose=False, n_threads=_embed_threads)
+            import inspect
+            _batch = getattr(inspect.signature(Llama.__init__).parameters.get("n_batch"), "default", 512)
+            _common = dict(model_path=_model_path, embedding=True, n_batch=_batch,
+                           n_ctx=min(_embed_ctx, _batch) if _embed_ctx else _batch,
+                           verbose=False, n_threads=_embed_threads, n_threads_batch=_embed_threads)
             _where = embedder_placement(Llama)
             try:
                 _llm = Llama(**_common, **_where)
@@ -494,6 +567,11 @@ class VectorStore:
                 log.warning("[VECTOR_STORE] the embedder did not load on the GPU (%s); in RAM", _on_gpu)
                 _where = embedder_in_ram(Llama)
                 _llm = Llama(**_common, **_where)
+            try:
+                _llm.n_embd = lambda width=_vector_width(_llm): width
+            except ValueError as _no_vector:
+                _llm.close()
+                raise ValueError(f"{os.path.basename(_model_path)} {_no_vector}: it is not an embedding model") from None
             _meta = dict(getattr(_llm, "metadata", None) or {})
             _arch = str(_meta.get("general.architecture") or "")
             try:
@@ -512,12 +590,17 @@ class VectorStore:
                         else _prefixes[1 if role == "document" else 0]
                     from eli.utils.native_io import quiet_native_stderr
                     with quiet_native_stderr():
-                        r = self._llm.create_embedding(pfx + text)
-                    return r['data'][0]['embedding']
+                        found = [self._one(pfx + part) for part in _in_parts(self._llm, pfx, text)]
+                    return found[0].tolist() if len(found) == 1 else np.mean([v / (np.linalg.norm(v) or 1.0) for v in found], axis=0).tolist()
+
+                def _one(self, text):
+                    """A text's vector; the mean of its words' where the model gives one for each."""
+                    vec = np.asarray(self._llm.create_embedding(text)['data'][0]['embedding'], dtype="float32")
+                    return vec.mean(axis=0) if vec.ndim == 2 else vec
             self._embedder = _EmbedShim(_llm)
             self._prefixes = _prefixes
             try:
-                self._dim = int(_meta.get(f"{_arch}.embedding_length") or 0) or len(self._embedder.embed("width", role="document"))
+                self._dim = int(_llm.n_embd())
             except Exception:  # noqa: BLE001 - an embedder that cannot say its width keeps the default
                 log.debug("embedder width not read", exc_info=True)
             _on = ("on GPU %d" % _where.get("main_gpu", 0)) if _where.get("n_gpu_layers") else "in RAM"
@@ -681,7 +764,8 @@ class VectorStore:
         _dump_meta(self._meta_path, meta)
         if getattr(self, "_embedder", None) is not None:
             from eli.core.secure_io import secure_write_text
-            secure_write_text(self._identity_path(), _json.dumps(self._identity()), mode=0o644)
+            kept = {"unrelated": self._unrelated} if getattr(self, "_unrelated", None) else {}
+            secure_write_text(self._identity_path(), _json.dumps({**self._identity(), **kept}), mode=0o644)
 
     def _save_async(self) -> None:
         if getattr(self, "_discarded", False):

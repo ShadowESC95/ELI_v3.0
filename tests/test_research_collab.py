@@ -12,6 +12,7 @@ corpora and ledger are never touched.
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -85,3 +86,24 @@ def test_research_collaboration_end_to_end():
     if r.returncode != 0 or "RESEARCH_COLLAB_OK" not in r.stdout:
         pytest.fail(f"research collaboration driver failed (rc={r.returncode})\n"
                     f"STDOUT:\n{r.stdout}\nSTDERR:\n{r.stderr[-2500:]}")
+
+
+def test_a_corpus_is_read_again_for_another_embedder(tmp_path, monkeypatch):
+    """Its passages kept the last embedder's vectors: a question was compared with another model's, or refused."""
+    pytest.importorskip("llama_cpp")
+    from eli.memory import vector_store
+    from eli.runtime import research_corpus as rc
+    from tests._tiny_embedder import use
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(vector_store, "_store", None)
+    monkeypatch.setattr(rc, "_root", lambda: tmp_path)
+    use(monkeypatch, tmp_path / "wren.gguf")
+    assert rc.add_note("tides", "Tables", "The spring tide is highest at the harbour mouth.", user="alice")["ok"]
+    use(monkeypatch, tmp_path / "lark.gguf", seed=2, width=48)
+    told = rc.query("tides", "spring tide", user="alice")
+    assert not told["ok"] and "read again" in told["error"]
+    until = time.monotonic() + 20
+    while not (found := rc.query("tides", "spring tide", user="alice"))["ok"] and time.monotonic() < until:
+        time.sleep(0.05)
+    assert found["hits"][0]["source"] == "Tables"
+    vector_store._store.close()

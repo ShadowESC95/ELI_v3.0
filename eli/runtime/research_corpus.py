@@ -2,7 +2,7 @@
 
 Ingest documents (PDF / text / Markdown) into an **isolated, searchable** index and
 answer questions over them with source provenance. 100% local — text extraction +
-the *same* nomic embedder ELI already loaded + FAISS. No network, no external surface.
+the *same* embedder ELI already loaded + FAISS. No network, no external surface.
 Each corpus is its own index under ``artifacts/research/<name>/`` (separate from ELI's
 personal memory), so your physics corpus and your chat memory never mix.
 
@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -178,11 +179,62 @@ def _gather_files(src: Path, root: Path):
     return files
 
 
+_remaking: Dict[str, int] = {}
+_remake_lock = threading.Lock()
+
+
+def _made_by() -> tuple:
+    """(the embedder in use, whether it made memory's vectors before this start too): ("", True) with none."""
+    from eli.memory.vector_store import get_vector_store
+    vs = get_vector_store()
+    return (vs.made_by(), vs.same_embedder) if vs else ("", True)
+
+
+def _of_another_embedder(d: Path) -> bool:
+    """Whether a corpus's vectors were made by an embedder other than the one in use: the two cannot be compared."""
+    now, same = _made_by()
+    if not now or not (d / "index.faiss").exists():
+        return False
+    try:
+        return (d / "embedder.json").read_text(encoding="utf-8") != now
+    except OSError:
+        return not same
+
+
+def _remake(d: Path) -> bool:
+    """A corpus's vectors made again, from its chunks' texts, with the embedder in use."""
+    import numpy as np
+    import faiss
+    with _remake_lock:
+        try:
+            if not _of_another_embedder(d):
+                return True
+            vecs = []
+            for m in _read_metas(d.name):
+                v = _embed_doc(m.get("text") or "")
+                if v is None:
+                    return False
+                vecs.append(v)
+                _remaking[d.name] = len(vecs)
+            index = faiss.IndexFlatL2(len(vecs[0]) if vecs else 1)
+            if vecs:
+                index.add(np.array(vecs, dtype="float32"))
+            faiss.write_index(index, str(d / "index.tmp"))
+            os.replace(d / "index.tmp", d / "index.faiss")
+            (d / "embedder.json").write_text(_made_by()[0], encoding="utf-8")
+            return True
+        finally:
+            _remaking.pop(d.name, None)
+
+
 def _append(corpus: str, vecs: List[list], metas: List[dict], dim: int) -> int:
     """Append vectors + metadata to a corpus index (append-only). Returns total chunks."""
     import numpy as np
     import faiss
     d = _corpus_dir(corpus)
+    if not _remake(d):
+        raise RuntimeError("no embedding model is loaded")
+    (d / "embedder.json").write_text(_made_by()[0], encoding="utf-8")
     idx_path, meta_path = d / "index.faiss", d / "chunks.jsonl"
     arr = np.array(vecs, dtype="float32")
     index = faiss.read_index(str(idx_path)) if idx_path.exists() else faiss.IndexFlatL2(int(dim))
@@ -229,7 +281,7 @@ def ingest(corpus: str, path: str, user: str = "") -> Dict[str, Any]:
         for c in chunks:
             v = _embed_doc(c)
             if v is None:
-                return {"ok": False, "error": "embedder unavailable (nomic embed model not loaded)"}
+                return {"ok": False, "error": "no embedding model is loaded"}
             dim = len(v)
             vecs.append(v)
             metas.append({"source": f.name, "path": str(f), "text": c,
@@ -263,7 +315,7 @@ def add_note(corpus: str, title: str, text: str, user: str = "") -> Dict[str, An
     for c in chunks:
         v = _embed_doc(c)
         if v is None:
-            return {"ok": False, "error": "embedder unavailable (nomic embed model not loaded)"}
+            return {"ok": False, "error": "no embedding model is loaded"}
         dim = len(v)
         vecs.append(v)
         metas.append({"source": title, "path": "note", "text": c,
@@ -399,6 +451,12 @@ def query(corpus: str, question: str, k: int = 6, user: str = "") -> Dict[str, A
     idx_path, meta_path = d / "index.faiss", d / "chunks.jsonl"
     if not idx_path.exists() or not meta_path.exists():
         return {"ok": False, "error": f"corpus '{_safe_name(corpus)}' is empty — ingest documents first"}
+    if _of_another_embedder(d):
+        if d.name not in _remaking:
+            _remaking[d.name] = 0
+            threading.Thread(target=_remake, args=(d,), name="eli-research-remake", daemon=True).start()
+        return {"ok": False, "error": f"corpus '{_safe_name(corpus)}' is being read again for the embedder now in use: "
+                                      f"{_remaking.get(d.name, 0)} of {len(_read_metas(corpus))} passages done"}
     qv = _embed_query(question or "")
     if qv is None:
         return {"ok": False, "error": "embedder unavailable"}

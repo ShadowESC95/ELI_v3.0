@@ -269,6 +269,7 @@ KINDS = {
     "draft": "a draft model for speculative decoding",
     "projector": "a vision projector, used beside its language model",
     "embedding": "an embedding or classifier model: it pools its output into one vector, it does not write replies",
+    "decision": "a decision model: it scores the options it is given, it does not write replies",
     "video": "a video model, not a language model: it has no tokenizer",
     "speech": "a speech or audio model, not a language model: it has no tokenizer",
     "image": "an image model, not a language model: it has no tokenizer",
@@ -277,11 +278,14 @@ KINDS = {
 }
 
 
+_POOLS_TO_A_SCORE = 4  # llama.cpp's LLAMA_POOLING_TYPE_RANK: a reranker
+
+
 def model_kind(model_path, arch: Optional[str] = None, metadata: Optional[dict] = None) -> str:
     """What a GGUF is, read from the file's own metadata whatever it is called (a key of KINDS): a speculative-decoding
     draft head, a vision projector (architecture "clip", used beside its language model), a model with no tokenizer
-    (it makes or reads pictures, video or sound, or embeds them), an embedding or classifier model (it pools its output
-    into one vector, under whatever key its architecture keeps it), or a chat model."""
+    (it makes or reads pictures, video or sound, or embeds them), a decision model (it scores options), an embedding or
+    classifier model (it pools its output into one vector, under whatever key its architecture keeps it), or a chat model."""
     arch = str(arch or gguf_architecture(model_path) or "").lower()
     if is_draft_only_gguf(model_path, arch):
         return "draft"
@@ -292,11 +296,13 @@ def model_kind(model_path, arch: Optional[str] = None, metadata: Optional[dict] 
         words = " ".join([arch] + [str(k) for k in md] + [
             c for v in md.values() if isinstance(v, str) for c in re.findall(r'"_class_name"\s*:\s*"([^"]+)"', v)])
         return next((kind for kind, pattern in _KIND_BY_ITS_WORDS if pattern.search(words)), "media")
+    if md.get(f"{arch}.decision.type"):
+        return "decision"
     for key, value in md.items():
         if str(key).startswith(f"{arch}.") and str(key).endswith("pooling_type"):
             try:
                 if int(value or 0) > 0:
-                    return "embedding"
+                    return "decision" if int(value) == _POOLS_TO_A_SCORE else "embedding"
             except (TypeError, ValueError):
                 log.debug("pooling type unreadable", exc_info=True)
     return "chat"

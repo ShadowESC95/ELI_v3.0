@@ -24,9 +24,9 @@ FACT = "The third soil type is chalky clay along the river banks."
 
 def _fake_embed(text):
     """Words hashed into a vector: shared words mean a high cosine. Enough to rank passages."""
-    v = np.zeros(96, dtype="float32")
+    v = np.zeros(4096, dtype="float32")
     for t in di._terms(str(text).replace("search_document: ", "")):
-        v[zlib.crc32(t.encode()) % 96] += 1.0
+        v[zlib.crc32(t.encode()) % len(v)] += 1.0
     return v
 
 
@@ -440,3 +440,30 @@ def test_what_eli_wrote_itself_is_labelled_as_its_own(index, tmp_path, monkeypat
     assert listed == {"harbour_summary.md": True, "harbour_notes.md": False}
     block = di.format_passages(index.search("when was the harbour wall rebuilt", 4))
     assert "[ELI-written: harbour_summary.md" in block and "[harbour_notes.md" in block
+
+
+def test_another_embedder_makes_the_passages_vectors_again(tmp_path, monkeypatch, pack):
+    """They stayed the last one's: no question found a passage by its meaning, or it found any passage."""
+    pytest.importorskip("llama_cpp")
+    from eli.memory import vector_store
+    from tests._tiny_embedder import use
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(vector_store, "_store", None)
+    index = di.DocumentIndex(tmp_path / "documents.sqlite3")
+
+    def widths():
+        con = index._connect()
+        try:
+            return {len(v or b"") // 2 for v, in con.execute("SELECT vec FROM passages")}
+        finally:
+            con.close()
+
+    use(monkeypatch, tmp_path / "wren.gguf")
+    assert index.add(str(pack))["ok"] and index.wait(20) and widths() == {32}
+    use(monkeypatch, tmp_path / "lark.gguf", seed=2, width=48)
+    index.search("chalky clay")
+    assert index.wait(20) and widths() == {48}
+    use(monkeypatch, tmp_path / "finch.gguf", seed=3, width=48)
+    before = index._made_by
+    assert index.search("chalky clay along the river") and index.wait(20) and index._made_by != before and widths() == {48}
+    vector_store._store.close()

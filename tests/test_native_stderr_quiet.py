@@ -113,15 +113,20 @@ def test_does_not_leak_descriptors():
     assert after <= before + 1, f"descriptor leak: {before} -> {after}"
 
 
-def test_embedder_wraps_only_the_embedding_call():
-    """Scoped narrowly on purpose: wrapping model construction or the whole
-    store would hide a genuine load failure."""
+def test_embedding_prints_nothing_and_loading_is_not_hushed(tmp_path, monkeypatch, capfd):
+    """llama.cpp writes a line for every text it embeds; what it says while loading is kept, or a failed load is silent."""
     import inspect
+    pytest.importorskip("llama_cpp")
     from eli.memory import vector_store
-
-    src = inspect.getsource(vector_store)
-    guarded = src[src.index("with quiet_native_stderr():"):]
-    assert "create_embedding" in guarded[:200], "the guard drifted off the embed call"
+    from tests._tiny_embedder import use
+    monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(vector_store, "_store", None)
+    store = use(monkeypatch, tmp_path / "wren.gguf")
+    capfd.readouterr()
+    assert store.embed_text("the tide tables", role="document") and store.embed_text("when is high tide?")
+    assert capfd.readouterr().err == ""
+    store.close()
+    assert inspect.getsource(vector_store).count("with quiet_native_stderr():") == 1
 
 
 def test_mic_probe_runs_under_the_alsa_guard():

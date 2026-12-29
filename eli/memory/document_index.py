@@ -32,8 +32,10 @@ _PASSAGE_CHARS = 900
 _OVERLAP_CHARS = 120
 _MAX_PASSAGES = 6000
 
-_COS_STRONG = 0.70
-_COS_WORDED = 0.64
+# How far above what unrelated text scores (vector_store.unrelated_level, in its spreads) a passage bears on a question
+# by its meaning alone, and with the question's words in it too: 0.70 and 0.64 where they were measured (nomic-embed-text).
+_STRONG_SPREADS = 3.7
+_WORDED_SPREADS = 2.5
 
 _STOP = frozenset("""a about above after again all also am an and any are as at be because been before being below
 between both but by can could did do does doing down during each few for from further had has have having he her here
@@ -411,6 +413,8 @@ class DocumentIndex:
         self._matrix: Optional[tuple] = None
         self._stats: Optional[Dict[str, int]] = None
         self._refreshed = False
+        self._made_by = ""
+        self._cuts: Optional[tuple] = None
         self._schema()
 
     def _connect(self) -> sqlite3.Connection:
@@ -445,6 +449,7 @@ class DocumentIndex:
                     text TEXT NOT NULL,
                     vec BLOB);
                 CREATE INDEX IF NOT EXISTS passages_doc ON passages(doc_id, n);
+                CREATE TABLE IF NOT EXISTS about(name TEXT PRIMARY KEY, value TEXT NOT NULL);
             """)
             try:
                 con.executescript("""
@@ -547,13 +552,16 @@ class DocumentIndex:
     def _run(self) -> None:
         while True:
             try:
-                path, uid, source = self._jobs.get(timeout=30.0)
+                job = self._jobs.get(timeout=30.0)
             except queue.Empty:
                 return
             try:
-                self.add(path, user_id=uid, source=source)
+                if isinstance(job, int):
+                    self._embed_pending(job)
+                else:
+                    self.add(job[0], user_id=job[1], source=job[2])
             except Exception:
-                log.debug("document index: job failed for %s", path, exc_info=True)
+                log.debug("document index: job failed for %s", job, exc_info=True)
             finally:
                 self._jobs.task_done()
 
@@ -563,6 +571,52 @@ class DocumentIndex:
         while self._jobs.unfinished_tasks and time.monotonic() < end:
             time.sleep(0.05)
         return not self._jobs.unfinished_tasks
+
+    def _one_embedder(self) -> None:
+        """Two embedders' vectors cannot be compared: when memory's embedder is not the one that made the passages'
+        vectors, they are made again behind the scenes, and words find the passages meanwhile."""
+        if self._embed_fn is not None:
+            return
+        from eli.memory.vector_store import get_vector_store
+        store = get_vector_store()
+        now = store.made_by() if store else ""
+        with self._lock:
+            if not now or now == self._made_by:
+                return
+            con = self._connect()
+            try:
+                row = con.execute("SELECT value FROM about WHERE name='embedder'").fetchone()
+                if (row[0] != now) if row else not store.same_embedder:
+                    con.execute("UPDATE passages SET vec=NULL")
+                con.execute("INSERT OR REPLACE INTO about(name, value) VALUES ('embedder', ?)", (now,))
+                con.commit()
+            finally:
+                con.close()
+            self._made_by, self._cuts = now, None
+        self._changed()
+        self._embed_the_rest()
+
+    def _embed_the_rest(self) -> None:
+        """Queue every document with passages that have no vector: after a change of embedder, or a stop half-way."""
+        con = self._connect()
+        try:
+            ids = [r[0] for r in con.execute("SELECT DISTINCT doc_id FROM passages WHERE vec IS NULL")]
+        finally:
+            con.close()
+        for doc_id in ids:
+            self._jobs.put(int(doc_id))
+        if ids:
+            self._start()
+
+    def _close_enough(self) -> Optional[tuple]:
+        """(by its meaning alone, with the question's words in it too): the cosines, for the embedder in use. None
+        while it is not measured."""
+        if self._cuts is None:
+            from eli.memory.vector_store import get_vector_store, unrelated_level
+            store = get_vector_store() if self._embed_fn is None else None
+            level = store.unrelated() if store else unrelated_level(lambda text, role: self._embed(text, query=role == "query"))
+            self._cuts = level and (level[0] + _STRONG_SPREADS * level[1], level[0] + _WORDED_SPREADS * level[1])
+        return self._cuts
 
     def _embed(self, text: str, *, query: bool = False) -> Optional[Any]:
         try:
@@ -596,6 +650,7 @@ class DocumentIndex:
             log.debug("suppressed exception", exc_info=True)
 
     def _embed_pending(self, doc_id: int) -> int:
+        self._one_embedder()
         con = self._connect()
         try:
             rows = con.execute("SELECT id, text FROM passages WHERE doc_id=? AND vec IS NULL ORDER BY n", (doc_id,)).fetchall()
@@ -707,6 +762,7 @@ class DocumentIndex:
                 f"FROM passages p JOIN documents d ON d.id = p.doc_id WHERE p.id IN ({','.join('?' * len(ids))})", ids)}
         finally:
             con.close()
+        cuts = self._close_enough() if cosine else None
         out: List[Dict[str, Any]] = []
         for pid in ids:
             r = rows.get(pid)
@@ -715,12 +771,12 @@ class DocumentIndex:
             low = r[4].lower()
             shared = sum(1 for t in terms if t[:6] in low)
             cos = cosine.get(pid)
-            near = (cos >= _COS_WORDED) if cos is not None else not cosine
+            near = (cos >= cuts[1]) if cuts and cos is not None else not (cuts and cosine)
             if strict:
-                close = cos is not None and cos >= _COS_STRONG
+                close = bool(cuts) and cos is not None and cos >= cuts[0]
                 if not (close or (shared >= max(2, (len(terms) + 1) // 2) and near)):
                     continue
-            elif doc_ids is None and not shared and not (cos is not None and cos >= _COS_WORDED):
+            elif doc_ids is None and not shared and not (cuts and cos is not None and cos >= cuts[1]):
                 continue
             out.append({"id": pid, "doc_id": r[1], "part": r[2], "parts": r[7], "where": r[3], "text": r[4],
                         "title": r[5], "path": r[6], "ts": r[8], "score": round(fused[pid] * 30, 4),
@@ -735,6 +791,7 @@ class DocumentIndex:
         is wrapped in words about documents ("what does the file say about gardening"), which
         pull it away from the passage; with `both`, the bare subject is tried as well."""
         import numpy as np
+        self._one_embedder()
         vectors = self._vectors()
         if vectors is None:
             return {}
@@ -871,6 +928,7 @@ class DocumentIndex:
         def _walk():
             try:
                 self.refresh(folders)
+                self._embed_the_rest()
             except Exception:
                 log.debug("document index: refresh failed", exc_info=True)
 
