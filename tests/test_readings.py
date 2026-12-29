@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from eli.cognition import inference_broker
 from eli.memory.memory import Memory
 from eli.runtime import readings
 from tests._state_env import state_env
@@ -19,6 +20,7 @@ def mem(tmp_path, monkeypatch):
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(readings, "_state", {})
     monkeypatch.setattr(readings, "_embedder", lambda: "")   # by the words they share: no embedding model is needed
+    monkeypatch.setattr(inference_broker, "when_idle", lambda _review: None)   # each test reviews when it is ready to
     return Memory(db_path=tmp_path / "db" / "user.sqlite3")
 
 
@@ -47,6 +49,29 @@ def test_a_request_leaves_one_row_with_what_became_of_it(tmp_path, monkeypatch, 
     eng.process("no, that's wrong", source="user", user_id="", session_id="one")
     readings._state.clear()
     assert readings.past(mem)[0]["reward"] == -1.0
+
+
+def test_a_request_kept_while_a_review_reads_the_others_is_held_with_them(mem):
+    """The review held the rows it had read before the turn ended, so that request was missing until ELI was started again."""
+    import threading
+    _asked(mem, "what time is it?", "TIME")
+    readings._state.clear()
+    begun, turn_over, read = threading.Event(), threading.Event(), mem.learning_events
+
+    def slowly(*a, **k):
+        rows = read(*a, **k)
+        begun.set()
+        turn_over.wait(0.5)
+        return rows
+    mem.learning_events = slowly
+    review = threading.Thread(target=readings.past, args=(mem,))
+    review.start()
+    assert begun.wait(20)
+    readings.keep({"user_input": "play the harbour song", "request_id": "r2", "conversation": "s",
+                   "reading": {"action": "PLAY_MEDIA", "args": {}, "via": MODEL}}, mem)
+    turn_over.set()
+    review.join()
+    assert [r["said"] for r in readings.past(mem)] == ["what time is it?", "play the harbour song"]
 
 
 def test_a_request_put_right_teaches_its_wording(mem):

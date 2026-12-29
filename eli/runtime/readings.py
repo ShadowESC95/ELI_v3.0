@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -36,6 +37,8 @@ _DID = ("ok", "started")
 _WHOLE_TASKS = frozenset({"MULTI_COMMAND", "EXECUTE_GOAL", "SEQUENCE", "UNKNOWN", "NOOP", ""})
 # For each memory and user: "rows" (past), "fit" (_fit), "seen" (what review has weighed), "queued" (a review waits its turn).
 _state: Dict[Tuple[str, str], Dict[str, Any]] = {}
+_rows_lock = threading.Lock()   # a review reading the rows while a turn adds one held a list without it until ELI was started again
+_review_lock = threading.Lock()   # the idle worker and ELI's reflection both review: a wording is counted once
 
 
 def _of(memory: Any) -> Tuple[Any, str, Dict[str, Any]]:
@@ -64,21 +67,24 @@ def keep(facts: Dict[str, Any], memory: Any) -> None:
     outcome = next((o for o in outcomes if o not in _DID), outcomes[0] if outcomes else "")
     meta = {**{k: reading.get(k) for k in ("args", "via", "model", "way")}, "session": str(facts.get("conversation") or "")}
     made = {"input_text": said, "action": reading["action"], "outcome": outcome, "request_id": str(facts.get("request_id") or "")}
-    row_id = memory.log_learning_event(REQUEST, metadata=meta, **made)
-    rows = _of(memory)[2].get("rows")
-    if rows is not None:
-        rows.append(_row({**made, "id": row_id, "ts": time.time()}, meta, rows))
-        rows[-1]["meant"] = _meant(rows, len(rows) - 1)
+    with _rows_lock:
+        row_id = memory.log_learning_event(REQUEST, metadata=meta, **made)
+        rows = _of(memory)[2].get("rows")
+        if rows is not None:
+            row = _row({**made, "id": row_id, "ts": time.time()}, meta, rows)
+            rows.append(row)
+            row["meant"] = _meant(rows, len(rows) - 1)
     _review_when_idle(memory)
 
 
 def reacted(request_id: str, right: bool, memory: Any) -> None:
     """The user's next message said the reading, or what came of it, was right or wrong."""
-    memory.settle_learning_event(request_id, 1.0 if right else -1.0)
-    rows = _of(memory)[2].get("rows") or []
-    for n in [n for n, row in enumerate(rows) if row["request"] == request_id]:
-        rows[n]["reward"] = 1.0 if right else -1.0
-        rows[n]["meant"] = _meant(rows, n)
+    with _rows_lock:
+        memory.settle_learning_event(request_id, 1.0 if right else -1.0)
+        rows = _of(memory)[2].get("rows") or []
+        for n in [n for n, row in enumerate(rows) if row["request"] == request_id]:
+            rows[n]["reward"] = 1.0 if right else -1.0
+            rows[n]["meant"] = _meant(rows, n)
     _review_when_idle(memory)
 
 
@@ -113,19 +119,19 @@ def past(memory: Any = None) -> List[Dict[str, Any]]:
     (action, arguments), or None when nothing shows it)."""
     from eli.cognition.epistemics import DAYS
     memory, who, state = _of(memory)
-    held = state.get("rows")
-    if held is not None:
-        return held
-    rows: List[Dict[str, Any]] = []
-    for kept in memory.learning_events(REQUEST, user_id=who, since=time.time() - DAYS * 86400.0):
-        try:
-            rows.append(_row(kept, json.loads(kept.get("metadata") or "{}"), rows))
-        except (TypeError, ValueError):
-            continue
-    for n, row in enumerate(rows):
-        row["meant"] = _meant(rows, n)
-    state["rows"] = rows
-    return rows
+    with _rows_lock:
+        rows: Optional[List[Dict[str, Any]]] = state.get("rows")
+        if rows is None:
+            rows = []
+            for kept in memory.learning_events(REQUEST, user_id=who, since=time.time() - DAYS * 86400.0):
+                try:
+                    rows.append(_row(kept, json.loads(kept.get("metadata") or "{}"), rows))
+                except (TypeError, ValueError):
+                    continue
+            for n, row in enumerate(rows):
+                row["meant"] = _meant(rows, n)
+            state["rows"] = rows
+        return list(rows)
 
 
 def _disputed(row: Dict[str, Any]) -> bool:
@@ -440,6 +446,11 @@ def review(memory: Any = None) -> int:
     """ELI's reflection on how it read this user: a wording is kept for each reading the model, or a correction, got right
     (_kept_as_way), one the user objected to is dropped, and what is learnt from likeness is worked out again (_fit). How
     many wordings were kept."""
+    with _review_lock:
+        return _reviewed(memory)
+
+
+def _reviewed(memory: Any) -> int:
     import numpy as np
     from eli.runtime import ways
     memory, _who, state = _of(memory)
