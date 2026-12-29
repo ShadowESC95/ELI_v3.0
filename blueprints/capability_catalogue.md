@@ -634,7 +634,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `operator_actions.py` | 94 | Valid states and helpers for operator (proposal) actions: pending, approved, rejected, blocked, pending_confirmation. |
 | `operator_policy.py` | 60 | The valid operator policy modes: `proposal_only`, `operator_supervised`, `goal_driven`, `observe_only`. Only `observe_only` (silences the autonomy loop) and `goal_driven` (elevated + self-upgrade scheduling) have distinct behavior — `proposal_only`/`operator_supervised` are currently identical code paths. |
 | `portable_intent_contract.py` | 286 | Portable intent rules; hard-blocks document, code and analysis prompts from `PLAY_MEDIA`. The one reading of an "open ..." target that is a website (`web_open_target`) and of the window a command names (`window_target`). |
-| `route_contracts.py` | 578 | Small predicates that classify a request for the router; whether an action changes anything (`changes_something`), whether a sentence tells ELI to do what was matched in it (`fits`) and whether the action can act on what it was given (`cannot_take`). |
+| `route_contracts.py` | 584 | Small predicates that classify a request for the router; whether an action changes anything (`changes_something`), whether a sentence tells ELI to do what was matched in it (`fits`) and whether the action can act on what it was given (`cannot_take`). |
 | `router_enhanced.py` | 11 | Where a message is read into an action: `route(text)`. How it is read is in `routing/`: the whole message (`whole_message.py`), the order one command is read in (`reading_order.py`), the command parser (`command_parser.py`), then a reader for each kind of thing. |
 | `shell_gate.py` | 994 | Centralised shell-command safety gate, and the class of a command: reads, undoable, confirm, refused. |
 | `effectors/ai_mode.py` | 35 | `SET_AI_MODE` (reasoning-mode selection). |
@@ -652,7 +652,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `effectors/input_control.py` | 136 | Keyboard, mouse and clipboard. |
 | `effectors/jobs.py` | 150 | `CHECK_JOB`, `BACKGROUND_JOBS`. |
 | `effectors/mcp_tools.py` | 98 | `MCP_STATUS`, `MCP_TOOLS`, `MCP_CALL`. |
-| `effectors/media.py` | 1119 | Spotify, YouTube through mpv, MPRIS transport and audio ducking. |
+| `effectors/media.py` | 1120 | Spotify, YouTube through mpv, MPRIS transport and audio ducking. |
 | `effectors/memory_ops.py` | 473 | The store, recall, forget and profile actions over the one `Memory`. |
 | `effectors/misc.py` | 208 | `CHECK_CHRONAL_ALIGNMENT`, `DATA_FABRICATOR`, `SHOW_DIFF`. |
 | `effectors/notes.py` | 114 | `LIST_NOTES`, `NEW_NOTE`, `SEARCH_NOTES`, and the folder `WRITE_NOTE` writes into. |
@@ -785,7 +785,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `proposal_memory_bridge.py` | 64 | Bridge that records proposal outcomes into memory through safe calls. |
 | `proposal_models.py` | 48 | `ProposalRecord`: kind, payload, source, priority. |
 | `goal_execution.py` | 253 | One step of a goal: planned, put to the authority gate, run, recorded. |
-| `work_loop.py` | 1079 | Works a goal step by step until each thing it asks for is shown to be done. |
+| `work_loop.py` | 1101 | Works a goal step by step until each thing it asks for is shown to be done. |
 
 ## `coding/`
 | Module | Lines | Role |

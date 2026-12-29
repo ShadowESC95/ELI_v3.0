@@ -2269,6 +2269,14 @@ and where it decides whether a thing is done.
 statement can look like one. "Keep that in mind" and "don't forget it" were not read as pointing back at all.
 **Fix:** what counts is whether ELI would act on what was said before. If not, it is kept, whichever of these ways it is asked for.
 
+## "Find the files that mention X and move them" moved one and was called finished
+
+**Cause:** the check was asked about "move them" alone, and any step that had changed something counted as the move, also
+the one that saved a report while ELI was looking.
+**Fix:** it is asked with what "them" stands for, the files ELI worked out are counted against the ones a step has touched,
+and a step that only made new files has moved nothing. A small model can still fail to find the files: it then says it
+gave up.
+
 ## A task is given up as "no action of ELI's brings it further" after several steps, with a small context window
 
 **Cause:** the list of actions and what the steps gave filled the window, and the next choice was given the tokens left

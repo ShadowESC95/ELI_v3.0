@@ -429,10 +429,23 @@ def test_one_file_of_two_moved_is_seen_where_it_is_judged(tmp_path, monkeypatch)
         {"action": "READ_FILE", "args": {"path": f"{tmp_path}/shed.txt"}, "outcome": "done", "detail": "the rowan gate sticks"},
         {"action": "MOVE_FILE", "args": {"path": f"{tmp_path}/path.txt"}, "outcome": "done", "detail": "Moved path.txt", "changed": ["x"]}]}
     monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **kw: shown.append(prompt) or '{"proof": "", "it_is": "not done"}')
-    assert wl._judge(_Goal(objective=" and ".join(things), metadata={"work": work}), work) and things[1] not in work["met"]
+    goal = _Goal(objective=" and ".join(things), metadata={"work": work})
+    assert wl._judge(goal, work) and things[1] not in work["met"]
     now = shown[0].split("WHAT IS THERE NOW")[1]
     assert "rowan: a folder with 1 files: path.txt" in now and "rowan/path.txt, shed.txt" in now
     assert f"THE THING ASKED FOR: {things[0]} and {things[1]}\n" in shown[0], "asked of \"them\" alone, one file moved was all of it"
+    work["steps"].insert(1, {"action": "WORK_OUT", "args": {"question": "which"}, "outcome": "done", "detail": "path.txt and shed.txt"})
+    shown.clear()
+    assert wl._judge(goal, work) and things[1] not in work["met"] and not shown, "it can be counted, so the model is not asked"
+
+
+def test_a_report_eli_saved_is_not_the_move(tmp_path):
+    """"Finished" with nothing moved: the step that saved a report of the files had changed something."""
+    thing = f"move them into {tmp_path / 'gate'}"
+    report = {"action": "ANALYZE_PDF_FOLDER", "args": {}, "outcome": "done", "changed": ["/x/report.docx"], "made": ["/x/report.docx"]}
+    move = {"action": "MOVE_FILE", "args": {}, "outcome": "done", "changed": ["/x/a.txt", "/x/gate/a.txt"], "made": ["/x/gate/a.txt"]}
+    able = lambda *steps: wl._can_have_done(thing, _Goal(objective=thing), {"steps": list(steps), "kinds": {thing: wl._REMOVES}})
+    assert able(report) == [] and able(report, move) == [2]
 
 
 def test_of_the_files_worked_out_the_ones_left_alone_are_said(tmp_path):
@@ -448,6 +461,8 @@ def test_of_the_files_worked_out_the_ones_left_alone_are_said(tmp_path):
     assert said(found, moved("path.txt"), moved("shed.txt")) == "" == said(moved("path.txt"))
     written = {"action": "CREATE_FILE", "args": {"path": f"{tmp_path}/total.txt", "content": "3"}, "outcome": "done", "changed": ["x"]}
     assert said(found, written) == "", "a file made from them is nothing done to one of them"
+    told = {**found, "detail": "path.txt and shed.txt, not pond.txt"}
+    assert said(told, moved("path.txt")) == "", "only an answer that is the names and nothing else says which they are"
 
 
 def test_what_only_tells_how_things_are_is_not_a_thing_to_do(monkeypatch):

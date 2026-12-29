@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **217,122 lines across 664 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
+> **217,151 lines across 664 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
 > 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
@@ -38,7 +38,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | Package | Lines | Files | Role |
 |---|---:|---:|---|
 | `eli/runtime` | 36,361 | 105 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
-| `eli/execution` | 23,439 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 244 supported); `routing/` the intent stages `route()` delegates to |
+| `eli/execution` | 23,446 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 244 supported); `routing/` the intent stages `route()` delegates to |
 | `eli/gui` | 26,897 | 65 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, startup and first-boot wizard |
 | `eli/cognition` | 26,666 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
 | `eli/kernel` | 15,112 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
@@ -48,7 +48,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | `eli/world` | 7,933 | 36 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
 | `eli/plugins` | 6,127 | 33 | Plugin manager, marketplace client, bundled plugins |
 | `eli/tools` | 5,947 | 25 | Image engine, news, capability registry, document tools |
-| `eli/planning` | 5,400 | 22 | Proactive daemon, habit scheduler, job, proposal and attention queues |
+| `eli/planning` | 5,422 | 22 | Proactive daemon, habit scheduler, job, proposal and attention queues |
 | `eli/learning` | 3,912 | 14 | LoRA self-training pipeline |
 | `eli/integrations` | 4,134 | 18 | Ollama client, MCP client and server, cross-platform media, MPRIS |
 | `eli/coding` | 2,720 | 15 | `CodeAgent`: plan → search → verify → repair |

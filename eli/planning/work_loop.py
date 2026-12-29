@@ -183,16 +183,17 @@ def _been_at(steps: List[Dict[str, Any]]) -> str:
 
 
 def _still_untouched(goal, steps: List[Dict[str, Any]]) -> str:
-    """Of the files ELI last worked out to be the ones, those no step has done anything to since, once one of them has had
-    something done to it: two were to be moved, one was, and both were called done."""
+    """Of the files ELI last worked out to be the ones (an answer that is their names and nothing else), those no step has
+    done anything to since, once one of them has had something done to it: two were to be moved, one was, and both were
+    called done."""
     found = max((n for n, s in enumerate(steps, 1) if s.get("action") == _THINKS and s.get("outcome") == "done"), default=0)
     since = [s for s in steps[found:] if s.get("outcome") == "done" and s.get("changed")]
     if not found or not since:
         return ""
-    worked_out, been = str(steps[found - 1].get("detail") or ""), _been_at(since)
-    left = [path.name for path in _named(goal, worked_out) if path.name not in been]
-    begun = any(name in worked_out for s in since for v in (s.get("args") or {}).values() if (name := os.path.basename(str(v))))
-    return f"Of what step {found} worked out, no step has done anything yet to: {', '.join(left)}" if left and begun else ""
+    worked_out = {os.path.basename(word) for word in re.split(r"[\s,;&]+", str(steps[found - 1].get("detail") or "")) if word} - {"and"}
+    begun = worked_out & {os.path.basename(str(v)) for s in since for v in (s.get("args") or {}).values()}
+    left = {path.name for path in _named(goal, " ".join(sorted(worked_out)))} - begun
+    return f"Of what step {found} worked out, no step has done anything yet to: {', '.join(sorted(left))}" if begun and left | begun == worked_out and left else ""
 
 
 def _there_now(goal, text: str, work: Optional[Dict[str, Any]] = None) -> str:
@@ -241,11 +242,13 @@ def _state_of(goal) -> Dict[str, str]:
 
 def _changed(goal, step: Dict[str, Any]) -> List[str]:
     """What a step changed on disk: what the record of changes kept for it (eli/runtime/undo.py), and each path the task
-    names that is not as it was before the step, as what a program it ran wrote is not in the record."""
+    names that is not as it was before the step, as what a program it ran wrote is not in the record. The files that were
+    not there before are kept in step["made"]."""
     from eli.runtime.undo import entries
     before, since = step.pop("before", None), int(step["at"] * 1e9)
-    kept = {change["path"] for entry in entries() if entry.get("goal") == goal.goal_id and entry.get("ended", 0) >= since
-            for change in entry.get("changes") or []}
+    changes = [change for entry in entries() if entry.get("goal") == goal.goal_id and entry.get("ended", 0) >= since
+               for change in entry.get("changes") or []]
+    kept, step["made"] = {change["path"] for change in changes}, sorted({change["path"] for change in changes if not change.get("kept")})
     if before is not None:
         now = _state_of(goal)
         kept |= {path for path in {*before, *now} if before.get(path) != now.get(path)}
@@ -255,9 +258,9 @@ def _changed(goal, step: Dict[str, Any]) -> List[str]:
 def _can_have_done(thing: str, goal, work: Dict[str, Any]) -> List[int]:
     """The steps that worked and could have done the thing, by what kind of thing it is (read once, from its words):
     one that makes, changes or removes something needs a step that changed something (_changed) and leaves every path
-    it names there; one that runs something needs a step that ran a line; one that reads or runs something needs steps
-    that were at every file it names; one that finds something out needs a step that changed nothing, where there is
-    one."""
+    it names there, and to remove or move, more than files it made; one that runs something needs a step that ran a line;
+    one that reads or runs something needs steps that were at every file it names; one that finds something out needs a
+    step that changed nothing, where there is one."""
     from eli.cognition import gguf_inference
     from eli.memory.document_index import paths_said
     from eli.runtime.action_outcomes import SHELL_ACTIONS
@@ -277,6 +280,8 @@ def _can_have_done(thing: str, goal, work: Dict[str, Any]) -> List[int]:
         kind == _FINDS or (s.get("action") in SHELL_ACTIONS if kind == _RUNS else bool(s.get("changed"))))]
     if kind == _FINDS:
         able = [n for n in able if not work["steps"][n - 1].get("changed")] or able
+    if kind == _REMOVES:   # a report ELI saved for itself while it looked counted as the move
+        able = [n for n in able if set(work["steps"][n - 1]["changed"]) - set(work["steps"][n - 1].get("made") or [])]
     if kind == _RUNS:
         able = [n for n in able if all(_runs(work["steps"][n - 1], path) for path in _run_named(thing, goal, work))]
     if kind in (_FINDS, _RUNS):
@@ -379,6 +384,8 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
         """Mark it when it has been done. False when the model could not be asked."""
         nonlocal after
         before = things[things.index(thing) - 1] if ordered and thing != things[0] and points_at_what_came_before(thing) else ""
+        if before and _still_untouched(goal, work["steps"]):
+            return True
         verdict = _verdict(goal, work, f"{before} and {thing}" if before else thing, _there_now(goal, thing, work), since)
         if verdict is None:
             return False

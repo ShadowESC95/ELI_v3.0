@@ -134,7 +134,7 @@ jobs:
           c = TestClient(app, base_url="http://127.0.0.1")
           eps = [
               "/v1/cognition/orchestration", "/v1/home/mesh/status", "/v1/home/mesh/ping",
-              "/v1/system", "/v1/tasks", "/v1/autonomy/goals", "/v1/net", "/v1/net/egress",
+              "/v1/system", "/v1/tasks", "/v1/autonomy/work", "/v1/net", "/v1/net/egress",
               "/v1/capabilities", "/v1/devices", "/v1/home/scenes", "/v1/home/sun",
               "/v1/research/corpora", "/v1/audit", "/v1/connect", "/v1/media",
           ]

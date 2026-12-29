@@ -129,3 +129,12 @@ def test_the_bootstrap_seeds_the_databases_where_eli_keeps_them_not_the_checkout
     assert boot._ensure_db_stores() is True
     assert not (clone / "artifacts").exists()
     assert all((db_dir() / name).exists() for name in _DBS)
+
+
+def test_every_address_the_smoke_job_asks_for_is_one_the_server_has():
+    """A renamed address passed every test here and stopped the release on all five machines."""
+    import re
+    from api.server import app
+    asked = re.findall(r'"(/v1/[\w/-]+)"', (H.REPO / ".github/workflows/cross-platform-smoke.yml").read_text(encoding="utf-8"))
+    has = {route.path for route in app.routes}
+    assert asked and not [a for a in asked if a not in has]

@@ -111,7 +111,7 @@ in a window so the phone URL + token are visible).
 | POST | `/v1/voice/tts` | **token** | Render text to WAV with the local voice (returned, not played on host) |
 | GET/POST | `/v1/settings` | **token** | ELI's settings, in groups (the Settings tab) |
 | GET | `/v1/model` · `/v1/models` · `/v1/models/installed` | **token** | The loaded model and the installed ones |
-| GET/POST | `/v1/tasks/*` · `/v1/autonomy/goals` | **token** | Scheduled tasks and ELI's goals |
+| GET/POST | `/v1/tasks/*` · `/v1/autonomy/work` | **token** | Scheduled tasks and ELI's goals |
 | GET | `/v1/capabilities` · `/v1/cognition/orchestration` | **token** | What ELI can do; how a turn was orchestrated |
 | GET | `/v1/mcp/status` · `/v1/mcp/tools` | **token** | The MCP servers ELI is connected to and their tools |
 | GET | `/v1/net` · `/v1/net/egress` · `/v1/connectivity/*` | **token** | Internet access, what went out, Wi‑Fi and audio devices |
