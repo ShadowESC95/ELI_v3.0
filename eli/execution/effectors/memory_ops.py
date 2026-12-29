@@ -38,7 +38,7 @@ def _when_said_answer(a: str, topic: str, turn_args: Optional[Dict[str, Any]] = 
     or the answer would list them."""
     import time as _t
     from eli.cognition.evidence_format import age_label, row_time
-    from eli.execution.router_enhanced import when_said_topic
+    from eli.execution.routing.when_said import when_said_topic
     from eli.memory import get_memory
     from eli.runtime.conversation_thread import last_subject
     mem = get_memory()

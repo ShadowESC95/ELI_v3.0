@@ -1,8 +1,4 @@
-"""Router helper utilities — path/URL/int extraction + normalisation.
-
-Pure leaf helpers lifted from router_enhanced.py (v3 modularisation). No router
-back-references; imported back so the dispatch is unchanged.
-"""
+"""What the readers share: a route as they give it (_mk), a message without stray characters, and whether a word is a web address."""
 from __future__ import annotations
 
 import re

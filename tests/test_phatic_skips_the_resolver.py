@@ -125,7 +125,7 @@ def test_compound_phatic_beats_self_report_router():
 
 def test_casual_notice_changes_recently_not_self_report():
     from eli.execution.router_enhanced import route_intent
-    r = route_intent("notice any changes recently?", context=[])
+    r = route_intent("notice any changes recently?")
     assert r.get("action") != "SELF_REPORT", r
     from eli.kernel.engine import _phatic_rapport_style_rule as rule
 

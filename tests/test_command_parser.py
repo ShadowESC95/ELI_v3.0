@@ -108,9 +108,8 @@ def test_a_literal_names_its_action_in_the_action_s_own_words():
 
 
 def _without_parser(monkeypatch):
-    import eli.execution.router_enhanced as rh
-    monkeypatch.setattr(rh, "_ELI_ROUTE_PRIORITY_STAGES",
-                        tuple(s for s in rh._ELI_ROUTE_PRIORITY_STAGES if s[0] != "parser"))
+    import eli.execution.routing.reading_order as rh
+    monkeypatch.setattr(rh, "READERS", tuple(s for s in rh.READERS if s[0] != "parser"))
     monkeypatch.setattr(rh, "INTENT_STAGES", tuple(s for s in rh.INTENT_STAGES if s[0] != "command_parser_tail"))
 
 
@@ -604,8 +603,8 @@ def test_the_command_language_reads_every_message_before_any_rule():
     """The parser's sure pass ran inside the core router, after forty earlier stages had read the words. It now
     reads first, behind only the stages that need the conversation's state (an open confirmation, a linked
     page); its verb frames still read after the rules."""
-    import eli.execution.router_enhanced as rh
-    names = [n for n, _ in rh._ELI_ROUTE_PRIORITY_STAGES]
+    from eli.execution.routing.reading_order import READERS
+    names = [n for n, _ in READERS]
     assert "parser" in names and names.index("parser") < names.index("mcp_explicit")
     assert names.index("parser") > names.index("pending_proposal_confirm")
     assert route("open https://example.com")["meta"]["priority_pipeline_stage"] == "parser"

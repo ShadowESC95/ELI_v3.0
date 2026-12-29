@@ -47,13 +47,13 @@ def test_list_includes_scheduled():
 
 
 def test_schedule_router_prepass_routes_and_skips():
-    from eli.execution.router_enhanced import _eli_schedule_prepass
+    from eli.execution.routing.work_for_later import work_for_later
     for q in ["research the Riemann hypothesis overnight", "build a todo app at 2am",
               "design me a new element overnight", "upgrade yourself tonight"]:
-        r = _eli_schedule_prepass(q)
+        r = work_for_later(q)
         assert r and r["action"] == "SCHEDULE_TASK"
     for q in ["what's on tonight?", "hey how's it going", "play music"]:
-        assert _eli_schedule_prepass(q) is None
+        assert work_for_later(q) is None
 
 
 def test_infer_kind():

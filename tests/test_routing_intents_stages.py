@@ -43,7 +43,7 @@ def test_stages_pass_by_returning_none():
 def test_each_stage_is_reachable_and_owns_its_intent(stage_name, text, action):
     """Every stage is actually reached through route() — an unreachable stage
     would mean an earlier guard swallowed its whole family."""
-    import eli.execution.router_enhanced as R
+    from eli.execution.router_enhanced import route
     from eli.execution.routing.intents import INTENT_STAGES
 
     stage = dict(INTENT_STAGES)[stage_name]
@@ -51,7 +51,7 @@ def test_each_stage_is_reachable_and_owns_its_intent(stage_name, text, action):
     assert direct is not None, f"{stage_name} did not claim {text!r}"
     assert direct["action"] == action
 
-    via_route = R._route_core(text)
+    via_route = route(text)
     assert via_route["action"] == action
 
 

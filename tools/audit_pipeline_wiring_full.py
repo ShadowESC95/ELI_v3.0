@@ -8,20 +8,10 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ROUTER = ROOT / "eli/execution/router_enhanced.py"
+ROUTER = ROOT / "eli/execution/routing/whole_message.py"
 EXECUTOR = ROOT / "eli/execution/executor_enhanced.py"
 ENGINE = ROOT / "eli/kernel/engine.py"
 ORCH = ROOT / "eli/cognition/orchestrator.py"
-
-
-def _extract_router_stages(src: str) -> list[str]:
-    m = re.search(r"_ELI_ROUTE_PRIORITY_STAGES\s*=\s*_eli_route_priority_stages\(\)", src)
-    if not m:
-        return []
-    start = src.find("def _eli_route_priority_stages():")
-    end = src.find("_ELI_ROUTE_PRIORITY_STAGES = _eli_route_priority_stages()", start)
-    block = src[start:end]
-    return re.findall(r'\("([a-zA-Z0-9_]+)",\s*_stage_[a-zA-Z0-9_]+\)', block)
 
 
 def _extract_executor_mw(src: str) -> list[str]:
@@ -112,7 +102,8 @@ def main() -> int:
     engine_src = ENGINE.read_text(encoding="utf-8", errors="replace")
     orch_src = ORCH.read_text(encoding="utf-8", errors="replace")
 
-    router_stages = _extract_router_stages(router_src)
+    from eli.execution.routing.reading_order import READERS
+    router_stages = [name for name, _reader in READERS]
     executor_mw = _extract_executor_mw(exec_src)
     engine_mw = _extract_engine_mw_markers(engine_src)
     orch_stage_keys = _extract_orch_stage_keys(orch_src)
@@ -142,7 +133,7 @@ def main() -> int:
     exec_mod = importlib.import_module("eli.execution.executor_enhanced")
     engine_mod = importlib.import_module("eli.kernel.engine")
 
-    if not getattr(router_mod, "_ELI_ROUTE_PRIORITY_STAGES", ()):
+    if not router_stages:
         failures.append("Router stage table missing")
     if not getattr(exec_mod, "_ELI_EXECUTOR_MIDDLEWARE_TABLE", ()):
         failures.append("Executor middleware table missing")
@@ -165,7 +156,6 @@ def main() -> int:
             failures.append(f"Route mismatch for {prompt!r}: expected {expected}, got {got}")
 
     print("=== Runtime Flags ===")
-    print(f"router stages={[name for name, _st in getattr(router_mod, '_ELI_ROUTE_PRIORITY_STAGES', ())]}")
     print(f"executor middleware={[name for name, _mw in getattr(exec_mod, '_ELI_EXECUTOR_MIDDLEWARE_TABLE', ())]}")
     try:
         print(f"router.route bound to line {inspect.getsourcelines(router_mod.route)[1]}")

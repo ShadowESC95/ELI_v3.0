@@ -23,12 +23,12 @@ def _eli_asked() -> bool:
 
 def _is_a_word(said: str) -> bool:
     """A word of ELI's commands, of grammar or of talk, so no name: "Open", "Something", "Okay"."""
-    from eli.execution.router_enhanced import _A_WORD_THAT_SAYS_IT_ALL
+    from eli.execution.routing.courtesy import A_WORD_THAT_SAYS_IT_ALL
     from eli.execution.routing.command_parser import _FUNCTION_WORDS
     from eli.runtime.command_splitter import COMMAND_VERBS
     from eli.runtime.identity_validation import normalize_identity_candidate
     low = said.lower()
-    return not normalize_identity_candidate(said, max_words=1) or low in COMMAND_VERBS or low in _FUNCTION_WORDS or bool(_A_WORD_THAT_SAYS_IT_ALL.match(low))
+    return not normalize_identity_candidate(said, max_words=1) or low in COMMAND_VERBS or low in _FUNCTION_WORDS or bool(A_WORD_THAT_SAYS_IT_ALL.match(low))
 
 
 def gives_a_name(text: str) -> Optional[Dict[str, Any]]:

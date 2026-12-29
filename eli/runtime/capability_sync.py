@@ -180,7 +180,7 @@ def _ast_extract_supported_actions(source: str) -> Set[str]:
 
 def _extract_router_intents(router_source: str) -> Set[str]:
     """
-    Extract action names from router_enhanced.py by finding all
+    Extract action names from the router's source by finding all
     _mk("ACTION", ...) calls and {"action": "ACTION", ...} dicts.
     """
     intents: Set[str] = set()

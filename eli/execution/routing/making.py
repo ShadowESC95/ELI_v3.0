@@ -47,8 +47,8 @@ _BY_THE_AGENT = {"use_gguf_only": True, "forbid_ollama": True}
 def _written(raw: str) -> Dict[str, Any]:
     """The program a message describes, written now or at the time it says."""
     from eli.execution.portable_intent_contract import infer_script_language
-    from eli.execution.router_enhanced import _eli_schedule_prepass
-    return _eli_schedule_prepass(raw) or _mk("GENERATE_SCRIPT", {"description": raw, **_BY_THE_AGENT, "language": infer_script_language(raw)}, 0.97, matched_by="parser.write_program")
+    from eli.execution.routing.work_for_later import work_for_later
+    return work_for_later(raw) or _mk("GENERATE_SCRIPT", {"description": raw, **_BY_THE_AGENT, "language": infer_script_language(raw)}, 0.97, matched_by="parser.write_program")
 
 
 def _the_program(raw: str, told: str) -> Optional[Dict[str, Any]]:

@@ -470,7 +470,7 @@ def _eli_source_names() -> frozenset:
 def names_eli(text: Any) -> bool:
     """Whether a message names ELI as what it is about: "your", "you" (past the frame that asks
     something of ELI: "can you", "do you know"), "ELI", or one of ELI's own source files
-    ("router_enhanced", "eli/core/paths.py", "executor_enhanced.py")."""
+    ("route_contracts", "eli/core/paths.py", "executor_enhanced.py")."""
     said = _ASKING_FRAME.sub(" ", str(text or ""))
     if _ADDRESSED.search(said):
         return True

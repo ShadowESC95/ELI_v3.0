@@ -8,13 +8,14 @@ import os
 
 os.environ.setdefault("ELI_TEST_MODE", "1")
 
-from eli.execution.router_enhanced import _eli_shell_prepass, route
+from eli.execution.router_enhanced import route
+from eli.execution.routing.when_said import timestamps_to_check
 
 
 def test_a_broad_memory_summary_request_is_not_misrouted_as_a_timestamp_complaint():
     msg = ("hey bud, how are you feeling? what exctly have we been discussing the past 14 days "
            "(check memory, logs, timestamps, etc.), please summarise everything please pal")
-    assert _eli_shell_prepass(msg) is None
+    assert timestamps_to_check(msg) is None
     r = route(msg)
     assert r.get("action") != "TIMESTAMP_DIAG"
 
@@ -25,5 +26,5 @@ def test_a_genuine_timestamp_complaint_still_routes_to_the_diagnostic():
         "can you check the timestamp, it looks wrong",
         "investigate this timestamp issue",
     ):
-        assert _eli_shell_prepass(msg) is not None, msg
-        assert _eli_shell_prepass(msg)["action"] == "TIMESTAMP_DIAG"
+        assert timestamps_to_check(msg) is not None, msg
+        assert timestamps_to_check(msg)["action"] == "TIMESTAMP_DIAG"

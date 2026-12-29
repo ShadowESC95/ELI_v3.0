@@ -53,7 +53,7 @@ def test_resolve_targets_named_and_alias():
     assert any(p.name == "orchestrator.py" for p in dotted)
 
     alias = CE.resolve_targets("review the router for bugs")
-    assert any(p.name == "router_enhanced.py" for p in alias)
+    assert any(p.name == "reading_order.py" for p in alias)
 
 
 def test_resolve_targets_default_sweep_is_capped():

@@ -243,3 +243,27 @@ def web_search(cmd: Any, confidence: float) -> Optional[Dict[str, Any]]:
     query = expand_web_query(query)
     return _mk("WEB_SEARCH" if named or _net_is_on() else "OPEN_BROWSER", {"query": query}, confidence, matched_by="parser.search",
                entities={"query": query})
+
+
+LINK_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
+_OPEN_LINK_RE = re.compile(r"^\s*(?:open|launch|visit|browse|go\s+to|navigate\s+to|show)\b", re.I)
+
+
+def linked_page(raw: str):
+    """A link with a question or request about it ("<link> --> what do you think?", "summarise
+    this <link>"): the page is read (WEB_FETCH) and the reply answers from it. Answered as pasted
+    text, ELI said it could not browse the web. A link on its own, or with "open"/"go to", is left
+    to the rules that open it."""
+    m = LINK_RE.search(raw or "")
+    if not m:
+        return None
+    url = m.group(0).rstrip(".,;:!?")
+    rest = re.sub(r"[-=]+>|<[-=]+|[\s,;:]+", " ", (raw[:m.start()] + " " + raw[m.end():])).strip()
+    if not rest or _OPEN_LINK_RE.match(rest) or len(rest.split()) > 40:
+        return None
+    from eli.runtime.command_splitter import is_request, starts_with_command
+    asks = "?" in rest or bool(re.match(r"(?:what|how|why|who|which|is|are|does|do|can|could|would|should)\b",
+                                        rest, re.I))
+    if not (asks or starts_with_command(rest, after_lead=True) or is_request(rest)):
+        return None
+    return _mk("WEB_FETCH", {"url": url}, 0.95, matched_by="web.read_linked_page", entities={"url": url})

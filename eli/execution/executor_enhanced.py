@@ -188,7 +188,7 @@ def _canonical_runtime_file_map() -> Dict[str, Path]:
         'gguf_inference':   ['cognition/gguf_inference.py'],
         'memory':           ['memory/memory.py'],
         'memory_init':      ['memory/__init__.py'],
-        'router':           ['execution/router_enhanced.py'],
+        'router':           ['execution/routing/reading_order.py'],
         'executor':         ['execution/executor_enhanced.py'],
         'gui':              ['gui/main_window/window.py'],
         'runtime_settings': ['core/runtime_settings.py'],

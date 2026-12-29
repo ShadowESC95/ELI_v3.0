@@ -128,5 +128,7 @@ def test_phase71_executor_uses_canonical_middleware_table():
 def test_phase71_router_uses_explicit_priority_pipeline():
     from eli.execution import router_enhanced as mod
 
-    assert mod.route is mod._eli_priority_route and mod.classify is mod.route
-    assert "parser" in dict(mod._ELI_ROUTE_PRIORITY_STAGES)
+    from eli.execution.routing import reading_order, whole_message
+
+    assert mod.route is whole_message.route and mod.classify is mod.route
+    assert "parser" in dict(reading_order.READERS)

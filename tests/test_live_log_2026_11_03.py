@@ -7,7 +7,8 @@ import time
 
 import pytest
 
-from eli.execution.router_enhanced import route, when_said_topic
+from eli.execution.router_enhanced import route
+from eli.execution.routing.when_said import when_said_topic
 from eli.runtime.command_splitter import instruction, sentences
 
 

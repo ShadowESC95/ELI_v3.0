@@ -2586,7 +2586,7 @@ class FileCodeAgent(_BaseAgent):
                 "memory":            "memory/memory.py",
                 "vector_store":      "memory/vector_store.py",
                 "memory_init":       "memory/__init__.py",
-                "router":            "execution/router_enhanced.py",
+                "router":            "execution/routing/reading_order.py",
                 "executor":          "execution/executor_enhanced.py",
                 "gui_window":        "gui/main_window/window.py",
                 "core_paths":        "core/paths.py",

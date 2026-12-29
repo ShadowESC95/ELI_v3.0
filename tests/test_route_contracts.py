@@ -197,10 +197,11 @@ def test_every_stage_that_changes_something_is_held_to_the_fit_test():
 
 def test_a_final_contract_never_turns_talk_into_an_action():
     """One ran after the fit test and turned a statement into a song request."""
-    from eli.execution.router_enhanced import _eli_route_apply_post_contracts, route
+    from eli.execution.router_enhanced import route
+    from eli.execution.routing.reading_order import _finished
     for said in ("you did not open the folder i asked for", "firefox", "spotify", "play", "hmm"):
         talk = {"action": "CHAT", "args": {"message": said}, "confidence": 0.25, "meta": {}}
-        assert _eli_route_apply_post_contracts(said, talk)["action"] in ("CHAT", "NOOP"), said
+        assert _finished(said, talk)["action"] in ("CHAT", "NOOP"), said
     assert route("you did not open the folder i asked for")["action"] == "CHAT"
     assert route("play golden hour by jvke")["action"] == "PLAY_MEDIA"
 

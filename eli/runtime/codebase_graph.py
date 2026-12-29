@@ -18,8 +18,8 @@ from eli.core.paths import project_root as _repo_root
 log = logging.getLogger(__name__)
 
 _COMPONENTS: Dict[str, Tuple[str, str]] = {
-    "router":         ("eli/execution/router_enhanced.py",
-                       "Maps user input to an action + args (regex-first priority pipeline, LLM-intent fallback)."),
+    "router":         ("eli/execution/routing",
+                       "Reads a message into an action and its arguments: the command parser, readers of one kind of thing each, then the model."),
     "executor":       ("eli/execution/executor_enhanced.py",
                        "Runs an action and produces the side effects / grounded result (dispatches to effectors)."),
     "engine":         ("eli/kernel/engine.py",

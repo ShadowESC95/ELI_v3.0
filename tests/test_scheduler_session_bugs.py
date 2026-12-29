@@ -22,7 +22,7 @@ from datetime import datetime
 import pytest
 
 from eli.core.when import parse_when
-from eli.execution.router_enhanced import _eli_schedule_prepass as prepass
+from eli.execution.routing.work_for_later import work_for_later as prepass
 
 
 NOW = datetime(2026, 8, 1, 8, 44, 56)

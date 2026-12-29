@@ -85,9 +85,7 @@ def _contract_counts() -> Dict[str, Any]:
         out["agent_bus_error"] = f"{type(exc).__name__}: {exc}"
 
     try:
-        from eli.execution import router_enhanced as router
-
-        stages = getattr(router, "_ELI_ROUTE_PRIORITY_STAGES", ()) or ()
+        from eli.execution.routing.reading_order import READERS as stages
         out["router_priority_pipeline"] = bool(stages)
         out["router_priority_stage_count"] = len(stages)
         out["router_stage_names"] = [str(name) for name, _fn in stages]

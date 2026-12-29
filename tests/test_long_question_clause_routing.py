@@ -2,10 +2,8 @@
 report?"), and a question about ELI is not a thing to schedule."""
 import pytest
 
-from eli.execution.router_enhanced import (
-    _QUESTION_RX,
-    route,
-)
+from eli.execution.router_enhanced import route
+from eli.execution.routing.work_for_later import _QUESTION_RX
 
 
 def _action(text):

@@ -500,7 +500,7 @@ class ProactiveDaemon:
 
         code_files = [
             self.package_root / "execution" / "executor_enhanced.py",
-            self.package_root / "execution" / "router_enhanced.py",
+            *sorted((self.package_root / "execution" / "routing").glob("*.py")),
             self.package_root / "kernel" / "engine.py",
         ]
 

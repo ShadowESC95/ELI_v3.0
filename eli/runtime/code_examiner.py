@@ -58,7 +58,7 @@ TIER_CONF = {1: 0.95, 2: 0.70, 3: 0.40}
 
 _MODULE_ALIASES = {
     "orchestrator": "eli/cognition/orchestrator.py",
-    "router": "eli/execution/router_enhanced.py",
+    "router": "eli/execution/routing/reading_order.py",
     "executor": "eli/execution/executor_enhanced.py",
     "engine": "eli/kernel/engine.py",
     "memory": "eli/memory/memory.py",
@@ -74,7 +74,7 @@ _MODULE_ALIASES = {
 }
 
 _CORE_FALLBACK = [
-    "eli/execution/router_enhanced.py",
+    "eli/execution/routing/reading_order.py",
     "eli/execution/executor_enhanced.py",
     "eli/kernel/engine.py",
     "eli/cognition/orchestrator.py",

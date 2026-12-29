@@ -742,8 +742,8 @@ def test_a_play_after_a_complaint_searches_for_the_song_alone():
 
 
 def test_the_same_command_with_more_words_than_the_instruction_does_not_carry_it():
-    from eli.execution import router_enhanced as r
+    from eli.execution.routing import whole_message as r
     told = {"action": "PLAY_MEDIA", "args": {"query": "golden hour by jvke", "target": "spotify"}}
     whole = {"action": "PLAY_MEDIA", "args": {"query": "ugh man play golden hour by jvke", "target": "spotify"}}
-    assert not r._eli_carried_by("play golden hour by jvke", told, whole)
-    assert r._eli_carried_by("play golden hour by jvke", told, dict(told))
+    assert not r._carried_by("play golden hour by jvke", told, whole)
+    assert r._carried_by("play golden hour by jvke", told, dict(told))

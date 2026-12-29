@@ -77,12 +77,12 @@ def _talked_of(raw: str) -> Optional[Dict[str, Any]]:
     """A look back at what was said in a period or just now: the conversation itself answers it."""
     from eli.cognition.correction_patterns import refers_to_earlier_reply
     from eli.cognition.query_planner import parse_window
-    from eli.execution.router_enhanced import _is_time_recall_query
+    from eli.execution.routing.when_said import asks_what_was_said_then
     if refers_to_earlier_reply(raw) and re.search(r"\b(?:summar\w*|recap\w*|break\s*down|go\s+over|run\s+through|what\s+(?:has|have|had|was|were)?\s*(?:been\s+)?(?:said|happening|going\s+on|discussed))\b", raw, re.I):
         return _mk("CHAT", {"message": raw}, 0.95, matched_by="conversation.recap")
     if _DO_YOU_REMEMBER.search(raw):
         return _mk("CHAT", {"message": raw}, 0.98, matched_by="memory.temporal_recall_as_chat") if parse_window(raw) else _recalled(raw, "recall_conversation")
-    if _is_time_recall_query(raw, raw.lower()):
+    if asks_what_was_said_then(raw, raw.lower()):
         return _mk("CHAT", {"message": raw}, 0.98, matched_by="memory.temporal_recall_as_chat")
     return None
 
@@ -102,7 +102,7 @@ def _its_own_state(raw: str) -> Optional[Dict[str, Any]]:
 
 def remembered(text: str) -> Optional[Dict[str, Any]]:
     """The route for a message that keeps, recalls or forgets something, or asks when it was said; None for any other."""
-    from eli.execution.router_enhanced import when_said_topic
+    from eli.execution.routing.when_said import when_said_topic
     from eli.execution.routing.command_parser import _instruction
     raw = str(text or "").strip()
     told = _instruction(raw).strip()

@@ -5,7 +5,7 @@ The command language: a sentence read as what it tells ELI to do.
 
 A command has a form: something in front of it (a greeting, "could you", "please"), a verb, what
 the verb is about, and what qualifies it ("on spotify", "for five minutes", "at 7am", "again").
-The rules in router_enhanced and its stages each know one phrasing of one command as a pattern
+The rules of the other readers (reading_order.py) each know one phrasing of one command as a pattern
 over its words; this reads the form first, so a request the patterns have not met ("could you
 fire up spotify", "set a timer for twenty minutes", "jot down that ...", "close it") is understood
 by its parts and carried to the action the catalogue gives those parts.
@@ -427,8 +427,8 @@ def _instruction(text: str) -> str:
     said = instruction(str(text or ""))
     if not said:
         return ""
-    from eli.execution.router_enhanced import _without_courtesy
-    asked = _without_courtesy(said).strip(" .,!;:")
+    from eli.execution.routing.courtesy import without_courtesy
+    asked = without_courtesy(said).strip(" .,!;:")
     return _LET_ME_HAVE.sub("give me ", _LET_ME_SEE.sub("show me ", asked, count=1), count=1)
 
 
@@ -1465,11 +1465,11 @@ def talk(text: str) -> str:
                                                    rejects_reply, split_pasted)
     from eli.kernel.stages._common import _is_brief_phatic_prompt
     from eli.runtime import command_splitter as splitter
-    from eli.execution.router_enhanced import _LINK_RE
+    from eli.execution.routing.lookups import LINK_RE
     said = str(text or "")
     own = split_pasted(said)[0]
     low = " ".join(own.lower().split())
-    if not low or _LINK_RE.search(own):
+    if not low or LINK_RE.search(own):
         return ""
     if reacts_to_supplied(said):
         why = "a reaction to what was supplied"
@@ -1622,7 +1622,7 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
     """A route for the command a sentence is, under the first frame that fits its parts. With
     `strict`, only what the parser is sure of, which runs before the rules: frames whose object is an
     atom. The verb frames that take any object (an app, a search, something to play) wait for the rules,
-    and a catalogue phrase said whole has the last word over them (router_enhanced: catalogue_phrase).
+    and a catalogue phrase said whole has the last word over them (reading_order.py: catalogue_phrase).
     `literals=False` reads frames only. None leaves the sentence to the rules."""
     if echoes_elis_prompt(raw):
         return None
@@ -1688,7 +1688,7 @@ def route_command(text: str, raw: str, low: str, text_l: str, *, strict: bool = 
 
 
 def route_command_tail(text: str, raw: str, low: str, text_l: str) -> Optional[Dict[str, Any]]:
-    """The verb frames after the rules: what they left. A catalogue phrase said whole is router_enhanced's last word."""
+    """The verb frames after the rules: what they left. A catalogue phrase said whole has the last word (reading_order.py)."""
     line = shell_line(raw, any_program=True)
     if line and not re.search(r"\b(?:script|function|program|code)\b", line, re.I):
         return _mk("SHELL_EXEC", {"cmd": line}, 0.95, matched_by="parser.shell_line", entities={"cmd": line})
