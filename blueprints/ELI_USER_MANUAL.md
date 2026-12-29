@@ -362,8 +362,8 @@ topic, not only reminders.
 - An offer lapses after 30 minutes, or as soon as ELI says something else.
 
 ### ⏰ Reminders, timers, calendar, scheduling
-- "set an alarm for 7am" · "set a timer for 10 minutes" · "remind me at 4pm to go over my slides" ·
-  "remind me in 20 minutes to stretch"
+- "set an alarm for 7am" · "wake me up at 7am on friday" · "set a timer for 10 minutes" · "wake me in 20
+  minutes" · "remind me at 4pm to go over my slides" · "remind me in 20 minutes to stretch"
 - **Calendar.** ELI keeps its own calendar on your machine: no account, nothing leaves the
   computer. "add dentist appointment on friday at 2:30pm to my calendar" · "what's on today?" ·
   "what have I got on this week?". A timed event gets a reminder 30 minutes before and one at the
@@ -939,20 +939,26 @@ foot of the page, or with **OK** in the start-up window.
 modes, voice, tools and memory.
 
 1. Install Ollama (`https://ollama.com/download`).
-2. Choose **Ollama** at start-up, on the Models page (**Set up Ollama…**) or with ⚙ in the toolbar.
-3. In that window: **Start** the server if it is not running, take a model from the list or type a
-   name from Ollama's library and press **Get a model**, then **Use this model**.
+2. Press **Ollama: OFF** in the toolbar. It turns to **Ollama: ON** once the server is ready.
+3. Take a model from the list beside it. **⚙** downloads others and sets the address.
 
-**Starting and stopping.** The same window starts and stops the server. When ELI closes it stops a
-server it started. One that was already running (a system service, Ollama's own app) is left alone.
+At start-up you can also set **Provider** to **Ollama**; if it is off, ELI asks whether to start it.
+
+**Starting and stopping is yours.** ELI starts the server only when you press the switch, **Start** in the
+⚙ window, or yes when it asks. The switch stops it, and ELI answers with its own model again. Closing ELI
+stops a server ELI started, even when ELI is ended by force. One that was running before (a system
+service, Ollama's own app) stays on when ELI closes; the switch's tip says which it is, and the switch
+stops that too where your system lets it. On Linux, `sudo systemctl disable --now ollama` keeps the system
+from starting it with the computer; ELI still finds its models.
 
 **Address.** Leave it blank for this computer. Another port (`localhost:9999`), another machine on your
 network (`192.168.1.20`) or a container can be typed as you would say it; ELI fills in the rest.
 
 **With Net off** Ollama on this computer or your network works as usual. What is refused is an address
-on the internet, and Ollama's *cloud* models, which run on Ollama's servers and not here.
+on the internet, and Ollama's *cloud* models, which run on Ollama's servers and not here. The server ELI
+starts then makes no connection of its own either (Ollama asks ollama.com for recommendations otherwise).
 
-**If ELI can't see your models:** look at the light beside Ollama in the toolbar, and open ⚙. For
+**If ELI can't see your models:** look at the Ollama switch in the toolbar, and open ⚙. For
 another machine, start Ollama there with `OLLAMA_HOST=0.0.0.0:11434` and let port `11434` through its
 firewall.
 

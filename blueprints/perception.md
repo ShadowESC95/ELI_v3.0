@@ -35,7 +35,7 @@ subsystem, and OS control. All local, no APIs, no third-party accounts.
 | `log_rotation.py` | 197 | log housekeeping |
 | `analyze_pdfs.py`, `analyze_image.py`, `analyze_csv.py` | 381 | file-type analysers |
 | `ambient_vision.py` | 224 | periodic screen glances (off by default) |
-| `local_whisper_stt.py` | 619 |
+| `local_whisper_stt.py` | 634 |
 | `voice_worker_streaming.py` | small | streaming voice worker |
 
 ## Vision (`vision.py` + `ambient_vision.py` + `analyze_image.py`)

@@ -642,12 +642,9 @@ uninstalled.
 **Symptom:** Backend is set to Ollama but the model list is empty, or ELI reports Ollama
 unreachable (`[Errno 111] Connection refused`) while Ollama is installed.
 
-**Fix (v2.1.30): ELI now starts Ollama for you.** The #1 cause is simply that the local
-Ollama server isn't running. If the `ollama` program is installed but stopped, ELI now runs
-`ollama serve` automatically when you pick/refresh Ollama, waits for it, and loads your models
-— no terminal needed. If it still can't start (Ollama not installed, or a remote host), you get
-per-OS guidance. Disable the auto-start with `ELI_OLLAMA_AUTOSTART=0`. Full walkthrough for
-non-technical users: `blueprints/ollama_startup_guide.md`.
+**Fix:** the usual cause is that the Ollama server is off. Press **Ollama: OFF** in the toolbar: ELI starts it and
+lists its models, no terminal needed. If it cannot start (not installed, or another computer), ELI says why.
+Full walkthrough: `blueprints/ollama_startup_guide.md`.
 
 **Fix (v2.1.31): the toolbar dropdown itself was broken.** Separately from the server ever
 starting, the toolbar's Ollama dropdown could sit permanently empty with the status dot stuck
@@ -683,7 +680,7 @@ ollama pull llama3.2            # pull one if the list is empty
 ```
 
 Per-OS start: **Windows/macOS** — Ollama starts itself (tray / menu bar); launch "Ollama" if it
-isn't running. **Linux** — `systemctl --user start ollama`, or `ollama serve`.
+isn't running. **Linux** — `sudo systemctl start ollama`, or `ollama serve`.
 
 For Ollama on a **different machine**, on that machine:
 
@@ -2205,3 +2202,26 @@ It reads that way from then on when that is clearly better; the others go on ans
 **Cause:** a request that ended just while ELI was going through the earlier ones was saved, and left out of the list ELI
 was learning from.
 **Fix:** one of the two waits for the other.
+
+## Ollama runs although nobody started it
+
+**Cause:** with an Ollama model chosen, ELI started the server by itself as the model loaded and when the start-up
+window showed it. Ollama's own installer also has the system start it with the computer.
+**Fix:** ELI starts it only when its switch in the toolbar is pressed or the user says yes when asked. A server ELI
+started ends with ELI, also when ELI is killed or crashes. For the system's: `sudo systemctl disable --now ollama` on
+Linux, Startup apps on Windows, Login Items on a Mac. ELI still finds the models the Linux service kept.
+
+## An alarm rang on the wrong day, or the volume went to the wrong level
+
+**Symptom:** "7am on friday" rang the next morning. "Turn the volume up to 50" added 50. "Wake me in 20 minutes" and
+"lower the volume to 30%" only got a chat reply. A model's "5m" for a timer failed, and its "10" for ten minutes rang
+after ten seconds.
+**Cause:** the day was dropped on the way to the alarm, "to" and "by" were read alike, and a model's values were taken as
+it wrote them.
+**Fix:** one reader of times serves alarms, timers and scheduled tasks. "To" sets the level. A model can only answer with
+what the action takes, and a length, time, day or place is the one the user said. A missing time is asked for.
+
+## The first launch's window took long to appear
+
+**Cause:** to list the names of the speech models ELI loaded the whole speech library, and PyTorch with it.
+**Fix:** the list is read from the one small file that holds it.

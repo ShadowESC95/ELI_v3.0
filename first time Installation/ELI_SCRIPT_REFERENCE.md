@@ -611,7 +611,7 @@ Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-p
 
 ## 8. `eli/` Package Map
 
-The `eli/` package: **661 Python modules** in **25 packages**, each with what its file says it is for.
+The `eli/` package: **662 Python modules** in **25 packages**, each with what its file says it is for.
 
 ### `eli/` itself
 
@@ -652,10 +652,11 @@ The `eli/` package: **661 Python modules** in **25 packages**, each with what it
 - `coding/search.py`: Tree/beam search over candidate solutions with UCB-style exploration.
 - `coding/verification.py`: Gates, scores and tests for coding candidates.
 
-### `cognition/` (56)
+### `cognition/` (57)
 
 - `cognition/__init__.py`: Package marker.
 - `cognition/action_trust.py`: Whether the loaded model can be left to choose an action.
+- `cognition/action_values.py`: What an action's arguments may hold, and what a model wrote in them held to what the user said.
 - `cognition/affect_policy.py`: Where how the user feels changes what ELI does, not only how it sounds: four named switches, set from the mood the reads add up to (affect_state) and the last read's word for it.
 - `cognition/affect_state.py`: The user's affect as a latent state, read through its observations.
 - `cognition/agent_bus.py`: Multi-agent orchestration layer for ELI.
@@ -930,7 +931,7 @@ The `eli/` package: **661 Python modules** in **25 packages**, each with what it
 - `gui/widgets/__init__.py`: MKXI package marker.
 - `gui/widgets/command_bar.py`: The bar over the message box that lists the commands waiting for the owner, with Run and Dismiss.
 - `gui/widgets/eli_face.py`: ELI's animated face — a procedural 2D face that shows the tone_adaptor's emotion.
-- `gui/widgets/ollama_model_selector.py`: The toolbar's Ollama selector: [● model ▼] [↻] [⚙].
+- `gui/widgets/ollama_model_selector.py`: The toolbar's Ollama: [Ollama: OFF] [model ▼] [↻] [⚙].
 - `gui/widgets/ollama_setup.py`: Ollama's set-up window, the one the toolbar, the Models page and the start-up window open: whether Ollama runs, starting and stopping it, its address, the model ELI uses, and downloading models.
 - `gui/widgets/voice_downloader.py`: Voice library browser — ELI's Kokoro voices, by accent, gender and grade.
 
@@ -952,7 +953,7 @@ The `eli/` package: **661 Python modules** in **25 packages**, each with what it
 - `integrations/ollama/__init__.py`: MKXI package marker.
 - `integrations/ollama/client.py`: What ELI asks an Ollama server, and which one: its address, its models and which one ELI uses, downloading one.
 - `integrations/ollama/model.py`: A model Ollama runs, called the way ELI calls one it loaded itself. eli.cognition.gguf_inference holds it as the loaded model, so every stage, command and agent uses it and none of them knows of Ollama.
-- `integrations/ollama/server.py`: The Ollama server on this computer: started when the user chose Ollama, stopped when they ask, and stopped when ELI closes if ELI is what started it.
+- `integrations/ollama/server.py`: The Ollama server on this computer, the user's to switch on and off (the toolbar's switch, the set-up window).
 - `integrations/speech_server.py`: A speech program of the user's own: any voice or speech recognition model it runs speaks for ELI or hears for it.
 
 ### `kernel/` (23)

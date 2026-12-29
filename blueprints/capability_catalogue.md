@@ -287,7 +287,7 @@ layer that wraps the probabilistic model. Grouped by function:
 |---|---|---|
 | `operator_state.py`, `operator_feed.py` | ~160 | Operator console state: proposals, goals, self-model status, event feed. |
 | `pending_proposal.py` | 986 | What ELI's last reply left open, for 30 minutes: the steps it offered (`read_reply`: actions, tasks ELI does by writing, explicit-only, what it said it would do before a "Deal?"), the question it ended on, a detail an action asked for, and where to save what it wrote (`destination`, `what_was_written`). Reads the user's reply against it: `is_consent`, `chosen_items`, `selection`, `is_the_detail`. |
-| `agenda.py` | 1086 | ELI's calendar and reminders: SQLite store, plain-language dates and times (`parse_when`), a notifier thread that delivers what is due (and what was missed while shut), `calendar.ics` mirror, the next 36 hours as a prompt line. |
+| `agenda.py` | 1092 | ELI's calendar and reminders: SQLite store, plain-language dates and times (`parse_when`), a notifier thread that delivers what is due (and what was missed while shut), `calendar.ics` mirror, the next 36 hours as a prompt line. |
 | `approval_engine.py` | 123 | Who may propose / evaluate a proposal record (governance). |
 
 ## Response surfaces & governance
@@ -336,12 +336,13 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `hyde.py` | 36 | Hypothetical-document-embedding query expansion. |
 | `reranker.py` | 218 | Candidate reranking (token overlap, source priority, and how readily a memory comes to mind when the recall worked it out). |
 | `introspection_agent.py` | 119 | Wraps introspection for the bus (pipeline/memory/runtime/audit). |
-| `llm_intent.py` | 519 | LLM intent parsing fallback (GGUF, cached). |
+| `llm_intent.py` | 516 | LLM intent parsing fallback (GGUF, cached). |
+| `action_values.py` | 105 | What an action's arguments may hold, read from their declared words, and a model's lengths, times, days, places and files held to what the user said. |
 
 ## Inference
 | Module | LOC | Role |
 |---|---|---|
-| `gguf_inference.py` | 3385 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
+| `gguf_inference.py` | 3386 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
 | `inference_broker.py` | 548 | Thin GGUF broker (`infer`) used by agents/coding/patching. |
 
 ## Reasoning & engagement
@@ -472,7 +473,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 |---|---|---|
 | `contracts/grounded_control.py` | 176 | Grounded-control synthesis guard (evidence-complete? suppress bad clarifications). |
 | `integrations/mpris/playerctl_backend.py` | 654 | MPRIS2/playerctl media backend (player resolve, transport, status). |
-| `integrations/ollama/client.py` | 386 | Optional Ollama backend client. |
+| `integrations/ollama/client.py` | 398 | Optional Ollama backend client. |
 | `system/portable_app_control.py` | 1384 | Cross-platform installed-app discovery + open/close/minimise. |
 | `utils/platform_compat.py` | 2066 | Cross-platform layer (open url/file/app, volume, clipboard, notify, executables). |
 | `utils/log.py`, `cli/headless.py` | ~340 | Central logger; headless terminal REPL. |
@@ -575,7 +576,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `web_answer_check.py` | 62 | Catches a reply that denies what a web search just found. |
 | `graphs.py` | 125 | Graphs drawn from a reply's ```dot or ```chart block: diagrams by Graphviz's `dot` (EPL-1.0, run as its own program with file loading off), charts by the plotter. |
 | `model_licences.py` | 183 | The licence of every model file ELI v3 bundles or an installer step fetches, kept beside the file. |
-| `readings.py` | 499 | Readings: what this user's requests turned out to mean, and what that says of the next one. |
+| `readings.py` | 510 | Readings: what this user's requests turned out to mean, and what that says of the next one. |
 | `undo.py` | 357 | What ELI changes on disk, kept so that it can be put back. |
 | `ways.py` | 206 | Ways: how ELI got something done before, so that it does the like again that way. |
 
@@ -605,7 +606,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `tone_adaptor.py` | 414 | Tone adaptor — decides the emotion ELI *expresses* and feeds every output channel. |
 | `turn_dossier.py` | 430 | Turn dossier — single assembly point for awareness, memory, and cognition context. |
 | `user_claim_validator.py` | 252 | Post-generation validation of user-attribution claims in CHAT output. |
-| `action_trust.py` | 208 | Whether the loaded model can be left to choose an action. |
+| `action_trust.py` | 235 | Whether the loaded model can be left to choose an action. |
 | `affect_policy.py` | 123 | Where the user's affect changes what ELI does, not only how it sounds. |
 | `chat_template.py` | 435 | A model's own chat format, rendered from the template stored in its GGUF file. |
 | `exact_recall_value.py` | 50 | A single value asked for by name, read from what the person said earlier. |
@@ -665,7 +666,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `effectors/status_reports.py` | 321 | Self-contained diagnostic and status actions. |
 | `effectors/system_intel.py` | 97 | What a GPU reading means, as facts (`gpu_use_facts`). |
 | `effectors/system_open.py` | 222 | Opening settings panels, the browser, the file manager, the media hub. |
-| `effectors/timers.py` | 113 | `SET_ALARM`, `SET_TIMER`. |
+| `effectors/timers.py` | 86 | `SET_ALARM`, `SET_TIMER`. |
 | `effectors/tts_speech.py` | 30 | `SPEAK`, replying where the words were played or why not; speech itself is `perception/tts_router.py`'s. |
 | `effectors/voice_input.py` | 153 | `DICTATE`, `LISTEN_FOR_COMMAND`, STT and voice diagnostics. |
 | `effectors/wake_word.py` | 166 | Enrol/set/train the wake word, train the voice. |
@@ -734,7 +735,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `mem_units.py` | 42 | One place to turn bytes into the memory and model-size figures ELI reports and compares. |
 | `moe_offload.py` | 161 | Keeps a mixture-of-experts model's expert tensors in RAM and everything else on the GPU. |
 | `singleton_refs.py` | 54 | Keeps `None`, `True` and `False` from being freed by an extension that drops references to them. |
-| `when.py` | 182 | Natural-language "when" parsing for scheduling times. |
+| `when.py` | 89 | Natural-language "when" parsing for scheduling times. |
 | `model_folders.py` | 266 | Where ELI looks for models, in one place: ELI's own folders, the folders of the models the settings name, the folder of the model loaded now, and the folders the user names (the `model_dirs` setting, `ELI_MODEL_DIRS`). |
 
 ## `memory/`
@@ -811,8 +812,8 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `media/youtube_playback.py` | 374 | Shared YouTube playback helpers — mpv, yt-dlp clients, browser URLs. |
 | `media/system_session.py` | 235 | What is playing, and control of it, on Windows and macOS (Linux uses `mpris/`). |
 | `mcp/client.py` | 379 | MCP client: ELI as a host that gains tools from configured MCP servers. |
-| `ollama/model.py` | 249 | A model Ollama runs, called the way ELI calls one it loaded itself. eli.cognition.gguf_inference holds it as the loaded model, so every stage, command and agent uses it and none of them knows of Ollama. |
-| `ollama/server.py` | 184 | The Ollama server on this computer: started when the user chose Ollama, stopped when they ask, and stopped when ELI closes if ELI is what started it. |
+| `ollama/model.py` | 254 | A model Ollama runs, called the way ELI calls one it loaded itself. eli.cognition.gguf_inference holds it as the loaded model, so every stage, command and agent uses it and none of them knows of Ollama. |
+| `ollama/server.py` | 173 | The Ollama server on this computer: on and off only by the user's switch. One ELI started ends with ELI, however ELI ends, and makes no connection of its own while Net is off. |
 | `speech_server.py` | 196 | A speech program of the user's own: any voice or speech recognition model it runs speaks for ELI or hears for it. |
 
 ## `system/`
@@ -880,7 +881,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `tabs/training_tab.py` | 841 | ELI v3.0 — Labs ▸ Training. The GUI half of the LoRA pipeline. |
 | `widgets/command_bar.py` | 67 | The commands waiting for the owner, over the message box, with Run and Dismiss. |
 | `widgets/eli_face.py` | 230 | ELI's animated face — a procedural 2D face that shows the tone_adaptor's emotion. |
-| `widgets/ollama_model_selector.py` | 509 | Ollama model selector widget for ELI GUI. |
+| `widgets/ollama_model_selector.py` | 124 | Ollama in the toolbar: its on/off switch, its models, and its set-up window. |
 | `widgets/voice_downloader.py` | 283 | Voice library browser — ELI's Kokoro voices, by accent, gender and grade. |
 | `labs/_common.py` | 235 | Shared imports and helpers of the Labs tabs. |
 | `labs/bg_worker.py` | 37 | Background worker thread (test review). |
@@ -919,7 +920,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `panels/model_catalogue.py` | 244 | Every model in ELI's catalogue for each of its jobs, chosen and downloaded in one place: the conversation, vision, memory's embedder and speech to text. |
 | `panels/model_jobs.py` | 336 | The model each of ELI's jobs uses besides the conversation, chosen in one place for the start-up window and the Models page alike: vision (a model with its projector) and the quick glance, image generation, speech to text and memory's embedder; and what the model folders hold that no job uses, with why. |
 | `shell.py` | 211 | The window's frame in ELI's design (eli/gui/design.py): the ground behind every page and the rail down the left that chooses the page, as ELI Creation Station and ELI Legal have them. |
-| `widgets/ollama_setup.py` | 244 | Ollama's set-up window, the one the toolbar, the Models page and the start-up window open: whether Ollama runs, starting and stopping it, its address, the model ELI uses, and downloading models. |
+| `widgets/ollama_setup.py` | 257 | Ollama's set-up window, the one the toolbar, the Models page and the start-up window open: whether Ollama runs, starting and stopping it, its address, the model ELI uses, and downloading models. |
 
 ## `plugins/`
 | Module | Lines | Role |

@@ -62,8 +62,8 @@ flowchart TD
 | `tabs/training_tab.py` | 841 | Labs ▸ Training, the LoRA wizard |
 | `panels/permission_dialog.py` | 232 | plugin consent dialog and its thread bridge |
 | `docks/operator_console_dock.py` | 294 | operator console dock |
-| `widgets/ollama_model_selector.py` | 101 | the Ollama models in the toolbar, and whether it runs |
-| `widgets/ollama_setup.py` | 244 | Ollama's set-up window: start, stop, address, models |
+| `widgets/ollama_model_selector.py` | 124 | Ollama in the toolbar: its on/off switch and its models |
+| `widgets/ollama_setup.py` | 257 | Ollama's set-up window: start, stop, address, models |
 | `widgets/command_bar.py` | 67 | the commands of ELI's that wait for the owner, over the message box, with Run and Dismiss |
 | `license_dialog.py` | 292 | licence activation and purchase dialogs |
 | `off_thread.py` | 41 | blocking work off the window's thread |

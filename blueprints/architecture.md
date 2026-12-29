@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **216,650 lines across 661 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
+> **216,791 lines across 662 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
 > 245 capabilities in `capability_manifest.json`, 215 of them routable and 244 in the
 > executor's supported list.
 
@@ -67,7 +67,7 @@ The largest files: `eli/kernel/engine.py` (5,454 lines, plus 8,671 lines in the
 `kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,307:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
 `api/server.py` (5,837), `eli/memory/memory.py` (4,608), `eli/cognition/agent_bus.py` (3,447),
-`eli/cognition/gguf_inference.py` (3,385), `eli/core/hardware_profile.py` (3,100),
+`eli/cognition/gguf_inference.py` (3,386), `eli/core/hardware_profile.py` (3,100),
 `eli/gui/labs/report_tab.py` (3,089) and `eli/perception/audio_stt.py` (2,897).
 
 ---
@@ -148,8 +148,10 @@ RESPONSE_DELIVERY, S12 LEARNING_STATE_UPDATE. Enable tracing with `ELI_PIPELINE_
     (`files.py`, `files_moved.py`, `lookups.py`, `media.py`, `screen.py`, `voices.py`, ...);
   - what none of them reads goes on to what ELI has learned from this user's requests
     (`runtime/readings.py`, `runtime/ways.py`) and to the intent model (`cognition/llm_intent.py`), whose
-    answer is held by a grammar to the catalogue's actions, to the arguments each takes and to one value
-    each, and whose files and folders are held to what the user said (`system/named_files.as_said`);
+    answer is held by a grammar to the catalogue's actions, to the arguments each takes and to the values
+    each of those may hold, and whose lengths, times, days, places and files are held to what the user said
+    (`cognition/action_values.py`, `system/named_files.as_said`). Alarms, timers and scheduled tasks read a time
+    with the same reader (`core/when.py`);
   - `route_contracts.py` has the last word: whether the sentence told ELI to do that at all, and whether
     the action can act on what it was given.
 - **`core/model_folders.py`**: where ELI looks for models, in one place. Every kind of model
@@ -356,8 +358,8 @@ wider `mode_chat_agent_profile()` fan-out. Quick still runs the orchestrator.
   eighth of the window; on a recall question the memory floor is a third of it.
 - **`llm_intent.py`**: LLM fallback for ambiguous routing. Decoding is constrained by a GBNF
   grammar built from the live action catalogue, so the model can only name a real
-  capability and emit well-formed JSON. Backends without grammar support fall back to
-  free text.
+  capability, the arguments it takes and the values those may hold (`action_values.py`). A model
+  Ollama runs gets the same as a JSON schema. Backends without either fall back to free text.
 - Budgeting lives in `kernel/stages/prompt_assembly.py::_build_enhanced_system` and `core/startup_hardware_optimizer.py`.
 
 ---
