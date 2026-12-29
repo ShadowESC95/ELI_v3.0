@@ -57,6 +57,21 @@ def faster_whisper():
             del sys.modules["av"]
 
 
+def _whisper_utils():
+    """faster-whisper's own list of models and its downloader, one file of the package. The whole package brings PyTorch
+    with it, and the first launch's window waited for that to show the names."""
+    import importlib.util
+    if "faster_whisper" in sys.modules:
+        return faster_whisper().utils
+    name, package = "faster_whisper.utils", importlib.util.find_spec("faster_whisper")
+    if package is None:
+        raise ImportError("faster-whisper is not installed")
+    spec = next(spec for spec in (finder.find_spec(name, package.submodule_search_locations) for finder in sys.meta_path) if spec)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 STT_MODEL_SETTING = "stt_model"
 
 
@@ -95,7 +110,7 @@ def available_models(model_dir: Optional[str] = None) -> list:
     root = Path(_resolve_model_dir(model_dir or _env("ELI_WHISPER_MODEL_DIR", "models/whisper")))
     names: list = []
     try:
-        names += list(faster_whisper().utils._MODELS)
+        names += list(_whisper_utils()._MODELS)
     except Exception as failure:   # noqa: BLE001 - without the library, only what is on disk
         logging.getLogger(__name__).debug("faster-whisper's model list unavailable: %s", failure)
     if root.is_dir():
@@ -122,7 +137,7 @@ def download_speech_model(name: str = "") -> dict:
         try:
             from eli.core.netguard import allow_network
             with allow_network(f"speech model: {model}"):
-                faster_whisper().utils.download_model(model, cache_dir=model_dir)
+                _whisper_utils().download_model(model, cache_dir=model_dir)
         except Exception as exc:   # noqa: BLE001 - the network, the disk or the library: said to the person
             log.warning("[LOCAL_STT] speech model %s was not downloaded: %s", model, exc)
             return {"ok": False, "name": model, "already_present": False, "error": str(exc)}

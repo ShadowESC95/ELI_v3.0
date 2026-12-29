@@ -69,16 +69,16 @@ def test_the_speech_model_comes_from_the_settings_unless_the_environment_says(mo
 
 
 def test_the_speech_models_offered_are_the_library_s_with_what_is_on_disk_marked(monkeypatch, tmp_path):
-    """The names offered are the speech library's own list. A stand-in for the library gives that
-    list here, so the test does not depend on faster-whisper being installed (a CI runner has none)."""
+    """The names are the speech library's own list, read without the rest of it: the whole library brings PyTorch, and
+    the first launch's window waited for that. A package on disk that cannot be imported whole gives the list here."""
     import sys
-    import types
     from eli.perception import local_whisper_stt as stt
-    library, utils = types.ModuleType("faster_whisper"), types.ModuleType("faster_whisper.utils")
-    utils._MODELS = {"small.en": "Systran/faster-whisper-small.en", "medium.en": "Systran/faster-whisper-medium.en"}
-    library.utils = utils
-    monkeypatch.setitem(sys.modules, "faster_whisper", library)
-    monkeypatch.setitem(sys.modules, "faster_whisper.utils", utils)
+    library = tmp_path / "library" / "faster_whisper"
+    library.mkdir(parents=True)
+    (library / "__init__.py").write_text("raise RuntimeError('the whole library was imported')\n")
+    (library / "utils.py").write_text("_MODELS = {'small.en': 'Systran/faster-whisper-small.en', 'medium.en': 'Systran/faster-whisper-medium.en'}\n")
+    monkeypatch.delitem(sys.modules, "faster_whisper", raising=False)
+    monkeypatch.syspath_prepend(str(library.parent))
     snap = tmp_path / "models--Systran--faster-whisper-small.en" / "snapshots" / "abc"
     snap.mkdir(parents=True)
     (snap / "model.bin").write_bytes(b"x" * 2048)
@@ -88,4 +88,4 @@ def test_the_speech_models_offered_are_the_library_s_with_what_is_on_disk_marked
     offered = {m["name"]: m["on_disk"] for m in stt.available_models(str(tmp_path))}
     assert offered.get("small.en") is True
     assert "medium.en" in offered and offered["medium.en"] is False
-    assert offered.get("my-finetune") is False or "my-finetune" in offered
+    assert "my-finetune" in offered

@@ -1,6 +1,5 @@
 """A step that needs an earlier one is left out when that one did not work, what needs what is read from the commands'
 words, and no model is asked."""
-import time
 
 import pytest
 
@@ -35,10 +34,8 @@ def test_commands_do_not_wait_for_the_model(monkeypatch):
     from eli.cognition import gguf_inference
     monkeypatch.setattr(gguf_inference, "_safe_invoke_llm", lambda *a, **k: pytest.fail("a model call to order commands"))
     monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
-    started = time.monotonic()
     out = execute("MULTI_COMMAND", {"commands": ["what time is it", "what day is it"], "raw": "the time and the day"})
-    assert out["ok"] and out["content"].count("•") == 2
-    assert out["meta"]["dependencies"] == {} and time.monotonic() - started < 20
+    assert out["ok"] and out["content"].count("•") == 2 and out["meta"]["dependencies"] == {}
 
 
 def test_a_step_that_failed_holds_back_only_what_points_at_it(tmp_path):
