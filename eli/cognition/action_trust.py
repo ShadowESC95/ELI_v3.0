@@ -6,6 +6,10 @@ to analyse and a PDF, and "fire up the calculator" as closing an app. No list of
 is which, and a new one comes out every week, so each model is asked: a short quiz the first time it
 loads, kept per model file. One that fails still has every rule and all of chat; it just does not
 choose actions, and what a person types is talked about rather than carried out on its guess.
+
+Some models choose badly at once and well after saying in a few words what is meant (one of 20 billion weights, made to
+think before it answers, called nearly every request talk). A model that misses some is asked again that way, and reads so
+from then on where it does clearly better: the few words more are only waited for where they pay.
 """
 from __future__ import annotations
 
@@ -32,10 +36,16 @@ _COMMANDS = (("open the calculator", ("OPEN_APP",)),
              ("what's the weather like", ("GET_WEATHER",)),
              ("search the web for river maps", ("WEB_SEARCH", "SEARCH_WEB")))
 _COMMANDS_NEEDED = len(_COMMANDS) - 1
+_IN_OTHER_WORDS = (("get the calculator up for me", ("OPEN_APP",)),   # what no rule reads is what a model is asked
+                   ("give me a nudge in five minutes", ("SET_TIMER", "SET_ALARM", "START_TIMER")),
+                   ("enough of this music", ("STOP_MEDIA", "PAUSE_MEDIA", "MEDIA_CONTROL")),
+                   ("the sound needs to be louder", ("VOLUME", "VOLUME_UP", "SET_VOLUME")),
+                   ("is rain on the way", ("GET_WEATHER",)),
+                   ("see what the internet has on river maps", ("WEB_SEARCH", "SEARCH_WEB")))
 
 _lock = threading.Lock()
 _measuring: set = set()
-_partial: Dict[str, Dict[str, str]] = {}
+_partial: Dict[str, Dict[bool, Dict[str, str]]] = {}   # {model: {meaning first or not: {question: the action chosen}}}
 _unsaved: Dict[str, Any] = {}
 
 
@@ -94,8 +104,8 @@ def _asking_the_loaded_model(key: Optional[str]):
     from eli.cognition import gguf_inference
     from eli.cognition.llm_intent import DEFERRED, parse_with_llm
 
-    def choose(text: str) -> Dict[str, Any]:
-        answer = parse_with_llm(text)
+    def choose(text: str, meaning_first: bool) -> Dict[str, Any]:
+        answer = parse_with_llm(text, meaning_first=meaning_first)
         meta = answer.get("meta") or {}
         if meta.get("matched_by") in ("llm_intent.failed", DEFERRED):
             raise _NotAnswered(str(meta.get("why") or f"no answer to {text!r}"))
@@ -108,34 +118,45 @@ def _asking_the_loaded_model(key: Optional[str]):
     return choose
 
 
-_QUESTIONS = len(_TALK) + len(_COMMANDS)
+_QUESTIONS = len(_TALK) + len(_COMMANDS) + len(_IN_OTHER_WORDS)
 
 
 def measure(choose=None) -> Dict[str, Any]:
-    """Ask the loaded model. `choose(text)` is what it answers with: the resolver, which is what the
+    """Ask the loaded model. `choose(text, meaning_first)` is what it answers with: the resolver, which is what the
     answer will be used by. Kept against the model file. A quiz cut short keeps the answers it had
     (_partial), and the next measure of the same model asks only the questions left."""
     key = _model_key()
     if choose is None:
         choose = _asking_the_loaded_model(key)
+    from eli.cognition.epistemics import compare
     with _lock:
-        picked = dict(_partial.get(key) or {}) if key else {}
+        picked = {way: dict(answers) for way, answers in _partial.get(key, {}).items()} if key else {}
 
-    def ask(text: str) -> str:
-        if text not in picked:
-            picked[text] = str((choose(text) or {}).get("action") or "CHAT").upper()
-            if key:
-                with _lock:
-                    _partial[key] = dict(picked)
-        return picked[text]
+    def right(questions, meaning_first: bool) -> int:
+        answers = picked.setdefault(meaning_first, {})
+        for text, _ in questions:
+            if text not in answers:
+                answers[text] = str((choose(text, meaning_first) or {}).get("action") or "CHAT").upper()
+                if key:
+                    with _lock:
+                        _partial[key] = {way: dict(given) for way, given in picked.items()}
+        return sum(answers[text] in wanted for text, wanted in questions)
 
-    talk_right = sum(ask(text) == "CHAT" for text in _TALK)
-    commands_right = sum(ask(text) in answers for text, answers in _COMMANDS)
+    def asked(meaning_first: bool) -> Dict[str, Any]:
+        talk = right([(text, ("CHAT",)) for text in _TALK], meaning_first)
+        commands, others = right(_COMMANDS, meaning_first), right(_IN_OTHER_WORDS, meaning_first)
+        return {"trusted": talk == len(_TALK) and commands >= _COMMANDS_NEEDED, "meaning_first": meaning_first,
+                "talk": f"{talk}/{len(_TALK)}", "commands": f"{commands}/{len(_COMMANDS)}",
+                "in other words": f"{others}/{len(_IN_OTHER_WORDS)}", "right": talk + commands + others}
+
+    verdict = asked(False)
+    if verdict["right"] < _QUESTIONS:
+        thought = asked(True)
+        if thought["trusted"] and (not verdict["trusted"] or compare((verdict["right"], _QUESTIONS), (thought["right"], _QUESTIONS)) is True):
+            verdict = thought
     with _lock:
         _partial.pop(key, None)
-    verdict = {"trusted": talk_right == len(_TALK) and commands_right >= _COMMANDS_NEEDED,
-               "talk": f"{talk_right}/{len(_TALK)}", "commands": f"{commands_right}/{len(_COMMANDS)}",
-               "at": time.time(), "picked": picked}
+    verdict.update(at=time.time(), picked=picked[verdict["meaning_first"]])
     if key and key.startswith(_UNSAVED_PREFIX):
         with _lock:
             _unsaved.clear()
@@ -146,8 +167,9 @@ def measure(choose=None) -> Dict[str, Any]:
             kept[key] = verdict
             _record_path().parent.mkdir(parents=True, exist_ok=True)
             _record_path().write_text(json.dumps(kept, indent=1), encoding="utf-8")
-    log.info("action trust: %s: talk %s, commands %s: %s", key, verdict["talk"], verdict["commands"],
-             "chooses actions" if verdict["trusted"] else "rules and chat only")
+    log.info("action trust: %s: talk %s, commands %s, in other words %s: %s", key, verdict["talk"], verdict["commands"],
+             verdict["in other words"], "rules and chat only" if not verdict["trusted"] else
+             "chooses actions" + (" after saying what is meant" if verdict["meaning_first"] else ""))
     return verdict
 
 
@@ -166,7 +188,7 @@ def _measure_when_idle(key: str) -> None:
         measure()
     except _NotAnswered as stopped:
         with _lock:
-            left = _QUESTIONS - len(_partial.get(key) or {})
+            left = _QUESTIONS - len(list((_partial.get(key) or {False: {}}).values())[-1])
         if gguf_inference.is_shutting_down() or str(stopped) == "the model was changed" or not gguf_inference.is_loaded():
             log.info("action trust: %s, %d of %d questions left unasked; they are asked when this model is "
                      "next loaded", stopped, left, _QUESTIONS)
@@ -196,7 +218,7 @@ def may_choose_actions() -> bool:
         return True
     key = _model_key()
     verdict = _verdict_for(key)
-    if verdict is not None:
+    if verdict is not None and "meaning_first" in verdict:
         return bool(verdict.get("trusted"))
     with _lock:
         start = bool(key) and key not in _measuring
@@ -205,4 +227,9 @@ def may_choose_actions() -> bool:
     if start:
         from eli.cognition import inference_broker
         inference_broker.when_idle(lambda: _measure_when_idle(key))
-    return False
+    return bool(verdict and verdict.get("trusted"))   # one asked before the second way was known goes by what it had
+
+
+def says_the_meaning_first() -> bool:
+    """Whether the loaded model reads a request better when it first says what is meant (measure)."""
+    return bool((_verdict_for(_model_key()) or {}).get("meaning_first"))

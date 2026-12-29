@@ -10,7 +10,7 @@ import json
 import re
 from functools import lru_cache
 import threading
-from typing import Dict, Any, List
+from typing import Any, Dict, List, Optional
 
 from . import gguf_inference
 from eli.execution.effectors.registry import Declared as _Declared, facets_of
@@ -59,18 +59,19 @@ _ONE_VALUE = {"type": ["string", "number", "boolean", "null"]}
 _PLACES = ("path", "file", "folder", "to", "source", "paths")   # the arguments that are a file or folder
 
 
-def _action_grammar(catalogue: List[str], own_step: bool = False):
+def _action_grammar(catalogue: List[str], own_step: bool = False, meaning_first: bool = False):
     """A GBNF grammar admitting only {"action": <one of catalogue>, "args": {...},
     "confidence": <number>}, with the arguments that action takes and no others, each one value unless it holds many, and
     in a step of ELI's own work those it needs (a person is asked for what they left out). CHAT ends the answer: nothing is
-    read after it. Cached per catalogue signature; None if unavailable."""
+    read after it. `meaning_first`: the answer begins with what the message means. Cached per catalogue signature; None if
+    unavailable."""
     if not catalogue:
         return None
     names = sorted(set(catalogue) - {"CHAT"} | ({_NOTHING_FITS} if own_step else set()))
     said = {a: facets_of(a) for a in names}
     takes = {a: None if f.get("takes") is None else (tuple(f["takes"]), tuple(f.get("needs") or ()) if own_step else (), tuple(f.get("many") or ()))
              for a, f in said.items()}
-    key = hashlib.sha1(json.dumps([own_step, takes]).encode()).hexdigest()
+    key = hashlib.sha1(json.dumps([own_step, meaning_first, takes]).encode()).hexdigest()
     if key in _GRAMMAR_CACHE:
         return _GRAMMAR_CACHE[key]
     grammar = None
@@ -92,7 +93,8 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
                     follows = f"( {one_of} )" + ("" if i + 1 < needed else "?") if one_of else '""'
                     rules += (f'args{n}x ::= "{{" ws {follows} "}}"\n' if i < 0 else f"args{n}x{i} ::= {follows}\n")
         gbnf = (
-            'root    ::= "{" ws "\\"action\\":" ws ' + ("" if own_step else '( "\\"CHAT\\"" | ') + 'call ws "," ws "\\"confidence\\":" ws sure '
+            'root    ::= "{" ws ' + ('"\\"means\\":" ws string ws "," ws ' if meaning_first else "")
+            + '"\\"action\\":" ws ' + ("" if own_step else '( "\\"CHAT\\"" | ') + 'call ws "," ws "\\"confidence\\":" ws sure '
             + ("" if own_step else ") ") + 'ws "}"\n'
             'call    ::= ' + " | ".join(calls) + '\n' + rules +
             'object  ::= "{" ws ( string ":" ws value ("," ws string ":" ws value)* )? "}"\n'
@@ -105,10 +107,11 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
             'ws      ::= " "?\n'   # with no end to it, a small model wrote blanks until its room ran out
         )
         grammar = LlamaGrammar.from_string(gbnf, verbose=False)
+        means = {"means": {"type": "string"}} if meaning_first else {}
         grammar.json_schema = {"anyOf": [gguf_inference.json_object(
-            action={"enum": these}, confidence=gguf_inference.SHARE,
+            **means, action={"enum": these}, confidence=gguf_inference.SHARE,
             args={"type": "object"} if given is None else gguf_inference.json_object(given[1], **{k: {} if k in given[2] else _ONE_VALUE for k in given[0]}))
-            for given, these in alike.items()] + ([] if own_step else [gguf_inference.json_object(action={"enum": ["CHAT"]})])}
+            for given, these in alike.items()] + ([] if own_step else [gguf_inference.json_object(**means, action={"enum": ["CHAT"]})])}
     except Exception:
         log.debug("llm_intent: grammar unavailable — using free-text JSON", exc_info=True)
         grammar = None
@@ -131,23 +134,24 @@ def _catalogue_prompt_lines(catalogue: List[str], with_args: bool = False) -> st
     return "\n".join(lines)
 
 
-_FEW_SHOT = (
-    '{"q":"what day is it","action":"DATE","args":{},"confidence":0.95}\n'
-    '{"q":"set the volume to 40 percent","action":"VOLUME",'
-    '"args":{"level":40},"confidence":0.95}\n'
-    '{"q":"how loud is it now","action":"VOLUME","args":{"direction":"get"},"confidence":0.9}\n'
-    '{"q":"open the communication hub","action":"OPEN_COMMUNICATION_HUB",'
-    '"args":{},"confidence":0.9}\n'
-    '{"q":"solve /home/u/x.py","action":"FIX_FILE",'
-    '"args":{"path":"/home/u/x.py"},"confidence":0.9}\n'
-    '{"q":"what is in the note you just wrote","action":"LIST_NOTES",'
-    '"args":{},"confidence":0.8}\n'
-    '{"q":"i am so happy to be alive","action":"CHAT","args":{},"confidence":0.95}\n'
-    '{"q":"good morning","action":"CHAT","args":{},"confidence":0.95}\n'
-    '{"q":"hey eli","action":"CHAT","args":{},"confidence":0.95}\n'
-    '{"q":"do you remember what we talked about last week","action":"MEMORY_RECALL",'
-    '"args":{"query":"last week conversation topics"},"confidence":0.9}\n'
+_EXAMPLES = (   # what is said, what it means, the action, its arguments, how sure
+    ("what day is it", "today's date", "DATE", {}, 0.95),
+    ("set the volume to 40 percent", "set the sound level", "VOLUME", {"level": 40}, 0.95),
+    ("how loud is it now", "the sound level now", "VOLUME", {"direction": "get"}, 0.9),
+    ("open the communication hub", "open the communication hub", "OPEN_COMMUNICATION_HUB", {}, 0.9),
+    ("solve /home/u/x.py", "fix the fault in that file", "FIX_FILE", {"path": "/home/u/x.py"}, 0.9),
+    ("what is in the note you just wrote", "read their notes", "LIST_NOTES", {}, 0.8),
+    ("i am so happy to be alive", "they share a feeling", "CHAT", {}, 0.95),
+    ("good morning", "a greeting", "CHAT", {}, 0.95),
+    ("hey eli", "a greeting", "CHAT", {}, 0.95),
+    ("do you remember what we talked about last week", "recall an earlier conversation", "MEMORY_RECALL",
+     {"query": "last week conversation topics"}, 0.9),
 )
+
+
+def _examples(meaning_first: bool) -> str:
+    return "".join(json.dumps({"q": said, **({"means": means} if meaning_first else {}), "action": action, "args": args, "confidence": sure},
+                              separators=(",", ":")) + "\n" for said, means, action, args, sure in _EXAMPLES)
 
 
 _ARG_ALIASES: Dict[str, tuple] = {
@@ -351,7 +355,7 @@ def _action_among(names: List[str], asked: str, towards: str, so_far: str) -> Di
             "confidence": _sure_of(said), "lessons": shown.get(str(said["action"]).upper(), {})}
 
 
-def parse_with_llm(text: str, context: str = "", like: str = "") -> Dict[str, Any]:
+def parse_with_llm(text: str, context: str = "", like: str = "", *, meaning_first: Optional[bool] = None) -> Dict[str, Any]:
     """Resolve a free-text request to one of ELI's real actions, or CHAT.
 
     `context` is what ELI's last reply left open (runtime.pending_proposal.describe_open): the
@@ -359,6 +363,8 @@ def parse_with_llm(text: str, context: str = "", like: str = "") -> Dict[str, An
     it, so an answer to ELI's question or a reaction to what ELI said is conversation, and a
     request to go further into something listed is that request, not a guess from the words
     alone. `like` is how this user's requests most like it were to be read (runtime.readings.alike).
+    `meaning_first`: the model says in a few words what is meant before it names the action, which some choose far better
+    after; as measured for the loaded one unless given (cognition.action_trust).
 
     Returns ``{"action", "args", "confidence"}``. The action is one in the live catalogue or ``CHAT``: anything
     else, and any failure (no model loaded), is CHAT."""
@@ -384,6 +390,9 @@ def parse_with_llm(text: str, context: str = "", like: str = "") -> Dict[str, An
         if _why:
             return _deferred(text, _why)
 
+    if meaning_first is None:
+        from eli.cognition.action_trust import says_the_meaning_first
+        meaning_first = says_the_meaning_first()
     valid = set(catalogue) | {"CHAT"}
     try:
         system = (
@@ -396,17 +405,18 @@ def parse_with_llm(text: str, context: str = "", like: str = "") -> Dict[str, An
             "answer to a question ELI asked, or a reaction to what ELI said, is CHAT; a request "
             "to go further into something ELI's last result listed is the action that does "
             "that. Use ONLY action names from the list. Output ONE JSON object: "
-            '{"action": <NAME or CHAT>, "args": {...}, "confidence": <0..1>}.'
+            '{' + ('"means": "<what the user wants, in a few words>", ' if meaning_first else "")
+            + '"action": <NAME or CHAT>, "args": {...}, "confidence": <0..1>}.'
             + "\n\nACTIONS (choose exactly one, or CHAT):\n"
             + _catalogue_prompt_lines(catalogue)
-            + "\n\nEXAMPLES (format only):\n" + _FEW_SHOT
+            + "\n\nEXAMPLES (format only):\n" + _examples(meaning_first)
         )
         _open = str(context or "").strip()
         prompt = (f"CONVERSATION SO FAR (to read the message against, not to answer):\n{_open}\n\n"
                   if _open else "") + (f"HOW THIS USER'S REQUESTS LIKE IT WERE TO BE READ:\n{like}\n\n" if like else ""
                                        ) + f'USER: "{text}"\nJSON:'
-        room = _answer_room(catalogue, text, _open)
-        parsed, held = _decide(prompt, system, _action_grammar(catalogue), room)
+        room = _answer_room(catalogue, text, _open) + (len(text) if meaning_first else 0)
+        parsed, held = _decide(prompt, system, _action_grammar(catalogue, meaning_first=meaning_first), room)
         if held is None:
             return _deferred(text, parsed)
         if parsed is None:
@@ -501,10 +511,11 @@ def _deferred(text: str, why: str) -> Dict[str, Any]:
 
 
 def parse_cached(text: str, context: str = "", like: str = "") -> Dict[str, Any]:
-    """The resolver, cached by the words, what the last reply left open and what requests like it meant: the same words
-    mean different things after different replies."""
+    """The resolver, cached by the words, what the last reply left open, what requests like it meant and the model that read
+    them: the same words mean different things after different replies."""
+    from eli.cognition.action_trust import _model_key, says_the_meaning_first
     key = str(text or "").strip().lower() + "\x00" + hashlib.sha1(
-        f"{context or ''}\x00{like}".encode("utf-8")).hexdigest()
+        f"{context or ''}\x00{like}\x00{_model_key()}\x00{says_the_meaning_first()}".encode("utf-8")).hexdigest()
     with _cache_lock:
         if key in _cache:
             return _cache[key]

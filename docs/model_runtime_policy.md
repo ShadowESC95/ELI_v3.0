@@ -60,11 +60,14 @@ measures on the loaded model:
 - **Chat template**: the model's own, with what it does to the system turn found by rendering it
   (`cognition/chat_template.py`). Control tokens to strip come from its vocabulary
   (`model_output_tokens.learn_control_tokens`), read once for each loaded model.
-- **Choosing actions**: each model file is quizzed once in the background with ordinary remarks and
-  ordinary commands, through the same resolver it would use (`cognition/action_trust.py`), at the
+- **Choosing actions**: each model file is quizzed once in the background with ordinary remarks, ordinary
+  commands and the same commands in other words, through the same resolver it would use (`cognition/action_trust.py`), at the
   owner's pause; a quiz a turn cuts short goes on from the question it stopped at, and a question the
   model was not asked is not counted as its answer. A model
-  that picks actions for talk gets the rules and chat only, and never the resolver.
+  that picks actions for talk gets the rules and chat only, and never the resolver. One that misses some is
+  asked a second time, saying in a few words what is meant before it names the action, and reads that way from
+  then on when it does clearly better. The words are part of the answer, not the model's reasoning: the Think
+  button has no say in it.
   The verdict is kept in `runtime/action_trust.json`. `ELI_MODEL_CHOOSES_ACTIONS=1` or `0` decides
   it by hand.
 - **Not stopping**: a reply that reads as going nowhere is ended (`gguf_inference.reads_as_runaway`,

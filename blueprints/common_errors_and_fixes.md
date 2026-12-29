@@ -2191,3 +2191,17 @@ time before anything happened.
 **Cause:** the whole vocabulary was held to the answer's format at every token, and read again for every prompt.
 **Fix:** the likeliest tokens are held to the format first, and the vocabulary is read once for each model. The
 answers are the same.
+
+## A large model did less of what it was asked than a small one
+
+**Symptom:** a model made to think before it answers took nearly every request in unusual words for talk: "fire up the
+calculator would you" only got a chat reply.
+**Cause:** it had to name the action with its first word. Such a model is at its best only after some words of its own.
+**Fix:** a model that misses some of ELI's own questions is asked them again, saying first in a few words what is meant.
+It reads that way from then on when that is clearly better; the others go on answering at once.
+
+## ELI did not learn from a request until it was started again
+
+**Cause:** a request that ended just while ELI was going through the earlier ones was saved, and left out of the list ELI
+was learning from.
+**Fix:** one of the two waits for the other.

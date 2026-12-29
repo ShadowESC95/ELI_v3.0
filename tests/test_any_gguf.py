@@ -187,11 +187,15 @@ def test_a_split_model_with_a_part_missing_says_which(tmp_path):
     assert "m-00002-of-00002.gguf" in explain_load_failure(RuntimeError("failed"), [], first)
 
 
+def _right_answers(at):
+    return {t: a[0] for t, a in at._COMMANDS + at._IN_OTHER_WORDS}
+
+
 def test_a_model_that_picks_badly_does_not_choose_actions(tmp_path, monkeypatch):
     from eli.cognition import action_trust as at
     monkeypatch.setattr(at, "_record_path", lambda: tmp_path / "trust.json")
     monkeypatch.setattr(at, "_model_key", lambda: "some-model|1")
-    bad = at.measure(lambda text: {"action": "GET_WEATHER"})
+    bad = at.measure(lambda text, _way: {"action": "GET_WEATHER"})
     assert bad["trusted"] is False
 
 
@@ -199,8 +203,8 @@ def test_a_model_that_picks_well_does(tmp_path, monkeypatch):
     from eli.cognition import action_trust as at
     monkeypatch.setattr(at, "_record_path", lambda: tmp_path / "trust.json")
     monkeypatch.setattr(at, "_model_key", lambda: "some-model|1")
-    answers = dict((t, a[0]) for t, a in at._COMMANDS)
-    assert at.measure(lambda text: {"action": answers.get(text, "CHAT")})["trusted"] is True
+    answers = _right_answers(at)
+    assert at.measure(lambda text, _way: {"action": answers.get(text, "CHAT")})["trusted"] is True
     assert at._records()["some-model|1"]["trusted"] is True
 
 
@@ -208,9 +212,50 @@ def test_one_wrong_action_on_plain_talk_is_enough(tmp_path, monkeypatch):
     from eli.cognition import action_trust as at
     monkeypatch.setattr(at, "_record_path", lambda: tmp_path / "trust.json")
     monkeypatch.setattr(at, "_model_key", lambda: "some-model|1")
-    answers = dict((t, a[0]) for t, a in at._COMMANDS)
+    answers = _right_answers(at)
     answers[at._TALK[0]] = "CLOSE_APP"
-    assert at.measure(lambda text: {"action": answers.get(text, "CHAT")})["trusted"] is False
+    assert at.measure(lambda text, _way: {"action": answers.get(text, "CHAT")})["trusted"] is False
+
+
+def test_a_model_that_reads_well_only_after_saying_what_is_meant_is_asked_that_way(tmp_path, monkeypatch):
+    """One of 20 billion weights called "fire up the calculator would you" talk when it had to name the action at once, and
+    read it right after a few words of its own."""
+    from eli.cognition import action_trust as at
+    monkeypatch.setattr(at, "_record_path", lambda: tmp_path / "trust.json")
+    monkeypatch.setattr(at, "_model_key", lambda: "some-model|1")
+    answers, asked = _right_answers(at), []
+
+    def reads(at_once, thought):
+        def choose(text, meaning_first):
+            asked.append(meaning_first)
+            return {"action": answers.get(text, "CHAT") if text not in (thought if meaning_first else at_once) else "CHAT"}
+        asked.clear()
+        return at.measure(choose)
+
+    reworded = [t for t, _ in at._IN_OTHER_WORDS]
+    verdict = reads(reworded, [])
+    assert verdict["trusted"] and verdict["meaning_first"] and at.says_the_meaning_first() is True
+    assert reads([], [])["meaning_first"] is False and True not in asked, "one that misses nothing is not asked twice"
+    assert reads(reworded[:1], [])["meaning_first"] is False, "one question better is chance, and the words cost waiting"
+    assert reads([], reworded)["meaning_first"] is False
+    assert reads(reworded, reworded)["meaning_first"] is False
+    commands = [t for t, _ in at._COMMANDS]
+    assert reads(commands, [])["trusted"] is True, "it may choose after all, that way"
+    assert at.says_the_meaning_first() is True
+
+
+def test_a_model_asked_before_the_second_way_was_known_goes_by_what_it_had_until_it_is_asked_again(tmp_path, monkeypatch):
+    from eli.cognition import action_trust as at, gguf_inference, inference_broker
+    monkeypatch.setattr(at, "_record_path", lambda: tmp_path / "trust.json")
+    monkeypatch.setattr(at, "_model_key", lambda: "some-model|1")
+    monkeypatch.setattr(at, "_measuring", set())
+    monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
+    monkeypatch.delenv("ELI_MODEL_CHOOSES_ACTIONS", raising=False)
+    queued = []
+    monkeypatch.setattr(inference_broker, "when_idle", queued.append)
+    (tmp_path / "trust.json").write_text('{"some-model|1": {"trusted": true}}')
+    assert at.may_choose_actions() is True and at.may_choose_actions() is True and len(queued) == 1
+    assert at.says_the_meaning_first() is False
 
 
 def test_nothing_is_asked_of_a_model_that_has_been_asked(tmp_path, monkeypatch):
@@ -219,10 +264,10 @@ def test_nothing_is_asked_of_a_model_that_has_been_asked(tmp_path, monkeypatch):
     monkeypatch.setattr(at, "_model_key", lambda: "some-model|1")
     monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
     monkeypatch.delenv("ELI_MODEL_CHOOSES_ACTIONS", raising=False)
-    (tmp_path / "trust.json").write_text('{"some-model|1": {"trusted": false}}')
+    (tmp_path / "trust.json").write_text('{"some-model|1": {"trusted": false, "meaning_first": false}}')
     assert at.may_choose_actions() is False
-    (tmp_path / "trust.json").write_text('{"some-model|1": {"trusted": true}}')
-    assert at.may_choose_actions() is True
+    (tmp_path / "trust.json").write_text('{"some-model|1": {"trusted": true, "meaning_first": true}}')
+    assert at.may_choose_actions() is True and at.says_the_meaning_first() is True
     monkeypatch.setenv("ELI_MODEL_CHOOSES_ACTIONS", "0")
     assert at.may_choose_actions() is False
 
@@ -235,7 +280,7 @@ def test_a_model_that_could_not_answer_is_not_marked_down(tmp_path, monkeypatch)
     monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
     monkeypatch.setattr(gguf_inference, "is_shutting_down", lambda: False)
     monkeypatch.setattr(gguf_inference, "chat_completion", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no")))
-    monkeypatch.setattr(llm_intent, "_action_grammar", lambda *a: None, raising=False)
+    monkeypatch.setattr(llm_intent, "_action_grammar", lambda *a, **k: None)
     with pytest.raises(at._NotAnswered):
         at.measure()
     assert not (tmp_path / "trust.json").exists()
@@ -248,7 +293,7 @@ def test_a_model_changed_during_the_questions_is_not_given_the_verdict(tmp_path,
     monkeypatch.setattr(at, "_model_key", lambda: next(keys))
     monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
     monkeypatch.setattr(gguf_inference, "is_shutting_down", lambda: False)
-    monkeypatch.setattr(llm_intent, "parse_with_llm", lambda text: {"action": "CHAT", "meta": {}})
+    monkeypatch.setattr(llm_intent, "parse_with_llm", lambda text, **_: {"action": "CHAT", "meta": {}})
     with pytest.raises(at._NotAnswered):
         at.measure()
     assert not (tmp_path / "trust.json").exists()
@@ -266,10 +311,10 @@ def test_a_quiz_a_turn_cuts_short_goes_on_from_where_it_stopped_at_the_owners_ne
     monkeypatch.setattr(at, "_measuring", {"some-model|1"})
     monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
     monkeypatch.setattr(gguf_inference, "is_shutting_down", lambda: False)
-    answers = dict((t, a[0]) for t, a in at._COMMANDS)
+    answers = _right_answers(at)
     asked, busy = [], [True]
 
-    def resolve(text):
+    def resolve(text, *, meaning_first):
         if len(asked) == 3 and busy[0]:
             busy[0] = False
             return {"action": "CHAT", "meta": {"matched_by": llm_intent.DEFERRED, "why": "a turn is using the model"}}
@@ -295,7 +340,7 @@ def test_closing_eli_stops_the_quiz_without_asking_again(tmp_path, monkeypatch):
     monkeypatch.setattr(at, "_measuring", {"some-model|1"})
     monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
     monkeypatch.setattr(gguf_inference, "is_shutting_down", lambda: True)
-    monkeypatch.setattr(llm_intent, "parse_with_llm", lambda text: {
+    monkeypatch.setattr(llm_intent, "parse_with_llm", lambda text, **_: {
         "action": "CHAT", "meta": {"matched_by": llm_intent.DEFERRED, "why": "ELI is shutting down"}})
     queued = []
     monkeypatch.setattr(inference_broker, "when_idle", queued.append)
@@ -646,8 +691,8 @@ def test_a_loaded_model_whose_file_cannot_be_read_is_still_measured_for_this_loa
     monkeypatch.setattr(at, "_unsaved", {})
     key = at._model_key()
     assert key and key.startswith(at._UNSAVED_PREFIX)
-    answers = dict((t, a[0]) for t, a in at._COMMANDS)
-    assert at.measure(lambda text: {"action": answers.get(text, "CHAT")})["trusted"] is True
+    answers = _right_answers(at)
+    assert at.measure(lambda text, _way: {"action": answers.get(text, "CHAT")})["trusted"] is True
     assert not (tmp_path / "trust.json").exists(), "nothing written for a file that cannot be named"
     monkeypatch.setattr(gguf_inference, "is_loaded", lambda: True)
     monkeypatch.delenv("ELI_MODEL_CHOOSES_ACTIONS", raising=False)
