@@ -785,7 +785,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `proposal_memory_bridge.py` | 64 | Bridge that records proposal outcomes into memory through safe calls. |
 | `proposal_models.py` | 48 | `ProposalRecord`: kind, payload, source, priority. |
 | `goal_execution.py` | 253 | One step of a goal: planned, put to the authority gate, run, recorded. |
-| `work_loop.py` | 1077 | Works a goal step by step until each thing it asks for is shown to be done. |
+| `work_loop.py` | 1079 | Works a goal step by step until each thing it asks for is shown to be done. |
 
 ## `coding/`
 | Module | Lines | Role |

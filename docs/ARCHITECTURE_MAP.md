@@ -13,7 +13,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **217,101 lines** · **664 modules** |
+| `eli/` Python | **217,105 lines** · **664 modules** |
 | `api/server.py` | **5,837 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **246** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **246** |
@@ -31,7 +31,7 @@ files (`engine.py` ~15k, GUI god-file ~12k); v3 decomposes those into packages.
 | package | files | lines | notes |
 |---|---:|---:|---|
 | `eli/runtime/` | 105 | 36,361 | grounding, evidence, devices |
-| `eli/execution/` | 97 | 23,437 | router, executor, **43 effector modules** (229 registered actions) |
+| `eli/execution/` | 97 | 23,439 | router, executor, **43 effector modules** (229 registered actions) |
 | `eli/gui/` | 65 | 26,897 | **`main_window/`** + **`labs/`** |
 | `eli/cognition/` | 57 | 26,649 | bus, orchestrator, inference |
 | `eli/kernel/` | 23 | 15,112 | engine + **`stages/`** + pipeline_trace |
@@ -41,7 +41,7 @@ files (`engine.py` ~15k, GUI god-file ~12k); v3 decomposes those into packages.
 | `eli/world/` | 36 | 7,933 | world, building, games, the feed a body reads |
 | `eli/plugins/` | 33 | 6,127 | bundled plugins |
 | `eli/tools/` | 25 | 5,947 | image engine, registry |
-| `eli/planning/` | 22 | 5,398 | proactive, habits |
+| `eli/planning/` | 22 | 5,400 | proactive, habits |
 | `eli/licensing/` | 26 | 4,656 | licence keys, trial, tiers, activation |
 | `eli/learning/` | 14 | 3,912 | LoRA pipeline |
 | `eli/integrations/` | 18 | 4,134 | Ollama, MCP, media |

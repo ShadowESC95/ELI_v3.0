@@ -611,7 +611,7 @@ Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-p
 
 ## 8. `eli/` Package Map
 
-The `eli/` package: **662 Python modules** in **25 packages**, each with what its file says it is for.
+The `eli/` package: **664 Python modules** in **25 packages**, each with what its file says it is for.
 
 ### `eli/` itself
 

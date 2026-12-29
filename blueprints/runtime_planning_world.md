@@ -213,11 +213,11 @@ when the job does.
 The owner's own goals are worked once approved, or straight away when the operator policy is `goal_driven`.
 `observe_only` stops all of it, as does `ELI_AUTONOMY_TICK=0`. A goal cannot approve itself.
 
-**Measured** (`tools/eval/run_eval.py --target task`): eleven tasks made new from a seed (reading, finding, not
-making up, repairing, deleting only what was asked, reasoning, learning a rule, reading who is upset, writing),
+**Measured** (`tools/eval/run_eval.py --target task`): fourteen tasks made new from a seed (reading, finding, not
+making up, gathering files, using what it was told before, repairing, deleting only what was asked, reasoning, learning a rule, reading who is upset, writing),
 finished without help and judged by what their folder holds. See `tools/eval/README.md` for the results so far.
 
-## World / autonomy model (`eli/world/`, 8.5k LOC)
+## World / autonomy model (`eli/world/`, 7.9k LOC)
 
 The substrate behind ELI's emergent self-state (autonomy pressure, awareness,
 "anomaly room" — intended behaviour, see memory `eli-emergent-voice`):

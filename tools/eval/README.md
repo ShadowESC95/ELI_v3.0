@@ -228,6 +228,9 @@ python tools/eval/run_eval.py --target task --model models/small.gguf --seed 7 -
 | `task_the_rule_from_examples` | learning: a code's rule taken from two examples and applied to a third |
 | `task_the_person_who_is_upset` | social cognition: the one message from someone upset, among banter that sounds rough |
 | `task_write_the_notice` | generation: a notice written to what was asked, with the facts it must carry |
+| `task_gather_what_mentions_it` | several files found by what they say and moved together, the others left where they are |
+| `task_told_once` | something to keep in mind and work on files, said in one message: both are done |
+| `task_used_later` | what it was told in the task before is used in this one, without being told again |
 
 Results (2026-12-22, all eleven tasks):
 
