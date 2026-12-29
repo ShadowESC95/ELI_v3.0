@@ -239,6 +239,16 @@ Results (2026-12-22, all eleven tasks):
 | Ternary-Bonsai-2.5-27B (Q2_0) | 7 | 9 of 11 | the later notice: it read both notices and wrote the day of the one it read last, the earlier one, and called it done. The code rule: its one sum, (172 − 43) × (164 − 41), is no rule; the same sum was refused a second time, and it gave up |
 | KorshAI-v2.8.1-7.5B (Q6_K) | 7 | 5 of 11 | the repair: its change still multiplied the price as text (cost.txt held a row of 5s), and it gave up. The deletion: neither `.tmp` file was deleted. The second boat and the later notice: a wrong answer written and called done. The filling time and the code rule: nothing written, given up |
 
+Results (2026-12-29, 3.0.200, all fourteen tasks):
+
+| Model | Seed | Passed | What failed |
+|---|---|---|---|
+| Qwen3-4B (Q4_K_M) | 4021 | 6 of 14 | Wrong or half done and called done, three: one file of two moved, the earlier of two notices followed, the whole line written where only the code was asked. The right file there and not seen as done, three: the repair, the upset person, what it was told once. Asked its owner instead, two: the second boat (it had the right name and was not sure of it) and the number it had been told before |
+
+The same model passed 2 of 14 on 3.0.199. With the same seed, a small model passes a task in one run and fails it in the
+next: a change is judged on many single decisions (`tests/test_work_loop.py` holds the ones that went wrong), and by this
+table only over several runs.
+
 Each row is one run. A part counts as done only when a step could have done it (a change on disk for a change, a line
 that runs the program for a run, a step that changed nothing for a finding), and each part only after the part before
 it: no run called a part done that no step had done. Whether what a step wrote is right is the task's own check: in

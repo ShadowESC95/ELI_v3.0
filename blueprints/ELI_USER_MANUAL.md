@@ -575,7 +575,8 @@ could not put back: sending something, installing something, running a program. 
 look-ups follow the **net toggle**.
 
 **The model matters, and the report says how it went.** In our tests a 27B model finished nine of the eleven tasks it
-was given and a 7.5B model five; where one could not finish, it said so. A sum or a rule it got wrong is written as it
+was given and a 7.5B model five. A 4B model finished six of fourteen, and in three it called something finished that was
+wrong or half done, so with a small model look at the result yourself. A sum or a rule it got wrong is written as it
 got it, so check what it worked out. The report lists what was done with the step that shows it, and what was not
 done and why.
 
