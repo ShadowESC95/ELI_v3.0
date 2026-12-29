@@ -259,14 +259,17 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.end_headers(); self.wfile.write(b'{"version": "0"}')
     def log_message(self, *a): pass
-host, port = os.environ["OLLAMA_HOST"].split(":")
+if sys.argv[1] == "--version":
+    sys.exit()
 assert sys.argv[1] == "serve"
+host, port = os.environ["OLLAMA_HOST"].split(":")
 HTTPServer((host, int(port)), H).serve_forever()
 """
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the stand-in program is a script")
-def test_eli_ends_the_server_it_started_and_no_other(an_ollama, tmp_path, monkeypatch):
+def test_eli_ends_the_server_it_started_and_no_other(an_ollama, tmp_path, monkeypatch, request):
+    import psutil
     from eli.integrations.ollama import server
     from eli.core.runtime_settings import update_settings
     program = tmp_path / "bin" / "ollama"
@@ -284,7 +287,9 @@ def test_eli_ends_the_server_it_started_and_no_other(an_ollama, tmp_path, monkey
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
     update_settings(ollama_host=f"http://127.0.0.1:{port}")
-    assert server.start() and client.is_running() and server.kept()["pid"]
+    request.addfinalizer(server.stop_ours)
+    assert server.start() and client.is_running()
+    assert str(program) in psutil.Process(server.kept()["pid"]).cmdline(), "not an Ollama installed here"
     server.stop_ours()
     assert not client.is_running() and server.kept() == {}
     assert not server.start(), "once a run, unless the user presses Start"
