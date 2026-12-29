@@ -32,7 +32,7 @@ SKIP_STEMS=" what_eli_is what_eli_can_do "
 # ELI's documents hold no TeX: a "$" is a price, a shell variable or a model's answer quoted as given, and
 # pandoc took "$ ... $" and "\frac" in quoted answers for maths and stopped the bakeoff dossier. Images
 # are found beside the documents, wherever this script is run from.
-READ_ARGS=(-f markdown-tex_math_dollars-raw_tex --resource-path="$BP")
+READ_ARGS=(-f markdown+gfm_auto_identifiers-tex_math_dollars-raw_tex --resource-path="$BP")
 
 title_from_stem() {  # architecture_ascii -> "Architecture Ascii"
   echo "$1" | tr '_-' '  ' | awk '{for(i=1;i<=NF;i++) $i=toupper(substr($i,1,1)) substr($i,2)} 1'
