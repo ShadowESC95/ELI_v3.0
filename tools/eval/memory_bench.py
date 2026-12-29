@@ -216,6 +216,8 @@ SCENARIOS: Dict[str, Callable] = {
 
 
 def run(names: List[str] | None = None) -> Dict[str, Dict[str, object]]:
+    import eli.memory.vector_store as vs
+    index = vs.get_vector_store
     results: Dict[str, Dict[str, object]] = {}
     for name, fn in SCENARIOS.items():
         if names and name not in names:
@@ -225,6 +227,8 @@ def run(names: List[str] | None = None) -> Dict[str, Dict[str, object]]:
                 ok, note = fn(_memory(Path(d)))
             except Exception as exc:
                 ok, note = False, f"error: {exc}"
+            finally:
+                vs.get_vector_store = index
         results[name] = {"passed": bool(ok), "note": note}
     return results
 
