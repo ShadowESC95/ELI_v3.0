@@ -43,6 +43,43 @@ def test_only_a_host_on_this_network_is_let_through_while_offline(monkeypatch):
     assert netguard.local_services() == ["192.168.1.50"]
 
 
+def test_a_proxy_on_this_computer_is_no_way_round_the_net_toggle(monkeypatch):
+    """The guard saw a connection to 127.0.0.1 and let it through: with HTTP_PROXY set, every page asked for with Net off went out."""
+    import threading
+    import urllib.request
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    seen = []
+
+    class Proxy(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    proxy, near = HTTPServer(("127.0.0.1", 0), Proxy), HTTPServer(("127.0.0.1", 0), Proxy)
+    for server in (proxy, near):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    install_socket_guard()
+    try:
+        monkeypatch.setenv("http_proxy", f"http://localhost:{proxy.server_port}")
+        monkeypatch.setenv("ELI_OFFLINE", "1")
+        opener = urllib.request.build_opener()
+        with pytest.raises(OfflineError):
+            opener.open("http://example.com/private")
+        assert seen == []
+        opener.open(f"http://127.0.0.1:{near.server_port}/on-this-computer").close()
+        monkeypatch.setenv("ELI_OFFLINE", "0")
+        opener.open("http://example.com/asked-for").close()
+        assert seen == ["/on-this-computer", "http://example.com/asked-for"]
+    finally:
+        for server in (proxy, near):
+            server.shutdown()
+            server.server_close()
+
+
 def test_reporting_hosts_never_resolve_even_with_the_network_on():
     from eli.core.netguard import allow_network, is_reporting_host
     install_socket_guard()

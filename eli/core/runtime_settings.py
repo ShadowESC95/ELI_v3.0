@@ -94,6 +94,7 @@ DEFAULTS: Dict[str, Any] = {
     "auto_speak": False,
     "tts_voice": "",
     "tts_engine": "auto",
+    "speech_server": "",
     "hub_zone": "Home",
     "bluetooth_display_name": "",
     "audio_output_aliases": {},

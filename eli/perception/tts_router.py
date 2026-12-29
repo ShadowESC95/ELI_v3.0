@@ -30,6 +30,7 @@ from eli.utils.platform_compat import play_wav_with_player as _platform_play_wav
 
 from eli.cognition.emotion_palette import NEUTRAL_VOICE as _NEUTRAL_VOICE
 from eli.perception import tts_kokoro as _kokoro
+from eli.integrations import speech_server
 from eli.utils.log import get_logger
 from eli.plugins.sandbox import entry_point
 from eli.utils.programs import find_program
@@ -433,7 +434,7 @@ def _natural_voices() -> List[str]:
 
 def list_voices() -> list[str]:
     """Runnable voices: Kokoro's (by grade, American then British), then the style presets (`char:`),
-    cloned voices (`clone:`) and natural neural voices (`natural:`). The operating system's own
+    cloned voices (`clone:`), natural neural voices (`natural:`) and those of the user's own speech server (`own:`). The operating system's own
     voices (`sys:`) are hidden unless ``ELI_TTS_ALLOW_ROBOTIC=1``, or unless nothing else can speak
     (then they return as a last resort so ELI is never mute)."""
     voices: list[str] = []
@@ -462,6 +463,7 @@ def list_voices() -> list[str]:
         if nid not in seen:
             seen.add(nid)
             voices.append(nid)
+    voices.extend(speech_server.voices())
     if _allow_robotic_voices() or not voices:
         voices.extend(sv for sv in _list_system_voices() if sv not in seen)
     return voices
@@ -486,6 +488,8 @@ def voice_display_name(voice_id: str) -> str:
         return f"Neural: {vid[8:]}"
     if vid.startswith("sys:"):
         return f"System: {vid[4:]}"
+    if vid.startswith(speech_server.PREFIX):
+        return speech_server.label(vid)
     if _kokoro.voice_id(vid):
         return f"{_kokoro.describe(vid)} [{_kokoro.voice_id(vid)}]"
     return vid
@@ -496,12 +500,15 @@ def resolve_voice_id(selection: str) -> str:
     sel = str(selection or "").strip()
     if not sel:
         return sel
-    if sel.startswith(("char:", "clone:", "natural:", "sys:")) or _kokoro.voice_id(sel):
+    if sel.startswith(_CHOSEN_AS_IT_IS) or _kokoro.voice_id(sel):
         return _kokoro.voice_id(sel) or sel
     for vid in list_voices():
         if sel == vid or sel == voice_display_name(vid):
             return vid
     return sel
+
+
+_CHOSEN_AS_IT_IS = ("char:", "clone:", "natural:", "sys:", speech_server.PREFIX)
 
 
 def _is_system_voice(name: str) -> bool:
@@ -519,6 +526,11 @@ def kokoro_voice(voice_name: str) -> str:
 
 
 _RETIRED_DEFAULT_VOICES = frozenset({"en_US-amy-medium"})
+
+
+def _spoken_by(voice_name: str) -> str:
+    """The voice a piece is rendered in: one of the user's own speech server as it is, else a Kokoro voice."""
+    return voice_name if str(voice_name).startswith(speech_server.PREFIX) else kokoro_voice(voice_name)
 
 
 def _engine_setting() -> str:
@@ -571,7 +583,7 @@ def get_active_voice() -> str:
         if chosen in _RETIRED_DEFAULT_VOICES:
             chosen = ""
     if chosen:
-        if chosen.startswith(("char:", "clone:", "natural:", "sys:")):
+        if chosen.startswith(_CHOSEN_AS_IT_IS):
             return chosen
         return kokoro_voice(chosen)
     if _engine_setting() in {"auto", "natural"}:
@@ -586,6 +598,9 @@ def voice_availability(voice: str) -> Dict[str, Any]:
     natural or cloned voice needs Qwen3-TTS (tts_qwen3.needs: the GPU memory beside the language model,
     its runtime and weights to fetch); every other voice is spoken by Kokoro or the system."""
     vid = str(voice or "")
+    if vid.startswith(speech_server.PREFIX):
+        why = "" if vid in speech_server.voices() else speech_server.last_error() or "the speech server lists no such voice"
+        return {"ok": not why, "voice": vid, "why": why, "can_make": False, "needs": {}}
     if not vid.startswith(("natural:", "clone:")):
         return {"ok": True, "voice": vid, "why": "", "can_make": False, "needs": {}}
     try:
@@ -685,8 +700,8 @@ def voice_for_reply(text: str, active: str) -> str:
     """The voice that speaks `text`: `active`, unless the reply is in a language `active` does not speak.
     Then, in this order: Qwen3-TTS where this machine runs it (ten languages), a Kokoro voice of that
     language (Mandarin), the operating system's own voice for it, else `active` reading it as best it can
-    (said once per language in the log). A natural, cloned or system voice is kept as chosen."""
-    if str(active).startswith(("natural:", "clone:", "sys:")):
+    (said once per language in the log). A natural, cloned, system or own server's voice is kept as chosen."""
+    if str(active).startswith(("natural:", "clone:", "sys:", speech_server.PREFIX)):
         return active
     try:
         from eli.perception.reply_language import language_of
@@ -754,6 +769,8 @@ def available_backends() -> dict:
         engine = "qwen3" if tts_qwen3.usable("base" if active.startswith("clone:") else "custom") else "neural"
     elif _is_system_voice(active):
         engine = "system"
+    elif active.startswith(speech_server.PREFIX):
+        engine = "server"
     else:
         engine = "kokoro"
     return {
@@ -837,6 +854,8 @@ _NEURAL_FALLBACK: Dict[str, Any] = {"active": False, "requested": "", "reason": 
 def _neural_unavailable_reason(requested: str = "") -> str:
     """Why a neural voice cannot synthesise right now, in one line: what it needs here and has not
     got (voice_availability), or the error Qwen3-TTS gave."""
+    if str(requested).startswith(speech_server.PREFIX):
+        return speech_server.last_error() or "the speech server sent no sound"
     try:
         from eli.perception import tts_qwen3
         if tts_qwen3.last_error():
@@ -1115,9 +1134,14 @@ def _speech_pieces(text: str) -> List[str]:
 
 
 def _render_piece(piece: str, voice: str, prosody: Dict[str, float]) -> Optional[bytes]:
-    """One sentence in a Kokoro voice, as WAV bytes, with the tone's pitch and the saved level; None
-    when it could not be rendered (tts_kokoro logs why)."""
-    wav = _kokoro.synthesize_wav(piece, voice, speed=_speed(prosody))
+    """One sentence in a Kokoro voice, or by the user's own speech server (Kokoro's default voice when it does not answer), as
+    WAV bytes, with the tone's pitch and the saved level; None when it could not be rendered (tts_kokoro logs why)."""
+    wav = None
+    if voice.startswith(speech_server.PREFIX):
+        wav = speech_server.speak(piece, voice, _speed(prosody))
+        _note_neural_fallback(None if wav else voice)
+        voice = _DEFAULT_VOICE
+    wav = wav or _kokoro.synthesize_wav(piece, voice, speed=_speed(prosody))
     return _apply_tone_pitch(_gain_wav(wav)) if wav else None
 
 
@@ -1149,7 +1173,7 @@ def render_samples(text: str, voice_name: Optional[str] = None):
             return None
         x, rate = pcm_wav_mono(wav)
         return (x, rate) if x.size else None
-    wav = _render_piece(str(text), kokoro_voice(active), _prosody())
+    wav = _render_piece(str(text), _spoken_by(active), _prosody())
     if not wav:
         return None
     x, rate = pcm_wav_mono(wav)
@@ -1291,7 +1315,7 @@ def _run_tts_impl(text: str, voice_name: str | None = None) -> bool:
             log.debug("suppressed exception", exc_info=True)
         chunks = chunks[:max_chunks]
 
-    voice = kokoro_voice(active)
+    voice = _spoken_by(active)
     played = _speak_kokoro(" ".join(chunks), voice)
     stopped = turn is not None and turn.cut.is_set()
     if not played and not stopped and _os.environ.get("ELI_TTS_FALLBACK", "").strip().lower() in {
@@ -1524,7 +1548,7 @@ def synthesize_wav(text: str, voice_name: str | None = None) -> Optional[bytes]:
         except Exception:
             log.debug("[TTS_WAV] character voice resolve failed", exc_info=True)
         active = _DEFAULT_VOICE
-    voice = kokoro_voice(active)
+    voice = _spoken_by(active)
     prosody = _prosody()
     pause = float(prosody.get("sentence_silence") or 0.0)
     rendered: List[bytes] = []

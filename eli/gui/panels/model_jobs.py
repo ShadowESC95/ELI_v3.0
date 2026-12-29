@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple
 
 from eli.gui.panels._qt import *  # noqa: F401,F403
+from eli.integrations import speech_server
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -40,6 +41,13 @@ def _note(text: str = "") -> QLabel:
     label.setWordWrap(True)
     label.setStyleSheet(_NOTE)
     return label
+
+
+class _Looking(QThread):
+    found = Signal(dict)
+
+    def run(self) -> None:
+        self.found.emit(speech_server.look())
 
 
 class ModelJobs(QWidget):
@@ -99,6 +107,21 @@ class ModelJobs(QWidget):
         form.addRow("", _note("Takes effect at the next transcription. A model not on this computer is fetched under "
                               "Download models ▸ Speech to text. ELI_WHISPER_MODEL in the environment overrides this."))
 
+        form = card(box, "YOUR OWN SPEECH SERVER")
+        self.server_address = QLineEdit()
+        self.server_address.setPlaceholderText("http://127.0.0.1:8880")
+        form.addRow(label("Address"), self.server_address)
+        find = QPushButton("Find its models")
+        find.clicked.connect(self._find_speech_server)
+        buttons = QHBoxLayout()
+        buttons.addWidget(find)
+        buttons.addStretch()
+        form.addRow("", buttons)
+        self.server_note = _note("Optional: a program of yours that runs any other voice or speech recognition model and takes OpenAI's "
+                                 "speech calls. Its voices join ELI's, its recognition models the list above. What it says or hears "
+                                 "for ELI goes to that address and nowhere else.")
+        form.addRow("", self.server_note)
+
         form = card(box, "MEMORY EMBEDDER")
         self.embedder_combo = QComboBox()
         self.embedder_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
@@ -116,6 +139,7 @@ class ModelJobs(QWidget):
         self._picks = {"vision": (str(s.get("vision_model_path") or ""), str(s.get("vision_mmproj_path") or "")),
                        "fast": (str(s.get("vision_fast_model_path") or ""), str(s.get("vision_fast_mmproj_path") or ""))}
         self._stt = str(s.get("stt_model") or "")
+        self.server_address.setText(str(s.get("speech_server") or ""))
         self._embedder = str(s.get("embedder_model_path") or "")
         self._image = str(s.get("image_model_path") or "")
         self.refresh()
@@ -124,6 +148,7 @@ class ModelJobs(QWidget):
         return {"vision_model_path": self._picks["vision"][0], "vision_mmproj_path": self._picks["vision"][1],
                 "vision_fast_model_path": self._picks["fast"][0], "vision_fast_mmproj_path": self._picks["fast"][1],
                 "stt_model": str(self.stt_combo.currentData() or ""),
+                "speech_server": self.server_address.text().strip(),
                 "embedder_model_path": str(self.embedder_combo.currentData() or ""),
                 "image_model_path": self._image}
 
@@ -249,9 +274,29 @@ class ModelJobs(QWidget):
         for m in models:
             self.stt_combo.addItem(f"{m['name']}   ({'on this computer' if m.get('on_disk') else 'not on this computer'})",
                                    m["name"])
+        for name in speech_server.hearing_models():
+            self.stt_combo.addItem(speech_server.label(name), name)
+        if current and self.stt_combo.findData(current) < 0:
+            self.stt_combo.addItem(speech_server.label(current) if current.startswith(speech_server.PREFIX) else current, current)
         index = self.stt_combo.findData(current) if current else -1
         self.stt_combo.setCurrentIndex(index if index >= 0 else 0)
         self.stt_combo.blockSignals(False)
+
+    def _find_speech_server(self) -> None:
+        """Save the address and list what answers there. It is asked on a thread of its own: another computer may be off."""
+        from eli.core.runtime_settings import update_settings
+        update_settings(speech_server=self.server_address.text().strip())
+        self.server_note.setText("Looking…")
+        self._looking = _Looking(self)
+        self._looking.found.connect(self._speech_server_found)
+        self._looking.start()
+
+    def _speech_server_found(self, found: Dict[str, List[str]]) -> None:
+        voices, hears = found.get("voices") or [], found.get("hears") or []
+        self.server_note.setText(
+            speech_server.last_error() or "No address." if not (voices or hears) else
+            f"{len(voices)} voice(s), chosen under Voice ▸ TTS; {len(hears)} speech recognition model(s), chosen above.")
+        self._refresh_stt()
 
     def _refresh_embedders(self, found: List[Path]) -> None:
         try:

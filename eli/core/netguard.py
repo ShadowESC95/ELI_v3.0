@@ -31,6 +31,7 @@ import time
 import urllib.request
 from collections import deque
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
 
 log = logging.getLogger(__name__)
@@ -179,6 +180,24 @@ _egress_total = 0
 _egress_q: "Optional[queue.Queue]" = None
 _egress_writer_started = False
 _egress_writer_lock = threading.Lock()
+
+
+def _is_the_way_out(host: Optional[str], port: Any) -> bool:
+    """A proxy the system sends its requests through, one on this computer too: what is handed to it goes on outside."""
+    for proxy in urllib.request.getproxies().values():
+        at = urlsplit(proxy if "://" in proxy else f"//{proxy}")
+        try:
+            if at.port == port and (_norm_host(at.hostname) == _norm_host(host) or _is_local_host(at.hostname) and _is_local_host(host)):
+                return True
+        except ValueError:   # not an address
+            continue
+    return False
+
+
+def _is_remote(address) -> bool:
+    """True for a non-loopback IP/host tuple, and for the system's proxy wherever it is: the addresses we gate + record."""
+    host, port = _addr_host_port(address)
+    return isinstance(address, tuple) and (not _is_local_host(host) or _is_the_way_out(host, port))
 
 
 def _egress_log_window() -> float:
@@ -333,7 +352,6 @@ def assert_safe_url(url: str, *, allow_private: bool = False) -> str:
     registry). It is never inferred from the URL itself, because that is exactly
     what an attacker controls.
     """
-    from urllib.parse import urlsplit
     parts = urlsplit(str(url or ""))
     if parts.scheme.lower() not in _SAFE_SCHEMES:
         raise UnsafeURLError(
@@ -461,15 +479,6 @@ def install_socket_guard() -> bool:
             raise socket.gaierror(socket.EAI_NONAME, f"blocked: {host} only collects telemetry")
         return _REAL_GETADDRINFO(host, *args, **kwargs)
 
-    def _addr_host(address) -> Optional[str]:
-        if isinstance(address, tuple) and address:
-            return str(address[0])
-        return None
-
-    def _is_remote(address) -> bool:
-        """True for a non-loopback IP/host tuple — the addresses we gate + record."""
-        return isinstance(address, tuple) and not _is_local_host(_addr_host(address))
-
     def _guarded_connect(self, address):
         if _is_remote(address):
             if should_block_network():
@@ -527,8 +536,7 @@ def _install_proactor_guard() -> None:
         _REAL_PROACTOR_CONNECT = IocpProactor.connect
 
         def _guarded_proactor_connect(self, conn, address):
-            if isinstance(address, tuple) and not _is_local_host(
-                    str(address[0]) if address else None):
+            if _is_remote(address):
                 if should_block_network():
                     raise OfflineError(
                         f"network disabled (offline mode): blocked connection to {address}"

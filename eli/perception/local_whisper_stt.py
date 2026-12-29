@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 
+from eli.integrations import speech_server
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
@@ -73,6 +74,17 @@ def _setting(key: str) -> str:
     except (ImportError, OSError, ValueError, TypeError, AttributeError) as failure:
         logging.getLogger(__name__).debug("settings unreadable for the speech model: %s", failure)
         return ""
+
+
+def _by_own_server() -> str:
+    """The speech recognition model of the user's own speech server that is chosen, "" when ELI hears with Whisper."""
+    chosen = "" if os.environ.get("ELI_WHISPER_MODEL") else _setting(STT_MODEL_SETTING)
+    return chosen if chosen.startswith(speech_server.PREFIX) else ""
+
+
+def _whisper_name() -> str:
+    """The Whisper model that hears, or that stands in when the user's own speech server does not answer."""
+    return _env("ELI_WHISPER_MODEL", "" if _by_own_server() else _setting(STT_MODEL_SETTING)) or "small.en"
 
 
 def available_models(model_dir: Optional[str] = None) -> list:
@@ -218,7 +230,7 @@ def whisper_cache_ready(
     model: Optional[str] = None,
 ) -> bool:
     """True when the whisper weights are already on disk (no HF download needed)."""
-    model = model or _env("ELI_WHISPER_MODEL", _setting(STT_MODEL_SETTING) or "small.en")
+    model = model or _whisper_name()
     root = Path(_resolve_model_dir(model_dir or _env("ELI_WHISPER_MODEL_DIR", "models/whisper")))
     direct = root / model
     if direct.exists():
@@ -236,7 +248,7 @@ def resident_footprint_gib() -> float:
     """On-disk size of the cached whisper model, standing for the RAM it holds all session (reserved
     explicitly by checks run before it loads); 0.0 if it is not cached yet."""
     try:
-        model = _env("ELI_WHISPER_MODEL", _setting(STT_MODEL_SETTING) or "small.en")
+        model = _whisper_name()
         root = Path(_resolve_model_dir(_env("ELI_WHISPER_MODEL_DIR", "models/whisper")))
         from eli.core.mem_units import dir_size_gib
         direct = root / model
@@ -256,6 +268,7 @@ def whisper_status() -> dict:
         model, model_dir, device, compute_type, local_only = _model_settings()
         return {
             "model": model,
+            "own_server": _by_own_server(),
             "model_dir": model_dir,
             "device_configured": device,
             "compute_type": compute_type,
@@ -288,7 +301,7 @@ def _resolve_model_dir(raw: str) -> str:
 
 
 def _model_settings():
-    model = _env("ELI_WHISPER_MODEL", _setting(STT_MODEL_SETTING) or "small.en")
+    model = _whisper_name()
     model_dir = _resolve_model_dir(_env("ELI_WHISPER_MODEL_DIR", "models/whisper"))
     _explicit_device = (os.environ.get("ELI_WHISPER_DEVICE", "") or "").strip().lower()
     if _explicit_device:
@@ -406,7 +419,9 @@ def preload_model() -> bool:
     second of silence: its working buffers are allocated on the first transcription, and the plan
     keeps only what llama.cpp itself was measured to need free. True when it is on CUDA."""
     try:
-        model = _env("ELI_WHISPER_MODEL", _setting(STT_MODEL_SETTING) or "small.en")
+        if _by_own_server():
+            return False
+        model = _whisper_name()
         _card = _whisper_card() if _MODEL is None else None
         _free_before_load = (_card or {}).get("free_mb")
         get_model()
@@ -558,6 +573,15 @@ def _transcribe_with_fallback(audio, language: str | None) -> str:
     """Transcribe samples or a file path; a model on the GPU that fails is moved to the CPU and tried once more.
     Only out-of-memory errors were moved, so on Windows, where it loads on the GPU without cuDNN and fails at its
     first transcription, everything said came back empty."""
+    own = _by_own_server()
+    if own:
+        from eli.perception.audio_samples import SPEECH_RATE
+        heard = speech_server.hear(audio if _is_samples(audio) else _audio_for_whisper(audio), SPEECH_RATE, own, language or "", _hint_words())
+        if heard is not None:
+            text = " ".join(heard.lower().split())
+            _LAST_HEARD.update(text=text, doubtful=False)
+            return text
+        log.warning("[LOCAL_STT] %s; ELI hears with its own %s", speech_server.last_error(), _whisper_name())
     model = get_model()
     try:
         return _do_transcribe(model, audio, language)
