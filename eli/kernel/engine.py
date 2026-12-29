@@ -634,6 +634,8 @@ def _settle_pending(memory: Any, user_id: str, pending: Dict[str, Any], user_inp
         try:
             epistemics.settle(f"route:{route[0]}", endorsed, how=how, kind=epistemics.ROUTE)
             thoughts.settle(f"route:{route[0]}", "right" if endorsed else "wrong", how=how)
+            from eli.runtime import readings
+            readings.reacted(route[0], endorsed, memory)
         except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
             log.debug("route not settled", exc_info=True)
     turn_id = (route[0] if route else "") or request_id
@@ -2683,8 +2685,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 return
             action = str(intent.get("action") or "CHAT").upper()
             via = str((intent.get("meta") or {}).get("matched_by") or "unknown")
+            from eli.cognition.action_trust import _model_key
+            _request_context.note_turn_fact("reading", {
+                "action": action, "args": {} if action == "CHAT" else dict(intent.get("args") or {}), "via": via,
+                "model": _model_key() or "", "way": (intent.get("meta") or {}).get("way")})
             stage = re.split(r"[.>]", via, 1)[0] or "unknown"
-            rank = {"parser": 2, "llm_intent": 3, "fallback": 4}.get(stage, 1)
+            rank = {"parser": 2, "experience": 2, "llm_intent": 3, "fallback": 4}.get(stage, 1)
             agrees = None
             try:
                 from eli.execution.routing.command_parser import route_command
@@ -3100,6 +3106,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             except Exception as _anomaly_err:
                 log.debug("anomaly record skipped", exc_info=True)
                 outcome = f"{outcome or 'ok'}; failure record not written: {_anomaly_err}"
+            try:
+                from eli.runtime import readings
+                readings.keep(facts, self.memory)
+            except Exception:
+                log.debug("request not kept to learn from", exc_info=True)
             agents = (meta.get("agents_used") or trace.get("agents_used")
                       or getattr(bus, "agents_used", None) or [])
             confidence = None
@@ -5094,6 +5105,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         _lever_of = ""
         if (router_intent and router_intent.get("confidence", 0) > 0.5
                 and _matched_by != "fallback.chat"):
+            _learnt = self._from_experience(text, router_intent)
+            if _learnt is not None:
+                return _learnt
             _handed = _handed_to_parser(text, router_intent, _matched_by)
             if _handed is router_intent:
                 log.debug(f"[COGNITIVE] Router parsed: {router_intent}")
@@ -5112,13 +5126,17 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 return router_intent
         except Exception:
             log.debug("statement check failed", exc_info=True)
+        _learnt = self._from_experience(text)
+        if _learnt is not None:
+            return _under_lever(_learnt, _lever_of)
         try:
             from eli.cognition.action_trust import may_choose_actions
             if not may_choose_actions():
                 return router_intent
             from eli.cognition.llm_intent import parse_cached
+            from eli.runtime import readings
             from eli.runtime.pending_proposal import describe_open, get_follow_up
-            li = parse_cached(text, describe_open(get_follow_up()))
+            li = parse_cached(text, describe_open(get_follow_up()), readings.alike(text, self.memory))
             _gen_actions = {"GENERATE_SCRIPT", "CREATE_SCRIPT", "WRITE_SCRIPT",
                             "GENERATE_PROJECT", "GENERATE_DOCUMENT", "DOC_GENERATE",
                             "CODE_SOLVE"}
@@ -5147,6 +5165,19 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if router_intent and _matched_by == "fallback.chat":
             return router_intent
         return _under_lever({"action": "CHAT", "args": {"message": text}, "confidence": 0.5}, _lever_of)
+
+    def _from_experience(self, text: str, by_rule: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+        """What this user's own past requests say the message means, when that is to be taken (eli/runtime/readings.read)."""
+        try:
+            from eli.cognition.action_trust import _model_key
+            from eli.runtime import readings
+            found = readings.read(text, by_rule, model=_model_key() or "", memory=self.memory)
+            if found is not None:
+                log.debug("[COGNITIVE] read from experience: %s", found.get("action"))
+            return found
+        except Exception:   # noqa: BLE001 - the other readers still read it
+            log.debug("[COGNITIVE] experience not asked", exc_info=True)
+            return None
 
     def add_observation(self, source: str, content: str) -> None:
         self.memory.add_observation(source, content)

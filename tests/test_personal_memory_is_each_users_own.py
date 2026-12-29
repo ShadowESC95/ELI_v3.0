@@ -202,7 +202,7 @@ def test_a_member_asking_how_much_is_remembered_is_told_their_own_counts(tmp_pat
     assert owners["status"]["memory_entries"] == 3 and owners["health"], "the owner reads the whole store"
     assert (mine["long_term_memory_rows"], mine["memory_fts_rows"]) == (1, 1), mine
     assert (mine["conversation_turns"], mine["conversation_records"]) == (1, 1), mine
-    assert mine["learning_replay_rows"] == 0, "learning replay keeps no owner: none of it is a member's"
+    assert mine["learning_replay_rows"] == 0, "the member has asked for nothing"
     assert mine["faiss_vector_entries"] == 1, mine
     assert (everyone["long_term_memory_rows"], everyone["conversation_turns"], everyone["conversation_records"]) == (3, 3, 3)
 

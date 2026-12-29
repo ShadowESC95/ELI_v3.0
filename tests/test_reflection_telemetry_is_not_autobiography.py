@@ -199,6 +199,9 @@ class _AllSectionsFailMem(_ReflectionMemBase):
 
 class _AllSectionsCleanEmptyMem(_ReflectionMemBase):
     """Every method succeeds and honestly reports nothing found."""
+    def learning_events(self, *a, **kwargs):
+        return []
+
     def get_habit_events(self, **kwargs):
         return []
 

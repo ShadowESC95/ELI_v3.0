@@ -108,8 +108,8 @@ def test_what_each_run_said_is_on_the_turn(ledger, monkeypatch):
     finally:
         rc.turn_facts_var.reset(token)
     assert facts["action_results"] == [
-        {"action": "TILE_WINDOWS", "ok": True, "said": "Tiled 2 windows."},
-        {"action": "PLAY_MEDIA", "ok": False, "said": "Opened the search only."}]
+        {"action": "TILE_WINDOWS", "ok": True, "outcome": "ok", "said": "Tiled 2 windows."},
+        {"action": "PLAY_MEDIA", "ok": False, "outcome": "failed", "said": "Opened the search only."}]
 
 
 def test_what_a_play_was_about_comes_back_from_the_record_as_fields(ledger):

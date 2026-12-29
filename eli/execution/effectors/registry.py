@@ -61,7 +61,7 @@ from __future__ import annotations
 import traceback
 from collections import OrderedDict
 from collections.abc import Sequence, Set
-from typing import Any, Callable, Dict, Iterator
+from typing import Any, Callable, Dict, Iterator, List, Tuple
 
 Handler = Callable[[str, Dict[str, Any]], Dict[str, Any]]
 
@@ -173,6 +173,13 @@ def facet_values(facet: str) -> Dict[str, Any]:
         raise TypeError(f"no such facet {facet!r}")
     _complete()
     return {name: held[facet] for name, held in _DECLARED.items() if facet in held}
+
+
+def declared_wordings() -> List[Tuple[str, str]]:
+    """Every wording an action is known by, as (action, wording): the catalogue's examples and its declared sayings."""
+    from eli.tools.registry.capabilities_doc import _C
+    return [(name, said) for name, sayings in facet_values("whole").items() for said in sayings] + [
+        (name, said.strip("“”\"' ")) for name, (_kind, _what, examples) in _C.items() for said in examples]
 
 
 class Declared(Set):

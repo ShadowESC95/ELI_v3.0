@@ -295,24 +295,6 @@ class MemoryCommitMixin:
         meta = intent.get("meta", {}) or {}
         autonomous = _is_autonomous_source(source)
 
-        try:
-            self.memory.log_learning_event(
-                "command_result",
-                input_text=str(intent.get("user_input") or args.get("message") or args.get("query") or ""),
-                output_text=str((result or {}).get("content") or (result or {}).get("response") or ""),
-                action=action,
-                outcome="ok" if ok else "failed",
-                reward=1.0 if ok else -1.0,
-                metadata={
-                    "args": args,
-                    "matched_by": meta.get("matched_by"),
-                    "result_error": (result or {}).get("error"),
-                    "source": source,
-                },
-            )
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-
         if not autonomous:
             try:
                 self.memory.log_habit_event(

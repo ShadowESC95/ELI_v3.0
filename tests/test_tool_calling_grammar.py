@@ -239,7 +239,7 @@ def test_elis_own_work_does_not_ask_while_it_may_not_use_the_model(monkeypatch):
 def test_an_answer_not_given_is_not_kept_for_the_same_words(monkeypatch):
     asked = []
 
-    def deferred_then_answer(text, context=""):
+    def deferred_then_answer(text, context="", like=""):
         asked.append(text)
         if len(asked) == 1:
             return {"action": "CHAT", "args": {}, "confidence": 0.0, "meta": {"matched_by": li.DEFERRED}}

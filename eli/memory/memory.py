@@ -922,6 +922,9 @@ def _ensure_profile_schema(conn):
         ("metadata", "TEXT"),
         ("timestamp", "REAL"),
         ("ts", "REAL"),
+        ("user_id", "TEXT"),
+        ("request_id", "TEXT"),
+        ("vector", "BLOB"),
     ]:
         _add_column_if_missing(conn, "learning_replay", n, d)
 
@@ -3281,24 +3284,6 @@ class Memory(metaclass=_MemoryMeta):
                 log.debug("suppressed exception", exc_info=True)
 
         try:
-            self.log_learning_event(
-                "conversation_turn",
-                input_text=content if str(role or "").lower() == "user" else "",
-                output_text=content if str(role or "").lower() == "assistant" else "",
-                action="CHAT",
-                outcome=str(role or ""),
-                metadata={
-                    "session_id": session_id,
-                    "user_id": user_id,
-                    "role": role,
-                    "row_id": rid,
-                },
-                timestamp=now,
-            )
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-
-        try:
             from eli.runtime.diagnostic_patterns import (
                 is_user_challenge as _eli_is_user_challenge,
                 should_exclude_turn_from_prompt as _eli_exclude_turn,
@@ -4035,8 +4020,10 @@ class Memory(metaclass=_MemoryMeta):
         reward: Optional[float] = None,
         metadata: Optional[Dict[str, Any]] = None,
         timestamp: Optional[float] = None,
+        request_id: str = "",
     ) -> int:
-        """Add a row to the learning replay."""
+        """Add a row to the learning replay (one per request: eli/runtime/readings.py)."""
+        from eli.memory import policy as _policy
         now = float(timestamp or _now_ts())
         payload = {
             "event_type": _norm_text(event_type),
@@ -4048,12 +4035,39 @@ class Memory(metaclass=_MemoryMeta):
             "metadata": _jsonify_value(metadata or {}),
             "timestamp": now,
             "ts": now,
+            "user_id": _policy.owner_key(),
+            "request_id": str(request_id or ""),
         }
         conn = self._get_connection()
         try:
             rid = _insert_payload(conn, "learning_replay", payload)
             conn.commit()
             return int(rid or 0)
+        finally:
+            conn.close()
+
+    def learning_events(self, event_type: str, *, user_id: str, since: float) -> List[Dict[str, Any]]:
+        """One user's rows of a kind (user_id: policy.owner_key), oldest first."""
+        names = ("id", "ts", "input_text", "action", "outcome", "reward", "metadata", "request_id", "vector")
+        conn = self._get_connection()
+        try:
+            return [dict(zip(names, row)) for row in conn.execute(
+                f"SELECT {', '.join(names)} FROM learning_replay WHERE event_type = ? AND COALESCE(user_id, '') = ? "
+                "AND ts >= ? ORDER BY ts, id", (event_type, user_id, float(since)))]
+        finally:
+            conn.close()
+
+    def settle_learning_event(self, request_id: str, reward: float) -> None:
+        self._change_learning_event("reward = ? WHERE request_id = ?", (float(reward), str(request_id)))
+
+    def keep_learning_vector(self, row_id: int, vector: bytes) -> None:
+        self._change_learning_event("vector = ? WHERE id = ?", (vector, int(row_id)))
+
+    def _change_learning_event(self, change: str, values: tuple) -> None:
+        conn = self._get_connection()
+        try:
+            conn.execute(f"UPDATE learning_replay SET {change}", values)
+            conn.commit()
         finally:
             conn.close()
 

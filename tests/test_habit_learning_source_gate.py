@@ -42,13 +42,6 @@ def test_default_source_is_user():
     assert eng.memory.log_habit_event.called
 
 
-def test_autonomous_source_still_writes_learning_event_and_evidence_ledger(eng):
-    eng._learn_from_result(_intent(), {"ok": True}, source="habit")
-    assert eng.memory.log_learning_event.called
-    _, kwargs = eng.memory.log_learning_event.call_args
-    assert kwargs["metadata"]["source"] == "habit"
-
-
 def test_is_autonomous_source_matches_settle_recall_outcome_vocabulary():
     from eli.kernel.stages._common import _is_autonomous_source
     for s in ("habit", "proactive", "scheduler", "system", "autonomy"):

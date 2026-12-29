@@ -3157,6 +3157,7 @@ def _action_post_dispatch(
             _res = result if isinstance(result, dict) else {}
             _turn.setdefault("action_results", []).append({
                 "action": str(action or "").upper(), "ok": _outcome_of(result) == "ok" and bool(_res.get("ok")),
+                "outcome": _outcome_of(result),
                 "said": str(_res.get("response") or _res.get("content") or _res.get("error") or "")})
             if _outcome_of(result) == "ok":
                 from eli.execution.route_contracts import TARGET_ARGS as _TARGETS

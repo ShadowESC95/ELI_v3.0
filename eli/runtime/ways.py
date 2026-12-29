@@ -95,18 +95,50 @@ def _rows(where: str, conn, now: float) -> List[Tuple[int, str, Dict[str, Any]]]
         "AND expires_at > ? ORDER BY last_checked DESC, id DESC", (WAY, where, json.dumps([_current_owner()]), now))]
 
 
+def shape_of(request: str, steps: List[Dict[str, Any]]) -> Optional[List[Any]]:
+    """The shape a request would be kept under: its fixed words, and numbers where it is left open (_opened)."""
+    opened = _opened(_plain(request), steps)
+    return opened[0] if opened else None
+
+
+def says_it(shape: List[Any], request: str) -> bool:
+    """Whether a request is of that shape."""
+    return _filled(shape, _plain(request)) is not None
+
+
+def _in_words(shape: List[Any]) -> str:
+    return "".join(_OPEN if isinstance(p, int) else p for p in shape)
+
+
+def _key(where: str, said: str) -> Tuple[str, str]:
+    """(the lesson's key, whose it is) for a way of the turn's user."""
+    from eli.runtime import lessons
+    from eli.runtime.action_outcomes import _current_owner
+    owner = json.dumps([_current_owner()])
+    return lessons._key(f"{WAY} {where} {owner}", said), owner
+
+
+def retired(where: str, shape: List[Any]) -> bool:
+    """Whether a way of that shape was kept and stopped working."""
+    from eli.runtime import lessons
+    conn = lessons._connect()
+    try:
+        row = conn.execute("SELECT status FROM lessons WHERE lesson_key = ?", (_key(where, _in_words(shape))[0],)).fetchone()
+    finally:
+        conn.close()
+    return bool(row) and row[0] == "retired"
+
+
 def keep(where: str, request: str, steps: List[Dict[str, Any]], in_words: List[str], *, now: Optional[float] = None) -> Optional[int]:
     """Keep the steps that did `request` in `where` (_opened), in the place of any other way to do the like there."""
     from eli.runtime import lessons
-    from eli.runtime.action_outcomes import _current_owner
     request, now = _plain(request), time.time() if now is None else now
     opened = _opened(request, steps) if request and steps else None
     if opened is None:
         return None
     shape, found = opened
-    said = "".join(_OPEN if isinstance(p, int) else p for p in shape)
-    owner = json.dumps([_current_owner()])
-    key = lessons._key(f"{WAY} {where} {owner}", said)
+    said = _in_words(shape)
+    key, owner = _key(where, said)
     conn = lessons._connect()
     try:
         conn.execute(
@@ -144,12 +176,13 @@ def known(where: str, request: str, *, now: Optional[float] = None) -> Dict[str,
 
 
 def stopped_working(way_id: int, why: str, *, now: Optional[float] = None) -> None:
-    """Retire a way: a step of it could not be taken."""
+    """Retire a way in use: a step of it could not be taken, or it was not what was asked."""
     from eli.runtime import lessons
     conn = lessons._connect()
     try:
         conn.execute("UPDATE lessons SET checks = checks + 1, harmed = harmed + 1, last_checked = ?, status = 'retired', "
-                     "retired_reason = ? WHERE id = ?", (time.time() if now is None else now, f"it stopped working: {why}", int(way_id)))
+                     "retired_reason = ? WHERE id = ? AND status = 'active'",
+                     (time.time() if now is None else now, f"it stopped working: {why}", int(way_id)))
         conn.commit()
     finally:
         conn.close()

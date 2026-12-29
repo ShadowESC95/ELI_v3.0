@@ -249,12 +249,12 @@ def _answer_room(catalogue: List[str], text: str, context: str, own_step: bool =
 
 def _decide(prompt: str, system: str, grammar: Any, room: int) -> tuple:
     """The JSON object the model answers with, and whether the decoder was held to `grammar` (free text where the
-    backend takes none): (None, False) when there is no object in it, (why, None) when the model was not asked or
-    was stopped."""
+    backend takes none), always the likeliest, so the same words are read the same way: (None, False) when there is no
+    object in it, (why, None) when the model was not asked or was stopped."""
     response = None
     if grammar is not None:
         try:
-            response = gguf_inference.chat_completion(prompt, system=system, max_tokens=room, temperature=0.1, grammar=grammar)
+            response = gguf_inference.chat_completion(prompt, system=system, max_tokens=room, temperature=0.0, grammar=grammar)
         except TypeError:
             log.debug("llm_intent: the backend takes no grammar")
         except Exception as exc:
@@ -263,7 +263,7 @@ def _decide(prompt: str, system: str, grammar: Any, room: int) -> tuple:
             log.debug("llm_intent: grammar decode failed — falling back", exc_info=True)
     held = response is not None
     if not held:
-        response = gguf_inference.chat_completion(prompt, system=system, max_tokens=room, temperature=0.1)
+        response = gguf_inference.chat_completion(prompt, system=system, max_tokens=room, temperature=0.0)
     if not response and _held_back():
         return _held_back(), None
     found = re.search(r"\{.*\}", re.sub(r"```(?:json)?|```", " ", response or ""), re.DOTALL)
@@ -349,14 +349,14 @@ def _action_among(names: List[str], asked: str, towards: str, so_far: str) -> Di
             "confidence": max(0.0, min(1.0, float(said.get("confidence") or 0.0))), "lessons": shown.get(str(said["action"]).upper(), {})}
 
 
-def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
+def parse_with_llm(text: str, context: str = "", like: str = "") -> Dict[str, Any]:
     """Resolve a free-text request to one of ELI's real actions, or CHAT.
 
     `context` is what ELI's last reply left open (runtime.pending_proposal.describe_open): the
     question it asked, what it offered, what its last result listed. A message is read against
     it, so an answer to ELI's question or a reaction to what ELI said is conversation, and a
     request to go further into something listed is that request, not a guess from the words
-    alone.
+    alone. `like` is how this user's requests most like it were to be read (runtime.readings.alike).
 
     Returns ``{"action", "args", "confidence"}``. The action is one in the live catalogue or ``CHAT``: anything
     else, and any failure (no model loaded), is CHAT."""
@@ -401,7 +401,8 @@ def parse_with_llm(text: str, context: str = "") -> Dict[str, Any]:
         )
         _open = str(context or "").strip()
         prompt = (f"CONVERSATION SO FAR (to read the message against, not to answer):\n{_open}\n\n"
-                  if _open else "") + f'USER: "{text}"\nJSON:'
+                  if _open else "") + (f"HOW THIS USER'S REQUESTS LIKE IT WERE TO BE READ:\n{like}\n\n" if like else ""
+                                       ) + f'USER: "{text}"\nJSON:'
         room = _answer_room(catalogue, text, _open)
         parsed, held = _decide(prompt, system, _action_grammar(catalogue), room)
         if held is None:
@@ -476,15 +477,15 @@ def _deferred(text: str, why: str) -> Dict[str, Any]:
             "meta": {"matched_by": DEFERRED, "why": str(why)}}
 
 
-def parse_cached(text: str, context: str = "") -> Dict[str, Any]:
-    """The resolver, cached by the words and what the last reply left open: the same words mean different things
-    after different replies."""
+def parse_cached(text: str, context: str = "", like: str = "") -> Dict[str, Any]:
+    """The resolver, cached by the words, what the last reply left open and what requests like it meant: the same words
+    mean different things after different replies."""
     key = str(text or "").strip().lower() + "\x00" + hashlib.sha1(
-        str(context or "").encode("utf-8")).hexdigest()
+        f"{context or ''}\x00{like}".encode("utf-8")).hexdigest()
     with _cache_lock:
         if key in _cache:
             return _cache[key]
-    result = parse_with_llm(text, context)
+    result = parse_with_llm(text, context, like)
     if (result.get("meta") or {}).get("matched_by") in (DEFERRED, "llm_intent.failed"):
         return result
     with _cache_lock:

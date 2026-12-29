@@ -289,6 +289,13 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         section_errors.append(f"lessons: {exc}")
         log.debug("suppressed exception", exc_info=True)
 
+    try:
+        from eli.runtime import readings
+        readings.review(mem)
+    except Exception as exc:
+        section_errors.append(f"readings: {exc}")
+        log.debug("suppressed exception", exc_info=True)
+
     if insights:
         reflection_text = f"Reflection ({hours}h): " + "; ".join(insights)
         if not _already_stored(mem, reflection_text):

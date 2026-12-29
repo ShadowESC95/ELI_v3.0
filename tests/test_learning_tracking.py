@@ -9,7 +9,7 @@ def _count(db, table):
         return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
 
-def test_user_turn_updates_profile_patterns_and_replay_buffer(tmp_path):
+def test_user_turn_updates_profile_and_patterns(tmp_path):
     db = tmp_path / "user.sqlite3"
     mem = Memory(db_path=db)
 
@@ -21,9 +21,9 @@ def test_user_turn_updates_profile_patterns_and_replay_buffer(tmp_path):
     )
 
     assert _count(db, "conversation_turns") == 1
-    assert _count(db, "learning_replay") == 1
+    assert _count(db, "learning_replay") == 0, "a request is kept to learn from once its turn is over (tests/test_readings.py)"
     assert _count(db, "user_patterns") >= 1
-    assert _count(db, "runtime_events") == 1, "the turn is in the ledger once; the replay row is not mirrored"
+    assert _count(db, "runtime_events") == 1
 
 
 def test_an_app_launch_is_counted_once(tmp_path, monkeypatch):
@@ -43,7 +43,6 @@ def test_an_app_launch_is_counted_once(tmp_path, monkeypatch):
     assert {h["name"]: h["count"] for h in eng.memory.get_detected_habits(min_count=3)}.get("steam") == 3
     assert {r["action"]: r["count"] for r in eng.memory.get_requested_action_log()}["steam"] == 3
     assert _count(eng.memory.db_path, "habit_rules") == 0, "opening an app makes no scheduled rule (it ran at midnight)"
-    assert _count(eng.memory.db_path, "learning_replay") == 3
 
 
 def test_launches_filed_twice_before_are_folded_back_once(tmp_path):
