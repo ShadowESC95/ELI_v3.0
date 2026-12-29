@@ -68,19 +68,19 @@ def test_a_folder_is_copied_whole_and_never_into_itself(home):
 ])
 def test_a_file_the_model_names_is_the_one_that_was_said(home, wrote, said, meant):
     """Small models wrote the folder and ending of an example, or a file nobody named."""
-    from eli.cognition.llm_intent import _places_as_said
-    held = _places_as_said("DELETE_FILE", {"path": wrote, "name": wrote}, said)
+    from eli.cognition.action_values import as_said
+    held = as_said("DELETE_FILE", {"path": wrote, "name": wrote}, said)
     assert held == ({"path": meant} if meant else {}) | {"name": wrote}
     from pathlib import Path
-    made = _places_as_said("CREATE_FILE", {"path": wrote}, said)["path"]
+    made = as_said("CREATE_FILE", {"path": wrote}, said)["path"]
     assert made == (meant or Path(wrote).name), "ELI may name what it makes itself, not where nobody said"
 
 
 def test_the_whole_disk_is_only_meant_when_it_is_named(home):
-    from eli.cognition.llm_intent import _places_as_said
-    assert _places_as_said("LIST_DIR", {"path": "/"}, "the remaining 3 folders, not that one!") == {}
-    assert _places_as_said("LIST_DIR", {"path": "/"}, "what is in the root folder") == {"path": "/"}
-    assert _places_as_said("LIST_DIR", {"path": "/"}, "list /") == {"path": "/"}
+    from eli.cognition.action_values import as_said
+    assert as_said("LIST_DIR", {"path": "/"}, "the remaining 3 folders, not that one!") == {}
+    assert as_said("LIST_DIR", {"path": "/"}, "what is in the root folder") == {"path": "/"}
+    assert as_said("LIST_DIR", {"path": "/"}, "list /") == {"path": "/"}
 
 
 def test_a_deleted_file_goes_to_the_trash_and_undo_brings_it_back(home):

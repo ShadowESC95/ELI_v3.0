@@ -126,6 +126,9 @@ def volume_fallback(direction: str, delta: int = 10, level: int | None = None) -
         if direction in ("up", "raise", "down", "lower"):
             up = direction in ("up", "raise")
             was = get_volume()
+            if level is not None and (was is None or (int(level) > was) is up):   # "down" and 20: to 20, unless it is there already
+                return volume_fallback("set", level=level)
+            delta = delta if level is None else int(level)
             if was is not None:
                 wanted = min(was + int(delta), max(was, 100)) if up else max(0, was - int(delta))
                 if wanted == was or set_volume(wanted):

@@ -12,7 +12,7 @@ from functools import lru_cache
 import threading
 from typing import Any, Dict, List, Optional
 
-from . import gguf_inference
+from . import action_values, gguf_inference
 from eli.execution.effectors.registry import Declared as _Declared, facets_of
 
 from eli.utils.log import get_logger
@@ -55,13 +55,11 @@ _NOTHING_FITS = "NO_ACTION_CAN"
 
 # Grammar-constrained decoding: only a well-formed object with a catalogue action; free text where unsupported.
 _GRAMMAR_CACHE: Dict[str, Any] = {}
-_ONE_VALUE = {"type": ["string", "number", "boolean", "null"]}
-_PLACES = ("path", "file", "folder", "to", "source", "paths")   # the arguments that are a file or folder
 
 
 def _action_grammar(catalogue: List[str], own_step: bool = False, meaning_first: bool = False):
     """A GBNF grammar admitting only {"action": <one of catalogue>, "args": {...},
-    "confidence": <number>}, with the arguments that action takes and no others, each one value unless it holds many, and
+    "confidence": <number>}, with the arguments that action takes and no others, each a value it may hold (action_values), and
     in a step of ELI's own work those it needs (a person is asked for what they left out). CHAT ends the answer: nothing is
     read after it. `meaning_first`: the answer begins with what the message means. Cached per catalogue signature; None if
     unavailable."""
@@ -69,8 +67,9 @@ def _action_grammar(catalogue: List[str], own_step: bool = False, meaning_first:
         return None
     names = sorted(set(catalogue) - {"CHAT"} | ({_NOTHING_FITS} if own_step else set()))
     said = {a: facets_of(a) for a in names}
-    takes = {a: None if f.get("takes") is None else (tuple(f["takes"]), tuple(f.get("needs") or ()) if own_step else (), tuple(f.get("many") or ()))
-             for a, f in said.items()}
+    takes = {a: None if f.get("takes") is None else (
+        tuple((k, "value" if k in (f.get("many") or ()) else action_values.rule(words)) for k, words in f["takes"].items()),
+        tuple(f.get("needs") or ()) if own_step else ()) for a, f in said.items()}
     key = hashlib.sha1(json.dumps([own_step, meaning_first, takes]).encode()).hexdigest()
     if key in _GRAMMAR_CACHE:
         return _GRAMMAR_CACHE[key]
@@ -85,11 +84,12 @@ def _action_grammar(catalogue: List[str], own_step: bool = False, meaning_first:
             args = "object" if given is None else f"args{n}x" if given[0] else '"{" ws "}"'
             calls.append("( " + " | ".join('"\\"%s\\""' % a for a in these) + f' ) ws "," ws "\\"args\\":" ws {args}')
             if given and given[0]:
-                keys, needed = [*given[1], *(k for k in given[0] if k not in given[1])], len(given[1])
+                rule_of, needed = dict(given[0]), len(given[1])
+                keys = [*given[1], *(k for k in rule_of if k not in given[1])]
                 for i in range(-1, len(keys)):
                     then = range(i + 1, i + 2) if i + 1 < needed else range(i + 1, len(keys))
                     comma = '"," ws ' if i >= 0 else ""
-                    one_of = " | ".join(f'{comma}"\\"{keys[j]}\\":" ws {"value" if keys[j] in given[2] else "one"} ws args{n}x{j}' for j in then)
+                    one_of = " | ".join(f'{comma}"\\"{keys[j]}\\":" ws {rule_of[keys[j]]} ws args{n}x{j}' for j in then)
                     follows = f"( {one_of} )" + ("" if i + 1 < needed else "?") if one_of else '""'
                     rules += (f'args{n}x ::= "{{" ws {follows} "}}"\n' if i < 0 else f"args{n}x{i} ::= {follows}\n")
         gbnf = (
@@ -110,7 +110,8 @@ def _action_grammar(catalogue: List[str], own_step: bool = False, meaning_first:
         means = {"means": {"type": "string"}} if meaning_first else {}
         grammar.json_schema = {"anyOf": [gguf_inference.json_object(
             **means, action={"enum": these}, confidence=gguf_inference.SHARE,
-            args={"type": "object"} if given is None else gguf_inference.json_object(given[1], **{k: {} if k in given[2] else _ONE_VALUE for k in given[0]}))
+            args={"type": "object"} if given is None else gguf_inference.json_object(given[1], **{
+                k: {} if held == "value" else action_values.schema(said[these[0]]["takes"][k]) for k, held in given[0]}))
             for given, these in alike.items()] + ([] if own_step else [gguf_inference.json_object(**means, action={"enum": ["CHAT"]})])}
     except Exception:
         log.debug("llm_intent: grammar unavailable — using free-text JSON", exc_info=True)
@@ -429,7 +430,7 @@ def parse_with_llm(text: str, context: str = "", like: str = "", *, meaning_firs
             args = {}
         if not held or facets_of(action).get("takes") is None:
             args = normalize_args(args)
-        args = _places_as_said(action, args, f"{text}\n{_open}")
+        args = action_values.as_said(action, args, text, _open)
         conf = _sure_of(parsed)
         if action == "MEMORY_RECALL":
             try:
@@ -457,21 +458,6 @@ def parse_with_llm(text: str, context: str = "", like: str = "", *, meaning_firs
         log.debug(f"[LLM_INTENT] resolve failed: {e}")
         return {"action": "CHAT", "args": {"message": text}, "confidence": 0.5,
                 "meta": {"matched_by": "llm_intent.failed"}}
-
-
-def _places_as_said(action: str, args: Dict[str, Any], said: str) -> Dict[str, Any]:
-    """The arguments with each file and folder as the user said it, and those they did not say left out: the action asks."""
-    from eli.system.named_files import as_said
-    makes = facets_of(action).get("makes") or ()
-    out = {}
-    for key, value in args.items():
-        if key in _PLACES and isinstance(value, (str, list)):
-            held = [as_said(str(v), said, new=key in makes) for v in ([value] if isinstance(value, str) else value)]
-            value = held[0] if isinstance(value, str) else [v for v in held if v]
-            if not value:
-                continue
-        out[key] = value
-    return out
 
 
 def _sure_of(answer: Dict[str, Any]) -> float:

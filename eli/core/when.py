@@ -6,160 +6,67 @@ inventing a time; only an explicit "overnight"/"tonight" means 02:00.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta
-from typing import Optional, Tuple
+from datetime import datetime, time, timedelta
+from typing import Optional
 
 OVERNIGHT_HOUR = 2
 _TOMORROW_DEFAULT_HOUR = 9
 
-_WEEKDAYS = {
-    "monday": 0, "mon": 0, "tuesday": 1, "tue": 1, "tues": 1, "wednesday": 2,
-    "wed": 2, "thursday": 3, "thu": 3, "thurs": 3, "friday": 4, "fri": 4,
-    "saturday": 5, "sat": 5, "sunday": 6, "sun": 6,
-}
-_MONTHS = {
-    "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3,
-    "april": 4, "apr": 4, "may": 5, "june": 6, "jun": 6, "july": 7, "jul": 7,
-    "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9, "october": 10,
-    "oct": 10, "november": 11, "nov": 11, "december": 12, "dec": 12,
-}
-
-_REL_RX = re.compile(r"\bin\s+(\d+)\s*(hours?|hrs?|minutes?|mins?|days?)\b", re.I)
-_CLOCK_RX = re.compile(
-    r"(?:\b(?:at|for|by|around|@)\s*)?\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b"
-    r"|(?:\b(?:at|for|by|around|@)\s*)\b(\d{1,2})(?::(\d{2}))\b"
-    r"|(?:\b(?:at|for|by|around|@)\s*)\b(\d{1,2})\b"
-    r"|\b(\d{1,2}):(\d{2})\b",
-    re.I,
-)
-_NOON_RX = re.compile(r"\b(noon|midday|midnight)\b", re.I)
-_WEEKDAY_RX = re.compile(r"\b(?:on\s+)?(" + "|".join(_WEEKDAYS) + r")\b", re.I)
-_MONTHDAY_RX = re.compile(
-    r"\b(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+of\s+(" + "|".join(_MONTHS) + r")\b"
-    r"|\b(?:on\s+)?(" + "|".join(_MONTHS) + r")\s+(\d{1,2})(?:st|nd|rd|th)?\b",
-    re.I,
-)
-_ISO_RX = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
-
-
-def _clock_from(text: str) -> Optional[Tuple[int, int]]:
-    """Extract (hour, minute) in 24h form, or None."""
-    m = _NOON_RX.search(text)
-    if m:
-        word = m.group(1).lower()
-        return (0, 0) if word == "midnight" else (12, 0)
-
-    m = _CLOCK_RX.search(text)
-    if not m:
-        return None
-    g = m.groups()
-    if g[0] is not None:
-        hh, mm, ap = int(g[0]), int(g[1] or 0), (g[2] or "").lower()
-    elif g[3] is not None:
-        hh, mm, ap = int(g[3]), int(g[4] or 0), ""
-    elif g[5] is not None:
-        hh, mm, ap = int(g[5]), 0, ""
-    elif g[6] is not None:
-        hh, mm, ap = int(g[6]), int(g[7] or 0), ""
-    else:
-        return None
-
-    if ap == "pm" and hh < 12:
-        hh += 12
-    elif ap == "am" and hh == 12:
-        hh = 0
-    if not (0 <= hh <= 23 and 0 <= mm <= 59):
-        return None
-    return hh, mm
+_IN_DAYS = re.compile(r"\bin (\d+) (day|week)s?\b")
+_FROM_NOW = re.compile(r"\b(?:in|from now|after)\b")
+_SHORT_DAY = re.compile(r"\b(?:mon|tues?|wed|thurs?|fri|sat|sun)\b")
+_LATE = re.compile(r"\b(?:afternoon|evening|tonight|night)\b")
 
 
 def parse_when(text: str, *, now: Optional[datetime] = None,
                default: Optional[str] = None) -> Optional[float]:
-    """Parse `text` into a unix timestamp.
+    """Parse `text` into a unix timestamp: an exact date and time, a length from now, or a time of day on the day named with
+    it (the agenda's readers say which), an hour without am, pm or a part of the day taken as said.
 
-    Returns None when no time can be determined — callers must then ask the user
-    instead of inventing one. Pass default="overnight" to keep the legacy
-    next-02:00 behaviour for callers that genuinely want it.
+    Returns None when no time can be determined, or the one named has passed: callers must then ask the user instead of
+    inventing one. Pass default="overnight" to keep the legacy next-02:00 behaviour for callers that genuinely want it.
     """
-    t = " ".join(str(text or "").lower().split())
+    from eli.execution.routing.command_parser import _DURATION, clock_time, duration_seconds, in_digits
+    from eli.runtime import agenda
+    t = " ".join(in_digits(str(text or "")).lower().split())
     now = now or datetime.now()
     if not t:
         return _default_ts(now, default)
+    if re.match(r"\d{4}-\d\d-\d\d[t ]\d", t):
+        try:
+            exact = datetime.fromisoformat(t.upper()).timestamp()
+            return exact if exact > now.timestamp() else None
+        except ValueError:
+            pass
+    t = _SHORT_DAY.sub(lambda m: next(day for day in agenda._WEEKDAYS if day.startswith(m.group())), t)
+    said = f"at {t}" if t.isdigit() else re.sub(r"\baround\b", "at", t)
+    clock, length, days = clock_time(said), duration_seconds(t), _IN_DAYS.search(t)
+    if clock is None and length and (_FROM_NOW.search(t) or not _DURATION.sub("", t).strip()):
+        return now.timestamp() + length
+    if clock is None and days:
+        return (now + timedelta(**{f"{days.group(2)}s": int(days.group(1))})).timestamp()
 
-    m = _REL_RX.search(t)
-    if m:
-        n, unit = int(m.group(1)), m.group(2).lower()
-        if unit.startswith("day"):
-            delta = timedelta(days=n)
-        elif unit.startswith(("hour", "hr")):
-            delta = timedelta(hours=n)
-        else:
-            delta = timedelta(minutes=n)
-        return (now + delta).timestamp()
-
-    clock = _clock_from(t)
-    has_today = bool(re.search(r"\btoday\b", t))
-    has_tonight = bool(re.search(r"\btonight\b", t))
-    has_tomorrow = bool(re.search(r"\btomorrow\b", t))
-    has_overnight = bool(re.search(r"\bovernight\b", t))
-
-    base: Optional[datetime] = None
-    m = _ISO_RX.search(t)
-    if m:
-        base = now.replace(year=int(m.group(1)), month=int(m.group(2)),
-                           day=int(m.group(3)))
-    if base is None:
-        m = _MONTHDAY_RX.search(t)
-        if m:
-            if m.group(1):
-                day, month = int(m.group(1)), _MONTHS[m.group(2).lower()]
-            else:
-                month, day = _MONTHS[m.group(3).lower()], int(m.group(4))
-            try:
-                base = now.replace(month=month, day=day)
-                if base.date() < now.date():
-                    base = base.replace(year=now.year + 1)
-            except ValueError:
-                base = None
-
-    if base is None:
-        m = _WEEKDAY_RX.search(t)
-        if m:
-            target_dow = _WEEKDAYS[m.group(1).lower()]
-            ahead = (target_dow - now.weekday()) % 7
-            if ahead == 0 and clock is None:
-                ahead = 7
-            base = now + timedelta(days=ahead)
-
-    if base is None:
-        if has_tomorrow:
-            base = now + timedelta(days=1)
-        elif has_today or has_tonight:
-            base = now
-
-    if base is None and clock is None:
-        if has_overnight:
-            return _overnight_ts(now)
+    named = agenda.parse_when(said, now)
+    dated = named is not None and named.has_date
+    tonight = bool(re.search(r"\btonight\b", t))
+    overnight = tonight or bool(re.search(r"\bovernight\b", t))
+    if clock is not None:
+        hh, mm = (int(n) for n in clock.split(":"))
+        if hh < 12 and _LATE.search(t) and not (hh < 5 and overnight) and not re.search(r"\d\s*a\.?m\b", t):
+            hh += 12
+    elif overnight:
+        return _overnight_ts(now)
+    elif not dated:
         return _default_ts(now, default)
-
-    if clock is None:
-        hh, mm = ((OVERNIGHT_HOUR, 0) if (has_overnight or has_tonight)
-                  else (_TOMORROW_DEFAULT_HOUR, 0))
     else:
-        hh, mm = clock
+        hh, mm = (named.start.hour, named.start.minute) if named.has_time else (_TOMORROW_DEFAULT_HOUR, 0)
 
-    base = base or now
-    target = base.replace(hour=hh, minute=mm, second=0, microsecond=0)
-
+    target = datetime.combine(named.start.date() if dated else now.date(), time(hh, mm))
+    if target <= now and dated and agenda._WEEKDAY.search(t) and not re.search(r"\btoday\b", t):
+        target += timedelta(days=7)
     if target > now:
         return target.timestamp()
-
-    if has_tonight or has_overnight:
-        return (target + timedelta(days=1)).timestamp()
-    names_a_calendar_day = bool(has_today or has_tomorrow
-                                or _WEEKDAY_RX.search(t) or _ISO_RX.search(t)
-                                or _MONTHDAY_RX.search(t))
-    if names_a_calendar_day:
+    if dated and not tonight:
         return None
     return (target + timedelta(days=1)).timestamp()
 

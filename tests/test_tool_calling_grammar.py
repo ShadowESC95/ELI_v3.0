@@ -7,6 +7,11 @@ command is precisely the confabulation ELI is built to prevent. A GBNF grammar m
 invented capability unrepresentable rather than merely rejected after the fact.
 """
 from __future__ import annotations
+
+import json
+
+import pytest
+
 from eli.cognition import llm_intent as li
 
 
@@ -50,15 +55,14 @@ def test_grammar_admits_chat_so_small_talk_stays_routable():
     assert '\\"CHAT\\"' in calls["gbnf"], "CHAT must be an admitted alternative"
 
 
-def _admits(monkeypatch, **how):
+def _admits(monkeypatch, *others, **how):
     """admits(action, {args}) by the grammar's own rules for one call, read as a regular expression."""
-    import json
     import re
     from llama_cpp import LlamaGrammar
     seen = []
     monkeypatch.setattr(li, "_GRAMMAR_CACHE", {})
     monkeypatch.setattr(LlamaGrammar, "from_string", lambda gbnf, *a, **k: seen.append(gbnf) or object())
-    li._action_grammar(["CREATE_FILE", "NEXT_MEDIA", "READ_FILE", "SHOW_DIFF"], **how)
+    li._action_grammar(["CREATE_FILE", "NEXT_MEDIA", "READ_FILE", "SHOW_DIFF", *others], **how)
     rules = {name.strip(): body for name, body in (line.split("::=", 1) for line in seen[0].splitlines())}
     rules.update(ws=r"", value="", one="", object="")
 
@@ -67,7 +71,7 @@ def _admits(monkeypatch, **how):
             return {"ws": r"\s*", "value": r'(?:"[^"]*"|true|false|\[.*\]|\{.*\})', "one": r'(?:"[^"]*"|true|false)', "object": r"(?!)"}[name]
         return "(?:" + "".join(
             re.escape(json.loads(token)) if token[0] == '"' else pattern(token) if token[0].isalpha() else token
-            for token in re.findall(r'"(?:[^"\\]|\\.)*"|\w+|[()|?]', rules[name])) + ")"
+            for token in re.findall(r'"(?:[^"\\]|\\.)*"|\[[^\]]*\]|\{\d+,\d+\}|\w+|[()|?]', rules[name])) + ")"
     call = re.compile(pattern("call"))
     return lambda action, pairs: bool(call.fullmatch(
         f'"{action}", "args": {{' + ", ".join(f'"{k}": {json.dumps(v)}' for k, v in pairs) + "}"))
@@ -320,3 +324,58 @@ def test_the_chance_of_a_reading_is_what_the_model_gave_its_name(tmp_path):
     assert abs(np.log(g.chance_written(named)) - sum(chances)) < 1e-3
     assert g.chance_written("NOT_THERE") is None
     llm.close()
+
+
+def test_an_argument_can_only_hold_what_its_declared_words_allow(monkeypatch):
+    """Asked to knock the sound down a touch, a model wrote the direction "decrease", and nothing happened."""
+    admits = _admits(monkeypatch, "VOLUME", "SCREEN_LOCATE")
+    assert admits("VOLUME", [("direction", "down")]) and not admits("VOLUME", [("direction", "decrease")])
+    assert admits("VOLUME", [("level", 40)]) and not admits("VOLUME", [("level", "a lot")])
+    assert admits("SCREEN_LOCATE", [("query", "the red button"), ("click", True)])
+    assert not admits("SCREEN_LOCATE", [("query", "the red button"), ("click", "please")])
+
+
+@pytest.mark.parametrize("words, holds", [
+    ("up, down, mute, unmute or get", ("up", "down", "mute", "unmute", "get")),
+    ("true to click it", (True, False)),
+    ("0 to 100", range(0, 101)),
+    ("the file or folder", None),
+    ("propose, or nothing to apply", None),
+    ("how long", None),
+])
+def test_what_an_argument_may_hold_is_read_from_its_words(words, holds):
+    from eli.cognition import action_values as av
+    assert av.may_be(words) == holds
+    if holds is None:
+        assert av.rule(words) == "one" and av.schema(words) is av._ONE_VALUE
+
+
+def test_every_action_and_argument_still_makes_one_grammar_llama_cpp_takes():
+    li._GRAMMAR_CACHE.clear()
+    for how in ({}, {"own_step": True}, {"meaning_first": True}):
+        grammar = li._action_grammar(li._catalogue(), **how)
+        assert grammar is not None and json.dumps(grammar.json_schema), how
+
+
+@pytest.mark.parametrize("action, text, wrote, held", [
+    ("SET_TIMER", "give me a nudge in ten minutes", {"duration": "10"}, {"duration": 600}),
+    ("SET_TIMER", "ping me in 90 seconds", {"duration": "1m 30s"}, {"duration": 90}),
+    ("SET_TIMER", "time my eggs", {"duration": "5m"}, {"duration": "5m"}),
+    ("POMODORO_START", "a focus block of half an hour", {"minutes": 1800}, {"minutes": 30}),
+    ("SET_ALARM", "poke me in a quarter of an hour", {"time": "in 15 minutes"}, {"duration": 900}),
+    ("SET_ALARM", "don't let me sleep past half six on friday", {"time": "06:00", "day": "tomorrow"},
+     {"time": "06:30", "day": "on friday"}),
+    ("SET_ALARM", "get me out of bed at 7", {"time": "19:00", "day": "today"}, {"time": "07:00"}),
+    ("SET_ALARM", "get me up at dawn", {"time": "05:30"}, {"time": "05:30"}),
+    ("SCHEDULE_TASK", "have the tests run in 2 hours", {"request": "run the tests", "when": "2"},
+     {"request": "run the tests", "when": "in 7200 seconds"}),
+    ("SCHEDULE_TASK", "have the tests run at 9pm on sunday", {"request": "run the tests", "when": "9"},
+     {"request": "run the tests", "when": "at 21:00 on sunday"}),
+    ("GET_WEATHER", "is it going to bucket down later", {"location": "current"}, {}),
+    ("GET_WEATHER", "do i need a coat in dubln", {"location": "Dublin"}, {"location": "Dublin"}),
+    ("VOLUME", "knock the sound down", {"direction": "down"}, {"direction": "down"}),
+])
+def test_lengths_times_and_places_are_the_users_own_words_not_the_models_sums(action, text, wrote, held):
+    """"10" for ten minutes rang after ten seconds, and "in 15 minutes" of an alarm rang at 15:00."""
+    from eli.cognition.action_values import as_said
+    assert as_said(action, wrote, text) == held

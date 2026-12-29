@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 
+from eli.execution.effectors._base import asked_for
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -48,51 +49,29 @@ def _h_set_alarm(a, args):
             return _raised(a, e, msg)
     try:
         duration = args.get("duration") or args.get("seconds")
-        alarm_time = args.get("time") or args.get("alarm_time")
+        alarm_time = str(args.get("time") or args.get("alarm_time") or "").strip()
 
         if duration:
-            secs = int(duration)
+            from eli.execution.routing.command_parser import duration_seconds
+            secs = duration_seconds(str(duration)) or int(float(duration))
             label = str(args.get("label") or "").strip()
             return _set(a, args, f"{label[:1].upper()}{label[1:]} timer ({_length(secs)})" if label else f"Timer ({_length(secs)})", time.time() + secs, f"Timer set for {_length(secs)}.")
 
         elif alarm_time:
-            from datetime import datetime as _dt, timedelta as _td
-            import re as _re_alarm
-            now = _dt.now()
-            try:
-                _s = str(alarm_time).strip().lower()
-                _force_tomorrow = "tomorrow" in _s
-                _s = _re_alarm.sub(r"\b(tomorrow|at|hours|hrs|o'?clock)\b", " ", _s)
-                if "noon" in _s:
-                    target_h, target_m = 12, 0
-                elif "midnight" in _s:
-                    target_h, target_m = 0, 0
-                else:
-                    _ampm = "pm" if _re_alarm.search(r"\bpm\b|pm$", _s) else (
-                        "am" if _re_alarm.search(r"\bam\b|am$", _s) else None)
-                    _s2 = _s.replace("am", " ").replace("pm", " ").replace(".", ":")
-                    _m = _re_alarm.search(r"(\d{1,2})(?::(\d{1,2}))?", _s2)
-                    if not _m:
-                        raise ValueError(f"no recognisable time in {alarm_time!r}")
-                    target_h = int(_m.group(1))
-                    target_m = int(_m.group(2) or 0)
-                    if _ampm == "pm" and target_h < 12:
-                        target_h += 12
-                    elif _ampm == "am" and target_h == 12:
-                        target_h = 0
-                if not (0 <= target_h <= 23 and 0 <= target_m <= 59):
-                    raise ValueError(f"time out of range: {target_h:02d}:{target_m:02d}")
-                target = now.replace(hour=target_h, minute=target_m, second=0, microsecond=0)
-                if _force_tomorrow or target <= now:
-                    target = target + _td(days=1)
-                alarm_time = f"{target_h:02d}:{target_m:02d}"
-                secs = int((target - now).total_seconds())
-                return _set("SET_ALARM", args, args.get("label") or f"Alarm ({alarm_time})", target.timestamp(),
-                            f"Alarm set for {alarm_time}, {_length(max(60, secs // 60 * 60))} from now.")
-            except Exception as e:
-                return {"ok": False, "action": a, "error": f"Bad time format: {e}", "content": f"Bad time format: {alarm_time}", "response": f"Bad time format: {alarm_time}"}
+            from eli.core.when import parse_when
+            from eli.runtime import agenda
+            day = str(args.get("day") or "").strip()
+            said = f"{'at ' if alarm_time[:1].isdigit() else ''}{alarm_time} {day}" if day else alarm_time
+            at, now = parse_when(said), time.time()
+            if at is None:
+                return asked_for(a, f"“{said}” names no time that is still to come. When should it ring?", "set an alarm for {answer}", "time")
+            clock = time.strftime("%H:%M", time.localtime(at))
+            secs = max(60, int(at - now) // 60 * 60)
+            rings = f"{clock}, {_length(secs)} from now" if secs < 86400 else agenda.describe(at)
+            return _set("SET_ALARM", args, args.get("label") or f"Alarm ({clock})", at, f"Alarm set for {rings}.")
         else:
-            return {"ok": False, "action": a, "error": "No duration or time specified", "content": "No duration or time specified", "response": "No duration or time specified"}
+            return (asked_for(a, "For how long?", "set a timer for {answer}", "duration") if a == "SET_TIMER" else
+                    asked_for(a, "When should it ring?", "set an alarm for {answer}", "time"))
     except Exception as e:
         return _raised(a, e)
 

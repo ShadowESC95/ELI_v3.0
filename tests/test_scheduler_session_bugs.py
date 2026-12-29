@@ -84,6 +84,21 @@ def test_when_is_the_time_phrase_not_the_whole_utterance():
     ("at 7",                         "2026-08-02 07:00"),
     ("overnight",                    "2026-08-02 02:00"),
     ("tonight",                      "2026-08-02 02:00"),
+    ("tonight at 7",                 "2026-08-01 19:00"),
+    ("at 2 tonight",                 "2026-08-02 02:00"),
+    ("at 6 in the evening",          "2026-08-01 18:00"),
+    ("tomorrow evening",             "2026-08-02 18:00"),
+    ("at 7 the day after tomorrow",  "2026-08-03 07:00"),
+    ("fri at 9",                     "2026-08-07 09:00"),
+    ("at 6 on saturday",             "2026-08-08 06:00"),
+    ("at 5 on 3 october",            "2026-10-03 05:00"),
+    ("in 3 days",                    "2026-08-04 08:44"),
+    ("in 3 days at 9",               "2026-08-04 09:00"),
+    ("half past six",                "2026-08-02 06:30"),
+    ("quarter of an hour",           "2026-08-01 08:59"),
+    ("6 minutes from now",           "2026-08-01 08:50"),
+    ("7",                            "2026-08-02 07:00"),
+    ("2026-08-03T18:30:00",          "2026-08-03 18:30"),
 ])
 def test_time_specs_resolve_correctly(spec, expected):
     ts = parse_when(spec, now=NOW)
@@ -97,7 +112,8 @@ def test_the_exact_regression_no_longer_defaults_to_overnight():
     assert int(ts - NOW.timestamp()) == 4, "fell back to the overnight default again"
 
 
-@pytest.mark.parametrize("spec", ["whenever", "sometime", "at 25", "next week sometime", ""])
+@pytest.mark.parametrize("spec", ["whenever", "sometime", "at 25", "next week sometime", "",
+                                  "the morning report", "a 10 minute backup", "2026-07-03T18:30:00"])
 def test_unparseable_specs_return_none_instead_of_inventing_a_time(spec):
     assert parse_when(spec, now=NOW) is None, spec
 

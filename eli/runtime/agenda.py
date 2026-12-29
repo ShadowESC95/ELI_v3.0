@@ -130,6 +130,12 @@ def _clock_candidates(text: str) -> List[Tuple[int, int, int, int, Optional[str]
     return sorted(out)
 
 
+def day_said(text: str) -> str:
+    """The words of `text` that name a day ("tomorrow", "next friday", "3 march"); "" when none do."""
+    found = next((m for m in (rx.search(text) for rx in (_DAY_WORD, _NAMED_DATE, _NUMERIC_DATE, _WEEKDAY)) if m), None)
+    return found.group(0).strip() if found else ""
+
+
 def parse_when(text: Any, now: Optional[datetime] = None) -> Optional[When]:
     """The day and time a sentence names, as its next future occurrence. None when it names neither."""
     raw = str(text or "")

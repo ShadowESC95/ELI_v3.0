@@ -42,6 +42,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from contextvars import ContextVar
+from datetime import datetime
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -122,6 +123,18 @@ def clock_time(text: str) -> Optional[str]:
     return f"{hour:02d}:{minute:02d}"
 
 
+def alarm_said(words: str) -> Optional[Dict[str, str]]:
+    """When an alarm said this way rings: {"time": HH:MM, "day": the words for it when one is named}; None when no time of day
+    is named. 7am on friday rang the next morning."""
+    from eli.core.when import parse_when
+    from eli.runtime.agenda import day_said
+    at, day = clock_time(words), day_said(words)
+    if at is None:
+        return None
+    rings = parse_when(words)
+    return {"time": datetime.fromtimestamp(rings).strftime("%H:%M") if rings else at, **({"day": day} if day else {})}
+
+
 @dataclass
 class Command:
     verb: str
@@ -142,7 +155,8 @@ _FILLER = frozenset(("the", "a", "an", "this", "that", "it", "my", "current", "s
 _VOLUME_NOUNS = frozenset(("", "volume", "sound", "music", "audio", "level"))
 _A_BIT = re.compile(r"\s+(?:a\s+(?:bit|little|touch|notch|tad|lot|bit\s+more|little\s+more)|slightly|somewhat|"
                     r"a\s+little\s+bit|more|less)$", re.I)
-_BY_PERCENT = re.compile(r"\bby\s+(\d{1,3})\s*%?$", re.I)
+_PERCENT = r"(?:%|percent|per\s*cent)"
+_BY_PERCENT = re.compile(rf"\b(by|to)\s+(\d{{1,3}})\s*{_PERCENT}?$", re.I)
 _SAYS_NOTE = re.compile(r"\bnotes?\b", re.I)
 _NOTE_LEAD = re.compile(r"^(?:that\s+|saying\s+|saying\s+that\s+|of\s+|this:?\s+|:\s*)", re.I)
 _NOTE_CALLED = re.compile(r"^(?:called|named|titled)\s+(?P<title>[\"“'][^\"”']+[\"”']|\S.*?)(?:(?:\s*:\s*|\s+(?:saying|that\s+says|with|containing)\s+(?:that\s+|the\s+(?:text|words?)\s+)?)(?P<words>\S.*))?$", re.I | re.S)
@@ -912,11 +926,12 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
     if frame.kind == "clock":
         if frame.verb == "set" and not _ALARM_HEAD.match(obj):
             return None
-        when = clock_time(" ".join([obj, *mods.values()]))
-        if when is None:
-            return None
-        return _mk(frame.action, {"time": when}, frame.confidence, matched_by=f"parser.{frame.name}",
-                   entities={**entities, "time": when})
+        when = alarm_said(cmd.object)
+        if when is None:   # "in 20 minutes" and nothing else
+            left = _TIME_WORDS.sub("", _DURATION.sub(" ", in_digits(cmd.object)))
+            seconds = None if left else duration_seconds(cmd.object)
+            return _mk("SET_TIMER", {"duration": seconds}, frame.confidence, matched_by="parser.timer", entities=entities) if seconds else None
+        return _mk(frame.action, when, frame.confidence, matched_by=f"parser.{frame.name}", entities={**entities, **when})
     if frame.kind == "goal":
         named = re.search(r"\bgoal\b(?:\s+(?:called|named))?:?\s+(.+)$", obj, re.I)
         return _mk(frame.action, {"goal": named.group(1).strip(" \"'“”.!")}, frame.confidence,
@@ -1047,10 +1062,9 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
                    entities={**entities, "paths": names})
     if frame.kind == "volume":
         direction = "up" if frame.verb == "turn up" else "down"
-        delta = None
+        obj = in_digits(obj)
         m = _BY_PERCENT.search(obj)
         if m:
-            delta = int(m.group(1))
             obj = obj[:m.start()].strip()
         obj = _A_BIT.sub("", obj).strip()
         tail = re.search(r"\s+(up|down)$", obj, re.I)
@@ -1059,7 +1073,8 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             obj = obj[:tail.start()].strip()
         if _bare(obj) not in _VOLUME_NOUNS:
             return None
-        args = {"direction": direction, **({"delta": delta} if delta else {})}
+        args = {"direction": direction} if not m else _to_level(int(m.group(2))) if m.group(1).lower() == "to" else {
+            "direction": direction, "delta": int(m.group(2))}
         return _mk(frame.action, args, frame.confidence, matched_by=f"parser.{frame.name}", entities=entities)
     if frame.kind == "words":
         return _words_to_say(frame, cmd, entities)
@@ -1145,8 +1160,8 @@ _VOLUME_NOUN = r"(?:vol(?:ume)?|sound|audio)"
 _VOLUME_SAID = re.compile(
     rf"^(?:(?:set|change|put|make|turn)\s+)?(?:the\s+|my\s+)?{_VOLUME_NOUN}"
     r"(?:\s+(?P<dir>up|down|louder|quieter|higher|lower))?"
-    r"(?:\s+(?:to|at|by))?"
-    r"(?:\s+(?P<num>\d{1,3})\s*(?:%|percent|per\s*cent)?|\s+(?P<word>max(?:imum)?|full|off|zero|mute|half))?"
+    r"(?:\s+(?P<how>to|at|by))?"
+    rf"(?:\s+(?P<num>\d{{1,3}})\s*{_PERCENT}?|\s+(?P<word>max(?:imum)?|full|off|zero|mute|half))?"
     r"(?:\s+(?:please|now|thanks))*\s*[.!]*$", re.I)
 
 
@@ -1193,7 +1208,7 @@ def clock_said(text: str) -> Optional[Dict[str, Any]]:
     alarm = m.group("what").lower() == "alarm"
     if not when:
         return _mk("CHAT", {"message": text}, 0.6, matched_by="parser.clock_no_time") if said.lower() != m.group("what").lower() else None
-    seconds, at = duration_seconds(when), clock_time(when)
+    seconds, at = duration_seconds(when), alarm_said(when)
     from eli.runtime.agenda import _clock_candidates
     left = _DURATION.sub(" ", when)
     if alarm and seconds is None:
@@ -1205,7 +1220,7 @@ def clock_said(text: str) -> Optional[Dict[str, Any]]:
     if seconds is not None:
         action, args, by = "SET_TIMER", {"duration": seconds}, "parser.timer"
     else:
-        action, args, by = "SET_ALARM", {"time": at}, "parser.alarm"
+        action, args, by = "SET_ALARM", at, "parser.alarm"
     return _mk(action, {**args, **({"label": called} if called else {})}, 0.95, matched_by=by, entities=dict(args),
                meta_extra={"spoken_as_remark": True})
 
@@ -1214,9 +1229,14 @@ _SILENCED = re.compile(r"^(?P<what>mute|unmute)(?:\s+(?:it|this|that|everything|
 _ALL_THE_WAY = re.compile(r"^(?:(?:go|set|put|turn)\s+(?:it\s+|the\s+(?:volume|sound)\s+)?(?:to|at|up\s+to)\s+)?(?:max(?:imum)?|full)\s+(?:volume|sound)[\s.!]*$", re.I)
 
 
+def _to_level(level: int) -> Dict[str, Any]:
+    level = max(0, min(100, level))
+    return {"level": level, "percent": level, "mode": "absolute", "direction": "set"}
+
+
 def volume_said(text: str) -> Optional[Dict[str, Any]]:
     """The VOLUME route for a message that names the volume and what to do with it, or None.
-    Absolute when a level is named without a direction ({"level", "percent", "mode": "absolute"}),
+    Absolute when a level is named without a direction, or gone up or down to ({"level", "percent", "mode": "absolute"}),
     relative with a direction ({"direction", "delta"?}), a reading when it asks what the volume is
     ({"direction": "get"}: the effector reads the level back)."""
     said = _instruction(text) or str(text or "").strip()
@@ -1227,7 +1247,7 @@ def volume_said(text: str) -> Optional[Dict[str, Any]]:
     if silenced:
         return _mk("VOLUME", {"direction": silenced.group("what").lower()}, 0.95, matched_by="parser.volume_mute", entities={"said": said})
     if _ALL_THE_WAY.match(said):
-        return _mk("VOLUME", {"level": 100, "percent": 100, "mode": "absolute", "direction": "set"}, 0.95, matched_by="parser.volume_max", entities={"said": said, "level": 100})
+        return _mk("VOLUME", _to_level(100), 0.95, matched_by="parser.volume_max", entities={"said": said, "level": 100})
     louder = _LOUDER.match(said)
     if louder:
         return _mk("VOLUME", {"direction": "up" if louder.group(1).lower() == "louder" else "down"}, 0.95,
@@ -1239,7 +1259,7 @@ def volume_said(text: str) -> Optional[Dict[str, Any]]:
     direction = (m.group("dir") or "").lower()
     direction = {"louder": "up", "higher": "up", "quieter": "down", "lower": "down"}.get(direction, direction)
     entities = {"said": said}
-    if direction:
+    if direction and not (m.group("num") and (m.group("how") or "").lower() in ("to", "at")):
         if word:
             return None
         args: Dict[str, Any] = {"direction": direction}
@@ -1253,9 +1273,9 @@ def volume_said(text: str) -> Optional[Dict[str, Any]]:
     elif word == "half":
         level = 50
     else:
-        level = max(0, min(100, int(m.group("num"))))
-    return _mk("VOLUME", {"level": level, "percent": level, "mode": "absolute", "direction": "set"}, 0.99,
-               matched_by="parser.volume_absolute", entities={**entities, "level": level})
+        level = int(m.group("num"))
+    return _mk("VOLUME", _to_level(level), 0.99,
+               matched_by="parser.volume_absolute", entities={**entities, "level": _to_level(level)["level"]})
 
 
 _VARIABLE = re.compile(r"\b[XY]\b|…|\.\.\.|\w+\.\w{2,4}\b|\d|“|”|\(|/", re.I)

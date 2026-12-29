@@ -180,6 +180,36 @@ def test_an_alarm_is_kept_in_the_agenda_not_in_a_sleeping_thread(agenda):
     assert [r["title"] for r in rows] == ["Alarm (23:59)"]
 
 
+def test_an_alarm_rings_on_the_day_it_was_set_for(agenda):
+    """"7am on friday" rang the next morning: the day was dropped on the way."""
+    from eli.execution import executor_enhanced as ex
+    from eli.execution.router_enhanced import route
+    ahead = datetime.now() + timedelta(days=3)
+    read = route(f"set an alarm for 7am on {ahead:%A}")
+    out = ex.execute(read["action"], read["args"])
+    row = ag.between(time.time(), time.time() + 9 * 86400, kinds=("reminder",))[-1]
+    assert datetime.fromtimestamp(row["start_ts"]) == ahead.replace(hour=7, minute=0, second=0, microsecond=0)
+    assert f"{ahead:%a}" in out["content"] and "07:00" in out["content"]
+
+
+@pytest.mark.parametrize("args, after", [({"duration": "5m"}, 300), ({"duration": 90}, 90), ({"duration": "600"}, 600)])
+def test_a_length_is_read_however_it_was_written(agenda, args, after):
+    from eli.execution import executor_enhanced as ex
+    began = time.time()
+    assert ex.execute("SET_TIMER", args)["ok"]
+    row = ag.between(began, began + 7200, kinds=("reminder",))[-1]
+    assert abs(row["start_ts"] - began - after) < 30
+
+
+@pytest.mark.parametrize("action, args", [("SET_ALARM", {}), ("SET_TIMER", {}), ("SET_ALARM", {"time": "whenever"}),
+                                          ("SET_ALARM", {"time": "2020-01-01T07:00"})])
+def test_a_time_that_is_missing_or_past_is_asked_for(agenda, action, args):
+    from eli.execution import executor_enhanced as ex
+    out = ex.execute(action, args)
+    assert not out["ok"] and out["content"].endswith("?") and out["awaiting"]["action"] == action
+    assert ag.between(time.time(), time.time() + 9 * 86400, kinds=("reminder",)) == []
+
+
 def test_one_users_calendar_is_not_shown_to_another(agenda):
     ag.add_event("Board meeting", time.time() + 3600, user_id="owner")
     assert ag.between(time.time(), time.time() + 86400, user_id="owner")
