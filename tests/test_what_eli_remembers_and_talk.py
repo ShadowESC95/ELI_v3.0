@@ -23,6 +23,9 @@ def _routed(said):
     ("i want you to remember that the gate sticks", "the gate sticks"),
     ("remember that in june we fly to the coast", "in june we fly to the coast"),
     ("save my locker is 212 please", "my locker is 212"),
+    ("my locker is 212, keep that in mind", "my locker is 212"),
+    ("my locker is 212, remember that", "my locker is 212"),
+    ("my locker is 212. Don't forget it!", "my locker is 212"),
 ])
 def test_something_to_keep_is_kept_in_its_own_words(said, kept):
     action, args = _routed(said)
@@ -31,7 +34,7 @@ def test_something_to_keep_is_kept_in_its_own_words(said, kept):
 
 @pytest.mark.parametrize("said", [
     "store cupboard staples are cheap", "she saved my life", "i will remember you", "you never remember anything", "don't forget your coat",
-    "i keep forgetting her name", "that reminds me of my granny", "a photographic memory", "the memory of that day stays with me",
+    "i keep forgetting her name", "the locker is on the left, i will keep that in mind", "she's right, we keep that in mind", "that reminds me of my granny", "a photographic memory", "the memory of that day stays with me",
 ])
 def test_a_remark_keeps_nothing(said):
     assert _routed(said)[0] == "CHAT"

@@ -37,30 +37,30 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 
 | Package | Lines | Files | Role |
 |---|---:|---:|---|
-| `eli/runtime` | 41,701 | 104 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
-| `eli/execution` | 23,417 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 244 supported); `routing/` the intent stages `route()` delegates to |
-| `eli/gui` | 28,226 | 59 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, startup and first-boot wizard |
-| `eli/cognition` | 27,289 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
-| `eli/kernel` | 19,604 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
+| `eli/runtime` | 36,361 | 105 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
+| `eli/execution` | 23,437 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 244 supported); `routing/` the intent stages `route()` delegates to |
+| `eli/gui` | 26,897 | 65 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, startup and first-boot wizard |
+| `eli/cognition` | 26,649 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
+| `eli/kernel` | 15,112 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
 | `eli/core` | 13,494 | 35 | netguard, paths, settings, hardware profile, load plan, model download, full control |
-| `eli/perception` | 12,246 | 27 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
-| `eli/memory` | 11,583 | 13 | SQLite, FTS5, FAISS, knowledge graph, claims, document index, storage policy |
-| `eli/world` | 8,502 | 38 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
-| `eli/plugins` | 6,637 | 33 | Plugin manager, marketplace client, bundled plugins |
-| `eli/tools` | 6,083 | 25 | Image engine, news, capability registry, document tools |
-| `eli/planning` | 5,151 | 22 | Proactive daemon, habit scheduler, job, proposal and attention queues |
-| `eli/learning` | 4,207 | 14 | LoRA self-training pipeline |
-| `eli/integrations` | 4,155 | 15 | Ollama client, MCP client and server, cross-platform media, MPRIS |
-| `eli/coding` | 2,872 | 15 | `CodeAgent`: plan → search → verify → repair |
-| `eli/licensing` | 2,239 | 12 | Licence activation, machine id, trial and tier gating. An activated key is also kept in the shared ELI key folder (`~/.config/eli-keys/<product>.key`, `ELI_KEYS_DIR`), which ELI VR reads too, and a key found there is taken up; a key is entered from the bundle chooser or the Bundles menu ("Enter a licence key…") |
-| `eli/utils` | 2,126 | 5 | Logging, platform compatibility |
-| `eli/setup` | 1,919 | 9 | Installer, hardware policy, first-run wizard |
-| `eli/system` | 1,815 | 3 | Portable app control, process guard |
-| `eli/bundles` | 766 | 3 | Bundles: separate ELI applications (ELI Legal, ELI VR) found and opened on ELI v3's core, with its local server for the ones that need it (moved to the next free port when another program holds ELI's; the port it serves on is written to `server.json` in ELI v3's data folder for ELI VR) |
-| `eli/onboarding` | 765 | 2 | Onboarding interview |
-| `eli/contracts` | 580 | 3 | Typed runtime-status contracts |
-| `eli/editions` | 131 | 9 | Edition packs (base, coding, content, enterprise, healthcare, legal, research, vr): a manifest each, discovered by `eli/editions/__init__.py` |
-| `eli/cli`, `eli/brain`, top level | 352 | 5 | Headless REPL, package entry |
+| `eli/perception` | 15,025 | 36 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
+| `eli/memory` | 10,583 | 13 | SQLite, FTS5, FAISS, knowledge graph, claims, document index, storage policy |
+| `eli/world` | 7,933 | 36 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
+| `eli/plugins` | 6,127 | 33 | Plugin manager, marketplace client, bundled plugins |
+| `eli/tools` | 5,947 | 25 | Image engine, news, capability registry, document tools |
+| `eli/planning` | 5,398 | 22 | Proactive daemon, habit scheduler, job, proposal and attention queues |
+| `eli/learning` | 3,912 | 14 | LoRA self-training pipeline |
+| `eli/integrations` | 4,134 | 18 | Ollama client, MCP client and server, cross-platform media, MPRIS |
+| `eli/coding` | 2,720 | 15 | `CodeAgent`: plan → search → verify → repair |
+| `eli/licensing` | 4,656 | 26 | Licence activation, machine id, trial and tier gating. An activated key is also kept in the shared ELI key folder (`~/.config/eli-keys/<product>.key`, `ELI_KEYS_DIR`), which ELI VR reads too, and a key found there is taken up; a key is entered from the bundle chooser or the Bundles menu ("Enter a licence key…") |
+| `eli/utils` | 2,857 | 7 | Logging, platform compatibility |
+| `eli/setup` | 1,541 | 9 | Installer, hardware policy, first-run wizard |
+| `eli/system` | 1,969 | 4 | Portable app control, process guard |
+| `eli/bundles` | 970 | 4 | Bundles: separate ELI applications (ELI Legal, ELI VR) found and opened on ELI v3's core, with its local server for the ones that need it (moved to the next free port when another program holds ELI's; the port it serves on is written to `server.json` in ELI v3's data folder for ELI VR) |
+| `eli/onboarding` | 670 | 2 | Onboarding interview |
+| `eli/contracts` | 176 | 2 | Typed runtime-status contracts |
+| `eli/editions` | 147 | 11 | Edition packs (base, coding, content, enterprise, healthcare, legal, research, vr): a manifest each, discovered by `eli/editions/__init__.py` |
+| `eli/cli`, `eli/brain`, top level | 136 | 2 | Headless REPL, package entry |
 | **total** | **233,521** | **608** | |
 
 The largest files: `eli/kernel/engine.py` (5,454 lines, plus 8,671 lines in the

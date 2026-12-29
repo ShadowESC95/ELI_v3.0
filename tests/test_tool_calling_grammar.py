@@ -161,7 +161,7 @@ def test_a_file_longer_than_a_short_answer_is_not_cut(monkeypatch):
     assert given["max_tokens"] < 500, "what a person says in a few words needs no more"
 
 
-def test_a_step_is_named_first_so_the_list_never_fills_the_window(monkeypatch):
+def test_a_step_is_named_first_so_the_list_never_fills_the_window(monkeypatch, own_stores):
     """Every action with its arguments was 3,500 tokens of a 4,096 window: the list was cut in its middle, the answer
     after a few words, and a task ELI could do ended as "no action can"."""
     seen, answers = [], iter([

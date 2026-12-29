@@ -77,7 +77,7 @@ means we measure progress against reality, not against the folder name.
 
 **[tech]** Concrete state, from a direct read of the tree:
 
-- **~151,000 lines** of Python under `eli/`, across ~30 subsystems.
+- **~217,000 lines** of Python under `eli/`, across ~30 subsystems.
 - **Test surface:** 225 test files, ~24k lines; the suite runs green on the import/kernel/
   integration lanes and an offscreen GUI lane. This is the safety net the whole plan leans on.
 - **The five monoliths** (a third of the codebase):

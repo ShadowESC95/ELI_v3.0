@@ -152,17 +152,19 @@ goal ─► the things it asks for ─► next step ─► may it? ─► do it 
 
 1. **What is asked for.** The objective is read once as the things it asks for, in its own words ("run it, mend it
    so that it adds up, and run it again" is three). Where no verb ELI knows starts a part, the model says whether
-   it is a thing of its own or describes the last one.
+   it is a thing of its own or describes the last one. A sentence that only tells how things are goes with the
+   instruction beside it.
 2. **The next step** (`next_step`) is two short questions: which action, chosen from what each one does and how often it
    has worked here, then its arguments. The decoder is held to actions that exist and to the arguments each one takes.
    All actions with their arguments filled the 4,096 tokens a fresh install loads a model with, and the answer was cut.
    What ELI can do to itself is one entry until it is picked, and working another app by hand comes last. The model
-   reads what every earlier step gave, the newest in most detail.
+   reads what every earlier step gave, the newest in most detail, and which files of a folder no step has opened.
    A step can also be to **think** (`WORK_OUT`, `effectors/thinking.py`): an order, a rule, which one is meant. The answer
-   is kept without its working, and the next steps use it. A number it comes to is still checked (3).
+   is kept without its working, held to that form, with whether what is known was enough for it, and the next steps use it. A number it comes to is still checked (3).
 3. **Checks before it runs.** A number in neither the task nor the steps' results has to be worked out, and ELI does
    the sum itself. A step identical to an earlier one, with nothing changed since, is refused, and so is thinking twice
-   in a row: the planner is shown what each such step gave, or how it failed, and asked for another. While a file the task names is not there,
+   in a row: the planner is shown what each such step gave, or how it failed, and asked for another. If it keeps to the
+   same one, that action is not among the choices. While a file the task names is not there,
    an action that writes somewhere it can't be told (ELI's notes) is not among the choices. A command the shell gate
    refuses whatever the owner says is refused here too.
 4. **May it?** See "When ELI asks" below. A step ELI doubts (under an even chance) also waits for the owner, when it changes
@@ -173,7 +175,9 @@ goal ─► the things it asks for ─► next step ─► may it? ─► do it 
    what was there is kept. "Undo that" takes back the last turn's changes, or all that a goal did.
 6. **Is it done?** Each thing is judged by itself. The model quotes the words that show it, and ELI checks that those
    words are in what a step gave or in what is on disk at that moment. A thing to be made also needs its file to be
-   there, and a thing to be read needs every file it names to have been read: the first of three is not the three. A
+   there, and a thing to be read needs every file it names to have been read, by a step or by ELI while it thought: the
+   first of three is not the three. A thing only to be found out ("work it out and write it to a file") is looked at once
+   more when what comes after it has been made, since the file may be what shows it. A
    thing that makes, changes or removes something is done only by a step that changed something on disk: what the
    record of changes kept for it, or a file the task names that is no longer as it was (a program ELI ran may have
    written it). A thing that runs something is done only by a step whose line runs what it names, as the program or as

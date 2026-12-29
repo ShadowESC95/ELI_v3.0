@@ -13,7 +13,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **216,791 lines** · **662 modules** |
+| `eli/` Python | **217,101 lines** · **664 modules** |
 | `api/server.py` | **5,837 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **246** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **246** |
@@ -30,24 +30,24 @@ files (`engine.py` ~15k, GUI god-file ~12k); v3 decomposes those into packages.
 
 | package | files | lines | notes |
 |---|---:|---:|---|
-| `eli/runtime/` | 106 | 42,260 | grounding, evidence, devices |
-| `eli/execution/` | 97 | 23,417 | router, executor, **43 effector modules** (229 registered actions) |
-| `eli/gui/` | 64 | 28,676 | **`main_window/`** + **`labs/`** |
-| `eli/cognition/` | 57 | 28,332 | bus, orchestrator, inference |
-| `eli/kernel/` | 23 | 18,157 | engine + **`stages/`** + pipeline_trace |
-| `eli/perception/` | 36 | 15,429 | STT, TTS, vision, gaze |
+| `eli/runtime/` | 105 | 36,361 | grounding, evidence, devices |
+| `eli/execution/` | 97 | 23,437 | router, executor, **43 effector modules** (229 registered actions) |
+| `eli/gui/` | 65 | 26,897 | **`main_window/`** + **`labs/`** |
+| `eli/cognition/` | 57 | 26,649 | bus, orchestrator, inference |
+| `eli/kernel/` | 23 | 15,112 | engine + **`stages/`** + pipeline_trace |
+| `eli/perception/` | 36 | 15,025 | STT, TTS, vision, gaze |
 | `eli/core/` | 35 | 13,494 | config, netguard, paths, load plan |
-| `eli/memory/` | 13 | 11,294 | memory.py + **retrieval.py**, claims, document index |
-| `eli/world/` | 38 | 8,185 | world, building, games, the feed a body reads |
-| `eli/plugins/` | 33 | 6,337 | bundled plugins |
-| `eli/tools/` | 25 | 5,946 | image engine, registry |
-| `eli/planning/` | 22 | 5,284 | proactive, habits |
-| `eli/licensing/` | 26 | 4,710 | licence keys, trial, tiers, activation |
-| `eli/learning/` | 14 | 4,111 | LoRA pipeline |
-| `eli/integrations/` | 15 | 4,063 | Ollama, MCP, media |
-| `eli/coding/` | 15 | 2,813 | CodeAgent |
-| `eli/utils/` | 5 | 2,559 | platform compatibility |
-| `eli/setup/` | 9 | 1,922 | the setup wizard and hardware policy |
+| `eli/memory/` | 13 | 10,583 | memory.py + **retrieval.py**, claims, document index |
+| `eli/world/` | 36 | 7,933 | world, building, games, the feed a body reads |
+| `eli/plugins/` | 33 | 6,127 | bundled plugins |
+| `eli/tools/` | 25 | 5,947 | image engine, registry |
+| `eli/planning/` | 22 | 5,398 | proactive, habits |
+| `eli/licensing/` | 26 | 4,656 | licence keys, trial, tiers, activation |
+| `eli/learning/` | 14 | 3,912 | LoRA pipeline |
+| `eli/integrations/` | 18 | 4,134 | Ollama, MCP, media |
+| `eli/coding/` | 15 | 2,720 | CodeAgent |
+| `eli/utils/` | 7 | 2,857 | platform compatibility |
+| `eli/setup/` | 9 | 1,541 | the setup wizard and hardware policy |
 
 Largest single modules:
 

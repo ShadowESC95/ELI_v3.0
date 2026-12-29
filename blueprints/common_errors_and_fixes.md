@@ -2248,9 +2248,41 @@ the rest, how sure ELI is rests on how its own steps turned out: every finished 
 
 **Cause:** it was told of one step it was about to repeat, and went back to another it had taken before. A picture nothing could be
 seen in also counted as looked at.
-**Fix:** it is told of every step it would repeat, what each gave or how it failed, and looks for another way. The same step is tried
-again only when something has changed, or when the failure may pass (the network, a timeout, something busy). A picture ELI could
-make nothing of is a failure and says why.
+**Fix:** it is told of every step it would repeat, what each gave or how it failed, and looks for another way. Told and still at it, it
+has to choose something else. The same step is tried again only when something has changed, or when the failure may pass (the
+network, a timeout, something busy). A picture ELI could make nothing of is a failure and says why.
+
+## A task ELI had done was given up, or one it had not done was called finished
+
+**Cause:** a file ELI was shown while it thought did not count as read, so a right answer in the right file was never recognised. A
+sentence that only told how things are ("the codes follow one rule") was waited for as something to do, and "from the logs in
+~/kite, work out which came second and write its name to b.txt" was taken for one thing instead of two. A step that thinks kept its
+whole working where only the answer was wanted. And a file written with nothing in it was not said to be empty, so a telephone
+number that was nowhere counted as written down.
+**Fix:** what ELI was shown counts as read, such a sentence goes with the instruction beside it, a phrase in front no longer hides that
+two things are asked for, the answer of a thinking step is held to its form, and an empty file is said to be empty, in ELI's answer
+and where it decides whether a thing is done.
+
+## "My locker is 212, remember that" asked for a memory instead of keeping one
+
+**Cause:** what stood before "remember that" was only taken as the thing to keep when it did not look like an instruction, and a short
+statement can look like one. "Keep that in mind" and "don't forget it" were not read as pointing back at all.
+**Fix:** what counts is whether ELI would act on what was said before. If not, it is kept, whichever of these ways it is asked for.
+
+## "Remember that the code is 4530. Now copy a.txt to b.txt" copied nothing
+
+**Cause:** the second sentence was stored as part of what to remember, or, after "remember that" at the end, left to the chat.
+**Fix:** when what is left of a message tells ELI to do something to files here, the whole message is a task: both are done, in order.
+
+## The advice shown to a small model could outgrow its context
+
+**Cause:** how often each action has worked was kept to a share of the model's context, and the lessons learned from mistakes were not.
+**Fix:** both share the one limit, each action's best lesson first. A lesson that was left out is not counted as shown.
+
+## ELI answered from one file of a folder and left the others
+
+**Cause:** the next step was chosen from the names of the files alone, not from which of them had been opened.
+**Fix:** ELI is told which files of the folder no step has opened yet.
 
 ## ELI could not work out a power, a root or a percentage, or said "144 = 144"
 

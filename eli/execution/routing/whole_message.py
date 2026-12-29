@@ -127,8 +127,7 @@ def _instructions_and_talk(text: str, whole: Dict[str, Any]) -> Optional[Dict[st
         return _mk("EXECUTE_GOAL", {"goal": own_words}, 0.92, matched_by="message.task")
     told_parts, talk, after, writes = [], [], [], False
     for part, (tells, told) in zip(parts, routed):
-        writes = writes or bool(tells) and not is_command(told) and (
-            said_as.starts_with_command(tells, after_lead=True) or said_as.is_request(tells))
+        writes = writes or bool(tells) and not is_command(told) and _starts_by_telling(tells)
         if writes and points_at_the_reply(told):
             after.append(tells.rstrip(" .!"))
         elif after and _THEN_OPENED.match(tells or ""):
@@ -137,6 +136,8 @@ def _instructions_and_talk(text: str, whole: Dict[str, Any]) -> Optional[Dict[st
             told_parts.append((tells, told))
         elif not said_as._A_BARE_SEARCH.match(part["said"].strip(" .,!")):
             talk.append(part["said"])
+    if told_parts and asks_for_work_here(" ".join(talk)):   # "remember that the code is 4530. Now copy ..." stored the copying too
+        return _mk("EXECUTE_GOAL", {"goal": own_words}, 0.92, matched_by="message.task")
     steps = [tells.rstrip(" .!") for tells, _told in told_parts]
     if not steps and (asked := _a_report_and_a_question(text, whole, parts)):
         return asked
@@ -176,6 +177,10 @@ def _a_report_and_a_question(text: str, whole: Dict[str, Any], parts: List[Dict[
     return None
 
 
+def _starts_by_telling(tells: str) -> bool:
+    return said_as.starts_with_command(tells, after_lead=True) or said_as.is_request(tells)
+
+
 def _what_it_points_back_at(parts, routed):
     """"..., and yes - keep March 3rd as the boiler service day, remember that": an instruction whose object only
     points back ("remember that", "write that down") is about the clause said just before it, when what it then
@@ -184,7 +189,8 @@ def _what_it_points_back_at(parts, routed):
     parts, routed = [dict(p) for p in parts], list(routed)
     for at in range(1, len(parts)):
         ask = said_as.POINTS_BACK_ONLY.match(without_courtesy(parts[at]["tells"] or ""))
-        if not ask or parts[at - 1]["tells"] or not parts[at - 1]["said"].strip():
+        before, read_so = routed[at - 1]
+        if not ask or not parts[at - 1]["said"].strip() or before and (is_command(read_so) or _starts_by_telling(before)):
             continue
         clause = said_as._LEAD.sub("", said_as._CLAUSE_END.split(parts[at - 1]["said"].strip(" ,;.!"))[-1], count=1).strip(" ,;.!")
         if not clause:

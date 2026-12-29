@@ -1,7 +1,11 @@
 """A step of ELI's own work that is thought and nothing else: which came second, what rule the numbers follow, who is upset."""
 from __future__ import annotations
 
+import json
+
 from eli.execution.effectors.registry import register as _register
+
+_ENOUGH, _NOT_ENOUGH = "enough", "not enough"
 
 
 def _h_work_out(a, args):
@@ -20,9 +24,19 @@ def _h_work_out(a, args):
              + f"TO BE WORKED OUT: {question}\nWork it out from what is known, a step at a time where it takes several.")
     system = "You work one thing out for a task, from what is known and from nothing else."
     said = str(gguf_inference.chat_completion(asked, system=system, temperature=0.0, **room) or "").strip()
+    grammar = gguf_inference.label_grammar("known_is", [_ENOUGH, _NOT_ENOUGH], quoting="answer")   # asked freely, a small model worked it all out again
     answer = said and str(gguf_inference.chat_completion(
-        f"{asked}\n\nTHE WORKING:\n{said}\n\nSay what it comes to: the answer alone, in as few words as it takes. When what is "
-        "known is not enough for one, say what is missing.", system=system, temperature=0.0, **room) or "").strip()
+        f"{asked}\n\nTHE WORKING:\n{said}\n\nSay what it comes to. JSON: \"answer\", the answer alone, in as few words as it takes (when "
+        f"what is known is not enough for one, what is missing), then \"known_is\", \"{_ENOUGH}\" or \"{_NOT_ENOUGH}\".\nJSON:",
+        system=system, temperature=0.0, **room, **({"grammar": grammar} if grammar is not None else {})) or "").strip()
+    if answer.startswith("{"):
+        try:
+            given = json.loads(answer, strict=False)
+        except ValueError:
+            given = {}
+        answer = str(given.get("answer") or "").strip()
+        if answer and given.get("known_is") == _NOT_ENOUGH:
+            answer = f"What is known is not enough: {answer}"
     if not answer:
         msg = "The model gave no answer to it."
         return {"ok": False, "action": a, "error": msg, "content": msg, "response": msg}

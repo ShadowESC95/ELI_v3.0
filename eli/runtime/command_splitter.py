@@ -47,6 +47,7 @@ _SPLIT_VERBS = (
 _IMP_START = re.compile(r"^\s*(" + _SPLIT_VERBS + r")\b", re.I)
 _ALSO_STARTS = ("call|delete|describe|forget|give|improve|look|remember|repair|save|store|tell|volume|go to|navigate|browse|visit"
                 "|work out|work it out|figure out|figure it out|calculate|compute|draft"
+                "|keep it in mind|keep that in mind|keep this in mind|don't forget it|don't forget that|don't forget this"
                 "|reply|respond|forward|attach|upload|submit|fill in|fill out|sign in|log in|put|dim|brighten")
 _COMMAND_START = re.compile(r"^\s*(" + _SPLIT_VERBS + "|" + _ALSO_STARTS + r")\b(?!-\w)", re.I)
 COMMAND_VERBS = tuple(sorted({v for v in (_SPLIT_VERBS + "|" + _ALSO_STARTS).split("|") if " " not in v}))
@@ -169,12 +170,16 @@ def instructions_in(sentence: str, of_its_own: Callable[[str, str], bool] = lamb
     """An instruction sentence as the instructions it chains: "open steam, set an alarm for 30
     minutes, and tell me the meaning of life" is three. A comma or "and" divides only where what
     follows starts an instruction, so "open firefox, chrome and steam" and "play tom and jerry"
-    stay whole. `of_its_own(before, after)` is asked where no known verb starts what follows."""
+    stay whole. `of_its_own(before, after)` is asked where no known verb starts what follows. A phrase in front ("from the
+    logs in ~/kite, work it out and write it down") belongs to the first."""
     parts: List[str] = []
     start = 0
+    front = len(sentence) - len(after_phrase_in_front(sentence) or sentence)
     for brk in _NEXT_INSTRUCTION.finditer(sentence):
+        if brk.end() <= front:
+            continue
         before, after = sentence[start:brk.start()], sentence[brk.end():]
-        known = (bool(parts) or starts_instruction(before)) and starts_instruction(after)
+        known = (bool(parts) or starts_instruction(before[front:] if front > start else before)) and starts_instruction(after)
         nxt = _NEXT_INSTRUCTION.search(after)
         if before and not _same_list(before, after) and (known or of_its_own(before, after[:nxt.start()] if nxt else after)):
             parts.append(sentence[start:brk.start()])
@@ -183,7 +188,7 @@ def instructions_in(sentence: str, of_its_own: Callable[[str, str], bool] = lamb
     return [p.strip(" ,;") for p in parts if p.strip(" ,;")]
 
 
-POINTS_BACK_ONLY = re.compile(r"^\s*(?P<verb>[a-z]+(?:\s+[a-z]+)?)\s+(?:that|this|it)(?P<down>\s+down)?[\s.!]*$", re.I)
+POINTS_BACK_ONLY = re.compile(r"^\s*(?P<verb>[a-z]+(?:['’]t)?(?:\s+[a-z]+)?)\s+(?:that|this|it)(?P<down>\s+down|\s+in\s+mind)?[\s.!]*$", re.I)
 
 
 def _at_the_turn(sentence: str) -> List[str]:

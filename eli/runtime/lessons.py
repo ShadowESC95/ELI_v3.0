@@ -405,30 +405,36 @@ def _carried(checks: Any, helped: Any, base_rate: Any, base_n: Any) -> Optional[
     return None if verdict is None else verdict is False
 
 
-def for_choosing(actions: List[str], *, limit: int = 3) -> Tuple[str, Dict[str, Dict[str, List[int]]]]:
-    """The lessons for the actions a step is chosen among, as lines for the prompt that chooses it, and for each
-    action the lessons shown for it ("direct", and "transfer" for one learned on a sibling action). Only these are
-    checked by the step (observe_step): a lesson is checked where it could have changed what was done, not on a run
-    that was decided before it was read."""
+def for_choosing(actions: List[str], *, limit: int = 3, room: int = 0) -> Tuple[str, Dict[str, Dict[str, List[int]]]]:
+    """The lessons for the actions a step is chosen among, as lines for the prompt that chooses it (no more than `room`
+    characters where given, each action's best one first), and for each action the lessons shown for it ("direct", and
+    "transfer" for one learned on a sibling action). Only these are checked by the step (observe_step): a lesson is
+    checked where it could have changed what was done, not on a run that was decided before it was read."""
     if not showing():
         return "", {}
     said: Dict[Tuple[str, str], List[str]] = {}
     shown: Dict[str, Dict[str, List[int]]] = {}
+    found: List[Tuple[int, str, Dict[str, Any]]] = []
+
+    def told() -> str:
+        return "WHAT WENT WRONG BEFORE WITH THESE (each is checked on the steps it is shown for):\n" + "\n".join(
+            f"- {', '.join(dict.fromkeys(these))}: {change} (learned from: {trigger})" for (change, trigger), these in said.items())
     try:
         with closing(_connect()) as conn:
             for action in dict.fromkeys(str(a).upper() for a in actions if a):
-                rows = applicable(action, limit=limit, siblings=True, conn=conn)
-                if rows:
-                    shown[action] = {"direct": [r["id"] for r in rows if not r["transfer"]],
-                                     "transfer": [r["id"] for r in rows if r["transfer"]]}
-                for r in rows:
-                    said.setdefault((r["change"], r["trigger"]), []).append("any action" if r["applies_to"] == "*" else action)
+                found += [(n, action, r) for n, r in enumerate(applicable(action, limit=limit, siblings=True, conn=conn))]
     except Exception:
         log.debug("lessons not read", exc_info=True)
-    if not said:
-        return "", {}
-    return "WHAT WENT WRONG BEFORE WITH THESE (each is checked on the steps it is shown for):\n" + "\n".join(
-        f"- {', '.join(dict.fromkeys(these))}: {change} (learned from: {trigger})" for (change, trigger), these in said.items()), shown
+    for _, action, r in sorted(found, key=lambda one: one[0]):
+        lesson = (r["change"], r["trigger"])
+        said.setdefault(lesson, []).append("any action" if r["applies_to"] == "*" else action)
+        if room and len(told()) > room:
+            said[lesson].pop()
+            if not said[lesson]:
+                del said[lesson]
+            break
+        shown.setdefault(action, {"direct": [], "transfer": []})["transfer" if r["transfer"] else "direct"].append(r["id"])
+    return (told(), shown) if said else ("", {})
 
 
 def showing() -> bool:

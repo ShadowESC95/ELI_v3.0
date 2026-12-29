@@ -415,14 +415,32 @@ def test_eli_is_told_which_files_of_a_folder_it_has_not_opened(tmp_path):
     assert there(read[0]).endswith("No step has opened these of them yet: pier.txt")
     assert there(read[0], {**read[1], "outcome": "failed"}).endswith("yet: pier.txt"), "trying is not opening"
     assert "opened" not in there(*read)
+    left = wl._there_now(_Goal(objective=asked), f"write its name to {tmp_path / 'second.txt'}", {"steps": read[:1]})
+    assert "second.txt: not there" in left and left.endswith("yet: pier.txt"), "also when only the writing is left"
 
 
-def test_a_sentence_that_only_tells_how_things_are_is_not_a_thing_to_do(monkeypatch):
+def test_one_file_of_two_moved_is_seen_where_it_is_judged(tmp_path, monkeypatch):
+    """The check was shown the new folder and not that a file which should have been moved was still in the old one."""
+    (tmp_path / "rowan").mkdir()
+    (tmp_path / "rowan" / "path.txt").write_text("the rowan gate")
+    (tmp_path / "shed.txt").write_text("the rowan gate sticks")
+    things, shown = [f"find the files in {tmp_path} that mention the rowan gate", f"move them into a new folder {tmp_path / 'rowan'}"], []
+    work = {"things": things, "met": {things[0]: 1}, "steps": [
+        {"action": "READ_FILE", "args": {"path": f"{tmp_path}/shed.txt"}, "outcome": "done", "detail": "the rowan gate sticks"},
+        {"action": "MOVE_FILE", "args": {"path": f"{tmp_path}/path.txt"}, "outcome": "done", "detail": "Moved path.txt", "changed": ["x"]}]}
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **kw: shown.append(prompt) or '{"proof": "", "it_is": "not done"}')
+    assert wl._judge(_Goal(objective=" and ".join(things), metadata={"work": work}), work) and things[1] not in work["met"]
+    now = shown[0].split("WHAT IS THERE NOW")[1]
+    assert "rowan: a folder with 1 files: path.txt" in now and "rowan/path.txt, shed.txt" in now
+
+
+def test_what_only_tells_how_things_are_is_not_a_thing_to_do(monkeypatch):
     """"The codes follow one rule. Work it out." waited for a step that did the first sentence."""
     import re
-    tells = {"the codes in codes.txt follow one rule.", "The shed has 15 crates."}
-    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **kw: '{"it_is": "%s"}' % (
-        wl._GOES_ON if re.search(r'A piece of a task: "(.*)"', prompt).group(1) in tells else wl._OWN_THING))
+    tells = ("the codes in codes.txt follow one rule", "The shed has 15 crates", "the padlock number is 4530", "keep that in mind")
+    asked_of = []
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **kw: asked_of.append(prompt) or '{"it_is": "%s"}' % (
+        wl._GOES_ON if re.search(r'A piece of a task: "(.*)"', prompt).group(1).startswith(tells) else wl._OWN_THING))
 
     def things(objective):
         work = {}
@@ -433,7 +451,12 @@ def test_a_sentence_that_only_tells_how_things_are_is_not_a_thing_to_do(monkeypa
         "the codes in codes.txt follow one rule. Work it out", "write the code of the shed to west.txt"]
     assert things("Write its code to west.txt. The shed has 15 crates.") == ["Write its code to west.txt. The shed has 15 crates."]
     assert things("Mend the gate. Paint it.") == ["Mend the gate.", "Paint it."]
+    assert things("the padlock number is 4530, keep that in mind. Now copy a.txt to b.txt") == [
+        "the padlock number is 4530, keep that in mind.", "Now copy a.txt to b.txt"], "ELI's own reader knows it is told to keep that, whatever the model says"
     assert things("The shed has 15 crates.") == ["The shed has 15 crates."]
+    asked_of.clear()
+    assert things("from the logs in ~/kite, work out which boat came in second and write only its name to b.txt") == [
+        "from the logs in ~/kite, work out which boat came in second", "write only its name to b.txt"] and not asked_of, "no model is needed"
 
 
 def test_an_empty_file_is_said_to_be_empty(tmp_path):
@@ -733,6 +756,12 @@ def test_what_was_thought_out_is_a_step_with_everything_known_before_it(tmp_path
     wl.advance_goal(goal)
     step = goal.metadata["work"]["steps"][-1]
     assert (step["action"], step["outcome"], step["detail"]) == ("WORK_OUT", "done", "Pike"), "the answer without its working"
+    from eli.execution.executor_enhanced import execute
+    for held, given in (('{"answer": "the Pike", "known_is": "enough"}', "the Pike"), ('{"answer": "', None),
+                        ('{"answer": "the pier log", "known_is": "not enough"}', "What is known is not enough: the pier log")):
+        monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, _h=held, **k: _h if "THE WORKING" in prompt else "Otter, Pike.")
+        came_to = execute("WORK_OUT", {"question": "which came in second"})
+        assert came_to["ok"] is bool(given) and came_to["response"].startswith(given or "The model gave no answer to it.")
     assert step["args"] == {"question": "which came in second"}, "what was known is in the steps already"
     assert step["saw"] == [str(tmp_path / "log.txt")], "and it was shown the file"
     assert "The Pike came in after the Otter." in asked[0] and goal.objective in asked[0]

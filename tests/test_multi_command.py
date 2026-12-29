@@ -287,6 +287,16 @@ def test_the_command_forms_beside_them_still_run(text, action):
     assert route(text)["action"] == action
 
 
+@pytest.mark.parametrize("told", ["remember that the shed code is 4530.", "the shed code is 4530, remember that.", "the shed code is 4530, keep that in mind."])
+def test_what_is_to_be_kept_and_then_work_on_files_is_one_task(told):
+    """The copying was stored as part of what to remember, or left to the chat, and nothing was copied."""
+    said = f"{told} Now copy the number of boxes from ~/kite/boxes.txt to ~/kite/count.txt"
+    got = route(said)
+    assert (got["action"], got["args"].get("goal")) == ("EXECUTE_GOAL", said)
+    kept = route(told)
+    assert (kept["action"], kept["args"]["text"]) == ("MEMORY_STORE", "the shed code is 4530")
+
+
 @pytest.mark.parametrize("text", [
     "open my email and reply to Dana saying I will be there at noon",
     "open an email and respond to it",

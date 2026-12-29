@@ -181,6 +181,13 @@ def test_a_step_is_chosen_knowing_how_each_action_has_worked_here(ledger, monkey
     ao.forget()
     li.next_step("open the page", "")
     assert "open url worked 1 of 3 times" in seen[0] and "get time worked" not in seen[0], "only what has failed says anything"
+    _ran("OPEN_APP", {"name": "spotify"}, False, time.time(), error="not found")
+    ao.forget()
+    said = li._worked_here(["OPEN_URL", "OPEN_APP"])[0]
+    assert "open url worked" in said and "open app failed" in said
+    monkeypatch.setattr("eli.cognition.context_budget.reply_share", lambda: len(said) - 40)
+    kept = li._worked_here(["OPEN_URL", "OPEN_APP"])[0]
+    assert "open url worked" in kept and "open app failed" not in kept, "the most failures first, within its share of the context"
 
 
 def test_elis_own_tries_are_not_evidence_and_each_later_run_counts_once(ledger):

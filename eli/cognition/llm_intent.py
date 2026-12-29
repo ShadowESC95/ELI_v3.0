@@ -353,10 +353,11 @@ def _worked_here(names: List[str]) -> tuple:
     from eli.cognition.context_budget import reply_share
     from eli.runtime.action_outcomes import report
     from eli.runtime.lessons import for_choosing
-    learned, shown = for_choosing(names)
-    fared, room = report(action=names, limit=None), reply_share()
+    room = reply_share()
+    learned, shown = for_choosing(names, room=room // 2)   # both kinds in one share
+    fared = report(action=names, limit=None)
     lines = [line for row, line in zip(fared["actions"], fared["lines"]) if row["ok"] < row["n"]]
-    while room and lines and len("\n".join(lines)) > room:
+    while room and lines and len("\n".join(lines)) > room - len(learned):
         lines.pop()
     return ("\n\nHOW THESE HAVE WORKED HERE:\n" + "\n".join(lines) if lines else "") + (f"\n\n{learned}" if learned else ""), shown
 

@@ -184,7 +184,7 @@ hours and answer everyone. Below are the questions you *will* get, with honest a
   purchased licence, or a trial, to install and use it on your own machines. It may not be copied or
   redistributed."
 - **"Isn't this just a wrapper around llama.cpp?"**
-  → "llama.cpp is the inference engine. ELI is the ~140k lines around it — routing, a 12-stage
+  → "llama.cpp is the inference engine. ELI is the ~217k lines around it — routing, a 12-stage
   pipeline, 15 agents, memory, desktop/voice/vision integration, self-maintenance. The model is the
   brain; ELI is everything that makes it *do* things."
 - **"What model / how fast / how much VRAM?"**
@@ -289,7 +289,7 @@ A good 60-second clip is worth more than everything else in this document combin
 > - Self-maintenance — logs its own failures, can patch its own source (with rollback), and can LoRA fine-tune the model on your own conversation history
 > - Scheduling — alarms/timers/overnight jobs, proactive briefings
 >
-> ~140k lines of Python: a 12-stage reasoning pipeline, 15 specialist agents on a DAG orchestrator,
+> ~217k lines of Python: a 12-stage reasoning pipeline, 15 specialist agents on a DAG orchestrator,
 > a desktop GUI, a terminal interface, and an optional local-network web view for your phone.
 > Cross-platform (Linux/CUDA, macOS/Metal, Windows).
 >
@@ -330,7 +330,7 @@ A good 60-second clip is worth more than everything else in this document combin
 > repair), self-patching of its own source with rollback, LoRA fine-tuning on your own conversation
 > history, and scheduled/overnight jobs.
 >
-> ~140k lines of Python: a 12-stage pipeline, 15 agents on a DAG orchestrator, a desktop GUI, a
+> ~217k lines of Python: a 12-stage pipeline, 15 agents on a DAG orchestrator, a desktop GUI, a
 > terminal interface, and an optional local-network web view.
 >
 > Honest caveats: I'm one person; it's large and not perfectly polished. The ceiling is the local
@@ -360,7 +360,7 @@ A good 60-second clip is worth more than everything else in this document combin
 > optional local-network web view so you can reach it from your phone — still all on your LAN, nothing
 > external.
 >
-> ~140k lines of Python, cross-platform (Linux/CUDA, macOS/Metal, Windows). Honest caveat: a local
+> ~217k lines of Python, cross-platform (Linux/CUDA, macOS/Metal, Windows). Honest caveat: a local
 > model on consumer hardware is less capable than a cloud model — the trade is privacy and ownership.
 > Proprietary and paid, with a trial (the ELI End User Licence Agreement; no redistribution).
 >
@@ -379,7 +379,7 @@ A good 60-second clip is worth more than everything else in this document combin
 > ELI is a fully-local AI assistant that runs entirely on your own machine — model, data, and all
 > processing on your hardware, offline by default. Beyond chat it operates your desktop, sees your
 > screen, talks and listens, and builds a private memory of you over time. Built on llama.cpp/GGUF and
-> model-agnostic. Proprietary, under the ELI End User Licence Agreement; ~140k lines of Python.
+> model-agnostic. Proprietary, under the ELI End User Licence Agreement; ~217k lines of Python.
 
 ### A7. dev.to / blog article outline ("How I built a fully-local AI assistant")
 

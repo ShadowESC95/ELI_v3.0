@@ -562,6 +562,12 @@ def test_lessons_are_shown_where_a_step_is_chosen_and_checked_only_by_that_step(
     assert told.count("read the clock of this machine") == 1 and "check the clock first" in told
     assert shown == {"GET_TIME": {"direct": [own], "transfer": [sibling]}}
     assert lessons.for_choosing(["GET_TIME", "GET_DATE"])[0].count("check the clock first") == 1, "one lesson for several is one line"
+    everything, all_shown = lessons.for_choosing(["GET_TIME", "OPEN_APP"])
+    part, some_shown = lessons.for_choosing(["GET_TIME", "OPEN_APP"], room=len(everything) - 1)
+    assert 0 < len(part) < len(everything) and sum(map(len, everything.splitlines())) > sum(map(len, part.splitlines()))
+    count = lambda shown: sum(len(ids) for of in shown.values() for ids in of.values())
+    assert count(some_shown) == count(all_shown) - 1, "a lesson left out for want of room is not counted as shown"
+    assert lessons.for_choosing(["GET_TIME", "OPEN_APP"], room=1) == ("", {})
 
     plan = {"ok": True, "action": "GET_TIME", "args": {}, "objective": "say what time it is", "lessons": shown["GET_TIME"]}
     goal = GoalSpec(goal_id="g-clock", title="the time", objective="say what time it is", autonomy_mode="goal_driven",

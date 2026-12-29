@@ -86,12 +86,12 @@ _OWN_THING, _GOES_ON = "tells to do something", "names or describes"
 
 def _divide(goal, work: Dict[str, Any]) -> bool:
     """Read the objective once as the things it asks for, in its own words. Where no verb ELI knows starts a part, the
-    model says whether it is a thing of its own: "run it, mend it so that it adds up, and run it again" is three. A
-    sentence that only tells how things are goes with the instruction after it (the last one, with the one before):
-    "the codes follow one rule" was waited for as something to be done. False when the model could not be asked now."""
+    model says whether it is a thing of its own: "run it, mend it so that it adds up, and run it again" is three. What
+    only tells how things are goes with the instruction after it (the last of it, with the one before): "the codes
+    follow one rule" was waited for as something to be done. False when the model could not be asked now."""
     from eli.cognition import gguf_inference
     from eli.planning.goal_execution import own_goal_kind
-    from eli.runtime.command_splitter import instructions_in, sentences, starts_instruction
+    from eli.runtime.command_splitter import after_phrase_in_front, instructions_in, sentences, starts_instruction
     if work.get("things") or own_goal_kind(goal) or goal.success_criteria:
         return True
     labels = [_OWN_THING, _GOES_ON]
@@ -111,10 +111,12 @@ def _divide(goal, work: Dict[str, Any]) -> bool:
     try:
         things, told, said = [], "", sentences(objective)
         for n, sentence in enumerate(said):
-            if len(said) > 1 and not starts_instruction(sentence) and not of_its_own(said[n - 1] if n else "", sentence):
-                told = f"{told} {sentence}".strip()
-                continue
             first, *more = instructions_in(sentence, of_its_own)
+            if len(said) + len(more) > 1 and not starts_instruction(after_phrase_in_front(first) or first) and not of_its_own(said[n - 1] if n else "", first):
+                if not more:
+                    told = f"{told} {sentence}".strip()
+                    continue
+                told, (first, *more) = f"{told} {first},".strip(), more
             things, told = [*things, f"{told} {first}".strip(), *more], ""
         if told and things:
             things[-1] = f"{things[-1]} {told}"
@@ -181,11 +183,14 @@ def _been_at(steps: List[Dict[str, Any]]) -> str:
 
 
 def _there_now(goal, text: str, work: Optional[Dict[str, Any]] = None) -> str:
-    """What is at each path `text` names, read at this moment: a step's own word is no proof that a file is written. Of a
-    folder some of whose files the steps of `work` have been at, the ones they have not: which boat came in second was
-    worked out from one of two logs."""
+    """What is at each path `text` names, read at this moment: a step's own word is no proof that a file is written. With
+    `work`, the folders the task names too, and of one some of whose files its steps have been at, the ones they have not:
+    which boat came in second was worked out from one of two logs, and one file of two was moved."""
     from eli.cognition.context_budget import head_and_tail, reply_share
+    from eli.memory.document_index import paths_said
     lines, named = [], _named(goal, text)
+    if work is not None:
+        named += [path for path in paths_said(goal.objective or goal.title) if path.is_dir() and path not in named]
     been = _been_at([s for s in (work or {}).get("steps", []) if s.get("outcome") == "done"])
     for path in named:
         if path.is_dir():
@@ -359,8 +364,7 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
     def look(thing: str, since: str = "") -> bool:
         """Mark it when it has been done. False when the model could not be asked."""
         nonlocal after
-        now = _there_now(goal, thing)
-        verdict = _verdict(goal, work, thing, now, since)
+        verdict = _verdict(goal, work, thing, _there_now(goal, thing, work), since)
         if verdict is None:
             return False
         if verdict.get("it_is") != _DONE:
@@ -370,7 +374,7 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
         if ordered and not able and last is not None and after in could:
             sooner = [n for n in _can_have_done(last, goal, work) if before_last < n < after]
             able = [after] if sooner else []
-        if able and (work["kinds"][thing] == _REMOVES or _bears(verdict.get("proof"), work, now)):
+        if able and (work["kinds"][thing] == _REMOVES or _bears(verdict.get("proof"), work, _there_now(goal, thing))):
             said = [line.strip() for line in str(verdict.get("proof") or "").splitlines() if line.strip()]
             met[thing] = max((n for n in able if any(line in str(work["steps"][n - 1].get("detail")) for line in said)),
                              default=able[-1])
