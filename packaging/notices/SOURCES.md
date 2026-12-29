@@ -19,6 +19,9 @@ below. They are not changed.
 | `openssl-1.1/LICENSE` | OpenSSL 1.1 (OpenSSL and SSLeay licences) | https://raw.githubusercontent.com/openssl/openssl/OpenSSL_1_1_1w/LICENSE |
 | `openssl-3/LICENSE.txt` | OpenSSL 3 (Apache-2.0) | https://raw.githubusercontent.com/openssl/openssl/openssl-3.0.0/LICENSE.txt |
 | `llvm-openmp/LICENSE.TXT` | LLVM's OpenMP runtime, libomp (Apache-2.0 with LLVM Exceptions) | https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-19.1.0/openmp/LICENSE.TXT |
+| `intel-openmp/LICENSE.txt` | Intel's OpenMP runtime, libiomp5 (Intel End User License Agreement for Developer Tools, under which it is a redistributable), inside ctranslate2 on Windows and Intel Macs | `intel_openmp-2023.2.0.dist-info/LICENSE.txt` in https://pypi.org/project/intel-openmp/2023.2.0/ (the same build as the one ctranslate2 4.7.1 carries: 5.0.20230428) |
+| `intel-openmp/third-party-programs.txt` | what Intel's OpenMP runtime itself holds from others | `data/licensing/compiler/openmp/third-party-programs.txt` in the same package |
+| `intel-onemkl/LICENSE.txt` | Intel oneMKL (Intel Simplified Software License), compiled into ctranslate2's x86-64 builds | `mkl-2023.2.0.dist-info/LICENSE.txt` in https://pypi.org/project/mkl/2023.2.0/ |
 | `xiph/libogg-COPYING` | libogg 1.3.6 (BSD-3-Clause), built into soundfile's libsndfile | https://raw.githubusercontent.com/xiph/ogg/v1.3.6/COPYING |
 | `xiph/libvorbis-COPYING` | libvorbis 1.3.7 (BSD-3-Clause), built into soundfile's libsndfile | https://raw.githubusercontent.com/xiph/vorbis/v1.3.7/COPYING |
 | `xiph/flac-COPYING.Xiph` | libFLAC 1.5.0 (BSD-3-Clause), built into soundfile's libsndfile | https://raw.githubusercontent.com/xiph/flac/1.5.0/COPYING.Xiph |
