@@ -13,7 +13,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **217,105 lines** · **664 modules** |
+| `eli/` Python | **217,122 lines** · **664 modules** |
 | `api/server.py` | **5,837 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **246** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **246** |
@@ -33,7 +33,7 @@ files (`engine.py` ~15k, GUI god-file ~12k); v3 decomposes those into packages.
 | `eli/runtime/` | 105 | 36,361 | grounding, evidence, devices |
 | `eli/execution/` | 97 | 23,439 | router, executor, **43 effector modules** (229 registered actions) |
 | `eli/gui/` | 65 | 26,897 | **`main_window/`** + **`labs/`** |
-| `eli/cognition/` | 57 | 26,649 | bus, orchestrator, inference |
+| `eli/cognition/` | 57 | 26,666 | bus, orchestrator, inference |
 | `eli/kernel/` | 23 | 15,112 | engine + **`stages/`** + pipeline_trace |
 | `eli/perception/` | 36 | 15,025 | STT, TTS, vision, gaze |
 | `eli/core/` | 35 | 13,494 | config, netguard, paths, load plan |

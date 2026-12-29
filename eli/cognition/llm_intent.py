@@ -329,6 +329,21 @@ _FRAME = "You choose the next action in a task ELI works through by itself. "
 _ITSELF = "ELI_ITSELF"
 
 
+def _leaving_room(asked: str, system: str, room: int) -> str:
+    """`asked`, without as much of its middle (what the steps gave) as it takes to leave the model `room` tokens to answer
+    in. In a small window the answer was given what was left over, two tokens, and the task was given up."""
+    from eli.cognition.context_budget import head_and_tail
+    if gguf_inference.current_context_limit() <= 0:
+        return asked
+    kept, limit = asked, len(asked)
+    while 0 <= (free := gguf_inference.available_generation_tokens(kept + "JSON:", system)) < room:
+        limit -= room - free   # a token is at least one character
+        if limit <= 0:
+            return asked
+        kept = head_and_tail(asked, limit)
+    return kept
+
+
 def _action_named(can: List[str], itself: bool, asked: str, towards: str) -> tuple:
     """What has to happen next and the action that does it (_decide), chosen knowing how often each has worked here and what
     was learned from it. `itself`: what ELI can do to itself can be picked too. Working another app by hand comes last: a
@@ -343,8 +358,8 @@ def _action_named(can: List[str], itself: bool, asked: str, towards: str) -> tup
               + (f"\n{_ITSELF}: Look into or change ELI itself: its own state, memory, settings, code and tests" if itself else "")
               + _worked_here(can)[0])
     labels = [*can, *([_ITSELF] if itself else []), _NOTHING_FITS]
-    return _decide(asked + "JSON:", system, gguf_inference.label_grammar("action", labels, quoting="next"),
-                   gguf_inference.label_budget("action", labels) + len(towards))
+    room = gguf_inference.label_budget("action", labels) + len(towards)
+    return _decide(_leaving_room(asked, system, room) + "JSON:", system, gguf_inference.label_grammar("action", labels, quoting="next"), room)
 
 
 def _worked_here(names: List[str]) -> tuple:
@@ -364,11 +379,13 @@ def _worked_here(names: List[str]) -> tuple:
 
 def _with_arguments(name: str, asked: str, towards: str, so_far: str) -> Dict[str, Any]:
     """The action `name` with its arguments for what has to happen next; {} when it does not do that after all."""
+    from eli.cognition.context_budget import output_reserve_tokens
     known, shown = _worked_here([name])
     system = (_FRAME + "Give the arguments of the action that does what has to happen next, complete and taken from the "
               f"task or from what the steps gave. {_NOTHING_FITS} when it does not do that. Output ONE JSON object: "
               '{"action": <NAME>, "args": {...}, "confidence": <0..1>}.\n\nACTIONS:\n'
               + _catalogue_prompt_lines([name], with_args=True) + known)
+    asked = _leaving_room(asked, system, output_reserve_tokens(0, gguf_inference.context_window()))
     said, held = _decide(asked + "JSON:", system, _action_grammar([name], own_step=True), _answer_room([name], towards, so_far, own_step=True))
     if held is None:
         return _deferred(towards, said)

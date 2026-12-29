@@ -2269,6 +2269,13 @@ and where it decides whether a thing is done.
 statement can look like one. "Keep that in mind" and "don't forget it" were not read as pointing back at all.
 **Fix:** what counts is whether ELI would act on what was said before. If not, it is kept, whichever of these ways it is asked for.
 
+## A task is given up as "no action of ELI's brings it further" after several steps, with a small context window
+
+**Cause:** the list of actions and what the steps gave filled the window, and the next choice was given the tokens left
+over: two, in one task. Its answer broke off in the first words and was read as "nothing fits".
+**Fix:** the middle of what the steps gave is left out until the choice has the room it needs, counted with the model's own
+tokenizer. The task, what is still to be done and the list of actions stay whole.
+
 ## "Remember that the code is 4530. Now copy a.txt to b.txt" copied nothing
 
 **Cause:** the second sentence was stored as part of what to remember, or, after "remember that" at the end, left to the chat.

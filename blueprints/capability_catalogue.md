@@ -337,7 +337,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `hyde.py` | 36 | Hypothetical-document-embedding query expansion. |
 | `reranker.py` | 218 | Candidate reranking (token overlap, source priority, and how readily a memory comes to mind when the recall worked it out). |
 | `introspection_agent.py` | 119 | Wraps introspection for the bus (pipeline/memory/runtime/audit). |
-| `llm_intent.py` | 539 | LLM intent parsing fallback (GGUF, cached). |
+| `llm_intent.py` | 556 | LLM intent parsing fallback (GGUF, cached). |
 | `action_values.py` | 125 | What an action's arguments may hold, read from their declared words, and a model's lengths, times, days, places and files held to what the user said. |
 
 ## Inference

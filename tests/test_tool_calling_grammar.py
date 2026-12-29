@@ -161,6 +161,31 @@ def test_a_file_longer_than_a_short_answer_is_not_cut(monkeypatch):
     assert given["max_tokens"] < 500, "what a person says in a few words needs no more"
 
 
+def test_a_long_history_leaves_the_model_room_to_answer(monkeypatch, own_stores):
+    """The answer was given the two tokens left over: "{"next" was all it said, and a task ELI could do was given up."""
+    asked = []
+
+    def free(prompt, system=None):
+        return max(0, 4096 - (len(prompt) + len(system or "")) // 3)
+
+    def answer(prompt, **kw):
+        asked.append((prompt, free(prompt, kw["system"]), kw["max_tokens"]))
+        return '{"next": "x", "action": "READ_FILE", "args": {"path": "/x/a.txt"}, "confidence": 0.9}'
+    monkeypatch.setattr(li.gguf_inference, "chat_completion", answer)
+    monkeypatch.setattr(li.gguf_inference, "current_context_limit", lambda: 4096)
+    monkeypatch.setattr(li.gguf_inference, "context_window", lambda: 4096)
+    monkeypatch.setattr(li.gguf_inference, "available_generation_tokens", free)
+    steps = "The task: read them all\n" + "\n".join(f"step {n}. READ_FILE: done\nwhat file {n} says, at some length" for n in range(300)) + "\nStill to be done: the last"
+    assert li.next_step("read /x/a.txt", steps)["action"] == "READ_FILE"
+    (named, room, need), (filled, left, _most) = asked
+    assert room >= need and left >= 512
+    for prompt in (named, filled):
+        assert prompt.startswith("The task: read them all") and "Still to be done: the last" in prompt and "characters left out" in prompt
+    asked.clear()
+    li.next_step("read /x/a.txt", "The task: read it")
+    assert "left out" not in asked[0][0]
+
+
 def test_a_step_is_named_first_so_the_list_never_fills_the_window(monkeypatch, own_stores):
     """Every action with its arguments was 3,500 tokens of a 4,096 window: the list was cut in its middle, the answer
     after a few words, and a task ELI could do ended as "no action can"."""

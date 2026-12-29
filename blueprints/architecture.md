@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **217,105 lines across 664 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
+> **217,122 lines across 664 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
 > 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
@@ -40,7 +40,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | `eli/runtime` | 36,361 | 105 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
 | `eli/execution` | 23,439 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 244 supported); `routing/` the intent stages `route()` delegates to |
 | `eli/gui` | 26,897 | 65 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, startup and first-boot wizard |
-| `eli/cognition` | 26,649 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
+| `eli/cognition` | 26,666 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
 | `eli/kernel` | 15,112 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
 | `eli/core` | 13,494 | 35 | netguard, paths, settings, hardware profile, load plan, model download, full control |
 | `eli/perception` | 15,025 | 36 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
