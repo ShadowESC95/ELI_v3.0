@@ -47,12 +47,6 @@ def test_normalize_content_fallback_to_error():
     assert r["content"] == "boom" and isinstance(r["response"], str)
 
 
-def test_strip_artifacts():
-    assert ex._strip_ollama_artifacts("hello<|end|>") == "hello"
-    assert ex._strip_ollama_artifacts("  spaced   ") == "spaced"
-    assert ex._strip_ollama_artifacts(None) == ""
-
-
 def test_sha256_file_matches_hashlib(tmp_path):
     p = tmp_path / "f.bin"
     data = b"the quick brown fox" * 1000

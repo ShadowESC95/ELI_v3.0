@@ -171,13 +171,6 @@ def _normalize_result(res: object) -> Dict[str, Any]:
     return res
 
 
-def _strip_ollama_artifacts(s: str) -> str:
-    s = (s or "")
-    s = s.replace("<|\nend\n", "").replace("<|end|>", "").replace("<|end|", "")
-    s = re.sub(r"\s+$", "", s)
-    return s.strip()
-
-
 def _sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -1733,23 +1726,6 @@ def _format_cognition_status(report: Dict[str, Any]) -> str:
     return '\n'.join(lines)
 
 
-def _resolve_default_chat_model() -> str:
-    envv = os.environ.get("ELI_CHAT_MODEL") or os.environ.get("OLLAMA_MODEL")
-    if envv:
-        return envv.strip()
-    try:
-        from eli.core import runtime_settings as _rs
-        s = _rs.load_settings() or {}
-        v = str(s.get("ollama_model") or "").strip()
-        if v:
-            return v
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    return ""
-
-DEFAULT_CHAT_MODEL = _resolve_default_chat_model()
-
-
 def _maybe_background_codegen(action, args):
     """A code task (CODE_SOLVE, GENERATE_SCRIPT) that looks heavy, or that the user asked to run in the background,
     runs as a job and its id is returned at once. None to run it here. The job's own call carries `_no_background`."""
@@ -2079,11 +2055,12 @@ def _save_state(st: Dict[str, Any]) -> None:
         log.debug("suppressed exception", exc_info=True)
 
 
-def _ollama_model_digest_from_ps(ps: Dict[str, Any], model_name: str) -> Optional[str]:
-    for m in ps.get("models", []) or []:
-        if (m.get("name") == model_name) or (m.get("model") == model_name):
-            return m.get("digest") or None
-    return None
+def _model_in_use() -> str:
+    """The name of the model ELI answers with: its file's, or Ollama's name for it."""
+    from eli.cognition.gguf_inference import get_model_path
+    from eli.integrations.ollama.client import chosen_model
+    path = get_model_path()
+    return chosen_model() or (path.name if path else "")
 
 
 def _verify_persona_lock(st: Dict[str, Any]) -> Tuple[bool, str, Dict[str, Any]]:
@@ -2094,7 +2071,7 @@ def _verify_persona_lock(st: Dict[str, Any]) -> Tuple[bool, str, Dict[str, Any]]
     expected_modelfile = (st.get("persona_lock") or {}).get("modelfile_path") or None
     expected_modelfile_sha = (st.get("persona_lock") or {}).get("modelfile_sha256") or None
     expected_digest = (st.get("persona_lock") or {}).get("ollama_digest") or None
-    current_model = (os.environ.get('ELI_CHAT_MODEL') or os.environ.get('OLLAMA_MODEL') or DEFAULT_CHAT_MODEL).strip()
+    current_model = _model_in_use()
     details["current_model"] = current_model
     details["expected_model"] = expected_model
 
@@ -2110,37 +2087,22 @@ def _verify_persona_lock(st: Dict[str, Any]) -> Tuple[bool, str, Dict[str, Any]]
         if sha != expected_modelfile_sha:
             return (False, "modelfile_sha256_mismatch", {**details, "msg": "Modelfile checksum changed."})
 
-    from eli.integrations.ollama import client as ollama
-    dig = _ollama_model_digest_from_ps(ollama.loaded(), current_model)
+    from eli.integrations.ollama.client import digest_of
+    dig = digest_of(current_model)
     details["current_ollama_digest"] = dig
     details["expected_ollama_digest"] = expected_digest
     if expected_digest and dig and dig != expected_digest:
-        return (False, "ollama_digest_mismatch", {**details, "msg": "Loaded model digest differs."})
-    if expected_digest and dig is None:
-        warmed = False
-        try:
-            ollama.ask(current_model, [{"role": "user", "content": "ping"}], options={"num_predict": 1}, timeout=30)
-            warmed = True
-        except (OSError, RuntimeError, ValueError) as e:
-            details["warm_load_error"] = repr(e)
-
-        if warmed:
-            dig2 = _ollama_model_digest_from_ps(ollama.loaded(), current_model)
-            details["current_ollama_digest"] = dig2
-            if dig2 and dig2 != expected_digest:
-                return (False, "ollama_digest_mismatch", {**details, "msg": "Loaded model digest differs after warm-load."})
-            if dig2:
-                return (True, "ok", details)
-
-        return (True, "ok_unverified", {**details, "warn": "Model not yet loaded; digest cannot be verified until first use."})
+        return (False, "ollama_digest_mismatch", {**details, "msg": "The model Ollama holds under this name has changed."})
+    if expected_digest and not dig:
+        return (True, "ok_unverified", {**details, "warn": "Ollama did not answer, so its model was not compared."})
     return (True, "ok", details)
 
 
 def persona_lock_set(model: Optional[str] = None, modelfile_path: Optional[str] = None) -> Dict[str, Any]:
-    """Set what the lock holds to: the model (DEFAULT_CHAT_MODEL unless given), its digest, and the Modelfile when
-    modelfile_path is given."""
+    """Set what the lock holds to: the model (the one in use unless given), its digest in Ollama, and the Modelfile
+    when modelfile_path is given."""
     st = _load_state()
-    model = (model or DEFAULT_CHAT_MODEL).strip()
+    model = str(model or "").strip() or _model_in_use()
 
     lock: Dict[str, Any] = {"model": model, "set_at": time.time()}
 
@@ -2151,8 +2113,8 @@ def persona_lock_set(model: Optional[str] = None, modelfile_path: Optional[str] 
             return {"ok": False, "action": "PERSONA_LOCK_SET", "error": msg, "content": msg, "response": msg}
         lock["modelfile_path"] = str(p)
         lock["modelfile_sha256"] = _sha256_file(p)
-    from eli.integrations.ollama import client as ollama
-    dig = _ollama_model_digest_from_ps(ollama.loaded(), model)
+    from eli.integrations.ollama.client import digest_of
+    dig = digest_of(model)
     if dig:
         lock["ollama_digest"] = dig
 
@@ -2180,69 +2142,15 @@ def persona_lock_clear() -> Dict[str, Any]:
 
 
 def self_test() -> Dict[str, Any]:
-    """
-    Runs a deterministic suite:
-      - persona lock status
-      - minimal chat handshake (GGUF when that is the active provider, else Ollama)
-      - consistency probe (temperature=0 twice) and compare — Ollama only
-    """
-    from eli.integrations.ollama import client as ollama
+    """The persona lock, whether the model in use answers, and whether it says the same twice at temperature 0."""
+    from eli.cognition.gguf_inference import chat_completion, get_effective_runtime_report
 
-    def _resolve_backend() -> tuple[str, str]:
-        """Return (backend, model_label) — 'gguf' or 'ollama'."""
-        provider = ""
-        model_label = ""
+    def _asked(name: str, prompt: str) -> Dict[str, Any]:
         try:
-            from eli.core import config
-            provider = str(config.get("provider") or "").strip().lower()
-            if provider == "ollama":
-                model_label = str(config.get("ollama_model") or "").strip()
-        except Exception:
-            log.debug("self_test config read failed", exc_info=True)
-        from eli.runtime.runtime_snapshot import saved_snapshot
-        snap = saved_snapshot()
-        if not provider:
-            provider = str(snap.get("provider") or "").strip().lower()
-        mp = str(snap.get("model_name") or snap.get("model_path") or "").strip()
-        if mp and not model_label:
-            model_label = Path(mp).name if "/" in mp or "\\" in mp else mp
-
-        gguf_providers = {"bundled_gguf", "custom_gguf", "gguf"}
-        if provider in gguf_providers:
-            return "gguf", model_label or "gguf"
-        if provider == "ollama":
-            return "ollama", model_label or "ollama"
-
-        try:
-            from eli.cognition.gguf_inference import is_loaded, get_model_path
-            if is_loaded():
-                mp = get_model_path()
-                label = mp.name if mp else (model_label or "gguf")
-                return "gguf", label
-        except Exception:
-            log.debug("self_test gguf probe failed", exc_info=True)
-        return "gguf", model_label or "gguf"
-
-    def _self_test_gguf(model_label: str) -> Dict[str, Any]:
-        try:
-            from eli.cognition.gguf_inference import chat_completion
-            resp = chat_completion("Reply with exactly these 2 words: persona ok", max_tokens=16)
-            gguf_ok = bool(resp and resp.strip())
-        except Exception as exc:
-            gguf_ok = False
-            resp = str(exc)
-        content = (resp or "").strip()
-        tests = [
-            {"name": "handshake", "ok": gguf_ok, "model": model_label or "gguf",
-             "content": content, "response": content},
-            {"name": "consistency_probe_1", "ok": gguf_ok, "model": model_label or "gguf",
-             "content": "skipped (GGUF active)", "response": "skipped (GGUF active)"},
-            {"name": "consistency_probe_2", "ok": gguf_ok, "model": model_label or "gguf",
-             "content": "skipped (GGUF active)", "response": "skipped (GGUF active)"},
-            {"name": "consistency_equal", "ok": gguf_ok,
-             "content": "skipped (GGUF active)", "response": "skipped (GGUF active)"},
-        ]
-        return {"tests": tests, "handshake_ok": gguf_ok}
+            said, error = str(chat_completion(prompt, max_tokens=16, temperature=0.0) or "").strip(), ""
+        except Exception as failure:   # noqa: BLE001 - what failed is the test's result
+            said, error = "", str(failure)
+        return {"name": name, "ok": bool(said), "content": said or error, "response": said or error}
 
     st = _load_state()
     lock = st.get("persona_lock") or {}
@@ -2254,11 +2162,8 @@ def self_test() -> Dict[str, Any]:
             log.debug("suppressed exception", exc_info=True)
     ok_lock, reason, details = _verify_persona_lock(st)
 
-    backend, model_label = _resolve_backend()
     results: Dict[str, Any] = {
         "persona_lock": {"ok": ok_lock, "reason": reason, "details": details},
-        "active_backend": backend,
-        "active_model": model_label,
         "tests": []
     }
     try:
@@ -2278,54 +2183,17 @@ def self_test() -> Dict[str, Any]:
     except Exception:
         log.debug("self_test desktop control probe failed", exc_info=True)
 
-    if backend == "gguf":
-        gguf_run = _self_test_gguf(model_label)
-        results["tests"] = gguf_run["tests"]
-        overall_ok = bool(ok_lock) and bool(gguf_run["handshake_ok"])
-        detail = f"GGUF: {model_label}" if model_label else "GGUF"
-        msg = f"SELF_TEST OK ({detail})" if overall_ok else f"SELF_TEST FAIL ({detail})"
-        return {"ok": overall_ok, "action": "SELF_TEST", "results": results,
-                "content": msg, "response": msg, "evidence_source": "self_test"}
-
-    if not ollama.ollama_chosen() or not ollama.is_running():
-        gguf_run = _self_test_gguf(model_label)
-        results["tests"] = gguf_run["tests"]
-        results["active_backend"] = "gguf"
-        overall_ok = bool(ok_lock) and bool(gguf_run["handshake_ok"])
-        msg = "SELF_TEST OK (GGUF fallback)" if overall_ok else "SELF_TEST FAIL (GGUF fallback)"
-        return {"ok": overall_ok, "action": "SELF_TEST", "results": results,
-                "content": msg, "response": msg, "evidence_source": "self_test"}
-
-    handshake_prompt = "Reply with exactly these 2 words: persona ok"
-    h1 = _ollama_chat_raw(handshake_prompt, temperature=0.0, num_predict=16)
-    results["tests"].append({"name": "handshake", **h1})
-
     probe = "Reply with exactly 4 words: consistency test passed."
-    p1 = _ollama_chat_raw(probe, temperature=0.0, num_predict=16)
-    p2 = _ollama_chat_raw(probe, temperature=0.0, num_predict=16)
-    same = (p1.get("content") == p2.get("content")) and p1.get("ok") and p2.get("ok")
-    results["tests"].append({"name": "consistency_probe_1", **p1})
-    results["tests"].append({"name": "consistency_probe_2", **p2})
-    results["tests"].append({"name": "consistency_equal", "ok": same, "content": str(same), "response": str(same)})
-
-    overall_ok = bool(ok_lock) and bool(h1.get("ok")) and bool(p1.get("ok")) and bool(p2.get("ok"))
-    detail = f"Ollama: {h1.get('model') or model_label or 'ollama'}"
-    msg = f"SELF_TEST OK ({detail})" if overall_ok else f"SELF_TEST FAIL ({detail})"
+    tests = [_asked("handshake", "Reply with exactly these 2 words: persona ok"),
+             _asked("consistency_probe_1", probe), _asked("consistency_probe_2", probe)]
+    same = tests[1]["ok"] and tests[1]["content"] == tests[2]["content"]
+    tests.append({"name": "consistency_equal", "ok": same, "content": str(same), "response": str(same)})
+    running = get_effective_runtime_report() or {}
+    results.update(tests=tests, active_backend=running.get("provider"), active_model=running.get("model_name"))
+    overall_ok = bool(ok_lock) and all(t["ok"] for t in tests[:3])
+    msg = f"SELF_TEST {'OK' if overall_ok else 'FAIL'} ({running.get('model_name') or 'no model is loaded'})"
     return {"ok": overall_ok, "action": "SELF_TEST", "results": results,
             "content": msg, "response": msg, "evidence_source": "self_test"}
-
-
-def _ollama_chat_raw(user_text: str, temperature: float = 0.7, num_predict: int = 80) -> Dict[str, Any]:
-    from eli.integrations.ollama import client as ollama
-    model = DEFAULT_CHAT_MODEL
-    try:
-        j = ollama.ask(model, [{"role": "user", "content": user_text}], timeout=CHAT_TIMEOUT_S,
-                       options={"temperature": float(temperature), "num_predict": int(num_predict)})
-        content = _strip_ollama_artifacts(((j.get("message") or {}).get("content") or "").strip())
-        return {"ok": True, "model": model, "content": content, "response": content}
-    except Exception as e:
-        msg = "raw chat failed"
-        return {"ok": False, "model": model, "error": repr(e), "content": msg, "response": msg}
 
 
 def _state_user_name(st: Dict[str, Any] = None) -> str:
@@ -2346,11 +2214,11 @@ def _volume_fallback(direction: str, delta: int = 10, level: int | None = None) 
     return volume_fallback(direction, delta=delta, level=level)
 
 
-def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False) -> Dict[str, Any]:
+def chat(message: str, *, skip_router: bool = False) -> Dict[str, Any]:
     """Send a chat message to the model; with skip_router, it is not read as a command first."""
     msg = (message or "").strip()
 
-    _convlog_append('user', msg, {'fn':'chat','model': str(model or DEFAULT_CHAT_MODEL)})
+    _convlog_append('user', msg, {'fn': 'chat', 'model': _model_in_use()})
     if not msg:
         return {"ok": False, "action": "CHAT", "error": "empty_message", "content": "", "response": ""}
 
@@ -2374,40 +2242,20 @@ def chat(message: str, *, model: Optional[str] = None, skip_router: bool = False
         )
         return {"ok": False, "action": "CHAT", "error": "persona_lock_failed", "reason": reason, "details": details, "content": content, "response": content}
 
-    model = (model or DEFAULT_CHAT_MODEL).strip()
-
     try:
-        from eli.cognition.gguf_inference import load_model, chat_completion as gguf_chat
+        from eli.cognition.gguf_inference import load_model, chat_completion
         if load_model() is not None:
             from eli.core.config import get_persona
-            system = get_persona()
-            content = gguf_chat(msg, system=system)
-            content = _strip_ollama_artifacts((content or "").strip())
+            content = str(chat_completion(msg, system=get_persona()) or "").strip()
             if content:
-                _convlog_append('assistant', content, {'fn': 'chat', 'model': 'gguf'})
-                return {"ok": True, "action": "CHAT", "model": "gguf", "content": content, "response": content}
+                name = _model_in_use()
+                _convlog_append('assistant', content, {'fn': 'chat', 'model': name})
+                return {"ok": True, "action": "CHAT", "model": name, "content": content, "response": content}
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
-    try:
-        from eli.integrations.ollama.client import ollama_chosen
-        if not ollama_chosen():
-            err = "The model is not loaded yet. ELI uses its GGUF model; load it in Settings > Model."
-            return {"ok": False, "action": "CHAT", "error": "model_not_loaded", "content": err, "response": err}
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    try:
-        from eli.integrations.ollama import client as ollama
-        j = ollama.ask(model, [{"role": "user", "content": msg}], timeout=CHAT_TIMEOUT_S)
-        content = _strip_ollama_artifacts(((j.get("message") or {}).get("content") or "").strip())
-        if not content:
-            content = "(empty model response)"
-        _convlog_append('assistant', content, {'fn':'chat','model': model})
-        return {"ok": True, "action": "CHAT", "model": model, "content": content, "response": content}
-    except Exception as e:
-        err = f"chat_failed: {e}"
-        _convlog_append('assistant', err, {'fn':'chat','model': model, 'error': True})
-        return _raised("CHAT", e, err)
+    err = "No model is loaded. Choose one in Settings, Models."
+    return {"ok": False, "action": "CHAT", "error": "model_not_loaded", "content": err, "response": err}
 
 
 def open_file_system(path: str = "~") -> Dict[str, Any]:
@@ -2490,17 +2338,14 @@ def set_user_name(name: str, declared_by: str = "") -> Dict[str, Any]:
 
 
 def get_status() -> Dict[str, Any]:
-    from eli.integrations.ollama import client as ollama
     st = _load_state()
-    ps = ollama.loaded()
     msg = "Status OK."
     return {
         "ok": True,
         "action": "GET_STATUS",
         "user_name": _state_user_name(st),
-        "chat_model_default": DEFAULT_CHAT_MODEL,
+        "model": _model_in_use(),
         "persona_lock": st.get("persona_lock") or None,
-        "ollama_ps": ps,
         "content": msg,
         "response": msg,
     }
@@ -2525,7 +2370,6 @@ def _env_int(name: str, default: int) -> int:
 
 from eli.utils.platform_compat import notify
 
-CHAT_TIMEOUT_S = 3600
 
 
 
@@ -2667,8 +2511,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
 
     if a == "CHAT":
         msg = args.get("message") or args.get("prompt") or args.get("text") or ""
-        model = args.get("model") or None
-        return chat(str(msg), model=model)
+        return chat(str(msg))
 
     if a == "TIMESTAMP_DIAG":
         import datetime as _dt_diag

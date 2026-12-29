@@ -1,36 +1,25 @@
-"""
-Ollama client for ELI.
+"""What ELI asks an Ollama server, and which one: its address, its models and which one ELI uses, downloading one. Starting and
+stopping it is server.py; answering with one of its models is model.py. Ollama is optional: ELI's own provider is a GGUF file,
+and nothing here is asked until the user chooses Ollama.
 
-Features:
-  - list_models()       → sorted list of installed models (for GUI dropdown)
-  - ask()               → one /api/chat call, its reply as JSON
-  - pull_model()        → pull from Ollama registry (runs in thread for large models)
-  - delete_model()      → remove a model
-  - is_running()        → health check
-  - get_model_info()    → metadata/parameters for a model
-  - set_active_model()  → persist selected model to config
-  - get_active_model()  → read persisted model from config
-
-Config key: "ollama_model"  (stored in ELI's canonical config.json path)
-Env override: OLLAMA_MODEL, ELI_CHAT_MODEL
-Host override: OLLAMA_HOST (default: http://localhost:11434)
-"""
+Settings `ollama_host` and `ollama_model`; the environment's OLLAMA_HOST and OLLAMA_MODEL or ELI_CHAT_MODEL come first."""
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
-from eli.utils.programs import find_program
 
 
 DEFAULT_PORT = 11434
 DEFAULT_HOST = f"http://127.0.0.1:{DEFAULT_PORT}"
 
-_log = __import__("logging").getLogger("eli.ollama")
+_log = logging.getLogger("eli.ollama")
 
 
 def normalise_host(raw: str) -> str:
@@ -80,8 +69,9 @@ def _host() -> str:
 
 
 def candidate_hosts(host: Optional[str] = None) -> List[str]:
-    """The base URLs to try, in order: ``localhost`` may resolve to ``::1`` while Ollama binds IPv4, so the IPv4 literal comes second."""
-    primary = normalise_host(host) if host else _host()
+    """The base URLs to try, in order: ``localhost`` may resolve to ``::1`` while Ollama binds IPv4, so the IPv4 literal
+    comes second. 0.0.0.0, where a server listens on every address, is asked at this computer's own."""
+    primary = re.sub(r"://(0\.0\.0\.0|\[::\]):", "://127.0.0.1:", normalise_host(host) if host else _host())
     out = [primary]
     scheme, _, rest = primary.partition("://")
     hostport, _, _ = rest.partition("/")
@@ -97,7 +87,7 @@ _registered_hosts: set = set()
 
 
 def _allow_via_netguard(base: str) -> None:
-    """Let NetGuard reach a non-loopback Ollama the owner configured; the policy is unchanged for every other host."""
+    """Let NetGuard reach the Ollama the user set up on another computer of this network with the Net toggle off."""
     if base in _registered_hosts:
         return
     try:
@@ -105,10 +95,15 @@ def _allow_via_netguard(base: str) -> None:
         name = hostport.rsplit(":", 1)[0] if not hostport.startswith("[") \
             else hostport.partition("]")[0] + "]"
         from eli.core import netguard
-        netguard.register_local_service(name)
-        _registered_hosts.add(base)
+        if netguard.register_local_service(name):
+            _registered_hosts.add(base)
     except Exception:
         _log.debug("netguard registration for %s failed", base, exc_info=True)
+
+
+def on_this_network() -> bool:
+    """Whether the guard found ELI's Ollama address on this network when it was last asked."""
+    return candidate_hosts()[0] in _registered_hosts
 
 
 def install_hint() -> str:
@@ -124,13 +119,13 @@ def install_hint() -> str:
                 "and lives in the system tray. If it isn't running, launch \"Ollama\" from "
                 "the Start menu. Pull a model with `ollama pull <model>`.")
     return ("Install Ollama with `curl -fsSL https://ollama.com/install.sh | sh`, then start it "
-            "with `systemctl --user start ollama` (or run `ollama serve`). "
+            "with `systemctl start ollama` (or run `ollama serve`). "
             "Pull a model with `ollama pull <model>`.")
 
 
-def _get(path: str, timeout: int = 10) -> Dict[str, Any]:
+def _get(path: str, timeout: int = 10, host: Optional[str] = None) -> Dict[str, Any]:
     last: Optional[Exception] = None
-    bases = candidate_hosts()
+    bases = candidate_hosts(host)
     for base in bases:
         _allow_via_netguard(base)
         url = base + path
@@ -144,9 +139,9 @@ def _get(path: str, timeout: int = 10) -> Dict[str, Any]:
     raise ConnectionError(f"Ollama unreachable at {bases[0]}: {last}") from last
 
 
-def _post(path: str, payload: Dict[str, Any], timeout: int = 120) -> Dict[str, Any]:
+def _post(path: str, payload: Dict[str, Any], timeout: int = 120, host: Optional[str] = None) -> Dict[str, Any]:
     last: Optional[Exception] = None
-    bases = candidate_hosts()
+    bases = candidate_hosts(host)
     body = json.dumps(payload).encode("utf-8")
     for base in bases:
         _allow_via_netguard(base)
@@ -172,23 +167,6 @@ def _post(path: str, payload: Dict[str, Any], timeout: int = 120) -> Dict[str, A
     raise ConnectionError(f"Ollama unreachable at {bases[0]}: {last}") from last
 
 
-def _delete(path: str, payload: Dict[str, Any], timeout: int = 30) -> bool:
-    base = candidate_hosts()[0]
-    _allow_via_netguard(base)
-    url = base + path
-    body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url, data=body,
-        headers={"Content-Type": "application/json"},
-        method="DELETE",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status == 200
-    except Exception:
-        return False
-
-
 def is_running() -> bool:
     """Return True if Ollama is reachable."""
     try:
@@ -196,9 +174,6 @@ def is_running() -> bool:
         return True
     except Exception:
         return False
-
-
-_autostart_tried = False
 
 
 def ollama_chosen() -> bool:
@@ -212,69 +187,52 @@ def ollama_chosen() -> bool:
         return False
 
 
-def ensure_server_running(timeout: float = 8.0, *, user_choice: bool = False) -> bool:
-    """Make Ollama reachable if we reasonably can.
+def chosen_model() -> str:
+    """The Ollama model ELI uses, "" while its provider is a GGUF file (the default)."""
+    return (get_active_model() or "") if ollama_chosen() else ""
 
-    Spawns a detached ``ollama serve`` and waits until it answers: only for a local host, once per process,
-    skippable with ``ELI_OLLAMA_AUTOSTART=0``. Returns True if reachable (already or after start).
-    """
-    global _autostart_tried
-    if not (user_choice or ollama_chosen()):
-        return False
-    if is_running():
-        return True
-    if os.environ.get("ELI_OLLAMA_AUTOSTART", "1").strip().lower() in {"0", "false", "no", "off"}:
-        return False
-    if _autostart_tried:
-        return is_running()
-    _autostart_tried = True
-    exe = find_program("ollama")
-    if not exe:
-        return False
-    base = candidate_hosts()[0]
-    if not any(x in base for x in ("localhost", "127.", "::1", "0.0.0.0")):
-        return False
-    import subprocess as _sp
-    import time as _t
+
+def installed(host: Optional[str] = None, timeout: float = 5) -> List[str]:
+    """The models an Ollama server offers, in its order, its cloud models only while the Net toggle is on. Raises when
+    it does not answer."""
+    from eli.core.netguard import should_block_network
+    offline = should_block_network()
+    return [m["name"] for m in _get("/api/tags", timeout=timeout, host=host).get("models") or []
+            if isinstance(m, dict) and m.get("name") and not (offline and runs_elsewhere(m))]
+
+
+def list_models() -> List[str]:
+    """The installed models by name; [] if Ollama is not running or has none. Never raises or starts the server."""
     try:
-        _sp.Popen([exe, "serve"], stdout=_sp.DEVNULL, stderr=_sp.DEVNULL,
-                  stdin=_sp.DEVNULL, start_new_session=True)
-        _log.info("ollama: local server not running — started `ollama serve`")
-    except Exception:
-        _log.debug("ollama auto-start failed", exc_info=True)
-        return False
-    deadline = _t.time() + timeout
-    while _t.time() < deadline:
-        if is_running():
-            return True
-        _t.sleep(0.3)
-    return is_running()
-
-
-def list_models(autostart: bool = False) -> List[str]:
-    """
-    Return a sorted list of installed Ollama model names; [] if Ollama is not running or none installed.
-    Never raises. Starts the server only with `autostart`.
-    """
-    if autostart:
-        ensure_server_running()
-    try:
-        data = _get("/api/tags", timeout=5)
-        models = data.get("models", [])
-        return sorted(
-            m["name"] for m in models
-            if isinstance(m, dict) and "name" in m
-        )
+        return sorted(installed())
     except Exception:
         return []
 
 
-def get_model_info(model: str) -> Dict[str, Any]:
-    """Return metadata dict for a model (parameters, template, etc.)."""
-    try:
-        return _post("/api/show", {"name": model}, timeout=10)
-    except Exception as e:
-        return {"error": str(e), "model": model}
+def runs_elsewhere(about: Dict[str, Any]) -> str:
+    """Where Ollama sends a model's conversations when it does not run the model itself (its cloud models), from what
+    /api/tags, /api/show or a reply says of it; "" for a model that runs where Ollama does."""
+    return str((about or {}).get("remote_host") or (about or {}).get("remote_model") or "")
+
+
+def check_allowed(model: str, host: Optional[str] = None) -> None:
+    """Raise OfflineError for a cloud model while the Net toggle is off, before a word is sent: Ollama answers on this
+    computer and passes the conversation on, which the network guard cannot see. A model that runs where Ollama does is
+    asked about once; one the server says nothing of is not used offline."""
+    from eli.core.netguard import OfflineError, should_block_network
+    key = (candidate_hosts(host)[0], model)
+    if key in _runs_here or not should_block_network():
+        return
+    held = [m for m in _get("/api/tags", host=host).get("models") or [] if isinstance(m, dict)]
+    about = next((m for m in held if m.get("name") in (model, f"{model}:latest")), None)
+    where = runs_elsewhere(about if about is not None else _post("/api/show", {"model": model}, timeout=10, host=host))
+    if where:
+        raise OfflineError(f"{model} is a cloud model: Ollama sends the conversation to {where}. The Net toggle is off, "
+                           "so nothing was sent. Turn it on to use this model, or choose one that runs on this computer.")
+    _runs_here.add(key)
+
+
+_runs_here: set = set()
 
 
 def set_active_model(model: str) -> None:
@@ -393,7 +351,7 @@ def pull_model(
                 if progress_cb:
                     progress_cb(status, pct)
                 if chunk.get("status") == "success":
-                    return {"ok": True, "model": model}
+                    break
         return {"ok": True, "model": model}
     except Exception as e:
         return {"ok": False, "model": model, "error": str(e)}
@@ -419,32 +377,10 @@ def pull_model_async(
     return t
 
 
-def delete_model(model: str) -> Dict[str, Any]:
-    """Delete an installed model."""
-    ok = _delete("/api/delete", {"name": model})
-    return {"ok": ok, "model": model}
-
-
-def loaded() -> Dict[str, Any]:
-    """What the chosen Ollama has loaded now (/api/ps): {"models": [...]}, none when Ollama is not ELI's backend or
-    does not answer."""
-    if not ollama_chosen():
-        return {"models": []}
+def digest_of(model: str) -> str:
+    """Ollama's fingerprint of an installed model, "" when it has none such, does not answer or is not in use."""
     try:
-        return _get("/api/ps")
+        held = _get("/api/tags").get("models") or [] if ollama_chosen() else []
     except (OSError, RuntimeError):
-        return {"models": []}
-
-
-def ask(model: str, messages: List[Dict[str, str]], *, options: Optional[Dict[str, Any]] = None,
-        timeout: float) -> Dict[str, Any]:
-    """One /api/chat call to the chosen Ollama, its reply as JSON. Without `options` the model's own settings, its
-    Modelfile's, apply. Raises RuntimeError when Ollama is not ELI's backend, ConnectionError when it does not answer."""
-    if not ollama_chosen():
-        raise RuntimeError("Ollama is not ELI's selected backend; choose an Ollama model in Settings or at start-up")
-    if not ensure_server_running():
-        raise ConnectionError(f"Ollama unreachable at {candidate_hosts()[0]}")
-    payload: Dict[str, Any] = {"model": model, "messages": messages, "stream": False}
-    if options:
-        payload["options"] = options
-    return _post("/api/chat", payload, timeout=timeout)
+        return ""
+    return next((str(m.get("digest") or "") for m in held if m.get("name") in (model, f"{model}:latest")), "")

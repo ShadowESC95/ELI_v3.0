@@ -101,6 +101,10 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
             'ws      ::= " "?\n'   # with no end to it, a small model wrote blanks until its room ran out
         )
         grammar = LlamaGrammar.from_string(gbnf, verbose=False)
+        grammar.json_schema = {"anyOf": [gguf_inference.json_object(
+            action={"enum": these}, confidence=gguf_inference.SHARE,
+            args={"type": "object"} if given is None else gguf_inference.json_object(given[1], **{k: {} for k in given[0]}))
+            for given, these in alike.items()]}
     except Exception:
         log.debug("llm_intent: grammar unavailable — using free-text JSON", exc_info=True)
         grammar = None

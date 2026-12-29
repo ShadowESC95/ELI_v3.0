@@ -172,6 +172,11 @@ def loaded_model_path() -> Optional[Path]:
 
 
 def get_model_path() -> Optional[Path]:
+    """The model ELI uses: its file, or its name when the user chose one that Ollama runs."""
+    from eli.integrations.ollama.client import chosen_model, ollama_chosen
+    if ollama_chosen():
+        name = chosen_model()
+        return Path(name) if name else None
     from eli.core.paths import resolve_runtime_path
 
     from eli.core.gguf_sizes import first_part
@@ -193,14 +198,12 @@ def get_model_path() -> Optional[Path]:
         return None
 
     settings = _load_runtime_settings()
-    provider = str(settings.get("provider", "") or "").strip().lower()
-    if provider != "ollama":
-        for key in ("model_path", "custom_model_path", "bundled_model_path"):
-            path_value = settings.get(key)
-            if path_value:
-                p = resolve_runtime_path(str(path_value))
-                if p.exists():
-                    return p
+    for key in ("model_path", "custom_model_path", "bundled_model_path"):
+        path_value = settings.get(key)
+        if path_value:
+            p = resolve_runtime_path(str(path_value))
+            if p.exists():
+                return p
 
     model_name = os.environ.get("ELI_GGUF_MODEL")
     models_dir = os.environ.get("ELI_MODELS_DIR")
@@ -247,8 +250,9 @@ def _model_path_to_load() -> Optional[Path]:
     now, which a settings swap to a missing file would otherwise have reloaded as a success."""
     from eli.core.gguf_sizes import first_part
     from eli.core.paths import resolve_runtime_path
+    from eli.integrations.ollama.client import ollama_chosen
     env_path = os.environ.get("ELI_GGUF_MODEL_PATH")
-    if env_path:
+    if env_path and not ollama_chosen():
         p = resolve_runtime_path(str(first_part(env_path)))
         if not p.exists():
             raise FileNotFoundError(f"GGUF model not found: {p}")
@@ -642,7 +646,7 @@ def _stream_clean_chunks(chunks):
         cleaned = _clean_eli_output(head_buffer)
         if cleaned:
             started = True
-            yield {"response": cleaned}
+            yield {"response": cleaned + head_buffer[len(head_buffer.rstrip()):]}   # the space before the next piece
             continue
         if len(head_buffer) >= max_head:
             started = True
@@ -1271,9 +1275,27 @@ def _let_go_of_model(*, count_as_unload: bool) -> None:
         log.info(f"[LOAD_PLAN] the previous model is closed ({back})")
 
 
+def _ollama_model():
+    """The model the user chose in Ollama, as the loaded one."""
+    global _ELI_EFFECTIVE_RUNTIME_REPORT
+    from eli.integrations.ollama.model import chosen
+    _let_go_of_model(count_as_unload=False)
+    llm = chosen()
+    effective = {"n_ctx": llm.n_ctx()}
+    payload = {"provider": "ollama", "model_path": llm.name, "model_name": llm.name, "loaded": True, "pid": os.getpid(),
+               "ts": time.time(), "effective": effective, **effective, "load_mode": "GPU" if llm.on_gpu else "CPU"}
+    globals()["_last_params"] = globals()["_live_runtime_params"] = payload
+    _ELI_EFFECTIVE_RUNTIME_REPORT = payload
+    _write_shared_runtime_snapshot(payload)
+    return llm
+
+
 def _load_model_now(request=None):
     """A new model, not yet handed to anyone."""
     global _ELI_EFFECTIVE_RUNTIME_REPORT
+    from eli.integrations.ollama.client import ollama_chosen
+    if request is None and ollama_chosen():
+        return _ollama_model()
 
     import time as _time
     from pathlib import Path as _Path
@@ -1678,7 +1700,8 @@ def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
     where it stops matching a recent prompt). Only what follows the state put back is then read.
     Returns "saved" when a state was kept, "restored" when one was only put back, "" otherwise. Any
     failure leaves an ordinary full read; an abort is handed on as it is."""
-    if os.environ.get("ELI_PROMPT_STATE_REUSE", "1").strip().lower() in ("0", "false", "no", "off"):
+    if (os.environ.get("ELI_PROMPT_STATE_REUSE", "1").strip().lower() in ("0", "false", "no", "off")
+            or getattr(llm, "keeps_its_state", False)):
         return ""
     if not create and not any(e["llm"]() is llm for e in list(_SAVED_STATES.values())):
         return ""
@@ -1967,7 +1990,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
     if _sc is not None:
         extra["stopping_criteria"] = _sc
     _confidence = None
-    if not bg and grammar is None:
+    if not bg and grammar is None and not getattr(llm, "keeps_its_state", False):
         _confidence = _TokenConfidence()
         extra["logits_processor"] = LogitsProcessorList([_confidence])
 
@@ -2844,6 +2867,16 @@ def _normalize_call_args(*args, **kwargs):
 _LABEL_GRAMMARS: Dict[tuple, Any] = {}
 
 
+# The same shapes as a grammar's, for a model that is held to a JSON schema instead (`grammar.json_schema`: Ollama's).
+SHARE = {"enum": [n / 20 for n in range(21)]}
+
+
+def json_object(needs: Optional[Sequence[str]] = None, **fields: Any) -> Dict[str, Any]:
+    """An object of these fields and no others, all of them there unless `needs` names those that must be."""
+    return {"type": "object", "properties": fields, "required": list(fields if needs is None else needs),
+            "additionalProperties": False}
+
+
 def label_grammar(field: str, labels: Sequence[str], *, quoting: str = "", of: str = r'[^"\\]'):
     """A GBNF grammar admitting only {"<field>": <one of labels>, "confidence": <number>}: a constrained
     judgement the decoder cannot answer outside of, with `quoting` after {"<quoting>": <what it rests on, made of `of`>, ...
@@ -2862,6 +2895,8 @@ def label_grammar(field: str, labels: Sequence[str], *, quoting: str = "", of: s
                 'number ::= "0" ("." [0-9] [0-9]?)? | "1" (".0")?\n'
                 'ws     ::= " "?\n') % (field, alts, of)
         grammar = LlamaGrammar.from_string(gbnf, verbose=False)
+        grammar.json_schema = json_object(**({quoting: {"type": "string"}} if quoting else {}),
+                                          **{field: {"enum": list(labels)}}, confidence=SHARE)
     except (ImportError, ValueError, RuntimeError, OSError, AttributeError) as failure:
         log.debug("label grammar unavailable: %s", failure)
     _LABEL_GRAMMARS[key] = grammar

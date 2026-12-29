@@ -13,7 +13,6 @@ from eli.kernel.pipeline_trace import log_pipeline_stage
 from eli.cognition.output_governor import govern_output
 from eli.cognition.output_governor import normalize_assistant_text as _output_governor_normalize
 from eli.execution.router_enhanced import route as route_intent
-from eli.execution.executor_enhanced import chat as ollama_chat
 
 from eli.kernel.stages._common import (
     _is_brief_phatic_prompt,
@@ -387,7 +386,6 @@ class GenerationMixin:
 
         prompt = self._prepend_recent_exchange(prompt)
 
-        provider = self._current_provider()
         gen = self._generation_settings()
         if gen_overrides:
             gen.update({k: v for k, v in dict(
@@ -609,40 +607,23 @@ class GenerationMixin:
                     self._gguf_available = False
                 self._gguf_load_error = _emsg
                 log.debug(f"[COGNITIVE] GGUF chat failed: {e}")
-                if provider not in ("ollama",):
-                    if _empty:
-                        return (
-                            "The local model returned an empty answer after retry. "
-                            "Common causes: a thinking model spent its token budget in a "
-                            "hidden reasoning block; generation was interrupted during shutdown; "
-                            "or the prompt was too large for the effective GPU offload. "
-                            "Try again, use quick mode, or ask for a GGUF diagnostics report."
-                        )
-                    return f"[ELI] GGUF error: {e}"
-        if provider not in ("ollama",):
-            detail = self._gguf_load_error or "GGUF model unavailable"
-            return f"[ELI] Model not ready: {detail}. Check config/settings.json."
-        log.debug("[COGNITIVE] Falling back to Ollama for chat response")
-        try:
-            full_prompt = f"{memory_context}\n\nUser: {prompt}\n\nELI:" if memory_context else prompt
-            result = ollama_chat(full_prompt, skip_router=True)
-            if isinstance(result, dict):
-                response = result.get(
-    "content", "").strip() or result.get(
-        "response", "").strip()
-            else:
-                response = str(result).strip()
-            return _normalize_assistant_text(prompt, response)
-        except Exception as e:
-            log.debug(f"[COGNITIVE] Ollama fallback also failed: {e}")
-            return f"I encountered an error while generating a response: {e}"
+                if _empty:
+                    return (
+                        "The local model returned an empty answer after retry. "
+                        "Common causes: a thinking model spent its token budget in a "
+                        "hidden reasoning block; generation was interrupted during shutdown; "
+                        "or the prompt was too large for the effective GPU offload. "
+                        "Try again, use quick mode, or ask for a GGUF diagnostics report."
+                    )
+                return f"[ELI] model error: {e}"
+        detail = self._gguf_load_error or "no model is loaded"
+        return f"[ELI] Model not ready: {detail}. Choose one in Settings, Models."
 
     def _stream_model_response(self, prompt: str, memory_context: str = "",
                                reasoning_mode: Optional[str] = None, gen_overrides: Optional[Dict[str, Any]] = None,
                                situation_brief: str = "") -> Generator[str, None, None]:
         """Stream the reply: generate() with stream=True, token by token; broker.infer() only when generate() is missing.
         A situation_brief, when given, takes the place of the raw memory_context in the system prompt."""
-        provider = self._current_provider()
         gen = self._generation_settings()
         if gen_overrides:
             gen.update({k: v for k, v in dict(
@@ -966,52 +947,40 @@ class GenerationMixin:
                 if not _ctx_overflow and not _empty and not _decode_slot:
                     self._gguf_available = False
                 self._gguf_load_error = _emsg
-                if provider != "ollama":
-                    _fallback = ""
-                    try:
-                        _fallback = self._get_chat_response(
-                            prompt,
-                            memory_context,
-                            reasoning_mode=reasoning_mode,
-                            gen_overrides={
-                                "max_tokens": int(gen.get("max_tokens") or 256),
-                                "temperature": gen.get("temperature", 0.7),
-                            },
-                            situation_brief=situation_brief,
-                        )
-                    except Exception as _e2:
-                        log.debug(f"[COGNITIVE] non-stream fallback after stream failure also failed: {_e2}")
-                    if _fallback and _fallback.strip():
-                        for token in self._yield_text_chunks(_fallback, chunk_size=12):
-                            yield token
-                        return
-                    if _ctx_overflow:
-                        yield ("I couldn't fit my working context into this model — its trained "
-                               "context window is smaller than the prompt I need to reason over. "
-                               "Load a model with a larger context (e.g. Qwen3-8B) and I'll be back "
-                               "to normal.")
-                    elif _empty:
-                        yield ("The local model returned an empty answer after retry. "
-                               "Common causes: a thinking model spent its token budget in a "
-                               "hidden reasoning block; generation was interrupted during shutdown. "
-                               "Try again, use quick mode, or ask for a GGUF diagnostics report.")
-                    else:
-                        yield ("Something went wrong reaching the local model just now. The error "
-                               "was logged — try again, and if it persists, reload the model.")
+                _fallback = ""
+                try:
+                    _fallback = self._get_chat_response(
+                        prompt,
+                        memory_context,
+                        reasoning_mode=reasoning_mode,
+                        gen_overrides={
+                            "max_tokens": int(gen.get("max_tokens") or 256),
+                            "temperature": gen.get("temperature", 0.7),
+                        },
+                        situation_brief=situation_brief,
+                    )
+                except Exception as _e2:
+                    log.debug(f"[COGNITIVE] non-stream fallback after stream failure also failed: {_e2}")
+                if _fallback and _fallback.strip():
+                    for token in self._yield_text_chunks(_fallback, chunk_size=12):
+                        yield token
                     return
+                if _ctx_overflow:
+                    yield ("I couldn't fit my working context into this model — its trained "
+                           "context window is smaller than the prompt I need to reason over. "
+                           "Load a model with a larger context (e.g. Qwen3-8B) and I'll be back "
+                           "to normal.")
+                elif _empty:
+                    yield ("The local model returned an empty answer after retry. "
+                           "Common causes: a thinking model spent its token budget in a "
+                           "hidden reasoning block; generation was interrupted during shutdown. "
+                           "Try again, use quick mode, or ask for a GGUF diagnostics report.")
+                else:
+                    yield ("Something went wrong reaching the local model just now. The error "
+                           "was logged — try again, and if it persists, reload the model.")
+                return
 
-        if provider != "ollama":
-            detail = self._gguf_load_error or "GGUF model unavailable"
-            yield f"GGUF unavailable: {detail}"
-            return
-
-        response = self._get_chat_response(
-    prompt,
-    memory_context,
-    reasoning_mode=reasoning_mode,
-     gen_overrides=gen)
-        for token in self._yield_text_chunks(response, chunk_size=12):
-            yield token
+        yield f"[ELI] Model not ready: {self._gguf_load_error or 'no model is loaded'}. Choose one in Settings, Models."
 
     def _chat_generation_overrides(self, user_input: str, memory_context: str,
                                    reasoning_mode: Optional[str] = None) -> Dict[str, Any]:

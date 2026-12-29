@@ -434,13 +434,9 @@ class AdvancedSettingsDialog(QDialog):
         except Exception:
             pass
         try:
-            from eli.integrations.ollama.client import get_active_host
-            from eli.gui.main_window import OllamaModelManager
-            host = get_active_host()
-            om = OllamaModelManager()
-            ollama_names = om.list_models(host)
-            for name in ollama_names:
-                rows.append((name, "Ollama", "\u2014", host))
+            from eli.integrations.ollama.client import get_active_host, installed, ollama_chosen
+            for name in installed() if ollama_chosen() else []:
+                rows.append((name, "Ollama", "\u2014", get_active_host()))
         except Exception:
             pass
 

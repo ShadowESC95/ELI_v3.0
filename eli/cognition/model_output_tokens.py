@@ -183,6 +183,9 @@ def learn_control_tokens(llm) -> None:
     the families that existed when they were written; these keep a new family's scaffolding out of
     the reply too."""
     global _LOADED_MODEL_TOKENS
+    if hasattr(llm, "control_tokens"):
+        _LOADED_MODEL_TOKENS = tuple(sorted({t for t in llm.control_tokens() if len(t) > 2}, key=len, reverse=True))
+        return
     found = set()
     model = getattr(llm, "_model", None)
     if model is None or not hasattr(model, "token_get_attr"):

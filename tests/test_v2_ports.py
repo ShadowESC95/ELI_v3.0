@@ -9,24 +9,6 @@ from __future__ import annotations
 
 
 
-def test_autostart_is_skippable(monkeypatch):
-    from eli.integrations.ollama import client
-    monkeypatch.setenv("ELI_OLLAMA_AUTOSTART", "0")
-    monkeypatch.setattr(client, "is_running", lambda: False)
-    monkeypatch.setattr(client, "_autostart_tried", False, raising=False)
-    assert client.ensure_server_running() is False
-
-
-def test_autostart_refuses_a_remote_host(monkeypatch):
-    """A remote Ollama is the owner's to start, not ours."""
-    from eli.integrations.ollama import client
-    monkeypatch.delenv("ELI_OLLAMA_AUTOSTART", raising=False)
-    monkeypatch.setattr(client, "is_running", lambda: False)
-    monkeypatch.setattr(client, "_autostart_tried", False, raising=False)
-    monkeypatch.setattr(client, "candidate_hosts", lambda *a, **k: ["http://192.168.1.50:11434"])
-    assert client.ensure_server_running() is False
-
-
 # ── Licence terms ────────────────────────────────────────────────────────────
 def test_license_terms_are_printable_and_distinct_from_activation():
     from eli.runtime.license_info import eula_path, license_path, license_text

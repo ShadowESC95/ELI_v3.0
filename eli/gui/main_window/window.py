@@ -3,7 +3,7 @@ from __future__ import annotations
 from eli.gui.main_window._common import *  # noqa: F401,F403
 
 from eli.gui.main_window.adapters import CentralMemoryAdapter
-from eli.gui.main_window.models import LocalModelManager, OllamaModelManager
+from eli.gui.main_window.models import LocalModelManager
 from eli.gui.widgets.command_bar import CommandBar
 from eli.gui.main_window.widgets import _FlowLayout, _GlobalScrollZoom
 
@@ -104,7 +104,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.current_theme = "dark"
         self._user_text_color = "#34f5c5"
         self._agent_wizard_state: Optional[dict] = None
-        self.ollama_manager = OllamaModelManager()
         self.model_manager = model_manager
         self.memory_system = memory_system
         self.active_backend = model_manager

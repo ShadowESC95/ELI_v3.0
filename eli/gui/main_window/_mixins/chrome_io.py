@@ -1171,11 +1171,7 @@ class ChromeIoMixin:
 
     def apply_recommended_setup(self):
         models = discover_gguf_models()
-        try:
-            ollama_models = self.ollama_manager.list_models(self.ollama_host_input.text().strip())
-        except Exception:
-            ollama_models = []
-        rec = recommend_model_setup(models, detect_system_capabilities(), ollama_models)
+        rec = recommend_model_setup(models, detect_system_capabilities())
         provider = rec.get('provider', 'bundled_gguf')
         idx = self.provider_combo.findData(provider)
         if idx >= 0:
@@ -1184,8 +1180,6 @@ class ChromeIoMixin:
             j = self.bundled_model_combo.findData(rec['path'])
             if j >= 0:
                 self.bundled_model_combo.setCurrentIndex(j)
-        elif provider == 'ollama' and rec.get('ollama_model'):
-            self.ollama_model_combo.setEditText(rec['ollama_model'])
         self.system_recommendation_label.setText(rec.get('reason', 'Recommendation applied.'))
         self.status_signal.emit('Recommendation applied')
 
@@ -1226,7 +1220,7 @@ class ChromeIoMixin:
         return None
 
     def get_active_backend(self):
-        return self.ollama_manager if self.current_provider() == 'ollama' else self.model_manager
+        return self.model_manager
 
     def _resolve_dropped_attachments(self, raw_text: str, dropped_paths: list) -> str:
         """Expand [Image:], [File:], [PDF:] tags into inline content for LLM context."""

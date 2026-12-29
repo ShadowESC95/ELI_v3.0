@@ -66,6 +66,10 @@ def _step_grammar():
             'ws     ::= " "?\n'
         )
         grammar = LlamaGrammar.from_string(gbnf, verbose=False)
+        from eli.cognition.gguf_inference import json_object
+        words = {"type": "string"}
+        grammar.json_schema = json_object(reason=words, step={"enum": list(_STEPS)}, target=words, text=words,
+                                          can_be_undone={"enum": [_BACK, _NO_BACK]})
     except Exception:
         log.debug("computer_use: grammar unavailable — using free-text JSON", exc_info=True)
         grammar = None

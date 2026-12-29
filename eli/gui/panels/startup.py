@@ -371,44 +371,36 @@ def _enable_switched_off_pack(parent) -> bool:
     return True
 
 
-def _query_ollama_tags(host: str, timeout: int = 5):
-    """An Ollama server's models as (sorted_names_or_None, error_or_None); never raises. Read by
-    the window's own Ollama reader (OllamaModelManager.list_models): the address is normalised and
-    its IPv4 form tried as everywhere else, and it is registered with the network guard as a local
-    service the owner named, so a LAN Ollama typed here is reachable offline as the message says.
-    Listing never starts Ollama; using an Ollama model does."""
+def _ollama_names(host: str) -> List[str]:
+    """The models Ollama holds, [] when it does not answer. The user has just chosen it here, so it is started first if it
+    is on this computer and stopped."""
+    from eli.integrations.ollama import client, server
     try:
-        from eli.gui.main_window.models import OllamaModelManager
-        return sorted(OllamaModelManager().list_models(host, timeout=timeout)), None
-    except Exception as exc:
-        return None, exc
+        client.set_active_host(host)
+        server.start(user_choice=True)
+        return sorted(client.installed(host))
+    except Exception:   # noqa: BLE001 - Ollama's set-up window says what is wrong
+        log.debug("[OLLAMA] models not listed", exc_info=True)
+        return []
 
 
-def _ollama_unreachable_message(host: str, err) -> str:
-    """Accurate, OS-specific 'Ollama unreachable' guidance: never the Net toggle (loopback and
-    configured hosts are always allowed), but how to start Ollama and, for a remote box, its
-    localhost-only binding and the firewall."""
-    from eli.integrations.ollama.client import install_hint, normalise_host
-    shown, hint = normalise_host(host), install_hint()
-    h = shown.lower()
-    is_loopback = any(x in h for x in ("localhost", "127.", "::1", "0.0.0.0"))
-    if is_loopback:
-        return (
-            f"Could not reach Ollama at {shown}.\n\n"
-            "ELI tried to start a local Ollama server automatically but it didn't come "
-            f"up — it may not be installed, or it failed to start.\n\n{hint}\n\n"
-            "This is a local address, so ELI's offline-by-default guard is not the "
-            f"problem — the Net toggle can stay OFF.\n\n{err}"
-        )
-    return (
-        f"Could not reach Ollama at {shown}.\n\n"
-        "ELI allows this host (a machine you configured counts as a local service, "
-        "like a LAN broker), so check the server instead:\n"
-        "  1. Ollama must listen beyond localhost — start it with "
-        "OLLAMA_HOST=0.0.0.0:11434 on that machine.\n"
-        "  2. Its firewall must allow port 11434.\n"
-        f"  3. Confirm the address and port are right.\n\n{err}"
-    )
+def _show_ollama_names(combo: QComboBox, host: str) -> None:
+    from eli.gui.off_thread import run_pumping
+    current = combo.currentText().strip()
+    names = run_pumping(_ollama_names, QApplication.instance(), host)
+    combo.clear()
+    combo.addItems(names)
+    if current:
+        combo.setEditText(current)
+
+
+def _set_up_ollama(parent, host: QLineEdit, model: QComboBox) -> None:
+    from eli.gui.widgets.ollama_setup import choose
+    taken = choose(parent, host=host.text(), model=model.currentText().strip())
+    if taken:
+        host.setText(taken[0])
+        _show_ollama_names(model, taken[0])
+        model.setEditText(taken[1])
 
 
 HARDWARE_LOG_MARKERS = (
@@ -505,7 +497,6 @@ class StartupModelSelectionDialog(QDialog):
         current_model_path: str = "",
         ollama_host: str = "http://localhost:11434",
         ollama_model: str = "",
-        ollama_models: Optional[List[str]] = None,
     ):
         super().__init__(parent)
         self.setWindowTitle("Startup Model Selection")
@@ -578,14 +569,13 @@ class StartupModelSelectionDialog(QDialog):
         form.addRow("Ollama host", self.ollama_host_input)
         self.ollama_model_combo = QComboBox()
         self.ollama_model_combo.setEditable(True)
-        for name in list(ollama_models or []):
-            self.ollama_model_combo.addItem(str(name))
         if ollama_model:
             self.ollama_model_combo.setEditText(ollama_model)
         form.addRow("Ollama model", self.ollama_model_combo)
-        refresh_ollama_btn = QPushButton("Refresh Ollama models")
-        refresh_ollama_btn.clicked.connect(self._refresh_ollama_models)
-        form.addRow("", refresh_ollama_btn)
+        self.ollama_setup_btn = QPushButton("Set up Ollama…")
+        self.ollama_setup_btn.clicked.connect(
+            lambda: _set_up_ollama(self, self.ollama_host_input, self.ollama_model_combo))
+        form.addRow("", self.ollama_setup_btn)
 
         self.tts_engine_combo = QComboBox()
         for _label, _key in _TTS_ENGINE_CHOICES:
@@ -1042,49 +1032,10 @@ class StartupModelSelectionDialog(QDialog):
             return True
         return super().eventFilter(watched, event)
 
-    def _fetch_ollama_names(self, timeout: int = 5):
-        """The models the Ollama server holds; asked off the window's thread (an unreachable host
-        waits out its timeout), the host read here on it."""
-        host = self.ollama_host_input.text().strip() or "http://localhost:11434"
-        from eli.gui.off_thread import run_pumping
-        return run_pumping(_query_ollama_tags, QApplication.instance(), host, timeout)
-
-    def _populate_ollama_combo(self, names):
-        current = self.ollama_model_combo.currentText().strip()
-        self.ollama_model_combo.clear()
-        for name in names:
-            self.ollama_model_combo.addItem(name)
-        if current:
-            idx = self.ollama_model_combo.findText(current)
-            if idx >= 0:
-                self.ollama_model_combo.setCurrentIndex(idx)
-            else:
-                self.ollama_model_combo.setEditText(current)
-
     def _auto_load_ollama_models(self):
-        """Populate the Ollama model list as soon as the Ollama provider is picked; quiet on failure (the
-        Refresh button gives the full 'Ollama unreachable' diagnostic)."""
-        if self.ollama_model_combo.count() > 0:
-            return
-        names, err = self._fetch_ollama_names(timeout=2)
-        if names:
-            self._populate_ollama_combo(names)
-
-    def _refresh_ollama_models(self):
-        host = self.ollama_host_input.text().strip() or "http://localhost:11434"
-        names, err = self._fetch_ollama_names(timeout=5)
-        if err is not None:
-            QMessageBox.warning(self, "Ollama unreachable",
-                                _ollama_unreachable_message(host, err))
-            return
-        if not names:
-            QMessageBox.information(
-                self, "No Ollama models",
-                f"Ollama is running at {host} but no models are installed yet.\n"
-                "Pull one first, e.g.  ollama pull llama3",
-            )
-            return
-        self._populate_ollama_combo(names)
+        """List Ollama's models as soon as Ollama is picked as the provider."""
+        if self.ollama_model_combo.count() == 0:
+            _show_ollama_names(self.ollama_model_combo, self.ollama_host_input.text())
 
     def _browse_gguf_file(self):
         file_path, _ = QFileDialog.getOpenFileName(
@@ -1277,16 +1228,11 @@ class StartupModelSelectionDialog(QDialog):
     def _sync_provider_controls(self):
         provider = self.selected_provider()
         is_ollama = provider == "ollama"
-        if is_ollama:
-            try:
-                from eli.gui.widgets.ollama_model_selector import _start_ollama_for_choice
-                _start_ollama_for_choice()
-            except Exception:
-                log.debug("[OLLAMA] start for the user's choice failed", exc_info=True)
         self.gguf_combo.setEnabled(not is_ollama)
         self.model_path_input.setEnabled(provider == "custom_gguf")
         self.ollama_host_input.setEnabled(is_ollama)
         self.ollama_model_combo.setEnabled(is_ollama)
+        self.ollama_setup_btn.setEnabled(is_ollama)
         self.auto_tune_checkbox.setChecked(not is_ollama)
         self.auto_tune_checkbox.setEnabled(False)
         if is_ollama:
@@ -1713,9 +1659,9 @@ class FirstBootWizard(QDialog):
         self._wiz_ollama_model = QComboBox()
         self._wiz_ollama_model.setEditable(True)
         ov.addWidget(self._wiz_ollama_model)
-        _wiz_refresh = QPushButton("Refresh Ollama models")
-        _wiz_refresh.clicked.connect(self._wiz_refresh_ollama_models)
-        ov.addWidget(_wiz_refresh)
+        _wiz_setup = QPushButton("Set up Ollama…")
+        _wiz_setup.clicked.connect(lambda: _set_up_ollama(self, self._wiz_ollama_host, self._wiz_ollama_model))
+        ov.addWidget(_wiz_setup)
         v.addWidget(self._ollama_widget)
         self._ollama_widget.setVisible(False)
 
@@ -1816,33 +1762,7 @@ class FirstBootWizard(QDialog):
         self._gguf_widget.setVisible(not is_ollama)
         self._ollama_widget.setVisible(is_ollama)
         if is_ollama and self._wiz_ollama_model.count() == 0:
-            names, _err = _query_ollama_tags(self._wiz_ollama_host.text().strip(), timeout=2)
-            if names:
-                self._wiz_populate_ollama(names)
-
-    def _wiz_populate_ollama(self, names):
-        current = self._wiz_ollama_model.currentText().strip()
-        self._wiz_ollama_model.clear()
-        for name in names:
-            self._wiz_ollama_model.addItem(name)
-        if current:
-            self._wiz_ollama_model.setEditText(current)
-
-    def _wiz_refresh_ollama_models(self):
-        host = self._wiz_ollama_host.text().strip() or "http://localhost:11434"
-        names, err = _query_ollama_tags(host, timeout=5)
-        if err is not None:
-            QMessageBox.warning(self, "Ollama unreachable",
-                                _ollama_unreachable_message(host, err))
-            return
-        if not names:
-            QMessageBox.information(
-                self, "No Ollama models",
-                f"Ollama is running at {host} but no models are installed yet.\n"
-                "Pull one first, e.g.  ollama pull llama3",
-            )
-            return
-        self._wiz_populate_ollama(names)
+            _show_ollama_names(self._wiz_ollama_model, self._wiz_ollama_host.text())
 
     def _browse_gguf(self):
         path, _ = QFileDialog.getOpenFileName(

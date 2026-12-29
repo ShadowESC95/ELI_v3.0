@@ -246,9 +246,13 @@ class SettingsModelMixin:
         self.ollama_model_combo = QComboBox()
         self.ollama_model_combo.setEditable(True)
         form4.addRow(self._field_label("Model"), self.ollama_model_combo)
-        refresh_ollama_btn = QPushButton("Refresh Ollama Models")
-        refresh_ollama_btn.clicked.connect(self.refresh_ollama_models)
-        form4.addRow("", refresh_ollama_btn)
+        ollama_btns = QHBoxLayout()
+        ollama_btns.setSpacing(8)
+        for _text, _does in (("Set up Ollama…", self.set_up_ollama), ("Refresh Ollama Models", self.refresh_ollama_models)):
+            _btn = QPushButton(_text)
+            _btn.clicked.connect(lambda _=False, do=_does: do())
+            ollama_btns.addWidget(_btn)
+        form4.addRow("", ollama_btns)
 
         from eli.gui.panels.model_jobs import ModelJobs
         self.model_jobs = ModelJobs(self._section_card, self._field_label)
@@ -1860,7 +1864,8 @@ class SettingsModelMixin:
                     label = f"{m['name']}  ({m['size_gb']:.2f} GB)"
                     self.bundled_model_combo.addItem(label, m['path'])
             self.bundled_model_combo.blockSignals(False)
-        self.refresh_ollama_models(quiet=True)
+        if self.current_provider() == "ollama":
+            self.refresh_ollama_models(quiet=True)
         if hasattr(self, 'bundled_model_combo') and self.bundled_model_combo.count() == 0:
             print("⚠️ No bundled GGUF models found – adding default path.")
             default_path = DEFAULT_MODEL_PATH
@@ -1876,6 +1881,15 @@ class SettingsModelMixin:
                 self.bundled_model_combo.setCurrentIndex(idx)
         self.on_provider_changed()
 
+    def set_up_ollama(self):
+        from eli.gui.widgets.ollama_setup import choose
+        taken = choose(self, host=self.ollama_host_input.text(), model=self.ollama_model_combo.currentText().strip())
+        if taken:
+            self.provider_combo.setCurrentIndex(self.provider_combo.findData("ollama"))
+            self.ollama_host_input.setText(taken[0])
+            self.refresh_ollama_models(quiet=True)
+            self.ollama_model_combo.setEditText(taken[1])
+
     def refresh_ollama_models(self, quiet: bool = False):
         if not hasattr(self, 'ollama_model_combo'):
             return
@@ -1883,7 +1897,8 @@ class SettingsModelMixin:
         current = self.ollama_model_combo.currentText().strip()
         self.ollama_model_combo.clear()
         try:
-            names = self.ollama_manager.list_models(host)
+            from eli.integrations.ollama.client import installed
+            names = _run_pumping(installed, QApplication.instance(), host)
             self.ollama_model_combo.addItems(names)
             if current:
                 self.ollama_model_combo.setEditText(current)
@@ -2206,15 +2221,6 @@ class SettingsModelMixin:
 
     def _run_startup_model_picker(self) -> bool:
         models = _run_pumping(discover_gguf_models, QApplication.instance())
-        ollama_names: List[str] = []
-        try:
-            ollama_names = _run_pumping(
-                self.ollama_manager.list_models, QApplication.instance(),
-                self.ollama_host_input.text().strip() if hasattr(self, "ollama_host_input") else "http://localhost:11434"
-            )
-        except Exception:
-            ollama_names = []
-
         dlg = StartupModelSelectionDialog(
             parent=self,
             models=models,
@@ -2222,7 +2228,6 @@ class SettingsModelMixin:
             current_model_path=self.resolve_selected_model_path(),
             ollama_host=self.ollama_host_input.text().strip() if hasattr(self, "ollama_host_input") else "http://localhost:11434",
             ollama_model=self.ollama_model_combo.currentText().strip() if hasattr(self, "ollama_model_combo") else "",
-            ollama_models=ollama_names,
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
@@ -2303,7 +2308,9 @@ class SettingsModelMixin:
 
     def load_model(self):
         provider = self.current_provider()
-        if provider != "ollama":
+        if provider == "ollama":
+            self.save_settings(silent=True)
+        else:
             selected_path = self.resolve_selected_model_path()
             if selected_path:
                 tune_result = self._apply_hardware_recommendation_for_model(selected_path)
@@ -2335,11 +2342,8 @@ class SettingsModelMixin:
             self._model_loading = True
             try:
                 if provider == 'ollama':
-                    host = self.ollama_host_input.text().strip()
-                    model_name = self.ollama_model_combo.currentText().strip()
-                    success = self.ollama_manager.load_model(host, model_name)
-                    backend = self.ollama_manager
-                    model_name_display = model_name
+                    success = self.model_manager.load_from_ollama()
+                    model_name_display = str(self.model_manager.model_path)
                 else:
                     model_path = self.resolve_selected_model_path()
                     success = self.model_manager.load_model(
@@ -2353,25 +2357,18 @@ class SettingsModelMixin:
                         use_mmap=use_mmap,
                         use_mlock=use_mlock,
                     )
-                    backend = self.model_manager
                     model_name_display = Path(getattr(self.model_manager, 'model_path', model_path or 'model')).name
 
                 if success:
-                    self.active_backend = backend
+                    self.active_backend = self.model_manager
                     self.memory_system.log_event('model_load', f"Loaded {model_name_display} via {provider}")
-                    if provider != "ollama":
-                        self.status_signal.emit(self.model_manager.status_line())
-                    else:
-                        self.status_signal.emit(f"🟢 Model ready: {model_name_display}")
+                    self.status_signal.emit(self.model_manager.status_line())
                     _ce = getattr(self, "_cognitive_engine", None)
                     if _ce is not None:
                         try:
                             _ce._gguf_available = True
                             _ce._gguf_load_error = None
-                            _loaded_path = str(
-                                getattr(self.model_manager, "model_path", model_path) or model_path
-                            )
-                            _ce._model_path = _loaded_path
+                            _ce._model_path = str(self.model_manager.model_path)
                             _ce._ctx = int(getattr(self.model_manager, "n_ctx", 0) or 0)
                             _ce._gpu_layers = int(getattr(self.model_manager, "n_gpu_layers", 0) or 0)
                         except Exception:
@@ -2398,7 +2395,7 @@ class SettingsModelMixin:
                         log.debug("suppressed exception", exc_info=True)
                     self.status_signal.emit("Send enabled")
                 else:
-                    err = getattr(backend, 'load_error', None) or 'Unknown error'
+                    err = self.model_manager.load_error or 'Unknown error'
                     self.status_signal.emit(f"🔴 Model load failed: {err}")
                     self.status_signal.emit("🔴 Model: Not loaded")
                     self.status_signal.emit("Send enabled")
@@ -2639,6 +2636,7 @@ class SettingsModelMixin:
 
     def save_settings(self, silent: bool = False):
         """Save settings via runtime_settings — single canonical merge-write."""
+        from eli.integrations.ollama.client import normalise_host
         provider = self.current_provider()
         model_path = self.resolve_selected_model_path() if provider != "ollama" else self.model_path_input.text()
         bundled_path = str(self.bundled_model_combo.currentData() or "")
@@ -2658,12 +2656,14 @@ class SettingsModelMixin:
                 else str(existing.get("custom_model_path") or self.model_path_input.text() or "")
             ),
             "bundled_model_path": bundled_path or str(existing.get("bundled_model_path") or ""),
-            "ollama_host": self.ollama_manager._normalize_host(
-                self.ollama_host_input.text().strip()),
+            "ollama_host": normalise_host(self.ollama_host_input.text()),
             "ollama_model": self.ollama_model_combo.currentText().strip(),
             "n_ctx": int(self.n_ctx_input.value()),
-            "n_ctx_model": (Path(str(self.resolve_selected_model_path() or "")).name
-                            if int(self.n_ctx_input.value()) > 0 else ""),
+            "n_ctx_model": ("" if int(self.n_ctx_input.value()) <= 0
+                            else str(existing.get("n_ctx_model") or "")   # a file's context, not typed for this model
+                            if provider == "ollama" and int(self.n_ctx_input.value()) == int(existing.get("n_ctx") or 0)
+                            else self.ollama_model_combo.currentText().strip() if provider == "ollama"
+                            else Path(str(self.resolve_selected_model_path() or "")).name),
             "n_threads": int(self.n_threads_input.value()),
             "n_gpu_layers": int(self.n_gpu_layers_input.value()),
             "n_gpu_layers_source": (

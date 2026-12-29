@@ -186,8 +186,7 @@ def classify_gguf_source(path: str) -> str:
     return "custom"
 
 
-def recommend_model_setup(models, sysinfo, ollama_models=None):
-    ollama_models = list(ollama_models or [])
+def recommend_model_setup(models, sysinfo):
     models = list(models or [])
 
     def _source_for_path(path: str) -> str:
@@ -251,8 +250,7 @@ def recommend_model_setup(models, sysinfo, ollama_models=None):
     return {
         "provider": "custom_gguf",
         "path": DEFAULT_MODEL_PATH,
-        "reason": ("No local GGUF model found; download one, or choose an Ollama model in the provider list."
-                   if ollama_models else "No automatic recommendation available. Using configured model path."),
+        "reason": "No GGUF model found. Download one under Settings, Models.",
     }
 
 
