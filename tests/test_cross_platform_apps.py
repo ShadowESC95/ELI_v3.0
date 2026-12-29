@@ -22,6 +22,9 @@ from eli.utils import platform_compat as pc
 import shutil
 
 
+sh_programs = pytest.mark.skipif(sys.platform == "win32", reason="POSIX stand-in programs")
+
+
 def _only(*known):
     return lambda name: f"/usr/bin/{name}" if name in known else None
 
@@ -101,7 +104,7 @@ def test_macos_terminal_covers_third_party():
 
 def test_windows_terminal_falls_back_without_windows_terminal(as_host, monkeypatch):
     as_host("windows")
-    monkeypatch.setattr(shutil, "which", _only("powershell.exe"))
+    monkeypatch.setattr(pc, "find_program", _only("powershell.exe"))
     assert pc.installed_for_role("terminal") == ["powershell.exe"]
 
 
@@ -124,7 +127,7 @@ def test_windows_exe_resolves_with_or_without_suffix(monkeypatch):
 
 def test_windows_terminal_argv_falls_back_to_cmd(as_host, monkeypatch):
     as_host("windows")
-    monkeypatch.setattr(shutil, "which", _only("cmd.exe"))
+    monkeypatch.setattr(pc, "find_program", _only("cmd.exe"))
     argv = pc.terminal_argv(["echo", "hi"])
     assert argv and argv[0] == "cmd.exe"
 
@@ -173,7 +176,7 @@ def test_linux_user_folders_still_come_from_xdg(as_host, monkeypatch):
     assert pc.user_dirs()["desktop"] == "/srv/someone/Bureau"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX stand-in programs")
+@sh_programs
 def test_a_browser_or_editor_is_looked_for_the_way_this_os_keeps_them(as_host, monkeypatch, tmp_path):
     """The diagnosis of a page or an editor that would not open looked for Linux programs and offered apt whatever
     the OS, so on Windows ELI said nothing was installed and offered a Linux install."""
@@ -193,14 +196,15 @@ def test_a_browser_or_editor_is_looked_for_the_way_this_os_keeps_them(as_host, m
     assert "Mozilla.Firefox" in missing["repair_options"][0]["command"]
 
 
-def test_the_router_finds_a_folder_where_the_machine_keeps_it_now(as_host, monkeypatch):
+def test_the_router_finds_a_folder_where_the_machine_keeps_it_now(as_host, monkeypatch, tmp_path):
     """The router read the folders once, when it was imported, and in place of a failure used English names under
     the home folder: a folder moved, or named in another language, afterwards was looked for where it was not."""
     from eli.execution.router_enhanced import route
     as_host("linux")
-    monkeypatch.setenv("XDG_MUSIC_DIR", "/srv/someone/Musik")
-    assert route("list the files in my music folder")["args"]["path"] == "/srv/someone/Musik"
-    assert route("list the files in music/live")["args"]["path"] == "/srv/someone/Musik/live"
+    music = tmp_path.resolve() / "Musik"
+    monkeypatch.setenv("XDG_MUSIC_DIR", str(music))
+    assert route("list the files in my music folder")["args"]["path"] == str(music)
+    assert route("list the files in music/live")["args"]["path"] == str(music / "live")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only: its known folders")
@@ -233,6 +237,7 @@ def test_only_the_apps_named_in_eli_allowed_apps_are_opened(tmp_path, monkeypatc
     assert _get_security_manager().is_app_allowed("kstars"), "with no list every app may be opened"
 
 
+@sh_programs
 @pytest.mark.launches_apps
 def test_an_app_said_by_the_name_every_os_shares_opens_this_os_app_for_it(tmp_path, monkeypatch, as_host, only_programs):
     """"open task manager" on a Linux desktop: no installed app has that name, and the role it stands for was looked up
@@ -258,6 +263,7 @@ def _program(progs, name: str, body: str) -> None:
     path.chmod(0o755)
 
 
+@sh_programs
 @pytest.mark.launches_apps
 @pytest.mark.parametrize("does, is_open, said", [("exec sleep 600", True, "it is running"), ("exit 1", False, "closed straight away")])
 def test_a_program_that_is_no_listed_app_opens_by_its_name(own_stores, as_host, only_programs, does, is_open, said):
@@ -281,6 +287,7 @@ def test_a_bsd_desktop_is_the_freedesktop_one_linux_is(as_host, host, expected):
     assert pc.freedesktop() is expected
 
 
+@sh_programs
 def test_a_notification_that_notify_send_cannot_show_goes_over_d_bus(as_host, only_programs):
     """notify-send with no notification daemon failed and the notification was said to be shown."""
     as_host("bsd")
@@ -290,6 +297,7 @@ def test_a_notification_that_notify_send_cannot_show_goes_over_d_bus(as_host, on
     assert [r[0] for r in progs.ran()] == ["gdbus"]
 
 
+@sh_programs
 @pytest.mark.parametrize("session, first", [("x11", "xclip"), ("wayland", "wl-copy")])
 def test_the_clipboard_goes_on_to_the_next_program_when_one_fails(as_host, only_programs, monkeypatch, session, first):
     """The first clipboard program installed was the only one tried: wl-copy in an X11 session failed and
@@ -316,6 +324,7 @@ def test_a_desktop_with_no_clipboard_program_is_told_which_one_to_install(as_hos
     assert r["missing_tools"] == ["wl-copy"] and r["packages"] == {"wl-copy": "wl-clipboard"}
 
 
+@sh_programs
 def test_a_volume_reader_with_no_figure_goes_on_to_the_next(as_host, only_programs):
     """pactl that printed no volume ended the reading, and amixer was never asked."""
     as_host("linux")

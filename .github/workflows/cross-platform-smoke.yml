@@ -100,6 +100,7 @@ jobs:
         run: choco install graphviz -y --no-progress
 
       - name: Install (what a plain pip install brings, CPU — no GPU/image stack)
+        id: installed
         run: |
           python -m pip install --upgrade pip
           pip install tomli
@@ -109,17 +110,21 @@ jobs:
           pip install "$llama_src"
           pip install httpx pytest
 
+      # Each step below runs whether or not the one before it passed: one failure had hidden eighteen others.
       - name: Import smoke — cross-platform modules load on this OS
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
           python -c "import eli; from eli.utils.platform_compat import normalize_platform; print('platform:', normalize_platform())"
           python -c "from eli.execution.executor_enhanced import open_browser; import eli.perception.os_controller; print('executor + os_controller OK')"
           python -c "from api.server import app; print('server app OK')"
 
       - name: Headless server smoke — /, /health, /v1/chat shape (no model needed)
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
           python -c "from fastapi.testclient import TestClient; from api.server import app; c=TestClient(app, base_url='http://127.0.0.1'); assert c.get('/health').status_code==200; assert c.get('/').status_code==200; print('server endpoints reachable (health + web UI)')"
 
       - name: Dashboard read-endpoint smoke — every widget's data source answers (no model)
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         # The web dashboard is only as alive as the read endpoints it fetches. A blank
         # cognition mesh / broken home-mesh shipped this way once (backend fine, endpoint
         # not exercised in CI). Hit every OV_SRC source as the operator (tokenless
@@ -155,6 +160,7 @@ jobs:
           PY
 
       - name: Real server-endpoint suite (mesh, home-mesh, config-merge, RBAC — the full API smoke)
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         # test_api_server.py drives the real FastAPI app end-to-end. These run with the suite's
         # conftest, which loads the real libraries and keeps every store in a sandbox: without it
         # (--noconftest, needed while the conftest mocked pydantic and PySide6) the endpoints wrote
@@ -169,18 +175,23 @@ jobs:
           tests/test_startup_dialog_model_and_path_agree.py
 
       - name: First-run DB autobuild (cross-platform paths)
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: python -m eli.core.init_data
 
       - name: Verify blank DB templates match live schema
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: python tools/seed_template_dbs.py --check
 
       - name: Bootstrap claims artifacts (manifest + blueprints — fresh-clone path)
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: python tools/bootstrap_claims_artifacts.py
 
       - name: Cross-platform audit (Linux-only path / subprocess patterns)
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: python tools/audit_cross_platform.py
 
       - name: Cross-platform unit tests (explicit self-contained files — no GGUF / display / generated artifacts)
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: >
           python -m pytest -q -p no:cacheprovider
           tests/test_dual_gpu_settings.py
@@ -222,6 +233,7 @@ jobs:
           tests/test_frozen_install_redistributability.py::test_a_failed_use_check_ends_with_a_status_and_a_report_that_says_where
 
       - name: Claims structural smoke (manifest ↔ executor)
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: >
           python -m pytest -q -p no:cacheprovider
           tests/claims/test_no_silent_swallow.py
@@ -230,6 +242,7 @@ jobs:
           tests/claims/test_supported_actions.py
 
       - name: Eval router cases (tools/eval mirror)
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: >
           python -m pytest -q -p no:cacheprovider
           tests/test_eval_cases.py
@@ -238,6 +251,7 @@ jobs:
           tests/test_media_news_regressions.py::test_stt_wake_streaming_play_dispatches_immediately
 
       - name: Public marketing claims (README/persona ↔ code mechanisms)
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: >
           python -m pytest -q -p no:cacheprovider
           tests/claims/test_public_marketing_claims.py

@@ -136,5 +136,5 @@ def test_every_address_the_smoke_job_asks_for_is_one_the_server_has():
     import re
     from api.server import app
     asked = re.findall(r'"(/v1/[\w/-]+)"', (H.REPO / ".github/workflows/cross-platform-smoke.yml").read_text(encoding="utf-8"))
-    has = {route.path for route in app.routes}
+    has = app.openapi()["paths"]
     assert asked and not [a for a in asked if a not in has]
