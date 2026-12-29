@@ -50,7 +50,6 @@ def an_ollama(qapp, tmp_path, monkeypatch):
         monkeypatch.setenv(name, value)
     for name in ("OLLAMA_HOST", "OLLAMA_MODEL", "ELI_CHAT_MODEL", "ELI_PROVIDER"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ELI_OLLAMA_AUTOSTART", "0")
     ollama = AnOllama()
     update_settings(provider="ollama", ollama_host=ollama.host, ollama_model=MODEL)
     yield ollama
@@ -68,22 +67,52 @@ def test_the_toolbar_lists_the_models_and_the_one_in_use(qapp, an_ollama):
     assert w.current_model() == MODEL
 
 
-def test_the_toolbar_asks_nothing_until_ollama_is_chosen(qapp, an_ollama):
+def test_the_switch_shows_it_runs_when_eli_does_not_use_it(qapp, an_ollama):
     from eli.core.runtime_settings import update_settings
     update_settings(provider="bundled_gguf")
     w = OllamaModelSelector()
-    assert _shown(w._combo) == ["Not in use"] and w.current_model() is None
-    _drive(qapp, lambda: False, timeout_ms=300)
-    assert an_ollama.asked == []
-    w._refresh()
-    assert _drive(qapp, lambda: MODEL in _shown(w._combo)), "asked when the user asks"
+    assert _drive(qapp, lambda: w._switch.isChecked()) and w._switch.text() == "Ollama: ON"
+    assert "outside ELI" in w._switch.toolTip()
+    assert _shown(w._combo)[:2] == ["Choose a model", MODEL] and w.current_model() is None
+    assert set(an_ollama.paths()) <= {"/api/version", "/api/tags"}, "only looked at"
 
 
-def test_the_toolbar_says_when_it_does_not_run(qapp, an_ollama):
+def test_the_toolbar_says_when_it_is_off_and_does_not_start_it(qapp, an_ollama):
     an_ollama.close()
     w = OllamaModelSelector()
-    assert _drive(qapp, lambda: _shown(w._combo) == ["Ollama not running"])
-    assert w.current_model() is None
+    assert _drive(qapp, lambda: _shown(w._combo) == ["Off"])
+    assert not w._switch.isChecked() and w._switch.text() == "Ollama: OFF"
+    assert w.current_model() is None and not server.is_ours()
+
+
+def test_the_switch_starts_and_stops_the_server(qapp, an_ollama, tmp_path, monkeypatch, request):
+    """Off to on loads the model in use, on to off tells the window to go back to ELI's own."""
+    if os.name == "nt":
+        pytest.skip("the stand-in program is a script")
+    import socket
+    from eli.core.runtime_settings import update_settings
+    from tests.test_ollama_host import OLLAMA
+    program = tmp_path / "bin" / "ollama"
+    program.parent.mkdir()
+    program.write_text(OLLAMA, encoding="utf-8")
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{program.parent}{os.pathsep}{os.environ['PATH']}")
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        update_settings(ollama_host=f"http://127.0.0.1:{free.getsockname()[1]}")
+    request.addfinalizer(server.stop)
+    w = OllamaModelSelector()
+    assert _drive(qapp, lambda: _shown(w._combo) == ["Off"])
+    used, off = [], []
+    w.model_changed.connect(used.append)
+    w.switched_off.connect(lambda: off.append(True))
+    w._switch.click()
+    assert not w._switch.isEnabled() and w._switch.text() == "Ollama: starting…"
+    assert _drive(qapp, lambda: w._switch.isEnabled(), timeout_ms=60_000)
+    assert w._switch.isChecked() and server.is_ours() and used == [MODEL] and "when ELI closes" in w._switch.toolTip()
+    w._switch.click()
+    assert _drive(qapp, lambda: w._switch.isEnabled(), timeout_ms=60_000)
+    assert not w._switch.isChecked() and not client.is_running() and off == [True]
 
 
 def test_picking_a_model_makes_it_the_one_in_use(qapp, an_ollama):

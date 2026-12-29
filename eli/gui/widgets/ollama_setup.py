@@ -37,16 +37,17 @@ class _StatusDot(QLabel):
             self.setToolTip("Ollama running")
         elif running is False:
             self.setStyleSheet("color: #ff4444; font-size: 10px;")
-            self.setToolTip("Ollama is not running: ⚙ starts it")
+            self.setToolTip("Ollama is off")
         else:
             self.setStyleSheet("color: #888888; font-size: 10px;")
-            self.setToolTip("Ollama is not in use: ⚙ sets it up")
+            self.setToolTip("Looking…")
 
 
 class _WorkerRelay(QObject):
     """Where worker threads report: the relay lives for the process, on the GUI thread, so a worker
     never holds a selector's last reference; each selector takes only the results tagged with its id."""
     models_ready = Signal(object, bool, list, object)
+    turned = Signal(object, bool, str)
     pull_progress = Signal(object, str, int)
     pull_done = Signal(object, dict)
 
@@ -76,6 +77,14 @@ def look(key: int, first: Optional[Callable[[], Any]] = None) -> None:
     threading.Thread(target=_run, name="ollama-look", daemon=True).start()
 
 
+def turn(key: int, on: bool) -> None:
+    """The user's press of a switch: Ollama started or stopped, and looked at again. `turned` says why it was not."""
+    def _do() -> None:
+        why = "" if on and server.start() else server.no_answer() if on else str(server.stop().get("error") or "")
+        _worker_relay().turned.emit(key, on, why)
+    look(key, _do)
+
+
 class _PullCancelled(Exception):
     """Cancel was pressed in the download's progress window."""
 
@@ -92,6 +101,7 @@ class OllamaSetupDialog(QDialog):
         self._pull_cancel = threading.Event()
         relay = _worker_relay()
         relay.models_ready.connect(self._relayed_models)
+        relay.turned.connect(self._relayed_turn)
         relay.pull_progress.connect(self._pull_progress)
         relay.pull_done.connect(self._pull_done)
         self._host_before = client.get_active_host()
@@ -109,7 +119,8 @@ class OllamaSetupDialog(QDialog):
     def _build_ui(self, host: str) -> None:
         layout = QVBoxLayout(self)
         about = QLabel("Optional. ELI runs its own GGUF models by itself. With Ollama, a model Ollama holds answers instead, "
-                       "everywhere in ELI. ELI stops the Ollama it started when it closes.")
+                       "everywhere in ELI. ELI starts Ollama only when you press Start, and stops what it started when it "
+                       "closes.")
         about.setWordWrap(True)
         layout.addWidget(about)
 
@@ -161,25 +172,27 @@ class OllamaSetupDialog(QDialog):
     def selected_model(self) -> str:
         return self._model_combo.currentText().strip()
 
-    def _ask(self, first: Optional[Callable[[], Any]] = None) -> None:
+    def _ask(self, does: Callable[..., None] = look, *how: Any) -> None:
         client.set_active_host(self.selected_host())
         self._switch.setEnabled(False)
-        look(id(self), first)
+        does(id(self), *how)
 
     def _start_or_stop(self) -> None:
         self._refused = ""
         self._state.setText("Stopping…" if self._running else "Starting…")
+        self._ask(turn, not self._running)
 
-        def _stop() -> None:
-            self._refused = str(server.stop().get("error") or "")
-        self._ask(_stop if self._running else lambda: server.start(user_choice=True))
+    def _relayed_turn(self, key: int, on: bool, why: str) -> None:
+        if key == id(self):
+            self._refused = why
 
     def _relayed_models(self, key: int, running: bool, models: list, said: object) -> None:
         if key != id(self):
             return
         self._running = running
         self._dot.set_state(running)
-        self._state.setText(self._refused or (f"Running at {client.get_active_host()}" if running else str(said)))
+        self._state.setText(self._refused or (
+            f"Running at {client.get_active_host()}{'' if server.is_ours() else ', started outside ELI'}" if running else str(said)))
         self._switch.setText("Stop" if running else "Start")
         self._switch.setEnabled(server.is_local() and (running or server.is_installed()))
         chosen = self._wanted or self.selected_model() or str(said if running and said else "")

@@ -372,12 +372,10 @@ def _enable_switched_off_pack(parent) -> bool:
 
 
 def _ollama_names(host: str) -> List[str]:
-    """The models Ollama holds, [] when it does not answer. The user has just chosen it here, so it is started first if it
-    is on this computer and stopped."""
-    from eli.integrations.ollama import client, server
+    """The models Ollama holds, [] when it is off."""
+    from eli.integrations.ollama import client
     try:
         client.set_active_host(host)
-        server.start(user_choice=True)
         return sorted(client.installed(host))
     except Exception:   # noqa: BLE001 - Ollama's set-up window says what is wrong
         log.debug("[OLLAMA] models not listed", exc_info=True)
@@ -390,8 +388,27 @@ def _show_ollama_names(combo: QComboBox, host: str) -> None:
     names = run_pumping(_ollama_names, QApplication.instance(), host)
     combo.clear()
     combo.addItems(names)
+    combo.lineEdit().setPlaceholderText("" if names else "Ollama is off or has no models: press Set up Ollama…")
     if current:
         combo.setEditText(current)
+
+
+def _ollama_runs(parent, host: str) -> bool:
+    """Whether Ollama runs. It is started only when the user says so."""
+    from eli.gui.off_thread import run_pumping
+    from eli.integrations.ollama import client, server
+    client.set_active_host(host)
+    app = QApplication.instance()
+    if run_pumping(client.is_running, app):
+        return True
+    if server.is_local() and server.is_installed():
+        yes = QMessageBox.StandardButton.Yes
+        if QMessageBox.question(parent, "Ollama is off", "Start Ollama now? ELI stops it again when ELI closes.") != yes:
+            return False
+        if run_pumping(server.start, app):
+            return True
+    QMessageBox.information(parent, "Ollama", server.no_answer())
+    return False
 
 
 def _set_up_ollama(parent, host: QLineEdit, model: QComboBox) -> None:
@@ -1389,6 +1406,8 @@ class StartupModelSelectionDialog(QDialog):
             if not self.selected_ollama_model():
                 QMessageBox.warning(self, "Missing Ollama model",
                                     "Choose an Ollama model before continuing.")
+                return
+            if self.should_load_now() and not _ollama_runs(self, self.selected_ollama_host()):
                 return
         else:
             if not self.selected_model_path():

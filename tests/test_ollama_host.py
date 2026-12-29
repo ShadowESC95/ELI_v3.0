@@ -90,7 +90,6 @@ def an_ollama(tmp_path, monkeypatch):
         monkeypatch.setenv(name, value)
     for name in ("OLLAMA_HOST", "OLLAMA_MODEL", "ELI_CHAT_MODEL", "ELI_PROVIDER", "ELI_NETWORK_ENABLED"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ELI_OLLAMA_AUTOSTART", "0")
     client._runs_here.clear()
     ollama = AnOllama()
     yield ollama
@@ -113,14 +112,12 @@ def test_a_file_is_the_default_and_ollama_is_then_asked_nothing(an_ollama, monke
     """Status, the persona lock and the chat fallback asked Ollama whatever model was chosen."""
     from eli.core.runtime_settings import DEFAULTS, update_settings
     from eli.execution import executor_enhanced as ex
-    from eli.integrations.ollama import server
     assert "gguf" in DEFAULTS["provider"]
-    monkeypatch.delenv("ELI_OLLAMA_AUTOSTART")
     update_settings(provider="bundled_gguf", ollama_host=an_ollama.host, ollama_model=MODEL)
     ex.get_status()
     ex.persona_lock_set()
     assert ex.chat("hello there", skip_router=True)["error"] == "model_not_loaded"
-    assert not server.start() and client.chosen_model() == "" and client.digest_of(MODEL) == ""
+    assert client.chosen_model() == "" and client.digest_of(MODEL) == ""
     assert an_ollama.asked == []
 
 
@@ -253,11 +250,12 @@ def test_the_windows_unload_button_frees_the_model(an_ollama):
 
 
 OLLAMA = """#!/usr/bin/env python3
-import os, sys
+import json, os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b'{"version": "0"}')
+        self.send_response(200); self.end_headers()
+        self.wfile.write(json.dumps({k: os.environ.get(k) for k in ("OLLAMA_NO_CLOUD", "OLLAMA_MODELS", "OLLAMA_NOPRUNE")}).encode())
     def log_message(self, *a): pass
 if sys.argv[1] == "--version":
     sys.exit()
@@ -267,34 +265,97 @@ HTTPServer((host, int(port)), H).serve_forever()
 """
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the stand-in program is a script")
-def test_eli_ends_the_server_it_started_and_no_other(an_ollama, tmp_path, monkeypatch, request):
-    import psutil
+@pytest.fixture
+def its_program(an_ollama, tmp_path, monkeypatch, request):
+    """An Ollama program that is installed here and off, at an address of its own."""
+    if os.name == "nt":
+        pytest.skip("the stand-in program is a script")
     from eli.integrations.ollama import server
-    from eli.core.runtime_settings import update_settings
     program = tmp_path / "bin" / "ollama"
     program.parent.mkdir()
     program.write_text(OLLAMA, encoding="utf-8")
     program.chmod(0o755)
     monkeypatch.setenv("PATH", f"{program.parent}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.delenv("ELI_OLLAMA_AUTOSTART")
-    monkeypatch.setattr(server, "_tried", False)
-    _use(an_ollama)
-    assert server.start() and server.kept() == {}, "one that runs already is another's"
-    server.stop_ours()
-    assert client.is_running()
+    monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path / "models"))
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
-    update_settings(ollama_host=f"http://127.0.0.1:{port}")
-    request.addfinalizer(server.stop_ours)
-    assert server.start() and client.is_running()
-    assert str(program) in psutil.Process(server.kept()["pid"]).cmdline(), "not an Ollama installed here"
-    server.stop_ours()
-    assert not client.is_running() and server.kept() == {}
-    assert not server.start(), "once a run, unless the user presses Start"
-    assert server.start(user_choice=True)
-    server.stop_ours()
+    request.addfinalizer(server.stop)
+    from eli.core.runtime_settings import update_settings
+    update_settings(provider="ollama", ollama_host=f"http://127.0.0.1:{port}", ollama_model=MODEL)
+    return program
+
+
+def test_only_the_switch_starts_ollama(its_program):
+    """It was started as ELI's chosen model loaded, and when the start-up window showed it."""
+    import psutil
+    from eli.gui.panels.startup import _ollama_names
+    from eli.integrations.ollama import server
+    with pytest.raises(ConnectionError, match="Switch it on"):
+        _load()
+    assert _ollama_names(client.get_active_host()) == [] and not client.is_running()
+    assert server.start() and server.is_ours()
+    assert any(str(its_program) in p.cmdline() for p in psutil.Process(server._ours.pid).children()), "not one installed here"
+    assert server.stop() == {"ok": True} and not client.is_running() and not server.is_ours()
+    assert server.start() and server.stop() == {"ok": True}
+
+
+def test_one_that_runs_already_is_not_elis(an_ollama):
+    from eli.integrations.ollama import server
+    _use(an_ollama)
+    assert server.start() and not server.is_ours()
+
+
+def test_the_server_eli_started_ends_when_eli_is_killed(its_program, request):
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+    eli = subprocess.Popen([sys.executable, "-c", "import time; from eli.integrations.ollama import server; "
+                            "print(server.start(), flush=True); time.sleep(600)"],
+                           stdout=subprocess.PIPE, text=True, cwd=Path(__file__).resolve().parents[1])
+    request.addfinalizer(eli.kill)
+    assert "True" in (line.strip() for line in eli.stdout) and client.is_running()
+    eli.kill()
+    eli.wait()
+    until = time.monotonic() + 60
+    while client.is_running() and time.monotonic() < until:
+        time.sleep(0.2)
+    assert not client.is_running()
+
+
+@pytest.mark.parametrize("net_on", [False, True])
+def test_with_net_off_the_server_eli_starts_stays_off_the_internet_too(its_program, monkeypatch, net_on):
+    """Started plainly, Ollama asks ollama.com by itself which models to recommend."""
+    from eli.core.runtime_settings import update_settings
+    from eli.integrations.ollama import server
+    monkeypatch.delenv("ELI_OFFLINE", raising=False)
+    update_settings(network_enabled=net_on)
+    assert server.start()
+    assert client._get("/api/version")["OLLAMA_NO_CLOUD"] == (None if net_on else "1")
+
+
+def test_the_models_of_the_systems_service_are_found_and_only_read(its_program, tmp_path, monkeypatch):
+    """Ollama's Linux installer keeps them in the service's folder: a server started by hand showed none."""
+    from eli.integrations.ollama import server
+    monkeypatch.delenv("OLLAMA_MODELS")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    services = tmp_path / "its folder"
+    (services / "manifests").mkdir(parents=True)
+    systemctl = its_program.with_name("systemctl")
+    systemctl.write_text(f"#!/bin/sh\necho User=ollama\necho 'Environment=PATH=/usr/bin \"OLLAMA_MODELS={services}\"'\n")
+    systemctl.chmod(0o755)
+    assert client.ollama_models_dir() == services
+    services.chmod(0o555)
+    try:
+        assert server.start()
+        told = client._get("/api/version")
+        assert told["OLLAMA_MODELS"] == str(services) and told["OLLAMA_NOPRUNE"] == "1"
+    finally:
+        services.chmod(0o755)
+    mine = tmp_path / "home" / ".ollama" / "models"
+    (mine / "manifests" / "registry" / "library" / "kestrel" / "1b").mkdir(parents=True)
+    assert client.ollama_models_dir() == mine, "the user's own come first"
 
 
 def test_a_server_on_another_computer_is_neither_started_nor_stopped(monkeypatch):

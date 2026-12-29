@@ -1279,9 +1279,10 @@ def _let_go_of_model(*, count_as_unload: bool) -> None:
 def _ollama_model():
     """The model the user chose in Ollama, as the loaded one."""
     global _ELI_EFFECTIVE_RUNTIME_REPORT
-    from eli.integrations.ollama.model import chosen
+    from eli.integrations.ollama.model import chosen, load
+    name = chosen()
     _let_go_of_model(count_as_unload=False)
-    llm = chosen()
+    llm = load(name)
     effective = {"n_ctx": llm.n_ctx()}
     payload = {"provider": "ollama", "model_path": llm.name, "model_name": llm.name, "loaded": True, "pid": os.getpid(),
                "ts": time.time(), "effective": effective, **effective, "load_mode": "GPU" if llm.on_gpu else "CPU"}

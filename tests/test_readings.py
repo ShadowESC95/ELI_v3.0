@@ -175,7 +175,6 @@ def test_the_model_is_shown_how_the_like_was_to_be_read(mem, monkeypatch):
     ollama = AnOllama()
     try:
         ollama.says = ['{"action": "PLAY_MEDIA", "args": {"query": "the river song"}, "confidence": 0.9}']
-        monkeypatch.setenv("ELI_OLLAMA_AUTOSTART", "0")
         update_settings(provider="ollama", ollama_host=ollama.host, ollama_model=NAME)
         gguf_inference.load_model(force_reload=True)
         assert llm_intent.parse_with_llm("stick the river song on", "", like)["action"] == "PLAY_MEDIA"

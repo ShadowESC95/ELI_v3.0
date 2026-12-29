@@ -259,15 +259,26 @@ def get_active_host() -> str:
 
 
 def ollama_models_dir() -> Path:
-    """Return the OS-default Ollama model storage directory."""
-    import sys as _sys
-    env = os.environ.get("OLLAMA_MODELS")
-    if env:
-        return Path(env).expanduser().resolve()
-    if _sys.platform == "win32":
-        base = os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))
-        return Path(base) / "ollama" / "models"
-    return Path.home() / ".ollama" / "models"
+    """Where Ollama's models are: the folder set, the user's own, or, while that holds none, the one the system's service
+    keeps (Ollama's Linux installer makes one, with models of its own)."""
+    if os.environ.get("OLLAMA_MODELS"):
+        return Path(os.environ["OLLAMA_MODELS"]).expanduser().resolve()
+    own = Path.home() / ".ollama" / "models"
+    return own if any(own.glob("manifests/*/*/*/*")) else _the_services_folder() or own
+
+
+def _the_services_folder() -> Optional[Path]:
+    import shlex
+    import subprocess
+    from eli.utils.programs import find_program
+    systemctl = find_program("systemctl")
+    if not systemctl:
+        return None
+    said = subprocess.run([systemctl, "show", "ollama", "-p", "User", "-p", "Environment"], capture_output=True, text=True).stdout
+    about = dict(line.split("=", 1) for line in said.splitlines() if "=" in line)
+    named = dict(pair.split("=", 1) for pair in shlex.split(about.get("Environment", "")) if "=" in pair).get("OLLAMA_MODELS")
+    folder = Path(named or (os.path.expanduser(f"~{about['User']}/.ollama/models") if about.get("User") else ""))
+    return folder if folder.is_absolute() and os.access(folder / "manifests", os.R_OK | os.X_OK) else None
 
 
 def open_models_folder() -> bool:
@@ -275,7 +286,8 @@ def open_models_folder() -> bool:
     try:
         from eli.utils.platform_compat import open_file
         d = ollama_models_dir()
-        d.mkdir(parents=True, exist_ok=True)
+        if not d.is_dir():
+            d.mkdir(parents=True)
         return bool(open_file(d))
     except Exception:
         _log.debug("open_models_folder failed", exc_info=True)

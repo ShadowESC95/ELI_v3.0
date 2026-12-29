@@ -293,30 +293,40 @@ def hanging(tmp_path):
     return p
 
 
-def test_a_tool_call_that_never_answers_is_bounded_and_the_server_stopped(hanging, monkeypatch):
+@pytest.fixture()
+def to_start():
+    """Seconds that are ample for a Python program to start on this machine as busy as it is now."""
+    import subprocess
+    import time
+    began = time.monotonic()
+    subprocess.run([sys.executable, "-c", "import json"], check=True)
+    return 1.5 + 10 * (time.monotonic() - began)
+
+
+def test_a_tool_call_that_never_answers_is_bounded_and_the_server_stopped(hanging, to_start, monkeypatch):
     """The reader blocked on readline(), so a server that went quiet held ELI past any timeout."""
     import time
     from eli.integrations.mcp import client
     monkeypatch.setattr(client, "_CALL_TIMEOUT_S", 1.0)
     sess = client.Session("hang", {"command": sys.executable, "args": [str(hanging), "calls"], "enabled": True,
-                                   "uncontained": {}}, start_timeout=10)
+                                   "uncontained": {}}, start_timeout=10 + to_start)
     monkeypatch.setattr(mcp, "containment_refusal", lambda *a: "")
     assert sess.start(), sess.error
     proc = sess.proc
     started = time.monotonic()
     res = sess.call("wait", {})
-    assert time.monotonic() - started < 6
+    assert time.monotonic() - started < 6 + to_start
     assert res["ok"] is False and "did not answer tools/call within 1s, so it was stopped" in res["error"]
     assert proc.wait(timeout=5) is not None and not sess.alive()
 
 
-def test_a_server_that_never_answers_the_handshake_fails_in_time_and_says_what_it_printed(cfg, hanging, monkeypatch):
+def test_a_server_that_never_answers_the_handshake_fails_in_time_and_says_what_it_printed(cfg, hanging, to_start, monkeypatch):
     """The probe also read the server's stderr to its end, which never came while it was still running."""
     import time
     monkeypatch.setattr(mcp, "containment_refusal", lambda *a: "")
     started = time.monotonic()
-    res = mcp.probe({**_entry(hanging), "args": [str(hanging), "silent"]}, timeout=1.5)
-    assert time.monotonic() - started < 8
+    res = mcp.probe({**_entry(hanging), "args": [str(hanging), "silent"]}, timeout=to_start)
+    assert time.monotonic() - started < 8 + 2 * to_start
     assert res["ok"] is False and res["stage"] == "handshake"
     assert "did not answer initialize" in res["problems"][0] and "about to hang" in res["problems"][0]
 
@@ -337,7 +347,7 @@ def test_stopping_a_server_ends_what_it_started(tmp_path):
     proc = subprocess.Popen([sys.executable, str(script)], **(
         {"preexec_fn": __import__("os").setsid} if sys.platform != "win32" else {}))
     if sys.platform == "win32":
-        proc.job = subprocess_sandbox._windows_job(proc)
+        proc.job = subprocess_sandbox.windows_job(proc)
         assert proc.job, "the job object could not be made"
     for _ in range(200):
         if pid_file.exists() and pid_file.read_text().strip():

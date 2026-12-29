@@ -257,6 +257,7 @@ class TabsMixin:
             from eli.gui.widgets.ollama_model_selector import OllamaModelSelector
             self.ollama_selector = OllamaModelSelector(self)
             self.ollama_selector.model_changed.connect(self._on_toolbar_ollama_model_changed)
+            self.ollama_selector.switched_off.connect(self._on_ollama_switched_off)
             toolbar.addWidget(self.ollama_selector)
         except Exception:
             log.debug("Ollama toolbar selector unavailable", exc_info=True)
@@ -276,6 +277,15 @@ class TabsMixin:
             self.load_model()
         except Exception:
             log.debug("toolbar Ollama switch failed", exc_info=True)
+
+    def _on_ollama_switched_off(self):
+        """ELI's model went with the server: ELI answers with its own again."""
+        if not self.model_manager.in_ollama:
+            return
+        own = "custom_gguf" if self.model_path_input.text().strip() else "bundled_gguf"
+        self.provider_combo.setCurrentIndex(self.provider_combo.findData(own))
+        self.save_settings(silent=True)
+        self.load_model()
 
     def _build_habits_panel(self) -> QWidget:
         """Habits management panel used inside the proactive workspace."""

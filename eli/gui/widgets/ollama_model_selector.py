@@ -1,40 +1,42 @@
-"""The toolbar's Ollama selector: [● model ▼] [↻] [⚙]. Ollama is optional: it is asked nothing until the user makes it ELI's
-provider, or asks here."""
+"""The toolbar's Ollama: [Ollama: OFF] [model ▼] [↻] [⚙]. The switch starts and stops the server on this computer, and nothing
+else in ELI starts it. Picking a model makes Ollama ELI's provider."""
 from __future__ import annotations
 
 from typing import List, Optional
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QMessageBox, QPushButton, QWidget
 
-from eli.gui.widgets.ollama_setup import _BTN_STYLE, _StatusDot, _worker_relay, choose, look
-from eli.integrations.ollama import client
+from eli.gui import design
+from eli.gui.widgets.ollama_setup import _BTN_STYLE, _worker_relay, choose, look, turn
+from eli.integrations.ollama import client, server
 
 
 class OllamaModelSelector(QWidget):
-    """Emits model_changed(name) when the user picks a model."""
-
-    model_changed = Signal(str)
+    model_changed = Signal(str)   # the user picked this model, or switched Ollama on with it in use
+    switched_off = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._models: List[str] = []
+        self._turning = False
         self._setup_ui()
         _worker_relay().models_ready.connect(self._relayed_models)
-        self._refresh_if_chosen()
+        _worker_relay().turned.connect(self._relayed_turn)
+        self._refresh_here()
         self._timer = QTimer(self)
-        self._timer.timeout.connect(self._refresh_if_chosen)
+        self._timer.timeout.connect(self._refresh_here)
         self._timer.start(30_000)
 
     def _setup_ui(self):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(2, 0, 2, 0)
         layout.setSpacing(2)
-        self._dot = _StatusDot(self)
-        layout.addWidget(self._dot)
-        lbl = QLabel("Ollama:")
-        lbl.setStyleSheet("color: #aaaaaa; font-size: 11px;")
-        layout.addWidget(lbl)
+        self._switch = QPushButton("Ollama: OFF")
+        self._switch.setCheckable(True)
+        self._switch.setStyleSheet(design.switch())
+        self._switch.clicked.connect(self._turn)
+        layout.addWidget(self._switch)
         self._combo = QComboBox(self)
         self._combo.setMinimumWidth(160)
         self._combo.setToolTip("The Ollama model ELI answers with. Picking one makes Ollama ELI's provider.")
@@ -51,7 +53,7 @@ class OllamaModelSelector(QWidget):
         self._combo.currentTextChanged.connect(self._on_selection_changed)
         layout.addWidget(self._combo)
         for text, does, tip in (("↻", self._refresh, "Ask Ollama for its models"),
-                                ("⚙", self._open_setup, "Set up Ollama: start, stop, address, models")):
+                                ("⚙", self._open_setup, "Set up Ollama: its address and models")):
             button = QPushButton(text)
             button.setFixedWidth(24)
             button.setToolTip(tip)
@@ -59,27 +61,48 @@ class OllamaModelSelector(QWidget):
             button.clicked.connect(lambda _=False, do=does: do())
             layout.addWidget(button)
 
-    def _refresh_if_chosen(self):
-        if client.ollama_chosen():
+    def _turn(self, on: bool):
+        self._turning = True
+        self._switch.setEnabled(False)
+        self._switch.setText("Ollama: starting…" if on else "Ollama: stopping…")
+        turn(id(self), on)
+
+    def _relayed_turn(self, key: int, on: bool, why: str):
+        """`key` tells a press here from one in the set-up window, where the reason is shown and a model still to be picked."""
+        self._turning = self._turning and key != id(self)
+        if not why and not on:
+            self.switched_off.emit()
+        elif key == id(self) and why:
+            QMessageBox.information(self, "Ollama", why)
+        elif key == id(self) and client.chosen_model():
+            self.model_changed.emit(client.chosen_model())
+
+    def _refresh_here(self):
+        """Whether it runs, for the switch: asked of this computer, and of another one only while ELI uses it."""
+        if not self._turning and (client.ollama_chosen() or server.is_local()):
             self._refresh()
-        elif not self._models:
-            self._show(None, "Not in use")
 
     def _refresh(self):
         look(id(self))
 
     def _relayed_models(self, key: int, running: bool, models: list, active: object):
-        if key == id(self):
-            self._show(running, "No models installed" if running else "Ollama not running", list(models), str(active or ""))
+        if key == id(self) and not self._turning:
+            self._show(running, list(models), str(active or ""))
 
-    def _show(self, running: Optional[bool], otherwise: str, models: Optional[List[str]] = None, active: str = ""):
-        self._dot.set_state(running)
-        self._models = models or []
-        restore = active or self._combo.currentText()
+    def _show(self, running: bool, models: List[str], active: str = ""):
+        self._models = models
+        self._switch.setEnabled(server.is_local())
+        self._switch.setChecked(running)
+        self._switch.setText("Ollama: ON" if running else "Ollama: OFF")
+        self._switch.setToolTip(
+            "Start Ollama. ELI never starts it by itself." if not running else
+            "Stop Ollama. ELI started it and stops it when ELI closes." if server.is_ours() else
+            "Stop Ollama. It was started outside ELI, so it stays on when ELI closes.")
+        used = client.chosen_model() and active in models
         self._combo.blockSignals(True)
         self._combo.clear()
-        self._combo.addItems(self._models or [otherwise])
-        self._combo.setCurrentIndex(self._combo.findText(restore) if self._models else 0)
+        self._combo.addItems([*([] if used else ["Choose a model" if models else "No models" if running else "Off"]), *models])
+        self._combo.setCurrentIndex(self._combo.findText(active) if used else 0)
         self._combo.blockSignals(False)
 
     def _open_setup(self):

@@ -238,13 +238,17 @@ class OllamaModel:
         return f"Requested tokens exceed context window: {error}"
 
 
-def chosen() -> OllamaModel:
-    """The Ollama model the user chose, ready to be asked."""
-    from eli.core.runtime_settings import load_runtime_settings
+def chosen() -> str:
+    """The name of the Ollama model the user chose, when Ollama is there to run it. ELI does not switch Ollama on."""
     name = client.chosen_model()
     if not name:
         raise RuntimeError("No Ollama model is chosen: open Ollama's set-up and choose or download one.")
-    if not server.start():
-        raise ConnectionError(server.no_answer())
+    if not client.is_running():
+        raise ConnectionError(f"{server.no_answer()} Switch it on in the toolbar, or choose one of ELI's own models.")
+    return name
+
+
+def load(name: str) -> OllamaModel:
+    from eli.core.runtime_settings import load_runtime_settings
     saved = load_runtime_settings() or {}
     return OllamaModel(name, int(saved.get("n_ctx") or 0) if saved.get("n_ctx_model") == name else 0)

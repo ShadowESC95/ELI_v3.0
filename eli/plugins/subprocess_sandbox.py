@@ -399,11 +399,11 @@ def popen(argv: Sequence[str], *, allow_network: bool = False,
     if plan.get("temp"):
         weakref.finalize(proc, shutil.rmtree, plan["temp"], True)
     if os.name == "nt":
-        proc.job = _windows_job(proc)  # type: ignore[attr-defined]
+        proc.job = windows_job(proc)  # type: ignore[attr-defined]
     return proc
 
 
-def _windows_job(proc: subprocess.Popen):
+def windows_job(proc: subprocess.Popen):
     """A job object that ends the child and everything it starts when it is closed (stop, or ELI exiting:
     an npx server's node outlived TerminateProcess on npx). None where it cannot be made."""
     try:
