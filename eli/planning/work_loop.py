@@ -20,7 +20,8 @@ import os
 import re
 import threading
 import time
-from typing import Any, Dict, List
+from pathlib import Path
+from typing import Any, Dict, List, Set
 
 from eli.utils.log import get_logger
 
@@ -383,13 +384,15 @@ def _founded(goal, work: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]
     """The plan, unless it would write a number nobody gave: one in neither the task nor what the steps gave, and not
     worked out from those. The model gives the sum and ELI works it out."""
     from eli.cognition import gguf_inference
-    from eli.cognition.output_governor import numbers_in, plain_number, worked_out
+    from eli.cognition.output_governor import numbers_in
+    from eli.core.calculator import plain_number, worked_out
     from eli.execution.route_contracts import changes_something
     from eli.planning.goal_execution import own_goal_kind
     calculates = plan.get("action") == "CALCULATE"
     if not plan.get("ok") or own_goal_kind(goal) or not (calculates or changes_something(plan["action"])):
         return plan
-    given = "\n".join([str(goal.objective or goal.title), *_asked_for(goal), *(str(s.get("detail") or "") for s in work["steps"]),
+    given = "\n".join([str(goal.objective or goal.title), *_asked_for(goal),
+                       *(str(s.get("detail") or "") for s in work["steps"] if s.get("action") != _THINKS),
                        _there_now(goal, goal.objective or goal.title), time.strftime("%Y-%m-%d %H:%M")])
     writes, known = "\n".join(str(v) for v in plan["args"].values()), numbers_in(given)
     unknown = {**plan, "ok": False, "reason": "not carried out: a number in it is in neither the task nor what the steps gave"}
@@ -422,17 +425,18 @@ def _founded(goal, work: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]
 
 
 def _new(work: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
-    """The plan, unless a step did the very same and nothing has changed since: the planner is told so, where the task
-    ended at the first repeated step."""
+    """The plan, unless a step did the very same and nothing has changed since, or it would think again when nothing has come
+    in since it last did: the planner is told so ("again": which step), where the task ended at the first repeated step."""
     from eli.execution.route_contracts import changes_something
     for n, s in reversed(list(enumerate(work["steps"], 1))):
-        if s.get("outcome") == "done" and _same_as(s) == _same_as(plan):
-            return {**plan, "ok": False, "reason": f"not carried out: step {n} did exactly this, and nothing has changed since. What it gave is above."}
+        if s.get("outcome") == "done" and (_same_as(s) == _same_as(plan) or n == len(work["steps"]) and plan.get("action") == _THINKS == s.get("action")):
+            return {**plan, "ok": False, "again": n, "reason": f"not carried out: step {n} did exactly this, and nothing has changed since. What it gave is above."}
         if s.get("outcome") == "done" and changes_something(s.get("action")):
             break
     return plan
 
 
+_THINKS = "WORK_OUT"
 _A_TASK = "task"
 _IN_AN_APP = ("OPEN_APP", "FOCUS_APP", "COMPUTER_USE")
 _OWNER = "owner"
@@ -504,6 +508,18 @@ def _went(work: Dict[str, Any], step: Dict[str, Any]) -> None:
     work["way"] = {}
 
 
+def _cannot_be_next(goal, work: Dict[str, Any], thing: str) -> Set[str]:
+    """The actions the next step can't be: the one that failed twice alike and, while a file still asked for is not there,
+    what writes somewhere it can't be told (UNDO only puts back): a model asked to write a name to a file put it in ELI's notes."""
+    from eli.cognition.action_values import PLACES
+    from eli.execution.effectors.registry import facet_values, facets_of
+    out = {_tried_twice(work["steps"])}
+    if any(not path.exists() for path in _named(goal, thing)):
+        out |= {a for a, does in facet_values("effect").items() if does in ("local-file-write", "memory-write")
+                and a != "UNDO" and not any(k in PLACES for k in facets_of(a).get("takes") or {})}
+    return out
+
+
 def _plan_next(goal, work: Dict[str, Any]) -> Dict[str, Any]:
     """The next step, chosen from what the steps so far gave: the owner's own words, the way it was done before, or
     goal_execution.plan_goal. A goal worked over time can no more invent an action than a message can."""
@@ -523,8 +539,27 @@ def _plan_next(goal, work: Dict[str, Any]) -> Dict[str, Any]:
         + (f"What is there now:\n{now}\n" if (now := _there_now(goal, "\n".join(left))) else "") +
         "The answer is the one action that comes next towards the first of these. What an argument needs to say and no "
         "step has given yet has to be found out first, by the action that finds it out.")
-    plan = _as_before(goal, work, so_far, left[0]) or plan_goal(goal, towards=left[0], without=_tried_twice(work["steps"]), so_far=so_far)
-    return _founded(goal, work, _new(work, plan))
+    cannot = _cannot_be_next(goal, work, "\n".join(left))
+    plan = _new(work, _as_before(goal, work, so_far, left[0]) or plan_goal(goal, towards=left[0], without=cannot, so_far=so_far))
+    if plan.get("again"):
+        n = plan["again"]
+        told = (f"{so_far}\nDONE ALREADY, so it is not what comes next: {_step_words(plan)}. Step {n} did it, and it gave:\n"
+                f"{_read_back(work['steps'][:n])[-1]}\nWhat comes next makes use of that, or gets what it does not give.")
+        plan = _new(work, plan_goal(goal, towards=left[0], without=cannot, so_far=told))
+    return _founded(goal, work, _as_told(goal, plan))
+
+
+def _as_told(goal, plan: Dict[str, Any]) -> Dict[str, Any]:
+    """A step that makes a file the task names, where there is none yet, is what was asked for, however undecided the model was
+    between the ways to make it: the right last step of a task waited for the owner at "a 13% chance"."""
+    from eli.cognition.action_values import PLACES
+    from eli.execution.effectors.registry import facets_of
+    made = [Path(str(plan["args"][k])).expanduser() for k in PLACES if (plan.get("args") or {}).get(k)]
+    named = _named(goal, goal.objective or goal.title)
+    if (plan.get("ok") and made and all(at in named and not at.exists() for at in made)
+            and facets_of(plan["action"]).get("effect") == "local-file-write"):
+        return {**plan, "chance": 1.0}
+    return plan
 
 
 def may_work_on(goal, mode: str = "goal_driven") -> bool:
@@ -634,7 +669,7 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
     work.pop("agreed", None)
 
     step = {"at": time.time(), "action": plan.get("action"), "args": plan.get("args") or {}, "outcome": _RUNNING, "detail": "",
-            "before": _state_of(goal), "lessons": plan.get("lessons") or {}}
+            "before": _state_of(goal), "lessons": plan.get("lessons") or {}, "sure": plan.get("sure")}
     if any(s["outcome"] == _REFUSED and (s["action"], s["args"]) == (step["action"], step["args"]) for s in steps):
         work.update(status="stopped", stop_reason="the only way on it finds is one the owner said no to")
         _learn_from(goal, work)
@@ -642,6 +677,9 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
         out.update(outcome="stopped", status="stopped", detail=work["stop_reason"])
         return out
 
+    if plan.get("action") == _THINKS:
+        plan = {**plan, "args": {**plan["args"], "known": f"The task: {goal.objective or goal.title}\n{_what_happened(work)}\n"
+                                                          f"{_there_now(goal, goal.objective or goal.title)}"}}
     steps.append(step)
     if not dry_run:
         _persist(goal, work)
@@ -729,12 +767,16 @@ def _weigh(goal, work: Dict[str, Any], out: Dict[str, Any]) -> bool:
 def _learn_from(goal, work: Dict[str, Any]) -> None:
     """A finished task checks the lessons of the earlier tasks its planner was shown, then is one itself: how each
     thing it asked for was done, or why it was given up and what was tried."""
-    from eli.planning.goal_execution import own_goal_kind
+    from eli.planning.goal_execution import own_goal_kind, step_turned_out
     from eli.runtime import lessons
     shown, done = work.pop("shown", None) or [], work["status"] == "done"
     if own_goal_kind(goal):
         return
     try:
+        for n, s in enumerate(work["steps"], 1):
+            helped = s.get("outcome") == "done" and (done or n in work["met"].values())
+            if helped or s.get("outcome") in ("failed", "error", "unplannable", _REFUSED):   # the rest say nothing either way
+                step_turned_out(goal.goal_id, s, helped, "the task was done with it" if helped else str(s.get("outcome")))
         for lid in shown:
             lessons.record_outcome(lid, done)
         how = ([f"{thing}: {_step_words(work['steps'][n - 1])}" for thing, n in work["met"].items()] if done

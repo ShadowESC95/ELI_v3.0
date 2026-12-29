@@ -10,6 +10,8 @@ from datetime import date, timedelta
 import re
 from typing import Any, Iterable, Optional, Tuple
 
+from eli.core import calculator
+
 _ISO = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
 _NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
                  "nine": 9, "ten": 10}
@@ -92,30 +94,15 @@ _BINARY = re.compile(
 _REMAINDER = re.compile(rf"\bremainder\s+(?:when|of)\s+{_NUMBER}\s+(?:is\s+)?divided\s+by\s+{_NUMBER}", re.I)
 _PERCENT = re.compile(rf"{_NUMBER}\s*(?:%|percent)\s+of\s+{_NUMBER}", re.I)
 _OF_TWO = re.compile(rf"\b(sum|product|average)\s+of\s+{_NUMBER}\s+and\s+{_NUMBER}", re.I)
-_LARGEST_POWER = 1024
+_SIGN = {"plus": "+", "sum": "+", "minus": "-", "times": "*", "multiplied": "*", "product": "*", "divided": "/", "mod": "%", "modulo": "%",
+         "%": "% of"}
 
 
-def _worked(op: str, a: float, b: float) -> Optional[float]:
-    op = op.strip().lower().split()[0]
-    if op in ("+", "plus", "sum"):
-        return a + b
-    if op in ("-", "minus"):
-        return a - b
-    if op in ("*", "×", "times", "multiplied", "product"):
-        return a * b
-    if op == "average":
-        return (a + b) / 2
-    if op in ("÷", "divided"):
-        return a / b if b else None
-    if op in ("mod", "modulo"):
-        return a % b if b else None
-    if op == "^":
-        return a ** b if abs(b) <= _LARGEST_POWER else None
-    return None
-
-
-def _shown(n: float) -> str:
-    return str(int(n)) if float(n).is_integer() else f"{n:.10g}"
+def _worked(op: str, a: str, b: str) -> str:
+    """What two numbers of a message come to; "" when they can't be worked out."""
+    said = op.strip().lower().split()[0]
+    comes_to = calculator.worked_out(f"({a} + {b}) / 2" if said == "average" else f"{a} {_SIGN.get(said, said)} {b}")
+    return "" if comes_to is None else calculator.plain_number(comes_to)
 
 
 def worked_out(text: Any) -> str:
@@ -127,17 +114,10 @@ def worked_out(text: Any) -> str:
     if when:
         lines.append(f"{date_offset(said)[0]} {date_offset(said)[1]:+d} days is {when}")
     bare = _ISO.sub(" ", said)
-    for a, b in _REMAINDER.findall(bare):
-        if float(b):
-            lines.append(f"{a} divided by {b} leaves a remainder of {_shown(float(a) % float(b))}")
-    for a, b in _PERCENT.findall(bare):
-        lines.append(f"{a}% of {b} is {_shown(float(a) * float(b) / 100)}")
-    for op, a, b in _OF_TWO.findall(bare):
-        lines.append(f"the {op.lower()} of {a} and {b} is {_shown(_worked(op, float(a), float(b)))}")
-    for a, op, b in _BINARY.findall(bare):
-        value = _worked(op, float(a), float(b))
-        if value is not None:
-            lines.append(f"{a} {' '.join(op.split())} {b} = {_shown(value)}")
+    lines += [f"{a} divided by {b} leaves a remainder of {left}" for a, b in _REMAINDER.findall(bare) if (left := _worked("mod", a, b))]
+    lines += [f"{a}% of {b} is {_worked('% of', a, b)}" for a, b in _PERCENT.findall(bare)]
+    lines += [f"the {op.lower()} of {a} and {b} is {_worked(op, a, b)}" for op, a, b in _OF_TWO.findall(bare)]
+    lines += [f"{a} {' '.join(op.split())} {b} = {value}" for a, op, b in _BINARY.findall(bare) if (value := _worked(op, a, b))]
     return "; ".join(dict.fromkeys(lines))
 
 

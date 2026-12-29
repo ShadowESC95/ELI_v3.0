@@ -46,6 +46,7 @@ from datetime import datetime
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
+from eli.core.calculator import IN_WORDS, as_written, worked_out
 from eli.execution.routing._helpers import _is_likely_url, _mk, _normalize_url
 from eli.utils.platform_compat import known_user_dir
 from eli.utils.log import get_logger
@@ -1793,18 +1794,17 @@ _WHERE_KEPT = re.compile(r"^\W*where\b.*\b(?:stored|kept|saved|held|comes?\s+fro
 
 
 _A_SUM = re.compile(r"^(?:(?:and|so|ok|eli|please|what(?:'?s|\s+is)?|how\s+much\s+is|calculate|compute|solve|work\s+out|"
-                    r"tell\s+me|the\s+sum(?:\s+of)?)\b[\s,:]*)*(?P<sum>[-(\d][\d\s.,+*×÷()x/−-]*?)\s*[=?.!]*$", re.I)
+                    r"tell\s+me|the\s+sum(?:\s+of)?)\b[\s,:]*)*(?P<sum>(?=.*\d)(?:[\d\s.,+*^×÷()/−√²³°%-]|x\b|percent\b|of\b|deg(?:rees?)?\b|"
+                    + "|".join(rf"{name}\b" for name in re.findall(r"[a-z]\w+", IN_WORDS)) + r")+?)\s*[=?.!]*$", re.I)
 
 
 def sum_asked(text: str) -> str:
-    """The sum a message asks for, as Python writes it; "" when it is none."""
-    from eli.cognition.output_governor import worked_out
+    """The sum a message asks for, as the calculator reads it; "" when it is none."""
     found = _A_SUM.match(" ".join(str(text or "").split()))
     if not found:
         return ""
-    said = re.sub(r"(?<=\d),(?=\d{3}\b)", "", found.group("sum"))
-    said = re.sub(r"\s[x×]\s|×", " * ", said, flags=re.I).replace("÷", " / ").replace("−", "-")
-    return " ".join(said.split()) if re.search(r"[+*]|\s[-/]\s", said) and worked_out(said) is not None else ""
+    said = as_written(re.sub(r"\s[x×]\s", " * ", found.group("sum"), flags=re.I))
+    return said if re.search(r"[+*]|\s[-/]\s|\w\(", said) and worked_out(said) is not None else ""
 
 
 def route_report_question(text: str, raw: str, low: str, text_l: str) -> Optional[Dict[str, Any]]:

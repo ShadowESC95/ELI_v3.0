@@ -96,11 +96,13 @@ def _h_move_or_copy(a: str, args: Any) -> Dict[str, Any]:
 
 
 def _into_the_trash(path: Path) -> bool:
-    """Whether the system's trash took it. Nothing here removes a file for good."""
+    """Whether the system's trash took it. Nothing here removes a file for good. The trash is made in the account's data
+    folder, which a new account does not have yet, and Qt makes the one and not the other."""
     from eli.runtime.undo import keep
     keep(path, gone=True)
     try:
-        from PySide6.QtCore import QFile
+        from PySide6.QtCore import QFile, QStandardPaths
+        Path(QStandardPaths.writableLocation(QStandardPaths.GenericDataLocation)).mkdir(mode=0o700, parents=True, exist_ok=True)
         return bool(QFile.moveToTrash(str(path)))
     except ImportError:   # ELI without its window
         gio = find_program("gio")

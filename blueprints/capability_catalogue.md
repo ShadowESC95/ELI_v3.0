@@ -10,8 +10,8 @@
 > conversational summaries of a 233,520-line project (`eli/`, 638 Python files, measured at 3.0.167) keep undershooting; this is the
 > persisted, exhaustive map.
 >
-> **Method.** Action list comes from the live `capability_manifest.json` (**245**
-> entries; 215 routable, 244 in the executor's supported list, 245 in either),
+> **Method.** Action list comes from the live `capability_manifest.json` (**246**
+> entries; 215 routable, 245 in the executor's supported list, 246 in either),
 > verified against the `executor_enhanced.py` dispatch. **The always-current,
 > auto-generated action list with activation phrases is
 > `capabilities_and_actions.md`** — this catalogue is the deeper module-level read.
@@ -23,9 +23,9 @@
 
 ---
 
-## Headline finding: 245 is real but aliased
+## Headline finding: 246 is real but aliased
 
-The manifest's 245 entries are honest (*measured* by `capability_sync`, not asserted)
+The manifest's 246 entries are honest (*measured* by `capability_sync`, not asserted)
 but inflated by **alias families** — multiple action names routing to one
 behaviour. Collapsed, there are roughly **~110 distinct capabilities**. Alias
 families are grouped below so the real surface is visible.
@@ -141,6 +141,7 @@ families are grouped below so the real surface is visible.
 | `EXPLAIN_LAST_RESPONSE`, `EXPLAIN_LAST_FAILURE`, `NAME_SOURCE_AUDIT`, `ROUTING_FAULT_EXPLAIN` | Explain the last answer/failure, the source of your name, or a routing fault. |
 | `HARDWARE_PROFILE`, `GPU_STATUS`, `GET_STATUS`, `AWARENESS_STATUS` | Hardware/GPU/general/awareness status. |
 | `EXPLAIN_GGUF_DIAGNOSTICS`, `EXPLAIN_FAILURE_LOG`, `TIMESTAMP_DIAG`, `ORCHESTRATION_STATUS` | GGUF load/inference compatibility report / the executor failure log / real clock and timestamp diagnostics / the agent DAG's layers, dependencies and last run. |
+| `CALCULATE`, `WORK_OUT` | A sum ELI does itself (powers, roots, sin/cos/tan, logarithms, factorials, percentages, physical constants: the Labs calculator) / something thought out as a step of a task ELI works through by itself (never offered for a message). |
 | `HELP`, `LIST_CAPABILITIES` | Help / list the capability surface. |
 
 ## 11. Memory & identity
@@ -337,7 +338,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `reranker.py` | 218 | Candidate reranking (token overlap, source priority, and how readily a memory comes to mind when the recall worked it out). |
 | `introspection_agent.py` | 119 | Wraps introspection for the bus (pipeline/memory/runtime/audit). |
 | `llm_intent.py` | 516 | LLM intent parsing fallback (GGUF, cached). |
-| `action_values.py` | 105 | What an action's arguments may hold, read from their declared words, and a model's lengths, times, days, places and files held to what the user said. |
+| `action_values.py` | 125 | What an action's arguments may hold, read from their declared words, and a model's lengths, times, days, places and files held to what the user said. |
 
 ## Inference
 | Module | LOC | Role |
@@ -367,7 +368,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## Output governance (consolidated this session)
 | Module | LOC | Role |
 |---|---|---|
-| `output_governor.py` | 1417 | **Canonical** governance: sanitize, role-prefix/identity-drift repair, self↔user confusion repair, style cleanup, confabulation detection, quality scoring, memory-worthiness, GGUF-artifact cleaning (`clean_gguf_artifacts`), evidence validation. |
+| `output_governor.py` | 1378 | **Canonical** governance: sanitize, role-prefix/identity-drift repair, self↔user confusion repair, style cleanup, confabulation detection, quality scoring, memory-worthiness, GGUF-artifact cleaning (`clean_gguf_artifacts`), evidence validation. |
 | `tone_analyzer.py` | 323 | Analyses recent user turns → tone preferences ELI adapts to over time. |
 
 ## Profile
@@ -613,7 +614,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `explicit_output_contract.py` | 78 | Exact-answer formatting from the model's own output, applied conservatively. |
 | `prompt_dedupe.py` | 86 | One copy of each line of evidence or dialogue per prompt. |
 | `self_claims.py` | 2814 | What ELI may say about its own workings, and the record it says it from. |
-| `supplied_in_message.py` | 224 | What a message brings with it: facts to reason from, and text that is material rather than orders. |
+| `supplied_in_message.py` | 204 | What a message brings with it: facts to reason from, and text that is material rather than orders. |
 | `reply_check.py` | 109 | Whether what the model wrote is a reply a person can be shown. |
 | `affect_state.py` | 280 | The user's affect as a latent state, read through its observations. |
 | `curiosity.py` | 80 | What ELI is curious about, measured. |
@@ -666,6 +667,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `effectors/status_reports.py` | 321 | Self-contained diagnostic and status actions. |
 | `effectors/system_intel.py` | 97 | What a GPU reading means, as facts (`gpu_use_facts`). |
 | `effectors/system_open.py` | 222 | Opening settings panels, the browser, the file manager, the media hub. |
+| `effectors/thinking.py` | 32 | `WORK_OUT`: a step of ELI's own work that is thought and nothing else. |
 | `effectors/timers.py` | 86 | `SET_ALARM`, `SET_TIMER`. |
 | `effectors/tts_speech.py` | 30 | `SPEAK`, replying where the words were played or why not; speech itself is `perception/tts_router.py`'s. |
 | `effectors/voice_input.py` | 153 | `DICTATE`, `LISTEN_FOR_COMMAND`, STT and voice diagnostics. |
@@ -736,6 +738,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `moe_offload.py` | 161 | Keeps a mixture-of-experts model's expert tensors in RAM and everything else on the GPU. |
 | `singleton_refs.py` | 54 | Keeps `None`, `True` and `False` from being freed by an extension that drops references to them. |
 | `when.py` | 89 | Natural-language "when" parsing for scheduling times. |
+| `calculator.py` | 130 | ELI's one calculator: the Labs tab, the CALCULATE action, the sums in a message and a task's figures. |
 | `model_folders.py` | 266 | Where ELI looks for models, in one place: ELI's own folders, the folders of the models the settings name, the folder of the model loaded now, and the folders the user names (the `model_dirs` setting, `ELI_MODEL_DIRS`). |
 
 ## `memory/`
@@ -781,8 +784,8 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `proposal_adapters.py` | 123 | Adapters that make proposal execution results look like `subprocess.CompletedProcess`. |
 | `proposal_memory_bridge.py` | 64 | Bridge that records proposal outcomes into memory through safe calls. |
 | `proposal_models.py` | 48 | `ProposalRecord`: kind, payload, source, priority. |
-| `goal_execution.py` | 226 | One step of a goal: planned, put to the authority gate, run, recorded. |
-| `work_loop.py` | 959 | Works a goal step by step until each thing it asks for is shown to be done. |
+| `goal_execution.py` | 245 | One step of a goal: planned, put to the authority gate, run, recorded. |
+| `work_loop.py` | 1001 | Works a goal step by step until each thing it asks for is shown to be done. |
 
 ## `coding/`
 | Module | Lines | Role |
@@ -883,9 +886,9 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `widgets/eli_face.py` | 230 | ELI's animated face — a procedural 2D face that shows the tone_adaptor's emotion. |
 | `widgets/ollama_model_selector.py` | 124 | Ollama in the toolbar: its on/off switch, its models, and its set-up window. |
 | `widgets/voice_downloader.py` | 283 | Voice library browser — ELI's Kokoro voices, by accent, gender and grade. |
-| `labs/_common.py` | 235 | Shared imports and helpers of the Labs tabs. |
+| `labs/_common.py` | 105 | Shared imports and helpers of the Labs tabs. |
 | `labs/bg_worker.py` | 37 | Background worker thread (test review). |
-| `labs/calculator_tab.py` | 171 | Calculator tab. |
+| `labs/calculator_tab.py` | 153 | Calculator tab. |
 | `labs/code_runner.py` | 35 | Background code-runner thread. |
 | `labs/container.py` | 128 | `LabsTab`, the container that hosts every Labs sub-tab. |
 | `labs/file_chat_tab.py` | 132 | File Chat tab. |

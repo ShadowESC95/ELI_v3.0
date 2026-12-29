@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from eli.gui.labs._common import (
     _LABS_PLOT_DIR, _LABS_PLOT_FILES, _labs_plot_literal,
-    PHYSICS_CONSTANTS, PHYSICS_VALUES,
+    PHYSICS_CONSTANTS,
 )
 from eli.gui.labs.code_runner import _CodeRunnerThread
 from eli.gui.labs.bg_worker import _BgWorker
@@ -30,5 +30,5 @@ __all__ = [
     "_CalculatorTab", "_PhysicsTab", "_ReportTab", "_FileChatTab",
     "_WorkspacesTab", "_SimIDETab", "_OrchestrationTab", "_TestReviewTab",
     "_LABS_PLOT_DIR", "_LABS_PLOT_FILES", "_labs_plot_literal",
-    "PHYSICS_CONSTANTS", "PHYSICS_VALUES",
+    "PHYSICS_CONSTANTS",
 ]

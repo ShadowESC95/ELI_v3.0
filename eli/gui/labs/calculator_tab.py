@@ -1,6 +1,7 @@
 """ELI Labs — Calculator tab.
 Shared preamble (Qt binding, plot paths, physics tables) lives in eli.gui.labs._common."""
 from __future__ import annotations
+from eli.core.calculator import CONSTANTS, FUNCTIONS, as_written, plain_number, work_out
 from eli.gui.labs._common import *  # noqa: F401,F403
 
 
@@ -98,11 +99,7 @@ class _CalculatorTab(QWidget):
     def _insert_constant(self, row: int, col: int):
         item = self._const_table.item(row, 0)
         if item:
-            sym = item.text()
-            key_map = {"ħ": "hbar", "ε₀": "eps0", "μ₀": "mu0", "kB": "kB",
-                       "NA": "NA", "me": "me", "mp": "mp", "a₀": "a0"}
-            key = key_map.get(sym, sym)
-            self._display.setText(self._display.text() + key)
+            self._display.setText(self._display.text() + as_written(item.text()))
 
     def _btn_pressed(self, lbl: str):
         cur = self._display.text()
@@ -142,21 +139,15 @@ class _CalculatorTab(QWidget):
         expr = self._display.text().strip()
         if not expr:
             return
-        env = {**PHYSICS_VALUES,
-               "sqrt": math.sqrt, "sin": math.sin, "cos": math.cos,
-               "tan": math.tan, "log": math.log, "log10": math.log10,
-               "exp": math.exp, "factorial": math.factorial,
-               "abs": abs, "round": round, "pow": pow,
-               "e": math.e}
-        if _NP:
-            env.update({"np": np, "array": np.array, "linspace": np.linspace})
         try:
-            safe_expr = expr.replace("^", "**")
-            result = eval(safe_expr, {"__builtins__": {}}, env)  # noqa: S307
+            if _NP and re.search(r"\b(?:np|array|linspace)\b", expr):   # arrays, which only this tab has
+                result = eval(as_written(expr), {"__builtins__": {}}, {  # noqa: S307
+                    **CONSTANTS, **FUNCTIONS, "np": np, "array": np.array, "linspace": np.linspace})
+            else:
+                result = plain_number(work_out(expr))
             self._result.setText(f"= {result}")
             entry = f"{expr} = {result}"
             self._history.insert(0, entry)
             self._hist_list.insertItem(0, entry)
         except Exception as ex:
             self._result.setText(f"Error: {ex}")
-

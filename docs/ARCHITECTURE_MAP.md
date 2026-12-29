@@ -15,8 +15,8 @@
 |---|---|
 | `eli/` Python | **216,791 lines** · **662 modules** |
 | `api/server.py` | **5,837 lines** (FastAPI web app + dashboard) |
-| `capability_manifest.json` | **245** total actions |
-| Doc-routable (`routable` ∨ `in_supported_list`) | **245** |
+| `capability_manifest.json` | **246** total actions |
+| Doc-routable (`routable` ∨ `in_supported_list`) | **246** |
 | Executor `SUPPORTED_ACTIONS` | **244** |
 | Router-routable (`routable` flag) | **215** |
 | User data dir (installed or packaged) | `~/.local/share/ELI_v3` (Linux) · `%LOCALAPPDATA%/ELI_v3` · `~/Library/Application Support/ELI_v3` |
@@ -31,12 +31,12 @@ files (`engine.py` ~15k, GUI god-file ~12k); v3 decomposes those into packages.
 | package | files | lines | notes |
 |---|---:|---:|---|
 | `eli/runtime/` | 106 | 42,260 | grounding, evidence, devices |
-| `eli/execution/` | 76 | 31,636 | router, executor, **42 effector modules** (228 registered actions) |
+| `eli/execution/` | 97 | 23,417 | router, executor, **43 effector modules** (229 registered actions) |
 | `eli/gui/` | 64 | 28,676 | **`main_window/`** + **`labs/`** |
 | `eli/cognition/` | 57 | 28,332 | bus, orchestrator, inference |
 | `eli/kernel/` | 23 | 18,157 | engine + **`stages/`** + pipeline_trace |
 | `eli/perception/` | 36 | 15,429 | STT, TTS, vision, gaze |
-| `eli/core/` | 36 | 14,182 | config, netguard, paths, load plan |
+| `eli/core/` | 35 | 13,494 | config, netguard, paths, load plan |
 | `eli/memory/` | 13 | 11,294 | memory.py + **retrieval.py**, claims, document index |
 | `eli/world/` | 38 | 8,185 | world, building, games, the feed a body reads |
 | `eli/plugins/` | 33 | 6,337 | bundled plugins |

@@ -83,6 +83,15 @@ def test_the_whole_disk_is_only_meant_when_it_is_named(home):
     assert as_said("LIST_DIR", {"path": "/"}, "list /") == {"path": "/"}
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="the data folder is the system's own there")
+def test_an_account_with_no_data_folder_yet_has_a_trash_too(home):
+    pytest.importorskip("PySide6.QtCore")
+    (home / "data").rmdir()
+    plans = home / "Documents" / "Boats" / "Harbour_Plans.txt"
+    assert execute("DELETE_FILE", {"path": str(plans)})["ok"] and not plans.exists()
+    assert (home / "data" / "Trash" / "files" / plans.name).read_text(encoding="utf-8") == "moorings"
+
+
 def test_a_deleted_file_goes_to_the_trash_and_undo_brings_it_back(home):
     plans = home / "Documents" / "Boats" / "Harbour_Plans.txt"
     done = execute("DELETE_FILE", {"path": "harbour plans.txt"})

@@ -9,10 +9,11 @@ invented capability unrepresentable rather than merely rejected after the fact.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
-from eli.cognition import llm_intent as li
+from eli.cognition import action_values, llm_intent as li
 
 
 def test_grammar_builds_over_the_live_catalogue():
@@ -122,7 +123,23 @@ def test_what_an_action_is_said_to_take_is_read_by_its_code():
 
 def test_a_step_of_its_own_work_is_one_action_and_may_be_a_command():
     own, asked = set(li._catalogue(own_step=True)), set(li._catalogue())
-    assert "SHELL_EXEC" in own - asked and {"MULTI_COMMAND", "EXECUTE_GOAL"} <= asked - own
+    assert {"SHELL_EXEC", "WORK_OUT"} <= own - asked and {"MULTI_COMMAND", "EXECUTE_GOAL", "GOAL_PROGRESS"} <= asked - own
+    from eli.runtime.authority_gate import mcp_grant_categories
+    assert "WORK_OUT" in li._INTERNAL_ACTIONS and not any("WORK_OUT" in given for given in mcp_grant_categories().values())
+
+
+def test_a_sum_is_figures_and_signs_and_nothing_else():
+    """A 4B model wrote "105 - 45 = (4 * ?)" as a sum."""
+    from eli.execution.effectors.registry import facets_of
+    words = facets_of("CALCULATE")["takes"]["sum"]
+    pattern = action_values.schema(words)["pattern"]
+    for fits in ("(105 - 45) / 4.5 + 2 * 3", "144 ** 0.5", "-3 + 5", "sqrt(144) * 2", "sin(radians(30))", "2 * pi * 4"):
+        assert re.search(pattern, fits), fits
+    for no_sum in ("105 - 45 = (4 * ?)", "the total", "/84/7", "", "42 crates", "sqrt 144"):
+        assert not re.search(pattern, no_sum), no_sum
+    assert action_values.rule("the sum in figures, with + - * sqrt pi") == (
+        r'"\"" ( [0-9(-] | "sqrt(" | "pi" ) ( [0-9. *+-] | "sqrt(" | "pi" )* "\""')
+    assert li._action_grammar(["CALCULATE"]) is not None
 
 
 def test_a_file_longer_than_a_short_answer_is_not_cut(monkeypatch):
@@ -132,8 +149,8 @@ def test_a_file_longer_than_a_short_answer_is_not_cut(monkeypatch):
 
     def answer(prompt, **kw):
         given.update(kw)
-        if "AREAS:" in kw["system"]:
-            return '{"next": "write it", "area": "Files & notes", "confidence": 0.9}'
+        if '"next"' in kw["system"]:
+            return '{"next": "write it", "action": "CREATE_FILE", "confidence": 0.9}'
         return '{"action": "CREATE_FILE", "args": {"path": "/x/a.txt", "content": "%s"}, "confidence": 0.9}' % text
     monkeypatch.setattr(li.gguf_inference, "chat_completion", answer)
     monkeypatch.setattr(li.gguf_inference, "context_window", lambda: 32768)
@@ -144,21 +161,32 @@ def test_a_file_longer_than_a_short_answer_is_not_cut(monkeypatch):
     assert given["max_tokens"] < 500, "what a person says in a few words needs no more"
 
 
-def test_a_step_is_chosen_by_its_area_first_so_the_list_never_fills_the_window(monkeypatch):
+def test_a_step_is_named_first_so_the_list_never_fills_the_window(monkeypatch):
     """Every action with its arguments was 3,500 tokens of a 4,096 window: the list was cut in its middle, the answer
     after a few words, and a task ELI could do ended as "no action can"."""
     seen, answers = [], iter([
-        '{"next": "x", "area": "Media", "confidence": 0.9}', '{"next": "x", "action": "NO_ACTION_CAN", "args": {}, "confidence": 0.9}',
-        '{"next": "x", "area": "Files & notes", "confidence": 0.9}',
-        '{"next": "x", "action": "READ_FILE", "args": {"path": "/x/a.txt"}, "confidence": 0.9}'])
+        '{"next": "x", "action": "PLAY_MEDIA", "confidence": 0.9}', '{"action": "NO_ACTION_CAN", "args": {}, "confidence": 0.9}',
+        '{"next": "x", "action": "READ_FILE", "confidence": 0.9}',
+        '{"action": "READ_FILE", "args": {"path": "/x/a.txt"}, "confidence": 0.9}'])
     monkeypatch.setattr(li.gguf_inference, "chat_completion", lambda prompt, **kw: seen.append(kw["system"]) or next(answers))
-    out = li.next_step("read /x/a.txt", "")
+    out = li.next_step("read /x/a.txt", "", without={"WRITE_NOTE"})
     assert (out["action"], out["args"]) == ("READ_FILE", {"path": "/x/a.txt"})
-    assert "\nMedia: " in seen[0] and "\nMedia: " not in seen[2], "an area where nothing fits is not looked in again"
+    assert "\nPLAY_MEDIA: " in seen[0] and "\nPLAY_MEDIA: " not in seen[2], "what did not fit is not looked at again"
+    assert not any("\nWRITE_NOTE: " in system for system in seen)
+    assert seen[0].index("\nSHELL_EXEC: ") < seen[0].index("\nCOMPUTER_USE: "), "another app's window only when nothing does it directly"
     everything = len(li._catalogue_prompt_lines(li._catalogue(own_step=True), with_args=True))
-    assert max(map(len, seen)) < everything / 2
-    monkeypatch.setattr(li.gguf_inference, "chat_completion", lambda *a, **k: '{"next": "x", "area": "NO_ACTION_CAN", "confidence": 0.9}')
+    assert max(map(len, seen)) < everything * 0.6
+    monkeypatch.setattr(li.gguf_inference, "chat_completion", lambda *a, **k: '{"next": "x", "action": "NO_ACTION_CAN", "confidence": 0.9}')
     assert li.next_step("be happier", "")["action"] == "CHAT"
+
+
+def test_what_eli_can_do_to_itself_is_looked_at_only_when_it_is_meant(monkeypatch):
+    """Asked to run a program, a model ran ELI's own tests."""
+    seen, answers = [], iter(['{"next": "x", "action": "ELI_ITSELF", "confidence": 0.9}', '{"next": "x", "action": "RUN_TESTS", "confidence": 0.9}',
+                              '{"action": "RUN_TESTS", "args": {}, "confidence": 0.9}'])
+    monkeypatch.setattr(li.gguf_inference, "chat_completion", lambda prompt, **kw: seen.append(kw["system"]) or next(answers))
+    assert li.next_step("check that your own tests pass", "")["action"] == "RUN_TESTS"
+    assert "\nRUN_TESTS: " not in seen[0] and "\nELI_ITSELF: " in seen[0] and "\nRUN_TESTS: " in seen[1] and "\nELI_ITSELF: " not in seen[1]
 
 
 def test_resolver_still_returns_a_valid_shape_without_a_model(monkeypatch):

@@ -1,8 +1,9 @@
 """What an action's arguments may hold, and what a model wrote in them held to what the user said.
 
 The catalogue declares each argument in a few words (`takes`), and those words say what fits: "up, down or get" is one of
-three, "true to click it" is yes or no, "0 to 100" is a number. A model's answer is held to that (rule, schema): asked to
-"knock the sound down" one wrote "decrease", which no volume handler knows.
+three, "true to click it" is yes or no, "0 to 100" is a number, "in figures, with + - *" is those and nothing else. A
+model's answer is held to that (rule, schema): asked to "knock the sound down" one wrote "decrease", which no volume
+handler knows, and one wrote "105 - 45 = (4 * ?)" as a sum.
 
 A length, a time, a place and a file are the user's own (as_said). A model said "10" for ten minutes, and the timer rang
 after ten seconds.
@@ -12,10 +13,23 @@ from __future__ import annotations
 import json
 import re
 from difflib import get_close_matches
-from typing import Any, Dict, Tuple, Union
+from typing import Any, Dict, List, Tuple, Union
 
-_PLACES = ("path", "file", "folder", "to", "source", "paths")   # the arguments that are a file or folder
+from eli.core.calculator import FUNCTIONS
+
+PLACES = ("path", "file", "folder", "to", "source", "paths")   # the arguments that are a file or folder
 _ONE_VALUE = {"type": ["string", "number", "boolean", "null"]}
+
+
+
+
+def _signs(words: str) -> Tuple[str, List[str]]:
+    """What a value "in figures, with + - * sqrt pi" may hold beside figures: its signs, as a character class takes them (the
+    minus last), and its names, a function's with the bracket it opens."""
+    said = re.search(r"in figures, with (.+)", words)
+    parts = said.group(1).split() if said else []
+    names = [part + "(" * (part in FUNCTIONS) for part in parts if part[0].isalpha()]
+    return "".join(sorted({sign for part in parts if not part[0].isalpha() for sign in part}, key=lambda s: (s == "-", s))), names
 
 
 def may_be(words: str) -> Union[Tuple[Any, ...], range, None]:
@@ -31,7 +45,10 @@ def may_be(words: str) -> Union[Tuple[Any, ...], range, None]:
 
 def rule(words: str) -> str:
     """The grammar rule for such a value (`one` is any single one: llm_intent._action_grammar)."""
-    held = may_be(words)
+    held, (signs, names) = may_be(words), _signs(words)
+    if signs:
+        named = "".join(f' | "{name}"' for name in names)
+        return rf'"\"" ( [0-9(-]{named} ) ( [0-9. {signs}]{named} )* "\""'
     if held is None:
         return "one"
     if isinstance(held, range):
@@ -41,7 +58,10 @@ def rule(words: str) -> str:
 
 def schema(words: str) -> Dict[str, Any]:
     """The same as JSON Schema, for a server that takes that."""
-    held = may_be(words)
+    held, (signs, names) = may_be(words), _signs(words)
+    if signs:
+        named = "".join(f"|{re.escape(name)}" for name in names)
+        return {"type": "string", "pattern": f"^(?:[0-9(-]{named})(?:[0-9. {signs}]{named})*$"}
     if held is None:
         return _ONE_VALUE
     return {"type": "integer", "minimum": held[0], "maximum": held[-1]} if isinstance(held, range) else {"enum": list(held)}
@@ -56,7 +76,7 @@ def as_said(action: str, args: Dict[str, Any], text: str, before: str = "") -> D
     takes, makes = facets.get("takes") or {}, facets.get("makes") or ()
     for key, value in args.items():
         words = str(takes.get(key) or "")
-        if key in _PLACES and isinstance(value, (str, list)):
+        if key in PLACES and isinstance(value, (str, list)):
             value = _files(value, f"{text}\n{before}", key in makes)
         elif words.startswith("how long"):
             value = _length(value, text, 60 if key == "minutes" else 1)

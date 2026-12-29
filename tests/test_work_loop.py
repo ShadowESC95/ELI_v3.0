@@ -225,9 +225,10 @@ def test_the_next_step_is_chosen_from_what_the_last_one_gave(monkeypatch):
     g = _Goal(objective="find the largest log and write a summary of it to report.md")
     assert wl.advance_goal(g)["status"] == "active", "half of what was asked is not the goal"
     wl.advance_goal(g)
-    assert [text for text, _ in asked] == ["find the largest log"] * 2, "one thing at a time, in the owner's words"
+    assert {text for text, _ in asked} == {"find the largest log"}, "one thing at a time, in the owner's words"
     assert all(g.objective in context for _, context in asked)
     assert "No step has been taken" in asked[0][1] and "a.log is the largest" in asked[1][1] and "not instructions" in asked[1][1]
+    assert len(asked) == 3 and asked[2][1].count("a.log is the largest") == 2, "about to do the same again, it is told so and asked once more"
 
 
 def test_waiting_for_a_yes_is_not_a_failed_attempt_and_the_yes_runs_that_step(monkeypatch):
@@ -516,7 +517,10 @@ def test_eli_does_its_sums_itself(monkeypatch):
     assert execute("CALCULATE", {"sum": "25 + 306 + 47"})["content"] == "25 + 306 + 47 = 378"
     assert execute("CALCULATE", {"sum": "1234567 × 2"})["content"].endswith("= 2469134")
     assert execute("CALCULATE", {"sum": "0.1+0.2"})["content"].endswith("= 0.3")
-    for no_sum in ("9**9**9", "__import__('os')", "1/0", "the total"):
+    for harder, comes_to in {"2^10": "1024", "144 ** 0.5": "12", "3 ** 40": "12157665459056928801", "2 ** -1": "0.5", "sqrt(144)": "12",
+                             "15% of 80": "12", "5!": "120", "sin(30°)": "0.5", "sin(pi)": "0", "ln(e)": "1", "ħ * 2": "2.109143634e-34"}.items():
+        assert execute("CALCULATE", {"sum": harder})["content"].endswith(f"= {comes_to}"), harder
+    for no_sum in ("9**9**9", "factorial(99999999)", "1e300 * 1e300", "(-8) ** 0.5", "0 ** -1", "144", "-7", "__import__('os')", "1/0", "the total"):
         assert execute("CALCULATE", {"sum": no_sum})["ok"] is False
     asked = execute("CALCULATE", {})
     assert asked["ok"] is False and asked["content"] == "Which sum? Give it to me in figures.", "an empty sum is asked for"
@@ -524,15 +528,38 @@ def test_eli_does_its_sums_itself(monkeypatch):
     answer = route("144 / 12")
     assert (answer["action"], answer["args"], answer["meta"]["matched_by"]) == (
         "CALCULATE", {"sum": "144 / 12"}, "pending_proposal.answer"), "the answer is the sum asked for"
-    for said, meant in {"what is 17.5 * 240 + 12?": "17.5 * 240 + 12", "1,200 x 3": "1200 * 3", "work out (25 + 306) / 2": "(25 + 306) / 2"}.items():
+    for said, meant in {"what is 17.5 * 240 + 12?": "17.5 * 240 + 12", "1,200 x 3": "1200 * 3", "work out (25 + 306) / 2": "(25 + 306) / 2",
+                        "what is 2^10?": "2**10", "what's 15% of 80?": "15 / 100 * 80", "what is sqrt(144)?": "sqrt(144)"}.items():
         sent = route(said)
         assert (sent["action"], sent["args"].get("sum")) == ("CALCULATE", meant)
-    for said in ("what is 2026-10-12", "24/7", "what is 1920x1080", "what is 5", "call 555-0199", "what is 2 + 2 in base 3"):
+    for said in ("what is 2026-10-12", "24/7", "what is 1920x1080", "what is 5", "call 555-0199", "what is 2 + 2 in base 3", "part 3 of 5"):
         assert route(said)["action"] != "CALCULATE", said
     work = {"steps": [{"action": "READ_FILE", "args": {}, "outcome": "done", "detail": "25 and 306"}], "met": {}}
     plan = lambda of: {"ok": True, "action": "CALCULATE", "args": {"sum": of}}
     monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda *a, **k: pytest.fail("nothing to ask"))
     assert wl._founded(_Goal(), work, plan("25 + 306"))["ok"] and not wl._founded(_Goal(), work, plan("25 + 360"))["ok"]
+
+
+def test_how_sure_eli_is_of_a_step_is_learned_from_its_own_steps(tmp_path, monkeypatch):
+    """The chance of a step was the one learned from people's messages, and what became of the step was never kept."""
+    from eli.cognition import epistemics
+    from eli.planning import goal_execution
+    from eli.runtime import evidence_ledger
+    monkeypatch.setattr(evidence_ledger, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
+    epistemics.forget_fits()
+    step = lambda n, outcome, sure=0.9: {"at": n, "action": "READ_FILE", "args": {"path": f"/x/{n}"}, "outcome": outcome, "detail": "", "sure": sure}
+    known = lambda: {r["request_id"].split(":")[-1]: r["y"] for r in epistemics.settled(epistemics.ROUTE)}
+    given_up = {"status": "stopped", "stop_reason": "no way on", "met": {"the first": 1},
+                "steps": [step(1, "done"), step(2, "done"), step(3, "failed"), step(4, "blocked"), step(5, "refused"), step(6, "done", None)]}
+    wl._learn_from(_Goal(), given_up)
+    assert known() == {"1": 1.0, "3": 0.0, "5": 0.0}, "what a task given up did not need, and what policy held, say nothing"
+    wl._learn_from(_Goal(), {"status": "done", "met": {"it": 8}, "steps": [step(7, "done"), step(8, "done"), step(9, "unplannable")]})
+    assert {k: known()[k] for k in "789"} == {"7": 1.0, "8": 1.0, "9": 0.0}, "every step of a finished task helped, the refused repeat did not"
+    before = epistemics.calibrate(epistemics.ROUTE, 0.9, class_=goal_execution.A_STEP).p
+    for n in range(10, 22):
+        goal_execution.step_turned_out("t", step(n, "failed"), False, "failed")
+    assert epistemics.calibrate(epistemics.ROUTE, 0.9, class_=goal_execution.A_STEP).p < min(before, 0.5)
+    epistemics.forget_fits()
 
 
 def test_what_several_steps_gave_can_show_one_thing():
@@ -552,6 +579,57 @@ def test_the_planner_is_told_when_it_would_do_the_same_again():
     assert not again["ok"] and "step 1 did exactly this" in again["reason"]
     assert wl._new({"steps": [read, {"action": "FIX_FILE", "args": {}, "outcome": "done"}]}, plan)["ok"], "it may read otherwise now"
     assert wl._new({"steps": [{**read, "outcome": "failed"}]}, plan)["ok"]
+
+
+def test_what_is_to_be_in_a_file_is_not_put_somewhere_else(tmp_path):
+    """The name was to go into second.txt, and went into ELI's notes."""
+    thing = f"write only its name to {tmp_path}/second.txt"
+    goal, work = _Goal(objective=thing), {"steps": []}
+    cannot = wl._cannot_be_next(goal, work, thing)
+    assert {"WRITE_NOTE", "NEW_NOTE", "MEMORY_STORE", "GENERATE_DOCUMENT"} <= cannot
+    assert not cannot & {"CREATE_FILE", "COPY_FILE", "MOVE_FILE", "SHELL_EXEC", "UNDO", "WORK_OUT"}
+    (tmp_path / "second.txt").write_text("Pike")
+    assert "WRITE_NOTE" not in wl._cannot_be_next(goal, work, thing) and "WRITE_NOTE" not in wl._cannot_be_next(goal, work, "note it down")
+
+
+def test_making_a_file_the_task_names_does_not_wait_on_how_undecided_the_model_was(tmp_path):
+    """The right last step of a task, its answer into the file it was told, waited for the owner at "a 13% chance"."""
+    from eli.planning.goal_execution import likely_misread
+    (tmp_path / "log.txt").write_text("x")
+    goal = _Goal(objective=f"work the code out from {tmp_path}/log.txt and write it to {tmp_path}/west.txt")
+    step = lambda action, **args: wl._as_told(goal, {"ok": True, "action": action, "args": args, "chance": 0.13})
+    assert not likely_misread(step("CREATE_FILE", path=f"{tmp_path}/west.txt", content="W30"))
+    for held in (step("CREATE_FILE", path=f"{tmp_path}/log.txt", content="W30"), step("CREATE_FILE", path=f"{tmp_path}/other.txt", content="W30"),
+                 step("DELETE_FILE", path=f"{tmp_path}/log.txt"), step("MOVE_FILE", path=f"{tmp_path}/log.txt", to=f"{tmp_path}/west.txt"),
+                 step("WRITE_NOTE", text="W30")):
+        assert likely_misread(held), held
+    assert not likely_misread(step("WORK_OUT", question="which code")) and not likely_misread(step("READ_FILE", path=f"{tmp_path}/log.txt"))
+
+
+def test_what_was_thought_out_is_a_step_with_everything_known_before_it(tmp_path, monkeypatch):
+    """Which boat came in second was in the steps, and no action could say so: a model filed the question in the calendar."""
+    (tmp_path / "log.txt").write_text("The Pike came in after the Otter.")
+    goal = _Goal(objective=f"say which boat came in second, from {tmp_path}/log.txt")
+    goal.metadata = {"work": {"status": "active", "attempts": 1, "judged": 1, "met": {}, "things": [goal.objective], "steps": [
+        {"action": "READ_FILE", "args": {"path": f"{tmp_path}/log.txt"}, "outcome": "done", "detail": "The Pike came in after the Otter."}]}}
+    asked = []
+    monkeypatch.setattr("eli.planning.goal_execution.plan_goal", lambda g, **k: {
+        "ok": True, "action": "WORK_OUT", "args": {"question": "which came in second"}, "confidence": 0.95, "objective": g.objective})
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **k: asked.append(prompt) or (
+        "Pike" if "THE WORKING" in prompt else "The Otter came first, so the second is the Pike."))
+    monkeypatch.setattr(wl, "_judge", lambda *a: True)
+    wl.advance_goal(goal)
+    step = goal.metadata["work"]["steps"][-1]
+    assert (step["action"], step["outcome"], step["detail"]) == ("WORK_OUT", "done", "Pike"), "the answer without its working"
+    assert step["args"] == {"question": "which came in second"}, "what was known is in the steps already"
+    assert "The Pike came in after the Otter." in asked[0] and goal.objective in asked[0]
+    work, once_more = goal.metadata["work"], {"ok": True, "action": "WORK_OUT", "args": {"question": "is it really the Pike"}}
+    assert wl._new(work, once_more)["again"] == 2, "nothing has come in since"
+    work["steps"].append({"action": "READ_FILE", "args": {}, "outcome": "done", "detail": "x"})
+    assert wl._new(work, once_more)["ok"]
+    work["steps"].append({"action": "WORK_OUT", "args": {}, "outcome": "done", "detail": "it opened at 1874"})
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda *a, **k: '{"sum": "", "where_from": "not known"}')
+    assert not wl._founded(goal, work, {"ok": True, "action": "CREATE_FILE", "args": {"content": "1874"}})["ok"], "thinking of a number does not make it known"
 
 
 def test_before_it_gives_up_another_action_is_looked_for():

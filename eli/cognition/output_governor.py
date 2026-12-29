@@ -780,45 +780,6 @@ def numbers_in(text: str) -> List[float]:
     return [float(m.group(1).replace(",", "")) for m in _EV_NUM_RX.finditer(str(text or ""))]
 
 
-def plain_number(value: float) -> str:
-    """A number as a person writes it: 378, not 378.0, and 0.3, not 0.30000000000000004."""
-    return str(int(value)) if float(value).is_integer() else repr(round(float(value), 10))
-
-
-def worked_out(sum_said: str, known: Optional[List[float]] = None) -> Optional[float]:
-    """What a sum comes to, None when it is no sum or, given what is `known`, does not rest on it: what is added or
-    taken away has to be known, and only a factor (a count, an hour's minutes) may come from elsewhere."""
-    import ast
-    try:
-        tree = ast.parse(str(sum_said or "").strip(), mode="eval").body
-    except (SyntaxError, ValueError):
-        return None
-
-    def value(node, factor: bool = False):
-        """(what it comes to, whether a known number is in it)"""
-        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-            is_known = known is None or node.value in known
-            if not (is_known or factor):
-                raise ValueError("not known")
-            return node.value, is_known
-        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
-            inner, rests = value(node.operand, factor)
-            return -inner if isinstance(node.op, ast.USub) else inner, rests
-        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
-            scaled = isinstance(node.op, (ast.Mult, ast.Div))
-            (a, one), (b, other) = value(node.left, scaled), value(node.right, scaled)
-            if scaled and not factor and not (one or other):
-                raise ValueError("rests on nothing known")
-            return {ast.Add: lambda: a + b, ast.Sub: lambda: a - b, ast.Mult: lambda: a * b,
-                    ast.Div: lambda: a / b}[type(node.op)](), one or other
-        raise ValueError("no sum")
-    try:
-        comes_to, rests = value(tree)
-        return comes_to if rests else None
-    except (ValueError, ArithmeticError, RecursionError):
-        return None
-
-
 def _unsupported_figures(out: str, ev: str) -> List[str]:
     """Figures/designations in ``out`` absent from ``ev`` after unit conversion.
 

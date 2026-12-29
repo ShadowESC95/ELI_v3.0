@@ -720,6 +720,7 @@ The `eli/` package: **662 Python modules** in **25 packages**, each with what it
 ### `core/` (34)
 
 - `core/__init__.py`: Package marker.
+- `core/calculator.py`: ELI's one calculator: the Labs tab, the CALCULATE action, the sums in a message and the figures of a task are all worked out here.
 - `core/cognition_tunables.py`: Central registry of user-tunable cognition / knowledge-gathering parameters.
 - `core/confidence.py`: The one confidence-score to label mapping.
 - `core/config.py`: Configuration manager for ELI - thin shim over runtime_settings.
@@ -813,6 +814,7 @@ The `eli/` package: **662 Python modules** in **25 packages**, each with what it
 - `execution/effectors/system_intel.py`: System-intel effector: what a GPU reading means, as facts (gpu_use_facts).
 - `execution/effectors/system_open.py`: System-open effector — open settings panels, browser, file manager, media hub.
 - `execution/effectors/tasks.py`: Tasks effector: LIST_TASKS, CANCEL_TASK, RESCHEDULE_TASK, answered from the live pool via `eli.runtime.task_admin` (the GUI Tasks tab's path).
+- `execution/effectors/thinking.py`: WORK_OUT: a step of ELI's own work that is thought and nothing else (which came second, what rule the numbers follow).
 - `execution/effectors/timers.py`: Timers effector: SET_ALARM, SET_TIMER, TIMER_STATUS.
 - `execution/effectors/tts_speech.py`: TTS / speech effector: the SPEAK action.
 - `execution/effectors/voice_input.py`: Voice-input effector — DICTATE, LISTEN_FOR_COMMAND, STT/VOICE diagnostics.

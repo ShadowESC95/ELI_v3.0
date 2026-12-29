@@ -20,15 +20,19 @@ from eli.utils.platform_compat import open_file  # noqa: E402
 
 def _h_calculate(a, args):
     """A model adds up in its head and gets it wrong (25 + 306 + 47 was 288): ELI does the sum."""
-    from eli.cognition.output_governor import plain_number, worked_out
-    asked = " ".join(str(args.get("sum") or "").replace("×", "*").replace("÷", "/").replace("−", "-").split())
+    from eli.core.calculator import as_written, does_something, plain_number, work_out
+    asked = as_written(args.get("sum"))
     if not asked:
         msg = "Which sum? Give it to me in figures."
         return {"ok": False, "action": a, "error": "no sum given", "content": msg, "response": msg,
                 "awaiting": {"command": "work out {answer}", "action": a, "needs": "sum", "arg": "sum"}}
-    comes_to = worked_out(asked)
-    msg = f"{asked} = {plain_number(comes_to)}" if comes_to is not None else f"\"{asked}\" is not a sum I can work out."
-    return {"ok": comes_to is not None, "action": a, "content": msg, "response": msg}
+    try:
+        if not does_something(asked):
+            raise ValueError("there is nothing in it to work out")
+        msg, ok = f"{asked} = {plain_number(work_out(asked))}", True
+    except ValueError as why:
+        msg, ok = f"I can't work out \"{asked}\": {why}.", False
+    return {"ok": ok, "action": a, "content": msg, "response": msg}
 
 
 def _h_check_chronal_alignment(a, args):

@@ -49,6 +49,22 @@ def test_calculator_tab_has_inputs(qapp):
     assert isinstance(w, QWidget)
     assert fields, "the calculator has nowhere to type"
 
+    def shows(typed):
+        w._display.setText(typed)
+        w._evaluate()
+        return w._result.text()
+    w._display.clear()
+    for button in ("2", "+", "3", "="):
+        w._btn_pressed(button)
+    assert w._result.text() == "= 5"
+    w._display.clear()
+    w._btn_pressed("ħ")
+    assert shows(w._display.text() + " * 2") == "= 2.109143634e-34", "the ħ button wrote a name the calculator did not know"
+    assert shows("sqrt(144)") == "= 12" and shows("2^10") == "= 1024" and shows("15% of 80") == "= 12"
+    assert shows("9^9^9").startswith("Error"), "it held the window up for as long as the sum took"
+    pytest.importorskip("numpy")
+    assert shows("linspace(0, 1, 3) * 2") == "= [0. 1. 2.]"
+
 
 def test_settings_dialog_builds_deep_tree(qapp):
     from eli.gui.panels.settings import AdvancedSettingsDialog

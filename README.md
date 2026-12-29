@@ -61,7 +61,7 @@ of any kind. It's model-, user-, and hardware-agnostic by design.
 Beyond answering questions, it acts on your machine, remembers you across sessions, reports its own
 state from real runtime evidence rather than guessing, and can even read its own source, write and
 repair code, and fine-tune on your conversation history so it gets better at serving *you*.
-**245 capabilities** sit behind a single typed or spoken interface.
+**246 capabilities** sit behind a single typed or spoken interface.
 
 And because the model is *yours* and swappable, ELI's ceiling isn't fixed — it rises with the
 open-model frontier and the hardware you give it. The quality is a dial you control, not a
@@ -522,7 +522,7 @@ own can bring any other voice or recognition model. Each has a list on the Model
 - `eli/memory` — episodic, semantic, FAISS vector index, knowledge graph
 - `eli/planning` — goals, jobs, autonomy, proactive daemon, scheduling
 - `eli/execution` — router + executor + **`effectors/`**: a dispatch **registry** where each action
-  family is its own module. **228 actions across 42 effector modules** (of 244 `SUPPORTED_ACTIONS`);
+  family is its own module. **229 actions across 43 effector modules** (of 245 `SUPPORTED_ACTIONS`);
   adding a capability is a drop-in module + one `register()` call, never a god-file edit. Each
   module loads on its own, and a packaged build that is missing one fails its self-test
 - `eli/perception` — audio, screenshots, OS controller, TTS/STT

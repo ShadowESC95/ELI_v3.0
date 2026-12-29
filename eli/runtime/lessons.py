@@ -54,6 +54,7 @@ import os
 import re
 import sqlite3
 import time
+from contextlib import closing
 from typing import Any, Dict, List, Optional, Tuple
 
 from eli.utils.log import get_logger
@@ -411,21 +412,23 @@ def for_choosing(actions: List[str], *, limit: int = 3) -> Tuple[str, Dict[str, 
     that was decided before it was read."""
     if not showing():
         return "", {}
-    lines: List[str] = []
+    said: Dict[Tuple[str, str], List[str]] = {}
     shown: Dict[str, Dict[str, List[int]]] = {}
-    for action in dict.fromkeys(str(a).upper() for a in actions if a):
-        try:
-            rows = applicable(action, limit=limit, siblings=True)
-        except Exception:
-            log.debug("lessons not read for %s", action, exc_info=True)
-            continue
-        if rows:
-            shown[action] = {"direct": [r["id"] for r in rows if not r["transfer"]],
-                             "transfer": [r["id"] for r in rows if r["transfer"]]}
-            lines += [f"- {action}: {r['change']} (learned from: {r['trigger']})" for r in rows]
-    if not lines:
+    try:
+        with closing(_connect()) as conn:
+            for action in dict.fromkeys(str(a).upper() for a in actions if a):
+                rows = applicable(action, limit=limit, siblings=True, conn=conn)
+                if rows:
+                    shown[action] = {"direct": [r["id"] for r in rows if not r["transfer"]],
+                                     "transfer": [r["id"] for r in rows if r["transfer"]]}
+                for r in rows:
+                    said.setdefault((r["change"], r["trigger"]), []).append("any action" if r["applies_to"] == "*" else action)
+    except Exception:
+        log.debug("lessons not read", exc_info=True)
+    if not said:
         return "", {}
-    return "WHAT WENT WRONG BEFORE WITH THESE (each is checked on the steps it is shown for):\n" + "\n".join(lines), shown
+    return "WHAT WENT WRONG BEFORE WITH THESE (each is checked on the steps it is shown for):\n" + "\n".join(
+        f"- {', '.join(dict.fromkeys(these))}: {change} (learned from: {trigger})" for (change, trigger), these in said.items()), shown
 
 
 def showing() -> bool:
@@ -1075,7 +1078,7 @@ def _flagged(kind: str) -> List[Dict[str, Any]]:
 def _lever_for(kind: str, unit: str) -> str:
     """Which lever a flagged part gets."""
     from eli.cognition import epistemics as _ep
-    if kind == _ep.ROUTE and not unit.startswith(("parser", "llm_intent", "fallback", "pending_proposal")):
+    if kind == _ep.ROUTE and not unit.startswith(("parser", "llm_intent", "step", "fallback", "pending_proposal")):
         return PARSER_FIRST
     if kind == _ep.ANSWER and unit == "bus_fast":
         return HOLD

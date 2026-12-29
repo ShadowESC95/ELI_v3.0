@@ -16,7 +16,9 @@ eli/tools/registry/capabilities_doc.py does for the actions it describes):
             agent bus and chat path (kernel/stages/fast_actions)
   offered   False: never offered to the model's guess at an intent (a yes or no to something ELI
             asked, an internal step): it is reached through its own flow (cognition/llm_intent).
-            "asked": only for what a person says, not as a step of ELI's own work: it sets other actions going
+            "asked": only for what a person says, not as a step of ELI's own work: it sets other actions going, or tells
+            how that work goes. "step": only as such a step (a person who asks for it is answered in the chat, and an MCP
+            client is given it by name)
   explicit  only from the user's own words, never from a model's guess: it renames the user,
             changes ELI's setup or code, or erases data (cognition/llm_intent)
   by_name   given to an MCP client only by its name, never with its category: it reaches further than the rest of it.

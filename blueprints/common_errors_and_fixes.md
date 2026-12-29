@@ -2225,3 +2225,39 @@ what the action takes, and a length, time, day or place is the one the user said
 
 **Cause:** to list the names of the speech models ELI loaded the whole speech library, and PyTorch with it.
 **Fix:** the list is read from the one small file that holds it.
+
+## Working by itself, ELI put a file's text into its notes, or did something unrelated
+
+**Symptom:** "work out which boat came in second and write its name to second.txt" ended with a calendar entry or a note.
+"Run cost.py" ran ELI's own tests.
+**Cause:** ELI chose an area of its actions first, from their names alone, and only then an action. Nothing it could do was
+"think about this", so a small model filed the thinking under whatever came nearest.
+**Fix:** it chooses the action from what each one does and how often it has worked here. Thinking is a step of its own. A
+file that is asked for and not there yet can only be written by something that can be told where to write.
+
+## ELI stopped a task to ask about a step that was plainly right
+
+**Symptom:** the code was worked out and only had to be written to the file the task named, and ELI waited: "not sure this is what
+was meant (a 13% chance)". Thinking a question over waited too.
+**Cause:** the figure was how undecided the model was between several ways of doing the same thing, not how likely it was to be
+wrong, and it was corrected by what became of people's messages, never by what became of ELI's own steps.
+**Fix:** a step that only reads or thinks is never held for it, nor is making a file the task names where there is none yet. For
+the rest, how sure ELI is rests on how its own steps turned out: every finished or given-up task teaches it.
+
+## ELI could not work out a power, a root or a percentage, or said "144 = 144"
+
+**Cause:** the Labs tab had a calculator of its own, and ELI answered with a smaller one.
+**Fix:** there is one (`eli/core/calculator.py`). "what is 2^10", "15% of 80", "sqrt(144)" and "sin(30°)" are answered at once.
+Angles are in radians unless they are given in degrees. A number too long to write out is refused instead of holding ELI up, and
+the `ħ` button works.
+
+## How sure ELI was of its replies never changed
+
+**Symptom:** "how accurate are you?" listed readings and actions, and nothing about replies, memories or claims about you.
+**Cause:** the chance of a reply was kept on one rare path only, so "no, that's wrong" had nothing to be held against.
+**Fix:** every reply to you carries its chance, and your next message settles it with the memories and claims it rested on.
+
+## A file could not be put in the trash on a new account
+
+**Cause:** the trash is made in the account's data folder (`~/.local/share`), which does not exist until a program makes it.
+**Fix:** ELI makes the folder first.

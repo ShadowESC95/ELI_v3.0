@@ -94,7 +94,8 @@ def mcp_grants() -> Dict[str, list]:
 def _by_name_only(held: Dict[str, Any]) -> str:
     """Why an action comes with no category, "" when it does."""
     return ("ELI takes it from the owner's own words" if held.get("explicit")
-            else "it reaches further than the rest of its category" if held.get("by_name") else "")
+            else "it reaches further than the rest of its category" if held.get("by_name")
+            else "it is a step of ELI's own work" if held.get("offered") == "step" else "")
 
 
 def mcp_grant_categories() -> Dict[str, list]:

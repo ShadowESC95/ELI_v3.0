@@ -17,6 +17,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+from eli.core.calculator import IN_WORDS
 from eli.core.paths import project_root
 ELI_ROOT = project_root()
 OUT = ELI_ROOT / "blueprints" / "capabilities_and_actions.md"
@@ -225,7 +226,8 @@ _add("System status & info", "HARDWARE_PROFILE", "Detected hardware profile", "�
             **{f"{how} {of}{what}": {} for how in ("optimise", "optimize") for of in ("", "my ", "the ", "for my ", "for the ", "for this ") for what in ("model", "settings", "parameters", "config", "hardware", "hardware settings", "machine")},
             "apply hardware recommendation": {"apply": True}}, takes={"apply": "true to use its settings"})
 _add("System status & info", "GET_STATUS", "General status", "“status”", takes={})
-_add("System status & info", "CALCULATE", "Work out a sum exactly", "“what is 17.5 * 240 + 12”", shown="quick", direct=True, open=True, takes={"sum": "the sum in figures, with + - * / ( )"}, needs=("sum",))
+_add("System status & info", "WORK_OUT", "Work something out by thinking, from what the steps gave: an order, a rule, a comparison, which one is meant, the words of a text", "a step of ELI's own work", shown="quick", offered="step", takes={"question": "what is to be worked out"}, needs=("question",))
+_add("System status & info", "CALCULATE", "Work out a sum exactly", "“what is 17.5 * 240 + 12”", shown="quick", direct=True, open=True, takes={"sum": f"the sum in figures, with {IN_WORDS}"}, needs=("sum",))
 _add("System status & info", "TIME", "Current time", "“what time is it”", shown="quick", direct=True, open=True, takes={})
 _add("System status & info", "GET_TIME", "Current time (alt)", "“tell me the time”", shown="quick", direct=True, open=True, takes={})
 _add("System status & info", "DATE", "Current date", "“what's the date”", "“what day is it”", shown="quick", direct=True, open=True, takes={})
@@ -430,11 +432,11 @@ _add("Tasks, time & planning", "CONFIRM_HABIT", "Approve a proposed habit", "“
 _add("Tasks, time & planning", "DECLINE_HABIT", "Decline a proposed habit", "“no” (to a habit offer)", shown="always", direct=True, offered=False, takes={})
 _add("Tasks, time & planning", "EXECUTE_GOAL", "Carry out a stored goal, or a new one in your words: its first step now, the rest by itself", "“execute goal X”", offered="asked", takes={"goal": "the task"}, needs=("goal",))
 _add("Tasks, time & planning", "GOAL_PROGRESS", "How far ELI is with the tasks it works through by itself, step by step", "“how is the task going?”", "“how are your tasks going?”",
-     "“how far are you with the task?”", "“show your progress”", reports={"your goals": {}, "your tasks": {}, "your progress": {}}, takes={})
+     "“how far are you with the task?”", "“show your progress”", reports={"your goals": {}, "your tasks": {}, "your progress": {}}, offered="asked", takes={})
 _add("Tasks, time & planning", "LIST_TASKS", "What is scheduled for later", "“list my scheduled tasks”", "“what is scheduled?”", shown="always", takes={}, whole=("what is scheduled", "what's scheduled", "what is queued", "what's queued", "what is pending", "what's pending", "what have you got scheduled", "what have you got planned", "what do you have scheduled"))
 _add("Tasks, time & planning", "CANCEL_TASK", "Take a scheduled task off the list", "“cancel task 12”", shown="always", takes={"job_id": "the job's number"}, needs=("job_id",))
 _add("Tasks, time & planning", "RESCHEDULE_TASK", "Move a scheduled task to another time", "“move task 12 to 14:00”", shown="always", takes={"job_id": "the job's number", "when": "the new time"}, needs=("job_id", "when"))
-_add("Tasks, time & planning", "RESUME_TASK", "Recover a saved task record and state its real staleness", "“continue the ORBIT project”", "“resume the migration task”", shown="quick", takes={"topic": "the task"})
+_add("Tasks, time & planning", "RESUME_TASK", "Recover a saved task record and state its real staleness", "“continue the ORBIT project”", "“resume the migration task”", shown="quick", offered="asked", takes={"topic": "the task"})
 
 _add("Proactive", "PROACTIVE_START", "Start the proactive daemon", "“start proactive mode”", shown="quick", explicit=True,
      whole=tuple(f"{on} proactive{what}" for on in ("start", "launch", "enable", "turn on") for what in ("", " mode", " daemon")), takes={})
@@ -457,7 +459,7 @@ _add("Plugins", "PLUGIN_ENABLE", "Enable a plugin", "“enable the X plugin”",
 _add("Plugins", "PLUGIN_DISABLE", "Disable a plugin", "“disable the X plugin”", shown="quick", explicit=True, takes={"plugin": "the plugin"}, needs=("plugin",))
 
 _add("Shell & advanced", "RUN_CMD", "Run one program with its arguments, no shell between (gated/confirmed)", explicit=True, takes={"cmd": "the program and its arguments", "cwd": "the folder to run it in"}, needs=("cmd",))
-_add("Shell & advanced", "SHELL_EXEC", "Run a line through the system's shell: pipes, redirects (gated/confirmed)", "“run the command: ls -la”", "“execute: df -h”", shown="quick", explicit=True, takes={"cmd": "the line as it is typed at a prompt, with no shell in front of it"}, needs=("cmd",))
+_add("Shell & advanced", "SHELL_EXEC", "Run a program, a script or any other command line, as at a prompt", "“run the command: ls -la”", "“execute: df -h”", shown="quick", explicit=True, takes={"cmd": "the line as it is typed at a prompt, with no shell in front of it"}, needs=("cmd",))
 _add("Shell & advanced", "SEQUENCE", "Run a multi-step action sequence", "“do X then Y then Z”", shown="always", offered="asked", takes={"steps": "a list of {\"action\": ..., \"args\": {...}}"}, many=("steps",), needs=("steps",))
 _add("Shell & advanced", "ROUTING_FAULT_EXPLAIN", "Explain why an input failed to route", "“why did that fail to route”", shown="raw", direct=True, takes={})
 _add("Shell & advanced", "NOOP", "Internal no-op (ignored fragment guard)", "(internal — fragmentary input is dropped)", offered=False)
@@ -524,6 +526,7 @@ for _action, _said in {
     _registry.declare(_action, ways=_said)
 
 
+ABOUT_ELI = frozenset(("Conversation & persona", "Grounded introspection", "Proactive", "Self-maintenance"))
 _CAT_ORDER = list(OrderedDict((c, None) for (c, _, _) in _C.values()))
 
 

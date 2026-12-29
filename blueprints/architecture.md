@@ -12,7 +12,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
 > **216,791 lines across 662 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
-> 245 capabilities in `capability_manifest.json`, 215 of them routable and 244 in the
+> 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
 ---
@@ -38,11 +38,11 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | Package | Lines | Files | Role |
 |---|---:|---:|---|
 | `eli/runtime` | 41,701 | 104 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
-| `eli/execution` | 31,311 | 76 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (228 of the 244 supported); `routing/` the intent stages `route()` delegates to |
+| `eli/execution` | 23,417 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 244 supported); `routing/` the intent stages `route()` delegates to |
 | `eli/gui` | 28,226 | 59 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, startup and first-boot wizard |
 | `eli/cognition` | 27,289 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
 | `eli/kernel` | 19,604 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
-| `eli/core` | 13,261 | 36 | netguard, paths, settings, hardware profile, load plan, model download, full control |
+| `eli/core` | 13,494 | 35 | netguard, paths, settings, hardware profile, load plan, model download, full control |
 | `eli/perception` | 12,246 | 27 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
 | `eli/memory` | 11,583 | 13 | SQLite, FTS5, FAISS, knowledge graph, claims, document index, storage policy |
 | `eli/world` | 8,502 | 38 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
@@ -399,10 +399,10 @@ The known weak seam is internal state leaking into spoken output on the plain CH
 
 ## 10. Execution layer (`eli/execution/executor_enhanced.py`)
 
-- `execute(action, args) -> dict`. The executor's supported list holds **244 actions**; the
-  manifest declares **245 capabilities**, of which **215 are routable** and 244 are in the
+- `execute(action, args) -> dict`. The executor's supported list holds **245 actions**; the
+  manifest declares **246 capabilities**, of which **215 are routable** and 245 are in the
   supported list.
-- **Effectors** (`eli/execution/effectors/`): 228 of the supported actions are registered by an
+- **Effectors** (`eli/execution/effectors/`): 229 of the supported actions are registered by an
   effector module and run there; the executor looks an action up in the registry
   (`effectors/registry.py`) before anything of its own. `effectors.load_all()` imports each
   module on its own: one that fails to import is logged and listed by `effectors.failed()`

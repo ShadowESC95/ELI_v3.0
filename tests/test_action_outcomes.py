@@ -170,6 +170,19 @@ def test_a_pause_after_a_failed_play_is_never_what_worked_instead(ledger):
     assert again["attempt"] is None and again["alternatives"] == []
 
 
+def test_a_step_is_chosen_knowing_how_each_action_has_worked_here(ledger, monkeypatch):
+    from eli.cognition import llm_intent as li
+    seen = []
+    monkeypatch.setattr(li.gguf_inference, "chat_completion", lambda prompt, **kw: seen.append(kw["system"]) or
+                        '{"next": "x", "action": "NO_ACTION_CAN", "confidence": 0.9}')
+    for ago, worked in enumerate((True, False, False)):
+        _ran("OPEN_URL", {"url": "https://a.example"}, worked, time.time() - 60 * ago)
+    _ran("GET_TIME", {}, True, time.time())
+    ao.forget()
+    li.next_step("open the page", "")
+    assert "open url worked 1 of 3 times" in seen[0] and "get time worked" not in seen[0], "only what has failed says anything"
+
+
 def test_elis_own_tries_are_not_evidence_and_each_later_run_counts_once(ledger):
     t = NOW - 3000
     for k in range(3):
