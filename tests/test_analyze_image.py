@@ -73,3 +73,10 @@ def test_ocr_never_reports_an_old_text_file_as_the_images_text(tmp_path, monkeyp
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
     rep = analyze_image_file(str(img), str(tmp_path / "out" / "report.md"), ocr=True)
     assert rep["ocr_text"] == ""
+
+
+def test_a_picture_nothing_could_be_seen_in_is_not_done(tmp_path):
+    """"I couldn't run visual analysis" counted as done: a task of ELI's own went on from it, and the action's record was perfect."""
+    from eli.execution.executor_enhanced import execute
+    seen = execute("ANALYZE_IMAGE", {"path": str(_image(tmp_path))})
+    assert seen["ok"] is False and "won't guess" in seen["response"]

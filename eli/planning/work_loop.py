@@ -425,12 +425,17 @@ def _founded(goal, work: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]
 
 
 def _new(work: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
-    """The plan, unless a step did the very same and nothing has changed since, or it would think again when nothing has come
-    in since it last did: the planner is told so ("again": which step), where the task ended at the first repeated step."""
+    """The plan, unless a step did the very same or failed at it, and nothing has changed since, or it would think again when
+    nothing has come in since it last did: the planner is told so ("again": which step), where the task ended at the first
+    repeated step. Two actions that could not read a file took turns on it until the task was given up."""
     from eli.execution.route_contracts import changes_something
+    from eli.runtime.action_outcomes import PASSING, cause_of
     for n, s in reversed(list(enumerate(work["steps"], 1))):
-        if s.get("outcome") == "done" and (_same_as(s) == _same_as(plan) or n == len(work["steps"]) and plan.get("action") == _THINKS == s.get("action")):
+        done, same = s.get("outcome") == "done", _same_as(s) == _same_as(plan)
+        if done and (same or n == len(work["steps"]) and plan.get("action") == _THINKS == s.get("action")):
             return {**plan, "ok": False, "again": n, "reason": f"not carried out: step {n} did exactly this, and nothing has changed since. What it gave is above."}
+        if same and s.get("outcome") == "failed" and cause_of({"ok": False, "error": s.get("detail")}, s["action"], s.get("args")) not in PASSING:
+            return {**plan, "ok": False, "again": n, "reason": f"not carried out: step {n} tried exactly this and it failed, and nothing has changed since."}
         if s.get("outcome") == "done" and changes_something(s.get("action")):
             break
     return plan
@@ -541,11 +546,15 @@ def _plan_next(goal, work: Dict[str, Any]) -> Dict[str, Any]:
         "step has given yet has to be found out first, by the action that finds it out.")
     cannot = _cannot_be_next(goal, work, "\n".join(left))
     plan = _new(work, _as_before(goal, work, so_far, left[0]) or plan_goal(goal, towards=left[0], without=cannot, so_far=so_far))
-    if plan.get("again"):
+    told: Set[int] = set()   # each step it would do again is told once: told of one, a model went back to another
+    while plan.get("again", 0) not in {0, *told}:
         n = plan["again"]
-        told = (f"{so_far}\nDONE ALREADY, so it is not what comes next: {_step_words(plan)}. Step {n} did it, and it gave:\n"
-                f"{_read_back(work['steps'][:n])[-1]}\nWhat comes next makes use of that, or gets what it does not give.")
-        plan = _new(work, plan_goal(goal, towards=left[0], without=cannot, so_far=told))
+        told.add(n)
+        done = work["steps"][n - 1]["outcome"] == "done"
+        so_far += (f"\n{'DONE' if done else 'TRIED'} ALREADY, so it is not what comes next: {_step_words(plan)}. "
+                   f"Step {n} did it, and it {'gave' if done else 'failed'}:\n{_read_back(work['steps'][:n])[-1]}\n"
+                   + ("What comes next makes use of that, or gets what it does not give." if done else "Something else has to do it."))
+        plan = _new(work, plan_goal(goal, towards=left[0], without=cannot, so_far=so_far))
     return _founded(goal, work, _as_told(goal, plan))
 
 
@@ -630,7 +639,7 @@ def advance_goal(goal, *, dry_run: bool = False) -> Dict[str, Any]:
 
 
 def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
-    from eli.planning.goal_execution import execute_goal, likely_misread, may_run
+    from eli.planning.goal_execution import execute_goal, likely_misread, may_run, step_taken
     work = _work_state(goal)
     steps = work["steps"]
     out: Dict[str, Any] = {"goal_id": goal_id, "title": getattr(goal, "title", ""),
@@ -682,6 +691,7 @@ def _advance(goal, goal_id: str, dry_run: bool) -> Dict[str, Any]:
                                                           f"{_there_now(goal, goal.objective or goal.title)}"}}
     steps.append(step)
     if not dry_run:
+        step_taken(goal_id, step)
         _persist(goal, work)
     trace = execute_goal(goal, dry_run=dry_run, user_confirmed=agreed or bool(plan.get("asked")), plan=plan)
     step.update(outcome=trace.get("outcome"), detail=trace.get("detail", ""))

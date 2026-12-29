@@ -311,7 +311,7 @@ layer that wraps the probabilistic model. Grouped by function:
 | Module | LOC | Role |
 |---|---|---|
 | `evidence_ledger.py` | 858 | Records artifacts/events with signatures; recent generated artifacts; status evidence; reliability and success prediction per action; the figures and outcomes the calibration reads; every execution read back for the learning loop (`executor_runs`). |
-| `action_outcomes.py` | 722 | What became of ELI's actions, as something it learns from: a run checked against the world, the cause of a failure by the one taxonomy, the chance a run like this works here (by target, shrunk toward the action and every action), what worked instead after such a failure, the alternative to try now or the advice to give, and the record told in words (see `epistemic_dynamics.md` §9). |
+| `action_outcomes.py` | 723 | What became of ELI's actions, as something it learns from: a run checked against the world, the cause of a failure by the one taxonomy, the chance a run like this works here (by target, shrunk toward the action and every action), what worked instead after such a failure, the alternative to try now or the advice to give, and the record told in words (see `epistemic_dynamics.md` §9). |
 | `evidence_arbitration.py` | 64 | Scores competing evidence (stage packets + tool results + goals), dedup-by-fingerprint, keep-max. |
 | `pipeline_models.py` | 45 | The typed route and plan records (`RouteDecision`, `PlanStep`, `ExecutionPlan`). |
 | `background_tasks.py` | 569 | In-process multi-threaded task manager (heavy work → job id → `CHECK_JOB`). |
@@ -587,7 +587,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `agent_spec.py` | 418 | A real specification for a custom agent — objective, prompt, triggers, measures. |
 | `agent_trust.py` | 239 | Trust for custom agent code — provenance, not just a hash in a dict. |
 | `belief.py` | 243 | Belief revision — what ELI holds, how strongly, and what it takes to change it. |
-| `epistemics.py` | 889 | What ELI's figures mean and whether they are borne out: the chance a reply, a claim, a recalled memory, a route, an act or a proposal is right, each kind with its own features, calibrated on what became of such figures; base rates; the test a gate asks before holding a reply to a line (`worse_below`); Brier, ECE, reliability; the entropy of a vote. |
+| `epistemics.py` | 893 | What ELI's figures mean and whether they are borne out: the chance a reply, a claim, a recalled memory, a route, an act or a proposal is right, each kind with its own features, calibrated on what became of such figures; base rates; the test a gate asks before holding a reply to a line (`worse_below`); Brier, ECE, reliability; the entropy of a vote. |
 | `chat_grounding_gate.py` | 177 | Fail-closed CHAT gate — skip LLM when user-fact grounding is required but absent. |
 | `context_budget.py` | 162 | Sizing and trimming the memory block that goes into a prompt. |
 | `correction_patterns.py` | 551 | Shared patterns for user correction / dispute turns. |
@@ -784,8 +784,8 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `proposal_adapters.py` | 123 | Adapters that make proposal execution results look like `subprocess.CompletedProcess`. |
 | `proposal_memory_bridge.py` | 64 | Bridge that records proposal outcomes into memory through safe calls. |
 | `proposal_models.py` | 48 | `ProposalRecord`: kind, payload, source, priority. |
-| `goal_execution.py` | 245 | One step of a goal: planned, put to the authority gate, run, recorded. |
-| `work_loop.py` | 1001 | Works a goal step by step until each thing it asks for is shown to be done. |
+| `goal_execution.py` | 253 | One step of a goal: planned, put to the authority gate, run, recorded. |
+| `work_loop.py` | 1011 | Works a goal step by step until each thing it asks for is shown to be done. |
 
 ## `coding/`
 | Module | Lines | Role |

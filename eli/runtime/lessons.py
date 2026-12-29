@@ -1078,7 +1078,7 @@ def _flagged(kind: str) -> List[Dict[str, Any]]:
 def _lever_for(kind: str, unit: str) -> str:
     """Which lever a flagged part gets."""
     from eli.cognition import epistemics as _ep
-    if kind == _ep.ROUTE and not unit.startswith(("parser", "llm_intent", "step", "fallback", "pending_proposal")):
+    if kind == _ep.ROUTE and not unit.startswith(("parser", "llm_intent", "fallback", "pending_proposal")):
         return PARSER_FIRST
     if kind == _ep.ANSWER and unit == "bus_fast":
         return HOLD

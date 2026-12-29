@@ -231,6 +231,21 @@ def test_the_next_step_is_chosen_from_what_the_last_one_gave(monkeypatch):
     assert len(asked) == 3 and asked[2][1].count("a.log is the largest") == 2, "about to do the same again, it is told so and asked once more"
 
 
+def test_told_of_one_step_it_would_repeat_it_does_not_go_back_to_another(monkeypatch):
+    """Two actions that could make nothing of a file took turns on it, each repeat told by itself, until the task was given up."""
+    path = {"path": "/x/messages.txt"}
+    says = [{"action": "ANALYZE_CSV", "args": path}, {"action": "ANALYZE_IMAGE", "args": path}, {"action": "WORK_OUT", "args": {"question": "who"}}]
+    asked = []
+    monkeypatch.setattr("eli.planning.goal_execution.plan_goal", lambda goal, so_far="", **k: asked.append(so_far) or {
+        "ok": True, "objective": "x", **says[len(asked) - 1]})
+    work = {"met": {}, "things": ["say who is upset"], "steps": [
+        {"action": "ANALYZE_IMAGE", "args": path, "outcome": "failed", "detail": "I could not see anything in it."},
+        {"action": "ANALYZE_CSV", "args": path, "outcome": "done", "detail": "three rows"}]}
+    assert wl._plan_next(_Goal(objective="say who is upset"), work)["action"] == "WORK_OUT"
+    assert len(asked) == 3 and "three rows" in asked[1].split("DONE ALREADY")[1]
+    assert "DONE ALREADY" in asked[2] and "I could not see anything" in asked[2].split("TRIED ALREADY")[1]
+
+
 def test_waiting_for_a_yes_is_not_a_failed_attempt_and_the_yes_runs_that_step(monkeypatch):
     """Three ticks of waiting gave the goal up, and a yes planned afresh: another step could run than the one asked about."""
     monkeypatch.setattr("eli.core.full_control.is_full_control", lambda: False)
@@ -548,17 +563,21 @@ def test_how_sure_eli_is_of_a_step_is_learned_from_its_own_steps(tmp_path, monke
     monkeypatch.setattr(evidence_ledger, "_default_db_path", lambda: tmp_path / "ledger.sqlite3")
     epistemics.forget_fits()
     step = lambda n, outcome, sure=0.9: {"at": n, "action": "READ_FILE", "args": {"path": f"/x/{n}"}, "outcome": outcome, "detail": "", "sure": sure}
-    known = lambda: {r["request_id"].split(":")[-1]: r["y"] for r in epistemics.settled(epistemics.ROUTE)}
-    given_up = {"status": "stopped", "stop_reason": "no way on", "met": {"the first": 1},
-                "steps": [step(1, "done"), step(2, "done"), step(3, "failed"), step(4, "blocked"), step(5, "refused"), step(6, "done", None)]}
-    wl._learn_from(_Goal(), given_up)
+    known = lambda: {r["request_id"].split(":")[-1]: r["y"] for r in epistemics.settled(epistemics.STEP)}
+
+    def ended(**work):
+        for s in work["steps"]:
+            goal_execution.step_taken(_Goal().goal_id, s)
+        wl._learn_from(_Goal(), work)
+    lent = goal_execution._chance("READ_FILE", 0.9)
+    ended(status="stopped", stop_reason="no way on", met={"the first": 1},
+          steps=[step(1, "done"), step(2, "done"), step(3, "failed"), step(4, "blocked"), step(5, "refused"), step(6, "done", None)])
     assert known() == {"1": 1.0, "3": 0.0, "5": 0.0}, "what a task given up did not need, and what policy held, say nothing"
-    wl._learn_from(_Goal(), {"status": "done", "met": {"it": 8}, "steps": [step(7, "done"), step(8, "done"), step(9, "unplannable")]})
+    ended(status="done", met={"it": 8}, steps=[step(7, "done"), step(8, "done"), step(9, "unplannable")])
     assert {k: known()[k] for k in "789"} == {"7": 1.0, "8": 1.0, "9": 0.0}, "every step of a finished task helped, the refused repeat did not"
-    before = epistemics.calibrate(epistemics.ROUTE, 0.9, class_=goal_execution.A_STEP).p
-    for n in range(10, 22):
-        goal_execution.step_turned_out("t", step(n, "failed"), False, "failed")
-    assert epistemics.calibrate(epistemics.ROUTE, 0.9, class_=goal_execution.A_STEP).p < min(before, 0.5)
+    ended(status="stopped", stop_reason="no way on", met={}, steps=[step(n, "failed") for n in range(10, 22)])
+    assert goal_execution._chance("READ_FILE", 0.9) < min(lent, 0.5)
+    assert epistemics.calibrate(epistemics.ROUTE, 0.9, class_="llm_intent").n == 0, "it reads its owner no worse for it"
     epistemics.forget_fits()
 
 
@@ -578,7 +597,11 @@ def test_the_planner_is_told_when_it_would_do_the_same_again():
     again = wl._new({"steps": [read]}, plan)
     assert not again["ok"] and "step 1 did exactly this" in again["reason"]
     assert wl._new({"steps": [read, {"action": "FIX_FILE", "args": {}, "outcome": "done"}]}, plan)["ok"], "it may read otherwise now"
-    assert wl._new({"steps": [{**read, "outcome": "failed"}]}, plan)["ok"]
+    failed = {**read, "outcome": "failed", "detail": "That is not a table."}
+    other = {"action": "ANALYZE_IMAGE", "args": {"path": "/x/a"}, "outcome": "failed", "detail": "That is not a picture."}
+    assert wl._new({"steps": [failed, other]}, plan)["again"] == 1, "two that can't read a file took turns on it"
+    assert wl._new({"steps": [failed, {"action": "FIX_FILE", "args": {}, "outcome": "done"}]}, plan)["ok"], "it may read otherwise now"
+    assert wl._new({"steps": [{**failed, "detail": "The request timed out."}]}, plan)["ok"], "that may pass"
 
 
 def test_what_is_to_be_in_a_file_is_not_put_somewhere_else(tmp_path):

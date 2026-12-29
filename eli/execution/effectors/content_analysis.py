@@ -138,9 +138,10 @@ def _h_analyze_image(a: str, args: Dict[str, Any]) -> Dict[str, Any]:
             )
         else:
             body += ". I won't guess at what it shows."
-    return {"ok": True, "action": a, "path": expanded, "ocr_text": _ai_ocr,
+    seen = bool(_ai_fused or _ai_vision_text or _ai_ocr)
+    return {"ok": seen, "action": a, "path": expanded, "ocr_text": _ai_ocr,
             "vision_text": _ai_vision_text, "fused_text": _ai_fused, "report": rep,
-            "content": body, "response": body}
+            "content": body, "response": body, **({} if seen else {"error": body})}
 
 
 def _h_analyze_csv(a: str, args: Dict[str, Any]) -> Dict[str, Any]:

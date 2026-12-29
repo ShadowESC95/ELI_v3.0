@@ -97,6 +97,7 @@ CAUSE_WORDS = {
     "not_a_program": "what it was pointed at is a site, not a program",
 }
 UNKNOWN_CAUSE = "stability"
+PASSING = ("timeout", "network", "resource", "concurrency")   # what the same thing tried again may get past
 MISMATCH = "mismatch"
 
 

@@ -162,7 +162,7 @@ goal ─► the things it asks for ─► next step ─► may it? ─► do it 
    is kept without its working, and the next steps use it. A number it comes to is still checked (3).
 3. **Checks before it runs.** A number in neither the task nor the steps' results has to be worked out, and ELI does
    the sum itself. A step identical to an earlier one, with nothing changed since, is refused, and so is thinking twice
-   in a row: the planner is shown what that step gave and asked once more. While a file the task names is not there,
+   in a row: the planner is shown what each such step gave, or how it failed, and asked for another. While a file the task names is not there,
    an action that writes somewhere it can't be told (ELI's notes) is not among the choices. A command the shell gate
    refuses whatever the owner says is refused here too.
 4. **May it?** See "When ELI asks" below. A step ELI doubts (under an even chance) also waits for the owner, when it changes

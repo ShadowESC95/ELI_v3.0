@@ -62,6 +62,8 @@ Kinds, each with its own ledger events and the features its fit reads (FEATURES_
     claim     a claim about the user a reply used    settled with the reply, or by the user
     recall    a memory shown to a reply              settled with the reply: used, or corrected
     route     the action a sentence was read as      settled by what ran and what the next turn said
+    step      an action ELI picked for a task of its own
+                                                     settled when the task ends (eli/planning/work_loop.py)
     act       something ELI made of its own accord   settled when it stands, is undone, or is refused
     proposal  a fix ELI proposed for itself          settled when it is adopted or rolled back
     lesson    a change ELI made to how one of its parts works (eli/runtime/lessons.py)
@@ -89,13 +91,14 @@ OUTCOME = "answer_outcome"
 CLAIM = "claim"
 RECALL = "recall"
 ROUTE = "route"
+STEP = "step"
 ACT = "act"
 PROPOSAL = "proposal"
 LESSON = "lesson"
 RUN = "run"
 EVENTS = {ANSWER: (ASSESSED, OUTCOME), CLAIM: ("claim_assessed", "claim_outcome"),
           RECALL: ("recall_assessed", "recall_outcome"), ROUTE: ("route_assessed", "route_outcome"),
-          ACT: ("act_assessed", "act_outcome"), PROPOSAL: ("proposal_assessed", "proposal_outcome"),
+          STEP: ("step_assessed", "step_outcome"), ACT: ("act_assessed", "act_outcome"), PROPOSAL: ("proposal_assessed", "proposal_outcome"),
           LESSON: ("lesson_assessed", "lesson_outcome")}
 DAYS = 90.0
 EDGE = 1e-3
@@ -109,6 +112,7 @@ FEATURES_BY_KIND = {
     CLAIM: ("confirmations", "contested"),
     RECALL: ("accessibility", "importance", "overlap", "agreement"),
     ROUTE: ("stage_rank", "parser_agrees"),
+    STEP: ("changes",),
     ACT: ("quiet_minutes",),
     PROPOSAL: ("recurrence",),
     LESSON: ("evidence_z",),
@@ -630,7 +634,7 @@ def report(kind: str = ANSWER, *, days: float = DAYS, db_path=None) -> Dict[str,
 
 _KIND_WORDS = {ANSWER: "replies to you", ROUTE: "readings of what a sentence asked for",
                RECALL: "memories shown to a reply", CLAIM: "claims about you a reply rested on",
-               ACT: "things ELI did of its own accord", PROPOSAL: "fixes ELI proposed for itself",
+               STEP: "steps ELI picked for its own tasks", ACT: "things ELI did of its own accord", PROPOSAL: "fixes ELI proposed for itself",
                LESSON: "changes ELI made to how its own parts work",
                RUN: "actions run, each against the chance given that it would work"}
 
