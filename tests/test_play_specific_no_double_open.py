@@ -268,6 +268,17 @@ def test_play_on_an_unknown_site_opens_that_site_and_plays_nothing_else(monkeypa
     assert "the lighthouse keeper" in out["response"]
 
 
+def test_a_files_name_is_not_opened_as_a_site(monkeypatch):
+    """A step of a task said the file it was to write as the player, and ELI opened https://cost.txt/."""
+    _nothing_plays(monkeypatch)
+    import eli.runtime.site_address as sa
+    monkeypatch.setattr(sa, "named", lambda name, **k: {"url": "https://looked.up/"})
+    monkeypatch.setattr(ex, "_execute_impl", lambda *a, **k: (_ for _ in ()).throw(AssertionError("nothing to open")))
+    out = ex.play_specific("run cost.py", "cost.txt")
+    assert out["ok"] is False and out["error"] == "unknown_site" and "a file's name" in out["response"]
+
+
+
 def test_play_on_a_site_with_no_known_address_says_so(monkeypatch):
     _nothing_plays(monkeypatch)
     import eli.runtime.site_address as sa

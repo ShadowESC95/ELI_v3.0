@@ -296,12 +296,13 @@ def _known_target(t: str) -> bool:
 def _open_named_site(target: str, asked: Dict[str, Any]) -> Dict[str, Any]:
     """"play X on <site>" where ELI has no player for the site: open the site itself, say what was and
     was not done, and play nothing anywhere else. A Spotify track or a YouTube video used to play
-    instead, and the reply never mentioned the site."""
+    instead, and the reply never mentioned the site. A file's name is no address: https://cost.txt/ was opened."""
+    from eli.execution.routing._helpers import _is_likely_url
     name = str(target or "").strip()
     what = asked.get("seed") or asked.get("search") or ""
-    host = name if re.match(r"^[\w-]+(?:\.[\w-]+)+$", name) else ""
-    url, why = (f"https://{host}/" if host else ""), ""
-    if not url:
+    dotted = re.match(r"^[\w-]+(?:\.[\w-]+)+$", name)
+    url, why = (f"https://{name}/", "") if dotted and _is_likely_url(name) else ("", "that is a file's name" if dotted else "")
+    if not dotted:
         try:
             from eli.runtime import site_address
             found = site_address.named(name)

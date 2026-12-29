@@ -189,6 +189,12 @@ def points_at_the_reply(route: Any) -> bool:
     return is_command(route) and (args.get("referent") == "last_reply" or bool(re.fullmatch(r"\W*(?:it|this|that|them)\W*", str(args.get("text") or ""), re.I)))
 
 
+def points_at_what_came_before(said: str) -> bool:
+    """Whether an instruction is to be done to something the words before it name ("move them into ~/kite")."""
+    from eli.runtime.command_splitter import instruction
+    return bool(_ITS_OBJECT_POINTS.match(instruction(said)))
+
+
 def goes_by_what_was_found(told: List[Tuple[str, Any]]) -> bool:
     """Whether one of the instructions of a message (each with its route) can only be carried out on what one before it
     finds out: ELI has no command for it as it stands ("list the files in ~/kite and delete the empty ones"), or it is

@@ -432,6 +432,22 @@ def test_one_file_of_two_moved_is_seen_where_it_is_judged(tmp_path, monkeypatch)
     assert wl._judge(_Goal(objective=" and ".join(things), metadata={"work": work}), work) and things[1] not in work["met"]
     now = shown[0].split("WHAT IS THERE NOW")[1]
     assert "rowan: a folder with 1 files: path.txt" in now and "rowan/path.txt, shed.txt" in now
+    assert f"THE THING ASKED FOR: {things[0]} and {things[1]}\n" in shown[0], "asked of \"them\" alone, one file moved was all of it"
+
+
+def test_of_the_files_worked_out_the_ones_left_alone_are_said(tmp_path):
+    for name in ("path.txt", "shed.txt", "pond.txt"):
+        (tmp_path / name).write_text("x")
+    goal = _Goal(objective=f"find the files in {tmp_path} that mention the gate and move them into {tmp_path / 'gate'}")
+    found = {"action": "WORK_OUT", "args": {"question": "which"}, "outcome": "done", "detail": "path.txt and shed.txt"}
+    moved = lambda name: {"action": "MOVE_FILE", "args": {"path": f"{tmp_path}/{name}"}, "outcome": "done", "changed": ["x"]}
+    said = lambda *steps: wl._still_untouched(goal, list(steps))
+    assert said(found) == "", "nothing was begun"
+    assert said(found, moved("path.txt")).endswith("no step has done anything yet to: shed.txt")
+    assert wl._there_now(goal, "move them", {"steps": [found, moved("path.txt")]}).endswith("yet to: shed.txt")
+    assert said(found, moved("path.txt"), moved("shed.txt")) == "" == said(moved("path.txt"))
+    written = {"action": "CREATE_FILE", "args": {"path": f"{tmp_path}/total.txt", "content": "3"}, "outcome": "done", "changed": ["x"]}
+    assert said(found, written) == "", "a file made from them is nothing done to one of them"
 
 
 def test_what_only_tells_how_things_are_is_not_a_thing_to_do(monkeypatch):

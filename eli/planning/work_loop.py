@@ -182,10 +182,23 @@ def _been_at(steps: List[Dict[str, Any]]) -> str:
     return json.dumps([[s.get("args"), s.get("saw")] for s in steps], ensure_ascii=False, default=str)
 
 
+def _still_untouched(goal, steps: List[Dict[str, Any]]) -> str:
+    """Of the files ELI last worked out to be the ones, those no step has done anything to since, once one of them has had
+    something done to it: two were to be moved, one was, and both were called done."""
+    found = max((n for n, s in enumerate(steps, 1) if s.get("action") == _THINKS and s.get("outcome") == "done"), default=0)
+    since = [s for s in steps[found:] if s.get("outcome") == "done" and s.get("changed")]
+    if not found or not since:
+        return ""
+    worked_out, been = str(steps[found - 1].get("detail") or ""), _been_at(since)
+    left = [path.name for path in _named(goal, worked_out) if path.name not in been]
+    begun = any(name in worked_out for s in since for v in (s.get("args") or {}).values() if (name := os.path.basename(str(v))))
+    return f"Of what step {found} worked out, no step has done anything yet to: {', '.join(left)}" if left and begun else ""
+
+
 def _there_now(goal, text: str, work: Optional[Dict[str, Any]] = None) -> str:
     """What is at each path `text` names, read at this moment: a step's own word is no proof that a file is written. With
     `work`, the folders the task names too, and of one some of whose files its steps have been at, the ones they have not:
-    which boat came in second was worked out from one of two logs, and one file of two was moved."""
+    which boat came in second was worked out from one of two logs, and one file of two was moved (_still_untouched)."""
     from eli.cognition.context_budget import head_and_tail, reply_share
     from eli.memory.document_index import paths_said
     lines, named = [], _named(goal, text)
@@ -206,7 +219,7 @@ def _there_now(goal, text: str, work: Optional[Dict[str, Any]] = None) -> str:
         else:
             what = "not there"
         lines.append(f"{path}: {what}")
-    return "\n".join(lines)
+    return "\n".join(filter(None, [*lines, _still_untouched(goal, work["steps"]) if work else ""]))
 
 
 def _state_of(goal) -> Dict[str, str]:
@@ -348,6 +361,7 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
     step. False when the model could not be asked now."""
     from eli.cognition import gguf_inference
     from eli.cognition.inference_broker import background_turn
+    from eli.execution.route_contracts import points_at_what_came_before
     from eli.planning.goal_execution import own_goal_kind
     done = [n for n, s in enumerate(work["steps"], 1) if s.get("outcome") == "done"]
     if not done:
@@ -364,7 +378,8 @@ def _judge(goal, work: Dict[str, Any]) -> bool:
     def look(thing: str, since: str = "") -> bool:
         """Mark it when it has been done. False when the model could not be asked."""
         nonlocal after
-        verdict = _verdict(goal, work, thing, _there_now(goal, thing, work), since)
+        before = things[things.index(thing) - 1] if ordered and thing != things[0] and points_at_what_came_before(thing) else ""
+        verdict = _verdict(goal, work, f"{before} and {thing}" if before else thing, _there_now(goal, thing, work), since)
         if verdict is None:
             return False
         if verdict.get("it_is") != _DONE:
