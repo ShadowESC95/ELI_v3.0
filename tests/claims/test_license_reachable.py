@@ -12,6 +12,8 @@ is the only wrapper with a licence pane of its own. These pin the surfaces:
 """
 from __future__ import annotations
 
+import platform
+from importlib import metadata
 from pathlib import Path
 
 import pytest
@@ -1394,7 +1396,7 @@ def test_the_stored_licence_texts_are_the_ones_each_family_names():
     a standard text is carried only for a licence whose text names no holder."""
     gs = _gpl_sources()
     stored = {p.relative_to(gs.NOTICE_TEXTS).as_posix() for p in gs.NOTICE_TEXTS.rglob("*") if p.is_file()} - {"SOURCES.md"}
-    named = {n for family in gs.NATIVE_LIBRARIES for n in family.notice} | {n for t in gs._STANDARD_TEXTS.values() for n in t}
+    named = {n for family in (*gs.NATIVE_LIBRARIES, *(inside for _l, _w, inside in gs.BUILT_IN)) for n in family.notice} | {n for t in gs._STANDARD_TEXTS.values() for n in t}
     assert named <= stored and stored <= named, (named ^ stored)
     sources = (gs.NOTICE_TEXTS / "SOURCES.md").read_text(encoding="utf-8")
     assert all(f"`{name}`" in sources for name in stored), [n for n in stored if f"`{n}`" not in sources]
@@ -1436,3 +1438,22 @@ def test_who_made_eli_is_read_from_the_licence_it_ships_with():
     maker = made_by()
     assert maker and maker in license_text() and "rights" not in maker.lower()
     assert maker == "Jason Fitzgibbon Bridgeman", maker   # the name, never the handle or a cut-off email
+
+
+def test_intels_libraries_inside_the_speech_engine_go_with_intels_terms(tmp_path):
+    """The Intel Mac build stopped on libiomp5.dylib, and every x86-64 build carried Intel's maths library, compiled into
+    CTranslate2's own file, without the terms it may be passed on under."""
+    gs = _gpl_sources()
+    engine = metadata.distribution("ctranslate2")
+    files = [(str(f), str(engine.locate_file(f))) for f in engine.files if gs._NATIVE_FILE.search(f.name)]
+    runtime = tmp_path / "libiomp5.dylib"
+    runtime.write_bytes(b"\0")
+    owner = gs.Component("ctranslate2", engine.version, "MIT", "package", (), (("LICENSE", b"MIT License, CTranslate2"),), "")
+    problems = []
+    inside = {c.name: c for c in gs._libraries_inside(owner, [*files, ("ctranslate2/.dylibs/libiomp5.dylib", str(runtime))], None, problems)}
+    assert not problems
+    assert [n for n, _ in inside["Intel OpenMP runtime"].notices] == ["intel-openmp/LICENSE.txt", "intel-openmp/third-party-programs.txt"]
+    carries = any(b"oneAPI Math Kernel Library" in Path(path).read_bytes() for _dest, path in files)
+    assert ("Intel oneMKL" in inside) is carries
+    if platform.machine().lower() in ("x86_64", "amd64"):
+        assert [n for n, _ in inside["Intel oneMKL"].notices] == ["intel-onemkl/LICENSE.txt"]

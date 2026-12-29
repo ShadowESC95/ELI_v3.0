@@ -754,6 +754,9 @@ NATIVE_LIBRARIES: Tuple[NativeFamily, ...] = (
                  notice=("openssl-3/LICENSE.txt",)),
     NativeFamily(r"^libomp(?:[-.]|$)", "Apache-2.0 WITH LLVM-exception", PERMISSIVE, "LLVM OpenMP",
                  words=("openmp", "llvm"), notice=("llvm-openmp/LICENSE.TXT",)),
+    NativeFamily(r"^(?:lib)?iomp5(?:md)?\.", "Intel End User License Agreement for Developer Tools (a redistributable)", PERMISSIVE,
+                 "Intel OpenMP runtime", words=("intel openmp",),
+                 notice=("intel-openmp/LICENSE.txt", "intel-openmp/third-party-programs.txt")),
     NativeFamily(r"^(?:lib)?(?:llama|ggml|mtmd)(?:[-.]|$)", "MIT", PERMISSIVE, "llama.cpp", words=("ggml",)),
     NativeFamily(r"^(?:lib)?(?:X11|Xau|Xdmcp|xcb|xkbcommon)(?:[-.]|$)", "MIT", PERMISSIVE, "X.Org",
                  words=("xcb", "libx11", "xau", "xkbcommon", "x.org")),
@@ -771,6 +774,12 @@ NATIVE_LIBRARIES: Tuple[NativeFamily, ...] = (
                  "https://github.com/bastibe/libsndfile-binaries",
                  notice=("LGPL-2.1-only.txt", "xiph/libogg-COPYING", "xiph/libvorbis-COPYING", "xiph/flac-COPYING.Xiph",
                          "xiph/opus-COPYING")),
+)
+# Libraries compiled into another project's own, where no file name shows them: (that library, words the compiled one holds, whose it
+# is). CTranslate2's x86-64 builds hold Intel's maths library; its ARM ones do not.
+BUILT_IN: Tuple[Tuple[str, bytes, NativeFamily], ...] = (
+    (r"^(?:lib)?ctranslate2[-.]", b"oneAPI Math Kernel Library",
+     NativeFamily(r"", "Intel Simplified Software License", PERMISSIVE, "Intel oneMKL", notice=("intel-onemkl/LICENSE.txt",))),
 )
 # Source, stubs and text that name such a library are not the library (pyttsx3's espeak.py driver).
 _NOT_NATIVE = (".py", ".pyc", ".pyi", ".pyx", ".pxd", ".h", ".txt", ".md", ".rst", ".json", ".html")
@@ -1563,6 +1572,9 @@ def _libraries_inside(owner: Component, files: Iterable[Tuple[str, str]], run: O
         base = re.split(r"[\\/]", dest)[-1]
         if not _NATIVE_FILE.search(base):
             continue
+        for library, words, inside in BUILT_IN:
+            if re.search(library, base) and Path(path).is_file() and words in Path(path).read_bytes():
+                groups.setdefault(inside.project, {"family": inside, "files": [], "texts": _family_texts(inside), "base": base})["files"].append(dest)
         family = native_family(base)
         if family is None and not (_GRAFTED.search(dest) or _GRAFTED.search(path)):
             continue                                             # the component's own code
