@@ -167,7 +167,8 @@ def _h_create_file(a, args):
     _lines_written = len(_readback.splitlines())
     _matches = _readback.replace("\r\n", "\n") == content.replace("\r\n", "\n")
     msg = (f"Created {p} ({len(content)} chars, {_lines_written} line{'s' if _lines_written != 1 else ''}"
-           f"{'' if _matches else ', read-back differs from what was requested'}). Read back:\n{_rb_show}")
+           f"{'' if _matches else ', read-back differs from what was requested'}). "
+           + (f"Read back:\n{_rb_show}" if _readback.strip() else "There is nothing in it."))
     return {"ok": _matches, "action": a, "path": str(p), "created": True,
             "bytes": len(content.encode('utf-8')), "readback": _readback, "lines": _lines_written,
             "content": msg, "response": msg}

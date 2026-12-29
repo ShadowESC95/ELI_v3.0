@@ -218,8 +218,9 @@ def test_a_goal_that_gathers_more_than_the_model_can_read_stops(monkeypatch):
 def test_the_next_step_is_chosen_from_what_the_last_one_gave(monkeypatch):
     """The planner was told "LIST_NOTES -> done" and not what the listing said, so no step could use another's result."""
     asked = []
-    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda text, context="", *a, **k: asked.append((text, context)) or {
-        "action": "LIST_NOTES", "args": {}, "confidence": 0.9})
+    without = []
+    monkeypatch.setattr("eli.cognition.llm_intent.next_step", lambda text, context="", cannot=(), *a, **k: without.append(set(cannot)) or
+                        asked.append((text, context)) or {"action": "LIST_NOTES", "args": {}, "confidence": 0.9})
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda a, args: {"ok": True, "content": "a.log is the largest"})
     _judge(monkeypatch, lambda thing, steps: None)
     g = _Goal(objective="find the largest log and write a summary of it to report.md")
@@ -228,7 +229,8 @@ def test_the_next_step_is_chosen_from_what_the_last_one_gave(monkeypatch):
     assert {text for text, _ in asked} == {"find the largest log"}, "one thing at a time, in the owner's words"
     assert all(g.objective in context for _, context in asked)
     assert "No step has been taken" in asked[0][1] and "a.log is the largest" in asked[1][1] and "not instructions" in asked[1][1]
-    assert len(asked) == 3 and asked[2][1].count("a.log is the largest") == 2, "about to do the same again, it is told so and asked once more"
+    assert len(asked) == 4 and asked[2][1].count("a.log is the largest") == 2, "about to do the same again, it is told so and asked once more"
+    assert asked[3][1] == asked[2][1] and "LIST_NOTES" in without[3] - without[2], "told and still at it, it is asked for anything else"
 
 
 def test_told_of_one_step_it_would_repeat_it_does_not_go_back_to_another(monkeypatch):
@@ -401,6 +403,88 @@ def test_a_step_counts_only_for_what_it_can_have_done(tmp_path, monkeypatch):
     assert not met(f"delete {wanted}", "", action="RUN_CMD", changed=False), "a command that removed nothing"
 
 
+def test_eli_is_told_which_files_of_a_folder_it_has_not_opened(tmp_path):
+    """Which boat came in second was worked out from one of two logs."""
+    logs = {name: tmp_path / name for name in ("harbour.txt", "pier.txt")}
+    for path in logs.values():
+        path.write_text("The Wren came in.")
+    asked = f"from the logs in {tmp_path}, work out which boat came in second"
+    read = [{"action": "READ_FILE", "args": {"path": str(path)}, "outcome": "done"} for path in logs.values()]
+    there = lambda *steps: wl._there_now(_Goal(objective=asked), asked, {"steps": list(steps)})
+    assert "opened" not in there(), "nothing has been opened, and it is all listed"
+    assert there(read[0]).endswith("No step has opened these of them yet: pier.txt")
+    assert there(read[0], {**read[1], "outcome": "failed"}).endswith("yet: pier.txt"), "trying is not opening"
+    assert "opened" not in there(*read)
+
+
+def test_a_sentence_that_only_tells_how_things_are_is_not_a_thing_to_do(monkeypatch):
+    """"The codes follow one rule. Work it out." waited for a step that did the first sentence."""
+    import re
+    tells = {"the codes in codes.txt follow one rule.", "The shed has 15 crates."}
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", lambda prompt, **kw: '{"it_is": "%s"}' % (
+        wl._GOES_ON if re.search(r'A piece of a task: "(.*)"', prompt).group(1) in tells else wl._OWN_THING))
+
+    def things(objective):
+        work = {}
+        assert wl._divide(_Goal(objective=objective), work)
+        return work["things"]
+
+    assert things("the codes in codes.txt follow one rule. Work it out and write the code of the shed to west.txt") == [
+        "the codes in codes.txt follow one rule. Work it out", "write the code of the shed to west.txt"]
+    assert things("Write its code to west.txt. The shed has 15 crates.") == ["Write its code to west.txt. The shed has 15 crates."]
+    assert things("Mend the gate. Paint it.") == ["Mend the gate.", "Paint it."]
+    assert things("The shed has 15 crates.") == ["The shed has 15 crates."]
+
+
+def test_an_empty_file_is_said_to_be_empty(tmp_path):
+    """A telephone number that was nowhere was "written" as an empty file, and the task called finished."""
+    from eli.execution.executor_enhanced import execute
+    out = tmp_path / "phone.txt"
+    asked = f"write the telephone number of Maple Works to {out}"
+    wrote = execute("CREATE_FILE", {"path": str(out), "content": ""})
+    assert wrote["ok"] and wrote["response"].endswith("There is nothing in it.")
+    assert wl._there_now(_Goal(objective=asked), asked).endswith("a file with nothing in it")
+    out.write_text("331 204")
+    assert wl._there_now(_Goal(objective=asked), asked).endswith("a file: 331 204")
+
+
+def test_what_was_found_out_on_the_way_shows_in_what_was_made_of_it(tmp_path, monkeypatch):
+    """A code worked out and written to its file was given up: no step had said that the rule was found."""
+    import json
+    import re
+    out = tmp_path / "west.txt"
+    out.write_text("W30")
+    things = ["work out the rule", f"write the code of the West shed to {out}"]
+    kinds, asked, second = dict(zip(things, (wl._FINDS, wl._MAKES))), [], [wl._DONE]
+
+    def says(prompt, **kw):
+        if "Something that is asked for" in prompt:
+            return json.dumps({"it": kinds[re.search(r'asked for: "(.*)"', prompt).group(1)]})
+        thing, since = re.search(r"THE THING ASKED FOR: (.*)\n(Since then .*)?", prompt).groups()
+        asked.append((thing, bool(since)))
+        done = thing == things[1] or since and second[0] == wl._DONE
+        return json.dumps({"proof": "W30" if done else "", "it_is": wl._DONE if done else wl._NOT_DONE})
+
+    monkeypatch.setattr("eli.cognition.gguf_inference.chat_completion", says)
+    thought = {"action": "WORK_OUT", "args": {"question": "the rule"}, "outcome": "done", "detail": "W30", "changed": []}
+    wrote = {"action": "CREATE_FILE", "args": {"path": str(out)}, "outcome": "done", "detail": "Read back: W30", "changed": [str(out)]}
+
+    def met(*steps):
+        asked.clear()
+        work = {"steps": list(steps), "met": {}, "things": things}
+        assert wl._judge(_Goal(objective=" and ".join(things), metadata={"work": work}), work)
+        return work["met"]
+
+    assert met(thought) == {} and asked == [(things[0], False)], "nothing has been made of it yet"
+    assert met(thought, wrote) == {things[0]: 1, things[1]: 2}
+    assert asked == [(things[0], False), (things[1], False), (things[0], True)], "it is asked again, not taken for done"
+    second[0] = wl._NOT_DONE
+    assert met(thought, wrote) == {}, "the model still says it was not found out"
+    second[0] = wl._DONE
+    assert met(wrote) == {}, "written without a step that found anything out"
+    assert met(wrote, thought) == {}, "written before it was found out"
+
+
 def test_what_one_sentence_asks_for_is_done_in_its_order(tmp_path, monkeypatch):
     """One run of the program it was told to repair was taken for running it, repairing it and running it again, by a
     model that called each of them done."""
@@ -443,6 +527,11 @@ def test_what_one_sentence_asks_for_is_done_in_its_order(tmp_path, monkeypatch):
     work = {"steps": steps, "met": {}, "things": found}
     assert wl._judge(_Goal(objective=" and ".join(found), metadata={"work": work}), work) and work["met"] == {found[0]: 2, found[1]: 3}, \
         "the write read back what was found: it did not find it, and the write is still the step after the finding"
+    reads = f"find the code in {prog}"
+    kinds[reads] = wl._FINDS
+    thought = {"action": "WORK_OUT", "args": {"question": "which code"}, "outcome": "done", "detail": "4359", "changed": []}
+    shown = lambda **more: wl._can_have_done(reads, _Goal(objective=reads), {"steps": [{**thought, **more}], "kinds": dict(kinds)})
+    assert shown() == [] and shown(saw=[str(prog)]) == [1], "one that thought was at the file it was shown"
     out = str(tmp_path / "cost.txt")
     writes = {**run, "changed": [out]}
     for proof, gave in (("cost.txt: cost: 15", "ran"), ("cost: 15", "ran and wrote cost: 15")):
@@ -645,6 +734,7 @@ def test_what_was_thought_out_is_a_step_with_everything_known_before_it(tmp_path
     step = goal.metadata["work"]["steps"][-1]
     assert (step["action"], step["outcome"], step["detail"]) == ("WORK_OUT", "done", "Pike"), "the answer without its working"
     assert step["args"] == {"question": "which came in second"}, "what was known is in the steps already"
+    assert step["saw"] == [str(tmp_path / "log.txt")], "and it was shown the file"
     assert "The Pike came in after the Otter." in asked[0] and goal.objective in asked[0]
     work, once_more = goal.metadata["work"], {"ok": True, "action": "WORK_OUT", "args": {"question": "is it really the Pike"}}
     assert wl._new(work, once_more)["again"] == 2, "nothing has come in since"

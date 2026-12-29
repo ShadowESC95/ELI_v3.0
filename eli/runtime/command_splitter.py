@@ -160,7 +160,7 @@ _NEXT_INSTRUCTION = re.compile(r"\s*[,;]\s*(?:and\s+(?:then\s+)?|then\s+)?|\s+(?
 _ASIDE = re.compile(r"say\s+(?:about\s+|around\s+|roughly\s+|maybe\s+)?\d", re.I)
 
 
-def _starts_instruction(text: str) -> bool:
+def starts_instruction(text: str) -> bool:
     text = _LEAD.sub("", text, count=1)
     return not _ASIDE.match(text) and bool(_REQUEST.match(text) or _COMMAND_START.match(text))
 
@@ -174,7 +174,7 @@ def instructions_in(sentence: str, of_its_own: Callable[[str, str], bool] = lamb
     start = 0
     for brk in _NEXT_INSTRUCTION.finditer(sentence):
         before, after = sentence[start:brk.start()], sentence[brk.end():]
-        known = (bool(parts) or _starts_instruction(before)) and _starts_instruction(after)
+        known = (bool(parts) or starts_instruction(before)) and starts_instruction(after)
         nxt = _NEXT_INSTRUCTION.search(after)
         if before and not _same_list(before, after) and (known or of_its_own(before, after[:nxt.start()] if nxt else after)):
             parts.append(sentence[start:brk.start()])
@@ -192,7 +192,7 @@ def _at_the_turn(sentence: str) -> List[str]:
     breaks = list(_CLAUSE_END.finditer(sentence))
     if breaks and POINTS_BACK_ONLY.match(_LEAD.sub("", sentence[breaks[-1].end():], count=1)):
         cut = breaks[-1].start() + (1 if sentence[breaks[-1].start()] in ",;" else 0)
-        if sentence[:cut].strip(" ,;/") and not _starts_instruction(sentence[:cut]):
+        if sentence[:cut].strip(" ,;/") and not starts_instruction(sentence[:cut]):
             return [sentence[:cut].strip(" /"), sentence[breaks[-1].end():].strip()]
     if instruction(sentence):
         return [sentence]
@@ -459,7 +459,7 @@ def holds_more_than_one(value: str) -> bool:
     value = str(value or "")
     if len(sentences(value)) >= 2:
         return True
-    return any(brk.start() > 0 and _starts_instruction(value[brk.end():]) for brk in _NEXT_INSTRUCTION.finditer(value))
+    return any(brk.start() > 0 and starts_instruction(value[brk.end():]) for brk in _NEXT_INSTRUCTION.finditer(value))
 
 
 def up_to_the_next(value: str) -> str:
@@ -467,7 +467,7 @@ def up_to_the_next(value: str) -> str:
     joins commands of the shell's own."""
     value = str(value or "")
     return value[:next((brk.start() for brk in _NEXT_INSTRUCTION.finditer(value)
-                        if brk.start() > 0 and ";" not in brk.group() and _starts_instruction(value[brk.end():])), None)]
+                        if brk.start() > 0 and ";" not in brk.group() and starts_instruction(value[brk.end():])), None)]
 
 
 __all__ = ["split_commands", "sentences", "instruction", "read_message", "tells_by_form", "tells_eli_to_do", "holds_more_than_one", "up_to_the_next",
