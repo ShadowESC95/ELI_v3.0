@@ -2174,3 +2174,20 @@ left out, the file is looked for by its name, and one nobody named is asked for.
 
 **Cause:** one that took longer than a moment to answer its first call counted as not working.
 **Fix:** a program that is still running is there. Only one that ends with an error is passed over.
+
+## A request in unusual words only got a chat reply
+
+**Symptom:** "poke me in a quarter of an hour" or "have a peek in the documents folder" was talked about and
+not done, whichever model was loaded.
+**Cause:** a sentence that did not start with a known command word was taken for talk before the model saw it.
+**Fix:** what no rule reads and the parser does not know as talk goes to the model. ELI goes by the chance the
+model really gave its choice, corrected by how earlier ones turned out, and does nothing on one more likely
+wrong than right.
+
+## Every message waited seconds before ELI began
+
+**Symptom:** with a small model on the graphics card, a sentence no rule reads took over a second of processor
+time before anything happened.
+**Cause:** the whole vocabulary was held to the answer's format at every token, and read again for every prompt.
+**Fix:** the likeliest tokens are held to the format first, and the vocabulary is read once for each model. The
+answers are the same.

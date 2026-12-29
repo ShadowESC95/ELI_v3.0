@@ -72,6 +72,22 @@ def test_the_models_own_control_tokens_never_reach_the_reply():
         mot._LOADED_MODEL_TOKENS = ()
 
 
+def test_a_models_vocabulary_is_walked_once_not_for_every_prompt(tmp_path):
+    from llama_cpp import Llama
+    from tests._tiny_embedder import write
+    one, other = (Llama(str(write(tmp_path / f"m{n}.gguf")), vocab_only=True, verbose=False) for n in "12")
+    walked = []
+    for llm in (one, other):
+        llm._model.token_get_attr = lambda token, real=llm._model.token_get_attr, llm=llm: (walked.append(llm), real(token))[1]
+    try:
+        for llm in (one, one, one, other, one):
+            ct.for_model(llm)
+            assert "</s>" in mot._LOADED_MODEL_TOKENS
+        assert [walked.count(llm) for llm in (one, other)] == [2 * one.n_vocab(), other.n_vocab()], "again only for another model"
+    finally:
+        mot._LOADED_MODEL_TOKENS, mot._learnt_from = (), lambda: None
+
+
 def test_a_split_model_is_one_model_of_all_its_parts(tmp_path):
     first = _gguf(tmp_path / "m-00001-of-00002.gguf", {"general.architecture": "newarch", "newarch.block_count": 2},
                   [("blk.0.attn.weight", 64), ("token_embd.weight", 32)])

@@ -29,9 +29,8 @@ prevent.
 Now a GBNF grammar is built from the live catalogue and passed to the decoder:
 
 ```
-root    ::= "{" ws "\"action\":" ws action ws "," ws "\"args\":" ws object
-            ws "," ws "\"confidence\":" ws number ws "}"
-action  ::= "\"CHAT\"" | "\"DATE\"" | "\"OPEN_APP\"" | …   (every real action)
+root    ::= "{" ws "\"action\":" ws ( "\"CHAT\"" | call ws "," ws "\"confidence\":" ws sure ) ws "}"
+call    ::= ( "\"DATE\"" | … ) ws "," ws "\"args\":" ws args1x | ( "\"OPEN_APP\"" | … ) …   (every real action)
 ```
 
 An invented capability is now *unrepresentable* rather than rejected after the fact,
@@ -41,9 +40,16 @@ Notes:
 
 * `CHAT` is admitted alongside the catalogue even though it is an internal action.
   Omitting it would make ordinary small talk unrepresentable and force every greeting
-  to be answered as a command.
+  to be answered as a command. It ends the answer, since nothing is read after it.
 * The grammar is cached on a hash of the sorted action names, so it is built once per
   distinct catalogue rather than per turn.
+* The answer is always the likeliest one, so the tokens are held to the grammar likeliest first
+  (`cognition/held_answer.py`): llama.cpp holds the whole vocabulary to it at every token, which was
+  most of the time a reading took. The answer is the same.
+* How sure a reading is, is the chance the model gave the action's name (`gguf_inference.chance_written`),
+  not the figure it writes about itself, which is about 0.95 for right and wrong ones. What became of earlier
+  readings corrects that chance (`epistemics`, kind `route`), and one more likely wrong than right is not
+  carried out.
 * An action takes only the arguments its catalogue entry names (`takes`), each one value unless
   the entry says it holds `many`, so a small model cannot write a table where a file name goes.
 * With an Ollama model the same rule is sent as a JSON schema, which Ollama holds the answer to.

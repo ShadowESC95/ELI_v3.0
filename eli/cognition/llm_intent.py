@@ -62,15 +62,15 @@ _PLACES = ("path", "file", "folder", "to", "source", "paths")   # the arguments 
 def _action_grammar(catalogue: List[str], own_step: bool = False):
     """A GBNF grammar admitting only {"action": <one of catalogue>, "args": {...},
     "confidence": <number>}, with the arguments that action takes and no others, each one value unless it holds many, and
-    in a step of ELI's own work those it needs (a person is asked for what they left out). Cached per catalogue signature; None if
-    unavailable."""
+    in a step of ELI's own work those it needs (a person is asked for what they left out). CHAT ends the answer: nothing is
+    read after it. Cached per catalogue signature; None if unavailable."""
     if not catalogue:
         return None
-    names = sorted(set(catalogue) | {_NOTHING_FITS if own_step else "CHAT"})
+    names = sorted(set(catalogue) - {"CHAT"} | ({_NOTHING_FITS} if own_step else set()))
     said = {a: facets_of(a) for a in names}
     takes = {a: None if f.get("takes") is None else (tuple(f["takes"]), tuple(f.get("needs") or ()) if own_step else (), tuple(f.get("many") or ()))
              for a, f in said.items()}
-    key = hashlib.sha1(json.dumps(takes).encode()).hexdigest()
+    key = hashlib.sha1(json.dumps([own_step, takes]).encode()).hexdigest()
     if key in _GRAMMAR_CACHE:
         return _GRAMMAR_CACHE[key]
     grammar = None
@@ -92,7 +92,8 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
                     follows = f"( {one_of} )" + ("" if i + 1 < needed else "?") if one_of else '""'
                     rules += (f'args{n}x ::= "{{" ws {follows} "}}"\n' if i < 0 else f"args{n}x{i} ::= {follows}\n")
         gbnf = (
-            'root    ::= "{" ws "\\"action\\":" ws call ws "," ws "\\"confidence\\":" ws sure ws "}"\n'
+            'root    ::= "{" ws "\\"action\\":" ws ' + ("" if own_step else '( "\\"CHAT\\"" | ') + 'call ws "," ws "\\"confidence\\":" ws sure '
+            + ("" if own_step else ") ") + 'ws "}"\n'
             'call    ::= ' + " | ".join(calls) + '\n' + rules +
             'object  ::= "{" ws ( string ":" ws value ("," ws string ":" ws value)* )? "}"\n'
             'value   ::= object | array | one\n'
@@ -107,7 +108,7 @@ def _action_grammar(catalogue: List[str], own_step: bool = False):
         grammar.json_schema = {"anyOf": [gguf_inference.json_object(
             action={"enum": these}, confidence=gguf_inference.SHARE,
             args={"type": "object"} if given is None else gguf_inference.json_object(given[1], **{k: {} if k in given[2] else _ONE_VALUE for k in given[0]}))
-            for given, these in alike.items()]}
+            for given, these in alike.items()] + ([] if own_step else [gguf_inference.json_object(action={"enum": ["CHAT"]})])}
     except Exception:
         log.debug("llm_intent: grammar unavailable — using free-text JSON", exc_info=True)
         grammar = None
@@ -218,12 +219,10 @@ def is_social_checkin(text: str) -> bool:
 
 
 def is_plain_statement(text: str) -> bool:
-    """Conversation, not a command: no question, and no sentence that tells ELI to do something
-    (it starts with a command's verb, or is framed as a request). Nothing for an intent model to resolve.
-
-    A message leading with chat can still carry an attachment worth resolving, and a short one is
-    resolved only when it shares a word with something ELI can do ("fire up spotify").
-    """
+    """Conversation by its words, not a command: no question, and no sentence that starts with a command's verb or is framed
+    as a request; a short one also shares no word with anything ELI can do ("fire up spotify"). For what follows a reply (a
+    lookup, a command run): the words miss a request put another way ("poke me in ten minutes"), so what a message asks is
+    never decided by this."""
     from eli.runtime.command_splitter import without_correction_lead
     t = " ".join(without_correction_lead(str(text or "")).split())
     if not t or "?" in t:
@@ -349,7 +348,7 @@ def _action_among(names: List[str], asked: str, towards: str, so_far: str) -> Di
         return {}
     args = said.get("args") if isinstance(said.get("args"), dict) else {}
     return {"action": said["action"], "args": args if held else normalize_args(args),
-            "confidence": max(0.0, min(1.0, float(said.get("confidence") or 0.0))), "lessons": shown.get(str(said["action"]).upper(), {})}
+            "confidence": _sure_of(said), "lessons": shown.get(str(said["action"]).upper(), {})}
 
 
 def parse_with_llm(text: str, context: str = "", like: str = "") -> Dict[str, Any]:
@@ -421,11 +420,7 @@ def parse_with_llm(text: str, context: str = "", like: str = "") -> Dict[str, An
         if not held or facets_of(action).get("takes") is None:
             args = normalize_args(args)
         args = _places_as_said(action, args, f"{text}\n{_open}")
-        try:
-            conf = float(parsed.get("confidence", 0.6))
-        except Exception:
-            conf = 0.6
-        conf = max(0.0, min(1.0, conf))
+        conf = _sure_of(parsed)
         if action == "MEMORY_RECALL":
             try:
                 from eli.cognition.query_planner import parse_window
@@ -467,6 +462,15 @@ def _places_as_said(action: str, args: Dict[str, Any], said: str) -> Dict[str, A
                 continue
         out[key] = value
     return out
+
+
+def _sure_of(answer: Dict[str, Any]) -> float:
+    """How sure the model was of the action it chose: the chance it gave its name, or what it says of itself."""
+    given = getattr(gguf_inference, "chance_written", lambda _value: None)(str(answer.get("action") or ""))
+    try:
+        return max(0.0, min(1.0, float(answer.get("confidence") or 0.0) if given is None else given))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _in_background() -> bool:

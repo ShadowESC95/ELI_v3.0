@@ -611,7 +611,7 @@ Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-p
 
 ## 8. `eli/` Package Map
 
-The `eli/` package: **660 Python modules** in **25 packages**, each with what its file says it is for.
+The `eli/` package: **661 Python modules** in **25 packages**, each with what its file says it is for.
 
 ### `eli/` itself
 
@@ -652,7 +652,7 @@ The `eli/` package: **660 Python modules** in **25 packages**, each with what it
 - `coding/search.py`: Tree/beam search over candidate solutions with UCB-style exploration.
 - `coding/verification.py`: Gates, scores and tests for coding candidates.
 
-### `cognition/` (55)
+### `cognition/` (56)
 
 - `cognition/__init__.py`: Package marker.
 - `cognition/action_trust.py`: Whether the loaded model can be left to choose an action.
@@ -678,6 +678,7 @@ The `eli/` package: **660 Python modules** in **25 packages**, each with what it
 - `cognition/expression_state.py`: Live avatar/expression state — the thin bridge that lets ELI's face react in real time to what it's *doing*, not just what it's feeling.
 - `cognition/gguf_inference.py`: GGUF inference for ELI — model-agnostic.
 - `cognition/grounded_status.py`: `format_memory_inventory`
+- `cognition/held_answer.py`: An answer held to a grammar, likeliest tokens first.
 - `cognition/hyde.py`: HyDE — Hypothetical Document Embeddings for ELI.
 - `cognition/inference_broker.py`: `stamp_foreground_activity`, `foreground_call_started`, `foreground_call_finished`, `last_generation`, …
 - `cognition/introspection_agent.py`: `IntrospectionAgent`

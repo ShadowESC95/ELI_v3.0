@@ -76,6 +76,7 @@ try:
     quiet_loader_errors()
 except Exception:
     _SWLOG.debug("the loader's error mode was left as it was", exc_info=True)
+from eli.cognition.held_answer import chance_of, held_to
 from eli.core.gpu_pack_runtime import try_activate_gpu_pack
 try_activate_gpu_pack(verify=False)
 try:
@@ -1897,6 +1898,24 @@ def _note_token_confidence(recorder) -> None:
         facts["generation"] = summary
 
 
+def _pieces_written(llm, result, held: Any) -> List[tuple]:
+    """An answer held to a grammar as (its bytes, the log of the chance the model gave them) per token; [] when the model
+    gives no chances."""
+    try:
+        if held:
+            return [(llm.detokenize([token], special=True), log_chance) for token, log_chance in held[0].written]
+        return list(result["choices"][0].get("written") or [])
+    except (AttributeError, KeyError, IndexError, TypeError):
+        log.debug("the chances of an answer were not read", exc_info=True)
+        return []
+
+
+def chance_written(value: str) -> Optional[float]:
+    """The chance the model gave `value` in its last answer held to a grammar on this thread, against everything else it
+    could have written; None when it gives none (the figure a model writes about itself is the same for right and wrong)."""
+    return chance_of(getattr(_bg_tls, "written", None) or [], value)
+
+
 def _wait_or_shutdown(seconds: float) -> bool:
     """Wait `seconds`, or less if ELI starts shutting down; True when it is."""
     return _SHUTDOWN.wait(max(0.0, float(seconds)))
@@ -1965,6 +1984,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
     job = bool(getattr(_bg_tls, "job", False))
     _bg_tls.cut_short = _bg_tls.out_of_time = False
     _bg_tls.held_back = ""
+    _bg_tls.written = []
     if not bg:
         try:
             from eli.kernel.request_context import turn_facts_var as _turn_facts
@@ -2083,8 +2103,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                             repeat_penalty=repeat_penalty,
                             stop=stop,
                             stream=True,
-                            grammar=grammar,
-                            **_kw,
+                            **{**_kw, **held_to(llm, grammar, temperature, top_k, repeat_penalty)},
                         )
                     except BaseException:
                         _holding[0] = False
@@ -2122,6 +2141,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                     note_held_back("ELI is shutting down")
                     return _nothing()
                 _resume()
+                _held = held_to(llm, grammar, temperature, top_k, repeat_penalty)
                 _result = llm(
                     full_prompt,
                     temperature=temperature,
@@ -2131,9 +2151,10 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
                     repeat_penalty=repeat_penalty,
                     stop=stop,
                     stream=False,
-                    grammar=grammar,
-                    **extra,
+                    **{**extra, **_held},
                 )
+                if grammar is not None:
+                    _bg_tls.written = _pieces_written(llm, _result, _held.get("logits_processor"))
             finally:
                 if timing is not None:
                     timing.given_back()
@@ -2797,8 +2818,7 @@ def _generate_json_legacy_1(
                 top_p=top_p,
                 top_k=top_k,
                 repeat_penalty=repeat_penalty,
-                grammar=grammar,
-                **kwargs,
+                **{**kwargs, **held_to(llm, grammar, temperature, top_k, repeat_penalty)},
             )
         content = response["choices"][0]["text"]
         return json.loads(content, strict=False)

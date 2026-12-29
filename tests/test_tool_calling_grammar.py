@@ -270,3 +270,53 @@ def test_a_file_audit_counts_the_folder_it_is_given(tmp_path):
     assert "Total files: 2  (Python: 1  Other: 1)" in done["content"] and "  notes/  [1 files: 0 .py, 1 other]" in done["content"]
     assert execute("FILE_AUDIT", {"path": str(tmp_path / "none")})["ok"] is False
     assert execute("FILE_AUDIT", {})["root"].endswith("eli")
+
+
+def test_an_answer_read_likeliest_tokens_first_is_the_one_llama_cpp_gives(tmp_path):
+    """Every token of the vocabulary was held against the grammar at each step: 1.8 s of processor time for one action."""
+    from llama_cpp import Llama, LlamaGrammar
+    from eli.cognition.held_answer import LikeliestFirst, held_to
+    from tests._tiny_embedder import write
+    ours = li._action_grammar(["VOLUME", "OPEN_APP", "SHOW_DIFF"])
+    other = LlamaGrammar.from_string('root ::= ("ab" | "a" [b-x]+ "z" | [0-9]+ "."){2,6}', verbose=False)
+    answers = {}
+    for seed in range(1, 5):
+        llm = Llama(str(write(tmp_path / f"wren{seed}.gguf", seed=seed)), n_ctx=512, n_threads=1, n_threads_batch=1, n_gpu_layers=0, verbose=False)
+        for grammar in (ours, other):
+            for heat, top_k, penalty in ((0.0, 40, 1.0), (0.0, 40, 6.0), (0.9, 40, 1.2), (2.0, 5, 1.0)):
+                for said in ("open the kite", "louder"):
+                    how = dict(temperature=heat, top_k=top_k, repeat_penalty=penalty, max_tokens=70, seed=7)
+                    theirs = llm(said, grammar=grammar, **how)["choices"][0]
+                    kept = held_to(llm, grammar, heat, top_k, penalty)
+                    assert isinstance(kept["logits_processor"][0], LikeliestFirst)
+                    mine = llm(said, **how, **kept)["choices"][0]
+                    assert (mine["text"], mine["finish_reason"]) == (theirs["text"], theirs["finish_reason"]), (seed, heat, penalty)
+                    answers.setdefault((heat, penalty), set()).add(mine["text"])
+        assert held_to(llm, ours, 0.7, 0, 1.0) == {"grammar": ours}, "with no top_k any token may be drawn"
+        llm.close()
+    assert len(answers[0.0, 1.0]) > 4 and len(answers[0.9, 1.2]) > 8 and answers[0.0, 1.0] != answers[0.0, 6.0], "they differ, so being alike says something"
+
+
+def test_the_chance_of_a_reading_is_what_the_model_gave_its_name(tmp_path):
+    """Read as the answer is written, and the same as the model gives when that answer is put to it afterwards."""
+    import numpy as np
+    from llama_cpp import Llama
+    from eli.cognition import gguf_inference as g
+    from tests._tiny_embedder import write
+    llm = Llama(str(write(tmp_path / "wren.gguf")), n_ctx=512, n_threads=1, n_threads_batch=1, n_gpu_layers=0, logits_all=True, verbose=False)
+    grammar = li._action_grammar(["VOLUME", "OPEN_APP", "SHOW_DIFF"])
+    text = g._safe_invoke_llm(llm, "louder", temperature=0.0, max_tokens=60, top_p=1.0, top_k=40, repeat_penalty=1.3, stop=[], stream=False,
+                              grammar=grammar)["choices"][0]["text"]
+    named = next(a for a in ("VOLUME", "OPEN_APP", "SHOW_DIFF", "CHAT") if f'"{a}"' in text)
+    ids = [int(t) for t in llm.input_ids[:llm.n_tokens]]
+    began = len(llm.tokenize(b"louder"))
+    start = next(n for n in range(began, len(ids)) if llm.detokenize(ids[began:n + 1], special=True).endswith(b'"' + named[:1].encode()))
+    name = ids[start:start + len(named)]   # a letter each
+    assert llm.detokenize(name, special=True) == named.encode()
+    llm.reset()
+    llm.eval(ids[:start] + name)
+    logits = np.asarray(llm.scores[start - 1:start + len(name) - 1], dtype=np.float64)
+    chances = [row[t] - np.logaddexp.reduce(row) for row, t in zip(logits, name)]
+    assert abs(np.log(g.chance_written(named)) - sum(chances)) < 1e-3
+    assert g.chance_written("NOT_THERE") is None
+    llm.close()

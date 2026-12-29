@@ -156,14 +156,15 @@ class OllamaModel:
         else:
             asked.update(prompt=said, **({"system": system[0]} if system else {}), **({"think": think == "on"} if think else {}))
         if grammar is not None:
-            asked["format"] = getattr(grammar, "json_schema", None) or "json"
+            asked.update(format=getattr(grammar, "json_schema", None) or "json", logprobs=True)
         pieces = self._pieces(asked, stopping_criteria)
         if stream:
             return ({"choices": [{"text": p["text"]}]} for p in pieces if p["text"])
-        said_back, last = [], {}
+        said_back, last, written = [], {}, []
         for last in pieces:
             said_back.append(last["text"])
-        return {"choices": [{"text": "".join(said_back)}],
+            written += [(bytes(t.get("bytes") or ()), float(t["logprob"])) for t in last.get("logprobs") or [] if not last.get("thinking")]
+        return {"choices": [{"text": "".join(said_back), "written": written}],
                 "usage": {"prompt_tokens": last.get("prompt_eval_count"), "completion_tokens": last.get("eval_count")}}
 
     def _pieces(self, asked: Dict[str, Any], stopping: Any) -> Iterator[Dict[str, Any]]:

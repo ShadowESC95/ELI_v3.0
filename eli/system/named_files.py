@@ -41,7 +41,7 @@ def as_said(value: str, said: str, *, new: bool = False) -> str:
     from eli.utils.platform_compat import known_user_dir, user_dirs
     value = value.strip()
     at = Path(value.replace("\\", "/")).expanduser()
-    if not at.name or value.lower() in said.lower() or str(at) in (str(Path.home()), *user_dirs().values()):
+    if str(at) == "." or value.lower() in said.lower() or str(at) in (str(Path.home()), *user_dirs().values()):
         return value
     words = [(m[0].casefold(), *m.span()) for m in re.finditer(r"[^\W_]+", said)]
 
@@ -54,6 +54,8 @@ def as_said(value: str, said: str, *, new: bool = False) -> str:
                 return said[run[0][1]:run[-1][2]]
         return ""
 
+    if not at.name:   # the whole disk
+        return value if told("root") or at.drive and told(at.drive.rstrip(":")) else ""
     ending = _ENDING.search(at.name)
     parts = [p for p in at.parts[:-1] if p != at.anchor]
     name = next((n for i in range(len(parts) + 1) for last in (at.name, at.stem) if (n := told(" ".join((*parts[i:], last))))), "")

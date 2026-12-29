@@ -319,11 +319,13 @@ exist, and said "the audit trail is now active" for logging that was always on.
   (phantom `api_client.py`) that then failed to apply. It now returns `no_groundable_file` and
   routes the failure to goal-autogenesis / self-heal instead; when a file IS grounded it is
   **pinned** in the prompt so the model can't drift to a different path.
-- **Talk never reaches the resolver:** every rule reads a message first ("what's new?" is the news,
+- **What is plainly talk never reaches the resolver:** every rule reads a message first ("what's new?" is the news,
   "thanks" has its own route); what they leave to the chat fallback, if it is a remark, a complaint or a
   greeting, is read as talk by the command parser (`read_as_talk` in
   `eli/execution/routing/command_parser.py`, at the end of `route()`, before the misspelt-word guess)
-  and goes to chat, not to the `llm_intent` resolver. The engine takes the same route (the turn's one
+  and goes to chat, not to the `llm_intent` resolver. What the parser cannot place is the model's to read,
+  whatever words it uses ("poke me in a quarter of an hour"), once the model has shown it can choose
+  (`cognition/action_trust.py`); a choice more likely wrong than right goes to chat. The engine takes the same route (the turn's one
   routing, `_route_once`); it has no greeting fast path of its own. What the resolver picks for a
   message that does tell ELI to do something is held to `route_contracts.fits` (an action that changes
   something needs a sentence telling ELI to do it).

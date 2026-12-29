@@ -137,8 +137,8 @@ def test_the_number_sign_still_holds_a_title_together():
 def test_a_complaint_that_names_a_command_is_talk():
     got = route(COMPLAINT)
     assert got["action"] == "CHAT"
-    from eli.cognition.llm_intent import is_plain_statement
-    assert is_plain_statement(COMPLAINT), "and it is not sent on to be resolved again"
+    from eli.runtime.shell_followup import asks_of_the_machine
+    assert not asks_of_the_machine(COMPLAINT), "and no command follows the reply to it"
 
 
 def test_the_command_at_the_end_of_a_complaint_is_the_one_thing_carried_out():

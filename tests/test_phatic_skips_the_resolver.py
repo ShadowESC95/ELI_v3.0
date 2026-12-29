@@ -23,7 +23,11 @@ is no verb-plus-object slot for a command to hide in, and the existing technical
 -subject guard ("how's the GPU" is a real question, "how's the head" is a hello)
 is extended to the same forms rather than bypassed.
 """
+import math
+
 import pytest
+
+from tests.test_ollama_host import an_ollama  # noqa: F401 - the fixture
 
 from eli.kernel.engine import _is_brief_phatic_prompt as phatic
 
@@ -139,3 +143,56 @@ def test_phatic_generation_budget_allows_personality():
     from eli.kernel.stages._common import _phatic_generation_budget
 
     assert _phatic_generation_budget() >= 128
+
+
+def test_what_no_rule_reads_is_the_models_to_read_however_it_is_worded(an_ollama, monkeypatch):
+    """"poke me in a quarter of an hour" starts with no command's verb, so a word rule called it talk and no model, however
+    good, was asked. A greeting and what is plainly told still ask none, nor does a model that has not shown it can choose."""
+    from eli.cognition import llm_intent
+    from eli.kernel.engine import CognitiveEngine
+    from tests.test_ollama_host import _load, _use
+    _use(an_ollama)
+    _load()
+    llm_intent._cache.clear()
+    ce = CognitiveEngine.__new__(CognitiveEngine)
+    ce.memory = None
+    said = "poke me in a quarter of an hour"
+    an_ollama.says = ['{"action": "SET_TIMER", "args": {"duration": 15, "unit": "minutes"}, "confidence": 0.9}']
+    monkeypatch.setenv("ELI_MODEL_CHOOSES_ACTIONS", "0")
+    asked = an_ollama.paths().count("/api/generate")
+    assert ce._parse_intent(said, [])["action"] == "CHAT"
+    monkeypatch.setenv("ELI_MODEL_CHOOSES_ACTIONS", "1")
+    for talk in ("morning eli, how are you?", "it was a long day at work"):
+        assert ce._parse_intent(talk, [])["action"] == "CHAT"
+    assert an_ollama.paths().count("/api/generate") == asked
+    got = ce._parse_intent(said, [])
+    assert got["action"] == "SET_TIMER" and got["confidence"] > 0.9
+    assert an_ollama.paths().count("/api/generate") == asked + 1
+
+
+def test_a_reading_more_likely_wrong_than_not_is_not_carried_out(an_ollama, monkeypatch):
+    """The model writes that it is 95% sure of a wrong reading as of a right one. The chance it gave the action's name says
+    more, and what became of its earlier readings puts that right."""
+    from eli.cognition import epistemics, llm_intent
+    from eli.kernel.engine import CognitiveEngine
+    from tests.test_ollama_host import _load, _use
+    _use(an_ollama)
+    _load()
+    monkeypatch.setenv("ELI_MODEL_CHOOSES_ACTIONS", "1")
+    ce = CognitiveEngine.__new__(CognitiveEngine)
+    ce.memory = None
+    an_ollama.says = ['{"action": "SET_TIMER", ', '"args": {"duration": 15}, "confidence": 0.95}']
+
+    def read(chance):
+        llm_intent._cache.clear()
+        an_ollama.sure = math.log(chance)
+        return ce._parse_intent("poke me in a quarter of an hour", [])
+    assert read(0.3)["action"] == "CHAT"
+    got = read(0.7)
+    assert got["action"] == "SET_TIMER" and abs(got["confidence"] - 0.7) < 0.01, "with no outcomes yet, the chance itself"
+    for n in range(12):
+        epistemics.assess(epistemics.ROUTE, 0.7 if n % 2 else 0.99, request_id=f"route:r{n}", class_="llm_intent",
+                          features={"stage_rank": 3, "parser_agrees": None})
+        epistemics.settle(f"route:r{n}", n % 2 == 0, kind=epistemics.ROUTE)
+    epistemics.forget_fits()
+    assert read(0.7)["action"] == "CHAT" and read(0.99)["action"] == "SET_TIMER", "readings this unsure turned out wrong"

@@ -17,6 +17,7 @@ class AnOllama:
     def __init__(self) -> None:
         self.asked: List[Tuple[str, Dict[str, Any]]] = []
         self.says, self.thinks = ["Good ", "morning."], []
+        self.sure = 0.0   # the log of the chance each piece it says had
         self.hold = False
         self.dropped = threading.Event()
         self.loaded: Dict[str, int] = {}
@@ -98,7 +99,8 @@ class AnOllama:
             for thought in self.thinks if body.get("think") else []:
                 self._line(to, {"thinking": thought, "response": ""})
             for word in self.says:
-                self._line(to, {"response": word})
+                self._line(to, {"response": word, **({"logprobs": [{"token": word, "logprob": self.sure, "bytes": list(word.encode())}]}
+                                                     if body.get("logprobs") else {})})
             while self.hold:
                 self._line(to, {"response": "and "})
             self._line(to, {"response": "", **done})

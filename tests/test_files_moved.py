@@ -76,6 +76,13 @@ def test_a_file_the_model_names_is_the_one_that_was_said(home, wrote, said, mean
     assert made == (meant or Path(wrote).name), "ELI may name what it makes itself, not where nobody said"
 
 
+def test_the_whole_disk_is_only_meant_when_it_is_named(home):
+    from eli.cognition.llm_intent import _places_as_said
+    assert _places_as_said("LIST_DIR", {"path": "/"}, "the remaining 3 folders, not that one!") == {}
+    assert _places_as_said("LIST_DIR", {"path": "/"}, "what is in the root folder") == {"path": "/"}
+    assert _places_as_said("LIST_DIR", {"path": "/"}, "list /") == {"path": "/"}
+
+
 def test_a_deleted_file_goes_to_the_trash_and_undo_brings_it_back(home):
     plans = home / "Documents" / "Boats" / "Harbour_Plans.txt"
     done = execute("DELETE_FILE", {"path": "harbour plans.txt"})

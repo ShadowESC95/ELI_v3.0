@@ -9,6 +9,7 @@ they load.
 from __future__ import annotations
 
 import re
+import weakref
 from typing import Callable, List, Optional, Tuple
 
 SPECIAL_OUTPUT_TOKENS: Tuple[str, ...] = (
@@ -175,13 +176,22 @@ def detect_template_family_from_embedded(template: str) -> Optional[str]:
 
 
 _LOADED_MODEL_TOKENS: Tuple[str, ...] = ()
+_learnt_from: Callable[[], object] = lambda: None
 _CONTROL_ATTR = 1 << 3
 
 
 def learn_control_tokens(llm) -> None:
-    """The loaded model's own control tokens, read from its vocabulary. The lists above can only hold
-    the families that existed when they were written; these keep a new family's scaffolding out of
-    the reply too."""
+    """The loaded model's own control tokens, read from its vocabulary once: walking 150,000 entries for every prompt took
+    most of a short call. The lists above can only hold the families that existed when they were written; these keep a new
+    family's scaffolding out of the reply too."""
+    global _LOADED_MODEL_TOKENS, _learnt_from
+    if _learnt_from() is llm:
+        return
+    _read_control_tokens(llm)
+    _learnt_from = weakref.ref(llm)
+
+
+def _read_control_tokens(llm) -> None:
     global _LOADED_MODEL_TOKENS
     if hasattr(llm, "control_tokens"):
         _LOADED_MODEL_TOKENS = tuple(sorted({t for t in llm.control_tokens() if len(t) > 2}, key=len, reverse=True))

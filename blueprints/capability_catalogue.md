@@ -336,12 +336,12 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `hyde.py` | 36 | Hypothetical-document-embedding query expansion. |
 | `reranker.py` | 218 | Candidate reranking (token overlap, source priority, and how readily a memory comes to mind when the recall worked it out). |
 | `introspection_agent.py` | 119 | Wraps introspection for the bus (pipeline/memory/runtime/audit). |
-| `llm_intent.py` | 515 | LLM intent parsing fallback (GGUF, cached). |
+| `llm_intent.py` | 519 | LLM intent parsing fallback (GGUF, cached). |
 
 ## Inference
 | Module | LOC | Role |
 |---|---|---|
-| `gguf_inference.py` | 3365 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
+| `gguf_inference.py` | 3385 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
 | `inference_broker.py` | 548 | Thin GGUF broker (`infer`) used by agents/coding/patching. |
 
 ## Reasoning & engagement
@@ -381,7 +381,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## `kernel/` (the engine + boot) — 19.6k lines
 | Module | LOC | Role |
 |---|---|---|
-| `engine.py` | 5440 | `CognitiveEngine` — the conductor: persona, generation settings, the 5 `_run_*` reasoning passes, grounding overrides, synthesis prompt build + the context-bloat cap, fragment/placeholder guards, dispatch gate to bus vs orchestrator, startup loops (reflection/habit/scheduler/self-improve/proactive). |
+| `engine.py` | 5454 | `CognitiveEngine` — the conductor: persona, generation settings, the 5 `_run_*` reasoning passes, grounding overrides, synthesis prompt build + the context-bloat cap, fragment/placeholder guards, dispatch gate to bus vs orchestrator, startup loops (reflection/habit/scheduler/self-improve/proactive). |
 | `world_model.py` | 277 | Symbolic self-model: Identity/Runtime/Memory/Goal/Capability states + snapshot/merge. |
 | `pipeline_trace.py` | 55 | Canonical S01–S12 stage names and `log_pipeline_stage()` observability. |
 | `state.py` | 311 | User/runtime state + profile (active user id, name, profile text). |
@@ -596,7 +596,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `memory_diag.py` | 81 | What memory retrieval actually did this turn, from telemetry, so ELI never has to guess why. |
 | `model_identity.py` | 224 | Model-agnostic identity: chat family + thinking from GGUF metadata. |
 | `model_load_diagnostics.py` | 622 | Say why a GGUF would not load — for ANY model, not a known list of them. |
-| `model_output_tokens.py` | 313 | Canonical special tokens, stop sequences, and persona drift patterns for all GGUF families. |
+| `model_output_tokens.py` | 323 | Canonical special tokens, stop sequences, and persona drift patterns for all GGUF families. |
 | `personal_context_gate.py` | 114 | Gate when past-session plans/projects may enter the persona handoff. |
 | `query_planner.py` | 368 | Deterministic query planning: the time window a question asks about. |
 | `scoring.py` | 125 | Canonical scoring + confidence primitives for ELI. |
@@ -617,6 +617,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `affect_state.py` | 280 | The user's affect as a latent state, read through its observations. |
 | `curiosity.py` | 80 | What ELI is curious about, measured. |
 | `thoughts.py` | 386 | Thoughts: one record for each decision ELI makes on its own. |
+| `held_answer.py` | 103 | An answer held to a grammar, likeliest tokens first. |
 
 ## `execution/`
 | Module | Lines | Role |
@@ -818,7 +819,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | Module | Lines | Role |
 |---|---:|---|
 | `process_guard.py` | 455 | Verified process-kill safety for CLOSE_APP and friends. |
-| `named_files.py` | 127 | The file or folder a person means by its name: said in full, without its ending, or spoken ("the harbour plans" is harbour_plans.docx). |
+| `named_files.py` | 129 | The file or folder a person means by its name: said in full, without its ending, or spoken ("the harbour plans" is harbour_plans.docx). |
 
 ## `utils/`
 | Module | Lines | Role |

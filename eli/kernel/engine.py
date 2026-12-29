@@ -29,7 +29,7 @@ import threading
 import uuid
 import weakref
 from pathlib import Path
-from typing import Any, Callable, Dict, Generator, List, Optional
+from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 from eli.kernel import request_context as _request_context
 from eli.cognition.evidence_format import this_conversation as _this_conversation
 
@@ -728,6 +728,25 @@ def install_shutdown_signals(engine) -> None:
                 os.kill(os.getpid(), signum)
 
         signal.signal(sig, _handler)
+
+def _route_figures(intent: Dict[str, Any], user_input: str) -> Tuple[float, str, Dict[str, Any]]:
+    """What the chance of a reading is worked out from (epistemics, kind route): its own figure, the stage that read it, and
+    whether the command parser reads the message the same way."""
+    action, meta = str(intent.get("action") or "CHAT").upper(), intent.get("meta") or {}
+    via = str(meta.get("matched_by") or "unknown")
+    stage = re.split(r"[.>]", via, 1)[0] or "unknown"
+    agrees = None
+    try:
+        from eli.execution.routing.command_parser import route_command
+        low = str(user_input or "").lower()
+        parsed = route_command(user_input, user_input, low, low, strict=False)
+        agrees = float(str(parsed.get("action") or "").upper() == action) if parsed else None
+    except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
+        log.debug("parser reading unavailable", exc_info=True)
+    return float(meta.get("figure", intent.get("confidence")) or 0.5), stage, {
+        "stage_rank": {"parser": 2, "experience": 2, "llm_intent": 3, "fallback": 4}.get(stage, 1), "parser_agrees": agrees,
+        "action": action, "via": via, **({"lever_of": str(meta["lever_of"])} if meta.get("lever_of") else {})}
+
 
 class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, ReasoningModesMixin, RetrievalMixin, MemoryCommitMixin):
     _pending_assessment = _conversation_figure("pending_assessment", "request id of the reply awaiting its outcome")
@@ -2689,21 +2708,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _request_context.note_turn_fact("reading", {
                 "action": action, "args": {} if action == "CHAT" else dict(intent.get("args") or {}), "via": via,
                 "model": _model_key() or "", "way": (intent.get("meta") or {}).get("way")})
-            stage = re.split(r"[.>]", via, 1)[0] or "unknown"
-            rank = {"parser": 2, "experience": 2, "llm_intent": 3, "fallback": 4}.get(stage, 1)
-            agrees = None
-            try:
-                from eli.execution.routing.command_parser import route_command
-                low = str(user_input or "").lower()
-                parsed = route_command(user_input, user_input, low, low, strict=False)
-                agrees = (str((parsed or {}).get("action") or "").upper() == action) if parsed else None
-            except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
-                log.debug("parser reading unavailable", exc_info=True)
-            score = float(intent.get("confidence") or 0.5)
-            lever_of = str((intent.get("meta") or {}).get("lever_of") or "")
+            score, stage, features = _route_figures(intent, user_input)
+            agrees = features["parser_agrees"]
             prob = _ep.assess(_ep.ROUTE, score, request_id=f"route:{rid}", class_=stage,
-                              features={"stage_rank": rank, "parser_agrees": None if agrees is None else (1.0 if agrees else 0.0),
-                                        "action": action, "via": via, **({"lever_of": lever_of} if lever_of else {})},
+                              features=features,
                               session_id=str(_request_context.session_id_var.get() or ""),
                               user_id=str(_request_context.user_id_var.get() or ""))
             self._pending_route = (rid, action)
@@ -5117,15 +5125,14 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 return _handed
             _lever_of, router_intent, _matched_by = _matched_by, None, ""
         try:
-            from eli.cognition.llm_intent import is_plain_statement, is_social_checkin
+            from eli.cognition.llm_intent import is_social_checkin
             from eli.cognition.self_claims import asks_about_own_behaviour
             from eli.cognition.supplied_in_message import holds_its_own_answer
             if router_intent and _matched_by == "fallback.chat" and (
-                    is_plain_statement(text) or is_social_checkin(text) or asks_about_own_behaviour(text)
-                    or holds_its_own_answer(text)):
+                    is_social_checkin(text) or asks_about_own_behaviour(text) or holds_its_own_answer(text)):
                 return router_intent
         except Exception:
-            log.debug("statement check failed", exc_info=True)
+            log.debug("the check for what needs no resolver failed", exc_info=True)
         _learnt = self._from_experience(text)
         if _learnt is not None:
             return _under_lever(_learnt, _lever_of)
@@ -5155,8 +5162,15 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     li = {"action": "CHAT", "args": {"message": text}, "confidence": 0.6}
             except Exception:
                 log.debug("[COGNITIVE] fit check on the resolved intent skipped", exc_info=True)
-            if (li and li.get("action") and li.get("action") != "CHAT"
-                    and li.get("confidence", 0) >= 0.6):
+            if li and str(li.get("action") or "CHAT") != "CHAT":
+                from eli.cognition.epistemics import ROUTE, calibrate
+                _figure, _stage, _known = _route_figures(li, text)
+                _chance = calibrate(ROUTE, _figure, class_=_stage, features=_known).p
+                li = dict(li, confidence=_chance, meta={**(li.get("meta") or {}), "figure": _figure})
+                if _chance < 0.5:
+                    log.debug("[COGNITIVE] %s not carried out: more likely misread than not (%.2f)", li["action"], _chance)
+                    li = None
+            if li and str(li.get("action") or "CHAT") != "CHAT":
                 log.debug(f"[COGNITIVE] LLM intent resolved: {li.get('action')} "
                           f"(conf {li.get('confidence')})")
                 return _under_lever(li, _lever_of)
