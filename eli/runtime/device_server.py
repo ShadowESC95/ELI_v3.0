@@ -293,13 +293,7 @@ class DeviceServer:
 
         try:
             from eli.core import netguard
-            hosts = [cfg["host"]]
-            try:
-                import socket as _s
-                hosts.append(_s.gethostbyname(cfg["host"]))
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-            netguard.register_local_service(*hosts)
+            netguard.register_local_service(cfg["host"])
         except Exception:
             log.debug("device_server: netguard registration skipped", exc_info=True)
 
@@ -1272,12 +1266,8 @@ def bluetooth_control_by_name(name: str, command: str, scan_timeout: float = 3.0
 
 
 def _admit_lan_device(dev: Dict[str, Any]) -> List[str]:
-    """Let ELI's offline guard pass connections to a registered device on this network: its host (and
-    the host of its description URL, for UPnP), each only when every address it resolves to is
-    private, link-local or unique-local. With the Net toggle off (the default) the guard refused every
-    LAN device but the MQTT broker as "network disabled (offline mode)", so DLNA, Cast, AirPlay and
-    Fire TV control never worked. A public address is not admitted: the offline default stands for it.
-    Gives back what was admitted."""
+    """Let the offline guard pass connections to a registered device on this network: its host and, for UPnP, the host
+    of its description URL. Gives back what was admitted."""
     from urllib.parse import urlparse
     from eli.core import netguard
     driver = str(dev.get("driver") or "").lower()
@@ -1287,20 +1277,7 @@ def _admit_lan_device(dev: Dict[str, Any]) -> List[str]:
     location = str(dev.get("location") or (dev.get("attrs") or {}).get("location") or "")
     if location:
         hosts.add(urlparse(location).hostname or "")
-    admitted: List[str] = []
-    for host in sorted(h for h in hosts if h):
-        try:
-            addresses = netguard._addresses_for(host)
-        except netguard.UnresolvableHostError:
-            log.debug("device host %s does not resolve; not admitted", host)
-            continue
-        if addresses and not any(netguard._is_public_address(a) for a in addresses):
-            netguard.register_local_service(host, *addresses)
-            admitted += [host, *addresses]
-        elif addresses:
-            log.info("device host %s resolves outside this network (%s); the offline guard keeps it out",
-                     host, ", ".join(addresses))
-    return admitted
+    return netguard.register_local_service(*sorted(hosts))
 
 
 def _ssdp_discover(timeout: float) -> List[dict]:

@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import json
+import logging
 import os
 import queue
 import socket
@@ -30,6 +31,9 @@ import time
 import urllib.request
 from collections import deque
 from typing import Any, Dict, List, Optional
+
+
+log = logging.getLogger(__name__)
 
 
 class OfflineError(RuntimeError):
@@ -130,14 +134,25 @@ def _norm_host(host: Optional[str]) -> str:
     return str(host or "").strip().lower().strip("[]")
 
 
-def register_local_service(*hosts: str) -> None:
-    """Permit outbound connections to specific user-configured LAN hosts (and only
-    those), without weakening the offline-by-default default for anything else."""
+def register_local_service(*hosts: str) -> list:
+    """Permit outbound connections, with the Net toggle off too, to hosts the user set up on this network: each only
+    when every address it resolves to is private, link-local or unique-local. For any other the toggle decides. Gives
+    back the names and addresses admitted."""
+    admitted: list = []
+    for host in filter(None, map(_norm_host, hosts)):
+        try:
+            addresses = _addresses_for(host)
+        except UnresolvableHostError:
+            log.debug("netguard: %s does not resolve; not admitted", host)
+            continue
+        outside = [a for a in addresses if _is_public_address(a)]
+        if outside:
+            log.info("netguard: %s is outside this network (%s); the Net toggle decides", host, ", ".join(outside))
+        else:
+            admitted += [host, *addresses]
     with _local_services_lock:
-        for h in hosts:
-            nh = _norm_host(h)
-            if nh:
-                _LOCAL_SERVICES.add(nh)
+        _LOCAL_SERVICES.update(admitted)
+    return admitted
 
 
 def local_services() -> list:

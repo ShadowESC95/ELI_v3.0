@@ -30,6 +30,19 @@ def test_socket_guard_allows_loopback_when_offline(monkeypatch):
         sock.close()
 
 
+def test_only_a_host_on_this_network_is_let_through_while_offline(monkeypatch):
+    """Whatever address was set up as a service (Ollama's, a smart home's broker) was let through, a public one too."""
+    from eli.core import netguard
+    monkeypatch.setenv("ELI_OFFLINE", "1")
+    monkeypatch.setattr(netguard, "_LOCAL_SERVICES", set())
+    install_socket_guard()
+    assert netguard.register_local_service("93.184.216.34", "no-such-host.invalid", "") == []
+    with socket.socket() as sock, pytest.raises(OfflineError):
+        sock.connect(("93.184.216.34", 80))
+    assert set(netguard.register_local_service("192.168.1.50", "93.184.216.34")) == {"192.168.1.50"}
+    assert netguard.local_services() == ["192.168.1.50"]
+
+
 def test_reporting_hosts_never_resolve_even_with_the_network_on():
     from eli.core.netguard import allow_network, is_reporting_host
     install_socket_guard()
