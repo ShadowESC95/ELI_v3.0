@@ -20,7 +20,6 @@ import re
 import time
 from typing import Any, Dict, Optional, Tuple
 
-from eli.memory.claims import EPISODE_MARKER
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -74,10 +73,6 @@ def _next_mode(mode) -> str:
         return key
 
 
-_BANTER_RE = re.compile(
-    r"\b(fuck off|shut up|love ya|love you|thanks|thank you|how are you|how'?s the head"
-    r"|you good|jump off|kill yourself|good morning|good night|cheers|haha|lol|wyd"
-    r"|what'?s up|sup\b|yo\b)\b", re.I)
 _OPINION_RE = re.compile(
     r"\b(do you (?:like|think|feel|prefer|reckon|believe)|what do you think"
     r"|your (?:opinion|favourite|favorite|take|thoughts)|how do you feel"
@@ -94,15 +89,9 @@ _ADVICE_RE = re.compile(
     r"|\bshould\s+i\b"
     r"|\bhelp\s+me\s+(?:with|to|understand)\b",
     re.I)
-_COMMAND_RE = re.compile(
-    r"^(play|pause|stop|next|previous|skip|open|close|volume|mute|unmute|shuffle"
-    r"|search|summari|analyse|analyze|create|generate|write|fix|run|set|remind"
-    r"|read|show|list|take a|screenshot|speak|type|press|click)\b", re.I)
 _LOCAL_RE = re.compile(
-    r"\b(my|your|you're|youre|we|our|this (?:project|code|file|repo|machine)"
-    r"|do you remember|you (?:said|told)|the code|our conversation|runtime|cognition"
-    r"|persona|capabilit|database|sqlite|faiss|memory stack"
-    r"|are you|who are you|what are you|you running|about yourself|yourself)\b", re.I)
+    r"\b(?:my|we|our|this (?:project|code|file|repo|machine)|the code|runtime|cognition|persona|capabilit(?:y|ies)|database"
+    r"|sqlite|faiss|memory stack)\b", re.I)
 _LOCAL_PATH_RE = re.compile(r"[~/]\w|\.\w{1,4}\b")
 _META_SELF_RE = re.compile(
     r"\bwhat\s+(?:are|were)\s+you\s+(?:doing|busy|working\s+on|up\s+to|fixing|"
@@ -131,6 +120,8 @@ _CONV_META_RE = re.compile(
     r"mention(?:ed)?|tell|told)\b"
     r"|\bwhen\s+did\s+i\b",
     re.I)
+_MODEL_NAMED_RE = re.compile(
+    r"\b(?:you(?:'re| are)|you are not|you're not)\b.{0,50}\b(?:glm|qwen|ornith|llama|mistral|model)\b", re.I)
 _INTENSIFIER_STRIP_RE = re.compile(
     r"\b(?:the\s+)?(?:fuck(?:ing)?|fuckin|hell|heck|bloody|goddamn(?:it)?|damn(?:ed)?"
     r"|frigging|friggin|freaking|freakin|fricking|frickin|bleeding|sodding)\b",
@@ -159,24 +150,6 @@ _EXTERNAL_TOPIC_RE = re.compile(
     r"|director|actor|actress|oscar|grammy|emmy|premiere|trailer"
     r"|franchise|sequel|prequel|soundtrack|chart|billboard|stream(?:ing)?)\b",
     re.I)
-_RAPPORT_EL_STATE_RE = re.compile(
-    r"\b(?:are|re)\s+you\s+(?:feeling\s+)?(?:fresh|good|ok|okay|alright|better|fine)\b"
-    r"|\bi take it you(?:'re|\s+are)\s+(?:feeling\s+)?(?:fresh|good|ok|okay)\b"
-    r"|\byou\s+feeling\s+(?:fresh|good|ok|okay)\b"
-    r"|\bwhat(?:'?s|\s+is)\s+the\s+story\b",
-    re.I,
-)
-_WATCH_PROGRESS_RE = re.compile(
-    EPISODE_MARKER
-    + r"|\b(?:episode|ep)\.?\s*\d+\s+now\b"
-    r"|\bon\s+(?:season|s)\s*\d+(?:\s*,?\s*(?:episode|ep)\.?\s*\d+)?\b",
-    re.I,
-)
-_RAPPORT_COMPLIMENT_RE = re.compile(
-    r"\b(?:wasn'?t expecting|fair play|fair ply|pretty\s+(?:solid|good|fucking\s+solid)"
-    r"|solid\s+memory|nice\s+one|well\s+done|good\s+memory)\b",
-    re.I,
-)
 _ENTERTAINMENT_LOOKUP_RE = re.compile(
     r"\b(?:what\s+happened|what\s+(?:goes|went)\s+on|recap|summary|spoiler|reviews?"
     r"|worth watching|any good|who dies|who died|plot of)\b",
@@ -225,56 +198,8 @@ def _is_degenerate(text: str) -> bool:
     return False
 
 
-def _clean_turn_text(raw: str) -> Tuple[str, str]:
-    """Return (lowercase, intensifier-stripped lowercase) for gate matching."""
-    low = str(raw or "").strip().lower()
-    low_clean = _INTENSIFIER_STRIP_RE.sub(" ", low)
-    low_clean = re.sub(r"\s+", " ", low_clean).strip()
-    return low, low_clean
-
-
-def _is_conversational_watch_turn(raw: str) -> bool:
-    """True when the user is chatting or updating watch progress — not asking for facts."""
-    low_clean = _clean_turn_text(raw)[1]
-    if _RAPPORT_EL_STATE_RE.search(low_clean):
-        return True
-    if _WATCH_PROGRESS_RE.search(low_clean) and not (
-            _FACT_Q_RE.search(low_clean)
-            or _REALTIME_LOOKUP_RE.search(low_clean)
-            or _ENTERTAINMENT_LOOKUP_RE.search(low_clean)):
-        return True
-    if (_RAPPORT_COMPLIMENT_RE.search(low_clean)
-            and not (_FACT_Q_RE.search(low_clean) or _REALTIME_LOOKUP_RE.search(low_clean)
-                     or _ENTERTAINMENT_LOOKUP_RE.search(low_clean))):
-        return True
-    return False
-
-
-def _turn_excluded_from_factual(raw: str, *, include_local: bool = False) -> bool:
-    """Shared banter/meta/dispute gates for factual and web-candidate classifiers."""
-    raw = str(raw or "").strip()
-    if not raw:
-        return True
-    low, low_clean = _clean_turn_text(raw)
-    try:
-        from eli.cognition.correction_patterns import is_correction_query as _is_corr, refers_to_earlier_reply
-        if _is_corr(raw) or refers_to_earlier_reply(raw):
-            return True
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    if (_BANTER_RE.search(low_clean) or _OPINION_RE.search(low_clean)
-            or _ADVICE_RE.search(low_clean) or _COMMAND_RE.search(low_clean)
-            or _META_SELF_RE.search(low_clean) or _RELATIONAL_VENT_RE.search(low_clean)
-            or _CONV_META_RE.search(low_clean)):
-        return True
-    if re.search(
-        r"\b(?:you(?:'re| are)|you are not|you're not)\b.{0,50}\b(?:glm|qwen|ornith|llama|mistral|model)\b",
-        low_clean, re.I,
-    ):
-        return True
-    if include_local and _LOCAL_RE.search(low):
-        return True
-    return False
+def _without_intensifiers(raw: str) -> str:
+    return " ".join(_INTENSIFIER_STRIP_RE.sub(" ", str(raw or "").lower()).split())
 
 
 def _world_fact_question(low: str) -> bool:
@@ -312,33 +237,43 @@ def _about_what_is_here(text: str, engine: Any, recent_turns: Optional[Any]) -> 
         from eli.runtime.conversation_thread import recent_turns_from_context
         said = [t["content"] for t in recent_turns_from_context(recent_turns) if t["role"] == "user"
                 and t["content"].strip() != str(text or "").strip()]
-        if said and classify_factual(said[-1])[1] == "local":
+        if said and fact_asked(said[-1])[0] == "local":
             return self_claims._shares_a_word(self_claims._words_of(text), self_claims._words_of(said[-1]))
     except Exception:
         log.debug("[ESCALATION] conversation referent check skipped", exc_info=True)
     return False
 
 
-def classify_factual(text: str) -> Tuple[bool, str]:
-    """Return (is_checkable_fact, domain) where domain ∈ {"external","local","none"}."""
-    raw = (text or "").strip()
-    low = raw.lower()
-    if len(low.split()) < 2 or _holds_its_own_answer(raw):
-        return (False, "none")
-    if _turn_excluded_from_factual(raw):
-        return (False, "none")
-    low_clean = _clean_turn_text(raw)[1]
+def fact_asked(text: str) -> Tuple[str, bool]:
+    """Which checkable fact a message asks for or states, and whether it plainly does: ("external", ...) of the world, ("local", ...)
+    of ELI, the user, this conversation or the files here, ("", False) for none. What does so less plainly ("is it a classic?",
+    "reviews for season 3") is a lookup only when nothing at all grounds the reply."""
+    from eli.cognition.correction_patterns import explicit_web_search_request
+    from eli.cognition.self_claims import without_address
+    from eli.execution.route_contracts import names_eli
+    raw = str(text or "").strip()
+    if len(raw.split()) < 2 or _holds_its_own_answer(raw) or not _asks_after_something(raw):
+        return "", False
+    said = _without_intensifiers(raw)
+    local = bool(names_eli(without_address(raw)) or _LOCAL_RE.search(raw) or _LOCAL_PATH_RE.search(raw))
+    if _world_fact_question(said) or _FACT_KW_RE.search(said) or _FACT_CLAIM_RE.search(raw):
+        return ("local" if local else "external"), True
+    looked_up = (_REALTIME_LOOKUP_RE.search(said) or _EXTERNAL_TOPIC_RE.search(said) and _ENTERTAINMENT_LOOKUP_RE.search(said)
+                 or explicit_web_search_request(raw))
+    return ("external", False) if looked_up and not local and len(raw.split()) > 2 else ("", False)
 
-    is_fact = bool(
-        _world_fact_question(low_clean) or _FACT_KW_RE.search(low_clean)
-        or _FACT_CLAIM_RE.search(raw)
-    )
-    if not is_fact:
-        return (False, "none")
 
-    if _LOCAL_RE.search(low) or _LOCAL_PATH_RE.search(raw):
-        return (True, "local")
-    return (True, "external")
+def _asks_after_something(raw: str) -> bool:
+    """False for a correction of ELI, what refers to an earlier reply, a command, and a question of taste, advice, or what is
+    going on between the user and ELI: none has an answer to look up."""
+    from eli.cognition.correction_patterns import explicit_web_search_request, is_correction_query, refers_to_earlier_reply
+    from eli.runtime.command_splitter import sentences, starts_with_command
+    said = _without_intensifiers(raw)
+    if is_correction_query(raw) or refers_to_earlier_reply(raw):
+        return False
+    if starts_with_command(raw) and not (_FACT_Q_RE.search(_without_intensifiers(sentences(raw)[0])) or explicit_web_search_request(raw)):
+        return False
+    return not any(shape.search(said) for shape in (_OPINION_RE, _ADVICE_RE, _META_SELF_RE, _RELATIONAL_VENT_RE, _CONV_META_RE, _MODEL_NAMED_RE))
 
 
 _CHANGES_RE = re.compile(
@@ -375,39 +310,6 @@ def changes_over_time(text: str) -> bool:
     if years:
         return max(years) >= time.localtime().tm_year - 1
     return bool(_CHANGES_RE.search(said) or _REALTIME_LOOKUP_RE.search(said))
-
-
-def classify_web_candidate(text: str) -> bool:
-    """Broader external lookup signal for very-low-grounding auto-web.
-
-    Catches pop-culture / release-date questions that strict ``classify_factual``
-    misses (e.g. "is it a classic", "when did X come out") without web-searching
-    banter, meta, or advice/how-to turns.
-    """
-    raw = (text or "").strip()
-    if _holds_its_own_answer(raw):
-        return False
-    low = raw.lower()
-    if len(low.split()) < 3:
-        return False
-    if _turn_excluded_from_factual(raw, include_local=True):
-        return False
-    if _is_conversational_watch_turn(raw):
-        return False
-    low_clean = _clean_turn_text(raw)[1]
-    if _REALTIME_LOOKUP_RE.search(low_clean):
-        return True
-    if _EXTERNAL_TOPIC_RE.search(low_clean):
-        if (_FACT_Q_RE.search(low_clean) or _REALTIME_LOOKUP_RE.search(low_clean)
-                or _ENTERTAINMENT_LOOKUP_RE.search(low_clean)):
-            return True
-    try:
-        from eli.cognition.correction_patterns import explicit_web_search_request
-        if explicit_web_search_request(raw):
-            return True
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    return False
 
 
 _PROFANITY_FILLER_RE = re.compile(
@@ -543,30 +445,17 @@ def escalate(
         return _result(_in_own_words(engine, user_input, _hedge("local", _online), reasoning_mode), grounded=False,
                        mode=_canon_mode(reasoning_mode), trace=trace)
 
-    _low_sess = str(user_input or "").lower()
-    if re.search(
-        r"\b(i am|i'm|we are|right now|at the moment|this session|beside me|"
-        r"talking to you on|on (the|my) (pc|laptop|phone|machine)|not the laptop|"
-        r"you are getting|mixed up|repetitive|not listening|you got|correct there|"
-        r"i live in|he lives in|driving from|collect him|bring him)\b",
-        _low_sess,
-    ):
-        log.debug("[ESCALATION] session-continuity turn — skip factual hedge ladder")
-        return None
-
     try:
         from eli.cognition.chat_grounding_gate import is_phatic_turn
         if is_phatic_turn(user_input):
             return None
     except Exception:
         log.debug("phatic check failed", exc_info=True)
-    is_fact, domain = classify_factual(user_input)
-    if is_fact and domain == "external" and _about_what_is_here(user_input, engine, recent_turns):
+    domain, plainly = fact_asked(user_input)
+    if plainly and domain == "external" and _about_what_is_here(user_input, engine, recent_turns):
         domain = "local"
         log.debug("[ESCALATION] the question is about something of this conversation: local")
-    web_candidate = classify_web_candidate(user_input)
-
-    if not is_fact and not web_candidate and very_low:
+    if not domain and very_low:
         try:
             from eli.runtime.conversation_thread import (
                 extract_thread_topic,
@@ -574,22 +463,13 @@ def escalate(
             )
             turns = recent_turns_from_context(recent_turns)
             topic = extract_thread_topic(turns)
-            if (topic
-                    and not _is_conversational_watch_turn(user_input)
-                    and (
-                _EXTERNAL_TOPIC_RE.search(user_input.lower())
-                or _REALTIME_LOOKUP_RE.search(user_input.lower())
-                or _NEWEST_OF_IT.search(user_input)
-            )):
-                is_fact, domain, web_candidate = True, "external", True
+            if topic and any(shape.search(user_input) for shape in (_EXTERNAL_TOPIC_RE, _REALTIME_LOOKUP_RE, _NEWEST_OF_IT)):
+                domain = "external"
                 log.debug("[ESCALATION] entertainment-thread override (very low grounding)")
         except Exception:
             log.debug("suppressed exception", exc_info=True)
 
-    if not is_fact and web_candidate and very_low:
-        is_fact, domain = True, "external"
-        log.debug("[ESCALATION] web-candidate override (very low grounding)")
-    elif not is_fact:
+    if not domain or not plainly and not very_low:
         return None
 
     try:
@@ -604,9 +484,8 @@ def escalate(
         log.debug("[ESCALATION] offline, knowledge that does not change: answered by the model")
         return None
 
-    if not falls_short(grounding, target) and not (domain == "external" and not online):
-        if not (domain == "external" and web_candidate and very_low and online):
-            return None
+    if not (falls_short(grounding, target) or domain == "external" and not (plainly and online)):
+        return None
 
     max_iters = _mode_max_iters(reasoning_mode)
     if domain == "local" and max_iters <= 0:
@@ -615,7 +494,7 @@ def escalate(
     tiers = (["web", "hedge"] if domain == "external" else ["local_deepen", "hedge"])
     _why = (f"the question was classed as {'an outside' if domain == 'external' else 'a local'} fact and "
             f"grounding was {grounding:.2f}, below the {target:.2f} this mode needs")
-    log.debug(f"[ESCALATION] factual={is_fact} web_candidate={web_candidate} domain={domain} "
+    log.debug(f"[ESCALATION] domain={domain} plainly={plainly} "
               f"grounding={grounding:.2f} very_low={very_low} online={online} tiers={tiers}")
 
     web_searched = False

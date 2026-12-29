@@ -62,7 +62,7 @@ def test_runtime_recheck_not_biographical_dispute():
 
 def test_model_dispute_not_web_factual():
     q = "Hang on, no you are not, you are Mistral!!!!"
-    assert G.classify_factual(q) == (False, "none")
+    assert G.fact_asked(q) == ("", False)
     assert is_model_identity_dispute(q)
 
 

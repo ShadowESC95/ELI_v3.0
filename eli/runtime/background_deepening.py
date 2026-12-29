@@ -64,11 +64,11 @@ def schedule(engine: Any, user_input: str, intent: Dict[str, Any],
     if grounding >= _LOW_GROUNDING:
         return False
     try:
-        from eli.runtime.grounding_escalation import classify_factual
-        is_fact, _domain = classify_factual(user_input)
+        from eli.runtime.grounding_escalation import fact_asked
+        plainly = fact_asked(user_input)[1]
     except Exception:
-        is_fact = False
-    if not is_fact:
+        plainly = False
+    if not plainly:
         return False
     try:
         from eli.cognition.affect_policy import should_defer_proactive

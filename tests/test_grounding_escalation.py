@@ -20,15 +20,15 @@ class _FakeEngine:
         return f"Grounded answer from {action}."
 
 
-def test_classify_factual_domains():
-    assert G.classify_factual("what is bonos real name")[0] is True
-    assert G.classify_factual("who is bono") == (True, "external")
-    assert G.classify_factual("what is the capital of france") == (True, "external")
-    assert G.classify_factual("who are you")[1] == "local"
-    assert G.classify_factual("what model are you running")[1] == "local"
+def test_which_fact_is_asked_for():
+    assert G.fact_asked("what is bonos real name")[1] is True
+    assert G.fact_asked("who is bono") == ("external", True)
+    assert G.fact_asked("what is the capital of france") == ("external", True)
+    assert G.fact_asked("who are you")[0] == "local"
+    assert G.fact_asked("what model are you running")[0] == "local"
     for t in ("how are you", "fuck off", "i hate techno", "play the next song",
               "what do you think of jazz", "love ya bud"):
-        assert G.classify_factual(t) == (False, "none"), t
+        assert G.fact_asked(t) == ("", False), t
 
 
 def test_advice_questions_are_not_checkable_facts():
@@ -47,7 +47,7 @@ def test_advice_questions_are_not_checkable_facts():
               "tips for better sleep",
               "should I use tabs or spaces",
               "help me understand recursion"):
-        assert G.classify_factual(t) == (False, "none"), t
+        assert G.fact_asked(t) == ("", False), t
 
 
 def test_real_facts_still_external_despite_advice_gate():
@@ -59,7 +59,7 @@ def test_real_facts_still_external_despite_advice_gate():
               "how many moons does Mars have",
               "who won the best actor oscar in 2020",
               "what is the population of Tokyo"):
-        assert G.classify_factual(t) == (True, "external"), t
+        assert G.fact_asked(t) == ("external", True), t
 
 
 def test_external_online_escalates_to_web(monkeypatch):
@@ -225,7 +225,7 @@ def test_self_meta_questions_never_escalate(monkeypatch):
         "what do you mean",
         "why did you say that",
     ]:
-        assert G.classify_factual(t) == (False, "none"), t
+        assert G.fact_asked(t) == ("", False), t
         assert G.escalate(_FakeEngine(), t, {"action": "CHAT"}, _FakeBus(0.20)) is None, t
 
 
@@ -240,9 +240,9 @@ def test_frustration_and_relational_vent_never_escalate(monkeypatch):
         "what the hell is your problem",
         "what the hell do you mean",
     ]:
-        assert G.classify_factual(t) == (False, "none"), t
+        assert G.fact_asked(t) == ("", False), t
         assert G.escalate(_FakeEngine(), t, {"action": "CHAT"}, _FakeBus(0.20)) is None, t
-    assert G.classify_factual("what is going on in ukraine") == (True, "external")
+    assert G.fact_asked("what is going on in ukraine") == ("external", True)
 
 
 def test_degenerate_answer_falls_through_to_hedge(monkeypatch):
@@ -264,8 +264,8 @@ def test_degenerate_answer_falls_through_to_hedge(monkeypatch):
 
 
 def test_web_candidate_classic_question():
-    assert G.classify_web_candidate("is it a classic ? it is barely out a month...")
-    assert G.classify_web_candidate("when did marlow at sea come out?")
+    assert G.fact_asked("is it a classic ? it is barely out a month...")[0] == "external"
+    assert G.fact_asked("when did marlow at sea come out?")[0] == "external"
 
 
 def test_web_candidate_escalates_on_very_low_grounding(monkeypatch):
@@ -292,8 +292,7 @@ def test_correction_turn_with_pop_culture_does_not_web_escalate(monkeypatch):
     """User correcting ELI's recency must not trigger a web lookup for the film."""
     monkeypatch.setattr(C, "network_allowed", lambda: True)
     q = "marlow was today, can you not read a fucking timestamp?!"
-    assert G.classify_web_candidate(q) is False
-    assert G.classify_factual(q) == (False, "none")
+    assert G.fact_asked(q) == ("", False)
     assert G.escalate(_FakeEngine(), q, {"action": "CHAT"}, _FakeBus(0.18)) is None
 
 
@@ -302,13 +301,13 @@ def test_rapport_and_watch_progress_not_web_candidate(monkeypatch):
     monkeypatch.setattr(C, "network_allowed", lambda: True)
     q = ("Well, didn't see that coming, fair play, you have a seriously good memory "
          "pal. So you're feeling sharp then? Chapter 4 of the book now")
-    assert G.classify_web_candidate(q) is False
+    assert G.fact_asked(q) == ("", False)
     assert G.escalate(_FakeEngine(), q, {"action": "CHAT"}, _FakeBus(0.26)) is None
 
 
 def test_episode_recap_still_web_candidate():
     q = "what happened in season 3 episode 6 of blue harbor?"
-    assert G.classify_web_candidate(q) is True
+    assert G.fact_asked(q)[0] == "external"
 
 
 def test_a_question_about_this_conversation_is_never_an_outside_fact():
@@ -318,20 +317,23 @@ def test_a_question_about_this_conversation_is_never_an_outside_fact():
               "or is there a timestamp?",
               "Check the long reply further up and tell me what date it came from, a timestamp please?",
               "That is not the reply of yours that i meant!"):
-        assert G.classify_factual(t) == (False, "none"), t
-        assert G.classify_web_candidate(t) is False, t
-    assert G.classify_factual("what was the government response to the floods")[1] == "external"
+        assert G.fact_asked(t) == ("", False), t
+    assert G.fact_asked("what was the government response to the floods")[0] == "external"
 
 
 def test_a_question_about_eli_is_never_a_web_lookup():
     """"show me what you are really like ... give it everything" was web-searched and answered with
     "I searched the web but couldn't find anything"."""
-    from eli.runtime.grounding_escalation import classify_factual
-    assert classify_factual("That is a feeble answer Eli, show me what you are really like when someone pushes "
-                            "back. Go on, give it everything, finish it off") == (False, "none")
-    assert classify_factual("i wonder what your favourite film is") == (False, "none")
-    assert classify_factual("who is the president of france") == (True, "external")
-    assert classify_factual("tell me who won the match last night") == (True, "external")
+    from eli.runtime.grounding_escalation import fact_asked
+    assert fact_asked("That is a feeble answer Eli, show me what you are really like when someone pushes "
+                      "back. Go on, give it everything, finish it off") == ("", False)
+    assert fact_asked("i wonder what your favourite film is") == ("", False)
+    for said in ("which lines did you change", "how many memories have you got stored", "eli, what were you looking at?"):
+        assert fact_asked(said) == ("local", True), said
+    assert fact_asked("eli who is the governor of texas") == ("external", True), "its name only says who is spoken to"
+    assert fact_asked("i am talking about the first one, when did marlow at sea come out?")[0] == "external"
+    assert fact_asked("who is the president of france") == ("external", True)
+    assert fact_asked("tell me who won the match last night") == ("external", True)
 
 
 _PLAYING = [
