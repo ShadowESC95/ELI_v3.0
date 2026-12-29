@@ -147,6 +147,14 @@ bash packaging/linux/build-appimage-pyinstaller.sh              # Linux AppImage
 `workflow_dispatch` runs the same builds without publishing a Release
 (artifacts land on the workflow run) — use it to dry-run pipeline changes.
 
+## Publishing what the dry run built
+
+A tag builds everything a second time, and GitHub may have no free Apple-chip Mac for hours. `publish.yml` puts
+the files of a dry run that passed on a draft release instead, so the files people download are the ones that were
+tested. It refuses a run with a job that did not pass, or a commit whose checks did not. The three commands are at the
+top of the workflow. With `without_mac=true` it leaves the Mac apps out: 3.0.200 came out that way for Windows and
+Linux, and 3.0.201 is the same version with them.
+
 ## Manual steps that remain (signing)
 
 Unsigned builds work but trip OS trust prompts:

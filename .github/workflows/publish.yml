@@ -1,0 +1,98 @@
+# Puts the files a release.yml dry run built on the draft release of the same version. What was tested is what
+# people download, and nothing is built twice: a tag builds it all again, on Macs GitHub may not have free for hours.
+#
+#   gh release create v<version> --draft --target <commit> --title "ELI v<version>" --generate-notes
+#   gh workflow run publish.yml --ref main -f run=<the dry run's id>        (-f without_mac=true: not the Mac apps)
+#   gh release edit v<version> --draft=false --latest                       (makes the tag)
+#
+# The tag starts release.yml once more; that run builds the same files again and can be cancelled.
+
+name: publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "id of the release.yml run whose files are published"
+        required: true
+      without_mac:
+        description: "leave the Mac apps out, and do not wait for the Mac jobs"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  RUN: ${{ inputs.run }}
+  WITHOUT_MAC: ${{ inputs.without_mac }}
+
+jobs:
+  publish:
+    name: publish what a dry run built
+    runs-on: ubuntu-24.04
+    steps:
+      - name: The run built every file and the checks passed on its commit
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "::error::'$RUN' is not a run's id"; exit 1; }
+          read -r sha made_by < <(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '"\(.head_sha) \(.path)"')
+          [ "$made_by" = .github/workflows/release.yml ] || { echo "::error::run $RUN is of $made_by"; exit 1; }
+          passed() { gh api --paginate "repos/$GH_REPO/actions/runs/$1/jobs?per_page=100" --jq "$2"; }
+          built=("version guard" "windows (" "linux (" "source packages")
+          [ "$WITHOUT_MAC" = true ] || built+=("macos (app + dmg, arm64" "macos (app + dmg, intel" "open the dmg (arm64" "open the dmg (intel")
+          done_jobs=$(passed "$RUN" '.jobs[] | select(.conclusion == "success") | .name')
+          for job in "${built[@]}"; do
+            grep -qF "$job" <<< "$done_jobs" || { echo "::error::'$job…' has not passed in run $RUN"; exit 1; }
+          done
+          leave='false'; [ "$WITHOUT_MAC" = true ] && leave='(.labels | any(startswith("macos")))'
+          for w in full-suite cross-platform-smoke installer-smoke; do
+            check=$(gh run list --workflow "$w.yml" --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // ""')
+            [ -n "$check" ] || { echo "::error::$w never ran on ${sha:0:8}"; exit 1; }
+            bad=$(passed "$check" ".jobs[] | select($leave | not) | select(.conclusion != \"success\" and .conclusion != \"skipped\") | .name")
+            [ -z "$bad" ] || { echo "::error::$w on ${sha:0:8} has not passed: $bad"; exit 1; }
+          done
+          version=$(gh api "repos/$GH_REPO/contents/pyproject.toml?ref=$sha" -H "Accept: application/vnd.github.raw" \
+                    | python3 -c "import sys,tomllib; print(tomllib.loads(sys.stdin.read())['project']['version'])")
+          draft=$(gh release view "v$version" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"')
+          [ "$draft" = "true $sha" ] || { echo "::error::v$version is no draft of ${sha:0:8} (draft, commit: $draft)"; exit 1; }
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: eli-*
+          merge-multiple: true
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Put the files on the draft, one at a time
+        # Several files of 2 GB at once lose one or more to "Error saving asset".
+        run: |
+          set -euo pipefail
+          cd dist
+          if [ "$WITHOUT_MAC" = true ]; then rm -f *.dmg SHA256SUMS-macos-*.txt; fi
+          cat SHA256SUMS-*.txt > SHA256SUMS.txt
+          rm SHA256SUMS-*.txt
+          sha256sum --check --strict SHA256SUMS.txt
+          shopt -s nullglob
+          files=(*.zip *.exe *.dmg *.AppImage *.tar.gz *.whl *.deb WHEELHOUSE*.txt RELEASE_NOTES.md SHA256SUMS.txt)
+          for f in "${files[@]}"; do
+            for attempt in 1 2 3 4 5; do
+              gh release upload "$TAG" "$f" --clobber && break
+              [ "$attempt" -lt 5 ] || { echo "::error::$f could not be uploaded"; exit 1; }
+              sleep $((attempt * 20))
+            done
+          done
+          have=$(gh release view "$TAG" --json assets --jq '.assets | length')
+          [ "$have" = "${#files[@]}" ] || { echo "::error::$TAG holds $have files, not ${#files[@]}"; exit 1; }
+          # where the GPL sources are is said on the release's own page
+          { gh release view "$TAG" --json body --jq .body; echo; cat RELEASE_NOTES.md; } > ../body.md
+          gh release edit "$TAG" --notes-file ../body.md

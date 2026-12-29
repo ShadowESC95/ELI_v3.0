@@ -200,7 +200,7 @@ def test_marketplace_checkout_is_refused_until_it_exists(env, served):
     ({}, True),
     ({"eli_min_version": "3.0.0"}, True),
     ({"eli_min_version": "3.1.0"}, False),
-    ({"eli_max_version": "3.0.200"}, True),
+    ({"eli_max_version": "3.0.201"}, True),
     ({"eli_max_version": "2.9"}, False),
 ])
 def test_the_eli_version_range_is_honoured(bounds, ok):
