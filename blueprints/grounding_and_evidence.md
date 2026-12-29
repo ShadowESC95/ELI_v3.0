@@ -1,90 +1,53 @@
 # ELI Grounding & Evidence Layer
 
-> Quick mode still returns verbatim for deterministic
-> introspection; all CHAT modes now pass through the gradient orchestrator first.
-
 The anti-confabulation system — a deterministic evidence scaffold wrapped around
 the probabilistic model. This is ELI's most distinctive subsystem and the part
 closest to genuinely frontier. Spans `eli/runtime/` and `eli/cognition/`.
 
 ## The core idea
 
-For "grounded" actions (status, runtime, memory, identity, control), ELI does
-**not** trust the LLM to state facts. It (1) gathers deterministic evidence from
-the live system, (2) can answer directly from that evidence without the LLM at
-all, and (3) when the LLM does generate, validates the output against the
-evidence and rejects/repairs contradictions. The LLM becomes a phraser, not a
-source.
+For a "grounded" action (status, runtime, memory, identity, control) the facts come from the
+live system, never from the model. The action's effector reads them and returns them; what is
+left is who words the answer:
 
-> **Correction (2026-06-08): the "bypass" is PARTIAL and MODE-GATED — not a blanket
-> bypass.** Earlier wording here and in `what_eli_is.md` ("bypasses the language model
-> entirely", "without the LLM at all") overstated it. The running reality, verified
-> against the engine: the deterministic verbatim return fires for a **subset** of
-> actions and is **mode-gated** —
-> - a small **`_verbatim_always_actions`** set (deep introspection like
->   `EXPLAIN_MEMORY_RUNTIME`) returns verbatim in **every** reasoning mode;
-> - **`_deterministic_direct_payload_actions`** (status/reports + router-fast/command
->   actions: DATE/TIME, VOLUME, WRITE_NOTE, window/media/file ops, NEWS/MORNING_REPORT,
->   self-report …) return **verbatim in *quick* mode** and **synthesise in non-quick**
->   modes (`engine._bypass_persona` + `_is_grounded_control_nonquick`);
-> - everything else is the model's to phrase.
->
-> So the model IS in the loop for most conversational turns; the "phraser, not a source"
-> principle holds where the deterministic path actually fires, not universally. A
-> 2026-06-08 fix corrected the membership: the command actions were in the wrong set, so
-> quick mode re-synthesised them, corrupting results ("Wrote note"→"Bought note") and
-> adding latency. They are now verbatim in quick mode, synthesised in others.
+- a command (volume, pause, open an app, make a note) is done and answered with **no model**
+  (`stages/fast_actions.runs_with_no_model`: its own list and the catalogue's control categories);
+- a report is shown as it is in Quick mode and worded by the model from its evidence in the
+  other modes (the facet `shown`: `"quick"`);
+- a report that must not be reworded is shown as it is in every mode (`"always"`);
+- one of ELI's diagnostics of itself is worded by the model in every mode, unless the person
+  asks for the raw output (`"raw"`, `fast_actions.told_in_words`, `control_contracts.asks_for_raw`);
+- everything else is the model's to answer.
+
+What the model words is checked against the evidence it was given. An answer that states what
+the evidence does not hold is dropped, and the evidence itself is the answer. The facets live
+in one place, the catalogue (`eli/tools/registry/capabilities_doc.py`).
 
 ## Components
 
-### `runtime/deterministic_grounding_gate.py` (2.6k lines)
-The deterministic renderer. `render_action(action, args, user_input, mode_label)`
-produces a grounded answer for control/status actions directly from runtime data
-(settings, runtime snapshot, DB counts, GPU line) — bypassing the model.
-`install(CognitiveEngine)` wires it into the engine. `_eli_v14_runtime_data()`
-assembles the live config block (model_path, n_ctx, gpu_layers, …).
+### Where the facts come from
+- **The effectors** (`eli/execution/effectors/introspection.py`, `system_intel.py`, `memory_ops.py`):
+  one function for each report, which reads the settings, the databases, the loader's record or
+  the trace of the last turn when it is asked. There is no second renderer.
+- **`runtime/runtime_snapshot.py`**: what the model in use was loaded with. The load writes it and
+  every ELI process on the machine reads that one file. `inference_runtime_lines()` gives the
+  requested and the effective value of each setting, since the difference answers most questions.
+- **`runtime/last_trace.py`**: the record of the last turn, for "how confident are you in that?"
+  and "what did you just do?". With no trace, ELI says there is none.
+- **`cognition/grounded_status.py`**: `format_memory_inventory`, what the memory databases hold.
 
-> **Structure.** `render_action` is one explicit ordered pipeline: each layer is a function
-> that takes the layer below it as an argument, composed by `_stack(...)` into
-> `_RENDER_PIPELINE`. An action no layer handles returns a JSON surface
-> `missing_deterministic_renderer` rather than a made-up answer. The layer order is pinned
-> by a characterisation test that compares the rendered output of every audited action.
->
-> **`_eli_last_response_confidence_v2()`** (called for "how confident are you in
-> your last answer") used to return a fixed template string regardless of what
-> the last response actually was — a confident-sounding self-assessment that
-> inspected nothing. It now reuses `eli.runtime.last_trace.load_last_trace()` +
-> `control_contracts._trace_text()`, the same real per-turn trace mechanism
-> already used correctly for "what was your last message," and says plainly
-> when no trace is available rather than fabricating an answer.
-
-### `runtime/control_contracts.py` (1,426 lines)
-The deterministic control path:
-- `is_control_action` — whether an action is a control/status action. Which action a message asks for
-  is the router's to say: nothing after routing puts another in its place (the control-contract override
-  `route_control_text` was removed; a message that is only talk, and that no rule reads as a request,
-  goes to chat as talk: `read_as_talk` in `eli/execution/routing/command_parser.py`).
-- `build_control_evidence(engine, action, args, …)` — gather the evidence packet
-  (runtime paths, DB state, bus result, trace).
-- **`output_violates_evidence(text, evidence_text)`** — the gate that returns
-  True when LLM output contradicts/omits the evidence; the engine uses this to
-  reject a hallucinated answer. Seven concrete runtime terms (gpu layers,
-  batch size, context size, cpu threads, model path, user/agent database)
-  used to be blanket-exempted from this check, because evidence renders them
-  under a machine-style key (`n_gpu_layers`, `model_path`...) while prose uses
-  the human phrase — a plain substring match would reject a correct answer
-  over spelling alone. That exemption also let the model state those exact
-  values with *no* evidence backing at all. `_CONCRETE_TERM_ALIASES` now maps
-  each term to every real spelling it appears under, closing the hole without
-  reintroducing the false positives.
-- `compact_evidence_answer` / `finalise_control_result` — assemble the final
-  grounded response.
+### Which actions are ELI's own reports
+`runtime/control_contracts.CONTROL_ACTIONS` names them and `contracts/grounded_control.py` adds the
+actions whose evidence is a file. For these the executor's evidence is the answer and never a
+clarifying question. Which action a message asks for is the router's to say: nothing after routing
+puts another in its place, and a message that is only talk goes to chat (`read_as_talk` in
+`eli/execution/routing/command_parser.py`).
 
 ### Synthesis is validated against its evidence
 `cognition/output_governor.validate_against_evidence` also rejects any figure or model designation
 (`H100`, `512 GB`, `32K`) that the evidence does not contain, allowing for unit conversion; the
-non-Quick compact synthesis path uses it and falls back to the deterministic evidence text.
-`contracts/grounded_control.py` owns which actions never fall back to a clarifying question.
+non-Quick compact synthesis path uses it and falls back to the evidence itself. A diagnostic asked
+about in words is answered the ordinary way instead, where the reply check below holds it to the record.
 
 ### `runtime/evidence_ledger.py` (914 lines)
 A persistent SQLite ledger of evidence events: `record_event`, `recent_events`,
@@ -123,17 +86,14 @@ language model…"), `repair_local_persona_drift`, `repair_self_user_confusion`
 (fixes the model conflating itself with the user), `clean_response_style`. The
 last line of defence before text reaches the user.
 
-### `cognition/grounded_status.py` (565 lines)
-`direct_grounded_answer(user_text)` — fully deterministic answers for identity /
-memory-inventory / status questions, assembled from the DBs
-(`format_user_identity`, `format_memory_inventory`, table distributions). No LLM.
-
 ### `runtime/grounded_remediation.py` (1.7k lines)
-The failure→repair loop. When an action fails (app won't open, path missing,
-browser/IDE absent), it: `diagnose_app/path/browser/ide` → `build_repair_plan`
-→ `offer_for_result` ("want me to install X?") → `handle_confirmation` (consumes
-yes/no) → `execute_pending_plan`. Stateful pending-repair tracking +
-`explain_last_failure`. This is what makes failures conversational and
+The failure→repair loop. When an action fails (an app won't open, a path is missing, no browser
+or IDE is there), it finds out why (`diagnose_app/path/browser/ide/program`), makes a plan
+(`build_repair_plan`) and offers it (`offer_for_result`: "want me to install X?"). The offer is an
+open offer like any other (`offer_repair` → `pending_proposal.offer`), so there is one place that
+knows what a "yes" is for. `answer_offer` takes the answer: a no withdraws it; a yes runs the plan,
+or first shows a plan that is shown before it runs, and the next yes runs that.
+`explain_last_failure` says what went wrong. This is what makes failures conversational and
 recoverable instead of dead ends. An install is offered only when a package source on the
 machine has the thing (`build_install_candidates` asks each one). When none has it the reply
 says so and, for a short name, asks whether to open its website instead: "open nasa" used to
@@ -150,33 +110,25 @@ work" was answered "Could not open me a sense of how tides work").
 
 ## How it fits the pipeline
 
-1. Router classifies action. Control/grounded actions enter the deterministic
-   path.
-2. `build_control_evidence` gathers facts.
-3. PHASE45 deterministic bypass: for many status actions `render_action` /
-   `direct_grounded_answer` answer **without** the LLM.
-4. If the LLM generates, `output_violates_evidence` + `validate_against_evidence`
-   gate it; `govern_output` cleans drift.
-5. `grounded_remediation` handles action failures with an offer/confirm loop.
-6. `evidence_ledger` records the event for future `repeated_event_signals`.
+1. The router reads the request as an action.
+2. The action runs and its effector returns the facts.
+3. A command, and a report shown as it is, is answered from that, without the model.
+4. Otherwise the model words the evidence; `validate_against_evidence` holds it to it,
+   `govern_output` cleans drift, and `self_claims` checks what it says of ELI itself.
+5. A failed action is met by `grounded_remediation` with an offer.
+6. `evidence_ledger` records the event for `repeated_event_signals`.
 
 ## Honest assessment
 
-- **Strong (genuinely):** very few local-LLM projects build a deterministic
-  evidence layer at all, let alone one this thorough — direct-answer bypass,
-  output-vs-evidence rejection, drift repair, a persistent ledger, and a
-  conversational remediation loop. This is the subsystem that most justifies the
-  "frontier" label.
+- **Strong:** the facts and the wording are kept apart: the answer to a status question is read
+  from the running system, a worded one is checked against what was read, and a failure ends in an
+  offer instead of a dead end. One path does it, and the catalogue says which actions take which.
 - **Weak:**
-  1. The gate file is still 2.6k lines with many version-named helpers (`_eli_v9_*`, `_eli_v14_*`);
-     the layers are ordered explicitly now, but the helpers wait to be folded into fewer, named modules.
-  2. **Overlapping surfaces** — `grounded_status`, `control_contracts`,
-     `deterministic_grounding_gate`, and the `runtime/*_response` / `*_surface`
-     modules all render grounded answers with partial overlap. The boundaries
-     between "who renders the final grounded string" are blurry.
-  3. Confidence/grounding is heuristic (additive score + threshold +
-     `output_violates_evidence`), not a formal proof — fine, but it's a gate, not
-     a guarantee.
+  1. The check is a set of rules (figures, model names, paths, claims about ELI itself), not a
+     proof. A wrong statement of a kind no rule knows gets through.
+  2. The confidence figure is an index calibrated on what earlier turns turned out to be, so it
+     says little until there are some.
+  3. Quick mode shows reports as they are, which is exact and reads like a report.
 
 ---
 
@@ -207,8 +159,8 @@ exist, and said "the audit trail is now active" for logging that was always on.
   turn ("why did that take so long", "what did you just do", "why did you search the web") are
   answered from those rows (`ROUTING_FAULT_EXPLAIN`): the model words the answer from the rows
   alone and is held to them, in every mode, and the rows themselves (or a diagnostic packet) are
-  shown only when the person asks for the trace or the raw output (`control_contracts.EXPLAINED_IN_WORDS`,
-  `asks_for_raw`). A request said outright in the same message ("what is wrong with you?? search
+  shown only when the person asks for the trace or the raw output (`fast_actions.told_in_words`,
+  `control_contracts.asks_for_raw`). A request said outright in the same message ("what is wrong with you?? search
   for the new film!") is carried out: the router's route is what runs, and nothing after routing turns
   it into a diagnostic. None of these turns is ever escalated to a web search.
 - **Asked about its own speed, model, hardware use or load** (`asks_about_own_runtime`: "how could that
@@ -220,7 +172,7 @@ exist, and said "the audit trail is now active" for logging that was always on.
   tensor table), where the layers went on each card and how much each card had free when the plan was
   made, the experts kept in RAM by layer and size, the context and batch with what was asked, and every
   note the load plan made (a context past the trained length, nothing fitting the memory free). GPU_STATUS
-  (`system_intel.gpu_use_facts`) and the inference runtime report (`deterministic_grounding_gate._inference_runtime_lines`)
+  (`system_intel.gpu_use_facts`) and the inference runtime report (`runtime_snapshot.inference_runtime_lines`)
   give the same lines, and asked how long ELI took they also give the last turns' timing from the record
   (`self_claims.speed_record`). Live, without them, ELI said "20 billion active
   parameters" of a model with 3.45 billion per token, "41/48 layers" of 40 and the output head, "the 2

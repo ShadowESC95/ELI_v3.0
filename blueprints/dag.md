@@ -17,8 +17,6 @@ Pure, deterministic, no I/O — fully unit-tested.
   every node whose dependencies are all in earlier layers. This is what lets
   independent work run concurrently while dependent work waits.
 - `ancestors()` / `descendants()` — transitive closure.
-- `critical_path_length()` — longest dependency chain = number of sequential
-  layers (a parallelism metric).
 - `build_dag({node: [deps]})` — convenience builder that **drops deps outside the
   given node set**, so a global dependency map can be applied to any subset
   safely.
@@ -75,14 +73,11 @@ For decomposable coding tasks:
 For a chained command request ("close steam and set an alarm" / "open the file and then edit
 it"):
 
-- `infer_dependencies(commands)` mirrors `plan_graph.decompose_dag`'s shape: one optional LLM
-  call asking only for dependency EDGES among the fixed, already-split command list (not a
-  re-decomposition), validated through `build_dag(...).topological_layers()`. Falls back to
-  fully independent (empty dict — today's behavior) on no model, bad JSON, an out-of-range
-  index, or a cycle.
+- `command_dependency_graph.dependencies(commands)` reads from the words which command needs the one before it:
+  one that points back ("open the report and print it"). The rest are independent. No model is asked.
 - The executor runs `MULTI_COMMAND` in topological layers. A step whose dependency didn't
   succeed is skipped and reported as such (not silently run); independent branches still run
-  regardless of an unrelated failure. Gated by `ELI_MULTI_COMMAND_DAG` (default on).
+  regardless of an unrelated failure.
 - Deliberately narrower than consumers 1-2: it only asks for edges among an already-fixed list,
   never regenerates or reorders the commands themselves — the router's `command_splitter.py`
   owns splitting, this only owns ordering.
@@ -106,5 +101,4 @@ it"):
 |---|---|---|
 | `ELI_AGENT_DAG` | on | agent-bus topological layered dispatch (off ⇒ flat fan-out) |
 | `ELI_CODING_DAG` | on | coding subtask-DAG decomposition (off ⇒ single-shot only) |
-| `ELI_MULTI_COMMAND_DAG` | on | MULTI_COMMAND dependency inference (off ⇒ fully independent) |
 | `_AGENT_DEPENDENCIES` | `{knowledge_graph: {memory}, critic: {memory, system, knowledge_graph, file_code}}` | declare agent edges |

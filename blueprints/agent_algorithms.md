@@ -155,7 +155,7 @@ scores as highly as an on-topic one. Env `ELI_AGENT_BUS_RELEVANCE_GATE` disables
    **topological layers**, passing each layer's results downstream
    (`memory` → `knowledge_graph`). Retrievers pull evidence; reporters ground it;
    effectors act.
-4. **Grounding/evidence layer** gates the synthesis (`output_violates_evidence`).
+4. **Grounding/evidence layer** gates the synthesis (`output_governor.validate_against_evidence`).
 5. **Coding tasks** decompose into a **subtask DAG** (`plan_graph`) and heavy ones
    run on **background workers** — see `dag.md` + `background_tasks.md`.
 

@@ -315,6 +315,9 @@ and ELI opens or reports the right thing.
 
 ### 📄 Files & notes
 - "create a file notes.txt" · "make a folder called projects" · "read notes.txt"
+- "move the tide tables into documents" · "copy report.docx to my desktop" · "rename draft.md to final.md" ·
+  "delete old.txt" (it goes to the trash, and "undo that" brings it back) · "print the harbour plans".
+  A file is found by its name in full, without its ending, or as you would say it.
 - "list the files in ~/Documents" · "write a note saying buy milk" · "search notes for budget"
 - "compare a.csv and b.csv" · "diff old.txt new.txt" (what differs between two files)
 - What ELI just wrote: "save that as a document" · "save your answer as report.md" · "save that to my notes"
@@ -916,6 +919,9 @@ You can also just **drop any `.gguf` file** into the `models/` folder and ELI fi
 - **Model folders**: every folder ELI scans — its own, the folders of the models in use, and
   the ones you add with **Add folder…**. Every list above reads this one list, so a folder added
   once is seen by all of them. (`ELI_MODEL_DIRS` in the environment names folders too.)
+- **Speech server**: optional. The address of a program of your own that runs any other voice or speech
+  recognition model and takes OpenAI's speech calls (Speaches, Kokoro-FastAPI, LocalAI, whisper.cpp's
+  server). Its voices join ELI's and its recognition models join the list above.
 - **Memory embedder**: the embedding models found in your model folders, or ELI's default. Another one
   takes effect at the next start, and memory's index is rebuilt for it then, from your stored memories.
 - **In the model folders, used by no job**: every file no job of ELI's can use, with what it is (read
@@ -928,25 +934,27 @@ the model folders when you open it). Everything but the voice is saved with the 
 foot of the page, or with **OK** in the start-up window.
 
 ### Using Ollama instead (Windows, macOS, Linux)
-🟡 If you already run **Ollama**, ELI can use your Ollama models instead of a GGUF file —
-handy when you've curated models there, or want ELI to share one Ollama install.
+🟡 Optional. ELI runs its own GGUF models by itself, and that is the default. If you keep models in
+**Ollama**, ELI can answer with one of those, and uses it in the window as it uses its own: the same
+modes, voice, tools and memory.
 
-1. Install and start Ollama (`https://ollama.com/download`). On Windows and macOS it starts
-   itself; on Linux use `systemctl --user start ollama` (or `ollama serve`).
-2. Pull at least one model, e.g. `ollama pull llama3.2`.
-3. In ELI: **Settings → Models → Backend = Ollama**, then **Refresh Ollama Models** and pick one.
-   It's also in the startup model picker and the toolbar dropdown.
+1. Install Ollama (`https://ollama.com/download`).
+2. Choose **Ollama** at start-up, on the Models page (**Set up Ollama…**) or with ⚙ in the toolbar.
+3. In that window: **Start** the server if it is not running, take a model from the list or type a
+   name from Ollama's library and press **Get a model**, then **Use this model**.
 
-**Host and port.** Leave *Host* blank/default for a normal local install. Set it if Ollama runs
-elsewhere — a different port (`localhost:9999`), another machine (`192.168.1.20`), or a container.
-You can type it any way that makes sense (`localhost:11434`, `127.0.0.1:11434`, a bare IP) — ELI
-fills in the missing pieces. **Ollama on another machine is supported**: ELI treats a host you
-configured as a deliberate local service, so its offline-by-default guard won't block it and the
-Net toggle can stay off.
+**Starting and stopping.** The same window starts and stops the server. When ELI closes it stops a
+server it started. One that was already running (a system service, Ollama's own app) is left alone.
 
-**If ELI can't see your models:** confirm Ollama is running (`ollama list` in a terminal). If it's
-on another machine, start it there with `OLLAMA_HOST=0.0.0.0:11434` so it accepts connections
-beyond that machine, and allow port `11434` through its firewall.
+**Address.** Leave it blank for this computer. Another port (`localhost:9999`), another machine on your
+network (`192.168.1.20`) or a container can be typed as you would say it; ELI fills in the rest.
+
+**With Net off** Ollama on this computer or your network works as usual. What is refused is an address
+on the internet, and Ollama's *cloud* models, which run on Ollama's servers and not here.
+
+**If ELI can't see your models:** look at the light beside Ollama in the toolbar, and open ⚙. For
+another machine, start Ollama there with `OLLAMA_HOST=0.0.0.0:11434` and let port `11434` through its
+firewall.
 
 ### 🔴 Training your own ELI-flavoured model (advanced, optional)
 You can fine-tune a model so it speaks in **ELI's voice** out of the box.
@@ -1041,11 +1049,19 @@ Two graphics cards? ELI can use both — set in the GPU profile settings; single
 
 🟢
 
-- **Nothing leaves your computer** unless you ask for something online (web search, news, weather,
-  downloading a model). ELI tells you when it goes online.
+- **What you say and what ELI knows stay on your computer.** ELI goes online for what you ask that
+  needs it (web search, news, weather, a page you name) while the **Net** toggle is on, and for a
+  model, voice or update you choose to download.
+- **At the very first start** ELI fetches, by itself, the parts the install did not carry: the memory
+  embedder, the default voice, the speech recognition model and, where the graphics card has room, the
+  natural voice's runtime. Only files are fetched; nothing about you is sent.
+- **With Net off** every other connection to the internet is refused at the socket.
+- **Programs that are not ELI answer for themselves:** Ollama, MCP servers, plugins, a speech server of
+  your own, and the browser ELI opens.
 - **Your data is yours** — conversations, memories, files, profile live in local databases. Delete
   anytime.
-- **No accounts, no telemetry, no subscription.**
+- **No accounts, no telemetry, no subscription.** A licence, if you activate one, is checked with its
+  key and this machine's id.
 - A fresh install is a **blank slate** — ELI starts knowing nothing about you.
 
 ---

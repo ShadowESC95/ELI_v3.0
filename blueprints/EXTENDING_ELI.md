@@ -33,8 +33,8 @@ user utterance ──► router.route(text) ──► {action, args, confidence}
 To add a feature you touch **one or two files**:
 1. an **effector** module — *what the feature does* (the handler). Registering the
    action makes it a supported one: `SUPPORTED_ACTIONS` reads the registry live.
-2. the **router** — *how an utterance reaches it* (optional if you trigger the
-   action programmatically or via an existing intent).
+2. its **catalogue entry** — *what it is, in a person's words*, given in the same `register()`
+   call. That is what makes a sentence reach it; a routing rule is an optional shortcut.
 3. a **capability-manifest** regen — *so ELI advertises it*.
 
 Then add a **test** and commit. That's the whole loop.
@@ -43,7 +43,7 @@ Then add a **test** and commit. That's the whole loop.
 
 ## 1. Worked example — add `SET_BRIGHTNESS`
 
-Goal: "set brightness to 60%" adjusts the screen. One new module, one router rule, one test.
+Goal: "set brightness to 60%" adjusts the screen. One new module and one test.
 
 ### Step 1 — write the effector (the behaviour)
 
@@ -79,7 +79,9 @@ def _h_set_brightness(a, args):
 
 from eli.execution.effectors.registry import raised as _raised, register as _register
 
-_register("SET_BRIGHTNESS", _h_set_brightness)
+_register("SET_BRIGHTNESS", _h_set_brightness,
+          about=("System", "Set the brightness of the screen.", ["set brightness to 60%", "dim the screen"]),
+          takes={"level": "how bright, 0 to 100"}, needs=("level",))
 ```
 
 That's the entire behaviour + its dispatch registration.
@@ -102,23 +104,20 @@ that is missing an action module does not pass.
 answers itself, then every action an effector registers. Registering
 `SET_BRIGHTNESS` is what makes it supported; nothing else lists it.
 
-### Step 4 — route an utterance to it (reachability)
+### Step 4 — how a sentence reaches it
 
-`route(text)` in `eli/execution/router_enhanced.py` is a precedence-ordered
-matcher chain that returns `_mk(action, args, confidence, matched_by=…)`. Add a
-pattern **at the right precedence** (specific before generic). Minimal form:
+Nothing more is needed. A sentence no rule reads goes to the intent model (`cognition/llm_intent.py`),
+which may only answer with an action of the catalogue and the arguments its `takes` names. What it
+gets right for this user is kept (`runtime/readings.py`), and once a wording has proved itself it is
+read without the model.
 
-```python
-import re
-_m = re.search(r"\b(?:set |dim |)brightness\s*(?:to|=|at)?\s*(\d{1,3})\s*%?", low)
-if _m:
-    return _mk("SET_BRIGHTNESS", {"level": int(_m.group(1))}, 0.95,
-               matched_by="router.display.set_brightness")
-```
+For a command that must be read at once, with no model, add a reader for its kind of thing in
+`eli/execution/routing/` (or a line to the one that is there) that returns
+`_mk("SET_BRIGHTNESS", {"level": 60}, 0.95, matched_by="parser.brightness")`. The order the readers are
+tried in is `READERS` in `routing/reading_order.py`. A rule reads what the sentence says to do, not a
+stray word in it: "the brightness of the moon" is talk.
 
-(`low` is the normalised lowercase utterance the router already computed.) If you
-only ever trigger the action programmatically (`engine`/tests/another handler via
-`execute("SET_BRIGHTNESS", {...})`), you can skip the router edit.
+What `register()` can declare of an action is listed at the top of `effectors/registry.py`.
 
 ### Step 5 — regenerate the capability manifest (don't hand-edit it)
 
@@ -165,7 +164,7 @@ $ .venv/bin/python -c "import eli.execution.effectors as eff; eff.load_all(); \
 # 3. it's in the capability surface
 $ .venv/bin/python -c "import eli.execution.executor_enhanced as ex; print('SET_BRIGHTNESS' in ex.SUPPORTED_ACTIONS)"
 
-# 4. the utterance routes to it
+# 4. only with a routing rule: the sentence is read without the model
 $ .venv/bin/python -c "from eli.execution.router_enhanced import route; print(route('set brightness to 60%'))"
 
 # 5. your test + the contract/surface tests stay green
@@ -176,7 +175,7 @@ $ .venv/bin/python -m pytest -q tests/test_set_brightness.py \
 Then commit — **one feature per commit**:
 
 ```bash
-$ git add eli/execution/effectors/display_control.py eli/execution/router_enhanced.py \
+$ git add eli/execution/effectors/display_control.py \
           tests/test_set_brightness.py capability_manifest.json
 $ git commit -m "feat(effector): SET_BRIGHTNESS (display control)"
 ```
@@ -187,8 +186,8 @@ $ git commit -m "feat(effector): SET_BRIGHTNESS (display control)"
 
 | # | File | Edit | Required? |
 |---|---|---|---|
-| 1 | `eli/execution/effectors/<family>.py` | new handler + `register()` | **yes** — the behaviour |
-| 2 | `eli/execution/router_enhanced.py` | `_mk("ACTION", …)` intent | only if voice/chat-triggered |
+| 1 | `eli/execution/effectors/<family>.py` | new handler + `register()` with its catalogue entry | **yes** — the behaviour |
+| 2 | `eli/execution/routing/<kind>.py` | `_mk("ACTION", …)` | only to read it without the model |
 | 3 | `capability_manifest.json` | regenerate (script) | **yes** — auto, don't hand-edit |
 | 4 | `tests/test_<action>.py` | handler + surface test | **yes** — the safety net |
 
@@ -202,9 +201,8 @@ same module, as the existing modules under `eli/execution/effectors/` do.
 ### 4a. Plugins — `eli/plugins/`
 For self-contained integrations (a weather source, a web tool), subclass the
 plugin base (`eli/plugins/base/base.py`) and drop the module in `eli/plugins/`; the
-plugin **manager** (`eli/plugins/manager.py`) discovers it, and the router's
-plugin pre-pass (`_route_plugin_bridge_prepass`, first thing in `route()`) can
-bridge an utterance straight to it. Plugins are enabled/disabled at runtime via
+plugin **manager** (`eli/plugins/manager.py`) discovers it, and routing hands an
+utterance a plugin declares straight to it. Plugins are enabled/disabled at runtime via
 the `PLUGIN_ENABLE/DISABLE/LIST/…` actions — no restart. Use a plugin when the
 feature is an *optional add-on*; use an effector when it's a *core action*.
 

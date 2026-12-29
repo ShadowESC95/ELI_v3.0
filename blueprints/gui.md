@@ -45,7 +45,7 @@ flowchart TD
 
 | File | LOC | Role |
 |---|---:|---|
-| `app.py` | 352 | launcher, load plan for the chosen model, entry `main()` |
+| `app.py` | 323 | launcher, load plan for the chosen model, entry `main()` |
 | `main_window/window.py` | 1178 | `EliMainWindow` and `main()`, composed from the mixins below |
 | `main_window/_mixins/settings_model.py` | 3131 | settings pages and model loading |
 | `main_window/_mixins/chrome_io.py` | 2095 | window chrome, input/output plumbing |
@@ -62,9 +62,10 @@ flowchart TD
 | `tabs/training_tab.py` | 841 | Labs ▸ Training, the LoRA wizard |
 | `panels/permission_dialog.py` | 232 | plugin consent dialog and its thread bridge |
 | `docks/operator_console_dock.py` | 294 | operator console dock |
-| `widgets/ollama_model_selector.py` | 509 | optional Ollama model picker |
+| `widgets/ollama_model_selector.py` | 101 | the Ollama models in the toolbar, and whether it runs |
+| `widgets/ollama_setup.py` | 244 | Ollama's set-up window: start, stop, address, models |
 | `widgets/command_bar.py` | 67 | the commands of ELI's that wait for the owner, over the message box, with Run and Dismiss |
-| `license_dialog.py` | 308 | licence activation and purchase dialogs |
+| `license_dialog.py` | 292 | licence activation and purchase dialogs |
 | `off_thread.py` | 41 | blocking work off the window's thread |
 
 ## Launcher (`app.py`)
@@ -86,8 +87,8 @@ released by the system when the process ends, however it ends.
 live beside it and are application logic, not just UI:
 - `CentralMemoryAdapter` — bridges the GUI to the memory subsystem.
 - `LocalModelManager` (`models.py`) — discover/load/swap local GGUF models.
-- `OllamaModelManager` (`models.py`) — optional Ollama integration (legacy/optional;
-  ELI's stance is 100% local GGUF, so this is a secondary path).
+- `OllamaModelManager` (`models.py`) — the model the user chose in Ollama, loaded as any other. Optional:
+  ELI's own GGUF models are the default.
 - `ExecutorBridge` (`adapters.py`) — routes GUI actions into the executor/engine.
 - UI widgets: `_QABoard` (quick-action card board), `_MiniTelemetryGraph` (live
   telemetry), `_ZoomableSettingsView`, `_ZoomableImagePreview`, `_FlowLayout`,
@@ -225,10 +226,7 @@ timeout that **denies** if the GUI never answers.
      `_common.py` had left the launched window unable to start with every test passing.
      `tests/test_gui_names_resolve.py` now resolves every name the modules use through their
      `import *`, checks every `self.` method the window calls, and builds the window offscreen.
-  2. **Ollama manager** (in `main_window/models.py`, plus the model selector widget) sits oddly against the "100% local GGUF,
-     don't-care-about-Ollama" stance — it's an optional/legacy path carrying
-     real weight; candidate for removal or clear quarantine.
-  3. UI logic instantiating engine/memory directly makes a clean headless mode
+  2. UI logic instantiating engine/memory directly makes a clean headless mode
      harder (there *is* `eli --headless`, but the GUI module re-implements
      bridges rather than sharing one service layer).
 

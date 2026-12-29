@@ -18,8 +18,8 @@ the memory subsystem, and the gating stack. All grounded in the real modules
                           ▼  raw text
             ┌─────────────────────────────────┐
             │  ROUTER                          │  execution/router_enhanced.py
-            │  priority pipeline (regex-first) │  → {action, args, conf, matched_by}
-            │  LLM-intent fallback             │     cognition/llm_intent.py
+            │  routing/: parser, then readers  │  → {action, args, conf, matched_by}
+            │  what was learned · intent model │     runtime/readings · cognition/llm_intent
             └───────────────┬─────────────────┘
                             ▼
             ┌─────────────────────────────────┐

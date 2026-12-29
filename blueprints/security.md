@@ -17,7 +17,7 @@ registry.
   - `ELI_ALLOWED_CMDS` unset **and** Full Control off → **blocked (fail-closed)**;
     logs a warning explaining how to opt in. (Always allows the project's own
     `.venv/bin/python`.)
-- `safe_subprocess(cmd, timeout)` — validates `cmd[0]` against the allowlist
+- `_base.py`'s allowlisted subprocess — validates `cmd[0]` against the allowlist
   before running; capture_output, timeout-bounded, never `shell=True`.
 - **Defence in depth:** `executor_enhanced._shell_command_allowed_fallback`
   mirrors this exact logic, so if `SecurityManager` fails to import, the executor
@@ -156,7 +156,7 @@ matching safeguards:
      convenient, but a blunt instrument; there's no middle "allow file but not
      shell" tier beyond the per-axis env vars.
   3. ~~The default-safe app/command sets are Linux/GNOME-flavoured.~~ **RESOLVED** — the
-     default-safe **app** set in `_is_default_safe_app` is cross-platform (Linux + macOS
+     default-safe **app** set (`SecurityManager.is_app_allowed`) is cross-platform (Linux + macOS
      Finder/Safari/Terminal.app/System Settings + Windows Explorer/Notepad/cmd/PowerShell/
      Control Panel). The **command** path is fail-closed (no OS-specific default set — blocked
      unless `ELI_ALLOWED_CMDS`/Full-Control), so nothing OS-specific to add there.

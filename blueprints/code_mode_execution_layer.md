@@ -73,7 +73,7 @@ audited IN FULL (2026-06-11); statuses below are grounded with file:line evidenc
 
 1. **`eli.api` facade — MOSTLY EXISTS (only typed sugar is new).** The callable dispatch
    already exists: `execute(action, args)` in `executor_enhanced.py` runs any of the
-   241 manifest actions by name. Generated code can already call `execute("SUMMARIZE_FILE", {...})`.
+   245 manifest actions by name. Generated code can already call `execute("SUMMARIZE_FILE", {...})`.
    The *only* delta is a typed, discoverable wrapper (`eli.api.files.summarize(path)`)
    generated from the registry — convenience + discoverability over an existing surface,
    not new execution machinery.
@@ -87,8 +87,8 @@ audited IN FULL (2026-06-11); statuses below are grounded with file:line evidenc
    `code_examiner` AST walker + `approval_engine` action-classes for the GREEN/AMBER/RED
    decision — but the in-process restricted-exec itself is new. This is THE work.
 3. **Routing lane to the code agent — ALREADY EXISTS as `CODE_SOLVE`.** Router lane
-   (`router_enhanced.py:3186`, `_CODE_SOLVE_RE`) + executor handler
-   (`executor_enhanced.py:9905`) → `eli.coding.solve` (plan→search→verify→repair, quick/
+   (`routing/making.py`) + handler
+   (`effectors/coding.py`, `_h_code_solve`) → `eli.coding.solve` (plan→search→verify→repair, quick/
    thorough, DAG, background). Reuse it. The only variant is targeting `eli.api` for
    assistant-actions rather than producing a standalone script, + grounded synthesis of the
    result (reuses the `540f514` no-confabulation work). Do NOT build a new lane.
@@ -127,9 +127,9 @@ registry, AND the `CODE_SOLVE` routing lane are already yours.
 
 Audited against the project directory, not assumed:
 - **Callable dispatch surface?** YES — `execute(action, args)` in `executor_enhanced.py`.
-  Generated code can already run any of the 241 manifest actions by name.
-- **Routing lane to the code agent?** YES — `CODE_SOLVE` (`router_enhanced.py:3186` +
-  `executor_enhanced.py:9905` → `eli.coding.solve`). Already plan→search→verify→repair,
+  Generated code can already run any of the 245 manifest actions by name.
+- **Routing lane to the code agent?** YES — `CODE_SOLVE` (`routing/making.py` +
+  `effectors/coding.py` → `eli.coding.solve`). Already plan→search→verify→repair,
   quick/thorough, DAG, background.
 - **Sandbox: namespace-restricted or process-only?** PROCESS-only (`coding/sandbox.py:129`:
   subprocess + scrubbed env + CPU limit), for *standalone* code. **Cannot host live-state

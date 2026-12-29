@@ -11,8 +11,8 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **241,101 lines across 642 Python files in `eli/`**, plus `api/server.py` (5,889 lines).
-> 241 capabilities in `capability_manifest.json`, 211 of them routable and 240 in the
+> **216,496 lines across 660 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
+> 245 capabilities in `capability_manifest.json`, 215 of them routable and 244 in the
 > executor's supported list.
 
 ---
@@ -38,7 +38,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | Package | Lines | Files | Role |
 |---|---:|---:|---|
 | `eli/runtime` | 41,701 | 104 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
-| `eli/execution` | 31,311 | 76 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (223 of the 240 supported); `routing/` the intent stages `route()` delegates to |
+| `eli/execution` | 31,311 | 76 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (228 of the 244 supported); `routing/` the intent stages `route()` delegates to |
 | `eli/gui` | 28,226 | 59 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, startup and first-boot wizard |
 | `eli/cognition` | 27,289 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
 | `eli/kernel` | 19,604 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
@@ -63,12 +63,12 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | `eli/cli`, `eli/brain`, top level | 352 | 5 | Headless REPL, package entry |
 | **total** | **233,521** | **608** | |
 
-The largest files: `eli/kernel/engine.py` (7,786 lines, plus 8,671 lines in the
-`kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (7,054:
-registered actions run in their effector modules), `eli/execution/router_enhanced.py` (6,953),
-`api/server.py` (5,889), `eli/memory/memory.py` (5,220), `eli/cognition/agent_bus.py` (3,589),
-`eli/cognition/gguf_inference.py` (3,460), `eli/core/hardware_profile.py` (3,191),
-`eli/gui/labs/report_tab.py` (3,133) and `eli/perception/audio_stt.py` (3,037).
+The largest files: `eli/kernel/engine.py` (5,440 lines, plus 8,671 lines in the
+`kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,307:
+registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
+`api/server.py` (5,837), `eli/memory/memory.py` (4,608), `eli/cognition/agent_bus.py` (3,447),
+`eli/cognition/gguf_inference.py` (3,365), `eli/core/hardware_profile.py` (3,100),
+`eli/gui/labs/report_tab.py` (3,089) and `eli/perception/audio_stt.py` (2,897).
 
 ---
 
@@ -111,7 +111,7 @@ user input
    │
    ▼
 [Router]  eli/execution/router_enhanced.py :: route()
-   │   priority pipeline → {action, args, confidence, meta.matched_by}
+   │   the message taken apart, each part read → {action, args, confidence, meta.matched_by}
    ▼
 CognitiveEngine.process(action, args, ...)
    │
@@ -139,11 +139,19 @@ RESPONSE_DELIVERY, S12 LEARNING_STATE_UPDATE. Enable tracing with `ELI_PIPELINE_
 
 ## 4. Routing layer (`eli/execution`)
 
-- **`router_enhanced.py`**: `route(text) -> {action, args, confidence, meta}`. A priority
-  pipeline of ordered prepasses (realtime web lookup, media, file and PDF, memory, control), the
-  command-language parser's strict pass, the rules (word patterns, inline and in
-  `routing/intents/`), the parser's lenient pass, and the chat fallback; beyond it, the engine's
-  grammar-held intent model (`cognition/llm_intent.py`).
+- **`router_enhanced.py`**: `route(text) -> {action, args, confidence, meta}`, the one way in. The
+  reading is in `routing/`, a file for each step or kind of thing:
+  - `whole_message.py` takes the message apart (a paste, a greeting, several commands, talk), so each
+    part that tells ELI to do something is carried out and the rest is answered;
+  - `reading_order.py` holds the order one command is read in (`READERS`): what the conversation left
+    open, the command parser (`command_parser.py`), then the readers of one kind of thing each
+    (`files.py`, `files_moved.py`, `lookups.py`, `media.py`, `screen.py`, `voices.py`, ...);
+  - what none of them reads goes on to what ELI has learned from this user's requests
+    (`runtime/readings.py`, `runtime/ways.py`) and to the intent model (`cognition/llm_intent.py`), whose
+    answer is held by a grammar to the catalogue's actions, to the arguments each takes and to one value
+    each, and whose files and folders are held to what the user said (`system/named_files.as_said`);
+  - `route_contracts.py` has the last word: whether the sentence told ELI to do that at all, and whether
+    the action can act on what it was given.
 - **`core/model_folders.py`**: where ELI looks for models, in one place. Every kind of model
   (chat, the vision pair, the image checkpoint, the speech model) was found by its own scanner
   over its own folder list. Now one list — ELI's own folders, the folders of the models the
@@ -326,7 +334,7 @@ orchestrator so a turn is not searched twice:
 - **Heuristic rerank** (`cognition/reranker.py`): lexical overlap × recency × importance.
   A neural cross-encoder is not in use.
 - **FAISS tombstones**: `vector_store.mark_memory_deleted()` marks stale vectors without a
-  rebuild; `compact_tombstones()` reclaims space.
+  rebuild, and a prune or rebuild that takes the entry out drops its tombstone.
 
 Mode scaling (`reasoning_modes.py`): Quick uses the fast planner and a lean specialist
 profile; Normal, Advanced, Research and Expert use progressively deeper planner budgets and
@@ -356,9 +364,9 @@ wider `mode_chat_agent_profile()` fan-out. Quick still runs the orchestrator.
 
 ## 9. Grounding and anti-confabulation (`eli/runtime`, `eli/core/grounding.py`)
 
-- **`deterministic_grounding_gate.py`**: decides when an answer must be backed by evidence and
-  renders self-reports and audits from live measurements. `render_action` is one explicit
-  ordered pipeline of layers (`_stack`), not captured copies.
+- **Reports have one answer path**: the action that reads the live state runs once, and its result is
+  the answer in quick mode and the evidence the model words in the others. `control_contracts.py` says
+  which actions these are; `runtime_snapshot.py` holds what the model in use was loaded with.
 - **`grounding_escalation.py`**: a checkable factual turn with low grounding escalates
   (external fact → web agent, self or project fact → broad local fan-out) and hedges honestly
   if nothing grounds it. Offline (the default), a question about what does not change (a
@@ -379,8 +387,7 @@ wider `mode_chat_agent_profile()` fan-out. Quick still runs the orchestrator.
   `user_visible_response_surface.py`**: shape and clean the user-visible answer.
 - **`truth_report.py`, `eli_identity_audit.py`, `control_contracts.py`**: runtime truth,
   identity grounding, control-action contracts.
-- **`cognition/output_governor.py`,
-  `persona_hygiene.py`**: the final governance pass, including removal of false diagnoses when
+- **`cognition/output_governor.py`**: the final governance pass, including removal of false diagnoses when
   retrieval demonstrably ran.
 
 The known weak seam is internal state leaking into spoken output on the plain CHAT path
@@ -390,10 +397,10 @@ The known weak seam is internal state leaking into spoken output on the plain CH
 
 ## 10. Execution layer (`eli/execution/executor_enhanced.py`)
 
-- `execute(action, args) -> dict`. The executor's supported list holds **240 actions**; the
-  manifest declares **241 capabilities**, of which **211 are routable** and 240 are in the
+- `execute(action, args) -> dict`. The executor's supported list holds **244 actions**; the
+  manifest declares **245 capabilities**, of which **215 are routable** and 244 are in the
   supported list.
-- **Effectors** (`eli/execution/effectors/`): 200 of the supported actions are registered by an
+- **Effectors** (`eli/execution/effectors/`): 228 of the supported actions are registered by an
   effector module and run there; the executor looks an action up in the registry
   (`effectors/registry.py`) before anything of its own. `effectors.load_all()` imports each
   module on its own: one that fails to import is logged and listed by `effectors.failed()`
@@ -477,7 +484,7 @@ recent conversation, merged and reranked (§7).
 
 - `persona.txt` (authored) and `persona.auto.txt` (overlay) hold the voice.
 - `persona_updater.py` updates the overlay, knowledge graph and user profile each turn.
-- `persona.py`, `persona_values.py`, `persona_hygiene.py`.
+- `persona.py` composes the two with the user's preferences.
 - `tone_analyzer.py` and `tone_adaptor.py` read the user's tone; `emotion_timeline.py` keeps
   a history that lets ELI notice a sustained mood.
 - Generation injects a budget-trimmed persona and situation brief
@@ -617,7 +624,7 @@ tts_kokoro/ the Kokoro voice's files a release build carries (not in git)
 | which agents run and how grounded | `eli/cognition/agent_bus.py` |
 | the 12-stage orchestration | `eli/cognition/orchestrator.py` |
 | prompt and persona budget, the engine spine | `eli/kernel/engine.py` |
-| anti-confabulation | `eli/runtime/grounding_escalation.py`, `deterministic_grounding_gate.py` |
+| anti-confabulation | `eli/runtime/grounding_escalation.py`, `eli/cognition/output_governor.py`, `self_claims.py` |
 | final answer shaping | `eli/runtime/*response*`, `cognition/output_governor.py` |
 | memory store and recall | `eli/memory/memory.py`, `policy.py`, `retrieval.py`, `vector_store.py` |
 | model loading and inference | `eli/cognition/gguf_inference.py`, `inference_broker.py` |
@@ -634,13 +641,13 @@ tts_kokoro/ the Kokoro voice's files a release build carries (not in git)
 
 | Module | Lines | Role |
 |---|---:|---|
-| `manager.py` | 543 | discovery, enable and disable, install and uninstall |
-| `permissions.py` | 361 | capability vocabulary, consent decisions, grants, audit ledger |
-| `manifest.py` | 362 | manifest schema and static capability verification against source |
+| `manager.py` | 507 | discovery, enable and disable, install and uninstall |
+| `permissions.py` | 351 | capability vocabulary, consent decisions, grants, audit ledger |
+| `manifest.py` | 353 | manifest schema and static capability verification against source |
 | `integrity.py` | 464 | sha256 pinning, ed25519 signatures, operator-trusted publishers |
-| `security_scan.py` | 528 | multi-engine malware scanner |
-| `marketplace.py` | 843 | federated registries, preview and install, licence keys |
-| `mcp.py` | 459 | MCP server config, runtime preflight, handshake verification |
+| `security_scan.py` | 502 | multi-engine malware scanner |
+| `marketplace.py` | 820 | federated registries, preview and install, licence keys |
+| `mcp.py` | 451 | MCP server config, runtime preflight, handshake verification |
 
 `_plugins_dir()` resolves through `paths.plugins_dir()`, and `_plugin_search_dirs()` scans
 bundled built-ins and user installs, so a downloaded plugin is never written into a
@@ -650,8 +657,8 @@ read-only installation.
 
 | Module | Lines | Role |
 |---|---:|---|
-| `agent_spec.py` | 425 | `AgentSpec`: objective, prompt, triggers, success criteria, examples |
-| `agent_trust.py` | 247 | path-keyed trust with provenance, scanning, revocation |
+| `agent_spec.py` | 418 | `AgentSpec`: objective, prompt, triggers, success criteria, examples |
+| `agent_trust.py` | 239 | path-keyed trust with provenance, scanning, revocation |
 
 `agent_bus.SpecAgent` runs a spec against the local model and scores the output against the
 spec's own criteria. Spec agents execute no arbitrary code and bypass the trust chain.

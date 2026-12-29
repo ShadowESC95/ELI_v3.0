@@ -14,6 +14,8 @@ effectors/
   media.py             spotify / mpv / youtube / mpris transport + now-playing
   apps_windows.py      open a URL or named site, the mail app, the browser
   files_notes.py       safe file read
+  file_ops.py          create, list, summarise, convert
+  file_moves.py        move, copy, delete to the trash, print
   tts_speech.py        the SPEAK action (speech is perception/tts_router's)
   memory_ops.py        store / recall / forget / profile actions
   system_intel.py      what a GPU reading means (gpu_use_facts)
@@ -50,7 +52,7 @@ remains for a registered action. `tests/test_effector_dispatch_order.py` fails i
 inline branch back, or if the lookup moves below the inline chain again (both happened once, and
 left 158 effector handlers unreachable).
 
-25 actions (of 224 `SUPPORTED_ACTIONS`, 199 of them registered) still live only in the executor's if-chain (OPEN_APP, HELP, the voice family,
+16 actions (of 244 `SUPPORTED_ACTIONS`, 228 of them registered) still live only in the executor (HELP, the voice family,
 SEQUENCE, …); moving one is: add a handler here, delete its branch. Helpers the handlers share are
 partly still defined in the executor and reached through lazy shims; the media layer is the
 exception: it lives here and the executor re-exports it, so there is one `_MEDIA_STATE`.

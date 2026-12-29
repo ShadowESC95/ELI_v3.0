@@ -50,7 +50,7 @@ insulated from ELI's internal return shapes.
 |-----------------|-----------------|:------:|:------:|---------|
 | `target`        | str             | ✓ | ✓ | `"router"` or `"engine"` |
 | `action`        | str             | ✓ | ✓ | routed/executed action (e.g. `NEXT_MEDIA`) |
-| `matched_by`    | str             | ✓ | ✓ | router rule id (e.g. `media.app_targeted`) |
+| `matched_by`    | str             | ✓ | ✓ | router rule id (e.g. `parser.media`) |
 | `confidence`    | float           | ✓ | ✓ | route / response confidence |
 | `args`          | dict            | ✓ | — | router action args |
 | `text`          | str             | "" | ✓ | the answer shown to the user |

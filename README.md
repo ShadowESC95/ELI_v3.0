@@ -61,7 +61,7 @@ of any kind. It's model-, user-, and hardware-agnostic by design.
 Beyond answering questions, it acts on your machine, remembers you across sessions, reports its own
 state from real runtime evidence rather than guessing, and can even read its own source, write and
 repair code, and fine-tune on your conversation history so it gets better at serving *you*.
-**241 capabilities** sit behind a single typed or spoken interface.
+**245 capabilities** sit behind a single typed or spoken interface.
 
 And because the model is *yours* and swappable, ELI's ceiling isn't fixed — it rises with the
 open-model frontier and the hardware you give it. The quality is a dial you control, not a
@@ -474,10 +474,28 @@ Full details: **[`docs/SERVER_AND_WEB_APP.md`](docs/SERVER_AND_WEB_APP.md)**.
 
 ## Privacy
 
-Nothing leaves your computer unless you ask for something online (news, a search, downloading a
-model) — and ELI tells you flat out when it does. No accounts, no telemetry, no subscription, no
-asterisks. A fresh install knows **nothing** about you until you talk to it, and you can wipe your
-data whenever you want.
+What you say, what ELI remembers and your files stay on your computer. No accounts, no telemetry, no
+subscription, no asterisks. A fresh install knows **nothing** about you until you talk to it, and you can
+wipe your data whenever you want.
+
+**What does go online, and when:**
+
+- *With the Net toggle on:* what you ask for that needs it: a web search, the news, the weather for your
+  place, a page you name. The site gets that request, as it would from your browser.
+- *Whatever the toggle says, because you asked:* a model or voice you choose to download, an update you start.
+- *Once, by itself, at the first start:* the parts ELI needs and the install did not carry (the memory
+  embedder, the default voice, the speech recognition model and, where the graphics card has room, the
+  natural voice's runtime). Only files are fetched; nothing about you is sent.
+- *A licence check*, if you activate one: the key and this machine's id.
+
+With the toggle off every other connection from ELI to the internet is refused at the socket. A program
+that is not ELI answers for itself: Ollama, an MCP server, a plugin you install, a speech server of your
+own, or the browser ELI opens for you.
+
+**Your choice of models.** ELI is tied to none. Chat takes any GGUF model or, if you want it, one Ollama
+runs; vision any GGUF with its projector; pictures a diffusers model; memory any GGUF embedder; speech
+recognition the Whisper family, and voices ELI's own, your system's or a clone. A speech server of your
+own can bring any other voice or recognition model. Each has a list on the Models page.
 
 ## Documentation
 
@@ -504,7 +522,7 @@ data whenever you want.
 - `eli/memory` — episodic, semantic, FAISS vector index, knowledge graph
 - `eli/planning` — goals, jobs, autonomy, proactive daemon, scheduling
 - `eli/execution` — router + executor + **`effectors/`**: a dispatch **registry** where each action
-  family is its own module. **223 actions across 41 effector modules** (of 240 `SUPPORTED_ACTIONS`);
+  family is its own module. **228 actions across 42 effector modules** (of 244 `SUPPORTED_ACTIONS`);
   adding a capability is a drop-in module + one `register()` call, never a god-file edit. Each
   module loads on its own, and a packaged build that is missing one fails its self-test
 - `eli/perception` — audio, screenshots, OS controller, TTS/STT

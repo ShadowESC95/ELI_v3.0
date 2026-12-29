@@ -35,7 +35,7 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**241,101 lines across 642 Python files** in `eli/`, plus `api/server.py` (5,889 lines with
+**216,496 lines across 660 Python files** in `eli/`, plus `api/server.py` (5,837 lines with
 an embedded dashboard) and **649 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |
@@ -57,9 +57,9 @@ an embedded dashboard) and **649 test files** under `tests/`.
 | `setup/`, `utils/`, `licensing/`, `world/`, `system/`, `contracts/`, `onboarding/`, `editions/`, `cli/`, top level | 10.8k | 94 | installer, helpers, licensing, world model, portable control |
 
 **The largest files:** `engine.py`
-(7.8k, with another 8.7k in its stage mixins), `executor_enhanced.py` (7.1k), `router_enhanced.py` (7.0k),
-`api/server.py` (5.9k) and `memory/memory.py` (5.2k). Next tier: `agent_bus.py` (3.6k), `gguf_inference.py` (3.5k),
-`hardware_profile.py` (3.2k), `gui/labs/report_tab.py` (3.1k).
+(5.4k, with another 8.7k in its stage mixins), `executor_enhanced.py` (4.3k), `routing/command_parser.py` (2.0k),
+`api/server.py` (5.8k) and `memory/memory.py` (4.6k). Next tier: `agent_bus.py` (3.4k), `gguf_inference.py` (3.4k),
+`hardware_profile.py` (3.1k), `gui/labs/report_tab.py` (3.1k).
 
 ## 3. Architecture, layer by layer
 
@@ -67,9 +67,10 @@ an embedded dashboard) and **649 test files** under `tests/`.
   fit context, GPU layers and batch to whatever model and GPU are present. One fit
   calculation is shared by the loader and the startup dialog; the fit priority
   (balanced, max GPU, max context) is a setting.
-- **Routing**: `execution/router_enhanced.py` is regex-first with an LLM-intent fallback
-  and an explicit priority pipeline, resolving to one of **241 manifest capabilities**
-  (211 routable, 240 in the executor's supported list, 241 in either). The full reference
+- **Routing**: `execution/routing/` reads a message with the command parser first, then a reader for
+  each kind of thing, then what ELI has learned from the user's own requests, then a grammar-held
+  intent model, resolving to one of **245 manifest capabilities**
+  (215 routable, 244 in the executor's supported list, 245 in either). The full reference
   with activation phrases is `capabilities_and_actions.md`.
 - **Orchestration**: `kernel/engine.py` runs the gradient orchestrator for all CHAT modes
   (Quick is light, Expert is deep); `dispatch_specialists()` composes the 15-agent
@@ -83,8 +84,7 @@ an embedded dashboard) and **649 test files** under `tests/`.
   filtered by date first); `memory/memory.py` is the SQLite, FTS5, FAISS and knowledge
   graph foundation; `memory/policy.py` decides what is stored, merged, decayed and
   archived (`memory.md`).
-- **Grounding and evidence**: `runtime/deterministic_grounding_gate.py`,
-  `evidence_ledger.py`, `evidence_arbitration.py`, `control_contracts.py`,
+- **Grounding and evidence**: `evidence_ledger.py`, `evidence_arbitration.py`, `control_contracts.py`,
   `grounded_remediation.py` and `cognition/output_governor.py`: a layered, deterministic
   anti-confabulation system around the probabilistic model.
 - **Security**: `runtime/security.py` `SecurityManager` with a fail-closed shell gate

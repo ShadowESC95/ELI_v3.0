@@ -212,9 +212,9 @@ ELI never assumes one Linux stack. Each platform gets the tools that actually wo
 **Vision split (by design):**
 - **Moondream / Qwen-VL** — describe what's on screen (fast glance, fusion with OCR).
 - **Phi-Ground / OS-Atlas / UGround** — optional precision `(x,y)` grounding for “click the blue icon” via **local GGUF** (`ui_ground_backend=local_gguf` or `auto`).
-- **UI-TARS-2** — optional computer-use agent loop for arbitrary software (`computer_use_backend=local_gguf` or `auto`).
+- **Working an app** — ELI reads the app's window (its widgets, else the words on the screen) and the model in use chooses each step.
 
-Configure on the **Screen tab** (🖥️ Screen) or in `settings.json`: `ui_ground_backend`, `computer_use_backend`, `screen_analysis_depth`, `screen_analysis_use_memory`, `screen_analysis_use_research`. **100% local** — no HTTP endpoints, no cloud; inference stays on-device.
+Configure on the **Screen tab** (🖥️ Screen) or in `settings.json`: `ui_ground_backend`, `screen_analysis_depth`, `screen_analysis_use_memory`, `screen_analysis_use_research`. **100% local** — no HTTP endpoints, no cloud; inference stays on-device.
 
 ## Distribution — no user-managed virtualenvs
 

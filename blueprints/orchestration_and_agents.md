@@ -26,8 +26,7 @@ orchestrator composes (or that the engine falls back to).
 ### 1. `AgentOrchestrator` (`orchestrator.py`)
 
 The 12-stage cognitive pipeline. The engine calls it for every CHAT mode, Quick through Expert,
-at a depth chosen by `mode_orchestrator_depth()` and `orchestrator_planner_mode()`
-(`reasoning_modes.py`). Components:
+at a depth chosen by `orchestrator_planner_mode()` (`reasoning_modes.py`). Components:
 
 - **`PlannerAgent.plan_retrieval()`** produces a mode-aware retrieval plan:
   - `fast`: keyword only, no FAISS, document passages only when the question is about a
@@ -52,7 +51,7 @@ Flow inside `AgentOrchestrator.run()`:
   observation loop**: run the executor, ask the loaded model for `ANSWER` or
   `TOOL:<action> <args>`, chain to the next tool and accumulate observations. One iteration in
   fast mode, up to three otherwise. The proposed tool is validated against the executor's
-  `SUPPORTED_ACTIONS` (240 actions) and the loop stops on an unknown action; `intent["args"]`
+  `SUPPORTED_ACTIONS` (244 actions) and the loop stops on an unknown action; `intent["args"]`
   are merged rather than overwritten. For "grounded synthesis" actions the observations are
   assembled into context and passed to the model; for direct actions the executor result is
   returned as is.
@@ -100,7 +99,7 @@ Offers are read from the reply as the user saw it. The stored copy has closing f
 by the output governor, which used to delete "let me know if you'd like me to ..." along with
 "let me know if you need anything else"; a particular offer is now kept.
 
-*What the next message does* (`router._stage_pending_proposal_confirm`):
+*What the next message does* (`routing/left_open.answer_to_the_last_reply`):
 
 - a decline drops what was offered;
 - consent (`is_consent`: "yes please", "go ahead", "sounds good", "do 1-3") covers the steps
@@ -287,9 +286,8 @@ store nothing; their parent stores the real message and the reply the user saw.
    (`runtime_planning_world.md`, "ELI finishes a task by itself").
 6. **`MULTI_COMMAND` (`command_dependency_graph.py`)**: separate commands said in one message, fixed at
    the start, with no results passed between them. A message whose later part goes by what an earlier one finds is
-   a task instead (item 5). One optional LLM call identifies real dependency edges among an already-split
-   command list (validated through the shared `eli.core.dag` engine, falling back to fully
-   independent on any failure); the executor runs the commands in topological layers, and a
+   a task instead (item 5). Which command needs the one before it is read from the words
+   ("open the report and print it"); the executor runs the commands in topological layers, and a
    step whose dependency failed is skipped and reported as such rather than blindly run.
    Crash-survival is separate (`command_sequence_log.py`): each step's outcome is durably
    recorded, and a resubmit of the same text within an hour skips steps already known to have

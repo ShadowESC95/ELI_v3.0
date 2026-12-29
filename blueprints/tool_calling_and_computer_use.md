@@ -44,9 +44,11 @@ Notes:
   to be answered as a command.
 * The grammar is cached on a hash of the sorted action names, so it is built once per
   distinct catalogue rather than per turn.
-* Backends without grammar support (Ollama, remote) raise `TypeError` on the kwarg and
-  fall through to the original free-text path, which still parses and validates exactly
-  as before.
+* An action takes only the arguments its catalogue entry names (`takes`), each one value unless
+  the entry says it holds `many`, so a small model cannot write a table where a file name goes.
+* With an Ollama model the same rule is sent as a JSON schema, which Ollama holds the answer to.
+* A file or folder in the answer is held to what the user said (`named_files.as_said`): a folder
+  nobody named and an ending nobody said are left out, and a file nobody named is asked for.
 
 ---
 

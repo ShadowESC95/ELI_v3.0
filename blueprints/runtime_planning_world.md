@@ -15,16 +15,12 @@ Beyond the grounding/evidence core (`grounding_and_evidence.md`), `runtime/`
 holds a large family of modules that render user-visible answers and introspect
 the live system:
 
-- **Introspection**: `live_introspection.py` (`runtime_snapshot`, `last_trace`,
-  `stored_user_name`, `mine_user_fact_candidates`, `build_report`,
-  `agents_for_action`), `deterministic_introspection.py`
-  (`classify_diagnostic_action` → `gather_evidence` → `format_evidence_block` →
-  `maybe_handle` — deterministic diagnostic answers).
+- **Introspection**: `runtime_snapshot.py` (what the model in use was loaded with), `last_trace.py`,
+  `routing_explanation.py` (why a request was read as it was).
 - **Response assembly**: `final_response_provider.py`,
   `response_contracts.py`,
   `user_visible_response_surface.py`.
-- **Personal memory surfaces**: `personal_memory_surface.py`,
-  `personal_memory_clean_response.py`, `personal_memory_deep_response.py`,
+- **Personal memory surfaces**: `personal_memory_clean_response.py`,
   `profile_extractor.py`.
 - **Status**: `frontier_status.py`, `reasoning_status.py`, `truth_report.py`,
   `reflection.py`.
@@ -106,7 +102,7 @@ Background cognition + goal/queue machinery:
   with how it has done (`lessons.lines`).
 - **Reliability and calibration** (`evidence_ledger.py`): `action_reliability` and `predict_success`
   give a recency-weighted success rate per action from the recorded tool runs; each run stores the
-  prediction made before it, and `calibration_report` scores them (Brier score and predicted versus
+  prediction made before it, and `epistemics.report` scores them (Brier score and predicted versus
   observed by band). The awareness block lists actions that have been failing lately.
 - **Task records** (`goal_store.py`): a task is a goal the scheduler does not tick, carrying
   constraints, decisions, finished steps, artifacts and open questions. `capture_task_events` reads

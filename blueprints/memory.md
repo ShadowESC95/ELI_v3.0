@@ -32,14 +32,14 @@ internals), with live counts for each layer.
 | `memory.py` | 5,524 | the `Memory` class (95 public methods), schema, `DBPaths`, upkeep, module facade |
 | `policy.py` | 360 | pure storage-policy functions (origin, dedupe key, strength, archive, merge) |
 | `retrieval.py` | 420 | shared turn retrieval (`retrieve_for_turn`), turn cache, time window (turns and executed actions) |
-| `claims.py` | 1003 | dated claims about the user: valid-from and valid-to, learned-at, supersession |
-| `unified_retrieval.py` | 490 | the orchestrator stages consume `retrieve_for_turn` through it; formats the verified-memory block and the period log |
-| `document_index.py` | 973 | every document ELI has read, stored whole and searched by passage |
-| `vector_store.py` | 932 | FAISS index, embedder, tombstones |
-| `knowledge_graph.py` | 868 | entity and relation graph |
+| `claims.py` | 974 | dated claims about the user: valid-from and valid-to, learned-at, supersession |
+| `unified_retrieval.py` | 468 | the orchestrator stages consume `retrieve_for_turn` through it; formats the verified-memory block and the period log |
+| `document_index.py` | 963 | every document ELI has read, stored whole and searched by passage |
+| `vector_store.py` | 994 | FAISS index, embedder, tombstones |
+| `knowledge_graph.py` | 812 | entity and relation graph |
 | `interest.py`, `salience.py` | 158, 289 | the user's interest by topic; surprise raising a memory's importance |
-| `system_index.py` | 276 | indexed apps, executables, files |
-| `memory_truth.py` | 195 | read-only inspection used by status surfaces |
+| `system_index.py` | 268 | indexed apps, executables, files |
+| `memory_truth.py` | 238 | read-only inspection used by status surfaces |
 | `__init__.py` | 62 | facade (`get_memory`, `get_agent_memory`, path helpers) |
 
 ## The storage policy (`policy.py`)
@@ -145,11 +145,11 @@ ignoring filler words, newest first.
   briefs, stances and belief revisions, graph entities created with the memory, and the conversation
   turns. It returns a report of what was removed.
 - **Lineage.** `link_derivation(child, parents)` records that a summary or reflection was made from
-  other memories; `lineage_root` and `independent_sources` mean a fact and its summaries count as
+  other memories; `lineage_root` makes a fact and its summaries count as
   one source. A claim's confirmations count distinct roots only.
 - **Conflicts.** A claim that is not the user's own word and contradicts one that is stands beside it
   as `disputed` (both marked contested) instead of replacing it. `claim_conflicts()` lists them,
-  `claims.conflict_question` phrases the question, and `resolve_claim_conflict` records the answer.
+  `claims.conflict_question` phrases the question, and the user's answer settles it.
   Hedged statements ("maybe", "thinking of", "if I") are never claims.
 - **Retrieval scope.** `retrieve_for_turn` returns `searched`: live memory, exact codes and quoted
   phrases (looked up as written, so an embedding cannot blur "ORCHID-7319"), dated claims, and the
@@ -213,12 +213,11 @@ vectors are missing, and `status` is `healthy` or `degraded`.
 A single class that owns most persistent concerns:
 
 - **Memory**: `store_memory`, `add_memory`, `recall_memory`, `search_memory`,
-  `search_memories`, `memories_between`, `get_recent_memories`, `adjust_weight`,
+  `memories_between`, `get_recent_memories`,
   `apply_weight_decay`, `consolidate_memories`, `archive_faded`, `search_archive`,
   `restore_from_archive`, `store_episodic`, `store_semantic`, `recall_semantic`,
   `store_reflective`.
-- **Conversation**: `add_conversation_turn`, `store_conversation`,
-  `get_conversation_history`, `get_recent_conversation` (with `since`, `until`, `role`),
+- **Conversation**: `add_conversation_turn`, `get_recent_conversation` (with `since`, `until`, `role`),
   `get_recent_turns_since`, `search_conversations`, `get_turns_for_day`,
   `save_session_summary`, `get_session_summaries`.
 - **Habits**: `log_habit_event`, `get_habit_events`, `add_habit_rule`, `get_habit_rules`,
@@ -232,7 +231,7 @@ A single class that owns most persistent concerns:
   `get_pending_proposals`, `get_recent_failures`, `get_recent_improvements`,
   `get_recent_observations`. These tables are written on the **agent** database
   (`SelfImprovementEngine` opens `get_agent_memory()`); the user database holds empty copies.
-- **Health**: `get_stats`, `get_dashboard_counts`, `get_db_routing_info`, `integrity_report`.
+- **Health**: `get_stats`, `get_db_routing_info`, `integrity_report`.
 
 `vector_store` is a lazy property; the knowledge graph is reached through
 `knowledge_graph.get_knowledge_graph()`.
@@ -331,7 +330,7 @@ The primitive `retrieve_for_turn()` builds on:
    `recall_log` with its `memory_id`; strength is reinforced only when the answer the row went into is
    not corrected (`record_recall_outcome`).
 
-Column detection (`_table_columns`) guards against schema drift between versions.
+Column detection (`eli/utils/sqlite_meta.table_columns`) guards against schema drift between versions.
 
 ## Document index (`document_index.py`)
 
@@ -378,7 +377,9 @@ to be answered from.
 
 ## Vector store (`vector_store.py`)
 
-FAISS `IndexFlat`, embeddings from a local nomic embedder (llama.cpp).
+FAISS `IndexFlat`, embeddings from a local embedder run by llama.cpp: nomic-embed-text v1.5 unless the
+user chose another GGUF embedder. An index is kept for the embedder that made it and is made again from the
+stored memories when that changes.
 Where the embedder runs (`embedder_placement`): on the GPU with the most room, discrete or sharing the
 machine's memory, when it takes its place before the language model is planned; the model loader asks
 the store to be `ready()` first, so the plan (`core/load_plan.py`) sees what it holds. Measured on one
@@ -394,8 +395,8 @@ aborted.
 - Metadata lives in `meta.json` (migrated from a legacy `meta.pkl`).
 - Singleton via `get_vector_store()`; shutdown-aware; `reset_vector_store()` for rebuilds.
 - **Tombstones:** `mark_memory_deleted(id)` writes to `meta.tombstones.json` next to the
-  metadata; search skips tombstoned rows without a rebuild; `compact_tombstones(live_ids)`
-  reclaims space.
+  metadata; search skips tombstoned rows without a rebuild, and a prune or rebuild that takes the entry out drops
+  its tombstone.
 - `store_memory()` returns `vector_indexed: bool`, a failed index write logs at warning level,
   and `fire_memory_uncertainty_event()` drives the World tab's `memory_uncertainty` bar.
 - Tombstoning is a per-call-site discipline: there is no shared `delete_memory_row()` helper,

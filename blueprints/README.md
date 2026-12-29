@@ -7,8 +7,8 @@ package's structure + the algorithm-bearing bodies; claims are grounded in what 
 inspected.
 
 > Cognition unified with the v2 line (gradient orchestrator, shared
-> retrieval, S01–S12 tracing, memory storage policy). **241,101 lines across 641 `.py` files** in `eli/`,
-> **241** capabilities (**211** routable, **240** in `SUPPORTED_ACTIONS`, **241** in either). See
+> retrieval, S01–S12 tracing, memory storage policy). **216,496 lines across 641 `.py` files** in `eli/`,
+> **245** capabilities (**215** routable, **244** in `SUPPORTED_ACTIONS`, **245** in either). See
 > **[docs/ARCHITECTURE_MAP.md](../docs/ARCHITECTURE_MAP.md)**.
 >
 > **Also:** two-front local-first system — PySide6 desktop **and** FastAPI web app
@@ -46,9 +46,9 @@ inspected.
   verified subsystem facts, the fixes shipped this session, and the honest limits.
   Unbiased, just facts.
 - **[capability_catalogue.md](capability_catalogue.md)** — exhaustive, ground-truth
-  catalogue of all actions (241) + every package's modules.
+  catalogue of all actions (245) + every package's modules.
 - **[project_overview.md](project_overview.md)** — start here for the engineering
-  view. What ELI is, scale (~240k LOC / 642 files + web app), architecture by layer, the
+  view. What ELI is, scale (~240k LOC / 660 files + web app), architecture by layer, the
   honest verdict on "frontier", and the highest-leverage work.
 - **[orchestration_and_agents.md](orchestration_and_agents.md)** — the real
   topology: gradient `AgentOrchestrator` (all CHAT modes) composing the 15-agent `AgentBus` after shared retrieval; see `orchestration_and_agents.md`.
@@ -150,15 +150,14 @@ inspected.
    integrated multimodality.
 2. **The dominant weakness is engineering discipline, not vision:**
    - **God-files (largely dismantled in v3)** — the two GUI monoliths are gone
-     (`gui/main_window/`, `gui/labs/`), `engine.py` (7,786 LOC, with 8,671 more in the
-     `kernel/stages/` mixins), `router_enhanced.py` (6,953: intent families in
-     `routing/intents/`), `executor_enhanced.py` (7,054: registered actions run in
+     (`gui/main_window/`, `gui/labs/`), `engine.py` (5,440 LOC, with 8,671 more in the
+     `kernel/stages/` mixins), `router_enhanced.py` (11: the readers are in
+     `routing/`, a file for each kind of thing), `executor_enhanced.py` (4,307: registered actions run in
      `effectors/`). See `MONOLITH_DECOMPOSITION_MAP.md` for how they were taken apart.
    - **Over-fragmentation / "added beside, not folded in"** — ~15 overlapping
-     `runtime/` response surfaces, two image engines, seven stacked
-     `render_action` overrides in the grounding gate, multiple plan/queue
-     representations; and the routing+verbatim logic decided across
-     router/engine/GUI (the source of by-path inconsistencies).
+     `runtime/` response surfaces, two image engines and several plan and queue
+     representations; and whether a result is shown as it is, decided in the
+     engine and in the GUI (the source of by-path inconsistencies).
    - **~4,560 `except Exception`** handlers (192 of them a silent `pass`, held under a
      ceiling by `tests/claims/test_no_silent_swallow.py`) — failures turned into
      fallbacks, the reason some bugs only surface via runtime logs.

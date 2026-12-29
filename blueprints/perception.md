@@ -22,19 +22,19 @@ subsystem, and OS control. All local, no APIs, no third-party accounts.
 | `qwen3_runtime.py`, `qwen3_worker.py`, `qwen3_runtime.txt` | ~250, ~130 | the isolated runtime Qwen3-TTS runs in (a pinned uv, its own Python and pins) and its worker |
 | `reply_language.py` | ~95 | the language a reply is written in (its script; else langdetect where fewer than half its words are English) |
 | `gpu_room.py` | ~90 | room on a GPU for a support model beside the language model (Whisper, Qwen3-TTS) |
-| `voice_fx.py` | 236 | **voice styles** (calm / robotic / energetic / synthetic / refined) — base voice + ffmpeg effect chain; user preset store |
+| `voice_fx.py` | 226 | **voice styles** (calm / robotic / energetic / synthetic / refined) — base voice + ffmpeg effect chain; user preset store |
 | `tts_xtts.py` | ~150 | the **cloned-voice registry** (`add_clone()` keeps a reference clip); Qwen3-TTS speaks a clone, and where it cannot the default voice speaks — **loudly**, not silently, which was a live fault. The Coqui XTTS-v2 engine it once held is gone: its model is non-commercial, and ELI had agreed to that licence on the user's behalf |
-| `vision.py` | 664 |
-| `os_controller.py` | 1003 |
-| `screen_locator.py` | 525 | locate UI elements on screen (AT-SPI → local VL-ground → OCR) |
+| `vision.py` | 628 |
+| `os_controller.py` | 858 |
+| `screen_locator.py` | 470 | locate UI elements on screen (AT-SPI → local VL-ground → OCR) |
 | `screen_analysis.py` | ~190 | depth modes, prior-screen memory, research-context prompts |
 | `ui_ground.py` | ~320 | local GGUF precision click + computer-use agent (no HTTP) |
 | `desktop_capabilities.py` | ~180 | cross-OS input/screenshot/locate probe; feeds the awareness briefing and SELF_TEST |
 | `media_deps.py` | ~200 | bundled-python + PATH discovery for yt-dlp/mpv/desktop CLIs |
-| `gaze_engine.py` | 349 |
-| `log_rotation.py` | 209 | log housekeeping |
+| `gaze_engine.py` | 336 |
+| `log_rotation.py` | 197 | log housekeeping |
 | `analyze_pdfs.py`, `analyze_image.py`, `analyze_csv.py` | 381 | file-type analysers |
-| `ambient_vision.py` | 235 | periodic screen glances (off by default) |
+| `ambient_vision.py` | 224 | periodic screen glances (off by default) |
 | `local_whisper_stt.py` | 619 |
 | `voice_worker_streaming.py` | small | streaming voice worker |
 
@@ -68,12 +68,12 @@ Three-strategy chain for “find/click X on screen” — all local:
    primary VL with a JSON box prompt. For icon-only or non-text UI.
 3. **OCR** — Tesseract word boxes + fuzzy match; click centre coordinate.
 
-**Computer-use agent** (`computer_use_backend=auto|local_gguf`) — optional
-UI-TARS-style GGUF in `models/` for multi-step screenshot→action loops. Off by
-default.
+**Working an app** (`COMPUTER_USE`, `effectors/computer_use.py`) — ELI reads the app's window (its
+widgets, else the words on the screen), the model in use chooses one step, ELI takes it and looks
+again. What worked is kept as a way to do the like again (`runtime/ways.py`).
 
 Configure on GUI **Screen tab** or `settings.json`: `ui_ground_backend`,
-`computer_use_backend`, `screen_analysis_depth` (`quick`|`standard`|`deep`).
+`screen_analysis_depth` (`quick`|`standard`|`deep`).
 
 ## Deep screen analysis (`screen_analysis.py` + `SCREEN_READ_ANALYZE`)
 
@@ -98,6 +98,15 @@ No network. Missing OS tools (mpv, tesseract, ydotool) are offered via
 | Android/Termux | intents only | N/A |
 
 See `docs/CROSS_PLATFORM.md` for the full matrix and install commands per OS.
+
+## A speech server of the user's own (`integrations/speech_server.py`)
+
+ELI speaks and hears with its own models. Any other voice or recognition model can be brought by a
+program the user runs that takes OpenAI's speech calls (Speaches, Kokoro-FastAPI, LocalAI, whisper.cpp's
+server): its address goes in `speech_server` (Models page, *Speech server*). Its voices are listed beside
+ELI's as `own:<voice>@<model>` and its recognition models beside Whisper's as `own:<model>`. Nothing is
+asked of it until an address is saved, and with the Net toggle off only one on this computer or this
+network is asked. When it does not answer, ELI says so and speaks or hears with its own.
 
 ## Speech-to-text (`audio_stt.py`, `local_whisper_stt.py`, `mic_resolver.py`)
 
@@ -610,8 +619,8 @@ inode, size and date (`_portal_pictures`), never by comparing its date with ELI'
 `analyze_pdfs`, `analyze_image`, `analyze_csv` — typed handlers behind the `ANALYZE_*` actions, feeding
 extracted content (text/OCR/structure) into the grounded pipeline.
 
-Several folders or files named in one message all go to one job (`paths_named`,
-`_route_several_paths`) in `eli/runtime/folder_analysis.py`; a path that is missing is reported; with
+Several folders or files named in one message all go to one job (`routing/files.py`)
+in `eli/runtime/folder_analysis.py`; a path that is missing is reported; with
 nothing named and no work in hand ELI asks which, never the current folder. Asked to analyse, a folder
 is read in full, in pieces; asked to summarise, from the opening of each document, and the report says
 which. A summary that comes back empty is a failed job: the documents are indexed and nothing has been

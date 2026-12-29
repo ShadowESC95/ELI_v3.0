@@ -1,7 +1,8 @@
 # ELI Inference & Hardware Boot
 
-> GGUF path is canonical (optional Ollama backend still
-> exists as a secondary path). VRAM fit reads llama.cpp's layer slots from the GGUF
+> GGUF models ELI runs itself are the default. Ollama is optional: `gguf_inference.load_model()`
+> then holds an `OllamaModel` (`integrations/ollama/model.py`) in the same place, so every stage
+> uses it and none of them knows of Ollama. VRAM fit reads llama.cpp's layer slots from the GGUF
 > header (model-agnostic): `{arch}.block_count`, plus a slot for each further pass of a
 > model that runs blocks again (`{arch}.loop.*`, `gguf_sizes.layer_slots`), with a size
 > heuristic fallback only when metadata is unreadable. Token budgets scale by reasoning mode via `reasoning_modes.py`.
@@ -153,9 +154,7 @@ silently fail), for AMD does one live `rocm-smi` VRAM query, else uses
 each shelled out to `nvidia-smi` on their own and said "unavailable" on
 every AMD/Intel/Apple machine, or on any NVIDIA machine with a driver
 hiccup: `GPU_STATUS` (`executor_enhanced.py`), `self_status.py`,
-`truth_report.py`, `deterministic_grounding_gate.py` (×2),
-`user_visible_response_surface.py`, `contracts/runtime_status.py`, and
-`gguf_inference.py`. `local_whisper_stt.py` reads its card the same way
+`truth_report.py`, `user_visible_response_surface.py` and `gguf_inference.py`. `local_whisper_stt.py` reads its card the same way
 (ctranslate2/faster-whisper has no ROCm backend, so AMD/Intel correctly
 stay on CPU there — that was correct-by-design, not a bug).
 
@@ -344,7 +343,7 @@ layer on the GPU when the model does not fit as asked.
 requested` ("reduced," the classic VRAM-shortfall case) — a mixture-of-experts load *raises*
 `n_gpu_layers` above the request instead, and that case reported "loaded exactly as requested"
 for a load that did not match the request at all. It now reports a separate `raised` dict, and
-every surface that reads it (`GPU_STATUS`, `EXPLAIN_COGNITION_RUNTIME`'s `_inference_runtime_lines`,
+every surface that reads it (`GPU_STATUS`, `EXPLAIN_COGNITION_RUNTIME` through `runtime_snapshot.inference_runtime_lines`,
 and `live_runtime_brief()` which grounds casual/phatic replies) states plainly which layers'
 attention/shared weights are on the GPU, how much VRAM that is, how many GB of experts sit in
 RAM, and that the CPU processes those during generation — not "the rest run on CPU" (backwards
@@ -361,12 +360,6 @@ grounding it would have drawn from was empty.
   when the project moves machines), and `_portable_settings_for_storage` (strip
   machine-specific values before storage) — though personal values like
   `user_name` can still end up tracked.
-- **`settings_file_was_corrupt_on_last_load()`** — a settings file that exists
-  but fails to parse (truncated write, disk-full, a concurrent-write race)
-  silently fell back to `DEFAULTS` with no signal that the fallback happened,
-  indistinguishable from a normal first run with no file yet. Anything
-  rendering settings to the user should check this rather than presenting
-  defaults as if they were read from disk.
 
 ## Paths (`core/paths.py`, 906 LOC)
 

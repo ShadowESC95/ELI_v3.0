@@ -13,24 +13,46 @@ as from chat actions and the overnight scheduled task. Two long-standing blocker
 were removed at the same time: the human review gate now has an interface, and the
 target system is no longer locked to Phi-3.
 
+## Learning from every request (`runtime/readings.py`, `runtime/ways.py`)
+
+Separate from training a model, and always on: ELI learns how this user asks for things, whichever model
+is loaded. One method covers every action; nothing in it names one.
+
+1. **Kept.** Each request leaves a row: what was said, what came before it, the action it was read as and
+   by which reader, whether that worked, and what the user made of it. A request put right by the next one
+   counts as what the next one said.
+2. **Read by experience.** A new sentence that no rule reads is held against the past ones, by likeness (the
+   embedding model's, or shared words without one) and by whether the same thing came just before. How much
+   each counts is not a set number: it is what would have read this user's own past best, each request left
+   out in turn. The same test says how often a reading this sure was right.
+3. **Trusted by its record.** Experience decides only where it is shown to do better than the loaded model
+   on such sentences. Otherwise the model reads the sentence and is shown how the like of it went. So a
+   small model is carried further than a strong one.
+4. **Weighed when idle.** In its reflection ELI keeps the wording of what went right as a way to say it, if
+   reading the past by that wording breaks nothing that was right (`ways.py` holds the wordings and the
+   steps of tasks that worked). A kept wording is read at once, without the model.
+
+What is learned belongs to one user, is kept in their own database, and goes when they ask ELI to forget
+what it was made from.
+
 ## Files & the pipeline
 
 The stages, roughly in order:
 
 | File | LOC | Stage |
 |---|---|---|
-| `dataset_builder.py` | 533 | turn ELI's logged turns/corrections into supervised examples |
-| `dataset_filters.py` | 141 | quality gates (`is_bad_response`, `row_is_reviewed`) |
-| `export_trainable_dataset.py` | 162 | export reviewed rows → trainable JSONL |
-| `merge_reviewed_datasets.py` | 128 | merge reviewed dataset shards |
-| `bootstrap_phi3_base.py` | 239 | one-time download of the trainable HF Phi-3 base |
-| `base_model_resolver.py` | 250 | locate/validate the trainable base (vs an adapter) |
-| `training_preflight.py` | 136 | check peft/transformers/datasets present + target ready |
-| `lora_trainer_guard.py` | 553 | `TrainerTarget` plans (paths, base_family) + guard checks |
-| `lora_trainer.py` | 812 | device selection, QLoRA, chat-template prompts, PEFT loop |
-| `lora_eval.py` | 505 | eval harness (score vs expected/forbidden, inspect adapter) |
-| `target_registry.py` | 251 | operator-declared training targets, any model family |
-| `review_queue.py` | 260 | the human review gate: triage, approve/edit, write trainable rows |
+| `dataset_builder.py` | 507 | turn ELI's logged turns/corrections into supervised examples |
+| `dataset_filters.py` | 132 | quality gates (`is_bad_response`, `row_is_reviewed`) |
+| `export_trainable_dataset.py` | 158 | export reviewed rows → trainable JSONL |
+| `merge_reviewed_datasets.py` | 122 | merge reviewed dataset shards |
+| `bootstrap_phi3_base.py` | 236 | one-time download of the trainable HF Phi-3 base |
+| `base_model_resolver.py` | 242 | locate/validate the trainable base (vs an adapter) |
+| `training_preflight.py` | 110 | check peft/transformers/datasets present + target ready |
+| `lora_trainer_guard.py` | 539 | `TrainerTarget` plans (paths, base_family) + guard checks |
+| `lora_trainer.py` | 795 | device selection, QLoRA, chat-template prompts, PEFT loop |
+| `lora_eval.py` | 431 | eval harness (score vs expected/forbidden, inspect adapter) |
+| `target_registry.py` | 247 | operator-declared training targets, any model family |
+| `review_queue.py` | 257 | the human review gate: triage, approve/edit, write trainable rows |
 
 ### Flow
 

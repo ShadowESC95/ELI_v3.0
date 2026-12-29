@@ -1818,7 +1818,7 @@ success nor a failure of the action.
 
 **Symptom:** "write down that the boiler code is 4471" opened the code editor with a script.
 **Cause:** two rules took "write" and "code" anywhere in a sentence for a request for code.
-**Fix (3.0.194):** both ask the parser whether the sentence asks for a note (`command_parser.says_a_note`).
+**Fix (3.0.194):** both ask the parser whether the sentence asks for a note.
 
 ## A Python file was run as shell commands
 
@@ -2124,3 +2124,53 @@ moment, with the note that a copy under `config/templates/db` is a blank one (`l
 **Cause:** the start-up hook warned about any pack that did not activate, including one of an earlier ELI's
 llama.cpp, which the entry point updates without asking.
 **Fix (3.0.198):** the warning is for a pack of this build's runtime that still did not start.
+
+## The Mac app closed at once on some Macs
+
+**Symptom:** the .dmg opened, and ELI's icon bounced and went, or macOS said the app needs a newer version.
+**Cause:** there was one Mac app, for Apple chips, and files in it had been built for the macOS of the
+build machine. An Intel Mac had none.
+**Fix:** two apps, for Intel (macOS 13.5 and later) and Apple chips (macOS 14 and later). Every file in each is
+checked for the chip and the macOS it was built for, and the finished download is opened on both kinds
+of Mac before it can be published.
+
+## With Net off, some addresses on the internet were still reached
+
+**Symptom:** none that showed. An Ollama or smart-home address on the internet, or any request sent through a
+proxy on this computer, went out while the Net toggle was off.
+**Cause:** an address the user had typed counted as local whatever it was, and through a local proxy the
+guard saw only the proxy.
+**Fix:** only a host on this computer or this network is let through, and a proxy here counts as the
+outside.
+
+## Another embedding model found nothing, or anything
+
+**Symptom:** with an embedder other than the default, memories and documents were not found by their
+meaning, or unrelated ones were.
+**Cause:** what counts as close was a figure measured on the default one, and vectors the last embedder had
+made stayed in use.
+**Fix:** closeness is measured for the embedder in use, and memory, documents and research are read again for
+it. Long texts are read to their end.
+
+## "Remove duplicates from data.csv" could be read as removing the file
+
+**Cause:** a file's name anywhere in the sentence counted as what the sentence was about.
+**Fix:** a file is moved, copied, printed or deleted only when the words after the verb name that file and
+nothing else. Deleting puts it in the trash, "undo that" brings it back, and in its own work ELI asks
+before it deletes.
+
+## A small model opened "/home/u/plans.pdf", a file nobody has
+
+**Cause:** the model wrote a folder and an ending of its own beside the name it was given.
+**Fix:** a file or folder is held to what was said: a folder nobody named and an ending nobody said are
+left out, the file is looked for by its name, and one nobody named is asked for.
+
+## ELI still knew a wording after it was told to forget
+
+**Cause:** what ELI had learned from a request was kept apart from the request.
+**Fix:** forgetting takes the wordings and steps learned from the forgotten words with it.
+
+## A program was called missing on a busy computer
+
+**Cause:** one that took longer than a moment to answer its first call counted as not working.
+**Fix:** a program that is still running is there. Only one that ends with an error is passed over.

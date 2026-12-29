@@ -14,7 +14,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ╔══════════════════════════════════════════════════════════════════════════════════╗
 ║                                ELI — FULL ARCHITECTURE                             ║
 ║                100% local  ·  offline-by-default  ·  model-agnostic                ║
-║               241,101 LOC · 642 files · desktop GUI + web app server               ║
+║               216,496 LOC · 660 files · desktop GUI + web app server               ║
 ╚══════════════════════════════════════════════════════════════════════════════════╝
 
 ┌─ PRESENTATION ────────────────────────────────────────────────────────────────────┐
@@ -52,7 +52,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
         │              └────────────────────────────┬─────────────────────────────────────┘
         │                                           ▼
         │              ┌─ GROUNDING SPINE (runtime/) ── the anti-confabulation core ──────┐
-        │              │  netguard ░ persistence_gate ░ deterministic_grounding_gate(2.6k) │
+        │              │  netguard ░ persistence_gate ░ runtime_snapshot ░ last_trace       │
         │              │  ░ grounding_escalation (low-conf → deeper agent tiers + retry)    │
         │              │  ░ evidence_planner (plan→gather→consume: code/web/memory/runtime) │
         │              │  ░ report_pipeline (multi-stage docs: outline→sections→review)     │
@@ -62,8 +62,8 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
         │              └────────────────────────────┬─────────────────────────────────────┘
         ▼                                           ▼
 ┌─ EXECUTION ───────────────────────────────────────────────────────────────────────┐
-│  execution/executor_enhanced.py  240 supported actions · 241 capabilities (211 routable)  │
-│  effectors/ (200 registered actions) · media_runtime · operator_actions             │
+│  execution/executor_enhanced.py  244 supported actions · 245 capabilities (215 routable)  │
+│  effectors/ (228 registered actions) · media_runtime · operator_actions             │
 │  PLUGINS(10): calendar document_reader media notes pomodoro weather                 │
 │              system_stats tts web web_automation        eli/coding :: CodeAgent     │
 └──────┬───────────────────┬─────────────────────┬───────────────────┬────────────────┘
@@ -133,7 +133,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ## C. Module tree (LOC · key files · role)
 
 ```
-eli/  (241,101 LOC, 642 files)  ·  api/server.py  (FastAPI web app + dashboard)
+eli/  (216,496 LOC, 660 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │
 ├── __main__.py ················ entry dispatch (GUI | --headless)
 │
@@ -143,10 +143,10 @@ eli/  (241,101 LOC, 642 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── pipeline.py · state.py · world_model.py · self_upgrade.py
 │
 ├── execution/         31.3k ─── route → act
-│   ├── executor_enhanced.py    7.6k   240 supported / 241 manifest
-│   ├── router_enhanced.py      7.2k   priority pipeline
-│   ├── effectors/ (one module per action family + registry.py: 200 registered actions)
-│   ├── routing/ (command_parser.py · intents/)
+│   ├── executor_enhanced.py    7.6k   244 supported / 245 manifest
+│   ├── router_enhanced.py      entry: route() → routing/
+│   ├── effectors/ (one module per action family + registry.py: 228 registered actions)
+│   ├── routing/ (whole_message.py → reading_order.py → command_parser.py, then a reader per kind of thing)
 │   ├── execution_planner.py · route_contracts.py · shell_gate.py
 │   ├── operator_actions.py · operator_policy.py
 │   ├── media_runtime.py
@@ -157,13 +157,13 @@ eli/  (241,101 LOC, 642 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── orchestrator.py        12-stage deep retrieval
 │   ├── gguf_inference.py 3.0k · inference_broker.py   model-agnostic inference
 │   ├── reasoning_modes.py · hyde.py · reranker.py · llm_intent.py
-│   ├── persona.py/_updater/_values/_status/_hygiene  (+ persona.txt, persona.auto.txt)
+│   ├── persona.py/_updater/_status  (+ persona.txt, persona.auto.txt)
 │   ├── context_synthesiser.py · working_memory.py
 │   ├── output_governor.py · self_claims.py · memory_diag.py
 │   └── grounded_status.py · introspection_agent.py · tone_analyzer.py
 │
 ├── runtime/           41.7k ─── grounding spine + daemons (104 files)
-│   ├── deterministic_grounding_gate.py 2.6k · grounding_escalation.py
+│   ├── runtime_snapshot.py · grounding_escalation.py
 │   ├── evidence_ledger.py · evidence_arbitration.py · command_splitter.py
 │   ├── persistence_gate.py · truth_report.py · control_contracts.py
 │   ├── response_contracts.py · final_response_provider.py
