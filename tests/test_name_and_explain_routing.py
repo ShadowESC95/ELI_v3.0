@@ -249,7 +249,7 @@ def test_a_name_is_kept_once_in_the_callers_profile_and_status_reads_it_there(ex
     assert not load_settings_from_disk().get("user_name"), "no copy beside the profile"
 
 
-def test_asking_whether_eli_knows_you_is_answered_from_what_it_holds():
+def test_asking_whether_eli_knows_you_is_answered_from_what_it_holds(own_stores):
     from eli.execution import executor_enhanced as ex
     from eli.memory import get_memory
     from eli.core.paths import user_db_path

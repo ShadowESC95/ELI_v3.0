@@ -258,6 +258,20 @@ def _program(progs, name: str, body: str) -> None:
     path.chmod(0o755)
 
 
+@pytest.mark.launches_apps
+@pytest.mark.parametrize("does, is_open, said", [("exec sleep 600", True, "it is running"), ("exit 1", False, "closed straight away")])
+def test_a_program_that_is_no_listed_app_opens_by_its_name(own_stores, as_host, only_programs, does, is_open, said):
+    as_host("linux")
+    progs = only_programs(real=("sleep",))
+    _program(progs, "seedling-planner", does)
+    from eli.execution.executor_enhanced import execute
+    out = execute("OPEN_APP", {"name": "seedling-planner"})
+    for child in list(pc._DETACHED):
+        child.kill()
+        child.wait(timeout=60)
+    assert out["ok"] is is_open and said in out["content"], out
+
+
 @pytest.mark.parametrize("host, expected", [("linux", True), ("bsd", True), ("macos", False),
                                             ("windows", False), ("android", False)])
 def test_a_bsd_desktop_is_the_freedesktop_one_linux_is(as_host, host, expected):

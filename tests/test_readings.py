@@ -182,3 +182,11 @@ def test_the_model_is_shown_how_the_like_was_to_be_read(mem, monkeypatch):
     finally:
         gguf_inference.unload_model()
         ollama.close()
+
+
+def test_with_nothing_alike_the_usual_is_all_there_is():
+    """A request like none before it, read by a narrow likeness, was given no chance at all: nought over nought."""
+    import numpy as np
+    from eli.runtime.readings import _chances
+    names, chances = _chances(np.zeros((1, 1), dtype="float32"), ["PLAY_MEDIA"], 0.0005, {"PLAY_MEDIA": 0.25, "SET_TIMER": 0.75})
+    assert names == ["PLAY_MEDIA", "SET_TIMER"] and chances[0].tolist() == [0.25, 0.75]

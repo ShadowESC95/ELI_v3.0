@@ -20,7 +20,7 @@ _Goal = partial(GoalSpec, goal_id="g1", title="tidy the desk", objective="list m
 
 
 @pytest.fixture(autouse=True)
-def _no_store(monkeypatch):
+def _no_store(monkeypatch, own_stores):
     """Persist into the object itself, so tests exercise the record without a DB; what is told stays out of the
     window's queue, which the tests after these read."""
     monkeypatch.setattr(wl, "_tell", lambda *a, **k: None)

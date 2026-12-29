@@ -73,7 +73,7 @@ def test_a_user_fact_is_not_bookkeeping():
          "text": "my dog is called Biscuit"})
 
 
-def test_recall_and_recent_memories_leave_out_elis_own_notes_by_the_one_rule():
+def test_recall_and_recent_memories_leave_out_elis_own_notes_by_the_one_rule(own_stores):
     """Recall kept its own copy of these markers after the SQL ran, and the recent-memories reader another; both
     now go by memory_exclusion_sql, so a note ELI wrote about itself never comes back as something about the user."""
     from eli.memory.memory import get_memory

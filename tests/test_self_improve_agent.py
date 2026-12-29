@@ -39,7 +39,7 @@ def contained(monkeypatch):
 
 
 @pytest.fixture
-def fresh_engine(tmp_path):
+def fresh_engine(tmp_path, own_stores):
     """An engine on its own agent database: self-repair steps are checkpointed there, so a step one
     test finished would be resumed, not run, in the next."""
     from eli.memory import Memory
@@ -195,7 +195,7 @@ def test_propose_via_agent_no_failures():
     assert r["ok"] and r["proposals"] == [] and "no recent failure" in r.get("reason", "")
 
 
-def test_build_fix_task_inlines_named_file():
+def test_build_fix_task_inlines_named_file(own_stores):
     eng = SI.get_self_improvement()
     task = eng._build_fix_task({"error": 'File "eli/core/dag.py", line 1\nBoom', "user_input": "x"})
     assert "Fix the bug" in task and "eli/core/dag.py" in task

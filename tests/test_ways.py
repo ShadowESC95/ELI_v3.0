@@ -6,16 +6,11 @@ import time
 import pytest
 
 from eli.runtime import lessons, ways
-from tests._state_env import state_env
 
 NOW = time.time()
 
 
-@pytest.fixture(autouse=True)
-def own_state(tmp_path, monkeypatch):
-    for name, value in state_env(tmp_path).items():
-        monkeypatch.setenv(name, value)
-    (tmp_path / "db").mkdir()
+pytestmark = pytest.mark.usefixtures("own_stores")
 
 
 def _step(open_=(), **args):

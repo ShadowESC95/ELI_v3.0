@@ -2,12 +2,6 @@ import pytest
 from unittest.mock import patch, MagicMock
 from eli.execution.executor_enhanced import execute
 
-def test_executor_open_app(monkeypatch):
-    launched = []
-    monkeypatch.setattr("eli.utils.platform_compat.detach", lambda argv, **_k: launched.append(argv) or True)
-    result = execute("OPEN_APP", {"name": "firefox"})
-    assert result["ok"] is True and launched and "firefox" in " ".join(launched[0])
-
 @patch("subprocess.run")
 def test_executor_shell_exec(mock_run):
     mock_run.return_value = MagicMock(returncode=0, stdout="")

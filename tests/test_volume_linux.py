@@ -161,7 +161,7 @@ def test_a_level_said_is_set_and_held_to_the_scale(monkeypatch, tmp_path):
     from eli.execution.executor_enhanced import execute
     wpctl = tmp_path / "wpctl"
     wpctl.write_text(f"#!{sys.executable}\nimport pathlib, sys\nheld = pathlib.Path(__file__).with_name('level')\n"
-                     "if sys.argv[1] == 'set-volume':\n    held.write_text(sys.argv[3].rstrip('%'))\n"
+                     "if sys.argv[1] == '--version':\n    print('wpctl')\nelif sys.argv[1] == 'set-volume':\n    held.write_text(sys.argv[3].rstrip('%'))\n"
                      "else:\n    print('Volume: %.2f' % (int(held.read_text()) / 100))\n", encoding="utf-8")
     wpctl.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")

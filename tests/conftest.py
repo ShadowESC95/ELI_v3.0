@@ -407,6 +407,14 @@ def source_tree(workspace, monkeypatch):
 
 
 @pytest.fixture
+def own_stores(tmp_path, monkeypatch):
+    """Every store of ELI's empty and the test's own, for a test that says what is in them: the run's are shared by all."""
+    for name, value in _state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    (tmp_path / "db").mkdir(exist_ok=True)
+
+
+@pytest.fixture
 def temp_db(tmp_path):
     db_path = tmp_path / "test_user.sqlite3"
     yield db_path

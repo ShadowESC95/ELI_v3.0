@@ -277,7 +277,8 @@ def _chances(shares, actions: List[str], width: float, prior: Dict[str, float]):
     out = np.tile(base * unknown, (shares.shape[0], 1))
     for column, action in enumerate(actions):
         out[:, at[action]] += shares[:, column]
-    return names, out / (shares.sum(axis=1, keepdims=True) + unknown)
+    total = shares.sum(axis=1, keepdims=True) + unknown
+    return names, np.divide(out, total, out=np.tile(base, (len(out), 1)), where=total > 0)
 
 
 def _known(rows: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[str], Dict[str, float]]:
