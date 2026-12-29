@@ -2274,8 +2274,8 @@ statement can look like one. "Keep that in mind" and "don't forget it" were not 
 **Cause:** the check was asked about "move them" alone, and any step that had changed something counted as the move, also
 the one that saved a report while ELI was looking.
 **Fix:** it is asked with what "them" stands for, the files ELI worked out are counted against the ones a step has touched,
-and a step that only made new files has moved nothing. A small model can still fail to find the files: it then says it
-gave up.
+and a step that only made new files has moved nothing. A small model can still fail here: it mostly says it gave up, but when it
+works out only one of the two files it still calls the task finished. Look at the folder, or use a larger model.
 
 ## A task is given up as "no action of ELI's brings it further" after several steps, with a small context window
 
