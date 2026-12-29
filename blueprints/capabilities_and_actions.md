@@ -186,7 +186,7 @@ evidence-planner first (real code/web/memory analysis) before synthesising.
 | `SYSTEM_STATS` | Combined system stats | “system stats” | Plugin |
 | `HARDWARE_PROFILE` | Detected hardware profile | “show hardware profile” | Core |
 | `GET_STATUS` | General status | “status” | Core |
-| `WORK_OUT` | Work something out by thinking, from what the steps gave: an order, a rule, a comparison, which one is meant, the words of a text | a step of ELI's own work | Core |
+| `WORK_OUT` | Work something out by thinking, from what the steps gave: an order, a rule, a comparison, which one is meant, the words of a text | (a step of ELI's own work, not a message) | Core |
 | `CALCULATE` | Work out a sum exactly | “what is 17.5 * 240 + 12” | Core |
 | `TIME` | Current time | “what time is it” | Core |
 | `GET_TIME` | Current time (alt) | “tell me the time” | Core |

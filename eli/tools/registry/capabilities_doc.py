@@ -226,7 +226,7 @@ _add("System status & info", "HARDWARE_PROFILE", "Detected hardware profile", "�
             **{f"{how} {of}{what}": {} for how in ("optimise", "optimize") for of in ("", "my ", "the ", "for my ", "for the ", "for this ") for what in ("model", "settings", "parameters", "config", "hardware", "hardware settings", "machine")},
             "apply hardware recommendation": {"apply": True}}, takes={"apply": "true to use its settings"})
 _add("System status & info", "GET_STATUS", "General status", "“status”", takes={})
-_add("System status & info", "WORK_OUT", "Work something out by thinking, from what the steps gave: an order, a rule, a comparison, which one is meant, the words of a text", "a step of ELI's own work", shown="quick", offered="step", takes={"question": "what is to be worked out"}, needs=("question",))
+_add("System status & info", "WORK_OUT", "Work something out by thinking, from what the steps gave: an order, a rule, a comparison, which one is meant, the words of a text", "(a step of ELI's own work, not a message)", shown="quick", offered="step", takes={"question": "what is to be worked out"}, needs=("question",))
 _add("System status & info", "CALCULATE", "Work out a sum exactly", "“what is 17.5 * 240 + 12”", shown="quick", direct=True, open=True, takes={"sum": f"the sum in figures, with {IN_WORDS}"}, needs=("sum",))
 _add("System status & info", "TIME", "Current time", "“what time is it”", shown="quick", direct=True, open=True, takes={})
 _add("System status & info", "GET_TIME", "Current time (alt)", "“tell me the time”", shown="quick", direct=True, open=True, takes={})

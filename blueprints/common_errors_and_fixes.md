@@ -620,10 +620,10 @@ The **AppImage** is the easiest path: it bundles its own **Python 3.12**, so Arc
 Python is irrelevant, and as of **v2.1.21** it
 bundles every Qt xcb library too. Download and run:
 ```bash
-U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.199
-wget "$U/ELI_v3-3.0.199-x86_64.AppImage"
-chmod +x ELI_v3-3.0.199-x86_64.AppImage
-./ELI_v3-3.0.199-x86_64.AppImage
+U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.200
+wget "$U/ELI_v3-3.0.200-x86_64.AppImage"
+chmod +x ELI_v3-3.0.200-x86_64.AppImage
+./ELI_v3-3.0.200-x86_64.AppImage
 ```
 **Run it directly** (as above) so it FUSE-mounts in place — `--appimage-extract-and-run`
 unpacks ~4 GB into `/tmp`, which fails with `libz.so.1: file too short` when `/tmp` is a small
@@ -2243,6 +2243,14 @@ was meant (a 13% chance)". Thinking a question over waited too.
 wrong, and it was corrected by what became of people's messages, never by what became of ELI's own steps.
 **Fix:** a step that only reads or thinks is never held for it, nor is making a file the task names where there is none yet. For
 the rest, how sure ELI is rests on how its own steps turned out: every finished or given-up task teaches it.
+
+## A task ended with ELI going back and forth between two actions
+
+**Cause:** it was told of one step it was about to repeat, and went back to another it had taken before. A picture nothing could be
+seen in also counted as looked at.
+**Fix:** it is told of every step it would repeat, what each gave or how it failed, and looks for another way. The same step is tried
+again only when something has changed, or when the failure may pass (the network, a timeout, something busy). A picture ELI could
+make nothing of is a failure and says why.
 
 ## ELI could not work out a power, a root or a percentage, or said "144 = 144"
 
