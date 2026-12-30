@@ -1,6 +1,6 @@
 # Third-Party Notices — ELI v3
 
-ELI (© 2026 Jason Fitzgibbon Bridgeman, GitHub: ShadowESC95, jaybridgeman0095@gmail.com) is proprietary software licensed under
+ELI (© 2026 Jason Fitzgibbon Bridgeman, GitHub: ShadowESC95, clearbuild.tech@proton.me) is proprietary software licensed under
 the **ELI End User Licence Agreement** (see `LICENSE` and `COMMERCIAL_EULA.md`). This file lists
 **third-party** components used at runtime or shipped in release packages,
 with their licenses. It accompanies every build, portable tarball, wheel and sdist, and source
@@ -273,4 +273,4 @@ when its licence is permissive.
 - This file is in every build, in release tarballs produced by `scripts/package_desktop_app.sh`, and in
   ELI's own wheel and sdist (`pyproject.toml`, `license-files`, checked by the release).
 
-Questions: **jaybridgeman0095@gmail.com**
+Questions: **clearbuild.tech@proton.me**

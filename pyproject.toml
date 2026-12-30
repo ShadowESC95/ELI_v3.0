@@ -13,7 +13,7 @@ requires-python = ">=3.11,<3.13"  # misaki (voice) is published below 3.13 only;
 license = "LicenseRef-ELI-EULA"
 # every wheel and sdist carries these (.dist-info/licenses/, the sdist's top folder); the release checks it
 license-files = ["LICENSE", "COMMERCIAL_EULA.md", "NOTICE", "THIRD_PARTY_NOTICES.md"]
-authors = [{ name = "Jason Fitzgibbon Bridgeman", email = "jaybridgeman0095@gmail.com" }]
+authors = [{ name = "Jason Fitzgibbon Bridgeman", email = "clearbuild.tech@proton.me" }]
 keywords = ["ai", "assistant", "llm", "local", "gpu", "gguf"]
 classifiers = [
     "Programming Language :: Python :: 3",

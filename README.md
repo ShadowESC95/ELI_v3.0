@@ -659,7 +659,7 @@ I work on ELI most weeks and keep shipping. I'm the one who decides what goes in
 releases — but bug reports and ideas are genuinely welcome, and I'll keep it moving as long as it's
 useful to people. So far, it very much is.
 
-- **Found a bug or have an idea?** Email [jaybridgeman0095@gmail.com](mailto:jaybridgeman0095@gmail.com).
+- **Found a bug or have an idea?** Email [clearbuild.tech@proton.me](mailto:clearbuild.tech@proton.me).
 - **Want to contribute code?** ELI v3 is proprietary and doesn't take code from outside; see
   **[CONTRIBUTING.md](CONTRIBUTING.md)**. The open-source edition, ELI v2 (AGPL-3.0), does.
 - **Security issue?** See **[SECURITY.md](SECURITY.md)** — report it privately, not in a public issue.
@@ -685,7 +685,7 @@ supplement for your tier in [docs/eula/](docs/eula/).
 | **Bundles** | ELI Legal, ELI VR and the other official bundles are separate products, bought separately ([schedules](docs/eula/bundles/)) |
 
 **Buying a license:** see **[docs/STORE.md](docs/STORE.md)** (Ko-fi / email until automated checkout).
-Pro, Enterprise, hosting rights, or bulk: **[jaybridgeman0095@gmail.com](mailto:jaybridgeman0095@gmail.com)**.
+Pro, Enterprise, hosting rights, or bulk: **[clearbuild.tech@proton.me](mailto:clearbuild.tech@proton.me)**.
 
 ### License key & activation
 
@@ -705,7 +705,7 @@ Details: **[COMMERCIAL_EULA.md](COMMERCIAL_EULA.md)** §5 · how it works:
 
 ## License
 
-ELI v3 is **proprietary commercial software** — © 2026 Jason Fitzgibbon Bridgeman (GitHub: [ShadowESC95](https://github.com/ShadowESC95), <jaybridgeman0095@gmail.com>). All rights
+ELI v3 is **proprietary commercial software** — © 2026 Jason Fitzgibbon Bridgeman (GitHub: [ShadowESC95](https://github.com/ShadowESC95), <clearbuild.tech@proton.me>). All rights
 reserved. It is licensed only under the **[ELI End User Licence Agreement](COMMERCIAL_EULA.md)**
 (see [LICENSE](LICENSE)); having a copy of the software or its source does not by itself grant a
 licence. Third-party components keep their own licences — see
@@ -713,13 +713,13 @@ licence. Third-party components keep their own licences — see
 files in its `THIRD_PARTY_LICENSES/` folder, listed in `INDEX.md`.
 
 **Seeing ELI redistributed, hosted, or sold somewhere?** That is not permitted.
-Please report it — with a link — to [jaybridgeman0095@gmail.com](mailto:jaybridgeman0095@gmail.com).
+Please report it — with a link — to [clearbuild.tech@proton.me](mailto:clearbuild.tech@proton.me).
 
 ## Contact
 
 Questions, feedback, or interested in a license/services beyond the terms above?
 
-- **Email:** [jaybridgeman0095@gmail.com](mailto:jaybridgeman0095@gmail.com)
+- **Email:** [clearbuild.tech@proton.me](mailto:clearbuild.tech@proton.me)
 
 For **purchasing**, **commercial licensing**, redistribution rights, or hosting beyond the
 [license](LICENSE), see **[Licensing & purchasing](#licensing--purchasing)** or email directly.

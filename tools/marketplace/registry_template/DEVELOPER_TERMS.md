@@ -162,4 +162,4 @@ A change does not apply to a version that was approved before it, unless you agr
 
 **[to confirm]**
 
-Contact: [jaybridgeman0095@gmail.com](mailto:jaybridgeman0095@gmail.com)
+Contact: [clearbuild.tech@proton.me](mailto:clearbuild.tech@proton.me)

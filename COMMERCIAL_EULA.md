@@ -1,6 +1,6 @@
 # ELI End User Licence Agreement
 
-**Copyright © 2026 Jason Fitzgibbon Bridgeman (GitHub: ShadowESC95) <jaybridgeman0095@gmail.com>. All rights reserved.**
+**Copyright © 2026 Jason Fitzgibbon Bridgeman (GitHub: ShadowESC95) <clearbuild.tech@proton.me>. All rights reserved.**
 
 > **Status: draft for solicitor review.** These are the intended terms for ELI v3 and the official
 > ELI bundles. The binding version is the one presented at purchase. Purchase date and receipt govern
@@ -37,7 +37,7 @@ This summary is here to help you. It is not part of the legal terms; the numbere
 
 ## 1. Definitions
 
-- **"We", "us", "the Licensor":** Jason Fitzgibbon Bridgeman (GitHub: ShadowESC95) <jaybridgeman0095@gmail.com>.
+- **"We", "us", "the Licensor":** Jason Fitzgibbon Bridgeman (GitHub: ShadowESC95) <clearbuild.tech@proton.me>.
 - **"You":** the person or organisation that purchased the licence, or that is using a trial.
 - **"ELI Product":** ELI v3 and each official ELI bundle or add-on we publish, such as ELI Legal,
   ELI VR, ELI Healthcare, ELI Finance and ELI Creation Station. Each one is a separate ELI Product.
@@ -259,7 +259,7 @@ If you are a consumer, you keep the protection of the mandatory laws of the coun
   [ko-fi.com/shadowesc95](https://ko-fi.com/shadowesc95). Until automated checkout is live, keys are
   issued manually after payment.
 - Licences, Pro or Enterprise, hosting rights, or a lost key:
-  [jaybridgeman0095@gmail.com](mailto:jaybridgeman0095@gmail.com)
+  [clearbuild.tech@proton.me](mailto:clearbuild.tech@proton.me)
 - Reports of unauthorised resale or redistribution: the same address, with a link.
 
 ---

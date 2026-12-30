@@ -252,4 +252,4 @@ Persona / communication-style commands change **wording**, not the TTS timbre.
 4. A model added to a build or a package needs its entry in `eli/runtime/model_licences.py` (and its
    licence's text in `eli/runtime/licence_texts/` when no standard one fits), or the build stops.
 
-Questions: **jaybridgeman0095@gmail.com**
+Questions: **clearbuild.tech@proton.me**

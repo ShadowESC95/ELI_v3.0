@@ -308,7 +308,7 @@ Never delete another ELI version's folder (such as `ELI_v2`): it holds that prod
 ---
 
 *ELI v3.0 — © 2026 Jason Fitzgibbon Bridgeman (GitHub: ShadowESC95). Proprietary commercial software, licensed
-under the ELI End User Licence Agreement (COMMERCIAL_EULA.md). Questions: jaybridgeman0095@gmail.com*
+under the ELI End User Licence Agreement (COMMERCIAL_EULA.md). Questions: clearbuild.tech@proton.me*
 
 
 ## CLI-reachable surfaces

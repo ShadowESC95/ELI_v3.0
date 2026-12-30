@@ -87,7 +87,7 @@ Provides: $FORMER_PKG (= $VERSION)
 Breaks: $FORMER_PKG (<= $VERSION)
 Replaces: $FORMER_PKG (<= $VERSION)
 Installed-Size: $INSTALLED_KB
-Maintainer: Jason Fitzgibbon Bridgeman <jaybridgeman0095@gmail.com>
+Maintainer: Jason Fitzgibbon Bridgeman <clearbuild.tech@proton.me>
 Description: ELI — strictly local, private AI assistant and cognitive runtime
  Everything runs on your own machine: the model, your data, and all processing.
  Offline by default, enforced at the network socket. First launch builds a

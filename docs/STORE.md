@@ -105,5 +105,5 @@ Pro, Enterprise, hosting rights and bulk orders: **contact sales**. `price_eur` 
 
 ## Support
 
-- License / billing: jaybridgeman0095@gmail.com
+- License / billing: clearbuild.tech@proton.me
 - Technical: GitHub issues (eval) or paid tier email per [COMMERCIAL_EULA.md](../COMMERCIAL_EULA.md)

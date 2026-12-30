@@ -110,4 +110,4 @@ cannot be migrated is a binding created via a NIC that no longer exists — repa
 eli --activate-key 'ELIV3-…' --force   # clears stale bindings, re-binds this machine
 ```
 
-Questions: jaybridgeman0095@gmail.com
+Questions: clearbuild.tech@proton.me

@@ -30,7 +30,7 @@ SUMMARY = (
     "ELI v3 — proprietary commercial software, licensed under the\n"
     "ELI End User Licence Agreement (COMMERCIAL_EULA.md).\n"
     "Copyright (c) 2026 Jason Fitzgibbon Bridgeman (GitHub: ShadowESC95)\n"
-    "<jaybridgeman0095@gmail.com>. All rights reserved.\n"
+    "<clearbuild.tech@proton.me>. All rights reserved.\n"
     "\n"
     "Use requires a purchased licence or a trial under that agreement.\n"
     "You may NOT redistribute, publish, host for others, sublicense or sell it.\n"
@@ -38,7 +38,7 @@ SUMMARY = (
 
 _MISSING = (
     "\nThe {name} file was not found next to this build.\n"
-    "Ask for a copy at jaybridgeman0095@gmail.com.\n"
+    "Ask for a copy at clearbuild.tech@proton.me.\n"
 )
 
 

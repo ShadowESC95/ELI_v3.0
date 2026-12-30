@@ -97,7 +97,7 @@ def main() -> int:
             f"This key covers every {label} {major}.x release"
             + (f", and includes {included}" if included else "") + ".\n"
             f"{terms}.\n\n"
-            "Support: jaybridgeman0095@gmail.com"
+            "Support: clearbuild.tech@proton.me"
         )
     return 0
 

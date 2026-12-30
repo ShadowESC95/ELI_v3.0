@@ -7,7 +7,7 @@ merged.
 ## How you can help
 
 - **Report a bug or suggest an improvement** by email:
-  [jaybridgeman0095@gmail.com](mailto:jaybridgeman0095@gmail.com). The most useful report says the
+  [clearbuild.tech@proton.me](mailto:clearbuild.tech@proton.me). The most useful report says the
   version (**Help → About**, or the first lines ELI prints), the operating system and GPU, what you
   did, what you expected and what happened, with the log if you have it.
 - **Report a security issue privately**: see [SECURITY.md](SECURITY.md).
@@ -19,4 +19,4 @@ merged.
 Licensed users may modify ELI v3 for their own machines under the [EULA](COMMERCIAL_EULA.md), but may
 not redistribute it.
 
-Questions? **jaybridgeman0095@gmail.com**
+Questions? **clearbuild.tech@proton.me**
