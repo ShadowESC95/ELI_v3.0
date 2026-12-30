@@ -1,0 +1,62 @@
+name: Mac graphics probe
+
+# Whether an Intel Mac's graphics card can run ELI's engine through Vulkan (MoltenVK), and gives right answers.
+on:
+  push:
+    branches: [probe/mac-gpu]
+
+permissions:
+  contents: read
+
+jobs:
+  intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.5"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: The machine
+        run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string; system_profiler SPDisplaysDataType
+      - name: Vulkan for macOS (MoltenVK, Apache 2.0) and the shader compiler
+        run: |
+          set -euo pipefail
+          brew install shaderc spirv-headers vulkan-headers
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 5 -o mvk.tar https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar
+          echo "f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e  mvk.tar" | shasum -a 256 -c -
+          mkdir -p mvk && tar -xf mvk.tar -C mvk
+          LIB="$(find "$PWD/mvk" -name libMoltenVK.dylib | head -1)"
+          echo "MVK_LIB=$LIB" >> "$GITHUB_ENV"
+          lipo -info "$LIB"; otool -D "$LIB"; otool -l "$LIB" | grep -A4 LC_BUILD_VERSION | head -12
+      - name: The engine with Vulkan
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip wheel numpy
+          src="$(python packaging/llama_source.py)"
+          CMAKE_ARGS="-DGGML_NATIVE=OFF -DGGML_METAL=OFF -DGGML_VULKAN=ON -DVulkan_LIBRARY=$MVK_LIB -DVulkan_INCLUDE_DIR=$(brew --prefix)/include -DCMAKE_C_FLAGS=-march=x86-64-v3 -DCMAKE_CXX_FLAGS=-march=x86-64-v3" \
+            python -m pip install "$src"
+          where="$(python -c 'import importlib.util as u, pathlib; print(pathlib.Path(u.find_spec("llama_cpp").origin).parent / "lib")')"
+          cp "$MVK_LIB" "$where/"
+          ls -la "$where"; otool -L "$where"/libggml-vulkan*.dylib | head -8; otool -l "$where"/libggml-vulkan*.dylib | grep -A2 LC_RPATH || true
+      - name: The card against the processor, a tiny model
+        run: python tools/probe/card_check.py
+      - name: The card against the processor, a real small model
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 -o "$RUNNER_TEMP/m.gguf" https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+          python - "$RUNNER_TEMP/m.gguf" <<'P'
+          import sys, time, llama_cpp
+          for name, kw in (("processor", dict(n_gpu_layers=0, op_offload=False, offload_kqv=False)), ("card", dict(n_gpu_layers=-1)), ("card, flash attention", dict(n_gpu_layers=-1, flash_attn=True))):
+              llm = llama_cpp.Llama(sys.argv[1], n_ctx=1024, verbose=name == "card", **kw)
+              text = "The capital of France is Paris. The capital of Italy is Rome. The capital of Spain is"
+              llm(text, max_tokens=1)
+              t = time.perf_counter(); llm.reset(); r = llm(text * 12, max_tokens=1); read = r["usage"]["prompt_tokens"] / (time.perf_counter() - t)
+              t = time.perf_counter(); r = llm(text, max_tokens=48, temperature=0); took = time.perf_counter() - t
+              print(f"### {name}: reads {read:.0f} and writes {r['usage']['completion_tokens'] / took:.1f} tokens a second: {r['choices'][0]['text']!r}", flush=True)
+              llm.close()
+          P
