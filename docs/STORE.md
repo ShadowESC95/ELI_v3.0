@@ -89,19 +89,19 @@ product free. Only the test suite switches the check off, in code.
 
 ## Prices
 
-As on [geteli.tech](https://geteli.tech), in euro with VAT included, each paid once:
+To be confirmed, here and on [geteli.tech](https://geteli.tech); each is paid once:
 
 | Product | Price |
 |---|---|
-| ELI v3 (one computer, every 3.x update) | €29.99 |
-| ELI v3 Suite (ELI v3 with ELI VR and ELI Creation Station) | €49.99 |
-| ELI Legal (sold on its own) | €79.99 |
-| ELI VR | €9.99 |
-| ELI Creation Station | €19.99 |
+| ELI v3 (one computer, every 3.x update) | To be confirmed <!-- €29.99 --> |
+| ELI v3 Suite (ELI v3 with ELI VR and ELI Creation Station) | To be confirmed <!-- €49.99 --> |
+| ELI Legal (sold on its own) | To be confirmed <!-- €79.99 --> |
+| ELI VR | To be confirmed <!-- €9.99 --> |
+| ELI Creation Station | To be confirmed <!-- €19.99 --> |
 | ELI v2 (open source) | free |
 
-Pro, Enterprise, hosting rights and bulk orders: **contact sales**. The same prices are in
-[tier_policy.json](../config/licensing/tier_policy.json) (`price_eur` for each tier and product).
+Pro, Enterprise, hosting rights and bulk orders: **contact sales**. `price_eur` in
+[tier_policy.json](../config/licensing/tier_policy.json) is not final either; ELI shows it nowhere.
 
 ## Support
 
