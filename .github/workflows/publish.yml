@@ -19,6 +19,9 @@ on:
         description: "leave the Mac apps out, and do not wait for the Mac jobs"
         type: boolean
         default: false
+      checks_on:
+        description: "a later commit whose checks count too; it may differ from the run's commit in tests/ and .github/ alone"
+        default: ""
 
 permissions:
   contents: write
@@ -33,6 +36,7 @@ env:
   GH_REPO: ${{ github.repository }}
   RUN: ${{ inputs.run }}
   WITHOUT_MAC: ${{ inputs.without_mac }}
+  CHECKS_ON: ${{ inputs.checks_on }}
 
 jobs:
   publish:
@@ -53,11 +57,24 @@ jobs:
             grep -qF "$job" <<< "$done_jobs" || { echo "::error::'$job…' has not passed in run $RUN"; exit 1; }
           done
           leave='false'; [ "$WITHOUT_MAC" = true ] && leave='(.labels | any(startswith("macos")))'
+          commits=("$sha")
+          if [ -n "$CHECKS_ON" ]; then
+            [[ "$CHECKS_ON" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::'$CHECKS_ON' is not a whole commit id"; exit 1; }
+            other=$(gh api "repos/$GH_REPO/compare/$sha...$CHECKS_ON" \
+                    --jq '[.files[]?.filename | select((startswith("tests/") or startswith(".github/")) | not)] | join(" ")')
+            [ -z "$other" ] || { echo "::error::${CHECKS_ON:0:8} is not the code that was built: $other"; exit 1; }
+            commits+=("$CHECKS_ON")
+          fi
           for w in full-suite cross-platform-smoke installer-smoke; do
-            check=$(gh run list --workflow "$w.yml" --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // ""')
-            [ -n "$check" ] || { echo "::error::$w never ran on ${sha:0:8}"; exit 1; }
-            bad=$(passed "$check" ".jobs[] | select($leave | not) | select(.conclusion != \"success\" and .conclusion != \"skipped\") | .name")
-            [ -z "$bad" ] || { echo "::error::$w on ${sha:0:8} has not passed: $bad"; exit 1; }
+            ok="" said=""
+            for commit in "${commits[@]}"; do
+              check=$(gh run list --workflow "$w.yml" --commit "$commit" --limit 1 --json databaseId --jq '.[0].databaseId // ""')
+              [ -n "$check" ] || { said="$said; never ran on ${commit:0:8}"; continue; }
+              bad=$(passed "$check" ".jobs[] | select($leave | not) | select(.conclusion != \"success\" and .conclusion != \"skipped\") | .name")
+              [ -n "$bad" ] || { ok=yes; break; }
+              said="$said; ${commit:0:8}: $bad"
+            done
+            [ -n "$ok" ] || { echo "::error::$w has not passed$said"; exit 1; }
           done
           version=$(gh api "repos/$GH_REPO/contents/pyproject.toml?ref=$sha" -H "Accept: application/vnd.github.raw" \
                     | python3 -c "import sys,tomllib; print(tomllib.loads(sys.stdin.read())['project']['version'])")

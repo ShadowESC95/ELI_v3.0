@@ -181,7 +181,9 @@ def test_a_browser_or_editor_is_looked_for_the_way_this_os_keeps_them(as_host, m
     """The diagnosis of a page or an editor that would not open looked for Linux programs and offered apt whatever
     the OS, so on Windows ELI said nothing was installed and offered a Linux install."""
     from eli.runtime import grounded_remediation as gr
+    from eli.utils import programs
     as_host("windows")
+    monkeypatch.setattr(programs, "_app_bundle", lambda tool: None)   # a Mac has a Firefox of its own
     for name in ("msedge.exe", "notepad.exe", "winget"):
         tool = tmp_path / name
         tool.write_text("#!/bin/sh\nexit 0\n")
