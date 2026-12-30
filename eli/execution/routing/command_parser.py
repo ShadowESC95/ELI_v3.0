@@ -93,6 +93,28 @@ def in_digits(text: str) -> str:
     return out
 
 
+_ORDINAL_WORDS = {w: i + 1 for i, w in enumerate(
+    "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth "
+    "sixteenth seventeenth eighteenth nineteenth".split())}
+_ORDINAL_WORDS.update({w[:-1] + "ieth": n for w, n in _TENS.items()}, hundredth=100)
+_ORDINAL = re.compile(rf"\b(?:({'|'.join(_TENS)})[\s-]+)?({'|'.join(_ORDINAL_WORDS)})\b", re.I)
+_ROMAN = {w: i + 1 for i, w in enumerate(
+    "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx".split()) if len(w) > 1}   # "I" is a word
+_ROMAN_NUMBER = re.compile(rf"\b(?:{'|'.join(_ROMAN)})\b", re.I)
+
+
+def _ordinal(m: "re.Match[str]") -> str:
+    n = _TENS.get((m.group(1) or "").lower(), 0) + _ORDINAL_WORDS[m.group(2).lower()]
+    ending = "th" if n % 100 in (11, 12, 13) else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{ending}"
+
+
+def numbers_alike(text: str) -> str:
+    """The text with every number written one way, for comparing two names: "The Third World" is "The 3rd World", "Part Two" and
+    "Part II" are "Part 2"."""
+    return in_digits(_ROMAN_NUMBER.sub(lambda m: str(_ROMAN[m.group(0).lower()]), _ORDINAL.sub(_ordinal, str(text or ""))))
+
+
 _DURATION = re.compile(r"(\d+(?:\.\d+)?)\s*-?\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b", re.I)
 _PER_UNIT = {"h": 3600, "m": 60, "s": 1}
 

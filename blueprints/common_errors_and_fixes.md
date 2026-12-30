@@ -393,10 +393,12 @@ confirm focus, and ELI (rightly) refused to type blind.
 desktop client play its top result with no window focus, then checks the song that started is the
 one asked for. A song named with its artist is judged by both: every word of the title asked for is in
 the track's title, the track's own title (without "(feat. …)" or "- Remastered") says nothing more, and
-the artist is among its artists. When the words start another song (the artist's best-known one, say),
+the artist is among its artists. Numbers count as the same however they are written ("third" and "3rd",
+"part two" and "Pt. II"). When the words start another song (the artist's best-known one, say),
 it is turned down as soon as it starts and the search is made again held to the title and artist with
-Spotify's `track:` and `artist:` filters; if that does not start it either, ELI says which song was
-asked for and what is playing. Where the search plays, a results tab is no longer opened and play
+Spotify's `track:` and `artist:` filters, their colons sent as codes because a bare colon ends the search
+words in a Spotify address; if that does not start it either, ELI pauses the wrong song it started and
+says which song was asked for and what came up. Where the search plays, a results tab is no longer opened and play
 pressed after it: that only resumed whatever was there, a song paused meanwhile included. Typing into
 the search box is now only tried on X11 or for an XWayland window.
 

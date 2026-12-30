@@ -13,6 +13,7 @@ import pytest
 
 from eli.integrations.media import cross_platform as cp
 import shutil
+from urllib.parse import unquote
 
 
 @pytest.fixture(autouse=True)
@@ -78,14 +79,20 @@ class _Spotify:
         monkeypatch.setattr(cp.time, "monotonic", lambda: self.clock[0])
         monkeypatch.setattr(cp.time, "sleep", lambda s=0: self.clock.__setitem__(0, self.clock[0] + (s or 0.01)))
 
+        monkeypatch.setattr("eli.integrations.mpris.playerctl_backend.pause", self.pause)
+
         def _no_network(*a, **k):
             raise AssertionError("Spotify is not looked up on the web")
         monkeypatch.setattr("urllib.request.urlopen", _no_network)
 
+    def pause(self, player=None):
+        self.now["status"] = "paused"
+        return {"ok": True}
+
     def open(self, uri):
         self.opened.append(uri)
-        words = uri[len("spotify:search:"):]
-        if uri.startswith("spotify:search:") and "/" not in words and words in self.top:
+        words = unquote(uri.split(":")[2])   # ":" divides a Spotify address
+        if uri.startswith("spotify:search:") and words in self.top:
             self.now = {"status": "playing", **self.top[words]}
         return True
 
@@ -114,7 +121,7 @@ def test_an_album_search_that_starts_another_record_is_searched_by_its_album(mon
                                 "album:the harbour years artist:orlo": _HARBOUR})
     out = ex.play_specific("the album the harbour years by orlo", "spotify")
     assert out["played"] is True and "Lantern Song" in out["response"]
-    assert sp.opened == ["spotify:search:the harbour years orlo", "spotify:search:album:the harbour years artist:orlo"]
+    assert sp.opened == ["spotify:search:the harbour years orlo", "spotify:search:album%3Athe harbour years artist%3Aorlo"]
     assert sp.clock[0] < 5, "a wrong record that started is not waited on"
 
 
@@ -189,6 +196,12 @@ def test_the_reply_names_what_is_playing_and_never_asks_the_user_to_press_play(m
     ("north and south", "veridian", "Veridian", "North & South (feat. Red tamsin)", True),
     ("trouble", "orlo", "Coldplay", "Trouble", False),
     ("music", "orlo", "Orlo", "Music", True),
+    ("the third lantern", "orlo", "Orlo", "The 3rd Lantern", True),
+    ("lantern part two", "orlo", "Orlo", "Lantern, Pt. II", True),
+    ("twenty first street", "orlo", "Orlo", "21st Street", True),
+    ("seven boats", "orlo", "Orlo", "7 Boats", True),
+    ("the third lantern", "orlo", "Orlo", "The Second Lantern", False),
+    ("the third lantern", "orlo", "Orlo", "The 3 Lanterns", False),
 ])
 def test_a_song_is_judged_by_its_title_and_its_artist(title, artist, got_artist, got_title, ok):
     assert cp.track_matches(title, artist, {"artist": got_artist, "title": got_title}) is ok
@@ -205,7 +218,7 @@ def test_a_song_the_words_do_not_find_is_searched_for_by_its_title_and_artist(mo
     sp = _Spotify(monkeypatch, {"trouble orlo": _ITS_BEST_KNOWN, "track:trouble artist:orlo": _TROUBLE})
     out = ex.play_specific("trouble by orlo", "spotify")
     assert out["played"] is True and out["response"] == "Playing “Orlo — Trouble” on Spotify."
-    assert sp.opened == ["spotify:search:trouble orlo", "spotify:search:track:trouble artist:orlo"]
+    assert sp.opened == ["spotify:search:trouble orlo", "spotify:search:track%3Atrouble artist%3Aorlo"]
 
 
 def test_a_song_spotify_cannot_find_is_said_and_nothing_else_is_started(monkeypatch):

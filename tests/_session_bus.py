@@ -4,6 +4,7 @@ import asyncio
 import shutil
 import subprocess
 import threading
+from urllib.parse import unquote
 
 from dbus_fast import Variant
 from dbus_fast.aio import MessageBus
@@ -93,7 +94,12 @@ class _Transport(ServiceInterface):
 
     @method()
     def OpenUri(self, uri: "s"):
+        """As Spotify answers a search's address: ":" divides its parts, "/" the results' tab, which is only shown."""
         self.player.asked.append(("OpenUri", uri))
+        part = uri.split(":")
+        if part[:2] == ["spotify", "search"] and (found := self.player.finds.get(unquote(part[2]))):
+            self.player.track = dict(found)
+            self._status("Playing")
 
     @dbus_property(access=PropertyAccess.READ)
     def PlaybackStatus(self) -> "s":
@@ -154,10 +160,11 @@ class _Transport(ServiceInterface):
 class Player:
     """One MPRIS player: what it is playing, and every request it was sent (`asked`)."""
 
-    def __init__(self, name, identity, status="Stopped", track=None, shuffle=False, loop="None", takes_shuffle=True):
+    def __init__(self, name, identity, status="Stopped", track=None, shuffle=False, loop="None", takes_shuffle=True, finds=None):
         self.name, self.identity = name, identity
         self.status, self.track, self.shuffle, self.loop = status, dict(track or {}), shuffle, loop
         self.takes_shuffle = takes_shuffle
+        self.finds = finds or {}   # what a search for these words starts
         self.position, self.volume = 60.0, 0.7
         self.asked = []
 

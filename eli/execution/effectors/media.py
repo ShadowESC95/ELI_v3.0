@@ -462,11 +462,12 @@ def _play_on_spotify(asked: Dict[str, Any]) -> Dict[str, Any]:
 
 def _spotify_playlist_search(name: str, kind: str) -> Dict[str, Any]:
     import time as _time
+    from eli.integrations.media.cross_platform import spotify_search_uri
     _pl_opened = _spotify_search(name, prefer="playlists")
     if not _pl_opened:
         try:
             _ensure_spotify_running()
-            _spotify_open_uri(f"spotify:search:{name}/playlists")
+            _spotify_open_uri(spotify_search_uri(name, "playlists"))
             for _ in range(8):
                 _time.sleep(1.0)
                 if _spotify_running():
@@ -512,12 +513,27 @@ def _album_started(asked: Dict[str, Any], now: Dict[str, Any]) -> Dict[str, Any]
                             confirmed=True)}
 
 
+def _on_spotify_now() -> tuple[str, str]:
+    """The track Spotify plays at this moment (artist, title); empty when it plays none."""
+    from eli.integrations.media.cross_platform import spotify_live_track
+    now = spotify_live_track()
+    return (now["artist"], now["title"]) if now["status"] == "playing" and now["title"] else ("", "")
+
+
+def _pause_what_i_started(before: tuple[str, str]) -> bool:
+    """True once a track a search of ELI's started, which is not the one asked for, is paused; what the user had on
+    `before` the search plays on."""
+    now = _on_spotify_now()
+    return bool(now[1]) and now != before and bool(pause_media("spotify").get("ok"))
+
+
 def _spotify_album(asked: Dict[str, Any]) -> Dict[str, Any]:
     import time as _time
     from eli.integrations.media import cross_platform as _cp
     from eli.integrations.media.spotify_intent import spotify_searches
     _album, _album_artist = asked["title"], asked["artist"]
     label = f"the album “{_album}”" + (f" by {_album_artist}" if _album_artist else "")
+    before = _on_spotify_now()
 
     def _from_it(now: Optional[Dict[str, Any]] = None) -> bool:
         return _cp.album_matches(_album, _album_artist, _cp.spotify_live_track() if now is None else now)
@@ -539,8 +555,10 @@ def _spotify_album(asked: Dict[str, Any]) -> Dict[str, Any]:
                 if _spotify_play() and _from_it():
                     return _album_started(asked, _cp.spotify_live_track())
     now = _cp.spotify_live_track()
-    playing = (f" Spotify is playing “{now['artist']} — {now['title']}”"
-               + (f" from {now['album']}" if now["album"] else "") + ", which is not it."
+    paused = _pause_what_i_started(before)
+    playing = (f" Spotify {'started' if paused else 'is playing'} “{now['artist']} — {now['title']}”"
+               + (f" from {now['album']}" if now["album"] else "") + ", which is not it"
+               + (", so I paused it." if paused else ".")
                if now["status"] == "playing" and now["title"] else "")
     msg = f"I couldn't start {label} on Spotify: no track of it began playing.{playing}"
     return {"ok": False, "action": "PLAY_MEDIA", "played": False, "search_only": True,
@@ -584,6 +602,7 @@ def _spotify_play_track_now(track_q: str, *, asked: Optional[Dict[str, Any]] = N
     _launch_attempted = False
     _spotify_up = True
     _autoplays = False
+    before, came_up = _on_spotify_now(), []
     try:
         _autoplays = _cp.spotify_search_autoplays()
         _launch_attempted = True
@@ -592,6 +611,7 @@ def _spotify_play_track_now(track_q: str, *, asked: Optional[Dict[str, Any]] = N
             for words in searches:
                 if _cp.spotify_play_top_search_result(words, launch=False, accept=accept):
                     return _spotify_track_started(_track_q)
+                came_up.append(_on_spotify_now())
     except Exception:
         log.debug("Spotify's own search not asked", exc_info=True)
 
@@ -612,7 +632,7 @@ def _spotify_play_track_now(track_q: str, *, asked: Optional[Dict[str, Any]] = N
         _opened = _spotify_search(_track_q, prefer="tracks")
         if not _opened:
             try:
-                _spotify_open_uri(f"spotify:search:{_track_q}")
+                _spotify_open_uri(_cp.spotify_search_uri(_track_q))
                 for _ in range(8):
                     _time.sleep(1.0)
                     if _spotify_running():
@@ -629,8 +649,13 @@ def _spotify_play_track_now(track_q: str, *, asked: Optional[Dict[str, Any]] = N
         _np_head, _np_artist, _np_title = _spotify_live_meta()
         if _np_head.startswith("▶") and (_np_artist or _np_title):
             how = "searched for by its words and then by its title and artist" if parts else "after two tries"
-            msg = (f"Spotify is playing “{_np_artist} — {_np_title}”, not {wanted}: it didn't find that, "
-                   f"{how}. Say “play {said} on youtube” for YouTube.")
+            found = dict.fromkeys(t for t in [*came_up, (_np_artist, _np_title)] if t[1] and t != before)
+            if _pause_what_i_started(before):
+                msg = (f"Spotify came up with {' and then '.join(f'“{by} — {name}”' for by, name in found)}, not {wanted}, {how}. "
+                       f"I paused it. Say “play {said} on youtube” for YouTube.")
+            else:
+                msg = (f"Spotify is playing “{_np_artist} — {_np_title}”, not {wanted}: it didn't find that, "
+                       f"{how}. Say “play {said} on youtube” for YouTube.")
             return {"ok": False, "action": "PLAY_MEDIA", "played": False, "mismatch": True,
                     "search_only": True, "target": "spotify", "content": msg, "response": msg,
                     "track": _track("spotify", query=_track_q, confirmed=False)}

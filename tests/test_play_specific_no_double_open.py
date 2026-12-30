@@ -50,12 +50,12 @@ def _has_youtube(calls):
 _ASKED = "night ferry by harbour lights"
 
 
-def _on_spotify(only_programs, session_bus, running_program, track=None):
+def _on_spotify(only_programs, session_bus, running_program, track=None, **state):
     progs = only_programs(real=("playerctl", "dbus-send"), kept=("xdg-open",))
     player = None
     if track is not None:
         running_program("spotify")
-        player = session_bus.player("spotify", "Spotify", status="Playing", track=track)
+        player = session_bus.player("spotify", "Spotify", **{"status": "Playing", "track": track, **state})
     return progs, player
 
 
@@ -97,6 +97,40 @@ def test_spotify_stale_track_resuming_is_not_reported_as_the_requested_song(only
     assert not _opened_youtube(progs), "must not fall through to YouTube either"
     searched = [asked[1] for asked in player.asked if isinstance(asked, tuple) and asked[0] == "OpenUri"]
     assert any(uri.startswith("spotify:search:") and "night ferry" in uri for uri in searched), player.asked
+    assert "Pause" not in player.asked, "what the user had on before the search plays on"
+
+
+_BEST_KNOWN = {"title": "Low Water", "artist": "Tamsin Vale", "album": "Shore"}
+_FOR_THE_WORD_TRACK = {"title": "Track 10", "artist": "Ledger Kites", "album": "Mixtape"}
+
+
+def _asks_for_the_third_harbour(only_programs, session_bus, running_program, finds):
+    _, player = _on_spotify(only_programs, session_bus, running_program,
+                            {"title": "Paper Boats", "artist": "Ledger Kites", "album": "Shore"}, status="Paused", finds=finds)
+    return ex.play_specific("the third harbour by tamsin vale", "spotify"), player
+
+
+def test_a_song_whose_number_is_written_otherwise_is_the_song_asked_for(only_programs, session_bus, running_program):
+    """Asked for "the third …", Spotify started "The 3rd …" at once; it was turned down after three seconds."""
+    res, player = _asks_for_the_third_harbour(only_programs, session_bus, running_program, {
+        "the third harbour tamsin vale": {"title": "The 3rd Harbour", "artist": "Tamsin Vale", "album": "Shore"},
+        "track": _FOR_THE_WORD_TRACK})
+    assert res["played"] is True and player.track["title"] == "The 3rd Harbour" and player.status == "Playing"
+
+
+def test_the_search_by_title_and_artist_reaches_spotify_whole(only_programs, session_bus, running_program):
+    """Its colons were sent bare, so Spotify searched for "track" and played a song named "Track 10"."""
+    res, player = _asks_for_the_third_harbour(only_programs, session_bus, running_program, {
+        "the third harbour tamsin vale": _BEST_KNOWN, "track": _FOR_THE_WORD_TRACK,
+        "track:the third harbour artist:tamsin vale": {"title": "The Third Harbour", "artist": "Tamsin Vale", "album": "Shore"}})
+    assert res["played"] is True and player.track["title"] == "The Third Harbour"
+
+
+def test_a_song_nobody_asked_for_is_not_left_playing(only_programs, session_bus, running_program):
+    res, player = _asks_for_the_third_harbour(only_programs, session_bus, running_program, {
+        "the third harbour tamsin vale": _BEST_KNOWN, "track:the third harbour artist:tamsin vale": _FOR_THE_WORD_TRACK})
+    assert res["played"] is False and res["mismatch"] is True and player.status == "Paused"
+    assert "Low Water" in res["response"] and "Track 10" in res["response"] and "paused" in res["response"]
 
 
 def test_yt_mix_url_adds_radio_playlist():

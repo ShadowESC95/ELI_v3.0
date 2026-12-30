@@ -195,10 +195,10 @@ def spotify_play_top_search_result(query: str, timeout: float = 10.0, *, launch:
     while time.monotonic() < deadline:
         now = time.monotonic()
         if sent_at is None:
-            if spotify_open_uri(f"spotify:search:{q}"):
+            if spotify_open_uri(spotify_search_uri(q)):
                 sent_at = now
         elif not resent and now - sent_at > timeout / 2:
-            resent = spotify_open_uri(f"spotify:search:{q}") or True
+            resent = spotify_open_uri(spotify_search_uri(q)) or True
         time.sleep(0.5)
         track = spotify_live_track()
         if not _playing(track):
@@ -213,6 +213,13 @@ def spotify_play_top_search_result(query: str, timeout: float = 10.0, *, launch:
                       q, track.get("artist"), track.get("title"))
             return False
     return False
+
+
+def spotify_search_uri(words: str, tab: str = "") -> str:
+    """The address that has Spotify search for `words` (and show the results' `tab`). ":" and "/" divide a Spotify address, so in
+    the words they are sent as codes: sent bare, "track:… artist:…" searched for "track" and played a song named "Track 10"."""
+    coded = re.sub(r"[%:/?#]", lambda m: f"%{ord(m.group(0)):02X}", str(words or "").strip())
+    return f"spotify:search:{coded}" + (f"/{tab}" if tab else "")
 
 
 def spotify_open_uri(uri: str) -> bool:
@@ -269,13 +276,11 @@ def spotify_search(query: str, prefer: str | None = None) -> bool:
         "track": "tracks", "tracks": "tracks",
     }.get(prefer or "")
     if tab:
-        if spotify_open_uri(f"spotify:search:{raw}/{tab}"):
+        if spotify_open_uri(spotify_search_uri(raw, tab)):
             return True
         if spotify_open_uri(f"https://open.spotify.com/search/{q}/{tab}"):
             return True
-    if spotify_open_uri(f"spotify:search:{raw}"):
-        return True
-    return spotify_open_uri(f"spotify:search:{q}")
+    return spotify_open_uri(spotify_search_uri(raw))
 
 
 def spotify_open_liked_songs() -> bool:
@@ -475,12 +480,21 @@ def track_query_matches_now_playing(query: str, player: str = "spotify") -> bool
     return query_matches_track(query, artist, track)
 
 
-def _match_tokens(text: str) -> set[str]:
+_WRITTEN_SHORT = {"pt": "part", "vol": "volume"}
+
+
+def _words_alike(text: str) -> set[str]:
+    """The words of a name as they are compared: no accents or apostrophes, numbers and shortened words written one way."""
     import unicodedata
+    from eli.execution.routing.command_parser import numbers_alike
     low = unicodedata.normalize("NFKD", str(text or "").lower())
     low = "".join(ch for ch in low if not unicodedata.combining(ch))
-    low = re.sub(r"(?<=\w)[.'’](?=\w)", "", low)
-    return {t for t in re.findall(r"\w+", low) if t not in _TRACK_MATCH_STOPWORDS}
+    low = numbers_alike(re.sub(r"(?<=\w)[.'’](?=\w)", "", low))
+    return {_WRITTEN_SHORT.get(t, t) for t in re.findall(r"\w+", low)}
+
+
+def _match_tokens(text: str) -> set[str]:
+    return _words_alike(text) - _TRACK_MATCH_STOPWORDS
 
 
 def query_matches_track(query: str, artist: str, title: str) -> bool:
@@ -514,11 +528,7 @@ _NAME_JOINERS = frozenset({"the", "a", "an", "of", "and", "by", "with", "feat", 
 
 
 def _name_words(text: str) -> set[str]:
-    import unicodedata
-    low = unicodedata.normalize("NFKD", str(text or "").lower())
-    low = "".join(ch for ch in low if not unicodedata.combining(ch))
-    low = re.sub(r"(?<=\w)[.'’](?=\w)", "", low)
-    return {t for t in re.findall(r"\w+", low) if t not in _NAME_JOINERS}
+    return _words_alike(text) - _NAME_JOINERS
 
 
 def _covers(wanted: set[str], have: set[str]) -> bool:
