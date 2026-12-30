@@ -28,6 +28,7 @@ nothing and succeeds.
 from __future__ import annotations
 
 import hashlib
+import platform
 import re
 import shutil
 import sys
@@ -46,6 +47,9 @@ BINDINGS = ("https://github.com/abetlen/llama-cpp-python/archive/12b4de4141a7419
             "c36e3f5e18be4022ce4796b500964878a6440ebe57d0ffc366195c9115715f7e")
 LLAMA_CPP = ("https://github.com/ggml-org/llama.cpp/archive/1579b02545274244eb159d204218d8dfab37baf0.tar.gz",
              "4dbb399c78926173db017bf6305c2293193d6701def327ecb886790ec8016862")
+# Vulkan on macOS (Apache 2.0): what an Intel Mac's engine reaches its card through (_MAC_ENGINE).
+MOLTENVK = ("https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar",
+            "f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e")
 
 _LOAD_BACKENDS = '''
 
@@ -83,6 +87,33 @@ _INSTALL_BACKENDS = '''
             llama_cpp_python_install_target(${backend})
         endforeach()
     endif()
+    if (APPLE AND GGML_VULKAN AND TARGET ggml-vulkan)
+        # found beside the backend that needs it, never in the folder it was built from
+        set_target_properties(ggml-vulkan PROPERTIES INSTALL_RPATH_USE_LINK_PATH FALSE)
+        install(FILES ${Vulkan_LIBRARY} DESTINATION ${SKBUILD_PLATLIB_DIR}/llama_cpp/lib)
+    endif()
+'''
+
+# Upstream switches Metal on for every Mac, whatever was asked for. llama.cpp's Metal programs are written for Apple's
+# chips: on an Intel Mac's card they fail or give wrong text. Its card is used through Vulkan instead, which MoltenVK
+# passes to Metal; and an Intel Mac gets one CPU backend per processor level, as the apps for Linux and Windows do.
+_UPSTREAM_MAC = '''            set(GGML_F16C "OFF" CACHE BOOL "ggml: enable F16C" FORCE)
+        endif()
+
+        # Metal settings (enable for both architectures)
+        set(GGML_METAL "ON" CACHE BOOL "ggml: enable Metal" FORCE)
+'''
+_MAC_ENGINE = '''            set(GGML_F16C "OFF" CACHE BOOL "ggml: enable F16C" FORCE)
+            # ELI (packaging/llama_source.py): a setting given to the build counts, these are what it has without one
+            set(GGML_METAL "OFF" CACHE BOOL "ggml: enable Metal")
+            set(GGML_VULKAN "ON" CACHE BOOL "ggml: use Vulkan")
+            set(GGML_NATIVE "OFF" CACHE BOOL "ggml: optimize for this processor")
+            set(GGML_BACKEND_DL "ON" CACHE BOOL "ggml: backends as libraries of their own")
+            set(GGML_CPU_ALL_VARIANTS "ON" CACHE BOOL "ggml: a CPU backend per processor level")
+            set(Vulkan_LIBRARY "${CMAKE_CURRENT_SOURCE_DIR}/vendor/MoltenVK/libMoltenVK.dylib" CACHE FILEPATH "MoltenVK")
+        endif()
+
+        set(GGML_METAL "ON" CACHE BOOL "ggml: enable Metal")
 '''
 
 # The wheel carries llama.cpp's licence and the licences of what its libraries compile in (libmtmd: xxHash,
@@ -90,7 +121,7 @@ _INSTALL_BACKENDS = '''
 # scikit-build-core copies each match to the wheel's .dist-info/licenses/, under its path here.
 _LICENSE_FILES = (
     'wheel.license-files = ["LICEN[CS]E*", "vendor/llama.cpp/LICENSE", "vendor/llama.cpp/AUTHORS", '
-    '"vendor/llama.cpp/licenses/*", "vendor/llama.cpp/vendor/**/LICEN[CS]E*"]\n')
+    '"vendor/llama.cpp/licenses/*", "vendor/llama.cpp/vendor/**/LICEN[CS]E*", "vendor/MoltenVK/LICENSE"]\n')
 
 # licence files the wheel carries.
 BINDING_CHANGES = (
@@ -117,6 +148,7 @@ BINDING_CHANGES = (
      "ctypes_function = ctypes_function_for_shared_library(_lib)\n" + _LOAD_BACKENDS),
     ("CMakeLists.txt", "    llama_cpp_python_install_target(ggml-vulkan)\n",
      "    llama_cpp_python_install_target(ggml-vulkan)\n" + _INSTALL_BACKENDS),
+    ("CMakeLists.txt", _UPSTREAM_MAC, _MAC_ENGINE),
     ("pyproject.toml", 'wheel.packages = ["llama_cpp"]\n', 'wheel.packages = ["llama_cpp"]\n' + _LICENSE_FILES),
 )
 
@@ -195,6 +227,21 @@ def _fetch(source: tuple, into: Path) -> None:
     top.rename(into)
     shutil.rmtree(unpacked)
     archive.unlink()
+
+
+def intel_mac() -> bool:
+    return sys.platform == "darwin" and platform.machine() == "x86_64"
+
+
+def add_moltenvk(root: Path) -> None:
+    """MoltenVK's library and licence into the source tree, where _MAC_ENGINE has the build look for them."""
+    whole = root / "vendor" / "MoltenVK.whole"
+    _fetch(MOLTENVK, whole)
+    into = root / "vendor" / "MoltenVK"
+    into.mkdir()
+    shutil.copy2(whole / "MoltenVK" / "dynamic" / "dylib" / "macOS" / "libMoltenVK.dylib", into)
+    shutil.copy2(whole / "LICENSE", into)
+    shutil.rmtree(whole)
 
 
 def _unpack(archive: Path, dest: Path) -> None:
@@ -525,6 +572,8 @@ def prepare(dest: Path) -> Path:
     if vendor.exists():
         shutil.rmtree(vendor)
     _fetch(LLAMA_CPP, vendor)
+    if intel_mac():
+        add_moltenvk(root)
     apply_binding_changes(root)
     problems = check_bindings(root, [root / d for d in SOURCE_HEADER_DIRS])
     problems += [f"the load planner reads a log line this llama.cpp does not write: {f}"

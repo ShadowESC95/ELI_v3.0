@@ -55,6 +55,7 @@ class Device:
     free_mb: int
     total_mb: int
     integrated: bool
+    right: bool = True
 
 
 _libs_lock = threading.Lock()
@@ -125,7 +126,15 @@ def _runtime_ready() -> bool:
 
 
 def devices() -> List[Device]:
-    """The GPUs llama.cpp loads a model onto, in its order, with what each has free now: the discrete
+    """The GPUs ELI loads a model onto: listed(), each with whether it answers as the processor does (card_check).
+    [] when none of them does."""
+    from eli.core import card_check
+    cards = [replace(d, right=not card_check.fails(d)) for d in listed()]
+    return cards if any(d.right for d in cards) else []
+
+
+def listed() -> List[Device]:
+    """The GPUs llama.cpp would load a model onto, in its order, with what each has free now: the discrete
     ones, the integrated ones only when there is no discrete one (llama.cpp's own rule). [] when the
     runtime has no GPU backend or cannot be asked."""
     if not _runtime_ready():
@@ -889,6 +898,7 @@ class _Search:
     """The configurations tried for one plan, measured (or estimated) and remembered as they are."""
 
     def __init__(self, req: Request, devs: List[Device], weights, *, measure: bool):
+        from eli.core import card_check
         from eli.core.hardware_profile import cpu_ram_budget_mb, detect_hardware
         self.req = req
         self.devs = devs
@@ -905,7 +915,8 @@ class _Search:
         self.main_gpu = max(0, min(len(devs) - 1, int(req.main_gpu or 0)))
         if self.split_mode == _SPLIT_MODES["none"]:
             chosen = {self.main_gpu}
-        self.usable = [chosen is None or d.index in chosen for d in devs]
+        self.usable = [d.right and (chosen is None or d.index in chosen) for d in devs]
+        self.flash = None if not any(card_check.fails(d, card_check.FLASH) for d, ok in zip(devs, self.usable) if ok) else False
         self.free = [float(d.free_mb) for d in devs]
         self.xr = [xr_reserve_mb(d) for d in devs]
         self.fixed = _parse_list(req.tensor_split) if str(req.tensor_split or "").strip() else None
@@ -963,7 +974,7 @@ class _Search:
     def _measure_costs(self, ctx, batch, kv, experts: Optional[int] = None) -> Optional[_Costs]:
         if self.unreadable:
             return None
-        fp = self._sim(ctx, batch, self.units, self._split_for(self.units), kv, experts, None)
+        fp = self._sim(ctx, batch, self.units, self._split_for(self.units), kv, experts, self.flash)
         if fp.unreadable:
             self.unreadable = fp.error
             return None
@@ -1237,7 +1248,7 @@ def _fewer_expert_copies(s: "_Search", chosen: dict, moe_mode: str, ceiling: int
 
 
 def _plan(req: Request) -> Optional[Plan]:
-    from eli.core import gguf_sizes, moe_offload
+    from eli.core import card_check, gguf_sizes, moe_offload
     from eli.core.gguf_sizes import cache_setting
     from eli.core.hardware_profile import fit_priority as _priority_setting, normalize_fit_priority
     weights = gguf_sizes.weights(req.model_path)
@@ -1245,19 +1256,31 @@ def _plan(req: Request) -> Optional[Plan]:
         return None
     kv0 = (cache_setting(req.cache_type_k), cache_setting(req.cache_type_v or req.cache_type_k))
     threads = _threads(req.n_threads)
+    if not req.cpu_only:
+        card_check.ensure()
+    seen = [] if req.cpu_only else listed()
+    failing = [d for d in seen if card_check.fails(d)]
+    unused = [card_check.why_not(d) for d in failing]
+    if failing and len(failing) == len(seen):
+        req = replace(req, cpu_only=True)
     devs = [] if req.cpu_only else devices()
     if req.as_if_unloaded and devs:
         held = held_by_loaded_model()
         devs = [replace(d, free_mb=min(d.total_mb, d.free_mb + int(held.get(d.index, 0)))) for d in devs]
     if not devs or (req.n_gpu_layers is not None and int(req.n_gpu_layers) == 0):
-        return _cpu_plan(req, weights, kv0, threads, devs)
+        return _cpu_plan(req, weights, kv0, threads, devs, notes=unused)
     s = _Search(req, devs, weights, measure=simulation_supported())
+    s.notes += unused
+    if s.flash is False:
+        kv0 = ("", "")
+        s.notes.append("flash attention is off, and the cache 16-bit with it: with it on, a card here gave other answers "
+                       "than the processor in ELI's test")
     kept = [f"{s.xr[i]:.0f} MB on {d.name}" for i, d in enumerate(devs) if s.xr[i] > 0]
     if kept:
         s.notes.append("keeps " + ", ".join(kept) + " free for the headset's runtime, the most it was "
                        "measured holding there")
     if not any(s.usable):
-        return _cpu_plan(req, weights, kv0, threads, devs)
+        return _cpu_plan(req, weights, kv0, threads, devs, notes=unused)
     ctx_typed = int(req.n_ctx or 0) > 0
     ctx = _within_training(req.model_path, int(req.n_ctx or 0) or _auto_ctx(req.model_path, devs, s), s.notes)
     batch = max(32, int(req.n_batch or 0) or _default_batch())
@@ -1267,7 +1290,7 @@ def _plan(req: Request) -> Optional[Plan]:
     moe_mode = moe_offload.mode() if weights.experts_total > 0 else "off"
     experts_all = s.expert_blocks if moe_mode != "off" else None
     batches = [b for b in (batch, batch // 2, batch // 4) if b >= 64] or [batch]
-    kvs = [kv0] + ([("q8_0", "q8_0")] if not kv0[0] else [])
+    kvs = [kv0] + ([("q8_0", "q8_0")] if not kv0[0] and s.flash is not False else [])
     floor = min(ceiling, int(math.ceil(s.units * 0.25)))
 
     def whole(c, b, kv):
@@ -1597,6 +1620,8 @@ def _default_batch() -> int:
 def as_asked(req: Request) -> Plan:
     """The request handed to llama.cpp as it is: for a file whose tensor table cannot be read."""
     layers = -1 if req.n_gpu_layers is None else int(req.n_gpu_layers)
+    if not req.cpu_only and listed() and not devices():
+        req = replace(req, cpu_only=True)
     notes = ["the model file's tensor table could not be read: loading the settings as given"]
     ctx = _within_training(req.model_path, int(req.n_ctx or 0) or 2048, notes)
     p = Plan(model_path=req.model_path, n_ctx=ctx, n_gpu_layers=0 if req.cpu_only else layers,
