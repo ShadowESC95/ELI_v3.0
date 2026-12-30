@@ -183,7 +183,8 @@ def test_a_browser_or_editor_is_looked_for_the_way_this_os_keeps_them(as_host, m
     from eli.runtime import grounded_remediation as gr
     from eli.utils import programs
     as_host("windows")
-    monkeypatch.setattr(programs, "_app_bundle", lambda tool: None)   # a Mac has a Firefox of its own
+    monkeypatch.setattr(programs, "program_dirs", lambda: [])   # PATH below is this PC's: a Mac has a Firefox of its own,
+    monkeypatch.setattr(programs, "_app_bundle", lambda tool: None)   # in Homebrew's folder and as an app
     for name in ("msedge.exe", "notepad.exe", "winget"):
         tool = tmp_path / name
         tool.write_text("#!/bin/sh\nexit 0\n")
