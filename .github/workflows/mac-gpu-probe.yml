@@ -1,72 +1,46 @@
 name: Mac graphics probe
 
-# Whether an Intel Mac's graphics card can run ELI's engine through Vulkan (MoltenVK), and gives right answers.
+# Where an Intel Mac's graphics library stops, with the engine built before (run 52845385799).
 on:
   push:
     branches: [probe/mac-gpu]
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   intel:
     runs-on: macos-15-intel
-    timeout-minutes: 90
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "13.5"
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: The machine
+      - name: Shader compilers already here
         run: |
-          sw_vers; sysctl -n machdep.cpu.brand_string; system_profiler SPDisplaysDataType; brew --prefix
-      - name: The shader compiler and Vulkan's headers
-        run: brew install shaderc spirv-headers vulkan-headers
-      - name: The engine as the source has it for an Intel Mac
+          ls "$ANDROID_HOME/ndk" || true
+          for g in "$ANDROID_HOME"/ndk/*/shader-tools/*/glslc; do echo "$g"; "$g" --version | head -3; done || true
+          curl -sIL https://sdk.lunarg.com/sdk/download/latest/mac/vulkan-sdk.zip | grep -iE "^HTTP|length|location" || true
+          cmake --version | head -1; ls /Applications | grep -i xcode; xcrun --show-sdk-version
+      - name: The engine
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          python -m pip install --upgrade pip wheel
-          src="$(python packaging/llama_source.py)"
-          python -m pip wheel "$src" --no-deps -w wheelhouse -v 2>&1 | tee build.log | grep -vE "Building (C|CXX|OBJC|ASM)" | tail -400
-          for f in wheelhouse/llama_cpp_python-*.whl; do mv "$f" "wheelhouse/vulkan-$(basename "$f")"; done
-          ls -l wheelhouse
-      - name: Without the second copies
-        run: |
-          set -euo pipefail
-          python packaging/engine_wheels.py slim wheelhouse/*.whl
-          python -m zipfile -l wheelhouse/*.whl | grep -E "\.(dylib|so|metallib)|LICENSE|WHEEL|RECORD"
-          mkdir open && cd open && unzip -q ../wheelhouse/*.whl && cd llama_cpp/lib
-          for f in *.dylib *.so; do echo "== $f"; otool -L "$f" | tail -n +2; otool -l "$f" | grep -A2 -E "LC_RPATH|LC_BUILD_VERSION" | grep -E "path|minos" || true; done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: engine-intel-mac
-          path: wheelhouse/*.whl
-      - name: It starts
-        run: |
-          set -euo pipefail
+          gh run download 52845385799 -n engine-intel-mac -D wheelhouse
           f="$(ls wheelhouse/*.whl)"; n="$(basename "$f")"; mkdir pip; cp "$f" "pip/${n#vulkan-}"
-          python -m pip install "pip/${n#vulkan-}" numpy psutil
-          cd /; python - <<'P'
-          import time; t = time.time()
-          import llama_cpp
-          print(llama_cpp.__version__, round(time.time() - t, 2), "s")
-          print(llama_cpp.llama_print_system_info().decode())
-          print("card support", llama_cpp.llama_supports_gpu_offload())
-          P
-      - name: ELI's own card check
+          python -m pip install --quiet "pip/${n#vulkan-}" numpy psutil
+          system_profiler SPDisplaysDataType
+      - name: Where it ends
+        run: python tools/probe/where.py
+      - name: In the debugger
         if: always()
         run: |
-          python - <<'P'
-          import logging, json
-          logging.basicConfig(level=logging.DEBUG)
-          from eli.core import card_check
-          print("###", json.dumps(card_check.ask(timeout_s=600), indent=1))
-          P
-      - name: The card against the processor, a real small model
+          sudo DevToolsSecurity -enable || true
+          sudo lldb -b -o run -k "bt all" -k quit -- "$(python -c 'import sys; print(sys.executable)')" -c "import llama_cpp" 2>&1 | grep -v "VK_" | tail -80
+      - name: The crash reports
         if: always()
         run: |
-          set -euo pipefail
-          curl -fL --retry 5 -o "$RUNNER_TEMP/m.gguf" https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
-          python tools/probe/real_model.py "$RUNNER_TEMP/m.gguf"
+          sleep 5; ls ~/Library/Logs/DiagnosticReports || true
+          python tools/probe/crash.py
