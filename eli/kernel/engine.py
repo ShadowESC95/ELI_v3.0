@@ -3042,7 +3042,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         def _the_rest() -> Any:
             token = _request_context.agreed_task_var.set(
                 {"said": said, "offer": str(agreed.get("offer") or ""), "message": message, "done": done,
-                 "rest_of_message": _typed, "ran": list(ran_actions), "after": list(agreed.get("after") or [])})
+                 "rest_of_message": _typed, "ran": list(ran_actions), "after": list(agreed.get("after") or []),
+                 "ran_lines": ran_lines, "asked": next((c["asked"] for c in agreed.get("shell") or [] if c.get("asked")), "")})
             try:
                 return self.process(message, source=source, stream=stream, reasoning_mode=reasoning_mode, **kwargs)
             finally:

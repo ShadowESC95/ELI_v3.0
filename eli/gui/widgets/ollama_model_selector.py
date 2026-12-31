@@ -1,10 +1,11 @@
 """The toolbar's Ollama: [Ollama: OFF] [model ▼] [↻] [⚙]. The switch starts and stops the server on this computer, and nothing
-else in ELI starts it. Picking a model makes Ollama ELI's provider."""
+else in ELI starts it. Picking a model makes Ollama ELI's provider. Whether it runs is looked at once as the window opens, and
+then only when the user presses something here: asked every 30 s, a server that is off filled the log with errors."""
 from __future__ import annotations
 
 from typing import List, Optional
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QMessageBox, QPushButton, QWidget
 
 from eli.gui import design
@@ -23,10 +24,8 @@ class OllamaModelSelector(QWidget):
         self._setup_ui()
         _worker_relay().models_ready.connect(self._relayed_models)
         _worker_relay().turned.connect(self._relayed_turn)
-        self._refresh_here()
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self._refresh_here)
-        self._timer.start(30_000)
+        if client.ollama_chosen() or server.is_local():   # another computer's only while ELI uses it
+            self._refresh()
 
     def _setup_ui(self):
         layout = QHBoxLayout(self)
@@ -76,11 +75,6 @@ class OllamaModelSelector(QWidget):
             QMessageBox.information(self, "Ollama", why)
         elif key == id(self) and client.chosen_model():
             self.model_changed.emit(client.chosen_model())
-
-    def _refresh_here(self):
-        """Whether it runs, for the switch: asked of this computer, and of another one only while ELI uses it."""
-        if not self._turning and (client.ollama_chosen() or server.is_local()):
-            self._refresh()
 
     def _refresh(self):
         look(id(self))

@@ -76,16 +76,17 @@ def _follow_up_line() -> str:
     """What this message answers, said outright, so a short "yes please" or "B" is read against ELI's own offer or
     question."""
     try:
+        from eli.cognition.context_budget import head_and_tail
         agreed = _request_context.agreed_task_var.get()
         facts = _request_context.turn_facts_var.get() or {}
         if isinstance(agreed, dict) and agreed.get("message") == facts.get("user_input") and agreed.get("rest_of_message"):
-            done = str(agreed.get("done") or "").strip()
+            done = head_and_tail(str(agreed.get("done") or "").strip())
             if agreed.get("after"):
-                return ((f"\nALREADY DONE THIS TURN (the user has been shown this): {done[:600]}" if done else "")
+                return ((f"\nALREADY DONE THIS TURN (the user has been shown this): {done}" if done else "")
                         + f"\nWHAT YOU WRITE NOW IS THEN USED WORD FOR WORD, BY ELI ITSELF: {'; '.join(agreed['after'])}. "
                         "So write only the thing asked for, with nothing said before or after it.")
             return ("\nTHE USER'S MESSAGE ALSO HELD COMMANDS. THEY HAVE BEEN CARRIED OUT, AND THE USER HAS BEEN SHOWN "
-                    f"THIS RESULT: {done[:600] or '(nothing came back)'}\nWhat is below is the rest of what they "
+                    f"THIS RESULT: {done or '(nothing came back)'}\nWhat is below is the rest of what they "
                     "said. Reply to that. Do not repeat the result. Nothing else was carried out this turn: do not "
                     "say you did, are doing or will do anything else.")
         if isinstance(agreed, dict) and agreed.get("message") == facts.get("user_input"):
@@ -95,9 +96,13 @@ def _follow_up_line() -> str:
                     "to do it, do not offer it again, and do not describe what you are about to do. If part of it "
                     "needs something you cannot do from here, say which part in one line and do the rest.")
             done = str(agreed.get("done") or "").strip()
-            if done:
+            if agreed.get("ran_lines"):
+                line += ("\nTHE COMMANDS HAVE RUN AND THIS IS WHAT THEY PRINTED (the user has been shown it; answer from it, "
+                         "claim nothing beyond it, and where it says characters were left out, you have not seen them: "
+                         f"say so if the answer may be there):\n{done}")
+            elif done:
                 line += ("\nALREADY DONE THIS TURN (the user has been shown this; do not repeat it or claim "
-                         f"anything beyond it): {done[:600]}")
+                         f"anything beyond it): {head_and_tail(done)}")
             return line
         asked = str(facts.get("answers_question") or "").strip()
         if asked:

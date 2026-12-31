@@ -108,8 +108,7 @@ def as_offers(commands: Sequence[Dict[str, Any]], asked: Optional[str] = None) -
     from eli.execution.shell_gate import REFUSED
     if asked is None:
         from eli.kernel import request_context as rc
-        facts = rc.turn_facts_var.get()
-        asked = str(facts.get("user_input") or "") if isinstance(facts, dict) else ""
+        asked = (rc.agreed_task_var.get() or {}).get("asked") or (rc.turn_facts_var.get() or {}).get("user_input")
     asked = " ".join(str(asked or "").split())[:400]
     return [{"n": None, "command": c["command"], "action": "SHELL_EXEC", "kind": "shell", "class": c["class"],
              "why": c["why"], "folder": c["folder"], "asked": asked} for c in commands if c["class"] != REFUSED]
@@ -321,11 +320,12 @@ def run(commands: Sequence[Dict[str, Any]], said: Any = "", ran: Optional[List[s
 
 
 def on_the_desktop(do: Callable[[], Any]) -> Any:
-    """`do` as the desktop's own conversation, for the chat window, which is outside any turn."""
+    """`do` as the desktop's own conversation (the engine's session, where its replies leave what waits), for the chat
+    window, which is outside any turn."""
     from eli.kernel.request_context import turn_facts_var
 
     def _as_the_desktop() -> Any:
-        turn_facts_var.set({"user_input": ""})
+        turn_facts_var.set({"user_input": "", "session_id": _current_turn()[0]})
         return do()
     return contextvars.copy_context().run(_as_the_desktop)
 
@@ -361,17 +361,21 @@ def asks_of_the_machine(asked: Any) -> bool:
 
 def after_reply(reply: Any, asked: Any) -> str:
     """What follows a reply that gives commands: the ones that only read are run, from the first up to one that
-    is not, and the rest wait; all of them wait when the message asked nothing of the machine (asks_of_the_machine).
-    "" when the reply gives none, or the owner asked for the command and not for what it tells (it still waits for
-    "run it")."""
-    from eli.execution.shell_gate import UNDOABLE, REFUSED, _full_control, runs_unasked
-    commands = proposed(reply)
-    blocks = [c for c in commands if c["block"]]
+    is not (under Full Control, one that can't be put back), and the rest wait; all of them wait when the message asked
+    nothing of the machine (asks_of_the_machine). A reply about commands that ran names them again: those, and the ones
+    still waiting after them, are not offered twice. "" when the reply gives none, or the owner asked for the command
+    and not for what it tells (it still waits for "run it")."""
+    from eli.execution.shell_gate import READS, UNDOABLE, REFUSED, _full_control, runs_unasked
+    from eli.kernel.request_context import agreed_task_var
+    agreed = agreed_task_var.get() or {}
+    held = waiting() if agreed.get("ran_lines") else []
+    said = {*(agreed.get("ran_lines") or []), *(c["command"] for c in held)}
+    blocks = [c for c in proposed(reply) if c["block"] and c["command"] not in said]
     if not blocks or _ASKS_HOW.search(str(asked or "")) or not may_approve():
         return ""
     ready = 0
     while asks_of_the_machine(asked) and ready < len(blocks) and (runs_unasked(blocks[ready]["command"])
-                                   or (blocks[ready]["class"] == UNDOABLE and _full_control())):
+                                   or (blocks[ready]["class"] in (READS, UNDOABLE) and _full_control())):
         ready += 1
     shown = [run(blocks[:ready])] if ready else []
     rest = blocks[ready:]
@@ -379,7 +383,7 @@ def after_reply(reply: Any, asked: Any) -> str:
     if refused < len(rest):
         shown.append(f"`{rest[refused]['command']}` is not one I can run. {rest[refused]['why']}")
     left = as_offers(rest[:refused])
-    _offer(left)
+    _offer([*held, *left])
     if left:
         shown.append(waiting_line(left))
     return "\n\n".join(shown)

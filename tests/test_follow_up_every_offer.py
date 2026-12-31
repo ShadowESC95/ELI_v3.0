@@ -326,6 +326,9 @@ def test_the_model_is_told_what_the_message_is_a_reply_to():
         line = _follow_up_line()
         assert line.startswith('\nAGREED: You offered this in your last message and the user answered "do 2".')
         assert "Do it now, completely" in line and "ALREADY DONE THIS TURN" in line and "Reminder set for 16:00." in line
+        printed = "\n".join(f"{n} kite.py" for n in range(400))
+        rc.agreed_task_var.get().update(done=printed, ran_lines=["ls"])
+        assert "399 kite.py" in _follow_up_line(), "the first 600 characters were all it was given of what it was asked about"
         rc.turn_facts_var.get()["user_input"] = "something else"
         assert _follow_up_line() == ""
     finally:

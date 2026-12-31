@@ -131,14 +131,14 @@ def mcp_may(action: str) -> Tuple[bool, str]:
 def kinds_of(action: str, args: Optional[Dict[str, Any]] = None) -> Tuple[str, list]:
     """(this very thing, the kinds it is of): "SHELL_EXEC git push" of ["SHELL_EXEC git"], "OPEN_APP app:editor"
     of ["OPEN_APP"]. The owner's "always" is for the one; what they put back counts against the other."""
-    from eli.execution.shell_gate import _command_name, changes_nothing, read_line
+    from eli.execution.shell_gate import _command_name, only_reads, read_line
     from eli.runtime.action_outcomes import SHELL_ACTIONS, target_class
     name = str(action or "").strip().upper()
     if name not in SHELL_ACTIONS:
         return f"{name} {target_class(name, args)}".strip(), [name]
     line = " ".join(str((args or {}).get("cmd") or (args or {}).get("command") or "").split())
     ran = (read_line(line) or ([], []))[0]
-    return f"SHELL_EXEC {line}", sorted({f"SHELL_EXEC {_command_name(a[0])}" for a in ran if a and not changes_nothing(a)})
+    return f"SHELL_EXEC {line}", sorted({f"SHELL_EXEC {_command_name(a[0])}" for a in ran if a and not only_reads(a)})
 
 
 def own_work() -> list:

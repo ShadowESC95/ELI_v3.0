@@ -85,6 +85,13 @@ def test_the_toolbar_says_when_it_is_off_and_does_not_start_it(qapp, an_ollama):
     assert w.current_model() is None and not server.is_ours()
 
 
+def test_ollama_is_asked_as_the_window_opens_and_then_only_on_a_press(qapp, an_ollama):
+    """Asked every 30 s, a server that was off filled the log with errors all session long."""
+    from PySide6.QtCore import QTimer
+    w = OllamaModelSelector()
+    assert _drive(qapp, lambda: MODEL in _shown(w._combo)) and not w.findChildren(QTimer)
+
+
 def test_the_switch_starts_and_stops_the_server(qapp, an_ollama, tmp_path, monkeypatch, request):
     """Off to on loads the model in use, on to off tells the window to go back to ELI's own."""
     if os.name == "nt":

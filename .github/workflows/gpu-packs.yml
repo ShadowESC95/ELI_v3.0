@@ -46,7 +46,7 @@ env:
 
 jobs:
   plan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.missing.outputs.version }}
       packs: ${{ steps.missing.outputs.packs }}
@@ -95,9 +95,12 @@ jobs:
         if: matrix.way != 'metal'
         run: |
           set -euo pipefail
-          if [ "${{ matrix.tag }}" = linux_aarch64 ]; then   # LunarG's kit is for x86
+          if [ "$RUNNER_OS" = Linux ]; then   # LunarG's kit has no loader to link, and is for x86 alone
             sudo apt-get update
-            sudo apt-get install -y libvulkan-dev glslc spirv-headers spirv-tools glslang-tools
+            sudo apt-get install -y libvulkan-dev
+          fi
+          if [ "${{ matrix.tag }}" = linux_aarch64 ]; then
+            sudo apt-get install -y glslc spirv-headers spirv-tools glslang-tools
             exit 0
           fi
           sdk="https://sdk.lunarg.com/sdk/download/latest"

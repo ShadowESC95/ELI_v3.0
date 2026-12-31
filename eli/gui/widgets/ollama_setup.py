@@ -71,8 +71,8 @@ def look(key: int, first: Optional[Callable[[], Any]] = None) -> None:
                 first()
             models, running, said = sorted(client.installed()), True, client.get_active_model()
         except Exception:   # noqa: BLE001 - the user is shown why
-            log.debug("[OLLAMA] not answering", exc_info=True)
             models, running, said = [], False, server.no_answer()
+            log.debug("[OLLAMA] %s", said)
         _worker_relay().models_ready.emit(key, running, models, said)
     threading.Thread(target=_run, name="ollama-look", daemon=True).start()
 

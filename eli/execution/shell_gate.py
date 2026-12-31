@@ -238,6 +238,7 @@ _READ_ONLY_COMMANDS: Dict[str, Dict[str, Any]] = {
         "hexdump", "strings", "jq", "zcat", "md5sum", "sha1sum", "sha256sum", "sha512sum", "cksum", "shasum", "groups",
         "who", "w", "vmstat", "iostat", "lsusb", "arch", "sw_vers", "vm_stat",
         "dir", "type", "where", "findstr", "ver", "systeminfo", "tasklist",
+        "cd", "chdir", "pgrep", "pidof", "lsof",
     )
 }
 _READ_ONLY_COMMANDS.update({
@@ -250,6 +251,17 @@ _READ_ONLY_COMMANDS.update({
     "lspci": _rule(acting={"-q", "-Q"}),
     "ifconfig": _rule(operands="none"),
     "netstat": _LEAF,
+    "sed": _rule(acting={"-i", "--in-place", "-f", "--file"}, options={"-l", "--line-length"}, operands="sed"),
+    "nvidia-smi": _rule(
+        acting={"-f", "--filename", "--debug", "-pm", "--persistence-mode", "-e", "--ecc-config", "-p", "--reset-ecc-errors",
+                "-c", "--compute-mode", "--gom", "-r", "--gpu-reset", "-vm", "--virt-mode", "-lgc", "--lock-gpu-clocks",
+                "-m", "--mode", "-rgc", "--reset-gpu-clocks", "-lmc", "--lock-memory-clocks", "-rmc", "--reset-memory-clocks",
+                "-lmcd", "--lock-memory-clocks-deferred", "-rmcd", "--reset-memory-clocks-deferred", "-ac",
+                "--applications-clocks", "-rac", "--reset-applications-clocks", "-pl", "--power-limit", "-cc", "--cuda-clocks",
+                "-am", "--accounting-mode", "-caa", "--clear-accounted-apps", "--auto-boost-default",
+                "--auto-boost-permission", "-mig", "--multi-instance-gpu", "-gtt", "--gpu-target-temp", "-den",
+                "--dram-encryption", "--set-hostname", "-t", "--toggle-led"},
+        options={"-i", "-d", "-l", "-lms", "-sc"}, long1=True, sub={"topo": _LEAF}),
     "sqlite3": _rule(acting={"-cmd", "-init", "-A", "-archive", "-append", "-zip", "-deserialize"},
                      options={"-separator", "-newline", "-nullvalue", "-vfs", "-maxsize", "-mmap", "-lookaside",
                               "-pagecache", "-heap", "-memtrace"}, operands="sql", long1=True),
@@ -282,7 +294,6 @@ _READ_ONLY_COMMANDS.update({
 _GONE = _rule(changes="gone")
 _INTO = {"-t", "--target-directory"}
 _UNDOABLE_COMMANDS: Dict[str, Dict[str, Any]] = {
-    "cd": _LEAF, "chdir": _LEAF,
     **dict.fromkeys(("mkdir", "md"), _rule(options={"-m", "--mode"}, changes="made")),
     "touch": _rule(options={"-d", "--date", "-r", "--reference", "-t"}, changes="made"),
     **dict.fromkeys(("rm", "rmdir", "rd", "del", "erase", "unlink"), _GONE),
@@ -651,6 +662,20 @@ def _a_database_there(name: str) -> bool:
     return os.path.isabs(path) and bool(found) and all(os.path.isfile(p) for p in found)
 
 
+_SED_AT = r"(?:\d+|\$|/(?:[^/\\]|\\.)*/)"
+_SED_SHOWS = re.compile(rf"(?:\s*(?:{_SED_AT}(?:\s*,\s*[+~]?{_SED_AT})?)?\s*!?\s*"
+                        r"(?:[pdqQ=]|s(?P<d>[^\w\s\\])(?:(?!(?P=d))[^\\]|\\.)*(?P=d)(?:(?!(?P=d))[^\\]|\\.)*(?P=d)[gpiI\d]*)\s*(?:;|\n|$))+")
+
+
+def _sed_shows(words: Sequence[str]) -> bool:
+    """Whether every script given to sed only prints, drops or rewrites lines on their way out: a script can also run
+    programs (e) and write files (w)."""
+    given = [str(words[at + 1]) for at, w in enumerate(words[:-1]) if w in ("-e", "--expression")]
+    given += [str(w).split("=", 1)[1] for w in words if str(w).startswith("--expression=")]
+    given = given or [str(w) for w in words if not str(w).startswith("-")][:1]
+    return bool(given) and all(_SED_SHOWS.fullmatch(script) for script in given)
+
+
 def _reads(rule: Dict[str, Any], words: Sequence[str]) -> bool:
     flags: List[str] = []
     operands: List[str] = []
@@ -677,6 +702,8 @@ def _reads(rule: Dict[str, Any], words: Sequence[str]) -> bool:
         return False
     if operands and rule["operands"] == "none" and not any(f in rule["listing"] for f in flags):
         return False
+    if rule["operands"] == "sed":
+        return _sed_shows(words)
     if rule["operands"] == "sql":
         return len(operands) >= 2 and _a_database_there(operands[0]) and all(_sql_reads(op) for op in operands[1:])
     return True
@@ -753,10 +780,6 @@ def changes(line: Union[str, Sequence[str]], folder: str) -> List[Tuple[str, boo
     return found + [(where(w), False) for w in writes if w.strip().lower() not in _DISCARD_TARGETS]
 
 
-def changes_nothing(argv: Sequence[str]) -> bool:
-    return only_reads(argv) or _command_name(argv[0]) in ("cd", "chdir")
-
-
 def _why_it_asks(argv: Sequence[str]) -> str:
     name = _command_name(argv[0])
     if name == "git" and any(w in ("push", "pull", "clone") for w in argv[1:]):
@@ -793,14 +816,23 @@ _ASKS_ELSEWHERE = re.compile(
     r"|pip3?\s+index|(?:docker|podman)\s+search|snap\s+(?:find|search|info)|flatpak\s+(?:search|remote-))\b")
 
 
+def _folders_named(line: str) -> str:
+    """The line with each variable that holds a path on this machine (``$HOME``) as that path; any other stays as it is,
+    a password kept in one among them, and one the line sets itself."""
+    def path(m: "re.Match[str]") -> str:
+        value = os.environ.get(m[1] or m[2], "")
+        return value if os.path.isabs(value) and os.path.exists(value) and not re.search(rf"\b{m[1] or m[2]}\+?=", line) else m[0]
+    return re.sub(r"\$(?:(\w+)|\{(\w+)\})", path, line)
+
+
 def runs_unasked(line: str) -> bool:
     """Whether ELI may run a line of its own accord, in answer to the owner: it only reads, every word of it
-    is known before it runs (no variable or substitution), it asks no other machine, and it names no file that
-    holds a secret. A line the owner typed or said yes to is held to the gate alone."""
+    is known before it runs (no substitution, no variable but a folder's), it asks no other machine, and it names no
+    file that holds a secret. A line the owner typed or said yes to is held to the gate alone."""
     if classify(line)[0] != READS:
         return False
     from eli.memory.document_index import private_path
-    for argv in (read_line(line) or ([], []))[0]:
+    for argv in (read_line(_folders_named(line)) or ([], []))[0]:
         words = [str(w) for w in argv]
         if _ASKS_ELSEWHERE.match(" ".join([_command_name(words[0]), *words[1:]])):
             return False

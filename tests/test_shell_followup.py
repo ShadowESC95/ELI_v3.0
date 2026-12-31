@@ -49,6 +49,10 @@ def _agreed(text):
 
 @pytest.mark.parametrize("line,kind", [
     ("git status", READS), ("git log --oneline | grep -i fix", READS), ("df -h", READS),
+    ('cd "$HOME/kite" && git rev-parse HEAD 2>&1 | head -1; git remote -v', READS), ("pgrep -af kite", READS),
+    ("sed -n '10,40p' notes.txt", READS), ("sed -n '/^def/,$p' a.py | sed 's/a|b/c/g; 3q'", READS),
+    ("sed -i 's/a/b/' notes.txt", CONFIRM), ("sed 's/a/b/w out.txt' notes.txt", CONFIRM), ("sed '1e rm notes.txt' a", CONFIRM),
+    ("sed -e p -e 'w out.txt' a", CONFIRM), ("nvidia-smi --query-gpu=name --format=csv", READS), ("nvidia-smi -pl 90", CONFIRM),
     ("ruff check eli", UNDOABLE), ("mkdir notes", UNDOABLE), ("git add notes.txt", UNDOABLE), ("git commit -m one", UNDOABLE),
     ("rm notes.txt", UNDOABLE), ("mv a b", UNDOABLE), ("cd kite && rm -r drafts", UNDOABLE),
     ("rm $FOUND", CONFIRM), ('rm "$FOUND"', CONFIRM), ('mv "$A" b', CONFIRM), ("rm $(ls)", CONFIRM),
@@ -165,12 +169,38 @@ def test_asked_how_to_do_something_the_command_is_the_answer(turn):
 
 
 @pytest.mark.parametrize("block", [
-    "cat $(rm -r x)", "cat ~/.ssh/id_rsa", "echo $HOME", "git ls-remote", "uptime; rm -r x", "find . -delete",
+    "cat $(rm -r x)", "cat ~/.ssh/id_rsa", "cat $HOME/.ssh/id_rsa", "echo $KITE_KEY", "TMPDIR=.ssh; cat $TMPDIR/id_rsa", "git ls-remote", "uptime; rm -r x", "find . -delete",
 ])
 def test_what_is_not_plainly_a_read_here_is_not_run_by_itself(turn, monkeypatch, block):
     turn("check it")
+    monkeypatch.setenv("KITE_KEY", "abc")
     monkeypatch.setattr("eli.execution.executor_enhanced.execute", lambda *a, **k: pytest.fail("ran"))
     sf.after_reply(f"```bash\n{block}\n```", "check it")
+
+
+def test_a_folder_kept_in_a_variable_is_known_before_the_command_runs(turn, monkeypatch, tmp_path):
+    turn("check it")
+    monkeypatch.setenv("KITE_HOME", str(tmp_path))
+    assert "kite" in sf.after_reply('```bash\nls "$KITE_HOME"\n```', "check it")
+
+
+def test_a_reply_about_commands_that_ran_does_not_offer_them_again(turn):
+    """Live: three commands were given, "run" ran the first, the reply on what it printed quoted all three, and all three
+    were put to the owner once more; asked twice, the question held itself twice."""
+    turn("what is the state of it?")
+    sf.after_reply("```bash\ngit add notes.txt\ngit rm -f notes.txt\n```", "what is the state of it?")
+    offered, ran = sf.waiting(), []
+    sf.run(offered, "run it", ran=ran)
+    assert ran == ["git add notes.txt"]
+    token = rc.agreed_task_var.set({"message": sf.read_back(offered), "ran_lines": ran, "asked": offered[0]["asked"]})
+    try:
+        turn(sf.read_back(offered))
+        came = sf.after_reply("Added:\n```bash\ngit add notes.txt\ngit rm -f notes.txt\nmkdir drafts\n```", sf.read_back(offered))
+        assert "- `mkdir drafts`" in came and "git rm" not in came and "git add" not in came
+        assert [(c["command"], c["asked"]) for c in sf.waiting()] == [
+            ("git rm -f notes.txt", "what is the state of it?"), ("mkdir drafts", "what is the state of it?")]
+    finally:
+        rc.agreed_task_var.reset(token)
 
 
 @pytest.mark.parametrize("said", ["run the commands yourself", "run the damn commands yourself!", "run that command",
@@ -261,6 +291,32 @@ def test_output_is_shown_as_it_was_printed_and_a_long_one_by_its_ends(monkeypatc
     monkeypatch.setattr("eli.cognition.gguf_inference.context_window", lambda: 4096)
     long = shell.shown_output("cat log", 0, "\n".join(f"line {i}" for i in range(20_000)))
     assert "line 0\n" in long and "line 19999" in long and "characters left out" in long and len(long) < 10_000
+
+
+def test_the_bar_shows_what_a_reply_left_waiting(monkeypatch):
+    """The reply keeps it under the engine's session; the window looked under none, and Run and Dismiss never came up."""
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from eli.gui.widgets.command_bar import CommandBar
+    from eli.kernel import engine as engine_mod
+    engine = engine_mod.CognitiveEngine(auto_init_gguf=False)
+    monkeypatch.setattr(engine_mod, "_engine", engine)
+    monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)
+    token = rc.turn_facts_var.set({"user_input": "tidy it", "session_id": engine.session_id})
+    try:
+        sf.after_reply("```bash\nmkdir drafts\n```", "tidy it")
+    finally:
+        rc.turn_facts_var.reset(token)
+    bar = CommandBar()
+    try:
+        bar.refresh()
+        assert app and engine.session_id and not bar.isHidden() and "mkdir drafts" in bar.text.text()
+        bar._dismiss()
+        assert bar.isHidden()
+    finally:
+        sf.on_the_desktop(pp.clear_pending_proposal)
+        bar.deleteLater()
 
 
 def test_the_bar_lists_what_waits_and_runs_only_what_it_shows(monkeypatch):
