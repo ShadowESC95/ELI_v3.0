@@ -280,7 +280,7 @@ terms:
 | **Labs** | Power-user workshop — notebook, Jupyter, calculator, physics, file-chat, **projects/workspaces**, sim-IDE, orchestration, test review, **training** (§14). |
 | **Extensions** | Plugins, MCP servers and the **Marketplace** (§20). |
 | **Experimental** | Features still being tried out. |
-| **Settings** | Models (incl. the model switch), runtime and hardware, generation, reasoning, identity, audio, agents, gaze, the **Web Server** for your phone, and advanced options; privacy (§16). |
+| **Settings** | Models (incl. the model switch), runtime and hardware, reasoning and reply length, identity, audio (ELI's voice, the microphone, the wake word), agents, gaze, the **Web Server** for your phone, and advanced options; privacy (§16). |
 | **Audit** | The tamper-evident record of what ELI did. |
 
 Pictures asked for in the chat are made with the defaults in Settings → Identity; the image studio
@@ -631,17 +631,17 @@ flowchart LR
   At the **startup model picker** leave **Voice engine** on **Automatic** and ELI uses it wherever the
   GPU has that room, or pick **"Natural neural (Qwen3-TTS)"**; or say *"use the natural voice"* any time. Pick **Kokoro** to keep all of the GPU
   for the model. When the GPU voice cannot run, ELI speaks with Kokoro and Settings says so.
-- **Change ELI's voice:** the voice dropdown next to the chat box, **Settings ▸ Runtime ▸ "VOICE / TTS"**, or
+- **Change ELI's voice:** the voice dropdown next to the chat box, **Settings ▸ Audio ▸ "ELI's voice"**, or
   just ask — *"use the alan voice"*, *"switch your voice to amy"*, *"use a natural male voice"*.
 - **ELI's voices:** ask ELI directly — *"what voices do you have"*, *"use a British male voice"*,
-  *"use the emma voice"* — or use **Settings ▸ Runtime ▸ "VOICE / TTS" > "Voice library..."**. ELI has
+  *"use the emma voice"* — or use **Settings ▸ Audio ▸ "ELI's voice" > "Voice library..."**. ELI has
   **36 voices: American and British English and Mandarin**, female and male, each graded by its makers;
   all come with the voice and are selectable immediately. A reply in another language is spoken by the
   GPU voice where it runs (ten languages), else by your system's own voice for that language.
 - **Character voices:** choose `char:calm`, `char:robotic`, `char:energetic`, `char:synthetic`, or `char:refined`
   from the same dropdown — each is a real voice plus a live effect chain. You can make your own,
   and downloading a character's "ideal base" voice (flagged in the voice library) sharpens it.
-- **Make your own voice:** **Settings ▸ Runtime ▸ "VOICE / TTS"** — either **drop in a clip** (a short, clean
+- **Make your own voice:** **Settings ▸ Audio ▸ "Make a voice from a recording"** — either **drop in a clip** (a short, clean
   ~6–20s .wav/.mp3/.mp4 of the voice you want) or click **"Record a voice now"** to capture 12
   seconds from your mic on the spot. You can also say *"create a voice called Nova from clip.mp4"*.
   It sounds like your sample once the neural voice extra is installed
@@ -878,11 +878,11 @@ choose another (BGE small, EmbeddingGemma 2, nomic-embed-text v2, Qwen3-Embeddin
 rebuilds the memory index from your stored memories by itself.
 
 ### Downloading
-- **At first launch** ELI shows four tabs (the chat model, vision, memory, speech to text), each with the
-  recommended one chosen; *Download* fetches what is chosen, *Later* nothing. The same catalogue is in the
-  start-up window under **Download models** and in **Settings → Models → Download models**: choose a model
-  in a tab and **Download** it. Each model says where it would run on this computer, its size, its licence
-  and whether it is already here.
+- **When ELI starts** its window takes two steps. **Step 1** is the models: the ones on this computer, or
+  **Download** with a list you can search (conversation, seeing, memory, hearing), or your own Ollama. Each
+  model says where it would run on this computer, its size, its licence and whether it is already here; the one
+  that suits this computer is marked. **Step 2** says in plain words how the chosen model fits your graphics
+  cards and memory, and lets you change it. The same page is **Settings → Models**.
 - **From a terminal, the same three choices:** `python -m eli.core.model_download --choose` — this is
   what the installers use: chat models (any number, or `all` / `auto` / `none`), then a vision model
   (or none), then the embedder (Enter keeps the recommended one).
@@ -900,38 +900,24 @@ A download that stops resumes where it stopped.
 You can also just **drop any `.gguf` file** into the `models/` folder and ELI finds it.
 
 ### Switching models
-**Settings → Models** is the one place for every model ELI uses:
+**Settings → Models** is the one place for every model ELI uses, and the first step of the start-up window:
 
-- **Text** (what ELI thinks with): the Backend picker as before, and under *Custom GGUF* a
-  **Found** list of every chat model in your model folders — pick one and the path fills in.
-  **Browse…** still takes a file from anywhere, and the folder you took it from is remembered, so
-  the models beside it are offered next time. ELI sizes the model to your hardware automatically.
-- **Vision** (describing images and the screen): the vision model and the projector beside it,
-  chosen as one pair, and a smaller pair for quick glances. *Auto* takes the largest and the
-  smallest pair found. **Browse model…** takes a GGUF and finds its mmproj file beside it.
-- **Image generation**: the diffusion model folder or checkpoint, from what was detected or by
-  **Browse…**. A picture asked for in the chat is made with it.
-- **Voice**: the voice ELI speaks with, applied at once, with **Test** and the voice library
-  (**More voices / accents…**). To make a voice from a recording, use the Runtime page.
-- **Speech to text**: the faster-whisper model. The list marks which are already on this
-  computer; download another under **Download models → Speech to text** (while the network is off,
-  ELI fetches nothing and says which model is missing). It takes effect at the next transcription.
-- **Model folders**: every folder ELI scans — its own, the folders of the models in use, and
-  the ones you add with **Add folder…**. Every list above reads this one list, so a folder added
-  once is seen by all of them. (`ELI_MODEL_DIRS` in the environment names folders too.)
-- **Speech server**: optional. The address of a program of your own that runs any other voice or speech
-  recognition model and takes OpenAI's speech calls (Speaches, Kokoro-FastAPI, LocalAI, whisper.cpp's
-  server). Its voices join ELI's and its recognition models join the list above.
-- **Memory embedder**: the embedding models found in your model folders, or ELI's default. Another one
-  takes effect at the next start, and memory's index is rebuilt for it then, from your stored memories.
-- **In the model folders, used by no job**: every file no job of ELI's can use, with what it is (read
-  from the file itself, whatever it is called) and why: a video model, a speech-codec model, a GGUF
-  image model (image generation reads diffusers models), a draft model, a projector with no model
-  beside it.
+- **On this computer**: *Talking and thinking* lists every chat model in your model folders. **Browse…** takes a
+  file from anywhere, and the folder you took it from is remembered. **Suggest one** picks the one that suits
+  this computer. ELI sizes the model to your hardware by itself.
+- **Download**: the catalogue, searched by name. Each kind goes into its own folder: `models/chat/`,
+  `models/vision/`, `models/embeddings/`. A model you already keep elsewhere is still found.
+- **Ollama**: optional; the address of your Ollama and the models it has.
+- **ELI's voice**: *Kokoro* on every computer, *Natural* where a graphics card has room for it, or *Automatic*.
+  Which voice, a test and the voice library are under **Settings → Audio**.
+- **Models for ELI's other work** opens the rest: *Seeing* and *A quick glance* (a vision model with its projector),
+  *Drawing*, *Hearing* (speech to text), *Memory* (the embedder; another one is used from the next start, when
+  memory's index is made again) and *Your own speech server*, for a program of yours that takes OpenAI's speech
+  calls (Speaches, Kokoro-FastAPI, LocalAI, whisper.cpp's server).
+- **Folders ELI looks for models in**: its own, those of the models in use, and the ones you add. Every list reads
+  these. (`ELI_MODEL_DIRS` in the environment names folders too.)
 
-The start-up window has the same sections, under **Models for ELI's other jobs** (they are read from
-the model folders when you open it). Everything but the voice is saved with the **Save** button at the
-foot of the page, or with **OK** in the start-up window.
+**Save** at the foot of the page keeps what you chose.
 
 ### Using Ollama instead (Windows, macOS, Linux)
 🟡 Optional. ELI runs its own GGUF models by itself, and that is the default. If you keep models in
@@ -1041,13 +1027,13 @@ never changes it. Models without a thinking step answer the same either way.
 
 🟡 Most people never need these. The few that matter:
 
-- **Model** — which brain ELI uses (§14).
-- **Voice** — wake word, text-to-speech on/off, microphone.
-- **Hardware / startup** — ELI auto-tunes; advanced users can nudge how much graphics memory to
-  hold back, or how much context to use. Leave alone unless you know why.
+- **Models** — which models ELI uses (§14).
+- **Audio** — ELI's voice, the microphone, the wake word.
+- **Runtime** — ELI works these numbers out itself; what experts may change is folded under its own line.
+  How much graphics memory to hold back is in step 2 of the start-up window, under *Advanced*.
 - **Privacy** — ELI is offline by default; this is where anything network-related lives.
 
-Two graphics cards? ELI can use both — set in the GPU profile settings; single-card just works.
+Two graphics cards? ELI uses both by itself; step 2 of the start-up window lets you name one.
 
 ---
 
@@ -1097,7 +1083,7 @@ flowchart TD
 | **Replies look like gibberish** | A model whose context is too small. Pick a recommended one (§14); ELI sizes context automatically. |
 | **"I couldn't find a model"** | `python -m eli.core.model_download --auto` |
 | **Memory/recall seems empty** | Normal on a fresh install. Ensure the embedder downloaded: `python -m eli.core.model_download --aux` |
-| **Voice/wake word not responding** | "run voice diagnostics"; check the microphone in Settings → Voice. |
+| **Voice/wake word not responding** | "run voice diagnostics"; check the microphone in Settings → Audio. |
 | **Won't go online for news/search** | By design (offline-first). The network is allowed per-request; check Settings → Privacy. |
 | **A habit didn't run** | Open **Habits** — confirm it's enabled and the time is right; or "show my habits". |
 | **Something seems broken** | "run a full runtime audit" or "status". |

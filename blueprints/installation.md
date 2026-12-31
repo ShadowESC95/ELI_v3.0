@@ -180,9 +180,9 @@ installs the toolkit and builds again with CUDA.
 
 | Asset | Path | Size (typical) | When fetched |
 |---|---|---|---|
-| **Embedder** (required) | `models/embeddings/` (nomic-embed-text v1.5 unless another is chosen; `embedder_model_path` records the choice) | ~70–640 MiB | `install.sh` / wizard / `--aux` / `--choose` |
-| **Chat model** (pick one+) | `models/*.gguf` | 1.3–77 GiB | Wizard / `model_download` / asset pack |
-| **Vision model** (optional) | `models/vision/<key>/` (the model and its projector) | 0.7–17.5 GiB | First launch / `--choose` / its key |
+| **Embedder** (required) | `models/embeddings/` (nomic-embed-text v1.5 unless another is chosen; `embedder_model_path` records the choice) | ~70–640 MiB | `install.sh` / start-up window / `--aux` / `--choose` |
+| **Chat model** (pick one+) | `models/chat/` (a file dropped into `models/` is found too) | 1.3–77 GiB | Start-up window / `model_download` / asset pack |
+| **Vision model** (optional) | `models/vision/<key>/` (the model and its projector) | 0.7–17.5 GiB | Start-up window / `--choose` / its key |
 | **Voice** (default af_heart) | `models/tts/kokoro/` (release builds: `tts_kokoro/` in the bundle) | ~340 MiB Kokoro + ~464 MiB whisper | `voice_assets` (install, first use) |
 
 GitHub Release tag **`local-assets-v3.0`** mirrors embedder + starter chat GGUFs.

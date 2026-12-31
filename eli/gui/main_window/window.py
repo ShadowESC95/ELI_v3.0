@@ -681,7 +681,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
     _SETTINGS_NAV = [
         ("Models",      "🧠"),
         ("Runtime",     "⚡"),
-        ("Generation",  "✨"),
         ("Reasoning",   "🧩"),
         ("Identity",    "🎨"),
         ("Audio",       "🎙"),

@@ -8,9 +8,9 @@ It was not a hallucination — the string is hard-coded in the CREATE_VOICE hand
 ``executor_enhanced.py``. Both halves were wrong:
 
   * there is no **Voice** settings page. The pages are: advanced, agents, app, audio,
-    gaze, generation, identity, model, runtime, server;
-  * the create-voice drop-zone lives on the **Runtime** page, in the "VOICE / TTS" card
-    (``_build_settings_runtime_page``), labelled "Drop an audio/video clip here, or
+    gaze, identity, model, runtime, server;
+  * the create-voice drop-zone is on the **Audio** page, in the "Make a voice from a recording" card
+    (``_build_voice_card``), labelled "Drop an audio/video clip here, or
     click to browse…" — not "Create a voice from an audio file…".
 
 Two further strings pointed at the same non-existent page (the voice-library hint in
@@ -102,14 +102,15 @@ def test_create_voice_no_longer_cites_the_old_phantom_label():
     assert "Create a voice from an audio file" not in _create_voice_message()
 
 
-def test_create_voice_points_at_the_runtime_page():
+def test_create_voice_points_at_the_audio_page():
     msg = _create_voice_message()
-    assert re.search(r"Settings\s*[>▸]\s*Runtime", msg), "does not name the real page"
+    assert re.search(r"Settings\s*[>▸]\s*Audio", msg), "does not name the real page"
 
 
 def test_create_voice_quotes_the_card_that_hosts_the_control():
-    assert "VOICE / TTS" in _create_voice_message()
-    assert 'self._section_card(vbox, "VOICE / TTS")' in GUI, "the card was renamed"
+    title = "Make a voice from a recording"
+    assert title in _create_voice_message()
+    assert f'self._section_card(vbox, "{title}", folded=True)' in GUI, "the card was renamed"
 
 
 def test_the_drop_zone_label_quoted_to_users_exists_in_the_gui():
@@ -119,22 +120,19 @@ def test_the_drop_zone_label_quoted_to_users_exists_in_the_gui():
     assert quoted in GUI, "instruction quotes a label the GUI does not render"
 
 
-def test_the_create_voice_control_really_is_on_the_runtime_page():
-    """Parse the GUI: the drop-zone must sit inside _build_settings_runtime_page."""
+def test_the_create_voice_control_really_is_on_the_audio_page():
+    """Parse the GUI: the drop-zone is built by the voice card, and only the audio page has that card."""
     import ast
 
     tree = ast.parse(GUI)
-    drop_line = next(
-        i + 1 for i, ln in enumerate(GUI.splitlines())
-        if "Drop an audio/video clip here" in ln
-    )
-    hosts = [
-        n.name for n in ast.walk(tree)
-        if isinstance(n, ast.FunctionDef)
-        and n.lineno <= drop_line <= (n.end_lineno or 0)
-        and n.name.startswith("_build_settings_")
-    ]
-    assert hosts == ["_build_settings_runtime_page"], hosts
+    lines = GUI.splitlines()
+
+    def holders(text: str) -> list:
+        line = next(i + 1 for i, ln in enumerate(lines) if text in ln)
+        return [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
+                and n.lineno <= line <= (n.end_lineno or 0) and n.name.startswith("_build_")]
+    assert holders("Drop an audio/video clip here") == ["_build_voice_card"]
+    assert holders("self._build_voice_card(") == ["_build_settings_audio_page"]
 
 
 def test_create_voice_still_lists_the_accepted_formats():

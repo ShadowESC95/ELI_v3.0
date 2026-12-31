@@ -457,7 +457,7 @@ The active voice decides the engine, and no fallback is silent:
   NVIDIA GPU, the MiB its smallest model takes beside the language model against the most any card
   has now, or its runtime and the weights' download where the GPU has room; the runtime's own download
   is measured when it is made (`download_bytes` in its `ready.json`). The voice lists offer only
-  voices that can speak now; Settings ▸ Voice says what the natural ones need and, where the GPU has
+  voices that can speak now; Settings ▸ Audio says what the natural ones need and, where the GPU has
   room, offers *Make the natural voices*. Chatterbox (it brings pykakasi,
   GPL-3.0) and Coqui XTTS-v2 (a non-commercial model) are no engines of v3.
 - **pyttsx3** speaks a `sys:` voice (the operating system's own), only when one is chosen; these are
@@ -537,7 +537,7 @@ voice's loudness from the samples on a timer. Each sentence logs where it played
 with the reason; `last_playback()`, the `SPEAK` reply, the voice test and the speech diagnostics
 say the same.
 
-**Voice library** (`runtime/voice_assets.py`, Settings > VOICE / TTS > *Voice library…*,
+**Voice library** (`runtime/voice_assets.py`, Settings ▸ Audio ▸ ELI's voice ▸ *Voice library…*,
 `gui/widgets/voice_downloader.py`): every Kokoro voice with its accent, gender, grade and whether its
 file is here; `download_voice()` fetches one (and the engine's files when missing); `resolve_voice_query()`
 turns "a British male voice", "use the emma voice" or a voice id into a voice for `SET_VOICE` /

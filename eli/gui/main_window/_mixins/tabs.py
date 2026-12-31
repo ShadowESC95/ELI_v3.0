@@ -994,7 +994,6 @@ class TabsMixin:
         )
         self._settings_stack.addWidget(self._build_settings_model_page())
         self._settings_stack.addWidget(self._build_settings_runtime_page())
-        self._settings_stack.addWidget(self._build_settings_generation_page())
         self._settings_stack.addWidget(self._build_settings_reasoning_page())
         self._settings_stack.addWidget(self._build_settings_identity_page())
         self._settings_stack.addWidget(self._build_settings_audio_page())

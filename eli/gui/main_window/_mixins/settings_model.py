@@ -1,7 +1,8 @@
 """SettingsModelMixin — 46 EliMainWindow methods (v3 GUI mixin split)."""
 from __future__ import annotations
+from eli.gui import design
 from eli.gui.main_window._common import *  # noqa: F401,F403
-
+from eli.gui.widgets.rows import Fold, button, field, row
 
 
 def _eli_shutting_down() -> bool:
@@ -165,30 +166,41 @@ class SettingsModelMixin:
 
     def _field_label(self, text: str) -> QLabel:
         lbl = QLabel(text)
-        lbl.setStyleSheet("color:#8aa4c8;font-size:10px;font-weight:600;letter-spacing:0.3px;")
+        lbl.setStyleSheet(f"color:{design.SUBTLE};")
         return lbl
 
-    def _section_card(self, parent_layout, section_title: str = "") -> QFormLayout:
-        """Add a card section, return its QFormLayout."""
+    def _section_card(self, parent_layout, title: str = "", folded: bool = False) -> QFormLayout:
+        """A card of settings under its title; returns its form. `folded`: only the title shows until it is opened."""
         card = QWidget()
-        card.setStyleSheet(
-            "QWidget{background:#0d1421;border-radius:6px;}"
-            "QLabel{color:#dbeafe;}"
-        )
-        card_vbox = QVBoxLayout(card)
-        card_vbox.setContentsMargins(14, 10, 14, 10)
-        card_vbox.setSpacing(7)
-        if section_title:
-            t = QLabel(section_title)
-            t.setStyleSheet("color:#60a5fa;font-size:9px;font-weight:700;letter-spacing:0.8px;")
-            card_vbox.addWidget(t)
+        card.setStyleSheet(f"QWidget{{background:#0d1421;border-radius:8px;}}QLabel{{color:{design.TEXT};}}")
+        inside = QVBoxLayout(card)
+        inside.setContentsMargins(14, 10, 14, 12)
+        inside.setSpacing(8)
         form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        form.setHorizontalSpacing(12)
-        form.setVerticalSpacing(7)
-        card_vbox.addLayout(form)
-        parent_layout.addWidget(card)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setHorizontalSpacing(16)
+        form.setVerticalSpacing(8)
+        if folded:
+            fold = Fold(title, lambda: card)
+            card.setParent(fold)
+            card.hide()
+            parent_layout.addWidget(fold)
+        else:
+            if title:
+                named = QLabel(title)
+                named.setStyleSheet(f"color:{design.TEXT};font-weight:700;")
+                inside.addWidget(named)
+            parent_layout.addWidget(card)
+        inside.addLayout(form)
         return form
+
+    def _button_row(self, *buttons) -> QHBoxLayout:
+        across = QHBoxLayout()
+        across.setSpacing(8)
+        for each in buttons:
+            across.addWidget(each)
+        across.addStretch(1)
+        return across
 
     def _build_settings_model_page(self) -> QWidget:
         from eli.core.runtime_settings import load_settings as saved
@@ -227,7 +239,7 @@ class SettingsModelMixin:
             text = f"Natural voices (Qwen3-TTS) are not offered here: {avail['why']}."
         return text, bool(avail["can_make"])
 
-    def _build_natural_voice_row(self, form, _backends=None) -> None:
+    def _build_natural_voice_row(self, form) -> None:
         """What the natural voices need on this machine, and a button to make them where they can be."""
         try:
             text, can_make = self._natural_voice_status()
@@ -349,9 +361,9 @@ class SettingsModelMixin:
     def _build_settings_runtime_page(self) -> QWidget:
         page, vbox = self._settings_page(
             "Runtime",
-            "Control how the model is loaded and how much hardware it uses."
+            "How the model is started and how much of this computer it may use. Left on auto, ELI works the numbers out itself."
         )
-        form = self._section_card(vbox, "INFERENCE ENGINE")
+        form = self._section_card(vbox, "The model")
 
         self.n_ctx_input = QSpinBox()
         self.n_ctx_input.setRange(0, 2_147_483_647)
@@ -361,10 +373,11 @@ class SettingsModelMixin:
         self.n_ctx_input.setToolTip(
             "Token context window. auto sizes it for the model and this machine's free memory; "
             "a number is kept for the model it was set for.")
-        form.addRow(self._field_label("Context size"), self.n_ctx_input)
+        form.addRow(self._field_label("How much it keeps in view (context)"), self.n_ctx_input)
 
+        expert = self._section_card(vbox, "For experts: threads, layers, batch, cache", folded=True)
         self.n_threads_input = self._cpu_threads_box()
-        form.addRow(self._field_label("CPU threads"), self.n_threads_input)
+        expert.addRow(self._field_label("Processor threads"), self.n_threads_input)
 
         self.n_gpu_layers_input = QSpinBox()
         self.n_gpu_layers_input.setRange(0, 9999)
@@ -374,7 +387,7 @@ class SettingsModelMixin:
             "this model; otherwise the plan puts on the GPUs as many layers as their free memory holds, "
             "and this box shows the last figure.")
         self.n_gpu_layers_input.valueChanged.connect(self._note_gpu_layers_typed)
-        form.addRow(self._field_label("GPU-layer parameter"), self.n_gpu_layers_input)
+        expert.addRow(self._field_label("Layers on the graphics card, at most"), self.n_gpu_layers_input)
 
         self.batch_size_input = QSpinBox()
         self.batch_size_input.setRange(1, 2_147_483_647)
@@ -385,62 +398,343 @@ class SettingsModelMixin:
                                          "One you type is never raised, only cut when the GPUs cannot hold it; "
                                          "otherwise the planner chooses it")
         self.batch_size_input.valueChanged.connect(self._note_batch_typed)
-        form.addRow(self._field_label("Batch size"), self.batch_size_input)
+        expert.addRow(self._field_label("Batch size"), self.batch_size_input)
 
         self.cache_type_k_combo = QComboBox()
-        self.cache_type_k_combo.addItems(["", "q8_0", "f16"])
+        for words, kind in (("whole numbers (f16)", ""), ("packed (q8_0)", "q8_0")):
+            self.cache_type_k_combo.addItem(words, kind)
         self.cache_type_k_combo.setToolTip(
             "KV cache quantization for keys. q8_0 = nearly twice the context for the same "
             "VRAM, with the same answers. Empty = fp16 (no quantization)."
         )
-        form.addRow(self._field_label("KV cache K"), self.cache_type_k_combo)
+        expert.addRow(self._field_label("KV cache, keys"), self.cache_type_k_combo)
 
         self.cache_type_v_combo = QComboBox()
-        self.cache_type_v_combo.addItems(["", "q8_0", "f16"])
+        for words, kind in (("whole numbers (f16)", ""), ("packed (q8_0)", "q8_0")):
+            self.cache_type_v_combo.addItem(words, kind)
         self.cache_type_v_combo.setToolTip(
             "KV cache quantization for values. Match this to the K setting."
         )
-        form.addRow(self._field_label("KV cache V"), self.cache_type_v_combo)
+        expert.addRow(self._field_label("KV cache, values"), self.cache_type_v_combo)
 
-        self.auto_load_checkbox = QCheckBox("Auto-load backend on startup")
+        self.auto_load_checkbox = QCheckBox("Load the model when ELI starts")
         self.auto_load_checkbox.setStyleSheet("color:#dbeafe;")
-        form.addRow("", self.auto_load_checkbox)
+        form.addRow(self.auto_load_checkbox)
 
-        self.startup_model_picker_checkbox = QCheckBox("Show startup model picker")
+        self.startup_model_picker_checkbox = QCheckBox("Ask which model to use when ELI starts")
         self.startup_model_picker_checkbox.setStyleSheet("color:#dbeafe;")
         self.startup_model_picker_checkbox.setChecked(True)
-        form.addRow("", self.startup_model_picker_checkbox)
+        form.addRow(self.startup_model_picker_checkbox)
 
         self._build_live_runtime_monitor_section(vbox)
 
-        tts_form = self._section_card(vbox, "VOICE / TTS")
+        vbox.addStretch()
+        return page
+
+    def _build_settings_reasoning_page(self) -> QWidget:
+        page, vbox = self._settings_page(
+            "Reasoning",
+            "How long and how freely ELI answers, and what each reasoning mode works with. "
+            "ELI's own numbers follow the model; a number you change is yours and stays."
+        )
+        form = self._section_card(vbox, "Every reply")
+        self.max_tokens_input = QSpinBox()
+        self.max_tokens_input.setRange(0, 2_147_483_647)
+        self.max_tokens_input.setSpecialValueText("auto")
+        self.max_tokens_input.setValue(0)
+        self.max_tokens_input.setToolTip("The most one reply may be long. Auto is half of the context the model loaded with.")
+        self.max_tokens_input.setSingleStep(128)
+        form.addRow(self._field_label("Longest reply (tokens)"), self.max_tokens_input)
+
+        self.temperature_input = QDoubleSpinBox()
+        self.temperature_input.setRange(0.0, 2.0)
+        self.temperature_input.setValue(0.7)
+        self.temperature_input.setSingleStep(0.05)
+        self.temperature_input.setToolTip("0 = deterministic · 1 = creative · 2 = chaotic")
+        form.addRow(self._field_label("Temperature: 0 strict, 1 creative"), self.temperature_input)
+
+        self.temp_slider = QSlider(Qt.Orientation.Horizontal)
+        self.temp_slider.setRange(0, 200)
+        self.temp_slider.setValue(70)
+        self.temp_slider.valueChanged.connect(
+            lambda v: self.temperature_input.setValue(v / 100)
+        )
+        self.temperature_input.valueChanged.connect(
+            lambda v: self.temp_slider.setValue(int(v * 100))
+        )
+        form.addRow("", self.temp_slider)
+        self._reasoning_preset_fields = {}
+        from eli.core import mode_budgets
+        presets = mode_budgets.in_effect()
+
+        for mode, title in self._REASONING_PAGE_MODES:
+            preset = presets.get(mode) or {}
+            if not preset:
+                continue
+            form = self._section_card(vbox, title, folded=True)
+            keys = [k for k in self._REASONING_KEY_ORDER if k in preset]
+            keys += sorted(k for k in preset if k not in keys and k != "voice")
+            if "voice" in preset:
+                keys.append("voice")
+            for key in keys:
+                val = preset[key]
+                w = None
+                if isinstance(val, bool):
+                    w = QCheckBox()
+                    w.setChecked(val)
+                elif isinstance(val, int):
+                    w = QSpinBox()
+                    w.setRange(-1, 32768)
+                    w.setValue(int(val))
+                    if "token" in key:
+                        w.setSingleStep(64)
+                elif isinstance(val, float):
+                    w = QDoubleSpinBox()
+                    w.setRange(0.0, 8.0)
+                    w.setDecimals(2)
+                    w.setSingleStep(0.05)
+                    w.setValue(float(val))
+                elif isinstance(val, str):
+                    if len(val) > 60 or key == "voice":
+                        w = QTextEdit()
+                        w.setPlainText(val)
+                        w.setMaximumHeight(64)
+                    else:
+                        w = QLineEdit(val)
+                if w is None:
+                    continue
+                tip = self._REASONING_KEY_HELP.get(key)
+                if tip:
+                    w.setToolTip(tip)
+                form.addRow(self._field_label(key.replace("_", " ")), w)
+                self._reasoning_preset_fields[(mode, key)] = w
+
+        btn_row = QHBoxLayout()
+        save_btn = QPushButton("Save the modes' numbers")
+        save_btn.clicked.connect(self._save_reasoning_presets)
+        btn_row.addWidget(save_btn)
+        rederive_btn = QPushButton("↺ Back to ELI's own")
+        rederive_btn.setToolTip(
+            "Show ELI's own numbers for this model and context again "
+            "(does not save until you press Save)")
+        rederive_btn.clicked.connect(self._rederive_reasoning_presets)
+        btn_row.addWidget(rederive_btn)
+        btn_row.addStretch()
+        self._reasoning_presets_status = QLabel("")
+        btn_row.addWidget(self._reasoning_presets_status)
+        vbox.addLayout(btn_row)
+
+        vbox.addStretch()
+        return page
+
+    def _read_reasoning_field(self, w):
+        if isinstance(w, QCheckBox):
+            return bool(w.isChecked())
+        if isinstance(w, QSpinBox):
+            return int(w.value())
+        if isinstance(w, QDoubleSpinBox):
+            return float(w.value())
+        if isinstance(w, QTextEdit):
+            return w.toPlainText()
+        if isinstance(w, QLineEdit):
+            return w.text()
+        return None
+
+    def _save_reasoning_presets(self):
+        try:
+            from eli.core import mode_budgets
+            chosen = {}
+            for (mode, key), w in self._reasoning_preset_fields.items():
+                val = self._read_reasoning_field(w)
+                if val is not None:
+                    chosen.setdefault(mode, {})[key] = val
+            mode_budgets.keep(chosen)
+            self._reasoning_presets_status.setText("✓ saved — live from the next request")
+            log.debug("[SETTINGS] reasoning mode presets saved")
+        except Exception as e:
+            self._reasoning_presets_status.setText(f"✗ save failed: {e}")
+            log.debug(f"[SETTINGS] reasoning preset save failed: {e}")
+
+    def _rederive_reasoning_presets(self):
+        try:
+            from eli.core import mode_budgets
+            derived = mode_budgets.for_now()
+            for (mode, key), w in self._reasoning_preset_fields.items():
+                val = (derived.get(mode) or {}).get(key)
+                if val is None:
+                    continue
+                if isinstance(w, QCheckBox):
+                    w.setChecked(bool(val))
+                elif isinstance(w, QSpinBox):
+                    w.setValue(int(val))
+                elif isinstance(w, QDoubleSpinBox):
+                    w.setValue(float(val))
+                elif isinstance(w, QTextEdit):
+                    w.setPlainText(str(val))
+                elif isinstance(w, QLineEdit):
+                    w.setText(str(val))
+            self._reasoning_presets_status.setText("↺ ELI's own numbers — press Save to apply")
+        except Exception as e:
+            self._reasoning_presets_status.setText(f"✗ could not read them: {e}")
+
+    def _build_settings_identity_page(self) -> QWidget:
+        page, vbox = self._settings_page(
+            "Identity",
+            "What ELI calls you, how it speaks to you, and how the pictures it makes look."
+        )
+
+        form = self._section_card(vbox, "You")
+        self.user_name_input = QLineEdit()
+        self.user_name_input.setPlaceholderText("Your preferred name")
+        form.addRow(self._field_label("Name"), self.user_name_input)
+
+        self.communication_style_combo = QComboBox()
+        self.communication_style_combo.setEditable(True)
+        self.communication_style_combo.addItems([
+            "",
+            "blunt, concise, no preamble",
+            "warm and encouraging",
+            "dry humour, a bit sarcastic",
+            "formal and precise",
+            "playful and casual",
+            "thorough — walk me through the reasoning",
+        ])
+        self.communication_style_combo.setToolTip(
+            "How you want ELI to talk to you (tone / humour). Blank = ELI's default emergent "
+            "voice. This takes priority over the tone ELI infers. You can also just tell ELI "
+            "in chat, e.g. 'speak to me more bluntly'."
+        )
+        if self.communication_style_combo.lineEdit() is not None:
+            self.communication_style_combo.lineEdit().setPlaceholderText(
+                "Default — ELI's own emergent voice (or type e.g. blunt, warm, formal...)")
+        form.addRow(self._field_label("Tone / how ELI speaks"), self.communication_style_combo)
+
+        form2 = self._section_card(vbox, "Pictures: your taste", folded=True)
+        self.image_profile_notes_input = QTextEdit()
+        self.image_profile_notes_input.setPlaceholderText(
+            "Visual identity cues, preferred subjects, moods, brand notes, favourite colours..."
+        )
+        self.image_profile_notes_input.setMinimumHeight(110)
+        form2.addRow(self._field_label("Visual notes"), self.image_profile_notes_input)
+
+        self.image_style_profile_combo = QComboBox()
+        self.image_style_profile_combo.addItems(["auto", "balanced", "cinematic", "minimal", "luxury", "neon", "fantasy"])
+        form2.addRow(self._field_label("Style bias"), self.image_style_profile_combo)
+
+        self.image_palette_profile_combo = QComboBox()
+        self.image_palette_profile_combo.addItems(["auto", "blue_dawn", "crimson_sunset", "emerald_aurora", "golden_storm", "monochrome_luxury", "neon_noir", "rose_steel", "solar_glass", "violet_dusk"])
+        form2.addRow(self._field_label("Palette bias"), self.image_palette_profile_combo)
+
+        self.image_auto_personalize_checkbox = QCheckBox("Blend image prompts with user/profile context")
+        self.image_auto_personalize_checkbox.setStyleSheet("color:#dbeafe;")
+        form2.addRow("", self.image_auto_personalize_checkbox)
+
+        self.image_use_chat_context_checkbox = QCheckBox("Use recent chat context in image prompting")
+        self.image_use_chat_context_checkbox.setStyleSheet("color:#dbeafe;")
+        form2.addRow("", self.image_use_chat_context_checkbox)
+
+        self.image_use_proactive_context_checkbox = QCheckBox("Use proactive patterns and habits in image prompting")
+        self.image_use_proactive_context_checkbox.setStyleSheet("color:#dbeafe;")
+        form2.addRow("", self.image_use_proactive_context_checkbox)
+
+        form3 = self._section_card(vbox, "Pictures: size and number", folded=True)
+        self.image_default_project_input = QLineEdit()
+        self.image_default_project_input.setPlaceholderText("Optional reference folder for project-aware image generation")
+        form3.addRow(self._field_label("Reference folder"), self.image_default_project_input)
+
+        browse_row = QHBoxLayout()
+        browse_btn = QPushButton("Browse…")
+        browse_btn.clicked.connect(self.browse_image_project_folder)
+        browse_row.addWidget(browse_btn)
+        browse_row.addStretch()
+        form3.addRow("", browse_row)
+
+        self.image_default_count_input = QSpinBox()
+        self.image_default_count_input.setRange(1, 24)
+        self.image_default_count_input.setValue(1)
+        form3.addRow(self._field_label("Default batch"), self.image_default_count_input)
+
+        size_row = QHBoxLayout()
+        self.image_default_width_input = QSpinBox()
+        self.image_default_width_input.setRange(256, 4096)
+        self.image_default_width_input.setSingleStep(64)
+        self.image_default_width_input.setValue(1400)
+        self.image_default_height_input = QSpinBox()
+        self.image_default_height_input.setRange(256, 4096)
+        self.image_default_height_input.setSingleStep(64)
+        self.image_default_height_input.setValue(900)
+        size_row.addWidget(self.image_default_width_input)
+        size_row.addWidget(QLabel("×"))
+        size_row.addWidget(self.image_default_height_input)
+        form3.addRow(self._field_label("Default size"), size_row)
+
+        self.image_auto_open_checkbox = QCheckBox("Auto-preview the first generated image")
+        self.image_auto_open_checkbox.setStyleSheet("color:#dbeafe;")
+        form3.addRow("", self.image_auto_open_checkbox)
+
+        form4 = self._section_card(vbox, "Pictures: the image model and how it draws", folded=True)
+        self.image_backend_default_combo = QComboBox()
+        self.image_backend_default_combo.addItems(["auto", "diffusion", "procedural"])
+        form4.addRow(self._field_label("Backend"), self.image_backend_default_combo)
+
+        self.image_model_path_input = QLineEdit()
+        self.image_model_path_input.setPlaceholderText("Path to a local SDXL / Flux / diffusion model directory or .safetensors checkpoint, ideally under models/image/")
+        form4.addRow(self._field_label("Model path"), self.image_model_path_input)
+
+        model_btn_row = QHBoxLayout()
+        image_model_browse_btn = QPushButton("Browse…")
+        image_model_browse_btn.clicked.connect(self.browse_image_model_path)
+        model_btn_row.addWidget(image_model_browse_btn)
+        model_refresh_btn = QPushButton("Detect Local Models")
+        model_refresh_btn.clicked.connect(self.refresh_image_model_sources)
+        model_btn_row.addWidget(model_refresh_btn)
+        model_btn_row.addStretch()
+        form4.addRow("", model_btn_row)
+
+        self.image_device_default_combo = QComboBox()
+        self.image_device_default_combo.addItems(["auto", "cuda", "cpu"])
+        form4.addRow(self._field_label("Device"), self.image_device_default_combo)
+
+        self.image_quality_default_combo = QComboBox()
+        self.image_quality_default_combo.addItems(["draft", "balanced", "ultra", "extreme"])
+        self.image_quality_default_combo.currentTextChanged.connect(self._apply_image_default_quality_preset)
+        form4.addRow(self._field_label("Quality"), self.image_quality_default_combo)
+
+        default_render_row = QHBoxLayout()
+        self.image_steps_default_input = QSpinBox()
+        self.image_steps_default_input.setRange(8, 120)
+        self.image_steps_default_input.setValue(36)
+        self.image_guidance_default_input = QDoubleSpinBox()
+        self.image_guidance_default_input.setRange(1.0, 20.0)
+        self.image_guidance_default_input.setSingleStep(0.1)
+        self.image_guidance_default_input.setValue(7.2)
+        default_render_row.addWidget(QLabel("Steps"))
+        default_render_row.addWidget(self.image_steps_default_input)
+        default_render_row.addSpacing(8)
+        default_render_row.addWidget(QLabel("CFG"))
+        default_render_row.addWidget(self.image_guidance_default_input)
+        form4.addRow(self._field_label("Render"), default_render_row)
+
+        self.image_negative_default_input = QTextEdit()
+        self.image_negative_default_input.setPlaceholderText("Default negative prompt for diffusion renders")
+        self.image_negative_default_input.setMaximumHeight(90)
+        form4.addRow(self._field_label("Negative"), self.image_negative_default_input)
+
+        vbox.addStretch()
+        return page
+
+    def _build_voice_card(self, vbox) -> None:
+        """The voice ELI speaks with: choose, hear, fetch, make and remove one."""
+        tts_form = self._section_card(vbox, "ELI's voice")
         try:
             from eli.perception.tts_router import (
-                available_backends as _tts_backends,
                 list_voices as _list_voices,
                 get_active_voice as _get_active_voice,
                 set_active_voice as _set_active_voice,
                 voice_display_name as _voice_display_name,
                 resolve_voice_id as _resolve_voice_id,
             )
-            _be = _tts_backends()
-            _status_lines = [
-                f"Kokoro (CPU):     {'✅' if _be.get('kokoro') else '❌ not installed'}"
-                + ("" if _be.get("kokoro_ready") else "  (files fetched the first time ELI speaks)"),
-                f"Qwen3-TTS (GPU):  {'✅ natural voices and cloning' if _be.get('neural_available') else '— not available yet'}",
-            ]
-            _tts_lbl = QLabel("\n".join(_status_lines))
-            _tts_lbl.setStyleSheet("color:#8aa4c8; font-family:monospace; font-size:11px;")
-            tts_form.addRow(_tts_lbl)
-            self._build_natural_voice_row(tts_form, _be)
-
             self._voice_selector = QComboBox()
-            self._voice_selector.setStyleSheet(
-                "QComboBox { background:#0d1421; color:#dbeafe; border:1px solid #3a4560;"
-                " border-radius:4px; padding:4px 8px; min-height:28px; }"
-                "QComboBox::drop-down { border:none; }"
-                "QComboBox QAbstractItemView { background:#0d1421; color:#dbeafe; }"
-            )
             _voices = _list_voices()
             _active = _get_active_voice()
             _active_idx = 0
@@ -450,15 +744,6 @@ class SettingsModelMixin:
                     _active_idx = i
             if _voices:
                 self._voice_selector.setCurrentIndex(_active_idx)
-
-            _styles_note = QLabel(
-                "Style presets (calm, robotic, …) = ELI's Kokoro voices + ffmpeg effects — "
-                "not movie/TV character clones. Clone your own timbre: drop a short "
-                "reference clip below (spoken by Qwen3-TTS on a GPU with room for it)."
-            )
-            _styles_note.setWordWrap(True)
-            _styles_note.setStyleSheet("color:#8aa4c8; font-size:11px;")
-            tts_form.addRow(_styles_note)
 
             def _on_voice_changed(_name: str):
                 try:
@@ -473,34 +758,11 @@ class SettingsModelMixin:
 
             self._voice_selector.currentTextChanged.connect(_on_voice_changed)
 
-            _voice_row_widget = QWidget()
-            _voice_row_layout = QHBoxLayout(_voice_row_widget)
-            _voice_row_layout.setContentsMargins(0, 0, 0, 0)
-            _voice_row_layout.setSpacing(8)
-            _voice_lbl = QLabel("Voice:")
-            _voice_lbl.setStyleSheet("color:#8aa4c8; min-width:50px;")
-            _voice_row_layout.addWidget(_voice_lbl)
-            _voice_row_layout.addWidget(self._voice_selector, 1)
-            tts_form.addRow(_voice_row_widget)
-
-            _test_btn = QPushButton("▶ Test Voice")
-            _test_btn.setStyleSheet(
-                "QPushButton { background:#1e3a2a; color:#5dbb7a; border:1px solid #2a5a3a;"
-                " border-radius:4px; padding:4px 10px; }"
-                "QPushButton:hover { background:#254a30; }"
-            )
+            _test_btn = QPushButton("▶ Test")
             def _test_voice():
                 self.test_voice(self._voice_selector.currentData() or self._voice_selector.currentText())
             _test_btn.clicked.connect(_test_voice)
-            tts_form.addRow(_test_btn)
-
             _remove_btn = QPushButton("✕ Remove this voice")
-            _remove_btn.setStyleSheet(
-                "QPushButton { background:#3a1e22; color:#d07a7a; border:1px solid #6a2a30;"
-                " border-radius:4px; padding:4px 10px; }"
-                "QPushButton:hover { background:#4a252a; }"
-                "QPushButton:disabled { color:#6a5050; border-color:#3a2a2c; }"
-            )
             _remove_btn.setToolTip("Delete a voice made from a recording, with the recording ELI kept of it.")
 
             def _sync_remove_btn(*_args):
@@ -526,20 +788,16 @@ class SettingsModelMixin:
             _remove_btn.clicked.connect(_remove_voice)
             self._voice_selector.currentIndexChanged.connect(_sync_remove_btn)
             _sync_remove_btn()
-            tts_form.addRow(_remove_btn)
-
-            _get_btn = QPushButton("＋ Voice library…")
-            _get_btn.setStyleSheet(
-                "QPushButton { background:#1e2a3a; color:#7aa7d0; border:1px solid #2a4a6a;"
-                " border-radius:4px; padding:4px 10px; }"
-                "QPushButton:hover { background:#25384a; }"
-            )
+            _get_btn = QPushButton("Voice library…")
             _get_btn.setToolTip(
                 "Browse ELI's voices — American and British English, female and male — "
                 "and fetch any that are not on this machine yet.")
 
             _get_btn.clicked.connect(self.open_voice_library)
-            tts_form.addRow(_get_btn)
+            _voice_row = self._button_row(self._voice_selector, _test_btn, _get_btn, _remove_btn)
+            tts_form.addRow(self._field_label("Speaks as"), _voice_row)
+            self._build_natural_voice_row(tts_form)
+            own_form = self._section_card(vbox, "Make a voice from a recording", folded=True)
 
             _VOICE_CLIP_EXTS = (".wav", ".mp3", ".mp4", ".m4a", ".ogg", ".flac", ".aac", ".webm")
 
@@ -648,7 +906,7 @@ class SettingsModelMixin:
                     self._on_browse()
 
             _drop_zone = VoiceDropZone(_create_voice_from_path, _browse_voice_file)
-            tts_form.addRow(_drop_zone)
+            own_form.addRow(_drop_zone)
 
             def _record_voice_now():
                 secs = 12
@@ -709,331 +967,21 @@ class SettingsModelMixin:
                         log.debug("[TTS] temp record cleanup failed", exc_info=True)
 
             _rec_btn = QPushButton("🔴  Record a voice now (12s from your mic)")
-            _rec_btn.setStyleSheet(
-                "QPushButton { background:#2a1e2a; color:#d08a9a; border:1px solid #6a2a3a;"
-                " border-radius:4px; padding:5px 10px; }"
-                "QPushButton:hover { background:#382530; }")
             _rec_btn.setToolTip("Speak for ~12 seconds and ELI builds a voice from your recording.")
             _rec_btn.clicked.connect(_record_voice_now)
-            tts_form.addRow(_rec_btn)
+            own_form.addRow(self._button_row(_rec_btn))
 
         except Exception as _tts_err:
-            tts_form.addRow(QLabel(f"TTS status unavailable: {_tts_err}"))
-
-        vbox.addStretch()
-        return page
-
-    def _build_settings_generation_page(self) -> QWidget:
-        page, vbox = self._settings_page(
-            "Generation",
-            "Tune how ELI generates text — length, creativity, and sampling."
-        )
-        form = self._section_card(vbox, "SAMPLING")
-
-        self.max_tokens_input = QSpinBox()
-        self.max_tokens_input.setRange(0, 2_147_483_647)
-        self.max_tokens_input.setSpecialValueText("auto")
-        self.max_tokens_input.setValue(0)
-        self.max_tokens_input.setToolTip("The most one reply may be long. Auto is half of the context the model loaded with.")
-        self.max_tokens_input.setSingleStep(128)
-        form.addRow(self._field_label("Max tokens"), self.max_tokens_input)
-
-        self.temperature_input = QDoubleSpinBox()
-        self.temperature_input.setRange(0.0, 2.0)
-        self.temperature_input.setValue(0.7)
-        self.temperature_input.setSingleStep(0.05)
-        self.temperature_input.setToolTip("0 = deterministic · 1 = creative · 2 = chaotic")
-        form.addRow(self._field_label("Temperature"), self.temperature_input)
-
-        self.temp_slider = QSlider(Qt.Orientation.Horizontal)
-        self.temp_slider.setRange(0, 200)
-        self.temp_slider.setValue(70)
-        self.temp_slider.setToolTip("Drag to adjust temperature")
-        self.temp_slider.valueChanged.connect(
-            lambda v: self.temperature_input.setValue(v / 100)
-        )
-        self.temperature_input.valueChanged.connect(
-            lambda v: self.temp_slider.setValue(int(v * 100))
-        )
-        form.addRow("", self.temp_slider)
-
-        vbox.addStretch()
-        return page
-
-    def _build_settings_reasoning_page(self) -> QWidget:
-        page, vbox = self._settings_page(
-            "Reasoning",
-            "What every reasoning mode works with: how long, how freely, how many tries. "
-            "ELI's own numbers follow the model and its context; a number you change is "
-            "yours and stays. Saved values apply from the next request."
-        )
-        self._reasoning_preset_fields = {}
-        from eli.core import mode_budgets
-        presets = mode_budgets.in_effect()
-
-        for mode, title in self._REASONING_PAGE_MODES:
-            preset = presets.get(mode) or {}
-            if not preset:
-                continue
-            form = self._section_card(vbox, title.upper())
-            keys = [k for k in self._REASONING_KEY_ORDER if k in preset]
-            keys += sorted(k for k in preset if k not in keys and k != "voice")
-            if "voice" in preset:
-                keys.append("voice")
-            for key in keys:
-                val = preset[key]
-                w = None
-                if isinstance(val, bool):
-                    w = QCheckBox()
-                    w.setChecked(val)
-                elif isinstance(val, int):
-                    w = QSpinBox()
-                    w.setRange(-1, 32768)
-                    w.setValue(int(val))
-                    if "token" in key:
-                        w.setSingleStep(64)
-                elif isinstance(val, float):
-                    w = QDoubleSpinBox()
-                    w.setRange(0.0, 8.0)
-                    w.setDecimals(2)
-                    w.setSingleStep(0.05)
-                    w.setValue(float(val))
-                elif isinstance(val, str):
-                    if len(val) > 60 or key == "voice":
-                        w = QTextEdit()
-                        w.setPlainText(val)
-                        w.setMaximumHeight(64)
-                    else:
-                        w = QLineEdit(val)
-                if w is None:
-                    continue
-                tip = self._REASONING_KEY_HELP.get(key)
-                if tip:
-                    w.setToolTip(tip)
-                form.addRow(self._field_label(key.replace("_", " ")), w)
-                self._reasoning_preset_fields[(mode, key)] = w
-
-        btn_row = QHBoxLayout()
-        save_btn = QPushButton("💾 Save reasoning presets")
-        save_btn.clicked.connect(self._save_reasoning_presets)
-        btn_row.addWidget(save_btn)
-        rederive_btn = QPushButton("↺ Back to ELI's own")
-        rederive_btn.setToolTip(
-            "Show ELI's own numbers for this model and context again "
-            "(does not save until you press Save)")
-        rederive_btn.clicked.connect(self._rederive_reasoning_presets)
-        btn_row.addWidget(rederive_btn)
-        btn_row.addStretch()
-        self._reasoning_presets_status = QLabel("")
-        btn_row.addWidget(self._reasoning_presets_status)
-        vbox.addLayout(btn_row)
-
-        vbox.addStretch()
-        return page
-
-    def _read_reasoning_field(self, w):
-        if isinstance(w, QCheckBox):
-            return bool(w.isChecked())
-        if isinstance(w, QSpinBox):
-            return int(w.value())
-        if isinstance(w, QDoubleSpinBox):
-            return float(w.value())
-        if isinstance(w, QTextEdit):
-            return w.toPlainText()
-        if isinstance(w, QLineEdit):
-            return w.text()
-        return None
-
-    def _save_reasoning_presets(self):
-        try:
-            from eli.core import mode_budgets
-            chosen = {}
-            for (mode, key), w in self._reasoning_preset_fields.items():
-                val = self._read_reasoning_field(w)
-                if val is not None:
-                    chosen.setdefault(mode, {})[key] = val
-            mode_budgets.keep(chosen)
-            self._reasoning_presets_status.setText("✓ saved — live from the next request")
-            log.debug("[SETTINGS] reasoning mode presets saved")
-        except Exception as e:
-            self._reasoning_presets_status.setText(f"✗ save failed: {e}")
-            log.debug(f"[SETTINGS] reasoning preset save failed: {e}")
-
-    def _rederive_reasoning_presets(self):
-        try:
-            from eli.core import mode_budgets
-            derived = mode_budgets.for_now()
-            for (mode, key), w in self._reasoning_preset_fields.items():
-                val = (derived.get(mode) or {}).get(key)
-                if val is None:
-                    continue
-                if isinstance(w, QCheckBox):
-                    w.setChecked(bool(val))
-                elif isinstance(w, QSpinBox):
-                    w.setValue(int(val))
-                elif isinstance(w, QDoubleSpinBox):
-                    w.setValue(float(val))
-                elif isinstance(w, QTextEdit):
-                    w.setPlainText(str(val))
-                elif isinstance(w, QLineEdit):
-                    w.setText(str(val))
-            self._reasoning_presets_status.setText("↺ ELI's own numbers — press Save to apply")
-        except Exception as e:
-            self._reasoning_presets_status.setText(f"✗ could not read them: {e}")
-
-    def _build_settings_identity_page(self) -> QWidget:
-        page, vbox = self._settings_page(
-            "Identity",
-            "Personalise how ELI presents visuals, remembers your preferences, and defaults the image studio."
-        )
-
-        form = self._section_card(vbox, "USER PROFILE")
-        self.user_name_input = QLineEdit()
-        self.user_name_input.setPlaceholderText("Your preferred name")
-        form.addRow(self._field_label("Name"), self.user_name_input)
-
-        self.communication_style_combo = QComboBox()
-        self.communication_style_combo.setEditable(True)
-        self.communication_style_combo.addItems([
-            "",
-            "blunt, concise, no preamble",
-            "warm and encouraging",
-            "dry humour, a bit sarcastic",
-            "formal and precise",
-            "playful and casual",
-            "thorough — walk me through the reasoning",
-        ])
-        self.communication_style_combo.setToolTip(
-            "How you want ELI to talk to you (tone / humour). Blank = ELI's default emergent "
-            "voice. This takes priority over the tone ELI infers. You can also just tell ELI "
-            "in chat, e.g. 'speak to me more bluntly'."
-        )
-        if self.communication_style_combo.lineEdit() is not None:
-            self.communication_style_combo.lineEdit().setPlaceholderText(
-                "Default — ELI's own emergent voice (or type e.g. blunt, warm, formal...)")
-        form.addRow(self._field_label("Tone / how ELI speaks"), self.communication_style_combo)
-
-        self.image_profile_notes_input = QTextEdit()
-        self.image_profile_notes_input.setPlaceholderText(
-            "Visual identity cues, preferred subjects, moods, brand notes, favourite colours..."
-        )
-        self.image_profile_notes_input.setMinimumHeight(110)
-        form.addRow(self._field_label("Visual notes"), self.image_profile_notes_input)
-
-        form2 = self._section_card(vbox, "IMAGE PERSONALISATION")
-        self.image_style_profile_combo = QComboBox()
-        self.image_style_profile_combo.addItems(["auto", "balanced", "cinematic", "minimal", "luxury", "neon", "fantasy"])
-        form2.addRow(self._field_label("Style bias"), self.image_style_profile_combo)
-
-        self.image_palette_profile_combo = QComboBox()
-        self.image_palette_profile_combo.addItems(["auto", "blue_dawn", "crimson_sunset", "emerald_aurora", "golden_storm", "monochrome_luxury", "neon_noir", "rose_steel", "solar_glass", "violet_dusk"])
-        form2.addRow(self._field_label("Palette bias"), self.image_palette_profile_combo)
-
-        self.image_auto_personalize_checkbox = QCheckBox("Blend image prompts with user/profile context")
-        self.image_auto_personalize_checkbox.setStyleSheet("color:#dbeafe;")
-        form2.addRow("", self.image_auto_personalize_checkbox)
-
-        self.image_use_chat_context_checkbox = QCheckBox("Use recent chat context in image prompting")
-        self.image_use_chat_context_checkbox.setStyleSheet("color:#dbeafe;")
-        form2.addRow("", self.image_use_chat_context_checkbox)
-
-        self.image_use_proactive_context_checkbox = QCheckBox("Use proactive patterns and habits in image prompting")
-        self.image_use_proactive_context_checkbox.setStyleSheet("color:#dbeafe;")
-        form2.addRow("", self.image_use_proactive_context_checkbox)
-
-        form3 = self._section_card(vbox, "IMAGE STUDIO DEFAULTS")
-        self.image_default_project_input = QLineEdit()
-        self.image_default_project_input.setPlaceholderText("Optional reference folder for project-aware image generation")
-        form3.addRow(self._field_label("Reference folder"), self.image_default_project_input)
-
-        browse_row = QHBoxLayout()
-        browse_btn = QPushButton("Browse…")
-        browse_btn.clicked.connect(self.browse_image_project_folder)
-        browse_row.addWidget(browse_btn)
-        browse_row.addStretch()
-        form3.addRow("", browse_row)
-
-        self.image_default_count_input = QSpinBox()
-        self.image_default_count_input.setRange(1, 24)
-        self.image_default_count_input.setValue(1)
-        form3.addRow(self._field_label("Default batch"), self.image_default_count_input)
-
-        size_row = QHBoxLayout()
-        self.image_default_width_input = QSpinBox()
-        self.image_default_width_input.setRange(256, 4096)
-        self.image_default_width_input.setSingleStep(64)
-        self.image_default_width_input.setValue(1400)
-        self.image_default_height_input = QSpinBox()
-        self.image_default_height_input.setRange(256, 4096)
-        self.image_default_height_input.setSingleStep(64)
-        self.image_default_height_input.setValue(900)
-        size_row.addWidget(self.image_default_width_input)
-        size_row.addWidget(QLabel("×"))
-        size_row.addWidget(self.image_default_height_input)
-        form3.addRow(self._field_label("Default size"), size_row)
-
-        self.image_auto_open_checkbox = QCheckBox("Auto-preview the first generated image")
-        self.image_auto_open_checkbox.setStyleSheet("color:#dbeafe;")
-        form3.addRow("", self.image_auto_open_checkbox)
-
-        form4 = self._section_card(vbox, "IMAGE RENDER BACKEND")
-        self.image_backend_default_combo = QComboBox()
-        self.image_backend_default_combo.addItems(["auto", "diffusion", "procedural"])
-        form4.addRow(self._field_label("Backend"), self.image_backend_default_combo)
-
-        self.image_model_path_input = QLineEdit()
-        self.image_model_path_input.setPlaceholderText("Path to a local SDXL / Flux / diffusion model directory or .safetensors checkpoint, ideally under models/image/")
-        form4.addRow(self._field_label("Model path"), self.image_model_path_input)
-
-        model_btn_row = QHBoxLayout()
-        image_model_browse_btn = QPushButton("Browse…")
-        image_model_browse_btn.clicked.connect(self.browse_image_model_path)
-        model_btn_row.addWidget(image_model_browse_btn)
-        model_refresh_btn = QPushButton("Detect Local Models")
-        model_refresh_btn.clicked.connect(self.refresh_image_model_sources)
-        model_btn_row.addWidget(model_refresh_btn)
-        model_btn_row.addStretch()
-        form4.addRow("", model_btn_row)
-
-        self.image_device_default_combo = QComboBox()
-        self.image_device_default_combo.addItems(["auto", "cuda", "cpu"])
-        form4.addRow(self._field_label("Device"), self.image_device_default_combo)
-
-        self.image_quality_default_combo = QComboBox()
-        self.image_quality_default_combo.addItems(["draft", "balanced", "ultra", "extreme"])
-        self.image_quality_default_combo.currentTextChanged.connect(self._apply_image_default_quality_preset)
-        form4.addRow(self._field_label("Quality"), self.image_quality_default_combo)
-
-        default_render_row = QHBoxLayout()
-        self.image_steps_default_input = QSpinBox()
-        self.image_steps_default_input.setRange(8, 120)
-        self.image_steps_default_input.setValue(36)
-        self.image_guidance_default_input = QDoubleSpinBox()
-        self.image_guidance_default_input.setRange(1.0, 20.0)
-        self.image_guidance_default_input.setSingleStep(0.1)
-        self.image_guidance_default_input.setValue(7.2)
-        default_render_row.addWidget(QLabel("Steps"))
-        default_render_row.addWidget(self.image_steps_default_input)
-        default_render_row.addSpacing(8)
-        default_render_row.addWidget(QLabel("CFG"))
-        default_render_row.addWidget(self.image_guidance_default_input)
-        form4.addRow(self._field_label("Render"), default_render_row)
-
-        self.image_negative_default_input = QTextEdit()
-        self.image_negative_default_input.setPlaceholderText("Default negative prompt for diffusion renders")
-        self.image_negative_default_input.setMaximumHeight(90)
-        form4.addRow(self._field_label("Negative"), self.image_negative_default_input)
-
-        vbox.addStretch()
-        return page
+            tts_form.addRow(QLabel(f"The voices could not be read: {_tts_err}"))
 
     def _build_settings_audio_page(self) -> QWidget:
         page, vbox = self._settings_page(
             "Audio",
-            "STT calibration, voice profile, and TTS diagnostics."
+            "The voice ELI speaks with, the microphone it hears you through, and the words that wake it."
         )
+        self._build_voice_card(vbox)
 
-        mic_card = self._section_card(vbox, "STT — MICROPHONE DEVICE")
+        mic_card = self._section_card(vbox, "Microphone")
 
         self.mic_device_combo = QComboBox()
         self.mic_device_combo.setToolTip(
@@ -1043,12 +991,10 @@ class SettingsModelMixin:
         )
         self._populate_mic_device_combo()
         self.mic_device_combo.currentIndexChanged.connect(lambda _: self._on_mic_device_changed(_save=True))
-        mic_card.addRow(self._field_label("Device"), self.mic_device_combo)
-
-        refresh_mic_btn = QPushButton("↻ Refresh")
+        refresh_mic_btn = QPushButton("Look again")
         refresh_mic_btn.setToolTip("Re-scan for new microphones or Bluetooth devices.")
         refresh_mic_btn.clicked.connect(lambda: self._populate_mic_device_combo(restore=True))
-        mic_card.addRow("", refresh_mic_btn)
+        mic_card.addRow(self._field_label("Listens on"), self._button_row(self.mic_device_combo, refresh_mic_btn))
 
         self.dynamic_energy_checkbox = QCheckBox("Automatic sensitivity (follows the room's noise)")
         self.dynamic_energy_checkbox.setChecked(True)
@@ -1080,7 +1026,7 @@ class SettingsModelMixin:
         self.mic_level_bar.setTextVisible(False)
         self.mic_level_bar.setMaximumHeight(10)
         self.mic_level_label = QLabel("Microphone off")
-        self.mic_level_label.setStyleSheet("color:#8aa4c8; font-size:10px;")
+        self.mic_level_label.setStyleSheet("color:#8aa4c8; font-size:11px;")
         mic_card.addRow(self._field_label("Level"), self.mic_level_bar)
         mic_card.addRow("", self.mic_level_label)
         try:
@@ -1091,10 +1037,10 @@ class SettingsModelMixin:
         except Exception:
             log.debug("mic meter timer not started", exc_info=True)
 
-        wake_card = self._section_card(vbox, "STT — WAKE WORD SETTINGS")
+        wake_card = self._section_card(vbox, "Waking ELI")
 
         self.allow_direct_chat_checkbox = QCheckBox(
-            "Allow chat without wake word (direct listen mode)"
+            "Listen to everything, without a wake word"
         )
         self.allow_direct_chat_checkbox.setToolTip(
             "When enabled, ELI transcribes every phrase as a chat message without\n"
@@ -1123,7 +1069,7 @@ class SettingsModelMixin:
         wake_card.addRow(self._field_label("Wake phrase"), _wake_row)
         self.wake_status_label = QLabel("")
         self.wake_status_label.setWordWrap(True)
-        self.wake_status_label.setStyleSheet("color:#8aa4c8; font-size:10px;")
+        self.wake_status_label.setStyleSheet("color:#8aa4c8; font-size:11px;")
         wake_card.addRow("", self.wake_status_label)
         self.echo_cancel_checkbox = QCheckBox("Take ELI's own sound and music out of the microphone (echo cancellation)")
         self.echo_cancel_checkbox.setToolTip(
@@ -1143,46 +1089,46 @@ class SettingsModelMixin:
         wake_card.addRow(self.echo_cancel_checkbox)
         self._refresh_wake_status()
 
-        stt_card = self._section_card(vbox, "STT — VOICE PROFILE & CALIBRATION")
+        stt_card = self._section_card(vbox, "What the microphone measured", folded=True)
 
         self._stt_diag_label = QLabel("Loading…")
         self._stt_diag_label.setStyleSheet(
             "color:#dbeafe; padding:6px 10px; "
             "background:#14171f; border:1px solid #111b2b; border-radius:4px; "
-            "font-family:'Courier New',monospace; font-size:10px;"
+            "font-family:'Courier New',monospace; font-size:11px;"
         )
         self._stt_diag_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._stt_diag_label.setWordWrap(True)
         stt_card.addRow(self._stt_diag_label)
 
         btn_row = QHBoxLayout()
-        refresh_btn = QPushButton("↻ Refresh Diagnostics")
+        refresh_btn = QPushButton("Read again")
         refresh_btn.clicked.connect(self._refresh_stt_diagnostics)
         btn_row.addWidget(refresh_btn)
-        reset_btn = QPushButton("🗑 Reset Voice Profile")
+        reset_btn = QPushButton("Forget my voice profile")
         reset_btn.setToolTip("Clear voice_profile.json so STT recalibrates from scratch.")
         reset_btn.clicked.connect(self._reset_voice_profile)
         btn_row.addWidget(reset_btn)
         btn_row.addStretch(1)
         stt_card.addRow(btn_row)
 
-        tts_card = self._section_card(vbox, "TTS — BACKENDS & VOICE")
+        tts_card = self._section_card(vbox, "What ELI speaks with, in detail", folded=True)
 
         self._tts_diag_label = QLabel("Loading…")
         self._tts_diag_label.setStyleSheet(
             "color:#dbeafe; padding:6px 10px; "
             "background:#14171f; border:1px solid #111b2b; border-radius:4px; "
-            "font-family:'Courier New',monospace; font-size:10px;"
+            "font-family:'Courier New',monospace; font-size:11px;"
         )
         self._tts_diag_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._tts_diag_label.setWordWrap(True)
         tts_card.addRow(self._tts_diag_label)
 
         tts_btn_row = QHBoxLayout()
-        tts_refresh = QPushButton("↻ Refresh TTS Status")
+        tts_refresh = QPushButton("Read again")
         tts_refresh.clicked.connect(self._refresh_tts_diagnostics)
         tts_btn_row.addWidget(tts_refresh)
-        tts_test = QPushButton("🔊 Test Voice")
+        tts_test = QPushButton("Speak a test sentence")
         tts_test.clicked.connect(self._test_tts_voice)
         tts_btn_row.addWidget(tts_test)
         tts_btn_row.addStretch(1)
@@ -1264,11 +1210,11 @@ class SettingsModelMixin:
             "border-radius:5px;padding:7px;font-size:12px;}")
         vbox.addWidget(self._srv_url)
 
-        qr_title = QLabel("Scan with your phone (Connect tab also has these)")
+        qr_title = QLabel("On your phone: start for phone / Wi-Fi, then scan the code that appears here")
         qr_title.setStyleSheet("color:#22d3ee;font-size:12px;font-weight:700;margin-top:10px;")
         vbox.addWidget(qr_title)
         qr_row = QHBoxLayout()
-        self._srv_qr_http = QLabel("HTTP QR appears when phone/Wi-Fi mode is running…")
+        self._srv_qr_http = QLabel("")
         self._srv_qr_http.setAlignment(Qt.AlignCenter)
         self._srv_qr_http.setMinimumSize(200, 200)
         self._srv_qr_https = QLabel("")
@@ -1277,7 +1223,8 @@ class SettingsModelMixin:
         for lab in (self._srv_qr_http, self._srv_qr_https):
             lab.setStyleSheet(
                 "QLabel{background:#eafcff;border:1px solid #111b2b;border-radius:8px;"
-                "padding:8px;color:#5b6b86;font-size:10px;}")
+                "padding:8px;color:#5b6b86;font-size:11px;}")
+            lab.hide()
             qr_row.addWidget(lab)
         qr_row.addStretch()
         vbox.addLayout(qr_row)
@@ -1295,7 +1242,7 @@ class SettingsModelMixin:
             "accept the one-time “connection not private” warning on the phone. "
             "Do not use https:// on port 8081 (that causes “Invalid HTTP request” errors).")
         https_note.setWordWrap(True)
-        https_note.setStyleSheet("color:#8aa4c8;font-size:10px;")
+        https_note.setStyleSheet("color:#8aa4c8;font-size:11px;")
         vbox.addWidget(https_note)
 
         hint = QLabel(
@@ -1303,27 +1250,25 @@ class SettingsModelMixin:
             "link — open it once on the phone and it’s remembered. Keep this on your own "
             "network; don’t expose it to the public internet.")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color:#8aa4c8;font-size:10px;")
+        hint.setStyleSheet("color:#8aa4c8;font-size:11px;")
         vbox.addWidget(hint)
 
-        fw_title = QLabel("Phone can't connect? — Firewall (one-time)")
-        fw_title.setStyleSheet("color:#22d3ee;font-size:12px;font-weight:700;margin-top:8px;")
-        vbox.addWidget(fw_title)
+        firewall = self._section_card(vbox, "The phone cannot connect?", folded=True)
         self._srv_fw_note = QLabel(
             "If your phone is on the same Wi-Fi but cannot open ELI, your computer's "
             "firewall is usually blocking port 8081. Ask a tech-savvy person to run "
             "the command below once — or copy it and paste into Terminal."
         )
         self._srv_fw_note.setWordWrap(True)
-        self._srv_fw_note.setStyleSheet("color:#7b8394;font-size:10px;line-height:1.45;")
-        vbox.addWidget(self._srv_fw_note)
+        self._srv_fw_note.setStyleSheet("color:#7b8394;font-size:11px;line-height:1.45;")
+        firewall.addRow(self._srv_fw_note)
         self._srv_fw_cmd = QLineEdit()
         self._srv_fw_cmd.setReadOnly(True)
         self._srv_fw_cmd.setPlaceholderText("Firewall command appears here when phone/Wi-Fi mode is used…")
         self._srv_fw_cmd.setStyleSheet(
             "QLineEdit{background:#05070d;color:#ffd166;border:1px solid #111b2b;"
             "border-radius:5px;padding:7px;font-size:11px;font-family:monospace;}")
-        vbox.addWidget(self._srv_fw_cmd)
+        firewall.addRow(self._srv_fw_cmd)
         fw_row = QHBoxLayout()
         self._srv_fw_copy = QPushButton("Copy command")
         self._srv_fw_term = QPushButton("Open in Terminal")
@@ -1335,7 +1280,7 @@ class SettingsModelMixin:
                 "QPushButton:hover{background:#173444;}")
             fw_row.addWidget(b)
         fw_row.addStretch()
-        vbox.addLayout(fw_row)
+        firewall.addRow(fw_row)
         self._srv_fw_copy.clicked.connect(self._eli_server_copy_firewall_cmd)
         self._srv_fw_term.clicked.connect(self._eli_server_open_firewall_terminal)
         self._eli_server_refresh_firewall_hint()
@@ -1352,24 +1297,24 @@ class SettingsModelMixin:
     def _build_settings_app_page(self) -> QWidget:
         page, vbox = self._settings_page(
             "Application",
-            "General application behaviour — persistence, logging, and theme."
+            "What ELI keeps, what it filters, and how it looks."
         )
-        form = self._section_card(vbox, "BEHAVIOUR")
+        form = self._section_card(vbox, "Keeping")
 
         self.auto_save_checkbox = QCheckBox("Auto-save conversations")
         self.auto_save_checkbox.setChecked(True)
         self._autosave_enabled = True
         self.auto_save_checkbox.toggled.connect(lambda on: setattr(self, "_autosave_enabled", bool(on)))
         self.auto_save_checkbox.setStyleSheet("color:#dbeafe;")
-        form.addRow("", self.auto_save_checkbox)
+        form.addRow(self.auto_save_checkbox)
 
         self.log_to_file_checkbox = QCheckBox("Write session log to file")
         from eli.core.runtime_settings import DEFAULTS as _settings_defaults
         self.log_to_file_checkbox.setChecked(bool(_settings_defaults.get("log_to_file")))
         self.log_to_file_checkbox.setStyleSheet("color:#dbeafe;")
-        form.addRow("", self.log_to_file_checkbox)
+        form.addRow(self.log_to_file_checkbox)
 
-        form_web = self._section_card(vbox, "WEB SEARCH")
+        form_web = self._section_card(vbox, "Web search")
 
         self.web_safe_search_checkbox = QCheckBox("Filter adult content from web results")
         self.web_safe_search_checkbox.setChecked(True)
@@ -1386,12 +1331,12 @@ class SettingsModelMixin:
         self.web_safe_search_checkbox.stateChanged.connect(
             lambda _: self._apply_web_safe_search()
         )
-        form_web.addRow("", self.web_safe_search_checkbox)
+        form_web.addRow(self.web_safe_search_checkbox)
 
-        form2 = self._section_card(vbox, "APPEARANCE")
-        theme_btn = QPushButton("🌗  Toggle Dark / Light Theme")
+        form2 = self._section_card(vbox, "Look")
+        theme_btn = QPushButton("Dark or light")
         theme_btn.clicked.connect(self.toggle_theme)
-        form2.addRow("", theme_btn)
+        form2.addRow(self._button_row(theme_btn))
 
         vbox.addStretch()
         return page
@@ -1406,231 +1351,50 @@ class SettingsModelMixin:
             log.debug("[GUI] web_safe_search write failed", exc_info=True)
 
     def _build_settings_agents_page(self) -> QWidget:
-        page, vbox = self._settings_page(
-            "Agents",
-            "Create a new custom ELI agent through a guided 3-question chat wizard."
-        )
-
-        card = QWidget()
-        card.setStyleSheet(
-            "QWidget{background:#0d1421;border-radius:8px;}"
-        )
-        card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(16, 14, 16, 14)
-        card_layout.setSpacing(10)
-
-        wizard_label = QLabel(
-            "The <b>Agent Wizard</b> authors a full agent <b>specification</b> — "
-            "objective, instruction, triggers, and success criteria — the same "
-            "format used by ELI's built-in specialist agents on the bus.<br><br>"
-            "Specs are saved under your ELI data directory, registered live on the "
-            "agent bus, and reloaded automatically on startup. Enable/disable in "
-            "<b>Settings → Agents</b>."
-        )
-        wizard_label.setWordWrap(True)
-        wizard_label.setStyleSheet(
-            "color:#8aa4c8;font-size:11px;background:transparent;"
-        )
-        card_layout.addWidget(wizard_label)
-
-        launch_btn = QPushButton("🤖  Launch Agent Creator Wizard")
-        launch_btn.setFixedHeight(34)
-        launch_btn.setStyleSheet(
-            "QPushButton{background:#60a5fa;color:#fff;font-weight:700;"
-            "border:none;border-radius:6px;font-size:11px;}"
-            "QPushButton:hover{background:#60a5fa;}"
-        )
-        launch_btn.clicked.connect(self.open_agent_wizard)
-        card_layout.addWidget(launch_btn)
-
-        vbox.addWidget(card)
+        page, vbox = self._settings_page("Agents", "The specialists ELI hands parts of its work to.")
+        vbox.addWidget(row("Your agents and ELI's own", "Switch each on or off, and change its time limit, its character and what it is for.",
+                           button("Manage agents", lambda: self.open_advanced_settings("agents"), "send")))
+        vbox.addWidget(row("Make a new one", "Say what it is for, when it should step in and how to tell it did well. It works at once and "
+                                             "after every start.", button("Make an agent", self.open_agent_wizard)))
         vbox.addStretch()
         return page
 
     def _build_settings_gaze_page(self) -> QWidget:
-        page, vbox = self._settings_page(
-            "Gaze Engine",
-            "Webcam-based gaze tracking — iris position → screen coordinates via ridge regression.",
-        )
-
-        form = self._section_card(vbox, "ENGINE")
-
-        self.gaze_enabled_checkbox = QCheckBox("Enable gaze engine on startup")
-        self.gaze_enabled_checkbox.setChecked(False)
-        self.gaze_enabled_checkbox.setStyleSheet("color:#dbeafe;")
-        self.gaze_enabled_checkbox.toggled.connect(self._on_gaze_toggle)
-        form.addRow("", self.gaze_enabled_checkbox)
-
-        gaze_cam_row = QWidget()
-        gaze_cam_lay = QHBoxLayout(gaze_cam_row)
-        gaze_cam_lay.setContentsMargins(0, 0, 0, 0)
-        gaze_cam_lay.setSpacing(6)
-        self.gaze_camera_input = QLineEdit("auto")
-        self.gaze_camera_input.setFixedWidth(60)
-        self.gaze_camera_input.setStyleSheet(
-            "QLineEdit{background:#252930;color:#dbeafe;border:1px solid #3a3f4b;"
-            "border-radius:4px;padding:2px 6px;font-size:11px;}"
-        )
-        self.gaze_camera_input.setToolTip(
-            "Camera index (0, 1, 2 …) or 'auto' to scan all V4L2 devices"
-        )
-        gaze_cam_lay.addWidget(self.gaze_camera_input)
-        gaze_cam_lay.addStretch()
-        form.addRow(self._field_label("Camera"), gaze_cam_row)
-
-        form2 = self._section_card(vbox, "STATUS")
-
+        page, vbox = self._settings_page("Gaze", "ELI can follow where on the screen you look, through the webcam. "
+                                                 "The pictures stay on this computer.")
+        form = self._section_card(vbox, "Following your eyes")
         self._gaze_status_label = QLabel("● stopped")
-        self._gaze_status_label.setStyleSheet("color:#8aa4c8;font-size:11px;")
-        form2.addRow("", self._gaze_status_label)
-
+        form.addRow(self._field_label("Now"), self._button_row(
+            self._gaze_status_label, button("Start", self._gaze_start_clicked, "send"), button("Stop", self._gaze_stop_clicked),
+            button("Look again", self._refresh_gaze_status)))
+        self.gaze_camera_input = field("auto", 8)
+        self.gaze_camera_input.setMaximumWidth(self.gaze_camera_input.minimumWidth() * 2)
+        self.gaze_camera_input.setToolTip("The camera's number (0, 1, 2 …), or auto for the first one that works.")
+        form.addRow(self._field_label("Camera"), self.gaze_camera_input)
+        self.gaze_enabled_checkbox = QCheckBox("Start with ELI")
+        self.gaze_enabled_checkbox.toggled.connect(self._on_gaze_toggle)
+        form.addRow(self.gaze_enabled_checkbox)
+        form = self._section_card(vbox, "Calibration")
         self._gaze_cal_label = QLabel("Calibration: unknown")
-        self._gaze_cal_label.setStyleSheet("color:#8aa4c8;font-size:10px;")
-        form2.addRow("", self._gaze_cal_label)
-
-        refresh_btn = QPushButton("↻  Refresh status")
-        refresh_btn.setFixedHeight(26)
-        refresh_btn.setStyleSheet(
-            "QPushButton{background:#111b2b;color:#8aa4c8;font-size:10px;"
-            "border:1px solid #3a3f4b;border-radius:4px;}"
-            "QPushButton:hover{background:#173444;color:#dbeafe;}"
-        )
-        refresh_btn.clicked.connect(self._refresh_gaze_status)
-        form2.addRow("", refresh_btn)
-
-        form3 = self._section_card(vbox, "CONTROLS")
-
-        btn_row = QWidget()
-        btn_lay = QHBoxLayout(btn_row)
-        btn_lay.setContentsMargins(0, 0, 0, 0)
-        btn_lay.setSpacing(8)
-
-        start_btn = QPushButton("▶  Start")
-        start_btn.setFixedHeight(30)
-        start_btn.setStyleSheet(
-            "QPushButton{background:#4c7a4c;color:#fff;font-weight:600;"
-            "border:none;border-radius:5px;padding:0 14px;font-size:11px;}"
-            "QPushButton:hover{background:#5a9a5a;}"
-        )
-        start_btn.clicked.connect(self._gaze_start_clicked)
-        btn_lay.addWidget(start_btn)
-
-        stop_btn = QPushButton("⏹  Stop")
-        stop_btn.setFixedHeight(30)
-        stop_btn.setStyleSheet(
-            "QPushButton{background:#7a3c3c;color:#fff;font-weight:600;"
-            "border:none;border-radius:5px;padding:0 14px;font-size:11px;}"
-            "QPushButton:hover{background:#9a4c4c;}"
-        )
-        stop_btn.clicked.connect(self._gaze_stop_clicked)
-        btn_lay.addWidget(stop_btn)
-
-        btn_lay.addStretch()
-        form3.addRow("", btn_row)
-
-        form4 = self._section_card(vbox, "CALIBRATION")
-
-        cal_info = QLabel(
-            "Calibration maps your iris position to screen coordinates via ridge\n"
-            "regression on MediaPipe landmarks.  Run the script below with your\n"
-            "webcam active and follow the on-screen dot targets (~2 min)."
-        )
-        cal_info.setWordWrap(True)
-        cal_info.setStyleSheet("color:#8aa4c8;font-size:10px;background:transparent;")
-        form4.addRow("", cal_info)
-
-        cal_btn = QPushButton("📋  Show calibration instructions")
-        cal_btn.setFixedHeight(28)
-        cal_btn.setStyleSheet(
-            "QPushButton{background:#173444;color:#dbeafe;font-weight:500;"
-            "border:none;border-radius:5px;padding:0 14px;font-size:11px;}"
-            "QPushButton:hover{background:#173444;}"
-        )
-        cal_btn.clicked.connect(self._gaze_calibrate_info)
-        form4.addRow("", cal_btn)
-
+        self._gaze_cal_label.setWordWrap(True)
+        form.addRow(self._gaze_cal_label)
+        form.addRow(self._button_row(button("How to calibrate", self._gaze_calibrate_info)))
         vbox.addStretch()
-
         QTimer.singleShot(200, self._refresh_gaze_status)
         return page
 
     def _build_settings_advanced_page(self) -> QWidget:
-        page, vbox = self._settings_page(
-            "Advanced",
-            "Deep control over agents, installed models, plugins, and self-upgrade tools."
-        )
-
-        _ADVANCED_CARDS = [
-            (
-                "🤖  Agents",
-                "View, edit, enable or disable every agent in the bus.\nAdjust timeout, persona, and description per agent.",
-                lambda: self.open_advanced_settings("agents"),
-                "Manage Agents",
-                "#60a5fa",
-            ),
-            (
-                "🧠  Cognition",
-                "Tune knowledge-gathering & context limits: how many memory facts, KG\nfacts, rerank depth, and the synthesis prompt cap ELI uses per answer.",
-                lambda: self.open_advanced_settings("cognition"),
-                "Tune Cognition",
-                "#c4a5ff",
-            ),
-            (
-                "🔌  Plugins",
-                "Install plugins (each one verified, scanned and asked about first), enable,\ndisable or remove them, in the Extensions tab.",
-                lambda: self.open_extensions_page("installed"),
-                "Manage Plugins",
-                "#22d3ee",
-            ),
-            (
-                "🔄  Self-Upgrade",
-                "Run improvement cycles, rebuild the FAISS index, update the capability manifest, and refresh ELI's persona.",
-                lambda: self.open_advanced_settings("upgrade"),
-                "Open Upgrade Tools",
-                "#34f5c5",
-            ),
-            (
-                "🧹  Clear Memory / Factory Reset",
-                "Wipe all learned memory + identity (databases, vector index, profile,\nconversations). Table schema is kept and everything is backed up first.\nELI restarts as a blank slate and asks your name again.",
-                self.clear_memory_dialog,
-                "Clear Memory",
-                "#ff5d73",
-            ),
-        ]
-
-        for icon_title, desc, callback, btn_label, color in _ADVANCED_CARDS:
-            card = QWidget()
-            card.setStyleSheet(
-                f"QWidget{{background:#0d1421;border-radius:8px;border-left:3px solid {color};}}"
-                "QLabel{background:transparent;}"
-            )
-            cl = QHBoxLayout(card)
-            cl.setContentsMargins(14, 12, 14, 12)
-            cl.setSpacing(12)
-
-            text_col = QVBoxLayout()
-            title_lbl = QLabel(f"<b>{icon_title}</b>")
-            title_lbl.setStyleSheet("color:#e8eaf0;font-size:11px;")
-            desc_lbl = QLabel(desc)
-            desc_lbl.setWordWrap(True)
-            desc_lbl.setStyleSheet("color:#8aa4c8;font-size:10px;")
-            text_col.addWidget(title_lbl)
-            text_col.addWidget(desc_lbl)
-            cl.addLayout(text_col, stretch=1)
-
-            action_btn = QPushButton(btn_label)
-            action_btn.setFixedHeight(28)
-            action_btn.setFixedWidth(130)
-            action_btn.setStyleSheet(
-                f"QPushButton{{background:{color};color:#0a1019;font-weight:700;"
-                f"border:none;border-radius:5px;font-size:10px;}}"
-                f"QPushButton:hover{{background:#fff;color:#0a1019;}}"
-            )
-            action_btn.clicked.connect(callback)
-            cl.addWidget(action_btn)
-
-            vbox.addWidget(card)
-
+        page, vbox = self._settings_page("Advanced", "What ELI may gather, what it can add to itself, and starting afresh.")
+        for made in (
+                row("How much ELI looks up", "How many memories, facts and passages it weighs for one answer.",
+                    button("Tune", lambda: self.open_advanced_settings("cognition"))),
+                row("Plugins", "Install, switch on or off, or remove them. Each is verified, scanned and asked about first.",
+                    button("Open Extensions", lambda: self.open_extensions_page("installed"))),
+                row("ELI improving itself", "Run an improvement round, and build its search index, abilities list and character again.",
+                    button("Open", lambda: self.open_advanced_settings("upgrade"))),
+                row("Forget everything", "Clears all memory, conversations and your profile, after a backup. ELI starts blank and asks your name.",
+                    button("Clear memory", self.clear_memory_dialog, "stop"))):
+            vbox.addWidget(made)
         vbox.addStretch()
         return page
 
@@ -1797,8 +1561,8 @@ class SettingsModelMixin:
 
             _ck = self._shown_cache_type(getattr(rec, "cache_type_k", ""))
             _cv = self._shown_cache_type(getattr(rec, "cache_type_v", ""))
-            self.cache_type_k_combo.setCurrentIndex(max(0, self.cache_type_k_combo.findText(_ck)))
-            self.cache_type_v_combo.setCurrentIndex(max(0, self.cache_type_v_combo.findText(_cv)))
+            self.cache_type_k_combo.setCurrentIndex(max(0, self.cache_type_k_combo.findData(_ck)))
+            self.cache_type_v_combo.setCurrentIndex(max(0, self.cache_type_v_combo.findData(_cv)))
 
             for line in list(getattr(rec, "reasoning", []) or []):
                 self._hardware_tuning_log(str(line))
@@ -1967,8 +1731,8 @@ class SettingsModelMixin:
         n_threads = self.n_threads_input.value()
         n_gpu_layers = self._typed_gpu_layers(self.resolve_selected_model_path()) if provider != "ollama" else None
         batch_size = self.batch_size_input.value()
-        cache_type_k = self.cache_type_k_combo.currentText().strip()
-        cache_type_v = self.cache_type_v_combo.currentText().strip()
+        cache_type_k = self.cache_type_k_combo.currentData()
+        cache_type_v = self.cache_type_v_combo.currentData()
         use_mmap = True
         use_mlock = False
         try:
@@ -2073,10 +1837,10 @@ class SettingsModelMixin:
             try:
                 _k = self._shown_cache_type(s.get("cache_type_k", ""))
                 _v = self._shown_cache_type(s.get("cache_type_v", ""))
-                _kidx = self.cache_type_k_combo.findText(_k)
+                _kidx = self.cache_type_k_combo.findData(_k)
                 if _kidx >= 0:
                     self.cache_type_k_combo.setCurrentIndex(_kidx)
-                _vidx = self.cache_type_v_combo.findText(_v)
+                _vidx = self.cache_type_v_combo.findData(_v)
                 if _vidx >= 0:
                     self.cache_type_v_combo.setCurrentIndex(_vidx)
             except Exception:
@@ -2239,8 +2003,8 @@ class SettingsModelMixin:
                 else str(existing.get("batch_size_source") or "")),
             **reply_setting(self.max_tokens_input.value(), existing),
             "temperature": float(self.temperature_input.value()),
-            "cache_type_k": self.cache_type_k_combo.currentText().strip(),
-            "cache_type_v": self.cache_type_v_combo.currentText().strip(),
+            "cache_type_k": self.cache_type_k_combo.currentData(),
+            "cache_type_v": self.cache_type_v_combo.currentData(),
             "auto_save": bool(self.auto_save_checkbox.isChecked()),
             "log_to_file": bool(self.log_to_file_checkbox.isChecked()),
             "web_safe_search": bool(self.web_safe_search_checkbox.isChecked()) if hasattr(self, "web_safe_search_checkbox") else True,

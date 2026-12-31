@@ -631,7 +631,7 @@ def set_active_voice(voice_name: str) -> Dict[str, Any]:
         _UNAVAILABLE_SAID[voice_name] = avail["why"]
         log.warning("[TTS] %s cannot speak on this machine yet: %s.%s Until it can, %s speaks.",
                     voice_display_name(voice_name), avail["why"],
-                    " ELI can make it: Settings ▸ Voice ▸ Make the natural voices." if avail["can_make"] else "",
+                    " ELI can make it: Settings ▸ Audio ▸ Make the natural voices." if avail["can_make"] else "",
                     voice_display_name(_DEFAULT_VOICE))
     return avail
 

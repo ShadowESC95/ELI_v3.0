@@ -39,7 +39,7 @@ source tree at 3.0.202; where something is only true at runtime it is marked *(r
 |---|---:|---:|---|
 | `eli/runtime` | 35,895 | 102 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
 | `eli/execution` | 23,423 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 245 supported); `routing/` the intent stages `route()` delegates to |
-| `eli/gui` | 26,951 | 69 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, startup and first-boot wizard |
+| `eli/gui` | 26,951 | 69 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, the start-up window |
 | `eli/cognition` | 26,698 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
 | `eli/kernel` | 14,854 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
 | `eli/core` | 13,635 | 38 | netguard, paths, settings, hardware profile, load plan, model download, full control |
@@ -87,7 +87,7 @@ registered actions run in their effector modules), `eli/execution/router_enhance
 | `./eli.sh` | `python -m eli` | venv launcher |
 | `bash install.sh` | | venv, dependencies, clean config seed, verification |
 
-Boot path (GUI): `eli/gui/app.py` → first-boot wizard when no model is configured
+Boot path (GUI): `eli/gui/app.py` → the start-up window: models, then how the model fits
 (`eli/gui/panels/startup.py`) → `eli/gui/main_window/window.py:main()` builds `EliMainWindow` →
 constructs the `CognitiveEngine` singleton → loads the GGUF named in `config/settings.json`
 → starts the daemons.
@@ -580,8 +580,8 @@ books are not found for them. A client that says it keeps the records it was sen
 
 ## 18. GUI (`eli/gui`)
 
-PySide6 (LGPL). `main_window/` (`window.py` builds `EliMainWindow` from the mixins in `_mixins/`; `models.py`, `adapters.py`, `widgets.py`), `app.py` (boot), `labs/` (the Labs sub-tabs), `panels/` (`startup.py`: StartupModelSelectionDialog,
-FirstBootWizard and the hardware tuning dock; `settings.py`, `agent_wizard.py`,
+PySide6 (LGPL). `main_window/` (`window.py` builds `EliMainWindow` from the mixins in `_mixins/`; `models.py`, `adapters.py`, `widgets.py`), `app.py` (boot), `labs/` (the Labs sub-tabs), `panels/` (`startup.py`, `model_choice.py`, `load_fit.py`: the
+start-up window; `gpu_pack.py`, `hardware_dock.py`, `settings.py`, `agent_wizard.py`,
 `permission_dialog.py`), `tabs/` (`eli_world_tab.py`, `experimental_tab.py`,
 `tasks_tab.py`, `training_tab.py`, `extensions_tab.py`), `docks/` (operator console,
 proactive dock), `widgets/` (animated face, voice downloader, Ollama selector). PySide6 only.

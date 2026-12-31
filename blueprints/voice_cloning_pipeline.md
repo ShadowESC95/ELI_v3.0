@@ -38,7 +38,7 @@ extra install; cloning is the accurate path once you have real audio.
 
 ```
  user: "create a voice called vader from vader_clip.mp4"
-   │        (or Settings ▸ Runtime ▸ "VOICE / TTS" ▸ drop-zone)
+   │        (or Settings ▸ Audio ▸ "Make a voice from a recording")
    ▼
  router_enhanced.py  (voice.create pattern, ~line 1832)
    regex: (voice|clone) + (creat|make|build|clone|generat|record)

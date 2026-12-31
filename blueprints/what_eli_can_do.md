@@ -160,7 +160,7 @@ ELI's voice is Kokoro: 36 voices, American and British English and Mandarin, fem
 and all fetched (checksum-verified) with the voice. On a GPU with room for it, Qwen3-TTS adds a
 more human voice in ten languages and voice cloning.
 Do it by voice or text — *"what voices do you have"*, *"use a British voice"*,
-*"use the emma voice"* — or open **Settings ▸ Runtime ▸ "VOICE / TTS" > "Voice library..."**.
+*"use the emma voice"* — or open **Settings ▸ Audio ▸ "ELI's voice" > "Voice library..."**.
 **Character voices** — calm, robotic, energetic, synthetic, and refined — are **generic style presets** built as a Kokoro base voice plus a real-time ffmpeg effect chain (no extra model). They are **not** impersonations of movie or TV characters (HAL, JARVIS, Rick, TARS, etc.) — those cannot be bundled in a public release. Pick a style from the voice selector (`Style: Robotic assistant`, …), or **create your own** (`char:<name>`) by choosing a base voice and tuning pitch / speed / effects. For a close match to a specific timbre you already have rights to use, **voice cloning** (`clone:<name>`) reproduces from **your** short audio sample via Qwen3-TTS on a GPU (the `voice-gpu` extra, `pip install -e ".[voice-gpu]"`; its weights download on first use); without it, a cloned voice falls back to ELI's normal voice, and says so, rather than going silent. Persona tone (*"be funnier"*, *"respond as a terse engineer"*) changes **wording**, not the speaker timbre.
 
 ### 👁️ See & understand

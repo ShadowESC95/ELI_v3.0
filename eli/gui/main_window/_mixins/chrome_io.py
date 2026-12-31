@@ -581,11 +581,7 @@ class ChromeIoMixin:
                     lab.setText(f"{label}\n(QR unavailable: {ex})")
             else:
                 lab.clear()
-                lab.setText(
-                    f"{label}\n\nClick “📱 Start (phone / Wi-Fi)” above.\n"
-                    "The QR appears here for your phone\n"
-                    "to scan. (“This computer” mode is\nlocalhost-only — no phone QR.)"
-                )
+            lab.setVisible(bool(url))
 
     def _eli_server_stop_https(self) -> None:
         uv = getattr(self, "_srv_https_uv", None)

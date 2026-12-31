@@ -4,7 +4,7 @@ ELI's voice is Kokoro-82M: 36 voices (American and British English, Mandarin), f
 engine on first use (``eli.runtime.voice_assets``). This dialog lists them with the
 grade Kokoro's authors give each, and fetches any that is not on this machine yet.
 
-Usage (Settings ▸ VOICE / TTS):
+Usage (Settings ▸ Audio ▸ ELI's voice):
 
     from eli.gui.widgets.voice_downloader import VoiceDownloadDialog
     dlg = VoiceDownloadDialog(self)

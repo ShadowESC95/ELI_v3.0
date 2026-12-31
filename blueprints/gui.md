@@ -58,7 +58,12 @@ flowchart TD
 | `main_window/adapters.py` | 96 | `CentralMemoryAdapter`, `ExecutorBridge` |
 | `main_window/widgets.py`, `_common.py` | 450, 555 | shared widgets and helpers |
 | `labs/` (16 modules) | 5.8k | the Labs sub-tabs; `report_tab.py` is the largest (3212) |
-| `panels/startup.py` | 1987 | guided first boot: hardware, model pick or download, tuning |
+| `panels/startup.py` | 154 | the start-up window: step 1 the models, step 2 how the model fits this computer |
+| `panels/model_choice.py` | 358 | the models page, step 1 of the start-up window and Settings ▸ Models |
+| `panels/model_catalogue.py`, `panels/model_jobs.py` | 461 | the models to download, and the models of ELI's other jobs |
+| `panels/load_fit.py` | 393 | step 2: the load plan in plain words (`core/load_plan_words.py`) and what may be changed |
+| `panels/gpu_pack.py` | 157 | the graphics engine's row: installed, missing, switched off |
+| `panels/hardware_dock.py` | 89 | the hardware tuning dock |
 | `panels/settings.py` | 628 | settings dialog: Agents, Models, Cognition, Marketplace, Self-Upgrade |
 | `tabs/extensions_tab.py` | 2029 | Extensions tab: plugins, MCP servers and the marketplace; the same widget is the Settings ▸ Marketplace page |
 | `tabs/training_tab.py` | 816 | Labs ▸ Training, the LoRA wizard |
@@ -197,7 +202,7 @@ timeout that **denies** if the GUI never answers.
 
 ## Other surfaces
 
-- `panels/startup.py` — guided first-boot: detect hardware → pick/download a GGUF.
+- `panels/startup.py` — the start-up window, in two steps; `panels/model_choice.py` is also Settings ▸ Models.
 - `panels/agent_wizard.py` — edit agent metadata via `AgentSpec`.
 - `docks/operator_console_dock.py`, `docks/proactive_dock.py`.
 - `widgets/ollama_model_selector.py`, `tabs/experimental_tab.py`, `tabs/eli_world_tab.py`.
@@ -206,7 +211,7 @@ timeout that **denies** if the GUI never answers.
 
 - **Strong:** genuine feature-rich desktop product — dockable panels, quick-action board,
   live telemetry (read every 2 s on a thread of its own, because asking a card can take seconds), local model management,
-  first-boot wizard, scientific workspace. The Settings batch box records a batch the user types
+  start-up window in two steps, scientific workspace. The Settings batch box records a batch the user types
   (`batch_size_source`); one the window or the tuner shows is the planner's to choose.
 - **Weak / watch:**
   1. **The window is built in a test**, because an import clean-up can leave it unable to start while

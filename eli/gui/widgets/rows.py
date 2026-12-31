@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any, Iterable, List, Tuple
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+from PySide6.QtWidgets import (QAbstractScrollArea, QAbstractSpinBox, QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
 
 from eli.gui import design
@@ -100,7 +100,7 @@ class Choice(QWidget):
 class QuietWheel(QObject):
     """The wheel over a list or a number box scrolls the page it is on, unless the box was clicked first."""
 
-    def __init__(self, page: QScrollArea):
+    def __init__(self, page: QAbstractScrollArea):
         super().__init__(page)
         self._page = page
 

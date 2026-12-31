@@ -207,7 +207,7 @@ eli/  (216,412 LOC, 668 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │
 ├── gui/               27.0k ─── PySide6 desktop
 │   ├── main_window/ (the window) · labs/ · app.py
-│   └── panels/  (startup.py: model picker + FirstBootWizard, HardwareTuningDock)
+│   └── panels/  (startup.py · model_choice.py · load_fit.py: the start-up window; hardware_dock.py)
 │
 ├── body/              0.9k ─── the body map: ELI's own code and the machine (source.py · machine.py)
 │

@@ -494,7 +494,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `main_window/` | package | Main window (`window.py` plus the `_mixins/`): the top-level tabs + adapters (CentralMemory/LocalModel/Ollama/Executor bridges), chat, drag-drop, reasoning-mode auto-select, all toggles. |
 | `labs/` | package | Labs workspace (`labs/container.py` hosts the sub-tabs): Notebook, Memory & Conversations, Jupyter, Calculator(+constants), Physics tables, File Chat, Workspaces, Sim/IDE, Orchestration, Test & Review, Training; `labs/report_tab.py` is the **Report Builder** (evidence-grounded docs). |
 | `app.py` | 323 | Launcher / first-boot auto-tune / `main()`. |
-| `panels/startup.py` | 1987 | StartupModelSelectionDialog, FirstBootWizard, HardwareTuningDock. |
+| `panels/startup.py` | 154 | StartupWindow: the models (`model_choice.py`), then how the model fits this computer (`load_fit.py`). |
 | `panels/settings.py` | 628 | Advanced Settings (Agents/Models/**Cognition**/Plugins/Self-Upgrade). |
 | `docks/operator_console_dock.py` | 296 | Governed operator console (proposals/goals/policy/attention). |
 | `widgets/`, `tabs/`, `panels/agent_wizard.py`, `docks/proactive_dock.py` | ~1k | Ollama selector, experimental/world tabs, agent wizard, proactive dock. |

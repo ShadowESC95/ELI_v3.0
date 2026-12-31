@@ -1,6 +1,7 @@
 """FeaturesMixin — 29 EliMainWindow methods (v3 GUI mixin split)."""
 from __future__ import annotations
 from eli.gui.main_window._common import *  # noqa: F401,F403
+from eli.gui.widgets.rows import Fold
 from eli.gui.main_window.widgets import _MiniTelemetryGraph
 
 
@@ -186,10 +187,6 @@ class FeaturesMixin:
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(10)
 
-        title = QLabel("LIVE SYSTEM MONITOR")
-        title.setStyleSheet("color:#60a5fa;font-size:9px;font-weight:700;letter-spacing:0.8px;")
-        layout.addWidget(title)
-
         self.runtime_monitor_summary_label = QLabel("Sampling live CPU, RAM, and VRAM telemetry...")
         self.runtime_monitor_summary_label.setWordWrap(True)
         self.runtime_monitor_summary_label.setStyleSheet("color:#dbeafe;font-size:12px;font-weight:600;")
@@ -214,7 +211,7 @@ class FeaturesMixin:
         grid.setColumnStretch(1, 1)
         layout.addLayout(grid)
 
-        parent_layout.addWidget(card)
+        parent_layout.addWidget(Fold("What this computer is doing now", lambda: card))
 
     def _start_runtime_monitoring(self):
         if self._runtime_stats_timer is not None:

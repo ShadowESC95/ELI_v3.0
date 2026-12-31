@@ -2773,7 +2773,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
                         f"Downloadable: {len(dl)} more"
                         + (f" across {len(langs)} languages" if langs else "")
                         + (f" ({len(en)} English accents)" if en else "")
-                        + ". Say e.g. \"download a British voice\", or open Settings \u25b8 Runtime \u25b8 \"VOICE / TTS\".")
+                        + ". Say e.g. \"download a British voice\", or open Settings \u25b8 Audio \u25b8 \"ELI's voice\".")
             except Exception:
                 log.debug("[LIST_VOICES] catalog summary failed", exc_info=True)
             msg = "\n".join(lines)
@@ -2902,7 +2902,7 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             if not src:
                 msg = ("To make a voice, give me an audio file of it — a .wav, .mp3 or .mp4 "
                        "(a short, clean ~6–20s clip works best). You can also drop the clip "
-                       "straight into the app: Settings ▸ Runtime ▸ \"VOICE / TTS\", where it "
+                       "straight into the app: Settings ▸ Audio ▸ \"Make a voice from a recording\", where it "
                        "says \"Drop an audio/video clip here, or click to browse…\".")
                 return {"ok": False, "action": a, "content": msg, "response": msg}
             import os as _os

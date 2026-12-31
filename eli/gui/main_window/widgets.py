@@ -1,6 +1,9 @@
 """Widgets the main window uses."""
 from __future__ import annotations
+from PySide6.QtWidgets import QAbstractSpinBox
+
 from eli.gui.main_window._common import *  # noqa: F401,F403
+from eli.gui.widgets.rows import QuietWheel
 
 
 class _FlowLayout(QLayout):
@@ -184,6 +187,9 @@ class _ZoomableSettingsView(QGraphicsView):
         super().__init__(parent)
         self._inner = widget
         self._zoom = 1.0
+        QuietWheel(self).watch(widget)
+        for box in widget.findChildren(QAbstractSpinBox):   # a number needs no more than the room for a long one
+            box.setMaximumWidth(box.fontMetrics().averageCharWidth() * 24)
 
         scene = QGraphicsScene(self)
         self._proxy = QGraphicsProxyWidget()

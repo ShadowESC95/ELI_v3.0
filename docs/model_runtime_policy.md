@@ -8,6 +8,7 @@ Only `.gguf` files are selectable by `elix`.
 
 Allowed runtime locations:
 
+- `models/chat/*.gguf`: where ELI downloads chat models
 - `models/*.gguf`
 - `models/gguf/runtime/*.gguf`
 - `models/gguf/eli_phi/*.gguf`
