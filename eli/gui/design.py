@@ -38,6 +38,12 @@ LIGHT = {"ground": "#f4f6fb", "rail": "#eceff6", "text": "#1f2937", "muted": "#5
          "hover": "#e2e7f1", "line": "#d5dbe7"}
 
 
+def colour(name: str):
+    """One of these colours as Qt wants it."""
+    from PySide6.QtGui import QColor
+    return QColor(name)
+
+
 def alpha(colour: str, a: float) -> str:
     c = colour.lstrip("#")
     r, g, b = (int(c[i : i + 2], 16) for i in (0, 2, 4))
@@ -46,9 +52,9 @@ def alpha(colour: str, a: float) -> str:
 
 _PAGES = (
     ("chat", "message", BRAND_A), ("proactive", "sparkles", BRAND_B), ("quick", "bolt", "#facc15"),
-    ("screen", "maximize", "#38bdf8"), ("files", "folder", "#ffd166"), ("labs", "cube", VIOLET),
+    ("screen", "maximize", "#38bdf8"), ("files", "folder", "#ffd166"), ("memory", "layers", "#34d399"), ("labs", "cube", VIOLET),
     ("coding", "code", "#60a5fa"), ("ide", "code", "#60a5fa"), ("tasks", "calendar", GOOD),
-    ("report", "file", "#fb923c"), ("experimental", "target", "#f472b6"), ("world", "star", "#2dd4bf"),
+    ("report", "file", "#fb923c"), ("world", "star", "#2dd4bf"),
     ("audit", "shield", "#ffd166"), ("extensions", "grid", "#a3e635"), ("settings", "settings", MUTED),
     ("habits", "clock", GOOD), ("self-improve", "refresh", VIOLET),
 )

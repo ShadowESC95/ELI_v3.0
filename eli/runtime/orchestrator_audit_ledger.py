@@ -70,6 +70,16 @@ def _signed_fields(base: tuple, source: Any, parent_request_id: Any, chain_v: An
     return base + (source, parent_request_id) if (chain_v or 0) >= 2 else base
 
 
+def _as_first_signed(base: tuple) -> list:
+    """The ways a row can have been signed: as it is read back, or, from before 3.0.203, with a whole confidence or time
+    written without its ".0"."""
+    whole = [i for i in (7, 8) if isinstance(base[i], float) and base[i].is_integer()]
+    ways = [base]
+    for i in whole:
+        ways += [w[:i] + (int(w[i]),) + w[i + 1:] for w in ways]
+    return ways
+
+
 def record_turn(
     *,
     request_id: str = "",
@@ -88,6 +98,7 @@ def record_turn(
     timestamp: Optional[float] = None,
 ) -> int:
     now = float(timestamp or time.time())
+    confidence, elapsed_ms = (None if n is None else float(n) for n in (confidence, elapsed_ms))   # signed as they are read back
     v_ok = 1 if ok else 0
     conn = _connect(db_path)
     try:
@@ -267,9 +278,8 @@ def verify_chain(db_path: Optional[str | Path] = None) -> Dict[str, Any]:
             first_break = {"id": rid, "reason": "downgrade attempt — an older-format row after "
                                                 "a newer one (chain may have been rewritten)"}
             break
-        ordered = _signed_fields(tuple(r[1:12]), r[15], r[17], row_v)
-        recomputed = _chain_signature(stored_prev, ordered, key if row_keyed else None)
-        if recomputed != str(stored_chain):
+        if str(stored_chain) not in (_chain_signature(stored_prev, _signed_fields(way, r[15], r[17], row_v), key if row_keyed else None)
+                                     for way in _as_first_signed(tuple(r[1:12]))):
             first_break = {"id": rid, "reason": "content tampered (a field was edited "
                                                 "after the row was written)"}
             break

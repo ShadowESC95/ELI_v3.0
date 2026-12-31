@@ -1,76 +1,72 @@
-"""New feature (2026-10-02): desktop GUI tab for the orchestrator audit chain
-(eli.runtime.orchestrator_audit_ledger). Previously the only audit view was
-the separate web dashboard — none of the Qt desktop app's screenshots from a
-live session had anywhere to see it.
+"""The Audit page over a real record: what it shows, what it finds, and what it says when the record was changed."""
+import os
+import sqlite3
+import time
 
-A "Stages" column (which of the 12 pipeline stages ran) was in the first
-draft and removed: it was built from a deterministic action+mode rule, not
-from anything confirming each stage actually completed, and would have
-silently shown a plan as a fact. See test_orchestrator_audit_ledger.py's
-test_no_fabricated_stage_mask_column for the schema-level lock.
+import pytest
 
-Qt-coupled GUI module, not directly executable in CI — verified at the
-source-text level (established pattern, see
-test_moe_gpu_layer_print_matches_what_loads.py).
-"""
-from pathlib import Path
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6.QtWidgets")
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from tests._live_gui import live_gui_source
-ROOT = Path(__file__).resolve().parents[1]
+from eli.runtime import orchestrator_audit_ledger as ledger  # noqa: E402
 
 
-def _audit_tab_block() -> str:
-    src = live_gui_source()
-    i = src.index("def refresh_audit_tab(self):")
-    j = src.index("\n    def ", src.index("def create_audit_tab(self):", i))
-    return src[i:j]
+@pytest.fixture
+def page(own_stores):
+    app = QApplication.instance() or QApplication([])
+    ledger.record_turn(request_id="r1", action="PLAY_MEDIA", ok=True, outcome="ok", source="gui", elapsed_ms=2400, confidence=1)
+    ledger.record_turn(request_id="r2", action="OPEN_APP", ok=False, outcome="no such program", source="voice", elapsed_ms=90.5)
+    ledger.record_turn(request_id="r3", action="CHAT", ok=True, outcome="ok", source="gui", parent_request_id="r1")
+    from eli.gui.tabs.audit_tab import RecordPage
+    made = RecordPage()
+
+    def read():
+        made.refresh()
+        end = time.time() + 20
+        while made._reading and time.time() < end:
+            app.processEvents()
+            time.sleep(0.01)
+        assert not made._reading
+    made.read = read
+    read()
+    return made
 
 
-def test_audit_tab_is_registered_in_init_ui():
-    src = live_gui_source()
-    assert "self.create_audit_tab()" in src
+def _cells(page, column):
+    return [page.table.item(i, column).text() for i in range(page.table.rowCount())]
 
 
-def test_audit_tab_reads_the_orchestrator_ledger_not_evidence_ledger():
-    block = _audit_tab_block()
-    assert "orchestrator_audit_ledger" in block
-    assert "verify_chain" in block
-    assert "recent_turns" in block
+def test_every_entry_is_a_row_newest_first_and_the_record_is_whole(page):
+    assert _cells(page, 1) == ["↳ Chat", "Open app", "Play media"]
+    assert _cells(page, 2) == ["ok", "no such program", "ok"]
+    assert _cells(page, 3) == ["", "90 ms", "2.4 s"] and _cells(page, 4) == ["", "", "100%"]
+    assert page.whole.text().startswith("The record is whole: 3 entries checked")
 
 
-def test_audit_tab_shows_an_integrity_banner_and_a_table():
-    block = _audit_tab_block()
-    assert "audit_integrity_label" in block
-    assert "audit_table" in block
-    assert "QTableWidget" in block
+def test_search_result_and_source_narrow_the_rows(page):
+    page.search.setText("open program")
+    assert _cells(page, 1) == ["Open app"]
+    page.search.setText("")
+    page.ended.choose(False)
+    assert _cells(page, 1) == ["Open app"]
+    page.ended.choose(None)
+    page.source.setCurrentIndex(page.source.findData("gui"))
+    assert _cells(page, 1) == ["↳ Chat", "Play media"]
+    page.search.setText("zebra")
+    assert page.table.rowCount() == 0 and page.about.text() == "Nothing in the record fits that."
 
 
-def test_audit_table_columns_cover_only_real_fields():
-    block = _audit_tab_block()
-    i = block.index("setHorizontalHeaderLabels")
-    j = block.index("])", i)
-    header = block[i:j]
-    for col in ("Time", "Request", "Action", "Agents", "Confidence", "Outcome"):
-        assert col in header
-    assert "content" not in header.lower()
-    assert "response" not in header.lower()
-    assert "Stages" not in header
-    assert "Stage" not in header
+def test_a_chosen_row_says_all_that_is_kept_and_stays_chosen(page):
+    page.table.selectRow(1)
+    assert "Request: r2" in page.about.text() and "Result: no such program" in page.about.text()
+    ledger.record_turn(request_id="r4", action="CHAT")
+    page.read()
+    assert page.table.rowCount() == 4 and "Request: r2" in page.about.text()
 
 
-def test_audit_tab_has_refresh_and_verify_actions():
-    block = _audit_tab_block()
-    assert "refresh_audit_tab" in block
-    assert "Verify Chain" in block
-
-
-def test_audit_tab_auto_refreshes_on_a_timer():
-    block = _audit_tab_block()
-    assert "QTimer(self)" in block
-    assert ".start()" in block
-
-
-def test_no_stage_mask_decoder_left_in_the_gui():
-    src = live_gui_source()
-    assert "_decode_stage_mask" not in src
-    assert "stage_mask" not in src
+def test_a_changed_record_is_said_to_be_changed(page):
+    with sqlite3.connect(ledger._default_db_path()) as conn:
+        conn.execute("UPDATE orchestrator_audit SET outcome = 'ok' WHERE request_id = 'r2'")
+    page.read()
+    assert "was changed" in page.whole.text() and "entry 2" in page.whole.text()

@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
+from eli.coding.watch import writing
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -119,10 +120,11 @@ def implement(task: str, plan: Optional[Plan], generate: GenerateFn, *,
         parts.append("\nPREVIOUS ATTEMPT FEEDBACK (fix specifically):\n" + feedback[:1500])
     parts.append("\n" + _IMPLEMENT_RULES.format(lang=language))
     prompt = "\n".join(parts)
-    raw = generate(
-        prompt,
-        system=(f"You are an expert {language} engineer. Output only raw {language} "
-                "code, no markdown, no commentary."),
-        max_tokens=max_tokens, temperature=temperature,
-    ) or ""
+    with writing("Correcting it" if feedback else "Writing the code"):
+        raw = generate(
+            prompt,
+            system=(f"You are an expert {language} engineer. Output only raw {language} "
+                    "code, no markdown, no commentary."),
+            max_tokens=max_tokens, temperature=temperature,
+        ) or ""
     return _strip_code_fences(raw)

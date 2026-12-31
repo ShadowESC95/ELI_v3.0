@@ -4,22 +4,16 @@ from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
 from eli.gui.labs.notebook_tab import _NotebookTab
-from eli.gui.labs.memory_conversations_tab import _MemoryAndConversationsTab
 from eli.gui.labs.jupyter_tab import _JupyterTab
 from eli.gui.labs.calculator_tab import _CalculatorTab
 from eli.gui.labs.physics_tab import _PhysicsTab
 from eli.gui.labs.file_chat_tab import _FileChatTab
 from eli.gui.labs.workspaces_tab import _WorkspacesTab
 from eli.gui.labs.sim_ide_tab import _SimIDETab
-from eli.gui.labs.orchestration_tab import _OrchestrationTab
-from eli.gui.labs.test_review_tab import _TestReviewTab  # noqa: F401
 
 
 class LabsTab(QWidget):
-    """
-    Master Labs widget — tabs: Notebook | Conversations | ELI Memory |
-    Jupyter | Calculator | Physics | Report | File Chat | Workspaces | Sim/IDE
-    """
+    """Tools to work with: a notebook, sums, physics, a file to ask about, workspaces, a Python bench and training."""
 
     def __init__(self, parent_window=None):
         super().__init__(parent_window)
@@ -35,21 +29,11 @@ class LabsTab(QWidget):
             return "(ELI not connected)"
         return generate(prompt) or ""
 
-    def _get_memory(self):
-        pw = self._parent
-        if pw is None:
-            return None
-        return getattr(pw, "_memory", None) or getattr(pw, "memory", None)
-
-    def _get_db_path(self) -> Optional[str]:
-        from eli.core.paths import user_db_path
-        return str(user_db_path())
-
     def _build_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        hdr = QLabel("⚗️  Labs — Scientific Workspace")
+        hdr = QLabel("⚗️  Labs")
         hdr.setStyleSheet(
             "font-size:13px;font-weight:bold;padding:4px 8px;"
             "background:#0a1019;color:#e0e6f0;"
@@ -60,16 +44,8 @@ class LabsTab(QWidget):
         self._inner_tabs.setTabPosition(QTabWidget.TabPosition.North)
         layout.addWidget(self._inner_tabs)
 
-        mem = self._get_memory()
-
         self._notebook_tab = _NotebookTab()
         self._inner_tabs.addTab(self._notebook_tab, "📓 Notebook")
-
-        self._mem_convs_tab = _MemoryAndConversationsTab(
-            memory_adapter=mem,
-            db_path=self._get_db_path(),
-        )
-        self._inner_tabs.addTab(self._mem_convs_tab, "🧠 Memory & Conversations")
 
         self._jupyter_tab = _JupyterTab()
         self._inner_tabs.addTab(self._jupyter_tab, "📓 Jupyter")
@@ -88,18 +64,6 @@ class LabsTab(QWidget):
 
         self._sim_ide_tab = _SimIDETab(eli_callback=self._eli_ask)
         self._inner_tabs.addTab(self._sim_ide_tab, "🔬 Sim / IDE")
-
-        try:
-            self._orchestration_tab = _OrchestrationTab()
-            self._inner_tabs.addTab(self._orchestration_tab, "🧭 Orchestration")
-        except Exception as _orch_err:
-            log.debug(f"[Labs] Orchestration sub-tab unavailable: {_orch_err}")
-        try:
-            _chat_cb = getattr(self._parent, "send_to_chat", None)
-            self._test_review_tab = _TestReviewTab(eli_callback=self._eli_ask, chat_callback=_chat_cb)
-            self._inner_tabs.addTab(self._test_review_tab, "🧪 Test & Review")
-        except Exception as _tr_err:
-            log.debug(f"[Labs] Test & Review sub-tab unavailable: {_tr_err}")
 
         try:
             from eli.gui.tabs.training_tab import TrainingTab

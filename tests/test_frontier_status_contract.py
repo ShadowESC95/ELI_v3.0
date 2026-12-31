@@ -46,5 +46,4 @@ def test_frontier_status_route_and_executor_contract():
     assert "reply_checks" in chatflow
 
     world_labs = report.get("world_labs") or {}
-    assert world_labs.get("experimental_tab_exists") is True
     assert world_labs.get("experimental_root_exists") is True

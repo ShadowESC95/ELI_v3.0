@@ -1,10 +1,15 @@
 """ELI's own code editor for the IDE, on QPlainTextEdit (QScintilla has no PySide6 binding)."""
 
-from PySide6.QtWidgets import QPlainTextEdit, QWidget, QTextEdit
-from PySide6.QtCore import Qt, QRect, QSize
+from pathlib import Path
+from typing import Optional
+
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QSizePolicy, QTextEdit, QWidget
+from PySide6.QtCore import Qt, QRect, QSize, Signal
 from PySide6.QtGui import QColor, QPainter, QTextFormat, QFont, QSyntaxHighlighter, QTextCharFormat
 
 import re
+
+from eli.gui.widgets.rows import button
 
 
 def _fmt(color: str, bold: bool = False, italic: bool = False) -> QTextCharFormat:
@@ -118,6 +123,9 @@ class PyCodeEditor(QPlainTextEdit):
         if highlight:
             self._highlighter = PythonHighlighter(self.document())
 
+    def read_as_python(self, on: bool) -> None:
+        self._highlighter.setDocument(self.document() if on else None)
+
     def _line_number_width(self) -> int:
         digits = max(3, len(str(max(1, self.blockCount()))))
         return 12 + self.fontMetrics().horizontalAdvance("9") * digits
@@ -183,3 +191,80 @@ class PyCodeEditor(QPlainTextEdit):
             self.insertPlainText(indent)
             return
         super().keyPressEvent(event)
+
+
+class FileRow(QWidget):
+    """The file an editor shows: its name, New, Open, Save and Save as. What was written and not saved is asked about first."""
+    opened = Signal(str)    # another file is in the editor: its language in small letters, "" for a new one
+
+    def __init__(self, editor: QPlainTextEdit):
+        super().__init__()
+        self._editor = editor
+        self.path: Optional[Path] = None
+        across = QHBoxLayout(self)
+        across.setContentsMargins(0, 0, 0, 0)
+        self.name = QLabel()
+        self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        across.addWidget(self.name, 1)
+        for words, does in (("New", self.new), ("Open", self.open), ("Save", self.save), ("Save as", self.save_as)):
+            across.addWidget(button(words, does))
+        editor.document().modificationChanged.connect(lambda _: self._named())
+        self._named()
+
+    def _named(self) -> None:
+        self.name.setText((self.path.name if self.path else "Not saved yet") + (" •" if self._editor.document().isModified() else ""))
+        self.name.setToolTip(str(self.path or ""))
+
+    def show_path(self, path) -> None:
+        """What the editor holds is what is in `path`."""
+        self.path = Path(path) if path else None
+        self._editor.document().setModified(False)
+        self._named()
+
+    def _may_go(self) -> bool:
+        if not self._editor.document().isModified() or not self._editor.toPlainText().strip():
+            return True
+        kinds = QMessageBox.StandardButton
+        said = QMessageBox.question(self, "Not saved", "Save what is in the editor first?", kinds.Save | kinds.Discard | kinds.Cancel)
+        return said == kinds.Discard or (said == kinds.Save and self.save())
+
+    def new(self) -> None:
+        if self._may_go():
+            self._editor.setPlainText("")
+            self.show_path(None)
+            self.opened.emit("")
+
+    def open(self) -> None:
+        if self._may_go():
+            path, _ = QFileDialog.getOpenFileName(self, "Open a file", str(self.path.parent) if self.path else "")
+            if path:
+                self.load(Path(path))
+
+    def load(self, path: Path) -> None:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as failure:
+            QMessageBox.critical(self, "Could not open it", str(failure))
+            return
+        self._editor.setPlainText(text)
+        self.show_path(path)
+        from eli.execution.effectors.coding import _EXTENSION_LANGUAGE
+        self.opened.emit(_EXTENSION_LANGUAGE.get(path.suffix.lower(), "").lower())
+
+    def save(self) -> bool:
+        if self.path is None:
+            return self.save_as()
+        try:
+            self.path.write_text(self._editor.toPlainText(), encoding="utf-8")
+        except OSError as failure:
+            QMessageBox.critical(self, "Could not save it", str(failure))
+            return False
+        self.show_path(self.path)
+        return True
+
+    def save_as(self) -> bool:
+        path, _ = QFileDialog.getSaveFileName(self, "Save as", str(self.path or ""))
+        if not path:
+            return False
+        self.path = Path(path)
+        return self.save()

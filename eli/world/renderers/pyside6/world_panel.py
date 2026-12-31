@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, Tuple
 
-from PySide6.QtCore import QTimer
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
-    QFrame, QGraphicsView, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QFrame, QGraphicsView, QGridLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
+from eli.gui import design
 from eli.gui.widgets.eli_face import EliFaceWidget
+from eli.gui.widgets.rows import Fold
 from eli.world.local_world_bridge import append_event, get_world_state
 from eli.world.renderers.pyside6.world_scene import EliWorldScene
 from eli.utils.log import get_logger
@@ -44,8 +46,19 @@ def _recent_lines(rows: Iterable[Dict[str, Any]], *, limit: int = 6) -> str:
     for row in list(rows or [])[-limit:]:
         kind = row.get("event_type") or row.get("action_type") or "entry"
         summary = row.get("summary") or row.get("reason") or row.get("room") or ""
-        out.append(f"- {kind}: {_sentence(summary, 'No summary')}")
+        out.append(f"- {str(kind).replace('_', ' ')}: {_sentence(summary, 'No summary')}")
     return "\n".join(out) if out else "No recent world events recorded."
+
+
+_INK = "#101410"   # on the pale cards
+
+
+class _Map(QGraphicsView):
+    """The house, always whole in the room there is."""
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
 
 class EliWorldPanel(QWidget):
@@ -65,14 +78,15 @@ class EliWorldPanel(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.scene = EliWorldScene()
-        self.view = QGraphicsView(self.scene)
+        self.view = _Map(self.scene)
+        self.view.setFrameShape(QFrame.Shape.NoFrame)
+        self.view.setBackgroundBrush(QColor(design.INK))
         self.view.setRenderHints(QPainter.Antialiasing)
         self.status = QLabel("Eli's World: initializing")
-        self.status.setStyleSheet("font-weight: 800; color: #253225;")
+        self.status.setStyleSheet(f"font-weight: 800; font-size: 15px; color: {design.TEXT};")
 
         self.summary = QLabel("")
         self.summary.setWordWrap(True)
-        self.summary.setStyleSheet("font-size: 14px; color: #263025;")
         self.identity = QLabel("")
         self.identity.setWordWrap(True)
         self.objects = QLabel("")
@@ -82,7 +96,6 @@ class EliWorldPanel(QWidget):
         self.bars: Dict[str, QProgressBar] = {}
         self._tone_label = QLabel("Tone: —")
         self._tone_label.setWordWrap(True)
-        self._tone_label.setStyleSheet("font-size: 12px; color: #3a4030;")
         self._eli_face = EliFaceWidget(self, poll_tone=True, size=140)
 
         root = QHBoxLayout(self)
@@ -104,14 +117,7 @@ class EliWorldPanel(QWidget):
         content = QWidget()
         layout = QVBoxLayout(content)
 
-        face_card = QFrame()
-        face_card.setStyleSheet(
-            "QFrame { background: #f8f5e8; border: 1px solid #c8bea2; border-radius: 12px; padding: 8px; }"
-        )
-        face_layout = QVBoxLayout(face_card)
-        face_heading = QLabel("ELI — Live Expression")
-        face_heading.setStyleSheet("font-weight: 800; font-size: 13px; color: #303620;")
-        face_layout.addWidget(face_heading)
+        face_card, face_layout = self._sheet("ELI's face")
         face_row = QHBoxLayout()
         face_row.addWidget(self._eli_face)
         face_col = QVBoxLayout()
@@ -121,63 +127,52 @@ class EliWorldPanel(QWidget):
         face_layout.addLayout(face_row)
         layout.addWidget(face_card)
 
-        layout.addWidget(self._card("Where ELI Is", self.summary))
+        layout.addWidget(self._card("Where ELI is", self.summary))
         layout.addWidget(self._awareness_card())
-        layout.addWidget(self._card("Active Room Objects", self.objects))
-        layout.addWidget(self._card("Recent World Changes", self.recent))
-        layout.addWidget(self._card("Identity And Rules", self.identity))
-        layout.addWidget(self._manual_event_card())
+        layout.addWidget(self._card("Things in the rooms", self.objects))
+        layout.addWidget(self._card("What happened lately", self.recent))
+        layout.addWidget(self._card("What ELI is for, and its rules", self.identity))
+        layout.addWidget(Fold("Try an event", self._manual_event_card))
         layout.addStretch()
 
         scroll.setWidget(content)
         outer.addWidget(scroll, 1)
         return side
 
-    def _card(self, title: str, body: QLabel) -> QFrame:
+    @staticmethod
+    def _sheet(title: str) -> Tuple[QFrame, QVBoxLayout]:
+        """A pale card with black writing, and the column its content goes in."""
         frame = QFrame()
-        frame.setStyleSheet(
-            "QFrame { background: #f4f0de; border: 1px solid #c8bea2; border-radius: 12px; padding: 8px; }"
-            "QLabel { color: #2c3026; }"
-        )
+        frame.setObjectName("worldCard")
+        frame.setStyleSheet(f"QFrame#worldCard {{ background: #f4f0de; border: 1px solid #c8bea2; border-radius: 12px; }}"
+                            f"QFrame#worldCard QLabel {{ color: {_INK}; background: transparent; border: none; }}")
         layout = QVBoxLayout(frame)
+        layout.setContentsMargins(14, 10, 14, 12)
         heading = QLabel(title)
-        heading.setStyleSheet("font-weight: 800; font-size: 13px; color: #303620;")
+        heading.setStyleSheet("font-weight: 800; font-size: 14px;")
         layout.addWidget(heading)
+        return frame, layout
+
+    def _card(self, title: str, body: QLabel) -> QFrame:
+        frame, layout = self._sheet(title)
         layout.addWidget(body)
         return frame
 
     def _awareness_card(self) -> QFrame:
-        frame = QFrame()
-        frame.setStyleSheet(
-            "QFrame { background: #eef2e5; border: 1px solid #bdccb3; border-radius: 12px; padding: 8px; }"
-        )
-        layout = QVBoxLayout(frame)
-        heading = QLabel("Awareness Gauges")
-        heading.setStyleSheet("font-weight: 800; font-size: 13px; color: #303620;")
-        layout.addWidget(heading)
-        for key, label in self.BAR_KEYS:
-            row = QHBoxLayout()
-            text = QLabel(label)
-            text.setMinimumWidth(132)
-            bar = QProgressBar()
-            bar.setRange(0, 100)
-            self.bars[key] = bar
-            row.addWidget(text)
-            row.addWidget(bar)
-            layout.addLayout(row)
+        frame, layout = self._sheet("Awareness gauges")
+        grid = QGridLayout()
+        grid.setColumnStretch(1, 1)
+        for i, (key, label) in enumerate(self.BAR_KEYS):
+            self.bars[key] = QProgressBar()
+            self.bars[key].setRange(0, 100)
+            grid.addWidget(QLabel(label), i, 0)
+            grid.addWidget(self.bars[key], i, 1)
+        layout.addLayout(grid)
         return frame
 
     def _manual_event_card(self) -> QFrame:
-        frame = QFrame()
-        frame.setStyleSheet(
-            "QFrame { background: #eee6d2; border: 1px solid #c8b98d; border-radius: 12px; padding: 8px; }"
-        )
-        layout = QVBoxLayout(frame)
-        heading = QLabel("Safe Symbolic Events")
-        heading.setStyleSheet("font-weight: 800; font-size: 13px; color: #303620;")
-        layout.addWidget(heading)
-        layout.addWidget(QLabel("These buttons alter only Eli's symbolic world state and event log."))
-
+        frame, layout = self._sheet("Try an event")
+        layout.addWidget(QLabel("These change only this picture of ELI's world and its record."))
         buttons = [
             ("Reflect", lambda: self.inject("reflection", "Manual reflection event.", {"depth": 0.75})),
             ("Mark Memory Fog", lambda: self.inject("memory_uncertainty", "Manual memory uncertainty event.", {})),
@@ -188,10 +183,12 @@ class EliWorldPanel(QWidget):
             ("Task Complete", lambda: self.inject("task_completed", "Manual task-completed event.", {})),
             ("Refresh", self.refresh),
         ]
-        for label, fn in buttons:
+        grid = QGridLayout()
+        for i, (label, fn) in enumerate(buttons):
             button = QPushButton(label)
             button.clicked.connect(fn)
-            layout.addWidget(button)
+            grid.addWidget(button, i // 2, i % 2)
+        layout.addLayout(grid)
         return frame
 
     def inject(self, event_type: str, summary: str, payload: Dict[str, Any]) -> None:
@@ -227,15 +224,13 @@ class EliWorldPanel(QWidget):
             awareness = state.get("awareness", {})
             room = str(avatar.get("room") or "core_room")
             room_name = _room_name(room, state)
-            activity = avatar.get("activity") or "standing_by"
-            expression = avatar.get("expression") or "neutral"
-            posture = avatar.get("posture") or "idle"
+            activity, expression, posture = (str(avatar.get(what) or usual).replace("_", " ") for what, usual in
+                                             (("activity", "standing by"), ("expression", "neutral"), ("posture", "idle")))
 
-            self.status.setText(f"Eli's World: {room_name} | {activity} | {expression}")
+            self.status.setText(f"ELI is in the {room_name}, {activity}")
             self.summary.setText(
-                f"ELI is currently in {room_name}.\n"
-                f"Activity: {activity}. Expression: {expression}. Posture: {posture}.\n"
-                f"Room purpose: {_room_purpose(room, state)}"
+                f"{room_name}: {_room_purpose(room, state)}\n"
+                f"Doing: {activity}. Face: {expression}. Posture: {posture}."
             )
             for key, _label_text in self.BAR_KEYS:
                 bar = self.bars.get(key)
@@ -248,12 +243,8 @@ class EliWorldPanel(QWidget):
             try:
                 from eli.cognition import tone_adaptor as _ta
                 cur = _ta.current_tone()
-                self._tone_label.setText(
-                    f"Tone: {cur.get('tone', 'neutral')} "
-                    f"(read: {cur.get('detected', 'neutral')}, "
-                    f"conf {float(cur.get('confidence', 0)):.2f}, "
-                    f"via {cur.get('source', 'auto')})"
-                )
+                self._tone_label.setText(f"It speaks in a {cur.get('tone', 'neutral')} tone.\n"
+                                         f"You sound {cur.get('detected', 'neutral')} to it.")
             except Exception:
                 log.debug("world_panel tone label skipped", exc_info=True)
         except Exception as exc:

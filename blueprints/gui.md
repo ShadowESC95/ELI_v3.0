@@ -1,6 +1,6 @@
 # ELI GUI
 
-`eli/gui/` — 27.0k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6 desktop app (with a
+`eli/gui/` — 25.3k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6 desktop app (with a
 Qt-binding compat shim), plus a first-boot launcher and a large scientific
 "Labs" workspace.
 
@@ -13,22 +13,21 @@ colour each (`design.page_look`; Ctrl+B narrows it to the icons):
 flowchart TD
     W([ELI window]) --> T{main pages}
     T --> Chat[Chat]
-    T --> Pro[Proactive · Suggestions · Summaries · Insights ·<br/>Habits · Self-Improve · Memory]
+    T --> Pro[Proactive · Waiting for you · Habits · Suggestions ·<br/>Summaries · Insights · Self-Improve · Memory]
     T --> QA[Quick Actions]
     T --> Scr[Screen]
     T --> Fil[Files]
-    T --> Labs[Labs · 11 sub-tabs]
-    T --> Cod[Coding]
+    T --> Mem[Memory · what was said and what is remembered]
+    T --> Labs[Labs · 8 sub-tabs]
+    T --> Cod[Coding · Code · Test and review ELI]
     T --> Tsk[Tasks · what ELI works through by itself, and all background jobs]
     T --> Rep[Report Builder]
-    T --> Exp[Experimental · read-only workbench]
     T --> Wld[Eli's World]
-    T --> Aud[Audit]
+    T --> Aud[Audit · What ELI did ·<br/>How the last answer was made]
     T --> Ext[Extensions]
-    T --> Set[Settings · Models · Runtime · Generation · Reasoning ·<br/>Identity · Audio · Application ·<br/>Agents · Gaze · Web Server · Advanced]
-    Labs --> L1[Notebook · Memory & Conversations · Jupyter · Calculator · Physics]
+    T --> Set[Settings · Models · Runtime · Reasoning ·<br/>Identity · Audio · Application ·<br/>Agents · Gaze · Web Server · Advanced]
+    Labs --> L1[Notebook · Jupyter · Calculator · Physics]
     Labs --> L2[File Chat · Workspaces · Sim/IDE]
-    Labs --> L3[Orchestration · Test & Review<br/>dev/diagnostic tools]
     Labs --> L4[Training · LoRA wizard]
     Set --> S2[Advanced dialog · Agents · Models · Cognition ·<br/>Marketplace · Self-Upgrade]
     Ext --> E1[Overview · Browse · Installed · Permissions ·<br/>MCP servers · Sources · Settings]
@@ -41,19 +40,19 @@ flowchart TD
 | 🎓 **Training** | Labs sub-tab | four-step LoRA wizard: Hardware → Target → Data → Train |
 | 🛒 **Marketplace** | Extensions tab; also shown under Settings | community plugins: browse, verify, scan, install, permissions, sources |
 | **Permission dialog** | anywhere | Android-style consent: Allow once · Always allow · Not now · Never allow |
-| 🎯 **Eval board** / ⚖️ **Eval + judge** | Labs ▸ Test & Review | behaviour regression board, run in-process |
+| 🎯 **Eval board** / ⚖️ **Eval + judge** | Coding ▸ Test and review ELI | behaviour regression board, run in-process |
 
 ## Files
 
 | File | LOC | Role |
 |---|---:|---|
-| `app.py` | 323 | launcher, load plan for the chosen model, entry `main()` |
-| `main_window/window.py` | 894 | `EliMainWindow` and `main()`, composed from the mixins below |
-| `main_window/_mixins/settings_model.py` | 2836 | settings pages and model loading |
-| `main_window/_mixins/chrome_io.py` | 1830 | window chrome, input/output plumbing |
-| `main_window/_mixins/tabs.py` | 1191 | builds the main tabs |
+| `app.py` | 325 | launcher, load plan for the chosen model, entry `main()` |
+| `main_window/window.py` | 846 | `EliMainWindow` and `main()`, composed from the mixins below |
+| `main_window/_mixins/settings_model.py` | 2178 | settings pages and model loading |
+| `main_window/_mixins/chrome_io.py` | 1806 | window chrome, input/output plumbing |
+| `main_window/_mixins/tabs.py` | 1062 | builds the main tabs |
 | `main_window/_mixins/conversation.py` | 1502 | chat turn handling; commands that need no model (`_run_now`) |
-| `main_window/_mixins/features.py` | 741 | feature toggles and panels |
+| `main_window/_mixins/features.py` | 737 | feature toggles and panels |
 | `main_window/models.py` | 203 | `LocalModelManager`, `OllamaModelManager` |
 | `main_window/adapters.py` | 96 | `CentralMemoryAdapter`, `ExecutorBridge` |
 | `main_window/widgets.py`, `_common.py` | 450, 555 | shared widgets and helpers |
@@ -173,11 +172,35 @@ for are done, and the step that waits for an answer.
 The same answers can be given in the chat ("yes", "always", "no", "undo that"), and "how is the task going?" shows the
 steps there. The lower table holds background and scheduled jobs.
 
+## Coding (`coding_tab.py`)
+
+The code in an editor on the left, with its file row (New, Open, Save, Save as: `code_editor.FileRow`, shared with
+Labs ▸ Sim/IDE), its language and **Run**; ELI beside it on the right.
+
+| Button | What it does |
+|---|---|
+| **Ask** (Enter) | ELI answers beside the code. The code stays as it is. |
+| **Change the code** | ELI writes the change into the editor while the user watches. A part marked first is the only part that changes. **Put mine back** returns the user's own code. An answer that breaks off, or is stopped, changes nothing. |
+| **Write and test** | The coding agent (`coding_agent.md`) plans, writes, runs, tests and corrects. Each stage is said and its code is seen as it is written (`coding/watch.py`). It is also a job in Tasks. |
+| **Fix it** | Shown when the last run went wrong: hands ELI the code and what the run said. |
+| **Stop** | Ends either at the next word. |
+
+**Run** uses the coding sandbox (`coding/sandbox.py`): no internet, and it can write only in a folder of its own. The model is asked by
+`coding/talk.py`, with as much of the talk so far as fits; code too long for the loaded model is refused with a
+line saying to mark a part.
+
+The second page, **Test and review ELI**, runs ELI's own tests and its behaviour board.
+
+## Audit (`tabs/audit_tab.py`)
+
+**What ELI did**: a row for each entry of `runtime/orchestrator_audit_ledger.py`, searched and filtered by result and
+source; a chosen row shows all that is kept of it. The line above says whether the record is whole. It is checked off
+the window's thread when the page opens, every 15 seconds while it shows, and on **Check again**. **How the last answer was made**: the agents of the last turn, by layer.
+
 ## Labs workspace (`labs/`)
 
-The "scientific workspace" tab (`labs/container.py` builds it) with **11 sub-tabs**: Notebook, Memory &
-Conversations, Jupyter, Calculator, Physics constants, File Chat, Workspaces,
-Sim/IDE, **Orchestration**, **Test & Review**, **Training**. (Report Builder is its own main tab; Orchestration and Test & Review live in Labs as developer and diagnostic tools.) This is the research-bench surface (reflects whatever technical/research work
+The "scientific workspace" tab (`labs/container.py` builds it) with **8 sub-tabs**: Notebook, Jupyter,
+Calculator, Physics constants, File Chat, Workspaces, Sim/IDE, **Training**. (Report Builder and Memory are main tabs; Test and review is in Coding, the orchestration view in Audit.) This is the research-bench surface (reflects whatever technical/research work
 the active user does, surfaced dynamically from their own data).
 
 ### Labs ▸ 🎓 Training (`tabs/training_tab.py`)
@@ -205,7 +228,7 @@ timeout that **denies** if the GUI never answers.
 - `panels/startup.py` — the start-up window, in two steps; `panels/model_choice.py` is also Settings ▸ Models.
 - `panels/agent_wizard.py` — edit agent metadata via `AgentSpec`.
 - `docks/operator_console_dock.py`, `docks/proactive_dock.py`.
-- `widgets/ollama_model_selector.py`, `tabs/experimental_tab.py`, `tabs/eli_world_tab.py`.
+- `widgets/ollama_model_selector.py`, `tabs/eli_world_tab.py`.
 
 ## Honest assessment
 

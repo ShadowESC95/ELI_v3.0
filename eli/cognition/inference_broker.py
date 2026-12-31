@@ -455,7 +455,9 @@ class InferenceBroker:
         *,
         retry: bool = True,
         background: bool = False,
+        on_text=None,
     ) -> str:
+        """`on_text` is given the answer piece by piece while it is written, and ends it by returning True."""
         if not self.gguf_ready:
             raise RuntimeError("GGUF model not ready")
         global _last_foreground_ts, _last_foreground_duration
@@ -495,10 +497,10 @@ class InferenceBroker:
         from contextlib import nullcontext
         try:
             with gi.as_background() if background else nullcontext():
-                response = self._call(prompt, system, max_tokens, temperature, top_p)
+                response = self._call(prompt, system, max_tokens, temperature, top_p, on_text)
                 if (not response or _is_think_only(response)) and retry and not _held_back(gi):
                     with gi.force_no_think():
-                        response = self._call(prompt, system, max_tokens, temperature, top_p)
+                        response = self._call(prompt, system, max_tokens, temperature, top_p, on_text)
         finally:
             if not background:
                 _now = _time.monotonic()
@@ -511,17 +513,19 @@ class InferenceBroker:
             raise RuntimeError("GGUF returned empty response after retry")
         return response
 
-    def _call(self, prompt, system, max_tokens, temperature, top_p) -> str:
+    def _call(self, prompt, system, max_tokens, temperature, top_p, on_text=None) -> str:
         gi = self._gguf
         gen_fn = getattr(gi, "generate", None)
         if callable(gen_fn):
             chunks = []
             for chunk in gen_fn(prompt, system=system, max_tokens=max_tokens,
-                                temperature=temperature, stream=False):
+                                temperature=temperature, stream=on_text is not None):
                 if isinstance(chunk, dict):
                     chunks.append(chunk.get("response") or chunk.get("token") or "")
                 else:
                     chunks.append(str(chunk) or "")
+                if on_text is not None and on_text(chunks[-1]):
+                    break
             return "".join(chunks).strip()
         cc_fn = getattr(gi, "chat_completion", None)
         if callable(cc_fn):

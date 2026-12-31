@@ -191,3 +191,27 @@ def test_flush_reports_a_drained_queue(ledger_db):
     L.record_turn_async(request_id="f1", db_path=ledger_db)
     assert L.flush(timeout=10.0) is True
     assert L.recent_turns(limit=5, db_path=ledger_db)[0]["request_id"] == "f1"
+
+
+def test_a_whole_number_is_signed_as_it_is_read_back(tmp_path, monkeypatch):
+    """elapsed_ms=300 was signed as "300" and read back as "300.0": an untouched record was called tampered."""
+    from eli.runtime import orchestrator_audit_ledger as ledger
+    monkeypatch.setenv("ELI_AUDIT_HMAC_KEY", "k")
+    db = tmp_path / "audit.sqlite3"
+    ledger.record_turn(action="CHAT", confidence=1, elapsed_ms=300, db_path=db)
+    assert ledger.verify_chain(db)["ok"]
+
+
+def test_a_row_signed_with_whole_numbers_before_still_checks_and_a_change_to_it_does_not(tmp_path, monkeypatch):
+    import sqlite3
+    from eli.runtime import orchestrator_audit_ledger as ledger
+    monkeypatch.setenv("ELI_AUDIT_HMAC_KEY", "k")
+    db = tmp_path / "audit.sqlite3"
+    ledger.record_turn(action="CHAT", confidence=1, elapsed_ms=300, timestamp=5.5, db_path=db)
+    old = ledger._chain_signature(ledger._GENESIS, (5.5, "", "", "", "CHAT", "", "", 1, 300, 1, "", "", ""), b"k")
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE orchestrator_audit SET chain_sig = ?", (old,))
+    assert ledger.verify_chain(db)["ok"]
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE orchestrator_audit SET elapsed_ms = 301")
+    assert not ledger.verify_chain(db)["ok"]

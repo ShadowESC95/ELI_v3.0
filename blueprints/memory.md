@@ -29,7 +29,7 @@ internals), with live counts for each layer.
 
 | File | Lines | Role |
 |---|---:|---|
-| `memory.py` | 4,609 | the `Memory` class (95 public methods), schema, `DBPaths`, upkeep, module facade |
+| `memory.py` | 4,606 | the `Memory` class (95 public methods), schema, `DBPaths`, upkeep, module facade |
 | `policy.py` | 352 | pure storage-policy functions (origin, dedupe key, strength, archive, merge) |
 | `retrieval.py` | 411 | shared turn retrieval (`retrieve_for_turn`), turn cache, time window (turns and executed actions) |
 | `claims.py` | 974 | dated claims about the user: valid-from and valid-to, learned-at, supersession |

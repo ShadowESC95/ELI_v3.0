@@ -16,6 +16,7 @@ import symtable
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional
 
+from eli.coding.watch import stage
 from eli.coding.sandbox import run_code, RunResult
 from eli.coding.bug_memory import classify_bug, BugDiagnosis
 from eli.utils.log import get_logger
@@ -191,6 +192,7 @@ def verify_candidate(cand: Candidate, *, tests: Optional[str] = None,
         cand.syntax_ok = None
 
     if require_run:
+        stage("Running it")
         res = run_code(cand.code, cand.language, timeout=run_timeout)
         cand.run_result = res
         cand.runs_clean = {"passed": True, "failed": False}.get(res.verdict)

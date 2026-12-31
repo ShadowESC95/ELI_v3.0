@@ -19,7 +19,7 @@ class _OrchestrationTab(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         lay = QVBoxLayout(self)
-        hdr = QLabel("🧭 Agent DAG — live wiring + last-turn trace")
+        hdr = QLabel("The agents of the last answer, layer by layer")
         hdr.setStyleSheet("font-weight:bold;padding:2px;")
         lay.addWidget(hdr)
         self._summary = QLabel("(no dispatch recorded yet — talk to ELI first)")

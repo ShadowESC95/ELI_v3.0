@@ -11,7 +11,7 @@ source tree at 3.0.202; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **216,412 lines across 668 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
+> **215,050 lines across 674 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
 > 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
@@ -37,21 +37,21 @@ source tree at 3.0.202; where something is only true at runtime it is marked *(r
 
 | Package | Lines | Files | Role |
 |---|---:|---:|---|
-| `eli/runtime` | 35,895 | 102 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
+| `eli/runtime` | 35,901 | 102 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
 | `eli/execution` | 23,423 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 245 supported); `routing/` the intent stages `route()` delegates to |
-| `eli/gui` | 26,951 | 69 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, the start-up window |
-| `eli/cognition` | 26,698 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
+| `eli/gui` | 25,333 | 72 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, the start-up window |
+| `eli/cognition` | 26,710 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
 | `eli/kernel` | 14,854 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
-| `eli/core` | 13,635 | 38 | netguard, paths, settings, hardware profile, load plan, model download, full control |
-| `eli/perception` | 14,962 | 36 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
-| `eli/memory` | 10,321 | 12 | SQLite, FTS5, FAISS, knowledge graph, claims, document index, storage policy |
-| `eli/world` | 7,919 | 36 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
+| `eli/core` | 13,731 | 39 | netguard, paths, settings, hardware profile, load plan, model download, full control |
+| `eli/perception` | 14,963 | 36 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
+| `eli/memory` | 10,318 | 12 | SQLite, FTS5, FAISS, knowledge graph, claims, document index, storage policy |
+| `eli/world` | 7,911 | 36 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
 | `eli/plugins` | 6,115 | 33 | Plugin manager, marketplace client, bundled plugins |
-| `eli/tools` | 5,948 | 25 | Image engine, news, capability registry, document tools |
+| `eli/tools` | 5,944 | 25 | Image engine, news, capability registry, document tools |
 | `eli/planning` | 5,631 | 24 | Proactive daemon, habit scheduler, job, proposal and attention queues |
 | `eli/learning` | 3,454 | 12 | LoRA self-training pipeline |
 | `eli/integrations` | 4,145 | 18 | Ollama client, MCP client and server, cross-platform media, MPRIS |
-| `eli/coding` | 2,453 | 14 | `CodeAgent`: plan → search → verify → repair |
+| `eli/coding` | 2,609 | 16 | `CodeAgent`: plan → search → verify → repair |
 | `eli/licensing` | 4,657 | 26 | Licence activation, machine id, trial and tier gating. An activated key is also kept in the shared ELI key folder (`~/.config/eli-keys/<product>.key`, `ELI_KEYS_DIR`), which ELI VR reads too, and a key found there is taken up; a key is entered from the bundle chooser or the Bundles menu ("Enter a licence key…") |
 | `eli/utils` | 2,869 | 7 | Logging, platform compatibility |
 | `eli/setup` | 1,223 | 8 | Installer, hardware policy, first-run wizard |
@@ -67,9 +67,9 @@ source tree at 3.0.202; where something is only true at runtime it is marked *(r
 The largest files: `eli/kernel/engine.py` (5,247 lines, plus 8,057 lines in the
 `kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,255:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
-`api/server.py` (5,831), `eli/memory/memory.py` (4,609), `eli/cognition/agent_bus.py` (3,445),
-`eli/cognition/gguf_inference.py` (3,417), `eli/core/hardware_profile.py` (2,930),
-`eli/gui/labs/report_tab.py` (3,089) and `eli/perception/audio_stt.py` (2,835).
+`api/server.py` (5,831), `eli/memory/memory.py` (4,606), `eli/cognition/agent_bus.py` (3,445),
+`eli/cognition/gguf_inference.py` (3,419), `eli/core/hardware_profile.py` (2,930),
+`eli/gui/labs/report_tab.py` (3,084) and `eli/perception/audio_stt.py` (2,835).
 
 ---
 
@@ -582,7 +582,7 @@ books are not found for them. A client that says it keeps the records it was sen
 
 PySide6 (LGPL). `main_window/` (`window.py` builds `EliMainWindow` from the mixins in `_mixins/`; `models.py`, `adapters.py`, `widgets.py`), `app.py` (boot), `labs/` (the Labs sub-tabs), `panels/` (`startup.py`, `model_choice.py`, `load_fit.py`: the
 start-up window; `gpu_pack.py`, `hardware_dock.py`, `settings.py`, `agent_wizard.py`,
-`permission_dialog.py`), `tabs/` (`eli_world_tab.py`, `experimental_tab.py`,
+`permission_dialog.py`), `tabs/` (`eli_world_tab.py`, `audit_tab.py`,
 `tasks_tab.py`, `training_tab.py`, `extensions_tab.py`), `docks/` (operator console,
 proactive dock), `widgets/` (animated face, voice downloader, Ollama selector). PySide6 only.
 

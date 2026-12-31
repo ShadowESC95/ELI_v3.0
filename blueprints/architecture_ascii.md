@@ -14,7 +14,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ╔══════════════════════════════════════════════════════════════════════════════════╗
 ║                                ELI — FULL ARCHITECTURE                             ║
 ║                100% local  ·  offline-by-default  ·  model-agnostic                ║
-║               216,412 LOC · 668 files · desktop GUI + web app server               ║
+║               215,050 LOC · 674 files · desktop GUI + web app server               ║
 ╚══════════════════════════════════════════════════════════════════════════════════╝
 
 ┌─ PRESENTATION ────────────────────────────────────────────────────────────────────┐
@@ -133,7 +133,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ## C. Module tree (LOC · key files · role)
 
 ```
-eli/  (216,412 LOC, 668 files)  ·  api/server.py  (FastAPI web app + dashboard)
+eli/  (215,050 LOC, 674 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │
 ├── __main__.py ················ entry dispatch (GUI | --headless)
 │
@@ -185,7 +185,7 @@ eli/  (216,412 LOC, 668 files)  ·  api/server.py  (FastAPI web app + dashboard)
 ├── planning/           5.6k ─── proactivity (24 files)
 │   ├── proactive_daemon.py · habits_scheduler.py · habits.py · jobqueue_cli.py
 │
-├── coding/             2.5k ─── CodeAgent (plan→search→verify→repair, 14 files)
+├── coding/             2.6k ─── CodeAgent (plan→search→verify→repair, 16 files)
 │
 ├── learning/           3.5k ─── LoRA self-training (12 files)
 │   ├── lora_trainer.py · lora_eval.py · lora_trainer_guard.py · dataset_builder.py · dataset_filters.py
@@ -198,14 +198,14 @@ eli/  (216,412 LOC, 668 files)  ·  api/server.py  (FastAPI web app + dashboard)
 ├── world/              7.9k ─── EliWorld (world_event_bus, local_world_bridge, building,
 │                                games, urges; spatial_feed + shown: the feed a body reads)
 │
-├── core/              13.6k ─── infra
+├── core/              13.7k ─── infra
 │   ├── netguard.py            offline failsafe + allow_network()
 │   ├── paths.py · portable_paths.py · legacy_paths.py · model_folders.py
 │   ├── runtime_settings.py · config.py · grounding.py
 │   ├── hardware_profile.py · startup_hardware_optimizer.py · load_plan.py
 │   ├── model_download.py
 │
-├── gui/               27.0k ─── PySide6 desktop
+├── gui/               25.3k ─── PySide6 desktop
 │   ├── main_window/ (the window) · labs/ · app.py
 │   └── panels/  (startup.py · model_choice.py · load_fit.py: the start-up window; hardware_dock.py)
 │

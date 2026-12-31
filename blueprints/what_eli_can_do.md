@@ -21,7 +21,7 @@ and **nothing leaves your device unless you explicitly allow it.**
 Here's the part most "AI assistants" can't say: it's *yours*. A fully local,
 embodied desktop AI you actually own — **246 capabilities** (246 routable or executor-backed
 by voice or text), a 15-agent reasoning bus, persistent memory, and full
-voice/vision/gaze control, in ~216,412 lines of Python in `eli/`. One machine, your data, no landlord. (The
+voice/vision/gaze control, in ~215,050 lines of Python in `eli/`. One machine, your data, no landlord. (The
 capability count is read live from the manifest each boot, so it grows as ELI
 does. Auto-generated action reference: `capabilities_and_actions.md`.)
 
@@ -258,19 +258,19 @@ chat is still made here.
 | Tab | What it's for |
 |---|---|
 | 💬 **Chat** | The main conversation + voice, with reasoning-mode and Net toggles. |
-| 🎯 **Proactive** | 6 sub-tabs: Suggestions, Summaries, Insights, Habits, Self-Improve, Memory. |
+| 🎯 **Proactive** | 7 sub-tabs: Waiting for you, Habits, Suggestions, Summaries, Insights, Self-Improve, Memory. |
 | ⚡ **Quick Actions** | A drag-and-drop board of one-click actions. |
 | 🖥️ **Screen** | Screen control, capture, and analysis. |
 | 📂 **Files** | Browse, act on, and **convert** files (any format). |
-| 🔬 **Labs** | Scientific + developer workspace — 11 sub-tabs: Notebook, Memory & Conversations, Jupyter, Calculator, Physics, File Chat, Workspaces, Sim/IDE, **Orchestration**, **Test & Review**, **Training**. |
-| 🧩 **Coding** | Write, run, and have ELI fix/explain code. (All background jobs are listed in the Tasks tab.) |
+| 🧠 **Memory** | What was said and what ELI remembers: search, read, add, export. |
+| 🔬 **Labs** | Scientific workspace — 8 sub-tabs: Notebook, Jupyter, Calculator, Physics, File Chat, Workspaces, Sim/IDE, **Training**. |
+| 🧩 **Coding** | Your code with ELI beside it: ask about it, have it changed while you watch and put back if you do not like it, run it shut in, or have the coding agent write and test something new. ELI's own tests are on its second page. |
 | 🗓️ **Tasks** | The single home for all background work — coding jobs + scheduled/overnight tasks (add, edit, cancel). |
 | 📄 **Report Builder** | Evidence-grounded, multi-stage document generation. |
-| 🔒 **Audit** | The tamper-evident record of what was done, and whether its chain is intact. |
+| 🔒 **Audit** | What was done and how it ended, with search; whether the record was ever changed; how the last answer was made. |
 | 🔌 **Extensions** | Plugins, MCP servers and the marketplace: browse, install, permissions, sources. |
-| 🧪 **Experimental** | A read-only workbench over the `experimental/` folder — inventories prototype kits and opens their folders/READMEs. It never runs them. |
 | 🌍 **Eli's World** | The live embodied self-model — ELI's avatar moving through cognitive "rooms" as it reasons. |
-| ⚙️ **Settings** | 11 pages: Models, Runtime, Generation, Reasoning, Identity, Audio, Application, Agents, Gaze, Web Server, Advanced. |
+| ⚙️ **Settings** | 10 pages: Models, Runtime, Reasoning, Identity, Audio, Application, Agents, Gaze, Web Server, Advanced. |
 
 ---
 

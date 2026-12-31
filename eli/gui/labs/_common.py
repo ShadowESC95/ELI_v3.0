@@ -1,8 +1,4 @@
-"""
-ELI v3 — Labs Tab
-Scientific workspace: Notebook, Conversations, ELI Memory, Jupyter, Calculator,
-Physics constants, Report generator, File Chat, Workspaces, Sim/IDE.
-"""
+"""Shared imports and helpers of the Labs tabs."""
 
 from __future__ import annotations
 

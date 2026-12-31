@@ -1,4 +1,4 @@
-"""Eval + LLM-judge board, in the shape Labs ▸ Test & Review already renders: `run_eval.run_board()`
+"""Eval + LLM-judge board, in the shape Coding ▸ Test and review ELI renders: `run_eval.run_board()`
 adapted into the dict `eli.runtime.test_review` returns.
 
 In-process on purpose: the rubric judge asks the already-loaded chat model.
@@ -89,7 +89,7 @@ def run_eval_board(target: str = "router", *, smoke: bool = False,
         "options": ([] if board["ok"] else [{
             "id": "explain_eval_failures",
             "label": "Ask ELI what these eval failures mean",
-            "command": ("Look at the failing eval cases in the Test & Review panel and "
+            "command": ("Look at the failing eval cases under Coding ▸ Test and review ELI and "
                         "explain what behaviour regressed and where in the code to look."),
         }]),
         "summary": (f"eval [{target}] — {board['passed']} passed, {board['failed']} failed, "

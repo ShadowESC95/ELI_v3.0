@@ -575,7 +575,7 @@ Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-p
 
 ## 8. `eli/` Package Map
 
-The `eli/` package: **668 Python modules** in **26 packages**, each with what its file says it is for.
+The `eli/` package: **674 Python modules** in **26 packages**, each with what its file says it is for.
 
 ### `eli/` itself
 
@@ -604,7 +604,7 @@ The `eli/` package: **668 Python modules** in **26 packages**, each with what it
 - `cli/__init__.py`: Package marker.
 - `cli/headless.py`: Headless terminal REPL for ELI v3.
 
-### `coding/` (14)
+### `coding/` (16)
 
 - `coding/__init__.py`: ELI coding agent: code generation, analysis and repair.
 - `coding/agent.py`: The coding agent. solve(task) plans, writes a first implementation, writes tests for it, then searches for a better one (every candidate is run, failures are looked up in the bug memory and fixes recorded), and returns the best verified candidate with how it was found.
@@ -619,7 +619,9 @@ The `eli/` package: **668 Python modules** in **26 packages**, each with what it
 - `coding/restricted_exec.py`: In-process restricted execution for code-mode.
 - `coding/sandbox.py`: Bounded, contained execution substrate for ELI's coding agent.
 - `coding/search.py`: Tree/beam search over candidate solutions with UCB-style exploration.
+- `coding/talk.py`: Talking with ELI about a piece of code: what the model is asked, and its answer told apart into words and code while it is still being written.
 - `coding/verification.py`: Gates, scores and tests for coding candidates.
+- `coding/watch.py`: Someone following the coding agent while it works: each stage in words, the code as it is written, and their Stop.
 
 ### `cognition/` (57)
 
@@ -686,7 +688,7 @@ The `eli/` package: **668 Python modules** in **26 packages**, each with what it
 - `contracts/__init__.py`: Package marker.
 - `contracts/grounded_control.py`: Grounded-control synthesis guard for ELI.
 
-### `core/` (38)
+### `core/` (39)
 
 - `core/__init__.py`: What everything else stands on: paths, settings, first-run setup, and which model fits which hardware.
 - `core/calculator.py`: ELI's one calculator: the Labs tab, the CALCULATE action, the sums in a message and the figures of a task are all worked out here.
@@ -707,6 +709,7 @@ The `eli/` package: **668 Python modules** in **26 packages**, each with what it
 - `core/legacy_paths.py`: `latest_existing_path`, `migrate_text_file`
 - `core/llama_cpu_compat.py`: Whether the inference engine starts on this computer, and in plain words why not when it does not.
 - `core/load_plan.py`: What a model loads with on this machine, and where each part of it goes, measured before it loads.
+- `core/load_plan_words.py`: A load plan in plain words, for the window ELI starts with: where the model runs, how much it reads at once, what each card and the memory will hold, and what would make it faster.
 - `core/mem_units.py`: One place to turn bytes into the memory/model-size figures ELI reports and compares.
 - `core/memory_reset.py`: ELI memory / identity factory-reset — reusable core.
 - `core/mode_budgets.py`: The numbers each reasoning mode works with: ELI's own for the model and context in use, and over them the user's own from Settings > Reasoning.
@@ -841,23 +844,21 @@ The `eli/` package: **668 Python modules** in **26 packages**, each with what it
 - `execution/routing/work_for_later.py`: A task told to be done at a time to come ("get the morning report ready for 7"), given to the background workers.
 - `execution/shell_gate.py`: Centralised shell-command safety gate, in a small protected module (``self_improvement.apply_code_patch`` never edits it).
 
-### `gui/` (69)
+### `gui/` (72)
 
 - `gui/__init__.py`: The window: chat, tabs, status bar and dialogs.
 - `gui/app.py`: ELI Launcher — hardware-aware model selector with auto-tuned parameters.
 - `gui/branding.py`: Shared ELI branding assets (window icon, Freedesktop theme, Windows .ico).
 - `gui/code_editor.py`: ELI's own code editor for the IDE, on QPlainTextEdit (QScintilla has no PySide6 binding).
-- `gui/coding_tab.py`: ELI v3 — Coding tab.
+- `gui/coding_tab.py`: The Coding page: code in an editor, and ELI beside it to talk about it, change it, or write and test something new with the coding agent (eli/coding) while the user watches.
 - `gui/design.py`: ELI's design, as every ELI application draws it (ELI Creation Station, ELI Legal): a near-black ground with a faint cyan grid, glass panels edged with cyan hairlines, ELI's cyan-to-magenta for the one thing that matters most on a screen, and each page its own colour in the rail.
 - `gui/docks/__init__.py`: MKXI package marker.
 - `gui/docks/operator_console_dock.py`: Governed operator console for proposals, goals, autonomy policy, event feed, scheduler attention, and ranked operator priority.
 - `gui/docks/proactive_dock.py`: Proactive Dock GUI Separate channel for proactive cognition.
 - `gui/icons.py`: ELI's icons, drawn as vector paths on a 24-unit grid: the set every ELI application draws (ELI Creation Station, ELI Legal), for the rail and the controls.
 - `gui/labs/__init__.py`: ELI Labs package — the decomposed former labs_tab.py monolith.
-- `gui/labs/_common.py`: ELI v3 — Labs Tab Scientific workspace: Notebook, Conversations, ELI Memory, Jupyter, Calculator, Physics constants, Report generator, File Chat, Workspaces, Sim/IDE.
-- `gui/labs/bg_worker.py`: ELI Labs — background worker thread (test review).
+- `gui/labs/_common.py`: Shared imports and helpers of the Labs tabs.
 - `gui/labs/calculator_tab.py`: ELI Labs — Calculator tab.
-- `gui/labs/code_runner.py`: ELI Labs — background code-runner thread.
 - `gui/labs/container.py`: ELI Labs — LabsTab container (hosts every sub-tab).
 - `gui/labs/file_chat_tab.py`: ELI Labs — File-chat tab.
 - `gui/labs/jupyter_tab.py`: ELI Labs — Jupyter tab.
@@ -887,24 +888,29 @@ The `eli/` package: **668 Python modules** in **26 packages**, each with what it
 - `gui/main_window/widgets.py`: Widgets the main window uses.
 - `gui/main_window/window.py`: ELI's main window.
 - `gui/off_thread.py`: Blocking work off the Qt window's thread, with the window kept alive meanwhile.
-- `gui/panels/__init__.py`: ELI v3 GUI panel components.
+- `gui/panels/__init__.py`: ELI's own windows and panels: the start-up window and what its steps hold, the hardware dock, the settings and agent windows.
 - `gui/panels/_qt.py`: Qt names for the eli.gui.panels modules, and the clock they show.
 - `gui/panels/agent_wizard.py`: ELI v3.0 — Agent edit dialog panel.
-- `gui/panels/model_catalogue.py`: Every model in ELI's catalogue for each of its jobs, chosen and downloaded in one place: the conversation, vision, memory's embedder and speech to text.
-- `gui/panels/model_jobs.py`: The model each of ELI's jobs uses besides the conversation, chosen in one place for the start-up window and the Models page alike: vision (a model with its projector) and the quick glance, image generation, speech to text and memory's embedder; and what the model folders hold that no job uses, with why.
+- `gui/panels/gpu_pack.py`: The engine for this computer's graphics card, as the window ELI starts with shows it: whether one is in use, and the button that fetches, updates or switches it on.
+- `gui/panels/hardware_dock.py`: The Hardware Tuning dock: what the tuner chose and, live, the lines ELI writes to its log while a model is loaded.
+- `gui/panels/load_fit.py`: The second step of ELI's start: how the chosen model fits this computer.
+- `gui/panels/model_catalogue.py`: Every model in ELI's catalogue for each of its jobs, found and downloaded in one place: the conversation, vision, memory's embedder and speech to text.
+- `gui/panels/model_choice.py`: Which models ELI uses: the conversation's, from this computer or from Ollama, ELI's voice, the models of its other jobs, the download list and the folders it looks in.
+- `gui/panels/model_jobs.py`: The model each of ELI's jobs uses besides the conversation, a row for each, for the start-up window and Settings ▸ Models alike: vision (a model with its projector) and the quick glance, image generation, speech to text and memory's embedder; and what the model folders hold that no job uses, with why.
 - `gui/panels/permission_dialog.py`: The consent dialog — the moment the operator actually decides.
 - `gui/panels/settings.py`: ELI v3.0 — Advanced Settings dialog panel.
-- `gui/panels/startup.py`: ELI v3 — Startup panel components.
+- `gui/panels/startup.py`: The window ELI starts with, in two steps: which models (model_choice), then how the one chosen fits this computer (load_fit).
 - `gui/shell.py`: The window's frame in ELI's design (eli/gui/design.py): the ground behind every page and the rail down the left that chooses the page, as ELI Creation Station and ELI Legal have them.
 - `gui/tabs/__init__.py`: Package marker.
+- `gui/tabs/audit_tab.py`: The Audit page: what ELI did, one row for each request with how it ended, whether that record was ever changed, and how the last answer was put together.
 - `gui/tabs/eli_world_tab.py`: `EliWorldTab`
-- `gui/tabs/experimental_tab.py`: `ExperimentalTab`
 - `gui/tabs/extensions_tab.py`: Extensions — everything that adds to ELI from outside it.
 - `gui/tabs/habits_panel.py`: Proactive → Habits: what ELI does for the user by itself, at a time or whenever it starts.
 - `gui/tabs/tasks_tab.py`: ELI v3 — Tasks tab.
 - `gui/tabs/training_tab.py`: ELI v3.0 — Labs ▸ Training.
 - `gui/tabs/waiting_panel.py`: Proactive → Waiting for you: everything ELI put forward and has no answer to yet (planning.waiting), each answered here.
 - `gui/widgets/__init__.py`: MKXI package marker.
+- `gui/widgets/background.py`: Slow work beside the window: a function on a thread of its own, and what came of it handed to a widget on the window's thread, the only one that may touch a widget.
 - `gui/widgets/command_bar.py`: The bar over the message box that lists the commands waiting for the owner, with Run and Dismiss.
 - `gui/widgets/eli_face.py`: ELI's animated face — a procedural 2D face that shows the tone_adaptor's emotion.
 - `gui/widgets/long_output.py`: A code block longer than the chat has room for shows its start and its end, with a line between them that brings the rest.
@@ -1154,7 +1160,7 @@ The `eli/` package: **668 Python modules** in **26 packages**, each with what it
 - `runtime/device_server.py`: ELI's own device server: MQTT-first, no Home Assistant.
 - `runtime/diagnostic_patterns.py`: `is_vague_dynamic_status_claim`, `should_exclude_turn_from_prompt`, `recent_turn_diagnostics`
 - `runtime/eli_identity_audit.py`: `build_eli_identity_audit`, `format_eli_identity_audit`
-- `runtime/eval_review.py`: Eval + LLM-judge board, in the shape Labs ▸ Test & Review already renders: `run_eval.run_board()` adapted into the dict `eli.runtime.test_review` returns.
+- `runtime/eval_review.py`: Eval + LLM-judge board, in the shape Coding ▸ Test and review ELI renders: `run_eval.run_board()` adapted into the dict `eli.runtime.test_review` returns.
 - `runtime/evidence_arbitration.py`: `EvidenceItem`
 - `runtime/evidence_ledger.py`: `open_ledger_db`, `ensure_schema`, `execution_outcome`, `record_event`, …
 - `runtime/evidence_planner.py`: Evidence planner and gatherer for generative and grounded tasks.

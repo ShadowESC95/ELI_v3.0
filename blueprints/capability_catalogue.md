@@ -257,7 +257,7 @@ layer that wraps the probabilistic model. Grouped by function:
 | Module | LOC | Role |
 |---|---|---|
 | `truth_report.py` | 235 | Runtime truth report (git, nvidia, GGUF runtime, import health). |
-| `frontier_status.py` | 377 | Full cross-system status matrix (runtime/memory/awareness/proactive/image/world/chatflow). |
+| `frontier_status.py` | 373 | Full cross-system status matrix (runtime/memory/awareness/proactive/image/world/chatflow). |
 | `eli_identity_audit.py` | 400 | Identity-classification audit (source inventory, contract counts, capability matrix). |
 | `reasoning_status.py` | 139 | Current reasoning-mode reporting. |
 | `experimental_inventory.py` | 139 | Inventory of experimental projects. |
@@ -342,8 +342,8 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## Inference
 | Module | LOC | Role |
 |---|---|---|
-| `gguf_inference.py` | 3417 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
-| `inference_broker.py` | 541 | Thin GGUF broker (`infer`) used by agents/coding/patching. |
+| `gguf_inference.py` | 3419 | Model-agnostic GGUF inference: model resolution (no baked model), family-aware chat templating, graceful GPU-layer fallback, streaming, output cleaning, token budgeting. |
+| `inference_broker.py` | 545 | Thin GGUF broker (`infer`) used by agents/coding/patching. |
 
 ## Reasoning & engagement
 | Module | LOC | Role |
@@ -390,7 +390,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `scheduler.py` | 61 | Kernel thread-pool/timer scheduler (generic). |
 | `pipeline.py` | 135 | Pipeline step description. |
 
-## `core/` (paths, settings, hardware, safety) — 13.6k lines
+## `core/` (paths, settings, hardware, safety) — 13.7k lines
 | Module | LOC | Role |
 |---|---|---|
 | `runtime_settings.py` | 1087 | Canonical settings.json load/save, legacy-key migration, portable-path healing/sanitising. |
@@ -398,9 +398,9 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `paths.py` | 767 | Single-source-of-truth path resolution (data/config/cache/db/models/voices…). |
 | `startup_hardware_optimizer.py` | 130 | Boot-time hardware optimiser (GPU select, layer/ctx allocation, mode presets). |
 | `config.py` | 201 | Thin config shim over runtime_settings (canonical key mapping). |
-| `model_download.py` | 1511 | Chat and vision models by hardware tier and role (fast, normal, large) and the embedders, each judged against the machine with one recommended; downloads checked by SHA-256, licence written beside, a file already here linked not fetched. |
+| `model_download.py` | 1526 | Chat and vision models by hardware tier and role (fast, normal, large) and the embedders, each judged against the machine with one recommended; downloads checked by SHA-256, licence written beside, a file already here linked not fetched. |
 | `dag.py` | 363 | **Generic DAG engine** (Kahn topo-order, parallel layers, critical path) — shared by the agent bus + coding engine. |
-| `load_plan.py` | 1659 | What a model loads with on this machine, measured by llama.cpp's load simulation on every GPU. |
+| `load_plan.py` | 1661 | What a model loads with on this machine, measured by llama.cpp's load simulation on every GPU. |
 | `netguard.py` | 550 | **Offline-by-default** socket-level network gate (fail-closed) + `guarded_urlopen`/`http_get_json`. |
 | `memory_reset.py` | 393 | Factory-reset of memory/identity (scrub names, clear DBs, backup). |
 | `cognition_tunables.py` | 313 | User-tunable knowledge-gathering limits + synthesis cap registry (GUI-surfaced). |
@@ -411,7 +411,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 ## `memory/` — 10.3k lines
 | Module | LOC | Role |
 |---|---|---|
-| `memory.py` | 4609 | The `Memory` class (95 public methods): semantic store/recall, conversations, habits, failures/improvements, storage policy, upkeep, weight decay, KG bridge, `mark_failure_resolved`, `disable_invalid_habit_rules`. |
+| `memory.py` | 4606 | The `Memory` class (95 public methods): semantic store/recall, conversations, habits, failures/improvements, storage policy, upkeep, weight decay, KG bridge, `mark_failure_resolved`, `disable_invalid_habit_rules`. |
 | `knowledge_graph.py` | 812 | Entity/relation graph + multi-hop BFS (`related`) + `context_for_prompt` + extract-from-memory. |
 | `retrieval.py` | 411 | Shared turn retrieval (`retrieve_for_turn`) with an 8 s cache, time window and `memory_diag` stats. |
 | `policy.py` | 352 | Storage policy: origin, dedupe key, forgetting curve, archive rule. |
@@ -447,12 +447,14 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `goal_store.py`, `goal_models.py`, `goal_tick.py`, `operator_goal_actions.py` | ~700 | Mission goals (priority/cadence/risk/constraints/success-criteria) → governed proposals. |
 | `attention_queue.py`, `proposal_queue.py`, `proposal_*.py`, `jobqueue*.py`, `autonomy_controller.py` | ~1000 | Attention ranking; proposal queue/archive; job queue; safe autonomy ticks. |
 
-## `coding/` (the frontier coder) — 2.5k lines
+## `coding/` (the frontier coder) — 2.6k lines
 | Module | LOC | Role |
 |---|---|---|
-| `agent.py` | 245 | `CodeAgent.solve` — composes the loop; broker-backed generator; full provenance. |
+| `agent.py` | 251 | `CodeAgent.solve` — composes the loop; broker-backed generator; full provenance. |
+| `watch.py` | 69 | A person following the coding agent: its stages, its code as it is written, their Stop. |
+| `talk.py` | 68 | Talking about a piece of code: what the model is asked, its answer told apart into words and code. |
 | `bug_memory.py` | 328 | Bug classification + (signature→fix) long-term SQLite memory w/ fuzzy recall. |
-| `verification.py` | 375 | Gate ladder (syntax→exec→tests) + weighted scoring + test synthesis. |
+| `verification.py` | 377 | Gate ladder (syntax→exec→tests) + weighted scoring + test synthesis. |
 | `sandbox.py` | 301 | Bounded isolated execution (scrubbed env, CPU limit, timeout). |
 | `search.py` | 189 | UCB1 tree search over a temperature-ladder beam. |
 | `plan_graph.py` | 163 | Subtask DAG decompose + topological solve + compose. |
@@ -488,16 +490,16 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `building.py`, `composer.py`, `games.py`, `urges.py`, `embodiment.py` | ~3400 | ELI's hand on its world: `building.apply` checks, records and applies edits through the policy and ledger (shapes by name, parts, props, paintings, the own room's sky and ground, a `note` pinned as a thought); `composer.compose` turns a sentence or a moment of ELI's own into edits by a grammar-held model call, with what was plainly said held to; `games` sets a game at once by rules and the record (six kinds, the range with its six arms and rings), ELI's words following from the model in the background, and keeps each result (hits, shots, each arm's part) as a moment; `urges` keeps the moments of ELI's own life (events and, since 2026-11-05, its thoughts) and acts on the one it is most curious about as a figure; `embodiment` keeps the live scene a body reports (room, where the user stands and looks, the record in their hand with what is on record behind it) for the prompt. |
 | `spatial_feed.py`, `shown.py` | 1616 | The world feed ELI VR reads (`/v1/world/*`): rooms, ELI's things, its log and what is on its mind. `shown.items` puts ELI's records in its rooms: memories (Memory Archive), goals (Upgrade Bay), beliefs (Evidence Wall), disagreements (Anomaly Room), and what ELI did for the user, read from the evidence ledger (only what worked, only the owner's): what it found (`found`: search, news, weather) on the Evidence Wall, what it wrote (`written`) in the Workshop, what it is playing (`playing`) in the Core Room, and the pictures it took or looked at (`seen`, served only by their ledger row at `/v1/world/picture/<row>`), each with its `lines`; ELI's thoughts as sheets (`thought`, the newest six of each room, with the thought, decision, chance, outcome and when); `coming_up` carries the owner's agenda for the next day and a half. `POST /v1/world/body` takes the real things the body can draw, which ELI places by id (`building.PROP`, with `turn`), and ELI may paint (`painting` with `art`). What ELI did for the user and the turn of the day are moments ELI may act on (`urges`). |
 
-## `gui/` (PySide6 desktop) — 27.0k lines
+## `gui/` (PySide6 desktop) — 25.3k lines
 | Module | LOC | Role |
 |---|---|---|
 | `main_window/` | package | Main window (`window.py` plus the `_mixins/`): the top-level tabs + adapters (CentralMemory/LocalModel/Ollama/Executor bridges), chat, drag-drop, reasoning-mode auto-select, all toggles. |
-| `labs/` | package | Labs workspace (`labs/container.py` hosts the sub-tabs): Notebook, Memory & Conversations, Jupyter, Calculator(+constants), Physics tables, File Chat, Workspaces, Sim/IDE, Orchestration, Test & Review, Training; `labs/report_tab.py` is the **Report Builder** (evidence-grounded docs). |
-| `app.py` | 323 | Launcher / first-boot auto-tune / `main()`. |
+| `labs/` | package | Labs workspace (`labs/container.py` hosts the sub-tabs): Notebook, Jupyter, Calculator(+constants), Physics tables, File Chat, Workspaces, Sim/IDE, Training; the pages Memory, Audit and Coding take one tab each from here; `labs/report_tab.py` is the **Report Builder** (evidence-grounded docs). |
+| `app.py` | 325 | Launcher / first-boot auto-tune / `main()`. |
 | `panels/startup.py` | 154 | StartupWindow: the models (`model_choice.py`), then how the model fits this computer (`load_fit.py`). |
 | `panels/settings.py` | 628 | Advanced Settings (Agents/Models/**Cognition**/Plugins/Self-Upgrade). |
 | `docks/operator_console_dock.py` | 296 | Governed operator console (proposals/goals/policy/attention). |
-| `widgets/`, `tabs/`, `panels/agent_wizard.py`, `docks/proactive_dock.py` | ~1k | Ollama selector, experimental/world tabs, agent wizard, proactive dock. |
+| `widgets/`, `tabs/`, `panels/agent_wizard.py`, `docks/proactive_dock.py` | ~1k | Ollama selector, world tab, agent wizard, proactive dock. |
 
 ## `plugins/` — 10 built-ins + manager
 | Module | Role |
@@ -527,7 +529,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `device_drivers.py` | 1056 | Pluggable LOCAL-control drivers for ELI's device server — control devices that don't |
 | `device_names.py` | 222 | User-chosen device names — stable keys for voice control across hardware/OS. |
 | `device_server.py` | 1401 | ELI's own device server — original, MQTT-first. No Home Assistant. |
-| `eval_review.py` | 100 | Eval + LLM-judge board, in the shape Labs ▸ Test & Review already renders. |
+| `eval_review.py` | 100 | Eval + LLM-judge board, in the shape Coding ▸ Test and review ELI renders. |
 | `evidence_planner.py` | 282 | Evidence planner + gatherer — the DAG/plan principle for generative & grounded tasks. |
 | `failure_taxonomy.py` | 224 | Classify a runtime failure by what actually went wrong, and where. |
 | `gguf_runtime_report.py` | 431 | Portable GGUF / inference diagnostics — model-agnostic, path-agnostic. |
@@ -565,7 +567,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `folder_analysis.py` | 388 | Reading a folder: its PDFs, or the files that make it up, each kept in the document index, with one summary that cites them and the result as a PDF. |
 | `live_reads.py` | 113 | What ELI can read about the present in a moment, read for the turn that is about it. |
 | `memory_audit.py` | 166 | User-visible memory audit: why ELI believed something. |
-| `orchestrator_audit_ledger.py` | 288 | Tamper-evident audit chain for the orchestrator pipeline (metadata only). |
+| `orchestrator_audit_ledger.py` | 298 | Tamper-evident audit chain for the orchestrator pipeline (metadata only). |
 | `package_bootstrap.py` | 82 | Best-effort pip bootstrap for optional runtime and test packages. |
 | `rich_document.py` | 441 | Markdown with LaTeX maths, typeset without a TeX installation. |
 | `task_admin.py` | 136 | Headless list/cancel/reschedule for scheduled background tasks. |
@@ -610,7 +612,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `exact_recall_value.py` | 50 | A single value asked for by name, read from what the person said earlier. |
 | `explicit_output_contract.py` | 78 | Exact-answer formatting from the model's own output, applied conservatively. |
 | `prompt_dedupe.py` | 87 | One copy of each line of evidence or dialogue per prompt. |
-| `self_claims.py` | 2853 | What ELI may say about its own workings, and the record it says it from. |
+| `self_claims.py` | 2859 | What ELI may say about its own workings, and the record it says it from. |
 | `supplied_in_message.py` | 204 | What a message brings with it: facts to reason from, and text that is material rather than orders. |
 | `reply_check.py` | 110 | Whether what the model wrote is a reply a person can be shown. |
 | `affect_state.py` | 280 | The user's affect as a latent state, read through its observations. |
@@ -720,7 +722,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 |---|---:|---|
 | `confidence.py` | 9 | The one confidence-score to label mapping. |
 | `full_control.py` | 46 | ELI Full Control — a single master override that lifts ELI's safety barriers. |
-| `gpu_pack_runtime.py` | 57 | Activate the optional GPU pack before llama_cpp is imported (AppImage/portable). |
+| `gpu_pack_runtime.py` | 60 | Activate the optional GPU pack before llama_cpp is imported (AppImage/portable). |
 | `init_data.py` | 254 | First-run data initialiser — build ELI's FULL database architecture up front. |
 | `llama_cpu_compat.py` | 239 | CPU compatibility for llama-cpp-python — parity with GPU probe/fallback policy. |
 | `model_tier.py` | 165 | Model-capability tier — the single signal that lets ELI's cognition budgets |
@@ -737,9 +739,10 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `when.py` | 89 | Natural-language "when" parsing for scheduling times. |
 | `calculator.py` | 130 | ELI's one calculator: the Labs tab, the CALCULATE action, the sums in a message and a task's figures. |
 | `model_folders.py` | 266 | Where ELI looks for models, in one place: ELI's own folders, the folders of the models the settings name, the folder of the model loaded now, and the folders the user names (the `model_dirs` setting, `ELI_MODEL_DIRS`). |
-| `card_check.py` | 284 | Whether each graphics card here gives the answers the processor gives, found out once per engine build and driver. |
+| `card_check.py` | 285 | Whether each graphics card here gives the answers the processor gives, found out once per engine build and driver. |
 | `gguf_file.py` | 86 | GGUF files written here: the small model the card check runs (eli.core.card_check) and the ones the tests load. eli.core.gguf_sizes reads them. |
 | `mode_budgets.py` | 93 | The numbers each reasoning mode works with: ELI's own for the model and context in use, and over them the user's own from Settings > Reasoning. |
+| `load_plan_words.py` | 75 | A load plan in plain words, for the window ELI starts with: where the model runs, how much it reads at once, what each card and the memory will hold, and what would make it faster. |
 
 ## `memory/`
 | Module | Lines | Role |
@@ -757,7 +760,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `screen_analysis.py` | 204 | Local screen analysis — depth modes, memory recall, research context. |
 | `tts_xtts.py` | 149 | The cloned-voice registry (Qwen3-TTS speaks the clones). |
 | `ui_ground.py` | 230 | Optional UI grounding backends — 100% local by default. |
-| `ui_tree.py` | 519 | Accessibility-tree UI targeting (Linux / AT-SPI). |
+| `ui_tree.py` | 520 | Accessibility-tree UI targeting (Linux / AT-SPI). |
 | `voice_fx.py` | 226 | Character-voice effects layer. |
 | `voice_profile.py` | 436 | Voice profile + prosody — the foundation for tone/emotion detection. |
 | `voice_worker_streaming.py` | 34 | Stream-aware voice worker for ELI. |
@@ -796,7 +799,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `repo_context.py` | 56 | Repo-context retrieval for the coding agent (Advancement C). |
 | `restricted_exec.py` | 228 | In-process restricted execution for code-mode. |
 | `patches.py` | 141 | What a coding-agent candidate would change in one of ELI's own files, as a proposal; nothing here writes. |
-| `budget.py` | 76 | Shared wall-clock budget for the coding agent. |
+| `budget.py` | 85 | Shared wall-clock budget for the coding agent. |
 
 ## `learning/`
 | Module | Lines | Role |
@@ -862,72 +865,75 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `persistence/storage.py` | 243 | World state directory resolution and load and save of world state. |
 | `books.py` | 533 | ELI's records as books, for the rooms of its house to keep on their shelves. |
 | `mind.py` | 109 | Which model is ELI's mind now, which it could use, and choosing one, for a client that gives ELI a body. |
-| `stories.py` | 325 | What ELI writes of its own records when nobody needs it: short stories, its likings, the names of its shelves. |
+| `stories.py` | 326 | What ELI writes of its own records when nobody needs it: short stories, its likings, the names of its shelves. |
 | `surfaces.py` | 18 | Where a turn was said: the surface its session id names. |
 | `agency/policy.py` | 26 | `EliWorldPolicy` |
 | `agency/reflection_bridge.py` | 26 | `load_persona_text`, `send_reflection_to_world` |
 | `agency/world_constitution.py` | 17 | What Eli's World is for, and the rules its autonomy keeps, as the world tab shows them. |
-| `renderers/pyside6/world_panel.py` | 261 | `EliWorldPanel` |
+| `renderers/pyside6/world_panel.py` | 252 | `EliWorldPanel` |
 | `renderers/pyside6/world_scene.py` | 334 | `AvatarFaceItem`, `EliWorldScene` |
 
 ## `gui/`
 | Module | Lines | Role |
 |---|---:|---|
 | `branding.py` | 113 | Shared ELI branding assets (window icon, Freedesktop theme, Windows .ico). |
-| `code_editor.py` | 185 | Native code editor for the IDE — PySide6/PyQt, no QScintilla required. |
-| `coding_tab.py` | 125 | ELI v3.0 — Coding tab. |
+| `code_editor.py` | 270 | The code editor and its file row, for Coding and Labs ▸ Sim/IDE. |
+| `coding_tab.py` | 419 | The Coding page: the editor with ELI beside it, and ELI's own tests. |
+| `tabs/audit_tab.py` | 172 | The Audit page: what ELI did, whether the record is whole, how the last answer was made. |
 | `panels/_qt.py` | 12 | Shared Qt import shim for eli.gui.panels modules. |
 | `panels/permission_dialog.py` | 230 | The consent dialog — the moment the operator actually decides. |
 | `tabs/eli_world_tab.py` | 11 | The Eli's World tab: wraps `EliWorldPanel`. |
-| `tabs/experimental_tab.py` | 162 | Read-only workbench over the `experimental/` folder: lists prototype kits and opens their folders or READMEs. |
 | `tabs/tasks_tab.py` | 411 | ELI v3.0 — Tasks tab. |
 | `tabs/training_tab.py` | 816 | ELI v3.0 — Labs ▸ Training. The GUI half of the LoRA pipeline. |
 | `widgets/command_bar.py` | 68 | The commands waiting for the owner, over the message box, with Run and Dismiss. |
 | `widgets/eli_face.py` | 206 | ELI's animated face — a procedural 2D face that shows the tone_adaptor's emotion. |
 | `widgets/ollama_model_selector.py` | 118 | Ollama in the toolbar: its on/off switch, its models, and its set-up window. |
 | `widgets/voice_downloader.py` | 270 | Voice library browser — ELI's Kokoro voices, by accent, gender and grade. |
-| `labs/_common.py` | 105 | Shared imports and helpers of the Labs tabs. |
-| `labs/bg_worker.py` | 33 | Background worker thread (test review). |
+| `labs/_common.py` | 101 | Shared imports and helpers of the Labs tabs. |
 | `labs/calculator_tab.py` | 153 | Calculator tab. |
-| `labs/code_runner.py` | 27 | Background code-runner thread. |
-| `labs/container.py` | 109 | `LabsTab`, the container that hosts every Labs sub-tab. |
-| `labs/file_chat_tab.py` | 122 | File Chat tab. |
+| `labs/container.py` | 73 | `LabsTab`, the container that hosts every Labs sub-tab. |
+| `labs/file_chat_tab.py` | 121 | File Chat tab. |
 | `labs/jupyter_tab.py` | 121 | Jupyter tab. |
-| `labs/memory_conversations_tab.py` | 285 | Memory & Conversations tab. |
+| `labs/memory_conversations_tab.py` | 285 | What was said and what is remembered (the Memory page). |
 | `labs/notebook_tab.py` | 113 | Notebook tab. |
-| `labs/orchestration_tab.py` | 102 | Orchestration tab. |
+| `labs/orchestration_tab.py` | 102 | How the last answer was made (on the Audit page). |
 | `labs/physics_tab.py` | 59 | Physics constants tab. |
-| `labs/report_tab.py` | 3089 | Report Builder (shown as a main tab). |
-| `labs/sim_ide_tab.py` | 307 | Simulation / IDE tab. |
-| `labs/test_review_tab.py` | 237 | Test & Review tab. |
+| `labs/report_tab.py` | 3084 | Report Builder (shown as a main tab). |
+| `labs/sim_ide_tab.py` | 275 | Simulation / IDE tab. |
+| `labs/test_review_tab.py` | 236 | Test and review ELI (on the Coding page). |
 | `labs/workspaces_tab.py` | 420 | Workspaces tab. |
 | `license_dialog.py` | 292 | Licence activation and purchase dialogs. |
-| `main_window/_common.py` | 440 | Shared imports, constants and helpers of the main window. |
-| `main_window/_mixins/chrome_io.py` | 1830 | `ChromeIoMixin`: window chrome, input and output. |
+| `main_window/_common.py` | 145 | Shared imports, constants and helpers of the main window. |
+| `main_window/_mixins/chrome_io.py` | 1806 | `ChromeIoMixin`: window chrome, input and output. |
 | `main_window/_mixins/conversation.py` | 1502 | `ConversationMixin`: sending a message, the reply, and the media controls that run without a model. |
-| `main_window/_mixins/features.py` | 741 | `FeaturesMixin`: feature toggles and their handlers. |
+| `main_window/_mixins/features.py` | 737 | `FeaturesMixin`: feature toggles and their handlers. |
 | `main_window/_mixins/image.py` | 208 | `ImageMixin`: image generation and attachments. |
 | `main_window/_mixins/quick_actions.py` | 168 | `QuickActionsMixin`: the quick-action buttons. |
 | `main_window/_mixins/screen_capture.py` | 157 | `ScreenCaptureMixin`: screenshots and screen reading. |
 | `main_window/_mixins/self_improve.py` | 39 | `SelfImproveMixin`: the self-improvement controls. |
-| `main_window/_mixins/settings_model.py` | 2836 | `SettingsModelMixin`: settings and model loading. |
-| `main_window/_mixins/tabs.py` | 1191 | `TabsMixin`: building the tabs. |
-| `main_window/widgets.py` | 360 | Widgets of the main window. |
-| `main_window/window.py` | 894 | `EliMainWindow`, the main application window. |
+| `main_window/_mixins/settings_model.py` | 2178 | `SettingsModelMixin`: settings and model loading. |
+| `main_window/_mixins/tabs.py` | 1062 | `TabsMixin`: building the tabs. |
+| `main_window/widgets.py` | 378 | Widgets of the main window. |
+| `main_window/window.py` | 846 | `EliMainWindow`, the main application window. |
 | `off_thread.py` | 41 | Blocking work off the Qt window's thread, with the window kept alive meanwhile. |
 | `tabs/extensions_tab.py` | 2029 | Extensions: plugins, MCP servers and the marketplace (browse, scan, install, revoke). Settings ▸ Marketplace shows this tab opened at Browse. |
-| `design.py` | 201 | ELI's design, as every ELI application draws it (ELI Creation Station, ELI Legal): a near-black ground with a faint cyan grid, glass panels edged with cyan hairlines, ELI's cyan-to-magenta for the one thing that matters most on a screen, and each page its own colour in the rail. |
-| `icons.py` | 557 | ELI's icons, drawn as vector paths on a 24-unit grid: the set every ELI application draws (ELI Creation Station, ELI Legal), for the rail and the controls. |
+| `design.py` | 219 | ELI's design, as every ELI application draws it (ELI Creation Station, ELI Legal): a near-black ground with a faint cyan grid, glass panels edged with cyan hairlines, ELI's cyan-to-magenta for the one thing that matters most on a screen, and each page its own colour in the rail. |
+| `icons.py` | 580 | ELI's icons, drawn as vector paths on a 24-unit grid: the set every ELI application draws (ELI Creation Station, ELI Legal), for the rail and the controls. |
 | `main_window/adapters.py` | 96 | adapters — extracted from gui_eli_original.py (v3 modularisation). |
 | `main_window/models.py` | 203 | models — extracted from gui_eli_original.py (v3 modularisation). |
-| `panels/model_catalogue.py` | 244 | Every model in ELI's catalogue for each of its jobs, chosen and downloaded in one place: the conversation, vision, memory's embedder and speech to text. |
-| `panels/model_jobs.py` | 336 | The model each of ELI's jobs uses besides the conversation, chosen in one place for the start-up window and the Models page alike: vision (a model with its projector) and the quick glance, image generation, speech to text and memory's embedder; and what the model folders hold that no job uses, with why. |
+| `panels/model_catalogue.py` | 181 | Every model in ELI's catalogue for each of its jobs, chosen and downloaded in one place: the conversation, vision, memory's embedder and speech to text. |
+| `panels/model_jobs.py` | 280 | The model each of ELI's jobs uses besides the conversation, chosen in one place for the start-up window and the Models page alike: vision (a model with its projector) and the quick glance, image generation, speech to text and memory's embedder; and what the model folders hold that no job uses, with why. |
 | `shell.py` | 211 | The window's frame in ELI's design (eli/gui/design.py): the ground behind every page and the rail down the left that chooses the page, as ELI Creation Station and ELI Legal have them. |
 | `widgets/ollama_setup.py` | 257 | Ollama's set-up window, the one the toolbar, the Models page and the start-up window open: whether Ollama runs, starting and stopping it, its address, the model ELI uses, and downloading models. |
 | `widgets/long_output.py` | 60 | A code block longer than the chat has room for shows its start and its end, with a line between them that brings the rest. |
 | `tabs/habits_panel.py` | 135 | Proactive → Habits: what ELI does for the user by itself, at a time or whenever it starts. |
-| `tabs/waiting_panel.py` | 103 | Proactive → Waiting for you: everything ELI put forward and has no answer to yet (planning.waiting), each answered here. |
-| `widgets/rows.py` | 92 | A list of rows as every page shows one: what it is and one line about it on the left, what to do with it on the right. |
+| `tabs/waiting_panel.py` | 110 | Proactive → Waiting for you: everything ELI put forward and has no answer to yet (planning.waiting), each answered here. |
+| `widgets/rows.py` | 232 | A list of rows as every page shows one: what it is and one line about it on the left, what to do with it on the right. |
+| `panels/gpu_pack.py` | 157 | The engine for this computer's graphics card, as the window ELI starts with shows it: whether one is in use, and the button that fetches, updates or switches it on. |
+| `panels/hardware_dock.py` | 89 | The Hardware Tuning dock: what the tuner chose and, live, the lines ELI writes to its log while a model is loaded. |
+| `panels/load_fit.py` | 393 | The second step of ELI's start: how the chosen model fits this computer. |
+| `panels/model_choice.py` | 358 | Which models ELI uses: the conversation's, from this computer or from Ollama, ELI's voice, the models of its other jobs, the download list and the folders it looks in. |
+| `widgets/background.py` | 50 | Slow work beside the window: a function on a thread of its own, and what came of it handed to a widget on the window's thread, the only one that may touch a widget. |
 
 ## `plugins/`
 | Module | Lines | Role |
@@ -1006,7 +1012,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | Module | Lines | Role |
 |---|---:|---|
 | `api.py` | 66 | eli.api — a small, curated callable surface over ELI's action executor. |
-| `image_engine/fetch_model.py` | 54 | Fetch a diffusers image model's weights into the local models dir. |
+| `image_engine/fetch_model.py` | 50 | Fetch a diffusers image model's weights into the local models dir. |
 | `image_engine/gui_bridge.py` | 454 | Bridge between the GUI image tab and the engine: `ImageGenerationRequest`, model and preset discovery, recent outputs. |
 | `image_engine/image_engine/__main__.py` | 3 | `python -m` entry for the image engine CLI. |
 | `image_engine/image_engine/cli.py` | 310 | Command-line interface for the image engine. |

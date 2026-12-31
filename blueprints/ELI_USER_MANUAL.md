@@ -267,21 +267,20 @@ terms:
 |---|---|
 | **Chat** | Talk to ELI, by voice or text. Home base. |
 | **Quick Actions** | One-tap buttons for the things you do most. |
-| **Memory** | Browse what ELI remembers about you; add or remove facts. |
+| **Memory** | What was said and what ELI remembers: search it, read it, add a memory, export it. |
 | **Habits** | Routines ELI has learned; turn on/off, edit times, add your own. |
 | **Proactive** | ELI's "act on its own" behaviour, with its **Suggestions**, **Summaries** and **Insights**. |
 | **Tasks** | Scheduled & overnight jobs and their status. |
 | **Screen** | Watch/read your screen, take screenshots, OCR. |
-| **Coding** | Write, examine, and fix code; a built-in editor. |
+| **Coding** | Your code with ELI beside it: ask about it, have it changed while you watch, run it, or have ELI write and test something new. |
 | **Self-Improve** | What ELI has learned and how each lesson has done, its failure record (each failure once, how often and when last), and the fixes it proposes to its own code, each waiting for your yes. |
 | **Report Builder** | Generate longer documents/reports with sources (evidence → outline → draft → revise). |
 | **Files** | Browse and open your files, and talk about one with File Chat. |
 | **Eli's World** | ELI's own world-model view: its rooms and what is in them. |
-| **Labs** | Power-user workshop — notebook, Jupyter, calculator, physics, file-chat, **projects/workspaces**, sim-IDE, orchestration, test review, **training** (§14). |
+| **Labs** | Power-user workshop — notebook, Jupyter, calculator, physics, file-chat, **projects/workspaces**, sim-IDE, **training** (§14). |
 | **Extensions** | Plugins, MCP servers and the **Marketplace** (§20). |
-| **Experimental** | Features still being tried out. |
 | **Settings** | Models (incl. the model switch), runtime and hardware, reasoning and reply length, identity, audio (ELI's voice, the microphone, the wake word), agents, gaze, the **Web Server** for your phone, and advanced options; privacy (§16). |
-| **Audit** | The tamper-evident record of what ELI did. |
+| **Audit** | What ELI did and how each thing ended, whether that record was ever changed, and how the last answer was made. |
 
 Pictures asked for in the chat are made with the defaults in Settings → Identity; the image studio
 itself is in **ELI Creation Station**.

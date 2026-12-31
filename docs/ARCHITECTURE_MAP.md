@@ -11,7 +11,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **216,412 lines** · **668 modules** |
+| `eli/` Python | **215,050 lines** · **674 modules** |
 | `api/server.py` | **5,831 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **246** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **246** |
@@ -25,22 +25,22 @@
 
 | package | files | lines | notes |
 |---|---:|---:|---|
-| `eli/runtime/` | 102 | 35,895 | grounding, evidence, devices |
+| `eli/runtime/` | 102 | 35,901 | grounding, evidence, devices |
 | `eli/execution/` | 97 | 23,423 | router, executor, **43 effector modules** (229 registered actions) |
-| `eli/gui/` | 69 | 26,951 | **`main_window/`** + **`labs/`** |
-| `eli/cognition/` | 57 | 26,698 | bus, orchestrator, inference |
+| `eli/gui/` | 72 | 25,333 | **`main_window/`** + **`labs/`** |
+| `eli/cognition/` | 57 | 26,710 | bus, orchestrator, inference |
 | `eli/kernel/` | 23 | 14,854 | engine + **`stages/`** + pipeline_trace |
-| `eli/perception/` | 36 | 14,962 | STT, TTS, vision, gaze |
-| `eli/core/` | 38 | 13,635 | config, netguard, paths, load plan |
-| `eli/memory/` | 12 | 10,321 | memory.py + **retrieval.py**, claims, document index |
-| `eli/world/` | 36 | 7,919 | world, building, games, the feed a body reads |
+| `eli/perception/` | 36 | 14,963 | STT, TTS, vision, gaze |
+| `eli/core/` | 39 | 13,731 | config, netguard, paths, load plan |
+| `eli/memory/` | 12 | 10,318 | memory.py + **retrieval.py**, claims, document index |
+| `eli/world/` | 36 | 7,911 | world, building, games, the feed a body reads |
 | `eli/plugins/` | 33 | 6,115 | bundled plugins |
-| `eli/tools/` | 25 | 5,948 | image engine, registry |
+| `eli/tools/` | 25 | 5,944 | image engine, registry |
 | `eli/planning/` | 24 | 5,631 | proactive, habits |
 | `eli/licensing/` | 26 | 4,657 | licence keys, trial, tiers, activation |
 | `eli/learning/` | 12 | 3,454 | LoRA pipeline |
 | `eli/integrations/` | 18 | 4,145 | Ollama, MCP, media |
-| `eli/coding/` | 14 | 2,453 | CodeAgent |
+| `eli/coding/` | 16 | 2,609 | CodeAgent |
 | `eli/utils/` | 7 | 2,869 | platform compatibility |
 | `eli/system/` | 4 | 2,002 | opening and controlling programs, named files |
 | `eli/setup/` | 8 | 1,223 | the setup wizard and hardware policy |
@@ -56,9 +56,9 @@ Largest single modules:
  5,247  eli/kernel/engine.py
  4,255  eli/execution/executor_enhanced.py
     11  eli/execution/router_enhanced.py
- 4,609  eli/memory/memory.py
+ 4,606  eli/memory/memory.py
  3,445  eli/cognition/agent_bus.py
- 3,417  eli/cognition/gguf_inference.py
+ 3,419  eli/cognition/gguf_inference.py
 ```
 
 The window is `eli/gui/main_window/` (11.0k lines) and `eli/gui/labs/` (5.3k).

@@ -379,10 +379,11 @@ class ChromeIoMixin:
             self._settings_zoom_view.zoom_reset()
             return
 
-    def _labs_generate(self, prompt: str) -> str:
+    def _labs_generate(self, prompt: str, told=None) -> str:
         """A Labs tool's own request to the model (File Chat, Sim/IDE, the Test & Review summary),
         answered by the loaded backend as ELI in the whole free window. Not a chat turn: nothing routes
-        it, runs an action it names or records it as something the user said."""
+        it, runs an action it names or records it as something the user said. `told` is given each piece as it
+        is written, and ends the answer by returning True."""
         prompt = str(prompt or "").strip()
         if not prompt:
             return ""
@@ -390,7 +391,15 @@ class ChromeIoMixin:
         if backend is None:
             raise RuntimeError("no model is loaded" + (" yet; it is still loading"
                                                        if getattr(self, "_model_loading", False) else ""))
-        return str(backend.generate(prompt=prompt, max_tokens=-1) or "").strip()
+        if told is None:
+            return str(backend.generate(prompt=prompt, max_tokens=-1) or "").strip()
+        pieces = []
+        for piece in backend.chat_stream([{"role": "system", "content": ELI_SYSTEM_PROMPT},
+                                          {"role": "user", "content": prompt}], max_tokens=-1):
+            pieces.append(piece)
+            if told(piece):
+                break
+        return "".join(pieces).strip()
 
     def _convert_selected_file(self):
         """Convert the file currently selected in the Files tree to the chosen
@@ -1561,12 +1570,7 @@ class ChromeIoMixin:
             sim = getattr(labs, "_sim_ide_tab", None)
             if labs is None or sim is None:
                 return False
-            sim._set_code(path.read_text(encoding='utf-8', errors='replace'))
-            try:
-                sim._current_file = path
-                sim._file_label.setText(str(path))
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
+            sim.open_file(path)
             try:
                 inner = getattr(labs, "_inner_tabs", None)
                 if inner is not None:

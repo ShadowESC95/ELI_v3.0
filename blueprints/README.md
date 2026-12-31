@@ -4,7 +4,7 @@ How ELI v3 is built, part by part. Each document below describes the code as it 
 as what is strong. What was written at one date and kept for the history (sessions, plans, audits, comparisons) is in
 [`records/`](records/README.md); its figures are those of its date.
 
-> `eli/` holds **216,412 lines across 668 Python files**. ELI has **246** capabilities: **215** can be asked for in
+> `eli/` holds **215,050 lines across 674 Python files**. ELI has **246** capabilities: **215** can be asked for in
 > words, **245** are in the executor's supported list. For the packages and their sizes see
 > **[docs/ARCHITECTURE_MAP.md](../docs/ARCHITECTURE_MAP.md)**.
 
@@ -67,7 +67,7 @@ as what is strong. What was written at one date and kept for the history (sessio
 ## What is weak
 
 1. **Large files.** `kernel/engine.py` (5,247 lines, with 8,057 more in the `kernel/stages/` mixins),
-   `memory/memory.py` (4,609) and `executor_enhanced.py` (4,255) are the largest.
+   `memory/memory.py` (4,606) and `executor_enhanced.py` (4,255) are the largest.
 2. **Swallowed errors.** 3,763 handlers catch `Exception`, 2 are bare, and 175 are a lone `pass`; a test holds the
    silent ones under a ceiling (`tests/claims/test_no_silent_swallow.py`).
 3. **Neighbours in `runtime/`.** Several modules there shape or word a result, and whether a result is shown as it is

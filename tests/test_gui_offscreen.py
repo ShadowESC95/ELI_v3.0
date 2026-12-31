@@ -29,7 +29,7 @@ def qapp():
 def test_coding_tab_constructs(qapp):
     from eli.gui.coding_tab import CodingTab
     w = CodingTab(parent_window=None)
-    assert isinstance(w, QWidget)
+    assert [w.tabText(i) for i in range(w.count())] == ["Code", "Test and review ELI"]
     assert len(w.findChildren(QPushButton)) >= 1
 
 
@@ -549,35 +549,6 @@ def test_notebook_and_workspaces_read_their_store_with_the_shared_reader(tmp_pat
         store.write_text(json.dumps(["not", "a", "store"]), encoding="utf-8")
         tab._load(holder)
         assert getattr(holder, field) == {}
-
-
-def test_the_experimental_tab_is_shown_only_where_there_is_an_experimental_folder(qapp, monkeypatch, tmp_path):
-    """A released build has no experimental/ folder, and its Experimental tab only ever said
-    "experimental/ not found"."""
-    from unittest.mock import MagicMock
-    import eli.gui.tabs.experimental_tab as tab_module
-    import eli.runtime.experimental_inventory as inventory
-    from eli.gui.main_window._mixins.tabs import TabsMixin
-
-    class _Window(TabsMixin, QWidget):
-        def __init__(self):
-            super().__init__()
-            self.tabs = MagicMock()
-
-    absent = inventory.build_experimental_inventory(tmp_path / "experimental")
-    monkeypatch.setattr(tab_module, "build_experimental_inventory", lambda: absent)
-    window = _Window()
-    window.create_experimental_tab()
-    assert not window.tabs.addTab.called and not hasattr(window, "_experimental_widget")
-
-    (tmp_path / "experimental" / "sample_kit").mkdir(parents=True)
-    present = inventory.build_experimental_inventory(tmp_path / "experimental")
-    assert present["exists"]
-    monkeypatch.setattr(tab_module, "build_experimental_inventory", lambda: present)
-    window = _Window()
-    window.create_experimental_tab()
-    assert window.tabs.addTab.call_count == 1
-    assert window.tabs.addTab.call_args[0][0] is window._experimental_widget
 
 
 def test_the_model_catalogue_offers_every_job_and_fetches_one_after_the_other(qapp, tmp_path, monkeypatch):

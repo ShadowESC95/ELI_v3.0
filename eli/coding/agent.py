@@ -10,11 +10,12 @@ import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
 
-from eli.coding.budget import Deadline, DEFAULT_SOLVE_BUDGET_S, _shutting_down
+from eli.coding.budget import Deadline, DEFAULT_SOLVE_BUDGET_S, why_stopped
 from eli.coding.planner import plan_task, implement
 from eli.coding.verification import Candidate, verify_candidate, synthesize_tests, critique_candidate
 from eli.coding.search import tree_search, SearchResult
 from eli.coding.bug_memory import BugMemory, get_bug_memory
+from eli.coding.watch import stage, watched
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -36,8 +37,9 @@ def _broker_generate(prompt: str, *, system: str = "", max_tokens: int = 2000,
         log.debug(f"[CODE_AGENT] broker unavailable: {exc}")
         return ""
     from eli.cognition.gguf_inference import force_no_think as _answer_only
+    follows = {"on_text": watched().piece} if watched() is not None else {}
     with _answer_only():
-        for kwargs in ({"system": system, "max_tokens": max_tokens, "temperature": temperature},
+        for kwargs in ({"system": system, "max_tokens": max_tokens, "temperature": temperature, **follows},
                        {"max_tokens": max_tokens, "temperature": temperature},
                        {}):
             try:
@@ -146,6 +148,7 @@ class CodeAgent:
             if dag_res is None or not dag_res.combined_code.strip():
                 return None
             cand = Candidate(code=dag_res.combined_code, language="python", origin="dag")
+            stage("Testing the parts together")
             tests = synthesize_tests(task, dag_res.combined_code, self.generate) if use_tests else ""
             verify_candidate(cand, tests=tests or None, run_timeout=run_timeout)
             if cand.syntax_ok is False:
@@ -173,9 +176,9 @@ class CodeAgent:
                           else _env_int("ELI_CODING_MAX_ITERS", 6))
         deadline = Deadline.coerce(deadline, label="solve_single")
 
-        def _aborted(stage: str) -> CodeResult:
+        def _aborted(at: str) -> CodeResult:
             return CodeResult(False, False, "", language, 0.0, {}, "", {}, None,
-                              f"halted at {stage}: {'shutdown' if _shutting_down() else 'deadline'}")
+                              f"halted at {at}: {why_stopped()}")
 
         try:
             from eli.coding.repo_context import gather_repo_context
@@ -185,6 +188,7 @@ class CodeAgent:
 
         if deadline.check("plan"):
             return _aborted("plan")
+        stage("Making a plan")
         plan = plan_task(task, self.generate, language=language, context=ctx)
 
         if deadline.check("seed"):
@@ -194,6 +198,7 @@ class CodeAgent:
 
         tests = ""
         if use_tests and language == "python" and seed_code.strip() and not deadline.check("tests"):
+            stage("Writing tests for it")
             tests = synthesize_tests(task, seed_code, self.generate)
 
         result: SearchResult = tree_search(
@@ -209,6 +214,7 @@ class CodeAgent:
                 and _env_int("ELI_CODING_CRITIQUE", 1)
                 and not deadline.check("critique")):
             try:
+                stage("Reading it through for mistakes")
                 issues = critique_candidate(task, best.code, self.generate,
                                             language=language, context=ctx)
                 if issues and not deadline.check("critique_refine"):

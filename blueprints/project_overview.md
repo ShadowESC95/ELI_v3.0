@@ -34,17 +34,17 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**216,412 lines across 668 Python files** in `eli/`, plus `api/server.py` (5,831 lines with
+**215,050 lines across 674 Python files** in `eli/`, plus `api/server.py` (5,831 lines with
 an embedded dashboard) and **643 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |
 |---|---:|---:|---|
-| `gui/` | 27.0k | 69 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
+| `gui/` | 25.3k | 72 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
 | `execution/` | 23.4k | 97 | `routing/` reads a message, `effectors/` carry the actions out |
 | `runtime/` | 35.9k | 102 | grounding, evidence, introspection, surfaces, daemons |
 | `cognition/` | 26.7k | 57 | agent bus, orchestrator, inference, persona, modes |
 | `kernel/` | 14.9k | 23 | the engine composed from `stages/` mixins, pipeline tracing |
-| `core/` | 13.6k | 38 | paths, settings, hardware profile |
+| `core/` | 13.7k | 39 | paths, settings, hardware profile |
 | `perception/` | 15.0k | 36 | vision, STT, TTS, OS control |
 | `memory/` | 10.3k | 12 | SQLite, FTS5, FAISS, knowledge graph, storage policy |
 | `tools/` | 5.9k | 25 | image engine, news, registry |
@@ -52,7 +52,7 @@ an embedded dashboard) and **643 test files** under `tests/`.
 | `planning/` | 5.6k | 24 | proactive daemon, habits, queues |
 | `learning/` | 3.5k | 12 | LoRA self-training |
 | `integrations/` | 4.1k | 18 | Ollama, MCP, cross-platform media |
-| `coding/` | 2.5k | 14 | the coding agent |
+| `coding/` | 2.6k | 16 | the coding agent |
 | `setup/`, `utils/`, `licensing/`, `world/`, `system/`, `contracts/`, `onboarding/`, `editions/`, `cli/`, top level | 10.8k | 94 | installer, helpers, licensing, world model, portable control |
 
 **The largest files:** `engine.py`

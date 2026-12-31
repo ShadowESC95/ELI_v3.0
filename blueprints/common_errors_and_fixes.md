@@ -2367,3 +2367,9 @@ other trainable model on the computer.
 **Symptom:** "pause orbit, opem spotify amd play lanterns" paused and did nothing else; "open spotify and plllay lanterns" only opened Spotify.
 **Cause:** a slip was put right in messages of up to four words only, and a part that held two commands was handed to the chat.
 **Fix:** a slip in the verb of any instruction, or in the "and" before it, is put right first, and every command of a list is a step of its own.
+
+## The Audit page said the record had been tampered with, and nobody had touched it
+
+**Symptom:** "Chain broken at row N: content tampered" on a record only ELI wrote.
+**Cause:** a confidence or a time that was a whole number was signed as "1" and read back from the database as "1.0".
+**Fix:** both are signed as they are read back, and a row signed the old way still checks. A row whose number was changed does not (3.0.203).

@@ -3,7 +3,7 @@ eli.gui.labs._common."""
 from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
-from eli.gui.labs.code_runner import _CodeRunnerThread  # noqa: F401
+from eli.gui.code_editor import FileRow, PyCodeEditor
 from eli.gui.widgets.background import start
 
 
@@ -75,8 +75,6 @@ class _SimIDETab(QWidget):
     def __init__(self, eli_callback=None, parent=None):
         super().__init__(parent)
         self._eli = eli_callback
-        self._current_file: Optional[Path] = None
-        self._runner: Optional[_CodeRunnerThread] = None
         self._build_ui()
         try:
             from eli.runtime.state_providers import register as _reg_state
@@ -88,22 +86,16 @@ class _SimIDETab(QWidget):
         layout = QVBoxLayout(self)
 
         tb = QHBoxLayout()
-        self._file_label = QLabel("Unsaved")
-        self._file_label.setStyleSheet("color:#8aa4c8;")
-        tb.addWidget(self._file_label)
-        tb.addStretch()
+        self._editor = PyCodeEditor()
+        self._file = FileRow(self._editor)
+        self._file.opened.connect(lambda _: self._clear_plots())
+        tb.addWidget(self._file, 1)
 
         starter_combo = QComboBox()
         starter_combo.addItems(list(self._STARTERS))
         starter_combo.currentTextChanged.connect(self._load_starter)
         tb.addWidget(QLabel("Starter:"))
         tb.addWidget(starter_combo)
-
-        for lbl, slot in [("New", self._new), ("Open", self._open), ("Save", self._save),
-                           ("Save As", self._save_as)]:
-            btn = QPushButton(lbl)
-            btn.clicked.connect(slot)
-            tb.addWidget(btn)
 
         self._run_btn = QPushButton("▶ Run")
         self._run_btn.setStyleSheet("background:#2d7d46;color:white;font-weight:bold;padding:4px 12px;")
@@ -129,9 +121,6 @@ class _SimIDETab(QWidget):
         editor_widget = QWidget()
         ev = QVBoxLayout(editor_widget)
         ev.setContentsMargins(0, 0, 0, 0)
-
-        from eli.gui.code_editor import PyCodeEditor
-        self._editor = PyCodeEditor()
 
         ev.addWidget(self._editor)
         h_splitter.addWidget(editor_widget)
@@ -183,6 +172,12 @@ class _SimIDETab(QWidget):
 
     def _set_code(self, text: str):
         self._editor.setPlainText(text)
+        self._clear_plots()
+
+    def open_file(self, path: Path):
+        self._file.load(path)
+
+    def _clear_plots(self):
         if _MPL and getattr(self, "_canvas", None) and getattr(self, "_fig", None):
             try:
                 self._fig.clear()
@@ -203,39 +198,6 @@ class _SimIDETab(QWidget):
         if code and not self._get_code().strip():
             self._set_code(code)
 
-    def _new(self):
-        self._set_code("")
-        self._current_file = None
-        self._file_label.setText("Unsaved")
-
-    def _open(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Open File", "",
-                                              "Python (*.py);;All files (*)")
-        if path:
-            try:
-                self._set_code(Path(path).read_text(encoding="utf-8", errors="replace"))
-                self._current_file = Path(path)
-                self._file_label.setText(path)
-            except Exception as ex:
-                QMessageBox.critical(self, "Open Error", str(ex))
-
-    def _save(self):
-        if not self._current_file:
-            self._save_as()
-            return
-        try:
-            self._current_file.write_text(self._get_code(), encoding="utf-8")
-            self._file_label.setText(str(self._current_file))
-        except Exception as ex:
-            QMessageBox.critical(self, "Save Error", str(ex))
-
-    def _save_as(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Save File", "",
-                                              "Python (*.py);;All files (*)")
-        if path:
-            self._current_file = Path(path)
-            self._save()
-
     def _run_code(self):
         code = self._get_code()
         if not code.strip():
@@ -243,13 +205,20 @@ class _SimIDETab(QWidget):
         self._console.clear()
         self._console.append("Running…\n")
         self._run_btn.setEnabled(False)
-        cwd = str(self._current_file.parent) if self._current_file else str(Path.home())
-        self._runner = _CodeRunnerThread(code, cwd)
-        self._runner.finished.connect(self._on_run_done)
-        self._runner.start()
+        cwd = str(self._file.path.parent if self._file.path else Path.home())
+        start(lambda: self._ran(code, cwd), self._on_run_done)
 
-    def _on_run_done(self, stdout: str, stderr: str):
+    @staticmethod
+    def _ran(code: str, cwd: str):
+        try:
+            done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, cwd=cwd)
+        except subprocess.TimeoutExpired:
+            return "", "Timeout: execution exceeded 60 s"
+        return done.stdout, done.stderr
+
+    def _on_run_done(self, came):
         self._run_btn.setEnabled(True)
+        stdout, stderr = ("", came["__error__"]) if isinstance(came, dict) else came
         if stdout:
             self._console.append(stdout)
         if stderr:

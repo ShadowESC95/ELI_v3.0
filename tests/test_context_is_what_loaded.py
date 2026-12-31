@@ -233,11 +233,11 @@ def test_an_argument_llama_cpp_does_not_take_is_left_out_and_said(caplog):
 
 
 def test_the_settings_page_offers_only_cache_types_that_load():
-    text = (ROOT / "eli/gui/main_window/_mixins/settings_model.py").read_text(encoding="utf-8")
-    offered = [line for line in text.splitlines() if "cache_type_" in line and ".addItems(" in line]
-    assert len(offered) == 2, offered
-    for line in offered:
-        assert '["", "q8_0", "f16"]' in line, line
+    import ast
+    tree = ast.parse((ROOT / "eli/gui/main_window/_mixins/settings_model.py").read_text(encoding="utf-8"))
+    offered = [[choice.elts[1].value for choice in loop.iter.elts] for loop in ast.walk(tree)
+               if isinstance(loop, ast.For) and "cache_type_" in ast.unparse(loop.body[0]) and isinstance(loop.iter, ast.Tuple)]
+    assert offered == [["", "q8_0"]] * 2
 
 
 def test_the_thread_box_keeps_auto_and_reaches_every_thread_this_machine_has(monkeypatch):

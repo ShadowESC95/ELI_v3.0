@@ -22,11 +22,11 @@ class TabsMixin:
         self.create_quick_actions_tab()
         self.create_screen_control_tab()
         self.create_files_tab()
+        self.create_memory_tab()
         self.create_labs_tab()
         self.create_coding_tab()
         self.create_tasks_tab()
         self.create_report_builder_tab()
-        self.create_experimental_tab()
         self.create_eli_world_tab()
         self.create_audit_tab()
         self.create_extensions_tab()
@@ -784,93 +784,58 @@ class TabsMixin:
         except Exception as e:
             QMessageBox.warning(self, "Screen settings", f"Could not save: {e}")
 
+    def _add_tab(self, title: str, make):
+        """A page of the rail, or in its place why it could not be made."""
+        try:
+            page = make()
+        except Exception as failure:
+            log.debug(f"[GUI] {title} could not be made", exc_info=True)
+            self.tabs.addTab(QLabel(f"{title.split(' ', 1)[-1].strip()} unavailable: {failure}"), title)
+            return None
+        self.tabs.addTab(page, title)
+        return page
+
     def create_eli_world_tab(self):
         """The World tab: ELI's world and what it is doing in it."""
-        try:
+        def make():
             from eli.gui.tabs.eli_world_tab import EliWorldTab
-            self._eli_world_widget = EliWorldTab(parent=self)
-            self.tabs.addTab(self._eli_world_widget, "🌍 Eli's World")
-            log.debug("[EliWorld] tab loaded")
-        except Exception as _eli_world_err:
-            log.debug(f"[EliWorld] failed to load: {_eli_world_err}")
-            try:
-                fallback = QWidget()
-                QVBoxLayout(fallback).addWidget(QLabel(f"Eli's World unavailable: {_eli_world_err}"))
-                self.tabs.addTab(fallback, "🌍 Eli's World")
-            except Exception as _fallback_err:
-                log.debug(f"[EliWorld] fallback tab failed: {_fallback_err}")
+            return EliWorldTab(parent=self)
+        self._eli_world_widget = self._add_tab("🌍 Eli's World", make)
+
+    def create_memory_tab(self):
+        """What ELI remembers and what was said."""
+        def make():
+            from eli.core.paths import user_db_path
+            from eli.gui.labs.memory_conversations_tab import _MemoryAndConversationsTab
+            memory = getattr(self, "_memory", None) or getattr(self, "memory", None)
+            return _MemoryAndConversationsTab(memory_adapter=memory, db_path=str(user_db_path()))
+        self._memory_widget = self._add_tab("🧠 Memory", make)
 
     def create_labs_tab(self):
-        try:
+        def make():
             from eli.gui.labs import LabsTab
-            self._labs_widget = LabsTab(parent_window=self)
-            self.tabs.addTab(self._labs_widget, "⚗️  Labs")
-        except Exception as _labs_err:
-            log.debug(f"[Labs] failed to load: {_labs_err}")
-            fallback = QWidget()
-            QVBoxLayout(fallback).addWidget(QLabel(f"Labs tab unavailable: {_labs_err}"))
-            self.tabs.addTab(fallback, "⚗️  Labs")
+            return LabsTab(parent_window=self)
+        self._labs_widget = self._add_tab("⚗️  Labs", make)
 
     def create_coding_tab(self):
-        try:
+        def make():
             from eli.gui.coding_tab import CodingTab
-            self._coding_widget = CodingTab(parent_window=self)
-            self.tabs.addTab(self._coding_widget, "🧩  Coding")
-        except Exception as _coding_err:
-            log.debug(f"[Coding] failed to load: {_coding_err}")
-            fallback = QWidget()
-            QVBoxLayout(fallback).addWidget(QLabel(f"Coding tab unavailable: {_coding_err}"))
-            self.tabs.addTab(fallback, "🧩  Coding")
+            return CodingTab(parent_window=self)
+        self._coding_widget = self._add_tab("🧩  Coding", make)
 
     def create_tasks_tab(self):
         """Background jobs: scheduled, overnight and running."""
-        try:
+        def make():
             from eli.gui.tabs.tasks_tab import TasksTab
-            self._tasks_widget = TasksTab(parent_window=self)
-            self.tabs.addTab(self._tasks_widget, "🗓️  Tasks")
-        except Exception as _tasks_err:
-            log.debug(f"[Tasks] failed to load: {_tasks_err}")
-            fallback = QWidget()
-            QVBoxLayout(fallback).addWidget(QLabel(f"Tasks tab unavailable: {_tasks_err}"))
-            self.tabs.addTab(fallback, "🗓️  Tasks")
-
-    def create_experimental_tab(self):
-        """The Experimental tab, where there is an experimental/ folder to list (a released build has none)."""
-        try:
-            from eli.gui.tabs.experimental_tab import ExperimentalTab
-            widget = ExperimentalTab(parent=self)
-            if not (getattr(widget, "inventory", None) or {}).get("exists"):
-                widget.deleteLater()
-                log.debug("[Experimental] no experimental/ folder here: no tab")
-                return
-            self._experimental_widget = widget
-            self.tabs.addTab(self._experimental_widget, "🧪 Experimental")
-            log.debug("[Experimental] tab loaded")
-        except Exception as _experimental_err:
-            log.debug(f"[Experimental] failed to load: {_experimental_err}")
-            try:
-                fallback = QWidget()
-                QVBoxLayout(fallback).addWidget(QLabel(f"Experimental tab unavailable: {_experimental_err}"))
-                self.tabs.addTab(fallback, "🧪 Experimental")
-            except Exception as _fallback_err:
-                log.debug(f"[Experimental] fallback tab failed: {_fallback_err}")
+            return TasksTab(parent_window=self)
+        self._tasks_widget = self._add_tab("🗓️  Tasks", make)
 
     def create_extensions_tab(self):
         """Plugins, MCP servers and the marketplace as one top-level tab."""
-        try:
+        def make():
             from eli.gui.tabs.extensions_tab import ExtensionsTab
-            self._extensions_widget = ExtensionsTab(parent_window=self)
-            self.tabs.addTab(self._extensions_widget, "🔌 Extensions")
-            log.debug("[Extensions] tab loaded")
-        except Exception as _ext_err:
-            log.debug(f"[Extensions] failed to load: {_ext_err}")
-            try:
-                fallback = QWidget()
-                QVBoxLayout(fallback).addWidget(
-                    QLabel(f"Extensions tab unavailable: {_ext_err}"))
-                self.tabs.addTab(fallback, "🔌 Extensions")
-            except Exception as _fallback_err:
-                log.debug(f"[Extensions] fallback tab failed: {_fallback_err}")
+            return ExtensionsTab(parent_window=self)
+        self._extensions_widget = self._add_tab("🔌 Extensions", make)
 
     def create_report_builder_tab(self):
         """The Report Builder tab: documents written from evidence, exported to pdf, docx, LuaLaTeX and others."""
@@ -1090,94 +1055,8 @@ class TabsMixin:
         except Exception as _perm_err:
             log.debug(f"[GUI] plugin consent UI unavailable: {_perm_err}")
 
-    def refresh_audit_tab(self):
-        from eli.runtime import orchestrator_audit_ledger as _oal
-        try:
-            v = _oal.verify_chain()
-            if v.get("ok"):
-                self.audit_integrity_label.setText(
-                    f"✅ Chain intact — {v.get('checked', 0)} checked, "
-                    f"{v.get('chained', 0)} chained, keyed={v.get('keyed', False)}"
-                )
-            else:
-                fb = v.get("first_break") or {}
-                self.audit_integrity_label.setText(
-                    f"🛑 Chain broken at row {fb.get('id')}: {fb.get('reason')}"
-                )
-        except Exception as exc:
-            self.audit_integrity_label.setText(f"⚠️ Verify failed: {exc}")
-
-        try:
-            rows = _oal.recent_turns(limit=200)
-        except Exception as exc:
-            log.debug(f"[GUI] audit recent_turns failed: {exc}")
-            rows = []
-        self.audit_table.setRowCount(len(rows))
-        for i, row in enumerate(rows):
-            try:
-                ts_str = datetime.fromtimestamp(float(row.get("ts") or 0)).strftime("%Y-%m-%d %H:%M:%S")
-            except Exception:
-                ts_str = ""
-            conf = row.get("confidence")
-            conf_str = f"{float(conf):.2f}" if conf is not None else ""
-            elapsed = row.get("elapsed_ms")
-            elapsed_str = f"{float(elapsed):.0f}" if elapsed is not None else ""
-            values = [
-                ts_str, str(row.get("request_id") or ""), str(row.get("source") or ""),
-                str(row.get("parent_request_id") or ""), str(row.get("action") or ""),
-                str(row.get("agents_used") or ""),
-                conf_str, elapsed_str, "✅" if row.get("ok") else "❌", str(row.get("outcome") or ""),
-            ]
-            for col, val in enumerate(values):
-                self.audit_table.setItem(i, col, QTableWidgetItem(val))
-
     def create_audit_tab(self):
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-
-        header = QLabel("🔒 Orchestrator Audit")
-        header.setStyleSheet("font-size: 13px; font-weight: bold; padding: 6px;")
-        layout.addWidget(header)
-
-        hint = QLabel("Tamper-evident, metadata-only record of every turn's real outcome — "
-                      "one row per request, including commands, background tasks and "
-                      "followthrough runs (Parent links a run to the request that caused it). "
-                      "No prompt or response content. HMAC-chained; editing, deleting or "
-                      "reordering a row breaks the chain and Verify Chain reports it.")
-        hint.setWordWrap(True)
-        hint.setStyleSheet("color:#88909c;font-size:10px;padding:2px 6px;")
-        layout.addWidget(hint)
-
-        self.audit_integrity_label = QLabel("Not yet checked.")
-        self.audit_integrity_label.setStyleSheet("padding:4px 6px;")
-        layout.addWidget(self.audit_integrity_label)
-
-        toolbar = QHBoxLayout()
-        refresh_btn = QPushButton("🔄 Refresh")
-        refresh_btn.clicked.connect(self.refresh_audit_tab)
-        toolbar.addWidget(refresh_btn)
-        verify_btn = QPushButton("✅ Verify Chain")
-        verify_btn.clicked.connect(self.refresh_audit_tab)
-        toolbar.addWidget(verify_btn)
-        toolbar.addStretch()
-        layout.addLayout(toolbar)
-
-        self.audit_table = QTableWidget()
-        self.audit_table.setColumnCount(10)
-        self.audit_table.setHorizontalHeaderLabels(
-            ["Time", "Request", "Source", "Parent", "Action", "Agents", "Confidence",
-             "Elapsed(ms)", "OK", "Outcome"])
-        self.audit_table.horizontalHeader().setStretchLastSection(True)
-        select_rows = getattr(
-            getattr(QAbstractItemView, "SelectionBehavior", QAbstractItemView), "SelectRows")
-        self.audit_table.setSelectionBehavior(select_rows)
-        self.audit_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        layout.addWidget(self.audit_table)
-
-        self.refresh_audit_tab()
-        self._audit_tab_timer = QTimer(self)
-        self._audit_tab_timer.setInterval(15_000)
-        self._audit_tab_timer.timeout.connect(self.refresh_audit_tab)
-        self._audit_tab_timer.start()
-
-        self.tabs.addTab(widget, "🔒 Audit")
+        def make():
+            from eli.gui.tabs.audit_tab import AuditTab
+            return AuditTab()
+        self._audit_widget = self._add_tab("🔒 Audit", make)

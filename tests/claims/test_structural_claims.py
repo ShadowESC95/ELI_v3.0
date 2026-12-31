@@ -45,8 +45,8 @@ def test_reasoning_mode_display(key, display):
 _TAB_CREATORS = [
     "create_chat_tab", "create_proactive_tab",
     "create_quick_actions_tab", "create_screen_control_tab", "create_files_tab",
-    "create_labs_tab", "create_coding_tab", "create_tasks_tab",
-    "create_report_builder_tab", "create_eli_world_tab", "create_extensions_tab",
+    "create_memory_tab", "create_labs_tab", "create_coding_tab", "create_tasks_tab",
+    "create_report_builder_tab", "create_eli_world_tab", "create_audit_tab", "create_extensions_tab",
     "create_settings_tab",
 ]
 _GUI_SRC = "\n".join(p.read_text(encoding="utf-8")

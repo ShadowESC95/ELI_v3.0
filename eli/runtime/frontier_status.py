@@ -174,7 +174,6 @@ def _image_status() -> Dict[str, Any]:
 def _world_and_labs_status() -> Dict[str, Any]:
     root = _project_root()
     world_tab = root / "eli" / "gui" / "tabs" / "eli_world_tab.py"
-    experimental_tab = root / "eli" / "gui" / "tabs" / "experimental_tab.py"
     experimental_root = root / "experimental"
     labs_tab = root / "eli" / "gui" / "labs" / "__init__.py"
     world_model = root / "eli" / "kernel" / "world_model.py"
@@ -184,7 +183,6 @@ def _world_and_labs_status() -> Dict[str, Any]:
 
     return {
         "world_tab_exists": world_tab.exists(),
-        "experimental_tab_exists": experimental_tab.exists(),
         "experimental_root_exists": experimental_root.exists(),
         "labs_tab_exists": labs_tab.exists(),
         "world_model_module_exists": world_model.exists(),
@@ -252,7 +250,6 @@ def _module_matrix() -> List[Dict[str, Any]]:
         ("world_model", "eli.kernel.world_model"),
         ("labs_tab", "eli.gui.labs"),
         ("world_tab", "eli.gui.tabs.eli_world_tab"),
-        ("experimental_tab", "eli.gui.tabs.experimental_tab"),
         ("router", "eli.execution.router_enhanced"),
         ("executor", "eli.execution.executor_enhanced"),
         ("engine", "eli.kernel.engine"),
@@ -363,7 +360,6 @@ def format_frontier_status_report(report: Dict[str, Any]) -> str:
         f"- image_presets_detected: {img.get('presets_detected')}",
         f"- image_recent_outputs: {len(img.get('recent_outputs') or [])}",
         f"- world_tab_exists: {wl.get('world_tab_exists')}",
-        f"- experimental_tab_exists: {wl.get('experimental_tab_exists')}",
         f"- experimental_root_exists: {wl.get('experimental_root_exists')}",
         f"- labs_tab_exists: {wl.get('labs_tab_exists')}",
         f"- world_model_runtime_exists: {wl.get('world_model_runtime_exists')}",

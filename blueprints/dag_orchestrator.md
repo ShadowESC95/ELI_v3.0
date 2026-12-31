@@ -40,7 +40,7 @@ Pure stdlib; the orchestrator does no LLM/IO — the node callables do.
 - **report_pipeline — deliberately NOT parallelised.** All model calls serialise on
   `_LLM_CALL_LOCK`, so parallel section drafting gives zero speedup (model-bound +
   globally locked) while adding risk. It stays sequential with its own retries.
-- **GUI:** a read-only **Orchestration** sub-tab in Labs (and the
+- **GUI:** a read-only page, Audit ▸ **How the last answer was made** (and the
   `ORCHESTRATION_STATUS` chat action) surface the live layers/deps/critical-path +
   the last dispatch's per-node RunReport.
 - Also on the DAG: the coding planner (`coding/plan_graph.py`) and the LoRA pipeline.
@@ -55,7 +55,7 @@ up the prior report**, **writes a timestamped errors file** capturing failing te
 (possible errors) under `artifacts/test_reports/`, and returns a **results-driven
 options menu** (each option carries a chat `command` routing to examine/propose/
 generate/eval). Surfaced two ways:
-- **GUI:** a "🧪 Test & Review" Labs sub-tab — run the full suite in the background,
+- **GUI:** Coding ▸ **Test and review ELI** — run the full suite in the background,
   see totals + failures + backup/error paths, get **ELI's natural-language summary**,
   and click result-driven option buttons that hand off to ELI in chat.
 - **Chat:** the `TEST_REVIEW` action ("test review" / "run the tests and tell me what
