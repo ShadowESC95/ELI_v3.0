@@ -85,7 +85,7 @@ Nothing here requires code changes; it's all configuration.
     (set high, e.g. `999`, to put the whole model on GPU when it fits)
   - `ELI_GGUF_N_BATCH` / `ELI_BATCH_SIZE` — batch size
   - `ELI_CTX_FRACTION` — fraction of VRAM budgeted for context
-  - `ELI_VRAM_RESERVE_MB` — headroom to leave free (default 250)
+  - `ELI_VRAM_RESERVE_MB` — headroom to leave free (default: what a load was measured to take on your card)
 - **Smart-fit.** With nothing forced, ELI auto-tunes to fit: it reduces GPU layers, then batch, then
   context (context last) until the model loads — per machine, every boot.
 - **Multi-GPU (already wired, not a roadmap item):**
@@ -104,8 +104,8 @@ The least-friction way to feel the jump.
 
 1. **Rent the box.** On RunPod/Vast.ai, launch a **1x 80 GB H100 (or 48 GB A6000)** instance with a
    CUDA image and enough disk (~80 GB for a 70B Q4 file).
-2. **Install ELI.** Clone your repo, run `install.sh` (it builds the CUDA llama-cpp and verifies GPU
-   offload). Use the `.venv`.
+2. **Install ELI.** Clone your repo, run `install.sh` (it fetches ELI's own engine for the card, and each card
+   is tested before it is used). Use the `.venv`.
 3. **Get the model.** Download a 70B GGUF (e.g. Llama-3.3-70B-Instruct Q4_K_M) into the models dir, or
    add it to `catalog.json` and use `model_download`.
 4. **Point ELI at it and put it fully on the GPU:**
@@ -123,8 +123,8 @@ The least-friction way to feel the jump.
 
 1. **Rent a multi-GPU node** (e.g. 4x or 8x 80 GB). Confirm total VRAM covers the model's footprint
    (see §4), or plan for CPU+RAM offload on an MoE.
-2. **Install ELI** as above (recent llama-cpp build — the model architecture must be supported by the
-   build; update llama-cpp if the arch is new).
+2. **Install ELI** as above. ELI's engine has to know the model's architecture; when it does not, ELI says
+   so as it loads the file, and a newer ELI is needed.
 3. **Place the GGUF** (often multi-part for huge models) in the models dir.
 4. **Spread it across the GPUs:**
    ```bash
