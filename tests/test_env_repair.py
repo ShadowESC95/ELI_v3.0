@@ -554,9 +554,10 @@ def _ready_made(root, **about):
 
 
 def _install_engine(root, *options, **env):
-    """What the installers run: (its exit status, all it said)."""
+    """What the installers run, without this machine's own pip settings: (its exit status, all it said)."""
+    ours = {k: v for k, v in os.environ.items() if not k.startswith("PIP_")}
     got = subprocess.run([sys.executable, str(HELPER), "llama", str(root), "--quiet", *options], capture_output=True,
-                         text=True, errors="replace", timeout=600, env={**os.environ, "CMAKE_ARGS": "", **env})
+                         text=True, errors="replace", timeout=600, env={**ours, "CMAKE_ARGS": "", **env})
     return got.returncode, got.stdout + got.stderr
 
 
