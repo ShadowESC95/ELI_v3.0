@@ -22,7 +22,7 @@ class WaitingPanel(QWidget):
     """Read and answered off the window's thread: a fix is checked on a copy of the code before it goes in."""
     counted = Signal(int)
     _read = Signal(list)
-    _came_of_it = Signal(str)
+    _came_of_it = Signal(object, str)
 
     def __init__(self):
         super().__init__()
@@ -37,8 +37,8 @@ class WaitingPanel(QWidget):
         column.addWidget(self.rows)
         self._shown = None
         self._answered = []
-        self._reading = False
-        self._read.connect(self._show)
+        self._reading = self._stale = False
+        self._read.connect(self._came)
         self._came_of_it.connect(self._told)
         self._timer = QTimer(self)
         self._timer.setInterval(5000)
@@ -64,8 +64,14 @@ class WaitingPanel(QWidget):
             self._read.emit(waiting())
         except RuntimeError:
             log.debug("the window closed while what waits was read")
-        finally:
-            self._reading = False
+
+    def _came(self, items: list) -> None:
+        self._reading = False
+        if self._stale:   # begun before the last answer was given: it still lists what was answered
+            self._stale = False
+            self.refresh()
+        else:
+            self._show(items)
 
     def _show(self, items: list) -> None:
         items = [item for item in items if (item["kind"], item["id"]) not in self._answered]
@@ -93,11 +99,12 @@ class WaitingPanel(QWidget):
             except Exception as failure:
                 log.warning("an answer was not taken", exc_info=True)
                 came = f"That did not work: {failure}"
-            self._answered.remove(this)
-            self._came_of_it.emit(came)
+            self._came_of_it.emit(this, came)
         threading.Thread(target=give, daemon=True, name="eli-answer").start()
 
-    def _told(self, words: str) -> None:
+    def _told(self, this: tuple, words: str) -> None:
+        self._answered.remove(this)
+        self._stale = self._reading
         self.said.setText(words)
         self.said.setVisible(bool(words))
         self.refresh()
