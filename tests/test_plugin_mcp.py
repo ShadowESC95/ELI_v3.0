@@ -409,3 +409,55 @@ def test_a_contained_child_cannot_read_home_write_outside_or_reach_the_network(t
     stdout, stderr = proc.communicate(timeout=60)
     assert stdout.strip() == "contained", (stdout, stderr[-400:])
     assert (out / "inside.txt").exists() and not (tmp_path / "outside.txt").exists()
+
+
+@pytest.mark.parametrize("through_a_link", [False, True])
+def test_a_contained_child_starts_from_an_environment_inside_the_users_folder(tmp_path, monkeypatch, request, through_a_link):
+    """On a Mac an ELI installed from source keeps its Python in the user's folder, which the sandbox hides: only that
+    Python's own folder was given back, Python looks up each folder on the way to itself, and no code ever ran. On
+    Fedora's image-based systems /home is a link to /var/home: nothing of the user's folder was given back at all."""
+    import shutil
+    import subprocess
+    import tempfile
+    import venv
+    from pathlib import Path
+    from eli.plugins import subprocess_sandbox
+    home = tmp_path / "home"
+    (home / "private").mkdir(parents=True)
+    env = home / ".local" / "opt" / "eli" / "venv"
+    venv.create(env, symlinks=True)
+    if through_a_link:
+        if not os.path.isdir("/var/tmp"):
+            pytest.skip("no folder here for a link the sandbox leaves in view")
+        place = Path(tempfile.mkdtemp(dir="/var/tmp"))  # /tmp and /run/user are hidden from the child, /home is not
+        request.addfinalizer(lambda: shutil.rmtree(place, ignore_errors=True))
+        (place / "home").symlink_to(home, target_is_directory=True)
+        home = place / "home"
+        env = home / ".local" / "opt" / "eli" / "venv"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(sys, "prefix", str(env))
+    python = str(env / "bin" / "python")
+    if not os.path.exists(python) or subprocess_sandbox.build_command([python])["isolation"] != "full":
+        pytest.skip("this machine cannot contain a child fully")
+    ask = ("import os, sys; assert sys.prefix != sys.base_prefix\n"
+           "open(os.path.expanduser('~/given/note.txt'), 'w').write('kept')\n"
+           "try: print('sees', os.listdir(os.path.expanduser('~/private')) and 'in')\n"
+           "except OSError: print('started')")
+    (home / "private" / "letter.txt").write_text("x", encoding="utf-8")
+    (home / "given").mkdir()
+    proc = subprocess_sandbox.popen([python, "-c", ask], write_paths=[str(home / "given")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out, err = proc.communicate(timeout=60)
+    assert out.strip() == "started" and not err.strip(), (out, err[-600:])
+    assert (home / "given" / "note.txt").read_text(encoding="utf-8") == "kept"
+
+
+def test_the_way_to_a_programs_folder_is_seen_but_not_read(tmp_path, monkeypatch):
+    from eli.plugins import subprocess_sandbox
+    monkeypatch.setenv("HOME", str(tmp_path))
+    own = tmp_path / ".local" / "opt" / "eli"
+    own.mkdir(parents=True)
+    rules = subprocess_sandbox._seatbelt_profile(["python"], False, [str(own)], [], str(tmp_path / "t")).splitlines()
+    home, sb = os.path.realpath(tmp_path), subprocess_sandbox._sbpl
+    for folder in (home, os.path.join(home, ".local"), os.path.join(home, ".local", "opt")):
+        assert f"(allow file-read-metadata (literal {sb(folder)}))" in rules
+        assert f"(allow file-read* (subpath {sb(folder)}))" not in rules

@@ -2347,3 +2347,11 @@ the `ħ` button works.
 
 **Cause:** the trash is made in the account's data folder (`~/.local/share`), which does not exist until a program makes it.
 **Fix:** ELI makes the folder first.
+
+## Code ELI writes, or an MCP server, does not start on a Mac or on Fedora's image-based systems
+
+**Symptom:** "realpath: … Operation not permitted" on a Mac with ELI installed from source in the home folder, or with a program there
+such as Node under `~/.nvm`; "Can't mount tmpfs" on Linux when the home folder is reached through a link.
+**Cause:** the sandbox hides the home folder and gives back the program's own folders. A program also looks up each folder on the way to
+itself, which macOS refused, and bubblewrap cannot mount on a link.
+**Fix:** each folder on the way may be seen to be there, not read, and the folder a link leads to is the one used (3.0.202).

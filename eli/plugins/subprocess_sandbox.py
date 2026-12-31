@@ -153,11 +153,12 @@ def _make_preexec(new_session: bool, cpu_seconds: Optional[int] = None):
             return
 
     def _preexec() -> None:
-        try:
-            import ctypes
-            ctypes.CDLL("libc.so.6", use_errno=True).prctl(38, 1, 0, 0, 0)
-        except Exception as exc:
-            _warn(f"could not set no-new-privs: {exc!r}")
+        if sys.platform.startswith("linux"):
+            try:
+                import ctypes
+                ctypes.CDLL("libc.so.6", use_errno=True).prctl(38, 1, 0, 0, 0)
+            except Exception as exc:
+                _warn(f"could not set no-new-privs: {exc!r}")
         for name, limit in (("RLIMIT_CPU", cpu_limit),
                             ("RLIMIT_NOFILE", DEFAULT_RLIMITS["open_files"])):
             try:
@@ -186,16 +187,27 @@ def _session_dirs() -> List[str]:
     return out
 
 
+def _home() -> str:
+    """The user's folder with the links in its path followed, "" where there is none: nothing can be mounted on a link,
+    and on some systems /home is one."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    return "" if home == os.sep else home
+
+
+def _placed(path: str) -> str:
+    """A declared path as it is mounted: one in the user's folder, in the real one."""
+    p, written = str(Path(path).expanduser()), os.path.expanduser("~")
+    return _home() + p[len(written):] if _home() and (p + os.sep).startswith(written + os.sep) else p
+
+
 def _masked_roots() -> List[str]:
-    home = os.path.expanduser("~")
-    return [r for r in (home if home and home != "/" else "", "/tmp", *_session_dirs()) if r]
+    return [r for r in (_home(), os.path.realpath("/tmp"), *_session_dirs()) if r]
 
 
 def _executable_paths(argv: Sequence[str]) -> List[str]:
     """Directories the child needs bound back after $HOME, /tmp and the session directories are masked:
     a venv interpreter, user-local runtimes (nvm's node, uv's tool dir), and ELI's own bundle."""
     out: List[str] = []
-    home = os.path.expanduser("~")
     masked = _masked_roots()
 
     def add(path: Optional[str]) -> None:
@@ -237,7 +249,7 @@ def _executable_paths(argv: Sequence[str]) -> List[str]:
         log.debug("[SANDBOX] bundle roots unavailable", exc_info=True)
     for candidate in (".nvm", ".local/share/uv", ".local/bin", ".npm", ".cache/uv",
                       ".bun", ".deno"):
-        add(os.path.join(home, candidate))
+        add(os.path.join(os.path.expanduser("~"), candidate))
     return out
 
 
@@ -279,11 +291,9 @@ def build_command(argv: Sequence[str], *, allow_network: bool = False,
         cmd = [bwrap, "--die-with-parent", "--new-session", "--unshare-pid",
                "--unshare-uts", "--unshare-ipc", "--unshare-cgroup-try"]
         cmd += ["--ro-bind", "/", "/"]
-        cmd += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
-
-        home = os.path.expanduser("~")
-        if home and home != "/":
-            cmd += ["--tmpfs", home]
+        cmd += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", os.path.realpath("/tmp")]
+        if _home():
+            cmd += ["--tmpfs", _home()]
         for d in _session_dirs():
             cmd += ["--tmpfs", d]
             applied.append(f"session:masked:{d}")
@@ -293,12 +303,12 @@ def build_command(argv: Sequence[str], *, allow_network: bool = False,
             applied.append(f"runtime:{needed}")
 
         for path in (read_paths or []):
-            p = str(Path(path).expanduser())
+            p = _placed(path)
             if os.path.exists(p):
                 cmd += ["--ro-bind", p, p]
                 applied.append(f"read:{p}")
         for path in (write_paths or []):
-            p = str(Path(path).expanduser())
+            p = _placed(path)
             os.makedirs(p, exist_ok=True)
             cmd += ["--bind", p, p]
             applied.append(f"write:{p}")
@@ -338,15 +348,19 @@ def _seatbelt_profile(argv: Sequence[str], allow_network: bool, read_paths: Sequ
                       write_paths: Sequence[str], temp: str) -> str:
     """A Seatbelt profile (later rules win): everything allowed, then the user's files, the network, writes,
     AppleEvents and the clipboard taken away, and what the child needs given back."""
-    home = os.path.realpath(os.path.expanduser("~"))
+    home = _home()
     rules = ["(version 1)", "(allow default)"]
     if not allow_network:
         rules += ["(deny network-outbound (remote ip))", "(deny network-inbound (local ip))",
                   "(deny network-bind (local ip))"]
     readable = [p for p in _executable_paths(argv)] + [str(Path(p).expanduser()) for p in (*read_paths, *write_paths)]
-    if home and home != "/":
+    if home:
         rules.append(f"(deny file-read* (subpath {_sbpl(home)}))")
-        rules += [f"(allow file-read* (subpath {_sbpl(os.path.realpath(p))}))" for p in readable]
+        given = [os.path.realpath(p) for p in readable]
+        rules += [f"(allow file-read* (subpath {_sbpl(p)}))" for p in given]
+        # A program finds its own place by looking at each folder on the way there: that they are there, not what is in them.
+        way = sorted({str(d) for p in given for d in Path(p).parents if str(d) == home or str(d).startswith(home + os.sep)})
+        rules += [f"(allow file-read-metadata (literal {_sbpl(d)}))" for d in way]
     rules.append('(deny file-write* (subpath "/"))')
     writable = [os.path.realpath(temp)] + [os.path.realpath(str(Path(p).expanduser())) for p in write_paths]
     rules += [f"(allow file-write* (subpath {_sbpl(p)}))" for p in writable]
