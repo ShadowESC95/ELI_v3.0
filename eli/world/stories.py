@@ -157,10 +157,11 @@ def material() -> Optional[Dict[str, Any]]:
 def story_prompt(found: Dict[str, Any]) -> str:
     """What ELI's model is asked: a short story from these records, told as it happened or made into
     fiction about ELI's own experience or about the user, in the shape a story is kept in."""
-    return ("These are your own records of a stretch of your life with the user:\n\n" + found["text"] + "\n\n"
+    return ("These are your own records of a stretch of time with the user:\n\n" + found["text"] + "\n\n"
             "Write a short story from them, in your own voice. Either tell it as it happened, or make a piece of "
             "fiction of it about your own experience or about the user. About the user, use only what these "
-            "records hold: add nothing about them that is not here.\n"
+            "records hold: add nothing about them that is not here. They are \"they\", or their name, unless these "
+            "records give another pronoun.\n"
             "Answer in exactly this shape and nothing else:\n"
             "TITLE: <the story's title>\n"
             "TOLD: as it happened | fiction\n"
