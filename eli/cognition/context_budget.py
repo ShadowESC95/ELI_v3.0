@@ -96,22 +96,15 @@ def chars_per_token() -> float:
 
 
 def memory_char_budget(n_ctx: int, fixed_chars: int, max_tokens: int, *,
-                       wanted_chars: Optional[int] = None, protect_memory: bool = False) -> int:
-    """Chars of memory that fit beside `fixed_chars` of persona and prompt.
-
-    With protect_memory (recall questions) memory keeps at least its share of the window (cog.recall_share).
-    """
+                       wanted_chars: Optional[int] = None) -> int:
+    """Chars of memory that fit beside `fixed_chars` of persona and prompt. Of the `wanted_chars` recall found, its
+    share of the window (cog.recall_share) stays however long ELI's own instructions are."""
     n_ctx = max(1, int(n_ctx))
     cpt = chars_per_token()
     total = int(n_ctx * cpt * (1.0 - HEADROOM))
     reserve = int(output_reserve_tokens(max_tokens, n_ctx) * cpt)
     budget = max(MIN_MEMORY_CHARS, total - int(fixed_chars) - reserve)
-    if protect_memory:
-        floor = total * _share("cog.recall_share") // 100
-        if wanted_chars is not None:
-            floor = min(floor, int(wanted_chars))
-        budget = max(budget, floor)
-    return budget
+    return max(budget, min(int(wanted_chars or 0), total * _share("cog.recall_share") // 100))
 
 
 def _split_blocks(ctx: str) -> List[List[str]]:

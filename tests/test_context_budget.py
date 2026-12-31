@@ -27,9 +27,13 @@ def test_reserve_scales_with_the_window_and_never_exceeds_the_request():
     assert output_reserve_tokens(-1, 12280) == 12280 * 13 // 100
 
 
-def test_recall_questions_keep_a_third_of_the_window():
-    b = memory_char_budget(12280, 40000, 4912, wanted_chars=5199, protect_memory=True)
-    assert b == min(5199, int(12280 * 3.5 * 0.8) * 33 // 100)
+def test_what_recall_found_keeps_a_third_of_the_window_whatever_the_question_is_worded_like():
+    """"where does my friend Petra live?" kept 400 of the 5,093 characters recall had found on a 4,096-token model, beside
+    4,000 when the word "history" stood anywhere in the prompt: ELI said it knew nothing of her."""
+    assert memory_char_budget(12280, 40000, 4912, wanted_chars=5199) == min(5199, int(12280 * 3.5 * 0.8) * 33 // 100)
+    assert memory_char_budget(4096, 9000, 819, wanted_chars=5093) == int(4096 * 3.5 * 0.8) * 33 // 100
+    assert memory_char_budget(4096, 90000, 819, wanted_chars=90) == 400, "nothing is held for evidence there is not"
+    assert memory_char_budget(131072, 9000, 819, wanted_chars=5093) > 200000, "a wide window has room anyway"
 
 
 def test_trim_keeps_the_best_ranked_lines_not_the_tail():

@@ -425,8 +425,7 @@ class GenerationMixin:
                 _trimmed_mem = _eli_sanitize_identity_context_block(memory_context, prompt)
                 _mem_char_budget = _ctx_budget.memory_char_budget(
                     _n_ctx_guard, _persona_chars + _query_chars, _max_tok_guard,
-                    wanted_chars=len(_trimmed_mem),
-                    protect_memory=_ctx_budget.is_recall_question(prompt))
+                    wanted_chars=len(_trimmed_mem))
                 if not _reused_system and len(_trimmed_mem) > _mem_char_budget:
                     log.debug(
                         f"[COGNITIVE] Trimming memory context "
@@ -659,8 +658,7 @@ class GenerationMixin:
                 _trimmed_mem_s = _eli_sanitize_identity_context_block(memory_context, prompt)
                 _mem_char_budget_s = _ctx_budget.memory_char_budget(
                     _n_ctx, _persona_chars_s + _query_chars_s, _max_tok_s,
-                    wanted_chars=len(_trimmed_mem_s),
-                    protect_memory=_ctx_budget.is_recall_question(prompt))
+                    wanted_chars=len(_trimmed_mem_s))
                 if len(_trimmed_mem_s) > _mem_char_budget_s:
                     log.debug(
                         f"[COGNITIVE] Stream: trimming memory context "

@@ -3754,23 +3754,15 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _eli_meta_turn = _is_meta(user_input)
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        _eli_orch_should_run = (
-            not bool(kwargs.get("disable_orchestrator"))
-            and not getattr(self, "_orchestrator_active", False)
-            and (_eli_is_chat_action or _eli_force_orch_all_actions or _eli_force_orch_all)
-            and (
-                not _eli_is_chat_action
-                or (
-                    _qclass != "PHATIC"
-                    and not _is_brief_phatic_prompt(user_input)
-                    and not _eli_meta_turn
-                )
-            )
-        )
         from eli.kernel.pipeline_trace import log_pipeline_stage as _log_stage
-        if not _eli_orch_should_run:
-            _log_stage(5, component="engine", detail=f"orchestrator_deferred mode={_eli_proc_mode}")
-        if _eli_orch_should_run:
+
+        def _orchestrated():
+            """The reply of ELI's conversation path, memory and all; None when this turn does not take it."""
+            if (kwargs.get("disable_orchestrator") or getattr(self, "_orchestrator_active", False)
+                    or not (_eli_is_chat_action or _eli_force_orch_all_actions or _eli_force_orch_all)
+                    or (_eli_is_chat_action and (_qclass == "PHATIC" or _is_brief_phatic_prompt(user_input) or _eli_meta_turn))):
+                _log_stage(5, component="engine", detail=f"orchestrator_deferred mode={_eli_proc_mode}")
+                return None
             _log_stage(5, component="orchestrator", detail=f"dispatch mode={_eli_proc_mode}")
             _eli_pipe("orchestrator_dispatch", mode=_eli_proc_mode, stream=stream)
             self._turn_resolved_intent = {"text": user_input, "intent": dict(intent or {})}
@@ -3786,6 +3778,11 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     return _orch_result
             except Exception as _orch_err:
                 log.debug(f"[COGNITIVE] internal orchestrator failed, falling back to legacy pipeline: {_orch_err}")
+            return None
+
+        _in_conversation = _orchestrated()
+        if _in_conversation is not None:
+            return _in_conversation
 
         try:
             from eli.cognition.agent_bus import DispatchResult as _DispatchResult
@@ -3877,6 +3874,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                         intent["args"] = {"message": user_input}
                         action = "CHAT"
                         _eli_is_chat_action = True
+                        _in_conversation = _orchestrated()   # what the action found is no evidence for a chat reply
+                        if _in_conversation is not None:
+                            return _in_conversation
                 except Exception as _dg_err:
                     log.debug(f"[COGNITIVE] low-grounding downgrade skipped: {_dg_err}")
 

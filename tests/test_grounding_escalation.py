@@ -496,3 +496,30 @@ def test_what_a_reply_is_held_to_gives_way_once_replies_under_it_do_as_well(monk
     settled("under", 138, 0.1, cgg.UNHEDGED_PATH)
     assert asked("did you save the report to my desktop?")[0] is None
     ep.forget_fits()
+
+
+def test_a_question_first_read_as_an_action_is_answered_from_memory_like_any_other(monkeypatch):
+    """"Where does my friend Petra live?" was read by a small model as SEARCH_NOTES; with nothing found it was answered as chat
+    on what the notes search had brought, and ELI denied knowing Petra though the memory was there."""
+    from eli.cognition import gguf_inference as gi
+    from eli.memory import get_memory
+    from tools.eval import eli_driver as D
+    seen = []
+
+    class _Model(D.StubModel):
+        def __call__(self, prompt, *, grammar=None, stream=False, **_):
+            seen.append(prompt)
+            reads = grammar is not None and "intent resolver" in prompt
+            return {"choices": [{"text": '{"action":"SEARCH_NOTES","args":{},"confidence":0.9}' if reads
+                                 else "{}" if grammar is not None else "She lives in Ashby."}]}
+    monkeypatch.setenv("ELI_MODEL_CHOOSES_ACTIONS", "1")
+    monkeypatch.setattr(gi, "_llm", None)
+    get_memory().store_memory("My friend Petra Calloway lives in Ashby and works as a baker", source="user")
+    engine = D.start_engine(D.STUB, background=False)
+    try:
+        gi._llm = _Model(gi._llm.n_ctx())
+        engine.process("where does my friend Petra Calloway live?")
+    finally:
+        engine.shutdown()
+    assert any("intent resolver" in p for p in seen)
+    assert "My friend Petra Calloway lives in Ashby" in max((p for p in seen if "intent resolver" not in p), key=len)
