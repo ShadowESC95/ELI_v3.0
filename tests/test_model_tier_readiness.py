@@ -1,10 +1,12 @@
 """Model-readiness: tier detection, GGUF embedded-template routing, and tier/ctx
 auto-scaling of cognition budgets. Behaviour-preserving for the current model."""
 from __future__ import annotations
+import pathlib
 from unittest.mock import patch
 import eli.core.model_tier as MT
 import eli.cognition.gguf_inference as GI
 from eli.core.cognition_tunables import snapshot
+from tests._sparse import sparse_file
 
 
 def test_tier_defaults_small_and_scale_one():
@@ -91,7 +93,6 @@ def test_a_file_that_does_not_say_its_size_goes_by_its_weight(tmp_path, monkeypa
     monkeypatch.setattr(MT, "_CACHE", {})
     for gb, tier in ((0.5, "tiny"), (4.4, "small"), (9, "medium"), (21, "large"), (60, "frontier")):
         path = _gguf(tmp_path / f"{gb}.gguf", {"general.architecture": "llama"})
-        import os
-        os.truncate(path, int(gb * 1024 ** 3))
+        sparse_file(path, int(gb * 1024 ** 3), pathlib.Path(path).read_bytes())
         monkeypatch.setenv("ELI_GGUF_MODEL_PATH", str(path))
         assert MT.detect_tier() == tier, gb

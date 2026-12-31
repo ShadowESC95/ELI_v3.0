@@ -48,6 +48,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from eli.core.calculator import IN_WORDS, as_written, worked_out
 from eli.execution.routing._helpers import _is_likely_url, _mk, _normalize_url
+from eli.system.named_files import folders_by_place
 from eli.utils.platform_compat import known_user_dir
 from eli.utils.log import get_logger
 
@@ -710,8 +711,8 @@ def _in_ordinary_words(obj: str) -> bool:
 
 
 def _place(obj: str) -> str:
-    """The place a phrase names: "trash", "~" for the home folder ("my files"), a path, or a well-known folder
-    ("my downloads"); "" for anything else."""
+    """The place a phrase names: "trash", "~" for the home folder ("my files"), a path, a well-known folder ("my downloads"), or
+    one with the place it is in ("RAIMS folder on the desktop"); "" for anything else."""
     low = re.sub(r"\s+app$", "", obj.lower().strip())
     if low in ("trash", "/trash"):
         return "trash"
@@ -720,7 +721,8 @@ def _place(obj: str) -> str:
         return "~"
     if obj.startswith(("/", "~", "./", "../")) or "/" in obj or "\\" in obj:
         return obj
-    return known_user_dir(low)
+    in_full = f"the {obj}"
+    return known_user_dir(low) or next((path for start, end, path in folders_by_place(in_full) if start <= 4 and end == len(in_full)), "")
 
 
 _FILES_OF = re.compile(r"^(?:(?:all|every|each)\s+(?:of\s+)?)?(?:the\s+)?(?:files?|contents?|folders?|everything)\s+"
@@ -998,7 +1000,7 @@ def _realise(frame: Frame, cmd: Command, *, strict: bool) -> Optional[Dict[str, 
             entities["object"] = was
         said_the = re.search(r"\bthe\s+" + re.escape(obj.lower()) + r"\b", cmd.text.lower())
         kind, value = _classify_open(obj, "the" if said_the else "") if cmd.verb == "open" else ("app", obj)
-        if mods and kind != "web":
+        if mods and kind != "web" and not (kind == "place" and value not in obj):   # "the boat plans folder in my documents": one place
             return None
         if kind == "web":
             if frame.name != "open_url":

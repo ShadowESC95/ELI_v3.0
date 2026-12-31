@@ -71,16 +71,15 @@ def unresolved_names() -> list:
 def missing_attributes() -> list:
     """`module.name` in ELI's code where the module has no such name. A call left behind when a function moved raised
     inside a catch-all, and ELI's stories lost its own doings without a word."""
-    missing = []
-    for path in [*sorted((ROOT / "eli").rglob("*.py")), *sorted((ROOT / "api").glob("*.py"))]:
+    missing, code = [], sorted((ROOT / "eli").rglob("*.py"))
+    there = {_module_name(path) for path in code}
+    for path in [*code, *sorted((ROOT / "api").glob("*.py"))]:
         modules, other, used = {}, set(), []
         for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(n, (ast.Import, ast.ImportFrom)):
                 for a in n.names:
                     name = a.name if isinstance(n, ast.Import) else f"{n.module}.{a.name}"
-                    at = ROOT / name.replace(".", "/")
-                    if name.startswith("eli.") and (a.asname or isinstance(n, ast.ImportFrom)) and (
-                            at.with_suffix(".py").exists() or (at / "__init__.py").exists()):
+                    if name in there and (a.asname or isinstance(n, ast.ImportFrom)):
                         modules.setdefault(a.asname or a.name, set()).add(name)
                     else:
                         other.add((a.asname or a.name).split(".")[0])

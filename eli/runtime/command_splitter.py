@@ -34,7 +34,7 @@ _FILE_ENGAGE_VERBS = re.compile(r"^\s*(?:summari[sz]e|analyse|analyze|read|look\
 _SPLIT_VERBS = (
     r"open|launch|start|play|pause|stop|close|quit|kill|set|get|fetch|show"
     r"|check|run|remind|turn|mute|unmute|screenshot|take|send|search|find|read"
-    r"|generate|create|write|build|schedule|update|download|enable|disable|email"
+    r"|generate|create|write|compose|build|schedule|update|download|enable|disable|email"
     r"|message|post|analyse|analyze|examine|review|make|give me|tell me to"
     r"|do|add|cancel|clear|compare|confirm|convert|decline|design|diagnose|diff|dictate"
     r"|execute|exit|explain|fix|focus|help|hide|import|list|listen"
@@ -447,6 +447,36 @@ def misspelt_commands(text: str, *, max_words: int = 4) -> List[tuple]:
         for near in near_ones:
             readings.append((" ".join(words[:i] + [near] + words[i + 1:]), near))
     return readings
+
+
+def command_words_spelt(text: str) -> str:
+    """The message with a slip put right in the verb an instruction starts with, and in the "and" before one: "opem spotify amd plllay
+    lanterns" is "open spotify and play lanterns". Only what is near one command verb alone, and no word of the language unless two of
+    its letters are swapped ("paly"); a name or a title stays as it was said."""
+    from eli.perception.reply_language import is_an_english_word
+
+    def meant(word: str) -> str:
+        low = word.lower()
+        if len(low) < 3 or not low.isalpha() or low in COMMAND_VERBS or low[-1] in "sdr" and low[:-1] in COMMAND_VERBS:   # "runs", "saved"
+            return ""
+        near = {re.sub(r"(.)\1{2,}", held, low) for held in (r"\1", r"\1\1")} & set(COMMAND_VERBS) or \
+            {v for v in COMMAND_VERBS if v[0] == low[0] and one_edit_apart(low, v) and (sorted(v) == sorted(low) or not is_an_english_word(low))}
+        return near.pop() if len(near) == 1 else ""
+
+    words = list(re.finditer(r"[^\W\d_]+", text))
+    first = next((w.start() for w in words if w.start() >= _LEAD.match(text).end()), -1)
+    out, at, starts = [], 0, False
+    for n, w in enumerate(words):
+        low, after = w[0].lower(), words[n + 1][0] if n + 1 < len(words) else ""
+        if w.start() == first or starts or re.search(r"[,;.!?\n]\s*$", text[:w.start()]):
+            right = meant(w[0])
+        else:
+            right = "and" if low != "and" and one_edit_apart(low, "and") and not is_an_english_word(low) and (after.lower() in COMMAND_VERBS or meant(after)) else ""
+        starts = right == "and" or low in ("and", "then", "also", "please", "pls")
+        if right:
+            out += [text[at:w.start()], right]
+            at = w.end()
+    return "".join(out) + text[at:]
 
 
 def tells_eli_to_do(text: str) -> bool:

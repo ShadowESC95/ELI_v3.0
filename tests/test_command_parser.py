@@ -537,6 +537,82 @@ def test_a_command_word_with_a_letter_wrong_is_still_read():
     assert ("vol down", "down") in misspelt_commands("vol don")
 
 
+@pytest.mark.parametrize("said, meant", [
+    ("opem spotify amd plllay lanterns by vessel", "open spotify and play lanterns by vessel"),
+    ("pause orbit, opem steam adn set a timer for 5 minutes", "pause orbit, open steam and set a timer for 5 minutes"),
+    ("paly lanterns by vessel", "play lanterns by vessel")])
+def test_a_slip_in_the_verb_or_the_and_of_any_instruction_is_put_right(said, meant):
+    """A message with several commands lost what came after the slip: "opem" and "amd" made one pause of three commands."""
+    from eli.execution.router_enhanced import route
+    from eli.runtime.command_splitter import command_words_spelt
+    assert command_words_spelt(said) == meant
+    read, right = route(said), route(meant)
+    assert (read["action"], read["args"]) == (right["action"], right["args"]) and read["action"] != "CHAT"
+
+
+@pytest.mark.parametrize("said", ["saved as report.pdf", "runs before the lock is written", "stan and mara are coming over", "moved it to monday",
+                                  "open spotify and play lanternz by vessell"])
+def test_a_word_form_a_name_or_a_title_is_left_as_it_was_said(said):
+    from eli.runtime.command_splitter import command_words_spelt
+    assert command_words_spelt(said) == said
+
+
+@pytest.fixture
+def folders_of_a_user(tmp_path, monkeypatch):
+    from eli.utils import platform_compat
+    places = {name: tmp_path / name.title() for name in platform_compat.USER_DIR_NAMES}
+    for inside in ("Desktop/ORBIT", "Documents/Tide Tables"):
+        (tmp_path / inside).mkdir(parents=True)
+    monkeypatch.setattr(platform_compat, "user_dirs", lambda: {name: str(at) for name, at in places.items()})
+    return tmp_path
+
+
+@pytest.mark.parametrize("said, action, path", [
+    ("analyse the orbit folder on the Desktop", "SUMMARIZE_FILE", "Desktop/ORBIT"),
+    ("what's in the tide tables folder in my documents", "LIST_DIR", "Documents/Tide Tables"),
+    ("summarise the folder tide tables in my documents", "SUMMARIZE_FILE", "Documents/Tide Tables"),
+    ("open the tide tables folder in my documents", "OPEN_FILE_SYSTEM", "Documents/Tide Tables"),
+    ("open the ORBIT folder on my desktop", "OPEN_FILE_SYSTEM", "Desktop/ORBIT"),
+    ("analyse the harbour folder on my desktop", "SUMMARIZE_FILE", "Desktop/harbour"),
+    ("what files are on my desktop", "LIST_DIR", "Desktop")])
+def test_a_folder_said_with_its_place_is_that_folder(folders_of_a_user, said, action, path):
+    """"Analyse the ORBIT folder on the Desktop" took a picture of the screen, and "open" of one opened nothing. One that is not there
+    has the path it would have, so the answer says that."""
+    import os
+    from eli.execution.router_enhanced import route
+    read = route(said)
+    assert (read["action"], os.path.normpath(read["args"]["path"])) == (action, str(folders_of_a_user / path))
+
+
+@pytest.mark.parametrize("said, action", [("what's on my desktop", "SCREEN_READ_ANALYZE"), ("explain the error on my desktop", "SCREEN_READ_ANALYZE"),
+                                          ("the folder is on my desktop", "CHAT")])
+def test_the_desktop_is_still_the_screen_when_no_file_is_spoken_of(folders_of_a_user, said, action):
+    from eli.execution.router_enhanced import route
+    assert route(said)["action"] == action
+
+
+def test_a_look_asked_for_first_is_not_lost_to_the_folder_named_after_it(folders_of_a_user):
+    from eli.execution.router_enhanced import route
+    read = route("also check my schedule for any upcoming events. please analyse the ORBIT folder on the Desktop")
+    assert read["args"].get("commands") == ["check my schedule for any upcoming events", "analyse the ORBIT folder on the Desktop"]
+
+
+def test_an_opened_app_does_not_make_a_task_of_commands_said_after_it():
+    from eli.execution.router_enhanced import route
+    read = route("open spotify and play lanterns by vessel, and compose an email to dana. also set an alarm for 30 minutes")
+    assert read["args"]["agreed"]["commands"] == ["open spotify", "play lanterns by vessel", "set an alarm for 30 minutes"]
+    assert route("pots and pans are in the kitchen")["action"] == "CHAT"
+
+
+def test_every_command_of_a_list_is_its_own_step_and_what_is_not_one_is_answered():
+    """"Open spotify, play lanterns and mute discord" gave "open spotify, play lanterns" to the chat as one step, and nothing played."""
+    from eli.execution.router_enhanced import route
+    assert route("open spotify, play lanterns by vessel and set a timer for 5 minutes")["args"]["commands"] == \
+        ["open spotify", "play lanterns by vessel", "set a timer for 5 minutes"]
+    held = route("open spotify, play lanterns by vessel and write an email to dana")["args"]["agreed"]
+    assert (held["commands"], held["tasks"]) == (["open spotify", "play lanterns by vessel"], ["write an email to dana"])
+
+
 @pytest.mark.parametrize("said, why", [
     ("it rained all afternoon here", "a statement"),
     ("i think the second chapter was the best one", "a statement"),

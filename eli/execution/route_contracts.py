@@ -173,7 +173,7 @@ _STANDS_FOR_IT = re.compile(r"\b(?:this|that|these|those|it|them|what|which)\b",
 
 
 BY_HAND = frozenset(("EXECUTE_GOAL", "COMPUTER_USE"))
-_WRITES_IT = re.compile(r"^(?:write|draft|compose|dictate|make|create|generate|prepare|think|come\s+up|work\s+(?:it\s+)?out|"
+WRITES_IT = re.compile(r"^(?:write|draft|compose|dictate|make|create|generate|prepare|think|come\s+up|work\s+(?:it\s+)?out|"
                         r"figure\s+(?:it\s+)?out|calculate|compute|tell|say|explain|describe|give|help|imagine|pretend)\b", re.I)
 _TYPED_OR_TOLD = re.compile(r"^(?:(?:write|draft|compose|dictate|type|enter)\s+(?!me\b|us\b)|(?:tell|ask)\s+(?!me\b|us\b|you\b|yourself\b))\S", re.I)
 _HOLDS_BACK = re.compile(r"^(?:stop|quit|don'?t|do\s+not|never|avoid|leave|wait|forget)\b", re.I)
@@ -221,18 +221,18 @@ def goes_by_what_was_found(told: List[Tuple[str, Any]]) -> bool:
         if made and (action in BY_HAND or points_at_the_reply(route)):
             return True
         if opened and (action in BY_HAND or not is_command(route) and (
-                _TYPED_OR_TOLD.match(told_to) or not _reads(said) and not _WRITES_IT.match(told_to))):
+                _TYPED_OR_TOLD.match(told_to) or not _reads(said) and not WRITES_IT.match(told_to))):
             return True
         if points and (action in BY_HAND and (undone or found or wrote) or not is_command(route) and (
                 undone or found and points.group("verb").lower() not in verbs)):
             return True
         verbs.add((re.findall(r"[a-z]+", told_to.lower()) or [""])[0])
-        opened = opened or action.startswith("OPEN_") or action == "FOCUS_APP"
+        opened = action.startswith("OPEN_") or action == "FOCUS_APP" or opened and not is_command(route)
         by_hand = by_hand or action in BY_HAND
-        wrote = wrote or not is_command(route) and bool(_WRITES_IT.match(told_to))
+        wrote = wrote or not is_command(route) and bool(WRITES_IT.match(told_to))
         made = is_command(route) and _C.get(action, ("",))[0] in _MAKES_FILES and not points_at_the_reply(route)
         undone = undone or not is_command(route) and " " in told_to.strip() and not (
-            _reads(said) or _WRITES_IT.match(told_to) or _HOLDS_BACK.match(told_to))
+            _reads(said) or WRITES_IT.match(told_to) or _HOLDS_BACK.match(told_to))
         changes = changes_something((route or {}).get("action"))
         if found and is_command(route):
             given = [v for k, v in ((route or {}).get("args") or {}).items() if isinstance(v, str) and not k.startswith("_")]

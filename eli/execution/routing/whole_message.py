@@ -10,7 +10,7 @@ from eli.cognition.self_claims import about_eli
 from eli.cognition.supplied_in_message import supplied_as_data, without_supplied_text
 from eli.execution.effectors.registry import facets_of
 from eli.execution.route_contracts import (
-    TARGET_ARGS, asks_for_work_here, changes_something, goes_by_what_was_found, is_command, points_at_the_reply)
+    TARGET_ARGS, WRITES_IT, asks_for_work_here, changes_something, goes_by_what_was_found, is_command, points_at_the_reply)
 from eli.execution.routing import command_parser
 from eli.execution.routing._helpers import _mk
 from eli.execution.routing.courtesy import ADDRESSED, without_courtesy
@@ -51,6 +51,9 @@ def _own_words_of_a_paste(raw: str, own: str) -> Dict[str, Any]:
 
 def _read_said(said: str) -> Dict[str, Any]:
     whole = read_without_courtesy(said)
+    spelt = said_as.command_words_spelt(said)
+    if spelt != said and (is_command(right := _read_said(spelt)) or (right.get("args") or {}).get("agreed")):
+        return _read_as(right, f"misspelt: {spelt}")
     for otherwise in (_instructions_and_talk, _work_to_do, _said_as_talk, _misspelt_command):
         try:
             read = otherwise(said, whole)
@@ -101,7 +104,8 @@ def several_commands(text: str) -> Optional[Dict[str, Any]]:
         return None
     if all((r.get("action"), r.get("args")) == (routes[0].get("action"), routes[0].get("args")) for r in routes):
         return routes[0]
-    return _mk("MULTI_COMMAND", {"commands": segs, "raw": text}, 0.92, matched_by="multi_command.prepass")
+    each = [c for seg, r in zip(segs, routes) for c in (r["args"]["commands"] if r.get("action") == "MULTI_COMMAND" else [seg])]
+    return _mk("MULTI_COMMAND", {"commands": each, "raw": text}, 0.92, matched_by="multi_command.prepass")
 
 
 def _agreed(text: str, commands: List[str], rest: str, **more: Any) -> Dict[str, Any]:
@@ -145,7 +149,8 @@ def _instructions_and_talk(text: str, whole: Dict[str, Any]) -> Optional[Dict[st
         return _asked_last(parts[-1]["said"])
     if not (steps or after) or len(steps) > 5:
         return None
-    if (is_command(whole) and not after and not _target_took_the_rest(whole)
+    to_write = whole.get("action") == "MULTI_COMMAND" and any(WRITES_IT.match(said_as.instruction(said)) for said in talk)
+    if (is_command(whole) and not after and not to_write and not _target_took_the_rest(whole)
             and all(_carried_by(tells, told, whole, told_parts, text) for tells, told in told_parts)):
         return None
     rest = " ".join(talk).strip()
@@ -249,7 +254,8 @@ def _carried_by(tells: str, told: Dict[str, Any], whole: Dict[str, Any], told_pa
     conversation ("do a web search" of "do a web search and get some reviews"). An argument that is the whole
     message carries only what is looked at and told for it, unless it is the work itself ("write a function
     that sorts a list and test it"), and one the whole command was not given is another act
-    ("type hello and press enter", "read the screen and click the send button")."""
+    ("type hello and press enter", "read the screen and click the send button"). Nor does it carry a look asked for before its own
+    part was said: "check my schedule. please analyse the RAIMS folder" lost the schedule to the folder."""
     words = lambda t: re.findall(r"[a-z0-9']+", str(t).lower())   # noqa: E731
     whole_args, told_args = whole.get("args") or {}, told.get("args") or {}
     action, told_action = str(whole.get("action") or "").upper(), str(told.get("action") or "").upper()
@@ -274,6 +280,8 @@ def _carried_by(tells: str, told: Dict[str, Any], whole: Dict[str, Any], told_pa
     given = " ".join(v for v in held if " ".join(words(v)) != all_of_it)
     looks = (said_as.asks_to_be_told(tells) or told_action == "SCREENSHOT" or not (changes_something(told_action) or told_args.get("click"))
              or action != "EXECUTE_GOAL" and changes_something(action))
+    acts = [str(r.get("action") or "").upper() for _tells, r in told_parts]
+    looks = looks and not (is_command(told) and action in acts and acts.index(told_action) < acts.index(action))
     return bool(words(tells)) and (" ".join(words(tells)) in " ".join(words(given))
                                    or looks and any(" ".join(words(v)) == all_of_it for v in held))
 

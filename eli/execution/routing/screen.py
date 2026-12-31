@@ -21,6 +21,8 @@ _CAN_IT_SEE = re.compile(r"\b(?:just\s+(?:confirming|checking|making\s+sure)|(?<
 _FINDS_ON_IT = re.compile(r"^(?:(?:find|locate|highlight|point\s+(?:to|out)|show\s+me|look\s+for)|where(?:'?s|\s+is|\s+are))\s+(?:the\s+)?(?P<what>.+?)\s+(?:on|in)\s+(?:(?:the|my|this)\s+)?(?:screen|page|window)[\s.!?]*$"
                           r"|^(?:find|locate|highlight|show\s+me|point\s+(?:to|out)|where(?:'?s|\s+is))\s+(?:the\s+)?(?:(?:words?|text|button|link|label|icon|field)\s+(?P<named>\S.{0,40}?)|(?P<control>\S.{0,40}?)\s+(?:button|link|icon|field|label|tab|menu))[\s.!?]*$", re.I)
 
+_KEPT_ON_THE_DESKTOP = re.compile(r"\b(?:files?|folders?|director(?:y|ies)|documents?|docs?|pdfs?|spreadsheets?)\b(?:\s+[\w.&'-]+){0,5}?\s+(?:on|in|from)\s+(?:(?:the|my|our)\s+)?desktop\b", re.I)
+
 _POINTER = r"(?:mouse(?:\s+(?:pointer|cursor))?|cursor|pointer)"
 _WAY_ROUND = r"(?P<way>left|right|up|down)(?:wards?)?"
 _HOW_FAR = r"(?:\s+(?:by\s+)?(?P<far>\d+)(?:\s*(?:pixels?|px|lines?|times|steps?|notches))?|\s+(?:a\s+)?(?:bit|little|lot|touch|more|further))*"
@@ -87,7 +89,7 @@ def on_the_screen(text: str) -> Optional[Dict[str, Any]]:
     if copied := _TO_CLIPBOARD.match(told or ""):
         words = str(copied.group("text") or copied.group("set")).strip(" \"'")
         return _mk("SET_CLIPBOARD", {"referent": "last_reply"} if _WHAT_WAS_SAID.match(words) else {"text": words}, 0.94, matched_by="parser.to_clipboard", entities={"text": words})
-    if _CAN_IT_SEE.search(whole):
+    if _CAN_IT_SEE.search(whole) or _KEPT_ON_THE_DESKTOP.search(whole):
         return None
     for sentence in sentences(whole) or [whole]:
         asked = _LEAD.sub("", sentence, count=1).strip()

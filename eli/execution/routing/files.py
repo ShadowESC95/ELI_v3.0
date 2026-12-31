@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from eli.execution.portable_intent_contract import _FILE_EXTENSIONS
 from eli.execution.routing._helpers import _mk
+from eli.system.named_files import folders_by_place
 from eli.execution.routing.command_parser import missing_place
 
 _PDF, _TABLE = (".pdf",), (".csv", ".tsv")
@@ -55,6 +56,8 @@ def _named(text: str) -> Tuple[str, List[str]]:
         return f"§{len(names) - 1}§"
 
     text = _ATTACHED.sub(lambda m: _mark(m.group("path").strip()), str(text or ""))
+    for start, end, path in reversed(folders_by_place(text)):
+        text = f"{text[:start]}{_mark(path)}{text[end:]}"
     lines = []
     for line in text.split("\n"):
         out, at = "", 0
@@ -98,13 +101,13 @@ _OF_THEM = re.compile(r"\b(?:them|they|both|each|the\s+two|these|those)\b", re.I
 _TO_BE_ANSWERED = re.compile(r"^(?:explain|summari[sz]e|sum\s+up|describe|check|see\s+(?:if|whether)|(?:tell|show|give|remind)\s+(?:me|us)\s+"
                              r"(?!(?:what(?:'?s|\s+is)?\s+(?:in\s+(?:it|there)|it\s+says|there)|it|what\s+it\s+says)[\s.?!]*$))", re.I)
 _LS = re.compile(r"^(?:ls|dir)\s+§(?P<at>\d+)§[\s.!]*$", re.I)
-_WHATS_IN = re.compile(r"^(?:(?:tell|show|give)\s+(?:me|us)\s+)?(?:what(?:'?s|\s+is|\s+are)?|which)\s+(?:(?:files?|documents?|folders?|things?|stuff)\s+)?"
-                       r"(?:(?:is|are|do\s+(?:i|we|you)\s+have|have\s+(?:i|we)\s+got|did\s+i\s+(?:put|save))\s+)?(?:there\s+)?(?:in|inside)\s+(?P<of>.+?)[\s.?!]*$", re.I)
+_WHATS_IN = re.compile(r"^(?:(?:tell|show|give)\s+(?:me|us)\s+)?(?:what(?:'?s|\s+is|\s+are)?|which)\s+(?:(?:the\s+)?(?:files?|documents?|folders?|things?|stuff)\s+)?"
+                       r"(?:(?:is|are|do\s+(?:i|we|you)\s+have|have\s+(?:i|we)\s+got|did\s+i\s+(?:put|save))\s+)?(?:there\s+)?(?:in|inside|on(?=\s+(?:(?:the|my|our)\s+)?desktop\b))\s+(?P<of>.+?)[\s.?!]*$", re.I)
 _WHAT_IT_SAYS = re.compile(rf"^(?:(?:tell|show)\s+me\s+)?what\s+(?:does\s+)?{_THINGS}\s+(?:says?|contains?|holds?|has\s+in\s+it|have\s+in\s+it)(?P<about>\s+about\s+.+?)?[\s.?!]*$", re.I)
 _ABOUT = re.compile(r"\s+(?:about|on|regarding)\s", re.I)
 _CONTENTS = re.compile(rf"^(?:{_LIST}\s+)(?:out\s+)?(?:the\s+)?(?:contents?|text)\s+(?:of|in|inside)\s+(?P<of>.+?)[\s.?!]*$", re.I)
 _LISTS = re.compile(rf"^{_LIST}\s+(?:(?:all|every|each|out|the|my|of)\s+)*(?:files?|folders?|contents?|documents?|everything|directory|dir)\s+(?:(?:is|are)\s+)?"
-                    r"(?:in|inside|of|under|within|from|at)\s+(?P<of>.+?)[\s.?!]*$", re.I)
+                    r"(?:in|inside|of|under|within|from|at|on(?=\s+(?:(?:the|my|our)\s+)?desktop\b))\s+(?P<of>.+?)[\s.?!]*$", re.I)
 _LISTS_IT = re.compile(rf"^{_LIST}\s+(?P<of>.+?)[\s.?!]*$", re.I)
 _READS_MINE = re.compile(rf"^(?:{_LIST}|{_LOOK}|open)\s+(?P<of>.+?)[\s.?!]*$", re.I)
 _UP_TO_DATE = re.compile(r"^is\s+(?P<of>.+?)\s+(?:still\s+)?up[\s-]?to[\s-]?date\b", re.I)

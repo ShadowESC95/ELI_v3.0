@@ -22,6 +22,39 @@ def _spoken(name: str) -> str:
     return " ".join(re.split(r"[\s_.\-]+", name.casefold())).strip()
 
 
+_WORDS_OF_IT = r"[^\W_][\w&+'.()-]*"
+_KEPT_IN = re.compile(rf"(?:(?P<before>(?:{_WORDS_OF_IT}\s+){{1,6}})(?:folder|directory|dir)|\b(?:folder|directory)\s+(?P<called>(?:called|named)\s+)?(?P<after>{_WORDS_OF_IT}(?:\s+{_WORDS_OF_IT}){{0,4}}?))"
+                      r"\s+(?:in|on|inside|under|within|from)\s+(?P<place>(?:(?:the|my|our)\s+)?[^\W_]\w*(?:\s+(?:folder|directory))?)\b", re.I)
+_SAID_TO_BE_THERE = re.compile(r".*\b(?:the|my|our|your|that|this)\s+(?!(?:same|whole|entire|other|last|first|next|right|new|only)\s)", re.I)
+_TO_BE_MADE = re.compile(r"\b(?:create|make|add|start|set\s+up|mkdir|call|name)\b", re.I)
+
+
+def folders_by_place(line: str) -> List[Tuple[int, int, str]]:
+    """Each folder a line names together with the place that holds it ("the RAIMS folder on the desktop", "the folder tide tables in my
+    documents"): where its name starts, where its place ends, and its path. One said to be there that is not has the path it would have,
+    so what is asked of it is answered with that; one to be made is left as it was said."""
+    from eli.utils.platform_compat import known_user_dir
+    said = []
+    for m in _KEPT_IN.finditer(line):
+        held = known_user_dir(m["place"])
+        if not held:
+            continue
+        place, of = Path(held).expanduser(), "before" if m["before"] else "after"
+        try:
+            there = {_spoken(p.name): str(p) for p in place.iterdir() if p.is_dir()}
+        except OSError as e:
+            log.debug("%s not looked into: %s", place, e)
+            there = {}
+        words = [w.start() for w in re.finditer(r"\S+", m[of])]
+        at, path = next(((n, p) for n in (words if of == "before" else words[:1]) if (p := there.get(_spoken(m[of][n:].strip())))), (0, ""))
+        if not path and (missing := _SAID_TO_BE_THERE.match(m[of]) if of == "before" else m["called"]) and not _TO_BE_MADE.search(line[:m.end(of)]):
+            at = missing.end() if of == "before" else 0
+            path = str(place / m[of][at:].strip()) if m[of][at:].strip() else ""
+        if path:
+            said.append((m.start(of) + at, m.end(), path))
+    return said
+
+
 def file_meant(path: Any, said: Any = "", *, folders: bool = False) -> str:
     """The file an action was given: where it was said to be, else found by its name. Every action that opens one asks this, so "read
     notes.txt" finds the notes.txt in Documents as "summarise report.pdf" always found its report."""
