@@ -115,7 +115,7 @@ jobs:
         if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
         run: |
           python -c "import eli; from eli.utils.platform_compat import normalize_platform; print('platform:', normalize_platform())"
-          python -c "from eli.execution.executor_enhanced import open_browser; import eli.perception.os_controller; print('executor + os_controller OK')"
+          python -c "import eli.execution.executor_enhanced, eli.perception.os_controller; print('executor + os_controller OK')"
           python -c "from api.server import app; print('server app OK')"
 
       - name: Headless server smoke — /, /health, /v1/chat shape (no model needed)

@@ -80,7 +80,7 @@ jobs:
           # From outside the source folder: in it, `import eli` works with nothing installed.
           cd "$RUNNER_TEMP"
           "$PY" -c "import sys, eli, llama_cpp; print('python', sys.version.split()[0], '| llama-cpp-python', llama_cpp.__version__); sys.exit(0 if llama_cpp.__version__ == sys.argv[1] else 'the installer installed llama-cpp-python ' + llama_cpp.__version__ + ', not the pin ' + sys.argv[1])" "$PIN"
-          "$PY" -c "from eli.execution.executor_enhanced import open_browser; import eli.perception.os_controller; print('executor and os controller load')"
+          "$PY" -c "import eli.execution.executor_enhanced, eli.perception.os_controller; print('executor and os controller load')"
 
       - name: The window toolkit starts
         shell: bash

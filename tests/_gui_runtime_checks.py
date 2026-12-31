@@ -68,6 +68,38 @@ def unresolved_names() -> list:
     return missing
 
 
+def missing_attributes() -> list:
+    """`module.name` in ELI's code where the module has no such name. A call left behind when a function moved raised
+    inside a catch-all, and ELI's stories lost its own doings without a word."""
+    missing = []
+    for path in [*sorted((ROOT / "eli").rglob("*.py")), *sorted((ROOT / "api").glob("*.py"))]:
+        modules, other, used = {}, set(), []
+        for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(n, (ast.Import, ast.ImportFrom)):
+                for a in n.names:
+                    name = a.name if isinstance(n, ast.Import) else f"{n.module}.{a.name}"
+                    at = ROOT / name.replace(".", "/")
+                    if name.startswith("eli.") and (a.asname or isinstance(n, ast.ImportFrom)) and (
+                            at.with_suffix(".py").exists() or (at / "__init__.py").exists()):
+                        modules.setdefault(a.asname or a.name, set()).add(name)
+                    else:
+                        other.add((a.asname or a.name).split(".")[0])
+            elif isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+                other.add(n.id)
+            elif isinstance(n, ast.arg):
+                other.add(n.arg)
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                other.add(n.name)
+            elif isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load) and isinstance(n.value, ast.Name):
+                used.append((n.value.id, n.attr, n.lineno))
+        for alias, attr, line in used:
+            if alias not in other and len(modules.get(alias, ())) == 1:
+                [name] = modules[alias]
+                if not hasattr(importlib.import_module(name), attr):
+                    missing.append(f"{path.relative_to(ROOT)}:{line}: {name} has no {attr}")
+    return missing
+
+
 def _walk_own(cls_node: ast.ClassDef):
     """The class's own code: a class defined inside one of its methods has its own `self`."""
     stack = list(cls_node.body)
@@ -314,7 +346,7 @@ def main(argv: list) -> None:
         result = {"skip": f"Qt does not load here: {exc}"}
     else:
         if what == "names":
-            result = {"missing": unresolved_names()}
+            result = {"missing": unresolved_names() + missing_attributes()}
         elif what == "methods":
             result = {"missing": missing_methods(window_module)}
         elif what == "converse":

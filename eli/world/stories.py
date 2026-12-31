@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from eli.core.secure_io import secure_write_text
+from eli.memory.policy import _active_user_id
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -141,7 +142,7 @@ def material() -> Optional[Dict[str, Any]]:
                         for e in noted)
         try:
             from eli.cognition.thoughts import recent
-            doings = [t for t in recent(-1, kinds=["act", "note"], since=start, user_id=books._owner())
+            doings = [t for t in recent(-1, kinds=["act", "note"], since=start, user_id=_active_user_id())
                       if float(t.get("ts") or 0.0) <= end]
         except Exception:  # noqa: BLE001
             doings = []

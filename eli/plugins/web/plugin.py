@@ -91,10 +91,11 @@ class WebSearchPlugin(Plugin):
                 lines.append(f"{i}. {title}")
 
         import urllib.parse as _up
-        open_url = "https://duckduckgo.com/?q=" + _up.quote(query)
-        opened = _open_in_browser(open_url)
+        from eli.utils.platform_compat import open_url
+        page = "https://duckduckgo.com/?q=" + _up.quote(query)
+        opened = open_url(page)
         if opened:
-            lines.append(f"\n(Opened the search page in your browser: {open_url})")
+            lines.append(f"\n(Opened the search page in your browser: {page})")
 
         msg = "\n".join(lines)
         return {
@@ -102,35 +103,11 @@ class WebSearchPlugin(Plugin):
             "action": "WEB_SEARCH",
             "query": query,
             "results": results,
-            "opened_url": open_url,
+            "opened_url": page,
             "browser_opened": opened,
             "content": msg,
             "response": msg,
         }
-
-
-def _open_in_browser(url: str) -> bool:
-    """Open a URL in the user's default browser on the ELI host. Tries ELI's os_controller
-    (knows the desktop session), then stdlib webbrowser. Best-effort → bool."""
-    if not url:
-        return False
-    try:
-        from eli.perception import os_controller as _osc
-        for _m in ("open_url", "open_browser", "launch_url", "open_in_browser"):
-            fn = getattr(_osc, _m, None)
-            if callable(fn):
-                try:
-                    fn(url)
-                    return True
-                except Exception:
-                    pass
-    except Exception:
-        pass
-    try:
-        import webbrowser
-        return bool(webbrowser.open(url, new=2))
-    except Exception:
-        return False
 
 
 def _safe_search_enabled() -> bool:

@@ -19,8 +19,6 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WINDOW_MODULE = "eli.gui.main_window"
-PANEL_MODULES = sorted(f"eli.gui.panels.{p.stem}" for p in (ROOT / "eli" / "gui" / "panels").glob("*.py")
-                       if not p.stem.startswith("_"))
 
 
 def _run(what: str, tmp_path, timeout: int = 300, module: str = WINDOW_MODULE) -> dict:
@@ -47,9 +45,8 @@ def _run(what: str, tmp_path, timeout: int = 300, module: str = WINDOW_MODULE) -
     return result
 
 
-@pytest.mark.parametrize("module", [WINDOW_MODULE, *PANEL_MODULES])
-def test_every_name_resolves_when_the_module_runs(tmp_path, module):
-    missing = _run("names", tmp_path, module=module)["missing"]
+def test_every_name_and_every_name_of_a_module_exists_when_the_code_runs(tmp_path):
+    missing = _run("names", tmp_path)["missing"]
     assert not missing, "names that do not exist at runtime:\n" + "\n".join(missing)
 
 
