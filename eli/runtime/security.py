@@ -4,17 +4,10 @@ from pathlib import Path
 from typing import Set, Optional, Tuple, List
 import logging
 
+from eli.core import full_control
+
 logger = logging.getLogger(__name__)
 
-
-def _sec_full_control() -> bool:
-    """ELI Full Control (the GUI toggle / `full_control` setting) — single source
-    of truth, no environment variable. Never raises."""
-    try:
-        from eli.core.full_control import is_full_control
-        return bool(is_full_control())
-    except Exception:
-        return False
 
 class SecurityManager:
     """Centralized security and sandboxing"""
@@ -24,7 +17,7 @@ class SecurityManager:
         self.allowed_roots = self._get_allowed_roots()
         self.allowed_commands = self._get_allowed_commands()
         self.allowed_apps = self._get_allowed_apps()
-        if not self.allowed_commands and not _sec_full_control():
+        if not self.allowed_commands and not full_control.is_full_control():
             logger.warning(
                 "SecurityManager: ELI_ALLOWED_CMDS is unset — shell commands are BLOCKED (fail-closed). "
                 "Enable the ELI Full Control toggle to allow all commands, or set ELI_ALLOWED_CMDS=cmd1,cmd2 to whitelist specific ones."
@@ -129,6 +122,6 @@ class SecurityManager:
     def is_app_allowed(self, *names: str) -> bool:
         """Whether ELI may open an app said as any of `names` (its name, the role it stands for): every app, unless
         ELI_ALLOWED_APPS names the ones it may; ELI Full Control lifts that list."""
-        if not self.allowed_apps or _sec_full_control():
+        if not self.allowed_apps or full_control.is_full_control():
             return True
         return any(" ".join(str(n or "").lower().split()) in self.allowed_apps for n in names)

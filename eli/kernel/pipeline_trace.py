@@ -5,6 +5,7 @@ LEARNING + STATE UPDATE from ``pipeline.py`` STEPS, not an ad-hoc sub-label.
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Dict
 
 from eli.utils.log import get_logger
@@ -25,6 +26,17 @@ STAGE_NAMES: Dict[int, str] = {
     11: "RESPONSE_DELIVERY",
     12: "LEARNING_STATE_UPDATE",
 }
+
+
+def traced() -> bool:
+    """Whether the user asked for each step of a turn in the log (ELI_PIPELINE_TRACE)."""
+    return os.environ.get("ELI_PIPELINE_TRACE", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def log_step(part: str, name: str, /, *, req: str = "", **fields: Any) -> None:
+    """One step of a turn as one part of ELI took it, when traced: ``[PIPELINE][ORCH] stage=S03_route req=… action=…``."""
+    if traced():
+        log.debug("[PIPELINE][%s] %s", part, " ".join(f"{k}={v}" for k, v in {"stage": name, "req": req or "n/a", **fields}.items()))
 
 
 def stage_label(stage: int) -> str:

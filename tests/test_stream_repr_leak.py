@@ -13,7 +13,7 @@ reply, never a repr.
 """
 
 from eli.cognition.gguf_inference import _wrap_stream_or_text, _CleanTokenStream
-from eli.runtime.visible_text import to_user_visible_text
+from eli.gui.main_window._common import _eli_gui_visible_text
 
 
 def _stream(tokens):
@@ -51,7 +51,7 @@ def test_stream_is_recognised_as_a_stream_by_consumers():
 
 
 def test_to_user_visible_text_consumes_the_stream():
-    assert to_user_visible_text(_stream(["Real", " answer"])) == "Real answer"
+    assert _eli_gui_visible_text(_stream(["Real", " answer"])) == "Real answer"
 
 
 def test_str_after_partial_iteration_returns_full_text():
@@ -63,7 +63,7 @@ def test_str_after_partial_iteration_returns_full_text():
 
 def test_dict_response_field_that_is_a_stream_is_consumed():
     """The 2.1.16 case must also stay fixed with the new wrapper type."""
-    out = to_user_visible_text({"response": _stream(["from", " dict"]), "action": "CHAT"})
+    out = _eli_gui_visible_text({"response": _stream(["from", " dict"]), "action": "CHAT"})
     assert out == "from dict"
     assert "generator object" not in out
 
@@ -79,6 +79,6 @@ def test_main_reply_done_sentinel_never_appears_in_visible_text():
         yield " reply"
         yield MAIN_REPLY_DONE_SENTINEL
 
-    out = to_user_visible_text(gen())
+    out = _eli_gui_visible_text(gen())
     assert out == "Real reply"
     assert MAIN_REPLY_DONE_SENTINEL not in out

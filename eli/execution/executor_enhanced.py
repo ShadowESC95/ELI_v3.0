@@ -69,46 +69,6 @@ def search_memory(query="", k=5, **kwargs):
     except Exception as e:
         return {"ok": False, "error": str(e), "results": []}
 
-def _repo_root():
-    try:
-        return get_paths().artifacts_dir
-    except Exception:
-        return None
-
-def _convlog_path():
-    try:
-        from datetime import datetime, timezone
-        art = _repo_root()
-        if art is None:
-            return None
-        d = Path(art) / "conversations"
-        d.mkdir(parents=True, exist_ok=True)
-        fn = datetime.now(timezone.utc).strftime("%Y%m%d") + ".jsonl"
-        return d / fn
-    except Exception:
-        return None
-
-def _convlog_append(role: str, text: str, meta: dict | None = None) -> None:
-    try:
-        import json
-        from datetime import datetime, timezone
-
-        path = _convlog_path()
-        if path is None:
-            return
-
-        rec = {
-            "ts_iso": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
-            "ts_unix": float(time.time()),
-            "role": str(role),
-            "text": str(text),
-            "meta": meta or {},
-        }
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except Exception:
-        return
-
 def _get_memory_path():
     from eli.core.paths import user_db_path
     return user_db_path()
@@ -2210,16 +2170,12 @@ def _state_user_name(st: Dict[str, Any] = None) -> str:
 
 
 
-def _volume_fallback(direction: str, delta: int = 10, level: int | None = None) -> Dict[str, Any]:
-    from eli.execution.effectors.system_helpers import volume_fallback
-    return volume_fallback(direction, delta=delta, level=level)
-
-
 def chat(message: str, *, skip_router: bool = False) -> Dict[str, Any]:
     """Send a chat message to the model; with skip_router, it is not read as a command first."""
     msg = (message or "").strip()
 
-    _convlog_append('user', msg, {'fn': 'chat', 'model': _model_in_use()})
+    from eli.perception.log_rotation import convlog_append
+    convlog_append('user', msg, {'fn': 'chat', 'model': _model_in_use()})
     if not msg:
         return {"ok": False, "action": "CHAT", "error": "empty_message", "content": "", "response": ""}
 
@@ -2250,23 +2206,13 @@ def chat(message: str, *, skip_router: bool = False) -> Dict[str, Any]:
             content = str(chat_completion(msg, system=get_persona()) or "").strip()
             if content:
                 name = _model_in_use()
-                _convlog_append('assistant', content, {'fn': 'chat', 'model': name})
+                convlog_append('assistant', content, {'fn': 'chat', 'model': name})
                 return {"ok": True, "action": "CHAT", "model": name, "content": content, "response": content}
     except Exception:
         log.debug("suppressed exception", exc_info=True)
 
     err = "No model is loaded. Choose one in Settings, Models."
     return {"ok": False, "action": "CHAT", "error": "model_not_loaded", "content": err, "response": err}
-
-
-def open_file_system(path: str = "~") -> Dict[str, Any]:
-    from eli.execution.effectors.system_helpers import open_file_system as _ofs
-    return _ofs(path)
-
-
-def open_browser(url: str = "https://duckduckgo.com", urls: list = None) -> Dict[str, Any]:
-    from eli.execution.effectors.system_helpers import open_browser as _ob
-    return _ob(url, urls=urls)
 
 
 def set_communication_style_action(style: str) -> Dict[str, Any]:
@@ -2359,14 +2305,6 @@ def clear_chat_history() -> Dict[str, Any]:
     _save_state(st)
     msg = "Chat history cleared."
     return {"ok": True, "action": "CLEAR_CHAT_HISTORY", "content": msg, "response": msg}
-
-
-def _env_int(name: str, default: int) -> int:
-    try:
-        v = (os.environ.get(name) or "").strip()
-        return int(v) if v else int(default)
-    except Exception:
-        return int(default)
 
 
 from eli.utils.platform_compat import notify
@@ -4216,7 +4154,8 @@ def _eli_exec_apply_middleware(ctx, index=0):
 
 def _eli_execute_through_table(action, args=None, *pargs, **kwargs):
     ctx = _eli_exec_ctx_from_call(action, args, pargs, kwargs)
-    _trace = str(__import__("os").environ.get("ELI_PIPELINE_TRACE", "")).strip().lower() in {"1", "true", "yes", "on"}
+    from eli.kernel.pipeline_trace import traced
+    _trace = traced()
     if _trace:
         ctx["_pipeline_trace"] = True
         _preview = str(ctx.get("action") or "")

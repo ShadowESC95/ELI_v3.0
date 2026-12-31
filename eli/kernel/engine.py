@@ -5,7 +5,7 @@ Cognitive Engine – grounded multi-phase controller for ELI.
 from __future__ import annotations
 
 import logging
-from eli.kernel.pipeline_trace import log_pipeline_stage
+from eli.kernel.pipeline_trace import log_pipeline_stage, log_step
 from eli.cognition.output_governor import govern_output
 from .scheduler import get_scheduler
 from eli.execution.router_enhanced import route as route_intent
@@ -3362,21 +3362,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         self._eli_phase13_chat_override = False
         self._memory_diag = None
         self._settle_recall_outcome(user_input, source)
-        _eli_pipeline_trace = str(__import__("os").environ.get("ELI_PIPELINE_TRACE", "")).strip().lower() in {"1", "true", "yes", "on"}
         _eli_pipeline_req = ""
 
         def _eli_pipe(event: str, **fields) -> None:
             if event.endswith("_hit"):
                 _request_context.note_turn_fact("route", event[:-4])
-            if not _eli_pipeline_trace:
-                return
-            try:
-                parts = [f"event={event}", f"req={_eli_pipeline_req or 'n/a'}"]
-                for k, v in fields.items():
-                    parts.append(f"{k}={v}")
-                log.debug("[PIPELINE][ENGINE] " + " ".join(parts))
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
+            log_step("ENGINE", event, req=_eli_pipeline_req, **fields)
 
         try:
             _eli_pipeline_req = (_request_context.request_id_var.get()

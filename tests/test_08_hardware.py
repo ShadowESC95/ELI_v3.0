@@ -170,11 +170,10 @@ def test_gpu_use_is_sampled_from_the_first_generation_s_start_to_the_last_one_s_
     assert hp.gpu_use_during_last_generation()["devices"] == [], "still answering: not over yet"
     ib.foreground_call_finished(first)
     used = hp.gpu_use_during_last_generation()
-    assert used["ended"] > 0 and used["seconds"] >= 0
+    assert used["ended"] == pytest.approx(_t.time(), abs=5) and used["seconds"] >= 0
     a, b = used["devices"]
     assert (a["index"], a["name"], a["util_avg"], a["util_max"], a["samples"]) == (0, "Card A", 60.0, 80.0, 2)
     assert (b["index"], b["util_max"], b["samples"]) == (1, 10.0, 1)
-    assert ib.last_generation()["ended"] == pytest.approx(_t.time(), abs=5)
 
 
 def test_applying_the_recommendation_says_what_was_written(monkeypatch):

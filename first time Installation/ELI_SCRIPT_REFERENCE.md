@@ -611,7 +611,7 @@ Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-p
 
 ## 8. `eli/` Package Map
 
-The `eli/` package: **664 Python modules** in **26 packages**, each with what its file says it is for.
+The `eli/` package: **660 Python modules** in **26 packages**, each with what its file says it is for.
 
 ### `eli/` itself
 
@@ -686,7 +686,7 @@ The `eli/` package: **664 Python modules** in **26 packages**, each with what it
 - `cognition/grounded_status.py`: `format_memory_inventory`
 - `cognition/held_answer.py`: An answer held to a grammar, likeliest tokens first.
 - `cognition/hyde.py`: HyDE — Hypothetical Document Embeddings for ELI.
-- `cognition/inference_broker.py`: `stamp_foreground_activity`, `foreground_call_started`, `foreground_call_finished`, `last_generation`, …
+- `cognition/inference_broker.py`: `stamp_foreground_activity`, `foreground_call_started`, `foreground_call_finished`, `measured_seconds_per_token`, …
 - `cognition/introspection_agent.py`: `IntrospectionAgent`
 - `cognition/learning_coordinator.py`: S12 coordinator — single entry for post-response learning and persistence hooks.
 - `cognition/llm_intent.py`: Model-grounded intent resolver (local GGUF, model-agnostic).
@@ -991,19 +991,17 @@ The `eli/` package: **664 Python modules** in **26 packages**, each with what it
 - `kernel/state.py`: `load_state`, `save_state`, `get_active_user_id`, `set_active_user_id`, …
 - `kernel/world_model.py`: `IdentityState`, `RuntimeState`, `MemoryState`, `GoalState`, …
 
-### `learning/` (14)
+### `learning/` (12)
 
 - `learning/__init__.py`: What ELI learns from its own record: which actions work, how replies are taken, and data to train on.
 - `learning/base_model_resolver.py`: `inspect_base_candidate`, `base_search_roots`, `discover_base_models`, `resolve_base_model_path`, …
-- `learning/bootstrap_phi3_base.py`: `inspect_base_dir`, `build_bootstrap_plan`, `execute_download`, `main`
+- `learning/bootstrap_phi3_base.py`: `build_bootstrap_plan`, `execute_download`, `main`
 - `learning/dataset_builder.py`: ELI learning dataset builder.
 - `learning/dataset_filters.py`: `normalise_text`, `is_bad_response`, `row_is_reviewed`, `row_instruction_key`, …
-- `learning/export_trainable_dataset.py`: `export_for_target`, `main`
 - `learning/lora_eval.py`: `score_response`, `inspect_eval_suite`, `inspect_adapter`, `build_eval_job`, …
 - `learning/lora_pipeline.py`: LoRA training pipeline — the DAG that chains the standalone learning stages.
 - `learning/lora_trainer.py`: `bitsandbytes_available`, `estimate_vram_gb`, `build_training_job`, `run_training`, …
 - `learning/lora_trainer_guard.py`: `runs_dir`, `allowed_targets`, `TrainerTarget`, `resolve_target`, …
-- `learning/merge_reviewed_datasets.py`: `is_self_model_canon_topic`, `merge`
 - `learning/review_queue.py`: The human review queue behind the Training tab.
 - `learning/target_registry.py`: User-declared LoRA training targets.
 - `learning/training_preflight.py`: `module_available`, `module_report`, `preflight_target`, `preflight_all`, …
@@ -1157,7 +1155,7 @@ The `eli/` package: **664 Python modules** in **26 packages**, each with what it
 - `plugins/web_automation/__init__.py`: MKXI package marker.
 - `plugins/web_automation/plugin.py`: Web Automation plugin for ELI – lazy Playwright import, safe under broken installs.
 
-### `runtime/` (103)
+### `runtime/` (101)
 
 - `runtime/__init__.py`: What ELI knows of itself as it runs: awareness, records, lessons, confidence, and who may do what.
 - `runtime/action_commitment.py`: Detect when ELI's reply commits to performing an action.
@@ -1231,7 +1229,6 @@ The `eli/` package: **664 Python modules** in **26 packages**, each with what it
 - `runtime/report_pipeline.py`: Multi-stage grounded document pipeline (the Report Builder's discipline at chat scale).
 - `runtime/research_corpus.py`: Local research corpus workspaces.
 - `runtime/response_contracts.py`: `ResponseContract`, `is_quick_action`, `contract_for_action`
-- `runtime/response_pipeline.py`: Unified user-visible response pipeline — single contract for all surfaces.
 - `runtime/rich_document.py`: Markdown with LaTeX maths, typeset without a TeX installation.
 - `runtime/routing_explanation.py`: `build_routing_fault_explanation`
 - `runtime/runtime_policy.py`: `context_size`, `budget`, `timeout`, `tts_chunk_chars`
@@ -1258,7 +1255,6 @@ The `eli/` package: **664 Python modules** in **26 packages**, each with what it
 - `runtime/user_visible_response_surface.py`: `coerce_user_visible`
 - `runtime/version_record.py`: Which ELI this is, and which it was: the version running now (pyproject.toml beside the package), when it was first seen here, the versions before it, and what ELI's last examination of its code found.
 - `runtime/visible_output.py`: Central visible-output contract for ELI.
-- `runtime/visible_text.py`: `to_user_visible_text`
 - `runtime/voice_assets.py`: Ensure the local voice models (speech in and speech out) are present.
 - `runtime/ways.py`: Ways: how ELI got something done before, so that it does the like again that way.
 - `runtime/web_answer_check.py`: A reply that denies what a web search just found.

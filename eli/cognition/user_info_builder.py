@@ -13,6 +13,8 @@ from typing import Any, Dict, List
 from eli.core.secure_io import secure_write_text
 from eli.utils.sqlite_meta import coalesce_expr, time_column_expr, table_columns, table_exists
 from eli.core.worldclock import utc_stamp
+from eli.memory.policy import _active_user_id
+from eli.utils.jsonio import read_json_dict
 
 _LOCK = threading.RLock()
 _BG_THREAD = None
@@ -21,9 +23,6 @@ _BG_STARTED = False
 DEFAULT_INTERVAL_SECONDS = 1800
 QUERY_MAX_AGE_SECONDS = 300
 
-
-def _root() -> Path:
-    return Path(__file__).resolve().parents[2]
 
 def _paths() -> Dict[str, Path]:
     from eli.core.paths import user_db_path
@@ -42,17 +41,9 @@ def _paths() -> Dict[str, Path]:
         "profile": profile_path,
     }
 
-def _load_json(path: Path, default: Any) -> Any:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return default
-
 def _load_meta() -> Dict[str, Any]:
     p = _paths()["meta"]
-    meta = _load_json(p, {})
-    if not isinstance(meta, dict):
-        meta = {}
+    meta = read_json_dict(p)
     meta.setdefault("generated_at", "")
     meta.setdefault("last_significant_change_at", "")
     meta.setdefault("dirty", False)
@@ -69,14 +60,6 @@ def _save_meta(meta: Dict[str, Any]) -> None:
     secure_write_text(_paths()["meta"], json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
 
 
-def _active_user_id() -> str:
-    try:
-        from eli.kernel.state import get_active_user_id
-        return str(get_active_user_id() or "")
-    except Exception:
-        return ""
-
-
 def _query_all(conn: sqlite3.Connection, sql: str, params=()) -> List[tuple]:
     try:
         return list(conn.execute(sql, params).fetchall())
@@ -89,7 +72,7 @@ def _read_profile_json() -> Dict[str, Any]:
         data = load_user_profile()
     except Exception:
         p = _paths()["profile"]
-        data = _load_json(p, {})
+        data = read_json_dict(p)
     return data if isinstance(data, dict) else {}
 
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from eli.runtime.visible_text import to_user_visible_text
+from eli.gui.main_window._common import _eli_gui_visible_text
 
 
 def test_visible_text_prefers_response_from_dict():
@@ -10,7 +10,7 @@ def test_visible_text_prefers_response_from_dict():
         "content": "content value",
         "response": "response value",
     }
-    assert to_user_visible_text(result) == "response value"
+    assert _eli_gui_visible_text(result) == "response value"
 
 
 def test_visible_text_falls_back_to_content_from_dict():
@@ -20,15 +20,15 @@ def test_visible_text_falls_back_to_content_from_dict():
         "content": "content value",
         "response": "",
     }
-    assert to_user_visible_text(result) == "content value"
+    assert _eli_gui_visible_text(result) == "content value"
 
 
 def test_visible_text_handles_plain_string():
-    assert to_user_visible_text(" already visible ") == "already visible"
+    assert _eli_gui_visible_text(" already visible ") == "already visible"
 
 
 def test_visible_text_handles_none():
-    assert to_user_visible_text(None) == ""
+    assert _eli_gui_visible_text(None) == ""
 
 
 def test_visible_text_does_not_dump_raw_dict_when_no_content():
@@ -37,7 +37,7 @@ def test_visible_text_does_not_dump_raw_dict_when_no_content():
         "action": "TEST_ACTION",
         "report": {"internal": "evidence"},
     }
-    text = to_user_visible_text(result)
+    text = _eli_gui_visible_text(result)
     assert text == "No user-visible response was produced for action TEST_ACTION."
     assert "{'ok':" not in text
     assert '"ok":' not in text
@@ -49,7 +49,7 @@ def test_visible_text_consumes_generator_tokens():
         yield " "
         yield "world"
 
-    assert to_user_visible_text(gen()) == "hello world"
+    assert _eli_gui_visible_text(gen()) == "hello world"
 
 
 def test_visible_text_consumes_generator_dict_chunks():
@@ -57,4 +57,4 @@ def test_visible_text_consumes_generator_dict_chunks():
         yield {"delta": "hello"}
         yield {"content": " world"}
 
-    assert to_user_visible_text(gen()) == "hello world"
+    assert _eli_gui_visible_text(gen()) == "hello world"

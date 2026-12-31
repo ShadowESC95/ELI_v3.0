@@ -384,13 +384,6 @@ def add_sample(audio_int16: np.ndarray, sr: int = SR, *, user_id: str | None = N
         return None
 
 
-def sample_count() -> int:
-    try:
-        return len(list(_samples_dir().glob("voice_*.wav")))
-    except Exception:
-        return 0
-
-
 def build_profile(user_id: str | None = None) -> Dict[str, Any]:
     """Aggregate prosody across the captured samples into a personal baseline so tone
     reads are RELATIVE to how this user normally speaks."""

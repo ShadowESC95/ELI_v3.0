@@ -172,10 +172,6 @@ def check_runtime(entry: Dict[str, Any]) -> Dict[str, Any]:
             "reason": f"'{command}' is not installed or not on PATH. {hint}".strip()}
 
 
-def _rpc(payload: Dict[str, Any]) -> str:
-    return json.dumps(payload, ensure_ascii=False) + "\n"
-
-
 def _fingerprint(spec: Dict[str, Any]) -> str:
     """What an exception to containment was given for: change the program, its arguments, permissions,
     paths or environment, or move to another OS, and it no longer applies."""

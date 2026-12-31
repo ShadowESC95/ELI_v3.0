@@ -1,14 +1,13 @@
 """ELI repair playbook — decision guide for self-maintenance, code examine, and upgrades.
 
 Grounded, offline-safe guidance for which mechanism fixes which class of problem.
-Consumed by SELF_REPAIR_PLAYBOOK (executor) and maintenance help surfaces.
+Consumed by SELF_REPAIR_PLAYBOOK (executor).
 """
 from __future__ import annotations
 
 import re
 from typing import Any, Dict, List, Tuple
 
-from eli.runtime.self_maintenance_config import DEFAULT_ANALYSIS_DAYS
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -214,23 +213,7 @@ def build_repair_playbook_report(question: str = "", *, live: bool = True) -> st
     return "\n".join(lines)
 
 
-def maintenance_help_short() -> str:
-    """Compact help for maintenance_surface_help()."""
-    return (
-        "ELI self-maintenance:\n"
-        "  self help / repair playbook — this decision guide (grounded)\n"
-        "  self analyse   — failure report + root causes\n"
-        "  self improve   — log improvements + proposals (no apply)\n"
-        "  self fix       — deterministic + LLM patches (guarded apply)\n"
-        "  self upgrade   — install update\n"
-        "  examine <file> — tiered code scan; confirm to patch named files only\n"
-        f"Analysis window: {DEFAULT_ANALYSIS_DAYS} days.\n"
-        'Say "repair playbook" for the full advanced guide.'
-    )
-
-
 __all__ = [
     "build_repair_playbook_report",
-    "maintenance_help_short",
     "recommend_repair_path",
 ]

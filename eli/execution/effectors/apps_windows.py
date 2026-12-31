@@ -4,14 +4,9 @@ Tiling is window_control's (eli.system.portable_app_control); app names are app_
 from __future__ import annotations
 
 from typing import Any, Dict
+from eli.execution.effectors.system_helpers import open_browser
 from eli.utils.log import get_logger
 log = get_logger(__name__)
-
-
-def open_browser(url: str = "https://duckduckgo.com", urls: list = None) -> Dict[str, Any]:
-    """Open one or more URLs in the default browser (system_helpers, which reports a browser that did not open)."""
-    from eli.execution.effectors.system_helpers import open_browser as _ob
-    return _ob(url, urls=urls)
 
 
 def _eli_open_named_site(args):
@@ -136,7 +131,7 @@ def _eli_open_url_action(raw_url=None, *, query=None):
         }
 
 
-__all__ = ['open_browser', '_eli_open_url_action']
+__all__ = ['_eli_open_url_action']
 
 
 from eli.execution.effectors.registry import raised as _raised, register as _register

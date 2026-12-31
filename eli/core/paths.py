@@ -379,6 +379,12 @@ def user_db_path() -> Path:
     return _user_sqlite("ELI_USER_DB", "ELI_MEMORY_DB")
 
 
+def _named_or(variable: str, own: Path) -> Path:
+    """The file an environment variable names, else ELI's own."""
+    override = os.environ.get(variable)
+    return Path(override).expanduser().resolve() if override else own
+
+
 def _user_sqlite(first: str, second: str) -> Path:
     """The database `first` or else `second` names, else user.sqlite3 in db_dir()."""
     override = os.environ.get(first) or os.environ.get(second)
@@ -388,49 +394,31 @@ def _user_sqlite(first: str, second: str) -> Path:
 
 def agent_db_path() -> Path:
     """Agent bus state database."""
-    override = os.environ.get("ELI_AGENT_DB")
-    if override:
-        return Path(override).expanduser().resolve()
-    return db_dir() / "agent.sqlite3"
+    return _named_or("ELI_AGENT_DB", db_dir() / "agent.sqlite3")
 
 def orchestrator_audit_db_path() -> Path:
     """Hash-chained orchestrator/DAG audit ledger. Separate from agent.sqlite3
     on purpose — this one is append-only and must never be pruned."""
-    override = os.environ.get("ELI_ORCHESTRATOR_AUDIT_DB")
-    if override:
-        return Path(override).expanduser().resolve()
-    return db_dir() / "orchestrator_audit.sqlite3"
+    return _named_or("ELI_ORCHESTRATOR_AUDIT_DB", db_dir() / "orchestrator_audit.sqlite3")
 
 def capability_state_db_path() -> Path:
     """Incremental per-capability state (eli.runtime.capability_state) — current
     known state per action, updated in place. Not append-only like the audit
     ledgers above: this is mutable state, not an event history."""
-    override = os.environ.get("ELI_CAPABILITY_STATE_DB")
-    if override:
-        return Path(override).expanduser().resolve()
-    return db_dir() / "capability_state.sqlite3"
+    return _named_or("ELI_CAPABILITY_STATE_DB", db_dir() / "capability_state.sqlite3")
 
 def document_index_db_path() -> Path:
     """The document index (eli.memory.document_index): the text, passages and vectors of every
     document ELI has read. Its own file so removing a document is one delete."""
-    override = os.environ.get("ELI_DOCUMENT_INDEX_DB")
-    if override:
-        return Path(override).expanduser().resolve()
-    return db_dir() / "documents.sqlite3"
+    return _named_or("ELI_DOCUMENT_INDEX_DB", db_dir() / "documents.sqlite3")
 
 def agenda_db_path() -> Path:
     """ELI's own calendar and reminders (eli.runtime.agenda)."""
-    override = os.environ.get("ELI_AGENDA_DB")
-    if override:
-        return Path(override).expanduser().resolve()
-    return db_dir() / "agenda.sqlite3"
+    return _named_or("ELI_AGENDA_DB", db_dir() / "agenda.sqlite3")
 
 def calendar_ics_path() -> Path:
     """The agenda's events as a standard calendar file, for any calendar app to open."""
-    override = os.environ.get("ELI_CALENDAR_FILE")
-    if override:
-        return Path(override).expanduser().resolve()
-    return data_dir() / "calendar.ics"
+    return _named_or("ELI_CALENDAR_FILE", data_dir() / "calendar.ics")
 
 def memory_db_path() -> Path:
     """Semantic memory + knowledge store, consolidated into user.sqlite3: ELI_MEMORY_DB, then

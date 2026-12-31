@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 from typing import Any
 
 from eli.utils.log import get_logger
@@ -35,7 +34,7 @@ def _consume_generator(gen: Any) -> str:
 
 
 def coerce_user_visible(result: Any, user_input: Any = "", mode: Any = "") -> str:
-    if inspect.isgenerator(result) or inspect.isasyncgen(result):
+    if hasattr(result, "__next__"):
         return _consume_generator(result)
 
     if isinstance(result, str):

@@ -964,12 +964,7 @@ def _is_safe_direct(text: str) -> bool:
     if _is_volume_percent_command(t):
         return True
 
-    alias = globals().get("_eli_media_voice_alias")
-    if callable(alias):
-        try:
-            t = alias(t)
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
+    t = _eli_media_voice_alias(t)
 
     m = re.fullmatch(r"(?:open|launch|start)\s+(.+)", t)
     if m and m.group(1).strip() in _SAFE_FAST_APP_TARGETS:
@@ -1110,10 +1105,24 @@ def _is_potentially_incomplete_media_play(text: str) -> bool:
 
 
 
-def _media_voice_alias_legacy(text: str) -> str:
-    t = _cleanup(text)
-    if not t:
-        return t
+_PLAIN_CONTROLS = {"volume up", "volume down", "mute", "unmute", "play", "pause", "resume", "stop", "next", "previous"}
+_MISHEARD = {
+    "value up", "value op", "value more", "value mode", "volume mode", "follow mo", "follow more", "i'll find you more",
+    "i'll tell you more", "i'll use more", "fire them up", "firemup", "for you more", "the volume up"}
+_MISHEARD_PART = ("valium", "follow him", "vanya mok", "violin up")
+
+
+def _eli_media_voice_alias(text: str) -> str:
+    """What was said, with the names a recogniser gets wrong put right: a play command, a station, a player. What only
+    sounds like "volume up" stays as it was heard."""
+    raw = str(text or "")
+    heard = " ".join(raw.lower().replace("-", " ").replace("_", " ").split())
+    control = {"vol up": "volume up", "vol down": "volume down"}.get(heard, heard)
+    if control in _PLAIN_CONTROLS:
+        return control
+    t = _cleanup(raw)
+    if not t or heard in _MISHEARD or any(part in heard for part in _MISHEARD_PART):
+        return raw
 
     t = re.sub(r"^pay\s+", "play ", t)
     t = re.sub(r"^played\s+", "play ", t)
@@ -1178,7 +1187,7 @@ def _media_voice_alias_legacy(text: str) -> str:
     if t in {"hulu", "on hulu"}:
         return "on hulu"
 
-    return re.sub(r"\s+", " ", t).strip()
+    return re.sub(r"\s+", " ", t).strip() or raw
 
 
 def _eli_pending_media_can_complete(prefix: str, fragment: str) -> bool:
@@ -2824,74 +2833,3 @@ def listen_for_command(timeout=5):
         return get_audio_stt().listen_once(timeout)
     except Exception:
         return ""
-
-_LEGACY_MEDIA_VOICE_ALIAS = globals().get("_media_voice_alias_legacy")
-
-def _audio_compact(text):
-    return " ".join(str(text or "").lower().replace("-", " ").replace("_", " ").split())
-
-def _audio_noise_alias(text):
-    c = _audio_compact(text)
-    exact = {
-        "valium up", "valium op", "valium mop", "valiumo", "valiumoth",
-        "value up", "value op", "value more", "value mode",
-        "volume mode",
-        "follow him up", "follow him down", "follow mo", "follow more",
-        "vanya mok", "violin up",
-        "i'll find you more", "i'll tell you more", "i'll use more",
-        "fire them up", "firemup", "for you more",
-        "the volume up",
-    }
-    if c in exact:
-        return True
-    return any(frag in c for frag in (
-        "valium", "follow him", "vanya mok", "violin up"
-    ))
-
-def _eli_media_voice_alias(text: str) -> str:
-    raw = str(text or "")
-    compact = _audio_compact(raw)
-
-    canonical = {
-        "volume up": "volume up",
-        "volume down": "volume down",
-        "vol up": "volume up",
-        "vol down": "volume down",
-        "mute": "mute",
-        "unmute": "unmute",
-        "play": "play",
-        "pause": "pause",
-        "resume": "resume",
-        "stop": "stop",
-        "next": "next",
-        "previous": "previous",
-    }
-
-    if compact in canonical:
-        mapped = canonical[compact]
-        if mapped != raw.strip().lower():
-            log.debug(f"[STT_ALIAS] {raw!r} -> {mapped!r}")
-        return mapped
-
-    if _audio_noise_alias(raw):
-        log.debug(f"[STT_ALIAS_BLOCKED_FINAL] {raw!r} not converted")
-        return raw
-
-    if callable(_LEGACY_MEDIA_VOICE_ALIAS):
-        try:
-            mapped = str(_LEGACY_MEDIA_VOICE_ALIAS(raw) or raw)
-            mapped_compact = _audio_compact(mapped)
-
-            if _audio_noise_alias(raw) and mapped_compact in {
-                "volume up", "volume down", "mute", "unmute",
-                "play", "pause", "resume", "stop", "next", "previous"
-            }:
-                log.debug(f"[STT_ALIAS_BLOCKED_FINAL] old alias tried {raw!r} -> {mapped!r}")
-                return raw
-
-            return mapped
-        except Exception as e:
-            log.debug(f"[STT_ALIAS_BLOCKED_FINAL] alias error: {e}")
-            return raw
-
-    return raw

@@ -30,16 +30,6 @@ def _portable_path(value: str) -> str:
         return value
 
 
-def _resolve_path(value: str) -> str:
-    if not value:
-        return value
-    try:
-        from eli.core.portable_paths import resolve_path_value, project_root
-        return str(resolve_path_value(value, project_root()))
-    except Exception:
-        return value
-
-
 def _portable_dict(obj):
     if isinstance(obj, dict):
         out = {}

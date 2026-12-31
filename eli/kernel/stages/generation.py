@@ -7,9 +7,10 @@ from __future__ import annotations
 import os
 import re
 import time
+from functools import partial
 from typing import Any, Dict, Generator, List, Optional
 
-from eli.kernel.pipeline_trace import log_pipeline_stage
+from eli.kernel.pipeline_trace import log_pipeline_stage, log_step
 from eli.cognition.output_governor import govern_output
 from eli.cognition.output_governor import normalize_assistant_text as _output_governor_normalize
 from eli.execution.router_enhanced import route as route_intent
@@ -1875,20 +1876,10 @@ class GenerationMixin:
 
         prompt = str((args or {}).get("message") or user_input or "").strip()
         started = _time.perf_counter()
-        _eli_pipeline_trace = str(__import__("os").environ.get("ELI_PIPELINE_TRACE", "")).strip().lower() in {"1", "true", "yes", "on"}
         _eli_pipeline_req = str(_request_context.request_id_var.get()
                                 or getattr(self, "_pipeline_req_id", "") or "n/a")
 
-        def _eli_pipe_stream(stage: str, **fields) -> None:
-            if not _eli_pipeline_trace:
-                return
-            try:
-                parts = [f"stage={stage}", f"req={_eli_pipeline_req}"]
-                for k, v in fields.items():
-                    parts.append(f"{k}={v}")
-                log.debug("[PIPELINE][ENGINE_STREAM] " + " ".join(parts))
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
+        _eli_pipe_stream = partial(log_step, "ENGINE_STREAM", req=_eli_pipeline_req)
 
         if not prompt:
             return

@@ -90,8 +90,8 @@ from eli.planning.proactive_daemon import start_daemon
 
 
 def _eli_gui_visible_text(result):
-    from eli.runtime.visible_text import to_user_visible_text
-    return to_user_visible_text(result)
+    from eli.runtime.user_visible_response_surface import coerce_user_visible
+    return coerce_user_visible(result).strip()
 
 
 from eli.gui.branding import APP_NAME  # noqa: E402,F401  (one product name)

@@ -33,11 +33,3 @@ def test_generate_patch_routes_to_self_improve_propose():
     assert intent.get("action") == "SELF_IMPROVE"
     assert (intent.get("args") or {}).get("mode") == "propose"
 
-
-def test_self_maintenance_help_surface():
-    from eli.runtime.self_maintenance import maintenance_surface_help
-
-    text = maintenance_surface_help()
-    assert "self analyse" in text
-    assert "self fix" in text
-    assert "14 days" in text

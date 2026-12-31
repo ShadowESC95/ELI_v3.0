@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any, Dict
 
@@ -8,15 +7,6 @@ from typing import Any, Dict
 def _project_root() -> Path:
     from eli.core.paths import project_root
     return project_root()
-
-
-def _read_json(path: Path) -> Dict[str, Any]:
-    try:
-        if path.exists():
-            return json.loads(path.read_text(encoding="utf-8", errors="replace"))
-    except Exception:
-        pass
-    return {}
 
 
 _LOAD_LABELS = {"n_ctx": "context (n_ctx)", "n_gpu_layers": "GPU layers",
@@ -242,16 +232,4 @@ def load_record_lines(snapshot: Dict[str, Any] | None = None, *, placement: bool
     if held:
         lines.append(f"Other programs held GPU memory when it loaded: {held}.")
     return lines
-
-
-def _safe_getattr(obj: Any, names: list[str]) -> Any:
-    for name in names:
-        try:
-            val = getattr(obj, name, None)
-            if val is not None:
-                return val
-        except Exception:
-            continue
-    return None
-
 

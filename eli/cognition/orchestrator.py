@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Dict, List, Optional
 
 from eli.execution.executor_enhanced import execute as execute_action
@@ -14,6 +15,7 @@ _VALID_ACTIONS = {str(a).strip().upper() for a in (_SUPPORTED_ACTIONS or [])}
 from eli.cognition import memory_diag as _memory_diag
 from eli.cognition import query_planner as _query_planner
 from eli.cognition.evidence_format import this_conversation as _this_conversation
+from eli.kernel.pipeline_trace import log_step
 from eli.utils.log import get_logger
 log = get_logger(__name__)
 
@@ -664,20 +666,7 @@ class AgentOrchestrator:
         if getattr(self.engine, "_in_orchestrator", False):
             raise RuntimeError("Recursion detected in orchestrator.run()")
         self.engine._in_orchestrator = True
-        _eli_pipeline_trace = str(__import__("os").environ.get("ELI_PIPELINE_TRACE", "")).strip().lower() in {"1", "true", "yes", "on"}
-        _eli_pipeline_req = str(getattr(self.engine, "_pipeline_req_id", "") or "n/a")
-
-        def _eli_pipe_orch(stage: str, **fields) -> None:
-            if not _eli_pipeline_trace:
-                return
-            try:
-                parts = [f"stage={stage}", f"req={_eli_pipeline_req}"]
-                for k, v in fields.items():
-                    parts.append(f"{k}={v}")
-                log.debug("[PIPELINE][ORCH] " + " ".join(parts))
-            except Exception:
-                log.debug("suppressed exception", exc_info=True)
-
+        _eli_pipe_orch = partial(log_step, "ORCH", req=str(getattr(self.engine, "_pipeline_req_id", "") or ""))
         _eli_pipe_orch("begin", mode=(reasoning_mode or "quick"), stream=stream, chars=len(str(user_input or "")))
 
         wm = OrchestratorContext(user_input=user_input)

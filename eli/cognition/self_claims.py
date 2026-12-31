@@ -85,13 +85,6 @@ def reacts_to_last_reply(text: Any) -> bool:
     return 0 < len(words) <= 10 and all(w.strip("'") in _REACTION_WORDS for w in words)
 
 
-def subject_words(text: Any) -> List[str]:
-    """The words of a message that name something: not stopwords, and not the words a bare reaction
-    is made of ("what", "the", "fuck", "this", "really")."""
-    from eli.cognition.scoring import tokenize
-    return [w for w in tokenize(str(text or "")) if w.strip("'") not in _REACTION_WORDS]
-
-
 _RUNTIME_THING = re.compile(
     r"\b(?:param(?:eter)?s?|layers?|gpus?|vram|cuda|graphics\s+cards?|ctx|n_ctx|context\s+(?:window|length|size)|"
     r"batch(?:\s+size|\s+of)?|kv(?:\s*cache)?|quant(?:i[sz]ation|i[sz]ed|s)?|f16|q\d_k\w*|q8_0|experts?|moe|"

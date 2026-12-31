@@ -97,12 +97,6 @@ def offer_threshold(mem) -> int:
     return max(1, math.ceil(OFFER_PRIOR_USES * (1 - p_yes) / p_yes))
 
 
-def log_event(event_type: str, data: dict):
-    """Log an event for habit analysis."""
-    mem = get_memory()
-    mem.log_habit_event(event_type, data)
-
-
 def _extract_hour_minute(ts):
     """Return (hour, minute), or None when the timestamp is missing or degenerate.
 

@@ -27,6 +27,7 @@ import math
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from eli.memory.policy import _active_user_id
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
@@ -104,14 +105,6 @@ def _span_words(start: Any, end: Any) -> str:
     if _day(end) and _day(end) != day:
         return f"{day} {first} – {_day(end)} {last}"
     return f"{day} {first}" + (f"–{last}" if last and last != first else "")
-
-
-def _owner() -> str:
-    try:
-        from eli.kernel.state import get_active_user_id
-        return str(get_active_user_id() or "")
-    except Exception:  # noqa: BLE001 - no active user: the owner's records
-        return ""
 
 
 def _book(of: str, key: Any, *, title: Any, about: Any = "", start: Any = None, end: Any = None,
@@ -211,7 +204,7 @@ def _runs() -> List[Dict[str, Any]]:
     from eli.runtime import action_outcomes
     from eli.runtime.evidence_ledger import executor_runs, recent_events
     from eli.runtime.evidence_ledger import _default_db_path as ledger_path
-    owner = _owner()
+    owner = _active_user_id()
     newest = [str(ledger_path())] + [r.get("id") for r in recent_events(event_type="executor_action", limit=1) or []]
     if _runs_kept["newest"] == newest and _runs_kept["owner"] == owner:
         return _runs_kept["runs"]
@@ -353,7 +346,7 @@ def _thought_books(kinds: Iterable[str], of: str) -> List[Dict[str, Any]]:
     from eli.cognition.thoughts import recent
     from eli.world.shown import thought_lines
     out = []
-    for t in recent(-1, kinds=list(kinds), user_id=_owner()):
+    for t in recent(-1, kinds=list(kinds), user_id=_active_user_id()):
         chance = t.get("chance")
         out.append(_book(of, int(t["id"]), title=t.get("what"), about=t.get("decision") or t.get("kind"),
                          start=t.get("ts"), shelf=_shelf(of), importance=float(chance) if chance is not None else 0.5,
@@ -417,7 +410,7 @@ def _diary() -> List[Dict[str, Any]]:
     for entry in entries():
         days.setdefault(time.strftime("%Y-%m-%d", time.localtime(entry["when"])), []).append(
             (entry["when"], _section(entry["title"], entry["when"], entry["body"])))
-    for note in recent(-1, kinds=["note"], user_id=_owner()):
+    for note in recent(-1, kinds=["note"], user_id=_active_user_id()):
         when = float(note.get("ts") or 0.0)
         days.setdefault(time.strftime("%Y-%m-%d", time.localtime(when)), []).append(
             (when, _section(WORDS["note"], when, note.get("what"))))

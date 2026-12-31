@@ -19,6 +19,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
+from eli.execution.effectors._base import _full_control
+
 _BLOCKED_PATTERNS = [
     r"\brm\s+(-[rf]+\s+)?/(?!tmp)",
     r"\bmkfs\b",
@@ -925,14 +927,6 @@ def _owner_allows(argv0: str) -> bool:
         if sm is not None:
             return bool(sm.is_command_allowed(argv0))
         return bool(_shell_command_allowed_fallback(argv0))
-    except Exception:
-        return False
-
-
-def _full_control() -> bool:
-    try:
-        from eli.core.full_control import is_full_control
-        return bool(is_full_control())
     except Exception:
         return False
 

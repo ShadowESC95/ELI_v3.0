@@ -120,20 +120,11 @@ def _says(text: Any) -> Tuple[frozenset, bool]:
     return says(_plain(text))
 
 
-def same_fact(a: Any, b: Any) -> bool:
-    """Whether two records tell one fact: one says nothing the other does not (every word that carries
-    it is in the other), and neither denies what the other states. No share of words is asked for: a
-    record that adds one word of its own is a record of its own."""
-    (said_a, denies_a), (said_b, denies_b) = _says(a), _says(b)
-    if not said_a or not said_b or denies_a != denies_b:
-        return False
-    return said_a <= said_b or said_b <= said_a
-
-
 def one_per_fact(rows: List[Dict[str, Any]], said: Any, strength: Any) -> List[Tuple[Dict[str, Any], List[Dict[str, Any]]]]:
     """Records gathered so each fact is told once: [(the strongest record of a fact (`strength`, a sort
     key), the others that tell it)], in the order the strongest stood in `rows`. `said` gives a record's
-    words. Records are one fact when same_fact joins them, directly or through another."""
+    words. Two records are one fact when one says nothing the other does not and neither denies what the other
+    states, directly or through a third; one that adds a word of its own is a record of its own."""
     told = [_says(said(r)) for r in rows]
     group = list(range(len(rows)))
 

@@ -3,7 +3,6 @@ left is talk. A message of several commands, or of a command and talk, is whole_
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
 from typing import Any, Dict
@@ -28,6 +27,7 @@ from eli.execution.routing.own_faults import route_own_faults_question
 from eli.execution.routing.own_parts import route_own_part_question
 from eli.execution.routing.referring import not_done, of_a_command, of_a_report, the_rest
 from eli.execution.routing.remembering import remembered
+from eli.kernel.pipeline_trace import traced
 from eli.execution.routing.talk import known_talk
 from eli.execution.routing.voices import way_of_speaking
 from eli.execution.routing.when_said import timestamps_to_check
@@ -192,7 +192,6 @@ def _finished(raw, out):
 def read_one(text: str) -> Dict[str, Any]:
     """The message as one command: the first reader that knows it, when the message tells ELI to do what that reader made of it."""
     text = str(text or "")
-    traced = os.environ.get("ELI_PIPELINE_TRACE", "").strip().lower() in ("1", "true", "yes", "on")
     began = time.perf_counter()
     result, read_by, not_told = None, "not_an_instruction", None
     for name, reader in READERS:
@@ -219,7 +218,7 @@ def read_one(text: str) -> Dict[str, Any]:
             result, read_by = named, "catalogue_phrase"
     result = _finished(text, result)
     result["meta"] = {"priority_pipeline_stage": read_by, **(result.get("meta") or {})}
-    if traced:
+    if traced():
         log.debug("[PIPELINE][ROUTER] action=%s confidence=%s stage=%s ms=%.2f", result.get("action"), result.get("confidence"),
                   read_by, (time.perf_counter() - began) * 1000.0)
     return result

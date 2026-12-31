@@ -76,4 +76,4 @@ def test_pipeline_hit_markers_feed_the_route_fact():
     block = _block(src, "def _eli_pipe(event: str", "\n\n")
     assert 'event.endswith("_hit")' in block
     assert 'note_turn_fact("route"' in block
-    assert block.index("note_turn_fact") < block.index("if not _eli_pipeline_trace")
+    assert block.index("note_turn_fact") < block.index("log_step(")

@@ -9,6 +9,8 @@ from typing import Any, Dict
 
 from eli.core.paths import get_paths
 from eli.runtime.identity_validation import normalize_identity_candidate
+from eli.core.secure_io import secure_write_text
+from eli.utils.jsonio import read_json_dict
 
 from eli.utils.log import get_logger
 
@@ -33,25 +35,14 @@ def _state_path() -> Path:
     return _runtime_dir() / "state.json"
 
 
-def _read_json(path: Path, default: Dict[str, Any]) -> Dict[str, Any]:
-    try:
-        if path.exists():
-            obj = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(obj, dict):
-                return obj
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    return dict(default)
-
-
 def _write_json(path: Path, data: Dict[str, Any]) -> Dict[str, Any]:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    """Whole or not at all; a write that fails is raised, so nothing is called kept that was not."""
+    secure_write_text(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return data
 
 
 def load_state() -> Dict[str, Any]:
-    return _read_json(_state_path(), {})
+    return read_json_dict(_state_path())
 
 
 def save_state(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -129,7 +120,7 @@ def profile_path(user_id: str | None = None) -> Path:
 
 
 def load_user_profile(user_id: str | None = None) -> Dict[str, Any]:
-    return _read_json(profile_path(user_id), {})
+    return read_json_dict(profile_path(user_id))
 
 
 def save_user_profile(profile: Dict[str, Any], user_id: str | None = None) -> Dict[str, Any]:

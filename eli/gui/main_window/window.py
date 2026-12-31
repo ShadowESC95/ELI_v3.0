@@ -760,6 +760,12 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             log.debug("suppressed exception", exc_info=True)
 
         try:
+            from eli.perception.ambient_vision import stop_ambient_vision
+            stop_ambient_vision()
+        except Exception:
+            log.debug("suppressed exception", exc_info=True)
+
+        try:
             if self._runtime_stats_timer is not None:
                 self._runtime_stats_timer.stop()
         except Exception:

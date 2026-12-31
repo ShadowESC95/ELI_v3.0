@@ -57,10 +57,8 @@ def _load_store() -> List[Dict[str, Any]]:
 
 
 def _save_store(entries: List[Dict[str, Any]]) -> None:
-    try:
-        _store_path().write_text(json.dumps(entries, indent=2), encoding="utf-8")
-    except Exception as e:
-        log.debug(f"[SCHEDULED] store save failed: {e}")
+    from eli.utils.jsonio import write_json
+    write_json(_store_path(), entries)
 
 
 def _persist_add(entry: Dict[str, Any]) -> None:

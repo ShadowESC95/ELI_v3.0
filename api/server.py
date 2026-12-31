@@ -5277,6 +5277,7 @@ def _approval_policy() -> dict:
     """The risk-gate policy: which action classes auto-approve vs need manual approval,
     and which emitter (agent) may propose which classes."""
     try:
+        from eli.core.full_control import is_full_control
         from eli.runtime import approval_engine as ap
         return {
             "action_classes": sorted(ap.ACTION_CLASSES),
@@ -5284,17 +5285,10 @@ def _approval_policy() -> dict:
             "manual_approve": sorted(ap.MANUAL_APPROVE),
             "unclassified": "manual approval, Full Control included",
             "emitter_policy": {k: sorted(v) for k, v in ap.EMITTER_POLICY.items()},
-            "full_control": _full_control_on(),
+            "full_control": is_full_control(),
         }
     except Exception as e:
         return {"error": str(e)}
-
-def _full_control_on() -> bool:
-    try:
-        from eli.core.full_control import is_full_control
-        return bool(is_full_control())
-    except Exception:
-        return False
 
 @app.get("/v1/admin/overview", tags=["Admin"], dependencies=[Depends(require_admin)])
 def admin_overview():

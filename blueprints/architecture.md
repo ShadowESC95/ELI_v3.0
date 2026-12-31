@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **216,875 lines across 664 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
+> **216,059 lines across 660 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
 > 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
@@ -63,12 +63,12 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | `eli/cli`, `eli/brain`, top level | 136 | 2 | Headless REPL, package entry |
 | **total** | **233,521** | **608** | |
 
-The largest files: `eli/kernel/engine.py` (5,454 lines, plus 8,671 lines in the
-`kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,307:
+The largest files: `eli/kernel/engine.py` (5,445 lines, plus 8,671 lines in the
+`kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,246:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
-`api/server.py` (5,837), `eli/memory/memory.py` (4,608), `eli/cognition/agent_bus.py` (3,447),
+`api/server.py` (5,831), `eli/memory/memory.py` (4,608), `eli/cognition/agent_bus.py` (3,447),
 `eli/cognition/gguf_inference.py` (3,334), `eli/core/hardware_profile.py` (3,036),
-`eli/gui/labs/report_tab.py` (3,089) and `eli/perception/audio_stt.py` (2,897).
+`eli/gui/labs/report_tab.py` (3,089) and `eli/perception/audio_stt.py` (2,835).
 
 ---
 
@@ -522,8 +522,7 @@ recent conversation, merged and reranked (§7).
 ## 15. Learning and self-training (`eli/learning`)
 
 A LoRA fine-tuning pipeline: `bootstrap_phi3_base.py`, `base_model_resolver.py`,
-`dataset_builder.py`, `dataset_filters.py`, `merge_reviewed_datasets.py`,
-`export_trainable_dataset.py`, `training_preflight.py`, `lora_trainer.py`,
+`dataset_builder.py`, `dataset_filters.py`, `review_queue.py`, `training_preflight.py`, `lora_trainer.py`,
 `lora_trainer_guard.py`, `lora_eval.py`, plus `target_registry.py` (operator-declared
 targets, any model family) and `review_queue.py` (the human review gate).
 
@@ -649,7 +648,7 @@ tts_kokoro/ the Kokoro voice's files a release build carries (not in git)
 | `integrity.py` | 464 | sha256 pinning, ed25519 signatures, operator-trusted publishers |
 | `security_scan.py` | 502 | multi-engine malware scanner |
 | `marketplace.py` | 820 | federated registries, preview and install, licence keys |
-| `mcp.py` | 451 | MCP server config, runtime preflight, handshake verification |
+| `mcp.py` | 447 | MCP server config, runtime preflight, handshake verification |
 
 `_plugins_dir()` resolves through `paths.plugins_dir()`, and `_plugin_search_dirs()` scans
 bundled built-ins and user installs, so a downloaded plugin is never written into a
