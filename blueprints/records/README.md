@@ -52,6 +52,7 @@ that date: what was planned may have been built, changed or dropped since. How E
 |---|---|---|
 | [proposal_total_awareness](proposal_total_awareness.md) | 2026-06-07 | tests ELI reads and learns from |
 | [productization_path](productization_path.md) | 2026-06-17 | from a project to a product |
+| [adaptive_inference_plan](adaptive_inference_plan.md) | 2026-06-17 | thinking and budgets decided by the model's speed; not built |
 | [server_frontier_roadmap](server_frontier_roadmap.md) | 2026-06-28 | the web app and the home server |
 | [ELI_v3_vision_and_roadmap](ELI_v3_vision_and_roadmap.md) | by 2026-07 | what v3 is for |
 | [ELI_v3_frontier_roadmap](ELI_v3_frontier_roadmap.md) | by 2026-07 | ideas for v3 |

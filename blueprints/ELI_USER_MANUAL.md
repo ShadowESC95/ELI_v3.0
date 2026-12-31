@@ -357,7 +357,7 @@ topic, not only reminders.
 - **"no thanks" drops it.**
 - A few things ELI will not do on a "yes" to its own offer (clearing a persona lock, deleting
   memories, running a shell command). It tells you the words to say instead.
-- An offer lapses after 30 minutes, or as soon as ELI says something else.
+- An offer stays open until ELI says something else, or the conversation ends.
 
 ### ⏰ Reminders, timers, calendar, scheduling
 - "set an alarm for 7am" · "wake me up at 7am on friday" · "set a timer for 10 minutes" · "wake me in 20
