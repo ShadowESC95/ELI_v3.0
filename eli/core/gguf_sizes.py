@@ -372,11 +372,14 @@ def model_facts(model_path) -> Optional[ModelFacts]:
             if value > 0:
                 return value
         return 0
+    trained, sliding = _int("context_length"), _int("attention.sliding_window")
+    if arch == "phi3" and 0 < sliding < trained:
+        trained = sliding   # llama.cpp runs these without the sliding window they were trained with: nonsense past its length
     return ModelFacts(
         architecture=arch, blocks=_int("block_count"), parameters=sum(head.elements.values()),
         expert_parameters=sum(n for name, n in head.elements.items() if _EXPERTS.match(name)),
         experts=_int("expert_count"), experts_used=_int("expert_used_count"),
-        trained_ctx=_int("context_length"), name=str(head.meta.get("general.name") or ""))
+        trained_ctx=trained, name=str(head.meta.get("general.name") or ""))
 
 
 def _per_layer(value, blocks: int):

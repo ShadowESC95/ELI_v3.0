@@ -307,3 +307,14 @@ def test_a_model_whose_trained_context_cannot_be_read_is_not_held_to_a_stand_in(
     assert G._effective_ctx_limit(_Loaded(32768)) == 32768
     monkeypatch.setattr(sho, "_gguf_metadata_ctx", lambda path: 16384)
     assert G._model_train_ctx(model) == 16384
+
+
+@pytest.mark.parametrize("arch, sliding, usable", [("phi3", 2047, 2047), ("phi3", 262144, 4096), ("gemma3", 1024, 4096)])
+def test_a_model_is_given_no_more_than_the_engine_can_run_it_with(tmp_path, arch, sliding, usable):
+    """Phi-3-mini-4k looks back 2047 tokens at a time and llama.cpp has that switched off for it: every reply to a longer prompt
+    was nonsense in ELI ("2:this. appay, avoiding"), and right at once below that length."""
+    from eli.core.startup_hardware_optimizer import trained_ctx
+    from tests.test_any_gguf import _gguf
+    path = _gguf(tmp_path / "m.gguf", {"general.architecture": arch, f"{arch}.context_length": 4096,
+                                       f"{arch}.attention.sliding_window": sliding})
+    assert trained_ctx(path) == usable
