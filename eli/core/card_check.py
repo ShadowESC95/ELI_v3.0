@@ -184,14 +184,15 @@ def _drivers() -> str:
 
 @functools.lru_cache(maxsize=None)
 def _key(package_dir: Path) -> str:
-    """This engine build with these drivers: another of either is asked again."""
+    """This engine build with these drivers: another of either is asked again. Not its folder: a pack is tested where
+    it is put together, then moved, and every card was tested a second time at the next start."""
     from eli.core.llama_cpu_compat import runtime_identity
     try:
         drivers = _drivers()
     except OSError:
         log.debug("card_check: the drivers could not be told", exc_info=True)
         drivers = platform.version()
-    return hashlib.sha1(f"{runtime_identity(Path(package_dir).resolve())}|{drivers}".encode()).hexdigest()
+    return hashlib.sha1(f"{runtime_identity(Path(package_dir)).partition('|')[2]}|{drivers}".encode()).hexdigest()
 
 
 @functools.lru_cache(maxsize=None)

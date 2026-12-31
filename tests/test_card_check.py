@@ -74,6 +74,22 @@ def test_what_was_found_is_for_this_engine_only(cards):
     assert card_check.found(seen[0]) == {} and not card_check.fails(seen[0])
 
 
+def test_a_pack_tested_before_it_was_moved_is_not_tested_again(cards, tmp_path, monkeypatch):
+    """An install tests the pack beside its place, then moves it there: the next start tested every card again."""
+    seen, engine = cards
+    (engine / "lib").mkdir()
+    (engine / "lib" / "libllama.so").write_bytes(b"an engine")
+    said = {d.description: {"plain": "right", "flash": "right"} for d in seen}
+    card_check._remember(engine, said)
+    placed = engine.rename(tmp_path / "gpu")
+    monkeypatch.setattr(card_check, "_engine", lambda: placed)
+    card_check._remembered.cache_clear()
+    assert card_check._remembered(card_check._key(placed)) == said
+    (placed / "lib" / "libllama.so").write_bytes(b"a newer engine")
+    card_check._key.cache_clear()
+    assert not card_check._remembered(card_check._key(placed))
+
+
 @pytest.mark.parametrize("held,said", [([], "finds no graphics card it can use"), (None, "did not fit")])
 def test_a_model_on_the_processor_is_told_why(cards, monkeypatch, held, said):
     if held is not None:
