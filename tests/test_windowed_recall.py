@@ -304,3 +304,43 @@ def test_a_turns_retrieval_is_kept_by_its_request_and_the_cache_sweeps_itself(mo
     rt.retrieve_for_turn(mem, "something else", semantic_limit=12)
     assert len(rt._TURN_CACHE) == 1, "expired entries leave when one is added"
     rt.invalidate_turn_cache()
+
+
+@pytest.mark.parametrize("asked, first, last", [
+    ("a summary for each day over the past 2-3 weeks", 21, 0),
+    ("each day of the last 2/3 weeks", 21, 0),
+    ("what did we do the past two to three weeks", 21, 0),
+    ("what did we do over the last week or two", 14, 0),
+    ("what did i ask two or three days ago", 4, 1),
+])
+def test_a_period_given_as_a_range_reaches_back_to_its_far_end(asked, first, last):
+    import datetime as dt
+    now = dt.datetime(2026, 12, 17, 15, 0)
+    since, until = parse_window(asked, now.timestamp())
+    midnight = now.replace(hour=0)
+    assert dt.datetime.fromtimestamp(since) == midnight - dt.timedelta(days=first)
+    assert dt.datetime.fromtimestamp(until) == (now if not last else midnight - dt.timedelta(days=last))
+
+
+@pytest.mark.parametrize("asked, began", [("summarise each day since monday", (12, 14)), ("what have we done since the 3rd of december", (12, 3)),
+                                          ("what have i asked since october", (10, 1)), ("what changed since yesterday", (12, 16))])
+def test_since_a_day_runs_from_it_until_now(asked, began):
+    import datetime as dt
+    now = dt.datetime(2026, 12, 17, 15, 0)
+    since, until = parse_window(asked, now.timestamp())
+    assert dt.datetime.fromtimestamp(since) == dt.datetime(2026, *began) and until == now.timestamp()
+    assert parse_window("since it is late, play something", now.timestamp()) is None
+
+
+def test_every_day_of_a_long_period_is_in_its_log_however_much_was_said(engine):
+    now = time.time()
+    c = sqlite3.connect(engine.memory.db_path)
+    c.executemany("insert into conversation_turns (session_id, user_id, role, content, ts, timestamp) values ('s', 'old-id', 'user', ?, ?, ?)",
+                  [(f"note {n} of day {day}", now - day * DAY + n, now - day * DAY + n) for day in range(1, 21) for n in range(60)])
+    c.commit()
+    c.close()
+    asked = "a summary for each day over the past 2-3 weeks"
+    *_, found = orchestrator_retrieve(engine, asked, asked, _plan(asked))
+    log = format_period_log(found, asked)
+    lines = [ln for ln in log.splitlines() if ln.startswith("[")]
+    assert len({ln[1:11] for ln in lines}) >= 20, "each day keeps its share"

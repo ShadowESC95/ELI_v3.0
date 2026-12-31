@@ -33,7 +33,7 @@ internals), with live counts for each layer.
 | `policy.py` | 360 | pure storage-policy functions (origin, dedupe key, strength, archive, merge) |
 | `retrieval.py` | 420 | shared turn retrieval (`retrieve_for_turn`), turn cache, time window (turns and executed actions) |
 | `claims.py` | 974 | dated claims about the user: valid-from and valid-to, learned-at, supersession |
-| `unified_retrieval.py` | 468 | the orchestrator stages consume `retrieve_for_turn` through it; formats the verified-memory block and the period log |
+| `unified_retrieval.py` | 465 | the orchestrator stages consume `retrieve_for_turn` through it; formats the verified-memory block and the period log |
 | `document_index.py` | 963 | every document ELI has read, stored whole and searched by passage |
 | `vector_store.py` | 996 | FAISS index, embedder, tombstones |
 | `knowledge_graph.py` | 812 | entity and relation graph |
@@ -275,7 +275,7 @@ budgets.
   `merge_cap`, `verified_only`), so a deeper pass never gets the shallower result.
   `invalidate_turn_cache()` clears it.
 - **Time window first.** When the planner finds a period in the question
-  (`query_planner.parse_window`), memories dated inside it are fetched by date
+  (`query_planner.parse_window`: "last week", "the past 2-3 weeks", "since Monday", dates), memories dated inside it are fetched by date
   (`Memory.memories_between`, ordered by importance × weight) and merged with the topic hits,
   hits outside the window are dropped, and the user's turns inside the window are read from
   `conversation_turns`, and what ELI did in the window is read from the evidence ledger
@@ -288,7 +288,8 @@ budgets.
   actions as one dated block ("What happened in that period"), in every mode including Quick.
   The actions the question is about (media, apps, web, timers, files) are listed first with a
   digest of distinct tracks; when the period is larger than the budget the selection is
-  balanced across its days and a per-day tally says what was left out. A track whose play
+  balanced across its days and a per-day tally says what was left out. The rows read grow with the days asked
+  about, so the first days of a long period are in it too. A track whose play
   was confirmed is listed plain; one whose search opened without confirmation says so
   ("search opened, playback not confirmed"); one whose every attempt failed is listed as
   "asked for; it did not play", since nothing opened. A follow-up with no
@@ -490,7 +491,7 @@ own relevance signal, gated to full credit like a real overlap match.
 The user-facing tunable `cog.mem_recent_turns` (Settings ▸ Cognition; default 24, maximum 80)
 controls how many recent turns enter the prompt. `RECENT_HISTORY_CAP` no longer exists (the old
 memory-evidence module was removed); the prompt assembler and `context_budget` do the
-budgeting, and a recall question keeps a floor of a third of the window for memory context.
+budgeting, and what recall found keeps a floor of a third of the window on every turn, however the question is worded.
 
 The window holds this conversation only (`evidence_format.this_conversation`): turns older than
 12 hours, or on the far side of a 3-hour silence, are left out of the dialogue block. Earlier

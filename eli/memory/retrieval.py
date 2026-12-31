@@ -68,7 +68,12 @@ def invalidate_turn_cache(session_id: str = "") -> None:
 
 
 _THIN_EVIDENCE = 3
-_WINDOW_ROWS = 400
+_DAY_ROWS = 400
+
+
+def _rows_for(window: Any) -> int:
+    """Rows to read for a period: enough for every day of it. The newest 400 of three weeks left its first days out."""
+    return _DAY_ROWS * max(1, round((float(window[1]) - float(window[0])) / 86400.0))
 
 
 def _tunable(key: str, fallback: int) -> int:
@@ -250,7 +255,7 @@ def retrieve_for_turn(
             from eli.memory import policy as _policy
             member = _policy.is_member(user_id)
             conv_hits = [t for t in (mem.get_recent_conversation(
-                limit=max(int(conv_limit) * 3, _WINDOW_ROWS), since=window[0], until=window[1],
+                limit=max(int(conv_limit) * 3, _rows_for(window)), since=window[0], until=window[1],
                 role="user", user_id=user_id if member else None) or [])
                 if member or not _policy.is_member(t.get("user_id"))]
         else:
@@ -335,12 +340,12 @@ def retrieve_for_turn(
                 log.debug("suppressed exception", exc_info=True)
         try:
             from eli.runtime.evidence_ledger import actions_between
-            actions = actions_between(window[0], window[1], limit=_WINDOW_ROWS, user_id=user_id,
+            actions = actions_between(window[0], window[1], limit=_rows_for(window), user_id=user_id,
                                       db_path=getattr(mem, "db_path", None))
         except Exception:
             log.debug("action log unavailable", exc_info=True)
         try:
-            presence = list(mem.presence_between(window[0], window[1], limit=_WINDOW_ROWS, user_id=user_id) or [])
+            presence = list(mem.presence_between(window[0], window[1], limit=_rows_for(window), user_id=user_id) or [])
         except Exception:
             log.debug("presence records unavailable", exc_info=True)
         window_stats = {"since": window[0], "until": window[1], "candidates": candidates,
