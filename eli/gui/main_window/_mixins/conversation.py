@@ -1497,5 +1497,6 @@ class ConversationMixin:
                                    scale=self.chat_display.devicePixelRatioF())
             cursor.removeSelectedText()
             put_html(self.chat_display.document(), f'<div style="color:{color}">{body}</div>', images, cursor)
+            self._long_output.fold(int(start))
         except Exception:
             log.debug("reply left as plain text", exc_info=True)

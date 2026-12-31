@@ -68,6 +68,10 @@ def test_the_window_builds_with_every_tab(tmp_path):
     assert looks["title"] == f"ELI {APP_VERSION}" and looks["mark"], "the product's name once, and its own picture"
     assert looks["status"] == ["CHAT", "grounding 0.00  |  CHAT", "right 71% (14 settled)  |  grounding 0.42  |  CHAT"], \
         "a figure with nothing behind it is not shown"
+    long = built["long"]
+    assert 2 <= len(long["shown"]) <= long["fits"] and (long["shown"][0], long["shown"][-1]) == ("row 0  <done> & *kept*", "row 599  <done> & *kept*")
+    assert long["line"] == [f"… show the other {600 - len(long['shown'])} lines …"], "one line stands for what does not fit"
+    assert long["after"] and long["rest"] and not long["line_left"] and not long["marks"], "a click brings the rest, as it was printed"
     assert built["listener_owned"], "a server in the window's process (or one it starts) would open a second listener"
 
 

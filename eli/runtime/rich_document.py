@@ -35,11 +35,11 @@ _SPELLINGS = ((r"\Box", "\u25a1"), (r"\boldsymbol", r"\mathbf"), (r"\bm", r"\mat
 
 
 def has_markup(text: str) -> bool:
-    """Formulas, graphs (eli/runtime/graphs), or Markdown worth laying out (headings, emphasis, lists, tables)."""
+    """Formulas, graphs (eli/runtime/graphs), or Markdown worth laying out (headings, emphasis, lists, tables, code)."""
     from eli.runtime.graphs import FENCE
     t = str(text or "")
     return bool(_DISPLAY.search(t) or _INLINE.search(t) or FENCE.search(t)
-                or re.search(r"(?m)^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|\|.*\|)|\*\*[^*\n]+\*\*", t))
+                or re.search(r"(?m)^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|\|.*\|)|\*\*[^*\n]+\*\*", t) or _CODE.search(t))
 
 
 def _spelled(tex: str) -> str:

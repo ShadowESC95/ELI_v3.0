@@ -127,6 +127,10 @@ See `tests/test_confidence_badge_reflects_the_real_turn.py`.
 
 ### Conversation mode and the voice controls
 
+A code block or a command's output longer than the chat can show at once appears as its start and its end with
+"… show the other N lines …" between them; a click brings the rest (`widgets/long_output.py`). The web page gives a
+long block its own scroll bar.
+
 The chat row's **💬 Converse** button (or *"let's have a conversation"* said or typed) turns on
 conversation mode (`eli/perception/conversation.py`, wired in `ConversationMixin`): the microphone
 listens with no wake word for each turn, each turn runs in the fast reasoning mode

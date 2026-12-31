@@ -128,7 +128,8 @@ def _looks(window) -> dict:
     from types import SimpleNamespace
     from eli.gui import branding, icons
     icon = icons.QPixmap(str(branding.source_icon_path()))
-    mark = window.rail.mark.pixmap()
+    beside = window.rail.mark
+    picture = beside.pixmap()
     said, engine = [], window._cognitive_engine
     for meta in ({"probability": 0.5, "calibration": {"n": 0}, "grounding_confidence": None, "action": "CHAT"},
                  {"probability": 0.5, "calibration": {"n": 0}, "grounding_confidence": 0.0, "evidence_used": True, "action": "CHAT"},
@@ -137,8 +138,30 @@ def _looks(window) -> dict:
         window._update_confidence_meta_label()
         said.append(window._confidence_meta_label.text().strip())
     window._cognitive_engine = engine
-    ratio = mark.width() / max(1, mark.height())
+    ratio = picture.width() / max(1, picture.height())
     return {"title": window.windowTitle(), "status": said, "mark": abs(ratio - icon.width() / icon.height()) < 0.05}
+
+
+def _long_output(window) -> dict:
+    """What the chat shows of a command that printed far more than fits, then after a click on the line in its middle."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtTest import QTest
+    view, printed = window.chat_display, [f"row {n}  <done> & *kept*" for n in range(600)]
+    view.setParent(None)
+    view.show()
+    window._append_chat_response("`list`:\n\n```text\n" + "\n".join(printed) + "\n```\n\nThat is all of them.")
+    window._append_chat_response("`short`:\n\n```text\none line\n```")
+    before = view.toPlainText().splitlines()
+    at = view.document().find("show the other")
+    view.setTextCursor(at)
+    view.ensureCursorVisible()
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.cursorRect(QTextCursor(at)).center())
+    after = view.toPlainText().splitlines()
+    return {"shown": [ln for ln in before if ln.startswith("row ")], "line": [ln for ln in before if "show the other" in ln],
+            "after": [ln for ln in after if ln.startswith("row ")] == printed, "marks": sum("```" in ln for ln in after),
+            "rest": "That is all of them." in after and "one line" in after, "line_left": any("show the other" in ln for ln in after),
+            "fits": view.viewport().height() // view.fontMetrics().lineSpacing()}
 
 
 def converse(window_module: str) -> dict:
@@ -304,7 +327,8 @@ def main(argv: list) -> None:
             result = remove_voice(window_module)
         else:
             result = build_window(window_module)
-            result["looks"] = _looks(result.pop("window"))
+            window = result.pop("window")
+            result["looks"], result["long"] = _looks(window), _long_output(window)
     print("RESULT " + json.dumps(result), flush=True)
     from eli.utils.platform_compat import hard_exit
     hard_exit(0)

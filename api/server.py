@@ -560,7 +560,7 @@ _WEB_UI = """<!doctype html>
   .cb { margin:8px 0; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--input); }
   .cb .cbh { display:flex; justify-content:space-between; align-items:center; padding:5px 10px; background:rgba(127,127,127,.1); font-size:11px; color:var(--mut); }
   .cb .cpy { border:0; background:transparent; color:var(--teal); font-size:11px; cursor:pointer; }
-  .cb pre { margin:0; padding:11px 12px; overflow-x:auto; } .cb code { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; line-height:1.5; color:var(--fg); }
+  .cb pre { margin:0; padding:11px 12px; max-height:60vh; overflow:auto; } .cb code { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; line-height:1.5; color:var(--fg); }
   #commands, #home { overflow-y:auto; padding:14px; }
   #cmdsearch { width:100%; padding:11px 13px; border-radius:10px; border:1px solid var(--line); background:var(--input); color:var(--fg); font-size:15px; margin-bottom:12px; }
   .cat h3 { margin:18px 0 8px; font-size:13px; text-transform:uppercase; letter-spacing:.6px; color:var(--teal); }

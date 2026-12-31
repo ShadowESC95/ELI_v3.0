@@ -5,6 +5,7 @@ from eli.gui.main_window._common import *  # noqa: F401,F403
 from eli.gui.main_window.adapters import CentralMemoryAdapter
 from eli.gui.main_window.models import LocalModelManager
 from eli.gui.widgets.command_bar import CommandBar
+from eli.gui.widgets.long_output import LongOutput
 from eli.gui.main_window.widgets import _FlowLayout, _GlobalScrollZoom
 
 
@@ -356,6 +357,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.chat_display = ZoomableTextEdit()
         self.chat_display.setReadOnly(True)
         self.chat_display.setPlaceholderText("Conversation will appear here...")
+        self._long_output = LongOutput(self.chat_display)
         layout.addWidget(self.chat_display, stretch=7)
         self.command_bar = CommandBar()
         self.command_bar.run.connect(self._take_message)
