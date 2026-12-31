@@ -144,6 +144,7 @@ def test_a_sum_is_figures_and_signs_and_nothing_else():
 
 def test_a_file_longer_than_a_short_answer_is_not_cut(monkeypatch):
     """The whole call was held to 200 tokens: a longer file was cut inside its text, and the step was lost."""
+    from eli.cognition.context_budget import output_reserve_tokens
     text = "line one\n" * 120
     given = {}
 
@@ -156,7 +157,7 @@ def test_a_file_longer_than_a_short_answer_is_not_cut(monkeypatch):
     monkeypatch.setattr(li.gguf_inference, "context_window", lambda: 32768)
     out = li.next_step("write a.txt", "")
     assert out["args"]["content"] == text, "a real newline inside the text is read too"
-    assert given["max_tokens"] == 4096
+    assert given["max_tokens"] == output_reserve_tokens(0, 32768)
     li.parse_with_llm("write a.txt")
     assert given["max_tokens"] < 500, "what a person says in a few words needs no more"
 

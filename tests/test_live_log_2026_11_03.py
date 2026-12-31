@@ -170,7 +170,7 @@ def test_an_app_is_said_to_be_open_only_when_it_is_running():
     assert "if Firefox is open" in _served("It fails if Firefox is open.", "why did that fail?")
 
 
-def test_a_command_whose_program_is_not_here_is_neither_told_nor_offered():
+def test_a_command_whose_program_is_not_here_is_neither_told_nor_offered(own_stores):
     from eli.runtime.shell_followup import proposed
     given = "Send only this:\n```bash\nfirefox-ctl --close\n```\nor:\n```bash\nEli close firefox\n```\n"
     assert proposed(given) == []
