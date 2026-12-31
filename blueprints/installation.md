@@ -126,9 +126,8 @@ For non-technical users with an NVIDIA GPU but no toolkit. Best-effort, never fa
   prints the manual step — then source-rebuilds llama-cpp with `-DGGML_CUDA=on`.
 - **Windows:** `winget install Nvidia.CUDA`, then rebuilds llama-cpp.
 - **macOS/Android:** N/A (Metal / CPU).
-The engine is always compiled here (ELI's own llama-cpp-python is published nowhere as a ready
-build), so a CUDA build needs the toolkit; without it the CPU build is installed, and the option
-installs the toolkit and builds again with CUDA.
+None of this is needed for a graphics card to be used: the engine comes ready-made for each kind of computer
+(step 3 below), and the CUDA pack brings NVIDIA's own runtime libraries.
 
 ## What `bash install.sh` does
 1. Picks the Python: of those installed at or above the floor `pyproject.toml` declares, the one
@@ -144,9 +143,9 @@ installs the toolkit and builds again with CUDA.
    PyTorch's own list, `eli_env.py torch`), then checks it runs on the GPU and otherwise
    takes the oldest one on offer, which keeps older cards; CPU when none runs. macOS uses MPS.
    PyTorch's outcome never changes how the inference engine is built.
-3. Installs **llama-cpp-python**: ELI's own build, the pinned and checked source
-   `packaging/llama_source.py` prepares (the one the packaged apps and GPU packs are built from),
-   compiled here for the GPU found (CUDA / ROCm / Vulkan / Metal / CPU) by
+3. Installs **llama-cpp-python**: ELI's own build, ready-made for this kind of computer from its `gpu-packs`
+   release, or, with `--build` or where there is none, compiled here from the pinned and checked source
+   `packaging/llama_source.py` prepares for the GPU found (CUDA / ROCm / Vulkan / Metal / CPU) by
    `scripts/eli_env.py llama`; never PyPI's release, which the pin corrects and for whose version
    no GPU pack exists. Offline, or with a source that does not check out, the step says why and
    what to run and installs nothing in its place; the rest of ELI is installed without the `llm`

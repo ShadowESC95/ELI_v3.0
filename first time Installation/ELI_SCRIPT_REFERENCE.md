@@ -19,25 +19,6 @@
 **Wizard core (hard-fail):** env, llama, DB, nomic, Kokoro/Whisper, chat GGUF.  
 **Best-effort:** OS tools (mpv, tesseract, …).  
 **Hardware:** `scripts/eli_env.py` picks PyTorch's build and ELI's engine for the card found (NVIDIA, AMD, Intel, Qualcomm, Apple, integrated ones too); the processor alone without one, or with `--cpu-only`.
-- **Shell env fix** (`scripts/fix_eli_shell_env.sh`): clears stale `alias eli=` / `ELI_PROJECT_ROOT` when multiple checkouts coexist; wired from `install.sh` post-install.
-- **Installation docs** (`first time Installation/INSTALLATION_GUIDE.md`): complete beginner guide to every install script and priority order.
-
-### v2.4.7 highlights
-
-- **AppImage size cap:** GPU packs removed from AppImage (GitHub 2 GiB limit); **portable tarball still bundles** offline `gpu-packs/` (~300 MB larger compressed vs pre-2.4.7).
-
-### v2.4.6 highlights
-
-- **GPU pack auto-install** (`packaging/pyinstaller/eli_gpu_pack.py`): AppImage/portable detects NVIDIA/AMD/Intel and installs verified llama-cpp wheels from bundled assets (network fallback when not bundled).
-- **CPU/RAM fit parity** (`eli.core.hardware_profile`): `effective_use_gpu_layers()` returns false when `llama_supports_gpu_offload()` is unavailable or `compute_mode=cpu`; `cpu_ram_fit_config()` sizes ctx/batch from live RAM using the same `smart_fit_config` math as GPU hosts.
-- **Startup compute mode** (`eli.gui.panels.startup`): user picks auto / GPU / CPU; persisted in `runtime_settings.compute_mode`.
-- **Unified installer UX** (`eli.setup.unified_installer`): `run_unified_installer()` returns `0 if dlg._install_succeeded else 1`; `scripts/eli_setup.sh` GUI-first with minimal venv bootstrap only.
-- **Prefill abort on shutdown** (`eli.cognition.gguf_inference`): `llama_set_abort_callback` stops long CPU/GPU prefill immediately, not just between output tokens.
-
-### v2.3.97 highlights
-
-- **Shell env fix** (`scripts/fix_eli_shell_env.sh`): installs the `eli-v2` / `eli2` commands for this checkout and clears stale `ELI_PROJECT_ROOT` / ELI_v2 `PYTHONPATH` exports (and an `alias eli=` that points here) when multiple checkouts coexist; wired from `install.sh` post-install.
-- **Installation docs** (`first time Installation/INSTALLATION_GUIDE.md`): the beginner's guide: which download, and what setup installs.
 
 After install, daily use:
 
@@ -54,10 +35,10 @@ Authoritative map of what ELI v3 supports today on each host class. Use this whe
 
 | Platform | CPU arch | Install profile | Entry command | GPU / inference | Layer display | Release artifact |
 |----------|----------|-----------------|---------------|-----------------|---------------|------------------|
-| **Linux desktop** | x86_64, arm64 | `desktop` | `scripts/eli_setup.sh` → unified GUI | NVIDIA CUDA, AMD ROCm/Vulkan, Intel iGPU Vulkan, Qualcomm Adreno Vulkan (Linux ARM) | Shared-memory fit for iGPU/APU/Adreno | `ELI_v3-*-x86_64.AppImage`, `.deb`, portable tar |
+| **Linux desktop** | x86_64, arm64 | `desktop` | `scripts/eli_setup.sh` → unified GUI | NVIDIA (CUDA, Vulkan for older cards), AMD, Intel and Qualcomm (Vulkan) | Shared-memory fit for iGPU/APU/Adreno | `ELI_v3-*-x86_64.AppImage`, `.deb`, portable tar |
 | **macOS Apple Silicon** | arm64 | `desktop` | `bash install.sh` (Metal auto) | Apple Metal / unified memory | “Apple unified memory” label | `ELI_v3-*-macos-arm64.dmg` |
-| **macOS Intel** | x86_64 | `desktop` | `bash install.sh` | CPU; discrete AMD/NVIDIA partial via `_macos_gpus()` | Discrete VRAM when reported | Build on Mac host (`build_packages.sh macos`) |
-| **Windows x64** | x86_64 | `desktop` | `ELI_Setup.bat` / `install.ps1` | CUDA when NVIDIA + wheel available; AMD/Intel → CPU or manual Vulkan build | Registry/CIM GPU names | `ELI_v3-*-windows-portable.zip`, `-Setup.exe` |
+| **macOS Intel** | x86_64 | `desktop` | `bash install.sh` | Vulkan through MoltenVK on AMD and Intel graphics that pass ELI's test against the processor; else the processor | Discrete VRAM when reported | `ELI_v3-*-macos-intel.dmg` |
+| **Windows x64** | x86_64 | `desktop` | `ELI_Setup.bat` / `install.ps1` | NVIDIA (CUDA, Vulkan for older cards), AMD, Intel and Qualcomm (Vulkan) | Registry/CIM GPU names | `ELI_v3-*-windows-portable.zip`, `-Setup.exe` |
 | **Windows on ARM (WoA)** | arm64 | `windows_woa` | Same as Windows; lean arm64 zip | **No CUDA wheels** on arm64; Qualcomm Adreno unified memory; Vulkan experimental | “Snapdragon Adreno” + batch ≤ 32 | `ELI_v3-*-windows-arm64-portable.zip` (**experimental**, `build_packages.sh windows-arm64-lean`) |
 | **Qualcomm Snapdragon laptop** | arm64 | `windows_woa` or Linux ARM | Per OS row above | Adreno via Vulkan (llama.cpp); **not** Hexagon NPU/QNN | Shared RAM budget, integrated flag | WoA zip or Linux source install |
 | **Intel Iris Xe / UHD** | x86_64 | `desktop` | any | Vulkan, used when the card check passes, else the processor | “Intel Iris Xe” / fit count, not 0 | Any desktop release |
@@ -334,12 +315,6 @@ Runs `install.sh`, optional GitHub asset restore, desktop launcher, `install_eli
 
 ---
 
-### `scripts/eli_one_click_run.sh`
-
-Thin wrapper → `scripts/eli_startup.sh`.
-
----
-
 ### `scripts/install_eli.sh`
 
 Legacy minimal venv installer (requirements.txt + `bin/elix` symlink). Superseded by `install.sh` for v2; kept for compatibility.
@@ -449,12 +424,6 @@ Rebuild shipped blueprint PDFs from markdown (pandoc + xelatex). Optional single
 ### `scripts/generate_all_blueprint_pdfs.sh`
 
 Rebuild all `blueprints/*.pdf` from sources; delegates to `generate_blueprint_pdfs.sh` for composite manuals.
-
----
-
-### `scripts/generate_new_user_guide_pdf.sh`
-
-Rebuild `blueprints/new_user_install_guide.pdf` only.
 
 ---
 
@@ -1354,15 +1323,13 @@ The `eli/` package: **674 Python modules** in **26 packages**, each with what it
 | `ELI_MODEL_PATH` / `ELI_GGUF_MODEL_PATH` | Override model file (launchers often unset these to force picker) |
 | `ELI_MODEL_TRAIN_CTX` | Override training context from GGUF metadata |
 | `ELI_FORCE_CTX` | Force context window size |
-| `ELI_FORCE_BATCH` | Force batch size |
 | `ELI_FORCE_GPU_LAYERS` | Force GPU layer count (absolute override) |
 | `ELI_CTX_FRACTION` | Fraction of VRAM/RAM for context (default 0.9) |
-| `ELI_TARGET_BATCH` | Target batch from startup dialog |
-| `ELI_VRAM_LOW_FRAC` | Low-VRAM budgeting fraction |
-| `ELI_VRAM_TRANSIENT_BONUS_MB` | Transient VRAM bonus |
-| `ELI_VRAM_HARD_CAP_FRAC` | Hard VRAM cap fraction |
-| `ELI_BATCH_RES_FACTOR` | Batch memory estimate factor |
-| `ELI_MIN_CTX` / `ELI_CTX_BRIEF_FLOOR` / `ELI_CTX_GEN_RESERVE` / `ELI_CTX_TARGET` | Context sizing floors/reserves |
+| `ELI_TARGET_BATCH` | Tokens read in one go, from the start-up window |
+| `ELI_FIT_PRIORITY` | What the load keeps first: `balanced`, `max_gpu`, `max_ctx` |
+| `ELI_VRAM_RESERVE_MB` | Graphics memory kept free beyond what the model takes |
+| `ELI_RAM_BUDGET_PERCENT` | Share of the free memory a model may use |
+| `ELI_MOE_EXPERT_OFFLOAD` | Experts kept in memory: `auto`, `all`, `off` |
 | `ELI_LOAD_PROBE` / `ELI_LOAD_PROBE_TIMEOUT` | Model load probe enable/timeout |
 | `ELI_MODEL_THINK` | Thinking for compatible models: `1` turns it on; unset or `0` leaves it off (the Think toggle sets it) |
 | `GGML_VK_DISABLE_F16` | Intel Vulkan garbled output workaround |
@@ -1382,7 +1349,7 @@ The `eli/` package: **674 Python modules** in **26 packages**, each with what it
 | Variable | Purpose |
 |----------|---------|
 | `ELI_MIC_DEVICE_INDEX` | Audio input device |
-| `ELI_STT_DYNAMIC_ENERGY` / `ELI_STT_ENERGY_THRESHOLD` | VAD tuning |
+| `ELI_STT_ENERGY_THRESHOLD` | How loud speech must be, when sensitivity is not automatic |
 | `ELI_STT_ALLOW_DIRECT_CHAT` | Wake-word bypass |
 | `ELI_TTS_MAX_RESPONSE_CHARS` | TTS length cap |
 
@@ -1449,7 +1416,7 @@ Symptoms gathered from installer logic, startup repair paths, and field reports.
 **Cause:** Install interrupted during dependency phase (looked "frozen" during long pip).  
 **Fix:** Re-run `bash install.sh`; verify `.venv/bin/python -c "import eli.gui.app"`.
 
-### No model / "No bundled GGUF models found"
+### No model
 
 **Cause:** Offline install or `--no-model`.  
 **Fix:** `.venv/bin/python -m eli.core.model_download --auto` or use setup wizard.
@@ -1512,4 +1479,4 @@ Symptoms gathered from installer logic, startup repair paths, and field reports.
 
 ---
 
-*For end-user prose, see `blueprints/new_user_install_guide.pdf` (rebuild via `scripts/generate_new_user_guide_pdf.sh`).*
+*For end-user prose, see `blueprints/new_user_install_guide.pdf` (rebuild all of them with `scripts/generate_all_blueprint_pdfs.sh`).*

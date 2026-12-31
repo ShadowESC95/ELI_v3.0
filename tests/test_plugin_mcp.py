@@ -451,6 +451,21 @@ def test_a_contained_child_starts_from_an_environment_inside_the_users_folder(tm
     assert (home / "given" / "note.txt").read_text(encoding="utf-8") == "kept"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="a Mac app's folders")
+def test_a_mac_app_kept_in_the_home_folder_may_read_all_of_itself(tmp_path, monkeypatch):
+    """Its Python files are in Contents/Resources, beside the program's own folder: code run by the app did not start."""
+    from eli.plugins import subprocess_sandbox
+    monkeypatch.setenv("HOME", str(tmp_path))
+    program = tmp_path / "Applications" / "Some.app" / "Contents" / "MacOS" / "some"
+    program.parent.mkdir(parents=True)
+    program.write_text("#!/bin/sh\n", encoding="utf-8")
+    program.chmod(0o755)
+    rules = subprocess_sandbox._seatbelt_profile([str(program), "_python"], False, [], [], str(tmp_path / "t")).splitlines()
+    sb = subprocess_sandbox._sbpl
+    assert f"(allow file-read* (subpath {sb(os.path.realpath(program.parents[1]))}))" in rules
+    assert f"(allow file-read* (subpath {sb(os.path.realpath(program.parents[3]))}))" not in rules
+
+
 def test_the_way_to_a_programs_folder_is_seen_but_not_read(tmp_path, monkeypatch):
     from eli.plugins import subprocess_sandbox
     monkeypatch.setenv("HOME", str(tmp_path))

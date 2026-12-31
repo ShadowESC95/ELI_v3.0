@@ -81,7 +81,7 @@ at **https://ollama.com/library**.
 2. Pick a model from the list beside it. No models yet? Press **⚙**, type a name from
    Ollama's library (for example `llama3.2`), press **Download**, then **Use this model**.
 
-You can also choose it as ELI opens: on the **first screen** set **Provider** to **Ollama**
+You can also choose it as ELI opens: on the start-up window's first step choose **Ollama**
 and pick a model. If Ollama is off, ELI asks whether to start it.
 
 That's it. ELI now thinks with that model, and everything else in the window works as before.

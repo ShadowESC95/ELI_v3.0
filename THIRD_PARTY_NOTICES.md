@@ -217,7 +217,7 @@ offered: none is changed, linked statically into ELI's code or merged into it.
 
 Installed by `install.sh` or the OS package manager as needed:
 
-- **CUDA / ROCm / Metal** — GPU drivers (vendor terms)
+- **CUDA / Vulkan / Metal** — GPU drivers (vendor terms)
 - **ffmpeg**, **pandoc**, **LibreOffice** — system packages (various OSS licenses)
 - **Graphviz** (EPL-1.0) — draws the diagrams in replies and documents (`eli/runtime/graphs.py`). ELI runs its
   `dot` program, unchanged, as a program of its own, with file loading off; it is never linked into ELI or

@@ -548,7 +548,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `repair_playbook.py` | 219 | ELI repair playbook — decision guide for self-maintenance, code examine, and upgrades. |
 | `report_pipeline.py` | 182 | Multi-stage grounded document pipeline (Report-Builder discipline, chat scale). |
 | `research_corpus.py` | 477 | Local research corpus workspaces. |
-| `scheduled_tasks.py` | 510 | Scheduled / overnight advanced tasks. |
+| `scheduled_tasks.py` | 516 | Scheduled / overnight advanced tasks. |
 | `self_facts.py` | 371 | Verified facts about ELI's own construction, assembled from live sources. |
 | `self_maintenance.py` | 157 | Unified self-maintenance orchestration for ELI. |
 | `self_maintenance_config.py` | 6 | Shared constants for ELI self-maintenance (analysis windows, cluster gates). |
@@ -638,7 +638,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `shell_gate.py` | 1020 | Centralised shell-command safety gate, and the class of a command: reads, undoable, confirm, refused. |
 | `effectors/ai_mode.py` | 35 | `SET_AI_MODE` (reasoning-mode selection). |
 | `effectors/apps_windows.py` | 184 | Opening a URL or a named site, the mail app and the browser. |
-| `effectors/coding.py` | 1104 | Code solve/generate/examine/fix and the pending-fix confirm/cancel. |
+| `effectors/coding.py` | 1107 | Code solve/generate/examine/fix and the pending-fix confirm/cancel. |
 | `effectors/computer_use.py` | 424 | The closed observe → decide → act → verify loop. |
 | `effectors/content_analysis.py` | 181 | OCR, image analysis, CSV analysis. |
 | `effectors/datetime_calendar.py` | 58 | Date, time and calendar actions. |
@@ -931,7 +931,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `widgets/rows.py` | 232 | A list of rows as every page shows one: what it is and one line about it on the left, what to do with it on the right. |
 | `panels/gpu_pack.py` | 157 | The engine for this computer's graphics card, as the window ELI starts with shows it: whether one is in use, and the button that fetches, updates or switches it on. |
 | `panels/hardware_dock.py` | 89 | The Hardware Tuning dock: what the tuner chose and, live, the lines ELI writes to its log while a model is loaded. |
-| `panels/load_fit.py` | 393 | The second step of ELI's start: how the chosen model fits this computer. |
+| `panels/load_fit.py` | 398 | The second step of ELI's start: how the chosen model fits this computer. |
 | `panels/model_choice.py` | 358 | Which models ELI uses: the conversation's, from this computer or from Ollama, ELI's voice, the models of its other jobs, the download list and the folders it looks in. |
 | `widgets/background.py` | 50 | Slow work beside the window: a function on a thread of its own, and what came of it handed to a widget on the window's thread, the only one that may touch a widget. |
 

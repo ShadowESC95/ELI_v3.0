@@ -617,8 +617,8 @@ flowchart LR
 - **Hands-free with a Bluetooth headset, from any room:** connect the headset (the system makes it the
   input; ELI listens on the input the system is set to), press **🎤 Mic** once, and talk: the wake
   word, then the request. What you say aloud is answered aloud, in the headset. Mic stays on across
-  restarts until you turn it off. Running only the server (no window)? Turn on **Settings ▸ Voice ▸
-  Microphone / wake word** in the web page and the server listens on this computer's microphone the
+  restarts until you turn it off. Running only the server (no window)? In the web page, turn on **Settings ▸ Voice ▸
+  Microphone / wake word** and the server listens on this computer's microphone the
   same way. A headset's own buttons are not read: the wake word is what wakes ELI.
 - **Dictation:** "start dictation" / "stop dictating" — speak and ELI types into the active field.
 - **Transcribe a recording:** "transcribe audio.wav"
@@ -1083,7 +1083,7 @@ flowchart TD
 | **"I couldn't find a model"** | `python -m eli.core.model_download --auto` |
 | **Memory/recall seems empty** | Normal on a fresh install. Ensure the embedder downloaded: `python -m eli.core.model_download --aux` |
 | **Voice/wake word not responding** | "run voice diagnostics"; check the microphone in Settings → Audio. |
-| **Won't go online for news/search** | By design (offline-first). The network is allowed per-request; check Settings → Privacy. |
+| **Won't go online for news/search** | By design: ELI is offline until you turn on the **Net** toggle. |
 | **A habit didn't run** | Open **Habits** — confirm it's enabled and the time is right; or "show my habits". |
 | **Something seems broken** | "run a full runtime audit" or "status". |
 

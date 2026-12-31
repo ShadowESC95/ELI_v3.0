@@ -169,40 +169,14 @@ because llama-cpp-python does not expose it).
   Load time fell from 63 s to 5 s. Through `load_model` the same model went from 10.7 to 20.8 tok/s.
 - When: the model is MoE (`GGUFModelProfile.is_moe`), it would not fit in free VRAM, and available RAM
   covers about three quarters of the expert weights. Otherwise the ordinary layer split is used.
-- Switch: the "Expert offload (MoE)" choice in the startup dialog, the setting `moe_expert_offload` or env `ELI_MOE_EXPERT_OFFLOAD` = `auto` (default: every layer on the GPU, the experts of only as many layers in RAM as the GPU's free memory requires), `all` (every layer's experts in RAM: frees GPU memory for context, replies are slower), `off`. A saved `on`, the window's old name for `all` offered as "all layers on the GPU ... usually much faster", is read and migrated as `auto`.
+- Switch: "Experts kept in memory" under Advanced in the start-up window, the setting `moe_expert_offload` or env `ELI_MOE_EXPERT_OFFLOAD` = `auto` (default: every layer on the GPU, the experts of only as many layers in RAM as the GPU's free memory requires), `all` (every layer's experts in RAM: frees GPU memory for context, replies are slower), `off`. A saved `on`, the window's old name for `all` offered as "all layers on the GPU ... usually much faster", is read and migrated as `auto`.
   `ELI_MOE_EXPERT_FRACTION` adjusts the assumed expert share of the file (default 0.90).
 - The live runtime snapshot carries `moe_expert_offload`.
 
-## 9. The startup dialog's own model loader
+## 9. One loader
 
-`eli/gui/main_window/models.py` (`LocalModelManager.load_model`) builds `Llama(...)` itself for the "Load selected model now"
-path — it does not go through `gguf_inference.load_model()`. The MoE expert-offload hook (section 8)
-is wired into that loader too now; before this it was saved by the toggle but never reached the
-actual load, so the setting did nothing when a model was loaded from the startup dialog.
-
-Measured against a live session (Qwen3.6-35B-A3B, ctx=13000, batch=512, RTX 2060 SUPER): 7 GPU
-layers without offload gave 6.5 tok/s; the offload's 41 layers (one past the model's 40 blocks —
-llama.cpp's own "all layers" convention, not an error) with experts in RAM gave 13.3 tok/s. Real,
-but the console printed the pre-offload layer count ("GPU-layer load parameter: 7") before a later
-line showed the actual loaded count ("gpu_layers=41") with no explanation connecting them — fixed,
-the first line now says when and by how much MoE will raise it. The bigger cost per chat turn is
-architectural, not this: chain-of-thought runs two full model calls (a private scratchpad, then the
-final answer) against 6,000–7,700-token prompts each, and MoE's prompt-processing gain (~1.75x) is
-smaller than its generation gain (~2x) — doubling generation speed does not halve a turn dominated
-by two large, mostly-prompt-bound calls. The second call no longer reads its prompt again: every
-pass of a turn is given the same system prompt (the engine builds it once per turn and keeps a
-quarter of the room for each pass's message), and the model's state at its end is kept between
-the passes (`gguf_inference._resume_from_saved_state`, see `inference_and_hardware.md`). Measured
-on this model: the second pass 63.8 s before, 3.2 s after. The first pass still reads the whole
-prompt (about 65 s for 7.5k tokens on this card); shrinking that prompt is separate work.
-
-The footnote explaining the bump wasn't enough — the "HW Profile (recommended)" number itself, in
-`hardware_profile.recommend()`, still showed the pre-offload layer count, and that number is also
-what gets saved as the canonical pin (`hw_profile_n_gpu_layers`) other load paths read back. MoE is
-now decided before the recommendation is built, so `rec.n_gpu_layers` — the number this panel
-shows and the number that gets pinned — is the one that actually loads, with one reasoning line
-explaining why, not a separate figure with no visible link to it. This exposed a second bug: the
-VRAM-headroom check that sizes batch was reading "all layers on GPU" as "the full model is in
-VRAM," which is false under MoE (most of it is in RAM) — it would have computed a large phantom
-deficit and needlessly crushed the batch size. It now sizes off the plan's actual resident-on-GPU
-figure when MoE applies.
+The start-up window, Settings ▸ Models, the model list beside the chat and the server all load through
+`gguf_inference.load_model`, planned once by `eli/core/load_plan.py`; the window's class
+(`LocalModelManager` in `eli/gui/main_window/models.py`) hands it a request and builds no model of its own. What
+the start-up window shows is that same plan for the choices on its page, in plain words
+(`eli/core/load_plan_words.py`), so the figure shown is the one that loads, experts kept in memory included.

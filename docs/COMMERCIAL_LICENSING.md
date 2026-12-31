@@ -28,7 +28,7 @@ and prints with `eli --license`. Nothing else, including having the source, gran
 ## Products and keys
 
 Every key names **one product**: `eli` (ELI v3 itself) or an official bundle (`legal`, `vr`,
-`healthcare`, `finance`). Bundles are separate purchases with separate keys. An ELI v3 key does not
+`creation`, `cax`; `healthcare` and `finance` are kept for later ones). Bundles are separate purchases with separate keys. An ELI v3 key does not
 open ELI Legal, and an ELI Legal key does not open ELI v3. Bundles from other publishers are not
 ELI Products and need no key of ours.
 
@@ -65,14 +65,14 @@ python3 scripts/licensing/fulfill_order.py --product legal --tier pro --customer
 python3 scripts/licensing/fulfill_order.py --tier enterprise --include legal --include vr:2 --customer-ref ORDER-125
 ```
 
-## Retail builds
+## Every copy
 
 Every copy needs a licence or the trial before the GUI, the CLI or the server runs: frozen,
 installed, or a git clone of the source. No environment variable changes that.
 
 ### First-run trial
 
-A retail build with nothing activated grants **its own 7-day trial** on first launch — no key,
+A copy with nothing activated grants **its own 7-day trial** on first launch — no key,
 no server. Each install gets a unique `license_id` and an `ELI-TRIAL-…` reference, bound to that
 machine. Length comes from `tier_policy.json` (`tiers.trial.duration_days_default`).
 

@@ -217,9 +217,15 @@ def _worker_lora(request: str):
     GGUF never trained, adapter never overwritten)."""
     try:
         from eli.learning.lora_pipeline import run_pipeline
+        from eli.learning.training_preflight import targets_to_train
         m = re.search(r"(\d+)\s*steps?", request or "")
         steps = min(int(m.group(1)), 2000) if m else 50
-        return {"ok": True, "lora": run_pipeline("eli_phi", execute=True, max_steps=steps)}
+        targets = targets_to_train(request)
+        if not targets:
+            return {"ok": False, "error": "no declared LoRA target is ready to train"}
+        runs = [run_pipeline(t, execute=True, max_steps=steps) for t in targets]
+        said = {**runs[0], "summary": "; ".join(str(r.get("summary") or r.get("target")) for r in runs)}
+        return {"ok": all(r.get("ok") for r in runs), "lora": said}
     except Exception as e:
         return {"ok": False, "error": f"lora training failed: {e}"}
 

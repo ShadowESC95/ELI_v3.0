@@ -62,7 +62,7 @@ cp ~/eli-license-signing/product_signing.pub eli/licensing/keys/product_signing.
 git add eli/licensing/keys/product_signing.pub && git commit -m "chore: add license verification key"
 ```
 
-**Dev stubs** (no commit of private key): see [examples/licensing/README.md](../../examples/licensing/README.md) and
+**Dev stubs** (no commit of private key): see [examples/licensing/README.md](../examples/licensing/README.md) and
 `eli/licensing/keys/product_signing.example.pub`.
 
 ## Phase 2 — Storefront (when ready)

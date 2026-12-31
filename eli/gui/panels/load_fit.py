@@ -159,7 +159,7 @@ class LoadFit(Rows):
     def __init__(self):
         super().__init__()
         self._before = {name: os.environ.get(name) for name in _ENV}
-        self.model_path, self._ctx_typed, self._generation = "", False, 0
+        self.model_path, self._ctx_typed, self._generation, self._over = "", False, 0, False
         self._cards: Optional[List[tuple]] = None
         s = _saved()
         self._saved_cards = {"gpu_devices": str(s.get("gpu_devices") or ""), "tensor_split": str(s.get("tensor_split") or "")}
@@ -324,7 +324,8 @@ class LoadFit(Rows):
         for _i, on, share in self._cards or []:
             share.setEnabled(by_hand and on.isEnabled())
             share.setVisible(len(self._cards) > 1)
-        self._timer.start()
+        if not self._over:
+            self._timer.start()
 
     def put(self) -> None:
         """The choices where the loader reads them, for this run of ELI."""
@@ -340,9 +341,14 @@ class LoadFit(Rows):
             else:
                 os.environ.pop(name, None)
 
-    def put_back(self) -> None:
+    def _stop_planning(self) -> None:
+        """The page is left: a reading that arrives later must not put its choices in the environment again."""
+        self._over = True
         self._timer.stop()
         self._generation += 1
+
+    def put_back(self) -> None:
+        self._stop_planning()
         for name, value in self._before.items():
             if value is None:
                 os.environ.pop(name, None)
@@ -352,8 +358,7 @@ class LoadFit(Rows):
     def save(self) -> None:
         for box in (self.ctx, self.batch, self.ram, self.reserve, self.fraction, self.trained):
             box.interpretText()
-        self._timer.stop()
-        self._generation += 1
+        self._stop_planning()
         self.put()
         chosen, cpu = self.cards(), self.run_on.currentData() == "cpu"
         from eli.core.runtime_settings import update_settings

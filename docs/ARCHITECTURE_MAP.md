@@ -11,7 +11,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **215,050 lines** · **674 modules** |
+| `eli/` Python | **215,073 lines** · **674 modules** |
 | `api/server.py` | **5,831 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **246** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **246** |
@@ -25,9 +25,9 @@
 
 | package | files | lines | notes |
 |---|---:|---:|---|
-| `eli/runtime/` | 102 | 35,901 | grounding, evidence, devices |
-| `eli/execution/` | 97 | 23,423 | router, executor, **43 effector modules** (229 registered actions) |
-| `eli/gui/` | 72 | 25,333 | **`main_window/`** + **`labs/`** |
+| `eli/runtime/` | 102 | 35,907 | grounding, evidence, devices |
+| `eli/execution/` | 97 | 23,426 | router, executor, **43 effector modules** (229 registered actions) |
+| `eli/gui/` | 72 | 25,338 | **`main_window/`** + **`labs/`** |
 | `eli/cognition/` | 57 | 26,710 | bus, orchestrator, inference |
 | `eli/kernel/` | 23 | 14,854 | engine + **`stages/`** + pipeline_trace |
 | `eli/perception/` | 36 | 14,963 | STT, TTS, vision, gaze |
@@ -38,12 +38,12 @@
 | `eli/tools/` | 25 | 5,944 | image engine, registry |
 | `eli/planning/` | 24 | 5,631 | proactive, habits |
 | `eli/licensing/` | 26 | 4,657 | licence keys, trial, tiers, activation |
-| `eli/learning/` | 12 | 3,454 | LoRA pipeline |
+| `eli/learning/` | 12 | 3,463 | LoRA pipeline |
 | `eli/integrations/` | 18 | 4,145 | Ollama, MCP, media |
 | `eli/coding/` | 16 | 2,609 | CodeAgent |
 | `eli/utils/` | 7 | 2,869 | platform compatibility |
 | `eli/system/` | 4 | 2,002 | opening and controlling programs, named files |
-| `eli/setup/` | 8 | 1,223 | the setup wizard and hardware policy |
+| `eli/setup/` | 8 | 1,223 | the setup window and the terminal installer |
 | `eli/bundles/` | 4 | 969 | ELI's other products, found and opened |
 | `eli/body/` | 3 | 911 | the body map: ELI's own code and the machine |
 | `eli/onboarding/` | 2 | 669 | the first questions to a new user |

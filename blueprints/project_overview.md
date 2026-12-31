@@ -34,7 +34,7 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**215,050 lines across 674 Python files** in `eli/`, plus `api/server.py` (5,831 lines with
+**215,073 lines across 674 Python files** in `eli/`, plus `api/server.py` (5,831 lines with
 an embedded dashboard) and **643 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |
@@ -64,7 +64,7 @@ an embedded dashboard) and **643 test files** under `tests/`.
 
 - **Boot and hardware**: `core/hardware_profile.py` and `core/startup_hardware_optimizer.py`
   fit context, GPU layers and batch to whatever model and GPU are present. One fit
-  calculation is shared by the loader and the startup dialog; the fit priority
+  calculation is shared by the loader and the start-up window; the fit priority
   (balanced, max GPU, max context) is a setting.
 - **Routing**: `execution/routing/` reads a message with the command parser first, then a reader for
   each kind of thing, then what ELI has learned from the user's own requests, then a grammar-held

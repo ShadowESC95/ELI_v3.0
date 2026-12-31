@@ -29,6 +29,9 @@ def _the_window_leaves_nothing_behind(monkeypatch, tmp_path):
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
     yield
+    for w in QApplication.topLevelWidgets():
+        if isinstance(w, StartupWindow):
+            w.fit.put_back()   # a window left open plans on, over the next test's choices
     from eli.core import load_plan
     load_plan.set_choice_pending(False)
 
@@ -205,6 +208,16 @@ def test_what_is_chosen_is_kept(app, tmp_path):
     assert w.result() == w.DialogCode.Accepted and s["model_path"] == str(a) and s["tts_engine"] == "kokoro"
     assert (s["n_ctx_model"], s["fit_priority"], s["compute_mode"]) == ("a.gguf", "max_ctx", "auto")
     assert os.environ["ELI_FORCE_CTX"] == "8192" and os.environ["ELI_MODEL_PATH"] == str(a)
+
+
+def test_cards_read_after_the_window_was_left_change_nothing(app, tmp_path):
+    """"Not now" while the cards were still being read: the tried settings came back when the reading arrived."""
+    a = _file(tmp_path, "a")
+    w = _window(a, path=a)
+    w.fit.fit_priority.choose("max_ctx")
+    w.reject()
+    w.fit._show_cards([{"index": 0, "name": "A card", "free_mb": 4096, "total_mb": 8192, "usable": True}])
+    assert not _settle(app, lambda: "ELI_FIT_PRIORITY" in os.environ, timeout=2 * w.fit._timer.interval() / 1000)
 
 
 def test_a_context_typed_for_one_model_is_not_the_next_ones(app, tmp_path):

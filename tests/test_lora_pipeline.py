@@ -79,6 +79,15 @@ def test_lora_scheduled_kind_and_worker():
     assert "lora" in _WORKERS and callable(_WORKERS["lora"])
 
 
+def test_the_target_trained_is_the_one_named_never_always_the_same():
+    """The nightly job trained eli_phi whatever the autonomy scheduler had found ready and announced."""
+    from eli.execution.executor_enhanced import execute
+    from eli.learning.training_preflight import targets_to_train
+    assert targets_to_train("Autonomous check: eli_phi_ultra is ready for LoRA training -- run it.") == ["eli_phi_ultra"]
+    assert targets_to_train("train eli_phi_ultra, then eli_phi") == ["eli_phi_ultra", "eli_phi"]
+    assert execute("LORA_TRAIN", {"target": "eli_phi_ultra"})["result"]["target"] == "eli_phi_ultra"
+
+
 def test_a_dry_run_keeps_its_dataset_where_eli_keeps_training_never_in_the_install(tmp_path, monkeypatch):
     """The dataset a dry run builds, and its report, went to <install>/training/datasets: a test run
     wrote them into the checkout, and a packaged ELI could not write there. They are training state,

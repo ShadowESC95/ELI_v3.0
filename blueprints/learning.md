@@ -43,7 +43,7 @@ The stages, roughly in order:
 | `dataset_filters.py` | 132 | quality gates (`is_bad_response`, `row_is_reviewed`) |
 | `bootstrap_phi3_base.py` | 159 | downloads a trainable Hugging Face base (Phi-3 unless `--repo-id` names another) |
 | `base_model_resolver.py` | 244 | locate/validate the trainable base (vs an adapter) |
-| `training_preflight.py` | 106 | check peft/transformers/datasets present + target ready |
+| `training_preflight.py` | 115 | check peft/transformers/datasets present + target ready |
 | `lora_trainer_guard.py` | 475 | `TrainerTarget` plans (paths, base_family) + guard checks |
 | `lora_trainer.py` | 787 | device selection, QLoRA, chat-template prompts, PEFT loop |
 | `lora_eval.py` | 413 | eval harness (score vs expected/forbidden, inspect adapter) |

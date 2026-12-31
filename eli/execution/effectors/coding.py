@@ -1064,7 +1064,10 @@ def _h_test_review(a, args):
 def _h_lora_train(a, args):
     try:
         from eli.learning.lora_pipeline import run_pipeline
-        target = str(args.get("target") or "eli_phi")
+        from eli.learning.lora_trainer_guard import allowed_targets
+        from eli.learning.training_preflight import targets_to_train
+        asked = " ".join(str(args.get(k) or "") for k in ("target", "text"))
+        target = (targets_to_train(asked) or sorted(allowed_targets()))[0]   # none ready: what the first one lacks
         do_execute = bool(args.get("execute", False))
         res = run_pipeline(target, execute=do_execute,
                            max_steps=int(args.get("max_steps", 1) or 1))

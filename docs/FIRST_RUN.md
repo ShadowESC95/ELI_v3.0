@@ -18,12 +18,12 @@ What happens the first time ELI v3 opens, and how to get there from a source che
 5. **The model chooser.** With no model yet, ELI offers the models for your hardware: a tab each for
    the chat model, vision and memory, each model marked fast, normal or large with where it would run
    on this computer, and one recommended. Download any number; you can switch at any time.
-6. **The start-up window.** Pick the model, the compute (Auto, GPU or CPU only), the hardware fit
-   profile (Balanced, Max GPU, Max context) and, for a mixture-of-experts model, where its experts go;
-   with several GPUs, which cards to use and an **Automatic** or **Manual** split. A load-plan preview
-   shows what will fit and where before anything loads. **Models for ELI's other jobs** opens the model
-   of each other job (vision, image generation, speech to text, memory's embedder), the same choices as
-   Settings → Models, and lists what your folders hold that no job uses.
+6. **The start-up window**, in two steps. **Your models**: where ELI's model comes from (this computer, a
+   download, or Ollama), the chat model, ELI's voice, and the model of each other job (vision, pictures,
+   speech to text, memory's search). **Fit to this computer**: in plain words, what loading it will take on
+   each card and in memory; what matters most (Balanced, Fast replies, Long texts), whether it runs on the
+   graphics card or the processor only, and how much it reads at once. Everything else is under **Advanced**.
+   Start works from either step, and the first step is also Settings → Models.
 7. **A blank slate.** ELI knows nothing about you yet. A short interview asks your name, what you do,
    how you like answers and your main focus; say "skip" at any step, and a real first message goes
    straight through.

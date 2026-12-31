@@ -34,7 +34,7 @@ Legacy names (`INSTALL_ELI.sh`, `install_eli.sh`, `eli_one_click_setup.sh`) only
 
 | Stage | What you get |
 |-------|----------------|
-| Core env | `.venv`, PySide6 (GUI), torch, **llama-cpp** matched to hardware (ELI's own build, compiled from `packaging/llama_source.py`), Python deps |
+| Core env | `.venv`, PySide6 (GUI), torch, **llama-cpp** matched to hardware (ELI's own build, ready-made for your kind of computer, or compiled here where there is none), Python deps |
 | Databases | Blank local SQLite stores |
 | Memory | an **embedder** (nomic-embed-text v1.5 unless another is chosen; `model_download --aux`) |
 | Voice | **Kokoro** TTS files (pinned, checksum-checked) + **Whisper** STT cache |
@@ -62,7 +62,6 @@ OS tools such as `mpv`, `ffmpeg`, `tesseract`, `yt-dlp` (pip), clipboard/screens
 
 - A chat model larger than your RAM/VRAM will be slow or fail to load — pick a smaller GGUF.
 - Optional extras (large vision models, CUDA *toolkit* via `--install-cuda`) are opt-in; the natural voice (Qwen3-TTS) is made where the GPU has room.
-- Frozen **AppImage** GPU packs are separate from portable `.venv` Vulkan builds.
 - Phones/tablets are **clients** of the PC/laptop web server — not native tablet apps.
 - The voice speaks American and British English and Mandarin (Kokoro). On a machine whose NVIDIA GPU has room for it beside the model, the installer also sets up Qwen3-TTS (ten languages, voice cloning; a runtime of its own, a few GB, once); elsewhere replies in other languages use your system's own voices.
 
@@ -150,7 +149,7 @@ ELI_INSTALL_CPU_ONLY=1 ./ELI_Setup.sh
 | A model loads, but replies take minutes | The load plan's notes (in the log, and in ELI's GPU report) say where it went: with more of the model left in RAM than RAM free, it is read from the disk for every reply. Choose a smaller quantisation, a shorter context, or the **Automatic** GPU split in the start-up window |
 | "split into parts and these are missing beside it" | The model is a split GGUF (`-00001-of-0000N`): download every part to the same folder |
 | Memory embedder or voice files missing | The wizard retries until they are present; or `python -m eli.core.model_download --aux` / `python -m eli.runtime.voice_assets` |
-| Integrated Intel graphics runs out of memory on install | The wizard's CPU policy, or the AppImage, rather than the Vulkan `install.sh` |
+| Integrated Intel graphics runs out of memory on install | Install with the processor only: `ELI_INSTALL_CPU_ONLY=1 ./ELI_Setup.sh` |
 | Wrong `eli` command (v2 vs v3) | `bash scripts/fix_eli_shell_env.sh --yes` |
 | Stale menu icon, or "Failed to change to directory …/ELI_v*-linux-portable" | The icon points at an old folder: from the new folder, `bash scripts/fix_eli_desktop_icons.sh --install`; for the AppImage, run it with `--integrate` |
 | The log shows only `127.0.0.1` and a phone cannot connect | Localhost-only is the default: use **Settings → Web Server → 📱 Start (phone / Wi‑Fi)** or `--lan` for the QR code and the LAN address |

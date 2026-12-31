@@ -60,7 +60,7 @@ flowchart TD
 | `panels/startup.py` | 154 | the start-up window: step 1 the models, step 2 how the model fits this computer |
 | `panels/model_choice.py` | 358 | the models page, step 1 of the start-up window and Settings ▸ Models |
 | `panels/model_catalogue.py`, `panels/model_jobs.py` | 461 | the models to download, and the models of ELI's other jobs |
-| `panels/load_fit.py` | 393 | step 2: the load plan in plain words (`core/load_plan_words.py`) and what may be changed |
+| `panels/load_fit.py` | 398 | step 2: the load plan in plain words (`core/load_plan_words.py`) and what may be changed |
 | `panels/gpu_pack.py` | 157 | the graphics engine's row: installed, missing, switched off |
 | `panels/hardware_dock.py` | 89 | the hardware tuning dock |
 | `panels/settings.py` | 628 | settings dialog: Agents, Models, Cognition, Marketplace, Self-Upgrade |

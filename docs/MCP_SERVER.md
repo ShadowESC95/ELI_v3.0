@@ -6,7 +6,7 @@ Everything runs locally over stdin/stdout; nothing is opened on the network.
 
 ## Connect an app
 
-1. Open **Marketplace, MCP servers** and copy the config shown under
+1. Open **Extensions ▸ MCP servers** and copy the config shown under
    "Use ELI from other apps". Or print it: `eli --mcp-config`
    (add `--allow-control` for the control scope below).
 2. Paste it into the other app's MCP servers config. It looks like:

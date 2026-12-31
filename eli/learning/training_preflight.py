@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from typing import Any
 
@@ -84,6 +85,14 @@ def preflight_target(
 def preflight_all() -> dict[str, Any]:
     """Every declared target, the user's own with ELI's."""
     return {"ok": True, "reports": [preflight_target(t) for t in sorted(guard.allowed_targets())]}
+
+
+def targets_to_train(request: str = "") -> list[str]:
+    """The declared targets a request names, in its order (the autonomy scheduler names the one it found ready), else the
+    first that is ready now, else none. eli_phi was trained whatever was named or ready."""
+    named = [(hit.start(), t) for t in guard.allowed_targets()
+             for hit in [re.search(rf"(?<![\w-]){re.escape(t.lower())}(?![\w-])", (request or "").lower())] if hit]
+    return [t for _at, t in sorted(named)] or [str(r["target"]) for r in preflight_all()["reports"] if r.get("can_train")][:1]
 
 
 def main(argv=None) -> int:

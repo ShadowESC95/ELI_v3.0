@@ -11,7 +11,7 @@ source tree at 3.0.203; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **215,050 lines across 674 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
+> **215,073 lines across 674 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
 > 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
@@ -37,9 +37,9 @@ source tree at 3.0.203; where something is only true at runtime it is marked *(r
 
 | Package | Lines | Files | Role |
 |---|---:|---:|---|
-| `eli/runtime` | 35,901 | 102 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
-| `eli/execution` | 23,423 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 245 supported); `routing/` the intent stages `route()` delegates to |
-| `eli/gui` | 25,333 | 72 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, the start-up window |
+| `eli/runtime` | 35,907 | 102 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
+| `eli/execution` | 23,426 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 245 supported); `routing/` the intent stages `route()` delegates to |
+| `eli/gui` | 25,338 | 72 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, the start-up window |
 | `eli/cognition` | 26,710 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
 | `eli/kernel` | 14,854 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
 | `eli/core` | 13,731 | 39 | netguard, paths, settings, hardware profile, load plan, model download, full control |
@@ -49,12 +49,12 @@ source tree at 3.0.203; where something is only true at runtime it is marked *(r
 | `eli/plugins` | 6,115 | 33 | Plugin manager, marketplace client, bundled plugins |
 | `eli/tools` | 5,944 | 25 | Image engine, news, capability registry, document tools |
 | `eli/planning` | 5,631 | 24 | Proactive daemon, habit scheduler, job, proposal and attention queues |
-| `eli/learning` | 3,454 | 12 | LoRA self-training pipeline |
+| `eli/learning` | 3,463 | 12 | LoRA self-training pipeline |
 | `eli/integrations` | 4,145 | 18 | Ollama client, MCP client and server, cross-platform media, MPRIS |
 | `eli/coding` | 2,609 | 16 | `CodeAgent`: plan → search → verify → repair |
 | `eli/licensing` | 4,657 | 26 | Licence activation, machine id, trial and tier gating. An activated key is also kept in the shared ELI key folder (`~/.config/eli-keys/<product>.key`, `ELI_KEYS_DIR`), which ELI VR reads too, and a key found there is taken up; a key is entered from the bundle chooser or the Bundles menu ("Enter a licence key…") |
 | `eli/utils` | 2,869 | 7 | Logging, platform compatibility |
-| `eli/setup` | 1,223 | 8 | Installer, hardware policy, first-run wizard |
+| `eli/setup` | 1,223 | 8 | The setup window and the terminal installer |
 | `eli/system` | 2,002 | 4 | Portable app control, process guard |
 | `eli/bundles` | 4 | 969 | Bundles: separate ELI applications (ELI Legal, ELI VR) found and opened on ELI v3's core, with its local server for the ones that need it (moved to the next free port when another program holds ELI's; the port it serves on is written to `server.json` in ELI v3's data folder for ELI VR) |
 | `eli/body` | 3 | 911 | The body map: ELI's own code (`source.py`) and the machine it runs on (`machine.py`), kept in `body.sqlite3` |
@@ -564,7 +564,7 @@ books are not found for them. A client that says it keeps the records it was sen
   from `config/templates/settings.template.json`.
 - **`hardware_profile.py`, `startup_hardware_optimizer.py`**:
   detect GPU and VRAM and pick context, GPU layers and batch (one fit calculation shared by
-  the loader and the startup dialog).
+  the loader and the start-up window).
 - **`model_download.py`**: the models offered at setup, each pinned to a revision, under Apache-2.0 or
   MIT: chat and vision models by the owner's hardware tiers (no graphics card of its own, then by the
   GPUs' free memory), each tier's as fast, normal and large (`tier_picks`), and the embedders by role.
@@ -619,7 +619,7 @@ tts_kokoro/ the Kokoro voice's files a release build carries (not in git)
    most of them logging at debug level. A ratchet test (`tests/claims/test_no_silent_swallow.py`)
    stops the silent count rising.
 4. **Latency versus model size.** On an 8 GB GPU a 24B model at Q5 offloads few layers and
-   answers in minutes; a 7–9B Q4 is the sweet spot. The startup dialog shows the real fit.
+   answers in minutes; a 7–9B Q4 is the sweet spot. The start-up window shows the real fit.
 5. **One main window.** `eli/gui/main_window/` is the window; the old single-file copy was removed, and `tests/test_gui_names_resolve.py` builds the window offscreen.
 
 ---

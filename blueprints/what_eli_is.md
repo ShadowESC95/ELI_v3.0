@@ -17,7 +17,7 @@ your own evidence, and — uniquely — **improves its own source code and can e
 re-train its own brain on your conversations.** Unlike Siri, Alexa, or
 ChatGPT, nothing you say to ELI has to leave your house: it is **offline by
 default, enforced at the network socket itself**, with a switch *you* control.
-It is not a chatbot bolted onto a cloud API. It is ~215,050 lines of Python in `eli/` that
+It is not a chatbot bolted onto a cloud API. It is ~215,073 lines of Python in `eli/` that
 form a complete **cognitive operating system for one person and one machine** — and a self-hosted **web app** that brings the same local brain (chat, a live
 dashboard, ELI's own smart-home, multi-user accounts, a tamper-evident audit trail, shared
 research, and browser voice) to any device on your network. It is **proprietary commercial
@@ -138,7 +138,7 @@ and gets out of your way.**
 
 ## For the tech head: the architecture, accurately
 
-~215,050 lines of Python across 674 files (`eli/`). A real cognitive runtime — not an API
+~215,073 lines of Python across 674 files (`eli/`). A real cognitive runtime — not an API
 wrapper:
 
 - **Request pipeline.** Readers for each kind of request, a sentence parser and a **model-grounded intent

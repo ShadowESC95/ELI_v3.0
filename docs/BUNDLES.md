@@ -101,8 +101,8 @@ does not open ELI v3.
 | From another publisher | Nothing from us: its publisher licenses it |
 
 A bundle key is activated like ELI v3's: `eli --activate-key 'ELIV3-…'`. Opening a bundle from the
-Bundles menu without one offers to take the key there and then. Keys are only checked where ELI v3's
-own key is (retail builds, or `ELI_REQUIRE_LICENSE=1`).
+Bundles menu without one offers to take the key there and then. Every copy checks them, as it
+checks ELI v3's own key.
 
-This decides only what ELI v3 starts. A bundle that also runs on its own (ELI Legal and ELI VR both
+This decides only what ELI v3 starts. A bundle that also runs on its own (they all
 do) has to check its own key there.
