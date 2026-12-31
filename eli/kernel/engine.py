@@ -578,117 +578,6 @@ def _under_lever(intent: Dict[str, Any], rule: str) -> Dict[str, Any]:
     return intent
 
 
-def _reply_label(user_input: str, reply: str = "", asked: str = "", *, ask: Any = None):
-    """What the user's next message says of the last reply, as the settlement reads it: disputes,
-    accepts or neither (eli/cognition/correction_patterns.judge_reply), a str carrying its
-    `confidence`, `by` ("model" or "words") and the word cues (`words`). With `ask` (the local model,
-    correction_patterns.local_judge) the model reads the message against `reply` and `asked`; without,
-    the word cues decide. Everything _settle_recall_outcome settles reads this."""
-    from eli.cognition.correction_patterns import Judged, judge_reply
-    return Judged(judge_reply(user_input, reply, asked, ask=ask))
-
-
-def _settle_pending(memory: Any, user_id: str, pending: Dict[str, Any], user_input: str,
-                    verdict: Any, revising: Any = None) -> None:
-    """Settle what the last reply rested on by the label of the user's next message (_reply_label).
-    Disputes: the reply's figure wrong, the route it was read as wrong, the memories shown to it not of
-    use, and wrong the claims the message speaks of. Accepts: all of them right, the memories of use.
-    Neither (a new request, a change of subject, the user's news, a complaint about the doing):
-    nothing is settled and no memory is counted as of use; a plain no that goes on to speak of a claim
-    ("no, I live in Lisbon now") still corrects that claim. `revising` is the earlier reading this
-    one replaces: the figures take the later verdict; the memories, already counted on a reading of
-    their own, and a surprise already noted, are not counted again. The surprises of the turn the
-    reply was given in (an action that defied its chance, a correction ELI took in that turn) are
-    settled with it, right or wrong; a surprise this message raised is this turn's, and the next
-    message settles it, unless a later reading finds the message was no correction: then it is undone."""
-    from eli.cognition import epistemics, thoughts
-    from eli.cognition.correction_patterns import ACCEPTS, DISPUTES
-    from eli.memory.salience import surprise_ref
-    label = str(verdict or "")
-    corrected, endorsed = label == DISPUTES, label == ACCEPTS
-    how = "correction" if corrected else ("endorsement" if endorsed else "")
-    if how and getattr(verdict, "by", "") == "model":
-        how += f" (judged {float(getattr(verdict, 'confidence', 0.0) or 0.0):.2f})"
-    counted_before = str(revising or "") in (ACCEPTS, DISPUTES)
-    ids, request_id, route, claims = pending.get("ids"), pending.get("request_id"), pending.get("route"), pending.get("claims")
-    asked, asked_p = str(pending.get("asked") or ""), pending.get("asked_p")
-    if ids and how and memory is not None and not counted_before:
-        try:
-            memory.record_recall_outcome(ids, helped=endorsed)
-        except Exception:
-            log.debug("recall outcome not settled", exc_info=True)
-    if request_id and how:
-        if asked_p is not None:
-            epistemics.settle(request_id, endorsed, how=how)
-        epistemics.settle_open(epistemics.RECALL, f"recall:{request_id}:", endorsed, how=how)
-        thoughts.settle_prefix(f"recall:{request_id}:", "right" if endorsed else "wrong", how=how)
-        if corrected and not counted_before and asked_p is not None:
-            try:
-                from eli.cognition.scoring import tokenize as _tok
-                from eli.memory.salience import note_surprise
-                note_surprise("answer", float(asked_p), subjects=_tok(asked)[:3],
-                              why=f"you corrected the reply to: {asked[:80]}", user_id=user_id)
-            except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
-                log.debug("correction surprise not noted", exc_info=True)
-    if route and how:
-        try:
-            epistemics.settle(f"route:{route[0]}", endorsed, how=how, kind=epistemics.ROUTE)
-            thoughts.settle(f"route:{route[0]}", "right" if endorsed else "wrong", how=how)
-            from eli.runtime import readings
-            readings.reacted(route[0], endorsed, memory)
-        except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
-            log.debug("route not settled", exc_info=True)
-    turn_id = (route[0] if route else "") or request_id
-    if turn_id and how:
-        thoughts.settle_prefix(f"action:{turn_id}:", "done" if endorsed else "wrong", how=how)
-        thoughts.settle_prefix(surprise_ref(turn_id), "right" if endorsed else "wrong", how=how)
-    here = str(_request_context.request_id_var.get() or "")
-    if here and revising is not None and str(revising) == DISPUTES and not corrected:
-        for kind in ("answer", "claim"):
-            thoughts.settle_prefix(surprise_ref(here, kind), "undone", how=how or "read again as no correction")
-    if claims:
-        from eli.cognition.correction_patterns import denies
-        from eli.cognition.scoring import tokenize
-        from eli.execution.route_contracts import _same_word
-        said = set(tokenize(user_input))
-        denied = denies(user_input)
-
-        def _speaks_of(claim: dict) -> bool:
-            words = tokenize(f"{claim.get('relation', '')} {claim.get('value', '')}".replace("_", " "))
-            return any(_same_word(w, s) for w in words for s in said)
-
-        for claim in claims:
-            rid = str(claim.get("request_id") or "")
-            if not rid:
-                continue
-            if endorsed:
-                epistemics.settle(rid, True, how=how, kind=epistemics.CLAIM)
-                thoughts.settle(rid, "right", how=how)
-            elif (corrected or denied) and _speaks_of(claim):
-                epistemics.settle(rid, False, how=how or "correction", kind=epistemics.CLAIM)
-                thoughts.settle(rid, "wrong", how=how or "correction")
-                if revising is not None and (str(revising) == DISPUTES or denied):
-                    continue
-                if claim.get("id") and memory is not None:
-                    try:
-                        memory.contradict_claim(claim["id"], by="user_said")
-                    except Exception:
-                        log.debug("corrected claim not marked contested", exc_info=True)
-                if claim.get("memory_id") and memory is not None:
-                    try:
-                        memory.record_recall_outcome([claim["memory_id"]], helped=False)
-                    except Exception:
-                        log.debug("claim source not counted against", exc_info=True)
-                try:
-                    from eli.memory.salience import note_surprise
-                    note_surprise("claim", float(claim.get("p") or 0.5), subjects=[str(claim.get("value") or "")],
-                                  why=f"you corrected {str(claim.get('relation') or '').replace('_', ' ')}: "
-                                      f"{claim.get('value')}", user_id=user_id,
-                                  about=str(claim.get("id") or claim.get("relation") or rid))
-                except (OSError, ValueError, TypeError, ImportError, AttributeError, KeyError, RuntimeError):
-                    log.debug("claim surprise not noted", exc_info=True)
-
-
 def _conversation_figure(field: str, doc: str) -> property:
     """A figure the next message of the same user in the same conversation settles, kept in that
     conversation's session-sticky store (CognitiveEngine._sticky_key) and not on the engine, which
@@ -2579,13 +2468,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
 
     def _settle_recall_outcome(self, user_input: str, source: str) -> None:
-        """What this turn says of the last answer, and everything that answer rested on settled by it
-        (_settle_pending): its figure (eli/cognition/epistemics.py), the route its message was read as,
-        the memories shown to it and the claims it used. The reading is ELI's local model's, a label
-        held by a grammar (correction_patterns.judge_reply: disputes, accepts or neither, with its
-        confidence and the word cues as evidence), worked out when the owner is not waiting on the
-        model (inference_broker.when_idle), so it never holds a turn up; with no model loaded, the
-        word cues decide at once."""
+        """What this turn says of the last answer, and everything that answer rested on settled by it (eli/runtime/reactions.py)."""
         if _is_autonomous_source(source):
             return
         if (_request_context.turn_facts_var.get() or {}).get("parent_request_id"):
@@ -2606,19 +2489,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         if not (pending["ids"] or pending["request_id"] or pending["route"] or pending["claims"]):
             return
         memory, who = getattr(self, "memory", None), str(getattr(self, "user_id", "") or "")
-        first = _reply_label(user_input)
-        _settle_pending(memory, who, pending, user_input, first)
-        from eli.cognition.correction_patterns import local_judge
-        ask = local_judge()
-        if ask is None:
-            return
-        from eli.cognition.inference_broker import when_idle
-
-        def _judged() -> None:
-            second = _reply_label(user_input, pending["reply"], pending["asked"], ask=ask)
-            if getattr(second, "by", "") == "model" and str(second) != str(first):
-                _settle_pending(memory, who, pending, user_input, second, revising=first)
-        when_idle(_judged)
+        from eli.runtime import reactions
+        reactions.take(memory, who, pending, user_input)
 
     def _assess_route(self, intent: Dict[str, Any], user_input: str) -> None:
         """The route this sentence was read as, assessed: its own figure calibrated on what became of

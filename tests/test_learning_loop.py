@@ -3,6 +3,7 @@ rate, gates that hold a line only while the outcomes bear it out, routes and rec
 where they are decided and settled by the next turn, the world's thoughts in its feed, a reply held to
 the record it denies, proposals settled by their adoption, actions checked and tried another way, the
 user's measured interest and ELI's measured curiosity, and awareness measured over the sitting."""
+import json
 import time
 from types import SimpleNamespace
 
@@ -547,36 +548,81 @@ def test_a_reply_too_long_for_the_window_is_kept_by_its_start_and_end():
     assert "START" in seen[0] and "END" in seen[0] and len(seen[0]) + len(cp._JUDGE_SYSTEM) <= 900
 
 
-def test_settling_by_the_models_label_waits_for_the_owner_and_a_change_of_subject_helps_nothing(db, monkeypatch):
+@pytest.fixture
+def kept_reactions(db, tmp_path, monkeypatch):
+    """A real memory, and the model's reading of a message given by the test; the pauses are the test's to call."""
+    from eli.cognition import correction_patterns as cp, inference_broker as ib
+    from eli.memory.memory import Memory
+    monkeypatch.setattr(ib, "when_idle", lambda fn: None)
+    monkeypatch.setattr(ib, "_last_foreground_ts", 0.0)
+    says = {"label": "accepts"}
+    monkeypatch.setattr(cp, "local_judge", lambda: (lambda p, s, g: json.dumps({"label": says["label"], "confidence": 0.9}))
+                        if says["label"] else None)
+    memory = Memory(db_path=tmp_path / "user.sqlite3")
+    fact = memory.store_memory("The ferry leaves from the north quay", source="user")["id"]
+    return memory, fact, says
+
+
+def _outcomes(db):
+    return {r["request_id"]: r["y"] for r in ep.settled(ep.ANSWER, db_path=db)}
+
+
+def test_settling_by_the_models_label_waits_for_the_owner_and_a_change_of_subject_helps_nothing(db, kept_reactions):
     """With a model loaded the model's reading comes when the foreground is idle, never on the turn: the
     word cues settle at once, and a different reading of the model's takes their place (here the cues
     saw nothing in "that got me to the right ferry"). A change of subject no longer counts the memories as of use."""
-    from eli.cognition import correction_patterns as cp
-    from eli.cognition import inference_broker as ib
     from eli.kernel.engine import CognitiveEngine
-    queued = []
-    monkeypatch.setattr(ib, "when_idle", lambda fn: queued.append(fn))
-    monkeypatch.setattr(cp, "local_judge", lambda: (lambda p, s, g: '{"label": "accepts", "confidence": 0.9}'))
-    helped = []
+    from eli.runtime import reactions
+    memory, fact, says = kept_reactions
     ep.assess(ep.ANSWER, 0.8, request_id="req-m", db_path=db)
-    fake = _engine(_pending_assessment="req-m", _pending_recall_ids=[3], _pending_reply="It is the north quay.",
-                   memory=SimpleNamespace(record_recall_outcome=lambda ids, helped=True, out=helped: out.append(helped)))
-    CognitiveEngine._settle_recall_outcome(fake, "that got me to the right ferry", "user")
-    assert ep.outcomes(ep.ANSWER, db_path=db) == [] and len(queued) == 1, "the cues saw nothing: nothing yet"
-    queued[0]()
-    assert [y for _s, y, _f in ep.outcomes(ep.ANSWER, db_path=db)] == [1.0] and helped == [True]
-    monkeypatch.setattr(cp, "local_judge", lambda: (lambda p, s, g: '{"label": "accepts", "confidence": 0.7}'))
+    CognitiveEngine._settle_recall_outcome(_engine(_pending_assessment="req-m", _pending_recall_ids=[fact], memory=memory,
+                                                   _pending_reply="It is the north quay."), "that got me to the right ferry", "user")
+    assert _outcomes(db) == {}, "the cues saw nothing: nothing yet"
+    assert reactions.read_waiting(memory) == 1 and _outcomes(db) == {"req-m": 1.0}
     ep.assess(ep.ANSWER, 0.8, request_id="req-n", db_path=db)
-    fake = _engine(_pending_assessment="req-n")
-    CognitiveEngine._settle_recall_outcome(fake, "that's not true", "user")
-    assert dict((r["request_id"], r["y"]) for r in ep.settled(ep.ANSWER, db_path=db))["req-n"] == 0.0
-    queued[-1]()
-    assert dict((r["request_id"], r["y"]) for r in ep.settled(ep.ANSWER, db_path=db))["req-n"] == 1.0
-    monkeypatch.setattr(cp, "local_judge", lambda: None)
-    fake = _engine(_pending_recall_ids=[4], memory=SimpleNamespace(
-        record_recall_outcome=lambda ids, helped=True, out=helped: out.append(("moved on", helped))))
-    CognitiveEngine._settle_recall_outcome(fake, "what is the weather like tomorrow", "user")
-    assert helped == [True], "moving on is not help"
+    CognitiveEngine._settle_recall_outcome(_engine(_pending_assessment="req-n", memory=memory), "that's not true", "user")
+    assert _outcomes(db)["req-n"] == 0.0
+    assert reactions.read_waiting(memory) == 1 and _outcomes(db)["req-n"] == 1.0
+    says["label"] = ""
+    helped = _engine(_pending_recall_ids=[fact], memory=memory)
+    CognitiveEngine._settle_recall_outcome(helped, "what is the weather like tomorrow", "user")
+    assert reactions.read_waiting(memory) == 0 and memory.learning_events(reactions.REACTION, user_id=None, since=0) == []
+
+
+def test_what_the_user_said_of_a_reply_is_still_read_when_eli_was_closed_before_a_pause_came(db, kept_reactions):
+    """The readings waited in a list that went with ELI: 61 in two evenings of one owner, and not one of 23 replies settled."""
+    from eli.cognition.inference_broker import discard_idle_work
+    from eli.kernel import request_context as rc
+    from eli.kernel.engine import CognitiveEngine
+    from eli.memory.memory import Memory
+    from eli.runtime import reactions
+    memory, _fact, says = kept_reactions
+    for n, said in enumerate(("that got me to the right ferry", "you had that spot, cheers", "it did leave from there")):
+        ep.assess(ep.ANSWER, 0.8, request_id=f"req-{n}", db_path=db)
+        token = rc.request_id_var.set(f"req-{n + 1}")
+        try:
+            CognitiveEngine._settle_recall_outcome(_engine(_pending_assessment=f"req-{n}", memory=memory, _pending_reply="The north quay.",
+                                                           _pending_user_input="where does the ferry leave from"), said, "user")
+        finally:
+            rc.request_id_var.reset(token)
+    discard_idle_work()
+    opened_again = Memory(db_path=memory.db_path)
+    label, says["label"] = says["label"], ""
+    assert reactions.read_waiting(opened_again) == 0, "no model is loaded yet: they wait on"
+    says["label"] = label
+    assert reactions.read_waiting(opened_again) == 3 and set(_outcomes(db).values()) == {1.0} and len(_outcomes(db)) == 3
+    assert reactions.read_waiting(opened_again) == 0, "each is read once"
+
+
+def test_a_message_waiting_to_be_read_goes_when_what_it_says_is_forgotten(db, kept_reactions):
+    from eli.runtime import reactions
+    memory, _fact, _says = kept_reactions
+    code = memory.store_memory("My locker code at the baths is 7719", source="user")["id"]
+    reactions.take(memory, "", {"request_id": "req-1", "asked": "my locker code at the baths is 7719", "reply": "Noted.",
+                                "ids": None, "asked_p": 0.5, "route": None, "claims": None}, "good, keep it safe")
+    assert len(memory.learning_events(reactions.REACTION, user_id=None, since=0)) == 1
+    memory.forget([code])
+    assert memory.learning_events(reactions.REACTION, user_id=None, since=0) == []
 
 
 def test_a_topic_is_its_words_forms_taken_together_and_ties_never_rest_on_hash_order(monkeypatch):

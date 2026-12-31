@@ -502,7 +502,7 @@ def _facts_at_the_end(script: Dict[str, Any], expected: Dict[str, List[str]]):
 
 
 def label_verdict(label: Any) -> str:
-    """The engine's reading of a message (engine._reply_label) in the script's words: a correction
+    """The engine's reading of a message (reactions.read) in the script's words: a correction
     disputes the reply, an endorsement accepts it, anything else (a new request, a complaint about
     how something was done, a redo) leaves it standing as it was."""
     name = str(getattr(label, "label", None) or (label[0] if isinstance(label, (tuple, list)) and label else label)
@@ -561,7 +561,7 @@ def _counts(db: Path, ids: Sequence[int]) -> Dict[int, Dict[str, int]]:
 
 
 def _applied_reading(labels: Sequence[Any]) -> Any:
-    """Which of a turn's readings of the user's message settled the last reply (engine._reply_label):
+    """Which of a turn's readings of the user's message settled the last reply (reactions.read):
     the model's, worked out in the pause after the turn, which takes the place of the word cues' first
     reading; the first, when the model gave none."""
     return next((r for r in reversed(list(labels)) if getattr(r, "by", "") == "model"),
@@ -586,7 +586,7 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
     db = Path(memory.db_path)
     memory.run_upkeep()
 
-    import eli.kernel.engine as E
+    from eli.runtime import reactions as R
     from eli.cognition import gguf_inference as G, thoughts
     from eli.execution import executor_enhanced as X
     from eli.cognition.inference_broker import run_idle_work
@@ -599,7 +599,7 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
         return finished(action, args, result, started)
 
     X._finish_run = _finish
-    read_label, invoke, audit = E._reply_label, G._safe_invoke_llm, engine._record_turn_audit_row
+    read_label, invoke, audit = R.read, G._safe_invoke_llm, engine._record_turn_audit_row
 
     def _label(*args, **kw):
         verdict = read_label(*args, **kw)
@@ -615,7 +615,7 @@ def _session_process(script_path: str, index: int, box: str, model: str) -> None
         seen["facts"] = facts
         return audit(facts, ok, outcome, result)
 
-    E._reply_label, G._safe_invoke_llm, engine._record_turn_audit_row = _label, _invoke, _audit
+    R.read, G._safe_invoke_llm, engine._record_turn_audit_row = _label, _invoke, _audit
 
     turns: List[Dict[str, Any]] = []
     last_prompt = ""

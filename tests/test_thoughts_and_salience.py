@@ -162,7 +162,7 @@ def test_a_surprise_is_kept_under_the_turn_it_was_had_in_and_settled_by_the_next
     correction is undone."""
     from eli.cognition import epistemics
     from eli.cognition.correction_patterns import Judged
-    from eli.kernel import engine
+    from eli.runtime import reactions
     from eli.kernel import request_context as rc
     from eli.world import world_event_bus
     monkeypatch.setattr(epistemics, "settle", lambda *a, **k: True)
@@ -183,19 +183,19 @@ def test_a_surprise_is_kept_under_the_turn_it_was_had_in_and_settled_by_the_next
 
     turn("r-1", lambda: salience.note_surprise("action", 0.8, subjects=["the lamp"], why="the lamp was expected to fail"))
     assert of("surprise:r-1:action") == [("open", None)]
-    turn("r-2", lambda: engine._settle_pending(None, "", {"request_id": "r-1", "route": ("r-1", "CHAT"),
+    turn("r-2", lambda: reactions.settle(None, "", {"request_id": "r-1", "route": ("r-1", "CHAT"),
                                                           "asked": "where is the meeting", "asked_p": 0.8},
                                                "no, that's wrong", disputes))
     assert of("surprise:r-1:action") == [("settled", "wrong")]
     assert of("surprise:r-2:answer") == [("open", None)]
-    turn("r-3", lambda: engine._settle_pending(None, "", {"request_id": "r-2", "route": ("r-2", "CHAT")},
+    turn("r-3", lambda: reactions.settle(None, "", {"request_id": "r-2", "route": ("r-2", "CHAT")},
                                                "thanks, that's it", accepts))
     assert of("surprise:r-2:answer") == [("settled", "right")]
     pending = {"request_id": "r-3", "route": ("r-3", "CHAT"), "asked": "what time is it there", "asked_p": 0.6}
-    turn("r-4", lambda: engine._settle_pending(None, "", pending, "no wait, also tell me the weather", disputes))
+    turn("r-4", lambda: reactions.settle(None, "", pending, "no wait, also tell me the weather", disputes))
     assert of("surprise:r-4:answer") == [("open", None)]
     model = Judged({"label": "neither", "confidence": 0.9, "by": "model"})
-    turn("r-4", lambda: engine._settle_pending(None, "", pending, "no wait, also tell me the weather", model,
+    turn("r-4", lambda: reactions.settle(None, "", pending, "no wait, also tell me the weather", model,
                                                revising=disputes))
     assert of("surprise:r-4:answer") == [("settled", "undone")]
 

@@ -233,7 +233,7 @@ def note_surprise(kind: str, magnitude: float, *, subjects: Iterable[str], why: 
     `subjects` are what it was about, for ELI's curiosity and the thought kept in the Anomaly Room,
     under the ref surprise:<request_id>:<kind>[:<about>] so it can be settled: `request_id` is the
     turn it was had in, the turn's own (request_context) when none is given, and the next message
-    settles it with that turn's other thoughts (kernel/engine._settle_pending); `about` tells apart
+    settles it with that turn's other thoughts (eli/runtime/reactions.py); `about` tells apart
     two of one kind in a turn (two corrected claims). Nothing is looked up by subject: the memories
     that merely name it are not what was learned. {"touched": ids, "gain": the gain}."""
     if not request_id:

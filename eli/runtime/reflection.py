@@ -290,7 +290,8 @@ def reflect_on_period(hours: int = 24) -> Dict[str, Any]:
         log.debug("suppressed exception", exc_info=True)
 
     try:
-        from eli.runtime import readings
+        from eli.runtime import reactions, readings
+        reactions.read_waiting(mem)
         readings.review(mem)
     except Exception as exc:
         section_errors.append(f"readings: {exc}")

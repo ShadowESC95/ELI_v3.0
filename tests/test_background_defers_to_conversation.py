@@ -232,7 +232,7 @@ def test_closing_stops_the_model_first_and_drops_what_waits_for_the_owners_pause
     finally:
         lifecycle.log.removeHandler(handler)
     assert order == ["stop", ("summary", True)]
-    assert any("3 model reading(s)" in m and "word cues' readings stand" in m for m in seen)
+    assert any("3 piece(s)" in m and "kept for the next one" in m for m in seen)
     assert ib.run_idle_work(timeout=1.0) is True and "reading" not in order, "dropped, not run later either"
 
 

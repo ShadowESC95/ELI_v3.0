@@ -112,8 +112,8 @@ class LifecycleMixin:
             from eli.cognition.inference_broker import discard_idle_work
             _dropped = discard_idle_work()
             if _dropped:
-                log.info(f"[COGNITIVE] Shutdown: {_dropped} model reading(s) waiting for the owner's pause "
-                         "were not run; the word cues' readings stand")
+                log.info(f"[COGNITIVE] Shutdown: {_dropped} piece(s) of ELI's own work waited for a pause and did not run; "
+                         "what the user said of its replies is kept for the next one")
         except Exception as _iw_err:
             log.warning(f"[COGNITIVE] Shutdown: the work waiting for the owner's pause was not dropped: {_iw_err}")
 

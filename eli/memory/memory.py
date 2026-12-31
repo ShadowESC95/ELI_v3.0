@@ -2439,9 +2439,10 @@ class Memory(metaclass=_MemoryMeta):
             for rid in hit_ids:
                 report["claims"] += _claims.erase_claims(conn, "id = ?", (rid,))
         if has("learning_replay"):
-            for rid, said, replied in conn.execute(
-                    "SELECT id, COALESCE(input_text, ''), COALESCE(output_text, '') FROM learning_replay").fetchall():
-                if derived(said) or derived(replied):
+            for rid, said, replied, asked in conn.execute(
+                    "SELECT id, COALESCE(input_text, ''), COALESCE(output_text, ''), "
+                    "CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.asked') END FROM learning_replay").fetchall():
+                if derived(said) or derived(replied) or derived(asked):
                     conn.execute("DELETE FROM learning_replay WHERE id = ?", (rid,))
                     report["replay"] += 1
         if has("conversations"):
@@ -2659,7 +2660,7 @@ class Memory(metaclass=_MemoryMeta):
     def record_recall_outcome(self, ids, helped: bool) -> int:
         """What the next turn said of the answer these memories went into: endorsed (helped) reinforces
         them and counts a use, and brings back from the archive a faded one ("archive:<id>"); corrected weakens them. The engine settles them only on an endorsement
-        or a correction (eli/kernel/engine._settle_recall_outcome): a change of subject is no verdict.
+        or a correction (eli/runtime/reactions.py): a change of subject is no verdict.
 
         Retrieval alone never strengthens a memory, so a wrong memory that keeps coming back cannot
         make itself more prominent.
@@ -4055,27 +4056,30 @@ class Memory(metaclass=_MemoryMeta):
         finally:
             conn.close()
 
-    def learning_events(self, event_type: str, *, user_id: str, since: float) -> List[Dict[str, Any]]:
-        """One user's rows of a kind (user_id: policy.owner_key), oldest first."""
-        names = ("id", "ts", "input_text", "action", "outcome", "reward", "metadata", "request_id", "vector")
+    def learning_events(self, event_type: str, *, user_id: Optional[str], since: float) -> List[Dict[str, Any]]:
+        """One user's rows of a kind (user_id: policy.owner_key), or with None everyone's, oldest first."""
+        names = ("id", "ts", "input_text", "output_text", "action", "outcome", "reward", "metadata", "request_id", "vector")
         conn = self._get_connection()
         try:
             return [dict(zip(names, row)) for row in conn.execute(
-                f"SELECT {', '.join(names)} FROM learning_replay WHERE event_type = ? AND COALESCE(user_id, '') = ? "
-                "AND ts >= ? ORDER BY ts, id", (event_type, user_id, float(since)))]
+                f"SELECT {', '.join(names)} FROM learning_replay WHERE event_type = ? AND COALESCE(user_id, '') = "
+                "COALESCE(?, user_id, '') AND ts >= ? ORDER BY ts, id", (event_type, user_id, float(since)))]
         finally:
             conn.close()
 
     def settle_learning_event(self, request_id: str, reward: float) -> None:
-        self._change_learning_event("reward = ? WHERE request_id = ?", (float(reward), str(request_id)))
+        self._change_learning_event("UPDATE learning_replay SET reward = ? WHERE request_id = ?", (float(reward), str(request_id)))
 
     def keep_learning_vector(self, row_id: int, vector: bytes) -> None:
-        self._change_learning_event("vector = ? WHERE id = ?", (vector, int(row_id)))
+        self._change_learning_event("UPDATE learning_replay SET vector = ? WHERE id = ?", (vector, int(row_id)))
+
+    def drop_learning_event(self, row_id: int) -> None:
+        self._change_learning_event("DELETE FROM learning_replay WHERE id = ?", (int(row_id),))
 
     def _change_learning_event(self, change: str, values: tuple) -> None:
         conn = self._get_connection()
         try:
-            conn.execute(f"UPDATE learning_replay SET {change}", values)
+            conn.execute(change, values)
             conn.commit()
         finally:
             conn.close()

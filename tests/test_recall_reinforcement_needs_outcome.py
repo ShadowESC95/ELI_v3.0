@@ -130,8 +130,8 @@ def test_a_corrected_claims_memory_is_counted_against_once_when_the_model_reads_
     disputed counts against it then."""
     from eli.cognition import epistemics, thoughts
     from eli.cognition.correction_patterns import Judged
-    from eli.kernel import engine
     from eli.memory import salience
+    from eli.runtime import reactions
 
     monkeypatch.setattr(epistemics, "settle", lambda *a, **k: True)
     monkeypatch.setattr(epistemics, "settle_open", lambda *a, **k: 0)
@@ -153,15 +153,15 @@ def test_a_corrected_claims_memory_is_counted_against_once_when_the_model_reads_
     said = "no, I don't live in Riverton"
     words = Judged({"label": "neither", "by": "words"})
     model = Judged({"label": "disputes", "confidence": 0.9, "by": "model"})
-    engine._settle_pending(Mem(), "", pending, said, words)
-    engine._settle_pending(Mem(), "", pending, said, model, revising=words)
+    reactions.settle(Mem(), "", pending, said, words)
+    reactions.settle(Mem(), "", pending, said, model, revising=words)
     assert calls == [([21], False)] and noted == ["claim"], "the first reading counted it; the second does not"
     assert contested == [("3", "user_said")], "the claim itself stands contested by the user's word, once"
     calls.clear()
     noted.clear()
     accepted = Judged({"label": "accepts", "by": "words"})
-    engine._settle_pending(Mem(), "", pending, "lovely, Riverton it is", accepted)
-    engine._settle_pending(Mem(), "", pending, "lovely, Riverton it is", model, revising=accepted)
+    reactions.settle(Mem(), "", pending, "lovely, Riverton it is", accepted)
+    reactions.settle(Mem(), "", pending, "lovely, Riverton it is", model, revising=accepted)
     assert calls == [([21], False)], "read as accepted first, the model's dispute counts against it"
 
 
