@@ -860,7 +860,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `persistence/storage.py` | 243 | World state directory resolution and load and save of world state. |
 | `books.py` | 533 | ELI's records as books, for the rooms of its house to keep on their shelves. |
 | `mind.py` | 109 | Which model is ELI's mind now, which it could use, and choosing one, for a client that gives ELI a body. |
-| `stories.py` | 324 | What ELI writes of its own records when nobody needs it: short stories, its likings, the names of its shelves. |
+| `stories.py` | 325 | What ELI writes of its own records when nobody needs it: short stories, its likings, the names of its shelves. |
 | `surfaces.py` | 18 | Where a turn was said: the surface its session id names. |
 | `agency/policy.py` | 26 | `EliWorldPolicy` |
 | `agency/reflection_bridge.py` | 26 | `load_persona_text`, `send_reflection_to_world` |
