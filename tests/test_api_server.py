@@ -531,7 +531,7 @@ def test_chat_mocked_engine(tokenless_client, monkeypatch):
 def test_chat_runs_the_turn_as_the_caller(tokenless_client, monkeypatch):
     """One engine serves every caller: who a turn belongs to has to reach it per call. With one
     operator that is the owner whatever label a client sends ('web-…' from the browser, nothing
-    from the phone or ELI VR): the same person as the desktop, so his agenda and what he said are
+    from the phone or ELI VR): the same person as the desktop, so their agenda and what they said are
     one record on every surface. None hands the turn the engine's own owner id."""
     seen = {}
 
@@ -693,7 +693,7 @@ def test_a_stream_read_to_the_end_is_whole_and_in_order(tokenless_client, monkey
 
 def test_completions_are_a_model_call_never_a_turn_of_the_owners_conversation(tokenless_client, monkeypatch):
     """A third-party client's system prompt and transcript are not the owner talking: they are
-    not stored, mined for his name, routed to actions, or used to settle ELI's last reply."""
+    not stored, mined for their name, routed to actions, or used to settle ELI's last reply."""
     turns, asked = [], []
 
     class _Engine:

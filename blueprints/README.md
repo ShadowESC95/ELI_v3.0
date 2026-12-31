@@ -1,168 +1,74 @@
 # ELI Blueprints
 
-Grounded architecture documentation for ELI v3. Each doc reads the real code,
-states what's there, and gives an honest strength/weakness assessment. Written
-from deep reads of the core + a full structural/code-health sweep — covering every
-package's structure + the algorithm-bearing bodies; claims are grounded in what was
-inspected.
+How ELI v3 is built, part by part. Each document below describes the code as it is now and says what is weak as well
+as what is strong. What was written at one date and kept for the history (sessions, plans, audits, comparisons) is in
+[`records/`](records/README.md); its figures are those of its date.
 
-> Cognition unified with the v2 line (gradient orchestrator, shared
-> retrieval, S01–S12 tracing, memory storage policy). **216,162 lines across 664 `.py` files** in `eli/`,
-> **245** capabilities (**215** routable, **244** in `SUPPORTED_ACTIONS`, **245** in either). See
+> `eli/` holds **216,161 lines across 663 Python files**. ELI has **246** capabilities: **215** can be asked for in
+> words, **245** are in the executor's supported list. For the packages and their sizes see
 > **[docs/ARCHITECTURE_MAP.md](../docs/ARCHITECTURE_MAP.md)**.
->
-> **Also:** two-front local-first system — PySide6 desktop **and** FastAPI web app
-> (`api/server.py`) with MQTT smart-home, RBAC, tamper-evident audit, browser voice.
-> **[state_snapshot.md](state_snapshot.md)** holds the last full measured sweep.
 
-## Index
+## Start here
 
-- **[V2_VS_V3_COMPARISON.md](V2_VS_V3_COMPARISON.md)** — v2 (shipping) vs v3
-  (in development): modularisation, editions/licensing, what's identical.
-- **[MONOLITH_DECOMPOSITION_MAP.md](MONOLITH_DECOMPOSITION_MAP.md)** — exactly how
-  the five god-files broke down, where every function family now resides, and why
-  it is more customisable + easier to maintain (measured).
-- **[GODFILE_SESSION_DIFF.md](GODFILE_SESSION_DIFF.md)** — the five god-files'
-  change over the refactor session: start→now tables + the executor's
-  commit-by-commit strangle (14,592 → 6,442, −56% at the time; the executor is 15.9k lines again today, see `architecture.md`).
-- **[EXTENDING_ELI.md](EXTENDING_ELI.md)** — hands-on guide: step-by-step
-  procedure, commands, and files to add your own feature/capability (effector +
-  registry), plus the plugin and edition extension surfaces.
-- **[REFACTOR_LOG_V3.md](REFACTOR_LOG_V3.md)** — measured before/after of the
-  refactor: monolith LOC, new packages, the effector→action map.
-- **[executor_decomposition.md](executor_decomposition.md)** — the effector
-  registry + god-file strangler (in progress on `v3-modularisation`).
-- **[what_eli_can_do.md](what_eli_can_do.md)** — the capability showcase: every
-  thing ELI can actually do (conversation, OS/window control, gaze, voice, vision,
-  image generation, media, web/news, files, Report Builder, File Chat, coding,
-  memory, self-improvement, proactivity), the 12 tabs, and full customisability.
-  Strengths only, grounded, no embellishment. The "what you get" doc.
-- **[what_eli_is.md](what_eli_is.md)** — the human-first portrait: what ELI is and
-  what it does for your actual day (layman + tech head), with the genuine selling
-  points foregrounded — ownership, model-agnosticism, self-honesty,
-  self-improvement, embodiment. Read this for the "why it matters."
-- **[complete_findings.md](complete_findings.md)** — the definitive deep-read
-  record (2026-06-07): corrected numbers, every correction to earlier statements,
-  verified subsystem facts, the fixes shipped this session, and the honest limits.
-  Unbiased, just facts.
-- **[capability_catalogue.md](capability_catalogue.md)** — exhaustive, ground-truth
-  catalogue of all actions (245) + every package's modules.
-- **[project_overview.md](project_overview.md)** — start here for the engineering
-  view. What ELI is, scale (~217k LOC / 663 files + web app), architecture by layer, the
-  honest verdict on "frontier", and the highest-leverage work.
-- **[orchestration_and_agents.md](orchestration_and_agents.md)** — the real
-  topology: gradient `AgentOrchestrator` (all CHAT modes) composing the 15-agent `AgentBus` after shared retrieval; see `orchestration_and_agents.md`.
-  the ReAct loop, the typed `ExecutionPlan`, selection, timeouts, trust.
-- **[memory.md](memory.md)** — SQLite/FTS5 + FAISS + knowledge graph, the
-  `recall_memory` hybrid retriever, weight decay, the `Memory` god-class.
-- **[grounding_and_evidence.md](grounding_and_evidence.md)** — the
-  anti-confabulation layer: deterministic grounding gate, evidence ledger/
-  arbitration, control contracts, output governor, grounded remediation.
-- **[security.md](security.md)** — fail-closed shell/path/app gates, prompt-
-  injection guard, SQL identifier validation, agent trust registry, vetted-script
-  approach.
-- **[perception.md](perception.md)** — local vision (hot-swap + co-resident),
-  STT (+ output ducking), TTS (Kokoro; Qwen3-TTS on a GPU), cross-platform OS control.
-- **[inference_and_hardware.md](inference_and_hardware.md)** — model-agnostic
-  GGUF inference + broker + lock, free-VRAM-aware hardware profiling, adaptive
-  boot, settings, paths.
-- **[learning.md](learning.md)** — the LoRA self-training pipeline (human-gated,
-  PII-redacted, operator-invoked; trains a separate Phi-3 base).
-- **[gui.md](gui.md)** — the PySide6 desktop app, launcher/first-boot, Labs
-  scientific workspace.
-- **[runtime_planning_world.md](runtime_planning_world.md)** — runtime response/
-  introspection surfaces, the proactive planning layer, the world/autonomy model,
-  tools, and the plugin system.
-- **[coding_agent.md](coding_agent.md)** — the frontier coding agent (`eli/coding/`):
-  planner/implementer, mandatory execution feedback, UCB tree search, verification
-  gating, test synthesis, semantic bug classification, long-term bug/fix memory,
-  patch-based refinement. Wired as the `CODE_SOLVE` action.
-- **[coding_agent_test_prompts.md](coding_agent_test_prompts.md)** — runnable prompt
-  suite for exercising the coding agent against the live model.
-- **[dag.md](dag.md)** — the project-wide DAG engine (`eli/core/dag.py`) and how the
-  **agent bus** and the **coding engine** both run on it (topological layers,
-  upstream→downstream, subtask graphs).
-- **[background_tasks.md](background_tasks.md)** — unified code generation (GENERATE_SCRIPT
-  + self-upgrade route through the coding agent) and the in-process background task
-  manager (heavy work runs on threads; `CHECK_JOB`/`BACKGROUND_JOBS`).
-- **[state_snapshot.md](state_snapshot.md)** — the full measured sweep of 2026-07-01:
-  scale, capabilities, tests, GPU, and the changes up to then. For current figures see
-  `architecture.md` and `docs/ARCHITECTURE_MAP.md`.
-- **[dag_orchestrator.md](dag_orchestrator.md)** — the DAG elevated to a full execution
-  orchestrator (parallel/retries/fallback/cache/telemetry), wired through agents +
-  evidence gather; Test & Review; SELF_IMPROVE/GENERATE_PROJECT on the coding/planner DAG;
-  multi-command + timed commands.
-- **[lora_pipeline.md](lora_pipeline.md)** — LoRA audit + the wired, model-agnostic
-  training pipeline (preflight→build→train→eval) + `LORA_STATUS`/`LORA_TRAIN`.
-- **[installation.md](installation.md)** — one-click cross-platform installers
-  (Linux/macOS/Windows/Android), frozen lock, GPU verify, DB init, CUDA-toolkit option.
-- **[decomposition_plan.md](decomposition_plan.md)** — full code-review + god-file
-  decomposition plan (keep good code; fix real problems) — **plan only**.
-- **[proposal_total_awareness.md](proposal_total_awareness.md)** — dated proposal
-  (test→report→ELI loop, total-awareness roadmap, GPU erratum).
+- **[what_eli_is.md](what_eli_is.md)**: what ELI is and what it is for.
+- **[what_eli_can_do.md](what_eli_can_do.md)**: what can be asked of it, screen by screen.
+- **[ELI_USER_MANUAL.md](ELI_USER_MANUAL.md)**: the user's manual, desktop and web.
+- **[project_overview.md](project_overview.md)**: the engineering view, with the weak points and their numbers.
 
-### Web app, server & operations
-- **[server_frontier_roadmap.md](server_frontier_roadmap.md)** — the self-hosted web
-  app (`api/server.py`): chat, live dashboard, ELI's own MQTT smart-home (rooms, scenes,
-  real automations), RBAC, the tamper-evident audit trail, research collaboration, browser
-  voice, the monitored Internet toggle — what shipped and what's next.
-- **[operations.md](operations.md)** — running ELI day-to-day: processes, scheduled/
-  overnight tasks, the proactive daemon, artifacts, logs.
-- **[running_eli_at_scale.md](running_eli_at_scale.md)** — multi-user / server-mode
-  deployment considerations.
-- **[ELI_USER_MANUAL.md](ELI_USER_MANUAL.md)** — the end-user manual (desktop + web).
-- **[productization_path.md](productization_path.md)** — the path from project to product.
+## Capabilities
 
-### Architecture & algorithms (reference)
-- **[architecture.md](architecture.md)** / **[architecture_ascii.md](architecture_ascii.md)**
-  — the layered architecture (prose + ASCII topology).
-- **[agent_algorithms.md](agent_algorithms.md)** — the algorithm-bearing bodies of the
-  agents and the coding engine.
-- **[code_mode_execution_layer.md](code_mode_execution_layer.md)** — the code-mode
-  execution layer.
-- **[adaptive_inference_governor.md](adaptive_inference_governor.md)** — design notes for
-  hardware-/latency-aware inference governance (reference design; the resident model is a
-  deliberate user choice and is not auto-swapped).
-- **[diagrams.md](diagrams.md)** — system diagrams.
-- **[eval_harness.md](eval_harness.md)** — the evaluation harness (router + engine cases).
+- **[capability_catalogue.md](capability_catalogue.md)**: every action and every module, and what each does.
+- **[capabilities_and_actions.md](capabilities_and_actions.md)**: the same actions with the sentences that start them
+  (written by `python -m eli.tools.registry.capabilities_doc`).
+- **[EXTENDING_ELI.md](EXTENDING_ELI.md)**: adding a capability, a plugin or an edition of your own.
 
-### Status, audit & history
-- **[project_audit.md](project_audit.md)** — full project audit (numbers, claims, health).
-- **[executor_decomposition.md](executor_decomposition.md)** — the god-file decomposition
-  plan for the executor (plan only).
-- **[session_2026-06-28_web_app_home_security_and_routing.md](session_2026-06-28_web_app_home_security_and_routing.md)**
-  — this week's work (web app, smart-home, security, routing).
-- **[session_2026-06-18_hardening_scaling_and_release.md](session_2026-06-18_hardening_scaling_and_release.md)**
-  — the prior session (hardening, scaling, release).
+## How it works
 
-### Models & fine-tuning (reference)
-- **[finetuning_guide.md](finetuning_guide.md)** — the fine-tuning guide.
-- **[model_bakeoff_dossier.md](model_bakeoff_dossier.md)** /
-  **[local_model_bakeoff_2026-06-17.md](local_model_bakeoff_2026-06-17.md)** /
-  **[top2_head2head.md](top2_head2head.md)** — local-model evaluation dossiers.
-- **[eli_marketing_and_outreach_playbook.md](eli_marketing_and_outreach_playbook.md)** —
-  marketing & outreach playbook.
+- **[architecture.md](architecture.md)** (words), **[architecture_ascii.md](architecture_ascii.md)** and
+  **[diagrams.md](diagrams.md)** (drawings): the layers and how a message goes through them.
+- **[tool_calling_and_computer_use.md](tool_calling_and_computer_use.md)**: how a sentence becomes an action.
+- **[orchestration_and_agents.md](orchestration_and_agents.md)**, **[agent_algorithms.md](agent_algorithms.md)**: the
+  orchestrator and the 15 agents it asks.
+- **[dag.md](dag.md)**, **[dag_orchestrator.md](dag_orchestrator.md)**: the task graph the agents and the coding engine
+  run on.
+- **[memory.md](memory.md)**: what is kept, how it is found again, and what fades.
+- **[grounding_and_evidence.md](grounding_and_evidence.md)**: what keeps an answer to what is known.
+- **[epistemic_dynamics.md](epistemic_dynamics.md)**: how sure ELI is, and how that is checked and learned.
+- **[learning.md](learning.md)**, **[lora_pipeline.md](lora_pipeline.md)**: what ELI learns by itself, and training an
+  adapter.
+- **[inference_and_hardware.md](inference_and_hardware.md)**,
+  **[adaptive_inference_governor.md](adaptive_inference_governor.md)**,
+  **[model_runtime_policy.md](model_runtime_policy.md)**: running a model on the computer there is.
+- **[perception.md](perception.md)**, **[voice_cloning_pipeline.md](voice_cloning_pipeline.md)**: hearing, speaking,
+  seeing, and controlling programs.
+- **[runtime_planning_world.md](runtime_planning_world.md)**: ELI's own work, goals, plugins and its world.
+- **[background_tasks.md](background_tasks.md)**: long work and scheduled work.
+- **[coding_agent.md](coding_agent.md)**, **[coding_agent_test_prompts.md](coding_agent_test_prompts.md)**,
+  **[code_mode_execution_layer.md](code_mode_execution_layer.md)**: writing and repairing code.
+- **[gui.md](gui.md)**: the window.
+- **[mcp.md](mcp.md)**: tools from other programs, and ELI as a tool for them.
+- **[security.md](security.md)**: what is refused, what is asked first, and what the guards cannot see.
 
-## Cross-cutting themes (recurring across docs)
+## Installing and running
 
-1. **Strong ideas, several genuinely frontier subsystems** — the grounding/
-   evidence layer, fully-local model-agnostic inference, fail-closed security,
-   integrated multimodality.
-2. **The dominant weakness is engineering discipline, not vision:**
-   - **God-files (largely dismantled in v3)** — the two GUI monoliths are gone
-     (`gui/main_window/`, `gui/labs/`), `engine.py` (5,247 LOC, with 8,671 more in the
-     `kernel/stages/` mixins), `router_enhanced.py` (11: the readers are in
-     `routing/`, a file for each kind of thing), `executor_enhanced.py` (4,246: registered actions run in
-     `effectors/`). See `MONOLITH_DECOMPOSITION_MAP.md` for how they were taken apart.
-   - **Over-fragmentation / "added beside, not folded in"** — ~15 overlapping
-     `runtime/` response surfaces, two image engines and several plan and queue
-     representations; and whether a result is shown as it is, decided in the
-     engine and in the GUI (the source of by-path inconsistencies).
-   - **~4,560 `except Exception`** handlers (192 of them a silent `pass`, held under a
-     ceiling by `tests/claims/test_no_silent_swallow.py`) — failures turned into
-     fallbacks, the reason some bugs only surface via runtime logs.
-   - **Repo hygiene** — root junk, committed binaries/diag outputs.
-3. **The gap to "ground-breaking" is subtraction + observability**, in order:
-   tame error-swallowing → split god-files → delete duplication/clutter →
-   consolidate the `runtime/` surfaces. *(The last full measured sweep written up is
-   `state_snapshot.md`, 2026-07-01.)*
+- **[installation.md](installation.md)**, **[full_setup_guide.md](full_setup_guide.md)**,
+  **[commands_and_installers.md](commands_and_installers.md)**,
+  **[portable_scripts_guide.md](portable_scripts_guide.md)**: every way to install, and every script.
+- **[ollama_startup_guide.md](ollama_startup_guide.md)**: Ollama, which is optional.
+- **[operations.md](operations.md)**: starting, stopping, what runs side by side, and how ELI is tested.
+- **[running_eli_at_scale.md](running_eli_at_scale.md)**: one ELI for several people.
+- **[common_errors_and_fixes.md](common_errors_and_fixes.md)**: what went wrong before, why, and what put it right.
+- **[eval_harness.md](eval_harness.md)**: measuring ELI's answers and actions.
+
+## Your own models
+
+- **[TRAINING_YOUR_OWN_MODEL.md](TRAINING_YOUR_OWN_MODEL.md)**, **[finetuning_guide.md](finetuning_guide.md)**.
+
+## What is weak
+
+1. **Large files.** `kernel/engine.py` (5,247 lines, with 8,057 more in the `kernel/stages/` mixins),
+   `memory/memory.py` (4,612) and `executor_enhanced.py` (4,246) are the largest.
+2. **Swallowed errors.** 3,763 handlers catch `Exception`, 2 are bare, and 175 are a lone `pass`; a test holds the
+   silent ones under a ceiling (`tests/claims/test_no_silent_swallow.py`).
+3. **Neighbours in `runtime/`.** Several modules there shape or word a result, and whether a result is shown as it is
+   or worded by the model is decided in the engine and again in the window.

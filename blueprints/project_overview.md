@@ -10,9 +10,8 @@ A grounded read of the whole project: what ELI is, its scale and shape, the arch
 layer by layer, where it is strong, where it is weak (with measured numbers), and what
 would help most. Companion to `orchestration_and_agents.md` (agent and bus detail).
 
-> Method note: the numbers below were computed from the tree on 2026-09-25 (AST parse of
-> every file under `eli/`, `pytest --collect-only`, the capability manifest). Prose claims
-> were checked against the code they describe.
+> The sizes below are kept by `tools/refresh_doc_metrics.py`, the counts by the capability manifest. What is said in
+> words was checked against the code it describes.
 
 ---
 
@@ -24,7 +23,7 @@ one-time opt-in model downloads are the only network event unless the owner enab
 Internet toggle. It bundles GGUF inference (llama.cpp), a PySide6 desktop GUI, persistent
 SQLite + FTS5 + FAISS memory, a knowledge graph, a 12-stage cognitive pipeline with a
 parallel 15-agent bus, a deterministic grounding and evidence layer that fights
-confabulation, local vision (Qwen2.5-VL hot-swap and Moondream), TTS and STT, OS control, a
+confabulation, local vision (any model with its projector), TTS and STT, OS control, a
 plugin system, a proactive daemon, and a LoRA self-training loop.
 
 It also has a second front end: a self-hosted **FastAPI web app and dashboard PWA**
@@ -35,29 +34,29 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**216,162 lines across 663 Python files** in `eli/`, plus `api/server.py` (5,831 lines with
-an embedded dashboard) and **649 test files** under `tests/`.
+**216,161 lines across 663 Python files** in `eli/`, plus `api/server.py` (5,831 lines with
+an embedded dashboard) and **641 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |
 |---|---:|---:|---|
-| `gui/` | 42.5k | 63 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs (12.8k of it is the retained monolith) |
-| `execution/` | 41.8k | 79 | router and executor (action dispatch), plus decomposition modules not yet called by the live executor |
-| `runtime/` | 36.4k | 101 | grounding, evidence, introspection, surfaces, daemons |
-| `cognition/` | 21.3k | 48 | agent bus, orchestrator, inference, persona, modes |
-| `kernel/` | 18.3k | 22 | the engine composed from `stages/` mixins, pipeline tracing |
-| `core/` | 11.6k | 33 | paths, settings, hardware profile |
-| `perception/` | 11.1k | 26 | vision, STT, TTS, OS control |
-| `memory/` | 8.9k | 12 | SQLite, FTS5, FAISS, knowledge graph, storage policy |
-| `tools/` | 7.6k | 29 | image engine, news, registry |
-| `plugins/` | 5.9k | 34 | plugin manager, marketplace client |
-| `planning/` | 4.6k | 21 | proactive daemon, habits, queues |
-| `learning/` | 4.3k | 14 | LoRA self-training |
-| `integrations/` | 3.4k | 18 | Ollama, MCP, cross-platform media |
-| `coding/` | 2.7k | 15 | the coding agent |
+| `gui/` | 26.9k | 66 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
+| `execution/` | 23.4k | 97 | `routing/` reads a message, `effectors/` carry the actions out |
+| `runtime/` | 35.9k | 102 | grounding, evidence, introspection, surfaces, daemons |
+| `cognition/` | 26.7k | 57 | agent bus, orchestrator, inference, persona, modes |
+| `kernel/` | 14.9k | 23 | the engine composed from `stages/` mixins, pipeline tracing |
+| `core/` | 13.6k | 38 | paths, settings, hardware profile |
+| `perception/` | 15.0k | 36 | vision, STT, TTS, OS control |
+| `memory/` | 10.3k | 12 | SQLite, FTS5, FAISS, knowledge graph, storage policy |
+| `tools/` | 5.9k | 25 | image engine, news, registry |
+| `plugins/` | 6.1k | 33 | plugin manager, marketplace client |
+| `planning/` | 5.4k | 22 | proactive daemon, habits, queues |
+| `learning/` | 3.5k | 12 | LoRA self-training |
+| `integrations/` | 4.1k | 18 | Ollama, MCP, cross-platform media |
+| `coding/` | 2.5k | 14 | the coding agent |
 | `setup/`, `utils/`, `licensing/`, `world/`, `system/`, `contracts/`, `onboarding/`, `editions/`, `cli/`, top level | 10.8k | 94 | installer, helpers, licensing, world model, portable control |
 
 **The largest files:** `engine.py`
-(5.2k, with another 8.7k in its stage mixins), `executor_enhanced.py` (4.2k), `routing/command_parser.py` (2.0k),
+(5.2k, with another 8.1k in its stage mixins), `executor_enhanced.py` (4.2k), `routing/command_parser.py` (2.0k),
 `api/server.py` (5.8k) and `memory/memory.py` (4.6k). Next tier: `agent_bus.py` (3.4k), `gguf_inference.py` (3.4k),
 `hardware_profile.py` (2.9k), `gui/labs/report_tab.py` (3.1k).
 
@@ -69,8 +68,8 @@ an embedded dashboard) and **649 test files** under `tests/`.
   (balanced, max GPU, max context) is a setting.
 - **Routing**: `execution/routing/` reads a message with the command parser first, then a reader for
   each kind of thing, then what ELI has learned from the user's own requests, then a grammar-held
-  intent model, resolving to one of **245 manifest capabilities**
-  (215 routable, 244 in the executor's supported list, 245 in either). The full reference
+  intent model, resolving to one of **246 manifest capabilities**
+  (215 routable, 245 in the executor's supported list, 246 in either). The full reference
   with activation phrases is `capabilities_and_actions.md`.
 - **Orchestration**: `kernel/engine.py` runs the gradient orchestrator for all CHAT modes
   (Quick is light, Expert is deep); `dispatch_specialists()` composes the 15-agent
@@ -106,22 +105,19 @@ an embedded dashboard) and **649 test files** under `tests/`.
    app allowlists.
 4. **Breadth, integrated.** Vision, voice, OS control, memory, knowledge graph, plugins and
    self-training in one pipeline.
-5. **A large safety net.** 649 test files; the structural tests catch broken
+5. **A large safety net.** 641 test files; the structural tests catch broken
    imports, stale action lists and unpinned routes.
 
 ## 5. Where it is weak (measured)
 
-1. **Swallowed errors.** 5,303 handlers catch `Exception` (most log at debug level), 6 are
-   bare `except:`, and 210 are a lone `pass`. A ratchet test
+1. **Swallowed errors.** 3,763 handlers catch `Exception` (most log at debug level), 2 are
+   bare `except:`, and 175 are a lone `pass`. A ratchet test
    (`tests/claims/test_no_silent_swallow.py`) stops the silent count rising.
-2. **Large files.** The executor is an action ladder and the engine a long orchestration
-   method; the regression surface is high and unit-testing is hard.
+2. **Large files.** The engine, `memory.py` and what is left in the executor (a ladder of actions) are
+   long: a change in one place can touch another, and testing a part alone is hard.
 3. **Overlap in `runtime/`.** Many `personal_memory_*`, `*_surface` and `*_response` modules
    do neighbouring grounding work.
-4. **One main window.** `gui/main_window/` is the window; the old single-file copy, which had been collecting fixes the launched window never got, was removed, and a test builds the window offscreen.
-5. **Test-suite state.** See `operations.md` for the current pass count; tests that touch
-   settings and path caches are isolated from one another by fixtures in `tests/conftest.py`.
-6. **Network containment is Python-level.** There is no eBPF, seccomp, landlock, namespace or
+4. **Network containment is Python-level.** There is no eBPF, seccomp, landlock, namespace or
    firewall integration. The socket guard covers in-process code only; anything that spawns
    a subprocess (MCP servers, `pip`, generated scripts) is outside it.
 
@@ -138,10 +134,9 @@ observability, not more features.
 
 1. **Make swallowed errors observable.** Replace blanket `except Exception: pass` with scoped
    types and a single structured error log, keeping graceful degradation.
-2. **Split the two largest files** along their natural seams (executor action groups behind
-   the dispatch table; engine stages into modules).
+2. **Split the largest files** along their natural seams (what the executor still answers itself into
+   `effectors/`; the engine and `memory.py` into modules).
 3. **Fold overlapping `runtime/` surfaces** into a handful of well-named modules.
-4. **Split the GUI monoliths** the way the engine is meant to be split.
 
 ## 8. Honest limits that are by design
 

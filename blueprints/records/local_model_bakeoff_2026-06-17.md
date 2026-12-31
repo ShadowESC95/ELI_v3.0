@@ -1,5 +1,7 @@
 # Local Model Bake-Off — ELI on an 8 GB consumer GPU
 
+> **Historical record** of 2026-06-17. Its figures and file names are those of that date. How ELI is now: `blueprints/architecture.md`.
+
 **Date:** 2026-06-17 · **Hardware:** 8 GB consumer GPU (~7.3 GB free), 10 CPU threads
 **Method:** real ELI sessions (quick mode, full persona+memory pipeline), not lab benchmarks.
 

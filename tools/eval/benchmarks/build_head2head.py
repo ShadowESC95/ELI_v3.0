@@ -7,7 +7,7 @@ Reads (whatever exists; missing pieces are skipped, not fatal):
   artifacts/eval/head2head/router_modelfree.json   ← run_eval --target router (model-free, shared)
   artifacts/eval/benchmarks/eli_native/<model>.result.json + .samples.jsonl  ← GSM8K
 
-Writes blueprints/top2_head2head.md. Data-driven: no scores hard-coded.
+Writes blueprints/records/top2_head2head.md. Data-driven: no scores hard-coded.
 """
 from __future__ import annotations
 import json
@@ -16,7 +16,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 H2H = REPO / "artifacts/eval/head2head"
 NATIVE = REPO / "artifacts/eval/benchmarks/eli_native"
-OUT = REPO / "blueprints/top2_head2head.md"
+OUT = REPO / "blueprints/records/top2_head2head.md"
 
 MODELS = [("Qwen3-32B", "Qwen3-32B-Q4_K_M"),
           ("Qwen3-A3B", "Qwen3.6-35B-A3B-UD-Q4_K_M")]

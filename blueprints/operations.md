@@ -1,110 +1,81 @@
-# Blueprint — Operational Realities
+# Blueprint: running ELI
 
-What the structural diagrams (`architecture.md`, `diagrams.md`,
-`architecture_ascii.md`) **don't** show: cold-start, concurrency/contention,
-memory eviction, failure recovery, and the testing strategy. Grounded in the
-code + runtime logs. Estimates are marked *(est.)*; everything else is read from
-source or measured timings.
+What the drawings (`architecture.md`, `diagrams.md`, `architecture_ascii.md`) do not show: starting, what runs side by
+side, what is let go when room runs out, what happens when something fails, and how ELI is tested. Read from the code;
+an estimate says that it is one.
 
 ---
 
-## 1. Startup / cold-start latency
+## 1. Starting
 
-No wall-clock delta is printed at boot (a `window._debug_boot_ts = time.time()`
-hook exists in `gui/main_window/` but nothing measures against it),
-so the number below is reasoned from the boot sequence, not measured.
-
-**Cost breakdown (boot order):**
-| Component | Cost | Notes |
+| Step | Cost | Notes |
 |---|---|---|
-| **GGUF model load** | **dominant** | 4.36 GB (7B) / **15.6 GB (24B)** off disk + GPU offload |
-| **Vision (Moondream) RESIDENT** | medium | loaded at boot, co-resident; **caps ctx 28672→18432** and holds VRAM even if unused |
-| faster-whisper `small.en` | low–med | CPU int8 |
-| daemons + capability manifest + persona_updater | low | DB/CPU |
-| **embedder (nomic) + FAISS** | **lazy** | load on **first message**, not boot → turn-1 latency bump |
+| the embedder and the FAISS index | small | loaded before the model, so the load plan sees the memory the embedder takes |
+| **the chat model** | **most of it** | the file from the disk (4.4 GB for a 7B model at Q4, 15.6 GB for a 24B) and its layers onto the card |
+| a vision model | none by default | loads with the chat model only when `vision_coresident` is on; otherwise when a picture is to be looked at |
+| faster-whisper `small.en` | small | on the card only when it fits beside every layer the chat model's plan puts there (`ELI_WHISPER_DEVICE` decides it by hand), else on the processor |
+| a new engine or graphics driver | once | each card is asked to run a tiny model and its answers are compared with the processor's (`eli/core/card_check.py`) |
 
-**Estimate *(est.)*:** ~15–40 s warm-cache on the 7B (dominated by model +
-resident-vision load); materially worse cold and on the 24B (15.6 GB).
-
-**Cheap wins:** (a) make vision **lazy** (load on first vision use, not boot) —
-cuts cold start *and* frees VRAM / restores ctx; (b) instrument `_debug_boot_ts`
-to print per-stage deltas so this stops being an estimate.
+An estimate for a 7B model whose file the system has read lately: 15 to 40 seconds.
 
 ---
 
-## 2. Resource contention (daemons vs interactive)
+## 2. What runs side by side
 
-**One shared model behind one `RLock` (`engine.py::_gguf_lock`)** — all inference
-serializes through it.
+**One model, one lock.** Every generation takes turns at `gguf_inference._LLM_CALL_LOCK`; the engine's `_gguf_lock` (an
+`RLock`) also guards its chat calls.
 
-**Verified mitigation:** model-using background work uses **non-blocking acquire
-+ defer**. Reflection: `self._gguf_lock.acquire(blocking=False)`, 4 retries,
-then `"Reflection deferred (GGUF busy)"` and backs off → **yields to interactive
-turns**. Correct pattern, and real.
+**The user goes first.** A generation marked as background (`set_background_inference`, or
+`broker.infer(background=True)`) gets an empty reply while a conversation is live or has just ended; how long it waits
+follows the user's own pauses, or `ELI_BG_DEFER_WINDOW` when set. A call for the user raises a flag and background
+generation stops at its next token (`ELI_FG_PREEMPT=0` turns that off). Background broker calls are capped at
+`ELI_BG_MAX_TOKENS` (256). Work for quiet times is handed over with
+`inference_broker.when_idle`. Reflection tries the lock
+without waiting and puts itself off when it is taken.
 
-**Risks (honest):**
-- Reflection demonstrably defers; **news_synthesis / self_improvement /
-  proactive_daemon also call the model** and should all route through the same
-  defer guard — verify each does (a direct blocking `gguf_inference` call would
-  stall an interactive turn).
-- On the **24B-CPU a turn is minutes**, so a deferred daemon waits minutes for a
-  window, and any non-deferred model call would block your reply for minutes.
-- **Non-model contention** (cheap but ever-present): `persona_updater` writes the
-  DB **every turn**; the proactive daemon scans the DB; **ambient vision runs the
-  vision model on CPU**; the embedder is a *separate* CPU model — so vector search
-  + ambient vision can hit CPU simultaneously.
+**What that leaves:**
+- a model call made off the user's turn without the mark waits like a turn and holds the lock until it is done;
+- on a model that runs mostly on the processor a turn takes minutes, and background work waits that long;
+- the proactive daemon reads the databases, and the embedder is a model of its own: searching and generating can want the
+  same cores or the same card. Ambient vision is off by default; switched on, it looks every
+  `ambient_vision_interval` seconds (300) and skips a look while the chat model is writing.
 
 ---
 
-## 3. Memory limits & eviction (two distinct policies)
+## 3. What is let go when room runs out
 
-**(a) Working-memory pins** — `cognition/working_memory.py`:
-- `MAX_PINS = 20` hard cap; importance-weighted.
-- `MAX_AGE_TURNS = 40` — `_evict_stale()` drops facts unreferenced for 40 turns.
-- `_evict_one()` drops lowest-importance-oldest at cap.
-- Persisted `ORDER BY importance DESC LIMIT 20`.
-→ a principled **importance/age LRU**, bounded.
+**Pinned facts** (`cognition/working_memory.py`): at most `MAX_PINS` (20). A pin not used for `MAX_AGE_TURNS` (40) turns
+or for three days goes; when the list is full the least important, oldest one goes.
 
-**(b) Context-window fill (`n_ctx`)** — a *different* mechanism, and the one that
-actually bites under pressure:
-- `kernel/stages/prompt_assembly.py::_build_enhanced_system` budget-trims the **persona**, at the
-  end of a paragraph (`context_budget.head_within`), so the cut stays put from turn to turn.
-- `_get_chat_response` **recency-truncates `memory_context`** (keeps the latest,
-  cuts the head) to fit `n_ctx`.
-- The 20 small pins almost always fit, so **retrieved memory is what gets
-  evicted under pressure, by recency** — not the pins.
+**The model's window:** `kernel/stages/prompt_assembly.py::_build_enhanced_system` cuts the persona at the end of a
+paragraph (`context_budget.head_within`), so the cut stays where it is from turn to turn, and
+`context_budget.trim_memory_context` cuts memory by whole lines, block by block: the least important block first, and
+inside a block the lowest-ranked hits and the oldest turns first. What recall found keeps up to a third of the window.
 
-**(c) Long-term store** — SQLite `memories` / `conversation_turns` are
-**unbounded on disk**; they never fill the window directly. Retrieval
-(FTS5/FAISS/rerank top-k) gates what enters context. The real "limit" is
-**retrieval selection + recency truncation**, not a store cap.
+**The store on disk:** `memories` and `conversation_turns` grow; nothing the user said is deleted by a limit. The daily
+upkeep (`Memory.run_upkeep`) merges repeats, lets derived rows fade into `memories_archive` and takes deleted memories
+out of the vector files.
 
 ---
 
-## 4. Failure recovery — degradation, not rollback
+## 4. When something fails
 
-**Grounding escalation** (`runtime/grounding_escalation.py`): each tier is
-wrapped in `try/except`; a failing tier **falls through to the next**
-(web → local → hedge); the engine hook is itself wrapped
-(`"grounding escalation skipped"`) so total failure **degrades to the normal
-CHAT answer**. **No rollback — and none needed — because the tiers are
-side-effect-free reads** (web search reads; local re-dispatch is read-only).
-Nothing mutates, so there's nothing to undo.
+**Looking a fact up** (`runtime/grounding_escalation.py`): a step that fails passes on to the next (the web, then what is
+on this computer, then saying that it could not be checked). These steps only read, so there is nothing to undo.
 
-**System-wide:** failure handling is **graceful degradation** throughout
-(broker → direct GGUF → failed-executor surface; failures logged to the
-`failures` table). 
+**Actions:** a failed action is written to the `failures` table with its cause and what it acted on, and the reply says
+that it failed. What ELI writes, moves or deletes on the disk is kept first (`runtime/undo.py`), so the last turn, or
+all that a goal did, can be put back; a change that cannot be kept is stopped before it happens. The steps of one request
+are not one transaction: when the third fails, the first two stand until they are undone.
 
-**Gap (honest):** **multi-step write actions** (CREATE_FILE, memory writes, a
-multi-action plan) are individually atomic but **not transactional as a group** —
-if step 3 fails, steps 1–2 are not rolled back. Rare on the current action set,
-but real.
+**ELI itself:** a crash of a model's process is seen at the next start (`previous_session_end`), and what was waiting (a
+follow-up, a summary, reactions not read yet) is taken up again.
 
 ---
 
-## 5. Testing strategy (two layers + the gaps)
+## 5. How ELI is tested
 
-**Layer 1 — code correctness:** **640 pytest files** — routing patterns, contracts, executor gates, memory, kernel,
+**The code:** **641 pytest files** — routing patterns, contracts, executor gates, memory, kernel,
 perception/voice, packaging. About 23 minutes for the full run; run on every change. A test checks what the code
 does: none only checks that a module imports or a name exists (`tests/test_00_imports.py` is the one import list),
 and none skips because one of ELI's own modules failed to import. About 210 tests read a file's text for a string:
@@ -115,52 +86,38 @@ read, the eval's throwaway copies, the coding tests' workspaces, and a throwaway
 `ELI_SOURCE_ROOT`, for the code examiner, self-improvement, the autopilot debugger and the test generator, which read
 `paths.source_root()` when used). Anything written, made or deleted anywhere in the checkout outside it is named at
 the end with the test that did it, a write undone before the end too (seen by an audit hook in the test process;
-what a program a test starts leaves is seen by comparing the checkout before and after): a failure in CI and with
+what a program a test starts leaves is seen by comparing the checkout before and after): a failure on GitHub and with
 `ELI_TEST_STRICT_ISOLATION=1`.
 
-**Layer 2 — behavioural eval:** `tools/eval/` (see `tools/eval/README.md`) drives the
-**real pipeline** and asserts on telemetry (action / grounding / response_mode /
-latency) + text. Cases seeded from fixed bug-logs as permanent regression guards.
+**ELI's answers:** `tools/eval/` drives the real pipeline (`tools/eval/README.md`) and checks the action, the grounding, how
+the reply was made and its text. It has 105 cases (`tools/eval/cases.yaml`), most of them from faults that were fixed.
+`run_eval.py --history` writes pass rate and mean time per model to `artifacts/eval/history/trend.jsonl`;
+`tools/eval/benchmarks/` compares models. No release is stopped by a slower answer.
 
-**Gaps that should exist for a system this complex and don't yet:**
-1. **No CI** — suites run by manual discipline, not automatically.
-2. **No coverage measurement** — hence no exact dead/dormant-code number
-   (a `process()`-under-coverage profiler over the 95 stored conversations
-   would close this).
-3. **Behavioural eval is new and small** (~13 cases) — grow to the ~30–50 seeded
-   set and beyond.
-4. **No perf/latency regression tracking** and **no multi-model comparison run**
-   standing yet — both enabled by the harness, not yet wired.
+**On GitHub** (`.github/workflows/`):
 
----
-
-## 6. Recommended cheap, high-value fixes (grounded in §1–§2)
-
-| Fix | Why | Where |
+| Workflow | When | What |
 |---|---|---|
-| **Lazy vision load** | cuts cold start + frees VRAM + restores ctx (28672 vs 18432) | `perception/vision.py`, boot in `gui/…MKI.py` |
-| **Verify every model-calling daemon uses the non-blocking defer** | stops a background job stalling an interactive reply (minutes on 24B) | `runtime/self_improvement.py`, `planning/proactive_daemon.py`, `eli/tools/news/news_synthesis.py` vs `engine.py::_gguf_lock` |
-| **Boot-timing instrumentation** | turns "cold start" from estimate → measured | `gui/…MKI.py` `_debug_boot_ts` |
-| **Coverage profiler over stored conversations** | exact dead/dormant-code map | new `tools/eval/` profiler |
+| `cross-platform-smoke.yml` | every push to `main` and pull request that changes more than documents, and weekly | a list of test files, the claims suite and the router's cases on Linux, Windows and macOS with several Python versions |
+| `full-suite.yml` | every push to `main` | every test, on Linux |
+| `test-coverage.yml` | by hand | how much of the code the tests run (`docs/COVERAGE.md`) |
+| `installer-smoke.yml` | when an installer file changes, weekly, or by hand | the installers on empty machines |
+| `gpu-packs.yml` | when the engine's version or build changes, or by hand | builds and tests the engine for each kind of card |
+| `release.yml` | a version tag, or by hand as a rehearsal | builds the apps for Windows, macOS and Linux and starts each one |
+| `publish.yml` | by hand | publishes what a finished rehearsal built |
 
-> Companion docs: `architecture.md` · `architecture_ascii.md` · `diagrams.md` ·
-> `tools/eval/README.md` (the measurement layer).
-```
+A version is only published when the full suite, the cross-platform tests and the installers passed on that same commit.
 
 ---
 
-## Update — 2026-06-09 (scheduled-task dedup; clean shutdown; STT VRAM)
-- **Scheduled-task dedup.** Standing nightly jobs (testgen/eval/report) were re-armed on every boot
-  AND on completion with no dedup, accumulating copies (observed: 4× testgen / 3× eval).
-  `schedule_request` now keeps ONE entry per (kind, request) for recurring jobs, and
-  `restore_scheduled_tasks` collapses existing duplicates on boot. With the model-load VRAM
-  interlock (a background worker waits for `gguf_inference.is_loaded()` and skips rather than
-  cold-loading a second model), background jobs can no longer pile up or starve the main model at
-  boot.
-- **Clean shutdown (no segfault).** The GUI exited via `sys.exit(app.exec())`, so CPython ran
-  llama.cpp + FAISS C++ destructors at interpreter teardown and segfaulted — AFTER state was
-  already flushed (session summary written), so nothing was lost, but it dumped core. `main()` now
-  runs the shutdown/atexit flush (memory + session summary + explicit model unload) then
-  `os._exit(rc)`, bypassing the destructor pass.
-- **STT no longer starves the main model:** faster-whisper is VRAM-aware (CPU on ≤8 GB cards), so
-  the main model reclaims its GPU layers (gpu_layers 11→99). See `perception.md`.
+## 6. Traps already met
+
+- **Standing jobs multiplied.** Nightly jobs were set again at every start and at every end. `schedule_request` keeps one
+  entry per kind and request, and `restore_scheduled_tasks` takes duplicates out at the start.
+- **Background work loaded a second model.** It waits for `gguf_inference.is_loaded()` and skips its turn instead.
+- **Closing ELI crashed after everything was saved.** Python's teardown ran llama.cpp's and FAISS's destructors. ELI saves,
+  unloads the model and then ends the process itself (`platform_compat`, `os._exit`).
+- **Speech recognition took the model's graphics memory.** It goes on the card only when it fits beside the model
+  (`perception.md`).
+
+> See also `architecture.md`, `architecture_ascii.md`, `diagrams.md` and `tools/eval/README.md`.

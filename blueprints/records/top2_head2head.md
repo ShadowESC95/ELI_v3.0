@@ -1,5 +1,7 @@
 # Top-Two Head-to-Head — Qwen3-32B vs Qwen3-A3B
 
+> **Historical record** of before August 2026. Its figures and file names are those of that date. How ELI is now: `blueprints/architecture.md`.
+
 *Every model-dependent eval / judge in the project, run head-to-head. Router cases are rule-based (model-free) so they're shared, not a discriminator. Loglikelihood suites (truthfulqa/arc/hellaswag/mmlu) are excluded — they rank tokens incorrectly on thinking GGUFs (documented in the bake-off methodology).*
 
 ## 0. Bottom line

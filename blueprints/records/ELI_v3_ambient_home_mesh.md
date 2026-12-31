@@ -1,5 +1,7 @@
 # ELI v3 — The Ambient Home Mesh
 
+> **Historical record.** A plan from before August 2026: what it proposes may have been built, changed or dropped since. How ELI is now: `blueprints/architecture.md`.
+
 *Proposals for turning ELI's home system from a single-brain, room-blind, single-point-of-
 failure design into a **sovereign, distributed, self-healing, room-aware home intelligence** —
 where the house stays smart even if the main PC dies, media and control are per-room, and one

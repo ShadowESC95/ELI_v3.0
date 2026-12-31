@@ -4,3 +4,5 @@
 *.cmd -text
 *.ps1 -text
 *.sh text eol=lf
+# the project's dated records are not part of a package made with git archive
+blueprints/records export-ignore

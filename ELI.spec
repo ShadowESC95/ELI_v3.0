@@ -157,7 +157,8 @@ DATA_PREFIXES = [
 
 datas: list[tuple[str, str]] = []
 for prefix in DATA_PREFIXES:
-    files = [f for f in _tracked(prefix) if f.is_file() and f.suffix != ".pyc"]
+    files = [f for f in _tracked(prefix) if f.is_file() and f.suffix != ".pyc"
+             and not f.is_relative_to(ROOT / "blueprints" / "records")]   # the project's history, not a guide
     if not files:
         _fail(f"no git-tracked files found for required data prefix: {prefix!r}")
     for f in files:

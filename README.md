@@ -167,8 +167,8 @@ the sound of:
 
 ### Conversation and reasoning
 Five reasoning modes — Quick, Normal, Advanced, Research, Expert. Quick uses a **single-pass
-reasoning algorithm** at **light orchestrator depth**; Normal through Expert use genuinely
-multi-pass strategies (self-consistency sampling, tree-of-thoughts branches, draft → critique).
+reasoning algorithm** at **light orchestrator depth**; Normal is one reasoned pass; Advanced, Research and
+Expert use genuinely multi-pass strategies (self-consistency sampling, tree-of-thoughts branches, draft → critique).
 **Every CHAT mode — including Quick — runs the gradient orchestrator and 15-agent bus** at scaled
 depth; Quick is faster, not a bypass. The mode is auto-selected by how deep the question is, and
 when supporting evidence is weak ELI deepens on its own: it re-gathers harder and escalates one
@@ -188,7 +188,7 @@ don't repeat yourself across sessions.
 Open, close, focus, tile, minimise, or maximise applications and windows; switch workspaces; open
 system / audio / power / network settings; open URLs and your IDE. Application launch is backed by a
 live index of your machine's own executables — and if an app isn't installed, ELI offers to install
-it for you (real `apt` / `snap` / `flatpak` on your confirmation). It also controls volume, types
+it for you (with your system's own package manager, on your confirmation). It also controls volume, types
 text, and moves and clicks the mouse.
 
 ### Voice, hands-free
@@ -245,9 +245,8 @@ pomodoro included.
 ### Proactive and self-aware
 A background daemon notices your patterns and *offers* (never silently) to automate routines, builds
 your morning briefing, and surfaces things worth your attention through a governed, approval-gated
-layer. On a 30-minute beat it runs a self-awareness tick: it watches its own code for changes,
-refreshes its self-model, and advances goals into proposals for your approval — nothing destructive
-runs unattended.
+layer. Each time you step away it looks its own code and this machine over for changes, refreshes its
+self-model, and moves its goals and tasks on; a step that could not be put back waits for your yes.
 
 ### Maintains and improves itself
 Logs its own failures and runs a self-repair cycle (generate → verify → apply → auto-revert); runs
@@ -284,7 +283,7 @@ ready-to-run builds; you don't need Python or a source checkout for these.
 | **Windows** (x64) | `ELI-Setup-<version>.exe` | Run it. It installs the Microsoft C++ runtime if it is missing, and ELI offers the models for your hardware on first launch |
 | Windows, no installer | `ELI_v3-<version>-windows-x64.zip` (also a portable and an Arm64 portable zip) | Unzip and run `ELI\ELI.exe` |
 | **macOS 14+** (Apple chip: M1 or later) | `ELI_v3-<version>-macos-arm64.dmg` | Drag ELI to Applications and open it |
-| **macOS 13.5+** (Intel) | `ELI_v3-<version>-macos-intel.dmg` | The same, for a Mac whose Apple menu → About This Mac names an Intel processor. Models run on the processor, and image generation isn't in it: PyTorch has no Intel Mac build. |
+| **macOS 13.5+** (Intel) | `ELI_v3-<version>-macos-intel.dmg` | The same, for a Mac whose Apple menu → About This Mac names an Intel processor. Models run on its graphics card when the card passes ELI's test, else on the processor. Image generation isn't in it: PyTorch has no Intel Mac build. |
 | **Linux** (x86_64) | `ELI_v3-<version>-x86_64.AppImage` | `chmod +x` it and run it. Needs glibc 2.39 or newer (`ldd --version`): Ubuntu 24.04+, Debian 13+, Fedora 40+, Linux Mint 22+; on an older system use the portable package below |
 | Linux (Debian/Ubuntu) | `eli-v3_<version>_amd64.deb` | `sudo apt install ./eli-v3_<version>_amd64.deb` |
 | Linux, hardware-aware setup | `ELI_v3.0-<version>-linux-portable.tar.gz` | Unpack it and run `./ELI_Setup.sh` |
@@ -308,16 +307,15 @@ intro, then the model chooser for your hardware.
 
 ## Quick Start (from the source)
 
-**Linux / macOS**: `install.sh` gives you a system report, a plan, installs the right CPU or GPU
-build, then offers the models for your hardware (chat, vision, memory), each with where it would run:
+**Linux / macOS**: `install.sh` gives you a system report, a plan, installs ELI's own
+inference engine built for your kind of card (or compiles it here), then offers the models for your hardware (chat, vision, memory), each with where it would run:
 
 ```bash
 cd ELI_v3.0                    # private distribution — obtain from the licensor
 bash install.sh                 # interactive: report → plan → install → pick model(s)
 ./scripts/eli_launch.sh         # launch the desktop app (first run shows a quick setup)
 ```
-Flags: `--yes` (no prompts) · `--install-cuda` (install the CUDA toolkit if missing) · `--cpu-only` /
-`--gpu` · `--choose` (pick models) · `--auto` (the recommended model) · `--model=<key>`, e.g.
+Flags: `--yes` (no prompts) · `--cpu-only` (leave the graphics card out) · `--choose` (pick models) · `--auto` (the recommended model) · `--model=<key>`, e.g.
 `--model=qwen3.5-9b` · `--no-model` · `--latest` (newest packages instead of the frozen lock) ·
 `--skip-torch`.
 With several Pythons installed, the installer uses the one the most of ELI's packages come
@@ -325,7 +323,7 @@ ready-made for on your machine, and the newest PyTorch build your GPU and driver
 
 **Windows** (double-click `install.bat`, or PowerShell):
 ```powershell
-.\install.bat            # frozen lock + GPU check + database set-up  (/cpu, /cuda, /latest)
+.\install.bat            # frozen lock + engine check + database set-up  (/cpu, /latest)
 .\eli.bat                # launch
 ```
 
@@ -486,7 +484,7 @@ wipe your data whenever you want.
 - *Once, by itself, at the first start:* the parts ELI needs and the install did not carry (the memory
   embedder, the default voice, the speech recognition model and, where the graphics card has room, the
   natural voice's runtime). Only files are fetched; nothing about you is sent.
-- *A licence check*, if you activate one: the key and this machine's id.
+The licence is checked on your computer; nothing goes online for it.
 
 With the toggle off every other connection from ELI to the internet is refused at the socket. A program
 that is not ELI answers for itself: Ollama, an MCP server, a plugin you install, a speech server of your
@@ -537,8 +535,8 @@ own can bring any other voice or recognition model. Each has a list on the Model
 - `config` — portable default settings · `models` — local GGUF payloads (gitignored)
 - `tests` — a large pytest suite (including a `claims/` layer that checks the project against
   its own documentation); CI gates a cross-platform portable subset (no GGUF/display/GPU) on
-  Linux, macOS, and Windows, and runs the whole suite on a Linux runner on every push to `main`
-  (that run does not hold a release back yet)
+  Linux, macOS, and Windows, and runs the whole suite on a Linux runner on every push to `main`;
+  a release tag is refused until those checks have passed on its commit
 
 **Scaling:** the loader reads each model's real `n_ctx_train` from GGUF metadata, and its load plan
 fits layers, context, batch and (for a mixture of experts) which experts stay in RAM to the memory
@@ -589,8 +587,8 @@ Guards + aliases cover Windows, macOS, Linux, BSD, and Android/Termux, but no pa
 OS permission instant: Windows may need SmartScreen approval + audio/COM packages; macOS needs
 Screen-Recording/Accessibility permissions; Linux desktop control depends on Wayland/X11 +
 PulseAudio/PipeWire; Android/Termux is headless-only; GPU acceleration depends on local drivers
-(NVIDIA CUDA / AMD ROCm / Apple Metal — the installer auto-detects and builds for whichever you
-have, falling back to CPU otherwise). Full matrix: **[`docs/CROSS_PLATFORM.md`](docs/CROSS_PLATFORM.md)**.
+(CUDA for NVIDIA, Vulkan for AMD, Intel and Qualcomm graphics and for older NVIDIA cards, Metal on Apple
+chips; ELI tests each card first and uses the processor when a card gets the test wrong). Full matrix: **[`docs/CROSS_PLATFORM.md`](docs/CROSS_PLATFORM.md)**.
 </details>
 
 ## Tested on & known limitations
@@ -613,8 +611,9 @@ silent install, the way a user installs it).
 What they hit on 3.0.183 is handled in 3.0.186: Smart App Control refused ELI's inference engine
 without a word, and now the installer and ELI say when it is in the way; one small model was offered
 for a 4 GB card, and now the chooser offers several fast, normal and large models for each kind of
-computer. **AMD (ROCm)** is handled in the code and the installers but I haven't run it on real
-hardware yet. If you run ELI on any of these, I'd genuinely love the output (working or broken) so I
+computer; and up to 3.0.199 macOS refused to open the Mac app, which from 3.0.201 is opened by macOS
+itself before every release. **AMD and Intel graphics** run through Vulkan; I haven't run ELI on such a
+card myself yet. If you run ELI on any of these, I'd genuinely love the output (working or broken) so I
 can close the gap for everyone.
 
 **The honest edges:**
@@ -627,7 +626,8 @@ can close the gap for everyone.
 - **Not run on real hardware yet:** an Intel Mac with an AMD card (tried on GitHub's Intel Mac only), and an NVIDIA card
   beside an AMD or Intel one in the same PC. ELI tests every card before it uses it and stays on the processor when the card
   gets it wrong.
-- **No ready-made app for ARM Linux or Windows on ARM.** On ARM Linux, install from source.
+- **No ready-made app for ARM Linux or Windows on ARM.** On ARM Linux, install from source; for Windows on
+  ARM there is a portable zip that installs from the source (experimental).
 - **AMD voice is CPU-only.** The speech-to-text engine (CTranslate2) has no ROCm support, so on an
   AMD GPU it stays on the CPU — it works, just not accelerated. On NVIDIA it uses the GPU when there
   is room beside the model, and the CPU otherwise.

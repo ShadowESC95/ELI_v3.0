@@ -214,7 +214,7 @@ def _turn_user(principal: Optional[Principal]) -> Optional[str]:
     """Whose conversation an API turn is. Under RBAC, the authenticated user's (a member is
     someone else). Otherwise, and for the machine's own operator, the owner's: the web chat, the
     phone, ELI VR and the desktop are one person on different surfaces. A client's own label
-    ('web-…' from the browser, 'default' from the phone and VR) filed his turns and agenda items
+    ('web-…' from the browser, 'default' from the phone and VR) filed their turns and agenda items
     where the desktop and VR never looked, and split "what did I say" by surface. None is the
     engine's own owner, exactly the desktop's."""
     try:
@@ -4130,7 +4130,7 @@ def _model_reply(prompt: str, system: str = ""):
 
     For callers whose text is not the owner speaking to ELI: a research question wrapped in its
     passages, or a third-party client's own system prompt and transcript. Run as a turn, that text
-    was stored as something the owner said, mined for his name and his facts, fed to working
+    was stored as something the owner said, mined for their name and their facts, fed to working
     memory, routed to actions, and it settled the last reply's figures. Here it only reaches the
     model: ELI's own persona is the system prompt unless the caller brought one."""
     from eli.cognition import gguf_inference

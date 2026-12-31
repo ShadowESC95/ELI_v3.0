@@ -44,14 +44,16 @@ Legacy names (`INSTALL_ELI.sh`, `install_eli.sh`, `eli_one_click_setup.sh`) only
 
 **Hardware policy (same on every entrypoint):**
 
-| Hardware | Backend |
+| Hardware | Engine |
 |----------|---------|
-| NVIDIA | CUDA |
-| AMD | ROCm → Vulkan → CPU |
-| Intel Arc | Vulkan |
-| Apple Silicon | Metal |
-| Intel Iris Xe / UHD, ≤8 GB RAM, no discrete GPU | **CPU-only** |
-| Headless / no GPU | CPU |
+| NVIDIA | CUDA; Vulkan where the driver is too old for it |
+| AMD, Intel (Arc, Iris Xe, UHD), Qualcomm, integrated graphics | Vulkan |
+| Apple chip | Metal |
+| Intel Mac | Vulkan |
+| No graphics card | The processor |
+
+The card is used when it gives the same answers as the processor in a short test; otherwise models run on the processor and
+the installer says so.
 
 **Best-effort (not hard-fail — may need admin / package manager):**  
 OS tools such as `mpv`, `ffmpeg`, `tesseract`, `yt-dlp` (pip), clipboard/screenshot helpers. Installer tries; if the OS blocks them, features that need them show the exact install command when used.
@@ -121,11 +123,9 @@ Open the `.dmg`, drag ELI to Applications and open it (Metal on Apple silicon). 
 yet, so macOS first says it cannot verify it: click **Done**, then **System Settings → Privacy &
 Security → Open Anyway**. Allow the microphone, Screen Recording and Accessibility when asked.
 
-### Override CPU/GPU
+### Leave the graphics card alone
 ```bash
 ELI_INSTALL_CPU_ONLY=1 ./ELI_Setup.sh
-ELI_INSTALL_CPU_ONLY=0 ./ELI_Setup.sh
-# or ELI_FORCE_GPU=1
 ```
 
 ---

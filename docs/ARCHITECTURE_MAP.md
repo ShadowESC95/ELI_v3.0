@@ -1,11 +1,9 @@
 # ELI v3 — architecture map
 
 **Read this before adding anything.** Measured from the **v3** tree at
-3.0.186 — not v2 monolith numbers.
+3.0.202; the sizes are kept by `tools/refresh_doc_metrics.py`.
 
-> Cognition policy matches v2.3.44+ (gradient
-> orchestrator, shared retrieval, S01–S12). Layout differs: decomposed
-> `kernel/stages/`, `gui/main_window/`, `execution/effectors/`.
+> The layout is v3's own: `kernel/stages/`, `gui/main_window/`, `execution/effectors/`, `execution/routing/`.
 
 ---
 
@@ -13,16 +11,13 @@
 
 | | |
 |---|---|
-| `eli/` Python | **216,162 lines** · **663 modules** |
+| `eli/` Python | **216,161 lines** · **663 modules** |
 | `api/server.py` | **5,831 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **246** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **246** |
-| Executor `SUPPORTED_ACTIONS` | **244** |
+| Executor `SUPPORTED_ACTIONS` | **245** |
 | Router-routable (`routable` flag) | **215** |
 | User data dir (installed or packaged) | `~/.local/share/ELI_v3` (Linux) · `%LOCALAPPDATA%/ELI_v3` · `~/Library/Application Support/ELI_v3` |
-
-v2 and v3 share cognition **policy** but not layout: v2 keeps larger monolith
-files (`engine.py` ~15k, GUI god-file ~12k); v3 decomposes those into packages.
 
 ---
 
@@ -30,46 +25,50 @@ files (`engine.py` ~15k, GUI god-file ~12k); v3 decomposes those into packages.
 
 | package | files | lines | notes |
 |---|---:|---:|---|
-| `eli/runtime/` | 105 | 36,361 | grounding, evidence, devices |
-| `eli/execution/` | 97 | 23,446 | router, executor, **43 effector modules** (229 registered actions) |
-| `eli/gui/` | 65 | 26,897 | **`main_window/`** + **`labs/`** |
-| `eli/cognition/` | 57 | 26,666 | bus, orchestrator, inference |
-| `eli/kernel/` | 23 | 15,112 | engine + **`stages/`** + pipeline_trace |
-| `eli/perception/` | 36 | 15,025 | STT, TTS, vision, gaze |
-| `eli/core/` | 35 | 13,494 | config, netguard, paths, load plan |
-| `eli/memory/` | 13 | 10,583 | memory.py + **retrieval.py**, claims, document index |
-| `eli/world/` | 36 | 7,933 | world, building, games, the feed a body reads |
-| `eli/plugins/` | 33 | 6,127 | bundled plugins |
-| `eli/tools/` | 25 | 5,947 | image engine, registry |
-| `eli/planning/` | 22 | 5,422 | proactive, habits |
-| `eli/licensing/` | 26 | 4,656 | licence keys, trial, tiers, activation |
-| `eli/learning/` | 14 | 3,912 | LoRA pipeline |
-| `eli/integrations/` | 18 | 4,134 | Ollama, MCP, media |
-| `eli/coding/` | 15 | 2,720 | CodeAgent |
-| `eli/utils/` | 7 | 2,857 | platform compatibility |
-| `eli/setup/` | 9 | 1,541 | the setup wizard and hardware policy |
+| `eli/runtime/` | 102 | 35,897 | grounding, evidence, devices |
+| `eli/execution/` | 97 | 23,427 | router, executor, **43 effector modules** (229 registered actions) |
+| `eli/gui/` | 66 | 26,919 | **`main_window/`** + **`labs/`** |
+| `eli/cognition/` | 57 | 26,698 | bus, orchestrator, inference |
+| `eli/kernel/` | 23 | 14,854 | engine + **`stages/`** + pipeline_trace |
+| `eli/perception/` | 36 | 14,962 | STT, TTS, vision, gaze |
+| `eli/core/` | 38 | 13,635 | config, netguard, paths, load plan |
+| `eli/memory/` | 12 | 10,324 | memory.py + **retrieval.py**, claims, document index |
+| `eli/world/` | 36 | 7,919 | world, building, games, the feed a body reads |
+| `eli/plugins/` | 33 | 6,115 | bundled plugins |
+| `eli/tools/` | 25 | 5,948 | image engine, registry |
+| `eli/planning/` | 22 | 5,403 | proactive, habits |
+| `eli/licensing/` | 26 | 4,657 | licence keys, trial, tiers, activation |
+| `eli/learning/` | 12 | 3,454 | LoRA pipeline |
+| `eli/integrations/` | 18 | 4,145 | Ollama, MCP, media |
+| `eli/coding/` | 14 | 2,453 | CodeAgent |
+| `eli/utils/` | 7 | 2,869 | platform compatibility |
+| `eli/system/` | 4 | 2,002 | opening and controlling programs, named files |
+| `eli/setup/` | 8 | 1,223 | the setup wizard and hardware policy |
+| `eli/bundles/` | 4 | 969 | ELI's other products, found and opened |
+| `eli/body/` | 3 | 911 | the body map: ELI's own code and the machine |
+| `eli/onboarding/` | 2 | 669 | the first questions to a new user |
+| `eli/contracts/` | 2 | 176 | typed runtime status |
+| `eli/editions/` | 11 | 147 | edition packs |
 
 Largest single modules:
 
 ```
- 7,812  eli/kernel/engine.py
- 7,170  eli/execution/executor_enhanced.py
- 6,953  eli/execution/router_enhanced.py
- 5,258  eli/memory/memory.py
- 3,593  eli/cognition/agent_bus.py
- 3,457  eli/cognition/gguf_inference.py
+ 5,247  eli/kernel/engine.py
+ 4,246  eli/execution/executor_enhanced.py
+    11  eli/execution/router_enhanced.py
+ 4,612  eli/memory/memory.py
+ 3,445  eli/cognition/agent_bus.py
+ 3,417  eli/cognition/gguf_inference.py
 ```
 
-GUI is **not** one file — see `eli/gui/main_window/` (~12.3k LOC) and
-`eli/gui/labs/` (~5.6k LOC).
+The window is `eli/gui/main_window/` (11.0k lines) and `eli/gui/labs/` (5.3k).
 
 ---
 
 ## 3. How one turn flows
 
-The same cognition policy as v2 — see `blueprints/orchestration_and_agents.md`. The router reads
-every message with the command parser first (commands, questions about the runtime, questions that
-ask for a report) and its word rules after; see `blueprints/architecture.md`.
+The router reads every message with the command parser first, then with a reader for each kind of thing, then with
+what ELI has learned from this user, then with the intent model (`blueprints/architecture.md`, §4).
 
 ```
 user text → router_enhanced → kernel/engine.py (+ kernel/stages/)
@@ -81,7 +80,7 @@ user text → router_enhanced → kernel/engine.py (+ kernel/stages/)
 
 ---
 
-## 4. v3-only surfaces (not in v2 docs)
+## 4. Where the larger parts are
 
 | surface | where |
 |---|---|
@@ -97,7 +96,7 @@ user text → router_enhanced → kernel/engine.py (+ kernel/stages/)
 ## Keeping this honest
 
 ```bash
-python3 scripts/audit_v3_doc_stats.py
+python3 tools/refresh_doc_metrics.py               # sizes, counts and the tables in every living document
 python3 -m eli.tools.registry.capability_updater   # manifest + capabilities_and_actions.md
 ```
 

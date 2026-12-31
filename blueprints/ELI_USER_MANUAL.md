@@ -474,7 +474,7 @@ lock is a temporary hat it wears on request.** ELI won't drift into a scripted c
 own, and a lock never overwrites the underlying personality — it sits on top until you clear it.
 
 ### 🎚️ Tone & emotion — reading the room
-ELI now **reads the emotional situation from two independent signals** — the *sound* of your voice
+ELI **reads the emotional situation from two independent signals** — the *sound* of your voice
 (energy, mood) and the *content* of what you say — and shades **how** it delivers: its wording, its
 voice (pace, warmth, pauses), and its avatar expression all move together. If you're clearly
 frustrated it gets calmer and more direct; if you're playing, it plays back; if you're upset, it
@@ -747,9 +747,8 @@ anything still using the old one.
 The token rides in the link's **fragment** — the part after the `#` (`…:8081/#token=…`). Browsers
 **never send the fragment to the server**, so your token can't land in the server's access log (or
 any proxy log in between). When the page loads it reads the token from the fragment, stores it
-locally, then **wipes it from the address bar** so it isn't left in your history either. Older
-links that used `?token=` still work — the page accepts both — but everything ELI prints or
-displays now uses the safe fragment form, on the desktop panel and both launcher scripts alike.
+locally, then **wipes it from the address bar** so it isn't left in your history either. Links with
+`?token=` work too, but everything ELI prints or displays uses the safe fragment form.
 
 ### Voice from the phone needs HTTPS
 Browsers block the microphone on a plain `http://` LAN address, so the phone **mic** needs a
@@ -1309,7 +1308,7 @@ to `CognitiveEngine.process()`. The router also remembers the *last used path* s
 - **CHAT path — gradient orchestrator for every mode.** Quick, Normal, Advanced, Research, and
   Expert **all** run `AgentOrchestrator` at a depth chosen for that mode: Quick uses a **fast
   planner** and a **lean specialist fan-out**; Expert uses full retrieval budgets and the broadest
-  agent profile. Quick no longer bypasses the orchestrator for a bare bus dispatch.
+  agent profile.
 - **Fallback — Agent Bus.** If orchestration fails, the engine falls back to a direct
   `AgentBus.dispatch()` — the same 15-agent parallel fan-out documented below.
 
@@ -1548,9 +1547,8 @@ Anything ELI proposes on its own — an autonomous action, a self-improvement pa
 job — goes through the **approval engine** before it can execute. Each proposal carries an
 *action class*, and the engine decides: auto-approve the harmless ones, or hold the riskier ones
 until **you** confirm. Who is even allowed to propose what is also gated — a background daemon
-can't quietly emit a dangerous action. There's a **Full Control** mode that lifts the
-confirmation barrier if you want ELI to just act, but that's your explicit choice, and it's off
-by default.
+can't quietly emit a dangerous action. There's a **Full Control** switch, off by default,
+that lifts the confirmation barrier if you want ELI to just act.
 
 ### C.4 — The phone: who's allowed in
 The web server (§13) is locked down. On the same machine (loopback) you're trusted

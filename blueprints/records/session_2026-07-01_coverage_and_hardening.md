@@ -8,7 +8,7 @@
 
 Complete record of everything run and produced this session. Numbers are measured
 on the real interpreter (`.venv/bin/python`); coverage is reproducible via
-`scripts/coverage_full.sh`. Companion: [COVERAGE methodology](../docs/COVERAGE.md).
+`scripts/coverage_full.sh`. Companion: [COVERAGE methodology](../../docs/COVERAGE.md).
 
 ---
 

@@ -5,7 +5,7 @@
 
 Visual companion to `architecture.md`. Three views: the full request pipeline,
 the memory subsystem, and the gating stack. All grounded in the real modules
-(file paths are clickable).
+(paths are under `eli/`).
 
 ---
 
@@ -28,8 +28,8 @@ the memory subsystem, and the gating stack. All grounded in the real modules
         ┌───────────────────┼────────────────────────────────┐
         ▼                   ▼                                 ▼
  ╔══════════════╗  ╔══════════════════════════════════════════════╗
- ║ [A] PHASE45  ║  ║ [B] CHAT + NON-CHAT COGNITION PATH            ║
- ║ FAST-PATH    ║  ║ AgentOrchestrator (gradient by mode)          ║
+ ║ [A] fast     ║  ║ [B] CHAT + NON-CHAT COGNITION PATH            ║
+ ║ actions      ║  ║ AgentOrchestrator (gradient by mode)          ║
  ║ OS/media/    ║  ║ Quick→light · Expert→full  (see §1b)         ║
  ║ status/job   ║  ║ shared retrieval → dispatch_specialists()     ║
  ╚══════╤═══════╝  ╚═══════════╤══════════════════════════════════╝
@@ -97,7 +97,9 @@ the memory subsystem, and the gating stack. All grounded in the real modules
  │ db/agent.sqlite3  agent_dispatches, agent_metrics, improvements,          │
  │                   failures, corrections, capability_proposals             │
  │                   (self-improvement lives here only)                      │
- │ db/body.sqlite3 · db/coding_memory.sqlite3                                │
+ │ db/body.sqlite3 (own code and machine) · db/coding_memory.sqlite3 ·       │
+ │ db/agenda.sqlite3 · db/documents.sqlite3 · db/capability_state.sqlite3 ·  │
+ │ db/orchestrator_audit.sqlite3 (hash-chained) · jobs/jobs.sqlite           │
  │ vectors/index.faiss   semantic index                                      │
  └──────────────────────────────────────────────────────────────────────────┘
 
@@ -118,7 +120,7 @@ the memory subsystem, and the gating stack. All grounded in the real modules
   │      any outbound socket ──► offline? ──► OfflineError (FAIL-CLOSED)        │
   │      allow_network(): scoped opt-in window (model download, web tier)       │
   ├──────────────────────────────────────────────────────────────────────────┤
-  │ 2 ░ PHASE45 FAST-PATH GATE                     kernel/engine.py             │
+  │ 2 ░ FAST-PATH GATE                     kernel/stages/fast_actions.py        │
   │      deterministic action (volume/media/date/job/status)?                   │
   │        ──► execute_action() VERBATIM, no LLM  (cannot confabulate)          │
   ├──────────────────────────────────────────────────────────────────────────┤
@@ -126,9 +128,9 @@ the memory subsystem, and the gating stack. All grounded in the real modules
   │      about to write to memory? junk / internal report-dump?                 │
   │        ──► DROP (so it can't be stored and replayed as fact later)          │
   ├──────────────────────────────────────────────────────────────────────────┤
-  │ 4 ░ GROUNDING GATE                             runtime/deterministic_…gate  │
-  │      answer requires evidence? unbacked or raw packet?                       │
-  │        ──► BLOCK raw evidence/telemetry leak; require grounded synthesis     │
+  │ 4 ░ GROUNDING GATE                         cognition/chat_grounding_gate.py │
+  │      a question about the user, and no verified evidence?                    │
+  │        ──► the model is not asked: ELI says that it does not know            │
   ├──────────────────────────────────────────────────────────────────────────┤
   │ 5 ░ GROUNDING ESCALATION                       runtime/grounding_escalation │
   │      checkable fact  AND  grounding < threshold ?                            │

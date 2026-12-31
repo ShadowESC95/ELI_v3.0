@@ -6,12 +6,12 @@
 # Blueprint — ELI Architecture
 
 The structural map of ELI v3. File paths, counts and names below were checked against the
-source tree at 3.0.172; where something is only true at runtime it is marked *(runtime)*.
+source tree at 3.0.202; where something is only true at runtime it is marked *(runtime)*.
 
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **216,162 lines across 663 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
+> **216,161 lines across 663 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
 > 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
@@ -33,37 +33,38 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 
 ## 1. Repository map
 
-*Files and lines per package under `eli/`, measured at 3.0.167.*
+*Files and lines per package under `eli/`, refreshed by `tools/refresh_doc_metrics.py`.*
 
 | Package | Lines | Files | Role |
 |---|---:|---:|---|
-| `eli/runtime` | 36,361 | 105 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
-| `eli/execution` | 23,446 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 244 supported); `routing/` the intent stages `route()` delegates to |
-| `eli/gui` | 26,897 | 65 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, startup and first-boot wizard |
-| `eli/cognition` | 26,666 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
-| `eli/kernel` | 15,112 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
-| `eli/core` | 13,494 | 35 | netguard, paths, settings, hardware profile, load plan, model download, full control |
-| `eli/perception` | 15,025 | 36 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
-| `eli/memory` | 10,583 | 13 | SQLite, FTS5, FAISS, knowledge graph, claims, document index, storage policy |
-| `eli/world` | 7,933 | 36 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
-| `eli/plugins` | 6,127 | 33 | Plugin manager, marketplace client, bundled plugins |
-| `eli/tools` | 5,947 | 25 | Image engine, news, capability registry, document tools |
-| `eli/planning` | 5,422 | 22 | Proactive daemon, habit scheduler, job, proposal and attention queues |
-| `eli/learning` | 3,912 | 14 | LoRA self-training pipeline |
-| `eli/integrations` | 4,134 | 18 | Ollama client, MCP client and server, cross-platform media, MPRIS |
-| `eli/coding` | 2,720 | 15 | `CodeAgent`: plan → search → verify → repair |
-| `eli/licensing` | 4,656 | 26 | Licence activation, machine id, trial and tier gating. An activated key is also kept in the shared ELI key folder (`~/.config/eli-keys/<product>.key`, `ELI_KEYS_DIR`), which ELI VR reads too, and a key found there is taken up; a key is entered from the bundle chooser or the Bundles menu ("Enter a licence key…") |
-| `eli/utils` | 2,857 | 7 | Logging, platform compatibility |
-| `eli/setup` | 1,541 | 9 | Installer, hardware policy, first-run wizard |
-| `eli/system` | 1,969 | 4 | Portable app control, process guard |
-| `eli/bundles` | 970 | 4 | Bundles: separate ELI applications (ELI Legal, ELI VR) found and opened on ELI v3's core, with its local server for the ones that need it (moved to the next free port when another program holds ELI's; the port it serves on is written to `server.json` in ELI v3's data folder for ELI VR) |
-| `eli/onboarding` | 670 | 2 | Onboarding interview |
-| `eli/contracts` | 176 | 2 | Typed runtime-status contracts |
-| `eli/editions` | 147 | 11 | Edition packs (base, coding, content, enterprise, healthcare, legal, research, vr): a manifest each, discovered by `eli/editions/__init__.py` |
-| `eli/cli`, `eli/brain`, top level | 136 | 2 | Headless REPL, package entry |
-| **total** | **233,521** | **608** | |
+| `eli/runtime` | 35,897 | 102 | Grounding spine, evidence, response and introspection surfaces, daemons, self-improvement |
+| `eli/execution` | 23,427 | 97 | Router and executor: intent → action → side effects. `effectors/` holds the handlers the executor dispatches registered actions to (229 of the 245 supported); `routing/` the intent stages `route()` delegates to |
+| `eli/gui` | 26,919 | 66 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs, startup and first-boot wizard |
+| `eli/cognition` | 26,698 | 57 | Agent bus, 12-stage orchestrator, inference, persona, reasoning modes, tone and emotion |
+| `eli/kernel` | 14,854 | 23 | `CognitiveEngine` composed from `kernel/stages/` mixins, pipeline tracing, scheduler, self-upgrade, world model |
+| `eli/core` | 13,635 | 38 | netguard, paths, settings, hardware profile, load plan, model download, full control |
+| `eli/perception` | 14,962 | 36 | Vision, STT, TTS, wake word, voice tone, OS control, gaze |
+| `eli/memory` | 10,324 | 12 | SQLite, FTS5, FAISS, knowledge graph, claims, document index, storage policy |
+| `eli/world` | 7,919 | 36 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
+| `eli/plugins` | 6,115 | 33 | Plugin manager, marketplace client, bundled plugins |
+| `eli/tools` | 5,948 | 25 | Image engine, news, capability registry, document tools |
+| `eli/planning` | 5,403 | 22 | Proactive daemon, habit scheduler, job, proposal and attention queues |
+| `eli/learning` | 3,454 | 12 | LoRA self-training pipeline |
+| `eli/integrations` | 4,145 | 18 | Ollama client, MCP client and server, cross-platform media, MPRIS |
+| `eli/coding` | 2,453 | 14 | `CodeAgent`: plan → search → verify → repair |
+| `eli/licensing` | 4,657 | 26 | Licence activation, machine id, trial and tier gating. An activated key is also kept in the shared ELI key folder (`~/.config/eli-keys/<product>.key`, `ELI_KEYS_DIR`), which ELI VR reads too, and a key found there is taken up; a key is entered from the bundle chooser or the Bundles menu ("Enter a licence key…") |
+| `eli/utils` | 2,869 | 7 | Logging, platform compatibility |
+| `eli/setup` | 1,223 | 8 | Installer, hardware policy, first-run wizard |
+| `eli/system` | 2,002 | 4 | Portable app control, process guard |
+| `eli/bundles` | 4 | 969 | Bundles: separate ELI applications (ELI Legal, ELI VR) found and opened on ELI v3's core, with its local server for the ones that need it (moved to the next free port when another program holds ELI's; the port it serves on is written to `server.json` in ELI v3's data folder for ELI VR) |
+| `eli/body` | 3 | 911 | The body map: ELI's own code (`source.py`) and the machine it runs on (`machine.py`), kept in `body.sqlite3` |
+| `eli/onboarding` | 2 | 669 | Onboarding interview |
+| `eli/contracts` | 2 | 176 | Typed runtime-status contracts |
+| `eli/editions` | 11 | 147 | Edition packs (base, coding, content, enterprise, healthcare, legal, research, vr): a manifest each, discovered by `eli/editions/__init__.py` |
+| `eli/cli`, top level | 386 | 4 | Headless REPL, package entry |
+| **total** | **216,162** | **663** | |
 
-The largest files: `eli/kernel/engine.py` (5,247 lines, plus 8,671 lines in the
+The largest files: `eli/kernel/engine.py` (5,247 lines, plus 8,057 lines in the
 `kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,246:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
 `api/server.py` (5,831), `eli/memory/memory.py` (4,612), `eli/cognition/agent_bus.py` (3,445),
@@ -123,8 +124,8 @@ CognitiveEngine.process(action, args, ...)
    │         S05 planner → shared retrieval → dispatch_specialists()
    │         → context assembly → broker.infer() → output governor
    │
-   ├─ non-CHAT action
-   │      → AgentOrchestrator → bus + ReAct tool loop
+   ├─ other action
+   │      → AgentBus.dispatch() → result shown as it is, or worded by the model
    │
    └─ orchestrator returns None or raises → AgentBus.dispatch() fallback
 ```
@@ -154,20 +155,16 @@ RESPONSE_DELIVERY, S12 LEARNING_STATE_UPDATE. Enable tracing with `ELI_PIPELINE_
     with the same reader (`core/when.py`);
   - `route_contracts.py` has the last word: whether the sentence told ELI to do that at all, and whether
     the action can act on what it was given.
-- **`core/model_folders.py`**: where ELI looks for models, in one place. Every kind of model
-  (chat, the vision pair, the image checkpoint, the speech model) was found by its own scanner
-  over its own folder list. Now one list — ELI's own folders, the folders of the models the
-  settings name, the folder of the model loaded now, and the folders the user names (the
-  `model_dirs` setting, `ELI_MODEL_DIRS`) — is read by the VR mind panel (`world/mind`), vision
+- **`core/model_folders.py`**: where ELI looks for models, in one place, for every kind of model
+  (chat, the vision pair, the image checkpoint, the speech model). One list (ELI's own folders, the
+  folders of the models the settings name, the folder of the model loaded now, and the folders the
+  user names: the `model_dirs` setting, `ELI_MODEL_DIRS`) is read by the VR mind panel (`world/mind`), vision
   discovery (`perception/vision`), the GUI scanner (`gui/main_window/_common`), the API's model
   list (`/v1/models/installed`) and image-model discovery (`tools/image_engine`); the Settings
   tab's **Models** page lists it and adds to it, and a model chosen by file from a folder nothing
   knew makes that folder known. The speech model is a setting too (`stt_model`, read from the
   settings file; `ELI_WHISPER_MODEL` in the environment still wins), listed from faster-whisper's
-  own model names with what is already on disk marked. Vision reads this list and nothing beside it:
-  it also took the configured model's own folder and a bare `models`, both resolved against the
-  folder ELI was started in, and with the model moved its path read "None" (`config.get_gguf_model_path`
-  now gives None), so every folder under the home was searched for GGUFs before the window opened.
+  own model names with what is already on disk marked. Vision reads this list and nothing beside it.
 - **The learning loop** (`runtime/action_outcomes.py`, `cognition/thoughts.py`, `memory/salience.py`,
   `memory/interest.py`, `cognition/curiosity.py`; `blueprints/epistemic_dynamics.md` §9–§13): every run
   is checked where its effect can be seen, classed by its cause and target, and read back as the chance
@@ -175,7 +172,7 @@ RESPONSE_DELIVERY, S12 LEARNING_STATE_UPDATE. Enable tracing with `ELI_PIPELINE_
   recalled, a claim used, a route, an act, a failure, a proposal, a memory let go) is one thought with
   its reasons and chance, settled by what became of it and shown in the world's rooms; surprise raises
   the importance of what it was about and is what ELI is curious about; the user's interest is measured
-  as memory is; and the three reply gates ask the settled outcomes before holding a reply to their line. In ELI's world the loop reaches the rooms (2026-11-05): thoughts hang as sheets the user can pick up and ask about (`world/shown.py`, `world/embodiment.py` `held_record`, `routing/intents/world_held.py`), thoughts are moments ELI acts on and may write a note of (`world/urges.py`, `world/composer.py`), and games are set at once by rules and the record with ELI's words following (`world/games.py`).
+  as memory is; and the three reply gates ask the settled outcomes before holding a reply to their line. In ELI's world the loop reaches the rooms: thoughts hang as sheets the user can pick up and ask about (`world/shown.py`, `world/embodiment.py` `held_record`, `routing/intents/world_held.py`), thoughts are moments ELI acts on and may write a note of (`world/urges.py`, `world/composer.py`), and games are set at once by rules and the record with ELI's words following (`world/games.py`).
 - **`routing/command_parser.py`**: the command language. A sentence is read by its form (what
   stands in front of it, its verb, its object, its modifiers by preposition) before any pattern
   sees its words. The frames (`FRAMES`) say which verb with which kind of object is which action
@@ -220,8 +217,7 @@ RESPONSE_DELIVERY, S12 LEARNING_STATE_UPDATE. Enable tracing with `ELI_PIPELINE_
   habits of owls" are the owls', and where a thing is kept, how it works and what ELI knows of the
   user go to their own readers. Readers shared with the router live here, one copy each:
   `outside_quotes`, `this_one` ("the context window" is ELI's own, "the context window of llama 3"
-  is not) and `asks_what_eli_meant`. These readings replaced the GPU and broad-settings guard, the
-  runtime-status rules and pattern, the runtime-or-RAM rule and the who-are-you runtime contract.
+  is not) and `asks_what_eli_meant`.
 - **Talk** (`read_as_talk`, `talk`): a greeting, a remark or a complaint that the rules found nothing
   in goes to chat as talk, not to the intent model to be guessed into an action. A phrasal verb is
   another verb wherever its particle stands (`_ANOTHER_VERB`: "shut … up" is not close, "hold on" is
@@ -234,9 +230,8 @@ RESPONSE_DELIVERY, S12 LEARNING_STATE_UPDATE. Enable tracing with `ELI_PIPELINE_
   OS intent wiring. Plugin actions are handled directly in `executor_enhanced.py`.
 
 **A command is carried out from a sentence that gives it.** The last stages of the pipeline
-match on words wherever they stand, and used to carry commands out from inside sentences that
-were not telling ELI to do anything: a complaint that named Spotify stopped the film that was
-playing. Three pieces of form now decide, none of them a list of phrases:
+match on words wherever they stand, so a complaint that names Spotify could stop the film that is
+playing. Three pieces of form decide, none of them a list of phrases:
 
 - `runtime/command_splitter.py` reads a message as sentences and says, for each, what it tells
   ELI to do, or nothing: a sentence that starts with who or what it is about ("you did not open
@@ -280,12 +275,12 @@ window a command names. A site is opened by an address that was given, is in the
 site names (`app_aliases.WEBSITE_ALIASES`), or is found when the command runs
 (`runtime/site_address.py`: the conversation first, then a web search whose result carries the
 name); "that website" and "the second link" are looked for in the conversation. An address is
-never built from the words ("go to the youtube tab" used to open `https://the youtube tab`).
+never built from the words.
 Maximise, minimise, focus and tab commands keep the window they name; a bare one acts on the
 window in front. Every control in the catalogue's "App & window control", "Input control" and
 "Media" groups goes straight to the executor, read from the catalogue and not from a list.
 
-Routes that were once bugs are pinned by tests and by `tools/eval/cases.yaml`: media
+Easily confused routes are pinned by tests and by `tools/eval/cases.yaml`: media
 controls need whole-word, command-shaped input; a bare "do a search" needs a subject;
 meta-questions stay in CHAT; realtime facts go to WEB_SEARCH; code words such as "repo"
 match whole words only, so "morning report" is not a codebase audit.
@@ -322,13 +317,15 @@ parallel if the DAG fails) and aggregates. `DispatchResult` carries `agent_resul
 
 `SpecAgent` runs user-defined agent specifications against the local model. The coding
 pipeline, `CodeAgent` (`eli/coding/agent.py`, plan → search → verify → repair), is separate
-from the bus and is invoked for CODE_SOLVE and GENERATE_SCRIPT.
+from the bus and serves `CODE_SOLVE`, `GENERATE_PROJECT` and fixes to Python files; a script
+(`GENERATE_SCRIPT`) is one model call.
 
 ---
 
 ## 7. The orchestrator (`eli/cognition/orchestrator.py`)
 
-Runs for all CHAT modes at gradient depth, and for non-CHAT actions. Shared retrieval lives
+Runs for all CHAT modes at gradient depth; other actions reach it only when
+`ELI_FORCE_ORCHESTRATOR_ALL_ACTIONS=1`. Shared retrieval lives
 in `eli/memory/retrieval.py` (`retrieve_for_turn()`), called by both `BusMemoryAgent` and the
 orchestrator so a turn is not searched twice:
 
@@ -532,7 +529,7 @@ recent conversation, merged and reranked (§7).
 ## 15. Learning and self-training (`eli/learning`)
 
 A LoRA fine-tuning pipeline: `bootstrap_phi3_base.py`, `base_model_resolver.py`,
-`dataset_builder.py`, `dataset_filters.py`, `review_queue.py`, `training_preflight.py`, `lora_trainer.py`,
+`dataset_builder.py`, `dataset_filters.py`, `training_preflight.py`, `lora_trainer.py`,
 `lora_trainer_guard.py`, `lora_eval.py`, plus `target_registry.py` (operator-declared
 targets, any model family) and `review_queue.py` (the human review gate).
 
@@ -595,7 +592,8 @@ proactive dock), `widgets/` (animated face, voice downloader, Ollama selector). 
 
 ```
 artifacts/
-├── db/{user,agent,body,coding_memory}.sqlite3
+├── db/{user,agent,body,coding_memory,agenda,documents,capability_state,orchestrator_audit}.sqlite3
+├── jobs/jobs.sqlite               # the job queue
 ├── vectors/index.faiss            # semantic index
 ├── conversations/                 # conversation exports
 ├── documents/ , scripts/          # generated artifacts
@@ -612,12 +610,12 @@ tts_kokoro/ the Kokoro voice's files a release build carries (not in git)
 
 ## 20. Known seams and weak points
 
-1. **Large files.** `executor_enhanced.py`, `router_enhanced.py`, the engine and its stage mixins
-   and the retained GUI monolith hold about a quarter of the code. The executor is an action ladder with a high regression
-   surface.
+1. **Large files.** The engine (5,247 lines and 8,057 in its stage mixins), `memory.py` (4,612) and
+   `executor_enhanced.py` (4,246) are the largest; what the executor still answers itself is a ladder of
+   actions, where a change to one can touch another.
 2. **Internal state → spoken output.** The recurring failure class. The grounding gate and
    escalation defend it; they do not close it on the plain CHAT path.
-3. **Swallowed errors.** 210 handlers are a lone `pass` and 5,303 catch `Exception`,
+3. **Swallowed errors.** 175 handlers are a lone `pass`, 2 are bare, and 3,763 catch `Exception`,
    most of them logging at debug level. A ratchet test (`tests/claims/test_no_silent_swallow.py`)
    stops the silent count rising.
 4. **Latency versus model size.** On an 8 GB GPU a 24B model at Q5 offloads few layers and
@@ -630,8 +628,8 @@ tts_kokoro/ the Kokoro voice's files a release build carries (not in git)
 
 | To change… | Edit… |
 |---|---|
-| how input is routed to an action | `eli/execution/router_enhanced.py` |
-| what an action does | `eli/execution/executor_enhanced.py` |
+| how input is routed to an action | `eli/execution/routing/` (the order: `reading_order.py`) |
+| what an action does | its module in `eli/execution/effectors/` |
 | which agents run and how grounded | `eli/cognition/agent_bus.py` |
 | the 12-stage orchestration | `eli/cognition/orchestrator.py` |
 | prompt and persona budget, the engine spine | `eli/kernel/engine.py` |
@@ -648,7 +646,7 @@ tts_kokoro/ the Kokoro voice's files a release build carries (not in git)
 
 ## Plugins, agent specifications and training surfaces
 
-### `eli/plugins/`: a loader plus a gated marketplace client
+### `eli/plugins/`: a loader and a gated marketplace client
 
 | Module | Lines | Role |
 |---|---:|---|

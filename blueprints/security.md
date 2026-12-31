@@ -80,21 +80,13 @@ unavoidable (parameterised values are used everywhere else).
 Custom agent code is **SHA-256 gated** and fail-closed: unknown, modified or revoked
 files are not loaded. `ELI_TRUST_ALL_AGENTS=1` bypasses for dev only.
 
-Rebuilt in 2.3.7. The previous registry stored `{basename: sha256}` in
-`config/trusted_agents.json`, which had three defects that look fine until they
-don't:
-
-- **Keyed on the basename.** Two files called `helper.py` in different directories
-  shared one entry, so approving either silently authorised the other. Identity is
-  now the **resolved absolute path**; the basename is kept for display only.
-- **No provenance.** A bare hash cannot answer *who approved this, when, and what
-  did it look like then* — the questions asked after something goes wrong. A grant
-  now records the timestamp, the approver, the file size, the static-analysis
+- **Identity is the resolved absolute path**; the basename is kept for display only, so two files
+  called `helper.py` never share an approval.
+- **Provenance.** A grant records the timestamp, the approver, the file size, the static-analysis
   verdict at approval, and the spec hash the code was paired with.
-- **Nothing looked at the code.** The gate proved a file was unchanged since
-  approval; it never asked whether approving it was reasonable. `grant()` now runs
-  the same engines as the plugin marketplace and **refuses outright** on a malicious
-  verdict (overridable with `force=True`, which is itself recorded).
+- **The code is looked at.** `grant()` runs the same engines as the plugin marketplace and
+  **refuses outright** on a malicious verdict (overridable with `force=True`, which is itself
+  recorded).
 
 Revocation is real: a revoked entry is *kept and marked revoked* rather than
 deleted, so re-adding the same file does not silently re-trust it. A v1 registry is
@@ -200,11 +192,9 @@ commands/files/apps stay fail-closed). The web surface adds:
 - The chain is **HMAC-keyed** (`$ELI_AUDIT_HMAC_KEY`, else a `0600` key file beside the
   config), so the integrity check can't be forged by recomputing plain hashes.
 
-### 9. Secret files born locked — TOCTOU closed (`eli/core/secure_io.py`)
-- The old `write_text(...)` then `chmod(0o600)` pattern left a brief window where, on a
-  typical umask, the file was born `0644` (world-readable) before the chmod landed — a real
-  (if narrow) TOCTOU on a multi-user box, on exactly the files that matter most.
-- **`secure_io.secure_write_text/bytes`** is now the single owner of secret writes:
+### 9. Secret files born locked (`eli/core/secure_io.py`)
+- Writing a file and then restricting it leaves a moment in which others can read it.
+- **`secure_io.secure_write_text/bytes`** is the single owner of secret writes:
   `tempfile.mkstemp` (born `0600`) → write → fsync → `os.replace` (atomic). The destination
   **never exists world-readable for any instant**, and readers see old-or-new, never partial.
 - Routed through it: the **audit HMAC key**, the **API token store**, **settings** (may hold
@@ -261,11 +251,9 @@ commands/files/apps stay fail-closed). The web surface adds:
   matter more once the web app is exposed beyond the owner's machine — keep it bound to
   trusted networks.
 
-## Stable phone token, admin-gated model switch
+## Phone token and model switch
 
-Two web-tier changes this cycle, both verified against the code:
-
-- **Stable LAN token + rotate.** The phone's bearer token now **persists** across server
+- **Stable LAN token + rotate.** The phone's bearer token **persists** across server
   restarts (`api/api_token.py`: env → a `0600` file under the config dir → generate-and-save),
   so a paired phone is no longer stranded every time the server bounces. A **rotate** button
   issues a fresh token and invalidates the old one in one tap — the manual override for a
@@ -430,9 +418,7 @@ ships. A single hardcoded URL would make the author the gatekeeper of a marketpl
 that is not theirs.
 
 Downloaded plugins are written to the **user data dir**, not `eli/plugins/` inside
-the installation. The old `_plugins_dir()` returned the source tree, which is a
-read-only mount on a packaged build and also mixed a stranger's code in with ELI's
-own shipped plugins.
+the installation, which is read-only in a packaged build and holds ELI's own shipped plugins.
 
 ### 17. MCP servers — and the limit of netguard (`eli/plugins/mcp.py`)
 
@@ -477,8 +463,6 @@ question for ELI's own calls and the wrong one for a URL that came from a commun
 registry. urllib follows redirects silently and the socket guard permits loopback
 unconditionally, so a hostile listing could aim a marketplace fetch at ELI's own API
 server or a LAN device: server-side request forgery, with ELI as the confused deputy.
-Demonstrated at the time — a 302 to `http://127.0.0.1/...` was followed and the body
-handed back to the caller.
 
 `safe_fetch` is what third-party content now goes through:
 
@@ -501,9 +485,8 @@ address. Closing that needs connecting to the validated IP while preserving SNI,
 which the stdlib opener does not expose cleanly.
 
 A registry whose URL is private is recorded as `allow_private` **at add time**, with a
-warning. "Does not resolve" is a distinct error from "resolves somewhere private" —
-conflating them once made an unreachable public registry look like a deliberate LAN
-one and silently granted it local-network access.
+warning. "Does not resolve" is a distinct error from "resolves somewhere private", so an unreachable public
+registry is never granted local-network access.
 
 ### 19. Runtime capability enforcement (`eli/plugins/sandbox.py`)
 

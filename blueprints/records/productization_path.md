@@ -1,5 +1,7 @@
 # ELI — Productization Path for a Solo Maintainer
 
+> **Historical record.** A plan, written 2026-06-17: what it proposes may have been built, changed or dropped since. How ELI is now: `blueprints/architecture.md`.
+
 **Purpose:** A strategy reference for turning ELI from an impressive system into something a
 stranger can trust on day one — without a team. It answers one question: *which ~20% of the
 surface must be flawless, and which ~80% should be gated behind "Advanced/Experimental"?*

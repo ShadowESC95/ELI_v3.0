@@ -131,7 +131,7 @@ double-click file; it simply launches the more capable `install.ps1` (PowerShell
 **Command (in the folder):** `install.bat`  — or `install.bat /cpu` for no GPU.
 **What they do:** same idea as `install.sh` — build the environment, verify the GPU,
 initialise databases.
-**Useful options:** `/cpu` (CPU-only), `/cuda` (also install the CUDA toolkit via winget),
+**Useful options:** `/cpu` (CPU-only),
 `/latest` (newest versions instead of the frozen lock).
 **To you:** "the Windows installer." Non-technical Windows users may prefer the
 `Setup.exe` from the GitHub Releases page instead.

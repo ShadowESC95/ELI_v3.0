@@ -285,7 +285,7 @@ ELI speaks offline. A file that does not match its checksum is refused and fetch
 
 ---
 
-## GPU pack: `libcudart.so.12: cannot open shared object file`
+## The graphics engine (GPU pack) does not install, or ELI stays on the processor
 
 **Symptom:** AppImage/portable fails loading llama with missing `libcudart.so.12`, or Iris Xe
 logs `Vulkan backend forced` while downloading an ~800 MB CUDA wheel.
@@ -371,12 +371,10 @@ Click **Fetch embedder + voice now** (scoped network) or run:
 
 **Symptom:** ELI starts, `[AUDIO] Listening...` appears, but nothing is transcribed — or
 you had to set `ELI_MIC_DEVICE_INDEX` manually on v2.3.30.
-**Cause (v2.3.30 regression):** on Linux/PipeWire, PortAudio's `pulse` wrapper often passed a
-short probe yet stayed silent during real STT; on all platforms a webcam or virtual "Stereo Mix"
-default could win over a connected USB/Bluetooth headset.
-**Fix (v2.3.92+):** upgrade to **v2.3.92** — cross-platform ranked auto-resolve probes USB,
-headset/Chat, and Bluetooth endpoints before built-in/webcam/virtual routes, at each device's
-native sample rate. No env vars required on Linux, macOS, or Windows.
+**Cause:** another device was taken for the microphone: a webcam, a virtual "Stereo Mix", or a PipeWire
+wrapper that passed a short check and then stayed silent.
+**Fix (v2.3.92, v2.5.55):** ELI tries the input your system is set to first, then the others, at each
+device's own sample rate. Nothing needs setting on Linux, macOS or Windows.
 **Diagnostics:**
 ```bash
 python -m eli.tools.mic_diag          # lists devices + measures speech vs ambient
@@ -646,25 +644,20 @@ QT_DEBUG_PLUGINS=1 ./ELI_v3-*-x86_64.AppImage 2>&1 | grep -iE 'cannot|not found'
 
 ---
 
-## Running ELI on Arch — verified working steps
-The **AppImage** is the easiest path: it bundles its own **Python 3.12**, so Arch's system
-Python is irrelevant, and as of **v2.1.21** it
-bundles every Qt xcb library too. Download and run:
+## Running ELI on Arch
+
+The **AppImage** is the easiest path: it brings its own Python 3.12 and every Qt xcb library, so nothing of
+Arch's own is needed. Take `ELI_v2-<version>-x86_64.AppImage` from the
+[latest release](https://github.com/ShadowESC95/ELI_v2.0/releases/latest), then:
 ```bash
 U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.202
 wget "$U/ELI_v3-3.0.202-x86_64.AppImage"
 chmod +x ELI_v3-3.0.202-x86_64.AppImage
 ./ELI_v3-3.0.202-x86_64.AppImage
 ```
-**Run it directly** (as above) so it FUSE-mounts in place — `--appimage-extract-and-run`
-unpacks ~4 GB into `/tmp`, which fails with `libz.so.1: file too short` when `/tmp` is a small
-`tmpfs`. If you launch it over **SSH** into a running desktop session, prefix the command with
-`export DISPLAY=:0`. (Paste long URLs as a **single line** — a wrapped URL 404s and the tail
-runs as a stray command.)
-
-Verified end-to-end on a clean Arch VM (XFCE): engine loads, database initialises on a
-WAL-hostile disk via the DELETE fallback, and the GUI opens with **every** xcb-util package
-uninstalled.
+**Run it directly** (as above) so it FUSE-mounts in place: `--appimage-extract-and-run` unpacks several GB
+into `/tmp`, which fails with `libz.so.1: file too short` when `/tmp` is a small `tmpfs`. If you launch it
+over **SSH** into a running desktop session, prefix the command with `export DISPLAY=:0`.
 
 ---
 
@@ -887,12 +880,12 @@ on the server is not the file the listing promised, or is actively hostile.
 ## A plugin is installed but does nothing
 
 Installed plugins arrive **switched off with no permissions granted** — that is
-deliberate. Enable it in Settings ▸ Marketplace ▸ Installed. It will then ask, one
+deliberate. Enable it in Settings ▸ Advanced ▸ Open Marketplace, under Installed. It will then ask, one
 capability at a time, the first time it needs each one.
 
 If you chose **Never allow** for a capability, the plugin is never asked again and
-will keep failing silently at that step. Revoke the decision in Settings ▸
-Marketplace ▸ Permissions to be asked afresh.
+will keep failing silently at that step. Revoke the decision under
+Permissions in the same window to be asked afresh.
 
 ## A plugin asked for nothing and was denied anyway
 
@@ -903,7 +896,7 @@ a capability by running at 3am. Run it once from the desktop GUI and choose
 
 ## An MCP server was added but has no tools
 
-Run the doctor (Settings ▸ Marketplace, or `eli.plugins.mcp.doctor()`). It reports
+Run the doctor (Settings ▸ Advanced ▸ Open Marketplace, or `eli.plugins.mcp.doctor()`). It reports
 each configured server with the exact fault:
 
 - **runtime missing** — `npx`/`uvx` is not installed or not on PATH. The message

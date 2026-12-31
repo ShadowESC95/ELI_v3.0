@@ -1,5 +1,7 @@
 # ELI v3 — Vision & Roadmap
 
+> **Historical record.** A plan from before August 2026: what it proposes may have been built, changed or dropped since. How ELI is now: `blueprints/architecture.md`.
+
 v2 proved the *concept* end-to-end: a local-first, offline-by-default, embodied assistant
 that talks, sees, remembers, learns, acts on your machine, and does it all on your own
 hardware with no cloud. **v3 is where that stops being an accretion and becomes an

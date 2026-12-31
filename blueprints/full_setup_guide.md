@@ -110,21 +110,22 @@ bash install.sh --yes --auto-model
 
 ### Windows
 
-Double-click **`install.bat`** — it launches the full PowerShell installer, which does
-the same job as the Linux one (CUDA install, dependency lock, GPU verification,
+Most people run `ELI-Setup-<v>.exe` from the releases page. From the source code, double-click
+**`install.bat`** — it launches the full PowerShell installer, which does
+the same job as the Linux one (engine, dependency lock, a check of the graphics card,
 database setup). Options:
 
 ```bat
 install.bat            (normal — NVIDIA CUDA install)
 install.bat /cpu       (no GPU / force CPU)
-install.bat /cuda      (also install the CUDA toolkit if missing)
 ```
 
 Then launch with **`eli.bat`**.
 
 ### macOS
 
-Same as Linux — `bash install.sh`. It automatically uses Apple's Metal GPU acceleration.
+Drag the app from the `.dmg` to Applications, or from the source code do the same as on Linux:
+`bash install.sh`. A Mac with an Apple chip uses Metal, an Intel Mac its graphics card through Vulkan.
 The first time ELI takes a screenshot or moves your mouse, macOS will ask you to allow
 Screen Recording and Accessibility in System Settings → Privacy — grant them and retry.
 

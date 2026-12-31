@@ -2,7 +2,7 @@
 
 > All CHAT modes run the gradient orchestrator; 15 specialist
 > agents; 246 capabilities (246 routable or executor-backed). Regenerate the action list with
-> `python -m eli.tools.registry.capability_updater`.
+> `python -m eli.tools.registry.capabilities_doc`.
 
 *A capability showcase for the layman and the tech-savvy alike. Each capability listed
 here is present in the code. This is the "what you get" document; `project_overview.md`
@@ -21,11 +21,11 @@ and **nothing leaves your device unless you explicitly allow it.**
 Here's the part most "AI assistants" can't say: it's *yours*. A fully local,
 embodied desktop AI you actually own — **246 capabilities** (246 routable or executor-backed
 by voice or text), a 15-agent reasoning bus, persistent memory, and full
-voice/vision/gaze control, in ~216,162 lines of Python in `eli/`. One machine, your data, no landlord. (The
+voice/vision/gaze control, in ~216,161 lines of Python in `eli/`. One machine, your data, no landlord. (The
 capability count is read live from the manifest each boot, so it grows as ELI
 does. Auto-generated action reference: `capabilities_and_actions.md`.)
 
-And as of **2026-06-28** it has a **second face**: a self-hosted **web app + dashboard**
+It also has a **second face**: a self-hosted **web app + dashboard**
 you can open from any browser on your network — chat, a live system dashboard, **ELI's own
 smart-home** (no Home Assistant), multi-user accounts with roles, a tamper-evident audit
 trail, shared research libraries, talk-to-ELI **browser voice**, and a single, monitored
@@ -46,9 +46,9 @@ shoulder.
 
 ---
 
-## The web app — ELI as your own server *(new, 2026-06-28)*
+## The web app — ELI as your own server
 
-Beyond the desktop app, ELI now runs a **local-first web server with a built-in dashboard**
+Beyond the desktop app, ELI runs a **local-first web server with a built-in dashboard**
 (`api/server.py`) you launch one-click from Settings (or standalone). Open it from any
 device on your network:
 
@@ -58,8 +58,8 @@ device on your network:
   (nothing leaves the box).
 - **Live dashboard** — real measured GPU/CPU/RAM vitals, the loaded model, uptime, audit
   integrity, your devices, recent activity — and the **Internet switch**.
-- **ELI's own smart-home** — ELI runs its **own MQTT device server** (Home Assistant
-  removed). Rooms, scenes, and real automations: triggers on time / sunrise-sunset /
+- **ELI's own smart-home** — ELI runs its **own MQTT device server**; Home Assistant
+  is not needed. Rooms, scenes, and real automations: triggers on time / sunrise-sunset /
   device-state, with conditions and multiple actions, plus a location picker for sun
   events. It finds devices on your network, learns your usage, and offers to automate it.
 - **Accounts & roles** — admin / member / read-only **viewer**, with an admin console
@@ -87,9 +87,9 @@ local assistants:
 - **A unified 12-stage pipeline (S01–S12)** — all CHAT modes run the orchestrator
   at scaled depth (Quick = light/fast; Expert = full/deep): shared
   `retrieve_for_turn()` → specialist fan-out → heuristic rerank → synthesis.
-- **5 genuinely multi-pass reasoning modes** — chain-of-thought, self-consistency
-  (N samples + consensus), tree-of-thoughts (branch/prune), constitutional
-  (draft→critique→revise), and quick — and it **auto-escalates** through them as a
+- **5 reasoning modes, three of them multi-pass** — quick, chain-of-thought (one reasoned pass),
+  self-consistency (N samples + consensus), tree-of-thoughts (branch/prune) and constitutional
+  (draft→critique→revise) — and it **auto-escalates** through them as a
   conversation deepens, without you asking.
 - **Deterministic self-honesty** — when you ask ELI about itself, it answers from
   *live measurement of its own runtime*, not from the model's imagination.
@@ -98,7 +98,7 @@ local assistants:
 - **It improves itself** — safely patches its own source (verify + auto-revert)
   and can **fine-tune its own model on your conversations**, locally.
 - **It heals its environment** — detects a missing app and installs it for you
-  (apt/snap/flatpak) on confirmation.
+  (with your system's package manager) on confirmation.
 - **Model-agnostic** — no model is hardcoded; swap in any local GGUF and ELI gets
   smarter for free, plus auto-tunes context/GPU-layers/batch to your hardware.
 
@@ -142,7 +142,7 @@ communication / media / network settings hubs; open your IDE (optionally at a
 file); open URLs and the browser. App-launch is backed by a live index of **your
 machine's executables** (thousands — indexed from your own system, so the exact
 count varies per machine) — and if an app isn't installed, ELI **offers to
-install it for you** (real `apt`/`snap`/`flatpak` install on your confirmation).
+install it for you** (with your system's own package manager, on your confirmation).
 
 ### 🎯 Gaze control (webcam)
 Eye-tracking via MediaPipe with calibration and smoothing — *"open/click that"*
@@ -155,7 +155,7 @@ Always-listening with a wake word; it **ducks your media volume** to hear you,
 and learns a **per-user voice profile**. Dictation, transcription, and a spoken
 voice (Kokoro TTS; Qwen3-TTS on a GPU) that never voices garbled fragments.
 
-### 🔊 Voices — accents, characters & your own *(new, 2.1.23)*
+### 🔊 Voices — accents, characters & your own 
 ELI's voice is Kokoro: 36 voices, American and British English and Mandarin, female and male, all Apache-2.0
 and all fetched (checksum-verified) with the voice. On a GPU with room for it, Qwen3-TTS adds a
 more human voice in ten languages and voice cloning.
@@ -195,7 +195,7 @@ LuaLaTeX, .docx, .doc, .odt, .rtf, HTML, Markdown, .tex, EPUB or .txt — from t
 Files tab (pick a file → format → Convert) or by asking ("convert report.md to
 pdf"); backed by pandoc + a LibreOffice fallback. Two standout tools:
 
-- **📊 Report Builder** *(now its own main tab)* — drop in your sources (PDFs,
+- **📊 Report Builder** — drop in your sources (PDFs,
   data, code, notebooks, projects) and ELI writes a full document (report, paper,
   proposal, audit, simulation write-up) **grounded in your evidence**, with
   per-genre standards and strict discipline: every claim is tied to a source or
@@ -203,15 +203,15 @@ pdf"); backed by pandoc + a LibreOffice fallback. Two standout tools:
 - **💬 File Chat** — open a file or folder and have a conversation *about it* —
   ask questions, get explanations, all from the actual contents.
 
-Even a quick *"generate a document about X"* in chat now runs a **multi-stage
+Even a quick *"generate a document about X"* in chat runs a **multi-stage
 grounded pipeline** — it first gathers evidence with the right agents (code, web,
 memory, runtime), plans an outline, drafts section-by-section against that
-evidence, then does a review→revise pass — instead of one shallow pass. If the
+evidence, then does a review→revise pass. If the
 evidence comes back thin, low confidence triggers a deeper re-gather across more
 agent tiers before it commits to writing.
 
 ### 💻 Code
-A frontier-grade coding agent: describe a task and it plans it, decomposes it into
+A coding agent that checks its own work: describe a task and it plans it, decomposes it into
 a dependency graph, writes it, runs it in a sandbox, tests it, and repairs its own
 bugs — remembering fixes for next time. Plus examine-and-fix on your existing
 files (tiered scan → offer → verified, auto-reverting patch), project generation,
@@ -240,17 +240,16 @@ order. Works by voice or text.
 ### 🎯 Be proactive & self-aware
 A background daemon notices your patterns, **offers** to automate routines (never
 silently), builds your morning report, and surfaces things worth your attention —
-through a governed, approval-gated mission layer. On a 30-minute beat it also runs
-a **self-awareness/autonomy tick**: it watches its own code for changes, refreshes
-its self-model, and advances goals into proposals for your approval (observe-only /
-memory-write — nothing destructive runs unattended). Ask it about itself — *"what
+through a governed, approval-gated layer. Each time you step away it runs an
+**awareness and autonomy tick**: it looks its own code and this machine over for changes, refreshes
+its self-model, and moves its goals and tasks on (a step that could not be put back waits for your yes). Ask it about itself — *"what
 are you aware of"*, *"audit your identity"*, *"how does your cognition work"* — and
 the agents run the real audits and ELI **summarises** the grounded results, rather
 than dumping a report or guessing.
 
 ---
 
-## The workspace — your 12 main tabs
+## The workspace — your 14 main pages
 
 The pages are down the left, in a rail with each page's icon and colour (Ctrl+B narrows it to the
 icons). Pictures have their own application, **ELI Creation Station**; a picture asked for in the
@@ -266,12 +265,12 @@ chat is still made here.
 | 🔬 **Labs** | Scientific + developer workspace — 11 sub-tabs: Notebook, Memory & Conversations, Jupyter, Calculator, Physics, File Chat, Workspaces, Sim/IDE, **Orchestration**, **Test & Review**, **Training**. |
 | 🧩 **Coding** | Write, run, and have ELI fix/explain code. (All background jobs are listed in the Tasks tab.) |
 | 🗓️ **Tasks** | The single home for all background work — coding jobs + scheduled/overnight tasks (add, edit, cancel). |
-| 📄 **Report Builder** | Evidence-grounded, multi-stage document generation (promoted from Labs). |
+| 📄 **Report Builder** | Evidence-grounded, multi-stage document generation. |
+| 🔒 **Audit** | The tamper-evident record of what was done, and whether its chain is intact. |
+| 🔌 **Extensions** | Plugins, MCP servers and the marketplace: browse, install, permissions, sources. |
 | 🧪 **Experimental** | A read-only workbench over the `experimental/` folder — inventories prototype kits and opens their folders/READMEs. It never runs them. |
 | 🌍 **Eli's World** | The live embodied self-model — ELI's avatar moving through cognitive "rooms" as it reasons. |
-| ⚙️ **Settings** | 10 pages: Model, Runtime, Generation, Identity, Audio, Application, Agents, Gaze, Web Server, Advanced. |
-
-*(Orchestration, Test & Review and Training are Labs sub-tabs, not top-level tabs.)*
+| ⚙️ **Settings** | 11 pages: Models, Runtime, Generation, Reasoning, Identity, Audio, Application, Agents, Gaze, Web Server, Advanced. |
 
 ---
 
@@ -374,10 +373,9 @@ falling back to a run that takes days.
 
 ### Community plugins (Settings ▸ 🛒 Marketplace)
 
-ELI ships the client for a marketplace the **community** owns — anyone can host a
-registry and anyone can publish to it. ELI takes no cut, holds no keys, and vets
-nothing, so it never tells you a plugin is safe. What it does instead, before a
-single file reaches your disk:
+The **ELI Marketplace** is curated: every listing on it is read by the maintainer and signed, and ELI
+refuses one there that is not. You can add other registries too, which anyone can host; nobody reviews
+those, and ELI says so. Whichever one a plugin comes from, before a single file reaches your disk ELI:
 
 - confirms the download matches the checksum in the listing;
 - checks the signature, if the publisher signed it and you trust their key;
@@ -404,7 +402,7 @@ asleep.
 
 ### Custom agents that can be judged
 
-Creating an agent now means writing a small specification: what it is **for**, the
+Creating an agent means writing a small specification: what it is **for**, the
 instruction it runs on, **when** it should fire, and **how you would know it
 worked**. That last part is checks ELI can actually run, so an agent that fails its
 own test contributes nothing instead of quietly producing noise. Agents can be

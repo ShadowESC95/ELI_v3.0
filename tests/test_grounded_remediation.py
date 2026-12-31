@@ -251,7 +251,7 @@ def test_a_repair_step_the_shell_gate_refuses_is_reported_and_never_run(monkeypa
 
 @pytest.mark.parametrize("allowed", [None, "brew"])
 def test_the_commands_the_owner_said_yes_to_run_without_full_control(allowed, monkeypatch):
-    """His yes to the repair he was shown is the approval for exactly those commands (shell_gate's
+    """The owner's yes to the repair they were shown is the approval for exactly those commands (shell_gate's
     `approved`), with Full Control off and whatever ELI_ALLOWED_CMDS lists. A confirmed install was
     refused by the gate's only-reads rule, so no repair ELI offered could ever run."""
     monkeypatch.setattr("eli.execution.shell_gate._full_control", lambda: False)

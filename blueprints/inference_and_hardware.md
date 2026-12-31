@@ -86,7 +86,7 @@ is hardware-adaptive. Files in `eli/cognition/` and `eli/core/`.
 
 - **CPU runtime preflight (`core/llama_cpu_compat.py`)**: before the first native load, a cached
   smoke test (once per llama.cpp build and CPU) checks the runtime starts on this CPU. Prebuilt
-  wheels assume AVX-VNNI and SIGILL on older chips; the loader now reports that plainly instead of
+  wheels can assume AVX-VNNI and SIGILL on older chips; the loader reports that plainly instead of
   crashing. Only a definitive verdict blocks a load: an illegal instruction (SIGILL, or Windows'
   `0xC000001D`), cached; or, said and never cached, a file Windows refused (Smart App Control or an
   Application Control policy, `WinError 4551`), a missing library, or a build for another kind of
@@ -270,24 +270,16 @@ keeps no links, so a pack unpacks each library under its three names as three co
 on activation (`_link_library_copies`), as the libraries were built, and ELI had opened
 all three.
 
-- **`gpu_pack_looks_installed()`** is the trust-first check every normal boot
-  uses: marker file + backend metadata + native libs present on disk, no
-  subprocess, no GPU/driver contact. Only when this can't confirm the pack
-  does anything fall through to `gpu_pack_operational()`, which live-probes
-  offload in a throwaway subprocess — correct at install time, but a
-  transient driver hiccup or busy GPU used to make that live probe fail even
-  with a perfectly good pack installed, and any caller treating a failed
-  live probe as "not installed" deleted a working pack and re-downloaded it
-  on the very next launch. The cheap check is what stops that loop.
+- **A pack stays only when it started here and a card gave right answers with it** (`core/card_check.py`); when the first
+  one for a card does not, the next is tried. Later starts take the mark that leaves (`gpu_pack_looks_installed()`):
+  no process of its own, and no asking of the driver.
 - **`activate_gpu_pack_runtime()`** preloads native libs, purges cached
   `llama_cpp`, calls `llama_backend_init()`, and verifies offload in-process
   — so a pack that verified in a subprocess actually works in the AppImage
   GUI process (Intel Iris Xe Vulkan is the case that needed this).
 - `try_activate_gpu_pack()` (`gpu_pack_runtime.py`) delegates entirely to
   `activate_gpu_pack_runtime()`'s own (correctly cheap-first) gating rather
-  than duplicating a check — a duplicate with reversed operand order here used
-  to force the subprocess probe on every single GUI launch regardless of
-  whether the marker file already said the pack was good.
+  than duplicating a check.
 - Writes `runtime/gpu/.gpu_pack_ok` + `.gpu_pack.json` (backend, version) on
   success; respects `runtime/.gpu_choice` for CPU opt-out. A pack verified in its own process
   keeps its marker even when this process cannot switch to it; the next start will.

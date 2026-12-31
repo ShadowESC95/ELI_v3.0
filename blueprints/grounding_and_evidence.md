@@ -135,9 +135,8 @@ work" was answered "Could not open me a sense of how tides work").
 ## ELI's account of its own behaviour (`cognition/self_claims.py`, 2,534 lines)
 
 Routing, retrieval and escalation run before the model is called and never reach it, so asked
-"why did you search the web?" a model can only invent. Live, a 35B model blamed "vector search
-drift", offered a `verbose_media_logging` setting and an `action_logs` table that do not
-exist, and said "the audit trail is now active" for logging that was always on.
+"why did you search the web?" a model can only invent: settings and tables that do not exist, a
+log it says it has just switched on that was always on.
 
 - **The turn record.** Each turn notes what the pipeline did (`request_context.note_turn_fact`):
   the rule that routed it, a downgrade to chat, what retrieval found, whether it escalated to
@@ -294,8 +293,7 @@ exist, and said "the audit trail is now active" for logging that was always on.
 - **A day in a reply has to be a day with records.** For a question about a period, a sentence
   that puts something on a day with nothing recorded is dropped. "this morning", "earlier
   today", "yesterday" and "last night" are days too, and the message being answered does not
-  count as a record of its own day: asked about the past week, ELI had put Thursday's songs
-  down to "this morning" in the day's first conversation.
+  count as a record of its own day.
 - **The self-model says so too.** The live self-model line states that logging is always on
   (every action in the evidence ledger, every turn in the audit chain) and is not something a
   reply can change.
@@ -315,8 +313,7 @@ exist, and said "the audit trail is now active" for logging that was always on.
   is listed as unknown...", "my name is not listed") set nothing.
 - **Self-patch only patches what it can ground.** `generate_code_patch` extracts the target
   file from the error traceback; when a failure has no in-project file (e.g. an HTTP/connection
-  error, "No commands to run"), it used to ask the model anyway, which **invented** a path
-  (phantom `api_client.py`) that then failed to apply. It now returns `no_groundable_file` and
+  error, "No commands to run"), it returns `no_groundable_file` and
   routes the failure to goal-autogenesis / self-heal instead; when a file IS grounded it is
   **pinned** in the prompt so the model can't drift to a different path.
 - **What is plainly talk never reaches the resolver:** every rule reads a message first ("what's new?" is the news,
@@ -330,7 +327,7 @@ exist, and said "the audit trail is now active" for logging that was always on.
   message that does tell ELI to do something is held to `route_contracts.fits` (an action that changes
   something needs a sentence telling ELI to do it).
 - **Banter guard:** the `llm_intent` resolver occasionally maps playful input to a generative
-  action; the engine now downgrades GENERATE_SCRIPT/PROJECT/DOCUMENT/CODE_SOLVE to CHAT when the
+  action; the engine downgrades GENERATE_SCRIPT/PROJECT/DOCUMENT/CODE_SOLVE to CHAT when the
   text carries no create-intent keyword (real "write me a script" is preserved).
 - **Compact grounded synthesis carries a VOICE primer** (pulled live from the canonical persona)
   so factual/introspection answers sound like ELI without losing the EXACT-FACTS contract that
@@ -352,8 +349,8 @@ exist, and said "the audit trail is now active" for logging that was always on.
   about the world, not about ELI's memory (`EXPLAIN_MEMORY_RUNTIME` needs ELI as the subject or
   an unmistakable reference to its own stores). "how do i improve my memory" is about the
   user's own. A duration ("in 20 minutes") is not a complaint about speed.
-- **A word on its own is not the user's name.** A lone capitalised word set the name
-  ("Dublin", "Tuesday"). It does so only when ELI's last message asked what to call them.
+- **A word on its own is not the user's name.** A lone capitalised word ("Dublin", "Tuesday")
+  sets it only when ELI's last message asked what to call them.
 - **A day says what a request is about, not when to do it.** "plan a study session for
   tonight" and "check the weather for tomorrow" are answered now. A background job needs a
   clock time, a delay, "overnight", a named report, or a word that asks for it later
@@ -363,23 +360,16 @@ exist, and said "the audit trail is now active" for logging that was always on.
   forecast for the day named, not the current conditions; with no place it asks "Where?" once
   and remembers the answer for the session.
 
-## Deterministic reports are surfaced verbatim; examiner correctness
-- **Verbatim guard for deterministic grounded reports.** `_get_chat_response` now returns the
-  EXAMINE_CODE tiered report and the FILE_AUDIT file-count VERBATIM when they appear in the
-  evidence, and surfaces the FIX_FILE success event as a real outcome — instead of letting the
-  quick chat path re-narrate them. This killed three live confabulation classes: EXAMINE_CODE
-  inventing "findings" that were actually existing code comments; FILE_AUDIT inventing
-  files-with-bugs that don't exist; FIX_FILE narrating "I cannot fix" after it had already
-  written the file.
-- **Examiner correctness (`code_examiner.py`).** Tier-2 now drops pyflakes star-import noise
-  ("may be undefined, or defined from star imports" — ~800 false positives on the GUI → 0).
-  Tier-3 reviews the WHOLE file in line-correct windows (was only the first ~MAX_FILE_CHARS, so
-  god-files were ~90% unreviewed), each source line prefixed with its REAL number, and rejects any
-  finding citing a line outside the shown window (kills the "engine.py:132 undefined 'ov'"
-  hallucination class — line 132 is `or result.get("error")`).
-- **Routing:** "is there any issues with the files?" / "check the code for bugs" now route to
-  EXAMINE_CODE (the real examiner), not FILE_AUDIT; fix-intent ("fix the bugs in foo.py") stays
-  FIX_FILE.
+## Deterministic reports are shown as they are; the code examiner
+
+- **Word for word.** `_get_chat_response` returns the EXAMINE_CODE tiered report and the FILE_AUDIT file
+  count as they are when they appear in the evidence, and reports a FIX_FILE that wrote the file as done,
+  so a model never adds findings or files of its own to them.
+- **The examiner (`code_examiner.py`).** Tier 2 leaves out pyflakes' star-import noise. Tier 3 reviews the
+  whole file in windows whose lines carry their real numbers, and refuses a finding that cites a line
+  outside the window it was shown.
+- **Routing:** "are there any issues with the files?" and "check the code for bugs" go to EXAMINE_CODE;
+  "fix the bugs in foo.py" to FIX_FILE.
 
 
 ## News topic deepen (grounded, not guessed)

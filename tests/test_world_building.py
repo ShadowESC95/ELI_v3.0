@@ -171,7 +171,7 @@ def test_what_cannot_be_done_says_so(world):
 
 def test_the_user_may_take_away_what_the_world_made_and_eli_alone_may_not(world):
     """'Delete the sample cluster' was refused with "that one belongs to the world itself": the owner
-    may take away anything standing in his world, whoever made it. ELI's own building hand still
+    may take away anything standing in ELI's world, whoever made it. ELI's own building hand still
     takes away only what it built."""
     from eli.world.core.schemas import WorldEvent
     engine = local_world_bridge._get_engine()

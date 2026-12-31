@@ -1,5 +1,7 @@
 # Proposal — Total self-test coverage, a living test→report→ELI loop, and the road to "indistinguishable" ELI
 
+> **Historical record.** A plan, written 2026-06-07: what it proposes may have been built, changed or dropped since. How ELI is now: `blueprints/architecture.md`.
+
 *2026-06-07. Status: PROPOSAL. The only changes already made this turn are the
 test-suite upgrade + stale-test deletion + a results-document generator (all green,
 committed). Everything in §4–§6 is proposed, not done.*

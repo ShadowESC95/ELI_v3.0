@@ -1,5 +1,7 @@
 # Session — 2026-06-28: web app, ELI's smart-home, security hardening, routing & grounding
 
+> **Historical record** of 2026-06-28. Its figures and file names are those of that date. How ELI is now: `blueprints/architecture.md`.
+
 A consolidation of the work landed for the week ending 2026-06-28. All on `main`;
 full suite green at **7,019 passed / 42 skipped / 2 xfailed** (the 5 remaining reds are
 the in-progress `smart_home` plugin removal + one stale blueprint ref — pre-existing,

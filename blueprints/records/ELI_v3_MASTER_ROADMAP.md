@@ -1,5 +1,7 @@
 # ELI v3 — Master Roadmap
 
+> **Historical record.** A plan from before August 2026: what it proposes may have been built, changed or dropped since. How ELI is now: `blueprints/architecture.md`.
+
 *The single source of truth for ELI v3. Consolidates the vision, the frontier upgrade plan,
 and the ambient-home-mesh proposal into one coherent document: where ELI is, where the 2026
 frontier is, the concrete proposals, the moonshots nobody has built, and a unified delivery

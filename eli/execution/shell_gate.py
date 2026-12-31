@@ -959,8 +959,8 @@ def check_command(cmd: Union[str, Sequence[Any]],
     reads it, every command in it checked.
 
     ``approved`` is the exact command the owner said yes to, passed by the in-process caller
-    that asked him (a confirmed repair, say). It is never taken from an action's arguments.
-    When it is this very command, his yes stands for this one command in place of Full Control
+    that asked them (a confirmed repair, say). It is never taken from an action's arguments.
+    When it is this very command, that yes stands for this one command in place of Full Control
     and ELI_ALLOWED_CMDS: the executable denylist and the only-reads rule step aside (a
     confirmed ``python3 -m pip install x`` runs). The destructive patterns, a line that cannot
     be read and a file written by redirection are refused all the same.

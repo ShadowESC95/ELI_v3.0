@@ -17,9 +17,8 @@ your own evidence, and — uniquely — **improves its own source code and can e
 re-train its own brain on your conversations.** Unlike Siri, Alexa, or
 ChatGPT, nothing you say to ELI has to leave your house: it is **offline by
 default, enforced at the network socket itself**, with a switch *you* control.
-It is not a chatbot bolted onto a cloud API. It is ~216,162 lines of Python in `eli/` that
-form a complete **cognitive operating system for one person and one machine** — and, as of
-2026-06-28, a self-hosted **web app** that brings the same local brain (chat, a live
+It is not a chatbot bolted onto a cloud API. It is ~216,161 lines of Python in `eli/` that
+form a complete **cognitive operating system for one person and one machine** — and a self-hosted **web app** that brings the same local brain (chat, a live
 dashboard, ELI's own smart-home, multi-user accounts, a tamper-evident audit trail, shared
 research, and browser voice) to any device on your network. It is **proprietary commercial
 software**, licensed under the ELI End User Licence Agreement (`COMMERCIAL_EULA.md`): a purchased
@@ -139,33 +138,32 @@ and gets out of your way.**
 
 ## For the tech head: the architecture, accurately
 
-~216,162 lines of Python across 663 files (`eli/`). A real cognitive runtime — not an API
+~216,161 lines of Python across 663 files (`eli/`). A real cognitive runtime — not an API
 wrapper:
 
-- **Request pipeline.** A deterministic **router** (**244** executor `SUPPORTED_ACTIONS`,
-  **245** manifest capabilities; **215** routable) backed by a **model-grounded intent resolver** that
-  resolves anything the rules miss against that same catalogue (so near-miss
-  phrasings reach real actions instead of a blind chat) → a **gradient orchestrator**
+- **Request pipeline.** Readers for each kind of request, a sentence parser and a **model-grounded intent
+  resolver** choose among the same catalogue (**246** capabilities, **245** of them in the executor's
+  `SUPPORTED_ACTIONS`), so near-miss phrasings reach real actions instead of a blind chat → a **gradient orchestrator**
   (all CHAT modes) that composes a **15-agent bus** on a *dependency DAG*
   (topological layers, parallel where independent) with a **calibrated,
   weight-free confidence aggregator** (each agent's contribution = evidence
-  quality × payload density × a *learned* per-agent calibration) → a **12-stage
-  retrieval orchestrator** (HyDE query expansion → FAISS vectors + FTS5 keyword +
+  quality × payload density × a *learned* per-agent calibration) → **retrieval**
+  (HyDE query expansion → FAISS vectors + FTS5 keyword +
   knowledge-graph multi-hop BFS → hybrid merge → a heuristic rerank (lexical ×
   recency × importance; neural cross-encoder is the designed upgrade) → precise
-  context assembly) → one of **five genuinely multi-pass reasoning modes** (chain-of-
-  thought; self-consistency = N samples + a consensus pass; tree-of-thoughts =
-  branch/prune; constitutional = draft→critique; quick) → executor → a stacked
+  context assembly) → one of **five reasoning modes** (quick, a single pass; chain-of-thought;
+  self-consistency = N samples + a consensus pass; tree-of-thoughts =
+  branch/prune; constitutional = draft→critique), in a **12-stage pipeline** → executor → a stacked
   output-governance layer.
 
-- **Memory.** Nine SQLite stores (user / ELI's own memory and self-improvement / OS-index /
-  coding-bug-memory / calendar / documents / capability state / audit ledger / code index) + a FAISS vector index with a local embedder + a knowledge
+- **Memory.** Eight SQLite stores (user / ELI's own memory and self-improvement / its body: this machine
+  and its own source / coding-bug-memory / calendar / documents / capability state / audit ledger) + a FAISS vector index with a local embedder + a knowledge
   graph + turn-scoped working memory. Facts are **dynamic** — volatile
   project/interest facts age out unless reaffirmed. Hybrid recall blends vector,
   full-text, graph, and conversation, then reranks.
 
-- **Inference & hardware.** GGUF via llama.cpp, **fully model-agnostic** (chat
-  template auto-detected by model family — ChatML/Qwen, Llama-3, Mistral). A
+- **Inference & hardware.** GGUF via llama.cpp, **fully model-agnostic** (the
+  model's own chat template, read from its file). A
   hardware profiler auto-fits context/GPU-layers/batch to your machine with
   **adaptive fallback** (it steps context, batch and GPU layers down until the model fits). A user-tunable **synthesis prompt cap** keeps the small model
   from degenerating on oversized prompts — exposed in a GUI "Cognition" tab.
@@ -184,21 +182,21 @@ wrapper:
   probes** (plugin manager, memory, agent bus, data-integrity, recent failures).
 
 - **Perception & control.** faster-whisper STT with a wake-word voice gate and
-  output ducking; Kokoro TTS (Qwen3-TTS on a GPU); local vision-language models (a fast Moondream + a
-  primary VL, hot-swapped with the text model); webcam gaze (MediaPipe + a
+  output ducking; Kokoro TTS (Qwen3-TTS on a GPU); local vision-language models (any GGUF with its projector,
+  swapped with the text model when the card has no room for both); webcam gaze (MediaPipe + a
   calibration mapper + One-Euro smoothing at 10 Hz); OCR-based screen-element
   location; cross-platform OS control.
 
 - **Security.** Offline-by-default enforced at the **socket** (`netguard`,
-  fail-closed) plus a **fail-closed** command/path/app allowlist sandbox
-  (`SecurityManager`) — shell commands are *blocked by default* unless you
-  explicitly allow them. Custom agents are AST-validated and hash-trusted before
+  fail-closed) plus a command gate (`execution/shell_gate.py`) that reads every command in a line:
+  what only reads runs, what changes something waits for your yes, and destructive programs are refused
+  unless Full Control is on. Custom agents are AST-validated and hash-trusted before
   they can run. A crisis-guard steers the persona on self-harm signals.
 
 - **Extensibility.** A real plugin system (10 built-ins: weather, web, calendar,
   notes, pomodoro, document-reader, web-automation, system-stats,
   media, TTS) with install/enable/disable, plus user-created custom agents that
-  register live. `capability_sync` keeps the 245-capability manifest *measured*
+  register live. `capability_sync` keeps the 246-capability manifest *measured*
   against the actual code, not asserted.
 
 ---
@@ -207,7 +205,7 @@ wrapper:
 
 **Fully real, load-bearing today:** local model-agnostic inference; offline-by-
 default socket enforcement; persistent adaptive memory (vector + FTS + graph);
-the 15-agent calibrated ensemble; the 5 multi-pass reasoning modes; OS control;
+the 15-agent calibrated ensemble; the 5 reasoning modes; OS control;
 vision; gaze; STT/TTS; the deterministic self-introspection layer; the coding
 agent (plan → search → verify → repair → bug-memory); safe self-patching; the
 evidence-disciplined Report Builder; proactive briefings + habit offers; plugins
@@ -276,16 +274,11 @@ frontier coder), `memory.md`, `security.md`, `inference_and_hardware.md`,
 
 ## Plugins, agents and training in one paragraph
 
-This release is about **reach, not invention**: four subsystems that already existed
-in full became usable. The LoRA trainer gained the GUI its own code always said it
-had, plus the review interface its safety contract required — it had never been able
-to train, because 615 candidate rows sat at 0 approved with no way to approve one. The
-eval harness, previously terminal-only, appeared in the app. Plugins stopped being
-arbitrary Python executed in ELI's process and became declared, verified, scanned and
-permission-gated, behind a marketplace the community owns rather than one ELI's author
-controls. And custom agents stopped being a name plus a free-text persona and became a
-specification with an objective, a prompt, triggers and success criteria that can
-actually be measured.
+The **Training** tab drives the LoRA trainer and holds the review its safety contract requires: nothing
+is trained on a conversation nobody approved. The **evaluation board** runs in the app. **Plugins** are
+declared, verified, scanned and permission-gated, from a curated marketplace and any registry you add
+yourself. A **custom agent** is a specification with an objective, a prompt, triggers and success
+criteria that can be measured.
 
 The through-line is refusing to overstate: a scanner that could not run never counts
 as a pass, an unsigned plugin is called unverified rather than fine, the training tab

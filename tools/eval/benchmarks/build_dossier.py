@@ -7,7 +7,7 @@ Reads, for each model:
   - bakeoff.jsonl            → wall-time + sec/example
 Computes derived metrics (avg generation length = a thinking-verbosity proxy),
 renders matplotlib charts, and writes a scientific markdown dossier into
-blueprints/ with the charts embedded and a full per-question appendix.
+blueprints/records/ with the charts embedded and a full per-question appendix.
 
 Usage:
   python tools/eval/benchmarks/build_dossier.py \
@@ -28,7 +28,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
 LM = REPO / "artifacts" / "eval" / "benchmarks" / "lm_eval"
-OUT = REPO / "blueprints"
+OUT = REPO / "blueprints" / "records"
 ASSETS = OUT / "model_bakeoff_assets"
 
 SPECS = {

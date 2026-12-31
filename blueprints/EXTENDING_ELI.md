@@ -232,6 +232,5 @@ fork it: the core stays domain-blind.
   vanishes and the capability surface is always diff-able.
 - **One feature per commit**, verified green, revertible.
 
-See also: `MONOLITH_DECOMPOSITION_MAP.md` (where every family lives),
-`executor_decomposition.md` (the registry design), `REFACTOR_LOG_V3.md`,
-`eli/execution/effectors/README.md`.
+See also `eli/execution/effectors/README.md`, and for how it came to be `records/MONOLITH_DECOMPOSITION_MAP.md` and
+`records/executor_decomposition.md`.

@@ -36,15 +36,8 @@
 
 ### v2.3.97 highlights
 
-- **Platform matrix** (§1.1): single reference for GPU detection, installer path, release artifact, and known limits per OS.
-- **Android headless profile** (`eli.setup.platform_profile`): unified installer routes Termux to `scripts/install_android.sh` with terminal progress UI.
-- **WoA arm64 release scoping** (`build_packages.sh`): `windows-arm64-lean`, `windows-arm64`, `wheelhouse-arm64` targets for Snapdragon laptops.
-
-### v2.3.96 highlights
-
-- **Unified GUI installer** (`eli.setup.unified_installer`): single dialog for install backend + post-install asset stages + launch; parses `[ELI-PROGRESS]` markers from shell installers.
-- **Integrated GPU layer display**: startup hardware optimizer and GUI model loader show **honest GPU layer counts** based on free VRAM (not total), with force-override env vars documented in §9. Installer copy explicitly states: *"Your GPU layer count will reflect reality this time."*
-- **Cross-platform install backend** (`eli.setup.install_backend`): streams `install.sh` (Unix) or `install.ps1` (Windows) into Qt progress signals.
+- **Shell env fix** (`scripts/fix_eli_shell_env.sh`): installs the `eli-v2` / `eli2` commands for this checkout and clears stale `ELI_PROJECT_ROOT` / ELI_v2 `PYTHONPATH` exports (and an `alias eli=` that points here) when multiple checkouts coexist; wired from `install.sh` post-install.
+- **Installation docs** (`first time Installation/INSTALLATION_GUIDE.md`): the beginner's guide: which download, and what setup installs.
 
 After install, daily use:
 
@@ -67,10 +60,10 @@ Authoritative map of what ELI v3 supports today on each host class. Use this whe
 | **Windows x64** | x86_64 | `desktop` | `ELI_Setup.bat` / `install.ps1` | CUDA when NVIDIA + wheel available; AMD/Intel → CPU or manual Vulkan build | Registry/CIM GPU names | `ELI_v3-*-windows-portable.zip`, `-Setup.exe` |
 | **Windows on ARM (WoA)** | arm64 | `windows_woa` | Same as Windows; lean arm64 zip | **No CUDA wheels** on arm64; Qualcomm Adreno unified memory; Vulkan experimental | “Snapdragon Adreno” + batch ≤ 32 | `ELI_v3-*-windows-arm64-portable.zip` (**experimental**, `build_packages.sh windows-arm64-lean`) |
 | **Qualcomm Snapdragon laptop** | arm64 | `windows_woa` or Linux ARM | Per OS row above | Adreno via Vulkan (llama.cpp); **not** Hexagon NPU/QNN | Shared RAM budget, integrated flag | WoA zip or Linux source install |
-| **Intel Iris Xe / UHD** | x86_64 | `desktop` | `install.sh` | Vulkan offload optional; CPU reliable | “Intel Iris Xe” / fit count, not 0 | Any desktop release |
-| **AMD APU** | x86_64 | `desktop` | `install.sh` | ROCm if `/dev/kfd`, else Vulkan via amdgpu | “AMD APU” shared-memory fit | Any desktop release |
+| **Intel Iris Xe / UHD** | x86_64 | `desktop` | any | Vulkan, used when the card check passes, else the processor | “Intel Iris Xe” / fit count, not 0 | Any desktop release |
+| **AMD APU** | x86_64 | `desktop` | any | Vulkan | “AMD APU” shared-memory fit | Any desktop release |
 | **Android / Termux** | arm64 | `android` (headless) | `python -m eli.setup --full-install` or `scripts/install_android.sh` | **CPU only** — source-build llama-cpp | N/A (no GPU layers) | No store bundle; clone + Termux script |
-| **Raspberry Pi / SBC** | arm64 | `desktop` (CPU) | `bash install.sh --cpu-only` | CPU only unless vendor adds detection | CPU-only | No dedicated Pi artifact |
+| **Raspberry Pi / SBC** | arm64 | `desktop` | `bash install.sh` | Vulkan where the board's driver passes the card check, else the processor | As the card reports | No dedicated Pi artifact |
 | **Hexagon NPU / QNN** | any | — | — | **Not supported** in ELI GGUF stack | — | Requires separate Qualcomm SDK path |
 
 ### Profile routing (`eli.setup.platform_profile`)
@@ -292,23 +285,12 @@ flowchart TD
 
 ---
 
-### `test_eli_wiring.sh`
-
-| | |
-|---|---|
-| **Path** | `/test_eli_wiring.sh` |
-| **When to use** | Quick CI/local wiring smoke test from repo root. |
-| **What it does:** Checks critical dirs; imports core modules; tests `route()` samples; executor smoke (TIME, DATE, LIST_CAPABILITIES); verifies grounding gate, script guard, world model, proactive daemon. |
-| **Exit codes:** `1` on any failure; `0` all passed. |
-
----
-
 ## 4. `scripts/` Directory
 
 All shell scripts under `scripts/` (28 files). Paths relative to repository root.
 
 
-### `scripts/eli_setup.sh` — **Primary first-time setup (v2.3.96)**
+### `scripts/eli_setup.sh` — first-time setup
 
 | | |
 |---|---|
@@ -405,24 +387,6 @@ Opens a command in a detected terminal emulator (GNOME/KDE/XFCE/…); holds wind
 ### `scripts/package_desktop_app.sh`
 
 Builds `dist/app_packages/ELI_v3-<ver>-linux-portable.tar.gz` via git archive; embeds `INSTALL_ELI.sh`, `RUN_ELI.sh`, `ELI_Setup.sh`. A starter model when `models/` holds one ELI may pass on: the catalog's smallest chat model whose licence is permissive (`scripts/asset_release_policy.py --starter`; `ELI_STARTER_MODEL` picks one by hand, held to the same licence). `--with-assets` adds only what the asset release may publish, and every model in the package gets its licence beside it (`--licences`). Options: `--with-assets`, `--skip-wheel`.
-
----
-
-### `scripts/build_v2_release.sh`
-
-Wrapper: `SKIP_TESTS=1 package_desktop_app.sh`.
-
----
-
-### `scripts/build_grandma_release.sh`
-
-Portable tar + AppImage + publish instructions.
-
----
-
-### `scripts/sync_build.sh`
-
-Rsync `eli/`, `api/`, `config/` into existing portable staging tree. `--dry-run` supported.
 
 ---
 
@@ -561,7 +525,7 @@ Default → GUI (`eli.gui.app`). Flags: `--headless`, `--trust-agent`, `--licens
 
 ### `eli/gui/app.py`
 
-Hardware-aware launcher: detects free VRAM via `eli.core.hardware_profile`, model discovery, GPU layer budgeting, spawns main Pro GUI. **v2.3.96:** integrated display of fitted GPU layers in startup/load probe output.
+Hardware-aware launcher: detects free VRAM via `eli.core.hardware_profile`, model discovery, GPU layer budgeting, spawns main Pro GUI.
 
 ### `python -m eli.core.init_data`
 
@@ -603,7 +567,7 @@ Calls `multiprocessing.freeze_support()` first; clears `QT_STYLE_OVERRIDE`.
 
 Post-install GPU acceleration for frozen builds. CPU llama-cpp ships in bundle; CUDA/Vulkan wheels download to `<ELI root>/runtime/gpu/llama_cpp` and shadow bundled copy on next launch.
 
-**Invoke:** `ELI --install-gpu-pack [--vulkan] [--force]`
+**Invoke:** `ELI --install-gpu-pack [--vulkan|--cuda] [--force]`
 
 Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-packs` GitHub release, built by `.github/workflows/gpu-packs.yml` at the bundled runtime's exact version (the abetlen CUDA index only when it has that version), Apple Metal (built-in).
 
@@ -1500,7 +1464,7 @@ Symptoms gathered from installer logic, startup repair paths, and field reports.
 
 ### Intel Iris Xe garbled GPU output
 
-**Fix:** `export GGML_VK_DISABLE_F16=1` before launch; or use CPU build.
+**Fix:** from v2.5.58 the card check finds this and leaves the card out. On an older version `export GGML_VK_DISABLE_F16=1` before launch.
 
 ### Legacy system ELI conflicts
 
@@ -1521,8 +1485,8 @@ Symptoms gathered from installer logic, startup repair paths, and field reports.
 | `install.ps1` / `install.bat` | Install (Windows) |
 | `eli.sh` | Launch |
 | `build_packages.sh` | Release |
-| `eli_diagnose.sh` / `eli_diag.sh` | Diagnostic |
-| `run_tests.sh` / `test_eli_wiring.sh` | Test |
+| `eli_diagnose.sh` | Diagnostic |
+| `run_tests.sh` | Test |
 | `scripts/eli_setup.sh` | **First-time setup** |
 | `scripts/eli_launch.sh` | Launch |
 | `scripts/eli_serve.sh` | Server |

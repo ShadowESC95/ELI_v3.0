@@ -26,8 +26,7 @@ train **any** model you pick into a GGUF.
    (`persona_updater` + overlay + the per-turn memory brief). You fine-tune the **stable layer
    only**: ELI's *voice / manner* and its *behavioral contracts* (No-Fake-Actions, grounding,
    dry register). You do **not** train in user facts, memories, dates, or a fixed persona
-   prompt. The old `models/extract_training_data*.py` dumped `memories[-50:]` in as system
-   prompts — that froze state. The new `extract_eli_dataset.py` deliberately does not.
+   prompt. `extract_eli_dataset.py` leaves them out.
 2. **LoRA, not full fine-tune.** A full fine-tune of an 8B model needs ~60–100 GB VRAM. LoRA
    trains tiny low-rank adapters (<1% of params) on top of a frozen 4-bit base → fits 8 GB. For
    a *style/voice* shift (what we want), LoRA is not a compromise — it's the right tool.
@@ -270,7 +269,7 @@ export BASE_LOCAL="training/base/$(basename "$BASE")"
 
 ## Appendix — the guided path
 
-Everything above remains the rigorous manual route, and it is still the one to read
+Everything above is the manual route, and the one to read
 if you want to understand what is happening. The same pipeline is also
 driven from **Labs ▸ 🎓 Training**, which is the recommended path on an unfamiliar
 machine because it *reports* rather than assumes.
@@ -284,9 +283,9 @@ finishes.
 
 **Step 2 — Target.** Declare a target against any local HF base. The family is read
 from the model's own `config.json`; you do not have to know it. Built-in targets are
-listed and cannot be deleted. This replaces editing `ALLOWED_TARGETS` in source.
+listed and cannot be deleted.
 
-**Step 3 — Data.** The review queue — the step that was previously impossible.
+**Step 3 — Data.** The review queue.
 Candidates are mined from your own stored conversations, triaged (obvious rejects
 removed, questionable rows flagged), and then approved, edited or rejected by you.
 "Approve all clean rows" handles the bulk; the flagged remainder is the part that

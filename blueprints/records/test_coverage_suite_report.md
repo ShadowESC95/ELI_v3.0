@@ -13,7 +13,7 @@ areas, the GUI-recovery effort, the documented exclusions, and how to reproduce 
 number.
 
 Reproducible via `scripts/coverage_full.sh`; methodology in
-[`docs/COVERAGE.md`](../docs/COVERAGE.md). Measured on the real interpreter
+[`docs/COVERAGE.md`](../../docs/COVERAGE.md). Measured on the real interpreter
 (`.venv/bin/python`), 2026-07-03.
 
 ---

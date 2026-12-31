@@ -1,5 +1,7 @@
 # Blueprint — ELI Home Server: Frontier Roadmap (Home · Work/Enterprise · Research)
 
+> **Historical record.** A plan, written 2026-06-28: what it proposes may have been built, changed or dropped since. How ELI is now: `blueprints/architecture.md`.
+
 *Status: living roadmap. Updated 2026-06-28 (original 2026-06-26).*
 *Framing: GAP ANALYSIS. ELI already has a local FastAPI server (`api/server.py`) with an
 embedded dashboard PWA, a 12-stage cognition pipeline, a 15-agent DAG bus,

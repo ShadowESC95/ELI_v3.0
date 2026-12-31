@@ -1,5 +1,7 @@
 # ELI v3 — Frontier Roadmap & Proposals
 
+> **Historical record.** A plan from before August 2026: what it proposes may have been built, changed or dropped since. How ELI is now: `blueprints/architecture.md`.
+
 *A full-system upgrade plan. For each of ELI's current capabilities (per the User Manual) this
 maps **where it is today → where the 2026 frontier is → the concrete v3 proposal → the
 mechanism → a worked example → effort/risk**. It then adds genuinely-new capabilities v2

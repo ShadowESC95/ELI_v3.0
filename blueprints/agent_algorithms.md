@@ -4,9 +4,8 @@
 > `_aggregate_confidence` and `critic`'s corroboration score both gained a query-relevance
 > term (ported from v2).
 
-Your framing is the right lens: **the DAG structures the reasoning steps; RAG is
-the engine that pulls the raw information during those steps.** ELI maps onto
-this cleanly —
+**The DAG structures the reasoning steps; retrieval (RAG) pulls the raw information during
+those steps:**
 
 - **DAG layer (structure):** the `AgentOrchestrator` 12-stage pipeline + the
   `AgentBus` topological layers (`eli/core/dag.py`) + the coding subtask DAG.
@@ -145,7 +144,7 @@ scores as highly as an on-topic one. Env `ELI_AGENT_BUS_RELEVANCE_GATE` disables
 
 ---
 
-## How the DAG sequences the RAG (your "search → summarize → check")
+## How the DAG sequences the RAG ("search → summarize → check")
 
 1. **Route** → action + reasoning mode.
 2. **`AgentOrchestrator`** runs for **all CHAT modes** (gradient depth) and for non-CHAT
@@ -159,15 +158,9 @@ scores as highly as an on-topic one. Env `ELI_AGENT_BUS_RELEVANCE_GATE` disables
 5. **Coding tasks** decompose into a **subtask DAG** (`plan_graph`) and heavy ones
    run on **background workers** — see `dag.md` + `background_tasks.md`.
 
-That is the literal realisation of "DAG structures the autonomous reasoning steps
-while RAG pulls the raw information."
-
 ---
 
-## Aspirational next steps (genuinely novel combinations)
-
-These are the "never-before-put-together" moves the current architecture is one
-step away from:
+## Not built
 
 1. **Bias/verification agent as an explicit DAG layer.** ✅ **Shipped** — this is now the
    `critic` agent (#15 above): it depends on the retrievers (`memory`/`system`/
@@ -177,7 +170,7 @@ step away from:
 2. **A `web` retriever agent** (WEB_SEARCH as a first-class RAG node) so external
    retrieval joins memory/KG/file_code in the same layer, with the verify layer
    cross-checking sources.
-3. **Calibration-aware selection.** The bus already learns per-(agent,action)
+2. **Calibration-aware selection.** The bus already learns per-(agent,action)
    calibration; feed it back into *selection* so chronically-zero agents are
    dropped from the DAG for that action (closes the learned-trust/unlearned-
    selection gap noted in `orchestration_and_agents.md`).
@@ -185,7 +178,7 @@ step away from:
    agents' `self_improvement` failure log are two halves of one "what went wrong
    and how we fixed it" store — merging them gives ELI a single experiential
    memory across chat and code.
-5. **Orchestrator stage-dict → typed `ExecutionPlan` DAG.** Fold the engine's rich
+4. **Orchestrator stage-dict → typed `ExecutionPlan` DAG.** Fold the engine's rich
    stage plan into `ExecutionPlan.steps` as a true DAG so one plan type drives the
    whole pipeline end-to-end.
 
@@ -223,9 +216,7 @@ Three properties worth stating:
   criteria — the fraction of checks its output actually passed.
 - **Failing its own test yields no evidence.** `data["content"]` is emptied when the
   verdict fails, so a misbehaving custom agent cannot feed unchecked text into the
-  bus's evidence fusion. This directly addresses the long-standing weakness that
-  evidence density "only counts known keys", by making the agent's own contract the
-  arbiter.
+  bus's evidence fusion: the agent's own contract is the arbiter.
 
 Because a spec contains no code, `SpecAgent` bypasses the custom-agent trust chain
 entirely — there is nothing to hash, scan or approve.

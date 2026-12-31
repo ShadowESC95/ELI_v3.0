@@ -261,7 +261,7 @@ A large, feature-dense STT module:
   `_eli_fast_command_alias` (maps spoken phrases to commands),
   `_is_safe_direct`/`_allow_direct_chat` (gates which utterances bypass to chat).
 - ALSA stderr suppression to keep the console clean.
-- **Duration-adaptive end-of-phrase pause** (`_listen_adaptive_pause`, 2026-06-08) —
+- **Duration-adaptive end-of-phrase pause** (`_listen_adaptive_pause`) —
   stock `sr.listen()` reads `pause_threshold` once per phrase, so one value can't be
   both snappy for commands and tolerant of long dictation. A faithful copy of sr's
   capture with a single dynamic condition: short commands finalise after
@@ -283,7 +283,7 @@ A large, feature-dense STT module:
   voice needs a lower score and any other a higher one (`WakeDetector.threshold_for`). **Per-turn tone hook** — on a real command, `voice_profile.classify_tone` is
   run and published on a side-channel for cognition (below).
 
-## Wake word (`wakeword.py`, 2026-06-08) — self-trained, robust over music
+## Wake word (`wakeword.py`) — self-trained, robust over music
 
 Transcription-based wake matching can't hear "computer" over loud music (whisper
 transcribes the music). Instead ELI **trains its own** detector, 100% locally:
@@ -327,7 +327,7 @@ transcribes the music). Instead ELI **trains its own** detector, 100% locally:
   times (14 as an unknown voice). A guest saying the wake word was accepted 12 / 12 times by the
   stand-in either way: its features do not tell speakers apart, which the real speaker_id does.
 
-## Voice profile + tone (`voice_profile.py`, 2026-06-08) — foundation for emotion
+## Voice profile + tone (`voice_profile.py`)
 
 Deliberately SEPARATE from the wake word — this is *how* the user speaks, the basis for
 tone/emotion and question-vs-statement:
@@ -390,7 +390,7 @@ in `expression_state` (priority: thinking > speaking > tone):
   `thinking` around `is_generating`).
 - Otherwise it shows the current expressed tone. Pure-Qt, embedded in the world panel.
 
-## Emotional memory + proactive check-in (`cognition/emotion_timeline.py`, v2.1.31)
+## Emotional memory + proactive check-in (`cognition/emotion_timeline.py`)
 
 `tone_adaptor` shades the *current* reply and then forgets: the acoustic read lives in a
 12-second slot, the semantic read is recomputed from the last utterance. That makes ELI
@@ -409,7 +409,7 @@ in `expression_state` (priority: thinking > speaking > tone):
   explainable too.
 - **Two surfacing paths.** In-conversation, `evidence_block()` is folded into the system
   prompt and **the model decides whether and how to raise it** — the wording is ELI's, never
-  a template (see [ELI No Hard-Coded Responses]). Unprompted, the proactive daemon runs the
+  a template. Unprompted, the proactive daemon runs the
   same assessment on its tick, LLM-synthesises an opener from the evidence, and pushes an
   `emotion_checkin` onto the suggestion queue (+ a pending proposal so a plain "yes" routes).
   With no resident model the daemon emits **nothing** rather than a canned line.

@@ -6,7 +6,8 @@
 
 **Version:** 3.0.202
 
-## What the wizard installs (core)
+**The apps** (`.exe`, Windows zip, `.dmg`, AppImage) hold everything but two things, which they offer
+on the first start: the graphics engine for your card and a chat model that fits your memory.
 
 Env + llama-cpp (CPU/CUDA/Vulkan/Metal by hardware; on the portable Linux package and a git clone, ELI's own pinned build compiled from `packaging/llama_source.py`, which needs a connection to github.com once) + databases + **nomic** + **Kokoro/Whisper** + starter **chat GGUF**. Those stages **hard-fail** until present. Desktop shortcuts where supported. OS extras (mpv, OCR, …) are best-effort.
 

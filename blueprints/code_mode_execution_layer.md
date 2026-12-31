@@ -1,15 +1,13 @@
-# Blueprint — Code-Mode Execution Layer for ELI (gap analysis)
+# Code mode: a small program that calls ELI's own actions
 
 > Restricted exec gated on Full Control; `api.call()` facade.
 
-*Status: draft. Date: 2026-06-11.*
-*REVISED after auditing the codebase: an earlier version of this doc proposed building
-machinery ELI already has. This version is a GAP ANALYSIS — what exists, and the small
-genuine delta — not a greenfield design. Original ELI work throughout; the only outside
-idea is the general principle of deterministic gating, which ELI already implements its
-own way.*
+**Reach.** Code mode runs only with **Full Control on**, and only when it is asked for by name:
+`CODE_SOLVE` with `args.code_mode` (or `args.execute_via_eli`) set. The router never chooses it by
+itself for a request in chat. `CODE_SOLVE` without it is the coding agent (`coding_agent.md`), which
+writes a script and tests it in a separate process.
 
----
+## The parts
 
 ## BUILT (2026-06-11)
 

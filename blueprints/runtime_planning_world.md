@@ -36,10 +36,10 @@ the live system:
 > the prime consolidation target — it should collapse to a handful of well-named
 > modules with clear ownership of "who produces the final string."
 
-## Planning / proactive (`eli/planning/`, 5.2k LOC)
+## Planning / proactive (`eli/planning/`, 5.4k LOC)
 
 Background cognition + goal/queue machinery:
-- `proactive_daemon.py` (1.6k) — the **self-improvement / proactive** loop. Uses
+- `proactive_daemon.py` (1.4k) — the **self-improvement / proactive** loop. Uses
   a two-DB split: reads user-facing memory/conversation from the **user DB**,
   writes proactive observations/improvements/errors to the **agent DB** (keeps
   ELI's own machinations out of user recall). Background thread.
@@ -307,7 +307,7 @@ The substrate behind ELI's emergent self-state (autonomy pressure, awareness,
     append of each process plus every 250 thereafter — the per-process counter
     alone meant a short session never trimmed at all.
 
-## Tools (`eli/tools/`, 6.1k LOC)
+## Tools (`eli/tools/`, 5.9k LOC)
 
 - `image_engine/` (the package under `eli/tools/image_engine/image_engine/`: `service.py`,
   `visual_core.py`, `plotting.py`, `prompt_compiler.py`, `quality.py`, `project_analyzer.py`,
@@ -316,9 +316,7 @@ The substrate behind ELI's emergent self-state (autonomy pressure, awareness,
 - **Weak / watch:**
   1. **`runtime/` over-fragmentation** — ~15 overlapping response/introspection
      modules. Highest-value consolidation in the project after the god-files.
-  2. **Image-engine duplication — RESOLVED** — the shadowed standalone module was
-     deleted; only the `tools/image_engine/` package remains.
-  3. The planning queues (`goal_store`/`proposal_queue`/`attention_queue`/
+  2. The planning queues (`goal_store`/`proposal_queue`/`attention_queue`/
      `jobqueue`) overlap conceptually and could likely unify into one
      work-queue abstraction.
   4. Plugin registry points at an `eli-plugins/registry` GitHub URL — fine as

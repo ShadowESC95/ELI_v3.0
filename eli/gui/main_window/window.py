@@ -858,7 +858,6 @@ def main():
             log.debug("[ELI] No models installed. GUI will launch without a model loaded.")
 
     window = EliMainWindow()
-    window._debug_boot_ts = time.time()
     window.show()
 
     window.status_label.setText('🔴 Model not loaded')

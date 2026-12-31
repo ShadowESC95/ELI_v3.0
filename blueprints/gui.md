@@ -1,38 +1,40 @@
 # ELI GUI
 
-`eli/gui/` — 28.2k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6 desktop app (with a
+`eli/gui/` — 26.9k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6 desktop app (with a
 Qt-binding compat shim), plus a first-boot launcher and a large scientific
 "Labs" workspace.
 
 ## Tab map
 
+The window builds 14 pages in this order (`_mixins/tabs.py::init_ui`), shown in a rail down the left with an icon and a
+colour each (`design.page_look`; Ctrl+B narrows it to the icons):
+
 ```mermaid
 flowchart TD
-    W([ELI Pro window]) --> T{main tabs}
+    W([ELI window]) --> T{main pages}
     T --> Chat[Chat]
-    T --> Pro[Proactive · 6 sub-tabs]
-    T --> Img[Images]
+    T --> Pro[Proactive · Suggestions · Summaries · Insights ·<br/>Habits · Self-Improve · Memory]
     T --> QA[Quick Actions]
     T --> Scr[Screen]
     T --> Fil[Files]
+    T --> Labs[Labs · 11 sub-tabs]
     T --> Cod[Coding]
     T --> Tsk[Tasks · what ELI works through by itself, and all background jobs]
     T --> Rep[Report Builder]
-    T --> Ide[IDE]
-    T --> Ext[Extensions]
     T --> Exp[Experimental · read-only workbench]
     T --> Wld[Eli's World]
-    T --> Set[Settings · Model · Runtime · Generation ·<br/>Identity · Audio · Application ·<br/>Agents · Gaze · Web Server · Advanced]
-    T --> Labs[Labs · 11 sub-tabs]
-    Labs --> L1[Notebook · Memory · Jupyter · Calculator · Physics]
+    T --> Aud[Audit]
+    T --> Ext[Extensions]
+    T --> Set[Settings · Models · Runtime · Generation · Reasoning ·<br/>Identity · Audio · Application ·<br/>Agents · Gaze · Web Server · Advanced]
+    Labs --> L1[Notebook · Memory & Conversations · Jupyter · Calculator · Physics]
     Labs --> L2[File Chat · Workspaces · Sim/IDE]
     Labs --> L3[Orchestration · Test & Review<br/>dev/diagnostic tools]
     Labs --> L4[Training · LoRA wizard]
-    Set --> S2[Marketplace · the Extensions tab opened at Browse]
+    Set --> S2[Advanced dialog · Agents · Models · Cognition ·<br/>Marketplace · Self-Upgrade]
     Ext --> E1[Overview · Browse · Installed · Permissions ·<br/>MCP servers · Sources · Settings]
 ```
 
-### Marketplace and training additions
+### Training, marketplace and evaluation
 
 | Surface | Where | What it is |
 |---|---|---|
@@ -46,25 +48,25 @@ flowchart TD
 | File | LOC | Role |
 |---|---:|---|
 | `app.py` | 323 | launcher, load plan for the chosen model, entry `main()` |
-| `main_window/window.py` | 1178 | `EliMainWindow` and `main()`, composed from the mixins below |
-| `main_window/_mixins/settings_model.py` | 3131 | settings pages and model loading |
-| `main_window/_mixins/chrome_io.py` | 2095 | window chrome, input/output plumbing |
-| `main_window/_mixins/tabs.py` | 1675 | builds the main tabs |
-| `main_window/_mixins/conversation.py` | 1268 | chat turn handling; commands that need no model (`_run_now`) |
-| `main_window/_mixins/features.py` | 910 | feature toggles and panels |
-| `main_window/models.py` | 315 | `LocalModelManager`, `OllamaModelManager` |
-| `main_window/adapters.py` | 260 | `CentralMemoryAdapter`, `ExecutorBridge` |
+| `main_window/window.py` | 896 | `EliMainWindow` and `main()`, composed from the mixins below |
+| `main_window/_mixins/settings_model.py` | 2836 | settings pages and model loading |
+| `main_window/_mixins/chrome_io.py` | 1829 | window chrome, input/output plumbing |
+| `main_window/_mixins/tabs.py` | 1257 | builds the main tabs |
+| `main_window/_mixins/conversation.py` | 1502 | chat turn handling; commands that need no model (`_run_now`) |
+| `main_window/_mixins/features.py` | 911 | feature toggles and panels |
+| `main_window/models.py` | 203 | `LocalModelManager`, `OllamaModelManager` |
+| `main_window/adapters.py` | 106 | `CentralMemoryAdapter`, `ExecutorBridge` |
 | `main_window/widgets.py`, `_common.py` | 450, 555 | shared widgets and helpers |
 | `labs/` (16 modules) | 5.8k | the Labs sub-tabs; `report_tab.py` is the largest (3212) |
-| `panels/startup.py` | 2186 | guided first boot: hardware, model pick or download, tuning |
-| `panels/settings.py` | 652 | settings dialog: Agents, Models, Cognition, Marketplace, Self-Upgrade |
-| `tabs/extensions_tab.py` | 2024 | Extensions tab: plugins, MCP servers and the marketplace; the same widget is the Settings ▸ Marketplace page |
-| `tabs/training_tab.py` | 841 | Labs ▸ Training, the LoRA wizard |
-| `panels/permission_dialog.py` | 232 | plugin consent dialog and its thread bridge |
-| `docks/operator_console_dock.py` | 294 | operator console dock |
-| `widgets/ollama_model_selector.py` | 124 | Ollama in the toolbar: its on/off switch and its models |
+| `panels/startup.py` | 1987 | guided first boot: hardware, model pick or download, tuning |
+| `panels/settings.py` | 628 | settings dialog: Agents, Models, Cognition, Marketplace, Self-Upgrade |
+| `tabs/extensions_tab.py` | 2029 | Extensions tab: plugins, MCP servers and the marketplace; the same widget is the Settings ▸ Marketplace page |
+| `tabs/training_tab.py` | 816 | Labs ▸ Training, the LoRA wizard |
+| `panels/permission_dialog.py` | 230 | plugin consent dialog and its thread bridge |
+| `docks/operator_console_dock.py` | 296 | operator console dock |
+| `widgets/ollama_model_selector.py` | 118 | Ollama in the toolbar: its on/off switch and its models |
 | `widgets/ollama_setup.py` | 257 | Ollama's set-up window: start, stop, address, models |
-| `widgets/command_bar.py` | 67 | the commands of ELI's that wait for the owner, over the message box, with Run and Dismiss |
+| `widgets/command_bar.py` | 68 | the commands of ELI's that wait for the owner, over the message box, with Run and Dismiss |
 | `license_dialog.py` | 292 | licence activation and purchase dialogs |
 | `off_thread.py` | 41 | blocking work off the window's thread |
 
@@ -96,32 +98,16 @@ live beside it and are application logic, not just UI:
 
 Threading: every long-running worker in this file marshals results back to
 the GUI thread via a class-level `pyqtSignal` connected with an explicit
-`Qt.ConnectionType.QueuedConnection` — the safe cross-thread pattern (same
-one Training already used correctly, see below). Two screen-control call
-sites (OCR results, "ask ELI" results) used `QTimer.singleShot(0, ...)`
-called *from* the worker thread instead, which has no guaranteed event loop —
-fixed to use the same signal pattern as the neighbouring capture handler.
+`Qt.ConnectionType.QueuedConnection`. Never `QTimer.singleShot(0, ...)` from a worker
+thread: it has no guaranteed event loop, so the call may never run.
 
 ### The status-bar confidence/grounding badge
 
 `_update_confidence_meta_label()` (`main_window/_mixins/conversation.py`) reads
-`CognitiveEngine._last_request_meta`, refreshed once per turn via the
-`_conf_meta_update_sig` signal fired at the end of the send-message worker. Two gaps let it
-show stale or wrong numbers:
-
-- The GUI always calls `process(..., stream=True)`, regardless of reasoning mode. A
-  chain-of-thought/tree-of-thoughts/constitutional-AI/self-consistency turn runs its passes as
-  discrete non-streaming GGUF calls, so `_run_internal_orchestrator` returns a plain dict, not a
-  generator — `stream=True` with a non-generator result matched neither of the function's two
-  meta-publish branches, so `_publish_orchestrator_turn_meta` was never called and the badge kept
-  whatever an earlier, unrelated turn had left in it (observed: a 0.94-scoring CoT reply left the
-  badge reading "0.00 (phatic_light)" from a prior greeting). Fixed by unifying the branch
-  condition around whether the result actually is a generator, not just whether streaming was
-  requested.
-- Separately, the streaming/phatic meta-publish block (`kernel/stages/generation.py`) computed
-  the turn's real Stage-12 response score but then discarded it, publishing the agent-bus
-  aggregate confidence instead — which is genuinely 0.0 on a phatic turn, since the agent bus is
-  deliberately skipped for those. Fixed by publishing the Stage-12 score.
+`CognitiveEngine._last_request_meta`, refreshed once per turn via the `_conf_meta_update_sig` signal
+fired at the end of the send-message worker. The turn's figures are published whether its reply was
+streamed or made in passes, and what is shown is the finished reply's own score (stage 12), not the
+agent bus's, which is 0.0 on a greeting because the bus is left out of those.
 
 See `tests/test_confidence_badge_reflects_the_real_turn.py`.
 
@@ -219,16 +205,12 @@ timeout that **denies** if the GUI never answers.
 ## Honest assessment
 
 - **Strong:** genuine feature-rich desktop product — dockable panels, quick-action board,
-  live telemetry (read every 2 s on a thread of its own: `refresh_runtime_telemetry` runs nvidia-smi, which
-  took seconds under load and made the window Not Responding on the window's thread), local model management,
+  live telemetry (read every 2 s on a thread of its own, because asking a card can take seconds), local model management,
   first-boot wizard, scientific workspace. The Settings batch box records a batch the user types
   (`batch_size_source`); one the window or the tuner shows is the planner's to choose.
-  v3 decomposition makes the GUI easier to navigate and test than the v2 god-file.
 - **Weak / watch:**
-  1. **One window, built in a test.** The pre-decomposition single-file copy was removed
-     (2026-10-07): ports kept landing in it instead of `main_window/`, and an import clean-up of
-     `_common.py` had left the launched window unable to start with every test passing.
-     `tests/test_gui_names_resolve.py` now resolves every name the modules use through their
+  1. **The window is built in a test**, because an import clean-up can leave it unable to start while
+     every other test passes: `tests/test_gui_names_resolve.py` resolves every name the modules use through their
      `import *`, checks every `self.` method the window calls, and builds the window offscreen.
   2. UI logic instantiating engine/memory directly makes a clean headless mode
      harder (there *is* `eli --headless`, but the GUI module re-implements

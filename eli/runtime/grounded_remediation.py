@@ -139,7 +139,7 @@ def _run(cmd: str, timeout: int = 30) -> dict:
 def _refused(cmd: str, approved: str | None = None) -> str:
     """Why a repair command may not run, or "": the one shell gate (eli/execution/shell_gate).
     `approved` is the exact step the owner said yes to (shown in the preview, or in an offer whose
-    yes runs it), so his yes stands for that one command in place of Full Control and
+    yes runs it), so that yes stands for that one command in place of Full Control and
     ELI_ALLOWED_CMDS; the gate's destructive patterns and file writes are refused all the same."""
     from eli.execution.shell_gate import check_command
     gate = check_command(cmd, approved=approved)
@@ -1184,7 +1184,7 @@ def _runs_on_first_yes(plan: dict | None) -> bool:
 
 
 def _command_lines(plan: dict) -> list[str]:
-    """The exact commands a plan runs, as the owner is shown them before his yes."""
+    """The exact commands a plan runs, as the owner is shown them before saying yes."""
     return ["Exact command(s):"] + [str(cmd) for cmd in plan.get("commands", [])]
 
 
@@ -1223,7 +1223,7 @@ def _render_exec_outcome(plan: dict, runs: list[dict], verify: dict) -> str:
     return "\n".join(lines).strip()
 
 def execute_plan(plan: dict, prior_result: dict) -> str:
-    """Run the repair the owner said yes to, each command through the shell gate with his yes as its approval, and
+    """Run the repair the owner said yes to, each command through the shell gate with that yes as its approval, and
     check the result. A package manager that is locked or waiting on a prompt is offered as a repair of its own."""
 
     if plan.get("operation") == "retry_install":

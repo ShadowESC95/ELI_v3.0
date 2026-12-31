@@ -6,7 +6,11 @@ Verifies:
 - RUN_CMD allows safe commands like 'ls', 'echo', 'cat'
 - Blocked commands return ok=False with an error message (no subprocess spawned)
 """
+import contextlib
 import os
+import subprocess
+import threading
+
 import pytest
 from unittest.mock import MagicMock, patch
 
@@ -19,6 +23,21 @@ def _full_control_off(monkeypatch):
     import eli.core.full_control as _fc
     monkeypatch.setattr(_fc, "is_full_control", lambda: False)
     yield
+
+
+@contextlib.contextmanager
+def _programs_started():
+    """What the test itself starts. ELI's own threads may ask the desktop something meanwhile."""
+    here, real, started = threading.get_ident(), subprocess.run, []
+
+    def run(*args, **given):
+        if threading.get_ident() != here:
+            return real(*args, **given)
+        started.append(args[0] if args else given.get("args"))
+        return _ran()
+
+    with patch("subprocess.run", run):
+        yield started
 
 
 def _run_cmd(command: str, timeout: int = 5):
@@ -103,14 +122,14 @@ class TestSecurityGateNoSubprocess:
     """Ensure blocked commands never reach subprocess.run."""
 
     def test_blocked_command_never_spawns_process(self):
-        with patch("subprocess.run") as sp_mock:
+        with _programs_started() as started:
             _run_cmd("bash -c 'id'")
-        sp_mock.assert_not_called()
+        assert not started
 
     def test_denied_executable_never_spawns_process(self):
-        with patch("subprocess.run") as sp_mock:
+        with _programs_started() as started:
             _run_cmd("rm /etc/hosts")
-        sp_mock.assert_not_called()
+        assert not started
 
 
 def _shell_exec(command: str):
@@ -149,10 +168,10 @@ class TestShellExecReadsEveryCommand:
         'ls "unclosed',
     ])
     def test_a_line_that_would_change_something_never_reaches_the_shell(self, line, _no_owner_allowlist):
-        with patch("subprocess.run") as sp_mock:
+        with _programs_started() as started:
             result = _shell_exec(line)
         assert result.get("ok") is False and result.get("blocked") is True, result
-        sp_mock.assert_not_called()
+        assert not started
 
     def test_a_line_of_commands_that_only_read_runs_under_the_shell(self, _no_owner_allowlist):
         with patch("subprocess.run", return_value=_ran("3\n")) as sp_mock:
@@ -171,9 +190,9 @@ class TestShellExecReadsEveryCommand:
         with patch("subprocess.run", return_value=_ran()) as sp_mock:
             assert _shell_exec("git status && ls").get("ok") is True
         assert sp_mock.called
-        with patch("subprocess.run") as sp_mock:
+        with _programs_started() as started:
             assert _shell_exec("git status; touch x").get("blocked") is True
-        sp_mock.assert_not_called()
+        assert not started
 
     def test_full_control_still_lifts_the_floor(self, monkeypatch):
         import eli.core.full_control as _fc
@@ -220,10 +239,10 @@ class TestSubcommandsThatOnlyRead:
         "journalctl --vacuum-time=1d", "date -us 10:00",
     ])
     def test_a_subcommand_that_changes_state_still_needs_the_owner(self, line, _no_owner_allowlist):
-        with patch("subprocess.run") as sp_mock:
+        with _programs_started() as started:
             result = _shell_exec(line)
         assert result.get("ok") is False and result.get("blocked") is True, result
-        sp_mock.assert_not_called()
+        assert not started
 
     def test_the_owner_can_still_allow_a_program_by_name(self, monkeypatch):
         import eli.execution.effectors._base as _base
@@ -238,9 +257,9 @@ class TestSubcommandsThatOnlyRead:
 
 
 class TestACommandTheOwnerApproved:
-    """A repair the owner said yes to is his consent to that one command: it runs without Full
-    Control or ELI_ALLOWED_CMDS. His yes never lifts the destructive patterns or a file written
-    by redirection, and it covers nothing but the command he agreed to."""
+    """A repair the owner said yes to is their consent to that one command: it runs without Full
+    Control or ELI_ALLOWED_CMDS. That yes never lifts the destructive patterns or a file written
+    by redirection, and it covers nothing but the command they agreed to."""
 
     @pytest.mark.parametrize("line", [
         "python3 -m pip install -U requests",
@@ -294,10 +313,10 @@ class TestACommandTheOwnerApproved:
         line = "python3 -m pip install requests"
         for action in ("RUN_CMD", "SHELL_EXEC"):
             from eli.execution.executor_enhanced import execute
-            with patch("subprocess.run") as sp_mock:
+            with _programs_started() as started:
                 result = execute(action, {"cmd": line, "approved": line})
             assert result.get("blocked") is True, (action, result)
-            sp_mock.assert_not_called()
+            assert not started
 
 
 @pytest.mark.parametrize("line", [

@@ -3,9 +3,8 @@
 > Invoked via `CODE_SOLVE` / `GENERATE_SCRIPT`; separate
 > from the 15-agent chat bus (its own pipeline: plan → search → verify → repair).
 
-A self-contained, **additive** subsystem that lifts ELI's code generation,
-analysis, and repair to frontier-grade. It touches nothing that already works:
-it lives in its own package and is reached through a new `CODE_SOLVE` action.
+A self-contained, **additive** subsystem that writes, analyses and repairs code by running
+it. It lives in its own package and is reached through the `CODE_SOLVE` action.
 The LLM is an *injected* `generate` callable (default = the local inference
 broker), so the whole pipeline is model-agnostic and unit-testable without a
 model.
@@ -32,7 +31,7 @@ plan_task ──► seed implement ──► synthesize_tests ──► tree_sea
 | `search.py` | **Tree search over solutions (not single-shot).** A diverse beam of roots (temperature ladder = exploration), then iterative expansion choosing the node to refine by **UCT** (`mean + c·√(ln N / nᵢ)`, the mean of what came of the node: its own score and its refinements' scores, so a node whose refinements keep failing is passed over) — exploitation vs exploration. Refinements pull matching prior fixes from bug memory into the feedback; successful repairs are written back as (bug → unified-diff fix) pairs. Stops on `target_score` or budget. |
 | `agent.py` | **`CodeAgent` / `solve()`** — composes all of the above; default broker-backed generator; returns best code + full provenance (plan, search trace, score, bug class). |
 
-## Capability checklist (as requested)
+## Capability checklist
 
 - structured decomposition (planner/implementer separation) — `planner.py` ✔
 - execution feedback loop (mandatory) — `sandbox.py` + `verify_candidate` gate 2 ✔
@@ -61,8 +60,8 @@ plan_task ──► seed implement ──► synthesize_tests ──► tree_sea
   ladder + scoring, and the full plan→search→repair→record loop driven by a stub
   generator (buggy seed → UCB refinement → correct, fix recorded).
 - **Model-dependent quality:** the *content* of plans, implementations, and
-  synthesized tests scales with the local model. The machinery is frontier-shaped
-  regardless of model.
+  synthesized tests scales with the local model. The machinery is the same whatever the
+  model.
 - **Depth:** execution-level verification is Python-first; other languages run if
   their interpreter is installed (structural support).
 - **Subtask DAG (added):** decomposable tasks are solved as a dependency graph of

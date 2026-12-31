@@ -1,5 +1,7 @@
 # Head-to-Head Model Dossier — Qwen3-A3B vs Qwen3-32B (GSM8K, ELI-native)
 
+> **Historical record** of 2026-06-13. Its figures and file names are those of that date. How ELI is now: `blueprints/architecture.md`.
+
 *Generated 2026-06-13 06:56 UTC · 100% local · scored through ELI's own inference pipeline*
 
 ## 1. Executive summary

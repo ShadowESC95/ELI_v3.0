@@ -95,9 +95,8 @@ question is always kept, being the last thing asked:
   "Where?"). `engine._asks_the_user` keeps such a result out of the failure log and the
   re-plan, and shows its text as it is; so is any not-ok result whose text ends by asking.
 
-Offers are read from the reply as the user saw it. The stored copy has closing filler removed
-by the output governor, which used to delete "let me know if you'd like me to ..." along with
-"let me know if you need anything else"; a particular offer is now kept.
+Offers are read from the reply as the user saw it. The stored copy has closing filler ("let me know
+if you need anything else") removed by the output governor; a particular offer is kept.
 
 *What the next message does* (`routing/left_open.answer_to_the_last_reply`):
 
@@ -157,7 +156,7 @@ A short reply after a question that is not a pick or a detail goes to the model 
 question stated (`_follow_up_line` (`kernel/stages/prompt_assembly.py`): "your last message ended by asking ...; their message is the
 answer; act on it").
 
-Three older rules still hold. *One routing per turn*: `engine._route_once` caches the router's
+Three more rules. *One routing per turn*: `engine._route_once` caches the router's
 answer, because routing has an effect (a "yes" spends the offer it confirms). *ELI's own
 sentence is not a command*: `_stream_with_followthrough` (`kernel/stages/generation.py`) runs a promise in a reply only when it is a read
 (`_FOLLOWTHROUGH_READS`) or something the user's message asked for; a promise inside quotation
@@ -308,7 +307,7 @@ store nothing; their parent stores the real message and the reply the user saw.
    slowest selected agent even when a direct `action_result` exists, and timeouts log at debug
    level with no health surface, although an `agent_metrics` table exists.
 
-Fixed and worth knowing: `_apply_runtime_policy_timeouts()` is applied to built-ins and again
+Worth knowing: `_apply_runtime_policy_timeouts()` is applied to built-ins and again
 after `_load_custom_agents()`, so custom agents get hardware-adapted timeouts too.
 
 Highest leverage now: an agent-health surface built from `agent_metrics` and
@@ -324,8 +323,7 @@ see `runtime_planning_world.md`.
 
 ## Custom agents have a specification and a trust chain
 
-A custom agent was once a `.py` file dropped in a directory with a `name`, a `timeout_s` and an
-optional free-text persona. It is now **data, not code**.
+A custom agent is **data, not code**.
 
 ### `AgentSpec` (`eli/cognition/agent_spec.py`)
 

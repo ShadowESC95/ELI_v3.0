@@ -29,9 +29,9 @@ internals), with live counts for each layer.
 
 | File | Lines | Role |
 |---|---:|---|
-| `memory.py` | 5,524 | the `Memory` class (95 public methods), schema, `DBPaths`, upkeep, module facade |
-| `policy.py` | 360 | pure storage-policy functions (origin, dedupe key, strength, archive, merge) |
-| `retrieval.py` | 420 | shared turn retrieval (`retrieve_for_turn`), turn cache, time window (turns and executed actions) |
+| `memory.py` | 4,612 | the `Memory` class (95 public methods), schema, `DBPaths`, upkeep, module facade |
+| `policy.py` | 352 | pure storage-policy functions (origin, dedupe key, strength, archive, merge) |
+| `retrieval.py` | 411 | shared turn retrieval (`retrieve_for_turn`), turn cache, time window (turns and executed actions) |
 | `claims.py` | 974 | dated claims about the user: valid-from and valid-to, learned-at, supersession |
 | `unified_retrieval.py` | 465 | the orchestrator stages consume `retrieve_for_turn` through it; formats the verified-memory block and the period log |
 | `document_index.py` | 963 | every document ELI has read, stored whole and searched by passage |
@@ -39,7 +39,7 @@ internals), with live counts for each layer.
 | `knowledge_graph.py` | 812 | entity and relation graph |
 | `interest.py`, `salience.py` | 158, 289 | the user's interest by topic; surprise raising a memory's importance |
 | `memory_truth.py` | 238 | read-only inspection used by status surfaces |
-| `__init__.py` | 62 | facade (`get_memory`, `get_agent_memory`, path helpers) |
+| `__init__.py` | 63 | facade (`get_memory`, `get_agent_memory`, path helpers) |
 
 ## The storage policy (`policy.py`)
 
@@ -319,7 +319,7 @@ The primitive `retrieve_for_turn()` builds on:
 
 1. **FAISS and FTS5 both run** and are fused by reciprocal rank (`fuse_ranked_lists`); a LIKE
    scan covers the case where FTS returns nothing. `keyword_only=True` skips FAISS. FTS5 is
-   asked about the `text` column only: the tokenizer splits tags at `_`, so "memory" used to
+   asked about the `text` column only: the tokenizer splits tags at `_`, so "memory" would
    match every row tagged `memory_recall` or `working_memory`, whatever it said.
 2. **Noise filtering** (`memory_exclusion_sql` in `core/self_provenance.py`): ELI's own
    bookkeeping kinds and sources never resurface as recalled user memories.
@@ -367,8 +367,7 @@ to be answered from.
   of what kinds, in which sub-folders, the newest by name; sized by `cog.named_paths_chars`,
   and what did not fit is counted). The documents in a named folder are stored the way a
   dropped file is, newest first, for as long as the memory agent is allowed for its own work;
-  the rest are queued and read behind the reply. Given two folders to study, ELI had answered
-  "that is a string literal to me" and asked the user to run `ls` and paste the output.
+  the rest are queued and read behind the reply.
 - **Scope.** Documents carry the user id of the turn that read them; another API user never
   sees them. Indexing and removal are written to the evidence ledger.
 - **Forgetting.** "forget the X document" lists matching documents and, on
@@ -386,9 +385,8 @@ the store to be `ready()` first, so the plan (`core/load_plan.py`) sees what it 
 machine: on a GPU it embeds a memory in about 4 ms for about 130 MB of the card, in RAM in over a second
 while the processor is busy. In RAM, every part of it (`n_gpu_layers=0`, `offload_kqv` and `op_offload`
 off where the runtime has them, `embedder_in_ram`): with no GPU, once the language model is loaded, or
-when a GPU will not take it. With only its layers on the processor, llama.cpp had still put its working
-buffers on the GPU (54 MB on a CUDA build) after the plan had left the card a sliver, and the next reply
-aborted.
+when a GPU will not take it. With only its layers on the processor, llama.cpp still puts its working buffers
+on the GPU, where the plan may have left no room for them.
 
 - `_embed_lock` (RLock) serialises embedding: the embedder is not thread-safe, which is why
   orchestrator retrieval is sequential.
@@ -470,21 +468,11 @@ regresses one fails the suite.
   5. **No shared delete-and-tombstone helper** (above).
 
 `eli/cognition/reranker.py`'s heuristic reranker weighs overlap 0.45, importance 0.20, weight
-0.15, recency 0.10. Importance and recency alone (0.45 combined) could match the overlap term's
-full weight, so a memory saved with "please remember this" (importance near 1.0) could outrank a
-memory that actually matches a vague query, on nothing but being generally important and recent —
-proven against a live database, where a stored test code beat memories that were actually about
-the asked-for week. The importance/weight/recency term is now gated: full credit only above a
-real overlap floor (0.2), a reduced share when a retriever found the candidate at all but overlap
-is weak or incidental (a single shared word in a long memory no longer counts as "on topic"), and
-the smallest share when neither applies. That gate had a blind spot: a date-range question ("what
-have we discussed the past 7 days") is answered largely by `memories_between()`, a separate lookup
-that matches by timestamp, not by the keyword/semantic retrievers, so its rows carry neither a
-lexical-overlap score nor the "a retriever found this" channel markers the gate checked for — it
-read that as "nobody vouched for this" and crushed those rows to a fifth of their score, exactly
-the rows a "past week" question needs most. Being inside the exact window asked about is now its
-own relevance signal, gated to full credit like a real overlap match.
-`tests/test_reranker_importance_does_not_override_relevance.py` pins both.
+0.15, recency 0.10. Importance and recency alone could match the overlap term's full weight, so that
+part is gated by relevance: full credit only above a real overlap floor (0.2) or when the memory lies
+inside the exact period asked about, a reduced share when a retriever found it but the overlap is weak
+(a single shared word in a long memory), and the smallest share otherwise.
+`tests/test_reranker_importance_does_not_override_relevance.py` holds it.
 
 ## Recent-history window
 
@@ -495,5 +483,4 @@ budgeting, and what recall found keeps a floor of a third of the window on every
 
 The window holds this conversation only (`evidence_format.this_conversation`): turns older than
 12 hours, or on the far side of a 3-hour silence, are left out of the dialogue block. Earlier
-days still reach the prompt, dated, through retrieval and the period log. Without this a
-two-day-old argument sat in the prompt as if it were still going on.
+days still reach the prompt, dated, through retrieval and the period log.

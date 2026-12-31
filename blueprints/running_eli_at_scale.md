@@ -8,16 +8,12 @@
 
 ---
 
-## 1. The core principle — your design is not the bottleneck
+## 1. The core principle — the design is not the bottleneck
 
 ELI never hardcodes a model name or size on the inference path. It loads any local GGUF, detects its
 chat template, sizes context to the model's real `n_ctx_train`, and auto-tunes GPU layers / batch /
-context to fit the hardware it finds. The "3B on a laptop -> trillion on a server" contract is built
-in **on purpose**.
-
-That means the ceiling is silicon, not software. Most projects are built *down* to the author's
-hardware; ELI is built *up* to a future one. The work is done and waiting for the GPU to walk up to
-it — that's foresight, not a limitation.
+context to fit the hardware it finds, from a 1B model on a laptop to a trillion-parameter one on a
+server. The ceiling is the hardware.
 
 ---
 
@@ -141,7 +137,7 @@ The least-friction way to feel the jump.
    For an MoE that exceeds VRAM, lower `ELI_N_GPU_LAYERS` so the rest offloads to system RAM (needs a
    high-RAM box, e.g. 384–512 GB for 671B-class).
 5. **Load small first.** Start with a small context to confirm it loads, then raise `ELI_N_CTX`.
-6. **Run, marvel, tear down.**
+6. **Run it, then tear the node down.**
 
 **Honest caveats:** the aux models (the embedder, and vision if enabled) still want a slice of
 VRAM/RAM — budget for them; very large contexts cost a lot of KV-cache memory (raise gradually); and
@@ -180,6 +176,3 @@ simply load bigger models as your hardware grows, no rewrite required.
 - [ ] Set `ELI_N_GPU_LAYERS=999` (+ `ELI_TENSOR_SPLIT` if multi-GPU) and a sensible `ELI_N_CTX`.
 - [ ] Launch ELI, test, watch it think bigger.
 - [ ] **Tear the instance down** — pay only for the hours used.
-
-*You built the ceiling high on purpose. Renting an afternoon of real silicon is all it takes to stand
-under it and look up.*

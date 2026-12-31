@@ -3,15 +3,13 @@
 > S12 learning hooks for chat turns are centralized in
 > `eli/cognition/learning_coordinator.py` (`finalize_turn()`).
 
-`eli/learning/` — 4.2k LOC, 14 files. ELI's self-improvement-via-fine-tuning
+`eli/learning/` — 3.5k LOC, 12 files. ELI's self-improvement-via-fine-tuning
 path. **Important framing:** this is a *curated, human-gated, operator-invoked*
 training pipeline — **not** an autonomous self-modifying loop, and it targets a
 **separate trainable Hugging Face base**, not the inference GGUF.
 
 It is driven from **Labs ▸ 🎓 Training** (a four-step wizard) as well
-as from chat actions and the overnight scheduled task. Two long-standing blockers
-were removed at the same time: the human review gate now has an interface, and the
-target system is no longer locked to Phi-3.
+as from chat actions and the overnight scheduled task.
 
 ## Learning from every request (`runtime/readings.py`, `runtime/ways.py`)
 
@@ -82,10 +80,7 @@ The stages, roughly in order:
 
 ### Device selection (`lora_trainer._pick_device`)
 
-The old rule was a flat `free_vram >= 10 GiB` floor written for a Phi-3 on an 8 GB
-card, and its failure mode was a **silent** fall-through to CPU — where a run takes
-days and looks exactly like a hang. It also named every accelerator "cuda", showing
-CUDA on a Radeon.
+On the processor a run takes days and looks like a hang, so where it runs is measured and said.
 
 - `_accelerator()` reports the vendor honestly. torch routes ROCm through the
   `torch.cuda` API (a HIP build answers `torch.cuda.is_available()`), so one code
@@ -109,13 +104,8 @@ own installation.
 ### Targets (`target_registry.py` + `lora_trainer_guard.py`)
 
 A **target** pairs a base model with its dataset, adapter and output directory.
-Until 2.3.7 the allowlist was the literal set `{eli_phi, eli_phi_ultra}` and the
-guard asserted `base_family == "phi3"`, so a redistributed copy running Qwen or
-Llama was refused at the first gate with no way to declare a target short of
-editing source.
-
-The allowlist is still an allowlist — nothing trains unless it was explicitly
-declared — but declaring is now a **runtime act**:
+Nothing trains unless it was explicitly declared, and declaring is something you do while ELI
+runs:
 
 - `target_registry.create_target(name, base_model_path, …)` writes an operator
   target into `<data dir>/training/targets.json`. Built-ins remain, so existing
@@ -133,12 +123,8 @@ declared — but declaring is now a **runtime act**:
 ### The review gate (`review_queue.py`)
 
 `lora_trainer_guard` has always required every training row to be approved by a
-person and scoped to the target. That contract was enforced but **unreachable**:
-`dataset_builder` writes candidates tagged `needs_review`, and nothing in the
-product could retag one. Live state before this module existed: 615 candidate
-rows, 0 trainable, `will_train` permanently false.
-
-`ReviewQueue` is the queue behind the Training tab:
+person and scoped to the target. `dataset_builder` writes candidates tagged `needs_review`;
+`ReviewQueue`, behind the Training tab, is where they are read:
 
 - **Assisted triage** pre-rejects the provably unusable — `is_bad_response`
   matches, duplicates, instructions under 8 characters — and *flags* rows that need
@@ -151,10 +137,6 @@ rows, 0 trainable, `will_train` permanently false.
 - `save()` writes approved rows tagged `reviewed` and scoped to the target — exactly
   the shape `_validate_dataset_rows` demands — overwriting rather than appending, so
   a second pass does not duplicate.
-
-On the live corpus: 615 candidates → 20 auto-rejected, 309 clean, 286 flagged for
-judgement; approving the clean set took `train_ready` from false to **true** for the
-first time.
 
 ## What it is — and isn't
 

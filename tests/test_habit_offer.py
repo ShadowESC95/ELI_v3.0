@@ -227,8 +227,8 @@ class _Rules:
 
 @pytest.mark.parametrize("answers,bar", [({}, 8), ({1: False, 2: False, 3: False}, 32),
                                          ({1: True, 2: True, 3: True}, 2), ({1: True, 2: False}, 8)])
-def test_the_offer_bar_follows_how_he_answered_earlier_offers(tmp_artifacts, answers, bar):
-    """It was a fixed 8 uses whatever he had said to ELI's offers before."""
+def test_the_offer_bar_follows_how_the_owner_answered_earlier_offers(tmp_artifacts, answers, bar):
+    """It was a fixed 8 uses whatever the owner had said to ELI's offers before."""
     for rid in answers:
         H.mark_offered(rid)
     assert H.offer_threshold(_Rules(answers)) == bar

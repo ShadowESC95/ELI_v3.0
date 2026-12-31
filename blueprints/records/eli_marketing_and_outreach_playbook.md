@@ -1,4 +1,7 @@
 # ELI — Marketing & Outreach Playbook
+
+> **Historical record.** A plan from before August 2026: what it proposes may have been built, changed or dropped since. How ELI is now: `blueprints/architecture.md`.
+
 *A complete, step-by-step guide to getting ELI noticed — written for someone who has never done this before.*
 
 > **One thing to set before you use this:** wherever you see **[YOUR MODEL]**, replace it with the

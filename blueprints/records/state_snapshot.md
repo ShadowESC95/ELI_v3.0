@@ -1,5 +1,7 @@
 # ELI v3 — Current State Snapshot (2026-07-01)
 
+> **Historical record** of 2026-07-01. Its figures and file names are those of that date. How ELI is now: `blueprints/architecture.md`.
+
 Authoritative, freshly-measured summary of the whole project as of 2026-07-01.
 Numbers are measured on ELI's real interpreter (`.venv/bin/python`), not the
 agent's system python. Deeper detail lives in the companion blueprints

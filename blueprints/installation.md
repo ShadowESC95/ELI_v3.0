@@ -81,15 +81,11 @@ chmod +x ELI_v3-3.0.202-x86_64.AppImage
 ./ELI_v3-3.0.202-x86_64.AppImage
 ```
 
-Two fixes worth knowing, both resolved in current builds and verified on a clean Arch VM:
+Two things worth knowing:
 
-- **"attempt to write a readonly database" (portable build).** If ELI is extracted onto an
-  **NTFS / exFAT / FAT or network** filesystem — e.g. a `~/Downloads` on a dual-boot data
-  drive — SQLite's WAL journal isn't supported there and database init fails (only the
-  `user.*` stores; the others in the same folder succeed, which is the tell-tale). **v2.1.19+**
-  detects a WAL-hostile filesystem and falls back to a rollback journal automatically. On older
-  builds, extract onto an **ext4/btrfs** path instead. Check a mount with
-  `findmnt -T . -o TARGET,FSTYPE`.
+- **NTFS, exFAT, FAT and network folders** (a `~/Downloads` on a dual-boot data drive, say) do not
+  support SQLite's WAL journal. ELI detects such a folder and uses a rollback journal there; an
+  **ext4/btrfs** path is faster. Check a mount with `findmnt -T . -o TARGET,FSTYPE`.
 - **GUI won't open — "libxcb-cursor0 … xcb platform plugin".** Qt 6.5+ needs the whole
   **xcb-util family**, which a minimal desktop doesn't ship (Qt's error is misleading — the
   real missing library is often `libxcb-icccm.so.4`, not the cursor lib). **v2.1.21+** bundles
@@ -145,7 +141,7 @@ installs the toolkit and builds again with CUDA.
    upgrades pip/setuptools/wheel. The `.deb` declares the same packages as dependencies.
 2. Installs **PyTorch**: for NVIDIA the newest CUDA build PyTorch publishes for this Python that the
    driver supports, for AMD the newest ROCm build, for Intel Arc the XPU build (all read from
-   PyTorch's own list, `eli_env.py torch-index`), then checks it runs on the GPU and otherwise
+   PyTorch's own list, `eli_env.py torch`), then checks it runs on the GPU and otherwise
    takes the oldest one on offer, which keeps older cards; CPU when none runs. macOS uses MPS.
    PyTorch's outcome never changes how the inference engine is built.
 3. Installs **llama-cpp-python**: ELI's own build, the pinned and checked source
@@ -194,7 +190,7 @@ Restore: `./RUN_ELI.sh --with-github-assets`. The voice comes from its own pinne
 never from that release — see `models/MODEL_LICENSES.md`.
 
 ## Flags
-- `--cpu-only` — no CUDA (CPU torch + CPU llama-cpp).
+- `--cpu-only` — leave the graphics card alone (CPU PyTorch, engine on the processor).
 - `--latest` — use `requirements.txt` version ranges instead of the frozen lock.
 - `--skip-torch` — leave an existing torch in place.
 - `--no-model` — skip chat-model offer; embedder still fetched unless you disable network.
@@ -216,24 +212,13 @@ embedder), `--list`, or a model's key.
 ELI stays offline by default; downloads are deliberate one-time actions.
 
 
-## Training dependencies now ship
+## Training dependencies
 
-`peft` and `datasets` were previously only in `requirements.lock.txt`, so a plain
-`pip install -r requirements.txt` produced an install whose Training tab could never
-leave preflight — it reported the packages missing and stopped. Both are now in
-`requirements.txt`, alongside:
-
-```
-peft==0.19.1
-datasets==4.8.5
-bitsandbytes>=0.43; platform_system != "Darwin"
-```
-
-`bitsandbytes` enables 4-bit (QLoRA) training, which lets a card too small for the
-full-precision weights train an adapter anyway. It is **optional everywhere** and the
-trainer falls back to fp16 without it: there is no macOS wheel, and AMD needs a
-separate ROCm build. `install.sh` is unchanged — it already installs from the frozen
-lock, which carried both packages.
+`requirements.txt` and the lock carry what the Training tab needs: `peft==0.19.1`,
+`datasets==4.8.5` and, except on macOS, `bitsandbytes>=0.43`. `bitsandbytes` enables 4-bit (QLoRA)
+training, which lets a card too small for the full-precision weights train an adapter anyway. It is
+**optional everywhere** and the trainer falls back to fp16 without it: there is no macOS wheel, and
+AMD needs a separate ROCm build.
 
 ### Optional scanners for the plugin marketplace
 

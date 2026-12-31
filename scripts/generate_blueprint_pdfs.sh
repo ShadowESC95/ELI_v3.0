@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# Regenerate the SHIPPED blueprint PDFs from their markdown sources.
-#
-# Only three blueprint PDFs are git-tracked (and therefore bundled into every
-# installer): the two user manuals and what_eli_is_and_can_do. This script is
-# their single reproducible build path — markdown sources stay local
-# (gitignored), PDFs are committed. Requires pandoc + xelatex.
+# Rebuild the PDFs made for readers (the user's manual, the installation guide, and what_eli_is_and_can_do) with a
+# cover, from their markdown. The other blueprints' PDFs: generate_all_blueprint_pdfs.sh. Needs pandoc and xelatex.
 #
 #   bash scripts/generate_blueprint_pdfs.sh
 set -euo pipefail

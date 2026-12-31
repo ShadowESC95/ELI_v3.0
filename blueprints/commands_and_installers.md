@@ -64,8 +64,6 @@ bash install.sh                 # interactive: system report → plan → instal
 ./scripts/eli_launch.sh         # launch the desktop app
 ```
 
-On Iris Xe / ≤8 GB prefer `./scripts/eli_setup.sh` or `bash install.sh --yes --cpu-only --auto-model`.
-
 **`install.sh` flags** (combine as needed):
 
 | Flag | Effect |
@@ -85,7 +83,7 @@ On Iris Xe / ≤8 GB prefer `./scripts/eli_setup.sh` or `bash install.sh --yes
 ```bash
 bash install.sh --yes --auto-model          # hands-off, with a model
 bash install.sh --cpu-only --no-model        # minimal, no GPU, add a model later
-bash install.sh --install-cuda --model=phi-4 # CUDA toolkit + a specific model
+bash install.sh --model=phi-4                # a specific model
 ```
 
 ### Windows
@@ -199,9 +197,8 @@ If your shell cached an old `eli` command after reinstalling: `hash -r`.
 ## 6. Building release packages (maintainer)
 
 ```bash
-bash scripts/build_v2_release.sh                 # portable Linux tar.gz
-bash scripts/build_v2_release.sh --with-assets   # + bundled models (very large)
-bash scripts/build_grandma_release.sh            # portable tar.gz + AppImage + checksums
+bash scripts/package_desktop_app.sh              # portable Linux tar.gz
+bash scripts/package_desktop_app.sh --with-assets  # + bundled models (very large)
 bash packaging/linux/build-appimage.sh           # AppImage only (from the portable build)
 bash scripts/package_eli_release.sh              # wheel + sdist
 bash build_packages.sh wheel appimage windows-lean   # pick targets
@@ -359,13 +356,13 @@ when ELI's own environment cannot start.
   at it and nothing is reinstalled. Otherwise it says to run the installer.
 
 - `create`: makes `.venv`, never on a Python older than the declared floor. Debian and Ubuntu ship Python without the part that makes
-  environments (`python3-venv`); the installers used to stop there on Python's own error. The
+  environments (`python3-venv`). The
   missing package is added when that takes no password (root, or sudo without one); otherwise
   the user is given the one command, and no half-made `.venv` is left behind.
 - `install-each ROOT FILE`: installs a requirement file one requirement at a time and names the
   ones that failed. pip installs a file all or nothing, so one package that cannot be compiled
-  on a system (PyAudio without Python's headers) used to leave the environment with none of the
-  other hundred, the GUI toolkit among them. `install.sh` falls back to this after the pinned
+  on a system (PyAudio without Python's headers) would leave the environment with none of the
+  others, the GUI toolkit among them. `install.sh` falls back to this after the pinned
   set and the ranged set have both failed as a whole.
 - `llama ROOT [pip options]`: installs the inference engine, ELI's own llama-cpp-python, into
   `.venv`: `packaging/llama_source.py` prepares the pinned llama-cpp-python and llama.cpp archives
@@ -381,9 +378,7 @@ when ELI's own environment cannot start.
   a build that fails exits 10. The installers then ask no other backend for it and install the rest
   of ELI without the `llm` extra (`extras ROOT --without llm`), which asks for exactly the pin.
 - `verify`: whether ELI and every package it declares it cannot run without are installed, asked
-  of the environment itself from a folder that is not the checkout. `install.sh` used to check
-  with `import eli` from inside the source tree, which succeeds whether or not anything was
-  installed, and reported "installation complete" for an environment with nothing in it.
+  of the environment itself from a folder that is not the checkout.
 
 Every launcher checks before starting (`eli_env_ready` in `scripts/eli_isolate_env.sh`;
 `eli.bat`; `scripts/eli_serve.ps1`), so the user sees one sentence and the fix instead of a

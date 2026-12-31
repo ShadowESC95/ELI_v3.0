@@ -2,7 +2,7 @@
 """Assemble the GSM8K head-to-head dossier from the ELI-native results.
 
 Consumes artifacts/eval/benchmarks/eli_native/<name>.result.json (+ .samples.jsonl),
-renders charts, and writes blueprints/model_bakeoff_dossier.md — the scientific
+renders charts, and writes blueprints/records/model_bakeoff_dossier.md — the scientific
 report with the deep decode-economics analysis, methodology findings, and the full
 per-question appendix (each model's actual reasoning).
 
@@ -25,7 +25,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
 NATIVE = REPO / "artifacts" / "eval" / "benchmarks" / "eli_native"
-OUT = REPO / "blueprints"
+OUT = REPO / "blueprints" / "records"
 ASSETS = OUT / "model_bakeoff_assets"
 
 SPECS = {

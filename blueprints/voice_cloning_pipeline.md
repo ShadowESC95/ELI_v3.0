@@ -1,4 +1,4 @@
-# Voice Creation / Cloning Engine — end-to-end (2026-07-28)
+# Voice creation and cloning, end to end
 
 > Character presets (ffmpeg) and zero-shot cloning (Qwen3-TTS since 3.0.173, XTTS-v2 before);
 > see also `blueprints/perception.md` for mic auto-detect (v2.3.44+).
@@ -15,8 +15,7 @@
 
 How ELI turns a short audio/video clip of *any* voice — a character, an actor, a
 friend — into a usable ELI voice. Covers the full path from a dropped-in file to
-spoken output, the two distinct technologies involved, the dependency stack, and
-the real defects found and fixed while verifying it end-to-end on this machine.
+spoken output, the two technologies involved, what they need, and the traps already met.
 
 ## The two voice technologies (don't confuse them)
 

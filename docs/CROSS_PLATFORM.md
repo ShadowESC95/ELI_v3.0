@@ -88,14 +88,13 @@ A few edges worth knowing going in:
   glibc dynamic linker being absent, not a missing file). Install the `gcompat` glibc-compat layer,
   or run ELI from source in a `python:3` (glibc) image instead. Every mainstream desktop
   distro (Arch, Ubuntu/Debian, Fedora, openSUSE, Mint, Pop!_OS, …) is glibc and, at a current
-  release (glibc 2.39 or newer, see above), runs the AppImage directly — see the run-verified list
-  above.
+  release (glibc 2.39 or newer, see above), runs the AppImage directly.
 - **Running from source (not the AppImage) needs the Qt xcb libs** — the self-contained AppImage
   bundles the full xcb-util family as of v2.1.21, but a **source / portable** install uses your
   system's Qt libraries. On a minimal desktop the GUI may need the xcb-util family installed:
   Debian/Ubuntu `libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0
   libxcb-util1 libxcb-shape0`; Arch `xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil
-  xcb-util`. The AppImage does not — it ships them itself.
+  xcb-util`.
 - **AMD voice is CPU-only** — the speech-to-text engine (CTranslate2) has no ROCm support, so on an
   AMD GPU it stays on the CPU (works, just not accelerated). The main model + vision use the AMD GPU
   via hipBLAS.
@@ -154,8 +153,8 @@ input) — not on a headless server or Android · ➖ N/A on that platform
   in logs and via `SELF_TEST` / awareness briefing. Configure media with `ELI_BROWSER`,
   `ELI_YT_PLAYER_CLIENTS`, etc. (see `.env.full.example`).
 - **Media control** uses `playerctl` (MPRIS) on Linux; macOS uses AppleScript + URI
-  schemes for Spotify and virtual media keys for transport; Windows uses URI schemes +
-  virtual media keys; Android/Termux uses `termux-open-url` / intents for Spotify and
+  schemes for Spotify and virtual media keys for transport; Windows uses URI schemes, the
+  system media session and virtual media keys; Android/Termux uses `termux-open-url` / intents for Spotify and
   browser YouTube. Deep playlist control is best on Linux; other platforms open the
   correct Spotify context and nudge play via native hooks. (Media *playback* via
   `play_sound` is fully cross-platform.)
@@ -203,14 +202,14 @@ ELI never assumes one Linux stack. Each platform gets the tools that actually wo
 | Mouse / keyboard inject | xdotool → PyAutoGUI | **ydotool + ydotoold** → xdotool (XWayland only) → PyAutoGUI | PyAutoGUI | PyAutoGUI (+ Accessibility permission) | ➖ (intents only) |
 | Screenshot | scrot / PyAutoGUI | **grim** (+ slurp for region) | Pillow ImageGrab | screencapture | ➖ |
 | Click by **text label** | AT-SPI → OCR (tesseract) | same | OCR (tesseract) | OCR (tesseract) | ➖ |
-| Click **icon / non-text UI** | optional **VL ground** (Phi-Ground/OS-Atlas/UGround/HTTP) | same | same | same | ➖ |
-| Multi-step “use app like a human” | optional **UI-TARS-2** agent HTTP | same | same | same | ➖ |
-| Window focus / tile | wmctrl / xdotool | partial (XWayland); kdotool/wlrctl best-effort | PowerShell focus | osascript | ➖ |
+| Click **icon / non-text UI** | optional **VL ground** (Phi-Ground/OS-Atlas/UGround, local GGUF) | same | same | same | ➖ |
+| Multi-step “use app like a human” | optional **UI-TARS-2** (local GGUF) | same | same | same | ➖ |
+| Window focus / tile | wmctrl / xdotool | partial (XWayland); kdotool/wlrctl best-effort | PowerShell | osascript | ➖ |
 
 **Wayland note:** `xdotool` does **not** drive native Wayland windows. Use `ydotool` with the `ydotoold` daemon, or rely on AT-SPI/OCR/VL-grounding.
 
 **Vision split (by design):**
-- **Moondream / Qwen-VL** — describe what's on screen (fast glance, fusion with OCR).
+- **The vision model** (any vision GGUF with its projector) — describe what's on screen (fast glance, fusion with OCR).
 - **Phi-Ground / OS-Atlas / UGround** — optional precision `(x,y)` grounding for “click the blue icon” via **local GGUF** (`ui_ground_backend=local_gguf` or `auto`).
 - **Working an app** — ELI reads the app's window (its widgets, else the words on the screen) and the model in use chooses each step.
 
