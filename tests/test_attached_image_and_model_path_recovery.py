@@ -106,24 +106,21 @@ def no_configured_model(monkeypatch, tmp_path):
     monkeypatch.setattr(paths_mod, "get_paths", lambda: _NoModelPaths())
     monkeypatch.setenv("ELI_DATA_DIR", str(tmp_path / "artifacts"))
 
-    gi.set_live_runtime_override(None)
-    yield
-    gi.set_live_runtime_override(None)
+    monkeypatch.setattr(gi, "_live_runtime_params", None, raising=False)
 
 
-def test_without_the_override_there_is_genuinely_nothing(no_configured_model):
+def test_with_nothing_loaded_there_is_genuinely_nothing(no_configured_model):
     """Establishes the baseline, so the next test cannot pass by accident."""
     assert _resolve() is None
 
 
-def test_the_running_model_is_found_through_the_live_override(no_configured_model, image):
-    gi.set_live_runtime_override({"provider": "gguf", "loaded": True,
-                                  "model_path": str(image)})
+def test_the_running_model_is_found_through_the_loaders_own_record(no_configured_model, image, monkeypatch):
+    monkeypatch.setattr(gi, "_live_runtime_params", {"provider": "gguf", "loaded": True, "model_path": str(image)})
     assert _resolve() == image
 
 
 def test_the_snapshot_on_disk_also_recovers_the_path(no_configured_model, image, tmp_path):
-    """The in-memory override does not survive a module reload; the snapshot does."""
+    """The record in memory does not survive a module reload; the snapshot does."""
     import json
     from eli.core.paths import get_paths
     artifacts = get_paths().artifacts_dir
@@ -134,13 +131,13 @@ def test_the_snapshot_on_disk_also_recovers_the_path(no_configured_model, image,
 
 
 def test_explicit_configuration_still_wins_over_whatever_is_loaded(
-        no_configured_model, image, tmp_path):
+        no_configured_model, image, tmp_path, monkeypatch):
     """The fallback is last on purpose — it must never shadow a configured model."""
     explicit = tmp_path / "explicitly-configured.gguf"
     explicit.write_bytes(b"GGUF")
     os.environ["ELI_GGUF_MODEL_PATH"] = str(explicit)
     try:
-        gi.set_live_runtime_override({"model_path": str(image)})
+        monkeypatch.setattr(gi, "_live_runtime_params", {"model_path": str(image)})
         assert _resolve() == explicit
     finally:
         os.environ.pop("ELI_GGUF_MODEL_PATH", None)

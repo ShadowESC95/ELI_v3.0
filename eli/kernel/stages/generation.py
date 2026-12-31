@@ -392,8 +392,7 @@ class GenerationMixin:
                 gen_overrides).items() if v is not None})
 
         if not self._gguf_available and gguf_inference is not None:
-            _ovr = gguf_inference.get_live_runtime_override() or {}
-            if _ovr.get("loaded"):
+            if gguf_inference.is_loaded():
                 self._gguf_available = True
                 self._gguf_load_error = None
             else:
@@ -640,8 +639,7 @@ class GenerationMixin:
             gen["temperature"] = max(float(gen.get("temperature") or 0.7), 0.72)
 
         if not self._gguf_available and gguf_inference is not None:
-            _ovr = gguf_inference.get_live_runtime_override() or {}
-            if _ovr.get("loaded"):
+            if gguf_inference.is_loaded():
                 self._gguf_available = True
                 self._gguf_load_error = None
         if self._gguf_available and gguf_inference is not None:

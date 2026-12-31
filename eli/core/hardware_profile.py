@@ -884,11 +884,7 @@ def runtime_effective_gpu_layers(snapshot: Optional[dict] = None) -> int:
             snap = dict(snapshot or {})
         else:
             from eli.cognition import gguf_inference as gi
-            snap = dict(
-                gi.get_live_runtime_override()
-                or getattr(gi, "_live_runtime_params", None)
-                or {}
-            )
+            snap = dict(getattr(gi, "_live_runtime_params", None) or {})
         eff = snap.get("effective") if isinstance(snap.get("effective"), dict) else {}
         if "n_gpu_layers" in eff:
             return max(0, int(eff.get("n_gpu_layers") or 0))

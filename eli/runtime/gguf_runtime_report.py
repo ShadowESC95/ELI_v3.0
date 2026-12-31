@@ -359,7 +359,7 @@ def run_model(path, *, max_tokens: int = 2048) -> Dict[str, Any]:
     finally:
         out["load_s"] = round(time.perf_counter() - t0, 2)
     out["loaded"] = True
-    out["placement"] = {k: v for k, v in (gi.get_live_runtime_override() or {}).items()
+    out["placement"] = {k: v for k, v in gi.live_runtime().items()
                         if isinstance(v, (str, int, float, bool)) or v is None}
     out["memory_used"] = _used(before, _free_memory())
     history: List[Dict[str, str]] = []

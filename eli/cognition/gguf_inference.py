@@ -230,8 +230,7 @@ def get_model_path() -> Optional[Path]:
             return p
 
     from eli.runtime.runtime_snapshot import saved_snapshot
-    for _src in (globals().get("_live_runtime_override"),
-                 globals().get("_live_runtime_params"), saved_snapshot()):
+    for _src in (globals().get("_live_runtime_params"), saved_snapshot()):
         try:
             _p = (_src or {}).get("model_path")
             if _p:
@@ -264,7 +263,7 @@ def _loaded_model_path_str() -> str:
     loaded = loaded_model_path()
     if loaded:
         return str(loaded)
-    _ov = globals().get("_live_runtime_override") or globals().get("_live_runtime_params") or {}
+    _ov = globals().get("_live_runtime_params") or {}
     path = str(_ov.get("model_path") or _ov.get("model_name") or "").strip()
     if path:
         return path
@@ -663,7 +662,6 @@ def _stream_clean_chunks(chunks):
 
 
 _llm: Optional[Llama] = None
-_live_runtime_override: Optional[Dict[str, Any]] = None
 _ELI_EFFECTIVE_RUNTIME_REPORT: Dict[str, Any] = {}
 _load_failed: bool = False
 _last_load_error: Optional[str] = None
@@ -3039,27 +3037,7 @@ def reload_model(*, await_completion: bool = True) -> Dict[str, Any]:
                 load_settings_from_disk as _rs_disk,
                 apply_env as _rs_apply_env,
             )
-            _disk = _rs_disk()
-            _prev_path = str(
-                (globals().get("_live_runtime_params") or {}).get("model_path")
-                or (globals().get("_live_runtime_override") or {}).get("model_path")
-                or os.environ.get("ELI_GGUF_MODEL_PATH")
-                or ""
-            )
-            _rs_apply_env(_disk)
-            _new_path = str(
-                (_disk or {}).get("model_path")
-                or (_disk or {}).get("custom_model_path")
-                or (_disk or {}).get("bundled_model_path")
-                or ""
-            ).strip()
-            if _new_path and _prev_path:
-                from eli.core.paths import resolve_runtime_path as _rrp
-                try:
-                    if _rrp(_new_path).resolve() != _rrp(_prev_path).resolve():
-                        clear_live_runtime_override()
-                except Exception:
-                    clear_live_runtime_override()
+            _rs_apply_env(_rs_disk())
         except Exception:
             log.debug("[GGUF] reload env sync skipped", exc_info=True)
 
@@ -3148,7 +3126,7 @@ def get_runtime_snapshot() -> Dict[str, Any]:
     }
 
     try:
-        _live = globals().get("_live_runtime_override") or globals().get("_live_runtime_params") or {}
+        _live = globals().get("_live_runtime_params") or {}
         if isinstance(_live, dict):
             if _live.get("provider"):
                 snap["provider"] = str(_live.get("provider"))
@@ -3229,42 +3207,12 @@ def get_runtime_snapshot() -> Dict[str, Any]:
                 if val is not None:
                     snap[key] = val
 
-    try:
-        _ov = globals().get("_live_runtime_override") or {}
-        if isinstance(_ov, dict):
-            if _ov.get("provider"):
-                snap["provider"] = str(_ov.get("provider"))
-            if _ov.get("model_path"):
-                snap["model_path"] = str(_ov.get("model_path"))
-            if _ov.get("model_name"):
-                snap["model_name"] = str(_ov.get("model_name"))
-            if "loaded" in _ov:
-                snap["loaded"] = bool(_ov.get("loaded"))
-            for src, dst in (
-                ("n_ctx", "n_ctx"),
-                ("n_gpu_layers", "n_gpu_layers"),
-                ("n_threads", "n_threads"),
-                ("n_batch", "n_batch"),
-            ):
-                val = _ov.get(src, None)
-                if val not in (None, "", 0):
-                    snap[dst] = int(val)
-    except Exception:
-        _SWLOG.debug("suppressed exception", exc_info=True)
-
     return snap
 
 
-def set_live_runtime_override(payload: dict | None) -> None:
-    global _live_runtime_override
-    _live_runtime_override = dict(payload) if payload else None
-
-def clear_live_runtime_override() -> None:
-    global _live_runtime_override
-    _live_runtime_override = None
-
-def get_live_runtime_override():
-    return _live_runtime_override
+def live_runtime() -> Dict[str, Any]:
+    """What the loaded model was loaded with (load_model's record: path, context, layers, load_mode ...); {} with none loaded."""
+    return dict(globals().get("_live_runtime_params") or {}) if is_loaded() else {}
 
 
 def _stream_clean(text: str) -> str:

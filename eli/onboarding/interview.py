@@ -291,12 +291,11 @@ def _unwrap_generate(out: Any) -> str:
 
 
 def _gpu_offload_active() -> bool:
-    """True when the local model offloads layers to a GPU, the only case where generating
-    a question per step is fast; CPU-only falls back to the scripted questions."""
+    """True when the loaded model runs on a graphics card, where writing a question for each step is
+    quick; on the processor alone the ready-made questions are asked."""
     try:
         from eli.cognition import gguf_inference as _llm
-        ovr = _llm.get_live_runtime_override() or {}
-        return int(ovr.get("n_gpu_layers") or ovr.get("gpu_layers") or 0) > 0
+        return _llm.live_runtime().get("load_mode") == "GPU"
     except Exception:
         return False
 

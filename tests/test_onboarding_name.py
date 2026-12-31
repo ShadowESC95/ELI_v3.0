@@ -193,3 +193,18 @@ def test_what_eli_knows_of_me_is_answered_on_a_new_profile_and_during_the_interv
     assert I.onboarding_intercept("what do you know about me?", route=route) is None
     assert not I.is_onboarding_active()
     assert "call you" in (I.onboarding_intercept("can we do the onboarding questions?", route=route) or "").lower()
+
+
+@pytest.mark.parametrize("record,on_a_card", [
+    ({"provider": "gguf", "load_mode": "GPU", "n_gpu_layers": 25}, True),
+    ({"provider": "ollama", "load_mode": "GPU"}, True),
+    ({"provider": "gguf", "load_mode": "CPU", "n_gpu_layers": 0}, False),
+])
+def test_the_interview_asks_its_own_questions_when_the_loaded_model_runs_on_a_card(monkeypatch, record, on_a_card):
+    """It read a record nothing filled any more, so everyone got the ready-made questions, card or no card."""
+    from eli.cognition import gguf_inference as gi
+    monkeypatch.setattr(gi, "_live_runtime_params", record, raising=False)
+    monkeypatch.setattr(gi, "_llm", None)
+    assert I._gpu_offload_active() is False, "a record left by a model that is gone says nothing"
+    monkeypatch.setattr(gi, "_llm", object())
+    assert I._gpu_offload_active() is on_a_card

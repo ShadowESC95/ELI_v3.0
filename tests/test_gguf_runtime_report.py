@@ -94,7 +94,7 @@ class _Model:
     def unload_model(self):
         self.loaded = False
 
-    def get_live_runtime_override(self):
+    def live_runtime(self):
         return {"model_path": "talk.gguf", "n_ctx": 8192, "n_gpu_layers": 32, "plan": ["a list is left out"]}
 
     def generate(self, messages=None, system="", max_tokens=0, temperature=0.0, stream=False):
@@ -112,7 +112,7 @@ class _Model:
 def test_a_model_is_run_through_elis_own_calls_and_judged_as_a_reply_is(tmp_path, monkeypatch, replies, works, problem):
     from eli.cognition import gguf_inference as gi
     model = _Model(replies)
-    for name in ("load_request", "load_model", "unload_model", "get_live_runtime_override", "generate"):
+    for name in ("load_request", "load_model", "unload_model", "live_runtime", "generate"):
         monkeypatch.setattr(gi, name, getattr(model, name))
     monkeypatch.setattr(gi, "_llm", model._llm)
     monkeypatch.setattr(mld, "cannot_run", lambda p: "")

@@ -2010,8 +2010,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
 
         _corr_response = None
         if not self._gguf_available:
-            _ovr3 = gguf_inference.get_live_runtime_override() or {}
-            if _ovr3.get("loaded"):
+            if gguf_inference.is_loaded():
                 self._gguf_available = True
                 self._gguf_load_error = None
         try:

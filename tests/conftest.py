@@ -502,7 +502,6 @@ def reset_gguf_inference_globals():
     try:
         import eli.cognition.gguf_inference as _ggi
         _ggi._llm = None
-        _ggi._live_runtime_override = None
         _ggi._load_failed = False
         _ggi._last_error = None
         if "_live_runtime_params" in vars(_ggi):

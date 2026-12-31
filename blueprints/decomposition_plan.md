@@ -26,7 +26,7 @@ to eliminate.** A few get a *clearer home* when their file is split — that's i
 |---|---|---|
 | `gguf_inference` `generate = _wrap_generate(generate)` | **KEEP as-is** | Load-bearing — `generate` self-recurses for auto-reload; a plain rebind double-wraps → `RecursionError` (reproduced). Good code doing a real job. |
 | `gguf_inference` effective-runtime `load_model`/snapshot contract | **KEEP** (relocate with the loader) | Implements the adaptive VRAM fit + effective-runtime reporting. Works; well-tested. |
-| `gguf_inference` `_live_runtime_params` / `_live_runtime_override` globals | **KEEP** | Module-level runtime state is a legitimate Python pattern; read in several places + the GUI. Optional future polish (a `RuntimeParams` object), **not** a priority. |
+| `gguf_inference` `_live_runtime_params` global | **KEEP** | Module-level runtime state is a legitimate Python pattern; read in several places + the GUI. Optional future polish (a `RuntimeParams` object), **not** a priority. |
 | `router` `globals()[name] = voice_contract_wrap(fn)` | **KEEP** (optional decorator form later) | Applies the voice-output contract to route callables. Works; the decorator form is cosmetic. |
 | `executor` middleware-table / script-safety / GUI-audit install | **KEEP** (relocate into the dispatcher) | The middleware + safety contracts are real features; they just become the dispatcher's explicit list when the file is split. |
 | `engine` non-quick persona pipeline guard | **KEEP** (becomes a named stage) | A genuine guard; clearer as an explicit pipeline stage, same behaviour. |
