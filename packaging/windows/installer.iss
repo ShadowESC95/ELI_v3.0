@@ -7,7 +7,7 @@
 ; Build (version is REQUIRED and comes from pyproject.toml / the CI tag):
 ;   iscc packaging\windows\installer.iss /DMyAppVersion=2.1.0
 ;
-; Installs per-user to {localappdata}\Programs\ELI (no admin rights). The
+; Installs per-user to {localappdata}\Programs\ELI_v3 (no admin rights). The
 ; bundle directory is user-writable, so the frozen runtime hook keeps all
 ; settings/models/artifacts beside the app - and Inno's uninstaller only
 ; removes files it installed, so downloaded models and user data survive

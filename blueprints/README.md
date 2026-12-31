@@ -51,8 +51,7 @@ as what is strong. What was written at one date and kept for the history (sessio
 ## Installing and running
 
 - **[installation.md](installation.md)**, **[full_setup_guide.md](full_setup_guide.md)**,
-  **[commands_and_installers.md](commands_and_installers.md)**,
-  **[portable_scripts_guide.md](portable_scripts_guide.md)**: every way to install, and every script.
+  **[commands_and_installers.md](commands_and_installers.md)**: every way to install, and every script.
 - **[ollama_startup_guide.md](ollama_startup_guide.md)**: Ollama, which is optional.
 - **[operations.md](operations.md)**: starting, stopping, what runs side by side, and how ELI is tested.
 - **[running_eli_at_scale.md](running_eli_at_scale.md)**: one ELI for several people.

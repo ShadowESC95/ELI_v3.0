@@ -200,15 +200,12 @@ ELI v3 — Windows ${ARCH_LABEL} portable (${2:-lean})
 2. Run install.bat  (or: powershell -ExecutionPolicy Bypass -File install.ps1)
 3. Run eli.bat
 
-Model pack: GitHub release tag local-assets-v3.0 or python scripts/restore_github_asset_files.py
+The setup lists the models that suit this computer and fetches the one you choose.
 EOF
     if [ "$ARCH_LABEL" = "arm64" ]; then
         cat >> "$STAGING/README_INSTALL.txt" <<'WOA_EOF'
 
-Windows on ARM (Snapdragon / WoA) notes:
-- Prebuilt CUDA wheels are not published for arm64 — ELI uses CPU or experimental Vulkan.
-- Qualcomm Adreno uses unified memory; keep batch_size <= 32 if using Vulkan offload.
-- Full offline wheelhouse may be incomplete; lean + online pip install is the supported path.
+Windows on ARM: the graphics are used through Vulkan when ELI's test of them passes, otherwise the processor.
 WOA_EOF
     fi
 
@@ -455,7 +452,7 @@ $(cat "$DIST/SHA256SUMS.txt" 2>/dev/null || echo "(checksum file missing)")
 ## Install quick reference
 - **pip / wheel**: \`pip install dist/eli_v3-${VERSION}-py3-none-any.whl[full]\`
 - **Debian/Ubuntu**: \`sudo apt install ./dist/eli-v3_${VERSION}_amd64.deb\` (also replaces the \`eli-mkxi\` package of 3.0.171 and earlier)
-- **Linux portable**: extract \`dist/ELI_v3-${VERSION}-linux-portable.tar.gz\`, run \`./INSTALL_ELI.sh\`
+- **Linux portable**: extract \`dist/ELI_v3.0-${VERSION}-linux-portable.tar.gz\`, run \`./ELI_Setup.sh\`
 - **Windows x64 lean**: extract \`dist/ELI_v3-${VERSION}-windows-portable.zip\`, run \`install.bat\`
 - **Windows x64 full offline**: extract \`dist/ELI_v3-${VERSION}-windows-portable-full.zip\`, run \`install.bat\`
 - **Windows on ARM (WoA) lean**: extract \`dist/ELI_v3-${VERSION}-windows-arm64-portable.zip\`, run \`install.bat\` (experimental)

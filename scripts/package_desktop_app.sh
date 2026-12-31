@@ -302,40 +302,17 @@ chmod +x "$STAGING/packaging/desktop/install_desktop_launcher.sh"
 cat > "$STAGING/README_INSTALL.txt" <<README_EOF
 ELI v3.0 — portable download-and-run package
 
-Hardware (honest):
-  Best tested: Linux x86_64 + NVIDIA GPU.
-  Windows/macOS/AMD builds exist; expect rough edges — feedback welcome.
+Install and set up:   ./ELI_Setup.sh
+Start:                ./RUN_ELI.sh      (or eli-v3 from any folder, once installed)
+Without the window:   bash install.sh --yes
 
-Quick start (easiest):
-  chmod +x ELI_Setup.sh && ./ELI_Setup.sh          # guided one-click setup (recommended)
-  # If you see "Please install PySide6": bash install.sh --yes --auto-model
-  # Full beginner guide: first time Installation/INSTALLATION_GUIDE.md
-  # picks chat models from full catalog + installs voice/embedder
+ELI finds the graphics card, fetches its engine for it and lists the models that suit this computer.
+To leave the card alone: ELI_INSTALL_CPU_ONLY=1 ./ELI_Setup.sh
 
-GPU acceleration:
-  INSTALL_ELI.sh builds llama.cpp for your GPU (CUDA, ROCm or Vulkan) while it installs.
-  The AppImage carries no GPU pack (the CUDA one alone is over 1 GiB): it installs the pack
-  for your GPU from the gpu-packs release at first launch.
+Your data stays in this folder: artifacts/, config/ and models/.
+Take ELI out again: ./scripts/eli_uninstall.sh
 
-Classic:
-  1. ./INSTALL_ELI.sh    (same as ELI_Setup.sh)
-  2. ./RUN_ELI.sh
-
-Daily use:
-  ./RUN_ELI.sh
-  eli    (after INSTALL_ELI.sh installs ~/.local/bin/eli)
-
-Model/voice pack (optional GitHub assets — tag: local-assets-v3.0):
-  gh auth login
-  ./RUN_ELI.sh --with-github-assets
-
-Desktop launcher:
-  ./packaging/desktop/install_desktop_launcher.sh
-
-Data folders (auto-created on first run):
-  artifacts/db/  artifacts/runtime/  config/
-
-Linux AppImage: see GitHub Releases — ELI_v3.0-*-x86_64.AppImage
+In plain words: first time Installation/INSTALLATION_GUIDE.md
 README_EOF
 
 PACKAGE="$OUT_DIR/${APP_NAME}-${VERSION}-linux-portable.tar.gz"

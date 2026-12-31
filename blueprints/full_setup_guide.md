@@ -1,12 +1,5 @@
 # ELI v3.0 — The Complete Setup Guide (Plain English)
 
-> Release **v3.0.203** on GitHub; cognition
-> pipeline unified (gradient orchestrator, shared retrieval, S01–S12 tracing).
-> Primary install: **prebuilt installers on GitHub Releases** — `ELI-Setup-<v>.exe`
-> (Windows), the `.dmg` (macOS, one for Apple chips and one for Intel), the `.AppImage` (Linux). The Linux
-> AppImage and Windows installer are CI-launch-tested. Data lives in a per-user
-> `ELI_v3` folder and survives upgrades; `--fresh-start` resets it.
-
 *Everything you need to install, set up, and run ELI — written for a person, not a programmer.
 If you can copy and paste, you can do this.*
 
@@ -14,9 +7,9 @@ If you can copy and paste, you can do this.*
 
 ## What you're about to install
 
-ELI is an AI assistant that lives **entirely on your own computer**. There's no account to
-create, no subscription, and nothing you say to it ever leaves your machine unless you
-deliberately ask for something from the internet (like the news or a model download).
+ELI is an AI assistant that runs **entirely on your own computer**. There's no account to
+create, and nothing you say to it leaves your machine unless you ask for something from the
+internet (like the news or a model download).
 
 You install it once, download a "brain" (an AI model file) once, and after that it works
 completely offline.
@@ -25,37 +18,37 @@ completely offline.
 
 | Requirement | Details |
 |---|---|
-| A computer | Linux is the best-tested. Windows and macOS installers exist too. |
+| A computer | Linux, Windows or a Mac (Apple chip or Intel). |
 | Python 3.11 or 3.12 | Only for the from-source install; the release packages bring their own. With several installed, the installer measures which one the most packages come ready-made for. With none of them (Ubuntu 22.04 has only 3.10, Ubuntu 26.04 only 3.14), it fetches Python 3.12 for ELI: a python-build-standalone build pinned by release and checked by its SHA-256, kept per user beside the system's. |
-| Disk space | ~2 GB for ELI itself, plus 2–5 GB for a model (more if you pick a big one) |
-| A GPU (graphics card) | **Optional but recommended.** NVIDIA is best supported. Without one, ELI still works — just slower. |
+| Disk space | about 4 GB for the app, or 8 GB from source on a computer with an NVIDIA card, plus the model (1.3 GB and up) |
+| A GPU (graphics card) | **Optional but recommended.** NVIDIA, AMD, Intel, integrated graphics and Apple chips are used. Without one, ELI still works, just slower. |
 | Internet | Only for the install itself and the one-time model download. |
 
 ---
 
 ## Part 1 — Getting ELI onto your computer
 
-### The easy way (recommended): download a release package
+### The easy way (recommended): download the app
 
-1. Go to the releases page:
-   **https://github.com/ShadowESC95/ELI_v3.0/releases**
-2. Download the newest Linux portable file — it looks like:
-   `ELI_v3-<version>-linux-portable.tar.gz`
-3. Open a terminal in your Downloads folder and run:
+Go to **https://github.com/ShadowESC95/ELI_v3.0/releases/latest** and take the file for your computer:
+
+- **Windows:** `ELI-Setup-<version>.exe`. Double-click it.
+- **Mac:** `…-macos-arm64.dmg` for an Apple chip, `…-macos-intel.dmg` for an Intel Mac. Drag ELI to
+  Applications.
+- **Linux:** `ELI_v3-<version>-x86_64.AppImage`. Make it executable (`chmod +x`) and double-click it.
+
+ELI then sets itself up in its own window: **go straight to Part 3.**
+
+On a Linux system older than Ubuntu 24.04, Debian 13 or Fedora 40 the AppImage does not start. Take
+`ELI_v3.0-<version>-linux-portable.tar.gz`, open a terminal in your Downloads folder and run:
 
 ```bash
-tar -xzf ELI_v3-*-linux-portable.tar.gz
-cd ELI_v3-*-linux-portable
-chmod +x ELI_Setup.sh
+tar -xzf ELI_v3.0-*-linux-portable.tar.gz
+cd ELI_v3.0-*-linux-portable
 ./ELI_Setup.sh
 ```
 
-`ELI_Setup.sh` is the guided, "just press Enter" path — it walks through every step below
-automatically and opens the setup wizard at the end. **If you used this, you can skip
-straight to Part 3.**
-
-There's also an AppImage (`ELI_v3-*-x86_64.AppImage`) — make it executable
-(`chmod +x`), double-click it, done.
+`ELI_Setup.sh` opens a window that does every step below for you.
 
 ### The developer way: from the source code
 
@@ -75,8 +68,8 @@ That one command does all of this for you:
    never interferes with the rest of your system. If you have more than one Python, it picks
    the one the most of ELI's packages come ready-made for on your machine (it says which and
    why); `PYTHON=python3.13 bash install.sh` chooses for it.
-4. **Installs the AI engine** built for *your* hardware — CUDA build for NVIDIA, ROCm
-   for AMD, Metal for Mac, or a plain CPU build.
+4. **Installs the AI engine** built for *your* hardware — CUDA for NVIDIA, Vulkan
+   for AMD, Intel, integrated graphics and Intel Macs, Metal for Apple chips, or the processor alone.
 5. **Verifies the GPU actually works** — and warns you loudly if you ended up with the
    slow CPU version by accident.
 6. **Installs the helper tools** ELI uses to control your desktop — media playback,
@@ -95,7 +88,6 @@ You can add these to the end of `bash install.sh`:
 |---|---|
 | `--yes` | "Don't ask me questions, just use the sensible defaults." |
 | `--cpu-only` | "Ignore my GPU, run on the processor." (slower, but always works) |
-| `--install-cuda` | "I have an NVIDIA card but no CUDA toolkit — install that for me too." |
 | `--model=qwen3.5-9b` | "Download this specific model while you're at it." |
 | `--auto-model` | "Download the model ELI recommends for my computer." |
 | `--no-model` | "Don't download anything big — I'll add a model myself later." |
@@ -116,8 +108,8 @@ the same job as the Linux one (engine, dependency lock, a check of the graphics 
 database setup). Options:
 
 ```bat
-install.bat            (normal — NVIDIA CUDA install)
-install.bat /cpu       (no GPU / force CPU)
+install.bat            (uses the graphics card you have)
+install.bat /cpu       (leaves the graphics card alone)
 ```
 
 Then launch with **`eli.bat`**.
@@ -200,9 +192,8 @@ desktop icons on Linux), so you can start it with a click like any other program
 
 ### Talking to it
 
-Type in the chat box, or speak — say the wake word (you can set your own; train it in
-Settings) and just talk. Ask it *"what can you do?"* and it will list everything —
-all 208 of its capabilities, generated from what's genuinely wired in.
+Type in the chat box, or speak — say the wake word (you can set your own in Settings) and just talk. Ask it *"what can you do?"* and it will list everything —
+its actions, from the list it really has.
 
 ### The phone / tablet view (optional)
 
@@ -243,7 +234,7 @@ Everything in one place. Run these from the ELI folder.
 ```bash
 bash install.sh                      # full install (asks first)
 bash install.sh --yes --auto-model   # fully automatic install + model
-./scripts/eli_setup.sh               # guided 8-step first-time setup (the gentle path)
+./scripts/eli_setup.sh               # the same in a window, step by step
 ```
 
 **Launch**
@@ -288,7 +279,8 @@ These are the promises the software makes, in plain terms:
   layer). When it's offline, its own code *cannot* dial out even if it tries. You flip
   network access on with one toggle — and ELI announces when it goes online.
 - **Your data stays put.** Conversations, your profile, memories — all in local database
-  files inside the ELI folder (`artifacts/`). Delete them any time; ELI simply starts
+  files: `~/.local/share/ELI_v3` on Linux, `~/Library/Application Support/ELI_v3` on a Mac,
+  `%LOCALAPPDATA%\ELI_v3` on Windows, and `artifacts/` in ELI's folder when installed from source. Delete them any time; ELI simply starts
   fresh.
 - **No account, no telemetry.** Nothing phones home. There's nothing to phone home *to*.
 - **One honest caveat:** ELI can run commands and read files on your computer — that's
@@ -304,7 +296,7 @@ These are the promises the software makes, in plain terms:
 |---|---|
 | "No Python 3 found", "No Python 3.12 was found" or "Python 3.12 could not be downloaded" | The installer fetches Python 3.12 when the system has none ELI runs on; that needs the internet once. Offline, install Python 3.11 or 3.12 (python.org on Windows and macOS, `brew install python@3.12`, or your package manager's `python3.12`) and run the installer again; it finds it by itself. |
 | ELI stopped starting after a system or Python upgrade | The workspace was built for the Python you had before. ELI says so when you start it and, if that Python is still installed somewhere, points the workspace back at it with nothing reinstalled. Otherwise run `bash install.sh` (`install.bat` on Windows) to rebuild it: your models, memory and settings are not touched. The release packages are not affected. |
-| ELI is painfully slow | Your AI engine is probably running on CPU. Re-run `bash install.sh --install-cuda` (NVIDIA). The installer tells you at the end whether GPU offload is on. |
+| ELI is painfully slow | Ask ELI "is the GPU being used?": it says so, and why not. Then choose a smaller model, or run `bash install.sh` again, which fetches the engine for your card. |
 | `.venv not found — run install.sh first` | You skipped the install, or you're in the wrong folder. `cd` into the ELI folder and run `bash install.sh`. |
 | No sound / voice doesn't work | ELI's voice (Kokoro) needs its files once: run `.venv/bin/python -m eli.runtime.voice_assets`, and make sure `ffmpeg` and `portaudio` installed (the installer prints the exact command if it couldn't do it itself). |
 | First reply after launch is slow | Normal — the model loads into memory on first use. A big model can take a minute. |
@@ -321,15 +313,13 @@ happened" is genuinely useful.
 
 ## Part 7 — Removing ELI
 
-ELI never spreads itself around your system. To remove it completely:
+- **Windows:** Settings → Apps → ELI → Uninstall.
+- **Mac:** drag ELI from Applications to the Trash.
+- **AppImage:** start it once with `--uninstall`, then delete the file.
+- **Debian and Ubuntu package:** `sudo apt remove eli-v3`.
+- **From source:** `./scripts/eli_uninstall.sh`, then delete ELI's folder.
 
-```bash
-rm -rf /path/to/ELI_v3.0        # the folder is the whole install
-```
-
-That's it — models, databases, settings, everything lives inside that one folder.
-(If you added the app-menu icons, remove them with your desktop's app editor or delete
-the `.desktop` files from `~/.local/share/applications/`.)
+Your memories, settings and models are in the folder named in Part 5. Delete it as well if you want nothing kept.
 
 ---
 
