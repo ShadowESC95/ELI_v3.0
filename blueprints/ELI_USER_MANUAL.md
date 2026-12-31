@@ -9,7 +9,7 @@
 This manual assumes **zero** technical background. You talk to ELI in normal English — by
 **typing** in the chat box or **speaking** — and it does things on your computer, answers
 questions, remembers what matters to you, and learns your routines. Everything runs **on your own
-machine**; nothing is sent to the cloud.
+machine**, not in the cloud.
 
 > **The one rule worth knowing:** ELI is **offline by default**. It only touches the internet
 > when *you* ask for something that needs it (a web search, the news, downloading a model). Your
@@ -53,7 +53,7 @@ How to read this manual:
 
 ## 1. What ELI is (in one minute)
 
-ELI is a **personal AI assistant that lives on your computer**. Think of it as a capable helper
+ELI is a **personal AI assistant that runs on your own computer**. Think of it as a capable helper
 that can:
 
 - **Talk with you** like a knowledgeable person — by text or voice.
@@ -147,9 +147,10 @@ Windows, macOS and Linux** before it can publish.
   setting is. If Setup finds an older ELI it offers a **fresh install** (resets settings & memory;
   keeps downloaded models). You get three shortcuts: **ELI**, **ELI Server**, **Uninstall ELI**.
 - **macOS:** take the `-macos-arm64.dmg` for a Mac with an Apple chip (macOS 14 or later) or the
-  `-macos-intel.dmg` for an Intel one (macOS 13.5 or later); Apple menu → About This Mac says which. Open it, drag **ELI** into Applications. First launch is
-  right-click → **Open** (the app is unsigned). Apple-GPU acceleration is built in — nothing to
-  set up.
+  `-macos-intel.dmg` for an Intel one (macOS 13.5 or later); Apple menu → About This Mac says which. Open it, drag **ELI** into Applications. The first
+  time, macOS says it cannot check ELI (it is not notarised yet): press **Done**, then System Settings →
+  Privacy & Security → **Open Anyway**. An Apple chip's graphics are used as they are; an Intel Mac's
+  graphics card is offered its engine.
 - **Linux:** `chmod +x ELI_v3-<version>-x86_64.AppImage` and run it. On first launch it offers
   **applications-menu entries** (ELI, ELI Server, and a working Uninstall).
 
@@ -158,8 +159,8 @@ flowchart TD
     A([Run the installer / AppImage]) --> B[First launch]
     B --> C{GPU detected?}
     C -->|NVIDIA| D[Offer: CUDA engine<br/>one-time download, verified]
-    C -->|AMD / Intel Arc| E[Offer: Vulkan engine<br/>one-time download, verified]
-    C -->|Apple| F[Metal built in]
+    C -->|AMD, Intel, Qualcomm,<br/>integrated, Intel Mac| E[Offer: Vulkan engine<br/>one-time download, verified]
+    C -->|Apple chip| F[Metal built in]
     C -->|None / decline| G[CPU engine - always works]
     D --> H{Chat model installed?}
     E --> H
@@ -178,7 +179,7 @@ flowchart TD
 | **Memory embedder** (memory/recall) | the one chosen at first launch (nomic-embed-text v1.5 unless you choose another) | ~70 MiB – ~640 MiB |
 | **Vision model** (images, the screen; optional) | if you choose one at first launch | ~0.7 – ~17 GiB |
 | **Whisper** (speech in) | the one chosen at first launch, or fetched on first voice use while the network is on | ~460 MiB |
-| **GPU engine** (optional) | if you accept the GPU offer | ~90 MiB (AMD) · ~1–2 GiB (NVIDIA) |
+| **GPU engine** (optional) | if you accept the GPU offer | ~25 MiB (AMD, Intel, integrated) · ~1 GiB (NVIDIA) |
 | **Chat model** | if you accept the model offer | sized to your hardware (e.g. ~4.7 GiB) |
 
 Everything ELI knows and downloads lives in **one per-user folder** that **survives upgrades**
@@ -192,7 +193,7 @@ personal data ships in any installer.
 - **Uninstall:** Windows → the **Uninstall ELI** shortcut. Linux → the **Uninstall ELI** menu
   entry (removes the entries, offers to delete your data, then delete the AppImage file).
   macOS → drag the app to Trash; your data folder is listed above.
-- **GPU later / undo:** `ELI --install-gpu-pack` (add `--vulkan` for Intel Arc) ·
+- **GPU later / undo:** `ELI --install-gpu-pack` (ELI picks the right one) ·
   `ELI --remove-gpu-pack`.
 - **From source (developers):** `bash install.sh` from a clone works exactly as before.
 
@@ -268,12 +269,10 @@ terms:
 | **Chat** | Talk to ELI, by voice or text. Home base. |
 | **Quick Actions** | One-tap buttons for the things you do most. |
 | **Memory** | What was said and what ELI remembers: search it, read it, add a memory, export it. |
-| **Habits** | Routines ELI has learned; turn on/off, edit times, add your own. |
-| **Proactive** | ELI's "act on its own" behaviour, with its **Suggestions**, **Summaries** and **Insights**. |
+| **Proactive** | What ELI does of its own accord: what is **waiting for you**, your **Habits** (turn on and off, edit, add your own), its **Suggestions**, **Summaries** and **Insights**, and **Self-Improve**: what it has learned and how each lesson has done, each failure once, and the fixes it proposes to its own code, each waiting for your yes. |
 | **Tasks** | Scheduled & overnight jobs and their status. |
 | **Screen** | Watch/read your screen, take screenshots, OCR. |
 | **Coding** | Your code with ELI beside it: ask about it, have it changed while you watch, run it, or have ELI write and test something new. |
-| **Self-Improve** | What ELI has learned and how each lesson has done, its failure record (each failure once, how often and when last), and the fixes it proposes to its own code, each waiting for your yes. |
 | **Report Builder** | Generate longer documents/reports with sources (evidence → outline → draft → revise). |
 | **Files** | Browse and open your files, and talk about one with File Chat. |
 | **Eli's World** | ELI's own world-model view: its rooms and what is in them. |
@@ -461,15 +460,15 @@ itself with you. When you want to steer it, you can, without erasing that:
   the wheel back to the natural persona.
 - "refresh your persona" reloads it from your latest profile (after ELI's learned something new
   about you).
-- **Set how it talks to you** *(new, 2.1.23)* — say *"speak to me more bluntly"*, *"be funnier"*,
+- **Set how it talks to you** — say *"speak to me more bluntly"*, *"be funnier"*,
   or *"respond as Rick"* and it **sticks** (say *"reset your tone"* to clear it). You can also set
   it in **Settings → Identity → Tone / how ELI speaks**. This explicit preference takes priority
   over the tone ELI infers, but leaving it blank keeps ELI's natural emergent voice in charge.
 - ELI also keeps a small set of **core values** (memory policy, verbosity, safety) that are part
   of its persona and evolve alongside it.
 
-The rule of thumb: **the emergent voice is the default and the truth of who ELI is with you; a
-lock is a temporary hat it wears on request.** ELI won't drift into a scripted character on its
+The rule of thumb: **the emergent voice is the default; a
+lock is put on top of it when you ask.** ELI won't drift into a scripted character on its
 own, and a lock never overwrites the underlying personality — it sits on top until you clear it.
 
 ### 🎚️ Tone & emotion — reading the room
@@ -521,12 +520,12 @@ tab. A brand-new install is a **blank slate** — ELI knows nothing about you un
 
 ## 9. ELI learns your routines (habits)
 
-🟢 If you do the same thing at roughly the same time on **several different days**, ELI notices
+🟢 If you ask for the same thing again and again on **several different days**, ELI notices
 and **offers** to automate it. It never activates anything without your "yes".
 
 ```mermaid
 flowchart TD
-    A[You open your email app<br/>around 9am, several days] --> B{Same action, same time,<br/>on 3+ different days?}
+    A[You open your email app<br/>around 9am, several days] --> B{Asked for on most of the days<br/>you used ELI, 3 or more?}
     B -->|No| X[ELI stays quiet<br/>no nonsense suggestions]
     B -->|Yes| C[ELI offers:<br/>'Add this as a habit? yes/no']
     C --> D{Your answer}
@@ -534,13 +533,14 @@ flowchart TD
     D -->|Yes| F{Has today's time<br/>already passed?}
     F -->|Yes| G[Runs it now once,<br/>then daily from tomorrow]
     F -->|No| H[Runs at the time, daily]
-    G --> I([Active habit — edit in Habits tab])
+    G --> I([Active habit — edit in Proactive, Habits])
     H --> I
 ```
 
-Manage everything in the **Habits** tab (add, edit times, turn off), or say "show my habits".
-The key safeguards: it only proposes routines you've **genuinely repeated across days**, and it
-**always asks first**.
+A routine can be anything you ask for: an app, the news, music, a device at home. ELI looks at how often you asked
+for it on the days you used ELI, whether it goes with a time, certain weekdays or starting ELI, and it learns
+from which offers you took. Manage them in **Proactive ▸ Habits** (add, edit, turn off), or say "show my habits". It
+only proposes what you **really repeated on several days**, and it **always asks first**.
 
 ---
 
@@ -643,8 +643,7 @@ flowchart LR
 - **Make your own voice:** **Settings ▸ Audio ▸ "Make a voice from a recording"** — either **drop in a clip** (a short, clean
   ~6–20s .wav/.mp3/.mp4 of the voice you want) or click **"Record a voice now"** to capture 12
   seconds from your mic on the spot. You can also say *"create a voice called Nova from clip.mp4"*.
-  It sounds like your sample once the neural voice extra is installed
-  (`pip install "eli-v3[natural]"`); until then it's saved and ELI uses a normal voice.
+  It sounds like your sample where the GPU voice runs (above); elsewhere it is kept, and ELI uses a normal voice.
 - **ELI's face reacts:** the little animated face shows how ELI feels, **moves its mouth while it
   speaks**, and shows a focused look while it's thinking.
 - **Teach ELI your voice & tone:** "train my voice" — it learns your pitch/energy and even emotion
@@ -967,8 +966,8 @@ free, and whether the training software is installed — then tells you plainly.
 your card is too small it says how much it needed and what would fix it, rather than
 starting something that runs for days.
 
-Works with NVIDIA and AMD cards. Apple and Intel graphics are detected but cannot run
-training; ELI says so instead of pretending.
+Works with NVIDIA cards, and with AMD cards on Linux. Apple and Intel graphics cannot run it;
+ELI says so.
 
 **2. What are you training?** You need a **Hugging Face model folder**, which is a
 different thing from the `.gguf` file ELI chats with. ELI lists every one it can find
@@ -1030,7 +1029,7 @@ never changes it. Models without a thinking step answer the same either way.
 - **Audio** — ELI's voice, the microphone, the wake word.
 - **Runtime** — ELI works these numbers out itself; what experts may change is folded under its own line.
   How much graphics memory to hold back is in step 2 of the start-up window, under *Advanced*.
-- **Privacy** — ELI is offline by default; this is where anything network-related lives.
+- **Net** — ELI is offline by default; the switch in the window's toolbar turns that on and off.
 
 Two graphics cards? ELI uses both by itself; step 2 of the start-up window lets you name one.
 
@@ -1084,7 +1083,7 @@ flowchart TD
 | **Memory/recall seems empty** | Normal on a fresh install. Ensure the embedder downloaded: `python -m eli.core.model_download --aux` |
 | **Voice/wake word not responding** | "run voice diagnostics"; check the microphone in Settings → Audio. |
 | **Won't go online for news/search** | By design: ELI is offline until you turn on the **Net** toggle. |
-| **A habit didn't run** | Open **Habits** — confirm it's enabled and the time is right; or "show my habits". |
+| **A habit didn't run** | Open **Proactive ▸ Habits** — confirm it's enabled and the time is right; or "show my habits". |
 | **Something seems broken** | "run a full runtime audit" or "status". |
 
 ---
@@ -1235,20 +1234,18 @@ Agents are created switched off. You can edit one and reload without restarting 
 
 ## 23. Appendix A — Under the hood: how ELI thinks (the full pipeline)
 
-🔴 *For the curious / technical. You never need this to use ELI — but here is the complete,
-verified path from your words to ELI's reply.*
+🔴 *For the curious / technical. You never need this to use ELI — but here is the whole path
+from your words to ELI's reply.*
 
-Every request runs through one funnel — `CognitiveEngine.process()` — which takes one of three
-paths depending on what you asked and the reasoning mode. The diagram is the **real** pipeline
-(verified against the running code): a deterministic fast-path for plain commands, a **quick**
-path via the Agent Bus (the default), and a **deep** 12-stage Orchestrator for hard work.
+Every request goes through one place, `CognitiveEngine.process()`. A plain command is carried out at once, without a
+model. Everything else is answered by the model, with as much gathering and thinking as the reasoning mode asks for.
 
 ```mermaid
 flowchart TD
-    U([Your input — text or voice]) --> R[Router<br/>regex priority pipeline<br/>+ LLM-intent fallback]
+    U([Your input — text or voice]) --> R[Router<br/>taken apart, read by the parser,<br/>then what ELI learned, then the model]
     R --> P[CognitiveEngine.process<br/>action · args · confidence · mode]
     P --> FP{Plain deterministic command?<br/>open app · media · volume · status · job}
-    FP -->|Yes · PHASE45 fast-path| FX[execute_action] --> VERB([Reply returned verbatim<br/>no LLM, instant])
+    FP -->|Yes| FX[execute_action] --> VERB([Reply returned verbatim<br/>no LLM, instant])
     FP -->|No| MODE{Reasoning mode}
 
     MODE -->|Quick · Normal · Advanced · Research · Expert| ORCH[Gradient Orchestrator<br/>depth scales with mode]
@@ -1278,20 +1275,18 @@ baked into the end of every path: the **Output governor** cleans the reply, and 
 **No-Fake-Actions guard** ensures ELI never claims it did something it didn't.
 
 ### A.1 — The router (before any path is chosen)
-Your words first hit the **router**. It runs a **regex-first priority pipeline**: an ordered set
-of fast, exact checks (web realtime lookups, media controls, file/PDF, memory, OS control, …),
-each carefully shaped so it only fires on a real command — e.g. media controls need a whole word
-in command shape, so "metabolise" never triggers a media "tab". If nothing matches, an **LLM
-intent classifier** is the fallback. The router emits `{action, args, confidence}` and hands off
-to `CognitiveEngine.process()`. The router also remembers the *last used path* so follow-ups
-("do it again", "the second one") resolve correctly.
+Your message is first taken apart: several commands in one, a paste, a greeting, talk around a command. Each part is
+read by its grammar (**the command parser**: which verb, which object, which time or place), and then by readers for one
+kind of thing each, such as files, music or the screen. What none of them reads goes to the wordings ELI has learned from
+you, and then to the model, which may only choose from ELI's own actions and only with values you said. At the end one
+check asks whether the sentence told ELI to do that at all, so "metabolise" never presses a tab key and a story about
+closing a shop closes nothing. "Do it again" and "the second one" are read against what was said before.
 
-### A.2 — The paths, and when each is taken (3.0.81+)
-- **Fast-path (PHASE45) — no AI involved.** Plain, deterministic actions (open an app, pause
+### A.2 — The paths, and when each is taken
+- **Commands — no model involved.** Plain, deterministic actions (open an app, pause
   music, set volume, report status, check a job) are executed directly and the result is returned
-  **verbatim**. There's no model call, so these are instant and can't be "hallucinated".
-- **CHAT path — gradient orchestrator for every mode.** Quick, Normal, Advanced, Research, and
-  Expert **all** run `AgentOrchestrator` at a depth chosen for that mode: Quick uses a **fast
+  as it is.
+- **Conversation and questions.** Every mode from Quick to Expert runs `AgentOrchestrator` at a depth chosen for that mode: Quick uses a **fast
   planner** and a **lean specialist fan-out**; Expert uses full retrieval budgets and the broadest
   agent profile.
 - **Fallback — Agent Bus.** If orchestration fails, the engine falls back to a direct
@@ -1359,8 +1354,7 @@ Every path, no matter which, ends at:
 ## 24. Appendix B — Under the hood: how ELI remembers (the full memory system)
 
 🔴 *For the curious / technical. ELI's memory is a genuine hybrid — relational + full-text +
-vector + graph — all local. This is the complete input → storage → recall path (verified against
-the code).*
+vector + graph — all local. This is the whole path from input to storage to recall.*
 
 ```mermaid
 flowchart TD
@@ -1387,12 +1381,12 @@ flowchart TD
     Q([Recall request<br/>from pipeline stages 5-7]) --> RC[recall_memory<br/>hybrid retriever]
     V --> RC
     F --> RC
-    RC --> S1[1 · FAISS vector search — primary]
-    S1 --> S2{Cold index or<br/>fewer than limit/2 hits?}
-    S2 -->|Yes| S3[2 · FTS5 / LIKE keyword supplement]
-    S2 -->|No| S4
-    S3 --> S4[3 · Noise filter<br/>drop ELI's own insights / reflections /<br/>session summaries / rows over 1500 chars]
-    S4 --> S5[4 · Importance-weighted ordering<br/>COALESCE importance 0.5]
+    RC --> S1[1 · FAISS vector search]
+    RC --> S3[1 · FTS5 keyword search]
+    S1 --> S2[2 · Both rankings combined]
+    S3 --> S2
+    S2 --> S4[3 · Noise filter<br/>drop ELI's own insights, reflections<br/>and session summaries]
+    S4 --> S5[4 · Ordered by importance and by how<br/>readily each comes to mind]
     S5 --> CTX([Grounded context handed to the prompt])
     KG -.->|context_for_prompt| CTX
     I7 -.->|read fresh every turn| CTX
@@ -1427,7 +1421,7 @@ item belongs:
 - **Knowledge-graph entities & relations** — named things and how they connect.
 - **User Model brief** — a compact, pre-rendered summary of who you are, refreshed over time.
 
-### B.2 — Where it's stored (nine local databases + three indexes)
+### B.2 — Where it's stored (eight local databases + three indexes)
 Everything is plain local files on your machine — no server, no cloud:
 - **`user.sqlite3`** — the main store: memories, conversation turns, habits, patterns, the User
   Model, and the knowledge graph.
@@ -1464,10 +1458,10 @@ hybrid retriever that runs in this order:
    was said, never the labels ELI files it under. A plain LIKE scan covers the case where it finds
    nothing.
 3. **Noise filter.** Results are scrubbed of ELI's *own* output — assistant insights, reflections,
-   session summaries, the "orchestrator" source, and any over-long blobs (>1500 chars). This is
+   session summaries, and its own bookkeeping. This is
    the safeguard that stops ELI's past musings from masquerading as *your* facts.
-4. **Importance-weighted ordering.** What survives is ranked by an importance score so the most
-   significant memories surface first.
+4. **Ordering.** What is left is ranked by importance and by how readily it comes to mind (how often and how lately
+   it was needed), and near-copies of one another make room for something else.
 
 When you ask what ELI remembers, every memory it shows has its date in front of it. Asking how
 its memory is doing ("how's your memory holding up?") gets a short health check instead: how
@@ -1478,7 +1472,7 @@ Alongside this, the **knowledge graph** contributes a lightweight relational con
 who you are without you repeating yourself.
 
 ### B.4 — Upkeep (the mechanisms that keep memory healthy)
-- **Weight decay** — old, low-importance memories are gently faded (multiplied down over time), so
+- **Weight decay** — old, low-importance memories are gently faded (their weight falls with age), so
   abandoned topics naturally recede while active ones stay prominent. This is ELI's "forgetting".
 - **Embedder serialization** — the single lock around the embedder that keeps the vector engine
   stable under concurrent access.
@@ -1497,7 +1491,7 @@ slate.
 
 🔴 *For the curious / technical. ELI is meant to be safe by construction, not by good
 intentions — every guard below is enforced in code, not left to a setting you might forget to
-flip. All of this is verified against the running codebase.*
+flip. *
 
 ### C.1 — Offline by default (the socket failsafe)
 ELI doesn't just *prefer* to stay offline — it's physically stopped from reaching the internet
@@ -1513,11 +1507,9 @@ Ask for something online while offline and you don't get a crash or an invented 
 an honest refusal: *"I can't fetch that right now, I'm offline."*
 
 ### C.2 — The fail-closed command gate
-ELI can run shell commands and open apps, so that path is gated hard. Before any command runs
-it's checked against an **allowlist** by the SecurityManager. The part that matters: if the
-security layer can't load for any reason, the check **fails closed** — it returns *denied*, not
-*allowed*. A broken guard blocks the action; it never quietly waves one through. Sandboxed runs
-are limited to a fixed set of allowed executables.
+ELI can run shell commands and open apps, so each one is judged first by what it does (below). If the part that judges
+cannot be loaded, the answer is **no**, never yes. Programs ELI writes run shut in: without the network and without your
+files where the system allows it.
 
 When ELI's reply gives you a command, you don't have to copy it anywhere. A command that only looks
 (`git status`, `df -h`, `sqlite3 notes.sqlite3 ".tables"`) runs when the reply ends and you see what it printed.
@@ -1537,11 +1529,11 @@ that lifts the confirmation barrier if you want ELI to just act.
 
 ### C.4 — The phone: who's allowed in
 The web server (§13) is locked down. On the same machine (loopback) you're trusted
-automatically. From the network, every request must carry a **bearer token** — and that token is
-never stored in plain text, only its SHA-256 hash. The token travels in the link's URL
+automatically. From the network, every request must carry a **token**. The phone's own is kept in a file
+only your account can read; those of the users you add are kept only as SHA-256 hashes. The token travels in the link's URL
 **fragment** (after the `#`), which browsers never transmit to the server, so it can't appear in
 the access log; the page reads it locally and immediately clears it from the address bar. Define one or more users and **RBAC** switches
-on: each token maps to a role (admin / member), and admin-only actions — changing settings,
+on: each token maps to a role (viewer, member, admin), and admin-only actions — changing settings,
 switching the model — reject anyone who isn't admin. With no users defined it's single-operator
 mode: just you. The **rotate** button issues a fresh token and kills the old one, so a paired
 phone can be cut off in one tap.
