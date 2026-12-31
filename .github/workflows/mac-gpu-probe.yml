@@ -1,6 +1,6 @@
 name: Mac graphics probe
 
-# Where an Intel Mac's graphics library stops, with the engine built before (run 52845385799).
+# The engine built in run 52845385799 on an Intel Mac's card, without Metal's argument buffers.
 on:
   push:
     branches: [probe/mac-gpu]
@@ -32,15 +32,16 @@ jobs:
           f="$(ls wheelhouse/*.whl)"; n="$(basename "$f")"; mkdir pip; cp "$f" "pip/${n#vulkan-}"
           python -m pip install --quiet "pip/${n#vulkan-}" numpy psutil
           system_profiler SPDisplaysDataType
-      - name: Where it ends
-        run: python tools/probe/where.py
-      - name: In the debugger
-        if: always()
+      - name: ELI's own card check, and a real small model
+        env:
+          MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS: "0"
+          MVK_CONFIG_LOG_LEVEL: "1"
         run: |
-          sudo DevToolsSecurity -enable || true
-          sudo lldb -b -o run -k "bt all" -k quit -- "$(python -c 'import sys; print(sys.executable)')" -c "import llama_cpp" 2>&1 | grep -v "VK_" | tail -80
-      - name: The crash reports
-        if: always()
-        run: |
-          sleep 5; ls ~/Library/Logs/DiagnosticReports || true
-          python tools/probe/crash.py
+          python - <<'P'
+          import json, logging
+          logging.basicConfig(level=logging.DEBUG)
+          from eli.core import card_check
+          print("###", json.dumps(card_check.ask(timeout_s=600), indent=1))
+          P
+          curl -sfL --retry 5 -o "$RUNNER_TEMP/m.gguf" https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+          python tools/probe/real_model.py "$RUNNER_TEMP/m.gguf"
