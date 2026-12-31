@@ -1,548 +1,147 @@
-# ELI v3 Script & Setup Reference
+# ELI v3's scripts
 
-**Version:** 3.0.203
-**Repository:** ELI_v3.0  
+Every script, what it is for, and the settings read from the environment. For someone who installs ELI,
+[INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md) is enough; the options of `eli` itself are in
+`blueprints/commands_and_installers.md`.
 
-**Beginner guide:** **[INSTALLATION_GUIDE.md](INSTALLATION_GUIDE.md)**
+## Installing
 
----
-
-## 1. Executive Summary
-
-| Path | Entry |
-|------|-------|
-| One-click GUI | `./ELI_Setup.sh` / `eli_setup.sh` / `ELI_Setup.bat` / `ELI-Setup-*.exe` |
-| Frozen Linux | AppImage |
-| Frozen Windows | `ELI-Setup-*.exe` or zip `ELI.exe` |
-| Aliases | `install_eli.sh`, `eli_one_click_setup.sh` → redirect only |
-
-**Wizard core (hard-fail):** env, llama, DB, nomic, Kokoro/Whisper, chat GGUF.  
-**Best-effort:** OS tools (mpv, tesseract, …).  
-**Hardware:** `scripts/eli_env.py` picks PyTorch's build and ELI's engine for the card found (NVIDIA, AMD, Intel, Qualcomm, Apple, integrated ones too); the processor alone without one, or with `--cpu-only`.
-
-After install, daily use:
-
-- **Desktop GUI:** `./scripts/eli_launch.sh` or `./eli.sh`
-- **Web/phone server:** `./scripts/eli_launch.sh serve --lan --https`
-- **Terminal command:** `eli` (after `scripts/install_eli_command.sh`)
-- **Android headless:** `.venv/bin/python -m eli.cli.headless`
-
----
-
-## 1.1 Platform Support Matrix
-
-Authoritative map of what ELI v3 supports today on each host class. Use this when triaging field reports (“0 GPU layers”, “install aborted”, “wrong installer”).
-
-| Platform | CPU arch | Install profile | Entry command | GPU / inference | Layer display | Release artifact |
-|----------|----------|-----------------|---------------|-----------------|---------------|------------------|
-| **Linux desktop** | x86_64, arm64 | `desktop` | `scripts/eli_setup.sh` → unified GUI | NVIDIA (CUDA, Vulkan for older cards), AMD, Intel and Qualcomm (Vulkan) | Shared-memory fit for iGPU/APU/Adreno | `ELI_v3-*-x86_64.AppImage`, `.deb`, portable tar |
-| **macOS Apple Silicon** | arm64 | `desktop` | `bash install.sh` (Metal auto) | Apple Metal / unified memory | “Apple unified memory” label | `ELI_v3-*-macos-arm64.dmg` |
-| **macOS Intel** | x86_64 | `desktop` | `bash install.sh` | Vulkan through MoltenVK on AMD and Intel graphics that pass ELI's test against the processor; else the processor | Discrete VRAM when reported | `ELI_v3-*-macos-intel.dmg` |
-| **Windows x64** | x86_64 | `desktop` | `ELI_Setup.bat` / `install.ps1` | NVIDIA (CUDA, Vulkan for older cards), AMD, Intel and Qualcomm (Vulkan) | Registry/CIM GPU names | `ELI_v3-*-windows-portable.zip`, `-Setup.exe` |
-| **Windows on ARM (WoA)** | arm64 | `windows_woa` | Same as Windows; lean arm64 zip | **No CUDA wheels** on arm64; Qualcomm Adreno unified memory; Vulkan experimental | “Snapdragon Adreno” + batch ≤ 32 | `ELI_v3-*-windows-arm64-portable.zip` (**experimental**, `build_packages.sh windows-arm64-lean`) |
-| **Qualcomm Snapdragon laptop** | arm64 | `windows_woa` or Linux ARM | Per OS row above | Adreno via Vulkan (llama.cpp); **not** Hexagon NPU/QNN | Shared RAM budget, integrated flag | WoA zip or Linux source install |
-| **Intel Iris Xe / UHD** | x86_64 | `desktop` | any | Vulkan, used when the card check passes, else the processor | “Intel Iris Xe” / fit count, not 0 | Any desktop release |
-| **AMD APU** | x86_64 | `desktop` | any | Vulkan | “AMD APU” shared-memory fit | Any desktop release |
-| **Android / Termux** | arm64 | `android` (headless) | `python -m eli.setup --full-install` or `scripts/install_android.sh` | **CPU only** — source-build llama-cpp | N/A (no GPU layers) | No store bundle; clone + Termux script |
-| **Raspberry Pi / SBC** | arm64 | `desktop` | `bash install.sh` | Vulkan where the board's driver passes the card check, else the processor | As the card reports | No dedicated Pi artifact |
-| **Hexagon NPU / QNN** | any | — | — | **Not supported** in ELI GGUF stack | — | Requires separate Qualcomm SDK path |
-
-### Profile routing (`eli.setup.platform_profile`)
-
-| `InstallProfile` | Detected when | Installer script | GUI wizard | Post-install launch |
-|------------------|---------------|------------------|------------|---------------------|
-| `desktop` | Default Linux/macOS/Windows x64 | `install.sh` / `install.ps1` | Yes (Qt) | `python -m eli` |
-| `android` | Termux / `platform_compat.is_android()` | `scripts/install_android.sh` | Terminal progress only | `python -m eli.cli.headless` |
-| `windows_woa` | `win32` + `platform.machine()` arm64 | `install.ps1` | Yes (Qt) when display available | `python -m eli` |
-
-Detection module: `eli/setup/platform_profile.py`. Backend command resolution: `eli/setup/install_backend.py` → `install_script_for_profile()`.
-
-### WoA / arm64 release build targets
-
-```bash
-bash build_packages.sh windows-arm64-lean      # source + wheel, online pip (recommended)
-bash build_packages.sh wheelhouse-arm64        # prefetch win_arm64 wheels (gaps logged)
-bash build_packages.sh windows-arm64           # full offline zip (experimental)
-```
-
-**CI note:** v2.3.97 scopes artifacts locally; add a `windows-2022-arm64` job to `.github/workflows/release.yml` to publish WoA zips on tag push.
-
-### Explicitly out of scope (today)
-
-- Qualcomm **Hexagon NPU** via QNN/QAIRT (not llama.cpp GGUF)
-- Google TPU, Apple Neural Engine, Intel NPU as inference backends
-- Full **PySide6 desktop GUI** on Android (headless by design)
-- Prebuilt **CUDA** on Windows arm64 or Android
-
----
-
-## 2. Installation Decision Tree
-
-```mermaid
-flowchart TD
-    A[New user — choose platform] --> A1{Android / Termux?}
-    A1 -->|Yes| A2[python -m eli.setup --full-install]
-    A2 --> A3[Headless profile → install_android.sh]
-    A3 --> A4[python -m eli.cli.headless]
-    A1 -->|No| B{Has graphical desktop?}
-    B -->|Yes| C[Run scripts/eli_setup.sh or ELI Setup icon]
-    B -->|No / SSH| D[bash install.sh --yes --auto-model]
-    C --> E{Qt / PySide6 available?}
-    E -->|Yes| F[python -m eli.setup --full-install --launch]
-    E -->|No| G[install.sh --yes --auto-model]
-    G --> G1{real_qt_available?}
-    G1 -->|Yes| G2[eli.setup --run-remaining]
-    G1 -->|No| G3[Stop with clear PySide6 / install.sh message]
-    F --> H[UnifiedInstallWizard streams install.sh/ps1]
-    H --> I{Install OK?}
-    I -->|Yes| J[Post stages: embedder, voice, desktop icons]
-    I -->|No| K[Retry or terminal: bash install.sh]
-    J --> L[Launch ELI GUI]
-    D --> G
-    G --> L
-
-    A --> M{Release artifact?}
-    M -->|AppImage| N[Double-click AppImage]
-    N --> O[Copy to ~/.local/share/ELI_v3]
-    O --> P[First-run install.sh / ELI_Setup.sh]
-    P --> L
-    M -->|Windows zip| Q[ELI_Setup.bat or install.bat]
-    Q --> F
-    M -->|Debian .deb| R[eli-v3 command]
-    R --> O
-    M -->|Source dev| S[bash install.sh with flags]
-    S --> L
-```
-
-**Flag quick reference for `install.sh`:**
-
-| Flag | Effect |
-|------|--------|
-| `--yes` / `-y` | Non-interactive; auto model via VRAM |
-| `--cpu-only` | CPU PyTorch + CPU llama-cpp |
-| `--gpu` | Force GPU build path |
-| `--skip-torch` | Skip PyTorch |
-| `--latest` | Use `requirements.txt` ranges instead of frozen lock |
-| `--install-cuda` / `--cuda` | Best-effort CUDA toolkit + rebuild llama-cpp |
-| `--auto-model` / `--auto` | Download VRAM-sized chat model |
-| `--choose-model` / `--choose` | Interactive multi-select model menu |
-| `--model=KEY` | Download specific catalog key |
-| `--no-model` | Skip all downloads (including embedder gate — use only for fully offline) |
-
----
-
-## 3. Root-Level Shell Scripts
-
-
-### `install.sh`
-
-| | |
+| Script | What it does |
 |---|---|
-| **Path** | `/install.sh` |
-| **When to use** | Primary Linux/macOS installer from a source checkout or portable tree. |
-| **Requires** | Python 3.10+, bash, network for deps (models optional). |
+| `scripts/eli_setup.sh` | The set-up in a window; without a display, the same in the terminal. In the Linux package: `ELI_Setup.sh`, `INSTALL_ELI.sh`. `scripts/install_eli.sh` and `scripts/eli_one_click_setup.sh` are older names that lead to it |
+| `install.sh`, `install.ps1` (`install.bat`) | The installer itself, which the window runs once: Linux and macOS, Windows. Options and steps: `blueprints/installation.md` |
+| `scripts/install_android.sh` | Android in Termux: no window, on the processor |
+| `scripts/safe_install_linux.sh` | A stricter Linux install: new environment, new token and signing key, cautious settings, then the security tests. `--skip-deps`, `--gpu`, `--cpu-only` |
+| `scripts/eli_env.py` | Finds, makes and mends the Python ELI runs on, and installs PyTorch and the engine |
+| `python -m eli.setup` | The set-up's window: `--full-install`, `--run-remaining`, `--wizard`, `--launch`, `--status` |
+| `python -m eli.core.init_data` | Makes the databases that are missing, empty |
+| `python -m eli.core.model_download` | Models: `--list`, `--auto`, `--choose`, `--aux`, or a model's key |
+| `python -m eli.runtime.voice_assets` | The voice and speech input |
 
-**Step-by-step:**
+## Starting
 
-1. Parse CLI flags (`--cpu-only`, `--gpu`, `--skip-torch`, `--latest`, `--install-cuda`, `--yes`, model flags).
-2. Export canonical paths: `ELI_PROJECT_ROOT`, `ELI_DATA_DIR`, `ELI_CONFIG_DIR`, `ELI_MODELS_DIR`, `ELI_CACHE_DIR`, `PYTHONPATH`.
-3. Pick the Python (`scripts/eli_env.py pick`, unless `PYTHON` is set): of those installed, the one the most locked packages come ready-made for on this machine. Print **system report**: Python version, CPU/RAM/disk, NVIDIA/AMD/Intel GPU detection.
-4. Confirm plan (unless `--yes` or non-TTY); optional model menu.
-5. Create or rebuild `.venv` if broken/copied from another machine.
-6. Upgrade pip; install PyTorch: the newest CUDA/ROCm/XPU build for this Python and driver (`eli_env.py torch-index`), checked on the GPU, else the oldest on offer, else CPU. Metal on macOS.
-7. Install **llama-cpp-python**: ELI's own build from `packaging/llama_source.py` (pinned, checked by SHA-256), compiled with GPU-appropriate `CMAKE_ARGS` by `scripts/eli_env.py llama`, never PyPI's release; offline it says why and what to run. CPU-safe rebuild on SIGILL; smoke-test `llama_backend_init()`.
-8. Verify GPU offload when not CPU-only.
-9. `pip install -e ".[full]"` (editable) or bundled wheel fallback.
-10. Install from `requirements.lock.txt` (or macOS/Android variants); fallback to ranges on pin failure.
-11. Seed `config/settings.json` from template; mkdir `models/`; copy desktop icon.
-12. Install runtime OS tools (mpv, tesseract, ffmpeg, etc.) best-effort.
-13. Seed blank DB templates; run `python -m eli.core.init_data`.
-14. Regenerate capability manifest.
-15. Verify `import eli` and GUI entry.
-16. Optional model download (`eli.core.model_download`); required embedder (`--aux`); voice assets (`eli.runtime.voice_assets`).
-17. On Linux: run `scripts/install_desktop_apps.sh`.
-
-**Environment variables:** See §9 (`ELI_PROJECT_ROOT`, `ELI_DATA_DIR`, `ELI_CONFIG_DIR`, `ELI_MODELS_DIR`, `ELI_CACHE_DIR`, `PYTHON`, `CUDACXX`, `CMAKE_ARGS`).
-
-**Exit codes:** `0` success (may include warnings); `1` missing Python; `0` user abort at confirm prompt.
-
-**Progress protocol:** Emits `[ELI-PROGRESS] phase=<name> pct=<0-100> msg=<text>` for GUI installer.
-
-**Related:** `install.ps1`, `eli/setup/install_backend.py`, `scripts/eli_setup.sh`, `scripts/install_desktop_apps.sh`.
-
----
-
-### `install.ps1`
-
-| | |
+| Script | What it does |
 |---|---|
-| **Path** | `/install.ps1` |
-| **When to use** | Windows installer; invoked by `install.bat` and GUI fallback. |
-| **Requires** | Python 3.10+, PowerShell. |
+| `eli.sh`, `eli.bat` | Starts ELI and nothing else |
+| `scripts/eli_startup.sh` (`RUN_ELI.sh` in the package) | Installs first where that was not done, mends the engine, starts ELI and keeps a log. `--setup`, `--no-setup`, `--trace`, `--safe-mode`, `--no-log`, `--with-github-assets`, `--repo`, `--tag` |
+| `scripts/eli_launch.sh` | `gui`, `serve` or `both` |
+| `scripts/eli_serve.sh`, `eli_serve.ps1` | The server and web page: `--lan`, `--https`, `--port`, `--token` |
+| `scripts/run_eli_repo_venv.sh` | Starts a checkout with its own environment |
 
-**Step-by-step:** Mirrors `install.sh` for Windows: Python pick, system report (including non-NVIDIA GPU detection), venv creation, PyTorch (newest CUDA build for this Python and driver unless `-CudaVersion` is given, checked on the GPU, else CPU), llama-cpp-python (ELI's own build from `packaging/llama_source.py`, compiled with Visual Studio's C++ tools: CUDA where the toolkit is, else CPU), editable ELI install, requirements lock, config seed, init_data, model/voice fetch, progress markers.
+## The menu, the command, and taking ELI out
 
-**Parameters:** `-CpuOnly`, `-Gpu`, `-Latest`, `-InstallCuda`, `-Yes`, `-AutoModel`, `-NoModel`, `-Model`, `-CudaVersion`.
-
-**Exit codes:** `1` if Python missing; otherwise follows pip/subprocess results.
-
-**Related:** `install.bat`, `ELI_Setup.bat`, `eli/setup/install_backend.py`.
-
----
-
-### `install.bat`
-
-| | |
+| Script | What it does |
 |---|---|
-| **Path** | `/install.bat` |
-| **When to use** | Windows double-click entry; parses `/cpu`, `/cuda`, `/latest` and delegates to `install.ps1`. |
-| **Exit codes:** Passes through PowerShell exit code. Respects `ELI_INSTALLER_UNATTENDED=1` to skip pause. |
+| `scripts/install_desktop_apps.sh`, `.ps1` | The entries in the applications menu. Run it again after moving ELI's folder |
+| `scripts/install_eli_command.sh` | The `eli-v3` command: `--name`, `--bin-dir`, `--force` |
+| `scripts/fix_eli_desktop_icons.sh` | Icons that point at a folder that is gone |
+| `scripts/fix_eli_shell_env.sh` | A shell where `eli-v3` or ELI's settings point at another folder |
+| `scripts/eli_uninstall.sh`, `uninstall.ps1` | Takes ELI out. `--yes` asks nothing and keeps the folder, `--purge` deletes it with everything in it |
+| `scripts/purge_legacy_eli.sh` | Takes out the old system-wide package (as root): `--yes`, `--dry-run` |
 
----
+`scripts/eli_isolate_env.sh` and `scripts/eli_term.sh` are used by the others: one keeps other ELI versions' settings
+out, one opens a terminal for a menu entry.
 
-### `eli.sh`
+## Making releases
 
-| | |
+GitHub makes them: `docs/RELEASE_PIPELINE.md`.
+
+| Script | What it does |
 |---|---|
-| **Path** | `/eli.sh` |
-| **When to use** | Quick Linux launcher after install. |
-| **What it does:** Sets ELI path env vars; exec `.venv/bin/python -m eli "$@"`. |
-| **Exit codes:** `1` if `.venv` missing; otherwise ELI main exit code. |
+| `build_packages.sh` | Any of the packages, by name: `wheel`, `wheelhouse`, `wheelhouse-arm64`, `deb`, `appimage`, `macos`, `windows`, `windows-lean`, `windows-arm64`, `windows-arm64-lean` |
+| `scripts/package_desktop_app.sh` | The Linux source package: `--with-assets`, `--skip-wheel` |
+| `scripts/package_eli_release.sh` | Wheel and sdist |
+| `packaging/linux/build-appimage-pyinstaller.sh` | The AppImage of the release, from `pyinstaller ELI.spec` |
+| `packaging/linux/build-appimage.sh` | An AppImage around the source package |
+| `packaging/debian/build-deb.sh` | The `.deb`. `packaging/linux/per_user_install.sh` gives each user a copy to write in, and updates it |
+| `packaging/macos/build-dmg.sh`, `open_check.sh` | The `.dmg`; opens the finished file as a user does |
+| `packaging/windows/build-windows.ps1` | A Setup.exe around the Windows source package |
+| `packaging/pyinstaller/eli_entry.py` | What an installed app starts with: the window, `--server`, `--selftest`, `--license`, `--integrate`, `--uninstall`, `--fresh-start` |
+| `packaging/pyinstaller/eli_gpu_pack.py` | The engine for the graphics card in an installed app: `ELI --install-gpu-pack [--vulkan\|--cuda] [--force]` |
+| `scripts/create_github_asset_archives.sh`, `upload_github_assets.sh`, `restore_github_assets.sh`, `restore_github_asset_files.py` | A release of models of your own, and back again. `scripts/asset_release_policy.py` says what may go in one |
 
----
+## Tests, reports and documents
 
-### `build_packages.sh`
-
-| | |
+| Script | What it does |
 |---|---|
-| **Path** | `/build_packages.sh` |
-| **When to use** | Maintainer release builds. |
-| **Usage:** `bash build_packages.sh [wheel|wheelhouse|deb|appimage|macos|windows|windows-lean]` |
-
-**Step-by-step:**
-
-1. Resolve version from `pyproject.toml`; prefer `.venv/bin/python`.
-2. Pre-flight: compile all `.py` (git ls-files or find); optional full pytest (`SKIP_TESTS=1` to skip).
-3. For each target: invoke sub-builders under `packaging/` or stage Windows zips.
-4. Write `dist/SHA256SUMS.txt` and `dist/RELEASE_NOTES.md`.
-
-**Environment:** `SKIP_TESTS`, `SKIP_COMPILE`, `WHEELHOUSE_PLATFORM`, `WHEELHOUSE_PYTHON_VERSIONS`.
-
-**Related:** All `packaging/*/build-*.sh`, `scripts/package_desktop_app.sh`.
-
----
-
-### `eli_diagnose.sh`
-
-| | |
-|---|---|
-| **Path** | `/eli_diagnose.sh` |
-| **When to use** | Lightweight dev diagnostic (router stages, CapabilitySync introspection). |
-| **What it does:** Writes temp Python script; runs static analysis on `router_enhanced.py` and imports `CapabilitySync`. **Read-only — no modifications.** |
-| **Exit codes:** Implicit 0 (no `set -e` on python failure). |
-
----
-
-### `eli_diag.sh`
-
-| | |
-|---|---|
-| **Path** | `/eli_diag.sh` |
-| **When to use** | Full wiring audit (weather plugin, shell routing, news, agents, FAISS paths, introspection, plugins, DB tables). |
-| **What it does:** Greps key source files; runs embedded Python for DB audit. **Read-only.** |
-| **Note:** DB paths hardcoded to `~/Desktop/ELI_v3.0` in one section — adjust for your install root. |
-
----
-
-### `run_tests.sh`
-
-| | |
-|---|---|
-| **Path** | `/run_tests.sh` |
-| **When to use** | Developer test runner. |
-| **Modes:** `full` (default), `claims`, `imports`, `fast`, `html`. |
-| **What it does:** Installs `requirements-test.txt`; runs pytest with JUnit/HTML reports under `test_reports/`. |
-| **Exit codes:** pytest exit (html/full use `|| true` for non-zero). |
-
----
-
-## 4. `scripts/` Directory
-
-All shell scripts under `scripts/` (28 files). Paths relative to repository root.
-
-
-### `scripts/eli_setup.sh` — first-time setup
-
-| | |
-|---|---|
-| **When to use** | **Recommended entry for new users** on Linux/macOS with a display. |
-| **Flow** | 1) If DISPLAY/WAYLAND: try `python -m eli.setup --full-install --launch` (may pip install PySide6 user-wide). 2) Else: run `install.sh --yes --auto-model`, then `eli.setup --run-remaining --launch`. |
-| **Exit codes** | `0` GUI success; `1` Python/venv failure. |
-
----
-
-### `scripts/eli_launch.sh` — Unified runtime launcher
-
-| Mode | Command | Action |
-|------|---------|--------|
-| GUI (default) | `./scripts/eli_launch.sh` | Desktop app via `python -m eli` |
-| Server | `... serve [--lan] [--https]` | Delegates to `eli_serve.sh` |
-| Both | `... both` | Server background + GUI |
-
-**Exit codes:** `1` missing venv; `2` unknown mode.
-
----
-
-### `scripts/eli_serve.sh` — API / web-app server
-
-Binds FastAPI server (`python -m api.server`). Default `127.0.0.1`; `--lan` → `0.0.0.0` + token; `--https` for phone mic. Auto-fetches voice assets if missing. Sets `ELI_API_HOST`, `ELI_API_PORT`, `ELI_API_TOKEN`, `ELI_API_HTTPS`.
-
----
-
-### `scripts/eli_startup.sh` — Smart startup pipeline
-
-Install-if-needed (`--setup`), optional GitHub asset restore, llama-cpp SIGILL repair via `install.sh`, optional trace/safe-mode, tee logs to `artifacts/startup/logs/`. Default auto-setup when `.venv` missing.
-
-**Flags:** `--setup`, `--no-setup`, `--with-github-assets`, `--repo`, `--tag`, `--trace`, `--safe-mode`, `--no-log`.
-
-**Exit code `132`:** llama-cpp still broken after repair.
-
----
-
-### `scripts/eli_one_click_setup.sh` — Full setup + integration
-
-Runs `install.sh`, optional GitHub asset restore, desktop launcher, `install_eli_command.sh`. Options: `--cpu-only`, `--skip-torch`, `--with-github-assets`, `--no-desktop`, `--no-command`.
-
----
-
-### `scripts/install_eli.sh`
-
-Legacy minimal venv installer (requirements.txt + `bin/elix` symlink). Superseded by `install.sh` for v2; kept for compatibility.
-
----
-
-### `scripts/safe_install_linux.sh` — Hardened security-focused install
-
-Fresh venv (deletes existing), backs up secrets, runs `install.sh --yes --no-model`, rotates API token and HMAC key, hardens `settings.json` (network off, full_control off, etc.), writes `config/safe_install.env`, runs security pytest subset.
-
-**Flags:** `--skip-deps`, `--gpu`, `--cpu-only`.
-
----
-
-### `scripts/install_desktop_apps.sh`
-
-Installs **ELI Setup**, **ELI v3.0**, **ELI Server**, **ELI Uninstall** desktop entries (Linux), `.command` launchers (macOS), or hints for Windows PS1. Creates `~/.local/bin/eli-run` guard wrapper with zenity error dialogs.
-
----
-
-### `scripts/install_eli_command.sh`
-
-Installs `~/.local/bin/eli` (or custom) wrapper → `eli.sh` (clears stale `ELI_*` env first). Options: `--name`, `--bin-dir`, `--force`.
-
----
-
-### `scripts/fix_eli_shell_env.sh`
-
-Fixes stale bash `alias eli=` and exported `ELI_PROJECT_ROOT` from another checkout; installs `eli` + `eli2` commands; patches `~/.bashrc`, `~/.bash_aliases`, `~/.profile`. Run after install when v2/v3 or multiple folders coexist. Wired from `install.sh` post-install prompt.
-
----
-
-### `scripts/eli_uninstall.sh`
-
-Stops processes from this install; removes desktop entries, `eli` command, theme icons; optional `--purge` deletes entire install folder.
-
----
-
-### `scripts/eli_term.sh`
-
-Opens a command in a detected terminal emulator (GNOME/KDE/XFCE/…); holds window open. Fallback: run headless.
-
----
-
-### `scripts/package_desktop_app.sh`
-
-Builds `dist/app_packages/ELI_v3-<ver>-linux-portable.tar.gz` via git archive; embeds `INSTALL_ELI.sh`, `RUN_ELI.sh`, `ELI_Setup.sh`. A starter model when `models/` holds one ELI may pass on: the catalog's smallest chat model whose licence is permissive (`scripts/asset_release_policy.py --starter`; `ELI_STARTER_MODEL` picks one by hand, held to the same licence). `--with-assets` adds only what the asset release may publish, and every model in the package gets its licence beside it (`--licences`). Options: `--with-assets`, `--skip-wheel`.
-
----
-
-### `scripts/package_eli_release.sh`
-
-Build wheel/sdist via `python -m build`.
-
----
-
-### `scripts/install_android.sh`
-
-Termux headless install: pkg deps, CPU llama-cpp source build, `requirements-android.txt`, no GUI/CUDA.
-
-Also invoked automatically when `eli.setup.platform_profile` detects Android (`python -m eli.setup --full-install`). Emits `[ELI-PROGRESS]` markers for the unified installer's terminal UI.
-
----
-
-### `scripts/purge_legacy_eli.sh`
-
-**Requires root.** Removes old system ELI (`/opt/eli`, `/etc/eli`, apt package). `--yes`, `--dry-run`.
-
----
-
-### `scripts/restore_github_assets.sh`
-
-Download and reassemble split release archives for models/voice. Requires `gh auth login`. Options: `--repo`, `--tag`, `--from-dir`, `--keep-archives`.
-
----
-
-### `scripts/create_github_asset_archives.sh`
-
-Build split tar chunks under `dist/github_assets/upload/` for GitHub release upload.
-
----
-
-### `scripts/upload_github_assets.sh`
-
-Upload asset chunks to GitHub Release via `gh`.
-
----
-
-### `scripts/run_eli_repo_venv.sh`
-
-Activate `.venv`, source optional `.env.eli_v2_0`, unset stale model env vars, launch `python -m eli.gui.app --setup`.
-
----
-
-### `scripts/coverage_full.sh`
-
-Four-lane combined coverage report → `artifacts/coverage_report.txt` + HTML.
-
----
-
-### `scripts/generate_blueprint_pdfs.sh`
-
-Rebuild shipped blueprint PDFs from markdown (pandoc + xelatex). Optional single-stem arg.
-
----
-
-### `scripts/generate_all_blueprint_pdfs.sh`
-
-Rebuild all `blueprints/*.pdf` from sources; delegates to `generate_blueprint_pdfs.sh` for composite manuals.
-
----
-
-## 5. Packaging Builders
-
-
-### `packaging/linux/build-appimage.sh`
-
-| | |
-|---|---|
-| **When to use** | Grandma-friendly AppImage from portable tarball (requires host Python 3.10+). |
-| **Usage** | `bash packaging/linux/build-appimage.sh [version]` |
-| **Steps** | Build/find portable tar → stage AppDir → write `AppRun` (first launch → `~/.local/share/ELI_v3`, run ELI_Setup) → appimagetool → SHA256. |
-| **Env** | `ELI_INSTALL_ROOT`, `ELI_APPIMAGE_FORCE_SYNC`, `SKIP_TESTS`. |
-| **Fallback** | If appimagetool missing, downloads from GitHub releases. |
-
----
-
-### `packaging/linux/build-appimage-pyinstaller.sh`
-
-Frozen **PyInstaller** one-dir bundle → AppImage. **No host Python required.** Prerequisite: `pyinstaller --noconfirm ELI.spec` → `dist/ELI/`. Ships LICENSE in AppDir; mutable state → `~/.local/share/ELI_v3`.
-
----
-
-### `packaging/debian/build-deb.sh`
-
-Package `eli-v3` (`dist/eli-v3_<version>_amd64.deb`) from the Linux portable package: the payload in `/opt/eli-v3`, and `/usr/bin/eli-v3` runs `packaging/linux/per_user_install.sh` (the AppImage's per-user install and upgrade) into `~/.local/share/ELI_v3`. Up to 3.0.171 the package was named `eli-mkxi`; `eli-v3` breaks, replaces and provides it, so `sudo apt install ./eli-v3_<version>_amd64.deb` removes the old one in its place (`dpkg -i` alone stops at it). The only maintainer script refreshes the menu and icon caches; none removes anything. Requires `dpkg-deb`.
-
----
-
-### `packaging/macos/build-dmg.sh`
-
-**macOS only.** Packages `dist/ELI.app` (PyInstaller) into drag-to-Applications `.dmg`; ad-hoc codesign; copies LICENSE/NOTICE.
-
----
-
-### `packaging/windows/build-windows.ps1`
-
-**Windows only.** Extracts lean portable zip; writes `ELI_Setup.bat`; invokes Inno Setup (`iscc.exe`) → `ELI_v3-<ver>-Setup.exe`.
-
----
-
-## 6. Python Install / Setup Entry Points
-
-### `python -m eli.setup` (`eli/setup/__main__.py`)
-
-| Flag | Action |
-|------|--------|
-| `--full-install` | Unified GUI installer (install.sh backend + assets + optional launch) |
-| `--wizard` | Graphical setup wizard (post-install stages) |
-| `--run-remaining` | Complete incomplete setup stages |
-| `--launch` | Launch ELI after wizard |
-| `--status` | Print stage checklist and exit |
-
-**Module map:**
-
-| Module | Purpose |
-|--------|---------|
-| `unified_installer.py` | Qt dialog: streams shell install, shows phase progress, stage checklist, retry/launch |
-| `install_backend.py` | Cross-platform subprocess driver; parses `[ELI-PROGRESS]` and line hints |
-| `install_messages.py` | Rotating installer copy per phase (ELI voice) |
-| `status.py` | Read-only checks: venv, chat model, embedder, voice, desktop launcher |
-| `terminal_installer.py` | The same installation from a terminal |
-
-### `python -m eli` (`eli/__main__.py`)
-
-Default → GUI (`eli.gui.app`). Flags: `--headless`, `--trust-agent`, `--license`. Calls `init_data.bootstrap_once()` on every start.
-
-### `eli/gui/app.py`
-
-Hardware-aware launcher: detects free VRAM via `eli.core.hardware_profile`, model discovery, GPU layer budgeting, spawns main Pro GUI.
-
-### `python -m eli.core.init_data`
-
-Idempotent full database architecture (blank slate). Called from installers and boot.
-
-### `python -m eli.core.model_download`
-
-Install-time GGUF catalog downloader: chat models by hardware tier and role, vision models, embedders. `--list`, `--auto` (recommended chat model + embedder), `--choose` (chat, vision, embedder in turn), `--aux` (embedder), a model's key; `--no-model` companion in shell scripts.
-
-### `python -m eli.runtime.voice_assets`
-
-Fetches faster-whisper + the Kokoro voice's files (pinned, checksum-checked); `--kokoro-to DIR` fetches only Kokoro's into DIR (the release workflow's bundle step); idempotent; netguard-gated.
-
-### Windows companion flow
-
-1. `ELI_Setup.bat` → `python -m eli.setup --full-install --launch`
-2. Fallback → `install.ps1 -Yes -AutoModel`
-3. Resume → `python -m eli.setup --run-remaining --launch`
-
----
-
-## 7. Frozen / AppImage Entry Points
-
-### `packaging/pyinstaller/eli_entry.py`
-
-PyInstaller frozen entry. Modes:
-
-| Mode | Behavior |
-|------|----------|
-| (default) | GUI via `eli.gui.app:main` |
-| `--server` | `api.server:main` (ELI-Server.exe) |
-| `--selftest` | Verify mutable paths outside read-only bundle |
-| `--license` | Print the licence notice and EULA |
-| `-c` / `-m` | Python passthrough for self-spawned helpers |
-
-Calls `multiprocessing.freeze_support()` first; clears `QT_STYLE_OVERRIDE`.
-
-### `packaging/pyinstaller/eli_gpu_pack.py`
-
-Post-install GPU acceleration for frozen builds. CPU llama-cpp ships in bundle; CUDA/Vulkan wheels download to `<ELI root>/runtime/gpu/llama_cpp` and shadow bundled copy on next launch.
-
-**Invoke:** `ELI --install-gpu-pack [--vulkan|--cuda] [--force]`
-
-Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-packs` GitHub release, built by `.github/workflows/gpu-packs.yml` at the bundled runtime's exact version (the abetlen CUDA index only when it has that version), Apple Metal (built-in).
-
----
-
-## 8. `eli/` Package Map
+| `run_tests.sh` | ELI's tests: `full`, `claims`, `imports`, `fast`, `html` |
+| `eli_diagnose.sh` | How three messages are read and which actions ELI has. Changes nothing. `scripts/eli_env.py hardware` and `status` report on the computer and the installation |
+| `scripts/coverage_full.sh` | What the tests cover |
+| `scripts/generate_blueprint_pdfs.sh`, `generate_all_blueprint_pdfs.sh` | The manuals as PDFs; every blueprint's PDF |
+| `scripts/install_git_hooks.sh`, `new_worktree.sh` | For working on ELI's code: the commit checks; a second checkout |
+
+## Environment variables
+
+### Folders (every launcher sets them)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `ELI_PROJECT_ROOT` | Script/repo directory | Canonical install root |
+| `ELI_DATA_DIR` | `$ROOT/artifacts` | Runtime data, DBs, logs |
+| `ELI_CONFIG_DIR` | `$ROOT/config` | settings.json, secrets |
+| `ELI_MODELS_DIR` | `$ROOT/models` | GGUF models, embeddings |
+| `ELI_CACHE_DIR` | `$ROOT/cache` | Transient cache |
+| `PYTHONPATH` | `$ROOT` | Source tree on path for dev/portable |
+
+### The model and the graphics card
+
+| Variable | Purpose |
+|----------|---------|
+| `ELI_MODEL_PATH` / `ELI_GGUF_MODEL_PATH` | Override model file (launchers often unset these to force picker) |
+| `ELI_MODEL_TRAIN_CTX` | Override training context from GGUF metadata |
+| `ELI_FORCE_CTX` | Force context window size |
+| `ELI_FORCE_GPU_LAYERS` | Force GPU layer count (absolute override) |
+| `ELI_CTX_FRACTION` | Fraction of VRAM/RAM for context (default 0.9) |
+| `ELI_TARGET_BATCH` | Tokens read in one go, from the start-up window |
+| `ELI_FIT_PRIORITY` | What the load keeps first: `balanced`, `max_gpu`, `max_ctx` |
+| `ELI_VRAM_RESERVE_MB` | Graphics memory kept free beyond what the model takes |
+| `ELI_RAM_BUDGET_PERCENT` | Share of the free memory a model may use |
+| `ELI_MOE_EXPERT_OFFLOAD` | Experts kept in memory: `auto`, `all`, `off` |
+| `ELI_LOAD_PROBE` / `ELI_LOAD_PROBE_TIMEOUT` | Model load probe enable/timeout |
+| `ELI_MODEL_THINK` | Thinking for compatible models: `1` turns it on; unset or `0` leaves it off (the Think toggle sets it) |
+
+### The server
+
+| Variable | Purpose |
+|----------|---------|
+| `ELI_API_HOST` | Bind address (127.0.0.1 or 0.0.0.0) |
+| `ELI_API_PORT` | HTTP port (default from settings or 8081) |
+| `ELI_API_TOKEN` | LAN access token |
+| `ELI_API_HTTPS` | Enable HTTPS voice port |
+| `ELI_API_ALLOW_TOKENLESS` | Disable token requirement (safe install sets 0) |
+
+### Voice
+
+| Variable | Purpose |
+|----------|---------|
+| `ELI_MIC_DEVICE_INDEX` | Audio input device |
+| `ELI_STT_ENERGY_THRESHOLD` | How loud speech must be, when sensitivity is not automatic |
+| `ELI_STT_ALLOW_DIRECT_CHAT` | Wake-word bypass |
+| `ELI_TTS_MAX_RESPONSE_CHARS` | TTS length cap |
+
+### Installing, releases and tests
+
+| Variable | Purpose |
+|----------|---------|
+| `ELI_INSTALL_ROOT` | AppImage/deb copy target (`~/.local/share/ELI_v3`) |
+| `ELI_APPIMAGE_FORCE_SYNC` | Force AppImage tree re-sync |
+| `ELI_ASSET_RELEASE_TAG` | Tag of an asset release of your own (default `local-assets-v3.0`; ELI publishes none) |
+| `GITHUB_REPOSITORY` | Asset repo (default `ShadowESC95/ELI_v3.0`) |
+| `ELI_PIPELINE_TRACE` | Enable pipeline tracing |
+| `ELI_SAFE_MODE` / `ELI_DISABLE_PROACTIVE` | Disable proactive startup hooks |
+| `SKIP_TESTS` / `SKIP_COMPILE` | Release build pre-flight skips |
+| `ELI_INSTALLER_UNATTENDED` | Windows install.bat skip pause |
+| `ELI_ALLOWED_CMDS` | Shell command allowlist (security) |
+| `ELI_BROWSER` | Preferred browser for media control |
+| `ELI_MODEL_CATALOG` | Override model download catalog JSON |
+| `ELI_CUSTOM_AGENTS_DIR` | Custom agent storage |
+| `ELI_BIN_DIR` / `ELI_COMMAND_NAME` | Terminal command install location/name |
+| `ELI_COVERAGE_MODEL` | Model path for coverage lane 3 |
+| `ELI_ARTIFACTS_DIR` | Override artifacts for isolated tests |
+| `CUDACXX` / `CMAKE_ARGS` | llama-cpp build overrides |
+| `PYTHON` | Python binary for install.sh |
+
+## `eli/` Package Map
 
 The `eli/` package: **674 Python modules** in **26 packages**, each with what its file says it is for.
 
@@ -1300,183 +899,3 @@ The `eli/` package: **674 Python modules** in **26 packages**, each with what it
 - `world/surfaces.py`: Where a turn was said: the surface its session id names.
 - `world/urges.py`: What in ELI's own life asks to be made into something.
 - `world/world_event_bus.py`: Non-blocking fire-and-forget bridge that feeds runtime signals into EliWorldAutonomyEngine without adding latency to the hot response path.
-
----
-
-## 9. Environment Variables Reference
-
-### Core paths (set by all launchers)
-
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `ELI_PROJECT_ROOT` | Script/repo directory | Canonical install root |
-| `ELI_DATA_DIR` | `$ROOT/artifacts` | Runtime data, DBs, logs |
-| `ELI_CONFIG_DIR` | `$ROOT/config` | settings.json, secrets |
-| `ELI_MODELS_DIR` | `$ROOT/models` | GGUF models, embeddings |
-| `ELI_CACHE_DIR` | `$ROOT/cache` | Transient cache |
-| `PYTHONPATH` | `$ROOT` | Source tree on path for dev/portable |
-
-### Inference / hardware tuning
-
-| Variable | Purpose |
-|----------|---------|
-| `ELI_MODEL_PATH` / `ELI_GGUF_MODEL_PATH` | Override model file (launchers often unset these to force picker) |
-| `ELI_MODEL_TRAIN_CTX` | Override training context from GGUF metadata |
-| `ELI_FORCE_CTX` | Force context window size |
-| `ELI_FORCE_GPU_LAYERS` | Force GPU layer count (absolute override) |
-| `ELI_CTX_FRACTION` | Fraction of VRAM/RAM for context (default 0.9) |
-| `ELI_TARGET_BATCH` | Tokens read in one go, from the start-up window |
-| `ELI_FIT_PRIORITY` | What the load keeps first: `balanced`, `max_gpu`, `max_ctx` |
-| `ELI_VRAM_RESERVE_MB` | Graphics memory kept free beyond what the model takes |
-| `ELI_RAM_BUDGET_PERCENT` | Share of the free memory a model may use |
-| `ELI_MOE_EXPERT_OFFLOAD` | Experts kept in memory: `auto`, `all`, `off` |
-| `ELI_LOAD_PROBE` / `ELI_LOAD_PROBE_TIMEOUT` | Model load probe enable/timeout |
-| `ELI_MODEL_THINK` | Thinking for compatible models: `1` turns it on; unset or `0` leaves it off (the Think toggle sets it) |
-| `GGML_VK_DISABLE_F16` | Intel Vulkan garbled output workaround |
-
-### API / server
-
-| Variable | Purpose |
-|----------|---------|
-| `ELI_API_HOST` | Bind address (127.0.0.1 or 0.0.0.0) |
-| `ELI_API_PORT` | HTTP port (default from settings or 8081) |
-| `ELI_API_TOKEN` | LAN access token |
-| `ELI_API_HTTPS` | Enable HTTPS voice port |
-| `ELI_API_ALLOW_TOKENLESS` | Disable token requirement (safe install sets 0) |
-
-### Voice / STT
-
-| Variable | Purpose |
-|----------|---------|
-| `ELI_MIC_DEVICE_INDEX` | Audio input device |
-| `ELI_STT_ENERGY_THRESHOLD` | How loud speech must be, when sensitivity is not automatic |
-| `ELI_STT_ALLOW_DIRECT_CHAT` | Wake-word bypass |
-| `ELI_TTS_MAX_RESPONSE_CHARS` | TTS length cap |
-
-### Install / release / debug
-
-| Variable | Purpose |
-|----------|---------|
-| `ELI_INSTALL_ROOT` | AppImage/deb copy target (`~/.local/share/ELI_v3`) |
-| `ELI_APPIMAGE_FORCE_SYNC` | Force AppImage tree re-sync |
-| `ELI_ASSET_RELEASE_TAG` | GitHub assets tag (default `local-assets-v3.0`) |
-| `GITHUB_REPOSITORY` | Asset repo (default `ShadowESC95/ELI_v3.0`) |
-| `ELI_PIPELINE_TRACE` | Enable pipeline tracing |
-| `ELI_SAFE_MODE` / `ELI_DISABLE_PROACTIVE` | Disable proactive startup hooks |
-| `SKIP_TESTS` / `SKIP_COMPILE` | Release build pre-flight skips |
-| `ELI_INSTALLER_UNATTENDED` | Windows install.bat skip pause |
-| `ELI_ALLOWED_CMDS` | Shell command allowlist (security) |
-| `ELI_BROWSER` | Preferred browser for media control |
-| `ELI_MODEL_CATALOG` | Override model download catalog JSON |
-| `ELI_CUSTOM_AGENTS_DIR` | Custom agent storage |
-| `ELI_BIN_DIR` / `ELI_COMMAND_NAME` | Terminal command install location/name |
-| `ELI_COVERAGE_MODEL` | Model path for coverage lane 3 |
-| `ELI_ARTIFACTS_DIR` | Override artifacts for isolated tests |
-| `CUDACXX` / `CMAKE_ARGS` | llama-cpp build overrides |
-| `PYTHON` | Python binary for install.sh |
-
----
-
-## 10. Troubleshooting — Common Install Failures
-
-Symptoms gathered from installer logic, startup repair paths, and field reports.
-
-### Virtual environment broken or "required file not found"
-
-**Cause:** `.venv` copied from another machine/path; shebang points to wrong Python.  
-**Fix:** Delete `.venv`; re-run `bash install.sh` or `./scripts/eli_setup.sh`.
-
-### `llama-cpp-python` missing or SIGILL / Illegal instruction
-
-**Cause:** ELI's own llama-cpp-python is published nowhere ready-made, so it is built here from `packaging/llama_source.py` and needs a toolchain and, once, a connection to github.com (offline the installer says so and installs no other version); or the build was tuned to an instruction set your CPU lacks.  
-**Fix:** Install the build toolchain (`base-devel`, `cmake`, `git`) and run `python scripts/eli_env.py llama .` (or the installer) again. Startup auto-repair: `eli_startup.sh` re-runs `install.sh` on probe failure (exit 132 if still broken).
-
-### GPU detected but ELI runs CPU-only / slow
-
-**Cause:** CPU-only llama-cpp build installed; missing CUDA toolkit (nvcc) or ROCm/Vulkan dev libs.  
-**Fix:** Re-run `bash install.sh --install-cuda` (NVIDIA); or manual `CMAKE_ARGS="-DGGML_CUDA=on" python scripts/eli_env.py llama . --force-reinstall`. AMD: try HIPBLAS or Vulkan flags printed in install warnings. **Frozen builds:** run `ELI --install-gpu-pack`.
-
-### PyTorch CUDA download failed
-
-**Cause:** Network/firewall blocking `download.pytorch.org`, or PyTorch publishes no build for this Python that the driver supports.  
-**Fix:** Installer falls back to CPU torch and says which; the inference engine's GPU build is not affected. Retry later, or update the NVIDIA driver.
-
-### Pinned requirements failed on rolling distro
-
-**Cause:** `requirements.lock.txt` pins lack wheels for your Python (3.10: numpy, scipy, pandas and others are pinned past it).  
-**Fix:** Automatic fallback to the ranges in `requirements-full.txt`, then one package at a time; or use `--latest`.
-
-### GUI installer unavailable / icons do nothing
-
-**Cause:** No DISPLAY; PySide6 missing; GNOME ignores `Terminal=true` in `.desktop`.  
-**Fix:** `./scripts/eli_setup.sh` terminal fallback; `pip install PySide6`; desktop entries use `eli_term.sh` + `eli-run` guard with zenity errors.
-
-### PySide6 / GUI entry not importable
-
-**Cause:** Install interrupted during dependency phase (looked "frozen" during long pip).  
-**Fix:** Re-run `bash install.sh`; verify `.venv/bin/python -c "import eli.gui.app"`.
-
-### No model
-
-**Cause:** Offline install or `--no-model`.  
-**Fix:** `.venv/bin/python -m eli.core.model_download --auto` or use setup wizard.
-
-### Memory/RAG broken without embedder
-
-**Cause:** Chat model skipped but embedder fetch failed.  
-**Fix:** `.venv/bin/python -m eli.core.model_download --aux` (~85 MB nomic embedder).
-
-### Voice / phone mic not working on web server
-
-**Cause:** Missing whisper or Kokoro files; HTTP without HTTPS on LAN.  
-**Fix:** `python -m eli.runtime.voice_assets`; launch with `./scripts/eli_serve.sh --lan --https`.
-
-### AppImage first launch fails
-
-**Cause:** No host Python 3.10+ (source-based AppImage); setup log at `~/.local/share/ELI_v3/setup.log`.  
-**Fix:** Install Python 3.10 or newer; or use PyInstaller AppImage (`build-appimage-pyinstaller.sh`) which needs no host Python.
-
-### Windows PowerShell execution policy
-
-**Fix:** `powershell -ExecutionPolicy Bypass -File install.ps1` or use `install.bat` / `ELI_Setup.bat`.
-
-### Intel Iris Xe garbled GPU output
-
-**Fix:** from v2.5.58 the card check finds this and leaves the card out. On an older version `export GGML_VK_DISABLE_F16=1` before launch.
-
-### Legacy system ELI conflicts
-
-**Fix:** `sudo bash scripts/purge_legacy_eli.sh --yes` if `/opt/eli` or old apt package present.
-
-### Install folder moved — desktop icons silent
-
-**Cause:** `.desktop` files point to old path; guard detects missing install.  
-**Fix:** Re-run `./scripts/install_desktop_apps.sh` from new location.
-
----
-
-## Appendix A — Script Index (Quick Lookup)
-
-| Path | Category |
-|------|----------|
-| `install.sh` | Install |
-| `install.ps1` / `install.bat` | Install (Windows) |
-| `eli.sh` | Launch |
-| `build_packages.sh` | Release |
-| `eli_diagnose.sh` | Diagnostic |
-| `run_tests.sh` | Test |
-| `scripts/eli_setup.sh` | **First-time setup** |
-| `scripts/eli_launch.sh` | Launch |
-| `scripts/eli_serve.sh` | Server |
-| `scripts/eli_startup.sh` | Launch + repair |
-| `scripts/eli_one_click_setup.sh` | Install + integrate |
-| `scripts/safe_install_linux.sh` | Hardened install |
-| `scripts/install_desktop_apps.sh` | Desktop integration |
-| `packaging/linux/build-appimage*.sh` | AppImage |
-| `packaging/debian/build-deb.sh` | Debian package |
-| `packaging/macos/build-dmg.sh` | macOS DMG |
-| `packaging/windows/build-windows.ps1` | Windows Setup.exe |
-
----
-
-*For end-user prose, see `blueprints/new_user_install_guide.pdf` (rebuild all of them with `scripts/generate_all_blueprint_pdfs.sh`).*

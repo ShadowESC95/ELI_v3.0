@@ -16,7 +16,7 @@ produces on the Release page:
 | `ELI-Setup-<v>.exe` | Windows installer (Inno Setup, per-user, no admin) |
 | `ELI_v3-<v>-windows-x64.zip` | Windows portable — unzip, run `ELI\ELI.exe` |
 | `ELI_v3-<v>-macos-arm64.dmg` | macOS 14 or later on an Apple chip (M1 or later): drag ELI.app to Applications |
-| `ELI_v3-<v>-macos-intel.dmg` | macOS 13.5 or later on an Intel processor: the same, without image generation (PyTorch has no Intel Mac build); models run on the processor |
+| `ELI_v3-<v>-macos-intel.dmg` | macOS 13.5 or later on an Intel processor: the same, without image generation (PyTorch has no Intel Mac build); models run on its graphics card through Vulkan when ELI's test of it passes, otherwise on the processor |
 | `ELI_v3-<v>-x86_64.AppImage` | Linux — `chmod +x` and run (needs glibc 2.39 or newer; needs libfuse2, or `--appimage-extract-and-run`) |
 | `ELI_v3.0-<v>-linux-portable.tar.gz` | classic source tarball incl. voices (previous-release format) |
 | `ELI_v3-<v>-gpl-sources.tar.gz` | the exact source of any GPL package the builds carry (none: Piper is gone and PyAutoGUI's GPL helpers are left out), listed in its `SOURCES.md` (which says so plainly when there is none), and `LGPL_SOURCES.md` beside it: each LGPL package the builds carry (Qt for Python and the Qt inside it, zeroconf, python-xlib, num2words, ...), its version and the address of that version's source (`packaging/gpl_sources.py`) |
@@ -158,8 +158,7 @@ bash packaging/linux/build-appimage-pyinstaller.sh              # Linux AppImage
 A tag builds everything a second time, and GitHub may have no free Apple-chip Mac for hours. `publish.yml` puts
 the files of a dry run that passed on a draft release instead, so the files people download are the ones that were
 tested. It refuses a run with a job that did not pass, or a commit whose checks did not. The three commands are at the
-top of the workflow. With `without_mac=true` it leaves the Mac apps out: 3.0.200 came out that way for Windows and
-Linux, and 3.0.201 is the same version with them.
+top of the workflow. With `without_mac=true` it leaves the Mac apps out.
 
 ## Manual steps that remain (signing)
 
@@ -205,8 +204,8 @@ each push to `main` that changes more than PDFs (the tests read the documents), 
 
 A tag is released only when `full-suite`, `cross-platform-smoke` and `installer-smoke` each passed
 on its commit: the release's version guard looks, and stops the tag if one did not (a dry run only
-warns). A push of documents only starts no `cross-platform-smoke`, and `installer-smoke` has no
-push trigger, so start those on `main` before tagging (`gh workflow run <name>.yml --ref main`).
+warns). A push of documents only starts no `cross-platform-smoke`, and `installer-smoke` starts by itself
+only when an installer or a requirement file changed, so start those on `main` before tagging (`gh workflow run <name>.yml --ref main`).
 
 On Linux the release removes GTK and GLib's I/O library from the bundle before it is started
 and packed (`packaging/linux/trim_bundle.py`), and fails if either plug-in that brings them in
