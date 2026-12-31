@@ -595,7 +595,7 @@ have, falling back to CPU otherwise). Full matrix: **[`docs/CROSS_PLATFORM.md`](
 
 ## Tested on & known limitations
 
-*Last updated 2026-12-29 (v3.0.201).*
+*Last updated 2026-12-31 (v3.0.202).*
 
 I'd rather tell you exactly what I've run than pretend it's flawless everywhere.
 
@@ -624,6 +624,10 @@ can close the gap for everyone.
   on Windows/macOS on first run.
 - **macOS needs permissions.** The first time ELI takes a screenshot or moves the mouse, macOS asks
   for Screen-Recording and Accessibility access (System Settings → Privacy). Grant them and retry.
+- **Not run on real hardware yet:** an Intel Mac with an AMD card (tried on GitHub's Intel Mac only), and an NVIDIA card
+  beside an AMD or Intel one in the same PC. ELI tests every card before it uses it and stays on the processor when the card
+  gets it wrong.
+- **No ready-made app for ARM Linux or Windows on ARM.** On ARM Linux, install from source.
 - **AMD voice is CPU-only.** The speech-to-text engine (CTranslate2) has no ROCm support, so on an
   AMD GPU it stays on the CPU — it works, just not accelerated. On NVIDIA it uses the GPU when there
   is room beside the model, and the CPU otherwise.

@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **216,944 lines across 664 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
+> **216,875 lines across 664 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
 > 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
@@ -63,11 +63,11 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | `eli/cli`, `eli/brain`, top level | 136 | 2 | Headless REPL, package entry |
 | **total** | **233,521** | **608** | |
 
-The largest files: `eli/kernel/engine.py` (5,455 lines, plus 8,671 lines in the
+The largest files: `eli/kernel/engine.py` (5,454 lines, plus 8,671 lines in the
 `kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,307:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
 `api/server.py` (5,837), `eli/memory/memory.py` (4,608), `eli/cognition/agent_bus.py` (3,447),
-`eli/cognition/gguf_inference.py` (3,386), `eli/core/hardware_profile.py` (3,040),
+`eli/cognition/gguf_inference.py` (3,334), `eli/core/hardware_profile.py` (3,036),
 `eli/gui/labs/report_tab.py` (3,089) and `eli/perception/audio_stt.py` (2,897).
 
 ---

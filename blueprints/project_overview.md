@@ -35,7 +35,7 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**216,944 lines across 664 Python files** in `eli/`, plus `api/server.py` (5,837 lines with
+**216,875 lines across 664 Python files** in `eli/`, plus `api/server.py` (5,837 lines with
 an embedded dashboard) and **649 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |
@@ -58,7 +58,7 @@ an embedded dashboard) and **649 test files** under `tests/`.
 
 **The largest files:** `engine.py`
 (5.5k, with another 8.7k in its stage mixins), `executor_enhanced.py` (4.3k), `routing/command_parser.py` (2.0k),
-`api/server.py` (5.8k) and `memory/memory.py` (4.6k). Next tier: `agent_bus.py` (3.4k), `gguf_inference.py` (3.4k),
+`api/server.py` (5.8k) and `memory/memory.py` (4.6k). Next tier: `agent_bus.py` (3.4k), `gguf_inference.py` (3.3k),
 `hardware_profile.py` (3.0k), `gui/labs/report_tab.py` (3.1k).
 
 ## 3. Architecture, layer by layer

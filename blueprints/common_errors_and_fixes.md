@@ -12,6 +12,35 @@ symptom → cause → the exact fix. Add new ones as they surface.
 ---
 
 
+## ELI offered commands, but Run and Dismiss never came up
+
+**Symptom (up to 3.0.201):** ELI listed commands and asked to run them; no buttons appeared, "run" did only the first, and
+with Full Control on, commands that only read something still waited for a yes.
+**Cause:** the window looked for the commands under another conversation than the one that kept them.
+**Fix (3.0.202):** the bar comes up whenever commands wait, "run" does all of them, and with Full Control on, commands that
+only read run by themselves. ELI reads what they printed before it says what it shows.
+
+---
+
+## The terminal fills with Ollama errors while Ollama is off
+
+**Symptom (up to 3.0.201):** connection errors to port 11434 all session long, though the Ollama switch is off.
+**Cause:** the toolbar asked every 30 seconds whether Ollama runs.
+**Fix (3.0.202):** ELI looks once as its window opens, then only when you use the Ollama switch or its list.
+
+---
+
+## The graphics card is not used, or the text is gibberish (Intel Mac with an AMD card, older processors)
+
+**Symptom (up to 3.0.201):** ELI runs on the processor though the PC has a card, or an Intel Mac with an AMD card writes nonsense.
+**Cause:** the packs for the card needed a processor with AVX2, and on Intel Macs the engine used Metal, which is made for Apple's
+own chips.
+**Fix (3.0.202):** one engine per kind of computer with a library for every processor level, Vulkan on Intel Macs, and cards of two
+makers used together. ELI tests each card against the processor before it trusts it. For an install from source,
+`python3 scripts/eli_env.py llama .` picks and checks the engine again.
+
+---
+
 ## ELI stopped starting after a system upgrade: `No module named ...`
 
 **Symptom (from-source install, any OS):** ELI worked, the operating system or Python was
@@ -622,10 +651,10 @@ The **AppImage** is the easiest path: it bundles its own **Python 3.12**, so Arc
 Python is irrelevant, and as of **v2.1.21** it
 bundles every Qt xcb library too. Download and run:
 ```bash
-U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.201
-wget "$U/ELI_v3-3.0.201-x86_64.AppImage"
-chmod +x ELI_v3-3.0.201-x86_64.AppImage
-./ELI_v3-3.0.201-x86_64.AppImage
+U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.202
+wget "$U/ELI_v3-3.0.202-x86_64.AppImage"
+chmod +x ELI_v3-3.0.202-x86_64.AppImage
+./ELI_v3-3.0.202-x86_64.AppImage
 ```
 **Run it directly** (as above) so it FUSE-mounts in place — `--appimage-extract-and-run`
 unpacks ~4 GB into `/tmp`, which fails with `libz.so.1: file too short` when `/tmp` is a small
