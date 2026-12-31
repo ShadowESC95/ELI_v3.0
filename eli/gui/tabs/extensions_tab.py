@@ -216,8 +216,8 @@ class ExtensionsTab(QWidget):
 
         banner = QLabel(
             "<b>Everything here is code somebody else wrote.</b> "
-            "<span style='color:#8aa4c8'>Nobody vets it — not ELI's author, not a store "
-            "review team. ELI checks what it can (the file matches the listing, who signed "
+            "<span style='color:#8aa4c8'>What ELI's own marketplace lists was read "
+            "and signed by its maintainer first; what comes from anywhere else was not. ELI checks what it can (the file matches the listing, who signed "
             "it, a malware scan, and for an MCP server a real handshake), shows you the "
             "result, and lets you decide. Nothing installs itself and nothing arrives "
             "switched on.</span>")

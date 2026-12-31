@@ -650,10 +650,10 @@ The **AppImage** is the easiest path: it brings its own Python 3.12 and every Qt
 Arch's own is needed. Take `ELI_v2-<version>-x86_64.AppImage` from the
 [latest release](https://github.com/ShadowESC95/ELI_v2.0/releases/latest), then:
 ```bash
-U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.202
-wget "$U/ELI_v3-3.0.202-x86_64.AppImage"
-chmod +x ELI_v3-3.0.202-x86_64.AppImage
-./ELI_v3-3.0.202-x86_64.AppImage
+U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.203
+wget "$U/ELI_v3-3.0.203-x86_64.AppImage"
+chmod +x ELI_v3-3.0.203-x86_64.AppImage
+./ELI_v3-3.0.203-x86_64.AppImage
 ```
 **Run it directly** (as above) so it FUSE-mounts in place: `--appimage-extract-and-run` unpacks several GB
 into `/tmp`, which fails with `libz.so.1: file too short` when `/tmp` is a small `tmpfs`. If you launch it

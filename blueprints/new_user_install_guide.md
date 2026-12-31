@@ -1,10 +1,10 @@
 # ELI v3.0 — New User Installation Guide
 
 > One hardware-aware GUI wizard.  
-> Releases: https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.202  
+> Releases: https://github.com/ShadowESC95/ELI_v3.0/releases/tag/v3.0.203  
 > Full guide: **`first time Installation/INSTALLATION_GUIDE.md`**
 
-**Version:** 3.0.202
+**Version:** 3.0.203
 
 **The apps** (`.exe`, Windows zip, `.dmg`, AppImage) hold everything but two things, which they offer
 on the first start: the graphics engine for your card and a chat model that fits your memory.
