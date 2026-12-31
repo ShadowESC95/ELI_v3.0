@@ -951,7 +951,7 @@ firewall.
 You can fine-tune a model so it speaks in **ELI's voice** out of the box.
 
 ➡️ **See `blueprints/finetuning_guide.md`** — a full step-by-step from choosing a base model,
-through extracting a voice dataset and training, to producing a ready-to-load `.gguf`. Crucially,
+through approving the exchanges it learns from and training, to a `.gguf` ELI can load. Crucially,
 ELI's **personality stays live** (never frozen into the model); training only shapes the *manner*
 of speech.
 

@@ -22,7 +22,7 @@ plan_task ──► seed implement ──► synthesize_tests ──► tree_sea
 
 ## The Coding page
 
-The page (`eli/gui/main_window/_mixins/`, `eli/gui/widgets/code_editor.py`) has the editor and a small window to talk to
+The page (`eli/gui/coding_tab.py`, `eli/gui/code_editor.py`) has the editor and a small window to talk to
 ELI about the code in it (`talk.py` tells the answer's words from its code while it is written). Asked to write and test
 something, the coding agent works there in view: each stage in words, the code as it is written, and a Stop (`watch.py`).
 

@@ -805,7 +805,7 @@ class TrainingTab(QWidget):
                 f"Training finished.\n\nThe new adapter is at:\n{out}\n\n"
                 f"Your existing adapter was not touched. To use the new one it still has "
                 f"to be merged into the base model and converted to GGUF — see "
-                f"training/README.md.")
+                f"\"From the adapter to a model ELI can load\" in ELI's fine-tuning guide.")
         else:
             self._t_plan.setText(
                 f"<span style='color:{_WARN}'>Training did not run — the gates above explain why.</span>")

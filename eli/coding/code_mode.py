@@ -27,7 +27,7 @@ def _strip_fences(text: str) -> str:
 
 def _build_prompt(request: str, actions: List[str], *, prev_code: str = "", error: str = "") -> str:
     helpers = (
-        "api.call('ACTION_NAME', arg=value, ...)   # run any action, returns a result dict\n"
+        "api.call('ACTION_NAME', arg=value, ...)   # run one of the actions listed, returns a result dict\n"
         "api.summarize_file(path)\n"
         "api.check_job(job_id)\n"
         "api.background_jobs()\n"

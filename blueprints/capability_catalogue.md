@@ -1011,7 +1011,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 ## `tools/`
 | Module | Lines | Role |
 |---|---:|---|
-| `api.py` | 66 | eli.api — a small, curated callable surface over ELI's action executor. |
+| `api.py` | 51 | eli.api — a small, curated callable surface over ELI's action executor. |
 | `image_engine/fetch_model.py` | 50 | Fetch a diffusers image model's weights into the local models dir. |
 | `image_engine/gui_bridge.py` | 454 | Bridge between the GUI image tab and the engine: `ImageGenerationRequest`, model and preset discovery, recent outputs. |
 | `image_engine/image_engine/__main__.py` | 3 | `python -m` entry for the image engine CLI. |

@@ -362,7 +362,7 @@ You can also drop **any `.gguf`** into `models/`, or point ELI at your own catal
 (`ELI_MODEL_CATALOG`). Default TTS is Kokoro's **`af_heart`** (Kokoro-82M + whisper STT, fetched pinned and checksum-checked
 on install or first use; the release builds carry the voice) — see
 **[models/MODEL_LICENSES.md](models/MODEL_LICENSES.md)**. Want ELI to *speak in its own voice*
-out of the box? Fine-tune your own model — see **[`docs/TRAINING_YOUR_OWN_MODEL.md`](docs/TRAINING_YOUR_OWN_MODEL.md)**.
+out of the box? Fine-tune your own model — see **[`blueprints/finetuning_guide.md`](blueprints/finetuning_guide.md)**.
 
 ## Optional: a remote view over your own network
 
@@ -502,7 +502,7 @@ own can bring any other voice or recognition model. Each has a list on the Model
 - **[Server & Web App](docs/SERVER_AND_WEB_APP.md)** — the local FastAPI server and the phone/web app
 - **[Cross-platform coverage](docs/CROSS_PLATFORM.md)** — capability × platform matrix
 - **[Model runtime policy](docs/model_runtime_policy.md)** — how context, layers and batch are sized
-- **[Train your own model](docs/TRAINING_YOUR_OWN_MODEL.md)** — LoRA/QLoRA into an ELI GGUF, A to Z
+- **[Train your own model](blueprints/finetuning_guide.md)** — from your approved conversations to a GGUF
 - **[MCP server](docs/MCP_SERVER.md)** — ELI's tools for other programs over the Model Context Protocol
 - **[Embodiment](docs/EMBODIMENT.md)** — ELI's world, rooms and VR body
 - **[Bundles](docs/BUNDLES.md)** · **[Marketplace](docs/MARKETPLACE.md)** · **[Commercial licensing](docs/COMMERCIAL_LICENSING.md)** · **[Store](docs/STORE.md)**

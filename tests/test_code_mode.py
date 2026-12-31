@@ -66,6 +66,16 @@ def test_facade_proxies_to_execute(monkeypatch):
     assert api.check_job(5)["args"]["job_id"] == 5
 
 
+@pytest.mark.parametrize("action", ["SHELL_EXEC", "memory_forget", "PLUGIN_INSTALL", "CONFIRM_CODE_FIX"])
+def test_a_program_cannot_call_what_needs_the_users_own_words(monkeypatch, action):
+    """Under Full Control a program the model wrote could run the shell or erase memories through api.call."""
+    from eli.tools.api import api
+    monkeypatch.setattr(fc, "is_full_control", lambda: True)
+    r = R.run_restricted(f"result = api.call({action!r}, query='x')", api=api)
+    assert not r.ok and "PermissionError" in r.runtime_error, r
+    assert action.upper() not in api.actions() and "BACKGROUND_JOBS" in api.actions()
+
+
 def test_code_mode_loop_and_retry(monkeypatch):
     monkeypatch.setattr(fc, "is_full_control", lambda: True)
     from eli.coding.code_mode import run_code_mode

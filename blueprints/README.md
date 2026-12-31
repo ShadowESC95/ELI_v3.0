@@ -4,7 +4,7 @@ How ELI v3 is built, part by part. Each document below describes the code as it 
 as what is strong. What was written at one date and kept for the history (sessions, plans, audits, comparisons) is in
 [`records/`](records/README.md); its figures are those of its date.
 
-> `eli/` holds **215,073 lines across 674 Python files**. ELI has **246** capabilities: **215** can be asked for in
+> `eli/` holds **215,058 lines across 674 Python files**. ELI has **246** capabilities: **215** can be asked for in
 > words, **245** are in the executor's supported list. For the packages and their sizes see
 > **[docs/ARCHITECTURE_MAP.md](../docs/ARCHITECTURE_MAP.md)**.
 
@@ -29,8 +29,7 @@ as what is strong. What was written at one date and kept for the history (sessio
 - **[tool_calling_and_computer_use.md](tool_calling_and_computer_use.md)**: how a sentence becomes an action.
 - **[orchestration_and_agents.md](orchestration_and_agents.md)**, **[agent_algorithms.md](agent_algorithms.md)**: the
   orchestrator and the 15 agents it asks.
-- **[dag.md](dag.md)**, **[dag_orchestrator.md](dag_orchestrator.md)**: the task graph the agents and the coding engine
-  run on.
+- **[dag.md](dag.md)**: the task graph the agents and the coding engine run on.
 - **[memory.md](memory.md)**: what is kept, how it is found again, and what fades.
 - **[grounding_and_evidence.md](grounding_and_evidence.md)**: what keeps an answer to what is known.
 - **[epistemic_dynamics.md](epistemic_dynamics.md)**: how sure ELI is, and how that is checked and learned.
@@ -62,7 +61,7 @@ as what is strong. What was written at one date and kept for the history (sessio
 
 ## Your own models
 
-- **[TRAINING_YOUR_OWN_MODEL.md](TRAINING_YOUR_OWN_MODEL.md)**, **[finetuning_guide.md](finetuning_guide.md)**.
+- **[finetuning_guide.md](finetuning_guide.md)**.
 
 ## What is weak
 

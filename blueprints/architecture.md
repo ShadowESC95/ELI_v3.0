@@ -11,7 +11,7 @@ source tree at 3.0.203; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **215,073 lines across 674 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
+> **215,058 lines across 674 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
 > 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
@@ -47,7 +47,7 @@ source tree at 3.0.203; where something is only true at runtime it is marked *(r
 | `eli/memory` | 10,318 | 12 | SQLite, FTS5, FAISS, knowledge graph, claims, document index, storage policy |
 | `eli/world` | 7,911 | 36 | ELI's world: rooms, objects, journal, policy and ledger; building, games and urges; the world feed a body reads (`spatial_feed.py`) |
 | `eli/plugins` | 6,115 | 33 | Plugin manager, marketplace client, bundled plugins |
-| `eli/tools` | 5,944 | 25 | Image engine, news, capability registry, document tools |
+| `eli/tools` | 5,929 | 25 | Image engine, news, capability registry, document tools |
 | `eli/planning` | 5,631 | 24 | Proactive daemon, habit scheduler, job, proposal and attention queues |
 | `eli/learning` | 3,463 | 12 | LoRA self-training pipeline |
 | `eli/integrations` | 4,145 | 18 | Ollama client, MCP client and server, cross-platform media, MPRIS |

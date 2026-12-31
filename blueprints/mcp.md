@@ -1,6 +1,6 @@
 # MCP — Model Context Protocol
 
-> MCP tools join the same router/executor surface as the 240
+> MCP tools join the same router/executor surface as ELI's own
 > manifest capabilities; cognition upgrades (gradient orchestrator) apply to MCP-backed turns.
 
 ELI works both directions here, deliberately separated: it **gains** tools from MCP

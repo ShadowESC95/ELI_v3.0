@@ -56,7 +56,7 @@ pdf "$BP/what_eli_is_and_can_do.pdf" "What ELI Is — and What It Can Do" \
 # silently — the FULL manual must never quietly thin out.
 FULL_SOURCES=(
   ELI_USER_MANUAL.md
-  architecture.md architecture_ascii.md dag_orchestrator.md
+  architecture.md architecture_ascii.md dag.md
   orchestration_and_agents.md agent_algorithms.md memory.md perception.md
   grounding_and_evidence.md code_mode_execution_layer.md coding_agent.md
   inference_and_hardware.md adaptive_inference_governor.md learning.md

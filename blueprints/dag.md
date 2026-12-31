@@ -1,104 +1,62 @@
-# ELI DAG Engine — project-wide dependency scheduling
+# The task graph
 
-A single, generic directed-acyclic-graph engine (`eli/core/dag.py`) is now the
-shared scheduling primitive across ELI: the **agent bus** runs its agents on it,
-the **coding engine** runs its subtasks on it, and **MULTI_COMMAND** orders
-chained commands on it. One DAG algorithm, three consumers — no per-subsystem
-reinvention.
+`eli/core/dag.py` holds one small engine for work whose parts depend on each other. It sorts the
+parts so that each comes after what it needs, runs side by side what can run side by side, hands each
+part the results it depends on, and reports what became of every part. It calls no model and touches
+no file itself: the parts do.
 
-## The engine (`eli/core/dag.py`)
+## The engine
 
-Pure, deterministic, no I/O — fully unit-tested.
+| Name | What it does |
+|---|---|
+| `build_dag({part: [needs]})` | the graph; a need outside the given parts is left out, so one map of needs serves any selection |
+| `topological_order()` | an order in which every part comes after its needs; the same input gives the same order; a circle raises `DAGCycleError` |
+| `topological_layers()` | the parts in layers: everything in one layer can run at once |
+| `Task(id, run, depends_on, timeout, critical)` | one part to run |
+| `Orchestrator(max_workers).run(tasks)`, `run_graph(tasks)` | runs them layer by layer and returns a `RunReport`; `max_workers=1` runs one at a time |
 
-- `DAG` / `DAGNode` — nodes with `depends_on` edges (B depends_on A ⇒ A→B).
-- `topological_order()` — Kahn's algorithm, deterministic (sorted ties); raises
-  `DAGCycleError` on a cycle.
-- `topological_layers()` — groups nodes into **parallel layers**: layer *k* holds
-  every node whose dependencies are all in earlier layers. This is what lets
-  independent work run concurrently while dependent work waits.
-- `ancestors()` / `descendants()` — transitive closure.
-- `build_dag({node: [deps]})` — convenience builder that **drops deps outside the
-  given node set**, so a global dependency map can be applied to any subset
-  safely.
+A part whose need failed is skipped, with the reason. A failed part that is not `critical` does not
+fail the run. A time limit is given per part: the report says `timeout` for one that passed it,
+though Python cannot stop a thread, so the layer still waits for it to return. The report has each part's state, time and error, the
+layers, and what failed or was skipped.
 
-## Consumer 1 — the agent bus runs on the DAG (`eli/cognition/agent_bus.py`)
+## What runs on it
 
-Previously the bus was a single-round star fan-out (agents couldn't use each
-other's output). Now:
+- **The agents** (`eli/cognition/agent_bus.py`). `_AGENT_DEPENDENCIES` says which agent needs
+  another: `knowledge_graph` needs `memory`, and `critic` needs `memory`, `system`,
+  `knowledge_graph` and `file_code`. The rest run at once in the first layer. An agent gets what the
+  ones it needs found (`intent["_upstream"]`). The critic compares those findings and lowers the
+  confidence when they disagree; with fewer than two of them it says nothing. If the engine fails,
+  the bus runs the layers itself, and after that all agents at once.
+- **Gathering evidence** (`eli/runtime/evidence_planner.py`). Each channel (code, web, memory,
+  runtime) is a part of its own, so one that fails gives no evidence and holds up no other.
+- **The coding agent** (`eli/coding/plan_graph.py`). A task that falls into separate pieces becomes a
+  graph; each piece is written with the code it depends on in view, and the whole is put together
+  and tested. A task in one piece skips this (`coding_agent.md`).
+- **Self-repair** (`SelfImprovementEngine.propose_via_agent`). Each recent failure that points into
+  ELI's own code is a part, run one after another. It only proposes.
+- **Test and review** (`eli/runtime/test_review.py::propose_fixes`). The modules of failing tests are
+  examined side by side.
 
-- `_AGENT_DEPENDENCIES` declares edges among agents. Shipped edges:
-  `knowledge_graph ← memory`, and `critic ← {memory, system, knowledge_graph,
-  file_code}` — `CriticAgent` is the bus's second-tier verifier: it reasons over
-  what its upstream retrievers found (via `intent["_upstream"]`) rather than the
-  raw query, measuring pairwise term-overlap agreement between them and
-  downgrading confidence on contradiction. It self-gates to nothing when fewer
-  than 2 upstream sources are available, so it never fires on trivial turns.
-  *(This doc previously listed only the `knowledge_graph` edge — the `critic`
-  edge was already live in the code, just undocumented; caught 2026-09-30.)*
-- `_agent_execution_layers(active_names)` builds a DAG from that map ∩ the
-  selected agents and returns topological layers.
-- `AgentBus._run_agents_layered` runs **layer by layer**: each layer's agents run
-  in parallel (same per-agent hard timeout + failure handling as before), then
-  every completed layer's results are passed to downstream agents via
-  `intent["_upstream"]`. The `knowledge_graph` agent uses this to seed its lookup
-  with what `memory` surfaced this turn.
-- **Non-regressive:** when no edges apply to the selected set, the DAG collapses
-  to a single layer = the legacy flat fan-out. Gated by `ELI_AGENT_DAG`
-  (default on); any error falls back to flat dispatch (`_run_agents_flat`).
+Several commands in one message do not use this engine: `eli/execution/command_dependency_graph.py`
+reads which command points back at the one before it ("open the report and print it"), and a command
+is held back only when the one it needs failed.
 
-```
-selected agents ─► _agent_execution_layers ─► [[memory, reflection, …], [knowledge_graph], …]
-                                                  │ run parallel        │ receives _upstream={memory:…}
-```
+Model calls wait for each other whatever the graph says, since one model answers one call at a time.
+That is why a report's sections are written in turn.
 
-Add an edge by editing `_AGENT_DEPENDENCIES`; cycles are rejected at build time.
+## Seeing it
 
-## Consumer 2 — the coding engine's subtask DAG (`eli/coding/plan_graph.py`)
+"show your agent dag" (`ORCHESTRATION_STATUS`) says the layers, what depends on what, and how the
+last run went. In the window: **Audit ▸ How the last answer was made**.
 
-For decomposable coding tasks:
+## Settings
 
-- `decompose_dag(task, generate)` asks the planner for a **graph** of subtasks
-  (`{nodes:[{id, task, depends_on}]}`), builds a `DAG`, and validates it (cycle/
-  dangling-edge safe). A cohesive task yields a single node.
-- `solve_dag(...)` walks the topological order, solving each node via the normal
-  single-shot tree search and **feeding each node the code of its dependencies**,
-  then `compose()` concatenates the node solutions (imports hoisted/deduped) into
-  one module. `CodeAgent.solve` verifies the composed module against tests
-  synthesized for the *original* task.
-- Single-node tasks return `None` so the agent uses the plain single-shot path
-  (no DAG overhead). Gated by `ELI_CODING_DAG` (default on).
-
-## Consumer 3 — MULTI_COMMAND's dependency graph (`eli/execution/command_dependency_graph.py`, 2026-09-30, ported from v2)
-
-For a chained command request ("close steam and set an alarm" / "open the file and then edit
-it"):
-
-- `command_dependency_graph.dependencies(commands)` reads from the words which command needs the one before it:
-  one that points back ("open the report and print it"). The rest are independent. No model is asked.
-- The executor runs `MULTI_COMMAND` in topological layers. A step whose dependency didn't
-  succeed is skipped and reported as such (not silently run); independent branches still run
-  regardless of an unrelated failure.
-- Deliberately narrower than consumers 1-2: it only asks for edges among an already-fixed list,
-  never regenerates or reorders the commands themselves — the router's `command_splitter.py`
-  owns splitting, this only owns ordering.
-
-## Scope & honesty
-
-- **DAG-driven now:** agent-bus execution (topological layers + upstream), coding subtask
-  decomposition, and MULTI_COMMAND dependency-aware execution all run on `eli/core/dag`.
-- **Still linear (not yet DAG):** the 12-stage orchestrator pipeline is a fixed
-  chain; `execution_planner.ExecutionPlan.steps` is an ordered list. Converting
-  those to DAGs is a possible next step but wasn't required for "agents on a DAG".
-- **Composition is v1:** the coding DAG composes node code by ordered
-  concatenation with import-deduping; integration quality scales with the model.
-- Everything here is covered by `tests/test_dag.py` (engine, layered dispatch via
-  fake agents, coding subtask DAG) plus `tests/test_multi_command_dependencies.py`
-  (consumer 3) — all deterministic, no real model calls in the test suite.
-
-## Control summary
-
-| Knob | Default | Effect |
+| Setting | Default | Off means |
 |---|---|---|
-| `ELI_AGENT_DAG` | on | agent-bus topological layered dispatch (off ⇒ flat fan-out) |
-| `ELI_CODING_DAG` | on | coding subtask-DAG decomposition (off ⇒ single-shot only) |
-| `_AGENT_DEPENDENCIES` | `{knowledge_graph: {memory}, critic: {memory, system, knowledge_graph, file_code}}` | declare agent edges |
+| `ELI_AGENT_ORCHESTRATOR` | on | the bus runs the layers itself |
+| `ELI_AGENT_DAG` | on | all agents run at once, none sees another's findings |
+| `ELI_CODING_DAG` | on | a coding task is never split into pieces |
+| `ELI_PROJECT_DAG` | on | a new project is written in one go by the model |
+
+Tests: `tests/test_dag.py`, `tests/test_dag_orchestrator.py`, `tests/test_multi_command_dependencies.py`.

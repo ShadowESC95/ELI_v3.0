@@ -11,7 +11,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **215,073 lines** · **674 modules** |
+| `eli/` Python | **215,058 lines** · **674 modules** |
 | `api/server.py` | **5,831 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **246** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **246** |
@@ -35,7 +35,7 @@
 | `eli/memory/` | 12 | 10,318 | memory.py + **retrieval.py**, claims, document index |
 | `eli/world/` | 36 | 7,911 | world, building, games, the feed a body reads |
 | `eli/plugins/` | 33 | 6,115 | bundled plugins |
-| `eli/tools/` | 25 | 5,944 | image engine, registry |
+| `eli/tools/` | 25 | 5,929 | image engine, registry |
 | `eli/planning/` | 24 | 5,631 | proactive, habits |
 | `eli/licensing/` | 26 | 4,657 | licence keys, trial, tiers, activation |
 | `eli/learning/` | 12 | 3,463 | LoRA pipeline |
