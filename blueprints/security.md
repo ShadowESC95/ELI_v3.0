@@ -19,7 +19,7 @@ registry.
     `.venv/bin/python`.)
 - `_base.py`'s allowlisted subprocess — validates `cmd[0]` against the allowlist
   before running; capture_output, timeout-bounded, never `shell=True`.
-- **Defence in depth:** `executor_enhanced._shell_command_allowed_fallback`
+- **Defence in depth:** `_shell_command_allowed_fallback` (`execution/effectors/_base.py`)
   mirrors this exact logic, so if `SecurityManager` fails to import, the executor
   still fails **closed** (never fail-open). Explicit comment to that effect.
 
@@ -28,20 +28,20 @@ registry.
 > live via `core/full_control.py` `is_full_control()`; nothing in the process
 > environment can turn it on, so no stray export can silently unlock the gates,
 > and flipping the toggle off restores every gate at once without a restart. It
-> lifts four barriers together: network gating, self-code patching, autonomy
-> approval, and this command gate.
+> lifts four barriers together: network gating, the question before a fix to its own code
+> (still checked on a copy first), the approval of proposals, and this command gate. Tasks ELI
+> works through by itself still ask (section 23).
 
 ### What ELI may run, and on whose word (`execution/shell_gate.py`)
 
 With Full Control off, a command line is read the way the shell reads it: every command in it, after
 `;`, `&&`, `|` and inside `$( )` and backticks, and the files it writes. One that only reads runs. A variable set in
 front of a command is a command of its own when it can change what runs (`GIT_EXTERNAL_DIFF`, `PATH`,
-`LD_PRELOAD`): until 3.0.192 such a line passed as a read. Any other command needs the owner's yes
+`LD_PRELOAD`). Any other command needs the owner's yes
 (`classify`: undoable on a yes, the rest on the word "confirm"), given in the owner's own turn and passed by
 `consent` for that one line; a yes never lifts the denylist of destructive patterns or a write by redirection.
 The lines of a here-document (`python3 - <<'PY'` and a script) are text handed to the command, not commands; with
-the closing word unquoted their `$( )` and backticks run and are read. Until 3.0.198 they were read as shell, and a
-script's `if n >5:` was a write over a file called `5:`.
+the closing word unquoted their `$( )` and backticks run and are read.
 
 ELI runs a command of its own accord only when it reads, names no file that holds a secret, holds no variable or
 substitution, and asks no other machine (`runs_unasked`). What this does not cover: `git` run in a repository
@@ -111,7 +111,7 @@ matching safeguards:
      `module.attr` references actually exist (catches hallucinated APIs).
    - `_quality_reject_reason` — rejects refusals, stubs, too-short, no-real-compute,
      missing-plot, `required=True`-without-default, SyntaxError.
-   - **`_sandbox_run_python` (added)** — executes the candidate in a bounded,
+   - **`_sandbox_run_python`** — executes the candidate in a bounded,
      isolated subprocess (temp cwd, scrubbed env, `MPLBACKEND=Agg` so `plt.show()`
      can't block, wall-clock timeout `ELI_GENSCRIPT_RUN_TIMEOUT`=20s, generous
      `RLIMIT_CPU`; **no `RLIMIT_AS`** — it breaks numpy/scipy). A genuine
@@ -144,37 +144,15 @@ matching safeguards:
   1. The injection guard is **pattern-based** — it catches known prefixes, not
      novel/obfuscated injections (no model-side defence). Reasonable for a
      single-user local tool, insufficient if ever multi-tenant.
-  2. **ELI Full Control** is a single toggle that disables *all* gates at once —
-     convenient, but a blunt instrument; there's no middle "allow file but not
-     shell" tier beyond the per-axis env vars.
-  3. ~~The default-safe app/command sets are Linux/GNOME-flavoured.~~ **RESOLVED** — the
-     default-safe **app** set (`SecurityManager.is_app_allowed`) is cross-platform (Linux + macOS
-     Finder/Safari/Terminal.app/System Settings + Windows Explorer/Notepad/cmd/PowerShell/
-     Control Panel). The **command** path is fail-closed (no OS-specific default set — blocked
-     unless `ELI_ALLOWED_CMDS`/Full-Control), so nothing OS-specific to add there.
-  4. Pre-vetted-scripts approach is safe but doesn't scale — genuinely dynamic
-     capability generation would need a real sandbox (resource limits, seccomp,
-     subprocess isolation), which doesn't exist yet.
-
----
-
-## RUN_CMD terminal is real; mock leak fenced
-- **RUN_CMD uses a real `subprocess.run`** (`executor_enhanced.py:5350` — no shell,
-  capture_output, timeout) behind the destructive-command security gate (`_BLOCKED_PATTERNS`:
-  `rm -rf /`, `mkfs`, `dd of=/dev/`, `chmod 777 /`, fork bomb, shutdown/reboot). The gate is
-  lifted only when **Full Control** is on. There is **no production mock path**.
-- **The `<MagicMock …>` failure rows were test leakage, not runtime.** They came from
-  `tests/test_shell_security_gate.py` patching `subprocess.run`; the executor's
-  `(p.stdout or "") + (p.stderr or "")` concat then yields a MagicMock repr, which slipped into
-  the live `agent.sqlite3` via a test-isolation gap. A guard in
-  `SelfImprovementEngine.log_failure` now **drops any error/input carrying a Mock/MagicMock
-  repr** at the write source, so a test isolation slip can no longer pollute real failures.
+  2. **ELI Full Control** is a single switch for several gates at once; there is no step between "off" and "all of them".
+  3. How far a program ELI wrote is shut in depends on the system: fully on Linux with bubblewrap and on macOS, and on
+     Windows only ended with ELI (`eli/plugins/subprocess_sandbox.py`, `eli/coding/sandbox.py`).
 
 ---
 
 ## Web app & multi-user security
 
-ELI now ships a self-hosted FastAPI web app (`api/server.py`). It is local-first and
+ELI has a self-hosted FastAPI web app (`api/server.py`). It is local-first and
 inherits all of the gates above (the model is the same local GGUF behind netguard;
 commands/files/apps stay fail-closed). The web surface adds:
 
@@ -230,17 +208,15 @@ commands/files/apps stay fail-closed). The web surface adds:
   write is best-effort and runs on a background thread, so monitoring never delays or breaks a
   connection. Disable the ledger leg (keep the live ring) with `ELI_EGRESS_LEDGER=0`.
 - The toggle changes *policy*; the socket failsafe still governs every actual connection, and
-  every connection it allows is now on the record.
-- **No library reports to its maker** (3.0.138). Usage telemetry built into the libraries ELI
+  every connection it allows is on the record.
+- **No library reports to its maker.** Usage telemetry built into the libraries ELI
   carries is switched off when the `eli` package loads (`ORT_DISABLE_TELEMETRY`,
   `HF_HUB_DISABLE_TELEMETRY`, `GRADIO_ANALYTICS_ENABLED`, `DO_NOT_TRACK`, `OTEL_SDK_DISABLED`,
   `ANONYMIZED_TELEMETRY`, `SCARF_NO_ANALYTICS`), and programs ELI starts inherit the switches.
-  onnxruntime 1.30+ sends from native code, which the socket guard cannot see; the voice (Piper then, Kokoro now),
-  carries its own onnxruntime and queued Microsoft events every time ELI spoke. Hosts that exist
+  onnxruntime 1.30 and later sends from native code, which the socket guard cannot see, so its own switch is
+  what stops it. Hosts that exist
   only to collect telemetry or crash reports (`netguard.REPORTING_HOSTS`) never resolve, even with
   the Net switch on (`tests/test_netguard_socket_guard.py`).
-- Rationale: internet is "the final frontier to make ELI's world bigger" — available, but
-  monitored (per-connection) and under the user's control, not a permanent lockout.
 
 ### Honest assessment — web tier
 - **Strong:** fail-closed auth, role separation, a tamper-evident HMAC'd audit trail,
@@ -262,29 +238,22 @@ commands/files/apps stay fail-closed). The web surface adds:
 - **Model switching is admin-gated and allowlist-bound.** The dashboard's model dropdown posts
   to `POST /v1/model`, which requires an **admin** principal and only accepts a path already in
   the installed-models list (`GET /v1/models/installed`). A dropdown of real files can't strand
-  the runtime on a bad path, and a non-admin can't switch the model. (The list endpoint was
-  moved off `/v1/models` to `/v1/models/installed` so it no longer collides with the
-  OpenAI-compatible route.)
+  the runtime on a bad path, and a non-admin can't switch the model. (The list is at
+  `/v1/models/installed`; `/v1/models` is the OpenAI-compatible route.)
 
 Neither weakens the existing posture — the socket failsafe, fail-closed command gate, and audit
 ledger all still apply.
 
-## Token moved to the URL fragment; test reds cleared
+## The token is in the URL's fragment
 
-- **Token in the URL fragment, never the query string.** Every emitter of the phone link now
-  builds `…/#token=…` instead of `…/?token=…`: the server's printed URLs *and* the desktop **Web
+- **Token in the URL fragment, never the query string.** Every emitter of the phone link
+  builds `…/#token=…` instead of `…/?token=…`: the server's printed URLs *and* the desktop
   **Web Server panel** (`eli/gui/main_window/_mixins/settings_model.py`) *and* both launchers
   (`scripts/eli_serve.sh`, `scripts/eli_serve.ps1`). A query string reaches the server — it lands
   in **uvicorn's access log** before any client-side strip can run — whereas a **fragment is never
   sent to the server**, so the token can't leak into the log. The page reads it from
   `location.hash`, stores it, and clears the address bar; it still accepts `?token=` for old
-  links, so the transition breaks nothing. (An earlier commit fixed only the web tab + printed
-  URL, leaving the GUI/launcher paths — most real usage — still leaking; this closes them.)
-
-- **All 5 standing test reds cleared.** Deprecated `smart_home` plugin removed; 113 silent
-  `except: pass` swallows made observable (987→874, ceiling 950→900); stale blueprint references
-  fixed. Not a security change per se, but the suite is now fully green.
-
+  links, so the transition breaks nothing.
 
 ## Community plugin marketplace: consent, verification, scanning
 
@@ -296,11 +265,8 @@ not.
 
 ### 12. Runtime permissions (`eli/plugins/permissions.py`)
 
-A plugin was previously ordinary Python `exec_module`'d inside ELI's process:
-whatever the interpreter could do, the plugin could do — read every conversation,
-reach the network, drive the mouse — with nothing declared and nobody asked.
-
-Plugins now **declare** capabilities in their manifest and the operator is asked, in
+A plugin is Python that runs inside ELI's process, where it could read every conversation, reach the
+network or drive the mouse. So plugins **declare** capabilities in their manifest and the operator is asked, in
 plain language, before any of them is used. Thirteen capabilities
 (`network`, `filesystem_read/write`, `process_exec`, `os_control`, `screen_capture`,
 `camera`, `microphone`, `memory_read/write`, `model_access`, `clipboard`,
@@ -587,9 +553,7 @@ anything beyond a static file.
 
 ### 22. One authority gate for every caller (`eli/runtime/authority_gate.py`)
 
-Whether an action may run was decided in several places that did not agree (the MCP server's list, the
-goal planner's approval call, computer use's pre-check, a pass-through stub in the engine) and never where
-actions actually run. `authorize(action, args)` is now asked in `executor_enhanced._execute_impl` (and once
+Whether an action may run is decided in one place. `authorize(action, args)` is asked in `executor_enhanced._execute_impl` (and once
 in `execute()`, for the pre-dispatch overrides), so every action and every step of SEQUENCE and
 MULTI_COMMAND passes it. Who is asking travels with the call (`acting_for`; the MCP server's process with
 `serving_as`): the **owner** (any action; the effectors' own checks still apply), an **api** account (as the
