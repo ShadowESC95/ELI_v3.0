@@ -9,7 +9,7 @@ from typing import Any
 
 from eli.learning.dataset_filters import is_bad_response, load_jsonl, row_is_reviewed
 from eli.utils.log import get_logger
-from eli.learning.base_model_resolver import resolve_base_model_path
+from eli.learning.base_model_resolver import BASE_UNRESOLVED, resolve_base_model_path
 
 
 from eli.core.paths import project_root as _project_root
@@ -192,10 +192,7 @@ def _row_targets(row: dict[str, Any]) -> set[str]:
 
 def _validate_dataset_rows(rows: list[dict[str, Any]], target: str) -> tuple[list[str], dict[str, int]]:
     problems: list[str] = []
-    try:
-        _declared = allowed_targets()
-    except Exception:
-        _declared = set(ALLOWED_TARGETS)
+    _declared = allowed_targets()
     counts = {
         "rows": len(rows),
         "reviewed_rows": 0,
@@ -376,13 +373,13 @@ def write_plan(plan: dict[str, Any], *, out: Path | None = None) -> Path:
         stamp = time.strftime("%Y%m%d_%H%M%S")
         out = runs / f"lora_guard_{plan['target']}_{stamp}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(_eli_json_dumps_hardened(plan, indent=2, ensure_ascii=False), encoding="utf-8")
+    out.write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
     return out
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="ELI Phi-targeted LoRA trainer guard.")
-    ap.add_argument("--target", default="all", help="eli_phi, eli_phi_ultra, or all")
+    ap = argparse.ArgumentParser(description="Whether a declared LoRA target is ready to train.")
+    ap.add_argument("--target", default="all", help="a declared target, or all")
     ap.add_argument("--dataset", default="", help="Optional dataset override for single-target mode")
     ap.add_argument("--registry", "--registry-path", dest="registry_path", default="", help="Optional target registry override")
     ap.add_argument("--project-root", default="", help="Optional project root for resolving relative registry paths")
@@ -390,7 +387,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default="", help="Optional plan output path for single-target mode")
     args = ap.parse_args(argv)
 
-    targets = sorted(ALLOWED_TARGETS) if args.target == "all" else [args.target]
+    targets = sorted(allowed_targets()) if args.target == "all" else [args.target]
     reports = []
 
     for target in targets:
@@ -409,73 +406,11 @@ def main(argv: list[str] | None = None) -> int:
         reports.append(plan)
 
     ok = all(r.get("ok") for r in reports)
-    print(_eli_json_dumps_hardened({"ok": ok, "reports": reports}, indent=2, ensure_ascii=False))
+    print(json.dumps({"ok": ok, "reports": reports}, indent=2, ensure_ascii=False))
     return 0 if ok else 2
 
 
-_ELI_ORIG_JSON_DUMPS = json.dumps
-
-
-def _eli_harden_lora_guard_report(report):
-    if not isinstance(report, dict):
-        return report
-
-    cfg = report.get("config") or {}
-    target = str(report.get("target") or cfg.get("target") or "").strip()
-
-    if target not in {"eli_phi", "eli_phi_ultra"}:
-        return report
-
-    requested = cfg.get("base_model_path") or report.get("base_model_path") or ""
-    resolution = resolve_base_model_path(requested or None)
-
-    report["base_model_resolution"] = resolution
-
-    problems = list(report.get("problems") or [])
-    warnings = list(report.get("warnings") or [])
-
-    warnings = [
-        w for w in warnings
-        if not str(w).startswith("base model path missing:")
-    ]
-
-    if not resolution.get("ok"):
-        msg = "trainable Phi-3 base model unresolved"
-        if msg not in problems:
-            problems.append(msg)
-
-    report["problems"] = problems
-    report["warnings"] = warnings
-
-    dataset_rows = int((report.get("dataset") or {}).get("rows") or 0)
-    report["train_ready"] = bool(dataset_rows > 0 and not problems and resolution.get("ok"))
-
-    if report.get("dry_run", True):
-        report["will_train"] = False
-
-    return report
-
-
-def _eli_harden_lora_guard_payload(obj):
-    if isinstance(obj, list):
-        return [_eli_harden_lora_guard_payload(x) for x in obj]
-
-    if isinstance(obj, dict):
-        if isinstance(obj.get("reports"), list):
-            obj["reports"] = [_eli_harden_lora_guard_payload(x) for x in obj["reports"]]
-
-        cfg = obj.get("config") if isinstance(obj.get("config"), dict) else {}
-        if "target" in obj or "target" in cfg:
-            obj = _eli_harden_lora_guard_report(obj)
-
-    return obj
-
-
-def _eli_json_dumps_hardened(obj, *args, **kwargs):
-    return _ELI_ORIG_JSON_DUMPS(_eli_harden_lora_guard_payload(obj), *args, **kwargs)
-
-
-def _eli_normalize_plan_base_model_v5(report):
+def _with_the_base_resolved(report):
     if not isinstance(report, dict):
         return report
 
@@ -491,7 +426,7 @@ def _eli_normalize_plan_base_model_v5(report):
         or resolved_paths.get("base_model_path")
     )
 
-    base = resolve_base_model_path(requested, allow_default_candidates=True)
+    base = resolve_base_model_path(requested, family=str(report.get("base_family_declared") or ""))
     report["base_model_resolution"] = base
 
     problems = list(report.get("problems") or [])
@@ -512,15 +447,16 @@ def _eli_normalize_plan_base_model_v5(report):
 
         problems = [
             p for p in problems
-            if p != "trainable Phi-3 base model unresolved"
+            if p != BASE_UNRESOLVED
         ]
 
-        report["train_ready"] = bool(report.get("ok", True)) and not problems
+        rows = (report.get("dataset") or {}).get("rows") or 0
+        report["train_ready"] = bool(report.get("ok", True) and rows and not problems)
         if report.get("dry_run", True):
             report["will_train"] = False
     else:
-        if "trainable Phi-3 base model unresolved" not in problems:
-            problems.append("trainable Phi-3 base model unresolved")
+        if BASE_UNRESOLVED not in problems:
+            problems.append(BASE_UNRESOLVED)
         report["train_ready"] = False
         report["will_train"] = False
 
@@ -531,7 +467,7 @@ def _eli_normalize_plan_base_model_v5(report):
 
 def build_training_plan(*args, **kwargs):
     """The plan for a target, with the base model it will really train on resolved in it."""
-    return _eli_normalize_plan_base_model_v5(_plan_before_base_resolution(*args, **kwargs))
+    return _with_the_base_resolved(_plan_before_base_resolution(*args, **kwargs))
 
 
 if __name__ == "__main__":

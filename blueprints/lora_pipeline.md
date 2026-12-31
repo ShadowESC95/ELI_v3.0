@@ -13,7 +13,7 @@ phi-hardcoded**:
   never overwritten).
 - **Stages exist** but as separate CLI scripts with no orchestrator:
   guard plan (`lora_trainer_guard`) → `training_preflight` → `dataset_builder` /
-  `export_trainable_dataset` / `merge_reviewed_datasets` → `lora_trainer` →
+  `review_queue` → `lora_trainer` →
   `lora_eval`. Nothing chained them.
 - **Orphaned** — nothing outside `eli/learning/` called any of them (no executor
   action, router, GUI button, scheduled task, or self-upgrade hook). ELI could not

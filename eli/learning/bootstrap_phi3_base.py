@@ -5,90 +5,13 @@ import json
 from pathlib import Path
 from typing import Any
 
-
 from eli.core.paths import project_root
+from eli.learning.base_model_resolver import _as_path, _rel, inspect_base_candidate
+
 PROJECT_ROOT = project_root()
 
 DEFAULT_REPO_ID = "microsoft/Phi-3-mini-4k-instruct"
 DEFAULT_LOCAL_DIR = PROJECT_ROOT / "models/hf/Phi-3-mini-4k-instruct"
-
-TOKENIZER_MARKERS = {
-    "tokenizer.json",
-    "tokenizer.model",
-    "tokenizer_config.json",
-}
-
-WEIGHT_MARKERS = {
-    "model.safetensors",
-    "model.safetensors.index.json",
-    "pytorch_model.bin",
-    "pytorch_model.bin.index.json",
-}
-
-CONFIG_MARKERS = {
-    "config.json",
-}
-
-
-def _resolve_path(path: str | Path) -> Path:
-    p = Path(path)
-    if not p.is_absolute():
-        p = PROJECT_ROOT / p
-    return p.resolve()
-
-
-def _rel(path: Path) -> str:
-    try:
-        return str(path.relative_to(PROJECT_ROOT))
-    except ValueError:
-        return str(path)
-
-
-def inspect_base_dir(path: str | Path) -> dict[str, Any]:
-    root = _resolve_path(path)
-
-    files = set()
-    if root.exists() and root.is_dir():
-        files = {p.name for p in root.iterdir() if p.is_file()}
-
-    has_config = bool(files & CONFIG_MARKERS)
-    has_tokenizer = bool(files & TOKENIZER_MARKERS)
-    has_weights = bool(files & WEIGHT_MARKERS)
-
-    looks_like_adapter = (root / "adapter_config.json").exists()
-    contains_gguf = any(p.suffix.lower() == ".gguf" for p in root.glob("*")) if root.exists() else False
-
-    problems: list[str] = []
-    if not root.exists():
-        problems.append("Path does not exist.")
-    elif not root.is_dir():
-        problems.append("Path is not a directory.")
-    elif looks_like_adapter:
-        problems.append("Path looks like a LoRA adapter, not a trainable base model.")
-    elif contains_gguf:
-        problems.append("Path contains GGUF files; GGUF is inference-only, not a trainable HF base.")
-    else:
-        if not has_config:
-            problems.append("Missing config.json.")
-        if not has_tokenizer:
-            problems.append("Missing tokenizer files.")
-        if not has_weights:
-            problems.append("Missing HF/PyTorch/Safetensors model weights.")
-
-    return {
-        "path": str(root),
-        "relative": _rel(root),
-        "exists": root.exists(),
-        "is_dir": root.is_dir(),
-        "files_seen": sorted(files),
-        "has_config": has_config,
-        "has_tokenizer": has_tokenizer,
-        "has_weights": has_weights,
-        "looks_like_adapter": looks_like_adapter,
-        "contains_gguf": contains_gguf,
-        "ok": not problems,
-        "problems": problems,
-    }
 
 
 def build_bootstrap_plan(
@@ -98,8 +21,8 @@ def build_bootstrap_plan(
     revision: str | None = None,
     execute: bool = False,
 ) -> dict[str, Any]:
-    resolved_local = _resolve_path(local_dir)
-    status = inspect_base_dir(resolved_local)
+    resolved_local = _as_path(local_dir)
+    status = inspect_base_candidate(resolved_local)
 
     install_cmd = [
         "python3",
@@ -198,7 +121,7 @@ def execute_download(plan: dict[str, Any]) -> dict[str, Any]:
         }
         return plan
 
-    after = inspect_base_dir(local_dir)
+    after = inspect_base_candidate(local_dir)
     plan["local_status_after_download"] = after
     plan["download_result"] = {
         "skipped": False,

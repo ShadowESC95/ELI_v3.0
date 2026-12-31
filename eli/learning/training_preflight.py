@@ -5,7 +5,7 @@ import json
 import sys
 from typing import Any
 
-from eli.learning.base_model_resolver import resolve_base_model_path
+from eli.learning.base_model_resolver import BASE_UNRESOLVED, resolve_base_model_path
 from eli.learning import lora_trainer_guard as guard
 
 
@@ -52,12 +52,13 @@ def preflight_target(
     base = resolve_base_model_path(
         requested_base,
         allow_default_candidates=allow_default_candidates,
+        family=str(guard_plan.get("base_family_declared") or ""),
     )
 
     problems: list[str] = []
 
     if not base.get("ok"):
-        problems.append("trainable Phi-3 base model unresolved")
+        problems.append(BASE_UNRESOLVED)
 
     if missing_modules:
         problems.append("missing training modules: " + ", ".join(missing_modules))
@@ -81,13 +82,8 @@ def preflight_target(
 
 
 def preflight_all() -> dict[str, Any]:
-    return {
-        "ok": True,
-        "reports": [
-            preflight_target("eli_phi"),
-            preflight_target("eli_phi_ultra"),
-        ],
-    }
+    """Every declared target, the user's own with ELI's."""
+    return {"ok": True, "reports": [preflight_target(t) for t in sorted(guard.allowed_targets())]}
 
 
 def main(argv=None) -> int:

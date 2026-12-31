@@ -41,16 +41,14 @@ The stages, roughly in order:
 
 | File | LOC | Stage |
 |---|---|---|
-| `dataset_builder.py` | 507 | turn ELI's logged turns/corrections into supervised examples |
+| `dataset_builder.py` | 497 | turn ELI's logged turns/corrections into supervised examples |
 | `dataset_filters.py` | 132 | quality gates (`is_bad_response`, `row_is_reviewed`) |
-| `export_trainable_dataset.py` | 158 | export reviewed rows → trainable JSONL |
-| `merge_reviewed_datasets.py` | 122 | merge reviewed dataset shards |
-| `bootstrap_phi3_base.py` | 236 | one-time download of the trainable HF Phi-3 base |
-| `base_model_resolver.py` | 242 | locate/validate the trainable base (vs an adapter) |
-| `training_preflight.py` | 110 | check peft/transformers/datasets present + target ready |
-| `lora_trainer_guard.py` | 539 | `TrainerTarget` plans (paths, base_family) + guard checks |
-| `lora_trainer.py` | 795 | device selection, QLoRA, chat-template prompts, PEFT loop |
-| `lora_eval.py` | 431 | eval harness (score vs expected/forbidden, inspect adapter) |
+| `bootstrap_phi3_base.py` | 159 | downloads a trainable Hugging Face base (Phi-3 unless `--repo-id` names another) |
+| `base_model_resolver.py` | 244 | locate/validate the trainable base (vs an adapter) |
+| `training_preflight.py` | 106 | check peft/transformers/datasets present + target ready |
+| `lora_trainer_guard.py` | 475 | `TrainerTarget` plans (paths, base_family) + guard checks |
+| `lora_trainer.py` | 787 | device selection, QLoRA, chat-template prompts, PEFT loop |
+| `lora_eval.py` | 413 | eval harness (score vs expected/forbidden, inspect adapter) |
 | `target_registry.py` | 247 | operator-declared training targets, any model family |
 | `review_queue.py` | 257 | the human review gate: triage, approve/edit, write trainable rows |
 

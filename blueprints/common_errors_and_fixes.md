@@ -2355,3 +2355,10 @@ such as Node under `~/.nvm`; "Can't mount tmpfs" on Linux when the home folder i
 **Cause:** the sandbox hides the home folder and gives back the program's own folders. A program also looks up each folder on the way to
 itself, which macOS refused, and bubblewrap cannot mount on a link.
 **Fix:** each folder on the way may be seen to be there, not read, and the folder a link leads to is the one used (3.0.202).
+
+## A model you set up in the Training tab is never trained by itself, or its adapter is "unsupported"
+
+**Symptom:** "lora status" lists only ELI's two Phi targets; a scheduled run never picks yours.
+**Cause:** the readiness report and the adapter check knew those two by name. A target whose base model had been moved was also given any
+other trainable model on the computer.
+**Fix:** every declared target is reported, scheduled and checked, and only a model of the same family stands in for one that has gone.

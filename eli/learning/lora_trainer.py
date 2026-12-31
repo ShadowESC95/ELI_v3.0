@@ -16,16 +16,9 @@ from eli.core.paths import project_root
 PROJECT_ROOT = project_root()
 
 log = get_logger(__name__)
-from eli.learning.lora_trainer_guard import runs_dir  # noqa: E402
+from eli.learning.base_model_resolver import _rel  # noqa: E402
+from eli.learning.lora_trainer_guard import allowed_targets, runs_dir  # noqa: E402
 
-ALLOWED_TARGETS = {"eli_phi", "eli_phi_ultra"}
-
-
-def _rel(path: Path) -> str:
-    try:
-        return str(path.resolve().relative_to(PROJECT_ROOT))
-    except Exception:
-        return str(path)
 
 
 def _resolve_project_path(value: str | Path | None) -> Path | None:
@@ -337,8 +330,7 @@ def build_training_job(
     output_dir: str | None = None,
     overwrite: bool = False,
 ) -> dict[str, Any]:
-    from eli.learning.lora_trainer_guard import allowed_targets as _allowed
-    if target not in _allowed():
+    if target not in allowed_targets():
         return {
             "ok": False,
             "execute": execute,
@@ -450,7 +442,7 @@ def build_training_job(
         "safety_contract": [
             "Default mode is dry-run only.",
             "--execute is required for training.",
-            "Only eli_phi and eli_phi_ultra are allowed.",
+            "Only declared targets are allowed.",
             "Only reviewed target-scoped rows are trainable.",
             "GGUF files are never trained directly.",
             "Output adapter path must not overwrite the active adapter.",
@@ -744,8 +736,8 @@ def run_training(job: dict[str, Any], on_event=None) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Gated ELI Phi LoRA trainer")
-    parser.add_argument("--target", choices=sorted(ALLOWED_TARGETS), required=True)
+    parser = argparse.ArgumentParser(description="Trains a declared LoRA target")
+    parser.add_argument("--target", required=True)
     parser.add_argument("--execute", action="store_true", help="Actually run training")
     parser.add_argument("--max-steps", type=int, default=1)
     parser.add_argument("--seq-len", type=int, default=384)

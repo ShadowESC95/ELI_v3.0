@@ -6,22 +6,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-from eli.learning.base_model_resolver import resolve_base_model_path
+from eli.learning.base_model_resolver import _rel, resolve_base_model_path
+from eli.learning.dataset_filters import load_jsonl
 
 
 from eli.core.paths import project_root
 PROJECT_ROOT = project_root()
-from eli.learning.lora_trainer_guard import runs_dir  # noqa: E402
+from eli.learning.lora_trainer_guard import allowed_targets, runs_dir  # noqa: E402
 
-ALLOWED_TARGETS = {"eli_phi", "eli_phi_ultra"}
 DEFAULT_EVAL_PATH = PROJECT_ROOT / "training/evals/eli_self_model_eval.jsonl"
-
-
-def _rel(path: Path) -> str:
-    try:
-        return str(path.resolve().relative_to(PROJECT_ROOT))
-    except Exception:
-        return str(path)
 
 
 def _resolve(path: str | Path | None) -> Path:
@@ -32,17 +25,6 @@ def _resolve(path: str | Path | None) -> Path:
         p = PROJECT_ROOT / p
     return p
 
-
-
-def _load_jsonl(path: Path) -> list[dict[str, Any]]:
-    if not path.exists():
-        return []
-    rows: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        rows.append(json.loads(line))
-    return rows
 
 
 def score_response(response: str, item_or_expected: Any = None, forbidden: Any = None) -> dict[str, Any]:
@@ -73,7 +55,7 @@ def score_response(response: str, item_or_expected: Any = None, forbidden: Any =
 def inspect_eval_suite(path: str | Path = DEFAULT_EVAL_PATH) -> dict[str, Any]:
     p = _resolve(path)
     problems: list[str] = []
-    items = _load_jsonl(p)
+    items = load_jsonl(p)
 
     if not p.exists():
         problems.append(f"eval path missing: {_rel(p)}")
@@ -214,7 +196,7 @@ def build_eval_job(
 ) -> dict[str, Any]:
     problems: list[str] = []
 
-    if target not in ALLOWED_TARGETS:
+    if target not in allowed_targets():
         problems.append(f"unsupported target: {target}")
 
     adapter = inspect_adapter(adapter_dir, base_only=base_only)
@@ -244,7 +226,7 @@ def build_eval_job(
         "safety_contract": [
             "Default mode is dry-run only.",
             "--execute is required for model generation.",
-            "Only eli_phi and eli_phi_ultra adapters are evaluated here.",
+            "Only declared targets are evaluated here.",
             "--base-only evaluates the HF base without loading a PEFT adapter.",
             "Eval checks expected and forbidden strings; it is not a full benchmark.",
             "GGUF files are not loaded here; this evaluates HF base and optional PEFT adapter.",
@@ -399,7 +381,7 @@ def write_report(job: dict[str, Any]) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Evaluate ELI Phi LoRA adapter or base model against self-model probes.")
-    ap.add_argument("--target", choices=sorted(ALLOWED_TARGETS), default="eli_phi")
+    ap.add_argument("--target", default="eli_phi")
     ap.add_argument("--adapter-dir", default="")
     ap.add_argument("--eval-path", default=str(DEFAULT_EVAL_PATH))
     ap.add_argument("--execute", action="store_true")

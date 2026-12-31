@@ -87,3 +87,21 @@ def test_family_matching_is_tolerant_but_not_blind():
     assert tr.family_matches("", "anything")
     assert tr.family_matches("qwen3", None)
     assert not tr.family_matches("qwen3", "llama")
+
+
+def test_a_users_own_target_is_reported_checked_and_never_given_another_kind_of_model(learning_dir, tmp_path, monkeypatch):
+    """Only the two built-in targets were reported as ready or not, so a scheduled run never trained one the user
+    declared, its adapter was refused, and with its base gone any other model on the computer took its place."""
+    from eli.learning import base_model_resolver, lora_eval, training_preflight
+    base = _hf_model(tmp_path / "hf" / "qwen-base", "qwen3")
+    assert tr.create_target("my_qwen", base)["ok"]
+    assert "my_qwen" in {r["target"] for r in training_preflight.preflight_all()["reports"]}
+    assert not [p for p in lora_eval.build_eval_job("my_qwen")["problems"] if "unsupported" in p]
+    assert training_preflight.preflight_target("my_qwen")["base_model_resolution"]["path"] == str(base.resolve())
+    base.rename(tmp_path / "gone")
+    monkeypatch.setattr(base_model_resolver, "DEFAULT_PHI3_BASE_CANDIDATES", [_hf_model(tmp_path / "hf" / "phi", "phi3")])
+    monkeypatch.setenv("ELI_HF_BASE_DIR", str(tmp_path / "hf"))
+    lost = training_preflight.preflight_target("my_qwen")
+    assert not lost["base_model_resolution"]["ok"] and base_model_resolver.BASE_UNRESOLVED in lost["problems"]
+    again = _hf_model(tmp_path / "hf" / "moved-here", "qwen3")
+    assert training_preflight.preflight_target("my_qwen")["base_model_resolution"]["path"] == str(again.resolve())

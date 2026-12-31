@@ -11,6 +11,8 @@ PROJECT_ROOT = project_root()
 
 log = get_logger(__name__)
 
+BASE_UNRESOLVED = "no trainable base model for it on this computer"
+
 DEFAULT_PHI3_BASE_CANDIDATES = [
     PROJECT_ROOT / "phi-3-mini-base",
     PROJECT_ROOT / "models/hf/phi-3-mini-base",
@@ -26,6 +28,7 @@ TOKENIZER_MARKERS = {
 
 WEIGHT_MARKERS = {
     "pytorch_model.bin",
+    "pytorch_model.bin.index.json",
     "model.safetensors",
     "model.safetensors.index.json",
 }
@@ -40,8 +43,8 @@ def _as_path(path: Any) -> Path:
 
 def _rel(path: Path) -> str:
     try:
-        return str(path.relative_to(PROJECT_ROOT))
-    except ValueError:
+        return str(path.resolve().relative_to(PROJECT_ROOT))
+    except (ValueError, OSError):
         return str(path)
 
 
@@ -171,28 +174,27 @@ def resolve_base_model_path(
     path: Any = None,
     *,
     allow_default_candidates: bool = True,
+    family: str = "",
 ) -> dict[str, Any]:
-    """
-    Resolve a local trainable Hugging Face Phi-3 base model.
-
-    If path is supplied and allow_default_candidates=False, only that explicit
-    path is tested. This is required for isolated unit tests so they do not
-    silently pass by falling back to a downloaded real model.
-
-    If allow_default_candidates=True, the resolver may fall back to known local
-    Phi-3 base locations.
-    """
+    """The local Hugging Face folder to train on: the path given, else (allow_default_candidates) one found on this
+    computer. With `family` a found one must declare the same model type: a target whose own base has gone is not
+    trained on another kind of model."""
+    from eli.learning.target_registry import detect_family, family_matches
     checked: list[dict[str, Any]] = []
 
     if path:
         checked.append(inspect_base_candidate(path, source="argument"))
 
-    if allow_default_candidates:
-        for candidate in DEFAULT_PHI3_BASE_CANDIDATES:
-            checked.append(inspect_base_candidate(candidate, source="default_candidate"))
+    def of_its_kind(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for item in found:
+            if item.get("ok") and not family_matches(family, detect_family(item["path"])):
+                item.update(ok=False, problem=f"Not a {family} model.")
+        return found
 
-    if allow_default_candidates and not any(i.get("ok") for i in checked):
-        checked.extend(discover_base_models())
+    if allow_default_candidates:
+        checked += of_its_kind([inspect_base_candidate(c, source="default_candidate") for c in DEFAULT_PHI3_BASE_CANDIDATES])
+        if not any(i.get("ok") for i in checked):
+            checked += of_its_kind(discover_base_models())
 
     for item in checked:
         if item.get("ok"):
@@ -212,7 +214,7 @@ def resolve_base_model_path(
         "relative": "",
         "source": "",
         "checked": checked,
-        "problems": ["No valid local trainable Phi-3 base model directory found."],
+        "problems": ["No trainable base model folder was found on this computer."],
         "warnings": [],
     }
 
@@ -226,7 +228,7 @@ def main(argv=None) -> int:
     ap.add_argument(
         "--no-default-candidates",
         action="store_true",
-        help="Only test the explicit path; do not fall back to known local Phi-3 candidates.",
+        help="Only test the explicit path; do not look for another on this computer.",
     )
     args = ap.parse_args(argv)
 

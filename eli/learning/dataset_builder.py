@@ -63,7 +63,7 @@ REJECT_PATTERNS = [
 ]
 
 PROJECT_PATH_RE = re.compile(re.escape(str(PROJECT_ROOT)))
-from eli.learning.dataset_filters import PROJECT_ALIAS_PATH_RE  # noqa: E402
+from eli.learning.dataset_filters import PROJECT_ALIAS_PATH_RE, write_jsonl  # noqa: E402
 
 HOME_PATH_RE = re.compile(
     r"(?:"
@@ -403,17 +403,6 @@ def dedupe(examples: Iterable[SupervisedExample]) -> list[SupervisedExample]:
     return out
 
 
-def write_jsonl(examples: Iterable[SupervisedExample], out_path: Path) -> int:
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    count = 0
-    with out_path.open("w", encoding="utf-8") as f:
-        for ex in examples:
-            f.write(json.dumps(asdict(ex), ensure_ascii=False) + "\n")
-            count += 1
-    return count
-
-
-
 def _normalise_db_paths(db_paths: Any) -> list[Path]:
     """
     Backward-compatible DB path handling.
@@ -471,7 +460,8 @@ def build_dataset(
         file_added = len(examples) - before_files
 
     examples = dedupe(examples)
-    count = write_jsonl(examples, out_path)
+    write_jsonl(out_path, (asdict(ex) for ex in examples))
+    count = len(examples)
 
     report = {
         "ok": True,
