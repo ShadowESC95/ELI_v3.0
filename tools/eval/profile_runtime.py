@@ -6,8 +6,8 @@ ELI and measures, with NO external dependency (uses sys.settrace):
 
   • exact executed-line set per eli/ file  → % of (AST) statement lines hit
   • per-module hot/cold heatmap (by package + per file), ranked by hit-count
-  • which of the ~160 executor actions ever ROUTE       (action coverage)
-  • which of the 14 bus agents ever FIRE                (agent coverage; --agents/--engine)
+  • which of the executor's actions ever ROUTE          (action coverage)
+  • which of the bus agents ever FIRE                   (agent coverage; --mode agents)
 
 Modes (cost vs completeness):
   --mode route   (default) per turn → router.route()        fast, no model
@@ -185,6 +185,8 @@ def main(argv=None) -> int:
     ap.add_argument("--json", default="")
     args = ap.parse_args(argv)
 
+    from tools.eval import eli_driver
+    eli_driver.enter_fresh_sandbox("" if args.mode == "engine" else eli_driver.STUB)   # off this desktop and offline: a replayed "pause" paused the user's own film
     turns = _load_turns(args.limit)
     print(f"\n  RUNTIME PROFILE  ·  mode={args.mode}  ·  turns={len(turns)}")
     print("  " + "-" * 56)
@@ -204,7 +206,7 @@ def main(argv=None) -> int:
         print(f"      {n:5d}  {a}")
     print()
 
-    if args.mode in ("agents", "engine") and agents:
+    if agents:
         roster = _agent_universe()
         fired_a = set(agents)
         print(f"  AGENTS fired: {len(fired_a)} of {len(roster)}")

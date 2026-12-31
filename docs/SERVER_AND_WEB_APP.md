@@ -118,7 +118,10 @@ in a window so the phone URL + token are visible).
 | GET | `/v1/connect` · `/v1/connect/qr.svg` · `/v1/connect/port` | **token** | The Connect tab: the LAN address, its QR code, the firewall port |
 | GET/POST | `/v1/media/*` | **member** | Now playing, and play/pause/skip |
 | GET/POST | `/v1/devices/bluetooth` · `/pair` · `/connect` · `/drivers` | **member** | Bluetooth devices and device drivers, beside the MQTT ones above |
-| GET/POST | `/v1/bundles/{name}` | **member** | Open an installed bundle (ELI Legal, ELI VR, …) |
+| GET/POST/DELETE | `/v1/bundles/{id}/shared` | **member** | What an application such as ELI Creation Station has shared with ELI: read it, add to it, forget it |
+| POST | `/v1/graph` | **token** | A drawing or chart in a reply, as a picture |
+| GET/POST | `/v1/learning` · `/v1/learning/candidate` | **token** | What ELI has learned; approve or decline a proposed fix |
+| GET/POST | `/v1/ui/prefs` | **token** | How this user has arranged the page |
 | GET | `/v1/me` | **token** | Who this token belongs to, and its role |
 
 **Chat request:**

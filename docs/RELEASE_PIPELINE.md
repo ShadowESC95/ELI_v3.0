@@ -168,7 +168,7 @@ Unsigned builds work but trip OS trust prompts:
 * **Windows**: SmartScreen shows "unknown publisher", and **Smart App Control** (or an organisation's
   Application Control policy) refuses unsigned files outright: a tester's PC refused
   `llama_cpp\lib\llama.dll` with `WinError 4551`, so no model could load
-  (`blueprints/common_errors_and_fixes.md`). Smart App Control checks every file a process loads, so
+  (`blueprints/records/fixed_errors.md`). Smart App Control checks every file a process loads, so
   signing has to cover **every unsigned PE in the bundle** (`ELI.exe`, each `.dll` and `.pyd` under
   `dist\ELI\`, the GPU packs' libraries), then the produced `ELI-Setup-*.exe`, with an **RSA**
   certificate from a provider Windows trusts (it does not count ECC signatures or self-signed

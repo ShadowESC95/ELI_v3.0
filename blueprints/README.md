@@ -56,7 +56,7 @@ as what is strong. What was written at one date and kept for the history (sessio
 - **[ollama_startup_guide.md](ollama_startup_guide.md)**: Ollama, which is optional.
 - **[operations.md](operations.md)**: starting, stopping, what runs side by side, and how ELI is tested.
 - **[running_eli_at_scale.md](running_eli_at_scale.md)**: one ELI for several people.
-- **[common_errors_and_fixes.md](common_errors_and_fixes.md)**: what went wrong before, why, and what put it right.
+- **[common_errors_and_fixes.md](common_errors_and_fixes.md)**: when something goes wrong: what you see, why, and what to do.
 - **[eval_harness.md](eval_harness.md)**: measuring ELI's answers and actions.
 
 ## Your own models

@@ -3,15 +3,10 @@
 Exact structural guide to `tools/eval/`. The harness drives ELI's **real
 pipeline** and asserts on its **own telemetry** (action, matched_by,
 grounding_confidence, response_mode, latency) plus answer text. 100% local,
-offline by default, no cloud judge, no required extra deps (PyYAML only, already
-a project dep).
+offline by default, with no cloud judge and nothing to install beyond ELI itself.
 
-> Two tools share one driver: **`run_eval.py`** (behavioural PASS/FAIL board) and
-> **`profile_runtime.py`** (runtime-graph profiler — replays the stored
-> conversations + cases under a `sys.settrace` line tracer to report exact
-> line-% hit, action coverage, which of the 15 agents fire, and a hot/cold module
-> heatmap with a ranked cold-file cut-list). Full run commands for both are in
-> `tools/eval/README.md`.
+> The commands, the replay, the tasks ELI finishes by itself and the profiler are described in
+> `tools/eval/README.md`. This page is about how the harness is built.
 
 ---
 
@@ -24,9 +19,14 @@ tools/
     ├── __init__.py
     ├── eli_driver.py               # THE shared core — only file that calls ELI
     ├── assertions.py               # deterministic checks over a driver result
-    ├── cases.yaml                  # the test cases (data, not code)
+    ├── cases.yaml                  # the cases: 57 router, 21 engine, 13 executor, 14 tasks
+    ├── coding_cases.yaml           # more cases for the coding agent
     ├── run_eval.py                 # pure-Python green/red board (canonical)
-    ├── profile_runtime.py          # runtime-graph profiler (what executes / dead code)
+    ├── profile_runtime.py          # which lines of ELI run for real turns
+    ├── replay.py                   # conversations over several days, and what ELI keeps of them
+    ├── memory_bench.py             # does recall find the right memory
+    ├── model_swap_smoke.py         # does a newly chosen model answer at all
+    ├── benchmarks/                 # models compared, also with public question sets
     ├── README.md                   # quickstart
     └── promptfoo/                  # optional Node UI front-end
         ├── eli_provider.py         # thin adapter → eli_driver
@@ -48,7 +48,7 @@ insulated from ELI's internal return shapes.
 
 | key             | type            | router | engine | meaning |
 |-----------------|-----------------|:------:|:------:|---------|
-| `target`        | str             | ✓ | ✓ | `"router"` or `"engine"` |
+| `target`        | str             | ✓ | ✓ | `"router"`, `"engine"`, `"executor"`, `"task"` or `"coding_agent"` |
 | `action`        | str             | ✓ | ✓ | routed/executed action (e.g. `NEXT_MEDIA`) |
 | `matched_by`    | str             | ✓ | ✓ | router rule id (e.g. `parser.media`) |
 | `confidence`    | float           | ✓ | ✓ | route / response confidence |
@@ -74,20 +74,23 @@ The only module that imports ELI internals.
 - `run_engine(prompt, network=None, reasoning_mode="quick", session_id=None) -> dict`
   Runs the full `CognitiveEngine.process(...)`. **Needs a model loaded.**
   Normalises str / dict / generator returns. On engine-init failure returns
-  `{"skipped": True, "reason": "no engine/model"}` so cases SKIP, not crash.
+  `{"skipped": True, "reason": "no engine/model"}` so cases SKIP, not crash. It runs only in a throwaway
+  copy of ELI's folders (`enter_sandbox`), so no case is kept as something the user said.
 
 - `get_engine()` — lazily builds & caches one headless `CognitiveEngine(
   auto_init_gguf=True)`; returns `None` if it can't init. Model comes from
   `config/settings.json` (swap there to compare models).
 
-- `_network(state)` — context manager that monkeypatches
-  `eli.core.config.network_allowed` for the call **only**, then restores it.
+- `_network(state)` — context manager that opens or closes the network
+  for the call **only**, then puts it back.
   **Non-persisting** — running the eval never flips the user's real offline
   setting. `state=None` leaves it as-is.
 
 ### `assertions.py` — deterministic checks
 - `check(assertion: dict, result: dict) -> (passed: bool, detail: str)`
-  No LLM judge. Reads only the normalised result dict.
+  Reads only the normalised result dict. The most used types are below; the whole list is at the top
+  of the file. Two ask a model on this computer: `rubric` (ELI's own model marks the answer) and
+  `semantic_min` (the embedder says how close the answer is to a reference).
 
   | type | value | passes when |
   |------|-------|-------------|
@@ -179,9 +182,8 @@ and/or `run_engine` return dicts), then assert on it. Example: to assert on
 `agents_used`, read it from `raw` in the driver and expose it as a top-level key.
 
 **Compare two models** — set model A in `config/settings.json`, run
-`--target all --json a.json`; swap to model B, `--json b.json`; diff. Watch
-`grounding`, `hedged`, correctness, `latency_s`. This is how "is the 24B worth
-the CPU latency on this box" becomes a number.
+`--target all --json a.json`; swap to model B, `--json b.json`, and compare
+correctness, `grounding`, `hedged` and `latency_s`.
 
 ---
 
@@ -190,7 +192,7 @@ the CPU latency on this box" becomes a number.
 ```bash
 cd ~/Desktop/ELI_v3.0 && source .venv/bin/activate
 
-python tools/eval/run_eval.py                      # router board, ~60ms, no model
+python tools/eval/run_eval.py                      # router board, a few seconds, no model
 python tools/eval/run_eval.py --target all         # + engine cases (needs a model)
 python tools/eval/run_eval.py --filter media       # subset by id
 python tools/eval/run_eval.py --target all --json out.json
@@ -202,7 +204,7 @@ python tools/eval/run_eval.py || echo "EVAL FAILED"   # pre-push guard
 cd tools/eval/promptfoo && npx promptfoo@latest eval && npx promptfoo@latest view
 ```
 
-Sanity: the bare `run_eval.py` runs every router case (57 on 2026-12-23) and should print no failure.
+Sanity: the bare `run_eval.py` runs every router case and should print no failure.
 
 **The learning comparison** (`--target learning`): two fresh copies of ELI take the same rounds of tasks, one after
 the other, and differ only in `ELI_LESSONS` (what they learn is shown where it applies, or held back while still
@@ -221,8 +223,8 @@ Import error ⇒ not at repo root or venv not active.
    raw return shapes except via `raw`.
 3. **Network state is per-call and non-persisting.** Never write
    `network_enabled` to settings from the harness.
-4. **No cloud judge.** Deterministic assertions first; any LLM-graded check uses
-   a local model. Offline by default.
+4. **No cloud judge.** Deterministic assertions first; any check a model grades uses
+   a model on this computer. Offline by default.
 5. **Engine cases degrade to SKIP**, never crash, when no model is present —
    so the router board always runs in CI.
 6. **Cases are data.** New coverage = new YAML, not new code (unless it's a new

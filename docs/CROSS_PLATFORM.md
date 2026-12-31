@@ -1,56 +1,29 @@
 # Cross-platform capability coverage
 
-ELI is **model-, user-, and hardware-agnostic** and runs on **Linux, macOS, Windows, and
-Android/Termux**, plus **headless / via the web server (FastAPI)**. This document is the honest
-map of how each capability family behaves on each target.
+ELI is **model-, user-, and hardware-agnostic** and runs on **Linux, macOS and Windows**, on
+**Android/Termux** without a window, and **headless / via the web server (FastAPI)**. This document says
+how each capability family behaves on each target.
 
-## Tested on — what's actually been run (2026-12-07, v3.0.186)
+## What has been run, and what has not
 
-The matrix below is **code coverage** — how each capability is *implemented* per OS. This bit is
-separate and more honest: what I've genuinely **run**.
+The matrix below is **code coverage**: how each capability is implemented per system. What has been run:
 
-- **Run-verified, end to end:** **Linux (x86_64) + NVIDIA.** Install, first-run, the full test
-  suite, voice (cross-platform mic auto-resolve),
-  vision, the server — all of it. This is the tested path.
-- **AppImage engine run-verified across the mainstream distros (2026-07-18, v2.1.18):** the shipped
-  `.AppImage` was extracted and driven through a **real chat turn** (full router → agent bus →
-  memory → persona → streaming pipeline, bundled embedder loaded) in fresh containers of
-  **Arch, Ubuntu, Debian, Fedora, and openSUSE Tumbleweed** — all pass, all on the AppImage's own
-  bundled Python 3.11 (so Arch's system Python 3.14 is irrelevant), no generator-repr leak. The
-  AppImage is self-contained; it does not use the host's Python or package manager. *Note: this was
-  the **headless engine** path — it never loads the Qt GUI's xcb platform plugin, which is why the
-  GUI-only `libxcb-cursor` gap below went unnoticed until v2.1.20.*
-- **AppImage desktop GUI verified on Arch (2026-07-21, v2.1.21):** ran the graphical app on a clean
-  Arch VM (XFCE). Confirmed the engine loads and the local database initialises with no error. Found
-  and fixed a real gap: the Qt 6.5+ **xcb platform plugin (`libqxcb.so`) links the whole xcb-util
-  family** — `libxcb-cursor`, `libxcb-icccm`, `libxcb-image`, `libxcb-keysyms`, `libxcb-render-util`,
-  `libxcb-util` — none of which a lean Arch/Debian install ships, and which PyInstaller's PySide6 hook
-  does not bundle. Qt's error is **misleading**: it always says *"libxcb-cursor0 is needed"* whichever
-  member is actually missing (on this VM the real culprit was `libxcb-icccm.so.4`). v2.1.20 bundled
-  only `libxcb-cursor` and put it in the wrong directory, so it still failed; **v2.1.21 bundles the
-  full family into `PySide6/Qt/lib`** (the dir the plugin's RUNPATH searches). The list is now read
-  from the plugin itself at build time (PySide6 6.11 added `libxcb-shape` and other xcb extension
-  libraries), CI asserts each is present there, and the virtual-X selftest starts Qt for real (it
-  only imported it before, so it could not catch a missing library). The AppImage now
-  launches out of the box on minimal distros with no `pacman`/`apt` needed.
-- **Database on WAL-hostile filesystems fixed (2026-07-20, v2.1.19):** the portable build stores its
-  database under the folder it is extracted to. On filesystems that don't support SQLite's
-  write-ahead-log locking — **NTFS/exFAT/FAT, and network mounts** (common for a `~/Downloads` on a
-  dual-boot data drive) — this failed with *"attempt to write a readonly database"*. ELI now detects
-  a WAL-hostile filesystem and falls back to a rollback journal, so it works wherever it is placed.
-- **Every push and every release, on all three desktops:** each push builds and smoke-tests ELI on
-  Linux, macOS and Windows and runs the whole test suite on Linux. Each release builds the Windows
-  installer, the macOS disk image and the Linux AppImage, starts each one and runs its self-test (on
-  Windows after a silent install, the way a user installs it).
-- **Run by testers:** **Windows** (a PC with a 4 GB GPU, a laptop with no GPU) and **macOS**, on
-  v3.0.183. What they hit is handled in v3.0.186: Smart App Control refused ELI's inference engine
-  without a word (now the installer and ELI say so, below), and one small model was offered for a
-  4 GB card (now several fast, normal and large models for each kind of computer).
-- **Code-verified, not yet run on real hardware:** **AMD (ROCm), Android.** The installers, per-OS
-  requirements, paths, GPU detection (NVIDIA / AMD / Apple), and the abstraction layer below are all
-  present and read line-by-line — but "correct in the code" isn't the same as "confirmed on the
-  metal," and I won't pretend it is. Run ELI on one of these and send me the result (working or
-  broken) — that's the fastest way to close the gap for everyone.
+- **End to end on a real machine:** **Linux (x86_64) with NVIDIA cards.** Install, first run, the full test
+  suite (it also runs on GitHub at every change, and nothing is published unless it passes), voice, vision, the server.
+- **The AppImage on other distributions:** a chat turn in fresh containers of Arch, Ubuntu, Debian, Fedora
+  and openSUSE Tumbleweed (v2.1.18), and its window on a clean Arch VM (v2.1.21). It brings its own Python and
+  the Qt xcb libraries; the release checks each is there and starts Qt on a virtual screen.
+- **On GitHub's machines, without a graphics card for the user's screen:** **Windows and macOS.** The
+  installers run on clean ones (`installer-smoke.yml`), the packaged apps are built, installed and started, the
+  Mac apps are opened as downloads on both kinds of Mac (`release.yml`), and the cross-platform tests run
+  (`cross-platform-smoke.yml`).
+- **By testers:** Windows on a PC with a 4 GB card and on a laptop without one, and macOS (v3.0.183). What they met
+  was put right in v3.0.186.
+- **On an Intel Mac's graphics:** GitHub's Intel Mac wrote correct text with a small model through Vulkan. No AMD
+  card in a Mac has been tried.
+- **In the code only:** **AMD, Intel and Qualcomm cards** on Linux and Windows, a PC with cards of two makers, and
+  **Android**. Each card is tested on its own computer before ELI uses it (`eli/core/card_check.py`). A report from
+  one of these, working or broken, is welcome.
 
 A few edges worth knowing going in:
 - **Windows: Smart App Control.** ELI's Windows builds are not code-signed yet. Where Smart App
@@ -65,13 +38,10 @@ A few edges worth knowing going in:
 - **What the Linux AppImage takes from the system.** Its graphics libraries (`libGL`,
   `libEGL`, the base `libxcb`), which belong to the GPU driver and the display server and are on
   every desktop; a server or container without them gets one sentence naming each missing
-  library and the command that installs it, where it used to say "Please install PySide6".
-  Everything else it carries, GLib and GTK included. That has one visible cost on a distribution
-  newer than the build image: GLib loads the system's GIO modules, which are built for the
-  system's newer GLib, and prints `undefined symbol: g_variant_builder_init_static` twice at
-  start. Harmless. Using the system's GLib instead was tried (2026-10-06) and withdrawn: the
-  system's `libgio` then needs a newer `libmount` than the one the AppImage carries, and GTK
-  stops loading.
+  library and the command that installs it.
+  Everything else it carries, except GTK and GLib's I/O library, which belong to the system
+  (`packaging/linux/trim_bundle.py`; the release fails if either is still there). File dialogs are the
+  desktop's own, asked for through its portal.
 - **The Linux AppImage needs glibc 2.39 or newer.** A Linux program asks the system library
   (glibc) of the machine it runs on for the versions of the functions it was built against, and
   the release is built on Ubuntu 24.04. That is Ubuntu 24.04+, Debian 13+, Fedora 40+, Linux Mint 22+, Pop!_OS 24.04+, RHEL / AlmaLinux / Rocky 10+, openSUSE Leap 16+ and Tumbleweed, Arch. On an older system
@@ -90,14 +60,14 @@ A few edges worth knowing going in:
   distro (Arch, Ubuntu/Debian, Fedora, openSUSE, Mint, Pop!_OS, …) is glibc and, at a current
   release (glibc 2.39 or newer, see above), runs the AppImage directly.
 - **Running from source (not the AppImage) needs the Qt xcb libs** — the self-contained AppImage
-  bundles the full xcb-util family as of v2.1.21, but a **source / portable** install uses your
+  bundles the full xcb-util family, but a **source / portable** install uses your
   system's Qt libraries. On a minimal desktop the GUI may need the xcb-util family installed:
   Debian/Ubuntu `libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0
   libxcb-util1 libxcb-shape0`; Arch `xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil
   xcb-util`.
 - **AMD voice is CPU-only** — the speech-to-text engine (CTranslate2) has no ROCm support, so on an
-  AMD GPU it stays on the CPU (works, just not accelerated). The main model + vision use the AMD GPU
-  via hipBLAS.
+  AMD GPU it stays on the CPU (works, just not accelerated). The chat and vision models use the AMD GPU
+  through Vulkan.
 - **Windows secret-file permissions are best effort** — `0600` is a Unix bit Windows ignores, so on
   Windows ELI removes inherited permissions and grants only your account (`icacls`, in
   `eli/core/secure_io.py`); if that call fails, the file keeps its folder's permissions — for an
@@ -139,13 +109,13 @@ input) — not on a headless server or Android · ➖ N/A on that platform
 | Screenshot | ✅ | ✅ | ✅ | 🖥️ | ➖ |
 | Type text / key press | ✅ | ✅ (pyautogui) | ✅ (pyautogui) | 🖥️ | ➖ |
 | Voice STT / TTS | ✅ | ✅ | ✅ | ⚠️ (audio dev) | ➖ |
-| Media control (play/pause/next) | ✅ (playerctl) | ⚠️ | ⚠️ | ⚠️ (termux) | ➖ |
-| Window management (focus/move/tile) | ✅ (wmctrl) | ⚠️ | ⚠️ | ➖ | ➖ |
+| Media control (play/pause/next) | ✅ (playerctl) | ⚠️ | ✅ (system media session) | ⚠️ (termux) | ➖ |
+| Window management (focus/move/tile) | ✅ (wmctrl, X11) | ⚠️ (needs Accessibility) | ✅ | ➖ | ➖ |
 | Gaze cursor / AR avatar | ✅ | ➖ (no OpenCV: GPL FFmpeg) | ⚠️ | ➖ | ➖ |
 | GUI (PySide6 desktop app) | ✅ | ✅ | ✅ | ➖ | ➖ |
 | Web app / REST API (FastAPI server) | ✅ | ✅ | ✅ | ✅ (client) | ✅ |
 | Scheduling, habits, proactive, reflection, self-improve | ✅ | ✅ | ✅ | ✅ | ✅ |
-| LoRA fine-tuning (`eli/learning/`) | ✅ | ⚠️ (CPU/MPS) | ✅ | ➖ | ✅ |
+| LoRA fine-tuning (`eli/learning/`) | ✅ (NVIDIA, AMD) | ⚠️ (processor only) | ✅ (NVIDIA) | ➖ | ✅ |
 
 ## Notes on the ⚠️ rows (honest limitations)
 - **Startup capability report** — at boot, ELI logs what works on *this* machine (GPU,
@@ -165,8 +135,9 @@ input) — not on a headless server or Android · ➖ N/A on that platform
 - **One window at a time** in the packaged app is kept by an OS lock on a file (`msvcrt` on
   Windows, `fcntl` elsewhere), released by the system when the process ends, a crash included.
   `ELI_ALLOW_MULTI_INSTANCE=1` lifts it.
-- **Window management** (`wmctrl`/`xdotool`) is X11/Linux-centric; on macOS/Windows these actions
-  degrade gracefully (return "not available") — they don't crash.
+- **Window management** uses `wmctrl`/`xdotool` on X11, Windows' own shell on Windows, and AppleScript
+  on macOS, which has to be allowed under Accessibility; a native Wayland session lets programs move other
+  programs' windows only through `kdotool` or `wlrctl`. What cannot be done is said.
 - **Gaze/AR** needs a camera + display and `opencv`; desktop-only, Linux-tested. ELI does not install OpenCV on macOS: its macOS wheels link an FFmpeg with x264 (GPL) into `cv2`, which ELI may not pass on.
 - These are *guarded* — they never raise; they return a clean unavailable result and ELI says so.
 
@@ -187,9 +158,9 @@ OS-level binaries; the installers handle these best-effort:
 |---|---|---|---|---|
 | Screen OCR | `tesseract` | apt/dnf/pacman | brew | winget (UB-Mannheim) |
 | Voice input (mic) | PortAudio + ranked auto-resolve (`mic_resolver.py`) | apt/dnf/pacman | brew | bundled in PyAudio wheel; tries the system's chosen input first, then ranks USB/headset/Bluetooth before built-in |
-| Media playback / Whisper | `ffmpeg`, `mpv` | apt/dnf/pacman | brew | winget (FFmpeg) |
+| Media playback / Whisper | `ffmpeg`, `mpv` | apt/dnf/pacman | brew | winget (FFmpeg, mpv) |
 | Desktop control | xdotool, wmctrl, scrot, xclip/wl-clipboard, libnotify | apt/dnf/pacman | native APIs | native APIs |
-| GPU offload | CUDA / **AMD ROCm** / Metal | CUDA `--install-cuda`; **AMD auto-detected → ROCm/hipBLAS build** | Metal (built in) | CUDA `/cuda` (winget) |
+| GPU offload | The card's own driver | ELI's own engine: CUDA for NVIDIA, Vulkan for AMD, Intel, Qualcomm, integrated graphics and older NVIDIA cards | Metal on Apple chips, Vulkan (through MoltenVK) on Intel Macs | CUDA or Vulkan, as on Linux |
 | Web automation | playwright browsers | `playwright install` | `playwright install` | `playwright install` |
 | Volume / clipboard / notifications | — | system tools above | native (osascript/pbcopy) | native (pycaw/clip/plyer) |
 
@@ -210,7 +181,7 @@ ELI never assumes one Linux stack. Each platform gets the tools that actually wo
 
 **Vision split (by design):**
 - **The vision model** (any vision GGUF with its projector) — describe what's on screen (fast glance, fusion with OCR).
-- **Phi-Ground / OS-Atlas / UGround** — optional precision `(x,y)` grounding for “click the blue icon” via **local GGUF** (`ui_ground_backend=local_gguf` or `auto`).
+- **Phi-Ground / OS-Atlas / UGround** — optional precise `(x,y)` grounding for “click the blue icon” via **local GGUF** (`ui_ground_backend=local_gguf` or `auto`).
 - **Working an app** — ELI reads the app's window (its widgets, else the words on the screen) and the model in use chooses each step.
 
 Configure on the **Screen tab** (🖥️ Screen) or in `settings.json`: `ui_ground_backend`, `screen_analysis_depth`, `screen_analysis_use_memory`, `screen_analysis_use_research`. **100% local** — no HTTP endpoints, no cloud; inference stays on-device.
@@ -225,7 +196,7 @@ End users should **never** create or manage a Python virtualenv manually:
 | **One-click archive** | `install.sh` / `install.ps1` creates an isolated Python env automatically |
 | **Developers** | Optional `.venv` in source tree only |
 
-Python packages (`yt-dlp`, `pyautogui`, etc.) install into **ELI's bundled interpreter** via pip during first-run setup. OS binaries (`mpv`, `tesseract`, `ydotool`, …) are installed by the system package manager when admin is available, or offered via grounded remediation after ELI tries and fails.
+Python packages (`yt-dlp`, `pyautogui`, etc.) install into **ELI's own environment** when the installer runs (the packaged apps carry them already). OS binaries (`mpv`, `tesseract`, `ydotool`, …) are installed by the system package manager when admin is available, or offered via grounded remediation after ELI tries and fails.
 
 The installer installs these **when a package manager + sudo/admin is available**; otherwise it
 **prints the exact command** so you can run it. None are required for ELI to start — missing ones

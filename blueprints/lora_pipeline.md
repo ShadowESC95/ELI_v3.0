@@ -1,8 +1,8 @@
 # LoRA fine-tuning — the pipeline
 
 How ELI trains an adapter from its own reviewed conversations: which files do it, in which order, what
-starts it, and what stays manual. The step-by-step guide for a person is `finetuning_guide.md`; the learning
-package as a whole is `learning.md`.
+starts it, and what stays manual. The step-by-step guide for a person is `finetuning_guide.md`; all
+the ways ELI learns are in `learning.md`.
 
 ## The stages
 
@@ -77,8 +77,7 @@ A dataset that cannot be built is named in the job's problems.
 
 ## Still manual
 
-Merging the adapter and converting the result to GGUF. `training/merge_and_convert.py` does it but depends
-on `unsloth`, which is in no requirements file and not in the `training` extra of `pyproject.toml`. The
+Merging the adapter into its base and making the result a GGUF: `finetuning_guide.md` gives the commands. The
 Training tab says so when a run finishes, rather than implying that the model in use has changed.
 
 Tests: `tests/test_lora_pipeline.py` (layer choice, stage order, a dry run trains nothing, both actions,

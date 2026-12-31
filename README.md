@@ -27,7 +27,8 @@ no cloud, no account, nobody else in the loop. It's offline by default and it *e
 the network socket — not on the honour system. Point it at whatever local model you like and it tunes
 itself to the hardware you've got, from a laptop to a multi-GPU tower.
 
-> **What changed in each release:** the notes on the [Releases page](https://github.com/ShadowESC95/ELI_v3.0/releases), and [`blueprints/common_errors_and_fixes.md`](blueprints/common_errors_and_fixes.md) for each fault and its fix.
+> **What changed in each release:** the notes on the [Releases page](https://github.com/ShadowESC95/ELI_v3.0/releases), and [`blueprints/records/fixed_errors.md`](blueprints/records/fixed_errors.md) for each fault and its fix.
+> Something is wrong now? [When something goes wrong](blueprints/common_errors_and_fixes.md).
 
 ## Contents
 - [What is ELI?](#what-is-eli)

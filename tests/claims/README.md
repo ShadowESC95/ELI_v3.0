@@ -1,52 +1,30 @@
-# Claims-verification suite (`tests/claims/`)
+# The claims suite
 
-A dedicated suite (**2360 tests**) that examines the **project against its claims** —
-the capability manifest, the executor's action surface, the blueprint documents, and
-the module tree — and asserts they actually line up. Everything is *generated from
-real artifacts*, so the count scales with the project and the assertions are
-grounded, not invented.
+These tests hold what the project says of itself against what it is. Most are made from the project's
+own files, one per action, module or name, so their number grows with it.
 
-Run: `pytest tests/claims/ -q`
+Run it with `pytest tests/claims -q`. It needs no model and takes a minute or two.
 
-**Note:** Git ships `blueprints/*.pdf` only. Markdown blueprint sources (`*.md`) and
-`capabilities_and_actions.md` stay local — regenerate with
-`python -m eli.tools.registry.capabilities_doc` after manifest changes.
-`test_blueprint_refs.py` skips automatically when no local `*.md` is present.
+| File | What it holds |
+|---|---|
+| `test_modules_compile.py` | every file of `eli/` compiles, and the core modules import |
+| `test_capability_manifest.py` | every action in `capability_manifest.json` is whole and matches the live list of actions |
+| `test_supported_actions.py` | every action is in the manifest and something carries it out |
+| `test_documented_actions.py` | every action in `blueprints/capabilities_and_actions.md` exists |
+| `test_activation_phrases.py` | an action's example sentences reach it |
+| `test_agents_contract.py` | what every agent must be and return |
+| `test_blueprint_refs.py` | every file and module the blueprints name exists |
+| `test_structural_claims.py` | the numbers said of ELI (agents, stages, tabs, databases) and its main promises |
+| `test_public_marketing_claims.py` | what the README and the persona say ELI does |
+| `test_readme_counts.py` | the figures in the README and the guides (`tools/refresh_doc_metrics.py` writes them) |
+| `test_runtime_dependencies.py` | what ELI imports is among what it installs |
+| `test_release_assets.py` | the files a release promises are the files it builds |
+| `test_license_reachable.py` | the licence and the agreement can be read inside ELI |
+| `test_no_silent_swallow.py` | an error is not dropped without a word |
 
-## What it checks (per-item, parametrized)
+`test_activation_phrases.py` leaves out the actions no single sentence reaches: a yes or no to
+something ELI asked, a step of ELI's own work, a sentence that needs a real file. `_EXEMPT` gives
+the reason for each, and `_ACCEPTABLE` the actions that stand for one another.
 
-| File | Examines | ~Tests |
-|---|---|---|
-| `test_modules_compile.py` | every `eli/**/*.py` compiles, has no merge markers; core modules import | ~730 |
-| `test_capability_manifest.py` | every manifest capability is active, well-formed, and its `in_supported_list` flag matches the live `SUPPORTED_ACTIONS` | ~776 |
-| `test_supported_actions.py` | every `SUPPORTED_ACTION` is in the manifest and is actually handled (dispatch branch or pre-dispatch) | ~310 |
-| `test_documented_actions.py` | every action in `capabilities_and_actions.md` is a real, reachable manifest capability | ~328 |
-| `test_activation_phrases.py` | each router-routable action is reachable by ≥1 of its documented activation phrases (or a documented equivalent) | ~120 |
-| `test_blueprint_refs.py` | every `*.py` / `eli.x.y` reference in the blueprints resolves | ~36 |
-| `test_structural_claims.py` | 15 bus agents, 5 reasoning modes, 13 main tabs, every SQLite store a download ships, and the load-bearing callables exist + key behavioural claims (netguard fail-closed, evidence channels, pipeline enabled) | ~70 |
-| `test_public_marketing_claims.py` | README/persona mechanism claims: 15 agents, 12-stage pipeline, shell denylist, port 8081, 28 Kokoro voices anchor, wake-word training, HyDE, LoRA, no Quick-orchestrator bypass prose | ~20 |
-
-## Findings surfaced by the examination
-
-Mismatches it found and **fixed**: 2 stale blueprint file refs (`tools/…` → `eli/tools/…`).
-
-**Known routing gaps (marked `xfail` — recorded, non-blocking).** The activation-phrase
-examination found these documented capabilities are not reached by their natural phrase
-through the router (the keyword is captured by a more general matcher). Fixing any flips
-its test to `xpass`:
-- `SELF_TEST` → routes to `OPEN_APP` ("self test" read as an app name)
-- `PROACTIVE_START` → routes to `OPEN_APP` ("proactive mode" read as an app name)
-- `SELF_ANALYZE` → routes to `MEMORY_RECALL`
-- `EXECUTE_GOAL` → routes to `SHELL_EXEC` ("execute …" read as a shell command)
-- `MOUSE_CONTROL` → bare "left click" → `GAZE_CLICK`/`CHAT` without an explicit mouse verb
-
-**Legitimately routed elsewhere (not gaps), encoded in `_EXEMPT`/`_ACCEPTABLE`:** plugin-backed
-actions dispatch at execution (not routing); aliases emit a canonical action (`GET_TIME`→`TIME`);
-settings/hubs generalise to `OPEN_APP`; identity/awareness/cognition/memory queries route to
-CHAT on purpose so the persona summarises gathered evidence (gather-then-summarise);
-shell is security-gated.
-
-## Note on the engine eval harness
-The model-free **router** eval cases (`tools/eval/cases.yaml`, 38 cases) run automatically
-under pytest (`tests/test_eval_cases.py`). The **3 engine cases** need a loaded model and are
-NOT auto-run — run them with `python tools/eval/run_eval.py --target engine --json results.json`.
+The router's cases of `tools/eval/cases.yaml` run in `tests/test_eval_cases.py`. The cases that need a model
+do not run with the tests: `python tools/eval/run_eval.py --target engine`.

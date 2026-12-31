@@ -16,6 +16,7 @@ that date: what was planned may have been built, changed or dropped since. How E
 | [cross_platform_smoke_test](cross_platform_smoke_test.md) | by 2026-07 | the hand check of a fresh copy on each system, before GitHub did it |
 | [test_coverage_suite_report](test_coverage_suite_report.md) | by 2026-07 | what the tests covered |
 | [coverage_increase_analysis](coverage_increase_analysis.md) | by 2026-07 | where more tests would help most |
+| [fixed_errors](fixed_errors.md) | to 2026-12-31 | each fault that was put right, its cause and the fix |
 
 ## Work sessions
 

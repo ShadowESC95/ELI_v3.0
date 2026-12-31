@@ -105,8 +105,8 @@ dependency) and reports:
 
 - **% of statement-lines hit** across `eli/` (denominator = AST statements)
 - **per-module hot/cold heatmap**, ranked by line-hit count
-- **which executor actions ever route** (action coverage vs the ~133 known)
-- **which of the 14 bus agents ever fire** (agents/engine modes)
+- **which executor actions ever route**, of all there are
+- **which of the 15 bus agents ever fire** (`--mode agents`)
 - **cold files** (0 lines hit) ranked by size → the precise cut/refactor list
 
 ```bash
@@ -117,6 +117,9 @@ python tools/eval/profile_runtime.py --mode agents --limit 300   # + agent firin
 python tools/eval/profile_runtime.py --mode engine --limit 20    # full pipeline (NEEDS a model, slow)
 python tools/eval/profile_runtime.py --json profile.json
 ```
+
+Every mode runs in a throwaway copy of ELI with no desktop session and no network, so replaying "pause" or "open
+Spotify" does nothing to the computer.
 
 **Modes — read each per its mode:**
 | `--mode` | Exercises | Needs model | Use for |
@@ -132,8 +135,8 @@ python tools/eval/profile_runtime.py --json profile.json
 > through `grep -v` if you want a clean board.
 
 **What you get:** "~10–20% hot path" becomes an exact number per mode, plus a
-ranked list of cold files — the defensible input to the god-file refactor
-(carve the hot parts out of the cold bulk) and to deleting genuinely dead code.
+ranked list of cold files: where to look first for code nothing uses. A file with no line hit in one
+run is not yet proved dead.
 
 ---
 
@@ -290,13 +293,12 @@ python tools/eval/run_eval.py --target all --json mistral24b.json
 
 ## Recommended cadence
 - **Every change:** `python tools/eval/run_eval.py` (router board, instant).
-- **Before a refactor:** `profile_runtime.py --mode engine --limit N --json before.json`,
-  refactor, re-run → confirm the hot path is unchanged and nothing newly broke.
+- **Before moving code:** `profile_runtime.py --mode engine --limit N --json before.json`, move it, run it
+  again, and compare the two.
 - **New bug from a log:** add a `cases.yaml` case, fix, confirm green.
 
 See also: `blueprints/eval_harness.md` (harness internals) and
-`blueprints/operations.md` (why this exists).
-```
+`blueprints/operations.md` (how ELI is tested).
 
 ## Model-swap smoke test
 
