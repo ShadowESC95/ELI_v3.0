@@ -481,7 +481,9 @@ def _clean_eli_output(text: str) -> str:
         strip_persona_drift_prefix,
         strip_special_tokens,
     )
-    t = _strip_think_text(str(text or ""))
+    if not str(text or "").strip():
+        return ""
+    t = _strip_think_text(str(text))
     t = strip_special_tokens(t)
     t = t.replace("Assistant:", "ELI:").replace("assistant:", "ELI:").replace("AI:", "ELI:")
     t = t.replace("assistant\n", "")

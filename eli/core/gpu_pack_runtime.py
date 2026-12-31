@@ -9,6 +9,8 @@ from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
+_said_active: set = set()
+
 
 def _import_gpu_pack_module():
     try:
@@ -47,9 +49,10 @@ def try_activate_gpu_pack(*, verify: bool = True) -> bool:
             return False
         gp = _import_gpu_pack_module()
         ok = bool(gp.activate_gpu_pack_runtime(dest, verify=verify))
-        if ok:
+        if ok and dest not in _said_active:
+            _said_active.add(dest)
             log.info("GPU pack active for this session (%s)", dest)
-        else:
+        elif not ok:
             log.debug("GPU pack present but could not activate in this process")
         return ok
     except Exception:

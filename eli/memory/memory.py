@@ -290,14 +290,11 @@ def _ensure_memory_indexes(conn) -> None:
         ("idx_memories_time",
          "CREATE INDEX IF NOT EXISTS idx_memories_time ON memories(COALESCE(timestamp, ts, 0))"),
     ]
-    created = 0
     for name, ddl in indexes:
         try:
             conn.execute(ddl)
-            created += 1
         except Exception as exc:
             log.debug("[MEMORY] index %s not created: %s", name, exc)
-    log.debug("[MEMORY] recall indexes ensured (%d/%d)", created, len(indexes))
 
 
 

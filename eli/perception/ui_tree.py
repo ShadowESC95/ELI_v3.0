@@ -182,8 +182,9 @@ def _atspi():
     except Exception as exc:
         why = f"{type(exc).__name__}: {exc}" + (f" ({_SYSTEM_GI_NOTE})" if _SYSTEM_GI_NOTE else "")
         if why != _UNAVAILABLE_REASON:
-            log.debug("ui_tree: AT-SPI bindings do not load in this Python (%s)", why)
-        _UNAVAILABLE_REASON = why
+            _UNAVAILABLE_REASON = why
+            log.debug("ui_tree: other programs' windows are read through the computer's own Python" if _system_available()
+                      else f"ui_tree: other programs' windows cannot be read here ({why})")
         return None
 
 

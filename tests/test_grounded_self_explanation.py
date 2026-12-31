@@ -992,6 +992,12 @@ def test_a_true_statement_of_what_runs_is_kept_and_an_invented_figure_is_not(mon
     assert check.why("I'm running at 3% GPU utilization and 1% CPU load.")
     assert check.why("The language model I'm running on was trained by its publisher.") == ""
     assert check.why("I'm running the scan of your folders now.")
+    for so in ("I am not modifying model weights: that takes a training run, and I'm running in inference mode.",
+               'It keeps my own state current (e.g., "I am running Qwen4").', "I can't hold everything in active memory at once.",
+               "What I learn goes to my internal `user_profile`."):
+        assert check.why(so) == "", so
+    for claimed in ("I'm running in the background to find it.", "I'm running test.py now.", "I can't pause Spotify."):
+        assert check.why(claimed), claimed
 
 
 def test_a_maker_the_licence_does_not_name_is_dropped(monkeypatch):

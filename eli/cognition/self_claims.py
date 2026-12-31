@@ -536,8 +536,10 @@ def _reports_a_thing_done(sentence: str) -> bool:
 
 _HOW_IT_RUNS = ("on|locally|inside|from|clean|cleanly|smooth|smoothly|fine|well|hot|cool|warm|fast|slow|slowly|sharp|lean|"
                 "light|heavy|late|low|behind|ahead|strong|steady|stable|quiet|quietly|ok|okay|great|good|better|worse|rough")
+_WHAT_IT_RUNS = (r"(?:(?:in|as|under|with|without)\s+(?!the\s+background)|(?:the\s+)?(?:model|version)\b|"
+                 r"(?=[\w.:-]*[a-z])(?=[\w.:-]*\d)(?![\w.:-]*\.(?:py|sh|js|exe|bat|ps1)\b)[\w.:-]+)")
 _HOSTED_ON = re.compile(
-    r"\bi(?:'m|’m| am)\s+(?:\w+ly\s+)?running\s+(?:" + _HOW_IT_RUNS + r")\b"
+    r"\bi(?:'m|’m| am)\s+(?:\w+ly\s+)?running\s+(?:(?:" + _HOW_IT_RUNS + r")\b|" + _WHAT_IT_RUNS + r")"
     r"|\b(?:is|are|['’]s)\s+running\s+at\b|\bwhat\s+i(?:['’]m|\s+am)\s+\w+ing\s+for\b", re.I)
 _ACTING_ON_IT = re.compile(
     r"^[\s*_>(\[-]*(?:(?:ok(?:ay)?|right|sure|fine|now)[\s,.!-]+)*(?:re-?)?(?:firing|running|executing|launching|sending|"
@@ -776,11 +778,12 @@ def without_own_prose(text: Any) -> str:
 
 
 _CREATES_TABLE = re.compile(r"CREATE\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[\"'`]?([A-Za-z_]\w*)", re.I)
+_KEEPS_IN_A_FILE = re.compile(r"[\"'/]([A-Za-z_]\w*)\.(?:jsonl?|sqlite3|toml|txt)[\"']")
 
 
 @lru_cache(maxsize=1)
 def known_identifiers() -> frozenset:
-    """Every name ELI has: actions, settings, tunables, agents, tables, modules."""
+    """Every name ELI has: actions, settings, tunables, agents, tables, modules, the files it keeps things in."""
     names: set = set()
     try:
         from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
@@ -821,7 +824,8 @@ def known_identifiers() -> frozenset:
             names.add(p.stem)
             names.add(p.name)
             try:
-                names.update(_CREATES_TABLE.findall(p.read_text(encoding="utf-8", errors="ignore")))
+                code = p.read_text(encoding="utf-8", errors="ignore")
+                names.update(_CREATES_TABLE.findall(code), _KEEPS_IN_A_FILE.findall(code))
             except OSError:
                 continue
     except Exception:
@@ -1132,17 +1136,19 @@ _FROM_HERE = re.compile(r"\s+(?:from\s+here|right\s+now|at\s+the\s+moment|for\s+
 
 
 _SAYS_WHAT = re.compile(r"\s*say\b(?!.*\b(?:aloud|out\s+loud)\b)", re.I)
+_ALL_AT_ONCE = re.compile(r"\b(?:every(?:thing|one)?|at\s+once|simultaneously|at\s+the\s+same\s+time|forever)\b", re.I)
 
 
 def _denied_act(sentence: str) -> Optional[str]:
-    """The act a sentence says ELI cannot do, as a request ELI's router can read, or None."""
+    """The act a sentence says ELI cannot do, as a request ELI's router can read, or None: that it cannot do all of it at
+    once denies no act."""
     m = _DENIES_AN_ABILITY.search(sentence)
     if not m:
         return None
     if m.group("act"):
         act = _CAUSATIVE.sub("", m.group("act"))
         named = re.match(r"^\s*(?:force|make|get|have|let|tell|ask)\s+((?:[\w.'’-]+\s+){1,3}?)to\s+", m.group("act"), re.I)
-        if _SAYS_WHAT.match(act):
+        if _SAYS_WHAT.match(act) or _ALL_AT_ONCE.search(act):
             return None
         act = _FROM_HERE.sub("", act).strip(" ,")
         if named:
