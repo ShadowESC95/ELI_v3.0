@@ -890,15 +890,10 @@ def _fixed_file_result(pp, lang: str, fixed_code: str, *, verification=None) -> 
 
 def _h_code_changes(a, args):
     try:
-        from eli.runtime.awareness_boot import get_awareness, boot_awareness
-        state = get_awareness()
-        if state is None:
-            state = boot_awareness(quiet=True)
-        if state.code_report_has_changes:
-            msg = state.code_report_briefing
-        else:
-            msg = "No code changes detected since last check."
-        return {"ok": True, "action": a, "content": msg, "response": msg}
+        from eli.body.source import what_changed
+        from eli.kernel.request_context import turn_facts_var
+        msg = what_changed(str((turn_facts_var.get() or {}).get("user_input") or ""))
+        return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "own_source"}
     except Exception as e:
         return _raised(a, e)
 

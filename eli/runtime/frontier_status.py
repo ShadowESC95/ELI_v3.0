@@ -93,12 +93,11 @@ def _awareness_status() -> Dict[str, Any]:
             return {
                 "booted": False,
                 "capability_count": 0,
-                "code_report_has_changes": False,
             }
         return {
             "booted": True,
             "capability_count": int(_safe_getattr(state, "capability_count", 0) or 0),
-            "code_report_has_changes": bool(_safe_getattr(state, "code_report_has_changes", False)),
+            "body_news": state.body_news(),
             "boot_time": float(_safe_getattr(state, "boot_time", 0.0) or 0.0),
         }
     except Exception as exc:

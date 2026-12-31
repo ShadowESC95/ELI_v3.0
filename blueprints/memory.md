@@ -38,7 +38,6 @@ internals), with live counts for each layer.
 | `vector_store.py` | 996 | FAISS index, embedder, tombstones |
 | `knowledge_graph.py` | 812 | entity and relation graph |
 | `interest.py`, `salience.py` | 158, 289 | the user's interest by topic; surprise raising a memory's importance |
-| `system_index.py` | 268 | indexed apps, executables, files |
 | `memory_truth.py` | 238 | read-only inspection used by status surfaces |
 | `__init__.py` | 62 | facade (`get_memory`, `get_agent_memory`, path helpers) |
 

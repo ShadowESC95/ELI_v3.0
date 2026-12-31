@@ -9,9 +9,9 @@ written until you use ELI.
 
 ```
 artifacts/
-  db/              user.sqlite3, agent.sqlite3, system_index.sqlite3, coding_memory.sqlite3,
+  db/              user.sqlite3, agent.sqlite3, body.sqlite3, coding_memory.sqlite3,
                    agenda.sqlite3, capability_state.sqlite3, orchestrator_audit.sqlite3,
-                   documents.sqlite3, coding_repo_index.sqlite3
+                   documents.sqlite3
   jobs/            the job queue (jobs.sqlite)
   vectors/         FAISS index
   runtime/         world model, snapshots, user profiles

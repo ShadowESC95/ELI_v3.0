@@ -203,14 +203,10 @@ def _h_hardware_profile(a, args):
             bench = run_benchmark()
             hw = bench["hardware"]
             rec = bench["recommendation"]
-            lines = [
-                f"Hardware: {hw['cpu_threads']} threads, {hw['ram_gb']}GB RAM, "
-                f"{hw['gpu_name'] or 'no GPU'} ({hw['vram_gb']}GB VRAM)",
-                "",
-                "Recommendation:",
-            ]
-            for line in rec.get("reasoning", []):
-                lines.append(f"  {line}")
+            from eli.body.machine import told
+            from eli.kernel.request_context import turn_facts_var
+            lines = [told(str((turn_facts_var.get() or {}).get("user_input") or "")), "", "Recommendation for this machine:"]
+            lines += [f"  {line}" for line in rec.get("reasoning", [])]
             lines.append(f"\n  → {rec['model_name']}, {rec['n_gpu_layers']} GPU layers, ctx={rec['n_ctx']}, batch={rec['batch_size']}")
             lines.append("\nSay 'apply hardware recommendation' to update settings.")
             msg = "\n".join(lines)

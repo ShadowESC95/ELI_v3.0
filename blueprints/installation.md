@@ -165,7 +165,7 @@ installs the toolkit and builds again with CUDA.
 5. Seeds `config/settings.json` from the template (offline-by-default, wizard on) —
    never overwrites an existing config.
 6. Runs **`python -m eli.core.init_data`** — creates **every** SQLite store/table
-   (`user.sqlite3`, `system_index.sqlite3`, `coding_memory.sqlite3`, `agent.sqlite3`)
+   (`user.sqlite3`, `body.sqlite3`, `coding_memory.sqlite3`, `agent.sqlite3`)
    with **zero personal memories/profile/history** (blank slate). System inventory
    (installed apps, `$PATH` binaries) is scanned once so "open Firefox" works — that
    is machine environment data, not user memories.

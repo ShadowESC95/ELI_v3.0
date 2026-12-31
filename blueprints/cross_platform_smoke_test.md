@@ -64,7 +64,7 @@ for it, not yet executed — that's exactly what this checklist closes.
 | 3.1 | App launches | **desktop:** `scripts/eli_launch.sh` / the shortcut · GUI window opens | ☐ |
 | 3.2 | Setup wizard appears (first launch only) | 3 short questions; **Skip** also works | ☐ |
 | 3.3 | Model present or offered | wizard offers a download sized to VRAM, or a model is already there | ☐ |
-| 3.4 | 4 DBs exist under the data dir | `user`/`agent`/`system_index`/`coding_memory`.sqlite3, **empty of personal rows** | ☐ |
+| 3.4 | 4 DBs exist under the data dir | `user`/`agent`/`body`/`coding_memory`.sqlite3, **empty of personal rows** | ☐ |
 | 3.5 | Offline by default | no network activity until you ask for news/search/download | ☐ |
 
 ## Part 4 — Core actions (the "does it actually work" 8)

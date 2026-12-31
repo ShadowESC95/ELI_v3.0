@@ -449,7 +449,7 @@ if [ -d "$TEMPLATE_DB_DIR" ]; then
 fi
 
 # ── Initialise data directories + FULL database architecture (idempotent) ────
-# Build EVERY store + table up front (user/agent/system_index/coding_memory) so a
+# Build EVERY store + table up front (user/agent/body/coding_memory) so a
 # fresh install runs at full efficiency with nothing for the user to fix — yet it
 # stays a true blank slate: schema only, ZERO personal memories/profile/history.
 echo "[..] Initialising data directories and full database architecture..."

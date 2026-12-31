@@ -576,7 +576,7 @@ VRAM automatically — don't force CLIP onto the GPU.
 ## Arch / lean distros: "attempt to write a readonly database" (portable install)
 **Symptom:** on the portable Linux build, first-run DB init (Step 5) fails for the `user.*`
 stores with `sqlite3.OperationalError: attempt to write a readonly database`, while
-`system_index` / `coding_memory` / `agent` succeed in the same folder; the GUI then can't
+`body` / `coding_memory` / `agent` succeed in the same folder; the GUI then can't
 open the memory DB and exits.
 **Cause:** the folder you extracted ELI into lives on a filesystem whose locking SQLite's
 **WAL journal** needs isn't supported — **NTFS, exFAT/FAT, or a network mount** (very common

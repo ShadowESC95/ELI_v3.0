@@ -1,8 +1,5 @@
-"""Which ELI this is, and which it was. Asked "notice any updates to your code?", ELI made up a
-"status diff from the last 24 hours" with paths that do not exist. What it can truthfully say: the
-version running now (pyproject.toml beside the package), when this install was first seen here,
-the versions seen before it, and what its own last code examination found. Nothing else about its
-code is known to it unless something examined it.
+"""Which ELI this is, and which it was: the version running now (pyproject.toml beside the package), when it was first seen
+here, the versions before it, and what ELI's last examination of its code found. What changed between them is eli/body/source.py's.
 """
 from __future__ import annotations
 
@@ -107,6 +104,4 @@ def told(now: Optional[float] = None) -> str:
                                for s in seen[1:4])
             head += f" Before that: {before}."
     exam = _last_examination()
-    tail = (" I keep no diff of my own code between versions, so I can't say line by line what changed; "
-            "the release notes on GitHub say what each version brought.")
-    return head + (f" {exam[0].upper() + exam[1:]}." if exam else "") + tail
+    return head + (f" {exam[0].upper() + exam[1:]}." if exam else "")

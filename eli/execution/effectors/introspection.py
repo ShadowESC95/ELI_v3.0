@@ -207,16 +207,11 @@ def _h_eli_identity_audit(a, args):
 
 
 def _h_codebase_graph(a, args):
-    """ELI answers questions about its OWN architecture from the live import graph of
-    its source (codebase_graph.py) — grounded in what the code actually imports, never
-    hand-drawn. The user's phrasing resolves component names against the real graph."""
+    """How ELI's own code is made, from the map of it (eli/body/source.py)."""
     try:
-        from eli.runtime import codebase_graph as _cg
-        question = str((args or {}).get("question") or (args or {}).get("text") or "").strip()
-        msg = _cg.explain(question)
-        return {"ok": True, "action": a, "content": msg, "response": msg,
-                "evidence_source": "codebase_graph",
-                "result": {"graph": _cg.build_graph(), "question": question}}
+        from eli.body.source import explain
+        msg = explain(str((args or {}).get("question") or (args or {}).get("text") or ""))
+        return {"ok": True, "action": a, "content": msg, "response": msg, "evidence_source": "own_source"}
     except Exception as e:
         msg = f"CODEBASE_GRAPH failed: {type(e).__name__}: {e}"
         return _raised(a, e, msg)

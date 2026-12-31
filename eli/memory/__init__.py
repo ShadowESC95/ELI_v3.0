@@ -1,3 +1,4 @@
+"""What ELI remembers: conversations, facts, documents, and the graph that joins them."""
 from __future__ import annotations
 
 from pathlib import Path

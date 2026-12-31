@@ -79,6 +79,7 @@ class ProactiveDaemon:
         self.running = False
         self.paused = False
         self._wake = threading.Event()
+        self._looked_over = False
         self.suggestion_queue = queue.Queue()
 
         self.user_mem = get_memory()
@@ -827,14 +828,18 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                         _st = safe_scheduler_tick()
                         _gt = _st.get("goal_tick") or {"ok": True}
                         log.debug(
-                            "[PROACTIVE] autonomy tick: source files changed since last check=%s goal_ok=%s sched_ok=%s",
-                            (_at.get("code_monitor") or {}).get("has_changes"),
+                            "[PROACTIVE] autonomy tick: changed in the body since the last look: %s; goal_ok=%s sched_ok=%s",
+                            _at.get("body") or "nothing",
                             _gt.get("ok"), _st.get("ok"))
                         self._note_tick_failures({"goal tick": _gt, "scheduler tick": _st})
                     except Exception as _auto_err:
                         log.debug(f"[PROACTIVE] autonomy tick skipped: {_auto_err}")
 
                 self._learn_when_away()
+                if not self._looked_over and not _foreground_busy():   # once a start, and never while a reply is made
+                    self._looked_over = True
+                    from eli.runtime.awareness_boot import look_over
+                    log.info("[PROACTIVE] looked my code and this machine over: %s", look_over() or "nothing has changed")
 
                 material = None if _foreground_busy() else self._material()
                 if material is not None and material != analysed:

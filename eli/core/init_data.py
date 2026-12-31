@@ -7,11 +7,11 @@ Stores covered (see eli/core/paths.py for locations):
   • user.sqlite3         — memory, conversations, habits, patterns, user_model,
                            observations, session_summaries, knowledge-graph, news,
                            runtime events, claims, emotion timeline, thoughts, pins
-  • system_index.sqlite3 — desktop apps / executables / recent files / user dirs
+  • body.sqlite3         — ELI's own code, and the machine's parts, programs and services
   • coding_memory.sqlite3 — code bug-fix memory
   • agent.sqlite3        — agent dispatch + metrics telemetry, ELI's own memory,
                            lessons, self-repair records
-  • agenda, capability_state, orchestrator_audit, documents, coding_repo_index
+  • agenda, capability_state, orchestrator_audit, documents
                          — stores of their own; the job queue under jobs/
 
 Usage:
@@ -120,22 +120,6 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
         return "kg_entities, kg_relations"
     _step("user.knowledge_graph", _kg)
 
-    def _sysindex():
-        from eli.memory.system_index import SystemIndex
-        idx = SystemIndex()
-        try:
-            _n = int(idx.conn.execute("SELECT COUNT(*) FROM executables").fetchone()[0] or 0)
-        except Exception:
-            _n = -1
-        if _n == 0:
-            try:
-                idx.refresh()
-                return "desktop_apps, executables, recent_files, user_dirs (scanned)"
-            except Exception as _e:
-                return f"schema ready; inventory scan deferred ({type(_e).__name__})"
-        return "desktop_apps, executables, recent_files, user_dirs"
-    _step("system_index", _sysindex)
-
     def _coding():
         from eli.coding.bug_memory import BugMemory
         BugMemory()
@@ -186,16 +170,15 @@ def init_all_data(verbose: bool = False) -> List[Tuple[str, bool, str]]:
     _step("user.owned", _user_owned)
 
     def _own_stores():
-        from eli.coding.repo_index import get_repo_index
+        from eli import body
         from eli.memory.document_index import DocumentIndex
         from eli.planning import jobqueue
         from eli.runtime import agenda, capability_state, orchestrator_audit_ledger
         for conn in (agenda._connect(), capability_state._connect(), orchestrator_audit_ledger._connect(),
-                     jobqueue._db()):
+                     jobqueue._db(), body.connect()):
             _built(conn)
         DocumentIndex()
-        get_repo_index()
-        return "agenda, capability_state, orchestrator_audit, documents, coding_repo_index, jobs"
+        return "agenda, body, capability_state, orchestrator_audit, documents, jobs"
     _step("own_stores", _own_stores)
 
     if verbose:

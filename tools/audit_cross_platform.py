@@ -31,7 +31,6 @@ ALLOWLIST = (
     "eli/perception/audio_stt.py",
     "eli/utils/platform_compat.py",
     "eli/execution/effectors/system_helpers.py",
-    "eli/memory/system_index.py",
     "eli/plugins/security_scan.py",
     "eli/runtime/grounded_remediation.py",
     "eli/cognition/persona_updater.py",

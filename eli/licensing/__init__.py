@@ -1,3 +1,4 @@
+"""Which edition this is and what its key allows."""
 from __future__ import annotations
 
 from eli.licensing.activation import (

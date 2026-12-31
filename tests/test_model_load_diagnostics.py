@@ -288,11 +288,20 @@ def test_a_plan_that_failed_is_not_tried_again_as_it_was(monkeypatch):
 
 
 def test_a_load_that_ran_out_of_memory_is_planned_again(monkeypatch):
+    """With the GPU pack kept, an old one too: dropping it for a full card would make every later load slow."""
+    dropped = []
+    monkeypatch.setattr(mld, "deactivate_gpu_pack", lambda: dropped.append(1) or True)
     gi, calls = _failing_load(monkeypatch, ["ggml_backend_cuda_buffer_type_alloc_buffer: allocating 512 MiB on "
                                             "device 0: cudaMalloc failed: out of memory"])
     with pytest.raises(mld.ModelLoadError) as err:
+        monkeypatch.setattr(mld, "gpu_pack_is_too_old", lambda: True)
         gi._build_with_plan(_fake_plan(), object(), "m.gguf")
-    assert len(calls) == 3 and err.value.retryable is True
+    assert len(calls) == 3 and err.value.retryable is True and dropped == []
+
+
+def test_with_no_pack_there_is_none_to_drop(monkeypatch):
+    monkeypatch.setattr(_sys, "path", [p for p in _sys.path if "runtime/gpu" not in p.replace("\\", "/")])
+    assert mld.deactivate_gpu_pack() is False
 
 
 def test_the_failed_load_lets_go_of_the_cards_before_it_is_planned_again(monkeypatch):

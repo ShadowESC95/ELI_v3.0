@@ -611,12 +611,18 @@ Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-p
 
 ## 8. `eli/` Package Map
 
-The `eli/` package: **665 Python modules** in **25 packages**, each with what its file says it is for.
+The `eli/` package: **664 Python modules** in **26 packages**, each with what its file says it is for.
 
 ### `eli/` itself
 
 - `__init__.py`: ELI.
 - `__main__.py`: Console entry point: `python -m eli`, which eli.sh, eli.bat and scripts/eli_launch.sh run, and the `eli`, `eli-v3` and `eli-cli` commands (console_main).
+
+### `body/` (3)
+
+- `body/__init__.py`: What ELI knows of its own body: its code, down to each function and what it uses (source.py), and the machine it lives on, down to each part, program and service (machine.py).
+- `body/machine.py`: The machine ELI lives on, known down to each part: the computer and what is built into it or plugged in, its drives and network connections, the programs installed and the services running.
+- `body/source.py`: ELI's own code, known down to each function: where it is, what it is for, what it uses and what uses it, and what has changed in it.
 
 ### `brain/` (1)
 
@@ -634,7 +640,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 - `cli/__init__.py`: Package marker.
 - `cli/headless.py`: Headless terminal REPL for ELI v3.
 
-### `coding/` (15)
+### `coding/` (14)
 
 - `coding/__init__.py`: ELI coding agent: code generation, analysis and repair.
 - `coding/agent.py`: The coding agent. solve(task) plans, writes a first implementation, writes tests for it, then searches for a better one (every candidate is run, failures are looked up in the bug memory and fixes recorded), and returns the best verified candidate with how it was found.
@@ -645,8 +651,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 - `coding/patches.py`: What a coding-agent candidate would change in one of ELI's own files, as a proposal.
 - `coding/plan_graph.py`: Subtask DAG for the coding engine — structured decomposition with dependencies.
 - `coding/planner.py`: Structured decomposition — planner / implementer separation.
-- `coding/repo_context.py`: Repo-context retrieval for the coding agent.
-- `coding/repo_index.py`: Persistent repo index for the coding agent.
+- `coding/repo_context.py`: The project's own code a coding task is about, for the coding agent to write against: the imports of the files it names and the functions and classes it names, from the map of ELI's code (eli/body/source.py).
 - `coding/restricted_exec.py`: In-process restricted execution for code-mode.
 - `coding/sandbox.py`: Bounded, contained execution substrate for ELI's coding agent.
 - `coding/search.py`: Tree/beam search over candidate solutions with UCB-style exploration.
@@ -654,7 +659,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `cognition/` (57)
 
-- `cognition/__init__.py`: Package marker.
+- `cognition/__init__.py`: How ELI thinks: the model it runs, its agents, its persona, and what it holds in mind for a reply.
 - `cognition/action_trust.py`: Whether the loaded model can be left to choose an action.
 - `cognition/action_values.py`: What an action's arguments may hold, and what a model wrote in them held to what the user said.
 - `cognition/affect_policy.py`: Where how the user feels changes what ELI does, not only how it sounds: four named switches, set from the mood the reads add up to (affect_state) and the last read's word for it.
@@ -719,7 +724,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `core/` (37)
 
-- `core/__init__.py`: Package marker.
+- `core/__init__.py`: What everything else stands on: paths, settings, first-run setup, and which model fits which hardware.
 - `core/calculator.py`: ELI's one calculator: the Labs tab, the CALCULATE action, the sums in a message and the figures of a task are all worked out here.
 - `core/card_check.py`: Whether each graphics card here gives the answers the processor gives, found out once per engine build and driver.
 - `core/cognition_tunables.py`: Central registry of user-tunable cognition / knowledge-gathering parameters.
@@ -773,7 +778,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `execution/` (97)
 
-- `execution/__init__.py`: Package marker.
+- `execution/__init__.py`: How ELI acts: which action a request means, whether it may run, and what carries it out.
 - `execution/app_aliases.py`: Speech-damage layer for app names, on top of the cross-platform resolver.
 - `execution/command_dependency_graph.py`: Which commands of one message need an earlier one to have worked, read from their words: one that points back ("open the report and print it") needs the one before it.
 - `execution/command_sequence_log.py`: Durable per-step record for MULTI_COMMAND so a crash mid-sequence leaves a real trace, and a resubmit of the same phrase doesn't re-run steps that already succeeded.
@@ -873,7 +878,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `gui/` (65)
 
-- `gui/__init__.py`: Package marker.
+- `gui/__init__.py`: The window: chat, tabs, status bar and dialogs.
 - `gui/app.py`: ELI Launcher — hardware-aware model selector with auto-tuned parameters.
 - `gui/branding.py`: Shared ELI branding assets (window icon, Freedesktop theme, Windows .ico).
 - `gui/code_editor.py`: ELI's own code editor for the IDE, on QPlainTextEdit (QScintilla has no PySide6 binding).
@@ -941,7 +946,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `integrations/` (18)
 
-- `integrations/__init__.py`: Package marker.
+- `integrations/__init__.py`: Other programs ELI talks to: media players and MCP servers.
 - `integrations/mcp/__init__.py`: Model Context Protocol integration.
 - `integrations/mcp/client.py`: MCP client: ELI as a host that gains tools from configured MCP servers.
 - `integrations/mcp/server.py`: MCP server: ELI's own actions exposed to any MCP client.
@@ -962,7 +967,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `kernel/` (23)
 
-- `kernel/__init__.py`: Package marker.
+- `kernel/__init__.py`: One turn from start to end: the engine, its stages, and how ELI upgrades itself.
 - `kernel/engine.py`: Cognitive Engine – grounded multi-phase controller for ELI.
 - `kernel/pipeline.py`: `get_pipeline_description`
 - `kernel/pipeline_trace.py`: Canonical 12-stage pipeline trace — single numbering for blueprint, orchestrator, and engine.
@@ -988,7 +993,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `learning/` (14)
 
-- `learning/__init__.py`: Package marker.
+- `learning/__init__.py`: What ELI learns from its own record: which actions work, how replies are taken, and data to train on.
 - `learning/base_model_resolver.py`: `inspect_base_candidate`, `base_search_roots`, `discover_base_models`, `resolve_base_model_path`, …
 - `learning/bootstrap_phi3_base.py`: `inspect_base_dir`, `build_bootstrap_plan`, `execute_download`, `main`
 - `learning/dataset_builder.py`: ELI learning dataset builder.
@@ -1005,7 +1010,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `licensing/` (26)
 
-- `licensing/__init__.py`: Package marker.
+- `licensing/__init__.py`: Which edition this is and what its key allows.
 - `licensing/_sdk/__init__.py`: eli-sdk 1.3.0, the parts ELI v3 uses: licence keys, issuer certificates, revocation lists, machine identity, activation with the licence store, and release manifests.
 - `licensing/_sdk/_encoding.py`: `b64url_decode`, `b64url_encode`, `canonical_json`
 - `licensing/_sdk/activation.py`: Activating a key on this computer, giving its seat back, and anchoring the trial to the store.
@@ -1032,9 +1037,9 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 - `licensing/trial.py`: Per-install 7-day trial grant, expiry and revocation.
 - `licensing/types.py`: `key_format_version`, `LicensePayload`, `MachineBinding`, `ActivationState`, …
 
-### `memory/` (13)
+### `memory/` (12)
 
-- `memory/__init__.py`: `get_memory_status`
+- `memory/__init__.py`: What ELI remembers: conversations, facts, documents, and the graph that joins them.
 - `memory/claims.py`: Bitemporal claims: what ELI believes about the user, when it was true, and when ELI learned it.
 - `memory/document_index.py`: The document index: every document ELI has read, kept whole and found again by passage.
 - `memory/interest.py`: What the user is interested in, measured the way memory is.
@@ -1044,7 +1049,6 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 - `memory/policy.py`: Storage policy: who produced a row, how strong it stays, when it is archived.
 - `memory/retrieval.py`: Shared turn retrieval — single owner for semantic + conversation recall.
 - `memory/salience.py`: How much a memory matters: its importance, from what can be measured about it.
-- `memory/system_index.py`: System Inventory – Auto‑discovers applications, executables, and directories.
 - `memory/unified_retrieval.py`: Unified memory retrieval for orchestrator and agent bus.
 - `memory/vector_store.py`: `resolve_embedder_path`, `embedder_footprint_gib`, `entry_cap`, `reset_vector_store`, …
 
@@ -1055,7 +1059,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `perception/` (36)
 
-- `perception/__init__.py`: Package marker.
+- `perception/__init__.py`: What ELI senses: speech, the screen, the camera, and the mouse and keyboard it can move.
 - `perception/ambient_vision.py`: ELI ambient vision — optional periodic screen glances for rolling awareness.
 - `perception/analyze_csv.py`: `analyze_csv_file`
 - `perception/analyze_image.py`: ELI image analysis helper.
@@ -1094,9 +1098,9 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `planning/` (22)
 
-- `planning/__init__.py`: Package marker.
+- `planning/__init__.py`: What ELI does over time: goals, their steps, the agenda, habits and proposals.
 - `planning/attention_queue.py`: `attention_path`, `told_path`, `no_longer`, `append_attention`, …
-- `planning/autonomy_controller.py`: `safe_tick`, `safe_goal_tick`, `safe_scheduler_tick`, `safe_scheduler_snapshot`
+- `planning/autonomy_controller.py`: `safe_tick`, `safe_goal_tick`, `safe_scheduler_tick`
 - `planning/autonomy_scheduler.py`: `scheduler_state_path`, `load_scheduler_state`, `save_scheduler_state`, `scheduler_tick`, …
 - `planning/goal_autogenesis.py`: eli.planning.goal_autogenesis ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ Turn ELI's *own* computed signals into goals.
 - `planning/goal_execution.py`: Goal execution: what makes ``goal_driven`` drive goals.
@@ -1119,7 +1123,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `plugins/` (33)
 
-- `plugins/__init__.py`: Package marker.
+- `plugins/__init__.py`: Abilities added to ELI by themselves, each in a file or folder of its own.
 - `plugins/base/__init__.py`: Package marker.
 - `plugins/base/base.py`: Base classes and loader for the ELI plugin system.
 - `plugins/calendar/__init__.py`: MKXI package marker.
@@ -1153,9 +1157,9 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 - `plugins/web_automation/__init__.py`: MKXI package marker.
 - `plugins/web_automation/plugin.py`: Web Automation plugin for ELI – lazy Playwright import, safe under broken installs.
 
-### `runtime/` (105)
+### `runtime/` (103)
 
-- `runtime/__init__.py`: Package marker.
+- `runtime/__init__.py`: What ELI knows of itself as it runs: awareness, records, lessons, confidence, and who may do what.
 - `runtime/action_commitment.py`: Detect when ELI's reply commits to performing an action.
 - `runtime/action_outcomes.py`: What became of ELI's actions, as something ELI learns from.
 - `runtime/active_project.py`: Active project signal.
@@ -1172,8 +1176,6 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 - `runtime/capability_state.py`: Incremental per-capability state: what is actually known about each action right now, one row per action, upserted whenever something new is known and never wiped wholesale like capability_manifest.json, which is rebuilt from a fresh scan.
 - `runtime/capability_sync.py`: Discovers all capabilities from live code via AST parsing (no import side-effects), diffs against the last known state, writes a canonical inventory JSON, and returns a structured delta: the executor's `if a == "ACTION"` dispatch and SUPPORTED_ACTIONS, the effectors' registrations, the plugin registry and the router's intents.
 - `runtime/code_examiner.py`: Code examiner: examine user-named files (or a default sweep) for errors in three confidence tiers, then offer to fix via the existing verified patch engine.
-- `runtime/code_monitor.py`: brain.awareness.code_monitor ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ Detects changes in Eli's source tree via git diff, classifies them by subsystem, generates natural-language summaries for memory storage and cognitive context injection.
-- `runtime/codebase_graph.py`: Codebase self-graph: ELI's live model of how its own code connects.
 - `runtime/command_splitter.py`: A message read as what it tells ELI to do and what it only says.
 - `runtime/control_contracts.py`: `asks_for_raw`
 - `runtime/conversation_thread.py`: What a conversation is about, for a search that leaves it unsaid ("season 3 reviews", "look it up") and for the rule that keeps talk of a film or a show to what is known of it.
@@ -1254,7 +1256,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 - `runtime/undo.py`: What ELI changes on disk, kept so that it can be put back.
 - `runtime/user_model.py`: Continuous User Model: ELI's living, auto-updating model of the user.
 - `runtime/user_visible_response_surface.py`: `coerce_user_visible`
-- `runtime/version_record.py`: Which ELI this is, and which it was.
+- `runtime/version_record.py`: Which ELI this is, and which it was: the version running now (pyproject.toml beside the package), when it was first seen here, the versions before it, and what ELI's last examination of its code found.
 - `runtime/visible_output.py`: Central visible-output contract for ELI.
 - `runtime/visible_text.py`: `to_user_visible_text`
 - `runtime/voice_assets.py`: Ensure the local voice models (speech in and speech out) are present.
@@ -1281,7 +1283,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `tools/` (25)
 
-- `tools/__init__.py`: Package marker.
+- `tools/__init__.py`: What an action uses: the list of ELI's abilities, news, pictures and web readers.
 - `tools/api.py`: eli.api: a small, curated callable surface over ELI's action executor.
 - `tools/image_engine/__init__.py`: GUI bridge and nested runtime exports for the local image engine.
 - `tools/image_engine/fetch_model.py`: Fetch a diffusers image model's weights into the local models dir (a user-run network action):
@@ -1309,7 +1311,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `utils/` (7)
 
-- `utils/__init__.py`: Package marker.
+- `utils/__init__.py`: Small helpers every part shares: logs, files, programs, and each system's differences.
 - `utils/jsonio.py`: Small JSON files: read tolerantly, written whole or not at all.
 - `utils/log.py`: eli.utils.log — Central ELI logger factory.
 - `utils/native_io.py`: Silence stderr written by C extensions, at the file-descriptor level.
@@ -1319,7 +1321,7 @@ The `eli/` package: **665 Python modules** in **25 packages**, each with what it
 
 ### `world/` (36)
 
-- `world/__init__.py`: Package marker.
+- `world/__init__.py`: ELI's rooms: what is in them, what happens there, and what moves ELI in them.
 - `world/agency/__init__.py`: Package marker.
 - `world/agency/autonomy_engine.py`: `EliWorldAutonomyEngine`
 - `world/agency/policy.py`: `EliWorldPolicy`

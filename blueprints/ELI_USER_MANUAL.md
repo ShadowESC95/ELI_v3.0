@@ -1394,7 +1394,7 @@ flowchart TD
 
     MEM --> D1[(user.sqlite3<br/>memories · turns · habits<br/>patterns · user_model · KG)]
     MEM --> D2[(agent.sqlite3<br/>dispatch + metrics)]
-    MEM --> D3[(system_index.sqlite3<br/>apps · files · dirs)]
+    MEM --> D3[(body.sqlite3<br/>ELI's code · this machine)]
     MEM --> D4[(coding_memory.sqlite3<br/>bug fixes)]
     MEM -->|embeds new text| V[[FAISS vector index<br/>nomic embedder<br/>serialized — segfault-safe]]
     MEM -->|indexes text| F[[FTS5 full-text<br/>memories + turns + KG]]
@@ -1449,13 +1449,13 @@ Everything is plain local files on your machine — no server, no cloud:
   Model, and the knowledge graph.
 - **`agent.sqlite3`** — ELI's own memory: its lessons, its mistakes and fixes, and its agents' activity
   and performance metrics.
-- **`system_index.sqlite3`** — an index of your apps, executables, files, and folders (so "open
-  the file manager" is instant).
+- **`body.sqlite3`** — ELI's own code and the machine it runs on: its parts, drives, programs and services, with
+  when each was first and last seen. It stays on your computer, and other accounts are not told what you have installed.
 - **`coding_memory.sqlite3`** — remembered code bug-fixes.
 - **`agenda.sqlite3`** — ELI's own calendar and reminders.
 - **`documents.sqlite3`** — the text of every document ELI has read, so it can quote and search them.
-- **`capability_state.sqlite3`**, **`orchestrator_audit.sqlite3`** and **`coding_repo_index.sqlite3`** —
-  what each action can do right now, the tamper-evident record of what ran, and an index of ELI's own code.
+- **`capability_state.sqlite3`**, **`orchestrator_audit.sqlite3`** —
+  what each action can do right now, and the tamper-evident record of what ran.
 
 A new install starts with every table of every one of them already built and empty; nothing of yours is
 written until you use ELI. Ask ELI about its databases and it is told where this install keeps them.

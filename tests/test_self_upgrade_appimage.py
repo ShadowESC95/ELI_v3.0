@@ -179,7 +179,7 @@ def test_frozen_build_without_appimage_var_says_so(monkeypatch):
 
 def test_appimage_run_skips_git_and_pip(appimage, monkeypatch):
     _stub_network(monkeypatch)
-    for name in ("_rebuild_faiss", "_rebuild_kg", "_update_manifest", "_refresh_system_index"):
+    for name in ("_rebuild_faiss", "_rebuild_kg", "_update_manifest"):
         monkeypatch.setattr(su.SelfUpgrader, name, lambda self: (True, "stubbed"))
 
     def _boom(self):
@@ -199,7 +199,7 @@ def test_appimage_run_skips_git_and_pip(appimage, monkeypatch):
 def test_failed_upgrade_is_not_reported_as_complete(appimage, monkeypatch):
     """The exact regression: maintenance steps pass, the build does not change."""
     _stub_network(monkeypatch, sums=f"{'0' * 64}  {ASSET}\n")
-    for name in ("_rebuild_faiss", "_rebuild_kg", "_update_manifest", "_refresh_system_index"):
+    for name in ("_rebuild_faiss", "_rebuild_kg", "_update_manifest"):
         monkeypatch.setattr(su.SelfUpgrader, name, lambda self: (True, "stubbed"))
 
     up = su.SelfUpgrader()

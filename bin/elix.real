@@ -42,7 +42,6 @@ export ELI_DB_DIR="${ELI_DB_DIR:-$ELI_PROJECT_ROOT/artifacts/db}"
 export ELI_MEMORY_DB="${ELI_MEMORY_DB:-$ELI_DB_DIR/user.sqlite3}"
 export ELI_AGENT_DB="${ELI_AGENT_DB:-$ELI_DB_DIR/agent.sqlite3}"
 export ELI_MEMORY_DB_PATH="${ELI_MEMORY_DB_PATH:-$ELI_DB_DIR/user.sqlite3}"
-export ELI_SYSTEM_INDEX="${ELI_SYSTEM_INDEX:-$ELI_DB_DIR/system_index.sqlite3}"
 export PYTHONPATH="$ELI_PROJECT_ROOT${PYTHONPATH:+:$PYTHONPATH}"
 
 mkdir -p "$ELI_ARTIFACTS_DIR" "$ELI_CONFIG_DIR" "$ELI_DB_DIR"

@@ -821,7 +821,7 @@ Answer:"""
             "your observations", "self improvement log", "improvement log",
             "what happened to your", "brain problem", "model glitch",
         )
-        if any(x in low for x in _log_triggers):
+        if _request_context.user_scope() is None and any(x in low for x in _log_triggers):   # the log holds the owner's own words
             try:
                 import sqlite3 as _sq3
                 import time as _time
@@ -842,18 +842,13 @@ Answer:"""
                 else:
                     _log_lines.append("  (no failures logged in this session)")
 
-                _row = _aconn.execute("SELECT COUNT(*) FROM observations").fetchone()
-                _obs_count = _row[0] if _row else 0
-                _log_lines.append(f"- observations table: {_obs_count} entries")
-                if _obs_count > 0:
-                    _obs = _aconn.execute(
-                        "SELECT ts, content FROM observations ORDER BY ts DESC LIMIT 3"
-                    ).fetchall()
-                    for _o in _obs:
-                        _ots = _time.strftime("%Y-%m-%d %H:%M:%S", _time.localtime(float(_o[0] or 0)))
-                        _log_lines.append(f"  [{_ots}] {str(_o[1] or '')[:120]}")
-
                 from eli.memory.memory import get_agent_memory as _agent_memory
+                _obs = _agent_memory().get_recent_observations(limit=None)
+                _log_lines.append(f"- observations table: {len(_obs)} entries")
+                for _o in _obs[:3]:
+                    _ots = _time.strftime("%Y-%m-%d %H:%M:%S", _time.localtime(float(_o["timestamp"] or 0)))
+                    _log_lines.append(f"  [{_ots}] {str(_o['content'] or '')[:120]}")
+
                 _imps = _agent_memory().get_recent_improvements(limit=-1, open_only=True)
                 _log_lines.append(f"- improvements table: {len(_imps)} open proposals")
                 for _i in _imps[:3]:
@@ -887,8 +882,9 @@ Answer:"""
                         f"Recent capability changes: {self._awareness.capability_delta_summary}")
             if any(x in low for x in ("code change",
                    "what changed", "self analyze", "awareness")):
-                if self._awareness.code_report_has_changes:
-                    lines.append(self._awareness.code_report_briefing)
+                changed = self._awareness.body_news()
+                if changed:
+                    lines.append(f"Changed in your body since you were last awake: {changed}.")
 
         return self._cap_text("\n".join(lines).strip(), 6144, "grounded_evidence")
 

@@ -94,11 +94,12 @@ def test_version_is_not_read_from_stale_installed_metadata():
     assert self_facts.get_self_facts().get("version") == pyproject["project"]["version"]
 
 
-def test_components_come_from_the_real_import_graph():
+def test_components_come_from_the_map_of_the_real_source():
+    from eli.body.source import Source
+    Source().look()
     facts = self_facts.get_self_facts()
     comps = facts.get("components") or []
-    assert comps, "component list should come from codebase_graph, not be omitted"
-    assert "router" in comps and "executor" in comps
+    assert {"eli/kernel", "eli/execution", "eli/memory"} <= set(comps)
 
 
 def test_identity_canon_is_reachable_at_runtime():

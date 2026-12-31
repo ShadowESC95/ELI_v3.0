@@ -332,7 +332,7 @@ def test_the_daemons_ticks_pass_on_what_ran_and_name_what_failed(monkeypatch):
     would end the daemon's loop. They were only checked to exist."""
     from eli.planning import autonomy_controller as ac
     from eli.planning import autonomy_scheduler, goal_tick, proposal_memory_bridge, proposal_queue
-    from eli.runtime import code_monitor, self_model_refresh
+    from eli.runtime import awareness_boot, self_model_refresh
 
     def _fails(*a, **k):
         raise RuntimeError("the goal store is locked")
@@ -347,13 +347,13 @@ def test_the_daemons_ticks_pass_on_what_ran_and_name_what_failed(monkeypatch):
     for out, kind in ((ac.safe_goal_tick(), "safe_goal_tick"), (ac.safe_scheduler_tick(), "safe_scheduler_tick")):
         assert out == {"ok": False, "kind": kind, "error": "the goal store is locked"}
 
-    monkeypatch.setattr(code_monitor.CodeMonitor, "check", _fails)
+    monkeypatch.setattr(awareness_boot, "look_over", _fails)
     monkeypatch.setattr(self_model_refresh, "refresh_all_overlays_nonfatal", lambda reason="": {"ok": True})
     monkeypatch.setattr(proposal_queue, "summarize_by_state", lambda: {"pending": 1})
     monkeypatch.setattr(proposal_memory_bridge, "drain_proposals_to_agent_memory",
                         lambda max_items=64, archive=True: {"drained": 0})
     out = ac.safe_tick(reason="a test")
-    assert out["ok"] is False and out["errors"] == ["code_monitor:the goal store is locked"]
+    assert out["ok"] is False and out["errors"] == ["body:the goal store is locked"]
     assert out["overlay_refresh"] == {"ok": True} and out["proposal_policy_summary"] == {"pending": 1}
     assert out["proposal_drain"] == {"drained": 0} and out["reason"] == "a test"
 

@@ -1,30 +1,12 @@
-"""P1 coding-agent tests: repo index, patches, sandbox capabilities, eval board."""
+"""P1 coding-agent tests: patches, sandbox capabilities, eval board."""
 from __future__ import annotations
 
 import json
 
 import pytest
 
-from eli.coding.repo_index import RepoIndex
 from eli.coding.patches import compute_line_patches, propose_file_patch
 from eli.coding.sandbox import capabilities, run_code
-
-
-def test_repo_index_indexes_and_queries_symbols(tmp_path):
-    root = tmp_path / "pkg"
-    root.mkdir()
-    (root / "demo.py").write_text(
-        "import os\n\n\ndef verify_candidate():\n    return True\n",
-        encoding="utf-8",
-    )
-    db = tmp_path / "idx.sqlite3"
-    idx = RepoIndex(db, root)
-    idx.project_root = tmp_path
-    stats = idx.refresh(force=True)
-    assert stats["updated"] >= 1
-    found = idx.query_symbols(["verify_candidate"], def_lines=5)
-    assert "verify_candidate" in found
-    assert "def verify_candidate" in found["verify_candidate"]
 
 
 def test_compute_line_patches_minimal_hunk():

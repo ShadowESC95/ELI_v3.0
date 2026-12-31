@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **217,111 lines across 665 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
+> **216,944 lines across 664 Python files in `eli/`**, plus `api/server.py` (5,837 lines).
 > 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
@@ -63,7 +63,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | `eli/cli`, `eli/brain`, top level | 136 | 2 | Headless REPL, package entry |
 | **total** | **233,521** | **608** | |
 
-The largest files: `eli/kernel/engine.py` (5,454 lines, plus 8,671 lines in the
+The largest files: `eli/kernel/engine.py` (5,455 lines, plus 8,671 lines in the
 `kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,307:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
 `api/server.py` (5,837), `eli/memory/memory.py` (4,608), `eli/cognition/agent_bus.py` (3,447),
@@ -454,9 +454,9 @@ Custom agents and plugins are trust-gated (§ plugin table below).
 
 **Nine SQLite files** under `artifacts/db/` *(runtime)*: `user.sqlite3` (memory, conversation,
 knowledge graph, learning tables), `agent.sqlite3` (ELI's own memory, self-improvement records, lessons and agent
-metrics), `system_index.sqlite3` (OS index), `coding_memory.sqlite3` (coding bug fixes), `agenda.sqlite3` (ELI's
+metrics), `body.sqlite3` (ELI's own code and this machine), `coding_memory.sqlite3` (coding bug fixes), `agenda.sqlite3` (ELI's
 calendar), `capability_state.sqlite3`, `orchestrator_audit.sqlite3` (the hash-chained audit ledger),
-`documents.sqlite3` (the document index) and `coding_repo_index.sqlite3`; the job queue keeps `jobs/jobs.sqlite`.
+`documents.sqlite3` (the document index); the job queue keeps `jobs/jobs.sqlite`.
 The first run builds every table of every store (`core/init_data.py`), and the blank templates
 (`config/templates/db/`) are that first run with no rows; `user.sqlite3` holds 35 tables plus four FTS5 indexes
 (`blueprints/memory.md`, Schema). Self-improvement records (`improvements`, `failures`,
@@ -513,7 +513,7 @@ recent conversation, merged and reranked (§7).
   restores applying without proof.
 - **Habit scheduler** (`planning/habits_scheduler.py`, `habits.py`).
 - **Scheduler** (`kernel/scheduler.py`); **background tasks** (`runtime/background_tasks.py`).
-- **Code monitor** (`runtime/code_monitor.py`); **ambient vision loop**.
+- **Body map** (`body/source.py`, `body/machine.py`); **ambient vision loop**.
 - **World event bus** (`world/world_event_bus.py`).
 - **Memory upkeep**: once a day, started asynchronously at engine init and after responses.
 
@@ -586,7 +586,7 @@ proactive dock), `widgets/` (animated face, voice downloader, Ollama selector). 
 
 ```
 artifacts/
-├── db/{user,agent,system_index,coding_memory}.sqlite3
+├── db/{user,agent,body,coding_memory}.sqlite3
 ├── vectors/index.faiss            # semantic index
 ├── conversations/                 # conversation exports
 ├── documents/ , scripts/          # generated artifacts

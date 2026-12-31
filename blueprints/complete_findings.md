@@ -151,10 +151,9 @@ upgrade point) → precise context assembly. Mode-aware retrieval budgets.
 **Memory.** Nine SQLite stores — **user.sqlite3** (conversations, memories, KG,
 news, habits, user_patterns), **agent.sqlite3** (ELI's own memory and self-improvement:
 dispatches, metrics, lessons, code_patches, failures, improvements — now the *single*
-failure store), **system_index.sqlite3** (your machine's executables for app launch —
-thousands, indexed live per machine),
+failure store), **body.sqlite3** (ELI's own code and the machine it runs on),
 **coding_memory.sqlite3** (bug→fix memory), and the calendar, capability state, audit ledger,
-document index and coding repo index, each a store of its own; a new install has every table of each. Plus FAISS (L2, 1/(1+dist) similarity,
+and document index, each a store of its own; a new install has every table of each. Plus FAISS (L2, 1/(1+dist) similarity,
 nomic embedder, keyword fallback), a knowledge graph (multi-hop BFS), working
 memory (turn-scoped pins), and **dynamic facts** (volatile project/interest facts
 age out unless reaffirmed).

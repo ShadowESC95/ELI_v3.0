@@ -125,6 +125,12 @@ def test_the_daemons_rescan_closes_what_it_no_longer_finds_and_the_prompt_counts
             return ""
     told = Engine()._build_grounded_evidence_context("show me your improvement log")
     assert "- improvements table: 1 open proposals" in told and "Split the longest function" in told
+    from eli.kernel.request_context import user_id_var
+    token = user_id_var.set("a-guest")   # another account on this ELI got the owner's failures and console log
+    try:
+        assert "improvements table" not in Engine()._build_grounded_evidence_context("show me your improvement log")
+    finally:
+        user_id_var.reset(token)
 
 
 def test_a_failure_that_comes_back_after_it_was_closed_is_open_again(tmp_path):

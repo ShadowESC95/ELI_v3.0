@@ -63,7 +63,6 @@ models/.goutputstream*
 artifacts/*
 !artifacts/README.md
 eli/artifacts/
-.code_monitor_state.json
 
 # ── Blueprints — sources, PDFs and the PDF-build tooling are all tracked ─────────
 # 68 PDFs were tracked and every markdown SOURCE was local-only. That asymmetry is why
@@ -85,7 +84,6 @@ eli/capability_inventory.generated.json
 capability_inventory.generated.json
 eli/cognition/persona.auto.txt
 .capability_snapshot.json
-.code_monitor_state.json
 config/user_id
 # Legacy and scratch artefacts
 .artifacts_legacy_*/

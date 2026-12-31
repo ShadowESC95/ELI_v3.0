@@ -497,7 +497,7 @@
     - {type: not_contains, value: "currently executing an audit"}
 
 # DB-store report must enumerate the ACTUAL physical files (count was 4 but only the
-# 2 aliased roles were listed; coding_memory + system_index were dropped by the filter).
+# 2 aliased roles were listed; coding_memory + body were dropped by the filter).
 - id: cognition_runtime_lists_all_stores
   target: engine
   faculty: metacognition
@@ -506,7 +506,7 @@
   assert:
     - {type: action_is, value: [EXPLAIN_COGNITION_RUNTIME, EXPLAIN_MEMORY_RUNTIME]}
     - {type: contains, value: "coding_memory.sqlite3"}
-    - {type: contains, value: "system_index.sqlite3"}
+    - {type: contains, value: "body.sqlite3"}
 
 # ── Graded answer-QUALITY (P2) — LOCAL judge, not substring ──────────────────
 # These score the answer's substance with ELI's own local model. Slow (engine);

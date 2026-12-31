@@ -12,7 +12,7 @@ TEMPLATES = ROOT / "config" / "templates" / "db"
 EXPECTED_DBS = (
     "user.sqlite3",
     "agent.sqlite3",
-    "system_index.sqlite3",
+    "body.sqlite3",
     "coding_memory.sqlite3",
 )
 
@@ -34,7 +34,7 @@ REQUIRED_TABLES = (
     ("user.sqlite3", "kg_relations"),
     ("user.sqlite3", "news_articles"),
     ("user.sqlite3", "runtime_events"),
-    ("system_index.sqlite3", "executables"),
+    ("body.sqlite3", "things"),
     ("coding_memory.sqlite3", "coding_bug_fixes"),
     ("agent.sqlite3", "agent_dispatches"),
 )

@@ -209,6 +209,23 @@ def test_an_update_brings_the_pack_up_to_date_without_asking_again(eli, choice):
 
 
 @takes_packs
+@pytest.mark.parametrize("version,warned", [(OLDER, False), (_tiny_engine.VERSION, True)])
+def test_the_start_warns_only_of_a_pack_it_will_not_update_itself(eli, version, warned):
+    """An earlier version's pack drew "installed but not active ... Retry", and the same start then updated and used it."""
+    _installed(eli, version=version, choice="gpu-vulkan", package="raise ImportError('this engine does not start')")
+    told = _in_eli(eli, """
+import importlib.util
+s = importlib.util.spec_from_file_location("hook", Path(gp.__file__).with_name("rthook_eli_frozen_paths.py"))
+sys.frozen = False   # read, it runs itself in a finished app
+hook = importlib.util.module_from_spec(s); s.loader.exec_module(hook)
+sys.frozen = True; os.environ.pop("ELI_PROJECT_ROOT")
+hook._warn, hook._user_root, hook._seed = told.append, lambda: dest.parents[1], lambda *a: None
+hook._pin_frozen_root()
+""", frozen=True)
+    assert any("not active this session" in line for line in told) is warned, told
+
+
+@takes_packs
 def test_a_start_with_a_proven_pack_does_not_ask_it_again(eli):
     """It was started again in a process of its own at every launch, up to 180 s."""
     _installed(eli, card="wrong")

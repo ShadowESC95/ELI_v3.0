@@ -7,7 +7,7 @@ def safe_tick(reason: str = "manual") -> Dict[str, Any]:
     out: Dict[str, Any] = {
         "ok": True,
         "reason": reason,
-        "code_monitor": None,
+        "body": "",
         "overlay_refresh": None,
         "proposal_drain": None,
         "proposal_policy_summary": None,
@@ -15,20 +15,11 @@ def safe_tick(reason: str = "manual") -> Dict[str, Any]:
     }
 
     try:
-        from eli.runtime.code_monitor import CodeMonitor
-        mon = CodeMonitor()
-        rep = mon.check()
-        out["code_monitor"] = {
-            "has_changes": rep.has_changes,
-            "file_count": rep.file_count,
-            "summary": rep.summary(),
-            "git_ref": rep.git_ref,
-            "prev_ref": rep.prev_ref,
-            "method": rep.method,
-        }
+        from eli.runtime.awareness_boot import look_over
+        out["body"] = look_over()
     except Exception as exc:
         out["ok"] = False
-        out["errors"].append(f"code_monitor:{exc}")
+        out["errors"].append(f"body:{exc}")
 
     try:
         from eli.runtime.self_model_refresh import refresh_all_overlays_nonfatal
@@ -70,13 +61,3 @@ def safe_scheduler_tick():
         return scheduler_tick()
     except Exception as exc:
         return {"ok": False, "kind": "safe_scheduler_tick", "error": str(exc)}
-
-
-def safe_scheduler_snapshot(limit: int = 25):
-    try:
-        from eli.planning.autonomy_scheduler import scheduler_snapshot
-        return scheduler_snapshot(limit=limit)
-    except Exception as exc:
-        return {"ok": False, "kind": "safe_scheduler_snapshot", "error": str(exc)}
-
-

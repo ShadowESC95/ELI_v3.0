@@ -8,7 +8,9 @@ from eli.execution.effectors.registry import register as _register
 
 def _h_version_changes(a, args):
     from eli.runtime import version_record
-    msg = version_record.told()
+    from eli.body.source import what_changed
+    from eli.kernel.request_context import turn_facts_var
+    msg = version_record.told() + "\n\n" + what_changed(str((turn_facts_var.get() or {}).get("user_input") or ""))
     return {"ok": True, "action": a, "version": version_record.current_version(), "content": msg, "response": msg,
             "evidence_source": "versions_seen"}
 

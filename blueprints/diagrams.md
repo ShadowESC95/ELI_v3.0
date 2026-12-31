@@ -97,7 +97,7 @@ the memory subsystem, and the gating stack. All grounded in the real modules
  │ db/agent.sqlite3  agent_dispatches, agent_metrics, improvements,          │
  │                   failures, corrections, capability_proposals             │
  │                   (self-improvement lives here only)                      │
- │ db/system_index.sqlite3 · db/coding_memory.sqlite3                        │
+ │ db/body.sqlite3 · db/coding_memory.sqlite3                                │
  │ vectors/index.faiss   semantic index                                      │
  └──────────────────────────────────────────────────────────────────────────┘
 

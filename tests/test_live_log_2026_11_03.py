@@ -75,7 +75,7 @@ def test_the_version_answer_is_held_to_what_is_recorded(tmp_path, monkeypatch):
     version_record.note_seen(now=now)
     told = version_record.told(now)
     assert told.startswith("I'm ELI v3 3.0.149, first seen here on") and "(today)" in told
-    assert "Before that: 3.0.148" in told and "I keep no diff of my own code" in told
+    assert "Before that: 3.0.148" in told
     assert version_record.note_seen("3.0.149") == version_record.note_seen(), "noted once"
 
 

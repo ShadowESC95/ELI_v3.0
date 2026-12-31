@@ -3,7 +3,7 @@ a store left unwritable by a root/sudo run.
 
 Reported by a user on Arch (issue: portable Linux install extracted under
 ~/Downloads): every store backed by user.sqlite3 failed with "attempt to write a
-readonly database" while system_index / coding_memory / agent in the SAME directory
+readonly database" while body / coding_memory / agent in the SAME directory
 initialised fine, and the GUI then died with a raw sqlite3 traceback.
 
 Root cause: the failing stores all run ``PRAGMA journal_mode=WAL``; the passing ones

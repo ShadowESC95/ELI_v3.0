@@ -24,30 +24,30 @@ class AwarenessState:
         self.capability_names: List[str] = []
         self.capability_delta_summary: str = ""
         self.capability_delta_has_changes: bool = False
-        self.code_report_summary: str = ""
-        self.code_report_has_changes: bool = False
-        self.code_report_briefing: str = ""
+        self.awake_before: float = 0.0
         self.boot_time: float = 0.0
         self.platform_report: str = ""
         self.media_capabilities: Dict[str, Any] = {}
         self.hardware_capabilities: Dict[str, Any] = {}
         self.desktop_control: str = ""
         self._cap_sync = None
-        self._code_mon = None
+
+    def body_news(self) -> str:
+        """What has changed in ELI's code and machine since it was last awake, a line; "" when nothing has, and to anyone but
+        the owner: what is installed on this machine is the owner's business."""
+        from eli.body import news
+        from eli.kernel.request_context import user_scope
+        return news(self.awake_before) if user_scope() is None else ""
 
     def refresh(self) -> "AwarenessState":
-        """Re-run both subsystems (e.g. after SELF_IMPROVE)."""
+        """Take the capabilities and the body in again (e.g. after SELF_IMPROVE)."""
         if self._cap_sync:
             delta = self._cap_sync.run()
             self.capability_count = self._cap_sync.capability_count()
             self.capability_names = self._cap_sync.live_capability_names()
             self.capability_delta_summary = delta.summary()
             self.capability_delta_has_changes = delta.has_changes
-        if self._code_mon:
-            report = self._code_mon.check()
-            self.code_report_summary = report.summary()
-            self.code_report_has_changes = report.has_changes
-            self.code_report_briefing = report.cognitive_briefing()
+        look_over()
         return self
 
     def context_block(self) -> str:
@@ -61,8 +61,12 @@ class AwarenessState:
         parts = [self._live_self_model()]
         if self.capability_delta_has_changes:
             parts.append(f"  Recent capability changes: {self.capability_delta_summary}")
-        if self.code_report_has_changes:
-            parts.append(f"  Recent code changes: {self.code_report_summary}")
+        try:
+            changed = self.body_news()
+            if changed:
+                parts.append(f"  Changed in your body (your code and the machine you run on) since you were last awake: {changed}.")
+        except Exception:
+            log.debug("the news of the body is unavailable", exc_info=True)
         parts.append(self._reliability_line())
         try:
             from eli.planning.goal_store import task_brief
@@ -101,7 +105,11 @@ class AwarenessState:
             bits.append(f"{len(_ALL_AGENTS)} specialist agents")
         except Exception:
             log.debug("suppressed exception", exc_info=True)
-        bits.append("4 local SQLite stores")
+        try:
+            from eli.core.paths import db_dir
+            bits.append(f"{len(list(db_dir().glob('*.sqlite3')))} local SQLite stores")
+        except OSError:
+            log.debug("suppressed exception", exc_info=True)
         try:
             from eli.memory.document_index import get_document_index
             _docs = get_document_index()
@@ -118,7 +126,7 @@ class AwarenessState:
         if ver:
             bits.append(f"version {ver}")
         head = "[Live self-model: " + ", ".join(bits) + "]" if bits else "[Live self-model: ready]"
-        head += (" You have no record of what specific fixes were made to you unless they are listed under recent code changes"
+        head += (" You have no record of what specific fixes were made to you unless they are listed below as changed"
                  " or in evidence: do not say fixes were applied, or what they were, on the strength of being told so.")
         head += (" Logging is always on and is not something a reply can change: every action you run is written to"
                  " the evidence ledger and every turn to the audit chain, both signed. Asked to log more, say that.")
@@ -142,36 +150,21 @@ class AwarenessState:
             log.debug("suppressed exception", exc_info=True)
         return head
 
-    def codebase_graph_summary(self) -> str:
-        """Grounded one-screen map of how ELI's own components connect (import-derived).
-        Built on demand (never per-turn — it parses source), so it's used by
-        SELF_ANALYZE / CODEBASE_GRAPH, not the hot path. Never raises."""
-        try:
-            from eli.runtime.codebase_graph import summary_text
-            return summary_text()
-        except Exception:
-            log.debug("awareness: codebase graph summary failed", exc_info=True)
-            return ""
-
     def full_briefing(self) -> str:
         """Detailed report for SELF_ANALYZE / AWARENESS_STATUS actions."""
         lines = [
             f"Self-Awareness Report — {self.capability_count} capabilities",
             "",
         ]
-        _cg = self.codebase_graph_summary()
-        if _cg:
-            lines.append(_cg)
-            lines.append("")
+        try:
+            from eli.body import machine, source
+            lines += [source.explain(), "", source.what_changed(), "", machine.told(), ""]
+        except Exception:
+            log.debug("awareness: the body could not be looked over", exc_info=True)
         if self.capability_delta_has_changes:
             lines.append(f"Capability changes: {self.capability_delta_summary}")
         else:
             lines.append("Capability inventory: no changes since last sync.")
-        lines.append("")
-        if self.code_report_has_changes:
-            lines.append(self.code_report_briefing)
-        else:
-            lines.append("No code changes detected since last check.")
         if self.platform_report:
             lines.append("\nPlatform capabilities:")
             lines.append(self.platform_report)
@@ -182,6 +175,16 @@ class AwarenessState:
 
 
 _awareness: Optional[AwarenessState] = None
+
+
+def look_over() -> str:
+    """Look the body over (eli/body); what is new or gone since the last look is kept as an observation, for reflection."""
+    from eli.body import look
+    found = look()
+    if found:
+        from eli.memory import get_memory
+        get_memory().add_observation(category="body_change", observation=found, source="awareness")
+    return found
 
 
 def get_awareness() -> Optional[AwarenessState]:
@@ -197,7 +200,7 @@ def boot_awareness(
     """
     Run the full awareness boot sequence:
       1. Sync capabilities (AST parse, diff, write inventory)
-      2. Check for code changes (git diff)
+      2. Note when ELI was last awake, so what has changed in its body since is known (the daemon looks it over)
       3. Clean persona auto-overlay (dedup, prune noise)
       4. Store findings in memory
       5. Return AwarenessState
@@ -233,15 +236,10 @@ def boot_awareness(
         log.warning("awareness: capability sync failed: %s", exc)
 
     try:
-        from eli.runtime.code_monitor import CodeMonitor
-        code_mon = CodeMonitor(repo_root)
-        report = code_mon.check()
-        state._code_mon = code_mon
-        state.code_report_summary = report.summary()
-        state.code_report_has_changes = report.has_changes
-        state.code_report_briefing = report.cognitive_briefing()
+        from eli.body import woke
+        state.awake_before = woke()
     except Exception as exc:
-        log.warning("awareness: code monitor failed: %s", exc)
+        log.warning("awareness: when ELI was last awake is unknown: %s", exc)
 
     try:
         from eli.runtime.profile_extractor import backfill_user_patterns
@@ -291,9 +289,8 @@ def boot_awareness(
 
     if not quiet:
         log.info(
-            "awareness: boot done in %.2fs — %d capabilities, %s",
+            "awareness: boot done in %.2fs — %d capabilities",
             state.boot_time, state.capability_count,
-            state.code_report_summary if state.code_report_has_changes else "no code changes",
         )
 
     return state
@@ -311,15 +308,5 @@ def _store_to_memory(memory: Any, state: AwarenessState) -> None:
             )
         except Exception as exc:
             log.debug("awareness: memory store (caps) failed: %s", exc)
-
-    if state.code_report_has_changes:
-        try:
-            memory.add_observation(
-                category="code_change",
-                observation=state.code_report_summary,
-                source="awareness",
-            )
-        except Exception as exc:
-            log.debug("awareness: observation store (code) failed: %s", exc)
 
 

@@ -65,12 +65,12 @@ def _capability_count() -> str:
 
 
 def _components() -> List[str]:
-    """Real component names from the AST-derived import graph."""
+    """The folders ELI's code is in, as the map of it has them; [] until it has been read once."""
     try:
-        from eli.runtime.codebase_graph import components
-        return [str(c) for c in (components() or [])][:14]
+        from eli.body.source import Source
+        return [r["path"] for r in Source().regions(look=False) if r["path"].startswith("eli/")]
     except Exception:
-        log.debug("codebase graph unavailable", exc_info=True)
+        log.debug("the map of ELI's code is unavailable", exc_info=True)
         return []
 
 

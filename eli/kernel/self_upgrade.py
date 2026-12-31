@@ -83,7 +83,6 @@ class SelfUpgrader:
             ("Rebuild FAISS index", self._rebuild_faiss),
             ("Rebuild knowledge graph", self._rebuild_kg),
             ("Update capability manifest", self._update_manifest),
-            ("Refresh system index", self._refresh_system_index),
         ]
         if kind == "appimage":
             steps = [("AppImage upgrade", self._appimage_upgrade)] + maintenance
@@ -442,11 +441,3 @@ class SelfUpgrader:
         except Exception as e:
             return False, str(e)[:120]
 
-    def _refresh_system_index(self):
-        """Refresh the system app/executable index after an upgrade."""
-        try:
-            from eli.memory.system_index import refresh_index
-            refresh_index()
-            return True, "System index refreshed."
-        except Exception as e:
-            return False, str(e)[:120]

@@ -14,7 +14,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ╔══════════════════════════════════════════════════════════════════════════════════╗
 ║                                ELI — FULL ARCHITECTURE                             ║
 ║                100% local  ·  offline-by-default  ·  model-agnostic                ║
-║               217,111 LOC · 665 files · desktop GUI + web app server               ║
+║               216,944 LOC · 664 files · desktop GUI + web app server               ║
 ╚══════════════════════════════════════════════════════════════════════════════════╝
 
 ┌─ PRESENTATION ────────────────────────────────────────────────────────────────────┐
@@ -86,7 +86,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 
 ┌─ BACKGROUND DAEMONS (continuous, started at boot) ────────────────────────────────┐
 │  proactive_daemon ─ pattern signals      self_improvement ─ learns from failures   │
-│   └─ autonomy tick (30-min, governed): code_monitor + self-model overlay refresh   │
+│   └─ autonomy tick (30-min, governed): body look + self-model overlay refresh      │
 │      + goal/scheduler ticks → proposals (observe-only / memory-write; need approval)│
 │  habits_scheduler/habits ─ routines      scheduler ─ jobs                          │
 │  background_tasks ─ async heavy work     reflection loop   ambient_vision loop      │
@@ -133,7 +133,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ## C. Module tree (LOC · key files · role)
 
 ```
-eli/  (217,111 LOC, 665 files)  ·  api/server.py  (FastAPI web app + dashboard)
+eli/  (216,944 LOC, 664 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │
 ├── __main__.py ················ entry dispatch (GUI | --headless)
 │
@@ -168,7 +168,7 @@ eli/  (217,111 LOC, 665 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── persistence_gate.py · truth_report.py · control_contracts.py
 │   ├── response_contracts.py · final_response_provider.py
 │   ├── user_visible_response_surface.py · personal_memory_*.py · reflection.py
-│   ├── background_tasks.py · self_improvement.py · code_monitor.py
+│   ├── background_tasks.py · self_improvement.py
 │   ├── capability_sync.py · pending_proposal.py · runtime_policy.py
 │   └── agenda.py (calendar + reminders)
 │
@@ -230,7 +230,7 @@ artifacts/
 │   │                     news_articles · news_reflections   (+ FTS5 indexes)
 │   ├── agent.sqlite3     agent_dispatches · agent_metrics · improvements · failures ·
 │   │                     corrections · capability_proposals
-│   ├── system_index.sqlite3   OS index
+│   ├── body.sqlite3           own code and machine
 │   └── coding_memory.sqlite3  coding_bug_fixes
 ├── vectors/index.faiss   semantic index   (embedder: nomic-embed-…Q4_K_M.gguf)
 ├── conversations/
