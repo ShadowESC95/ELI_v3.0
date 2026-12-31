@@ -575,7 +575,7 @@ Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-p
 
 ## 8. `eli/` Package Map
 
-The `eli/` package: **663 Python modules** in **26 packages**, each with what its file says it is for.
+The `eli/` package: **668 Python modules** in **26 packages**, each with what its file says it is for.
 
 ### `eli/` itself
 
@@ -841,7 +841,7 @@ The `eli/` package: **663 Python modules** in **26 packages**, each with what it
 - `execution/routing/work_for_later.py`: A task told to be done at a time to come ("get the morning report ready for 7"), given to the background workers.
 - `execution/shell_gate.py`: Centralised shell-command safety gate, in a small protected module (``self_improvement.apply_code_patch`` never edits it).
 
-### `gui/` (66)
+### `gui/` (69)
 
 - `gui/__init__.py`: The window: chat, tabs, status bar and dialogs.
 - `gui/app.py`: ELI Launcher — hardware-aware model selector with auto-tuned parameters.
@@ -879,7 +879,7 @@ The `eli/` package: **663 Python modules** in **26 packages**, each with what it
 - `gui/main_window/_mixins/image.py`: ImageMixin: the image defaults in Settings, and what a picture asked for in the chat leaves behind.
 - `gui/main_window/_mixins/quick_actions.py`: QuickActionsMixin — 11 EliMainWindow methods (v3 GUI mixin split).
 - `gui/main_window/_mixins/screen_capture.py`: ScreenCaptureMixin — 7 EliMainWindow methods (v3 GUI mixin split).
-- `gui/main_window/_mixins/self_improve.py`: The Self-Improve tab: fix candidates, the failure record, lessons and how tasks went.
+- `gui/main_window/_mixins/self_improve.py`: The Self-Improve tab: the failure record, lessons and how tasks went.
 - `gui/main_window/_mixins/settings_model.py`: SettingsModelMixin — 46 EliMainWindow methods (v3 GUI mixin split).
 - `gui/main_window/_mixins/tabs.py`: Building the window's tabs.
 - `gui/main_window/adapters.py`: adapters — extracted from gui_eli_original.py (v3 modularisation).
@@ -900,14 +900,17 @@ The `eli/` package: **663 Python modules** in **26 packages**, each with what it
 - `gui/tabs/eli_world_tab.py`: `EliWorldTab`
 - `gui/tabs/experimental_tab.py`: `ExperimentalTab`
 - `gui/tabs/extensions_tab.py`: Extensions — everything that adds to ELI from outside it.
+- `gui/tabs/habits_panel.py`: Proactive → Habits: what ELI does for the user by itself, at a time or whenever it starts.
 - `gui/tabs/tasks_tab.py`: ELI v3 — Tasks tab.
 - `gui/tabs/training_tab.py`: ELI v3.0 — Labs ▸ Training.
+- `gui/tabs/waiting_panel.py`: Proactive → Waiting for you: everything ELI put forward and has no answer to yet (planning.waiting), each answered here.
 - `gui/widgets/__init__.py`: MKXI package marker.
 - `gui/widgets/command_bar.py`: The bar over the message box that lists the commands waiting for the owner, with Run and Dismiss.
 - `gui/widgets/eli_face.py`: ELI's animated face — a procedural 2D face that shows the tone_adaptor's emotion.
 - `gui/widgets/long_output.py`: A code block longer than the chat has room for shows its start and its end, with a line between them that brings the rest.
 - `gui/widgets/ollama_model_selector.py`: The toolbar's Ollama: [Ollama: OFF] [model ▼] [↻] [⚙].
 - `gui/widgets/ollama_setup.py`: Ollama's set-up window, the one the toolbar, the Models page and the start-up window open: whether Ollama runs, starting and stopping it, its address, the model ELI uses, and downloading models.
+- `gui/widgets/rows.py`: A list of rows as every page shows one: what it is and one line about it on the left, what to do with it on the right.
 - `gui/widgets/voice_downloader.py`: Voice library browser — ELI's Kokoro voices, by accent, gender and grade.
 
 ### `integrations/` (18)
@@ -1060,7 +1063,7 @@ The `eli/` package: **663 Python modules** in **26 packages**, each with what it
 - `perception/voice_worker_streaming.py`: Stream-aware voice worker for ELI.
 - `perception/wakeword.py`: Self-trained, fully-local wake-word detector (openWakeWord features + a custom head).
 
-### `planning/` (22)
+### `planning/` (24)
 
 - `planning/__init__.py`: What ELI does over time: goals, their steps, the agenda, habits and proposals.
 - `planning/attention_queue.py`: `attention_path`, `told_path`, `no_longer`, `append_attention`, …
@@ -1071,7 +1074,7 @@ The `eli/` package: **663 Python modules** in **26 packages**, each with what it
 - `planning/goal_models.py`: `GoalSpec`
 - `planning/goal_store.py`: `GoalStoreUnreadable`, `goal_store_path`, `load_goals`, `editing`, …
 - `planning/goal_tick.py`: `awaiting`, `ask`, `governed_goal_tick`, `pending_goal_proposals`, …
-- `planning/habits.py`: Habit learning – monitors user actions, detects patterns, and manages automation rules.
+- `planning/habits.py`: What ELI could do by itself for the user: found in what they ask for, kept as rules, switched on by their yes.
 - `planning/habits_scheduler.py`: Habit scheduler – runs in background and executes habit rules at the correct times.
 - `planning/insight_synthesis.py`: Cached, background-synthesised reflection insight.
 - `planning/jobqueue.py`: `jobs_dir`, `submit`, `list_jobs`, `get_job`, …
@@ -1083,6 +1086,8 @@ The `eli/` package: **663 Python modules** in **26 packages**, each with what it
 - `planning/proposal_models.py`: `ProposalRecord`
 - `planning/proposal_queue.py`: `queue_path`, `archive_path`, `append_record`, `append_governed_proposal`, …
 - `planning/routine_stats.py`: Time-of-day statistics for routines: circular clustering and change detection.
+- `planning/routines.py`: What the user asks for so regularly that ELI could do it by itself: at a clock time, or whenever they start.
+- `planning/waiting.py`: What ELI put forward and the user has not answered yet, from every part of it that asks: habits it could do, steps of the tasks it works through, fixes for its own code.
 - `planning/work_loop.py`: Work loop: ELI works a goal step by step, across sessions, until it is done.
 
 ### `plugins/` (33)

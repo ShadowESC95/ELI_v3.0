@@ -194,14 +194,17 @@ def scheduler_tick(now: float | None = None) -> Dict[str, Any]:
 
     if emitted > 0:
         for item in goal_tick.get("items", []):
+            if "record" not in (item.get("emit") or {}):
+                continue
             title = str(item.get("title") or item.get("goal_id") or "goal tick")
             append_attention(
                 kind="goal_tick",
-                title=f"Goal proposal emitted: {title}",
+                title=f"Waiting for your yes: {title}",
                 state="pending",
                 severity="high" if mode == "goal_driven" else "medium",
                 source="autonomy_scheduler",
-                metadata=item,
+                metadata={"goal_id": item.get("goal_id")},
+                about=f"goal:{item.get('goal_id')}",
             )
             attention_added += 1
 

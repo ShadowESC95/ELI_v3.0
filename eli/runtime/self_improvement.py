@@ -1903,7 +1903,7 @@ def candidate_lines(candidates: List[dict]) -> List[str]:
     """Each candidate as the owner reads it before saying yes or no: its number, file and what it is
     for, what the check on a copy of the tree said, and the change itself (the lines it removes with
     -, the ones it adds with +; for a whole-file candidate only the lines that differ). The one
-    wording of a candidate, in chat and in the Self-Improve panel."""
+    wording of a candidate, in chat and in Proactive → Waiting for you."""
     import difflib
     out: List[str] = []
     for c in candidates or []:

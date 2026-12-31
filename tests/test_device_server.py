@@ -401,5 +401,5 @@ def test_a_routine_suggestion_carries_the_command_and_needs_separate_days(server
     found = {(s["device"], s["command"]): s for s in home_intel.suggestions()}
     assert set(found) == {("porch", "off"), ("lamp", "brightness")}, "one afternoon is not a routine"
     off = found[("porch", "off")]
-    assert (off["hour"], off["minute"], off["days"]) == (23, 0, 4) and "turn off" in off["text"]
+    assert (off["hour"], off["minute"], off["days"]) == (23, 0, 4) and off["ask"] == "turn off the Porch Light in the Hall"
     assert found[("lamp", "brightness")]["value"] == 30

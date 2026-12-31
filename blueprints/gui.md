@@ -1,6 +1,6 @@
 # ELI GUI
 
-`eli/gui/` — 26.9k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6 desktop app (with a
+`eli/gui/` — 27.0k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6 desktop app (with a
 Qt-binding compat shim), plus a first-boot launcher and a large scientific
 "Labs" workspace.
 
@@ -48,14 +48,14 @@ flowchart TD
 | File | LOC | Role |
 |---|---:|---|
 | `app.py` | 323 | launcher, load plan for the chosen model, entry `main()` |
-| `main_window/window.py` | 896 | `EliMainWindow` and `main()`, composed from the mixins below |
+| `main_window/window.py` | 894 | `EliMainWindow` and `main()`, composed from the mixins below |
 | `main_window/_mixins/settings_model.py` | 2836 | settings pages and model loading |
-| `main_window/_mixins/chrome_io.py` | 1829 | window chrome, input/output plumbing |
-| `main_window/_mixins/tabs.py` | 1257 | builds the main tabs |
+| `main_window/_mixins/chrome_io.py` | 1830 | window chrome, input/output plumbing |
+| `main_window/_mixins/tabs.py` | 1191 | builds the main tabs |
 | `main_window/_mixins/conversation.py` | 1502 | chat turn handling; commands that need no model (`_run_now`) |
-| `main_window/_mixins/features.py` | 911 | feature toggles and panels |
+| `main_window/_mixins/features.py` | 741 | feature toggles and panels |
 | `main_window/models.py` | 203 | `LocalModelManager`, `OllamaModelManager` |
-| `main_window/adapters.py` | 106 | `CentralMemoryAdapter`, `ExecutorBridge` |
+| `main_window/adapters.py` | 96 | `CentralMemoryAdapter`, `ExecutorBridge` |
 | `main_window/widgets.py`, `_common.py` | 450, 555 | shared widgets and helpers |
 | `labs/` (16 modules) | 5.8k | the Labs sub-tabs; `report_tab.py` is the largest (3212) |
 | `panels/startup.py` | 1987 | guided first boot: hardware, model pick or download, tuning |

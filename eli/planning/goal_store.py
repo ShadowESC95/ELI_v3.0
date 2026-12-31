@@ -24,6 +24,10 @@ class GoalStoreUnreadable(RuntimeError):
     its own goal, and every other goal and task was gone."""
 
 
+OPEN = frozenset(("active", "queued", "running"))
+"""The states of a goal still being worked towards."""
+
+
 def _default_goal_store() -> Path:
     env = os.environ.get("ELI_GOAL_STORE", "").strip()
     if env:
@@ -122,7 +126,7 @@ def upsert_goal(goal: Dict[str, Any] | GoalSpec) -> GoalSpec:
 def list_active_goals() -> List[GoalSpec]:
     return [
         g for g in load_goals()
-        if g.enabled and g.status.lower() in {"active", "queued", "running"}
+        if g.enabled and g.status.lower() in OPEN
     ]
 
 

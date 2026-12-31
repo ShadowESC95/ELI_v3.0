@@ -705,7 +705,7 @@ def _weigh_reading(cur: sqlite3.Cursor, pattern_data: str, who: str, when: float
         return []
 
 
-_SEMANTIC_PATTERN_PREFIXES = ("identity.", "preference.", "project.", "research.", "interest.")
+_SEMANTIC_PATTERN_PREFIXES = ("identity.", "goal.", "preference.", "project.", "research.", "interest.")
 _SEMANTIC_PATTERN_EXCLUDE = ("preference.session",)
 
 
@@ -1090,6 +1090,9 @@ _FACT_ROUTES: tuple[tuple[str, str], ...] = (
      r"phd|thesis|dissertation|field is)\b", "research.field"),
     (r"\b(?:is (?:building|developing|working on)|project|prototype|"
      r"is writing|is designing)\b", "project.named"),
+    (r"\b(?:wants|plans|aims|hopes|intends|is trying|is saving up|would like)\s+to\s+(?!be\s+(?:asked|told|called|addressed|"
+     r"shown|spoken)\b)|\b(?:goal|aim|ambition|dream)\s+is\b|\bis (?:learning|training for|saving (?:up )?for)\b",
+     "goal.stated"),
     (r"\b(?:prefers|wants|likes it when|dislikes|hates|expects|always asks)\b",
      "preference.stated"),
     (r"\b(?:is interested in|cares about|enjoys|is a fan of|follows)\b", "interest.explicit"),
@@ -1308,6 +1311,10 @@ def _summary_section_meaningful(s: str) -> bool:
     return any(w not in empty for w in words[1:])
 
 
+_NOTHING_BUT = re.compile(r"^\W*(?:none|nothing|no)\b[^.;:]*?\b(?:beyond|besides|except(?: for)?|other than|apart from)\s+", re.I)
+"""A section answered "None explicitly stated beyond gaming (...)" says gaming: it was kept, and shown, whole."""
+
+
 def _route_summary_to_profile(cur: "sqlite3.Cursor", llm_summary: str, user_text: str = "",
                               user_id: Any = None) -> None:
     """Route the DYNAMIC 'CURRENT WORK' / 'USER PREFERENCES' the model inferred from the
@@ -1319,7 +1326,7 @@ def _route_summary_to_profile(cur: "sqlite3.Cursor", llm_summary: str, user_text
     retire_unfounded_readings(cur, reweigh=True)
     sections = {m.group(1).upper().replace(" ", "_"): m.group(2).strip()
                 for m in _SUMMARY_SECTION_RE.finditer(llm_summary)}
-    work = _clean(sections.get("CURRENT_WORK", ""), 300)
+    work = _NOTHING_BUT.sub("", _clean(sections.get("CURRENT_WORK", ""), 300))
     prefs = _clean(sections.get("USER_PREFERENCES", ""), 300)
     if _ABOUT_THIS_SOFTWARE.search(work) or (user_text and not _said_by_user(work, user_text)):
         log.debug("profile_extractor: current work is about ELI or not in the user's words, not stored: %s",
@@ -1426,7 +1433,7 @@ def _summary_prompt(transcript: str) -> str:
         "CURRENT WORK: what the user is working on in their own life or projects. "
         "Troubleshooting or criticising ELI is not their work; write 'none' for it.\n"
         "USER FACTS: durable facts about the USER that would still be true "
-        "next month — who they are, what they work on, what they care about. "
+        "next month — who they are, what they work on, what they care about, what they want to achieve. "
         "One per line, in your own words, drawn ONLY from what the USER said "
         "about themselves. Omit anything about ELI, this software, or this "
         "session's mechanics. If the user stated nothing durable, write "

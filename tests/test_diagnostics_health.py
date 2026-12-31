@@ -19,22 +19,16 @@ def test_runtime_audit_includes_health_probes():
 
 
 def test_health_probe_flags_malformed_habits(tmp_path, monkeypatch):
-    dbp = tmp_path / "user.sqlite3"
-    c = sqlite3.connect(str(dbp))
-    c.execute("CREATE TABLE habit_rules(id INTEGER PRIMARY KEY, name TEXT, command TEXT, "
-              "hour INT, minute INT, enabled INT)")
-    c.execute("INSERT INTO habit_rules(name,command,hour,minute,enabled) "
-              "VALUES('spotify','spotify',NULL,NULL,1)")
-    c.execute("INSERT INTO habit_rules(name,command,hour,minute,enabled) "
-              "VALUES('Open firefox at 09:30','firefox',9,30,1)")
-    c.commit(); c.close()
-
-    class _FM: db_path = str(dbp)
-    monkeypatch.setattr("eli.memory.get_memory", lambda: _FM())
+    from eli.memory.memory import Memory
+    mem = Memory(db_path=str(tmp_path / "user.sqlite3"))
+    mem.add_habit_rule("spotify", "spotify", 9, 0)
+    mem.add_habit_rule("Open firefox at 09:30", "open firefox", 9, 30)
+    mem.add_habit_rule("Play the news when ELI starts", "play the news", trigger="start")
+    monkeypatch.setattr("eli.memory.get_memory", lambda: mem)
     from eli.execution.executor_enhanced import _runtime_health_probes
     hp = {p["name"]: p for p in _runtime_health_probes()}
     assert hp["habit_integrity"]["ok"] is False
-    assert "un-schedulable" in hp["habit_integrity"]["detail"]
+    assert "un-schedulable" in hp["habit_integrity"]["detail"] and "1 " in hp["habit_integrity"]["detail"]
 
 
 def test_scheduler_runs_app_habit_but_skips_action_token(monkeypatch):

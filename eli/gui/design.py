@@ -195,5 +195,7 @@ QDockWidget::title {{ background: {RAISED}; padding: 6px 10px; border-bottom: 1p
 QStatusBar {{ background: {INK}; color: {MUTED}; border-top: 1px solid {LINE}; }}
 QStatusBar QLabel {{ color: {MUTED}; padding: 0 6px; }}
 QToolTip {{ background: {RAISED}; color: {TEXT}; border: 1px solid {LINE_STRONG}; border-radius: 6px; padding: 6px 8px; }}
+QFrame#eliRow {{ background: {GLASS}; border: 1px solid {HAIRLINE}; border-radius: 12px; }}
+QFrame#eliRow:hover {{ border-color: {alpha(BRAND_A, 0.35)}; }}
 QFrame#eliRail {{ background: rgba(8,12,20,0.82); border: none; border-right: 1px solid {HAIRLINE}; }}
 """

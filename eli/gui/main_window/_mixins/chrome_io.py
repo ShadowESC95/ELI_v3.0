@@ -42,6 +42,7 @@ class ChromeIoMixin:
                     ok   = data.get("ok", None)
                     icon = ("✓" if ok else "✗") if ok is not None else "⏰"
                     log.debug(f"[PROACTIVE] habit {icon} '{name}': {sugg}")
+                    self.chat_response_signal.emit(f"{icon} {name}\n\n{sugg}" if name else sugg)
                     self.proactive_suggestions_signal.emit(
                         f"<b>[habit {icon}]</b> {name}: {sugg}")
                 elif kind == "emotion_checkin":

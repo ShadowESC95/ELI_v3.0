@@ -11,7 +11,7 @@
 
 | | |
 |---|---|
-| `eli/` Python | **216,161 lines** · **663 modules** |
+| `eli/` Python | **216,412 lines** · **668 modules** |
 | `api/server.py` | **5,831 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **246** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **246** |
@@ -25,18 +25,18 @@
 
 | package | files | lines | notes |
 |---|---:|---:|---|
-| `eli/runtime/` | 102 | 35,897 | grounding, evidence, devices |
-| `eli/execution/` | 97 | 23,427 | router, executor, **43 effector modules** (229 registered actions) |
-| `eli/gui/` | 66 | 26,919 | **`main_window/`** + **`labs/`** |
+| `eli/runtime/` | 102 | 35,895 | grounding, evidence, devices |
+| `eli/execution/` | 97 | 23,423 | router, executor, **43 effector modules** (229 registered actions) |
+| `eli/gui/` | 69 | 26,951 | **`main_window/`** + **`labs/`** |
 | `eli/cognition/` | 57 | 26,698 | bus, orchestrator, inference |
 | `eli/kernel/` | 23 | 14,854 | engine + **`stages/`** + pipeline_trace |
 | `eli/perception/` | 36 | 14,962 | STT, TTS, vision, gaze |
 | `eli/core/` | 38 | 13,635 | config, netguard, paths, load plan |
-| `eli/memory/` | 12 | 10,324 | memory.py + **retrieval.py**, claims, document index |
+| `eli/memory/` | 12 | 10,321 | memory.py + **retrieval.py**, claims, document index |
 | `eli/world/` | 36 | 7,919 | world, building, games, the feed a body reads |
 | `eli/plugins/` | 33 | 6,115 | bundled plugins |
 | `eli/tools/` | 25 | 5,948 | image engine, registry |
-| `eli/planning/` | 22 | 5,403 | proactive, habits |
+| `eli/planning/` | 24 | 5,631 | proactive, habits |
 | `eli/licensing/` | 26 | 4,657 | licence keys, trial, tiers, activation |
 | `eli/learning/` | 12 | 3,454 | LoRA pipeline |
 | `eli/integrations/` | 18 | 4,145 | Ollama, MCP, media |
@@ -54,9 +54,9 @@ Largest single modules:
 
 ```
  5,247  eli/kernel/engine.py
- 4,246  eli/execution/executor_enhanced.py
+ 4,255  eli/execution/executor_enhanced.py
     11  eli/execution/router_enhanced.py
- 4,612  eli/memory/memory.py
+ 4,609  eli/memory/memory.py
  3,445  eli/cognition/agent_bus.py
  3,417  eli/cognition/gguf_inference.py
 ```

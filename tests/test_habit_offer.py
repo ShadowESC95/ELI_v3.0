@@ -212,65 +212,32 @@ def test_an_app_that_is_not_here_is_said_to_be_not_here(monkeypatch):
     assert _h_open_file_system("OPEN_FILE_SYSTEM", {"path": "a folder that is not here"})["found"] is False
 
 
-class _Rules:
-    """A memory whose habit rules were offered and answered: `answers` maps rule id -> enabled."""
-
-    def __init__(self, answers, habits=()):
-        self.answers, self.habits = dict(answers), list(habits)
-
-    def get_habit_rules(self, enabled_only=False):
-        return [{"id": rid, "enabled": on} for rid, on in self.answers.items()]
-
-    def get_detected_habits(self, min_count=3, limit=10):
-        return [h for h in self.habits if h["count"] >= min_count][:limit]
-
-
-@pytest.mark.parametrize("answers,bar", [({}, 8), ({1: False, 2: False, 3: False}, 32),
-                                         ({1: True, 2: True, 3: True}, 2), ({1: True, 2: False}, 8)])
-def test_the_offer_bar_follows_how_the_owner_answered_earlier_offers(tmp_artifacts, answers, bar):
-    """It was a fixed 8 uses whatever the owner had said to ELI's offers before."""
-    for rid in answers:
+def test_the_chance_of_a_yes_follows_the_answers_to_earlier_offers(tmp_artifacts, tmp_memory):
+    """How regular a routine must be, and how long ELI waits between suggestions, come from it."""
+    assert H.says_yes(tmp_memory) == 0.5
+    rules = [tmp_memory.add_habit_rule(f"rule {n}", f"open the news {n}", 8, n, enabled=False) for n in range(3)]
+    for rid in rules[:2]:
         H.mark_offered(rid)
-    assert H.offer_threshold(_Rules(answers)) == bar
+    assert H.offer_answers(tmp_memory) == (0, 2) and H.says_yes(tmp_memory) == 0.25
+    tmp_memory.set_habit_rule_enabled(rules[0], True)
+    tmp_memory.set_habit_rule_enabled(rules[1], True)
+    assert H.offer_answers(tmp_memory) == (2, 0) and H.says_yes(tmp_memory) == 0.75
+    H.mark_offered(rules[2])
+    H.offer_habit(rules[2], "rule 2", 8, 2, "open the news 2")
+    assert H.offer_answers(tmp_memory) == (2, 0), "the offer still waiting is no answer"
 
 
-def test_the_offer_still_waiting_is_not_counted_as_an_answer(tmp_artifacts):
-    for rid in (1, 2):
-        H.mark_offered(rid)
-    H.offer_habit(2, "Open the news at 08:00", 8, 0, "open the news")
-    assert H.offer_answers(_Rules({1: True, 2: False})) == (1, 0)
-
-
-def test_an_action_that_fails_more_than_it_works_goes_to_repair_not_to_an_offer(tmp_artifacts):
-    """A run of failed plays was offered to be 'streamlined'."""
+def test_actions_that_fail_more_than_they_work_go_to_repair_however_many_are_used_more(tmp_artifacts, tmp_memory):
+    """Failed plays were offered to be "streamlined"; then only the five most used actions were looked at."""
     from eli.planning.goal_autogenesis import _candidates_from_patterns
     from eli.planning.proactive_daemon import ProactiveDaemon
-    for rid in (1, 2, 3):
-        H.mark_offered(rid)
+    for n in range(6):
+        _uses(tmp_memory, f"READ_FILE_{n}", True, 12 - n)
+    _uses(tmp_memory, "PLAY_MEDIA", False, 6)
+    _uses(tmp_memory, "PLAY_MEDIA", True, 2)
     daemon = ProactiveDaemon.__new__(ProactiveDaemon)
-    daemon.user_mem = _Rules({1: True, 2: True, 3: True}, habits=[
-        {"name": "PLAY_MEDIA", "count": 9, "failed": 20}, {"name": "SCREENSHOT", "count": 9, "failed": 1},
-        {"name": "OPEN_NEWS", "count": 3, "failed": 0}, {"name": "TIME", "count": 1, "failed": 0}])
-    found = daemon._frequent_behaviour_patterns()
-    assert [(p["type"], p.get("behavior") or p.get("error")) for p in found] == [
-        ("recurring_error", "PLAY_MEDIA fails more often than it works"),
-        ("frequent_behavior", "SCREENSHOT"), ("frequent_behavior", "OPEN_NEWS")]
-    goals = _candidates_from_patterns(found + [{"type": "recurring_error", "error": "x", "count": 1}])
-    kinds = sorted((g["kind"], g["key"]) for g in goals)
-    assert ("recurring_error", "PLAY_MEDIA fails more often than it works") in kinds
-    assert {kind for kind, _ in kinds} == {"recurring_error"}, "a frequent action is the habit offer's, not a goal"
-
-
-def test_every_habit_of_the_window_is_weighed_not_the_first_five(tmp_artifacts):
-    """The daemon read the five most used habits only: a sixth that failed more often than it worked
-    never reached repair, and a sixth past the offer bar was never offered."""
-    from eli.planning.proactive_daemon import ProactiveDaemon
-    for rid in (1, 2, 3):
-        H.mark_offered(rid)
-    daemon = ProactiveDaemon.__new__(ProactiveDaemon)
-    used = [{"name": f"OPEN_APP_{n}", "count": 40 - n, "failed": 0} for n in range(5)]
-    daemon.user_mem = _Rules({1: True, 2: True, 3: True}, habits=used + [
-        {"name": "SET_TIMER", "count": 3, "failed": 9}, {"name": "OPEN_NEWS", "count": 2, "failed": 0}])
-    found = {(p["type"], p.get("behavior") or p.get("error")) for p in daemon._frequent_behaviour_patterns()}
-    assert ("recurring_error", "SET_TIMER fails more often than it works") in found
-    assert ("frequent_behavior", "OPEN_NEWS") in found
+    daemon.user_mem = tmp_memory
+    found = daemon._failing_actions()
+    assert [(p["error"], p["count"], p["suggestion"]) for p in found] == [
+        ("PLAY_MEDIA fails more often than it works", 6, "Play media failed 6 of its last 8 uses")]
+    assert [g["kind"] for g in _candidates_from_patterns(found)] == ["recurring_error"]

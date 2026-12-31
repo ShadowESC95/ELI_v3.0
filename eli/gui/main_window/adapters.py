@@ -82,25 +82,15 @@ class CentralMemoryAdapter:
     def get_habit_rules(self, enabled_only: bool = True) -> List[Dict[str, Any]]:
         return self._mem.get_habit_rules(enabled_only)
 
-    def add_habit_rule(self, name: str, command: str, hour: int, minute: int,
-                       days: list = None, enabled: bool = True) -> int:
-        return self._mem.add_habit_rule(name, command, hour, minute, days, enabled=enabled)
+    def add_habit_rule(self, name: str, command: str, hour: int = None, minute: int = None,
+                       days: list = None, enabled: bool = True, trigger: str = "") -> int:
+        return self._mem.add_habit_rule(name, command, hour, minute, days, enabled=enabled, trigger=trigger)
 
     def update_habit_rule(self, rule_id: int, **fields) -> bool:
         return self._mem.update_habit_rule(rule_id, **fields)
 
-    def delete_habit_rule(self, rule_id: int) -> None:
-        conn = self._mem._get_connection()
-        try:
-            conn.execute("DELETE FROM habit_rules WHERE id = ?", (rule_id,))
-            conn.commit()
-        finally:
-            conn.close()
+    def delete_habit_rule(self, rule_id: int) -> bool:
+        return self._mem.delete_habit_rule(rule_id)
 
-    def toggle_habit_rule(self, rule_id: int, enabled: bool) -> None:
-        conn = self._mem._get_connection()
-        try:
-            conn.execute("UPDATE habit_rules SET enabled = ? WHERE id = ?", (1 if enabled else 0, rule_id))
-            conn.commit()
-        finally:
-            conn.close()
+    def toggle_habit_rule(self, rule_id: int, enabled: bool) -> bool:
+        return self._mem.set_habit_rule_enabled(rule_id, enabled)

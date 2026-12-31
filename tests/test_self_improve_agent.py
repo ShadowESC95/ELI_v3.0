@@ -440,44 +440,6 @@ def test_a_declined_candidate_is_kept_and_never_applied_and_one_waiting_is_the_o
     assert which["awaiting"]["command"] == "approve candidate {answer}"
 
 
-def test_the_self_improve_panel_lists_the_waiting_candidates_and_approves_through_the_same_action(monkeypatch):
-    """The window could not see or decide a fix candidate: approving one needed the chat. The panel
-    lists the same candidates in the same words and its Approve and Decline run APPROVE_CANDIDATE."""
-    import threading
-    from types import SimpleNamespace
-    from PySide6.QtWidgets import QApplication
-    QApplication.instance() or QApplication([])
-    from eli.gui.main_window._mixins.self_improve import SelfImproveMixin
-    from eli.gui.main_window._mixins.tabs import TabsMixin
-    import eli.execution.executor_enhanced as EX
-    waiting = [{"id": 7, "file": "eli/a.py", "description": "f returns the count", "old": "x = 1\n",
-                "new": "x = 2\n", "status": "proposed", "verdict": None}]
-    decided, said = [], []
-    monkeypatch.setattr(SI, "get_self_improvement", lambda: SimpleNamespace(waiting_candidates=lambda: list(waiting)))
-    monkeypatch.setattr(EX, "execute", lambda action, args=None: decided.append((action, args)) or {"content": "done"})
-
-    class _Now(threading.Thread):
-        def start(self):
-            self.run()
-    monkeypatch.setattr(threading, "Thread", _Now)
-
-    class _Panel(SelfImproveMixin, TabsMixin):
-        def __init__(self):
-            self.self_improve_candidates_signal = SimpleNamespace(emit=self._update_candidates)
-            self.self_improve_improvements_signal = SimpleNamespace(emit=said.append)
-    panel = _Panel()
-    widget = panel._build_self_improve_panel()
-    assert panel.candidates_list.count() == 1 and "#7 eli/a.py" in panel.candidates_list.item(0).text()
-    panel.candidates_list.setCurrentRow(0)
-    assert "+x = 2" in panel.candidate_display.toPlainText()
-    panel._si_approve_candidate()
-    panel.candidates_list.setCurrentRow(0)
-    panel._si_decline_candidate()
-    assert decided == [("APPROVE_CANDIDATE", {"candidate_ids": [7], "decision": "approve"}),
-                       ("APPROVE_CANDIDATE", {"candidate_ids": [7], "decision": "decline"})]
-    assert widget is not None and said[0].startswith("Learned so far:") and said[1:] == ["done", "done"]
-
-
 def test_a_failure_in_a_file_too_long_for_the_window_still_gets_a_fix_the_owner_can_say_yes_to(fresh_engine, contained, workspace, tmp_path, monkeypatch):
     """The agent was asked for a corrected implementation of the code around the line, which is no change to a file: a
     failure in the executor, the router or the engine never had a fix to approve, and the same two were tried each time."""

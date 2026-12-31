@@ -50,7 +50,7 @@ ROOM_OF = {
     "claim": "evidence_wall",
     "surprise": "anomaly_room", "conflict": "anomaly_room",
     "action": "debug_basement",
-    "route": "core_room", "act": "core_room",
+    "route": "core_room", "act": "core_room", "offer": "core_room",
     "proposal": "upgrade_bay", "diagnosis": "upgrade_bay", "lesson": "upgrade_bay",
     "note": "evidence_wall",
 }

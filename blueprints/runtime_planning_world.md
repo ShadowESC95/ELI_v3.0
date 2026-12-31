@@ -36,10 +36,10 @@ the live system:
 > the prime consolidation target — it should collapse to a handful of well-named
 > modules with clear ownership of "who produces the final string."
 
-## Planning / proactive (`eli/planning/`, 5.4k LOC)
+## Planning / proactive (`eli/planning/`, 5.6k LOC)
 
 Background cognition + goal/queue machinery:
-- `proactive_daemon.py` (1.4k) — the **self-improvement / proactive** loop. Uses
+- `proactive_daemon.py` (1.2k) — the **self-improvement / proactive** loop. Uses
   a two-DB split: reads user-facing memory/conversation from the **user DB**,
   writes proactive observations/improvements/errors to the **agent DB** (keeps
   ELI's own machinations out of user recall). Background thread.

@@ -5,8 +5,8 @@ Turns raw device usage into things ELI can actually use:
                       "what do you know about me" reflects how you use your home.
   • home_context()  — a short snapshot (connection, what's on, your usual habits) that
                       ELI's awareness can inject so it *knows* the state of your home.
-  • suggestions()   — proactive automation ideas derived from usage ("you usually turn
-                      the desk lamp on around 20:00 — automate it?").
+  • suggestions()   — routines read from how the devices are used, which habit detection
+                      offers like any other (planning/habits.detect_habits).
 
 All best-effort: never raises into callers, degrades cleanly with no devices.
 """
@@ -95,51 +95,42 @@ _DOING = {"on": "turn on", "off": "turn off", "toggle": "switch", "brightness": 
           "set_brightness": "set the brightness of", "set": "set"}
 
 
-def suggestions(min_days: int = 3, days: int = 14) -> List[Dict[str, Any]]:
-    """Proactive automation ideas from usage patterns: one per routine, a command given to a device
-    around the same time on at least `min_days` separate days (eli/planning/routine_stats, the
-    routine test the app habits use). Each: {device, name, room, command, value, hour, minute, days,
-    text}. Uses were counted per device across every command, and the suggestion carried none, so a
-    lamp switched OFF most nights at 23:00 was offered, and accepted, as an automation turning it ON."""
+def suggestions(min_days: int = 3, days: float = 14) -> List[Dict[str, Any]]:
+    """What the user does with a device around the same time again and again (routines.clock_routine, the test every
+    habit goes by), one per command: {device, name, room, command, value, hour, minute, days, weekdays, share, ask, why}.
+    Uses were counted per device across every command, and the suggestion carried none, so a lamp switched OFF most
+    nights at 23:00 was offered, and accepted, as an automation turning it ON."""
     srv = _server()
     if srv is None:
         return []
     from collections import Counter, defaultdict
     from datetime import datetime
-    from eli.planning import routine_stats as rs
+    from eli.planning import routine_stats as rs, routines
     out: List[Dict[str, Any]] = []
     try:
-        by_command: Dict[tuple, list] = defaultdict(list)
-        info: Dict[str, Dict[str, Any]] = {}
+        uses: Dict[tuple, list] = defaultdict(list)
+        active, info = set(), {}
         for r in srv.usage_events(days):
+            key = (str(r.get("id") or ""), str(r.get("command") or "").lower())
             try:
                 when = datetime.fromtimestamp(float(r.get("ts") or 0))
             except (OverflowError, OSError, ValueError):
                 continue
-            key = (str(r.get("id") or ""), str(r.get("command") or "").lower())
-            if not key[0] or not key[1]:
-                continue
-            by_command[key].append((rs.minute_of_day(when.hour, when.minute), when.date().toordinal(),
-                                    r.get("value")))
-            info[key[0]] = {"name": r.get("name") or key[0], "room": r.get("room") or ""}
-        for (device, command), uses in by_command.items():
-            for cluster in rs.cluster_times([(m, d) for m, d, _v in uses]):
-                if cluster.distinct_days < int(min_days):
-                    continue
-                hour, minute = rs.to_hour_minute(int(round(cluster.centre)))
-                values = Counter(v for m, _d, v in uses if v is not None and m in cluster.minutes)
-                value = values.most_common(1)[0][0] if values else None
-                name, room = info[device]["name"], info[device]["room"]
-                where = f" in the {room}" if room else ""
-                doing = _DOING.get(command, command)
-                setting = f" to {value}" if value is not None else ""
-                out.append({
-                    "device": device, "name": name, "room": room, "command": command, "value": value,
-                    "hour": int(hour), "minute": int(minute), "days": int(cluster.distinct_days),
-                    "text": f"You usually {doing} the {name}{where}{setting} around {hour:02d}:{minute:02d} "
-                            f"(on {cluster.distinct_days} days lately). Want ELI to automate it?",
-                })
+            if all(key):
+                active.add(when.date().toordinal())
+                uses[key].append((rs.minute_of_day(when.hour, when.minute), when.date().toordinal(), r.get("value")))
+                info[key[0]] = (r.get("name") or key[0], r.get("room") or "")
+        for (device, command), used in uses.items():
+            values = Counter(v for _, _, v in used if v is not None)
+            value = values.most_common(1)[0][0] if values else None
+            name, room = info[device]
+            ask = (f"{_DOING.get(command, command)} the {name}" + (f" in the {room}" if room else "")
+                   + (f" to {value}" if value is not None else ""))
+            for routine in routines.clock_routine([(m, d) for m, d, _ in used], active, int(min_days), int(min_days)):
+                hour, minute = rs.to_hour_minute(int(round(routine.minute)))
+                out.append({"device": device, "name": name, "room": room, "command": command, "value": value,
+                            "hour": hour, "minute": minute, "days": routine.done, "weekdays": routine.weekdays,
+                            "share": routine.share, "ask": ask, "why": routine.why()})
     except Exception:
         log.debug("home_intel: suggestions failed", exc_info=True)
-    out.sort(key=lambda s: s["days"], reverse=True)
-    return out[:6]
+    return sorted(out, key=lambda s: -s["share"])

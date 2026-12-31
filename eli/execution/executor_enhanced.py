@@ -308,8 +308,8 @@ def _runtime_health_probes() -> List[Dict[str, Any]]:
         c = _s.connect(str(dbp))
         try:
             bad = c.execute(
-                "SELECT COUNT(*) FROM habit_rules WHERE enabled=1 AND (hour IS NULL "
-                "OR minute IS NULL OR TRIM(LOWER(command))=TRIM(LOWER(name)))").fetchone()[0]
+                "SELECT COUNT(*) FROM habit_rules WHERE enabled=1 AND (((hour IS NULL OR minute IS NULL) "
+                "AND COALESCE(trigger_phrase, '') = '') OR TRIM(LOWER(command))=TRIM(LOWER(name)))").fetchone()[0]
             tot = c.execute("SELECT COUNT(*) FROM habit_rules WHERE enabled=1").fetchone()[0]
         finally:
             c.close()
@@ -2537,6 +2537,9 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             for w in waiting:
                 _obj = str(w.get("objective") or "").strip()
                 lines.append(f"• [waiting for your yes] {w.get('title') or '(goal)'}" + (f" — {_obj}" if _obj else ""))
+            from eli.planning import waiting as _asked_of_you
+            habits = _asked_of_you.habits()
+            lines += [f"• [waiting for your yes] “{h['title']}”: {h['detail']}" for h in habits]
             _asked = {str(w.get("goal_id") or "") for w in waiting} - {""}
             try:
                 from eli.planning.goal_store import load_goals
@@ -2571,6 +2574,12 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
             else:
                 msg = ("No active proposals right now — I form them from your recurring "
                        "behaviour, recurring errors, and my own code health as signals build up.")
+            if habits and not waiting:
+                from eli.memory import get_memory as _gm
+                from eli.planning.habits import offer_habit
+                rule = next(r for r in _gm().get_habit_rules(enabled_only=False) if r["id"] == habits[0]["id"])
+                offer_habit(rule["id"], rule["name"], rule["hour"], rule["minute"], rule["command"])
+                msg += f"\n\nShall I do “{rule['command']}” for you? (yes/no)"
             if waiting:
                 try:
                     from eli.runtime.pending_proposal import offer_goal_proposals

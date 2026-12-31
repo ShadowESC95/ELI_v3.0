@@ -287,61 +287,6 @@ class TabsMixin:
         self.save_settings(silent=True)
         self.load_model()
 
-    def _build_habits_panel(self) -> QWidget:
-        """Habits management panel used inside the proactive workspace."""
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-
-        header = QLabel("⏰ Habits Scheduler")
-        header.setStyleSheet("font-size: 13px; font-weight: bold; padding: 6px;")
-        layout.addWidget(header)
-
-        toolbar = QHBoxLayout()
-        refresh_btn = QPushButton("🔄 Refresh")
-        refresh_btn.clicked.connect(self.refresh_habit_list)
-        toolbar.addWidget(refresh_btn)
-
-        add_btn = QPushButton("➕ Add Habit")
-        add_btn.clicked.connect(self.add_habit_rule)
-        toolbar.addWidget(add_btn)
-
-        edit_btn = QPushButton("✏️ Edit Selected")
-        edit_btn.clicked.connect(self.edit_habit_rule)
-        toolbar.addWidget(edit_btn)
-
-        delete_btn = QPushButton("🗑️ Delete Selected")
-        delete_btn.clicked.connect(self.delete_habit_rule)
-        toolbar.addWidget(delete_btn)
-
-        toolbar.addStretch()
-        layout.addLayout(toolbar)
-
-        hint = QLabel("💡 Habits ELI suggests start OFF (Status: Suggested). Tick "
-                      "“Enabled” to approve & activate one. Use Add/Edit to manage "
-                      "them yourself.")
-        hint.setWordWrap(True)
-        hint.setStyleSheet("color:#88909c;font-size:10px;padding:2px 6px;")
-        layout.addWidget(hint)
-
-        self.habit_table = QTableWidget()
-        self.habit_table.setColumnCount(7)
-        self.habit_table.setHorizontalHeaderLabels(
-            ["ID", "Name", "Command", "Time", "Days", "Status", "Enabled"])
-        self.habit_table.horizontalHeader().setStretchLastSection(True)
-        select_rows = getattr(
-            getattr(QAbstractItemView, "SelectionBehavior", QAbstractItemView),
-            "SelectRows",
-        )
-        self.habit_table.setSelectionBehavior(select_rows)
-        self.habit_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        layout.addWidget(self.habit_table)
-
-        self.habit_info = QLabel("")
-        layout.addWidget(self.habit_info)
-
-        self.refresh_habit_list()
-        return widget
-
     def _build_self_improve_panel(self) -> QWidget:
         widget = QWidget()
         layout = QVBoxLayout(widget)
@@ -366,23 +311,6 @@ class TabsMixin:
         run_btn.clicked.connect(self._si_run_cycle)
         imp_layout.addWidget(run_btn)
         layout.addWidget(imp_group)
-        cand_group = QGroupBox('Fix candidates waiting for your yes')
-        cand_layout = QVBoxLayout(cand_group)
-        self.candidates_list = QListWidget()
-        self.candidates_list.currentItemChanged.connect(self._si_show_candidate)
-        cand_layout.addWidget(self.candidates_list)
-        self.candidate_display = QTextEdit()
-        self.candidate_display.setReadOnly(True)
-        cand_layout.addWidget(self.candidate_display)
-        cand_row = QHBoxLayout()
-        for label, slot in (('Approve', self._si_approve_candidate), ('Decline', self._si_decline_candidate),
-                            ('Refresh', self._si_refresh_candidates)):
-            btn = QPushButton(label)
-            btn.clicked.connect(slot)
-            cand_row.addWidget(btn)
-        cand_layout.addLayout(cand_row)
-        layout.addWidget(cand_group)
-        self._si_refresh_candidates()
         self._si_run_cycle(diagnose=False)
         return widget
 
@@ -461,7 +389,14 @@ class TabsMixin:
         hdr_row.addWidget(self._proactive_toggle_btn)
         layout.addLayout(hdr_row)
 
+        from eli.gui.tabs.habits_panel import HabitsPanel
+        from eli.gui.tabs.waiting_panel import WaitingPanel
         proactive_tabs = QTabWidget()
+        self.waiting_panel = WaitingPanel()
+        proactive_tabs.addTab(self.waiting_panel, "Waiting for you")
+        self.waiting_panel.counted.connect(lambda n: proactive_tabs.setTabText(
+            proactive_tabs.indexOf(self.waiting_panel), f"Waiting for you ({n})" if n else "Waiting for you"))
+        proactive_tabs.addTab(HabitsPanel(self.memory_system, self.status_signal.emit), "⏰ Habits")
         suggestions_widget = QWidget()
         suggestions_layout = QVBoxLayout(suggestions_widget)
         self.suggestions_display = QTextEdit()
@@ -492,7 +427,6 @@ class TabsMixin:
         analyze_btn.clicked.connect(self.analyze_context)
         insights_layout.addWidget(analyze_btn)
         proactive_tabs.addTab(insights_widget, "🔬 Insights")
-        proactive_tabs.addTab(self._build_habits_panel(), "⏰ Habits")
         proactive_tabs.addTab(self._build_self_improve_panel(), "🔧 Self-Improve")
         proactive_tabs.addTab(self._build_memory_panel(), "🧠 Memory")
         layout.addWidget(proactive_tabs)

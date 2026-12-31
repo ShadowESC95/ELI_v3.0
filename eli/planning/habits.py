@@ -1,10 +1,8 @@
-"""
-Habit learning – monitors user actions, detects patterns, and manages automation rules.
-Uses unified user memory.
-"""
+"""What ELI could do by itself for the user: found in what they ask for, kept as rules, switched on by their yes."""
 
 import json
-from collections import Counter, defaultdict
+import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 import hashlib
@@ -59,8 +57,6 @@ def mark_offered(rule_id: int) -> None:
     except OSError:
         log.warning("the habits offered were not saved: the offer may be made again", exc_info=True)
 
-OFFER_PRIOR_USES = 8
-
 
 def offer_answers(mem) -> tuple:
     """(yes, no): how the owner answered the habit offers ELI made. A rule they said yes to was switched
@@ -86,15 +82,10 @@ def offer_answers(mem) -> tuple:
     return yes, no
 
 
-def offer_threshold(mem) -> int:
-    """The uses of an action, in the owner's own recent window, at which ELI offers to streamline it:
-    OFFER_PRIOR_USES scaled by the odds that they say no to such an offer, read from their answers
-    (offer_answers, Laplace-smoothed, so with none it is the prior). Saying yes to most makes ELI
-    offer sooner; saying no to most, only for what they do a great deal."""
-    import math
+def says_yes(mem) -> float:
+    """The chance that they say yes to the next offer, from their answers so far (Laplace: a half with none)."""
     yes, no = offer_answers(mem)
-    p_yes = (yes + 1) / (yes + no + 2)
-    return max(1, math.ceil(OFFER_PRIOR_USES * (1 - p_yes) / p_yes))
+    return (yes + 1) / (yes + no + 2)
 
 
 def _extract_hour_minute(ts):
@@ -142,144 +133,114 @@ def _extract_day_key(ts):
         return None
 
 
-def detect_habits(days: int = 14, min_occurrences: int = 3, min_days: int = 3):
-    """
-    Analyze habit events to detect repeated behavior.
-
-    App launches create time-based automation rules; other repeated patterns become observations.
-    With real timestamps, an (app, hour) pattern must recur on >= ``min_days`` separate calendar
-    days; dateless events fall back to the raw >= ``min_occurrences`` count.
-    """
+def detect_habits(days: float = 0, min_occurrences: int = 3, min_days: int = 3):
+    """What the user asks for again and again in the last `days` (0: one of their memory half-lives), as disabled rules
+    waiting for their yes (routines.find), and as observations of what repeats."""
+    from eli.planning import routines
     mem = get_memory()
     try:
-        if hasattr(mem, "purge_invalid_habit_rules"):
-            mem.purge_invalid_habit_rules()
+        mem.purge_invalid_habit_rules()
     except Exception:
         log.debug("suppressed exception", exc_info=True)
+    days = float(days or mem.adaptive_half_life())
     events = mem.get_habit_events(event_type=None, days=days)
+    turns = mem.get_recent_conversation(limit=None, since=time.time() - days * 86400.0, role="user")
+    is_noise = lambda action: action in mem._HABIT_NOISE_EXACT or bool(mem._HABIT_NOISE_RE.search(action))
+    summary = {"suggested": 0, "shifts": [], "lapsed": []}
 
-    obs = defaultdict(list)
-    active_days = set()
-    behavior_counts = Counter()
-    behavior_examples = {}
+    made, active = routines.requests_made(events, is_noise)
+    at = lambda minute: "%02d:%02d" % _rs.to_hour_minute(minute)
+    for request in made.values():
+        dated = [(m, d) for m, d, _ in request.uses if d is not None]
+        moved = _rs.detect_shift(dated)
+        lapsed = not moved and _rs.detect_lapse({d for _, d in dated}, active)
+        if not (moved or lapsed):
+            continue
+        does = request.label or routines.asked_as(turns, request.action, request.uses[-1][2], request.read_by)
+        if not does:
+            continue
+        summary["shifts" if moved else "lapsed"].append(does)
+        _note_routine_change(mem, "shift" if moved else "lapse", does, request.command,
+                             f"The user's “{does}” used to come around {at(moved['old'])} and lately comes around "
+                             f"{at(moved['new'])}." if moved else
+                             f"The user's “{does}” came most days they were active and has not lately.")
 
-    for e in events:
-        if not isinstance(e, dict):
-            try:
-                e = dict(e)
-            except (TypeError, ValueError):
-                continue
-        ts = e.get("timestamp")
-        details = e.get("details") or {}
-        if isinstance(details, str):
-            import json as _json
-            try:
-                details = _json.loads(details)
-            except Exception:
-                details = {}
-        if not isinstance(details, dict):
-            details = {}
-        etype = str(e.get("event_type") or details.get("event_type") or "").strip()
-        ts = e.get("timestamp")
-        _any_day = _extract_day_key(ts)
-        if _any_day is not None:
-            active_days.add(_any_day)
+    from eli.runtime.home_intel import suggestions as at_home
+    bar = 1 - says_yes(mem)
+    found = [(r.label, r.command, routine.minute, routine.weekdays, routine.trigger, routine.why())
+             for r, routine in routines.find(events, turns, bar=bar, min_days=int(min_days),
+                                             min_uses=int(min_occurrences), is_noise=is_noise)]
+    found += [(h["ask"][:1].upper() + h["ask"][1:], h["ask"], _rs.minute_of_day(h["hour"], h["minute"]), h["weekdays"], "",
+               h["why"]) for h in at_home(min_days=int(min_days), days=days) if h["share"] >= bar]
+    for label, command, minute, on, trigger, why in found:
+        if suggest_habit(mem, label, command, minute=None if minute is None else int(minute) // 5 * 5, days=on,
+                         trigger=trigger, why=why):
+            summary["suggested"] += 1
 
-        action = str(details.get("action") or details.get("command") or details.get("cmd") or etype or "").strip().upper()
-        subject = str(
-            details.get("path")
-            or details.get("target")
-            or details.get("name")
-            or details.get("app")
-            or details.get("topic")
-            or ""
-        ).strip()
+    _write_behavior_observations(mem, *_repeated(events), min_occurrences)
+    return summary
+
+
+def suggest_habit(mem, label: str, command: str, *, minute=None, days=None, trigger: str = "", why: str = "") -> int:
+    """Keep a request ELI could run by itself as a disabled rule, for the user to say yes to. 0 when a rule for it at
+    that time is there already, switched on, off or declined."""
+    from eli.planning.routines import when_in_words
+    hour, minute = (None, None) if trigger else _rs.to_hour_minute(minute)
+    for rule in mem.get_habit_rules(enabled_only=False):
+        if (rule["command"].casefold() == command.casefold() and rule["trigger"] == trigger
+                and (trigger or _rs.circular_distance(_rs.minute_of_day(rule["hour"], rule["minute"]),
+                                                      _rs.minute_of_day(hour, minute)) <= _rs.CLUSTER_GAP_MIN)):
+            return 0
+    name = f"{label}, " + when_in_words({"hour": hour, "minute": minute, "days": days, "trigger": trigger})
+    log.info("[HABIT] suggested, waiting for a yes: %s (%s)", name, why)
+    rule_id = mem.add_habit_rule(name, command, hour, minute, days, enabled=False, trigger=trigger, why=why)
+    from eli.cognition import thoughts
+    thoughts.record("offer", name, why=[why] if why else None, chance=says_yes(mem), decision="proposed", subject=command,
+                    ref=f"habit:{rule_id}")
+    return rule_id
+
+
+def next_offer(mem):
+    """The oldest suggested rule the user was not asked about yet, as the question to ask: {rule_id, name, suggestion,
+    ...}; its answer is waited for from then on. None when there is none, or something else waits for an answer."""
+    from eli.planning.routines import when_in_words
+    from eli.runtime.pending_proposal import get_follow_up
+    if get_follow_up() is not None:
+        return None
+    for rule in mem.get_habit_rules(enabled_only=False):
+        if rule["enabled"] or was_offered(rule["id"]) or rule["command"].casefold() == rule["name"].casefold():
+            continue
+        offer_habit(rule["id"], rule["name"], rule["hour"], rule["minute"], rule["command"])
+        mark_offered(rule["id"])
+        why = rule["why"][:1].upper() + rule["why"][1:]
+        return {"rule_id": rule["id"], "name": rule["name"], "hour": rule["hour"], "minute": rule["minute"],
+                "suggestion": f"I could do this for you {when_in_words(rule)}: “{rule['command']}”. "
+                              + (f"{why}. " if why else "") + "Shall I? (yes/no)"}
+    return None
+
+
+def _repeated(events) -> tuple:
+    """(how often each thing happened, an example of each) for the observations."""
+    counts, examples = Counter(), {}
+    for event in events:
+        details = event.get("details")
+        details = details if isinstance(details, dict) else {}
+        etype = str(event.get("event_type") or "").strip()
+        action = str(details.get("action") or details.get("command") or details.get("cmd") or etype).strip().upper()
+        subject = str(details.get("path") or details.get("target") or details.get("name") or details.get("app")
+                      or details.get("topic") or "").strip()
         ok = details.get("ok")
         outcome = "failed" if ok is False or str(details.get("outcome") or "").lower() == "failed" else "ok" if ok is True else ""
         if action:
             key = (etype or "event", action, subject[:120], outcome)
-            behavior_counts[key] += 1
-            behavior_examples.setdefault(key, details)
-
-        app = details.get("app")
-        cmd = details.get("cmd")
-
-        if etype != "app_launch" or not app:
-            continue
-
-        if isinstance(cmd, list):
-            command = " ".join(str(x) for x in cmd)
-        elif cmd is None:
-            command = str(app)
-        else:
-            command = str(cmd)
-
-        hm = _extract_hour_minute(ts)
-        if hm is None:
-            continue
-        hour, minute = hm
-        obs[(str(app), command)].append((_rs.minute_of_day(hour, minute), _extract_day_key(ts)))
-
-    existing_rules = mem.get_habit_rules(enabled_only=False)
-    summary = {"suggested": 0, "shifts": [], "lapsed": []}
-
-    for (app, command), points in obs.items():
-        _dated = [(m, d) for m, d in points if d is not None]
-        _fmt = lambda mins: "%02d:%02d" % _rs.to_hour_minute(mins)
-        try:
-            _shift = _rs.detect_shift(_dated)
-            if _shift:
-                summary["shifts"].append((app, _shift))
-                _note_routine_change(mem, "shift", app, command,
-                                     f"You used to open {app} around {_fmt(_shift['old'])} and lately around {_fmt(_shift['new'])}.")
-            elif _rs.detect_lapse({d for _, d in _dated}, active_days):
-                summary["lapsed"].append(app)
-                _note_routine_change(mem, "lapse", app, command,
-                                     f"You used to open {app} most days you were active and have not lately.")
-        except Exception:
-            log.debug("routine change check failed", exc_info=True)
-
-    for app, command, cluster in [(a, c, cl) for (a, c), pts in obs.items() for cl in _rs.cluster_times(pts)]:
-        if cluster.distinct_days:
-            if cluster.distinct_days < int(min_days):
-                continue
-        elif len(cluster.minutes) < int(min_occurrences):
-            continue
-
-        _mid = int(round(cluster.centre))
-        _mid = _mid + 5 if _mid % 60 == 0 else ((_mid + 4) // 5) * 5
-        hour, minute = _rs.to_hour_minute(_mid)
-
-        name = f"Open {app} at {hour:02d}:{minute:02d}"
-
-        exists = False
-        for rule in existing_rules:
-            if not isinstance(rule, dict):
-                try:
-                    rule = dict(rule)
-                except (TypeError, ValueError):
-                    continue
-            if (
-                rule.get("name") == name
-                and rule.get("command") == command
-                and rule.get("hour") == hour
-                and rule.get("minute") == minute
-            ):
-                exists = True
-                break
-
-        if not exists:
-            mem.add_habit_rule(name, command, hour, minute, None, enabled=False)
-            summary["suggested"] += 1
-            log.debug(f"[HABIT] Suggested (disabled) rule created — awaiting approval: {name}")
-
-    _write_behavior_observations(mem, behavior_counts, behavior_examples, min_occurrences)
-    return summary
+            counts[key] += 1
+            examples.setdefault(key, details)
+    return counts, examples
 
 
-def _note_routine_change(mem, kind: str, app: str, command: str, text: str) -> None:
+def _note_routine_change(mem, kind: str, request: str, command: str, text: str) -> None:
     """Record that a routine moved or stopped, once. A rule the user enabled is never changed on its own."""
-    digest = hashlib.sha1(f"{kind}|{app}|{command}|{text}".encode("utf-8", "ignore")).hexdigest()[:10]
+    digest = hashlib.sha1(f"{kind}|{request}|{command}|{text}".encode("utf-8", "ignore")).hexdigest()[:10]
     try:
         recent = mem.get_recent_observations(limit=None, category="routine_change") \
             if hasattr(mem, "get_recent_observations") else []

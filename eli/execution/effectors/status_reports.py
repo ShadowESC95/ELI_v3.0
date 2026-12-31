@@ -36,18 +36,14 @@ def _h_habit_status(a, args):
                 _an = str(u.get("action", "?")).replace("_", " ").lower()
                 lines.append(f"  • {_an} — {int(u.get('count', 0))}×")
         if rules:
-            lines.append(f"Scheduled habit rules ({len(rules)}):")
+            from eli.planning.routines import when_in_words
+            lines.append(f"What I do by myself, or could ({len(rules)}):")
         for r in rules:
             if not isinstance(r, dict):
                 try: r = dict(r)
                 except: continue
-            name = r.get("name", "?")
-            cmd = r.get("command", "?")
-            hour = r.get("hour", 0)
-            minute = r.get("minute", 0)
-            enabled = r.get("enabled", True)
-            status = "enabled" if enabled else "disabled"
-            lines.append(f"  [{status}] {name} — runs '{cmd}' at {hour:02d}:{minute:02d}")
+            status = "on" if r.get("enabled", True) else "suggested, off"
+            lines.append(f"  [{status}] {r.get('name', '?')} — “{r.get('command', '?')}” {when_in_words(r)}")
         msg = "\n".join(lines)
         return {"ok": True, "action": a, "content": msg, "response": msg, "rules": rules, "detected": detected, "usage": usage}
     except Exception as e:

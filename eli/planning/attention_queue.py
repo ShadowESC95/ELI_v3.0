@@ -94,6 +94,7 @@ def append_attention(
         "severity": str(severity or "medium"),
         "source": str(source or "autonomy_scheduler"),
         "metadata": dict(metadata or {}),
+        "about": about,
     }
     rec["rank_score"] = _rank_item(rec, now=now)
 
@@ -109,8 +110,21 @@ def append_attention(
     rec["suppressed"] = False
     return rec
 
+def standing() -> list:
+    """What still asks for the owner's attention, oldest first: of what is said once, the latest word on each thing that
+    is still so (no_longer). Items were only ever added, so hundreds about goals long over stood beside the one that was not."""
+    told, items, latest = _load_told(), _read_jsonl(attention_path()), {}
+    for n, rec in enumerate(items):
+        goal = (rec.get("metadata") or {}).get("goal_id")
+        about = rec.get("about") or (f"goal:{goal}" if goal and rec.get("kind") == "goal_tick" else
+                                     rec["kind"] if rec.get("kind") in ("approval_needed", "blocked_proposal") else f"item:{n}")
+        if about.startswith("item:") or about in told:
+            latest[about] = n
+    return [items[n] for n in sorted(latest.values())]
+
+
 def recent_attention(limit: int = 25, ranked: bool = True) -> Dict[str, Any]:
-    items = _read_jsonl(attention_path())
+    items = standing()
     if ranked:
         items = sorted(items, key=lambda r: _rank_item(r), reverse=True)
     else:
@@ -122,7 +136,7 @@ def recent_attention(limit: int = 25, ranked: bool = True) -> Dict[str, Any]:
 def summarize_attention() -> Dict[str, Any]:
     states: Dict[str, int] = {}
     severities: Dict[str, int] = {}
-    for rec in _read_jsonl(attention_path()):
+    for rec in standing():
         state = str(rec.get("state") or "unknown")
         sev = str(rec.get("severity") or "unknown")
         states[state] = states.get(state, 0) + 1

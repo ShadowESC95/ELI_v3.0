@@ -3789,18 +3789,21 @@ class Memory(metaclass=_MemoryMeta):
         """The turn's user's habit events of the last `days`, of one type when given."""
         return _get_habit_events_window(self, event_type=event_type, days=days)
 
-    def add_habit_rule(self, name: str, command: str, hour: int, minute: int,
-                       days: list = None, enabled: bool = True) -> int:
-        if hour is None or minute is None or str(hour) == "" or str(minute) == "":
+    def add_habit_rule(self, name: str, command: str, hour: int = None, minute: int = None,
+                       days: list = None, enabled: bool = True, *, trigger: str = "", why: str = "") -> int:
+        """Keep a request ELI may run by itself: at a clock time, or at `trigger` (routines.AT_START). `why`: what
+        it was suggested from."""
+        if not trigger and (hour is None or minute is None or str(hour) == "" or str(minute) == ""):
             raise ValueError("habit rule needs a scheduled hour and minute")
         now = time.time()
         days_json = json.dumps(days) if days else None
         conn = self._get_connection()
         try:
             cur = conn.execute(
-                "INSERT INTO habit_rules (name, command, hour, minute, days, enabled, timestamp, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (name, command, int(hour), int(minute), days_json,
-                 1 if enabled else 0, now, now),
+                "INSERT INTO habit_rules (name, command, hour, minute, days, enabled, timestamp, ts, trigger_phrase, pattern) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (name, command, None if trigger else int(hour), None if trigger else int(minute), days_json,
+                 1 if enabled else 0, now, now, trigger, why),
             )
             conn.commit()
             return int(cur.lastrowid)
@@ -3815,7 +3818,7 @@ class Memory(metaclass=_MemoryMeta):
         try:
             cur = conn.execute(
                 "UPDATE habit_rules SET enabled=0 WHERE enabled=1 AND ("
-                "hour IS NULL OR minute IS NULL OR "
+                "((hour IS NULL OR minute IS NULL) AND COALESCE(trigger_phrase, '') = '') OR "
                 "TRIM(LOWER(command)) = TRIM(LOWER(name)))"
             )
             conn.commit()
@@ -3833,7 +3836,7 @@ class Memory(metaclass=_MemoryMeta):
         try:
             cur = conn.execute(
                 "DELETE FROM habit_rules WHERE "
-                "(hour IS NULL OR minute IS NULL) AND "
+                "(hour IS NULL OR minute IS NULL) AND COALESCE(trigger_phrase, '') = '' AND "
                 "TRIM(LOWER(command)) = TRIM(LOWER(name))"
             )
             conn.commit()
@@ -3844,8 +3847,9 @@ class Memory(metaclass=_MemoryMeta):
             conn.close()
 
     def update_habit_rule(self, rule_id: int, *, name: str = None, command: str = None,
-                          hour: int = None, minute: int = None, days: list = None) -> bool:
-        """Change the given fields of a habit rule (an edit in the window). True when a row changed."""
+                          hour: int = None, minute: int = None, days: list = None, trigger: str = None) -> bool:
+        """Change the given fields of a habit rule (an edit in the window; days [] is every day). True when a row
+        changed."""
         sets, params = [], []
         if name is not None:
             sets.append("name = ?"); params.append(str(name))
@@ -3857,6 +3861,8 @@ class Memory(metaclass=_MemoryMeta):
             sets.append("minute = ?"); params.append(int(minute))
         if days is not None:
             sets.append("days = ?"); params.append(json.dumps(days) if days else None)
+        if trigger is not None:
+            sets.append("trigger_phrase = ?"); params.append(str(trigger))
         if not sets:
             return False
         params.append(int(rule_id))
@@ -3977,23 +3983,12 @@ class Memory(metaclass=_MemoryMeta):
     def get_habit_rules(self, enabled_only=True):
         conn = self._get_connection()
         try:
-            cols = set(table_columns(conn, "habit_rules"))
-            time_expr = "COALESCE(timestamp, ts, id)"
-            sql = "SELECT id"
-            sql += ", COALESCE(name, '')"
-            sql += ", COALESCE(command, action, '')"
-            sql += ", COALESCE(hour, 0)"
-            sql += ", COALESCE(minute, 0)"
-            sql += ", COALESCE(days, '')" if "days" in cols else ", ''"
-            sql += ", COALESCE(enabled, 1)"
-            sql += f", {time_expr}"
-            sql += " FROM habit_rules"
-            where = ["hour IS NOT NULL", "minute IS NOT NULL"] if {"hour", "minute"} <= cols else ["0"]
-            if enabled_only and "enabled" in cols:
-                where.append("COALESCE(enabled, 1) = 1")
-            sql += " WHERE " + " AND ".join(where)
-            sql += f" ORDER BY {time_expr} ASC"
-            rows = conn.execute(sql).fetchall()
+            rows = conn.execute(
+                "SELECT id, COALESCE(name, ''), COALESCE(command, action, ''), COALESCE(hour, 0), COALESCE(minute, 0), "
+                "COALESCE(days, ''), COALESCE(enabled, 1), COALESCE(timestamp, ts, id), COALESCE(trigger_phrase, ''), "
+                "COALESCE(pattern, '') FROM habit_rules "
+                "WHERE ((hour IS NOT NULL AND minute IS NOT NULL) OR COALESCE(trigger_phrase, '') <> '')"
+                + (" AND COALESCE(enabled, 1) = 1" if enabled_only else "") + " ORDER BY 8 ASC").fetchall()
 
             out = []
             for r in rows:
@@ -4012,6 +4007,8 @@ class Memory(metaclass=_MemoryMeta):
                     "days": days,
                     "enabled": bool(r[6]),
                     "timestamp": r[7],
+                    "trigger": r[8],
+                    "why": r[9],
                 })
             return out
         finally:

@@ -135,33 +135,14 @@ class ProactiveDaemon:
             _SWLOG.debug("suppressed exception", exc_info=True)
         return True
 
-    def _frequent_behaviour_patterns(self) -> List[Dict[str, Any]]:
-        """Things the user does a lot that never become time-scheduled rules (screenshots, media, news)
-        make ELI offer to streamline them: 'frequent_behavior' signals for goal autogenesis. The bar is
-        eli.planning.habits.offer_threshold. An action that fails more often than it works goes to
-        repair as a recurring error, and is never offered to be done faster."""
-        mem = self.user_mem
-        if not hasattr(mem, "get_detected_habits"):
-            return []
-        from eli.planning.habits import offer_threshold
-        bar = offer_threshold(mem)
+    def _failing_actions(self) -> List[Dict[str, Any]]:
+        """The actions that lately fail more often than they work, as recurring errors: they go to repair."""
         out: List[Dict[str, Any]] = []
-        for hb in mem.get_detected_habits(min_count=1, limit=sys.maxsize) or []:
-            if not isinstance(hb, dict):
-                continue
-            name = str(hb.get("name") or hb.get("command") or "").strip()
-            worked, failed = int(hb.get("count", 0) or 0), int(hb.get("failed", 0) or 0)
-            if not name:
-                continue
-            label = name.replace("_", " ").lower()
-            if failed > worked:
-                out.append({"type": "recurring_error", "error": f"{name} fails more often than it works",
-                            "count": failed,
-                            "suggestion": f"Broken, not a routine: {label} failed {failed} of its "
-                                          f"{failed + worked} recent uses"})
-            elif worked >= bar:
-                out.append({"type": "frequent_behavior", "behavior": name, "count": worked, "offer_at": bar,
-                            "suggestion": f"Frequent behaviour: {label} (×{worked}) — offer to streamline"})
+        for hb in self.user_mem.get_detected_habits(min_count=1, limit=sys.maxsize):
+            name, worked, failed = str(hb.get("name") or ""), int(hb.get("count") or 0), int(hb.get("failed") or 0)
+            if name and failed > worked:
+                out.append({"type": "recurring_error", "error": f"{name} fails more often than it works", "count": failed,
+                            "suggestion": f"{name.replace('_', ' ').capitalize()} failed {failed} of its last {failed + worked} uses"})
         return out
 
     def _material(self) -> Tuple[Any, Any]:
@@ -191,105 +172,15 @@ class ProactiveDaemon:
         if not user_db.exists():
             return patterns
 
-        try:
-            con = sqlite3.connect(str(user_db))
-            cur = con.cursor()
-            rows: List[tuple] = []
-            try:
-                cur.execute(
-                    "SELECT ts, text, tags FROM memories "
-                    "WHERE kind NOT IN ('reflection','assistant_insight','session_summary','conversation') "
-                    "ORDER BY ts DESC LIMIT 300"
-                )
-                rows = cur.fetchall()
-            except Exception:
-                _SWLOG.debug("suppressed exception", exc_info=True)
-            try:
-                cur.execute(
-                    "SELECT timestamp, content, '' FROM conversation_turns "
-                    "WHERE role='user' ORDER BY timestamp DESC LIMIT 200"
-                )
-                rows += cur.fetchall()
-            except Exception:
-                _SWLOG.debug("suppressed exception", exc_info=True)
-            con.close()
-        except sqlite3.OperationalError:
-            return patterns
-
-        if not rows:
-            return patterns
-
-        def _real_hour(_ts):
-            try:
-                _v = float(_ts)
-                if _v >= 1_000_000_000_000:
-                    return datetime.fromtimestamp(_v / 1000.0).hour
-                if _v >= 1_000_000_000:
-                    return datetime.fromtimestamp(_v).hour
-                return None
-            except (TypeError, ValueError):
-                _SWLOG.debug("suppressed exception", exc_info=True)
-            _s = str(_ts).strip()
-            for _fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S",
-                         "%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S"):
-                try:
-                    return datetime.strptime(_s[:26], _fmt).hour
-                except Exception:
-                    continue
-            return None
-
-        hour_counts: Dict[float, float] = {}
-        try:
-            _pc = sqlite3.connect(str(user_db))
-            _seen_norm: set = set()
-            _now_ts = time.time()
-            _win_days = float(os.environ.get("ELI_HABIT_WINDOW_DAYS", "30") or 30)
-            _cutoff = _now_ts - _win_days * 24 * 3600
-            _recent_cut = _now_ts - 7 * 24 * 3600
-            for _uts, _utext in _pc.execute(
-                "SELECT timestamp, content FROM conversation_turns "
-                "WHERE role='user' AND timestamp > ? ORDER BY timestamp DESC",
-                (_cutoff,),
-            ).fetchall():
-                _h = _real_hour(_uts)
-                if _h is None:
-                    continue
-                _t = str(_utext or "").strip()
-                _low = _t.lower()
-                if len(_t) < 4:
-                    continue
-                if "[filtered]" in _low or len(set(_t)) <= 2:
-                    continue
-                _norm = (_h, _low[:48])
-                if _norm in _seen_norm:
-                    continue
-                _seen_norm.add(_norm)
-                _w = 2.0 if (_uts and float(_uts) >= _recent_cut) else 1.0
-                hour_counts[_h] = hour_counts.get(_h, 0.0) + _w
-            _pc.close()
-        except Exception:
-            _SWLOG.debug("suppressed exception", exc_info=True)
-        if hour_counts and sum(hour_counts.values()) > 5:
-            _ranked = sorted(hour_counts.items(), key=lambda kv: kv[1], reverse=True)
-            peak, _peak_n = _ranked[0]
-            _second = _ranked[1][1] if len(_ranked) > 1 else 0
-            if _peak_n >= max(3, int(_second * 1.3) + 1):
-                patterns.append({
-                    "type": "time_habit",
-                    "peak_hour": peak,
-                    "suggestion": f"Most active around {peak:02d}:00 "
-                                  f"(recent {int(_win_days)}d, recency-weighted)",
-                })
-            else:
-                _top = ", ".join(f"{h:02d}:00" for h, _ in _ranked[:3])
-                patterns.append({
-                    "type": "time_habit",
-                    "peak_hour": peak,
-                    "suggestion": f"Activity spread across {_top}",
-                })
+        from eli.memory.interest import LOOKBACK_DAYS, focus as _focus
+        from eli.planning.routines import usual_hours
+        usual = usual_hours(self.user_mem.get_recent_conversation(limit=None, since=time.time() - LOOKBACK_DAYS * 86400.0,
+                                                                  role="user"))[:3]
+        if usual:
+            patterns.append({"type": "time_habit", "peak_hour": usual[0][0], "suggestion": "Usually here around " + ", ".join(
+                f"{h:02d}:00 ({share:.0%} of the days)" for h, share in usual)})
 
         try:
-            from eli.memory.interest import focus as _focus
             top = [(w, s) for w, s in _focus(5) if s > 0.0]
         except Exception:
             _SWLOG.debug("interest unreadable", exc_info=True)
@@ -409,7 +300,7 @@ class ProactiveDaemon:
             _SWLOG.debug("suppressed exception", exc_info=True)
 
         try:
-            patterns.extend(self._frequent_behaviour_patterns())
+            patterns.extend(self._failing_actions())
         except Exception:
             _SWLOG.debug("suppressed exception", exc_info=True)
 
@@ -713,16 +604,13 @@ class ProactiveDaemon:
             if _mem_h and hasattr(_mem_h, 'get_habit_rules'):
                 _rules = _mem_h.get_habit_rules(enabled_only=True) or []
                 if _rules:
+                    from eli.planning.routines import when_in_words
                     _rule_lines = []
                     for _r in _rules:
                         if not isinstance(_r, dict):
                             try: _r = dict(_r)
                             except: continue
-                        _rname = _r.get("name", "?")
-                        _rcmd = _r.get("command", "?")
-                        _rh = _r.get("hour", 0)
-                        _rm = _r.get("minute", 0)
-                        _rule_lines.append(f"  {_rname} ({_rcmd}) at {_rh:02d}:{_rm:02d}")
+                        _rule_lines.append(f"  {_r.get('name', '?')} ({_r.get('command', '?')}) {when_in_words(_r)}")
                     if _rule_lines:
                         ctx_parts.append("Detected user habits:\n" + "\n".join(_rule_lines))
         except Exception:
@@ -879,64 +767,13 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
                             self.suggestion_queue.put(("improvement", improvement))
 
                     try:
-                        from eli.runtime.home_intel import suggestions as _home_sugg
-                        for _hs in _home_sugg():
-                            if not self._should_emit("home", _hs.get("text") or ""):
-                                continue
-                            self.suggestion_queue.put(("home", {
-                                "type": "home",
-                                "suggestion": _hs.get("text"),
-                                "device": _hs.get("device"),
-                                "hour": _hs.get("hour"),
-                            }))
-                    except Exception:
-                        _SWLOG.debug("suppressed exception", exc_info=True)
-
-                    try:
-                        from eli.planning.habits import detect_habits
-                        detect_habits(days=14, min_occurrences=3)
-
-                        try:
-                            from eli.planning.habits import mark_offered, offer_habit, was_offered
-                            from eli.runtime.pending_proposal import get_follow_up
-                            _hmem = self.user_mem or self.agent_mem
-                            if _hmem and hasattr(_hmem, "get_habit_rules") and get_follow_up() is None:
-                                for _r in (_hmem.get_habit_rules(enabled_only=False) or []):
-                                    if not isinstance(_r, dict):
-                                        try:
-                                            _r = dict(_r)
-                                        except Exception:
-                                            continue
-                                    if _r.get("enabled"):
-                                        continue
-                                    _rid = int(_r.get("id", -1))
-                                    if _rid < 0 or was_offered(_rid):
-                                        continue
-                                    _hraw, _mraw = _r.get("hour"), _r.get("minute")
-                                    _cmd = str(_r.get("command") or "").strip()
-                                    _nm = str(_r.get("name") or "a recurring action").strip()
-                                    if _hraw is None or _mraw is None or str(_hraw) == "" or str(_mraw) == "":
-                                        continue
-                                    if _cmd and _cmd.lower() == _nm.lower():
-                                        continue
-                                    try:
-                                        _hh, _mm = int(_hraw), int(_mraw)
-                                    except (TypeError, ValueError):
-                                        continue
-                                    if not (0 <= _hh <= 23 and 0 <= _mm <= 59):
-                                        continue
-                                    offer = (f"I've noticed a pattern — “{_nm}”. Want me to add it "
-                                             f"as a habit and run it around {_hh:02d}:{_mm:02d}? (yes/no)")
-                                    offer_habit(_rid, _nm, _hh, _mm, _cmd)
-                                    mark_offered(_rid)
-                                    self.suggestion_queue.put(("habit_suggestion", {
-                                        "rule_id": _rid, "name": _nm,
-                                        "hour": _hh, "minute": _mm, "suggestion": offer,
-                                    }))
-                                    break
-                        except Exception as _ho:
-                            log.debug(f"[PROACTIVE] habit offer skipped: {_ho}")
-
+                        from eli.planning.habits import detect_habits, next_offer
+                        detect_habits()
+                        from eli.planning.insight_synthesis import suggest_what_would_help
+                        suggest_what_would_help(self.user_mem or self.agent_mem)
+                        _offer = next_offer(self.user_mem or self.agent_mem)
+                        if _offer:
+                            self.suggestion_queue.put(("habit_suggestion", _offer))
                     except Exception as _he:
                         log.debug(f"[PROACTIVE] Habit detection error: {_he}")
 
@@ -1149,7 +986,12 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
         except Exception:
             log.debug("[PROACTIVE] the ended job was not worded by the model", exc_info=True)
         meta = dict(job.get("meta") or {})
-        user_id, session_id = meta.get("user_id"), meta.get("session_id")
+        self.say(said, meta.get("user_id"), meta.get("session_id"), title=job.get("name"), job=job.get("id"))
+        return said
+
+    def say(self, said: str, user_id: Any = None, session_id: Any = None, *, kind: str = "reminder", **about: Any) -> None:
+        """Say something in a conversation (the desktop's when none is named) as ELI's own turn: kept there and put
+        on the queue the window shows in the chat."""
         if not (user_id and session_id):
             from eli.kernel import engine as _engine_mod
             running = getattr(_engine_mod, "_engine", None)
@@ -1159,10 +1001,8 @@ Date: {datetime.now().strftime("%A %B %d %H:%M")} | Interactions last 24h: {inte
             from eli.memory import get_memory as _get_memory
             _get_memory().add_conversation_turn("assistant", said, session_id=session_id, user_id=user_id)
         except Exception:
-            log.warning("[PROACTIVE] the ended job was not kept in the conversation", exc_info=True)
-        self.suggestion_queue.put(("reminder", {"suggestion": said, "title": job.get("name"), "at": time.time(),
-                                                "job": job.get("id")}))
-        return said
+            log.warning("[PROACTIVE] what was said was not kept in the conversation", exc_info=True)
+        self.suggestion_queue.put((kind, {"suggestion": said, "at": time.time(), **about}))
 
     def _queue_pending_notes(self, again: bool = True) -> None:
         """Queue the hand-off notes still to write (profile_extractor.write_pending_session_summaries), with

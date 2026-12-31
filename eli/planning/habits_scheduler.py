@@ -6,13 +6,26 @@ import time
 import threading
 import re
 import sqlite3
-from datetime import datetime
-from typing import Dict
+from datetime import datetime, timedelta
+from typing import Dict, Optional
 from eli.memory import get_memory
-
+from eli.planning.routine_stats import CLUSTER_GAP_MIN
+from eli.planning.routines import AT_START
 
 from eli.utils.log import get_logger
 log = get_logger(__name__)
+
+
+def slot_today(rule: Dict) -> Optional[datetime]:
+    """When a rule with a clock time runs today; None for one without, or not on this day of the week."""
+    try:
+        due = datetime.now().replace(hour=int(rule['hour']), minute=int(rule['minute']), second=0, microsecond=0)
+    except (KeyError, TypeError, ValueError):
+        return None
+    if rule.get('trigger') or (rule.get('days') and due.weekday() not in rule['days']):
+        return None
+    return due
+
 
 class HabitScheduler:
     def __init__(self):
@@ -25,18 +38,17 @@ class HabitScheduler:
         except Exception as e:
             log.debug(f"[SCHEDULER] habit self-heal skipped: {e}")
         self.running = True
+        self._started_rules = False
         self._fired_keys: set = self._load_fired()
         self.thread = threading.Thread(target=self._run_loop, daemon=True)
         self.thread.start()
 
     def _run_loop(self):
-        """Main loop: check every 30 seconds for rules that should run now."""
+        """Every 30 seconds, the rules that are due: at their time, or within CLUSTER_GAP_MIN of it when ELI was closed
+        or at work on another then."""
         while self.running:
             now = datetime.now()
-            current_hour = now.hour
-            current_minute = now.minute
-            stamp = now.strftime("%Y%m%d%H%M")
-            self._fired_keys = {k for k in self._fired_keys if k[1] == stamp}
+            self._fired_keys = {k for k in self._fired_keys if k[1][:8] == now.strftime("%Y%m%d")}
 
             try:
                 rules = self.memory.get_habit_rules(enabled_only=True)
@@ -46,26 +58,30 @@ class HabitScheduler:
                 else:
                     raise
 
+            if not self._started_rules and self._ready():
+                self._started_rules = True
+                for rule in rules:
+                    if rule.get('trigger') == AT_START:
+                        self._execute_rule(rule)
+
             for rule in rules:
-                try:
-                    rule_hour = rule['hour']
-                    rule_minute = rule['minute']
-                except (KeyError, TypeError):
-                    log.debug(f"[SCHEDULER] Skipping malformed rule (missing hour/minute): {rule!r}")
+                due = slot_today(rule)
+                if due is None or not due <= now <= due + timedelta(minutes=CLUSTER_GAP_MIN):
                     continue
-                if rule_hour == current_hour and rule_minute == current_minute:
-                    days = rule.get('days')
-                    if days is not None:
-                        if now.weekday() not in days:
-                            continue
-                    _key = (rule.get('id'), stamp)
-                    if _key in self._fired_keys:
-                        continue
-                    self._fired_keys.add(_key)
-                    self._save_fired()
-                    self._execute_rule(rule)
+                _key = (rule.get('id'), due.strftime("%Y%m%d%H%M"))
+                if _key in self._fired_keys:
+                    continue
+                self._fired_keys.add(_key)
+                self._save_fired()
+                self._execute_rule(rule)
 
             time.sleep(30)
+
+    @staticmethod
+    def _ready() -> bool:
+        """Whether ELI can answer yet: a model is loaded, or somebody is talking to it without one."""
+        from eli.cognition.inference_broker import model_ready, seconds_since_foreground
+        return model_ready() or seconds_since_foreground() < time.monotonic()
 
     @staticmethod
     def _fired_path():
@@ -136,6 +152,7 @@ class HabitScheduler:
                 _ok = False
                 _error = "no structured result, so the run is unverified"
 
+            self._tell(rule, _content if _ok else _error, _ok)
             if _ok:
                 print(f"   ✅ Success: {_content[:60]}")
             elif not isinstance(result, dict):
@@ -147,12 +164,23 @@ class HabitScheduler:
 
         self.memory.record_habit_run(rule['id'])
 
+    @staticmethod
+    def _tell(rule: Dict, said: str, ok: bool) -> None:
+        """Say in the chat what came of a habit: it ran for the user, who saw nothing of it but the terminal's line."""
+        from eli.planning.proactive_daemon import get_daemon, is_running
+        if said and is_running()["running"]:
+            get_daemon().say(said, kind="habit_result", name=str(rule.get("name") or ""), ok=ok)
+
     def run_now(self, rule: Dict) -> None:
         """Fire a rule immediately, off-thread. Used for catch-up when a habit is
         confirmed AFTER its scheduled time has already passed today — so the user
         doesn't wait until tomorrow for the habit they just approved. Reuses the
         same execution + run-record path; runs in a daemon thread so it never blocks
         the confirming turn (and avoids re-entrancy with the calling engine.process)."""
+        due = slot_today(rule)
+        if due:
+            self._fired_keys.add((rule.get('id'), due.strftime("%Y%m%d%H%M")))
+            self._save_fired()
         threading.Thread(target=self._execute_rule, args=(rule,),
                          daemon=True, name="eli-habit-runnow").start()
 

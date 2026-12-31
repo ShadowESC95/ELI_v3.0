@@ -34,12 +34,12 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**216,161 lines across 663 Python files** in `eli/`, plus `api/server.py` (5,831 lines with
-an embedded dashboard) and **641 test files** under `tests/`.
+**216,412 lines across 668 Python files** in `eli/`, plus `api/server.py` (5,831 lines with
+an embedded dashboard) and **643 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |
 |---|---:|---:|---|
-| `gui/` | 26.9k | 66 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
+| `gui/` | 27.0k | 69 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
 | `execution/` | 23.4k | 97 | `routing/` reads a message, `effectors/` carry the actions out |
 | `runtime/` | 35.9k | 102 | grounding, evidence, introspection, surfaces, daemons |
 | `cognition/` | 26.7k | 57 | agent bus, orchestrator, inference, persona, modes |
@@ -49,14 +49,14 @@ an embedded dashboard) and **641 test files** under `tests/`.
 | `memory/` | 10.3k | 12 | SQLite, FTS5, FAISS, knowledge graph, storage policy |
 | `tools/` | 5.9k | 25 | image engine, news, registry |
 | `plugins/` | 6.1k | 33 | plugin manager, marketplace client |
-| `planning/` | 5.4k | 22 | proactive daemon, habits, queues |
+| `planning/` | 5.6k | 24 | proactive daemon, habits, queues |
 | `learning/` | 3.5k | 12 | LoRA self-training |
 | `integrations/` | 4.1k | 18 | Ollama, MCP, cross-platform media |
 | `coding/` | 2.5k | 14 | the coding agent |
 | `setup/`, `utils/`, `licensing/`, `world/`, `system/`, `contracts/`, `onboarding/`, `editions/`, `cli/`, top level | 10.8k | 94 | installer, helpers, licensing, world model, portable control |
 
 **The largest files:** `engine.py`
-(5.2k, with another 8.1k in its stage mixins), `executor_enhanced.py` (4.2k), `routing/command_parser.py` (2.0k),
+(5.2k, with another 8.1k in its stage mixins), `executor_enhanced.py` (4.3k), `routing/command_parser.py` (2.0k),
 `api/server.py` (5.8k) and `memory/memory.py` (4.6k). Next tier: `agent_bus.py` (3.4k), `gguf_inference.py` (3.4k),
 `hardware_profile.py` (2.9k), `gui/labs/report_tab.py` (3.1k).
 
@@ -105,7 +105,7 @@ an embedded dashboard) and **641 test files** under `tests/`.
    app allowlists.
 4. **Breadth, integrated.** Vision, voice, OS control, memory, knowledge graph, plugins and
    self-training in one pipeline.
-5. **A large safety net.** 641 test files; the structural tests catch broken
+5. **A large safety net.** 643 test files; the structural tests catch broken
    imports, stale action lists and unpinned routes.
 
 ## 5. Where it is weak (measured)

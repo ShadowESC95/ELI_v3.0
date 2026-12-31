@@ -14,7 +14,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ╔══════════════════════════════════════════════════════════════════════════════════╗
 ║                                ELI — FULL ARCHITECTURE                             ║
 ║                100% local  ·  offline-by-default  ·  model-agnostic                ║
-║               216,161 LOC · 663 files · desktop GUI + web app server               ║
+║               216,412 LOC · 668 files · desktop GUI + web app server               ║
 ╚══════════════════════════════════════════════════════════════════════════════════╝
 
 ┌─ PRESENTATION ────────────────────────────────────────────────────────────────────┐
@@ -133,7 +133,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ## C. Module tree (LOC · key files · role)
 
 ```
-eli/  (216,161 LOC, 663 files)  ·  api/server.py  (FastAPI web app + dashboard)
+eli/  (216,412 LOC, 668 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │
 ├── __main__.py ················ entry dispatch (GUI | --headless)
 │
@@ -143,7 +143,7 @@ eli/  (216,161 LOC, 663 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── pipeline.py · state.py · world_model.py · self_upgrade.py
 │
 ├── execution/         23.4k ─── route → act
-│   ├── executor_enhanced.py    4.2k   245 supported / 246 manifest
+│   ├── executor_enhanced.py    4.3k   245 supported / 246 manifest
 │   ├── router_enhanced.py      entry: route() → routing/
 │   ├── effectors/ (one module per action family + registry.py: 229 registered actions)
 │   ├── routing/ (whole_message.py → reading_order.py → command_parser.py, then a reader per kind of thing)
@@ -182,7 +182,7 @@ eli/  (216,161 LOC, 663 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── audio_stt.py · local_whisper_stt.py · voice_worker_streaming.py
 │   ├── tts_router.py · os_controller.py · screen_locator.py · gaze_engine.py
 │
-├── planning/           5.4k ─── proactivity (22 files)
+├── planning/           5.6k ─── proactivity (24 files)
 │   ├── proactive_daemon.py · habits_scheduler.py · habits.py · jobqueue_cli.py
 │
 ├── coding/             2.5k ─── CodeAgent (plan→search→verify→repair, 14 files)
@@ -205,7 +205,7 @@ eli/  (216,161 LOC, 663 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── hardware_profile.py · startup_hardware_optimizer.py · load_plan.py
 │   ├── model_download.py
 │
-├── gui/               26.9k ─── PySide6 desktop
+├── gui/               27.0k ─── PySide6 desktop
 │   ├── main_window/ (the window) · labs/ · app.py
 │   └── panels/  (startup.py: model picker + FirstBootWizard, HardwareTuningDock)
 │

@@ -130,3 +130,85 @@ def refresh_insight(memory: Any = None, force: bool = False) -> str:
         return out
     except Exception:
         return get_cached_insight()
+
+
+HELP_TOKENS = 200
+"""The most a suggestion can take to write: one sentence and a time."""
+
+
+def _help_grammar():
+    """The request in the user's words ("" for none), and when it is done."""
+    try:
+        from llama_cpp import LlamaGrammar
+        from eli.cognition.gguf_inference import json_object
+        grammar = LlamaGrammar.from_string(
+            'root   ::= "{" ws "\\"ask\\":" ws string "," ws "\\"at\\":" ws at ws "}"\n'
+            'at     ::= "\\"" (([01] [0-9] | "2" [0-3]) ":" [0-5] [0-9] | "start") "\\""\n'
+            'string ::= "\\"" [^"\\\\\\n]* "\\""\n'
+            'ws     ::= " "?\n', verbose=False)
+        grammar.json_schema = json_object(ask={"type": "string"}, at={"type": "string"})
+        return grammar
+    except Exception:
+        log.debug("no grammar for a suggestion: read from free text", exc_info=True)
+        return None
+
+
+_nothing_came_of: set = set()
+"""What ELI knows that the model found nothing to do about: not asked about again in this run."""
+
+
+def suggest_what_would_help(memory: Any) -> int:
+    """Put one thing forward ELI could do for the user by itself, for one thing it knows about them (their goals first),
+    as a suggested habit (habits.suggest_habit). The rule's id, 0 when there is nothing to put forward now: one is
+    waiting already, it is too soon by how they answered the earlier ones, ELI is not free (world/urges.free), or the
+    model's request names nothing of what it is for or is nothing ELI does. Nothing known is used for a second one."""
+    from eli.cognition.inference_broker import foreground_recently_active
+    from eli.planning import habits
+    from eli.world.urges import free
+    rules = memory.get_habit_rules(enabled_only=False)
+    yes = habits.says_yes(memory)
+    if (any(not r["enabled"] and not habits.was_offered(r["id"]) for r in rules)
+            or time.time() - max((float(r["timestamp"]) for r in rules), default=0.0) < 86400.0 * (1 - yes) / yes
+            or foreground_recently_active() or not free()):
+        return 0
+    from eli.runtime.profile_extractor import _summary_section_meaningful
+    from eli.runtime.user_model import read_user_model
+    model = read_user_model()
+    known = next((line for kind in ("goals", "current_focus", "interests", "identity") for line in map(str, model.get(kind) or [])
+                  if line not in _nothing_came_of and _summary_section_meaningful(line)
+                  and not any(line in r["why"] for r in rules)), "")
+    if not known:
+        return 0
+    from eli.cognition.llm_intent import _catalogue, _decide
+    from eli.execution.route_contracts import _same_word
+    from eli.planning.routines import AT_START, asks_for, usual_hours
+    from eli.runtime.pending_proposal import _offerable
+    from eli.runtime.reflection import topic_words
+    from eli.tools.registry.capabilities_doc import ABOUT_ELI, _C
+    can = [a for a in _catalogue() if _offerable(a) and _C[a][0] not in ABOUT_ELI]
+    hours = usual_hours(memory.get_recent_conversation(limit=None, since=time.time() - 86400.0 * memory.adaptive_half_life(),
+                                                       role="user"))[:3]
+    prompt = "\n".join(filter(None, [
+        f"WHAT YOU KNOW ABOUT THEM: {known}", "",
+        "You can do one small thing about this for them by yourself, every day at one time or whenever they start: tell, teach, "
+        "quiz, plan or write something about it, or use what you have: "
+        + ", ".join(dict.fromkeys(_C[a][0].split(" (")[0].lower() for a in can)) + ".",
+        "They are usually here around " + ", ".join(f"{h:02d}:00" for h, _ in hours) + "." if hours else "",
+        "Put forward before, never again: " + "; ".join(r["command"] for r in rules) + "." if rules else "", "",
+        "Write the request they would make to you for the one thing that would help them most with it, in one sentence that "
+        "names the subject, as it is read on its own; or nothing when it is only a fact and there is nothing to help with.",
+        'Answer as JSON: "ask" is the request, "at" is the time it is best done (HH:MM), or start for whenever they start.']))
+    said, _ = _decide(prompt, "You are ELI, thinking of what you could do for the person you work for without being asked.",
+                      _help_grammar(), HELP_TOKENS)
+    if isinstance(said, str):
+        return 0
+    ask, at = (" ".join(str((said or {}).get(k) or "").split()).rstrip(" .") for k in ("ask", "at"))
+    about = topic_words(known)
+    if not (any(_same_word(a, b) for a in topic_words(ask) for b in about) and ask.lower() not in prompt.lower() and (at == AT_START or at[2:3] == ":")
+            and asks_for(ask, can)):
+        _nothing_came_of.add(known)
+        log.info("[INSIGHT] nothing to put forward for “%s”: %s", known, ask or "nothing")
+        return 0
+    return habits.suggest_habit(memory, ask[:1].upper() + ask[1:], ask, trigger=AT_START if at == AT_START else "",
+                                minute=None if at == AT_START else int(at[:2]) * 60 + int(at[3:5]),
+                                why=f"I know this about you: “{known}”")

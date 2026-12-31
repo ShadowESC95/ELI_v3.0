@@ -167,15 +167,12 @@ def test_the_persons_own_words_are_never_a_recurring_failure(monkeypatch, tmp_pa
     con.commit()
     con.close()
     from types import SimpleNamespace
-    user_db = tmp_path / "user.sqlite3"
-    ucon = sqlite3.connect(str(user_db))
-    ucon.execute("CREATE TABLE conversation_turns (timestamp REAL, content TEXT, role TEXT)")
-    ucon.execute("INSERT INTO conversation_turns VALUES (?, 'tell me about rivers', 'user')", (now,))
-    ucon.commit()
-    ucon.close()
+    from eli.memory.memory import Memory
+    user_mem = Memory(db_path=str(tmp_path / "user.sqlite3"))
+    user_mem.add_conversation_turn("user", "tell me about rivers")
     daemon = object.__new__(ProactiveDaemon)
     daemon.db_path = db
-    daemon.user_mem = SimpleNamespace(db_path=str(user_db))
+    daemon.user_mem = user_mem
     daemon.agent_mem = SimpleNamespace(db_path=str(db))
     errors = [p["error"] for p in daemon.analyze_user_patterns() if p.get("type") == "recurring_error"]
     assert errors == ["index rebuild timed out", "export broke", "voice died", "search failed"]

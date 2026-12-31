@@ -82,6 +82,7 @@ def governed_goal_tick(now: float | None = None) -> Dict[str, Any]:
     work loop's: they were asked about all the same."""
     from eli.execution.operator_policy import load_policy
     now = time.time() if now is None else float(now)
+    settle_over()
     mode = str(load_policy().get("mode") or "proposal_only")
     emitted: List[Dict[str, Any]] = []
     for goal in due_goals(now=now):
@@ -112,8 +113,19 @@ def pending_goal_proposals() -> List[Dict[str, Any]]:
     return out
 
 
+def settle_over() -> None:
+    """The questions about goals that are over (done, stopped, retired, no longer kept) leave the queue. Only a goal the
+    work loop itself ended was settled: 35 of the 36 questions waiting for one owner were about goals long over."""
+    from eli.planning.goal_store import OPEN, load_goals
+    open_now = {g.goal_id for g in load_goals() if g.status.lower() in OPEN}
+    for goal_id in {str(p["goal_id"]) for p in pending_goal_proposals()} - open_now:
+        settle(goal_id)
+
+
 def settle(goal_id: str) -> None:
-    """Nothing is asked about this goal any more: its questions leave the queue."""
+    """Nothing is asked about this goal any more: its questions leave the queue, and the attention they asked for ends."""
+    from eli.planning.attention_queue import no_longer
+    no_longer(f"goal:{goal_id}")
     from eli.planning import proposal_queue as pq
     for rec in pq.read_records():
         if rec.kind == "mission_goal" and (rec.payload.get("metadata") or {}).get("goal_id") == goal_id:
