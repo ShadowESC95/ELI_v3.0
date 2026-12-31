@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **216,059 lines across 660 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
+> **216,106 lines across 663 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
 > 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
@@ -63,11 +63,11 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 | `eli/cli`, `eli/brain`, top level | 136 | 2 | Headless REPL, package entry |
 | **total** | **233,521** | **608** | |
 
-The largest files: `eli/kernel/engine.py` (5,445 lines, plus 8,671 lines in the
+The largest files: `eli/kernel/engine.py` (5,247 lines, plus 8,671 lines in the
 `kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,246:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
-`api/server.py` (5,831), `eli/memory/memory.py` (4,608), `eli/cognition/agent_bus.py` (3,447),
-`eli/cognition/gguf_inference.py` (3,334), `eli/core/hardware_profile.py` (3,036),
+`api/server.py` (5,831), `eli/memory/memory.py` (4,612), `eli/cognition/agent_bus.py` (3,445),
+`eli/cognition/gguf_inference.py` (3,417), `eli/core/hardware_profile.py` (2,930),
 `eli/gui/labs/report_tab.py` (3,089) and `eli/perception/audio_stt.py` (2,835).
 
 ---
@@ -355,7 +355,7 @@ wider `mode_chat_agent_profile()` fan-out. Quick still runs the orchestrator.
   `tree_of_thoughts`, `constitutional_ai` (private strategies; the raw reasoning is not shown).
 - **`context_synthesiser.py`, `user_info_builder.py`**: prompt and context assembly.
 - **`context_budget.py`**: how much of the window memory may use. The reply keeps 13% of the
-  window, and on a recall question memory keeps 33% of it; both are settings
+  window, and what recall found keeps up to 33% of it on every turn; both are settings
   (`cog.reply_share`, `cog.recall_share`), like the persona's 25% and thinking's 50% of a reply.
 - **`core/mode_budgets.py`**: what each reasoning mode works with. ELI's own numbers follow the
   model and the context that loaded; a number the user sets is kept apart (`mode_presets_own`) and

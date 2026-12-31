@@ -1569,8 +1569,7 @@ Answer:"""
                         score_txt = str(score)
 
                 _when = _evidence_format.when_label(_evidence_format.row_time(hit)) if isinstance(hit, dict) else ""
-                _tag = " | ".join(x for x in (src, _when, f"score={score_txt}" if score_txt else "") if x)
-                hit_lines.append(f"{i:02d}. [{_tag}] {txt}" if _tag else f"{i:02d}. {txt}")
+                hit_lines.append(_evidence_format.labelled(f"{i:02d}. {txt}", src, _when, score_txt and f"score={score_txt}"))
 
             if hit_lines:
                 blocks.append("Reranked evidence:\n" + "\n".join(hit_lines))
@@ -1582,6 +1581,7 @@ Answer:"""
 
         if recent_turns:
             turn_lines: List[str] = []
+            _before = ""
             for turn in recent_turns[-_recent_shown:]:
                 try:
                     role = "User" if str(turn.get("role", "")).lower() == "user" else "ELI"
@@ -1589,7 +1589,8 @@ Answer:"""
                     if content:
                         _tw = _evidence_format.when_label(_evidence_format.row_time(turn))
                         _c = content[:_recent_chars]
-                        turn_lines.append(f"[{_tw}] {role}: {_c}" if _tw else f"{role}: {_c}")
+                        turn_lines.append(_evidence_format.spoken(f"{role}: {_c}", _tw, answers=role == "ELI" and _before == "User"))
+                        _before = role
                 except Exception:
                     continue
             if turn_lines:

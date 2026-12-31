@@ -29,7 +29,7 @@ from eli.cognition import context_budget as _ctx_budget
 from eli.kernel.stages._common import _phatic_generation_budget
 
 
-from eli.cognition.evidence_format import ASKED as _ASKED, PERSON as _PERSON
+from eli.cognition.evidence_format import ASKED as _ASKED
 from eli.kernel.stages.guards import (
     _is_repeat_of_recent,
     _failed_executor_in_text,
@@ -245,8 +245,29 @@ def _without_new_promises(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "".join(kept)).strip()
 
 
-_EVIDENCE_BLOCK_STARTS = ("--- SITUATION BRIEF", "--- CONVERSATION HISTORY")
-_EVIDENCE_BLOCK_ENDS = ("--- END HISTORY ---", "--- END BRIEF ---")
+_HISTORY_START, _HISTORY_END = "--- CONVERSATION HISTORY", "--- END HISTORY ---"
+_EVIDENCE_BLOCK_STARTS = ("--- SITUATION BRIEF", _HISTORY_START)
+_EVIDENCE_BLOCK_ENDS = (_HISTORY_END, "--- END BRIEF ---")
+
+
+def _evidence_within(evidence: str, room: int) -> str:
+    """The brief and what memory gave in `room` characters: memory loses its weakest lines and keeps at least three
+    quarters of the room when it needs them, the brief is cut to what is left. A hole in the middle took the
+    best-ranked memories, which stand first."""
+    if len(evidence) <= room:
+        return evidence
+    at = evidence.find(_HISTORY_START)
+    brief, history = (evidence[:at], evidence[at:]) if at >= 0 else (evidence, "")
+    if history:
+        title, _, body = history.partition("\n")
+        end = body.rfind(_HISTORY_END)
+        body, end_mark = (body[:end], body[end:]) if end >= 0 else (body, "")
+        left = max(room - len(brief), room * 3 // 4) - len(title) - len(end_mark) - 2
+        history = f"{title}\n{_ctx_budget.trim_memory_context(body.rstrip(), left)}\n{end_mark}"
+    cut = "\n…[brief trimmed to fit the model]…\n--- END BRIEF ---\n\n"
+    if len(brief) > room - len(history):
+        brief = _ctx_budget.head_within(brief, max(0, room - len(history) - len(cut))) + cut
+    return brief + history
 
 
 def _truncate_system_prompt_preserving_evidence(enhanced_system: str, sys_budget: int) -> str:
@@ -273,14 +294,7 @@ def _truncate_system_prompt_preserving_evidence(enhanced_system: str, sys_budget
     head_floor = min(len(head_region), max(600, int(sys_budget * 0.15)))
     tail_floor = min(len(tail_region), max(600, int(sys_budget * 0.15)))
     evidence_room = max(200, sys_budget - head_floor - tail_floor)
-    if len(evidence_region) > evidence_room:
-        e_head = max(100, int(evidence_room * 0.6))
-        e_tail = max(100, evidence_room - e_head)
-        evidence_region = (
-            evidence_region[:e_head].rstrip()
-            + "\n\n…[evidence trimmed to fit the model]…\n\n"
-            + evidence_region[-e_tail:].lstrip()
-        )
+    evidence_region = _evidence_within(evidence_region, evidence_room)
     leftover = max(0, sys_budget - len(evidence_region) - head_floor - tail_floor)
     head_keep = min(len(head_region), head_floor + leftover // 2)
     tail_keep = min(len(tail_region), tail_floor + (leftover - leftover // 2))
@@ -709,19 +723,8 @@ class GenerationMixin:
                             ]
                         else:
                             _thread = list(_recent)
-                        if len(_thread) >= 2:
-                            _block = build_inline_exchange_block(_thread, user_input=_orig_msg)
-                            if not _block:
-                                from eli.cognition.evidence_format import turn_stamp as _ts_label
-                                _thread_lines = []
-                                for _t in _thread[-12:]:
-                                    _r = _PERSON if _t.get("role") == "user" else "ELI"
-                                    _c = (_t.get("content") or "").replace("\n", " ")[:280]
-                                    _st = _ts_label(_t.get("timestamp"))
-                                    _thread_lines.append(f"[{_st}] {_r}: {_c}" if _st else f"{_r}: {_c}")
-                                _block = ("[Recent conversation — each line is timestamped; earlier "
-                                          "days are history, not the current state]\n"
-                                          + "\n".join(_thread_lines))
+                        _block = build_inline_exchange_block(_thread, user_input=_orig_msg)
+                        if _block:
                             if _confusion:
                                 _block += (
                                     "\n\n[The user is signalling confusion or asking you to clarify. "
@@ -774,9 +777,8 @@ class GenerationMixin:
                     _prompt_budget = max(200, min(len(prompt), _max_stream_chars // 4))
                     _sys_budget = max(200, _max_stream_chars - _prompt_budget)
                     if len(enhanced_system) > _sys_budget:
-                        enhanced_system = self._trim_enhanced_system_for_stream(
-                            enhanced_system, _sys_budget
-                        )
+                        enhanced_system = _truncate_system_prompt_preserving_evidence(
+                            enhanced_system, _sys_budget)
                     from eli.runtime.session_continuity import fit_exchange_prompt as _fit_exchange
                     prompt = _fit_exchange(prompt, _prompt_budget)
                     log.debug(
@@ -2288,30 +2290,3 @@ class GenerationMixin:
         log.debug(f"[COGNITIVE] {msg}")
         yield msg
         return
-
-    def _trim_enhanced_system_for_stream(self, enhanced_system: str, max_chars: int) -> str:
-        """Cut the retrieved history first; the situation brief and the no-repeat line stay whole."""
-        text = str(enhanced_system or "")
-        if len(text) <= max_chars:
-            return text
-        _hist_start = "--- CONVERSATION HISTORY"
-        _hist_end = "--- END HISTORY ---"
-        if _hist_start in text and _hist_end in text:
-            pre, rest = text.split(_hist_start, 1)
-            hist_body, post = rest.split(_hist_end, 1)
-            _hist_budget = max(200, max_chars - len(pre) - len(post) - len(_hist_start) - len(_hist_end) - 8)
-            if _hist_budget < len(hist_body):
-                hist_body = hist_body[: _hist_budget - 40].rstrip() + "\n…[the rest of this context trimmed to fit]…"
-            trimmed = pre + _hist_start + hist_body + _hist_end + post
-            if len(trimmed) <= max_chars:
-                return trimmed
-            text = trimmed
-        if len(text) > max_chars:
-            _head = max(400, int(max_chars * 0.65))
-            _tail = max(200, max_chars - _head - 48)
-            text = (
-                text[:_head].rstrip()
-                + "\n\n…[context trimmed to fit the model]…\n\n"
-                + text[-_tail:].lstrip()
-            )
-        return text

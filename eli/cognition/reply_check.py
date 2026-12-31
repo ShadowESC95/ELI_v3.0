@@ -46,6 +46,7 @@ _MARKUP = re.compile(r"</?[A-Za-z][^>]{0,80}>|&[a-z]+;|<\|[^|>]{1,40}\|>")
 _BOUNDARY_ONLY = re.compile(
     r"(?is)^\W*(?:(?:the\s+)?(?:end|start|beginning|close)\s+of\s+(?:the\s+)?(?:thinking|thoughts?|reasoning|analysis)"
     r"|(?:thinking|thoughts?|reasoning|analysis|final\s+answer|answer|response|reply))\W*$")
+_BARE_LABEL = re.compile(r"\s*(?:\[(?=[^\]\n]*[A-Za-z]{3})[^\]\n]*(?:\d{1,2}:\d{2}|memory_id=)[^\]\n]*\]\s*)+")   # "[today 08:40]", what a record's line ends with
 _YOU = re.compile(r"(?i)\byou(?:r|rs|'re|'ve|'ll|'d)?\b")
 _SENTENCE_END = re.compile(r"[.!?…](?:\s|$)|\n")
 HEAD_CHARS = 240
@@ -75,7 +76,7 @@ def problem(text: object, asked: object = "") -> Optional[str]:
     one. "The user" in a reply counts against it only when the person did not speak of users."""
     t = str(text or "").strip()
     words = words_of(t)
-    if not words or _BOUNDARY_ONLY.match(_MARKUP.sub(" ", t)):
+    if not words or _BOUNDARY_ONLY.match(_MARKUP.sub(" ", t)) or _BARE_LABEL.fullmatch(t):
         return EMPTY
     head = t[:400]
     if tells_of_the_conversation(head, asked):

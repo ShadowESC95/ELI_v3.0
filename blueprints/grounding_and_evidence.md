@@ -417,7 +417,7 @@ it retract a correct answer and invent a wrong one. The router stage `of_a_repor
 The old memory-evidence module capped recent-history pulls silently; it was removed and shared
 turn retrieval (`memory/retrieval.py`) replaced it. The user-facing setting
 `cog.mem_recent_turns` (default 24, maximum 80) and `cognition/context_budget.py` now decide
-how much history and memory enter the prompt, and a recall question keeps a floor of a third
+how much history and memory enter the prompt, and what recall found keeps a floor of a third
 of the window for memory context.
 
 ## The time is stated once, and the brief changes only where the turn does (3.0.199)
@@ -455,10 +455,19 @@ final answer truthfully — from what it was shown — denied any relevant memor
 
 `_truncate_system_prompt_preserving_evidence` (`kernel/stages/generation.py`) fixes this by
 finding the SITUATION BRIEF / CONVERSATION HISTORY span first and keeping it whole; only the
-persona/rules head and the closing-rules tail around it get shrunk, and evidence itself is only
-trimmed (head+tail, within itself) as a last resort. It's wired into both truncation sites in
-`_get_chat_response` — the broker path and the no-broker direct-GGUF path — which is the only
-place any of the four algorithmic reasoning modes (chain_of_thought, tree_of_thoughts,
-constitutional_ai, self_consistency) generate text; `quick` mode's separate streaming path
-(`_trim_enhanced_system_for_stream`) already trimmed history in place rather than blindly, so it
-was never exposed to this. See `tests/test_evidence_survives_prompt_truncation.py`.
+persona/rules head and the closing-rules tail around it get shrunk first. When the evidence itself
+is too long, memory loses its weakest lines and the brief is cut to what is left
+(`_evidence_within`). Cutting a hole in the middle took the best-ranked memories, which stand first:
+on a model that holds 2,047 tokens the fact asked for was in 10 of 30 prompts, and in 30 of 30 since.
+Every path that builds a reply, the streamed one included, uses this one cutter. See
+`tests/test_evidence_survives_prompt_truncation.py`.
+
+**How a line of evidence is written.** The words come first and what is known of them after:
+`my ferry leaves from the north quay [memory_id=7 status=verified | 2026-03-04 09:30]`
+(`evidence_format.labelled`). In the conversation, what the person says carries its time and ELI's
+answers carry none (`evidence_format.spoken`), because a model that saw a label on each of its past
+replies put one on the next, `status=verified` on a made-up fact included. A label of the record that
+a model writes anyway is cut from the reply (`self_claims._RECORD_LABEL`), and a reply that is only a
+label counts as empty (`reply_check`). Measured with 300 look-alike facts and one right answer to each
+question: Phi-3 mini (3.8B) 2 of 30 before and 24 of 30 now, Qwen3.5 0.8B 13 of 60 before and 29 to 35
+now, a 27B at 2 bits 10 of 12 before and 12 of 12 now.

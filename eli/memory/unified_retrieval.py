@@ -193,10 +193,7 @@ def format_verified_memory_block(
             ts_str = _time.strftime("%Y-%m-%d %H:%M", _time.localtime(float(raw_ts))) if raw_ts else ""
         except Exception:
             ts_str = str(raw_ts or "")
-        line = format_grounding_memory_line(h)
-        if ts_str:
-            line = line.replace("] ", f"] [{ts_str}] ", 1)
-        lines.append(as_of(line, raw_ts))
+        lines.append(as_of(format_grounding_memory_line(h, ts_str), raw_ts))
     if not lines:
         return ""
     return (

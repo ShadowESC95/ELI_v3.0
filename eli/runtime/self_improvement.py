@@ -520,6 +520,7 @@ def open_failures(conn: sqlite3.Connection, since: float = 0.0) -> List[Dict[str
     """What still goes wrong and last did after `since`, each once, the most frequent first: a mistake in replies by the
     rule it broke, whatever the action and the words (a version before kept a row for each sentence), anything else by
     its row."""
+    from eli.cognition.self_claims import rule_in_words
     held = {r[1] for r in conn.execute("PRAGMA table_info(failures)")}
     if not {"error", "context", "source", "occurrence_count", "first_seen", "last_seen", "status"} <= held:
         return []
@@ -529,6 +530,7 @@ def open_failures(conn: sqlite3.Connection, since: float = 0.0) -> List[Dict[str
             "COALESCE(last_seen, timestamp, 0) AS seen FROM failures "
             "WHERE COALESCE(status, 'open') NOT IN ('resolved', 'closed') ORDER BY seen"):
         ctx = _failure_context({"context": context})
+        error = rule_in_words(error) if source == "anomaly" else error
         broke = _MISTAKE.fullmatch(error) if source == "anomaly" else None
         f = found.setdefault(broke.group(1) if broke else rid, {
             "error": broke.group(1) if broke else error, "kind": broke.group(2) if broke else "",
@@ -537,7 +539,7 @@ def open_failures(conn: sqlite3.Connection, since: float = 0.0) -> List[Dict[str
         f["count"] += int(count)
         f["first"], f["last"] = min(f["first"], first), last
         f["action"] = failure_action({"context": ctx})
-        f["rule"] = str(ctx.get("rule") or f["mistake"])
+        f["rule"] = rule_in_words(ctx.get("rule") or f["mistake"])
         f["cases"] = (f["cases"] + list(ctx.get("cases") or []))[-Memory.FAILURE_EXAMPLES:]
     return sorted((f for f in found.values() if f["last"] >= since), key=lambda f: -f["count"])
 

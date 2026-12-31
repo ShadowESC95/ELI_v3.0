@@ -97,11 +97,22 @@ _COUNT_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "fiv
 _UNIT_DAYS = {"day": 1.0, "week": 7.0, "month": 365.25 / 12, "year": 365.25}
 
 
+def labelled(text: Any, *about: Any) -> str:
+    """A line of evidence or dialogue with what is known of it after it: 'the ferry leaves at six [today 14:34]'. With the
+    label in front, a small model answered with the next label and left the fact out."""
+    label = " | ".join(str(a) for a in about if a)
+    return f"{text} [{label}]" if label else str(text)
+
+
+def spoken(text: str, when: str, *, answers: bool = False) -> str:
+    """A line of the conversation with when it was said. One of ELI's that answers the line before it carries no label: a
+    model that saw labels on its own past replies ended its next ones with them."""
+    return text if answers else labelled(text, when)
+
+
 def dated(text: Any, ts: Any, now: Optional[float] = None) -> str:
-    """'[Thu 15 Oct 18:24, 5 days ago] text', with the text's own day words resolved."""
-    stamp = turn_stamp(ts, now)
-    body = as_of(text, ts, now)
-    return f"[{stamp}] {body}" if stamp else body
+    """'text [Thu 15 Oct 18:24, 5 days ago]', with the text's own day words resolved."""
+    return labelled(as_of(text, ts, now), turn_stamp(ts, now))
 
 
 def row_time(row: Any) -> Optional[float]:

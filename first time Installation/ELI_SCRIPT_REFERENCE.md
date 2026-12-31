@@ -611,7 +611,7 @@ Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-p
 
 ## 8. `eli/` Package Map
 
-The `eli/` package: **660 Python modules** in **26 packages**, each with what its file says it is for.
+The `eli/` package: **663 Python modules** in **26 packages**, each with what its file says it is for.
 
 ### `eli/` itself
 
@@ -722,7 +722,7 @@ The `eli/` package: **660 Python modules** in **26 packages**, each with what it
 - `contracts/__init__.py`: Package marker.
 - `contracts/grounded_control.py`: Grounded-control synthesis guard for ELI.
 
-### `core/` (37)
+### `core/` (38)
 
 - `core/__init__.py`: What everything else stands on: paths, settings, first-run setup, and which model fits which hardware.
 - `core/calculator.py`: ELI's one calculator: the Labs tab, the CALCULATE action, the sums in a message and the figures of a task are all worked out here.
@@ -745,9 +745,10 @@ The `eli/` package: **660 Python modules** in **26 packages**, each with what it
 - `core/load_plan.py`: What a model loads with on this machine, and where each part of it goes, measured before it loads.
 - `core/mem_units.py`: One place to turn bytes into the memory/model-size figures ELI reports and compares.
 - `core/memory_reset.py`: ELI memory / identity factory-reset — reusable core.
+- `core/mode_budgets.py`: The numbers each reasoning mode works with: ELI's own for the model and context in use, and over them the user's own from Settings > Reasoning.
 - `core/model_download.py`: Curated GGUF model download helper: an install-time menu only, not part of the inference path (ELI loads whatever .gguf files exist in models_dir()), so a fresh install is not dead on arrival.
 - `core/model_folders.py`: Where ELI looks for models, in one place: ELI's own folders, the folders of the models the settings name, the folder of the model loaded now, and the folders the user names (the `model_dirs` setting, `ELI_MODEL_DIRS`).
-- `core/model_tier.py`: Model-capability tier — the single signal that lets ELI's cognition budgets auto-scale to whatever model is loaded, so a bigger/smarter local model is used to its potential instead of staying throttled for a small one.
+- `core/model_tier.py`: How much the loaded model can use: one size for the budgets of a turn (cognition_tunables.py, mode_budgets.py).
 - `core/moe_offload.py`: Keep a mixture-of-experts model's expert tensors in RAM and everything else on the GPU.
 - `core/netguard.py`: Central network gating for ELI (offline by default: eli.core.config.network_allowed).
 - `core/paths.py`: Where ELI keeps everything: this module decides each folder and database, and nothing else builds those paths.
@@ -757,7 +758,7 @@ The `eli/` package: **660 Python modules** in **26 packages**, each with what it
 - `core/self_provenance.py`: Is this row ELI's own bookkeeping, or evidence about the user?
 - `core/singleton_refs.py`: Keep None, True and False from being freed by an extension that drops references to them.
 - `core/sqlite_util.py`: Shared SQLite pragmas — WAL with a portable-safe fallback.
-- `core/startup_hardware_optimizer.py`: A model's trained context, the context free RAM holds, and the reasoning-mode budgets sized from the context that loaded.
+- `core/startup_hardware_optimizer.py`: A model's trained context, the context free RAM holds, and the reply ceiling sized from the context that loaded.
 - `core/toml_util.py`: Load TOML with the standard library's tomllib (Python 3.11 and newer, the oldest ELI runs on).
 - `core/when.py`: Natural-language "when" parsing — the single owner for scheduling times.
 - `core/worldclock.py`: Place-aware wall-clock answers.
@@ -876,7 +877,7 @@ The `eli/` package: **660 Python modules** in **26 packages**, each with what it
 - `execution/routing/work_for_later.py`: A task told to be done at a time to come ("get the morning report ready for 7"), given to the background workers.
 - `execution/shell_gate.py`: Centralised shell-command safety gate, in a small protected module (``self_improvement.apply_code_patch`` never edits it).
 
-### `gui/` (65)
+### `gui/` (66)
 
 - `gui/__init__.py`: The window: chat, tabs, status bar and dialogs.
 - `gui/app.py`: ELI Launcher — hardware-aware model selector with auto-tuned parameters.
@@ -940,6 +941,7 @@ The `eli/` package: **660 Python modules** in **26 packages**, each with what it
 - `gui/widgets/__init__.py`: MKXI package marker.
 - `gui/widgets/command_bar.py`: The bar over the message box that lists the commands waiting for the owner, with Run and Dismiss.
 - `gui/widgets/eli_face.py`: ELI's animated face — a procedural 2D face that shows the tone_adaptor's emotion.
+- `gui/widgets/long_output.py`: A code block longer than the chat has room for shows its start and its end, with a line between them that brings the rest.
 - `gui/widgets/ollama_model_selector.py`: The toolbar's Ollama: [Ollama: OFF] [model ▼] [↻] [⚙].
 - `gui/widgets/ollama_setup.py`: Ollama's set-up window, the one the toolbar, the Models page and the start-up window open: whether Ollama runs, starting and stopping it, its address, the model ELI uses, and downloading models.
 - `gui/widgets/voice_downloader.py`: Voice library browser — ELI's Kokoro voices, by accent, gender and grade.
@@ -1155,7 +1157,7 @@ The `eli/` package: **660 Python modules** in **26 packages**, each with what it
 - `plugins/web_automation/__init__.py`: MKXI package marker.
 - `plugins/web_automation/plugin.py`: Web Automation plugin for ELI – lazy Playwright import, safe under broken installs.
 
-### `runtime/` (101)
+### `runtime/` (102)
 
 - `runtime/__init__.py`: What ELI knows of itself as it runs: awareness, records, lessons, confidence, and who may do what.
 - `runtime/action_commitment.py`: Detect when ELI's reply commits to performing an action.
@@ -1221,6 +1223,7 @@ The `eli/` package: **660 Python modules** in **26 packages**, each with what it
 - `runtime/personal_memory_clean_response.py`: `db_paths`, `build_clean_personal_memory_response`
 - `runtime/pipeline_models.py`: `RouteDecision`, `PlanStep`, `ExecutionPlan`
 - `runtime/profile_extractor.py`: `pattern_owner`, `ensure_profile_tables`, `retire_unfounded_readings`, `reconcile_single_valued_patterns`, …
+- `runtime/reactions.py`: What the user's next message says of ELI's last reply, and everything that reply rested on settled by it: its figure, the route its message was read as, the memories shown to it and the claims it used.
 - `runtime/readings.py`: Readings: what this user's requests turned out to mean, and what that says of the next one.
 - `runtime/reasoning_status.py`: `current_reasoning_mode`, `current_reasoning_mode_label`, `current_reasoning_mode_text`
 - `runtime/reflection.py`: Reflection engine — analyses memories, conversations, and patterns to extract insights.

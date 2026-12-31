@@ -19,6 +19,8 @@ evidence-aware.
 """
 from __future__ import annotations
 
+import pytest
+
 from eli.kernel.stages.generation import _truncate_system_prompt_preserving_evidence
 
 
@@ -75,14 +77,26 @@ def test_truncation_is_a_noop_under_budget():
     assert _truncate_system_prompt_preserving_evidence(text, 10000) == text
 
 
-def test_evidence_itself_is_trimmed_head_tail_as_a_last_resort_not_dropped():
-    """When even the evidence block alone can't fit, it's shrunk from within
-    (keeping its own head+tail) rather than vanishing outright.
-    """
-    full = _make_enhanced_system(
-        pre_brief_chars=500, brief_chars=500, evidence_chars=40000, tail_chars=500,
-    )
-    budget = 5000
-    out = _truncate_system_prompt_preserving_evidence(full, budget)
-    assert len(out) <= budget + 200
-    assert "REAL_RETRIEVED_MEMORY_MARKER_" in out
+def _prompt(memories, brief=3000, persona=2000, rules=3000):
+    return ("P" * persona + "--- SITUATION BRIEF (synthesised from agents + memory) ---\n" + "Private guidance. " * (brief // 18)
+            + "\n--- END BRIEF ---\n\n--- CONVERSATION HISTORY (use this to answer questions about past exchanges) ---\n"
+            + "Verified stored memories (what the record holds):\n" + "\n".join(memories)
+            + "\n--- END HISTORY ---\n\n" + "T" * rules)
+
+
+@pytest.mark.parametrize("budget", [4000, 5000, 8000])
+def test_what_does_not_fit_costs_the_weakest_memories_and_never_the_best(budget):
+    """The middle of the evidence was cut out, and the best-ranked memories stand first in a list that starts there."""
+    memories = [f"  - memory number {n:02d} of what the person said about it [memory_id={n} status=verified]" for n in range(1, 25)]
+    out = _truncate_system_prompt_preserving_evidence(_prompt(memories), budget)
+    kept = [m for m in memories if m in out]
+    assert len(out) <= budget + 100 and len(kept) >= 10
+    assert kept == memories[:len(kept)], "in the order they were ranked, from the first on"
+    assert out.index("--- END BRIEF ---") < out.index(memories[0]) < out.index("--- END HISTORY ---")
+
+
+def test_a_brief_that_fits_beside_the_memories_stays_whole():
+    memories = [f"  - memory number {n:02d}" for n in range(1, 9)]
+    full = _prompt(memories, brief=360, persona=9000, rules=9000)
+    out = _truncate_system_prompt_preserving_evidence(full, 6000)
+    assert "Private guidance. " * 20 in out and all(m in out for m in memories) and len(out) <= 6100

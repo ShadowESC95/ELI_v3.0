@@ -45,7 +45,7 @@ def test_an_older_summary_says_which_night_it_meant():
     from eli.cognition.evidence_format import as_of, dated
     then, now = _ts("2026-10-15 18:24"), _ts("2026-10-20 11:02")
     out = dated("The user was up late (home well after midnight last night); today they are currently busy.", then, now)
-    assert out.startswith("[Thu 15 Oct 18:24, 5 days ago]")
+    assert out.startswith("The user was up late") and out.endswith(" [Thu 15 Oct 18:24, 5 days ago]"), "the words first"
     assert "last night" not in out and "the night before Thu 15 Oct" in out
     assert "today" not in out and "currently" not in out
     assert as_of("today I feel fine", now - 60, now) == "today I feel fine"

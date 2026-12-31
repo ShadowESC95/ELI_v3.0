@@ -378,7 +378,7 @@ def _replied(facts: dict, reply: str) -> list:
     return made
 
 
-MISSING_FILE = "anomaly (claim): the reply says a file is at {path}, and nothing is there"
+MISSING_FILE = "anomaly (claim): the reply says a file is at …, and nothing is there"
 
 
 def test_claims_cut_for_one_rule_are_one_failure_counted_each_time(records):
@@ -390,10 +390,21 @@ def test_claims_cut_for_one_rule_are_one_failure_counted_each_time(records):
         assert _replied(facts, reply) == ["claim"]
     count, context, examples = _failure(MISSING_FILE)
     assert count == 2
-    assert context["rule"] == "says a file is at {path}, and nothing is there" and context["turn"] == facts["request_id"]
+    assert context["rule"] == "says a file is at …, and nothing is there" and context["turn"] == facts["request_id"]
     assert context["said"] == ["I put the summary in /srv/empty-shelf/summary-9.md for you."]
     assert context["why"] == ["says a file is at /srv/empty-shelf/summary-9.md, and nothing is there"]
     assert examples == ["did the export work?", "where is the summary?"]
+
+
+def test_a_mistake_kept_with_its_blanks_unfilled_counts_with_the_ones_kept_in_words(records):
+    from eli.runtime import self_improvement as SI
+    memory = SI.get_self_improvement().memory
+    for kept in ("{path}", "…"):
+        rule = f"says a file is at {kept}, and nothing is there"
+        memory.log_failure("where is it?", error=f"anomaly (claim): the reply {rule}", source="anomaly",
+                           context={"action": "CHAT", "kind": "claim", "rule": rule})
+    (mistake,) = SI.open_failures(memory._get_connection())
+    assert (mistake["error"], mistake["rule"], mistake["count"]) == (MISSING_FILE, "says a file is at …, and nothing is there", 2)
 
 
 def test_each_rule_a_reply_broke_is_a_failure_of_its_own(records):

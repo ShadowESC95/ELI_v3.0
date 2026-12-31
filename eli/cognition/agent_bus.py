@@ -1089,10 +1089,8 @@ class BusMemoryAgent(_BaseAgent):
                     except Exception:
                         _ts_str = str(_raw_ts or "")
                     if txt:
-                        from eli.cognition.evidence_format import as_of
-                        txt = as_of(txt, _raw_ts)
-                        conv_text.append(f"  [{_ts_str}] {role}: {txt}" if _ts_str
-                                         else f"  {role}: {txt}")
+                        from eli.cognition.evidence_format import as_of, labelled
+                        conv_text.append(labelled(f"  {role}: {as_of(txt, _raw_ts)}", _ts_str))
                 if conv_text:
                     context_parts.append(
                         "Related conversation snippets from EARLIER sessions "

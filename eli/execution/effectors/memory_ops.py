@@ -246,10 +246,10 @@ _RELATION_WORDS = {"prefers": "prefer", "likes": "like", "dislikes": "dislike", 
 _DIGEST_LINE = re.compile(r"session digest \(\d+ turns\)", re.I)
 
 
-def _plain_hit(text: str) -> str:
+def _plain_hit(text: str, when: str = "") -> str:
     """A memory as a sentence: a graph edge ("User —[prefers]→ X (as of 14 Oct)") as "you prefer X (as
-    of 14 Oct)"; a turn ("[Tue 27 Oct 13:01, 7 days ago] ...") as "Tue 27 Oct 13:01 (7 days ago): you
-    said “...”"; a session digest as nothing. ELI dumped the raw lines in the user's face."""
+    of 14 Oct)"; what was said ("Tue 27 Oct 13:01, 7 days ago") as "Tue 27 Oct 13:01 (7 days ago): you
+    said “...”"; a session digest as nothing."""
     text = str(text or "").strip()
     if _DIGEST_LINE.search(text):
         return ""
@@ -260,24 +260,16 @@ def _plain_hit(text: str) -> str:
         verb = _RELATION_WORDS.get(rel, rel.replace("_", " ")) if who == "you" else rel.replace("_", " ")
         when = f" (as of {m.group('when')})" if m.group("when") else ""
         return f"{who} {verb} {m.group('obj2').strip()}{when}"
-    m = re.match(r"^\[(?P<stamp>[^\]]+)\]\s*(?P<said>.+)$", text, re.S)
-    if m:
-        stamp = m.group("stamp").strip()
-        said = " ".join(m.group("said").split())
-        if not re.search(r"\d{1,2}:\d{2}|\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b",
-                         stamp):
-            return f"{stamp} {said}"
-        if ", " in stamp:
-            day, ago = stamp.split(", ", 1)
-            stamp = f"{day} ({ago})"
-        return f"{stamp}: you said “{said}”"
-    return " ".join(text.split())
+    said = " ".join(re.sub(r"^\[([^\]]+)\]", r"\1", text).split())
+    day, _, ago = when.partition(", ")
+    return f"{day}{f' ({ago})' if ago else ''}: you said “{said}”" if day else said
 
 
-def _recall_in_words(q: str, lines: List[str]) -> str:
-    """The recall as an answer: what matches the question first, then the rest, each a sentence."""
+def _recall_in_words(q: str, hits: List[Tuple[str, str]]) -> str:
+    """The recall as an answer: what matches the question first, then the rest, each a sentence. A hit is its text and
+    when it was said."""
     words = [w for w in re.findall(r"[a-z0-9']+", q.lower()) if len(w) > 2]
-    told = [s for s in (_plain_hit(l) for l in lines) if s]
+    told = [s for s in (_plain_hit(*hit) for hit in hits) if s]
     told.sort(key=lambda s: -sum(w in s.lower() for w in words))
     if not told:
         return f"I have nothing on “{q}” in my memory."
@@ -297,12 +289,6 @@ def _h_memory_recall(a, args):
     if not q:
         return {"ok": False, "action": a, "error": "empty_query", "content": "empty_query", "response": "empty_query"}
 
-    def _dated(h: Dict[str, Any], text: str) -> str:
-        from eli.cognition.evidence_format import row_time, turn_stamp
-        when = row_time(h)
-        stamp = turn_stamp(when) if when else ""
-        return f"[{stamp}] {text}" if stamp else text
-
     try:
         from eli.memory.memory import get_memory as _get_mem_recall
         _mem_r = _get_mem_recall()
@@ -310,24 +296,9 @@ def _h_memory_recall(a, args):
         from eli.kernel.request_context import turn_facts_var
         _said = str((turn_facts_var.get() or {}).get("user_input") or "").strip()
         hits = [h for h in hits if str(h.get("text", "") or "").strip() != _said]
-        if isinstance(hits, list):
-            _PER_HIT_CHARS = 300
-            _MAX_TOTAL_CHARS = 3000
-            lines, total = [], 0
-            for h in hits:
-                t = (h.get("text", "") or "").strip()
-                if not t:
-                    continue
-                t = _dated(h, t[:_PER_HIT_CHARS])
-                lines.append(t)
-                total += len(t)
-                if total >= _MAX_TOTAL_CHARS:
-                    break
-            content = _recall_in_words(q, lines)
-        else:
-            content = _recall_in_words(q, [])
-        if not content.strip():
-            content = _recall_in_words(q, [])
+        from eli.cognition.evidence_format import row_time, turn_stamp
+        content = _recall_in_words(q, [(str(h["text"]).strip()[:300], turn_stamp(row_time(h))) for h in hits
+                                       if str(h.get("text") or "").strip()])
         return {"ok": True, "action": a, "hits": hits, "content": content, "response": content}
     except Exception as e:
         log.debug("memory recall failed", exc_info=True)

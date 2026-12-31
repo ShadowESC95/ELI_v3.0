@@ -5,16 +5,12 @@ import re
 import textwrap
 from typing import Any, Dict
 
-def _stamp_turn(turn: Any, text: str) -> str:
-    """Prefix a dialogue line with when it was said (turns span sessions and days)."""
-    if not isinstance(turn, dict):
-        return text
-    try:
-        from eli.cognition.evidence_format import turn_stamp
-        stamp = turn_stamp(turn.get("timestamp") or turn.get("ts"))
-    except Exception:
-        stamp = ""
-    return f"[{stamp}] {text}" if stamp else text
+from eli.cognition.evidence_format import spoken, turn_stamp
+
+def _stamp_turn(turn: Any, text: str, answers: bool = False) -> str:
+    """A dialogue line with when it was said (turns span sessions and days)."""
+    said = (turn.get("timestamp") or turn.get("ts")) if isinstance(turn, dict) else None
+    return spoken(text, turn_stamp(said), answers=answers)
 
 
 def _handoff_budgets(reasoning_mode: str | None = None) -> dict[str, int]:
@@ -416,6 +412,7 @@ def build_persona_handoff(
     }
 
     dialogue_lines: list[str] = []
+    before = ""
     try:
         for turn in list(recent_turns or [])[-12:]:
             role = "?"
@@ -443,7 +440,8 @@ def build_persona_handoff(
                 short = textwrap.shorten(
                     content, width=budgets.get("dialogue_turn_chars", 220), placeholder="..."
                 )
-                dialogue_lines.append("- " + _stamp_turn(turn, f"{role}: {short}"))
+                dialogue_lines.append("- " + _stamp_turn(turn, f"{role}: {short}", before == "user" and role != "user"))
+                before = role
     except Exception:
         dialogue_lines = []
 

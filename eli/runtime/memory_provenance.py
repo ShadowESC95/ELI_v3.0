@@ -121,11 +121,12 @@ def filter_grounding_hits(hits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [h for h in (hits or []) if hit_is_grounding_eligible(h)]
 
 
-def format_grounding_memory_line(hit: Dict[str, Any]) -> str:
+def format_grounding_memory_line(hit: Dict[str, Any], said: str = "") -> str:
+    from eli.cognition.evidence_format import labelled
     mid = hit.get("id", "?")
     txt = (hit.get("text") or hit.get("content") or "").strip()
     status = str(hit.get("verification_status") or VERIFIED)
     prov = str(hit.get("provenance_kind") or "")
     prov_bit = f" prov={prov}" if prov else ""
-    return f"  - [memory_id={mid} status={status}{prov_bit}] {txt}"
+    return "  - " + labelled(txt, f"memory_id={mid} status={status}{prov_bit}", said)
 

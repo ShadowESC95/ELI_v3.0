@@ -24,6 +24,12 @@ from eli.cognition import reply_check as rc
     ("Let's break it down: the rent is due Friday.", "when is rent due?", None),
     ("Let me think about the request you made earlier.", "remind me what I asked", None),
     ("The user's request under Article 15 is a right of access.", "what is the user's request in GDPR?", None),
+    ("[today 08:40]", "where does she live?", rc.EMPTY),
+    ("[User | Wed 30 Dec 21:15, yesterday]\n", "where does she live?", rc.EMPTY),
+    ("[memory_id=62 status=verified]", "where does she live?", rc.EMPTY),
+    ("[1, 2, 3]", "give me the list as JSON", None),
+    ("[08:40]", "just the time, in brackets", None),
+    ("She lives by the harbour [today 08:40]", "where does she live?", None),
     ("Hi!", "hi", None),
     ("Sure.", "ok", None),
 ])

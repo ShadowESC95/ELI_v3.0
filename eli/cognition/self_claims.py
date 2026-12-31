@@ -1601,6 +1601,11 @@ def _clause_of(sentence: str, start: int, end: int) -> str:
     return sentence[(before[-1] if before else 0):(after.start() if after else len(sentence))]
 
 
+def rule_in_words(rule: str) -> str:
+    """A check's wording with its blanks as "…", as the mistake record keeps it and ELI may read it out."""
+    return re.sub(r"\{\w+(?::[^{}]*)?\}", "…", str(rule or ""))
+
+
 class Reason(str):
     """Why a sentence was cut, read as that sentence ("gives a count of 12 layers, ..."). `rule` is the
     check's wording without this reply's names and figures, so mistakes of one kind are counted together."""
@@ -1608,7 +1613,7 @@ class Reason(str):
 
     def __new__(cls, rule: str, **parts):
         reason = super().__new__(cls, rule.format(**parts))
-        reason.rule = rule
+        reason.rule = rule_in_words(rule)
         return reason
 
 
@@ -1799,6 +1804,7 @@ def _mostly_from(said: str, runs: set) -> bool:
     return bool(runs) and len(mine) >= 4 and len(mine & runs) * 2 > len(mine)
 
 
+_RECORD_LABEL = re.compile(r"[ \t]*[\[(][^\[\]()\n]*\bmemory_id\s*=[^\[\]()\n]*[\])]")   # what ELI's own evidence lines carry, never a reply
 _TRANSCRIPT_LINE = re.compile(
     r"^\W*\[(?:(?:today|yesterday)\s+)?\d{1,2}:\d{2}\d*\]?\s*(?:(?:you|user|eli|me|assistant)\s*:|\W*$)", re.I)
 _ASKS_OF_THE_CONVERSATION = re.compile(
@@ -2305,6 +2311,10 @@ class _Check:
         return ["\n"] if (self._line_open and "\n" in unit[len(unit.rstrip()):]) else []
 
     def _feed(self, unit: str) -> List[str]:
+        if "memory_id" in unit and "memory_id" not in self._asked.lower():
+            whole, unit = unit, _RECORD_LABEL.sub("", unit)
+            if not unit.strip():
+                return self._dropped(whole, "is a label of the record and nothing else")
         if not unit:
             return []
         if not unit.strip():
@@ -2428,10 +2438,8 @@ class _Check:
             if self.kept_words:
                 return ""
             left = "".join(d for d in self.dropped if d not in self._echoed)
-            if left.strip():
-                return left
-            from eli.cognition.reply_check import EMPTY, held_back
-            return held_back(EMPTY)
+            from eli.cognition.reply_check import EMPTY, held_back, problem
+            return held_back(EMPTY) if problem(left) == EMPTY else left
         return ""
 
 

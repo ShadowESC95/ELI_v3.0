@@ -1075,9 +1075,10 @@ class AgentOrchestrator:
             reasoning_mode=reasoning_mode,
         )
         try:
+            from eli.core.cognition_tunables import prompt_count
             from eli.memory.unified_retrieval import format_verified_memory_block
             _tr = getattr(self.memory_agent, "_last_turn_retrieval", None)
-            _verified = format_verified_memory_block(_tr) if _tr else ""
+            _verified = format_verified_memory_block(_tr, shown=prompt_count("cog.mem_semantic_shown", reasoning_mode)) if _tr else ""
             if _verified and _verified not in (wm.assembled_context or ""):
                 wm.assembled_context = (
                     _verified + "\n\n" + str(wm.assembled_context or "").strip()

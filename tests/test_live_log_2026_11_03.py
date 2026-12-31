@@ -94,13 +94,23 @@ def test_recall_is_told_in_words_with_the_thing_asked_about_first():
     from eli.execution.effectors.memory_ops import _plain_hit, _recall_in_words
     assert _plain_hit("[earlier starts to the day] (value)\n User —[prefers]→ earlier starts to the day (as of 14 Oct 2026)") \
         == "you prefer earlier starts to the day (as of 14 Oct 2026)"
-    assert _plain_hit("[Tue 27 Oct 13:01, 7 days ago] Fair point, the cello is my favourite instrument") \
+    assert _plain_hit("Fair point, the cello is my favourite instrument", "Tue 27 Oct 13:01, 7 days ago") \
         == "Tue 27 Oct 13:01 (7 days ago): you said “Fair point, the cello is my favourite instrument”"
-    assert _plain_hit("[Tue 27 Oct 13:02, 7 days ago] Session digest (20 turns): topics — haha") == ""
+    assert _plain_hit("Session digest (20 turns): topics — haha", "Tue 27 Oct 13:02, 7 days ago") == ""
     told = _recall_in_words("the cello", [
-        "[earlier starts to the day] (value)\n User —[prefers]→ earlier starts to the day (as of 14 Oct 2026)",
-        "[Tue 27 Oct 13:01, 7 days ago] Fair point, the cello is my favourite instrument"])
+        ("[earlier starts to the day] (value)\n User —[prefers]→ earlier starts to the day (as of 14 Oct 2026)", ""),
+        ("Fair point, the cello is my favourite instrument", "Tue 27 Oct 13:01, 7 days ago")])
     assert told.splitlines()[0] == "What I have on “the cello”:" and "the cello" in told.splitlines()[1]
+
+
+def test_what_was_said_is_recalled_with_its_day_in_front_of_the_words():
+    import time
+    from eli.execution.executor_enhanced import execute_action
+    from eli.memory import get_memory
+    get_memory().store_memory("The cello lesson moved to the old mill", source="user", metadata={"event_ts": time.time() - 3 * 86400})
+    said = execute_action("MEMORY_RECALL", {"query": "cello lesson"})["response"]
+    line = next(ln for ln in said.splitlines() if "old mill" in ln)
+    assert "3 days ago" in line and line.endswith("you said “The cello lesson moved to the old mill”")
 
 
 def test_a_reply_denying_what_the_search_found_gives_way_to_the_results():

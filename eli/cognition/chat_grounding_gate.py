@@ -83,11 +83,7 @@ def count_verified_memory_lines(memory_context: str) -> int:
     ctx = str(memory_context or "")
     if _VERIFIED_BLOCK_MARKER not in ctx:
         return 0
-    lines = [
-        ln for ln in ctx.splitlines()
-        if ln.strip().startswith("- [memory_id=") or ln.strip().startswith("  - [memory_id=")
-    ]
-    return len(lines)
+    return sum(1 for ln in ctx.splitlines() if ln.lstrip().startswith("- ") and "[memory_id=" in ln)
 
 
 UNHEDGED_PATH = "synthesis"

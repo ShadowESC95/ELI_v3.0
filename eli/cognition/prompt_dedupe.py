@@ -14,6 +14,7 @@ from typing import Iterable, Optional, Set, Tuple
 _PREFIX = re.compile(
     r"^\s*(?:[-•*]\s*)?(?:\d{1,3}\.\s*)?(?:\[[^\]]{0,120}\]\s*)*"
     r"(?:(?:user|you|eli|assistant)\s*(?:said)?\s*:\s*)?", re.I)
+_LABEL = re.compile(r"\s*\[[^\]]{0,120}\]\s*$")
 _MIN_CHARS = 24
 _KEY_CHARS = 48
 _PASSAGE = re.compile(r"^\s*\[[^\]]*\bpart \d+ of \d+\]")
@@ -23,7 +24,7 @@ def line_key(line: str) -> str:
     """What a line says, without its formatting; '' for headers and short lines."""
     if _is_header(line) or _PASSAGE.match(str(line or "")):
         return ""
-    body = _PREFIX.sub("", str(line or ""), count=1)
+    body = _LABEL.sub("", _PREFIX.sub("", str(line or ""), count=1))
     body = re.sub(r"\s+", " ", body).strip().lower()
     return body[:_KEY_CHARS].rstrip() if len(body) >= _MIN_CHARS else ""
 

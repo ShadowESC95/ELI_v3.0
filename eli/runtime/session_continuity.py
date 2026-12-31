@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
-from eli.cognition.evidence_format import ASKED, PERSON
+from eli.cognition.evidence_format import ASKED, PERSON, spoken, turn_stamp
 
 SESSION_THREAD_MAX_TURNS = 12
 SESSION_THREAD_CHARS_PER_TURN = 320
@@ -37,14 +37,14 @@ def _turn_time(item: Any) -> Any:
     return None
 
 
-def _stamped(item: Any, text: str) -> str:
-    from eli.cognition.evidence_format import turn_stamp
-    stamp = turn_stamp(_turn_time(item))
-    return f"[{stamp}] {text}" if stamp else text
+def _stamped(items: List[Any], i: int, text: str) -> str:
+    """Line `i` of the conversation with when it was said."""
+    roles = [_normalise_turn(item)[0] for item in items[max(0, i - 1): i + 1]]
+    return spoken(text, turn_stamp(_turn_time(items[i])), answers=roles[0] == "user" and roles[-1] != "user")
 
 
-_HISTORY_NOTE = ("each line is timestamped. Lines from before today are history: what was "
-                 "true then (a song playing, an app open, a plan) is not the current state")
+_HISTORY_NOTE = ("each line says when, a reply that follows one having the same time. Lines from before today are history: "
+                 "what was true then (a song playing, an app open, a plan) is not the current state")
 
 
 def elis_last_reply(mem: Any = None) -> str:
@@ -109,16 +109,16 @@ def build_session_thread_block(
     user_input: str = "",
 ) -> str:
     """Authoritative live session transcript — rides above persona cap (never truncated)."""
-    prior = prior_turns_excluding_current(turns, user_input)
+    prior = prior_turns_excluding_current(turns, user_input)[-max_turns:]
     lines: List[str] = []
-    for item in prior[-max_turns:]:
+    for i, item in enumerate(prior):
         role, content = _normalise_turn(item)
         if not content:
             continue
         label = PERSON if role == "user" else "ELI"
         if len(content) > max_chars_per:
             content = content[: max_chars_per - 3].rstrip() + "..."
-        lines.append(_stamped(item, f"{label}: {content}"))
+        lines.append(_stamped(prior, i, f"{label}: {content}"))
     if not lines:
         return ""
     return (
@@ -209,7 +209,7 @@ def build_inline_exchange_block(
             cap = reply_cap if whole else max_chars_per
         if len(content) > cap:
             content = content[: cap - 3].rstrip() + "..."
-        line = _stamped(item, f"{label}: {content}")
+        line = _stamped(items, i, f"{label}: {content}")
         room = budget - used
         if len(line) > room:
             if room >= 200:
