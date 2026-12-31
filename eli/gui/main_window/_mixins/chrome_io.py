@@ -1313,7 +1313,8 @@ class ChromeIoMixin:
                     log.debug("suppressed exception", exc_info=True)
 
     def _update_confidence_meta_label(self):
-        """Refresh the status-bar confidence/grounding badge from engine._last_request_meta."""
+        """The last reply's figures in the status bar, each only once there is something behind it: the chance it
+        is right after replies have been settled, the grounding when the reply rests on evidence."""
         label = getattr(self, "_confidence_meta_label", None)
         if label is None:
             return
@@ -1330,10 +1331,11 @@ class ChromeIoMixin:
             parts = []
             if isinstance(p, (int, float)):
                 n = int((meta.get("calibration") or {}).get("n") or 0)
-                parts.append(f"right {float(p):.0%}" + (f" ({n} settled)" if n else " (nothing settled yet)"))
+                if n:
+                    parts.append(f"right {float(p):.0%} ({n} settled)")
             elif isinstance(own, (int, float)):
                 parts.append(f"works {float(own):.0%} here")
-            if isinstance(grnd, (int, float)):
+            if grnd or (grnd is not None and meta.get("evidence_used")):
                 parts.append(f"grounding {float(grnd):.2f}")
             if action:
                 parts.append(action)

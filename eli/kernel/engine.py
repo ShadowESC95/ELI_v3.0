@@ -2020,9 +2020,9 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                 log.debug("suppressed exception", exc_info=True)
         if _grounding_score is None:
             try:
-                _grounding_score = float((trace or {}).get("grounding_confidence") or 0.0)
-            except Exception:
-                _grounding_score = 0.0
+                _grounding_score = float((trace or {})["grounding_confidence"])
+            except (KeyError, TypeError, ValueError):
+                _grounding_score = None   # not measured on this turn, which is not a grounding of nothing
 
         meta = {
             "request_id": request_id,

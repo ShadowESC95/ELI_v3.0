@@ -67,7 +67,6 @@ def choose(bundles: dict[str, Bundle]) -> str | None:
         from eli.gui.branding import APP_NAME
         from eli.runtime.desktop_launchers import _desktop_stem
         QApplication.setApplicationName(APP_NAME)
-        QApplication.setApplicationDisplayName(APP_NAME)
         QApplication.setDesktopFileName(_desktop_stem())
         app = QApplication(list(sys.argv) or [APP_NAME])  # noqa: F841 - kept alive for the dialog
     dialog = QDialog()

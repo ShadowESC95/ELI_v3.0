@@ -61,6 +61,7 @@ def test_a_reply_no_path_published_is_assessed_at_the_turn_end_and_an_action_is_
         {}, action="OPEN_APP", result_action="OPEN_APP", response="opened"))
     assert eng._last_request_meta["probability"] is None and eng._pending_assessment is None
     assert eng._last_request_meta["confidence"] is None, "an action that never ran here has no figure to give"
+    assert eng._last_request_meta["grounding_confidence"] is None, "no evidence was asked for: not a grounding of nothing"
 
 
 def test_the_orchestrator_reply_is_figured_like_any_other_and_the_bus_figure_is_kept_beside_it(tmp_path, monkeypatch):

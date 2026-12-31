@@ -63,6 +63,11 @@ def test_the_window_builds_with_every_tab(tmp_path):
     assert not built["failed"], "tabs that fell back to 'unavailable':\n" + "\n".join(built["failed"])
     assert any("Chat" in t for t in built["tabs"]) and any("Settings" in t for t in built["tabs"])
     assert not built["microphone"], "building the window opened or probed a microphone"
+    from eli.gui.main_window._common import APP_VERSION
+    looks = built["looks"]
+    assert looks["title"] == f"ELI {APP_VERSION}" and looks["mark"], "the product's name once, and its own picture"
+    assert looks["status"] == ["CHAT", "grounding 0.00  |  CHAT", "right 71% (14 settled)  |  grounding 0.42  |  CHAT"], \
+        "a figure with nothing behind it is not shown"
     assert built["listener_owned"], "a server in the window's process (or one it starts) would open a second listener"
 
 

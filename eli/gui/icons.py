@@ -14,7 +14,7 @@ from collections.abc import Callable
 from functools import lru_cache
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QApplication
 
 
@@ -542,26 +542,14 @@ def icon(
 
 
 def brand_mark(size: int = 32) -> QPixmap:
-    """ELI's mark: a luminous orb with a spark in it, in the brand's two colours."""
+    """ELI's own picture, the one its windows, launchers and installers carry."""
+    from eli.gui.branding import source_icon_path
     dpr = max(2.0, _dpr())
-    pix = QPixmap(round(size * dpr), round(size * dpr))
-    pix.setDevicePixelRatio(dpr)
-    pix.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    r = size / 2
-    glow = QRadialGradient(QPointF(r * 0.7, r * 0.6), r * 1.3)
-    glow.setColorAt(0.0, QColor("#c4b5fd"))
-    glow.setColorAt(0.45, QColor("#8b5cf6"))
-    glow.setColorAt(1.0, QColor("#0e7490"))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(glow)
-    p.drawRoundedRect(QRectF(0, 0, size, size), size * 0.3, size * 0.3)
-    spark = QPainterPath()
-    _star(spark, r, r, r * 0.58, 0.2)
-    p.setBrush(QColor(255, 255, 255, 235))
-    p.drawPath(spark)
-    p.end()
+    side = round(size * dpr)
+    pix = QPixmap(str(source_icon_path() or ""))
+    if not pix.isNull():
+        pix = pix.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        pix.setDevicePixelRatio(dpr)
     return pix
 
 

@@ -123,6 +123,24 @@ def build_window(window_module: str) -> dict:
             "listener_owned": os.environ.get("ELI_WINDOW_LISTENS") == "1"}
 
 
+def _looks(window) -> dict:
+    """The title, whether the mark beside it is ELI's own picture, and the status line after three replies."""
+    from types import SimpleNamespace
+    from eli.gui import branding, icons
+    icon = icons.QPixmap(str(branding.source_icon_path()))
+    mark = window.rail.mark.pixmap()
+    said, engine = [], window._cognitive_engine
+    for meta in ({"probability": 0.5, "calibration": {"n": 0}, "grounding_confidence": None, "action": "CHAT"},
+                 {"probability": 0.5, "calibration": {"n": 0}, "grounding_confidence": 0.0, "evidence_used": True, "action": "CHAT"},
+                 {"probability": 0.71, "calibration": {"n": 14}, "grounding_confidence": 0.42, "action": "CHAT"}):
+        window._cognitive_engine = SimpleNamespace(_last_request_meta=meta)
+        window._update_confidence_meta_label()
+        said.append(window._confidence_meta_label.text().strip())
+    window._cognitive_engine = engine
+    ratio = mark.width() / max(1, mark.height())
+    return {"title": window.windowTitle(), "status": said, "mark": abs(ratio - icon.width() / icon.height()) < 0.05}
+
+
 def converse(window_module: str) -> dict:
     """Build the window, then turn conversation mode on and off with its button and by what is
     typed, the listener stood in (no microphone is opened), and report what the window showed."""
@@ -286,7 +304,7 @@ def main(argv: list) -> None:
             result = remove_voice(window_module)
         else:
             result = build_window(window_module)
-            result.pop("window", None)
+            result["looks"] = _looks(result.pop("window"))
     print("RESULT " + json.dumps(result), flush=True)
     from eli.utils.platform_compat import hard_exit
     hard_exit(0)

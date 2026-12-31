@@ -1,6 +1,7 @@
 """A captured preferred name must not depend on persona.auto.txt's "User Preferences"
 section — persona_updater.update_auto_sections() rebuilds that file from a fixed section
 set that never includes user preferences, silently erasing anything written there."""
+import time
 import sqlite3
 
 import pytest
@@ -131,3 +132,28 @@ def test_a_name_is_kept_in_the_profile_alone_and_never_written_into_settings_by_
     assert state.set_user_name("Sky") == "Sky" and profile["name"] == "Sky"
     on_disk = json.loads(settings.read_text(encoding="utf-8"))
     assert on_disk.get("user_name") == "" and on_disk["theme"] == "dark" and through == [{"user_name": ""}]
+
+
+def test_the_graph_is_written_when_the_user_changed_and_not_every_two_minutes(tmp_path, monkeypatch):
+    """The same 69 relations went into the graph again every two minutes for as long as ELI was open."""
+    from eli.cognition import persona_updater as pu
+    from eli.memory import knowledge_graph
+    from eli.memory.memory import Memory
+    kg = knowledge_graph.KnowledgeGraph(db_path=str(tmp_path / "graph.sqlite3"))
+    monkeypatch.setattr(knowledge_graph, "_INSTANCE", kg)
+    memory = Memory(db_path=tmp_path / "user.sqlite3")
+    writes, inner = [], kg.add_relation
+    monkeypatch.setattr(kg, "add_relation", lambda *a, **k: (writes.append(a), inner(*a, **k))[1])
+
+    def noted(kind, text):
+        with memory._get_connection() as c:
+            c.execute("INSERT INTO user_patterns (pattern_type, pattern_data, timestamp) VALUES (?, ?, ?)", (kind, text, time.time()))
+            c.commit()
+        writes.clear()
+        pu._populate_kg_from_user_patterns(memory)
+        return len(writes)
+    first = noted("research.topic", "the user researches tidal turbines")
+    pu._populate_kg_from_user_patterns(memory)
+    assert first and len(writes) == first, "nothing new: nothing written"
+    assert noted("project.active", "building a rowing boat") > 0
+    assert {"tidal turbines", "rowing boat"} <= {str(a[2]) for a in writes}

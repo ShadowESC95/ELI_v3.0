@@ -88,7 +88,7 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
             app.setFont(_f)
             self._global_zoom_filter = _GlobalScrollZoom(self)
             app.installEventFilter(self._global_zoom_filter)
-        self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
+        self.setWindowTitle(f"ELI {APP_VERSION}")
         screen = QApplication.primaryScreen().availableGeometry()
         screen = QApplication.primaryScreen().availableGeometry()
         self.setMinimumSize(400, 300)

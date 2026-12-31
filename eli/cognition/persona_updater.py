@@ -157,25 +157,13 @@ def _read_user_patterns(memory: Any) -> Dict[str, List[str]]:
 
 
 def _populate_kg_from_user_patterns(memory: Any) -> None:
-    """
-    Sync structured user_patterns data into the knowledge graph.
-    Extracts project, research, and preference signals and inserts
-    them as typed triples so the KG agent has meaningful content.
-    """
+    """The user's name, projects, research, interests, preferences and goals as relations in the knowledge graph,
+    written when they differ from what this graph was last given."""
+    from eli.kernel.state import get_user_name
     from eli.memory.knowledge_graph import get_knowledge_graph
     kg = get_knowledge_graph()
     patterns = _read_user_patterns(memory)
-
-    kg.upsert_entity("User", "person")
-
-    try:
-        from eli.kernel.state import get_user_name
-        name = get_user_name().strip()
-        if name:
-            kg.upsert_entity(name, "person")
-            kg.add_relation("User", "has_name", name, source="user_profile")
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
+    name = str(get_user_name() or "").strip()
 
     _REL = {
         "project":    ("works_on",     "project"),
@@ -185,21 +173,21 @@ def _populate_kg_from_user_patterns(memory: Any) -> None:
         "identity":   ("has_attribute", "attribute"),
         "goal":       ("pursues",      "goal"),
     }
-    seen_pairs: set = set()
+    found: Dict[tuple, tuple] = {("has_name", name.lower()): (name, "person", "user_profile")} if name else {}
     for ptype, (rel, etype) in _REL.items():
         for item in patterns.get(ptype, [])[:8]:
             ent = _kg_entity_from_pattern(item, ptype)
-            if not ent:
-                continue
-            pair = (rel, ent.lower())
-            if pair in seen_pairs:
-                continue
-            seen_pairs.add(pair)
-            kg.upsert_entity(ent, etype)
-            kg.add_relation("User", rel, ent, source="user_patterns")
-
-    log.debug("persona_updater: kg sync complete — %d entities, %d relations",
-              kg.stats().get("entities", 0), kg.stats().get("relations", 0))
+            if ent:
+                found.setdefault((rel, ent.lower()), (ent, etype, "user_patterns"))
+    if getattr(kg, "_user_facts", None) == found:
+        return
+    kg.upsert_entity("User", "person")
+    for (rel, _), (ent, etype, source) in found.items():
+        kg.upsert_entity(ent, etype)
+        kg.add_relation("User", rel, ent, source=source)
+    kg._user_facts = found
+    stats = kg.stats()
+    log.debug("persona_updater: kg sync complete — %d entities, %d relations", stats.get("entities", 0), stats.get("relations", 0))
 
 
 def _kg_entity_from_pattern(text: str, ptype: str) -> str:
