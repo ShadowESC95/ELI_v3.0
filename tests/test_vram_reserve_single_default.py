@@ -85,7 +85,7 @@ def test_no_module_hardcodes_its_own_default_any_more():
     repo = Path(__file__).resolve().parents[1]
     pattern = re.compile(r'ELI_VRAM_RESERVE_MB["\']?\s*,\s*["\']?\d+')
     offenders = []
-    for rel in ("eli/gui/panels/startup.py",
+    for rel in ("eli/gui/panels/load_fit.py",
                 "eli/core/startup_hardware_optimizer.py",
                 "eli/cognition/gguf_inference.py",
                 *(str(p.relative_to(repo)) for p in live_gui_files())):
@@ -134,3 +134,7 @@ def test_a_bigger_reserve_never_yields_more_layers():
             assert layers <= prev, "more headroom produced MORE offload"
         prev = layers
 
+
+def test_the_recommendation_names_a_batch():
+    from eli.core.hardware_profile import detect_hardware, recommend
+    assert int(recommend(detect_hardware()).batch_size or 0) > 0

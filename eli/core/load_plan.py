@@ -249,6 +249,7 @@ class Plan:
     reads_from_disk: bool = False
     op_offload: Optional[bool] = None
     n_ubatch: Optional[int] = None
+    faster_ctx: int = 0   # a shorter context that would keep fewer experts in RAM, when the user set this one
 
     @property
     def layers_on_gpu(self) -> int:
@@ -1433,6 +1434,7 @@ def _plan(req: Request) -> Optional[Plan]:
     elif p.experts_in_ram and ctx_typed and floor_ctx < p.n_ctx:
         least = s.fewest_experts(floor_ctx, p.n_batch, chosen["kv"])
         if least is not None and int(least["experts"]) < int(p.experts_in_ram):
+            p.faster_ctx = int(least["ctx"])
             p.notes.append(f"the context you set ({p.n_ctx} tokens) keeps "
                            f"{experts_in_ram_words(p.experts_in_ram, p.expert_layers)} in RAM; at {least['ctx']} "
                            f"tokens, {experts_in_ram_words(int(least['experts']), p.expert_layers)}. With the "

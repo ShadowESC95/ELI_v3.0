@@ -509,18 +509,26 @@ def test_an_image_studio_run_is_noted_once_in_the_proactive_pane():
     assert not window._proactive_daemon.suggestion_queue.put.called
 
 
-def test_both_startup_windows_take_the_natural_voice_from_the_voice_engine(monkeypatch):
-    """The start-up window, the first-run wizard and the main window each wrote the default
-    natural voice's name out; it is the voice engine's own (eli/perception/tts_xtts)."""
-    from types import SimpleNamespace
-    import eli.perception.tts_xtts as xtts
-    from eli.gui.panels.startup import FirstBootWizard, StartupModelSelectionDialog
-    monkeypatch.setattr(xtts, "_DEFAULT_NATURAL", "another_voice")
-    natural = SimpleNamespace(selected_tts_engine=lambda: "natural")
-    kokoro = SimpleNamespace(selected_tts_engine=lambda: "kokoro")
-    for window in (StartupModelSelectionDialog, FirstBootWizard):
-        assert window.selected_tts_voice(natural) == "natural:another_voice"
-        assert window.selected_tts_voice(kokoro) == ""
+def test_natural_speech_starts_with_the_voice_engines_own_voice_and_keeps_one_the_user_chose(qapp, tmp_path, monkeypatch):
+    """The default natural voice's name was written out in three places; it is the voice engine's own (tts_xtts)."""
+    from tests._state_env import state_env
+    from eli.gui.panels.model_choice import ModelChoice
+    from eli.perception.tts_router import get_active_voice, set_active_voice
+    from eli.perception.tts_xtts import NATURAL_PREFIX, _DEFAULT_NATURAL
+    for name, value in state_env(tmp_path / "state").items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.setenv("ELI_TTS_VOICE", "af_heart")
+    page = ModelChoice({"provider": "ollama"}, {})
+    page.voice.choose("kokoro")
+    page.save()
+    assert get_active_voice() == "af_heart"
+    page.voice.choose("natural")
+    page.save()
+    assert get_active_voice() == NATURAL_PREFIX + _DEFAULT_NATURAL
+    set_active_voice(NATURAL_PREFIX + "ryan")
+    page.save()
+    assert get_active_voice() == NATURAL_PREFIX + "ryan"
 
 
 def test_notebook_and_workspaces_read_their_store_with_the_shared_reader(tmp_path):
@@ -572,27 +580,59 @@ def test_the_experimental_tab_is_shown_only_where_there_is_an_experimental_folde
     assert window.tabs.addTab.call_args[0][0] is window._experimental_widget
 
 
-def test_the_model_catalogue_offers_every_job_and_downloads_the_model_in_the_tab_shown(qapp, tmp_path, monkeypatch):
-    """Settings ▸ Models, the start-up window and the first-boot wizard offer every job's models from ELI's catalogue
-    (a packaged install offered none after its first launch, and never a speech model). The lists are read when it is
-    first shown; Download names the model chosen in the tab shown, and a tab with nothing chosen downloads nothing."""
+def test_the_model_catalogue_offers_every_job_and_fetches_one_after_the_other(qapp, tmp_path, monkeypatch):
+    """Settings ▸ Models and the start-up window offer every job's models from ELI's catalogue, one recommended for each; what
+    is on this computer is used, not fetched again, and one too big for it is shown, not offered."""
+    import time
+
+    from PySide6.QtWidgets import QLabel, QProgressBar
     from tests._state_env import state_env
-    from eli.gui.panels.model_catalogue import KINDS, ModelCatalogue, chosen_keys
+    from eli.core import model_download as md
+    from eli.gui.panels import model_catalogue as mc
     for name, value in state_env(tmp_path / "state").items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "settings.json"))
     monkeypatch.setenv("ELI_WHISPER_MODEL_DIR", str(tmp_path / "whisper"))
     monkeypatch.setenv("ELI_WHISPER_MODEL", "base.en")
-    panel = ModelCatalogue()
-    assert panel.tabs is None and not panel.button.isEnabled()
-    panel.show()
-    assert [panel.tabs.tabText(i) for i in range(panel.tabs.count())] == list(KINDS.values())
-    assert chosen_keys(panel.trees)["speech"] == "base.en"
-    speech = panel.trees["speech"]
-    assert speech.currentItem().text(3) == "downloaded when chosen"
-    panel.tabs.setCurrentWidget(speech)
-    assert panel.button.isEnabled() and panel.button.text() == "Download base.en"
-    vision = panel.trees["vision"]
-    vision.setCurrentItem(vision.topLevelItem(0))
-    panel.tabs.setCurrentWidget(vision)
-    assert not panel.button.isEnabled()
-    panel.close()
+    G = 2 ** 30
+    monkeypatch.setattr(md, "machine", lambda: {"gpu": 7.6 * G, "ram": 20 * G, "shared": False})
+    offered = mc.offers()
+    assert list(offered) == list(mc.KINDS)
+    best = {kind: [o["entry"]["key"] for o in listed if o["recommended"]] for kind, listed in offered.items()}
+    assert best["chat"] == ["qwen3.6-35b-a3b"] and best["embedder"] == [md.EMBEDDER_DEFAULT]
+    assert best["speech"] == ["base.en"] and len(best["vision"]) == 1
+
+    def settle(until):
+        end = time.monotonic() + 20
+        while not until() and time.monotonic() < end:
+            qapp.processEvents()
+            time.sleep(0.02)
+        return until()
+
+    def names(page):
+        return [x.text() for x in page.rows.widget().findChildren(QLabel)]
+    fetched, order = [], []
+
+    def fetch(_kind, key, progress=None):
+        order.append(key)
+        progress(1, 2)
+        return {"ok": key != "small.en", "name": key, "path": "", "error": "the line dropped"}
+    monkeypatch.setattr(mc, "download", fetch)
+    page = mc.ModelCatalogue()
+    page.downloaded.connect(fetched.append)
+    page.show()
+    assert settle(lambda: "Recommended" in names(page))
+    too_big = [b for b in page.rows.widget().findChildren(QPushButton) if not b.isEnabled()]
+    assert len(too_big) == names(page).count("Too big for this computer")
+    page.search.setText("no model is called this")
+    assert names(page) == ["No model by that name."]
+    page.search.clear()
+    page.kind.choose("speech")
+    page.start("speech", "small.en")
+    page.start("speech", "tiny.en")
+    page.start("speech", "tiny.en")
+    assert len(page.rows.widget().findChildren(QProgressBar)) == 1 and "Waiting…" in names(page)
+    assert settle(lambda: not page._waiting)
+    assert order == ["small.en", "tiny.en"] and [r["name"] for r in fetched] == ["tiny.en"]
+    assert [b.text() for b in page.rows.widget().findChildren(QPushButton)].count("Use") == 1
+    page.close()

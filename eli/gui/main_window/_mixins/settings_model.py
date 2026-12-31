@@ -146,7 +146,7 @@ class SettingsModelMixin:
         vbox.addWidget(h)
         if subtitle:
             s = QLabel(subtitle)
-            s.setStyleSheet("font-size:10px;color:#8aa4c8;margin-top:-4px;")
+            s.setStyleSheet("font-size:11px;color:#8aa4c8;")
             s.setWordWrap(True)
             vbox.addWidget(s)
 
@@ -191,164 +191,14 @@ class SettingsModelMixin:
         return form
 
     def _build_settings_model_page(self) -> QWidget:
-        page, vbox = self._settings_page(
-            "Models",
-            "Which models ELI thinks, sees, draws, speaks and listens with. Everything found in your "
-            "model folders is offered: add a folder once and every list sees it. The voice applies at "
-            "once; the rest with Save."
-        )
-
-        form = self._section_card(vbox, "PROVIDER")
-        self.provider_combo = QComboBox()
-        self.provider_combo.addItem(MODEL_PROVIDER_LABELS['bundled_gguf'], 'bundled_gguf')
-        self.provider_combo.addItem(MODEL_PROVIDER_LABELS['custom_gguf'], 'custom_gguf')
-        self.provider_combo.addItem(MODEL_PROVIDER_LABELS['ollama'], 'ollama')
-        self.provider_combo.currentIndexChanged.connect(self.on_provider_changed)
-        form.addRow(self._field_label("Backend"), self.provider_combo)
-
-        self.system_recommendation_label = QLabel("Recommendation pending.")
-        self.system_recommendation_label.setWordWrap(True)
-        self.system_recommendation_label.setStyleSheet("color:#8aa4c8;font-size:12px;")
-        form.addRow(self._field_label("Hardware"), self.system_recommendation_label)
-
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(8)
-        refresh_btn = QPushButton("Refresh Sources")
-        refresh_btn.clicked.connect(self.refresh_model_sources)
-        recommend_btn = QPushButton("Detect & Recommend")
-        recommend_btn.clicked.connect(self.apply_recommended_setup)
-        btn_row.addWidget(refresh_btn)
-        btn_row.addWidget(recommend_btn)
-        btn_row.addStretch()
-        form.addRow("", btn_row)
-
-        form2 = self._section_card(vbox, "BUNDLED GGUF")
-        self.bundled_model_combo = QComboBox()
-        self.bundled_model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        form2.addRow(self._field_label("Model"), self.bundled_model_combo)
-
-        form3 = self._section_card(vbox, "CUSTOM GGUF")
-        self.custom_model_combo = QComboBox()
-        self.custom_model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.custom_model_combo.setToolTip("Every chat model in your model folders. Choosing one fills the path below.")
-        self.custom_model_combo.activated.connect(self._custom_model_chosen)
-        form3.addRow(self._field_label("Found"), self.custom_model_combo)
-        self.model_path_input = QLineEdit()
-        self.model_path_input.setText(DEFAULT_MODEL_PATH)
-        form3.addRow(self._field_label("File path"), self.model_path_input)
-        browse_btn = QPushButton("Browse…")
-        browse_btn.clicked.connect(self.browse_model_file)
-        form3.addRow("", browse_btn)
-
-        form4 = self._section_card(vbox, "OLLAMA")
-        self.ollama_host_input = QLineEdit("http://localhost:11434")
-        form4.addRow(self._field_label("Host"), self.ollama_host_input)
-        self.ollama_model_combo = QComboBox()
-        self.ollama_model_combo.setEditable(True)
-        form4.addRow(self._field_label("Model"), self.ollama_model_combo)
-        ollama_btns = QHBoxLayout()
-        ollama_btns.setSpacing(8)
-        for _text, _does in (("Set up Ollama…", self.set_up_ollama), ("Refresh Ollama Models", self.refresh_ollama_models)):
-            _btn = QPushButton(_text)
-            _btn.clicked.connect(lambda _=False, do=_does: do())
-            ollama_btns.addWidget(_btn)
-        form4.addRow("", ollama_btns)
-
-        from eli.gui.panels.model_jobs import ModelJobs
-        self.model_jobs = ModelJobs(self._section_card, self._field_label)
-        self.model_jobs.image_model_chosen.connect(self._image_model_selected)
-        vbox.addWidget(self.model_jobs)
-
-        from eli.gui.panels.model_catalogue import ModelCatalogue
-        self.model_catalogue = ModelCatalogue()
-        self.model_catalogue.downloaded.connect(lambda _res: self.refresh_model_choices())
-        self._section_card(vbox, "DOWNLOAD MODELS").addRow(self.model_catalogue)
-
-        form7 = self._section_card(vbox, "VOICE")
-        self.models_voice_combo = QComboBox()
-        self.models_voice_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.models_voice_combo.activated.connect(
-            lambda _i: self._choose_voice(self.models_voice_combo.currentData() or self.models_voice_combo.currentText()))
-        form7.addRow(self._field_label("Voice"), self.models_voice_combo)
-        voice_btns = QHBoxLayout()
-        voice_btns.setSpacing(8)
-        voice_test_btn = QPushButton("▶ Test")
-        voice_test_btn.clicked.connect(
-            lambda: self.test_voice(self.models_voice_combo.currentData() or self.models_voice_combo.currentText()))
-        voice_btns.addWidget(voice_test_btn)
-        voice_more_btn = QPushButton("＋ More voices / accents…")
-        voice_more_btn.clicked.connect(self.open_voice_library)
-        voice_btns.addWidget(voice_more_btn)
-        voice_btns.addStretch()
-        form7.addRow("", voice_btns)
-        voice_note = QLabel("To make a voice from a recording of someone, use the Runtime page.")
-        voice_note.setStyleSheet("color:#8aa4c8;font-size:11px;")
-        form7.addRow("", voice_note)
-
-        form9 = self._section_card(vbox, "MODEL FOLDERS")
-        self.model_folders_list = QListWidget()
-        self.model_folders_list.setMaximumHeight(120)
-        form9.addRow(self._field_label("Scanned"), self.model_folders_list)
-        folder_btns = QHBoxLayout()
-        folder_btns.setSpacing(8)
-        add_folder_btn = QPushButton("Add folder…")
-        add_folder_btn.clicked.connect(self.add_model_folder_dialog)
-        folder_btns.addWidget(add_folder_btn)
-        remove_folder_btn = QPushButton("Remove")
-        remove_folder_btn.clicked.connect(self.remove_selected_model_folder)
-        folder_btns.addWidget(remove_folder_btn)
-        rescan_btn = QPushButton("Rescan")
-        rescan_btn.clicked.connect(self.refresh_model_choices)
-        folder_btns.addWidget(rescan_btn)
-        folder_btns.addStretch()
-        form9.addRow("", folder_btns)
-
-        vbox.addStretch()
-        self.refresh_model_choices()
+        from eli.core.runtime_settings import load_settings as saved
+        from eli.gui.panels.model_choice import ModelChoice
+        page, vbox = self._settings_page("Models", "Which models ELI thinks, sees, draws, hears and remembers with. "
+                                                   "Save keeps them; the one it talks with is loaded from the Model menu or at the next start.")
+        self.models_page = ModelChoice(saved() or {})
+        self.models_page.image_model_chosen.connect(self._image_model_selected)
+        vbox.addWidget(self.models_page, 1)
         return page
-
-    def refresh_model_choices(self):
-        """Fill every list on the Models page from the model folders, keeping what is chosen."""
-        self._refresh_custom_model_combo()
-        self.model_jobs.refresh()
-        self.refresh_image_model_sources()
-        self._reload_voice_selectors()
-        self._refresh_model_folders_list()
-
-    def _refresh_custom_model_combo(self):
-        combo = getattr(self, "custom_model_combo", None)
-        if combo is None:
-            return
-        try:
-            from eli.core.model_folders import chat_models
-            found = chat_models()
-        except Exception as ex:
-            log.debug(f"[GUI] chat model scan failed: {ex}", exc_info=True)
-            found = {}
-        current = self.model_path_input.text().strip() if hasattr(self, "model_path_input") else ""
-        combo.blockSignals(True)
-        combo.clear()
-        combo.addItem("— choose a model —", "")
-        for name, path in found.items():
-            try:
-                from eli.core.gguf_sizes import model_bytes
-                from eli.core.mem_units import bytes_to_gib
-                label = f"{name}  ({bytes_to_gib(model_bytes(path)):.2f} GB)"
-            except Exception:
-                label = name
-            combo.addItem(label, str(path))
-        idx = combo.findData(current) if current else -1
-        combo.setCurrentIndex(idx if idx >= 0 else 0)
-        combo.blockSignals(False)
-
-    def _custom_model_chosen(self, _index: int):
-        path = str(self.custom_model_combo.currentData() or "")
-        if not path:
-            return
-        self.model_path_input.setText(path)
-        idx = self.provider_combo.findData("custom_gguf")
-        if idx >= 0:
-            self.provider_combo.setCurrentIndex(idx)
 
     def _image_model_selected(self, path: str):
         """The image model chosen on the Models page is the Image Studio's too."""
@@ -360,68 +210,6 @@ class SettingsModelMixin:
                 self.image_model_combo.setCurrentIndex(idx)
             else:
                 self.image_model_combo.setEditText(path)
-
-    def _refresh_model_folders_list(self):
-        widget = getattr(self, "model_folders_list", None)
-        if widget is None:
-            return
-        widget.clear()
-        try:
-            from eli.core.model_folders import ENV, model_folders, named_model_folders
-            import os as _os
-            env_named = {str(Path(p).expanduser()) for p in (_os.environ.get(ENV) or "").split(_os.pathsep) if p.strip()}
-            named = {str(p) for p in named_model_folders()}
-            for folder in model_folders():
-                text = str(folder)
-                if text in env_named:
-                    text += "   (named by the environment)"
-                elif text in named:
-                    text += "   (named by you)"
-                item = QListWidgetItem(text)
-                item.setData(Qt.ItemDataRole.UserRole, str(folder))
-                widget.addItem(item)
-        except (ImportError, OSError, ValueError) as ex:
-            log.debug(f"[GUI] model folders list failed: {ex}", exc_info=True)
-
-    def add_model_folder_dialog(self):
-        folder = QFileDialog.getExistingDirectory(self, "Add a model folder", str(Path.home()))
-        if not folder:
-            return
-        try:
-            from eli.core.model_folders import add_model_folder
-            added = add_model_folder(folder)
-        except Exception as ex:
-            QMessageBox.warning(self, "Model folders", f"Could not add the folder:\n{ex}")
-            return
-        self.status_signal.emit(f"Model folder {'added' if added else 'already listed'}: {folder}")
-        self.refresh_model_choices()
-
-    def remove_selected_model_folder(self):
-        item = self.model_folders_list.currentItem()
-        if item is None:
-            return
-        folder = str(item.data(Qt.ItemDataRole.UserRole) or "")
-        try:
-            from eli.core.model_folders import remove_model_folder
-            removed = remove_model_folder(folder)
-        except Exception as ex:
-            QMessageBox.warning(self, "Model folders", f"Could not remove the folder:\n{ex}")
-            return
-        if not removed:
-            QMessageBox.information(self, "Model folders",
-                                    "Only a folder you named here can be removed. ELI's own folders, the folders of "
-                                    "the models in use, and folders named by ELI_MODEL_DIRS stay.")
-        self.refresh_model_choices()
-
-    def _choose_voice(self, voice_id: str):
-        """Make this ELI's voice now (saved as the Runtime page's selector saves it); one that cannot
-        speak here is said so on the voice card, with what it needs (_natural_voice_status)."""
-        try:
-            from eli.perception.tts_router import resolve_voice_id, set_active_voice
-            set_active_voice(resolve_voice_id(str(voice_id or "")) or str(voice_id or ""))
-            self._reload_voice_selectors()
-        except (ImportError, OSError, ValueError, RuntimeError) as ex:
-            log.debug(f"[TTS] voice choice failed: {ex}", exc_info=True)
 
     def _natural_voice_status(self) -> tuple:
         """(what the natural voices need here, in a sentence, or "" when they can speak; whether ELI
@@ -512,9 +300,7 @@ class SettingsModelMixin:
         except Exception as ex:
             log.debug(f"[GUI] voice reload failed: {ex}", exc_info=True)
             return
-        for combo in (getattr(self, "voice_combo", None),
-                      getattr(self, "_voice_selector", None),
-                      getattr(self, "models_voice_combo", None)):
+        for combo in (getattr(self, "voice_combo", None), getattr(self, "_voice_selector", None)):
             if combo is None:
                 continue
             try:
@@ -1848,95 +1634,15 @@ class SettingsModelMixin:
         vbox.addStretch()
         return page
 
-    def refresh_model_sources(self):
-        self.detected_system_info = detect_system_capabilities()
-        models = discover_gguf_models()
-        if hasattr(self, 'bundled_model_combo'):
-            self.bundled_model_combo.blockSignals(True)
-            self.bundled_model_combo.clear()
-            for m in models:
-                if m.get('source') == 'bundled':
-                    label = f"{m['name']}  ({m['size_gb']:.2f} GB)"
-                    self.bundled_model_combo.addItem(label, m['path'])
-            self.bundled_model_combo.blockSignals(False)
-        if self.current_provider() == "ollama":
-            self.refresh_ollama_models(quiet=True)
-        if hasattr(self, 'bundled_model_combo') and self.bundled_model_combo.count() == 0:
-            print("⚠️ No bundled GGUF models found – adding default path.")
-            default_path = DEFAULT_MODEL_PATH
-            label = f"{Path(default_path).name} (default)"
-            self.bundled_model_combo.addItem(label, default_path)
-        ram = self.detected_system_info.get('total_ram_gb') or 0.0
-        cpu = self.detected_system_info.get('cpu_count') or 1
-        self.system_recommendation_label.setText(f"Detected: {format_gb(float(ram))} RAM, {cpu} CPU threads visible.")
-        pending = getattr(self, '_pending_bundled_model_path', '')
-        if pending:
-            idx = self.bundled_model_combo.findData(pending)
-            if idx >= 0:
-                self.bundled_model_combo.setCurrentIndex(idx)
-        self.on_provider_changed()
-
-    def set_up_ollama(self):
-        from eli.gui.widgets.ollama_setup import choose
-        taken = choose(self, host=self.ollama_host_input.text(), model=self.ollama_model_combo.currentText().strip())
-        if taken:
-            self.provider_combo.setCurrentIndex(self.provider_combo.findData("ollama"))
-            self.ollama_host_input.setText(taken[0])
-            self.refresh_ollama_models(quiet=True)
-            self.ollama_model_combo.setEditText(taken[1])
-
-    def refresh_ollama_models(self, quiet: bool = False):
-        if not hasattr(self, 'ollama_model_combo'):
-            return
-        host = self.ollama_host_input.text().strip() if hasattr(self, 'ollama_host_input') else 'http://localhost:11434'
-        current = self.ollama_model_combo.currentText().strip()
-        self.ollama_model_combo.clear()
-        try:
-            from eli.integrations.ollama.client import installed
-            names = _run_pumping(installed, QApplication.instance(), host)
-            self.ollama_model_combo.addItems(names)
-            if current:
-                self.ollama_model_combo.setEditText(current)
-            if not quiet:
-                self.status_signal.emit(f"Found {len(names)} Ollama models")
-        except Exception as e:
-            if current:
-                self.ollama_model_combo.setEditText(current)
-            if not quiet:
-                self.status_signal.emit(f"Ollama scan failed: {e}")
-
     def resolve_selected_model_path(self) -> str:
-        provider = self.current_provider()
-        if provider == 'bundled_gguf':
-            path = self.bundled_model_combo.currentData()
-            if path:
-                return str(path)
-            else:
-                print("⚠️ Bundled combo empty – using default model path.")
-                return DEFAULT_MODEL_PATH
-        return self.model_path_input.text().strip()
+        return self.models_page.model_path()
 
     def detect_optimal_settings(self):
-        selected_path = self.resolve_selected_model_path()
-        if selected_path:
-            tuned = self._apply_hardware_recommendation_for_model(selected_path)
-            if tuned.get("ok"):
-                return
-        sysinfo = detect_system_capabilities()
-        optimal = recommend_optimal_settings(sysinfo)
-        self.n_ctx_input.setValue(optimal['n_ctx'])
-        self._set_gpu_layers_box(optimal['n_gpu_layers'])
-        self.n_threads_input.setValue(0)
-        self._set_batch_box(optimal['batch_size'])
-        self.temperature_input.setValue(optimal['temperature'])
-        self.status_signal.emit(
-            f"Auto-detected: ctx={optimal['n_ctx'] or 'auto'}  gpu={optimal['n_gpu_layers']}  "
-            f"threads={optimal['n_threads']}  batch={optimal['batch_size']}"
-        )
-        try:
+        """The boxes set to what this computer runs the chosen model best with."""
+        if not self.resolve_selected_model_path():
+            self.status_signal.emit("Choose a model first: Settings, Models")
+        elif self._apply_hardware_recommendation_for_model(self.resolve_selected_model_path()).get("ok"):
             self.save_settings(silent=True)
-        except Exception as _se:
-            log.debug(f"[SETTINGS] Auto-save after detect_optimal failed: {_se}")
 
     def _set_batch_box(self, value: int) -> None:
         """Show a batch in the box that is not one the user typed (the tuner's, a recommendation's)."""
@@ -2120,7 +1826,6 @@ class SettingsModelMixin:
             except Exception:
                 log.debug("[GUI] live runtime snapshot unavailable for the tuning panel",
                           exc_info=True)
-            self.system_recommendation_label.setText(summary)
             if dock is not None:
                 dock.set_status("Tuning complete")
                 dock.set_summary(summary)
@@ -2213,86 +1918,31 @@ class SettingsModelMixin:
             return result
 
     def _run_startup_model_picker(self) -> bool:
-        models = _run_pumping(discover_gguf_models, QApplication.instance())
-        dlg = StartupModelSelectionDialog(
-            parent=self,
-            models=models,
-            current_provider=self.current_provider(),
-            current_model_path=self.resolve_selected_model_path(),
-            ollama_host=self.ollama_host_input.text().strip() if hasattr(self, "ollama_host_input") else "http://localhost:11434",
-            ollama_model=self.ollama_model_combo.currentText().strip() if hasattr(self, "ollama_model_combo") else "",
-        )
-        if dlg.exec() != QDialog.DialogCode.Accepted:
+        """The start-up window: which model, and how it fits this computer. True when one was chosen."""
+        from eli.core.model_folders import chat_models
+        from eli.core.runtime_settings import load_settings as saved
+        from eli.gui.panels.startup import StartupWindow
+        window = StartupWindow({**(saved() or {}), **self.models_page.state()},
+                               _run_pumping(chat_models, QApplication.instance()), parent=self)
+        if window.exec() != QDialog.DialogCode.Accepted:
             return False
-
-        try:
-            _tts_engine = dlg.selected_tts_engine()
-            _tts_updates = {"tts_engine": _tts_engine}
-            _tts_voice = dlg.selected_tts_voice()
-            if _tts_voice:
-                _tts_updates["tts_voice"] = _tts_voice
-            from eli.core.runtime_settings import save_settings as _rs_save_tts
-            _rs_save_tts(_tts_updates)
-            if _tts_engine == "natural":
-                try:
-                    from eli.perception.tts_router import set_active_voice as _sav
-                    _sav(_tts_voice)
-                except Exception:
-                    log.debug("[STARTUP] set natural voice active failed", exc_info=True)
-        except Exception as _te:
-            log.debug(f"[STARTUP] tts engine persist failed: {_te}", exc_info=True)
-
-        provider = dlg.selected_provider()
-        idx = self.provider_combo.findData(provider)
-        if idx >= 0:
-            self.provider_combo.setCurrentIndex(idx)
-
-        if provider == "ollama":
-            self.ollama_host_input.setText(dlg.selected_ollama_host())
-            self.ollama_model_combo.setEditText(dlg.selected_ollama_model())
-        else:
-            selected_path = dlg.selected_model_path()
-            if provider == "bundled_gguf":
-                j = self.bundled_model_combo.findData(selected_path)
-                if j >= 0:
-                    self.bundled_model_combo.setCurrentIndex(j)
-                else:
-                    _custom_idx = self.provider_combo.findData("custom_gguf")
-                    if _custom_idx >= 0:
-                        self.provider_combo.setCurrentIndex(_custom_idx)
-                    self.model_path_input.setText(selected_path)
+        self.models_page.show_state({**(saved() or {}), **window.choice.state()})
+        path = window.choice.model_path()
+        if not window.choice.uses_ollama():
+            if window.fit.batch.value() != window.fit.initial_batch:
+                self.batch_size_input.setValue(window.fit.batch.value())
             else:
-                self.model_path_input.setText(selected_path)
-
-            try:
-                _dlg_batch = int(dlg.target_batch_spin.value())
-                if _dlg_batch > 0:
-                    if _dlg_batch != int(getattr(dlg, "initial_batch", _dlg_batch)):
-                        self.batch_size_input.setValue(_dlg_batch)
-                    else:
-                        self._set_batch_box(_dlg_batch)
-            except Exception:
-                log.debug("could not carry the dialog's target batch forward", exc_info=True)
-
-            if selected_path:
-                tune_result = self._apply_hardware_recommendation_for_model(selected_path)
-                if not bool(tune_result.get("ok")) and _eli_shutting_down():
-                    return False
-                if not bool(tune_result.get("ok")):
-                    try:
-                        QMessageBox.warning(
-                            self,
-                            "Hardware tuning failed",
-                            "Could not derive/apply hardware-optimal settings for the selected model. "
-                            "Model load was cancelled.",
-                        )
-                    except Exception:
-                        log.debug("suppressed exception", exc_info=True)
-                    return False
+                self._set_batch_box(window.fit.batch.value())
+            if not self._apply_hardware_recommendation_for_model(path).get("ok"):
+                if not _eli_shutting_down():
+                    QMessageBox.warning(self, "This model could not be fitted",
+                                        "No settings could be worked out for this model on this computer, so it was not loaded. "
+                                        "The Hardware Tuning panel says why.")
+                return False
 
         self._first_run_complete = True
         self.save_settings(silent=True)
-        if dlg.should_load_now():
+        if window.load_now.isChecked():
             self.load_model()
         return True
 
@@ -2390,48 +2040,10 @@ class SettingsModelMixin:
 
         threading.Thread(target=load_worker, daemon=True).start()
 
-    def load_model_dialog(self):
-        file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Select GGUF Model",
-            str(Path.home()),
-            "GGUF Files (*.gguf);;All Files (*)"
-        )
-        if file_path:
-            idx = self.provider_combo.findData('custom_gguf')
-            if idx >= 0:
-                self.provider_combo.setCurrentIndex(idx)
-            self.model_path_input.setText(file_path)
-            self._remember_model_folder(file_path)
-
     def unload_model(self):
         self.get_active_backend().unload()
         self.status_signal.emit("🔴 Model: Not loaded")
         self.status_signal.emit("Send enabled")
-
-    def browse_model_file(self):
-        file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Select GGUF Model",
-            "local_models",
-            "GGUF Files (*.gguf);;All Files (*)"
-        )
-        if file_path:
-            idx = self.provider_combo.findData('custom_gguf') if hasattr(self, 'provider_combo') else -1
-            if idx >= 0:
-                self.provider_combo.setCurrentIndex(idx)
-            self.model_path_input.setText(file_path)
-            self._remember_model_folder(file_path)
-
-    def _remember_model_folder(self, model_path: str):
-        """A model chosen from a folder ELI did not know: the folder joins the model folders, so the
-        models beside it are offered next time, and every list is filled again."""
-        try:
-            from eli.core.model_folders import remember_folder_of
-            if remember_folder_of(model_path):
-                self.refresh_model_choices()
-        except (ImportError, OSError, ValueError) as ex:
-            log.debug(f"[GUI] model folder not remembered: {ex}", exc_info=True)
 
     def load_settings(self):
         """Load settings via runtime_settings (single canonical source)."""
@@ -2441,7 +2053,7 @@ class SettingsModelMixin:
             s = _rs_load() or {}
             if settings_kept_aside():
                 told = f"Your settings file could not be read, so ELI started with its own settings. Yours is kept at {settings_kept_aside()}."
-                self.system_recommendation_label.setText(told)
+                self.models_page.say(told)
                 self.status_signal.emit(told)
         except Exception as e:
             print(f"⚠️ Failed to load runtime settings: {e}")
@@ -2472,30 +2084,7 @@ class SettingsModelMixin:
         except Exception as e:
             print(f"⚠️ Failed to apply numeric settings to widgets: {e}")
 
-        try:
-            provider = s.get("provider", "bundled_gguf")
-            idx = self.provider_combo.findData(provider)
-            if idx >= 0:
-                self.provider_combo.setCurrentIndex(idx)
-            if provider == "custom_gguf":
-                model_path = s.get("custom_model_path") or s.get("model_path") or DEFAULT_MODEL_PATH
-            elif provider == "bundled_gguf":
-                model_path = s.get("bundled_model_path") or s.get("model_path") or DEFAULT_MODEL_PATH
-            else:
-                model_path = s.get("model_path") or DEFAULT_MODEL_PATH
-            self.model_path_input.setText(model_path or "")
-            bundled_path = s.get("bundled_model_path", "")
-            if bundled_path:
-                self._pending_bundled_model_path = bundled_path
-            self.ollama_host_input.setText(s.get("ollama_host", "http://localhost:11434"))
-            self.ollama_model_combo.setEditText(s.get("ollama_model", ""))
-        except Exception as e:
-            print(f"⚠️ Failed to apply provider/path settings to widgets: {e}")
-        try:
-            self.model_jobs.load(s)
-            self._refresh_custom_model_combo()
-        except Exception as e:
-            log.debug(f"[GUI] Models page settings not applied: {e}", exc_info=True)
+        self.models_page.show_state(s)
 
         try:
             _mic = s.get("mic_device")
@@ -2621,10 +2210,8 @@ class SettingsModelMixin:
     def save_settings(self, silent: bool = False):
         """Save settings via runtime_settings — single canonical merge-write."""
         from eli.core.mode_budgets import reply_setting
-        from eli.integrations.ollama.client import normalise_host
-        provider = self.current_provider()
-        model_path = self.resolve_selected_model_path() if provider != "ollama" else self.model_path_input.text()
-        bundled_path = str(self.bundled_model_combo.currentData() or "")
+        models = self.models_page.state()
+        provider, model_path, ollama_model = models["provider"], models["model_path"], models["ollama_model"]
         existing = {}
         try:
             from eli.core.runtime_settings import load_settings as _rs_load
@@ -2633,22 +2220,12 @@ class SettingsModelMixin:
             existing = {}
 
         updates = {
-            "provider": provider,
-            "model_path": model_path,
-            "custom_model_path": (
-                self.model_path_input.text().strip()
-                if provider == "custom_gguf"
-                else str(existing.get("custom_model_path") or self.model_path_input.text() or "")
-            ),
-            "bundled_model_path": bundled_path or str(existing.get("bundled_model_path") or ""),
-            "ollama_host": normalise_host(self.ollama_host_input.text()),
-            "ollama_model": self.ollama_model_combo.currentText().strip(),
+            **models,
             "n_ctx": int(self.n_ctx_input.value()),
             "n_ctx_model": ("" if int(self.n_ctx_input.value()) <= 0
                             else str(existing.get("n_ctx_model") or "")   # a file's context, not typed for this model
                             if provider == "ollama" and int(self.n_ctx_input.value()) == int(existing.get("n_ctx") or 0)
-                            else self.ollama_model_combo.currentText().strip() if provider == "ollama"
-                            else Path(str(self.resolve_selected_model_path() or "")).name),
+                            else ollama_model if provider == "ollama" else Path(model_path).name),
             "n_threads": int(self.n_threads_input.value()),
             "n_gpu_layers": int(self.n_gpu_layers_input.value()),
             "n_gpu_layers_source": (
@@ -2678,7 +2255,6 @@ class SettingsModelMixin:
             "image_profile_notes": self.image_profile_notes_input.toPlainText().strip(),
             "image_backend": self.image_backend_default_combo.currentText().strip(),
             "image_model_path": self.image_model_path_input.text().strip() or self._selected_image_model_path(),
-            **{k: v for k, v in self.model_jobs.chosen().items() if k != "image_model_path"},
             "image_device": self.image_device_default_combo.currentText().strip(),
             "image_quality_preset": self.image_quality_default_combo.currentText().strip(),
             "image_steps": int(self.image_steps_default_input.value()),
@@ -2724,6 +2300,8 @@ class SettingsModelMixin:
             else:
                 log.debug(f"[SETTINGS] Save failed: {e}")
             return
+        if existing.get("tts_engine") != updates["tts_engine"]:
+            self.models_page.use_voice()
         try:
             from eli.kernel.state import set_communication_style as _scs
             _scs(str(updates.get("communication_style", "")))
@@ -2821,8 +2399,8 @@ class SettingsModelMixin:
         """The dark theme is ELI's own design (eli/gui/design.py), as every ELI application draws it;
         the light theme is the system's look. The rail and the ground behind the pages follow."""
         dark = self.current_theme == "dark"
-        from eli.gui import design
-        sheet = design.stylesheet() if dark else ""
+        from eli.gui import design, icons
+        sheet = design.stylesheet() + icons.marks() if dark else ""
         self.setStyleSheet(sheet)
         app = QApplication.instance()
         if app is not None:

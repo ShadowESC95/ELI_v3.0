@@ -226,3 +226,6 @@ eli_ci_*.log
 packaging/windows/LICENSE.txt
 # signed at release time into each package (scripts/licensing/sign_release_manifest.py)
 eli/RELEASE.manifest
+
+# What a source checkout caches while it runs
+/cache/

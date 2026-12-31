@@ -108,6 +108,18 @@ def switch(on: str = GOOD, off_warn: str = "") -> str:
     return base + lit
 
 
+def segment(first: bool, last: bool) -> str:
+    """One answer of a Choice (widgets/rows.py): the answers touch, and the one chosen is lit."""
+    left, right = ("10px" if first else "0"), ("10px" if last else "0")
+    return (
+        f"QPushButton {{ color: {MUTED}; background: {SURFACE}; border: 1px solid {LINE_STRONG}; font-weight: 600;"
+        f" padding: 4px 14px; min-height: 22px; border-top-left-radius: {left}; border-bottom-left-radius: {left};"
+        f" border-top-right-radius: {right}; border-bottom-right-radius: {right}; }}"
+        f"QPushButton:hover {{ color: {TEXT}; background: {HOVER}; }}"
+        f"QPushButton:checked {{ color: {ON_BRAND}; background: {BRAND_A}; border-color: {BRAND_A}; }}"
+        f"QPushButton:disabled {{ color: {FAINT}; }}")
+
+
 def combo() -> str:
     return (
         f"QComboBox {{ background: {SURFACE}; color: {SUBTLE}; border: 1px solid {LINE_STRONG};"

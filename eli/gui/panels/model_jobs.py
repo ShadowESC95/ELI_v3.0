@@ -1,14 +1,18 @@
-"""The model each of ELI's jobs uses besides the conversation, chosen in one place for the start-up window and the
-Models page alike: vision (a model with its projector) and the quick glance, image generation, speech to text and
-memory's embedder; and what the model folders hold that no job uses, with why. What a file is comes from its own
-metadata (model_load_diagnostics.model_kind), whatever it is called."""
+"""The model each of ELI's jobs uses besides the conversation, a row for each, for the start-up window and Settings ▸ Models
+alike: vision (a model with its projector) and the quick glance, image generation, speech to text and memory's embedder;
+and what the model folders hold that no job uses, with why. What a file is comes from its own metadata
+(model_load_diagnostics.model_kind), whatever it is called."""
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
-from eli.gui.panels._qt import *  # noqa: F401,F403
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
+
+from eli.gui.widgets import background
+from eli.gui.widgets.rows import Chooser, button, field, row
 from eli.integrations import speech_server
 from eli.utils.log import get_logger
 
@@ -24,10 +28,10 @@ _NO_JOB = {
     "media": "no job of ELI's reads it",
     "projector": "no vision model beside it to pair it with",
 }
-_NOTE = "color:#8aa4c8;font-size:11px;"
 
 
-def _size(path) -> str:
+def size_of(path) -> str:
+    """A model file's size, every part of it; empty when it is not there."""
     try:
         from eli.core.gguf_sizes import model_bytes
         from eli.core.mem_units import bytes_to_gib
@@ -36,103 +40,42 @@ def _size(path) -> str:
         return ""
 
 
-def _note(text: str = "") -> QLabel:
-    label = QLabel(text)
-    label.setWordWrap(True)
-    label.setStyleSheet(_NOTE)
-    return label
-
-
-class _Looking(QThread):
-    found = Signal(dict)
-
-    def run(self) -> None:
-        self.found.emit(speech_server.look())
-
-
 class ModelJobs(QWidget):
-    """The choices, each in a section `card(layout, title)` makes and labelled by `label(text)`: the Models page passes
-    its own cards, the start-up window its own. `load(settings)` shows what is set, `chosen()` is what to save."""
+    """`load(settings)` shows what is set, `chosen()` is what to save."""
 
     image_model_chosen = Signal(str)
 
-    def __init__(self, card: Callable[[Any, str], QFormLayout], label: Callable[[str], QWidget], parent=None):
-        super().__init__(parent)
-        box = QVBoxLayout(self)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(10)
+    def __init__(self):
+        super().__init__()
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
         self._picks: Dict[str, Tuple[str, str]] = {"vision": ("", ""), "fast": ("", "")}
-        self._stt = ""
-        self._embedder = ""
-        self._image = ""
-
-        form = card(box, "VISION — DESCRIBING IMAGES AND THE SCREEN")
-        self.vision_combo, self.fast_combo = QComboBox(), QComboBox()
+        self._stt = self._embedder = self._image = ""
+        self.vision_combo, self.fast_combo, self.image_combo = Chooser(), Chooser(), Chooser()
+        self.stt_combo, self.embedder_combo = Chooser(), Chooser()
         for combo, job in ((self.vision_combo, "vision"), (self.fast_combo, "fast")):
-            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
             combo.activated.connect(lambda _i, c=combo, j=job: self._picks.__setitem__(j, tuple(c.currentData() or ("", ""))))
-        form.addRow(label("Model"), self.vision_combo)
-        form.addRow(label("Quick glance"), self.fast_combo)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(8)
-        for text, job in (("Browse model…", "vision"), ("Browse quick-glance model…", "fast")):
-            button = QPushButton(text)
-            button.clicked.connect(lambda _c=False, j=job: self._browse_vision(j))
-            buttons.addWidget(button)
-        buttons.addStretch()
-        form.addRow("", buttons)
-        self.vision_note = _note()
-        form.addRow("", self.vision_note)
-
-        form = card(box, "IMAGE GENERATION")
-        self.image_combo = QComboBox()
-        self.image_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.image_combo.activated.connect(lambda _i: self._image_chosen(str(self.image_combo.currentData() or "")))
-        form.addRow(label("Model"), self.image_combo)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(8)
-        browse = QPushButton("Browse…")
-        browse.clicked.connect(self._browse_image)
-        detect = QPushButton("Detect")
-        detect.clicked.connect(lambda: self.refresh_images())
-        buttons.addWidget(browse)
-        buttons.addWidget(detect)
-        buttons.addStretch()
-        form.addRow("", buttons)
-
-        form = card(box, "SPEECH TO TEXT")
-        self.stt_combo = QComboBox()
-        self.stt_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        form.addRow(label("Model"), self.stt_combo)
-        form.addRow("", _note("Takes effect at the next transcription. A model not on this computer is fetched under "
-                              "Download models ▸ Speech to text. ELI_WHISPER_MODEL in the environment overrides this."))
-
-        form = card(box, "YOUR OWN SPEECH SERVER")
-        self.server_address = QLineEdit()
-        self.server_address.setPlaceholderText("http://127.0.0.1:8880")
-        form.addRow(label("Address"), self.server_address)
-        find = QPushButton("Find its models")
-        find.clicked.connect(self._find_speech_server)
-        buttons = QHBoxLayout()
-        buttons.addWidget(find)
-        buttons.addStretch()
-        form.addRow("", buttons)
-        self.server_note = _note("Optional: a program of yours that runs any other voice or speech recognition model and takes OpenAI's "
-                                 "speech calls. Its voices join ELI's, its recognition models the list above. What it says or hears "
-                                 "for ELI goes to that address and nowhere else.")
-        form.addRow("", self.server_note)
-
-        form = card(box, "MEMORY EMBEDDER")
-        self.embedder_combo = QComboBox()
-        self.embedder_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        form.addRow(label("Model"), self.embedder_combo)
-        self.embedder_note = _note()
-        form.addRow("", self.embedder_note)
-
-        form = card(box, "IN THE MODEL FOLDERS, USED BY NO JOB")
-        self.unused_note = _note()
-        self.unused_note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        form.addRow("", self.unused_note)
+        self.server_address = field(hint="http://127.0.0.1:8880")
+        seeing = row("Seeing", "", self.vision_combo, button("Browse…", lambda: self._browse_vision("vision")))
+        memory = row("Memory", "", self.embedder_combo)
+        served = row("Your own speech server", "Optional: a program of yours that runs any other voice or speech recognition model and "
+                     "takes OpenAI's speech calls. What ELI says or hears through it goes to that address and nowhere else.",
+                     self.server_address, button("Find its models", self._find_speech_server))
+        unused = row("Files no job uses", "")
+        named = os.environ.get("ELI_WHISPER_MODEL", "").strip()
+        self.vision_note, self.embedder_note = seeing.about, memory.about
+        self.server_note, self.unused_note = served.about, unused.about
+        self._unused = unused
+        for one in (seeing,
+                    row("A quick glance", "A smaller model that says at once what is on the screen.", self.fast_combo,
+                        button("Browse…", lambda: self._browse_vision("fast"))),
+                    row("Drawing", "Makes the pictures you ask for.", self.image_combo, button("Browse…", self._browse_image)),
+                    row("Hearing", (f"ELI_WHISPER_MODEL in the environment names {named}, which is used instead. " if named else "")
+                        + "Turns speech into text, from the next thing you say. Larger ones hear better and take longer.",
+                        self.stt_combo), memory, served, unused):
+            column.addWidget(one)
 
     def load(self, settings: Dict[str, Any]) -> None:
         s = settings or {}
@@ -174,14 +117,14 @@ class ModelJobs(QWidget):
         except Exception as ex:
             log.debug("[GUI] vision pair scan failed: %s", ex, exc_info=True)
             pairs = []
-        for combo, auto, job in ((self.vision_combo, "Auto — the largest pair found", "vision"),
-                                 (self.fast_combo, "Auto — the smallest pair found", "fast")):
+        for combo, auto, job in ((self.vision_combo, "Automatic: the largest here", "vision"),
+                                 (self.fast_combo, "Automatic: the smallest here", "fast")):
             pick = self._picks[job]
             combo.blockSignals(True)
             combo.clear()
             combo.addItem(auto, ("", ""))
             for base, proj, _bytes in pairs:
-                combo.addItem(f"{Path(base).name} + {Path(proj).name}  ({_size(base)})", (str(base), str(proj)))
+                combo.addItem(f"{Path(base).name} + {Path(proj).name}  ({size_of(base)})", (str(base), str(proj)))
             index = 0
             if pick[0]:
                 index = next((i for i in range(combo.count()) if (combo.itemData(i) or ("", ""))[0] == pick[0]), -1)
@@ -191,10 +134,8 @@ class ModelJobs(QWidget):
                     index = combo.count() - 1
             combo.setCurrentIndex(index)
             combo.blockSignals(False)
-        self.vision_note.setText(
-            f"{len(pairs)} vision model(s) with a projector found in the model folders." if pairs else
-            "No vision model with a projector found. A vision GGUF needs its projector (mmproj) beside it: put both "
-            "in a model folder.")
+        self._say(self.vision_note, "Describes pictures and what is on the screen." if pairs else
+                  "None here yet. Choose one under Download; a file of your own needs its projector (mmproj) beside it.")
         return pairs
 
     def _browse_vision(self, job: str) -> None:
@@ -218,7 +159,7 @@ class ModelJobs(QWidget):
             log.debug("[GUI] folder not remembered: %s", ex, exc_info=True)
         self.refresh()
         if not projector:
-            self.vision_note.setText(f"No projector (mmproj) found beside {Path(path).name}; vision needs one to run.")
+            self._say(self.vision_note, f"No projector (mmproj) beside {Path(path).name}: seeing needs one to run.")
 
     def refresh_images(self, chosen: str = "") -> None:
         """The image models the image engine reads (diffusers checkpoints and folders), keeping `chosen` or the one set."""
@@ -232,7 +173,7 @@ class ModelJobs(QWidget):
             paths = []
         self.image_combo.blockSignals(True)
         self.image_combo.clear()
-        self.image_combo.addItem("— none (procedural rendering) —", "")
+        self.image_combo.addItem("None: simple drawings", "")
         for path in paths:
             self.image_combo.addItem(Path(path).name or path, path)
         if self._image and self.image_combo.findData(self._image) < 0:
@@ -270,9 +211,9 @@ class ModelJobs(QWidget):
         current = self.stt_combo.currentData() or self._stt
         self.stt_combo.blockSignals(True)
         self.stt_combo.clear()
-        self.stt_combo.addItem("— ELI's default —", "")
+        self.stt_combo.addItem("Automatic", "")
         for m in models:
-            self.stt_combo.addItem(f"{m['name']}   ({'on this computer' if m.get('on_disk') else 'not on this computer'})",
+            self.stt_combo.addItem(m["name"] if m.get("on_disk") else f"{m['name']} (not downloaded)",
                                    m["name"])
         for name in speech_server.hearing_models():
             self.stt_combo.addItem(speech_server.label(name), name)
@@ -286,16 +227,14 @@ class ModelJobs(QWidget):
         """Save the address and list what answers there. It is asked on a thread of its own: another computer may be off."""
         from eli.core.runtime_settings import update_settings
         update_settings(speech_server=self.server_address.text().strip())
-        self.server_note.setText("Looking…")
-        self._looking = _Looking(self)
-        self._looking.found.connect(self._speech_server_found)
-        self._looking.start()
+        self._say(self.server_note, "Looking…")
+        background.start(speech_server.look, self._speech_server_found)
 
     def _speech_server_found(self, found: Dict[str, List[str]]) -> None:
         voices, hears = found.get("voices") or [], found.get("hears") or []
-        self.server_note.setText(
+        self._say(self.server_note, found.get("__error__") or
             speech_server.last_error() or "No address." if not (voices or hears) else
-            f"{len(voices)} voice(s), chosen under Voice ▸ TTS; {len(hears)} speech recognition model(s), chosen above.")
+            f"{len(voices)} voice(s), offered with ELI's own; {len(hears)} speech recognition model(s), offered under Hearing.")
         self._refresh_stt()
 
     def _refresh_embedders(self, found: List[Path]) -> None:
@@ -308,19 +247,18 @@ class ModelJobs(QWidget):
         current = str(self.embedder_combo.currentData() or "") or self._embedder
         self.embedder_combo.blockSignals(True)
         self.embedder_combo.clear()
-        self.embedder_combo.addItem(f"— ELI's default ({Path(in_use).name or 'not found'}) —", "")
+        self.embedder_combo.addItem(f"Automatic: {Path(in_use).name or 'none found'}", "")
         for path in found:
-            self.embedder_combo.addItem(f"{path.name}  ({_size(path)})", str(path))
+            self.embedder_combo.addItem(f"{path.name}  ({size_of(path)})", str(path))
         if current and self.embedder_combo.findData(current) < 0:
             self.embedder_combo.addItem(Path(current).name, current)
         index = self.embedder_combo.findData(current) if current else 0
         self.embedder_combo.setCurrentIndex(index if index >= 0 else 0)
         self.embedder_combo.blockSignals(False)
         env = os.environ.get("ELI_EMBED_MODEL_PATH", "").strip()
-        self.embedder_note.setText(
-            (f"ELI_EMBED_MODEL_PATH in the environment names {Path(env).name}, which is used instead. " if env else "")
-            + "Another embedder takes effect at the next start: memory's index is rebuilt for it then, from the "
-              "memory database.")
+        self._say(self.embedder_note, (f"ELI_EMBED_MODEL_PATH in the environment names {Path(env).name}, which is used instead. "
+                                       if env else "")
+                  + "Finds what you told ELI before. Another one is used from the next start, when memory's index is made again.")
 
     def _refresh_unused(self, kinds: Dict[str, List[Path]], paired: set) -> None:
         from eli.cognition.model_load_diagnostics import KINDS
@@ -330,7 +268,13 @@ class ModelJobs(QWidget):
                 if kind == "projector" and str(path.resolve()) in paired:
                     continue
                 lines.append(f"{path.name}: {KINDS[kind].split(':')[0].split(', not a')[0]}; {why}.")
-        self.unused_note.setText("\n".join(lines) or "Nothing: every model file found has a job.")
+        self._say(self.unused_note, "\n".join(lines))
+        self._unused.setVisible(bool(lines))
+
+    @staticmethod
+    def _say(about: Any, text: str) -> None:
+        about.setText(text)
+        about.setVisible(bool(text))
 
 
 __all__ = ["ModelJobs"]

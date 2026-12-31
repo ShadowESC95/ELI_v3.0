@@ -517,7 +517,7 @@ fi
 
 # ── Optional model download — the single online step (offline by default otherwise) ──
 MODEL_STATUS="none yet"
-if ls "$SCRIPT_DIR"/models/*.gguf >/dev/null 2>&1; then
+if "$PYTHON_VENV" -c 'import sys; from eli.setup.status import has_chat_model; sys.exit(not has_chat_model())' 2>/dev/null; then
     MODEL_STATUS="already present"
 elif [ "$NO_MODEL" -eq 0 ] && [ -n "$FETCH_MODEL" ]; then
     section "Model download"

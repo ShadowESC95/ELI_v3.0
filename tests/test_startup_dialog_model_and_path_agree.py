@@ -1,5 +1,6 @@
-"""The model dropdown and the custom path must never disagree about what will load."""
+"""The window ELI starts with: what its lists show is what loads, its checks are asked, and leaving it leaves nothing behind."""
 import os
+import time
 
 import pytest
 
@@ -7,9 +8,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["ELI_OFFLINE"] = "1"
 
 pytest.importorskip("PySide6.QtWidgets")
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from eli.gui.panels.startup import StartupModelSelectionDialog as StartupModelDialog  # noqa: E402
+from eli.gui.panels.load_fit import _ENV  # noqa: E402
+from eli.gui.panels.startup import StartupWindow  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -17,95 +19,32 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-_WINDOW_ENV = ("ELI_FORCE_CTX", "ELI_RAM_BUDGET_PERCENT", "ELI_FIT_PRIORITY", "ELI_GPU_DEVICES",
-               "ELI_GGUF_TENSOR_SPLIT", "ELI_CTX_FRACTION", "ELI_TARGET_BATCH", "ELI_VRAM_RESERVE_MB",
-               "ELI_FORCE_GPU_LAYERS", "ELI_MOE_EXPERT_OFFLOAD", "ELI_MODEL_TRAIN_CTX", "ELI_MODEL_PATH")
-
-
 @pytest.fixture(autouse=True)
 def _the_window_leaves_nothing_behind(monkeypatch, tmp_path):
-    for name in _WINDOW_ENV:
-        monkeypatch.setenv(name, os.environ.get(name, "unset"))
-        if os.environ[name] == "unset":
-            monkeypatch.delenv(name)
+    from tests._state_env import state_env
+    for name, value in state_env(tmp_path / "state").items():
+        monkeypatch.setenv(name, value)
     monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "settings.json"))
+    for name in (*_ENV, "ELI_MODEL_PATH"):
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
     yield
     from eli.core import load_plan
     load_plan.set_choice_pending(False)
 
 
-def _dialog(models, path):
-    return StartupModelDialog(models=models, current_provider="custom_gguf", current_model_path=path)
+def _file(folder, name, size=10):
+    made = folder / f"{name}.gguf"
+    made.write_bytes(b"x" * size)
+    return made
 
 
-def test_a_saved_path_outside_the_scanned_list_is_shown_and_selected(app, tmp_path):
-    other = tmp_path / "other.gguf"
-    saved = tmp_path / "saved-model.gguf"
-    other.write_bytes(b"x" * 10)
-    saved.write_bytes(b"x" * 20)
-    d = _dialog([{"source": "custom", "name": "other.gguf", "path": str(other), "size_gb": 0.1}], str(saved))
-    assert d.gguf_combo.currentData() == str(saved)
-    assert "saved-model.gguf" in d.gguf_combo.currentText()
-    assert d.selected_model_path() == str(saved) == d.model_path_input.text()
-
-
-def test_a_listed_path_selects_its_own_entry(app, tmp_path):
-    a, b = tmp_path / "a.gguf", tmp_path / "b.gguf"
-    for f in (a, b):
-        f.write_bytes(b"x")
-    d = _dialog([{"source": "custom", "name": n.name, "path": str(n), "size_gb": 0.1} for n in (a, b)], str(b))
-    assert d.gguf_combo.currentData() == str(b) and d.gguf_combo.count() == 2
-
-
-def test_choosing_another_entry_updates_the_path(app, tmp_path):
-    a, b = tmp_path / "a.gguf", tmp_path / "b.gguf"
-    for f in (a, b):
-        f.write_bytes(b"x")
-    d = _dialog([{"source": "custom", "name": n.name, "path": str(n), "size_gb": 0.1} for n in (a, b)], str(a))
-    d.gguf_combo.setCurrentIndex(1)
-    assert d.model_path_input.text() == str(b)
-
-
-def test_dropdown_matches_the_path_even_when_is_file_check_fails(app, tmp_path):
-    """Regression: the dropdown was observed showing a different (scanned,
-    unrelated) model than the one that actually loaded — a live session's
-    "Custom path" field correctly named the real model (and that model DID
-    load) while the dropdown showed a completely different, smaller model
-    that happened to also be on disk. Root cause: the fallback that lists an
-    unscanned saved path was gated on Path(target).is_file(), which can
-    transiently miss (observed at early AppImage startup) even for a path
-    that resolves fine moments later — the dropdown then silently kept
-    whatever the scan's first match was. The fallback must not depend on a
-    live filesystem check succeeding at that exact instant."""
-    scanned = tmp_path / "other-model.gguf"
-    scanned.write_bytes(b"x" * 10)
-    missing = tmp_path / "not-yet-visible.gguf"
-    d = _dialog(
-        [{"source": "custom", "name": "other-model.gguf", "path": str(scanned), "size_gb": 0.1}],
-        str(missing),
-    )
-    assert d.gguf_combo.currentData() == str(missing), (
-        "dropdown must name the same model as the path field, not silently "
-        "fall back to the first scanned entry"
-    )
-    assert d.model_path_input.text() == str(missing)
-    assert d.selected_model_path() == str(missing)
-
-
-def test_a_browsed_model_is_what_the_list_shows(app, tmp_path, monkeypatch):
-    """Browse set the path but left the list on the model before: "[custom] Qwen2.5-7B" over a Qwen3.6 path."""
-    from PySide6.QtWidgets import QFileDialog
-    listed, picked = tmp_path / "listed.gguf", tmp_path / "picked.gguf"
-    listed.write_bytes(b"x" * 10)
-    picked.write_bytes(b"x" * 20)
-    d = _dialog([{"source": "custom", "name": "listed.gguf", "path": str(listed), "size_gb": 0.1}], str(listed))
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(picked), "")))
-    d._browse_gguf_file()
-    assert d.gguf_combo.currentData() == str(picked) == d.model_path_input.text()
+def _window(*models, path="", **settings):
+    listed = {m.stem: m for m in models}
+    return StartupWindow({"model_path": str(path), **settings} if path else settings, listed)
 
 
 def _settle(app, until, timeout=10.0):
-    import time
     end = time.monotonic() + timeout
     while not until() and time.monotonic() < end:
         app.processEvents()
@@ -113,127 +52,237 @@ def _settle(app, until, timeout=10.0):
     return until()
 
 
-def test_typing_a_path_reads_the_machine_off_the_windows_thread(app, tmp_path, monkeypatch):
-    """Typing a path ran detect_hardware(force=True) and vram_holders() on the window's thread for
-    every key: "chooser.py is not responding". They run once the typing stops, on a thread of their
-    own, and the line is filled in when they return."""
+@pytest.mark.parametrize("there", [True, False], ids=["on disk", "not visible yet"])
+def test_a_saved_model_outside_the_folders_read_is_listed_and_chosen(app, tmp_path, there):
+    """A session loaded the saved model while the list named another: an unlisted path was only shown when a file check
+    happened to succeed at that instant."""
+    other, saved = _file(tmp_path, "other"), tmp_path / "saved-model.gguf"
+    if there:
+        saved.write_bytes(b"x" * 20)
+    w = _window(other, path=saved)
+    assert w.choice.models.currentText() == "saved-model" and w.choice.models.count() == 2
+    assert w.choice.model_path() == str(saved) == w.fit.model_path == w.choice.state()["model_path"]
+
+
+def test_a_listed_model_is_chosen_once_and_another_one_changes_what_is_fitted(app, tmp_path):
+    a, b = _file(tmp_path, "a"), _file(tmp_path, "b")
+    w = _window(a, b, path=b)
+    assert w.choice.models.currentText() == "b" and w.choice.models.count() == 2
+    w.choice.models.setCurrentIndex(0)
+    assert w.choice.model_path() == str(a) == w.fit.model_path
+
+
+def test_a_browsed_model_is_what_the_list_shows(app, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    listed, picked = _file(tmp_path, "listed"), _file(tmp_path, "picked", 20)
+    w = _window(listed, path=listed)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(picked), "")))
+    w.choice.browse()
+    assert w.choice.models.currentText() == "picked" and w.choice.model_path() == str(picked)
+
+
+def test_the_two_steps_and_ollama_which_needs_only_the_first(app, tmp_path):
+    a = _file(tmp_path, "a")
+    w = _window(a, path=a, ollama_model="some-model")
+    assert w.pages.currentWidget() is w.choice and w.next.isEnabled() and w.start.isEnabled() and w.back.isHidden()
+    w.next.click()
+    assert w.pages.currentWidget() is w.fit and w.next.isHidden() and not w.back.isHidden()
+    w.back.click()
+    assert w.pages.currentWidget() is w.choice
+    w.choice.source.choose("ollama")
+    assert w.choice.state()["provider"] == "ollama" and not w.step.isEnabled() and w.next.isHidden() and w.start.isEnabled()
+    w.choice.source.choose("here")
+    assert w.choice.state()["provider"] == "custom_gguf" and w.step.isEnabled()
+
+
+def test_a_computer_with_no_model_opens_on_the_download_list(app):
+    w = _window()
+    assert w.choice.source.currentData() == "download" and w.choice.note.text().startswith("Welcome")
+    assert not w.start.isEnabled() and not w.next.isEnabled() and w.cancel.isEnabled()
+
+
+def test_a_chat_model_downloaded_in_the_window_is_the_one_it_loads(app, tmp_path):
+    fetched, w = _file(tmp_path, "fetched"), _window()
+    w.choice.catalogue.downloaded.emit({"ok": True, "kind": "chat", "name": "fetched", "path": str(fetched)})
+    assert w.choice.source.currentData() == "here" and w.choice.model_path() == str(fetched)
+    assert w.start.isEnabled() and w.next.isEnabled()
+
+
+def test_the_machine_is_read_beside_the_window(app, tmp_path, monkeypatch):
+    """Reading the graphics cards on the window's thread left it "not responding"."""
     import threading
+
     from eli.core import hardware_profile as hp
     on_window_thread = []
 
-    def _reading(*a, **k):
+    def reading(*_a, **_k):
         on_window_thread.append(threading.current_thread() is threading.main_thread())
-        return hp.HardwareProfile(ram_gb=32.0, available_ram_gb=24.0)
-    monkeypatch.setattr(hp, "detect_hardware", _reading)
-    monkeypatch.setattr(hp, "vram_holders", lambda *a, **k: [] if on_window_thread.append(
-        threading.current_thread() is threading.main_thread()) is None else [])
-    d = _dialog([], "")
+        return hp.HardwareProfile(ram_gb=32.0, available_ram_gb=24.0, cpu_threads=8)
+    monkeypatch.setattr(hp, "detect_hardware", reading)
+    a = _file(tmp_path, "a")
+    w = _window(a, path=a)
     del on_window_thread[:]
-    for i in range(1, 12):
-        d.model_path_input.setText(str(tmp_path / ("m" * i)))
-    assert on_window_thread == [], "the machine was read on the window's thread while typing"
-    assert _settle(app, lambda: bool(on_window_thread) and "CPU" in d.hw_summary_label.text())
-    assert not any(on_window_thread)
-    d.reject()
+    w.show()
+    assert _settle(app, lambda: "8 processor threads" in w.fit.machine.about.text())
+    assert on_window_thread and not any(on_window_thread)
+    w.reject()
 
 
-def test_nothing_loads_the_saved_model_while_the_user_chooses(app):
+def test_nothing_loads_the_saved_model_while_the_user_chooses(app, tmp_path):
     from eli.core import load_plan
-    d = _dialog([], "")
+    a = _file(tmp_path, "a")
+    w = _window(a, path=a)
     assert load_plan.choice_pending()
-    d.reject()
+    w.reject()
     assert not load_plan.choice_pending()
 
 
-def test_a_model_this_elis_llamacpp_cannot_run_is_said_before_ok_and_the_user_carries_on(app, tmp_path, monkeypatch):
-    import eli.cognition.model_load_diagnostics as mld
-    import eli.gui.panels.startup as st
-    model = tmp_path / "new-arch.gguf"
-    model.write_bytes(b"GGUF")
-    monkeypatch.setattr(mld, "cannot_run", lambda p: "new-arch.gguf cannot run on this ELI")
-    monkeypatch.setattr(st.StartupModelSelectionDialog, "_carry_on_without_loading", lambda self, why: False)
-    d = _dialog([], str(model))
-    d.accept()
-    assert d.result() != d.DialogCode.Accepted and d.should_load_now(), "back to the window to choose another"
-    monkeypatch.setattr(st.StartupModelSelectionDialog, "_carry_on_without_loading",
-                        lambda self, why: (self.load_now_checkbox.setChecked(False), True)[1])
-    d.show()
-    d.accept()
-    assert d.result() == d.DialogCode.Accepted and not d.should_load_now(), "carried on without loading it"
+def test_leaving_the_window_undoes_what_it_tried(app, tmp_path):
+    """Cancel left the figures of the last preview in the environment, and the next load used them."""
+    a = _file(tmp_path, "a")
+    os.environ["ELI_RAM_BUDGET_PERCENT"] = "50"
+    w = _window(a, path=a)
+    w.fit.ctx.setValue(4096)
+    w.fit.ram.setValue(70)
+    w.fit.put()
+    assert (os.environ["ELI_FORCE_CTX"], os.environ["ELI_RAM_BUDGET_PERCENT"]) == ("4096", "70")
+    w.reject()
+    assert "ELI_FORCE_CTX" not in os.environ and os.environ["ELI_RAM_BUDGET_PERCENT"] == "50"
+
+
+def test_a_model_this_elis_engine_cannot_run_is_said_and_the_user_decides(app, tmp_path, monkeypatch):
+    """The window's checks were never asked: its accept was replaced by a function that skipped them."""
+    from tests.test_any_gguf import _gguf
+    model = _gguf(tmp_path / "new-arch.gguf", {"general.architecture": "an_engine_nobody_wrote", "tokenizer.ggml.model": "gpt2"})
+    from eli.cognition.model_load_diagnostics import cannot_run
+    if not cannot_run(str(model)):
+        pytest.skip("the engine here cannot say which models it runs")
+    asked = []
+
+    def answers(words):
+        def shown(box):
+            asked.append(box.text())
+            next(b for b in box.buttons() if b.text() == words).click()
+        monkeypatch.setattr(QMessageBox, "exec", shown)
+    w = _window(model, path=model)
+    w.show()
+    answers("Choose another model")
+    w.accept()
+    assert w.isVisible() and w.load_now.isChecked() and "new-arch" in asked[-1]
+    answers("Carry on without loading it")
+    w.accept()
+    assert w.result() == w.DialogCode.Accepted and not w.load_now.isChecked() and len(asked) == 2
+
+
+def test_ollama_that_does_not_run_keeps_the_window_open(app, monkeypatch, tmp_path):
+    from eli.integrations.ollama import server
+    told = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: told.append(a[-1]))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.No)
+    a = _file(tmp_path, "a")
+    w = _window(a, path=a, provider="ollama", ollama_host="http://127.0.0.1:9", ollama_model="some-model")
+    w.show()
+    w.accept()
+    assert w.isVisible() and (told or (server.is_local() and server.is_installed()))
+    w.load_now.setChecked(False)
+    w.accept()
+    assert w.result() == w.DialogCode.Accepted, "nothing is to be loaded now"
+    from eli.core.runtime_settings import load_settings
+    assert (load_settings()["provider"], load_settings()["ollama_model"]) == ("ollama", "some-model")
+
+
+def test_what_is_chosen_is_kept(app, tmp_path):
+    a = _file(tmp_path, "a")
+    w = _window(a, path=a)
+    w.load_now.setChecked(False)
+    w.fit.ctx.setValue(8192)
+    w.fit.fit_priority.choose("max_ctx")
+    w.choice.voice.choose("kokoro")
+    w.show()
+    w.accept()
+    from eli.core.runtime_settings import load_settings
+    s = load_settings()
+    assert w.result() == w.DialogCode.Accepted and s["model_path"] == str(a) and s["tts_engine"] == "kokoro"
+    assert (s["n_ctx_model"], s["fit_priority"], s["compute_mode"]) == ("a.gguf", "max_ctx", "auto")
+    assert os.environ["ELI_FORCE_CTX"] == "8192" and os.environ["ELI_MODEL_PATH"] == str(a)
+
+
+def test_a_context_typed_for_one_model_is_not_the_next_ones(app, tmp_path):
+    """n_ctx is saved with the model it was typed for (n_ctx_model): the same file elsewhere is the same model."""
+    from eli.core.runtime_settings import update_settings
+    update_settings(n_ctx=12192, n_ctx_model="/before/a.gguf")
+    a, b = _file(tmp_path, "a"), _file(tmp_path, "b")
+    w = _window(a, b, path=b)
+    assert w.fit.ctx.value() == 0
+    w.choice.models.setCurrentIndex(0)
+    assert w.fit.ctx.value() == 12192
+    w.choice.models.setCurrentIndex(1)
+    assert w.fit.ctx.value() == 0
+    w.reject()
+    update_settings(n_ctx=12192, n_ctx_model="")
+    assert _window(a, path=a).fit.ctx.value() == 0, "kept for no model it can name"
+    os.environ["ELI_FORCE_CTX"] = "8192"
+    assert _window(b, path=b).fit.ctx.value() == 8192
 
 
 def test_each_other_job_has_its_own_model_and_what_no_job_uses_is_named(app, tmp_path, monkeypatch):
-    """The start-up window offers the model of every job besides the conversation, through the Models page's own part
-    (eli/gui/panels/model_jobs.py), read from each file's metadata whatever it is called: an embedding model is
-    offered to memory, and a file no job reads is listed with why. Nothing is scanned until the section is opened."""
-    from tests._state_env import state_env
+    """Read from each file's metadata whatever it is called, when the part of the page is opened."""
     from tests.test_any_gguf import _gguf
-    for name, value in state_env(tmp_path / "state").items():
-        monkeypatch.setenv(name, value)
     models = tmp_path / "models"
     models.mkdir()
     monkeypatch.setenv("ELI_MODEL_DIRS", str(models))
-    _gguf(models / "talker.gguf", {"general.architecture": "llama", "tokenizer.ggml.model": "gpt2"})
+    talker = _gguf(models / "talker.gguf", {"general.architecture": "llama", "tokenizer.ggml.model": "gpt2"})
     finder = _gguf(models / "finder.gguf", {"general.architecture": "newbert", "tokenizer.ggml.model": "bert",
                                             "newbert.pooling_type": 1})
     _gguf(models / "clip-maker.gguf", {"general.architecture": "newvid",
                                        "config": '{"transformer": {"_class_name": "SomeTransformer3DModel"}}'})
-    d = _dialog([], "")
-    assert d.model_jobs is None
-    d._jobs_toggle.setChecked(True)
-    jobs = d.model_jobs
+    w = _window(talker, path=talker)
+    assert w.choice.jobs is None and "embedder_model_path" not in w.choice.state()
+    w.choice.more.button.click()
+    jobs = w.choice.jobs
     at = jobs.embedder_combo.findData(str(finder.resolve()))
     assert at > 0
     jobs.embedder_combo.setCurrentIndex(at)
-    assert jobs.chosen()["embedder_model_path"] == str(finder.resolve())
+    assert w.choice.state()["embedder_model_path"] == str(finder.resolve())
     unused = jobs.unused_note.text()
     assert "clip-maker.gguf" in unused and "ELI makes no video" in unused
     assert "talker.gguf" not in unused and "finder.gguf" not in unused
 
 
-def test_a_chat_model_downloaded_in_the_window_is_the_one_it_loads(app, tmp_path, monkeypatch):
-    """The start-up window offers every job's models to download (eli/gui/panels/model_catalogue), read when the
-    section is first opened; a chat model downloaded there is listed and chosen, as the provider that loads it."""
-    from tests._state_env import state_env
-    for name, value in state_env(tmp_path / "state").items():
-        monkeypatch.setenv(name, value)
-    monkeypatch.setenv("ELI_WHISPER_MODEL_DIR", str(tmp_path / "whisper"))
-    d = _dialog([], "")
-    assert d.model_catalogue is None
-    d._downloads_toggle.setChecked(True)
-    assert d.model_catalogue is not None
-    fetched = tmp_path / "fetched-chat.gguf"
-    fetched.write_bytes(b"x" * 10)
-    d.model_catalogue.downloaded.emit({"ok": True, "kind": "chat", "name": "fetched", "path": str(fetched)})
-    assert d.selected_provider() == "bundled_gguf"
-    assert d.gguf_combo.currentData() == str(fetched) and d.selected_model_path() == str(fetched)
+def test_a_folder_is_added_and_taken_off_again(app, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog, QLabel, QPushButton
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    from tests.test_any_gguf import _gguf
+    found = _gguf(mine / "found.gguf", {"general.architecture": "llama", "tokenizer.ggml.model": "gpt2"})
+    a = _file(tmp_path, "a")
+    w = _window(a, path=a)
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: str(mine)))
+    w.choice.folders.button.click()
+    w.choice._add_folder()
+    assert _settle(app, lambda: w.choice.models.findData(str(found)) >= 0)
+    assert w.choice.model_path() == str(a), "what was chosen stays"
+    assert str(mine) in [x.text() for x in w.choice.folders.inside.findChildren(QLabel)]
+    next(b for b in w.choice.folders.inside.findChildren(QPushButton) if b.text() == "Remove").click()
+    assert str(mine) not in [x.text() for x in w.choice.folders.inside.findChildren(QLabel)]
 
 
-def test_the_options_scroll_and_ok_and_cancel_stay_on_a_short_screen(app, tmp_path):
-    """On a smaller monitor the last options and the buttons were below the bottom of the screen."""
+def test_the_page_scrolls_and_its_buttons_stay_on_a_short_screen(app, tmp_path):
     from PySide6.QtCore import QPoint, QPointF, Qt
     from PySide6.QtGui import QWheelEvent
-    from PySide6.QtWidgets import QAbstractSpinBox, QDialogButtonBox
-    model = tmp_path / "a.gguf"
-    model.write_bytes(b"x")
-    d = _dialog([{"source": "custom", "name": "a.gguf", "path": str(model), "size_gb": 0.1}], str(model))
-    room = (d.screen() or app.primaryScreen()).availableGeometry()
-    assert d.height() <= room.height() and d.width() <= room.width()
-    buttons = d.findChild(QDialogButtonBox)
-    assert not d._options.isAncestorOf(buttons), "OK and Cancel are outside what scrolls"
-    assert d._options.isAncestorOf(d.load_now_checkbox), "the last option scrolls into view"
-    box = next(b for b in d._options.widget().findChildren(QAbstractSpinBox) if b.isEnabled())
-    before = box.value()
-    wheel = QWheelEvent(QPointF(1, 1), QPointF(1, 1), QPoint(0, 0), QPoint(0, 120), Qt.MouseButton.NoButton,
-                        Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
-    app.sendEvent(box, wheel)
-    assert box.value() == before
+    a = _file(tmp_path, "a")
+    w = _window(a, path=a)
+    room = (w.screen() or app.primaryScreen()).availableGeometry()
+    assert w.height() <= room.height() and w.width() <= room.width()
+    assert not any(page.isAncestorOf(b) for page in (w.choice, w.fit) for b in (w.start, w.next, w.back, w.cancel, w.load_now))
+    before = w.fit.ram.value()
+    app.sendEvent(w.fit.ram, QWheelEvent(QPointF(1, 1), QPointF(1, 1), QPoint(0, 0), QPoint(0, 120), Qt.MouseButton.NoButton,
+                                         Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
+    assert w.fit.ram.value() == before, "the wheel over a number scrolls the page"
 
 
-def test_a_process_ending_while_a_start_up_worker_runs_waits_for_it(tmp_path):
-    """A test run on macOS passed every test, then aborted ("QThread: Destroyed while thread is still running"):
-    the dialog's hardware probe was still running when the interpreter shut down and destroyed it. A process
-    that ends while a start-up worker runs now waits for it, and ends cleanly."""
+def test_a_process_ending_while_slow_work_runs_waits_for_it(tmp_path):
+    """macOS aborted at exit: "QThread: Destroyed while thread is still running"."""
     import subprocess
     import sys
     from pathlib import Path
@@ -242,19 +291,14 @@ def test_a_process_ending_while_a_start_up_worker_runs_waits_for_it(tmp_path):
         "import time\n"
         "from PySide6.QtWidgets import QApplication\n"
         "app = QApplication([])\n"
-        "from eli.gui.panels import startup\n"
-        "class Slow(startup.QThread):\n"
-        "    finished_result = startup.Signal(int, str)\n"
-        "    def run(self):\n"
-        "        time.sleep(1)\n"
-        "        print('worker finished', flush=True)\n"
-        "        self.finished_result.emit(0, '')\n"
-        "startup._run_worker(Slow(), lambda *a: None)\n"
+        "from eli.gui.widgets import background\n"
+        "def slow():\n"
+        "    time.sleep(1)\n"
+        "    print('worker finished', flush=True)\n"
+        "background.start(slow, print)\n"
         "print('main done', flush=True)\n", encoding="utf-8")
-    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
     repo = Path(__file__).resolve().parents[1]
-    done = subprocess.run([sys.executable, str(child)], cwd=repo, env={**env, "PYTHONPATH": str(repo)},
-                          capture_output=True, text=True)
+    done = subprocess.run([sys.executable, str(child)], cwd=repo, capture_output=True, text=True,
+                          env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONPATH": str(repo)})
     assert done.returncode == 0, (done.returncode, done.stderr[-800:])
     assert done.stdout.splitlines()[-2:] == ["main done", "worker finished"], done.stdout
-

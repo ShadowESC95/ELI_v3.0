@@ -178,8 +178,9 @@ class _QABoard(QWidget):
 
 
 class _ZoomableSettingsView(QGraphicsView):
-    """A widget in a view that zooms with Ctrl+scroll; the widget fits the view's width at the current zoom."""
-    def __init__(self, widget: QWidget, parent=None):
+    """A stack of pages in a view that zooms with Ctrl+scroll. A page fits the view's width at the current zoom, is as
+    tall as it needs, and opens at its top."""
+    def __init__(self, widget: QStackedWidget, parent=None):
         super().__init__(parent)
         self._inner = widget
         self._zoom = 1.0
@@ -194,23 +195,34 @@ class _ZoomableSettingsView(QGraphicsView):
             QPainter.RenderHint.Antialiasing |
             QPainter.RenderHint.SmoothPixmapTransform
         )
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setBackgroundBrush(QBrush(QColor("#0a1019")))
         self.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        widget.installEventFilter(self)
+        widget.currentChanged.connect(self._turned)
+        self._fit_inner()
+
+    def _turned(self, _page: int) -> None:
+        self._fit_inner()
+        self.verticalScrollBar().setValue(0)
+
+    def eventFilter(self, watched, event):
+        if watched is self._inner and event.type() == QEvent.Type.LayoutRequest:   # a part of the page opened or closed
+            self._fit_inner()
+        return super().eventFilter(watched, event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._fit_inner()
 
     def _fit_inner(self):
-        vw = max(100, self.viewport().width())
-        target_w = max(100, int(vw / self._zoom))
-        self._inner.setFixedWidth(target_w)
-        self.setSceneRect(0, 0, vw / self._zoom,
-                          max(self._proxy.boundingRect().height(),
-                              self.viewport().height() / self._zoom))
+        width, height = (max(100, int(side / self._zoom)) for side in (self.viewport().width(), self.viewport().height()))
+        page = self._inner.currentWidget()
+        needs = page.heightForWidth(width) if page.hasHeightForWidth() else page.sizeHint().height()
+        self._inner.setFixedSize(width, max(height, needs))
+        self.setSceneRect(0, 0, width, max(height, needs))
 
     def wheelEvent(self, event):
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:

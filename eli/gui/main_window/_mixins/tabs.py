@@ -70,12 +70,9 @@ class TabsMixin:
         exit_action.triggered.connect(self.close)
         file_menu.addAction(exit_action)
         model_menu = menubar.addMenu("&Model")
-        load_model = QAction("Load Model...", self)
-        load_model.triggered.connect(self.load_model_dialog)
+        load_model = QAction("Load Model…", self)
+        load_model.triggered.connect(self.prompt_load_model)
         model_menu.addAction(load_model)
-        startup_picker = QAction("Startup Model Picker…", self)
-        startup_picker.triggered.connect(self.prompt_load_model)
-        model_menu.addAction(startup_picker)
         unload_model = QAction("Unload Model", self)
         unload_model.triggered.connect(self.unload_model)
         model_menu.addAction(unload_model)
@@ -269,10 +266,7 @@ class TabsMixin:
         if not model:
             return
         try:
-            idx = self.provider_combo.findData("ollama")
-            if idx >= 0:
-                self.provider_combo.setCurrentIndex(idx)
-            self.ollama_model_combo.setEditText(model)
+            self.models_page.show_state({**self.models_page.state(), "provider": "ollama", "ollama_model": model})
             self.save_settings(silent=True)
             self.load_model()
         except Exception:
@@ -282,8 +276,7 @@ class TabsMixin:
         """ELI's model went with the server: ELI answers with its own again."""
         if not self.model_manager.in_ollama:
             return
-        own = "custom_gguf" if self.model_path_input.text().strip() else "bundled_gguf"
-        self.provider_combo.setCurrentIndex(self.provider_combo.findData(own))
+        self.models_page.show_state({**self.models_page.state(), "provider": "custom_gguf"})
         self.save_settings(silent=True)
         self.load_model()
 

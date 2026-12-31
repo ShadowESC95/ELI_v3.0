@@ -107,24 +107,19 @@ def test_an_address_outside_is_refused_while_net_is_off(served, monkeypatch):
 
 def test_the_models_page_finds_it_and_offers_its_recognition_models(served):
     widgets = pytest.importorskip("PySide6.QtWidgets")
-    from PySide6.QtCore import QEventLoop, QTimer
+    import time
     from eli.gui.panels.model_jobs import ModelJobs
     app = widgets.QApplication.instance() or widgets.QApplication([])
     server = served()
 
-    def card(layout, _title):
-        form = widgets.QFormLayout()
-        layout.addLayout(form)
-        return form
-    panel = ModelJobs(card, widgets.QLabel)
+    panel = ModelJobs()
     panel.load({})
     panel.server_address.setText(server.address)
     panel._find_speech_server()
-    waiting = QEventLoop()
-    panel._looking.finished.connect(waiting.quit)
-    QTimer.singleShot(10_000, waiting.quit)
-    waiting.exec()
-    app.processEvents()
+    end = time.monotonic() + 10
+    while panel.server_note.text() == "Looking…" and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.02)
     assert panel.server_note.text().startswith("1 voice(s)")
     panel.stt_combo.setCurrentIndex(panel.stt_combo.findData(f"own:{HEARS}"))
     chosen = panel.chosen()

@@ -12,7 +12,7 @@ from tests._live_gui import live_gui_source
 import logging
 import pathlib
 
-SRC = pathlib.Path(__file__).resolve().parents[1] / "eli" / "gui" / "panels" / "startup.py"
+SRC = pathlib.Path(__file__).resolve().parents[1] / "eli" / "gui" / "panels" / "hardware_dock.py"
 
 
 def _relay_namespace():
@@ -156,20 +156,11 @@ def test_hardware_probe_runs_off_the_gui_thread_without_freezing():
 
 
 def test_the_startup_window_prepares_the_load_off_its_thread():
-    """Live: pressing OK in the start-up window loaded Whisper, read the GPUs again and had
-    llama.cpp simulate the load on the window's thread, past the desktop's patience ("Not Responding").
-    The slow part runs through run_pumping and takes the window's values as arguments: no widget is
-    touched off the window's thread. It no longer plans the load as well: a profile planned there,
-    while the previous model still held the cards, capped the loader's plan."""
-    import re
-    from pathlib import Path
-    src = (Path(__file__).resolve().parents[1] / "eli" / "gui" / "panels" / "startup.py").read_text(encoding="utf-8")
-    i = src.index("        def _prepare_load(")
-    body = src[i:src.index("        def _accept_wrapper():", i)]
-    code = "\n".join(l for l in body.splitlines() if not l.strip().startswith("#") and '"""' not in l)
-    assert "preload_model" in code
-    assert "recommend" not in code and "apply_recommendation" not in code, "a second planner is back"
-    assert not re.search(r"\bself\.", body), "the off-thread part reads a widget"
-    wrapper = src[src.index("        def _accept_wrapper():"):src.index("        self.accept = _accept_wrapper")]
-    assert "run_pumping(_prepare_load" in wrapper and "run_pumping(cannot_run" in wrapper
-    assert "buttons.setEnabled(False)" in wrapper and "_preparing_load" in wrapper
+    """Start loaded speech recognition and read the cards on the window's thread: "Not Responding". The load is not planned
+    here as well: a plan made while the model before still held the cards capped the loader's."""
+    import inspect
+    from eli.gui.panels.startup import StartupWindow, _prepare_load
+    body = inspect.getsource(_prepare_load)
+    assert "preload_model" in body and "plan(" not in body and "recommend" not in body
+    accept = inspect.getsource(StartupWindow.accept)
+    assert "self._beside(_prepare_load, path)" in accept and "self._beside(cannot_run, path)" in accept

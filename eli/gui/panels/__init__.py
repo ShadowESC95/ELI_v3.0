@@ -1,16 +1,6 @@
-"""ELI v3 GUI panel components.
-
-Re-exports all public panel classes so callers can do:
-    from eli.gui.panels import HardwareTuningDock, FirstBootWizard, ...
-"""
-from eli.gui.panels.startup import HardwareTuningDock, StartupModelSelectionDialog, FirstBootWizard
+"""ELI's own windows and panels: the start-up window and what its steps hold, the hardware dock, the settings and agent
+windows. Each is imported from its own module; the two asked for from other packages are named here."""
 from eli.gui.panels.agent_wizard import AgentEditDialog
 from eli.gui.panels.settings import AdvancedSettingsDialog
 
-__all__ = [
-    "HardwareTuningDock",
-    "StartupModelSelectionDialog",
-    "FirstBootWizard",
-    "AgentEditDialog",
-    "AdvancedSettingsDialog",
-]
+__all__ = ["AgentEditDialog", "AdvancedSettingsDialog"]

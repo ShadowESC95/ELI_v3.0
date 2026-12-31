@@ -16,20 +16,6 @@ import os
 import sys
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 from pathlib import Path
 
 
@@ -47,19 +33,10 @@ from collections import deque
 from queue import Empty
 
 
-
-
 from datetime import datetime
 
 
-
-
-
-
-
-
 from eli.utils.log import get_logger
-from eli.utils.programs import find_program
 
 
 log = get_logger(__name__)
@@ -83,7 +60,7 @@ except ImportError as _qt_load_error:
 
 
 from eli.core import config
-from eli.core.paths import get_paths, models_dir
+from eli.core.paths import get_paths
 from eli.memory import get_memory, Memory
 from eli.cognition import gguf_inference
 from eli.planning.proactive_daemon import start_daemon
@@ -109,10 +86,6 @@ def gui_config_dir() -> Path:
     return Path(_config_dir())
 
 
-def gui_custom_models_dir() -> Path:
-    return gui_config_dir() / "models"
-
-
 def gui_conversations_dir() -> Path:
     return Path(get_paths().conversations_dir)
 
@@ -121,29 +94,7 @@ def gui_data_dir() -> Path:
     return Path(get_paths().artifacts_dir)
 
 
-BUNDLED_MODEL_DIR = Path(models_dir())
-
-
-def _eli_pick_any_bundled_model() -> str:
-    try:
-        for p in sorted(BUNDLED_MODEL_DIR.rglob("*.gguf")):
-            if p.is_file():
-                return str(p)
-    except OSError:
-        log.debug("model folder unreadable", exc_info=True)
-    return ""
-
-
-_paths = get_paths()
-DEFAULT_MODEL_PATH = str(_paths.model) if _paths.model and _paths.model.exists() else _eli_pick_any_bundled_model()
 ELI_SYSTEM_PROMPT = config.get_eli_persona()
-
-
-MODEL_PROVIDER_LABELS = {
-    "bundled_gguf": "Bundled GGUF",
-    "custom_gguf": "Custom GGUF",
-    "ollama": "Ollama",
-}
 
 
 def ensure_dirs():
@@ -159,246 +110,10 @@ def now_hms() -> str:
     return datetime.now().strftime("%H:%M:%S")
 
 
-def format_gb(n: float) -> str:
-    return f"{n:.1f} GB"
-
-
-def classify_gguf_source(path: str) -> str:
-    """Classify GGUF source for UI labels.
-
-    - `bundled`: models shipped in `models/gguf/base`
-    - `custom`: user-added models (including project-root `models/*.gguf`)
-    """
-    try:
-        p = Path(str(path or "")).expanduser().resolve()
-        bundled_root = BUNDLED_MODEL_DIR.expanduser().resolve()
-        bundled_base = (BUNDLED_MODEL_DIR / "gguf" / "base").expanduser().resolve()
-        custom_root = gui_custom_models_dir().expanduser().resolve()
-
-        if custom_root in p.parents:
-            return "custom"
-        if bundled_base in p.parents:
-            return "bundled"
-        if bundled_root in p.parents:
-            return "custom"
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    return "custom"
-
-
-def recommend_model_setup(models, sysinfo):
-    models = list(models or [])
-
-    def _source_for_path(path: str) -> str:
-        return "bundled_gguf" if classify_gguf_source(path) == "bundled" else "custom_gguf"
-
-    if models:
-        try:
-            from eli.core.hardware_profile import detect_hardware as _hp_detect
-            from eli.core.hardware_profile import recommend as _hp_recommend
-            normalized = []
-            for m in models:
-                path_s = str(m.get("path") or "").strip()
-                if not path_s:
-                    continue
-                p = Path(path_s).expanduser()
-                if not p.exists():
-                    continue
-                try:
-                    size_bytes = int(m.get("size_bytes") or p.stat().st_size)
-                except Exception:
-                    size_bytes = int(p.stat().st_size)
-                from eli.core.mem_units import bytes_to_gib
-                size_gb = float(m.get("size_gb") or bytes_to_gib(size_bytes))
-                normalized.append({
-                    "name": str(m.get("name") or p.name),
-                    "path": str(p.resolve()),
-                    "size_bytes": size_bytes,
-                    "size_gb": size_gb,
-                })
-
-            if normalized:
-                rec = _hp_recommend(_hp_detect(), normalized)
-                chosen_path = str(rec.model_path or normalized[0]["path"])
-                provider = _source_for_path(chosen_path)
-                return {
-                    "provider": provider,
-                    "path": chosen_path,
-                    "reason": (
-                        f"Recommended {Path(chosen_path).name} "
-                        f"(ctx={int(rec.n_ctx)}, gpu_layers={int(rec.n_gpu_layers)}, "
-                        f"threads={int(rec.n_threads)}, batch={int(rec.batch_size)})"
-                    ),
-                }
-        except Exception as e:
-            log.debug(f"[SETTINGS] hardware-profile recommendation failed: {e}")
-
-        try:
-            by_size = sorted(models, key=lambda m: float(m.get("size_gb") or 0.0))
-            if by_size:
-                chosen = by_size[0]
-                chosen_path = str(chosen.get("path") or "")
-                provider = _source_for_path(chosen_path)
-                return {
-                    "provider": provider,
-                    "path": chosen_path,
-                    "reason": f"Fallback selection: {Path(chosen_path).name}",
-                }
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-
-    return {
-        "provider": "custom_gguf",
-        "path": DEFAULT_MODEL_PATH,
-        "reason": "No GGUF model found. Download one under Settings, Models.",
-    }
-
-
-def discover_gguf_models(base_dirs: Optional[List[Path]] = None) -> List[Dict[str, Any]]:
-    results: List[Dict[str, Any]] = []
-    seen: set[str] = set()
-    if not base_dirs:
-        base_dirs = [BUNDLED_MODEL_DIR, gui_custom_models_dir()]
-        try:
-            from eli.core.model_folders import model_folders
-            base_dirs += model_folders()
-        except (ImportError, OSError, ValueError) as failure:
-            log.debug("model folders unavailable to the GUI scanner: %s", failure)
-    for base in base_dirs:
-        try:
-            base = Path(base).expanduser()
-            if not base.exists():
-                continue
-            for path in sorted(base.rglob('*.gguf')):
-                key = str(path.resolve())
-                if key in seen:
-                    continue
-                seen.add(key)
-                from eli.core.gguf_sizes import is_later_part, model_bytes
-                from eli.core.mem_units import bytes_to_gib
-                if is_later_part(path):
-                    continue
-                size_gb = bytes_to_gib(model_bytes(path))
-                family = 'unknown'
-                name_low = path.name.lower()
-                draft_only = False
-                not_chat = ""
-                arch = ""
-                try:
-                    from eli.cognition.model_identity import read_gguf_identity
-                    ident = read_gguf_identity(path)
-                    arch = str(ident.get("architecture") or "")
-                    fam = ident.get("family")
-                    if fam:
-                        family = str(fam)
-                    draft_only = bool(ident.get("draft_only"))
-                    not_chat = str(ident.get("not_chat") or "")
-                except Exception:
-                    try:
-                        from eli.cognition.model_load_diagnostics import is_draft_only_gguf
-                        draft_only = bool(is_draft_only_gguf(path))
-                    except Exception:
-                        draft_only = any(
-                            m in name_low
-                            for m in ("dspark", "dflash", "-draft", "_draft", "eagle", "medusa")
-                        )
-                label_name = path.name
-                if draft_only or not_chat:
-                    not_chat = not_chat or "a draft model for speculative decoding"
-                    label_name = f"{path.name} (not a chat model: {not_chat})"
-                    family = "draft" if draft_only else family
-                elif arch and family == "unknown":
-                    family = arch
-                results.append({
-                    'name': label_name,
-                    'path': str(path),
-                    'size_gb': size_gb,
-                    'family': family,
-                    'architecture': arch,
-                    'source': classify_gguf_source(str(path)),
-                    'draft_only': draft_only,
-                    'not_chat': not_chat,
-                })
-        except Exception:
-            continue
-    results.sort(key=lambda x: (x['source'] != 'bundled', x['size_gb'], x['name'].lower()))
-    return results
-
-
-def detect_system_capabilities() -> Dict[str, Any]:
-    info: Dict[str, Any] = {
-        'platform': sys.platform,
-        'cpu_count': os.cpu_count() or 1,
-        'total_ram_gb': 0.0,
-        'available_ram_gb': 0.0,
-        'ollama_cli': False,
-        'has_gpu': False,
-        'gpu_name': '',
-        'gpu_vendor': '',
-        'gpu_integrated': False,
-        'vulkan_available': False,
-        'vram_mb': 0,
-        'vram_total_mb': 0,
-    }
-    try:
-        import psutil
-        from eli.core.mem_units import bytes_to_gib
-        vm = psutil.virtual_memory()
-        info['total_ram_gb'] = bytes_to_gib(vm.total)
-        info['available_ram_gb'] = bytes_to_gib(vm.available)
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    try:
-        info['ollama_cli'] = find_program('ollama') is not None
-        from eli.core.hardware_profile import detect_hardware
-        hw = detect_hardware()
-        info['has_gpu'] = bool(hw.has_gpu)
-        info['gpu_name'] = hw.gpu_name or ''
-        info['gpu_vendor'] = getattr(hw, 'gpu_vendor', '') or ''
-        info['gpu_integrated'] = bool(getattr(hw, 'gpu_integrated', False))
-        info['vulkan_available'] = bool(getattr(hw, 'vulkan_available', False))
-        info['vram_mb'] = int(hw.free_vram_mb or 0)
-        info['vram_total_mb'] = int(hw.total_vram_mb or 0)
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    return info
-
-
 def _eli_prompt_floor_tokens() -> int:
     """Tokens ELI's own prompt takes before any memory (startup_hardware_optimizer.prompt_floor_tokens)."""
     from eli.core.startup_hardware_optimizer import prompt_floor_tokens
     return prompt_floor_tokens()
-
-
-def recommend_optimal_settings(sysinfo: Dict[str, Any]) -> Dict[str, Any]:
-    """Auto-detect sensible defaults from the current machine's hardware.
-
-    All values are derived from live hardware metrics — no step tables.
-    """
-    vram_mb   = int(sysinfo.get('vram_mb', 0) or 0)
-    cpu_count = int(sysinfo.get('cpu_count', 4) or 4)
-    has_gpu   = bool(sysinfo.get('has_gpu', False))
-
-    n_ctx = 0
-    n_gpu_layers = -1 if (has_gpu and vram_mb > 0) else 0
-
-    try:
-        from eli.core.hardware_profile import recommend_cpu_threads as _rct
-        n_threads = _rct()
-    except Exception:
-        n_threads = max(1, cpu_count - 1)
-
-    batch_size = int(os.environ.get("ELI_MIN_BATCH", "128") or "128")
-    max_tokens = None
-
-    return {
-        'n_ctx':        n_ctx,
-        'n_gpu_layers': n_gpu_layers,
-        'n_threads':    n_threads,
-        'batch_size':   batch_size,
-        'temperature':  0.7,
-        'max_tokens':   max_tokens,
-    }
 
 
 def resolve_model_path(model_path: str) -> Path:
@@ -420,18 +135,8 @@ def _policy_identity_memory_response(user_text: str, model_text: str) -> str:
     return model_text
 
 
-
-
-
-
-
-
-
-
-from eli.gui.panels.startup import FirstBootWizard, HardwareTuningDock, StartupModelSelectionDialog  # noqa: E402
 from eli.gui.panels.agent_wizard import AgentCreateDialog, AgentEditDialog  # noqa: E402
 from eli.gui.panels.settings import AdvancedSettingsDialog  # noqa: E402
-
 
 
 from eli.gui.off_thread import run_pumping as _run_pumping  # noqa: E402,F401

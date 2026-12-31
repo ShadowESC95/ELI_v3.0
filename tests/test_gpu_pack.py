@@ -245,45 +245,48 @@ def test_an_engine_that_ends_the_program_with_the_card_runs_without_it_from_then
     assert first[1:] == second == ["1"]
 
 
-def test_the_install_button_switches_an_installed_pack_on_before_it_downloads(eli, monkeypatch):
-    from eli.gui.panels import startup
-    monkeypatch.setattr(startup, "_import_eli_gpu_pack", lambda: gp)
+@pytest.fixture
+def engine_row(eli, monkeypatch):
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+    from eli.gui.panels import gpu_pack
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr(gpu_pack, "_import_eli_gpu_pack", lambda: gp)
+    QApplication.instance() or QApplication([])
+    return gpu_pack
+
+
+def test_the_install_button_switches_an_installed_pack_on_before_it_downloads(eli, monkeypatch, engine_row):
     _installed(eli, choice="cpu-user-choice")
     said = []
-    monkeypatch.setattr(startup.QMessageBox, "information", lambda *a: said.append(a[-1]))
-    startup._install_gpu_pack(type("Window", (), {})(), vulkan=False, status=None, buttons=(), thread_attr="_t",
-                              refresh=lambda: said.append("refreshed"), on_done=None)
-    assert len(said) == 2 and "nothing needs downloading" in said[0] and gp.stays_on_processor(eli / "runtime") is False
+    monkeypatch.setattr(engine_row.QMessageBox, "information", lambda *a: said.append(a[-1]))
+    engine_row.GpuPackRow().install()
+    assert len(said) == 1 and "nothing needs downloading" in said[0] and gp.stays_on_processor(eli / "runtime") is False
 
 
 @takes_packs
-def test_an_installation_tells_the_window_how_far_it_is(eli, monkeypatch):
-    from eli.gui.panels import startup
-    monkeypatch.setattr(startup, "_import_eli_gpu_pack", lambda: gp)
+def test_an_installation_tells_the_window_how_far_it_is(eli, engine_row):
     _beside(eli, card="wrong")
-    thread, told = startup._GpuPackInstallThread(["--cuda"]), []
-    thread.progress_text.connect(lambda text: told.append(text))
-    thread.finished_result.connect(lambda code, why: told.append((code, why)))
-    thread.run()
-    assert "using the pack beside the app" in told[0] and told[-1][0] == gp.DOES_NOT_RUN and "A card: wrong" in told[-1][1]
+    told = []
+    code, why = engine_row._install(["--cuda"], told.append)
+    assert "using the pack beside the app" in told[0] and code == gp.DOES_NOT_RUN and "A card: wrong" in why
     assert gp._watching is None
 
 
-def test_the_windows_name_every_state_and_ask_for_nothing_the_installer_lacks(eli, monkeypatch):
+def test_the_window_names_every_state_and_asks_for_nothing_the_installer_lacks(eli, monkeypatch, engine_row):
     """The start-up window read a name the installer never had: a working pack showed as unknown and was reinstalled."""
     import ast
-    from eli.gui.panels import startup
-    monkeypatch.setattr(startup, "_import_eli_gpu_pack", lambda: gp)
-    read = {n.attr for n in ast.walk(ast.parse(Path(startup.__file__).read_text(encoding="utf-8")))
+    read = {n.attr for n in ast.walk(ast.parse(Path(engine_row.__file__).read_text(encoding="utf-8")))
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "gp"}
     assert read and not [name for name in read if not hasattr(gp, name)]
     monkeypatch.setattr(gp, "_ways", lambda: ["cuda"])
-    assert startup._gpu_pack_state()["text"].startswith("Not installed") and startup._gpu_pack_state()["cuda"]
+    state = engine_row._gpu_pack_state()
+    assert state["text"].startswith("Not installed") and state["verb"] == "Install" and not state["vulkan"]
     dest = _installed(eli, choice="cpu-user-choice")
     monkeypatch.setattr("eli.core.hardware_profile._llama_gpu_offload_available", lambda: False)
-    assert startup._gpu_pack_state()["verb"] == "Enable"
+    assert engine_row._gpu_pack_state()["verb"] == "Enable"
     (dest / "llama_cpp" / "__init__.py").write_text(f'__version__ = "{OLDER}"\n')
-    assert startup._gpu_pack_state()["verb"] == "Update"
+    assert engine_row._gpu_pack_state()["verb"] == "Update"
 
 
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("cc"), reason="builds libraries with the system's compiler")

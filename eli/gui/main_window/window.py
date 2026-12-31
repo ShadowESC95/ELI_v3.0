@@ -107,7 +107,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self.model_manager = model_manager
         self.memory_system = memory_system
         self.active_backend = model_manager
-        self.detected_system_info: Dict[str, Any] = {}
         self._startup_model_prompt_done = False
         self._show_startup_model_picker = True
         self._hardware_tuning_dock = None
@@ -159,7 +158,6 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         self._start_runtime_monitoring()
         self._start_live_data_monitoring()
         self.load_settings()
-        self.refresh_model_sources()
         self.apply_theme()
         try:
             from eli.cognition import gguf_inference as _ggi_pre
@@ -809,51 +807,6 @@ def main():
     except Exception:
         log.debug("suppressed exception", exc_info=True)
     app.setApplicationName(APP_NAME)
-
-    def _chat_models():
-        try:
-            return [m for m in discover_gguf_models() if not m.get("not_chat") and not m.get("draft_only")]
-        except Exception:
-            return []
-    _existing_models = _chat_models()
-    if not _existing_models:
-        _wizard = FirstBootWizard()
-        _accepted = _wizard.exec()
-        try:
-            from eli.core.runtime_settings import update_settings as _rs_update
-            _wiz_provider = _wizard.selected_provider()
-            if _wiz_provider == "ollama":
-                update_kwargs = {
-                    "provider": "ollama",
-                    "ollama_host": _wizard.selected_ollama_host(),
-                    "ollama_model": _wizard.selected_ollama_model(),
-                    "first_run_complete": True,
-                }
-            else:
-                _wiz_path = _wizard.selected_model_path()
-                update_kwargs = {"first_run_complete": True}
-                if _wiz_path:
-                    update_kwargs.update({
-                        "provider": _wiz_provider if _wiz_provider in ("bundled_gguf", "custom_gguf") else "custom_gguf",
-                        "model_path": _wiz_path,
-                        "custom_model_path": _wiz_path,
-                        "gguf_model_path": _wiz_path,
-                    })
-            if _accepted:
-                try:
-                    _we = _wizard.selected_tts_engine()
-                    update_kwargs["tts_engine"] = _we
-                    _wv = _wizard.selected_tts_voice()
-                    if _wv:
-                        update_kwargs["tts_voice"] = _wv
-                except Exception:
-                    log.debug("[ELI] wizard tts engine read failed", exc_info=True)
-                _rs_update(**update_kwargs)
-        except Exception as _persist_err:
-            log.debug(f"[ELI] First-boot selection persist failed: {_persist_err}")
-        _existing_models = _chat_models()
-        if not _existing_models:
-            log.debug("[ELI] No models installed. GUI will launch without a model loaded.")
 
     window = EliMainWindow()
     window.show()

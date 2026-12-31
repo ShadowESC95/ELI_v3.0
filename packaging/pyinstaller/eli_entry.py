@@ -681,99 +681,6 @@ def _first_run_integrate_offer() -> None:
         print(f"[ELI] app-menu integration offer failed: {exc}", file=sys.stderr)
 
 
-def _choose_models_dialog(title: str) -> dict:
-    """The models to download at first launch, one tab for each job (eli/gui/panels/model_catalogue): the chat
-    model, a vision model or none, memory's embedder and the speech-to-text model. {kind: key} of those chosen, {}
-    for Later."""
-    from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QVBoxLayout
-    from eli.core.model_download import machine, machine_tier
-    from eli.gui.panels.model_catalogue import catalogue_tabs, chosen_key, chosen_keys
-    _qt_app()
-    mach = machine()
-    dlg = QDialog()
-    dlg.setWindowTitle(title)
-    box = QVBoxLayout(dlg)
-    intro = QLabel(f"No AI model is installed yet. This computer has {machine_tier(mach)['label']}. Choose what "
-                   "to download in each tab: every model says where it would run here, and the recommended one is "
-                   "chosen. You can add or switch models any time in the app, under Settings ▸ Models.")
-    intro.setWordWrap(True)
-    box.addWidget(intro)
-    tabs, trees = catalogue_tabs(mach)
-    box.addWidget(tabs)
-    buttons = QDialogButtonBox()
-    download = buttons.addButton("Download", QDialogButtonBox.AcceptRole)
-    buttons.addButton("Later, in the app", QDialogButtonBox.RejectRole)
-    download.setDefault(True)
-    buttons.accepted.connect(dlg.accept)
-    buttons.rejected.connect(dlg.reject)
-    trees["chat"].currentItemChanged.connect(lambda *_: download.setEnabled(bool(chosen_key(trees["chat"]))))
-    box.addWidget(buttons)
-    dlg.resize(max(dlg.sizeHint().width(), trees["chat"].sizeHint().width()), dlg.sizeHint().height())
-    if dlg.exec() != QDialog.Accepted:
-        return {}
-    return chosen_keys(trees)
-
-
-def _first_run_model_offer() -> None:
-    """First launch with no chat model installed: offer the catalogue's models for every job (_choose_models_dialog),
-    and download the ones chosen with a progress dialog that names each.
-    Installers cannot bundle multi-GB weights (GitHub's 2 GiB asset limit), so first boot provides them."""
-    if not getattr(sys, "frozen", False):
-        return
-    try:
-        root = _user_root()
-        if not str(root):
-            return
-        from eli.core.paths import models_dir
-        mdir = Path(models_dir())
-        has_model = any(
-            "embed" not in p.name.lower() and "mmproj" not in p.name.lower()
-            for p in mdir.rglob("*.gguf")
-        ) if mdir.is_dir() else False
-        marker = root / "runtime" / ".model_choice"
-        if has_model or marker.exists():
-            return
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        chosen = list(_choose_models_dialog("ELI - models to download").items())
-        if not chosen:
-            marker.write_text("later", encoding="utf-8")
-            return
-
-        failed: list = []
-
-        def _download_work(state: dict) -> int:
-            from eli.gui.panels.model_catalogue import download
-            for n, (kind, key) in enumerate(chosen, 1):
-                state["label"] = f"Downloading {key} ({n} of {len(chosen)})..."
-                state["pct"] = 0
-
-                def cb(done, total):
-                    if total:
-                        state["pct"] = int(done * 100 / total)
-
-                res = download(kind, key, cb)
-                if not res.get("ok"):
-                    failed.append(f"{res.get('name') or key}: {res.get('error') or 'did not finish'}")
-            return 1 if failed else 0
-
-        rc = _run_progress_dialog(
-            title="ELI - models to download",
-            label=f"Downloading {chosen[0][1]}...",
-            work_fn=_download_work,
-        )
-        marker.write_text("downloaded" if rc == 0 else "failed-will-retry-in-app", encoding="utf-8")
-        if rc != 0:
-            _message_box_warning(
-                "ELI - models to download",
-                "Not every download finished:\n\n" + "\n".join(failed)
-                + "\n\nELI will open anyway; use the model picker inside the app to download or choose a "
-                "model (a download resumes where it stopped).",
-            )
-    except Exception:
-        import traceback
-        print("[first-run] the model chooser could not be shown:\n" + traceback.format_exc(), file=sys.stderr)
-
-
 def _gpu_pack_module():
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import eli_gpu_pack
@@ -1105,7 +1012,6 @@ if __name__ == "__main__":
         _gui_singleton_or_exit()
         _first_run_gpu_offer()
         _verify_cpu_runtime()
-        _first_run_model_offer()
         _first_run_integrate_offer()
         from eli.gui.app import main
         sys.exit(main())

@@ -54,16 +54,16 @@ def test_a_load_that_fell_to_the_cpu_is_reported_with_its_cause():
 
 def test_the_reinstall_question_says_the_pack_already_works(monkeypatch):
     try:
-        from eli.gui.panels import startup
+        from eli.gui.panels import gpu_pack
     except Exception as exc:
         pytest.skip(f"GUI panels unavailable here: {exc}")
     monkeypatch.setattr(hp, "get_live_gpu_telemetry", lambda: {"free_mb": 1039, "total_mb": 8192})
     monkeypatch.setattr(hp, "vram_holders", lambda **k: [
         {"pid": 4242, "name": "llama-server", "mb": 5146.0, "service": "ollama.service"}])
-    text = startup._install_question("CUDA", reinstall=True)
+    text = gpu_pack._install_question("CUDA", reinstall=True)
     assert "installed and was verified" in text and "does not change" in text
     assert "1039 MB of this card's 8192 MB is free" in text and "ollama.service" in text
-    assert "downloaded again only when an ELI update" in startup._install_question("CUDA", reinstall=False)
+    assert "downloaded again only when an ELI update" in gpu_pack._install_question("CUDA", reinstall=False)
 
 
 def test_programs_drawing_on_a_card_are_listed_with_their_card(monkeypatch):

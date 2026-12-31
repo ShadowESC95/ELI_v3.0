@@ -232,11 +232,13 @@ def main():
     force_setup = "--setup" in sys.argv
     silent      = (not first_run) and (not force_setup) and (saved_path is not None) and saved_path.exists()
 
-    from eli.core.model_folders import chat_models, model_folders
+    from eli.core.model_folders import chat_models
     models = list(chat_models().values())
     if not models:
-        print("❌  No GGUF models found in " + ", ".join(str(folder) for folder in model_folders()))
-        sys.exit(1)
+        print("No model on this computer yet: ELI's window offers the ones that suit it.")
+        import eli.gui.main_window as _gui_mod
+        _gui_mod.main()
+        return
 
     if silent:
         model_path = saved_path

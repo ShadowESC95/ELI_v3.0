@@ -707,7 +707,7 @@ def _pinned(raw: Dict[str, Any]) -> Dict[str, Any]:
     return e
 
 
-CATALOG: List[Dict[str, Any]] = [{**_pinned(r), "kind": "chat"} for r in _CHAT]
+CATALOG: List[Dict[str, Any]] = [{**_pinned(r), "kind": "chat", "subdir": "chat"} for r in _CHAT]
 EMBEDDERS: List[Dict[str, Any]] = [{**_pinned(r), "kind": "embedder", "subdir": "embeddings"} for r in _EMBEDDERS]
 
 _QUANT = re.compile(r"-(?:UD-)?(?:I?Q\d\w*|MXFP4\w*|F16|BF16)$", re.I)
@@ -786,13 +786,33 @@ def download_aux(required_only: bool = True,
     return [download_model(e, progress_cb=progress_cb, timeout=timeout) for e in list_aux(required_only)]
 
 
+def folder_of(entry: Dict[str, Any]) -> Path:
+    """Where a catalogue model is put: the models folder's own folder for its kind (chat, vision, embeddings)."""
+    return models_dir() / (str(entry.get("subdir") or "").strip() or "chat")
+
+
+def on_disk(entry: Dict[str, Any]) -> Optional[Path]:
+    """The first file of a catalogue model that is whole on this computer, in its own folder or in any other model
+    folder it was put in; None when it is not."""
+    from eli.core.model_folders import model_folders
+    files = [(str(f.get("filename") or ""), int(f.get("size") or 0)) for f in entry.get("files") or []] or [
+        (str(entry.get("filename") or ""), 0)]
+    if not files[0][0]:
+        return None
+    places = [folder_of(entry) / files[0][0]]
+    for root in model_folders(include_loaded=False):
+        places += [p for p in sorted(root.rglob(files[0][0])) if p not in places]
+    for first in places:
+        if all(is_valid_gguf(p) and (not size or p.stat().st_size == size)
+               for p, size in ((first.parent / name, size) for name, size in files)):
+            return first
+    return None
+
+
 def aux_asset_path(key: str = "embedder") -> Path:
     """Resolved on-disk path for a catalogued auxiliary model (embedder → models/embeddings/)."""
     e = get_aux(key)
-    if not e:
-        return models_dir() / "unknown.gguf"
-    sub = str(e.get("subdir") or "").strip()
-    return (models_dir() / sub / e["filename"]) if sub else models_dir() / str(e.get("filename") or "")
+    return folder_of(e) / str(e.get("filename") or "") if e else models_dir() / "unknown.gguf"
 
 
 def aux_status(key: str = "embedder") -> Dict[str, Any]:
@@ -873,9 +893,9 @@ def get_entry(key: str) -> Optional[Dict[str, Any]]:
 
 
 PLACEMENT_WORDS = {
-    "gpu": "runs on your GPU",
-    "experts_in_ram": "runs on your GPU with its experts in RAM",
-    "split": "runs partly on your GPU, partly in RAM (slower)",
+    "gpu": "runs on your graphics card",
+    "experts_in_ram": "runs on your graphics card, its experts in memory",
+    "split": "runs partly on your graphics card, partly in memory (slower)",
     "shared": "runs in the memory your processor and graphics share",
     "cpu": "runs on the processor (slower)",
     "too_big": "needs more memory than this machine has free",
@@ -1275,11 +1295,8 @@ def download_model(
         return {"ok": False, "error": "Catalog entry missing url/filename"}
 
     try:
-        if dest_dir:
-            dest_dir = Path(dest_dir)
-        else:
-            _sub = str(entry.get("subdir") or "").strip()
-            dest_dir = (models_dir() / _sub) if _sub else models_dir()
+        here = None if dest_dir else on_disk(entry)
+        dest_dir = Path(dest_dir) if dest_dir else here.parent if here else folder_of(entry)
         dest_dir.mkdir(parents=True, exist_ok=True)
     except Exception as e:
         return {"ok": False, "error": f"Cannot create models dir: {e}"}
@@ -1305,7 +1322,7 @@ def download_model(
 
 def _fmt_catalog() -> str:
     mach = machine()
-    lines = [f"Models (downloaded into {models_dir()}), by the owner's hardware tiers; this machine is in "
+    lines = [f"Models (downloaded into {models_dir()}, each kind in its own folder), by hardware tier; this machine is in "
              f"'{machine_tier(mach)['label']}'."]
     for kind, title in (("chat", "Chat models"), ("vision", "Vision models (each with its projector)")):
         lines.append(f"\n{title}:")
@@ -1341,9 +1358,7 @@ def _cli_progress(done: int, total: int) -> None:
 
 def _download_one(entry: Dict[str, Any]) -> bool:
     """Download a single catalog entry with a progress bar. Returns ok."""
-    sub = str(entry.get("subdir", "") or "")
-    where = models_dir() / sub if sub else models_dir()
-    print(f"\nDownloading {entry['name']}  ({_fmt_size_gib(entry.get('size_gb'))}) → {where}")
+    print(f"\nDownloading {entry['name']}  ({_fmt_size_gib(entry.get('size_gb'))}) → {folder_of(entry)}")
     res = download_model(entry, progress_cb=_cli_progress)
     sys.stdout.write("\n")
     if res.get("ok"):
@@ -1463,7 +1478,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             targets = list_aux(required_only=(argv[0] == "--aux"))
         rc = 0
         for e in targets:
-            print(f"Downloading {e['name']} → {models_dir() / str(e.get('subdir',''))}")
+            print(f"Downloading {e['name']} → {folder_of(e)}")
             res = download_model(e, progress_cb=_cli_progress); sys.stdout.write("\n")
             if res.get("ok"):
                 print(f"✅ {'Already present' if res.get('already_present') else 'Downloaded'}: {res['path']}")
@@ -1485,7 +1500,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(_fmt_catalog())
             return 2
 
-    print(f"Downloading {entry['name']} → {models_dir()}")
+    print(f"Downloading {entry['name']} → {folder_of(entry)}")
     res = download_model(entry, progress_cb=_cli_progress)
     sys.stdout.write("\n")
     ok = bool(res.get("ok"))

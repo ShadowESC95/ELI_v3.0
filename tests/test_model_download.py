@@ -168,7 +168,7 @@ def test_the_terminal_list_is_by_tier_with_where_each_runs(arg, monkeypatch, cap
     monkeypatch.setattr(md, "machine", lambda: dict(_OWNER))
     assert md.main([arg]) == 0
     out = capsys.readouterr().out
-    assert "4 to 12 GB" in out and "runs on your GPU with its experts in RAM" in out and "[recommended]" in out
+    assert "4 to 12 GB" in out and "runs on your graphics card, its experts in memory" in out and "[recommended]" in out
     assert "Normal" in out and "Vision models" in out and "Embedders" in out and "embeddinggemma-2" in out
 
 
@@ -178,36 +178,24 @@ def test_the_licence_document_lists_the_catalogue_as_it_is():
     assert md.catalogue_markdown() in doc, "models/MODEL_LICENSES.md: write the table from catalogue_markdown()"
 
 
-def test_the_first_launch_offers_a_model_for_every_job(tmp_path):
-    """The first launch's dialog, built offscreen and accepted as it opens: the recommended chat model, vision
-    model and embedder, each a catalogue key, and the speech model set (a fresh install had none, and the
-    microphone was heard and never understood)."""
-    import os
-    import subprocess
-    import sys
-    from pathlib import Path
-    repo = Path(__file__).resolve().parents[1]
-    probe = (
-        "import importlib.util, sys\n"
-        "from PySide6.QtWidgets import QDialog\n"
-        "QDialog.exec = lambda self: QDialog.Accepted\n"
-        f"spec = importlib.util.spec_from_file_location('eli_entry_probe', {str(repo / 'packaging' / 'pyinstaller' / 'eli_entry.py')!r})\n"
-        "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
-        "from eli.core import model_download as md\n"
-        "G = 2 ** 30\n"
-        "md.machine = lambda: {'gpu': 7.6 * G, 'ram': 20 * G, 'shared': False}\n"
-        "from eli.perception.local_whisper_stt import _model_settings\n"
-        "print('KEYS', m._choose_models_dialog('t'))\n"
-        "print('SPEECH', _model_settings()[0])\n"
-    )
-    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONPATH": str(repo)}
-    out = subprocess.run([sys.executable, "-c", probe], cwd=str(tmp_path), env=env, capture_output=True, text=True,
-                         timeout=300)
-    assert out.returncode == 0, out.stderr[-2000:]
-    lines = out.stdout.splitlines()
-    keys = eval(next(line for line in lines if line.startswith("KEYS "))[5:])
-    assert list(keys) == ["chat", "vision", "embedder", "speech"]
-    assert {k: md.get_entry(keys[k])["kind"] for k in ("chat", "vision", "embedder")} == {
-        "chat": "chat", "vision": "vision", "embedder": "embedder"}
-    assert keys["chat"] == "qwen3.6-35b-a3b" and keys["embedder"] == md.EMBEDDER_DEFAULT
-    assert keys["speech"] == next(line for line in lines if line.startswith("SPEECH "))[7:]
+def test_a_chat_model_goes_into_its_own_folder_and_one_kept_elsewhere_is_found(tmp_path, monkeypatch):
+    """Every kind has its folder in the one models folder; a file of before, at its top, is used where it is."""
+    from eli.core import model_folders
+    monkeypatch.setenv("ELI_MODELS_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("ELI_SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.setattr(model_folders, "MODEL_SETTINGS", ())
+    entry = md.get_entry("qwen3.5-2b")
+    folders = {kind: md.folder_of(md.get_entry(key)) for kind, key in (
+        ("chat", "qwen3.5-2b"), ("vision", "qwen3.5-2b-vision"), ("embedder", md.EMBEDDER_DEFAULT))}
+    assert len(set(folders.values())) == 3 and all(f.relative_to(tmp_path / "models").parts[0] == name for f, name in zip(
+        folders.values(), ("chat", "vision", "embeddings")))
+    assert md.on_disk(entry) is None
+    from tests._sparse import sparse_file
+    from tests.test_any_gguf import _gguf
+    [part] = entry["files"]
+    before = _gguf(tmp_path / "models" / part["filename"], {"general.architecture": "qwen35"})
+    head = before.read_bytes()
+    sparse_file(before, part["size"] - 1, head)
+    assert md.on_disk(entry) is None, "not whole"
+    sparse_file(before, part["size"], head)
+    assert md.on_disk(entry) == before and md.download_model(entry)["path"] == str(before)

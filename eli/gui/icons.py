@@ -541,6 +541,29 @@ def icon(
     return result
 
 
+def marks() -> str:
+    """The rules that draw the arrow of a list, the arrows of a number box and the tick of a check box. A stylesheet takes a
+    picture only from a file, so they are kept in ELI's cache folder; "" when that cannot be written to."""
+    from eli.core.paths import cache_dir
+    from eli.gui import design
+    folder, rules = cache_dir() / "gui", []
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for part, name, colour, side in (
+                ("QComboBox::down-arrow", "chevron_down", design.SUBTLE, 14), ("QAbstractSpinBox::down-arrow", "chevron_down", design.SUBTLE, 12),
+                ("QAbstractSpinBox::up-arrow", "chevron_up", design.SUBTLE, 12), ("QCheckBox::indicator:checked", "check", design.ON_BRAND, 14)):
+            file = folder / f"{name}-{colour.strip('#')}-{side}.png"
+            for sharp, at in ((1.0, file), (2.0, file.with_stem(f"{file.stem}@2x"))):
+                if not at.is_file() and not _render(name, colour, side, sharp, 2.6).save(str(at)):
+                    return ""
+            size_too = "" if "indicator" in part else f" width: {side}px; height: {side}px;"
+            rules.append(f'{part} {{ image: url("{file.as_posix()}");{size_too} }}')
+    except OSError:
+        return ""
+    return "\n".join(rules + ["QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { border: none; background: transparent;"
+                              " width: 18px; }"])
+
+
 def brand_mark(size: int = 32) -> QPixmap:
     """ELI's own picture, the one its windows, launchers and installers carry."""
     from eli.gui.branding import source_icon_path

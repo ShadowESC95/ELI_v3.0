@@ -1,98 +1,47 @@
-"""Every model in ELI's catalogue for each of its jobs, chosen and downloaded in one place: the conversation, vision,
-memory's embedder and speech to text. The packaged app's first launch, the first-boot wizard, the start-up window and
-Settings ▸ Models all show it. The chat, vision and embedder models are eli.core.model_download's, by the hardware
-tiers (this computer's first) and their roles, each with its size, licence and where it would run here; the speech
-models are every one faster-whisper knows. One too big for this computer is shown, not offered; the recommended one,
-or the speech model set, is chosen in each tab."""
+"""Every model in ELI's catalogue for each of its jobs, found and downloaded in one place: the conversation, vision,
+memory's embedder and speech to text. The start-up window and Settings ▸ Models show it. The chat, vision and embedder
+models are eli.core.model_download's, by the hardware tiers (this computer's first), each with its size, licence and where
+it would run here; the speech models are every one faster-whisper knows. One too big for this computer is shown, not
+offered."""
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from eli.gui.panels._qt import *  # noqa: F401,F403
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QProgressBar, QVBoxLayout, QWidget
+
+from eli.gui import design
+from eli.gui.widgets import background
+from eli.gui.widgets.rows import Choice, Rows, button, heading, row
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
 
-KINDS = {"chat": "Chat model", "vision": "Vision (images and the screen)", "embedder": "Memory (embedder)",
-         "speech": "Speech to text"}
-_COLUMNS = ["Model", "Size", "Licence", "On this computer"]
+KINDS = {"chat": "Conversation", "vision": "Seeing", "embedder": "Memory", "speech": "Hearing"}
 
 
-def _speech_options() -> list:
-    """The speech models as the tabs take them: every one faster-whisper knows, the one set recommended."""
+def _speech_options() -> List[Dict[str, Any]]:
+    """The speech models as the list takes them, the one ELI hears with now recommended."""
     from eli.core.mem_units import bytes_to_gib
     from eli.perception import local_whisper_stt as stt
     from eli.runtime.model_licences import MODELS
     now = stt._model_settings()[0]
     licence = MODELS["faster-whisper"].licence
-    return [{"role": "", "recommended": m["name"] == now, "placement": "",
+    return [{"recommended": m["name"] == now, "here": bool(m["on_disk"]),
              "size": f"{bytes_to_gib(m['mb'] * 2 ** 20):.1f} GiB" if m["on_disk"] else "",
-             "words": "on this computer" if m["on_disk"] else "downloaded when chosen",
-             "entry": {"key": m["name"], "name": m["name"], "licence": licence}}
-            for m in stt.available_models()]
+             "entry": {"key": m["name"], "name": m["name"], "licence": licence}} for m in stt.available_models()]
 
 
-def _tree(offered: list, none_label: str = ""):
-    from eli.core.model_download import ROLES, _fmt_size_gib, tier_label
-    tree = QTreeWidget()
-    tree.setHeaderLabels(_COLUMNS)
-    tree.setRootIsDecorated(False)
-    chosen, groups = None, {}
-    if none_label:
-        chosen = QTreeWidgetItem(tree, [none_label, "", "", ""])
-        chosen.setData(0, Qt.ItemDataRole.UserRole, "")
-    for o in offered:
-        e, tier = o["entry"], o.get("tier", "")
-        parent = tree
-        if tier:
-            parent = groups.get(tier)
-            if parent is None:
-                parent = groups[tier] = QTreeWidgetItem(tree, [f"For {tier_label(tier)}"])
-                parent.setFlags(Qt.ItemFlag.ItemIsEnabled)
-                parent.setFirstColumnSpanned(True)
-                parent.setExpanded(True)
-        role = ROLES.get(o["role"], o["role"])
-        label = (f"{role}: " if role else "") + str(e.get("name") or e.get("key"))
-        size = o["size"] if "size" in o else _fmt_size_gib(e.get("size_gb"))
-        item = QTreeWidgetItem(parent, [label + ("  (recommended)" if o["recommended"] else ""), size,
-                                        str(e.get("licence") or ""), o.get("words") or ""])
-        item.setData(0, Qt.ItemDataRole.UserRole, e.get("key"))
-        item.setToolTip(0, str(e.get("note") or ""))
-        if o.get("placement") == "too_big":
-            item.setFlags(Qt.ItemFlag.NoItemFlags)
-        if o["recommended"]:
-            font = item.font(0)
-            font.setBold(True)
-            item.setFont(0, font)
-            chosen = item
-    for col in range(len(_COLUMNS)):
-        tree.resizeColumnToContents(col)
-    if chosen is not None:
-        tree.setCurrentItem(chosen)
-    return tree
-
-
-def catalogue_tabs(mach: Optional[Dict[str, float]] = None) -> Tuple[Any, Dict[str, Any]]:
-    """The tabs, one for each job, and their lists by kind (KINDS)."""
-    from eli.core.model_download import embedder_options, machine, options
-    mach = mach or machine()
-    trees = {"chat": _tree(options(mach)), "vision": _tree(options(mach, "vision"), "No vision model"),
-             "embedder": _tree(embedder_options()), "speech": _tree(_speech_options())}
-    tabs = QTabWidget()
-    for kind, tree in trees.items():
-        tabs.addTab(tree, KINDS[kind])
-    return tabs, trees
-
-
-def chosen_key(tree) -> str:
-    item = tree.currentItem()
-    return str(item.data(0, Qt.ItemDataRole.UserRole) or "") if item is not None else ""
-
-
-def chosen_keys(trees: Dict[str, Any]) -> Dict[str, str]:
-    """What each tab has chosen, by kind; a tab with nothing chosen (No vision model) is left out."""
-    return {kind: key for kind, key in ((k, chosen_key(t)) for k, t in trees.items()) if key}
+def offers() -> Dict[str, List[Dict[str, Any]]]:
+    """What each job can have, by kind: model_download's options, each with whether it is on this computer."""
+    from eli.core.model_download import embedder_options, machine, on_disk, options
+    mach = machine()
+    out = {"chat": options(mach), "vision": options(mach, "vision"), "embedder": embedder_options()}
+    for offered in out.values():
+        for o in offered:
+            o["here"] = on_disk(o["entry"]) is not None
+    return {**out, "speech": _speech_options()}
 
 
 def download(kind: str, key: str, progress: Optional[Callable[[int, int], None]] = None) -> Dict[str, Any]:
@@ -114,131 +63,119 @@ def download(kind: str, key: str, progress: Optional[Callable[[int, int], None]]
     return res
 
 
-class _DownloadThread(QThread):
-    progress = Signal(int)
-    finished_result = Signal(dict)
-
-    def __init__(self, kind: str, key: str, parent=None):
-        super().__init__(parent)
-        self._kind, self._key = kind, key
-
-    def run(self):
-        def cb(done: int, total: int) -> None:
-            if total > 0:
-                self.progress.emit(int(min(1000, 1000 * done // total)))
-        try:
-            res = download(self._kind, self._key, cb)
-        except Exception as exc:   # noqa: BLE001 - said in the panel, never ends the window
-            log.warning("model download failed", exc_info=True)
-            res = {"ok": False, "name": self._key, "error": str(exc)}
-        self.finished_result.emit({**res, "kind": self._kind})
-
-
 class ModelCatalogue(QWidget):
-    """The tabs with a Download button for the model chosen in the tab shown, its progress and what came of it.
-    `downloaded(result)` is sent when a download ends well ({"kind", "name", "path", ...}), for the window holding
-    it to list the new model. The lists are read when it is first shown: they read the hardware and the speech
-    library, and a window that holds it opens as fast as before."""
+    """The jobs, a search, and a row for each model with its Download or Use button; one is fetched at a time and the
+    others wait their turn. `downloaded(result)` is sent when one ends well ({"kind", "name", "path", ...}), for the
+    window holding this to list it. What there is, is read when it is first shown, beside the window."""
 
     downloaded = Signal(dict)
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        box = QVBoxLayout(self)
-        box.setContentsMargins(0, 0, 0, 0)
-        intro = QLabel("Choose a model in a tab and download it: every model says where it would run on this "
-                       "computer, and the recommended one is chosen. A download is the only time ELI goes online "
-                       "for it, and it resumes where it stopped.")
-        intro.setWordWrap(True)
-        box.addWidget(intro)
-        self._intro, self._box = intro, box
-        self.tabs, self.trees = None, {}
-        row = QHBoxLayout()
-        self.button = QPushButton("Download")
-        self.button.clicked.connect(self.start)
-        row.addWidget(self.button)
-        self.progress = QProgressBar()
-        self.progress.setVisible(False)
-        row.addWidget(self.progress, stretch=1)
-        box.addLayout(row)
-        self.status = QLabel("")
+    def __init__(self):
+        super().__init__()
+        self._offers: Optional[Dict[str, List[Dict[str, Any]]]] = None
+        self._waiting: List[Tuple[str, str]] = []
+        self._bar: Optional[QProgressBar] = None
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(10)
+        top = QHBoxLayout()
+        self.kind = Choice([(name, kind) for kind, name in KINDS.items()])
+        self.kind.currentIndexChanged.connect(self._list)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._list)
+        top.addWidget(self.kind)
+        top.addWidget(self.search, 1)
+        column.addLayout(top)
+        self.rows = Rows("Reading this computer…")
+        column.addWidget(self.rows, 1)
+        self.status = QLabel("A download is the only time ELI goes online for a model. It resumes where it stopped.")
         self.status.setWordWrap(True)
-        box.addWidget(self.status)
-        self._thread: Optional[_DownloadThread] = None
-        self._sync()
+        self.status.setStyleSheet(f"color: {design.MUTED};")
+        column.addWidget(self.status)
+        self.rows.show_rows([])
 
     def showEvent(self, event):
-        if self.tabs is None:
-            self._read_lists()
         super().showEvent(event)
+        if self._offers is None:
+            self._offers = {}
+            background.start(offers, self._read)
 
-    def _read_lists(self) -> None:
-        try:
-            self.tabs, self.trees = catalogue_tabs()
-        except Exception as exc:   # noqa: BLE001 - the window still opens, and says why the list is missing
-            log.warning("model catalogue unavailable", exc_info=True)
-            self.tabs, self.trees = QTabWidget(), {}
-            self._intro.setText(f"The model catalogue could not be read ({exc}); a .gguf can still be chosen by file.")
-        self._box.insertWidget(1, self.tabs, stretch=1)
-        self.tabs.currentChanged.connect(self._sync)
-        for tree in self.trees.values():
-            tree.currentItemChanged.connect(lambda *_: self._sync())
-        self._sync()
+    def _read(self, found: Dict[str, Any]) -> None:
+        why = found.pop("__error__", "")
+        self._offers = found
+        self.rows.empty = (f"The list of models could not be read ({why}). A .gguf file can still be chosen with Browse."
+                           if why else "No model by that name.")
+        self._list()
 
-    def _shown(self) -> Tuple[str, str]:
-        if self.tabs is None:
-            return "", ""
-        kind = next((k for k, t in self.trees.items() if t is self.tabs.currentWidget()), "")
-        return kind, chosen_key(self.trees[kind]) if kind else ""
+    def _list(self, *_: Any) -> None:
+        from eli.core.model_download import tier_label
+        kind, wanted, made, tier = self.kind.currentData(), self.search.text().strip().lower(), [], None
+        for o in (self._offers or {}).get(kind, []):
+            name = str(o["entry"].get("name") or o["entry"].get("key"))
+            if not all(word in f"{name} {o['entry'].get('key')}".lower() for word in wanted.split()):
+                continue
+            if o.get("tier") and o["tier"] != tier:
+                made.append(heading("For this computer" if tier is None and not wanted else f"For {tier_label(o['tier'])}"))
+                tier = o["tier"]
+            made.append(self._row(kind, name, o))
+        self.rows.show_rows(made)
 
-    def _sync(self, *_):
-        kind, key = self._shown()
-        busy = self._thread is not None and self._thread.isRunning()
-        self.button.setEnabled(bool(key) and not busy)
-        self.button.setText(f"Download {key}" if key else "Download")
+    def _row(self, kind: str, name: str, o: Dict[str, Any]) -> QWidget:
+        from eli.core.model_download import ROLES, _fmt_size_gib
+        entry, key = o["entry"], str(o["entry"].get("key"))
+        about = [ROLES.get(o.get("role", ""), ""), o["size"] if "size" in o else _fmt_size_gib(entry.get("size_gb")),
+                 o.get("words") or "", str(entry.get("licence") or "")]
+        detail = ", ".join(x for x in about if x) + (f"\n{entry['note']}" if entry.get("note") else "")
+        badge, colour = ("Recommended", design.GOOD) if o["recommended"] else ("", design.BRAND_A)
+        if (kind, key) in self._waiting:
+            control: QWidget = QLabel("Waiting…")
+            if self._waiting[0] == (kind, key):
+                control = self._bar = QProgressBar()
+                control.setRange(0, 0)
+                control.setFixedWidth(control.fontMetrics().averageCharWidth() * 24)
+        elif o.get("here"):
+            control = button("Use", lambda: self.start(kind, key), tip="It is on this computer.")
+        else:
+            control = button("Download", lambda: self.start(kind, key), "send" if o["recommended"] else "plain")
+        if o.get("placement") == "too_big":
+            badge, colour = "Too big for this computer", design.WARN
+            control.setEnabled(False)
+        return row(name, detail, control, badge=badge, colour=colour)
 
-    def start(self) -> None:
-        kind, key = self._shown()
-        if not key or (self._thread is not None and self._thread.isRunning()):
+    def start(self, kind: str, key: str) -> None:
+        if (kind, key) in self._waiting:
             return
-        self.progress.setVisible(True)
-        self.progress.setRange(0, 0)
-        self.status.setText(f"Downloading {key} …")
-        self._thread = _DownloadThread(kind, key, self)
-        self._thread.progress.connect(self._on_progress)
-        self._thread.finished_result.connect(self._on_done)
-        self._thread.start()
-        self._sync()
+        self._waiting.append((kind, key))
+        if len(self._waiting) == 1:
+            self._next()
+        self._list()
 
-    def _on_progress(self, thousandths: int) -> None:
-        self.progress.setRange(0, 1000)
-        self.progress.setValue(thousandths)
+    def _next(self) -> None:
+        kind, key = self._waiting[0]
 
-    def _on_done(self, res: Dict[str, Any]) -> None:
-        self.progress.setVisible(False)
-        name = res.get("name") or ""
+        def fetch(tell: Callable[[Any], None]) -> Dict[str, Any]:
+            return download(kind, key, lambda done, total: tell(1000 * done // total) if total else None)
+        background.start(fetch, self._ended, self._so_far)
+
+    def _so_far(self, thousandths: int) -> None:
+        if self._bar is not None:
+            self._bar.setRange(0, 1000)
+            self._bar.setValue(int(min(1000, thousandths)))
+
+    def _ended(self, res: Dict[str, Any]) -> None:
+        kind, key = self._waiting.pop(0)
+        self._bar, name = None, res.get("name") or key
         if res.get("ok"):
             size = res.get("size_gib_actual")
-            where = (f" ({size:.2f} GiB)" if isinstance(size, (int, float)) and size else "") + (
-                f" in {res['path']}" if res.get("path") else "")
-            self.status.setText(f"✓ {name} {'was already here' if res.get('already_present') else 'downloaded'}{where}.")
-            self.downloaded.emit(res)
-            if res.get("kind") == "speech":
-                self._refresh_speech()
+            self.status.setText(f"{name} is {'in use' if kind != 'chat' else 'ready to load'}"
+                                + (f" ({size:.2f} GiB, in {Path(str(res['path'])).parent})" if size and res.get("path") else "") + ".")
+            for o in (self._offers or {}).get(kind, []):
+                o["here"] = o["here"] or str(o["entry"].get("key")) == key
+            self.downloaded.emit({**res, "kind": kind})
         else:
-            self.status.setText(f"✗ {name}: {res.get('error') or 'the download did not finish'}")
-        self._sync()
-
-    def _refresh_speech(self) -> None:
-        """The speech list again, so the model just fetched says it is on this computer."""
-        old = self.trees.get("speech")
-        if old is None:
-            return
-        index = self.tabs.indexOf(old)
-        self.tabs.removeTab(index)
-        old.deleteLater()
-        tree = _tree(_speech_options())
-        self.tabs.insertTab(index, tree, KINDS["speech"])
-        self.tabs.setCurrentIndex(index)
-        tree.currentItemChanged.connect(lambda *_: self._sync())
-        self.trees["speech"] = tree
+            self.status.setText(f"{name}: {res.get('error') or res.get('__error__') or 'the download did not finish'}")
+        if self._waiting:
+            self._next()
+        self._list()

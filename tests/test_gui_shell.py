@@ -60,11 +60,11 @@ def test_the_dark_theme_is_elis_and_reaches_every_window(window):
     did not reach them, and their choosers drew in the system's dark text on ELI's dark cards."""
     from PySide6.QtWidgets import QApplication
 
-    from eli.gui import design
+    from eli.gui import design, icons
     win, _app = window
     win.current_theme = "dark"
     win.apply_theme()
-    assert QApplication.instance().styleSheet() == design.stylesheet() == win.styleSheet()
+    assert QApplication.instance().styleSheet() == design.stylesheet() + icons.marks() == win.styleSheet()
     assert not win._backdrop.light and not win.rail.light
     win.current_theme = "light"
     win.apply_theme()

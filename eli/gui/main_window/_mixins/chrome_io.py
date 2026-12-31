@@ -307,7 +307,7 @@ class ChromeIoMixin:
             return
         try:
             import logging as _logging
-            from eli.gui.panels.startup import HardwareTuningLogRelay
+            from eli.gui.panels.hardware_dock import HardwareTuningLogRelay
             relay = HardwareTuningLogRelay(dock)
             _logging.getLogger("eli").addHandler(relay)
             self._hardware_log_relay = relay
@@ -320,6 +320,7 @@ class ChromeIoMixin:
         if dock is not None:
             return dock
         try:
+            from eli.gui.panels.hardware_dock import HardwareTuningDock
             dock = HardwareTuningDock(self)
             self._hardware_tuning_dock = dock
             self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
@@ -1143,33 +1144,7 @@ class ChromeIoMixin:
             log.debug("suppressed exception", exc_info=True)
 
     def current_provider(self) -> str:
-        if not hasattr(self, 'provider_combo'):
-            return 'bundled_gguf'
-        return str(self.provider_combo.currentData() or 'bundled_gguf')
-
-    def on_provider_changed(self):
-        provider = self.current_provider()
-        bundled_enabled = provider == 'bundled_gguf'
-        custom_enabled = provider == 'custom_gguf'
-        ollama_enabled = provider == 'ollama'
-        self.bundled_model_combo.setEnabled(bundled_enabled)
-        self.model_path_input.setEnabled(custom_enabled)
-        self.ollama_host_input.setEnabled(ollama_enabled)
-        self.ollama_model_combo.setEnabled(ollama_enabled)
-
-    def apply_recommended_setup(self):
-        models = discover_gguf_models()
-        rec = recommend_model_setup(models, detect_system_capabilities())
-        provider = rec.get('provider', 'bundled_gguf')
-        idx = self.provider_combo.findData(provider)
-        if idx >= 0:
-            self.provider_combo.setCurrentIndex(idx)
-        if provider == 'bundled_gguf' and rec.get('path'):
-            j = self.bundled_model_combo.findData(rec['path'])
-            if j >= 0:
-                self.bundled_model_combo.setCurrentIndex(j)
-        self.system_recommendation_label.setText(rec.get('reason', 'Recommendation applied.'))
-        self.status_signal.emit('Recommendation applied')
+        return self.models_page.state()["provider"]
 
     def maybe_run_first_time_setup(self):
         try:
@@ -1182,7 +1157,8 @@ class ChromeIoMixin:
             if hasattr(self, "startup_model_picker_checkbox"):
                 self._show_startup_model_picker = bool(self.startup_model_picker_checkbox.isChecked())
 
-            if self._show_startup_model_picker:
+            nothing_to_load = self.current_provider() != "ollama" and not self.resolve_selected_model_path()
+            if self._show_startup_model_picker or nothing_to_load:
                 self._run_startup_model_picker()
                 return
 

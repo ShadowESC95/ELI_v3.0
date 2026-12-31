@@ -316,9 +316,16 @@ class FeaturesMixin:
                 "vram_free_mb": int(_t.get("free_mb") or 0),
                 "vram_percent": (used_mb / total_mb * 100.0) if total_mb > 0 else 0.0,
             })
-        elif self.detected_system_info.get("has_gpu"):
+        elif self._has_a_card():
             stats["gpu_name"] = "GPU detected, live VRAM telemetry unavailable"
         return stats
+
+    def _has_a_card(self) -> bool:
+        """Whether a graphics card is here at all, asked once."""
+        if getattr(self, "_card_here", None) is None:
+            from eli.core.hardware_profile import detect_hardware
+            self._card_here = bool(detect_hardware().has_gpu)
+        return self._card_here
 
     def _update_runtime_monitor_panel(
         self,
@@ -361,14 +368,6 @@ class FeaturesMixin:
         self._runtime_stats_reading = False
         if not stats:
             return
-        self.detected_system_info.update({
-            "cpu_count": stats["cpu_threads"],
-            "total_ram_gb": stats["ram_total_gb"] or self.detected_system_info.get("total_ram_gb", 0.0),
-            "available_ram_gb": stats["ram_free_gb"] or self.detected_system_info.get("available_ram_gb", 0.0),
-            "has_gpu": stats["gpu_present"] or self.detected_system_info.get("has_gpu", False),
-            "vram_mb": stats["vram_free_mb"] or self.detected_system_info.get("vram_mb", 0),
-        })
-
         self._runtime_stat_history["cpu"].append(stats["cpu_percent"])
         self._runtime_stat_history["ram"].append(stats["ram_percent"])
         if stats["gpu_present"]:

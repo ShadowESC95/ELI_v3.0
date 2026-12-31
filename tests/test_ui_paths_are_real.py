@@ -14,7 +14,7 @@ It was not a hallucination — the string is hard-coded in the CREATE_VOICE hand
     click to browse…" — not "Create a voice from an audio file…".
 
 Two further strings pointed at the same non-existent page (the voice-library hint in
-LIST_VOICES and the onboarding blurb in ``panels/startup.py``).
+LIST_VOICES and the onboarding blurb in ``panels/model_choice.py``).
 
 These tests read the GUI source rather than trusting prose, so a page rename breaks the
 build instead of quietly sending users somewhere that does not exist.
@@ -45,7 +45,7 @@ def _without_comments(src: str) -> str:
 
 GUI = live_gui_source()
 EXECUTOR = _without_comments(_read("eli", "execution", "executor_enhanced.py"))
-STARTUP = _without_comments(_read("eli", "gui", "panels", "startup.py"))
+MODEL_CHOICE = _without_comments(_read("eli", "gui", "panels", "model_choice.py"))
 
 # The settings pages that actually exist, derived from the builders themselves.
 SETTINGS_PANEL = _without_comments(_read("eli", "gui", "panels", "settings.py"))
@@ -77,7 +77,7 @@ def test_there_is_no_voice_settings_page():
 
 @pytest.mark.parametrize("src,label", [
     (EXECUTOR, "executor_enhanced.py"),
-    (STARTUP, "panels/startup.py"),
+    (MODEL_CHOICE, "panels/model_choice.py"),
 ])
 def test_no_user_facing_string_points_at_a_voice_settings_page(src, label):
     """Catches "Settings > Voice", "Settings ▸ Voice", "Settings>Voice"."""

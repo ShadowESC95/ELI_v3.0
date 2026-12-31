@@ -32,6 +32,7 @@ def state_env(root: Path) -> Dict[str, str]:
         "ELI_CAPABILITIES_DOC": str(root / "capabilities_and_actions.md"),
         "ELI_USER_DB": str(db / "user.sqlite3"),
         "ELI_MEMORY_DB": str(db / "user.sqlite3"),
+        "ELI_CACHE_DIR": str(root / "cache"),
         "ELI_DB_DIR": str(db),
         "ELI_AGENT_DB": str(db / "agent.sqlite3"),
         "ELI_PERSONA_AUTO_PATH": str(root / "persona.auto.txt"),

@@ -3,7 +3,7 @@ Shared preamble (Qt binding, plot paths, physics tables) lives in eli.gui.labs._
 from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
-from eli.gui.labs.bg_worker import _start_bg
+from eli.gui.widgets.background import start
 
 
 class _FileChatTab(QWidget):
@@ -11,7 +11,6 @@ class _FileChatTab(QWidget):
         super().__init__(parent)
         self._eli = eli_callback
         self._loaded_text = ""
-        self._workers = []
         self._build_ui()
 
     def _build_ui(self):
@@ -111,7 +110,7 @@ class _FileChatTab(QWidget):
         self._chat_history.append(f"\n**You:** {question}\n")
         self._question.clear()
         if self._eli:
-            _start_bg(self._workers, lambda: self._eli(prompt), self._append_answer)
+            start(lambda: self._eli(prompt), self._append_answer)
         else:
             self._chat_history.append("*[ELI not connected — load a model first]*\n")
 

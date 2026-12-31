@@ -4,7 +4,7 @@ from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
 from eli.gui.labs.code_runner import _CodeRunnerThread  # noqa: F401
-from eli.gui.labs.bg_worker import _start_bg
+from eli.gui.widgets.background import start
 
 
 class _SimIDETab(QWidget):
@@ -77,7 +77,6 @@ class _SimIDETab(QWidget):
         self._eli = eli_callback
         self._current_file: Optional[Path] = None
         self._runner: Optional[_CodeRunnerThread] = None
-        self._eli_workers = []
         self._build_ui()
         try:
             from eli.runtime.state_providers import register as _reg_state
@@ -297,7 +296,7 @@ class _SimIDETab(QWidget):
         self._run_eli(prompt)
 
     def _run_eli(self, prompt: str):
-        _start_bg(self._eli_workers, lambda: self._eli(prompt), self._set_eli_panel)
+        start(lambda: self._eli(prompt), self._set_eli_panel)
 
     def _set_eli_panel(self, text):
         if isinstance(text, dict) and "__error__" in text:

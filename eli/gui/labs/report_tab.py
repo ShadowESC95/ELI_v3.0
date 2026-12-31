@@ -3,7 +3,7 @@ tables) lives in eli.gui.labs._common."""
 from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
-from eli.gui.labs.bg_worker import _start_bg
+from eli.gui.widgets.background import start
 from eli.utils.programs import find_program
 
 
@@ -241,7 +241,6 @@ class _ReportTab(QWidget):
         self._eli = eli_callback
         self._sources: List[Dict[str, Any]] = []
         self._draft_running = False
-        self._manual_workers: List[Any] = []
         self._manual_pending: Optional[Dict[str, Any]] = None
         self._build_ui()
         self._status_sig.connect(self._status.setText)
@@ -2821,10 +2820,8 @@ class _ReportTab(QWidget):
         self._manual_pending = {"stage": stage, "where": where}
         self._set_manual_busy(True)
         self._status.setText(status)
-        _start_bg(self._manual_workers,
-                  lambda: self._rb_infer(prompt, stage=stage, temperature=temperature,
-                                         min_chars=min_chars),
-                  self._on_manual_stage_done)
+        start(lambda: self._rb_infer(prompt, stage=stage, temperature=temperature, min_chars=min_chars),
+              self._on_manual_stage_done)
 
     def _on_manual_stage_done(self, response) -> None:
         pending, self._manual_pending = self._manual_pending or {}, None
@@ -2898,9 +2895,7 @@ class _ReportTab(QWidget):
         is said on the window's thread by _export_done."""
         self._export_running = True
         self._status.setText(doing)
-        if getattr(self, "_export_workers", None) is None:
-            self._export_workers = []
-        _start_bg(self._export_workers, convert, self._export_done)
+        start(convert, self._export_done)
 
     def _export_done(self, result) -> None:
         self._export_running = False

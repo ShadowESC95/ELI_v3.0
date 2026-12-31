@@ -842,12 +842,12 @@ tier offers its picks in three roles: **fast** (quick replies), **normal** (the 
 **large** (a bigger model, or a mixture of experts). Beside each one it says where it would run on
 *your* computer:
 
-- **runs on your GPU**: the whole model on the graphics card, the fastest;
-- **runs on your GPU with its experts in RAM**: a *mixture-of-experts* model (MoE) whose layers sit on
+- **runs on your graphics card**: the whole model on the card, the fastest;
+- **runs on your graphics card, its experts in memory**: a *mixture-of-experts* model (MoE) whose layers sit on
   the card and whose experts sit in RAM; only a few experts are read per word, so it stays quick. This
   is how a 35B-A3B model runs on one 8 GB card;
 - **runs in the memory your processor and graphics share** (a Mac, integrated graphics);
-- **runs partly on your GPU, partly in RAM (slower)** or **runs on the processor (slower)**;
+- **runs partly on your graphics card, partly in memory (slower)** or **runs on the processor (slower)**;
 - **needs more memory than this machine has free**: shown, not offered.
 
 ```mermaid

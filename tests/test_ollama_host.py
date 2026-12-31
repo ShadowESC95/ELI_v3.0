@@ -289,7 +289,7 @@ def its_program(an_ollama, tmp_path, monkeypatch, request):
 def test_only_the_switch_starts_ollama(its_program):
     """It was started as ELI's chosen model loaded, and when the start-up window showed it."""
     import psutil
-    from eli.gui.panels.startup import _ollama_names
+    from eli.gui.panels.model_choice import _ollama_names
     from eli.integrations.ollama import server
     with pytest.raises(ConnectionError, match="Switch it on"):
         _load()

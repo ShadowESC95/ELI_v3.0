@@ -11,12 +11,8 @@ from pathlib import Path
 
 
 def _default_target() -> Path:
-    try:
-        from eli.core.paths import project_root
-        root = Path(project_root())
-    except Exception:
-        root = Path(__file__).resolve().parents[3]
-    return root / "models" / "image" / "ssd-1b"
+    from eli.core.paths import models_dir
+    return models_dir() / "image" / "ssd-1b"
 
 
 def fetch(repo_id: str = "segmind/SSD-1B", target: str | Path | None = None) -> Path:

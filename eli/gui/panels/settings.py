@@ -439,8 +439,8 @@ class AdvancedSettingsDialog(QDialog):
     def _populate_models_table(self):
         rows = []
         try:
-            from eli.gui.main_window import discover_gguf_models
-            models = discover_gguf_models()
+            from eli.core.hardware_profile import discover_models
+            models = discover_models()
             for m in models:
                 size_str = f"{m.get('size_gb', 0.0):.2f} GB"
                 rows.append((m.get("name", "?"), "GGUF", size_str, m.get("path", "")))

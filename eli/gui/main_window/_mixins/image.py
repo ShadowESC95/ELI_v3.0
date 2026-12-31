@@ -86,9 +86,9 @@ class ImageMixin:
                     self.image_model_combo.setEditText(current)
             self.image_model_combo.blockSignals(False)
 
-        if hasattr(self, "model_jobs"):
-            self.model_jobs.refresh_images(self.image_model_path_input.text().strip()
-                                           if hasattr(self, "image_model_path_input") else "")
+        jobs = self.models_page.jobs if hasattr(self, "models_page") else None
+        if jobs is not None:
+            jobs.refresh_images(self.image_model_path_input.text().strip() if hasattr(self, "image_model_path_input") else "")
 
         if hasattr(self, "image_backend_note"):
             if paths:

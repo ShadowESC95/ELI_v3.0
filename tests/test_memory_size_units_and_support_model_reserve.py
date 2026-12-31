@@ -139,29 +139,11 @@ def test_embedder_footprint_and_resolve_path_are_the_same_source_of_truth():
         assert footprint == 0.0
 
 
-def test_gui_dropdown_and_hardware_profile_discover_agree_on_a_real_file(tmp_path):
-    """discover_gguf_models() (the GUI's own file-scanner) and
-    hardware_profile.discover_models() must report the same size for the same file —
-    they used to (1024**3 vs 1e9), which the GUI's model dropdown showed side by side
-    with the hardware-tuning panel's own figure.
-    """
+def test_the_window_shows_the_size_the_planner_uses(tmp_path):
+    """The window's own scanner and the planner's gave one file two sizes (1024**3 against 1e9)."""
     _require_real_qt()
-    from eli.gui.main_window._common import discover_gguf_models
-
+    from eli.gui.panels.model_jobs import size_of
     model = tmp_path / "model.gguf"
     _sparse(model, int(5.5 * 1024 ** 3))
-
-    gui_models = discover_gguf_models(base_dirs=[tmp_path])
-    hp_models = hardware_profile.discover_models(models_dir=tmp_path)
-    assert len(gui_models) == 1 and len(hp_models) == 1
-    assert round(gui_models[0]["size_gb"], 4) == round(hp_models[0]["size_gb"], 4)
-
-
-def test_model_label_does_not_double_convert_an_already_binary_size():
-    _require_real_qt()
-    from eli.gui.panels.startup import StartupModelSelectionDialog
-
-    label = StartupModelSelectionDialog._model_label(
-        {"source": "bundled", "name": "model.gguf", "size_gb": 20.75}
-    )
-    assert "20.75 GiB" in label, label
+    [found] = hardware_profile.discover_models(models_dir=tmp_path)
+    assert size_of(model) == "5.50 GB" and round(found["size_gb"], 4) == 5.5

@@ -3,7 +3,7 @@ eli.gui.labs._common."""
 from __future__ import annotations
 from eli.gui.labs._common import *  # noqa: F401,F403
 
-from eli.gui.labs.bg_worker import _start_bg
+from eli.gui.widgets.background import start
 
 
 class _TestReviewTab(QWidget):
@@ -15,7 +15,6 @@ class _TestReviewTab(QWidget):
         super().__init__(parent)
         self._eli = eli_callback
         self._chat = chat_callback
-        self._workers = []
         self._last = None
         self._fail_modules = []
         lay = QVBoxLayout(self)
@@ -105,7 +104,7 @@ class _TestReviewTab(QWidget):
         self._table.setRowCount(0); self._detail.clear(); self._fix_btn.setEnabled(False)
         self._eli_summary.setText("")
         from eli.runtime.eval_review import run_eval_board
-        _start_bg(self._workers, lambda: run_eval_board(target), self._on_run_done)
+        start(lambda: run_eval_board(target), self._on_run_done)
 
     def _start(self, target: str):
         self._set_busy(True)
@@ -116,7 +115,7 @@ class _TestReviewTab(QWidget):
         self._table.setRowCount(0); self._detail.clear(); self._fix_btn.setEnabled(False)
         self._eli_summary.setText("")
         from eli.runtime.test_review import run_and_review
-        _start_bg(self._workers, lambda: run_and_review(target), self._on_run_done)
+        start(lambda: run_and_review(target), self._on_run_done)
 
     @staticmethod
     def _module_of(node: str) -> str:
@@ -214,7 +213,7 @@ class _TestReviewTab(QWidget):
                           for f in res.get("failures", [])[:15]) or "(none)"
         prompt = ("Summarise these test results in a few sentences and say what's most worth "
                   f"doing next.\nTotals: {t}\nFailing:\n{fails}")
-        _start_bg(self._workers, lambda: (self._eli(prompt) or ""), self._on_summary)
+        start(lambda: (self._eli(prompt) or ""), self._on_summary)
 
     def _on_summary(self, text):
         if isinstance(text, dict):
@@ -233,5 +232,5 @@ class _TestReviewTab(QWidget):
             except Exception:
                 pass
         if callable(self._eli):
-            _start_bg(self._workers, lambda: (self._eli(cmd) or ""), self._on_summary)
+            start(lambda: (self._eli(cmd) or ""), self._on_summary)
 

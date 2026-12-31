@@ -9,7 +9,6 @@ from eli.gui.labs._common import (
     PHYSICS_CONSTANTS,
 )
 from eli.gui.labs.code_runner import _CodeRunnerThread
-from eli.gui.labs.bg_worker import _BgWorker
 from eli.gui.labs.notebook_tab import _NotebookTab
 from eli.gui.labs.memory_conversations_tab import _MemoryAndConversationsTab
 from eli.gui.labs.jupyter_tab import _JupyterTab
@@ -25,7 +24,7 @@ from eli.gui.labs.container import LabsTab
 
 __all__ = [
     "LabsTab",
-    "_CodeRunnerThread", "_BgWorker",
+    "_CodeRunnerThread",
     "_NotebookTab", "_MemoryAndConversationsTab", "_JupyterTab",
     "_CalculatorTab", "_PhysicsTab", "_ReportTab", "_FileChatTab",
     "_WorkspacesTab", "_SimIDETab", "_OrchestrationTab", "_TestReviewTab",

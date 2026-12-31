@@ -314,8 +314,8 @@ if (Get-Command winget -ErrorAction SilentlyContinue) {
 
 # -- Optional model download -- the one online step --
 $ModelStatus = "none yet"
-$existingModel = Get-ChildItem (Join-Path $ScriptDir "models") -Filter "*.gguf" -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($existingModel) {
+& $PythonVenv -c 'import sys; from eli.setup.status import has_chat_model; sys.exit(not has_chat_model())'
+if ($LASTEXITCODE -eq 0) {
     $ModelStatus = "already present"
 } elseif ((-not $NoModel) -and ($AutoModel -or $Model -or $ChooseModel)) {
     Write-Host "[..] Model download - the one online step..."
