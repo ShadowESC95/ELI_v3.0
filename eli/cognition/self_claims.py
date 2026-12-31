@@ -885,13 +885,20 @@ def _eli_source_named(sentence: str) -> Optional[tuple]:
     return None
 
 
+_A_NAMED_CALL = re.compile(r"[A-Za-z_][\w.]*\(\s*\)")
+
+
 def _code_in(path, code: str) -> bool:
-    """Whether `code` is in the file, spacing aside."""
+    """Whether `code` is in the file, spacing aside: each part of code shortened with "…", and a function said as `name()`
+    by its name (the file has `def name(self)`)."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return True
-    return re.sub(r"\s+", "", code) in re.sub(r"\s+", "", text)
+    if _A_NAMED_CALL.fullmatch(code.strip()):
+        return set(re.findall(r"\w+", code)) <= set(re.findall(r"\w+", text))
+    text = re.sub(r"\s+", "", text)
+    return all(part in text for part in re.split(r"…|\.{3}", re.sub(r"\s+", "", code)))
 
 
 _QUOTED_PATH = re.compile(r"`((?:~|\.{0,2})?/[\w.-]+(?:/[\w.-]+)+|[\w-]+\.d/[\w./-]+)`")
@@ -1003,6 +1010,13 @@ _AN_APP_IS = re.compile(
     r"\b(?P<name>[A-Z][\w+.-]*(?:\s+[A-Z][\w+.-]*){0,2})\s+(?:is|remains|stays)\s+(?:(?:still|now|currently|already|actually|indeed)\s+)*"
     r"(?P<state>running|open|closed|shut)\b(?!\s+(?:source|to|for|on|in|-))")
 _SUPPOSED = re.compile(r"\b(?:if|when|whenever|once|whether|unless|until|while|that\s+way)\b", re.I)
+_ONLY_SUPPOSES = re.compile(
+    r"^\W*(?:(?:and|but|so|or)\s+)?(?:whether|unless|if(?!\s+you(?:['’]\w+|\s+(?:want|ask|wonder|care|need|must|are\s+asking)))\b)"
+    r"|[—–;,]\s*(?:and|but|so|or)\s+if\b", re.I)
+_OWNED_AS_A_GUESS = re.compile(
+    r"\b(?:my\s+(?:own\s+)?(?:guess|inference|reading|hunch)|i(?:['’]m|\s+am)\s+(?:only\s+)?(?:guessing|inferring|not\s+(?:sure|certain))|"
+    r"i\s+(?:suspect|infer)|unverified|unconfirmed|(?:i\s+)?(?:have\s+not|haven['’]t|can(?:not|['’]t))\s+(?:yet\s+)?(?:verif|confirm|check|prove)\w*)\b",
+    re.I)
 _A_COMMAND = re.compile(r"`(?P<program>[a-z][\w.+-]*)(?:\s+[^`\s]+)*\s--?[\w-]+[^`]*`")
 _TO_COME = re.compile(r"\b(?:i['’]ll|i\s+will|i\s+can|i\s+could|i['’]d|let\s+me|want\s+me\s+to|shall\s+i|should\s+i)\b", re.I)
 _FROM_A_LOOKUP = re.compile(
@@ -1100,7 +1114,7 @@ _REFERS_BACK = re.compile(
     r"he|she|it)\b)", re.I)
 _ABOUT_THE_TALK = re.compile(
     r"\b(?:your|my|this|that|the)\s+(?:last\s+|previous\s+|first\s+)?(?:question|answer|reply|response|message|"
-    r"wording|dump|output)s?\b|\bwall of text\b", re.I)
+    r"wording|dump|output|turn)s?\b|\bwall of text\b|\b(?:because|since)\s+you\s+(?:said|asked|told|wanted|sent|wrote)\b", re.I)
 
 
 def speaks_of_its_own_workings(sentence: str) -> bool:
@@ -1117,6 +1131,9 @@ _CAUSATIVE = re.compile(r"^\s*(?:force|make|get|have|let|tell|ask)\s+(?:[\w.'’
 _FROM_HERE = re.compile(r"\s+(?:from\s+here|right\s+now|at\s+the\s+moment|for\s+you|anymore|any\s*more)\b.*$", re.I)
 
 
+_SAYS_WHAT = re.compile(r"\s*say\b(?!.*\b(?:aloud|out\s+loud)\b)", re.I)
+
+
 def _denied_act(sentence: str) -> Optional[str]:
     """The act a sentence says ELI cannot do, as a request ELI's router can read, or None."""
     m = _DENIES_AN_ABILITY.search(sentence)
@@ -1125,6 +1142,8 @@ def _denied_act(sentence: str) -> Optional[str]:
     if m.group("act"):
         act = _CAUSATIVE.sub("", m.group("act"))
         named = re.match(r"^\s*(?:force|make|get|have|let|tell|ask)\s+((?:[\w.'’-]+\s+){1,3}?)to\s+", m.group("act"), re.I)
+        if _SAYS_WHAT.match(act):
+            return None
         act = _FROM_HERE.sub("", act).strip(" ,")
         if named:
             act = f"{act} {named.group(1).strip()}"
@@ -1844,6 +1863,8 @@ class _Check:
         self._told_the_period = False
         self._period_stems = _stems("\n".join(str(x) for x in (facts.get("_period_lines") or []))) - _stems(asked)
         self._line_open = False
+        self._quoting = False
+        self._said_or_recalled = _plain_line(self._raw_evidence)
         self.dropped: List[str] = []
         self.dropped_why: List[Dict[str, str]] = []
         self.kept_words = 0
@@ -1857,6 +1878,17 @@ class _Check:
         self._presenting = False
         self._newlines = 0
         self._new_paragraph = False
+
+    def _own_words(self, sentence: str) -> str:
+        """The sentence without what it quotes, in quotation marks, of what was said or recalled: a prompt holds the
+        conversation too, and a person's words quoted from it were dropped as ELI's instructions."""
+        own, quoting = [], self._quoting and not self._new_paragraph
+        for part in re.split(r"([\"“”])", sentence):
+            if part in ("\"", "“", "”"):
+                quoting = part == "“" or (part == "\"" and not quoting)
+            elif not (quoting and _plain_line(part) in self._said_or_recalled):
+                own.append(part)
+        return "".join(own)
 
     def _held(self, what: str, read: Callable[[], bool]) -> bool:
         """A fact of the store a claim is held to, read once a turn; a store that cannot be read holds nothing."""
@@ -2072,7 +2104,7 @@ class _Check:
         source = self._against_the_source(s)
         if source:
             return source
-        said = " ".join(s.lower().split())
+        said = " ".join(self._own_words(s).lower().split())
         if self._instructions and len(said) >= 30 and said in self._instructions:
             return "reads its own instructions back"
         if self._instruction_lines and _reads_a_prompt_line(said, self._instruction_lines, self._instructions):
@@ -2185,12 +2217,13 @@ class _Check:
                 self._load_record()
             if self._record:
                 own = str((self._facts or {}).get("held_back") or "").lower()
-                term = _unrecorded_internal(s, f"{self._record_and_asked}\n{own}\n{self._given}")
+                claimed = "" if _OWNED_AS_A_GUESS.search(s) else _ONLY_SUPPOSES.split(s, maxsplit=1)[0]
+                term = _unrecorded_internal(claimed, f"{self._record_and_asked}\n{own}\n{self._given}")
                 if term:
                     return Reason("gives '{term}' as a cause, which the record does not show", term=term)
                 talk = _ABOUT_THE_TALK.search(s) and not _NAMES_A_PART.search(s)
-                if _EXPLAINS.search(s) and not talk:
-                    share = _supported(s, self._record_stems | _stems(own) | self._given_stems)
+                if _EXPLAINS.search(claimed) and not talk:
+                    share = _supported(claimed, self._record_stems | _stems(own) | self._given_stems)
                     if share < _SUPPORT_NEEDED:
                         return Reason("explains a cause the record does not carry ({share:.0%} of it is there)", share=share)
         if self._last_dropped and len(s.split()) <= 30 and _FOLLOWS.search(s):
@@ -2206,7 +2239,7 @@ class _Check:
         times = _TO_THE_SECOND.findall(sentence)
         if times and _WHERE_IT_IS_IN.search(sentence) and not any(self._has_the_time(t) for t in times):
             return "gives a reading nothing took"
-        if _DID_ON_ITS_OWN.search(sentence) and not _asks(sentence) and (
+        if _DID_ON_ITS_OWN.search(sentence) and not _asks(sentence) and not _ONLY_SUPPOSES.search(sentence) and (
                 _NAMES_A_PART.search(sentence) or _REFERS_BACK.search(sentence)):
             if not self._record:
                 self._load_record()
@@ -2304,6 +2337,11 @@ class _Check:
             self._skip_section = all(d not in self._period_days for d in days_named(unit, self._period_window))
         reason = (self.why(unit) or ("sits under a day with nothing recorded" if self._skip_section else "")
                   or ("is part of output presented from a search or tool that did not run" if self._presenting else ""))
+        marks = re.findall(r"[\"“”]", unit)
+        if marks:
+            self._quoting = marks[-1] == "“" or (marks[-1] == "\"" and self._quoting != bool(marks.count("\"") % 2))
+        elif self._new_paragraph:
+            self._quoting = False
         if _LOCATING_LEAD.search(unit.rstrip()):
             self._locating = True
         elif self._locating and not _LIST_ITEM.match(unit):

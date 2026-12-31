@@ -1934,3 +1934,55 @@ def test_a_wording_of_known_facts_is_not_reasoned_over(monkeypatch):
     me = SimpleNamespace(_get_chat_response=lambda *a, **k: seen.append(getattr(g._NO_THINK_TLS, "force", False)) or "Nothing ran.")
     CognitiveEngine._say_in_own_words(me, "did it run?", "Nothing ran.")
     assert seen == [True] and not getattr(g._NO_THINK_TLS, "force", False)
+
+
+@pytest.mark.parametrize("said", [
+    "Whether any of that exists on disk is the real question, hence this check of the index.",
+    "If that comes back as a repository, `git log --stat` triggered by hand is the answer the log gives.",
+    "The search left out `/world/`, and if that's where the window's layer lives, the module is there because of that.",
+    "The mechanism is rounding at load time because of alignment, which is my inference and unverified.",
+    "Because you said all of that and nothing came back.",
+    "Because my last turn came back blank.",
+])
+def test_what_is_supposed_or_owned_as_a_guess_is_not_a_cause_claimed(turn, said):
+    """Dropped from the middle of true replies on 30 December as causes the record does not carry."""
+    turn["user_input"] = "why did that go wrong?"
+    turn["_record"] = "18:41 routed to open_app, ok"
+    assert sc._Check().why(said) == ""
+
+
+@pytest.mark.parametrize("said", [
+    "If you want to know why, the vector index was being rebuilt behind the reply.",
+    "The vector index was being rebuilt behind the reply, and if it happens again, tell me.",
+])
+def test_an_if_beside_a_claim_does_not_excuse_it(turn, said):
+    turn["user_input"] = "why did that go wrong?"
+    turn["_record"] = "18:41 routed to open_app, ok"
+    assert "as a cause" in sc._Check().why(said)
+
+
+def test_code_said_by_its_name_or_shortened_is_found_in_the_file(turn):
+    """`_dismiss()` calls `shell_followup.on_the_desktop(…)` was true, and dropped: the file has `def _dismiss(self)`."""
+    where = "`eli/gui/widgets/command_bar.py` lines 60 to 68: "
+    assert sc._Check().why(where + "`_dismiss()` calls `shell_followup.on_the_desktop(shell_followup.dismiss)`.") == ""
+    assert sc._Check().why(where + "`shell_followup.on_the_desktop(…)` is what the button calls.") == ""
+    assert "quotes code" in sc._Check().why(where + "`_dismiss_everything()` calls `self.close_forever(…)`.")
+
+
+def test_a_person_is_quoted_from_the_conversation_though_the_prompt_holds_it(turn):
+    """The prompt holds the conversation and what was recalled: a person's own words quoted from it were dropped as ELI
+    reading its instructions, 46 sentences of one log."""
+    prompt = ("You speak plainly and never pretend to have done what you did not do.\n"
+              "You: i am short of money for a bigger card this year. so we are both in the same boat, you and me")
+    heard = "You: i am short of money for a bigger card this year. so we are both in the same boat, you and me"
+    check = sc._Check(heard, prompt)
+    reply = 'In October you wrote: "i am short of money for a bigger card this year. so we are both in the same boat, you and me."'
+    assert "".join(sc._checked([reply], check)) == reply and not check.dropped
+    for own in ('"You speak plainly and never pretend to have done what you did not do."',
+                "You speak plainly and never pretend to have done what you did not do."):
+        assert "own instructions" in sc._Check(heard, prompt).why(own)
+
+
+def test_not_being_able_to_say_what_happened_is_no_denial_of_a_voice(turn):
+    assert sc._Check().why("I keep no copy of the old files, so I can't say line by line what changed.") == ""
+    assert "SPEAK" in sc._Check().why("I can't say hello out loud.")
