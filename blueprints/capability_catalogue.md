@@ -521,7 +521,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `autopilot_debugger.py` | 455 | Autopilot debugger — one loop that turns a failure into a plan. |
 | `ble_light.py` | 224 | BLE light control — the GATT writes ELI never had. |
 | `bt_platform.py` | 1337 | Cross-platform Bluetooth radio detection, recovery, and classic discovery. |
-| `command_splitter.py` | 481 | Split one utterance that chains several commands into its parts; read a message as sentences and tell an instruction from a statement or a question. Holds the one list of verbs a command starts with. |
+| `command_splitter.py` | 511 | Split one utterance that chains several commands into its parts; read a message as sentences and tell an instruction from a statement or a question. Holds the one list of verbs a command starts with. |
 | `conversation_thread.py` | 263 | Conversation thread awareness — topic carryover, proactive grounding, web queries. |
 | `desktop_launchers.py` | 793 | Redistribution-safe desktop / Start Menu launchers. |
 | `device_drivers.py` | 1056 | Pluggable LOCAL-control drivers for ELI's device server — control devices that don't |
@@ -822,7 +822,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | Module | Lines | Role |
 |---|---:|---|
 | `process_guard.py` | 455 | Verified process-kill safety for CLOSE_APP and friends. |
-| `named_files.py` | 129 | The file or folder a person means by its name: said in full, without its ending, or spoken ("the harbour plans" is harbour_plans.docx). |
+| `named_files.py` | 162 | The file or folder a person means by its name: said in full, without its ending, or spoken ("the harbour plans" is harbour_plans.docx). |
 
 ## `utils/`
 | Module | Lines | Role |

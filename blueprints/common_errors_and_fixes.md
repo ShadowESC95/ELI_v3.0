@@ -2362,3 +2362,15 @@ itself, which macOS refused, and bubblewrap cannot mount on a link.
 **Cause:** the readiness report and the adapter check knew those two by name. A target whose base model had been moved was also given any
 other trainable model on the computer.
 **Fix:** every declared target is reported, scheduled and checked, and only a model of the same family stands in for one that has gone.
+
+## "Analyse the ORBIT folder on the Desktop" took a picture of the screen
+
+**Symptom:** the reply was about a screenshot, "open" of such a folder did nothing, and "check my schedule" said in the sentence before was lost.
+**Cause:** "the desktop" was always the screen, and no reader took a folder together with the place it is in.
+**Fix:** a folder said with its place is that folder, for every action that reads, lists or opens one. A look asked for before it is a step of its own.
+
+## Only the first of several commands ran, after a typing slip
+
+**Symptom:** "pause orbit, opem spotify amd play lanterns" paused and did nothing else; "open spotify and plllay lanterns" only opened Spotify.
+**Cause:** a slip was put right in messages of up to four words only, and a part that held two commands was handed to the chat.
+**Fix:** a slip in the verb of any instruction, or in the "and" before it, is put right first, and every command of a list is a step of its own.

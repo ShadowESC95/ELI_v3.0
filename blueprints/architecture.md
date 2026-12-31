@@ -11,7 +11,7 @@ source tree at 3.0.172; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **216,084 lines across 663 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
+> **216,162 lines across 663 Python files in `eli/`**, plus `api/server.py` (5,831 lines).
 > 246 capabilities in `capability_manifest.json`, 215 of them routable and 245 in the
 > executor's supported list.
 
@@ -201,6 +201,9 @@ RESPONSE_DELIVERY, S12 LEARNING_STATE_UPDATE. Enable tracing with `ELI_PIPELINE_
   (what follows is not an instruction by its form). What is not read:
   a chain is divided first by `command_splitter`; a question or a statement is not a command;
   shell commands, deletions and changes to who the user is are explicit-only.
+  A folder said with the place it is in ("the tide tables folder in my documents") is one path wherever a file or a folder is
+  read, listed or opened (`system/named_files.folders_by_place`); "on the desktop" is the screen only when no file or folder is
+  spoken of.
 - **Questions the parser reads before the rules** (stages `runtime_question` and `report_question`,
   right after the `parser` stage). The words come from the capability catalogue, never from a list
   in the router: each action declares in `effectors/registry.py` facets what it reports
@@ -246,6 +249,9 @@ playing. Three pieces of form now decide, none of them a list of phrases:
   about switches and a lamp is not sent to the smart home. A sentence that turns into one ("this is great, play it again"; in speech, with
   no punctuation, "that was great can you play some jazz") is read as its two parts. It also
   holds the one list of verbs a command starts with (`COMMAND_VERBS`).
+  A slip in one of those verbs, or in the "and" before one, is put right before the message is divided
+  (`command_words_spelt`: "opem spotify amd play lanterns" is two commands); a word form ("saved"), a name or a title stays as it
+  was said. Each command of a list is its own step, and a part that asks for text is answered after them.
 - `route_contracts.changes_something(action)` says, from the action's name, whether carrying it
   out changes anything. `route_contracts.fits(text, intent)` is asked of those that do: the
   sentence has to be an instruction, and beyond the command's own words it has to say little
