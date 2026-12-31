@@ -48,6 +48,17 @@ def test_the_build_workflows_exist():
     assert (WORKFLOWS / "release.yml") in BUILD_WORKFLOWS
 
 
+def test_every_test_a_workflow_names_is_there():
+    """One name that is gone ends pytest with "not found" before it runs any of the others."""
+    gone = []
+    for workflow in WORKFLOWS.glob("*.yml"):
+        for path, name in re.findall(r"\b(tests/[\w/]+\.py)(?:::(\w+))?", workflow.read_text(encoding="utf-8")):
+            text = (ROOT / path).read_text(encoding="utf-8") if (ROOT / path).is_file() else None
+            if text is None or name and f"def {name}(" not in text:
+                gone.append(f"{workflow.name}: {path}" + (f"::{name}" if name else ""))
+    assert not gone, gone
+
+
 @pytest.mark.parametrize("workflow", BUILD_WORKFLOWS, ids=lambda p: p.name)
 def test_what_users_download_is_never_built_on_a_moving_image(workflow):
     images = _linux_images(workflow)

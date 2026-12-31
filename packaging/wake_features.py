@@ -19,7 +19,7 @@ under CC BY-NC-SA 4.0 (non-commercial). ELI v3 builds its own:
     python packaging/wake_features.py --build DIR OUT  # both models from DIR into OUT (needs `onnx`)
 
 Neither TensorFlow nor openWakeWord is needed: the checkpoint (a snappy-compressed table) and the graph are
-read here. tests/test_wakeword_features.py holds the shipped files to openWakeWord's outputs and to the
+read here. tests/test_wakeword_training.py holds the shipped files to openWakeWord's outputs and to the
 definition above.
 """
 from __future__ import annotations
