@@ -49,6 +49,9 @@ TUNABLES: List[Tunable] = [
         "~30k. 0 disables the cap (only sensible with a large-context model). "
         "The env var ELI_SYNTH_MAX_PROMPT_CHARS overrides this when set.",
         28000, 0, 80000, 1000, "Model context budget"),
+    Tunable("cog.thinking_share", "Thinking · share of the reply (%)",
+            "With Think on, how much of a reply's tokens the model may reason with before it has to answer. "
+            "The rest is always the answer's.", 50, 10, 90, 5, "Model context budget"),
 
     Tunable("cog.mem_semantic_recall", "Memory · semantic facts recalled",
             "How many durable facts the memory agent pulls from the vector/FTS "

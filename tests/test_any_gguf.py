@@ -641,6 +641,7 @@ def test_the_stop_reads_only_every_so_often_and_ends_a_runaway():
     stop = g._runaway_stop(Llm())
     results = [stop(list(range(600)), None) for _ in range(g._RUNAWAY_TOKENS)]
     assert results[-1] is True and not any(results[:-1]) and Llm.reads == 1
+    assert stop(list(range(600)), None) is True, "asked again as the call ends: \"no\" there lost the whole reply"
 
 
 def test_the_model_that_is_loaded_is_measured_even_when_the_configured_path_is_missing(tmp_path, monkeypatch):

@@ -63,6 +63,7 @@ def test_cot_final_answer_is_not_empty_when_model_would_have_thought():
 
 import pytest
 from eli.kernel import request_context as rc
+from tests.test_ollama_host import an_ollama   # noqa: F401 - the fixture
 
 
 class _Broker:
@@ -142,3 +143,72 @@ def test_the_tone_and_the_emotion_timeline_take_the_users_words_not_elis_instruc
         "doing well, good redemption bud"
     rc.turn_facts_var.set(None)
     assert _pa._users_own_words("earlier talk\n\nUser: hello there") == "hello there"
+
+
+_ASKED = dict(temperature=0.0, top_p=1.0, top_k=1, repeat_penalty=1.0, stop=[], grammar=None)
+
+
+@pytest.fixture()
+def tiny(tmp_path):
+    """A real model over the 256 bytes, for a prompt that opens the reasoning."""
+    from llama_cpp import Llama
+    from eli.core.gguf_file import tiny_llama
+    llm = Llama(str(tiny_llama(tmp_path / "m.gguf")), n_ctx=512, n_gpu_layers=0, verbose=False)
+    yield llm
+    llm.close()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_reasoning_that_uses_its_share_is_closed_and_the_rest_of_the_reply_is_the_answers(tiny, stream):
+    """Asked with Think on, a 35B model reasoned to the last of its 1,536 tokens (3.0.201): no answer, and all of it lost."""
+    asked = "Q: how much?\n<think>\n"
+    reply = ggi._invoke_until_answered(tiny, asked, lambda: "Q: how much?\n<think>\n\n</think>\n\n", max_tokens=40,
+                                            stream=stream, **_ASKED)
+    said = "".join(c["choices"][0]["text"] for c in reply) if stream else reply["choices"][0]["text"]
+    thought, closed, answer = said.partition("\n\n</think>\n\n")
+    assert closed and thought and answer, "closed as the model's own template closes it, once, with an answer after it"
+    plain = tiny(asked, max_tokens=20, temperature=0.0, top_k=1, repeat_penalty=1.0)["choices"][0]["text"]
+    kept = [text.encode("ascii", "ignore") for text in (thought, plain)]   # a stream leaves out the broken letters of random bytes
+    assert kept[0] == kept[1], "what it had thought is what it goes on from"
+
+
+def test_a_reply_that_is_no_reasoning_is_never_cut(tiny):
+    asked = "Q: how much?\nA:"
+    whole = ggi._invoke_until_answered(tiny, asked, lambda: "", max_tokens=40, stream=False, **_ASKED)
+    plain = tiny(asked, max_tokens=40, temperature=0.0, top_k=1, repeat_penalty=1.0)
+    assert whole["choices"][0]["text"] == plain["choices"][0]["text"] and whole["usage"] == plain["usage"]
+
+
+@pytest.mark.parametrize("said, closer", [
+    ("<think>first, the price", "</think>"), ("<think>first, the price</think>\n\nSix euros", ""), ("Six euros", ""),
+])
+def test_only_reasoning_still_open_is_cut(tiny, said, closer):
+    asked, written = tiny.tokenize(b"Q:"), [byte + 3 for byte in said.encode()]   # after its three control tokens
+    share = ggi._ThinkingShare(tiny, "Q:", 2 * len(written))
+    cut = [share(asked + written[:n], None) for n in range(len(written) + 1)]
+    assert cut == [False] * len(written) + [bool(closer)] and share.used_up is bool(closer)
+    assert share(asked + written, None) is bool(closer), "asked again as the call ends"
+
+
+def test_a_call_that_goes_on_from_the_last_reads_only_what_is_new(tiny):
+    tiny("Q: how much?", max_tokens=4, temperature=0.0)
+    held = tiny.detokenize(list(tiny._input_ids[:tiny.n_tokens])).decode("latin-1")
+    if held.isascii():
+        assert ggi._holds_the_start_of(tiny, held + "</think>")
+    assert not ggi._holds_the_start_of(tiny, "Something else altogether, and longer than that")
+
+
+@pytest.mark.parametrize("thinks", [[f"step {n}, " for n in range(700)], ["on and "] * 700, []])
+def test_an_ollama_model_with_no_answer_yet_is_asked_for_it(an_ollama, monkeypatch, thinks):   # noqa: F811
+    """Reasoned past its share, reasoned in circles: its reply cannot be carried on from the middle, so it is asked again."""
+    from tests.test_ollama_host import _load, _use
+    _use(an_ollama)
+    _load()
+    monkeypatch.setenv("ELI_MODEL_THINK", "1")
+    an_ollama.thinks = thinks
+    for stream in (True, False):
+        an_ollama.asked.clear()
+        assert "".join(c["response"] for c in ggi._generate_legacy("hi", system="You are Pip.", max_tokens=1200, stream=stream)) == "Good morning."
+        asked = [body for path, body in an_ollama.asked if path == "/api/generate" and body.get("prompt")]
+        assert [bool(body.get("think")) for body in asked] == ([True, False] if thinks else [True])
+        assert not thinks or asked[-1]["options"]["num_predict"] == 600

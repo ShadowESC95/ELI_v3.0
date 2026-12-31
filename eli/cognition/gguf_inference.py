@@ -1694,6 +1694,13 @@ def _note_recent_prompt(llm, tokens) -> None:
         kept.pop(0)
 
 
+def _holds_the_start_of(llm, full_prompt: str) -> bool:
+    """Whether all the model holds is the start of this prompt, so that only the rest has to be read."""
+    held = list(llm._input_ids[: llm.n_tokens]) if getattr(llm, "n_tokens", 0) else []
+    whole = llm.tokenize(full_prompt.encode("utf-8"), add_bos=True, special=True) if held else []
+    return 0 < len(held) < len(whole) and _common_start(held, whole) == len(held)
+
+
 def _resume_from_saved_state(llm, full_prompt: str, *, create: bool) -> str:
     """Before a call: put back the longest saved state this prompt begins with, and keep the state at
     the points the next prompts are likely to begin with (the end of this prompt's fixed part, and
@@ -1821,10 +1828,13 @@ def reads_as_runaway(text: str) -> bool:
 
 
 def _runaway_stop(llm):
-    """Read the reply so far every so often, for every call that goes through here, streamed or not."""
-    made = [0]
+    """Read the reply so far every so often, for every call that goes through here, streamed or not. llama.cpp asks again
+    when the call ends, and a reply that is not streamed is empty unless a rule that stopped it says so twice."""
+    made, over = [0], [False]
 
     def stop(input_ids, _logits) -> bool:
+        if over[0]:
+            return True
         made[0] += 1
         if made[0] < _RUNAWAY_TOKENS or made[0] % (_RUNAWAY_TOKENS // 4):
             return False
@@ -1834,9 +1844,89 @@ def _runaway_stop(llm):
         log.warning("[GGUF] stopped a reply that was not going anywhere, after %d tokens", made[0])
         from eli.kernel.request_context import note_turn_fact
         note_turn_fact("reply_ran_away", made[0])
+        over[0] = True
         return True
 
     return stop
+
+
+def _still_reasoning(said: str) -> str:
+    """The mark that would close the reasoning `said` begins with and has not closed, or ""."""
+    from eli.cognition.chat_template import reasoning_markers
+    for (_opener, closer), (opens, closes) in zip(reasoning_markers(), _reasoning_patterns()):
+        if re.match(opens, said.lstrip(), re.I):
+            return "" if re.search(closes, said, re.I) else closer
+    return ""
+
+
+class _ThinkingShare:
+    """Stops a call that is still reasoning when thinking's share of the reply (cog.thinking_share) is used up, and says so
+    again when llama.cpp asks at the call's end (_runaway_stop)."""
+
+    def __init__(self, llm, full_prompt: str, max_tokens: int) -> None:
+        from eli.core.cognition_tunables import get_tunable
+        self.tokens = max(1, int(max_tokens) * get_tunable("cog.thinking_share") // 100)
+        self.used_up = False
+        self._llm, self._opened = llm, _opened_by_prompt(full_prompt)
+        self._began, self._read = None, False
+
+    def __call__(self, input_ids, _logits) -> bool:
+        if self._began is None or len(input_ids) <= self._began:   # the call's first token, or a retry's
+            self._began, self._read, self.used_up = len(input_ids), False, False
+        made = len(input_ids) - self._began
+        if not self._read and made >= self.tokens:
+            self._read = True
+            said = self._llm.detokenize([int(t) for t in input_ids[-made:]]).decode("utf-8", "replace")
+            self.used_up = bool(_still_reasoning(self._opened + said))
+        return self.used_up
+
+
+def _invoke_until_answered(llm, full_prompt: str, unthinking, *, max_tokens: int, stream: bool, grammar=None, **asked):
+    """The model call of one reply. Reasoning that ran to the reply's last token left no answer and all of it was thrown
+    away, so it stops at its share, is closed, and the model answers from it with the rest. A reply that ends with no
+    answer any other way (it reasoned in circles, or wrote nothing) is asked for once more by the prompt `unthinking`
+    makes; so is a model whose reply cannot be carried on from the middle."""
+    share = _ThinkingShare(llm, full_prompt, max_tokens)
+    opened = _opened_by_prompt(full_prompt)
+    first = _safe_invoke_llm(llm, full_prompt, max_tokens=max_tokens, stream=stream, grammar=grammar, stop_when=share, **asked)
+
+    def answer(said: str):
+        """(what closes the reasoning, the call that answers), or None when there is an answer or none is wanted."""
+        if (grammar is not None or _force_no_think_active() or _strip_think_text(opened + said).strip()
+                or _should_abort_generation(is_background_inference())
+                or getattr(_bg_tls, "cut_short", False) or getattr(_bg_tls, "held_back", "")):
+            return None
+        closing, plain = _still_reasoning(opened + said), unthinking()
+        if closing:   # spaced as the model's own template spaces it
+            spaced = re.search(rf"\s*{re.escape(closing)}\s*$", plain)
+            closing = spaced.group(0) if spaced else closing
+        carry_on = (share.used_up and not getattr(llm, "keeps_its_state", False)
+                    and not reads_as_runaway(said[-_RUNAWAY_TOKENS * 4:]))
+        left = max(1, max_tokens - share.tokens)
+        log.debug("[GGUF] no answer yet; %s with %d tokens", "carried on from its reasoning" if carry_on else "asked again", left)
+        return closing, _safe_invoke_llm(llm, full_prompt + said + closing if carry_on else plain, max_tokens=left,
+                                         stream=stream, grammar=None, carries_on=carry_on, **asked)
+
+    if not stream:
+        reply = first["choices"][0]
+        rest = answer(str(reply["text"]))
+        if rest is not None:
+            reply["text"] += rest[0] + rest[1]["choices"][0]["text"]
+            counts, more = first.setdefault("usage", {}), rest[1].get("usage") or {}
+            counts["completion_tokens"] = int(counts.get("completion_tokens") or 0) + int(more.get("completion_tokens") or 0)
+        return first
+
+    def pieces():
+        said = []
+        for piece in first:
+            said.append(piece["choices"][0]["text"])
+            yield piece
+        rest = answer("".join(said))
+        if rest is not None:
+            yield {"choices": [{"text": rest[0]}]}
+            yield from rest[1]
+
+    return pieces()
 
 
 class _TokenConfidence:
@@ -1968,12 +2058,13 @@ def _stopped_mid_call(bg: bool, job: bool) -> bool:
 
 
 def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, top_k, repeat_penalty, stop, stream, grammar,
-                     timing: Optional["_CallTiming"] = None):
+                     timing: Optional["_CallTiming"] = None, stop_when=None, carries_on: bool = False):
     """
     Invoke llama.cpp safely:
     - serialize calls via _LLM_CALL_LOCK
     - if requested tokens exceed context window, retry with smaller max_tokens
-    `timing` reads llama.cpp's counts when this call has the model and again before it gives it back.
+    `timing` reads llama.cpp's counts when this call has the model and again before it gives it back; `stop_when` is one more
+    stopping rule for a call with no grammar; `carries_on` says the prompt goes on from the call before it.
     """
     _fit_prompt, attempt_max = _fit_generation_budget(llm, full_prompt, max_tokens)
     if _fit_prompt is not full_prompt:
@@ -2006,6 +2097,8 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
         _sc.insert(0, _abort)
     if _sc is not None and grammar is None and hasattr(llm, "detokenize"):
         _sc.append(_runaway_stop(llm))
+        if stop_when is not None:
+            _sc.append(stop_when)
     if _sc is not None:
         extra["stopping_criteria"] = _sc
     _confidence = None
@@ -2067,7 +2160,7 @@ def _safe_invoke_llm(llm, full_prompt: str, *, temperature, max_tokens, top_p, t
             timing.taken()
         if _abort is not None:
             _abort.start()
-        if _skip_resume[0]:
+        if _skip_resume[0] or carries_on and _holds_the_start_of(llm, full_prompt):
             return
         _how = _resume_from_saved_state(llm, full_prompt, create=not bg)
         if _how:
@@ -2644,15 +2737,20 @@ def _generate_legacy(
     _ends = held_by_reasoning(stop, full_prompt)
     stop = [s for s in stop if s not in _ends]
 
+    def _unthinking() -> str:
+        with force_no_think():
+            return _prompt_for_call(system, prompt, structured=False, max_tokens=max_tokens)
+
     _timed = not is_background_inference() and not _stopped_by_shutdown()
     if stream:
         prompt_tokens = _estimate_prompt_tokens(llm, full_prompt)
         log.debug(f"[GGUF][TIMING] prompt_tokens={prompt_tokens} prompt_chars={len(full_prompt)} max_tokens={max_tokens}")
         timing = _CallTiming(llm, prompt_tokens, stream=True) if _timed else None
         started = time.perf_counter()
-        response = _safe_invoke_llm(
+        response = _invoke_until_answered(
             llm,
             full_prompt,
+            _unthinking,
             temperature=temperature,
             max_tokens=max_tokens,
             top_p=top_p,
@@ -2663,7 +2761,6 @@ def _generate_legacy(
             grammar=grammar,
             timing=timing,
         )
-        _streamed_any = False
         _opened = _opened_by_prompt(full_prompt)
         _pieces = ({"response": c["choices"][0]["text"]}
                    for c in (timing.pieces_of(response) if timing is not None else response))
@@ -2672,25 +2769,10 @@ def _generate_legacy(
                     itertools.chain([{"response": _opened}], _pieces) if _opened else _pieces), _ends)):
                 cleaned = chunk.get("response", "")
                 if cleaned:
-                    _streamed_any = True
                     yield {"response": cleaned}
         finally:
             if timing is not None:
                 _note_call_timing(timing.finish())
-        if (not _streamed_any) and (not _force_no_think_active()) and grammar is None:
-            log.debug("[GGUF] empty stream — one no-think retry")
-            try:
-                with force_no_think():
-                    _rp = _prompt_for_call(system, prompt, structured=False, max_tokens=max_tokens)
-                    _r = _safe_invoke_llm(
-                        llm, _rp, temperature=temperature, max_tokens=min(int(max_tokens or 512), 512),
-                        top_p=top_p, top_k=top_k, repeat_penalty=repeat_penalty, stop=stop,
-                        stream=False, grammar=None)
-                    _c = _clean_eli_output(_r["choices"][0]["text"])
-                    if _c.strip():
-                        yield {"response": _c}
-            except Exception:
-                log.debug("[GGUF] stream no-think retry failed", exc_info=True)
         log.debug(f"[GGUF][TIMING] stream_call_total={time.perf_counter()-started:.3f}s")
         _note_headroom()
     else:
@@ -2698,9 +2780,10 @@ def _generate_legacy(
         log.debug(f"[GGUF][TIMING] prompt_tokens={prompt_tokens} prompt_chars={len(full_prompt)} max_tokens={max_tokens}")
         timing = _CallTiming(llm, prompt_tokens, stream=False) if _timed else None
         started = time.perf_counter()
-        response = _safe_invoke_llm(
+        response = _invoke_until_answered(
             llm,
             full_prompt,
+            _unthinking,
             temperature=temperature,
             max_tokens=max_tokens,
             top_p=top_p,
