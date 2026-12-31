@@ -82,17 +82,15 @@ measures on the loaded model:
 `packaging/llama_source.py` builds every bundle and GPU pack from upstream llama-cpp-python with a
 newer llama.cpp, so architectures upstream's release cannot load do load: today llama-cpp-python
 0.3.38 with llama.cpp v1.1.1 (`inkling2_loop`, `minicpm5_moe`, the `qwen4` pre-tokenizer, and qwen35
-files with fused tensors). Its version is in `packaging/llama_cpp_constraints.txt` (`0.3.38.3`, a label
+files with fused tensors). Its version is in `packaging/llama_cpp_constraints.txt` (`0.3.38.4`, a label
 upstream never publishes). A release of ELI keeps that llama.cpp on every machine. Moving to a newer one is
 the owner's choice, for a release: `python packaging/llama_source.py --propose <tag>` moves the pin and says
 which architectures and pre-tokenizers it adds (ELI v2 builds from the same source). Each
 build holds the bindings to the headers of the llama.cpp it builds (every structure's fields, every
 bound function's arguments, every constant; upstream's own bindings are not always right for the
 llama.cpp they ship) and checks that llama.cpp still writes the log lines the load planner reads;
-a difference stops the build. The packaged apps for Linux and Windows carry one CPU backend for each
-level of x86 instructions and ggml loads the best the processor runs; the Mac app's is built for Apple
-M1 (docs/RELEASE_PIPELINE.md, "The engine's CPU code"). The GPU packs are built from the same source at the same version by
-`.github/workflows/gpu-packs.yml` and published to this repository's own `gpu-packs` release. An
+a difference stops the build. The engine for each kind of computer is built from it by
+`.github/workflows/gpu-packs.yml` and published to this repository's `gpu-packs` release (docs/RELEASE_PIPELINE.md). An
 architecture no llama.cpp release has (`maxwell-moe`, still an open pull request) is refused with
 the plain explanation below. A model newer than the runtime is refused before anything
 is let go of, with an explanation from `explain_load_failure` that names the architecture and this

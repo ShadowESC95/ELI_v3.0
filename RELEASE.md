@@ -37,7 +37,7 @@ bash scripts/package_desktop_app.sh --with-assets
 | `SHA256SUMS.txt` | The SHA-256 of every asset |
 | `RELEASE_NOTES.md` | What the release changed |
 
-**One installer:** `./ELI_Setup.sh` / `ELI_Setup.bat` / `ELI-Setup-*.exe` → GUI wizard → `eli.setup.hardware_policy` → one `install.sh`/`install.ps1`. Core stages (environment, database, the memory embedder, voice, a chat model) are retried until present; OS tools (mpv, tesseract, …) are best-effort. The GPU pack (llama.cpp built for the card) is fetched by ELI at first launch, not by the installer.
+**One installer:** `./ELI_Setup.sh` / `ELI_Setup.bat` / `ELI-Setup-*.exe` → GUI wizard → one `install.sh`/`install.ps1`, which picks the engine for this computer's card. Core stages (environment, database, the memory embedder, voice, a chat model) are retried until present; OS tools (mpv, tesseract, …) are best-effort. The GPU pack (llama.cpp built for the card) is fetched by ELI at first launch, not by the installer.
 
 ## 3. Tag and publish
 

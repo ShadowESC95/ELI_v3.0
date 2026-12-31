@@ -153,7 +153,7 @@ dependencies = [
 # for the GPU they find (CUDA, Metal, ROCm, Vulkan or CPU); tests/test_llama_runtime_pin.py holds the
 # two versions equal.
 llm = [
-    "llama-cpp-python==0.3.38.3",
+    "llama-cpp-python==0.3.38.4",
 ]
 # Image generation. accelerate needs PyTorch, which the installers take from the index for this GPU.
 # Not on an Intel Mac: PyTorch's last build for one (2.2) cannot read the NumPy the rest of ELI needs.

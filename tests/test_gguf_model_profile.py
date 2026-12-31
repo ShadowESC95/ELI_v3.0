@@ -1,47 +1,18 @@
 """GGUF header metadata drives layer count — not filename or file-size guesses."""
-import struct
 from pathlib import Path
 
 import pytest
 
 from eli.cognition import model_load_diagnostics as mld
+from eli.core.gguf_file import write
 from eli.core.gguf_sizes import model_facts
 from eli.core.hardware_profile import layers_for_model, smart_fit_config
 
 
-def _write_gguf_kv(tmp_path: Path, name: str, kv: dict) -> Path:
-    p = tmp_path / name
-    with open(p, "wb") as f:
-        f.write(b"GGUF")
-        f.write(struct.pack("<I", 3))
-        f.write(struct.pack("<Q", 0))
-        f.write(struct.pack("<Q", len(kv)))
-        for key, (vtype, val) in kv.items():
-            kb = key.encode("utf-8")
-            f.write(struct.pack("<Q", len(kb)))
-            f.write(kb)
-            f.write(struct.pack("<I", vtype))
-            if vtype == 8:
-                vb = val.encode("utf-8")
-                f.write(struct.pack("<Q", len(vb)))
-                f.write(vb)
-            elif vtype == 4:
-                f.write(struct.pack("<I", int(val)))
-    return p
-
-
 def test_block_count_read_from_gguf_header(tmp_path):
-    p = _write_gguf_kv(
-        tmp_path,
-        "future-moe.gguf",
-        {
-            "general.architecture": (8, "gpt-oss"),
-            "gpt-oss.block_count": (4, 24),
-            "gpt-oss.context_length": (4, 131072),
-            "gpt-oss.expert_count": (4, 32),
-            "gpt-oss.expert_used_count": (4, 4),
-        },
-    )
+    p = write(tmp_path / "future-moe.gguf", {
+        "general.architecture": "gpt-oss", "gpt-oss.block_count": 24, "gpt-oss.context_length": 131072,
+        "gpt-oss.expert_count": 32, "gpt-oss.expert_used_count": 4})
     facts = model_facts(p)
     assert facts.architecture == "gpt-oss"
     assert facts.blocks == 24
@@ -53,20 +24,12 @@ def test_block_count_read_from_gguf_header(tmp_path):
 
 
 def test_layers_for_model_prefers_metadata_over_size_heuristic(tmp_path):
-    p = _write_gguf_kv(
-        tmp_path,
-        "dense-21gb-but-24-blocks.gguf",
-        {"general.architecture": (8, "gpt-oss"), "gpt-oss.block_count": (4, 24)},
-    )
+    p = write(tmp_path / "dense-21gb-but-24-blocks.gguf", {"general.architecture": "gpt-oss", "gpt-oss.block_count": 24})
     assert layers_for_model(str(p), 21.0) == 24
 
 
 def test_smart_fit_uses_real_block_count_for_heavy_layers(tmp_path):
-    p = _write_gguf_kv(
-        tmp_path,
-        "gpt-oss-fit.gguf",
-        {"general.architecture": (8, "gpt-oss"), "gpt-oss.block_count": (4, 24)},
-    )
+    p = write(tmp_path / "gpt-oss-fit.gguf", {"general.architecture": "gpt-oss", "gpt-oss.block_count": 24})
     size_gb = 20.7
     ctx_heur, layers_heur, _ = smart_fit_config(
         size_gb, 6610, user_ctx=10384, user_batch=128,

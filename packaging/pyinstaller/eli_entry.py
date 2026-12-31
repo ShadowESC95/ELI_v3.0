@@ -780,44 +780,16 @@ def _gpu_pack_module():
     return eli_gpu_pack
 
 
-def _gpu_vendor_flags(hp) -> tuple[bool, bool, bool]:
-    """Return (nvidia_discrete, vulkan_recommended, intel_integrated)."""
-    name_l = (hp.gpu_name or "").lower()
-    nvidia = any(k in name_l for k in ("nvidia", "geforce", "rtx", "gtx", "quadro"))
-    intel_igpu = bool(getattr(hp, "gpu_integrated", False)) and "intel" in name_l and "arc" not in name_l
-    amd = (not nvidia) and any(k in name_l for k in ("amd", "radeon"))
-    vulkan = amd or intel_igpu or (hp.has_gpu and not nvidia)
-    return nvidia, vulkan, intel_igpu
-
-
 def _verify_cpu_runtime() -> None:
-    """Prove llama-cpp STARTS on this CPU before the GUI imports it.
-
-    Source installs measure ``llama_backend_init()`` and rebuild when a prebuilt
-    wheel's CPU backend is too new for the chip (install.sh / install.ps1). Frozen
-    builds had no equivalent. Their own runtime carries a CPU backend for each level
-    of x86 instructions (Linux, Windows; the Mac's is built for Apple M1, which every
-    arm64 Mac runs) and ggml loads one this processor runs. A GPU pack carries one,
-    built for AVX2 (x86-64-v3): on a processor without AVX2 the process is killed by
-    SIGILL inside ``ggml_cpu_init()``, which ELI's bindings reach as they are
-    imported (they register the backends) — from the user's side, the AppImage or
-    the .exe simply vanishes with no window and no message.
-
-    A frozen app cannot pip-install a replacement, but it has one lever the source
-    path does not: an active GPU pack is the usual source of the too-new binary, and
-    dropping it falls back to the bundled runtime. So: measure, retry once without
-    the pack, and if it still cannot start, SAY SO instead of dying silently.
-
-    Runs in a subprocess for the same reason load_probe does — a process cannot
-    survive its own SIGILL, but it can watch a child take one.
-    """
+    """Start the engine in a process of its own before the window imports it: one that ends its process took the whole
+    program with it, no window and no word. It is tried again without the graphics card, and what is wrong is said."""
     if not getattr(sys, "frozen", False):
         return
     if os.environ.get("ELI_SKIP_CPU_RUNTIME_CHECK", "").strip().lower() in ("1", "true", "yes"):
         return
 
     try:
-        from eli.core.llama_cpu_compat import runtime_failure, runtime_failure_notice, runtime_identity, runtime_smoke_test
+        from eli.core.llama_cpu_compat import runtime_failure_notice, runtime_identity, runtime_smoke_test
     except Exception:
         print("[cpu-check] llama_cpu_compat unavailable — skipping runtime probe")
         return
@@ -829,6 +801,8 @@ def _verify_cpu_runtime() -> None:
         runtime_dir = Path(project_root()) / "runtime"
         ok_marker = runtime_dir / ".cpu_runtime_ok"
         pack_marker = runtime_dir / "gpu" / ".gpu_pack_ok"
+        if _gpu_pack_module().stays_on_processor(runtime_dir):
+            os.environ["ELI_DISABLE_GPU_PACK"] = "1"
         if ok_marker.is_file():
             fresh = ok_marker.read_text(encoding="utf-8").strip() == bundled and (
                 not pack_marker.is_file()
@@ -851,27 +825,22 @@ def _verify_cpu_runtime() -> None:
     print(f"[cpu-check] llama-cpp runtime did not start: {detail}")
 
     if not os.environ.get("ELI_DISABLE_GPU_PACK"):
-        os.environ["ELI_DISABLE_GPU_PACK"] = "1"
+        os.environ["ELI_DISABLE_GPU_PACK"], failed = "1", detail
         ok, detail = runtime_smoke_test()
         if ok:
-            print("[cpu-check] bundled runtime starts once the GPU pack is disabled")
+            print("[cpu-check] the engine starts without the graphics card")
             try:
                 from eli.core.paths import project_root
                 _rt = Path(project_root()) / "runtime"
-                _rt.mkdir(parents=True, exist_ok=True)
-                (_rt / ".gpu_choice").write_text(
-                    "cpu (GPU pack failed this CPU)\n", encoding="utf-8")
+                _gpu_pack_module().record_does_not_run(_rt)
                 (_rt / ".cpu_runtime_ok").write_text(bundled + "\n", encoding="utf-8")
             except Exception:
                 print("[cpu-check] could not persist the CPU choice for next launch")
             try:
                 _message_box_warning(
                     "GPU acceleration disabled",
-                    ("The downloaded GPU pack was built for a newer processor than "
-                     "this one and could not start.\n\n" if runtime_failure(detail) == "cpu" else
-                     f"The downloaded GPU pack could not start:\n\n{detail}\n\n")
-                    + "ELI has switched to the bundled CPU runtime and will keep "
-                    "working. Replies will be slower.",
+                    f"ELI's engine did not start with this computer's graphics card:\n\n{failed}\n\n"
+                    "It runs on the processor instead and keeps working. Replies will be slower.",
                 )
             except Exception:
                 print("[cpu-check] could not show the GPU pack notice")
@@ -885,22 +854,9 @@ def _verify_cpu_runtime() -> None:
 
 
 def _first_run_gpu_offer() -> None:
-    """GPU chooser (frozen GUI builds, Windows/Linux) -- runs every launch, not
-    just the first (the name is legacy; the ``.gpu_choice`` marker below is
-    what actually skips re-offering once the user has chosen).
-
-    Offers NVIDIA→CUDA or AMD/Intel→Vulkan (user confirms), or CPU-only. Runs
-    BEFORE llama_cpp is imported so an installed pack takes effect the same boot.
-
-    2026-09-19: this used to call the live subprocess ``gpu_pack_operational()``
-    probe (up to 180s) unconditionally on every launch once a GPU pack had
-    been chosen -- running before anything else in main(), i.e. before the
-    already-fixed fast-path in ``try_activate_gpu_pack``/
-    ``ensure_gpu_pack_for_hardware`` ever got a chance to run. Same bug, a
-    different call site the earlier fix didn't cover. Now tries the cheap,
-    non-subprocess ``gpu_pack_looks_installed()`` check first, matching the
-    pattern established in ``ensure_gpu_pack_for_hardware``.
-    """
+    """Offer the GPU pack (finished builds for Windows and Linux; the user confirms), at every start until one is
+    installed or refused. Before llama_cpp is imported, so an installed pack is used in the same run. Whether one is
+    installed is asked without starting it (gpu_pack_looks_installed): starting it at every launch took up to 180 s."""
     if not getattr(sys, "frozen", False) or sys.platform == "darwin":
         return
     try:
@@ -912,10 +868,8 @@ def _first_run_gpu_offer() -> None:
         marker = runtime / ".gpu_choice"
         _gp = _gpu_pack_module()
 
-        if marker.is_file():
-            choice = marker.read_text(encoding="utf-8", errors="replace").strip()
-            if choice.startswith("cpu") and not (choice == "cpu-install-failed" and _gp.outdated_pack(dest)):
-                return
+        if _gp.stays_on_processor(runtime):
+            return
 
         if _gp.gpu_pack_looks_installed(dest) or _gp.gpu_pack_operational(dest):
             if not _gp.activate_gpu_pack_runtime(dest, verify=True):
@@ -926,7 +880,6 @@ def _first_run_gpu_offer() -> None:
         old = _gp.outdated_pack(dest)
         chosen = _gp._pack_backend(dest) if old else ""
         if chosen:
-            nvidia, vulkan = chosen == "cuda", chosen == "vulkan"
             label = (f"Updating the GPU pack to match this version of ELI "
                      f"(llama.cpp {old} → {_gp.bundled_runtime_version()})…")
         else:
@@ -946,9 +899,8 @@ def _first_run_gpu_offer() -> None:
                     _message_box_warning("ELI - GPU acceleration", blocked)
                 return
 
-            nvidia, vulkan, intel_igpu = _gpu_vendor_flags(hp)
-            backend = "NVIDIA CUDA" if nvidia else "Vulkan"
-            if intel_igpu or hp.gpu_integrated:
+            backend = "NVIDIA CUDA" if _gp.pack_backend_for() == "cuda" else "Vulkan"
+            if hp.gpu_integrated:
                 gpu_line = (
                     f"{integrated_gpu_label(hp.gpu_name, getattr(hp, 'gpu_vendor', ''))} "
                     f"({hp.ram_gb:.1f} GB RAM, shared memory)"
@@ -972,16 +924,12 @@ def _first_run_gpu_offer() -> None:
                 return
             label = "Installing GPU acceleration pack…"
 
-        install_argv: list[str] = []
-        if vulkan and not nvidia:
-            install_argv.append("--vulkan")
+        install_argv = ["--vulkan"] if chosen == "vulkan" else []
         if (dest / "llama_cpp").is_dir():
             install_argv.append("--force")
 
-        def _install_work(_state: dict) -> int:
-            if install_argv:
-                return int(_gp.install(install_argv) or 0)
-            return int(_gp.ensure_gpu_pack_for_hardware() or 0)
+        def _install_work(state: dict) -> int:
+            return int(_gp.install(install_argv, lambda text: state.update(label=f"{label}\n{text}")) or 0)
 
         rc = _run_progress_dialog(
             title="ELI - GPU acceleration",
@@ -990,33 +938,28 @@ def _first_run_gpu_offer() -> None:
             indeterminate=True,
         )
         if rc == 0 and _gp.gpu_pack_operational(dest):
-            marker.write_text("gpu-vulkan" if (vulkan and not nvidia) else "gpu", encoding="utf-8")
             if not _gp.activate_gpu_pack_runtime(dest, verify=True):
                 print("[gpu-pack] installed and verified; active from the next start")
         elif rc != 0:
-            if not old:
-                marker.write_text("cpu-install-failed", encoding="utf-8")
+            if rc == _gp.DOES_NOT_RUN:
+                _gp.record_does_not_run(runtime)
             try:
                 reason = _gp.last_failure()
                 log_path = _gp._log_path()
             except Exception:
                 reason, log_path = "", None
-            retry = (
-                "ELI --install-gpu-pack --vulkan --force"
-                if (vulkan and not nvidia)
-                else "ELI --install-gpu-pack --force"
-            )
+            retry = "ELI --install-gpu-pack --force"
             from eli.core.llama_cpu_compat import runtime_failure
             if runtime_failure(reason) == "blocked":
                 body = ("Windows did not let the GPU acceleration pack load. ELI runs on its processor build if "
                         f"Windows allows that one; if not, the next notice says what to do. Retry with: {retry}")
             else:
                 body = (
-                    "ELI could not update the GPU pack for this version and runs on CPU for now "
-                    f"(fully functional). It tries again at the next start, or now with: {retry}"
-                    if old else
-                    "ELI could not install a GPU acceleration pack for this machine "
-                    f"and will run on CPU (fully functional). Retry with: {retry}"
+                    "No GPU pack of this version of ELI runs on this machine, so ELI runs on the processor "
+                    f"(fully functional). Try again with: {retry}"
+                    if rc == _gp.DOES_NOT_RUN else
+                    "ELI could not get the GPU pack for this version and runs on the processor for now "
+                    f"(fully functional). It offers it again at the next start, or now with: {retry}"
                 )
             if reason:
                 body += f"\n\nReason: {reason}"

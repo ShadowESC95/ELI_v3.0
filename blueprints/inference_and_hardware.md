@@ -298,26 +298,21 @@ all three.
 - **One source for the runtime**: the bundled `llama-cpp-python` and every pack are built from
   `packaging/llama_source.py`: pinned llama-cpp-python and llama.cpp archives checked against their
   SHA-256 (0.3.38 with llama.cpp v1.1.1), the binding changes a newer llama.cpp needs, and the
-  version in `packaging/llama_cpp_constraints.txt` (`0.3.38.3`, a label of its own, so installed
+  version in `packaging/llama_cpp_constraints.txt` (`0.3.38.4`, a label of its own, so installed
   packs are replaced when it moves). The build stops when the bindings disagree with the headers
   (`check_bindings`: structure fields, function arguments, structures passed by value, constants)
   or when llama.cpp no longer writes a log line `load_plan.parse_footprint` reads (`LOG_FORMATS`),
   or no longer defines a build option ELI passes (`BUILD_OPTIONS`).
-- **The packaged apps' CPU code**: the release sets `SOURCE_DATE_EPOCH`, which turns llama.cpp's
-  tuning for the build machine off, and nothing else named a target, so the bundled engine ran SSE2
-  code only: an embedding took about 15 times as long as with AVX2. The Linux and Windows apps are
-  now built with their backends in libraries of their own, one CPU backend for each level of x86
-  instructions (`GGML_BACKEND_DL`, `GGML_CPU_ALL_VARIANTS`), and ggml loads the best this processor
-  runs. llama.cpp looks for them only beside the program and in the current folder, so the bindings
-  (`BINDING_CHANGES`) load them from `llama_cpp/lib` as they are imported, into the registry libllama
-  itself uses: a wheel and a packaged app hold each ggml library under several file names, and a copy
-  opened by name has a registry of its own. ELI's own ggml calls (`load_plan.GGML_FUNCTIONS`: the
-  planner's device list, the CPU buffer type of the MoE table) are taken through libllama for the same
-  reason (on Windows, where a DLL exports only its own functions, from `ggml.dll` and
-  `ggml-base.dll`, one of each). The Mac app is built for Apple M1 (`-mcpu=apple-m1`, which every
-  arm64 Mac runs), so its CPU code has the dot-product instructions; Metal and Accelerate are built
-  in as before. The GPU packs are built for AVX2 (x86-64-v3); source installs for the machine
-  they are installed on.
+- **One engine per kind of computer** (`docs/RELEASE_PIPELINE.md`, "The engines before the tag"): it carries one CPU
+  library per processor level, or the M1's code on an Apple chip, and Vulkan, Metal or CUDA for the card. The bindings
+  (`BINDING_CHANGES`) load its libraries from `llama_cpp/lib` into the registry libllama itself uses; ELI's own ggml calls
+  (`load_plan.GGML_FUNCTIONS`) go through libllama for the same reason (on Windows, where a DLL exports only its own
+  functions, from `ggml.dll` and `ggml-base.dll`). `ELI_DISABLE_GPU_PACK=1` leaves every graphics library alone, and
+  `ELI_ENGINE_WITHOUT` one of them: the CUDA pack opens Vulkan only beside another maker's separate card.
+- **Every card is tested once** (`eli/core/card_check.py`): a card that answers otherwise than the processor is left out,
+  and where only flash attention does, flash attention is off.
+- **Shared memory is one memory**: integrated graphics and Apple chips use the computer's RAM, so what the card's part and
+  the processor's part of a model take together is held to the RAM that is free (`load_plan._device`, `_Search.shared`).
   `tests/test_llama_runtime_pin.py` holds an installed runtime to the headers it carries, ELI's own
   declarations (`moe_offload.BufferOverride`, `load_plan.GGML_FUNCTIONS`) with it, and plans, loads
   and saves and restores a state of a tiny model it makes, on the processor. A pack of a different

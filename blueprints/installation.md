@@ -28,11 +28,11 @@ slate — schema only, no personal data), the **nomic embedder**, and the defaul
 
 | Platform | Command | GPU |
 |---|---|---|
-| Linux | `bash install.sh --yes` (`--cpu-only` on Iris Xe / ≤8 GB) | CUDA / CPU |
-| macOS | `bash install.sh --yes` | Metal (no CUDA) |
-| Windows | `ELI-Setup-*.exe` (frozen) or `install.bat` (source) | CUDA pack optional |
+| Linux | `bash install.sh --yes` | CUDA, or Vulkan for AMD, Intel, Qualcomm and integrated graphics |
+| macOS | `bash install.sh --yes` | Metal on Apple chips, Vulkan on Intel Macs |
+| Windows | `ELI-Setup-*.exe` (frozen) or `install.bat` (source) | CUDA or Vulkan pack |
 | Android | `bash scripts/install_android.sh` | CPU only (headless) |
-| Portable tarball | `./ELI_Setup.sh` then `./RUN_ELI.sh` | **hardware_policy** (CPU on Iris Xe / ≤8 GB; GPU on NVIDIA/AMD/Arc) |
+| Portable tarball | `./ELI_Setup.sh` then `./RUN_ELI.sh` | as from a git clone |
 
 ## Which download should I get? (GitHub Releases)
 

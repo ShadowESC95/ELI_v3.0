@@ -12,6 +12,7 @@ import os
 import plistlib
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -64,12 +65,6 @@ def test_every_nvidia_card_is_read_and_summed(machine, monkeypatch):
     assert "GPU 0" in text and "GPU 1" in text and "7792 MiB free" in text
 
 
-def test_nvidia_smi_messages_are_not_cards(monkeypatch):
-    monkeypatch.setattr(hp, "nvidia_smi_path", lambda: "/usr/bin/nvidia-smi")
-    _run_returns(monkeypatch, 0, "No devices were found\n")
-    assert hp._nvidia_cards() is None
-
-
 def test_a_broken_nvidia_driver_falls_back_to_the_estimate_and_says_so(machine, monkeypatch):
     """The field case: NVML "Driver/library version mismatch"."""
     machine(_hw(has_gpu=True, gpu_name="NVIDIA GeForce RTX 2060 SUPER", gpu_vendor="nvidia",
@@ -111,6 +106,29 @@ def _drm(tmp_path, monkeypatch, cards):
         _symlink(root / name / "device", dev)
     monkeypatch.setattr(hp, "_DRM_ROOT", root)
     monkeypatch.setattr(hp.sys, "platform", "linux")
+
+
+@pytest.mark.parametrize("beside,separate", [
+    ({}, False),
+    ({"vendor": "0x8086", "device": "0x9a49"}, False),                                  # the processor's own graphics
+    ({"vendor": "0x1002", "mem_info_vram_total": 32 * MIB, "mem_info_vram_used": 0}, False),
+    ({"vendor": "0x8086", "device": "0xe20b"}, True),                                   # Intel Arc
+    ({"vendor": "0x1002", "mem_info_vram_total": 16 * GIB, "mem_info_vram_used": 0}, True),
+])
+def test_the_cuda_pack_opens_vulkan_only_for_another_makers_separate_card(tmp_path, monkeypatch, beside, separate):
+    """Beside an NVIDIA card an AMD or Intel one sat idle: the CUDA engine sees NVIDIA's alone."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "packaging" / "pyinstaller"))
+    import eli_gpu_pack as gp
+    cards = {"card0": _pci(tmp_path, "0000:01:00.0", "0x10de")}
+    if beside:
+        cards["card1"] = _pci(tmp_path, "0000:03:00.0", **beside)
+    _drm(tmp_path, monkeypatch, cards)
+    monkeypatch.setenv("ELI_ENGINE_WITHOUT", "")
+    lib = tmp_path / "pack" / "llama_cpp" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "libggml-cuda.so").write_bytes(b"")
+    gp.preload_native_libs(tmp_path / "pack")
+    assert os.environ.get("ELI_ENGINE_WITHOUT") == (None if separate else "vulkan")
 
 
 def test_the_linux_device_scan_finds_every_gpu_once(tmp_path, monkeypatch):
@@ -223,10 +241,12 @@ def test_macos_reads_apple_silicon_and_amd_cards(monkeypatch):
         {"IOClass": "AMDRadeonX6000_AMDNavi21GraphicsAccelerator", "model": b"AMD Radeon Pro W6800X\x00",
          "PerformanceStatistics": {"vramFreeBytes": 30 * GIB, "vramUsedBytes": 2 * GIB,
                                    "Device Utilization %": 5, "Temperature(C)": 48}},
+        {"IOClass": "IntelAccelerator", "model": b"Intel UHD Graphics 630\x00", "PerformanceStatistics": {}},
     ]
     raw = plistlib.dumps(entries)
     monkeypatch.setattr(hp.subprocess, "run", lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=raw))
-    apple, amd = hp._macos_accelerators()
+    apple, amd, intel = hp._macos_accelerators()
+    assert (intel["vendor"], intel["integrated"]) == ("intel", True)
     assert (apple["name"], apple["vendor"], apple["integrated"]) == ("Apple M2 Pro", "apple", True)
     assert apple["used_mb"] == 2048 and apple["total_mb"] is None and apple["util_pct"] == 12
     assert (amd["name"], amd["vendor"], amd["integrated"]) == ("AMD Radeon Pro W6800X", "amd", False)

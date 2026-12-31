@@ -28,6 +28,7 @@ nothing and succeeds.
 from __future__ import annotations
 
 import hashlib
+import platform
 import re
 import shutil
 import sys
@@ -46,6 +47,9 @@ BINDINGS = ("https://github.com/abetlen/llama-cpp-python/archive/12b4de4141a7419
             "c36e3f5e18be4022ce4796b500964878a6440ebe57d0ffc366195c9115715f7e")
 LLAMA_CPP = ("https://github.com/ggml-org/llama.cpp/archive/1579b02545274244eb159d204218d8dfab37baf0.tar.gz",
              "4dbb399c78926173db017bf6305c2293193d6701def327ecb886790ec8016862")
+# Vulkan on macOS (Apache 2.0): what an Intel Mac's engine reaches its card through (_MAC_ENGINE).
+MOLTENVK = ("https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar",
+            "f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e")
 
 _LOAD_BACKENDS = '''
 
@@ -73,7 +77,26 @@ def ggml_backend_load_all_from_path(dir_path: bytes, /):
 
 
 if ggml_backend_reg_count() == 0:
+    if os.name == "nt":  # Windows looks for what a backend needs beside the program, not beside the backend
+        for _needed in ("cudart64*.dll", "cublasLt64*.dll", "cublas64*.dll"):
+            for _found in _base_path.glob(_needed):
+                ctypes.CDLL(str(_found))
+    # MoltenVK, an Intel Mac's way to its card: quiet, and without the Metal feature that ends the program on some cards
+    os.environ.setdefault("MVK_CONFIG_LOG_LEVEL", "1")
+    os.environ.setdefault("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0")
     ggml_backend_load_all_from_path(os.fsencode(_base_path))
+'''
+
+# A graphics library can end the program as it is loaded (a broken driver): with ELI's switch on it is left alone. The
+# CUDA pack has Vulkan's too, for another maker's card beside the NVIDIA one; ELI names it here on every other computer.
+_LOAD_ONE = "bool silent, const char * user_search_path) {\n"
+_LOAD_ONE_OR_NOT = _LOAD_ONE + '''    // ELI (packaging/llama_source.py)
+    const char * processor_only = std::getenv("ELI_DISABLE_GPU_PACK");
+    const char * without = std::getenv("ELI_ENGINE_WITHOUT");
+    if ((processor_only && std::string(processor_only) == "1" && std::string(name) != "cpu" && std::string(name) != "blas") ||
+        (without && std::string(without) == name)) {
+        return nullptr;
+    }
 '''
 
 _INSTALL_BACKENDS = '''
@@ -83,6 +106,57 @@ _INSTALL_BACKENDS = '''
             llama_cpp_python_install_target(${backend})
         endforeach()
     endif()
+    if (APPLE AND GGML_VULKAN AND TARGET ggml-vulkan)
+        # found beside the backend that needs it, never in the folder it was built from
+        set_target_properties(ggml-vulkan PROPERTIES INSTALL_RPATH_USE_LINK_PATH FALSE)
+        install(FILES ${Vulkan_LIBRARY} DESTINATION ${SKBUILD_PLATLIB_DIR}/llama_cpp/lib)
+    endif()
+'''
+
+# One build for every computer of a kind: it carries a CPU backend per processor level and ggml loads the best this
+# processor runs, so nothing is compiled for one computer's processor and dies on another's.
+_APPLE = "    # Architecture detection and settings for Apple platforms\n"
+_EVERY_PROCESSOR = '''    # ELI (packaging/llama_source.py): what a build has unless told otherwise; -DGGML_NATIVE=ON is for this processor alone
+    if (APPLE AND NOT GGML_NATIVE AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")  # every Apple chip runs the M1's instructions
+        set(GGML_NATIVE "OFF" CACHE BOOL "ggml: optimize for this processor")
+        string(APPEND CMAKE_C_FLAGS " -mcpu=apple-m1")
+        string(APPEND CMAKE_CXX_FLAGS " -mcpu=apple-m1")
+    elseif (NOT GGML_NATIVE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|aarch64)$")
+        set(GGML_NATIVE "OFF" CACHE BOOL "ggml: optimize for this processor")
+        set(GGML_BACKEND_DL "ON" CACHE BOOL "ggml: backends as libraries of their own")
+        set(GGML_CPU_ALL_VARIANTS "ON" CACHE BOOL "ggml: a CPU backend per processor level")
+    endif()
+
+'''
+
+# One file per library. A wheel holds no links, so libllama.so, .so.0 and .so.0.0.1 were three copies in it, and
+# llama.cpp's own install folders held three more: the CUDA pack was 1.2 GB for a library of 0.7 GB.
+_TARGET = '''    if(NOT TARGET ${target})
+        return()
+    endif()
+'''
+_ONE_NAME = '''    # ELI (packaging/llama_source.py): one name per library
+    set_property(TARGET ${target} PROPERTY VERSION)
+    set_property(TARGET ${target} PROPERTY SOVERSION)
+'''
+
+# Upstream switches Metal on for every Mac, whatever was asked for. llama.cpp's Metal programs are written for Apple's
+# chips: on an Intel Mac's card they fail or give wrong text. Its card is used through Vulkan instead, which MoltenVK
+# passes to Metal.
+_UPSTREAM_MAC = '''            set(GGML_F16C "OFF" CACHE BOOL "ggml: enable F16C" FORCE)
+        endif()
+
+        # Metal settings (enable for both architectures)
+        set(GGML_METAL "ON" CACHE BOOL "ggml: enable Metal" FORCE)
+'''
+_MAC_ENGINE = '''            set(GGML_F16C "OFF" CACHE BOOL "ggml: enable F16C" FORCE)
+            # ELI (packaging/llama_source.py): a setting given to the build counts, these are what it has without one
+            set(GGML_METAL "OFF" CACHE BOOL "ggml: enable Metal")
+            set(GGML_VULKAN "ON" CACHE BOOL "ggml: use Vulkan")
+            set(Vulkan_LIBRARY "${CMAKE_CURRENT_SOURCE_DIR}/vendor/MoltenVK/libMoltenVK.dylib" CACHE FILEPATH "MoltenVK")
+        endif()
+
+        set(GGML_METAL "ON" CACHE BOOL "ggml: enable Metal")
 '''
 
 # The wheel carries llama.cpp's licence and the licences of what its libraries compile in (libmtmd: xxHash,
@@ -90,9 +164,10 @@ _INSTALL_BACKENDS = '''
 # scikit-build-core copies each match to the wheel's .dist-info/licenses/, under its path here.
 _LICENSE_FILES = (
     'wheel.license-files = ["LICEN[CS]E*", "vendor/llama.cpp/LICENSE", "vendor/llama.cpp/AUTHORS", '
-    '"vendor/llama.cpp/licenses/*", "vendor/llama.cpp/vendor/**/LICEN[CS]E*"]\n')
+    '"vendor/llama.cpp/licenses/*", "vendor/llama.cpp/vendor/**/LICEN[CS]E*", "vendor/MoltenVK/LICENSE"]\n'
+    'wheel.exclude = ["/bin", "/lib"]\n')
 
-# licence files the wheel carries.
+# (file, upstream's text, what this build has there); each has to be found exactly once.
 BINDING_CHANGES = (
     ("llama_cpp/llama_cpp.py", "LLAMA_SESSION_VERSION = 10\n", "LLAMA_SESSION_VERSION = 11\n"),
     ("llama_cpp/llama_cpp.py", "LLAMA_STATE_SEQ_VERSION = 3\n", "LLAMA_STATE_SEQ_VERSION = 4\n"),
@@ -117,6 +192,10 @@ BINDING_CHANGES = (
      "ctypes_function = ctypes_function_for_shared_library(_lib)\n" + _LOAD_BACKENDS),
     ("CMakeLists.txt", "    llama_cpp_python_install_target(ggml-vulkan)\n",
      "    llama_cpp_python_install_target(ggml-vulkan)\n" + _INSTALL_BACKENDS),
+    ("vendor/llama.cpp/ggml/src/ggml-backend-reg.cpp", _LOAD_ONE, _LOAD_ONE_OR_NOT),
+    ("CMakeLists.txt", _TARGET, _TARGET + _ONE_NAME),
+    ("CMakeLists.txt", _APPLE, _EVERY_PROCESSOR + _APPLE),
+    ("CMakeLists.txt", _UPSTREAM_MAC, _MAC_ENGINE),
     ("pyproject.toml", 'wheel.packages = ["llama_cpp"]\n', 'wheel.packages = ["llama_cpp"]\n' + _LICENSE_FILES),
 )
 
@@ -195,6 +274,21 @@ def _fetch(source: tuple, into: Path) -> None:
     top.rename(into)
     shutil.rmtree(unpacked)
     archive.unlink()
+
+
+def intel_mac() -> bool:
+    return sys.platform == "darwin" and platform.machine() == "x86_64"
+
+
+def add_moltenvk(root: Path) -> None:
+    """MoltenVK's library and licence into the source tree, where _MAC_ENGINE has the build look for them."""
+    whole = root / "vendor" / "MoltenVK.whole"
+    _fetch(MOLTENVK, whole)
+    into = root / "vendor" / "MoltenVK"
+    into.mkdir()
+    shutil.copy2(whole / "MoltenVK" / "dynamic" / "dylib" / "macOS" / "libMoltenVK.dylib", into)
+    shutil.copy2(whole / "LICENSE", into)
+    shutil.rmtree(whole)
 
 
 def _unpack(archive: Path, dest: Path) -> None:
@@ -525,6 +619,8 @@ def prepare(dest: Path) -> Path:
     if vendor.exists():
         shutil.rmtree(vendor)
     _fetch(LLAMA_CPP, vendor)
+    if intel_mac():
+        add_moltenvk(root)
     apply_binding_changes(root)
     problems = check_bindings(root, [root / d for d in SOURCE_HEADER_DIRS])
     problems += [f"the load planner reads a log line this llama.cpp does not write: {f}"

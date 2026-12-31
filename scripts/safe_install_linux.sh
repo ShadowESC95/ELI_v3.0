@@ -75,7 +75,7 @@ if [ "$SKIP_DEPS" -eq 0 ]; then
   fi
 else
   # ELI and what it cannot run without; [full] would ask for ELI's own llama-cpp-python, which only
-  # install.sh or `scripts/eli_env.py llama` builds.
+  # install.sh or `scripts/eli_env.py llama` installs.
   info "Skipping dependency install (--skip-deps)"
   python -m pip install -e . 2>/dev/null || true
 fi

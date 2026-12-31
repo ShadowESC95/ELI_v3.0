@@ -114,7 +114,7 @@ answers, and a build with a package or library whose source it cannot find is no
 | Component | License | Notes |
 |---|---|---|
 | **PySide6** (Qt GUI) | LGPL-3.0 | Canonical Qt binding for packaged ELI |
-| **llama-cpp-python** | MIT | GGUF inference; built with llama.cpp (MIT; libmtmd compiles in xxHash, BSD-2-Clause) v1.1.1 by `packaging/llama_source.py` as 0.3.38.3, whose wheel carries llama.cpp's `LICENSE`, `AUTHORS` and the licences of what it compiles in |
+| **llama-cpp-python** | MIT | GGUF inference; built with llama.cpp (MIT; libmtmd compiles in xxHash, BSD-2-Clause) v1.1.1 by `packaging/llama_source.py` as 0.3.38.4, whose wheel carries llama.cpp's `LICENSE`, `AUTHORS` and the licences of what it compiles in. On an Intel Mac it holds **MoltenVK** (Apache-2.0) |
 | **faiss-cpu** | MIT | Vector memory index |
 | **faster-whisper** (+ ctranslate2, tokenizers) | MIT | Local speech-to-text. It declares **PyAV**, which no release carries and no installer keeps: PyAV's wheels (BSD-3-Clause) link **x264 and x265 (GPL-2.0)** into their FFmpeg on every platform. ELI decodes a recording itself (WAV, FLAC, Ogg, MP3 through libsndfile; anything else through the system's own `ffmpeg` program when it has one) and hands faster-whisper the samples |
 | **SpeechRecognition** | BSD-3-Clause; its package also holds **FLAC encoder programs (GPL-2.0)** and CMU Sphinx's English model (BSD-style) | The microphone and the end of a phrase. The FLAC programs run only for its online recognisers, which ELI never calls; every build, wheelhouse and installer leaves them out (`packaging/gpl_sources.py`, LEFT_OUT_FILES) |

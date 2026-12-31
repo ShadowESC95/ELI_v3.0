@@ -716,6 +716,7 @@ NATIVE_LIBRARIES: Tuple[NativeFamily, ...] = (
                  "Intel OpenMP runtime", words=("intel openmp",),
                  notice=("intel-openmp/LICENSE.txt", "intel-openmp/third-party-programs.txt")),
     NativeFamily(r"^(?:lib)?(?:llama|ggml|mtmd)(?:[-.]|$)", "MIT", PERMISSIVE, "llama.cpp", words=("ggml",)),
+    NativeFamily(r"^libMoltenVK\.", "Apache-2.0", PERMISSIVE, "MoltenVK"),
     NativeFamily(r"^(?:lib)?(?:X11|Xau|Xdmcp|xcb|xkbcommon)(?:[-.]|$)", "MIT", PERMISSIVE, "X.Org",
                  words=("xcb", "libx11", "xau", "xkbcommon", "x.org")),
     NativeFamily(r"^(?:lib)?(?:webp\w*|sharpyuv)(?:[-.]|$)", "BSD-3-Clause", PERMISSIVE, "libwebp", words=("webp",)),

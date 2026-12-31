@@ -9,25 +9,7 @@ import pytest
 
 from eli.cognition import chat_template as ct, model_output_tokens as mot
 from eli.core import gguf_sizes as gs
-
-
-def _string(s):
-    b = s.encode()
-    return struct.pack("<Q", len(b)) + b
-
-
-def _gguf(path, meta, tensors=()):
-    out = b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", len(tensors)) + struct.pack("<Q", len(meta))
-    for k, v in meta.items():
-        out += _string(k)
-        out += struct.pack("<I", 4) + struct.pack("<I", v) if isinstance(v, int) else struct.pack("<I", 8) + _string(v)
-    offset = 0
-    for name, size in tensors:
-        out += _string(name) + struct.pack("<I", 1) + struct.pack("<Q", size) + struct.pack("<I", 0) + struct.pack("<Q", offset)
-        offset += size
-    out += b"\0" * (-len(out) % 32) + b"\0" * offset
-    path.write_bytes(out)
-    return path
+from eli.core.gguf_file import tiny_llama, write as _gguf
 
 
 @pytest.mark.parametrize("source, folded, parts", [
@@ -74,8 +56,7 @@ def test_the_models_own_control_tokens_never_reach_the_reply():
 
 def test_a_models_vocabulary_is_walked_once_not_for_every_prompt(tmp_path):
     from llama_cpp import Llama
-    from tests._tiny_embedder import write
-    one, other = (Llama(str(write(tmp_path / f"m{n}.gguf")), vocab_only=True, verbose=False) for n in "12")
+    one, other = (Llama(str(tiny_llama(tmp_path / f"m{n}.gguf")), vocab_only=True, verbose=False) for n in "12")
     walked = []
     for llm in (one, other):
         llm._model.token_get_attr = lambda token, real=llm._model.token_get_attr, llm=llm: (walked.append(llm), real(token))[1]
@@ -90,8 +71,8 @@ def test_a_models_vocabulary_is_walked_once_not_for_every_prompt(tmp_path):
 
 def test_a_split_model_is_one_model_of_all_its_parts(tmp_path):
     first = _gguf(tmp_path / "m-00001-of-00002.gguf", {"general.architecture": "newarch", "newarch.block_count": 2},
-                  [("blk.0.attn.weight", 64), ("token_embd.weight", 32)])
-    later = _gguf(tmp_path / "m-00002-of-00002.gguf", {}, [("blk.1.ffn_up_exps.weight", 640), ("output.weight", 32)])
+                  {"blk.0.attn.weight": 64, "token_embd.weight": 32})
+    later = _gguf(tmp_path / "m-00002-of-00002.gguf", {}, {"blk.1.ffn_up_exps.weight": 640, "output.weight": 32})
     assert gs.model_parts(later) == [first, later] and gs.first_part(later) == first
     assert gs.is_later_part(later) and not gs.is_later_part(first)
     assert gs.model_bytes(first) == first.stat().st_size + later.stat().st_size

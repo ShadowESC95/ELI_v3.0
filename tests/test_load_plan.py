@@ -330,6 +330,31 @@ def test_a_plan_for_choices_since_changed_stops_at_its_next_simulation(machine):
     assert load_plan.plan(_req()) is not None, "outside it, planning is as before"
 
 
+def test_a_card_that_shares_the_computers_ram_is_planned_within_it(machine, monkeypatch):
+    """An M-chip Mac, an integrated GPU: the card's part and RAM's part were planned as if they were two memories."""
+    apple = load_plan._device(0, load_plan._TYPE_GPU, "MTL0", "Apple M5 Max", 20000, 27000, ram_mb=1500)
+    assert (apple.free_mb, apple.integrated) == (1500, True)
+    assert load_plan._device(0, load_plan._TYPE_GPU, "Vulkan0", "Card", 20000, 24000, ram_mb=1500).free_mb == 20000
+    monkeypatch.setattr(load_plan, "devices", lambda: [apple])
+    monkeypatch.setattr(hp, "cpu_ram_budget_mb", lambda *a, **k: 1500)
+    p = load_plan.plan(_req())
+    kept_out = p.host_mb - sum(gguf_sizes.weights("m.gguf").block_bytes) / MIB * (1 - min(p.n_gpu_layers, BLOCKS) / BLOCKS)
+    assert p.n_gpu_layers > 0 and sum(p.use_mb.values()) + max(0.0, kept_out) <= 1500
+
+
+@pytest.mark.parametrize("found,onto", [
+    ([("CUDA0", 1, "0000:01:00.0"), ("Vulkan0", 1, "0000:01:00.0"), ("Vulkan1", 1, "0000:03:00.0"), ("Vulkan2", 2, "0000:00:02.0")],
+     "CUDA0 Vulkan1"),
+    ([("Vulkan0", 1, ""), ("Vulkan1", 1, "")], "Vulkan0 Vulkan1"),
+    ([("CPU", 0, ""), ("Vulkan0", 2, "0000:00:02.0")], "Vulkan0"),
+    ([("CPU", 0, "")], ""),
+])
+def test_the_cards_are_the_ones_llama_cpp_loads_onto(found, onto):
+    """An NVIDIA card is seen by CUDA and by Vulkan where an AMD or Intel card stands beside it."""
+    cards = [load_plan.ggml_backend_dev_props(name=n.encode(), type=kind, device_id=at.encode() or None) for n, kind, at in found]
+    assert " ".join(c.name.decode() for c in load_plan._loaded_onto(cards)) == onto
+
+
 def test_the_same_request_is_planned_once_while_the_memory_stands(machine, tmp_path):
     """The preview, the hardware tuner and the load each planned the same request: three searches,
     about 40 s each for Inkling 2 Mini. A plan stands while free memory on every card has moved by less

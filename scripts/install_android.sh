@@ -45,7 +45,7 @@ PYV="$VENV/bin/python"
 # source packaging/llama_source.py prepares, as on every other system (scripts/eli_env.py llama).
 echo "[..] Installing llama-cpp-python (CPU, source build — may take a while)..."
 eli_progress llama 35 "Building llama-cpp-python (CPU)"
-"$PYV" "$SCRIPT_DIR/scripts/eli_env.py" llama "$SCRIPT_DIR" --quiet || \
+"$PYV" "$SCRIPT_DIR/scripts/eli_env.py" llama "$SCRIPT_DIR" --build --cpu-only --quiet || \
     echo "[WARN] llama-cpp-python was not installed (why is said above) — fix that and run: $PYV $SCRIPT_DIR/scripts/eli_env.py llama $SCRIPT_DIR"
 eli_progress llama 55 "Inference engine ready"
 

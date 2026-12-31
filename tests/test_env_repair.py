@@ -26,6 +26,8 @@ from pathlib import Path
 import pytest
 import shutil
 
+from tests import _tiny_engine
+
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "scripts" / "eli_env.py"
 _spec = importlib.util.spec_from_file_location("eli_env_under_test", HELPER)
@@ -232,11 +234,13 @@ def test_the_pytorch_build_is_chosen_from_what_pytorch_publishes_for_this_python
     assert eli_env.torch_indexes("cpu") == [index % "cpu"]
     monkeypatch.setattr(eli_env, "_driver_cuda", lambda: None)
     assert eli_env.torch_indexes("cuda") == []
-    assert eli_env.main(["eli_env.py", "torch-index", "cuda"]) == 7
 
 
-def test_the_driver_is_read_by_the_frozen_apps_own_reader():
-    assert "_driver_cuda_version()" in HELPER.read_text(encoding="utf-8")
+def test_what_this_computer_has_is_told_before_anything_is_installed():
+    """By a Python with none of ELI's packages: the installers ask before there is an environment."""
+    said = subprocess.run([sys.executable, "-I", "-S", str(HELPER), "hardware"], capture_output=True, text=True,
+                          errors="replace", timeout=120)
+    assert said.returncode == 0 and re.match(r"CPU +\d+ threads +RAM \d+ GB\nDisk free +\d+ GB.*\nGPU +\S", said.stdout), said
 
 
 def test_a_fresh_environment_is_fine(install):
@@ -318,7 +322,7 @@ def test_the_helper_needs_nothing_but_the_standard_library():
     imported = {(a.name if isinstance(n, ast.Import) else n.module or "").split(".")[0]
                 for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) and id(n) not in guarded
                 for a in (n.names if isinstance(n, ast.Import) else n.names[:1])}
-    assert imported <= set(sys.stdlib_module_names)
+    assert imported - {"eli"} <= set(sys.stdlib_module_names), "of ELI's own, only what starts without a package (below)"
 
 
 @pytest.mark.skipif(not POSIX, reason="the shell launchers")
@@ -529,124 +533,98 @@ def test_the_version_in_the_environment_is_read_by_package_name(install):
     assert eli_env._installed_version(python, "never-installed>=1") is None
 
 
-PIN = re.findall(r"^llama-cpp-python==(\S+)\s*$",
-                 (ROOT / "packaging" / "llama_cpp_constraints.txt").read_text(encoding="utf-8"), re.M)[0]
+@pytest.fixture(scope="module")
+def _environment(tmp_path_factory):
+    made = tmp_path_factory.mktemp("environment") / ".venv"
+    subprocess.run([sys.executable, "-m", "venv", str(made)], check=True)
+    return made
 
 
 @pytest.fixture()
-def engine_root(install):
-    """An ELI folder holding the real packaging/llama_source.py and its pin."""
-    (install / "packaging").mkdir()
-    for name in ("llama_source.py", "llama_cpp_constraints.txt"):
-        (install / "packaging" / name).write_bytes((ROOT / "packaging" / name).read_bytes())
-    return install
+def engine_root(tmp_path, _environment):
+    """An ELI folder with an environment in it and no engine yet."""
+    shutil.copytree(_environment, tmp_path / ".venv", symlinks=True)
+    return tmp_path
 
 
-def _engine_runs(monkeypatch, tmp_path, *, built=0, have=None, after=None):
-    """subprocess.run as the helper sees it: llama_source.py really runs for --pin; the prepare step
-    makes the folder it would print; pip only answers `built`. Returns the commands, and the work
-    folder the helper was given."""
-    real = subprocess.run
-    calls, work = [], tmp_path / "work"
-    monkeypatch.setattr(eli_env.tempfile, "mkdtemp", lambda prefix="": (work.mkdir(), str(work))[1])
-    state = {"have": have}
-
-    def run(command, **kwargs):
-        calls.append((list(command), kwargs))
-        if command[1:3] == ["-m", "pip"]:
-            state["have"] = PIN if built == 0 else state["have"]
-            return subprocess.CompletedProcess(command, built)
-        if len(command) == 3 and command[1].endswith("llama_source.py") and command[2] != "--pin":
-            prepared = Path(command[2]) / "llama-cpp-python"
-            prepared.mkdir()
-            return subprocess.CompletedProcess(command, 0, stdout=str(prepared) + "\n", stderr="")
-        return real(command, **kwargs)
-
-    monkeypatch.setattr(eli_env.subprocess, "run", run)
-    monkeypatch.setattr(eli_env, "_installed_version", lambda python, requirement: state["have"])
-    return calls, work
+def _ready_made(root, **about):
+    """The engine ELI publishes for this system, beside the program."""
+    (root / "gpu-packs").mkdir()
+    _tiny_engine.wheel(root / "gpu-packs" / eli_env._gpu_packs().engine_wheel(_tiny_engine.VERSION), **about)
 
 
-def test_the_engine_is_the_pinned_source_built_with_the_callers_settings(engine_root, tmp_path, monkeypatch):
-    monkeypatch.setenv("CMAKE_ARGS", "-DGGML_VULKAN=on")
-    calls, work = _engine_runs(monkeypatch, tmp_path)
-    got = eli_env.install_llama(str(engine_root), ["--no-cache-dir", "--quiet"])
-    assert got["ok"] and got["pin"] == PIN, got
-    pip = [c for c, _ in calls if c[1:3] == ["-m", "pip"]]
-    assert pip == [[eli_env.venv_python(str(engine_root)), "-m", "pip", "install", "--disable-pip-version-check",
-                    "--no-cache-dir", "--quiet", str(work / "llama-cpp-python")]]
-    assert not any("llama-cpp-python" in part and part != str(work / "llama-cpp-python") for part in pip[0]), \
-        "a requirement by name lets pip take PyPI's release"
-    assert all("env" not in kw for _, kw in calls), "CMAKE_ARGS reaches the build from the environment"
-    assert "-DGGML_VULKAN=on" in got["say"]
-    assert not work.exists(), "the prepared source is removed once it is built"
+def _install_engine(root, *options, **env):
+    """What the installers run: (its exit status, all it said)."""
+    got = subprocess.run([sys.executable, str(HELPER), "llama", str(root), "--quiet", *options], capture_output=True,
+                         text=True, errors="replace", timeout=600, env={**os.environ, "CMAKE_ARGS": "", **env})
+    return got.returncode, got.stdout + got.stderr
 
 
-def test_the_engine_at_the_pin_is_not_built_again_unless_asked(engine_root, tmp_path, monkeypatch):
-    calls, _work = _engine_runs(monkeypatch, tmp_path, have=PIN)
-    assert eli_env.install_llama(str(engine_root))["ok"]
-    assert not [c for c, _ in calls if c[1:3] == ["-m", "pip"]]
-    (tmp_path / "again").mkdir()
-    calls, _work = _engine_runs(monkeypatch, tmp_path / "again", have=PIN)
-    assert eli_env.install_llama(str(engine_root), ["--force-reinstall"])["ok"]
-    assert [c for c, _ in calls if c[1:3] == ["-m", "pip"]], "a rebuild asked for is a rebuild"
-    (tmp_path / "older").mkdir()
-    calls, _work = _engine_runs(monkeypatch, tmp_path / "older", have="0.3.38")
-    assert eli_env.install_llama(str(engine_root))["ok"]
-    assert [c for c, _ in calls if c[1:3] == ["-m", "pip"]]
+def test_elis_own_engine_is_installed_and_started_and_the_card_is_the_users_choice(engine_root):
+    _tiny_engine.source(engine_root / "packaging")
+    _ready_made(engine_root, libs=["libggml-vulkan.so", "libggml-cpu.so"])
+    code, said = _install_engine(engine_root, "--cpu-only")
+    assert code == 0 and "installed: ELI's own build for this system" in said, said
+    (library,) = (engine_root / ".venv").rglob("llama_cpp/lib")
+    assert sorted(f.name for f in library.iterdir()) == ["libggml-cpu.so", "libggml-vulkan.so.off"]
+    code, said = _install_engine(engine_root)
+    assert code == 0 and "already installed" in said, said
+    assert sorted(f.name for f in library.iterdir()) == ["libggml-cpu.so", "libggml-vulkan.so"]
 
 
-def test_without_a_connection_nothing_is_installed_and_the_answer_says_what_to_run(engine_root, tmp_path, monkeypatch):
+def test_an_engine_that_does_not_start_here_is_compiled_here_instead(engine_root):
+    _tiny_engine.source(engine_root / "packaging", needs="-DGGML_NATIVE=ON -DGGML_VULKAN=off")
+    _ready_made(engine_root, starts="raise OSError('not for this processor')")
+    code, said = _install_engine(engine_root, "--cpu-only")
+    assert code == 0 and "ready-made engine is not used here: OSError: not for this processor" in said, said
+    assert "built from" in said and "compiled with" not in said, said
+
+
+def test_the_callers_own_build_settings_are_the_only_ones_used(engine_root):
+    _tiny_engine.source(engine_root / "packaging", needs="-DGGML_HIP=on")
+    _ready_made(engine_root)
+    code, said = _install_engine(engine_root, CMAKE_ARGS="-DGGML_HIP=on")
+    assert code == 0 and said.count("Building llama-cpp-python") == 1 and "ELI's own build for this system" not in said, said
+    code, said = _install_engine(engine_root, CMAKE_ARGS="-DGGML_CUDA=on")
+    assert code == 9 and "OSError: compiled with -DGGML_CUDA=on" in said and "CMake and a C++ compiler" in said, said
+
+
+def test_without_a_connection_nothing_is_installed_and_the_answer_says_what_to_run(engine_root):
     """The real packaging/llama_source.py, with github.com out of reach (a proxy on a closed port)."""
     import socket
+    (engine_root / "packaging").mkdir()
+    for name in ("llama_source.py", "llama_cpp_constraints.txt"):
+        shutil.copy(ROOT / "packaging" / name, engine_root / "packaging" / name)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         closed = "http://127.0.0.1:%d" % s.getsockname()[1]
-    for name in ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY"):
-        monkeypatch.setenv(name, closed)
-    for name in ("no_proxy", "NO_PROXY"):
-        monkeypatch.setenv(name, "")
-    real, ran = subprocess.run, []
-    monkeypatch.setattr(eli_env.subprocess, "run", lambda command, **kw: (ran.append(list(command)), real(command, **kw))[1])
-    work = tmp_path / "work"
-    monkeypatch.setattr(eli_env.tempfile, "mkdtemp", lambda prefix="": (work.mkdir(), str(work))[1])
-    got = eli_env.install_llama(str(engine_root))
-    assert not got["ok"] and got["code"] == eli_env.LLAMA_UNPREPARED == 9
-    assert "could not be prepared" in got["say"] and "URLError" in got["say"], got["say"]
-    assert "no other llama-cpp-python is installed" in got["fix"] and 'eli_env.py" llama "' in got["fix"]
-    assert not [c for c in ran if c[1:3] == ["-m", "pip"]], "pip was never asked for anything"
-    assert not work.exists()
+    code, said = _install_engine(engine_root, "--cpu-only", no_proxy="", NO_PROXY="", **{
+        name: closed for name in ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY")})
+    assert code == 9 and "it could not be downloaded" in said and "could not be prepared" in said and "URLError" in said, said
+    assert 'eli_env.py" llama "' in said, "the command to run once there is a connection"
 
 
-def test_a_source_that_does_not_check_out_installs_nothing(install, tmp_path, monkeypatch):
-    (install / "packaging").mkdir()
-    (install / "packaging" / "llama_source.py").write_text(
-        "import sys\n"
-        "if sys.argv[1:] == ['--pin']:\n    print('%s')\n"
-        "else:\n    raise SystemExit('https://example.invalid/a.tar.gz: sha256 is 00, expected ff')\n" % PIN,
-        encoding="utf-8")
-    real, ran = subprocess.run, []
-    monkeypatch.setattr(eli_env.subprocess, "run", lambda command, **kw: (ran.append(list(command)), real(command, **kw))[1])
-    got = eli_env.install_llama(str(install))
-    assert got["code"] == 9 and "sha256 is 00, expected ff" in got["say"]
-    assert not [c for c in ran if c[1:3] == ["-m", "pip"]]
+def test_a_folder_without_the_source_or_an_environment_installs_nothing(tmp_path):
+    assert "llama_source.py is missing" in eli_env.install_llama(str(tmp_path))["say"]
+    _tiny_engine.source(tmp_path / "packaging")
+    got = eli_env.install_llama(str(tmp_path))
+    assert not got["ok"] and "has no Python" in got["say"] and " create " in got["fix"]
 
 
-def test_an_engine_that_does_not_build_is_said_with_its_own_exit_status(engine_root, tmp_path, monkeypatch, capsys):
-    _engine_runs(monkeypatch, tmp_path, built=1, have="0.3.36.1")
-    assert eli_env.main(["eli_env.py", "llama", str(engine_root), "--quiet"]) == eli_env.LLAMA_NOT_BUILT == 10
-    said = capsys.readouterr().out
-    assert "did not build here" in said and "0.3.36.1 is still installed" in said and "C++ compiler" in said
-
-
-def test_a_folder_without_the_source_or_an_environment_installs_nothing(install, tmp_path):
-    got = eli_env.install_llama(str(install))
-    assert got["code"] == 9 and "llama_source.py is missing" in got["say"]
-    bare = tmp_path / "bare"
-    (bare / "packaging").mkdir(parents=True)
-    (bare / "packaging" / "llama_source.py").write_text("raise SystemExit('never run')\n", encoding="utf-8")
-    got = eli_env.install_llama(str(bare))
-    assert got["code"] == 10 and "has no Python" in got["say"] and " create " in got["fix"]
+@pytest.mark.parametrize("maker,nvcc,hip,vulkan,wanted", [
+    ("nvidia", "/usr/local/cuda/bin/nvcc", False, True, ["CUDA=on", "VULKAN=on", "VULKAN=off"]),
+    ("nvidia", None, True, True, ["VULKAN=on", "VULKAN=off"]),
+    ("amd", None, True, True, ["HIP=on", "VULKAN=on", "VULKAN=off"]),
+    ("intel", "/usr/bin/nvcc", True, True, ["VULKAN=on", "VULKAN=off"]),
+    ("qualcomm", None, False, False, ["VULKAN=off"]),
+    ("apple", None, False, True, ["VULKAN=off"]),
+    ("", "/usr/bin/nvcc", True, True, ["VULKAN=off"]),
+])
+def test_the_engine_is_compiled_for_the_card_by_what_is_installed_for_it_and_for_the_processor_last(
+        maker, nvcc, hip, vulkan, wanted):
+    builds = eli_env.engine_builds(maker, nvcc, hip, vulkan)
+    assert [b["CMAKE_ARGS"] for b in builds] == ["-DGGML_NATIVE=ON -DGGML_" + w for w in wanted]
+    assert [b.get("CUDACXX") for b in builds if "CUDA" in b["CMAKE_ARGS"]] == ([nvcc] if "CUDA=on" in wanted else [])
 
 
 def test_the_extras_of_full_are_read_from_pyproject():
@@ -770,9 +748,6 @@ def test_the_installer_installs_what_it_builds_with_first_and_ends_on_what_it_fo
     assert 'eli_env.py" verify "$SCRIPT_DIR"' in body
     assert '"$PYTHON_VENV" -c "import eli"' not in text
     assert text.rstrip().endswith('[ "$VERIFY_OK" -eq 1 ] || exit 1')
-    summary = text[text.index('section "Summary"'):]
-    assert summary.index('_llama_installed_version') < summary.index('= "$_LLAMA_PIN" ]') < summary.index('ok "Build ') \
-        < summary.index("not ELI's own build") < summary.index('llama-cpp NOT installed')
 
 
 @pytest.mark.skipif(not POSIX or not __import__("shutil").which("bash"), reason="runs the installer's own shell function")

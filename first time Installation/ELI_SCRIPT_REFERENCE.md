@@ -18,7 +18,7 @@
 
 **Wizard core (hard-fail):** env, llama, DB, nomic, Kokoro/Whisper, chat GGUF.  
 **Best-effort:** OS tools (mpv, tesseract, …).  
-**Policy:** `eli.setup.hardware_policy` — GPU on NVIDIA/AMD/Arc/Metal; CPU on Iris Xe / ≤8 GB / no dGPU.
+**Hardware:** `scripts/eli_env.py` picks PyTorch's build and ELI's engine for the card found (NVIDIA, AMD, Intel, Qualcomm, Apple, integrated ones too); the processor alone without one, or with `--cpu-only`.
 - **Shell env fix** (`scripts/fix_eli_shell_env.sh`): clears stale `alias eli=` / `ELI_PROJECT_ROOT` when multiple checkouts coexist; wired from `install.sh` post-install.
 - **Installation docs** (`first time Installation/INSTALLATION_GUIDE.md`): complete beginner guide to every install script and priority order.
 
@@ -611,7 +611,7 @@ Backends: NVIDIA (CUDA) and AMD/Intel/Qualcomm (Vulkan) from ELI v3's own `gpu-p
 
 ## 8. `eli/` Package Map
 
-The `eli/` package: **664 Python modules** in **25 packages**, each with what its file says it is for.
+The `eli/` package: **665 Python modules** in **25 packages**, each with what its file says it is for.
 
 ### `eli/` itself
 
@@ -717,16 +717,18 @@ The `eli/` package: **664 Python modules** in **25 packages**, each with what it
 - `contracts/__init__.py`: Package marker.
 - `contracts/grounded_control.py`: Grounded-control synthesis guard for ELI.
 
-### `core/` (34)
+### `core/` (37)
 
 - `core/__init__.py`: Package marker.
 - `core/calculator.py`: ELI's one calculator: the Labs tab, the CALCULATE action, the sums in a message and the figures of a task are all worked out here.
+- `core/card_check.py`: Whether each graphics card here gives the answers the processor gives, found out once per engine build and driver.
 - `core/cognition_tunables.py`: Central registry of user-tunable cognition / knowledge-gathering parameters.
 - `core/confidence.py`: The one confidence-score to label mapping.
 - `core/config.py`: Configuration manager for ELI - thin shim over runtime_settings.
 - `core/crisis_guard.py`: Crisis / self-harm detection — STT-robust, punctuation- and grammar-agnostic.
 - `core/dag.py`: Generic directed-acyclic-graph engine — shared scheduling primitive.
 - `core/full_control.py`: ELI Full Control — a single master override that lifts ELI's safety barriers.
+- `core/gguf_file.py`: GGUF files written here: the small model the card check runs (eli.core.card_check) and the ones the tests load. eli.core.gguf_sizes reads them.
 - `core/gguf_sizes.py`: What a GGUF model costs in memory, read from the file and corrected by what llama.cpp reports.
 - `core/gpu_pack_runtime.py`: Activate the optional GPU pack before llama_cpp is imported (AppImage/portable).
 - `core/grounding.py`: Single source of truth for grounded-query detection: does a query need evidence from source files, memory or the runtime?
@@ -734,7 +736,7 @@ The `eli/` package: **664 Python modules** in **25 packages**, each with what it
 - `core/host_env.py`: The environment a program ELI starts should see: the machine's own, not the bundle's.
 - `core/init_data.py`: First-run data initialiser: build every table of every store up front, with no personal rows.
 - `core/legacy_paths.py`: `latest_existing_path`, `migrate_text_file`
-- `core/llama_cpu_compat.py`: CPU compatibility for llama-cpp-python — parity with GPU probe/fallback policy.
+- `core/llama_cpu_compat.py`: Whether the inference engine starts on this computer, and in plain words why not when it does not.
 - `core/load_plan.py`: What a model loads with on this machine, and where each part of it goes, measured before it loads.
 - `core/mem_units.py`: One place to turn bytes into the memory/model-size figures ELI reports and compares.
 - `core/memory_reset.py`: ELI memory / identity factory-reset — reusable core.
@@ -769,7 +771,7 @@ The `eli/` package: **664 Python modules** in **25 packages**, each with what it
 - `editions/research/__init__.py`: ELI Research edition pack.
 - `editions/vr/__init__.py`: ELI VR edition pack.
 
-### `execution/` (96)
+### `execution/` (97)
 
 - `execution/__init__.py`: Package marker.
 - `execution/app_aliases.py`: Speech-damage layer for app names, on top of the cross-platform resolver.
@@ -814,7 +816,7 @@ The `eli/` package: **664 Python modules** in **25 packages**, each with what it
 - `execution/effectors/system_intel.py`: System-intel effector: what a GPU reading means, as facts (gpu_use_facts).
 - `execution/effectors/system_open.py`: System-open effector — open settings panels, browser, file manager, media hub.
 - `execution/effectors/tasks.py`: Tasks effector: LIST_TASKS, CANCEL_TASK, RESCHEDULE_TASK, answered from the live pool via `eli.runtime.task_admin` (the GUI Tasks tab's path).
-- `execution/effectors/thinking.py`: WORK_OUT: a step of ELI's own work that is thought and nothing else (which came second, what rule the numbers follow).
+- `execution/effectors/thinking.py`: A step of ELI's own work that is thought and nothing else: which came second, what rule the numbers follow, who is upset.
 - `execution/effectors/timers.py`: Timers effector: SET_ALARM, SET_TIMER, TIMER_STATUS.
 - `execution/effectors/tts_speech.py`: TTS / speech effector: the SPEAK action.
 - `execution/effectors/voice_input.py`: Voice-input effector — DICTATE, LISTEN_FOR_COMMAND, STT/VOICE diagnostics.
@@ -1259,11 +1261,10 @@ The `eli/` package: **664 Python modules** in **25 packages**, each with what it
 - `runtime/ways.py`: Ways: how ELI got something done before, so that it does the like again that way.
 - `runtime/web_answer_check.py`: A reply that denies what a web search just found.
 
-### `setup/` (9)
+### `setup/` (8)
 
 - `setup/__init__.py`: ELI's installer and first-run setup: python -m eli.setup.
 - `setup/__main__.py`: Entry: python -m eli.setup [--launch] [--status] [--full-install]
-- `setup/hardware_policy.py`: Install-time accelerator inventory and CPU-only recommendation.
 - `setup/install_backend.py`: Cross-platform install backend — streams install.sh / install.ps1 into GUI progress.
 - `setup/install_messages.py`: Curated installer copy — ELI voice: direct, dry, nerdy, occasionally a pisstaker.
 - `setup/platform_profile.py`: Install-time platform detection — routes GUI, headless, and Android profiles.
@@ -1309,7 +1310,7 @@ The `eli/` package: **664 Python modules** in **25 packages**, each with what it
 ### `utils/` (7)
 
 - `utils/__init__.py`: Package marker.
-- `utils/jsonio.py`: Small tolerant JSON readers shared across the runtime.
+- `utils/jsonio.py`: Small JSON files: read tolerantly, written whole or not at all.
 - `utils/log.py`: eli.utils.log — Central ELI logger factory.
 - `utils/native_io.py`: Silence stderr written by C extensions, at the file-descriptor level.
 - `utils/platform_compat.py`: Cross-platform compatibility layer for ELI.

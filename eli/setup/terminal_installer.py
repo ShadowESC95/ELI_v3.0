@@ -115,28 +115,19 @@ def core_install_complete(root: Path) -> bool:
         return False
     root = Path(root).resolve()
     probe = (
-        "import sys\n"
-        "from pathlib import Path\n"
-        f"root = Path({str(root)!r}).resolve()\n"
-        "venv = root / '.venv'\n"
-        "import eli, llama_cpp, requests\n"
-        "def under(p, base):\n"
-        "    try:\n"
-        "        Path(p).resolve().relative_to(base.resolve())\n"
-        "        return True\n"
-        "    except Exception:\n"
-        "        return False\n"
-        "eli_f = Path(eli.__file__).resolve()\n"
-        "llama_f = Path(llama_cpp.__file__).resolve()\n"
-        "if not under(eli_f, root):\n"
-        "    raise SystemExit('eli outside checkout: ' + str(eli_f))\n"
-        "if not under(llama_f, venv):\n"
-        "    raise SystemExit('llama_cpp outside .venv: ' + str(llama_f))\n"
-        "from llama_cpp import llama_cpp as _lc\n"
-        "_lc.llama_backend_init()\n"
+        "import importlib.util, pathlib, sys\n"
+        "import eli, requests\n"
+        "from eli.core.llama_cpu_compat import runtime_smoke_test\n"
+        "root = pathlib.Path(sys.argv[1])\n"
+        "engine = importlib.util.find_spec('llama_cpp')\n"
+        "for file, place in ((eli.__file__, root), (engine and engine.origin or '', root / '.venv')):\n"
+        "    if not pathlib.Path(file).resolve().is_relative_to(place.resolve()):\n"
+        "        raise SystemExit(f'{file} is not in {place}')\n"
+        "ok, why = runtime_smoke_test()\n"
+        "raise SystemExit(0 if ok else why)\n"
     )
     env = dict(os.environ, ELI_PROJECT_ROOT=str(root), PYTHONPATH=str(root), VIRTUAL_ENV=str(root / ".venv"))
-    return subprocess.run([str(py), "-c", probe], cwd=str(root), env=env, capture_output=True,
+    return subprocess.run([str(py), "-c", probe, str(root)], cwd=str(root), env=env, capture_output=True,
                           stdin=subprocess.DEVNULL).returncode == 0
 
 

@@ -35,7 +35,7 @@ internals), with live counts for each layer.
 | `claims.py` | 974 | dated claims about the user: valid-from and valid-to, learned-at, supersession |
 | `unified_retrieval.py` | 468 | the orchestrator stages consume `retrieve_for_turn` through it; formats the verified-memory block and the period log |
 | `document_index.py` | 963 | every document ELI has read, stored whole and searched by passage |
-| `vector_store.py` | 994 | FAISS index, embedder, tombstones |
+| `vector_store.py` | 996 | FAISS index, embedder, tombstones |
 | `knowledge_graph.py` | 812 | entity and relation graph |
 | `interest.py`, `salience.py` | 158, 289 | the user's interest by topic; surprise raising a memory's importance |
 | `system_index.py` | 268 | indexed apps, executables, files |

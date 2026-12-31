@@ -8,11 +8,10 @@ double). The files below are built with the same header fields those models carr
 """
 from __future__ import annotations
 
-import struct
-
 import pytest
 
 from eli.core import gguf_sizes
+from eli.core.gguf_file import ALIGNED, header
 import eli.core.hardware_profile as hp
 from tests._sparse import sparse_file
 
@@ -20,35 +19,9 @@ MIB = 1024 * 1024
 
 
 def _gguf(path, arch: str, meta: dict, tensors: dict) -> str:
-    """A GGUF file with this metadata and tensors of these byte sizes (contents are zeros)."""
-    def s(text):
-        raw = text.encode()
-        return struct.pack("<Q", len(raw)) + raw
-
-    def value(v):
-        if isinstance(v, bool):
-            return struct.pack("<I", 7) + struct.pack("<?", v)
-        if isinstance(v, int):
-            return struct.pack("<I", 4) + struct.pack("<I", v)
-        if isinstance(v, str):
-            return struct.pack("<I", 8) + s(v)
-        if isinstance(v, list):
-            if all(isinstance(x, bool) for x in v):
-                return struct.pack("<II", 9, 7) + struct.pack("<Q", len(v)) + b"".join(struct.pack("<?", x) for x in v)
-            return struct.pack("<II", 9, 4) + struct.pack("<Q", len(v)) + b"".join(struct.pack("<I", x) for x in v)
-        raise TypeError(v)
-
-    kv = {"general.architecture": arch, "general.alignment": 32}
-    kv.update({f"{arch}.{k}": v for k, v in meta.items()})
-    head = b"GGUF" + struct.pack("<I", 3) + struct.pack("<QQ", len(tensors), len(kv))
-    head += b"".join(s(k) + value(v) for k, v in kv.items())
-    offset = 0
-    for name, size in tensors.items():
-        head += s(name) + struct.pack("<I", 1) + struct.pack("<Q", size) + struct.pack("<I", 0)
-        head += struct.pack("<Q", offset)
-        offset += size + (-size % 32)
-    head += b"\0" * (-len(head) % 32)
-    return sparse_file(path, len(head) + offset, head)
+    """A GGUF file with this metadata and tensors of these byte sizes, which take no space on the disk."""
+    head = header({"general.architecture": arch, "general.alignment": ALIGNED, **{f"{arch}.{k}": v for k, v in meta.items()}}, tensors)
+    return sparse_file(path, len(head) + sum(size + -size % ALIGNED for size in tensors.values()), head)
 
 
 def _dense(tmp_path, name="dense.gguf", *, blocks=28, block_mib=30, embd_mib=297, tied=True, meta=None):

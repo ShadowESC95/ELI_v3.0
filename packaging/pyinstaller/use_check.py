@@ -8,7 +8,7 @@ code and in the order a session mixes them:
 
   1. the embedder the app carries (models/embeddings) loads into the memory index on the processor
      (n_gpu_layers=0 on every system: a Mac has Metal) and embeds a sentence; the CPU code llama.cpp
-     chose is printed;
+     chose is printed, and what each graphics card did in ELI's own test of it;
   2. ELI's voice (Kokoro, from the app's own files) says a sentence into samples: no audio device;
   3. speech input (faster-whisper) transcribes them, with the model the job fetched;
   4. the wake word's feature models (eli/perception/wake_features) run on a second of them;
@@ -154,6 +154,13 @@ def cpu_code() -> None:
         raise RuntimeError(f"this processor has {feature} and llama.cpp's CPU code does not use it")
 
 
+def graphics_card() -> None:
+    """Every card is tried and the outcome told; one that answers wrongly is left out, which is no fault of the app."""
+    from eli.core import card_check
+    for line in card_check.summary().splitlines():
+        say(line)
+
+
 def speak():
     from eli.perception import tts_kokoro
     from eli.runtime import voice_assets
@@ -228,6 +235,7 @@ def main(whisper_model: str, report: str) -> None:
     store = timed("embedder load", load_embedder)
     timed("embed", embed, store)
     cpu_code()
+    timed("graphics card", graphics_card)
     speech = timed("voice", speak)
     timed("speech input", listen, speech)
     timed("wake-word features", wake_features, speech)

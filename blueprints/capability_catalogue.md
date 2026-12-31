@@ -395,13 +395,13 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | Module | LOC | Role |
 |---|---|---|
 | `runtime_settings.py` | 1087 | Canonical settings.json load/save, legacy-key migration, portable-path healing/sanitising. |
-| `hardware_profile.py` | 3100 | Auto-detect GPU/VRAM/RAM → fit ctx/gpu_layers/batch (KV-cache + compute-buffer reserve); model discovery; hardware authority enforcement. |
+| `hardware_profile.py` | 3040 | Auto-detect GPU/VRAM/RAM → fit ctx/gpu_layers/batch (KV-cache + compute-buffer reserve); model discovery; hardware authority enforcement. |
 | `paths.py` | 779 | Single-source-of-truth path resolution (data/config/cache/db/models/voices…). |
 | `startup_hardware_optimizer.py` | 195 | Boot-time hardware optimiser (GPU select, layer/ctx allocation, mode presets). |
 | `config.py` | 201 | Thin config shim over runtime_settings (canonical key mapping). |
 | `model_download.py` | 1511 | Chat and vision models by hardware tier and role (fast, normal, large) and the embedders, each judged against the machine with one recommended; downloads checked by SHA-256, licence written beside, a file already here linked not fetched. |
 | `dag.py` | 363 | **Generic DAG engine** (Kahn topo-order, parallel layers, critical path) — shared by the agent bus + coding engine. |
-| `load_plan.py` | 1610 | What a model loads with on this machine, measured by llama.cpp's load simulation on every GPU. |
+| `load_plan.py` | 1659 | What a model loads with on this machine, measured by llama.cpp's load simulation on every GPU. |
 | `netguard.py` | 550 | **Offline-by-default** socket-level network gate (fail-closed) + `guarded_urlopen`/`http_get_json`. |
 | `memory_reset.py` | 393 | Factory-reset of memory/identity (scrub names, clear DBs, backup). |
 | `cognition_tunables.py` | 287 | User-tunable knowledge-gathering limits + synthesis cap registry (GUI-surfaced). |
@@ -418,7 +418,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `policy.py` | 360 | Storage policy: origin, dedupe key, forgetting curve, archive rule. |
 | `claims.py` | 974 | Bitemporal claims about the user: valid interval, learned-at, supersession, disputes, extraction. |
 | `unified_retrieval.py` | 468 | Orchestrator stages consume `retrieve_for_turn` through it. |
-| `vector_store.py` | 994 | FAISS index (L2, 1/(1+dist) sim) + the chosen embedder with its own query/passage wording + keyword fallback + auto-rebuild. |
+| `vector_store.py` | 996 | FAISS index (L2, 1/(1+dist) sim) + the chosen embedder with its own query/passage wording + keyword fallback + auto-rebuild. |
 | `system_index.py` | 268 | OS app/exe/dir index (the launcher backing — your machine's executables, thousands, indexed live per machine). |
 | `memory_truth.py` | 238 | Inspection helpers. |
 
@@ -427,7 +427,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 |---|---|---|
 | `audio_stt.py` | 2897 | faster-whisper STT + VoiceGate (wake-word, debounce, incomplete-command wait), self-echo suppression, output ducking at the wake word (the acoustic model on the live mic, then the transcript; a conversation turn's onset in conversation mode), the mic read without a break, per-user voice profile bias learnt from accepted utterances. |
 | `near_speech.py` | 348 | Speech at the mic that the machine's own output does not explain: the default sink's monitor as reference, the music's share learnt per band, onsets of the owner's speech over ELI's music. |
-| `vision.py` | 628 | Local GGUF VL (Moondream fast / primary), hot-swap with text model, CPU-pinned CLIP, OCR. |
+| `vision.py` | 633 | Local GGUF VL (Moondream fast / primary), hot-swap with text model, CPU-pinned CLIP, OCR. |
 | `tts_router.py` | 1563 | Voice router (Kokoro / Qwen3-TTS / system voice), voice selection, sentence-ahead rendering, unspeakable-fragment guard; plays through the sound server (never a card it holds), at the device's own rate when it refuses the voice's. |
 | `tts_kokoro.py` | 483 | Kokoro-82M on the CPU: misaki phonemes without espeak-ng, the unknown-word guess, 36 voices (English and Mandarin). |
 | `tts_qwen3.py` | 370 | Qwen3-TTS natural voices and cloning, on a GPU with room for it. |
@@ -723,9 +723,9 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 |---|---:|---|
 | `confidence.py` | 9 | The one confidence-score to label mapping. |
 | `full_control.py` | 46 | ELI Full Control — a single master override that lifts ELI's safety barriers. |
-| `gpu_pack_runtime.py` | 77 | Activate the optional GPU pack before llama_cpp is imported (AppImage/portable). |
+| `gpu_pack_runtime.py` | 57 | Activate the optional GPU pack before llama_cpp is imported (AppImage/portable). |
 | `init_data.py` | 271 | First-run data initialiser — build ELI's FULL database architecture up front. |
-| `llama_cpu_compat.py` | 351 | CPU compatibility for llama-cpp-python — parity with GPU probe/fallback policy. |
+| `llama_cpu_compat.py` | 239 | CPU compatibility for llama-cpp-python — parity with GPU probe/fallback policy. |
 | `model_tier.py` | 170 | Model-capability tier — the single signal that lets ELI's cognition budgets |
 | `secure_io.py` | 93 | Race-free writing of files that must never be world-readable. |
 | `self_provenance.py` | 147 | Is this row ELI's own bookkeeping, or evidence about the user? |
@@ -740,6 +740,8 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `when.py` | 89 | Natural-language "when" parsing for scheduling times. |
 | `calculator.py` | 130 | ELI's one calculator: the Labs tab, the CALCULATE action, the sums in a message and a task's figures. |
 | `model_folders.py` | 266 | Where ELI looks for models, in one place: ELI's own folders, the folders of the models the settings name, the folder of the model loaded now, and the folders the user names (the `model_dirs` setting, `ELI_MODEL_DIRS`). |
+| `card_check.py` | 284 | Whether each graphics card here gives the answers the processor gives, found out once per engine build and driver. |
+| `gguf_file.py` | 86 | GGUF files written here: the small model the card check runs (eli.core.card_check) and the ones the tests load. eli.core.gguf_sizes reads them. |
 
 ## `memory/`
 | Module | Lines | Role |
@@ -757,7 +759,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | `screen_analysis.py` | 204 | Local screen analysis — depth modes, memory recall, research context. |
 | `tts_xtts.py` | 149 | The cloned-voice registry (Qwen3-TTS speaks the clones). |
 | `ui_ground.py` | 230 | Optional UI grounding backends — 100% local by default. |
-| `ui_tree.py` | 520 | Accessibility-tree UI targeting (Linux / AT-SPI). |
+| `ui_tree.py` | 519 | Accessibility-tree UI targeting (Linux / AT-SPI). |
 | `voice_fx.py` | 226 | Character-voice effects layer. |
 | `voice_profile.py` | 443 | Voice profile + prosody — the foundation for tone/emotion detection. |
 | `voice_worker_streaming.py` | 34 | Stream-aware voice worker for ELI. |
@@ -828,7 +830,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 ## `utils/`
 | Module | Lines | Role |
 |---|---:|---|
-| `jsonio.py` | 40 | Small tolerant JSON readers shared across the runtime. |
+| `jsonio.py` | 51 | Small tolerant JSON readers shared across the runtime. |
 | `native_io.py` | 61 | Silence stderr written by C extensions, at the file-descriptor level. |
 | `programs.py` | 191 | Where an outside program is on this machine: PATH first, then ELI's own install, then the folders installers use that an app opened from the Finder or the Start Menu does not have on its PATH (Homebrew and MacPorts on macOS, each program's folder under Program Files and WinGet's links on Windows), then where the system itself records a program: Windows' App Paths, and the apps in the Applications folders on macOS. |
 | `sqlite_meta.py` | 58 | What a SQLite store holds: its tables and a table's columns, for code that reads ELI's databases whatever schema version made them. |
@@ -842,13 +844,12 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 | Module | Lines | Role |
 |---|---:|---|
 | `__main__.py` | 40 | Entry: python -m eli.setup [--wizard] [--launch] [--status] [--full-install] |
-| `hardware_policy.py` | 303 | Install-time accelerator inventory and CPU-only recommendation. |
 | `install_backend.py` | 152 | Cross-platform install backend — streams install.sh / install.ps1 into GUI progress. |
 | `install_messages.py` | 109 | Curated installer copy — ELI voice: direct, dry, nerdy, occasionally a pisstaker. |
-| `platform_profile.py` | 142 | Install-time platform detection — routes GUI, headless, and Android profiles. |
+| `platform_profile.py` | 141 | Install-time platform detection — routes GUI, headless, and Android profiles. |
 | `status.py` | 122 | Read-only setup completeness checks for first-run / grandparent setup. |
-| `unified_installer.py` | 444 | One-click GUI installer — backend terminal work with OS-style progress and ELI wit. |
-| `terminal_installer.py` | 229 | The same installation from a terminal. |
+| `unified_installer.py` | 439 | One-click GUI installer — backend terminal work with OS-style progress and ELI wit. |
+| `terminal_installer.py` | 220 | The same installation from a terminal. |
 
 ## `world/`
 | Module | Lines | Role |

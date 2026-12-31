@@ -317,14 +317,9 @@ class UnifiedInstallWizard(QDialog):
         self._fade_msg.start()
         hw_msg = self._platform.label
         try:
-            from eli.setup.hardware_policy import (
-                apply_cpu_only_env,
-                detect_accelerators,
-                summarize_for_ui,
-            )
-            inv = detect_accelerators()
-            apply_cpu_only_env(inv)
-            hw_msg = f"{self._platform.label} — {summarize_for_ui(inv)}"
+            from eli.core.hardware_profile import detect_hardware
+            hw = detect_hardware()
+            hw_msg = f"{self._platform.label} — {hw.gpu_name}, {hw.ram_gb:.0f} GB RAM"
         except Exception:
             log.debug("suppressed exception", exc_info=True)
         self._set_phase("welcome", 2, hw_msg)

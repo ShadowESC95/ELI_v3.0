@@ -3,18 +3,12 @@
 import pytest
 
 from eli.cognition import model_load_diagnostics as mld
+from eli.core.gguf_file import write as _gguf_file
 from eli.runtime import gguf_runtime_report as grr
 
 
 def _language_model(p, arch):
-    """A GGUF header of a language model: its architecture and a tokenizer (a file without one is no chat model)."""
-    import struct
-    kv = {"general.architecture": arch, "tokenizer.ggml.model": "gpt2"}
-    with open(p, "wb") as f:
-        f.write(b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", 0) + struct.pack("<Q", len(kv)))
-        for k, v in kv.items():
-            f.write(struct.pack("<Q", len(k)) + k.encode() + struct.pack("<I", 8) + struct.pack("<Q", len(v)) + v.encode())
-    return p
+    return _gguf_file(p, {"general.architecture": arch, "tokenizer.ggml.model": "gpt2"})
 
 
 def test_architecture_requires_modern_runtime_nemotron():
@@ -59,16 +53,6 @@ def test_gguf_diagnostics_report_includes_runtime_version(monkeypatch, tmp_path)
     assert "unknown model architecture" in txt.lower() or "Common GGUF" in txt
     assert "pip install" not in txt and "llama-cpp-python>=" not in txt
     assert "scripts/eli_env.py llama" in txt
-
-
-def _gguf_file(p, kv):
-    """A GGUF header holding `kv` (strings), no tensors."""
-    import struct
-    with open(p, "wb") as f:
-        f.write(b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", 0) + struct.pack("<Q", len(kv)))
-        for k, v in kv.items():
-            f.write(struct.pack("<Q", len(k)) + k.encode() + struct.pack("<I", 8) + struct.pack("<Q", len(v)) + v.encode())
-    return p
 
 
 def test_every_model_file_in_the_folders_is_found_once(tmp_path):

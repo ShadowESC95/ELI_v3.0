@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ELI v3 — Linux / macOS installer
-# Usage: bash install.sh [--cpu-only] [--skip-torch]
+# Usage: bash install.sh [--cpu-only] [--skip-torch] [--latest] [--yes] [--auto-model | --model=KEY | --no-model]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,24 +40,16 @@ export PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}"
 CPU_ONLY=0
 SKIP_TORCH=0
 USE_LATEST=0     # default: install the frozen lock (reproducible). --latest = version ranges.
-INSTALL_CUDA=0   # --install-cuda: best-effort install the CUDA toolkit (nvcc) for users
-                 # who don't have it, then source-build llama-cpp with CUDA if needed.
 ASSUME_YES=0     # --yes/-y: no prompts, use detected defaults (CI / piped installs)
 FETCH_MODEL=""   # --model=KEY or --auto-model: download a model after install
 NO_MODEL=0       # --no-model: never download a model
-HAS_NVIDIA=0     # set by the system report below
-HAS_AMD=0        # set by the system report below (AMD ROCm/HIP GPUs)
-HAS_INTEL_IGPU=0 # Intel Iris Xe / UHD integrated graphics (Vulkan path)
-HAS_INTEL_ARC=0  # Intel Arc discrete (Vulkan — not CPU-forced)
-HAS_QUALCOMM_IGPU=0 # Qualcomm Adreno / Snapdragon (Vulkan path, shared memory)
 
 for arg in "$@"; do
     case "$arg" in
         --cpu-only)    CPU_ONLY=1 ;;
-        --gpu)         CPU_ONLY=0 ;;
+        --gpu|--install-cuda|--cuda) CPU_ONLY=0 ;;   # what an install does anyway: nothing has to be there first
         --skip-torch)  SKIP_TORCH=1 ;;
         --latest)      USE_LATEST=1 ;;
-        --install-cuda|--cuda) INSTALL_CUDA=1 ;;
         --yes|-y)      ASSUME_YES=1 ;;
         --auto-model|--auto) FETCH_MODEL="--auto" ;;
         --choose-model|--choose) FETCH_MODEL="--choose" ;;
@@ -88,54 +80,13 @@ section(){ echo; echo "${B}${MAG}━━━ $* ━━━${R}"; }
 # Machine-readable progress for the GUI installer (eli.setup.unified_installer).
 eli_progress(){ echo "[ELI-PROGRESS] phase=$1 pct=$2 msg=${*:3}"; }
 
-# Best-effort CUDA toolkit (nvcc) install — for non-technical users who have an NVIDIA
-# GPU but no toolkit. Tries the no-sudo pip nvcc first, then the system package
-# manager, then prints the exact manual step. Never fatal. (macOS has no CUDA → Metal.)
-attempt_cuda_toolkit() {
-    if command -v nvcc &>/dev/null; then
-        echo "[OK] CUDA toolkit already present: $(nvcc --version 2>/dev/null | grep -i release || echo nvcc)"
-        return 0
-    fi
-    if [ "$OS" = "Darwin" ]; then
-        echo "[..] macOS uses Metal (no CUDA) — skipping CUDA toolkit."
-        return 0
-    fi
-    echo "[..] Installing CUDA toolkit (nvcc)..."
-    # 1) No-sudo: nvcc via pip, exposed through CUDACXX for the llama-cpp build.
-    if _pip install --quiet nvidia-cuda-nvcc-cu12 2>/dev/null; then
-        local _nvcc
-        _nvcc="$("$PYTHON_VENV" -c "import os,glob,nvidia;b=os.path.dirname(nvidia.__file__);m=glob.glob(b+'/cuda_nvcc/bin/nvcc');print(m[0] if m else '')" 2>/dev/null)"
-        if [ -n "$_nvcc" ] && [ -x "$_nvcc" ]; then
-            export CUDACXX="$_nvcc"; export PATH="$(dirname "$_nvcc"):$PATH"
-            echo "[OK] nvcc installed via pip: $_nvcc"
-            return 0
-        fi
-    fi
-    # 2) System package manager (needs sudo; only if available non-interactively).
-    if command -v apt-get &>/dev/null; then
-        if sudo -n true 2>/dev/null; then sudo apt-get install -y nvidia-cuda-toolkit && return 0; fi
-        echo "     Run: sudo apt-get install -y nvidia-cuda-toolkit"
-    elif command -v dnf &>/dev/null; then
-        if sudo -n true 2>/dev/null; then sudo dnf install -y cuda-toolkit && return 0; fi
-        echo "     Run: sudo dnf install -y cuda-toolkit"
-    elif command -v pacman &>/dev/null; then
-        if sudo -n true 2>/dev/null; then sudo pacman -S --noconfirm --needed cuda && return 0; fi
-        echo "     Run: sudo pacman -S cuda"
-    elif command -v zypper &>/dev/null; then
-        if sudo -n true 2>/dev/null; then sudo zypper --non-interactive install cuda-toolkit && return 0; fi
-        echo "     Run: sudo zypper install cuda-toolkit"
-    else
-        echo "     Download the CUDA toolkit: https://developer.nvidia.com/cuda-downloads"
-    fi
-    return 1
-}
-
 attempt_build_prereqs() {
     # The install compiles PyAudio (and llama.cpp on some CPUs): needs a compiler, Python's
     # headers, PortAudio's, and on Debian/Ubuntu python3-venv. A stock desktop has none.
     # The window needs the system's graphics libraries, which a server or container lacks.
     # Add what is missing when that takes no password, else print the one command.
     if [ "$OS" = "Darwin" ]; then
+        xcode-select -p &>/dev/null || xcode-select --install 2>/dev/null || true
         # PyAudio (voice input) has no ready-made build for macOS: pip compiles it against PortAudio.
         # Homebrew's portaudio came only with the runtime tools, after the dependencies, so without
         # one already there every Mac was installed with no voice input.
@@ -283,185 +234,12 @@ section "Your system"
 eli_progress system 5 "Scanning hardware"
 ok "Python      ${B}$("$PYTHON" --version 2>&1)${R}"
 ok "Platform    ${B}${OS}${R} ($(uname -m 2>/dev/null || echo '?'))"
-# Pipelines with grep/awk — under `set -o pipefail` a no-match grep aborts the
-# whole install (seen on Intel iGPU laptops stuck at 5% / "Scanning hardware").
-# MUST be defined before first use below.
-# Inner command failures must NOT abort the installer (`set -e` would otherwise
-# exit the function before pipefail is restored: the banner showed twice and no plan was made).
-_gpu_pipeline() {
-    set +o pipefail
-    "$@" || true
-    set -o pipefail
-    return 0
-}
-_safe_pipeline() {
-    set +o pipefail
-    "$@" || true
-    set -o pipefail
-    return 0
-}
-if [ "$OS" = "Darwin" ]; then
-    _CPUS="$(sysctl -n hw.ncpu 2>/dev/null || echo '?')"
-    _RAMGB="$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 ))"
-else
-    _CPUS="$(_safe_pipeline bash -c 'nproc 2>/dev/null || echo ?')"
-    _RAMGB="$(_safe_pipeline bash -c "free -g 2>/dev/null | awk '/^Mem:/{print \$2}' || true")"
-fi
-ok "CPU         ${B}${_CPUS}${R} cores      RAM ${B}${_RAMGB:-?} GB${R}"
-_DF_FREE="$(_safe_pipeline bash -c "df -h \"$SCRIPT_DIR\" 2>/dev/null | awk 'NR==2{print \$4}' || true")"
-ok "Disk free   ${B}${_DF_FREE:-?}${R}   ${D}(a model is ~2-5 GB)${R}"
-
-if command -v nvidia-smi &>/dev/null; then
-    # Broken drivers often print the failure on stdout — never count that as a
-    # GPU (was selecting CUDA on CPU laptops: "NVIDIA-SMI has failed… (0 MiB)").
-    # Confirmed in the field: a DIFFERENT failure ("Failed to initialize NVML:
-    # Driver/library version mismatch", e.g. after a driver update with no
-    # reboot) prints a SECOND line — "NVML library version: 595.91" — that
-    # matches none of the keyword filters below and survives as a fake GPU
-    # name, wrongly selecting the CUDA build plan on a driver that cannot
-    # build/run CUDA right now. The exit code is the reliable signal nvidia-smi
-    # gives on both failures; check that FIRST, before trusting any output line.
-    set +o pipefail
-    _NGPU_RAW="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null)" && _SMI_RC=0 || _SMI_RC=$?
-    set -o pipefail
-    if [ "$_SMI_RC" -eq 0 ]; then
-        _NGPU_NAMES="$(printf '%s\n' "$_NGPU_RAW" | grep -viE 'failed|couldn.t communicate|NVIDIA-SMI|driver not|no devices were found|^[[:space:]]*$' || true)"
-        _NGPU="$(printf '%s\n' "$_NGPU_NAMES" | grep -c . || true)"
-        _GPU0="$(printf '%s\n' "$_NGPU_NAMES" | head -1 || true)"
-        _VRAMTOT="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | awk '{s+=$1} END{printf "%d", s}' || true)"
-    else
-        _NGPU_NAMES=""
-        _NGPU=0
-        _GPU0=""
-        _VRAMTOT=""
-    fi
-    _NGPU="${_NGPU//$'\r'/}"
-    _NGPU="${_NGPU//$'\n'/}"
-    _NGPU="${_NGPU:-0}"
-    if [ "${_NGPU}" -ge 1 ] 2>/dev/null; then
-        if [ "$_NGPU" -gt 1 ]; then
-            ok "GPU         ${B}${GRN}${_NGPU}× ${_GPU0}${R}  (${_VRAMTOT} MiB total VRAM)   ${D}— scales to multi-GPU${R}"
-        else
-            ok "GPU         ${B}${GRN}${_GPU0}${R}  (${_VRAMTOT} MiB)"
-        fi
-        HAS_NVIDIA=1
-    else
-        warn "GPU         nvidia-smi present but driver unusable — not selecting CUDA"
-        warn "            This install runs CPU-only. If the card itself is fine (a"
-        warn "            driver update just needs a reboot to take effect, say), you"
-        warn "            do not need to re-run this installer for GPU acceleration --"
-        warn "            reboot if needed, then use ELI's own 'Install CUDA GPU pack'"
-        warn "            button (Startup Model Selection) to fetch a pre-built GPU"
-        warn "            wheel instead of rebuilding llama-cpp-python from source."
-    fi
-fi
-# AMD GPU (ROCm) — checked only when there's no NVIDIA + not macOS. rocminfo/rocm-smi or the
-# /dev/kfd kernel node means a ROCm-capable AMD GPU is present.
-if [ "$HAS_NVIDIA" -eq 0 ] && [ "$OS" != "Darwin" ]; then
-    if command -v rocminfo &>/dev/null || command -v rocm-smi &>/dev/null || [ -e /dev/kfd ]; then
-        _AGPU="$(_gpu_pipeline bash -c 'rocm-smi --showproductname 2>/dev/null | grep -m1 -iE "series|card|gpu" | sed "s/.*: *//" || true')"
-        [ -z "$_AGPU" ] && _AGPU="$(_gpu_pipeline bash -c 'lspci 2>/dev/null | grep -iE "vga|display|3d" | grep -iE "amd|radeon|advanced micro" | head -1 | sed "s/.*: //" || true')"
-        if [ -n "$_AGPU" ]; then
-            ok "GPU         ${B}${GRN}AMD ROCm${R}  ${D}${_AGPU}${R}"
-            HAS_AMD=1
-        fi
-    fi
-fi
-# Intel integrated graphics (Iris Xe / UHD) — no nvidia-smi or rocm-smi, but Vulkan
-# offload is available via llama.cpp when drivers are present.
-if [ "$HAS_NVIDIA" -eq 0 ] && [ "$HAS_AMD" -eq 0 ] && [ "$OS" != "Darwin" ]; then
-    _INTEL_NAME=""
-    for _drm in /sys/class/drm/card[0-9]/device/vendor; do
-        [ -r "$_drm" ] || continue
-        [ "$(cat "$_drm" 2>/dev/null | tr 'A-F' 'a-f')" = "0x8086" ] || continue
-        # Expand $_drm in this shell — nested single-quoted bash -c cannot see it.
-        _pci="$(readlink -f "$(dirname "$_drm")" 2>/dev/null | xargs basename 2>/dev/null || true)"
-        if [ -n "$_pci" ] && command -v lspci &>/dev/null; then
-            # pipefail + set -e: lspci exits 1 when the slot is unknown — must not abort install
-            _INTEL_NAME="$(_gpu_pipeline bash -c "lspci -s '${_pci}' -nn 2>/dev/null | sed 's/^[^:]*: //' | head -1 || true")"
-        fi
-        [ -n "$_INTEL_NAME" ] && break
-    done
-    # DRM walk can miss on some kernels; lspci is the reliable Iris Xe fallback.
-    if [ -z "$_INTEL_NAME" ] && command -v lspci &>/dev/null; then
-        _INTEL_NAME="$(_gpu_pipeline bash -c 'lspci 2>/dev/null | grep -iE "vga|display|3d" | grep -iE "intel" | head -1 | sed "s/^[^:]*: //" || true')"
-    fi
-    if [ -n "$_INTEL_NAME" ]; then
-        if echo "$_INTEL_NAME" | grep -qiE 'arc (a|pro|b)[0-9]'; then
-            ok "GPU         ${B}${GRN}Intel Arc${R}  ${D}${_INTEL_NAME}${R}"
-            ok "            ${D}discrete — Vulkan offload via llama.cpp${R}"
-            HAS_INTEL_ARC=1
-        else
-            ok "GPU         ${B}${GRN}Intel integrated${R}  ${D}${_INTEL_NAME}${R}"
-            ok "            ${D}shared system RAM — Vulkan offload optional; CPU recommended on Iris Xe${R}"
-            HAS_INTEL_IGPU=1
-        fi
-    fi
-fi
-# Qualcomm Adreno (Snapdragon X Elite / Linux ARM) — unified memory, Vulkan offload.
-if [ "$HAS_NVIDIA" -eq 0 ] && [ "$HAS_AMD" -eq 0 ] && [ "$HAS_INTEL_IGPU" -eq 0 ] && [ "$HAS_INTEL_ARC" -eq 0 ] && [ "$OS" != "Darwin" ]; then
-    _QCOM_NAME=""
-    for _drm in /sys/class/drm/card[0-9]/device/vendor; do
-        [ -r "$_drm" ] || continue
-        [ "$(cat "$_drm" 2>/dev/null | tr 'A-F' 'a-f')" = "0x5143" ] || continue
-        # Expand $_drm in this shell — nested single-quoted bash -c cannot see it.
-        _pci="$(readlink -f "$(dirname "$_drm")" 2>/dev/null | xargs basename 2>/dev/null || true)"
-        if [ -n "$_pci" ] && command -v lspci &>/dev/null; then
-            _QCOM_NAME="$(_gpu_pipeline bash -c "lspci -s '${_pci}' -nn 2>/dev/null | sed 's/^[^:]*: //' | head -1 || true")"
-        fi
-        [ -n "$_QCOM_NAME" ] && break
-    done
-    if [ -z "$_QCOM_NAME" ] && command -v lspci &>/dev/null; then
-        _QCOM_NAME="$(_gpu_pipeline bash -c 'lspci 2>/dev/null | grep -iE "qualcomm|adreno|snapdragon" | head -1 | sed "s/^[^:]*: //" || true')"
-    fi
-    if [ -n "$_QCOM_NAME" ]; then
-        ok "GPU         ${B}${GRN}Qualcomm Adreno${R}  ${D}${_QCOM_NAME}${R}"
-        ok "            ${D}Snapdragon unified memory — Vulkan offload optional; batch≤32 recommended${R}"
-        HAS_QUALCOMM_IGPU=1
-    fi
-fi
-if [ "$HAS_NVIDIA" -eq 0 ] && [ "$HAS_AMD" -eq 0 ] && [ "$HAS_INTEL_IGPU" -eq 0 ] && [ "$HAS_INTEL_ARC" -eq 0 ] && [ "$HAS_QUALCOMM_IGPU" -eq 0 ]; then
-    if [ "$OS" = "Darwin" ]; then ok "GPU         ${B}Apple Metal${R} ${D}(unified memory)${R}"
-    else warn "GPU         none detected — ELI will run on ${B}CPU${R} (much slower)"; fi
-fi
-
-# Default the build to the hardware unless the user forced it. AMD / Intel iGPU / Arc boxes
-# get a Vulkan build attempt instead of being silently dropped to CPU.
-if [ "$CPU_ONLY" -eq 0 ] && [ "$HAS_NVIDIA" -eq 0 ] && [ "$HAS_AMD" -eq 0 ] \
-        && [ "$HAS_INTEL_IGPU" -eq 0 ] && [ "$HAS_INTEL_ARC" -eq 0 ] \
-        && [ "$HAS_QUALCOMM_IGPU" -eq 0 ] && [ "$OS" != "Darwin" ]; then
-    CPU_ONLY=1
-fi
-if   [ "$CPU_ONLY" -eq 1 ]; then BUILD_LABEL="CPU-only"
-elif [ "$OS" = "Darwin" ];  then BUILD_LABEL="GPU (Metal)"
-elif [ "$HAS_AMD" -eq 1 ];  then BUILD_LABEL="GPU (AMD ROCm)"
-elif [ "$HAS_INTEL_ARC" -eq 1 ]; then BUILD_LABEL="GPU (Intel Arc Vulkan)"
-elif [ "$HAS_INTEL_IGPU" -eq 1 ]; then BUILD_LABEL="GPU (Intel Vulkan)"
-elif [ "$HAS_QUALCOMM_IGPU" -eq 1 ]; then BUILD_LABEL="GPU (Qualcomm Vulkan)"
-else                             BUILD_LABEL="GPU (CUDA)"; fi
-
-# Portable / non-interactive installs on Intel iGPU: Vulkan source builds often
-# OOM or fail on ≤8 GB RAM laptops. CPU wheels are reliable; AppImage GPU pack
-# remains the optional Vulkan path for frozen builds.
-if [ "$HAS_INTEL_IGPU" -eq 1 ] && [ "$CPU_ONLY" -eq 0 ]; then
-    # Interactive ≤8 GB: same CPU preference (Vulkan OOM is common).
-    if [ "$ASSUME_YES" -eq 1 ] || { [ "${_RAMGB:-99}" -le 8 ] 2>/dev/null; }; then
-        echo "[..] Intel integrated GPU — install uses CPU llama-cpp for reliability."
-        echo "     (Use the AppImage + GPU pack for Vulkan offload, or rebuild manually.)"
-        CPU_ONLY=1
-        BUILD_LABEL="CPU-only (Intel iGPU laptop)"
-    fi
-fi
-if [ "$ASSUME_YES" -eq 1 ] && [ "${_RAMGB:-99}" -le 8 ] 2>/dev/null && [ "$CPU_ONLY" -eq 0 ] \
-        && [ "$HAS_NVIDIA" -eq 0 ] && [ "$HAS_AMD" -eq 0 ] && [ "$HAS_INTEL_ARC" -eq 0 ]; then
-    echo "[..] ${_RAMGB} GB RAM — non-interactive install uses CPU llama-cpp for reliability."
-    CPU_ONLY=1
-    BUILD_LABEL="CPU-only (low RAM)"
-fi
+while IFS= read -r _line; do ok "$_line"; done \
+    < <("$PYTHON" "$SCRIPT_DIR/scripts/eli_env.py" hardware 2>/dev/null || true)
 
 # ── Plan — what is about to happen ───────────────────────────────────────────
 section "Plan"
-echo "  • llama-cpp build : ${B}${BUILD_LABEL}${R}"
+echo "  • engine          : ${B}$([ "$CPU_ONLY" -eq 1 ] && echo 'for the processor only' || echo 'for the processor and graphics card here')${R}"
 echo "  • dependencies    : ${B}$([ "$USE_LATEST" -eq 1 ] && echo 'latest ranges' || echo 'frozen lock (reproducible)')${R}"
 echo "  • a model         : ${B}$([ "$NO_MODEL" -eq 1 ] && echo 'skip (add one later)' || echo 'offered after install')${R}"
 echo "  • data            : ${B}offline-by-default${R}, fresh local databases"
@@ -537,419 +315,17 @@ if [ -n "$_WHEELHOUSE" ]; then
     _PIP_LINKS=(--find-links "$_WHEELHOUSE" --prefer-binary)
 fi
 
-_pip_quiet() {
-    _pip install --quiet ${_PIP_LINKS[@]+${_PIP_LINKS[@]+"${_PIP_LINKS[@]}"}} "$@" && return 0
-    return 1
-}
-
-_install_pytorch_cpu() {
-    _pip_quiet torch --index-url https://download.pytorch.org/whl/cpu \
-        || _pip_quiet torch
-}
-
-_torch_runs_on() {
-    "$PYTHON_VENV" -c "import sys, torch; x = torch.ones(1, device='$([ "$1" = xpu ] && echo xpu || echo cuda)'); sys.exit(0 if (x + 1).item() == 2 else 1)" >/dev/null 2>&1
-}
-
-# The newest PyTorch build for this Python and driver, from PyTorch's own list (eli_env.py torch-index).
-# Newer builds drop older cards, so one that won't run on this GPU gives way to the oldest on offer.
-# None of this decides how the inference engine is built.
-_install_pytorch_gpu() {
-    local _kind="$1" _list _first _last _idx
-    _list="$("$PYTHON_VENV" "$SCRIPT_DIR/scripts/eli_env.py" torch-index "$_kind" || true)"
-    _first="$(printf '%s\n' "$_list" | head -1)"
-    _last="$(printf '%s\n' "$_list" | tail -1)"
-    for _idx in "$_first" "$_last"; do
-        [ -n "$_idx" ] || continue
-        echo "[..] Installing PyTorch ($_kind build ${_idx##*/})..."
-        if _pip_quiet torch --index-url "$_idx" && _torch_runs_on "$_kind"; then
-            echo "[OK] PyTorch ${_idx##*/} runs on the GPU."
-            return 0
-        fi
-        [ "$_idx" = "$_last" ] && break
-        warn "PyTorch ${_idx##*/} did not install or does not run on this GPU; trying ${_last##*/}."
-        _pip uninstall -y torch >/dev/null 2>&1 || true
-    done
-    warn "No PyTorch $_kind build installed and ran here; what uses PyTorch (wake word, local speech"
-    warn "recognition, natural voices, images) runs on the CPU. The language model is not affected."
-    return 1
-}
-
-# Install PyTorch
+# PyTorch, for the wake word, speech, natural voices and pictures. The language model does not use it.
 if [ "$SKIP_TORCH" -eq 0 ]; then
     eli_progress torch 20 "Installing PyTorch"
-    echo ""
-    if [ "$CPU_ONLY" -eq 1 ]; then
-        echo "[..] Installing PyTorch (CPU)..."
-        _install_pytorch_cpu || { warn "CPU PyTorch failed — continuing without torch."; SKIP_TORCH=1; }
-    elif [ "$OS" = "Darwin" ]; then
-        echo "[..] Installing PyTorch (macOS / MPS)..."
-        _pip_quiet torch torchvision torchaudio || _pip_quiet torch
-    else
-        _TORCH_KIND=""
-        if [ "$HAS_NVIDIA" -eq 1 ]; then _TORCH_KIND=cuda
-        elif [ "$HAS_AMD" -eq 1 ]; then _TORCH_KIND=rocm
-        elif [ "$HAS_INTEL_ARC" -eq 1 ]; then _TORCH_KIND=xpu; fi
-        if [ -z "$_TORCH_KIND" ] || ! _install_pytorch_gpu "$_TORCH_KIND"; then
-            "$PYTHON_VENV" -c "import torch" 2>/dev/null || _install_pytorch_cpu \
-                || { warn "PyTorch install failed — continuing without torch."; SKIP_TORCH=1; }
-        fi
-    fi
+    "$PYTHON_VENV" "$SCRIPT_DIR/scripts/eli_env.py" torch "$SCRIPT_DIR" $([ "$CPU_ONLY" -eq 1 ] && echo cpu) \
+        ${_PIP_LINKS[@]+"${_PIP_LINKS[@]}"} || warn "Continuing without PyTorch."
 fi
 
-# The inference engine, every time it is installed or rebuilt: exactly the llama-cpp-python
-# packaging/llama_source.py prepares (the pinned, checked source the packaged apps and GPU packs are
-# built from), compiled here by pip with the CMAKE_ARGS of the call. PyPI's release is not it: the pin
-# corrects its bindings, and GPU packs exist only at the pin's version. scripts/eli_env.py llama does
-# the work and says why when it cannot; a source that could not be fetched or did not check out (exit
-# 9) is not asked for again by the next backend's attempt, and nothing is installed in its place.
-_LLAMA_UNPREPARED=0
-_LLAMA_AGAIN="\"$PYTHON\" \"$SCRIPT_DIR/scripts/eli_env.py\" llama \"$SCRIPT_DIR\""
-_install_llama_pin() {
-    [ "$_LLAMA_UNPREPARED" -eq 0 ] || return 9
-    local _rc=0
-    "$PYTHON" "$SCRIPT_DIR/scripts/eli_env.py" llama "$SCRIPT_DIR" "$@" || _rc=$?
-    [ "$_rc" -ne 9 ] || _LLAMA_UNPREPARED=1
-    return "$_rc"
-}
-_LLAMA_PIN="$("$PYTHON" "$SCRIPT_DIR/packaging/llama_source.py" --pin 2>/dev/null || true)"
-# From outside this folder, as the summary checks it.
-_llama_installed_version() {
-    ( cd / && "$PYTHON_VENV" -c 'import llama_cpp; print(llama_cpp.__version__)' ) 2>/dev/null || true
-}
-
-# A build with no CMAKE_ARGS is tuned to this machine's CPU. On a CPU without AVX-VNNI the CPU-only
-# build takes the portable baseline instead (_llama_safe_cpu_cmake_flags), as it did when such CPUs
-# were kept off the prebuilt wheels tuned for VNNI, whose llama_backend_init() SIGILLed on them
-# (e.g. Intel 8th-gen). Measure init, not import — same policy as GPU.
-_cpu_trusts_prebuilt_llama_wheel() {
-    local _m
-    _m="$(uname -m 2>/dev/null || echo unknown)"
-    case "$_m" in
-        x86_64|amd64) ;;
-        *) return 1 ;;
-    esac
-    if [ -r /proc/cpuinfo ]; then
-        grep -qE '(^|[[:space:]])(avx_vnni|avx512vnni|avx512_vnni)([[:space:]]|$)' /proc/cpuinfo
-        return $?
-    fi
-    # Unknown CPU feature set — a build tuned to it; the smoke test is the backstop.
-    return 0
-}
-
-_llama_runtime_smoke() {
-    "$PYTHON_VENV" -c "
-from llama_cpp import llama_cpp as _lc
-_lc.llama_backend_init()
-print('llama-runtime-smoke-ok')
-" >/dev/null 2>&1
-}
-
-_llama_safe_cpu_cmake_flags() {
-    # Baseline ISA flags so the built runtime is portable across the machines of
-    # this ARCHITECTURE, rather than tuned to the one that compiled it.
-    #
-    # -march=x86-64* is an x86 spelling. Emitting it unconditionally meant every
-    # non-x86 host fell through to the else branch and handed an aarch64 compiler
-    # a flag it rejects, so the build failed outright — Raspberry Pi, ARM Chromebooks,
-    # ARM servers and Asahi/Linux-on-Apple-Silicon could not install at all. Each
-    # architecture gets its own baseline, and anything unrecognised gets GGML_NATIVE
-    # off with no -march at all, which always compiles.
-    local _arch _kernel
-    _arch="$(uname -m 2>/dev/null || echo unknown)"
-    _kernel="$(uname -s 2>/dev/null || echo unknown)"
-
-    # Apple clang rejects -march= for arm64 and needs no baseline anyway: every
-    # Apple Silicon part is the same ISA, and the Intel Macs still supported are
-    # all AVX2. Portable build, no ISA flag.
-    if [ "$_kernel" = "Darwin" ]; then
-        echo "-DGGML_NATIVE=OFF"
-        return 0
-    fi
-
-    case "$_arch" in
-        x86_64|amd64)
-            # x86-64-v3 = AVX2/FMA — covers most 2013+ desktops; avoids VNNI-only wheels.
-            if [ -r /proc/cpuinfo ] && grep -qE '(^|[[:space:]])avx2([[:space:]]|$)' /proc/cpuinfo; then
-                echo "-DGGML_NATIVE=OFF -DCMAKE_C_FLAGS=-march=x86-64-v3 -DCMAKE_CXX_FLAGS=-march=x86-64-v3"
-            elif [ -r /proc/cpuinfo ] && grep -qE '(^|[[:space:]])sse4_2([[:space:]]|$)' /proc/cpuinfo; then
-                echo "-DGGML_NATIVE=OFF -DCMAKE_C_FLAGS=-march=x86-64-v2 -DCMAKE_CXX_FLAGS=-march=x86-64-v2"
-            else
-                echo "-DGGML_NATIVE=OFF -DCMAKE_C_FLAGS=-march=x86-64 -DCMAKE_CXX_FLAGS=-march=x86-64"
-            fi
-            ;;
-        aarch64|arm64)
-            # ARMv8-A is the floor for every 64-bit ARM part ELI can run on; dotprod
-            # and fp16 are probed by ggml at runtime, so no -mcpu tuning is needed.
-            echo "-DGGML_NATIVE=OFF -DCMAKE_C_FLAGS=-march=armv8-a -DCMAKE_CXX_FLAGS=-march=armv8-a"
-            ;;
-        armv7l|armv7|armhf)
-            echo "-DGGML_NATIVE=OFF -DCMAKE_C_FLAGS=-march=armv7-a -DCMAKE_CXX_FLAGS=-march=armv7-a"
-            ;;
-        ppc64le|riscv64|s390x|*)
-            # Unknown or niche: portable build, no ISA flag the compiler might reject.
-            echo "-DGGML_NATIVE=OFF"
-            ;;
-    esac
-}
-
-_llama_rebuild_for_this_cpu() {
-    warn "llama-cpp runtime failed on this CPU (Illegal instruction in ggml_cpu_init)."
-    warn "Rebuilding llama-cpp-python from source with CPU-safe flags…"
-    ensure_build_toolchain
-    local _safe
-    _safe="$(_llama_safe_cpu_cmake_flags)"
-    if [ "$OS" = "Darwin" ]; then
-        CMAKE_ARGS="-DGGML_METAL=on $_safe" \
-            _install_llama_pin --force-reinstall --no-cache-dir --quiet || return 1
-    elif [ "$CPU_ONLY" -eq 1 ]; then
-        CMAKE_ARGS="$_safe" \
-            _install_llama_pin --force-reinstall --no-cache-dir --quiet || return 1
-    elif [ "$HAS_AMD" -eq 1 ]; then
-        if CMAKE_ARGS="-DGGML_HIP=on $_safe" \
-            _install_llama_pin --force-reinstall --no-cache-dir --quiet 2>/dev/null; then
-            :
-        elif CMAKE_ARGS="-DGGML_VULKAN=on $_safe" \
-            _install_llama_pin --force-reinstall --no-cache-dir --quiet 2>/dev/null; then
-            :
-        else
-            CMAKE_ARGS="$_safe" \
-                _install_llama_pin --force-reinstall --no-cache-dir --quiet || return 1
-        fi
-    else
-        local _NVCC _ARCHS
-        _NVCC="$(command -v nvcc || true)"
-        if [ -z "$_NVCC" ]; then
-            for _c in /usr/local/cuda/bin/nvcc /usr/local/cuda-*/bin/nvcc; do
-                [ -x "$_c" ] && { _NVCC="$_c"; break; }
-            done
-        fi
-        if [ -n "$_NVCC" ]; then
-            export PATH="$(dirname "$_NVCC"):$PATH"
-            export CUDACXX="$_NVCC"
-            _ARCHS="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null \
-                      | tr -d '.' | sort -u | paste -sd';' -)"
-            # "native" asks nvcc to probe the GPU itself at build time -- which
-            # depends on the SAME driver stack nvidia-smi just failed to talk
-            # to, so it is not a safe fallback when the query above came back
-            # empty because the driver is broken (confirmed in the field: this
-            # is exactly how a slow, doomed from-source build failure started).
-            # Fall back to the same known-good architecture list the CI-built
-            # GPU pack uses instead of trusting "native" here.
-            [ -z "$_ARCHS" ] && _ARCHS="61;75;86;89"
-            CMAKE_ARGS="-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=$_ARCHS $_safe" \
-                _install_llama_pin --force-reinstall --no-cache-dir --quiet || return 1
-        else
-            CMAKE_ARGS="$_safe" \
-                _install_llama_pin --force-reinstall --no-cache-dir --quiet || return 1
-        fi
-    fi
-    _llama_runtime_smoke
-}
-
-ensure_build_toolchain() {
-    # pip's cmake/ninja wheels need no sudo and cover the build system; only the
-    # C++ compiler has to come from the OS.
-    _pip install --quiet cmake ninja scikit-build-core 2>/dev/null || true
-    if command -v c++ &>/dev/null || command -v g++ &>/dev/null || command -v clang++ &>/dev/null; then
-        return 0
-    fi
-    echo "[..] Installing a C++ toolchain for the llama-cpp source build..."
-    if [ "$OS" = "Darwin" ]; then
-        xcode-select -p &>/dev/null || xcode-select --install 2>/dev/null || true
-    elif command -v pacman &>/dev/null; then
-        if sudo -n true 2>/dev/null; then sudo pacman -S --noconfirm --needed base-devel cmake git
-        else warn "Run: sudo pacman -S --needed base-devel cmake git"; fi
-    elif command -v apt-get &>/dev/null; then
-        if sudo -n true 2>/dev/null; then sudo apt-get install -y build-essential cmake git
-        else warn "Run: sudo apt-get install -y build-essential cmake git"; fi
-    elif command -v dnf &>/dev/null; then
-        if sudo -n true 2>/dev/null; then sudo dnf install -y gcc-c++ make cmake git
-        else warn "Run: sudo dnf install -y gcc-c++ make cmake git"; fi
-    elif command -v zypper &>/dev/null; then
-        if sudo -n true 2>/dev/null; then sudo zypper --non-interactive install gcc-c++ make cmake git
-        else warn "Run: sudo zypper install gcc-c++ make cmake git"; fi
-    elif command -v apk &>/dev/null; then
-        if sudo -n true 2>/dev/null; then sudo apk add build-base cmake git
-        else warn "Run: sudo apk add build-base cmake git"; fi
-    fi
-}
-
-# Install llama-cpp-python: ELI's own build (_install_llama_pin), compiled here for the GPU found.
-eli_progress llama 30 "Building inference engine (llama-cpp-python)"
-echo "[..] Installing llama-cpp-python $_LLAMA_PIN, ELI's own build, from packaging/llama_source.py..."
-# It is compiled here, which needs cmake and a C++ toolchain. A bare Arch/Fedora has neither, and the
-# failure took the whole installer down with it. Provide the tools first.
-ensure_build_toolchain
-if [ "$OS" = "Darwin" ]; then
-    echo "     (with Metal GPU acceleration)"
-    CMAKE_ARGS="-DGGML_METAL=on" _install_llama_pin --quiet || true
-elif [ "$CPU_ONLY" -eq 1 ]; then
-    if _cpu_trusts_prebuilt_llama_wheel; then
-        _install_llama_pin --quiet || true
-    else
-        warn "CPU lacks AVX-VNNI — building with the portable CPU baseline (SIGILL risk otherwise)."
-        CMAKE_ARGS="$(_llama_safe_cpu_cmake_flags)" \
-            _install_llama_pin --no-cache-dir --quiet || true
-    fi
-elif [ "$HAS_AMD" -eq 1 ]; then
-    echo "     (AMD — ROCm/hipBLAS, then Vulkan, then CPU)"
-    if CMAKE_ARGS="-DGGML_HIP=on" _install_llama_pin --no-cache-dir --quiet 2>/dev/null; then
-        :
-    elif CMAKE_ARGS="-DGGML_VULKAN=on" _install_llama_pin --no-cache-dir --quiet 2>/dev/null; then
-        echo "[OK] llama-cpp built with Vulkan (AMD GPU via Mesa/Vulkan)."
-    else
-        echo "[WARN] AMD GPU builds failed (ROCm toolkit or Vulkan dev libs missing)."
-        echo "       Installing CPU build. For AMDGPU later:"
-        echo "         ROCm:  CMAKE_ARGS=\"-DGGML_HIP=on\" $_LLAMA_AGAIN --force-reinstall"
-        echo "         Vulkan: CMAKE_ARGS=\"-DGGML_VULKAN=on\" $_LLAMA_AGAIN --force-reinstall"
-        _install_llama_pin --quiet || true
-    fi
-elif [ "$HAS_INTEL_ARC" -eq 1 ] || [ "$HAS_INTEL_IGPU" -eq 1 ]; then
-    if [ "$HAS_INTEL_ARC" -eq 1 ]; then
-        echo "     (Intel Arc — Vulkan offload, then CPU)"
-    else
-        echo "     (Intel iGPU — Vulkan offload, then CPU)"
-    fi
-    if CMAKE_ARGS="-DGGML_VULKAN=on" _install_llama_pin --no-cache-dir --quiet 2>/dev/null; then
-        if [ "$HAS_INTEL_ARC" -eq 1 ]; then
-            echo "[OK] llama-cpp built with Vulkan (Intel Arc via Mesa/Vulkan)."
-        else
-            echo "[OK] llama-cpp built with Vulkan (Intel integrated GPU via Mesa/Vulkan)."
-            echo "       Tip: if output looks garbled on Iris Xe, set GGML_VK_DISABLE_F16=1 before launch."
-        fi
-    else
-        echo "[WARN] Intel Vulkan build failed (install libvulkan-dev / mesa-vulkan-drivers)."
-        echo "       Installing CPU build — reliable fallback."
-        echo "         Retry: CMAKE_ARGS=\"-DGGML_VULKAN=on\" $_LLAMA_AGAIN --force-reinstall"
-        if ! _install_llama_pin --quiet; then
-            warn "CPU build failed — building again with the portable CPU baseline (several minutes)…"
-            CMAKE_ARGS="$(_llama_safe_cpu_cmake_flags)" \
-                _install_llama_pin --no-cache-dir --quiet || true
-        fi
-    fi
-elif [ "$HAS_QUALCOMM_IGPU" -eq 1 ]; then
-    echo "     (Qualcomm Adreno — Vulkan offload, then CPU)"
-    if CMAKE_ARGS="-DGGML_VULKAN=on" _install_llama_pin --no-cache-dir --quiet 2>/dev/null; then
-        echo "[OK] llama-cpp built with Vulkan (Qualcomm Adreno / Snapdragon unified memory)."
-        echo "       Tip: keep batch_size ≤ 32 on Adreno — higher values can crash the Vulkan driver."
-    else
-        echo "[WARN] Adreno Vulkan build failed (install libvulkan-dev and Adreno ICD drivers)."
-        echo "       Installing CPU build — reliable fallback on Snapdragon laptops."
-        echo "         Retry: CMAKE_ARGS=\"-DGGML_VULKAN=on\" $_LLAMA_AGAIN --force-reinstall"
-        _install_llama_pin --quiet || true
-    fi
-else
-    # NVIDIA: a CUDA build of the pin, for the GPUs present, on the portable CPU baseline. The
-    # prebuilt CUDA wheel index used to come first; it carries upstream's releases, never the pin.
-    echo "     (NVIDIA — CUDA)"
-    warn "Building llama-cpp-python with CUDA + CPU-safe flags for this machine (several minutes)."
-    # Locate nvcc: the CUDA toolkit is frequently installed but not on PATH.
-    _NVCC="$(command -v nvcc || true)"
-    if [ -z "$_NVCC" ]; then
-        for _c in /usr/local/cuda/bin/nvcc /usr/local/cuda-*/bin/nvcc; do
-            [ -x "$_c" ] && { _NVCC="$_c"; break; }
-        done
-    fi
-    _safe="$(_llama_safe_cpu_cmake_flags)"
-    if [ -n "$_NVCC" ]; then
-        export PATH="$(dirname "$_NVCC"):$PATH"
-        export CUDACXX="$_NVCC"
-        # Build only for the GPUs actually present; "all" multiplies build time.
-        _ARCHS="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null \
-                  | tr -d '.' | sort -u | paste -sd';' -)"
-        # "native" asks nvcc to probe the GPU itself at build time -- which
-        # depends on the SAME driver stack nvidia-smi just failed to talk
-        # to, so it is not a safe fallback when the query above came back
-        # empty because the driver is broken (confirmed in the field: this
-        # is exactly how a slow, doomed from-source build failure started).
-        # Fall back to the same known-good architecture list the CI-built
-        # GPU pack uses instead of trusting "native" here.
-        [ -z "$_ARCHS" ] && _ARCHS="61;75;86;89"
-        if CMAKE_ARGS="-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=$_ARCHS $_safe" \
-                _install_llama_pin --no-cache-dir --quiet; then
-            echo "[OK] llama-cpp-python built with CUDA (arch $_ARCHS)."
-        else
-            warn "CUDA source build failed — installing CPU-safe source build so ELI still runs."
-            CMAKE_ARGS="$_safe" \
-                _install_llama_pin --no-cache-dir --quiet || true
-        fi
-    else
-        warn "CUDA toolkit (nvcc) not found — installing CPU-safe source build."
-        warn "  Install the CUDA toolkit and re-run to get GPU acceleration."
-        CMAKE_ARGS="$_safe" \
-            _install_llama_pin --no-cache-dir --quiet || true
-    fi
-fi
-
-# llama-cpp IS the inference engine — without it ELI has no local model at all, so
-# say precisely what went wrong instead of dying on a raw pip traceback. Only the pin counts: an
-# engine of another version left in .venv from before is named, not taken as ready.
-_LLAMA_HAVE="$(_llama_installed_version)"
-VERIFY_LLAMA=0
-if [ -z "$_LLAMA_HAVE" ] || [ "$_LLAMA_HAVE" != "$_LLAMA_PIN" ]; then
-    if [ -z "$_LLAMA_HAVE" ]; then
-        warn "llama-cpp-python is NOT installed — ELI cannot run a local model yet."
-    else
-        warn "llama-cpp-python $_LLAMA_HAVE is installed, not ELI's own build $_LLAMA_PIN: ELI's GPU"
-        warn "packs and load planner are made for that build, so install it before loading a model."
-    fi
-    if [ "$_LLAMA_UNPREPARED" -eq 1 ]; then
-        warn "Cause: its pinned source (packaging/llama_source.py) could not be downloaded or did not check out (said above)."
-        warn "Fix: with a connection, run: $_LLAMA_AGAIN"
-    else
-        warn "Cause: it is compiled here, and the build failed (pip's output above says why)."
-        warn "Fix (build here): install a toolchain, then re-run —"
-        if command -v pacman &>/dev/null; then warn "    sudo pacman -S --needed base-devel cmake git"
-        elif command -v dnf &>/dev/null; then warn "    sudo dnf install -y gcc-c++ make cmake git"
-        elif command -v zypper &>/dev/null; then warn "    sudo zypper install gcc-c++ make cmake git"
-        elif [ "$OS" = "Darwin" ]; then warn "    xcode-select --install"
-        else warn "    sudo apt-get install -y build-essential cmake git"; fi
-        warn "    $_LLAMA_AGAIN"
-    fi
-else
-    ok "llama-cpp-python ready ($_LLAMA_HAVE, ELI's own build)."
-    VERIFY_LLAMA=1
-    if ! _llama_runtime_smoke; then
-        if _llama_rebuild_for_this_cpu; then
-            ok "llama-cpp-python rebuilt for this CPU ($(_llama_installed_version))."
-        else
-            warn "llama-cpp-python imports but crashes at runtime — ELI cannot load models."
-            warn "Install a C++ toolchain and re-run install.sh, or run: bash install.sh"
-            VERIFY_LLAMA=0
-        fi
-    fi
-fi
-
-# Verify GPU offload actually compiled into llama-cpp (catch a silent CPU-only wheel —
-# this is exactly the trap where ELI runs 30-50x slower without anyone noticing).
-if [ "$CPU_ONLY" -eq 0 ] && [ "$OS" != "Darwin" ]; then
-    _GPU_KIND="$([ "$HAS_AMD" -eq 1 ] && echo ROCm || echo CUDA)"
-    if "$PYTHON_VENV" -c "import llama_cpp,sys; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)" 2>/dev/null; then
-        echo "[OK] llama-cpp-python has ${_GPU_KIND} GPU offload."
-    elif [ "$HAS_AMD" -eq 1 ]; then
-        echo "[WARN] llama-cpp is CPU-only — ROCm/Vulkan GPU builds did not compile."
-        echo "       ELI runs on CPU for now. For AMD GPU offload:"
-        echo "         ROCm:  CMAKE_ARGS=\"-DGGML_HIP=on\" $_LLAMA_AGAIN --force-reinstall"
-        echo "         Vulkan: CMAKE_ARGS=\"-DGGML_VULKAN=on\" $_LLAMA_AGAIN --force-reinstall"
-    elif [ "$INSTALL_CUDA" -eq 1 ]; then
-        echo "[WARN] llama-cpp is CPU-only — installing CUDA toolkit and rebuilding it with CUDA..."
-        attempt_cuda_toolkit || true
-        CUDACXX="${CUDACXX:-$(command -v nvcc || echo /usr/local/cuda/bin/nvcc)}" \
-            CMAKE_ARGS="-DGGML_CUDA=on" _install_llama_pin --force-reinstall --no-cache-dir --quiet || \
-            echo "[WARN] CUDA source build failed — staying on CPU build."
-        if "$PYTHON_VENV" -c "import llama_cpp,sys; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)" 2>/dev/null; then
-            echo "[OK] llama-cpp-python rebuilt with CUDA GPU offload."
-        else
-            echo "[WARN] still CPU-only — check the CUDA toolkit/driver. ELI will run (slowly) on CPU."
-        fi
-    else
-        echo "[WARN] llama-cpp-python installed as CPU-ONLY (no CUDA offload) — ELI will be slow."
-        echo "       Re-run with --install-cuda to auto-install the CUDA toolkit + rebuild, or manually:"
-        echo "         CUDACXX=\"\$(command -v nvcc || echo /usr/local/cuda/bin/nvcc)\" \\"
-        echo "         CMAKE_ARGS=\"-DGGML_CUDA=on\" $_LLAMA_AGAIN --force-reinstall"
-    fi
-fi
+# The inference engine (scripts/eli_env.py llama): ELI's own build for this system, or its source compiled here.
+eli_progress llama 30 "Installing the inference engine"
+LLAMA_OK=1
+"$PYTHON" "$SCRIPT_DIR/scripts/eli_env.py" llama "$SCRIPT_DIR" --quiet $([ "$CPU_ONLY" -eq 1 ] && echo --cpu-only) || LLAMA_OK=0
 
 # Install ELI v3 wheel (or editable from source checkout)
 # NOT --quiet: this step resolves the full dependency tree (torch, PySide6, faiss, …)
@@ -990,7 +366,7 @@ _LOCKED=()
 # installed above, pip looks for it on PyPI, finds no such version and installs nothing of the set.
 # Then the rest of [full] is installed (eli_env.py extras), as install.ps1 does.
 _ELI_TARGET=".[full]"
-if [ "$(_llama_installed_version)" != "$_LLAMA_PIN" ]; then
+if [ "$LLAMA_OK" -eq 0 ]; then
     _rest="$("$PYTHON" "$SCRIPT_DIR/scripts/eli_env.py" extras "$SCRIPT_DIR" --without llm 2>/dev/null || true)"
     _ELI_TARGET=".${_rest:+[$_rest]}"
 fi
@@ -1211,13 +587,10 @@ fi
 
 eli_progress finish 100 "Installation complete"
 section "Summary"
-_LLAMA_HAVE="$(_llama_installed_version)"
-if [ -n "$_LLAMA_HAVE" ] && [ "$_LLAMA_HAVE" = "$_LLAMA_PIN" ]; then
-    ok "Build       ${B}llama-cpp ${BUILD_LABEL}${R}   ${D}(llama-cpp-python ${_LLAMA_HAVE})${R}"
-elif [ -n "$_LLAMA_HAVE" ]; then
-    warn "Build       ${B}llama-cpp-python ${_LLAMA_HAVE}${R}, not ELI's own build ${_LLAMA_PIN} (see above)"
+if [ "$LLAMA_OK" -eq 1 ]; then
+    ok "Engine      ready"
 else
-    warn "Build       ${B}llama-cpp NOT installed${R} — no local model until it is (see above)"
+    warn "Engine      ${B}not installed${R}: ELI cannot run a local model until it is (see above)"
 fi
 ok "Model       ${B}${MODEL_STATUS}${R}   ${D}(${SCRIPT_DIR}/models/)${R}"
 ok "Voice       ${B}${VOICE_STATUS}${R}   ${D}(local STT + TTS weights)${R}"

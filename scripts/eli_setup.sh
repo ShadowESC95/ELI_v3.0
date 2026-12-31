@@ -4,11 +4,7 @@
 # Canonical entry for portable + source installs:
 #   ./ELI_Setup.sh  /  ./INSTALL_ELI.sh  /  ./scripts/eli_setup.sh
 #
-# Hardware policy (same as install.sh --yes):
-#   NVIDIA / AMD / Apple → GPU path
-#   Intel Arc → Vulkan
-#   Intel iGPU / ≤8 GB / no discrete GPU → CPU-only
-# Override: ELI_INSTALL_CPU_ONLY=0|1
+# ELI_INSTALL_CPU_ONLY=1 leaves the graphics card alone; otherwise the card here is used, whatever its maker.
 #
 # The GUI wizard owns the single full install.sh run. This script only
 # bootstraps a minimal .venv + PySide6 so the wizard can open.
@@ -27,30 +23,6 @@ export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
 unset QT_STYLE_OVERRIDE 2>/dev/null || true
 
 cd "$ROOT"
-
-# ── Hardware policy (Python is the source of truth) ───────────────────────────
-# Falls back to CPU-only only if policy import fails before any tree is usable.
-_eli_apply_hw_policy() {
-  case "${ELI_INSTALL_CPU_ONLY:-}" in
-    0|false|FALSE|no|NO|off|OFF)
-      export ELI_INSTALL_CPU_ONLY=0
-      return 0
-      ;;
-    1|true|TRUE|yes|YES|on|ON)
-      export ELI_INSTALL_CPU_ONLY=1
-      return 0
-      ;;
-  esac
-  local _decision
-  _decision="$(python3 -m eli.setup.hardware_policy 2>/dev/null || true)"
-  if [ "$_decision" = "gpu" ]; then
-    export ELI_INSTALL_CPU_ONLY=0
-  else
-    # "cpu" or empty/unavailable → safe default for laptops
-    export ELI_INSTALL_CPU_ONLY=1
-  fi
-}
-_eli_apply_hw_policy
 
 # Android / Termux — unified installer routes to headless profile (install_android.sh).
 if python3 -c "from eli.setup.platform_profile import is_android_headless; import sys; sys.exit(0 if is_android_headless() else 1)" 2>/dev/null; then
@@ -149,7 +121,7 @@ _try_gui_installer() {
   fi
   if [ -t 1 ]; then
     echo "  [setup] Opening one-click GUI installer (hardware-aware)…"
-    echo "  [setup] ELI_INSTALL_CPU_ONLY=${ELI_INSTALL_CPU_ONLY}  log: $_log"
+    echo "  [setup] log: $_log"
     echo "  [setup] The wizard runs install.sh once, then embedder / voice / model."
     "$PY" -m eli.setup --full-install 2>&1 | tee -a "$_log"
     _code=${PIPESTATUS[0]}
@@ -189,7 +161,6 @@ fi
 echo
 echo "${B}${CYN}ELI v3 setup (terminal mode)${R}"
 echo "  GUI wizard did not finish — completing install in the terminal."
-echo "  Hardware policy: ELI_INSTALL_CPU_ONLY=${ELI_INSTALL_CPU_ONLY}"
 echo
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -199,16 +170,7 @@ fi
 
 if ! _install_complete; then
   echo "  Installing core environment (install.sh) — llama_cpp + runtime deps…"
-  # Hide dual-failure under set -e so we can print an actionable message.
-  if [ "${ELI_INSTALL_CPU_ONLY:-0}" = "1" ]; then
-    bash "$ROOT/install.sh" --yes --cpu-only --auto-model \
-      || bash "$ROOT/install.sh" --yes --auto-model \
-      || true
-  else
-    bash "$ROOT/install.sh" --yes --auto-model \
-      || bash "$ROOT/install.sh" --yes --cpu-only --auto-model \
-      || true
-  fi
+  bash "$ROOT/install.sh" --yes --auto-model || true   # what failed is said below
 fi
 
 if ! _install_complete; then

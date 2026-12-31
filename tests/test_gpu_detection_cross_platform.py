@@ -16,6 +16,7 @@ has_gpu stayed False, the smart loader sized 0 offloaded layers, and a working
 card ran on CPU. The kernel-signal rewrite made Linux robust and silently left
 Windows and macOS with nothing.
 """
+import os
 import sys
 from pathlib import Path
 
@@ -35,13 +36,20 @@ def test_native_enumerators_are_safe_off_platform(fn, empty):
         assert getattr(hp, fn)() == empty
 
 
-def test_gpu_pack_resolves_nvidia_smi_by_path():
-    src = Path("packaging/pyinstaller/eli_gpu_pack.py").read_text(encoding="utf-8")
-    code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
-    assert "def _smi(" in code, "gpu pack has no path resolver"
-    assert 'shutil.which("nvidia-smi")' in code, "resolver should still try PATH first"
-    assert code.count('smi = shutil.which("nvidia-smi")') == 0, \
-        "gpu pack still looks up nvidia-smi by bare name"
+@pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands where the driver's program is")
+@pytest.mark.parametrize("smi,cards", [
+    ("echo 'NVIDIA GeForce RTX 2060 SUPER, 8192, 100, 8092, 3, 40, 12, 175, 595.91'", 1),
+    ("echo 'Failed to initialize NVML: Driver/library version mismatch'; echo 'NVML library version: 595.91'; exit 18", 0),
+    ("echo \"NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.\"; exit 9", 0),
+    ("echo 'NVML library version: 595.91'", 0),
+    ("echo 'No devices were found'", 0),
+])
+def test_what_a_broken_driver_says_is_never_a_card(tmp_path, monkeypatch, smi, cards):
+    """Its second line was taken for a card's name, and a CUDA engine was built for it."""
+    (tmp_path / "nvidia-smi").write_text(f"#!/bin/sh\n{smi}\n")
+    (tmp_path / "nvidia-smi").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    assert len(hp._nvidia_cards() or []) == cards
 
 
 def test_detect_hardware_reports_consistently():

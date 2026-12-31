@@ -27,9 +27,8 @@ chmod +x ELI_Setup.sh
 `ELI_Setup.sh` → `scripts/eli_setup.sh`:
 
 1. Minimal `.venv` + PySide6 (when a display is available)
-2. **`eli.setup.hardware_policy`** decides CPU vs GPU
-3. **Unified Install Wizard** streams `install.sh` / `install.ps1` **once**
-4. Hard-fail stages until nomic + voice + chat model succeed
+2. **Unified Install Wizard** streams `install.sh` / `install.ps1` **once**; `scripts/eli_env.py` picks the engine for the card
+3. Hard-fail stages until nomic + voice + chat model succeed
 
 Terminal fallback (headless / no Qt): `install.sh --yes [--cpu-only] --auto-model`, then `--run-remaining`.
 

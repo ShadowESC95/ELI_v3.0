@@ -24,7 +24,7 @@ subsystem, and OS control. All local, no APIs, no third-party accounts.
 | `gpu_room.py` | ~90 | room on a GPU for a support model beside the language model (Whisper, Qwen3-TTS) |
 | `voice_fx.py` | 226 | **voice styles** (calm / robotic / energetic / synthetic / refined) — base voice + ffmpeg effect chain; user preset store |
 | `tts_xtts.py` | ~150 | the **cloned-voice registry** (`add_clone()` keeps a reference clip); Qwen3-TTS speaks a clone, and where it cannot the default voice speaks — **loudly**, not silently, which was a live fault. The Coqui XTTS-v2 engine it once held is gone: its model is non-commercial, and ELI had agreed to that licence on the user's behalf |
-| `vision.py` | 628 |
+| `vision.py` | 633 |
 | `os_controller.py` | 858 |
 | `screen_locator.py` | 470 | locate UI elements on screen (AT-SPI → local VL-ground → OCR) |
 | `screen_analysis.py` | ~190 | depth modes, prior-screen memory, research-context prompts |

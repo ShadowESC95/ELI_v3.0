@@ -1,42 +1,44 @@
-"""NVIDIA GPU acceleration pack for frozen ELI builds.
+"""The GPU pack of a finished ELI: the build of its own llama.cpp that runs this computer's graphics card.
 
-The shipped bundle contains the CPU llama.cpp build (safe on every machine —
-CUDA builds crash at boot without NVIDIA drivers). This module downloads the
-GPU build of llama-cpp-python at exactly the bundled runtime's version into
+The app carries the build for the processor, which starts on every machine. The pack is the same build with the card's
+library in it, at exactly the version the app carries, in
     <ELI root>/runtime/gpu/llama_cpp
-and the runtime hook puts that directory FIRST on sys.path, so the CUDA copy
-shadows the bundled CPU copy on the next launch. Like models and voices, the
-heavy GPU binaries are per-machine downloads, never part of the installer.
+which the runtime hook puts first on sys.path. Like models, it is a download per computer, never part of the installer.
 
-Backends:
-  NVIDIA      the official CUDA wheel index (abetlen) when it has the runtime's
-              version, which it never has for ELI's own build; else the CI-built
-              CUDA wheels from ELI v3's own `gpu-packs` release
-  AMD/Intel   CI-built Vulkan wheels from the same release
-              (auto on AMD; use --vulkan to force, e.g. Intel Arc)
-  Apple       nothing to do — the macOS bundle already uses Metal
+Two packs, from ELI v3's own `gpu-packs` release:
+  cuda     an NVIDIA card whose driver serves CUDA 12
+  vulkan   every maker's cards: AMD, Intel, Qualcomm, and NVIDIA's older ones and older drivers
+A Mac's app carries its graphics library itself (Metal, or Vulkan on an Intel Mac) and has no pack.
 
-Invoked via:  ELI --install-gpu-pack [--vulkan] [--force]
+A pack stays only when it started here and a card gave right answers with it (eli.core.card_check). When the first one
+for a card does not, the next one is tried.
+
+An install from source takes the vulkan pack, or its like for a Mac, as its whole engine (scripts/eli_env.py llama).
+
+Invoked via:  ELI --install-gpu-pack [--vulkan | --cuda] [--force]
               (ELI-Server.exe on Windows shows progress)
 """
 from __future__ import annotations
 
 import json
+import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import urllib.request
 import zipfile
 from pathlib import Path
 
-WHEEL_INDEX = "https://abetlen.github.io/llama-cpp-python/whl/{cuda}/llama-cpp-python/"
-CUDA_INDEXES = ("cu124", "cu123", "cu122", "cu121")
 PACK_REPOSITORY = "ShadowESC95/ELI_v3.0"
-VULKAN_RELEASE_API = f"https://api.github.com/repos/{PACK_REPOSITORY}/releases/tags/gpu-packs"
 GPU_PACKS_DOWNLOAD = f"https://github.com/{PACK_REPOSITORY}/releases/download/gpu-packs"
-_PACK_PLATFORMS = ("linux_x86_64", "win_amd64")
+_PACKS = {"cuda": ("linux_x86_64", "win_amd64"), "vulkan": ("linux_x86_64", "win_amd64", "linux_aarch64")}
+CUDA_BUILT_WITH = (12, 6)
+CUDA_NEEDED = (12, 0)
+NOT_FETCHED, DOES_NOT_RUN = 1, 2
 
 
 def _log_path() -> "Path | None":
@@ -76,15 +78,20 @@ def _record(line: str) -> None:
         pass
 
 
+_watching = None                                             # a window's label: told how far an installation is
+
+
 def _say(msg: str) -> None:
     print(f"[gpu-pack] {msg}", flush=True)
     _record(msg)
+    if _watching:
+        _watching(msg)
 
 
-def _fail(msg: str) -> int:
+def _fail(msg: str, code: int = NOT_FETCHED) -> int:
     print(f"[gpu-pack] ERROR: {msg}", file=sys.stderr, flush=True)
     _record(f"ERROR: {msg}")
-    return 1
+    return code
 
 
 def _windows_refused(detail: str) -> str:
@@ -118,57 +125,8 @@ def _eli_root() -> Path:
     raise RuntimeError("ELI_PROJECT_ROOT not set — run via the ELI executable")
 
 
-def _nvidia_driver_version() -> tuple[int, int] | None:
-    """(major, minor) of the installed NVIDIA driver — distro-independent.
-
-    Reads the version from ``nvidia-smi --query-gpu=driver_version`` (a stable
-    machine field, unlike the human header) and falls back to
-    ``/proc/driver/nvidia/version``, which the kernel module writes on EVERY
-    distro whenever it is loaded. Neither depends on the CUDA-header line that
-    Node's Optimus + driver-610 setup didn't emit."""
-    smi = _smi()
-    if smi:
-        try:
-            out = subprocess.run([smi, "--query-gpu=driver_version", "--format=csv,noheader"],
-                                 capture_output=True, text=True, timeout=20)
-            m = re.search(r"(\d+)\.(\d+)", out.stdout or "")
-            if m:
-                return int(m.group(1)), int(m.group(2))
-        except Exception:
-            pass
-    try:
-        txt = Path("/proc/driver/nvidia/version").read_text()
-        m = re.search(r"Kernel Module\s+(\d+)\.(\d+)", txt)
-        if m:
-            return int(m.group(1)), int(m.group(2))
-    except Exception:
-        pass
-    if sys.platform == "win32":
-        ps = shutil.which("powershell") or shutil.which("pwsh")
-        if ps:
-            try:
-                q = (
-                    "$ErrorActionPreference='SilentlyContinue';"
-                    "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\"
-                    "{4d36e968-e325-11ce-bfc1-08002be10318}\\*' |"
-                    " Where-Object { $_.ProviderName -like '*NVIDIA*' } |"
-                    " Select-Object -First 1).DriverVersion"
-                )
-                out = subprocess.run([ps, "-NoProfile", "-Command", q],
-                                     capture_output=True, text=True, timeout=25)
-                m = re.search(r"(\d+)\.(\d+)\.(\d+)\.(\d+)", out.stdout or "")
-                if m:
-                    digits = (m.group(3) + m.group(4))[-5:]
-                    return int(digits[:3]), int(digits[3:])
-            except Exception:
-                pass
-    return None
-
-
 def _cuda_from_driver(drv: tuple[int, int]) -> tuple[int, int] | None:
-    """Max CUDA a Linux NVIDIA driver supports — coarse but monotonic, enough to
-    choose among the cu121..cu124 wheel indices. Newer drivers are backward
-    compatible, so a driver >= 550 (incl. Node's 610) safely runs the cu124 pack."""
+    """The newest CUDA an NVIDIA driver serves, coarse: enough to tell whether it is CUDA 12."""
     major = drv[0]
     for min_drv, cuda in ((550, (12, 4)), (545, (12, 3)), (535, (12, 2)), (525, (12, 1))):
         if major >= min_drv:
@@ -177,432 +135,56 @@ def _cuda_from_driver(drv: tuple[int, int]) -> tuple[int, int] | None:
 
 
 def _driver_cuda_version() -> tuple[int, int] | None:
-    """Best CUDA version the NVIDIA driver supports. Tries, in order: the
-    ``CUDA Version`` header from ``nvidia-smi`` (bare, then ``-q``), then DERIVES
-    it from the driver version. The header is a display string that some drivers/
-    configs (Optimus, headless, very new drivers) omit or garble — deriving from
-    the driver version makes wheel selection work regardless, on every distro."""
-    smi = _smi()
-    if smi:
-        for args in ([smi], [smi, "-q"]):
-            try:
-                out = subprocess.run(args, capture_output=True, text=True, timeout=20).stdout or ""
-            except Exception:
-                out = ""
-            m = re.search(r"CUDA Version\s*:?\s*(\d+)\.(\d+)", out)
-            if m:
-                return int(m.group(1)), int(m.group(2))
-    drv = _nvidia_driver_version()
-    if drv is not None:
-        return _cuda_from_driver(drv)
-    return None
-
-
-_PCI_VENDOR = {"nvidia": "0x10de", "amd": "0x1002", "intel": "0x8086"}
-_INTEL_ARC_DEVICE_RANGES = ((0x4F80, 0x4F8F), (0x5690, 0x56BF), (0xE200, 0xE21F))
-
-
-def _smi() -> str | None:
-    """nvidia-smi by absolute path, PATH or not.
-
-    On Windows the driver installs nvidia-smi into System32 and the CUDA
-    toolkit into its own directory; a frozen app can inherit an environment
-    where neither is on PATH. shutil.which() then returns None and the GPU
-    pack concludes "no NVIDIA GPU" on a machine that has one -- which is how a
-    working card ended up running on CPU with 0 offloaded layers.
-    """
-    found = shutil.which("nvidia-smi")
-    if found:
-        return found
-    import os
-    if sys.platform == "win32":
-        cands = [
-            Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvidia-smi.exe",
-            Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-            / "NVIDIA Corporation" / "NVSMI" / "nvidia-smi.exe",
-            Path(os.environ.get("ProgramW6432", r"C:\Program Files"))
-            / "NVIDIA Corporation" / "NVSMI" / "nvidia-smi.exe",
-        ]
-    else:
-        cands = [Path("/usr/bin/nvidia-smi"), Path("/usr/local/bin/nvidia-smi"),
-                 Path("/opt/nvidia/bin/nvidia-smi")]
-    for c in cands:
+    """The newest CUDA the NVIDIA driver here serves: as nvidia-smi says it, else by the driver's own version, for
+    hybrid laptops and very new drivers leave that line out. None without a driver that answers."""
+    from eli.core import hardware_profile as hardware
+    smi = hardware.nvidia_smi_path()
+    for args in ([smi], [smi, "-q"]) if smi else ():
         try:
-            if c.is_file():
-                return str(c)
-        except Exception:
+            said = subprocess.run(args, capture_output=True, text=True, timeout=20, env=hardware._external_tool_env()).stdout
+        except (OSError, subprocess.SubprocessError):
             continue
-    return None
-
-
-def _sysfs_pci_vendor_present(vendor_hex: str) -> bool:
-    """True if any PCI device reports *vendor_hex* (Linux sysfs). Vendor-neutral."""
-    try:
-        import os
-        for entry in os.listdir("/sys/bus/pci/devices"):
-            try:
-                if (Path("/sys/bus/pci/devices") / entry / "vendor").read_text().strip().lower() == vendor_hex:
-                    return True
-            except Exception:
-                continue
-    except Exception:
-        pass
-    return False
-
-
-_NVIDIA_SMI_ERROR_RE = re.compile(
-    r"(?i)failed|couldn.?t\s+communicate|nvidia-smi|driver\s+not|"
-    r"unable\s+to\s+determine|no\s+devices\s+were\s+found|"
-    r"not\s+supported|has\s+failed"
-)
-
-
-def _nvidia_smi_stdout_usable(text: str) -> bool:
-    """True when nvidia-smi stdout looks like a real GPU name, not an error blob."""
-    raw = (text or "").strip()
-    if not raw:
-        return False
-    for line in raw.splitlines():
-        s = line.strip()
-        if not s or _NVIDIA_SMI_ERROR_RE.search(s):
-            continue
-        if s.upper().startswith("GPU ") or len(s) >= 3:
-            return True
-    return False
-
-
-def _has_nvidia_gpu() -> bool:
-    """True if a usable NVIDIA GPU is present (not merely a stub driver / PCI id).
-
-    ``_driver_cuda_version`` scrapes ``CUDA Version:`` out of the bare ``nvidia-smi``
-    table, but that line can be absent/garbled on some setups (hybrid Intel+NVIDIA
-    Optimus laptops, very new drivers) even though the GPU works fine and the same
-    machine reads VRAM cleanly via ``nvidia-smi --query-gpu``. Failing to parse the
-    version must NOT be mistaken for "no NVIDIA GPU" — that regression forced a
-    working 1660 Ti onto CPU.
-
-    Conversely: when ``nvidia-smi`` is installed but only prints
-    ``NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA
-    driver``, do NOT fall through to PCI / ``libcuda.so.1`` stubs. Those signals
-    are common on Intel-iGPU laptops with a broken leftover NVIDIA package and
-    previously caused a CUDA wheel install on machines that cannot run CUDA.
-    """
-    smi = _smi()
-    if smi:
-        for args in ([smi, "-L"], [smi, "--query-gpu=name", "--format=csv,noheader"]):
-            try:
-                out = subprocess.run(args, capture_output=True, text=True, timeout=20)
-                if out.returncode == 0 and _nvidia_smi_stdout_usable(out.stdout or ""):
-                    return True
-            except Exception:
-                continue
-        return False
-    if Path("/proc/driver/nvidia/version").is_file() or Path("/sys/module/nvidia").is_dir():
-        return True
-    if _sysfs_pci_vendor_present(_PCI_VENDOR["nvidia"]):
-        return True
-    if sys.platform == "win32":
-        import os
-        sys32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-        if (sys32 / "nvcuda.dll").is_file() or (sys32 / "nvml.dll").is_file():
-            return True
-    return False
-
-
-def _has_amd_gpu() -> bool:
-    """True if an AMD GPU is present, on every OS. Presence-based (no fragile
-    version parse): the driver runtime DLLs (Windows), the PCI vendor id in sysfs
-    (Linux), or an rocm-smi that lists a device."""
-    if sys.platform == "win32":
-        import os
-        sys32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-        if (sys32 / "amdhip64.dll").is_file() or (sys32 / "atiadlxx.dll").is_file():
-            return True
-    if _sysfs_pci_vendor_present(_PCI_VENDOR["amd"]):
-        return True
-    smi = shutil.which("rocm-smi")
-    if smi:
-        try:
-            out = subprocess.run([smi, "--showid"], capture_output=True, text=True, timeout=20)
-            if out.returncode == 0 and "GPU" in (out.stdout or ""):
-                return True
-        except Exception:
-            pass
-    return False
-
-
-def _has_intel_igpu() -> bool:
-    """Intel Iris Xe / UHD integrated graphics (shared memory)."""
-    try:
-        from eli.core.hardware_profile import detect_hardware
-        hw = detect_hardware()
-        return bool(hw.gpu_integrated and hw.gpu_vendor == "intel")
-    except Exception:
-        return False
-
-
-def _has_qualcomm_igpu() -> bool:
-    """Qualcomm Adreno / Snapdragon unified-memory GPU."""
-    try:
-        from eli.core.hardware_profile import detect_hardware
-        hw = detect_hardware()
-        return bool(hw.gpu_integrated and hw.gpu_vendor == "qualcomm")
-    except Exception:
-        return False
-
-
-def _has_intel_arc_gpu() -> bool:
-    """True for a DISCRETE Intel Arc GPU (NOT an integrated iGPU).
-
-    Linux: the newer ``xe`` kernel driver is discrete-only, or a PCI device id in a
-    known Arc family range. Windows: detect_hardware's registry scan surfaces the
-    adapter name (e.g. "Intel Arc A770"); the first-run offer routes it to Vulkan
-    from there, and ``--install-gpu-pack --vulkan`` always works."""
-    try:
-        for dev in Path("/sys/class/drm").glob("card*/device"):
-            try:
-                if (dev / "vendor").read_text().strip().lower() != _PCI_VENDOR["intel"]:
-                    continue
-                try:
-                    if (dev / "driver").resolve().name.lower() == "xe":
-                        return True
-                except Exception:
-                    pass
-                did = int((dev / "device").read_text().strip(), 16)
-                if any(lo <= did <= hi for lo, hi in _INTEL_ARC_DEVICE_RANGES):
-                    return True
-            except Exception:
-                continue
-    except Exception:
-        pass
-    return False
-
-
-def _vulkan_loader_present() -> bool:
-    """The Vulkan pack needs the system Vulkan loader (GPU drivers ship it;
-    minimal Linux installs may not have it)."""
-    try:
-        if sys.platform == "win32":
-            import os
-            return (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "vulkan-1.dll").is_file()
-        import ctypes.util
-        return bool(ctypes.util.find_library("vulkan"))
-    except Exception:
-        return True
+        m = re.search(r"CUDA Version\s*:?\s*(\d+)\.(\d+)", said or "")
+        if m:
+            return int(m.group(1)), int(m.group(2))
+    driver = Path("/proc/driver/nvidia/version")
+    said = (hardware._nvidia_cards(timeout=20) or [{}])[0].get("driver") if smi else (
+        driver.read_text(errors="replace") if driver.is_file() else "")
+    m = re.search(r"\b(\d{3})\.(\d+)", said or "")
+    return _cuda_from_driver((int(m.group(1)), int(m.group(2)))) if m else None
 
 
 def _platform_tag() -> str:
-    if sys.platform == "win32":
-        return "win_amd64"
-    return "linux_x86_64"
+    """The wheel platform of the Python running this: on Windows for ARM an x64 app runs emulated and takes x64 files."""
+    return re.sub(r"[-.]", "_", sysconfig.get_platform())
 
 
-def _pick_wheel(cuda_idx: str) -> tuple[str, str] | None:
-    """Return (version, url) of the newest wheel for this python/platform."""
-    url = WHEEL_INDEX.format(cuda=cuda_idx)
-    try:
-        with urllib.request.urlopen(url, timeout=30) as r:
-            html = r.read().decode("utf-8", "replace")
-    except Exception as exc:
-        _say(f"index {cuda_idx} unavailable ({exc})")
-        return None
-    py = f"cp{sys.version_info.major}{sys.version_info.minor}"
-    plat = _platform_tag()
-    pat = re.compile(
-        r'href="([^"]*llama_cpp_python-(\d+(?:\.\d+)+)[^"]*-(?:%s-%s|py3-none)-[^"]*%s\.whl[^"]*)"'
-        % (py, py, plat)
-    )
-    hits = pat.findall(html)
-    want = _wanted_pack_version()
-    if want:
-        hits = [h for h in hits if h[1] == want]
-    if not hits:
-        return None
-
-    def _ver_key(v: str):
-        return tuple(int(x) for x in v.split("."))
-
-    href, version = max(hits, key=lambda h: _ver_key(h[1]))
-    if href.startswith("http"):
-        return version, href
-    return version, urllib.request.urljoin(url, href)
+def ways_for(served: tuple[int, int] | None, has_card: bool, platform_tag: str) -> list[str]:
+    """The packs for a computer whose NVIDIA driver serves CUDA `served`, the fastest first; [] with no card."""
+    ways = ["cuda"] if served and served >= CUDA_NEEDED else []
+    if ways or has_card:
+        ways.append("vulkan")
+    return [way for way in ways if platform_tag in _PACKS[way]]
 
 
-MIN_MODERN_ARCH_VERSION = (0, 3, 30)
-
-
-def _ver_tuple(v: str) -> tuple:
-    out = []
-    for part in str(v or "").split("."):
-        try:
-            out.append(int(part))
-        except ValueError:
-            break
-    return tuple(out)
-
-
-def _too_old_for_modern_archs(version: str) -> bool:
-    t = _ver_tuple(version)
-    return bool(t) and t < MIN_MODERN_ARCH_VERSION
-
-
-def _nvidia_present(drv: tuple[int, int] | None) -> bool:
-    """An NVIDIA card here: the driver reports a CUDA version, or the card is simply seen (the
-    version parse picks the exact wheel; it is not the gate for "is this NVIDIA")."""
-    return drv is not None or _has_nvidia_gpu()
+def _ways() -> list[str]:
+    from eli.core.hardware_profile import detect_hardware
+    return ways_for(_driver_cuda_version(), detect_hardware().has_gpu, _platform_tag())
 
 
 def pack_backend_for() -> str:
-    """The pack this machine takes, as install() decides it: CUDA where an NVIDIA card is present,
-    Vulkan otherwise. The startup window asked for this since v3.0.138 and it did not exist, so the
-    GPU pack's status always read "unknown" and offered a reinstall of a working pack."""
-    return "cuda" if _nvidia_present(_driver_cuda_version()) else "vulkan"
+    """The pack this machine is offered first."""
+    return (_ways() or ["vulkan"])[0]
 
 
-def pack_backend_from_url(url: str) -> str:
-    """Name the backend a gpu-packs asset actually contains.
-
-    The gpu-packs release carries both cuda- and vulkan- built wheels. Labelling
-    by URL/filename (not by caller intent) keeps .gpu_pack.json honest.
-    """
-    raw = str(url).replace("\\", "/")
-    name = raw.rsplit("/", 1)[-1].lower()
-    if name.startswith("cuda-") or "/cuda-" in raw.lower():
-        return "cuda"
-    return "vulkan"
+def _has_library(libdir: Path, backend: str) -> bool:
+    return any(libdir.glob(f"*ggml-{backend}.*"))
 
 
-def _normalize_cuda_idx(cuda_idx: str) -> str:
-    """Map a backend label to a cuNNN PyPI pin.
-
-    Never treat the bare label ``\"cuda\"`` as a cuNNN token (``\"cuda\".startswith(\"cu\")``
-    used to yield the nonsense minor ``da.`` and accidentally pulled the *newest*
-    cudart — which worked). Mapping ``cuda`` → ``cu124`` then pinned an *older*
-    runtime than the CI wheel (built with CUDA 12.6 in gpu-packs.yml), and verify
-    failed on live NVIDIA boxes even though ``ggml_cuda_init`` found the GPU.
-    """
-    s = (cuda_idx or "").strip().lower()
-    if re.fullmatch(r"cu\d{2,3}", s):
-        return s
-    if s in ("cuda", "ci", "gpu-packs", ""):
-        return "cu126"
-    return "cu126"
-
-
-_SONAME_FORM = re.compile(r"lib[\w+-]+\.so\.\d+")
-_LIBRARY_NAMES = re.compile(r"(lib[\w+-]+\.so)(?:\.\d+)*")
-
-
-def _one_per_library(files: list) -> list:
-    """Of one library's names (one glob's matches, sorted), the file to open: the one named as its
-    SONAME, else the first. A pack whose other names are links opens one file whichever name is used;
-    one unpacked from a wheel, which keeps no links, has a copy under each name, and every copy was
-    opened: three of each llama.cpp library in the process, two gigabytes of them CUDA's."""
-    named = [f for f in files if _SONAME_FORM.fullmatch(Path(f).name)]
-    return (named or list(files))[-1:]
-
-
-def _link_library_copies(libdir: Path) -> int:
-    """Make each copy of a library under another of its names a link to one file, as the libraries were
-    built: a wheel keeps no links, so libggml-cuda.so, .so.1 and .so.1.1.1 unpacked as three 675 MB
-    copies, 2.7 GB more on every machine the pack went to. The fullest name keeps the bytes, and a name
-    is linked only when its bytes are the same. Returns the bytes freed."""
-    import filecmp
-    import os
-    if sys.platform == "win32" or not Path(libdir).is_dir():
-        return 0
-    groups: dict = {}
-    for f in Path(libdir).iterdir():
-        m = _LIBRARY_NAMES.fullmatch(f.name)
-        if m and f.is_file() and not f.is_symlink():
-            groups.setdefault(m.group(1), []).append(f)
-    freed = 0
-    for files in groups.values():
-        keep = max(files, key=lambda f: (len(f.name), f.name))
-        for f in files:
-            if f == keep:
-                continue
-            try:
-                size = f.stat().st_size
-                if size != keep.stat().st_size or not filecmp.cmp(f, keep, shallow=False):
-                    continue
-                tmp = f.with_name(f".{f.name}.link")
-                if tmp.is_symlink() or tmp.exists():
-                    tmp.unlink()
-                tmp.symlink_to(keep.name)
-                os.replace(tmp, f)
-                freed += size
-            except OSError:
-                continue
-    return freed
-
-
-def _libdir_has_cuda_natives(libdir: Path) -> bool:
-    if not libdir.is_dir():
-        return False
-    if sys.platform == "win32":
-        return bool(list(libdir.glob("*ggml*cuda*.dll")) or list(libdir.glob("ggml-cuda*.dll")))
-    return bool(list(libdir.glob("libggml-cuda.so*")))
-
-
-def _libdir_has_vulkan_natives(libdir: Path) -> bool:
-    if not libdir.is_dir():
-        return False
-    if sys.platform == "win32":
-        return bool(list(libdir.glob("*ggml*vulkan*.dll")) or list(libdir.glob("ggml-vulkan*.dll")))
-    return bool(list(libdir.glob("libggml-vulkan.so*")))
-
-
-def _assert_cuda_runtime_complete(libdir: Path) -> None:
-    """Fail closed when a CUDA ggml backend is present without vendored cudart/cublas."""
-    if not _libdir_has_cuda_natives(libdir):
-        return
-    missing: list[str] = []
-    if sys.platform == "win32":
-        if not list(libdir.glob("cudart64*.dll")):
-            missing.append("cudart64_*.dll")
-        if not (list(libdir.glob("cublas64*.dll")) or list(libdir.glob("cublasLt64*.dll"))):
-            missing.append("cublas64_*.dll / cublasLt64_*.dll")
-    else:
-        if not list(libdir.glob("libcudart.so*")):
-            missing.append("libcudart.so.12")
-        if not (list(libdir.glob("libcublas.so*")) or list(libdir.glob("libcublasLt.so*"))):
-            missing.append("libcublas.so.12")
-    if missing:
-        raise RuntimeError(
-            "CUDA GPU pack is missing vendored NVIDIA runtime libraries: "
-            + ", ".join(missing)
-            + ". Without them libggml-cuda.so cannot load on machines that do not "
-            "have a full CUDA toolkit installed."
-        )
-
-
-def _dedupe_wheel_native_trees(staging: Path) -> None:
-    """Wheels ship identical natives under ``lib/`` and ``llama_cpp/lib/``.
-
-    Keep ``llama_cpp/lib/`` (what Python loads) and drop duplicate top-level
-    ``lib/*.so*`` / ``*.dll`` copies — saves ~1.3 GB on CUDA packs.
-    """
-    primary = staging / "llama_cpp" / "lib"
-    duplicate = staging / "lib"
-    if not primary.is_dir() or not duplicate.is_dir():
-        return
-    for p in list(duplicate.iterdir()):
-        if not p.is_file():
-            continue
-        name = p.name
-        is_native = (
-            name.endswith(".so")
-            or ".so." in name
-            or name.lower().endswith(".dll")
-        )
-        if not is_native:
-            continue
-        if (primary / name).exists():
-            try:
-                p.unlink()
-            except Exception:
-                pass
+def _cuda_runtime_missing(libdir: Path) -> str:
+    """The NVIDIA libraries a CUDA pack still needs beside it, "" when it has them: without them it loads only where the
+    whole CUDA toolkit is installed."""
+    return ", ".join(name for name in ("cudart", "cublas") if _has_library(libdir, "cuda") and not any(libdir.glob(f"*{name}*")))
 
 
 def _bundled_gpu_dir() -> Path | None:
@@ -626,57 +208,24 @@ def _bundled_gpu_dir() -> Path | None:
     return None
 
 
-def _wheel_name_matches_platform(name: str) -> bool:
-    py = f"cp{sys.version_info.major}{sys.version_info.minor}"
-    plat = _platform_tag()
-    if py in name or "py3-none" in name:
-        if plat in name or (plat.startswith("linux") and "linux" in name):
-            return True
-        if sys.platform == "win32" and "win" in name.lower():
-            return True
-    return False
+def _pack_name(way: str, version: str, tag: str = "") -> str:
+    return f"{way}-llama_cpp_python-{version}-py3-none-{tag or _platform_tag()}.whl"
 
 
-def _pick_bundled_wheel(*, prefer_cuda: bool = True) -> tuple[str, str, Path] | None:
-    """Return (backend, version, local_wheel_path) for the best bundled wheel: of this build's
-    runtime version when it is known (a bundle holding a pack of another version installed it, and
-    the pack was then never used, as it did not match)."""
-    d = _bundled_gpu_dir()
-    if not d:
-        return None
-    want = _wanted_pack_version()
-    best_cuda: tuple[tuple, str, str, Path] | None = None
-    best_vulkan: tuple[tuple, str, str, Path] | None = None
-    for whl in sorted(d.glob("*.whl")):
-        if not _wheel_name_matches_platform(whl.name):
-            continue
-        m = re.match(
-            r"^(cuda|vulkan)-llama_cpp_python-(\d+(?:\.\d+)+).*\.whl$",
-            whl.name,
-        )
-        if not m:
-            continue
-        backend, version = m.group(1), m.group(2)
-        if want and version != want:
-            continue
-        rank = (_ver_tuple(version), 1 if backend == "cuda" else 0)
-        entry = (rank, backend, version, whl)
-        if backend == "cuda":
-            if best_cuda is None or entry[0] > best_cuda[0]:
-                best_cuda = entry
-        else:
-            if best_vulkan is None or entry[0] > best_vulkan[0]:
-                best_vulkan = entry
-    pick = None
-    if prefer_cuda and best_cuda is not None:
-        pick = best_cuda
-    elif best_vulkan is not None:
-        pick = best_vulkan
-    elif best_cuda is not None:
-        pick = best_cuda
-    if not pick:
-        return None
-    return pick[1], pick[2], pick[3]
+def engine_wheel(version: str) -> str:
+    """The published build that serves this whole kind of computer, every processor and every maker's cards; "" where
+    there is none."""
+    if sys.platform == "darwin":
+        return _pack_name("metal", version, "macosx_14_0_arm64") if platform.machine() == "arm64" else (
+            _pack_name("vulkan", version, "macosx_13_0_x86_64"))
+    return _pack_name("vulkan", version) if _platform_tag() in _PACKS["vulkan"] else ""
+
+
+def _bundled_wheel(way: str) -> Path | None:
+    """The pack of this build's version in a folder beside the app, for a computer without internet."""
+    folder, version = _bundled_gpu_dir(), _wanted_pack_version()
+    wheel = folder / _pack_name(way, version) if folder and version else None
+    return wheel if wheel and wheel.is_file() else None
 
 
 def _activate_staged_gpu_pack(
@@ -686,10 +235,9 @@ def _activate_staged_gpu_pack(
     backend: str,
     version: str,
     source: str,
-    cuda_idx: str = "cu124",
     allow_download: bool = True,
 ) -> int:
-    """Vendor CUDA runtimes if needed, move into dest, verify, write markers.
+    """Fetch the CUDA runtime if needed, move the pack into dest, check it, write its markers.
 
     The NVIDIA runtime (cudart, cublas) is fetched only when the pack does not carry it, and only
     when ``allow_download``: the start-up hook installs a bundled pack before ELI's network guard
@@ -698,36 +246,16 @@ def _activate_staged_gpu_pack(
         return _fail("wheel did not contain a llama_cpp package")
 
     libdir = staging / "llama_cpp" / "lib"
-    for d in (libdir, staging / "lib"):
-        _link_library_copies(d)
-    has_cuda = _libdir_has_cuda_natives(libdir)
-    has_vk = _libdir_has_vulkan_natives(libdir)
-    if has_cuda and not has_vk and backend == "vulkan":
-        _say("wheel contains CUDA natives but was labelled vulkan — correcting to cuda")
-        backend = "cuda"
-    if has_cuda or (backend not in ("", "vulkan") and not has_vk):
+    missing = _cuda_runtime_missing(libdir)
+    if missing and not allow_download:
+        return _fail(f"the pack does not carry NVIDIA's {missing}. Fetching them is a download, so it is left for an install "
+                     "you ask for (the model load screen, or ELI --install-gpu-pack).")
+    if missing:
         try:
-            _assert_cuda_runtime_complete(libdir)
-            missing = ""
-        except RuntimeError as exc:
-            missing = str(exc)
-        if missing and not allow_download:
-            return _fail(
-                f"{missing} Fetching them is a download, so it is left for an install you ask for "
-                "(the model load screen, or ELI --install-gpu-pack)."
-            )
-        if missing:
-            try:
-                with tempfile.TemporaryDirectory() as td:
-                    _vendor_cuda_runtime(libdir, Path(td), _normalize_cuda_idx(cuda_idx))
-            except Exception as exc:
-                return _fail(f"could not fetch the CUDA runtime libraries: {exc}")
-            try:
-                _assert_cuda_runtime_complete(libdir)
-            except RuntimeError as exc:
-                return _fail(str(exc))
-
-    _dedupe_wheel_native_trees(staging)
+            with tempfile.TemporaryDirectory() as td:
+                _vendor_cuda_runtime(libdir, Path(td))
+        except Exception as exc:
+            return _fail(f"could not fetch the CUDA runtime libraries: {exc}")
 
     if dest.exists():
         shutil.rmtree(dest, ignore_errors=True)
@@ -735,28 +263,13 @@ def _activate_staged_gpu_pack(
     for item in staging.iterdir():
         shutil.move(str(item), str(dest / item.name))
 
-    _say("verifying the GPU pack loads on this machine…")
-    relax_offload = (
-        backend == "vulkan"
-        and _libdir_has_vulkan_natives(dest / "llama_cpp" / "lib")
-        and _shared_memory_gpu()
-    )
-    ok, detail = _verify(dest, require_offload=not relax_offload)
+    _say(f"starting the {backend} pack on this computer, and comparing the card's answers with the processor's…")
+    ok, why = _verify(dest)
     if not ok:
         shutil.rmtree(dest, ignore_errors=True)
-        _no_offload = "gpu-pack-verify-no-offload" in (detail or "")
-        refused = _windows_refused(detail)
-        return _fail(
-            ("the GPU build loaded but reports NO GPU offload on this machine — "
-             "removed it rather than letting it shadow the bundled CPU runtime. "
-             "ELI stays on CPU (fully functional)."
-             if _no_offload else
-             f"Windows refused to load the GPU build ({refused}) — removed it."
-             if refused else
-             "the GPU build failed to load on this machine — removed it; "
-             "ELI stays on CPU (fully functional).")
-            + f"\nLoader said: {detail}"
-        )
+        refused = _windows_refused(why)
+        return _fail(f"the {backend} pack is no use here and was removed: "
+                     + (f"Windows refused to load it ({refused})" if refused else why), DOES_NOT_RUN)
 
     (dest / ".gpu_pack.json").write_text(
         json.dumps({"version": version, "backend": backend, "source": source}, indent=2),
@@ -776,22 +289,6 @@ def _pack_backend(dest: Path) -> str:
         return str((meta or {}).get("backend") or "").strip().lower()
     except Exception:
         return ""
-
-
-def _relax_offload_verify(dest: Path | None = None) -> bool:
-    """Match install-time policy: Vulkan on shared-memory iGPU often reports
-    ``llama_supports_gpu_offload() == False`` even when the pack is usable.
-    Install already writes ``.gpu_pack_ok`` in that case; activate/operational
-    must not contradict it or the UI shows a false 'install failed'."""
-    if dest is None:
-        return False
-    root = Path(dest)
-    if _pack_backend(root) != "vulkan":
-        return False
-    lib = root / "llama_cpp" / "lib"
-    if _libdir_has_cuda_natives(lib) and not _libdir_has_vulkan_natives(lib):
-        return False
-    return _shared_memory_gpu()
 
 
 def _version_from_init(init_py: Path) -> str | None:
@@ -866,9 +363,8 @@ def _wanted_pack_version() -> str | None:
 def gpu_pack_operational(dest: Path | None = None) -> bool:
     """True when a verified pack loads and reports GPU offload in THIS environment.
 
-    Matches the frozen runtime hook: a stale CUDA pack on Intel iGPU, or any pack
-    whose backend cannot bind here, is treated as not installed.
-    Vulkan + shared-memory iGPU: offload flag is optional (same as install verify).
+    Matches the frozen runtime hook: a pack whose backend cannot bind here is
+    treated as not installed.
     """
     try:
         root = _eli_root()
@@ -880,7 +376,7 @@ def gpu_pack_operational(dest: Path | None = None) -> bool:
     had_marker = (dest / ".gpu_pack_ok").is_file()
     if not had_marker and not (dest / ".gpu_pack.json").is_file():
         return False
-    ok, _detail = _verify(dest, require_offload=not _relax_offload_verify(dest))
+    ok, _detail = _verify(dest)
     if ok and not had_marker:
         try:
             (dest / ".gpu_pack_ok").write_text("verified", encoding="utf-8")
@@ -899,6 +395,25 @@ def record_gpu_choice(runtime: Path) -> None:
         (runtime / ".gpu_choice").write_text("gpu-installed", encoding="utf-8")
     except Exception:
         pass
+
+
+def record_does_not_run(runtime: Path) -> None:
+    """No pack of this build runs here: it is not offered again until there is another build."""
+    try:
+        runtime.mkdir(parents=True, exist_ok=True)
+        (runtime / ".gpu_choice").write_text(f"cpu-install-failed {_wanted_pack_version() or ''}".strip(), encoding="utf-8")
+    except OSError:
+        _record("the result was not recorded; the pack is offered again at the next start")
+
+
+def stays_on_processor(runtime: Path) -> bool:
+    """The user chose the processor, or this build's packs were tried here and none ran. A card put in since, and a
+    newer build, are offered."""
+    try:
+        choice, _, build = (runtime / ".gpu_choice").read_text(encoding="utf-8", errors="replace").strip().partition(" ")
+    except OSError:
+        return False
+    return choice == "cpu-user-choice" or (choice == "cpu-install-failed" and build == _wanted_pack_version())
 
 
 def pack_switched_off_by_cpu_choice(root: Path | None = None) -> bool:
@@ -958,50 +473,40 @@ def gpu_pack_looks_installed(dest: Path | None = None) -> bool:
         return False
     backend = str((meta or {}).get("backend") or "").strip().lower()
     lib = dest / "llama_cpp" / "lib"
-    if backend == "cuda":
-        return _libdir_has_cuda_natives(lib)
-    if backend == "vulkan":
-        return _libdir_has_vulkan_natives(lib)
-    return False
+    return backend in _PACKS and _has_library(lib, backend)
 
 
-def _install_from_local_wheel(
-    whl_path: Path,
-    backend: str,
-    version: str,
-    *,
-    force: bool = False,
-    cuda_idx: str = "cu124",
-    allow_download: bool = True,
-) -> int:
-    """Install a GPU pack from a wheel already on disk (bundled asset)."""
-    try:
-        root = _eli_root()
-    except RuntimeError as exc:
-        return _fail(str(exc))
-    dest = root / "runtime" / "gpu"
-    if (dest / "llama_cpp").is_dir() and (dest / ".gpu_pack_ok").is_file() and not force:
-        if gpu_pack_operational(dest):
-            _say(f"GPU pack already installed at {dest}")
-            return 0
-        _say("GPU pack present but cannot offload — reinstalling…")
-        force = True
+def _install_pack(way: str, dest: Path, *, allow_download: bool = True) -> int:
+    """Install one pack at this build's version: the one beside the app, else downloaded."""
+    from eli.core.hardware_profile import _vulkan_loader_present
+    if way == "vulkan" and not _vulkan_loader_present():
+        return _fail(
+            "the system's Vulkan loader is missing. Install your graphics card's driver (Windows) or the "
+            "distribution's package (Debian/Ubuntu: libvulkan1, Fedora: vulkan-loader) and try again."
+        )
+    version = _wanted_pack_version()
+    if not version:
+        return _fail("no llama.cpp is installed for ELI here, so no pack can match it (scripts/eli_env.py llama)")
+    wheel = _bundled_wheel(way)
+    source = str(wheel or f"{GPU_PACKS_DOWNLOAD}/{_pack_name(way, version)}")
     with tempfile.TemporaryDirectory() as td:
+        if wheel is None:
+            _say(f"downloading llama-cpp-python {version} ({way}, {_platform_tag()})…")
+            wheel = Path(td) / "pack.whl"
+            try:
+                _download(source, wheel)
+            except Exception as exc:
+                return _fail(f"download failed: {exc} ({source})")
+        else:
+            _say(f"using the pack beside the app: {wheel.name}")
         staging = Path(td) / "unpacked"
         try:
-            with zipfile.ZipFile(whl_path) as z:
+            with zipfile.ZipFile(wheel) as z:
                 z.extractall(staging)
         except Exception as exc:
             return _fail(f"wheel unpack failed: {exc}")
-        return _activate_staged_gpu_pack(
-            staging,
-            dest=dest,
-            backend=backend,
-            version=version,
-            source=str(whl_path),
-            cuda_idx=cuda_idx,
-            allow_download=allow_download,
-        )
+        return _activate_staged_gpu_pack(staging, dest=dest, backend=way, version=version, source=source,
+                                         allow_download=allow_download)
 
 
 _BUNDLE_FAILED = ".gpu_bundle_failed"
@@ -1009,19 +514,20 @@ _BUNDLE_FAILED = ".gpu_bundle_failed"
 
 def _bundle_stamp(path: Path) -> dict:
     st = path.stat()
-    return {"wheel": path.name, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns}
 
 
-def _bundle_already_failed(runtime: Path, path: Path) -> bool:
+def _failed_bundles(runtime: Path) -> dict:
+    """{wheel name: its stamp and why it failed} of the packs beside the app that did not install."""
     try:
-        recorded = json.loads((runtime / _BUNDLE_FAILED).read_text(encoding="utf-8"))
-        return {k: recorded.get(k) for k in ("wheel", "size", "mtime_ns")} == _bundle_stamp(path)
+        said = json.loads((runtime / _BUNDLE_FAILED).read_text(encoding="utf-8"))
+        return {name: stamp for name, stamp in said.items() if isinstance(stamp, dict)}
     except (OSError, ValueError, AttributeError):
-        return False
+        return {}
 
 
 def ensure_gpu_pack_for_hardware(*, bundle_only: bool = False) -> int:
-    """Detect hardware and install a verified GPU pack (bundled first, then network).
+    """Install a verified GPU pack for this computer's card, the ones beside the app before the network's.
 
     Safe to call before llama_cpp is imported. Returns 0 when GPU offload is ready
     or when no GPU is present; non-zero only on an explicit install failure.
@@ -1030,6 +536,8 @@ def ensure_gpu_pack_for_hardware(*, bundle_only: bool = False) -> int:
         root = _eli_root()
     except RuntimeError:
         return 0
+    if bundle_only and _bundled_gpu_dir() is None:
+        return 1
 
     dest = root / "runtime" / "gpu"
     if gpu_pack_looks_installed(dest):
@@ -1043,138 +551,30 @@ def ensure_gpu_pack_for_hardware(*, bundle_only: bool = False) -> int:
             pass
 
     runtime = root / "runtime"
-    marker = runtime / ".gpu_choice"
-    try:
-        from eli.core.hardware_profile import detect_hardware
-        hp = detect_hardware()
-    except Exception:
-        return 0
-
+    ways = _ways()
     runtime.mkdir(parents=True, exist_ok=True)
-    if not hp.has_gpu:
-        marker.write_text("cpu-no-gpu-hardware", encoding="utf-8")
+    if not ways:
+        (runtime / ".gpu_choice").write_text("cpu-no-gpu-hardware", encoding="utf-8")
         return 0
-
-    if marker.is_file():
-        choice = marker.read_text(encoding="utf-8", errors="replace").strip()
-        if choice == "cpu-no-gpu-hardware":
+    if not bundle_only:
+        return install([])
+    failed = _failed_bundles(runtime)
+    for way in ways:
+        wheel = _bundled_wheel(way)
+        if wheel is None or {k: failed.get(wheel.name, {}).get(k) for k in ("size", "mtime_ns")} == _bundle_stamp(wheel):
+            continue
+        if _install_pack(way, dest, allow_download=False) == 0:
             return 0
-
-    name_l = (hp.gpu_name or "").lower()
-    nvidia = "nvidia" in name_l or "geforce" in name_l or "rtx" in name_l or "gtx" in name_l
-    bundled = _pick_bundled_wheel(prefer_cuda=nvidia)
-    if bundled:
-        bk, ver, path = bundled
-        if bundle_only and _bundle_already_failed(runtime, path):
-            return 1
-        _say(f"hardware={hp.gpu_name!r} — installing bundled {bk} pack ({path.name})")
-        rc = _install_from_local_wheel(path, bk, ver, allow_download=not bundle_only)
-        if rc == 0:
-            marker.write_text("gpu-bundled", encoding="utf-8")
-        elif bundle_only:
-            (runtime / _BUNDLE_FAILED).write_text(
-                json.dumps({**_bundle_stamp(path), "reason": last_failure()}, indent=2), encoding="utf-8")
-        return rc
-
-    if bundle_only:
-        return 1
-
-    _say(f"hardware={hp.gpu_name!r} — no bundled GPU pack; downloading for this machine…")
-    argv: list[str] = []
-    if not nvidia and ("amd" in name_l or "radeon" in name_l or "arc" in name_l
-                       or getattr(hp, "gpu_integrated", False)):
-        argv.append("--vulkan")
-    rc = install(argv)
-    if rc == 0:
-        marker.write_text("gpu-download", encoding="utf-8")
-    return rc
+        failed[wheel.name] = {**_bundle_stamp(wheel), "reason": last_failure()}
+        (runtime / _BUNDLE_FAILED).write_text(json.dumps(failed, indent=2), encoding="utf-8")
+    return 1
 
 
-def _fallback_assets(version: str | None = None) -> list[str]:
-    """The pack files gpu-packs.yml publishes for this runtime version (none when the version is not
-    known: a pack of another version would mix two builds in one process)."""
-    version = version or _wanted_pack_version()
-    if not version:
-        return []
-    return [f"{backend}-llama_cpp_python-{version}-py3-none-{plat}.whl"
-            for backend in ("vulkan", "cuda") for plat in _PACK_PLATFORMS]
-
-
-def _pick_vulkan_wheel(*, prefer_cuda: bool = False) -> tuple[str, str] | None:
-    """Return (version, url) of a CI-built gpu-packs wheel for this python/platform.
-
-    ``prefer_cuda=False`` (AMD / Intel / ``--vulkan``): only ``vulkan-`` assets.
-    Preferring CUDA here previously installed a CUDA wheel on Iris Xe machines,
-    labelled it vulkan, skipped cudart vendoring, and left a broken 2.7 GB pack.
-
-    ``prefer_cuda=True`` (NVIDIA modern-arch fallback): newest wheel, CUDA over
-    Vulkan at the same version — CUDA is the native NVIDIA backend.
-    """
-    py = f"cp{sys.version_info.major}{sys.version_info.minor}"
-    plat = _platform_tag()
-    prefix = r"(?:vulkan|cuda)" if prefer_cuda else r"vulkan"
-    pat = re.compile(
-        r"%s-llama_cpp_python-(\d+(?:\.\d+)+)-(?:%s-%s|py3-none)-.*%s\.whl"
-        % (prefix, py, py, plat)
-    )
-
-    want = _wanted_pack_version()
-
-    def _best_from_names(entries: list[tuple[str, str]]) -> tuple[str, str] | None:
-        best = None
-        for name, url in entries:
-            m = pat.fullmatch(name)
-            if not m or (want and m.group(1) != want):
-                continue
-            ver = _ver_tuple(m.group(1))
-            rank = (ver, 1 if (prefer_cuda and name.startswith("cuda-")) else 0)
-            if best is None or rank > best[0]:
-                best = (rank, m.group(1), url)
-        return (best[1], best[2]) if best else None
-
-    assets: list[tuple[str, str]] = []
-    api_err: str | None = None
-    try:
-        with urllib.request.urlopen(VULKAN_RELEASE_API, timeout=30) as r:
-            for a in json.load(r).get("assets", []) or []:
-                name = str(a.get("name") or "")
-                url = str(a.get("browser_download_url") or "")
-                if name and url:
-                    assets.append((name, url))
-    except Exception as exc:
-        api_err = str(exc)
-        _say(f"gpu-packs release API unavailable ({exc}) — trying direct download URLs")
-
-    picked = _best_from_names(assets) if assets else None
-    if picked:
-        return picked
-
-    fallback = [
-        (name, f"{GPU_PACKS_DOWNLOAD}/{name}")
-        for name in _fallback_assets()
-    ]
-    picked = _best_from_names(fallback)
-    if picked:
-        _say(f"using direct gpu-packs URL for {picked[1].rsplit('/', 1)[-1]}")
-        return picked
-
-    if api_err:
-        _say(f"no matching gpu-packs asset after API failure ({api_err})")
-    return None
-
-
-def install(argv: list[str] | None = None) -> int:
-    """Install the GPU pack, recording any unexpected crash to the install log.
-
-    Callers run this on a worker thread and only see the return code, so an
-    escaping exception would otherwise vanish entirely.
-
-    Opens a scoped NetGuard allow window: ELI is offline-by-default, and GPU
-    pack install is an explicit user/first-run download (abetlen index, GitHub
-    gpu-packs, PyPI cudart/cublas). Without this, every index probe fails with
-    ``network disabled (offline mode)`` and the UI shows a false
-    ``no CUDA wheel found``.
-    """
+def install(argv: list[str] | None = None, progress=None) -> int:
+    """Install the GPU pack with ELI's net open for this download alone. `progress` is told each step and how far a
+    download is; what goes wrong is written down, for a caller on a worker thread sees only the code returned."""
+    global _watching
+    _watching = progress
     try:
         try:
             from eli.core.netguard import allow_network
@@ -1185,163 +585,41 @@ def install(argv: list[str] | None = None) -> int:
     except Exception:
         import traceback
         return _fail(f"unexpected error:\n{traceback.format_exc()}")
+    finally:
+        _watching = None
 
 
 def _install(argv: list[str] | None = None) -> int:
     argv = argv or []
-    force = "--force" in argv
-    want_vulkan = "--vulkan" in argv
     try:
         root = _eli_root()
     except RuntimeError as exc:
         return _fail(str(exc))
 
     dest = root / "runtime" / "gpu"
-    if (dest / "llama_cpp").is_dir() and not force:
+    if (dest / "llama_cpp").is_dir() and "--force" not in argv:
         if gpu_pack_operational(dest):
             _say(f"GPU pack already installed at {dest} (use --force to reinstall)")
             return 0
         _say("GPU pack present but cannot offload — reinstalling…")
-        force = True
 
-    drv = None if want_vulkan else _driver_cuda_version()
-    nvidia_present = (not want_vulkan) and _nvidia_present(drv)
-    amd_present = (not want_vulkan) and _has_amd_gpu()
-    intel_arc_present = (not want_vulkan) and _has_intel_arc_gpu()
-    intel_igpu_present = (not want_vulkan) and _has_intel_igpu()
-    qualcomm_igpu_present = (not want_vulkan) and _has_qualcomm_igpu()
-    if nvidia_present:
-        if drv is not None:
-            _say(f"NVIDIA driver supports CUDA {drv[0]}.{drv[1]}")
-            candidates = [c for c in CUDA_INDEXES if (int(c[2:4]), int(c[4:])) <= drv]
-            if not candidates:
-                return _fail(f"driver CUDA {drv[0]}.{drv[1]} is older than the oldest wheel index ({CUDA_INDEXES[-1]}) — update the NVIDIA driver")
-        else:
-            _say("NVIDIA GPU detected but the driver's CUDA version was unreadable — "
-                 "trying the newest CUDA wheels (each is load-verified before it activates)")
-            candidates = list(CUDA_INDEXES)
-        picked = None
-        for cuda_idx in candidates:
-            found = _pick_wheel(cuda_idx)
-            if found:
-                picked = (cuda_idx, *found)
-                break
-        if not picked:
-            _say("official CUDA wheel index had no usable wheel — "
-                 "trying CI-built CUDA pack from the gpu-packs release")
-            ci = _pick_vulkan_wheel(prefer_cuda=True)
-            if ci and pack_backend_from_url(ci[1]) == "cuda":
-                backend, version, url = "cuda", ci[0], ci[1]
-            else:
-                return _fail(
-                    "no CUDA wheel found for this python/platform in the "
-                    "llama-cpp-python index or the gpu-packs release. "
-                    "Check network access (ELI is offline-by-default; GPU pack "
-                    "install opens a scoped allow window — retry after 2.4.26). "
-                    "CPU inference keeps working."
-                )
-        else:
-            backend, version, url = picked
-
-        if _too_old_for_modern_archs(version):
-            _say(f"newest CUDA wheel is {version}, which cannot read current model "
-                 f"architectures (needs >= {'.'.join(map(str, MIN_MODERN_ARCH_VERSION))})")
-            vk = _pick_vulkan_wheel(prefer_cuda=True)
-            _bk = pack_backend_from_url(vk[1]) if vk else "vulkan"
-            if vk and not _too_old_for_modern_archs(vk[0]) and (
-                    _bk == "cuda" or _vulkan_loader_present()):
-                _say(f"using the CI-built {_bk.upper()} pack {vk[0]} instead — "
-                     f"GPU-accelerated on NVIDIA and current enough for hybrid "
-                     f"attention+SSM models")
-                backend, version, url = _bk, vk[0], vk[1]
-            else:
-                _say("no newer Vulkan pack available — installing the CUDA wheel. "
-                     "Models with newer architectures will not load under it; run "
-                     "with ELI_DISABLE_GPU_PACK=1 to use the bundled runtime instead.")
-    elif want_vulkan or amd_present or intel_arc_present or intel_igpu_present or qualcomm_igpu_present:
-        if amd_present:
-            _vendor = "AMD"
-        elif intel_arc_present:
-            _vendor = "Intel Arc"
-        elif intel_igpu_present:
-            _vendor = "Intel integrated (Iris Xe / UHD)"
-        elif qualcomm_igpu_present:
-            _vendor = "Qualcomm Adreno"
-        else:
-            _vendor = "GPU"
-        _say(f"using the Vulkan backend ({_vendor})" if not want_vulkan
-             else "Vulkan backend forced (--vulkan)")
-        if not _vulkan_loader_present():
-            return _fail(
-                "the system Vulkan loader is missing. Install your GPU vendor's "
-                "driver (Windows) or the distro package (e.g. Debian/Ubuntu: "
-                "libvulkan1, Fedora: vulkan-loader) and retry. CPU keeps working."
-            )
-        found = _pick_vulkan_wheel(prefer_cuda=False)
-        if not found:
-            return _fail(
-                "no Vulkan wheel available for this python/platform in the "
-                "gpu-packs release (and direct download fallbacks missed too) — "
-                "check network access to github.com, run the gpu-packs "
-                f"workflow in {PACK_REPOSITORY}, or stay on CPU. CPU inference keeps working."
-            )
-        version, url = found
-        backend = pack_backend_from_url(url)
-        if backend != "vulkan":
-            return _fail(
-                f"internal error: expected a vulkan- wheel for {_vendor}, "
-                f"got {backend} from {url.rsplit('/', 1)[-1]!r}"
-            )
-    else:
+    # one the user names needs no card to be found
+    ways = [way for way in _PACKS if f"--{way}" in argv and _platform_tag() in _PACKS[way]] or _ways()
+    if not ways:
+        if sys.platform == "darwin":
+            return _fail("a Mac needs no GPU pack: its app carries the library for the card.", DOES_NOT_RUN)
         return _fail(
-            f"no supported GPU detected on this {sys.platform} — no NVIDIA, AMD, or "
-            "discrete Intel Arc GPU found. Apple GPUs are already handled by the "
-            "macOS (Metal) build. If you have a GPU the driver isn't exposing (or an "
-            "Intel iGPU), force the Vulkan pack with:  ELI --install-gpu-pack --vulkan. "
-            "CPU inference keeps working either way."
-        )
-
-    prefer_cuda = nvidia_present and not want_vulkan
-    bundled = _pick_bundled_wheel(prefer_cuda=prefer_cuda)
-    if bundled:
-        bk, bver, bpath = bundled
-        if want_vulkan and bk == "cuda":
-            alt = _pick_bundled_wheel(prefer_cuda=False)
-            if alt:
-                bk, bver, bpath = alt
-        elif prefer_cuda and bk == "vulkan":
-            alt = _pick_bundled_wheel(prefer_cuda=True)
-            if alt and alt[0] == "cuda":
-                bk, bver, bpath = alt
-        _say(f"using bundled GPU pack {bpath.name} ({bk})")
-        return _install_from_local_wheel(
-            bpath, bk, bver, force=force, cuda_idx=_normalize_cuda_idx(backend),
-        )
-
-    _say(f"downloading llama-cpp-python {version} ({backend}, {_platform_tag()}) — several hundred MB…")
-    with tempfile.TemporaryDirectory() as td:
-        whl = Path(td) / "pack.whl"
-        try:
-            _download(url, whl)
-        except Exception as exc:
-            return _fail(f"download failed: {exc}")
-
-        staging = Path(td) / "unpacked"
-        try:
-            with zipfile.ZipFile(whl) as z:
-                z.extractall(staging)
-        except Exception as exc:
-            return _fail(f"wheel unpack failed: {exc}")
-
-        pack_backend = backend if backend in ("cuda", "vulkan") else pack_backend_from_url(url)
-        return _activate_staged_gpu_pack(
-            staging,
-            dest=dest,
-            backend=pack_backend,
-            version=version,
-            source=url,
-            cuda_idx=_normalize_cuda_idx(backend),
-        )
+            f"no graphics card was found on this computer ({_platform_tag()}). If you have one the driver does not "
+            "show, try it with:  ELI --install-gpu-pack --vulkan. The processor keeps working either way.", DOES_NOT_RUN)
+    codes = []
+    for i, way in enumerate(ways):
+        if i:
+            _say(f"trying the {way} pack instead…")
+        codes.append(_install_pack(way, dest))
+        if codes[-1] == 0:
+            return 0
+    _say("ELI stays on the processor (fully functional).")
+    return NOT_FETCHED if NOT_FETCHED in codes else DOES_NOT_RUN
 
 
 def _download(url: str, path: Path) -> None:
@@ -1352,23 +630,24 @@ def _download(url: str, path: Path) -> None:
             f.write(chunk)
             done += len(chunk)
             mb = lambda n: f"{n / (1 << 20):.1f}" if n < (10 << 20) else f"{n // (1 << 20)}"
-            print(f"\r[gpu-pack] {mb(done)} / {mb(total)} MB" if total else f"\r[gpu-pack] {mb(done)} MB", end="", flush=True)
+            far = f"{mb(done)} / {mb(total)} MB" if total else f"{mb(done)} MB"
+            print(f"\r[gpu-pack] {far}", end="", flush=True)
+            if _watching:
+                _watching(f"Downloading: {far}")
         print(flush=True)
 
 
-def _vendor_cuda_runtime(libdir: Path, tmp: Path, cuda_idx: str = "cu124") -> None:
+def _vendor_cuda_runtime(libdir: Path, tmp: Path) -> None:
     """Fetch cudart + cublas from NVIDIA's official PyPI wheels into libdir, with the licence each wheel
     carries (NVIDIA's CUDA EULA) beside them as <package>-<version>.<its name>.
 
-    Prefer the CUDA minor the llama wheel was built against (cu126 → 12.6.x),
-    then newer 12.x lines — a too-old cudart against a newer libggml-cuda.so is
-    what made verify delete a pack after ggml_cuda_init already found the GPU.
+    Prefer the CUDA minor the pack was built against, then newer 12.x lines — a too-old
+    cudart against a newer libggml-cuda.so is what made verify delete a pack after
+    ggml_cuda_init already found the GPU.
     """
     want_ext = ".dll" if sys.platform == "win32" else ".so"
-    cuda_idx = _normalize_cuda_idx(cuda_idx)
-    pin_major = int(cuda_idx[2:4])
-    pin_minor = int(cuda_idx[4:] or "0")
-    minor_candidates = [f"{pin_major}.{m}" for m in range(pin_minor, pin_minor + 8)]
+    major, built = CUDA_BUILT_WITH
+    minor_candidates = [f"{major}.{m}" for m in range(built, built + 8)]
 
     def _pick(files):
         for f in files:
@@ -1421,167 +700,45 @@ def _vendor_cuda_runtime(libdir: Path, tmp: Path, cuda_idx: str = "cu124") -> No
                     shutil.copyfileobj(src, dst)
 
 
-def _shared_memory_gpu() -> bool:
-    """True for iGPU / APU / Apple unified memory (shared RAM, not discrete VRAM)."""
-    try:
-        from eli.core.hardware_profile import detect_hardware
-        hw = detect_hardware()
-        return bool(getattr(hw, "gpu_integrated", False))
-    except Exception:
-        return False
-
-
-def _verify(dest: Path, *, require_offload: bool = True) -> tuple[bool, str]:
-    """Import llama_cpp from the pack in a throwaway ELI subprocess."""
-    import os
-    libdir = dest / "llama_cpp" / "lib"
-    try:
-        _assert_cuda_runtime_complete(libdir)
-    except RuntimeError as exc:
-        return False, str(exc)
-    probe = (
-        "import sys, os, re, ctypes, ctypes.util\n"
-        "from pathlib import Path\n"
-        f"dest = Path({str(dest)!r})\n"
-        "sys.path.insert(0, str(dest))\n"
-        "lib = dest / 'llama_cpp' / 'lib'\n"
-        "if lib.is_dir():\n"
-        "    if sys.platform == 'win32':\n"
-        "        os.add_dll_directory(str(lib))\n"
-        "        pats = ('cudart64*.dll', 'cublasLt64*.dll', 'cublas64*.dll', 'vulkan-1.dll')\n"
-        "    else:\n"
-        "        pats = ('libcudart.so*', 'libcublasLt.so*', 'libcublas.so*')\n"
-        "    for p in pats:\n"
-        "        for f in sorted(lib.glob(p)):\n"
-        "            try: ctypes.CDLL(str(f))\n"
-        "            except Exception: pass\n"
-        "    if sys.platform != 'win32' and any(lib.glob('libggml-vulkan.so*')):\n"
-        "        cands = [c for c in [ctypes.util.find_library('vulkan')] if c]\n"
-        "        cands += ['/usr/lib/x86_64-linux-gnu/libvulkan.so.1',\n"
-        "                  '/lib/x86_64-linux-gnu/libvulkan.so.1',\n"
-        "                  '/usr/lib64/libvulkan.so.1', 'libvulkan.so.1']\n"
-        "        _icds = []\n"
-        "        for _icd_dir in ('/usr/share/vulkan/icd.d','/etc/vulkan/icd.d',\n"
-        "                         '/usr/lib/x86_64-linux-gnu/GL/vulkan/icd.d'):\n"
-        "            _d = Path(_icd_dir)\n"
-        "            if _d.is_dir():\n"
-        "                for _icd in sorted(_d.glob('*.json')):\n"
-        "                    _icds.append(str(_icd))\n"
-        "        if _icds and not os.environ.get('VK_ICD_FILENAMES'):\n"
-        "            os.environ['VK_ICD_FILENAMES'] = ':'.join(_icds)\n"
-        "        for c in cands:\n"
-        "            try:\n"
-        "                ctypes.CDLL(c, mode=ctypes.RTLD_GLOBAL); break\n"
-        "            except Exception: pass\n"
-        "    if sys.platform != 'win32':\n"
-        "        for p in ('libggml-base.so*', 'libggml-cpu.so*',\n"
-        "                  'libggml-vulkan.so*', 'libggml-cuda.so*',\n"
-        "                  'libggml.so*'):\n"
-        "            fs = sorted(lib.glob(p))\n"
-        "            fs = ([f for f in fs if re.fullmatch(r'lib[\\w+-]+\\.so\\.\\d+', f.name)] or fs)[-1:]\n"
-        "            for f in fs:\n"
-        "                try: ctypes.CDLL(str(f), mode=ctypes.RTLD_GLOBAL)\n"
-        "                except Exception: pass\n"
-        "import llama_cpp\n"
-        "from llama_cpp import llama_cpp as _lc\n"
-        "_lc.llama_backend_init()\n"
-        "off = bool(llama_cpp.llama_supports_gpu_offload())\n"
-        "print('gpu-pack-verify-offload', off)\n"
-        f"if {require_offload!r} and not off:\n"
-        "    print('gpu-pack-verify-no-offload'); raise SystemExit(2)\n"
-        "print('gpu-pack-verify-ok', llama_cpp.__version__)\n"
-    )
-    env = os.environ.copy()
-    if sys.platform != "win32" and libdir.is_dir():
-        prev = env.get("LD_LIBRARY_PATH", "")
-        env["LD_LIBRARY_PATH"] = str(libdir) + (os.pathsep + prev if prev else "")
-    try:
-        out = subprocess.run(
-            [sys.executable, "-c", probe],
-            capture_output=True, text=True, timeout=180,
-            env=env,
-        )
-    except Exception as exc:
-        return False, str(exc)
-    stdout = (out.stdout or "").strip()
-    stderr = (out.stderr or "").strip()
-    detail = "\n".join(x for x in (stdout, stderr) if x) or "no output"
-    if out.returncode == 0 and "gpu-pack-verify-ok" in stdout:
-        return True, stdout
-    cuda_found = bool(re.search(r"ggml_cuda_init:\s*found\s+[1-9]", detail, re.I))
-    crashed_by_signal = out.returncode is not None and out.returncode < 0
-    if cuda_found and not crashed_by_signal:
-        return True, "gpu-pack-verify-ok (cuda devices enumerated)\n" + detail[-700:]
-    return False, detail[-800:]
+def _verify(dest: Path) -> tuple[bool, str]:
+    """Whether the pack starts here and a card of it answers as the processor does: (yes, why not)."""
+    from eli.core import card_check
+    missing = _cuda_runtime_missing(dest / "llama_cpp" / "lib")
+    why = f"it lacks NVIDIA's {missing}" if missing else card_check.pack_fails(dest)
+    return not why, why
 
 
 def preload_native_libs(pack_dir: str | Path) -> None:
-    """Preload the pack's CUDA runtime libs so dependency resolution succeeds
-    regardless of RPATH. Called by the frozen runtime hook on activation and
-    by the install-time verifier."""
+    """Open the pack's own libraries before the bindings do. A finished app has its folder on LD_LIBRARY_PATH, and there
+    the pack's libllama took the app's own libggml: a pack that says it has no card. Each is opened by its path here, so
+    whatever asks for it by name afterwards gets this one."""
     import ctypes
+    import os
     lib = Path(pack_dir) / "llama_cpp" / "lib"
     if not lib.is_dir():
         return
+    from eli.core.hardware_profile import a_separate_card_beside_nvidia
+    os.environ.pop("ELI_ENGINE_WITHOUT", None)
+    if _has_library(lib, "cuda") and not a_separate_card_beside_nvidia():
+        os.environ["ELI_ENGINE_WITHOUT"] = "vulkan"
     if sys.platform == "win32":
-        try:
-            import os
-            os.add_dll_directory(str(lib))
-        except Exception:
-            pass
-        patterns = ("cudart64*.dll", "cublasLt64*.dll", "cublas64*.dll", "vulkan-1.dll")
+        os.add_dll_directory(str(lib))
+        wanted = [f for name in ("cudart64*.dll", "cublasLt64*.dll", "cublas64*.dll") for f in sorted(lib.glob(name))]
     else:
-        patterns = ("libcudart.so*", "libcublasLt.so*", "libcublas.so*")
-    for pat in patterns:
-        for f in sorted(lib.glob(pat)):
-            try:
-                ctypes.CDLL(str(f))
-            except Exception:
-                pass
-
-    if sys.platform != "win32" and any(lib.glob("libggml-vulkan.so*")):
-        import ctypes.util
-        import os
-        candidates = []
-        found = ctypes.util.find_library("vulkan")
-        if found:
-            candidates.append(found)
-        candidates += [
-            "/usr/lib/x86_64-linux-gnu/libvulkan.so.1",
-            "/lib/x86_64-linux-gnu/libvulkan.so.1",
-            "/usr/lib64/libvulkan.so.1",
-            "/usr/lib/libvulkan.so.1",
-            "/usr/lib/i386-linux-gnu/libvulkan.so.1",
-            "libvulkan.so.1",
-        ]
-        _icd_files: list[str] = []
-        for _icd_dir in (
-            Path("/usr/share/vulkan/icd.d"),
-            Path("/etc/vulkan/icd.d"),
-            Path("/usr/lib/x86_64-linux-gnu/GL/vulkan/icd.d"),
-        ):
-            if not _icd_dir.is_dir():
-                continue
-            for _icd in sorted(_icd_dir.glob("*.json")):
-                _icd_files.append(str(_icd))
-        if _icd_files and not os.environ.get("VK_ICD_FILENAMES"):
-            os.environ["VK_ICD_FILENAMES"] = ":".join(_icd_files)
-        for cand in candidates:
-            try:
-                ctypes.CDLL(cand, mode=getattr(ctypes, "RTLD_GLOBAL", 0))
-                break
-            except Exception:
-                continue
-
-    if sys.platform != "win32":
-        for pat in ("libggml-base.so*", "libggml-cpu.so*",
-                    "libggml-vulkan.so*", "libggml-cuda.so*",
-                    "libggml.so*"):
-            for f in _one_per_library(sorted(lib.glob(pat))):
-                try:
-                    ctypes.CDLL(str(f), mode=getattr(ctypes, "RTLD_GLOBAL", 0))
-                except Exception:
-                    pass
+        wanted = [f for name in ("libcudart.so*", "libcublasLt.so*", "libcublas.so*") for f in sorted(lib.glob(name))]
+        if _has_library(lib, "vulkan"):
+            # an app's own XDG_DATA_DIRS hides the drivers' lists from the loader
+            drivers = [str(f) for d in ("/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d", "/usr/lib/x86_64-linux-gnu/GL/vulkan/icd.d")
+                       for f in sorted(Path(d).glob("*.json"))]
+            if drivers:
+                os.environ.setdefault("VK_ICD_FILENAMES", ":".join(drivers))
+            wanted.append("libvulkan.so.1")
+        wanted += [lib / "libggml-base.so", lib / "libggml.so"]
+    for f in wanted:
+        try:
+            ctypes.CDLL(str(f), mode=getattr(ctypes, "RTLD_GLOBAL", 0))
+        except OSError as exc:
+            _record(f"{f} could not be opened first: {exc}")
 
 
 def activate_gpu_pack_runtime(dest: str | Path, *, verify: bool = True) -> bool:
@@ -1622,11 +779,8 @@ def activate_gpu_pack_runtime(dest: str | Path, *, verify: bool = True) -> bool:
                 continue
     if pack_s not in sys.path:
         sys.path.insert(0, pack_s)
+    os.environ.pop("ELI_DISABLE_GPU_PACK", None)             # an engine started under it loads no card
 
-    for d in (pack / "llama_cpp" / "lib", pack / "lib"):
-        freed = _link_library_copies(d)
-        if freed:
-            _say(f"GPU pack: {freed / 2 ** 30:.1f} GB of library copies made links to one file each")
     preload_native_libs(pack)
 
     for name in [k for k in list(sys.modules)
@@ -1638,11 +792,7 @@ def activate_gpu_pack_runtime(dest: str | Path, *, verify: bool = True) -> bool:
         from llama_cpp import llama_cpp as _lc
 
         _lc.llama_backend_init()
-        if verify and not bool(llama_cpp.llama_supports_gpu_offload()):
-            if _relax_offload_verify(pack):
-                return True
-            return False
-        return True
+        return not verify or bool(llama_cpp.llama_supports_gpu_offload())
     except Exception:
         return False
 

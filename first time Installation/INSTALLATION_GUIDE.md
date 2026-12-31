@@ -17,7 +17,7 @@ GitHub Releases → pick OS asset
   Frozen?  → AppImage / ELI-Setup.exe / .dmg / zip→ELI.exe
   Source?  → ./ELI_Setup.sh  |  ELI_Setup.bat  |  ./scripts/eli_setup.sh
         ↓
-  GUI wizard → hardware_policy → install.sh | install.ps1  (once)
+  GUI wizard → install.sh | install.ps1  (once)
         ↓
   databases + the memory embedder + the Kokoro voice/Whisper + chat GGUF (+ desktop icons)
         ↓

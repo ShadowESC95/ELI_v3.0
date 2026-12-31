@@ -333,12 +333,12 @@ def test_an_answer_read_likeliest_tokens_first_is_the_one_llama_cpp_gives(tmp_pa
     """Every token of the vocabulary was held against the grammar at each step: 1.8 s of processor time for one action."""
     from llama_cpp import Llama, LlamaGrammar
     from eli.cognition.held_answer import LikeliestFirst, held_to
-    from tests._tiny_embedder import write
+    from eli.core.gguf_file import tiny_llama
     ours = li._action_grammar(["VOLUME", "OPEN_APP", "SHOW_DIFF"])
     other = LlamaGrammar.from_string('root ::= ("ab" | "a" [b-x]+ "z" | [0-9]+ "."){2,6}', verbose=False)
     answers = {}
     for seed in range(1, 5):
-        llm = Llama(str(write(tmp_path / f"wren{seed}.gguf", seed=seed)), n_ctx=512, n_threads=1, n_threads_batch=1, n_gpu_layers=0, verbose=False)
+        llm = Llama(str(tiny_llama(tmp_path / f"wren{seed}.gguf", seed=seed, pooling=1)), n_ctx=512, n_threads=1, n_threads_batch=1, n_gpu_layers=0, verbose=False)
         for grammar in (ours, other):
             for heat, top_k, penalty in ((0.0, 40, 1.0), (0.0, 40, 6.0), (0.9, 40, 1.2), (2.0, 5, 1.0)):
                 for said in ("open the kite", "louder"):
@@ -359,8 +359,8 @@ def test_the_chance_of_a_reading_is_what_the_model_gave_its_name(tmp_path):
     import numpy as np
     from llama_cpp import Llama
     from eli.cognition import gguf_inference as g
-    from tests._tiny_embedder import write
-    llm = Llama(str(write(tmp_path / "wren.gguf")), n_ctx=512, n_threads=1, n_threads_batch=1, n_gpu_layers=0, logits_all=True, verbose=False)
+    from eli.core.gguf_file import tiny_llama
+    llm = Llama(str(tiny_llama(tmp_path / "wren.gguf", pooling=1)), n_ctx=512, n_threads=1, n_threads_batch=1, n_gpu_layers=0, logits_all=True, verbose=False)
     grammar = li._action_grammar(["VOLUME", "OPEN_APP", "SHOW_DIFF"])
     text = g._safe_invoke_llm(llm, "louder", temperature=0.0, max_tokens=60, top_p=1.0, top_k=40, repeat_penalty=1.3, stop=[], stream=False,
                               grammar=grammar)["choices"][0]["text"]

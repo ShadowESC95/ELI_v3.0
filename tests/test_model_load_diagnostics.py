@@ -25,12 +25,12 @@ header, capture llama.cpp's own log through its callback, and classify by what
 llama.cpp reported. A model released after this code was written gets the same
 treatment.
 """
-import struct
 from pathlib import Path
 
 import pytest
 
 from eli.cognition import model_load_diagnostics as mld
+from eli.core.gguf_file import write
 
 
 def test_destructor_is_hardened_against_a_failed_init():
@@ -52,18 +52,7 @@ def test_hardening_is_idempotent():
 
 
 def test_architecture_read_from_gguf_header(tmp_path):
-    """Built by hand so the test does not depend on any model being present."""
-    p = tmp_path / "synthetic.gguf"
-    arch = b"some-future-arch"
-    key = b"general.architecture"
-    with open(p, "wb") as f:
-        f.write(b"GGUF")
-        f.write(struct.pack("<I", 3))
-        f.write(struct.pack("<Q", 0))
-        f.write(struct.pack("<Q", 1))
-        f.write(struct.pack("<Q", len(key))); f.write(key)
-        f.write(struct.pack("<I", 8))          # type: string
-        f.write(struct.pack("<Q", len(arch))); f.write(arch)
+    p = write(tmp_path / "synthetic.gguf", {"general.architecture": "some-future-arch"})
     assert mld.gguf_architecture(p) == "some-future-arch"
 
 

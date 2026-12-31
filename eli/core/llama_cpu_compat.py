@@ -1,27 +1,24 @@
-"""CPU compatibility for llama-cpp-python — parity with GPU probe/fallback policy.
+"""Whether the inference engine starts on this computer, and in plain words why not when it does not.
 
-Prebuilt wheels ship ``libggml-cpu.so`` built for recent x86_64 features (AVX-VNNI): the import
-succeeds and the process SIGILLs in ``ggml_cpu_init()`` on older chips. The packaged apps carry a CPU
-backend per x86 level and a GPU pack one built for AVX2. ELI measures runtime init and falls back to
-a source build tuned for the host CPU when a wheel is incompatible.
+Every engine ELI ships carries a CPU backend per processor level (packaging/llama_source.py). One from elsewhere, or
+compiled for another processor, can end the program at its first call, so a new one is started in a process of its own
+once and what happened is kept.
 """
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import platform
 import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Iterable, Optional, Sequence, Tuple
+from typing import Optional, Sequence, Tuple
 
+from eli.utils.jsonio import read_json_dict, write_json
 from eli.utils.log import get_logger
 
 log = get_logger(__name__)
-
-_PREBUILT_WHEEL_CPU_FLAGS: Sequence[str] = ("avx_vnni", "avx512vnni", "avx512_vnni")
 
 
 def _linux_cpu_flags() -> frozenset[str]:
@@ -35,77 +32,6 @@ def _linux_cpu_flags() -> frozenset[str]:
             _, _, rest = line.partition(":")
             flags.update(rest.lower().split())
     return frozenset(flags)
-
-
-def _windows_cpu_has_any(substrings: Iterable[str]) -> Optional[bool]:
-    """Best-effort WMI probe; None when inconclusive."""
-    if not sys.platform.startswith("win"):
-        return None
-    try:
-        out = subprocess.check_output(
-            ["wmic", "cpu", "get", "Caption,Manufacturer,Name", "/format:list"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=15,
-        )
-    except Exception:
-        log.debug("llama_cpu_compat: wmic probe failed", exc_info=True)
-        return None
-    blob = out.lower()
-    if any(s in blob for s in substrings):
-        return True
-    return None
-
-
-def cpu_supports_prebuilt_llama_wheel() -> bool:
-    """True when this host can safely run upstream prebuilt x86_64 llama-cpp wheels."""
-    machine = (platform.machine() or "").lower()
-    if machine not in ("x86_64", "amd64"):
-        return False
-    flags = _linux_cpu_flags()
-    if flags:
-        return any(f in flags for f in _PREBUILT_WHEEL_CPU_FLAGS)
-    win = _windows_cpu_has_any(_PREBUILT_WHEEL_CPU_FLAGS)
-    if win is not None:
-        return win
-    return True
-
-
-def safe_source_cmake_flags() -> str:
-    """Portable CPU baseline for source builds (never -march=native).
-
-    Architecture-aware: ``-march=x86-64*`` is an x86 spelling, and emitting it on
-    aarch64 hands the compiler a flag it rejects, failing the build outright. Apple
-    clang rejects ``-march=`` for arm64 entirely, so Darwin gets no ISA flag. Must
-    stay in step with ``install.sh:_llama_safe_cpu_cmake_flags``.
-    """
-    machine = (platform.machine() or "").lower()
-
-    if sys.platform == "darwin":
-        return "-DGGML_NATIVE=OFF"
-
-    if machine in ("x86_64", "amd64"):
-        flags = _linux_cpu_flags()
-        if flags:
-            if "avx2" in flags:
-                march = "x86-64-v3"
-            elif "sse4_2" in flags:
-                march = "x86-64-v2"
-            else:
-                march = "x86-64"
-        else:
-            march = "x86-64-v2"
-    elif machine in ("aarch64", "arm64"):
-        march = "armv8-a"
-    elif machine in ("armv7l", "armv7", "armhf"):
-        march = "armv7-a"
-    else:
-        return "-DGGML_NATIVE=OFF"
-
-    return (
-        f"-DGGML_NATIVE=OFF -DCMAKE_C_FLAGS=-march={march} "
-        f"-DCMAKE_CXX_FLAGS=-march={march}"
-    )
 
 
 def runtime_smoke_test(*, timeout_s: float = 30.0) -> Tuple[bool, str]:
@@ -239,7 +165,6 @@ def runtime_failure_notice(detail: str) -> Tuple[str, str]:
     return ("ELI's inference engine could not start",
             f"ELI's inference library did not start:\n\n{said}\n\n"
             f"{after}this is resolved. The same error is in ELI's log.")
-_memo: dict = {}
 
 
 def runtime_identity(package_dir=None) -> str:
@@ -266,72 +191,35 @@ def _runtime_key() -> str:
     return hashlib.sha1(f"{build}|{platform.machine()}|{cpu}".encode()).hexdigest()
 
 
-def _cache_file() -> Optional[Path]:
-    from eli.core.paths import get_paths
-    return Path(get_paths().artifacts_dir) / "llama_runtime_smoke.json"
-
-
 def preflight_runtime() -> Optional[str]:
-    """None when the native runtime starts on this CPU, else a plain-language reason.
-
-    Runs the smoke test in a subprocess once per (llama.cpp build, CPU) and caches the
-    verdict, so a CPU missing an instruction the prebuilt wheel needs is reported
-    instead of killing the app with SIGILL on the first model load. Only a definitive
-    illegal-instruction result blocks; a timeout or unclear failure never does.
-    Disable with ELI_CPU_PREFLIGHT=0.
-    """
+    """None when the engine starts on this computer, else a plain-language reason. Asked once per engine build and
+    processor. Only a definite answer blocks (an instruction this processor lacks, a file refused or missing); a
+    timeout or an unclear failure never does. ELI_CPU_PREFLIGHT=0 switches it off."""
     if (os.environ.get("ELI_CPU_PREFLIGHT", "1") or "1").strip().lower() in ("0", "false", "no", "off"):
         return None
-    key = _runtime_key()
-    if key in _memo:
-        return _memo[key]
-    cache = _cache_file()
-    try:
-        if cache and cache.exists():
-            saved = json.loads(cache.read_text(encoding="utf-8"))
-            if saved.get("key") == key:
-                _memo[key] = saved.get("message") or None
-                return _memo[key]
-    except Exception:
-        log.debug("llama runtime smoke cache unreadable", exc_info=True)
-
+    from eli.core.paths import get_paths
+    kept, key = Path(get_paths().artifacts_dir) / "llama_runtime_smoke.json", _runtime_key()
+    saved = read_json_dict(kept)
+    if saved.get("key") == key:
+        return saved.get("message") or None
     ok, detail = runtime_smoke_test()
     kind = "" if ok else runtime_failure(detail)
     if kind in ("blocked", "missing", "machine"):
         title, text = runtime_failure_notice(detail)
         return f"{title}. {text}"
-    if ok:
-        message = None
-    elif kind == "cpu":
-        message = (
-            "This CPU is missing an instruction the bundled llama.cpp runtime needs "
-            "(it crashed with 'illegal instruction'), so a model cannot be loaded with "
-            "this build. From source, rebuild ELI's own llama-cpp-python for this CPU: "
-            "CMAKE_ARGS=\"$(python -m eli.core.llama_cpu_compat cmake-flags)\" "
-            "python scripts/eli_env.py llama <ELI folder> --force-reinstall."
-        )
-    else:
+    if kind == "other":
         log.debug("llama runtime smoke test inconclusive (%s); not blocking", detail)
         return None
-    _memo[key] = message
-    try:
-        if cache:
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            cache.write_text(json.dumps({"key": key, "message": message}), encoding="utf-8")
-    except Exception:
-        log.debug("llama runtime smoke cache write failed", exc_info=True)
+    message = ("This processor is missing an instruction ELI's inference engine was built for (it ended with 'illegal "
+               "instruction'), so a model cannot be loaded with it. Build it for this processor: "
+               "python scripts/eli_env.py llama <ELI folder> --build") if kind == "cpu" else None
+    write_json(kept, {"key": key, "message": message})
     return message
 
 
 def _cli(argv: Optional[Sequence[str]] = None) -> int:
     args = list(argv or sys.argv[1:])
     cmd = args[0] if args else "help"
-    if cmd == "trusted":
-        print("yes" if cpu_supports_prebuilt_llama_wheel() else "no")
-        return 0
-    if cmd == "cmake-flags":
-        print(safe_source_cmake_flags())
-        return 0
     if cmd == "preflight":
         why = preflight_runtime()
         print(why or "ok")
@@ -343,7 +231,7 @@ def _cli(argv: Optional[Sequence[str]] = None) -> int:
             return 0
         print(why, file=sys.stderr)
         return 1
-    print("usage: python -m eli.core.llama_cpu_compat {trusted|cmake-flags|smoke|preflight}")
+    print("usage: python -m eli.core.llama_cpu_compat {smoke|preflight}")
     return 2
 
 

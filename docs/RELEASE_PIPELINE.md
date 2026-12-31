@@ -44,36 +44,42 @@ weights remain first-run downloads into the per-user `ELI_v3` root.
 | `packaging/gpl_sources.py` | `--leave-out`, in each build right after its last install: uninstalls the GPL packages PyAutoGUI declares and ELI runs without (MouseInfo, PyMsgBox, python3-xlib; `LEFT_OUT`) and reinstalls python-xlib, whose Xlib python3-xlib overwrote. `ELI.spec` then stops a build whose environment still holds a package under the GPL (the build's own tools aside) or whose python-xlib is not intact. `ELI.spec` also writes `THIRD_PARTY_LICENSES/` from what the build collected (`carried_components`: every package, the Python runtime, the build machine's libraries and the libraries wheels copy in, each with its own licence and notice files, `INDEX.md` listing them) and stops on a component it finds no notice for; it collects every LGPL package as plain `.py` files (`lgpl_modules`) and stops a build that archived one. `--check-wheels` refuses a wheelhouse holding a GPL package or a wheel without notices and writes the wheelhouse's own `THIRD_PARTY_LICENSES/` (the GPU-pack workflow runs it on each pack), `--check-legal` refuses ELI's own wheel or sdist without the files `pyproject.toml`'s `license-files` names (LICENSE, the EULA, NOTICE, the third-party notices), and `--kept-dependencies` names what PyAutoGUI needs on Windows besides them. Run in the Linux build: fetches the exact source of every GPL package the build carries (and what their builds compile in) and lists where each LGPL package's source is, for the release's `gpl-sources` archive; a source it cannot get stops the release. |
 | `requirements-build.txt` | Pinned build tooling (PyInstaller etc.) for reproducible builds. |
 | `.github/workflows/release.yml` | The pipeline: version guard → 3 parallel builds → Release upload. |
-| `.github/workflows/gpu-packs.yml` | The GPU packs: CUDA and Vulkan builds of the bundled llama-cpp-python (`packaging/llama_source.py`, at `packaging/llama_cpp_constraints.txt`'s version) for Linux x86_64 and Windows x64, published to this repository's `gpu-packs` pre-release. Builds only the packs that version does not have yet; never replaces a published one. |
+| `.github/workflows/gpu-packs.yml` | The engine for each kind of computer, published to this repository's `gpu-packs` pre-release ("The engines before the tag"). Builds only those the version does not have yet; never replaces a published one. |
 
-## GPU packs before the tag
+## The engines before the tag
 
-Installed apps take their GPU pack from this repository's `gpu-packs` release, and only at the
-version they bundle. When the pin in `packaging/llama_cpp_constraints.txt` moves, the packs of the
-new version must be published before the release: run `gh workflow run gpu-packs.yml --ref main`
-(it also runs by itself on a push to `main` that changes the pin or `llama_source.py`), wait for it
-(the CUDA builds take the longest), then tag. The version guard stops a tagged release whose four
-packs (`cuda-`/`vulkan-`, `linux_x86_64`/`win_amd64`) are not published; a manual dry run only
-warns. The Linux job bundles that version's Linux packs in the portable package.
+`gpu-packs.yml` builds one engine per kind of computer from `packaging/llama_source.py` and publishes them to this
+repository's `gpu-packs` release, each at the version in `packaging/llama_cpp_constraints.txt`:
+
+| File | For |
+|---|---|
+| `vulkan-…linux_x86_64`, `…win_amd64` | AMD, Intel and Qualcomm cards, integrated graphics, and NVIDIA cards whose driver is too old for CUDA; the installers' ready-made engine |
+| `vulkan-…linux_aarch64` | ARM Linux |
+| `vulkan-…macosx_13_0_x86_64` | Intel Macs: Vulkan through MoltenVK, which is inside. llama.cpp's Metal code is written for Apple's chips |
+| `metal-…macosx_14_0_arm64` | Macs with an Apple chip |
+| `cuda-…linux_x86_64`, `…win_amd64` | NVIDIA cards. Vulkan is inside for another maker's card beside one, and is loaded only then |
+
+Installed apps, the installers and the Mac builds take theirs from there. When the pin moves, run
+`gh workflow run gpu-packs.yml --ref main` (a push to `main` that changes the pin or `llama_source.py` starts it too), wait
+for it (the CUDA builds take longest), then tag: the version guard stops a tag whose files are not all published. Run on
+another branch it builds and starts them all and publishes nothing.
 
 ## The engine's CPU code
 
-The release sets `SOURCE_DATE_EPOCH`, which turns llama.cpp's tuning for the build machine off. With no
-other target named, the bundled engine ran SSE2 code only on Linux and Windows (an embedding about 15
-times slower than with AVX2) and plain ARMv8.0 on a Mac. Each build's `pip install "$llama_src"` now
-names one:
+An engine built with nothing said has one CPU library per processor level (x86-64 and ARM Linux: `GGML_BACKEND_DL`,
+`GGML_CPU_ALL_VARIANTS`), and ggml loads the best this processor runs; on an Apple chip it is built for the M1
+(`-mcpu=apple-m1`), which every later one runs. `packaging/llama_source.py` sets this, installs the libraries into
+`llama_cpp/lib` and has the bindings load them. An installer that compiles on the user's machine passes `-DGGML_NATIVE=ON`.
 
-- **Linux and Windows**: `-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_NATIVE=OFF`, one CPU
-  backend for each level of x86 instructions (`libggml-cpu-x64` ... `-sapphirerapids`; MSVC builds
-  fewer), each a library of its own in `llama_cpp/lib`; ggml loads the best this processor runs.
-  `packaging/llama_source.py` installs them there and has the bindings load them as they are
-  imported (llama.cpp looks only beside the program and in the current folder).
-- **macOS**: `-mcpu=apple-m1`, which every arm64 Mac runs; Metal and Accelerate are built in as before.
+`BUILD_OPTIONS` in `llama_source.py` holds every llama.cpp option ELI passes (`-DGGML_...`), so a llama.cpp that drops one
+stops the build. `use_check.py` fails a build whose CPU code does not use AVX2 (or, on a Mac, the dot-product
+instructions) on a runner that has them.
 
-`BUILD_OPTIONS` in `llama_source.py` holds every llama.cpp option ELI passes (`-DGGML_...`), so a
-llama.cpp that drops one stops the build. The GPU packs (`gpu-packs.yml`, AVX2) and the installers (built on the user's machine)
-are not built so. `use_check.py` fails a build whose CPU code does not use AVX2 (or, on a Mac, the
-dot-product instructions) on a runner that has them.
+## A card is asked before it is used
+
+`eli/core/card_check.py` runs a small model on each graphics card and on the processor, in a process of its own, and compares
+the answers. A card that gives others, or ends the test, is left out and the rest are used; the verdict is kept in
+`artifacts/card_check.json` until the engine or a driver changes. `python -m eli.core.card_check` says what it found.
 
 ## The Linux build image decides who can run the download
 
