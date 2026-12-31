@@ -702,19 +702,16 @@ class EliMainWindow(QMainWindow, ChromeIoMixin, ConversationMixin, FeaturesMixin
         ("constitutional_ai", "Constitutional — generate, critique, revise"),
     )
 
-    _REASONING_KEY_ORDER = ("max_tokens", "temperature", "top_p", "top_k",
-                            "passes", "samples", "branches", "stages")
+    _REASONING_KEY_ORDER = ("max_tokens", "temperature", "top_p", "passes", "samples", "branches", "depth")
 
     _REASONING_KEY_HELP = {
         "max_tokens": "Token budget for the visible answer (per sample where the mode runs several)",
         "temperature": "0 = deterministic · higher = more varied",
         "top_p": "Nucleus sampling cutoff",
-        "top_k": "Top-k sampling cutoff",
         "passes": "Sequential refinement passes",
         "samples": "Independent samples drawn (self-consistency)",
         "branches": "Parallel branches proposed (tree of thoughts)",
-        "stages": "Generate/critique/revise stages (constitutional)",
-        "voice": "Algorithm descriptor — appended to the system prompt to shape this mode's behaviour",
+        "depth": "How many times the best branch is worked over (tree of thoughts)",
     }
 
     def eventFilter(self, obj, event):

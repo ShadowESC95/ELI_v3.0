@@ -24,7 +24,7 @@ def is_recall_question(text: str) -> bool:
 
 
 def output_reserve_tokens(max_tokens: int, n_ctx: int) -> int:
-    """Reply tokens held back when sizing memory: an eighth of the window, never above max_tokens."""
+    """Reply tokens held back when sizing memory: the reply's share of the window (cog.reply_share), never above max_tokens."""
     env = os.environ.get("ELI_OUTPUT_RESERVE_TOKENS")
     if env:
         try:
@@ -32,7 +32,12 @@ def output_reserve_tokens(max_tokens: int, n_ctx: int) -> int:
         except ValueError:
             pass
     ceiling = int(max_tokens) if int(max_tokens or 0) > 0 else max(256, int(n_ctx) // 4)
-    return max(1, min(ceiling, max(256, int(n_ctx) // 8)))
+    return max(1, min(ceiling, max(256, int(n_ctx) * _share("cog.reply_share") // 100)))
+
+
+def _share(name: str) -> int:
+    from eli.core.cognition_tunables import get_tunable
+    return get_tunable(name)
 
 
 def head_within(text: str, limit: int) -> str:
@@ -94,7 +99,7 @@ def memory_char_budget(n_ctx: int, fixed_chars: int, max_tokens: int, *,
                        wanted_chars: Optional[int] = None, protect_memory: bool = False) -> int:
     """Chars of memory that fit beside `fixed_chars` of persona and prompt.
 
-    With protect_memory (recall questions) memory keeps at least a third of the window.
+    With protect_memory (recall questions) memory keeps at least its share of the window (cog.recall_share).
     """
     n_ctx = max(1, int(n_ctx))
     cpt = chars_per_token()
@@ -102,7 +107,7 @@ def memory_char_budget(n_ctx: int, fixed_chars: int, max_tokens: int, *,
     reserve = int(output_reserve_tokens(max_tokens, n_ctx) * cpt)
     budget = max(MIN_MEMORY_CHARS, total - int(fixed_chars) - reserve)
     if protect_memory:
-        floor = total // 3
+        floor = total * _share("cog.recall_share") // 100
         if wanted_chars is not None:
             floor = min(floor, int(wanted_chars))
         budget = max(budget, floor)

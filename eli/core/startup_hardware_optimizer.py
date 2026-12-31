@@ -1,5 +1,5 @@
-"""A model's trained context, the context free RAM holds, and the reasoning-mode budgets sized from the
-context that loaded. What loads where is planned by eli/core/load_plan.py; the machine is read by
+"""A model's trained context, the context free RAM holds, and the reply ceiling sized from the context that
+loaded. What loads where is planned by eli/core/load_plan.py; the machine is read by
 eli/core/hardware_profile.py."""
 from __future__ import annotations
 
@@ -102,16 +102,9 @@ def prompt_floor_tokens() -> int:
     return persona + answer
 
 
-def max_tokens_from_ctx(n_ctx: int) -> int:
-    """Max generation tokens: half the context window. A ceiling only: each generation sizes its
-    own budget from the prompt (it was clamped to 1024..8192 whatever the window)."""
-    return max(1, int(n_ctx) // 2)
-
-
-def resize_budgets_to_effective_ctx(effective_ctx: int) -> Dict[str, Any]:
-    """Re-derive max_tokens + mode_presets from the context that ACTUALLY loaded (the loader's fit can
-    differ from the tuner's n_ctx). Called after the load settles; returns the settings delta written,
-    {} when nothing needed to change."""
+def resize_reply_to_effective_ctx(effective_ctx: int) -> Dict[str, Any]:
+    """The reply ceiling for the context that ACTUALLY loaded (the loader's fit can differ from the tuner's n_ctx), saved
+    after the load; one the user has set stays. Returns what was written, {} when nothing had to change."""
     ctx = int(effective_ctx or 0)
     if ctx <= 0:
         return {}
@@ -121,75 +114,17 @@ def resize_budgets_to_effective_ctx(effective_ctx: int) -> Dict[str, Any]:
         if 0 < limit < ctx:
             ctx = limit
     except Exception:
-        log.debug("the loaded model's context limit is unknown; budgets follow the loaded context",
+        log.debug("the loaded model's context limit is unknown; the reply follows the loaded context",
                   exc_info=True)
 
-    from eli.core.runtime_settings import load_settings as _load, save_settings as _save
+    from eli.core.mode_budgets import reply_ceiling, users_reply_ceiling
+    from eli.core.runtime_settings import load_settings, save_settings
 
-    settings = dict(_load() or {})
-    want_max_tokens = max_tokens_from_ctx(ctx)
-    want_presets = mode_presets(ctx, want_max_tokens)
-
-    delta: Dict[str, Any] = {}
-    if int(settings.get("max_tokens") or 0) != int(want_max_tokens):
-        delta["max_tokens"] = want_max_tokens
-    if (settings.get("mode_presets") or {}) != want_presets:
-        delta["mode_presets"] = want_presets
-    if not delta:
+    settings = load_settings() or {}
+    if users_reply_ceiling(settings):
         return {}
-
-    _save({**delta, "mode_presets_ctx": ctx})
-    return delta
-
-
-def mode_presets(n_ctx: int, max_tokens: int) -> Dict[str, Dict[str, Any]]:
-    try:
-        from eli.core.model_tier import tier_scale as _ts
-        _scale = float(_ts())
-    except Exception:
-        _scale = 1.0
-
-    def _cnt(base: int, lo: int, hi: int) -> int:
-        return max(lo, min(hi, int(round(base * _scale))))
-
-    def _tok(base: int) -> int:
-        return min(max_tokens, int(round(base * _scale)))
-
-    _depth = 1 if _scale < 1.5 else (2 if _scale < 2.5 else (3 if _scale < 4.0 else 4))
-
-    return {
-        "quick": {
-            "max_tokens": max_tokens,
-            "passes": 1,
-            "memory_depth": "minimal",
-        },
-        "standard": {
-            "max_tokens": max_tokens,
-            "passes": 1,
-            "memory_depth": "normal",
-        },
-        "cot": {
-            "max_tokens": max_tokens,
-            "passes": 1,
-            "memory_depth": "normal",
-        },
-        "self_consistency": {
-            "samples": _cnt(3 if n_ctx >= 8192 else 2, 2, 7),
-            "max_tokens_per_sample": _tok(2048),
-            "max_tokens_final": _tok(3072),
-        },
-        "tree_of_thoughts": {
-            "branches": _cnt(3 if n_ctx >= 8192 else 2, 2, 6),
-            "depth": _depth,
-            "max_tokens_propose": _tok(1024),
-            "max_tokens_develop": _tok(3072),
-            "max_tokens_critique": _tok(1024),
-            "max_tokens_revise": max_tokens,
-        },
-        "constitutional_ai": {
-            "max_tokens_generate": _tok(3072),
-            "max_tokens_critique": _tok(1024),
-            "max_tokens_revise": max_tokens,
-            "max_tokens": max_tokens,
-        },
-    }
+    wanted = {"max_tokens": reply_ceiling(ctx), "max_tokens_auto": reply_ceiling(ctx)}
+    if any(settings.get(name) != value for name, value in wanted.items()):
+        save_settings(wanted)
+        return wanted
+    return {}

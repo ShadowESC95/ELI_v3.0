@@ -354,8 +354,12 @@ wider `mode_chat_agent_profile()` fan-out. Quick still runs the orchestrator.
 - **`reasoning_modes.py`**: `quick`, `chain_of_thought`, `self_consistency`,
   `tree_of_thoughts`, `constitutional_ai` (private strategies; the raw reasoning is not shown).
 - **`context_synthesiser.py`, `user_info_builder.py`**: prompt and context assembly.
-- **`context_budget.py`**: how much of the window memory may use. Output reserve is an
-  eighth of the window; on a recall question the memory floor is a third of it.
+- **`context_budget.py`**: how much of the window memory may use. The reply keeps 13% of the
+  window, and on a recall question memory keeps 33% of it; both are settings
+  (`cog.reply_share`, `cog.recall_share`), like the persona's 25% and thinking's 50% of a reply.
+- **`core/mode_budgets.py`**: what each reasoning mode works with. ELI's own numbers follow the
+  model and the context that loaded; a number the user sets is kept apart (`mode_presets_own`) and
+  no load changes it. The same holds for the reply length.
 - **`llm_intent.py`**: LLM fallback for ambiguous routing. Decoding is constrained by a GBNF
   grammar built from the live action catalogue, so the model can only name a real
   capability, the arguments it takes and the values those may hold (`action_values.py`). A model

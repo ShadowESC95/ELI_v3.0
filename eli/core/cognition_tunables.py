@@ -2,14 +2,15 @@
 
 Single source of truth: the GUI (Advanced Settings → Cognition) renders a control
 for every entry here, and the cognition code reads the live value via
-`get_tunable()` / `snapshot()`. All values persist to settings.json (via
-`eli.core.config`) and are clamped to safe ranges; a change takes effect on the
-NEXT request, as the cognition paths read it at call time.
+`get_tunable()` / `snapshot()`. A number the user saved is used as it is; every other
+is the preset for the model's size (eli/core/model_tier.py). Values are clamped to
+safe ranges; a change takes effect on the NEXT request, as the cognition paths read it
+at call time.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List
+from typing import Any, Dict, List
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,15 @@ TUNABLES: List[Tunable] = [
         "~30k. 0 disables the cap (only sensible with a large-context model). "
         "The env var ELI_SYNTH_MAX_PROMPT_CHARS overrides this when set.",
         28000, 0, 80000, 1000, "Model context budget"),
+    Tunable("cog.persona_share", "Persona · share of the context (%)",
+            "How much of the context who ELI is, and what it knows of you, may take. More than that is only shortened when the "
+            "context is small.", 25, 5, 60, 1, "Model context budget"),
+    Tunable("cog.reply_share", "Reply · share of the context kept free (%)",
+            "How much of the context is held back for the answer when memories are chosen.",
+            13, 5, 50, 1, "Model context budget"),
+    Tunable("cog.recall_share", "Memory · share kept for it when you ask what you said (%)",
+            "How much of the context memories keep, whatever else is in it, when a message asks about the past.",
+            33, 10, 60, 1, "Model context budget"),
     Tunable("cog.thinking_share", "Thinking · share of the reply (%)",
             "With Think on, how much of a reply's tokens the model may reason with before it has to answer. "
             "The rest is always the answer's.", 50, 10, 90, 5, "Model context budget"),
@@ -168,9 +178,9 @@ TUNABLES: List[Tunable] = [
             "a larger/longer-context model is fed more automatically. 0 = use the "
             "fixed cap above.", 1, 0, 1, 1, "Auto-scaling (model tier)"),
     Tunable("cog.gather_auto_scale", "Gather limits: auto-scale to model (0/1)",
-            "When on, the count-based gather limits scale with the loaded model's "
-            "capability tier (small=1.0× → unchanged; bigger models gather more, "
-            "clamped to each limit's max). 0 = use the fixed limits.",
+            "When on, the count-based gather limits follow the model's size: a bigger "
+            "model gathers more, within each limit's range. A number you set yourself "
+            "is used as it is. 0 = the same limits for every model.",
             1, 0, 1, 1, "Auto-scaling (model tier)"),
 
     Tunable("cog.emotion_enabled", "Emotional awareness on (0/1)",
@@ -188,18 +198,6 @@ def _clamp(t: Tunable, value) -> int:
     except Exception:
         v = t.default
     return max(t.minimum, min(t.maximum, v))
-
-
-def get_tunable(key: str) -> int:
-    """Live value for one tunable (one settings.json read). Clamped to range."""
-    t = _BY_KEY.get(key)
-    if t is None:
-        raise KeyError(f"unknown cognition tunable: {key!r}")
-    try:
-        from eli.core.config import get as _get
-        return _clamp(t, _get(key, t.default))
-    except Exception:
-        return t.default
 
 
 _GATHER_COUNT_KEYS = (
@@ -231,31 +229,55 @@ def prompt_count(key: str, reasoning_mode: object = None, snap: Dict[str, int] =
     return value
 
 
-def snapshot() -> Dict[str, int]:
-    """All tunables in ONE settings read (use on the hot path). With `cog.gather_auto_scale` on, the
-    count-based gather limits scale with the loaded model's tier (clamped to each tunable's max)."""
-    out: Dict[str, int] = {}
+def _saved() -> Dict[str, Any]:
     try:
-        from eli.core.runtime_settings import load_settings as _ls
-        s = _ls() or {}
+        from eli.core.runtime_settings import load_settings
+        return load_settings() or {}
     except Exception:
-        s = {}
-    for t in TUNABLES:
-        out[t.key] = _clamp(t, s.get(t.key, t.default))
+        return {}
 
-    if out.get("cog.gather_auto_scale", 1):
-        try:
-            from eli.core.model_tier import tier_scale
-            _mult = tier_scale()
-        except Exception:
-            _mult = 1.0
-        if _mult and _mult != 1.0:
-            for _k in _GATHER_COUNT_KEYS:
-                t = _BY_KEY.get(_k)
-                if t is None:
-                    continue
-                out[_k] = max(t.minimum, min(t.maximum, int(round(out[_k] * _mult))))
-    return out
+
+def _value(t: Tunable, saved: Dict[str, Any], scale: float) -> int:
+    if t.key in saved:
+        return _clamp(t, saved[t.key])
+    return _clamp(t, round(t.default * scale) if t.key in _GATHER_COUNT_KEYS else t.default)
+
+
+def _scale(saved: Dict[str, Any], size: str = "") -> float:
+    from eli.core.model_tier import tier_scale
+    follows = _clamp(_BY_KEY["cog.gather_auto_scale"], saved.get("cog.gather_auto_scale", 1))
+    return tier_scale(size) if follows and size else tier_scale() if follows else 1.0
+
+
+def get_tunable(key: str) -> int:
+    """The value of one tunable now."""
+    if key not in _BY_KEY:
+        raise KeyError(f"unknown cognition tunable: {key!r}")
+    saved = _saved()
+    return _value(_BY_KEY[key], saved, _scale(saved))
+
+
+def snapshot(size: str = "", own: bool = True) -> Dict[str, int]:
+    """Every tunable in ONE settings read (use on the hot path): the user's own numbers, and for the rest the preset for the
+    model's size, or for `size`. Without `own`, the preset alone."""
+    saved = _saved()
+    scale = _scale(saved, size)
+    return {t.key: _value(t, saved if own else {}, scale) for t in TUNABLES}
+
+
+def keep(shown: Dict[str, int], size: str = "") -> int:
+    """Keep the numbers that are not the preset's own (`size`, "" for the model's), and forget the others, which go on
+    following the model. The count kept. They were all saved as shown, already multiplied for the model's size, and then
+    multiplied again at every read."""
+    from eli.core.config import delete, set as put
+    put("model_size", size)
+    preset, own = snapshot(own=False), 0
+    for key, value in shown.items():
+        if value == preset[key]:
+            delete(key)
+        else:
+            own += set_tunable(key, value)
+    return own
 
 
 def set_tunable(key: str, value) -> bool:
@@ -271,9 +293,10 @@ def set_tunable(key: str, value) -> bool:
 
 
 def reset_defaults() -> None:
-    """Restore all tunables to their shipped defaults."""
-    for t in TUNABLES:
-        set_tunable(t.key, t.default)
+    """Forget the user's own numbers and the size they chose: every tunable follows the model again."""
+    from eli.core.config import delete
+    for key in ("model_size", *_BY_KEY):
+        delete(key)
 
 
 def groups() -> Dict[str, List[Tunable]]:
@@ -286,5 +309,5 @@ def groups() -> Dict[str, List[Tunable]]:
 
 __all__ = [
     "Tunable", "TUNABLES", "get_tunable", "snapshot", "prompt_count", "set_tunable",
-    "reset_defaults", "groups",
+    "keep", "reset_defaults", "groups",
 ]

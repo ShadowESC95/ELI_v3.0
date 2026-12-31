@@ -70,21 +70,31 @@ class AdvancedSettingsDialog(QDialog):
         """Auto-rendered control for every user-tunable cognition parameter, read
         from the central registry so the GUI and the cognition code never drift."""
         from eli.core.cognition_tunables import snapshot, groups
+        from eli.core.config import get as _get
+        from eli.core.model_tier import TIERS, measured_tier
 
         w = QWidget()
         outer = QVBoxLayout(w)
 
         intro = QLabel(
-            "Knowledge-gathering & context limits. These control how much ELI "
-            "retrieves and how much it feeds the model per answer. Changes take "
-            "effect on the NEXT message — no restart needed.\n\n"
-            "Bigger = more knowledge, but the local model degenerates into '-' "
-            "fragments if the synthesis prompt grows too large; raise the limits "
-            "AND the prompt cap together, and further still with a large-context "
-            "model. Hover any field for details."
+            "How much ELI looks up, and what each part of a message to the model may "
+            "take. The numbers below are the preset for the size of your model; one "
+            "you change is yours, stays through every model, and is used as it is. "
+            "Changes count from the NEXT message. Hover any field for details."
         )
         intro.setWordWrap(True)
         outer.addWidget(intro)
+
+        says = {tier.name: tier.says for tier in TIERS}
+        self._size_combo = QComboBox()
+        self._size_combo.addItem(f"The model in use ({says[measured_tier()]})", "")
+        for name, said in says.items():
+            self._size_combo.addItem(f"A model of {said}", name)
+        self._size_combo.setCurrentIndex(max(0, self._size_combo.findData(str(_get("model_size", "") or ""))))
+        self._size_combo.setToolTip("A size is counted in the model's parameters: 7B is seven billion.")
+        size_row = QFormLayout()
+        size_row.addRow(QLabel("Preset for"), self._size_combo)
+        outer.addLayout(size_row)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -142,10 +152,12 @@ class AdvancedSettingsDialog(QDialog):
         body_layout.addStretch()
         scroll.setWidget(body)
         outer.addWidget(scroll, 1)
+        self._size_combo.currentIndexChanged.connect(
+            lambda _index: self._show_cognition(snapshot(self._size_combo.currentData() or "")))
 
         btn_row = QHBoxLayout()
         reset_btn = QPushButton("↺ Reset to defaults")
-        reset_btn.setToolTip("Restore every cognition parameter to its shipped default.")
+        reset_btn.setToolTip("Forget the numbers you changed: everything follows the size of your model again.")
         reset_btn.clicked.connect(self._reset_cognition_defaults)
         btn_row.addWidget(reset_btn)
         btn_row.addStretch()
@@ -155,12 +167,13 @@ class AdvancedSettingsDialog(QDialog):
         outer.addLayout(btn_row)
         return w
 
+    def _show_cognition(self, values: dict) -> None:
+        for key, spin in self._cog_spins.items():
+            spin.setValue(int(values[key]))
+
     def _apply_cognition_changes(self):
-        from eli.core.cognition_tunables import set_tunable
-        ok = 0
-        for key, spin in getattr(self, "_cog_spins", {}).items():
-            if set_tunable(key, spin.value()):
-                ok += 1
+        from eli.core.cognition_tunables import keep
+        own = keep({key: spin.value() for key, spin in self._cog_spins.items()}, self._size_combo.currentData() or "")
         tone_note = ""
         combo = getattr(self, "_tone_combo", None)
         if combo is not None:
@@ -177,14 +190,14 @@ class AdvancedSettingsDialog(QDialog):
                 tone_note = "\n(Tone could not be applied.)"
         QMessageBox.information(
             self, "Cognition settings",
-            f"Saved {ok} parameter(s). They apply to your next message.{tone_note}")
+            f"Saved: {own or 'none'} of these numbers {'is' if own == 1 else 'are'} your own, the others follow the preset. "
+            f"They count from your next message.{tone_note}")
 
     def _reset_cognition_defaults(self):
         from eli.core.cognition_tunables import reset_defaults, snapshot
         reset_defaults()
-        live = snapshot()
-        for key, spin in getattr(self, "_cog_spins", {}).items():
-            spin.setValue(int(live.get(key, spin.value())))
+        self._size_combo.setCurrentIndex(0)
+        self._show_cognition(snapshot())
         QMessageBox.information(
             self, "Cognition settings", "Restored all parameters to defaults.")
 

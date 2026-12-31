@@ -231,6 +231,37 @@ def remove_voice(window_module: str) -> dict:
     return {"seen": seen, "failed": built["failed"]}
 
 
+def own_numbers(window_module: str) -> dict:
+    """Change a reply length and a reasoning mode's temperature in the window, save, let a model load finish, and open
+    the window again as the next start does."""
+    from eli.core import mode_budgets
+    from eli.core.runtime_settings import load_settings
+    from eli.core.startup_hardware_optimizer import resize_reply_to_effective_ctx
+    built = build_window(window_module)
+    w, seen = built.pop("window"), {}
+
+    def shown() -> list:
+        w.load_settings()
+        return [w.max_tokens_input.value(), load_settings()["max_tokens"],
+                mode_budgets.in_effect()["constitutional_ai"]["temperature"]]
+    w.save_settings(silent=True)
+    resize_reply_to_effective_ctx(20000)
+    seen["elis"] = shown()
+    w.max_tokens_input.setValue(900)
+    w.save_settings(silent=True)
+    w._reasoning_preset_fields[("constitutional_ai", "temperature")].setValue(0.85)
+    w._save_reasoning_presets()
+    resize_reply_to_effective_ctx(40000)
+    seen["users"] = shown()
+    w.max_tokens_input.setValue(0)
+    w.save_settings(silent=True)
+    w._rederive_reasoning_presets()
+    w._save_reasoning_presets()
+    resize_reply_to_effective_ctx(40000)
+    seen["elis_again"] = shown()
+    return {"seen": seen, "failed": built["failed"]}
+
+
 def main(argv: list) -> None:
     what, window_module = argv[0], (argv[1] if len(argv) > 1 else "")
     if os.environ.get("ELI_GUI_CHECK_SECONDS"):
@@ -249,6 +280,8 @@ def main(argv: list) -> None:
             result = converse(window_module)
         elif what == "learned":
             result = learned(window_module)
+        elif what == "own_numbers":
+            result = own_numbers(window_module)
         elif what == "remove_voice":
             result = remove_voice(window_module)
         else:

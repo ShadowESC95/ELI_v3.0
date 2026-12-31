@@ -200,7 +200,6 @@ class ModelRecommendation:
     provider: str = "custom_gguf"
     cache_type_k: str = ""
     cache_type_v: str = ""
-    mode_presets: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     reasoning: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -219,96 +218,8 @@ class ModelRecommendation:
             "provider": self.provider,
             "cache_type_k": self.cache_type_k,
             "cache_type_v": self.cache_type_v,
-            "mode_presets": dict(self.mode_presets),
             "reasoning": list(self.reasoning),
         }
-
-
-def _derive_mode_presets(_base_n_ctx: int, base_max_tokens: int,
-                         base_temperature: float) -> Dict[str, Dict[str, Any]]:
-    """Per-reasoning-mode parameters (per-stage max_tokens, temperature, passes/samples, voice) derived
-    from the base ctx: Quick is the reference, other modes carve their budget out of it."""
-    base_max = max(512, int(base_max_tokens) if base_max_tokens > 0 else 2048)
-
-    try:
-        from eli.core.model_tier import tier_scale as _ts
-        _scale = float(_ts())
-    except Exception:
-        _scale = 1.0
-
-    def _cnt(base: int, lo: int, hi: int) -> int:
-        return max(lo, min(hi, int(round(base * _scale))))
-
-    return {
-        "quick": {
-            "passes": 1,
-            "max_tokens": base_max,
-            "temperature": float(base_temperature),
-            "top_p": 0.90,
-            "top_k": 40,
-            "voice": (
-                "Direct, single-pass. Answer the question. No staged "
-                "reasoning. No self-narration about your process."
-            ),
-        },
-        "chain_of_thought": {
-            "passes": 1,
-            "max_tokens": max(int(base_max * 0.85),
-                              min(1536, max(256, int(_base_n_ctx * 0.4)))),
-            "temperature": max(0.3, float(base_temperature) - 0.2),
-            "top_p": 0.85,
-            "top_k": 40,
-            "voice": (
-                "Use structured hidden reasoning. Output final answer only. "
-                "State assumptions only when useful for the visible answer. End with the "
-                "final answer clearly separated from the reasoning."
-            ),
-        },
-        "self_consistency": {
-            "passes": 1,
-            "samples": _cnt(3, 2, 7),
-            "max_tokens": int(base_max * 0.55),
-            "temperature": max(0.6, float(base_temperature)),
-            "top_p": 0.85,
-            "top_k": 50,
-            "voice": (
-                "Reason independently each time. Don't anchor on prior "
-                "phrasings. The selection stage will pick the most "
-                "defensible across samples."
-            ),
-        },
-        "tree_of_thoughts": {
-            "passes": 1,
-            "branches": _cnt(3, 2, 6),
-            "max_tokens_propose": int(base_max * 0.30),
-            "max_tokens_develop": int(base_max * 0.85),
-            "temperature_propose": 0.6,
-            "temperature_develop": max(0.3, float(base_temperature) - 0.3),
-            "top_p": 0.80,
-            "top_k": 30,
-            "voice": (
-                "Branch first, commit second. Each candidate approach is "
-                "named, evaluated on feasibility, then the strongest is "
-                "developed in full. Do not solve in the proposal phase."
-            ),
-        },
-        "constitutional_ai": {
-            "passes": 1,
-            "stages": ["generate", "critique", "revise"],
-            "max_tokens_generate": int(base_max * 0.85),
-            "max_tokens_critique": min(256, int(base_max * 0.15)),
-            "max_tokens_revise":   int(base_max * 0.85),
-            "temperature": max(0.2, float(base_temperature) - 0.4),
-            "top_p": 0.85,
-            "top_k": 30,
-            "voice": (
-                "Generate carefully, then critique your own draft against "
-                "the principles, then revise. The critique pass is "
-                "honest, not theatrical — only fail principles when they "
-                "actually fail."
-            ),
-        },
-    }
 
 
 def _external_tool_env() -> Dict[str, str]:
@@ -2725,26 +2636,11 @@ def recommend(hw: Optional[HardwareProfile] = None,
 
 
 def _finish_recommendation(rec: ModelRecommendation, chosen: Dict[str, Any], hw: HardwareProfile) -> None:
-    """What every recommendation ends with: memory mapping, the reply ceiling and the reasoning-mode
-    budgets, from the context it settled on."""
+    """What every recommendation ends with: memory mapping, the reply ceiling and the temperature."""
     rec.use_mmap = True
     rec.use_mlock = mlock_holds(chosen["size_gb"], hw.available_ram_gb)
     rec.max_tokens = -1
     rec.temperature = 0.7
-
-    _max_for_derivation = (
-        rec.max_tokens
-        if rec.max_tokens > 0
-        else min(4096, max(1024, int(rec.n_ctx // 4)))
-    )
-    rec.mode_presets = _derive_mode_presets(
-        rec.n_ctx, _max_for_derivation, rec.temperature,
-    )
-    rec.reasoning.append(
-        f"mode_presets: 5 reasoning modes derived from base "
-        f"(ctx={rec.n_ctx}, max_tokens_ref={_max_for_derivation}); re-derived at load "
-        f"time from the ctx actually loaded, which may be higher than this estimate"
-    )
 
 
 def _recommend_from_plan(rec: ModelRecommendation, hw: HardwareProfile, chosen: Dict[str, Any],
@@ -2989,8 +2885,6 @@ def enforce_hardware_authority(*, force: bool = False) -> Dict[str, Any]:
     new_settings["cache_type_v"] = rec.cache_type_v
     new_settings["use_mmap"] = bool(rec.use_mmap)
     new_settings["use_mlock"] = bool(rec.use_mlock)
-    if rec.mode_presets:
-        new_settings["mode_presets"] = dict(rec.mode_presets)
 
     if model_invalid and str(rec.model_path or "").strip():
         new_settings["model_path"] = rec.model_path

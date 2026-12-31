@@ -73,6 +73,39 @@ def test_settings_dialog_builds_deep_tree(qapp):
     assert len(w.findChildren(QWidget)) > 50
 
 
+def test_the_cognition_page_keeps_what_the_user_changed_and_nothing_else(qapp, monkeypatch, tmp_path):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QMessageBox
+    from tests._state_env import state_env
+    from eli.core import cognition_tunables as T, model_tier
+    from eli.core.runtime_settings import load_settings
+    from eli.gui.panels.settings import AdvancedSettingsDialog
+    for name, value in state_env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("ELI_MODEL_TIER", raising=False)
+
+    def press(text: str) -> None:
+        """The page's own button, and OK on the box it opens."""
+        def ok():
+            box = QApplication.activeModalWidget()
+            box.button(QMessageBox.StandardButton.Ok).click() if isinstance(box, QMessageBox) else QTimer.singleShot(10, ok)
+        QTimer.singleShot(0, ok)
+        next(b for b in w._size_combo.parentWidget().findChildren(QPushButton) if text in b.text()).click()
+
+    w = AdvancedSettingsDialog(start_tab="cognition")
+    facts, thinking = w._cog_spins["cog.mem_semantic_shown"], w._cog_spins["cog.thinking_share"]
+    w._size_combo.setCurrentIndex(w._size_combo.findData("large"))
+    assert facts.value() == 75, "the preset of the size chosen is shown at once"
+    thinking.setValue(30)
+    press("Apply Changes")
+    saved = {k: v for k, v in load_settings().items() if k.startswith("cog.")}
+    assert saved == {"cog.thinking_share": 30} and model_tier.detect_tier() == "large"
+    assert T.snapshot()["cog.mem_semantic_shown"] == 75 and T.get_tunable("cog.thinking_share") == 30
+    press("Reset to defaults")
+    assert (w._size_combo.currentIndex(), facts.value(), thinking.value()) == (0, 30, 50)
+    assert not [k for k in load_settings() if k.startswith("cog.")] and not load_settings().get("model_size")
+
+
 def test_settings_dialog_has_no_second_plugin_install_path(qapp):
     """Its Plugins tab installed through PluginManager.install: a registry entry's code was
     downloaded and run at once, with no hash, scan or consent, and switched on. Plugins are

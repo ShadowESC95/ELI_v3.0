@@ -549,8 +549,8 @@ _MODE_DESCRIPTIONS = {
         "private multi-pass modes by total token cost."
     ),
     "self_consistency": (
-        "Private, N-sample consensus. Generates N candidate answers (N pulled from "
-        "mode_presets in hardware_profile), then runs a selection pass where the model "
+        "Private, N-sample consensus. Generates N candidate answers (N follows "
+        "the model's size), then runs a selection pass where the model "
         "picks the most consistent of the candidates. All samples and the selection "
         "trace stay private; only the winning answer surfaces. Cost ~ N x generation "
         "+ 1 selection. Use when consistency across attempts matters more than latency "
@@ -560,14 +560,14 @@ _MODE_DESCRIPTIONS = {
         "Private, propose-then-develop. Pass 1 (in S09): propose K candidate approaches at "
         "higher temperature - different angles or framings of the problem. Pass 2 (in S09): "
         "best candidate is selected and developed in a focused pass at lower "
-        "temperature. K and per-stage budgets come from mode_presets. Branches, scores, "
+        "temperature. K and per-stage budgets follow the model. Branches, scores, "
         "and unchosen paths all private. Highest exploration cost; for open-ended "
         "problems where the right framing is not obvious from the question."
     ),
     "constitutional_ai": (
         "Private, generate-critique-revise. Pass 1 (in S09): draft answer at gen_temp. "
-        "Pass 2 (in S09): critique pass at lower temperature (gen_temp - 0.1, max_tokens "
-        "from mode_presets.max_tokens_critique) parsing P1-P5 principles as PASS/FAIL "
+        "Pass 2 (in S09): critique pass at lower temperature (gen_temp - 0.1) "
+        "parsing P1-P5 principles as PASS/FAIL "
         "via regex. Pass 3 (in S09): revised final answer that incorporates the critique. "
         "Three sequential LLM passes - the most expensive mode by token cost and "
         "wall time. Use for high-stakes outputs where self-correction matters more "

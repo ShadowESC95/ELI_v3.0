@@ -59,8 +59,8 @@ REAL_TERMINAL_LINES = [
     "[LOAD_PLAN] gemma-4-E4B-it-Q8_0.gguf: ctx=50000 batch=128 42/42 layers on GPU + output "
     "(CUDA0 NVIDIA GeForce RTX 2060 SUPER: uses 3241 of 6330 MB free; CUDA1 NVIDIA GeForce RTX 2060 SUPER: "
     "uses 3831 of 7689 MB free), KV q8_0, flash attention on, measured",
-    "[LOAD_PLAN] mode budgets re-derived from effective ctx=50000: ['max_tokens', 'mode_presets']",
-    "[GUI][LOAD] mode budget re-derivation skipped: no model loaded",
+    "[LOAD_PLAN] reply ceiling set for usable ctx=50000: ['max_tokens', 'max_tokens_auto']",
+    "[GUI][LOAD] reply ceiling not set: no model loaded",
     "[HW_AUTHORITY] advisory (not enforced): n_ctx 50000 > recommended 40960",
 ]
 

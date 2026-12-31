@@ -116,39 +116,6 @@ def test_nonquick_mode_contract_can_use_configured_4096_budget():
         assert 3000 <= max_tokens <= 4096
 
 
-def test_engine_self_consistency_profile_carries_final_budget(monkeypatch):
-    from eli.core import runtime_settings
-
-    monkeypatch.setattr(
-        runtime_settings,
-        "load_settings",
-        lambda: {
-            "max_tokens": 4096,
-            "mode_presets": {
-                "self_consistency": {
-                    "samples": 3,
-                    "max_tokens": 2252,
-                    "temperature": 0.7,
-                    "top_p": 0.85,
-                }
-            },
-            "hardware_profile": {
-                "mode_presets": {
-                    "self_consistency": {
-                        "max_tokens_per_sample": 2048,
-                        "max_tokens_final": 4096,
-                    }
-                }
-            },
-        },
-    )
-    eng = CognitiveEngine.__new__(CognitiveEngine)
-    profile = CognitiveEngine._mode_profile(eng, "self_consistency")
-
-    assert profile["max_tokens_per_sample"] == 2048
-    assert profile["max_tokens_final"] == 4096
-
-
 def test_runtime_orchestrator_plan_includes_mode_contract_matrix():
     eng = CognitiveEngine.__new__(CognitiveEngine)
     eng._intent_requires_grounding = lambda intent, user_input: False

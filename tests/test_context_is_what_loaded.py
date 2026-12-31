@@ -281,7 +281,7 @@ def test_a_load_past_the_trained_length_sizes_budgets_for_the_trained_length(mon
     monkeypatch.setattr(G, "_ELI_EFFECTIVE_RUNTIME_REPORT", {"effective": {"n_ctx": 39168}}, raising=False)
     monkeypatch.setattr(G, "_model_train_ctx", lambda *a: 32768)
     monkeypatch.setattr(sho, "train_ctx_for_model", lambda p: 32768)
-    monkeypatch.setattr(sho, "resize_budgets_to_effective_ctx", lambda ctx: sized.append(ctx) or {})
+    monkeypatch.setattr(sho, "resize_reply_to_effective_ctx", lambda ctx: sized.append(ctx) or {})
     import eli.core.gpu_pack_runtime as gpr
     import eli.memory.vector_store as vs
     monkeypatch.setattr(gpr, "try_activate_gpu_pack", lambda verify=True: None)

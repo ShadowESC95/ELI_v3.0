@@ -963,7 +963,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             "cpu_only": bool(cpu_only),
         }
 
-    _PERSONA_SHARE_OF_CTX = 0.25
     _PERSONA_MIN_CHARS = 2048
 
     def _persona_handoff_budget(self, reasoning_mode: str | None = None) -> int:
@@ -980,12 +979,13 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             return self._PERSONA_MIN_CHARS
         try:
             from eli.cognition.context_budget import chars_per_token, output_reserve_tokens
+            from eli.core.cognition_tunables import get_tunable
             cpt = max(0.5, float(chars_per_token()))
             reserve = output_reserve_tokens(int(self._generation_settings().get("max_tokens") or 0), ctx)
         except Exception:
             log.debug("persona budget inputs unavailable", exc_info=True)
             return self._PERSONA_MIN_CHARS
-        share = int(ctx * cpt * self._PERSONA_SHARE_OF_CTX)
+        share = int(ctx * cpt * get_tunable("cog.persona_share") / 100)
         room = int((ctx - reserve) * cpt) - len(_load_persona_text() or "")
         return max(self._PERSONA_MIN_CHARS, min(share, room))
 
@@ -1011,9 +1011,10 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             return 0
 
     def _compact_persona(self) -> str:
+        from eli.core.cognition_tunables import get_tunable
         persona = _load_persona_text().strip()
         window = self._window_chars()
-        limit = max(self._PERSONA_MIN_CHARS, int(window * self._PERSONA_SHARE_OF_CTX)) if window else 0
+        limit = max(self._PERSONA_MIN_CHARS, int(window * get_tunable("cog.persona_share") / 100)) if window else 0
         if limit and len(persona) > limit:
             persona = persona[:limit].rstrip() + "\n[persona trimmed]"
         return persona
@@ -1105,84 +1106,13 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             )
 
     def _mode_profile(self, reasoning_mode: Optional[str]) -> Dict[str, Any]:
-        """Per-mode generation profile.
-
-        Reads `settings.mode_presets[mode]` produced by
-        `hardware_profile.recommend()` at first-run / re-tune. Each
-        preset carries `passes`, `max_tokens`,
-        `temperature`, `top_p`, plus mode-specific extras
-        (`samples`, `branches`, `stages`, per-stage max_tokens,
-        per-stage temperatures). Falls back to safe defaults if the
-        preset for this mode is missing — the engine never crashes on
-        an unknown mode.
-        """
-        mode = str(reasoning_mode or "quick").strip().lower() or "quick"
-        settings = {}
-        _PRESET_ALIASES = {
-            "chain_of_thought": ["chain_of_thought", "cot", "chain"],
-            "self_consistency":  ["self_consistency", "self-c", "self-consistency"],
-            "tree_of_thoughts":  ["tree_of_thoughts", "tot", "tree"],
-            "constitutional_ai": ["constitutional_ai", "constitutional", "cai"],
-        }
-        try:
-            settings = runtime_settings.load_settings() or {}
-            presets = settings.get("mode_presets") or {}
-            preset = presets.get(mode)
-            if not preset and mode in _PRESET_ALIASES:
-                for _alias in _PRESET_ALIASES[mode]:
-                    preset = presets.get(_alias)
-                    if preset:
-                        break
-        except Exception:
-            preset = None
-
-        if not preset:
-            _default_max = {
-                "chain_of_thought": 4096,
-                "self_consistency": 3072,
-                "tree_of_thoughts": 3072,
-                "constitutional_ai": 4096,
-            }
-            preset = {
-                "passes": 1,
-                "max_tokens": -1 if mode == "quick" else _default_max.get(mode, 1536),
-                "temperature": 0.7,
-                "top_p": 0.9,
-            }
-
-        profile = {
-            "mode": mode,
-            "passes": int(preset.get("passes", 1)),
-            "max_tokens": int(preset.get("max_tokens", -1)),
-            "temperature": float(preset.get("temperature", 0.7)),
-            "top_p": float(preset.get("top_p", 0.9)),
-            "clarify": True,
-            "critique": mode in {"self_consistency", "tree_of_thoughts", "constitutional_ai"},
-        }
-        for key in (
-            "samples", "branches", "stages",
-            "max_tokens_propose", "max_tokens_develop",
-            "max_tokens_per_sample", "max_tokens_final",
-            "max_tokens_generate", "max_tokens_critique", "max_tokens_revise",
-            "max_tokens_reasoning",
-            "temperature_propose", "temperature_develop",
-            "temperature_reasoning", "temperature_final",
-            "top_k", "voice",
-        ):
-            if key in preset:
-                profile[key] = preset[key]
-        if mode == "self_consistency":
-            try:
-                hp = ((settings.get("hardware_profile") or {}).get("mode_presets") or {}).get("self_consistency") or {}
-                if "max_tokens_per_sample" not in profile and hp.get("max_tokens_per_sample"):
-                    profile["max_tokens_per_sample"] = int(hp.get("max_tokens_per_sample"))
-                if "max_tokens_final" not in profile and hp.get("max_tokens_final"):
-                    profile["max_tokens_final"] = int(hp.get("max_tokens_final"))
-                if "max_tokens_final" not in profile:
-                    profile["max_tokens_final"] = int(settings.get("max_tokens") or max(1536, int(profile.get("max_tokens", 1536))))
-            except Exception:
-                logging.getLogger(__name__).debug("suppressed exception", exc_info=True)
-        return profile
+        """What this mode works with (eli/core/mode_budgets.py), for the settings and the context in use."""
+        from eli.cognition.reasoning_modes import canonical_mode
+        from eli.core import mode_budgets
+        mode = canonical_mode(reasoning_mode)
+        numbers = mode_budgets.in_effect(runtime_settings.load_settings() or {}, n_ctx=self._runtime_n_ctx())
+        return {"mode": mode, "max_tokens": -1, "clarify": True,
+                "critique": mode in {"self_consistency", "tree_of_thoughts", "constitutional_ai"}, **numbers[mode]}
 
     def _next_trace(self, user_input: str,
                     intent: Dict[str, Any], reasoning_mode: Optional[str]) -> Dict[str, Any]:

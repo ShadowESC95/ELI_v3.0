@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 
+from eli.core.cognition_tunables import get_tunable
 from eli.kernel.engine import CognitiveEngine
 
 
@@ -45,7 +46,7 @@ def test_compact_persona_limit_chars(engine):
     window = engine._window_chars()
     result = engine._compact_persona()
     if window:
-        limit = max(engine._PERSONA_MIN_CHARS, int(window * engine._PERSONA_SHARE_OF_CTX))
+        limit = max(engine._PERSONA_MIN_CHARS, int(window * get_tunable("cog.persona_share") / 100))
         assert len(result) <= limit + len("\n[persona trimmed]")
 
 

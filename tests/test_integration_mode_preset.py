@@ -2,13 +2,11 @@
 
 Tests that _mode_profile():
   - Resolves canonical keys directly
-  - Resolves alias keys (e.g. 'cot' -> chain_of_thought preset)
-  - Returns meaningful token budgets (not the 1536-token quick-mode fallback)
+  - Returns meaningful token budgets
   - Returns expected per-stage keys for each algorithm
-  - Provides realistic fallback defaults when no preset exists at all
+(numbers, aliases and the user's own: test_mode_budgets_follow_effective_ctx.py)
 """
 import pytest
-from unittest.mock import patch
 
 
 def _mode_profile(engine, mode: str) -> dict:
@@ -49,92 +47,6 @@ class TestCanonicalKeyResolution:
         engine = _make_engine()
         profile = _mode_profile(engine, "quick")
         assert profile["mode"] == "quick"
-
-
-class TestAliasKeyResolution:
-
-    @pytest.mark.parametrize("alias,canonical", [
-        ("cot",             "chain_of_thought"),
-        ("chain",           "chain_of_thought"),
-        ("self-c",          "self_consistency"),
-        ("self-consistency","self_consistency"),
-        ("tot",             "tree_of_thoughts"),
-        ("tree",            "tree_of_thoughts"),
-        ("constitutional",  "constitutional_ai"),
-        ("cai",             "constitutional_ai"),
-    ])
-    def test_alias_resolves_to_canonical_mode_key(self, alias, canonical):
-        """_mode_profile(alias) must resolve to the canonical mode — not 'quick' fallback."""
-        engine = _make_engine()
-        fake_settings = {
-            "mode_presets": {
-                alias: {
-                    "max_tokens": 9999,
-                    "passes": 2,
-                    "temperature": 0.5,
-                    "top_p": 0.9,
-                }
-            }
-        }
-        with patch("eli.core.runtime_settings.load_settings", return_value=fake_settings):
-            profile = _mode_profile(engine, canonical)
-        assert int(profile.get("max_tokens", 0)) == 9999, (
-            f"_mode_profile('{canonical}') did not find alias key '{alias}' "
-            f"in mode_presets — got max_tokens={profile.get('max_tokens')}"
-        )
-
-    def test_cot_alias_uses_real_budget_not_1536_fallback(self):
-        """The specific bug: settings stored 'cot' but engine looked up 'chain_of_thought'.
-        _mode_profile must NOT fall back to 1536-token default when 'cot' key exists."""
-        engine = _make_engine()
-        fake_settings = {
-            "mode_presets": {
-                "cot": {
-                    "max_tokens": 4096,
-                    "passes": 1,
-                    "memory_depth": "normal",
-                }
-            }
-        }
-        with patch("eli.core.runtime_settings.load_settings", return_value=fake_settings):
-            profile = _mode_profile(engine, "chain_of_thought")
-        assert int(profile.get("max_tokens", 0)) == 4096, (
-            f"_mode_profile('chain_of_thought') fell back to {profile.get('max_tokens')} "
-            f"instead of finding the 'cot' alias key with max_tokens=4096. "
-            f"This was the root cause of CoT responses being identical to Quick."
-        )
-
-
-class TestFallbackDefaults:
-
-    @pytest.mark.parametrize("mode,min_tokens", [
-        ("chain_of_thought",  2048),
-        ("constitutional_ai", 2048),
-        ("tree_of_thoughts",  1536),
-        ("self_consistency",  1536),
-    ])
-    def test_fallback_max_tokens_is_not_quick_budget(self, mode, min_tokens):
-        """When no preset exists at all, private modes must not fall back to
-        the 1536-token quick budget — they need room for multi-pass work."""
-        engine = _make_engine()
-        empty_settings = {"mode_presets": {}}
-        with patch("eli.core.runtime_settings.load_settings", return_value=empty_settings):
-            profile = _mode_profile(engine, mode)
-        assert int(profile.get("max_tokens", 0)) >= min_tokens, (
-            f"_mode_profile('{mode}') fallback max_tokens={profile.get('max_tokens')} "
-            f"is below minimum expected {min_tokens} — multi-pass responses will be truncated"
-        )
-
-    def test_fallback_mode_key_is_preserved(self):
-        """Even with no preset, profile['mode'] must equal the requested mode."""
-        engine = _make_engine()
-        with patch("eli.core.runtime_settings.load_settings", return_value={"mode_presets": {}}):
-            for mode in ("chain_of_thought", "tree_of_thoughts", "constitutional_ai",
-                         "self_consistency", "quick"):
-                profile = _mode_profile(engine, mode)
-                assert profile["mode"] == mode, (
-                    f"_mode_profile('{mode}') returned mode={profile['mode']!r}"
-                )
 
 
 class TestPerModeAlgorithmKeys:

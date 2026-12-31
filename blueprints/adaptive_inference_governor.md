@@ -36,7 +36,8 @@ on the development box can produce multi-minute turns.
 | KV-cache and compute-buffer reserve | `hardware_profile.py` (`_kv_cache_mb`, `_compute_graph_reserve_mb`) | context, layers, batch |
 | Graceful GPU-layer fallback | boot optimiser; `runtime_snapshot.json` `adaptive_load_report` | load success |
 | Per-mode token budget | `cognition/reasoning_modes.py` | `n_ctx` (20 % of the window for quick, 30 % otherwise), prompt pressure, complexity, mode |
-| Size tier → budget scale | `core/model_tier.py` `detect_tier`, `tier_scale` | model size |
+| Size tier → budget scale | `core/model_tier.py` `detect_tier`, `tier_scale` | the model's parameters, read from its file (its weight when it does not say), or the size the user picks under Settings → Cognition |
+| Numbers per reasoning mode | `core/mode_budgets.py` | context that loaded, size tier, the user's own numbers first |
 | Live decode-speed EMA | `model_tier.record_speed`, `measured_tok_s` (fed from the non-stream generation path in `gguf_inference`) | measured tokens per second |
 | Speed-capped pass count | `model_tier.speed_passes` | measured tokens per second (thresholds `ELI_SLOW_TPS`=5, `ELI_FAST_TPS`=15) |
 | No-think on utility calls | `gguf_inference._prompt_for_call` (the template's own switch), `_no_think_prefill`, `force_no_think()` | structured output (JSON and grammar-held calls), small budgets (< 1024), quick mode, and the `force_no_think()` scope around every internal call made to a shape (the coding agent's plan, code, critique and tests; GENERATE_SCRIPT and FIX_FILE code; folder summaries) |

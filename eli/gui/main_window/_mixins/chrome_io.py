@@ -426,19 +426,6 @@ class ChromeIoMixin:
         except Exception as e:
             self.convert_status_label.setText(f"Convert failed: {e}")
 
-    def _load_mode_presets_for_page(self) -> dict:
-        try:
-            from eli.core.runtime_settings import load_settings as _ls
-            _settings = _ls() or {}
-        except Exception:
-            _settings = {}
-        saved = dict(_settings.get("mode_presets") or {})
-        from eli.core.hardware_profile import _derive_mode_presets
-        derived = _derive_mode_presets(int(_settings.get("n_ctx") or 8192), int(_settings.get("max_tokens") or 2048),
-                                       float(_settings.get("temperature") or 0.7))
-        return {mode: {k: v for k, v in dict(saved.get(mode) or preset).items() if k in preset}
-                for mode, preset in derived.items()}
-
     def _eli_server_lan_ip(self) -> str:
         """Best-effort LAN IP the phone can actually reach (cross-platform)."""
         try:

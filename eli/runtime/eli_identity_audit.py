@@ -154,26 +154,14 @@ def _runtime_snapshot_from_frontier(report: Dict[str, Any]) -> Dict[str, Any]:
 def _reasoning_modes(runtime_snapshot: Dict[str, Any], query: str) -> List[Dict[str, Any]]:
     try:
         from eli.cognition.reasoning_modes import build_mode_execution_contract
-        from eli.core import runtime_settings
+        from eli.core import mode_budgets, runtime_settings
 
         settings = runtime_settings.load_settings() or {}
-        presets = settings.get("mode_presets") or {}
-        hardware_presets = ((settings.get("hardware_profile") or {}).get("mode_presets") or {})
+        presets = mode_budgets.in_effect(settings, int(runtime_snapshot.get("n_ctx") or 0))
 
         rows: List[Dict[str, Any]] = []
         for mode in REASONING_MODE_KEYS:
-            profile = dict(presets.get(mode) or {})
-            if not profile and mode == "chain_of_thought":
-                profile = dict(hardware_presets.get("cot") or {})
-            if not profile:
-                profile = dict(hardware_presets.get(mode) or {})
-            if mode == "self_consistency":
-                hp = dict(hardware_presets.get("self_consistency") or {})
-                profile.setdefault("max_tokens_per_sample", hp.get("max_tokens_per_sample"))
-                profile.setdefault("max_tokens_final", hp.get("max_tokens_final") or settings.get("max_tokens", 4096))
-            if not profile:
-                profile = {"max_tokens": settings.get("max_tokens", 4096), "temperature": settings.get("temperature", 0.7), "top_p": settings.get("top_p", 0.9)}
-
+            profile = presets[mode]
             contract = build_mode_execution_contract(
                 mode,
                 profile=profile,

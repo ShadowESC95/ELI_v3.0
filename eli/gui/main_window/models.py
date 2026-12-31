@@ -129,13 +129,13 @@ class LocalModelManager:
                             f"other {int(self.n_ctx) - _train} is memory it does not use. A context of "
                             f"{_train} or less loads only what it can use.")
             try:
-                from eli.core.startup_hardware_optimizer import resize_budgets_to_effective_ctx
-                _delta = resize_budgets_to_effective_ctx(_usable)
+                from eli.core.startup_hardware_optimizer import resize_reply_to_effective_ctx
+                _delta = resize_reply_to_effective_ctx(_usable)
                 if _delta:
-                    log.debug(f"[LOAD_PLAN] mode budgets re-derived from usable ctx={_usable}: "
+                    log.debug(f"[LOAD_PLAN] reply ceiling set for usable ctx={_usable}: "
                               f"{sorted(_delta)}")
             except Exception as _budget_err:
-                log.debug(f"[GUI][LOAD] mode budget re-derivation skipped: {_budget_err}")
+                log.debug(f"[GUI][LOAD] reply ceiling not set: {_budget_err}")
             print(f"✅ Model loaded successfully: {self.plan_text}")
             return True
         except Exception as e:
@@ -149,7 +149,7 @@ class LocalModelManager:
     def load_from_ollama(self) -> bool:
         """The model the user chose in Ollama, loaded as gguf_inference loads any other."""
         from eli.cognition import gguf_inference as _gg
-        from eli.core.startup_hardware_optimizer import resize_budgets_to_effective_ctx
+        from eli.core.startup_hardware_optimizer import resize_reply_to_effective_ctx
         self.model, self.is_loaded = None, False
         try:
             self.adopt(_gg.load_model(force_reload=True))
@@ -157,7 +157,7 @@ class LocalModelManager:
             log.debug("[GUI] the Ollama model did not load", exc_info=True)
             self.load_error = str(failure)
             return False
-        resize_budgets_to_effective_ctx(self.n_ctx)
+        resize_reply_to_effective_ctx(self.n_ctx)
         return True
 
     @staticmethod

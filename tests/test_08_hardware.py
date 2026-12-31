@@ -94,7 +94,7 @@ def _saving(monkeypatch):
     monkeypatch.setattr(rs, "save_settings", lambda d: saved.append(dict(d)))
     monkeypatch.setattr(rs, "load_settings", lambda *a, **k: {
         "model_path": "/kept/Chosen.gguf", "temperature": 0.3, "max_tokens": -1,
-        "provider": "ollama", "mode_presets": {"quick": {"max_tokens": 9}}})
+        "provider": "ollama", "mode_presets_own": {"quick": {"max_tokens": 9}}})
     return saved
 
 
@@ -110,7 +110,7 @@ def test_applying_a_profile_with_no_model_found_keeps_the_users_model_and_own_se
     assert len(saved) == 1
     written = saved[0]
     assert not {"model_path", "custom_model_path", "bundled_model_path", "gguf_model_path",
-                "temperature", "max_tokens", "mode_presets", "provider"} & set(written)
+                "temperature", "max_tokens", "mode_presets_own", "provider"} & set(written)
     assert written["hw_profile_n_ctx"] == 4096 and result["written"] == written
 
 

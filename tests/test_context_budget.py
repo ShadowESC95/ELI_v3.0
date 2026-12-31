@@ -20,15 +20,16 @@ def test_the_logged_case_no_longer_hits_the_floor():
 
 
 def test_reserve_scales_with_the_window_and_never_exceeds_the_request():
-    assert output_reserve_tokens(4912, 12280) == 12280 // 8
+    assert output_reserve_tokens(4912, 12280) == 12280 * 13 // 100
     assert output_reserve_tokens(300, 12280) == 300
-    assert output_reserve_tokens(4912, 2048) == 256
-    assert output_reserve_tokens(-1, 12280) == 12280 // 8
+    assert output_reserve_tokens(4912, 2048) == 2048 * 13 // 100
+    assert output_reserve_tokens(4912, 1024) == 256, "and never less than an answer needs"
+    assert output_reserve_tokens(-1, 12280) == 12280 * 13 // 100
 
 
 def test_recall_questions_keep_a_third_of_the_window():
     b = memory_char_budget(12280, 40000, 4912, wanted_chars=5199, protect_memory=True)
-    assert b == min(5199, int(12280 * 3.5 * 0.8) // 3)
+    assert b == min(5199, int(12280 * 3.5 * 0.8) * 33 // 100)
 
 
 def test_trim_keeps_the_best_ranked_lines_not_the_tail():

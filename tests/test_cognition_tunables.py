@@ -70,3 +70,34 @@ def test_memory_agent_honours_live_tunable(val):
         assert (r.data or {}).get("memory_context", "").count("fact ") == val
     finally:
         T.reset_defaults()
+
+
+def test_numbers_saved_as_they_were_shown_are_not_multiplied_again(monkeypatch):
+    """The page shows every number already multiplied for the model's size. Apply saved them all, and each read multiplied
+    them again: 75 facts, then 187, whatever the user did."""
+    monkeypatch.setenv("ELI_MODEL_TIER", "large")
+    T.reset_defaults()
+    try:
+        shown = T.snapshot()
+        assert shown["cog.mem_semantic_shown"] == 75
+        assert T.keep(shown) == 0 and T.snapshot() == shown == T.snapshot(own=False)
+        assert T.keep({**shown, "cog.mem_semantic_shown": 50}) == 1
+        assert T.snapshot() == {**shown, "cog.mem_semantic_shown": 50} and T.get_tunable("cog.mem_semantic_shown") == 50
+        monkeypatch.setenv("ELI_MODEL_TIER", "small")
+        assert T.snapshot()["cog.mem_semantic_shown"] == 50, "the user's own, whatever model is loaded"
+        assert T.snapshot()["cog.rerank_top_k"] == 24, "the rest follows the model"
+    finally:
+        T.reset_defaults()
+
+
+def test_the_size_the_user_chose_is_the_one_the_budgets_go_by(monkeypatch):
+    from eli.core import model_tier
+    monkeypatch.delenv("ELI_MODEL_TIER", raising=False)
+    try:
+        T.keep(T.snapshot("large", own=False), "large")
+        assert model_tier.detect_tier() == "large" and T.snapshot()["cog.mem_semantic_shown"] == 75
+        T.reset_defaults()
+        assert model_tier.detect_tier() == model_tier.measured_tier()
+        assert T.snapshot() == T.snapshot(own=False), "the size's numbers are not kept as the user's"
+    finally:
+        T.reset_defaults()

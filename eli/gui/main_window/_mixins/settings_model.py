@@ -945,8 +945,10 @@ class SettingsModelMixin:
         form = self._section_card(vbox, "SAMPLING")
 
         self.max_tokens_input = QSpinBox()
-        self.max_tokens_input.setRange(128, 2_147_483_647)
-        self.max_tokens_input.setValue(4096)
+        self.max_tokens_input.setRange(0, 2_147_483_647)
+        self.max_tokens_input.setSpecialValueText("auto")
+        self.max_tokens_input.setValue(0)
+        self.max_tokens_input.setToolTip("The most one reply may be long. Auto is half of the context the model loaded with.")
         self.max_tokens_input.setSingleStep(128)
         form.addRow(self._field_label("Max tokens"), self.max_tokens_input)
 
@@ -975,12 +977,13 @@ class SettingsModelMixin:
     def _build_settings_reasoning_page(self) -> QWidget:
         page, vbox = self._settings_page(
             "Reasoning",
-            "Live parameters for every reasoning mode — budgets, temperature, sampling, "
-            "algorithm. Saved values apply from the next request. Re-derive rebuilds "
-            "hardware-fitted defaults from the current base tune."
+            "What every reasoning mode works with: how long, how freely, how many tries. "
+            "ELI's own numbers follow the model and its context; a number you change is "
+            "yours and stays. Saved values apply from the next request."
         )
         self._reasoning_preset_fields = {}
-        presets = self._load_mode_presets_for_page()
+        from eli.core import mode_budgets
+        presets = mode_budgets.in_effect()
 
         for mode, title in self._REASONING_PAGE_MODES:
             preset = presets.get(mode) or {}
@@ -1028,10 +1031,10 @@ class SettingsModelMixin:
         save_btn = QPushButton("💾 Save reasoning presets")
         save_btn.clicked.connect(self._save_reasoning_presets)
         btn_row.addWidget(save_btn)
-        rederive_btn = QPushButton("↺ Re-derive from hardware tune")
+        rederive_btn = QPushButton("↺ Back to ELI's own")
         rederive_btn.setToolTip(
-            "Recompute every mode's defaults from the current base ctx / max_tokens / "
-            "temperature (does not save until you press Save)")
+            "Show ELI's own numbers for this model and context again "
+            "(does not save until you press Save)")
         rederive_btn.clicked.connect(self._rederive_reasoning_presets)
         btn_row.addWidget(rederive_btn)
         btn_row.addStretch()
@@ -1057,16 +1060,13 @@ class SettingsModelMixin:
 
     def _save_reasoning_presets(self):
         try:
-            from eli.core.runtime_settings import load_settings as _ls, save_settings as _ss
-            s = _ls() or {}
-            mp = dict(s.get("mode_presets") or {})
+            from eli.core import mode_budgets
+            chosen = {}
             for (mode, key), w in self._reasoning_preset_fields.items():
                 val = self._read_reasoning_field(w)
-                if val is None:
-                    continue
-                mp.setdefault(mode, {})[key] = val
-            s["mode_presets"] = mp
-            _ss(s)
+                if val is not None:
+                    chosen.setdefault(mode, {})[key] = val
+            mode_budgets.keep(chosen)
             self._reasoning_presets_status.setText("✓ saved — live from the next request")
             log.debug("[SETTINGS] reasoning mode presets saved")
         except Exception as e:
@@ -1075,13 +1075,8 @@ class SettingsModelMixin:
 
     def _rederive_reasoning_presets(self):
         try:
-            from eli.core.runtime_settings import load_settings as _ls
-            from eli.core.hardware_profile import _derive_mode_presets
-            s = _ls() or {}
-            derived = _derive_mode_presets(
-                int(s.get("n_ctx") or 8192),
-                int(s.get("max_tokens") or 2048),
-                float(s.get("temperature") or 0.7))
+            from eli.core import mode_budgets
+            derived = mode_budgets.for_now()
             for (mode, key), w in self._reasoning_preset_fields.items():
                 val = (derived.get(mode) or {}).get(key)
                 if val is None:
@@ -1096,9 +1091,9 @@ class SettingsModelMixin:
                     w.setPlainText(str(val))
                 elif isinstance(w, QLineEdit):
                     w.setText(str(val))
-            self._reasoning_presets_status.setText("↺ re-derived — press Save to apply")
+            self._reasoning_presets_status.setText("↺ ELI's own numbers — press Save to apply")
         except Exception as e:
-            self._reasoning_presets_status.setText(f"✗ re-derive failed: {e}")
+            self._reasoning_presets_status.setText(f"✗ could not read them: {e}")
 
     def _build_settings_identity_page(self) -> QWidget:
         page, vbox = self._settings_page(
@@ -1934,8 +1929,6 @@ class SettingsModelMixin:
         self.n_threads_input.setValue(0)
         self._set_batch_box(optimal['batch_size'])
         self.temperature_input.setValue(optimal['temperature'])
-        if optimal.get('max_tokens'):
-            self.max_tokens_input.setValue(optimal['max_tokens'])
         self.status_signal.emit(
             f"Auto-detected: ctx={optimal['n_ctx'] or 'auto'}  gpu={optimal['n_gpu_layers']}  "
             f"threads={optimal['n_threads']}  batch={optimal['batch_size']}"
@@ -2458,7 +2451,8 @@ class SettingsModelMixin:
             self.n_ctx_input.setValue(int(s.get("n_ctx") or 0))
             self.n_threads_input.setValue(int(s.get("n_threads") or 0))
             self._set_gpu_layers_box(max(0, int(s.get("n_gpu_layers") or 0)))
-            self.max_tokens_input.setValue(int(s.get("max_tokens", 4096)))
+            from eli.core.mode_budgets import users_reply_ceiling
+            self.max_tokens_input.setValue(users_reply_ceiling(s))
             self.temperature_input.setValue(float(s.get("temperature", 0.7)))
             _batch = s.get("batch_size") or s.get("n_batch")
             if _batch:
@@ -2626,6 +2620,7 @@ class SettingsModelMixin:
 
     def save_settings(self, silent: bool = False):
         """Save settings via runtime_settings — single canonical merge-write."""
+        from eli.core.mode_budgets import reply_setting
         from eli.integrations.ollama.client import normalise_host
         provider = self.current_provider()
         model_path = self.resolve_selected_model_path() if provider != "ollama" else self.model_path_input.text()
@@ -2665,7 +2660,7 @@ class SettingsModelMixin:
                 "user" if getattr(self, "_batch_typed", False)
                 else "tuner" if int(self.batch_size_input.value()) != int(existing.get("batch_size") or 0)
                 else str(existing.get("batch_size_source") or "")),
-            "max_tokens": int(self.max_tokens_input.value()),
+            **reply_setting(self.max_tokens_input.value(), existing),
             "temperature": float(self.temperature_input.value()),
             "cache_type_k": self.cache_type_k_combo.currentText().strip(),
             "cache_type_v": self.cache_type_v_combo.currentText().strip(),

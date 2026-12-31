@@ -82,9 +82,9 @@ def test_the_mode_evidence_table_scales_with_the_window(monkeypatch):
 
 
 def test_answers_are_capped_by_the_window_only():
-    from eli.core.startup_hardware_optimizer import max_tokens_from_ctx
-    assert max_tokens_from_ctx(262144) == 131072
-    assert max_tokens_from_ctx(2048) == 1024
+    from eli.core.mode_budgets import reply_ceiling
+    assert reply_ceiling(262144) == 131072
+    assert reply_ceiling(2048) == 1024
 
 
 def test_timeouts_grow_with_the_window_without_steps(monkeypatch):

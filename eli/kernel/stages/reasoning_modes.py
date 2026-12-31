@@ -32,7 +32,7 @@ class ReasoningModesMixin:
                               gen_overrides: Dict[str, Any], situation_brief: str,
                               k: Optional[int] = None) -> str:
         """Branch-and-develop: propose K approaches, score, develop the best. K and the per-stage
-        max_tokens and temperatures come from `mode_presets["tree_of_thoughts"]` (hardware_profile)."""
+        max_tokens and temperatures are the mode's numbers (eli/core/mode_budgets.py)."""
         preset = self._mode_profile("tree_of_thoughts")
         k = int(k if k is not None else preset.get("branches", 3))
         depth = max(1, int(preset.get("depth", 1) or 1))
@@ -138,7 +138,7 @@ class ReasoningModesMixin:
                               n: Optional[int] = None) -> str:
         """Sample N independent answers, then LLM-pick the most consistent.
 
-        N and per-sample budget come from `mode_presets["self_consistency"]`.
+        N and per-sample budget are the mode's numbers (eli/core/mode_budgets.py).
         """
         preset = self._mode_profile("self_consistency")
         n = int(n if n is not None else preset.get("samples", 3))
@@ -229,7 +229,7 @@ class ReasoningModesMixin:
     def _run_chain_of_thought(self, user_input: str, working_context: str,
                               gen_overrides: Dict[str, Any], situation_brief: str) -> str:
         """Two-stage private CoT: a private scratchpad reasoning chain (never shown), then a clean,
-        direct answer condensed from it. Per-stage budgets come from `mode_presets["cot"]`
+        direct answer condensed from it. Per-stage budgets are the mode's numbers
         (`max_tokens_reasoning` / `max_tokens_final`, else 60%/80% of `max_tokens`)."""
         preset = self._mode_profile("chain_of_thought")
         max_tok_total = int(
@@ -322,7 +322,7 @@ class ReasoningModesMixin:
                                gen_overrides: Dict[str, Any], situation_brief: str) -> str:
         """Generate → critique against principles → revise.
 
-        Per-stage budgets come from `mode_presets["constitutional_ai"]`.
+        Per-stage budgets are the mode's numbers (eli/core/mode_budgets.py).
         """
         preset = self._mode_profile("constitutional_ai")
         max_tok_gen = int(preset.get("max_tokens_generate", 1500))

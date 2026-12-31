@@ -1,33 +1,28 @@
-"""Model-capability tier — the single signal that lets ELI's cognition budgets
-auto-scale to whatever model is loaded, so a bigger/smarter local model is used
-to its potential instead of staying throttled for a small one.
+"""How much the loaded model can use: one size for the budgets of a turn (cognition_tunables.py, mode_budgets.py).
 
-Tier is inferred from the loaded GGUF's file size (a robust, always-available
-proxy that needs no loaded model and no metadata):
-
-    small    < 8 GB    (≈ ≤8B, or small quant)   scale 1.0  ← current default
-    medium   8–20 GB   (≈ 13–32B)                scale 1.5
-    large    20–55 GB  (≈ 34–70B)                scale 2.5
-    frontier > 55 GB   (≈ 100B+)                 scale 4.0
-
-`tier_scale()` is what the budget code multiplies by (synthesis prompt cap,
-gather limits, …). For the current 7B it is 1.0 → fully behaviour-preserving;
-the scaling only activates once a larger model is dropped in. Tunable/overridable
-via the `ELI_MODEL_TIER` env var (small|medium|large|frontier).
+A model's size is its parameters, as its own file says them; a file that does not say goes by its weight, as packed at about
+four bits. The same model packed at eight bits is twice the file and no cleverer. The user may choose another size for the
+budgets (Settings > Cognition, `model_size`; ELI_MODEL_TIER before it).
 """
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
 
-_TIER_SCALE = {"small": 1.0, "medium": 1.5, "large": 2.5, "frontier": 4.0}
-_TIER_BY_GB = (
-    (55.0, "frontier"),
-    (20.0, "large"),
-    (8.0, "medium"),
-    (0.0, "small"),
-)
+
+class Tier(NamedTuple):
+    name: str
+    from_billions: float
+    from_gb: float   # that many parameters packed at about four bits
+    scale: float     # what the count-based budgets are multiplied by
+    says: str
+
+
+TIERS = (Tier("tiny", 0.0, 0.0, 1.0, "up to 4B"), Tier("small", 4.5, 2.8, 1.0, "4B to 13B"),
+         Tier("medium", 13.0, 8.0, 1.5, "13B to 33B"), Tier("large", 33.0, 20.0, 2.5, "33B to 92B"),
+         Tier("frontier", 92.0, 55.0, 4.0, "over 92B"))
+_BY_NAME = {tier.name: tier for tier in TIERS}
 
 _CACHE: dict = {}
 
@@ -49,25 +44,25 @@ def _file_gb(p: Optional[Path]) -> float:
     return 0.0
 
 
+def measured_tier() -> str:
+    """The size of the configured model; "small" when there is none to go by."""
+    path = _model_path()
+    if str(path or "") not in _CACHE:
+        billions, gb = parameter_count() / 1e9, _file_gb(path)
+        size = [t.name for t in TIERS if (billions >= t.from_billions if billions else gb >= t.from_gb)]
+        if not billions and not gb:
+            return "small"
+        _CACHE[str(path or "")] = size[-1]
+    return _CACHE[str(path or "")]
+
+
 def detect_tier() -> str:
-    """Capability tier of the currently-configured model. Defaults to 'small'
-    (the safe, behaviour-preserving default) when the model can't be sized."""
-    env = os.environ.get("ELI_MODEL_TIER", "").strip().lower()
-    if env in _TIER_SCALE:
-        return env
-    p = _model_path()
-    key = str(p or "")
-    if key in _CACHE:
-        return _CACHE[key]
-    gb = _file_gb(p)
-    tier = "small"
-    if gb > 0:
-        for min_gb, t in _TIER_BY_GB:
-            if gb >= min_gb:
-                tier = t
-                break
-    _CACHE[key] = tier
-    return tier
+    """The size the budgets go by: ELI_MODEL_TIER, else the one the user chose, else the model's own."""
+    from eli.core.config import get
+    for chosen in (os.environ.get("ELI_MODEL_TIER"), get("model_size", "")):
+        if str(chosen or "").strip().lower() in _BY_NAME:
+            return str(chosen).strip().lower()
+    return measured_tier()
 
 
 def _label_count(label: str) -> int:
@@ -110,8 +105,8 @@ def parameter_count(path: Optional[Path] = None) -> int:
 
 
 def tier_scale(tier: Optional[str] = None) -> float:
-    """Budget multiplier for the tier (1.0 = small = current default)."""
-    return float(_TIER_SCALE.get(tier or detect_tier(), 1.0))
+    """What a size multiplies the count-based budgets by."""
+    return _BY_NAME.get(tier or detect_tier(), _BY_NAME["small"]).scale
 
 
 _speed_ema = 0.0
@@ -166,5 +161,5 @@ def speed_passes(n: int) -> int:
     return max(1, min(n, int(round(1 + frac * (n - 1)))))
 
 
-__all__ = ["detect_tier", "tier_scale", 
+__all__ = ["TIERS", "detect_tier", "measured_tier", "tier_scale", "parameter_count",
            "record_speed", "measured_tok_s", "speed_passes"]

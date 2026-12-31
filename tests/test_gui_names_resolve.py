@@ -66,6 +66,11 @@ def test_the_window_builds_with_every_tab(tmp_path):
     assert built["listener_owned"], "a server in the window's process (or one it starts) would open a second listener"
 
 
+def test_a_users_own_reply_length_and_mode_numbers_outlive_a_load(tmp_path):
+    seen = _run("own_numbers", tmp_path)["seen"]
+    assert seen == {"elis": [0, 10000, 0.3], "users": [900, 900, 0.85], "elis_again": [0, 20000, 0.3]}
+
+
 def test_the_self_improve_tab_shows_what_was_learned_and_the_failure_record(tmp_path):
     """The tab read failures from the memory database, where none are kept, cut every line at a fixed length, asked
     the model for an unchecked "action plan", and showed no lesson at all."""

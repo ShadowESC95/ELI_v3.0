@@ -70,3 +70,28 @@ def test_a_models_parameters_are_read_from_its_own_file_however_it_states_them(t
     for name, (meta, count) in stated.items():
         path = _gguf(tmp_path / name, {"general.architecture": "llama", **meta})
         assert MT.parameter_count(path) == pytest.approx(count, rel=1e-6), name
+
+
+def test_a_models_size_is_its_parameters_and_not_how_tightly_its_file_is_packed(tmp_path, monkeypatch):
+    """By the file, a 7B packed at eight bits was a bigger model than the same one at four, and was given longer prompts."""
+    from tests.test_any_gguf import _gguf
+    monkeypatch.delenv("ELI_MODEL_TIER", raising=False)
+    monkeypatch.setattr(MT, "_CACHE", {})
+    sizes = {"0.8B": "tiny", "4B": "tiny", "7B": "small", "8B": "small", "14B": "medium", "27B": "medium", "35B-A3B": "large",
+             "70B": "large", "120B": "frontier", "1T": "frontier"}
+    for label, tier in sizes.items():
+        path = _gguf(tmp_path / f"{label}.gguf", {"general.architecture": "llama", "general.size_label": label})
+        monkeypatch.setenv("ELI_GGUF_MODEL_PATH", str(path))
+        assert MT.detect_tier() == tier, label
+
+
+def test_a_file_that_does_not_say_its_size_goes_by_its_weight(tmp_path, monkeypatch):
+    from tests.test_any_gguf import _gguf
+    monkeypatch.delenv("ELI_MODEL_TIER", raising=False)
+    monkeypatch.setattr(MT, "_CACHE", {})
+    for gb, tier in ((0.5, "tiny"), (4.4, "small"), (9, "medium"), (21, "large"), (60, "frontier")):
+        path = _gguf(tmp_path / f"{gb}.gguf", {"general.architecture": "llama"})
+        import os
+        os.truncate(path, int(gb * 1024 ** 3))
+        monkeypatch.setenv("ELI_GGUF_MODEL_PATH", str(path))
+        assert MT.detect_tier() == tier, gb
