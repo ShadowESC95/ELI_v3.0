@@ -1,8 +1,5 @@
-"""CLAIM: the headline structural facts hold — the 14-agent bus, 5 reasoning
-modes, 12 main GUI tabs, 4 SQLite stores — and a few behavioural claims (offline is
-fail-closed, the bootstrap seeds ELI's own databases). The load-bearing functions the
-blueprints describe are tested by what they do, in their own test files.
-"""
+"""CLAIM: the structural facts the documents state hold: the bus agents, the reasoning modes, the databases,
+that offline is fail-closed, and that ELI is written of as software."""
 from __future__ import annotations
 
 import ast

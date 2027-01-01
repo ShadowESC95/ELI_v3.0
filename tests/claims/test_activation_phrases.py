@@ -1,16 +1,8 @@
-"""CLAIM: each documented action is reachable by at least one of its documented
-activation phrases (blueprints/capabilities_and_actions.md), via the router OR a
-documented-equivalent route.
+"""CLAIM: each documented action is reached by at least one of its documented phrases
+(blueprints/capabilities_and_actions.md), through the router or a route documented as equal to it.
 
-This is the real "does the activation phrase trigger the capability" examination.
-The router (`route()`) is only ONE layer — plugins dispatch at execution time,
-some actions are aliases that emit a canonical action, and a few (identity/memory/
-awareness) intentionally route to CHAT so the persona summarises gathered evidence
-(see eli-introspection gather-then-summarise). Those legitimate cases are encoded
-in `_ACCEPTABLE` / `_EXEMPT` with reasons, so this test green-lights real routing
-and would catch a NEW mis-route. A handful of genuine routing gaps surfaced by this
-examination are marked xfail (recorded, see tests/claims/README.md).
-"""
+Plugins dispatch when they run, some actions are another name for one, and a few are answered as CHAT from what
+was gathered: `_ACCEPTABLE` and `_EXEMPT` hold those, each with its reason."""
 from __future__ import annotations
 
 import re
