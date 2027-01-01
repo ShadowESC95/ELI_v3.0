@@ -57,8 +57,8 @@ deployed anywhere"* (hexgrad/Kokoro-82M model card).
 The models the setup offers (`eli/core/model_download.py`): chat and vision models by the owner's
 hardware tiers, from a computer with no graphics card of its own (the processor, integrated graphics, a
 Mac) to graphics with 24 GB or more, each tier offering them as fast, normal and large; and the embedders
-for ELI's memory, by the same roles. The first launch (a tab for each), the start-up window (chat models)
-and `python -m eli.core.model_download --choose` list every one with where it would run on the computer in
+for ELI's memory, by the same roles. The start-up window, **Settings ▸ Models** and
+`python -m eli.core.model_download --choose` list every one with where it would run on the computer in
 front of them, and recommend one of each. Each was read from its source at the pinned revision below (its
 files' sizes and SHA-256, and its licence, which lets a paid, closed product pass it on) and checked to be
 one ELI's llama.cpp builds; each embedder was also checked to rank the passage that answers a question

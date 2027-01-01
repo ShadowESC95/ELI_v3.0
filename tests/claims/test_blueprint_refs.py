@@ -44,3 +44,20 @@ def test_a_per_user_folder_the_blueprints_name_is_this_versions_own():
     wrong = [f"{p.name}: {m.group(0)}" for p in H.blueprint_files()
              for m in shapes.finditer(p.read_text(encoding="utf-8")) if m.group(1) != paths._APP_NAME]
     assert not wrong, wrong
+
+
+def test_every_link_between_the_documents_leads_somewhere():
+    import re
+    import subprocess
+    from urllib.parse import unquote
+
+    listed = subprocess.run(["git", "ls-files", "*.md"], cwd=H.REPO, capture_output=True, text=True)
+    if listed.returncode:
+        pytest.skip("not a git checkout")
+    links = re.compile(r"\]\((?!https?:|mailto:|#)([^)\s#]+)")
+    broken = []
+    for name in listed.stdout.splitlines():
+        page = H.REPO / name
+        text = re.sub(r"```.*?```|`[^`\n]*`", "", page.read_text(encoding="utf-8"), flags=re.S)
+        broken += [f"{name}: {link}" for link in links.findall(text) if not (page.parent / unquote(link)).exists()]
+    assert not broken, broken
