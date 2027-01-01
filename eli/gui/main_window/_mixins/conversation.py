@@ -37,7 +37,8 @@ class ConversationMixin:
     def _on_auto_speak_toggled(self, checked: bool):
         self._tts_auto = checked
         try: self.auto_speak_btn.setText('🔊 Auto-Speak: ON' if checked else '🔇 Auto-Speak: OFF')
-        except Exception: pass
+        except Exception:
+            log.debug("suppressed exception", exc_info=True)
 
     def _on_voice_changed(self, name: str):
         if not name or name == "(no voices)":
@@ -541,68 +542,28 @@ class ConversationMixin:
                     return prompt
         return ""
 
-    def _start_chat_image_request(self, prompt: str, *, source_text: str = ""):
+    def _start_chat_image_request(self, prompt: str):
         if not prompt:
-            return
-        backend_choice = self.image_backend_combo.currentText().strip() if hasattr(self, "image_backend_combo") else "auto"
-        if backend_choice == "diffusion" and not self._selected_image_model_path():
-            self.chat_response_signal.emit(
-                "❌ Diffusion backend selected, but no image model path is configured. Set one in Settings → Identity."
-            )
             return
         if getattr(self, "_chat_image_busy", False):
             self.chat_response_signal.emit("🖼️ Image generation is already running. Wait for it to finish, then send the next prompt.")
             return
         self._chat_image_busy = True
 
-        self._chat_image_prompt = prompt
-        self._chat_image_source_text = source_text or prompt
-
         self.chat_response_signal.emit(f"🖼️ Generating an image for: {prompt}")
         self.status_signal.emit("🖼️ Generating image from chat request…")
 
         def worker():
             try:
+                import random
+
+                from eli.core.runtime_settings import load_settings
                 from eli.tools.image_engine import ImageGenerationRequest, generate_images
 
-                settings = self._image_settings_snapshot()
-                proactive_ground = {}
-                if hasattr(self, "image_proactive_context_checkbox") and self.image_proactive_context_checkbox.isChecked():
-                    proactive_ground = self._build_proactive_ground_truth(query=prompt)
-
-                width = int(settings.get("image_default_width", 1408) or 1408)
-                height = int(settings.get("image_default_height", 896) or 896)
-                req = ImageGenerationRequest(
-                    prompt=prompt,
-                    project=self.image_project_input.text().strip() if hasattr(self, "image_project_input") else "",
-                    preset=self.image_preset_combo.currentText().strip() if hasattr(self, "image_preset_combo") else "",
-                    scene_type="auto",
-                    style=self.image_style_combo.currentText().strip() if hasattr(self, "image_style_combo") else "auto",
-                    palette=self.image_palette_combo.currentText().strip() if hasattr(self, "image_palette_combo") else "auto",
-                    backend=self.image_backend_combo.currentText().strip() if hasattr(self, "image_backend_combo") else "auto",
-                    model=self._selected_image_model_path() if hasattr(self, "image_model_combo") else "",
-                    device=self.image_device_combo.currentText().strip() if hasattr(self, "image_device_combo") else "auto",
-                    steps=int(self.image_steps_input.value()) if hasattr(self, "image_steps_input") else 36,
-                    guidance=float(self.image_guidance_input.value()) if hasattr(self, "image_guidance_input") else 7.2,
-                    negative=self.image_negative_input.toPlainText().strip() if hasattr(self, "image_negative_input") else "",
-                    count=1,
-                    width=width,
-                    height=height,
-                    seed=self._resolve_image_seed(),
-                    prefix="eli_chat",
-                    sheet=False,
-                    manifest=False,
-                    save_specs=True,
-                    use_chat_context=False,
-                    use_proactive_context=bool(getattr(self, "image_proactive_context_checkbox", None).isChecked()) if hasattr(self, "image_proactive_context_checkbox") else False,
-                    auto_personalize=bool(getattr(self, "image_personalize_checkbox", None).isChecked()) if hasattr(self, "image_personalize_checkbox") else True,
-                )
-                result = generate_images(
-                    req,
-                    settings,
-                    proactive_ground=proactive_ground,
-                    conversation_history=[],
-                )
+                settings = load_settings() or {}
+                result = generate_images(ImageGenerationRequest(
+                    prompt=prompt, seed=random.randrange(1, 2 ** 31), prefix="eli_chat", manifest=False,
+                    use_chat_context=False, use_proactive_context=False), settings)
                 self.chat_image_generation_done_signal.emit(result, settings, prompt)
             except Exception as e:
                 self.chat_image_generation_failed_signal.emit(str(e))
@@ -615,10 +576,12 @@ class ConversationMixin:
         message = f"🖼️ Generated {len(result.saved_paths)} image(s) for: {prompt}"
         if result.saved_paths:
             message += f"\nSaved: {result.saved_paths[0]}"
+        else:
+            message = "\n".join([f"❌ No picture was made for: {prompt}", *result.personalization_notes[-1:]])
         self.conversation_history.append({"role": "assistant", "content": message})
-        self.chat_response_signal.emit(message)
-        self._chat_image_prompt = ""
-        self._chat_image_source_text = ""
+        self._chat_put("note", message)
+        if result.saved_paths and settings.get("image_auto_open", True):
+            self._chat_put("picture", result.saved_paths[0])
 
     def _chat_image_generation_failed(self, error_text: str):
         self._chat_image_busy = False
@@ -626,8 +589,6 @@ class ConversationMixin:
         message = f"❌ Image generation failed: {error_text}"
         self.conversation_history.append({"role": "assistant", "content": message})
         self.chat_response_signal.emit(message)
-        self._chat_image_prompt = ""
-        self._chat_image_source_text = ""
 
     def send_to_chat(self, text: str) -> None:
         """Submit `text` to the main chat programmatically so a panel's reply streams
@@ -1005,6 +966,9 @@ class ConversationMixin:
         if kind == "note":
             self._append_chat_response(text)
             return
+        if kind == "picture":
+            self._show_picture(text)
+            return
         if kind == "user":
             _uc = getattr(self, '_user_text_color', '#34f5c5')
             self.chat_display.append(
@@ -1033,7 +997,7 @@ class ConversationMixin:
 
         image_prompt = self._extract_image_prompt_from_chat(user_message)
         if image_prompt:
-            self._start_chat_image_request(image_prompt, source_text=user_message)
+            self._start_chat_image_request(image_prompt)
             return
 
         backend = self._text_backend_ready(notify=False)
@@ -1366,13 +1330,28 @@ class ConversationMixin:
         from PySide6.QtGui import QTextBlockFormat
         cursor.insertBlock(QTextBlockFormat(), QTextCharFormat())
 
+    def _show_picture(self, path: str) -> None:
+        """A picture ELI made, under its message, no wider than the chat."""
+        from PySide6.QtGui import QImageReader, QTextImageFormat
+        size = QImageReader(path).size()
+        if not size.isValid():
+            return
+        shown = QTextImageFormat()
+        shown.setName(path)
+        shown.setWidth(min(size.width(), max(1, self.chat_display.viewport().width() - 2 * int(self.chat_display.document().documentMargin()))))
+        cursor = self.chat_display.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertImage(shown)
+        self._new_block(cursor)
+        self.chat_display.setTextCursor(cursor)
+        self.chat_display.ensureCursorVisible()
+
     def _append_chat_response(self, text: str):
         """Handle streamed tokens and complete responses (always on GUI thread)."""
         _ELI_HEADER_COLOR = "#22d3ee"
         _ELI_BODY_COLOR   = "#dbeafe"
 
         if text == "__STREAM_START__":
-            self._stream_buffer = []
             self._streaming = True
             ts = datetime.now().strftime("%H:%M:%S")
             cursor = self.chat_display.textCursor()
@@ -1396,7 +1375,6 @@ class ConversationMixin:
             if not getattr(self, "_streaming", False):
                 return
             self._streaming = False
-            self._stream_buffer = []
             self._render_rich_reply(getattr(self, "_stream_body_start", None), _ELI_BODY_COLOR)
             cursor = self.chat_display.textCursor()
             cursor.movePosition(cursor.MoveOperation.End)
@@ -1409,7 +1387,6 @@ class ConversationMixin:
             if not getattr(self, "_streaming", False):
                 self._append_chat_response("__STREAM_START__")
             self._streaming = False
-            self._stream_buffer = []
             cursor = self.chat_display.textCursor()
             cursor.movePosition(cursor.MoveOperation.End)
             stop_fmt = QTextCharFormat()

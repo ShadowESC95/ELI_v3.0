@@ -11,7 +11,7 @@ a model — exactly like `eli.coding.agent`.
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, Iterator, List
 
 from eli.coding.restricted_exec import run_restricted
 
@@ -25,7 +25,17 @@ def _strip_fences(text: str) -> str:
     return (m.group(1) if m else (text or "")).strip()
 
 
-def _build_prompt(request: str, actions: List[str], *, prev_code: str = "", error: str = "") -> str:
+def _listed(actions: List[str]) -> Iterator[str]:
+    """ELI's actions for the model to choose from, each fuller list before a shorter one: with what each does and
+    takes, with what it does, by name."""
+    from eli.cognition.llm_intent import _catalogue_prompt_lines
+    if actions:
+        yield _catalogue_prompt_lines(actions, with_args=True)
+        yield _catalogue_prompt_lines(actions)
+        yield ", ".join(actions)
+
+
+def _build_prompt(request: str, listed: str, *, prev_code: str = "", error: str = "") -> str:
     helpers = (
         "api.call('ACTION_NAME', arg=value, ...)   # run one of the actions listed, returns a result dict\n"
         "api.summarize_file(path)\n"
@@ -33,7 +43,7 @@ def _build_prompt(request: str, actions: List[str], *, prev_code: str = "", erro
         "api.background_jobs()\n"
         "wait(seconds)   # pause before checking again; the program has a time limit\n"
     )
-    catalogue = ("\nAvailable actions (subset): " + ", ".join(actions[:40])) if actions else ""
+    catalogue = f"\nThe actions:\n{listed}" if listed else ""
     base = (
         "You control ELI by writing a SHORT Python program. Rules:\n"
         "- Call ELI ONLY through `api` (see helpers below). No imports, no def/class/lambda.\n"
@@ -57,8 +67,10 @@ def run_code_mode(
     *,
     api: Any = None,
     max_attempts: int = 2,
+    fits: Callable[[str], bool] = lambda prompt: True,
 ) -> Dict[str, Any]:
-    """Generate → gate+validate+run → (retry on failure) → grounded result dict.
+    """Generate → gate+validate+run → (retry on failure) → grounded result dict. `fits`: whether the model can
+    read this prompt and still answer; the fullest list of actions that does is shown.
 
     Returns: {ok, result, stdout, code, attempts} on success; {ok:False, blocked:True,
     message} if Full Control is off; {ok:False, error, code, attempts} if it couldn't
@@ -74,7 +86,10 @@ def run_code_mode(
 
     prev_code, last_error = "", ""
     for attempt in range(1, max(1, int(max_attempts)) + 1):
-        prompt = _build_prompt(request, actions, prev_code=prev_code, error=last_error)
+        for listed in list(_listed(actions)) or [""]:
+            prompt = _build_prompt(request, listed, prev_code=prev_code, error=last_error)
+            if fits(prompt):
+                break
         code = _strip_fences(generate(prompt))
         r = run_restricted(code, api=api)
 

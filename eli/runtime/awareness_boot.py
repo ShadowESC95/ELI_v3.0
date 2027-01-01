@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 
 log = logging.getLogger(__name__)
 
@@ -21,14 +21,11 @@ class AwarenessState:
 
     def __init__(self):
         self.capability_count: int = 0
-        self.capability_names: List[str] = []
         self.capability_delta_summary: str = ""
         self.capability_delta_has_changes: bool = False
         self.awake_before: float = 0.0
         self.boot_time: float = 0.0
         self.platform_report: str = ""
-        self.media_capabilities: Dict[str, Any] = {}
-        self.hardware_capabilities: Dict[str, Any] = {}
         self.desktop_control: str = ""
         self._cap_sync = None
 
@@ -44,7 +41,6 @@ class AwarenessState:
         if self._cap_sync:
             delta = self._cap_sync.run()
             self.capability_count = self._cap_sync.capability_count()
-            self.capability_names = self._cap_sync.live_capability_names()
             self.capability_delta_summary = delta.summary()
             self.capability_delta_has_changes = delta.has_changes
         look_over()
@@ -229,7 +225,6 @@ def boot_awareness(
         delta = cap_sync.run()
         state._cap_sync = cap_sync
         state.capability_count = cap_sync.capability_count()
-        state.capability_names = cap_sync.live_capability_names()
         state.capability_delta_summary = delta.summary()
         state.capability_delta_has_changes = delta.has_changes
     except Exception as exc:
@@ -254,13 +249,7 @@ def boot_awareness(
         log.warning("awareness: persona update failed: %s", exc)
 
     try:
-        from eli.integrations.media.capabilities import (
-            detect_hardware_capabilities,
-            detect_media_capabilities,
-            platform_capability_report,
-        )
-        state.media_capabilities = detect_media_capabilities()
-        state.hardware_capabilities = detect_hardware_capabilities()
+        from eli.integrations.media.capabilities import platform_capability_report
         state.platform_report = platform_capability_report(verbose=True)
         try:
             from eli.perception.desktop_capabilities import format_runtime_tools

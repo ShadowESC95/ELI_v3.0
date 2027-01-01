@@ -1,6 +1,6 @@
 # ELI GUI
 
-`eli/gui/` — 25.4k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6 desktop app (with a
+`eli/gui/` — 25.1k LOC across 59 modules (top-level launcher, `main_window/` package, `labs/` package, panels, tabs, docks, widgets). A full native PySide6 desktop app (with a
 Qt-binding compat shim), plus a first-boot launcher and a large scientific
 "Labs" workspace.
 
@@ -29,7 +29,7 @@ flowchart TD
     Labs --> L1[Notebook · Jupyter · Calculator · Physics]
     Labs --> L2[File Chat · Workspaces · Sim/IDE]
     Labs --> L4[Training · LoRA wizard]
-    Set --> S2[Advanced dialog · Agents · Models · Cognition ·<br/>Marketplace · Self-Upgrade]
+    Set --> S2[Advanced dialog · Agents · Cognition ·<br/>Marketplace · Self-Upgrade]
     Ext --> E1[Overview · Browse · Installed · Permissions ·<br/>MCP servers · Sources · Settings]
 ```
 
@@ -48,12 +48,12 @@ flowchart TD
 |---|---:|---|
 | `app.py` | 325 | launcher, load plan for the chosen model, entry `main()` |
 | `main_window/window.py` | 852 | `EliMainWindow` and `main()`, composed from the mixins below |
-| `main_window/_mixins/settings_model.py` | 2178 | settings pages and model loading |
+| `main_window/_mixins/settings_model.py` | 2170 | settings pages and model loading |
 | `main_window/_mixins/chrome_io.py` | 1813 | window chrome, input/output plumbing |
 | `main_window/_mixins/tabs.py` | 1062 | builds the main tabs |
-| `main_window/_mixins/conversation.py` | 1502 | chat turn handling; commands that need no model (`_run_now`) |
-| `main_window/_mixins/features.py` | 737 | feature toggles and panels |
-| `main_window/models.py` | 203 | `LocalModelManager`, `OllamaModelManager` |
+| `main_window/_mixins/conversation.py` | 1479 | chat turn handling; commands that need no model (`_run_now`) |
+| `main_window/_mixins/features.py` | 735 | feature toggles and panels |
+| `main_window/models.py` | 201 | `LocalModelManager`, `OllamaModelManager` |
 | `main_window/adapters.py` | 96 | `CentralMemoryAdapter`, `ExecutorBridge` |
 | `main_window/widgets.py`, `_common.py` | 450, 555 | shared widgets and helpers |
 | `labs/` (16 modules) | 5.8k | the Labs sub-tabs; `report_tab.py` is the largest (3212) |
@@ -63,9 +63,9 @@ flowchart TD
 | `panels/load_fit.py` | 398 | step 2: the load plan in plain words (`core/load_plan_words.py`) and what may be changed |
 | `panels/gpu_pack.py` | 157 | the graphics engine's row: installed, missing, switched off |
 | `panels/hardware_dock.py` | 89 | the hardware tuning dock |
-| `panels/settings.py` | 628 | settings dialog: Agents, Models, Cognition, Marketplace, Self-Upgrade |
-| `tabs/extensions_tab.py` | 2029 | Extensions tab: plugins, MCP servers and the marketplace; the same widget is the Settings ▸ Marketplace page |
-| `tabs/training_tab.py` | 816 | Labs ▸ Training, the LoRA wizard |
+| `panels/settings.py` | 577 | settings dialog: Agents, Cognition, Marketplace, Self-Upgrade |
+| `tabs/extensions_tab.py` | 2028 | Extensions tab: plugins, MCP servers and the marketplace; the same widget is the Settings ▸ Marketplace page |
+| `tabs/training_tab.py` | 815 | Labs ▸ Training, the LoRA wizard |
 | `panels/permission_dialog.py` | 230 | plugin consent dialog and its thread bridge |
 | `docks/operator_console_dock.py` | 296 | operator console dock |
 | `widgets/ollama_model_selector.py` | 118 | Ollama in the toolbar: its on/off switch and its models |

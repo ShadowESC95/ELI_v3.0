@@ -110,3 +110,18 @@ def test_the_default_size_is_made_at_a_size_the_model_takes(pipe, made):
     p = pipe()
     image = _backend(p).generate(_spec(1400, 900))
     assert p.asked == made and image.size == (1400, 900)
+
+
+def test_what_a_request_leaves_out_is_as_the_settings_say(monkeypatch):
+    """Its own 36 steps, guidance 7.2 and "auto" device stood before the settings, which were never reached."""
+    asked = []
+    monkeypatch.setattr(GB, "generate_batch", lambda args: asked.append(args) or [])
+    settings = {"image_auto_personalize": False, "image_backend": "procedural", "image_device": "cpu", "image_steps": 12,
+                "image_guidance": 3.5, "image_default_count": 3, "image_default_width": 640, "image_default_height": 320,
+                "image_negative_prompt": "text"}
+    generate_images(ImageGenerationRequest(prompt="a lake"), settings=settings)
+    generate_images(ImageGenerationRequest(prompt="a lake", steps=20, count=1, device="cuda"), settings=settings)
+    first, second = asked
+    assert (first.backend, first.device, first.steps, first.guidance, first.count, first.width, first.height, first.negative) == (
+        "procedural", "cpu", 12, 3.5, 3, 640, 320, "text")
+    assert (second.device, second.steps, second.count, second.guidance) == ("cuda", 20, 1, 3.5)

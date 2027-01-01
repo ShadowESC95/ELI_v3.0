@@ -11,8 +11,8 @@
 
 | | |
 |---|---|
-| `eli/` Python | **215,744 lines** · **680 modules** |
-| `api/server.py` | **5,822 lines** (FastAPI web app + dashboard) |
+| `eli/` Python | **215,143 lines** · **680 modules** |
+| `api/server.py` | **5,799 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **248** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **248** |
 | Executor `SUPPORTED_ACTIONS` | **247** |
@@ -25,25 +25,25 @@
 
 | package | files | lines | notes |
 |---|---:|---:|---|
-| `eli/runtime/` | 103 | 35,999 | grounding, evidence, devices |
-| `eli/execution/` | 101 | 23,693 | router, executor, **43 effector modules** (229 registered actions) |
-| `eli/gui/` | 72 | 25,357 | **`main_window/`** + **`labs/`** |
-| `eli/cognition/` | 57 | 26,743 | bus, orchestrator, inference |
-| `eli/kernel/` | 23 | 14,854 | engine + **`stages/`** + pipeline_trace |
-| `eli/perception/` | 36 | 14,995 | STT, TTS, vision, gaze |
-| `eli/core/` | 39 | 13,733 | config, netguard, paths, load plan |
+| `eli/runtime/` | 103 | 35,943 | grounding, evidence, devices |
+| `eli/execution/` | 101 | 23,649 | router, executor, **43 effector modules** (229 registered actions) |
+| `eli/gui/` | 72 | 25,129 | **`main_window/`** + **`labs/`** |
+| `eli/cognition/` | 57 | 26,748 | bus, orchestrator, inference |
+| `eli/kernel/` | 23 | 14,830 | engine + **`stages/`** + pipeline_trace |
+| `eli/perception/` | 36 | 14,948 | STT, TTS, vision, gaze |
+| `eli/core/` | 39 | 13,711 | config, netguard, paths, load plan |
 | `eli/memory/` | 12 | 10,318 | memory.py + **retrieval.py**, claims, document index |
 | `eli/world/` | 36 | 7,911 | world, building, games, the feed a body reads |
-| `eli/plugins/` | 33 | 6,130 | bundled plugins |
-| `eli/tools/` | 25 | 5,934 | image engine, registry |
-| `eli/planning/` | 24 | 5,631 | proactive, habits |
+| `eli/plugins/` | 33 | 6,116 | bundled plugins |
+| `eli/tools/` | 25 | 5,937 | image engine, registry |
+| `eli/planning/` | 24 | 5,617 | proactive, habits |
 | `eli/licensing/` | 26 | 4,657 | licence keys, trial, tiers, activation |
 | `eli/learning/` | 12 | 3,463 | LoRA pipeline |
-| `eli/integrations/` | 18 | 4,145 | Ollama, MCP, media |
-| `eli/coding/` | 16 | 2,607 | CodeAgent |
-| `eli/utils/` | 7 | 2,869 | platform compatibility |
+| `eli/integrations/` | 18 | 4,037 | Ollama, MCP, media |
+| `eli/coding/` | 16 | 2,622 | CodeAgent |
+| `eli/utils/` | 7 | 2,804 | platform compatibility |
 | `eli/system/` | 5 | 2,188 | opening and controlling programs, named files |
-| `eli/setup/` | 8 | 1,223 | the setup window and the terminal installer |
+| `eli/setup/` | 8 | 1,221 | the setup window and the terminal installer |
 | `eli/bundles/` | 4 | 1006 | ELI's other products, found and opened |
 | `eli/body/` | 3 | 911 | the body map: ELI's own code and the machine |
 | `eli/onboarding/` | 2 | 669 | the first questions to a new user |
@@ -53,12 +53,12 @@
 Largest single modules:
 
 ```
- 5,247  eli/kernel/engine.py
+ 5,236  eli/kernel/engine.py
  4,255  eli/execution/executor_enhanced.py
     11  eli/execution/router_enhanced.py
  4,606  eli/memory/memory.py
  3,445  eli/cognition/agent_bus.py
- 3,452  eli/cognition/gguf_inference.py
+ 3,459  eli/cognition/gguf_inference.py
 ```
 
 The window is `eli/gui/main_window/` (11.0k lines) and `eli/gui/labs/` (5.3k).

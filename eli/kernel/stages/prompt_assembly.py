@@ -1128,16 +1128,6 @@ Answer:"""
             return str(result).strip()
 
         try:
-            _diag_block = str(getattr(self, "_diagnostic_evidence_block", "") or "").strip()
-            if _diag_block:
-                agent_bus_context = (
-                    (_diag_block + "\n\n" + agent_bus_context).strip()
-                    if agent_bus_context else _diag_block
-                )
-        except Exception as _diag_inject_err:
-            log.debug(f"[COGNITIVE] diagnostic evidence inject skipped: {_diag_inject_err}")
-
-        try:
             prev = getattr(self, "_prev_bus_result", None)
             if prev is not None:
                 _p_action = str(getattr(prev, "intent_action", "") or "")

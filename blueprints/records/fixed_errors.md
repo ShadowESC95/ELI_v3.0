@@ -2392,3 +2392,35 @@ levels. **Conversation** in the page listens, answers aloud and listens again, w
 **Symptom:** ELI would not draw, on any system.
 **Cause:** `transformers`, which the image models need, had left the finished apps with another feature.
 **Fix:** it is back, and the build draws a picture before it is released (not on Intel Macs: PyTorch has no build for them).
+
+## A picture asked for in the chat did not follow Settings
+
+**Symptom:** the number of pictures, the steps, the guidance, the device and the backend chosen in Settings changed nothing,
+"Auto-preview the first generated image" did nothing, and a picture model without its files gave "Generated 0 image(s)".
+**Cause:** the chat read the controls of the Image Studio tab, which had moved to ELI Creation Station, and the picture engine's
+own defaults stood before the settings.
+**Fix:** what a request leaves out is as Settings say, the first picture is shown under its message, and a picture that could not
+be made says why and what to fetch. On a Mac with an Apple chip a picture model uses the chip's graphics.
+
+## Mute could not be turned over without pactl
+
+**Symptom:** "toggle mute" was unavailable on Windows, on a Mac, and on a Linux with PipeWire's own program only.
+**Cause:** it asked `pactl` and nothing else. Setting, reading and muting the volume was written three times.
+**Fix:** one place does it on every system (`platform_compat`). Where Linux has no volume program, the one to install is named.
+
+## Apps from Flatpak and Snap were "not installed", and a desktop under its own name got no icons
+
+**Cause:** two folders were looked in, whatever the system said; a desktop's folder was read in a second, simpler way.
+**Fix:** both follow what the system names.
+
+## An add-on's answers were written in ELI's log
+
+**Symptom (up to 3.0.203):** the first 400 characters of every answer of the model went into `logs/`, those ELI gave another
+program over its server too.
+**Fix:** only ELI's own turns are followed there. An answer to another program is not written anywhere.
+
+## Code mode could choose only from the start of the alphabet
+
+**Symptom (up to 3.0.203):** a program in code mode called actions ELI does not have, or the wrong one.
+**Cause:** the model was shown the first 40 names of the list and nothing on what each does or takes.
+**Fix:** it is shown every action it may call, as fully as its context has room for.

@@ -73,24 +73,52 @@ def test_the_dark_theme_is_elis_and_reaches_every_window(window):
     win.apply_theme()
 
 
-def test_a_picture_asked_for_in_the_chat_is_made_without_the_image_studio(window, monkeypatch):
-    import eli.tools.image_engine as engine
+def _ask_for_a_picture(win, app, prompt):
+    import time
+    win._start_chat_image_request(prompt)
+    until = time.monotonic() + 120
+    while win._chat_image_busy and time.monotonic() < until:
+        app.processEvents()
+        time.sleep(0.02)
+    app.processEvents()
+    assert not win._chat_image_busy, "the next picture can be asked for"
+    return win.chat_display.toPlainText()
+
+
+def test_a_picture_asked_for_in_the_chat_is_drawn_as_settings_say_and_shown_there(window):
+    """It read the controls of the Image Studio tab, which is gone: the number, steps and device of Settings
+    were passed over, and "Auto-preview the first generated image" did nothing."""
+    from pathlib import Path
+    from PIL import Image
+    from eli.core import runtime_settings as rs
     win, app = window
     assert not hasattr(win, "image_tab_widget") and not hasattr(win, "open_image_studio_tab")
-    said = []
-    win.chat_response_signal.connect(said.append)
-    made = type("Made", (), {"saved_paths": ["/tmp/kite.png"], "applied_prompt": "a red kite", "out_dir": "/tmp",
-                             "personalization_notes": [], "contact_sheet": ""})()
-    monkeypatch.setattr(engine, "generate_images", lambda req, settings, **k: made)
-    win._start_chat_image_request("a red kite over hills")
-    for _ in range(200):
-        app.processEvents()
-        if any("Generated 1 image" in s for s in said):
-            break
-        import time
-        time.sleep(0.02)
-    assert any("Generated 1 image" in s and "/tmp/kite.png" in s for s in said), said
-    assert not win._chat_image_busy, "the next picture can be asked for"
+    before = rs.load_settings() or {}
+    rs.save_settings({**before, "image_backend": "procedural", "image_default_count": 2, "image_default_width": 128,
+                      "image_default_height": 96, "image_auto_open": True})
+    try:
+        said = _ask_for_a_picture(win, app, "a red kite over hills")
+    finally:
+        rs.save_settings(before)
+    assert "Generated 2 image(s) for: a red kite over hills" in said
+    saved = Path(said.split("Saved: ")[1].split("\n")[0].strip())
+    assert Image.open(saved).size == (128, 96)
+    html = win.chat_display.toHtml()
+    assert str(saved) in html.split("Saved: ")[1].split("<img", 1)[1], "the picture is under its message"
+
+
+def test_a_picture_model_without_its_files_is_said_with_how_to_fetch_them(window, tmp_path):
+    """The chat said "Generated 0 image(s)" and remembered a picture; what to do was left in the result."""
+    from eli.core import runtime_settings as rs
+    win, app = window
+    (tmp_path / "model_index.json").write_text("{}", encoding="utf-8")
+    before = rs.load_settings() or {}
+    rs.save_settings({**before, "image_backend": "diffusion", "image_model_path": str(tmp_path)})
+    try:
+        said = _ask_for_a_picture(win, app, "a green barn")
+    finally:
+        rs.save_settings(before)
+    assert "No picture was made for: a green barn" in said and "fetch_model" in said
 
 
 def test_the_machine_is_read_off_the_window_thread(window, monkeypatch):

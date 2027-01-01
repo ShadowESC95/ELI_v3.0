@@ -232,14 +232,7 @@ class _ZoomableSettingsView(QGraphicsView):
 
     def wheelEvent(self, event):
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            delta = event.angleDelta().y()
-            factor = 1.08 if delta > 0 else (1.0 / 1.08)
-            new_zoom = max(0.55, min(2.0, self._zoom * factor))
-            if abs(new_zoom - self._zoom) > 0.001:
-                change = new_zoom / self._zoom
-                self._zoom = new_zoom
-                self.scale(change, change)
-                self._fit_inner()
+            (self.zoom_in if event.angleDelta().y() > 0 else self.zoom_out)()
             event.accept()
         else:
             super().wheelEvent(event)
@@ -250,15 +243,13 @@ class _ZoomableSettingsView(QGraphicsView):
         self._fit_inner()
 
     def zoom_in(self):
-        new_zoom = min(2.0, self._zoom * 1.08)
-        if abs(new_zoom - self._zoom) > 0.001:
-            change = new_zoom / self._zoom
-            self._zoom = new_zoom
-            self.scale(change, change)
-            self._fit_inner()
+        self._zoom_by(1.08)
 
     def zoom_out(self):
-        new_zoom = max(0.55, self._zoom / 1.08)
+        self._zoom_by(1 / 1.08)
+
+    def _zoom_by(self, factor):
+        new_zoom = max(0.55, min(2.0, self._zoom * factor))
         if abs(new_zoom - self._zoom) > 0.001:
             change = new_zoom / self._zoom
             self._zoom = new_zoom

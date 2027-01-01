@@ -14,7 +14,7 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ╔══════════════════════════════════════════════════════════════════════════════════╗
 ║                                ELI — FULL ARCHITECTURE                             ║
 ║                100% local  ·  offline-by-default  ·  model-agnostic                ║
-║               215,744 LOC · 680 files · desktop GUI + web app server               ║
+║               215,143 LOC · 680 files · desktop GUI + web app server               ║
 ╚══════════════════════════════════════════════════════════════════════════════════╝
 
 ┌─ PRESENTATION ────────────────────────────────────────────────────────────────────┐
@@ -133,16 +133,16 @@ pipeline/memory/gating close-ups). Every layer and box maps to a real path.
 ## C. Module tree (LOC · key files · role)
 
 ```
-eli/  (215,744 LOC, 680 files)  ·  api/server.py  (FastAPI web app + dashboard)
+eli/  (215,143 LOC, 680 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │
 ├── __main__.py ················ entry dispatch (GUI | --headless)
 │
-├── kernel/            14.9k ─── the core
+├── kernel/            14.8k ─── the core
 │   ├── engine.py      5.2k      CognitiveEngine.process() — the spine (+ stages/ 8.1k)
 │   ├── scheduler.py             timed jobs
 │   ├── pipeline.py · state.py · world_model.py · self_upgrade.py
 │
-├── execution/         23.7k ─── route → act
+├── execution/         23.6k ─── route → act
 │   ├── executor_enhanced.py    4.3k   247 supported / 248 manifest
 │   ├── router_enhanced.py      entry: route() → routing/
 │   ├── effectors/ (one module per action family + registry.py: 229 registered actions)
@@ -162,7 +162,7 @@ eli/  (215,744 LOC, 680 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── output_governor.py · self_claims.py · memory_diag.py
 │   └── grounded_status.py · introspection_agent.py · tone_analyzer.py
 │
-├── runtime/           36.0k ─── grounding spine + daemons (103 files)
+├── runtime/           35.9k ─── grounding spine + daemons (103 files)
 │   ├── runtime_snapshot.py · grounding_escalation.py
 │   ├── evidence_ledger.py · evidence_arbitration.py · command_splitter.py
 │   ├── persistence_gate.py · truth_report.py · control_contracts.py
@@ -177,7 +177,7 @@ eli/  (215,744 LOC, 680 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── claims.py · knowledge_graph.py · document_index.py · retrieval.py
 │   └── vector_store.py        FAISS index
 │
-├── perception/        15.0k ─── sense (36 files)
+├── perception/        14.9k ─── sense (36 files)
 │   ├── vision.py · analyze_image.py · analyze_csv.py · analyze_pdfs.py · ambient_vision.py
 │   ├── audio_stt.py · local_whisper_stt.py · voice_worker_streaming.py
 │   ├── tts_router.py · os_controller.py · screen_locator.py · gaze_engine.py
@@ -205,15 +205,15 @@ eli/  (215,744 LOC, 680 files)  ·  api/server.py  (FastAPI web app + dashboard)
 │   ├── hardware_profile.py · startup_hardware_optimizer.py · load_plan.py
 │   ├── model_download.py
 │
-├── gui/               25.4k ─── PySide6 desktop
+├── gui/               25.1k ─── PySide6 desktop
 │   ├── main_window/ (the window) · labs/ · app.py
 │   └── panels/  (startup.py · model_choice.py · load_fit.py: the start-up window; hardware_dock.py)
 │
 ├── body/              0.9k ─── the body map: ELI's own code and the machine (source.py · machine.py)
 │
 ├── tools/              5.9k ─── image_engine · news · document tools
-├── integrations/ 4.1k · licensing/ 4.7k · bundles/ 1.0k · editions/ 0.1k
-├── contracts/ 0.2k · cli/ 0.1k · system/ 2.2k · utils/ 2.9k · setup/ 1.2k · onboarding/ 0.7k
+├── integrations/ 4.0k · licensing/ 4.7k · bundles/ 1.0k · editions/ 0.1k
+├── contracts/ 0.2k · cli/ 0.1k · system/ 2.2k · utils/ 2.8k · setup/ 1.2k · onboarding/ 0.7k
 ```
 
 ---

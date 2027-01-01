@@ -13,7 +13,7 @@ writes a script and tests it in a separate process.
 
 | Part | File | What it does |
 |---|---|---|
-| Runner | `eli/coding/code_mode.py` | `run_code_mode(request, generate, max_attempts=2)`: the model writes the program, it is checked and run, and on an error the model gets the error and one more try |
+| Runner | `eli/coding/code_mode.py` | `run_code_mode(request, generate, max_attempts=2, fits=…)`: the model is shown every action it may call, with what each does and takes where its context has the room, else with what each does, else by name; it writes the program, it is checked and run, and on an error the model gets the error and one more try |
 | Checker and executor | `eli/coding/restricted_exec.py` | refuses unless Full Control is on (`is_full_control()`), checks the program's syntax tree, then runs it with a cut-down set of built-ins |
 | The API the program sees | `eli/tools/api.py` | `api.call("ACTION", **args)`, a few named helpers over it, and `api.actions()`, the list of what may be called |
 

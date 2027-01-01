@@ -8,33 +8,14 @@ from eli.gui.main_window._common import *  # noqa: F401,F403
 
 
 class ImageMixin:
-    def _resolve_image_seed(self) -> int:
-        """Seed for the next generation. Random each time unless the user locked
-        the seed — otherwise identical prompts produce the identical image."""
-        import random as _rnd
-        lock = getattr(self, "image_seed_lock", None)
-        if lock is not None and lock.isChecked() and hasattr(self, "image_seed_input"):
-            return int(self.image_seed_input.value())
-        return _rnd.randint(1, 999999)
-
     def browse_image_project_folder(self):
-        folder = QFileDialog.getExistingDirectory(
-            self,
-            "Select Image Reference Folder",
-            self.image_project_input.text().strip() if hasattr(self, "image_project_input") else str(PROJECT_ROOT),
-        )
+        folder = QFileDialog.getExistingDirectory(self, "Select Image Reference Folder",
+                                                  self.image_default_project_input.text().strip() or str(PROJECT_ROOT))
         if folder:
-            if hasattr(self, "image_project_input"):
-                self.image_project_input.setText(folder)
-            if hasattr(self, "image_default_project_input"):
-                self.image_default_project_input.setText(folder)
+            self.image_default_project_input.setText(folder)
 
     def browse_image_model_path(self):
-        start = ""
-        if hasattr(self, "image_model_combo"):
-            start = self.image_model_combo.currentText().strip()
-        if not start and hasattr(self, "image_model_path_input"):
-            start = self.image_model_path_input.text().strip()
+        start = self.image_model_path_input.text().strip()
 
         file_path, _ = QFileDialog.getOpenFileName(
             self,
@@ -52,10 +33,7 @@ class ImageMixin:
         if not selected:
             return
 
-        if hasattr(self, "image_model_combo"):
-            self.image_model_combo.setEditText(selected)
-        if hasattr(self, "image_model_path_input"):
-            self.image_model_path_input.setText(selected)
+        self.image_model_path_input.setText(selected)
         try:
             from eli.core.model_folders import remember_folder_of
             remember_folder_of(selected)
@@ -64,54 +42,7 @@ class ImageMixin:
         self.refresh_image_model_sources()
 
     def refresh_image_model_sources(self):
-        paths = []
-        try:
-            from eli.tools.image_engine import discover_local_image_models
-            paths = [str(p) for p in discover_local_image_models()]
-        except Exception as e:
-            log.debug(f"[IMAGE] model scan failed: {e}")
-
-        if hasattr(self, "image_model_combo"):
-            current = self.image_model_combo.currentText().strip()
-            self.image_model_combo.blockSignals(True)
-            self.image_model_combo.clear()
-            for path in paths:
-                label = Path(path).name if Path(path).name else path
-                self.image_model_combo.addItem(label, path)
-            if current:
-                idx = self.image_model_combo.findData(current)
-                if idx >= 0:
-                    self.image_model_combo.setCurrentIndex(idx)
-                else:
-                    self.image_model_combo.setEditText(current)
-            self.image_model_combo.blockSignals(False)
-
-        jobs = self.models_page.jobs if hasattr(self, "models_page") else None
-        if jobs is not None:
-            jobs.refresh_images(self.image_model_path_input.text().strip() if hasattr(self, "image_model_path_input") else "")
-
-        if hasattr(self, "image_backend_note"):
-            if paths:
-                self.image_backend_note.setText(
-                    f"Detected {len(paths)} local diffusion model candidate(s). "
-                    "Choose one to enable high-fidelity 3D-style rendering."
-                )
-            else:
-                self.image_backend_note.setText(
-                    "No local diffusion checkpoint detected yet. Drop one into models/image/ or paste a full local path to unlock photoreal rendering."
-                )
-
-    def _selected_image_model_path(self) -> str:
-        if hasattr(self, "image_model_combo"):
-            data = self.image_model_combo.currentData()
-            if data:
-                return str(data).strip()
-            text = self.image_model_combo.currentText().strip()
-            if text:
-                return text
-        if hasattr(self, "image_model_path_input"):
-            return self.image_model_path_input.text().strip()
-        return ""
+        self.models_page.jobs.refresh_images(self.image_model_path_input.text().strip())
 
     def _apply_image_default_quality_preset(self, preset: str):
         mapping = {
@@ -121,68 +52,14 @@ class ImageMixin:
             "extreme": (60, 8.8),
         }
         steps, guidance = mapping.get(str(preset).strip().lower(), (36, 7.2))
-        if hasattr(self, "image_steps_default_input"):
-            self.image_steps_default_input.setValue(int(steps))
-        if hasattr(self, "image_guidance_default_input"):
-            self.image_guidance_default_input.setValue(float(guidance))
-
-    def _image_settings_snapshot(self) -> Dict[str, Any]:
-        data = {}
-        try:
-            from eli.core.runtime_settings import load_settings as _rs_load
-            data = _rs_load() or {}
-        except Exception:
-            data = {}
-        if hasattr(self, "user_name_input"):
-            data["user_name"] = self.user_name_input.text().strip()
-        if hasattr(self, "image_style_profile_combo"):
-            data["image_style_profile"] = self.image_style_profile_combo.currentText().strip()
-        if hasattr(self, "image_palette_profile_combo"):
-            data["image_palette_profile"] = self.image_palette_profile_combo.currentText().strip()
-        if hasattr(self, "image_backend_default_combo"):
-            data["image_backend"] = self.image_backend_default_combo.currentText().strip()
-        elif hasattr(self, "image_backend_combo"):
-            data["image_backend"] = self.image_backend_combo.currentText().strip()
-        if hasattr(self, "image_model_path_input"):
-            data["image_model_path"] = self.image_model_path_input.text().strip() or self._selected_image_model_path()
-        elif hasattr(self, "image_model_combo"):
-            data["image_model_path"] = self._selected_image_model_path()
-        if hasattr(self, "image_device_default_combo"):
-            data["image_device"] = self.image_device_default_combo.currentText().strip()
-        elif hasattr(self, "image_device_combo"):
-            data["image_device"] = self.image_device_combo.currentText().strip()
-        if hasattr(self, "image_quality_default_combo"):
-            data["image_quality_preset"] = self.image_quality_default_combo.currentText().strip()
-        elif hasattr(self, "image_quality_preset_combo"):
-            data["image_quality_preset"] = self.image_quality_preset_combo.currentText().strip()
-        if hasattr(self, "image_steps_default_input"):
-            data["image_steps"] = int(self.image_steps_default_input.value())
-        elif hasattr(self, "image_steps_input"):
-            data["image_steps"] = int(self.image_steps_input.value())
-        if hasattr(self, "image_guidance_default_input"):
-            data["image_guidance"] = float(self.image_guidance_default_input.value())
-        elif hasattr(self, "image_guidance_input"):
-            data["image_guidance"] = float(self.image_guidance_input.value())
-        if hasattr(self, "image_negative_default_input"):
-            data["image_negative_prompt"] = self.image_negative_default_input.toPlainText().strip()
-        elif hasattr(self, "image_negative_input"):
-            data["image_negative_prompt"] = self.image_negative_input.toPlainText().strip()
-        if hasattr(self, "image_profile_notes_input"):
-            data["image_profile_notes"] = self.image_profile_notes_input.toPlainText().strip()
-        if hasattr(self, "image_auto_personalize_checkbox"):
-            data["image_auto_personalize"] = bool(self.image_auto_personalize_checkbox.isChecked())
-        if hasattr(self, "image_auto_open_checkbox"):
-            data["image_auto_open"] = bool(self.image_auto_open_checkbox.isChecked())
-        if hasattr(self, "image_use_chat_context_checkbox"):
-            data["image_use_chat_context"] = bool(self.image_use_chat_context_checkbox.isChecked())
-        if hasattr(self, "image_use_proactive_context_checkbox"):
-            data["image_use_proactive_context"] = bool(self.image_use_proactive_context_checkbox.isChecked())
-        if hasattr(self, "image_default_project_input"):
-            data["image_default_project_path"] = self.image_default_project_input.text().strip()
-        return data
+        self.image_steps_default_input.setValue(int(steps))
+        self.image_guidance_default_input.setValue(float(guidance))
 
     def _image_generation_done(self, result, settings: Dict[str, Any]):
         """A picture made from the chat: kept in memory, and a line in the proactive suggestions."""
+        if not result.saved_paths:
+            self._image_generation_failed("")
+            return
         self.status_signal.emit(f"🖼️ Generated {len(result.saved_paths)} image(s)")
         try:
             if self.memory_system:

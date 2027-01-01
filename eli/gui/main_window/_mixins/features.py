@@ -258,9 +258,7 @@ class FeaturesMixin:
             def _tick_other_surfaces():
                 try:
                     self._show_turns_from_other_surfaces()
-                    self._other_surfaces_fault = ""
                 except Exception as exc:
-                    self._other_surfaces_fault = str(exc)
                     log.debug(f"[GUI] other-surfaces tick failed: {exc}")
             self._other_surfaces_timer = QTimer(self)
             self._other_surfaces_timer.setInterval(6_000)
@@ -557,18 +555,7 @@ class FeaturesMixin:
         results = self.memory_system.search(query, limit=20)
         if results:
             self.memory_results_display.append(f"<b>Found {len(results)} results:</b><br><br>")
-            for i, mem in enumerate(results, 1):
-                ts = mem.get('timestamp') or mem.get('ts','')
-                if isinstance(ts, float):
-                    import datetime
-                    ts = datetime.datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M:%S')
-                self.memory_results_display.append(
-                    f"<b>{i}. [{ts}] ({mem.get('kind','?')})</b><br>"
-                    f"{mem.get('text','')}<br>"
-                    f"<i>Tags: {mem.get('tags','')}</i><br><br>"
-                )
-        else:
-            self.memory_results_display.append("<i>No memories found.</i>")
+        self._list_memories(results)
 
     def store_memory(self):
         text = self.memory_store_input.toPlainText().strip()
@@ -674,28 +661,34 @@ class FeaturesMixin:
             )
             try:
                 ground["memories"] = self._central_memory.recall_memory(_q[:300], limit=10) or []
-            except Exception: pass
+            except Exception:
+                log.debug("suppressed exception", exc_info=True)
             try:
                 ground["recent_conv"] = self._central_memory.get_recent_conversation(limit=20) or []
-            except Exception: pass
+            except Exception:
+                log.debug("suppressed exception", exc_info=True)
             try:
                 ground["memory_stats"] = self.memory_system.get_stats() if self.memory_system else {}
-            except Exception: pass
+            except Exception:
+                log.debug("suppressed exception", exc_info=True)
             try:
                 vs = getattr(self._central_memory, "vector_store", None)
                 if vs:
                     ground["faiss_count"] = vs.ntotal
-            except Exception: pass
+            except Exception:
+                log.debug("suppressed exception", exc_info=True)
 
         if self._proactive_daemon:
             try:
                 ground["daemon_patterns"] = self._proactive_daemon.analyze_user_patterns() or []
-            except Exception: pass
+            except Exception:
+                log.debug("suppressed exception", exc_info=True)
             try:
                 mem_h = self._proactive_daemon.user_mem
                 if mem_h and hasattr(mem_h, "get_habit_rules"):
                     ground["habit_rules"] = mem_h.get_habit_rules(enabled_only=True) or []
-            except Exception: pass
+            except Exception:
+                log.debug("suppressed exception", exc_info=True)
 
         try:
             from eli.core.paths import agent_db_path as _adp
@@ -705,12 +698,14 @@ class FeaturesMixin:
                 ground["agent_errors"] = [dict(r) for r in _acon.execute(
                     "SELECT user_input, error, occurrence_count FROM failures "
                     "ORDER BY timestamp DESC LIMIT 8").fetchall()]
-            except Exception: pass
+            except Exception:
+                log.debug("suppressed exception", exc_info=True)
             try:
                 ground["agent_improvements"] = [dict(r) for r in _acon.execute(
                     "SELECT category, description FROM improvements "
                     "ORDER BY timestamp DESC LIMIT 8").fetchall()]
-            except Exception: pass
+            except Exception:
+                log.debug("suppressed exception", exc_info=True)
             try:
                 for (content,) in _acon.execute(
                         "SELECT content FROM observations ORDER BY ts DESC LIMIT 5").fetchall():
@@ -720,9 +715,11 @@ class FeaturesMixin:
                             items if isinstance(items, list) else [items])
                     except Exception:
                         ground["agent_obs"].append({"raw": str(content)[:150]})
-            except Exception: pass
+            except Exception:
+                log.debug("suppressed exception", exc_info=True)
             _acon.close()
-        except Exception: pass
+        except Exception:
+            log.debug("suppressed exception", exc_info=True)
 
         try:
             from eli.cognition.agent_bus import get_bus as _gb
@@ -732,6 +729,7 @@ class FeaturesMixin:
             _dr = _gb().dispatch(_last_user, {"action": "CHAT"},
                                  session_id="proactive-gui", user_id="local-user")
             ground["bus_context"] = (_dr.memory_context or "")[:1200]
-        except Exception: pass
+        except Exception:
+            log.debug("suppressed exception", exc_info=True)
 
         return ground

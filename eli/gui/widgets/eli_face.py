@@ -66,7 +66,6 @@ class EliFaceWidget(QWidget):
         self._blink_phase = 0.0
         self._next_blink = random.uniform(2.0, 5.0)
         self._t = 0.0
-        self._speaking = False
         self._thinking = False
         self._mouth_lipsync = 0.0
         self._skin = QColor("#f4f7cf")
@@ -97,9 +96,8 @@ class EliFaceWidget(QWidget):
         try:
             from eli.cognition import expression_state as _es
             self._thinking = _es.is_thinking()
-            self._speaking = _es.is_speaking()
         except Exception:
-            self._thinking = self._speaking = False
+            self._thinking = False
             log.debug("eli_face: expression_state poll failed", exc_info=True)
         try:
             from eli.cognition import tone_adaptor

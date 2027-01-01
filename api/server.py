@@ -46,7 +46,7 @@ import time
 from pathlib import Path
 import uvicorn
 
-from eli.kernel.engine import get_engine, MAIN_REPLY_DONE_SENTINEL, _visible_reply_text
+from eli.kernel.engine import get_engine, MAIN_REPLY_DONE_SENTINEL, whole_reply_text as _extract_response_text
 
 def _api_token() -> str:
     """Active bearer token, read LIVE from the environment so a token set at startup
@@ -3665,29 +3665,6 @@ class UserCreate(BaseModel):
 
 class UserRef(BaseModel):
     user_id: str
-
-def _extract_response_text(result) -> str:
-    """Normalise whatever engine.process() returned into user-visible text.
-
-    process() usually returns a dict, but several paths return a bare string
-    (e.g. the multi-question splitter joins sub-answers) or a streaming
-    generator. Assuming a dict and calling .get() on a str raised
-    "'str' object has no attribute 'get'" → HTTP 500. A dict or a string is read by the
-    engine's own reader (_visible_reply_text), not by a copy of its field order here."""
-    if isinstance(result, (str, dict)):
-        return _visible_reply_text(result).strip()
-    try:
-        parts = []
-        for chunk in result:
-            if isinstance(chunk, dict):
-                parts.append(
-                    chunk.get("response") or chunk.get("content") or chunk.get("token") or ""
-                )
-            elif isinstance(chunk, str):
-                parts.append(chunk)
-        return "".join(parts).strip()
-    except Exception:
-        return str(result or "").strip()
 
 
 _MCP_PAGE = """<!doctype html>

@@ -28,32 +28,33 @@ PALETTE_CHOICES = ["auto", *sorted(PALETTES.keys())]
 
 @dataclass
 class ImageGenerationRequest:
+    """One picture asked for. What is left empty (0, "", None) is as the user's settings say."""
     prompt: str
     project: str = ""
     preset: str = ""
     scene_type: str = "auto"
     style: str = "auto"
     palette: str = "auto"
-    count: int = 1
-    width: int = 1400
-    height: int = 900
+    count: int = 0
+    width: int = 0
+    height: int = 0
     seed: int = 77
     supersample: int = 1
     negative: str = ""
     prefix: str = "eli"
     fmt: str = "png"
-    backend: str = "auto"
+    backend: str = ""
     model: str = ""
-    device: str = "auto"
-    steps: int = 36
-    guidance: float = 7.2
+    device: str = ""
+    steps: int = 0
+    guidance: float = 0.0
     save_specs: bool = True
     manifest: bool = True
     sheet: bool = False
     name_from_prompt: bool = True
-    use_chat_context: bool = True
-    use_proactive_context: bool = True
-    auto_personalize: bool = True
+    use_chat_context: Optional[bool] = None
+    use_proactive_context: Optional[bool] = None
+    auto_personalize: Optional[bool] = None
     out_dir: str = ""
     logs_dir: str = ""
 
@@ -354,9 +355,10 @@ def generate_images(
     args = apply_preset_defaults(args, parser)
 
     settings = dict(settings or {})
-    settings["image_auto_personalize"] = bool(request.auto_personalize)
-    settings["image_use_chat_context"] = bool(request.use_chat_context)
-    settings["image_use_proactive_context"] = bool(request.use_proactive_context)
+    for name, asked in (("image_auto_personalize", request.auto_personalize), ("image_use_chat_context", request.use_chat_context),
+                        ("image_use_proactive_context", request.use_proactive_context)):
+        if asked is not None:
+            settings[name] = asked
     applied_prompt, notes = build_personalized_prompt(
         request.prompt,
         settings,
@@ -376,10 +378,10 @@ def generate_images(
     args.steps = int(request.steps or settings.get("image_steps", 36) or 36)
     args.guidance = float(request.guidance or settings.get("image_guidance", 7.2) or 7.2)
     args.negative = request.negative or str(settings.get("image_negative_prompt", "") or "")
-    args.count = int(request.count)
+    args.count = int(request.count or settings.get("image_default_count", 1) or 1)
     args.seed = int(request.seed)
-    args.width = int(request.width)
-    args.height = int(request.height)
+    args.width = int(request.width or settings.get("image_default_width", 1400) or 1400)
+    args.height = int(request.height or settings.get("image_default_height", 900) or 900)
     args.supersample = int(request.supersample)
     args.out = request.out_dir
     args.logs = request.logs_dir

@@ -1185,11 +1185,10 @@ class ChromeIoMixin:
             return backend
         if notify:
             try:
-                _eli_color = getattr(self, '_eli_text_color', '#22d3ee')
                 self.chat_display.append(
-                    f'\n<b><span style="color:{_eli_color};">ELI:</span></b>'
-                    f'<br>No model is loaded yet. Open the <b>Settings</b> tab '
-                    f'or use the <b>Model</b> menu to load one.<br>'
+                    '\n<b><span style="color:#22d3ee;">ELI:</span></b>'
+                    '<br>No model is loaded yet. Open the <b>Settings</b> tab '
+                    'or use the <b>Model</b> menu to load one.<br>'
                 )
             except Exception:
                 log.debug('[WARN] Model not loaded')
@@ -1253,19 +1252,20 @@ class ChromeIoMixin:
     def show_recent_memories(self):
         self.memory_results_display.clear()
         self.memory_results_display.append("<b>Recent Memories:</b><br><br>")
-        results = self.memory_system.get_recent(limit=20)
-        if results:
-            for i, mem in enumerate(results, 1):
-                ts = mem.get('timestamp') or mem.get('ts','')
-                if isinstance(ts, float):
-                    import datetime
-                    ts = datetime.datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M:%S')
-                self.memory_results_display.append(
-                    f"<b>{i}. [{ts}] ({mem.get('kind','?')})</b><br>"
-                    f"{mem.get('text','')}<br>"
-                    f"<i>Tags: {mem.get('tags','')}</i><br><br>"
-                )
-        else:
+        self._list_memories(self.memory_system.get_recent(limit=20))
+
+    def _list_memories(self, results):
+        import datetime
+        for i, mem in enumerate(results or [], 1):
+            ts = mem.get('timestamp') or mem.get('ts','')
+            if isinstance(ts, float):
+                ts = datetime.datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M:%S')
+            self.memory_results_display.append(
+                f"<b>{i}. [{ts}] ({mem.get('kind','?')})</b><br>"
+                f"{mem.get('text','')}<br>"
+                f"<i>Tags: {mem.get('tags','')}</i><br><br>"
+            )
+        if not results:
             self.memory_results_display.append("<i>No memories found.</i>")
 
     def _update_suggestions_display(self, html: str):

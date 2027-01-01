@@ -70,3 +70,11 @@ def test_implement_and_plan_accept_context():
     implement("t", None, lambda p, **k: seen.setdefault("p", p) or "x = 1",
               context="# eli/x.py\ndef real_api(): ...")
     assert "real_api" in seen["p"]
+
+
+def test_a_name_written_as_code_is_looked_up_before_the_words_around_it():
+    """The first eight words of a request were looked up, and the function it was about came ninth."""
+    from eli.coding.repo_context import _symbol_terms
+    terms = _symbol_terms("please look carefully through everything related with opening windows slowly, then repair parse_window "
+                          "and buildFrame where render( fails")
+    assert terms[:3] == ["parse_window", "buildFrame", "render"] and len(terms) == 8

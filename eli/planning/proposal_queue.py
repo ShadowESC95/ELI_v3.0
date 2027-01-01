@@ -80,34 +80,30 @@ def read_records() -> List[ProposalRecord]:
 AWAITING_THE_USER = "pending_confirmation"
 
 
+def _write_back(left: List[ProposalRecord], taken: List[ProposalRecord]) -> None:
+    """The queue holds `left` from now on; `taken` goes into the archive."""
+    def lines(records):
+        return "".join(json.dumps(r.to_dict(), ensure_ascii=False) + "\n" for r in records)
+    if left:
+        queue_path().write_text(lines(left), encoding="utf-8")
+    else:
+        queue_path().unlink(missing_ok=True)
+    if taken:
+        with archive_path().open("a", encoding="utf-8") as fh:
+            fh.write(lines(taken))
+
+
 def drain_records(limit: int = 100, archive: bool = True) -> List[ProposalRecord]:
     """Take up to `limit` records out of the queue (into the archive). A record that awaits the
     user's confirmation stays: draining it turned a question for the user into an observation
     nobody was asked about."""
-    q = queue_path()
-    if not q.exists():
-        return []
-
     rows = read_records()
+    if not rows:
+        return []
     waiting = [r for r in rows if r.approval_state == AWAITING_THE_USER]
     rest = [r for r in rows if r.approval_state != AWAITING_THE_USER]
     drained = rest[: max(0, int(limit))]
-    remaining = waiting + rest[len(drained):]
-
-    if remaining:
-        q.write_text(
-            "".join(json.dumps(r.to_dict(), ensure_ascii=False) + "\n" for r in remaining),
-            encoding="utf-8",
-        )
-    else:
-        q.unlink(missing_ok=True)
-
-    if archive and drained:
-        ap = archive_path()
-        with ap.open("a", encoding="utf-8") as fh:
-            for rec in drained:
-                fh.write(json.dumps(rec.to_dict(), ensure_ascii=False) + "\n")
-
+    _write_back(waiting + rest[len(drained):], drained if archive else [])
     return drained
 
 
@@ -120,19 +116,9 @@ def summarize_by_state() -> Dict[str, int]:
 
 def take_record(proposal_id: str, archive: bool = True) -> Optional[ProposalRecord]:
     """Take one record out of the queue by id (into the archive); None when it is not there."""
-    q = queue_path()
-    if not q.exists():
-        return None
     rows = read_records()
     found = next((r for r in rows if r.proposal_id == proposal_id), None)
     if found is None:
         return None
-    remaining = [r for r in rows if r.proposal_id != proposal_id]
-    if remaining:
-        q.write_text("".join(json.dumps(r.to_dict(), ensure_ascii=False) + "\n" for r in remaining), encoding="utf-8")
-    else:
-        q.unlink(missing_ok=True)
-    if archive:
-        with archive_path().open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(found.to_dict(), ensure_ascii=False) + "\n")
+    _write_back([r for r in rows if r.proposal_id != proposal_id], [found] if archive else [])
     return found

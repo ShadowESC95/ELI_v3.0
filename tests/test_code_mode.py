@@ -96,6 +96,25 @@ def test_code_mode_loop_and_retry(monkeypatch):
     assert out["ok"] and out["result"] == "CHECK_JOB" and out["attempts"] == 2
 
 
+def test_the_model_is_shown_every_action_and_what_it_takes_where_that_fits(monkeypatch):
+    """It was shown the first 40 names of the alphabet: nothing after EXPLAIN could be chosen, nor how to call one."""
+    monkeypatch.setattr(fc, "is_full_control", lambda: True)
+    from eli.coding.code_mode import run_code_mode
+    from eli.tools.api import api
+    shown = []
+    def write(prompt):
+        shown.append(prompt)
+        return "result = 1"
+    run_code_mode("how warm is it", write)
+    for _ in range(2):
+        run_code_mode("how warm is it", write, fits=lambda prompt, most=len(shown[-1]): len(prompt) < most)
+    full, described, named = shown
+    for prompt in shown:
+        assert all(name in prompt for name in api.actions())
+    assert len(full) > len(described) > len(named)
+    assert "VOLUME: " in full and "VOLUME: " in described and "VOLUME: " not in named
+
+
 def test_code_mode_blocked_without_full_control(monkeypatch):
     monkeypatch.setattr(fc, "is_full_control", lambda: False)
     from eli.coding.code_mode import run_code_mode

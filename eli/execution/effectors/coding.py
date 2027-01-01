@@ -95,17 +95,20 @@ def _h_code_solve(a, args):
     if args.get("code_mode") or args.get("execute_via_eli"):
         try:
             from eli.coding.code_mode import run_code_mode
+            from eli.cognition.gguf_inference import available_generation_tokens
             from eli.cognition.inference_broker import get_broker
             _brk = get_broker()
+            _answer = int(args.get("max_tokens") or 700)
 
             def _cm_gen(p: str) -> str:
                 if _brk is None or not getattr(_brk, "gguf_ready", False):
                     return ""
                 return _brk.infer(
                     p, system="You drive ELI by writing short Python programs that call `api`.",
-                    max_tokens=int(args.get("max_tokens") or 700)) or ""
+                    max_tokens=_answer) or ""
 
-            _cm = run_code_mode(desc, _cm_gen, max_attempts=int(args.get("max_attempts") or 2))
+            _cm = run_code_mode(desc, _cm_gen, max_attempts=int(args.get("max_attempts") or 2),
+                                fits=lambda p: available_generation_tokens(p) >= _answer)
             if _cm.get("blocked"):
                 _m = _cm.get("message") or "Code-mode needs Full Control enabled (GUI toggle)."
                 return {"ok": False, "action": a, "blocked": True, "content": _m, "response": _m}

@@ -419,7 +419,6 @@ def get_inference_broker() -> Optional["InferenceBroker"]:
 class InferenceBroker:
     def __init__(self) -> None:
         self._gguf: Any = None
-        self._load_error: Optional[str] = None
         self._init_gguf()
 
     def _init_gguf(self) -> None:
@@ -427,7 +426,6 @@ class InferenceBroker:
             from eli.cognition import gguf_inference as gi
             self._gguf = gi
         except Exception as e:
-            self._load_error = str(e)
             log.debug(f"[BROKER] gguf_inference unavailable: {e}")
 
     @property

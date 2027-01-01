@@ -505,6 +505,17 @@ def _visible_reply_text(result: Any) -> str:
     return ""
 
 
+def whole_reply_text(result: Any) -> str:
+    """A turn's reply, whatever process() gave: a result, a text (several questions answered in one), or a stream, read to its end."""
+    if result is None or isinstance(result, (str, dict)):
+        return _visible_reply_text(result).strip()
+    try:
+        return "".join(str(chunk.get("response") or chunk.get("content") or chunk.get("token") or "") if isinstance(chunk, dict)
+                       else chunk if isinstance(chunk, str) else "" for chunk in result).strip()
+    except Exception:
+        return str(result).strip()
+
+
 def _audit_error_outcome(exc: BaseException) -> str:
     if isinstance(exc, GeneratorExit):
         return "cancelled"
@@ -691,14 +702,12 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         self._shutdown_called = False
         self._orchestrator_active = False
 
-        self._hardware_authority_banner: Optional[str] = None
         self._hardware_authority_warnings: List[str] = []
         if not self._test_mode and bool(enforce_hardware_authority):
             try:
                 from eli.core.hardware_profile import enforce_hardware_authority
                 _ha = enforce_hardware_authority()
                 if _ha.get("rewritten"):
-                    self._hardware_authority_banner = _ha.get("banner")
                     log.debug(f"[COGNITIVE] {_ha.get('banner')}")
                 self._hardware_authority_warnings = list(_ha.get("warnings") or [])
                 for _w in self._hardware_authority_warnings:
@@ -3355,27 +3364,8 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
                     reasoning_mode=reasoning_mode, **_cis_kwargs,
                 )
 
-                def _extract_text(r):
-                    """Extract user-visible text from a process() result (str, dict, or generator)."""
-                    if isinstance(r, dict):
-                        return (
-                            r.get("response") or r.get("content") or r.get("text") or ""
-                        ).strip()
-                    if isinstance(r, str):
-                        return r.strip()
-                    try:
-                        parts = []
-                        for chunk in r:
-                            if isinstance(chunk, dict):
-                                parts.append(chunk.get("response") or chunk.get("content") or chunk.get("token") or "")
-                            elif isinstance(chunk, str):
-                                parts.append(chunk)
-                        return "".join(parts).strip()
-                    except Exception:
-                        return str(r or "").strip()
-
-                _cis_a = _extract_text(_cis_a)
-                _cis_b = _extract_text(_cis_b)
+                _cis_a = whole_reply_text(_cis_a)
+                _cis_b = whole_reply_text(_cis_b)
                 if _cis_a and _cis_b:
                     return f"{_cis_a}\n\n{_cis_b}"
                 return _cis_a or _cis_b

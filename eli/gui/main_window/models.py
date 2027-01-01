@@ -12,7 +12,6 @@ class LocalModelManager:
         self.is_loaded = False
         self.load_error = None
         self.in_ollama = False
-        self.fitted_gpu_layers = 0
         self.gpu_integrated = False
         self.gpu_name = ""
         self.gpu_vendor = ""
@@ -35,7 +34,6 @@ class LocalModelManager:
         self.n_threads = int(effective.get("n_threads") or 0)
         self.n_gpu_layers = int(effective.get("n_gpu_layers") or 0)
         self.n_batch = int(effective.get("n_batch") or 0)
-        self.fitted_gpu_layers = self.n_gpu_layers
         self.requested_n_gpu_layers = int(requested.get("n_gpu_layers") or 0)
         self.gpu_offload_supported = bool(report.get("gpu_offload_supported"))
         from eli.core.hardware_profile import _card_names

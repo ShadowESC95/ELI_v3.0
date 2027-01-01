@@ -4,7 +4,7 @@ import json
 import os
 import threading
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 
 from eli.core.portable_paths import PROJECT_ROOT, make_portable_path_value, resolve_path_value
 
@@ -468,24 +468,27 @@ def _heal_model_paths(settings: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
     return out, changed
 
 
+def _in_the_file(settings_file: Path) -> Tuple[Dict[str, Any], str]:
+    """(what the settings file holds, its text); nothing where there is none, or where it cannot be read (a copy of it is then kept)."""
+    text = ""
+    if settings_file.exists():
+        try:
+            text = settings_file.read_text(encoding="utf-8")
+            parsed = json.loads(text)
+            if isinstance(parsed, dict):
+                return parsed, text
+            _not_readable(settings_file, "it does not hold settings by name")
+        except (OSError, ValueError) as exc:
+            _not_readable(settings_file, exc)
+    return {}, text
+
+
 def _load_settings_unsanitized(*, apply_env_overlay: bool = True) -> Dict[str, Any]:
     global _MIGRATION_LOGGED
     settings = dict(DEFAULTS)
     settings_file = _settings_file()
 
-    raw: Dict[str, Any] = {}
-    read_text = ""
-    if settings_file.exists():
-        try:
-            read_text = settings_file.read_text(encoding="utf-8")
-            parsed = json.loads(read_text)
-            if isinstance(parsed, dict):
-                raw = parsed
-            else:
-                _not_readable(settings_file, "it does not hold settings by name")
-        except (OSError, ValueError) as exc:
-            _not_readable(settings_file, exc)
-
+    raw, read_text = _in_the_file(settings_file)
     migrated_data, migrated_keys = _bring_up_to_date(raw)
     if migrated_keys and raw:
         try:
@@ -539,26 +542,11 @@ def _load_settings_unsanitized(*, apply_env_overlay: bool = True) -> Dict[str, A
 
 def _persist_healed_paths(settings: Dict[str, Any], settings_file: Path) -> None:
     """Write healed model paths back into the settings file."""
-    with _FILE_LOCK:
-        _persist_healed_paths_locked(settings, settings_file)
-
-
-def _persist_healed_paths_locked(settings: Dict[str, Any], settings_file: Path) -> None:
-    existing: Dict[str, Any] = {}
-    if settings_file.exists():
-        try:
-            parsed = json.loads(settings_file.read_text(encoding="utf-8"))
-            if isinstance(parsed, dict):
-                existing = parsed
-        except Exception:
-            log.debug("suppressed exception", exc_info=True)
-    for key in _MODEL_PATH_KEYS:
-        if key in settings:
-            existing[key] = settings[key]
-    existing = _portable_settings_for_storage(existing)
-    settings_file.parent.mkdir(parents=True, exist_ok=True)
     from eli.core.secure_io import secure_write_text as _secure_write
-    _secure_write(settings_file, json.dumps(existing, indent=2, ensure_ascii=False), mode=0o600)
+    with _FILE_LOCK:
+        existing = {**_in_the_file(settings_file)[0], **{k: settings[k] for k in _MODEL_PATH_KEYS if k in settings}}
+        settings_file.parent.mkdir(parents=True, exist_ok=True)
+        _secure_write(settings_file, json.dumps(_portable_settings_for_storage(existing), indent=2, ensure_ascii=False), mode=0o600)
 
 
 _FILE_LOCK = threading.RLock()
@@ -577,18 +565,7 @@ def save_settings(settings: Dict[str, Any]) -> None:
 def _save_settings_locked(settings: Dict[str, Any]) -> None:
     settings_file = _settings_file()
 
-    existing: Dict[str, Any] = {}
-    if settings_file.exists():
-        try:
-            parsed = json.loads(settings_file.read_text(encoding="utf-8"))
-            if isinstance(parsed, dict):
-                existing = parsed
-            else:
-                _not_readable(settings_file, "it does not hold settings by name")
-        except (OSError, ValueError) as exc:
-            _not_readable(settings_file, exc)
-
-    existing, _ = _bring_up_to_date(existing)
+    existing, _ = _bring_up_to_date(_in_the_file(settings_file)[0])
 
     for k, v in settings.items():
         if k in LEGACY_KEY_MIGRATIONS:
@@ -600,7 +577,8 @@ def _save_settings_locked(settings: Dict[str, Any]) -> None:
 
     if "n_threads" in existing:
         try: existing["n_threads"] = int(existing["n_threads"])
-        except Exception: pass
+        except Exception:
+            log.debug("suppressed exception", exc_info=True)
     if "n_gpu_layers" in existing:
         try:
             existing["n_gpu_layers"] = int(existing["n_gpu_layers"])

@@ -93,29 +93,24 @@ class _TestReviewTab(QWidget):
     def _start_eval(self, target: str):
         """Run the eval board. Results come back in the same shape as a test run, so
         the table / detail / fix handoff below need no special case."""
-        self._set_busy(True)
-        self._clear_options()
-        self._summary.setStyleSheet("padding:5px;font-weight:bold;border-radius:4px;"
-                                    "background:#111b2b;color:#dbeafe;")
-        self._summary.setText(
-            "Running the eval board…"
-            + (" engine cases are graded by ELI's own model and take several minutes."
-               if target != "router" else " (router + executor cases, no model needed)"))
-        self._table.setRowCount(0); self._detail.clear(); self._fix_btn.setEnabled(False)
-        self._eli_summary.setText("")
         from eli.runtime.eval_review import run_eval_board
-        start(lambda: run_eval_board(target), self._on_run_done)
+        self._run("Running the eval board…"
+                  + (" engine cases are graded by ELI's own model and take several minutes."
+                     if target != "router" else " (router + executor cases, no model needed)"), lambda: run_eval_board(target))
 
     def _start(self, target: str):
+        from eli.runtime.test_review import run_and_review
+        self._run(f"Running {target} … (full suite can take a few minutes)", lambda: run_and_review(target))
+
+    def _run(self, said: str, job):
         self._set_busy(True)
         self._clear_options()
         self._summary.setStyleSheet("padding:5px;font-weight:bold;border-radius:4px;"
                                     "background:#111b2b;color:#dbeafe;")
-        self._summary.setText(f"Running {target} … (full suite can take a few minutes)")
+        self._summary.setText(said)
         self._table.setRowCount(0); self._detail.clear(); self._fix_btn.setEnabled(False)
         self._eli_summary.setText("")
-        from eli.runtime.test_review import run_and_review
-        start(lambda: run_and_review(target), self._on_run_done)
+        start(job, self._on_run_done)
 
     @staticmethod
     def _module_of(node: str) -> str:

@@ -175,7 +175,6 @@ class UnifiedInstallWizard(QDialog):
         self._step_labels: Dict[str, QLabel] = {}
         self._install_worker: Optional[_InstallShellWorker] = None
         self._setup_worker: Optional[_SetupWorker] = None
-        self._phase = "welcome"
         self._post_base = 85
         self._post_total = 1
         self._post_done = 0
@@ -296,7 +295,6 @@ class UnifiedInstallWizard(QDialog):
         self._launch_btn.setEnabled(has_venv() and has_chat_model())
 
     def _set_phase(self, phase: str, pct: int, message: str = "") -> None:
-        self._phase = phase
         self._progress.setValue(max(0, min(100, int(pct))))
         label = phase_label(phase)
         detail = message.strip() if message else label

@@ -15,8 +15,8 @@ from eli.gui.panels.agent_wizard import AgentCreateDialog, AgentEditDialog
 
 class AdvancedSettingsDialog(QDialog):
     """
-    Settings dialog: Agents, Models, Cognition, Marketplace, Self-Upgrade. Plugins are installed,
-    enabled and removed in the Extensions tab (eli/gui/tabs/extensions_tab.py).
+    Settings dialog: Agents, Cognition, Marketplace, Self-Upgrade. Models are chosen in Settings ▸ Models
+    (model_choice.py); plugins are installed, enabled and removed in the Extensions tab (eli/gui/tabs/extensions_tab.py).
     """
     _upgrade_log_sig  = Signal(str)
 
@@ -50,7 +50,6 @@ class AdvancedSettingsDialog(QDialog):
             self._page_keys.append(key)
 
         _page("agents", self._build_agents_tab(), "\U0001f916 Agents")
-        _page("models", self._build_models_tab(), "\U0001f9e0 Models")
         _page("cognition", self._build_cognition_tab(), "\U0001f9e0 Cognition")
         try:
             from eli.gui.tabs.extensions_tab import ExtensionsTab
@@ -410,56 +409,6 @@ class AdvancedSettingsDialog(QDialog):
             )
         except Exception as e:
             QMessageBox.warning(self, "Error", f"Could not apply changes: {e}")
-
-    def _build_models_tab(self) -> QWidget:
-        w = QWidget()
-        layout = QVBoxLayout(w)
-
-        lbl = QLabel("Installed GGUF models and available Ollama models.")
-        lbl.setWordWrap(True)
-        layout.addWidget(lbl)
-
-        self.models_table = QTableWidget()
-        self.models_table.setColumnCount(4)
-        self.models_table.setHorizontalHeaderLabels(["Name", "Type", "Size", "Path / Tag"])
-        self.models_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.models_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        layout.addWidget(self.models_table)
-
-        btn_row = QHBoxLayout()
-        refresh_btn = QPushButton("\U0001f504 Refresh Models")
-        refresh_btn.clicked.connect(self._populate_models_table)
-        btn_row.addWidget(refresh_btn)
-        btn_row.addStretch()
-        layout.addLayout(btn_row)
-
-        self._populate_models_table()
-        return w
-
-    def _populate_models_table(self):
-        rows = []
-        try:
-            from eli.core.hardware_profile import discover_models
-            models = discover_models()
-            for m in models:
-                size_str = f"{m.get('size_gb', 0.0):.2f} GB"
-                rows.append((m.get("name", "?"), "GGUF", size_str, m.get("path", "")))
-        except Exception:
-            pass
-        try:
-            from eli.integrations.ollama.client import get_active_host, installed, ollama_chosen
-            for name in installed() if ollama_chosen() else []:
-                rows.append((name, "Ollama", "\u2014", get_active_host()))
-        except Exception:
-            pass
-
-        self.models_table.setRowCount(len(rows))
-        for i, (name, mtype, size, path) in enumerate(rows):
-            self.models_table.setItem(i, 0, QTableWidgetItem(name))
-            self.models_table.setItem(i, 1, QTableWidgetItem(mtype))
-            self.models_table.setItem(i, 2, QTableWidgetItem(size))
-            self.models_table.setItem(i, 3, QTableWidgetItem(str(path)))
-        self.models_table.resizeRowsToContents()
 
     def _build_upgrade_tab(self) -> QWidget:
         w = QWidget()

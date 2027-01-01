@@ -38,7 +38,6 @@ class TasksTab(QWidget):
 
     def __init__(self, parent_window=None):
         super().__init__()
-        self._parent_window = parent_window
         self._rows: list = []
         self._goals: list = []
         self._goals_read = None

@@ -281,8 +281,8 @@ terms:
 | **Settings** | Models (incl. the model switch), runtime and hardware, reasoning and reply length, identity, audio (ELI's voice, the microphone, the wake word), agents, gaze, the **Web Server** for your phone, and advanced options; privacy (§16). |
 | **Audit** | What ELI did and how each thing ended, whether that record was ever changed, and how the last answer was made. |
 
-Pictures asked for in the chat are made with the defaults in Settings → Identity; the image studio
-itself is in **ELI Creation Station**.
+Pictures asked for in the chat are made as Settings → Identity says (model, size, number, steps) and the
+first one is shown under its message; the image studio itself is in **ELI Creation Station**.
 
 You rarely need the tabs directly — almost everything is reachable by **asking** in Chat:
 "show my habits", "what do you remember about me", "show background jobs", "make an image of …",

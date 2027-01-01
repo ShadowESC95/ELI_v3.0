@@ -314,7 +314,7 @@ def _scripted_listener(monkeypatch, said, *, threshold=1200.0, base=1200.0, medi
     stt.is_listening, stt._stop_event, stt._state_lock = True, threading.Event(), threading.Lock()
     stt._thread, stt.callback, stt.audio_queue = None, None, __import__("queue").Queue()
     stt._voice_gate = audio_stt.VoiceGate()
-    stt._eli_duck_snapshot, stt._eli_ignore_until, stt._eli_ignore_reason = None, 0.0, ""
+    stt._eli_duck_snapshot, stt._eli_ignore_until = None, 0.0
     stt._floor = NoiseFloor()
     if threshold > base:
         rng = np.random.default_rng(0)

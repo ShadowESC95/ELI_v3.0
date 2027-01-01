@@ -599,15 +599,7 @@ def _list_sinks_pactl_raw() -> Dict[str, Any]:
             if "default sink:" in line.lower():
                 default = line.split(":", 1)[-1].strip()
                 break
-    descriptions: Dict[str, str] = {}
-    _, detail = _sh(["pactl", "list", "sinks"], timeout=12)
-    cur_name = ""
-    for line in detail.splitlines():
-        s = line.strip()
-        if s.startswith("Name:"):
-            cur_name = s.split(":", 1)[-1].strip()
-        elif s.startswith("Description:") and cur_name:
-            descriptions[cur_name] = s.split(":", 1)[-1].strip()
+    descriptions = _pactl_sink_descriptions()
     _, out = _sh(["pactl", "list", "short", "sinks"], timeout=10)
     sinks: List[Dict[str, Any]] = []
     for line in out.splitlines():

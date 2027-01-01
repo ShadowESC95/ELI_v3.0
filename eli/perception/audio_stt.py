@@ -1622,7 +1622,6 @@ class ELIAudioSTT:
             )
 
         self.recognizer = sr.Recognizer()
-        self._enroll_target = 0
         self._capture_steps: list = []
         self._capture_idx = 0
         self._capture_done = None
@@ -1645,14 +1644,12 @@ class ELIAudioSTT:
         self.on_unavailable: Optional[Callable[[str], None]] = None
         self.on_unheard: Optional[Callable[[str], None]] = None
         self.audio_queue: queue.Queue[str] = queue.Queue()
-        self.last_transcript = ""
         self._state_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._voice_gate = VoiceGate()
         self._eli_duck_snapshot = None
         self._eli_ignore_until = 0.0
-        self._eli_ignore_reason = ""
 
         self._voice_profile = self._load_voice_profile()
         self._voice_profile_uid = self._voice_profile_user_id()
@@ -2282,7 +2279,6 @@ class ELIAudioSTT:
             with self.microphone as source:
                 audio = self.recognizer.listen(source, timeout=timeout, phrase_time_limit=PHRASE_TIME_LIMIT)
             text = _eli_fast_command_alias(self._recognize(audio))
-            self.last_transcript = text
             return text
         except Exception:
             return ""
@@ -2316,7 +2312,6 @@ class ELIAudioSTT:
             log.debug("suppressed exception", exc_info=True)
 
         print(f"🎤 [AUDIO] Command: '{cmd}'")
-        self.last_transcript = cmd
 
         try:
             from eli.cognition import tone_adaptor as _ta
@@ -2341,7 +2336,6 @@ class ELIAudioSTT:
         except Exception:
             gate_s = 0.5
         self._eli_ignore_until = __import__("time").monotonic() + gate_s
-        self._eli_ignore_reason = "post_command_echo_gate"
         log.debug(f"[AUDIO_ECHO_GATE] ignoring mic for {gate_s:.1f}s after command dispatch")
 
     def _act_on_transcript(self, transcript: str, audio=None) -> None:

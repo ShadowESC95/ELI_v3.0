@@ -395,16 +395,6 @@ class CapabilitySync:
     def capability_count(self) -> int:
         return len(self.discover())
 
-    def live_capability_names(self, include_internal: bool = True) -> List[str]:
-        """Sorted list of action names — drop-in for LIST_CAPABILITIES."""
-        caps = self.discover()
-        if include_internal:
-            return sorted(caps.keys())
-        return sorted(
-            k for k, v in caps.items()
-            if v.get("in_supported_list") or v.get("routable") or v.get("plugin")
-        )
-
     def _diff(self, prev: Dict[str, Any], curr: Dict[str, Dict[str, Any]]) -> SyncDelta:
         delta = SyncDelta()
         prev_keys = set(prev.keys())

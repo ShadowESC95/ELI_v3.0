@@ -213,15 +213,7 @@ class SettingsModelMixin:
         return page
 
     def _image_model_selected(self, path: str):
-        """The image model chosen on the Models page is the Image Studio's too."""
-        if hasattr(self, "image_model_path_input"):
-            self.image_model_path_input.setText(path)
-        if hasattr(self, "image_model_combo"):
-            idx = self.image_model_combo.findData(path)
-            if idx >= 0:
-                self.image_model_combo.setCurrentIndex(idx)
-            else:
-                self.image_model_combo.setEditText(path)
+        self.image_model_path_input.setText(path)
 
     def _natural_voice_status(self) -> tuple:
         """(what the natural voices need here, in a sentence, or "" when they can speak; whether ELI
@@ -2018,7 +2010,7 @@ class SettingsModelMixin:
             "image_palette_profile": self.image_palette_profile_combo.currentText().strip(),
             "image_profile_notes": self.image_profile_notes_input.toPlainText().strip(),
             "image_backend": self.image_backend_default_combo.currentText().strip(),
-            "image_model_path": self.image_model_path_input.text().strip() or self._selected_image_model_path(),
+            "image_model_path": self.image_model_path_input.text().strip(),
             "image_device": self.image_device_default_combo.currentText().strip(),
             "image_quality_preset": self.image_quality_default_combo.currentText().strip(),
             "image_steps": int(self.image_steps_default_input.value()),

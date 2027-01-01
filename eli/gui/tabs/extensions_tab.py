@@ -193,7 +193,6 @@ class ExtensionsTab(QWidget):
 
     def __init__(self, parent_window=None):
         super().__init__()
-        self._parent_window = parent_window
         self._listings: List[Dict[str, Any]] = []
         self._thread: Optional[QThread] = None
         self._worker: Optional[_Worker] = None

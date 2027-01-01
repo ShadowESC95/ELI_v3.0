@@ -265,6 +265,11 @@ class SelfUpgrader:
                 return parts[0].strip().lower(), ""
         return "", f"{asset} has no entry in SHA256SUMS.txt — refusing to install unverified."
 
+    @staticmethod
+    def _already(have: str, want: str) -> str:
+        newer = _ver_tuple(have) > _ver_tuple(want)
+        return f"already on {have} ({'newer than latest published' if newer else 'latest published is'} {want}) — nothing to fetch."
+
     def _appimage_upgrade(self) -> Tuple[Optional[bool], str]:
         """Fetch, verify and put the released AppImage in place. None when already current."""
         tag = self._latest_tag()
@@ -279,11 +284,7 @@ class SelfUpgrader:
         current = Path(running)
         have = self._local_version()
         if _ver_tuple(want) <= _ver_tuple(have):
-            if _ver_tuple(have) > _ver_tuple(want):
-                return None, (
-                    f"already on {have} (newer than latest published {want}) — nothing to fetch."
-                )
-            return None, f"already on {have} (latest published is {want}) — nothing to fetch."
+            return None, self._already(have, want)
 
         expected, err = self._expected_sha(asset, tag)
         if err:
@@ -321,11 +322,7 @@ class SelfUpgrader:
         want = tag.lstrip("v")
         have = self._local_version()
         if _ver_tuple(want) <= _ver_tuple(have):
-            if _ver_tuple(have) > _ver_tuple(want):
-                return None, (
-                    f"already on {have} (newer than latest published {want}) — nothing to fetch."
-                )
-            return None, f"already on {have} (latest published is {want}) — nothing to fetch."
+            return None, self._already(have, want)
         url = f"https://github.com/{_DEFAULT_RELEASE_REPO}/releases/tag/{tag}"
         return False, (f"this packaged build cannot replace itself in place. Download {want} "
                        f"and run the installer: {url}")
