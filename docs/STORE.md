@@ -93,15 +93,15 @@ To be confirmed, here and on [geteli.tech](https://geteli.tech); each is paid on
 
 | Product | Price |
 |---|---|
-| ELI v3 (one computer, every 3.x update) | To be confirmed <!-- €29.99 --> |
-| ELI v3 Suite (ELI v3 with ELI VR and ELI Creation Station) | To be confirmed <!-- €49.99 --> |
-| ELI Legal (sold on its own) | To be confirmed <!-- €79.99 --> |
-| ELI VR | To be confirmed <!-- €9.99 --> |
-| ELI Creation Station | To be confirmed <!-- €19.99 --> |
+| ELI v3 (one computer, every 3.x update) | To be confirmed |
+| ELI v3 Suite (ELI v3 with ELI VR and ELI Creation Station) | To be confirmed |
+| ELI Legal (sold on its own) | To be confirmed |
+| ELI VR | To be confirmed |
+| ELI Creation Station | To be confirmed |
 | ELI v2 (open source) | free |
 
 Pro, Enterprise, hosting rights and bulk orders: **contact sales**. `price_eur` in
-[tier_policy.json](../config/licensing/tier_policy.json) is not final either; ELI shows it nowhere.
+[tier_policy.json](../config/licensing/tier_policy.json) is empty until they are; ELI shows it nowhere.
 
 ## Support
 

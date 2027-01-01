@@ -31,7 +31,7 @@
       "checkout_product_id_example": "ls_personal_REPLACE_ME",
       "checkout_url_example": "https://your-store.lemonsqueezy.com/checkout/buy/PERSONAL_SKU",
       "summary": "One machine, individual use — hobbyist or personal assistant.",
-      "price_eur": 29.99
+      "price_eur": null
     },
     "pro": {
       "label": "Pro",

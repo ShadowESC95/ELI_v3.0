@@ -18,14 +18,6 @@ that date: what was planned may have been built, changed or dropped since. How E
 | [coverage_increase_analysis](coverage_increase_analysis.md) | by 2026-07 | where more tests would help most |
 | [fixed_errors](fixed_errors.md) | to 2026-12-31 | each fault that was put right, its cause and the fix |
 
-## Work sessions
-
-| Document | Written | What it holds |
-|---|---|---|
-| [session_2026-06-18_hardening_scaling_and_release](session_2026-06-18_hardening_scaling_and_release.md) | 2026-06-18 | hardening, multi-GPU, the first release |
-| [session_2026-06-28_web_app_home_security_and_routing](session_2026-06-28_web_app_home_security_and_routing.md) | 2026-06-28 | the web app, the smart home, security, routing |
-| [session_2026-07-01_coverage_and_hardening](session_2026-07-01_coverage_and_hardening.md) | 2026-07-01 | web and news, test coverage |
-
 ## Models compared
 
 | Document | Written | What it holds |
@@ -51,12 +43,5 @@ that date: what was planned may have been built, changed or dropped since. How E
 | Document | Written | What it holds |
 |---|---|---|
 | [proposal_total_awareness](proposal_total_awareness.md) | 2026-06-07 | tests ELI reads and learns from |
-| [productization_path](productization_path.md) | 2026-06-17 | from a project to a product |
 | [adaptive_inference_plan](adaptive_inference_plan.md) | 2026-06-17 | thinking and budgets decided by the model's speed; not built |
-| [server_frontier_roadmap](server_frontier_roadmap.md) | 2026-06-28 | the web app and the home server |
-| [ELI_v3_vision_and_roadmap](ELI_v3_vision_and_roadmap.md) | by 2026-07 | what v3 is for |
-| [ELI_v3_frontier_roadmap](ELI_v3_frontier_roadmap.md) | by 2026-07 | ideas for v3 |
-| [ELI_v3_MASTER_ROADMAP](ELI_v3_MASTER_ROADMAP.md) | by 2026-07 | all plans in one |
 | [ELI_v3_ambient_home_mesh](ELI_v3_ambient_home_mesh.md) | by 2026-07 | ELI in every room |
-| [ELI_v3_delivery_and_beyond](ELI_v3_delivery_and_beyond.md) | 2026-08 | what v3 had, and what was to come |
-| [eli_marketing_and_outreach_playbook](eli_marketing_and_outreach_playbook.md) | by 2026-07 | telling people about ELI |

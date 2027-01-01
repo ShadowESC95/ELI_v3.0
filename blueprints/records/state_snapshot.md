@@ -7,7 +7,7 @@ Numbers are measured on ELI's real interpreter (`.venv/bin/python`), not the
 agent's system python. Deeper detail lives in the companion blueprints
 (`project_overview.md`, `architecture.md`, `orchestration_and_agents.md`,
 `grounding_and_evidence.md`, `capabilities_and_actions.md`, `security.md`,
-`server_frontier_roadmap.md`, `complete_findings.md`).
+`complete_findings.md`).
 
 ## Scale (measured 2026-07-01)
 - **143,432 LOC** across **370** `.py` files under `eli/` (plus the FastAPI web

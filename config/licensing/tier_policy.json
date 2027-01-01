@@ -1,6 +1,6 @@
 {
   "_note": "Authoritative tier defaults for key issuance and checkout copy.",
-  "_pricing_status": "To be confirmed: the website shows no price for now. The figures below are the last ones (euro, VAT included), each paid once. Pro and Enterprise: price on request.",
+  "_pricing_status": "To be confirmed. Each is paid once; Pro and Enterprise: price on request.",
   "tiers": {
     "trial": {
       "label": "Trial",
@@ -22,7 +22,7 @@
       "support": "email",
       "eula": "docs/eula/PERSONAL.md",
       "summary": "One machine, individual use — hobbyist or personal assistant.",
-      "price_eur": 29.99
+      "price_eur": null
     },
     "pro": {
       "label": "Pro",
@@ -51,13 +51,13 @@
   "products": {
     "eli_v3": {
       "label": "ELI v3",
-      "price_eur": 29.99,
+      "price_eur": null,
       "covers": "one computer, every 3.x update",
       "tier": "personal"
     },
     "eli_v3_suite": {
       "label": "ELI v3 Suite",
-      "price_eur": 49.99,
+      "price_eur": null,
       "includes": [
         "eli_v3",
         "vr",
@@ -67,17 +67,17 @@
     },
     "legal": {
       "label": "ELI Legal",
-      "price_eur": 79.99,
+      "price_eur": null,
       "covers": "sold on its own; updates through 1.x"
     },
     "vr": {
       "label": "ELI VR",
-      "price_eur": 9.99,
+      "price_eur": null,
       "covers": "updates through 1.x"
     },
     "creation": {
       "label": "ELI Creation Station",
-      "price_eur": 19.99,
+      "price_eur": null,
       "covers": "updates through 1.x"
     }
   }
