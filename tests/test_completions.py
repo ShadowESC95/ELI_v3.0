@@ -111,3 +111,17 @@ def test_a_stream_left_half_way_frees_the_model(client):
     asker = threading.Thread(target=lambda: free.append(model._LLM_CALL_LOCK.acquire(timeout=5)) or model._LLM_CALL_LOCK.release())
     asker.start(); asker.join()
     assert free == [True]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_what_another_program_is_answered_is_not_written_in_elis_log(client, caplog, stream):
+    """The start of every answer went into ELI's log: of ELI Legal's too, which is material of a case."""
+    import logging
+
+    from eli.cognition import gguf_inference as model
+    caplog.set_level(logging.DEBUG)
+    logging.getLogger("eli").propagate = True
+    _ask(client, messages=ASKED, max_tokens=40, temperature=0, stream=stream)
+    assert "RAW_" not in caplog.text and "grass" not in caplog.text
+    "".join(str(p) for p in model.generate("What colour is grass?", system="Be brief.", max_tokens=40, temperature=0, stream=True))
+    assert "RAW_HEAD" in caplog.text, "ELI's own turns are still followed"

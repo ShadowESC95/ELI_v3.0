@@ -1,6 +1,6 @@
 """Another program's own question to the model ELI has loaded (/v1/chat/completions: an ELI product, or any program that
 speaks that form). It is answered as it was asked: as long, as free and in the form the program set, in a context whose size it can
-read, and a question that does not fit is refused, never cut. None of it is a turn of anyone's conversation with ELI."""
+read, and a question that does not fit is refused, never cut. None of it is a turn of anyone's conversation with ELI, and no word of it is written in ELI's log."""
 from __future__ import annotations
 
 from contextlib import closing
@@ -57,7 +57,7 @@ class Answer:
 
     def pieces(self) -> Iterator[str]:
         from eli.kernel.request_context import turn_facts_var
-        facts: Dict[str, Any] = {}
+        facts: Dict[str, Any] = {"another_program": True}
         before = turn_facts_var.get()
         turn_facts_var.set(facts)
         whole: List[str] = []

@@ -636,7 +636,7 @@ def _stream_clean_chunks(chunks):
                 yield {"response": cleaned}
             continue
         head_buffer += raw
-        log.debug(f"[GGUF][RAW_HEAD] {head_buffer[:400]!r}")
+        _log_answer("RAW_HEAD", head_buffer)
         if contains_hard_cut_marker(head_buffer):
             cleaned = _clean_eli_output(head_buffer)
             if cleaned:
@@ -2813,7 +2813,7 @@ def _generate_legacy(
         log.debug(f"[GGUF][TIMING] nonstream_call_total={_elapsed:.3f}s")
         _note_headroom()
         _raw_text = response["choices"][0]["text"]
-        log.debug(f"[GGUF][RAW_TEXT] {_raw_text[:400]!r}")
+        _log_answer("RAW_TEXT", _raw_text)
         if timing is not None:
             try:
                 _done = int((response.get("usage") or {}).get("completion_tokens") or 0)
@@ -3360,6 +3360,13 @@ def _stream_chunk_text(tok) -> str:
         except Exception:
             log.debug("stream chunk shape not recognised", exc_info=True)
     return ""
+
+
+def _log_answer(which: str, raw: str) -> None:
+    """The start of an answer as the model wrote it, in the log; not one given to another program (runtime/completions)."""
+    from eli.kernel.request_context import turn_facts_var
+    if not (turn_facts_var.get() or {}).get("another_program"):
+        log.debug(f"[GGUF][{which}] {raw[:400]!r}")
 
 
 class _CleanTokenStream:
