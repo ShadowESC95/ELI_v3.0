@@ -88,3 +88,17 @@ def test_talk_of_a_screen_or_a_mouse_stays_talk(said):
 def test_a_note_keeps_the_words_said(said, note):
     got, given = _act(said)
     assert got == ("NEW_NOTE" if said.startswith("new note") else "WRITE_NOTE") and given["text"] == note
+
+
+@pytest.mark.parametrize("said, action", [
+    ("Each uniform has a hat that costs $25 and a jacket that costs three times as much. How much does each uniform cost?", "CHAT"),
+    ("I have an RTX 4090 at the moment. How much is the RTX 5090?", "WEB_SEARCH"),
+    ("Calculate 12 + 16. Reply with only the number.", "CALCULATE"),
+    ("You have no camera. Can you see the number on the physical monitor labelled Delta-03?", "CHAT"),
+    ("what's on the monitor?", "SCREEN_READ_ANALYZE")])
+def test_a_question_the_message_answers_is_not_looked_up(monkeypatch, said, action):
+    """A word problem was searched for on the web, a sum with the form of its answer became a task, and a monitor somewhere else
+    was read off this screen."""
+    monkeypatch.setenv("ELI_OFFLINE", "0")
+    from eli.execution.router_enhanced import route
+    assert route(said)["action"] == action

@@ -1745,18 +1745,19 @@ class Memory(metaclass=_MemoryMeta):
             floor = max(0.0, min(1.0, float(min_weight)))
             cutoff_ts = now - (max(0, int(older_than_days)) * 86400)
 
-            def _weight(last_touch, importance, origin, seen, recalls, source, kind, tags, text) -> float:
+            def _weight(last_touch, importance, origin, seen, recalls, corrected, source, kind, tags, text) -> float:
                 o = origin or _policy.classify_origin(source, kind, tags, text)
                 return max(floor, _policy.strength(
                     now, last_touch, importance if importance is not None else 0.5, o,
-                    int(seen or 1), int(recalls or 0), base))
+                    int(seen or 1), int(recalls or 0), base, corrected_count=int(corrected or 0)))
 
-            conn.create_function("eli_strength", 9, _weight, deterministic=True)
+            conn.create_function("eli_strength", 10, _weight, deterministic=True)
             touch = ("MAX(COALESCE(timestamp, ts, 0), COALESCE(event_ts, 0), COALESCE(last_seen, 0), "
                      "COALESCE(last_recalled, 0))") if "last_seen" in cols else "COALESCE(timestamp, ts, 0)"
             args = (f"{touch}, COALESCE(importance, 0.5), "
                     + ("origin, " if "origin" in cols else "NULL, ")
                     + ("seen_count, recall_count, " if "seen_count" in cols else "1, 0, ")
+                    + ("corrected_count, " if "corrected_count" in cols else "0, ")
                     + "source, kind, tags, COALESCE(text, content, value, '')")
             conn.execute(
                 f"UPDATE memories SET weight = eli_strength({args}) "
@@ -2013,13 +2014,16 @@ class Memory(metaclass=_MemoryMeta):
                 return []
             hits = " + ".join("(lower(COALESCE(text, '')) LIKE ?)" for _ in words)
             need = max(1, int(round(len(words) * 0.6)))
-            mine, mine_params = _memory_scope(table_columns(conn, "memories_archive"))
+            kept = table_columns(conn, "memories_archive")
+            mine, mine_params = _memory_scope(kept)
+            status = "verification_status" if "verification_status" in kept else "NULL"
             rows = conn.execute(
-                f"SELECT id, COALESCE(text, ''), origin, archived_at, archive_reason, ({hits}) AS h FROM memories_archive "
+                f"SELECT id, COALESCE(text, ''), origin, archived_at, archive_reason, {status}, ({hits}) AS h FROM memories_archive "
                 f"WHERE ({hits}) >= ?{mine} ORDER BY h DESC, archived_at DESC LIMIT ?",
                 [f"%{w}%" for w in words] * 2 + [need, *mine_params, int(limit)],
             ).fetchall()
-            return [{"id": r[0], "text": r[1], "origin": r[2], "archived_at": r[3], "reason": r[4]} for r in rows]
+            return [{"id": r[0], "text": r[1], "origin": r[2], "archived_at": r[3], "reason": r[4],
+                     "verification_status": r[5] or "verified"} for r in rows]
         except Exception:
             return []
         finally:

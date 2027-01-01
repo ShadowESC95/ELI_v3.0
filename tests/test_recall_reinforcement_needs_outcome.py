@@ -55,6 +55,29 @@ def test_a_corrected_memory_cannot_be_rescued_by_retrieval_alone(mem):
     assert after[0] == before[0] and after[1] == before[1]
 
 
+def test_a_correction_still_counts_after_upkeep_works_the_weights_out_again(mem):
+    """Upkeep worked each weight out from age, importance and use alone, so a correction was forgotten within a week."""
+    said = ("The printer in the study takes the large cartridges", "The printer in the attic takes the small cartridges")
+    wrong, right = (mem.store_memory(text)["id"] for text in said)
+    mem.record_recall_outcome([wrong], helped=False)
+    c = sqlite3.connect(mem.db_path)
+    c.execute("update memories set ts = ts - 864000, timestamp = timestamp - 864000, event_ts = event_ts - 864000, last_seen = last_seen - 864000")
+    c.commit()
+    c.close()
+    mem.apply_weight_decay()
+    assert _row(mem, wrong)[0] == pytest.approx(_row(mem, right)[0] / 2, rel=0.02)
+
+
+def test_a_guess_that_faded_comes_back_as_a_guess(mem):
+    rid = mem.store_memory("The greenhouse heater might be failing at night", source="eli")["id"]
+    c = sqlite3.connect(mem.db_path)
+    c.execute("update memories set verification_status = 'hypothesis', origin = 'eli_inferred', weight = 0.05 where id = ?", (rid,))
+    c.commit()
+    c.close()
+    assert mem.archive_faded()["archived"] == 1
+    assert [h["verification_status"] for h in mem.search_archive("greenhouse heater failing")] == ["hypothesis"]
+
+
 def test_the_engine_settles_the_previous_answer_from_the_next_message():
     from eli.kernel.engine import CognitiveEngine
 

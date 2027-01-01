@@ -12,7 +12,7 @@ _THE_SCREEN = r"(?:(?:the|my|this|our)\s+)(?:\w+\s+)?(?:screen|display|monitor|d
 _READS_IT = re.compile(rf"^(?:read|analy[sz]e|describe|interpret|examine|check|explain|summari[sz]e|scan|study|look\s+at|have\s+a\s+look\s+at|tell\s+me\s+about|see)\s+"
                        rf"(?:(?:out|exactly|all|everything|what(?:'?s|\s+is))\s+)*(?:(?:on|of)\s+)?{_THE_SCREEN}\b(?!\s*(?:shots?|time|saver|size|resolution|brightness|settings))|^screen\s*(?:read|analy[sz]e|ocr)\b"
                        r"|^(?:take|grab|capture)\s+(?:a\s+)?screen\s*shot\s*(?:,|and|then)+\s+(?:then\s+)?(?:tell|describe|explain|read|analy[sz]e|summari[sz]e|see|say|check)\b", re.I)
-_ON_IT = re.compile(rf"\bon\s+(?:{_THE_SCREEN}|screen)\b(?!\s*(?:shots?|time|saver))|\b{_THE_SCREEN}\s+(?:say|show|shows|says|saying|showing|displaying)\b", re.I)
+_ON_IT = re.compile(rf"\bon\s+(?:{_THE_SCREEN}|screen)\b(?!\s*(?:shots?|time|saver|labell?ed|named|called|marked))|\b{_THE_SCREEN}\s+(?:say|show|shows|says|saying|showing|displaying)\b", re.I)
 _ASKS = re.compile(r"^(?:what|which|who|whose|where|when|why|how|is|are|does|do|did|has|have|can|could|would|see|show|tell|give|read|explain|summari[sz]e|describe|analy[sz]e|translate|count|list|check|answer|solve|help|name|exactly)\b", re.I)
 _WHAT_IS_SEEN = re.compile(r"^(?:what\s+(?:do|can)\s+you\s+see(?:\s+(?:here|now|there|right\s+now))?|can\s+you\s+see\s+(?:this|that|it|my\s+screen|the\s+screen|what\s+i.*)|do\s+you\s+see\s+(?:this|that|my\s+screen|the\s+screen|what\s+i.*)"
                            r"|(?:see|look\s+at)\s+(?:this|what\s+i(?:'?m|\s+am)?\s*(?:see|seeing|looking\s+at|doing)|my\s+screen)|what\s+am\s+i\s+looking\s+at|what'?s\s+this\s+on\s+my\s+screen)[\s.!?]*$", re.I)

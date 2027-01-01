@@ -128,15 +128,18 @@ def run_board(target: str = "router", *, cases_path=None, coding_cases_path=None
             continue
 
         res.setdefault("prompt", str(c.get("prompt") or ""))
-        details, ok_all = [], True
+        details, ok_all, unmarked = [], True, ""
         for a in (c.get("assert") or []):
             ok, detail = A.check(D._told(a, res.get("values") or {}) if "values" in res else a, res)
-            ok_all = ok_all and ok
-            details.append(("ok" if ok else "x") + " " + detail)
+            ok_all = ok_all and ok is not False
+            unmarked = unmarked or (detail if ok is None else "")
+            details.append(("ok" if ok else "-" if ok is None else "x") + " " + detail)
 
-        passed += ok_all
-        failed += (not ok_all)
-        records.append({"id": cid, "status": "pass" if ok_all else "fail",
+        status = "fail" if not ok_all else "skip" if unmarked else "pass"
+        passed += status == "pass"
+        failed += status == "fail"
+        skipped += status == "skip"
+        records.append({"id": cid, "status": status, **({"reason": unmarked} if status == "skip" else {}),
                         "faculty": c.get("faculty") or "", "focus": c.get("focus") or "",
                         **{k: res[k] for k in ("steps", "asked", "files") if k in res},
                         "prompt": str(c.get("prompt") or ""),

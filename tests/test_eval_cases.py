@@ -275,3 +275,13 @@ def test_the_learning_comparison_compares_the_rounds_after_the_first_by_the_one_
     assert E.compare_arms(_rounds(10, 30, 30, of=30), _rounds(10, 30, 30, of=30))["verdict"] == E.NO_WORSE
     assert E.compare_arms(_rounds(1, 2, of=2), _rounds(0, 1, of=2))["verdict"] == E.UNSETTLED
     assert E.compare_arms(_rounds(20, of=20), _rounds(0, of=20))["verdict"] == E.UNSETTLED, "round one shows nothing"
+
+
+def test_an_answer_nothing_could_mark_is_not_a_pass(monkeypatch, tmp_path):
+    """With no judge or embedder loaded, a case was reported as passed."""
+    from tools.eval import run_eval
+    cases = tmp_path / "cases.yaml"
+    cases.write_text('- id: time_told\n  target: executor\n  action: GET_TIME\n  assert:\n'
+                     '    - {type: rubric, value: "gives the time"}\n', encoding="utf-8")
+    board = run_eval.run_board("executor", cases_path=cases)
+    assert (board["passed"], board["failed"], board["skipped"]) == (0, 0, 1), board["records"]

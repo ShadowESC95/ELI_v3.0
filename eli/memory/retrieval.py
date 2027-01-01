@@ -108,7 +108,7 @@ def _archive_hits(mem: Any, query: str) -> List[Dict[str, Any]]:
     try:
         return [{"id": f"archive:{r['id']}", "text": r["text"], "content": r["text"], "source": "archive", "kind": "archived",
                  "importance": r.get("importance"), "timestamp": r.get("archived_at"), "origin": r.get("origin"),
-                 "verification_status": "verified"}
+                 "verification_status": r["verification_status"]}
                 for r in mem.search_archive(query, limit=_tunable("cog.mem_archive_recall", 8))]
     except Exception:
         log.debug("archive search failed", exc_info=True)

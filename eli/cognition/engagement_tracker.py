@@ -99,10 +99,8 @@ class EngagementTracker:
         """
         Recency-weighted depth score for the session window.
 
-        The most recent turn carries 40 % of the weight; the remainder is
-        spread linearly across older turns.  This means a single substantive
-        query immediately raises the score, rather than being diluted by
-        earlier phatic turns.
+        Each turn weighs its place in the line (1, 2, 3, ...), the last one twice its
+        place: 4 / (n + 3) of the whole, so a substantive query raises the score at once.
         """
         if not self._turns:
             return 0.0

@@ -33,6 +33,7 @@ as what is strong. What was written at one date and kept for the history (sessio
 - **[memory.md](memory.md)**: what is kept, how it is found again, and what fades.
 - **[grounding_and_evidence.md](grounding_and_evidence.md)**: what keeps an answer to what is known.
 - **[epistemic_dynamics.md](epistemic_dynamics.md)**: how sure ELI is, and how that is checked and learned.
+- **[mathematics_of_cognition.md](mathematics_of_cognition.md)**: the equations behind memory, belief, awareness, mood, learning and reflection, and where it is in the code.
 - **[learning.md](learning.md)**, **[lora_pipeline.md](lora_pipeline.md)**: what ELI learns by itself, and training an
   adapter.
 - **[inference_and_hardware.md](inference_and_hardware.md)**,

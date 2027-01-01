@@ -24,7 +24,7 @@ source "$ROOT/scripts/pdf_look.sh"
 
 # Composite sources that only exist inside a combined PDF — never build standalone.
 SKIP_STEMS=" what_eli_is what_eli_can_do "
-# ELI's documents hold no TeX: a "$" is a price, a shell variable or a model's answer quoted as given, and
+# ELI's documents hold TeX only in ```math blocks (pandoc_pdf_glyphs.lua): a "$" is a price, a shell variable or a model's answer quoted as given, and
 # pandoc took "$ ... $" and "\frac" in quoted answers for maths and stopped the bakeoff dossier. Images
 # are found beside the documents, wherever this script is run from.
 READ_ARGS=(-f markdown+gfm_auto_identifiers-tex_math_dollars-raw_tex --resource-path="$BP")

@@ -169,19 +169,28 @@ def _net_is_on() -> bool:
     return bool(network_allowed())
 
 
+def worked_from(before: List[str], asks: str) -> bool:
+    """Whether a question is worked out from figures the message gave about most of what it names ("each uniform has a hat that
+    costs $25 ... how much does each uniform cost?"), and asks for nothing as it is now."""
+    from eli.cognition.scoring import term_overlap
+    return not re.search(r"\b(?:now|today|currently|current|latest|these\s+days)\b", asks, re.I) and (
+        term_overlap(asks, " ".join(said for said in before if re.search(r"\d", said))) > 0.5)
+
+
 def changes_out_there(text: str) -> Optional[Dict[str, Any]]:
     """A web search for a question whose answer changes, when the net is on: answered from the model it was argued about from what it
     learnt years ago. With the net off it stays talk, and ELI says it cannot check."""
     from eli.execution.routing.command_parser import sum_asked
     from eli.runtime.command_splitter import sentences
-    for sentence in sentences(text):
+    every = sentences(text)
+    for n, sentence in enumerate(every):
         said = _without_greeting(sentence.replace("\u2019", "'"))
         if sum_asked(said):
             continue
         starts = [0, *(m.start() for m in _A_QUESTION_WORD.finditer(said) if m.start() and not _KNOWN_OR_TOLD.search(said[:m.start()]))]
         for start in starts[-4:]:
             asked = next((m for shape in _CHANGES if (m := shape.match(said[start:]))), None)
-            if asked and not _NOT_OUT_THERE.search(asked.group("asks")) and _net_is_on():
+            if asked and not _NOT_OUT_THERE.search(asked.group("asks")) and not worked_from(every[:n], asked.group("asks")) and _net_is_on():
                 query = asked.group("asks").strip(" .,")
                 return _mk("WEB_SEARCH", {"query": query}, 0.92, matched_by="parser.changing_fact", entities={"query": query})
     return None

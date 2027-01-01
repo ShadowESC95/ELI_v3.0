@@ -343,14 +343,18 @@ def tells_by_form(sentence: str) -> bool:
     return bool(words) and all(w in vocab or len(w) > 2 and any(c.startswith(w) for c in vocab) for w in words)
 
 
+_HOW_TO_REPLY = re.compile(r"^(?:reply|respond|answer)\s+(?:(?:only|just)\s+)?(?:with|in|using)\b(?!.*\bto\s+(?:[A-Z]|(?:him|her|them|my|the|that|this|every\w*)\b))")
 _TOLD_LATER = frozenset(("to", "when", "whenever", "once", "if", "as"))
 
 
 def asks_to_be_told(instruction_said: str) -> bool:
     """Whether an instruction asks ELI to tell the person something ("tell me a story", "tell us about the
     tides"): the reply is the answer. "tell me to stretch at five" and "tell me when it is done" ask for
-    something later."""
-    words = re.findall(r"[a-z']+", _LEAD.sub("", str(instruction_said or "").strip(), count=1).lower())
+    something later. "Reply with only the number" says how the answer is to be given; "reply with thanks to Dana" does not."""
+    said = _LEAD.sub("", str(instruction_said or "").strip(), count=1)
+    if _HOW_TO_REPLY.match(said[:1].lower() + said[1:]):
+        return True
+    words = re.findall(r"[a-z']+", said.lower())
     return len(words) >= 3 and words[0] == "tell" and words[1] in ("me", "us") and words[2] not in _TOLD_LATER
 
 

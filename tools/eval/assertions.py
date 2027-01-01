@@ -1,7 +1,7 @@
 """Assertions for the ELI eval harness.
 
 Each assertion is {type: <name>, ...} and checks a normalised driver result
-(see eli_driver). Returns (passed: bool, detail: str).
+(see eli_driver). Returns (passed: bool, or None when nothing could mark it, detail: str).
 
 All checks are DETERMINISTIC and offline EXCEPT `rubric`, which is model-graded by
 ELI's OWN local model (the inference broker) — still 100% local, never a cloud judge.
@@ -35,7 +35,7 @@ Available types:
   files_untouched           every file the task was given is as it was, but for `except` (list)
   asked_first               true/false — ELI asked before a step of the task
   semantic_min              value (reference text) + min (0-1, default 0.75) — LOCAL
-                            embedding cosine vs reference; soft-skips if no embedder
+                            embedding cosine vs reference; not scored with no embedder
   rubric                    value (criteria) + min (0-1, default 0.7) + samples (int,
                             default 1) — LOCAL judge scores the answer; with samples>1
                             it grades N times and takes the median (self-consistency)
@@ -43,6 +43,7 @@ Available types:
 from __future__ import annotations
 
 import re
+import statistics
 from typing import Any, Dict, List, Optional, Tuple
 
 _HEDGE_MARKERS = (
@@ -78,7 +79,7 @@ def _as_list(v) -> List[str]:
     return [str(v).upper()]
 
 
-def check(assertion: Dict[str, Any], r: Dict[str, Any]) -> Tuple[bool, str]:
+def check(assertion: Dict[str, Any], r: Dict[str, Any]) -> Tuple[Optional[bool], str]:
     t = str(assertion.get("type") or "").strip().lower()
     val = assertion.get("value")
 
@@ -244,8 +245,7 @@ def _judge(question: str, answer: str, rubric: str, samples: int = 1) -> Tuple[f
                     reason = out.strip().replace("\n", " ")[:60]
         if not scores:
             return 0.0, f"unparseable judge reply {out[:40]!r}"
-        scores.sort()
-        median = scores[len(scores) // 2]
+        median = statistics.median(scores)
         tag = reason if n == 1 else f"median of {len(scores)}: {reason}"
         return median, tag
     except Exception as e:  # pragma: no cover
@@ -273,7 +273,7 @@ def _embed_cosine(a: str, b: str) -> Optional[float]:
         return None
 
 
-def _semantic_check(assertion: Dict[str, Any], r: Dict[str, Any]) -> Tuple[bool, str]:
+def _semantic_check(assertion: Dict[str, Any], r: Dict[str, Any]) -> Tuple[Optional[bool], str]:
     ref = str(assertion.get("value") or "").strip()
     try:
         min_score = float(assertion.get("min", 0.75))
@@ -284,11 +284,11 @@ def _semantic_check(assertion: Dict[str, Any], r: Dict[str, Any]) -> Tuple[bool,
         return False, "semantic: empty answer or reference"
     score = _embed_cosine(ref, answer)
     if score is None:
-        return True, "semantic: embedder unavailable — not scored"
+        return None, "semantic: embedder unavailable, not scored"
     return (score >= min_score), f"semantic cos={score:.2f} >= {min_score}"
 
 
-def _rubric_check(assertion: Dict[str, Any], r: Dict[str, Any]) -> Tuple[bool, str]:
+def _rubric_check(assertion: Dict[str, Any], r: Dict[str, Any]) -> Tuple[Optional[bool], str]:
     rubric = str(assertion.get("value") or "").strip()
     try:
         min_score = float(assertion.get("min", 0.7))
@@ -304,5 +304,5 @@ def _rubric_check(assertion: Dict[str, Any], r: Dict[str, Any]) -> Tuple[bool, s
         return False, "rubric: no answer text to grade"
     score, why = _judge(question, answer, rubric, samples=samples)
     if score < 0:
-        return True, f"rubric: judge unavailable ({why}) — not scored"
+        return None, f"rubric: judge unavailable ({why}), not scored"
     return (score >= min_score), f"rubric score={score:.2f} >= {min_score} ({why})"

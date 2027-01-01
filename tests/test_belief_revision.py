@@ -21,7 +21,7 @@ import time
 import pytest
 
 from eli.cognition.belief import (
-    CONCEDE, HOLD, QUESTION, Belief, assess_claim, concede, corroborate,
+    CONCEDE, HOLD, QUESTION, Belief, assess_claim, concede,
 )
 
 
@@ -115,22 +115,6 @@ def test_evidence_ages_but_does_not_expire():
     new = _claim(last_seen=NOW).weight(NOW)
     assert old < new
     assert old > new * 0.45, "an old fact must not decay to nothing"
-
-
-def test_corroboration_strengthens_and_refreshes():
-    b = _claim(corroboration=2, last_seen=NOW - 10 * 86400, confidence=0.8)
-    before = b.weight(NOW)
-    corroborate(b, provenance="user_explicit", now=NOW)
-    assert b.corroboration == 3
-    assert b.weight(NOW) > before
-
-
-def test_provenance_can_be_upgraded_but_not_downgraded():
-    b = _claim(provenance="inferred")
-    corroborate(b, provenance="user_explicit", now=NOW)
-    assert b.provenance == "user_explicit"
-    corroborate(b, provenance="user_passing", now=NOW)
-    assert b.provenance == "user_explicit", "a passing mention must not weaken it"
 
 
 def test_conceding_records_what_changed_and_why():

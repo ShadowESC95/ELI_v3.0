@@ -165,24 +165,6 @@ def assess_claim(standing: Optional[Belief], challenger: Belief,
     return Verdict(action, standing, challenger, sw, cw, round(ratio, 4), reasons)
 
 
-def corroborate(belief: Belief, provenance: str = "", now: Optional[float] = None) -> Belief:
-    """Record that a held belief was borne out again.
-
-    Repetition strengthens, but saturates — see CORROBORATION_HALF. Upgrading the
-    provenance is allowed (a thing first inferred and later stated outright is
-    better evidenced than it was); downgrading is not, or a passing mention could
-    weaken something the user said outright.
-    """
-    now = float(now or time.time())
-    belief.corroboration = max(1, int(belief.corroboration)) + 1
-    belief.last_seen = now
-    if provenance and (PROVENANCE_WEIGHT.get(provenance, 0)
-                       > PROVENANCE_WEIGHT.get(belief.provenance, 0)):
-        belief.provenance = provenance
-    belief.confidence = min(1.0, float(belief.confidence) + 0.03)
-    return belief
-
-
 def concede(standing: Belief, challenger: Belief, reason: str = "",
             now: Optional[float] = None) -> Belief:
     """Change position, keeping a record of what was believed and why it changed.
@@ -237,7 +219,7 @@ def voice(action: str, *, about: str, standing: str, challenger: str, reasons: O
 
 
 __all__ = [
-    "Belief", "Verdict", "assess_claim", "corroborate", "concede", "voice",
+    "Belief", "Verdict", "assess_claim", "concede", "voice",
     "HOLD", "QUESTION", "CONCEDE", "PROVENANCE_WEIGHT",
     "CONCEDE_MARGIN", "QUESTION_BAND",
 ]

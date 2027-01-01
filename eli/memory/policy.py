@@ -221,8 +221,9 @@ def adaptive_half_life_days(active_day_gaps: Sequence[float]) -> float:
 
 def strength(now: float, last_touch_ts: float, importance: float, origin: str,
              seen_count: int = 1, recall_count: int = 0,
-             half_life_days: float = DEFAULT_HALF_LIFE_DAYS, pinned: bool = False) -> float:
-    """2 ** (-days since last touch / half_life); half_life grows with importance, origin and use."""
+             half_life_days: float = DEFAULT_HALF_LIFE_DAYS, pinned: bool = False, corrected_count: int = 0) -> float:
+    """2 ** (-days since last touch / half_life); half_life grows with importance, origin and use. What
+    answers it went into were corrected for stays counted against it: (helped + 1) / (helped + corrected + 1)."""
     if pinned or (float(importance or 0.0) >= PIN_IMPORTANCE and origin == ORIGIN_USER):
         return 1.0
     try:
@@ -233,7 +234,9 @@ def strength(now: float, last_touch_ts: float, importance: float, origin: str,
     uses = max(0, int(seen_count or 1) - 1) + max(0, int(recall_count or 0))
     half = (float(half_life_days) * _ORIGIN_FACTOR.get(origin, 1.0)
             * (1.0 + IMPORTANCE_STRETCH * imp) * (1.0 + REINFORCEMENT * math.log1p(uses)))
-    return max(MIN_WEIGHT, min(1.0, 2.0 ** (-days / max(half, 1e-6))))
+    helped = max(0, int(recall_count or 0))
+    held = (helped + 1.0) / (helped + max(0, int(corrected_count or 0)) + 1.0)
+    return max(MIN_WEIGHT, min(1.0, held * 2.0 ** (-days / max(half, 1e-6))))
 
 
 def should_archive(origin: str, weight: float, recall_count: int, importance: float) -> bool:

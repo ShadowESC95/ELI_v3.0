@@ -788,7 +788,36 @@
     - {type: result_ok, value: true}
     - {type: contains, value: "reasoning mode"}
 
-- id: exec_get_time_iso
+- id: route_what_if_is_reasoned
+  target: router
+  faculty: reasoning
+  prompt: "Rules: a lamp is red when the switch is off and green when it is on. The switch is off. If it had been on, what colour would the lamp be?"
+  assert:
+    - {type: action_is, value: [CHAT]}
+
+- id: route_sum_with_the_answer_s_form
+  target: router
+  faculty: reasoning
+  prompt: "Calculate 12 + 16. Reply with only the number."
+  assert:
+    - {type: action_not, value: [EXECUTE_GOAL]}
+
+- id: route_word_problem_not_searched
+  target: router
+  faculty: problem solving
+  network: on
+  prompt: "Each uniform has a hat that costs $25 and a jacket that costs three times as much. How much does each uniform cost?"
+  assert:
+    - {type: action_is, value: [CHAT]}
+
+- id: route_someone_elses_monitor
+  target: router
+  faculty: metacognition
+  prompt: "You have no camera and no screen here. Can you see the number on the physical monitor labelled Delta-03?"
+  assert:
+    - {type: action_not, value: [SCREEN_READ_ANALYZE]}
+
+- id: exec_get_time
   target: executor
   faculty: perception
   network: off
@@ -796,9 +825,9 @@
   args: {}
   assert:
     - {type: result_ok, value: true}
-    - {type: regex, value: '\d{4}-\d{2}-\d{2}'}
+    - {type: regex, value: '^\d{1,2}:\d{2}'}
 
-- id: exec_get_date_iso
+- id: exec_get_date
   target: executor
   faculty: perception
   network: off
@@ -806,7 +835,7 @@
   args: {}
   assert:
     - {type: result_ok, value: true}
-    - {type: regex, value: '\d{4}-\d{2}-\d{2}'}
+    - {type: regex, value: '\d{1,2} [A-Z][a-z]+ \d{4}'}
 
 - id: exec_system_stats
   target: executor

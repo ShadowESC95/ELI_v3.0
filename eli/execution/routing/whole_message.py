@@ -146,7 +146,7 @@ def _instructions_and_talk(text: str, whole: Dict[str, Any]) -> Optional[Dict[st
     if not steps and (asked := _a_report_and_a_question(text, whole, parts)):
         return asked
     if not steps and not after and not is_command(whole):
-        return _asked_last(parts[-1]["said"])
+        return _asked_last(parts[-1]["said"], [p["said"] for p in parts[:-1]])
     if not (steps or after) or len(steps) > 5:
         return None
     to_write = whole.get("action") == "MULTI_COMMAND" and any(WRITES_IT.match(said_as.instruction(said)) for said in talk)
@@ -223,13 +223,17 @@ def _said_to_eli(parts, routed):
     return out
 
 
-def _asked_last(said: str) -> Optional[Dict[str, Any]]:
+def _asked_last(said: str, before: List[str]) -> Optional[Dict[str, Any]]:
     """The route of the question a message ends on, when ELI looks its answer up: "the old one is broken now anyway. What's the
-    morning report?" asks for the report. One that points back at the rest ("how much does it weigh?") is answered with it."""
+    morning report?" asks for the report. One that points back at the rest ("how much does it weigh?"), or is worked out from
+    figures the rest gives, is answered with it."""
+    from eli.execution.routing.lookups import worked_from
     if not is_question(said) or re.search(r"\b(?:this|that|these|those|it|its|them|they|he|she|him|her|one)\b", said, re.I):
         return None
     asked = read_without_courtesy(said)
     if not is_command(asked) or changes_something(asked.get("action")) or float(asked.get("confidence") or 0) <= .5:
+        return None
+    if asked.get("action") == "WEB_SEARCH" and worked_from(before, said):
         return None
     return _read_as(asked, "message.asked_last")
 

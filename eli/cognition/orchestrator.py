@@ -1290,11 +1290,11 @@ def _assess_recalls(user_input: str, hits: Any, limit: int = RECALLS_SETTLED) ->
         text = " ".join(str(h.get("text") or h.get("content") or "").split())
         raw = h.get("rerank_score", h.get("score", 0.5))
         try:
-            score = min(1.0 - 1e-3, max(1e-3, float(raw or 0.5)))
+            score = min(1.0 - 1e-3, max(1e-3, float(0.5 if raw is None else raw)))
         except (TypeError, ValueError):
             score = 0.5
         overlap = term_overlap(user_input, text)
-        features = {"accessibility": float(h.get("accessibility") or 0.0), "importance": float(h.get("importance") or 0.5),
+        features = {"accessibility": float(h.get("accessibility") or 0.0), "importance": float(0.5 if h.get("importance") is None else h["importance"]),
                     "overlap": round(overlap, 4), "agreement": 1.0 if len(h.get("_channels") or []) > 1 else 0.0}
         items.append((f"recall:{rid}:{int(h['id'])}", score, features))
         why = [f"it holds {overlap:.0%} of the question's words"]
