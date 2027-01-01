@@ -29,9 +29,9 @@ internals), with live counts for each layer.
 
 | File | Lines | Role |
 |---|---:|---|
-| `memory.py` | 4,606 | the `Memory` class (95 public methods), schema, `DBPaths`, upkeep, module facade |
-| `policy.py` | 352 | pure storage-policy functions (origin, dedupe key, strength, archive, merge) |
-| `retrieval.py` | 411 | shared turn retrieval (`retrieve_for_turn`), turn cache, time window (turns and executed actions) |
+| `memory.py` | 4,610 | the `Memory` class (95 public methods), schema, `DBPaths`, upkeep, module facade |
+| `policy.py` | 355 | pure storage-policy functions (origin, dedupe key, strength, archive, merge) |
+| `retrieval.py` | 424 | shared turn retrieval (`retrieve_for_turn`), turn cache, time window (turns and executed actions) |
 | `claims.py` | 974 | dated claims about the user: valid-from and valid-to, learned-at, supersession |
 | `unified_retrieval.py` | 465 | the orchestrator stages consume `retrieve_for_turn` through it; formats the verified-memory block and the period log |
 | `document_index.py` | 963 | every document ELI has read, stored whole and searched by passage |
@@ -39,6 +39,8 @@ internals), with live counts for each layer.
 | `knowledge_graph.py` | 812 | entity and relation graph |
 | `interest.py`, `salience.py` | 158, 289 | the user's interest by topic; surprise raising a memory's importance |
 | `memory_truth.py` | 238 | read-only inspection used by status surfaces |
+| `projects.py` | 213 | the user's projects, one list for Labs and for the work add-ons tell of; the search over projects, tasks and add-on work |
+| `known.py` | 190 | everything ELI knows, listed from every store, each item put right or taken away through the module that keeps it |
 | `__init__.py` | 63 | facade (`get_memory`, `get_agent_memory`, path helpers) |
 
 ## The storage policy (`policy.py`)
@@ -236,13 +238,13 @@ A single class that owns most persistent concerns:
 
 ## Schema
 
-The blank `user.sqlite3` template holds 34 tables and four FTS5 indexes. `memories`
+The blank `user.sqlite3` template holds 35 tables and four FTS5 indexes. `memories`
 (+ `memories_fts`), `memories_archive`, `memory_meta`, `memory_links`, `memory_lineage`, `memory_claims`, `semantic`,
 `conversation_turns` (+ FTS), `conversations`, `session_summaries`, `kg_entities` (+ FTS), `kg_relations`, `recall_log`,
 `runtime_events`, `learning_replay`, `observations`, `habits`, `habit_events`, `habit_rules`,
 `user_patterns`, `user_model`, `eli_stances`, `eli_stance_words`, `belief_revisions`, `corrections`, `failures`,
 `improvements`, `capability_proposals`, `emotion_events`, `thoughts`, `working_memory_pins`,
-`pattern_backfill_log`, `fact_backfill_log`, `news_articles` (+ FTS), `news_reflections`. `agent.sqlite3` is a
+`pattern_backfill_log`, `fact_backfill_log`, `news_articles` (+ FTS), `news_reflections`, `projects`. `agent.sqlite3` is a
 memory store too (`get_agent_memory`): the memory schema, `agent_dispatches`, `agent_metrics`, `lessons` and the
 self-improvement tables (`code_patches`, `self_repair_steps`), 31 tables and two FTS5 indexes in all.
 
@@ -305,6 +307,10 @@ budgets.
 - **Explicit dates.** `parse_window` reads ISO dates ("2026-03-03"), "3 March", "March 3rd 2025",
   ranges ("between 1 May and 10 May"), "in June 2025" and "during 2024" as well as relative periods.
   A date with no year is its latest past occurrence.
+- **Projects, tasks and add-on work are searched too** (`projects.work_hits`). "What did I make for Northwind?" finds the
+  project, the tasks that belong to it and the work done in ELI Creation Station or ELI CAx, each read where it is kept and
+  ranked with the memories. A hit has to fit the question by more than one passing word, a finished task is told as finished
+  with its day, and nothing of ELI Legal's matters is ever among them.
 - **Token budget.** `context_budget.chars_per_token()` measures the loaded model's own tokenizer
   and falls back to 3.5 characters per token.
 - **Hop-2 deepening** when the first hits are sparse; **heuristic rerank** via

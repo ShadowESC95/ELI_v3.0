@@ -21,7 +21,7 @@ and **nothing leaves your device unless you explicitly allow it.**
 Here's the part most "AI assistants" can't say: it's *yours*. A fully local,
 embodied desktop AI you actually own — **248 capabilities** (248 routable or executor-backed
 by voice or text), a 15-agent reasoning bus, persistent memory, and full
-voice/vision/gaze control, in ~215,149 lines of Python in `eli/`. One machine, your data, no landlord. (The
+voice/vision/gaze control, in ~215,976 lines of Python in `eli/`. One machine, your data, no landlord. (The
 capability count is read live from the manifest each boot, so it grows as ELI
 does. Auto-generated action reference: `capabilities_and_actions.md`.)
 
@@ -222,7 +222,16 @@ diffs, and a built-in Sim-IDE.
 ### 🧠 Remember you
 A four-store memory (vector + full-text + knowledge graph + working memory) that
 keeps a **living, versioned profile** of you — and is *dynamic*: active projects
-stay fresh, abandoned ones fade, so its picture of you reflects *now*.
+stay fresh, abandoned ones fade, so its picture of you reflects *now*. It also
+answers from your **projects, your tasks and the work done in your add-ons**, and the
+Memory tab shows everything it knows in one list, to read, correct and forget.
+
+### 🧰 Work your add-ons
+With ELI Creation Station or ELI CAx installed, ELI has them do their work when you ask:
+a picture, posts, music, a sound, an advert or a game; a flow study made, solved and
+read back. The work runs in the background, can be followed and stopped, and ELI tells
+you when it is done. Any other publisher's add-on can offer work the same way
+([docs/BUNDLES.md](../docs/BUNDLES.md)).
 
 ### 🔧 Look after itself
 Logs its own failures and runs a self-repair cycle (generate → verify → apply →
@@ -264,7 +273,7 @@ chat is still made here.
 | ⚡ **Quick Actions** | A drag-and-drop board of one-click actions. |
 | 🖥️ **Screen** | Screen control, capture, and analysis. |
 | 📂 **Files** | Browse, act on, and **convert** files (any format). |
-| 🧠 **Memory** | What was said and what ELI remembers: search, read, add, export. |
+| 🧠 **Memory** | What was said and what ELI remembers: search, read, add, export; and **What ELI knows**, to read, correct and forget. |
 | 🔬 **Labs** | Scientific workspace — 8 sub-tabs: Notebook, Jupyter, Calculator, Physics, File Chat, Workspaces, Sim/IDE, **Training**. |
 | 🧩 **Coding** | Your code with ELI beside it: ask about it, have it changed while you watch and put back if you do not like it, run it shut in, or have the coding agent write and test something new. ELI's own tests are on its second page. |
 | 🗓️ **Tasks** | The single home for all background work — coding jobs + scheduled/overnight tasks (add, edit, cancel). |

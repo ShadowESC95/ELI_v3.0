@@ -80,6 +80,48 @@ told; what was made while ELI was closed is told the next time both are open, un
 From the Bundles menu such a bundle is started through `eli --bundle <id>` in a process of its own,
 so the same happens there. The code is `eli/bundles/core_server.py`.
 
+## Work ELI can ask a bundle to do
+
+"Solve the office study in CAx" or "write posts about our spring sale in Creation Station" is work of the bundle's, asked
+of ELI. A bundle lists what it can be asked for in its description, and how it is started for it:
+
+```python
+    "work": [{
+        "id": "solve",                       # the action is <BUNDLE>_<WORK>: CAX_SOLVE
+        "about": "Mesh and solve a flow study in CAx",
+        "say": ["solve the office study in CAx"],
+        "takes": {"study": "the study's name or its folder"},   # each detail in a person's words; listed words are a choice
+        "needs": ["study"],                  # what it cannot do without: ELI asks for it
+        "many": [],                          # those that hold a list
+        "reads": False,                      # True: it only reads, so a question may ask for it
+    }],
+    "work_command": ["/path/to/eli-cax", "work"],   # not needed in-process: eli --bundle <id> work FILE
+```
+
+Each piece of work becomes an action of ELI's while the bundle is here, like any it has of its own: a request, a plan and
+what ELI learns from how its actions go all reach it. With no bundle that offers work, ELI's actions are the same as ever.
+Keep `about` to a few words: every one is read by the model with each request. The model picks the action, and then reads its details from the message with what each means in front of it.
+
+ELI starts the command with one file more, as a background job that can be asked about ("how is it going?"), stopped
+("cancel job 3") and is told when it ends:
+
+```json
+{"do": "solve", "args": {"study": "office"}, "report": "<a file the work writes to>"}
+```
+
+The work writes one JSON object a line to the report: `{"progress": 0.4, "stage": "Solving"}` as it goes, and last
+`{"said": "what came of it", "files": ["…"]}` or `{"error": "why not"}`. It is stopped, with everything it started, when it
+is cancelled or ELI closes. It needs the same licence as opening the bundle does, and the bundle checks its own besides.
+
+| Bundle | Work |
+|---|---|
+| ELI Creation Station | a picture, posts, music, a sound, a video advert, a browser game |
+| ELI CAx | make a study from a ready-made one, mesh and solve it, read its results |
+| ELI Legal | none: its matters are its own, and ELI does not ask for work there even if a description offers it |
+| ELI VR | none this way: it is ELI's rooms, and ELI works in them through its world feed |
+
+The code is `eli/bundles/work.py`. Each bundle does the same work from a terminal without ELI.
+
 ## The bundles
 
 | Bundle | Id | What it is | Its side of the contract |

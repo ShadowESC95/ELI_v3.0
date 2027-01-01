@@ -34,19 +34,19 @@ in-process from the desktop GUI.
 
 ## 2. Scale and shape
 
-**215,149 lines across 680 Python files** in `eli/`, plus `api/server.py` (5,801 lines with
-an embedded dashboard) and **646 test files** under `tests/`.
+**215,976 lines across 684 Python files** in `eli/`, plus `api/server.py` (5,801 lines with
+an embedded dashboard) and **648 test files** under `tests/`.
 
 | Subsystem | Lines | Files | Role |
 |---|---:|---:|---|
-| `gui/` | 25.1k | 72 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
-| `execution/` | 23.6k | 101 | `routing/` reads a message, `effectors/` carry the actions out |
-| `runtime/` | 35.9k | 103 | grounding, evidence, introspection, surfaces, daemons |
+| `gui/` | 25.3k | 73 | PySide6 desktop app: `main_window/` mixins, `labs/`, panels, tabs |
+| `execution/` | 23.7k | 101 | `routing/` reads a message, `effectors/` carry the actions out |
+| `runtime/` | 36.0k | 103 | grounding, evidence, introspection, surfaces, daemons |
 | `cognition/` | 26.7k | 57 | agent bus, orchestrator, inference, persona, modes |
 | `kernel/` | 14.8k | 23 | the engine composed from `stages/` mixins, pipeline tracing |
 | `core/` | 13.7k | 39 | paths, settings, hardware profile |
 | `perception/` | 14.9k | 36 | vision, STT, TTS, OS control |
-| `memory/` | 10.3k | 12 | SQLite, FTS5, FAISS, knowledge graph, storage policy |
+| `memory/` | 10.7k | 14 | SQLite, FTS5, FAISS, knowledge graph, storage policy |
 | `tools/` | 5.9k | 25 | image engine, news, registry |
 | `plugins/` | 6.1k | 33 | plugin manager, marketplace client |
 | `planning/` | 5.6k | 24 | proactive daemon, habits, queues |
@@ -105,7 +105,7 @@ an embedded dashboard) and **646 test files** under `tests/`.
    app allowlists.
 4. **Breadth, integrated.** Vision, voice, OS control, memory, knowledge graph, plugins and
    self-training in one pipeline.
-5. **A large safety net.** 646 test files; the structural tests catch broken
+5. **A large safety net.** 648 test files; the structural tests catch broken
    imports, stale action lists and unpinned routes.
 
 ## 5. Where it is weak (measured)

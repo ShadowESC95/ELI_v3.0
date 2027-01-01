@@ -268,7 +268,7 @@ terms:
 |---|---|
 | **Chat** | Talk to ELI, by voice or text. Home base. |
 | **Quick Actions** | One-tap buttons for the things you do most. |
-| **Memory** | What was said and what ELI remembers: search it, read it, add a memory, export it. |
+| **Memory** | What was said and what ELI remembers: search it, read it, add a memory, export it; and **What ELI knows**: everything it holds about you, to read, correct and forget. |
 | **Proactive** | What ELI does of its own accord: what is **waiting for you**, your **Habits** (turn on and off, edit, add your own), its **Suggestions**, **Summaries** and **Insights**, and **Self-Improve**: what it has learned and how each lesson has done, each failure once, and the fixes it proposes to its own code, each waiting for your yes. |
 | **Tasks** | Scheduled & overnight jobs and their status. |
 | **Screen** | Watch/read your screen, take screenshots, OCR. |
@@ -413,6 +413,15 @@ topic, not only reminders.
 - Of its own accord ELI builds, paints, relights, and now writes notes of its own, pinned on the
   Evidence Wall; the moments it acts on include what surprised it and what it let go.
 
+### 🧰 Having your add-ons do the work
+With ELI Creation Station or ELI CAx installed (and licensed), ask ELI, and the add-on does it:
+- "compose a calm 20 second tune in Creation Station for Northwind" · "write posts for X and LinkedIn about our spring sale
+  in Creation Station" · "make a browser game about catching stars in Creation Station"
+- "create a room ventilation study in CAx called Office" · "solve the Office study in CAx" · "what did the Office study give?"
+
+The work runs in the background: ask "how is it going?", say "cancel job 3" to stop it, and ELI tells you when it is done
+and where the result is. If something needed is missing, ELI asks for it. Each add-on works without ELI as well.
+
 ### 👁️ Eye control (gaze)
 - "calibrate gaze", then "enable gaze". With it on, ELI clicks **where you're looking** when you
   say "open" / "left click" / "right click" / "hit enter" — hands-free pointing.
@@ -518,8 +527,12 @@ flowchart TD
 and carries a digest of your recent sessions forward — so it recalls what you've been *working
 through* over days, not just isolated one-off facts.
 
-Everything is stored **locally** in small private databases. Review and prune it in the **Memory**
-tab. A brand-new install is a **blank slate** — ELI knows nothing about you until you talk.
+**It knows your projects and your work:** "what have I made for Northwind?" · "where did I get to with the shed?" ·
+"what did I make in Creation Station yesterday?" Projects from Labs, tasks, and work done in your add-ons are all searched
+when you ask. (ELI Legal's matters are its own and never among them.)
+
+Everything is stored **locally** in small private databases. The **Memory** tab's page **What ELI knows** lists all of it in
+one place: read it, correct it, or have ELI forget it. A brand-new install is a **blank slate** — ELI knows nothing about you until you talk.
 
 ---
 
