@@ -3745,7 +3745,6 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
             _eli_proc_mode = _eli_mode_key(reasoning_mode)
         except Exception:
             _eli_proc_mode = str(reasoning_mode or "quick").strip().lower() or "quick"
-        _eli_force_orch_all = str(__import__("os").environ.get("ELI_FORCE_ORCHESTRATOR_ALL_MODES", "")).strip().lower() in {"1", "true", "yes", "on"}
         _eli_force_orch_all_actions = str(__import__("os").environ.get("ELI_FORCE_ORCHESTRATOR_ALL_ACTIONS", "")).strip().lower() in {"1", "true", "yes", "on"}
         _eli_is_chat_action = str(action or "").upper() == "CHAT"
         _eli_meta_turn = False
@@ -3759,7 +3758,7 @@ class CognitiveEngine(LifecycleMixin, GenerationMixin, PromptAssemblyMixin, Reas
         def _orchestrated():
             """The reply of ELI's conversation path, memory and all; None when this turn does not take it."""
             if (kwargs.get("disable_orchestrator") or getattr(self, "_orchestrator_active", False)
-                    or not (_eli_is_chat_action or _eli_force_orch_all_actions or _eli_force_orch_all)
+                    or not (_eli_is_chat_action or _eli_force_orch_all_actions)
                     or (_eli_is_chat_action and (_qclass == "PHATIC" or _is_brief_phatic_prompt(user_input) or _eli_meta_turn))):
                 _log_stage(5, component="engine", detail=f"orchestrator_deferred mode={_eli_proc_mode}")
                 return None

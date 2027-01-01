@@ -425,7 +425,7 @@ The thinking layer: agents, orchestration, inference, persona, reasoning, govern
 | `tts_qwen3.py` | 370 | Qwen3-TTS natural voices and cloning, on a GPU with room for it. |
 | `gpu_room.py` | 88 | Room on a GPU for a support model beside the language model. |
 | `audio_samples.py` | 111 | A sound file as one channel of float32 samples at the rate a consumer needs (speech input, playback, the wake word, the voice profile): PCM WAV read with the standard library, other formats with soundfile. |
-| `os_controller.py` | 858 | Screenshot/volume/keys/mouse/clipboard + `gaze_click`. |
+| `os_controller.py` | 820 | Screenshot/keys/mouse/clipboard + `gaze_click`. |
 | `screen_locator.py` | 470 | OCR (tesseract) → locate a named UI element on screen. |
 | `gaze_engine.py` | 336 | MediaPipe face-gaze + calibration mapper + One-Euro smoothing → `latest_gaze.json` @10Hz. |
 | `local_whisper_stt.py`, `ambient_vision.py`, `analyze_{pdfs,image,mesh,csv}.py`, `log_rotation.py`, `voice_worker*.py` | ~1.2k | Whisper backend; ambient glances; file analysers; log rotation; voice workers. |

@@ -337,6 +337,56 @@ def test_a_volume_reader_with_no_figure_goes_on_to_the_next(as_host, only_progra
     assert pc.get_volume() == 64
 
 
+@sh_programs
+def test_mute_is_turned_over_by_whichever_volume_program_is_here(as_host, only_programs, tmp_path):
+    """It asked pactl alone: with PipeWire's wpctl, on Windows and on a Mac it was "unavailable"."""
+    from eli.integrations.mpris import playerctl_backend as pb
+    as_host("linux")
+    asked = tmp_path / "asked"
+    progs = only_programs()
+    _program(progs, "wpctl", f'echo "$@" >> "{asked}"')
+    assert pb.toggle_mute()["ok"] is True
+    assert asked.read_text().split() == ["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]
+
+
+@sh_programs
+def test_no_volume_program_names_the_one_to_install(as_host, only_programs):
+    """"volume up" said no program was available and offered nothing; one that is there and refuses is not called missing."""
+    from eli.execution.effectors.system_helpers import volume_fallback
+    as_host("linux")
+    progs = only_programs()
+    for asked in ("up", "mute", "get"):
+        out = volume_fallback(asked)
+        assert out["ok"] is False and out["missing_tools"] == ["pactl"] and out["packages"] == {"pactl": "pulseaudio-utils"}
+    _program(progs, "wpctl", "exit 1")
+    out = volume_fallback("up")
+    assert out["ok"] is False and "missing_tools" not in out
+
+
+@sh_programs
+def test_a_desktop_under_its_own_name_gets_the_icons_and_one_turned_off_does_not(monkeypatch, tmp_path, as_host):
+    from eli.runtime import desktop_launchers as dl
+    as_host("linux")
+    home = tmp_path / "home"
+    (home / "Bureau").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_DESKTOP_DIR", "$HOME/Bureau")
+    assert home / "Bureau" in dl._desktop_search_dirs()
+    monkeypatch.setenv("XDG_DESKTOP_DIR", "$HOME/")
+    assert [d for d in dl._desktop_search_dirs() if d.resolve() == home.resolve()] == []
+
+
+def test_an_app_a_store_installed_is_found_where_the_system_says(monkeypatch, tmp_path, as_host):
+    """Only two folders were looked in, so an app from Flatpak or Snap had no menu entry as far as ELI knew."""
+    from eli.runtime.grounded_remediation import _desktop_hits
+    as_host("linux")
+    entry = tmp_path / "flatpak" / "applications" / "org.Harbour.Chart.desktop"
+    entry.parent.mkdir(parents=True)
+    entry.write_text("[Desktop Entry]\nName=Chart\n")
+    monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "flatpak"))
+    assert _desktop_hits("chart") == [str(entry)]
+
+
 @pytest.fixture
 def harbour(tmp_path, monkeypatch):
     """Two installed apps started by one program and one with a program of its own, and that program running or not."""

@@ -527,7 +527,3 @@ def execute(action: str, args: Dict[str, Any] | None = None) -> Dict[str, Any]:
     plugin = WebSearchPlugin()
     normalized = str(action or "").strip()
     return plugin.execute(normalized, args or {})
-
-
-def get_plugin() -> WebSearchPlugin:
-    return WebSearchPlugin()

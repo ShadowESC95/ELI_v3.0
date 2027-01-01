@@ -5,21 +5,17 @@ Supports:
   - Spotify (desktop app)       — via playerctl, stop→pause workaround
   - VLC, MPV                    — full stop/play/pause/next/prev
   - Browser-based players       — Firefox/Chromium via MPRIS2 extension
-  - System volume               — pactl (PulseAudio/PipeWire) with amixer fallback
-  - Mute / unmute               — pactl toggle
+  - System volume and mute      — platform_compat, on every system
 
 Player priority (auto-select):
   configured/default player → active player → first available player
 
 Requirements:
   - playerctl
-  - pactl            (usually installed with PulseAudio/PipeWire)
-  - amixer           (fallback, from alsa-utils)
 """
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -72,11 +68,6 @@ def _err(msg: str, **kw) -> Dict[str, Any]:
 def _no_playerctl() -> Dict[str, Any]:
     return _err("playerctl, the program ELI controls media players with, is not installed.",
                 reason="missing_tools", missing_tools=["playerctl"])
-
-
-def _no_pactl(msg: str) -> Dict[str, Any]:
-    return _err(msg + ": pactl is not installed.", reason="missing_tools", missing_tools=["pactl"],
-                packages={"pactl": "pulseaudio-utils"})
 
 
 PLAYER_PRIORITY = [
@@ -519,136 +510,37 @@ def mute_player(player: str, muted: bool = True) -> Dict[str, Any]:
     return _ok(f"{'Muted' if muted else 'Unmuted'} {player}") if ok else _err(f"{player} has no volume of its own to change here: {err}", player=player)
 
 
-def _windows_volume_message(msg: str) -> str:
-    """`msg` with why Windows' volume could not be reached, as found (platform.volume_problem)."""
-    problem = platform.volume_problem()
-    if problem["reason"]:
-        msg += f": {problem['reason']}"
-    if problem["install"]:
-        msg += f". Install them with: {problem['install']}"
-    return msg + "."
-
-
 def get_volume() -> Dict[str, Any]:
-    """Return current system volume as integer 0–100."""
-    portable = platform.get_volume()
-    if portable is not None:
-        return {"ok": True, "volume": portable, "method": "platform",
-                "content": f"Volume: {portable}%", "response": f"Volume: {portable}%"}
-
-    if _has("pactl"):
-        ok, out, _ = _run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
-        if ok:
-            m = re.search(r"(\d+)%", out)
-            if m:
-                vol = int(m.group(1))
-                return {"ok": True, "volume": vol, "method": "pactl",
-                        "content": f"Volume: {vol}%", "response": f"Volume: {vol}%"}
-
-    if _has("amixer"):
-        ok, out, _ = _run(["amixer", "get", "Master"])
-        if ok:
-            m = re.search(r"\[(\d+)%\]", out)
-            if m:
-                vol = int(m.group(1))
-                return {"ok": True, "volume": vol, "method": "amixer",
-                        "content": f"Volume: {vol}%", "response": f"Volume: {vol}%"}
-
-    msg = "No volume control available"
-    if platform.WINDOWS:
-        msg = _windows_volume_message(msg)
-    elif platform.freedesktop():
-        return _no_pactl(msg)
-    return _err(msg)
+    """The system's volume, 0 to 100."""
+    level = platform.get_volume()
+    if level is None:
+        return platform.volume_failed("The volume could not be read")
+    return {**_ok(f"Volume: {level}%"), "volume": level, "method": "platform"}
 
 
 def set_volume(level: int, player: Optional[str] = None) -> Dict[str, Any]:
-    """
-    Set system volume to level (0–100).
-    Uses pactl → amixer → playerctl fallback chain.
-    """
+    """Set the system's volume (0 to 100); where no volume program answers, the player's own."""
     level = max(0, min(100, int(level)))
-
+    done = {**_ok(f"🔊 Volume set to {level}%"), "response": f"Volume set to {level}%", "volume": level}
     if platform.set_volume(level):
-        return {"ok": True, "volume": level, "method": "platform",
-                "content": f"🔊 Volume set to {level}%", "response": f"Volume set to {level}%"}
-
-    if _has("pactl"):
-        ok, _, err = _run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{level}%"])
-        if ok:
-            return {"ok": True, "volume": level, "method": "pactl",
-                    "content": f"🔊 Volume set to {level}%", "response": f"Volume set to {level}%"}
-
-    if _has("amixer"):
-        ok, _, err = _run(["amixer", "set", "Master", f"{level}%"])
-        if ok:
-            return {"ok": True, "volume": level, "method": "amixer",
-                    "content": f"🔊 Volume set to {level}%", "response": f"Volume set to {level}%"}
-
-    if _has("playerctl"):
-        p = player or get_active_player()
-        if p:
-            vol_float = round(level / 100.0, 2)
-            ok, _, err = _run(["playerctl", "-p", p, "volume", str(vol_float)])
-            if ok:
-                return {"ok": True, "volume": level, "method": "playerctl", "player": p,
-                        "content": f"🔊 Volume set to {level}%", "response": f"Volume set to {level}%"}
-
-    msg = "Volume control unavailable"
-    hint = None
-    if platform.WINDOWS:
-        msg = _windows_volume_message(msg)
-        hint = platform.volume_problem()["install"]
-    elif platform.freedesktop():
-        return _no_pactl(msg)
-    return _err(msg, install_hint=hint)
+        return {**done, "method": "platform"}
+    p = (player or get_active_player()) if _has("playerctl") else None
+    if p and _run(["playerctl", "-p", p, "volume", f"{level / 100:.2f}"])[0]:
+        return {**done, "method": "playerctl", "player": p}
+    return platform.volume_failed("The volume could not be set")
 
 
 def mute(muted: bool = True) -> Dict[str, Any]:
-    """Mute or unmute system audio."""
-    state = "muted" if muted else "unmuted"
-    icon = "🔇" if muted else "🔊"
-
     if platform.set_muted(muted):
-        return _ok(f"{icon} Audio {state}")
-
-    if _has("pactl"):
-        val = "1" if muted else "0"
-        ok, _, _ = _run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", val])
-        if ok:
-            return _ok(f"{icon} Audio {state}")
-
-    if _has("amixer"):
-        val = "mute" if muted else "unmute"
-        ok, _, _ = _run(["amixer", "set", "Master", val])
-        if ok:
-            return _ok(f"{icon} Audio {state}")
-
-    msg = "Mute control unavailable"
-    if platform.WINDOWS:
-        msg = _windows_volume_message(msg)
-    elif platform.freedesktop():
-        return _no_pactl(msg)
-    return _err(msg)
+        return _ok("🔇 Audio muted" if muted else "🔊 Audio unmuted")
+    return platform.volume_failed(f"The sound could not be {'muted' if muted else 'unmuted'}")
 
 
 def unmute() -> Dict[str, Any]:
-    """Unmute system audio."""
     return mute(muted=False)
 
 
 def toggle_mute() -> Dict[str, Any]:
-    """Toggle mute state."""
-    if _has("pactl"):
-        ok, _, _ = _run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"])
-        if ok:
-            return _ok("🔀 Mute toggled")
-
-    vol = get_volume()
-    if vol.get("ok"):
-        ok2, out, _ = _run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"])
-        if ok2:
-            currently_muted = "yes" in out.lower()
-            return mute(not currently_muted)
-
-    return _err("Toggle mute unavailable")
+    if platform.set_muted(None):
+        return _ok("🔀 Mute toggled")
+    return platform.volume_failed("Mute could not be toggled")

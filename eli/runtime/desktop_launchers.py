@@ -262,35 +262,14 @@ def _apps_dir() -> Path:
 
 
 def _desktop_search_dirs() -> list[Path]:
-    dirs = [_apps_dir()]
-    for key in ("XDG_DESKTOP_DIR",):
-        raw = os.environ.get(key)
-        if raw:
-            dirs.append(Path(raw).expanduser())
-    desk = Path.home() / "Desktop"
-    if desk.is_dir():
-        dirs.append(desk)
-    try:
-        cfg = Path.home() / ".config" / "user-dirs.dirs"
-        if cfg.is_file():
-            for line in cfg.read_text(encoding="utf-8", errors="ignore").splitlines():
-                if line.startswith("XDG_DESKTOP_DIR="):
-                    val = line.split("=", 1)[1].strip().strip('"').replace("$HOME", str(Path.home()))
-                    dirs.append(Path(val))
-    except Exception:
-        log.debug("suppressed exception", exc_info=True)
-    out: list[Path] = []
-    seen = set()
-    for d in dirs:
-        try:
-            r = d.resolve()
-        except Exception:
-            r = d
-        if r in seen:
-            continue
-        seen.add(r)
-        out.append(d)
-    return out
+    """The menu's folder and the user's desktop, under its own name on this system and as ~/Desktop."""
+    from eli.utils.platform_compat import user_dirs
+    home = Path.home()
+    out = {_apps_dir().resolve(): _apps_dir()}
+    for desk in (Path(user_dirs()["desktop"]), home / "Desktop"):
+        if desk.is_dir() and desk.resolve() != home.resolve():   # a desktop turned off is the home folder itself
+            out.setdefault(desk.resolve(), desk)
+    return list(out.values())
 
 
 def _desktop_is_stale(text: str, eli_run: Path, version: str) -> bool:

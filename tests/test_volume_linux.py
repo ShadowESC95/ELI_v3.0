@@ -58,6 +58,9 @@ class _Endpoint:
     def SetMute(self, muted, context):
         self.muted = muted
 
+    def GetMute(self):
+        return self.muted
+
 
 def _as_windows(monkeypatch, get_speakers, *, installed=True):
     """pycaw and comtypes stood in for, no Windows behind them; `get_speakers` is GetSpeakers."""
@@ -94,6 +97,7 @@ def test_windows_volume_reaches_the_device_pinned_pycaw_hands_back(monkeypatch):
     assert pc.get_volume() == 42
     assert pc.set_volume(30) is True and endpoint.level == 0.30
     assert pc.set_muted(True) is True and endpoint.muted == 1
+    assert pc.set_muted(None) is True and endpoint.muted == 0, "turned to the other"
     assert pc.volume_problem() == {"reason": "", "install": None}
 
 

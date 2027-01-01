@@ -8,10 +8,8 @@ import os
 import sys
 from typing import Any, Dict
 
-from eli.execution.effectors._base import _run_ok
 from eli.execution.effectors.registry import raised as _raised
 from eli.utils.log import get_logger
-from eli.utils.programs import find_program
 
 log = get_logger(__name__)
 
@@ -107,8 +105,7 @@ def _volume_stepped(word: str, was: int, wanted: int) -> Dict[str, Any]:
 
 
 def volume_fallback(direction: str, delta: int = 10, level: int | None = None) -> Dict[str, Any]:
-    """Volume on every OS: platform_compat first (Windows audio API or volume keys, macOS osascript,
-    Linux), then Linux's own tools. A level said is set, held to 0-100 ("volume to 40", which has no direction);
+    """Volume on every OS, through platform_compat. A level said is set, held to 0-100 ("volume to 40", which has no direction);
     no direction and no level is a question: the level is read. A step is made from the level found to a level
     set (up stops at full and never lowers a level above it; down stops at 0), so up and down are what they say
     whichever tool is used."""
@@ -146,46 +143,10 @@ def volume_fallback(direction: str, delta: int = 10, level: int | None = None) -
             if vol is not None:
                 msg = f"Volume is {int(vol)}%"
                 return {"ok": True, "action": "VOLUME", "level": int(vol), "content": msg, "response": msg}
-            from eli.utils.platform_compat import volume_problem
-            msg = f"I couldn't read the volume: {volume_problem()['reason'] or 'no audio tool on this system answered'}."
-            return {"ok": False, "action": "VOLUME", "error": "volume_unreadable", "content": msg, "response": msg}
+            from eli.utils.platform_compat import volume_failed
+            return {**volume_failed("I couldn't read the volume"), "action": "VOLUME", "error": "volume_unreadable"}
     except Exception as e:
         return _raised("VOLUME", e)
 
-    try:
-        if direction == "set" and level is not None:
-            if find_program("wpctl") and _run_ok(
-                ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{int(level)}%"]
-            ):
-                return _volume_done(f"Volume set to {int(level)}%", int(level))
-            if find_program("pactl") and _run_ok(
-                ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{int(level)}%"]
-            ):
-                return _volume_done(f"Volume set to {int(level)}%", int(level))
-        if direction in ("up", "raise"):
-            for tool, argv in (
-                ("wpctl", ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{int(delta)}%+"]),
-                ("pactl", ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"+{int(delta)}%"]),
-                ("amixer", ["amixer", "-D", "pulse", "sset", "Master", f"{int(delta)}%+"]),
-            ):
-                if find_program(tool) and _run_ok(argv):
-                    return _volume_done("Volume up")
-        if direction in ("down", "lower"):
-            for tool, argv in (
-                ("wpctl", ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{int(delta)}%-"]),
-                ("pactl", ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"-{int(delta)}%"]),
-                ("amixer", ["amixer", "-D", "pulse", "sset", "Master", f"{int(delta)}%-"]),
-            ):
-                if find_program(tool) and _run_ok(argv):
-                    return _volume_done("Volume down")
-    except Exception as e:
-        return _raised("VOLUME", e)
-
-    from eli.utils import platform_compat as _pc_vol
-    if _pc_vol.WINDOWS:
-        msg = "Volume control failed — Windows' audio API and the volume keys both refused"
-    elif _pc_vol.MACOS:
-        msg = "Volume control failed — macOS did not accept the change (osascript)"
-    else:
-        msg = "Volume control failed — no wpctl, pactl, or amixer available"
-    return {"ok": False, "action": "VOLUME", "content": msg, "response": msg}
+    from eli.utils.platform_compat import volume_failed
+    return {**volume_failed("The volume was not changed"), "action": "VOLUME"}

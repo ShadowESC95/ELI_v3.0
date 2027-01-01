@@ -25,7 +25,7 @@ subsystem, and OS control. All local, no APIs, no third-party accounts.
 | `voice_fx.py` | **voice styles** (calm / robotic / energetic / synthetic / refined) — base voice + ffmpeg effect chain; user preset store |
 | `tts_xtts.py` | the **cloned-voice registry** (`add_clone()` keeps a reference clip); Qwen3-TTS speaks a clone, and where it cannot the default voice speaks and says so |
 | `vision.py` | the vision model: loading, swapping, asking |
-| `os_controller.py` | screenshot, volume, keyboard, clipboard on each system |
+| `os_controller.py` | screenshot, keyboard, mouse, clipboard on each system |
 | `screen_locator.py` | locate UI elements on screen (AT-SPI → local VL-ground → OCR) |
 | `screen_analysis.py` | depth modes, prior-screen memory, research-context prompts |
 | `ui_ground.py` | local GGUF precision click + computer-use agent (no HTTP) |

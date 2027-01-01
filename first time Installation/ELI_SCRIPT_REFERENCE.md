@@ -616,7 +616,7 @@ The `eli/` package: **674 Python modules** in **26 packages**, each with what it
 - `perception/mic_resolver.py`: ELI microphone resolver: pick a capture device that actually delivers audio, on any machine, with a Bluetooth or wired mic, with no manual configuration.
 - `perception/near_speech.py`: Sound at the microphone that the machine's own output does not explain: someone speaking over the music, a television or ELI's own voice, whatever application plays it on the default sink.
 - `perception/noise_floor.py`: The room's level at the microphone, followed as it changes, and the gate for speech set over it.
-- `perception/os_controller.py`: OS control for ELI: screenshots, volume, keyboard, mouse and clipboard on Linux, Windows and macOS.
+- `perception/os_controller.py`: OS control for ELI: screenshots, keyboard, mouse and clipboard on Linux, Windows and macOS.
 - `perception/qwen3_runtime.py`: The isolated runtime Qwen3-TTS runs in, made on a machine whose GPU has room for it.
 - `perception/qwen3_worker.py`: Qwen3-TTS's worker: runs inside the isolated runtime ELI makes for it (eli/perception/qwen3_runtime.py), never in ELI's own environment.
 - `perception/reply_language.py`: The language a reply is written in, so the voice that speaks it can be one that speaks it.
@@ -696,7 +696,7 @@ The `eli/` package: **674 Python modules** in **26 packages**, each with what it
 - `plugins/weather/__init__.py`: MKXI package marker.
 - `plugins/weather/plugin.py`: `clean_place`, `get_weather`, `execute`
 - `plugins/web/__init__.py`: MKXI package marker.
-- `plugins/web/plugin.py`: `WebSearchPlugin`, `read_page`, `execute`, `get_plugin`
+- `plugins/web/plugin.py`: `WebSearchPlugin`, `read_page`, `execute`
 - `plugins/web_automation/__init__.py`: MKXI package marker.
 - `plugins/web_automation/plugin.py`: Web Automation plugin for ELI – lazy Playwright import, safe under broken installs.
 

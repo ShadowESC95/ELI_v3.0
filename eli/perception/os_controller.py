@@ -721,44 +721,6 @@ def _collect_late_portal_picture(before: Optional[Dict[str, tuple]], path: str, 
     return False
 
 
-def get_volume() -> Optional[int]:
-    """Get current volume percentage (0-100)."""
-    return platform.get_volume()
-
-def set_volume(level: Optional[int] = None, direction: Optional[str] = None, delta: int = 5) -> Dict[str, Any]:
-    """Set or change the volume: `level` (0-100), or `direction` up/down by `delta` percent, mute or unmute."""
-    if level is not None:
-        lvl = max(0, min(100, int(level)))
-        if platform.set_volume(lvl):
-            return {"ok": True, "content": f"Volume set to {lvl}%", "response": f"Volume set to {lvl}%"}
-    elif direction in ("up", "raise"):
-        if platform.adjust_volume(abs(int(delta))):
-            return {"ok": True, "content": f"Volume raised by {delta}%", "response": f"Volume raised by {delta}%"}
-    elif direction in ("down", "lower"):
-        if platform.adjust_volume(-abs(int(delta))):
-            return {"ok": True, "content": f"Volume lowered by {delta}%", "response": f"Volume lowered by {delta}%"}
-    elif direction == "mute":
-        if platform.set_muted(True):
-            return {"ok": True, "content": "Muted", "response": "Muted"}
-    elif direction == "unmute":
-        if platform.set_muted(False):
-            return {"ok": True, "content": "Unmuted", "response": "Unmuted"}
-
-    if platform.freedesktop() and not any(_check_tool(tool) for tool in ("wpctl", "pactl", "amixer")):
-        return {"ok": False, "reason": "missing_tools", "missing_tools": ["pactl"], "packages": {"pactl": "pulseaudio-utils"},
-                "error": "No volume control program is installed (wpctl, pactl or amixer)",
-                "content": "Volume control failed", "response": "Volume control failed"}
-    problem = platform.volume_problem()
-    why = problem["reason"] or "no volume control answered on this system"
-    if problem["install"]:
-        why += f"; install them with: {problem['install']}"
-    return {
-        "ok": False,
-        "error": f"Volume control unavailable: {why}.",
-        "content": "Volume control unavailable",
-        "response": "Volume control unavailable",
-    }
-
 @entry_point("os_control", "press a key")
 def press_key(key: str) -> Dict[str, Any]:
     """Simulate a key press."""

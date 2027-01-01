@@ -343,15 +343,9 @@ def _first_token(text: str) -> str:
     return ""
 
 def _desktop_hits(name: str) -> list[str]:
-    hits = []
-    lowered = name.lower()
-    for base in ("~/.local/share/applications", "/usr/share/applications"):
-        root = Path(base).expanduser()
-        if not root.exists():
-            continue
-        for pat in (f"*{name}*.desktop", f"*{lowered}*.desktop"):
-            hits.extend(str(p) for p in root.glob(pat))
-    return sorted(set(hits))
+    from eli.system.portable_app_control import _linux_desktop_dirs
+    return sorted({str(p) for root in _linux_desktop_dirs() if root.is_dir()
+                   for p in root.glob("*.desktop") if name.lower() in p.stem.lower()})
 
 def _macos_app_hits(name: str) -> list[str]:
     hits = []

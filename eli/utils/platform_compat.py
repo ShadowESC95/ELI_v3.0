@@ -942,139 +942,57 @@ def clipboard_tools(*, write: bool) -> list[list[str]]:
     return [argv for argv in order if find_program(argv[0])]
 
 
+_LINUX_MIXERS = ("wpctl", "pactl", "amixer")
+
+
+def _linux_mixers(wpctl: list[str], pactl: list[str], amixer: list[str]) -> list[list[str]]:
+    """The same request to each volume program installed here, in the order they are tried."""
+    asked = (["wpctl", *wpctl], ["pactl", *pactl], ["amixer", *amixer], ["amixer", "-D", "pulse", *amixer])
+    return [argv for argv in asked if find_program(argv[0])]
+
+
+def _linux_mixer_did(*asked: list[str]) -> bool:
+    for argv in _linux_mixers(*asked):
+        try:
+            subprocess.run(argv, check=True, capture_output=True)
+            return True
+        except Exception:
+            log.debug("%s refused the change", argv[0], exc_info=True)
+    return False
+
+
 def _linux_get_volume() -> int | None:
     import re
-    if find_program("wpctl"):
+    for argv in _linux_mixers(["get-volume", "@DEFAULT_AUDIO_SINK@"], ["get-sink-volume", "@DEFAULT_SINK@"],
+                              ["get", "Master"]):
         try:
-            out = subprocess.check_output(
-                ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
-                text=True, stderr=subprocess.DEVNULL,
-            )
-            m = re.search(r"(\d+(?:\.\d+)?)", out)
-            if m:
-                return int(round(float(m.group(1)) * 100))
+            out = subprocess.check_output(argv, text=True, stderr=subprocess.DEVNULL)
         except Exception:
-            log.debug("wpctl get-volume failed", exc_info=True)
-    if find_program("pactl"):
-        try:
-            out = subprocess.check_output(
-                ["pactl", "get-sink-volume", "@DEFAULT_SINK@"],
-                text=True, stderr=subprocess.DEVNULL,
-            )
-            m = re.search(r"(\d+)%", out)
-            if m:
-                return int(m.group(1))
-        except Exception:
-            log.debug("pactl get-sink-volume failed", exc_info=True)
-    if find_program("amixer"):
-        try:
-            out = subprocess.check_output(
-                ["amixer", "get", "Master"],
-                text=True, stderr=subprocess.DEVNULL,
-            )
-            m = re.search(r"(\d+)%", out)
-            if m:
-                return int(m.group(1))
-        except Exception:
-            log.debug("amixer get Master failed", exc_info=True)
+            log.debug("%s did not give the volume", argv[0], exc_info=True)
+            continue
+        factor = argv[0] == "wpctl"   # 1.0 is 100%
+        m = re.search(r"(\d+(?:\.\d+)?)" if factor else r"(\d+)%", out)
+        if m:
+            return int(round(float(m.group(1)) * 100)) if factor else int(m.group(1))
     return None
 
 
 def _linux_set_volume(level: int) -> bool:
-    level = max(0, min(100, int(level)))
-    if find_program("wpctl"):
-        try:
-            subprocess.run(
-                ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{level}%"],
-                check=True, capture_output=True,
-            )
-            return True
-        except Exception:
-            log.debug("wpctl set-volume failed", exc_info=True)
-    if find_program("pactl"):
-        try:
-            subprocess.run(
-                ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{level}%"],
-                check=True, capture_output=True,
-            )
-            return True
-        except Exception:
-            log.debug("pactl set-sink-volume failed", exc_info=True)
-    if find_program("amixer"):
-        try:
-            subprocess.run(
-                ["amixer", "sset", "Master", f"{level}%"],
-                check=True, capture_output=True,
-            )
-            return True
-        except Exception:
-            log.debug("amixer sset failed", exc_info=True)
-    return False
+    said = f"{max(0, min(100, int(level)))}%"
+    return _linux_mixer_did(["set-volume", "@DEFAULT_AUDIO_SINK@", said],
+                            ["set-sink-volume", "@DEFAULT_SINK@", said], ["sset", "Master", said])
 
 
 def _linux_adjust_volume(delta: int) -> bool:
-    sign = "+" if delta > 0 else "-"
-    mag = abs(int(delta))
-    if find_program("wpctl"):
-        try:
-            subprocess.run(
-                ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{mag}%{sign}"],
-                check=True, capture_output=True,
-            )
-            return True
-        except Exception:
-            log.debug("wpctl adjust-volume failed", exc_info=True)
-    if find_program("pactl"):
-        try:
-            subprocess.run(
-                ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{sign}{mag}%"],
-                check=True, capture_output=True,
-            )
-            return True
-        except Exception:
-            log.debug("pactl adjust-volume failed", exc_info=True)
-    if find_program("amixer"):
-        try:
-            subprocess.run(
-                ["amixer", "sset", "Master", f"{mag}%{sign}"],
-                check=True, capture_output=True,
-            )
-            return True
-        except Exception:
-            log.debug("amixer adjust failed", exc_info=True)
-    return False
+    sign, mag = "+" if delta > 0 else "-", abs(int(delta))
+    return _linux_mixer_did(["set-volume", "@DEFAULT_AUDIO_SINK@", f"{mag}%{sign}"],
+                            ["set-sink-volume", "@DEFAULT_SINK@", f"{sign}{mag}%"], ["sset", "Master", f"{mag}%{sign}"])
 
 
-def _linux_set_muted(muted: bool) -> bool:
-    flag = "1" if muted else "0"
-    if find_program("wpctl"):
-        try:
-            subprocess.run(
-                ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", flag],
-                check=True, capture_output=True,
-            )
-            return True
-        except Exception:
-            log.debug("wpctl set-mute failed", exc_info=True)
-    if find_program("pactl"):
-        try:
-            subprocess.run(
-                ["pactl", "set-sink-mute", "@DEFAULT_SINK@", flag],
-                check=True, capture_output=True,
-            )
-            return True
-        except Exception:
-            log.debug("pactl set-sink-mute failed", exc_info=True)
-    if find_program("amixer"):
-        try:
-            subprocess.run(
-                ["amixer", "sset", "Master", "mute" if muted else "unmute"],
-                check=True, capture_output=True,
-            )
-            return True
-        except Exception:
-            log.debug("amixer mute failed", exc_info=True)
-    return False
+def _linux_set_muted(muted: bool | None) -> bool:
+    flag = "toggle" if muted is None else "1" if muted else "0"
+    return _linux_mixer_did(["set-mute", "@DEFAULT_AUDIO_SINK@", flag], ["set-sink-mute", "@DEFAULT_SINK@", flag],
+                            ["sset", "Master", "toggle" if muted is None else "mute" if muted else "unmute"])
 
 
 def get_volume() -> int | None:
@@ -1157,6 +1075,21 @@ def volume_problem() -> dict:
     missing = bool(_WINDOWS_AUDIO_PROBLEM["missing"])
     return {"reason": str(_WINDOWS_AUDIO_PROBLEM["reason"]),
             "install": "pip install pycaw comtypes" if missing else None}
+
+
+def volume_failed(msg: str) -> dict:
+    """A volume change or reading that did not go through, as an action's result: `msg` and why, with what to install."""
+    out: dict = {"ok": False}
+    if freedesktop() and not any(find_program(program) for program in _LINUX_MIXERS):
+        msg += ": no volume program is installed (wpctl, pactl or amixer)"
+        out.update(reason="missing_tools", missing_tools=["pactl"], packages={"pactl": "pulseaudio-utils"})
+    problem = volume_problem()
+    if problem["reason"]:
+        msg += f": {problem['reason']}"
+    if problem["install"]:
+        msg += f". Install them with: {problem['install']}"
+        out["install_hint"] = problem["install"]
+    return {**out, "error": msg + ".", "content": msg + ".", "response": msg + "."}
 
 
 def _windows_com_ready() -> None:
@@ -1252,8 +1185,8 @@ def _windows_set_volume(level: int) -> bool:
         return False
 
 
-def set_muted(muted: bool) -> bool:
-    """Set system mute state where the platform exposes a reliable local API."""
+def set_muted(muted: bool | None) -> bool:
+    """Mute the system's sound or give it back; None turns it to the other of the two."""
     try:
         if ANDROID:
             return False
@@ -1261,7 +1194,8 @@ def set_muted(muted: bool) -> bool:
             return _linux_set_muted(muted)
         elif MACOS:
             subprocess.run(
-                ["osascript", "-e", f"set volume output muted {'true' if muted else 'false'}"],
+                ["osascript", "-e", "set volume output muted " + (
+                    "not (output muted of (get volume settings))" if muted is None else "true" if muted else "false")],
                 check=True, capture_output=True
             )
             return True
@@ -1269,11 +1203,12 @@ def set_muted(muted: bool) -> bool:
             volume = _windows_volume_interface()
             if volume is not None:
                 try:
-                    volume.SetMute(1 if muted else 0, None)
+                    volume.SetMute(int(not volume.GetMute() if muted is None else muted), None)
                 except Exception as e:
                     _windows_audio_failed(f"Windows' output device refused the mute ({type(e).__name__}: {e})")
                     return False
                 return True
+            return muted is None and windows_press_keys(VK["volume_mute"])
     except Exception as e:
         log.warning(f"Mute control failed: {e}")
     return False

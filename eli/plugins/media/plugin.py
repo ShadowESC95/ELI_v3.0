@@ -149,13 +149,3 @@ class MediaPlugin(Plugin):
             return {"ok": False, "text": "", "content": "", "response": "",
                     "error": "No clipboard program here could read the clipboard."}
         return {"ok": True, "text": text, "content": text, "response": text}
-
-
-_plugin: Optional[MediaPlugin] = None
-
-
-def get_plugin() -> MediaPlugin:
-    global _plugin
-    if _plugin is None:
-        _plugin = MediaPlugin()
-    return _plugin

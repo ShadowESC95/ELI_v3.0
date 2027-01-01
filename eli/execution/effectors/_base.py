@@ -128,14 +128,6 @@ def _run(argv: List[str], timeout: int = 15) -> Dict[str, Any]:
         }
 
 
-def _run_ok(argv, timeout: int = 5) -> bool:
-    try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
-        return r.returncode == 0
-    except Exception:
-        return False
-
-
 def _save_artifact(content: str, subdir: str, filename: str, fmt: str = "md") -> str:
     """
     Save content to artifacts/{subdir}/{filename}.{fmt}.
@@ -178,4 +170,4 @@ def _read_document_text(path):
     return DocumentReaderPlugin().read({"path": str(path)})
 
 
-__all__ = ['_full_control', '_open_in_browser', '_get_security_manager', '_shell_command_allowed_fallback', '_run', '_run_ok', '_save_artifact', '_DOC_READER_SUFFIXES', '_read_document_text']
+__all__ = ['_full_control', '_open_in_browser', '_get_security_manager', '_shell_command_allowed_fallback', '_run', '_save_artifact', '_DOC_READER_SUFFIXES', '_read_document_text']
