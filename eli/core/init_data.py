@@ -164,11 +164,11 @@ def init_all_data(verbose: bool = False, *, templates: bool = True) -> List[Tupl
         from eli.cognition import emotion_timeline, thoughts
         from eli.cognition.working_memory import WorkingMemory
         from eli.core.paths import user_db_path
-        from eli.memory import claims
+        from eli.memory import claims, projects
         _built(thoughts._connect())
         _built(sqlite3.connect(str(user_db_path()), timeout=30),
-               emotion_timeline._ensure, claims.ensure_schema, WorkingMemory._ensure_table)
-        return "emotion_events, memory_claims, thoughts, working_memory_pins"
+               emotion_timeline._ensure, claims.ensure_schema, projects.ensure_schema, WorkingMemory._ensure_table)
+        return "emotion_events, memory_claims, projects, thoughts, working_memory_pins"
     _step("user.owned", _user_owned)
 
     def _own_stores():

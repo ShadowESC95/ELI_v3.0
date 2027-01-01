@@ -115,6 +115,16 @@ def _archive_hits(mem: Any, query: str) -> List[Dict[str, Any]]:
         return []
 
 
+def _work_hits(mem: Any, query: str, user_id: str, limit: int) -> List[Dict[str, Any]]:
+    """The person's projects, what they made in ELI's add-ons and the tasks a question is about."""
+    try:
+        from eli.memory.projects import work_hits
+        return work_hits(query, user_id=user_id, limit=limit, db_path=getattr(mem, "db_path", None))
+    except Exception:
+        log.debug("projects and add-on work not searched", exc_info=True)
+        return []
+
+
 def _claim_evidence(c: Dict[str, Any]) -> Dict[str, Any]:
     """A claim as a piece of evidence: scored by the chance it is right (its sureness calibrated on
     what became of such claims, eli/memory/claims.chance) and marked disputed when it is. Not yet
@@ -360,17 +370,20 @@ def retrieve_for_turn(
                   len(raw_hits), len(raw_hits) - added, candidates, added, len(conv_hits), len(actions))
 
     claim_hits = _claim_hits(mem, q, window)
+    work = [] if window else _work_hits(mem, q, user_id, int(conv_limit))
     exact_hits = _exact_token_hits(mem, q, raw_hits, verified_only)
     raw_hits += claim_hits + exact_hits
     searched: Dict[str, Any] = {
         "semantic": len(raw_hits) - len(claim_hits) - len(exact_hits), "exact": len(exact_hits),
-        "claims": len(claim_hits), "window": bool(window)}
+        "claims": len(claim_hits), "work": len(work), "window": bool(window)}
     if len(raw_hits) - len(claim_hits) < _THIN_EVIDENCE:
         archived = _archive_hits(mem, q)
         raw_hits += archived
         searched["archive"] = len(archived)
     else:
         searched["archive"] = None
+
+    raw_hits += work
 
     contradictions: List[Dict[str, Any]] = []
     if rerank and raw_hits:

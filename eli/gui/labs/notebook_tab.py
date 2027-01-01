@@ -5,10 +5,7 @@ from eli.gui.labs._common import *  # noqa: F401,F403
 
 
 class _NotebookTab(QWidget):
-    @property
-    def _DATA_FILE(self) -> Path:
-        from eli.core.paths import adopt_legacy_file, data_dir
-        return adopt_legacy_file(data_dir() / "labs" / "labs_notebook.json", "~/.eli/labs_notebook.json")
+    """The notes of each project (eli/memory/projects.py)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -45,7 +42,6 @@ class _NotebookTab(QWidget):
         rv.addWidget(self._note_title)
         self._note_editor = QTextEdit()
         self._note_editor.setPlaceholderText("Write your project notes here…")
-        self._note_editor.textChanged.connect(self._autosave)
         rv.addWidget(self._note_editor)
         save_btn = QPushButton("Save")
         save_btn.clicked.connect(self._save)
@@ -61,24 +57,26 @@ class _NotebookTab(QWidget):
             self._project_list.addItem(name)
 
     def _on_project_selected(self, name: str):
-        if self._current and self._projects.get(self._current) is not None:
-            self._projects[self._current] = self._note_editor.toPlainText()
-        self._current = name
+        self._save()
+        self._load()
+        self._current = None
         if name in self._projects:
             self._note_editor.setPlainText(self._projects[name])
             self._note_title.setText(name)
+            self._current = name
 
     def _new_project(self):
         name, ok = QInputDialog.getText(self, "New Project", "Project name:")
         if ok and name.strip():
-            name = name.strip()
-            if name not in self._projects:
-                self._projects[name] = ""
+            from eli.memory import projects
+            name = " ".join(name.split())
+            self._save()
+            projects.keep(name)
+            self._load()
             self._refresh_list()
             items = self._project_list.findItems(name, Qt.MatchFlag.MatchExactly)
             if items:
                 self._project_list.setCurrentItem(items[0])
-            self._save()
 
     def _delete_project(self):
         item = self._project_list.currentItem()
@@ -88,26 +86,33 @@ class _NotebookTab(QWidget):
         reply = QMessageBox.question(self, "Delete", f"Delete project '{name}'?",
                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         if reply == QMessageBox.StandardButton.Yes:
-            self._projects.pop(name, None)
+            from eli.memory import projects
             self._current = None
+            projects.drop(name)
+            self._load()
             self._note_editor.clear()
             self._note_title.setText("Select or create a project")
             self._refresh_list()
-            self._save()
-
-    def _autosave(self):
-        if self._current:
-            self._projects[self._current] = self._note_editor.toPlainText()
 
     def _save(self):
-        self._autosave()
+        """Keep the open project's notes, when they were changed here."""
+        if not self._current:
+            return
+        notes = self._note_editor.toPlainText()
+        if notes == self._projects.get(self._current):
+            return
+        from eli.memory import projects
         try:
-            self._DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-            self._DATA_FILE.write_text(json.dumps(self._projects, indent=2), encoding="utf-8")
+            projects.keep(self._current, notes=notes)
+            self._projects[self._current] = notes
         except Exception as ex:
-            log.debug(f"[Notebook] save error: {ex}")
+            QMessageBox.warning(self, "Notebook", f"The notes could not be saved: {ex}")
+            log.warning("notes of %r not saved", self._current, exc_info=True)
+
+    def hideEvent(self, event):
+        self._save()
+        super().hideEvent(event)
 
     def _load(self):
-        from eli.utils.jsonio import read_json_dict
-        self._projects = read_json_dict(self._DATA_FILE)
-
+        from eli.memory import projects
+        self._projects = {name: p["notes"] for name, p in projects.kept().items()}

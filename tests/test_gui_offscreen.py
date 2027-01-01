@@ -531,26 +531,6 @@ def test_natural_speech_starts_with_the_voice_engines_own_voice_and_keeps_one_th
     assert get_active_voice() == NATURAL_PREFIX + "ryan"
 
 
-def test_notebook_and_workspaces_read_their_store_with_the_shared_reader(tmp_path):
-    """Each read its JSON file with a reader of its own, which took a file holding a list as the
-    store itself; the shared reader (eli/utils/jsonio) gives the object in the file or an empty one."""
-    import json
-    from types import SimpleNamespace
-    from eli.gui.labs.notebook_tab import _NotebookTab
-    from eli.gui.labs.workspaces_tab import _WorkspacesTab
-    for tab, field in ((_NotebookTab, "_projects"), (_WorkspacesTab, "_workspaces")):
-        store = tmp_path / f"{field}.json"
-        holder = SimpleNamespace(_DATA_FILE=store, **{field: {}})
-        tab._load(holder)
-        assert getattr(holder, field) == {}
-        store.write_text(json.dumps({"Sample": {"note": "kept"}}), encoding="utf-8")
-        tab._load(holder)
-        assert getattr(holder, field) == {"Sample": {"note": "kept"}}
-        store.write_text(json.dumps(["not", "a", "store"]), encoding="utf-8")
-        tab._load(holder)
-        assert getattr(holder, field) == {}
-
-
 def test_the_model_catalogue_offers_every_job_and_fetches_one_after_the_other(qapp, tmp_path, monkeypatch):
     """Settings ▸ Models and the start-up window offer every job's models from ELI's catalogue, one recommended for each; what
     is on this computer is used, not fetched again, and one too big for it is shown, not offered."""

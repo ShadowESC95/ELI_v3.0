@@ -5,10 +5,7 @@ from eli.gui.labs._common import *  # noqa: F401,F403
 
 
 class _WorkspacesTab(QWidget):
-    @property
-    def _DATA_FILE(self) -> Path:
-        from eli.core.paths import adopt_legacy_file, data_dir
-        return adopt_legacy_file(data_dir() / "labs" / "labs_workspaces.json", "~/.eli/labs_workspaces.json")
+    """The projects (eli/memory/projects.py) with what each opens and starts."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -145,6 +142,7 @@ class _WorkspacesTab(QWidget):
             self._ws_list.addItem(name)
 
     def _on_ws_selected(self, name: str):
+        self._load()
         if name not in self._workspaces:
             return
         ws = self._workspaces[name]
@@ -230,11 +228,10 @@ class _WorkspacesTab(QWidget):
             providers = capture_all()
         except Exception:
             providers = {}
-        rec = self._workspaces.get(name, {})
+        rec = self._workspaces.setdefault(name, {})
         rec["last_state"] = {"active_tab": active_tab, "saved_at": datetime.now().isoformat(),
                              "providers": providers}
-        self._workspaces[name] = rec
-        self._save()
+        self._keep(name, last_state=rec["last_state"])
         self._show_state(rec)
         extra = f", {len(providers)} component state(s)" if providers else ""
         self._activate_log.append(f"Saved state for '{name}' (tab: {active_tab or '—'}{extra}).")
@@ -318,15 +315,11 @@ class _WorkspacesTab(QWidget):
         name, ok = QInputDialog.getText(self, "New Workspace", "Workspace name:")
         if ok and name.strip():
             name = name.strip()
-            self._workspaces[name] = {
-                "description": "", "paths": [], "commands": [], "notes": "",
-                "memory_tag": f"project.{name.lower().replace(' ', '_')}",
-            }
+            self._keep(name)
             self._refresh_list()
             items = self._ws_list.findItems(name, Qt.MatchFlag.MatchExactly)
             if items:
                 self._ws_list.setCurrentItem(items[0])
-            self._save()
 
     def _del_ws(self):
         item = self._ws_list.currentItem()
@@ -336,27 +329,21 @@ class _WorkspacesTab(QWidget):
         reply = QMessageBox.question(self, "Delete", f"Delete workspace '{name}'?",
                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         if reply == QMessageBox.StandardButton.Yes:
-            self._workspaces.pop(name, None)
+            from eli.memory import projects
+            projects.drop(name)
+            self._load()
             self._refresh_list()
-            self._save()
 
     def _save_current(self):
         item = self._ws_list.currentItem()
         if not item:
             return
         name = item.text()
-        prev = self._workspaces.get(name, {})
-        self._workspaces[name] = {
-            "description": self._ws_desc.text(),
-            "paths": [p for p in self._ws_paths.toPlainText().splitlines() if p.strip()],
-            "commands": [c for c in self._ws_cmds.toPlainText().splitlines() if c.strip()],
-            "memory_tag": self._ws_memtag.text().strip() or f"project.{name.lower().replace(' ', '_')}",
-            "notes": self._ws_notes.toPlainText(),
-            "last_saved": datetime.now().isoformat(),
-        }
-        if prev.get("last_state"):
-            self._workspaces[name]["last_state"] = prev["last_state"]
-        self._save()
+        from eli.memory.projects import tag_of
+        self._keep(name, description=self._ws_desc.text(), notes=self._ws_notes.toPlainText(),
+                   paths=[p for p in self._ws_paths.toPlainText().splitlines() if p.strip()],
+                   commands=[c for c in self._ws_cmds.toPlainText().splitlines() if c.strip()],
+                   memory_tag=self._ws_memtag.text().strip() or tag_of(name))
 
     def _activate(self):
         item = self._ws_list.currentItem()
@@ -407,14 +394,16 @@ class _WorkspacesTab(QWidget):
             except Exception as ex:
                 self._activate_log.append(f"    Error: {ex}")
 
-    def _save(self):
+    def _keep(self, name: str, **fields):
+        from eli.memory import projects
         try:
-            self._DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-            self._DATA_FILE.write_text(json.dumps(self._workspaces, indent=2), encoding="utf-8")
+            projects.keep(name, **fields)
         except Exception as ex:
-            log.debug(f"[Workspaces] save error: {ex}")
+            self._activate_log.append(f"The project could not be saved: {ex}")
+            log.warning("project %r not saved", name, exc_info=True)
+        self._load()
 
     def _load(self):
-        from eli.utils.jsonio import read_json_dict
-        self._workspaces = read_json_dict(self._DATA_FILE)
+        from eli.memory import projects
+        self._workspaces = projects.kept()
 

@@ -807,8 +807,12 @@ class TabsMixin:
         def make():
             from eli.core.paths import user_db_path
             from eli.gui.labs.memory_conversations_tab import _MemoryAndConversationsTab
+            from eli.gui.tabs.known_tab import KnownTab
             memory = getattr(self, "_memory", None) or getattr(self, "memory", None)
-            return _MemoryAndConversationsTab(memory_adapter=memory, db_path=str(user_db_path()))
+            pages = QTabWidget()
+            pages.addTab(KnownTab(), "What ELI knows")
+            pages.addTab(_MemoryAndConversationsTab(memory_adapter=memory, db_path=str(user_db_path())), "Conversations and memories")
+            return pages
         self._memory_widget = self._add_tab("🧠 Memory", make)
 
     def create_labs_tab(self):
