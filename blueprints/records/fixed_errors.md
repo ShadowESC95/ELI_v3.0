@@ -5,6 +5,25 @@ more. For something that is wrong now, see `../common_errors_and_fixes.md`.
 
 ---
 
+## A plain question gets "Which sum?" or a report on the speech engine (small models)
+
+**Symptom (up to 3.0.204):** with a small model "what is the capital of France?" was answered "Which sum? Give it to me in
+figures.", and "what is the chemical symbol for gold?" with which speech engine was loaded.
+**Cause:** the model chose the calculator for a question that holds no sum; and an agent that looks for "mic" found it inside
+"chemical".
+**Fix (3.0.205):** the calculator is used only when the message holds a sum or tells ELI to work one out, and the agents
+look for words, not letters inside them.
+
+---
+
+## A file is "opened" on a computer without a screen
+
+**Symptom (up to 3.0.204):** on a server, or logged in from elsewhere, ELI said it had opened a file or a page; the program
+it was handed to had crashed for want of a screen, and its crash record could fill the disk.
+**Fix (3.0.205):** where there is no screen ELI starts nothing. It says where the file is, and not that it is open.
+
+---
+
 ## ELI offered commands, but Run and Dismiss never came up
 
 **Symptom (up to 3.0.201):** ELI listed commands and asked to run them; no buttons appeared, "run" did only the first, and
@@ -643,10 +662,10 @@ The **AppImage** is the easiest path: it brings its own Python 3.12 and every Qt
 Arch's own is needed. Take `ELI_v2-<version>-x86_64.AppImage` from the
 [latest release](https://github.com/ShadowESC95/ELI_v2.0/releases/latest), then:
 ```bash
-U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.204
-wget "$U/ELI_v3-3.0.204-x86_64.AppImage"
-chmod +x ELI_v3-3.0.204-x86_64.AppImage
-./ELI_v3-3.0.204-x86_64.AppImage
+U=https://github.com/ShadowESC95/ELI_v3.0/releases/download/v3.0.205
+wget "$U/ELI_v3-3.0.205-x86_64.AppImage"
+chmod +x ELI_v3-3.0.205-x86_64.AppImage
+./ELI_v3-3.0.205-x86_64.AppImage
 ```
 **Run it directly** (as above) so it FUSE-mounts in place: `--appimage-extract-and-run` unpacks several GB
 into `/tmp`, which fails with `libz.so.1: file too short` when `/tmp` is a small `tmpfs`. If you launch it
