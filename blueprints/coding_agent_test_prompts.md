@@ -105,7 +105,7 @@ Plain "write a python function/script to <…>" routes to the lighter `GENERATE_
 
 ## Known limits to keep in mind while testing
 - Solution quality scales with the local model; the engine's *machinery* is fixed.
-- Single-file solving only (no multi-file projects yet).
+- `CODE_SOLVE` writes one file; a project of several files is `GENERATE_PROJECT`'s.
 - Execution verification is Python-deepest; other languages need their interpreter.
-- `CODE_SOLVE` is an explicit action — it is **not** auto-routed from free chat yet,
-  so drive it via Option A/B above rather than typing a request in the chat box.
+- Only the phrasings above reach `CODE_SOLVE` from the chat by rule; the Coding tab, and options A and B, reach it
+  always.

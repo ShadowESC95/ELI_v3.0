@@ -14,7 +14,7 @@ no database, and nothing for ELI's author to own.
 2. Put `index.json` at the root and plugin sources under `plugins/`.
 3. Settings → Pages → deploy from `main` / root.
 4. Your registry URL is `https://<user>.github.io/eli-registry/index.json`.
-5. In ELI: **Settings ▸ 🛒 Marketplace ▸ Sources**, add that URL.
+5. In ELI: the **Extensions** tab ▸ **Sources**, add that URL.
 
 That is the whole marketplace. A website for browsing is optional and separate — it
 can render the same `index.json`, but it must never install anything itself; it hands

@@ -1,6 +1,6 @@
 {
   "_note": "Authoritative tier defaults for key issuance and checkout copy.",
-  "_pricing_status": "Prices as sold on https://geteli.tech (euro, VAT included), each paid once. Pro and Enterprise are not sold on the website: price on request.",
+  "_pricing_status": "To be confirmed: the website shows no price for now. The figures below are the last ones (euro, VAT included), each paid once. Pro and Enterprise: price on request.",
   "tiers": {
     "trial": {
       "label": "Trial",

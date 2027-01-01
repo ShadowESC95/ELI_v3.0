@@ -5,7 +5,7 @@ store integration before you rotate to a real signing keypair.
 
 | File | Purpose |
 |---|---|
-| [tier_policy.example.json](../config/licensing/tier_policy.example.json) | Checkout SKU / URL placeholders |
+| [tier_policy.example.json](../../config/licensing/tier_policy.example.json) | Checkout SKU / URL placeholders |
 | [webhook_order.example.json](webhook_order.example.json) | Sample payment webhook payload |
 | [sample_fulfillment_email.txt](sample_fulfillment_email.txt) | What `fulfill_order.py` prints |
 | [sample_license_key.txt](sample_license_key.txt) | Example `ELIV3-…` key (dev keypair only) |
@@ -57,4 +57,4 @@ Lemon Squeezy / Gumroad / Stripe
   → email key + EULA link to buyer
 ```
 
-See [docs/STORE.md](../docs/STORE.md) for the full store workflow.
+See [docs/STORE.md](../../docs/STORE.md) for the full store workflow.

@@ -45,15 +45,11 @@
 
 > **Headline metrics are GSM8K accuracy and seconds/question.** The answer-length and est-tok/s columns are a rough reasoning-verbosity proxy only, *not* a clean throughput measure: ELI strips `<think>` from the Qwen3 answers (so their visible length is the post-reasoning answer), whereas R1-distill's trace is retained — so those two columns are **not directly comparable across models**. The real per-token cost is captured by seconds/question.
 
-![quality](model_bakeoff_assets/native_quality.png)
-
-![speed](model_bakeoff_assets/native_speed.png)
-
 ### 4.2 Quality vs. speed
-![qvs](model_bakeoff_assets/native_quality_vs_speed.png)
+The most accurate model was also the slowest by far: see the table above.
 
 ### 4.3 Reasoning verbosity
-![gen](model_bakeoff_assets/native_gen_length.png)
+See the last column of the table above.
 
 ### 4.4 Efficiency
 

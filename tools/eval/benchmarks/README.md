@@ -102,9 +102,10 @@ npx promptfoo@latest eval && npx promptfoo@latest view
 ## 3. What you already have
 
 - **In-house regression board** — `tools/eval/run_eval.py` (router + executor + engine,
-  93 cases) with trend tracking in `artifacts/eval/history/trend.jsonl`.
+  105 cases) with trend tracking in `artifacts/eval/history/trend.jsonl`.
 - **Model-swap smoke** — `tools/eval/model_swap_smoke.py` ("did this model break anything?").
-- **Runtime profiler / coverage** — `tools/eval/profile_runtime.py` (which actions/agents fire).
+- **Replay of real questions** — `tools/eval/replay.py` (right, abstained or confidently wrong, before and after a change).
+- **Runtime profiler** — `tools/eval/profile_runtime.py` (which actions/agents fire).
 - **Test report** — `tools/run_test_report.py` → `artifacts/test_report.md`.
 
 The benchmarks here add the **external, comparable** numbers on top of those

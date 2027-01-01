@@ -37,7 +37,7 @@ as what is strong. What was written at one date and kept for the history (sessio
   adapter.
 - **[inference_and_hardware.md](inference_and_hardware.md)**,
   **[adaptive_inference_governor.md](adaptive_inference_governor.md)**,
-  **[model_runtime_policy.md](model_runtime_policy.md)**: running a model on the computer there is.
+  **[model_runtime_policy.md](../docs/model_runtime_policy.md)**: running a model on the computer there is.
 - **[perception.md](perception.md)**, **[voice_cloning_pipeline.md](voice_cloning_pipeline.md)**: hearing, speaking,
   seeing, and controlling programs.
 - **[runtime_planning_world.md](runtime_planning_world.md)**: ELI's own work, goals, plugins and its world.

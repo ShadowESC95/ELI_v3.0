@@ -159,19 +159,12 @@ does not provide cloud AI and does not phone home to geteli.
 Community plugins and MCPs make ELI more capable **on the PC**. They complement — but do
 not replace — the mobile companion or PWA. See [`docs/MARKETPLACE.md`](../../docs/MARKETPLACE.md).
 
-## Relation to `~/Desktop/ELIMobile`
-
-The old **ELIMobile** folder mixed a stale Toga Android prototype with an Expo app.
-**Only the Expo client lives here (v3).** The Toga `android_app/` path was dropped (wrong
-port, wrong `/chat` route, no token auth).
-
 ## Roadmap
 
 - [ ] QR scanner for Connect tab links
 - [ ] Offline / unreachable UI when away from home LAN
 - [ ] Voice in → `/v1/voice/stt`
 - [ ] Voice out → `/v1/voice/tts` with background audio
-- [ ] Deep link scheme `elicompanion://` from Connect QR
 - [ ] Tablet split layout (settings + chat)
 
 ## License

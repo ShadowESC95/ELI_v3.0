@@ -7,8 +7,8 @@ ship inference or models — your PC still runs ELI.
 |------|---------|
 | [`mobile/`](mobile/README.md) | **ELI Mobile Companion** — optional Expo shell for phones/tablets |
 
-**Recommended for most users:** the built-in [PWA dashboard](../api/static/) (no install).
-See [`docs/SERVER_AND_WEB_APP.md`](../docs/SERVER_AND_WEB_APP.md).
+**Recommended for most users:** the built-in
+[PWA dashboard](../docs/SERVER_AND_WEB_APP.md) (no install).
 
 The native companion is for users who want a home-screen app, haptics, or a sideloaded APK —
 without Play Store / App Store accounts or publisher telemetry.
