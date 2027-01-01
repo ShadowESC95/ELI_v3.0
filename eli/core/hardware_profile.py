@@ -755,7 +755,7 @@ def _is_integrated_gpu_name(name: str, vendor: str = "") -> bool:
         return True
     if v == "intel" or any(k in low for k in ("intel", "iris", "uhd")):
         return "arc" not in low
-    if v == "amd" or any(k in low for k in ("amd", "radeon", "ati", "vega")):
+    if v == "amd" or any(k in low for k in ("amd", "radeon", "vega")) or re.search(r"\bati\b", low):
         return not _is_discrete_gpu_name(name)
     if v == "qualcomm" or any(k in low for k in ("qualcomm", "adreno", "snapdragon", "hexagon")):
         return True

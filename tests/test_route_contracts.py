@@ -285,3 +285,12 @@ def test_the_models_own_choice_is_held_to_the_same(tmp_path):
     assert not has_what_it_needs(said, {"action": "WEB_SEARCH", "args": {"query": str(tmp_path)}})
     assert cannot_take("run git log | grep fix", {"action": "OPEN_FILE_SYSTEM", "args": {"path": "git log | grep fix"}})
     assert not cannot_take("open the notes", {"action": "OPEN_FILE_SYSTEM", "args": {"path": "notes"}})
+
+
+def test_a_question_that_holds_no_sum_is_not_a_calculation():
+    """A 4B model chose the calculator for the capital of France, and the person was asked "Which sum?"."""
+    from eli.execution.route_contracts import has_what_it_needs
+    assert not has_what_it_needs("what is the capital of France?", {"action": "CALCULATE", "args": {}})
+    assert not has_what_it_needs("what is the chemical symbol for gold?", {"action": "CALCULATE", "args": {"sum": "1"}})
+    assert has_what_it_needs("what is 12 times 9?", {"action": "CALCULATE", "args": {"sum": "12*9"}})
+    assert has_what_it_needs("do a sum for me", {"action": "CALCULATE", "args": {}}), "told to, it asks which"

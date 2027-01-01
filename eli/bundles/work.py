@@ -84,6 +84,12 @@ def offer() -> List[str]:
     return sorted(_offered)
 
 
+def in_words() -> List[str]:
+    """What the add-ons here can be asked for, as lines for "what can you do?"; [] when none offers work."""
+    lines = [f"- {said['about'][1]}" + (f": {said['about'][2][0]}" if said["about"][2] else "") for _b, _w, said in _offered.values()]
+    return ["Work your add-ons do when you ask me:", *sorted(lines), "", "Everything else I can do:"] if lines else []
+
+
 def _start(action: str, args: Dict[str, Any]) -> Dict[str, Any]:
     """Start the work as a background job, or say why it cannot be."""
     from eli.bundles import discover, entitled
@@ -179,4 +185,4 @@ def _stop_all() -> None:
         terminate_tree(program)
 
 
-__all__ = ["offer", "run"]
+__all__ = ["in_words", "offer", "run"]

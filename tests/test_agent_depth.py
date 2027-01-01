@@ -113,3 +113,12 @@ def test_multi_hop_facts_are_written_dated_the_way_one_hop_facts_are(monkeypatch
     r = KnowledgeGraphAgent().run("when does the harbour club meet", {"action": "CHAT"}, "s", "u")
     assert written == [("Harbour Club", "meets_on", "Tuesdays", 1700000000.0)]
     assert "(as of 1700000000.0)" in str(r.data)
+
+
+@pytest.mark.parametrize("q, asked", [
+    ("what is the chemical symbol for gold?", False), ("why did the comic win an economic prize?", False),
+    ("is your mic on?", True), ("which voice are you speaking with?", True)])
+def test_the_voice_agent_hears_words_not_letters_inside_them(q, asked):
+    """"mic" is in "chemical": a question about gold was answered with the state of the speech engine."""
+    data = VoiceAgent().run(q, {"action": "CHAT"}, "s", "u").data or {}
+    assert bool(data.get("skipped")) is not asked

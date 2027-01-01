@@ -63,6 +63,12 @@ def _ended(started: dict) -> dict:
     return get_background_tasks().wait(started["job_id"], timeout=60)
 
 
+def test_what_an_add_on_can_be_asked_for_is_told_first(kiln):
+    from eli.execution.executor_enhanced import execute
+    told = execute("LIST_CAPABILITIES", {})["content"]
+    assert "- Fire a pot in Kiln: “fire a tall pot in Kiln”" in told.split("Everything else")[0]
+
+
 def test_an_add_ons_work_is_an_action_of_elis_while_the_add_on_is_here(kiln):
     from eli.execution.executor_enhanced import SUPPORTED_ACTIONS
     assert {"KILN_POT", "KILN_GLAZE", "KILN_CRACK"} <= set(SUPPORTED_ACTIONS)

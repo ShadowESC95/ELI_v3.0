@@ -2521,7 +2521,8 @@ def _execute_impl(action: str, args: Optional[Dict[str, Any]] = None) -> Dict[st
         head = (f"{len(capabilities)} actions in my code; {_worked} {'has' if _worked == 1 else 'have'} worked on this machine"
                 + (f", {status['unavailable']} cannot run here" if status.get("unavailable") else "")
                 + ", the rest have not been tried here yet.")
-        msg = head + "\n" + "\n".join(lines)
+        from eli.bundles.work import in_words
+        msg = "\n".join([head, *in_words(), *lines])
         return {"ok": True, "action": a, "count": len(capabilities), "capabilities": capabilities,
                 "capability_report": public_actions, "content": msg, "response": msg}
 

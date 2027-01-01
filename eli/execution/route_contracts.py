@@ -331,8 +331,12 @@ _NAMES_A_TIME = re.compile(
 def has_what_it_needs(text: Any, intent: Any) -> bool:
     """Whether the model's choice of action has anything to act on, and can act on what it has (cannot_take).
     Chosen for "clock off", an alarm had no time, and the person was told "No duration or time specified" for
-    something never asked."""
+    something never asked. A sum is in the message or nowhere (one figure is none): chosen for "what is the capital of France?", the calculator
+    asked "Which sum?"."""
+    from eli.runtime.command_splitter import instruction, sentences
     action = str((intent or {}).get("action") or "") if isinstance(intent, dict) else ""
+    if action == "CALCULATE" and not re.search(r"[^\d\s.,]", str((intent.get("args") or {}).get("sum") or "")) and not any(map(instruction, sentences(str(text or "")))):
+        return False
     return (action not in _NEEDS_A_TIME or bool(_NAMES_A_TIME.search(str(text or "")))) and not cannot_take(text, intent)
 
 

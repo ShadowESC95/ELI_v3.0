@@ -656,6 +656,12 @@ class DispatchResult:
 from eli.core.confidence import confidence_label as _confidence_label
 
 
+def _says(text: str, *openings: str, whole: Tuple[str, ...] = ()) -> bool:
+    """Whether a word of the text begins with one of `openings`, or is one of `whole`. Looked for anywhere in it, "mic" was
+    in "chemical", and a question about gold was answered with the state of the speech engine."""
+    return bool(re.search(r"\b(?:" + "|".join([*map(re.escape, openings), *(re.escape(w) + r"\b" for w in whole)]) + ")", text))
+
+
 def _query_is_grounded(user_input: str, action: str) -> bool:
     """Delegate to the canonical single-source-of-truth in eli.core.grounding."""
     try:
@@ -1238,10 +1244,8 @@ class HabitAgent(_BaseAgent):
             session_id: str, user_id: str) -> AgentResult:
         t0 = time.perf_counter()
         low = (user_input or "").lower()
-        if not any(x in low for x in (
-            "habit", "automat", "routine", "schedule", "every", "always",
-            "pattern", "open", "spotify", "morning", "daily", "suggest"
-        )):
+        if not _says(low, "habit", "automat", "routine", "schedule", "every", "always",
+                     "pattern", "open", "spotify", "morning", "daily", "suggest"):
             action = (intent.get("action") or "").upper()
             if action not in ("OPEN_APP",):
                 return AgentResult(agent=self.name, ok=True, confidence=0.0,
@@ -1286,9 +1290,8 @@ class SelfImprovementAgent(_BaseAgent):
         t0 = time.perf_counter()
         low = (user_input or "").lower()
         action = (intent.get("action") or "").upper()
-        relevant = action in ("SELF_ANALYZE", "SELF_IMPROVE", "SELF_PATCH", "MORNING_REPORT") or any(
-            x in low for x in ("improve", "failure", "error", "fix", "suggest", "learn")
-        )
+        relevant = action in ("SELF_ANALYZE", "SELF_IMPROVE", "SELF_PATCH", "MORNING_REPORT") or _says(
+            low, "improve", "failure", "error", "fix", "suggest", "learn")
         if not relevant:
             return AgentResult(agent=self.name, ok=True, confidence=0.0,
                                data={"skipped": True})
@@ -1570,10 +1573,8 @@ class VoiceAgent(_BaseAgent):
     def run(self, user_input: str, intent: Dict[str, Any],
             session_id: str, user_id: str) -> AgentResult:
         low = (user_input or "").lower()
-        if not any(x in low for x in ("voice", "speak", "tts", "speech", "mic",
-                                       "listen", "stt", "hear", "whisper", "piper",
-                                       "microphone", "wake word", "voice mode",
-                                       "are you listening", "talk to you")):
+        if not _says(low, "voice", "speak", "tts", "speech", "listen", "stt", "whisper", "piper", "microphone", "wake word",
+                     "talk to you", whole=("mic", "mics", "hear", "hearing")):
             return AgentResult(agent=self.name, ok=True, confidence=0.0,
                                data={"skipped": True})
         t0 = time.perf_counter()
@@ -2553,14 +2554,14 @@ class FileCodeAgent(_BaseAgent):
                 _query_is_grounded(user_input, action)
                 or bool(_code_terms)
                 or bool(_named_files)
-                or any(x in low for x in (
+                or _says(low,
                     "file", "code", "which file", "which files", "where is",
                     "memory", "prompt", "response", "loop", "pipeline",
                     "broker", "orchestrator", "agent", "agents",
                     "router", "executor", "gguf", "inference",
                     "proactive", "daemon", "path", "paths", "db", "database",
                     "table", "tables", "wiring", "runtime", "cognition",
-                ))
+                )
             )
 
             if not relevant:
