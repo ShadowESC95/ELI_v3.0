@@ -19,13 +19,8 @@ BP="$ROOT/blueprints"
 command -v pandoc >/dev/null || { echo "pandoc required" >&2; exit 1; }
 command -v xelatex >/dev/null || { echo "xelatex required" >&2; exit 1; }
 
-VERSION="$(grep -E '^version' "$ROOT/pyproject.toml" | head -1 | awk -F'"' '{print $2}')"
-DATE="$(date +'%B %Y')"
-
-FONT_ARGS=()
-FONTS="$(fc-list 2>/dev/null || true)"
-case "$FONTS" in *DejaVuSansMono*) FONT_ARGS+=(-V monofont="DejaVu Sans Mono" -V monofontoptions="Scale=0.85") ;; esac
-case "$FONTS" in *DejaVuSerif*) FONT_ARGS+=(-V mainfont="DejaVu Serif" -V mainfontoptions="Scale=0.92") ;; esac
+# shellcheck source=scripts/pdf_look.sh
+source "$ROOT/scripts/pdf_look.sh"
 
 # Composite sources that only exist inside a combined PDF — never build standalone.
 SKIP_STEMS=" what_eli_is what_eli_can_do "
@@ -46,13 +41,8 @@ for md in "$BP"/*.md; do
   title="ELI — $(title_from_stem "$stem")"
   pandoc "$md" -o "$BP/$stem.pdf" \
     ${READ_ARGS[@]+"${READ_ARGS[@]}"} \
-    --pdf-engine=xelatex \
-    --lua-filter="$ROOT/scripts/pandoc_pdf_glyphs.lua" \
-    ${FONT_ARGS[@]+"${FONT_ARGS[@]}"} \
-    -V geometry:margin=0.9in -V fontsize=10pt -V documentclass=article \
-    -V colorlinks=true -V linkcolor=blue -V urlcolor=blue \
-    --toc --toc-depth=2 \
-    -V title="$title" -V subtitle="ELI v$VERSION" -V date="$DATE" 2>/dev/null \
+    ${LOOK_ARGS[@]+"${LOOK_ARGS[@]}"} \
+    -V title="$title" 2>/dev/null \
     && { echo "[OK] $stem.pdf"; built=$((built+1)); } \
     || echo "[WARN] $stem.pdf failed (kept previous)" >&2
 done

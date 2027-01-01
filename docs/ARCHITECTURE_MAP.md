@@ -1,7 +1,7 @@
 # ELI v3 — architecture map
 
 **Read this before adding anything.** Measured from the **v3** tree at
-3.0.203; the sizes are kept by `tools/refresh_doc_metrics.py`.
+3.0.204; the sizes are kept by `tools/refresh_doc_metrics.py`.
 
 > The layout is v3's own: `kernel/stages/`, `gui/main_window/`, `execution/effectors/`, `execution/routing/`.
 

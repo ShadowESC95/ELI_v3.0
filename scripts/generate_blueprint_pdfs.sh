@@ -10,8 +10,8 @@ BP="$ROOT/blueprints"
 command -v pandoc >/dev/null || { echo "pandoc required" >&2; exit 1; }
 command -v xelatex >/dev/null || { echo "xelatex required" >&2; exit 1; }
 
-VERSION="$(grep -E '^version' "$ROOT/pyproject.toml" | head -1 | awk -F'"' '{print $2}')"
-DATE="$(date +'%B %Y')"
+# shellcheck source=scripts/pdf_look.sh
+source "$ROOT/scripts/pdf_look.sh"
 
 # Cover mark. The shipped manuals carried no ELI branding at all — a reader who
 # downloaded one had nothing tying it to the app. pandoc's `titlegraphic` is
@@ -36,12 +36,8 @@ pdf() { # pdf <out.pdf> <title> <src.md...>
   for f in "$@"; do [ -f "$f" ] || { echo "missing source: $f" >&2; exit 1; }; done
   pandoc "$@" -o "$out" \
     -f markdown+gfm_auto_identifiers-tex_math_dollars-raw_tex --resource-path="$BP" \
-    --pdf-engine=xelatex \
-    ${TITLE_ARGS[@]+"${TITLE_ARGS[@]}"} \
-    -V geometry:margin=0.9in -V fontsize=10pt -V documentclass=article \
-    -V colorlinks=true -V linkcolor=blue -V urlcolor=blue \
-    --toc --toc-depth=2 \
-    -V title="$title" -V subtitle="ELI v$VERSION" -V date="$DATE"
+    ${TITLE_ARGS[@]+"${TITLE_ARGS[@]}"} ${LOOK_ARGS[@]+"${LOOK_ARGS[@]}"} \
+    -V title="$title"
   echo "[OK] $out"
 }
 

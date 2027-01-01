@@ -67,7 +67,7 @@ GitHub makes them: `docs/RELEASE_PIPELINE.md`.
 | `run_tests.sh` | ELI's tests: `full`, `claims`, `imports`, `fast`, `html` |
 | `eli_diagnose.sh` | How three messages are read and which actions ELI has. Changes nothing. `scripts/eli_env.py hardware` and `status` report on the computer and the installation |
 | `scripts/coverage_full.sh` | What the tests cover |
-| `scripts/generate_blueprint_pdfs.sh`, `generate_all_blueprint_pdfs.sh` | The manuals as PDFs; every blueprint's PDF |
+| `scripts/generate_blueprint_pdfs.sh`, `generate_all_blueprint_pdfs.sh`, `pdf_look.sh` | The manuals as PDFs; every blueprint's PDF; the fonts and symbols both use |
 | `scripts/install_git_hooks.sh`, `new_worktree.sh` | For working on ELI's code: the commit checks; a second checkout |
 
 ## Environment variables
