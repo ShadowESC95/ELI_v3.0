@@ -40,7 +40,7 @@ A client that never says hello is a version 1 client and gets exactly what versi
 
 Version 2's capabilities, as `GET /v1/world/protocol` lists them: `world-state`, `room-events`,
 `scene`, `say`, `building`, `undo`, `own-room`, `mind`, `props`, `pictures`, `models`, `games`,
-`thoughts`, `books`, `evidence`, `kept-records`, `asks`.
+`thoughts`, `books`, `evidence`, `kept-records`, `asks`, `visits`.
 
 ## Routes
 
@@ -57,7 +57,7 @@ empty in a member's message, and the owner's pictures and books are not found fo
 | `GET /v1/world/protocol` | Versions and capabilities | any |
 | `GET /v1/world/state?version=N` | One snapshot | 1 |
 | `WS /v1/world/ws` | The snapshot again whenever it changes; `hello`, `vr_event` from the client | 1 |
-| `POST /v1/world/event` | A listed client event (a session started, a room entered) | 1 |
+| `POST /v1/world/event` | A listed client event (a session started, a room entered); with the capability `visits`, a visit made while ELI was closed (`vr_visit`), filed under when it was and only once | 1 |
 | `POST /v1/world/scene` | What the user and ELI can see now | 2 |
 | `POST /v1/world/say` | A sentence from inside the world: a turn of conversation, or building | 2 |
 | `POST /v1/world/edit` | The user moving or changing a thing by hand | 2 |

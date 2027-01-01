@@ -103,3 +103,24 @@ def test_every_eli_process_on_the_data_folder_sees_the_body(monkeypatch):
     assert "standing in the Workshop" in other.context_block()
     other.forget()
     assert embodiment.live() is None
+
+
+def test_a_visit_made_while_eli_was_closed_is_filed_under_when_it_was(monkeypatch):
+    """ELI VR told ELI of a visit only over the live link: one made while ELI was closed was never known."""
+    import pytest
+    from eli.world import spatial_feed
+    kept = _quiet(monkeypatch)
+    now = _clock(monkeypatch)
+    visit = {"surface": "eli_vr", "session": "eli-vr-closed", "started": now["t"] - 90_000, "ended": now["t"] - 88_800,
+             "headset": True, "rooms": ["Core Room", "Workshop"]}
+    assert "visits" in spatial_feed.CAPABILITIES[2]
+    spatial_feed.record_client_event("vr_visit", "", visit)
+    spatial_feed.record_client_event("vr_visit", "", visit)
+    found = [s for s in embodiment.sessions_between(now["t"] - 90_000, now["t"] - 88_000) if s["session"] == "eli-vr-closed"]
+    assert len(found) == 1 and found[0]["ended"] == visit["ended"] and found[0]["rooms"] == visit["rooms"]
+    assert len(kept) == 1, "told twice, remembered once"
+    assert "ELI VR (headset) while ELI was closed" in kept[0][1] and "20 minutes, in Core Room, Workshop." in kept[0][1]
+    assert embodiment.present() == [], "nobody is here now"
+    for wrong in ({}, {**visit, "started": "x"}, {**visit, "started": now["t"] + 60, "ended": now["t"] + 90}):
+        with pytest.raises(ValueError):
+            spatial_feed.record_client_event("vr_visit", "", wrong)

@@ -49,7 +49,7 @@ MESSAGE_TYPE = "eli_world_state"
 CAPABILITIES = {
     1: ("world-state", "room-events"),
     2: ("world-state", "room-events", "scene", "say", "building", "undo", "own-room", "mind", "props", "pictures",
-        "models", "games", "thoughts", "books", "evidence", "kept-records", "asks"),
+        "models", "games", "thoughts", "books", "evidence", "kept-records", "asks", "visits"),
 }
 KEPT_RECORDS = "kept-records"
 MESSAGE_BYTES = 1 << 20
@@ -73,6 +73,7 @@ CLIENT_EVENTS = frozenset({
     "vr_session_ended",
     "vr_room_entered",
     "vr_user_spoke",
+    "vr_visit",
 })
 _SUMMARY_MAX = 200
 _PAYLOAD_MAX = 2000
@@ -324,6 +325,10 @@ def record_client_event(event_type: str, summary: str = "",
     payload = payload or {}
     if len(json.dumps(payload, default=str)) > _PAYLOAD_MAX:
         raise ValueError("spatial event payload is too large")
+    if event_type == "vr_visit":        # one made while ELI was closed: on record, nothing happening now
+        from eli.world import embodiment
+        embodiment.visited(payload)
+        return
     if event_type == "vr_session_ended":
         from eli.world import embodiment
         if who and who.get("session"):

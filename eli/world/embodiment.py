@@ -36,6 +36,7 @@ for FRESH_SECONDS; it ends at the last moment it was seen.
 
     present()                 the bodies here now
     end(surface, session, why)  a session over: its client said so, or its link closed
+    visited(visit)            one made while ELI was closed, told by the client later
     sessions_between(a, b)    the sessions that overlap a period, for recall
 """
 from __future__ import annotations
@@ -114,6 +115,7 @@ BODY_NAMES = {"eli_vr": "ELI VR", "spatial_client": "a spatial client"}
 
 PRESENCE_FILE = "presence.json"
 SESSIONS_FILE = "sessions.jsonl"
+ELI_CLOSED = "ELI was closed"
 _presence_lock = threading.RLock()
 
 
@@ -232,6 +234,10 @@ def _arrival_words(entry: Dict[str, Any]) -> str:
 def _departure_words(entry: Dict[str, Any]) -> str:
     rooms = list(entry.get("rooms") or [])
     minutes = max(1, int(round((float(entry["ended"]) - float(entry["started"])) / 60.0)))
+    if entry.get("end") == ELI_CLOSED:
+        return (f"The user was in {_body_name(entry['surface'], bool(entry.get('headset')))} while ELI was closed, from "
+                f"{_when(entry['started'])} for {minutes} minute{'s' if minutes != 1 else ''}"
+                + (f", in {', '.join(rooms)}." if rooms else "."))
     words = (f"{_body_name(entry['surface'], bool(entry.get('headset')))} left at {_when(entry['ended'])}, after "
              f"{minutes} minute{'s' if minutes != 1 else ''} with ELI (it came in {rooms[0] if rooms else 'its rooms'}).")
     later = [r for r in dict.fromkeys(rooms[1:]) if r != (rooms[0] if rooms else "")]
@@ -310,14 +316,34 @@ def end(surface: Optional[str] = None, session: str = "", why: str = "the sessio
     _change_presence(change)
 
 
-def sessions_between(since: float, until: float) -> List[Dict[str, Any]]:
-    """The sessions that overlap [since, until), oldest first: {"surface", "session", "headset",
-    "started", "ended" (None while it is still here), "rooms", "end"}. What recall reads for a
-    period: who came into ELI's world, when, where, and when they left."""
-    _, history = _presence_files()
+def visited(visit: Any) -> bool:
+    """A visit made while ELI was closed: {"surface", "session", "started", "ended", "headset", "rooms"},
+    filed under when it was. False when it is already on record. Raises ValueError for anything else."""
+    if not isinstance(visit, dict):
+        raise ValueError("a visit must be an object")
+    started, ended = _number(visit.get("started")), min(_number(visit.get("ended")), _now())
+    if not 0 < started < ended:
+        raise ValueError("a visit must have begun, and ended after that")
+    rooms = visit.get("rooms") if isinstance(visit.get("rooms"), list) else []
+    entry = {"surface": _text(visit.get("surface") or "eli_vr", 32), "session": _text(visit.get("session"), 64),
+             "started": started, "ended": ended, "headset": bool(visit.get("headset")),
+             "rooms": [r for r in (_text(room, _TEXT) for room in rooms) if r], "end": ELI_CLOSED}
+    same = ("surface", "session", "started")
+    filed = []
+
+    def change(_open, _at):
+        if not any(all(e.get(k) == entry[k] for k in same) for e in _history()):
+            filed.append(entry)
+        return [], filed
+    _change_presence(change)
+    return bool(filed)
+
+
+def _history() -> List[Dict[str, Any]]:
+    """The sessions that are over, as they were filed."""
     found: List[Dict[str, Any]] = []
     try:
-        with history.open(encoding="utf-8") as fh:
+        with _presence_files()[1].open(encoding="utf-8") as fh:
             for line in fh:
                 try:
                     entry = json.loads(line)
@@ -327,6 +353,14 @@ def sessions_between(since: float, until: float) -> List[Dict[str, Any]]:
                     found.append(entry)
     except OSError:
         pass
+    return found
+
+
+def sessions_between(since: float, until: float) -> List[Dict[str, Any]]:
+    """The sessions that overlap [since, until), oldest first: {"surface", "session", "headset",
+    "started", "ended" (None while it is still here), "rooms", "end"}. What recall reads for a
+    period: who came into ELI's world, when, where, and when they left."""
+    found = _history()
     for entry in present():
         found.append({"surface": entry["surface"], "session": entry["session"], "headset": entry["headset"],
                       "started": entry["since"], "ended": None, "rooms": entry["rooms"], "end": ""})
