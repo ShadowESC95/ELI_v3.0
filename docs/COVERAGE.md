@@ -1,12 +1,6 @@
-# Test Coverage — Methodology, Measurement, and Exclusions
+# Test coverage: how it is measured and what it does not reach
 
-This document describes how ELI's automated test coverage is measured, how to
-reproduce the figure, and which code is excluded from the line-coverage metric
-**with a stated, auditable rationale**. It is written for external review
-(security, privacy/GDPR, and procurement audits).
-
-Coverage is **measured, reproducible, and honest** — no line is counted that a
-test does not genuinely execute, and no exclusion is undocumented.
+How ELI's test coverage is measured, how to get the figure yourself, and which code no automated run reaches.
 
 ---
 
@@ -38,9 +32,7 @@ session bus, sound server or network, and every store and ELI's data folder
 redirected into the run's throwaway sandbox (`artifacts/_pytest`). Lane 1 therefore
 runs every file, the live-engine tests too whenever a small chat GGUF is in
 `models/` (or `ELI_MODEL_PATH`). Lanes 2–4 run those files again in the same sandbox;
-lane 3 takes the model `ELI_COVERAGE_MODEL` names. The lanes date from when the
-conftest replaced those libraries with mocks and the three files could only run
-without it (`--noconftest`), which left their stores in the checkout. A lane that
+lane 3 takes the model `ELI_COVERAGE_MODEL` names. A lane that
 fails is named at the end and the script exits 1, with the combined report written
 all the same.
 
@@ -67,24 +59,20 @@ deeply:
   throwaway directory (`tests/conftest.py::_assert_db_isolated`) — a test can
   never touch real user data.
 
-## 5. Documented exclusions (justified, not hidden)
+## 5. What no automated run reaches
 
-Some code cannot be executed in an automated, headless CI context. It is
-**excluded from the line metric with rationale**, not faked:
+Nothing of `eli/` or `api/` is taken out of the count (`.coveragerc` leaves out only the tests, caches, build folders and
+`__main__.py`). These parts stay in it and count as not run:
 
-| Area | Statements | Why excluded from automated line coverage |
-|------|-----------:|-------------------------------------------|
-| Interactive desktop GUI (`eli/gui/main_window/` full `EliMainWindow` construction) | ~12k | Blocks on interactive display/device/audio init; full-window construction does not terminate headless. Testable GUI *units* (pure helpers, small widgets, the decomposed mixins) are still covered; the interactive window is validated manually and via the run-book. |
-| GPU/model-load internals beyond the live smoke lane | — | Depend on specific hardware/VRAM; the model-agnostic load path is exercised with a small model on the live lane, but exhaustive per-backend paths (CUDA/Metal/CPU-offload variants) require the matching hardware. |
-| Hardware/OS device I/O (real microphone, camera, speakers, window manager) | — | Require physical devices / a live desktop session; validated on-device, not in headless CI. |
+| Area | Why it is not run automatically |
+|------|------|
+| Parts of the desktop window that need a person (`eli/gui/`) | The tests build the whole window off screen, show its pages, send a message and answer some of its questions; not every button and dialog is pressed. |
+| GPU/model-load internals beyond the live smoke lane | Depend on specific hardware/VRAM; the model-agnostic load path is exercised with a small model on the live lane, but exhaustive per-backend paths (CUDA/Metal/CPU-offload variants) require the matching hardware. |
+| Hardware/OS device I/O (real microphone, camera, speakers, window manager) | Require physical devices / a live desktop session; validated on-device, not in headless CI. |
 
-These exclusions are standard and defensible: automated line coverage measures
-**headless-executable logic**; interactive-UI and hardware I/O are validated by
-other means (manual test run-book, on-device acceptance).
+They are checked by hand, on a computer with the device.
 
 ## 6. Current measured figure
 
-Regenerate with `scripts/coverage_full.sh`; the latest committed run is recorded
-in `artifacts/coverage_report.txt`. Headline and per-subsystem numbers are in
-that artifact so the figure is always the *measured* one, never a stale claim in
-prose.
+`scripts/coverage_full.sh` writes the figure, in all and for each file, to `artifacts/coverage_report.txt`. The report is not
+kept in the project, so the figure is always the one you measured.
