@@ -73,6 +73,10 @@ is answering:
 While ELI's window is open and such a bundle is installed, that server answers all along
 (`core_server.keep_for_products`), so a bundle opened from its own icon finds this ELI and the model it has loaded.
 
+ELI Creation Station and ELI CAx tell ELI of the work done in them (`/v1/bundles/<id>/shared`). Each notes what it has
+told; what was made while ELI was closed is told the next time both are open, under the day it was made
+(`at`), and so is what was made before ELI was installed. Nothing made while sharing is off is told.
+
 From the Bundles menu such a bundle is started through `eli --bundle <id>` in a process of its own,
 so the same happens there. The code is `eli/bundles/core_server.py`.
 

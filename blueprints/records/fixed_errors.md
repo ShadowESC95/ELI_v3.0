@@ -2424,3 +2424,10 @@ program over its server too.
 **Symptom (up to 3.0.203):** a program in code mode called actions ELI does not have, or the wrong one.
 **Cause:** the model was shown the first 40 names of the list and nothing on what each does or takes.
 **Fix:** it is shown every action it may call, as fully as its context has room for.
+
+## Work done in Creation Station and CAx while ELI was closed was never known to ELI
+
+**Symptom (Creation Station up to 0.3.5, CAx up to 0.7.2):** asked what was made, ELI knew nothing of it.
+**Cause:** each told ELI once, as the work ended, and kept no note of what it could not tell.
+**Fix:** each notes what ELI was told and tells the rest when both are next open, under the day it was made. ELI keeps
+a record that is told twice once.

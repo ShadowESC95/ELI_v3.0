@@ -4252,6 +4252,7 @@ class SharedRecord(BaseModel):
     kind: str = "event"
     refs: dict = {}
     key: Optional[str] = None
+    at: Optional[float] = None   # when it was done, where it is told later
 
 
 @app.post("/v1/bundles/{bundle_id}/shared", tags=["Bundles"])
@@ -4263,7 +4264,7 @@ def bundle_share(bundle_id: str, record: SharedRecord, principal: Principal = De
     from eli.bundles import shared_memory
     try:
         rid = shared_memory.share(bundle_id, record.category, record.title, record.text, kind=record.kind,
-                                  refs=record.refs, key=record.key)
+                                  refs=record.refs, key=record.key, at=record.at)
     except shared_memory.Refused as e:
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
@@ -4276,9 +4277,10 @@ def bundle_share(bundle_id: str, record: SharedRecord, principal: Principal = De
 @app.get("/v1/bundles/{bundle_id}/shared", tags=["Bundles"])
 def bundle_shared(bundle_id: str, since: float = 0.0, category: str = "", limit: int = 100,
                   principal: Principal = Depends(require_member)):
-    """What an application has shared with ELI, newest first, and what it may share."""
+    """What an application has shared with ELI, newest first, and what it may share. `dated`: a record may say when it
+    was done, so one made while ELI was closed is told later under its own day."""
     from eli.bundles import shared_memory
-    return {"ok": True, "allowed": shared_memory.allowed(bundle_id),
+    return {"ok": True, "allowed": shared_memory.allowed(bundle_id), "dated": True,
             "records": shared_memory.records(bundle_id, since=since, category=category, limit=limit)}
 
 

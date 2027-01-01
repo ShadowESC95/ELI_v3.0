@@ -108,7 +108,8 @@ def _db(bundle: str) -> sqlite3.Connection:
 def share(bundle: str, category: str, title: str, text: str = "", *, kind: str = "event",
           refs: Optional[Dict[str, Any]] = None, key: Optional[str] = None, at: Optional[float] = None) -> int:
     """Keep one record of what ``bundle`` shares. With ``key`` it replaces the record with that key
-    (a brand kit kept up to date); without, it is one more event. Returns the record's id."""
+    (a brand kit kept up to date); without, it is one more event. ``at``: when it was done, for what was made while ELI
+    was closed; told twice, it is kept once. Returns the record's id."""
     bundle, category = _id(bundle), str(category or "").strip().lower()
     policy = allowed(bundle)
     if not policy:
@@ -122,12 +123,17 @@ def share(bundle: str, category: str, title: str, text: str = "", *, kind: str =
     if not title:
         raise ValueError("a record needs a title")
     text = str(text or "").strip()[:TEXT_MAX]
-    when = float(at if at is not None else time.time())
+    when = min(float(at), time.time()) if at is not None else time.time()
     days = policy[category]
     expires = when + days * DAY if days else None
     with _lock, closing(_db(bundle)) as con, con:
         if key:
             con.execute("DELETE FROM records WHERE key = ?", (str(key)[:120],))
+        elif at is not None:
+            known = con.execute("SELECT id FROM records WHERE at = ? AND title = ? AND text = ? AND key IS NULL",
+                                (when, title, text)).fetchone()
+            if known:
+                return int(known[0])
         cur = con.execute(
             "INSERT INTO records (at, category, kind, key, title, text, refs, expires) VALUES (?,?,?,?,?,?,?,?)",
             (when, category, str(kind or "event")[:40], str(key)[:120] if key else None, title, text,

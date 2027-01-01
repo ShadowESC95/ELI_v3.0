@@ -1006,7 +1006,7 @@ Every remaining module under `eli/`, with its line count and a one-line role (th
 |---|---:|---|
 | `chooser.py` | 150 | At start-up, when bundles are installed: open ELI v3, or one of them, in its place. |
 | `core_server.py` | 119 | ELI's local server, for a bundle that reaches the core over it. |
-| `shared_memory.py` | 213 | What ELI's other applications share with ELI: one database for each, beside ELI's own memory. |
+| `shared_memory.py` | 219 | What ELI's other applications share with ELI: one database for each, beside ELI's own memory. |
 
 ## `tools/`
 | Module | Lines | Role |

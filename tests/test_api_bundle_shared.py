@@ -29,6 +29,10 @@ def test_an_application_shares_reads_back_and_forgets(client):
     got = client.get("/v1/bundles/creation/shared").json()
     assert [r["title"] for r in got["records"]] == ["Made a 30 s ad for Northwind"]
     assert got["allowed"] == {"work": 730, "preferences": None}
+    assert got["dated"]
+    client.post("/v1/bundles/creation/shared", json={"category": "work", "title": "Made earlier", "at": 1_790_000_000})
+    assert client.get("/v1/bundles/creation/shared").json()["records"][-1]["at"] == 1_790_000_000
+    client.delete(f"/v1/bundles/creation/shared?id={client.get('/v1/bundles/creation/shared').json()['records'][-1]['id']}")
     gone = client.delete("/v1/bundles/creation/shared").json()
     assert gone["forgotten"] == 1 and client.get("/v1/bundles/creation/shared").json()["records"] == []
 

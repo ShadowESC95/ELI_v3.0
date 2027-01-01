@@ -11,7 +11,7 @@ source tree at 3.0.203; where something is only true at runtime it is marked *(r
 > ELI is a **local-first, offline-by-default, model-agnostic** cognitive runtime and
 > assistant GUI, and also a self-hosted web app (`api/server.py`, described in
 > `ELI_USER_MANUAL.md`). No cloud on the inference path, no hardcoded model.
-> **215,143 lines across 680 Python files in `eli/`**, plus `api/server.py` (5,799 lines).
+> **215,149 lines across 680 Python files in `eli/`**, plus `api/server.py` (5,801 lines).
 > 248 capabilities in `capability_manifest.json`, 217 of them routable and 247 in the
 > executor's supported list.
 
@@ -56,7 +56,7 @@ source tree at 3.0.203; where something is only true at runtime it is marked *(r
 | `eli/utils` | 2,804 | 7 | Logging, platform compatibility |
 | `eli/setup` | 1,221 | 8 | The setup window and the terminal installer |
 | `eli/system` | 2,188 | 5 | Portable app control, process guard |
-| `eli/bundles` | 4 | 1006 | Bundles: separate ELI applications (ELI Legal, ELI VR) found and opened on ELI v3's core, with its local server for the ones that need it (moved to the next free port when another program holds ELI's; the port it serves on is written to `server.json` in ELI v3's data folder for ELI VR) |
+| `eli/bundles` | 4 | 1012 | Bundles: separate ELI applications (ELI Legal, ELI VR) found and opened on ELI v3's core, with its local server for the ones that need it (moved to the next free port when another program holds ELI's; the port it serves on is written to `server.json` in ELI v3's data folder for ELI VR) |
 | `eli/body` | 3 | 911 | The body map: ELI's own code (`source.py`) and the machine it runs on (`machine.py`), kept in `body.sqlite3` |
 | `eli/onboarding` | 2 | 669 | Onboarding interview |
 | `eli/contracts` | 2 | 176 | Typed runtime-status contracts |
@@ -67,7 +67,7 @@ source tree at 3.0.203; where something is only true at runtime it is marked *(r
 The largest files: `eli/kernel/engine.py` (5,236 lines, plus 8,057 lines in the
 `kernel/stages/` mixins it is composed from), `eli/execution/executor_enhanced.py` (4,255:
 registered actions run in their effector modules), `eli/execution/router_enhanced.py` (11),
-`api/server.py` (5,799), `eli/memory/memory.py` (4,606), `eli/cognition/agent_bus.py` (3,445),
+`api/server.py` (5,801), `eli/memory/memory.py` (4,606), `eli/cognition/agent_bus.py` (3,445),
 `eli/cognition/gguf_inference.py` (3,459), `eli/core/hardware_profile.py` (2,930),
 `eli/gui/labs/report_tab.py` (3,084) and `eli/perception/audio_stt.py` (2,829).
 

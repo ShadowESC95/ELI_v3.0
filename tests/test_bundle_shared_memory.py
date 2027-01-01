@@ -55,6 +55,16 @@ def test_a_kept_record_is_replaced_and_an_event_is_added():
     assert len([r for r in sm.records("creation") if not r["key"]]) == 2
 
 
+def test_work_done_while_eli_was_closed_keeps_its_own_day_and_is_kept_once():
+    """An application tells it when it next finds ELI, and again where the first answer was lost."""
+    then = time.time() - 3 * sm.DAY
+    told = [sm.share("creation", "work", "Made a film: Harbour", at=then) for _ in range(2)]
+    assert told[0] == told[1]
+    assert [r["title"] for r in sm.between(then - 60, then + 60)] == ["Made a film: Harbour"]
+    sm.share("creation", "work", "Made by a clock that is wrong", at=time.time() + 9 * sm.DAY)
+    assert sm.records("creation")[0]["at"] <= time.time()
+
+
 def test_work_is_kept_two_years_and_then_goes():
     long_ago = time.time() - 731 * sm.DAY
     sm.share("creation", "work", "An old film", at=long_ago)

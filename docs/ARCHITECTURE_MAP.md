@@ -11,8 +11,8 @@
 
 | | |
 |---|---|
-| `eli/` Python | **215,143 lines** · **680 modules** |
-| `api/server.py` | **5,799 lines** (FastAPI web app + dashboard) |
+| `eli/` Python | **215,149 lines** · **680 modules** |
+| `api/server.py` | **5,801 lines** (FastAPI web app + dashboard) |
 | `capability_manifest.json` | **248** total actions |
 | Doc-routable (`routable` ∨ `in_supported_list`) | **248** |
 | Executor `SUPPORTED_ACTIONS` | **247** |
@@ -44,7 +44,7 @@
 | `eli/utils/` | 7 | 2,804 | platform compatibility |
 | `eli/system/` | 5 | 2,188 | opening and controlling programs, named files |
 | `eli/setup/` | 8 | 1,221 | the setup window and the terminal installer |
-| `eli/bundles/` | 4 | 1006 | ELI's other products, found and opened |
+| `eli/bundles/` | 4 | 1012 | ELI's other products, found and opened |
 | `eli/body/` | 3 | 911 | the body map: ELI's own code and the machine |
 | `eli/onboarding/` | 2 | 669 | the first questions to a new user |
 | `eli/contracts/` | 2 | 176 | typed runtime status |
